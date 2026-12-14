@@ -123,7 +123,6 @@ release:
 test: check-project-deps check-gateway-deps check-fetch-deps $(FRONTEND)/node_modules/.package-lock.json
 	bash scripts/tests/dev-workflow.sh
 	bash scripts/tests/display-layout.sh
-	bash scripts/tests/updatedb-prune.sh
 	cd $(FRONTEND) && npm run typecheck
 	cd $(FRONTEND) && npm test
 	$(GO) vet ./contracts/... ./ui/... ./agent/... ./guest-agent/... ./system-builder/...

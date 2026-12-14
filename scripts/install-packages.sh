@@ -26,7 +26,7 @@
 # system VMs and the islets alone.
 #
 # The installation of before (scripts under /usr/local, agent.env, masked
-# units, updatedb.conf, the session of install-session.sh) is taken away
+# units, the session of install-session.sh) is taken away
 # first, its settings kept in the drop-in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -141,7 +141,6 @@ if [[ -e /usr/local/libexec/osixia-atoll/host-agent || -e /etc/systemd/system/ho
 		done <"$masked"
 		rm -f "$masked"
 	fi
-	bash scripts/updatedb-prune.sh remove
 	rm -f /etc/apt/apt.conf.d/99osixia-atoll-updates \
 		/etc/systemd/system/host-agent.service \
 		/etc/systemd/system/osixia-atoll-vault.socket \

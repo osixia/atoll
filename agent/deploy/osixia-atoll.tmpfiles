@@ -6,3 +6,23 @@ d /var/lib/osixia-atoll/portal 0711 root root -
 # each start of the computer.
 d /run/osixia-atoll 0755 root root -
 d /run/osixia-atoll/start 0700 osixia-atoll-start osixia-atoll-start -
+# Made before osixia-atoll-agent, whose sandbox cannot (osixia-atoll-agent.service):
+# volatile NSS records for its dedicated QEMU identities;
+d /run/userdb 0755 root root -
+# the directories of the people (ARCHITECTURE.md 2.1), each made by the agent
+# for its account, and the images of the islets common to them, written by
+# the agent alone, readable by all to reach one's own directory and read the
+# images;
+d /var/lib/osixia-atoll/people 0755 root root -
+d /var/lib/osixia-atoll/images 0755 root root -
+d /var/lib/osixia-atoll/spaces 0755 root root -
+# two drop-in directories of the host, gone at the next start: the cards
+# relayed to the network VM, kept from NetworkManager, and its captive portal
+# test, for NetworkManager, and the time servers opened by the firewall VM,
+# for systemd-timesyncd; readable by all, as the files the agent writes
+# there despite its UMask: their services read them under their own accounts;
+d /run/NetworkManager/conf.d 0755 root root -
+d /run/systemd/timesyncd.conf.d 0755 root root -
+# the Linux modules refused (ARCHITECTURE.md 10), kept in /etc so that the
+# rule holds from the next start, before the agent.
+d /etc/modprobe.d 0755 root root -

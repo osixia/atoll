@@ -78,8 +78,6 @@ if [[ -z $destination ]]; then
 		done <"$masked"
 		rm -f "$masked"
 	fi
-	# The index of the files walks them again.
-	bash scripts/updatedb-prune.sh remove
 fi
 rm -f "$destination/etc/apt/apt.conf.d/99osixia-atoll-updates"
 rm -f "$destination/etc/systemd/system/osixia-atoll-agent.service" \

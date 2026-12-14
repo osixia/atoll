@@ -1,6 +1,7 @@
 #!/usr/bin/make -f
-# The packages of Osixia Atoll (ARCHITECTURE.md 13.3): only files and what
-# debhelper writes from them, no script of ours run as root. Built from the
+# The packages of Osixia Atoll (ARCHITECTURE.md 13.3): files, what debhelper
+# writes from them, and one script of ours run as root, which loads the
+# AppArmor profile of swtpm (osixia-atoll-agent.postinst). Built from the
 # programs and images make build leaves in bin/ (scripts/packages.sh).
 
 %:

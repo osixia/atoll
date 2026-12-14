@@ -60,34 +60,19 @@ PrivateTmp=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_VSOCK
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_CHOWN CAP_DAC_OVERRIDE
 ReadWritePaths=/run/osixia-atoll /var/lib/osixia-atoll/agent
-# Volatile NSS records for dedicated QEMU identities.
-ExecStartPre=+/usr/bin/mkdir -p -m 0755 /run/userdb
+# The directories below are made at the start of the computer, before the
+# agent, by osixia-atoll.tmpfiles: volatile NSS records for dedicated QEMU
+# identities.
 ReadWritePaths=-/run/userdb
-# The directories of the people (ARCHITECTURE.md 2.1), each made by the agent
-# for its account, and the images of the islets common to them,
-# written by the agent alone: made first outside the sandbox, readable by
-# all, to reach one's own directory and read the images.
-ExecStartPre=+/usr/bin/mkdir -p -m 0755 /var/lib/osixia-atoll/people /var/lib/osixia-atoll/images /var/lib/osixia-atoll/spaces
+# The directories of the people and the images of the islets.
 ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-vault --close-stale-exports
 # And where the vaults open, mounted after the start by osixia-atoll-vault
 # and seen here by propagation: osixia-atoll-agent keeps the settings of the person
 # in theirs (ARCHITECTURE.md 2.1), by descriptor, never following a link.
 ReadWritePaths=-/var/lib/osixia-atoll/people -/var/lib/osixia-atoll/images -/var/lib/osixia-atoll/spaces -/var/lib/osixia-atoll/portal
-# Two drop-in directories of the host, in /run, gone at the next start: the
-# cards relayed to the network VM, kept from NetworkManager, and its captive
-# portal test, both for NetworkManager, and the time
-# servers opened by the firewall VM, given to systemd-timesyncd. Created
-# first, outside the sandbox: the second does not exist by default; the
-# sandbox of that command, set up before, ignores them missing (-). Readable
-# by all, as the files the agent writes there despite its UMask: their
-# services read them under their own accounts.
-ExecStartPre=+/usr/bin/mkdir -p -m 0755 /run/NetworkManager/conf.d /run/systemd/timesyncd.conf.d
-ExecStartPre=+/usr/bin/chmod 0755 /run/NetworkManager/conf.d /run/systemd/timesyncd.conf.d
+# Two drop-in directories of the host, for NetworkManager and
+# systemd-timesyncd, and the Linux modules refused.
 ReadWritePaths=-/run/NetworkManager/conf.d -/run/systemd/timesyncd.conf.d
-# The Linux modules refused (ARCHITECTURE.md 10), kept in /etc so that the
-# rule holds from the next start, before the agent: made first, outside the
-# sandbox.
-ExecStartPre=+/usr/bin/mkdir -p -m 0755 /etc/modprobe.d
 ReadWritePaths=-/etc/modprobe.d
 # Network isolation and forwarding sysctls are intentionally writable.
 
