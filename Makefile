@@ -19,7 +19,7 @@ DEV_KEYS := dev-keys
 DEV_PUBLISHER_FLAG = $(if $(wildcard .osixia-atoll-dev-signing/publisher.pub), -X github.com/osixia/atoll/contracts/distribution.developmentKey=$(shell cat .osixia-atoll-dev-signing/publisher.pub))
 endif
 
-.PHONY: deps tools proto proto-lint frontend build test check-gateway-deps check-fetch-deps install-dev-session dev-session dev-session-logs dev-quit dev dev-off dev-nested dev-vm recover-dev clean
+.PHONY: deps tools proto proto-lint frontend build test check-project-deps proto-breaking check-gateway-deps check-fetch-deps install-dev-session dev-session dev-session-logs dev-quit dev dev-off dev-nested dev-vm recover-dev clean
 .PHONY: guest-update-media dev-keys dev-islets preview packages release
 
 # The key of the publisher osixia-dev of this computer, made once.
@@ -120,7 +120,7 @@ release:
 		--linux $(RELEASE_DIR)/osixia-atoll-guest-agent --linux-arm64 $(RELEASE_DIR)/osixia-atoll-guest-agent-arm64 --windows $(RELEASE_DIR)/osixia-atoll-guest-agent.exe --directory $(RELEASE_DIR)
 	cd $(RELEASE_DIR) && sha256sum $(RELEASE_FILES) >SHA256SUMS
 
-test: check-gateway-deps check-fetch-deps $(FRONTEND)/node_modules/.package-lock.json
+test: check-project-deps check-gateway-deps check-fetch-deps $(FRONTEND)/node_modules/.package-lock.json
 	bash scripts/tests/dev-workflow.sh
 	bash scripts/tests/display-layout.sh
 	bash scripts/tests/updatedb-prune.sh
@@ -128,6 +128,22 @@ test: check-gateway-deps check-fetch-deps $(FRONTEND)/node_modules/.package-lock
 	cd $(FRONTEND) && npm test
 	$(GO) vet ./contracts/... ./ui/... ./agent/... ./guest-agent/... ./system-builder/...
 	$(GO) test -race ./contracts/... ./ui/... ./agent/... ./guest-agent/... ./system-builder/...
+
+# The projects depend on one another only through contracts (ARCHITECTURE.md
+# 3), tests included; contracts and the guest agent also as built for Windows.
+check-project-deps:
+	@for target in contracts:linux agent:linux ui:linux guest-agent:linux system-builder:linux contracts:windows guest-agent:windows; do \
+		project=$${target%%:*}; \
+		deps=$$(GOOS=$${target##*:} $(GO) list -deps -test ./$$project/...) || exit 1; \
+		bad=$$(echo "$$deps" | grep '^github\.com/osixia/atoll/' | grep -v -E "^github\.com/osixia/atoll/($$project|contracts)(/|$$)" | sort -u); \
+		if [ -n "$$bad" ]; then echo "$$target: depends on another project than contracts:"; echo "$$bad"; exit 1; fi; \
+	done
+
+# The Protobuf contracts stay compatible with PROTO_AGAINST (ARCHITECTURE.md 3),
+# by default the last commit: a field removed is reserved, never reused.
+PROTO_AGAINST ?= .git\#ref=HEAD
+proto-breaking: tools
+	$(TOOLS)/buf breaking --against '$(PROTO_AGAINST)'
 
 # The guest gateway parses guest bytes: it may only link the guest agent contract,
 # its internal contract, Protobuf and the standard library.

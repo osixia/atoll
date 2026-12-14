@@ -20,9 +20,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history, to compare the contracts with the base.
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
+          # The modules of every project of the workspace, and of its tools.
+          cache-dependency-path: "**/go.sum"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -34,3 +38,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libpipewire-0.3-dev libspice-client-gtk-3.0-dev qemu-utils ovmf
       # The interface embeds the built frontend.
       - run: make frontend test
+      # The contracts stay compatible with the base of the pull request, or
+      # with what main was before the push; nothing to compare for a new
+      # branch or a tag.
+      - name: Protobuf compatibility
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then echo "No base to compare with."; exit 0; fi
+          make proto-breaking PROTO_AGAINST=".git#ref=$BASE"
