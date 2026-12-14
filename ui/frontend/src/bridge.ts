@@ -1144,8 +1144,10 @@ export function onBlank(callback: (fade: boolean) => void): () => void {
 
 // Network changes that no action reported, such as a tunnel that finished
 // connecting: the listener refreshes the state.
-export function onNetwork(callback: () => void): () => void {
-  return window.runtime?.EventsOn('network:changed', () => callback()) ?? (() => {});
+// The agent also reports lock transitions through this event. They need a
+// fresh state immediately, including when the window is still hidden.
+export function onNetwork(callback: (lockChanged: boolean) => void): () => void {
+  return window.runtime?.EventsOn('network:changed', lockChanged => callback(lockChanged === true)) ?? (() => {});
 }
 
 // Screen changes that no action reported, such as a screen plugged in or a

@@ -156,7 +156,7 @@ func TestAttribution(t *testing.T) {
 	}
 	// Taken from its environment by the person, it stays on the computer
 	// without question.
-	if got := h.PeripheralLevel("ubuntu", settings.BusUSB); got != settings.PeripheralReady {
+	if got := h.PeripheralLevel(h.Snapshot(), "ubuntu", settings.BusUSB); got != settings.PeripheralReady {
 		t.Fatalf("detached stick: level %v, want ready", got)
 	}
 	if got := h.Snapshot().Devices[0]; got.Last != "" || !got.Ignored || got.Pending() {
@@ -175,11 +175,11 @@ func TestAttribution(t *testing.T) {
 	if err := h.IgnoreDevice("usb-1-1"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.PeripheralLevel("ubuntu", settings.BusUSB); got != settings.PeripheralReady {
+	if got := h.PeripheralLevel(h.Snapshot(), "ubuntu", settings.BusUSB); got != settings.PeripheralReady {
 		t.Fatalf("ignored stick: level %v, want ready", got)
 	}
 	// Without an adapter, no Bluetooth icon.
-	if got := h.PeripheralLevel("debian", settings.BusBluetooth); got != settings.PeripheralNone {
+	if got := h.PeripheralLevel(h.Snapshot(), "debian", settings.BusBluetooth); got != settings.PeripheralNone {
 		t.Fatalf("Bluetooth level without adapter %v, want none", got)
 	}
 }
@@ -382,7 +382,7 @@ func TestFilterBuses(t *testing.T) {
 	if len(p.holders) != 0 || h.Snapshot().Devices[0].Attached != "" {
 		t.Fatalf("stick still in Debian: holders %v, %+v", p.holders, h.Snapshot().Devices)
 	}
-	if got := h.PeripheralLevel("debian", settings.BusUSB); got != settings.PeripheralNone {
+	if got := h.PeripheralLevel(h.Snapshot(), "debian", settings.BusUSB); got != settings.PeripheralNone {
 		t.Errorf("USB level %s, want none", got)
 	}
 	if err := h.AttachDevice("usb-1-1", "debian"); err == nil {

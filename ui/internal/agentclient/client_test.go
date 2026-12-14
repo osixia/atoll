@@ -49,7 +49,7 @@ func TestPollPublishesConnectionChanges(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
-		c.Run(ctx, cancel)
+		c.Run(ctx, func(bool) { cancel() })
 		close(done)
 	}()
 	select {

@@ -722,7 +722,9 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 func (a *App) power() power.State { return a.Power.Current() }
 
 // NetworkChanged refreshes the interface and the bars.
-func (a *App) NetworkChanged() {
+func (a *App) NetworkChanged() { a.networkChanged(false) }
+
+func (a *App) networkChanged(lockChanged bool) {
 	// The page of a captive portal closes once the portal lets the station
 	// through.
 	if a.Portal != nil && !a.Settings.Snapshot().Portal.Detected {
@@ -731,7 +733,7 @@ func (a *App) NetworkChanged() {
 		}
 		a.Portal.Forget()
 	}
-	a.emit("network:changed", nil)
+	a.emit("network:changed", lockChanged)
 	a.publishAll()
 	a.askDevice()
 	a.retryRequired()
@@ -1333,8 +1335,8 @@ func (a *App) Startup(ctx context.Context) {
 		// give the functions confirmed to their VMs (ARCHITECTURE.md 11.6.5).
 		// Before any exchange with the agent, which reads it.
 		go a.Agent.ClaimSession(ctx)
-		go a.Agent.Run(ctx, func() {
-			a.followLock()
+		go a.Agent.Run(ctx, func(devices bool) {
+			lockChanged := a.followLock()
 			a.followIdle()
 			a.followSpace()
 			a.followBattery()
@@ -1348,7 +1350,10 @@ func (a *App) Startup(ctx context.Context) {
 			if a.Portal != nil && a.Portal.IsRefused() {
 				a.Portal.Close()
 			}
-			a.NetworkChanged()
+			a.networkChanged(lockChanged)
+			if !devices {
+				return
+			}
 			// The devices of the USB and Bluetooth VMs, the code typed on a
 			// keyboard of the USB VM included: read without polling.
 			if host, ok := a.Settings.(interface{ WakeUSB() }); ok {
@@ -1756,9 +1761,10 @@ func (a *App) askOn(d settings.Device) string {
 		return views
 	}
 	first := ""
+	snapshot := a.Settings.Snapshot()
 	for _, s := range a.Environments.Statuses() {
 		outputs := a.Environments.Screens(s.ID)
-		if !s.Shown || len(outputs) == 0 || !slices.Contains(d.Allowed, s.ID) || (d.Kind != settings.KindCamera && a.Settings.PeripheralLevel(s.ID, d.Bus) != settings.PeripheralPending) {
+		if !s.Shown || len(outputs) == 0 || !slices.Contains(d.Allowed, s.ID) || (d.Kind != settings.KindCamera && a.Settings.PeripheralLevel(snapshot, s.ID, d.Bus) != settings.PeripheralPending) {
 			continue
 		}
 		if s.ID == d.Last {
@@ -2271,14 +2277,15 @@ func (a *App) barState() bar.State {
 			shown[o] = bar.Environment{ID: s.ID, Name: s.Name, Color: s.Color, Icon: s.Icon, Operation: string(s.Operation)}
 		}
 	}
+	snapshot := a.Settings.Snapshot()
 	indicators := map[string]bar.Indicators{}
 	for _, s := range statuses {
 		if outputs := a.Environments.Screens(s.ID); s.Shown && len(outputs) > 0 {
-			indicators[outputs[0]] = a.indicators(s.Environment)
+			indicators[outputs[0]] = a.indicators(s.Environment, snapshot)
 		}
 	}
 	if len(indicators) == 0 && primary != "" {
-		indicators[primary] = a.indicators(environments.Environment{})
+		indicators[primary] = a.indicators(environments.Environment{}, snapshot)
 	}
 	return bar.State{
 		OpenTarget:        openTarget,
@@ -2303,12 +2310,12 @@ func (a *App) barState() bar.State {
 		NightLight:        a.Display.Current().NightLight,
 		BatteryPercentage: a.batteryPercentage(),
 		Airplane:          a.Preferences.Airplane().On,
-		Bluetooth:         bluetoothOn(a.Settings.Snapshot()),
+		Bluetooth:         bluetoothOn(snapshot),
 		AdminUntil:        adminUntil(a.admin()),
 		AdminShown:        a.adminShownNow(),
-		ReducedProtection: reducedProtection(a.Settings.Snapshot().Devices, a.holdings()),
+		ReducedProtection: reducedProtection(snapshot.Devices, a.holdings()),
 		UpdateNotice:      a.updateNotice(),
-		Link:              link(a.Settings.Snapshot()),
+		Link:              link(snapshot),
 		WavesStill:        a.Waves().Still || a.powerSaving(),
 		WavesHidden:       a.Waves().Hidden,
 		BackgroundPicture: a.refreshBackground(),
@@ -2356,19 +2363,20 @@ func link(d settings.Snapshot) bar.Link {
 // indicators are the states of an environment in the bars; one without
 // network has no network icon. Without environment, they are those of the
 // host.
-func (a *App) indicators(e environments.Environment) bar.Indicators {
+func (a *App) indicators(e environments.Environment, s settings.Snapshot) bar.Indicators {
 	network := settings.NetworkNone
 	if e.ID == "" || a.environmentNetwork(e.ID) {
-		network = a.Settings.NetworkLevel(e.ID)
+		if e.ID != "" {
+			network = s.LinkLevel
+		}
 		if a.Agent != nil && network != settings.NetworkActionRequired {
 			network = a.Agent.Level(e.ID, network)
 		}
 	}
-	s := a.Settings.Snapshot()
 	i := bar.Indicators{
 		Network:   network,
-		USB:       a.Settings.PeripheralLevel(e.ID, settings.BusUSB),
-		Bluetooth: a.Settings.PeripheralLevel(e.ID, settings.BusBluetooth),
+		USB:       a.Settings.PeripheralLevel(s, e.ID, settings.BusUSB),
+		Bluetooth: a.Settings.PeripheralLevel(s, e.ID, settings.BusBluetooth),
 		Camera:    settings.CameraStatus(s.Devices, e.ID, s.DevicesError),
 	}
 	if e.ID != "" {
@@ -2502,7 +2510,7 @@ func (a *App) snapshot() State {
 	voiceError := ""
 	var attentionIndicators bar.Indicators
 	if view == ViewMini && (device == DeviceAttention || device == DeviceControl) {
-		attentionIndicators = a.indicators(barEnvironment)
+		attentionIndicators = a.indicators(barEnvironment, d)
 	}
 	voiceAvailable := a.Sound != nil && a.Sound.Capture != nil
 	if a.Sound != nil && a.Sound.Capture != nil {
@@ -2519,7 +2527,7 @@ func (a *App) snapshot() State {
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
 		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), CopyRefused: a.copyRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BeforeOpening: a.beforeOpening(), USBFallback: a.usbFallback(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, Passthrough: a.passthrough(), RememberedDocks: a.rememberedDocks(), RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
-		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), IsletUpdates: a.isletUpdatesShown(), Organization: a.organization(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), ReducedProtection: reducedProtection(a.Settings.Snapshot().Devices, a.holdings()), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
+		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), IsletUpdates: a.isletUpdatesShown(), Organization: a.organization(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 	}
 }
 

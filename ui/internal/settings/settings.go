@@ -549,6 +549,9 @@ type Bluetooth struct {
 // On the host, the tunnels without a policy and the attribution of devices
 // to VMs that the prototype does not drive yet are not real.
 type Snapshot struct {
+	// LinkLevel describes the connection before applying each environment's
+	// network policy, for the bars only.
+	LinkLevel     NetworkLevel        `json:"-"`
 	Networks      []Network           `json:"networks"`
 	SavedNetworks []SavedNetwork      `json:"savedNetworks"`
 	NetworkError  string              `json:"networkError"`
@@ -610,8 +613,7 @@ type Backend interface {
 	// that no call reported.
 	Run(ctx context.Context, changed func())
 	Snapshot() Snapshot
-	NetworkLevel(environment string) NetworkLevel
-	PeripheralLevel(environment, bus string) PeripheralLevel
+	PeripheralLevel(s Snapshot, environment, bus string) PeripheralLevel
 	// Harden sets what the user hardens of the device policy and takes back
 	// to the host the devices of the environments that no longer let them in.
 	Harden(h Hardening) error

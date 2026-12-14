@@ -23,7 +23,7 @@ func TestClipboardBarCountsAllInstalledIslets(t *testing.T) {
 	refresh := func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		a.Agent.Run(ctx, cancel)
+		a.Agent.Run(ctx, func(bool) { cancel() })
 	}
 	refresh()
 	// No islet is opened: a second installed one must suffice.
@@ -36,14 +36,14 @@ func TestClipboardBarCountsAllInstalledIslets(t *testing.T) {
 		{[]string{"debian"}, false},
 	} {
 		environments.UseFixtures(tc.ids...)
-		if got := a.indicators(environments.Environment{ID: "debian", Name: "Debian"}).Clipboard; got != tc.want {
+		if got := a.indicators(environments.Environment{ID: "debian", Name: "Debian"}, a.Settings.Snapshot()).Clipboard; got != tc.want {
 			t.Fatalf("%v: icon %v want %v", tc.ids, got, tc.want)
 		}
 	}
 	environments.UseFixtures("debian", "ubuntu")
 	ipc.enabled = false
 	refresh()
-	if a.indicators(environments.Environment{ID: "debian", Name: "Debian"}).Clipboard {
+	if a.indicators(environments.Environment{ID: "debian", Name: "Debian"}, a.Settings.Snapshot()).Clipboard {
 		t.Fatal("icon visible with sharing off")
 	}
 }

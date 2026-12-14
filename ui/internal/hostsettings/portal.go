@@ -83,7 +83,7 @@ func (h *Host) checkPortal(conn *dbus.Conn) {
 		h.probe = probe{connection: c, name: name, at: time.Now(), portal: portal}
 		changed := h.changed
 		h.mu.Unlock()
-		h.refresh(conn, changed)
+		h.refresh(conn, changed, readNM)
 	}()
 }
 

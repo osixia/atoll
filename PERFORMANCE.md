@@ -179,7 +179,7 @@ L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixi
 
 ### Appareils USB et passerelle sans sondage (17 novembre 2026)
 
-**Appareils USB.** `hostsettings` relisait les appareils USB toutes les 2 s, et toutes les 250 ms pendant qu’un code se tapait sur un clavier de la VM USB. Ils arrivent maintenant par les événements du noyau (`SUBSYSTEM=usb`, `kernelevent.Watch`, partagé avec les écrans et la luminosité), lus 300 ms après la rafale d’un branchement, et ceux des VM USB et Bluetooth par l’agent (`Host.WakeUSB`, à chaque changement que l’agent signale, code tapé compris). La relecture complète toutes les 30 s reste ; toutes les 2 s si l’écoute du noyau tombe.
+**Périphériques USB.** `hostsettings` suit les événements du noyau (`SUBSYSTEM=usb`, `kernelevent.Watch`, partagé avec les écrans et la luminosité) et relit les périphériques 300 ms après la rafale d’un branchement. Le suivi de l’agent déclenche `Host.WakeUSB` au démarrage, à la perte ou à la reprise de la liaison et pour les changements qui concernent les périphériques, leurs détenteurs ou les règles, y compris les chiffres tapés sur un clavier de la VM USB. Une variation du seul réseau ne le déclenche plus. La relecture complète reste prévue toutes les 30 s, celle de l’USB toutes les 2 s si l’écoute du noyau tombe.
 
 **Passerelle.** `osixia-atoll-guest-gateway` lisait chaque seconde le dossier des canaux et rappelait chaque îlot non connecté, fermé compris : un îlot fermé garde son canal, refusé à chaque fois. Mesure, Debian ouvert, Internet et Ubuntu fermés, 30 s : 40 ms de CPU et 468 réveils. Le dossier est maintenant suivi par inotify (`watchChannels`) : un îlot qui démarre, dont QEMU crée le canal, est connecté aussitôt ; un canal refusé et vieux de plus de 10 s n’est plus rappelé avant que sa VM redémarre ; une connexion terminée, la VM pouvant tourner encore, est reprise après 1 s comme avant. Relu toutes les 30 s ; chaque seconde tant que le dossier n’existe pas, ou pour la session si inotify tombe. Après : pas encore mesuré, l’interface ne se construisait plus au moment de l’essai (travail en cours d’une autre session).
 
@@ -201,12 +201,35 @@ L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixi
   des limites de concurrence. Ne pas ajouter de cache DNS partagé entre
   invités ou tunnels pour économiser des requêtes.
 
+## Actualisations de l’interface (14 décembre 2026)
+
+Médianes de trois essais sur le portable de développement (Intel Core i5-8265U). Chaque ligne isole une opération, avec 24 réseaux Wi-Fi et 8 périphériques Bluetooth simulés. Les durées dépendent de la charge de la machine. Les octets alloués sont cumulés par opération. Ces essais ne mesurent ni la mémoire résidente ni la consommation CPU de la session entière.
+
+| Opération | Durée avant → après | Octets alloués avant → après | Allocations avant → après |
+| --- | ---: | ---: | ---: |
+| État des barres | 680,18 → 86,14 µs | 407 073 → 47 736 | 2 338 → 253 |
+| Relecture après un signal Bluetooth | 4,59 → 0,37 ms | 555 753 → 96 592 | 14 807 → 1 691 |
+| Réponse inchangée de l’agent | 59,77 → 34,20 µs | 21 352 → 10 536 | 254 → 100 |
+
+Les trois mesures se lancent à la racine du dépôt.
+
+```sh
+go test ./ui/internal/desktop ./ui/internal/hostsettings ./ui/internal/agentclient -run '^$' -bench '^Benchmark(BarState|BluetoothRefresh|WatchReport)$' -benchmem -count=3
+```
+
+- `BarState` construit l’état pour un écran principal sans îlot visible, hors envoi et affichage. Les lectures avec copie du dernier état des VM système passent de 14 à 1 pour le réseau et de 12 à 1 pour le Bluetooth.
+- `BluetoothRefresh` utilise un bus D-Bus privé avec NetworkManager et BlueZ simulés dans le processus du test, un inventaire USB vide et les lectures des réglages déjà mutualisées dans les deux cas. Le délai de regroupement des signaux est exclu. Les lectures de propriétés réseau passent de 27 à 0.
+- `WatchReport` comprend aussi un VPN. Il mesure la copie du message, sa publication et la comparaison des états, hors transport et attente entre deux réponses.
+
+Le test de la fenêtre principale vérifie qu’une série de dix événements pendant une lecture de l’état ne déclenche qu’une lecture supplémentaire. Dix événements reçus fenêtre masquée déclenchent une seule lecture à sa réouverture. Une transition du verrouillage ou un changement de vue déclenche immédiatement sa propre lecture.
+
 ## À mesurer ou à regarder
 
 - `osixia-atoll-ui` principal (364 réveils/s) et `osixia-atoll-agent` (175) au repos de l’interface, Debian inactive, pour savoir s’ils suivent le trafic (19 novembre).
 - La puissance (RAPL, demande root) et les interruptions au repos.
 - Scénarios 3 à 5, jamais mesurés avant/après ; l’appel audio et les flux du son.
-- Pistes encore ouvertes : relire séparément réseau et Bluetooth de l’ordinateur à leurs événements ; un transport partagé vers `osixia-atoll-agent` (mesurer d’abord le coût d’une connexion par appel ; il doit authentifier chaque connexion) ; regrouper les `Snapshot` de la fenêtre principale ; minuteurs des pages cachées.
+- Mesurer le coût d’une connexion par appel à `osixia-atoll-agent` avant d’envisager un transport partagé. L’agent doit authentifier chaque connexion.
+- Vérifier les minuteurs des pages cachées.
 
 ## Export chiffré par morceaux
 

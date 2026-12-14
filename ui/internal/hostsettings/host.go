@@ -207,7 +207,8 @@ func (h *Host) follow(ctx context.Context, changed func(), usb, wake, lost <-cha
 	signals := make(chan *dbus.Signal, 64)
 	conn.Signal(signals)
 	for _, sender := range []string{nmName, bluezName} {
-		if conn.AddMatchSignal(dbus.WithMatchSender(sender)) != nil {
+		if conn.AddMatchSignal(dbus.WithMatchSender(sender)) != nil ||
+			conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, sender)) != nil {
 			return
 		}
 	}
@@ -215,11 +216,6 @@ func (h *Host) follow(ctx context.Context, changed func(), usb, wake, lost <-cha
 	// of the desktop; the rest still works.
 	if err := h.register(conn, changed); err != nil {
 		log.Printf("hostsettings: NetworkManager secret agent: %v", err)
-	}
-	// BlueZ back or gone is read again at once. Its pairing agent is
-	// osixia-atoll-agent (ARCHITECTURE.md 10.4).
-	if conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, bluezName)) != nil {
-		return
 	}
 	h.mu.Lock()
 	h.conn = conn
@@ -239,21 +235,31 @@ func (h *Host) follow(ctx context.Context, changed func(), usb, wake, lost <-cha
 	defer settle.Stop()
 	full := time.NewTicker(refreshPeriod)
 	defer full.Stop()
-	h.refresh(conn, changed)
+	h.refresh(conn, changed, readAll)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case _, ok := <-signals:
+		case signal, ok := <-signals:
 			if !ok {
 				return
 			}
-			// A change comes as a burst of property signals.
-			time.Sleep(signalDebounce)
-			for len(signals) > 0 {
-				<-signals
+			// A burst can contain changes from both services. Limit the
+			// drain to the pending batch so USB and cancellation get a turn.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(signalDebounce):
 			}
-			h.refresh(conn, changed)
+			parts := signalParts(signal)
+			for range len(signals) {
+				next, ok := <-signals
+				if !ok {
+					return
+				}
+				parts |= signalParts(next)
+			}
+			h.refresh(conn, changed, parts)
 		case <-usb:
 			settle.Reset(signalDebounce)
 		case <-settle.C:
@@ -269,42 +275,100 @@ func (h *Host) follow(ctx context.Context, changed func(), usb, wake, lost <-cha
 		case <-poll.C:
 			h.refreshUSB(changed)
 		case <-full.C:
-			h.refresh(conn, changed)
+			h.refresh(conn, changed, readAll)
 		}
 	}
 }
 
-// refresh reads everything again and reports a change.
-func (h *Host) refresh(conn *dbus.Conn, changed func()) {
-	before := h.Snapshot()
-	n, nerr := readNetwork(conn)
-	b, berr := readBluetooth(conn)
-	usb, uerr := h.scanUSB()
-	h.mu.Lock()
-	h.net, h.netErr = n, ""
-	if nerr != nil {
-		h.net, h.netErr = network{}, nmUnavailable
-	}
-	h.checkPortal(conn)
-	h.net.WiFiRadio.Scanning = h.net.wifiDevice != "" && time.Now().Before(h.scan.until) && h.net.lastScan == h.scan.since
-	h.steady()
-	for _, w := range h.net.Networks {
-		if w.Active {
-			delete(h.refused, w.ID)
+type refreshParts uint8
+
+const (
+	readNM refreshParts = 1 << iota
+	readBlueZ
+	readUSB
+	readAll = readNM | readBlueZ | readUSB
+)
+
+// The bus delivers unique sender names. Paths identify the two services
+// subscribed above, except for owner changes and BlueZ's root object manager.
+func signalParts(signal *dbus.Signal) refreshParts {
+	if signal.Name == "org.freedesktop.DBus.NameOwnerChanged" && len(signal.Body) > 0 {
+		switch signal.Body[0] {
+		case nmName:
+			return readNM
+		case bluezName:
+			return readBlueZ
 		}
 	}
-	if h.bt.adapter != b.adapter {
-		h.btBars = nil
+	path := string(signal.Path)
+	switch {
+	case path == nmPath || strings.HasPrefix(path, nmPath+"/"):
+		return readNM
+	case path == "/org/bluez" || strings.HasPrefix(path, "/org/bluez/") ||
+		path == "/" && strings.HasPrefix(signal.Name, objectManager+"."):
+		return readBlueZ
+	default:
+		// Unknown signal: keep both reports fresh. USB has its own events.
+		return readNM | readBlueZ
 	}
-	h.bt, h.btErr = b, ""
-	if berr != nil {
-		h.bt, h.btErr = bluetooth{}, "Bluetooth du poste indisponible. Vérifiez BlueZ."
+}
+
+// refresh reads only the sources that changed. Startup and the periodic
+// recovery pass still read and reconcile all three together.
+func (h *Host) refresh(conn *dbus.Conn, changed func(), parts refreshParts) {
+	var before settings.Snapshot
+	if changed != nil {
+		before = h.Snapshot()
 	}
-	h.steadyBluetooth(&h.bt)
-	h.setUSB(usb, uerr)
-	actions := h.track()
+	var n network
+	var b bluetooth
+	var usb []item
+	var nerr, berr, uerr error
+	if parts&readNM != 0 {
+		n, nerr = readNetwork(conn)
+	}
+	if parts&readBlueZ != 0 {
+		b, berr = readBluetooth(conn)
+	}
+	if parts&readUSB != 0 {
+		usb, uerr = h.scanUSB()
+	}
+	h.mu.Lock()
+	if parts&readNM != 0 {
+		h.net, h.netErr = n, ""
+		if nerr != nil {
+			h.net, h.netErr = network{}, nmUnavailable
+		}
+		h.checkPortal(conn)
+		h.net.WiFiRadio.Scanning = h.net.wifiDevice != "" && time.Now().Before(h.scan.until) && h.net.lastScan == h.scan.since
+		h.steady()
+		for _, w := range h.net.Networks {
+			if w.Active {
+				delete(h.refused, w.ID)
+			}
+		}
+	}
+	if parts&readBlueZ != 0 {
+		if h.bt.adapter != b.adapter {
+			h.btBars = nil
+		}
+		h.bt, h.btErr = b, ""
+		if berr != nil {
+			h.bt, h.btErr = bluetooth{}, "Bluetooth du poste indisponible. Vérifiez BlueZ."
+		}
+		h.steadyBluetooth(&h.bt)
+	}
+	if parts&readUSB != 0 {
+		h.setUSB(usb, uerr)
+	}
+	var actions []func()
+	if parts&(readUSB|readBlueZ) != 0 {
+		actions = h.track()
+	}
 	h.mu.Unlock()
-	h.apply(actions)
+	if parts&(readUSB|readBlueZ) != 0 {
+		h.apply(actions)
+	}
 	if changed != nil && !reflect.DeepEqual(before, h.Snapshot()) {
 		changed()
 	}
@@ -646,8 +710,11 @@ func (h *Host) Harden(hard settings.Hardening) error {
 func (h *Host) Snapshot() settings.Snapshot {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	onCards := h.cards() != nil
-	s := h.current().Snapshot
+	cards := h.cards()
+	onCards := cards != nil
+	n := h.current(cards)
+	s := n.Snapshot
+	s.LinkLevel = networkLevel(n, !onCards && h.netErr != "")
 	s.Networks = append([]settings.Network{}, s.Networks...)
 	if !onCards {
 		refusals := h.hostRefusals()
@@ -666,8 +733,8 @@ func (h *Host) Snapshot() settings.Snapshot {
 	}
 	bt, btErr := h.btNow()
 	s.Bluetooth = bt.Bluetooth
-	s.Devices = []settings.Device{}
-	for _, it := range h.items() {
+	s.Devices = make([]settings.Device, 0, len(h.usb)+len(bt.items))
+	for _, it := range append(slices.Clone(h.usb), bt.items...) {
 		allowed, refusal := h.allowedFor(it)
 		support, base := deviceSupport(it)
 		// Only a device that serves this computer, a keyboard, a mouse or a
@@ -698,16 +765,9 @@ func (h *Host) Snapshot() settings.Snapshot {
 	return s
 }
 
-// NetworkLevel: without a policy, every environment uses Internet directly.
-func (h *Host) NetworkLevel(environment string) settings.NetworkLevel {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	onCards := h.cards() != nil
-	n := h.current()
+func networkLevel(n network, unavailable bool) settings.NetworkLevel {
 	switch {
-	case environment == "":
-		return settings.NetworkNone
-	case h.netErr != "" && !onCards:
+	case unavailable:
 		return settings.NetworkUnknown
 	case n.Portal.Detected:
 		return settings.NetworkActionRequired
@@ -719,14 +779,15 @@ func (h *Host) NetworkLevel(environment string) settings.NetworkLevel {
 	return settings.NetworkError
 }
 
-func (h *Host) PeripheralLevel(environment, bus string) settings.PeripheralLevel {
+func (h *Host) PeripheralLevel(s settings.Snapshot, environment, bus string) settings.PeripheralLevel {
 	h.mu.Lock()
 	hard := h.hard
 	h.mu.Unlock()
-	s := h.Snapshot()
 	// A keyboard to accept, or a dock to lend, concerns the computer: every
 	// bar marks it.
-	if slices.ContainsFunc(s.Devices, func(d settings.Device) bool { return d.Bus == bus && (d.AsksKeyboard() || d.Lend == "waiting") && d.Pending() }) {
+	if slices.ContainsFunc(s.Devices, func(d settings.Device) bool {
+		return d.Bus == bus && (d.AsksKeyboard() || d.Lend == "waiting") && d.Pending()
+	}) {
 		return settings.PeripheralPending
 	}
 	if environment == "" || !hard.BusAllows(environment, bus) {
@@ -761,12 +822,12 @@ func (h *Host) connection() (*dbus.Conn, network, bluetooth, error) {
 
 // after reads the state again once an action is done, so that the next
 // snapshot shows its effect.
-func (h *Host) after(err error) error {
+func (h *Host) after(parts refreshParts, err error) error {
 	h.mu.Lock()
 	conn := h.conn
 	h.mu.Unlock()
 	if conn != nil {
-		h.refresh(conn, nil)
+		h.refresh(conn, nil, parts)
 	}
 	return err
 }
@@ -783,7 +844,7 @@ func (h *Host) SetWiFiEnabled(enabled bool) error {
 		if err == nil {
 			h.keepOnAgent(func(ctx context.Context, c Cards) error { return c.SetWiFiEnabled(ctx, enabled) })
 		}
-		return h.after(nmError(err))
+		return h.after(readNM, nmError(err))
 	}
 	h.keepOnAgent(func(ctx context.Context, c Cards) error { return c.SetWiFiEnabled(ctx, enabled) })
 	// Turned on, the device searches by itself once ready, too early for a
@@ -791,8 +852,8 @@ func (h *Host) SetWiFiEnabled(enabled bool) error {
 	h.mu.Lock()
 	h.scan.since, h.scan.until = h.net.lastScan, time.Now().Add(scanFor)
 	h.mu.Unlock()
-	time.AfterFunc(scanFor, func() { _ = h.after(nil) })
-	return h.after(nil)
+	time.AfterFunc(scanFor, func() { _ = h.after(readNM, nil) })
+	return h.after(readNM, nil)
 }
 
 func (h *Host) RefreshWiFi() error {
@@ -815,9 +876,9 @@ func (h *Host) RefreshWiFi() error {
 		h.mu.Lock()
 		h.scan.since, h.scan.until = n.lastScan, time.Now().Add(scanFor)
 		h.mu.Unlock()
-		time.AfterFunc(scanFor, func() { _ = h.after(nil) })
+		time.AfterFunc(scanFor, func() { _ = h.after(readNM, nil) })
 	}
-	return h.after(nil)
+	return h.after(readNM, nil)
 }
 
 func (h *Host) ConnectWiFi(id, password string) error {
@@ -838,7 +899,7 @@ func (h *Host) ConnectWiFi(id, password string) error {
 		return err
 	}
 	h.retry(id)
-	return h.after(connectWiFi(conn, n, id, password))
+	return h.after(readNM, connectWiFi(conn, n, id, password))
 }
 
 func (h *Host) ConnectEnterpriseWiFi(id string, login settings.EnterpriseLogin) error {
@@ -863,7 +924,7 @@ func (h *Host) ConnectEnterpriseWiFi(id string, login settings.EnterpriseLogin) 
 		return err
 	}
 	h.retry(id)
-	return h.after(connectEnterprise(conn, n, id, login))
+	return h.after(readNM, connectEnterprise(conn, n, id, login))
 }
 
 // JoinOtherWiFi joins a network typed by its name, through the network VM
@@ -909,7 +970,7 @@ func (h *Host) DisconnectWiFi() error {
 	if n.wifiActive == "" {
 		return nil
 	}
-	return h.after(nmError(conn.Object(nmName, nmPath).Call(nmName+".DeactivateConnection", 0, n.wifiActive).Err))
+	return h.after(readNM, nmError(conn.Object(nmName, nmPath).Call(nmName+".DeactivateConnection", 0, n.wifiActive).Err))
 }
 
 // ForgetWiFi forgets a saved network: NetworkManager deletes its
@@ -930,7 +991,7 @@ func (h *Host) ForgetWiFi(id string) error {
 		return err
 	}
 	h.retry(id)
-	return h.after(forgetWiFi(conn, id))
+	return h.after(readNM, forgetWiFi(conn, id))
 }
 
 func (h *Host) SetEthernetEnabled(name string, enabled bool) error {
@@ -950,7 +1011,7 @@ func (h *Host) SetEthernetEnabled(name string, enabled bool) error {
 	if mac := cardAddress(name); err == nil && mac != "" {
 		h.keepOnAgent(func(ctx context.Context, c Cards) error { return c.SetEthernetEnabled(ctx, mac, enabled) })
 	}
-	return h.after(err)
+	return h.after(readNM, err)
 }
 
 // keepOnAgent gives osixia-atoll-agent a change the person made to the Wi-Fi or a
@@ -1007,7 +1068,7 @@ func (h *Host) SetAllEthernetEnabled(enabled bool) error {
 			first = err
 		}
 	}
-	return h.after(first)
+	return h.after(readNM, first)
 }
 
 var errNoTunnels = errors.New("Aucun réseau privé n’est défini sur cet ordinateur.")
@@ -1034,7 +1095,7 @@ func (h *Host) CheckPortal() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
-	return h.after(nmError(conn.Object(nmName, nmPath).CallWithContext(ctx, nmName+".CheckConnectivity", 0).Err))
+	return h.after(readNM, nmError(conn.Object(nmName, nmPath).CallWithContext(ctx, nmName+".CheckConnectivity", 0).Err))
 }
 
 // device finds a present device and its policy. The caller holds h.mu.
@@ -1217,9 +1278,9 @@ func (h *Host) SetBluetoothEnabled(enabled bool) error {
 		return errors.New("Pas de Bluetooth sur cet ordinateur.")
 	}
 	if enabled {
-		return h.after(powerBluetooth(conn, b.adapter))
+		return h.after(readBlueZ, powerBluetooth(conn, b.adapter))
 	}
-	return h.after(bluezError(setProp(conn, bluezName, b.adapter, bluezAdapter, "Powered", false)))
+	return h.after(readBlueZ, bluezError(setProp(conn, bluezName, b.adapter, bluezAdapter, "Powered", false)))
 }
 
 // ScanBluetooth searches for nearby devices for a bounded time.
@@ -1245,7 +1306,7 @@ func (h *Host) ScanBluetooth() error {
 		_ = conn.Object(bluezName, b.adapter).Call(bluezAdapter+".StopDiscovery", 0).Err
 	})
 	h.mu.Unlock()
-	return h.after(nil)
+	return h.after(readBlueZ, nil)
 }
 
 // PairBluetooth pairs a device the policy does not refuse, trusts it so that
@@ -1319,13 +1380,13 @@ func (h *Host) PairBluetooth(id string) error {
 		}
 	}
 	if pairErr != nil && reason != "" {
-		return h.after(errors.New(reason))
+		return h.after(readBlueZ, errors.New(reason))
 	}
 	if err := bluezError(pairErr); err != nil {
-		return h.after(err)
+		return h.after(readBlueZ, err)
 	}
 	_ = setProp(conn, bluezName, path, bluezDevice, "Trusted", true)
-	return h.after(bluezError(device.CallWithContext(ctx, bluezDevice+".Connect", 0).Err))
+	return h.after(readBlueZ, bluezError(device.CallWithContext(ctx, bluezDevice+".Connect", 0).Err))
 }
 
 func (h *Host) SetBluetoothConnected(id string, connected bool) error {
@@ -1352,7 +1413,7 @@ func (h *Host) SetBluetoothConnected(id string, connected bool) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
-	return h.after(bluezError(conn.Object(bluezName, path).CallWithContext(ctx, method, 0).Err))
+	return h.after(readBlueZ, bluezError(conn.Object(bluezName, path).CallWithContext(ctx, method, 0).Err))
 }
 
 // ConfirmBluetooth answers the comparison of the code a device shows while
@@ -1401,7 +1462,7 @@ func (h *Host) ForgetBluetooth(id string) error {
 		h.setLast(it.Identity, "")
 	}
 	h.mu.Unlock()
-	return h.after(bluezError(conn.Object(bluezName, b.adapter).Call(bluezAdapter+".RemoveDevice", 0, path).Err))
+	return h.after(readBlueZ, bluezError(conn.Object(bluezName, b.adapter).Call(bluezAdapter+".RemoveDevice", 0, path).Err))
 }
 
 // setLast remembers the islet a device last served, or forgets it, and

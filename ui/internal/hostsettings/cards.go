@@ -42,8 +42,7 @@ func (h *Host) cards() *agentv1.NetworkVm {
 
 // current is the network the interface shows: that of the network VM, or
 // that of NetworkManager. The caller holds h.mu.
-func (h *Host) current() network {
-	vm := h.cards()
+func (h *Host) current(vm *agentv1.NetworkVm) network {
 	if vm == nil {
 		return h.net
 	}

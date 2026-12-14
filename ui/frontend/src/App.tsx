@@ -1,4 +1,5 @@
 import { hiddenPage } from './lib/page-visibility';
+import { snapshotEvents } from './lib/snapshot-events';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { beginMiniSwitch, enterMiniContent, fitMiniHeight, setMiniFrame } from './lib/mini-switch';
 import { fadeInWindow, fadeOutWindow, pageMotion, playPageMotion, tabsOf } from './lib/page-motion';
@@ -197,6 +198,7 @@ export default function App() {
       latestAudio.current = update;
       setState(current => current ? applyAudioUpdate(current, update) : current);
     });
+    const updates = snapshotEvents(refresh, () => document.hidden);
     const offView = onView((nextView, nextPanel, nextDevice, switched, keys) => {
       const revision = ++pageRevision;
       navigated.current = true;
@@ -206,7 +208,7 @@ export default function App() {
       setView(nextView); setPanel(nextPanel); setDevice(nextDevice);
       setFailure('');
       setOpening(n => n + 1);
-      void refresh().catch(e => setFailure(e instanceof Error ? e.message : String(e))).finally(() => {
+      void updates.now().catch(e => setFailure(e instanceof Error ? e.message : String(e))).finally(() => {
         if (revision !== pageRevision) return;
         reveal();
         if (keys || nextView === 'mini' && latestState.current?.screenReader) focusView(revision);
@@ -223,15 +225,19 @@ export default function App() {
     // Shown without a view change, for example before the page was ready.
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
+      updates.resume();
       const revision = pageRevision;
       setTimeout(() => { if (revision === pageRevision) reveal(); }, 300);
     };
     document.addEventListener('visibilitychange', onVisible);
-    const offNetwork = onNetwork(() => void refresh().catch(() => {}));
-    const offPower = onPower(() => void refresh().catch(() => {}));
-    const offDisplay = onDisplay(() => void refresh().catch(() => {}));
-    const offEnvironments = onEnvironments(() => void refresh().catch(() => {}));
-    const offFiles = onFiles(() => void refresh().catch(() => {}));
+    const offNetwork = onNetwork(lockChanged => {
+      if (lockChanged) void updates.now().catch(() => {});
+      else updates.changed();
+    });
+    const offPower = onPower(updates.changed);
+    const offDisplay = onDisplay(updates.changed);
+    const offEnvironments = onEnvironments(updates.changed);
+    const offFiles = onFiles(updates.changed);
     // Audio, simulated network transitions and screen changes are pushed by
     // events; the other settings only change through the interface, which
     // refreshes after each action.
@@ -239,8 +245,9 @@ export default function App() {
     // or at once when the window shows already, shown at startup before the
     // page was ready to receive that change.
     const initialRevision = pageRevision;
-    void refresh().then(next => { if (initialRevision === pageRevision && next?.visible) reveal(); }).catch(e => setError(String(e)));
+    void updates.now().then(next => { if (initialRevision === pageRevision && next?.visible) reveal(); }).catch(e => setError(String(e)));
     return () => {
+      updates.stop();
       mounted.current = false; offAudio(); offView(); offBlank(); offShutdown(); offNetwork(); offPower(); offDisplay(); offEnvironments(); offFiles();
       document.removeEventListener('visibilitychange', onVisible);
     };

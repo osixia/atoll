@@ -229,6 +229,7 @@ Rien de ce qui suit n’a été essayé ; `make dev` d’abord quand `osixia-ato
 
 ## Robustesse et contrôle des accès — essais sur la machine
 
+- Mesurer pendant une minute le CPU et les réveils de l’interface et des VM système, fenêtre ouverte puis masquée, au repos et pendant une recherche Wi-Fi et Bluetooth. Vérifier les barres et les demandes de périphériques sur plusieurs écrans avec un branchement USB simultané, puis un verrouillage et un déverrouillage.
 - Après `make dev` : vérifier qu’un catalogue privé ne fournit plus son accès pendant le verrouillage, avec les réglages personnels suspendus, puis redevient utilisable au déverrouillage.
 - Provoquer une perte puis une reprise du bus D-Bus dans un environnement jetable : le réseau et la batterie reprennent leur suivi, sans charge CPU continue.
 - Qualifier une mise à jour, une remise à neuf avec et sans ancienne version conservée et un retour à celle-ci après coupure physique ; vérifier le disque, les variables UEFI, la TPM Windows et la reprise de l’interface. Essayer aussi une réponse perdue et le nettoyage automatique pendant la reprise. Les interruptions simulées ne qualifient pas les garanties du stockage physique.

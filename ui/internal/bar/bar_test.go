@@ -214,7 +214,8 @@ func TestLogoSentWhenItChanges(t *testing.T) {
 		t.Fatalf("first state %v", m["organizationLogo"])
 	}
 	s.Publish(State{Organization: "Atelier", OrganizationLogo: &logo})
-	if m := next(); m["organizationLogo"] != nil {
+	s.Publish(State{Organization: "Atelier", OrganizationLogo: &logo, Locked: true})
+	if m := next(); m["locked"] != true || m["organizationLogo"] != nil {
 		t.Fatalf("logo sent again: %v", m["organizationLogo"])
 	}
 	none := ""
@@ -233,8 +234,8 @@ func TestLogoSentWhenItChanges(t *testing.T) {
 	if st := <-states; st.OrganizationLogo == nil || *st.OrganizationLogo != logo {
 		t.Fatalf("client first state %v", st.OrganizationLogo)
 	}
-	s.Publish(State{OrganizationLogo: &logo})
-	if st := <-states; st.OrganizationLogo == nil || *st.OrganizationLogo != logo {
+	s.Publish(State{OrganizationLogo: &logo, Locked: true})
+	if st := <-states; !st.Locked || st.OrganizationLogo == nil || *st.OrganizationLogo != logo {
 		t.Fatalf("client kept %v", st.OrganizationLogo)
 	}
 }

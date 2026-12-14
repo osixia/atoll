@@ -68,9 +68,9 @@ func (a *App) lockState() station.Lock {
 // followLock follows the lock osixia-atoll-agent tells: locked or paused, the
 // islets pause and their screens close; unlocked, they come back; at the
 // end of the lock, the computer turns off.
-func (a *App) followLock() {
+func (a *App) followLock() bool {
 	if a.Agent == nil {
-		return
+		return false
 	}
 	phase := a.Agent.StationLock().Phase
 	a.mu.Lock()
@@ -79,7 +79,7 @@ func (a *App) followLock() {
 	ctx := a.ctx
 	if phase == previous || ctx == nil {
 		a.mu.Unlock()
-		return
+		return false
 	}
 	pending := a.lockWork
 	done := make(chan struct{})
@@ -119,6 +119,7 @@ func (a *App) followLock() {
 		a.publishAll()
 	}()
 	a.publishAll()
+	return true
 }
 
 // spaceDoor follows the door on the space of the person (personal): closing

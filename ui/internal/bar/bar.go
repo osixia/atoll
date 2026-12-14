@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"time"
 
@@ -346,10 +347,14 @@ func (s *Server) serve(ctx context.Context, c *net.UnixConn) {
 	}
 }
 
-// Publish sends the state to every bar, and to those that connect later.
+// Publish sends each change once. A bar that reconnects receives the latest
+// state directly from serve. Wake events travel independently of this state.
 func (s *Server) Publish(state State) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.state != nil && reflect.DeepEqual(*s.state, state) {
+		return
+	}
 	s.state = &state
 	for c, enc := range s.conns {
 		if s.send(c, enc, state) != nil {

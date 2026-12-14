@@ -13,14 +13,11 @@ type radios struct {
 func newRadios() *radios { return &radios{wifi: true, bluetooth: true} }
 
 func (r *radios) Snapshot() settings.Snapshot {
-	return settings.Snapshot{WiFiRadio: settings.WiFiRadio{Present: true, Enabled: r.wifi}, Bluetooth: settings.Bluetooth{Present: true, Enabled: r.bluetooth}}
+	return settings.Snapshot{LinkLevel: settings.NetworkNone, WiFiRadio: settings.WiFiRadio{Present: true, Enabled: r.wifi}, Bluetooth: settings.Bluetooth{Present: true, Enabled: r.bluetooth}}
 }
 func (r *radios) SetWiFiEnabled(on bool) error      { r.wifi = on; return nil }
 func (r *radios) SetBluetoothEnabled(on bool) error { r.bluetooth = on; return nil }
-func (r *radios) NetworkLevel(string) settings.NetworkLevel {
-	return settings.NetworkNone
-}
-func (r *radios) PeripheralLevel(string, string) settings.PeripheralLevel {
+func (r *radios) PeripheralLevel(settings.Snapshot, string, string) settings.PeripheralLevel {
 	return settings.PeripheralNone
 }
 

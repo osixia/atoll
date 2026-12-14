@@ -423,41 +423,92 @@ func (c *Client) publish(response *agentv1.Response, err error) (*agentv1.Respon
 	return response, err
 }
 
+// observed keeps only the fields used for change detection. publish replaces
+// these values and their backing arrays on each response. They stay private
+// to the client: callers still get independent copies from the accessors.
+type observed struct {
+	instance, revision uint64
+	state              State
+	tunnels            []settings.Tunnel
+	usb                *agentv1.UsbVm
+	bluetooth          *agentv1.BluetoothVm
+	network            *agentv1.NetworkVm
+	access             *agentv1.DeviceAccess
+	rules              *agentv1.DeviceRules
+	holdings           []*agentv1.Holding
+	installation       agentv1.Installation
+	files, clipboard   *agentv1.FileSending
+	sends              []*agentv1.FileSendState
+	lock               *agentv1.StationLock
+	battery            *agentv1.BatteryGuard
+	input              *agentv1.InputSettings
+}
+
+func (c *Client) observe() observed {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return observed{
+		instance: c.instance, revision: c.revision, state: c.state, tunnels: c.tunnels,
+		usb: c.usbVM, bluetooth: c.bluetoothVM, network: c.networkVM,
+		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, installation: c.installation,
+		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
+		lock: c.stationLock, battery: c.battery, input: c.input,
+	}
+}
+
+// The device inventory and audio bridges need not be refreshed for a
+// transfer or network update. Always reconcile on loss or reconnection.
+func (o *observed) changes(next *observed, policyChanged bool) (notify, devices bool) {
+	devices = policyChanged || o.instance != next.instance || o.state.Available != next.state.Available ||
+		o.installation != next.installation || !proto.Equal(o.usb, next.usb) || !proto.Equal(o.bluetooth, next.bluetooth) ||
+		!proto.Equal(o.access, next.access) || !proto.Equal(o.rules, next.rules) ||
+		!slices.EqualFunc(o.holdings, next.holdings, func(a, b *agentv1.Holding) bool { return proto.Equal(a, b) })
+	notify = devices || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
+		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) ||
+		!proto.Equal(o.files, next.files) || !proto.Equal(o.clipboard, next.clipboard) ||
+		!slices.EqualFunc(o.sends, next.sends, func(a, b *agentv1.FileSendState) bool { return proto.Equal(a, b) })
+	return notify, devices
+}
+
+func (c *Client) follow(ctx context.Context, previous *observed) (bool, bool, error) {
+	c.mu.Lock()
+	resend := c.runningWant && !c.runningSent
+	var running, started []string
+	if resend {
+		running, started = slices.Clone(c.running), slices.Clone(c.started)
+	}
+	claim := c.sessionWant && !c.sessionSent
+	c.mu.Unlock()
+	if claim {
+		c.claimSession(ctx)
+	}
+	var err error
+	if resend {
+		err = c.SetRunning(ctx, running, started)
+	} else {
+		err = c.watchAfter(ctx, previous.instance, previous.revision)
+	}
+	policyChanged := c.followPolicy(ctx)
+	next := c.observe()
+	notify, devices := previous.changes(&next, policyChanged)
+	*previous = next
+	return notify, devices, err
+}
+
 // Run follows the state of the agent until ctx ends: it waits for its next
 // change (ACTION_WATCH), which the agent tells at once, a digit typed on a
 // keyboard that waits as a tunnel that comes up, or after a few seconds
 // without one. No polling: unavailable, it tries again after a pause.
-func (c *Client) Run(ctx context.Context, changed func()) {
+// Watch from the last observation delivered to the interface. An action
+// may have published a newer response during the pause between watches.
+func (c *Client) Run(ctx context.Context, changed func(devices bool)) {
+	var previous observed
+	first := true
 	for {
-		before, beforeTunnels := c.Snapshot()
-		beforeUSB, beforeNetwork, beforeBluetooth, beforeAccess := c.USBVM(), c.NetworkVM(), c.BluetoothVM(), c.DeviceAccess()
-		beforeSending, beforeSends := c.FileSending(), c.FileSends()
-		beforeClipboard := c.ClipboardSending()
-		beforeHoldings := c.Holdings()
-		beforeInstallation := c.Installation()
-		beforeRules, _ := c.DeviceRules()
-		c.mu.Lock()
-		resend, running, started := c.runningWant && !c.runningSent, slices.Clone(c.running), slices.Clone(c.started)
-		c.mu.Unlock()
-		c.mu.Lock()
-		claim := c.sessionWant && !c.sessionSent
-		c.mu.Unlock()
-		if claim {
-			c.claimSession(ctx)
-		}
-		var err error
-		if resend {
-			err = c.SetRunning(ctx, running, started)
-		} else {
-			err = c.watch(ctx)
-		}
-		policyChanged := c.followPolicy(ctx)
-		afterRules, _ := c.DeviceRules()
-		policyChanged = policyChanged || !proto.Equal(beforeRules, afterRules)
-		after, afterTunnels := c.Snapshot()
-		if policyChanged || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(beforeTunnels, afterTunnels) || !proto.Equal(beforeUSB, c.USBVM()) || !proto.Equal(beforeNetwork, c.NetworkVM()) || !proto.Equal(beforeBluetooth, c.BluetoothVM()) || beforeAccess != c.DeviceAccess() ||
-			beforeInstallation != c.Installation() || !reflect.DeepEqual(beforeHoldings, c.Holdings()) || !proto.Equal(beforeClipboard, c.ClipboardSending()) || !proto.Equal(beforeSending, c.FileSending()) || !slices.EqualFunc(beforeSends, c.FileSends(), func(a, b *agentv1.FileSendState) bool { return proto.Equal(a, b) }) {
-			changed()
+		notify, devices, err := c.follow(ctx, &previous)
+		if first || notify {
+			changed(first || devices)
+			first = false
 		}
 		// A burst of changes, as the progress of a send, is read at most
 		// ten times a second; an agent that does not answer, every 2 s.
@@ -472,6 +523,7 @@ func (c *Client) Run(ctx context.Context, changed func()) {
 		}
 	}
 }
+
 func (c *Client) Snapshot() (State, []settings.Tunnel) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1103,6 +1155,10 @@ func (c *Client) watch(ctx context.Context) error {
 	c.mu.Lock()
 	instance, revision := c.instance, c.revision
 	c.mu.Unlock()
+	return c.watchAfter(ctx, instance, revision)
+}
+
+func (c *Client) watchAfter(ctx context.Context, instance, revision uint64) error {
 	ipc := c.IPC
 	if ipc == nil {
 		ipc = agentipc.Client{}

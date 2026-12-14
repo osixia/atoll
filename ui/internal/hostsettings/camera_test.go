@@ -36,7 +36,7 @@ func TestCameraExclusiveAssignmentAndRevocation(t *testing.T) {
 	if p.holders[address] != "debian" || h.Snapshot().Devices[0].Attached != "debian" {
 		t.Fatal("camera did not follow the USB automatic assignment")
 	}
-	if got := h.PeripheralLevel("debian", settings.BusUSB); got == settings.PeripheralPending {
+	if got := h.PeripheralLevel(h.Snapshot(), "debian", settings.BusUSB); got == settings.PeripheralPending {
 		t.Fatal("camera advertised as pending USB")
 	}
 	if err := h.AttachDevice("usb-1-1", "ubuntu"); err == nil {

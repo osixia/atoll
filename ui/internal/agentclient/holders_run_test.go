@@ -20,7 +20,7 @@ func TestRunTellsTheTrial(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
-	go func() { c.Run(ctx, cancel); close(done) }()
+	go func() { c.Run(ctx, func(bool) { cancel() }); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(time.Second):

@@ -95,7 +95,7 @@ func TestSnapshotOfTheNetworkVM(t *testing.T) {
 	if len(s.Ethernet) != 1 || s.Ethernet[0].Name != "52:54:00:12:34:56" || s.Ethernet[0].Status != "Déconnecté" {
 		t.Fatalf("Ethernet: %+v", s.Ethernet)
 	}
-	if h.NetworkLevel("debian") != settings.NetworkConnected {
+	if h.Snapshot().LinkLevel != settings.NetworkConnected {
 		t.Fatal("not connected")
 	}
 	// The VM that starts again shows it, and a portal asks for a sign-in.
@@ -105,7 +105,7 @@ func TestSnapshotOfTheNetworkVM(t *testing.T) {
 	if s := h.Snapshot(); s.NetworkError == "" || !s.Portal.Detected || s.Portal.Network != "Maison" {
 		t.Fatalf("restart and portal: %q %+v", s.NetworkError, s.Portal)
 	}
-	if h.NetworkLevel("debian") != settings.NetworkActionRequired {
+	if h.Snapshot().LinkLevel != settings.NetworkActionRequired {
 		t.Fatal("portal not reported")
 	}
 }
