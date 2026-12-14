@@ -73,6 +73,25 @@ La mise en œuvre des règles d’ARCHITECTURE.md 13.3 :
   `/var` en lecture seule ;
 - fs-verity est activé sur l’arbre copié par `ostree admin post-copy`.
 
+## Essayer l’ISO dans une VM UEFI
+
+Une VM QEMU avec OVMF et swtpm, l’ISO branchée comme une clé USB. Les
+paquets se construisent dans une copie propre du dépôt, puis l’ISO par
+`build -vm -iso -development -kernel-args 'systemd.debug_shell=/dev/ttyS0'` :
+sans `osixia-atoll-station`, `osixia-atoll-desktop` ni la VM du portail,
+jamais construite sur le poste de développement. L’installation se fait seule.
+
+- Un shell root attend sur la console série : rien n’y taper pendant le
+  démarrage, qui reviendrait au menu du firmware.
+- La souris se pilote par `input-send-event`, en positions absolues, sur le
+  socket QMP de QEMU.
+- L’écran en 640 × 480 vient de QEMU, dont l’affichage GTK préfère ce mode :
+  `wlr-randr --output Virtual-1 --mode 1920x1080@60.000000Hz` le corrige,
+  rien à faire dans Atoll.
+- Un binaire neuf s’essaie sans refaire l’ISO : sur une clé USB branchée à
+  chaud, monté par-dessus `/usr/libexec/osixia-atoll` par une unité `.mount`
+  dans `/etc`.
+
 ## Essayer l’ISO sur un vrai ordinateur
 
 L’ISO d’essai prend `-development -kernel-args 'systemd.debug_shell=/dev/tty9'` au lieu
@@ -84,8 +103,7 @@ ne fait pas le reste : Secure Boot coupé (l’UKI d’installation n’est pas
 signée), un seul disque interne, vide (`wipefs -a` depuis un Linux live) ;
 l’installation se fait seule et l’éteint. Clé retirée, au redémarrage :
 `findmnt /var/lib/osixia-atoll` et, avec un fichier d’organisation,
-`ls -l /var/lib/osixia-atoll/agent/organization`. Sans compte de session,
-l’agent ne tourne pas encore sur le système installé : pas d’interface.
+`ls -l /var/lib/osixia-atoll/agent/organization`.
 
 ## Préparer les postes d’une organisation
 
