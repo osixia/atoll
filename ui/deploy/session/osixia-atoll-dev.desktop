@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Atoll — développement
+Comment=Atoll et les outils de développement, avec relance de l’interface
+Exec=/usr/local/libexec/osixia-atoll/osixia-atoll-dev-session-start
+TryExec=/usr/local/libexec/osixia-atoll/osixia-atoll-dev-session-start
+Type=Application
+DesktopNames=labwc

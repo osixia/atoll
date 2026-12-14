@@ -1,0 +1,363 @@
+package admin
+
+import (
+	"bytes"
+	"errors"
+	"github.com/osixia/atoll/agent/internal/recoverykey"
+	"github.com/osixia/atoll/agent/internal/tpmseal"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// Without a code, the person is the administrator; with one, the mode opens
+// by the code for Duration, ends at Lock, and the code is kept across a
+// restart, never in clear.
+func TestCodeOpensTheMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := a.State(); s.Protected || !s.Open || !a.Allowed() {
+		t.Fatalf("without code: %+v", s)
+	}
+	if err := a.SetCode("court"); err != ErrShort {
+		t.Fatalf("short code: %v", err)
+	}
+	if err := a.SetCode("une phrase assez longue"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "phrase") {
+		t.Fatal("the code is written in clear")
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", info.Mode())
+	}
+	a.Lock()
+	if a.Allowed() {
+		t.Fatal("open after Lock")
+	}
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Allowed() || !again.State().Protected {
+		t.Fatal("open after a restart")
+	}
+	if again.Unlock("une autre phrase") != ErrWrong || again.Allowed() {
+		t.Fatal("opened by a wrong code")
+	}
+	if err := again.Unlock("une phrase assez longue"); err != nil || !again.Allowed() {
+		t.Fatalf("not opened by the code: %v", err)
+	}
+	now := time.Now()
+	again.now = func() time.Time { return now.Add(Duration + time.Second) }
+	if again.Allowed() {
+		t.Fatal("still open after its time")
+	}
+}
+
+// Too many codes refused make the next tries wait, even the right code,
+// across a restart; once the wait is over, the right code opens.
+func TestTooManyTriesWait(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, _ := Open(path)
+	a.SetCode("une phrase assez longue")
+	a.Lock()
+	for range freeTries {
+		a.Unlock("faux faux faux")
+	}
+	if err := a.Unlock("une phrase assez longue"); err != ErrWait {
+		t.Fatalf("right code during the wait: %v", err)
+	}
+	again, _ := Open(path)
+	if again.State().RetryAfter.IsZero() {
+		t.Fatal("wait forgotten at a restart")
+	}
+	later := time.Now().Add(maxWait)
+	again.now = func() time.Time { return later }
+	if err := again.Unlock("une phrase assez longue"); err != nil || !again.Allowed() {
+		t.Fatalf("after the wait: %v", err)
+	}
+}
+
+// The code changes or goes only while the mode is open; without it, the
+// person is the administrator again.
+func TestSetCodeNeedsTheMode(t *testing.T) {
+	a, _ := Open(filepath.Join(t.TempDir(), "admin.json"))
+	a.SetCode("une phrase assez longue")
+	a.Lock()
+	if a.SetCode("") != ErrNeedsOn || a.SetCode("un autre code long") != ErrNeedsOn {
+		t.Fatal("changed while closed")
+	}
+	a.Unlock("une phrase assez longue")
+	if err := a.SetCode(""); err != nil {
+		t.Fatal(err)
+	}
+	if s := a.State(); s.Protected || !s.Open {
+		t.Fatalf("after removing the code: %+v", s)
+	}
+}
+
+// A file from elsewhere is refused.
+func TestOpenRefusesABadFile(t *testing.T) {
+	for _, data := range []string{`{"version":99}`, `{"version":1,"print":"AAAA"}`, `{"version":1,"extra":1}`} {
+		path := filepath.Join(t.TempDir(), "admin.json")
+		os.WriteFile(path, []byte(data), 0o600)
+		if _, err := Open(path); err == nil {
+			t.Errorf("accepted %s", data)
+		}
+	}
+}
+
+// The TPM controls authorization; the disk has no alternative code verifier.
+// Faults and lockout remain distinct from a wrong code and never create a
+// software copy. Each operation opens the protection afresh.
+type testTPM struct {
+	auth, secret []byte
+	failure      error
+	beforeChange func()
+	reads        int
+}
+
+func (s *testTPM) Seal(data, auth []byte) ([]byte, []byte, error) {
+	if s.failure != nil {
+		return nil, nil, s.failure
+	}
+	s.auth = append([]byte{}, auth...)
+	s.secret = append([]byte{}, data...)
+	return []byte("public"), []byte("private"), nil
+}
+func (s *testTPM) Unseal(_, _, auth []byte) ([]byte, error) {
+	s.reads++
+	if s.failure != nil {
+		return nil, s.failure
+	}
+	if !bytes.Equal(auth, s.auth) {
+		return nil, tpmseal.ErrAuth
+	}
+	return bytes.Clone(s.secret), nil
+}
+func (s *testTPM) ChangeAuth(_, _, old, next []byte) ([]byte, error) {
+	if _, err := s.Unseal(nil, nil, old); err != nil {
+		return nil, err
+	}
+	if s.beforeChange != nil {
+		s.beforeChange()
+	}
+	// Used only by tests without rollback: each private part has its auth.
+	s.auth = bytes.Clone(next)
+	return []byte("new private"), nil
+}
+func TestTPMAuthorizationHasNoSoftwareFallback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	s := &testTPM{}
+	a, err := Open(path, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.SetCode("code administrateur"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	for _, field := range []string{`"print"`, `"salt"`, `"time"`, `"memory"`, `"threads"`, `"sealed"`} {
+		if bytes.Contains(data, []byte(field)) {
+			t.Fatalf("offline verifier field %s", field)
+		}
+	}
+	a.Lock()
+	if err = a.Unlock("incorrect"); err != ErrWrong {
+		t.Fatalf("wrong: %v", err)
+	}
+	s.failure = tpmseal.ErrLockout
+	if err = a.Unlock("code administrateur"); err != ErrTPMWait {
+		t.Fatalf("lockout: %v", err)
+	}
+	s.failure = errors.New("device lost")
+	if err = a.Unlock("code administrateur"); err != ErrUnavailable || a.Allowed() {
+		t.Fatalf("device failure: %v", err)
+	}
+	if err = a.ChangeCode("code administrateur", "autre code", false); err != ErrNeedsOn {
+		t.Fatalf("changed closed: %v", err)
+	}
+	again, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = again.Unlock("code administrateur"); err != ErrUnavailable || again.Allowed() {
+		t.Fatal("opened without the sealing TPM")
+	}
+	s.failure = nil
+	a, err = Open(path, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.Unlock("code administrateur"); err != nil {
+		t.Fatal(err)
+	}
+	reads := s.reads
+	a.Lock()
+	if _, err = a.RecoveryPrivate("code administrateur"); err != nil || a.Allowed() || s.reads != reads+1 {
+		t.Fatalf("recovery granted or cached administration: %v", err)
+	}
+}
+func TestTPMFailureAtCreationKeepsNoCode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, _ := Open(path, &testTPM{failure: errors.New("TPM broken")})
+	if err := a.SetCode("un code assez long"); err != ErrUnavailable {
+		t.Fatalf("creation: %v", err)
+	}
+	again, err := Open(path)
+	if err != nil || again.State().Protected {
+		t.Fatal("failed creation committed a fallback")
+	}
+}
+func TestProtectionStateCannotDisappear(t *testing.T) {
+	for _, bad := range []string{"missing", `{"version":2,"key":{}}`, `{"version":2} {}`, `{"version":1,"print":"AAAA"}`} {
+		t.Run(bad, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "admin.json")
+			a, _ := Open(path)
+			if err := a.SetCode("un code assez long"); err != nil {
+				t.Fatal(err)
+			}
+			if bad == "missing" {
+				os.Remove(path)
+			} else {
+				os.WriteFile(path, []byte(bad), 0o600)
+			}
+			a, err := Open(path)
+			if err == nil || a == nil || !a.State().Protected || a.Allowed() || a.Unlock("un code assez long") != ErrUnavailable {
+				t.Fatalf("invalid state opened: %v", err)
+			}
+		})
+	}
+}
+func TestInterruptedCodeChangeKeepsRecovery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, _ := Open(path)
+	if err := a.SetCode("le code précédent"); err != nil {
+		t.Fatal(err)
+	}
+	token, err := recoverykey.Seal(a.RecoveryPublic(), []byte("recovery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	if err = a.ChangeCode("faux", "le nouveau code", false); err != ErrWrong {
+		t.Fatalf("wrong change: %v", err)
+	}
+	if err = a.ChangeCode("le code précédent", "le nouveau code", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		name, code string
+		old        bool
+	}{{"before commit", "le code précédent", true}, {"after commit", "le nouveau code", false}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			image, _ := os.ReadFile(path)
+			if scenario.old {
+				image = before
+			}
+			other := filepath.Join(t.TempDir(), "admin.json")
+			os.WriteFile(other, image, 0o600)
+			resumed, err := Open(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			private, err := resumed.RecoveryPrivate(scenario.code)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := recoverykey.Open(private, token); err != nil || string(got) != "recovery" {
+				t.Fatalf("recovery lost after cut: %v", err)
+			}
+		})
+	}
+}
+func TestRefusedTryIsDurableBeforeTPM(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	s := &testTPM{}
+	a, _ := Open(path, s)
+	if err := a.SetCode("le code précédent"); err != nil {
+		t.Fatal(err)
+	}
+	s.beforeChange = func() {
+		disk, err := Open(path, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if disk.f.Refused != 1 {
+			t.Fatal("try not committed before authorization")
+		}
+	}
+	if err := a.ChangeCode("le code précédent", "le nouveau code", false); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestUnreadableStorageClosesAuthorization(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, _ := Open(path)
+	if err := a.SetCode("un code assez long"); err != nil {
+		t.Fatal(err)
+	}
+	// A directory in place of the file prevents commit, even as root.
+	os.Remove(path)
+	os.Mkdir(path, 0o700)
+	if err := a.Unlock("un code assez long"); err != ErrUnavailable || a.Allowed() {
+		t.Fatalf("opened without durable state: %v", err)
+	}
+}
+
+// A local interactive operation, including the durable attempt and success
+// writes. The TPM path is measured separately on qualified real hardware.
+func BenchmarkVerifyCodeWithoutTPM(b *testing.B) {
+	a, err := Open(filepath.Join(b.TempDir(), "admin.json"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err = a.SetCode("un code assez long"); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if err = a.Check("un code assez long"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestStateMustBeARegularFile(t *testing.T) {
+	for _, kind := range []string{"symlink", "fifo", "directory"} {
+		t.Run(kind, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "admin.json")
+			a, _ := Open(path)
+			if err := a.SetCode("un code assez long"); err != nil {
+				t.Fatal(err)
+			}
+			data, _ := os.ReadFile(path)
+			os.Remove(path)
+			switch kind {
+			case "symlink":
+				os.WriteFile(path+".copy", data, 0o600)
+				if err := os.Symlink(path+".copy", path); err != nil {
+					t.Fatal(err)
+				}
+			case "fifo":
+				if err := syscall.Mkfifo(path, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "directory":
+				os.Mkdir(path, 0o700)
+			}
+			a, err := Open(path)
+			if err == nil || a.Allowed() {
+				t.Fatalf("accepted %s", kind)
+			}
+		})
+	}
+}

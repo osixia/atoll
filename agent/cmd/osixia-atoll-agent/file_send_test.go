@@ -1,0 +1,242 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	filerelayv1 "github.com/osixia/atoll/agent/internal/filerelayproto/v1"
+	"github.com/osixia/atoll/contracts/frame"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+)
+
+// fakeRelay stands for cmd/osixia-atoll-file-relay: the test writes its reports.
+type fakeRelay struct {
+	reports *io.PipeWriter
+	killed  chan struct{}
+	src     string
+}
+
+func testSends(t *testing.T) (*fileSends, chan *fakeRelay) {
+	t.Helper()
+	dir := t.TempDir()
+	s, err := openFileSends(testFiles(t, filepath.Join(dir, "state", "file-sending.pb")), []string{"internet", "travail", "perso"}, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each islet has a files port QEMU listens on.
+	for _, env := range s.envs.ids {
+		path := filepath.Join(dir, env+".sock")
+		ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer c.Close()
+			}
+		}()
+	}
+	s.port = func(env string) string { return filepath.Join(dir, env+".sock") }
+	relays := make(chan *fakeRelay, 4)
+	s.start = func(src, dst *net.UnixConn, fs *agentv1.FileSend, limit uint64) (relay, error) {
+		r, w := io.Pipe()
+		f := &fakeRelay{reports: w, killed: make(chan struct{}), src: fs.Source}
+		var closed bool
+		relays <- f
+		return relay{reports: r, kill: func() {
+			if !closed {
+				closed = true
+				close(f.killed)
+				w.Close()
+			}
+		}, wait: func() {}}, nil
+	}
+	return s, relays
+}
+
+func offer(src, dst string) *agentv1.FileSend {
+	return &agentv1.FileSend{Source: src, Destination: dst, OfferId: 3, ItemCount: 1, FileCount: 2, FolderCount: 1, TotalSize: 100, SourceName: "Internet"}
+}
+
+func (f *fakeRelay) report(t *testing.T, r *filerelayv1.Report) {
+	t.Helper()
+	if err := frame.Write(f.reports, r, maxReport); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitState(t *testing.T, s *fileSends, ok func(*agentv1.FileSendState) bool) *agentv1.FileSendState {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		_, states := s.snapshot()
+		if len(states) == 1 && ok(states[0]) {
+			return states[0]
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, states := s.snapshot()
+	t.Fatalf("state %v", states)
+	return nil
+}
+
+func TestFileSendsClosedByDefault(t *testing.T) {
+	s, _ := testSends(t)
+	if err := s.send(offer("internet", "travail")); err == nil || !strings.Contains(err.Error(), "fermé") {
+		t.Fatalf("send while closed: %v", err)
+	}
+}
+
+func TestFileSendRules(t *testing.T) {
+	s, _ := testSends(t)
+	if err := s.setRules(&agentv1.FileSending{Enabled: true, NoSend: []string{"inconnu"}}); err == nil {
+		t.Fatal("unknown islet accepted")
+	}
+	if err := s.setRules(&agentv1.FileSending{Enabled: true, NoSend: []string{"perso", "perso"}, NoReceive: []string{"internet"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Saved, and read again at the next start.
+	again, err := openFileSends(s.files, s.envs.ids, s.session)
+	if err != nil || !again.rules.Enabled || len(again.rules.NoSend) != 1 {
+		t.Fatalf("%v %v", again.rules, err)
+	}
+	for _, c := range []struct{ src, dst string }{{"perso", "travail"}, {"travail", "internet"}, {"internet", "internet"}, {"internet", "builder"}} {
+		if err := s.send(offer(c.src, c.dst)); err == nil {
+			t.Errorf("%s → %s accepted", c.src, c.dst)
+		}
+	}
+}
+
+func TestFileSendChecks(t *testing.T) {
+	s, _ := testSends(t)
+	_ = s.setRules(&agentv1.FileSending{Enabled: true})
+	bad := []*agentv1.FileSend{
+		nil,
+		{Source: "internet", Destination: "travail", ItemCount: 1, FileCount: 1, SourceName: "Internet"},
+		{Source: "internet", Destination: "travail", OfferId: 1, ItemCount: 1, FileCount: 1, TotalSize: 5 << 30, SourceName: "Internet"},
+		{Source: "internet", Destination: "travail", OfferId: 1, ItemCount: 1, FileCount: 1, SourceName: "../x"},
+	}
+	for _, fs := range bad {
+		if err := s.send(fs); err == nil {
+			t.Errorf("%v accepted", fs)
+		}
+	}
+	// A port answered by another account than the session is refused.
+	s.session++
+	if err := s.send(offer("internet", "travail")); err == nil {
+		t.Fatal("port of another account accepted")
+	}
+}
+
+func TestFileSendFollowsTheRelay(t *testing.T) {
+	s, relays := testSends(t)
+	_ = s.setRules(&agentv1.FileSending{Enabled: true})
+	if err := s.send(offer("internet", "travail")); err != nil {
+		t.Fatal(err)
+	}
+	r := <-relays
+	if err := s.send(offer("travail", "perso")); err == nil {
+		t.Fatal("second send with a busy islet accepted")
+	}
+	r.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Progress{Progress: &filerelayv1.Progress{Entries: 1, Bytes: 40}}})
+	waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Bytes == 40 })
+	// Beyond the totals: ignored.
+	r.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Progress{Progress: &filerelayv1.Progress{Entries: 1, Bytes: 4000}}})
+	r.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Result{Result: &filerelayv1.Result{Outcome: filerelayv1.Result_OUTCOME_SENT, Renamed: 1}}})
+	st := waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
+	if st.Outcome != agentv1.FileSendState_OUTCOME_SENT || st.Renamed != 1 || st.Bytes != 100 || st.Entries != 3 {
+		t.Fatalf("%v", st)
+	}
+	// The islets are free again.
+	if err := s.send(offer("travail", "perso")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFileSendRelayGone(t *testing.T) {
+	s, relays := testSends(t)
+	_ = s.setRules(&agentv1.FileSending{Enabled: true})
+	_ = s.send(offer("internet", "travail"))
+	r := <-relays
+	r.reports.Write([]byte{0, 0, 0xff, 0xff})
+	r.reports.Close()
+	st := waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
+	if st.Outcome != agentv1.FileSendState_OUTCOME_SOURCE_FAILED {
+		t.Fatalf("%v", st)
+	}
+}
+
+func TestFileSendCanceled(t *testing.T) {
+	s, relays := testSends(t)
+	_ = s.setRules(&agentv1.FileSending{Enabled: true})
+	_ = s.send(offer("internet", "travail"))
+	r := <-relays
+	s.cancel(&agentv1.FileSend{Source: "internet", OfferId: 3})
+	<-r.killed
+	st := waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
+	if st.Outcome != agentv1.FileSendState_OUTCOME_CANCELED {
+		t.Fatalf("%v", st)
+	}
+}
+
+func TestFileSendRevoked(t *testing.T) {
+	s, relays := testSends(t)
+	_ = s.setRules(&agentv1.FileSending{Enabled: true})
+	_ = s.send(offer("internet", "travail"))
+	r := <-relays
+	if err := s.setRules(&agentv1.FileSending{Enabled: true, NoReceive: []string{"travail"}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.killed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("send kept after its rule was closed")
+	}
+	st := waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
+	if st.Outcome != agentv1.FileSendState_OUTCOME_CANCELED {
+		t.Fatalf("%v", st)
+	}
+}
+
+func TestFileSendsInTheAPI(t *testing.T) {
+	s, _ := testSends(t)
+	call := withFileSends(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
+	resp := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SET_FILE_SENDING, FileSending: &agentv1.FileSending{Enabled: true}})
+	if resp.Error != "" || !resp.FileSending.GetEnabled() {
+		t.Fatalf("%v", resp)
+	}
+	resp = call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SEND_FILES, FileSend: offer("internet", "travail")})
+	if resp.Error != "" || len(resp.FileSends) != 1 {
+		t.Fatalf("%v", resp)
+	}
+}
+
+func TestPrepareFilesPorts(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "files")
+	for range 2 {
+		if err := prepareFilesPorts(dir, os.Getuid()); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Fatalf("folder %v %v", info, err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareFilesPorts(link, os.Getuid()); err == nil {
+		t.Fatal("a link taken for the folder")
+	}
+}

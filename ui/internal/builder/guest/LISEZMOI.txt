@@ -1,0 +1,12 @@
+Osixia Atoll : à faire dans cet îlot, avant de préparer son fichier
+
+Linux
+  Installez le service : sudo sh osixia-atoll-install-guest-agent.sh
+  Avant de donner le fichier à quelqu'un : sudo sh osixia-atoll-prepare-share.sh, puis éteignez.
+
+Windows
+  Depuis le disque des pilotes, lancez virtio-win-guest-tools.
+  Installez le service : clic droit sur osixia-atoll-install-guest-agent.cmd, Exécuter en tant qu'administrateur.
+  Désactivez le chiffrement de l'appareil et BitLocker : la clé ne suit pas le fichier.
+
+Les fichiers que vous ajoutez depuis l'outil apparaissent sur un autre lecteur de disque.

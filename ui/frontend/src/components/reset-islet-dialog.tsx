@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { api, type EnvironmentStatus, type State } from '@/bridge';
+import { useReserved } from '@/components/admin';
+import { isOpen } from '@/lib/environments';
+import { accent } from '@/lib/colors';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
+import { Spinner } from '@/components/ui/spinner';
+
+type Run = (action: () => Promise<void>) => Promise<void>;
+
+// The reset of an islet to its original state, asked from its page or from
+// the menu of its home card: request opens the question, after the
+// administrator code when the function is reserved; dialog is to be drawn
+// outside any menu, which would take it away as it closes.
+export function useResetIslet({environment, state, busy, run, onReset}: {environment: EnvironmentStatus; state: State; busy: boolean; run: Run; onReset?(): void}) {
+  const reserved = useReserved(state);
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [success, setSuccess] = useState(false);
+  const running = isOpen(environment);
+  const disabled = busy || environment.state === 'unknown' || pending;
+  const request = () => { if (!disabled) reserved.guard(() => { setOpen(true); setFailure(''); }); };
+  const reset = async () => {
+    setPending(true); setFailure(''); setSuccess(false);
+    try {
+      await run(async () => {
+        try {
+          await api().ResetIslet(environment.id);
+          setOpen(false); setSuccess(true); onReset?.();
+        } catch (cause) {
+          setFailure(cause instanceof Error ? cause.message : String(cause));
+          onReset?.(); // A failed reset can still have created its safety backup.
+        }
+      });
+    } finally { setPending(false); }
+  };
+  const dialog = <>
+    {reserved.dialog}
+    <Dialog open={open} onOpenChange={value => {
+      if (pending) return;
+      if (value && !open) { request(); return; }
+      setOpen(value); setFailure('');
+    }}>
+      <DialogContent style={accent(environment.color)} onEscapeKeyDown={event => { if (pending) event.preventDefault(); }} onPointerDownOutside={event => { if (pending) event.preventDefault(); }}>
+        <DialogHeader>
+          <DialogTitle>Réinitialiser {environment.name} ?</DialogTitle>
+          <DialogDescription>Ses fichiers, logiciels et réglages retrouveront l’état de l’îlot téléchargé ou installé. Vos documents et les changements faits depuis seront remplacés.</DialogDescription>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">Une sauvegarde « Avant réinitialisation » gardera l’état actuel. Vos autres sauvegardes, sa couleur et ses autorisations seront conservées.</p>
+        {running && <p className="text-sm font-medium">{environment.name} sera d’abord fermé.</p>}
+        {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
+        {pending && <p role="status" className="flex items-center gap-2 text-sm"><Spinner/>{running ? 'Fermeture en cours…' : 'Réinitialisation en cours…'} Laissez Atoll terminer.</p>}
+        <DialogFooter>
+          <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>Annuler</Button>
+          <Button variant="destructive" disabled={pending || busy || environment.state === 'unknown'} onClick={() => void reset()}>{running ? 'Fermer et réinitialiser' : 'Réinitialiser'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>;
+  return {request, disabled, dialog, success};
+}
+
+// The button of its page, with its result under it.
+export function ResetIsletDialog(props: {environment: EnvironmentStatus; state: State; busy: boolean; run: Run; onReset(): void}) {
+  const {request, disabled, dialog, success} = useResetIslet(props);
+  return <div className="grid justify-items-end gap-2">
+    <Button size="sm" disabled={disabled} onClick={request}><RotateCcw/>Réinitialiser cet îlot</Button>
+    {dialog}
+    {success && <p role="status" className="text-sm text-muted-foreground">{props.environment.name} a retrouvé son état d’origine.</p>}
+  </div>;
+}

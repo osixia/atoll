@@ -1,0 +1,173 @@
+package main
+
+import (
+	"context"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/upower"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// The warning of a low battery and the emergency shutdown
+// (ARCHITECTURE.md 10.3): osixia-atoll-agent reads the battery itself and decides,
+// at the thresholds of the configuration of the computer; the interface
+// only shows, then closes the islets when the countdown ends.
+
+// The countdown before turning off; osixia-atoll-agent then closes the islets and
+// turns the computer off itself (unattendedOff.battery).
+const batteryCountdown = time.Minute
+
+// stopper is a timer that can be stopped.
+type stopper interface{ Stop() bool }
+
+type batteryPhase int
+
+const (
+	batteryFine batteryPhase = iota
+	batteryCounting
+	batteryTurningOff
+)
+
+type batteryGuard struct {
+	now     func() time.Time
+	after   func(time.Duration, func()) stopper
+	rules   func() policy.BatteryRules
+	changed func()
+	// shutdown closes the islets and turns the computer off, nobody being
+	// there (unattendedOff.battery).
+	shutdown func()
+
+	mu      sync.Mutex
+	reading upower.Reading
+	// low stays on from the warning until the computer is plugged in: the
+	// warning comes once, not at each move of the charge around it.
+	low      bool
+	phase    batteryPhase
+	offAt    time.Time
+	forcedAt time.Time
+	timer    stopper
+	// revision makes a timer of a countdown cancelled do nothing.
+	revision uint64
+}
+
+func newBatteryGuard(rules func() policy.BatteryRules, changed func()) *batteryGuard {
+	return &batteryGuard{now: time.Now, after: func(d time.Duration, f func()) stopper { return time.AfterFunc(d, f) }, rules: rules, changed: changed}
+}
+
+// Run follows the battery until ctx ends.
+func (g *batteryGuard) Run(ctx context.Context) {
+	upower.Watch(ctx, g.Update)
+}
+
+// Update decides on a new reading of the battery.
+func (g *batteryGuard) Update(r upower.Reading) {
+	g.mu.Lock()
+	g.reading = r
+	changed := g.decide()
+	g.mu.Unlock()
+	if changed {
+		g.changed()
+	}
+}
+
+// Recheck decides again on the last reading, after a change of the
+// thresholds.
+func (g *batteryGuard) Recheck() {
+	g.mu.Lock()
+	changed := g.decide()
+	g.mu.Unlock()
+	if changed {
+		g.changed()
+	}
+}
+
+// decide applies the thresholds to the reading; it tells whether what the
+// interface sees changed. The caller holds g.mu.
+func (g *batteryGuard) decide() bool {
+	r, rules := g.reading, g.rules()
+	low, phase := g.low, g.phase
+	// Plugged in, or a charge unknown, never taken for an empty one: no
+	// warning, and a countdown stops; a turning off under way goes on.
+	if !r.Measured || !r.OnBattery {
+		g.low = false
+		if g.phase == batteryCounting {
+			log.Printf("battery: emergency shutdown cancelled")
+			g.stop()
+		}
+		return low != g.low || phase != g.phase
+	}
+	if r.Percentage <= rules.Warning {
+		g.low = true
+	}
+	if g.phase == batteryFine && (r.Percentage <= rules.Shutdown || r.Action) {
+		log.Printf("battery: %d %%, emergency shutdown in %v", r.Percentage, batteryCountdown)
+		g.low = true
+		g.phase = batteryCounting
+		g.offAt = g.now().Add(batteryCountdown)
+		revision := g.revision
+		g.timer = g.after(batteryCountdown, func() { g.turnOff(revision) })
+	}
+	return low != g.low || phase != g.phase
+}
+
+// stop ends a countdown or a forced shutdown. The caller holds g.mu.
+func (g *batteryGuard) stop() {
+	g.revision++
+	if g.timer != nil {
+		g.timer.Stop()
+		g.timer = nil
+	}
+	g.phase, g.offAt, g.forcedAt = batteryFine, time.Time{}, time.Time{}
+}
+
+// turnOff ends the countdown: osixia-atoll-agent closes the islets and turns the
+// computer off, whatever the interface does (ARCHITECTURE.md 10.3); the
+// computer plugged in meanwhile, it goes on, the turning off under way.
+func (g *batteryGuard) turnOff(revision uint64) {
+	g.mu.Lock()
+	if revision != g.revision || g.phase != batteryCounting {
+		g.mu.Unlock()
+		return
+	}
+	g.phase = batteryTurningOff
+	g.forcedAt = g.now().Add(batteryCloseTime + offMargin)
+	g.timer = nil
+	shutdown := g.shutdown
+	g.mu.Unlock()
+	log.Printf("battery: turning off")
+	g.changed()
+	if shutdown != nil {
+		shutdown()
+	}
+}
+
+// State is what the interface sees.
+func (g *batteryGuard) State() *agentv1.BatteryGuard {
+	rules := g.rules()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	s := &agentv1.BatteryGuard{Warning: uint32(rules.Warning), Shutdown: uint32(rules.Shutdown), Low: g.low, TurningOff: g.phase == batteryTurningOff}
+	if g.phase == batteryCounting {
+		s.OffAt = g.offAt.UnixMilli()
+	}
+	if g.phase == batteryTurningOff {
+		s.ForcedAt = g.forcedAt.UnixMilli()
+	}
+	return s
+}
+
+// withBatteryGuard gives the battery in every response, and decides again
+// when the configuration of the computer changes.
+func withBatteryGuard(call func(context.Context, *agentv1.Request) *agentv1.Response, g *batteryGuard) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		response := call(ctx, r)
+		if r.Action == agentv1.Action_ACTION_SET_COMPUTER && response.Error == "" {
+			g.Recheck()
+		}
+		response.Battery = g.State()
+		return response
+	}
+}

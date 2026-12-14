@@ -1,0 +1,5 @@
+# Environment of labwc on the host; the interface adds the keyboard layout
+# between its markers.
+# Ctrl+Alt+F1…F12 are ordinary keys: labwc would switch with them, whatever
+# rc.xml binds, to a text console of the host, where one logs in.
+XKB_DEFAULT_OPTIONS=srvrkeys:none

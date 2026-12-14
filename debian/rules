@@ -1,0 +1,35 @@
+#!/usr/bin/make -f
+# The packages of Osixia Atoll (ARCHITECTURE.md 13.3): only files and what
+# debhelper writes from them, no script of ours run as root. Built from the
+# programs and images make build leaves in bin/ (scripts/packages.sh).
+
+%:
+	dh $@ --with installsysusers
+
+# Built by make build: nothing to configure, build, test or clean here. Above
+# all, dh_auto_clean must never run make clean, which empties bin/.
+override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_install override_dh_auto_clean override_dh_autoreconf override_dh_update_autotools_config:
+
+# Installed, enabled, never started nor restarted by the package: the new
+# version takes effect at the next start (ARCHITECTURE.md 13.3).
+override_dh_installsystemd:
+	dh_installsystemd --no-start --no-stop-on-upgrade --no-restart-after-upgrade
+
+# Installed as make build leaves them, which lets make dev compare them:
+# Go programs neither stripped nor compressed, no debug package; the
+# initramfs of the system VMs not normalized (dh_strip_nondeterminism
+# rewrites the dates of a cpio, and the image no longer matches the
+# SHA256SUMS beside it: osixia-atoll-agent refuses to start it).
+override_dh_dwz override_dh_strip override_dh_strip_nondeterminism:
+
+# Each package needs the others at least at its own version, given by
+# scripts/packages.sh (OSIXIA_MINIMUM): a new interface never runs with an
+# older agent (ARCHITECTURE.md 13.3); in development, the lowest of its
+# version, so that make dev installs a package alone.
+override_dh_gencontrol:
+	test -n "$(OSIXIA_MINIMUM)"
+	dh_gencontrol -- -Vosixia:Minimum=$(OSIXIA_MINIMUM)
+
+# The images of the system VMs are already compressed or large.
+override_dh_builddeb:
+	dh_builddeb --destdir=bin/deb -- -Zzstd -z3

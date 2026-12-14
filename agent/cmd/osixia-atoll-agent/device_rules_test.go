@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/osixia/atoll/contracts/devices"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// osixia-atoll-agent refuses an attachment the rules of the person refuse, and
+// takes back the devices new rules no longer let in; the rules come back
+// after a restart.
+func TestDeviceRulesDecideAttachment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "device-rules.pb")
+	known := func(id string) bool { return id == "debian" || id == "ubuntu" }
+	s, err := openDeviceRules(testFiles(t, path), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := &agentv1.UsbDevice{BusId: "1-2", VendorId: 0x0781, ProductId: 0x5581, Serial: "A1", Environment: "debian", Interfaces: []*agentv1.UsbInterface{{Class: 0x08}}}
+	keyboard := &agentv1.UsbDevice{BusId: "1-3", Interfaces: []*agentv1.UsbInterface{{Class: 0x03, Protocol: 1}}}
+	network := &agentv1.UsbDevice{BusId: "1-4", Interfaces: []*agentv1.UsbInterface{{Class: 0x02}}}
+	usb := &accessUSBFixture{state: &agentv1.UsbVm{Connected: true, Devices: []*agentv1.UsbDevice{storage, keyboard, network}}}
+	attached := 0
+	call := enforceDeviceRules(func(_ context.Context, req *agentv1.Request) *agentv1.Response {
+		if req.Action == agentv1.Action_ACTION_USB_ATTACH {
+			attached++
+		}
+		return &agentv1.Response{}
+	}, usb, s)
+	ctx := context.Background()
+	attach := func(id, environment string) *agentv1.Response {
+		return call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USB_ATTACH, Id: id, Environment: environment})
+	}
+	if r := attach("1-2", "ubuntu"); r.Error != "" || attached != 1 {
+		t.Fatalf("storage without rules refused: %q", r.Error)
+	}
+	for _, id := range []string{"1-3", "1-4"} {
+		if r := attach(id, "ubuntu"); r.Error == "" {
+			t.Fatalf("%s given to an islet", id)
+		}
+	}
+	// Storage turned off for the computer: the one given is taken back.
+	off := &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Off: []string{"usb/storage"}}, Islets: map[string]*agentv1.IsletDeviceRules{"retired": {UsbClosed: true}}}
+	r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_RULES, DeviceRules: off})
+	if r.Error != "" || len(usb.detached) != 1 || usb.detached[0] != "1-2" || r.DeviceRules.Islets["retired"] != nil {
+		t.Fatalf("rules: %q, detached %v, %v", r.Error, usb.detached, r.DeviceRules)
+	}
+	if r := attach("1-2", "ubuntu"); r.Error == "" || attached != 1 {
+		t.Fatal("storage attached while turned off")
+	}
+	// USB closed to one islet only, and a black list.
+	closed := &agentv1.DeviceRules{Islets: map[string]*agentv1.IsletDeviceRules{"debian": {UsbClosed: true}}}
+	call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_RULES, DeviceRules: closed})
+	if attach("1-2", "debian").Error == "" || attach("1-2", "ubuntu").Error != "" {
+		t.Fatal("USB closed to debian only")
+	}
+	deny := &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Deny: []*agentv1.DeviceRef{{Bus: "usb", Identity: "usb:0781:5581:"}}}}
+	call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_RULES, DeviceRules: deny})
+	if attach("1-2", "ubuntu").Error == "" {
+		t.Fatal("model of the black list attached")
+	}
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_RULES, DeviceRules: &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Off: []string{"usb/network"}}}}); r.Error == "" {
+		t.Fatal("invalid rules kept")
+	}
+	again, err := openDeviceRules(testFiles(t, path), known)
+	if err != nil || len(again.rules.GetComputer().GetDeny()) != 1 {
+		t.Fatalf("rules after a restart: %v %v", again.rules, err)
+	}
+}
+
+// What the policy imposes on an islet bounds its devices: a closed bus or
+// a kind turned off refuses the attachment and takes back what was given;
+// the response shows the islet so, even without rules of the person; rules
+// of the person that would open it are refused.
+func TestIsletDevicesImposed(t *testing.T) {
+	s, err := openDeviceRules(testFiles(t, filepath.Join(t.TempDir(), "device-rules.pb")), func(id string) bool { return id == "debian" || id == "ubuntu" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := &agentv1.UsbDevice{BusId: "1-2", VendorId: 0x0781, ProductId: 0x5581, Serial: "A1", Environment: "debian", Interfaces: []*agentv1.UsbInterface{{Class: 0x08}}}
+	usb := &accessUSBFixture{state: &agentv1.UsbVm{Connected: true, Devices: []*agentv1.UsbDevice{storage}}}
+	call := enforceDeviceRules(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, usb, s)
+	imposed := map[string]*policy.Setting[policy.IsletDevices]{}
+	s.isletsGiven = func() func(id string) *policy.Setting[policy.IsletDevices] {
+		return func(id string) *policy.Setting[policy.IsletDevices] { return imposed[id] }
+	}
+	s.islets = func() []string { return []string{"debian", "ubuntu"} }
+	ctx := context.Background()
+	attach := func(environment string) string {
+		return call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USB_ATTACH, Id: "1-2", Environment: environment}).Error
+	}
+	imposed["debian"] = &policy.Setting[policy.IsletDevices]{Value: policy.IsletDevices{USB: true, Bluetooth: true, Rules: devices.Rules{Off: []string{"usb/storage"}}}, Imposed: true}
+	s.recheck()
+	if len(usb.detached) != 1 || attach("debian") == "" || attach("ubuntu") != "" {
+		t.Fatalf("kind turned off for debian: detached %v", usb.detached)
+	}
+	imposed["debian"] = &policy.Setting[policy.IsletDevices]{Value: policy.IsletDevices{Bluetooth: true}, Imposed: true}
+	r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+	if islet := r.DeviceRules.Islets["debian"]; islet == nil || !islet.UsbClosed || islet.BluetoothClosed || r.DeviceRules.Islets["ubuntu"] != nil {
+		t.Fatalf("shown %v", r.DeviceRules.Islets)
+	}
+	if attach("debian") == "" {
+		t.Fatal("USB closed by the policy attached")
+	}
+	open := &agentv1.DeviceRules{Islets: map[string]*agentv1.IsletDeviceRules{"debian": {}}}
+	if call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_RULES, DeviceRules: open}).Error == "" {
+		t.Fatal("rules opening what the policy closes kept")
+	}
+	imposed["debian"].Imposed = false
+	if attach("debian") != "" {
+		t.Fatal("a proposal refuses")
+	}
+	imposed["debian"].Imposed = true
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_RULES, DeviceRules: r.DeviceRules}); r.Error != "" {
+		t.Fatalf("the rules shown sent back refused: %v", r.Error)
+	}
+}

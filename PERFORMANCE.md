@@ -1,0 +1,215 @@
+# Mesures de consommation
+
+Ce que coûte Atoll, scénario par scénario : la dernière mesure de chacun, avec sa date et la machine ; l’ancienne seulement pour comparer une optimisation, avant et après. Une mesure refaite remplace l’ancienne ; celle d’un composant disparu s’en va. L’historique est dans Git (`git log -p -- PERFORMANCE.md`).
+
+## Méthode
+
+Relever sur une durée fixe les compteurs de CPU, la mémoire (PSS pour l’interface, dont les pages sont partagées ; RSS ou `memory.current` pour les VM), les processus lancés et les réveils (changements de contexte des fils) ; le `%CPU` cumulé de `ps` ne distingue pas un pic de démarrage d’une charge continue. Sans compilation pendant la mesure. CPU en pourcentage d’un cœur. Ne jamais arrêter une VM système ni allonger un délai de révocation pour obtenir un meilleur chiffre.
+
+Scénarios :
+
+1. Au repos, aucun îlot ouvert, interface masquée ;
+2. Un îlot ouvert et immobile, puis plusieurs sur des écrans distincts ;
+3. Accueil visible, puis Réseau et recherche Bluetooth ;
+4. Carte son USB ou casque Bluetooth au repos, puis lecture et appel, avec et sans amélioration de la voix ;
+5. Révocation d’un accès micro ou réseau ;
+6. Démarrage : ordinateur, ouverture du coffre, VM système.
+
+## Essai ARM64 émulé sur AMD64 (14 décembre 2026)
+
+Banc jetable hors du produit, sur l’Intel Core i5-8265U : QEMU 10.2.1 d’Ubuntu, machine `virt`, Cortex-A72, TCG multithread, deux processeurs et 1 Gio. Image officielle `debian-13-nocloud-arm64.qcow2` de Debian 13, empreinte SHA-512 vérifiée contre celle publiée, noyau `6.12.121+deb13-arm64`. Disque et surcouche dans `/tmp` (tmpfs). Le démarrage UEFI complet n’a pas donné de session pendant l’observation ; les mesures et échanges ci-dessous sont ceux du même noyau et de son initramfs démarrés directement avec `init=/bin/bash`, sans bureau ni initialisation normale de Debian. Ce ne sont pas des mesures d’un îlot Atoll utilisable.
+
+Une copie inchangée de l’image du pare-feu `bin/fwvm` tourne en AMD64 sous KVM (192 Mio configurés). Les deux VM sont reliées par une carte `virtio-net-pci` de chaque côté et des sockets Unix QEMU, à la place des TAP du produit ; un répondant Ethernet/UDP fictif termine la sortie du pare-feu, sans réseau extérieur. Aucun îlot, périphérique physique ou service du poste n’a été repris ni arrêté.
+
+| Mesure | Résultat |
+| --- | ---: |
+| Noyau ARM et initramfs jusqu’au shell de diagnostic | 27,1 s |
+| SHA-256 de 256 blocs d’1 Mio, ARM64 émulé | 8,44 s |
+| Même boucle Go compilée en AMD64 sur ce poste, une exécution | 1,26 s |
+| QEMU ARM, CPU sur 30 s après la fin du calcul et 5 s d’attente | 2,27 % d’un cœur |
+| QEMU ARM, mémoire en fin de relevé | 476,3 Mio PSS ; 490,8 Mio RSS |
+| Copie du pare-feu, CPU sur ces mêmes 30 s | 100 % d’un cœur, anomalie à expliquer |
+
+Le calcul choisi est environ 6,7 fois plus lent en émulation ; ce rapport ne s’extrapole ni à un navigateur ni à la visioconférence. La mesure de repos porte sur un shell et le service invité ARM64, pas sur un bureau ; le coût anormal du pare-feu doit être isolé avant toute comparaison de consommation avec Atoll. Aucune compilation pendant ces relevés.
+
+**Échanges essayés.** Avec l’adresse IPv4 réglée manuellement, le même plan du pare-feu laisse passer un écho UDP, le coupe après confirmation du plan fermé puis le laisse de nouveau passer après réouverture ; réponses en 77 ms puis 5 ms, délai du client de 2 s pour constater la coupure, pas une mesure du délai de révocation. Le vrai `osixia-atoll-guest-agent` compilé en ARM64 annonce le protocole 8 et reçoit son accueil sur le canal virtio-serial actuel. Un support USB virtuel branché au contrôleur XHCI est lu en lecture seule et fournit les exécutables ; les contrôleurs XHCI/EHCI et la carte graphique virtio sont reconnus par Linux, sans accélération 3D. Ce n’est pas un essai de redirection depuis la VM USB, ni d’affichage de bureau par la visionneuse.
+
+**Non abouti.** Le client DHCP de diagnostic n’a reçu aucune offre : la capture du lien montre une découverte IPv4 valide (longueurs et sommes de contrôle vérifiées), sans réponse. À reproduire avec un invité AMD64 dans le même banc pour séparer un défaut du banc, de l’image du pare-feu ou de l’invité. Le démarrage complet de Debian, le DHCP, le DNS, le bureau SPICE, la 3D, le son, les périphériques physiques et les sauvegardes restent à qualifier. Cet essai précède l’ajout du mode de dépannage ; il ne valide pas son parcours intégré. Traces et programmes jetables : `/tmp/osixia-atoll-arm-trial/`, notamment `trial.log`, `arm-console.log`, `normal-boot-console.log` et `fw-link.pcap` ; les grosses images de préparation sont retirées après l’essai.
+
+## Initramfs des UKI de notre ISO (13 décembre 2026)
+
+UKI de l’emplacement a, version de développement, noyau 7.3.8 de forky, initramfs dracut `--no-hostonly` compressé en gzip. Avant (2026.12.7) : **55,1 Mo** compressés, **197 Mo** décompressés, dont 47 Mo de systèmes de fichiers, 25 Mo de contrôleurs SCSI et 12 Mo de réseau. Après `initramfsTrim` (`system-builder/internal/system/slim.go`, 2026.12.8) : **38,5 Mo** compressés, **129 Mo** décompressés (fs 11 Mo, SCSI 8,9 Mo, réseau 1,6 Mo) ; UKI de 53,4 Mo. Installation chiffrée, ouverture par le TPM et serrure liée au PCR 7 essayées avec lui dans une VM. Le reste du gros : 34 Mo de bibliothèques (libcrypto 6,4 Mo, glib et gio de `ostree`), le stockage (md 6,8 Mo, hid 5,6 Mo, usb 4,8 Mo, ata 4,3 Mo).
+
+## Suppression d’une personne : nettoyage par des descripteurs (27 novembre 2026)
+
+`BenchmarkRemoveTree`, Go linux/amd64, Intel Core i5-8265U, une exécution (`-benchtime=1x -benchmem`), `/tmp` en tmpfs : suppression et synchronisation d’un dossier de **1 000 petits fichiers**, préparés hors mesure. Résultat : **10,0 ms**, **85 312 octets alloués**, **3 047 allocations**. Aucun contenu de fichier n’est lu ; les noms sont traités par lots de 256, sans suivre les liens ni franchir un point de montage. Aucun traitement ni sondage permanent au repos ; une seule reprise des nettoyages en attente au démarrage du service.
+
+Ce banc ne mesure ni l’effacement sur un disque physique, ni les échanges avec les VM système, ni la fermeture d’un coffre occupé. La durée et les ressources du retrait complet d’une personne avec de vrais îlots restent à mesurer sur notre ISO.
+
+## Retrait du code : copie vers l’espace en clair (27 novembre 2026)
+
+`BenchmarkCopyOut`, Go linux/amd64, Intel Core i5-8265U, une exécution (`-benchtime=1x -benchmem`), dans `/tmp` en tmpfs : un fichier alloué de 64 Mio est copié en flux et synchronisé, la source restant intacte. Mesure : **73,2 ms**, **916,9 Mo/s**, **1 062 912 octets alloués** et **86 allocations**. Le tampon de copie est de 1 Mio ; le dossier temporaire demande une copie supplémentaire des données, avec 64 Mio de marge contrôlée avant la copie. Aucun processus ni sondage n’est ajouté au repos ; la progression est envoyée tous les 64 Mio et à la fin.
+
+Cette mesure porte sur la copie en mémoire et ses synchronisations, pas sur un disque physique ni sur la fermeture des îlots ou du coffre. Les tests séparés vérifient les liens, les disques QCOW2 avec parent, l’annulation avant publication et la conservation de la source. Restent les durées, le pic de mémoire global et l’occupation temporaire avec un véritable disque d’îlot sur notre ISO, ainsi que les coupures réelles avant et après publication.
+
+## Duplication locale : préparation chiffrée de 64 Mio (27 novembre 2026)
+
+Sur le portable Intel Core i5-8265U, Linux amd64, huit processeurs logiques : binaire de test Go déjà compilé, `BenchmarkLocalDuplicationPrepare`, une exécution (`-test.benchtime=1x`). Un contenu synthétique de 64 Mio est scellé sur le disque temporaire puis relu, vérifié et rechiffré dans l’import en attente avec un nouveau code d’activation. Le contenu est produit en flux, sans tampon de 64 Mio ; les dérivations de clés habituelles sont incluses. Ce scénario ne contient aucune référence d’image immuable : il ne mesure donc pas leur copie personnelle désormais nécessaire. Aucun service ni suivi n’est ajouté au repos.
+
+| Mesure | Résultat |
+| --- | ---: |
+| Préparation mesurée par Go | 0,819 s (81,9 Mo/s) |
+| Durée totale du processus de mesure | 1,00 s |
+| Temps CPU utilisateur / système | 1,19 / 0,18 s |
+| Pic RSS du processus de mesure | 146 828 Kio (143,4 Mio) |
+| Fichiers temporaires cumulés à la fin de la préparation | 128,0 Mio |
+
+Le pic mémoire est celui du processus de test ponctuel, pas celui de l’agent au repos. La place additionne la préparation et les données en attente coexistantes, avant suppression de la préparation. Cette mesure ne comprend ni l’ouverture/récupération d’un coffre, ni la conversion d’un QCOW2, ni la copie finale dans le nouveau coffre ; elle ne qualifie pas le coût d’un véritable îlot. Ces essais restent dans AVANCEMENT.md.
+
+## Une Debian ouverte, toutes les VM système (scénario 2, 19 novembre 2026)
+
+Relevé à 21 h 30 sur le portable de développement (Alder Lake), dock débranché, `make dev-session` de 21 h 00 : VM système toutes en marche (VPN, pare-feu, réseau, USB avec `00:14.0` et `0d.0`, Bluetooth), Debian ouverte, un seul écran (eDP-1), secteur branché. Deux relevés de 60 s concordants, CPU en pourcentage d’un cœur (temps utilisateur et système de tous les fils), réveils comptés par les changements de contexte. **Pas au repos pour le réseau** : Debian recevait environ 4,8 Mo/s (3 000 paquets/s), sans qu’on sache quoi (mise à jour, vidéo).
+
+| Groupe | CPU | Réveils/s | Mémoire |
+| --- | ---: | ---: | ---: |
+| Interface (`osixia-atoll-ui`, fenêtres des écrans, WebKit) | 2,4 % | 465 | 577 Mio PSS |
+| dont `osixia-atoll-ui` principal | 1,8 % | 364 | |
+| `osixia-atoll-agent` | 0,7 % | 175 | 22 Mio RSS |
+| labwc et kanshi | 2,0 % | 30 à 55 | |
+| VM pare-feu | 9,1 à 9,8 % | 1 290 | 200 Mio RSS |
+| VM réseau | 9,0 à 9,2 % | 845 | 307 Mio RSS |
+| VM USB | 0,1 % | 11 | 305 Mio RSS |
+| VM Bluetooth | 0,2 % | 12 | 301 Mio RSS |
+| VM VPN | 0,3 % | 16 | 240 Mio RSS |
+| Debian | 1,8 à 2,0 % | 250 | 2 951 Mio RSS |
+| Passerelle, libvirt | 0 % | 1 | |
+
+- Le pare-feu et la VM réseau suivent le trafic de Debian : leurs fils `vhost` font l’essentiel des réveils (700 et 530 réveils/s pour le pare-feu, 460 pour la réseau). C’est une charge de débit (environ 18 % d’un cœur pour 4,8 Mo/s à travers les deux), pas une charge au repos : à refaire Debian inactive.
+- Sans le dock, la VM USB revient au repos : 0,1 % et 11 réveils/s (2,4 % et 25 réveils/s le 16 novembre avant les événements du noyau, 25 % pendant le câble figé du 18 novembre). Aucun processus lancé par Atoll pendant le relevé : ceux qu’on voit viennent de l’éditeur (`gopls`).
+- À regarder : `osixia-atoll-ui` principal, 364 réveils/s au repos de l’interface, et `osixia-atoll-agent`, 175 ; peut-être liés au trafic (lectures réseau), à vérifier Debian inactive. La VM Bluetooth occupe 301 Mio (195 le 16 novembre).
+- Non mesuré : la puissance (RAPL demande root, `sudo` non disponible sans mot de passe pendant le relevé) et les interruptions au repos (7 300 à 9 900/s ici, trafic Wi-Fi compris ; 1 105 le 16 novembre au repos).
+
+## Interface avec Windows ouvert, puis sans îlot (2 décembre 2026)
+
+Deux relevés de 60 s dans la même session de développement sur le portable Intel Core i7-1255U. Fenêtre principale demandée masquée (visibilité non vérifiée). Deux processus QEMU d’îlot au premier passage, dont Windows, puis aucun processus QEMU. Les huit processus vivants de l’interface avaient les mêmes PID aux deux passages.
+
+| Mesure | Avec Windows | Sans îlot |
+| --- | ---: | ---: |
+| Interface, CPU (% d’un cœur) | 3,4 % | 0,96 % |
+| Interface, PSS | 579 Mio | 614 Mio |
+| Dont les quatre moteurs de rendu WebKit | 402 Mio | 438 Mio |
+| `osixia-atoll-ui` principal, changements de contexte/s | 192 | 188 |
+| `osixia-atoll-ui` principal, CPU | 1,07 % | 0,63 % |
+| `osixia-atoll-agent`, CPU et changements de contexte/s | — | 0,15 % et 30/s |
+
+Sans îlot, 201 changements de contexte/s pour l’interface en comptant les fils présents aux deux bornes. Avec Windows, le delta d’un moteur WebKit était négatif en sommant les compteurs de tous les fils à chaque borne, donc pas de total fiable pour l’interface. PSS de `osixia-atoll-agent` inaccessible. La PSS est un instantané à la fin de chaque relevé. Reste à mesurer fenêtre affichée et à identifier les fils qui expliquent les changements de contexte du processus principal.
+
+Après un rechargement de l’interface, toujours sans QEMU, un relevé de 15 s par fil a trouvé environ 11 changements de contexte/s dans le processus principal, puis un relevé de 30 s en a trouvé 249/s dans le principal, 528/s dans le processus des fenêtres d’écran et 385/s dans le moteur WebKit le plus actif. La visibilité des fenêtres et l’activité de l’utilisateur n’ont pas été contrôlées. La PSS de l’interface en fin de second relevé était de 528 Mio, dont 346 Mio dans les quatre moteurs de rendu. À reproduire avec fenêtre masquée, puis accueil affiché, sans interaction, pour attribuer les écarts.
+
+## Vidéo plein écran dans Windows (8 décembre 2026, i5-8265U)
+
+Windows 11 (QXL, sans 3D, 4 processeurs, 8 Gio), connexion SPICE remise à la visionneuse, une vidéo plein écran dans Edge (format et définition non relevés). CPU par fil sur 15 s, en pourcentage d’un cœur : les 4 processeurs virtuels de 79 à 83 % chacun (325 % en tout), le fil SPICE de QEMU 4,5 %, son fil principal 3,9 %, la visionneuse 17 %, `osixia-atoll-agent` sous 0,5 %. **Le décodage et le dessin dans Windows dominent**, l’affichage coûte environ 26 % ; l’invité est presque saturé.
+
+## Attente des changements de osixia-atoll-agent (2 décembre 2026)
+
+Sur le portable Intel Core i7-1255U, un processus QEMU présent, une sonde Go utilisant le client IPC normal a ajouté une attente `ACTION_WATCH` à la fois, sans modifier l’état. Après la première réponse, **12 réponses sur 12** sont arrivées sans changement d’instance ni de révision, après **5,002 à 5,003 s** chacune, avec **457 octets de protobuf** par réponse. Sur 60,03 s, la sonde a consommé **19,35 ms de CPU** (0,032 % d’un cœur), formatage des résultats et mesure inclus. Cela chiffre le transport et le décodage côté sonde. Le traitement dans `osixia-atoll-ui` et la construction de la réponse dans `osixia-atoll-agent` restent à isoler, le noyau refusant le profilage `perf` de ces processus avec les droits disponibles.
+
+## Son d’un îlot piloté par osixia-atoll-agent (30 novembre 2026, portable)
+
+Debian ouverte depuis 40 s, aucun son joué. Son serveur PipeWire et son wireplumber, sous le compte de l’îlot : 8,6 et 14,9 Mio RSS (bibliothèques partagées comprises ; PSS illisible sans root), aucun temps CPU ni changement de contexte sur 30 s. **À mesurer** : en lecture et au micro (CPU, réveils, délai du son), et le gain d’une configuration sans wireplumber.
+
+## Prêt d’un dock DisplayLink à l’ordinateur
+
+Deux écrans 1920×1080 : la VM USB entre 0,4 et 1 % d’un cœur au repos, 4 à 8 % en travail courant, jusqu’à 19 % en pointe ; le relais USB/IP de l’ordinateur 0 à 2 % ; le reste est DisplayLinkManager, comme sans Atoll.
+
+## VM système au repos (scénario 1)
+
+- **Au démarrage, sans îlot ni réseau privé** (22 novembre 2026, portable) : seules la VM pare-feu (226 Mio résidents) et la VM réseau (371 Mio) tournent ; la VM VPN ne démarre qu’avec un réseau privé.
+- **VM USB** (16 novembre 2026, portable de développement, aucun périphérique, 1 h 20 de marche) : avant les événements du noyau, 350 Mio, 2,4 % d’un cœur et 25 réveils/s, l’agent de la VM relisant chaque seconde `/sys`, les prises audio et les claviers ; après (19 novembre, ci-dessus), 0,1 % et 11 réveils/s. Sa mémoire est réservée d’avance par les contrôleurs donnés entiers (VFIO).
+- **VM Bluetooth** (16 novembre 2026, portable de développement, aucun périphérique) : 195 Mio, 0,37 % et 12,6 réveils/s ; 301 Mio le 19 novembre. Le relais du son ferme le flux vers la VM après 5 s de silence. **À mesurer** : en lecture audio, avec une enceinte (CPU, réveils, délai du son).
+
+## Coffre (scénario 6, 24 novembre 2026, portable)
+
+Création d’un coffre : 21,3 s, 56 s de processeur, 1 Gio de mémoire au plus fort (trois Argon2id ; la récupération en coûte cinq). Pic seulement, rien au repos ; les requêtes de création, d’ouverture, de fermeture et de récupération ont 2 minutes (`agentipc.SlowRequestTime`).
+
+## Code administrateur et export sans TPM (26 novembre 2026, i5-8265U)
+
+Bancs Go 1.26, Linux amd64, Intel Core i5-8265U, sans TPM : trois séries de cinq opérations, sans compilation concurrente. Médiane des moyennes par série ; fichiers d’état dans le dossier temporaire du banc. Vérification avec le bon code, incluant l’écriture durable de l’essai puis de sa réussite ; export d’une politique vide protégé par son propre code généré, sans écriture USB. Argon2id : 3 passes, 64 Mio, un fil.
+
+| Opération | Temps par opération | Allocations cumulées par opération |
+| --- | ---: | ---: |
+| Vérifier le code administrateur | 143 ms (141 à 143 ms selon la série) | 64,02 Mio |
+| Protéger l’export | 142 ms (142 à 151 ms selon la série) | 64,01 Mio |
+
+Les allocations sont celles de `go test -benchmem`, pas un pic RSS ni de la mémoire conservée au repos. Mesure ponctuelle, sans relevé de CPU ou de réveils au repos ; elle ne couvre ni le coût du TPM physique, ni la création initiale de la paire de récupération, ni la lecture et l’écriture d’une clé USB. Bancs reproductibles : `BenchmarkVerifyCodeWithoutTPM` (`internal/admin`) et `BenchmarkGeneratedExport` (`internal/policybundle`), `-benchtime=5x -count=3`.
+
+## Voix du lecteur d’écran : Siwis et Estelle (24 novembre 2026, i7-1255U)
+
+Référence Atoll : Siwis medium et Piper 1.8.0. Estelle : Pocket TTS de la publication 4.0.1, modèle français six couches, modes standard et int8. Sur i7-1255U, trois lancements par configuration. Chaque lancement produit « espace » à froid puis deux séries identiques de onze annonces et lettres à vitesse native. Cache d’Atoll et lecture sonore exclus. Le banc utilise la sortie WAV de Piper et la réponse en flux de Kyutai sur 127.0.0.1. Les délais suivants sont des médianes. Les secondes CPU cumulent tous les fils du moteur.
+
+| Mesure | Siwis | Estelle standard | Estelle int8 |
+| --- | ---: | ---: | ---: |
+| Premier « espace » complet, à froid | 364 ms | 427 ms | 488 ms |
+| CPU jusqu’au premier « espace » | 0,36 s | 1,31 s | 1,01 s |
+| Pic de RAM jusqu’au premier « espace » | 132 Mio | 649 Mio | 437 Mio |
+| Premiers octets audio, moteur chargé | 54 ms | 50 ms | 29 ms |
+| Annonce complète, moteur chargé | 54 ms | 219 ms | 122 ms |
+| CPU pour 22 annonces | 2,15 s | 29,02 s | 16,96 s |
+| RAM résidente après les annonces | 129 Mio | 739 Mio | 418 Mio |
+| Pic de RAM sur la série | 245 Mio | 768 Mio | 464 Mio |
+
+Aucun temps CPU détecté sur les trois secondes d’attente entre la série et l’arrêt, avec une résolution de 10 ms du compteur. Le délai avant les premiers octets ne mesure ni le démarrage du son dans PipeWire ni l’interruption lors d’un changement de focus. La quantification actuelle se fait au chargement et utilise les mêmes fichiers distribués.
+
+| Distribution x86-64 | Piper et Siwis | Pocket TTS et Estelle |
+| --- | ---: | ---: |
+| Archive gzip à télécharger | 72 Mio | 167 Mio |
+| Fichiers installés, taille logique | 99 Mio | 240 Mio |
+
+## Suivis par événements plutôt que par sondage (17 novembre 2026)
+
+### Îlots suivis sans sondage
+
+L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixia-atoll-agent`, `Manager.Run` relit leurs états en un appel (`ACTION_MANAGED_ISLET_STATES`) à chaque événement que l’agent signale (`ManagedChanged`), jamais à intervalles ; les moteurs sans événements (tests) relisent encore toutes les 2 s. Plus de contrôle du réseau des îlots par l’interface (`keepOnTaps`), `osixia-atoll-agent` les définissant lui-même sur leur carte. Pas encore mesuré depuis le retrait du suivi `virsh event` de la session.
+
+### Écrans et règles du pare-feu sans sondage (17 novembre 2026)
+
+**Écrans.** `display.Service.Run` lançait `wlr-randr` deux fois toutes les 3 s : `refresh` lisait les écrans, puis `load` les relisait. Un passage les lit maintenant une fois, et une seconde seulement quand il vient d’allumer un écran (`rescue`) ou de changer une échelle. Sous labwc, les écrans branchés ou débranchés arrivent par les événements du noyau (`SUBSYSTEM=drm`, `watchUevents`, la même écoute que la luminosité, et seulement les messages du noyau) : lus 300 ms après l’événement, la rafale passée, puis 2 s après, kanshi les ayant placés. Une relecture toutes les 30 s reste pour ce que le noyau ne voit pas, comme les écrans d’un labwc imbriqué ; toutes les 3 s si l’écoute tombe. Mesure, interface rechargée, Atoll au repos : 13 `wlr-randr` en 30 s avant (une partie échappe au relevé), aucun en 60 s après. Pas encore essayé avec un écran branché ou débranché pour de vrai.
+
+**Règles du pare-feu.** Le suivi du VPN de l’agent réécrivait toutes les 5 s les règles de sa table `nft`, même identiques et même sans VPN : 6 `nft` en 30 s au repos. Il compare maintenant la génération de nf_tables, que le noyau incrémente à chaque transaction de règles par n’importe quel programme, lue par un message netlink (`vpn.NFTGeneration`), sans processus : mêmes règles et même génération que sa dernière écriture, il ne réécrit pas. La génération n’est retenue que si l’écriture l’a avancée d’exactement un (rien d’autre entre-temps) ; illisible, en échec ou mêlée à une autre modification, les règles sont réécrites au tour suivant, comme avant. Une règle retirée ou une table vidée par un autre programme est donc réécrite au plus tard 5 s après, comme avant. Pas encore mesuré sur l’agent installé (`make dev`).
+
+### Appareils USB et passerelle sans sondage (17 novembre 2026)
+
+**Appareils USB.** `hostsettings` relisait les appareils USB toutes les 2 s, et toutes les 250 ms pendant qu’un code se tapait sur un clavier de la VM USB. Ils arrivent maintenant par les événements du noyau (`SUBSYSTEM=usb`, `kernelevent.Watch`, partagé avec les écrans et la luminosité), lus 300 ms après la rafale d’un branchement, et ceux des VM USB et Bluetooth par l’agent (`Host.WakeUSB`, à chaque changement que l’agent signale, code tapé compris). La relecture complète toutes les 30 s reste ; toutes les 2 s si l’écoute du noyau tombe.
+
+**Passerelle.** `osixia-atoll-guest-gateway` lisait chaque seconde le dossier des canaux et rappelait chaque îlot non connecté, fermé compris : un îlot fermé garde son canal, refusé à chaque fois. Mesure, Debian ouvert, Internet et Ubuntu fermés, 30 s : 40 ms de CPU et 468 réveils. Le dossier est maintenant suivi par inotify (`watchChannels`) : un îlot qui démarre, dont QEMU crée le canal, est connecté aussitôt ; un canal refusé et vieux de plus de 10 s n’est plus rappelé avant que sa VM redémarre ; une connexion terminée, la VM pouvant tourner encore, est reprise après 1 s comme avant. Relu toutes les 30 s ; chaque seconde tant que le dossier n’existe pas, ou pour la session si inotify tombe. Après : pas encore mesuré, l’interface ne se construisait plus au moment de l’essai (travail en cours d’une autre session).
+
+## Mécanismes déjà favorables
+
+- Un seul `pw-dump -m -N` persistant pour la topologie et le routage audio ;
+  pas de nouveau relevé complet périodique par invité. Les événements sont
+  regroupés, les graphes bornés et invalidés dès une perte de suivi.
+- Les mesures CPU/mémoire/disque des invités sont séparées de `Snapshot` et
+  demandées seulement par la page visible, sans chevauchement des requêtes.
+- L’assistance évite les lectures système lorsque la fenêtre est cachée et
+  ne superpose pas deux relevés.
+- L’alimentation suit D-Bus avec regroupement des événements ; son relevé de
+  rattrapage est d’une minute. Clavier et pointeur n’ont pas de boucle de
+  commandes périodique dans leurs services de réglages.
+- L’agent invité n’a pas de travail périodique nominal après sa connexion ;
+  le réglage du volume est un essai de démarrage borné, pas un sondage continu.
+- Les relais de données utilisent des lectures bloquantes ; DHCP/DNS ont
+  des limites de concurrence. Ne pas ajouter de cache DNS partagé entre
+  invités ou tunnels pour économiser des requêtes.
+
+## À mesurer ou à regarder
+
+- `osixia-atoll-ui` principal (364 réveils/s) et `osixia-atoll-agent` (175) au repos de l’interface, Debian inactive, pour savoir s’ils suivent le trafic (19 novembre).
+- La puissance (RAPL, demande root) et les interruptions au repos.
+- Scénarios 3 à 5, jamais mesurés avant/après ; l’appel audio et les flux du son.
+- Pistes encore ouvertes : relire séparément réseau et Bluetooth de l’ordinateur à leurs événements ; un transport partagé vers `osixia-atoll-agent` (mesurer d’abord le coût d’une connexion par appel ; il doit authentifier chaque connexion) ; regrouper les `Snapshot` de la fenêtre principale ; minuteurs des pages cachées.
+
+## Export chiffré par morceaux
+
+Mesure locale du chiffrement seul, sans USB ni ouverture de coffre : Intel Core i5-8265U, linux/amd64, `go test ./agent/internal/policybundle -run '^$' -bench 'BenchmarkStream$' -benchmem -benchtime=1s`. Pour 8 Mio, morceaux de 256 Kio : 79,55 ms/op, 105,44 Mo/s, 8 928 858 octets alloués cumulés et 276 allocations/op. La dérivation initiale du code est exclue de cette mesure ; les allocations cumulées ne sont pas une mesure de mémoire résidente. Le test de fichier creux de 64 Gio vérifie la copie des seules plages présentes, sans lecture de tous ses zéros. Restent à mesurer sur matériel : pic mémoire, stockage temporaire, durée complète sur clé, coût de conversion d’un disque représentatif et récupération successive de plusieurs coffres.
+
+Conversion confinée seule, sur tmpfs (Core i7-1255U, QEMU 10.2.1, trois essais) : disque QCOW2 synthétique de 32 Gio, couche intermédiaire de 192 Mio de données et couche courante de 128 Mio, dont 64 Mio recouvrent la couche intermédiaire. La sortie occupe 256,38 Mio alloués ; avec les deux copies d’entrée, le maximum observé par somme des blocs en fin de conversion atteint 577,01 Mio, hors référence locale et paquet. Conversion, changement de parent et validation de la sortie prennent 0,13 à 0,15 s. `time` rapporte 25 700 à 26 116 Kio de RSS maximal, sans sommer les processus simultanés. `qemu-img compare` confirme le contenu à chaque essai. La mesure sur un coffre avec un disque d’îlot réel reste à faire.

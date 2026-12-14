@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!--
+  No menu of labwc on the host: without this file, labwc has its own, which
+  starts a terminal and reconfigures or quits labwc (rc.xml binds none).
+-->
+<openbox_menu>
+  <menu id="root-menu" label="" />
+  <menu id="client-menu" label="" />
+</openbox_menu>

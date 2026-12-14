@@ -1,0 +1,2285 @@
+syntax = "proto3";
+
+package osixia.atoll.agent.v1;
+import "osixia/atoll/update/v1/update.proto";
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1;agentv1";
+
+// Request is a bounded local user intention, never an OS command or path.
+message Request {
+  uint32 protocol_version = 1;
+  Action action = 2;
+  Vpn vpn = 3;
+  string id = 4;
+  bool enabled = 5;
+  repeated Use uses = 6;
+  string import_config = 7;
+  // The environment a device of the USB VM goes to (ACTION_USB_ATTACH), by
+  // its stable identifier.
+  string environment = 8;
+  FileKind file_kind = 9;
+  // A file of a storage device of the USB VM: the logo to read
+  // (ACTION_USB_LOGO), or the WireGuard configuration to import, which the
+  // agent reads itself so that its keys never reach the interface
+  // (ACTION_SAVE).
+  UsbFile usb_file = 10;
+  // The Wi-Fi network to join (ACTION_WIFI_CONNECT).
+  WifiLogin wifi = 11;
+  // The part of usb_file to read (ACTION_USB_READ).
+  uint64 usb_offset = 12;
+  uint32 usb_length = 13;
+  // The private network to save (ACTION_SAVE_PLACE); its learned fields
+  // and its state are ignored.
+  Place place = 14;
+  // With ACTION_SAVE, creates a private network of this name from the
+  // destinations, DNS and domains of the connection, which leads to it and
+  // gives it its uses.
+  string new_place = 15;
+  // The environments whose VM runs or is paused (ACTION_SET_RUNNING).
+  repeated string running = 16;
+  // What the Ethernet card id, by its MAC address, does instead of the
+  // automatic (ACTION_ETHERNET_CONFIGURE).
+  WiredSettings wired = 17;
+  // ACTION_SEND_FILES and ACTION_CANCEL_SEND (ARCHITECTURE.md 11.7).
+  FileSend file_send = 18;
+  // ACTION_SET_FILE_SENDING.
+  FileSending file_sending = 19;
+  // Independent text-only clipboard rules; closed by default.
+  FileSending clipboard_sending = 20;
+  ClipboardSend clipboard_send = 21;
+  GuestUpdate guest_update = 22;
+  // The administrator code (ACTION_ADMIN_UNLOCK, ACTION_SET_ADMIN_CODE,
+  // empty to remove it), never kept by the interface.
+  string admin_code = 23;
+  TrustedCatalog catalog = 24;
+  // Field 25 named the computer for a person; its name is in the
+  // configuration of the computer now (ACTION_SET_COMPUTER).
+  reserved 25;
+  reserved "public_name";
+  // The function and the holder of the ACTION_HOLDER_* actions
+  // (ARCHITECTURE.md 11.6.5); ACTION_HOLDER_TRY takes protection_group in
+  // place of held_function.
+  HeldFunction held_function = 26;
+  Holder holder = 27;
+  ProtectionGroup protection_group = 49;
+  // The keyboard and the mouse of the computer (ACTION_SET_INPUT), on our
+  // ISO only, and the accessibility of the start; an absent part stays as
+  // it is.
+  InputSettings input = 28;
+  // The new JSON document of the policy of the person open
+  // (ACTION_SET_POLICY, contracts/policy), empty for none (ARCHITECTURE.md
+  // 8): there is one policy, theirs. Field 29 named a level of the policy,
+  // when there was one of the computer too.
+  reserved 29;
+  reserved "policy_level";
+  bytes policy = 30;
+  // The new JSON document of the configuration of the computer
+  // (ACTION_SET_COMPUTER, contracts/policy Computer), empty for none
+  // (ARCHITECTURE.md 8.1).
+  bytes computer = 66;
+  // The new JSON document of the configuration of the organisation
+  // (ACTION_SET_ORGANIZATION, contracts/policy Organization), empty for none.
+  bytes organization = 67;
+  // ACTION_AUTHORIZE_VAULT_CHANGE: the current access, never given back;
+  // needed key material is kept only for the two-minute authorization.
+  // ACTION_CHANGE_VAULT_SECRET uses vault_change_ticket and vault_secret.
+  string vault_current_secret = 68;
+  // ACTION_SET_ADMIN_CODE: the current code, to change it, which the key of
+  // the recovery needs; ACTION_RECOVER_VAULT: the code of the
+  // administrator, in place of a recovery code. Never kept nor given back.
+  string admin_current_code = 69;
+  // The rules of the person for the devices (ACTION_SET_DEVICE_RULES).
+  DeviceRules device_rules = 31;
+  // The manifest of the islet to add (ACTION_ADD_ISLET) and its signature,
+  // the exact bytes of its file (contracts/isletfile), the signature empty
+  // for none: osixia-atoll-agent verifies them by its own keys and keeps the
+  // publisher and the islet they name with the identifier it chooses.
+  bytes islet_manifest = 32;
+  bytes islet_signature = 33;
+  // The instance name of the policy the islet to add is made for
+  // (ACTION_ADD_ISLET, ARCHITECTURE.md 12.11), empty for none, osixia-atoll-agent
+  // then drawing one at random: it keeps a name asked only for an entry of
+  // the policy whose image is the one it verified, and gives it to no other
+  // islet.
+  string islet_instance = 37;
+  // With ACTION_ADD_ISLET: the tag of its catalog the person chose for the
+  // islet to follow (ARCHITECTURE.md 12.9, « Étiquettes »), latest when
+  // empty; a tag of the policy goes first. Kept by osixia-atoll-agent in its
+  // list, a tag of a catalog or refused.
+  string islet_tag = 125;
+  // With ACTION_ADD_ISLET and no islet_tag: an islet whose tag the new one
+  // follows too, « Ajouter un autre îlot » (ARCHITECTURE.md 12.9,
+  // « Étiquettes »); osixia-atoll-agent reads that tag in its own list, for
+  // an islet of the same publisher and islet only.
+  string islet_tag_of = 129;
+  // With ACTION_SET_CATALOG_TOKEN: the token of the private catalog, never
+  // given back.
+  string catalog_token = 126;
+  // A file of the policy, by its print in hexadecimal (ACTION_PUT_POLICY_FILE,
+  // ACTION_POLICY_FILE): the part at its offset, of its whole size.
+  string policy_file = 38;
+  uint64 policy_file_offset = 39;
+  uint64 policy_file_size = 40;
+  bytes policy_file_data = 41;
+  // The answer of the organisation to the request of this computer
+  // (ACTION_ENROL_ORG_VPN): its addresses in a tunnel of WireGuard, or its
+  // certificate for IKEv2, PEM, unless read on a key (usb_file).
+  repeated string vpn_addresses = 42;
+  string vpn_certificate = 45;
+  // The key the request of this computer is written on
+  // (ACTION_SAVE_ORG_VPN_REQUEST), by its bus identifier.
+  string usb_device = 46;
+  // A network of the policy is always imposed (ACTION_ADOPT_NETWORK).
+  reserved 47;
+  reserved "policy_imposed";
+  // The password of an export of the policy (ACTION_EXPORT_POLICY,
+  // ACTION_IMPORT_POLICY): its own chosen password. Empty on export draws a
+  // fresh code unless Request.enabled explicitly requests an unprotected export.
+  string policy_password = 48;
+  // The account of the person on a private network of the organisation
+  // (ACTION_SET_ORG_VPN_LOGIN): both empty to forget it.
+  string vpn_identity = 43;
+  string vpn_password = 44;
+  // The archipelagos of the person (ACTION_SET_ARCHIPELAGOS).
+  Archipelagos archipelagos = 34;
+  // The state the interface last read (ACTION_WATCH).
+  uint64 revision = 35;
+  uint64 instance = 36;
+  // ACTION_ISLET_UPDATES and ACTION_UPDATE_ISLET (ARCHITECTURE.md 12.9).
+  repeated IsletUpdateOffer islet_update_offers = 50;
+  bytes islet_base_manifest = 51;
+  bytes islet_base_signature = 52;
+  string islet_disk_path = 53;
+  string islet_base_disk_path = 54;
+  // The catalogs signed the offers come from, one per publisher, which
+  // osixia-atoll-agent verifies itself: the version the tag the islet follows
+  // names there.
+  repeated SignedCatalog islet_catalogs = 58;
+  // Version whose prepared replacement has actually completed.
+  string islet_update_version = 59;
+  // With ACTION_SET_RUNNING: every environment whose VM runs, is paused or
+  // saved, its network cut or not, unlike running, which names those
+  // whose tunnels are kept. osixia-atoll-agent takes them as having run, no longer
+  // in their state of base, and never replaces one of them (ARCHITECTURE.md
+  // 12.9).
+  repeated string started = 55;
+  // Fields 56 and 57 were the delay of the updates a person chose; the
+  // delays are those of the computer now (ACTION_SET_COMPUTER).
+  reserved 56, 57;
+  reserved "update_rule", "update_days";
+  // The secret of the person (ACTION_CREATE_VAULT, ACTION_OPEN_VAULT), or
+  // the new one (ACTION_RECOVER_VAULT), never kept nor given back by
+  // osixia-atoll-agent.
+  string vault_secret = 60;
+  // ACTION_CREATE_VAULT, ACTION_RECOVER_VAULT, ACTION_CHANGE_VAULT_SECRET:
+  // the new code is that of the security key plugged in, which opens the
+  // vault from then on (VaultState.key_offered).
+  bool vault_use_key = 74;
+  // ACTION_CHECK_SECURITY_KEY alone: the security key as the interface
+  // last had it, waited for a change from.
+  SecurityKeyCheck security_key_seen = 75;
+  // ACTION_RECOVER_VAULT: the recovery code the person typed.
+  string vault_recovery = 61;
+  // ACTION_ADMIT: the activation code of the person, or the code of the
+  // administrator, never kept nor given back by osixia-atoll-agent.
+  string admission_code = 62;
+  // ACTION_SET_START_CHOICE: what the person did at their first start.
+  StartChoice start_choice = 63;
+  // ACTION_CHOOSE_PERSON, ACTION_START_PERSON, ACTION_NEW_ACTIVATION_CODE:
+  // a person, by osixia-atoll-agent's identifier; ACTION_ADD_PERSON: the person
+  // whose policy the new one starts with, empty for none.
+  string person_id = 64;
+  // ACTION_ADD_PERSON: the name of the new person, a label only.
+  string person_name = 65;
+  TransferSelection transfer = 73;
+  // Single-use authorization for changing the open vault, never in snapshots.
+  string vault_change_ticket = 76;
+  // 77 was whether the shutdown at the end of the lock installed the
+  // system updates, 81 and 82 the APT check and the installation of the
+  // system updates: the distribution's own in an added session.
+  reserved 77, 81, 82;
+  reserved "lock_install_updates", "package_updates_available", "system_update_restart";
+  uint32 managed_backup_count = 78;
+  // ACTION_MANAGED_ISLET_START: the memory and processors the islet starts
+  // with when it is off, bounded by osixia-atoll-agent to what the computer can give;
+  // 0 keeps those of its definition (ARCHITECTURE.md 11.1.1).
+  uint32 managed_memory_mib = 79;
+  uint32 managed_cpus = 80;
+  // ACTION_MANAGED_ISLET_START: the choice of the person to let the islet
+  // start its own VMs, managed_virtualization_chosen once she made one;
+  // osixia-atoll-agent applies it while it is off, unless its policy
+  // imposes otherwise (ARCHITECTURE.md 8.5, 11.1).
+  bool managed_virtualization = 127;
+  bool managed_virtualization_chosen = 128;
+  // ACTION_UPDATE_ISLET on an islet worked in: its renewal, asked by the
+  // person (ARCHITECTURE.md 12.9, « Îlot utilisé »); islet_renew_keep keeps
+  // its former version aside. Refused without islet_renew on such an islet.
+  bool islet_renew = 84;
+  bool islet_renew_keep = 85;
+  // ACTION_SET_LOCK_DELAY: the minutes the person chooses for the delay of
+  // the lock lock_delay (policy.LockDelay: lidLock, idleLock, lockOff,
+  // stayAwake), for a public place when lock_delay_public.
+  uint32 lock_delay_minutes = 83;
+  string lock_delay = 120;
+  bool lock_delay_public = 121;
+  // ACTION_SET_PUBLIC_PLACE: the person goes to a public place, or leaves
+  // it.
+  bool public_place = 122;
+  // ACTION_SPACE_RELEASED: the revision of the lock (StationLock.revision)
+  // the interface let the space of the person go for.
+  uint64 space_released_lock = 86;
+  // ACTION_START_ACTIVITY: the start screen is busy, nobody to wait for.
+  bool start_busy = 87;
+  reserved 88;
+  // ACTION_STAY_AWAKE: on, « Rester allumé » for its time; off, ended.
+  bool stay_awake = 89;
+  // ACTION_LOCK: asked by the inactivity the interface sees, refused while
+  // the computer stays awake.
+  bool lock_idle = 90;
+  // ACTION_MANAGED_ISLET_STATES: the islets the interface has, for those of
+  // the person without a VM to be told absent.
+  repeated string islets = 123;
+  // ACTION_SAVE_DISPLAYS: the layout of the screens, opaque to
+  // osixia-atoll-agent.
+  bytes displays = 124;
+}
+
+// DeviceRules are the rules of the person for the devices (ARCHITECTURE.md
+// 10.4, contracts/devices): for the whole computer, and for each islet, by
+// identifier, its buses and its own rules. osixia-atoll-agent keeps them and
+// decides with them; the policy bounds them.
+message DeviceRules {
+  DeviceRuleSet computer = 1;
+  map<string, IsletDeviceRules> islets = 2;
+}
+
+// DeviceRuleSet: kinds turned off (bus/kind), a white list, which, holding
+// devices of a bus, lets only them through on it, and a black list.
+message DeviceRuleSet {
+  repeated string off = 1;
+  repeated DeviceRef allow = 2;
+  repeated DeviceRef deny = 3;
+}
+
+// DeviceRef designates a device by the identity it declares
+// ("usb:vendor:product:serial", "bluetooth:address", ending with ":" for a
+// whole model); its name is only shown.
+message DeviceRef {
+  string bus = 1;
+  string identity = 2;
+  string name = 3;
+}
+
+// Archipelagos are the archipelagos of the islets (ARCHITECTURE.md 10.2,
+// 12.11), by identifier (contracts/policy, ValidArchipelago): the one of
+// each islet, by identifier, "1" for an islet not named; open, those that
+// let others stay open beside them. Two islets may send to each other in
+// the same archipelago, or in two open ones.
+message Archipelagos {
+  reserved 1, 2;
+  map<string, string> islets = 3;
+  repeated string open = 4;
+}
+
+// IsletDeviceRules: the buses closed to the islet, and its own rules.
+message IsletDeviceRules {
+  bool usb_closed = 1;
+  bool bluetooth_closed = 2;
+  DeviceRuleSet rules = 3;
+}
+
+// InputSettings are the keyboard and the mouse settings the computer keeps on
+// our ISO (ARCHITECTURE.md 10.5 and 10.6), whose session account forgets
+// everything at each start: osixia-atoll-agent keeps them, and gives the layout to
+// the whole computer, the entry of the personal secret included.
+message InputSettings {
+  KeyboardSettings keyboard = 1;
+  PointerSettings pointer = 2;
+  // The accessibility of the window of the start (ARCHITECTURE.md 10.8),
+  // kept for the computer in every mode of installation: no person is
+  // chosen there yet.
+  StartAccessibility accessibility = 3;
+}
+
+// StartAccessibility is what the window of the start applies before a
+// person is chosen, and what a person who never chose their own starts
+// with. In a response, the values that apply, the configuration of the
+// computer imposing or proposing each over what was chosen on the window;
+// in a request, the values asked, imposed, chosen and start_sound_off
+// ignored.
+message StartAccessibility {
+  bool screen_reader = 1;
+  // In percent, as the policy offers it (contracts/policy ValidVoiceSpeed).
+  uint32 voice_speed = 2;
+  bool high_contrast = 3;
+  // Those chosen on the window ("screenReader", "voiceSpeed",
+  // "highContrast"), which a value proposed no longer replaces; kept by
+  // osixia-atoll-agent.
+  repeated string chosen = 4;
+  // Those the configuration of the computer imposes: osixia-atoll-agent refuses to
+  // change them.
+  repeated string imposed = 5;
+  // The window of the start plays no signature.
+  bool start_sound_off = 6;
+}
+
+message KeyboardSettings {
+  // An XKB layout, its variant after a "+" ("fr", "fr+bepo").
+  string layout = 1;
+  bool repeat = 2;
+  // Before a held key repeats, in milliseconds; repeats per second.
+  uint32 delay = 3;
+  uint32 rate = 4;
+}
+
+message PointerSettings {
+  bool left_handed = 1;
+  // From -1 (slow) to 1 (fast).
+  double speed = 2;
+  bool acceleration = 3;
+  bool natural_scroll = 4;
+}
+
+// Action names the operations exposed to the host interface.
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  ACTION_SNAPSHOT = 1;
+  ACTION_SAVE = 2;
+  ACTION_DELETE = 3;
+  ACTION_SET_USES = 4;
+  // Turns the use of the connection id by environment on or off (enabled),
+  // refused for a required use. The computer is environment "_host".
+  ACTION_SET_ENABLED = 5;
+  ACTION_RETRY = 6;
+  // Gives a device of the USB system VM, named by id, its bus identifier in
+  // the VM, to environment: the agent opens its socket, where it only
+  // accepts the QEMU of that environment (ARCHITECTURE.md 11.6.1). A device
+  // given to another environment must leave it first.
+  ACTION_USB_ATTACH = 7;
+  // Takes the device id back from its environment: it returns to the USB VM.
+  ACTION_USB_DETACH = 8;
+  // Lists the files of file_kind on the storage devices of the USB VM that
+  // no environment holds (usb_files).
+  ACTION_USB_FILES = 9;
+  // Reads the logo usb_file, checked as a PNG or SVG image (usb_logo).
+  ACTION_USB_LOGO = 10;
+  // Accepts the keyboard id, plugged in during the session, which types
+  // nothing until then (ARCHITECTURE.md 11.6.1).
+  ACTION_USB_ACCEPT = 11;
+  // Refuses the keyboard id, that waits or was accepted: it types nothing and
+  // is no longer asked about, until it is accepted after all, by a click or
+  // its code, or plugged in again.
+  ACTION_USB_REFUSE = 12;
+  // Lets the environment named by environment reach the local network of
+  // the computer (enabled), its printers and storage, or the Internet only
+  // (ARCHITECTURE.md 9). The tunnels of an environment are not concerned.
+  ACTION_SET_LOCAL_NETWORK = 13;
+  // Read-only assistance information; accepts no command, path or target.
+  ACTION_DIAGNOSTICS = 14;
+  // The cards of the network system VM (ARCHITECTURE.md 11.6.3), whose
+  // state is network_vm: the Wi-Fi radio on or off (enabled), a search for
+  // networks, a network to join (wifi), whose answer comes as soon as the
+  // VM begins, the network in use to leave, a saved network to forget (id),
+  // an Ethernet card on or off (id, its MAC address, enabled).
+  ACTION_WIFI_SET_ENABLED = 15;
+  ACTION_WIFI_SCAN = 16;
+  ACTION_WIFI_CONNECT = 17;
+  ACTION_WIFI_DISCONNECT = 18;
+  ACTION_WIFI_FORGET = 19;
+  ACTION_ETHERNET_SET_ENABLED = 20;
+  // Lets the environment named by environment use the network when the
+  // computer is connected by cable, or by Wi-Fi (enabled); refused, the
+  // environment has no network while the computer is so connected
+  // (media_choice).
+  ACTION_SET_WIRED = 21;
+  ACTION_SET_WIFI = 22;
+  // Allows host microphone capture for environment (enabled), persisted by
+  // the agent. Unknown environments and the host are refused.
+  ACTION_SET_CAPTURE = 23;
+  // Reads a part of the islet file usb_file, which the agent does not look
+  // at: the interface treats it as coming from outside (ARCHITECTURE.md 12.7).
+  // Its response holds usb_data alone, and an error.
+  ACTION_USB_READ = 24;
+  // Enables/disables guest USB access (id "usb") or cameras (id "camera").
+  // Host input, network and controlled audio paths stay available.
+  ACTION_SET_DEVICE_ACCESS = 25;
+  // Keeps the environment from going anywhere outside its tunnels (enabled),
+  // or lets it go directly to the Internet beside them.
+  ACTION_SET_TUNNELS_ONLY = 26;
+  // Saves a private network (place), new without id; deletes the private
+  // network id, which detaches its remote connection (ARCHITECTURE.md 9,
+  // « Réseaux privés et accès à distance »). ACTION_SET_USES and
+  // ACTION_SET_ENABLED take the id of a private network, or of a remote
+  // connection that leads to none.
+  ACTION_SAVE_PLACE = 27;
+  ACTION_DELETE_PLACE = 28;
+  // Tells which environments run (running), from the interface: a tunnel
+  // none of them uses stays down (Vpn.idle), its environments blocked as
+  // when it is down. Until told, every environment is taken as running.
+  // Kept in memory only.
+  ACTION_SET_RUNNING = 29;
+  // Sets a fixed address or the account (802.1X) of the Ethernet card id,
+  // by its MAC address, or takes it back to the automatic (wired), checked
+  // by the agent (ARCHITECTURE.md 11.6.3).
+  ACTION_ETHERNET_CONFIGURE = 30;
+  // Send files between islets once the person chose the destination in the
+  // bar, cancel such a send, and set the rules of the computer for them.
+  ACTION_SEND_FILES = 31;
+  ACTION_CANCEL_SEND = 32;
+  ACTION_SET_FILE_SENDING = 33;
+  ACTION_SET_CLIPBOARD_SENDING = 34;
+  ACTION_PREPARE_CLIPBOARD = 35;
+  ACTION_SEND_CLIPBOARD = 36;
+  ACTION_DROP_CLIPBOARD = 37;
+  ACTION_INSPECT_CLIPBOARD_URL = 38;
+  ACTION_CONNECT_CLIPBOARD_URL = 39;
+  ACTION_PREPARE_GUEST_UPDATE = 40;
+  ACTION_RUN_GUEST_UPDATE = 41;
+  ACTION_DROP_GUEST_UPDATE = 42;
+  // Trusts one islet more, under the identifier and the link osixia-atoll-agent
+  // chooses (Response.islet), or no longer trusts one added (environment),
+  // after erasing what it keeps for it (ARCHITECTURE.md 12.10). Adding one
+  // takes its manifest (Request.islet_manifest), refused unverified where
+  // the policy gives an organisation.
+  ACTION_ADD_ISLET = 43;
+  ACTION_REMOVE_ISLET = 44;
+  // The administrator mode (ARCHITECTURE.md 12.10): opened by the code for
+  // a while, ended at the lock of the computer; its code chosen, changed or
+  // removed while it is open.
+  ACTION_ADMIN_UNLOCK = 45;
+  ACTION_ADMIN_LOCK = 46;
+  ACTION_SET_ADMIN_CODE = 47;
+  // Trusts a catalog of islets and the key of its publisher (Request.catalog),
+  // or no longer trusts the one at its address (catalog.url): reserved
+  // functions (ARCHITECTURE.md 12.9). Every response gives those trusted.
+  ACTION_ADD_CATALOG = 48;
+  ACTION_REMOVE_CATALOG = 49;
+  // 50 named the computer for a person (ACTION_SET_COMPUTER now).
+  reserved 50;
+  reserved "ACTION_SET_PUBLIC_NAME";
+  // Authorizes resetting the installed content of an added islet. Reserved;
+  // keeps its identity and all host permissions. No path comes from the caller.
+  ACTION_AUTHORIZE_ISLET_RESET = 51;
+  // The Bluetooth of the Bluetooth system VM (ARCHITECTURE.md 11.6.4),
+  // whose state is bluetooth_vm: on or off (enabled), its VM started or
+  // stopped; a search for the devices in range, or its end (enabled); the
+  // device of address id to pair, trusted and connected; to connect or
+  // disconnect (enabled); to forget. osixia-atoll-agent asks the VM only what the
+  // person asks: nothing pairs by itself.
+  ACTION_BLUETOOTH_SET_ENABLED = 52;
+  ACTION_BLUETOOTH_SCAN = 53;
+  ACTION_BLUETOOTH_PAIR = 54;
+  ACTION_BLUETOOTH_CONNECT = 55;
+  ACTION_BLUETOOTH_FORGET = 56;
+  // Accepts (enabled) or refuses the keyboard of the Bluetooth device of
+  // address id, as ACTION_USB_ACCEPT for those of the USB VM.
+  ACTION_BLUETOOTH_KEYBOARD = 64;
+  // Answers (enabled: the same) the comparison of the code the Bluetooth
+  // device of address id shows while it pairs (pairing_confirm).
+  ACTION_BLUETOOTH_CONFIRM = 65;
+  // Who holds each function, the computer or its system VM (ARCHITECTURE.md
+  // 11.6.5), whose state is holdings. osixia-atoll-ui claims its session as the
+  // Osixia Atoll session, by the process calling; osixia-atoll-agent asks logind.
+  ACTION_HOLDER_CLAIM_SESSION = 57;
+  // Gives the functions of protection_group to holder: toward the VMs,
+  // every one this computer can isolate, in order; toward the computer, all
+  // of them. Each step is a trial, the USB confirmed within 30 s or given
+  // back by itself.
+  ACTION_HOLDER_TRY = 58;
+  ACTION_HOLDER_CONFIRM = 59;
+  // Ends the trial of held_function at once, back to its former holder.
+  ACTION_HOLDER_REVERT = 60;
+  // Lets the VM of held_function hold it again after its failures.
+  ACTION_HOLDER_RETRY = 61;
+  // Gives every function back to the computer and keeps it so (osixia-atoll
+  // recover, ARCHITECTURE.md 13.4), but those the policy imposes.
+  ACTION_HOLDER_GIVE_BACK = 62;
+  // The Osixia Atoll session of the process calling is ending, as « Fermer la
+  // session » asks: everything goes back to the computer now, as when
+  // logind removes it, the choices confirmed applied again at the next one.
+  // Not removed by logind within a minute, it counts again.
+  ACTION_HOLDER_LEAVE_SESSION = 69;
+  // Cuts the network of an islet (Request.environment), or gives it back
+  // (Request.enabled): osixia-atoll-agent closes it in the plan, whatever its VM
+  // has plugged; the policy may impose it cut (Response.no_network).
+  ACTION_SET_ISLET_NETWORK = 70;
+  // The archipelagos of the person (Request.archipelagos), which decide
+  // with the policy whether two islets may send to each other.
+  ACTION_SET_ARCHIPELAGOS = 71;
+  // Waits for a change of the state after revision (of instance), at most
+  // a few seconds, then answers as ACTION_SNAPSHOT: the interface follows
+  // the agent without polling it.
+  ACTION_WATCH = 72;
+  // Keeps Request.input for the computer (InputSettings): the keyboard and
+  // the mouse on our ISO only, the accessibility of the start everywhere.
+  ACTION_SET_INPUT = 63;
+  // Reads the policy of the person open into Response.policy, and the
+  // configurations of the computer and of its organisation into
+  // Response.computer and Response.organization.
+  ACTION_POLICY = 66;
+  // Replaces the policy of the person open by Request.policy: in the
+  // administrator mode, or without its code.
+  ACTION_SET_POLICY = 67;
+  // Adds a part of a file a policy refers to by its print (contracts/policy
+  // Files), at Request.policy_file_offset of Request.policy_file_size bytes:
+  // in the administrator mode, or without its code; the last part checks
+  // the print and keeps the file.
+  ACTION_PUT_POLICY_FILE = 73;
+  // Reads into Response.policy_file_data the part at
+  // Request.policy_file_offset of the file Request.policy_file, which the
+  // policy that applies refers to; Response.policy_file_size is its size.
+  ACTION_POLICY_FILE = 74;
+  // Enrols this computer in the private network of the organisation
+  // Request.id, by its key in the policy, with the answer of the
+  // organisation to its request (Place.policy_public_key or
+  // policy_certificate_request): the addresses of this computer in a tunnel
+  // of WireGuard (Request.vpn_addresses), or its certificate for IKEv2
+  // (Request.vpn_certificate or Request.usb_file), which osixia-atoll-agent checks
+  // against the key it made. In the administrator mode, or without its code;
+  // with an MDM, the same action will take its signed answer.
+  ACTION_ENROL_ORG_VPN = 75;
+  // Lends the device id of the USB VM to the computer itself, which alone
+  // can drive it, such as the chip of a DisplayLink dock, as the policy
+  // allows (ARCHITECTURE.md 11.6.1); osixia-atoll-agent decides. Request.enabled:
+  // keeps it too, lent without question when plugged in again
+  // (UsbVm.remembered).
+  ACTION_USB_LEND = 76;
+  // Gives the device id lent back to the USB VM, or leaves it unused while it
+  // waits, until it is plugged in again.
+  ACTION_USB_UNLEND = 77;
+  // Replaces the rules of the person for the devices by
+  // Request.device_rules; osixia-atoll-agent takes back the devices they no longer
+  // let in.
+  ACTION_SET_DEVICE_RULES = 68;
+  // Gives the connection of the private network of the organisation
+  // Request.id, an IKEv2 one by person, the account of the person
+  // (Request.vpn_identity, Request.vpn_password), which osixia-atoll-agent keeps and
+  // gives the VPN VM alone, never back to the interface; both empty, it
+  // forgets it and the connection waits again.
+  ACTION_SET_ORG_VPN_LOGIN = 78;
+  // Sets a fixed address of the saved Wi-Fi network Request.wifi (its
+  // ssid), or takes it back to the automatic (Request.wired: address or
+  // automatic), checked by the agent, and joins it again (ARCHITECTURE.md
+  // 11.6.3).
+  ACTION_WIFI_CONFIGURE = 79;
+  // Writes the request of this computer for the private network of the
+  // organisation Request.id on the key Request.usb_device, for its
+  // administrator: public, the key of this computer never leaves it. In the
+  // administrator mode, as ACTION_ENROL_ORG_VPN.
+  ACTION_SAVE_ORG_VPN_REQUEST = 80;
+  // Adds to the policy of the computer, always imposed (ARCHITECTURE.md 8),
+  // a network as this computer has it, which becomes there the policy's as
+  // on the computers that receive it: the saved
+  // Wi-Fi network Request.wifi (its ssid), its password copied by osixia-atoll-agent
+  // from its own store, never through the interface; or how the Ethernet
+  // card Request.id signs in (method and domain, never the account); or the
+  // private network Request.place (its id) created on this computer, which
+  // becomes that of the policy, keeping its key, its addresses, the account
+  // of the person and its uses here (always imposed, as every private
+  // network of the policy). Reserved to the administrator mode, as
+  // ACTION_SET_POLICY.
+  ACTION_ADOPT_NETWORK = 81;
+  // Exports the policy of the computer to a new folder on the key
+  // Request.usb_device (ARCHITECTURE.md 8): its file and its files, sealed
+  // by its own password or generated code (Response.policy_export_code).
+  // Request.enabled explicitly allows clear export. Response.usb_files
+  // names the folder. In the administrator mode.
+  ACTION_EXPORT_POLICY = 82;
+  // Imports the export Request.usb_file, opened with
+  // Request.policy_password: replaces the policy of the computer, takes its
+  // files, preserves its administrator code, and enrols this
+  // computer with the certificates set beside it (.crt). Without its
+  // password, Response.policy_needs_password. In the administrator mode.
+  ACTION_IMPORT_POLICY = 83;
+  // Forgets the dock Request.id kept (RememberedLend.identity): asked about
+  // again when plugged in, a lending under way going on.
+  ACTION_USB_LEND_FORGET = 84;
+  // The inverse of ACTION_ADOPT_NETWORK: removes from the policy of the
+  // computer the network of Request.wifi, Request.id (the cable) or
+  // Request.place, which stays this computer's, as it is: the Wi-Fi with
+  // its password, the private network with its key, its addresses, its
+  // account and its uses, nothing to enrol again. Reserved to the
+  // administrator mode, as ACTION_SET_POLICY. In that mode too, saving a
+  // private network of the policy (ACTION_SAVE, ACTION_SAVE_PLACE) changes
+  // it in the policy, under the same key.
+  ACTION_RELEASE_NETWORK = 85;
+  // The new versions of the islets of a publisher in their state of base
+  // (ARCHITECTURE.md 12.9 and 13.3). Without Request.islet_update_offers:
+  // the islets osixia-atoll-agent takes in that state (Response.islet_update_candidates),
+  // whose catalogs the interface reads. With them, what the interface found:
+  // osixia-atoll-agent keeps the day each was first seen and gives its decision
+  // (Response.islet_update_plan). Never reserved: it decides alone.
+  ACTION_ISLET_UPDATES = 86;
+  // Authorizes Request.environment to take the version of
+  // Request.islet_manifest and Request.islet_signature, downloaded: an islet
+  // in its state of base, stopped, the manifest verified here (same
+  // publisher and islet, key admitted, the version the tag it follows names
+  // in Request.islet_catalogs), with the one of
+  // its base when it is a layer (Request.islet_base_manifest,
+  // Request.islet_base_signature); its disk at Request.islet_disk_path, and
+  // the one of a new base at Request.islet_base_disk_path, regular files of
+  // the session account, never through a link, of the print of their
+  // manifest. The interface then replaces the files, which are its own.
+  ACTION_UPDATE_ISLET = 87;
+  // « Plus tard »: the person puts off the downloads asked, for the days of
+  // the policy, one day once overdue. Refused when the policy allows none.
+  ACTION_DEFER_ISLET_UPDATES = 88;
+  // The choice of the person, Request.enabled: download the new versions
+  // automatically, or ask first. Refused when the policy imposes it.
+  ACTION_SET_UPDATE_AUTOMATIC = 89;
+  // 90 was the delay of the updates a person chose.
+  reserved 90;
+  reserved "ACTION_SET_UPDATE_RULE";
+  // Acknowledges a successful reset, after the disk operation, while stopped.
+  ACTION_COMPLETE_ISLET_RESET = 91;
+  // Commits only a previously prepared version, after durable disk replacement.
+  ACTION_COMMIT_ISLET_UPDATE = 92;
+  // Keeps the image of an islet, or a base, in the images common to the
+  // people of the computer (ARCHITECTURE.md 2.1): its manifest
+  // (Request.islet_manifest), verified here, refused unverified where the
+  // computer takes only verified islets, its signature
+  // (Request.islet_signature), and its disk at Request.islet_disk_path, a
+  // regular file of the session account, copied here and kept only if its
+  // print is that of the manifest. Only an image signed by a trusted key,
+  // one an islet of this computer stands on, or where adding an islet is
+  // allowed; a layer needs its base kept first. The copy runs on its own,
+  // one at a time: the response tells where it is
+  // (Response.islet_image_keep), asked again, the same, once ACTION_WATCH
+  // returns; its end, or its progress at most once a second, is a change.
+  ACTION_KEEP_ISLET_IMAGE = 93;
+  // Creates the vault of the person, protected by Request.vault_secret, and
+  // opens it; refused when one exists (ARCHITECTURE.md 6.0.1).
+  ACTION_CREATE_VAULT = 94;
+  // Opens the vault of the person with Request.vault_secret; osixia-atoll-agent
+  // counts the wrong ones, and makes the next try wait after too many.
+  ACTION_OPEN_VAULT = 95;
+  // Closes the vault of the person, once nothing uses it any more.
+  ACTION_CLOSE_VAULT = 96;
+  // Gives the recovery code of the vault to create
+  // (Response.vault_recovery_code): drawn by osixia-atoll-agent, the same until the
+  // vault is created with it, kept in its memory alone.
+  ACTION_VAULT_RECOVERY_CODE = 97;
+  // Opens the vault of the person with Request.vault_recovery, counted as
+  // the wrong secrets, then protects it by Request.vault_secret and a new
+  // recovery code, given in Response.vault_recovery_code: a code opens once.
+  ACTION_RECOVER_VAULT = 98;
+  // Lets the person of the session start (ARCHITECTURE.md 6.0.1): with
+  // Request.admission_code, their activation code or the code of the
+  // administrator, when the computer asks one (Response.admission); without,
+  // when it does not. Wrong codes are counted as the wrong secrets.
+  ACTION_ADMIT = 99;
+  // Reserved: draws an activation code for the person of the session, given
+  // once in Response.activation_code, which replaces the one before; only
+  // its print is kept.
+  ACTION_NEW_ACTIVATION_CODE = 100;
+  // Keeps Request.start_choice for the person open, in place of the one
+  // before (Response.start_choice).
+  ACTION_SET_START_CHOICE = 101;
+  // « Qui êtes-vous ? »: the person of this start, Request.person_id, once
+  // per start and before any space opens (ARCHITECTURE.md 6.0.1).
+  ACTION_CHOOSE_PERSON = 102;
+  // Reserved: adds a person named Request.person_name, with the policy of
+  // Request.person_id when given, on our ISO only; the new identifier in
+  // Response.person_added.
+  ACTION_ADD_PERSON = 103;
+  // Reserved: « Commencer maintenant »: the next start, which the interface
+  // asks right after, is that of Request.person_id, without code; lost
+  // unless that start comes within minutes.
+  ACTION_START_PERSON = 104;
+  // Reserved: names the person Request.person_id Request.person_name.
+  ACTION_RENAME_PERSON = 105;
+  // Forgets, for the person open, the keyboard or the mouse retained
+  // Request.id (RetainedInput.id); nobody retaining it any more, the
+  // computer forgets it, a Bluetooth one unpaired.
+  ACTION_FORGET_INPUT = 106;
+  // Replaces the configuration of the computer by Request.computer, as
+  // ACTION_SET_POLICY the policy (ARCHITECTURE.md 8.1).
+  ACTION_SET_COMPUTER = 107;
+  // Replaces the configuration of the organisation by Request.organization,
+  // as ACTION_SET_COMPUTER.
+  ACTION_SET_ORGANIZATION = 108;
+  // Replaces the secret of the open vault of the person, checked first
+  // (Request.vault_current_secret), by Request.vault_secret; wrong, counted
+  // as at the opening. The recovery code stays.
+  ACTION_CHANGE_VAULT_SECRET = 109;
+  ACTION_RESTORE_PERSON_DATA = 110;
+  ACTION_COMPLETE_PERSON_IMPORT = 111;
+  // Cancels the export or import named by Request.id before publication.
+  ACTION_CANCEL_POLICY_TRANSFER = 112;
+  // Lists interrupted personal imports, or repairs Request.person_id with
+  // a freshly rechecked administrator code, or finds it by the original
+  // activation code in Request.policy_password.
+  ACTION_RECOVER_PENDING_IMPORT = 113;
+  // Ends the wait of the TPM after too many wrong codes, by the
+  // administrator code in Request.admin_code (ARCHITECTURE.md 12.10).
+  ACTION_RESET_TPM_LOCKOUT = 114;
+  // The security key that would protect the vault of the person
+  // (Response.security_key): answered once it differs from
+  // Request.security_key_seen, or after 15 seconds; whether one key alone
+  // is plugged in, then whether it has a code, read from it without a
+  // touch. Only when VaultState.key_offered.
+  ACTION_CHECK_SECURITY_KEY = 115;
+  // Checks the current access, without changing it; gives a two-minute ticket.
+  ACTION_AUTHORIZE_VAULT_CHANGE = 116;
+  // Discards Request.vault_change_ticket.
+  ACTION_CANCEL_VAULT_CHANGE = 117;
+  // Consumes the verified access before copying out, only when optional.
+  ACTION_PREPARE_VAULT_REMOVAL = 118;
+  // Removes the vault after the session has durably published its clear copy.
+  ACTION_REMOVE_VAULT = 119;
+  // Administrator, ISO only: permanently removes a non-current person.
+  ACTION_REMOVE_PERSON = 120;
+  // Copies root-owned personal references from the clear space into its open
+  // vault. enabled finishes the move by deleting the old clear references.
+  ACTION_CARRY_PERSON_REFERENCES = 123;
+  // Locks the computer (ARCHITECTURE.md 11.1.3): the islets paused by the
+  // interface, their network cut and no new device given to them, the
+  // administrator mode closed; turned off after a long while
+  // (Response.station_lock). Closing the lid pauses at once and locks a
+  // little later.
+  ACTION_LOCK = 121;
+  // Ends the lock by the code of unlocking of the person, Request.vault_secret
+  // (that of their security key when their vault opens by it), checked and
+  // counted as at the opening; without code when they have no vault.
+  ACTION_UNLOCK = 122;
+  // Those of the former development pilot.
+  reserved 124 to 131;
+  reserved "ACTION_PILOT_ISLET_START", "ACTION_PILOT_ISLET_RESUME", "ACTION_PILOT_ISLET_STOP", "ACTION_PILOT_ISLET_STATE",
+    "ACTION_PILOT_ISLET_PAUSE", "ACTION_PILOT_ISLET_SHUTDOWN", "ACTION_PILOT_ISLET_NETWORK", "ACTION_PILOT_ISLET_USB";
+  // Lifecycle of a system-libvirt islet registered by the administrator,
+  // identified by Request.environment.
+  ACTION_MANAGED_ISLET_STATE = 132;
+  ACTION_MANAGED_ISLET_START = 133;
+  ACTION_MANAGED_ISLET_PAUSE = 134;
+  ACTION_MANAGED_ISLET_SHUTDOWN = 135;
+  ACTION_MANAGED_ISLET_DISPLAY = 136;
+  ACTION_MANAGED_ISLET_KILL = 137;
+  ACTION_MANAGED_ISLET_NETWORK = 138;
+  // Request.id is the current decimal USB bus and device number, separated by ':'.
+  ACTION_MANAGED_ISLET_HOST_USB = 139;
+  ACTION_MANAGED_ISLET_HOST_USB_STATE = 140;
+  ACTION_MANAGED_ISLET_BACKUP_LIST = 141;
+  ACTION_MANAGED_ISLET_BACKUP_SAVE = 142;
+  ACTION_MANAGED_ISLET_BACKUP_RESTORE = 143;
+  ACTION_MANAGED_ISLET_BACKUP_DELETE = 144;
+  ACTION_MANAGED_ISLET_CREATE = 145;
+  // Recreates the disk of a stopped managed islet over its verified reference.
+  ACTION_MANAGED_ISLET_RESET = 146;
+  // Sends the memory of a paused managed islet to the swap of the host.
+  ACTION_MANAGED_ISLET_RECLAIM = 147;
+  // The states of all the managed islets of the open person, in one reading.
+  ACTION_MANAGED_ISLET_STATES = 148;
+  // Freezes the stopped islet Request.environment as a personal image over
+  // its own (ARCHITECTURE.md 12.11); Response.managed_frozen_image is its print.
+  ACTION_MANAGED_ISLET_FREEZE = 149;
+  // Copies the boot variables and TPM state of the stopped islet
+  // Request.environment to the stopped islet Request.id, of the same person.
+  ACTION_MANAGED_ISLET_COPY_FIRMWARE = 150;
+  // Puts the stopped islet on the new version osixia-atoll-agent prepared for it
+  // (ARCHITECTURE.md 11.2.1): a new disk, new boot variables and TPM.
+  ACTION_MANAGED_ISLET_SWITCH_VERSION = 151;
+  // Request.enabled: prepares, in its own directory, the current disk and
+  // firmware of the stopped islet Request.environment for the export
+  // Request.id (ARCHITECTURE.md 8.6); false removes them.
+  ACTION_MANAGED_ISLET_EXPORT_STAGE = 152;
+  // Gives the new islet Request.environment, never started, the disk and
+  // firmware the interface flattened in islets/Request.id of the space.
+  ACTION_MANAGED_ISLET_RESTORE = 153;
+  // What a managed islet uses (Response.managed_islet_resources).
+  ACTION_MANAGED_ISLET_RESOURCES = 154;
+  // Removes the frozen image Request.id the interface froze of the islet
+  // Request.environment for a copy it could not make: only a frozen image of
+  // the open person, which no islet of hers nor other frozen image stands on.
+  ACTION_MANAGED_ISLET_DISCARD_FROZEN = 155;
+  // The captive portal VM, piloted by osixia-atoll-agent in qemu:///system
+  // (ARCHITECTURE.md 9.4): whether its page can open (Response.portal_ready),
+  // opening it on the address of the test of the policy, never one the
+  // interface gives, and closing it.
+  ACTION_PORTAL_STATE = 156;
+  ACTION_PORTAL_OPEN = 157;
+  ACTION_PORTAL_CLOSE = 158;
+  // 159, 162 and 163 installed the system updates, copied them on a key
+  // and read them from one: the distribution's own in an added session.
+  reserved 159, 162, 163;
+  reserved "ACTION_INSTALL_SYSTEM_UPDATES", "ACTION_COPY_SYSTEM_UPDATES", "ACTION_IMPORT_SYSTEM_UPDATES";
+  // « Télécharger maintenant »: the batch of updates downloads at once,
+  // without its notice nor its report.
+  ACTION_DOWNLOAD_UPDATES_NOW = 160;
+  // The person chooses a delay of the lock (lock_delay, lock_delay_public,
+  // lock_delay_minutes), within their policy (ARCHITECTURE.md 11.1.3).
+  ACTION_SET_LOCK_DELAY = 161;
+  // The stopped islet Request.environment goes back to the former version
+  // its renewal kept (ARCHITECTURE.md 12.9, « Îlot utilisé »), its current
+  // disk dropped.
+  ACTION_REVERT_ISLET = 164;
+  // Drops the former version the renewal of the islet Request.environment
+  // kept, to free its room.
+  ACTION_DROP_PREVIOUS_ISLET = 165;
+  // The interface tells that it let the space of the person go for the
+  // lock space_released_lock: nothing more of it read or written until the
+  // unlock, its accesses under way ended. osixia-atoll-agent waits for it a little
+  // in the preparation of the lock, then goes on without (ARCHITECTURE.md
+  // 11.1.3).
+  ACTION_SPACE_RELEASED = 166;
+  // The start screen tells a key or a click on it (ARCHITECTURE.md 6.0.1,
+  // « Écran laissé seul »): osixia-atoll-agent waits its time again before turning
+  // the computer off; start_busy holds the wait while the space moves into
+  // the vault or data are taken in, until the next without it.
+  ACTION_START_ACTIVITY = 167;
+  // The person goes to a public place, or leaves it (public_place); she
+  // cannot leave one her policy puts her in (ARCHITECTURE.md 11.1.3,
+  // « Lieu public »).
+  ACTION_SET_PUBLIC_PLACE = 168;
+  // « Rester allumé », on or off (stay_awake): neither the screens turn off
+  // nor the computer locks by inactivity, StationLock.stay_awake_until at
+  // most; refused when the policy forbids it.
+  ACTION_STAY_AWAKE = 169;
+  // Turns the computer off from the locked screen, without code
+  // (ARCHITECTURE.md 11.1.3, « Éteindre depuis l’écran verrouillé »): the
+  // lock ends at once as at the end of its delay, osixia-atoll-agent closing the
+  // islets itself, then turning off. Refused unless locked.
+  ACTION_TURN_OFF_LOCKED = 170;
+  // « Utiliser un autre fichier d’organisation », on the welcome of a new
+  // computer (ARCHITECTURE.md 6.0, « Premier démarrage et inscription »):
+  // usb_file, an organization file on a key, read and checked by
+  // osixia-atoll-agent, takes the place of the one the installation kept
+  // when it continues it (orgfile.Continues), and its configurations are
+  // set without an MDM. Refused once someone came to the computer.
+  ACTION_USE_ORGANIZATION_FILE = 171;
+  // While the computer keeps its Bluetooth, the person pairs the device of
+  // address Request.id from Osixia Atoll (enabled), or that pairing ended
+  // (not enabled): osixia-atoll-agent, pairing agent of BlueZ, accepts only
+  // that pairing, refused when the rules refuse the device, and tells at the
+  // end the reason it rejected it (Response.pairing_refusal) (ARCHITECTURE.md
+  // 10.4, 11.6.5).
+  ACTION_HOST_BLUETOOTH_PAIR = 172;
+  // On our ISO, the last layout of the screens of the computer, kept by
+  // osixia-atoll-agent outside the vaults (ARCHITECTURE.md 2.1): saved as
+  // Request.displays gives it, as it is, 64 KiB at most; read in
+  // Response.displays, empty before any. A comfort without secret, which the
+  // interface reads strictly: the start window shows the screens so, and a
+  // person without a layout of their own starts from it.
+  ACTION_SAVE_DISPLAYS = 173;
+  ACTION_READ_DISPLAYS = 174;
+  // The token of the private catalog at Request.catalog.url that the policy
+  // of the person served gives her (ARCHITECTURE.md 12.9), in
+  // Response.catalog_token, for her session to read it: refused while her
+  // space is not open, and for a catalog her policy does not give. Never on
+  // the socket of the start window.
+  ACTION_CATALOG_TOKEN = 175;
+  // Keeps Request.catalog_token as the token of the private catalog at
+  // Request.catalog.url that the policy of the person served gives her, in
+  // her space, by osixia-atoll-agent (ARCHITECTURE.md 12.9); empty, takes it
+  // away. Reserved to the administrator mode, refused while her space is
+  // not open.
+  ACTION_SET_CATALOG_TOKEN = 176;
+}
+
+// IsletUpdateCandidate is an islet of a publisher in its state of base.
+message IsletUpdateCandidate {
+  string environment = 1;
+  string publisher = 2;
+  string publisher_islet = 3;
+  string version = 4;
+  // Used: worked in, not in its state of base. Its new version is shown,
+  // never offered to the plan: it takes it only by a renewal
+  // (ARCHITECTURE.md 12.9, « Îlot utilisé »).
+  bool used = 5;
+  // The tag it follows: that of the policy, otherwise the one the person
+  // chose, latest without (ARCHITECTURE.md 12.9, « Étiquettes »).
+  string tag = 6;
+}
+
+// IsletPrevious is the former version a renewal kept of an islet: its disk
+// whole, its boot variables and TPM, until dropped, the next renewal, or the
+// delay of the policy.
+message IsletPrevious {
+  string environment = 1;
+  string version = 2;
+  // When it was kept, Unix seconds.
+  int64 kept_unix = 3;
+  // The room it takes, in bytes: its disk, boot variables and TPM.
+  int64 size = 4;
+  // Past the days the policy keeps it: osixia-atoll-agent drops it, never shown.
+  bool expired = 5;
+}
+
+// SignedCatalog is a catalog of islets as its publisher signed it.
+message SignedCatalog {
+  bytes catalog = 1;
+  bytes signature = 2;
+}
+
+// IsletUpdateOffer is another version the interface found in a catalog
+// (Request.islet_catalogs), the one the tag the islet follows names.
+message IsletUpdateOffer {
+  string environment = 1;
+  string version = 2;
+  // What is to download, in bytes: the islet and, when new, its base.
+  int64 size = 3;
+}
+
+// IsletUpdatePlan is the decision of osixia-atoll-agent for the offers.
+message IsletUpdatePlan {
+  enum Decision {
+    DECISION_UNSPECIFIED = 0;
+    // Nothing to do.
+    DECISION_NONE = 1;
+    // Download now, in the background.
+    DECISION_DOWNLOAD = 2;
+    // Ask the person first.
+    DECISION_ASK = 3;
+    // Put off by the person until deferred_until_unix.
+    DECISION_DEFERRED = 4;
+  }
+  Decision decision = 1;
+  int64 deferred_until_unix = 2;
+  // An offer was first seen longer ago than the policy allows.
+  bool overdue = 3;
+  // The choice in force, and whether the policy imposes it.
+  bool automatic = 4;
+  bool automatic_imposed = 5;
+  // Whether « Plus tard » is allowed.
+  bool deferrable = 6;
+  // The rules in force, in days: those the policy locks, else the person's,
+  // else those it proposes, else the defaults.
+  uint32 download_deferral = 7;
+  uint32 install_deferral = 8;
+  uint32 max_age = 9;
+  // The hours between two searches of the updates (ARCHITECTURE.md 13.3).
+  uint32 check_hours = 10;
+}
+
+message GuestUpdate {
+  string destination = 1;
+  osixia.atoll.update.v1.Capability capability = 2;
+  bytes ticket = 3;
+}
+
+// No clipboard contents ever cross the interface API. A random single-use
+// ticket binds the captured text to source and destination for 60 seconds.
+message ClipboardSend {
+  string source = 1;
+  string destination = 2;
+  bytes ticket = 3;
+  bool open_url = 4;
+}
+
+// WifiLogin is a Wi-Fi network to join, by its name: a saved one alone, or
+// with its password, or the account of an enterprise network, for a new one
+// or one whose password changed. The secrets are write-only.
+message WifiLogin {
+  bytes ssid = 1;
+  string password = 2;
+  EnterpriseLogin enterprise = 3;
+  // The network does not broadcast its name.
+  bool hidden = 4;
+  // Saved even out of range, or unreachable: joined once in range; only a
+  // password the network refuses is forgotten. A network typed by its name
+  // (« Autre réseau »).
+  bool keep = 5;
+}
+
+message EnterpriseLogin {
+  EnterpriseMethod method = 1;
+  string identity = 2;
+  string password = 3;
+  // The domain the certificate of the authentication server must be
+  // issued for.
+  string domain = 4;
+}
+
+enum EnterpriseMethod {
+  ENTERPRISE_METHOD_UNSPECIFIED = 0;
+  ENTERPRISE_METHOD_PEAP = 1;
+  ENTERPRISE_METHOD_TTLS = 2;
+}
+
+// NetworkVm is the state of the cards of the network system VM, without
+// any secret.
+message NetworkVm {
+  // The VM runs and applied the latest connections.
+  bool connected = 1;
+  bool wifi_present = 2;
+  bool wifi_enabled = 3;
+  bool wifi_hardware_enabled = 4;
+  bool scanning = 5;
+  repeated WifiNetwork networks = 6;
+  repeated SavedWifi saved = 7;
+  repeated EthernetCard ethernet = 8;
+  Connectivity connectivity = 9;
+  // The VM answers but kept the configuration before the last one: it
+  // refused it (a setting it could not apply), it is not starting.
+  bool config_refused = 10;
+}
+
+// WifiNetwork is a network in range, one per name.
+message WifiNetwork {
+  bytes ssid = 1;
+  // Strength of the signal, 0 to 100.
+  uint32 signal = 2;
+  WifiSecurity security = 3;
+  bool saved = 4;
+  bool active = 5;
+  bool connecting = 6;
+  // The network refused the saved password or account.
+  bool refused = 7;
+  // Open, or of weak security (WPA, WPA2 with TKIP): little protected.
+  bool weak = 8;
+  // The configuration of the computer does not let it join this kind of
+  // network.
+  bool forbidden = 9;
+  // The last sign-in asked by the person failed, for a reason other than its
+  // password.
+  bool failed = 10;
+  // A network of the organisation (policy wifiNetworks): its password is
+  // the policy's; an enterprise one asks the person for her identifier and
+  // password alone, the method and the server being the policy's.
+  bool organization = 11;
+  // Imposed by the organisation: neither forgotten nor changed.
+  bool imposed = 12;
+  // The network accepted the password but gave no address on the last
+  // sign-in: the interface asks for a fixed one.
+  bool no_address = 13;
+  // The fixed address of the saved network, none for the automatic.
+  WiredAddress address = 14;
+}
+
+enum WifiSecurity {
+  WIFI_SECURITY_UNSPECIFIED = 0;
+  WIFI_SECURITY_OPEN = 1;
+  WIFI_SECURITY_PERSONAL = 2;
+  WIFI_SECURITY_ENTERPRISE = 3;
+  // Such as WEP, which is not joined.
+  WIFI_SECURITY_UNSUPPORTED = 4;
+}
+
+// SavedWifi is a network joined again without asking; secured when it
+// keeps a password or an account, which forgetting it loses.
+message SavedWifi {
+  string id = 1;
+  bytes ssid = 2;
+  bool secured = 3;
+  // Imposed by the organisation: not forgotten.
+  bool imposed = 4;
+}
+
+message EthernetCard {
+  string mac = 1;
+  bool carrier = 2;
+  bool enabled = 3;
+  bool connected = 4;
+  // The card stays the host's, relayed to the network VM: less protected
+  // than a card given whole.
+  bool relayed = 5;
+  // Relayed cards are forbidden on this computer: it stays off.
+  bool forbidden = 6;
+  // On USB, such as the port of a dock, through the USB VM.
+  bool usb = 7;
+  // A cable is plugged in and no address came from the network for a
+  // while: the interface asks for a fixed address, or for an account when
+  // the network asked one (asks_login, said by the network VM, which only
+  // chooses the question).
+  bool no_address = 8;
+  bool asks_login = 9;
+  // The fixed address of the card, none for the automatic.
+  WiredAddress address = 10;
+  // The account the card signs in with (802.1X), without its password;
+  // empty for none.
+  string identity = 11;
+  // The network refused that account.
+  bool refused = 12;
+  // A fixed address is in use, and the network does not reach Internet by
+  // it: the address may be that of another network.
+  bool unreachable = 13;
+}
+
+// WiredAddress is a fixed IPv4 address, as the person writes it: the mask
+// as a length (24 or /24) or dotted (255.255.255.0); the agent checks it.
+message WiredAddress {
+  string address = 1;
+  string mask = 2;
+  // Empty, the first address of the network.
+  string gateway = 3;
+  // Empty, the gateway.
+  repeated string resolvers = 4;
+}
+
+// WiredSettings changes what an Ethernet card does instead of the automatic
+// (ACTION_ETHERNET_CONFIGURE): a fixed address to use, or none (automatic),
+// an account to sign in with, or none (forget_login). The other setting
+// stays.
+message WiredSettings {
+  WiredAddress address = 1;
+  bool automatic = 2;
+  EnterpriseLogin enterprise = 3;
+  bool forget_login = 4;
+}
+
+enum Connectivity {
+  CONNECTIVITY_UNSPECIFIED = 0;
+  CONNECTIVITY_NONE = 1;
+  CONNECTIVITY_PORTAL = 2;
+  CONNECTIVITY_LIMITED = 3;
+  CONNECTIVITY_FULL = 4;
+}
+
+// Vpn describes one WireGuard peer, a remote connection; private material is
+// write-only over IPC. It leads to at most one private network (place):
+// its destinations, DNS, domains, page and uses are then those of the
+// network. Without, it carries its own and is given directly. The fields of
+// the page and reach are the effective view the engines apply, set by
+// osixia-atoll-agent from the network; never stored nor taken from the interface.
+message Vpn {
+  string id = 1;
+  string name = 2;
+  repeated string addresses = 3;
+  string private_key = 4;
+  string public_key = 5;
+  string peer_key = 6;
+  string preshared_key = 7;
+  string endpoint = 8;
+  repeated string allowed_ips = 9;
+  repeated string dns = 10;
+  uint32 keepalive = 11;
+  repeated Use uses = 12;
+  bool enabled = 13;
+  string link = 14;
+  string failure = 15;
+  repeated string dns_domains = 16;
+  // An optional web address of the network the connection joins, asked
+  // through the tunnel while it is up: reachable when any HTTP answer
+  // comes (ARCHITECTURE.md 9.1).
+  string probe_url = 17;
+  // The latest result of that probe, set by osixia-atoll-agent: "" (no probe, or no
+  // answer yet), "reachable" or "unreachable".
+  string probe = 18;
+  // A text the page of the probe must contain to be reachable, optional:
+  // that the right page answers, not a page of error.
+  string probe_text = 19;
+  // The key of the server of an https probe, learned by osixia-atoll-agent through
+  // the tunnel at its latest answer: the SHA-256 of its public key (SPKI),
+  // in hexadecimal; empty before. Never taken from the interface.
+  string probe_key = 20;
+  // The public key, Ed25519, in base64, of the organisation that signs the
+  // answers of the probe, optional (ARCHITECTURE.md 9.1, expert level):
+  // osixia-atoll-agent then sends a fresh challenge and checks the signature of the
+  // answer itself, instead of a text.
+  string probe_signer = 21;
+  // Where the connection works (ARCHITECTURE.md 9.2).
+  Reach reach = 22;
+  // The SHA-256 of the public key (SPKI) of the certificate of an https page,
+  // in hexadecimal, given with a connection that works at the office only,
+  // which learns nothing through a tunnel.
+  string probe_fingerprint = 23;
+  // The IPv4 address of the server of the page, learned by osixia-atoll-agent
+  // through the tunnel, private; empty before. Never taken from the
+  // interface.
+  string probe_address = 24;
+  // The private network it leads to, by identifier; empty for none.
+  string place = 25;
+  // No running environment uses it: its tunnel stays down (set by
+  // osixia-atoll-agent, ACTION_SET_RUNNING).
+  bool idle = 26;
+  // The private network of the organisation it comes from, by the key of
+  // the policy (contracts/policy OrgVPN), set by osixia-atoll-agent: neither
+  // changed nor deleted by the interface; empty for one of the person.
+  string policy = 27;
+  // IPsec/IKEv2 instead of WireGuard (ARCHITECTURE.md 9): its keys of
+  // WireGuard and its addresses empty, the server giving the address.
+  Ikev2 ikev2 = 28;
+}
+
+// Ikev2 is how a connection of IKEv2 authenticates: the server by its
+// identity and a certificate the authority ca signs (PEM); this computer by
+// the account of the person (EAP). Of the organisation, the server comes
+// from the policy and the account from ACTION_SET_ORG_VPN_LOGIN; of the
+// person, all with ACTION_SAVE, the certificate from a key (Request.usb_file)
+// or kept, the password kept when empty. The password never leaves
+// osixia-atoll-agent but to the VPN VM: empty in every response.
+message Ikev2 {
+  string server_id = 1;
+  string ca = 2;
+  string identity = 3;
+  string password = 4;
+  // By this computer instead of the account of a person (policy auth
+  // "computer"): its key, made by osixia-atoll-agent, PKCS #8 in PEM, never in a
+  // response; its certificate, signed by the organisation, PEM, once
+  // enrolled.
+  bool computer = 5;
+  string private_key = 6;
+  string certificate = 7;
+}
+
+// Place is a private network (ARCHITECTURE.md 9, « Réseaux privés et accès
+// à distance »): its destinations, the page that recognizes it, and the
+// environments that reach it, by its remote connection or directly on site.
+message Place {
+  string id = 1;
+  string name = 2;
+  // Its destinations, 0.0.0.0/0 for the whole Internet; its DNS and
+  // domains.
+  repeated string allowed_ips = 3;
+  repeated string dns = 4;
+  repeated string dns_domains = 5;
+  // The page that recognizes it and its proof (ARCHITECTURE.md 9.1).
+  string probe_url = 6;
+  string probe_text = 7;
+  string probe_signer = 8;
+  string probe_fingerprint = 9;
+  // Learned by osixia-atoll-agent through its remote connection, never taken from
+  // the interface; forgotten when the page changes.
+  string probe_key = 10;
+  string probe_address = 11;
+  // Its destinations go directly while the computer is proved there
+  // (« Accès sur place »).
+  bool on_site = 12;
+  repeated Use uses = 13;
+  // The state, set by osixia-atoll-agent: its remote connection, by identifier, or
+  // empty; and the link, failure and probe of its path, as for a Vpn
+  // ("internal": directly on site; "away": on site only, elsewhere).
+  string via = 14;
+  string link = 15;
+  string failure = 16;
+  string probe = 17;
+  // No running environment uses it (Vpn.idle).
+  bool idle = 18;
+  // As Vpn.policy. Its connection by this computer, with a key osixia-atoll-agent
+  // made and keeps (policy_public_key, to give the administrator), waits
+  // for its address in the tunnel (ACTION_SET_ORG_VPN_ADDRESS) while
+  // policy_pending.
+  string policy = 19;
+  string policy_public_key = 20;
+  bool policy_pending = 21;
+  // Its connection asks the account of the person (IKEv2 by person): it
+  // waits for it (ACTION_SET_ORG_VPN_LOGIN) while policy_pending, and
+  // policy_identity is the one given, without its password.
+  bool policy_login = 22;
+  string policy_identity = 23;
+  // Its connection of IKEv2 by this computer: the request of a certificate
+  // for the key osixia-atoll-agent made, PEM, to give the administrator; once
+  // enrolled, until when its certificate holds, in Unix seconds.
+  string policy_certificate_request = 24;
+  int64 policy_certificate_until = 25;
+}
+
+// Reach is where a connection works (ARCHITECTURE.md 9.2): everywhere by
+// its tunnel (unspecified, as before), by its tunnel but directly while the
+// computer is proved on the network of the organisation, or there only,
+// without a tunnel.
+enum Reach {
+  REACH_UNSPECIFIED = 0;
+  REACH_OFFICE_DIRECT = 1;
+  REACH_OFFICE_ONLY = 2;
+}
+
+// Use assigns a VPN to an environment by its stable identifier. A required
+// use is always on and cannot be turned off from the environment
+// ("Obligatoire"); otherwise the environment turns it on or off (on, "Au
+// choix"). The tunnel is up while at least one use is required or on. How
+// the environment goes outside its tunnels is not decided here, but by
+// tunnels_only (ARCHITECTURE.md 9.1).
+message Use {
+  string environment = 1;
+  bool required = 2;
+  bool on = 3;
+}
+
+// ErrorCode tells the interface what to do with an error, whose text stays
+// what it shows (ARCHITECTURE.md 7.2): it decides on the code, never on the
+// words. Unspecified for any other error.
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  // Something under way holds it, a send of files or another update of the
+  // guest service: the same request may succeed once it ends.
+  ERROR_CODE_BUSY = 1;
+  // The catalogue of the updates of the guest service is not installed on
+  // this computer.
+  ERROR_CODE_CATALOGUE_MISSING = 2;
+}
+
+// ErrorField is the value of a form refused, which the interface shows the
+// error under: those of a private network or of its connection, and those
+// of a fixed address. Unspecified for an error that names no single value.
+enum ErrorField {
+  ERROR_FIELD_UNSPECIFIED = 0;
+  ERROR_FIELD_NAME = 1;
+  ERROR_FIELD_ALLOWED_IPS = 2;
+  ERROR_FIELD_ENDPOINT = 3;
+  ERROR_FIELD_PRIVATE_KEY = 4;
+  // The DNS servers, of a connection or of a fixed address.
+  ERROR_FIELD_DNS = 5;
+  ERROR_FIELD_DNS_DOMAINS = 6;
+  ERROR_FIELD_PROBE_URL = 7;
+  ERROR_FIELD_PROBE_TEXT = 8;
+  ERROR_FIELD_PROBE_SIGNER = 9;
+  ERROR_FIELD_PROBE_FINGERPRINT = 10;
+  ERROR_FIELD_IDENTITY = 11;
+  ERROR_FIELD_PASSWORD = 12;
+  ERROR_FIELD_SERVER_ID = 13;
+  ERROR_FIELD_ADDRESS = 14;
+  ERROR_FIELD_MASK = 15;
+  ERROR_FIELD_GATEWAY = 16;
+}
+
+// Response contains public configuration and connection states only.
+// A Wi-Fi network in range of the computer that keeps its cards, which the
+// rules of osixia-atoll-agent keep it from joining.
+message HostWifi {
+  bytes ssid = 1;
+  HostWifiRefusal refusal = 2;
+}
+
+enum HostWifiRefusal {
+  HOST_WIFI_REFUSAL_UNSPECIFIED = 0;
+  // The policy forbids its kind (netvm.ErrForbidden).
+  HOST_WIFI_REFUSAL_FORBIDDEN = 1;
+  // WEP, never joined.
+  HOST_WIFI_REFUSAL_UNSUPPORTED = 2;
+}
+
+message Response {
+  uint32 protocol_version = 1;
+  repeated Vpn vpns = 2;
+  // The error, in the words of the person; error_code and error_field,
+  // only beside it, say what the interface does with it.
+  string error = 3;
+  bool can_manage = 4;
+  bool can_assign = 5;
+  bool can_connect = 6;
+  map<string, string> environment_taps = 7;
+  // The USB system VM, absent without one (ARCHITECTURE.md 11.6.1).
+  UsbVm usb_vm = 8;
+  repeated UsbFile usb_files = 9;
+  // The logo read, as a data URL.
+  string usb_logo = 10;
+  // The keys whose files could not be read, by bus identifier in the USB VM.
+  repeated string usb_unreadable = 11;
+  // The part of the file read (ACTION_USB_READ), empty at its end.
+  bytes usb_data = 24;
+  // The environments that reach the local network.
+  repeated string local_network = 12;
+  // The islets whose network is cut, by the person or by the policy.
+  repeated string no_network = 48;
+  // The archipelagos that apply, those of the person.
+  Archipelagos archipelagos = 49;
+  // The part of a file of the policy read (ACTION_POLICY_FILE), and its size.
+  bytes policy_file_data = 53;
+  uint64 policy_file_size = 54;
+  // Only returned for ACTION_DIAGNOSTICS, independently of VPN/USB data.
+  repeated DiagnosticComponent diagnostics = 13;
+  // The network system VM, absent while the host keeps its cards.
+  NetworkVm network_vm = 14;
+  // The computer itself may use the tunnels, as an environment of
+  // identifier "_host" in Use: it is behind the firewall VM.
+  bool host_network = 15;
+  // The environments may be kept from the network while the computer is
+  // connected by cable (no_wired) or by Wi-Fi (no_wifi): the network VM
+  // tells which.
+  bool media_choice = 16;
+  repeated string no_wired = 17;
+  repeated string no_wifi = 18;
+  // How the computer is connected, "wired" or "wifi", empty while it is
+  // not, with the network VM.
+  string medium = 19;
+  // The captive portal test the agent decided: a plain HTTP address, which the
+  // page of a portal opens too, and its exact answer; empty, no test.
+  string portal_url = 20;
+  string portal_answer = 21;
+  // The policy keeps the page of a captive portal from opening: the network
+  // of the captive portal VM is closed and its tap not in environment_taps.
+  bool portal_refused = 59;
+  // While the computer keeps its cards, the Wi-Fi networks in range that
+  // osixia-atoll-agent would leave (hostnm.Forbidden), by name: the
+  // interface shows them not allowed and does not join them
+  // (ARCHITECTURE.md 11.6.5). Empty with the network VM.
+  repeated HostWifi host_wifi = 96;
+  // ACTION_HOST_BLUETOOTH_PAIR ended: why the pairing agent rejected the
+  // pairing, empty if it did not.
+  string pairing_refusal = 97;
+  bool capture_choice = 22;
+  repeated string capture_allowed = 23;
+  // Absent in older agents. Restrictions are persisted and enforced here,
+  // independently of a desktop reload and of per-islet choices.
+  DeviceAccess device_access = 25;
+  // The environments that go nowhere outside their tunnels (ARCHITECTURE.md
+  // 9.1); the others go directly to the Internet beside them.
+  repeated string tunnels_only = 26;
+  // What a change that succeeded left out, for the person: the commands of
+  // an imported WireGuard configuration, never run.
+  string warning = 27;
+  // A connection may work directly at the office (ARCHITECTURE.md 9.2):
+  // with the network VM, the computer behind the firewall VM.
+  bool presence_choice = 28;
+  repeated Place places = 29;
+  // osixia-atoll-agent was told which environments run (ACTION_SET_RUNNING).
+  bool running_known = 30;
+  FileSending file_sending = 31;
+  // The sends between islets running, and those ended since a short while,
+  // for the bar.
+  repeated FileSendState file_sends = 32;
+  FileSending clipboard_sending = 33;
+  bytes clipboard_ticket = 34;
+  bool clipboard_is_url = 35;
+  bytes guest_update_ticket = 36;
+  // ACTION_PREPARE_GUEST_UPDATE: the version of the signed package the
+  // service of the islet already runs, checked by its fingerprint; empty when
+  // it runs another one, unknown to this computer.
+  string guest_update_version = 50;
+  // The identifier of the islet added (ACTION_ADD_ISLET); its link is in
+  // environment_taps.
+  string islet = 37;
+  // The administrator mode, in every response.
+  AdminState admin = 38;
+  // The catalogs trusted beside that of Osixia, in every response.
+  repeated TrustedCatalog catalogs = 39;
+  // The Bluetooth system VM, absent while the host keeps BlueZ.
+  BluetoothVm bluetooth_vm = 40;
+  // Who holds each function, in every response.
+  repeated Holding holdings = 41;
+  // The keyboard and the mouse the computer keeps, on our ISO only, each
+  // part absent until first set; in an added session, the interface keeps
+  // them for the person. The accessibility of the start, in every mode.
+  InputSettings input = 42;
+  // How Osixia Atoll is installed (osixia-atoll-agent --installation), in every
+  // response: the one place the interface learns it.
+  Installation installation = 43;
+  // osixia-atoll-agent counts an Osixia Atoll session (ACTION_HOLDER_CLAIM_SESSION):
+  // false after it restarted, osixia-atoll-ui claims its session again.
+  bool session_known = 44;
+  // The policy asked (ACTION_POLICY), in JSON (contracts/policy).
+  bytes policy = 45;
+  // ACTION_POLICY: the policy makes or gives the person islets, which their
+  // welcome says (ARCHITECTURE.md 8.3); the start window learns it by this
+  // alone, never which islets.
+  bool islets_provided = 99;
+  // Changes with the policy that applies and with the configuration of the
+  // computer, in every response: the interface reads them again then.
+  string policy_revision = 46;
+  // The rules for the devices that apply, in every response: those of the
+  // person within those of the policy.
+  DeviceRules device_rules = 47;
+  // The revision of the state, read before this response was made, and the
+  // instance of the agent it counts in, random at each start: a response
+  // of a lower revision in the same instance is older than one already read.
+  uint64 revision = 51;
+  uint64 instance = 52;
+  // ACTION_IMPORT_POLICY: whether a protected export needs a secret, and
+  // whether it is a generated code (tolerant input) or an exact password.
+  bool policy_needs_password = 55;
+  bool policy_generated_code = 56;
+  // ACTION_ISLET_UPDATES.
+  repeated IsletUpdateCandidate islet_update_candidates = 57;
+  IsletUpdatePlan islet_update_plan = 58;
+  // ACTION_KEEP_ISLET_IMAGE.
+  IsletImageKeep islet_image_keep = 60;
+  // The vault of the person, in every response.
+  VaultState vault = 61;
+  // ACTION_VAULT_RECOVERY_CODE and ACTION_RECOVER_VAULT alone: the recovery
+  // code to show the person, once.
+  string vault_recovery_code = 62;
+  // Whether the person of the session may start, in every response.
+  Admission admission = 63;
+  // ACTION_NEW_ACTIVATION_CODE alone: the code to give the person, once.
+  string activation_code = 64;
+  // The person open (ARCHITECTURE.md 2.1), osixia-atoll-agent's identifier, in
+  // every response: their space is named by it; never a name.
+  string person = 65;
+  // What the person open did at their first start, in every response.
+  StartChoice start_choice = 66;
+  // The people of this computer, in every response: their identifier and
+  // name, for « Qui êtes-vous ? » and the page of the people.
+  repeated PersonEntry persons = 67;
+  // ACTION_ADD_PERSON alone: the identifier of the person added.
+  string person_added = 68;
+  // The keyboards and mice the person open retained (ARCHITECTURE.md 2.1),
+  // in every response once their space is open.
+  repeated RetainedInput retained_inputs = 69;
+  // The configuration of the computer (ACTION_POLICY), in JSON
+  // (contracts/policy Computer).
+  bytes computer = 70;
+  // The configuration of the organisation (ACTION_POLICY), in JSON
+  // (contracts/policy Organization).
+  bytes organization = 71;
+  // ACTION_EXPORT_POLICY alone: the fresh code to show, never in snapshots.
+  string policy_export_code = 72;
+  TransferSelection transfer = 73;
+  repeated TransferActivation transfer_activations = 74;
+  // ACTION_CHECK_SECURITY_KEY alone.
+  SecurityKeyCheck security_key = 75;
+  // ACTION_AUTHORIZE_VAULT_CHANGE alone.
+  string vault_change_ticket = 76;
+  // The lock of the computer, in every response.
+  StationLock station_lock = 77;
+  PilotIsletState pilot_islet_state = 78;
+  repeated string managed_host_usb = 79;
+  bytes managed_backups = 80;
+  // ACTION_MANAGED_ISLET_STATES alone: the islets of the open person only.
+  map<string, PilotIsletState> managed_islet_states = 81;
+  // ACTION_MANAGED_ISLET_FREEZE alone.
+  string managed_frozen_image = 82;
+  // In every response: changes at each lifecycle event of a managed islet of
+  // the open person, which the interface reads again (ACTION_MANAGED_ISLET_STATES).
+  uint64 managed_islet_events = 83;
+  ManagedIsletResources managed_islet_resources = 84;
+  // ACTION_PORTAL_STATE: the image of the captive portal VM is installed and
+  // its tap given; ACTION_PORTAL_OPEN: its page is open.
+  bool portal_ready = 85;
+  bool portal_open = 86;
+  // Observed memory-limit kills for the open person, counted since agent start.
+  map<string, uint64> managed_islet_memory_kills = 87;
+  // 88 was the installation of the system updates.
+  reserved 88;
+  reserved "system_update";
+  // ACTION_ISLET_UPDATES: the former versions kept by renewals, of the
+  // islets of the open person.
+  repeated IsletPrevious islet_previous = 89;
+  // In every response: the battery of the computer as osixia-atoll-agent watches it.
+  BatteryGuard battery = 90;
+  // ACTION_MANAGED_ISLET_SHUTDOWN: the seconds the islet is given to stop
+  // cleanly before the question to force it (ARCHITECTURE.md 11.1.2).
+  uint32 close_seconds = 91;
+  ErrorCode error_code = 92;
+  ErrorField error_field = 93;
+  // In every response: the instance name of each islet of the person open,
+  // by identifier, by which the policy designates it (ARCHITECTURE.md
+  // 12.11); osixia-atoll-agent keeps it, the interface cannot declare it.
+  map<string, string> islet_instances = 94;
+  // In every response: on our ISO with no Osixia Atoll session open, when
+  // the computer turns off for its start screen left alone, during its last
+  // minute (Unix milliseconds); 0 otherwise. A key or a click cancels it.
+  int64 start_off_at = 95;
+  // ACTION_READ_DISPLAYS: the layout of the screens saved, as it was given.
+  bytes displays = 98;
+  // ACTION_CATALOG_TOKEN: the token of the private catalog asked, never in
+  // another response.
+  string catalog_token = 100;
+  // On our ISO, the TPM lock of root and data still provisional, bound to no
+  // start: Secure Boot was not active under the product's keys alone at the
+  // last start (ARCHITECTURE.md 6.0.1). Said by the start window.
+  bool provisional_lock = 101;
+}
+
+// ManagedIsletResources is what a managed islet uses and is given.
+message ManagedIsletResources {
+  bool off = 1;
+  // The memory its QEMU holds, its CPU time in nanoseconds, the identifier
+  // libvirt gives its run (the CPU time starts again with a new one).
+  bool memory_known = 2;
+  uint64 memory_bytes = 3;
+  bool cpu_known = 4;
+  uint64 cpu_time = 5;
+  string run = 6;
+  // The bytes its disk takes on the computer.
+  bool disk_known = 7;
+  uint64 disk_bytes = 8;
+  // Those of its definition.
+  uint32 memory_mib = 9;
+  uint32 cpus = 10;
+  // Whether the service of the guest holds its end of its channel.
+  bool guest_agent_open = 11;
+}
+
+enum PilotIsletState {
+  PILOT_ISLET_STATE_UNSPECIFIED = 0;
+  PILOT_ISLET_STATE_RUNNING = 1;
+  PILOT_ISLET_STATE_PAUSED = 2;
+  PILOT_ISLET_STATE_OFF = 3;
+  // An islet of the person without a VM here, and none to come: nothing to
+  // close, it may be removed.
+  PILOT_ISLET_STATE_ABSENT = 4;
+}
+
+// StationLock is the lock of the computer (ARCHITECTURE.md 11.1.3), which
+// osixia-atoll-agent holds with its timers.
+// The battery of the computer as osixia-atoll-agent watches it (ARCHITECTURE.md
+// 10.3): the thresholds of the configuration of the computer, the warning
+// and the emergency shutdown it decides.
+message BatteryGuard {
+  // The thresholds in force, in percent.
+  uint32 warning = 1;
+  uint32 shutdown = 2;
+  // On battery at the warning or under, until the computer is plugged in.
+  bool low = 3;
+  // At the threshold of shutdown: when the countdown ends (Unix
+  // milliseconds); plugging the computer in cancels it.
+  int64 off_at = 4;
+  // The countdown over: the interface closes the islets and turns the
+  // computer off; osixia-atoll-agent turns it off itself at forced_at (Unix
+  // milliseconds).
+  bool turning_off = 5;
+  int64 forced_at = 6;
+}
+
+message StationLock {
+  enum Phase {
+    // In use.
+    PHASE_UNSPECIFIED = 0;
+    // The lid closed: the islets paused at once, locked at locked_at
+    // unless it opens again.
+    PHASE_PAUSED = 1;
+    // Locked: the code of unlocking ends it.
+    PHASE_LOCKED = 2;
+    // The end of the lock came: the interface closes the islets and turns
+    // the computer off.
+    PHASE_OFF = 3;
+  }
+  Phase phase = 1;
+  // PHASE_PAUSED: when it locks; PHASE_LOCKED: when it turns off (Unix
+  // milliseconds).
+  int64 locked_at = 2;
+  int64 off_at = 3;
+  // The minutes the next lock lasts before it turns off, as they apply now
+  // (ARCHITECTURE.md 11.1.3).
+  uint32 off_minutes = 5;
+  // 4 was whether the shutdown installed the system updates.
+  reserved 4, 6, 11, 13;
+  reserved "install_updates";
+  // PHASE_PAUSED and PHASE_LOCKED: the space of the person set aside for
+  // this lock, every islet paused, confirmed, the work on the vault ended
+  // and the vault service holding back any new one; false while a work
+  // ends, the vault left open meanwhile (ARCHITECTURE.md 11.1.3).
+  bool space_set_aside = 7;
+  // Changes at each change of phase: the lock the interface lets the space
+  // go for (ACTION_SPACE_RELEASED).
+  uint64 revision = 8;
+  // The key of the vault of the person is out of the memory (luksSuspend)
+  // until the code of unlocking gives it back (ARCHITECTURE.md 11.1.3).
+  bool vault_key_cleared = 9;
+  // The minutes without a key nor a click before the computer locks, as
+  // they apply now (ARCHITECTURE.md 11.1.3, « Inactivité »).
+  uint32 idle_minutes = 10;
+  // « Rester allumé » until then (Unix milliseconds), 0 when not;
+  // stay_awake_minutes, the longest it lasts now, 0 forbidden.
+  int64 stay_awake_until = 12;
+  uint32 stay_awake_minutes = 18;
+  // The delays of the lock, usual and for a public place, as the person
+  // has them within their policy (ARCHITECTURE.md 11.1.3).
+  repeated LockDelay delays = 14;
+  // The delays of a public place apply now; public_chosen, by the person;
+  // public_forced, by their policy, which she cannot leave.
+  bool public_place = 15;
+  bool public_chosen = 16;
+  bool public_forced = 17;
+  // The computer has a lid, its switch found by osixia-atoll-agent: the delay of
+  // the lid closed only means something then.
+  bool has_lid = 19;
+}
+
+// LockDelay is a delay of the lock (policy.LockDelay), in minutes: usual,
+// and for a public place; each with the longest the policy lets the person
+// choose when limited.
+message LockDelay {
+  string name = 1;
+  uint32 minutes = 2;
+  uint32 most = 3;
+  bool limited = 4;
+  uint32 public_minutes = 5;
+  uint32 public_most = 6;
+  bool public_limited = 7;
+}
+
+// LockChoices are the choices of the person for the lock, kept by
+// osixia-atoll-agent in its folder of their space (lock-delays.pb): their delays,
+// each at most once, and whether they went to a public place.
+message LockChoices {
+  message Delay {
+    string name = 1;
+    bool public = 2;
+    uint32 minutes = 3;
+  }
+  repeated Delay delays = 1;
+  bool public_place = 2;
+}
+
+// SecurityKeyCheck is the security key plugged in for a vault
+// (ACTION_CHECK_SECURITY_KEY): the code asked is that of the key when it
+// has one, one to choose for it otherwise.
+message SecurityKeyCheck {
+  enum Plugged {
+    // Not read yet: the first check answers at once.
+    PLUGGED_UNSPECIFIED = 0;
+    PLUGGED_NONE = 1;
+    PLUGGED_ONE = 2;
+    PLUGGED_SEVERAL = 3;
+  }
+  Plugged plugged = 1;
+  // With PLUGGED_ONE, not reading, and no error.
+  bool has_code = 2;
+  // What the key could not tell, in the words of the person.
+  string error = 3;
+  // The security keys an islet holds, noted when plugged in, which then do
+  // not reach the vault: the identifiers of the interface, usb-<bus> on the
+  // computer, usbvm-<bus> in the USB VM. The screen offers to use one here
+  // (ARCHITECTURE.md 11.6.1, « Une clé qu’un îlot tient »).
+  repeated string in_islets = 4;
+  // With PLUGGED_ONE: the key is being read, through the USB VM, up to a
+  // few seconds; has_code and error come once it is read.
+  bool reading = 5;
+}
+
+// RetainedInput is a keyboard or a mouse retained: whether by Bluetooth,
+// its identifier (the identity a USB device declares, the address of a
+// Bluetooth one), its name, bounded, and whether a keyboard.
+message RetainedInput {
+  string id = 1;
+  bool bluetooth = 2;
+  string name = 3;
+  bool keyboard = 4;
+}
+
+// PersonEntry is a person of this computer: osixia-atoll-agent's identifier, and
+// the name an administrator gave, a label only.
+message PersonEntry {
+  string id = 1;
+  string name = 2;
+  // Let in already (Admission.admitted for them).
+  bool admitted = 3;
+  bool import_pending = 4;
+  // In an added session, to the administrator mode alone, the people of the
+  // other accounts of the Linux are listed too (ARCHITECTURE.md 6.2): the
+  // name of their account as the Linux tells it, a label only, empty when
+  // unknown; account_gone, the Linux no longer has that account.
+  string account_name = 5;
+  bool account_gone = 6;
+}
+
+// StartChoice is what a person did at their first start (ARCHITECTURE.md
+// 2.1), kept by osixia-atoll-agent for each person, out of reach of the others on
+// the account: the welcome seen, « Pas maintenant » to the vault and the
+// vault asked from the settings for the next start.
+message StartChoice {
+  reserved 4;
+  reserved "islets";
+  bool welcomed = 1;
+  bool declined = 2;
+  bool wanted = 3;
+}
+
+// Admission tells whether the person of the session was let start on this
+// computer (ARCHITECTURE.md 6.0.1): until then, on a computer that asks it,
+// osixia-atoll-agent serves none of their islets nor makes their vault.
+message Admission {
+  // The computer asks a code before the first start of a person: it has a
+  // code of the administrator.
+  bool required = 1;
+  bool admitted = 2;
+  // An activation code waits for this person.
+  bool code_pending = 3;
+  // After too many wrong codes, the next try waits until then (Unix
+  // seconds).
+  int64 retry_after = 4;
+}
+
+// VaultState is the vault of the person (ARCHITECTURE.md 6.0.1): their
+// space, which opens with their secret. Optional unless the policy imposes
+// it: without one, their space is in their directory, in clear.
+message VaultState {
+  // This computer has the service of the vaults.
+  bool available = 1;
+  bool exists = 2;
+  bool open = 3;
+  // After too many wrong secrets, the next try waits until then (Unix
+  // seconds).
+  int64 retry_after = 4;
+  // The policy imposes it: the space opens only with the secret.
+  bool required = 5;
+  // Without one, the interface offers it at the first start: always, unless
+  // the policy proposes it off.
+  bool offered = 6;
+  // The administrator recovers the vaults of this computer by their code
+  // (ARCHITECTURE.md 6.0.1): no recovery code to note at a creation.
+  bool administrator_recovers = 7;
+  bool import_pending = 8;
+  // The fewest characters of a new code of unlocking, 0 for none
+  // (ARCHITECTURE.md 6.0.1): the interface says and checks it, never what
+  // the code is made into.
+  int32 min_secret = 9;
+  // The TPM waits after too many wrong codes, which the administrator code
+  // ends (ACTION_RESET_TPM_LOCKOUT).
+  bool tpm_waiting = 10;
+  // A security key may protect the vault on this computer
+  // (Request.vault_use_key), instead of a code of its own (ARCHITECTURE.md
+  // 6.0.1).
+  bool key_offered = 11;
+  // The vault of the person opens by their security key: the code asked is
+  // that of the key, which is touched after.
+  bool key = 12;
+  // The fewest characters of the code given to a security key that has
+  // none (ARCHITECTURE.md 6.0.1); a key that has one keeps it.
+  int32 min_key_code = 13;
+  // The policy leaves the security key alone to choose as the new code of
+  // unlocking; where key_offered is false, no vault is made here.
+  bool key_required = 14;
+}
+
+// IsletImageKeep is where the copy of an image by osixia-atoll-agent is
+// (ACTION_KEEP_ISLET_IMAGE): its bytes copied of total, then finished, kept
+// unless error says why not.
+message IsletImageKeep {
+  string sha256 = 1;
+  int64 done = 2;
+  int64 total = 3;
+  bool finished = 4;
+  string error = 5;
+}
+
+// Installation is how Osixia Atoll is installed (ARCHITECTURE.md 2.1 and
+// 11.6.5).
+enum Installation {
+  INSTALLATION_UNSPECIFIED = 0;
+  // Added to an existing Linux, as one of its sessions.
+  INSTALLATION_SESSION = 1;
+  // Our ISO: the computer is Atoll's.
+  INSTALLATION_ISO = 2;
+}
+
+// HeldFunction is what a system VM may hold instead of the computer. The
+// private networks and the filtering of the islets are none: the VPN VM and
+// the firewall VM always hold them.
+enum HeldFunction {
+  reserved 1, 2;
+  reserved "HELD_FUNCTION_TUNNELS", "HELD_FUNCTION_FILTERING";
+  HELD_FUNCTION_UNSPECIFIED = 0;
+  // The network cards: the network VM.
+  HELD_FUNCTION_NETWORK = 3;
+  // The USB controllers: the USB VM.
+  HELD_FUNCTION_USB = 4;
+  // The Bluetooth: the Bluetooth VM.
+  HELD_FUNCTION_BLUETOOTH = 5;
+}
+
+// A group of functions changed together by one switch of the page
+// Protection, and imposed together by the policy (strongProtection).
+enum ProtectionGroup {
+  PROTECTION_GROUP_UNSPECIFIED = 0;
+  // Wi-Fi and cable, private networks, network of the islets.
+  PROTECTION_GROUP_NETWORK = 1;
+  // USB devices, Bluetooth.
+  PROTECTION_GROUP_DEVICES = 2;
+}
+
+enum Holder {
+  HOLDER_UNSPECIFIED = 0;
+  HOLDER_COMPUTER = 1;
+  HOLDER_VM = 2;
+}
+
+// Holding is who holds a function, and what can change.
+message Holding {
+  HeldFunction function = 1;
+  Holder holder = 2;
+  // What osixia-atoll-agent checked on the computer itself.
+  bool vm_possible = 3;
+  bool computer_possible = 4;
+  // Why its VM cannot hold it, in words for the person.
+  string why_not_vm = 5;
+  // The policy imposes the VM.
+  bool locked = 6;
+  // Its VM kept failing: the computer holds it until ACTION_HOLDER_RETRY.
+  bool fallen = 7;
+  // A trial waits for its confirmation until then, in seconds since
+  // 1970, 0 without one; it goes back to trial_from.
+  int64 trial_until = 8;
+  Holder trial_from = 9;
+  // The change asked is being applied, which may take a minute: then
+  // trial_until, or failure.
+  bool changing = 10;
+  // Why the last change failed, in words for the person, until the next.
+  string failure = 11;
+  // The USB alone: the kinds of the devices plugged behind the controllers
+  // that stay on the computer while the USB VM holds the others (kinds of
+  // contracts/devices, by their functions, never their names), those built
+  // in left out; and why they stay.
+  repeated string unprotected_kinds = 12;
+  UnprotectedReason unprotected_reason = 13;
+}
+
+// Why some USB sockets stay on the computer.
+enum UnprotectedReason {
+  UNPROTECTED_REASON_UNSPECIFIED = 0;
+  // A disk the computer uses is plugged there: unplugged, they go too.
+  UNPROTECTED_REASON_DISK = 1;
+  // The computer cannot set them apart.
+  UNPROTECTED_REASON_HARDWARE = 2;
+  // The disks of the computer could not be checked yet.
+  UNPROTECTED_REASON_CHECK = 3;
+}
+
+// BluetoothVm is the Bluetooth of the Bluetooth system VM (ARCHITECTURE.md
+// 11.6.4). The names and kinds of the devices are what they declare.
+message BluetoothVm {
+  // On, as the person left it: its VM runs.
+  bool enabled = 1;
+  // Its VM answers, with an adapter: the devices below are current.
+  bool ready = 2;
+  // Its VM kept failing and was left stopped; turning the Bluetooth on
+  // again tries once more.
+  bool failed = 3;
+  bool discovering = 4;
+  repeated BluetoothDevice devices = 5;
+  // No adapter held by the USB VM: its VM does not run, and the interface
+  // shows no Bluetooth, as without an adapter on the computer.
+  bool no_adapter = 6;
+}
+
+message BluetoothDevice {
+  // "AA:BB:CC:DD:EE:FF", the id of the actions.
+  string address = 1;
+  string name = 2;
+  // The icon BlueZ derives from its class, such as "audio-card".
+  string icon = 3;
+  bool paired = 4;
+  bool connected = 5;
+  bool trusted = 6;
+  // The signal while a search runs, 0 when unknown.
+  sint32 rssi = 7;
+  // Whether its keyboards and mice reach this computer, as those of the USB
+  // VM (ARCHITECTURE.md 11.6.4): a keyboard waits until accepted, by a click
+  // from a device already accepted or by typing on it keyboard_code, six
+  // digits; keyboard_typed the digits so far, keyboard_failures the wrong
+  // codes typed. Kept once accepted.
+  InputState input = 8;
+  string keyboard_code = 9;
+  string keyboard_typed = 10;
+  uint32 keyboard_failures = 11;
+  // While it pairs, the code to type on the device, a keyboard, then Enter,
+  // and the digits typed so far (ARCHITECTURE.md 11.6.4).
+  string pairing_code = 12;
+  uint32 pairing_entered = 13;
+  // The device shows pairing_code too: the person tells whether it is the
+  // same (ACTION_BLUETOOTH_CONFIRM), a phone or a computer.
+  bool pairing_confirm = 14;
+}
+
+
+// TrustedCatalog is a catalog of islets this computer trusts: its HTTPS
+// address, its publisher, its name, and the Ed25519 public key that signs it
+// and the files of its islets.
+message TrustedCatalog {
+  string url = 1;
+  string publisher = 2;
+  string name = 3;
+  bytes key = 4;
+  // Preinstalled with this build of Atoll (contracts/distribution): removed,
+  // it is remembered, and it comes back only when added again.
+  bool builtin = 5;
+  // Given by the policy of the person, a private catalog of her
+  // organisation: neither removed by her nor kept by the interface, its
+  // token, kept in her space by osixia-atoll-agent, asked to it
+  // (ACTION_CATALOG_TOKEN).
+  bool given = 6;
+}
+
+// AdminState is the administrator mode: whether a code protects the
+// reserved functions (without one, it is always open), whether it is open
+// and until when, and until when a try waits after too many refused, in
+// seconds since 1970.
+message AdminState {
+  bool protected = 1;
+  bool open = 2;
+  int64 until = 3;
+  int64 retry_after = 4;
+}
+
+// DeviceAccess is what the computer gives no islet at all, the person's
+// choice within the policy (microphone, speakers). With the
+// microphone off, no islet captures (CaptureAllowed is emptied) and no camera
+// with a microphone is attached; with the speakers off, the interface opens
+// no sink to any islet (ARCHITECTURE.md 10.1).
+message DeviceAccess {
+  bool usb_disabled = 1;
+  bool camera_disabled = 2;
+  bool microphone_disabled = 3;
+  bool speakers_disabled = 4;
+  // Kept: the person chose the switch, which a policy only proposing no
+  // longer sets.
+  bool microphone_chosen = 5;
+  bool speakers_chosen = 6;
+  // In responses only: the policy cuts it, the person may not give it back.
+  bool microphone_imposed = 7;
+  bool speakers_imposed = 8;
+  // The same for the USB devices and the camera of the computer.
+  bool usb_chosen = 9;
+  bool camera_chosen = 10;
+  bool usb_imposed = 11;
+  bool camera_imposed = 12;
+}
+
+// DiagnosticComponent contains no guest-controlled text or private data.
+// version is the version of the product of the running binary, or of the
+// installed system VM image (scripts/version.sh).
+message DiagnosticComponent {
+  string id = 1;
+  DiagnosticState state = 2;
+  string version = 3;
+  // Of a system VM: the SHA-256 identifying its installed kernel and
+  // initramfs, and the packages its image holds, from the files beside it,
+  // never from the VM.
+  string fingerprint = 4;
+  repeated DiagnosticTool tools = 5;
+}
+
+// DiagnosticTool is a package a system VM image holds.
+message DiagnosticTool {
+  string name = 1;
+  string version = 2;
+}
+
+enum DiagnosticState {
+  DIAGNOSTIC_STATE_UNSPECIFIED = 0;
+  DIAGNOSTIC_STATE_READY = 1;
+  DIAGNOSTIC_STATE_UNAVAILABLE = 2;
+  DIAGNOSTIC_STATE_DISABLED = 3;
+  DIAGNOSTIC_STATE_FALLBACK = 4;
+  DIAGNOSTIC_STATE_STARTING = 5;
+  DIAGNOSTIC_STATE_FAILED = 6;
+}
+
+// UsbVm is the USB system VM: whether its agent is connected, and the USB
+// devices it holds, as they declare themselves.
+message UsbVm {
+  bool connected = 1;
+  repeated UsbDevice devices = 2;
+  // In development, while the host keeps its controllers, the host devices
+  // given one by one to the VM (ARCHITECTURE.md 11.6.5, agent.env), as
+  // vendor << 16 | product: the host still sees them, and leaves them alone.
+  repeated uint32 reserved = 3;
+  // The VM failed several times: the host took back its USB controllers,
+  // for the keyboards and mice plugged in only, until the computer starts
+  // again (ARCHITECTURE.md 11.6.1).
+  bool fallback = 4;
+  // The docks lent without question (ACTION_USB_LEND with Request.enabled),
+  // plugged in or not.
+  repeated RememberedLend remembered = 5;
+}
+
+// RememberedLend is a dock lent without question: the identity it declares
+// (vendor:product:serial in hexadecimal), and its name, bounded.
+message RememberedLend {
+  string identity = 1;
+  string name = 2;
+}
+
+// UsbDevice is what a USB device of the USB VM declares about itself. The
+// agent adds the environment it gives the device to, empty while in none.
+message UsbDevice {
+  string bus_id = 1;
+  uint32 vendor_id = 2;
+  uint32 product_id = 3;
+  string manufacturer = 4;
+  string product = 5;
+  string serial = 6;
+  uint32 device_class = 7;
+  repeated UsbInterface interfaces = 8;
+  string environment = 9;
+  // Whether its keyboards and mice reach the host.
+  InputState input = 10;
+  // The code to type on a keyboard that waits, or was refused, to accept
+  // it: six digits. Empty once too many wrong codes were typed.
+  string keyboard_code = 11;
+  // The digits typed on it so far, and the wrong codes typed, for the
+  // person to see what the keyboard sends.
+  string keyboard_typed = 12;
+  uint32 keyboard_failures = 13;
+  // A sound card the USB VM relays to the computer: a speaker, a microphone
+  // (agentipc.AudioSocket).
+  bool playback = 14;
+  bool capture = 15;
+  // The agent takes it for a network adapter, which it gives to no
+  // environment, and for one of Wi-Fi, which stays idle.
+  bool network_adapter = 16;
+  bool wifi_adapter = 17;
+  // A device only the computer can drive: where its lending stands
+  // (ACTION_USB_LEND), and why when refused or failed. Unspecified for the
+  // other devices.
+  LendState lend = 18;
+  string lend_reason = 19;
+  // Lent without question, kept (UsbVm.remembered).
+  bool lend_remembered = 20;
+  // Its identity in UsbVm.remembered, for ACTION_USB_LEND_FORGET.
+  string lend_identity = 21;
+}
+
+// LendState is where the lending of a device to the computer stands.
+enum LendState {
+  LEND_STATE_UNSPECIFIED = 0;
+  // The policy asks the person, who has not answered.
+  LEND_STATE_WAITING = 1;
+  // Lent, the computer not driving it yet.
+  LEND_STATE_PREPARING = 2;
+  LEND_STATE_LENT = 3;
+  // The person chose not to, or to lend it no more, until it is plugged in
+  // again.
+  LEND_STATE_IGNORED = 4;
+  // The policy or the computer does not allow it.
+  LEND_STATE_REFUSED = 5;
+  // It did not succeed; the person may try again.
+  LEND_STATE_FAILED = 6;
+}
+
+// InputState is whether the keyboards and mice of a device reach the host:
+// a keyboard plugged in during the session waits to be accepted, with a
+// device already accepted, together with any mouse of the same device.
+enum InputState {
+  INPUT_STATE_UNSPECIFIED = 0;
+  INPUT_STATE_ACCEPTED = 1;
+  INPUT_STATE_WAITING = 2;
+  INPUT_STATE_REFUSED = 3;
+}
+
+// FileKind is what a file taken from a storage device is for.
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  // A logo of the organisation: PNG or SVG.
+  FILE_KIND_LOGO = 1;
+  // A WireGuard configuration.
+  FILE_KIND_WIREGUARD = 2;
+  // An islet file (ARCHITECTURE.md 12.7).
+  FILE_KIND_ISLET = 3;
+  // A picture for the background of the interface: PNG or JPEG, read by
+  // parts, which the interface decodes and draws again itself.
+  FILE_KIND_WALLPAPER = 4;
+  // The certificate of the authority of an IKEv2 server, PEM or DER, which
+  // osixia-atoll-agent decodes and writes again as PEM (vpn.CanonicalCA).
+  FILE_KIND_CERTIFICATE = 5;
+  // The file of an export of the policy (policybundle), osixia-atoll.policy.
+  FILE_KIND_POLICY = 6;
+  // The organization bootstrap for a new computer.
+  FILE_KIND_ORGANIZATION_BOOTSTRAP = 7;
+  // A signed enrollment response from the organization's MDM.
+  FILE_KIND_ENROLLMENT_RESPONSE = 8;
+  // What brings updates without network: a catalog of islets with its
+  // files beside it (ARCHITECTURE.md 12.4), read by parts (ACTION_USB_READ).
+  FILE_KIND_UPDATES = 9;
+}
+
+// UsbFile is a file of a storage device of the USB VM: the device, by its
+// bus identifier there, the path, as the device names it, and the size.
+message UsbFile {
+  string bus_id = 1;
+  string path = 2;
+  uint64 size = 3;
+}
+
+// UsbInterface is a function of a USB device.
+message UsbInterface {
+  uint32 class = 1;
+  uint32 subclass = 2;
+  uint32 protocol = 3;
+}
+
+// StoredState is private to the agent's protected persistent directory.
+message StoredState {
+  repeated Vpn vpns = 1;
+  // The environments that reach the local network.
+  repeated string local_network = 2;
+  // The environments kept from the network while the computer is connected
+  // by cable, or by Wi-Fi.
+  repeated string no_wired = 3;
+  repeated string no_wifi = 4;
+  repeated string capture_allowed = 5;
+  // The environments that go nowhere outside their tunnels.
+  repeated string tunnels_only = 6;
+  // 0 before tunnels_only and Use.on: a required use then also kept its
+  // environment within its tunnels, and Vpn.enabled turned on the others.
+  // 2 since the private networks (places): an older state is not taken
+  // up, its connections dropped.
+  uint32 version = 7;
+  repeated Place places = 8;
+  // The islets whose network the person cut.
+  repeated string no_network = 9;
+}
+
+// FileSend is a send between islets the person accepted in the bar
+// (ARCHITECTURE.md 11.7): the offer of the source, as the guest gateway
+// checked it, and the destination chosen. osixia-atoll-agent checks it again.
+message FileSend {
+  string source = 1;
+  string destination = 2;
+  uint32 offer_id = 3;
+  uint32 item_count = 4;
+  uint32 file_count = 5;
+  uint32 folder_count = 6;
+  uint64 total_size = 7;
+  // source_name is the name the destination stores the send under: that of
+  // the source islet, as the interface shows it.
+  string source_name = 8;
+}
+
+// FileSending holds the rules of the computer for the sends between islets:
+// closed unless enabled; the islets listed send, or receive, nothing.
+message FileSending {
+  bool enabled = 1;
+  repeated string no_send = 2;
+  repeated string no_receive = 3;
+  // Clipboard rules only: explicit opt-in destinations for opening web links.
+  repeated string open_urls = 4;
+}
+
+// FileSendState follows a send between islets.
+message FileSendState {
+  string source = 1;
+  string destination = 2;
+  uint32 offer_id = 3;
+  // Totals announced, and what the destination received so far.
+  uint32 total_entries = 4;
+  uint64 total_size = 5;
+  uint32 entries = 6;
+  uint64 bytes = 7;
+  Outcome outcome = 8;
+  uint32 renamed = 9;
+
+  enum Outcome {
+    // OUTCOME_UNSPECIFIED: still running.
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_SENT = 1;
+    OUTCOME_NO_SPACE = 2;
+    OUTCOME_DESTINATION_BUSY = 3;
+    OUTCOME_SOURCE_CANCELED = 4;
+    OUTCOME_SOURCE_FAILED = 5;
+    OUTCOME_DESTINATION_FAILED = 6;
+    // OUTCOME_CANCELED: canceled from the bar, or by osixia-atoll-agent itself.
+    OUTCOME_CANCELED = 7;
+  }
+}
+
+// Selection of independent parts of a portable export. Preview is read-only;
+// apply must be explicitly set for import. Keys are scoped to this archive.
+message TransferSelection {
+  string purpose = 1; // restore or model
+  bool organization = 2;
+  bool computer = 3;
+  bool public_name = 4;
+  bool inventory_number = 5;
+  repeated TransferPerson people = 6;
+  bool base_state = 7;
+  bool apply = 8;
+  string operation_id = 9;
+}
+message TransferPerson {
+  string key = 1;
+  string name = 2;
+  bool policy = 3;
+  // Everything of the space but its islets, secrets and the agent's own
+  // folder (ARCHITECTURE.md 8.6); the former choice of personal files, 5,
+  // is part of it.
+  bool settings = 4;
+  reserved 5;
+  reserved "data";
+  repeated string islets = 6;
+  map<string,string> islet_names = 7;
+  repeated string secrets = 8;
+  map<string,string> secret_names = 9;
+  bool recovery_required = 10;
+  // The catalogs the person added and the preinstalled ones they removed,
+  // apart from their settings (ARCHITECTURE.md 8.6): offered when there
+  // are some, chosen.
+  bool catalogs = 11;
+}
+
+message TransferActivation {
+ string person = 1;
+ string name = 2;
+ string code = 3;
+}

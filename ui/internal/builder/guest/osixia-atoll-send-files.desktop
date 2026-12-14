@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Envoyer des fichiers
+Comment=Choisir des fichiers à envoyer ; la destination se choisit ensuite dans la barre d’Osixia Atoll
+Icon=document-send
+Exec=/usr/local/bin/osixia-atoll-guest-agent send %F
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+Keywords=envoyer;fichier;copier;transférer;

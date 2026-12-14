@@ -1,0 +1,30 @@
+import './wails';
+import { VaultPage } from './components/vault-page';
+import { InstallWindow } from './components/install-page';
+import { StartOff } from './components/start-off';
+import { mount } from './mount';
+import { hiddenPage } from './lib/page-visibility';
+import { restDecorations, unattendedRest } from './hooks/use-decorations';
+
+// The window of the vault, before the interface (cmd/osixia-atoll-ui vault.go):
+// shown at once, unlike the window of the interface, which a bar opens.
+// Over the whole screen, it is never resized: the edges Wails gives a page
+// of its own show the resize cursor at its top and bottom, off as for the
+// bars (mount.tsx).
+const internal = (window as unknown as {_wails?: {setResizable?: (value: boolean) => void}})._wails;
+if (internal?.setResizable) {
+  const setResizable = internal.setResizable;
+  Object.defineProperty(internal, 'setResizable', {value: () => setResizable(false)});
+  setResizable(false);
+}
+// The start screen left alone turns the computer off: the keys and clicks
+// told, on every screen of the start (start-off.tsx); its last minute,
+// under their pane. Not the window of the installation of our ISO
+// (?install, cmd/osixia-atoll-ui install.go), which waits for its choices.
+if (new URLSearchParams(location.search).has('install')) mount(() => <InstallWindow/>);
+else mount(() => <><VaultPage/><StartOff/></>);
+// Nobody uses it yet: its waves rest after a while without a key nor the
+// mouse, as those of its veils on the other screens.
+restDecorations(unattendedRest);
+document.documentElement.classList.remove(...hiddenPage);
+document.documentElement.removeAttribute('data-waves-out');

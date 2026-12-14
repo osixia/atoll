@@ -1,0 +1,84 @@
+package fwvm
+
+import (
+	"testing"
+
+	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
+)
+
+func TestValidateDirect(t *testing.T) {
+	ok := &fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 3, Required: true,
+		Dns: []*fwvmv1.DnsRoute{{Domain: "vpn.example.org", Direct: true}}, Direct: []string{"192.0.2.123:123"}}}}
+	if err := Validate(ok); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []*fwvmv1.Environment{
+		{Dns: []*fwvmv1.DnsRoute{{Domain: ".", Direct: true}}}, // every name outside the tunnels
+		{Dns: []*fwvmv1.DnsRoute{{Domain: "vpn.example.org", Server: "10.9.0.1", Direct: true}}},
+		{Direct: []string{"192.0.2.123"}},
+		{Direct: []string{"[2001:db8::1]:123"}},
+		{Direct: []string{"192.0.2.1:123", "192.0.2.2:123", "192.0.2.3:123", "192.0.2.4:123", "192.0.2.5:123", "192.0.2.6:123", "192.0.2.7:123", "192.0.2.8:123", "192.0.2.9:123"}},
+	} {
+		if Validate(&fwvmv1.Plan{Environments: []*fwvmv1.Environment{bad}}) == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+}
+
+func TestLocalNetwork(t *testing.T) {
+	for address, want := range map[string]string{
+		"172.16.51.101/24": "172.16.51.0/24",
+		"192.168.1.20/16":  "192.168.0.0/16",
+		"10.1.2.3/30":      "10.1.2.0/30",
+		"10.1.2.3/8":       "",
+		"8.8.8.8/24":       "",
+		"100.64.0.1/24":    "",
+		"169.254.1.1/24":   "",
+		"0.0.0.0/0":        "",
+		"172.32.0.1/24":    "",
+		"fd00::1/64":       "",
+		"":                 "",
+		"not an address":   "",
+	} {
+		if got := LocalNetwork(address); got != want {
+			t.Errorf("%q: %q, not %q", address, got, want)
+		}
+	}
+}
+
+// A web network only as LocalNetwork gives it, on the web only.
+func TestValidateWebNetwork(t *testing.T) {
+	for network, want := range map[string]bool{"172.16.51.0/24": true, "172.16.51.101/24": false, "8.8.8.0/24": false, "0.0.0.0/0": false} {
+		p := &fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 0, Web: true, WebNetwork: network}}}
+		if err := Validate(p); (err == nil) != want {
+			t.Errorf("%s: %v", network, err)
+		}
+	}
+	if Validate(&fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 0, WebNetwork: "172.16.51.0/24"}}}) == nil {
+		t.Error("a web network outside the web")
+	}
+}
+
+// What goes directly by the network at the office is any destination an
+// organisation declares, all for a connection that carries everything, but
+// not the addresses of a link alone nor multicast; its pages are private.
+func TestValidateInternal(t *testing.T) {
+	ok := &fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 0, Internal: []string{"10.20.0.0/16", "100.64.0.0/10", "198.51.100.0/24", "0.0.0.0/0"}, Probes: []string{"10.20.0.10:443", "100.64.1.2:8443"},
+		Dns: []*fwvmv1.DnsRoute{{Domain: ".", Server: "198.51.100.53", Internal: true}}}}}
+	if err := Validate(ok); err != nil {
+		t.Fatal(err)
+	}
+	for name, e := range map[string]*fwvmv1.Environment{
+		"link alone":         {Internal: []string{"169.254.0.0/16"}},
+		"multicast":          {Internal: []string{"239.1.0.0/16"}},
+		"unmasked":           {Internal: []string{"10.20.0.1/16"}},
+		"public probe":       {Probes: []string{"192.0.2.10:443"}},
+		"probe without port": {Probes: []string{"10.20.0.10:0"}},
+		"multicast DNS":      {Dns: []*fwvmv1.DnsRoute{{Domain: ".", Server: "224.0.0.251", Internal: true}}},
+		"direct internal":    {Dns: []*fwvmv1.DnsRoute{{Domain: "vpn.example.org", Direct: true, Internal: true}}},
+	} {
+		if err := Validate(&fwvmv1.Plan{Environments: []*fwvmv1.Environment{e}}); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

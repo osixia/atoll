@@ -1,0 +1,343 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"log"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/osixia/atoll/contracts/catalog"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/ui/internal/catalogs"
+	"github.com/osixia/atoll/ui/internal/islets"
+	"github.com/osixia/atoll/ui/internal/personal"
+)
+
+// The instances the policy has the system make (ARCHITECTURE.md 12.11):
+// the system makes those missing by itself, under their instance name,
+// from their image when this computer has it, else from its catalogs, one
+// waiting on a key and those kept with its organization file included,
+// without asking; the home shows them until
+// they are here. osixia-atoll-agent refuses to
+// remove them; that they come at all rests on the interface.
+
+// RequiredIslet is an islet the policy requires that is not here yet:
+// arriving, its download or its check under way; waiting, for the network
+// or for another addition; missing, in no catalog of this computer.
+type RequiredIslet struct {
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+	// image is the signed image of the instance, publisher/islet, tag the
+	// tag of it the policy names (catalog.Latest without); as, the
+	// instance asked for.
+	image, tag   string
+	initialImage string
+	as           islets.As
+}
+
+const (
+	requiredArriving = "arriving"
+	requiredWaiting  = "waiting"
+	requiredMissing  = "missing"
+)
+
+// requiredRetry bounds how often a network change tries again an islet
+// that waits: the network changes often, the catalogs are read each time.
+const requiredRetry = time.Minute
+
+type requiredIslets struct {
+	mu      sync.Mutex
+	list    []RequiredIslet
+	running bool
+	again   bool
+	last    time.Time
+	shown   int
+}
+
+// requiredIslets gives the islets required and missing, for the state.
+func (a *App) requiredIslets() []RequiredIslet {
+	a.required.mu.Lock()
+	defer a.required.mu.Unlock()
+	return append([]RequiredIslet{}, a.required.list...)
+}
+
+// installRequired adds the islets the policy requires and this computer
+// lacks, one after the other, in the background: once at a time, a call
+// during a run makes it go once more after.
+func (a *App) installRequired() {
+	if a.Islets == nil || a.Catalogs == nil {
+		return
+	}
+	r := &a.required
+	r.mu.Lock()
+	if r.running {
+		r.again = true
+		r.mu.Unlock()
+		return
+	}
+	r.running, r.last = true, time.Now()
+	r.mu.Unlock()
+	go func() {
+		for {
+			a.installRequiredOnce(context.Background())
+			r.mu.Lock()
+			if !r.again {
+				r.running = false
+				r.mu.Unlock()
+				return
+			}
+			r.again = false
+			r.mu.Unlock()
+		}
+	}()
+}
+
+// retryRequired tries again, after a change of the network, the islets that
+// wait for it, at most once a minute.
+func (a *App) retryRequired() {
+	r := &a.required
+	r.mu.Lock()
+	waiting := slices.ContainsFunc(r.list, func(i RequiredIslet) bool { return i.State == requiredWaiting })
+	due := time.Since(r.last) >= requiredRetry
+	r.mu.Unlock()
+	if waiting && due {
+		a.installRequired()
+	}
+}
+
+// presentKeys are the instances here, as the policy names them.
+func (a *App) presentKeys() map[policy.Named]bool {
+	present := map[policy.Named]bool{}
+	for _, rec := range a.Islets.List() {
+		if key := policy.NamedIslet(rec.ID, rec.Instance, rec.Publisher, rec.PublisherIslet, true); key.Key != "" {
+			present[key] = true
+		}
+	}
+	return present
+}
+
+func (a *App) installRequiredOnce(parent context.Context) {
+	// Through the door on the space of the person: refused or stopped by
+	// the lock, all again at the unlock.
+	ctx, leave, err := personal.Enter(parent)
+	if err != nil {
+		personal.Later(&a.required, a.installRequired)
+		return
+	}
+	defer func() {
+		stopped := parent.Err() == nil && ctx.Err() != nil
+		leave()
+		if stopped {
+			personal.Later(&a.required, a.installRequired)
+		}
+	}()
+	present := a.presentKeys()
+	var missing []RequiredIslet
+	p := a.policy()
+	for _, n := range slices.Concat(p.RequiredIslets(), p.InitialIslets()) {
+		if present[n] || slices.ContainsFunc(missing, func(r RequiredIslet) bool { return r.Key == n.Key && r.image == n.Image }) {
+			continue
+		}
+		_, name, _ := strings.Cut(n.Image, "/")
+		as := islets.As{Instance: n.Key}
+		rule := p.IsletOf(n)
+		if given := rule.FirstName(); given != "" {
+			name, as.Name = given, given
+		}
+		missing = append(missing, RequiredIslet{Key: n.Key, Name: name, State: requiredWaiting, image: n.Image, tag: p.TagOf(n), initialImage: rule.InitialImage, as: as})
+	}
+	a.setRequired(missing)
+	for i := range missing {
+		missing[i] = a.installOne(ctx, missing[i])
+		a.setRequired(missing)
+	}
+	// Those added leave the list.
+	present = a.presentKeys()
+	missing = slices.DeleteFunc(missing, func(i RequiredIslet) bool { return present[policy.Named{Key: i.Key, Image: i.image}] })
+	a.setRequired(missing)
+}
+
+// installOne makes the instance from its image when this computer has it,
+// else looks for it in the catalogs of this computer and adds the version
+// its tag names, its base first; it gives what became of it.
+func (a *App) installOne(ctx context.Context, want RequiredIslet) RequiredIslet {
+	publisher, name, _ := strings.Cut(want.image, "/")
+	makeInstance := func() (islets.Record, error) {
+		if want.initialImage != "" {
+			return a.Islets.InstanceOfHash(ctx, want.initialImage, publisher, name, want.as)
+		}
+		return a.Islets.InstanceOfImage(ctx, publisher, name, want.as)
+	}
+	switch _, err := makeInstance(); {
+	case err == nil:
+		log.Printf("islets: %s required, made from its image here", want.Key)
+		a.isletAdded()
+		return want
+	case want.initialImage != "" || !errors.Is(err, islets.ErrNoImage):
+		log.Printf("islets: %s required, not made: %v", want.Key, err)
+		want.State = requiredWaiting
+		return want
+	}
+	if want.tag == "" {
+		want.tag = catalog.Latest
+	}
+	found, unread := a.requiredIn(ctx, a.catalogSources(), publisher, name, want.tag)
+	for _, f := range found {
+		if want.as.Name == "" {
+			want.Name = f.item.Name
+		}
+		want.State = requiredArriving
+		a.setRequiredOne(want)
+		if err := a.addRequired(ctx, f.src.Source, f.c, f.item, &want); err != nil {
+			log.Printf("islets: %s required (%s), not added: %v", want.Key, want.image, err)
+			want.State, want.Done, want.Total = requiredWaiting, 0, 0
+			// Not whole on the computer: from the next catalog.
+			if f.src.Key.Computer() && ctx.Err() == nil {
+				continue
+			}
+			return want
+		}
+		log.Printf("islets: %s required, added", want.Key)
+		return want
+	}
+	if unread {
+		want.State = requiredWaiting
+	} else if len(found) == 0 {
+		want.State = requiredMissing
+	}
+	return want
+}
+
+// requiredFound is where a required islet is: the version of it its tag
+// names in the catalog c of src.
+type requiredFound struct {
+	src  namedSource
+	c    catalog.Catalog
+	item catalog.Item
+}
+
+// requiredIn finds, in sources, in order, the version tag names of the
+// islet name of publisher: those of the computer, then the first other,
+// where it is taken when not whole on the computer. unread tells that a
+// catalog other than the computer's could not be read: one of the computer
+// that no key trusted signed is ignored.
+func (a *App) requiredIn(ctx context.Context, sources []namedSource, publisher, name, tag string) (found []requiredFound, unread bool) {
+	for _, src := range sources {
+		c, err := a.Catalogs.Read(ctx, src.Source)
+		if err != nil {
+			if !src.Key.Computer() {
+				unread = true
+			}
+			continue
+		}
+		if c.Publisher != publisher {
+			continue
+		}
+		architecture := catalogs.PreferredArchitecture(c, runtime.GOARCH, func(it catalog.Item) bool { return it.Islet == name })
+		i := c.Tagged(architecture, func(it catalog.Item) bool { return it.Islet == name }, tag)
+		if i < 0 {
+			continue
+		}
+		found = append(found, requiredFound{src: src, c: c, item: c.Items[i]})
+		if !src.Key.Computer() {
+			return found, unread
+		}
+	}
+	return found, unread
+}
+
+// addRequired adds it, what it is over first, as an addition chosen in a
+// catalog,
+// the progress in want.
+func (a *App) addRequired(ctx context.Context, src catalogs.Source, c catalog.Catalog, it catalog.Item, want *RequiredIslet) error {
+	ctx, release, err := a.holdImport(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	report := func(p islets.Progress) {
+		want.Done, want.Total = p.Done, p.Total
+		a.setRequiredOne(*want)
+	}
+	if err := a.keepParents(ctx, src, c, it, report); err != nil {
+		return cancelled(err)
+	}
+	if _, err := a.importFromCatalog(ctx, src, c, it, want.as, report); err != nil {
+		return cancelled(err)
+	}
+	a.isletAdded()
+	return nil
+}
+
+// setRequired and setRequiredOne change the list the home shows: a new
+// state at once, a progress only by whole percents.
+func (a *App) setRequired(list []RequiredIslet) {
+	a.required.mu.Lock()
+	changed := !slices.Equal(a.required.list, list)
+	a.required.list = slices.Clone(list)
+	a.required.mu.Unlock()
+	if changed {
+		a.publishAll()
+	}
+}
+
+func (a *App) setRequiredOne(one RequiredIslet) {
+	r := &a.required
+	r.mu.Lock()
+	i := slices.IndexFunc(r.list, func(e RequiredIslet) bool { return e.Key == one.Key })
+	if i < 0 {
+		r.mu.Unlock()
+		return
+	}
+	percent := 0
+	if one.Total > 0 {
+		percent = int(one.Done * 100 / one.Total)
+	}
+	before := r.list[i]
+	r.list[i] = one
+	show := before.State != one.State || before.Name != one.Name || percent != r.shown
+	r.shown = percent
+	r.mu.Unlock()
+	if show {
+		a.publishAll()
+	}
+}
+
+// requiredHere are the instances here the policy requires, by identifier:
+// they may not be removed.
+func (a *App) requiredHere() []string {
+	ids := []string{}
+	if a.Islets == nil {
+		return ids
+	}
+	p := a.policy()
+	for _, rec := range a.Islets.List() {
+		if p.Required(policy.NamedIslet(rec.ID, rec.Instance, rec.Publisher, rec.PublisherIslet, true)) {
+			ids = append(ids, rec.ID)
+		}
+	}
+	return ids
+}
+
+// copyRefused are the islets here the policy keeps from being copied
+// (ARCHITECTURE.md 12.11), by identifier.
+func (a *App) copyRefused() []string {
+	ids := []string{}
+	if a.Islets == nil {
+		return ids
+	}
+	p := a.policy()
+	for _, rec := range a.Islets.List() {
+		if p.CopyRefused(policy.NamedIslet(rec.ID, rec.Instance, rec.Publisher, rec.PublisherIslet, true)) {
+			ids = append(ids, rec.ID)
+		}
+	}
+	return ids
+}

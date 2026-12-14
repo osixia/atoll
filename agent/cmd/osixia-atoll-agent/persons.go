@@ -1,0 +1,1000 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"maps"
+	"os"
+	"os/user"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/osixia/atoll/agent/internal/accounts"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
+)
+
+// The people of the computer (ARCHITECTURE.md 2.1, 6.1): one person, one
+// Linux account, never several people on the same account; a person is an
+// identifier osixia-atoll-agent gives, never a name nor an account. Their
+// vault, their space in clear, their policy and their admission are named
+// by it. osixia-atoll-agent alone knows which person is open since the computer
+// started, never told by the interface.
+//
+// On our ISO, the first person is made at the first start; the others,
+// each with their own account (person_account.go), and their
+// administrator-managed lifecycle come from the administrator. In an added
+// session, the person of each account of the Linux is made when its Osixia
+// Atoll session first asks something, and found again by its number
+// (ServeAccount, AccountPerson).
+
+const personsVersion = 1
+
+// maxPersons bounds the people of the computer.
+const maxPersons = 32
+
+type personsFile struct {
+	Version int             `json:"version"`
+	People  []*personEntry  `json:"people"`
+	Removed map[string]bool `json:"removed,omitempty"`
+	// NextUID is the number the next account of a person takes, on our ISO
+	// (personAccounts): only ever higher, never given twice.
+	NextUID int `json:"nextUID,omitempty"`
+	// RemovedAccounts are the accounts of people removed whose cleaning
+	// is pending (person_remove.go), until done.
+	RemovedAccounts map[string]int `json:"removedAccounts,omitempty"`
+	// RemovedLinuxAccounts are the accounts of the Linux of people removed
+	// in an added session whose cleaning is pending: where their space in
+	// clear is (people/<uid>/<person>), never an account to remove, which is
+	// the Linux's.
+	RemovedLinuxAccounts map[string]int `json:"removedLinuxAccounts,omitempty"`
+}
+
+type personEntry struct {
+	ID string `json:"id"`
+	// Name is what the start window shows, a label only: never used to
+	// decide anything.
+	Name     string `json:"name,omitempty"`
+	ImportID string `json:"importID,omitempty"`
+	// UID is the number of their Linux account, on our ISO only
+	// (person_account.go).
+	UID int `json:"uid,omitempty"`
+	// LinuxAccount is the number of the account of the Linux whose person
+	// they are, in an added session only (ServeAccount): given by the
+	// Linux, never by osixia-atoll-agent.
+	LinuxAccount int `json:"linuxAccount,omitempty"`
+	// Start is what they did at their first start (StartChoice).
+	Start *startChoice `json:"start,omitempty"`
+}
+
+type startChoice struct {
+	Welcomed bool `json:"welcomed,omitempty"`
+	Declined bool `json:"declined,omitempty"`
+	Wanted   bool `json:"wanted,omitempty"`
+	// Islets were chosen at a first start that offered them: only accepted
+	// in a file of before so that the strict decoding still opens it,
+	// dropped at the opening and gone from the file at its next save.
+	Islets json.RawMessage `json:"islets,omitempty"`
+}
+
+type persons struct {
+	path string
+	// ticket is « Commencer maintenant » (StartNext), boot tells the start
+	// of the computer it was made in, now the time.
+	ticket string
+	boot   func() string
+	now    func() time.Time
+	mu     sync.Mutex
+	f      personsFile
+	// current is the person of this start: in an added session, that of
+	// the account served (ServeAccount); on our ISO, the only one, the one
+	// of a ticket, else the one chosen on « Qui êtes-vous ? », once
+	// (Choose); read without lock.
+	current atomic.Pointer[string]
+	// fromTicket: this start is that of a ticket, the person let in by it.
+	fromTicket bool
+	// accounts: each person has their own Linux account, on our ISO
+	// (GiveAccounts), whose number is given when they are added; published
+	// tells the system of an account given (person_account.go).
+	accounts  bool
+	published func(id string, uid int)
+	// linuxAccount is the account of the Linux served, in an added session
+	// (ServeAccount): its person alone is listed, but to the administrator
+	// mode (ListAll); -1 for an account not valid, no one listed.
+	linuxAccount int
+	// lookup tells the name of an account of the Linux, and whether the
+	// Linux no longer has it (accountOf); names keeps what it told a
+	// little while, for the list of the administrator mode.
+	lookup func(uid int) (name string, gone bool)
+	names  map[int]accountName
+}
+
+// accountName is what the Linux told of an account, at.
+type accountName struct {
+	name string
+	gone bool
+	at   time.Time
+}
+
+// ticket is « Commencer maintenant »: the next start is that of Person, made
+// in the start Boot at At (Unix seconds).
+type ticket struct {
+	Person string `json:"person"`
+	Boot   string `json:"boot"`
+	At     int64  `json:"at"`
+}
+
+// ticketLife is how soon the next start must come for a ticket to count:
+// the interface asks it right after; later, the computer was turned off.
+const ticketLife = 10 * time.Minute
+
+// bootID tells this start of the computer from the others.
+func bootID() string {
+	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
+	}
+	return string(bytes.TrimSpace(b))
+}
+
+// openPersons reads the people kept at path; none, makes the first. The
+// person of this start is the only one, or that of a ticket made in the
+// start before, used once.
+func openPersons(path string) (*persons, error) {
+	return openPersonsWith(path, path+".next", bootID, time.Now)
+}
+
+func openPersonsWith(path, ticketPath string, boot func() string, now func() time.Time) (*persons, error) {
+	p := &persons{path: path, ticket: ticketPath, boot: boot, now: now, lookup: accountOf}
+	data, err := readSmall(path, 256<<10)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		id, err := newPersonID()
+		if err != nil {
+			return nil, err
+		}
+		p.f = personsFile{Version: personsVersion, People: []*personEntry{{ID: id}}}
+		if err := p.save(); err != nil {
+			return nil, err
+		}
+	case err != nil:
+		return nil, err
+	default:
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&p.f); err != nil || decoder.More() || p.f.Version != personsVersion || len(p.f.People) == 0 || len(p.f.People) > maxPersons || len(p.f.Removed) > 1024 {
+			return nil, errors.New("persons: invalid file")
+		}
+		seen, uids, linux := map[string]bool{}, map[int]bool{}, map[int]bool{}
+		if p.f.NextUID != 0 && (p.f.NextUID < personUIDFirst || p.f.NextUID > personUIDLast+1) {
+			return nil, errors.New("persons: invalid file")
+		}
+		for _, e := range p.f.People {
+			if e == nil || !validImportID(e.ImportID) || !validPersonID(e.ID) || seen[e.ID] || !validSavedPersonName(e.Name) ||
+				e.UID != 0 && (e.UID < personUIDFirst || e.UID >= p.f.NextUID || uids[e.UID]) ||
+				e.LinuxAccount < 0 || e.LinuxAccount != 0 && (e.UID != 0 || linux[e.LinuxAccount]) {
+				return nil, errors.New("persons: invalid file")
+			}
+			seen[e.ID], uids[e.UID], linux[e.LinuxAccount] = true, e.UID != 0, e.LinuxAccount != 0
+			if e.Start != nil {
+				e.Start.Islets = nil
+			}
+		}
+	}
+	for id := range p.f.Removed {
+		if !validPersonID(id) || p.find(id) != nil {
+			return nil, errors.New("persons: invalid removed identity")
+		}
+	}
+	for id, uid := range p.f.RemovedAccounts {
+		if !p.f.Removed[id] || uid < personUIDFirst || uid >= p.f.NextUID {
+			return nil, errors.New("persons: invalid removed account")
+		}
+	}
+	for id, uid := range p.f.RemovedLinuxAccounts {
+		if !p.f.Removed[id] || uid < 1 || uid > 1<<31-2 || p.f.RemovedAccounts[id] != 0 {
+			return nil, errors.New("persons: invalid removed account")
+		}
+	}
+	if len(p.f.People) == 1 {
+		p.setCurrent(p.f.People[0].ID)
+	}
+	p.takeTicket()
+	return p, nil
+}
+
+func (p *persons) setCurrent(id string) { p.current.Store(&id) }
+
+// takeTicket takes « Commencer maintenant » once: made in another start, a
+// little before, for a person here; removed whatever it says.
+func (p *persons) takeTicket() {
+	data, err := readSmall(p.ticket, 4096)
+	if err != nil {
+		return
+	}
+	_ = os.Remove(p.ticket)
+	var t ticket
+	if json.Unmarshal(data, &t) != nil {
+		return
+	}
+	age := p.now().Sub(time.Unix(t.At, 0))
+	if t.Boot == "" || t.Boot == p.boot() || age < 0 || age > ticketLife || p.find(t.Person) == nil {
+		return
+	}
+	p.setCurrent(t.Person)
+	p.fromTicket = true
+}
+
+// find is the entry of id, nil for none.
+func (p *persons) find(id string) *personEntry {
+	for _, e := range p.f.People {
+		if e.ID == id {
+			return e
+		}
+	}
+	return nil
+}
+
+var (
+	errPersonChosen  = errors.New("Une personne est déjà ouverte : redémarrez l’ordinateur pour en changer.")
+	errPersonUnknown = errors.New("Personne inconnue.")
+	errPersonName    = errors.New("Donnez un prénom de 64 caractères au plus.")
+	errPersonsFull   = errors.New("Il n’y a plus de place pour une autre personne sur cet ordinateur.")
+)
+
+// Choose sets the person of this start, on « Qui êtes-vous ? »: once, never
+// another until the computer starts again (ARCHITECTURE.md 6.0.1).
+func (p *persons) Choose(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Current() != "" {
+		return errPersonChosen
+	}
+	if p.find(id) == nil {
+		return errPersonUnknown
+	}
+	p.setCurrent(id)
+	return nil
+}
+
+// cleanName bounds the name given to a person: a label, printable, trimmed.
+func cleanName(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 64 || !utf8.ValidString(name) || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", false
+	}
+	return name, true
+}
+
+// Add adds a person named name; their identifier.
+func (p *persons) Add(name string) (string, error) {
+	name, ok := cleanName(name)
+	if !ok {
+		return "", errPersonName
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	id, err := p.freshID()
+	if err != nil {
+		return "", err
+	}
+	entry := &personEntry{ID: id, Name: name}
+	next := p.f.NextUID
+	if err := p.giveAccount(entry); err != nil {
+		return "", err
+	}
+	p.f.People = append(p.f.People, entry)
+	if err := p.save(); err != nil {
+		p.f.People, p.f.NextUID = p.f.People[:len(p.f.People)-1], next
+		return "", err
+	}
+	p.publishAccount(entry)
+	return id, nil
+}
+
+// freshID draws the identifier of a new person, with p.mu held: none of a
+// person here nor removed.
+func (p *persons) freshID() (string, error) {
+	if len(p.f.People) >= maxPersons {
+		return "", errPersonsFull
+	}
+	for range 8 {
+		next, err := newPersonID()
+		if err != nil {
+			return "", err
+		}
+		if p.find(next) == nil && !p.wasRemoved(next) {
+			return next, nil
+		}
+	}
+	return "", errPersonsFull
+}
+
+// ServeAccount makes the account uid of the Linux the one served, in an
+// added session (ARCHITECTURE.md 2.1, 6.2), at the start of
+// osixia-atoll-agent: its person, found again by its number, is the person
+// of this start; none yet, there is no person until its Osixia Atoll
+// session first asks something (AccountPerson), and nothing of anyone is
+// served. The account is the one logind shows on the screen, never told by
+// the interface. No ticket counts here: there are none in an added
+// session.
+func (p *persons) ServeAccount(uid int) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.current.Store(nil)
+	p.fromTicket = false
+	if uid < 1 {
+		// Listed: no one.
+		p.linuxAccount = -1
+		return errors.New("persons: invalid account")
+	}
+	p.linuxAccount = uid
+	if e := p.ofAccount(); e != nil {
+		p.setCurrent(e.ID)
+	}
+	return nil
+}
+
+// ofAccount is the person of the account served, nil for none; with p.mu
+// held.
+func (p *persons) ofAccount() *personEntry {
+	for _, e := range p.f.People {
+		if p.linuxAccount > 0 && e.LinuxAccount == p.linuxAccount {
+			return e
+		}
+	}
+	return nil
+}
+
+// AccountPerson gives the account served (ServeAccount) its person, at the
+// first request of its Osixia Atoll session (withAccountPerson): the one
+// found at the start, else made now, once, and kept; made tells it was
+// made by this call. The person of a file of before, bound to no account,
+// is taken by the first account that asks, never by a second. An error
+// leaves no person: nothing of anyone is served, and the next request
+// tries again.
+func (p *persons) AccountPerson() (id string, made bool, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.linuxAccount < 1 {
+		return "", false, errors.New("persons: no account served")
+	}
+	if e := p.ofAccount(); e != nil {
+		p.setCurrent(e.ID)
+		return e.ID, false, nil
+	}
+	if len(p.f.People) == 1 && p.f.People[0].LinuxAccount == 0 && p.f.People[0].UID == 0 {
+		e := p.f.People[0]
+		e.LinuxAccount = p.linuxAccount
+		if err := p.save(); err != nil {
+			e.LinuxAccount = 0
+			return "", false, err
+		}
+		log.Printf("persons: the person of before is now that of the account %d", p.linuxAccount)
+		p.setCurrent(e.ID)
+		return e.ID, true, nil
+	}
+	id, err = p.freshID()
+	if err != nil {
+		return "", false, err
+	}
+	p.f.People = append(p.f.People, &personEntry{ID: id, LinuxAccount: p.linuxAccount})
+	if err := p.save(); err != nil {
+		p.f.People = p.f.People[:len(p.f.People)-1]
+		return "", false, err
+	}
+	log.Printf("persons: a person made for the account %d", p.linuxAccount)
+	p.setCurrent(id)
+	return id, true, nil
+}
+
+// withAccountPerson gives the account served its person at the first
+// request of its Osixia Atoll session, in an added session (AccountPerson),
+// before anything of hers is read: the account is the one logind shows on
+// the screen, checked by withScreen around, never told by the request.
+// made follows a person made, as a person chosen on our ISO, before the
+// request goes on; two requests at once wait for it. Without a person,
+// the request is served as before one is: nothing of anyone.
+func withAccountPerson(call func(context.Context, *agentv1.Request) *agentv1.Response, p *persons, made func(id string)) func(context.Context, *agentv1.Request) *agentv1.Response {
+	var mu sync.Mutex
+	var ready atomic.Bool
+	var failed bool
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		if !ready.Load() {
+			mu.Lock()
+			if !ready.Load() {
+				id, fresh, err := p.AccountPerson()
+				switch {
+				case err != nil:
+					if !failed {
+						log.Printf("person of the account served: %v", err)
+					}
+					failed = true
+				default:
+					if fresh && made != nil {
+						made(id)
+					}
+					ready.Store(true)
+				}
+			}
+			mu.Unlock()
+		}
+		return call(ctx, r)
+	}
+}
+
+// restoreImportedPerson is used only after authenticating the encrypted
+// import and preparing a new activation for the original local identity.
+func (p *persons) restoreImportedPerson(id, name string) error {
+	name, ok := cleanName(name)
+	if !ok || !validPersonID(id) {
+		return errPersonUnknown
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.find(id) != nil || p.wasRemoved(id) {
+		return errPersonUnknown
+	}
+	if len(p.f.People) >= maxPersons {
+		return errPersonsFull
+	}
+	entry := &personEntry{ID: id, Name: name}
+	next := p.f.NextUID
+	if err := p.giveAccount(entry); err != nil {
+		return err
+	}
+	p.f.People = append(p.f.People, entry)
+	if err := p.save(); err != nil {
+		p.f.People, p.f.NextUID = p.f.People[:len(p.f.People)-1], next
+		return err
+	}
+	p.publishAccount(entry)
+	return syncTransferDirectory(filepath.Dir(p.path))
+}
+
+// Rename names the person id; a label only.
+func (p *persons) Rename(id, name string) error {
+	name, ok := cleanName(name)
+	if !ok {
+		return errPersonName
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.find(id)
+	if e == nil {
+		return errPersonUnknown
+	}
+	former := e.Name
+	e.Name = name
+	if err := p.save(); err != nil {
+		e.Name = former
+		return err
+	}
+	return nil
+}
+
+// StartNext makes « Commencer maintenant »: the next start is that of id.
+func (p *persons) StartNext(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.find(id) == nil {
+		return errPersonUnknown
+	}
+	data, err := json.Marshal(ticket{Person: id, Boot: p.boot(), At: p.now().Unix()})
+	if err != nil {
+		return err
+	}
+	return writeAtomic(p.ticket, data)
+}
+
+// Known tells whether id is a person of this computer.
+// New tells a computer no one has come to yet: the new computer that alone
+// accepts an organization file (ARCHITECTURE.md 6.0). The file starts with
+// one person, unnamed, until the end of their first start (Welcomed); one
+// added, imported or removed by the administrator came too.
+func (p *persons) New() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.f.People) != 1 || len(p.f.Removed) != 0 {
+		return false
+	}
+	e := p.f.People[0]
+	return e.Name == "" && e.ImportID == "" && (e.Start == nil || !e.Start.Welcomed)
+}
+
+func (p *persons) Known(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.find(id) != nil
+}
+
+// List gives the people, in the order they were added; in an added
+// session, the person of the account served alone: nothing of the people of
+// other accounts, not even that they exist, but to the administrator mode
+// (ListAll).
+func (p *persons) List() []*agentv1.PersonEntry {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var list []*agentv1.PersonEntry
+	for _, e := range p.f.People {
+		if p.linuxAccount != 0 && e.LinuxAccount != p.linuxAccount {
+			continue
+		}
+		list = append(list, &agentv1.PersonEntry{Id: e.ID, Name: e.Name})
+	}
+	return list
+}
+
+// ListAll gives the people to the administrator mode: on our ISO, the
+// same as List; in an added session, those of every account of the Linux
+// (ARCHITECTURE.md 6.2), each of another account with the name of her
+// account as the Linux tells it now, or that it no longer has it, for the
+// administrator to recognise her and remove her. The account is the one
+// kept with the person, given by the Linux, never by the interface.
+func (p *persons) ListAll() []*agentv1.PersonEntry {
+	p.mu.Lock()
+	if p.linuxAccount == 0 {
+		p.mu.Unlock()
+		return p.List()
+	}
+	var list []*agentv1.PersonEntry
+	var accounts []int
+	for _, e := range p.f.People {
+		list = append(list, &agentv1.PersonEntry{Id: e.ID, Name: e.Name})
+		accounts = append(accounts, e.LinuxAccount)
+	}
+	p.mu.Unlock()
+	for i, e := range list {
+		if uid := accounts[i]; uid > 0 && uid != p.served() {
+			e.AccountName, e.AccountGone = p.accountName(uid)
+		}
+	}
+	return list
+}
+
+// served is the account of the Linux served, in an added session.
+func (p *persons) served() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.linuxAccount
+}
+
+// accountNameLife is how long what the Linux told of an account is kept:
+// the list is read at each change while the administrator mode is open.
+const accountNameLife = time.Minute
+
+// accountName is the name of the account uid, and whether the Linux no
+// longer has it, asked at most once a minute; without p.mu, the Linux
+// being asked.
+func (p *persons) accountName(uid int) (string, bool) {
+	now := p.now()
+	p.mu.Lock()
+	known, ok := p.names[uid]
+	p.mu.Unlock()
+	if ok && now.Sub(known.at) >= 0 && now.Sub(known.at) < accountNameLife {
+		return known.name, known.gone
+	}
+	name, gone := p.lookup(uid)
+	p.mu.Lock()
+	if p.names == nil {
+		p.names = map[int]accountName{}
+	}
+	p.names[uid] = accountName{name: name, gone: gone, at: now}
+	p.mu.Unlock()
+	return name, gone
+}
+
+// accountOf asks the Linux the account uid: its full name, as its login
+// screen shows it, else its login, bounded as a name a person chooses
+// (cleanName); gone when the Linux says it has no such account, never for
+// another error, the account possibly missing a moment.
+func accountOf(uid int) (string, bool) {
+	u, err := accounts.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		var unknown user.UnknownUserIdError
+		return "", errors.As(err, &unknown)
+	}
+	full, _, _ := strings.Cut(u.Name, ",")
+	if name, ok := cleanName(full); ok {
+		return name, false
+	}
+	name, _ := cleanName(u.Username)
+	return name, false
+}
+
+func (p *persons) save() error {
+	data, err := json.Marshal(p.f)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(p.path, data)
+}
+
+// Current is the person of this start, empty before one is chosen.
+func (p *persons) Current() string {
+	if c := p.current.Load(); c != nil {
+		return *c
+	}
+	return ""
+}
+
+// entry is that of the person open, nil before one is chosen; with p.mu
+// held.
+func (p *persons) entry() *personEntry { return p.find(p.Current()) }
+
+// Start is what the person open did at their first start.
+func (p *persons) Start() *agentv1.StartChoice {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.entry()
+	if e == nil || e.Start == nil {
+		return &agentv1.StartChoice{}
+	}
+	c := e.Start
+	if c == nil {
+		return &agentv1.StartChoice{}
+	}
+	return &agentv1.StartChoice{Welcomed: c.Welcomed, Declined: c.Declined, Wanted: c.Wanted}
+}
+
+// SetStart keeps what the person open did at their first start.
+func (p *persons) SetStart(c *agentv1.StartChoice) error {
+	next := &startChoice{Welcomed: c.GetWelcomed(), Declined: c.GetDeclined(), Wanted: c.GetWanted()}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.entry()
+	if e == nil {
+		return errPersonUnknown
+	}
+	previous := e.Start
+	// The end of a first start stays: the computer is no longer new
+	// (New), whatever is asked after.
+	if previous != nil && previous.Welcomed {
+		next.Welcomed = true
+	}
+	e.Start = next
+	if err := p.save(); err != nil {
+		e.Start = previous
+		return err
+	}
+	return nil
+}
+
+// newPersonID draws an identifier: 16 hexadecimal figures, which name no
+// one.
+func newPersonID() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// validPersonID is what the vault service accepts (internal/vault): lowercase
+// letters and figures, 1 to 32.
+func validPersonID(id string) bool {
+	if len(id) == 0 || len(id) > 32 {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// withPerson says in every response which person is open (Response.person),
+// for the interface to find their space, what they did at their first
+// start, and the people of the computer, with whether each is let in and
+// has data from another computer waiting; the interface never names the
+// person open. The administrator mode open by the administrator code
+// (byAdminCode), the people of every account (ListAll).
+func withPerson(call func(context.Context, *agentv1.Request) *agentv1.Response, p *persons, a *admissions, allowed func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		var response *agentv1.Response
+		if r.Action == agentv1.Action_ACTION_SET_START_CHOICE {
+			err := p.SetStart(r.StartChoice)
+			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				response.Error = err.Error()
+			}
+		} else {
+			response = call(ctx, r)
+		}
+		response.Person, response.StartChoice = p.Current(), p.Start()
+		if allowed != nil && allowed() {
+			response.Persons = p.ListAll()
+		} else {
+			response.Persons = p.List()
+		}
+		for _, e := range response.Persons {
+			e.Admitted = a.isAdmitted(e.Id)
+			e.ImportPending = a.pendingExists != nil && a.pendingExists(e.Id)
+		}
+		return response
+	}
+}
+
+// personsActions are what « Qui êtes-vous ? » and adding a person need:
+// whether Atoll is our ISO (an added session has one person by account),
+// whether the administrator mode is open, the admissions and the policies,
+// and what follows a person chosen.
+type personsActions struct {
+	iso      bool
+	allowed  func() bool
+	admitted *admissions
+	policies interface {
+		Get(person string) (policy.Policy, error)
+		Set(person string, p policy.Policy) (bool, error)
+	}
+	remove func(context.Context, string) error
+	chosen func(id string)
+	// byCode: the administrator mode is open by the administrator code
+	// (byAdminCode), which removing the person of another account of the
+	// Linux needs, in an added session.
+	byCode func() bool
+}
+
+var errOnePerson = errors.New("Sur ce Linux, chaque personne a son propre compte : ajoutez-la depuis les réglages du système.")
+
+// errAccountPerson refuses removing the person of the session open, in an
+// added session.
+var errAccountPerson = errors.New("C’est la personne de cette session : elle ne peut pas être supprimée d’ici.")
+
+// errAdminCode refuses removing the person of another account of the
+// Linux without the administrator code.
+var errAdminCode = errors.New("Choisissez d’abord un code administrateur, dans Administration.")
+
+// errAccountName refuses renaming the person of an added session.
+var errAccountName = errors.New("Sur ce Linux, votre nom est celui de votre session : changez-le depuis les réglages du système.")
+
+// withPersons adds the actions of the people: ACTION_CHOOSE_PERSON, once
+// per start; ACTION_ADD_PERSON and ACTION_START_PERSON, reserved to the
+// administrator mode, on our ISO only (ARCHITECTURE.md 2.1);
+// ACTION_REMOVE_PERSON, reserved to it, also in an added session for the
+// person of another account.
+func withPersons(call func(context.Context, *agentv1.Request) *agentv1.Response, p *persons, act personsActions) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		var err error
+		var added string
+		switch r.Action {
+		case agentv1.Action_ACTION_CHOOSE_PERSON:
+			if err = p.Choose(r.PersonId); err == nil && act.chosen != nil {
+				act.chosen(r.PersonId)
+			}
+		case agentv1.Action_ACTION_ADD_PERSON:
+			switch {
+			case !act.allowed():
+				err = errReserved
+			case !act.iso:
+				err = errOnePerson
+			case r.PersonId != "" && !p.Known(r.PersonId):
+				err = errPersonUnknown
+			default:
+				added, err = p.Add(r.PersonName)
+				// Their policy starts as that of the person named, a copy:
+				// nothing personal is in a policy (ARCHITECTURE.md 8).
+				if err == nil && r.PersonId != "" {
+					var from policy.Policy
+					if from, err = act.policies.Get(r.PersonId); err == nil {
+						_, err = act.policies.Set(added, from)
+					}
+				}
+			}
+		case agentv1.Action_ACTION_RENAME_PERSON:
+			// In an added session, the person is named by her account
+			// of the Linux, never renamed here (ARCHITECTURE.md 2.1).
+			switch {
+			case !act.allowed():
+				err = errReserved
+			case !act.iso:
+				err = errAccountName
+			default:
+				err = p.Rename(r.PersonId, r.PersonName)
+			}
+		case agentv1.Action_ACTION_REMOVE_PERSON:
+			switch {
+			case act.allowed == nil || !act.allowed():
+				err = errReserved
+			// In an added session, the person of the account on the
+			// screen is that of this session, never removed by it; those
+			// of the other accounts are, by the administrator alone
+			// (ARCHITECTURE.md 6.2).
+			case !act.iso && r.PersonId == p.Current():
+				err = errAccountPerson
+			case !act.iso && (act.byCode == nil || !act.byCode()):
+				err = errAdminCode
+			case act.remove == nil:
+				err = errors.New("La suppression n’est pas disponible.")
+			default:
+				err = act.remove(ctx, r.PersonId)
+			}
+		case agentv1.Action_ACTION_START_PERSON:
+			switch {
+			case !act.allowed():
+				err = errReserved
+			case !act.iso:
+				err = errOnePerson
+			default:
+				err = p.StartNext(r.PersonId)
+			}
+		default:
+			return call(ctx, r)
+		}
+		response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+		response.PersonAdded = added
+		if err != nil {
+			response.Error = err.Error()
+		}
+		return response
+	}
+}
+
+// environmentOwners is the list of the environments (envlist.List).
+type environmentOwners interface {
+	Index(id string) (int, bool)
+	Serves(id, person string) bool
+	Instances(person string) map[string]string
+}
+
+// withOwnIslets refuses a request that names an islet of another person
+// (ARCHITECTURE.md 2.1): the interface of one, even compromised, could name
+// those of another; osixia-atoll-agent serves the person open alone.
+// Removing, resetting, devices, network, sends, updates: every environment
+// a request names is checked, as unknown when not theirs.
+func withOwnIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, islets environmentOwners, personOf func() string) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		person := personOf()
+		named := append(append([]string{r.Environment}, r.Running...), r.Started...)
+		if f := r.FileSend; f != nil {
+			named = append(named, f.Source, f.Destination)
+		}
+		if c := r.ClipboardSend; c != nil {
+			named = append(named, c.Source, c.Destination)
+		}
+		for _, o := range r.IsletUpdateOffers {
+			named = append(named, o.GetEnvironment())
+		}
+		// Only an environment of the list: a request also names private
+		// networks and places by these fields.
+		theirs := func(id string) bool {
+			_, known := islets.Index(id)
+			return id != "" && known && !islets.Serves(id, person)
+		}
+		for _, id := range named {
+			if theirs(id) {
+				log.Printf("islets: %v names %s, not of the person open", r.Action, id)
+				response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+				response.Error = "Îlot inconnu."
+				return ownResponse(response, theirs)
+			}
+		}
+		response := ownResponse(call(ctx, r), theirs)
+		if response != nil {
+			// The names the policy designates the islets of the person by.
+			response.IsletInstances = islets.Instances(person)
+		}
+		return response
+	}
+}
+
+// ownResponse leaves out of response every islet of another person
+// (ARCHITECTURE.md 2.1): the person open learns nothing of them, not even
+// that they exist. theirs tells an islet of another. What it changes is
+// copied first: the layers below may give their own state.
+func ownResponse(response *agentv1.Response, theirs func(string) bool) *agentv1.Response {
+	if response == nil {
+		return nil
+	}
+	keep := func(ids []string) []string {
+		if !slices.ContainsFunc(ids, theirs) {
+			return ids
+		}
+		var out []string
+		for _, id := range ids {
+			if !theirs(id) {
+				out = append(out, id)
+			}
+		}
+		return out
+	}
+	keepMap := func(m map[string]string) map[string]string {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(m)), theirs) {
+			return m
+		}
+		out := map[string]string{}
+		for id, v := range m {
+			if !theirs(id) {
+				out[id] = v
+			}
+		}
+		return out
+	}
+	response.EnvironmentTaps = keepMap(response.EnvironmentTaps)
+	response.LocalNetwork, response.NoNetwork = keep(response.LocalNetwork), keep(response.NoNetwork)
+	response.NoWired, response.NoWifi = keep(response.NoWired), keep(response.NoWifi)
+	response.CaptureAllowed, response.TunnelsOnly = keep(response.CaptureAllowed), keep(response.TunnelsOnly)
+	theirUse := func(u *agentv1.Use) bool { return theirs(u.GetEnvironment()) }
+	if slices.ContainsFunc(response.Vpns, func(v *agentv1.Vpn) bool { return slices.ContainsFunc(v.GetUses(), theirUse) }) {
+		response.Vpns = slices.Clone(response.Vpns)
+		for i, v := range response.Vpns {
+			c := proto.Clone(v).(*agentv1.Vpn)
+			c.Uses = slices.DeleteFunc(c.Uses, theirUse)
+			response.Vpns[i] = c
+		}
+	}
+	if slices.ContainsFunc(response.Places, func(p *agentv1.Place) bool { return slices.ContainsFunc(p.GetUses(), theirUse) }) {
+		response.Places = slices.Clone(response.Places)
+		for i, p := range response.Places {
+			c := proto.Clone(p).(*agentv1.Place)
+			c.Uses = slices.DeleteFunc(c.Uses, theirUse)
+			response.Places[i] = c
+		}
+	}
+	if u := response.UsbVm; u != nil && slices.ContainsFunc(u.Devices, func(d *agentv1.UsbDevice) bool { return theirs(d.GetEnvironment()) }) {
+		c := proto.Clone(u).(*agentv1.UsbVm)
+		for _, d := range c.Devices {
+			if theirs(d.Environment) {
+				d.Environment = ""
+			}
+		}
+		response.UsbVm = c
+	}
+	if slices.ContainsFunc(response.FileSends, func(f *agentv1.FileSendState) bool { return theirs(f.GetSource()) || theirs(f.GetDestination()) }) {
+		response.FileSends = slices.DeleteFunc(slices.Clone(response.FileSends), func(f *agentv1.FileSendState) bool {
+			return theirs(f.GetSource()) || theirs(f.GetDestination())
+		})
+	}
+	if slices.ContainsFunc(response.IsletUpdateCandidates, func(c *agentv1.IsletUpdateCandidate) bool { return theirs(c.GetEnvironment()) }) {
+		response.IsletUpdateCandidates = slices.DeleteFunc(slices.Clone(response.IsletUpdateCandidates), func(c *agentv1.IsletUpdateCandidate) bool { return theirs(c.GetEnvironment()) })
+	}
+	if d := response.DeviceRules; d != nil && slices.ContainsFunc(slices.Collect(maps.Keys(d.Islets)), theirs) {
+		c := proto.Clone(d).(*agentv1.DeviceRules)
+		maps.DeleteFunc(c.Islets, func(id string, _ *agentv1.IsletDeviceRules) bool { return theirs(id) })
+		response.DeviceRules = c
+	}
+	if a := response.Archipelagos; a != nil && (slices.ContainsFunc(slices.Collect(maps.Keys(a.Islets)), theirs) || slices.ContainsFunc(a.Open, theirs)) {
+		c := proto.Clone(a).(*agentv1.Archipelagos)
+		maps.DeleteFunc(c.Islets, func(id, _ string) bool { return theirs(id) })
+		c.Open = keep(c.Open)
+		response.Archipelagos = c
+	}
+	if theirs(response.Islet) {
+		response.Islet = ""
+	}
+	return response
+}
+
+func validImportID(id string) bool {
+	if id == "" {
+		return true
+	}
+	operation, key, ok := strings.Cut(id, ":")
+	if !ok || len(operation) != 32 || !validPersonID(key) {
+		return false
+	}
+	_, err := hex.DecodeString(operation)
+	return err == nil
+}
+
+func validSavedPersonName(name string) bool {
+	if name == "" {
+		return true
+	}
+	normalized, ok := cleanName(name)
+	return ok && normalized == name
+}

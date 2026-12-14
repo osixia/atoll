@@ -1,0 +1,46 @@
+package hostnm
+
+import (
+	"testing"
+
+	"github.com/osixia/atoll/agent/internal/netvm"
+	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
+)
+
+// Access point flags of NetworkManager, as the tests give them.
+const (
+	privacy = 0x1
+	psk     = 0x100
+	eap     = 0x200
+	ccmp    = 0x8
+	tkip    = 0x4
+	gtkip   = 0x40
+)
+
+func TestForbidden(t *testing.T) {
+	org := []netvm.OrgWiFi{{SSID: []byte("Bureau"), Security: netvmv1.Security_SECURITY_ENTERPRISE}}
+	cases := []struct {
+		name            string
+		rules           netvm.Rules
+		ssid            string
+		flags, wpa, rsn uint32
+		forbidden       bool
+	}{
+		{"open, allowed", netvm.Rules{}, "Gare", 0, 0, 0, false},
+		{"open, forbidden", netvm.Rules{ForbidOpen: true}, "Gare", 0, 0, 0, true},
+		{"WEP, always", netvm.Rules{}, "Vieux", privacy, 0, 0, true},
+		{"WPA2 CCMP, weak forbidden", netvm.Rules{ForbidWeak: true}, "Maison", privacy, 0, psk | ccmp, false},
+		{"WPA2 TKIP, weak forbidden", netvm.Rules{ForbidWeak: true}, "Maison", privacy, 0, psk | tkip | gtkip, true},
+		{"WPA, weak forbidden", netvm.Rules{ForbidWeak: true}, "Maison", privacy, psk | tkip, 0, true},
+		{"WPA, weak allowed", netvm.Rules{}, "Maison", privacy, psk | tkip, 0, false},
+		{"organisation, same security", netvm.Rules{OrgWiFis: org, OnlyOrg: true}, "Bureau", privacy, 0, eap | ccmp, false},
+		{"organisation's name, another security", netvm.Rules{OrgWiFis: org}, "Bureau", privacy, 0, psk | ccmp, true},
+		{"only the organisation's, another network", netvm.Rules{OrgWiFis: org, OnlyOrg: true}, "Maison", privacy, 0, psk | ccmp, true},
+		{"only the organisation's, none given", netvm.Rules{OnlyOrg: true}, "Maison", privacy, 0, psk | ccmp, true},
+	}
+	for _, c := range cases {
+		if got := Forbidden(c.rules, []byte(c.ssid), c.flags, c.wpa, c.rsn) != ""; got != c.forbidden {
+			t.Errorf("%s: forbidden %v, want %v", c.name, got, c.forbidden)
+		}
+	}
+}

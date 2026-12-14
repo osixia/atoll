@@ -1,0 +1,3 @@
+bin/osixia-atoll-guest-gateway usr/libexec/osixia-atoll/
+ui/deploy/guest-gateway/osixia-atoll-guest-gateway.service usr/lib/systemd/system/
+ui/deploy/guest-gateway/osixia-atoll-guest-gateway.socket usr/lib/systemd/system/

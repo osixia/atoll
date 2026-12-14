@@ -1,0 +1,92 @@
+package vpn
+
+import (
+	"bytes"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"net"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// The connections of IPsec/IKEv2 of the person (ARCHITECTURE.md 9), beside
+// those of the organisation (given.go): the server by its address, its
+// identity and the certificate of its authority, from a key or typed in;
+// this computer by her account (EAP). strongSwan runs them in the VPN VM
+// alone (linux.go).
+
+// MaxCA bounds the certificate of an authority, as the VPN VM does.
+const MaxCA = 16 << 10
+
+// ikePort is the port of IKE, the server's when none is given.
+const ikePort = "500"
+
+var errCA = errors.New("Ce fichier n’est pas le certificat d’un serveur. Choisissez-en un autre.")
+
+// CanonicalCA decodes the certificate of an authority, one PEM block or
+// DER, and writes it again as PEM: nothing else of the file goes on.
+func CanonicalCA(data []byte) (string, error) {
+	if len(data) == 0 || len(data) > MaxCA {
+		return "", errCA
+	}
+	der := data
+	if block, rest := pem.Decode(data); block != nil {
+		if block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
+			return "", errCA
+		}
+		der = block.Bytes
+	}
+	if _, err := x509.ParseCertificate(der); err != nil {
+		return "", errCA
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), nil
+}
+
+// prepareIKEv2 makes v, saved by the person, a connection of IKEv2: without
+// keys of WireGuard nor addresses, its server on the port of IKE unless
+// another is given, the identity of the server its name unless another is
+// given, the certificate and the password of old kept when none comes.
+func prepareIKEv2(v, old *agentv1.Vpn) error {
+	i := v.Ikev2
+	i.ServerId, i.Identity = strings.TrimSpace(i.ServerId), strings.TrimSpace(i.Identity)
+	v.PrivateKey, v.PublicKey, v.PeerKey, v.PresharedKey, v.Addresses = "", "", "", "", nil
+	endpoint := strings.TrimSpace(v.Endpoint)
+	if endpoint != "" && !strings.Contains(endpoint, ":") {
+		endpoint = net.JoinHostPort(endpoint, ikePort)
+	}
+	v.Endpoint = endpoint
+	if i.ServerId == "" {
+		if host, _, err := net.SplitHostPort(endpoint); err == nil {
+			i.ServerId = host
+		}
+	}
+	if old != nil && old.Ikev2 != nil {
+		if i.Ca == "" {
+			i.Ca = old.Ikev2.Ca
+		}
+		if i.Password == "" {
+			i.Password = old.Ikev2.Password
+		}
+	}
+	switch {
+	case i.Ca == "":
+		return errors.New("Choisissez le certificat du serveur, sur une clé USB.")
+	case !policy.ValidIKEv2ID(i.ServerId):
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_SERVER_ID, "Ce nom du serveur dans son certificat n’est pas accepté.")
+	case !policy.ValidIKEv2ID(i.Identity):
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_IDENTITY, "Cet identifiant n’est pas accepté : des lettres sans accent, des chiffres et . _ @ - seulement.")
+	case i.Password == "" || len(i.Password) > MaxPassword || !utf8.ValidString(i.Password) || strings.ContainsRune(i.Password, 0):
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_PASSWORD, "Indiquez votre mot de passe, de 256 caractères au plus.")
+	}
+	ca, err := CanonicalCA([]byte(i.Ca))
+	if err != nil {
+		return err
+	}
+	i.Ca = ca
+	return nil
+}

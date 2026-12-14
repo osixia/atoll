@@ -1,0 +1,19 @@
+syntax = "proto3";
+package osixia.atoll.clipboard.v1;
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/clipboard/v1;clipboardv1";
+
+// Local, root-authenticated viewer connection. One request per connection.
+// A WRITE lease ends when this connection closes, at most 60 seconds later.
+message Request {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_READ = 1;
+    ACTION_WRITE = 2;
+  }
+  Action action = 1;
+  bytes text = 2;
+}
+message Response {
+  bool ok = 1;
+  bytes text = 2;
+}

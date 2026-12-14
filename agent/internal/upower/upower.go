@@ -1,0 +1,187 @@
+// Package upower reads the battery of the computer from UPower, on the
+// system bus, for the warning and the emergency shutdown that osixia-atoll-agent
+// decides (ARCHITECTURE.md 10.3). It follows the changes UPower signals,
+// without polling.
+package upower
+
+import (
+	"context"
+	"log"
+	"math"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+)
+
+const (
+	service       = "org.freedesktop.UPower"
+	rootPath      = dbus.ObjectPath("/org/freedesktop/UPower")
+	displayDevice = dbus.ObjectPath("/org/freedesktop/UPower/devices/DisplayDevice")
+	deviceIface   = "org.freedesktop.UPower.Device"
+	propsIface    = "org.freedesktop.DBus.Properties"
+
+	typeBattery = 2
+	typeUPS     = 3
+
+	stateUnknown          = 0
+	stateDischarging      = 2
+	stateEmpty            = 3
+	statePendingDischarge = 6
+
+	// warningAction is UPower's last level, when it would act itself.
+	warningAction = 5
+)
+
+// Reading is the reserve of the computer: a laptop battery or a UPS that
+// UPower sees.
+type Reading struct {
+	// Measured: a reserve is there and its charge is known; never an
+	// unknown charge taken for an empty one.
+	Measured bool
+	// OnBattery: the reserve powers the computer.
+	OnBattery bool
+	// Percentage is the charge, rounded.
+	Percentage int
+	// Action: UPower says the reserve is about to give out.
+	Action bool
+}
+
+type device struct {
+	Type, State, WarningLevel uint32
+	IsPresent                 bool
+	Percentage                float64
+}
+
+// Watch reads the reserve, then again at each change UPower signals, and
+// gives each reading to changed; it reconnects after a loss of the bus or
+// of UPower, until ctx ends. Without UPower, nothing is measured.
+func Watch(ctx context.Context, changed func(Reading)) {
+	wait := time.Second
+	for ctx.Err() == nil {
+		err := watch(ctx, changed)
+		if ctx.Err() != nil {
+			return
+		}
+		log.Printf("battery: UPower not followed: %v", err)
+		changed(Reading{})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, time.Minute)
+	}
+}
+
+func watch(ctx context.Context, changed func(Reading)) error {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	// The matches first: a change between the reading and the match would
+	// be lost.
+	for _, opts := range [][]dbus.MatchOption{
+		{dbus.WithMatchSender(service), dbus.WithMatchInterface(propsIface), dbus.WithMatchMember("PropertiesChanged")},
+		{dbus.WithMatchSender(service), dbus.WithMatchObjectPath(rootPath), dbus.WithMatchInterface(service)},
+		{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, service)},
+	} {
+		if err := conn.AddMatchSignalContext(ctx, opts...); err != nil {
+			return err
+		}
+	}
+	signals := make(chan *dbus.Signal, 16)
+	conn.Signal(signals)
+	changed(read(ctx, conn))
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case _, ok := <-signals:
+			if !ok {
+				return errBusClosed
+			}
+			// A change of a device, or UPower restarted or gone (read again,
+			// nothing measured while it is away). Several changes come
+			// together: read once for all of them.
+			drain(signals)
+			changed(read(ctx, conn))
+		}
+	}
+}
+
+type busError string
+
+func (e busError) Error() string { return string(e) }
+
+const errBusClosed = busError("system bus closed")
+
+func drain(signals chan *dbus.Signal) {
+	for {
+		select {
+		case <-signals:
+		default:
+			return
+		}
+	}
+}
+
+// read reads the reserve: a UPS when one is present, else the combined
+// laptop battery that UPower shows as its display device. A failure reads
+// nothing measured.
+func read(ctx context.Context, conn *dbus.Conn) Reading {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var paths []dbus.ObjectPath
+	if err := conn.Object(service, rootPath).CallWithContext(ctx, service+".EnumerateDevices", 0).Store(&paths); err != nil {
+		return Reading{}
+	}
+	// Bounded: the bus is the system's, not the person's, but a list
+	// without end would only cost.
+	if len(paths) > 64 {
+		paths = paths[:64]
+	}
+	for _, p := range paths {
+		if d, err := readDevice(ctx, conn, p); err == nil && d.Type == typeUPS && d.IsPresent {
+			return reading(d)
+		}
+	}
+	d, err := readDevice(ctx, conn, displayDevice)
+	if err != nil || d.Type != typeBattery || !d.IsPresent {
+		return Reading{}
+	}
+	return reading(d)
+}
+
+func readDevice(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPath) (device, error) {
+	var props map[string]dbus.Variant
+	if err := conn.Object(service, path).CallWithContext(ctx, propsIface+".GetAll", 0, deviceIface).Store(&props); err != nil {
+		return device{}, err
+	}
+	var d device
+	get := func(name string, into any) {
+		if v, ok := props[name]; ok {
+			_ = v.Store(into)
+		}
+	}
+	get("Type", &d.Type)
+	get("State", &d.State)
+	get("WarningLevel", &d.WarningLevel)
+	get("IsPresent", &d.IsPresent)
+	get("Percentage", &d.Percentage)
+	return d, nil
+}
+
+// reading turns what UPower says of a device into a reading: an unknown
+// state, or a charge out of bounds, is not measured.
+func reading(d device) Reading {
+	if d.State == stateUnknown || math.IsNaN(d.Percentage) || d.Percentage < 0 || d.Percentage > 100 {
+		return Reading{}
+	}
+	return Reading{
+		Measured:   true,
+		OnBattery:  d.State == stateDischarging || d.State == stateEmpty || d.State == statePendingDischarge,
+		Percentage: int(d.Percentage + 0.5),
+		Action:     d.WarningLevel >= warningAction,
+	}
+}

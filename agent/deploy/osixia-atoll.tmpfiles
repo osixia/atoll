@@ -1,0 +1,8 @@
+# The directories of Osixia Atoll that systemd does not make for osixia-atoll-agent
+# (ARCHITECTURE.md 13.3): the overlay of the captive portal VM.
+d /var/lib/osixia-atoll 0755 root root -
+d /var/lib/osixia-atoll/portal 0711 root root -
+# The home of the start window (osixia-atoll.sysusers), in memory, made at
+# each start of the computer.
+d /run/osixia-atoll 0755 root root -
+d /run/osixia-atoll/start 0700 osixia-atoll-start osixia-atoll-start -

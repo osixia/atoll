@@ -1,0 +1,2 @@
+bin/osixia-atoll-install usr/libexec/osixia-atoll/
+agent/deploy/osixia-atoll-install.service usr/lib/systemd/system/

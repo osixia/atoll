@@ -1,0 +1,288 @@
+import { useEffect, useState } from 'react';
+import { PersonStanding, Ban, BatteryWarning, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, Usb } from 'lucide-react';
+import { api, voiceSpeedLimits, type BatteryRule, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
+import { StartLock } from '@/components/admin-rules';
+import { SliderRow } from '@/components/keyboard-card';
+import { AdminCodeSection } from '@/components/admin';
+import { PageTabs, type PageTab } from '@/components/page-tabs';
+import { PersonsSection } from '@/components/persons';
+import { PolicyCatalogsSection } from '@/components/policy-catalogs';
+import { ExportSection, ImportSection } from '@/components/policy-transfer';
+import { ComputerNameSection, InventoryNumberSection, OrganizationSection, SaveLine } from '@/components/pages/appearance';
+import { daysLabel } from '@/components/pages/updates';
+import { IsolationSections } from '@/components/pages/protection';
+import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { USBFileChooser } from '@/components/usb-file-chooser';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+
+type Run = (action: () => Promise<void>) => Promise<void>;
+
+// The tabs of the administration, each its own panel.
+export const administrationTabs: PageTab[] = [
+  {panel: 'organization', label: 'Organisation'},
+  {panel: 'computer', label: 'Ordinateur'},
+  {panel: 'persons', label: 'Personnes'},
+  {panel: 'transfer', label: 'Importer et exporter'},
+  {panel: 'administration', label: 'Code administrateur'},
+];
+
+// What belongs to the organisation and to this computer, never to one
+// person, and that only the administrator changes (ARCHITECTURE.md 2.1 and
+// 8.1); the persons, their import and export, and the code administrator
+// beside. Two columns, each stacking its sections.
+export function AdministrationPage({panel, state, busy, run, navigate}: {
+  panel: Panel; state: State; busy: boolean; run: Run; navigate(panel: Panel): void;
+}) {
+  const columns = (left: React.ReactNode, right: React.ReactNode) => <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+    <div className="grid min-w-0 content-start gap-8">{left}</div>
+    <div className="grid min-w-0 content-start gap-8">{right}</div>
+  </div>;
+  return <PageTabs tabs={administrationTabs} panel={panel} navigate={navigate} label="Pages de l’administration">
+    {panel === 'organization' && columns(<>
+      <OrganizationSection state={state} busy={busy} run={run}/>
+      <OrganizationBackgroundSection state={state} busy={busy} run={run}/>
+    </>,
+      <SupportSection state={state} busy={busy} run={run}/>)}
+    {panel === 'computer' && columns(<>
+      <ComputerNameSection state={state} busy={busy} run={run}/>
+      <InventoryNumberSection state={state} busy={busy} run={run}/>
+      <BeforeOpeningSection state={state} busy={busy} run={run}/>
+      <StartAccessibilitySection state={state} busy={busy} run={run}/>
+    </>, <>
+      <IsolationSections state={state} busy={busy} run={run} editable/>
+      <UpdateDelaysSection state={state} busy={busy} run={run}/>
+      <BatterySection state={state} busy={busy} run={run}/>
+      <MemorySection state={state} busy={busy} run={run}/>
+      <BlockedModulesSection state={state} busy={busy} run={run}/>
+    </>)}
+    {panel === 'persons' && <div className="grid max-w-3xl gap-8">
+      <PersonsSection state={state} busy={busy} run={run}/>
+      <PolicyCatalogsSection state={state} busy={busy} run={run}/>
+    </div>}
+    {/* Importing first: it is what a computer being prepared looks for. */}
+    {panel === 'transfer' && columns(<ImportSection state={state} busy={busy} run={run}/>, <ExportSection state={state} busy={busy} run={run}/>)}
+    {panel === 'administration' && <div className="grid max-w-3xl gap-8">
+      <AdminCodeSection state={state} busy={busy} run={run}/>
+    </div>}
+  </PageTabs>;
+}
+
+// Whom the person calls for help, shown by the page À propos and on the
+// start screen; one way at least, or none.
+function SupportSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const given = state.organization?.support ?? {};
+  const [support, setSupport] = useState({name: given.name ?? '', hours: given.hours ?? '', phone: given.phone ?? '', email: given.email ?? ''});
+  const [saved, setSaved] = useState(false);
+  const changed = (['name', 'hours', 'phone', 'email'] as const).some(k => support[k].trim() !== (given[k] ?? ''));
+  const field = (key: keyof typeof support, label: string, type = 'text') => <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
+    <Label htmlFor={`support-${key}`}>{label}</Label>
+    <Input id={`support-${key}`} type={type} value={support[key]} disabled={busy || !state.organizationEditable}
+      onChange={event => { setSupport({...support, [key]: event.target.value}); setSaved(false); }}/>
+  </SettingsRow>;
+  return <form onSubmit={event => {
+    event.preventDefault();
+    if (busy || !changed) return;
+    setSaved(false);
+    void run(async () => {
+      await api().SetOrganizationSupport(support.name, support.hours, support.phone, support.email);
+      setSaved(true);
+    });
+  }}>
+    <SettingsSection bare icon={<LifeBuoy/>} title="Assistance" description="Qui appeler en cas de problème, montré dans « À propos » et sur l’écran de démarrage. Un moyen au moins.">
+      <div className="grid gap-3">
+        <div className="overflow-hidden rounded-2xl bg-foreground/[0.045]">
+          {field('name', 'Nom (facultatif)')}
+          {field('hours', 'Horaires (facultatif)')}
+          {field('phone', 'Téléphone (facultatif)', 'tel')}
+          {field('email', 'Adresse e-mail (facultatif)', 'email')}
+        </div>
+        <SaveLine disabled={busy || !changed} saved={saved && !changed}/>
+      </div>
+    </SettingsSection>
+  </form>;
+}
+
+// The keyboards and mice let in before a session opens, to type one's
+// secret at the start (ARCHITECTURE.md 2.1).
+function BeforeOpeningSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const now = state.beforeOpening ?? {usb: true, bluetooth: true};
+  return <SettingsSection icon={<Keyboard/>} title="Avant l’ouverture d’une session"
+    description="Pour taper son code de déverrouillage au démarrage, avec un clavier déjà utilisé sur cet ordinateur.">
+    <SettingsRow title="Claviers et souris USB" htmlFor="before-usb" whole description="Sans clavier intégré, le premier clavier branché passe toujours.">
+      <Switch id="before-usb" checked={now.usb} disabled={busy} onCheckedChange={on => void run(() => api().SetBeforeOpening(on, now.bluetooth))}/>
+    </SettingsRow>
+    <SettingsRow title="Claviers et souris Bluetooth" htmlFor="before-bluetooth" whole description="La radio reste allumée tant que l’écran de démarrage est affiché.">
+      <Switch id="before-bluetooth" checked={now.bluetooth} disabled={busy} onCheckedChange={on => void run(() => api().SetBeforeOpening(now.usb, on))}/>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
+// The accessibility of the start screen, before a person is chosen
+// (ARCHITECTURE.md 10.8): the same settings as its own « Accessibilité »,
+// each imposed by its lock; and whether it plays its sound when ready. A
+// person who never chose hers starts with them.
+function StartAccessibilitySection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const now = state.startAccessibility;
+  // The slider moves freely; its value is applied when it is released.
+  const [speed, setSpeed] = useState(now?.voiceSpeed ?? 100);
+  useEffect(() => { if (now) setSpeed(now.voiceSpeed); }, [now?.voiceSpeed]);
+  if (!now) return null;
+  const set = (change: Partial<{screenReader: boolean; voiceSpeed: number; highContrast: boolean}>) => {
+    const next = {screenReader: now.screenReader, voiceSpeed: now.voiceSpeed, highContrast: now.highContrast, ...change};
+    void run(() => api().SetStartAccessibility(next.screenReader, next.voiceSpeed, next.highContrast));
+  };
+  return <SettingsSection icon={<PersonStanding/>} title="Écran de démarrage"
+    description="Au premier démarrage et sur l’écran de connexion, avant qu’une personne soit choisie. Une personne qui n’a pas encore fait ses propres choix part de ceux-ci.">
+    <SettingsRow title="Contraste élevé" htmlFor="start-contrast" whole description="Textes et contours plus marqués, plus faciles à lire.">
+      <StartLock setting="highContrast" what="le contraste élevé" imposed={now.imposed.highContrast} busy={busy} run={run}/>
+      <Switch id="start-contrast" checked={now.highContrast} disabled={busy || now.imposed.highContrast} onCheckedChange={on => set({highContrast: on})}/>
+    </SettingsRow>
+    <SettingsRow title="Lecteur d’écran" htmlFor="start-reader" whole description="Lit à voix haute ce qui se trouve à l’écran.">
+      <StartLock setting="screenReader" what="le lecteur d’écran" imposed={now.imposed.screenReader} busy={busy} run={run}/>
+      <Switch id="start-reader" checked={now.screenReader} disabled={busy || now.imposed.screenReader} onCheckedChange={on => set({screenReader: on})}/>
+    </SettingsRow>
+    {now.screenReader && <SliderRow id="start-voice-speed" label="Vitesse de la voix" min={voiceSpeedLimits.min} max={voiceSpeedLimits.max} step={voiceSpeedLimits.step}
+      value={speed} valueText={value => `${value} pour cent`} disabled={now.imposed.voiceSpeed} ends={['Lente', 'Rapide']} onChange={setSpeed} onCommit={value => set({voiceSpeed: value})}
+      lock={<StartLock setting="voiceSpeed" what="cette vitesse" imposed={now.imposed.voiceSpeed} busy={busy} run={run}/>}/>}
+    <SettingsRow title="Son au démarrage" htmlFor="start-sound" whole description="Joue un son quand l’écran de démarrage est prêt.">
+      <Switch id="start-sound" checked={now.sound} disabled={busy} onCheckedChange={on => void run(() => api().SetStartSound(on))}/>
+    </SettingsRow>
+    {state.startOff && <SettingsRow title="Extinction automatique" htmlFor="start-off" description="Sans personne sur l’écran de démarrage pendant ce délai, l’ordinateur s’éteint, une minute après avoir prévenu.">
+      <Select value={String(state.startOff.minutes)} disabled={busy} onValueChange={value => void run(() => api().SetComputerStartOff(Number(value)))}>
+        <SelectTrigger id="start-off" className="w-36"><SelectValue/></SelectTrigger>
+        <SelectContent>{state.startOff.choices.map(m => <SelectItem key={m} value={String(m)}>{m < 60 ? `${m} min` : `${m / 60} h`}</SelectItem>)}</SelectContent>
+      </Select>
+    </SettingsRow>}
+  </SettingsSection>;
+}
+
+// The rules of the updates of the islets of this computer, the same for
+// every person: when to search, and their delays (ARCHITECTURE.md 13.3).
+function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const rules = state.updateRules;
+  if (!rules) return null;
+  const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={description}>
+    <Select value={String(rules[rule])} disabled={busy} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
+      <SelectTrigger id={`delay-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
+      <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{label(d)}</SelectItem>)}</SelectContent>
+    </Select>
+  </SettingsRow>;
+  return <SettingsSection icon={<RefreshCw/>} title="Mises à jour" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
+    {row('checkHours', 'Rechercher les mises à jour', 'Pour les îlots de cet ordinateur.', rules.checkHoursChoices ?? [], value => value === 1 ? 'Toutes les heures' : `Toutes les ${value} h`)}
+    {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
+    {row('maxAge', 'Au plus tard', 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
+  </SettingsSection>;
+}
+
+// The thresholds of the battery of this computer, the same for every
+// person (ARCHITECTURE.md 10.3): the warning, then the emergency shutdown,
+// always under it; only where there is a battery or a UPS.
+function BatterySection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const rules = state.batteryRules;
+  if (!rules || !state.power.battery) return null;
+  const row = (rule: BatteryRule, title: string, description: string, value: number, choices: number[]) => <SettingsRow title={title} htmlFor={`battery-${rule}`} description={description}>
+    <Select value={String(value)} disabled={busy} onValueChange={next => void run(() => api().SetComputerBatteryRule(rule, Number(next)))}>
+      <SelectTrigger id={`battery-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
+      <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{d} %</SelectItem>)}</SelectContent>
+    </Select>
+  </SettingsRow>;
+  return <SettingsSection icon={<BatteryWarning/>} title="Batterie" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
+    {row('batteryWarning', 'Batterie faible', 'À cette charge, une fenêtre demande une fois de brancher l’ordinateur.', rules.warning, rules.warningChoices.filter(d => d > rules.shutdown))}
+    {row('batteryShutdown', 'Extinction automatique', 'À cette charge, l’ordinateur ferme les îlots et s’éteint, une minute après avoir prévenu.', rules.shutdown, rules.shutdownChoices.filter(d => d < rules.warning))}
+  </SettingsSection>;
+}
+
+// The memory kept for this computer, never given to the islets
+// (ARCHITECTURE.md 11.1.1): osixia-atoll-agent refuses to open an islet that would
+// take it.
+function MemorySection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const reserve = state.memoryReserve;
+  if (!reserve) return null;
+  return <SettingsSection icon={<MemoryStick/>} title="Mémoire" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
+    <SettingsRow title="Mémoire gardée pour cet ordinateur" htmlFor="memory-reserve" description="Pour qu’il reste fluide ; le reste va aux îlots.">
+      <Select value={String(reserve.gib)} disabled={busy} onValueChange={value => void run(() => api().SetComputerMemoryReserve(Number(value)))}>
+        <SelectTrigger id="memory-reserve" className="w-36"><SelectValue/></SelectTrigger>
+        <SelectContent>{reserve.choices.map(g => <SelectItem key={g} value={String(g)}>{g} Go</SelectItem>)}</SelectContent>
+      </Select>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
+// The kernel modules forbidden on this computer, on our ISO only
+// (ARCHITECTURE.md 10, « Modules Linux »): osixia-atoll-agent writes them for
+// modprobe. Those still loaded, or part of the system, are read when the
+// list shows or changes, never polled.
+function BlockedModulesSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const names = state.blockedModules;
+  const [name, setName] = useState('');
+  const [escaped, setEscaped] = useState<{loaded: string[]; inside: string[]}>({loaded: [], inside: []});
+  const key = names?.join(' ');
+  useEffect(() => {
+    if (key === undefined) return;
+    let live = true;
+    void api().BlockedModulesState().then(s => { if (live) setEscaped({loaded: s.loaded ?? [], inside: s.inside ?? []}); });
+    return () => { live = false; };
+  }, [key]);
+  if (!names) return null;
+  const add = () => run(async () => { await api().AddBlockedModule(name); setName(''); });
+  return <SettingsSection icon={<Ban/>} title="Modules interdits" description="Des parties du système que cet ordinateur ne charge jamais, désignées par leur nom, par exemple usb_storage pour les clés USB.">
+    {names.map(n => <SettingsRow key={n} title={<span className="font-mono">{n}</span>}
+      description={escaped.inside.includes(n) ? 'Fait partie du système : ne peut pas être interdit.' : escaped.loaded.includes(n) ? 'Encore utilisé : redémarrez l’ordinateur.' : undefined}>
+      <Button variant="outline" size="sm" disabled={busy} aria-label={`Ne plus interdire ${n}`} onClick={() => void run(() => api().RemoveBlockedModule(n))}>Retirer</Button>
+    </SettingsRow>)}
+    <SettingsRow title="Interdire un module" htmlFor="blocked-module">
+      <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (name.trim()) void add(); }}>
+        <Input id="blocked-module" className="w-44 font-mono" value={name} maxLength={64} spellCheck={false} autoCapitalize="none" autoComplete="off"
+          placeholder="usb_storage" disabled={busy} onChange={event => setName(event.target.value)}/>
+        <Button type="submit" size="sm" disabled={busy || !name.trim()}>Interdire</Button>
+      </form>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
+// The picture of the organisation, behind the waves and on the start
+// screen, for every person who did not choose hers; each may, or not.
+function OrganizationBackgroundSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const now = state.organizationBackground ?? {given: false, own: true, version: 0, mine: false};
+  const [choosing, setChoosing] = useState(false);
+  const [file, setFile] = useState<USBFile | null>(null);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState('');
+  const choose = async (chosen: USBFile | null) => {
+    setFile(chosen);
+    if (!chosen) return;
+    setError('');
+    setReading(true);
+    try {
+      await api().SetOrganizationBackground(chosen);
+      setChoosing(false);
+      setFile(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Impossible de lire cette image.');
+    } finally {
+      setReading(false);
+    }
+  };
+  return <SettingsSection icon={<Image/>} title="Fond d’écran" description="Derrière les vagues des pages et sur l’écran de démarrage, pour chaque personne qui n’a pas choisi le sien.">
+    <SettingsRow className="flex-col items-stretch gap-3 py-3.5">
+      {now.given && now.version > 0 && <img src={`/osixia-atoll/organization-background.jpg?v=${now.version}`} alt="Fond d’écran de l’organisation" className="aspect-video w-full rounded-lg border object-cover"/>}
+      <p className="text-sm text-muted-foreground">Image PNG ou JPEG de moins de 16 Mo, sur une clé USB.</p>
+      {choosing
+        ? <USBFileChooser kind="wallpaper" value={file} onChange={chosen => void choose(chosen)} state={state} busy={busy || reading} run={run}/>
+        : <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setChoosing(true); setError(''); }}><Usb/>{now.given ? 'Changer de fond' : 'Choisir sur une clé USB'}</Button>
+          {now.given && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void run(() => api().RemoveOrganizationBackground())}>Retirer</Button>}
+        </div>}
+      {reading && <p role="status" className="text-sm text-muted-foreground">Lecture de l’image…</p>}
+      {choosing && !reading && <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => { setChoosing(false); setFile(null); }}>Annuler</Button>}
+    </SettingsRow>
+    {error && <SettingsRow description={<span role="alert" className="text-destructive">{error}</span>}/>}
+    <SettingsRow title="Chacun peut mettre le sien" htmlFor="own-backgrounds" whole description="Dans Apparence. Sinon, celui-ci est le même pour tout le monde.">
+      <Switch id="own-backgrounds" checked={now.own} disabled={busy} onCheckedChange={on => void run(() => api().SetOwnBackgrounds(on))}/>
+    </SettingsRow>
+  </SettingsSection>;
+}

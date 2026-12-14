@@ -1,0 +1,284 @@
+// Contract between osixia-atoll-agent and the agent of the network system VM,
+// internal to osixia-atoll-agent (ARCHITECTURE.md 11.6.3).
+//
+// Frames travel over the virtio-serial port net.osixia.atoll.netvm, in both
+// directions: a 4-byte big-endian length, then the message. The VM drives
+// the cards, whose drivers and firmware read what comes from outside: it is
+// not trusted, and osixia-atoll-agent decodes strictly and validates every field.
+// osixia-atoll-agent keeps the connections and their secrets, and sends them whole
+// at each connection and at each change; the VM keeps nothing across a
+// restart. NetworkManager runs in the VM; nothing of it crosses this port
+// but what is below.
+syntax = "proto3";
+
+package osixia.atoll.netvm.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/netvmproto/v1;netvmv1";
+
+// VmMessage is sent by the agent of the network VM to osixia-atoll-agent.
+message VmMessage {
+  oneof body {
+    Hello hello = 1;
+    Status status = 2;
+    Result result = 3;
+  }
+}
+
+// Hello opens each connection.
+message Hello {
+  // Kernel release the VM runs.
+  string kernel = 1;
+}
+
+// Status is the state of the cards and of the connection, sent after each
+// change and again regularly, so that osixia-atoll-agent knows the VM is alive.
+message Status {
+  // Generation of the latest configuration applied, 0 before the first.
+  uint64 generation = 1;
+  Wifi wifi = 2;
+  repeated Ethernet ethernet = 3;
+  // The connection in use or being made, absent for none.
+  Active active = 4;
+  // The connections whose secrets the network refused since they were
+  // last given: the password may have changed.
+  repeated string refused = 5;
+  // The addresses the VM got from the network, absent while it has none.
+  Uplink uplink = 6;
+  Connectivity connectivity = 7;
+}
+
+message Wifi {
+  // Whether the VM has a Wi-Fi card.
+  bool present = 1;
+  // Whether the radio is on, as configured and as its switch allows.
+  bool enabled = 2;
+  bool hardware_enabled = 3;
+  // A search for networks is in progress.
+  bool scanning = 4;
+  // The networks in range, one per name, the strongest.
+  repeated Network networks = 5;
+}
+
+// Network is a Wi-Fi network in range.
+message Network {
+  // Its name, as broadcast: up to 32 bytes, not necessarily text.
+  bytes ssid = 1;
+  // Strength of the signal, 0 to 100.
+  uint32 signal = 2;
+  Security security = 3;
+  // Every access point of the network offers WPA3 (SAE), which osixia-atoll-agent
+  // keeps in its connection (Connection.wpa3).
+  bool wpa3 = 4;
+  // A personal network of weak security: WPA, or WPA2 with TKIP, whose key
+  // is recovered far more easily than with CCMP.
+  bool weak = 5;
+}
+
+enum Security {
+  SECURITY_UNSPECIFIED = 0;
+  SECURITY_OPEN = 1;
+  // WPA2 or WPA3 with a password.
+  SECURITY_PERSONAL = 2;
+  // WPA2 or WPA3 with an account (802.1X).
+  SECURITY_ENTERPRISE = 3;
+  // Another one, such as WEP, which the VM does not join.
+  SECURITY_UNSUPPORTED = 4;
+}
+
+// Ethernet is an Ethernet card of the VM, by its MAC address.
+message Ethernet {
+  string mac = 1;
+  // A cable is plugged into a network.
+  bool carrier = 2;
+  bool enabled = 3;
+  bool connected = 4;
+  // On USB, through the USB VM.
+  bool usb = 5;
+  // An 802.1X authenticator asked this card to sign in lately (EAPOL
+  // requests): the network wants an account rather than an address. Only
+  // chooses the question the interface asks.
+  bool eapol = 6;
+  // The network refused the account of the card (Wired.enterprise).
+  bool refused = 7;
+}
+
+message Active {
+  // The connection of the configuration, for Wi-Fi, empty for an Ethernet
+  // card.
+  string connection = 1;
+  // The Ethernet card, by its MAC address, empty for Wi-Fi.
+  string ethernet = 2;
+  ActiveState state = 3;
+}
+
+enum ActiveState {
+  ACTIVE_STATE_UNSPECIFIED = 0;
+  ACTIVE_STATE_CONNECTING = 1;
+  ACTIVE_STATE_CONNECTED = 2;
+  ACTIVE_STATE_DISCONNECTING = 3;
+}
+
+// Uplink is what the network gave the VM, IPv4 only, the system VMs having
+// no IPv6 yet.
+message Uplink {
+  // Address of the VM, as a prefix.
+  string address = 1;
+  string gateway = 2;
+  // The resolvers of the network, which osixia-atoll-agent gives the firewall VM
+  // and the host.
+  repeated string resolvers = 3;
+  // The time servers of the network (DHCP option 42), addresses: the
+  // computer asks them the time, outside any tunnel.
+  repeated string ntp = 4;
+  // How the computer is connected: the card of the primary connection,
+  // where the traffic leaves.
+  bool wifi = 5;
+}
+
+enum Connectivity {
+  CONNECTIVITY_UNSPECIFIED = 0;
+  CONNECTIVITY_NONE = 1;
+  // A captive portal intercepts the traffic: someone must sign in.
+  CONNECTIVITY_PORTAL = 2;
+  // The network answers, Internet does not.
+  CONNECTIVITY_LIMITED = 3;
+  CONNECTIVITY_FULL = 4;
+}
+
+// Result answers a command, by its identifier.
+message Result {
+  uint64 command = 1;
+  Failure failure = 2;
+}
+
+enum Failure {
+  // None: done.
+  FAILURE_UNSPECIFIED = 0;
+  // The network or the connection is not there.
+  FAILURE_NOT_FOUND = 1;
+  // The network refused the password or the account.
+  FAILURE_REFUSED = 2;
+  // The network did not answer in time.
+  FAILURE_TIMEOUT = 3;
+  FAILURE_FAILED = 4;
+  // The network accepted the sign-in but gave no address (DHCP).
+  FAILURE_NO_ADDRESS = 5;
+}
+
+// HostMessage is sent by osixia-atoll-agent to the agent of the network VM.
+message HostMessage {
+  oneof body {
+    Config config = 1;
+    Command command = 2;
+  }
+}
+
+// Config is the whole configuration of the VM: it forgets the connections
+// it no longer lists, and leaves a network whose connection goes.
+message Config {
+  // Generation of the configuration, increasing.
+  uint64 generation = 1;
+  bool wifi_enabled = 2;
+  // The Wi-Fi networks the computer joins again without asking, with
+  // their secrets.
+  repeated Connection connections = 3;
+  // The Ethernet cards turned off, by their MAC address.
+  repeated string ethernet_disabled = 4;
+  // The captive portal test of the policy (ARCHITECTURE.md 9.4): a plain
+  // HTTP address answering exactly answer when nothing intercepts; none
+  // without one.
+  string portal_url = 5;
+  string portal_answer = 6;
+  // The networks of weak security, WPA or WPA2 with TKIP, are not joined:
+  // the connections then accept CCMP only.
+  bool weak_forbidden = 7;
+  // The Ethernet cards with settings of their own, by their MAC address;
+  // the others take their address from the network.
+  repeated Wired wired = 8;
+  // The name the cards give in DHCP (option 12), checked by osixia-atoll-agent: a
+  // host name label, lower case letters, digits and hyphens; empty, none.
+  string dhcp_hostname = 9;
+  // The keys of the proposed Wi-Fi networks of the organisation already
+  // added (policy wifiNetworks), so that one the person forgot does not
+  // come back: osixia-atoll-agent's alone, never given to the VM.
+  repeated string proposed = 10;
+}
+
+// Wired is what an Ethernet card does instead of the automatic: a fixed
+// address, the account of an enterprise network (802.1X), or both.
+message Wired {
+  string mac = 1;
+  Static address = 2;
+  Enterprise enterprise = 3;
+}
+
+// Static is a fixed IPv4 address, checked by osixia-atoll-agent: the address as a
+// prefix, the gateway in it or none, the resolvers.
+message Static {
+  string address = 1;
+  string gateway = 2;
+  repeated string resolvers = 3;
+}
+
+// Connection is a Wi-Fi network the computer joins.
+message Connection {
+  // Identifier given by osixia-atoll-agent.
+  string id = 1;
+  bytes ssid = 2;
+  Security security = 3;
+  // The password of a personal network.
+  string password = 4;
+  // The account of an enterprise network.
+  Enterprise enterprise = 5;
+  // The network does not broadcast its name.
+  bool hidden = 6;
+  // The network offered WPA3 (SAE) on every access point: the VM never
+  // signs in to it with WPA2, which a fake access point of the same name
+  // offering WPA2 only would get it to (personal networks only).
+  bool wpa3 = 7;
+  // Imposed by the policy of the organisation, its password with it: the
+  // person neither changes nor forgets it, and it leaves when the policy no
+  // longer imposes it. osixia-atoll-agent's mark, never given to the VM.
+  bool organization = 8;
+  // A fixed address instead of the automatic, checked by osixia-atoll-agent.
+  Static address = 9;
+}
+
+// Enterprise is the sign-in to an enterprise network. The certificate of
+// its authentication server must be issued for domain by an authority of
+// the image, so that a fake access point never receives the password.
+message Enterprise {
+  EnterpriseMethod method = 1;
+  string identity = 2;
+  string password = 3;
+  string domain = 4;
+}
+
+enum EnterpriseMethod {
+  ENTERPRISE_METHOD_UNSPECIFIED = 0;
+  // PEAP with MSCHAPv2 inside.
+  ENTERPRISE_METHOD_PEAP = 1;
+  // TTLS with PAP inside.
+  ENTERPRISE_METHOD_TTLS = 2;
+}
+
+// Command asks the VM for an action, answered by a Result of the same id.
+message Command {
+  uint64 id = 1;
+  oneof action {
+    Scan scan = 2;
+    Connect connect = 3;
+    Disconnect disconnect = 4;
+  }
+}
+
+// Scan searches for the networks in range.
+message Scan {}
+
+// Connect joins the network of a connection of the configuration.
+message Connect {
+  string connection = 1;
+}
+
+// Disconnect leaves the Wi-Fi network in use.
+message Disconnect {}

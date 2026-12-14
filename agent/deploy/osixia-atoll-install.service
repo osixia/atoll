@@ -1,0 +1,18 @@
+# The installer of Osixia Atoll's ISO (ARCHITECTURE.md 6.0): only with
+# osixia-atoll.install on the command line, which only the installation UKI
+# has; on an installed computer, it never starts.
+[Unit]
+Description=Osixia Atoll: install the system on this computer
+ConditionKernelCommandLine=osixia-atoll.install
+After=local-fs.target systemd-udevd.service
+SuccessAction=poweroff
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-install
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

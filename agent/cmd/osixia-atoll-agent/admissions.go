@@ -1,0 +1,371 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+)
+
+// Admissions: on a computer that asks it, a person starts only once let in
+// (ARCHITECTURE.md 6.0.1, « Création du coffre par la personne, sur
+// autorisation »): by the code of the administrator typed at their first
+// start, or by an activation code drawn for them before. Until then,
+// osixia-atoll-agent serves none of their islets nor makes their vault, whatever
+// the interface asks. A computer without code of the administrator asks
+// nothing: anyone who turns it on first is its person, as on a new one.
+// The policy of an organisation will give the prints of the activation
+// codes of its people; for now they are drawn here, in the administrator
+// mode.
+
+var (
+	errAdmissionCode  = errors.New("Tapez votre code d’activation, ou le code administrateur.")
+	errAdmissionWrong = errors.New("Ce n’est ni le code d’activation ni le code administrateur.")
+)
+
+// admissionVersion is that of the file; a file of another is refused.
+const admissionVersion = 1
+
+// admissionFile is kept by osixia-atoll-agent alone, reserved to root: who was let
+// in, the print of the activation code waiting for each person, and the
+// wrong activation codes. Keyed by the person (persons.go).
+type admissionFile struct {
+	Version int                        `json:"version"`
+	People  map[string]*admissionEntry `json:"people,omitempty"`
+	// Refused counts the wrong activation codes, WaitUntil when the next
+	// try may come (Unix seconds); those of the administrator code are its
+	// own (admin.Admin).
+	Refused   int   `json:"refused,omitempty"`
+	WaitUntil int64 `json:"waitUntil,omitempty"`
+}
+
+type admissionEntry struct {
+	Admitted bool `json:"admitted,omitempty"`
+	// Code is the SHA-256 of the activation code, read as normalRecoveryCode
+	// reads it: 120 bits drawn at random, no slow print needed.
+	Code []byte `json:"code,omitempty"`
+}
+
+type admissions struct {
+	pendingExists      func(string) bool
+	pendingConfirm     func(string)
+	pendingRelock      func(string)
+	pendingNeeds       func(string) bool
+	pendingUnlock      func(string, string) error
+	pendingAdminUnlock func(string, string) error
+	pendingCode        func(string, string) (string, error)
+	path               string
+	// person is the one of this start, empty before one is chosen.
+	person func() string
+	// protected tells whether the computer has a code of the
+	// administrator; checkAdmin checks one, counting its refusals.
+	protected  func() bool
+	checkAdmin func(code string) error
+	now        func() time.Time
+	newCode    func() (string, error)
+
+	mu sync.Mutex
+	f  admissionFile
+	// admitted are the people let in, read without mu by the network
+	// bounds and the USB VM; written whole at each change.
+	admitted atomic.Pointer[map[string]bool]
+}
+
+// publish makes admitted what the file says; with a.mu held, or before a
+// is shared.
+func (a *admissions) publish() {
+	m := map[string]bool{}
+	for id, e := range a.f.People {
+		if e != nil && e.Admitted {
+			m[id] = true
+		}
+	}
+	a.admitted.Store(&m)
+}
+
+// isAdmitted tells whether person was let in, without lock.
+func (a *admissions) isAdmitted(person string) bool {
+	m := a.admitted.Load()
+	return person != "" && m != nil && (*m)[person]
+}
+
+// openAdmissions reads the file at path, for person, the one open.
+func openAdmissions(path string, person func() string, protected func() bool, checkAdmin func(string) error) (*admissions, error) {
+	a := &admissions{path: path, person: person, protected: protected, checkAdmin: checkAdmin, now: time.Now, newCode: newRecoveryCode}
+	data, err := readSmall(path, 64<<10)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		a.f = admissionFile{Version: admissionVersion}
+	case err != nil:
+		return nil, err
+	default:
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&a.f); err != nil || decoder.More() || a.f.Version != admissionVersion || a.f.Refused < 0 {
+			return nil, errors.New("admissions: invalid file")
+		}
+		for _, e := range a.f.People {
+			if e == nil || len(e.Code) != 0 && len(e.Code) != sha256.Size {
+				return nil, errors.New("admissions: invalid file")
+			}
+		}
+	}
+	a.publish()
+	return a, nil
+}
+
+// entry is that of the person open, made if missing; with a.mu held, or
+// before a is shared.
+func (a *admissions) entry() *admissionEntry { return a.entryOf(a.person()) }
+
+// entryOf is that of person, made if missing; with a.mu held.
+func (a *admissions) entryOf(person string) *admissionEntry {
+	if a.f.People == nil {
+		a.f.People = map[string]*admissionEntry{}
+	}
+	if a.f.People[person] == nil {
+		a.f.People[person] = &admissionEntry{}
+	}
+	return a.f.People[person]
+}
+
+func (a *admissions) save() error {
+	data, err := json.Marshal(a.f)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(a.path, data)
+}
+
+// Required tells whether the person open still has to be let in:
+// the computer asks it and they were not. Never waits.
+func (a *admissions) Required() bool {
+	// No one chosen yet: no one to serve.
+	person := a.person()
+	return person == "" || a.pendingNeeds != nil && a.pendingNeeds(person) || !a.isAdmitted(person) && a.protected()
+}
+
+// State is what the responses give.
+func (a *admissions) State() *agentv1.Admission {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	pending := a.pendingExists != nil && a.pendingExists(a.person())
+	needs := a.pendingNeeds != nil && a.pendingNeeds(a.person())
+	s := &agentv1.Admission{Required: a.protected() || pending, Admitted: a.isAdmitted(a.person()) && !needs}
+	if a.person() != "" {
+		s.CodePending = len(a.entry().Code) != 0
+	}
+	if a.f.WaitUntil != 0 && a.now().Before(time.Unix(a.f.WaitUntil, 0)) {
+		s.RetryAfter = a.f.WaitUntil
+	}
+	return s
+}
+
+// Admit lets the person in: without code when the computer asks none, else
+// with their activation code, used up, or the code of the administrator.
+// A typed text that has the form of an activation code is tried as one,
+// counted as the wrong secrets; any other as the administrator code, which
+// counts its own.
+func (a *admissions) Admit(code string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.person() == "" {
+		return errPersonUnknown
+	}
+	e := a.entry()
+	needs := a.pendingNeeds != nil && a.pendingNeeds(a.person())
+	if e.Admitted && !needs {
+		return nil
+	}
+	if a.protected() || needs {
+		if code == "" {
+			return errAdmissionCode
+		}
+		if activation, ok := normalRecoveryCode(code); ok {
+			if a.f.WaitUntil != 0 && a.now().Before(time.Unix(a.f.WaitUntil, 0)) {
+				return errVaultWait
+			}
+			print := sha256.Sum256([]byte(activation))
+			bad := len(e.Code) == 0 || subtle.ConstantTimeCompare(print[:], e.Code) != 1
+			if needs && a.pendingUnlock != nil {
+				err := a.pendingUnlock(a.person(), code)
+				if err != nil && !errors.Is(err, errAdmissionWrong) {
+					return err
+				}
+				bad = err != nil
+			}
+			if bad {
+				a.f.Refused++
+				if a.f.Refused >= vaultFreeTries {
+					wait := vaultFirstWait << min(a.f.Refused-vaultFreeTries, 10)
+					a.f.WaitUntil = a.now().Add(min(wait, vaultMaxWait)).Unix()
+				}
+				_ = a.save()
+				return errAdmissionWrong
+			}
+			a.f.Refused, a.f.WaitUntil = 0, 0
+		} else if needs && a.pendingAdminUnlock != nil {
+			if err := a.pendingAdminUnlock(a.person(), code); err != nil {
+				return err
+			}
+		} else if err := a.checkAdmin(code); err != nil {
+			return errAdmissionWrong
+		}
+	}
+	e.Admitted = true
+	if a.pendingExists == nil || !a.pendingExists(a.person()) {
+		e.Code = nil
+	}
+	if err := a.save(); err != nil {
+		e.Admitted = false
+		if needs && a.pendingRelock != nil {
+			a.pendingRelock(a.person())
+		}
+		return err
+	}
+	a.publish()
+	if needs && a.pendingConfirm != nil {
+		a.pendingConfirm(a.person())
+	}
+	return nil
+}
+
+// NewCode draws an activation code for the person open, in place
+// of the one before; only its print is kept. Reserved: the caller checks the
+// administrator mode.
+func (a *admissions) NewCode() (string, error) { return a.NewCodeFor(a.person()) }
+
+// NewCodeFor draws an activation code for person, « Plus tard » when an
+// administrator adds them: given to them, typed at their first start.
+func (a *admissions) NewCodeFor(person string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if person == "" {
+		return "", errPersonUnknown
+	}
+	e := a.entryOf(person)
+	if e.Admitted {
+		return "", errors.New("Cette personne a déjà commencé sur cet ordinateur.")
+	}
+	code, err := a.newCode()
+	if err != nil {
+		return "", err
+	}
+	print := sha256.Sum256([]byte(code))
+	previous := e.Code
+	e.Code = print[:]
+	if err := a.save(); err != nil {
+		e.Code = previous
+		return "", err
+	}
+	return code, nil
+}
+
+// Grant lets person in without code: « Commencer maintenant », the
+// administrator who added them having typed theirs (persons.StartNext).
+func (a *admissions) Grant(person string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e := a.entryOf(person)
+	if e.Admitted {
+		return nil
+	}
+	e.Admitted, e.Code = true, nil
+	if err := a.save(); err != nil {
+		e.Admitted = false
+		return err
+	}
+	a.publish()
+	return nil
+}
+
+// withAdmissions adds the admissions to the local API, call: their actions,
+// their state in every response. allowed tells whether the administrator
+// mode is open; changed is told when Required changes, for the islets to be
+// served or no longer. The codes never come back.
+func withAdmissions(call func(context.Context, *agentv1.Request) *agentv1.Response, a *admissions, allowed func() bool, changed func()) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		required := a.Required()
+		defer func() {
+			if a.Required() != required {
+				changed()
+			}
+		}()
+		var response *agentv1.Response
+		var err error
+		switch r.Action {
+		case agentv1.Action_ACTION_ADMIT:
+			err = a.Admit(r.AdmissionCode)
+			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+		case agentv1.Action_ACTION_NEW_ACTIVATION_CODE:
+			var code string
+			switch {
+			case !allowed():
+				err = errReserved
+			case a.pendingExists != nil && a.pendingExists(r.PersonId) && a.pendingCode != nil:
+				code, err = a.pendingCode(r.PersonId, r.AdminCode)
+				if err == nil {
+					err = a.SetActivation(r.PersonId, code)
+				}
+			case r.PersonId != "":
+				code, err = a.NewCodeFor(r.PersonId)
+			default:
+				code, err = a.NewCode()
+			}
+			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+			response.ActivationCode = code
+		default:
+			r.AdmissionCode = ""
+			response = call(ctx, r)
+		}
+		if err != nil {
+			response.Error = err.Error()
+		}
+		response.Admission = a.State()
+		return response
+	}
+}
+
+func (a *admissions) SetActivation(person, code string) error {
+	if !validPersonID(person) {
+		return errPersonUnknown
+	}
+	normalized, ok := normalRecoveryCode(code)
+	if !ok {
+		return errAdmissionWrong
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e := a.entryOf(person)
+	old := *e
+	sum := sha256.Sum256([]byte(normalized))
+	e.Code = sum[:]
+	e.Admitted = false
+	if err := a.save(); err != nil {
+		*e = old
+		return err
+	}
+	a.publish()
+	return nil
+}
+
+func (a *admissions) Forget(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	old := a.f.People[id]
+	delete(a.f.People, id)
+	if err := a.save(); err != nil {
+		a.f.People[id] = old
+		return err
+	}
+	a.publish()
+	return nil
+}

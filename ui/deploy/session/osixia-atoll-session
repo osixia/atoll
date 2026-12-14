@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# The session of Osixia Atoll, in place of a desktop: labwc with the rules of the
+# product and the interface. The guest gateway is a system service, started with
+# the computer (ARCHITECTURE.md 7.1). A password, an encrypted home or an
+# automatic login are the choice of the person: nothing here depends on them.
+#
+# With --start, on our ISO, the start window under its own account
+# (osixia-atoll-start.service, ARCHITECTURE.md 6.0.1): the same labwc, the
+# interface reduced to the start, which reaches only its socket and never
+# the guest gateway nor the islets. With --install, on the system of the
+# installation of our ISO, the same window, the interface reduced to the
+# installation, which reaches only the socket of osixia-atoll-install.
+#
+# The session ends with the interface. One that fails starts again, since the
+# islets go on without it, until it fails three times in a row. What it starts
+# waits in the background: a signal would otherwise wait for it to end.
+set -euo pipefail
+# Installed by the package osixia-atoll-session in /usr/libexec/osixia-atoll,
+# beside the interface and the viewer it finds there.
+bin="$(dirname "$(readlink -f "$0")")"
+export PATH="$bin:$PATH"
+
+children=()
+cleanup() {
+	trap - EXIT INT TERM HUP
+	kill -TERM "${children[@]}" 2>/dev/null || true
+	# labwc does not stop what it started when it ends.
+	if [ -n "${interface_pid:-}" ] && [ -r "$interface_pid" ]; then
+		kill -TERM "$(cat "$interface_pid")" 2>/dev/null || true
+	fi
+	wait 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
+
+if [ "${1:-}" = --interface ]; then
+	shift
+	printf '%s\n' "$$" >"${OSIXIA_ATOLL_INTERFACE_PID:?}"
+	failures=0
+	while :; do
+		started=$SECONDS
+		status=0
+		osixia-atoll-ui "$@" &
+		children=($!)
+		wait "${children[0]}" || status=$?
+		[ "$status" -eq 0 ] && exit 0
+		if ((SECONDS - started < 30)); then failures=$((failures + 1)); else failures=1; fi
+		echo "osixia-atoll-session: the interface stopped with status $status." >&2
+		((failures < 3)) || exit 1
+		sleep 1
+	done
+fi
+
+start=()
+if [ "${1:-}" = --start ] || [ "${1:-}" = --install ]; then
+	start=("$1")
+	shift
+fi
+
+share=/usr/share/osixia-atoll
+# These paths are still those of development (AVANCEMENT.md).
+run="${XDG_RUNTIME_DIR:?}/osixia-atoll-dev"
+mkdir -p "$run"
+chmod 700 "$run"
+exec 9>"$run/lock"
+if ! flock -n 9; then
+	echo "osixia-atoll-session: already running." >&2
+	exit 1
+fi
+
+interface_pid="$run/interface.pid"
+export OSIXIA_ATOLL_INTERFACE_PID="$interface_pid"
+
+# labwc runs on a copy: the interface writes the rules of its bars and the settings
+# of the mouse, the keyboard and the screens into it.
+rm -rf "$run/labwc"
+cp -r "$share/labwc" "$run/labwc"
+interface=("$0" --interface --labwc-config "$run/labwc/rc.xml" --bar-socket "$run/bar.sock")
+if ((${#start[@]})); then
+	interface+=("${start[@]}")
+else
+	interface+=(--vms)
+fi
+export OSIXIA_ATOLL_BAR_SOCKET="$run/bar.sock"
+# Our own desktop name: the desktop portals read osixia-atoll-portals.conf
+# alone (/usr/share/xdg-desktop-portal), never the GNOME backend that the
+# configuration of labwc lets in and that holds them for a minute.
+export XDG_CURRENT_DESKTOP=osixia-atoll
+export OSIXIA_ATOLL_SESSION=1
+labwc -C "$run/labwc" -S "$(printf '%q ' "${interface[@]}")" 9>&- &
+labwc=$!
+children+=("$labwc")
+wait "$labwc"

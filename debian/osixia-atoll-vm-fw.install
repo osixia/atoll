@@ -1,0 +1,4 @@
+bin/fwvm/vmlinuz usr/lib/osixia-atoll/vm/fwvm/
+bin/fwvm/initramfs.cpio usr/lib/osixia-atoll/vm/fwvm/
+bin/fwvm/SHA256SUMS usr/lib/osixia-atoll/vm/fwvm/
+bin/fwvm/VERSIONS usr/lib/osixia-atoll/vm/fwvm/

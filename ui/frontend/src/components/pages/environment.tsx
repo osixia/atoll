@@ -1,0 +1,581 @@
+import { Bluetooth, Cable, Camera, Copy, CopyPlus, ClipboardCopy, ClockArrowDown, FileUp, Check, ChevronRight, History, EthernetPort, Mic, Monitor, Network, Palette, Printer, RotateCcw, Settings, Star, Usb, Volume2, Wifi, X, Cpu, ChartColumn, RefreshCw, Trash2, UserCog, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
+import { api, isletSettings, type DeviceRules, type Panel, type ScreenMark, type State } from '@/bridge';
+import { DeviceLists, KindChecks, rulesOf } from '@/components/device-rules';
+import { Button } from '@/components/ui/button';
+import { SettingsGroup, SettingsLabel, SettingsRow, SettingsSection } from '@/components/settings-group';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { BackgroundEnvironmentButton, OpenButton, useOpenEnvironment } from '@/components/environment-controls';
+import { EnvironmentMenu } from '@/components/environment-menu';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { holding, screenName } from '@/lib/environments';
+import { cn } from '@/lib/utils';
+import { setBy } from '@/lib/organization';
+import { accent, palette } from '@/lib/colors';
+import { cameraAllowed, CameraPermission, cameraRules } from '@/components/camera-control';
+import { BackupsPanel } from '@/components/backups-dialog';
+import { useRemoveIslet } from '@/components/remove-islet-dialog';
+import { useCopyIslet } from '@/components/copy-islet-dialog';
+import { useResetIslet } from '@/components/reset-islet-dialog';
+import { EnvironmentResources } from '@/components/environment-resources';
+import { IsletWhere, OpenFailedNotice } from '@/components/islet-status';
+import { EnvironmentVPNs } from '@/components/vpn-management';
+import { InternetItem } from '@/components/mini-connection';
+import { AdvancedSection } from '@/components/advanced-settings';
+import { IsletAllotmentSettings } from '@/components/islet-allotment';
+import { IsletShareCard } from '@/components/share-card';
+import { Hint } from '@/components/hint';
+import { Spinner } from '@/components/ui/spinner';
+import { IsletFixLock, IsletForbidLock, isletForbidden, isletImposed, settingRules } from '@/components/admin-rules';
+
+type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
+
+// The sound of the host the environment gets: the host cuts the rest. Its
+// switch beside the title turns the speakers and the microphone off, or
+// both back on; off, its options are hidden.
+function SoundCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  const sound = state.environmentAudio[id] ?? {output: true, input: true};
+  const on = sound.output || sound.input;
+  const set = (output: boolean, input: boolean) => void run(() => api().SetEnvironmentAudio(id, output, input));
+  // What the computer cuts, it cuts for every islet: shown off and locked
+  // here, the choice of the islet kept for when it comes back.
+  const speakers = state.deviceAccess.speakersEnabled, microphone = state.deviceAccess.microphoneEnabled;
+  const cut = !speakers && !microphone;
+  // Forbidden to this islet by the policy: off for everyone.
+  const micForbidden = isletForbidden(state, id, 'microphone'), speakersForbidden = isletForbidden(state, id, 'speakers');
+  // The switch of the whole section beside its title; off, a sentence alone.
+  return <SettingsSection icon={<Volume2/>} title="Son"
+    action={<div className="flex items-center gap-2">
+      <IsletForbidLock state={state} id={id} rule={['speakers', 'microphone']} what="le son et le micro" busy={busy} run={run}/>
+      <Switch id={`sound-${id}`} aria-label={`Son pour ${name}`} checked={on} disabled={busy || cut || micForbidden && speakersForbidden} onCheckedChange={next => set(next && !speakersForbidden, next && !micForbidden)}/>
+    </div>}>
+    {/* All forbidden by its lock, as the network: nothing else below. */}
+    {!on && <SettingsRow description={cut ? 'Son et micro coupés sur cet ordinateur.' : micForbidden && speakersForbidden ? `Son et micro interdits pour ${name} ${setBy(state)}.` : `${name} n’a ni son ni micro.`}/>}
+    {(on || settingRules(state) && (micForbidden || speakersForbidden)) && !(micForbidden && speakersForbidden) && <>
+      <SettingsRow icon={<Volume2/>} title="Haut-parleurs ou casque" description={!speakers ? 'Haut-parleurs coupés sur cet ordinateur.' : speakersForbidden ? `Interdits ${setBy(state)}.` : `${name} peut faire du son.`} htmlFor={`${id}-sound-output`} whole>
+          <IsletForbidLock state={state} id={id} rule="speakers" what="les haut-parleurs et le casque" busy={busy} run={run}/>
+          <Switch id={`${id}-sound-output`} aria-label={`Haut-parleurs ou casque pour ${name}`} checked={sound.output && !speakersForbidden} disabled={busy || !speakers || speakersForbidden} onCheckedChange={output => set(output, sound.input)}/>
+        </SettingsRow>
+      <SettingsRow icon={<Mic/>} title="Micro" description={!microphone ? 'Micro coupé sur cet ordinateur.' : micForbidden ? `Interdit ${setBy(state)}.` : `${name} peut utiliser le micro.`} htmlFor={`${id}-microphone`} whole>
+          <IsletForbidLock state={state} id={id} rule="microphone" what="le micro" busy={busy} run={run}/>
+          <Switch id={`${id}-microphone`} aria-label={`Micro pour ${name}`} checked={sound.input && !micForbidden} disabled={busy || !microphone || micForbidden} onCheckedChange={input => set(sound.output, input)}/>
+        </SettingsRow>
+    </>}
+  </SettingsSection>;
+}
+
+// The network of the environment: without it, its VM has no network card
+// plugged, and its bar no network icon (ARCHITECTURE.md 9).
+function NetworkCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  const forbidden = isletForbidden(state, id, 'network');
+  const on = (state.environmentNetwork[id] ?? true) && !forbidden;
+  // Its switch beside the title, as for the sound or the devices; its parts
+  // in groups of their own, under their small titles.
+  return <SettingsSection bare icon={<Network/>} title="Réseau"
+    action={<div className="flex items-center gap-2">
+      <IsletForbidLock state={state} id={id} rule="network" what="le réseau" busy={busy} run={run}/>
+      <Switch id={`network-${id}`} aria-label={`Réseau pour ${name}`} checked={on} disabled={busy || forbidden} onCheckedChange={next => void run(() => api().SetEnvironmentNetwork(id, next))}/>
+    </div>}>
+    {/* Turned off, nothing else applies: its options are hidden. */}
+    {!on && <SettingsGroup><SettingsRow description={forbidden ? `Réseau interdit pour ${name} ${setBy(state)}.` : `${name} n’a accès à aucun réseau.`}/></SettingsGroup>}
+    {on && <>
+      <Media id={id} name={name} on={on} state={state} busy={busy} run={run}/>
+      {/* Neither by cable nor by Wi-Fi, it has no network: nothing else applies. */}
+      {!(state.vpn?.noWired?.includes(id) && state.vpn?.noWifi?.includes(id)) && <>
+        {/* What goes directly by the network of this computer, before the private networks. */}
+        <section className="grid gap-2" aria-label="Accès">
+          <SettingsLabel>Accès</SettingsLabel>
+          <SettingsGroup>
+            <InternetItem id={id} subject={name} private={state.tunnels.some(t => t.uses.some(u => u.environment === id))} kept={false} cut={false} frame={false} state={state} busy={busy} run={run}
+              forbidden={isletForbidden(state, id, 'internet')} lock={<IsletForbidLock state={state} id={id} rule="internet" what="Internet en dehors de ses réseaux privés" busy={busy} run={run}/>}/>
+            <LocalNetwork id={id} name={name} on={on} state={state} busy={busy} run={run}/>
+          </SettingsGroup>
+        </section>
+        <EnvironmentVPNs id={id} state={state} busy={busy} run={run}/>
+      </>}
+    </>}
+  </SettingsSection>;
+}
+
+// Whether the environment uses the network while the computer is connected
+// by cable, and by Wi-Fi: kept from one, it has no network while the
+// computer is so connected; the agent decides (ARCHITECTURE.md 11.6.3).
+// Without network access, both are off.
+function Media({id, name, on, state, busy, run}: {id: string; name: string; on: boolean; state: State; busy: boolean; run: Run}) {
+  const vpn = state.vpn;
+  // Without the network VM, a way taken can still be given back.
+  const restricted = !!(vpn?.noWired?.includes(id) || vpn?.noWifi?.includes(id));
+  if (!vpn?.available || !vpn.mediaChoice && !restricted) return null;
+  const media = [
+    {wifi: false, icon: EthernetPort, title: 'Câble réseau', kept: vpn.noWired ?? [], words: 'branché par câble', rule: 'wired' as const, what: 'le réseau par câble'},
+    {wifi: true, icon: Wifi, title: 'Wi-Fi', kept: vpn.noWifi ?? [], words: 'connecté en Wi-Fi', rule: 'wifi' as const, what: 'le réseau par Wi-Fi'},
+  ];
+  return <section className="grid gap-2" aria-label="Wi-Fi et câble">
+    <SettingsLabel>Wi-Fi et câble</SettingsLabel>
+    <SettingsGroup>{media.map(m => {
+      // Forbidden to this islet by the policy: off for everyone.
+      const forbidden = isletForbidden(state, id, m.rule);
+      const allowed = on && !forbidden && !m.kept.includes(id);
+      return <SettingsRow key={m.title} icon={<m.icon/>} title={m.title} description={allowed ? `${name} a le réseau quand cet ordinateur est ${m.words}.` : forbidden ? `Interdit ${setBy(state)} : ${name} n’a pas de réseau quand cet ordinateur est ${m.words}.` : `${name} n’a pas de réseau quand cet ordinateur est ${m.words}.`} htmlFor={`${id}-medium-${m.wifi ? 'wifi' : 'wired'}`} whole>
+          <IsletForbidLock state={state} id={id} rule={m.rule} what={m.what} busy={busy} run={run}/>
+          <Switch id={`${id}-medium-${m.wifi ? 'wifi' : 'wired'}`} aria-label={`${m.title} pour ${name}`} checked={allowed} disabled={busy || !on || forbidden || !vpn.canAssign || !vpn.mediaChoice && allowed}
+            onCheckedChange={next => void run(() => api().SetEnvironmentMedium(id, m.wifi, next))}/>
+        </SettingsRow>;
+    })}</SettingsGroup>
+    {!vpn.mediaChoice && <p className="px-1 text-sm text-muted-foreground">Cet ordinateur ne peut pas dire s’il est en Wi-Fi ou par câble : {name} n’a pas de réseau tant que l’un des deux lui est retiré.</p>}
+  </section>;
+}
+
+// Whether the environment reaches the devices of the local network, its
+// printers and storage, or the Internet only, outside its connections; the
+// agent decides and keeps it (ARCHITECTURE.md 9). An environment that goes
+// nowhere outside its connections has no direct access to need it.
+function LocalNetwork({id, name, on, state, busy, run}: {id: string; name: string; on: boolean; state: State; busy: boolean; run: Run}) {
+  const vpn = state.vpn;
+  if (!vpn?.available || !on || vpn.tunnelsOnly?.includes(id)) return null;
+  const forbidden = isletForbidden(state, id, 'localNetwork');
+  const local = (vpn.localNetwork?.includes(id) ?? false) && !forbidden;
+  return <SettingsRow icon={<Printer/>} title="Appareils du réseau local" description={local ? `${name} peut joindre l’imprimante, le stockage et les autres appareils du réseau de cet ordinateur.` : forbidden ? `Interdit ${setBy(state)} : ${name} n’accède qu’à Internet.` : `${name} n’accède qu’à Internet, pas aux appareils du réseau de cet ordinateur.`} htmlFor={`${id}-local-network`} whole>
+          <IsletForbidLock state={state} id={id} rule="localNetwork" what="les appareils du réseau local" busy={busy} run={run}/>
+          <Switch id={`${id}-local-network`} aria-label={`Réseau local pour ${name}`} checked={local} disabled={busy || !vpn.canAssign || forbidden} onCheckedChange={next => void run(() => api().SetLocalNetwork(id, next))}/>
+        </SettingsRow>;
+}
+
+// The buses the environment may receive devices from, within the policy:
+// closed, its devices come back to the host and its bar hides the bus. The
+// kinds of devices and the lists are in the advanced settings
+// (DeviceSettings).
+function PeripheralsCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  const given = state.environmentPeripherals[id] ?? {usb: true, bluetooth: true};
+  // Forbidden to this islet by the policy: off for everyone.
+  const no = {usb: isletForbidden(state, id, 'usb'), bluetooth: isletForbidden(state, id, 'bluetooth'), camera: isletForbidden(state, id, 'camera')};
+  const allowed = {usb: given.usb && !no.usb, bluetooth: given.bluetooth && !no.bluetooth};
+  const camera = cameraAllowed(state.environmentRules[id]) && !no.camera;
+  const on = allowed.usb || allowed.bluetooth || camera;
+  const set = (usb: boolean, bluetooth: boolean) => void run(() => api().SetEnvironmentPeripherals(id, usb && !no.usb, bluetooth && !no.bluetooth));
+  // Its switch beside the title closes the camera, USB and Bluetooth, or
+  // opens them all again; the camera first when closing, so that a change
+  // left half done never leaves more open.
+  const setAll = (next: boolean) => void run(async () => {
+    if (!next) await api().SetEnvironmentRules(id, cameraRules(state.environmentRules[id], false));
+    await api().SetEnvironmentPeripherals(id, next && !no.usb, next && !no.bluetooth);
+    if (next && !no.camera) await api().SetEnvironmentRules(id, cameraRules(state.environmentRules[id], true));
+  });
+  return <SettingsSection icon={<Cable aria-hidden="true"/>} title="Périphériques"
+    action={<div className="flex items-center gap-2">
+      <IsletForbidLock state={state} id={id} rule={['camera', 'usb', 'bluetooth']} what="tous les périphériques" busy={busy} run={run}/>
+      <Switch id={`peripherals-${id}`} aria-label={`Périphériques pour ${name}`} checked={on} disabled={busy || no.usb && no.bluetooth && no.camera} onCheckedChange={setAll}/>
+    </div>}>
+    {!on && <SettingsRow description={no.usb && no.bluetooth && no.camera ? `Périphériques interdits pour ${name} ${setBy(state)}.` : `${name} ne reçoit aucun périphérique.`}/>}
+    {/* What the policy forbids stays in reach of the administrator, unless
+        its lock forbids everything, as the network: nothing else below. */}
+    {(on || settingRules(state) && (no.usb || no.bluetooth || no.camera)) && !(no.usb && no.bluetooth && no.camera) && <>
+      <CameraPermission id={id} state={state} busy={busy} run={run} forbidden={no.camera}
+        lock={<IsletForbidLock state={state} id={id} rule="camera" what="la caméra" busy={busy} run={run}/>}/>
+      <SettingsRow icon={<Usb/>} title="USB" description={no.usb ? `Interdit ${setBy(state)}.` : 'Clés, disques, lecteurs de carte à puce, imprimantes…'} htmlFor={`${id}-usb`} whole>
+          <IsletForbidLock state={state} id={id} rule="usb" what="l’USB" busy={busy} run={run}/>
+          <Switch id={`${id}-usb`} aria-label={`USB pour ${name}`} checked={allowed.usb} disabled={busy || no.usb} onCheckedChange={usb => set(usb, allowed.bluetooth)}/>
+        </SettingsRow>
+      <SettingsRow icon={<Bluetooth/>} title="Bluetooth" description={no.bluetooth ? `Interdit ${setBy(state)}.` : 'Casques, enceintes…'} htmlFor={`${id}-bluetooth`} whole>
+          <IsletForbidLock state={state} id={id} rule="bluetooth" what="le Bluetooth" busy={busy} run={run}/>
+          <Switch id={`${id}-bluetooth`} aria-label={`Bluetooth pour ${name}`} checked={allowed.bluetooth} disabled={busy || no.bluetooth} onCheckedChange={bluetooth => set(allowed.usb, bluetooth)}/>
+        </SettingsRow>
+    </>}
+  </SettingsSection>;
+}
+
+// Which devices the environment accepts, within those of the station: by
+// kind, on the buses it receives, and the devices always or never accepted.
+function DeviceSettings({id, state, busy, run, openDeviceRules}: {id: string; state: State; busy: boolean; run: Run; openDeviceRules(): void}) {
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  const allowed = state.environmentPeripherals[id] ?? {usb: true, bluetooth: true};
+  // A part the policy imposes shows as it gives it, greyed, as in the page
+  // Périphériques; osixia-atoll-agent keeps the rest of the rules within it.
+  const p = state.isletPolicies?.[id]?.devices ?? {};
+  const mine = rulesOf(state.environmentRules[id]);
+  const offOf = (bus: string, imposed?: string[]) => imposed ? [...imposed, ...mine.off.filter(k => k === 'usb/camera' && bus === 'usb')] : mine.off.filter(k => k.startsWith(`${bus}/`));
+  const rules: DeviceRules = {off: [...offOf('usb', p.usbKindsOff), ...offOf('bluetooth', p.bluetoothKindsOff)], allow: p.allowed ?? mine.allow, deny: p.denied ?? mine.deny};
+  const closed = rulesOf(state.stationRules).off;
+  const change = (next: DeviceRules) => void run(() => api().SetEnvironmentRules(id, next));
+  const lock = (setting: 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices', what: string) => <IsletFixLock state={state} id={id} setting={setting} what={what} busy={busy} run={run}/>;
+  return <div className="grid gap-4">
+    <div className="grid gap-1">
+      <Label>Périphériques acceptés</Label>
+      <p className="text-sm text-muted-foreground">Ces choix s’appliquent uniquement à {name}, en plus des réglages généraux « Périphériques ». Un périphérique interdit dans les réglages généraux reste interdit ici.</p>
+      <Button variant="link" size="sm" className="h-auto justify-self-start p-0" onClick={openDeviceRules}>Réglages généraux des périphériques<ChevronRight/></Button>
+    </div>
+    {(allowed.usb || allowed.bluetooth) && <div className="grid gap-6 sm:grid-cols-2">
+      {allowed.usb && <div className="grid content-start gap-3">
+        <div className="flex min-h-8 items-center gap-1"><p className="text-sm text-muted-foreground">USB</p>{lock('usbKinds', 'les types de périphériques USB')}</div>
+        <KindChecks bus="usb" kinds={state.hardenedKinds} rules={rules} closed={closed} locked={!!p.usbKindsOff} busy={busy} change={change}/>
+      </div>}
+      {allowed.bluetooth && <div className="grid content-start gap-3">
+        <div className="flex min-h-8 items-center gap-1"><p className="text-sm text-muted-foreground">Bluetooth</p>{lock('bluetoothKinds', 'les types de périphériques Bluetooth')}</div>
+        <KindChecks bus="bluetooth" kinds={state.hardenedKinds.filter(k => k !== 'bluetooth/phone' && k !== 'bluetooth/computer')} rules={rules} closed={closed} locked={!!p.bluetoothKindsOff} busy={busy} change={change}/>
+      </div>}
+    </div>}
+    <DeviceLists rules={rules} devices={state.devices} busy={busy} change={change}
+      locks={{allow: lock('allowedDevices', 'cette liste'), deny: lock('deniedDevices', 'cette liste')}} locked={{allow: !!p.allowed, deny: !!p.denied}}/>
+  </div>;
+}
+
+// The colour of the environment, in its bars, its waves and its page.
+function ColorCard({id, state, busy, run, className}: {id: string; state: State; busy: boolean; run: Run; className?: string}) {
+  const environment = state.environments.find(e => e.id === id);
+  const name = environment?.name ?? id;
+  const color = environment?.color ?? '';
+  const set = (next: string) => void run(() => api().SetEnvironmentColor(id, next));
+  const locked = !!state.appearanceImposed?.colors.includes(id);
+  const off = busy || locked;
+  return <SettingsSection className={className} icon={<Palette/>} title="Couleur"
+    action={<IsletFixLock state={state} id={id} setting="color" what="sa couleur" busy={busy} run={run}/>} description={locked ? `La couleur de ${name}, fixée ${setBy(state)}.` : `La couleur de ${name} dans ses barres et dans cette page.`}>
+    {/* One colour among a few: arrows go from one to the next; choosing
+        the current one again keeps it. */}
+    <SettingsRow>
+      <ToggleGroup type="single" spacing={2} className="flex-wrap py-1" aria-label="Couleur" value={color} disabled={off} onValueChange={c => c && set(c)}>
+        {palette.map(c => <ToggleGroupItem key={c} value={c} aria-label={`Couleur ${c}`} className="h-7 w-7 min-w-7 rounded-full border-2 border-transparent px-0 disabled:opacity-50 data-[state=on]:border-foreground"
+          style={{backgroundColor: c}}/>)}
+      </ToggleGroup>
+    </SettingsRow>
+    <SettingsRow title="Autre couleur" htmlFor={`${id}-color`}>
+      <Input id={`${id}-color`} type="color" className="h-8 w-14 p-1" value={color || '#000000'} disabled={off}
+        onChange={event => set(event.target.value)}/>
+      <Button variant="outline" size="sm" disabled={off} onClick={() => set('')}><RotateCcw/>Couleur d’origine</Button>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
+// Screen settings: whether several screens are allowed, off and
+// locked for an environment whose VM has a single screen; whether it keeps
+// running once no screen shows it (ARCHITECTURE.md 10.2); and the primary
+// screen, which carries the bar with every icon and screen 1 of the
+// environment. Where it shows is said by its state; its screens are chosen as
+// it opens, from the home page or from the bar of a screen.
+function ScreenSettings({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  const max = state.environmentMaxScreens[id] ?? 0;
+  // Forbidden by the policy, beside what its VM allows.
+  const forbidden = isletForbidden(state, id, 'multiScreen');
+  const backgroundImposed = isletImposed(state, id, 'background');
+  const multi = max !== 1 && !forbidden && (state.environmentMultiScreen[id] ?? true);
+  const chosen = state.environmentScreens[id] ?? [];
+  const primary = chosen[0] ?? '';
+  // The other screens are kept from left to right after the primary one.
+  const setPrimary = (next: string) => void run(() => api().SetEnvironmentScreens(id,
+    [next, ...state.screens.map(s => s.output).filter(o => o !== next && chosen.includes(o))]));
+  const place = (s: ScreenMark) => screenName(state, s).replace(/^l’é/, 'É');
+  return <SettingsSection icon={<Monitor/>} title="Écrans">
+    <SettingsRow title="Autoriser plusieurs écrans" htmlFor={`${id}-multi`} whole description={max === 1 ? `${name} ne peut s’afficher que sur un seul écran.` : forbidden ? `Interdit ${setBy(state)}.` : undefined}>
+      <IsletForbidLock state={state} id={id} rule="multiScreen" what="plusieurs écrans" busy={busy} run={run}/>
+      <Switch id={`${id}-multi`} checked={multi} disabled={busy || max === 1 || forbidden} onCheckedChange={on => void run(() => api().SetEnvironmentMultiScreen(id, on))}/>
+    </SettingsRow>
+    <SettingsRow title="Continuer quand il n’est plus affiché" htmlFor={`${id}-background`} whole
+      description={backgroundImposed ? `Fixé ${setBy(state)}.` : `Pour un long calcul ou un traitement. Sinon, ${name} se met en pause quand un autre îlot prend sa place.`}>
+      <IsletFixLock state={state} id={id} setting="background" what="ce choix" busy={busy} run={run}/>
+      <Switch id={`${id}-background`} checked={!!state.environmentBackground[id]} disabled={busy || backgroundImposed} onCheckedChange={on => void run(() => api().SetEnvironmentBackground(id, on))}/>
+    </SettingsRow>
+    {multi && chosen.length > 1 && <SettingsRow htmlFor={`${id}-primary`} title={<span className="flex items-center gap-1.5"><Star className="size-4 fill-current"/>Écran principal</span>}
+      description="Celui qui porte la barre avec toutes les icônes.">
+      <Select value={primary} disabled={busy} onValueChange={setPrimary}>
+        <SelectTrigger id={`${id}-primary`} className="w-48"><SelectValue/></SelectTrigger>
+        <SelectContent>{state.screens.filter(s => chosen.includes(s.output)).map(s => <SelectItem key={s.output} value={s.output}>{place(s)}</SelectItem>)}</SelectContent>
+      </Select>
+    </SettingsRow>}
+  </SettingsSection>;
+}
+
+// Beside the title of the page: the actions of its home card, « Ouvrir »,
+// or « Mettre en pause » when it shows, and its menu (EnvironmentTile); an
+// imported islet can also be reset or removed from its menu, through the
+// same questions as before, administrator code included.
+export function EnvironmentActions({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
+  const e = state.environments.find(e => e.id === id) ?? state.environments[0];
+  const opener = useOpenEnvironment(e, state, run);
+  // While an operation holds it, its own or one of another group, the
+  // controls wait for it, which the state says.
+  const locked = busy || !!holding(state, id);
+  const reset = useResetIslet({environment: e, state, busy: locked, run});
+  const remove = useRemoveIslet({environment: e, state, busy: locked});
+  const copy = useCopyIslet({environment: e, state, busy: locked, run});
+  if (!e || e.id !== id) return null;
+  const available = e.state !== 'absent';
+  return <div className="ml-auto flex flex-wrap items-center gap-2 [--environment:currentColor]" style={accent(e.color)}>
+    {available && (e.shown
+      ? <BackgroundEnvironmentButton environment={e} busy={locked || opener.opening} run={run} label className="border-primary dark:border-primary"/>
+      : <OpenButton opener={{...opener, dialog: undefined}} environment={e} state={state} busy={locked} otherScreens={false} label="Ouvrir"/>)}
+    {(available || e.imported) && <EnvironmentMenu environment={e} state={state} busy={locked || opener.opening} run={run} openEverywhere={opener.openEverywhere} pauseItem={false} settings={false}>
+      {e.imageName && !state.isletChangesRefused && <DropdownMenuItem disabled={locked} onSelect={() => void run(async () => { await api().AddInstance(e.id); })}><CopyPlus/>Ajouter un autre îlot {e.imageName}</DropdownMenuItem>}
+      {e.imageName && !state.isletChangesRefused && !state.copyRefused?.includes(e.id) && <DropdownMenuItem disabled={copy.disabled} onSelect={copy.request}><Copy/>Faire une copie de {e.name}</DropdownMenuItem>}
+      {e.imported && e.backupable && <DropdownMenuItem variant="destructive" disabled={reset.disabled} onSelect={reset.request}><RotateCcw/>Réinitialiser…</DropdownMenuItem>}
+      {e.imported && !state.isletChangesRefused && !state.requiredHere?.includes(e.id) && <DropdownMenuItem variant="destructive" disabled={remove.disabled} onSelect={remove.request}><Trash2/>Retirer cet îlot…</DropdownMenuItem>}
+    </EnvironmentMenu>}
+    {opener.dialog}
+    {reset.dialog}
+    {remove.dialog}
+    {copy.dialog}
+  </div>;
+}
+
+// The shared backup workflow, directly on the islet's page.
+function BackupsCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e?.backupable || e.state === 'absent') return null;
+  return <SettingsSection bare icon={<History/>} title="Sauvegardes" description="Gardez un état qui fonctionne pour pouvoir le retrouver plus tard.">
+    <BackupsPanel state={state} busy={busy} run={run} environment={id}/>
+  </SettingsSection>;
+}
+
+// Automatic saving on close, at most daily; policy restrictions stay in force.
+function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e?.backupable || e.state === 'absent') return null;
+  const automatic = state.environmentBackups?.[id] ?? {enabled: true, keep: 5};
+  // Each option imposed on its own, a lock beside each.
+  const imposed = state.backupsImposed?.[id] ?? {enabled: false, keep: false};
+  const set = (enabled: boolean, keep: number) => void run(() => api().SetEnvironmentBackups(id, enabled, keep));
+  return <SettingsSection icon={<ClockArrowDown aria-hidden="true"/>} title="Sauvegardes automatiques">
+    <SettingsRow title="Sauvegarder en fermant" htmlFor={`${id}-automatic-backups`} whole
+      description={`Au plus une fois par jour${imposed.enabled ? ` · fixé ${setBy(state)}` : ''}.`}>
+      <IsletFixLock state={state} id={id} setting="backups" what="la sauvegarde en fermant" busy={busy} run={run}/>
+      <Switch id={`${id}-automatic-backups`} checked={automatic.enabled} disabled={busy || imposed.enabled} onCheckedChange={on => set(on, automatic.keep)}/>
+    </SettingsRow>
+    {automatic.enabled && <SettingsRow title="Sauvegardes automatiques gardées" htmlFor={`${id}-automatic-keep`}
+      description={imposed.keep ? `Fixé ${setBy(state)}.` : undefined}>
+      <IsletFixLock state={state} id={id} setting="backupsKept" what="le nombre de sauvegardes gardées" busy={busy} run={run}/>
+      <Select value={String(automatic.keep)} disabled={busy || imposed.keep} onValueChange={keep => set(true, Number(keep))}>
+        <SelectTrigger id={`${id}-automatic-keep`} className="w-40"><SelectValue/></SelectTrigger>
+        <SelectContent>{[...new Set([3, 5, 7, 10, automatic.keep])].sort((a, b) => a - b).map(n => <SelectItem key={n} value={String(n)}>Les {n} dernières</SelectItem>)}</SelectContent>
+      </Select>
+    </SettingsRow>}
+  </SettingsSection>;
+}
+
+// What the policy says of the new versions of the islet once worked in
+// (ARCHITECTURE.md 12.9, « Îlot utilisé »): in the administrator mode
+// only, for an islet the policy can name; the person sees its effect on
+// the page Mises à jour.
+function RenewalCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const policy = state.isletPolicies?.[id];
+  const e = state.environments.find(e => e.id === id);
+  if (!settingRules(state) || !policy?.nameable || !e || e.state === 'absent') return null;
+  const renewal = policy.renewal ?? {imposed: false, backup: '' as const, days: 0};
+  const set = (imposed: boolean, backup: string, days: number) => void run(() => api().SetIsletRenewal(id, imposed, backup, days));
+  return <SettingsSection icon={<RefreshCw aria-hidden="true"/>} title="Nouvelles versions" description="Quand on a travaillé dans cet îlot, sa mise à jour le remet à neuf.">
+    <SettingsRow title="Remettre à neuf à chaque nouvelle version" htmlFor={`${id}-renew`} whole
+      description="À sa fermeture, après un avertissement sur la page Mises à jour. Sinon, chacun choisit quand.">
+      <Switch id={`${id}-renew`} checked={renewal.imposed} disabled={busy} onCheckedChange={on => set(on, renewal.backup, renewal.days)}/>
+    </SettingsRow>
+    <SettingsRow title="Sauvegarde avant" htmlFor={`${id}-renew-backup`}>
+      <Select value={renewal.backup || 'choice'} disabled={busy} onValueChange={v => set(renewal.imposed, v === 'choice' ? '' : v, renewal.days)}>
+        <SelectTrigger id={`${id}-renew-backup`} className="w-48"><SelectValue/></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="choice">Au choix de chacun</SelectItem>
+          <SelectItem value="yes">Toujours</SelectItem>
+          <SelectItem value="no">Jamais</SelectItem>
+        </SelectContent>
+      </Select>
+    </SettingsRow>
+    <SettingsRow title="Garder l’ancienne version" htmlFor={`${id}-renew-days`}>
+      <Select value={String(renewal.days)} disabled={busy} onValueChange={v => set(renewal.imposed, renewal.backup, Number(v))}>
+        <SelectTrigger id={`${id}-renew-days`} className="w-48"><SelectValue/></SelectTrigger>
+        <SelectContent>{[...new Set([0, 7, 14, 30, 60, 90, renewal.days])].sort((a, b) => a - b).map(d =>
+          <SelectItem key={d} value={String(d)}>{d === 0 ? 'Sans limite' : d === 1 ? '1 jour' : `${d} jours`}</SelectItem>)}</SelectContent>
+      </Select>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
+// Under the title of the page: its state.
+export function EnvironmentStatusText({id, state}: {id: string; state: State}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e) return null;
+  // The same sentence as on its home card.
+  return <div className="text-sm text-muted-foreground" role="status"><IsletWhere state={state} environment={e}/></div>;
+}
+
+// Measurements are mounted only on the resources page.
+export function EnvironmentResourcesPage({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e || e.state === 'absent') return null;
+  // Side by side: what it receives, what it uses of it.
+  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2" style={accent(e.color)}>
+    <SettingsSection bare icon={<Cpu/>} title="Attribuées" description={`La mémoire et les processeurs que ${e.name} reçoit de cet ordinateur. S’applique au prochain démarrage de ${e.name}.`}>
+      <IsletAllotmentSettings id={id} state={state} busy={busy} run={run}/>
+      <IsletVirtualization id={id} state={state} busy={busy} run={run}/>
+    </SettingsSection>
+    <SettingsSection bare icon={<ChartColumn/>} title="Statistiques">
+      <EnvironmentResources environment={e} visible={state.visible}/>
+    </SettingsSection>
+  </div>;
+}
+
+// Whether the islet may start its own VMs, for WSL or Hyper-V, at the risk
+// of reaching further into the computer (ARCHITECTURE.md 8.5, 11.1): the
+// choice of the person unless the policy imposes it; at its next start.
+function IsletVirtualization({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  const imposed = isletImposed(state, id, 'virtualization');
+  const emulated = !!state.isletPolicies?.[id]?.emulated;
+  return <SettingsGroup className="mt-2">
+    <SettingsRow title="Virtualisation dans l’îlot" htmlFor={`${id}-virtualization`} whole
+      description={emulated ? "Indisponible en mode de dépannage." : imposed ? `Fixé ${setBy(state)}.` : `Pour WSL, Hyper-V ou des machines virtuelles dans ${name}. Moins sûr : ${name} atteint davantage cet ordinateur. S’applique à son prochain démarrage.`}>
+      {!emulated && <IsletFixLock state={state} id={id} setting="virtualization" what="ce choix" busy={busy} run={run}/>}
+      <Switch id={`${id}-virtualization`} checked={!!state.environmentVirtualization?.[id]} disabled={busy || imposed || emulated} onCheckedChange={on => void run(() => api().SetEnvironmentVirtualization(id, on))}/>
+    </SettingsRow>
+  </SettingsGroup>;
+}
+
+// The advanced settings, folded: accepted devices.
+function IsletAdvanced({id, state, busy, run, openDeviceRules}: {id: string; state: State; busy: boolean; run: Run; openDeviceRules(): void}) {
+  return <AdvancedSection className="lg:col-span-2">
+    <div className="border-t px-4 py-4"><DeviceSettings id={id} state={state} busy={busy} run={run} openDeviceRules={openDeviceRules}/></div>
+  </AdvancedSection>;
+}
+
+// Under the title of its page, below what it holds of the computer and in
+// the same way: what the islet may use of it, at a glance; its settings,
+// where it changes, on their own page.
+export function EnvironmentUses({id, state}: {id: string; state: State}) {
+  // Its ticks in its colour, as its page.
+  const color = state.environments.find(e => e.id === id)?.color;
+  const sound = state.environmentAudio[id] ?? {output: true, input: true};
+  const peripherals = state.environmentPeripherals[id] ?? {usb: true, bluetooth: true};
+  // Several screens: its VM may have one only.
+  const max = state.environmentMaxScreens[id] ?? 0;
+  const several = max !== 1 && (state.environmentMultiScreen[id] ?? true);
+  // In the order of its settings page: network, devices, then what it shares
+  // with the other islets, then sound and screens.
+  const uses: [LucideIcon, string, boolean, string?][] = [
+    [Network, 'Réseau', state.environmentNetwork[id] ?? true],
+    [Camera, 'Caméra', cameraAllowed(state.environmentRules[id])],
+    [Usb, 'USB', peripherals.usb],
+    [Bluetooth, 'Bluetooth', peripherals.bluetooth],
+  ];
+  // What it shares with the other islets, where this computer allows it:
+  // tinted while one way is open, how to use it in its tooltip.
+  const files = state.fileSending, text = state.clipboardSending;
+  if (state.environments.length > 1 && files.available && files.enabled) {
+    const send = !files.noSend.includes(id), receive = !files.noReceive.includes(id);
+    uses.push([FileUp, 'Partage de fichiers', send || receive, [send && 'Envoyer : clic droit sur un fichier, puis « Envoyer vers… ».', receive && 'Reçus dans Téléchargements › Osixia Atoll.'].filter(Boolean).join(' ') || 'Ni envoi ni réception de fichiers.']);
+  }
+  if (state.environments.length > 1 && text.available && text.enabled) {
+    const send = !text.noSend.includes(id), receive = !text.noReceive.includes(id);
+    uses.push([ClipboardCopy, 'Copier-coller', send || receive, [send && 'Envoyer : depuis la barre, après une copie.', receive && 'Reçu : à coller avec Ctrl+V.'].filter(Boolean).join(' ') || 'Ni envoi ni réception de texte.']);
+  }
+  uses.push([Volume2, 'Haut-parleurs ou casque', sound.output], [Mic, 'Micro', sound.input], [Monitor, 'Plusieurs écrans', several]);
+  // A pill each: lightly tinted in its colour, its icon too, for what it
+  // may use; grey for what it may not.
+  return <ul className="flex min-w-0 flex-1 flex-wrap gap-2 text-sm" aria-label="Ce qu’il peut utiliser">
+    {uses.map(([Icon, label, on, hint]) => <Hint key={label} label={hint}><li tabIndex={hint ? 0 : undefined} className={cn('flex items-center gap-1.5 rounded-full border px-3 py-1', on ? 'border-transparent' : 'text-muted-foreground')}
+      style={on ? {backgroundColor: color ? `${color}1f` : 'color-mix(in oklab, var(--primary) 12%, transparent)'} : undefined}>
+      <Icon className="size-4" style={on && color ? {color} : undefined} aria-hidden="true"/>
+      <span>{label}</span>
+      <span className="sr-only">{on ? ' : oui' : ' : non'}</span>
+    </li></Hint>)}
+  </ul>;
+}
+
+// The page of an islet, for everyone: going back in time and its colour;
+// what it may use and share is said under its title, and its settings
+// change it on their own page
+// (EnvironmentSettingsPage).
+export function EnvironmentPage({id, state, busy, run, navigate}: {id: string; state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
+  const [backupRevision, setBackupRevision] = useState(0);
+  const e = state.environments.find(e => e.id === id);
+  const color = e?.color;
+  const update = state.guestUpdates?.[id];
+  // Its backups on the left, its automatic backups and its colour on the
+  // right; what needs an answer above them. Reset and removal are in the
+  // menu beside its title (EnvironmentActions).
+  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2" style={accent(color)}>
+    {update && <SettingsGroup className="lg:col-span-2"><SettingsRow icon={update.busy ? <Spinner/> : <RefreshCw/>} title={update.message}>
+      {update.retry && <Button size="sm" disabled={busy || update.busy} onClick={() => void run(() => api().RetryGuestUpdate(id))}>Réessayer</Button>}
+    </SettingsRow></SettingsGroup>}
+    {/* Its last opening failed: going back, as on its home card. */}
+    {e && <div className="empty:hidden lg:col-span-2"><OpenFailedNotice state={state} environment={e} busy={busy} run={run}/></div>}
+    <div className="empty:hidden"><BackupsCard key={`${id}-${backupRevision}`} id={id} state={state} busy={busy} run={run}/></div>
+    <div className="grid gap-8">
+      <AutomaticBackupsCard id={id} state={state} busy={busy} run={run}/>
+      <RenewalCard id={id} state={state} busy={busy} run={run}/>
+      <ColorCard id={id} state={state} busy={busy} run={run}/>
+    </div>
+    {e?.state === 'running' && <GuestServiceText version={state.guestServices?.[id]}/>}
+    <IsletAdministration id={id} state={state} busy={busy} run={run}/>
+  </div>;
+}
+
+// In the administrator mode, at the bottom of the page of an islet the
+// policy can name: what has no switch of its own (ARCHITECTURE.md 8).
+function IsletAdministration({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e || !settingRules(state) || !state.isletPolicies?.[id]?.nameable) return null;
+  const copies = !isletForbidden(state, id, 'copies');
+  return <SettingsSection icon={<UserCog/>} title="Administration" className="lg:col-span-2">
+    {e.imageName && <SettingsRow title="Autoriser les copies" htmlFor={`${id}-copies`} whole description={`Sinon, « Faire une copie de ${e.name} » disparaît de son menu.`}>
+      <Switch id={`${id}-copies`} checked={copies} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'copies', allowed))}/>
+    </SettingsRow>}
+    <SettingsRow title="Icône" description={`Celle de ${e.name} à l’accueil et dans ses barres.`}>
+      <IsletFixLock state={state} id={id} setting="icon" what="son icône" busy={busy} run={run}/>
+    </SettingsRow>
+    <IsletCloseTime id={id} name={e.name} state={state} busy={busy} run={run}/>
+  </SettingsSection>;
+}
+
+// The time the islet is given to close by itself, the same wherever it
+// closes (ARCHITECTURE.md 11.1.2): that of the policy, else the default of
+// its system, 0 here.
+function IsletCloseTime({id, name, state, busy, run}: {id: string; name: string; state: State; busy: boolean; run: Run}) {
+  const close = state.isletPolicies?.[id]?.close ?? {seconds: 0, default: 30};
+  const choices = [...new Set([10, 30, 60, 120, 300, 600, 900, close.seconds])].filter(s => s > 0 && (s !== close.default || s === close.seconds)).sort((a, b) => a - b);
+  return <SettingsRow title="Temps pour se fermer" htmlFor={`${id}-close`}
+    description={`Laissé à ${name} avant de proposer de forcer sa fermeture ou, si personne n’est là, de l’arrêter.`}>
+    <Select value={String(close.seconds)} disabled={busy} onValueChange={v => void run(() => api().SetIsletCloseTime(id, Number(v)))}>
+      <SelectTrigger id={`${id}-close`} className="w-56"><SelectValue/></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="0">Par défaut ({seconds(close.default)})</SelectItem>
+        {choices.map(s => <SelectItem key={s} value={String(s)}>{seconds(s)}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  </SettingsRow>;
+}
+
+// A time of a few seconds or minutes, in words.
+function seconds(s: number): string {
+  const m = Math.floor(s / 60), rest = s % 60;
+  const minutes = m === 1 ? '1 minute' : `${m} minutes`;
+  if (!m) return `${s} secondes`;
+  return rest ? `${minutes} ${rest}` : minutes;
+}
+
+// Whether the Osixia Atoll service runs inside, and its version recognised
+// by osixia-atoll-agent from its fingerprint: told by this computer, not the islet.
+function GuestServiceText({version}: {version?: string}) {
+  const text = version === undefined ? 'Service Osixia Atoll absent ou pas encore démarré'
+    : version ? `Service Osixia Atoll en marche, version ${version}` : 'Service Osixia Atoll en marche';
+  return <p className="px-1 text-sm text-muted-foreground lg:col-span-2" role="status">{text}</p>;
+}
+
+// The settings of an islet, a page of their own: what it may use of the
+// computer, its screens, and the choices few people need.
+export function EnvironmentSettingsPage({id, state, busy, run, openDeviceRules}: {id: string; state: State; busy: boolean; run: Run; openDeviceRules(): void}) {
+  const color = state.environments.find(e => e.id === id)?.color;
+  // Two columns of one grid, by what matters most to the person: network,
+  // devices, sharing with the other islets, then sound and screens; each
+  // row as tall as its taller section, the large ones side by side, so that
+  // the titles of a row stay level.
+  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2" style={accent(color)}>
+    <NetworkCard id={id} state={state} busy={busy} run={run}/>
+    <PeripheralsCard id={id} state={state} busy={busy} run={run}/>
+    <IsletShareCard id={id} state={state} busy={busy} run={run}/>
+    <SoundCard id={id} state={state} busy={busy} run={run}/>
+    <ScreenSettings id={id} state={state} busy={busy} run={run}/>
+    <IsletAdvanced id={id} state={state} busy={busy} run={run} openDeviceRules={openDeviceRules}/>
+  </div>;
+}

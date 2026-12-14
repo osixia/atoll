@@ -1,0 +1,533 @@
+package system
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// OS is the OSTree name of the system (its stateroot).
+const OS = "osixia-atoll"
+
+// Ref is the branch the CI publishes.
+const Ref = "osixia-atoll/" + Suite + "/x86_64"
+
+// Packages of Debian every system has, before Atoll's (its meta-package
+// will bring the rest).
+var basePackages = []string{
+	"systemd", "systemd-sysv", "udev", "dbus", "linux-image-amd64", "dracut",
+	"composefs", "systemd-boot", "systemd-boot-efi", "e2fsprogs", "kmod",
+	"fsverity",
+	// systemd-veritysetup, for the installation's initramfs (iso.go) and
+	// cryptsetup for the installer and the vaults.
+	"systemd-cryptsetup",
+	// What systemd loads to open root and data by the TPM (ARCHITECTURE.md
+	// 6.0.1), in the system and its initramfs (tpmLibraries).
+	"libtss2-esys-3.0.2-0t64", "libtss2-rc0t64", "libtss2-mu-4.0.1-0t64", "libtss2-tctildr0t64", "libtss2-tcti-device0t64",
+	// The installer (osixia-atoll-install): partitions and their file
+	// systems, the EFI partition.
+	"systemd-repart", "dosfstools",
+	// The sessions of the start window and of a person, system services
+	// opened by PAM (ARCHITECTURE.md 6.0.1): pam_systemd, for logind to know
+	// them as any session.
+	"libpam-systemd",
+	// The accounts of the persons and the identities of the islets, userdb
+	// records of osixia-atoll-agent in /run/userdb (ARCHITECTURE.md 2.1):
+	// its postinst adds systemd to the passwd and group lines of
+	// nsswitch.conf.
+	"libnss-systemd",
+}
+
+// BuildOptions describe one version of the system.
+type BuildOptions struct {
+	Version string // IMAGE_VERSION, e.g. 2026.12.0
+	Key     string // ed25519 secret key in OSTree's format (keygen)
+	// SecureBoot is the directory of the Secure Boot keys PK, KEK and db
+	// (keygen, secureboot.go): db signs systemd-boot and the UKIs.
+	SecureBoot string
+	Debs       []string // Atoll's packages, .deb files
+	Packages   []string // more packages of Debian
+	Mirror     string
+	Keyring    string // Debian's archive keyring for the build tree, if the computer's is not recent enough
+	KernelArgs string // added to the UKIs' command line (development only)
+	// Development is a version never published: it keeps the consoles
+	// (noConsoles) and takes KernelArgs (ARCHITECTURE.md 2.1).
+	Development bool
+	Refresh     bool // rebuild the build tree
+	ISO         bool // also make the version's ISO (iso.go)
+	// SignSummary signs the repository's summary. ostree takes the key only
+	// on its command line, where every process of the computer can read it:
+	// only in the build virtual machine, where nothing else runs.
+	SignSummary bool
+}
+
+var versionPattern = regexp.MustCompile(`^[0-9][0-9A-Za-z.~+-]{0,63}$`)
+
+// check refuses a version name out of the pattern, and arguments of the
+// kernel outside development: one of them, systemd.debug_shell, opens a root
+// shell without a password.
+func (o BuildOptions) check() error {
+	if !versionPattern.MatchString(o.Version) {
+		return fmt.Errorf("version %q: digits, letters and . ~ + - only, starting with a digit", o.Version)
+	}
+	if o.KernelArgs != "" && !o.Development {
+		return errors.New("-kernel-args is for a development version only (-development)")
+	}
+	return nil
+}
+
+// noConsoles mask every way to sign in or get a shell on a console but the
+// sessions osixia-atoll-agent opens (ARCHITECTURE.md 2.1): the getty of a
+// serial or virtual machine console, those systemd's generator starts from
+// the kernel's console, and the debug shell.
+func noConsoles() []treeFile {
+	var files []treeFile
+	for _, unit := range []string{"serial-getty@.service", "console-getty.service", "container-getty@.service", "debug-shell.service"} {
+		files = append(files, treeFile{Path: "etc/systemd/system/" + unit, Link: "/dev/null"})
+	}
+	return files
+}
+
+// Build assembles the tree, commits it signed, publishes its delta from
+// the previous version and makes its two UKIs.
+func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
+	if err := o.check(); err != nil {
+		return err
+	}
+	secret, err := os.ReadFile(o.Key)
+	if err != nil {
+		return err
+	}
+	public, err := PublicFromSecret(string(secret))
+	if err != nil {
+		return fmt.Errorf("%s: %w", o.Key, err)
+	}
+	sbKeys, err := LoadSecureBootKeys(o.SecureBoot)
+	if err != nil {
+		return fmt.Errorf("Secure Boot keys: %w", err)
+	}
+	enrollments, err := Enrollments(sbKeys, time.Now())
+	if err != nil {
+		return err
+	}
+	if o.Mirror == "" {
+		o.Mirror = DefaultMirror
+	}
+	if err := EnsureBuilder(ctx, r, w, o.Mirror, o.Keyring, o.Refresh); err != nil {
+		return err
+	}
+	if err := installSigningKey(ctx, r, w, o.SecureBoot); err != nil {
+		return err
+	}
+	defer r.Run(context.WithoutCancel(ctx), "rm", "-f", w.Host(inDBKey), w.Host(inDBCert))
+	if err := makeTree(ctx, r, w, o, public, enrollments); err != nil {
+		return err
+	}
+	kver, err := kernelVersion(w)
+	if err != nil {
+		return err
+	}
+	if err := commit(ctx, r, w, o, string(secret)); err != nil {
+		return err
+	}
+	if err := r.Run(ctx, "mkdir", "-p", w.Host(InOut)); err != nil {
+		return err
+	}
+	for _, slot := range Slots {
+		if err := makeUKI(ctx, r, w, kver, o.Version, slot, o.KernelArgs); err != nil {
+			return err
+		}
+	}
+	if o.ISO {
+		if err := makeISO(ctx, r, w, kver, o.Version, o.KernelArgs); err != nil {
+			return err
+		}
+	}
+	return r.install(ctx, w, filepath.Join(InOut, "system.pub"), []byte(public+"\n"), 0o644)
+}
+
+func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public string, enrollments []Enrollment) error {
+	b := w.Builder()
+	if err := r.RemoveAll(ctx, w.Host(InTree)); err != nil {
+		return err
+	}
+	// mmdebstrap starts as the person who builds, who cannot create it in
+	// the build tree; it takes an existing empty directory.
+	if err := r.Run(ctx, "mkdir", w.Host(InTree)); err != nil {
+		return err
+	}
+	version, err := RebuiltVersion(w)
+	if err != nil {
+		return err
+	}
+	include := append(append([]string{}, basePackages...), o.Packages...)
+	// All the .deb files in one directory: mmdebstrap's file-mirror-automount
+	// hook fails to unmount those of two directories with parents in common.
+	local := append([]string{}, o.Debs...)
+	for _, d := range RebuiltDebs(version) {
+		local = append(local, filepath.Join(w.Host(InOstree), d))
+	}
+	debs, err := stageDebs(w, local)
+	if err != nil {
+		return err
+	}
+	include = append(include, debs...)
+	if err := r.exec(ctx, []string{"mmdebstrap", r.mmdebstrapMode(), "--variant=minbase",
+		"--hook-dir=/usr/share/mmdebstrap/hooks/file-mirror-automount",
+		"--keyring=" + w.Host(InKeyring),
+		"--include=" + strings.Join(include, ","), Suite, w.Host(InTree),
+		"deb " + o.Mirror + " " + Suite + " main"}); err != nil {
+		return err
+	}
+	kver, err := kernelVersion(w)
+	if err != nil {
+		return err
+	}
+	modules := filepath.Join(InTree, "usr/lib/modules", kver)
+	for _, s := range slimSteps(InTree, kver) {
+		if err := r.Chroot(ctx, b, s...); err != nil {
+			return err
+		}
+	}
+	if err := checkModules(w.Host(modules)); err != nil {
+		return err
+	}
+	osRelease, err := os.ReadFile(filepath.Join(w.Host(InTree), "usr/lib/os-release"))
+	if err != nil {
+		return err
+	}
+	// No systemd-firstboot, development included: it asks the language, the
+	// keyboard, the time zone and a password of root on a console nobody
+	// sees, and holds the whole start meanwhile. The installation is to give
+	// the first three; until then, the defaults of Debian.
+	files := append(treeFiles(public, OSRelease(string(osRelease), o.Version)),
+		treeFile{Path: "etc/systemd/system/systemd-firstboot.service", Link: "/dev/null"})
+	files = append(files, enrollmentFiles(enrollments)...)
+	if !o.Development {
+		files = append(files, noConsoles()...)
+	}
+	if err := r.installFiles(ctx, w, InTree, files); err != nil {
+		return err
+	}
+	// The PAM services of /usr/lib/pam.d, which Debian's libpam does not
+	// read (pam.go).
+	pamSteps, err := pamCopySteps(w.Host(InTree))
+	if err != nil {
+		return err
+	}
+	for _, s := range pamSteps {
+		if err := r.Run(ctx, s...); err != nil {
+			return err
+		}
+	}
+	if err := checkPAM(w.Host(InTree)); err != nil {
+		return err
+	}
+	if err := r.Run(ctx, "install", "-m", "644",
+		filepath.Join(w.Host(InTree), "boot", "vmlinuz-"+kver), w.Host(filepath.Join(modules, "vmlinuz"))); err != nil {
+		return err
+	}
+	if err := r.Chroot(ctx, b, signCommand(filepath.Join(InTree, systemdBootEFI), filepath.Join(InTree, systemdBootEFI+".signed"))...); err != nil {
+		return err
+	}
+	drop := "/usr/lib/systemd/system/ostree-prepare-root.service.d/osixia-atoll-reboot.conf"
+	tpm, err := tpmLibraries(w.Host(InTree))
+	if err != nil {
+		return err
+	}
+	// root encrypted, opened by the TPM: systemd-cryptsetup and the
+	// libraries it loads, which dracut does not follow (its tpm2-tss module
+	// wants tpm2-tools).
+	// No code typed before root (ARCHITECTURE.md 6.0.1, « Récupération »):
+	// no password agent, the TPM's refusal said, then the computer off.
+	args := append([]string{"dracut", "--tmpdir", "/tmp", "--force", "--no-hostonly",
+		"--add", "ostree systemd-cryptsetup", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
+		"--include", noCodeDir, "/", "--install", "cat sleep"}, initramfsTrim...)
+	for _, l := range tpm {
+		args = append(args, "--install", l)
+	}
+	args = append(args, "--kver", kver, filepath.Join("/usr/lib/modules", kver, "initramfs.img"))
+	if err := r.Chroot(ctx, w.Host(InTree), args...); err != nil {
+		return err
+	}
+	if o.ISO {
+		if err := makeInstallInitramfs(ctx, r, w, kver); err != nil {
+			return err
+		}
+	}
+	return ostreeLayout(ctx, r, w)
+}
+
+// ostreeLayout turns the Debian tree into an OSTree commit: /etc under
+// /usr, the person's directories under /var, nothing in /boot.
+func ostreeLayout(ctx context.Context, r *Runner, w Work) error {
+	t := w.Host(InTree)
+	steps := [][]string{
+		{"find", t + "/boot", "-mindepth", "1", "-delete"},
+		{"rm", "-f", t + "/etc/resolv.conf"},
+		// As root, mmdebstrap makes device files in /dev, which a commit
+		// cannot hold; the system's /dev is mounted at each start.
+		{"find", t + "/dev", "-mindepth", "1", "-delete"},
+		{"mv", t + "/etc", t + "/usr/etc"},
+		{"find", t + "/var/cache/apt", t + "/var/lib/apt/lists", t + "/var/log", "-mindepth", "1", "!", "-type", "d", "-delete"},
+		{"rm", "-f", t + "/var/cache/debconf/config.dat-old", t + "/var/cache/debconf/templates.dat-old"},
+		{"mv", t + "/root", t + "/var/roothome"},
+		{"ln", "-s", "var/roothome", t + "/root"},
+		{"mkdir", "-p", t + "/sysroot", t + "/efi"},
+		{"ln", "-s", "sysroot/ostree", t + "/ostree"},
+	}
+	for _, d := range []string{"home", "srv", "mnt", "opt"} {
+		steps = append(steps, []string{"rm", "-rf", t + "/" + d}, []string{"mkdir", "-p", t + "/var/" + d},
+			[]string{"ln", "-s", "var/" + d, t + "/" + d})
+	}
+	for _, s := range steps {
+		if err := r.Run(ctx, s...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func commit(ctx context.Context, r *Runner, w Work, o BuildOptions, secret string) error {
+	b := w.Builder()
+	if _, err := os.Stat(filepath.Join(w.Host(InRepo), "config")); err != nil {
+		if err := r.Chroot(ctx, b, "ostree", "init", "--repo="+InRepo, "--mode=archive"); err != nil {
+			return err
+		}
+	}
+	parent, _ := r.Output(ctx, b, "ostree", "rev-parse", "--repo="+InRepo, Ref)
+	key := filepath.Join(InKeys, "system.key")
+	if err := r.install(ctx, w, key, []byte(secret), 0o600); err != nil {
+		return err
+	}
+	defer r.Run(context.WithoutCancel(ctx), "rm", "-f", w.Host(key))
+	if err := r.Chroot(ctx, b, "ostree", "commit", "--repo="+InRepo, "--branch="+Ref,
+		"--tree=dir="+InTree, "--generate-composefs-metadata", "--owner-uid=0", "--owner-gid=0",
+		"--sign-from-file="+key, "--sign-type=ed25519",
+		"--subject=Osixia Atoll "+o.Version, "--add-metadata-string=version="+o.Version); err != nil {
+		return err
+	}
+	if strings.TrimSpace(parent) != "" {
+		if err := r.Chroot(ctx, b, "ostree", "static-delta", "generate", "--repo="+InRepo, "--to="+Ref); err != nil {
+			return err
+		}
+	}
+	args := []string{"ostree", "summary", "--repo=" + InRepo, "--update"}
+	if o.SignSummary {
+		r.Secrets = append(r.Secrets, secret)
+		args = append(args, "--sign-type=ed25519", "--sign="+secret)
+	}
+	return r.Chroot(ctx, b, args...)
+}
+
+// Slots are the two stable boot locations (ARCHITECTURE.md 13.3).
+var Slots = []string{"a", "b"}
+
+// KernelCommandLine is the fixed, signed command line of a slot's UKI:
+// no root=, systemd finds root by its partition type on the disk
+// systemd-boot started from, never on another disk which would carry the
+// same label, and opens it by the TPM when it is encrypted (its UKI being
+// measured); the bare word ostree starts OSTree's services, the slot
+// suffix names /ostree/root.a or root.b (OSTree's aboot convention);
+// an initramfs that fails restarts the computer, without a shell
+// (ARCHITECTURE.md 6.0.1, « Avant la saisie du secret »).
+func KernelCommandLine(slot, extra string) string {
+	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "androidboot.slot_suffix=_" + slot, "quiet"}
+	if extra = strings.TrimSpace(extra); extra != "" {
+		args = append(args, extra)
+	}
+	return strings.Join(args, " ")
+}
+
+// RootLabel is the GPT label of the partition that holds the system.
+const RootLabel = "osixia-atoll-root"
+
+// UKIName is the file of a slot's UKI on the EFI partition; systemd-boot
+// orders them by the IMAGE_VERSION they carry, not by name.
+func UKIName(version, slot string) string {
+	return fmt.Sprintf("osixia-atoll-%s-%s.efi", version, slot)
+}
+
+func makeUKI(ctx context.Context, r *Runner, w Work, kver, version, slot, extra string) error {
+	modules := filepath.Join(InTree, "usr/lib/modules", kver)
+	return r.Chroot(ctx, w.Builder(), "ukify", "build",
+		"--linux="+filepath.Join(modules, "vmlinuz"), "--initrd="+filepath.Join(modules, "initramfs.img"),
+		"--os-release=@"+filepath.Join(InTree, "usr/lib/os-release"),
+		"--cmdline="+KernelCommandLine(slot, extra),
+		// The UKI signed by db; the kernel inside it, which systemd-stub
+		// starts, needs no signature of its own, and systemd-sbsign cannot
+		// tell ukify whether Debian's already has one.
+		"--signtool=systemd-sbsign", "--secureboot-private-key="+inDBKey, "--secureboot-certificate="+inDBCert, "--no-sign-kernel",
+		"--output="+filepath.Join(InOut, UKIName(version, slot)))
+}
+
+func kernelVersion(w Work) (string, error) {
+	entries, err := os.ReadDir(filepath.Join(w.Host(InTree), "usr/lib/modules"))
+	if err != nil {
+		return "", err
+	}
+	var kernels []string
+	for _, e := range entries {
+		if e.IsDir() {
+			kernels = append(kernels, e.Name())
+		}
+	}
+	if len(kernels) != 1 {
+		return "", fmt.Errorf("expected one kernel in the tree, found %v", kernels)
+	}
+	return kernels[0], nil
+}
+
+// stageDebs copies Atoll's packages where the namespace's root and dpkg
+// can read them.
+func stageDebs(w Work, debs []string) ([]string, error) {
+	dir := filepath.Join(w.Dir, "debs")
+	if err := os.RemoveAll(dir); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	var staged []string
+	for _, d := range debs {
+		if !strings.HasSuffix(d, ".deb") {
+			return nil, fmt.Errorf("%s: not a .deb", d)
+		}
+		dst := filepath.Join(dir, filepath.Base(d))
+		if err := copyFile(d, dst, 0o644); err != nil {
+			return nil, err
+		}
+		staged = append(staged, dst)
+	}
+	sort.Strings(staged)
+	return staged, nil
+}
+
+// OSRelease adds the image's name and version to Debian's os-release:
+// systemd-boot orders the UKIs by IMAGE_VERSION.
+func OSRelease(debian, version string) string {
+	var lines []string
+	for _, l := range strings.Split(strings.TrimRight(debian, "\n"), "\n") {
+		if strings.HasPrefix(l, "IMAGE_ID=") || strings.HasPrefix(l, "IMAGE_VERSION=") {
+			continue
+		}
+		lines = append(lines, l)
+	}
+	lines = append(lines, "IMAGE_ID="+OS, "IMAGE_VERSION="+version)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// treeFile is a file, or a symbolic link when Link is set, added to the tree.
+type treeFile struct {
+	Path    string
+	Content string
+	Link    string
+}
+
+// BootTimeout is how long a new version has to be confirmed by Atoll
+// before the computer restarts on the previous one (ARCHITECTURE.md 13.3,
+// of the order of 5 minutes, to be settled).
+const BootTimeout = "5min"
+
+// noCodeDir holds, in the tree, what the system's initramfs gets beside
+// dracut's modules: root and data are opened by the TPM alone, never by a
+// typed code (ARCHITECTURE.md 6.0.1, « Récupération »). The password
+// agents masked, systemd-cryptsetup fails when the TPM refuses root, which
+// shows noCodeMessage on the console, then turns the computer off, before
+// the wait for root ends in a restart. The
+// console's own font (code page 437) has é, è and à, not the typographic
+// apostrophe.
+const (
+	noCodeDir     = "/usr/lib/osixia-atoll/initramfs"
+	noCodeText    = "/usr/lib/osixia-atoll/no-code.txt"
+	noCodeMessage = "\033[2J\033[H\n\n" +
+		"  Osixia Atoll ne peut pas s'ouvrir sur cet ordinateur :\n" +
+		"  son démarrage a changé depuis la dernière fois.\n\n" +
+		"  Pour le réparer, démarrez-le sur la clé d'installation d'Osixia Atoll.\n\n" +
+		"  L'ordinateur va s'éteindre.\n"
+)
+
+func treeFiles(public, osRelease string) []treeFile {
+	return append([]treeFile{
+		{Path: "usr/lib/os-release", Content: osRelease},
+		// mmdebstrap copies the name and the name servers of the computer
+		// that builds: neither belongs in a published system. osixia-atoll-agent
+		// sets the computer's name at each start.
+		{Path: "etc/hostname", Content: OS + "\n"},
+		{Path: "etc/hosts", Content: "127.0.0.1\tlocalhost\n127.0.1.1\t" + OS + "\n::1\tlocalhost ip6-localhost ip6-loopback\n"},
+		{Path: "usr/lib/ostree/prepare-root.conf", Content: "[composefs]\nenabled = signed\nkeypath = /etc/ostree/initramfs-root-binding.key\n"},
+		{Path: "etc/ostree/initramfs-root-binding.key", Content: public + "\n"},
+		// A tree that cannot be mounted restarts the computer instead of
+		// leaving it in the emergency shell, so that the boot counting
+		// brings back the previous version.
+		{Path: "usr/lib/systemd/system/ostree-prepare-root.service.d/osixia-atoll-reboot.conf", Content: "[Unit]\nFailureAction=reboot\n"},
+		// Included in the initramfs alone (noCodeDir).
+		{Path: noCodeDir[1:] + "/etc/systemd/system/systemd-ask-password-console.path", Link: "/dev/null"},
+		{Path: noCodeDir[1:] + "/etc/systemd/system/systemd-ask-password-wall.path", Link: "/dev/null"},
+		// systemd-cryptsetup, the TPM refusing and no agent to ask a code,
+		// fails at once: its failure says so.
+		{Path: noCodeDir[1:] + "/etc/systemd/system/systemd-cryptsetup@root.service.d/osixia-atoll.conf", Content: "[Unit]\nOnFailure=osixia-atoll-no-code.service\n"},
+		{Path: noCodeDir[1:] + "/usr/lib/systemd/system/osixia-atoll-no-code.service", Content: "[Unit]\n" +
+			"Description=Osixia Atoll cannot open this computer without its TPM\nDefaultDependencies=no\n\n" +
+			"[Service]\nType=oneshot\nStandardOutput=tty\nTTYPath=/dev/console\nTimeoutStartSec=infinity\n" +
+			"ExecStart=/usr/bin/cat " + noCodeText + "\nExecStart=/usr/bin/sleep 60\nExecStart=/usr/bin/systemctl poweroff\n"},
+		{Path: noCodeDir[1:] + noCodeText, Content: noCodeMessage},
+		// osixia-atoll-agent knows it runs on our ISO (ARCHITECTURE.md 2.1),
+		// and says when it serves (READY=1, notifyReady): there it waits for
+		// no session before, unlike in an added session, where the sessions
+		// wait for it (Before=systemd-user-sessions.service) and it stays
+		// Type=simple. Before it, with full privileges, which its sandbox
+		// does not give: root and data bound to Secure Boot once it is
+		// active under the product's keys (diskseal.go of the agent), its
+		// failure said in the journal without holding Atoll.
+		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
+			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n"},
+		// The new version is confirmed only once Atoll serves.
+		{Path: "usr/lib/systemd/system/osixia-atoll-boot-ok.service", Content: "[Unit]\n" +
+			"Description=Osixia Atoll is running\n" +
+			"Requires=osixia-atoll-agent.service\nAfter=osixia-atoll-agent.service\nBefore=boot-complete.target\n" +
+			// Nor on the system of the installation, where the agent does not run.
+			"ConditionKernelCommandLine=!" + InstallFlag + "\n\n" +
+			"[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n"},
+		{Path: "usr/lib/systemd/system/boot-complete.target.requires/osixia-atoll-boot-ok.service", Link: "../osixia-atoll-boot-ok.service"},
+		{Path: "usr/lib/systemd/system/boot-complete.target.d/osixia-atoll-timeout.conf", Content: "[Unit]\nJobTimeoutSec=" + BootTimeout + "\nJobTimeoutAction=reboot-force\n"},
+		{Path: "usr/lib/systemd/system.conf.d/osixia-atoll-watchdog.conf", Content: "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"},
+		// OSTree takes /boot; the EFI partition goes to /efi, where
+		// systemd-bless-boot confirms the entry.
+		{Path: "etc/fstab", Content: "/dev/disk/by-designator/esp /efi vfat umask=0077,nosuid,nodev,noexec,nofail 0 2\n"},
+	}, sessionFiles()...)
+}
+
+func (r *Runner) installFiles(ctx context.Context, w Work, in string, files []treeFile) error {
+	stage := filepath.Join(w.Stage(), "tree")
+	if err := os.RemoveAll(stage); err != nil {
+		return err
+	}
+	for _, f := range files {
+		p := filepath.Join(stage, f.Path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if f.Link != "" {
+			if err := os.Symlink(f.Link, p); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.WriteFile(p, []byte(f.Content), 0o644); err != nil {
+			return err
+		}
+	}
+	if err := r.Run(ctx, "cp", "-rT", "--no-preserve=ownership", stage, w.Host(in)); err != nil {
+		return err
+	}
+	return os.RemoveAll(stage)
+}
+
+var errNoBuild = errors.New("no system built in this work directory: run build first")

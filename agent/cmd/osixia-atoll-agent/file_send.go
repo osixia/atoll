@@ -1,0 +1,689 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+	filerelayv1 "github.com/osixia/atoll/agent/internal/filerelayproto/v1"
+	"github.com/osixia/atoll/agent/internal/personaldir"
+	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/files"
+	"github.com/osixia/atoll/contracts/frame"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/strict"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// relayUID is the account of the file relay (cmd/osixia-atoll-file-relay).
+	relayUID = 64010
+	// relayRoot is the empty root of the relay, which holds only its program.
+	relayRoot = "/usr/libexec/osixia-atoll/file-relay-root"
+	// maxReport bounds a report of the relay (cmd/osixia-atoll-file-relay MaxReport).
+	maxReport = 256
+	// keepEnded is how long an ended send stays in the state, for the bar.
+	keepEnded = 2 * time.Minute
+)
+
+// fileSends decides and follows the sends between islets (ARCHITECTURE.md
+// 11.7): the rules of the computer, the checks of each send, the relay
+// started for it.
+type fileSends struct {
+	mu sync.Mutex
+	// files is the folder of osixia-atoll-agent in the space of the person open
+	// (ARCHITECTURE.md 2.1), Closed before it opens.
+	files personaldir.Files
+	rules *agentv1.FileSending
+	// chosen: the person chose rules (rules), kept in path; applied is the
+	// policy that applies, whose rule bounds them (sending.go).
+	chosen  bool
+	applied func() policy.Policy
+	// islets is what the policy gives the islets (isletsNow), nil
+	// without.
+	islets func() func(id string) policy.Islet
+	// cohabit tells whether two islets may send to each other, by their
+	// archipelagos (archipelagos.cohabit); nil, always.
+	cohabit func(a, b string) bool
+	envs    *envSet
+	// port replaces, in the tests, the files port of an environment that
+	// osixia-atoll-agent does not pilot, answered by session: the other end of a
+	// files port must be it, never a socket of the computer put in its
+	// place. Nil, such an environment has no files port.
+	port    func(env string) string
+	session int
+	// managed islets have their files port where libvirt bound it, served
+	// by their own QEMU account.
+	managed *managedIslets
+	// start starts the relay of a send; replaced in the tests.
+	start func(src, dst *net.UnixConn, s *agentv1.FileSend, limit uint64) (relay, error)
+	sends []*runningSend
+	// URL openings share the files port, exclusively with file sends.
+	urlBusy map[string]bool
+}
+
+// relay is a running relay process.
+type relay struct {
+	reports io.ReadCloser
+	kill    func()
+	wait    func()
+}
+
+type runningSend struct {
+	state *agentv1.FileSendState
+	kill  func()
+	ended time.Time
+}
+
+// fileSendingFile is the rules of the person in the folder of osixia-atoll-agent.
+const fileSendingFile = "file-sending.pb"
+
+func openFileSends(files personaldir.Files, envs []string, session int) (*fileSends, error) {
+	s := &fileSends{files: files, envs: newEnvSet(envs), session: session, start: startRelay}
+	s.rules, s.chosen = readSendingRules(files, fileSendingFile, nil)
+	return s, nil
+}
+
+// readSendingRules reads the rules of the person kept as name, checked by
+// check; missing or not valid, none chosen: the folder is theirs to change,
+// and the rules of the computer apply.
+func readSendingRules(files personaldir.Files, name string, check func(*agentv1.FileSending) error) (*agentv1.FileSending, bool) {
+	rules := &agentv1.FileSending{}
+	data, err := files.Read(name, 4096)
+	if errors.Is(err, os.ErrNotExist) {
+		return rules, false
+	}
+	if err == nil {
+		err = strict.Unmarshal(data, rules)
+	}
+	if err == nil && check != nil {
+		err = check(rules)
+	}
+	if err != nil {
+		log.Printf("%s of the person not read: %v", name, err)
+		return &agentv1.FileSending{}, false
+	}
+	return rules, true
+}
+
+// reload takes the rules of the space now open, or none, and stops the
+// sends they no longer allow.
+func (s *fileSends) reload(files personaldir.Files) {
+	rules, chosen := readSendingRules(files, fileSendingFile, nil)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.files, s.rules, s.chosen = files, rules, chosen
+	s.stopRefused()
+}
+
+// effective are the rules that apply: those of the person within those of
+// the policy. Called with s.mu held.
+func (s *fileSends) effective() *agentv1.FileSending {
+	return boundRules(s.rules, s.chosen, givenSending(appliedPolicy(s.applied), false, s.envs.list(), resolve(s.islets)))
+}
+
+// limit bounds a send: by the policy, or by Atoll.
+func (s *fileSends) limit() uint64 {
+	if given := appliedPolicy(s.applied).FileSending; given != nil {
+		return given.Value.MaxFileBytes()
+	}
+	return files.DefaultMaxTotalSize
+}
+
+func readSmall(path string, max int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
+		return nil, errors.New("invalid file sending state")
+	}
+	return io.ReadAll(io.LimitReader(f, max+1))
+}
+
+// withFileSends adds the sends between islets to the local API.
+func withFileSends(call func(context.Context, *agentv1.Request) *agentv1.Response, s *fileSends) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		var err error
+		switch r.Action {
+		case agentv1.Action_ACTION_SET_FILE_SENDING:
+			err = s.setRules(r.FileSending)
+		case agentv1.Action_ACTION_SEND_FILES:
+			err = s.send(r.FileSend)
+		case agentv1.Action_ACTION_CANCEL_SEND:
+			s.cancel(r.FileSend)
+		}
+		switch r.Action {
+		case agentv1.Action_ACTION_SET_FILE_SENDING, agentv1.Action_ACTION_SEND_FILES, agentv1.Action_ACTION_CANCEL_SEND:
+			r = &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
+		}
+		response := call(ctx, r)
+		response.FileSending, response.FileSends = s.snapshot()
+		if err != nil {
+			agentipc.SetError(response, err)
+		}
+		return response
+	}
+}
+
+func (s *fileSends) snapshot() (*agentv1.FileSending, []*agentv1.FileSendState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sends = slices.DeleteFunc(s.sends, func(r *runningSend) bool {
+		return !r.ended.IsZero() && time.Since(r.ended) > keepEnded
+	})
+	states := make([]*agentv1.FileSendState, len(s.sends))
+	for i, r := range s.sends {
+		states[i] = proto.Clone(r.state).(*agentv1.FileSendState)
+	}
+	return proto.Clone(s.effective()).(*agentv1.FileSending), states
+}
+
+// setRules saves new rules, then stops the sends they no longer allow.
+func (s *fileSends) setRules(next *agentv1.FileSending) error {
+	if next == nil {
+		next = &agentv1.FileSending{}
+	}
+	for _, list := range [][]string{next.NoSend, next.NoReceive} {
+		if len(list) > s.envs.len() {
+			return errors.New("Îlot inconnu.")
+		}
+		for _, env := range list {
+			if !s.envs.contains(env) {
+				return errors.New("Îlot inconnu.")
+			}
+		}
+	}
+	next = proto.Clone(next).(*agentv1.FileSending)
+	slices.Sort(next.NoSend)
+	next.NoSend = slices.Compact(next.NoSend)
+	slices.Sort(next.NoReceive)
+	next.NoReceive = slices.Compact(next.NoReceive)
+	if loosensRules(next, givenSending(appliedPolicy(s.applied), false, s.envs.list(), resolve(s.islets))) {
+		return errImposedSending
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.chosen && proto.Equal(next, s.rules) {
+		return nil
+	}
+	data, err := proto.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := s.files.Write(fileSendingFile, data); errors.Is(err, personaldir.ErrClosed) {
+		return err
+	} else if err != nil {
+		return errors.New("Le réglage n’a pas pu être enregistré.")
+	}
+	s.rules, s.chosen = next, true
+	s.stopRefused()
+	return nil
+}
+
+// recheck stops the sends the rules no longer allow, after the policy
+// changed.
+func (s *fileSends) recheck() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopRefused()
+}
+
+// stopRefused stops the sends the rules refuse now. Called with s.mu held.
+func (s *fileSends) stopRefused() {
+	for _, r := range s.sends {
+		if r.ended.IsZero() && s.refusal(r.state.Source, r.state.Destination) != nil {
+			r.kill()
+			s.end(r, agentv1.FileSendState_OUTCOME_CANCELED, 0)
+		}
+	}
+}
+
+func writeAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".file-sending-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+// refusal says why the rules refuse a send from src to dst, nil if they
+// allow it. Called with s.mu held.
+func (s *fileSends) refusal(src, dst string) error {
+	rules := s.effective()
+	switch {
+	case !rules.Enabled:
+		return errors.New("L’envoi de fichiers entre îlots est fermé sur cet ordinateur.")
+	case !s.envs.contains(src) || !s.envs.contains(dst) || src == dst:
+		return errors.New("Îlot inconnu.")
+	case slices.Contains(rules.NoSend, src):
+		return errors.New("Cet îlot n’envoie pas de fichiers.")
+	case slices.Contains(rules.NoReceive, dst):
+		return errors.New("Cet îlot ne reçoit pas de fichiers.")
+	case s.cohabit != nil && !s.cohabit(src, dst):
+		return errSeparated
+	}
+	return nil
+}
+
+// send checks a send the person accepted, then starts its relay.
+func (s *fileSends) send(fs *agentv1.FileSend) error {
+	if fs == nil || fs.OfferId == 0 {
+		return errors.New("Envoi inconnu.")
+	}
+	totals := files.Totals{Items: fs.ItemCount, Files: fs.FileCount, Folders: fs.FolderCount, Size: fs.TotalSize}
+	limit := s.limit()
+	if err := totals.Check(limit); err != nil {
+		return errors.New("Cet envoi est trop gros.")
+	}
+	if err := files.CheckName(fs.SourceName); err != nil {
+		return errors.New("Nom d’îlot invalide.")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.refusal(fs.Source, fs.Destination); err != nil {
+		return err
+	}
+	for _, r := range s.sends {
+		if r.ended.IsZero() && (r.state.Source == fs.Source || r.state.Destination == fs.Destination ||
+			r.state.Source == fs.Destination || r.state.Destination == fs.Source) {
+			return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi est déjà en cours avec cet îlot.")
+		}
+	}
+	if s.urlBusy[fs.Source] || s.urlBusy[fs.Destination] {
+		// Only the update of the guest service reserves the port so (reserveURL).
+		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Le service de cet îlot se met à jour. Réessayez dans un instant.")
+	}
+	src, err := s.dial(fs.Source)
+	if err != nil {
+		return err
+	}
+	dst, err := s.dial(fs.Destination)
+	if err != nil {
+		src.Close()
+		return err
+	}
+	rl, err := s.start(src, dst, fs, limit)
+	src.Close()
+	dst.Close()
+	if err != nil {
+		log.Printf("file relay: %v", err)
+		return errors.New("L’envoi n’a pas pu commencer.")
+	}
+	r := &runningSend{state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
+		TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize}, kill: rl.kill}
+	s.sends = append(s.sends, r)
+	go s.follow(r, rl)
+	return nil
+}
+
+// dial connects to the files port of env and checks that QEMU of the
+// session answers. Called with s.mu held.
+func (s *fileSends) dial(env string) (*net.UnixConn, error) {
+	path, peer := s.portOf(env)
+	if path == "" {
+		return nil, errors.New("Cet îlot n’est pas ouvert, ou ne sait pas encore recevoir de fichiers.")
+	}
+	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, errors.New("Cet îlot n’est pas ouvert, ou ne sait pas encore recevoir de fichiers.")
+	}
+	if uid, err := agentipc.PeerUID(c); err != nil || int(uid) != peer {
+		c.Close()
+		return nil, errors.New("Cet îlot ne peut pas recevoir de fichiers.")
+	}
+	return c, nil
+}
+
+// reserveURL serializes use of the existing files port with file sends.
+// After this succeeds, the UI tells the gateway to wake osixia-atoll-guest-agent, just
+// as for files; no guest bytes are decoded here.
+func (s *fileSends) reserveURL(ctx context.Context, env string) (*net.UnixConn, func(), error) {
+	s.mu.Lock()
+	if !s.envs.contains(env) || s.urlBusy[env] {
+		s.mu.Unlock()
+		return nil, nil, agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "La destination est occupée.")
+	}
+	for _, r := range s.sends {
+		if r.ended.IsZero() && (r.state.Source == env || r.state.Destination == env) {
+			s.mu.Unlock()
+			return nil, nil, agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi de fichiers est en cours.")
+		}
+	}
+	if ctx.Err() != nil {
+		s.mu.Unlock()
+		return nil, nil, ctx.Err()
+	}
+	if s.urlBusy == nil {
+		s.urlBusy = map[string]bool{}
+	}
+	s.urlBusy[env] = true
+	path, peer := s.portOf(env)
+	s.mu.Unlock()
+	var once sync.Once
+	release := func() { once.Do(func() { s.mu.Lock(); delete(s.urlBusy, env); s.mu.Unlock() }) }
+	c, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	if err != nil {
+		release()
+		return nil, nil, errors.New("La destination n’est pas disponible.")
+	}
+	u := c.(*net.UnixConn)
+	if uid, err := agentipc.PeerUID(u); err != nil || int(uid) != peer {
+		u.Close()
+		release()
+		return nil, nil, errors.New("La destination n’a pas pu être vérifiée.")
+	}
+	return u, release, nil
+}
+
+// follow reads the reports of a relay until its end. A report is bounded
+// and decoded strictly; one out of the totals is ignored.
+func (s *fileSends) follow(r *runningSend, rl relay) {
+	defer rl.wait()
+	defer rl.reports.Close()
+	result := agentv1.FileSendState_OUTCOME_SOURCE_FAILED
+	var renamed uint32
+	for {
+		var report filerelayv1.Report
+		if err := frame.Read(rl.reports, &report, maxReport, nil); err != nil {
+			break
+		}
+		if p := report.GetProgress(); p != nil {
+			s.mu.Lock()
+			if p.Entries <= r.state.TotalEntries && p.Bytes <= r.state.TotalSize {
+				r.state.Entries, r.state.Bytes = p.Entries, p.Bytes
+			}
+			s.mu.Unlock()
+			stateChanges.bump()
+			continue
+		}
+		if res := report.GetResult(); res != nil {
+			result = outcomeOf(res.Outcome)
+			renamed = min(res.Renamed, r.state.TotalEntries)
+			break
+		}
+	}
+	rl.kill()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.end(r, result, renamed)
+}
+
+// end records the outcome of a send, once. Called with s.mu held.
+func (s *fileSends) end(r *runningSend, o agentv1.FileSendState_Outcome, renamed uint32) {
+	if !r.ended.IsZero() {
+		return
+	}
+	r.ended = time.Now()
+	r.state.Outcome, r.state.Renamed = o, renamed
+	defer stateChanges.bump()
+	if o == agentv1.FileSendState_OUTCOME_SENT {
+		r.state.Entries, r.state.Bytes = r.state.TotalEntries, r.state.TotalSize
+	}
+}
+
+func outcomeOf(o filerelayv1.Result_Outcome) agentv1.FileSendState_Outcome {
+	switch o {
+	case filerelayv1.Result_OUTCOME_SENT:
+		return agentv1.FileSendState_OUTCOME_SENT
+	case filerelayv1.Result_OUTCOME_NO_SPACE:
+		return agentv1.FileSendState_OUTCOME_NO_SPACE
+	case filerelayv1.Result_OUTCOME_DESTINATION_BUSY:
+		return agentv1.FileSendState_OUTCOME_DESTINATION_BUSY
+	case filerelayv1.Result_OUTCOME_SOURCE_CANCELED:
+		return agentv1.FileSendState_OUTCOME_SOURCE_CANCELED
+	case filerelayv1.Result_OUTCOME_DESTINATION_FAILED:
+		return agentv1.FileSendState_OUTCOME_DESTINATION_FAILED
+	}
+	return agentv1.FileSendState_OUTCOME_SOURCE_FAILED
+}
+
+// cancel stops a running send of the source, from the bar.
+func (s *fileSends) cancel(fs *agentv1.FileSend) {
+	if fs == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.sends {
+		if r.ended.IsZero() && r.state.Source == fs.Source && r.state.OfferId == fs.OfferId {
+			r.kill()
+			s.end(r, agentv1.FileSendState_OUTCOME_CANCELED, 0)
+		}
+	}
+}
+
+// Bounds of the unit of a relay: its frames are bounded (64 KiB), the paths
+// it keeps too (4 MiB), and Go needs a few threads.
+const (
+	relayMemory = 128 << 20
+	relayTasks  = 32
+)
+
+// relayUnits numbers the units of the relays.
+var relayUnits atomic.Uint64
+
+// startRelay starts cmd/osixia-atoll-file-relay as a transient service of systemd, which
+// confines it: the agent itself has no right to change account, root or
+// namespaces. In its empty root, without /proc, under its own account,
+// without network or IPC of the computer, without any capability or new
+// privilege, its memory and tasks bounded; the two ports and the pipe of its
+// reports are its descriptors 3, 4 and 5 (ExtraFileDescriptors). The worker
+// cannot write guest contents into the host journal through stdout/stderr.
+func startRelay(src, dst *net.UnixConn, fs *agentv1.FileSend, limit uint64) (relay, error) {
+	srcFile, err := src.File()
+	if err != nil {
+		return relay{}, err
+	}
+	defer srcFile.Close()
+	dstFile, err := dst.File()
+	if err != nil {
+		return relay{}, err
+	}
+	defer dstFile.Close()
+	reports, w, err := os.Pipe()
+	if err != nil {
+		return relay{}, err
+	}
+	defer w.Close()
+	u := func(v uint64) string { return strconv.FormatUint(v, 10) }
+	argv := []string{"/osixia-atoll-file-relay",
+		"--offer", u(uint64(fs.OfferId)), "--source", fs.SourceName,
+		"--items", u(uint64(fs.ItemCount)), "--files", u(uint64(fs.FileCount)), "--folders", u(uint64(fs.FolderCount)),
+		"--size", u(fs.TotalSize), "--limit", u(limit)}
+	kill, err := startRelayUnit(context.Background(), argv, []*os.File{srcFile, dstFile, w})
+	if err != nil {
+		reports.Close()
+		return relay{}, err
+	}
+	return relay{reports: reports, kill: kill, wait: func() {}}, nil
+}
+
+type relayProperty struct {
+	Name  string
+	Value dbus.Variant
+}
+
+// Both modes use exactly the same confinement and executable. Only their
+// already-open descriptors and mode arguments differ.
+func relayProperties(argv []string, files []*os.File) []relayProperty {
+	type exec struct {
+		Path   string
+		Argv   []string
+		Ignore bool
+	}
+	type fd struct {
+		FD   dbus.UnixFD
+		Name string
+	}
+	descriptors := make([]fd, len(files))
+	for i, f := range files {
+		descriptors[i] = fd{dbus.UnixFD(f.Fd()), fmt.Sprintf("port%d", i)}
+	}
+	id := strconv.Itoa(relayUID)
+	props := []relayProperty{
+		{"Description", dbus.MakeVariant("Osixia Atoll file relay")},
+		{"ExecStart", dbus.MakeVariant([]exec{{"/osixia-atoll-file-relay", argv, false}})},
+		{"ExtraFileDescriptors", dbus.MakeVariant(descriptors)},
+		{"User", dbus.MakeVariant(id)},
+		{"Group", dbus.MakeVariant(id)},
+		{"RootDirectory", dbus.MakeVariant(relayRoot)},
+		{"WorkingDirectory", dbus.MakeVariant("/")},
+		{"Environment", dbus.MakeVariant([]string{"GOMAXPROCS=2"})},
+		{"PrivateNetwork", dbus.MakeVariant(true)},
+		{"PrivateIPC", dbus.MakeVariant(true)},
+		{"NoNewPrivileges", dbus.MakeVariant(true)},
+		{"CapabilityBoundingSet", dbus.MakeVariant(uint64(0))},
+		{"MemoryMax", dbus.MakeVariant(uint64(relayMemory))},
+		{"MemorySwapMax", dbus.MakeVariant(uint64(0))},
+		{"TasksMax", dbus.MakeVariant(uint64(relayTasks))},
+		{"StandardInput", dbus.MakeVariant("null")},
+		{"StandardOutput", dbus.MakeVariant("null")},
+		{"StandardError", dbus.MakeVariant("null")},
+		{"CollectMode", dbus.MakeVariant("inactive-or-failed")},
+		{"BindsTo", dbus.MakeVariant([]string{"osixia-atoll-agent.service"})},
+		{"After", dbus.MakeVariant([]string{"osixia-atoll-agent.service"})},
+	}
+	if len(argv) == 2 && (argv[1] == "--clipboard" || argv[1] == "--clipboard-url" || argv[1] == "--clipboard-inspect") {
+		props = append(props, relayProperty{"RuntimeMaxUSec", dbus.MakeVariant(uint64((130 * time.Second) / time.Microsecond))})
+	}
+	if len(argv) == 4 && argv[1] == "--guest-update" {
+		props = append(props, relayProperty{"RuntimeMaxUSec", dbus.MakeVariant(uint64((90 * time.Second) / time.Microsecond))})
+	}
+	return props
+}
+
+func startRelayUnit(ctx context.Context, argv []string, files []*os.File) (func(), error) {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return nil, fmt.Errorf("system bus: %w", err)
+	}
+	defer conn.Close()
+	props := relayProperties(argv, files)
+	name := fmt.Sprintf("osixia-atoll-file-relay-%d-%d.service", os.Getpid(), relayUnits.Add(1))
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var job dbus.ObjectPath
+	err = conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1").CallWithContext(ctx,
+		"org.freedesktop.systemd1.Manager.StartTransientUnit", 0, name, "fail", props, []struct {
+			Name  string
+			Props []struct {
+				Name  string
+				Value dbus.Variant
+			}
+		}{}).Store(&job)
+	if err != nil {
+		return nil, fmt.Errorf("start %s: %w", name, err)
+	}
+	var once sync.Once
+	return func() { once.Do(func() { go stopUnit(name) }) }, nil
+}
+
+// stopUnit stops the unit of a relay, whose send ended or was canceled.
+func stopUnit(name string) {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		log.Printf("file relay: stop %s: %v", name, err)
+		return
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var job dbus.ObjectPath
+	err = conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1").CallWithContext(ctx,
+		"org.freedesktop.systemd1.Manager.StopUnit", 0, name, "replace").Store(&job)
+	// A relay that ended has no unit any more.
+	var dbusErr dbus.Error
+	if err != nil && !(errors.As(err, &dbusErr) && dbusErr.Name == "org.freedesktop.systemd1.NoSuchUnit") {
+		log.Printf("file relay: stop %s: %v", name, err)
+	}
+}
+
+// prepareFilesPorts creates a folder of ports for uid, the account of the
+// session, which listens there: only it and root reach it. Its parent belongs to root, so the folder is never another
+// one put in its place.
+func prepareFilesPorts(dir string, uid int) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	// Work on the opened directory, never follow a link or replace its inode.
+	folder, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	info, err := folder.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsDir() {
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("%s has no Unix owner", dir)
+	}
+	// The service has CAP_CHOWN, deliberately not CAP_FOWNER. Once handed
+	// to the session, chmod is forbidden even to this restricted root. Leave
+	// a valid directory untouched; for a repair, take ownership first.
+	if info.Mode()&(os.ModePerm|os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0o700 {
+		if int(owner.Uid) != os.Geteuid() {
+			if err := folder.Chown(os.Geteuid(), -1); err != nil {
+				return err
+			}
+		}
+		if err := folder.Chmod(0o700); err != nil {
+			return err
+		}
+		owner.Uid = uint32(os.Geteuid())
+	}
+	if int(owner.Uid) != uid {
+		return folder.Chown(uid, -1)
+	}
+	return nil
+}
+
+// errSeparated refuses a send between two islets whose archipelagos may not
+// stay open together: nothing goes from one to the other.
+var errSeparated = errors.New("Ces deux îlots ne peuvent pas être ouverts en même temps : rien ne passe de l’un à l’autre.")
+
+// portOf returns the files port of env and the account that must answer it.
+func (s *fileSends) portOf(env string) (string, int) {
+	if d := s.managed.lookup(env); d != nil {
+		return agentipc.ManagedFilesSocket(env), int(d.display.hypervisorUID)
+	}
+	if s.port == nil {
+		return "", -1
+	}
+	return s.port(env), s.session
+}

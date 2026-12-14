@@ -1,0 +1,7 @@
+bin/guest-updates/update-key.pub usr/lib/osixia-atoll/guest-updates/
+bin/guest-updates/linux-amd64.atupd usr/lib/osixia-atoll/guest-updates/
+bin/guest-updates/windows-amd64.atupd usr/lib/osixia-atoll/guest-updates/
+bin/osixia-atoll-guest-agent usr/lib/osixia-atoll/
+bin/osixia-atoll-guest-agent.exe usr/lib/osixia-atoll/
+bin/guest-updates/linux-arm64.atupd usr/lib/osixia-atoll/guest-updates/
+bin/osixia-atoll-guest-agent-arm64 usr/lib/osixia-atoll/

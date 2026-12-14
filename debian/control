@@ -1,0 +1,132 @@
+Source: osixia-atoll
+Section: admin
+Priority: optional
+Maintainer: Osixia Atoll <atoll@osixia.net>
+Build-Depends: debhelper-compat (= 13)
+Rules-Requires-Root: no
+Standards-Version: 4.7.0
+Homepage: https://atoll.osixia.net
+
+# The packages of Osixia Atoll (ARCHITECTURE.md 13.3), built by debhelper from
+# the programs make build leaves in bin/ (scripts/packages.sh). Those whose
+# programs link libraries of the system (${shlibs:Depends}) are built for the
+# distribution that builds them.
+
+Package: osixia-atoll-agent
+Architecture: amd64
+Depends: ${misc:Depends}, libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-system-arm, qemu-efi-aarch64, qemu-utils, ovmf, swtpm, swtpm-tools, cryptsetup-bin, e2fsprogs, nftables, iproute2, util-linux, libnss-systemd
+Recommends: fido2-tools, policykit-1 | polkitd, osixia-atoll-guest-tools (>= ${osixia:Minimum})
+Description: Osixia Atoll, its privileged agent
+ osixia-atoll-agent, which takes the security decisions of Osixia Atoll: people and
+ vaults, network of the islets and private networks, system VMs, devices,
+ sends. With the service of the vaults, the relay of the sends, the command
+ osixia-atoll and its recovery.
+
+Package: osixia-atoll-install
+Architecture: amd64
+Depends: ${misc:Depends}, systemd-repart, systemd-cryptsetup, cryptsetup-bin, dosfstools, e2fsprogs, ostree, util-linux, mount, systemd-boot-efi
+Description: Osixia Atoll, the installer of its ISO
+ osixia-atoll-install, which installs the system of Osixia Atoll's ISO on a
+ computer. Its unit starts only from the installation UKI of the ISO: on an
+ installed computer, it does nothing.
+
+Package: osixia-atoll-guest-tools
+Architecture: all
+Depends: ${misc:Depends}
+Description: Osixia Atoll, the guest agent offered to the islets
+ osixia-atoll-guest-agent, Linux and Windows, that the islet builder puts in
+ the islets it makes, and its signed update packages, that osixia-atoll-agent
+ gives to the islets.
+
+Package: osixia-atoll-vm-usb
+Architecture: amd64
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum})
+Description: Osixia Atoll, image of the USB system VM
+ The kernel and initramfs of the VM that holds the USB controllers.
+
+Package: osixia-atoll-vm-net
+Architecture: amd64
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum})
+Description: Osixia Atoll, image of the network system VM
+ The kernel and initramfs of the VM that holds the network cards.
+
+Package: osixia-atoll-vm-fw
+Architecture: amd64
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum})
+Description: Osixia Atoll, image of the firewall system VM
+ The kernel and initramfs of the VM that filters the islets.
+
+Package: osixia-atoll-vm-vpn
+Architecture: amd64
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum})
+Description: Osixia Atoll, image of the VPN system VM
+ The kernel and initramfs of the VM that carries the private networks.
+
+Package: osixia-atoll-vm-bt
+Architecture: amd64
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum})
+Description: Osixia Atoll, image of the Bluetooth system VM
+ The kernel and initramfs of the VM that holds the Bluetooth stack.
+
+Package: osixia-atoll-vm-portal
+Architecture: amd64
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum})
+Description: Osixia Atoll, image of the captive portal VM
+ The disk of the VM that shows the pages of captive portals.
+
+Package: osixia-atoll-ui
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-fetch (>= ${osixia:Minimum}), pipewire-bin, wireplumber, qemu-utils, libvirt-clients, util-linux
+Description: Osixia Atoll, its interface
+ osixia-atoll-ui, the interface of Osixia Atoll, with its pages and the bars
+ at the edge of each screen, without privilege.
+
+Package: osixia-atoll-fetch
+Architecture: amd64
+Depends: ${misc:Depends}
+Description: Osixia Atoll, the confined downloader
+ osixia-atoll-fetch, which downloads the catalogs and the islets, confined,
+ for the interface and the islet builder, which also serves without Atoll.
+
+Package: osixia-atoll-viewer
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, librsvg2-common
+Description: Osixia Atoll, the viewer of the islets
+ osixia-atoll-viewer, which shows the screens of an islet.
+
+Package: osixia-atoll-guest-gateway
+Architecture: amd64
+Depends: ${misc:Depends}
+Description: Osixia Atoll, the gateway of the guests
+ osixia-atoll-guest-gateway, the small system service that reads what the
+ guest agents of the islets send, before the interface (ARCHITECTURE.md
+ 7.1): its account, its socket and its hardened unit.
+
+Package: osixia-atoll-session
+Architecture: all
+Depends: ${misc:Depends}, osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), labwc, wlr-randr, kanshi, swayidle, wlopm, wlsunset, util-linux, xdg-desktop-portal-gtk
+Description: Osixia Atoll, its session
+ The session of Osixia Atoll, in place of a desktop: labwc with the rules of
+ the product and the interface, and its entry at the login screen.
+
+Package: osixia-atoll-islet-builder
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, osixia-atoll-fetch (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), qemu-system-x86, qemu-utils, ovmf, swtpm, genisoimage
+Description: Osixia Atoll, the islet builder
+ osixia-atoll-islet, also osixia-atoll islet, which makes, checks and
+ publishes islets. Optional.
+
+Package: osixia-atoll-desktop
+Architecture: all
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum})
+Description: Osixia Atoll, as a session added to this Linux
+ Installs Osixia Atoll beside the desktop of this computer: its session at
+ the login screen, its agent and its system VMs, which serve only once the
+ administrator isolates the network or the devices (ARCHITECTURE.md 11.6.5).
+
+Package: osixia-atoll-station
+Architecture: all
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum}), osixia-atoll-install (>= ${osixia:Minimum}), systemd-resolved, systemd-timesyncd, upower, power-profiles-daemon
+Description: Osixia Atoll, the system of its ISO
+ What the system of Osixia Atoll's ISO is made of, with Debian
+ (ARCHITECTURE.md 13.3).

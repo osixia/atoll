@@ -1,0 +1,97 @@
+import { useState } from 'react';
+import { api, type LockDelayKey, type LockDelayName, type PublicPolicy, type State } from '@/bridge';
+import { setBy } from '@/lib/organization';
+import { FixLock, settingRules } from '@/components/admin-rules';
+import { AdvancedSection } from '@/components/advanced-settings';
+import { SettingsRow } from '@/components/settings-group';
+import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+
+type Run = (action: () => Promise<void>) => Promise<void>;
+
+// A delay of the lock, in minutes, in words: by hours from one hour.
+const lockDelay = (minutes: number) => minutes < 60 ? `${minutes} minutes` : minutes === 60 ? '1 heure' : `${minutes / 60} heures`;
+
+// The delays of the lock (ARCHITECTURE.md 11.1.3, « Délais du verrouillage,
+// habituels et en lieu public »): each theirs, within their policy, usual
+// and for a public place, the choice on top showing first the place they
+// are in; in the administrator mode, the policy, each with its lock, and
+// when it puts the person in a public place. osixia-atoll-agent checks them and
+// applies, in a public place, the shorter of the two.
+// They sit in the advanced settings of the page Protection.
+export function LockSettings({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const lock = state.lock;
+  const [place, setPlace] = useState<'usual' | 'public'>(lock?.public ? 'public' : 'usual');
+  if (!lock?.delays?.length) return null;
+  const admin = settingRules(state);
+  const isPublic = place === 'public';
+  // The lid only on a computer that has one, its switch found by osixia-atoll-agent.
+  const names = lock.delays.map(d => d.name).filter(name => name !== 'lidLock' || !!lock.hasLid);
+  return <AdvancedSection className="lg:col-span-2"
+    description="Verrouillé, l’ordinateur garde vos îlots en pause. Sans retour de votre part, il les ferme et s’éteint.">
+    <SettingsRow title="Lieu public" htmlFor="public-place"
+      description={lock.publicForced ? `Fixé ${setBy(state)}` : 'Des délais plus courts, quand d’autres personnes passent près de cet ordinateur.'}>
+      <Switch id="public-place" checked={!!lock.public} disabled={busy || !!lock.publicForced}
+        onCheckedChange={on => void run(() => api().SetPublicPlace(on))}/>
+    </SettingsRow>
+    {admin && <SettingsRow title="Lieu public imposé" htmlFor="public-policy">
+      <Select value={lock.publicPolicy || 'never'} disabled={busy}
+        onValueChange={value => void run(() => api().SetPolicyPublicPlace(value === 'never' ? '' : value as PublicPolicy))}>
+        <SelectTrigger id="public-policy" className="w-56"><SelectValue/></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="never">Jamais</SelectItem>
+          <SelectItem value="offsite">Hors du réseau de l’organisation</SelectItem>
+          <SelectItem value="always">Toujours</SelectItem>
+        </SelectContent>
+      </Select>
+    </SettingsRow>}
+    <SettingsRow className="py-3.5">
+      <ToggleGroup type="single" variant="outline" value={place} onValueChange={value => value && setPlace(value as 'usual' | 'public')}
+        className="grid w-full grid-cols-2" aria-label="Délais">
+        <ToggleGroupItem value="usual">Habituel</ToggleGroupItem>
+        <ToggleGroupItem value="public">Lieu public</ToggleGroupItem>
+      </ToggleGroup>
+    </SettingsRow>
+    {names.map(name => <LockDelayRow key={name + place} state={state} busy={busy} run={run} name={name} isPublic={isPublic} fix/>)}
+  </AdvancedSection>;
+}
+
+const lockDelayTitles: Record<LockDelayName, string> = {
+  lidLock: 'Verrouiller une fois le capot fermé',
+  idleLock: 'Verrouiller en cas d’inactivité',
+  lockOff: 'Éteindre l’ordinateur verrouillé',
+  stayAwake: '« Rester allumé », au plus',
+};
+
+// A choice of a delay of the lock, in words.
+function lockDelayLabel(name: LockDelayName, minutes: number): string {
+  if (minutes === 0) return name === 'lidLock' ? 'Aussitôt' : 'Jamais';
+  if (name === 'stayAwake') return lockDelay(minutes);
+  return minutes === 1 ? 'Après 1 minute' : `Après ${lockDelay(minutes)}`;
+}
+
+// A delay of the lock, usual or for a public place (isPublic): theirs,
+// within their policy, whose longest delay leaves them the shorter ones; in
+// the administrator mode, the policy, its lock beside it (fix). osixia-atoll-agent
+// checks it.
+function LockDelayRow({state, busy, run, name, isPublic, fix = false}: {state: State; busy: boolean; run: Run; name: LockDelayName; isPublic: boolean; fix?: boolean}) {
+  const delay = state.lock?.delays?.find(d => d.name === name);
+  if (!delay?.choices?.length) return null;
+  const admin = settingRules(state);
+  const [minutes, most, limited] = isPublic ? [delay.publicMinutes, delay.publicMost, delay.publicLimited] : [delay.minutes, delay.most, delay.limited];
+  const choices = delay.choices.includes(minutes) ? delay.choices : [...delay.choices, minutes].sort((a, b) => a - b);
+  const id = `lock-delay-${name}${isPublic ? '-public' : ''}`;
+  const key: LockDelayKey = isPublic ? `${name}Public` : name;
+  return <SettingsRow title={lockDelayTitles[name]} htmlFor={id}
+    description={limited && !admin ? `${lockDelayLabel(name, most)} au plus, fixé ${setBy(state)}` : undefined}>
+    <div className="flex items-center gap-1">
+      {fix && <FixLock state={state} setting={key} what="ce délai" most imposed={limited} busy={busy} run={run}/>}
+      <Select value={String(minutes)} disabled={busy}
+        onValueChange={value => void run(() => (admin ? api().SetPolicyLockDelay : api().SetLockDelay)(name, isPublic, Number(value)))}>
+        <SelectTrigger id={id} className="w-44"><SelectValue/></SelectTrigger>
+        <SelectContent>{choices.map(m => <SelectItem key={m} value={String(m)} disabled={!admin && limited && m > most}>{lockDelayLabel(name, m)}</SelectItem>)}</SelectContent>
+      </Select>
+    </div>
+  </SettingsRow>;
+}

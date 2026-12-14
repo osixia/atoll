@@ -1,0 +1,186 @@
+package agentclient
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/osixia/atoll/contracts/catalog"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// The new versions of the islets of a publisher in their state of base
+// (ARCHITECTURE.md 12.9 and 13.3): osixia-atoll-agent says which islets, decides
+// when to download, within the policy and the choice of the person, and
+// verifies what was downloaded before an islet takes it.
+
+// maxCandidates bounds what the interface takes from a response.
+const maxCandidates = 64
+
+// IsletUpdateCandidate is an islet osixia-atoll-agent takes in its state of base.
+type IsletUpdateCandidate struct {
+	Environment, Publisher, PublisherIslet, Version string
+	// Tag is the tag it follows, as osixia-atoll-agent decides it
+	// (ARCHITECTURE.md 12.9, « Étiquettes »).
+	Tag string
+	// Used: worked in; its new version is shown, never offered: it takes it
+	// only by a renewal (ARCHITECTURE.md 12.9, « Îlot utilisé »).
+	Used bool
+}
+
+// IsletUpdateOffer is a newer version found in a catalog, and what is to
+// download for it.
+type IsletUpdateOffer struct {
+	Environment, Version string
+	Size                 int64
+}
+
+// IsletUpdatePlan is the decision of osixia-atoll-agent, and what the page shows.
+type IsletUpdatePlan struct {
+	// Decision: none, download, ask or deferred.
+	Decision string `json:"decision"`
+	// DeferredUntil, in milliseconds since 1970, 0 without.
+	DeferredUntil int64 `json:"deferredUntil"`
+	Overdue       bool  `json:"overdue"`
+	Deferrable    bool  `json:"deferrable"`
+	// Rules are the rules in force, the person's choices included.
+	Rules policy.UpdateRules `json:"rules"`
+}
+
+var errNoPlan = errors.New("Les mises à jour des îlots ne sont pas disponibles.")
+
+func plan(r *agentv1.Response) (IsletUpdatePlan, error) {
+	p := r.GetIsletUpdatePlan()
+	if p == nil {
+		return IsletUpdatePlan{}, errNoPlan
+	}
+	decision := map[agentv1.IsletUpdatePlan_Decision]string{
+		agentv1.IsletUpdatePlan_DECISION_NONE: "none", agentv1.IsletUpdatePlan_DECISION_DOWNLOAD: "download",
+		agentv1.IsletUpdatePlan_DECISION_ASK: "ask", agentv1.IsletUpdatePlan_DECISION_DEFERRED: "deferred",
+	}[p.Decision]
+	if decision == "" {
+		return IsletUpdatePlan{}, errNoPlan
+	}
+	out := IsletUpdatePlan{Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
+		Rules: policy.UpdateRules{DownloadDeferral: int(p.DownloadDeferral), InstallDeferral: int(p.InstallDeferral), MaxAge: int(p.MaxAge), CheckHours: int(p.CheckHours)}}
+	if p.DeferredUntilUnix > 0 {
+		out.DeferredUntil = p.DeferredUntilUnix * 1000
+	}
+	return out, nil
+}
+
+// SignedCatalog is a catalog as its publisher signed it, which osixia-atoll-agent
+// verifies itself.
+type SignedCatalog struct{ Catalog, Signature []byte }
+
+func signedCatalogs(signed []SignedCatalog) []*agentv1.SignedCatalog {
+	var out []*agentv1.SignedCatalog
+	for _, s := range signed {
+		out = append(out, &agentv1.SignedCatalog{Catalog: s.Catalog, Signature: s.Signature})
+	}
+	return out
+}
+
+// IsletUpdates gives the islets in their state of base; with offers, what
+// osixia-atoll-agent decides for them.
+func (c *Client) IsletUpdates(ctx context.Context, offers []IsletUpdateOffer) ([]IsletUpdateCandidate, IsletUpdatePlan, error) {
+	return c.OfferIsletUpdates(ctx, offers, nil)
+}
+
+// OfferIsletUpdates is IsletUpdates with the catalogs signed the offers
+// come from, which osixia-atoll-agent verifies.
+func (c *Client) OfferIsletUpdates(ctx context.Context, offers []IsletUpdateOffer, catalogs []SignedCatalog) ([]IsletUpdateCandidate, IsletUpdatePlan, error) {
+	req := &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletCatalogs: signedCatalogs(catalogs)}
+	for _, o := range offers {
+		req.IsletUpdateOffers = append(req.IsletUpdateOffers, &agentv1.IsletUpdateOffer{Environment: o.Environment, Version: o.Version, Size: o.Size})
+	}
+	r, err := c.exchange(ctx, req)
+	if err != nil {
+		return nil, IsletUpdatePlan{}, err
+	}
+	var previous []IsletPrevious
+	for _, k := range r.IsletPrevious {
+		if len(previous) == maxCandidates || !validIslet.MatchString(k.Environment) {
+			break
+		}
+		previous = append(previous, IsletPrevious{Environment: k.Environment, Version: k.Version, KeptUnix: k.KeptUnix, Size: max(k.Size, 0)})
+	}
+	c.mu.Lock()
+	c.isletPrevious = previous
+	c.mu.Unlock()
+	var candidates []IsletUpdateCandidate
+	for _, k := range r.IsletUpdateCandidates {
+		if len(candidates) == maxCandidates || !validIslet.MatchString(k.Environment) {
+			break
+		}
+		tag := k.Tag
+		if !catalog.TagPattern.MatchString(tag) {
+			tag = catalog.Latest
+		}
+		candidates = append(candidates, IsletUpdateCandidate{Environment: k.Environment, Publisher: k.Publisher, PublisherIslet: k.PublisherIslet, Version: k.Version, Tag: tag, Used: k.Used})
+	}
+	p, err := plan(r)
+	return candidates, p, err
+}
+
+// UpdateIslet asks osixia-atoll-agent whether the islet id may take the version of
+// manifest and signature, the one the catalog signed names, its disk
+// downloaded at disk, empty when its image is here already.
+func (c *Client) UpdateIslet(ctx context.Context, id string, manifest, signature []byte, disk string, signed SignedCatalog) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id, IsletManifest: manifest, IsletSignature: signature, IsletDiskPath: disk,
+		IsletCatalogs: signedCatalogs([]SignedCatalog{signed})})
+}
+
+// RenewIslet is UpdateIslet for an islet worked in: its renewal, keep
+// keeping its former version aside (ARCHITECTURE.md 12.9, « Îlot utilisé »).
+func (c *Client) RenewIslet(ctx context.Context, id string, manifest, signature []byte, disk string, signed SignedCatalog, keep bool) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id, IsletManifest: manifest, IsletSignature: signature, IsletDiskPath: disk,
+		IsletCatalogs: signedCatalogs([]SignedCatalog{signed}), IsletRenew: true, IsletRenewKeep: keep})
+}
+
+// IsletPrevious is the former version a renewal kept of an islet.
+type IsletPrevious struct {
+	Environment, Version string
+	KeptUnix, Size       int64
+}
+
+// IsletPrevious are the former versions kept, as the last search said.
+func (c *Client) IsletPrevious() []IsletPrevious {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.isletPrevious)
+}
+
+// RevertIslet puts the stopped islet id back on its former version.
+func (c *Client) RevertIslet(ctx context.Context, id string) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REVERT_ISLET, Environment: id})
+}
+
+// DropPreviousIslet drops the former version kept of the islet id.
+func (c *Client) DropPreviousIslet(ctx context.Context, id string) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DROP_PREVIOUS_ISLET, Environment: id})
+}
+
+// DownloadUpdatesNow is « Télécharger maintenant ».
+func (c *Client) DownloadUpdatesNow(ctx context.Context) (IsletUpdatePlan, error) {
+	r, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW})
+	if err != nil {
+		return IsletUpdatePlan{}, err
+	}
+	return plan(r)
+}
+
+// DeferIsletUpdates is « Plus tard ».
+func (c *Client) DeferIsletUpdates(ctx context.Context) (IsletUpdatePlan, error) {
+	r, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DEFER_ISLET_UPDATES})
+	if err != nil {
+		return IsletUpdatePlan{}, err
+	}
+	return plan(r)
+}
+
+// CommitIsletUpdate follows the durable replacement authorized by UpdateIslet.
+func (c *Client) CommitIsletUpdate(ctx context.Context, id, version string) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: version})
+}

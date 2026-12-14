@@ -1,0 +1,31 @@
+/bin/
+/.osixia-atoll-dev-signing/
+/.tools/
+**/node_modules/
+/ui/frontend/dist/
+/ui/frontend/.test-build/
+/ui/frontend/builder/dist/
+# Programs that go build leaves when run from a module or a package
+# directory; make build writes them to bin/.
+/agent/*-agent
+/agent/osixia-atoll-agent
+/agent/osixia-atoll-dev-hardware
+/agent/osixia-atoll-file-relay
+/agent/osixia-atoll*
+/agent/cmd/*/*-agent
+/agent/cmd/osixia-atoll-agent/osixia-atoll-agent
+/ui/cmd/osixia-atoll/osixia-atoll
+/agent/cmd/osixia-atoll-recover/osixia-atoll-recover
+/ui/osixia-atoll-ui
+/ui/cmd/*/osixia-atoll-ui
+/ui/cmd/*/osixia-atoll-*
+/ui/cmd/osixia-atoll-guest-gateway/osixia-atoll-guest-gateway
+# What debhelper leaves while building the packages (scripts/packages.sh).
+/debian/changelog
+/debian/files
+/debian/*.substvars
+/debian/*.debhelper
+/debian/*.debhelper.log
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/osixia-atoll-*/

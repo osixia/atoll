@@ -1,0 +1,141 @@
+package main
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/osixia/atoll/contracts/installmedia"
+)
+
+func TestHasFlag(t *testing.T) {
+	if !hasFlag("roothash=ab osixia-atoll.install quiet\n", installFlag) {
+		t.Fatal("flag not seen")
+	}
+	if hasFlag("osixia-atoll.install=0 x-osixia-atoll.install", installFlag) {
+		t.Fatal("part of a word taken for the flag")
+	}
+}
+
+// fakeDisk makes a disk in a fake /sys/block.
+func fakeDisk(t *testing.T, sys, name string, bytes int64, removable int) {
+	t.Helper()
+	dir := filepath.Join(sys, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for f, v := range map[string]string{"size": strconv.FormatInt(bytes/512, 10), "removable": strconv.Itoa(removable), "ro": "0"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(v+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestChooseDisk(t *testing.T) {
+	sys := t.TempDir()
+	fakeDisk(t, sys, "sda", 64<<30, 0) // the ISO's, never chosen
+	fakeDisk(t, sys, "vda", 40<<30, 0)
+	fakeDisk(t, sys, "sdb", 64<<30, 1) // removable
+	usb := filepath.Join(t.TempDir(), "usb1")
+	fakeDisk(t, usb, "sdc", 64<<30, 0)
+	if err := os.Symlink(filepath.Join(usb, "sdc"), filepath.Join(sys, "sdc")); err != nil {
+		t.Fatal(err)
+	}
+	fakeDisk(t, sys, "loop0", 64<<30, 0)
+	fakeDisk(t, sys, "sr0", 64<<30, 0)
+	if got, err := chooseDisk(sys, "sda"); err != nil || got != "vda" {
+		t.Fatal(got, err)
+	}
+	fakeDisk(t, sys, "nvme0n1", 128<<30, 0)
+	if _, err := chooseDisk(sys, "sda"); err == nil || !strings.Contains(err.Error(), "several") {
+		t.Fatal("two disks accepted:", err)
+	}
+	small := t.TempDir()
+	fakeDisk(t, small, "vda", 10<<30, 0)
+	if _, err := chooseDisk(small, "sda"); err == nil || !strings.Contains(err.Error(), "too small") {
+		t.Fatal("small disk accepted:", err)
+	}
+}
+
+func TestVerifyRepository(t *testing.T) {
+	if _, err := exec.LookPath("ostree"); err != nil {
+		t.Skip("ostree unavailable")
+	}
+	repo, tree := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(tree, "system"), []byte("system"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCmd(t.Context(), "ostree", "init", "--repo="+repo, "--mode=archive"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(t.Context(), "ostree", "commit", "--repo="+repo, "--branch=atoll", "--tree=dir="+tree, "--subject=test").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := installmedia.Manifest{Ref: "atoll", Commit: strings.TrimSpace(string(out))}
+	if err := verifyRepository(t.Context(), m, repo); err != nil {
+		t.Fatal(err)
+	}
+	objects, err := filepath.Glob(filepath.Join(repo, "objects", "*", "*.filez"))
+	if err != nil || len(objects) != 1 {
+		t.Fatalf("repository objects: %v, %v", objects, err)
+	}
+	if err := os.Remove(objects[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyRepository(t.Context(), m, repo); err == nil {
+		t.Fatal("repository missing an object was accepted")
+	}
+}
+
+func TestBootFilesRejectsChangedUKI(t *testing.T) {
+	esp := t.TempDir()
+	source := filepath.Join(t.TempDir(), "source.efi")
+	if err := os.WriteFile(source, []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	uki := installmedia.UKI{Name: "atoll.efi", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("original")))}
+	if err := bootFiles(esp, uki, source); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("changed UKI: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(esp, "EFI")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("EFI files published: %v", err)
+	}
+}
+
+func TestRepartNodes(t *testing.T) {
+	out := `[{"type":"esp","label":"ESP","uuid":"11111111-1111-4111-8111-111111111111","node":"/dev/vda1"},{"type":"root-x86-64","label":"osixia-atoll-root","uuid":"22222222-2222-4222-8222-222222222222","node":"/dev/vda2"},{"type":"linux-generic","label":"osixia-atoll-data","uuid":"33333333-3333-4333-8333-333333333333","node":"/dev/vda3"}]`
+	n, err := repartNodes([]byte(out), "/dev/vda")
+	if err != nil || n["esp"].Node != "/dev/vda1" || n[rootLabel].Node != "/dev/vda2" || n[dataLabel] != (part{"/dev/vda3", "33333333-3333-4333-8333-333333333333"}) {
+		t.Fatal(n, err)
+	}
+	if _, err := repartNodes([]byte(strings.Replace(out, "/dev/vda3", "/dev/sda3", 1)), "/dev/vda"); err == nil {
+		t.Fatal("partition of another disk accepted")
+	}
+	if _, err := repartNodes([]byte(`[{"type":"esp","label":"ESP","uuid":"11111111-1111-4111-8111-111111111111","node":"/dev/vda1"}]`), "/dev/vda"); err == nil {
+		t.Fatal("missing partitions accepted")
+	}
+	if _, err := repartNodes([]byte(strings.Replace(out, "33333333-3333-4333-8333-333333333333", "3333\\nWhat=/x", 1)), "/dev/vda"); err == nil {
+		t.Fatal("bad UUID accepted")
+	}
+}
+
+func TestDataMount(t *testing.T) {
+	etc := t.TempDir()
+	if err := dataMount(etc, "33333333-3333-4333-8333-333333333333"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(etc, "systemd/system", dataUnit))
+	if err != nil || !strings.Contains(string(b), "What=/dev/disk/by-partuuid/33333333-3333-4333-8333-333333333333\nWhere=/var/lib/osixia-atoll\n") {
+		t.Fatal(string(b), err)
+	}
+	if l, err := os.Readlink(filepath.Join(etc, "systemd/system/local-fs.target.wants", dataUnit)); err != nil || l != "../"+dataUnit {
+		t.Fatal(l, err)
+	}
+}

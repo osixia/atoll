@@ -1,0 +1,179 @@
+// Contract between osixia-atoll-agent and the agent of the Bluetooth system VM,
+// internal to osixia-atoll-agent (ARCHITECTURE.md 11.6.4).
+//
+// Frames travel over the virtio-serial port net.osixia.atoll.btvm, in both
+// directions: a 4-byte big-endian length, then the message. BlueZ runs in
+// the VM and decodes what comes over the radio, from anyone in range: the
+// VM is not trusted, and osixia-atoll-agent decodes strictly and validates every
+// field. osixia-atoll-agent keeps the keys of the paired devices and gives them at
+// each start; the VM keeps nothing across a restart. osixia-atoll-agent decides
+// what pairs: the pairing agent of the VM accepts only the pairing
+// osixia-atoll-agent asked for.
+syntax = "proto3";
+
+package osixia.atoll.btvm.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/btvmproto/v1;btvmv1";
+
+// VmMessage is sent by the agent of the Bluetooth VM to osixia-atoll-agent.
+message VmMessage {
+  oneof body {
+    Hello hello = 1;
+    Status status = 2;
+    Result result = 3;
+    Keys keys = 4;
+  }
+}
+
+// Hello opens each connection.
+message Hello {
+  // Kernel release the VM runs.
+  string kernel = 1;
+}
+
+// Status is sent after each change and again regularly, so that osixia-atoll-agent
+// knows the VM is alive.
+message Status {
+  // Whether BlueZ and the sound service of the VM answer on its bus.
+  bool ready = 1;
+  // Whether the VM has an adapter, the one osixia-atoll-agent relays to it.
+  bool adapter = 2;
+  // Generation of the last Setup applied, 0 before the first: osixia-atoll-agent
+  // brings the adapter once its keys are in place.
+  uint64 setup = 3;
+  // The address of the adapter, "AA:BB:CC:DD:EE:FF", empty without one.
+  string address = 4;
+  bool powered = 5;
+  bool discovering = 6;
+  // The devices BlueZ knows: in range, or paired.
+  repeated Device devices = 7;
+}
+
+// Keys are the keys of the paired devices as BlueZ keeps them, all of them,
+// for osixia-atoll-agent to keep and give back at the next start: sent at each
+// connection and when they change, not with every Status.
+message Keys {
+  // The address of the adapter they belong to.
+  string address = 1;
+  repeated Stored stored = 2;
+}
+
+// Device is a device BlueZ knows, as it declares itself: its name and its
+// class are told by the device and may be false.
+message Device {
+  string address = 1;
+  // The name the device gives, empty without one.
+  string name = 2;
+  // The icon BlueZ derives from its class, such as "audio-card".
+  string icon = 3;
+  bool paired = 4;
+  bool connected = 5;
+  bool trusted = 6;
+  // The signal while a search runs, 0 when unknown.
+  sint32 rssi = 7;
+  // While osixia-atoll-agent pairs it, the code the person types on the device,
+  // a keyboard, then Enter (passkey, six digits, or the PIN of an older
+  // one); pairing_entered the digits typed so far, as the device tells.
+  string pairing_code = 8;
+  uint32 pairing_entered = 9;
+  // The device shows pairing_code too, six digits: the person tells whether
+  // they are the same (Command.confirm), a phone or a computer.
+  bool pairing_confirm = 10;
+}
+
+// Stored is the file BlueZ keeps for a paired device: its keys.
+message Stored {
+  string address = 1;
+  bytes info = 2;
+}
+
+// Result answers a Command, by its id: empty error for success.
+message Result {
+  uint64 id = 1;
+  Error error = 2;
+}
+
+// Error is why a command failed, for osixia-atoll-agent to tell the person.
+enum Error {
+  ERROR_UNSPECIFIED = 0;
+  // The device refused: not in pairing mode, or bound to another one.
+  ERROR_REFUSED = 1;
+  // The device did not answer: too far, or off.
+  ERROR_NO_ANSWER = 2;
+  // The pairing was rejected or cancelled.
+  ERROR_REJECTED = 3;
+  // The device asks for a code, which cannot be shown yet.
+  ERROR_NEEDS_CODE = 4;
+  // No such device, or no adapter.
+  ERROR_UNKNOWN_DEVICE = 5;
+  // Any other failure of BlueZ.
+  ERROR_FAILED = 6;
+}
+
+// HostMessage is sent by osixia-atoll-agent to the agent of the Bluetooth VM.
+message HostMessage {
+  oneof body {
+    Setup setup = 1;
+    Command command = 2;
+  }
+}
+
+// Setup is what the VM keeps nothing of across a restart, sent at each
+// connection and at each change: the keys of the paired devices, written
+// for BlueZ before osixia-atoll-agent brings the adapter, and the name the devices
+// around see.
+message Setup {
+  uint64 generation = 1;
+  // The address of the adapter the keys belong to.
+  string address = 2;
+  repeated Stored stored = 3;
+  string name = 4;
+}
+
+// Command is an intention of the person, carried out by BlueZ, answered by
+// a Result of the same id.
+message Command {
+  uint64 id = 1;
+  oneof action {
+    // Searches for the devices in range for a while.
+    bool discover = 2;
+    // Pairs, trusts and connects the device of this address.
+    string pair = 3;
+    string connect = 4;
+    string disconnect = 5;
+    // Forgets the pairing.
+    string forget = 6;
+    // The answer of the person to the code a device shows while it pairs
+    // (Device.pairing_confirm): carried out at once, beside the commands in
+    // order, the pairing waiting for it.
+    Confirm confirm = 7;
+  }
+}
+
+// Kept is what osixia-atoll-agent keeps across the starts of the VM, in a private
+// file of its own; never sent.
+// Confirm answers the comparison of the code of the device address.
+message Confirm {
+  string address = 1;
+  bool same = 2;
+}
+
+message Kept {
+  // The Bluetooth was turned off: the VM does not run.
+  bool off = 1;
+  Keys keys = 2;
+  // The devices connected when the VM last ran, connected again when it
+  // starts, as a computer finds its headset again.
+  repeated string connected = 3;
+  // The devices whose keyboard the person accepted (ARCHITECTURE.md 11.6.4):
+  // accepted once, it types at each connection, as a paired device.
+  repeated string accepted_keyboards = 4;
+}
+
+// AudioStream opens a stream on the vsock port btvm.AudioPort: the first
+// frame, then the raw sound, in the format osixia-atoll-agent sets (btvm.Audio*),
+// played on the device of this address. One stream per device: a new one
+// ends the former. The microphone of the headsets comes later.
+message AudioStream {
+  string address = 1;
+}

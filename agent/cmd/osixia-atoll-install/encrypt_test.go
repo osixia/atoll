@@ -1,0 +1,106 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func chainFixture(t *testing.T, tpm string, setup byte) chainPaths {
+	dir := t.TempDir()
+	c := chainPaths{efivars: filepath.Join(dir, "efivars"), tpm: filepath.Join(dir, "tpm"), enroll: filepath.Join(dir, "enroll")}
+	for _, d := range []string{c.efivars, filepath.Join(c.tpm, "tpm0"), c.enroll} {
+		os.MkdirAll(d, 0o755)
+	}
+	os.WriteFile(filepath.Join(c.tpm, "tpm0/tpm_version_major"), []byte(tpm+"\n"), 0o644)
+	os.WriteFile(filepath.Join(c.efivars, "SetupMode-"+efiGlobal), []byte{6, 0, 0, 0, setup}, 0o644)
+	for _, e := range enrollments {
+		os.WriteFile(filepath.Join(c.enroll, e.name+".auth"), []byte("auth of "+e.name), 0o644)
+	}
+	return c
+}
+
+func TestStrongChain(t *testing.T) {
+	if ok, why := chainFixture(t, "2", 1).strong(); !ok {
+		t.Fatal(why)
+	}
+	for _, c := range []struct {
+		tpm   string
+		setup byte
+		why   string
+	}{{"1", 1, "TPM"}, {"2", 0, "Setup mode"}} {
+		if ok, why := chainFixture(t, c.tpm, c.setup).strong(); ok || !strings.Contains(why, c.why) {
+			t.Fatalf("%+v: %v %q", c, ok, why)
+		}
+	}
+	c := chainFixture(t, "2", 1)
+	os.Remove(filepath.Join(c.enroll, "KEK.auth"))
+	if ok, _ := c.strong(); ok {
+		t.Fatal("strong without the KEK")
+	}
+}
+
+// Each variable written once with its attributes; a firmware still in
+// Setup mode after PK is an error.
+func TestEnroll(t *testing.T) {
+	c := chainFixture(t, "2", 0)
+	if err := c.enrollKeys(); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range enrollments {
+		b, err := os.ReadFile(filepath.Join(c.efivars, e.name+"-"+e.guid))
+		if err != nil || !bytes.Equal(b, append([]byte{0x27, 0, 0, 0}, "auth of "+e.name...)) {
+			t.Fatalf("%s: %q %v", e.name, b, err)
+		}
+	}
+	if err := chainFixture(t, "2", 1).enrollKeys(); err == nil {
+		t.Fatal("Setup mode after PK not seen")
+	}
+}
+
+func TestStartKey(t *testing.T) {
+	dir := t.TempDir()
+	file, err := startKey(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(file)
+	if st, _ := os.Stat(file); len(b) != 32 || st.Mode().Perm() != 0o600 {
+		t.Fatalf("%d bytes", len(b))
+	}
+	wipeFile(file)
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("key file left")
+	}
+}
+
+func TestDataCrypttab(t *testing.T) {
+	etc := t.TempDir()
+	if err := dataMountEncrypted(etc, "33333333-3333-4333-8333-333333333333"); err != nil {
+		t.Fatal(err)
+	}
+	tab, _ := os.ReadFile(filepath.Join(etc, "crypttab"))
+	if !strings.Contains(string(tab), "\nosixia-atoll-data /dev/disk/by-partuuid/33333333-3333-4333-8333-333333333333 none tpm2-device=auto,headless\n") {
+		t.Fatalf("%s", tab)
+	}
+	unit, _ := os.ReadFile(filepath.Join(etc, "systemd/system", dataUnit))
+	if !strings.Contains(string(unit), "What=/dev/mapper/osixia-atoll-data\n") {
+		t.Fatalf("%s", unit)
+	}
+}
+
+func TestLocaleIn(t *testing.T) {
+	tree := t.TempDir()
+	if got := localeIn(tree, "fr"); got != "C.UTF-8" {
+		t.Fatal(got)
+	}
+	os.MkdirAll(filepath.Join(tree, "usr/lib/locale/fr_FR.utf8"), 0o755)
+	if got := localeIn(tree, "fr"); got != "fr_FR.UTF-8" {
+		t.Fatal(got)
+	}
+	if got := localeIn(tree, "de"); got != "C.UTF-8" {
+		t.Fatal(got)
+	}
+}

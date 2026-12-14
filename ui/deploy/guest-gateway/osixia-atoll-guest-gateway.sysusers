@@ -1,0 +1,4 @@
+# The account of the guest gateway (ARCHITECTURE.md 7.1), read by
+# systemd-sysusers: no home, no shell, no password, no group but its own,
+# to which osixia-atoll-agent gives the guest agent channels of the islets.
+u osixia-atoll-guest-gateway - "Osixia Atoll guest gateway" /nonexistent /usr/sbin/nologin

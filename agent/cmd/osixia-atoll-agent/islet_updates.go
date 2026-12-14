@@ -1,0 +1,326 @@
+package main
+
+import (
+	"errors"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/contracts/catalog"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// The new versions of the islets of a publisher in their state of base
+// (ARCHITECTURE.md 12.9 and 13.3): osixia-atoll-agent says which islets are in that
+// state, keeps what the interface found and decides when it downloads,
+// within the policy and the choice of the person, then verifies what was
+// downloaded before it lets the interface replace the files.
+
+// maxIsletOffers bounds the offers of one request, maxIsletCatalogs the
+// catalogs that bring them.
+const (
+	maxIsletOffers   = 64
+	maxIsletCatalogs = 8
+)
+
+type isletUpdates struct {
+	state *isletupdate.State
+	// session is the account of the session, whose files only are read.
+	session int
+	now     func() time.Time
+
+	// mu serializes the verifications of the disks, long, apart from the
+	// other requests of the islets.
+	mu sync.Mutex
+	// running are the islets whose VM runs or is paused, as the interface
+	// last told (ACTION_SET_RUNNING); none is replaced while it runs.
+	runningMu sync.Mutex
+	running   []string
+}
+
+func (u *isletUpdates) setRunning(ids []string) {
+	u.runningMu.Lock()
+	u.running = slices.Clone(ids)
+	u.runningMu.Unlock()
+}
+
+func (u *isletUpdates) isRunning(id string) bool {
+	u.runningMu.Lock()
+	defer u.runningMu.Unlock()
+	return slices.Contains(u.running, id)
+}
+
+func (u *isletUpdates) clock() time.Time {
+	if u.now != nil {
+		return u.now()
+	}
+	return time.Now()
+}
+
+var (
+	errIsletOffer   = errors.New("Cette nouvelle version d’îlot n’est pas valide.")
+	errIsletRunning = errors.New("Cet îlot est ouvert : il prendra sa nouvelle version à sa fermeture.")
+	errIsletUsed    = errors.New("Vous avez travaillé dans cet îlot : sa mise à jour le remet à neuf, à demander depuis la page Mises à jour.")
+)
+
+func planResponse(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
+	decision := map[isletupdate.Decision]agentv1.IsletUpdatePlan_Decision{
+		isletupdate.None: agentv1.IsletUpdatePlan_DECISION_NONE, isletupdate.Download: agentv1.IsletUpdatePlan_DECISION_DOWNLOAD,
+		isletupdate.Ask: agentv1.IsletUpdatePlan_DECISION_ASK, isletupdate.Deferred: agentv1.IsletUpdatePlan_DECISION_DEFERRED,
+	}[p.Decision]
+	out := &agentv1.IsletUpdatePlan{Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
+		DownloadDeferral: uint32(p.Rules.DownloadDeferral), InstallDeferral: uint32(p.Rules.InstallDeferral), MaxAge: uint32(p.Rules.MaxAge), CheckHours: uint32(p.Rules.CheckHours)}
+	if !p.DeferredUntil.IsZero() {
+		out.DeferredUntilUnix = p.DeferredUntil.Unix()
+	}
+	return out
+}
+
+// islets answers ACTION_ISLET_UPDATES: the islets in their state of base;
+// with offers, what to do with them, each offer checked against them.
+func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandidate, *agentv1.IsletUpdatePlan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.updates
+	if err := u.state.Check(); err != nil {
+		return nil, nil, err
+	}
+	var candidates []*agentv1.IsletUpdateCandidate
+	entries := map[string]envlist.Entry{}
+	p := s.policyNow()
+	for _, e := range s.trusted.Entries() {
+		switch {
+		case e.InBaseState():
+			candidates = append(candidates, &agentv1.IsletUpdateCandidate{Environment: e.ID, Publisher: e.Publisher, PublisherIslet: e.PublisherIslet, Version: e.Version, Tag: followedTag(p, e)})
+			entries[e.ID] = e
+		case e.Used():
+			// Shown only: an offer for it is refused (not in entries).
+			candidates = append(candidates, &agentv1.IsletUpdateCandidate{Environment: e.ID, Publisher: e.Publisher, PublisherIslet: e.PublisherIslet, Version: e.Version, Used: true, Tag: followedTag(p, e)})
+		}
+	}
+	if len(r.IsletUpdateOffers) == 0 {
+		return candidates, planResponse(u.state.Current(u.clock(), s.computerNow())), nil
+	}
+	if len(r.IsletUpdateOffers) > maxIsletOffers {
+		return nil, nil, errIsletOffer
+	}
+	var offers []isletupdate.Offer
+	for _, o := range r.IsletUpdateOffers {
+		e, ok := entries[o.Environment]
+		if !ok || o.Size < 0 || slices.ContainsFunc(offers, func(x isletupdate.Offer) bool { return x.Environment == o.Environment }) {
+			return nil, nil, errIsletOffer
+		}
+		version, err := s.offered(e, r.IsletCatalogs, p)
+		if err != nil || version != o.Version {
+			return nil, nil, errIsletOffer
+		}
+		offers = append(offers, isletupdate.Offer{Environment: o.Environment, Version: o.Version, Size: o.Size})
+	}
+	plan, err := u.state.Plan(u.clock(), s.computerNow(), offers)
+	if err != nil {
+		return nil, nil, err
+	}
+	return candidates, planResponse(plan), nil
+}
+
+// followedTag is the tag the islet of e follows (ARCHITECTURE.md 12.9,
+// « Étiquettes »): that of the policy p, otherwise the one the person chose,
+// latest without.
+func followedTag(p policy.Policy, e envlist.Entry) string {
+	if tag := p.IsletOf(policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, true)).Tag; tag != "" {
+		return tag
+	}
+	if e.Tag != "" {
+		return e.Tag
+	}
+	return catalog.Latest
+}
+
+// offered is the version the tag the islet of e follows (followedTag)
+// names in one of the catalogs signed, verified here: the first of its
+// publisher.
+func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p policy.Policy) (string, error) {
+	if err := s.updates.state.Check(); err != nil {
+		return "", err
+	}
+	if len(signed) > maxIsletCatalogs {
+		return "", errIsletOffer
+	}
+	var keys []isletfile.Key
+	if s.keys != nil {
+		keys = s.keys()
+	}
+	tag := followedTag(p, e)
+	err := error(isletupdate.ErrNotOffered)
+	for _, c := range signed {
+		if c == nil {
+			continue
+		}
+		version, e2 := isletupdate.Offered(e, c.Catalog, c.Signature, keys, tag)
+		if e2 == nil {
+			return version, nil
+		}
+		err = e2
+	}
+	return "", err
+}
+
+// updateIslet answers ACTION_UPDATE_ISLET: everything verified here before
+// the interface may replace the files of the islet.
+func (s *islets) updateIslet(r *agentv1.Request) error {
+	u := s.updates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	entry, ok := s.entry(r.Environment)
+	if !ok {
+		return errors.New("Îlot inconnu.")
+	}
+	if u.isRunning(entry.ID) {
+		return errIsletRunning
+	}
+	// An islet worked in takes a new version only by its renewal, which
+	// empties it (ARCHITECTURE.md 12.9, « Îlot utilisé »).
+	if !entry.InBaseState() && !r.IsletRenew {
+		return errIsletUsed
+	}
+	var keys []isletfile.Key
+	if s.keys != nil {
+		keys = s.keys()
+	}
+	want, err := s.offered(entry, r.IsletCatalogs, s.policyNow())
+	if err != nil {
+		return err
+	}
+	m, err := isletupdate.Check(entry, r.IsletManifest, r.IsletSignature, keys, want)
+	if err != nil {
+		return err
+	}
+	// The islet a layer is over is the one whose print its signed manifest
+	// names: the interface checked that print when it came. Its own
+	// manifest, when given, is verified too, and its disk when given.
+	if m.From != nil && len(r.IsletBaseManifest) > 0 {
+		b, err := isletupdate.CheckParent(m, r.IsletBaseManifest, r.IsletBaseSignature, keys)
+		if err != nil {
+			return err
+		}
+		if r.IsletBaseDiskPath != "" {
+			if err := isletupdate.Disk(r.IsletBaseDiskPath, b, u.session); err != nil {
+				return err
+			}
+		}
+	}
+	// The disk read here when given; else read already, kept with the
+	// images common to the people (ACTION_KEEP_ISLET_IMAGE), its print
+	// kept then.
+	if r.IsletDiskPath != "" {
+		if err := isletupdate.Disk(r.IsletDiskPath, m, u.session); err != nil {
+			return err
+		}
+		if err := u.state.Verified(m.Disk.SHA256); err != nil {
+			return err
+		}
+	} else if !u.state.WasVerified(m.Disk.SHA256) {
+		return isletupdate.ErrDisk
+	}
+	// Hashing a large disk must not block running notifications or other
+	// islets. Recheck identity, activity, tag and current keys under
+	// the mutation lock before persisting authorization.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, ok := s.entry(entry.ID)
+	if !ok || current != entry {
+		return errIsletOffer
+	}
+	if u.isRunning(entry.ID) {
+		return errIsletRunning
+	}
+	want, err = s.offered(current, r.IsletCatalogs, s.policyNow())
+	if err != nil {
+		return err
+	}
+	if s.keys != nil {
+		keys = s.keys()
+	}
+	m, err = isletupdate.Check(current, r.IsletManifest, r.IsletSignature, keys, want)
+	if err != nil {
+		return err
+	}
+	base := ""
+	if m.From != nil {
+		base = m.From.SHA256
+	}
+	renew := r.IsletRenew && !current.InBaseState()
+	keep := r.IsletRenewKeep
+	// The backup before, when the policy imposes it, whatever was asked.
+	if _, backup, imposed, _ := s.policyNow().RenewOf(policy.NamedIslet(current.ID, current.Instance, current.Publisher, current.PublisherIslet, true)); imposed {
+		keep = backup
+	}
+	return u.state.Prepare(entry.ID, isletupdate.Prepared{From: entry.Version, Version: m.Version, Ephemeral: m.Wishes.Ephemeral, Image: m.Disk.SHA256, Parent: base,
+		Renew: renew, Keep: renew && keep})
+}
+
+func (s *islets) computerNow() policy.Computer {
+	if s.computer == nil {
+		return policy.Computer{}
+	}
+	return s.computer()
+}
+
+func (s *islets) policyNow() policy.Policy {
+	if s.applied == nil {
+		return policy.Policy{}
+	}
+	return s.applied()
+}
+
+// commitIsletUpdate follows the durable substitution, and is repeatable if its
+// acknowledgement was lost. Prepared identity survives an agent restart.
+func (s *islets) commitIsletUpdate(id, version string) error {
+	u := s.updates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := u.state.Check(); err != nil {
+		return err
+	}
+	e, ok := s.entry(id)
+	if !ok {
+		return errors.New("Îlot inconnu.")
+	}
+	p, prepared := u.state.Prepared(id)
+	if !prepared {
+		if e.Version == version && version != "" {
+			return nil
+		}
+		return errIsletOffer
+	}
+	if p.Version != version || (e.Version != p.From && e.Version != p.Version) {
+		return errIsletOffer
+	}
+	// Updated preserves Fresh: a late acknowledgement never empties a used
+	// disk. A renewal made the disk again: in its state of base.
+	if p.Renew {
+		if err := s.trusted.Renewed(id, p.Version, p.Ephemeral, p.Image, p.Parent, p.Keep, u.clock().Unix()); err != nil {
+			return err
+		}
+	} else if err := s.trusted.Updated(id, p.Version, p.Ephemeral, p.Image, p.Parent); err != nil {
+		return err
+	}
+	if err := u.state.Updated(id); err != nil {
+		return err
+	}
+	// The former image of the islet, and the former version a renewal
+	// replaced, unless another islet stands on them (ARCHITECTURE.md
+	// 11.2.1): kept as the former version, it still stands.
+	left := []string{e.Image, e.Parent}
+	if p.Renew && e.Previous != nil {
+		left = append(left, e.Previous.Image, e.Previous.Parent)
+	}
+	go s.releaseImages(left...)
+	return nil
+}

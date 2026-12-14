@@ -1,0 +1,925 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@source "./";
+
+@custom-variant dark (&:is(.dark *));
+
+/* shadcn/ui theme: neutral base with the "violet" accent of ui.shadcn.com/themes,
+   refined for Osixia Atoll: Inter, one surface for the menu and the pages, and
+   in the dark theme layers of white over a slightly cool ground. */
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  /* The violet of Atoll, set once here: kept where the page of an islet
+     takes its colour for --primary (lib/colors.ts, accent). */
+  --brand: var(--primary);
+  --radius: 0.75rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(0.975 0.002 286);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.541 0.281 293.009);
+  --primary-foreground: oklch(0.969 0.016 293.756);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  /* What asks attention without being an error: amber, readable on both themes. */
+  --warning: oklch(0.666 0.179 58.318);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.702 0.183 293.541);
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.541 0.281 293.009);
+  --sidebar-primary-foreground: oklch(0.969 0.016 293.756);
+  --sidebar-accent: oklch(0 0 0 / 6%);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.702 0.183 293.541);
+}
+
+/* The ground (#16161a) stays opaque: the lock screen and the dialogs paint
+   with it. The window alone takes it translucent (App.tsx). The surfaces
+   that are drawn over it are layers of white; the popovers, opaque and
+   lighter, are never mistaken for what is behind them. */
+.dark {
+  --background: oklch(0.2 0.007 286);
+  --foreground: oklch(0.97 0.003 286);
+  --card: oklch(0.235 0.007 286);
+  --card-foreground: oklch(0.97 0.003 286);
+  --popover: oklch(0.255 0.008 286);
+  --popover-foreground: oklch(0.97 0.003 286);
+  --primary: oklch(0.541 0.247 293);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(1 0 0 / 9%);
+  --secondary-foreground: oklch(0.97 0.003 286);
+  --muted: oklch(1 0 0 / 6%);
+  --muted-foreground: oklch(0.7 0.01 286);
+  --accent: oklch(1 0 0 / 7%);
+  --accent-foreground: oklch(0.97 0.003 286);
+  --destructive: oklch(0.704 0.191 22.216);
+  --warning: oklch(0.828 0.189 84.429);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.606 0.25 292.717);
+  --sidebar: oklch(0.2 0.007 286);
+  --sidebar-foreground: oklch(0.97 0.003 286);
+  --sidebar-primary: oklch(0.541 0.247 293);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(1 0 0 / 9%);
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.606 0.25 292.717);
+}
+
+/* High contrast (page Écran, data-contrast on the root of every window):
+   the secondary texts readable at 7:1 at least (WCAG AAA) on the ground of
+   their theme, the edges of cards, fields and buttons drawn plainly, the
+   focus marked by a full ring, what is dimmed in the bar less so, its
+   pills outlined, and the waves fainter behind the texts. Only colours:
+   the layout and the sizes stay. */
+[data-contrast="high"] {
+  --muted-foreground: oklch(0.38 0 0);
+  --border: oklch(0.5 0 0);
+  --input: oklch(0.45 0 0);
+  --ring: oklch(0.45 0.25 293);
+  --sidebar-border: oklch(0.5 0 0);
+  --sidebar-accent: oklch(0 0 0 / 12%);
+  --sidebar-ring: oklch(0.45 0.25 293);
+}
+[data-contrast="high"].dark {
+  --muted-foreground: oklch(0.88 0.005 286);
+  --border: oklch(1 0 0 / 45%);
+  --input: oklch(1 0 0 / 55%);
+  --ring: oklch(0.78 0.15 293);
+  --sidebar-border: oklch(1 0 0 / 45%);
+  --sidebar-accent: oklch(1 0 0 / 16%);
+  --sidebar-ring: oklch(0.78 0.15 293);
+}
+[data-contrast="high"] :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+[data-contrast="high"] .opacity-50 { opacity: 0.75; }
+[data-contrast="high"] .border-foreground\/25 { border-color: color-mix(in oklab, var(--foreground) 70%, transparent); }
+[data-contrast="high"] .wave-layer { opacity: 0.4; }
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-background text-foreground select-none; }
+  input, textarea, [contenteditable="true"] {
+    @apply select-text;
+  }
+}
+
+/* The drawings whose parts move with CSS lengths take the inverse of the
+   double zoom WebKit gives those lengths (lib/svg-zoom.ts); sized in
+   percentages, they keep their size. */
+.svg-unzoomed { zoom: var(--svg-zoom, 1); }
+
+/* The waves leave when the decorations of their window rest
+   (restDecorations), or when the veil that carries them closes
+   (data-wave-out), and come back when it wakes or opens. As a horizon,
+   by depth (--wave-depth, 0 at the back): rising quickly from below the
+   screen, the back first and slowest, each nearer layer later and quicker,
+   the front last; leaving more slowly, the front dives first and quickest,
+   the back last and slowest. Only up and down: neither fade, stretch nor bounce. These
+   short transitions run apart from the stopped wave clock; nothing ticks
+   once the waves have left. A wake during the exit reverses from the
+   current pose. Still waves never leave. */
+[data-rest-wave] .wave-layer {
+  translate: 0 0;
+  transition: translate calc(400ms - var(--wave-depth) * 55ms) cubic-bezier(0.22, 1, 0.36, 1) calc(var(--wave-depth) * 65ms);
+}
+:is(html[data-decorations-resting] [data-rest-wave], [data-rest-wave][data-wave-out]) .wave-layer {
+  translate: 0 100%;
+  transition: translate calc(420ms + (2 - var(--wave-depth)) * 100ms) cubic-bezier(0.55, 0, 1, 0.45) calc((2 - var(--wave-depth)) * 110ms);
+}
+/* The window of the interface, hidden (blankPage): its waves leave at once,
+   unseen, and rise as above when it shows. */
+html[data-waves-out] [data-rest-wave] .wave-layer { translate: 0 100%; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-rest-wave] .wave-layer { transition: none; }
+  :is(html[data-decorations-resting] [data-rest-wave], [data-rest-wave][data-wave-out]) .wave-layer { translate: none; }
+}
+
+/* The mark of Osixia Atoll (osixia-atoll-logo.tsx): when Osixia Atoll or
+   the bar appears, the shield fades in, then the top wave, then the bottom
+   one, in the same flowing motion as the loading below, and settles. Played
+   once, nothing runs afterwards. */
+@media (prefers-reduced-motion: no-preference) {
+  .osixia-atoll-logo > path { animation: osixia-atoll-logo-in 700ms ease-out both; }
+  .osixia-atoll-logo > path:nth-child(2) { animation-delay: 120ms; }
+  .osixia-atoll-logo > path:nth-child(3) { animation-delay: 240ms; }
+}
+@keyframes osixia-atoll-logo-in {
+  0% { opacity: 0; }
+  50%, 100% { opacity: 1; }
+}
+/* The mark while the first loading lasts (StartLoading, vault-page.tsx): a
+   swell runs through it, the shield first, then the top wave, then the
+   bottom one, each coming in a little faster than it goes out, like a wave,
+   until the screen comes. */
+@media (prefers-reduced-motion: no-preference) {
+  .osixia-atoll-logo-loop > path { animation: osixia-atoll-logo-swell 2.4s infinite both; }
+  .osixia-atoll-logo-loop > path:nth-child(1) { animation-name: osixia-atoll-logo-swell-shield; }
+  .osixia-atoll-logo-loop > path:nth-child(2) { animation-delay: 250ms; }
+  .osixia-atoll-logo-loop > path:nth-child(3) { animation-delay: 500ms; }
+}
+@keyframes osixia-atoll-logo-swell-shield {
+  0%, 100% { opacity: .2; animation-timing-function: ease-in-out; }
+  35% { opacity: 1; animation-timing-function: ease-in-out; }
+}
+@keyframes osixia-atoll-logo-swell {
+  0%, 100% { opacity: 0; animation-timing-function: ease-in-out; }
+  35% { opacity: 1; animation-timing-function: ease-in-out; }
+}
+
+/* The islet of a home card (islet.tsx): the wavelets rock in place like
+   cartoon water, the palm sways and its fronds flutter. Shifted for each card
+   (--islet-flock-delay, --islet-monkey-delay), a flock flies by every 50 s,
+   flapping, and every 120 s the monkey hidden in the fronds climbs down the
+   trunk, hops on the islet, gets a fright and hurries back up. Hovering
+   the card plays a cartoon: the palm squashes, swings back and forth on its
+   foot, the fronds flap behind it and the front waves splash. Origins and
+   moves are in the units of the drawing: the foot of the palm at 80 85, its
+   crown at 83.5 36. Without motion, the birds and the monkey stay hidden. */
+.osixia-atoll-islet :is(.islet-flock, .islet-monkey) { opacity: 0; }
+/* Stop decorative loops, native boat/birds and hover/state effects alike.
+   The shared clock observes this attribute and drops the removed loops. */
+[data-decor-still] *, [data-decor-still] {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .osixia-atoll-islet * { transform-box: view-box; }
+  .osixia-atoll-islet .islet-wave { animation: osixia-atoll-islet-wave ease-in-out infinite alternate; }
+  .osixia-atoll-islet .islet-palm { transform-origin: 80px 85px; animation: osixia-atoll-sway 3.6s ease-in-out infinite alternate; }
+  .osixia-atoll-islet .islet-crown { transform-origin: 83.5px 36px; animation: osixia-atoll-flutter 1.8s ease-in-out infinite alternate; }
+  .osixia-atoll-islet .islet-flock { animation: osixia-atoll-flock 50s linear var(--islet-flock-delay) infinite; }
+  .osixia-atoll-islet .islet-wing { transform-origin: 6px 4px; animation: osixia-atoll-wing 360ms ease-in-out infinite alternate; }
+  .osixia-atoll-islet .islet-monkey { animation: osixia-atoll-monkey 120s ease-in-out var(--islet-monkey-delay) infinite; }
+  .osixia-atoll-islet .islet-monkey-face { transform-origin: 0 0; animation: osixia-atoll-monkey-face 120s step-end var(--islet-monkey-delay) infinite; }
+
+  :is(:hover, :focus-within) > .osixia-atoll-islet,
+  :is(:hover, :focus-within) > .osixia-atoll-decor > .osixia-atoll-islet {
+    & .islet-boing { transform-origin: 80px 85px; animation: osixia-atoll-boing 950ms ease-out both; }
+    & .islet-frond { transform-origin: 83.5px 36px; animation: osixia-atoll-frond 820ms ease-out 120ms both; }
+    & .islet-frond-left { animation-name: osixia-atoll-frond-left; }
+    & .islet-splash { transform-origin: 80px 112px; animation: osixia-atoll-splash 700ms ease-out 80ms both; }
+  }
+}
+/* The sky of the islet follows its environment (data-sky): the sun by day,
+   when it is open; the sun setting on the sea when it waits in the
+   background, the islet having a nap; the crescent moon and its stars at
+   night, when it is closed; no sky when it is missing. When the sky changes,
+   from the one it had (data-sky-from), the sun goes its way in a cartoon:
+   it rises in the east, on the right, overshooting, and goes round a point
+   under the sea, a quarter turn, to the west, on the left, where it
+   splashes and bounces on the sea before it settles, stretched as it falls
+   and squashed as it lands; at night it sinks. The moon comes in swinging.
+   Nothing plays when the card shows. The monkey only shows by day
+   (islet-day), the flock by day and at dusk (islet-light), the old pirate
+   ship, across the whole card (cqw), under any sky (islet-sea): they keep
+   going unseen, so that they fade in and out where they are rather than
+   jump. Without motion, the ship stays hidden. */
+.osixia-atoll-islet :is(.islet-day, .islet-light, .islet-sea) { opacity: 0; }
+.osixia-atoll-islet[data-sky="day"] .islet-day,
+.osixia-atoll-islet:is([data-sky="day"], [data-sky="dusk"]) .islet-light,
+.osixia-atoll-islet:not([data-sky="none"]) .islet-sea { opacity: 1; }
+.osixia-atoll-islet[data-sky="dusk"] .islet-sun-arc { transform: rotate(-90deg); }
+.osixia-atoll-islet:is([data-sky="night"], [data-sky="none"]) .islet-sun { transform: translateY(90px); }
+.osixia-atoll-islet .islet-ship { opacity: 0; }
+.osixia-atoll-islet :is(.islet-moon, .islet-stars) { opacity: 0; }
+.osixia-atoll-islet .islet-moon { transform: translateY(16px); }
+.osixia-atoll-islet[data-sky="night"] :is(.islet-moon, .islet-stars) { opacity: 1; transform: none; }
+/* The ship of a send between islets (files-crossing): it goes to its place
+   with a short transition and rides the waves, rocking as on the cards and
+   lifted twice by each wave that rolls under it. Its monkey (data-journey)
+   climbs down the palm of the islet the files come from, hops to its shore,
+   crouches and jumps onto the stern of the ship, waiting at the shore; it
+   rides there, then jumps out on the islet they go to, hops to its palm and
+   climbs into the fronds. Going back to its own palm, it plays its boarding
+   backwards, facing left. One-shot animations, outside the shared clock;
+   moves in the units of the islets, the foot of the palm at 80 85, its
+   crown at 84 44. The ship at the shore puts its stern at 143.7 63.9 of the
+   islet it comes from, at -20.9 63.9 of the one it reaches. */
+.files-crossing .crossing-monkey { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .files-crossing .crossing-ship { transition: left 0.6s linear; }
+  .files-crossing:not([data-still]) .crossing-bob { animation: files-crossing-ride 2.4s ease-in-out infinite; }
+  .files-crossing .crossing-wave { transform-box: fill-box; }
+  .files-crossing:not([data-still]) .crossing-wave { animation: files-crossing-waves 2.4s linear infinite; }
+  .files-crossing .crossing-monkey { transform-box: view-box; transform-origin: 0 0; }
+  .files-crossing[data-journey="board"] .crossing-monkey-board { animation: files-crossing-board var(--crossing-board-duration, 3.2s) ease-in-out both; }
+  .files-crossing[data-journey="return"] .crossing-monkey-board { animation: files-crossing-board 3.2s ease-in-out reverse both; }
+  .files-crossing[data-journey="aboard"] .crossing-monkey-aboard { opacity: 1; transform-origin: 0 0; animation: files-crossing-aboard 0.45s ease-out both; }
+  .files-crossing[data-journey="land"] .crossing-monkey-land { animation: files-crossing-land 3.2s ease-in-out both; }
+}
+@keyframes files-crossing-ride {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  25% { transform: rotate(0) translateY(-1.5px); }
+  50% { transform: rotate(4deg) translateY(0); }
+  75% { transform: rotate(0) translateY(-1.5px); }
+}
+@keyframes files-crossing-board {
+  0% { opacity: 0; transform: translate(84px, 44px); }
+  4% { opacity: 1; transform: translate(84px, 48px); }
+  12% { transform: translate(85px, 56px); }
+  15% { transform: translate(85px, 58px); }
+  24% { transform: translate(84.5px, 67px); }
+  27% { transform: translate(84px, 69px); }
+  36% { transform: translate(82px, 79px); }
+  42% { transform: translate(81px, 84px); }
+  48% { transform: translate(86px, 80px); }
+  54% { transform: translate(91px, 85px); }
+  60% { transform: translate(96px, 82px); }
+  66% { transform: translate(101px, 86.5px); }
+  72% { transform: translate(106px, 83px); }
+  77% { transform: translate(108px, 87.5px) scale(1.12, 0.82); animation-timing-function: ease-out; }
+  85% { transform: translate(126px, 48px) scale(0.9, 1.15); animation-timing-function: ease-in; }
+  92% { opacity: 1; transform: translate(143.7px, 63.9px); }
+  92.01%, 100% { opacity: 0; transform: translate(143.7px, 63.9px); }
+}
+@keyframes files-crossing-aboard {
+  0% { transform: scale(1.15, 0.8); }
+  45% { transform: scale(0.92, 1.1); }
+  75% { transform: scale(1.04, 0.96); }
+  100% { transform: none; }
+}
+@keyframes files-crossing-land {
+  0% { opacity: 1; transform: translate(-20.9px, 63.9px); }
+  6% { transform: translate(-20.9px, 63.9px) scale(1.12, 0.82); animation-timing-function: ease-out; }
+  17% { transform: translate(14px, 46px) scale(0.9, 1.15); animation-timing-function: ease-in; }
+  28% { transform: translate(54px, 91px) scale(1.15, 0.82); }
+  33% { transform: translate(56px, 89.5px); }
+  39% { transform: translate(61px, 85px); }
+  45% { transform: translate(67px, 87.5px); }
+  51% { transform: translate(72px, 83px); }
+  57% { transform: translate(77px, 85.5px); }
+  62% { transform: translate(81px, 84px); }
+  68% { transform: translate(82px, 79px); }
+  75% { transform: translate(84px, 69px); }
+  78% { transform: translate(84.5px, 67px); }
+  86% { transform: translate(85px, 58px); }
+  89% { transform: translate(85px, 56px); }
+  96% { opacity: 1; transform: translate(84px, 48px); }
+  100% { opacity: 0; transform: translate(84px, 44px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .osixia-atoll-islet :is(.islet-moon, .islet-stars) { transition: transform 1s ease-in-out, opacity 1s ease-in-out; }
+  .osixia-atoll-islet[data-sky="night"] .islet-moon { transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1), ease-in-out; }
+  .osixia-atoll-islet .islet-sun-body { transform-origin: 132px 24px; }
+  .osixia-atoll-islet .islet-sun-arc { transform-origin: 113px 111px; }
+  .osixia-atoll-islet[data-sky-from="day"][data-sky="dusk"] .islet-sun-arc { animation: osixia-atoll-sun-west 1.6s both; }
+  .osixia-atoll-islet[data-sky-from="day"][data-sky="dusk"] .islet-sun { animation: osixia-atoll-sun-bounce 1.6s both; }
+  .osixia-atoll-islet[data-sky-from="day"][data-sky="dusk"] .islet-sun-body { animation: osixia-atoll-sun-splash 1.6s ease-in-out both; }
+  .osixia-atoll-islet[data-sky-from="dusk"][data-sky="day"] .islet-sun-arc { animation: osixia-atoll-sun-east 1s both; }
+  .osixia-atoll-islet[data-sky-from="night"][data-sky="day"] .islet-sun { animation: osixia-atoll-sun-up 1s both; }
+  .osixia-atoll-islet[data-sky-from]:not([data-sky-from="none"])[data-sky="day"] .islet-sun-body { animation: osixia-atoll-sun-stretch 1s ease-out both; }
+  .osixia-atoll-islet[data-sky-from="day"][data-sky="night"] .islet-sun { animation: osixia-atoll-sun-down 1s both; }
+  .osixia-atoll-islet:is([data-sky-from="dusk"][data-sky="night"], [data-sky-from="night"][data-sky="dusk"]) .islet-sun-arc { animation: osixia-atoll-sun-west-held 1s both; }
+  .osixia-atoll-islet[data-sky-from="dusk"][data-sky="night"] .islet-sun { animation: osixia-atoll-sun-sink 1s both; }
+  .osixia-atoll-islet[data-sky-from="night"][data-sky="dusk"] .islet-sun { animation: osixia-atoll-sun-surface 1s both; }
+  .osixia-atoll-islet[data-sky-from][data-sky="night"] .islet-moon-swing { transform-origin: 132px 2px; animation: osixia-atoll-moon-swing 1.4s ease-out both; }
+  .osixia-atoll-islet .islet-ship { animation: osixia-atoll-ship 80s linear var(--islet-ship-delay) infinite; }
+  .osixia-atoll-islet .islet-bob { animation: osixia-atoll-bob 1.6s ease-in-out infinite alternate; }
+  .osixia-atoll-islet .islet-rays { transform-origin: 132px 24px; animation: osixia-atoll-rays 30s linear infinite; }
+  .osixia-atoll-islet .islet-star { transform-box: fill-box; transform-origin: center; animation: osixia-atoll-twinkle 2.4s ease-in-out infinite alternate; }
+  .osixia-atoll-islet :is(.islet-day, .islet-light, .islet-sea) { transition: opacity 0.8s ease-in-out; }
+  .osixia-atoll-islet[data-sky="none"] :is(.islet-wave, .islet-palm, .islet-crown) { animation: none; }
+  /* Opacity alone still runs the animations of an invisible sky. */
+  .osixia-atoll-islet:not([data-sky="night"]) .islet-star,
+  .osixia-atoll-islet:is([data-sky="night"], [data-sky="none"]) :is(.islet-rays, .islet-flock, .islet-wing),
+  .osixia-atoll-islet:not([data-sky="day"]) :is(.islet-monkey, .islet-monkey-face),
+  .osixia-atoll-islet[data-sky="none"] :is(.islet-ship, .islet-bob) { animation: none; }
+}
+@keyframes osixia-atoll-rays {
+  to { transform: rotate(360deg); }
+}
+@keyframes osixia-atoll-sun-west {
+  0% { transform: rotate(0); animation-timing-function: ease-in; }
+  72%, 100% { transform: rotate(-90deg); }
+}
+@keyframes osixia-atoll-sun-bounce {
+  0%, 72% { transform: translateY(0); animation-timing-function: ease-out; }
+  82% { transform: translateY(-18px); animation-timing-function: ease-in; }
+  90% { transform: translateY(0); animation-timing-function: ease-out; }
+  95% { transform: translateY(-6px); animation-timing-function: ease-in; }
+  100% { transform: translateY(0); }
+}
+@keyframes osixia-atoll-sun-splash {
+  0% { transform: rotate(90deg); }
+  60% { transform: rotate(90deg) scale(0.9, 1.12); }
+  72% { transform: rotate(90deg) scale(1.3, 0.75); }
+  80% { transform: rotate(90deg) scale(0.95, 1.05); }
+  90% { transform: rotate(90deg) scale(1.15, 0.88); }
+  96%, 100% { transform: rotate(90deg); }
+}
+@keyframes osixia-atoll-sun-east {
+  0% { transform: rotate(-90deg); animation-timing-function: ease-out; }
+  80% { transform: rotate(5deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(0); }
+}
+@keyframes osixia-atoll-sun-west-held {
+  from, to { transform: rotate(-90deg); }
+}
+@keyframes osixia-atoll-sun-up {
+  0% { transform: translateY(90px); animation-timing-function: ease-out; }
+  65% { transform: translateY(-10px); animation-timing-function: ease-in-out; }
+  85% { transform: translateY(4px); animation-timing-function: ease-in-out; }
+  100% { transform: translateY(0); }
+}
+@keyframes osixia-atoll-sun-stretch {
+  30% { transform: scale(0.8, 1.25); }
+  65% { transform: scale(1.2, 0.82); }
+  82% { transform: scale(0.94, 1.06); }
+}
+@keyframes osixia-atoll-sun-down {
+  0% { transform: translateY(0); animation-timing-function: ease-out; }
+  20% { transform: translateY(-8px); animation-timing-function: ease-in; }
+  100% { transform: translateY(90px); }
+}
+@keyframes osixia-atoll-sun-sink {
+  0% { transform: translateY(0); animation-timing-function: ease-out; }
+  25% { transform: translateY(-8px); animation-timing-function: ease-in; }
+  100% { transform: translateY(30px); }
+}
+@keyframes osixia-atoll-sun-surface {
+  0% { transform: translateY(30px); animation-timing-function: ease-out; }
+  55% { transform: translateY(-12px); animation-timing-function: ease-in; }
+  75% { transform: translateY(0); animation-timing-function: ease-out; }
+  87% { transform: translateY(-5px); animation-timing-function: ease-in; }
+  100% { transform: translateY(0); }
+}
+@keyframes osixia-atoll-moon-swing {
+  0% { transform: rotate(-25deg); }
+  35% { transform: rotate(14deg); }
+  60% { transform: rotate(-7deg); }
+  80% { transform: rotate(3deg); }
+}
+@keyframes osixia-atoll-ship {
+  0% { opacity: 1; transform: translate3d(calc(143px - 100cqw), 92px, 0); }
+  30% { opacity: 1; transform: translate3d(195px, 92px, 0); }
+  30.01%, 100% { opacity: 0; transform: translate3d(calc(143px - 100cqw), 92px, 0); }
+}
+/* One period of the lagoon, 10 of its 130 units, in a share of its own
+   length: a length in px would be zoomed twice (lib/svg-zoom.ts), and its
+   drawing, sized in rem, cannot take the inverse zoom. */
+@keyframes files-crossing-waves {
+  to { transform: translateX(-7.6923%); }
+}
+@keyframes osixia-atoll-bob {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+@keyframes osixia-atoll-twinkle {
+  from { opacity: 0.3; transform: scale(0.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes osixia-atoll-islet-wave {
+  from { transform: translate(-2.5px, 0.5px); }
+  to { transform: translate(2.5px, -1px); }
+}
+@keyframes osixia-atoll-flock {
+  0% { opacity: 1; transform: translate3d(175px, 22px, 0); }
+  4.61% { transform: translate3d(60px, 14px, 0); }
+  9.19% { opacity: 1; transform: translate3d(-60px, 20px, 0); }
+  13.8% { opacity: 1; transform: translate3d(-260px, 12px, 0); }
+  13.82%, 100% { opacity: 0; transform: translate3d(175px, 22px, 0); }
+}
+@keyframes osixia-atoll-wing {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(-0.4); }
+}
+@keyframes osixia-atoll-monkey {
+  0%, 50% { opacity: 0; transform: translate(84px, 44px); }
+  50.47% { opacity: 1; transform: translate(84px, 48px); }
+  51.11% { transform: translate(85px, 56px); }
+  51.43% { transform: translate(85px, 58px); }
+  51.9% { transform: translate(84.5px, 67px); }
+  52.22% { transform: translate(84px, 69px); }
+  52.69% { transform: translate(82px, 79px); }
+  53.01% { transform: translate(81px, 84px); }
+  53.33% { transform: translate(86px, 80px); }
+  53.64% { transform: translate(91px, 85px); }
+  53.96% { transform: translate(96px, 82px); }
+  54.27% { transform: translate(101px, 86.5px); }
+  54.59% { transform: translate(101px, 86.5px) scale(1.05, 0.9); }
+  54.75% { transform: translate(101px, 80px) scale(0.92, 1.12); }
+  54.91% { transform: translate(101px, 86.5px); }
+  55.31% { transform: translate(82px, 84px); }
+  55.7% { opacity: 1; transform: translate(84px, 50px); }
+  55.86%, 100% { opacity: 0; transform: translate(84px, 44px); }
+}
+@keyframes osixia-atoll-monkey-face {
+  0% { transform: none; }
+  54.91% { transform: scaleX(-1); }
+  55.7% { transform: none; }
+}
+@keyframes osixia-atoll-sway {
+  from { transform: rotate(-1.5deg); }
+  to { transform: rotate(1.5deg); }
+}
+@keyframes osixia-atoll-flutter {
+  from { transform: rotate(-2deg); }
+  to { transform: rotate(2deg); }
+}
+@keyframes osixia-atoll-boing {
+  0% { transform: none; }
+  15% { transform: rotate(4deg) scale(1.04, 0.92); }
+  40% { transform: rotate(-9deg) scale(0.97, 1.05); }
+  62% { transform: rotate(5deg); }
+  80% { transform: rotate(-2deg); }
+  100% { transform: none; }
+}
+@keyframes osixia-atoll-frond {
+  0% { transform: none; }
+  35% { transform: rotate(-14deg) scale(1.1); }
+  65% { transform: rotate(6deg) scale(0.96); }
+  100% { transform: none; }
+}
+@keyframes osixia-atoll-frond-left {
+  0% { transform: none; }
+  35% { transform: rotate(14deg) scale(1.1); }
+  65% { transform: rotate(-6deg) scale(0.96); }
+  100% { transform: none; }
+}
+@keyframes osixia-atoll-splash {
+  0% { transform: none; }
+  30% { transform: scale(1.04, 1.3); }
+  60% { transform: scale(0.98, 0.9); }
+  100% { transform: none; }
+}
+
+/* The colours of the Osixia logo, a gradient from yellow to red: a
+   signature only, never a state nor an action, its two ends being those of
+   warning and destructive. Its places: the phrase of the welcome, the
+   round of « Bonjour » with one person, the palm of home before the first
+   islet and that of its title once there are islets, the icons of the
+   cards of the start; with several people, each has one of its colours
+   with the violet of Atoll (vault-page). */
+:root { --osixia-yellow: #f8c238; --osixia-amber: #f19b37; --osixia-orange: #ed7a33; --osixia-coral: #e8542f; --osixia-red: #e30d29; }
+.osixia-gradient { background-image: linear-gradient(135deg, var(--osixia-yellow) 0%, var(--osixia-orange) 50%, var(--osixia-red) 100%); }
+.osixia-gradient-text {
+  background-image: linear-gradient(90deg, var(--osixia-yellow) 0%, var(--osixia-amber) 30%, var(--osixia-orange) 55%, var(--osixia-coral) 80%, var(--osixia-red) 100%);
+  background-clip: text; -webkit-background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+}
+
+/* Menu entries and page titles: in the spirit of the palm, each Lucide
+   icon plays its own little cartoon when its entry is hovered or focused,
+   and when its page opens. Children are matched in Lucide's drawing order;
+   the volume icons other than Volume2 simply lack the later children. */
+@keyframes osixia-atoll-buoy {
+  0% { opacity: 0; transform: scale(0.7); }
+  50% { opacity: 1; transform: scale(1.08); }
+  75% { transform: scale(0.97); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes osixia-atoll-fill-flash {
+  0% { fill: transparent; }
+  30% { fill: currentColor; }
+  65% { fill: currentColor; }
+  100% { fill: transparent; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .osixia-atoll-motion-icon > * { transform-box: fill-box; transform-origin: center; }
+
+  /* Volume2: the speaker thumps, filled as it pushes, as the bolt of
+     Énergie, then empty as the two waves pop out of it. */
+  [data-icon-motion="sound"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :nth-child(1) { animation: osixia-atoll-thump-fill 480ms ease-out both; }
+    & > :nth-child(2), & > :nth-child(3) {
+      transform-origin: 0% 50%;
+      animation: osixia-atoll-wave-out 420ms ease-out both;
+    }
+    & > :nth-child(2) { animation-delay: 140ms; }
+    & > :nth-child(3) { animation-delay: 260ms; }
+  }
+
+  /* Network: the top box drops in, the links grow, the two boxes below pop.
+     Each box fills as it appears, then empties: the top, then the left
+     one below, then the right one, a beat apart. */
+  [data-icon-motion="network"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :nth-child(3) { transform-origin: 50% 100%; animation: osixia-atoll-drop 480ms ease-out both, osixia-atoll-fill-flash 480ms ease-out both; }
+    & > :nth-child(5) { transform-origin: 50% 0%; animation: osixia-atoll-grow-y 220ms ease-out 220ms both; }
+    & > :nth-child(4) { transform-origin: 50% 0%; animation: osixia-atoll-grow-x 260ms ease-out 300ms both; }
+    & > :nth-child(2) { animation: osixia-atoll-pop 420ms ease-out 420ms both, osixia-atoll-fill-flash 420ms ease-out 420ms both; }
+    & > :nth-child(1) { animation: osixia-atoll-pop 420ms ease-out 500ms both, osixia-atoll-fill-flash 420ms ease-out 500ms both; }
+  }
+
+  /* Monitor: the screen switches on like an old TV, lit a moment, filled
+     as the bolt of Énergie, then the stand pops up. */
+  [data-icon-motion="screen"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :nth-child(1) { animation: osixia-atoll-switch-on 560ms ease-out both; }
+    & > :nth-child(2), & > :nth-child(3) { animation: osixia-atoll-pop-up 360ms ease-out 240ms both; }
+  }
+
+  /* Cable: each plug jumps out of its socket and snaps back, its body
+     filled as it jumps, as the speaker. */
+  [data-icon-motion="devices"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :is(:nth-child(5), :nth-child(6), :nth-child(7)) {
+      transform-box: view-box;
+      transform-origin: 5px 10px;
+      animation: osixia-atoll-plug-up 560ms ease-out both;
+    }
+    & > :nth-child(6) { animation: osixia-atoll-plug-up 560ms ease-out both, osixia-atoll-fill-flash 560ms ease-out both; }
+    & > :is(:nth-child(1), :nth-child(2), :nth-child(4)) {
+      transform-box: view-box;
+      transform-origin: 19px 14px;
+      animation: osixia-atoll-plug-down 560ms ease-out 140ms both;
+    }
+    & > :nth-child(1) { animation: osixia-atoll-plug-down 560ms ease-out 140ms both, osixia-atoll-fill-flash 560ms ease-out 140ms both; }
+  }
+
+  /* Keyboard: the keyboard squashes, the keys light up one after the other,
+     violet, swelling as they turn to the colour of the text, then back to
+     violet as they shrink; then the space bar, lit the same way as it grows. */
+  [data-icon-motion="input"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :nth-child(9) { animation: osixia-atoll-thump 420ms ease-out both; }
+    & > :is(:nth-child(1), :nth-child(2), :nth-child(3), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)) {
+      animation: osixia-atoll-key 420ms ease-in-out both;
+    }
+    & > :nth-child(6) { animation-delay: 80ms; }
+    & > :nth-child(1) { animation-delay: 140ms; }
+    & > :nth-child(3) { animation-delay: 200ms; }
+    & > :nth-child(5) { animation-delay: 260ms; }
+    & > :nth-child(8) { animation-delay: 320ms; }
+    & > :nth-child(2) { animation-delay: 380ms; }
+    & > :nth-child(4) { animation-delay: 440ms; }
+    & > :nth-child(7) { animation: osixia-atoll-grow-x 360ms ease-out 500ms both, osixia-atoll-key-light 420ms ease-in-out 500ms both; }
+  }
+
+  /* Zap: the bolt strikes, squashes on landing and flashes. */
+  [data-icon-motion="energy"]:is(:hover, :focus-within) .osixia-atoll-motion-icon > :nth-child(1) {
+    transform-origin: 50% 100%;
+    animation: osixia-atoll-strike 620ms ease-out both;
+  }
+
+  /* Settings (the page Réglages): the gear turns by one tooth and a half,
+     overshooting a little before it settles, as when it engages. */
+  [data-icon-motion="settings"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    animation: osixia-atoll-turn 700ms cubic-bezier(0.3, 0, 0.2, 1) both;
+    /* The gear fills as it turns, as the speaker, the screen and the bolt,
+       then empties as it stops; its centre stays open (SettingsGear). */
+    & > :nth-child(3) { animation: osixia-atoll-fill-flash 700ms ease-out both; }
+  }
+
+  /* SlidersHorizontal (the advanced settings): its three knobs slide along
+     their tracks, one after the other, as when a setting is adjusted. */
+  [data-icon-motion="advanced"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :is(:nth-child(3), :nth-child(4), :nth-child(8)) { animation: osixia-atoll-slide 620ms ease-in-out both; }
+    & > :nth-child(8) { animation-delay: 90ms; }
+    & > :nth-child(4) { animation-delay: 180ms; }
+  }
+
+  /* UserCog (the pages Administration): the person adjusts itself. The
+     gear beside it turns by three notches, a third of a turn each around
+     its centre, at 18 15 in Lucide's 24 units, swelling a little at each
+     click, and at each notch the head swells a little more, from its neck;
+     at the third it deflates at once, wobbles and takes back its size. The
+     gear ends where it was, after one full turn. */
+  [data-icon-motion="administration"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :nth-child(n+2):nth-child(-n+10) {
+      transform-box: view-box;
+      transform-origin: 18px 15px;
+      animation: osixia-atoll-ratchet 1200ms both;
+    }
+    & > :nth-child(11) { transform-origin: 50% 100%; animation: osixia-atoll-inflate 1200ms both; }
+  }
+
+  /* Download (the page Mises à jour): the arrow falls from above,
+     stretched by its speed, into the tray, which squashes under it and
+     springs back while the arrow bounces once and settles. */
+  [data-icon-motion="updates"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :is(:nth-child(1), :nth-child(3)) {
+      transform-box: view-box;
+      transform-origin: 12px 15px;
+      animation: osixia-atoll-fall-in 720ms ease-in both;
+    }
+    & > :nth-child(2) { transform-origin: 50% 100%; animation: osixia-atoll-catch 720ms ease-out both; }
+  }
+
+  /* LifeBuoy (the page À propos; still in the Control centre): it builds
+     itself from its centre, bouncing: the hole pops, then the four straps
+     spring out of it all at once, each from its end at the hole, then the
+     ring swells into place around them. */
+  [data-icon-motion="about"].osixia-atoll-page-title .osixia-atoll-motion-icon {
+    & > :nth-child(6) { animation: osixia-atoll-pop 420ms ease-out both; }
+    & > :nth-child(n+2):nth-child(-n+5) { animation: osixia-atoll-pop 380ms ease-out 200ms both; }
+    & > :nth-child(2) { transform-origin: 100% 100%; }
+    & > :nth-child(3) { transform-origin: 0% 100%; }
+    & > :nth-child(4) { transform-origin: 0% 0%; }
+    & > :nth-child(5) { transform-origin: 100% 0%; }
+    & > :nth-child(1) { animation: osixia-atoll-buoy 480ms ease-out 380ms both; }
+  }
+
+  /* Plus (« Ajouter un îlot » of the menu): it winds up, squashed, then
+     spins a quarter turn, overshooting as the gear, and lands; its two bars
+     then spring out one after the other, the second a beat behind, as a
+     jelly settling. A quarter turn leaves the « + » as it was. */
+  [data-icon-motion="add"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    animation: osixia-atoll-spin-in 620ms cubic-bezier(0.3, 0, 0.2, 1) both;
+    & > :nth-child(1) { animation: osixia-atoll-spring-x 520ms ease-out 360ms both; }
+    & > :nth-child(2) { animation: osixia-atoll-spring-y 520ms ease-out 440ms both; }
+  }
+
+  /* An islet of the menu: its square floats as on the water, the movement
+     of its icon when its page opens (floatIsletIcon, lib/page-motion). */
+  [data-icon-motion="islet"]:is(:hover, :focus-visible) > .osixia-atoll-motion-icon {
+    animation: osixia-atoll-float 700ms ease-in-out both;
+  }
+
+}
+
+@keyframes osixia-atoll-float {
+  0% { transform: none; }
+  30% { transform: translateY(-2px) rotate(-6deg); }
+  60% { transform: translateY(0) rotate(4deg); }
+  100% { transform: none; }
+}
+
+@keyframes osixia-atoll-pop {
+  0% { opacity: 0; transform: scale(0); }
+  60% { opacity: 1; transform: scale(1.2); }
+  80% { opacity: 1; transform: scale(0.92); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes osixia-atoll-ratchet {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.4); }
+  13% { transform: rotate(120deg) scale(1.15); animation-timing-function: ease-out; }
+  16%, 24% { transform: rotate(120deg); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.4); }
+  37% { transform: rotate(240deg) scale(1.15); animation-timing-function: ease-out; }
+  40%, 48% { transform: rotate(240deg); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.4); }
+  61% { transform: rotate(360deg) scale(1.2); animation-timing-function: ease-out; }
+  66%, 100% { transform: rotate(360deg); }
+}
+@keyframes osixia-atoll-inflate {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.6); }
+  13%, 24% { transform: scale(1.1); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.6); }
+  37%, 48% { transform: scale(1.18); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.6); }
+  61%, 66% { transform: scale(1.27); animation-timing-function: ease-in; }
+  72% { transform: scale(0.82, 0.88); animation-timing-function: ease-out; }
+  82% { transform: scale(1.06, 1.02); }
+  91% { transform: scale(0.97); }
+  100% { transform: none; }
+}
+@keyframes osixia-atoll-spin-in {
+  0% { transform: none; }
+  20% { transform: rotate(-18deg) scale(0.8); }
+  65% { transform: rotate(105deg) scale(1.18); }
+  82% { transform: rotate(84deg) scale(0.95); }
+  100% { transform: rotate(90deg); }
+}
+@keyframes osixia-atoll-spring-x {
+  0% { transform: none; }
+  30% { transform: scaleX(1.3); }
+  55% { transform: scaleX(0.85); }
+  78% { transform: scaleX(1.08); }
+  100% { transform: none; }
+}
+@keyframes osixia-atoll-spring-y {
+  0% { transform: none; }
+  30% { transform: scaleY(1.3); }
+  55% { transform: scaleY(0.85); }
+  78% { transform: scaleY(1.08); }
+  100% { transform: none; }
+}
+@keyframes osixia-atoll-turn {
+  0% { transform: rotate(0); }
+  70% { transform: rotate(75deg); }
+  100% { transform: rotate(60deg); }
+}
+@keyframes osixia-atoll-slide {
+  0% { transform: translateX(0); }
+  35% { transform: translateX(-3px); }
+  70% { transform: translateX(2px); }
+  100% { transform: translateX(0); }
+}
+@keyframes osixia-atoll-thump {
+  0% { transform: scale(1); }
+  25% { transform: scale(0.82); }
+  55% { transform: scale(1.14); }
+  80% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+@keyframes osixia-atoll-thump-fill {
+  0% { fill: transparent; transform: scale(1); }
+  25% { fill: currentColor; transform: scale(0.82); }
+  55% { fill: currentColor; transform: scale(1.14); }
+  80% { fill: transparent; transform: scale(0.96); }
+  100% { fill: transparent; transform: scale(1); }
+}
+@keyframes osixia-atoll-wave-out {
+  0% { opacity: 0; transform: translateX(-3px) scale(0.4); }
+  60% { opacity: 1; transform: translateX(1px) scale(1.15); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes osixia-atoll-drop {
+  0% { opacity: 0; transform: translateY(-7px); }
+  50% { opacity: 1; transform: translateY(0) scale(1.18, 0.78); }
+  72% { opacity: 1; transform: translateY(-1px) scale(0.92, 1.1); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes osixia-atoll-fall-in {
+  0% { opacity: 0; transform: translateY(-11px) scale(0.85, 1.25); }
+  20% { opacity: 1; }
+  45% { transform: translateY(1px) scale(1.15, 0.8); animation-timing-function: ease-out; }
+  65% { transform: translateY(-2.5px) scale(0.95, 1.08); animation-timing-function: ease-in; }
+  82% { transform: translateY(0) scale(1.04, 0.96); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes osixia-atoll-catch {
+  0%, 38% { transform: none; }
+  50% { transform: scale(1.1, 0.72); }
+  68% { transform: scale(0.97, 1.08); }
+  84% { transform: scale(1.02, 0.97); }
+  100% { transform: none; }
+}
+@keyframes osixia-atoll-grow-y {
+  0% { transform: scaleY(0); }
+  100% { transform: scaleY(1); }
+}
+@keyframes osixia-atoll-grow-x {
+  0% { transform: scaleX(0); }
+  65% { transform: scaleX(1.15); }
+  100% { transform: scaleX(1); }
+}
+@keyframes osixia-atoll-switch-on {
+  0% { opacity: 0.3; fill: transparent; transform: scale(1.12, 0.05); }
+  40% { opacity: 1; fill: currentColor; transform: scale(1.04, 1.12); }
+  65% { opacity: 1; fill: currentColor; transform: scale(0.96, 0.94); }
+  85% { opacity: 1; fill: transparent; transform: scale(1.02); }
+  100% { opacity: 1; fill: transparent; transform: scale(1); }
+}
+@keyframes osixia-atoll-pop-up {
+  0% { opacity: 0; transform: translateY(3px); }
+  60% { opacity: 1; transform: translateY(-1px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes osixia-atoll-plug-up {
+  0% { transform: translateY(0) rotate(0); }
+  30% { transform: translateY(-3px) rotate(-12deg); }
+  60% { transform: translateY(0.5px) rotate(5deg); }
+  80% { transform: translateY(-0.5px) rotate(-2deg); }
+  100% { transform: translateY(0) rotate(0); }
+}
+@keyframes osixia-atoll-plug-down {
+  0% { transform: translateY(0) rotate(0); }
+  30% { transform: translateY(3px) rotate(12deg); }
+  60% { transform: translateY(-0.5px) rotate(-5deg); }
+  80% { transform: translateY(0.5px) rotate(2deg); }
+  100% { transform: translateY(0) rotate(0); }
+}
+@keyframes osixia-atoll-key-light {
+  0% { stroke: var(--primary); }
+  50% { stroke: currentColor; }
+  100% { stroke: var(--primary); }
+}
+@keyframes osixia-atoll-key {
+  0% { stroke: var(--primary); transform: scale(1); }
+  50% { stroke: currentColor; transform: scale(1.9); }
+  100% { stroke: var(--primary); transform: scale(1); }
+}
+@keyframes osixia-atoll-strike {
+  0% { opacity: 0; fill: transparent; transform: translateY(-6px) rotate(-10deg) scale(0.9); }
+  40% { opacity: 1; fill: currentColor; transform: translateY(0) rotate(0) scale(1.16, 0.84); }
+  60% { opacity: 1; fill: currentColor; transform: scale(0.94, 1.08) rotate(5deg); }
+  80% { opacity: 1; fill: transparent; transform: rotate(-2deg); }
+  100% { opacity: 1; fill: transparent; transform: none; }
+}
+/* Under the colour of an environment (accent() in lib/colors.ts), the icons
+   of the outline and ghost buttons take it too; a destructive one stays red,
+   and the marks in the corner of an icon keep their colour (Marked). A button
+   inside a tooltip, a menu or a dialog trigger (asChild) takes the data-slot
+   of that trigger: it is known by its element and its variant, the toggles
+   apart; an icon with a colour of its own (a text-* class, as those of
+   Cohabitation) keeps it. */
+:is(button, a):is([data-variant="outline"], [data-variant="ghost"]):not([data-slot="toggle-group-item"], .text-destructive) svg:not([data-mark] *, [class*="text-"]) {
+  color: var(--environment, currentColor);
+}
+
+/* Keep disabled values readable without changing the native shadcn slider. */
+[data-slot="slider"][data-disabled] { opacity: 0.5; }
+[data-slot="slider"][data-disabled] [data-slot="slider-range"] {
+  background-color: var(--muted-foreground);
+}
+[data-slot="slider"][data-disabled] [data-slot="slider-thumb"] {
+  opacity: 1;
+  border-color: var(--muted-foreground);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* Rules that Radix ScrollArea and Sonner normally inject at runtime are
+   compiled here: the CSP forbids runtime style elements (see build.mjs). */
+[data-radix-scroll-area-viewport] { scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; }
+[data-radix-scroll-area-viewport]::-webkit-scrollbar { display: none; }
+
+/* The waves drift slowly to the left, each layer at its own pace (waves.tsx):
+   a layer is drawn twice as wide as its box and loops after half of it. */
+@theme {
+  --animate-wave-drift: wave-drift 60s linear infinite;
+  @keyframes wave-drift { to { transform: translateX(-50%); } }
+}
+
+/* An icon that asks to be looked at, such as the backups of an islet never
+   saved or long ago: it wiggles quickly one way and the other, then rests,
+   again and again while it asks; a small icon, the window hidden it stops. */
+@media (prefers-reduced-motion: no-preference) {
+  .osixia-atoll-wiggle { transform-origin: center; animation: osixia-atoll-wiggle 3s ease-in-out 0.6s infinite; }
+}
+@keyframes osixia-atoll-wiggle {
+  0%, 30%, 100% { transform: rotate(0); }
+  5% { transform: rotate(-18deg); }
+  10% { transform: rotate(16deg); }
+  15% { transform: rotate(-12deg); }
+  20% { transform: rotate(8deg); }
+  25% { transform: rotate(-4deg); }
+}
+/* One opacity layer keeps the alert border and its icon exactly in phase. */
+.control-tile-alert { opacity: 0.7; }
+@media (prefers-reduced-motion: no-preference) {
+  .control-tile-alert { animation: control-tile-alert 2.4s ease-in-out infinite; }
+  html.opacity-0 .control-tile-alert { animation-play-state: paused; }
+}
+@keyframes control-tile-alert {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.85; }
+}

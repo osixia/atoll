@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package osixia.atoll.enrollment.v1;
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1";
+
+// The organization file (ARCHITECTURE.md 6.0, « Fichier d’organisation »):
+// accepted only by a new computer. Its signature is by the key it carries;
+// a change of key is also signed by the former one.
+message OrganizationFile {
+  // The deterministic encoding of an Organization.
+  bytes payload = 1;
+  // Ed25519 by Organization.signing_key.
+  bytes signature = 2;
+  // Set together, for a change of key: the former key and its signature of
+  // the same payload.
+  bytes former_signing_key = 3;
+  bytes former_signature = 4;
+}
+
+message Organization {
+  // The organization's signing key: its MDM's, which also signs its
+  // responses, if it has one; otherwise a key of its own.
+  bytes signing_key = 1;
+  // Without an MDM, no enrollment.
+  Mdm mdm = 2;
+  // The configuration of the organization and that of the computer, as
+  // documents of contracts/policy (JSON), applied at the first start
+  // without an MDM.
+  bytes organization_configuration = 3;
+  bytes computer_configuration = 4;
+  // 5: the installation plan, its schema to define.
+  reserved 5;
+  // When it was signed: a file never takes the place of an older one's.
+  int64 signed_unix = 6;
+}
+
+message Mdm {
+  string origin = 1;
+  bytes encryption_key = 2;
+  bytes tls_authority_der = 3;
+}
+
+// The device signs the deterministic encoding using its own Ed25519 key.
+message EnrollmentRequest {
+  bytes organization_fingerprint = 1;
+  bytes nonce = 2;
+  bytes device_signing_key = 3;
+  bytes device_encryption_key = 4;
+  int64 expires_unix = 5;
+}
+
+// The MDM signs the deterministic encoding. The request digest binds both
+// device keys, the organization and the random nonce in one field.
+message EnrollmentResponse {
+  bytes request_digest = 1;
+  uint64 revision = 2;
+  string inventory_id = 3;
+  int64 expires_unix = 4;
+  bytes encrypted_configuration = 5;
+}
+
+message SignedEnrollment {
+  bytes payload = 1;
+  bytes signature = 2;
+}
+
+// Privileged local state. This message is never placed on the USB key.
+message EnrollmentState {
+  bytes organization = 1;
+  bytes request = 2;
+  bytes device_signing_private_key = 3;
+  bytes device_encryption_private_key = 4;
+  bytes accepted_response = 5;
+  int64 accepted_unix = 6;
+  uint64 applied_revision = 7;
+  string inventory_id = 8;
+}

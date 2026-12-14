@@ -1,0 +1,20 @@
+[Unit]
+Description=Osixia Atoll guest gateway, its socket for the interface
+# Never on the system of the installation of our ISO (osixia-atoll.install on
+# the command line of its UKI, ARCHITECTURE.md 6.0).
+ConditionKernelCommandLine=!osixia-atoll.install
+
+[Socket]
+# Root's alone (ARCHITECTURE.md 7.1): osixia-atoll-agent gives it to the
+# account it serves, the person's (giveGuestGateway), never to the start
+# window of our ISO. Kept by systemd while the gateway starts again: the
+# account given stays.
+ListenSequentialPacket=/run/osixia-atoll/guest-gateway.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

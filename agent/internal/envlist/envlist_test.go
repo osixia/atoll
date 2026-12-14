@@ -1,0 +1,414 @@
+package envlist
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var base = []string{"debian", "ubuntu", "internet", "windows", "islet-1", "islet-2", "builder"}
+
+// Without a file, the environments of base keep the indices of their
+// order, as before the list; written once, it is read back the same.
+func TestOpenNumbersTheBaseInOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, err := Open(path, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range base {
+		if index, ok := l.Index(id); !ok || index != i {
+			t.Fatalf("%s: index %d, %t", id, index, ok)
+		}
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("file %v, %v", info, err)
+	}
+	again, err := Open(path, base)
+	if err != nil || !slices.Equal(again.IDs(), base) {
+		t.Fatalf("read back %v, %v", again.IDs(), err)
+	}
+}
+
+// An islet added takes the lowest free index; removing one moves no other,
+// and its index is given again later.
+func TestAddAndRemoveMoveNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian", "ubuntu"})
+	a, err := l.Add(Identity{Person: "p1"})
+	if err != nil || a.ID != "islet-1" || a.Index != 2 || !a.Islet {
+		t.Fatalf("first islet %+v, %v", a, err)
+	}
+	b, _ := l.Add(Identity{Person: "p1"})
+	if b.ID != "islet-2" || b.Index != 3 {
+		t.Fatalf("second islet %+v", b)
+	}
+	if err := l.Remove(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if index, _ := l.Index(b.ID); index != 3 {
+		t.Fatalf("an islet moved: %d", index)
+	}
+	c, _ := l.Add(Identity{Person: "p1"})
+	if c.ID != "islet-1" || c.Index != 2 {
+		t.Fatalf("freed place not given again: %+v", c)
+	}
+	if l.Remove("debian") == nil || l.Remove("nope") == nil {
+		t.Fatal("removed an environment of base or an unknown one")
+	}
+	again, _ := Open(path, []string{"debian", "ubuntu"})
+	if index, ok := again.Index("islet-2"); !ok || index != 3 {
+		t.Fatalf("not kept: %d, %t", index, ok)
+	}
+}
+
+// An environment of base added later takes a free index, without moving
+// those already numbered.
+func TestOpenAddsANewEnvironmentOfBase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian"})
+	l.Add(Identity{Person: "p1"})
+	l2, err := Open(path, []string{"debian", "ubuntu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if index, _ := l2.Index("ubuntu"); index != 2 {
+		t.Fatalf("ubuntu at %d", index)
+	}
+	if index, _ := l2.Index("islet-1"); index != 1 {
+		t.Fatalf("islet moved to %d", index)
+	}
+}
+
+// An environment of base no longer given is no longer trusted, its index
+// freed; the others, and the islets added, keep theirs.
+func TestOpenForgetsAnEnvironmentOfBaseNoLongerGiven(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian", "ubuntu", "internet", "windows"})
+	added, _ := l.Add(Identity{Person: "p1"})
+	l2, err := Open(path, []string{"windows"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"debian", "ubuntu", "internet"} {
+		if _, ok := l2.Index(id); ok {
+			t.Fatalf("%s still trusted", id)
+		}
+	}
+	if index, _ := l2.Index("windows"); index != 3 {
+		t.Fatalf("windows moved to %d", index)
+	}
+	if index, ok := l2.Index(added.ID); !ok || index != added.Index {
+		t.Fatalf("islet moved: %d, %t", index, ok)
+	}
+	if next, _ := l2.Add(Identity{Person: "p1"}); next.Index != 0 {
+		t.Fatalf("freed index not given again: %+v", next)
+	}
+	if again, _ := Open(path, []string{"windows"}); slices.Contains(again.IDs(), "debian") {
+		t.Fatal("not written")
+	}
+}
+
+// A file from elsewhere is refused: unknown field, twice the same index or
+// identifier, a reserved index.
+func TestOpenRefusesABadFile(t *testing.T) {
+	for _, data := range []string{
+		`{"version":1,"entries":[{"id":"debian","index":0,"extra":1}]}`,
+		`{"version":1,"entries":[{"id":"debian","index":0},{"id":"ubuntu","index":0}]}`,
+		`{"version":1,"entries":[{"id":"debian","index":0},{"id":"debian","index":1}]}`,
+		`{"version":1,"entries":[{"id":"debian","index":62}]}`,
+		`{"version":1,"entries":[{"id":"../x","index":1}]}`,
+		`{"version":2,"entries":[]}`,
+		`{"version":1,"entries":[]} {}`,
+	} {
+		path := filepath.Join(t.TempDir(), "environments.json")
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(path, nil); err == nil {
+			t.Errorf("accepted %s", data)
+		}
+	}
+}
+
+// The list fills up to its bound, then refuses.
+func TestAddStopsAtTheBound(t *testing.T) {
+	l, _ := Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	for range HostIndex {
+		if _, err := l.Add(Identity{Person: "p1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := l.Add(Identity{Person: "p1"}); err == nil {
+		t.Fatal("added beyond the bound")
+	}
+}
+
+// An islet keeps the publisher and the islet it was added with, read back
+// the same; an identity half given or malformed is refused, as a file that
+// gives one to an environment of base.
+func TestIdentityKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian"})
+	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet"})
+	if err != nil || a.Publisher != "osixia" || a.PublisherIslet != "internet" {
+		t.Fatalf("added %+v, %v", a, err)
+	}
+	for _, bad := range []Identity{{Publisher: "osixia"}, {Islet: "internet"}, {Publisher: "Osixia", Islet: "internet"}, {Publisher: "osixia", Islet: "a/b"}} {
+		if _, err := l.Add(bad); err == nil {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
+	again, err := Open(path, []string{"debian"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := again.Entries(); len(e) != 2 || e[1].Publisher != "osixia" || e[1].PublisherIslet != "internet" {
+		t.Fatalf("read back %+v", e)
+	}
+	os.WriteFile(path, []byte(`{"version":1,"entries":[{"id":"debian","index":0,"publisher":"osixia","publisherIslet":"debian"}]}`), 0o600)
+	if _, err := Open(path, []string{"debian"}); err == nil {
+		t.Fatal("an environment of base with an identity accepted")
+	}
+}
+
+// An instance name is kept with a verified islet only, given to one islet
+// at most, and read back the same; a file that gives it twice is refused.
+func TestInstanceKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian"})
+	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Instance: "travail"})
+	if err != nil || a.Instance != "travail" {
+		t.Fatalf("added %+v, %v", a, err)
+	}
+	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Instance: "travail"}); !errors.Is(err, ErrInstanceTaken) {
+		t.Fatalf("a name given twice: %v", err)
+	}
+	for _, bad := range []Identity{{Instance: "perso"}, {Publisher: "osixia", Islet: "debian", Instance: "Perso"}} {
+		if _, err := l.Add(bad); err == nil {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
+	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian"}); err != nil {
+		t.Fatalf("an instance without name: %v", err)
+	}
+	again, err := Open(path, []string{"debian"})
+	if err != nil || again.Entries()[1].Instance != "travail" {
+		t.Fatalf("read back %+v, %v", again.Entries(), err)
+	}
+	os.WriteFile(path, []byte(`{"version":1,"entries":[{"id":"debian","index":0},{"id":"islet-1","index":1,"islet":true,"publisher":"osixia","publisherIslet":"debian","instance":"travail"},{"id":"islet-2","index":2,"islet":true,"publisher":"osixia","publisherIslet":"debian","instance":"travail"}]}`), 0o600)
+	if _, err := Open(path, []string{"debian"}); err == nil {
+		t.Fatal("a name given twice in the file accepted")
+	}
+}
+
+// An islet of a publisher is in its state of base until it runs, again
+// once reset; one that starts afresh always; one unverified, or of a list
+// written before, never. Kept across a reopening.
+func TestStateOfBase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, err := Open(path, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "2026.11.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	internet, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "2026.11.1", Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := l.Add(Identity{Person: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fresh.InBaseState() || !internet.InBaseState() || own.InBaseState() {
+		t.Fatalf("added: %+v %+v %+v", fresh, internet, own)
+	}
+	if err := l.Opened([]string{fresh.ID, internet.ID, own.ID, "debian"}); err != nil {
+		t.Fatal(err)
+	}
+	l, err = Open(path, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := func(id string) bool {
+		i := slices.IndexFunc(l.Entries(), func(e Entry) bool { return e.ID == id })
+		return l.Entries()[i].InBaseState()
+	}
+	if state(fresh.ID) || !state(internet.ID) {
+		t.Fatal("run, an islet stayed in its state of base, or one that starts afresh left it")
+	}
+	if err := l.Reset(fresh.ID); err != nil || !state(fresh.ID) {
+		t.Fatalf("reset: %v", err)
+	}
+	if l.Reset("debian") == nil {
+		t.Fatal("an environment of base reset")
+	}
+	// A version on an islet unverified, or one a manifest could not give,
+	// is refused.
+	if _, err := l.Add(Identity{Person: "p1", Version: "1"}); err == nil {
+		t.Fatal("a version without a publisher")
+	}
+	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "x", Version: "1 2"}); err == nil {
+		t.Fatal("an invalid version")
+	}
+	// A list written before: its islets are taken as used.
+	old := filepath.Join(t.TempDir(), "environments.json")
+	if err := os.WriteFile(old, []byte(`{"version":1,"entries":[{"id":"islet-1","index":0,"islet":true,"publisher":"osixia","publisherIslet":"debian"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err = Open(old, nil)
+	if err != nil || l.Entries()[0].InBaseState() {
+		t.Fatalf("former list: %v %+v", err, l.Entries())
+	}
+}
+
+// An islet is served to its person alone, those of base to all; an
+// instance of the policy is once by person.
+func TestServes(t *testing.T) {
+	l, err := Open(filepath.Join(t.TempDir(), "list.json"), []string{"base"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := l.Add(Identity{Person: "alice", Publisher: "osixia", Islet: "internet", Instance: "travail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.Serves(a.ID, "alice") || l.Serves(a.ID, "bob") || !l.Serves("base", "bob") || l.Serves("unknown", "alice") {
+		t.Fatal("served to the wrong person")
+	}
+	if _, err := l.Add(Identity{Person: "bob", Publisher: "osixia", Islet: "internet", Instance: "travail"}); err != nil {
+		t.Fatalf("instance of another person: %v", err)
+	}
+	if _, err := l.Add(Identity{Person: "alice", Publisher: "osixia", Islet: "internet", Instance: "travail"}); !errors.Is(err, ErrInstanceTaken) {
+		t.Fatalf("instance twice: %v", err)
+	}
+	if _, err := l.Add(Identity{}); err == nil {
+		t.Fatal("islet without person")
+	}
+}
+
+// A renewal keeps what the islet was, in its state of base after; going back
+// puts it again, worked in; the former version can be dropped.
+func TestRenewed(t *testing.T) {
+	l, err := Open(filepath.Join(t.TempDir(), "list.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	added, err := l.Add(Identity{Publisher: "osixia", Islet: "bureau", Version: "1", Image: a, Person: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := added.ID
+	if err := l.Renewed(id, "2", false, b, "", true, 100); err != nil {
+		t.Fatal(err)
+	}
+	e := l.Entries()[0]
+	if !e.Fresh || e.Version != "2" || e.Previous == nil || e.Previous.Version != "1" || e.Previous.Image != a || e.Previous.KeptUnix != 100 {
+		t.Fatalf("%+v %+v", e, e.Previous)
+	}
+	if err := l.Reverted(id); err != nil {
+		t.Fatal(err)
+	}
+	if e := l.Entries()[0]; e.Fresh || e.Version != "1" || e.Image != a || e.Previous != nil {
+		t.Fatalf("%+v", e)
+	}
+	if err := l.Reverted(id); err == nil {
+		t.Fatal("went back to nothing")
+	}
+	l.Renewed(id, "2", false, b, "", true, 200)
+	if err := l.DropPrevious(id); err != nil || l.Entries()[0].Previous != nil {
+		t.Fatal(err)
+	}
+}
+
+// The system of the manifest is kept with the islet, read back the same;
+// another value than linux or windows is refused.
+func TestAddKeepsTheSystem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian"})
+	a, err := l.Add(Identity{Person: "p1", System: "windows"})
+	if err != nil || a.System != "windows" {
+		t.Fatalf("islet %+v, %v", a, err)
+	}
+	if _, err := l.Add(Identity{Person: "p1", System: "macos"}); err == nil {
+		t.Fatal("an unknown system accepted")
+	}
+	again, _ := Open(path, []string{"debian"})
+	if i := slices.IndexFunc(again.Entries(), func(e Entry) bool { return e.ID == a.ID }); i < 0 || again.Entries()[i].System != "windows" {
+		t.Fatalf("system not kept: %+v", again.Entries())
+	}
+}
+
+// TestEveryIsletHasAnInstance: an islet added without a name of the policy
+// receives one drawn at random, apart from those of its person; one written
+// without, before, receives it at the opening, and keeps it.
+func TestEveryIsletHasAnInstance(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, err := Open(path, []string{"internet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := l.Add(Identity{Person: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := l.Add(Identity{Person: "p1"})
+	named, _ := l.Add(Identity{Person: "p1", Instance: "travail"})
+	if len(a.Instance) != 16 || a.Instance == b.Instance || named.Instance != "travail" {
+		t.Fatalf("instances %q %q %q", a.Instance, b.Instance, named.Instance)
+	}
+	if got := l.Instances("p1"); len(got) != 3 || got[a.ID] != a.Instance || len(l.Instances("p2")) != 0 {
+		t.Fatalf("instances of p1 %v", got)
+	}
+	// Written before the names drawn: given at the opening, then kept.
+	raw, _ := os.ReadFile(path)
+	without := strings.ReplaceAll(string(raw), `"instance":"`+a.Instance+`",`, "")
+	if without == string(raw) {
+		t.Fatalf("instance not found in %s", raw)
+	}
+	raw = []byte(without)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(path, []string{"internet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	given := again.Instances("p1")[a.ID]
+	if len(given) != 16 {
+		t.Fatalf("instance given at the opening %q", given)
+	}
+	if third, _ := Open(path, []string{"internet"}); third.Instances("p1")[a.ID] != given {
+		t.Fatal("instance not kept")
+	}
+}
+
+func TestARMArchitecturePersistsAcrossUpdate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := l.Add(Identity{Person: "p1", System: "linux", Architecture: "arm64", Publisher: "osixia", Islet: "internet", Version: "1", Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Updated(e.ID, "2", true, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := again.Entries()
+	if len(entries) != 1 || entries[0].Arch() != "arm64" || entries[0].Version != "2" {
+		t.Fatalf("entries: %+v", entries)
+	}
+}

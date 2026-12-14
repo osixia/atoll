@@ -1,0 +1,212 @@
+<?xml version="1.0"?>
+<!--
+  Osixia Atoll window placement for labwc. Wayland clients cannot position their
+  windows: labwc places them when they are mapped. The host interface maps its
+  window again on every view change, so these rules apply to each view.
+  The identifier is the Wayland app_id of the interface, its GTK application
+  identifier ("net.osixia.atoll.interface", bar.InterfaceID).
+  The decorations go with the view: labwc chooses them on the first map
+  only, hence the SetDecorations actions, which apply at every map. The
+  interface adds the rules of its Osixia Atoll bars ("net.osixia.atoll.bar.*"), one per screen,
+  between the "Osixia Atoll bars" markers when it starts.
+-->
+<labwc_config>
+  <!--
+    The room of the Osixia Atoll bars at the top of every screen, at the size
+    of each screen (bar.BarHeight in osixia-atoll-ui), is written with their rules:
+    new and maximized windows stay below them.
+  -->
+
+  <!--
+    No border nor invisible resize zone around the windows, which labwc keeps
+    even without decorations: the edges of the screens of the environments
+    and of the Osixia Atoll bars would show the resize cursor.
+  -->
+  <theme><keepBorder>no</keepBorder></theme>
+  <resize><minimumArea>0</minimumArea></resize>
+  <!--
+    Keys of the keyboard that set the host: brightness of the built-in screen,
+    through the interface and logind; volume and mute of the default speaker
+    and microphone, through WirePlumber. The interface follows these changes.
+    The power key asks the interface what the computer does: logind leaves
+    it to labwc while the interface holds it (station.HoldPowerKey).
+    Windows and Escape open « Afficher » or close the interface, never sent
+    to an environment: without a mouse, the only way out of an islet, whose
+    keys all go to it otherwise (ARCHITECTURE.md 10.6). Their binding is
+    written by the interface with the rules of the screens (bar.openKey), so
+    that « Afficher » opens on the screen of the window that has the keyboard. Alt and a digit,
+    from one view to another, and Alt and S, which turn the screen reader on or
+    off, are read by the page, not taken here (ARCHITECTURE.md 10.8).
+    No other binding, not even the labwc defaults (<default />): every other
+    key goes to the focused window, an environment's shortcuts included,
+    since labwc 0.9 offers no keyboard shortcuts inhibitor to the viewers.
+  -->
+  <keyboard>
+    <keybind key="XF86MonBrightnessUp"><action name="Execute" command="osixia-atoll-ui --brightness=5" /></keybind>
+    <keybind key="XF86MonBrightnessDown"><action name="Execute" command="osixia-atoll-ui --brightness=-5" /></keybind>
+    <keybind key="XF86PowerOff"><action name="Execute" command="osixia-atoll-ui --power-key" /></keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="wpctl set-volume --limit 1.0 @DEFAULT_AUDIO_SINK@ 5%+" /></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" /></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" /></keybind>
+    <keybind key="XF86AudioMicMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle" /></keybind>
+  </keyboard>
+  <!--
+    The mouse only focuses and raises the window clicked, and moves the one
+    window with a title bar. A click on the desktop of a screen without
+    environment takes the focus away, as a click in an environment does,
+    which closes a compact view. No binding of labwc of its own: its defaults
+    open, from that desktop, a menu that starts a terminal on the host,
+    reconfigures or quits labwc, and the menu of a window. menu.xml leaves
+    those menus empty as well.
+  -->
+  <mouse>
+    <context name="Client">
+      <mousebind button="Left" action="Press"><action name="Focus" /><action name="Raise" /></mousebind>
+      <mousebind button="Middle" action="Press"><action name="Focus" /><action name="Raise" /></mousebind>
+      <mousebind button="Right" action="Press"><action name="Focus" /><action name="Raise" /></mousebind>
+    </context>
+    <context name="Root">
+      <mousebind button="Left" action="Press"><action name="Unfocus" /></mousebind>
+      <mousebind button="Middle" action="Press"><action name="Unfocus" /></mousebind>
+      <mousebind button="Right" action="Press"><action name="Unfocus" /></mousebind>
+    </context>
+    <context name="Title">
+      <mousebind button="Left" action="Press"><action name="Focus" /><action name="Raise" /></mousebind>
+      <mousebind button="Left" action="Drag"><action name="Move" /></mousebind>
+    </context>
+  </mouse>
+  <windowRules>
+    <!--
+      Compact views: top right, just below the Osixia Atoll bar, whose height labwc
+      reserves (<margin> above), and 10 px from the right. Always on top, as
+      the full interface: nothing else of the host covers them.
+    -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Son">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!-- Compact Wi-Fi and cable views: same place as the sound control. -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Wi-Fi">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Câble">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!-- Compact views of the devices and of the Bluetooth: same place as the sound control. -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Périphériques">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Bluetooth">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Caméra">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!-- Compact energy view: same place as the sound control. -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Énergie">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!-- Compact display view: same place as the sound control. -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Écran">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Connexion">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Envoi de texte">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!-- The Control centre of the status capsule: same place. -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Centre de contrôle">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!-- Compact view of the sends of files between islets: same place. -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Envoi de fichiers">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="right" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="-10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!--
+      Choice of the environment of a screen: top left, below its name in the
+      Osixia Atoll bar.
+    -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Îlots">
+      <action name="SetDecorations" decorations="none" />
+      <action name="MoveToEdge" direction="left" snapWindows="no" />
+      <action name="MoveToEdge" direction="up" snapWindows="no" />
+      <action name="MoveRelative" x="10" y="4" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!--
+      Full interface: centred on the screen of the bar clicked, whose name
+      ends its title ("Osixia Atoll — HDMI-A-1"; osixia-atoll-ui adds a rule per screen),
+      without decorations: the page draws its rounded edges. Always on top,
+      it stays above the veil of its screen, which a click would raise.
+      Each map is a new window for labwc: the toggle always turns it on.
+    -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll — *">
+      <action name="SetDecorations" decorations="none" />
+      <action name="AutoPlace" policy="center" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <!--
+      The question of turning off or locking the computer asked alone, from
+      the bar or the power key, centred on its screen as the full
+      interface, above its veil (osixia-atoll-ui adds a rule per screen).
+    -->
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll · Éteindre ou verrouiller · *">
+      <action name="SetDecorations" decorations="none" />
+      <action name="AutoPlace" policy="center" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <windowRule identifier="net.osixia.atoll.interface" title="Osixia Atoll">
+      <action name="SetDecorations" decorations="full" />
+      <action name="AutoPlace" policy="center" />
+    </windowRule>
+  </windowRules>
+</labwc_config>

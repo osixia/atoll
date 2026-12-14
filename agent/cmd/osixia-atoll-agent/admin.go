@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"errors"
+
+	"github.com/osixia/atoll/agent/internal/admin"
+	"github.com/osixia/atoll/agent/internal/vpn"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+)
+
+// errReserved refuses a reserved function while the administrator mode is
+// closed (ARCHITECTURE.md 12.10).
+var errReserved = errors.New("Ouvrez d’abord le mode administrateur.")
+
+// reserved tells whether r asks a reserved function: adding or removing an
+// islet, trusting a catalog or no longer, changing a policy, taking direct
+// Internet from the computer.
+func reserved(r *agentv1.Request) bool {
+	switch r.Action {
+	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_COMPLETE_ISLET_RESET, agentv1.Action_ACTION_ADD_ISLET, agentv1.Action_ACTION_REMOVE_ISLET, agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_ADD_CATALOG, agentv1.Action_ACTION_REMOVE_CATALOG, agentv1.Action_ACTION_SET_CATALOG_TOKEN, agentv1.Action_ACTION_SET_POLICY, agentv1.Action_ACTION_SET_COMPUTER, agentv1.Action_ACTION_SET_ORGANIZATION, agentv1.Action_ACTION_PUT_POLICY_FILE, agentv1.Action_ACTION_ENROL_ORG_VPN, agentv1.Action_ACTION_SAVE_ORG_VPN_REQUEST, agentv1.Action_ACTION_ADOPT_NETWORK, agentv1.Action_ACTION_RELEASE_NETWORK, agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_CANCEL_POLICY_TRANSFER, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT:
+		return true
+	case agentv1.Action_ACTION_SET_TUNNELS_ONLY:
+		return r.Environment == vpn.HostEnvironment && r.Enabled
+	// Giving a function back to the computer lowers the protection
+	// (ARCHITECTURE.md 11.6.5); strengthening it does not.
+	case agentv1.Action_ACTION_HOLDER_GIVE_BACK:
+		return true
+	// So does lending a device to the computer, at the request of the
+	// person (ARCHITECTURE.md 11.6.1); giving it back does not.
+	case agentv1.Action_ACTION_USB_LEND:
+		return true
+	// Who holds each function is the computer's (ARCHITECTURE.md 11.6.5):
+	// changed by its administrator alone, both ways.
+	case agentv1.Action_ACTION_HOLDER_TRY:
+		return true
+	}
+	return false
+}
+
+// withAdmin adds the administrator mode to the local API, call: its
+// actions, its state in every response, and the refusal of a reserved
+// function while it is closed. The code never comes back.
+func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a *admin.Admin) func(context.Context, *agentv1.Request) *agentv1.Response {
+	snapshot := func(ctx context.Context, err error) *agentv1.Response {
+		response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+		if err != nil {
+			response.Error = err.Error()
+		}
+		return response
+	}
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		var response *agentv1.Response
+		switch {
+		case r.Action == agentv1.Action_ACTION_ADMIN_UNLOCK:
+			response = snapshot(ctx, a.Unlock(r.AdminCode))
+		case r.Action == agentv1.Action_ACTION_ADMIN_LOCK:
+			a.Lock()
+			response = snapshot(ctx, nil)
+		case r.Action == agentv1.Action_ACTION_SET_ADMIN_CODE:
+			response = snapshot(ctx, a.ChangeCode(r.AdminCurrentCode, r.AdminCode, true))
+		case reserved(r) && !a.Allowed():
+			response = snapshot(ctx, errReserved)
+		default:
+			response = call(ctx, r)
+		}
+		s := a.State()
+		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open}
+		if !s.Until.IsZero() {
+			response.Admin.Until = s.Until.Unix()
+		}
+		if !s.RetryAfter.IsZero() {
+			response.Admin.RetryAfter = s.RetryAfter.Unix()
+		}
+		return response
+	}
+}
+
+// byAdminCode tells whether the administrator mode is open by the
+// administrator code: a computer without one leaves the mode open to all,
+// which is not enough to see or remove the people of the other accounts of
+// the Linux (ARCHITECTURE.md 6.2).
+func byAdminCode(a *admin.Admin) func() bool {
+	return func() bool {
+		s := a.State()
+		return s.Protected && s.Open
+	}
+}

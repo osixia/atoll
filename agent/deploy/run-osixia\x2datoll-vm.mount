@@ -1,0 +1,19 @@
+[Unit]
+Description=Osixia Atoll system VM images, for libvirt
+# libvirt refuses for its VMs any file under /usr/lib or /usr/share
+# (virt-aa-helper): the images, installed under /usr/lib/osixia-atoll/vm,
+# are seen read-only under /run (ARCHITECTURE.md 13.3). Pulled in by
+# osixia-atoll-agent (RequiresMountsFor).
+ConditionPathIsDirectory=/usr/lib/osixia-atoll/vm
+# Not on the system of the installation of our ISO, like osixia-atoll-agent,
+# whose RequiresMountsFor would pull it in all the same.
+ConditionKernelCommandLine=!osixia-atoll.install
+DefaultDependencies=no
+After=local-fs.target
+
+[Mount]
+What=/usr/lib/osixia-atoll/vm
+Where=/run/osixia-atoll/vm
+Type=none
+Options=bind,ro
+DirectoryMode=0755

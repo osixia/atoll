@@ -1,0 +1,4 @@
+ui/deploy/session/osixia-atoll-session usr/libexec/osixia-atoll/
+ui/deploy/session/osixia-atoll.desktop usr/share/wayland-sessions/
+ui/deploy/session/osixia-atoll-portals.conf usr/share/xdg-desktop-portal/
+ui/deploy/labwc/* usr/share/osixia-atoll/labwc/

@@ -1,0 +1,68 @@
+[Unit]
+Description=Osixia Atoll guest gateway
+# A system service, started with the computer, whatever the session
+# (ARCHITECTURE.md 7.1): it reads what the guest agents of the islets send,
+# and gives the interface only what it checked.
+Requires=osixia-atoll-guest-gateway.socket
+After=osixia-atoll-guest-gateway.socket
+ConditionKernelCommandLine=!osixia-atoll.install
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-guest-gateway
+# Its own account (osixia-atoll-guest-gateway.sysusers): the guest agent
+# channels of the islets are given to its group by osixia-atoll-agent; neither
+# the sockets of osixia-atoll-agent, given to other groups, nor the identity of
+# the computer, root's, nor the directory of the session.
+User=osixia-atoll-guest-gateway
+Group=osixia-atoll-guest-gateway
+SupplementaryGroups=
+Restart=on-failure
+RestartSec=1
+UMask=0077
+# No network: the interface and the islets by Unix sockets only, which a
+# network namespace of its own leaves reachable.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+# Nothing to write: the system read only, no home, nothing of the people.
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/var/lib/osixia-atoll
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# No privilege, nor a way to get one.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+# The system calls of a service, without those of privilege or resources.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# Bounded: 256 islets at most, a frame of 4 KiB each (ARCHITECTURE.md 7.1);
+# two threads of Go at work, whatever the processors of the computer.
+MemoryMax=64M
+MemorySwapMax=0
+Environment=GOMEMLIMIT=48MiB GOMAXPROCS=2
+TasksMax=32
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

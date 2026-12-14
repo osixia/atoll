@@ -1,0 +1,394 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"maps"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/isletimages"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletfile"
+)
+
+// keepImage answers ACTION_KEEP_ISLET_IMAGE: the image of an islet kept in
+// the images common to the people of the computer (ARCHITECTURE.md 2.1),
+// its manifest verified here and its disk copied here, kept only if it is
+// the one of the manifest. A layer needs the islet it is over kept first,
+// each admitted as if added alone, isletfile.MaxChain under it at most
+// (ARCHITECTURE.md 12.9). Kept: an image signed by a publisher trusted, which costs only
+// room; one an islet of this computer stands on, its manifest verified when
+// it was added, or the new version of one; else only where adding an islet is
+// allowed. The copy runs on its own (imageKeeper): the answer tells where it
+// is, asked again once a change came.
+func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) {
+	var keys []isletfile.Key
+	if s.keys != nil {
+		keys = s.keys()
+	}
+	m, verified, err := isletfile.VerifyManifest(r.IsletManifest, r.IsletSignature, keys)
+	if err != nil {
+		log.Printf("islets: image manifest refused: %v", err)
+		return nil, errors.New("Ce fichier d’îlot n’est pas valide.")
+	}
+	if !verified && s.verifiedOnly != nil && s.verifiedOnly() {
+		return nil, errors.New("Cet ordinateur n’accepte que des îlots d’un éditeur de confiance.")
+	}
+
+	personal, proof, err := s.imageStorage(m, r.IsletCatalogs)
+	if err != nil {
+		return nil, err
+	}
+	if personal && s.privateSpace == nil {
+		return nil, errors.New("L’espace personnel n’est pas disponible.")
+	}
+	dir := s.images
+	who := ""
+	if s.person != nil {
+		who = s.person()
+	}
+	space := ""
+	if personal {
+		space, err = s.privateSpace(who)
+		if err != nil {
+			return nil, err
+		}
+		dir = filepath.Join(space, "islets", "references", "images")
+	}
+	if dir == "" {
+		return nil, errors.New("Les îlots ne sont pas disponibles.")
+	}
+	if !verified && !s.standsOn(m.Disk.SHA256) && !s.allowed() {
+		return nil, errors.New("Ajouter un îlot n’est pas permis sur cet ordinateur.")
+	}
+	manifest, signature, path, session := r.IsletManifest, r.IsletSignature, r.IsletDiskPath, s.session
+	already := func() bool { return isletimages.Has(dir, m.Disk.SHA256) }
+	// A registry proof is persisted even when the immutable disk was already here.
+	if !personal && isletimages.Has(dir, m.Disk.SHA256) {
+		if err := isletimages.RegistryProof(dir, m.Disk.SHA256, proof.Catalog, proof.Signature); err != nil {
+			return nil, err
+		}
+	}
+	return s.keeper.keepScoped(who, dir, m.Disk.SHA256, m.Disk.Size, already, func(ctx context.Context, progress func(int64)) error {
+		target := dir
+		if personal {
+			current, err := s.privateSpace(who)
+			if err != nil || current != space {
+				return errVaultLocked
+			}
+			roots, err := isletimages.OpenPrivate(space, session)
+			if err != nil {
+				return err
+			}
+			defer roots.Close()
+			target = roots.Images()
+			if m.From != nil && !isletimages.Has(target, m.From.SHA256) {
+				if err := roots.UseCommon(s.images, m.From.SHA256); err != nil {
+					return isletimages.ErrChain
+				}
+			}
+		} else if m.From != nil && !isletimages.Has(s.images, m.From.SHA256) {
+			return errors.New("Une image commune doit partir d’une image commune.")
+		}
+		if m.From != nil {
+			// Read by its path: the manifests are not read through a
+			// descriptor (RESOLVE_NO_MAGICLINKS).
+			chain, err := isletimages.ParentChain(dir, s.images, m)
+			if err != nil || len(chain) >= isletfile.MaxChain {
+				return isletimages.ErrChain
+			}
+		}
+		err := isletimages.KeepContext(ctx, target, m, manifest, signature, path, session, progress)
+		if err == nil && proof != nil {
+			err = isletimages.RegistryProof(target, m.Disk.SHA256, proof.Catalog, proof.Signature)
+		}
+		if err == nil && verified && s.updates != nil {
+			err = s.updates.state.Verified(m.Disk.SHA256)
+		}
+		return err
+	}), nil
+}
+
+// standsOn tells whether an islet of this computer stands on the image of
+// print, or on a layer directly over it, or its new version prepared does.
+func (s *islets) standsOn(print string) bool {
+	for _, e := range s.trusted.Entries() {
+		if e.Image == print || e.Parent == print {
+			return true
+		}
+		if s.updates != nil {
+			if p, ok := s.updates.state.Prepared(e.ID); ok && (p.Image == print || p.Parent == print) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// imageKeeper runs the copies of images, one at a time, each once: a copy of
+// several gigabytes outlasts a request. Its progress, at most once a second,
+// and its end are changes (changed), after which the interface asks again.
+type imageKeeper struct {
+	accept  func(string) bool
+	mu      sync.Mutex
+	jobs    map[string]*keepJob
+	turn    sync.Mutex
+	changed func()
+}
+
+type keepJob struct {
+	owner       string
+	cancel      context.CancelFunc
+	ended       chan struct{}
+	done, total int64
+	finished    bool
+	err         error
+}
+
+// keep starts the copy of print into dir, unless it runs or is kept, and
+// tells where it is; a copy finished is told once, then forgotten.
+func (k *imageKeeper) keep(dir, print string, total int64, copy func(progress func(int64)) error) *agentv1.IsletImageKeep {
+	return k.keepScoped("", dir, print, total, func() bool { return isletimages.Has(dir, print) }, func(_ context.Context, progress func(int64)) error { return copy(progress) })
+}
+
+func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already func() bool, copy func(context.Context, func(int64)) error) *agentv1.IsletImageKeep {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.accept != nil && !k.accept(owner) {
+		return &agentv1.IsletImageKeep{Sha256: print, Finished: true, Error: "Votre espace est en cours de fermeture."}
+	}
+	jobKey := owner + "\x00" + filepath.Clean(dir) + "\x00" + print
+	if j, ok := k.jobs[jobKey]; ok {
+		state := &agentv1.IsletImageKeep{Sha256: print, Done: j.done, Total: j.total, Finished: j.finished}
+		if j.finished {
+			if j.err != nil {
+				state.Error = j.err.Error()
+			}
+			delete(k.jobs, jobKey)
+		}
+		return state
+	}
+	if already() {
+		return &agentv1.IsletImageKeep{Sha256: print, Done: total, Total: total, Finished: true}
+	}
+	if k.jobs == nil {
+		k.jobs = map[string]*keepJob{}
+	}
+	if len(k.jobs) >= 64 {
+		return &agentv1.IsletImageKeep{Sha256: print, Finished: true, Error: "Trop d’ajouts sont en cours. Attendez leur fin, puis réessayez."}
+	}
+	jobCtx, cancel := context.WithCancel(context.Background())
+	j := &keepJob{total: total, owner: owner, cancel: cancel, ended: make(chan struct{})}
+	k.jobs[jobKey] = j
+	changed := k.changed
+	if changed == nil {
+		changed = func() {}
+	}
+	go func() {
+		k.turn.Lock()
+		defer k.turn.Unlock()
+		defer close(j.ended)
+		defer cancel()
+		var told time.Time
+		err := jobCtx.Err()
+		if err == nil {
+			err = copy(jobCtx, func(done int64) {
+				k.mu.Lock()
+				j.done = done
+				k.mu.Unlock()
+				if time.Since(told) >= time.Second {
+					told = time.Now()
+					changed()
+				}
+			})
+		}
+		k.mu.Lock()
+		j.finished, j.err = true, err
+		k.mu.Unlock()
+		if err != nil {
+			log.Printf("islets: image %s not kept: %v", print, err)
+		}
+		changed()
+	}()
+	return &agentv1.IsletImageKeep{Sha256: print, Total: total}
+}
+
+// pruneImages removes the images common to the people that no islet of
+// this computer stands on any more, even under a layer, nor the new version prepared of
+// one, nor a copy running (ARCHITECTURE.md 2.1): osixia-atoll-agent alone knows the
+// islets of every person, whose spaces may be closed. An islet whose image is
+// unknown, added before it was kept, keeps them all, rather than lose the
+// disk it stands on.
+func (s *islets) pruneImages() {
+	// Only unpublished transfer preparations may be reclaimed automatically.
+	// Installed immutable references remain, even without an instance.
+	s.pruneCache(true, nil)
+}
+
+// releaseImages removes the common images of prints an islet just left for
+// another version of itself, and those under them (ARCHITECTURE.md 11.2.1,
+// 12.9), unless an
+// islet of anyone, a former version kept, a new version prepared or a copy
+// running still stands on them. An image no islet ever left, preloaded or
+// copied before use, stays.
+func (s *islets) releaseImages(prints ...string) {
+	released := map[string]bool{}
+	for _, print := range prints {
+		if print == "" {
+			continue
+		}
+		released[print] = true
+		chain, _ := isletimages.Chain(s.images, s.images, print)
+		for _, under := range chain {
+			released[under] = true
+		}
+	}
+	if len(released) > 0 {
+		s.pruneCache(true, released)
+	}
+}
+
+func (s *islets) pruneCache(onlyPortable bool, released map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.images == "" || s.importingImages != 0 {
+		return
+	}
+	used := map[string]bool{}
+	// parents are those the list knows of the images it names.
+	parents := map[string]string{}
+	stands := func(image, parent string) {
+		used[image], used[parent] = true, true
+		parents[image] = parent
+	}
+	for _, e := range s.trusted.Entries() {
+		if !e.Islet {
+			continue
+		}
+		if e.Image == "" {
+			log.Printf("islets: images kept, that of %s unknown", e.ID)
+			return
+		}
+		stands(e.Image, e.Parent)
+		if e.Previous != nil {
+			stands(e.Previous.Image, e.Previous.Parent)
+		}
+		if s.updates != nil {
+			if p, ok := s.updates.state.Prepared(e.ID); ok {
+				stands(p.Image, p.Parent)
+			}
+		}
+	}
+	prune := func(initial map[string]bool) {
+		for print := range initial {
+			used[print] = true
+		}
+		// What a layer stands on, down its chain: a common image whose chain
+		// cannot be read, or a personal one, perhaps in a closed vault, over
+		// a common image not known, keeps them all.
+		for print := range maps.Clone(used) {
+			if print == "" {
+				continue
+			}
+			if !isletimages.Has(s.images, print) {
+				if _, known := parents[print]; !known {
+					log.Printf("islets: images kept, what %s stands on unknown", print)
+					return
+				}
+				continue
+			}
+			chain, err := isletimages.Chain(s.images, s.images, print)
+			if err != nil {
+				log.Printf("islets: images kept, what %s stands on unknown: %v", print, err)
+				return
+			}
+			for _, under := range chain {
+				used[under] = true
+			}
+		}
+		s.pruneUnusedImages(used, initial == nil, onlyPortable, released)
+	}
+	if s.initialImages == nil {
+		prune(nil)
+	} else {
+		s.initialImages(prune)
+	}
+}
+
+func (s *islets) pruneUnusedImages(used map[string]bool, keepPortable, onlyPortable bool, released map[string]bool) {
+	for _, dir := range []string{s.images} {
+		for _, print := range isletimages.List(dir) {
+			if used[print] || s.keeper.running(print) {
+				continue
+			}
+			preloaded := isletimages.Portable(dir, print)
+			if preloaded && keepPortable || onlyPortable && !preloaded && !released[print] {
+				continue
+			}
+			if err := isletimages.Remove(dir, print); err != nil {
+				log.Printf("islets: image %s: %v", print, err)
+			} else {
+				log.Printf("islets: image %s removed, no islet stands on it", print)
+			}
+		}
+	}
+}
+
+// Keep preloaded images until the import has published its policies or
+// rolled back. Pruning itself holds mu, so it cannot race an incoming copy.
+func (s *islets) beginImageImport() func() {
+	s.mu.Lock()
+	s.importingImages++
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		s.importingImages--
+		s.mu.Unlock()
+		s.pruneCache(true, nil)
+	}
+}
+
+// running tells whether the copy of print runs.
+func (k *imageKeeper) running(print string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for key, j := range k.jobs {
+		if strings.HasSuffix(key, "\x00"+print) && !j.finished {
+			return true
+		}
+	}
+	return false
+}
+
+// StopPerson releases every file and mount held by that person's copies before
+// a vault closes. Waiting jobs are cancelled too, with no idle polling.
+func (k *imageKeeper) StopPerson(ctx context.Context, person string) error {
+	k.mu.Lock()
+	var jobs []*keepJob
+	for _, j := range k.jobs {
+		if j.owner == person && !j.finished {
+			j.cancel()
+			jobs = append(jobs, j)
+		}
+	}
+	k.mu.Unlock()
+	for _, j := range jobs {
+		select {
+		case <-j.ended:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	k.mu.Lock()
+	for key, j := range k.jobs {
+		if j.owner == person {
+			delete(k.jobs, key)
+		}
+	}
+	k.mu.Unlock()
+	return nil
+}

@@ -1,0 +1,285 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletdomain"
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+func TestManagedIsletNetworkRequiresItsFilteredTAP(t *testing.T) {
+	definition, err := (isletdomain.Domain{
+		ID: "islet-1", UID: 64001, GID: 109, TAP: "at-env4", MAC: "52:54:00:10:20:30", PrivateDisk: true,
+		GuestAgent: agentipc.ManagedGuestAgentSocket("islet-1"), Files: agentipc.ManagedFilesSocket("islet-1"),
+		MemoryMiB: 1024, CPUs: 1, Screens: 1,
+	}).Definition("linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid, mac, err := managedXMLIdentity([]byte(definition), "islet-1", "at-env4", true); err != nil || uid != 64001 || mac != "52:54:00:10:20:30" {
+		t.Fatalf("filtered interface: %d, %q, %v", uid, mac, err)
+	}
+	for _, input := range []string{
+		strings.Replace(definition, "at-env4", "at-env5", 1),
+		strings.Replace(definition, "type='ethernet'", "type='user'", 1),
+		strings.Replace(definition, "<interface type='ethernet'>", "<interface type='ethernet'><source dev='other'/>", 1),
+		strings.Replace(definition, "52:54:00:10:20:30", "53:54:00:10:20:30", 1),
+		strings.Replace(definition, "state='down'", "state='up'", 1),
+		strings.Replace(definition, "<audio id='1' type='none'/>", "", 1),
+		strings.Replace(definition, "type='none'", "type='spice'", 1),
+		strings.Replace(definition, "<seclabel model='dac' relabel='no'/>", "", 1),
+		strings.Replace(definition, "relabel='no'/></source>", "relabel='yes'/></source>", 1),
+		strings.Replace(definition, agentipc.ManagedGuestAgentSocket("islet-1"), agentipc.ManagedGuestAgentSocket("islet-2"), 1),
+		strings.Replace(definition, agentipc.ManagedFilesSocket("islet-1"), "/run/user/1000/files.sock", 1),
+		strings.Replace(definition, "<source mode='bind' path='"+agentipc.ManagedFilesSocket("islet-1"), "<source mode='connect' path='"+agentipc.ManagedFilesSocket("islet-1"), 1),
+	} {
+		if _, _, err := managedXMLIdentity([]byte(input), "islet-1", "at-env4", true); err == nil {
+			t.Fatalf("unsafe interface accepted: %s", input)
+		}
+	}
+}
+
+func TestManagedIsletLifecycleUsesTheStationLock(t *testing.T) {
+	var commands []string
+	state := byte('3')
+	virsh := func(_ context.Context, command string) ([]byte, error) {
+		commands = append(commands, command)
+		switch command {
+		case "resume":
+			state = '1'
+		case "suspend":
+			state = '3'
+		case "shutdown":
+			state = '5'
+		}
+		return []byte("state.state=" + string(state) + "\n"), nil
+	}
+	ctx := context.Background()
+	for _, phase := range []agentv1.StationLock_Phase{
+		agentv1.StationLock_PHASE_PAUSED, agentv1.StationLock_PHASE_LOCKED, agentv1.StationLock_PHASE_OFF,
+	} {
+		actions := []agentv1.Action{agentv1.Action_ACTION_MANAGED_ISLET_START}
+		if phase != agentv1.StationLock_PHASE_OFF {
+			actions = append(actions, agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN, agentv1.Action_ACTION_MANAGED_ISLET_KILL)
+		}
+		for _, action := range actions {
+			if _, err := managedLifecycle(ctx, action, phase, virsh); err == nil {
+				t.Fatalf("%s allowed in %s", action, phase)
+			}
+		}
+	}
+	if len(commands) != 0 {
+		t.Fatalf("libvirt was called during refused requests: %v", commands)
+	}
+	if _, err := managedLifecycle(ctx, agentv1.Action_ACTION_MANAGED_ISLET_START, agentv1.StationLock_PHASE_UNSPECIFIED, virsh); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := managedLifecycle(ctx, agentv1.Action_ACTION_MANAGED_ISLET_PAUSE, agentv1.StationLock_PHASE_LOCKED, virsh); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := managedLifecycle(ctx, agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN, agentv1.StationLock_PHASE_UNSPECIFIED, virsh); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"domstats", "resume", "domstats", "domstats", "suspend", "domstats", "domstats", "resume", "shutdown", "domstats"}; !slices.Equal(commands, want) {
+		t.Fatalf("libvirt commands: %v", commands)
+	}
+	// At the end of the lock, the islets close for the computer to turn off.
+	for _, action := range []agentv1.Action{agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN, agentv1.Action_ACTION_MANAGED_ISLET_KILL} {
+		if _, err := managedLifecycle(ctx, action, agentv1.StationLock_PHASE_OFF, virsh); err != nil {
+			t.Fatalf("%s refused at the end of the lock: %v", action, err)
+		}
+	}
+}
+
+func TestManagedIsletRegistrationRejectsAliases(t *testing.T) {
+	domains := &managedIslets{}
+	const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	if err := domains.register("islet-1=" + uuid + "=alice"); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"islet-1=" + uuid + "=bob", "islet-2=" + uuid + "=alice", "usb=" + uuid + "=alice", "islet-3=" + uuid} {
+		if err := domains.register(value); err == nil {
+			t.Fatalf("registered %q", value)
+		}
+	}
+}
+
+// Removal and reset of a managed islet go through the islets' own path,
+// which undefines it first; another person learns nothing of it.
+func TestManagedIsletRemovalStaysWithItsOwner(t *testing.T) {
+	owners, err := envlist.Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	domains := &managedIslets{domains: map[string]*managedIslet{entry.ID: {owner: "alice"}}}
+	current := "alice"
+	calls := 0
+	call := withManagedIslets(func(context.Context, *agentv1.Request) *agentv1.Response {
+		calls++
+		return &agentv1.Response{}
+	}, domains, owners, func() string { return current }, func() bool { return true }, nil, managedUSBAccess{}, func() policy.Policy { return policy.Policy{} }, func(string) error { return nil })
+	for _, action := range []agentv1.Action{
+		agentv1.Action_ACTION_REMOVE_ISLET, agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_COMPLETE_ISLET_RESET,
+	} {
+		request := &agentv1.Request{Action: action, Environment: entry.ID}
+		current = "bob"
+		if reply := call(context.Background(), request); reply.GetError() != "Îlot inconnu." {
+			t.Fatalf("%s disclosed another person's islet: %q", action, reply.GetError())
+		}
+		current = "alice"
+		before := calls
+		if reply := call(context.Background(), request); reply.GetError() != "" || calls != before+1 {
+			t.Fatalf("%s did not reach the islets' path: %q", action, reply.GetError())
+		}
+	}
+}
+
+func TestUncheckedManagedIsletStaysUnavailable(t *testing.T) {
+	owners, err := envlist.Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	domains := &managedIslets{}
+	if err := domains.register(entry.ID + "=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee=alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := domains.prepare(context.Background(), entry.ID, domains.registered(entry.ID)); err == nil {
+		t.Fatal("an islet was checked without the agent's list")
+	}
+	if domains.lookup(entry.ID) != nil || len(domains.snapshot()) != 0 {
+		t.Fatal("an unchecked islet is offered to the other paths")
+	}
+	calls := 0
+	call := withManagedIslets(func(context.Context, *agentv1.Request) *agentv1.Response {
+		calls++
+		return &agentv1.Response{}
+	}, domains, owners, func() string { return "alice" }, func() bool { return true }, nil, managedUSBAccess{}, func() policy.Policy { return policy.Policy{} }, func(string) error { return nil })
+	// Checked a moment ago: answered at once, without libvirt.
+	reply := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_STATE, Environment: entry.ID})
+	if !strings.Contains(reply.GetError(), "indisponible") || calls != 0 {
+		t.Fatalf("unchecked islet: %q, %d calls", reply.GetError(), calls)
+	}
+}
+
+func TestBoundIsletWithoutRegistrationStaysPrivate(t *testing.T) {
+	owners, err := envlist.Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owners.BindDomain(entry.ID, "alice", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", 64001); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	call := withManagedIslets(func(context.Context, *agentv1.Request) *agentv1.Response {
+		calls++
+		return &agentv1.Response{}
+	}, &managedIslets{}, owners, func() string { return "bob" }, func() bool { return true }, nil, managedUSBAccess{}, func() policy.Policy { return policy.Policy{} }, func(string) error { return nil })
+	reply := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_REMOVE_ISLET, Environment: entry.ID})
+	if reply.GetError() != "Îlot inconnu." || calls != 0 {
+		t.Fatalf("another person reached the removal: %q, %d calls", reply.GetError(), calls)
+	}
+}
+
+func TestParseDomainStates(t *testing.T) {
+	out := "Domain: 'osixia-atoll-islet-1'\n  state.state=1\n  state.reason=1\n\nDomain: 'osixia-atoll-islet-2'\n  state.state=5\n\nDomain: 'other'\n  state.state=99\n"
+	states, seen := parseDomainStates(out)
+	if len(states) != 2 || states["osixia-atoll-islet-1"] != agentv1.PilotIsletState_PILOT_ISLET_STATE_RUNNING ||
+		states["osixia-atoll-islet-2"] != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+		t.Fatalf("states: %v", states)
+	}
+	// One in a state not read is still seen: never told absent.
+	if !seen["other"] || !seen["osixia-atoll-islet-1"] || seen["osixia-atoll-islet-3"] {
+		t.Fatalf("seen: %v", seen)
+	}
+}
+
+// The copy of an islet is refused by the agent itself when the policy
+// refuses it, for every islet or for its instance (ARCHITECTURE.md 12.11).
+func TestCopyRefusedByPolicy(t *testing.T) {
+	off := &policy.Setting[policy.Permission]{Value: false, Imposed: true}
+	signed := envlist.Entry{ID: "islet-1", Instance: "travail", Publisher: "osixia", PublisherIslet: "debian"}
+	if copyRefused(policy.Policy{}, signed) {
+		t.Fatal("refused without a policy")
+	}
+	if !copyRefused(policy.Policy{IsletCopies: off}, signed) {
+		t.Fatal("allowed although every copy is refused")
+	}
+	proposed := &policy.Setting[policy.Permission]{Value: false}
+	if copyRefused(policy.Policy{IsletCopies: proposed}, signed) {
+		t.Fatal("a proposed refusal bound the person")
+	}
+}
+
+// The memory and the processors the policy imposes are osixia-atoll-agent's, whatever
+// the interface asks; what it only offers leaves the request
+// (ARCHITECTURE.md 11.1.1).
+func TestImposedAllotment(t *testing.T) {
+	owners, err := envlist.Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := owners.Add(envlist.Identity{Person: "alice", Publisher: "osixia", Islet: "debian", Instance: "travail", Version: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := policy.Policy{Islets: map[string]policy.Islet{"travail": {Image: "osixia/debian",
+		MemoryMiB: &policy.Setting[int]{Value: 4096, Imposed: true}, CPUs: &policy.Setting[int]{Value: 2}}}}
+	m := &managedIslets{}
+	if memory, cpus := m.imposedAllotment(entry.ID, owners, p, 16384, 8); memory != 4096 || cpus != 8 {
+		t.Fatalf("imposed: %d MiB, %d processors", memory, cpus)
+	}
+	if memory, cpus := m.imposedAllotment(entry.ID, owners, policy.Policy{}, 16384, 8); memory != 16384 || cpus != 8 {
+		t.Fatalf("without a policy: %d MiB, %d processors", memory, cpus)
+	}
+}
+
+// An islet the interface keeps without a VM here is told absent, for it to
+// be removed; one of another person, or before the admission, stays unknown.
+func TestManagedIsletWithoutVMIsAbsent(t *testing.T) {
+	owners, err := envlist.Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobs, err := owners.Add(envlist.Identity{Person: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, admitted := "alice", true
+	call := withManagedIslets(func(context.Context, *agentv1.Request) *agentv1.Response {
+		return &agentv1.Response{}
+	}, &managedIslets{domains: map[string]*managedIslet{}}, owners, func() string { return current }, func() bool { return admitted }, nil, managedUSBAccess{}, func() policy.Policy { return policy.Policy{} }, func(string) error { return nil })
+	state := func(id string) *agentv1.Response {
+		return call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_STATE, Environment: id})
+	}
+	if r := state("islet-4"); r.GetError() != "" || r.GetPilotIsletState() != agentv1.PilotIsletState_PILOT_ISLET_STATE_ABSENT {
+		t.Fatalf("islet without VM: %v %q", r.GetPilotIsletState(), r.GetError())
+	}
+	for _, id := range []string{bobs.ID, "../islet-4"} {
+		if r := state(id); r.GetError() != "Îlot inconnu." || r.GetPilotIsletState() != agentv1.PilotIsletState_PILOT_ISLET_STATE_UNSPECIFIED {
+			t.Fatalf("%s: %v %q", id, r.GetPilotIsletState(), r.GetError())
+		}
+	}
+	admitted = false
+	if r := state("islet-4"); r.GetError() != "Îlot inconnu." {
+		t.Fatalf("before the admission: %v %q", r.GetPilotIsletState(), r.GetError())
+	}
+}

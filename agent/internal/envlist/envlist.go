@@ -1,0 +1,643 @@
+// Package envlist holds the environments osixia-atoll-agent trusts and the stable
+// index of each, which numbers its network link (gate.Tap, gate.Guest): the
+// environments of base, given at start, then the islets added by an
+// authorised request (ARCHITECTURE.md 12.10). An index never moves: adding
+// or removing an islet changes no other link. osixia-atoll-agent alone chooses the
+// identifier and the index of an islet; neither the islet file nor the
+// interface names them.
+package envlist
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"sync"
+
+	"github.com/osixia/atoll/contracts/catalog"
+	"github.com/osixia/atoll/contracts/isletarch"
+	"github.com/osixia/atoll/contracts/isletfile"
+)
+
+// MaxIndex bounds the indices of the environments, against exhaustion; the
+// computer and the captive portal VM take the last two (HostIndex,
+// PortalIndex), never an environment.
+const MaxIndex = 64
+
+const (
+	HostIndex   = MaxIndex - 2
+	PortalIndex = MaxIndex - 1
+)
+
+// IsletPrefix starts the identifier of an islet added: islet-1, islet-2…
+const IsletPrefix = "islet-"
+
+var (
+	validID   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	validSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+)
+
+// Entry is a trusted environment and its index; Islet marks one added, which
+// may be removed, as against those of base. Publisher and PublisherIslet
+// name the signed image of an islet added from a manifest osixia-atoll-agent
+// verified (osixia/debian); empty for one unverified, and for those of
+// base. Instance is the name the policy designates it by (ARCHITECTURE.md
+// 12.11), kept from then on and given to no other of its person: that of
+// the entry it was added for, else drawn at random when it is added, so
+// that every islet may be set by the policy.
+//
+// Version and Ephemeral, of a verified islet only, are those of the manifest
+// osixia-atoll-agent verified; Fresh tells that it never ran since it was added or
+// reset (Opened, Reset). Together they tell whether it is in its state of
+// base (InBaseState): nothing of the person in it, so that it may take the
+// new version of its publisher (ARCHITECTURE.md 12.9). A list written before
+// them has none: its islets are taken as used.
+type Entry struct {
+	ID             string `json:"id"`
+	Index          int    `json:"index"`
+	Islet          bool   `json:"islet,omitempty"`
+	Publisher      string `json:"publisher,omitempty"`
+	PublisherIslet string `json:"publisherIslet,omitempty"`
+	Instance       string `json:"instance,omitempty"`
+	Version        string `json:"version,omitempty"`
+	// Tag is the tag of its catalog the person chose for it to follow
+	// (ARCHITECTURE.md 12.9, « Étiquettes »), latest when empty; a tag of
+	// the policy goes first.
+	Tag       string `json:"tag,omitempty"`
+	Ephemeral bool   `json:"ephemeral,omitempty"`
+	Fresh     bool   `json:"fresh,omitempty"`
+	// System is that of its manifest verified here, linux or windows
+	// (ARCHITECTURE.md 12.7): what its VM was defined for.
+	System       string `json:"system,omitempty"`
+	Architecture string `json:"architecture,omitempty"`
+	// Image and Parent are the prints of the image the islet stands on and
+	// of the one it is a layer over (ARCHITECTURE.md 12.9), from its
+	// manifest verified here: those the images common to the people keep
+	// for it (ARCHITECTURE.md 2.1). Parent is spelled base, as before, for
+	// the list to read.
+	Image  string `json:"image,omitempty"`
+	Parent string `json:"base,omitempty"`
+	// Person is the one whose islet it is (ARCHITECTURE.md 2.1), osixia-atoll-agent's
+	// identifier: the agent serves it to that person alone. Empty for those
+	// of base, of development, to all.
+	Person     string `json:"person,omitempty"`
+	DomainUUID string `json:"domainUUID,omitempty"`
+	QEMUUser   int    `json:"qemuUser,omitempty"`
+	// Reference is the print of the image the disk of a managed islet stands
+	// on, when it is not Image: a frozen image above it (ARCHITECTURE.md 12.11).
+	Reference string `json:"reference,omitempty"`
+	// Previous is the former version a renewal kept aside (ARCHITECTURE.md
+	// 12.9, « Îlot utilisé »), nil without.
+	Previous *Previous `json:"previous,omitempty"`
+}
+
+// Previous is the former version of a renewed islet: what it was, and when it
+// was kept, Unix seconds.
+type Previous struct {
+	Version   string `json:"version"`
+	Ephemeral bool   `json:"ephemeral,omitempty"`
+	Image     string `json:"image"`
+	Parent    string `json:"base,omitempty"`
+	KeptUnix  int64  `json:"keptUnix"`
+}
+
+// ReferenceOrImage is the print of the image the disk stands on.
+func (e Entry) ReferenceOrImage() string {
+	if e.Reference != "" {
+		return e.Reference
+	}
+	return e.Image
+}
+
+// SetReference keeps the frozen image the disk of the islet id stands on.
+func (l *List) SetReference(id, owner, print string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Person != owner || print == "" {
+		return errors.New("invalid islet reference")
+	}
+	if l.entries[i].Reference == print {
+		return nil
+	}
+	old := l.entries[i]
+	l.entries[i].Reference = print
+	if err := l.save(); err != nil {
+		l.entries[i] = old
+		return err
+	}
+	return nil
+}
+
+// BindDomain pins the identity of the system domain to its reservation.
+func (l *List) BindDomain(id, owner, uuid string, uid int) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Person != owner || uuid == "" || uid <= 0 {
+		return errors.New("invalid managed domain reservation")
+	}
+	old := l.entries[i]
+	if old.DomainUUID == uuid && old.QEMUUser == uid {
+		return nil
+	}
+	if old.DomainUUID != "" || old.QEMUUser != 0 {
+		return errors.New("managed domain identity changed")
+	}
+	for _, e := range l.entries {
+		if e.DomainUUID == uuid || e.QEMUUser == uid {
+			return errors.New("managed domain identity is already assigned")
+		}
+	}
+	l.entries[i].DomainUUID, l.entries[i].QEMUUser = uuid, uid
+	if err := l.save(); err != nil {
+		l.entries[i] = old
+		return err
+	}
+	return nil
+}
+
+// InBaseState tells whether a verified islet holds nothing of the person:
+// one that starts afresh at each opening, or one that never ran since it was
+// added or reset.
+func (e Entry) InBaseState() bool {
+	return e.Islet && e.Publisher != "" && e.Version != "" && (e.Ephemeral || e.Fresh)
+}
+
+// Used tells an islet of a publisher worked in: its new versions only by a
+// renewal (ARCHITECTURE.md 12.9, « Îlot utilisé »).
+func (e Entry) Used() bool {
+	return e.Islet && e.Publisher != "" && e.Version != "" && !e.Ephemeral && !e.Fresh
+}
+
+// Identity names an islet by its publisher: both empty, or both given; and
+// the instance of the policy it is made for, its version and whether it
+// starts afresh at each opening, on a verified islet only.
+type Identity struct {
+	Publisher, Islet, Instance string
+	Version                    string
+	// Tag, chosen by the person, of an islet of a publisher only.
+	Tag       string
+	Ephemeral bool
+	// Image and Parent, of any islet, verified or not.
+	Image, Parent string
+	// System, of its manifest, linux or windows.
+	System       string
+	Architecture string
+	// Person, whose islet it is.
+	Person string
+}
+
+// ErrInstanceTaken refuses an instance name another islet has.
+var ErrInstanceTaken = errors.New("instance name taken")
+
+// validIdentity: no identity, or a publisher and an islet as a manifest
+// gives them, on an islet added only.
+func (e Entry) validIdentity() bool {
+	if e.Tag != "" && (!catalog.TagPattern.MatchString(e.Tag) || e.Tag == catalog.Latest) {
+		return false
+	}
+	if e.Publisher == "" && e.PublisherIslet == "" {
+		return e.Version == "" && e.Tag == "" && !e.Ephemeral && (e.Instance == "" || e.Islet && validID.MatchString(e.Instance) && validPerson(e.Person))
+	}
+	if e.Version != "" && !isletfile.ValidVersion(e.Version) {
+		return false
+	}
+	if e.Instance != "" && !validID.MatchString(e.Instance) {
+		return false
+	}
+	return e.Islet && validSlug.MatchString(e.Publisher) && validSlug.MatchString(e.PublisherIslet)
+}
+
+// validPerson is an identifier of osixia-atoll-agent (persons.go).
+func validPerson(p string) bool {
+	if len(p) == 0 || len(p) > 32 {
+		return false
+	}
+	for _, r := range p {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// List is the trusted environments, kept in a file of root alone.
+type List struct {
+	path    string
+	mu      sync.Mutex
+	entries []Entry
+}
+
+type file struct {
+	Version int     `json:"version"`
+	Entries []Entry `json:"entries"`
+}
+
+const version = 1
+
+// Open reads the list from path. Without a file yet, the environments of
+// base are numbered in their order, as osixia-atoll-agent numbered them before the
+// list (their links keep their addresses), and the file is written. With a
+// file, an environment of base it lacks is added at the first free index;
+// one it holds keeps its index; one of base no longer given is no longer
+// trusted, its index freed, no other moving (the Debian, Ubuntu and
+// Internet of scripts/vm.sh, which came from their recipes since).
+func Open(path string, base []string) (*List, error) {
+	if len(base) > HostIndex {
+		return nil, errors.New("too many environments of base")
+	}
+	l := &List{path: path}
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		for i, id := range base {
+			l.entries = append(l.entries, Entry{ID: id, Index: i})
+		}
+	case err != nil:
+		return nil, err
+	default:
+		var f file
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&f); err != nil || decoder.More() {
+			return nil, fmt.Errorf("environment list: %w", errors.Join(err, errors.New("invalid file")))
+		}
+		if f.Version != version {
+			return nil, errors.New("environment list: unknown version")
+		}
+		l.entries = f.Entries
+	}
+	if err := check(l.entries); err != nil {
+		return nil, err
+	}
+	l.entries = slices.DeleteFunc(l.entries, func(e Entry) bool { return !e.Islet && !slices.Contains(base, e.ID) })
+	for _, id := range base {
+		if l.find(id) >= 0 {
+			continue
+		}
+		index, err := l.free()
+		if err != nil {
+			return nil, err
+		}
+		l.entries = append(l.entries, Entry{ID: id, Index: index})
+	}
+	// An islet added before the instances drawn at random receives one,
+	// once (ARCHITECTURE.md 12.11).
+	for i, e := range l.entries {
+		if e.Islet && e.Instance == "" && validPerson(e.Person) {
+			instance, err := l.newInstance(e.Person)
+			if err != nil {
+				return nil, err
+			}
+			l.entries[i].Instance = instance
+		}
+	}
+	if err := check(l.entries); err != nil {
+		return nil, err
+	}
+	return l, l.save()
+}
+
+// newInstance draws an instance name no islet of person has: 16 hexadecimal
+// digits, which the policy accepts as a key. The caller holds l.mu.
+func (l *List) newInstance(person string) (string, error) {
+	for range 8 {
+		var b [8]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", err
+		}
+		instance := hex.EncodeToString(b[:])
+		if !slices.ContainsFunc(l.entries, func(o Entry) bool { return o.Instance == instance && o.Person == person }) {
+			return instance, nil
+		}
+	}
+	return "", errors.New("no instance name free")
+}
+
+// Instances gives the instance name of each islet of person, by identifier.
+func (l *List) Instances(person string) map[string]string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[string]string{}
+	for _, e := range l.entries {
+		if e.Islet && e.Instance != "" && e.Person == person {
+			out[e.ID] = e.Instance
+		}
+	}
+	return out
+}
+
+// check refuses a list that names an environment twice, gives two the same
+// index, or an index out of bounds or reserved.
+func check(entries []Entry) error {
+	if len(entries) > HostIndex {
+		return errors.New("environment list: too many environments")
+	}
+	ids, indices, instances := map[string]bool{}, map[int]bool{}, map[string]bool{}
+	for _, e := range entries {
+		if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !validID.MatchString(e.ID) || ids[e.ID] || e.Index < 0 || e.Index >= HostIndex || indices[e.Index] || !e.validIdentity() || e.Instance != "" && instances[e.Person+"/"+e.Instance] || e.Person != "" && !validPerson(e.Person) {
+			return errors.New("environment list: invalid entry")
+		}
+		ids[e.ID], indices[e.Index] = true, true
+		if e.Instance != "" {
+			instances[e.Person+"/"+e.Instance] = true
+		}
+	}
+	return nil
+}
+
+func (l *List) find(id string) int {
+	return slices.IndexFunc(l.entries, func(e Entry) bool { return e.ID == id })
+}
+
+// free gives the lowest index no environment takes.
+func (l *List) free() (int, error) {
+	for i := range HostIndex {
+		if !slices.ContainsFunc(l.entries, func(e Entry) bool { return e.Index == i }) {
+			return i, nil
+		}
+	}
+	return 0, errors.New("no room for another environment")
+}
+
+// Entries gives the environments, in the order of their indices.
+func (l *List) Entries() []Entry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := slices.Clone(l.entries)
+	slices.SortFunc(out, func(a, b Entry) int { return a.Index - b.Index })
+	return out
+}
+
+// IDs gives the identifiers of the environments, in the order of their
+// indices.
+func (l *List) IDs() []string {
+	var ids []string
+	for _, e := range l.Entries() {
+		ids = append(ids, e.ID)
+	}
+	return ids
+}
+
+// Serves tells whether the environment id is one person is served: theirs,
+// or one of base; false for an unknown one.
+func (l *List) Serves(id, person string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	return i >= 0 && (!l.entries[i].Islet || l.entries[i].Person == person)
+}
+
+// Owned reports whether id is an islet belonging to person, excluding
+// identifiers reserved for the shared environments.
+func (l *List) Owned(id, person string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	return person != "" && i >= 0 && l.entries[i].Islet && l.entries[i].Person == person
+}
+
+// Index gives the index of an environment.
+func (l *List) Index(id string) (int, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if i := l.find(id); i >= 0 {
+		return l.entries[i].Index, true
+	}
+	return 0, false
+}
+
+// Add trusts one islet more, under the lowest free identifier islet-N and the
+// lowest free index, with its identity, and writes the list before giving
+// it: an islet the list does not hold once written has no link.
+func (l *List) Add(identity Identity) (Entry, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := Entry{Islet: true, Publisher: identity.Publisher, PublisherIslet: identity.Islet, Instance: identity.Instance,
+		Version: identity.Version, Tag: identity.Tag, Ephemeral: identity.Ephemeral, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person}
+	if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !e.validIdentity() || e.Person == "" || e.System != "" && e.System != "linux" && e.System != "windows" {
+		return Entry{}, errors.New("invalid islet identity")
+	}
+	// An instance of the policy, once by person.
+	if e.Instance != "" && slices.ContainsFunc(l.entries, func(o Entry) bool { return o.Instance == e.Instance && o.Person == e.Person }) {
+		return Entry{}, ErrInstanceTaken
+	}
+	// Else one drawn at random, for the policy to set it.
+	if e.Instance == "" {
+		instance, err := l.newInstance(e.Person)
+		if err != nil {
+			return Entry{}, err
+		}
+		e.Instance = instance
+	}
+	index, err := l.free()
+	if err != nil {
+		return Entry{}, err
+	}
+	n := 1
+	for l.find(IsletPrefix+strconv.Itoa(n)) >= 0 {
+		n++
+	}
+	e.ID, e.Index = IsletPrefix+strconv.Itoa(n), index
+	l.entries = append(l.entries, e)
+	if err := l.save(); err != nil {
+		l.entries = l.entries[:len(l.entries)-1]
+		return Entry{}, err
+	}
+	return e, nil
+}
+
+// Opened takes the islets among running as having run: no longer in their
+// state of base, unless they start afresh at each opening. Written only
+// when something changed.
+func (l *List) Opened(running []string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	before := slices.Clone(l.entries)
+	changed := false
+	for i, e := range l.entries {
+		if e.Fresh && slices.Contains(running, e.ID) {
+			l.entries[i].Fresh, changed = false, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := l.save(); err != nil {
+		l.entries = before
+		return err
+	}
+	return nil
+}
+
+// Reset takes an islet added as never run again, once its reset is
+// authorized: what it held goes with the reset.
+func (l *List) Reset(id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet {
+		return errors.New("unknown islet")
+	}
+	if l.entries[i].Fresh {
+		return nil
+	}
+	l.entries[i].Fresh = true
+	if err := l.save(); err != nil {
+		l.entries[i].Fresh = false
+		return err
+	}
+	return nil
+}
+
+// Updated records the version a verified islet took (isletupdate.Check),
+// whether it starts afresh, and its image and base; still never run, it
+// stays in its state of base.
+func (l *List) Updated(id, version string, ephemeral bool, image, base string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Publisher == "" || !isletfile.ValidVersion(version) {
+		return errors.New("unknown islet")
+	}
+	before := l.entries[i]
+	l.entries[i].Version, l.entries[i].Ephemeral = version, ephemeral
+	l.entries[i].Image, l.entries[i].Parent = image, base
+	if err := l.save(); err != nil {
+		l.entries[i] = before
+		return err
+	}
+	return nil
+}
+
+// Renewed records the islet id made again over a new version, in its state
+// of base; keep keeps what it was as its former version, replacing any, at
+// now; without, any former version is forgotten.
+func (l *List) Renewed(id, version string, ephemeral bool, image, base string, keep bool, now int64) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Publisher == "" || !isletfile.ValidVersion(version) {
+		return errors.New("unknown islet")
+	}
+	before := l.entries[i]
+	l.entries[i].Previous = nil
+	if keep {
+		l.entries[i].Previous = &Previous{Version: before.Version, Ephemeral: before.Ephemeral, Image: before.Image, Parent: before.Parent, KeptUnix: now}
+	}
+	l.entries[i].Version, l.entries[i].Ephemeral = version, ephemeral
+	l.entries[i].Image, l.entries[i].Parent = image, base
+	l.entries[i].Fresh = true
+	if err := l.save(); err != nil {
+		l.entries[i] = before
+		return err
+	}
+	return nil
+}
+
+// Reverted records the islet id back on its former version, worked in.
+func (l *List) Reverted(id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || l.entries[i].Previous == nil {
+		return errors.New("no former version")
+	}
+	before := l.entries[i]
+	p := *before.Previous
+	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Image, l.entries[i].Parent = p.Version, p.Ephemeral, p.Image, p.Parent
+	l.entries[i].Fresh, l.entries[i].Previous = false, nil
+	if err := l.save(); err != nil {
+		l.entries[i] = before
+		return err
+	}
+	return nil
+}
+
+// DropPrevious forgets the former version of the islet id.
+func (l *List) DropPrevious(id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 {
+		return errors.New("unknown islet")
+	}
+	if l.entries[i].Previous == nil {
+		return nil
+	}
+	before := l.entries[i]
+	l.entries[i].Previous = nil
+	if err := l.save(); err != nil {
+		l.entries[i] = before
+		return err
+	}
+	return nil
+}
+
+// Remove no longer trusts an islet added; an environment of base stays.
+// The caller has first erased what it keeps for it, so that an islet given
+// its index later inherits nothing.
+func (l *List) Remove(id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet {
+		return errors.New("unknown islet")
+	}
+	before := slices.Clone(l.entries)
+	l.entries = slices.Delete(l.entries, i, i+1)
+	if err := l.save(); err != nil {
+		l.entries = before
+		return err
+	}
+	return nil
+}
+
+// save writes the list atomically, readable by root alone.
+func (l *List) save() error {
+	b, err := json.Marshal(file{Version: version, Entries: l.entries})
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(l.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".environments-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = f.Chmod(0o600); err == nil {
+		_, err = f.Write(b)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), l.path); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+// Arch is the signed architecture, AMD64 for the existing native-only records.
+func (e Entry) Arch() string { return isletarch.Effective(e.Architecture) }

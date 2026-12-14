@@ -1,0 +1,59 @@
+# A release of Osixia Atoll (ARCHITECTURE.md 13.3): a protected tag vX.Y.Z,
+# equal to VERSION, tested, then built with RELEASE=1 into a GitHub release:
+# the islet builder without window, the guest service for Linux and Windows,
+# its update packages signed by the key of Osixia, and SHA256SUMS. The CI of
+# the islets takes these files by their digests, without building anything.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The key of the guest updates is a secret of this environment alone,
+    # limited to the protected tags.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      # The whole history, to check that the tag is on main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: Build
+        env:
+          OSIXIA_ATOLL_GUEST_UPDATE_KEY: ${{ secrets.OSIXIA_ATOLL_GUEST_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          # The tagged commit, of main, and its tag equal to VERSION.
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || { echo "Not the tagged commit." >&2; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "$GITHUB_REF_NAME is not on main." >&2; exit 1; }
+          version=$(RELEASE=1 bash scripts/version.sh)
+          [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "Tag $GITHUB_REF_NAME, VERSION $version." >&2; exit 1; }
+          # The key only in a file of this job, removed whatever happens, and
+          # out of the environment of what builds.
+          key="$RUNNER_TEMP/osixia-atoll-guest-update.key"
+          trap 'rm -f "$key"' EXIT
+          [[ -n "$OSIXIA_ATOLL_GUEST_UPDATE_KEY" ]] || { echo "No secret OSIXIA_ATOLL_GUEST_UPDATE_KEY." >&2; exit 1; }
+          (umask 077; printf '%s\n' "$OSIXIA_ATOLL_GUEST_UPDATE_KEY" >"$key")
+          unset OSIXIA_ATOLL_GUEST_UPDATE_KEY
+          make RELEASE=1 release RELEASE_DIR=dist GUEST_UPDATE_KEY="$key"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "" dist/*

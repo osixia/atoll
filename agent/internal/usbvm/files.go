@@ -1,0 +1,268 @@
+package usbvm
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"path"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"google.golang.org/protobuf/proto"
+
+	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/contracts/frame"
+)
+
+// Bounds of what the VM may answer about files (cmd/osixia-atoll-usbvm-agent/files.go).
+const (
+	maxFiles    = 256
+	maxPath     = 255
+	filesWithin = 20 * time.Second
+)
+
+// errHeld refuses the files of a key given to an environment, which only
+// serves it (ARCHITECTURE.md 10.4).
+var errHeld = errors.New("Cette clé est utilisée dans un îlot. Retirez-la de l’îlot pour vous en servir ici.")
+
+// Files lists the files of the storage devices of the VM that no environment
+// holds, whose name ends with one of extensions and whose size is at most
+// maxSize, and those none of whose partitions it could read. The names come
+// from the devices: they tell nothing of the content.
+func (m *Manager) Files(extensions []string, maxSize uint64) (files []*usbvmv1.File, unreadable []string, err error) {
+	var list usbvmv1.FileList
+	if err := m.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_ListFiles{ListFiles: &usbvmv1.ListFiles{Extensions: extensions, MaxSize: maxSize}}}, &list); err != nil {
+		return nil, nil, err
+	}
+	if len(list.Files) > maxFiles || len(list.Unreadable) > maxDevices {
+		return nil, nil, errors.New("too many files")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, f := range list.Files {
+		if err := checkFile(f.BusId, f.Path); err != nil || f.Size > maxSize ||
+			!slices.ContainsFunc(extensions, func(e string) bool { return strings.HasSuffix(strings.ToLower(f.Path), e) }) {
+			return nil, nil, fmt.Errorf("file %q: invalid", f.Path)
+		}
+		if m.held(f.BusId) {
+			continue
+		}
+		files = append(files, f)
+	}
+	for _, busID := range list.Unreadable {
+		if !ValidBusID(busID) {
+			return nil, nil, fmt.Errorf("device %q: invalid", busID)
+		}
+		if !m.held(busID) {
+			unreadable = append(unreadable, busID)
+		}
+	}
+	return files, unreadable, nil
+}
+
+// ReadFile reads the file filePath of the storage device busID, at most
+// maxSize bytes, unless an environment holds the device.
+func (m *Manager) ReadFile(busID, filePath string, maxSize uint64) ([]byte, error) {
+	if err := checkFile(busID, filePath); err != nil || maxSize > MaxFile-1024 {
+		return nil, errors.New("Ce fichier ne peut pas être lu.")
+	}
+	m.mu.Lock()
+	held := m.held(busID)
+	m.mu.Unlock()
+	if held {
+		return nil, errHeld
+	}
+	var content usbvmv1.FileContent
+	if err := m.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_ReadFile{ReadFile: &usbvmv1.ReadFile{BusId: busID, Path: filePath, MaxSize: maxSize}}}, &content); err != nil {
+		return nil, err
+	}
+	if content.Error != "" || uint64(len(content.Data)) > maxSize {
+		log.Printf("usbvm: read %s: %.200q", filePath, content.Error)
+		return nil, errors.New("Ce fichier ne peut pas être lu. Vérifiez la clé, puis réessayez.")
+	}
+	return content.Data, nil
+}
+
+// ReadPart reads at most length bytes of the file filePath of the storage
+// device busID from offset, short at its end, unless an environment holds the
+// device.
+func (m *Manager) ReadPart(busID, filePath string, offset uint64, length uint32) ([]byte, error) {
+	if err := checkFile(busID, filePath); err != nil || length == 0 || uint64(length) > MaxFile-1024 {
+		return nil, errors.New("Ce fichier ne peut pas être lu.")
+	}
+	m.mu.Lock()
+	held := m.held(busID)
+	m.mu.Unlock()
+	if held {
+		return nil, errHeld
+	}
+	var content usbvmv1.FileContent
+	if err := m.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_ReadFile{ReadFile: &usbvmv1.ReadFile{BusId: busID, Path: filePath, Offset: offset, Length: length}}}, &content); err != nil {
+		return nil, err
+	}
+	if content.Error != "" || uint64(len(content.Data)) > uint64(length) {
+		log.Printf("usbvm: read %s: %.200q", filePath, content.Error)
+		return nil, errors.New("Ce fichier ne peut pas être lu. Vérifiez la clé, puis réessayez.")
+	}
+	return content.Data, nil
+}
+
+// held tells whether an environment holds the device busID, or whether it
+// is no longer plugged. The caller holds m.mu.
+func (m *Manager) held(busID string) bool {
+	m.prune()
+	return m.relays[busID] != nil || !slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID })
+}
+
+// ask sends request on a new stream to the VM and reads its answer.
+func (m *Manager) ask(request *usbvmv1.HostRequest, answer proto.Message) error {
+	m.mu.Lock()
+	cid := m.cid
+	m.mu.Unlock()
+	vm, err := dialVM(cid, request)
+	if err != nil {
+		log.Printf("usbvm: files: %v", err)
+		return errors.New("Les clés USB ne sont pas disponibles pour le moment. Réessayez dans un instant.")
+	}
+	defer vm.Close()
+	_ = vm.SetDeadline(time.Now().Add(filesWithin))
+	if err := frame.Read(vm, answer, MaxFile, nil); err != nil {
+		log.Printf("usbvm: files: %v", err)
+		return errors.New("Les clés USB n’ont pas répondu. Réessayez.")
+	}
+	return nil
+}
+
+// checkFile bounds a path the VM declares: a partition, then a clean
+// relative path, printable.
+// CheckFile checks the path of a file of a key as Files gives it: its
+// partition, then a path inside it.
+func CheckFile(busID, filePath string) error { return checkFile(busID, filePath) }
+
+func checkFile(busID, filePath string) error {
+	partition, rel, ok := strings.Cut(filePath, "/")
+	if !ValidBusID(busID) || !ok || len(filePath) > maxPath || partition == "" || path.Clean(rel) != rel ||
+		rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") ||
+		strings.IndexFunc(filePath, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return errors.New("invalid path")
+	}
+	return nil
+}
+
+// WriteFile writes data in a new file named name on the storage device
+// busID, in a new folder dir at its root (dir-2 to dir-9 when taken), or at
+// the root when dir is empty, unless an environment holds the device, and
+// gives the path written, partition first. A name taken is not written
+// over. Larger than MaxWrite, it goes in parts, under a hidden name until
+// the last.
+func (m *Manager) WriteFile(busID, dir, name string, data []byte) (string, error) {
+	w, err := m.NewWrite(busID, dir)
+	if err != nil {
+		return "", err
+	}
+	return w.Write(name, data)
+}
+
+// Write is a writing of files on a key, in one folder, by the side that
+// holds the USB: the USB VM (Manager.NewWrite), or the computer (NewWrite).
+type Write struct {
+	send         func(*usbvmv1.WriteFile) (*usbvmv1.FileWritten, error)
+	held         func() bool
+	busID, dir   string
+	partition    string
+	newDir, done bool
+}
+
+// NewWrite begins a writing on the key busID, in a new folder dir, or at its
+// root when dir is empty.
+func (m *Manager) NewWrite(busID, dir string) (*Write, error) {
+	send := func(part *usbvmv1.WriteFile) (*usbvmv1.FileWritten, error) {
+		var written usbvmv1.FileWritten
+		err := m.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_WriteFile{WriteFile: part}}, &written)
+		return &written, err
+	}
+	held := func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.held(busID)
+	}
+	return NewWrite(send, held, busID, dir)
+}
+
+// NewWrite begins a writing whose parts send writes on the key busID; held
+// tells whether an environment holds it meanwhile.
+func NewWrite(send func(*usbvmv1.WriteFile) (*usbvmv1.FileWritten, error), held func() bool, busID, dir string) (*Write, error) {
+	if !ValidBusID(busID) || !ValidWriteDir(dir) {
+		return nil, errors.New("Ce fichier ne peut pas être écrit.")
+	}
+	return &Write{send: send, held: held, busID: busID, dir: dir, newDir: dir != ""}, nil
+}
+
+// Dir is the folder written, as the key names it, once a file is.
+func (w *Write) Dir() string { return w.partition }
+
+// Write writes the file name with data and gives its path, partition first.
+func (w *Write) Write(name string, data []byte) (string, error) {
+	if len(data) == 0 || len(data) > 17<<20 {
+		return "", errors.New("Ce fichier ne peut pas être écrit.")
+	}
+	return w.WriteReader(name, bytes.NewReader(data), int64(len(data)))
+}
+
+// WriteReader streams a bounded file. The final part alone publishes it.
+func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, error) {
+	if !ValidWriteName(name) || size <= 0 || size > MaxWritten {
+		return "", errors.New("Ce fichier ne peut pas être écrit.")
+	}
+	if w.held() {
+		return "", errHeld
+	}
+	var path string
+	buffer := make([]byte, MaxWrite)
+	for offset := int64(0); offset < size; {
+		n := int(min(int64(MaxWrite), size-offset))
+		if _, err := io.ReadFull(source, buffer[:n]); err != nil {
+			return "", err
+		}
+		end := offset + int64(n)
+		if end == size {
+			var extra [1]byte
+			n, err := source.Read(extra[:])
+			if n != 0 || err == nil {
+				return "", errors.New("La taille du fichier a changé.")
+			}
+			if err != io.EOF {
+				return "", err
+			}
+		}
+		part := &usbvmv1.WriteFile{BusId: w.busID, Name: name, Data: buffer[:n], Offset: uint64(offset), Last: end == size}
+		offset = end
+		part.Dir, part.NewDir = w.dir, w.newDir
+		written, err := w.send(part)
+		if err != nil {
+			return "", err
+		}
+		if written.Error != "" || checkFile(w.busID, written.Path) != nil {
+			log.Printf("usbvm: write %s: %.200q", name, written.Error)
+			return "", errors.New("Le fichier n’a pas pu être écrit sur la clé. Vérifiez qu’elle n’est pas protégée en écriture et qu’il y reste de la place, puis réessayez.")
+		}
+		// The names the VM chose, kept for the next parts and files.
+		partition, rest, _ := strings.Cut(written.Path, "/")
+		if w.dir != "" {
+			folder, file, ok := strings.Cut(rest, "/")
+			if !ok || (!w.newDir && folder != w.dir) {
+				return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
+			}
+			w.dir, w.partition, name = folder, partition+"/"+folder, file
+		} else {
+			w.partition, name = partition, rest
+		}
+		w.newDir = false
+		path = written.Path
+	}
+	return path, nil
+}

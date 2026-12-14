@@ -1,0 +1,264 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/frame"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	updatev1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1"
+	"github.com/osixia/atoll/contracts/guestpackage"
+	"google.golang.org/protobuf/proto"
+)
+
+const guestUpdatesDirectory = "/usr/lib/osixia-atoll/guest-updates"
+
+type preparedGuestUpdate struct {
+	request     *agentv1.GuestUpdate
+	packageFile *os.File
+	destination *net.UnixConn
+	key         ed25519.PublicKey
+	release     func()
+	timer       *time.Timer
+	expires     time.Time
+}
+
+func (p *preparedGuestUpdate) close() {
+	p.timer.Stop()
+	shutdownClipboard(p.destination)
+	p.packageFile.Close()
+	p.release()
+	clear(p.request.Ticket)
+}
+
+type guestUpdates struct {
+	mu        sync.Mutex
+	directory string
+	files     *fileSends
+	staged    map[string]*preparedGuestUpdate
+	open      func(string) (*os.File, error)
+	busy      bool
+}
+
+func openTrustedUpdate(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&022 != 0 || st.Size() > guestpackage.MaxBinary+guestpackage.MaxHeader+4 {
+		f.Close()
+		return nil, errors.New("untrusted update package")
+	}
+	owner, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || owner.Uid != 0 {
+		f.Close()
+		return nil, errors.New("untrusted update owner")
+	}
+	return f, nil
+}
+
+// prepare also gives the version of the signed package when the guest already
+// runs it: the fingerprint, not the guest, tells it.
+func (u *guestUpdates) prepare(ctx context.Context, r *agentv1.GuestUpdate) ([]byte, string, error) {
+	if r == nil || len(r.Ticket) != 0 || guestpackage.CheckCapability(r.Capability) != nil || !u.files.envs.contains(r.Destination) {
+		return nil, "", errors.New("Service invité non compatible avec la mise à jour automatique.")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	u.mu.Lock()
+	if u.busy {
+		u.mu.Unlock()
+		return nil, "", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Une mise à jour est déjà en cours.")
+	}
+	u.busy = true
+	u.mu.Unlock()
+	keepBusy := false
+	defer func() {
+		if !keepBusy {
+			u.mu.Lock()
+			u.busy = false
+			u.mu.Unlock()
+		}
+	}()
+	open := u.open
+	if open == nil {
+		open = openTrustedUpdate
+	}
+	// Fixed filenames, never a path learned from a guest or the webview.
+	keyFile, err := open(filepath.Join(u.directory, "update-key.pub"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, "", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_CATALOGUE_MISSING, "Le catalogue de mise à jour du service n’est pas installé.")
+		}
+		return nil, "", errors.New("La clé des mises à jour n’a pas pu être vérifiée.")
+	}
+	key, err := io.ReadAll(io.LimitReader(keyFile, ed25519.PublicKeySize+1))
+	keyFile.Close()
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return nil, "", errors.New("La clé des mises à jour n’est pas disponible.")
+	}
+	pkg, err := open(filepath.Join(u.directory, r.Capability.System+"-"+r.Capability.Architecture+".atupd"))
+	if err != nil {
+		return nil, "", errors.New("Le paquet de mise à jour n’est pas disponible.")
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			pkg.Close()
+		}
+	}()
+	_, m, err := guestpackage.ReadHeader(pkg, key)
+	if err != nil || m.System != r.Capability.System || m.Architecture != r.Capability.Architecture || guestpackage.CopyBody(io.Discard, pkg, m) != nil {
+		return nil, "", errors.New("Le paquet de mise à jour n’a pas pu être vérifié.")
+	}
+	if bytes.Equal(m.Sha256, r.Capability.Sha256) {
+		return nil, m.Version, nil
+	}
+	if m.Sequence <= r.Capability.Sequence {
+		return nil, "", nil
+	}
+	if _, err := pkg.Seek(0, io.SeekStart); err != nil {
+		return nil, "", err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, exists := u.staged[r.Destination]; exists {
+		return nil, "", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Une mise à jour est déjà en préparation.")
+	}
+	dst, release, err := u.files.reserveURL(ctx, r.Destination)
+	if err != nil {
+		return nil, "", err
+	}
+	ticket := make([]byte, 32)
+	if _, err := rand.Read(ticket); err != nil {
+		shutdownClipboard(dst)
+		release()
+		return nil, "", err
+	}
+	request := proto.Clone(r).(*agentv1.GuestUpdate)
+	request.Ticket = bytes.Clone(ticket)
+	p := &preparedGuestUpdate{request: request, packageFile: pkg, destination: dst, key: key, release: release, expires: time.Now().Add(time.Minute)}
+	p.timer = time.AfterFunc(time.Minute, func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		if u.staged[r.Destination] == p {
+			delete(u.staged, r.Destination)
+			u.busy = false
+			p.close()
+		}
+	})
+	u.staged[r.Destination] = p
+	keep = true
+	keepBusy = true
+	return ticket, "", nil
+}
+
+func (u *guestUpdates) take(r *agentv1.GuestUpdate) *preparedGuestUpdate {
+	if r == nil || len(r.Ticket) != 32 {
+		return nil
+	}
+	p := u.staged[r.Destination]
+	if p == nil || subtle.ConstantTimeCompare(r.Ticket, p.request.Ticket) != 1 || !proto.Equal(r.Capability, p.request.Capability) {
+		return nil
+	}
+	if time.Now().After(p.expires) {
+		delete(u.staged, r.Destination)
+		u.busy = false
+		p.close()
+		return nil
+	}
+	delete(u.staged, r.Destination)
+	p.timer.Stop()
+	return p
+}
+func (u *guestUpdates) run(ctx context.Context, r *agentv1.GuestUpdate) error {
+	u.mu.Lock()
+	p := u.take(r)
+	u.mu.Unlock()
+	if p == nil {
+		return errors.New("Cette mise à jour a expiré.")
+	}
+	defer p.close()
+	defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()
+	fd, err := p.destination.File()
+	if err != nil {
+		return err
+	}
+	defer fd.Close()
+	reports, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer reports.Close()
+	defer w.Close()
+	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
+	defer cancel()
+	kill, err := startRelayUnit(ctx, []string{"/osixia-atoll-file-relay", "--guest-update", "--update-key", hex.EncodeToString(p.key)}, []*os.File{p.packageFile, fd, w})
+	if err != nil {
+		return errors.New("Le relais de mise à jour n’a pas pu démarrer.")
+	}
+	defer kill()
+	w.Close()
+	stop := context.AfterFunc(ctx, func() { shutdownClipboard(p.destination); reports.Close() })
+	defer stop()
+	_ = reports.SetReadDeadline(time.Now().Add(80 * time.Second))
+	var reply updatev1.Reply
+	if frame.Read(reports, &reply, 64, nil) != nil {
+		return errors.New("La mise à jour du service n’a pas pu aboutir.")
+	}
+	switch reply.Status {
+	case updatev1.Reply_STATUS_INSTALLED, updatev1.Reply_STATUS_UNCHANGED:
+		return nil
+	case updatev1.Reply_STATUS_BUSY:
+		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi de fichiers est en attente. La mise à jour reprendra ensuite.")
+	default:
+		return errors.New("La mise à jour a été refusée ou interrompue ; le service précédent est conservé.")
+	}
+}
+func withGuestUpdates(call func(context.Context, *agentv1.Request) *agentv1.Response, u *guestUpdates) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		var ticket []byte
+		var version string
+		var err error
+		switch r.Action {
+		case agentv1.Action_ACTION_PREPARE_GUEST_UPDATE:
+			ticket, version, err = u.prepare(ctx, r.GuestUpdate)
+		case agentv1.Action_ACTION_RUN_GUEST_UPDATE:
+			err = u.run(ctx, r.GuestUpdate)
+		case agentv1.Action_ACTION_DROP_GUEST_UPDATE:
+			u.mu.Lock()
+			p := u.take(r.GuestUpdate)
+			u.mu.Unlock()
+			if p != nil {
+				p.close()
+				u.mu.Lock()
+				u.busy = false
+				u.mu.Unlock()
+			}
+		}
+		if r.Action >= agentv1.Action_ACTION_PREPARE_GUEST_UPDATE && r.Action <= agentv1.Action_ACTION_DROP_GUEST_UPDATE {
+			r = &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
+		}
+		res := call(ctx, r)
+		res.GuestUpdateTicket = ticket
+		res.GuestUpdateVersion = version
+		if err != nil {
+			agentipc.SetError(res, err)
+		}
+		return res
+	}
+}

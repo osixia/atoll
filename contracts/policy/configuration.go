@@ -1,0 +1,223 @@
+package policy
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Computer is the configuration of this computer (ARCHITECTURE.md 2.1 and
+// 8.1): what it does before a vault opens, and its hardware, its own even
+// among the computers of an organisation; set by the organisation for this
+// computer, or by the local administrator. No setting of it is in the
+// policy of a person, nor one of theirs in it.
+type Computer struct {
+	// Export and Import permit the administrator to write a folder on a USB
+	// key, and to take one in, its persons and their duplication on this
+	// computer included (ARCHITECTURE.md 8.6). Absent: allowed.
+	Export          *Setting[bool]   `json:"export,omitempty"`
+	Import          *Setting[bool]   `json:"import,omitempty"`
+	InventoryNumber *Setting[string] `json:"inventoryNumber,omitempty"`
+	// Imposed imposes every setting the configuration gives.
+	Imposed bool `json:"imposed,omitempty"`
+	// PublicName is the name of the computer, on its screens and for the
+	// network and the Bluetooth devices around, imposed or proposed;
+	// imposed empty, the neutral name (name.go).
+	PublicName *Setting[string] `json:"publicName,omitempty"`
+	// Isolation is, by group (network, devices), whether its functions are
+	// apart on their system VMs (true) or on the computer, the basic
+	// protection (false), imposed or proposed; a group absent stays free
+	// (protection.go).
+	Isolation *Setting[map[string]bool] `json:"isolation,omitempty"`
+	// UpdateDownloadDeferral, UpdateInstallDeferral and UpdateMaxAge are the
+	// rules of the updates, in days (updates.go).
+	UpdateDownloadDeferral *Setting[int] `json:"updateDownloadDeferral,omitempty"`
+	UpdateInstallDeferral  *Setting[int] `json:"updateInstallDeferral,omitempty"`
+	UpdateMaxAge           *Setting[int] `json:"updateMaxAge,omitempty"`
+	// UpdateCheckHours are the hours between two searches of the updates.
+	UpdateCheckHours *Setting[int] `json:"updateCheckHours,omitempty"`
+	// BatteryWarning and BatteryShutdown are the charges, in percent, at
+	// which the battery is low and the computer turns off (battery.go).
+	BatteryWarning  *Setting[int] `json:"batteryWarning,omitempty"`
+	BatteryShutdown *Setting[int] `json:"batteryShutdown,omitempty"`
+	// BeforeOpening is what the computer lets in before a vault opens; nil,
+	// the keyboards and mice in USB and in Bluetooth.
+	BeforeOpening *BeforeOpening `json:"beforeOpening,omitempty"`
+	// USBFallbackOff keeps the USB controllers at the USB VM when it keeps
+	// failing, instead of giving them back to the computer for its
+	// keyboards and mice, at the risk of a desktop computer left without
+	// keyboard until it restarts (ARCHITECTURE.md 11.6.1, « Défaillance »).
+	USBFallbackOff bool `json:"usbFallbackOff,omitempty"`
+	// The accessibility of the window of the start, before a person is
+	// chosen (ARCHITECTURE.md 10.8): its screen reader, the speed of the
+	// voice and its high contrast, imposed or proposed over what was chosen
+	// on it; and whether it plays the signature of Osixia Atoll, on
+	// without it.
+	StartScreenReader *Setting[bool] `json:"startScreenReader,omitempty"`
+	StartVoiceSpeed   *Setting[int]  `json:"startVoiceSpeed,omitempty"`
+	StartHighContrast *Setting[bool] `json:"startHighContrast,omitempty"`
+	StartSound        *Setting[bool] `json:"startSound,omitempty"`
+	// StartScreenOff is the minutes the start screen waits without a key or
+	// a click before the computer turns off (start_off.go).
+	StartScreenOff *Setting[int] `json:"startScreenOff,omitempty"`
+	// MemoryReserve is the gibibytes of memory kept for the computer, never
+	// given to the islets (memory.go).
+	MemoryReserve *Setting[int] `json:"memoryReserve,omitempty"`
+	// BlockedModules are the kernel modules forbidden on this computer, on
+	// our ISO (modules.go); always applied, the person having no say.
+	BlockedModules []string `json:"blockedModules,omitempty"`
+}
+
+// BeforeOpening is what the computer lets in before a vault opens
+// (ARCHITECTURE.md 2.1, « Avant l’ouverture d’un coffre »): the USB VM and
+// the Bluetooth VM, for the keyboards and mice alone, each forbidden on its
+// own. Without a keyboard of its own, the computer still lets the first USB
+// keyboard in, with nothing else to type a secret on.
+type BeforeOpening struct {
+	USBOff       bool `json:"usbOff,omitempty"`
+	BluetoothOff bool `json:"bluetoothOff,omitempty"`
+}
+
+// PublicNameImposed tells whether the person may not change the name of the
+// computer.
+func (p Computer) PublicNameImposed() bool { return Imposed(p.PublicName, p.Imposed) }
+
+// USBBeforeOpening and BluetoothBeforeOpening tell whether the computer lets
+// the keyboards and mice in by its USB VM, by its Bluetooth VM, before a
+// vault opens.
+func (p Computer) USBBeforeOpening() bool {
+	return p.BeforeOpening == nil || !p.BeforeOpening.USBOff
+}
+
+func (p Computer) BluetoothBeforeOpening() bool {
+	return p.BeforeOpening == nil || !p.BeforeOpening.BluetoothOff
+}
+
+// USBFallback tells whether the computer takes back its USB controllers,
+// for its keyboards and mice, when the USB VM keeps failing.
+func (p Computer) USBFallback() bool { return !p.USBFallbackOff }
+
+// Validate checks every value the configuration gives.
+func (p Computer) Validate() error {
+	if p.InventoryNumber != nil && (len(p.InventoryNumber.Value) > 128 || !utf8.ValidString(p.InventoryNumber.Value) || strings.ContainsFunc(p.InventoryNumber.Value, unicode.IsControl)) {
+		return errors.New("Donnez un numéro d’inventaire de 128 caractères au plus, sans caractère de contrôle.")
+	}
+	if p.PublicName != nil {
+		if err := ValidatePublicName(p.PublicName.Value); err != nil {
+			return err
+		}
+	}
+	if err := p.validateProtection(); err != nil {
+		return err
+	}
+	if s := p.StartVoiceSpeed; s != nil && !ValidVoiceSpeed(s.Value) {
+		return fmt.Errorf("vitesse du lecteur d’écran du démarrage %d invalide : de %d à %d, par %d", s.Value, MinVoiceSpeed, MaxVoiceSpeed, VoiceSpeedStep)
+	}
+	if err := p.validateBattery(); err != nil {
+		return err
+	}
+	if err := p.validateStartOff(); err != nil {
+		return err
+	}
+	if err := p.validateMemoryReserve(); err != nil {
+		return err
+	}
+	if err := p.validateBlockedModules(); err != nil {
+		return err
+	}
+	return p.validateUpdates()
+}
+
+// StartSoundOn tells whether the window of the start plays the signature.
+func (p Computer) StartSoundOn() bool { return p.StartSound == nil || p.StartSound.Value }
+
+// ParseComputer reads a configuration of the computer strictly, as Parse a
+// policy: bounded, every field known, nothing after it, every value
+// checked.
+func ParseComputer(data []byte) (Computer, error) {
+	var p Computer
+	if err := decodeStrict(data, &p, "configuration de l’ordinateur"); err != nil {
+		return Computer{}, err
+	}
+	if err := p.Validate(); err != nil {
+		return Computer{}, err
+	}
+	return p, nil
+}
+
+// LoadComputer reads the configuration of the computer from a JSON file;
+// a file that does not exist is a computer configured by nobody.
+func LoadComputer(path string) (Computer, error) {
+	data, err := readBounded(path)
+	if err != nil || data == nil {
+		return Computer{}, err
+	}
+	return ParseComputer(data)
+}
+
+// ParseOrganization reads a configuration of the organisation strictly, as
+// Parse a policy.
+func ParseOrganization(data []byte) (Organization, error) {
+	var o Organization
+	if err := decodeStrict(data, &o, "configuration de l’organisation"); err != nil {
+		return Organization{}, err
+	}
+	if err := o.Validate(); err != nil {
+		return Organization{}, err
+	}
+	return o, nil
+}
+
+// LoadOrganization reads the configuration of the organisation from a JSON
+// file; a file that does not exist is an organisation nobody gave.
+func LoadOrganization(path string) (Organization, error) {
+	data, err := readBounded(path)
+	if err != nil || data == nil {
+		return Organization{}, err
+	}
+	return ParseOrganization(data)
+}
+
+// decodeStrict reads into v a document of at most MaxSize bytes, every
+// field known, nothing after it; what names it in the errors.
+func decodeStrict(data []byte, v any, what string) error {
+	if len(data) > MaxSize {
+		return fmt.Errorf("%s trop volumineuse", what)
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return fmt.Errorf("%s illisible : %w", what, err)
+	}
+	if d.More() {
+		return fmt.Errorf("%s illisible : données après la fin", what)
+	}
+	return nil
+}
+
+// readBounded reads path, at most MaxSize bytes and one more to tell it is
+// too large; nil without error when it does not exist.
+func readBounded(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, MaxSize+1))
+}
+
+// ExportAllowed is checked by the agent before it writes a folder on a key.
+func (p Computer) ExportAllowed() bool { return p.Export == nil || p.Export.Value }
+
+// ImportAllowed is checked by the agent before it reads a folder, applies
+// anything of it, repairs an import or duplicates a person.
+func (p Computer) ImportAllowed() bool { return p.Import == nil || p.Import.Value }

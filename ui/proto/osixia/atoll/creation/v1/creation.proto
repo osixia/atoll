@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package osixia.atoll.creation.v1;
+
+option go_package = "github.com/osixia/atoll/ui/internal/creationproto/v1;creationv1";
+
+// Local session intentions, never commands or arbitrary filesystem paths.
+message Request {
+  uint32 protocol_version = 1;
+  Action action = 2;
+  // A single .atoll basename in the session's fixed incoming directory.
+  string file = 3;
+  // Keep the islet of the file for an islet over it, adding none
+  // (ARCHITECTURE.md 12.9).
+  bool parent_only = 4;
+}
+
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  ACTION_STATUS = 1;
+  ACTION_IMPORT = 2;
+}
+
+// Import progress is followed by a single final response. Closing the
+// connection cancels the import and lets the usual importer roll it back.
+message Response {
+  uint32 protocol_version = 1;
+  bool done = 2;
+  bool can_import = 3;
+  string reason = 4;
+  string error = 5;
+  string id = 6;
+  string phase = 7;
+  uint64 completed = 8;
+  uint64 total = 9;
+}

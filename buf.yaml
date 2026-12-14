@@ -1,0 +1,11 @@
+version: v2
+modules:
+  - path: contracts/proto
+  - path: ui/proto
+  - path: agent/proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

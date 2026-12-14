@@ -1,0 +1,93 @@
+package environments
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"github.com/osixia/atoll/ui/internal/islets"
+)
+
+// catalog is what the prototype list adds to the islets imported.
+var catalog struct {
+	sync.RWMutex
+	imported []Environment
+}
+
+// List returns the environments, those of the prototype list first. An
+// environment may leave at any time: take a new list rather than keeping one.
+func List() []Environment {
+	catalog.RLock()
+	defer catalog.RUnlock()
+	list := make([]Environment, 0, len(builtin)+len(catalog.imported))
+	list = append(list, builtin...)
+	return append(list, catalog.imported...)
+}
+
+// SetImported replaces the islets imported.
+func SetImported(records []islets.Record) {
+	imported := make([]Environment, len(records))
+	for i, r := range records {
+		imported[i] = FromRecord(r)
+	}
+	catalog.Lock()
+	defer catalog.Unlock()
+	catalog.imported = imported
+}
+
+// FromRecord makes the environment of an imported islet. Its colour and its
+// icon are never its image's (ARCHITECTURE.md 8.5): the violet of Osixia and
+// the icon of its system, until the policy or the person chooses others.
+func FromRecord(r islets.Record) Environment {
+	e := Environment{ID: r.ID, Name: r.Name, Color: DefaultColor, Icon: SystemIcon(r.System), Imported: true, Verified: r.Verified,
+		Backupable: r.Backups && !r.Ephemeral, Screens: r.Screens}
+	if r.Image != "" {
+		e.ImageName = r.ImageName
+		if e.ImageName == "" {
+			e.ImageName = r.Name
+		}
+	}
+	return e
+}
+
+// Forget drops the colour and the icon chosen for an environment that left.
+func Forget(id string) {
+	appearance.Lock()
+	defer appearance.Unlock()
+	delete(appearance.colors, id)
+	delete(appearance.icons, id)
+}
+
+// Refresh reads the states again after the catalog changed.
+func (m *Manager) Refresh(ctx context.Context) { m.refresh(ctx, false) }
+
+// StopThenChange is used only after confirmation of a destructive action.
+// Keep one operation lock through the clean shutdown and disk mutation. An
+// acknowledgement alone is never enough, and no force-stop fallback is used.
+func (m *Manager) StopThenChange(ctx context.Context, id string, kind Operation, change func() error) error {
+	end, err := m.Begin(id, kind, nil)
+	if err != nil {
+		return err
+	}
+	defer end()
+	state, err := m.Engine.State(ctx, id)
+	if err != nil {
+		return err
+	}
+	if state != StateOff && state != StateAbsent {
+		if state != StateRunning && state != StatePaused && state != StateSaved {
+			return errors.New("L’état de cet îlot ne peut pas être vérifié. Réessayez.")
+		}
+		if err := m.Control(ctx, id, ReleaseStop); err != nil {
+			return err
+		}
+	}
+	state, err = m.Engine.State(ctx, id)
+	if err != nil {
+		return err
+	}
+	if state != StateOff && state != StateAbsent {
+		return errors.New("Cet îlot n’est pas encore fermé. Rien n’a été modifié. Réessayez.")
+	}
+	return change()
+}

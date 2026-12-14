@@ -1,0 +1,194 @@
+// Contract between osixia-atoll-agent and osixia-atoll-vault, the service that
+// creates, opens and closes the vault of a person (ARCHITECTURE.md 6.0.1),
+// internal to osixia-atoll-agent.
+//
+// One request, one answer, by connection to the socket of the service,
+// reserved to root: each a 4-byte big-endian length, then the message
+// (contracts/frame). osixia-atoll-agent decides who, when and how many tries; the
+// service only does the work, on paths it makes itself from the account.
+syntax = "proto3";
+
+package osixia.atoll.vault.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/vaultproto/v1;vaultv1";
+
+// Operation is what the service does for the vault of Request.uid.
+enum Operation {
+  OPERATION_UNSPECIFIED = 0;
+  // Tells whether the vault exists and whether it is open.
+  OPERATION_STATE = 1;
+  // Creates the vault, protected by Request.secret (its first key slot) and
+  // by Request.recovery (its second, the recovery key, ARCHITECTURE.md
+  // 6.0.1), and opens it; refused when one exists.
+  OPERATION_CREATE = 2;
+  // Opens the vault with Request.secret, tried on its slot alone; already
+  // open, does nothing.
+  OPERATION_OPEN = 3;
+  // Closes the vault: unmounts it, then forgets its key.
+  OPERATION_CLOSE = 4;
+  // Opens the vault with Request.recovery, tried on its slot alone, then
+  // puts Request.new_secret and Request.new_recovery in place of the former
+  // ones: a recovery key opens once. Already open (the computer locked,
+  // ARCHITECTURE.md 11.1.3), the recovery key is checked without opening
+  // it again, and the vault stays mounted.
+  OPERATION_RECOVER = 5;
+  // Replaces the secret, Request.secret, by Request.new_secret, the vault
+  // open; the recovery key stays.
+  OPERATION_CHANGE = 6;
+  // Gives the recovery token of the vault (Response.token), empty without.
+  OPERATION_TOKEN = 7;
+  // Replaces the recovery key by Request.new_recovery and its token by
+  // Request.token, once Request.secret, the secret of the person, is
+  // checked: the recovery lock made again for the key of now.
+  OPERATION_RESEAL = 8;
+  // Opens a closed vault read-only in a root-only directory, using its
+  // recovery slot; neither changes secrets nor exposes another session.
+  OPERATION_OPEN_EXPORT = 9;
+  OPERATION_CLOSE_EXPORT = 10;
+  // Creates an encrypted workspace for an already-open read-only export.
+  OPERATION_OPEN_EXPORT_WORK = 11;
+  OPERATION_CONVERT_EXPORT_DISK = 12;
+  // Checks only personal secret slots of the open vault; changes nothing.
+  OPERATION_VERIFY = 13;
+  // Unmounts and removes this person’s image; only after a complete clear copy.
+  OPERATION_REMOVE = 14;
+  // Idempotent deletion of a retired person’s vault and clear space.
+  OPERATION_ERASE_PERSON = 15;
+  // Run the backup engine as an independently assigned islet account.
+  OPERATION_MANAGED_BACKUP = 16;
+  OPERATION_PUBLISH_ISLET_STORAGE = 17;
+  OPERATION_UNPUBLISH_ISLET_STORAGE = 18;
+  // Unpublishes and removes the emptied directory of a removed islet.
+  OPERATION_REMOVE_ISLET_STORAGE = 19;
+  // Publishes the personal references of the person read-only for their
+  // islets (agentipc.IsletReferences); a space without any is no error.
+  OPERATION_PUBLISH_PERSON_REFERENCES = 20;
+  // Copies the boot variables and the TPM state of a stopped islet to
+  // another, from the account of one to that of the other.
+  OPERATION_MANAGED_FIRMWARE_COPY = 21;
+  // Gives the managed islet of managed_backup the disk and firmware the
+  // interface left in islets/work_islet of the person's space, read as
+  // files of the session account, written by the islet's account.
+  OPERATION_MANAGED_RESTORE = 22;
+  // Moves the directory of the managed islet of managed_storage between the
+  // space in clear and the vault of the person, managed_backup.action being
+  // "to-vault", "to-clear" or "finish" (the copy in clear removed).
+  OPERATION_MANAGED_CARRY = 23;
+  // Sets the open vault aside while the computer is locked (ARCHITECTURE.md
+  // 11.1.3): the writes flushed, its file system frozen, its key wiped from
+  // the memory (luksSuspend), then the file cache of the computer dropped.
+  // Refused unless osixia-atoll-agent holds the work lock of the space
+  // (internal/vaultwork), the proof that no work runs on it. Already
+  // suspended, does nothing; the freeze undone when the key cannot be wiped.
+  OPERATION_SUSPEND = 24;
+  // Gives the key back to the suspended vault (luksResume), by
+  // Request.secret tried on the slots of the secret alone, or by
+  // Request.recovery on those of the recovery key alone, then thaws its
+  // file system. Not suspended, the key is checked the same way without
+  // opening anything, and a file system left frozen is thawed: a wrong key
+  // is OUTCOME_WRONG_SECRET either way.
+  OPERATION_RESUME = 25;
+  // Removes the home of the account of a person on our ISO,
+  // people/<uid>/home (ARCHITECTURE.md 2.1), without following a link nor
+  // crossing a mount; already gone, does nothing. osixia-atoll-agent makes
+  // it again, empty, at each start of the computer, and removes the
+  // directory of the account with the person.
+  OPERATION_REMOVE_HOME = 26;
+  // Removes people/<uid> whole, the directory of the account of a person
+  // removed on our ISO, the same way; never in an added session, whose
+  // account is not Atoll's.
+  OPERATION_REMOVE_ACCOUNT_DIRECTORY = 27;
+}
+
+message Request {
+  Operation operation = 1;
+  // The account of the person, never root.
+  uint32 uid = 2;
+  // The secret of the person, with OPERATION_CREATE, OPERATION_OPEN and
+  // OPERATION_RESUME.
+  bytes secret = 3;
+  // The recovery key: the one to keep with OPERATION_CREATE, the one typed
+  // with OPERATION_RECOVER, or by OPERATION_RESUME.
+  bytes recovery = 4;
+  // OPERATION_RECOVER: the secret the person chose, and the recovery key
+  // that replaces the one used.
+  bytes new_secret = 5;
+  bytes new_recovery = 6;
+  // The person whose vault it is, an identifier osixia-atoll-agent gives
+  // (ARCHITECTURE.md 2.1): lowercase letters and figures, 1 to 32. The
+  // files of the vault are owned by the account.
+  string person = 7;
+  // OPERATION_CREATE, OPERATION_RECOVER: the recovery key encrypted for the
+  // administrator (ARCHITECTURE.md 6.0.1), kept in a token of the header,
+  // replacing the one before; empty for none.
+  bytes token = 8;
+  // The print of the public key the token is encrypted for.
+  string token_key = 9;
+  // Logical workspace size for OPERATION_OPEN_EXPORT_WORK.
+  uint64 work_bytes = 10;
+  // Local islet id for OPERATION_CONVERT_EXPORT_DISK.
+  string work_islet = 11;
+  ManagedBackup managed_backup = 12;
+  ManagedStorage managed_storage = 13;
+  // OPERATION_MANAGED_FIRMWARE_COPY: the islet that receives the firmware
+  // state of managed_backup.
+  ManagedBackup managed_target = 14;
+  // OPERATION_MANAGED_RESTORE: the space of the person, where the vault
+  // service reads islets/work_islet.
+  string space = 15;
+}
+
+message ManagedStorage {
+  string id = 1;
+  uint32 uid = 2;
+  uint32 gid = 3;
+}
+
+message ManagedBackup {
+  string action = 1;
+  string argument = 2;
+  string disk = 3;
+  string nvram = 4;
+  string tpm = 5;
+  string machine = 6;
+  uint32 uid = 7;
+  uint32 gid = 8;
+  uint32 count = 9;
+  string reference_image = 10;
+  int64 capacity = 11;
+  // The reference is a personal one, published for the person of disk.
+  bool personal_reference = 12;
+}
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_DONE = 1;
+  // The secret, or the recovery key, does not open the vault.
+  OUTCOME_WRONG_SECRET = 2;
+  // Still in use: something keeps a file of it open.
+  OUTCOME_BUSY = 3;
+  // OPERATION_CREATE: the vault exists already.
+  OUTCOME_EXISTS = 4;
+  // OPERATION_OPEN: there is no vault.
+  OUTCOME_MISSING = 5;
+  // Not enough room on this computer for a new vault.
+  OUTCOME_NO_ROOM = 6;
+  OUTCOME_FAILED = 7;
+}
+
+message Response {
+  Outcome outcome = 1;
+  bool exists = 2;
+  bool open = 3;
+  // OPERATION_TOKEN: the recovery key encrypted for the administrator.
+  bytes token = 4;
+  // OPERATION_TOKEN: the print of the key the token is encrypted for.
+  string token_key = 5;
+  bytes backup_report = 6;
+  string backup_error = 7;
+  // The vault is suspended (OPERATION_SUSPEND): its key out of the memory,
+  // every access to it waiting until OPERATION_RESUME. Nothing but
+  // OPERATION_STATE, OPERATION_SUSPEND, OPERATION_RESUME, OPERATION_VERIFY
+  // and OPERATION_TOKEN is done on it meanwhile: the others are
+  // OUTCOME_BUSY.
+  bool suspended = 8;
+}

@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package osixia.atoll.install.v1;
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1;installv1";
+
+// The window of the installation of our ISO and osixia-atoll-install
+// (ARCHITECTURE.md 6.0, « Ce que démarre l’ISO »): the window, without
+// privilege under the account of the start window, shows the state and
+// passes the choices on; the installer, root, decides and checks
+// everything. One request, one answer, on a Unix socket reserved to that
+// account (contracts/installipc).
+
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  // The state; with generation, once it differs from it, or after a
+  // while (installipc.WaitTime) unchanged.
+  ACTION_STATE = 1;
+  // Install with the choices; a disk that is not empty only with erase.
+  ACTION_INSTALL = 2;
+  // Turn the computer off, the installation done or stopped, or a repair
+  // offered.
+  ACTION_POWER_OFF = 3;
+  // PHASE_REPAIR: repair the Osixia Atoll found, without erasing.
+  ACTION_REPAIR = 4;
+  // PHASE_REPAIR: install anew instead, the questions then.
+  ACTION_REINSTALL = 5;
+}
+
+message Request {
+  uint32 protocol_version = 1;
+  Action action = 2;
+  // ACTION_STATE: the generation the window has; 0 for at once.
+  uint64 generation = 3;
+  // ACTION_INSTALL.
+  Choices choices = 4;
+}
+
+// What the person chose, each checked by the installer.
+message Choices {
+  // A language of the installer's list ("fr", "en"…).
+  string language = 1;
+  // An IANA time zone of the system ("Europe/Paris").
+  string time_zone = 2;
+  // An XKB layout, its variant after a "+" ("fr", "ch+fr").
+  string keyboard = 3;
+  // A disk of State.disks, by its id.
+  string disk = 4;
+  // The person confirmed erasing it, when it is not empty.
+  bool erase = 5;
+}
+
+enum Phase {
+  PHASE_UNSPECIFIED = 0;
+  // Checking the key and the computer: nothing to choose yet.
+  PHASE_CHECKING = 1;
+  // Without an organization file: waiting for the choices.
+  PHASE_QUESTIONS = 2;
+  PHASE_INSTALLING = 3;
+  PHASE_DONE = 4;
+  // Stopped: why, and what to do.
+  PHASE_STOPPED = 5;
+  // An Osixia Atoll installed here that the TPM no longer opens, which
+  // can be repaired without any secret (ARCHITECTURE.md 6.0.1,
+  // « Récupération »): repair it, or install anew.
+  PHASE_REPAIR = 6;
+}
+
+// Why it stopped, for the icon of the window.
+enum StopKind {
+  STOP_KIND_UNSPECIFIED = 0;
+  STOP_KIND_DISK = 1;
+  STOP_KIND_KEY = 2;
+  STOP_KIND_ORGANIZATION_FILE = 3;
+  STOP_KIND_PROTECTION = 4;
+  // The computer lacks what Osixia Atoll needs, such as its IOMMU.
+  STOP_KIND_HARDWARE = 5;
+}
+
+message Disk {
+  // Its name in the kernel ("nvme0n1").
+  string id = 1;
+  uint64 size = 2;
+  // Its model as the disk tells it, a label only.
+  string model = 3;
+  // Neither partition nor signature known to blkid.
+  bool empty = 4;
+}
+
+message Organization {
+  string name = 1;
+  // An image data URL, shown in an image element only.
+  string logo = 2;
+}
+
+message State {
+  uint64 generation = 1;
+  Phase phase = 2;
+  repeated Disk disks = 3;
+  // The strongest protection is possible: TPM and firmware allow it.
+  bool strong = 4;
+  // From the organization file; none without.
+  Organization organization = 5;
+  // The organization file was on a key of its own.
+  bool file_key = 6;
+  // PHASE_INSTALLING: from 0 to 100.
+  uint32 percent = 7;
+  // PHASE_STOPPED.
+  string stop_title = 8;
+  string stop_text = 9;
+  StopKind stop_kind = 10;
+  // Something was already written on the disk when it stopped.
+  bool written = 11;
+  reserved 12;
+  // PHASE_REPAIR: Secure Boot only turned off, the product's keys in
+  // place: turned on again in the firmware, it opens again, nothing to do
+  // here. Otherwise the firmware lost the keys, which the repair enrolls.
+  bool secure_boot_off = 13;
+  // PHASE_DONE: a repair, not an installation.
+  bool repaired = 14;
+}
+
+message Response {
+  uint32 protocol_version = 1;
+  State state = 2;
+  // A request refused, in words for the person.
+  string error = 3;
+}

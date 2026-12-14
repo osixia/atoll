@@ -1,0 +1,119 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"github.com/osixia/atoll/agent/internal/catalogtrust"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/osixia/atoll/agent/internal/isletimages"
+	"github.com/osixia/atoll/agent/internal/policybundle"
+	"github.com/osixia/atoll/contracts/isletfile"
+)
+
+// Only dependencies of this destination person's selected islets enter their
+// pending package. A different selected person's private image never follows.
+func personalImportImages(person policybundle.Person, images []policybundle.Image) ([]policybundle.Image, error) {
+	wanted := map[string]bool{}
+	for _, key := range person.Islets {
+		if print := person.Policy.Islets[key].InitialImage; print != "" {
+			wanted[print] = true
+		}
+	}
+	parsed := map[string]isletfile.Manifest{}
+	for _, im := range images {
+		m, err := isletfile.ParseManifest(im.Manifest)
+		if err != nil {
+			return nil, err
+		}
+		parsed[m.Disk.SHA256] = m
+	}
+	for range len(images) + 1 {
+		changed := false
+		for print := range wanted {
+			if m, ok := parsed[print]; ok && m.From != nil && !wanted[m.From.SHA256] {
+				wanted[m.From.SHA256] = true
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	var selected []policybundle.Image
+	for _, im := range images {
+		m, _ := isletfile.ParseManifest(im.Manifest)
+		if wanted[m.Disk.SHA256] {
+			selected = append(selected, im)
+		}
+	}
+	return selected, nil
+}
+
+func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space string, b *policybundle.Bundle) error {
+	if len(b.Archive.Images) == 0 {
+		return nil
+	}
+	roots, err := isletimages.OpenPrivate(space, p.uid)
+	if err != nil {
+		return err
+	}
+	defer roots.Close()
+	// The catalogs the person brings verify their images too, and those
+	// her policy gives.
+	var own catalogtrust.File
+	if len(b.Archive.People) == 1 && b.Archive.People[0].Catalogs != nil {
+		own = *b.Archive.People[0].Catalogs
+	}
+	for _, im := range b.Archive.Images {
+		m, err := isletfile.ParseManifest(im.Manifest)
+		if err != nil {
+			return err
+		}
+		if p.imageKeys != nil {
+			var verified bool
+			m, verified, err = isletfile.VerifyManifest(im.Manifest, im.Signature, p.imageKeys(id, own))
+			allowed := p.imageUnverified != nil && p.imageUnverified(id)
+			if err != nil || !verified && !allowed || p.imageRevoked != nil && isletfile.RevokedID(isletfile.SignerID(im.Signature), p.imageRevoked()) {
+				return errors.New("Une image importée n’est plus vérifiée pour cette personne.")
+			}
+		}
+		target := roots.Images()
+		if isletimages.Has(target, m.Disk.SHA256) {
+			continue
+		}
+		// What it stands on: taken back before it, or common (ARCHITECTURE.md
+		// 12.9).
+		if m.From != nil && !isletimages.Has(target, m.From.SHA256) {
+			if err := roots.UseCommon(isletimages.Images, m.From.SHA256); err != nil {
+				return errors.New("Un îlot dont part cet îlot n’a pas encore été repris.")
+			}
+		}
+		if m.From != nil {
+			if chain, err := isletimages.ParentChain(filepath.Join(space, "islets", "references", "images"), isletimages.Images, m); err != nil || len(chain) >= isletfile.MaxChain {
+				return isletimages.ErrChain
+			}
+		}
+		input, err := os.OpenFile(filepath.Join(p.dir, id, m.Disk.SHA256+".stream"), os.O_RDONLY, 0)
+		if err != nil {
+			return err
+		}
+		reader, writer := io.Pipe()
+		go func() {
+			defer input.Close()
+			writer.CloseWithError(b.OpenStream(m.Disk.SHA256, m.Disk.Size, contextReader{ctx: ctx, r: input}, writer))
+		}()
+		err = isletimages.KeepStreamContext(ctx, target, m, im.Manifest, im.Signature, reader)
+		reader.Close()
+		if err != nil {
+			return err
+		}
+		// Allows the normal exact-image restore path to discover this reference.
+		if err := os.WriteFile(filepath.Join(target, m.Disk.SHA256, "portable"), []byte("1\n"), 0444); err != nil {
+			return err
+		}
+	}
+	return nil
+}

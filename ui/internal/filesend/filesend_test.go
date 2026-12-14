@@ -1,0 +1,371 @@
+package filesend
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	gatewayv1 "github.com/osixia/atoll/ui/internal/gatewayproto/v1"
+)
+
+type fakeGateway struct {
+	closed []string // "source offer sent"
+	opened []string
+}
+
+func (g *fakeGateway) CloseOffer(id string, offer uint32, sent bool) {
+	s := "not sent"
+	if sent {
+		s = "sent"
+	}
+	g.closed = append(g.closed, id+" "+string(rune('0'+offer))+" "+s)
+}
+func (g *fakeGateway) OpenFiles(id string) { g.opened = append(g.opened, id) }
+
+type fakeAgent struct {
+	sends    []*agentv1.FileSend
+	err      error
+	canceled []string
+}
+
+func (a *fakeAgent) SendFiles(_ context.Context, s *agentv1.FileSend) error {
+	a.sends = append(a.sends, s)
+	return a.err
+}
+func (a *fakeAgent) CancelSend(_ context.Context, source string, _ uint32) error {
+	a.canceled = append(a.canceled, source)
+	return nil
+}
+
+func setup() (*Coordinator, *fakeGateway, *fakeAgent, *int) {
+	g, a := &fakeGateway{}, &fakeAgent{}
+	changes := 0
+	c := &Coordinator{Gateway: g, Agent: a, Changed: func() { changes++ },
+		Shown: func(id string) bool { return id != "hidden" },
+		Name:  func(id string) string { return map[string]string{"internet": "Internet : web"}[id] }}
+	return c, g, a, &changes
+}
+
+func offer(id string, n uint32) *gatewayv1.SendOffer {
+	return &gatewayv1.SendOffer{InstanceId: id, OfferId: n, Name: "facture.pdf", ItemCount: 1, FileCount: 1, TotalSize: 10}
+}
+
+func TestOfferOfAHiddenIsletIsRefused(t *testing.T) {
+	c, g, _, _ := setup()
+	c.Offer(offer("hidden", 1))
+	if len(c.Offers()) != 0 || len(g.closed) != 1 || g.closed[0] != "hidden 1 not sent" {
+		t.Fatalf("offers %v closed %v", c.Offers(), g.closed)
+	}
+}
+
+func TestHidingChooserDeclinesOnlyUnchosenOffer(t *testing.T) {
+	c, g, _, _ := setup()
+	c.Offer(offer("internet", 1))
+	if err := c.Accept(context.Background(), "internet", "travail", nil); err != nil {
+		t.Fatal(err)
+	}
+	c.Offer(offer("perso", 2))
+	c.DeclineUnchosen("internet")
+	if len(c.Offers()) != 2 || len(g.closed) != 0 {
+		t.Fatalf("running send was affected: %+v %v", c.Offers(), g.closed)
+	}
+	c.DeclineUnchosen("perso")
+	remaining := c.Offers()
+	if len(remaining) != 1 || remaining[0].Source != "internet" || remaining[0].Destination != "travail" {
+		t.Fatalf("remaining: %+v", remaining)
+	}
+	if len(g.closed) != 1 || g.closed[0] != "perso 2 not sent" {
+		t.Fatalf("closed offers: %v", g.closed)
+	}
+	c.DeclineUnchosen("perso")
+	if len(g.closed) != 1 {
+		t.Fatal("abandoned offer closed twice")
+	}
+}
+
+func TestHidingChooserKeepsDestinationOpening(t *testing.T) {
+	c, g, _, _ := setup()
+	c.Offer(offer("internet", 1))
+	opening, proceed := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Accept(context.Background(), "internet", "travail", func(ctx context.Context) error {
+			close(opening)
+			select {
+			case <-proceed:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+	<-opening
+	c.DeclineUnchosen("internet")
+	remaining := c.Offers()
+	if len(remaining) != 1 || remaining[0].Opening != "travail" {
+		t.Fatalf("opening disappeared: %+v", remaining)
+	}
+	close(proceed)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(g.closed) != 0 {
+		t.Fatalf("opening canceled by hiding the chooser: %v", g.closed)
+	}
+}
+
+func TestAcceptAndFollow(t *testing.T) {
+	c, g, a, changes := setup()
+	var receipts []bool
+	c.Ended = func(_, _ string, sent bool) { receipts = append(receipts, sent) }
+	c.Offer(offer("internet", 3))
+	if err := c.Accept(context.Background(), "internet", "travail", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.sends) != 1 || a.sends[0].SourceName != "Reçu de Internet _ web" || a.sends[0].Destination != "travail" {
+		t.Fatalf("send %v", a.sends)
+	}
+	if len(g.opened) != 2 || g.opened[0] != "internet" || g.opened[1] != "travail" {
+		t.Fatalf("opened %v", g.opened)
+	}
+	if err := c.Accept(context.Background(), "internet", "perso", nil); err == nil {
+		t.Fatal("accepted twice")
+	}
+	// A gateway that sends the open offer again changes nothing.
+	c.Offer(offer("internet", 3))
+	running := &agentv1.FileSendState{Source: "internet", Destination: "travail", OfferId: 3, Bytes: 4}
+	c.Update([]*agentv1.FileSendState{running})
+	if o := c.Offers()[0]; o.Bytes != 4 || o.Outcome != "" || len(g.closed) != 0 {
+		t.Fatalf("%+v %v", o, g.closed)
+	}
+	// Its guest agent going away does not forget a running send.
+	c.Disconnected("internet")
+	running.Outcome, running.Renamed = agentv1.FileSendState_OUTCOME_SENT, 1
+	before := *changes
+	c.Update([]*agentv1.FileSendState{running})
+	if o := c.Offers()[0]; o.Outcome != Sent || o.Renamed != 1 || *changes == before {
+		t.Fatalf("%+v", o)
+	}
+	if len(g.closed) != 1 || g.closed[0] != "internet 3 sent" {
+		t.Fatalf("closed %v", g.closed)
+	}
+	// Closed once only.
+	c.Update([]*agentv1.FileSendState{running})
+	if len(g.closed) != 1 {
+		t.Fatalf("closed again %v", g.closed)
+	}
+	if len(receipts) != 1 || !receipts[0] {
+		t.Fatalf("success callback: %v", receipts)
+	}
+	c.Dismiss("internet")
+	if len(c.Offers()) != 0 {
+		t.Fatal("not dismissed")
+	}
+}
+
+func TestRefusedByTheAgent(t *testing.T) {
+	c, g, a, _ := setup()
+	var ended []string
+	c.Ended = func(source, destination string, sent bool) {
+		if sent {
+			t.Fatal("refused transfer reported as received")
+		}
+		ended = append(ended, source+" "+destination)
+	}
+	c.Offer(offer("internet", 3))
+	a.err = errors.New("fermé")
+	if err := c.Accept(context.Background(), "internet", "travail", nil); err == nil {
+		t.Fatal("accepted")
+	}
+	if o := c.Offers()[0]; o.Destination != "" || o.Problem != "fermé" || len(ended) != 1 || ended[0] != "internet travail" || len(g.opened) != 0 {
+		t.Fatalf("%+v %v", o, g.opened)
+	}
+	// The person may still choose another one, or decline.
+	c.Decline("internet")
+	if len(c.Offers()) != 0 || g.closed[0] != "internet 3 not sent" {
+		t.Fatalf("%v", g.closed)
+	}
+}
+
+func TestUnknownToTheAgentFails(t *testing.T) {
+	c, g, _, _ := setup()
+	c.Offer(offer("internet", 3))
+	_ = c.Accept(context.Background(), "internet", "travail", nil)
+	c.Update(nil)
+	// Kept open for another try, closed once the view is.
+	if o := c.Offers()[0]; o.Outcome != Failed || !o.Retry || len(g.closed) != 0 {
+		t.Fatalf("%+v %v", o, g.closed)
+	}
+	c.Dismiss("internet")
+	if len(c.Offers()) != 0 || len(g.closed) != 1 || g.closed[0] != "internet 3 not sent" {
+		t.Fatalf("%v", g.closed)
+	}
+}
+
+func TestRetryAfterAFailure(t *testing.T) {
+	c, g, a, _ := setup()
+	var ended []bool
+	c.Ended = func(_, _ string, sent bool) { ended = append(ended, sent) }
+	c.Offer(offer("internet", 3))
+	if err := c.Accept(context.Background(), "internet", "travail", nil); err != nil {
+		t.Fatal(err)
+	}
+	first := &agentv1.FileSendState{Source: "internet", Destination: "travail", OfferId: 3, Bytes: 4,
+		Outcome: agentv1.FileSendState_OUTCOME_DESTINATION_FAILED}
+	c.Update([]*agentv1.FileSendState{first})
+	if o := c.Offers()[0]; o.Outcome != DestinationFailed || !o.Retry || len(g.closed) != 0 || len(ended) != 1 || ended[0] {
+		t.Fatalf("%+v %v %v", o, g.closed, ended)
+	}
+	destination, err := c.Retry("internet")
+	if err != nil || destination != "travail" {
+		t.Fatalf("%q %v", destination, err)
+	}
+	if o := c.Offers()[0]; o.Destination != "" || o.Outcome != "" || o.Retry || o.Bytes != 0 {
+		t.Fatalf("not reset: %+v", o)
+	}
+	if _, err := c.Retry("internet"); err == nil {
+		t.Fatal("retried twice")
+	}
+	if err := c.Accept(context.Background(), "internet", destination, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.sends) != 2 || a.sends[1].OfferId != 3 {
+		t.Fatalf("sends %v", a.sends)
+	}
+	// osixia-atoll-agent still lists the first try, before the new one: the new one
+	// is followed.
+	second := &agentv1.FileSendState{Source: "internet", Destination: "travail", OfferId: 3, Bytes: 2}
+	c.Update([]*agentv1.FileSendState{first, second})
+	if o := c.Offers()[0]; o.Outcome != "" || o.Bytes != 2 {
+		t.Fatalf("old try followed: %+v", o)
+	}
+	second.Outcome = agentv1.FileSendState_OUTCOME_SENT
+	c.Update([]*agentv1.FileSendState{first, second})
+	if o := c.Offers()[0]; o.Outcome != Sent || o.Retry || len(g.closed) != 1 || g.closed[0] != "internet 3 sent" {
+		t.Fatalf("%+v %v", o, g.closed)
+	}
+}
+
+func TestCanceledIsNotRetried(t *testing.T) {
+	c, g, _, _ := setup()
+	c.Offer(offer("internet", 3))
+	_ = c.Accept(context.Background(), "internet", "travail", nil)
+	c.Update([]*agentv1.FileSendState{{Source: "internet", OfferId: 3, Outcome: agentv1.FileSendState_OUTCOME_CANCELED}})
+	if o := c.Offers()[0]; o.Retry || len(g.closed) != 1 {
+		t.Fatalf("%+v %v", o, g.closed)
+	}
+	if _, err := c.Retry("internet"); err == nil {
+		t.Fatal("retried")
+	}
+	c.Dismiss("internet")
+	if len(g.closed) != 1 {
+		t.Fatalf("closed twice %v", g.closed)
+	}
+}
+
+func TestTooLargeAndSelf(t *testing.T) {
+	c, _, a, _ := setup()
+	big := offer("internet", 1)
+	big.TooLarge = true
+	c.Offer(big)
+	if err := c.Accept(context.Background(), "internet", "travail", nil); err == nil {
+		t.Fatal("too large accepted")
+	}
+	c.Offer(offer("perso", 2))
+	if err := c.Accept(context.Background(), "perso", "perso", nil); err == nil {
+		t.Fatal("sent to itself")
+	}
+	if len(a.sends) != 0 {
+		t.Fatal(a.sends)
+	}
+}
+
+func TestCancel(t *testing.T) {
+	c, _, a, _ := setup()
+	c.Offer(offer("internet", 3))
+	_ = c.Cancel(context.Background(), "internet")
+	if len(a.canceled) != 0 {
+		t.Fatal("canceled an offer not accepted")
+	}
+	_ = c.Accept(context.Background(), "internet", "travail", nil)
+	_ = c.Cancel(context.Background(), "internet")
+	if len(a.canceled) != 1 {
+		t.Fatal("not canceled")
+	}
+	// A declined offer without its guest agent is forgotten.
+	c.Offer(offer("perso", 4))
+	c.Disconnected("perso")
+	for _, o := range c.Offers() {
+		if o.Source == "perso" {
+			t.Fatal("kept")
+		}
+	}
+}
+
+func TestNewOfferAsks(t *testing.T) {
+	c, _, _, _ := setup()
+	var asked []string
+	c.Asked = func(id string) { asked = append(asked, id) }
+	c.Offer(offer("hidden", 1))
+	c.Offer(offer("internet", 2))
+	if len(asked) != 1 || asked[0] != "internet" {
+		t.Fatalf("asked %v", asked)
+	}
+}
+
+// The destination opens before osixia-atoll-agent is asked: the offer says so, both
+// islets stay busy meanwhile, and declining then ends the wait without a
+// send.
+func TestAcceptWaitsForTheDestination(t *testing.T) {
+	c, g, a, _ := setup()
+	c.Changed = func() {} // called from two goroutines here
+	c.Offer(offer("internet", 2))
+	started, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Accept(context.Background(), "internet", "travail", func(ctx context.Context) error {
+			close(started)
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+	<-started
+	if o := c.Offers(); len(o) != 1 || o[0].Opening != "travail" || o[0].Destination != "" {
+		t.Fatalf("while opening: %+v", o)
+	}
+	if busy := c.Busy(); len(busy) != 2 || busy[0] != "internet" || busy[1] != "travail" {
+		t.Fatalf("busy %v", busy)
+	}
+	c.Waiting("internet")
+	if o := c.Offers(); !o[0].Waiting {
+		t.Fatalf("not waiting: %+v", o)
+	}
+	c.Decline("internet")
+	if err := <-done; err != nil {
+		t.Fatalf("declined while opening: %v", err)
+	}
+	if len(a.sends) != 0 || len(g.opened) != 0 || len(c.Busy()) != 0 || len(g.closed) != 1 {
+		t.Fatalf("sends %v opened %v busy %v closed %v", a.sends, g.opened, c.Busy(), g.closed)
+	}
+
+	// Ready, the send goes to osixia-atoll-agent; not ready, the offer waits again.
+	c.Offer(offer("internet", 3))
+	if err := c.Accept(context.Background(), "internet", "travail", func(context.Context) error { return errors.New("pas prêt") }); err == nil {
+		t.Fatal("accepted a destination not ready")
+	}
+	if o := c.Offers(); len(o) != 1 || o[0].Opening != "" || len(c.Busy()) != 0 || len(a.sends) != 0 {
+		t.Fatalf("after a failed opening: %+v busy %v", o, c.Busy())
+	}
+	close(release)
+	if err := c.Accept(context.Background(), "internet", "travail", func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.sends) != 1 || c.Offers()[0].Destination != "travail" {
+		t.Fatalf("sends %v offers %+v", a.sends, c.Offers())
+	}
+}

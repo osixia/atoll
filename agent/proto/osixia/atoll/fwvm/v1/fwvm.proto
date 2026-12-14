@@ -1,0 +1,116 @@
+// Contract between osixia-atoll-agent and the agent of the firewall system VM,
+// internal to osixia-atoll-agent (ARCHITECTURE.md 11.6.3).
+//
+// Frames travel over the virtio-serial port net.osixia.atoll.fwvm, in both
+// directions: a 4-byte big-endian length, then the message. The VM is not
+// trusted: osixia-atoll-agent decodes strictly and validates every field.
+// osixia-atoll-agent decides, the VM applies: osixia-atoll-agent sends the whole plan at
+// each connection and at each change, and the VM keeps nothing across a
+// restart. The plan holds no key: the tunnels are the VPN VM's.
+syntax = "proto3";
+
+package osixia.atoll.fwvm.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/fwvmproto/v1;fwvmv1";
+
+// VmMessage is sent by the agent of the firewall VM to osixia-atoll-agent.
+message VmMessage {
+  oneof body {
+    Hello hello = 1;
+    Status status = 2;
+  }
+}
+
+// Hello opens each connection.
+message Hello {
+  // Kernel release the VM runs.
+  string kernel = 1;
+}
+
+// Status is sent after each plan and again regularly, so that osixia-atoll-agent
+// knows the VM is alive and what it applies.
+message Status {
+  // Generation of the latest plan applied, 0 before the first.
+  uint64 generation = 1;
+  // Whether that plan failed to apply: the VM then keeps everything
+  // closed.
+  bool failed = 2;
+}
+
+// HostMessage is sent by osixia-atoll-agent to the agent of the firewall VM.
+message HostMessage {
+  oneof body {
+    Plan plan = 1;
+  }
+}
+
+// Plan is everything the firewall VM applies.
+message Plan {
+  // Generation of the plan, increasing.
+  uint64 generation = 1;
+  // Closed: nothing passes for any environment, as during a change or
+  // after a failure.
+  bool closed = 2;
+  repeated Environment environments = 3;
+  // The servers of the tunnels, address and port, the only destinations of
+  // the encrypted side of the VPN VM.
+  repeated string servers = 4;
+  // The resolvers asked for the names outside the tunnels.
+  repeated string resolvers = 5;
+}
+
+// Environment is what an environment may reach, by the index of its link.
+message Environment {
+  uint32 index = 1;
+  // Closed: nothing passes, as when a tunnel it requires is down.
+  bool closed = 2;
+  // Required: no destination outside its tunnels.
+  bool required = 3;
+  // Destinations of its tunnels that are up, reached through the VPN VM,
+  // and of those that are down, refused rather than reached directly.
+  repeated string open = 4;
+  repeated string shut = 5;
+  // Where its names are asked, the most specific domain first; a name no
+  // route takes goes to the resolvers, unless the environment is required.
+  repeated DnsRoute dns = 6;
+  // Local: outside its tunnels, it reaches the private addresses of the
+  // local network too, not the Internet only.
+  bool local = 7;
+  // Direct: addresses and ports, UDP, it reaches outside its tunnels even
+  // when required or closed, such as the time servers of the computer.
+  repeated string direct = 8;
+  // Web: outside the VM, only TCP, 80 and 443, any port on web_network,
+  // besides the DHCP and DNS of the VM; for the captive portal VM
+  // (ARCHITECTURE.md 9.4).
+  bool web = 9;
+  // The network of the Wi-Fi or cable in use, a prefix (fwvm.LocalNetwork),
+  // empty when it has none that fits.
+  string web_network = 10;
+  // Destinations of its connections reached directly by the network, not
+  // through the VPN VM: the computer is proved on the network they lead to
+  // (ARCHITECTURE.md 9.2).
+  repeated string internal = 11;
+  // Probes: addresses and ports, TCP, it reaches outside its tunnels even
+  // when required or closed, the pages that prove the computer is on the
+  // network of an organisation; for the computer only.
+  repeated string probes = 12;
+}
+
+// DnsRoute sends the names of domain, "." for all, to server, a DNS of a
+// tunnel reached through the VPN VM; shut refuses them while the tunnel is
+// down.
+message DnsRoute {
+  string domain = 1;
+  string server = 2;
+  bool shut = 3;
+  // Direct: the names of domain go to the resolvers of the plan, outside
+  // any tunnel, even when the environment is required or closed, such as
+  // the names of the servers of the tunnels; server is then empty.
+  bool direct = 4;
+  // Internal: server is reached directly by the network, as the internal
+  // destinations.
+  bool internal = 5;
+  // Source: the address the names are asked from, that of the tunnel of
+  // server (vpnvm.DNSSource), so that they go into that tunnel alone.
+  string source = 6;
+}

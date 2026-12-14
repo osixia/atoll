@@ -1,0 +1,4 @@
+bin/btvm/vmlinuz usr/lib/osixia-atoll/vm/btvm/
+bin/btvm/initramfs.cpio usr/lib/osixia-atoll/vm/btvm/
+bin/btvm/SHA256SUMS usr/lib/osixia-atoll/vm/btvm/
+bin/btvm/VERSIONS usr/lib/osixia-atoll/vm/btvm/

@@ -1,0 +1,150 @@
+package environments
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/osixia/atoll/ui/internal/islets"
+)
+
+type resetProbe struct {
+	Simulated
+	calls            int
+	entered, release chan struct{}
+}
+
+func (p *resetProbe) ResetIslet(_ context.Context, _, _ string) error {
+	p.calls++
+	if p.entered != nil {
+		close(p.entered)
+		<-p.release
+	}
+	return errors.New("injected failure")
+}
+
+func TestResetClosesInstalledIsletAndKeepsOperationLock(t *testing.T) {
+	catalog.RLock()
+	previous := catalog.imported
+	catalog.RUnlock()
+	t.Cleanup(func() { catalog.Lock(); catalog.imported = previous; catalog.Unlock() })
+	SetImported([]islets.Record{{ID: "islet-1", Name: "Travail", Backups: true}})
+	ctx := context.Background()
+	p := &resetProbe{}
+	m := &Manager{Engine: p}
+	for _, id := range []string{"unknown", "debian"} {
+		if err := m.ResetIslet(ctx, id, "reference"); err == nil {
+			t.Fatalf("reset accepted for %s", id)
+		}
+	}
+	if p.calls != 0 {
+		t.Fatal("a rejected reset wrote storage")
+	}
+	for _, state := range []State{StateRunning, StatePaused, StateSaved} {
+		if err := p.set("islet-1", state); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.ResetIslet(ctx, "islet-1", "reference"); err == nil {
+			t.Fatal("injected reset error lost")
+		}
+		if current, _ := p.State(ctx, "islet-1"); current != StateOff {
+			t.Fatal("reset did not close the islet")
+		}
+	}
+	if p.calls != 3 {
+		t.Fatal("reset did not run after clean shutdown")
+	}
+	if err := p.set("islet-1", StateOff); err != nil {
+		t.Fatal(err)
+	}
+	p.entered, p.release = make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- m.ResetIslet(ctx, "islet-1", "reference") }()
+	<-p.entered
+	if end, err := m.Begin("islet-1", OperationOpening, nil); err == nil {
+		end()
+		t.Error("could open while resetting")
+	}
+	close(p.release)
+	if err := <-done; err == nil {
+		t.Fatal("reset error lost")
+	}
+	if _, _, ok := m.Operation("islet-1"); ok {
+		t.Fatal("reset operation lock leaked")
+	}
+}
+
+func TestDestructiveChangeRequiresObservedCleanShutdown(t *testing.T) {
+	ctx := context.Background()
+	for _, kind := range []Operation{OperationResetting, OperationRemoving} {
+		for _, probe := range []*backupProbe{{stopError: ErrNotClosed}, {ignoreStop: true}, {}} {
+			_ = probe.Start(ctx, "debian")
+			manager := &Manager{Engine: probe}
+			changed := false
+			err := manager.StopThenChange(ctx, "debian", kind, func() error {
+				changed = true
+				if state, _ := probe.State(ctx, "debian"); state != StateOff {
+					t.Fatal("changed a disk without verified shutdown")
+				}
+				if end, err := manager.Begin("debian", OperationOpening, nil); err == nil {
+					end()
+					t.Fatal("opening allowed during disk change")
+				}
+				return nil
+			})
+			shouldChange := probe.stopError == nil && !probe.ignoreStop
+			if changed != shouldChange || (err == nil) != shouldChange {
+				t.Fatalf("%s: mutation=%v error=%v", kind, changed, err)
+			}
+			if _, _, busy := manager.Operation("debian"); busy {
+				t.Fatal("operation lock leaked")
+			}
+			if !shouldChange {
+				if state, _ := probe.State(ctx, "debian"); state != StateRunning {
+					t.Fatal("failed shutdown forced the islet off")
+				}
+			}
+		}
+	}
+}
+
+type completionResetProbe struct {
+	Simulated
+	fail bool
+}
+
+func (p *completionResetProbe) ResetIslet(context.Context, string, string) error {
+	if p.fail {
+		return errors.New("disk failure")
+	}
+	return nil
+}
+
+func TestResetCompletionOnlyFollowsSuccessUnderOperationLock(t *testing.T) {
+	catalog.RLock()
+	previous := catalog.imported
+	catalog.RUnlock()
+	t.Cleanup(func() { catalog.Lock(); catalog.imported = previous; catalog.Unlock() })
+	SetImported([]islets.Record{{ID: "islet-1", Name: "Travail", Backups: true}})
+	engine := &completionResetProbe{fail: true}
+	m := &Manager{Engine: engine}
+	if err := engine.set("islet-1", StateOff); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	completed := func() error {
+		calls++
+		if end, err := m.Begin("islet-1", OperationOpening, nil); err == nil {
+			end()
+			t.Error("operation lock released before completion")
+		}
+		return nil
+	}
+	if err := m.ResetIslet(context.Background(), "islet-1", "reference", completed); err == nil || calls != 0 {
+		t.Fatal("failed reset was acknowledged", calls, err)
+	}
+	engine.fail = false
+	if err := m.ResetIslet(context.Background(), "islet-1", "reference", completed); err != nil || calls != 1 {
+		t.Fatal("successful reset not acknowledged", calls, err)
+	}
+}

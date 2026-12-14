@@ -1,0 +1,156 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"slices"
+
+	"github.com/osixia/atoll/agent/internal/btvm"
+	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/builtin"
+	"github.com/osixia/atoll/agent/internal/retained"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+)
+
+// The keyboards and mice retained (ARCHITECTURE.md 2.1, « Claviers et
+// souris retenus, et l’écran de connexion »), told by the USB and Bluetooth
+// VMs, set in main before they run.
+var (
+	usbUsed      = func(identity, name string, keyboard bool) {}
+	usbBootAdmit = func(identity string) bool { return true }
+	usbLockAdmit = func(identity string) bool { return false }
+	btUsed       = func(address, name string, keyboard bool) {}
+	usbWanted    = func() bool { return true }
+)
+
+// retaining sets what the VMs tell: a keyboard or a mouse used once the
+// space of the person is open is retained for them, a Bluetooth one only
+// where their policy allows the Bluetooth; at the start, a keyboard passes
+// at once when retained, or when none could answer otherwise (no keyboard
+// of the computer itself, none retained).
+//
+// Before any space opens, the USB VM runs only for a keyboard or a mouse
+// retained, or without a keyboard of the computer itself (its lid closed,
+// none); the Bluetooth VM only for one retained by Bluetooth
+// (bluetoothBefore). usb and bluetooth tell whether the configuration of
+// the computer lets each in before the opening: the USB VM forbidden still
+// starts without a keyboard of the computer, with nothing else to type a
+// secret on; the Bluetooth forbidden, none is retained, and those retained
+// before wake nothing.
+func retaining(store *retained.Store, person func() string, open func() bool, usb, bluetooth func() bool, lid *builtin.Lid) {
+	retain := func(kind retained.Kind, id, name string, keyboard bool) {
+		p := person()
+		if p == "" || !open() || kind == retained.Bluetooth && !bluetooth() {
+			return
+		}
+		if err := store.Retain(kind, id, name, keyboard, p); err != nil {
+			log.Printf("retained: %v", err)
+		}
+	}
+	usbUsed = func(identity, name string, keyboard bool) { retain(retained.USB, identity, name, keyboard) }
+	btUsed = func(address, name string, keyboard bool) { retain(retained.Bluetooth, address, name, keyboard) }
+	usbBootAdmit = func(identity string) bool {
+		if store.Has(retained.USB, identity) {
+			return true
+		}
+		return !store.Any(retained.USB, true) && !store.Any(retained.Bluetooth, true) && !lid.Keyboard()
+	}
+	usbWanted = func() bool {
+		return open() || !lid.Keyboard() || usb() && (store.Any(retained.USB, false) || bluetooth() && store.Any(retained.Bluetooth, false))
+	}
+}
+
+// lockAdmitting sets what passes while the computer is locked
+// (ARCHITECTURE.md 11.1.3): a USB keyboard plugged in again passes at once
+// when the person locked retained it, as at the start, and stays accepted
+// once unlocked; any other waits, without a question on the locked screen.
+func lockAdmitting(store *retained.Store, person func() string, locked func() bool) {
+	usbLockAdmit = func(identity string) bool {
+		p := person()
+		return p != "" && locked() && slices.ContainsFunc(store.Of(p), func(d retained.Device) bool {
+			return d.Kind == retained.USB && d.Keyboard && d.ID == identity
+		})
+	}
+}
+
+// bluetoothBefore tells whether the Bluetooth VM may run as far as the
+// opening goes: once a space is open, or for a keyboard or a mouse retained
+// by Bluetooth; the policy decides besides.
+func bluetoothBefore(store *retained.Store, open func() bool) bool {
+	return open() || store.Any(retained.Bluetooth, false)
+}
+
+// withRetained gives the person open the keyboards and mice they retained,
+// in every response, and forgets one for them (ACTION_FORGET_INPUT, or
+// ACTION_BLUETOOTH_FORGET on the page of the Bluetooth); the computer
+// forgets it once nobody retains it, a Bluetooth one unpaired. Nothing of
+// the other persons is told: a Bluetooth keyboard or mouse only they
+// retain, still paired for them, is neither shown to the person nor
+// reached by their actions, and forgetting one for oneself says nothing
+// more than done.
+func withRetained(call func(context.Context, *agentv1.Request) *agentv1.Response, store *retained.Store, person func() string, open func() bool, bt func() *btvm.Manager) func(context.Context, *agentv1.Request) *agentv1.Response {
+	forget := func(ctx context.Context, kind retained.Kind, id string) (bool, error) {
+		p := person()
+		if p == "" || !open() {
+			return false, errors.New("Ouvrez d’abord votre espace avec votre code de déverrouillage.")
+		}
+		gone, err := store.Forget(kind, id, p)
+		if err != nil || !gone || kind != retained.Bluetooth {
+			return gone, err
+		}
+		// Nobody retains it: unpaired, its keys gone.
+		if m := bt(); m != nil {
+			if result, err := m.Command(ctx, &btvmv1.Command{Action: &btvmv1.Command_Forget{Forget: id}}); err != nil || result != btvmv1.Error_ERROR_UNSPECIFIED {
+				log.Printf("retained: %s not unpaired: %v %v", id, result, err)
+			}
+		}
+		return gone, nil
+	}
+	// others tells a Bluetooth device only other persons retain.
+	others := func(address string) bool { return store.Others(retained.Bluetooth, address, person()) }
+	hidden := func(r *agentv1.Request) bool {
+		switch r.Action {
+		case agentv1.Action_ACTION_BLUETOOTH_PAIR, agentv1.Action_ACTION_BLUETOOTH_CONNECT, agentv1.Action_ACTION_BLUETOOTH_FORGET,
+			agentv1.Action_ACTION_BLUETOOTH_KEYBOARD, agentv1.Action_ACTION_BLUETOOTH_CONFIRM:
+			return others(r.Id)
+		}
+		return false
+	}
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		var response *agentv1.Response
+		switch {
+		case r.Action == agentv1.Action_ACTION_FORGET_INPUT:
+			kind := retained.USB
+			if btvm.ValidAddress(r.Id) {
+				kind = retained.Bluetooth
+			}
+			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+			if _, err := forget(ctx, kind, r.Id); err != nil {
+				response.Error = err.Error()
+			}
+		case hidden(r):
+			// One of the others: as a device the person does not have.
+			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+			response.Error = "Périphérique Bluetooth introuvable."
+		case r.Action == agentv1.Action_ACTION_BLUETOOTH_FORGET && store.Has(retained.Bluetooth, r.Id):
+			// Theirs: forgotten for them, unpaired once nobody keeps it.
+			_, err := forget(ctx, retained.Bluetooth, r.Id)
+			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				response.Error = err.Error()
+			}
+		default:
+			response = call(ctx, r)
+		}
+		if bt := response.BluetoothVm; bt != nil {
+			bt.Devices = slices.DeleteFunc(bt.Devices, func(d *agentv1.BluetoothDevice) bool { return others(d.Address) })
+		}
+		if p := person(); p != "" && open() {
+			for _, d := range store.Of(p) {
+				response.RetainedInputs = append(response.RetainedInputs, &agentv1.RetainedInput{Id: d.ID, Bluetooth: d.Kind == retained.Bluetooth, Name: d.Name, Keyboard: d.Keyboard})
+			}
+		}
+		return response
+	}
+}

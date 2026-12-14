@@ -1,0 +1,30 @@
+[Unit]
+Description=Osixia Atoll vault of a person
+# Started by its socket for each request of osixia-atoll-agent; it then ends.
+# Also during the shutdown, when osixia-atoll-agent closes the vault
+# (ARCHITECTURE.md 11.1.2): nothing that stops before osixia-atoll-agent,
+# neither shutdown.target, sysinit.target, its own slice (that of a template,
+# stopped first) nor the mount of data, whose stop is then queued. Its images
+# are on data (ARCHITECTURE.md 6.0): osixia-atoll-agent, its only caller,
+# starts once it is mounted (RequiresMountsFor) and stops before.
+DefaultDependencies=no
+
+[Service]
+Slice=system.slice
+Type=oneshot
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-vault
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+# No sandbox of the mounts: the space it mounts must be seen by the session
+# and libvirt. It needs the device mapper and the loop devices, and to
+# mount; nothing of the network.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_MKNOD CAP_IPC_LOCK CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# The request reader and normal operations keep their shorter Go deadlines.
+TimeoutStartSec=6h 1min

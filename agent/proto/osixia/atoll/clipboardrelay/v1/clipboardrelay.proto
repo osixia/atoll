@@ -1,0 +1,19 @@
+syntax = "proto3";
+package osixia.atoll.clipboardrelay.v1;
+option go_package = "github.com/osixia/atoll/agent/internal/clipboardrelayproto/v1;clipboardrelayv1";
+
+// Private SOCK_SEQPACKET control channel. Never contains clipboard bytes.
+// Deliver carries exactly one SCM_RIGHTS destination descriptor, supplied
+// only after osixia-atoll-agent rechecks its authorization. EOF cancels the relay.
+message Command {
+  bool deliver = 1;
+}
+message Report {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_CAPTURED = 1;
+    STATUS_DELIVERED = 2;
+    STATUS_FAILED = 3;
+  }
+  Status status = 1;
+}

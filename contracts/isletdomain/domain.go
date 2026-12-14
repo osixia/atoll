@@ -1,0 +1,326 @@
+// Package isletdomain renders Atoll's fixed libvirt models from typed settings.
+// Authorization and the choice of file and socket paths belong to the caller.
+package isletdomain
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"regexp"
+	"runtime"
+	"text/template"
+
+	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/isletarch"
+)
+
+type Domain struct {
+	Architecture                                                                   string
+	ID, Name, Disk, NVRAM, TPM, GuestAgent, Files, Display, Runtime, Cache, Render string
+	Network, TAP, MAC, Console                                                     string
+	UUID                                                                           string
+	TPMSocket                                                                      string
+	MemoryMiB, CPUs, Screens                                                       int
+	UID, GID                                                                       int
+	Render3D, Transient                                                            bool
+	// Virtualization lets the islet start its own VMs (ARCHITECTURE.md 8.5,
+	// 11.1): the processor keeps vmx and svm; off, they are cut.
+	Virtualization bool
+	// PrivateDisk: the disk already belongs to UID. Libvirt must change the
+	// owner of neither it nor its backing chain, whose common references
+	// stay root's (ARCHITECTURE.md 2.1).
+	PrivateDisk bool
+}
+
+// Definition renders the XML; it never accepts caller-supplied XML fragments.
+func (d Domain) Definition(system string) (string, error) {
+	if d.UID < 0 || d.GID < 0 || (d.UID == 0) != (d.GID == 0) {
+		return "", fmt.Errorf("invalid QEMU credentials")
+	}
+	if d.PrivateDisk && d.UID == 0 {
+		return "", fmt.Errorf("a private disk requires dedicated QEMU credentials")
+	}
+	if d.TPMSocket != "" && (system != "windows" || d.UID == 0 || d.TPMSocket != agentipc.ManagedTPMSocket(d.ID)) {
+		return "", fmt.Errorf("an external TPM requires a dedicated Windows islet")
+	}
+	if d.TAP != "" && (d.UID == 0 || d.Network != "" || d.MAC == "") {
+		return "", fmt.Errorf("a filtered TAP requires dedicated QEMU credentials and a MAC address")
+	}
+	if d.UID != 0 && d.Runtime != "" && d.Runtime != agentipc.ManagedAudioRuntime(d.ID) {
+		return "", fmt.Errorf("dedicated QEMU cannot use the session audio server")
+	}
+	if d.MemoryMiB < 256 || d.CPUs < 1 || d.Screens < 1 || d.Screens > 16 {
+		return "", fmt.Errorf("invalid islet resources")
+	}
+	architecture := isletarch.Effective(d.Architecture)
+	if !isletarch.Runnable(runtime.GOARCH, system, architecture) {
+		return "", fmt.Errorf("unsupported islet architecture")
+	}
+	emulated := isletarch.Emulated(runtime.GOARCH, architecture)
+	if emulated && (d.Virtualization || d.Render3D) {
+		return "", fmt.Errorf("virtualization and 3D are unavailable in fallback mode")
+	}
+	model := linuxModel
+	switch system {
+	case "linux":
+	case "windows":
+		model = windowsModel
+	default:
+		return "", fmt.Errorf("system %q", system)
+	}
+	if emulated {
+		model = armLinuxModel
+	}
+	// A dedicated QEMU is in a scope of machine.slice that libvirt makes:
+	// the limits of ARCHITECTURE.md 11.1.1 are written in its definition,
+	// libvirt mapping soft_limit to memory.high, hard_limit to memory.max
+	// and shares to cpu.weight.
+	data := struct {
+		Domain
+		DomainType      string
+		Extra           []int
+		HighMiB, MaxMiB int
+	}{Domain: d, DomainType: "kvm", HighMiB: d.MemoryMiB + GraphicsHighMiB, MaxMiB: d.MemoryMiB + GraphicsMaxMiB}
+	if emulated {
+		data.DomainType = "qemu"
+	}
+	for screen := 1; screen < d.Screens; screen++ {
+		data.Extra = append(data.Extra, screen)
+	}
+	var out bytes.Buffer
+	if err := model.Execute(&out, data); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+// The margins over its memory a VM's QEMU and 3D may take on the host,
+// slowed beyond the first, killed beyond the second, and its CPU weight,
+// half the session's (ARCHITECTURE.md 11.1.1).
+const (
+	GraphicsHighMiB = 1536
+	GraphicsMaxMiB  = 3072
+	VMCPUWeight     = 50
+)
+
+// CPUWeight is the cpu.weight of a dedicated QEMU.
+func (Domain) CPUWeight() int { return VMCPUWeight }
+
+func Escape(s string) string {
+	var b bytes.Buffer
+	if err := xml.EscapeText(&b, []byte(s)); err != nil {
+		return ""
+	}
+	return b.String()
+}
+
+var models = template.New("").Funcs(template.FuncMap{"x": Escape})
+
+// The state of its firmware and of its virtual TPM stays beside its disk, in
+// the space of the person (ARCHITECTURE.md 2.1), not with libvirt.
+// The models follow those of scripts/vm.sh. An islet has no need of VMs of its
+// own, which would open it more of the KVM of the host: this is turned off. Its
+// card is not on any network yet (Define).
+const commonStart = `<domain type='{{.DomainType}}'>
+  <name>osixia-atoll-{{x .ID}}</name>
+  {{if .UUID}}<uuid>{{x .UUID}}</uuid>{{end}}
+  <title>Osixia Atoll · {{x .Name}}</title>
+  <memory unit='MiB'>{{.MemoryMiB}}</memory>
+  <vcpu>{{.CPUs}}</vcpu>
+  <iothreads>1</iothreads>
+  {{if .UID}}<memtune><soft_limit unit='MiB'>{{.HighMiB}}</soft_limit><hard_limit unit='MiB'>{{.MaxMiB}}</hard_limit></memtune>
+  <cputune><shares>{{.CPUWeight}}</shares></cputune>
+  <seclabel type='static' model='dac' relabel='yes'><label>+{{.UID}}:+{{.GID}}</label></seclabel>{{end}}
+`
+
+const commonDevices = `    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2' cache='{{x .Cache}}'{{if eq .Cache "none"}} io='native'{{end}} discard='unmap' iothread='1'/>
+      <source file='{{x .Disk}}'>{{if .PrivateDisk}}<seclabel model='dac' relabel='no'/>{{end}}</source>
+      <target dev='vda' bus='virtio'/>
+      {{if .Transient}}<transient/>{{end}}
+    </disk>
+    <controller type='usb' model='qemu-xhci' ports='15'/>
+    <controller type='usb' index='1' model='ehci'/>
+    {{if .TAP}}<interface type='ethernet'>
+      <mac address='{{x .MAC}}'/>
+      <target dev='{{x .TAP}}' managed='no'/>
+      <model type='virtio'/>
+      <link state='down'/>
+    </interface>{{else if .Network}}<interface type='network'>
+      {{if .MAC}}<mac address='{{x .MAC}}'/>{{end}}
+      <source network='{{x .Network}}'/>
+      <model type='virtio'/>
+      <link state='down'/>
+    </interface>{{else if not .UID}}<interface type='user'>
+      <model type='virtio'/>
+      <link state='down'/>
+    </interface>{{end}}
+    {{if .GuestAgent}}<channel type='unix'>
+      <source mode='bind' path='{{x .GuestAgent}}'/>
+      <target type='virtio' name='net.osixia.atoll.guest-agent'/>
+    </channel>{{end}}
+    {{if .Files}}<channel type='unix'>
+      <source mode='bind' path='{{x .Files}}'/>
+      <target type='virtio' name='net.osixia.atoll.files'/>
+    </channel>{{end}}
+    <channel type='spicevmc'>
+      <target type='virtio' name='com.redhat.spice.0'/>
+    </channel>
+    {{if .Runtime}}<sound model='ich9'>
+      <audio id='1'/>
+    </sound>
+    <audio id='1' type='pipewire' runtimeDir='{{x .Runtime}}'>
+      <input name='osixia-atoll-microphone-{{x .ID}}' streamName='osixia-atoll-vm-microphone-{{x .ID}}'/>
+      <output name='osixia-atoll-speaker-{{x .ID}}' streamName='osixia-atoll-vm-speaker-{{x .ID}}'/>
+    </audio>{{else if .UID}}<audio id='1' type='none'/>{{end}}
+    {{if .Console}}<serial type='file'><source path='{{x .Console}}'/><target port='0'/></serial>{{end}}
+    <input type='tablet' bus='usb'/>
+    <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
+    <memballoon model='none'/>
+`
+
+var linuxModel = template.Must(models.New("linux").Parse(commonStart + `  <os firmware='efi'>
+    <type arch='x86_64' machine='q35'>hvm</type>
+    <firmware><feature enabled='no' name='secure-boot'/></firmware>
+    <nvram>{{x .NVRAM}}</nvram>
+  </os>
+  <features><acpi/><apic/></features>
+  <cpu mode='host-passthrough'><topology sockets='1' dies='1' cores='{{.CPUs}}' threads='1'/>{{if not .Virtualization}}<feature policy='disable' name='vmx'/><feature policy='disable' name='svm'/>{{end}}</cpu>
+  <clock offset='utc'>
+    <timer name='hpet' present='no'/>
+  </clock>
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <devices>
+` + commonDevices + `    <input type='keyboard' bus='virtio'/>
+    <graphics type='spice'>
+      <listen type='socket'{{if .Display}} socket='{{x .Display}}'{{end}}/>
+      <image compression='off'/>
+      <streaming mode='off'/>
+      <clipboard copypaste='yes'/>
+      <filetransfer enable='no'/>
+      {{if .Render3D}}<gl enable='yes' rendernode='{{x .Render}}'/>{{end}}
+    </graphics>
+    <video>
+      <model type='virtio' heads='{{.Screens}}' primary='yes'>{{if .Render3D}}<acceleration accel3d='yes'/>{{end}}</model>
+    </video>
+  </devices>
+</domain>
+`))
+
+var armLinuxModel = template.Must(models.New("linux-arm64").Parse(commonStart + `  <os firmware='efi'>
+    <type arch='aarch64' machine='virt'>hvm</type>
+    <firmware><feature enabled='no' name='secure-boot'/></firmware>
+    <nvram>{{x .NVRAM}}</nvram>
+  </os>
+  <features><acpi/><gic version='2'/></features>
+  <cpu mode='custom' match='exact' check='none'>
+    <model fallback='forbid'>cortex-a72</model>
+    <topology sockets='1' dies='1' cores='{{.CPUs}}' threads='1'/>
+  </cpu>
+  <clock offset='utc'/>
+  <on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot>
+  <devices>
+` + commonDevices + `    <input type='keyboard' bus='virtio'/>
+    <graphics type='spice'>
+      <listen type='socket'{{if .Display}} socket='{{x .Display}}'{{end}}/>
+      <image compression='off'/><streaming mode='off'/>
+      <clipboard copypaste='yes'/><filetransfer enable='no'/>
+    </graphics>
+    <video><model type='virtio' heads='{{.Screens}}' primary='yes'/></video>
+  </devices>
+</domain>
+`))
+
+var windowsModel = template.Must(models.New("windows").Parse(commonStart + `  <os firmware='efi'>
+    <type arch='x86_64' machine='q35'>hvm</type>
+    <firmware>
+      <feature enabled='yes' name='secure-boot'/>
+      <feature enabled='yes' name='enrolled-keys'/>
+    </firmware>
+    <boot dev='hd'/>
+    <nvram>{{x .NVRAM}}</nvram>
+  </os>
+  <features>
+    <acpi/><apic/><smm state='on'/>
+    <hyperv mode='custom'>
+      <relaxed state='on'/><vapic state='on'/><spinlocks state='on' retries='8191'/>
+      <vpindex state='on'/><runtime state='on'/><synic state='on'/>
+      <stimer state='on'><direct state='on'/></stimer>
+      <frequencies state='on'/><tlbflush state='on'/><ipi state='on'/><xmm_input state='on'/>
+    </hyperv>
+  </features>
+  <cpu mode='host-passthrough'><topology sockets='1' dies='1' cores='{{.CPUs}}' threads='1'/>{{if not .Virtualization}}<feature policy='disable' name='vmx'/><feature policy='disable' name='svm'/>{{end}}</cpu>
+  <clock offset='localtime'>
+    <timer name='rtc' tickpolicy='catchup'/>
+    <timer name='pit' tickpolicy='delay'/>
+    <timer name='hpet' present='no'/>
+    <timer name='hypervclock' present='yes'/>
+  </clock>
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <devices>
+` + commonDevices + `    <input type='keyboard' bus='usb'/>
+    <tpm model='tpm-crb'>
+      {{if .TPMSocket}}<backend type='external'><source type='unix' mode='connect' path='{{x .TPMSocket}}'/></backend>
+      {{else}}<backend type='emulator' version='2.0'><source type='dir' path='{{x .TPM}}'/></backend>{{end}}
+    </tpm>
+    <graphics type='spice'>
+      <listen type='socket'{{if .Display}} socket='{{x .Display}}'{{end}}/>
+      <image compression='off'/>
+      <streaming mode='off'/>
+      <clipboard copypaste='yes'/>
+      <filetransfer enable='no'/>
+    </graphics>
+    <video>
+      <model type='qxl' ram='65536' vram='65536' vgamem='16384' heads='1' primary='yes'/>
+    </video>{{range .Extra}}
+    <video>
+      <model type='qxl' ram='65536' vram='65536' heads='1'/>
+    </video>{{end}}
+  </devices>
+</domain>
+`))
+
+// virtualizationCut are the features that cut the virtualization of the
+// processor of an islet, as libvirt writes them back.
+var virtualizationCut = regexp.MustCompile(`\s*<feature policy='disable' name='(?:vmx|svm)'/>`)
+
+// WithVirtualization gives the definition raw of a stopped islet, as libvirt
+// gives it, the virtualization of its processor on or cut, and tells
+// whether it changed; refused when its processor is not the one Definition
+// writes.
+func WithVirtualization(raw []byte, on bool) ([]byte, bool, error) {
+	var osType struct {
+		Type string `xml:"type,attr"`
+		OS   struct {
+			Type struct {
+				Arch string `xml:"arch,attr"`
+			} `xml:"type"`
+		} `xml:"os"`
+	}
+	if err := xml.Unmarshal(raw, &osType); err != nil {
+		return nil, false, err
+	}
+	if osType.Type == "qemu" && osType.OS.Type.Arch == "aarch64" {
+		if on {
+			return nil, false, errors.New("La virtualisation n’est pas disponible en mode de dépannage.")
+		}
+		return raw, false, nil
+	}
+
+	if bytes.Count(raw, []byte("<cpu mode='host-passthrough'")) != 1 || bytes.Count(raw, []byte("</cpu>")) != 1 {
+		return nil, false, errors.New("unexpected processor in the islet definition")
+	}
+	cut := len(virtualizationCut.FindAll(raw, -1))
+	switch {
+	case on && cut == 0, !on && cut == 2:
+		return raw, false, nil
+	}
+	raw = virtualizationCut.ReplaceAll(raw, nil)
+	if !on {
+		raw = bytes.Replace(raw, []byte("</cpu>"), []byte("<feature policy='disable' name='vmx'/><feature policy='disable' name='svm'/></cpu>"), 1)
+	}
+	return raw, true, nil
+}

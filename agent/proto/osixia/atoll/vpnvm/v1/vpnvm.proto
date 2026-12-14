@@ -1,0 +1,197 @@
+// Contract between osixia-atoll-agent and the agent of the VPN system VM, internal
+// to osixia-atoll-agent (ARCHITECTURE.md 11.6.3).
+//
+// Frames travel over the virtio-serial port net.osixia.atoll.vpnvm, in both
+// directions: a 4-byte big-endian length, then the message. The VM is not
+// trusted: osixia-atoll-agent decodes strictly and validates every field. osixia-atoll-agent
+// sends the whole configuration of the tunnels at each connection and at
+// each change; the VM keeps nothing across a restart.
+syntax = "proto3";
+
+package osixia.atoll.vpnvm.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/vpnvmproto/v1;vpnvmv1";
+
+// VmMessage is sent by the agent of the VPN VM to osixia-atoll-agent.
+message VmMessage {
+  oneof body {
+    Hello hello = 1;
+    Status status = 2;
+  }
+}
+
+// Hello opens each connection.
+message Hello {
+  // Kernel release the VM runs.
+  string kernel = 1;
+}
+
+// Status is the state of each tunnel of the latest configuration, sent
+// after each change and again regularly, so that osixia-atoll-agent knows the VM is
+// alive.
+message Status {
+  repeated TunnelStatus tunnels = 1;
+  // Configuration applied on this connection, zero before the first.
+  uint64 generation = 2;
+  // A failed or partial configuration never authorises an opening.
+  bool failed = 3;
+}
+
+message TunnelStatus {
+  string id = 1;
+  // Time of the latest handshake with the server, in Unix seconds, 0 before
+  // the first.
+  int64 latest_handshake = 2;
+  // The latest answer to the probe of the tunnel, unspecified without a
+  // probe or before its first answer.
+  Probe probe = 3;
+  // With a reachable https probe, the SHA-256 of the public key (SPKI) of
+  // the certificate of its server, 32 bytes; empty otherwise.
+  bytes probe_key = 4;
+  // The challenge of the latest signed probe, and its answer, the body of
+  // the page, at most 256 bytes; empty when it did not answer.
+  // osixia-atoll-agent checks it.
+  bytes challenge = 5;
+  bytes answer = 6;
+  // The IPv4 address the probe of the tunnel reached at its latest answer,
+  // as the VM resolved it through the tunnel; empty otherwise.
+  string probe_address = 7;
+  // Why a tunnel of IKEv2 does not come up, as charon tells it: shown to the
+  // person, never an authorisation.
+  TunnelFailure failure = 8;
+}
+
+// TunnelFailure is why a tunnel of IKEv2 is down. Refused, the VM tries it
+// again only with another configuration; without answer, it keeps trying.
+enum TunnelFailure {
+  TUNNEL_FAILURE_UNSPECIFIED = 0;
+  // The account of the person refused (EAP) was told apart once; charon
+  // does not tell it from a refusal of the server.
+  reserved 1;
+  reserved "TUNNEL_FAILURE_ACCOUNT_REFUSED";
+  // The server refused the connection: the account, or the name it was
+  // asked by.
+  TUNNEL_FAILURE_REFUSED = 2;
+  // The server is not the one expected: its certificate is not signed by
+  // the authority given, or not for its name.
+  TUNNEL_FAILURE_SERVER_UNTRUSTED = 3;
+  // The server does not answer.
+  TUNNEL_FAILURE_NO_ANSWER = 4;
+}
+
+// Probe is the result of the probe of a tunnel: a web address asked through
+// the tunnel, reachable when an HTTP answer comes, containing the text of
+// the probe if it has one.
+enum Probe {
+  PROBE_UNSPECIFIED = 0;
+  PROBE_REACHABLE = 1;
+  PROBE_UNREACHABLE = 2;
+}
+
+// HostMessage is sent by osixia-atoll-agent to the agent of the VPN VM.
+message HostMessage {
+  oneof body {
+    Config config = 1;
+    Challenge challenge = 2;
+  }
+}
+
+// Challenge asks the signed probe of a tunnel at once, with value, 32
+// random bytes of osixia-atoll-agent.
+message Challenge {
+  string tunnel = 1;
+  bytes value = 2;
+}
+
+// Config is the whole configuration of the tunnels: the VM removes those it
+// no longer lists.
+message Config {
+  repeated Tunnel tunnels = 1;
+  uint64 generation = 2;
+}
+
+// Tunnel is a WireGuard tunnel to one server.
+message Tunnel {
+  // Identifier given by osixia-atoll-agent, which names the interface in the VM.
+  string id = 1;
+  // Keys of 32 bytes; preshared_key is empty without one.
+  bytes private_key = 2;
+  bytes peer_key = 3;
+  bytes preshared_key = 4;
+  // The server, an IP address and a port that osixia-atoll-agent resolved: the VM
+  // resolves nothing, and the host lets it reach these only.
+  string endpoint = 5;
+  // Addresses of the interface of the tunnel, as prefixes.
+  repeated string addresses = 6;
+  // Destinations reached through the tunnel, as prefixes.
+  repeated string allowed_ips = 7;
+  // Seconds between keepalives, 0 for none.
+  uint32 keepalive = 8;
+  // The islets that use the tunnel, by their address on the clear side: the
+  // VM routes their traffic to the destinations of the tunnel only.
+  repeated string sources = 9;
+  // The DNS servers of the tunnel, which osixia-atoll-agent asks from its own
+  // address on the clear side.
+  repeated string dns = 10;
+  // The probe of the tunnel, empty without one: an http or https address,
+  // whose name the VM asks the first DNS of the tunnel, through the tunnel.
+  // The VM asks it from the address of the tunnel, while the tunnel is up.
+  string probe = 11;
+  // A text the answer must contain to be reachable, empty for any answer.
+  string probe_text = 12;
+  // The answers of the probe are signed: the VM asks it only with a
+  // challenge of osixia-atoll-agent (Challenge), never by itself.
+  bool probe_signed = 13;
+  // The address the DNS of the tunnel is asked from, one of
+  // vpnvm.DNSSources, its own: the VM sends the names asked from it into this
+  // tunnel alone, even when another tunnel has the same DNS.
+  string dns_source = 14;
+  // The protocol of the tunnel: WireGuard, with the keys above, or IPsec
+  // IKEv2 by strongSwan (ARCHITECTURE.md 9), with ikev2 and no keys.
+  TunnelKind kind = 15;
+  Ikev2 ikev2 = 16;
+}
+
+// TunnelKind is the protocol of a tunnel; unspecified, WireGuard, as every
+// tunnel before IKEv2.
+enum TunnelKind {
+  TUNNEL_KIND_UNSPECIFIED = 0;
+  TUNNEL_KIND_IKEV2 = 1;
+}
+
+// Ikev2 is how an IKEv2 tunnel authenticates: the server by its identity,
+// with a certificate the authority ca signs (PEM); this computer by the
+// account of the person, EAP-MSCHAPv2 with identity and password, or by its
+// own certificate and key (PEM, PKCS #8), one or the other, given by
+// osixia-atoll-agent to this VM alone. The address of the tunnel is the one the
+// server gives (addresses of the tunnel empty).
+message Ikev2 {
+  string server_id = 1;
+  bytes ca = 2;
+  string identity = 3;
+  bytes password = 4;
+  bytes certificate = 5;
+  bytes private_key = 6;
+}
+
+// ProbeRequest/ProbeReply are private to the VPN VM's unprivileged web
+// worker. Never send Tunnel or Config to it: they contain WireGuard keys.
+message ProbeRequest {
+  uint64 id = 1;
+  string tunnel = 2;
+  string source = 3;
+  repeated string dns = 4;
+  string address = 5;
+  string text = 6;
+  bytes challenge = 7;
+}
+
+message ProbeReply {
+  uint64 id = 1;
+  bool failed = 2;
+  bytes key = 3;
+  bytes answer = 4;
+  string reached = 5;
+  // Bounded diagnostic, private to the VM. Never an authorisation.
+  string failure_reason = 6;
+}

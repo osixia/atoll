@@ -1,0 +1,35 @@
+# The tests of Osixia Atoll (ARCHITECTURE.md 13.3): on each push to main and
+# each pull request, and before each release (release.yml).
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Actions pinned by commit: a moved tag runs nothing new here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # What cgo compiles against: Wails (GTK 4, WebKitGTK 6), PipeWire, and
+      # spice-gtk for the viewer.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libpipewire-0.3-dev libspice-client-gtk-3.0-dev
+      # The interface embeds the built frontend.
+      - run: make frontend test

@@ -1,0 +1,229 @@
+package desktop
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// The Wi-Fi networks and the cable of the organisation (contracts/policy
+// wifi.go), set by the administrator in the page Réseau: osixia-atoll-agent keeps
+// them, checks them and gives them to the network VM; the interface never
+// reads the password of a network back, only sends a new one.
+
+// OrgWiFiView is a Wi-Fi of the organisation, for the page, without its
+// password.
+type OrgWiFiView struct {
+	Key      string `json:"key"`
+	SSID     string `json:"ssid"`
+	Hidden   bool   `json:"hidden"`
+	Security string `json:"security"`
+	Method   string `json:"method,omitempty"`
+	Domain   string `json:"domain,omitempty"`
+}
+
+// CableAccountView is how the cables of the organisation sign in.
+type CableAccountView struct {
+	Method string `json:"method"`
+	Domain string `json:"domain"`
+}
+
+// OrgNetworks are the networks of the organisation the policy gives.
+type OrgNetworks struct {
+	WiFis []OrgWiFiView     `json:"wifis"`
+	Cable *CableAccountView `json:"cable"`
+}
+
+func (a *App) orgNetworks() OrgNetworks {
+	p := a.policy()
+	r := OrgNetworks{WiFis: []OrgWiFiView{}}
+	given := p.OrgWiFisNow()
+	for _, key := range slices.Sorted(maps.Keys(given)) {
+		s := given[key]
+		v := OrgWiFiView{Key: key, SSID: s.Value.SSID, Hidden: s.Value.Hidden, Security: s.Value.Security}
+		if e := s.Value.Enterprise; e != nil {
+			v.Method, v.Domain = e.Method, e.Domain
+		}
+		r.WiFis = append(r.WiFis, v)
+	}
+	if c := p.CableAccountNow(); c != nil {
+		r.Cable = &CableAccountView{Method: c.Value.Method, Domain: c.Value.Domain}
+	}
+	return r
+}
+
+// OrgWiFiInput is a Wi-Fi of the organisation as the administrator gives
+// it; an empty password on a personal network keeps the one osixia-atoll-agent has.
+type OrgWiFiInput struct {
+	SSID     string `json:"ssid"`
+	Hidden   bool   `json:"hidden"`
+	Security string `json:"security"`
+	Password string `json:"password"`
+	Method   string `json:"method"`
+	Domain   string `json:"domain"`
+}
+
+var errNoAgent = errors.New("Le service Osixia Atoll ne répond pas.")
+
+// SetOrgWiFi changes the Wi-Fi of the organisation key, in the
+// administrator mode, from the network itself (« Modifier pour la
+// politique… »); it returns its key. Always imposed.
+func (p *API) SetOrgWiFi(key string, w OrgWiFiInput) (string, error) {
+	err := p.app.editPolicy(func(c *policy.Policy) error {
+		w.SSID = strings.TrimSpace(w.SSID)
+		v := policy.OrgWiFi{SSID: w.SSID, Hidden: w.Hidden, Security: w.Security}
+		switch w.Security {
+		case policy.WiFiPersonal:
+			v.Password = w.Password
+		case policy.WiFiEnterprise:
+			v.Enterprise = &policy.EnterpriseAuth{Method: w.Method, Domain: strings.TrimSpace(w.Domain)}
+		}
+		if key == "" {
+			key = policy.NewWiFiKey(w.SSID, c.WiFiNetworks)
+		} else if _, ok := c.WiFiNetworks[key]; !ok {
+			return errors.New("Ce Wi-Fi n’est plus dans la politique.")
+		}
+		if c.WiFiNetworks == nil {
+			c.WiFiNetworks = map[string]policy.Setting[policy.OrgWiFi]{}
+		}
+		c.WiFiNetworks[key] = policy.Setting[policy.OrgWiFi]{Value: v, Imposed: true}
+		return nil
+	})
+	return key, err
+}
+
+// SetCableAccount changes how the cables of the organisation sign in, in
+// the administrator mode, from the port (its « Modifier »); always imposed.
+func (p *API) SetCableAccount(account *CableAccountView) error {
+	return p.app.editPolicy(func(c *policy.Policy) error {
+		c.CableAccount = nil
+		if account != nil {
+			c.CableAccount = &policy.Setting[policy.EnterpriseAuth]{Value: policy.EnterpriseAuth{Method: account.Method, Domain: strings.TrimSpace(account.Domain)}, Imposed: true}
+		}
+		return nil
+	})
+}
+
+// AdoptWiFi adds the saved Wi-Fi network id (its name in hexadecimal) to
+// the policy, imposed, as it is: osixia-atoll-agent copies it,
+// password included, from its own store. ReleaseWiFi takes it out, this
+// computer keeping it with its password.
+func (p *API) AdoptWiFi(id string) error   { return p.app.wifiPolicy(id, true) }
+func (p *API) ReleaseWiFi(id string) error { return p.app.wifiPolicy(id, false) }
+
+func (a *App) wifiPolicy(id string, in bool) error {
+	ssid, err := hex.DecodeString(id)
+	if err != nil || len(ssid) == 0 {
+		return errors.New("Réseau inconnu.")
+	}
+	return a.networkPolicy(ssid, "", "", in)
+}
+
+// AdoptCable adds how the port name (its MAC address) signs in to the
+// policy: the method and the domain, never the account.
+// ReleaseCable takes it out, each port then signing in as it was set.
+func (p *API) AdoptCable(name string) error   { return p.app.networkPolicy(nil, name, "", true) }
+func (p *API) ReleaseCable(name string) error { return p.app.networkPolicy(nil, name, "", false) }
+
+// AdoptPrivateNetwork makes the private network place, created on this
+// computer, that of the policy: its key, its addresses, the account of the
+// person and its uses here kept; the other computers enrol.
+// ReleasePrivateNetwork gives it back to this computer, all kept.
+func (p *API) AdoptPrivateNetwork(place string) error {
+	return p.app.networkPolicy(nil, "", place, true)
+}
+func (p *API) ReleasePrivateNetwork(place string) error {
+	return p.app.networkPolicy(nil, "", place, false)
+}
+
+func (a *App) networkPolicy(ssid []byte, mac, place string, in bool) error {
+	return a.editPolicyBy(func(ctx context.Context) error {
+		if in {
+			return a.Agent.AdoptNetwork(ctx, ssid, mac, place)
+		}
+		return a.Agent.ReleaseNetwork(ctx, ssid, mac, place)
+	})
+}
+
+// editPolicy changes the policy through
+// osixia-atoll-agent, which accepts it in the administrator mode only and checks
+// it, then reads the policy that applies again.
+func (a *App) editPolicy(edit func(*policy.Policy) error) error {
+	if a.Agent == nil {
+		return errNoAgent
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	current, err := a.Agent.ReadPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if err := edit(&current); err != nil {
+		return err
+	}
+	return a.editPolicyBy(func(ctx context.Context) error {
+		return a.Agent.SetPolicy(ctx, current)
+	})
+}
+
+// editPolicyBy asks osixia-atoll-agent for a change of the policy or of the
+// configuration of the computer, then reads both again.
+func (a *App) editPolicyBy(change func(ctx context.Context) error) error {
+	if a.Agent == nil {
+		return errNoAgent
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := change(ctx); err != nil {
+		return err
+	}
+	a.readDocumentsAgain(ctx)
+	a.publishAll()
+	return nil
+}
+
+// editComputer changes the configuration of the computer through
+// osixia-atoll-agent, as editPolicy the policy.
+func (a *App) editComputer(edit func(*policy.Computer) error) error {
+	if a.Agent == nil {
+		return errNoAgent
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d, err := a.Agent.ReadDocuments(ctx)
+	if err != nil {
+		return err
+	}
+	if err := edit(&d.Computer); err != nil {
+		return err
+	}
+	return a.editPolicyBy(func(ctx context.Context) error {
+		return a.Agent.SetComputer(ctx, d.Computer)
+	})
+}
+
+// editOrganization changes the configuration of the organisation through
+// osixia-atoll-agent, as editPolicy the policy.
+func (a *App) editOrganization(edit func(*policy.Organization) error) error {
+	if a.Agent == nil {
+		return errNoAgent
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d, err := a.Agent.ReadDocuments(ctx)
+	if err != nil {
+		return err
+	}
+	if err := edit(&d.Organization); err != nil {
+		return err
+	}
+	return a.editPolicyBy(func(ctx context.Context) error {
+		return a.Agent.SetOrganization(ctx, d.Organization)
+	})
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The login entry « Atoll — développement » (osixia-atoll-dev.desktop):
+# starts the development session of the checkout the account chose with make
+# install-dev-session. A development tool, never in the packages
+# (ARCHITECTURE.md 13.3): installed in /usr/local/libexec/osixia-atoll by
+# scripts/install-packages.sh --dev-session.
+set -euo pipefail
+# Only the selected account reads this path, after login, without root.
+config="${XDG_CONFIG_HOME:-$HOME/.config}/osixia-atoll/development-repository"
+IFS= read -r repository <"$config"
+[[ $repository = /* && -f $repository/scripts/dev-session.sh ]] || { echo "Development checkout not found: $repository" >&2; exit 1; }
+exec bash "$repository/scripts/dev-session.sh" session

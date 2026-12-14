@@ -1,0 +1,95 @@
+// Contract between the guest gateway and the Wails backend, internal to osixia-atoll-ui.
+//
+// Messages travel over a SOCK_SEQPACKET Unix socket, one message per packet.
+syntax = "proto3";
+
+package osixia.atoll.ui.gateway.v1;
+import "osixia/atoll/update/v1/update.proto";
+import "osixia/atoll/guestagent/v1/guestagent.proto";
+
+option go_package = "github.com/osixia/atoll/ui/internal/gatewayproto/v1;gatewayv1";
+
+// GatewayMessage is sent by the gateway to the Wails backend.
+message GatewayMessage {
+  reserved 3;
+  reserved "open_section";
+  oneof message {
+    InstanceConnected instance_connected = 1;
+    InstanceDisconnected instance_disconnected = 2;
+    SendOffer send_offer = 4;
+    UpdateCapability update = 5;
+  }
+}
+
+message UpdateCapability {
+  string instance_id = 1;
+  osixia.atoll.update.v1.Capability capability = 2;
+}
+
+// UiMessage is sent by the Wails backend to the gateway.
+message UiMessage {
+  reserved 1;
+  reserved "publish_state";
+  oneof message {
+    SetScreens set_screens = 2;
+    CloseOffer close_offer = 3;
+    OpenFiles open_files = 4;
+    osixia.atoll.guestagent.v1.Sharing sharing = 5;
+    osixia.atoll.guestagent.v1.Regional regional = 6;
+    Resumed resumed = 7;
+  }
+}
+
+// SetScreens gives the number of screens shown of an instance, which the
+// gateway keeps for its guest agent, even one not connected yet.
+message SetScreens {
+  string instance_id = 1;
+  uint32 count = 2;
+}
+
+// InstanceConnected reports a guest agent that completed its Hello.
+message InstanceConnected {
+  string instance_id = 1;
+  osixia.atoll.update.v1.Capability update = 2;
+}
+
+// InstanceDisconnected reports a guest agent whose channel closed.
+message InstanceDisconnected {
+  string instance_id = 1;
+}
+
+// SendOffer reports the offer of a guest agent to send files to another islet
+// (ARCHITECTURE.md 11.7), checked by the gateway: a valid identifier and
+// name, totals within the contract unless too_large. A guest agent has one open
+// offer at a time; the gateway sends it again to a backend that connects.
+message SendOffer {
+  string instance_id = 1;
+  uint32 offer_id = 2;
+  string name = 3;
+  uint32 item_count = 4;
+  uint32 file_count = 5;
+  uint32 folder_count = 6;
+  uint64 total_size = 7;
+  uint32 skipped = 8;
+  // too_large: beyond the limits of the contract; the bar says so and
+  // offers no destination.
+  bool too_large = 9;
+}
+
+// CloseOffer ends the open offer of a guest agent, sent or not.
+message CloseOffer {
+  string instance_id = 1;
+  uint32 offer_id = 2;
+  bool sent = 3;
+}
+
+// OpenFiles tells a guest agent that osixia-atoll-agent opened its files port.
+message OpenFiles {
+  string instance_id = 1;
+}
+
+// Resumed tells that an islet resumes after a pause: the gateway gives it the
+// time of the computer, its clock having stopped with it.
+message Resumed {
+  string instance_id = 1;
+}

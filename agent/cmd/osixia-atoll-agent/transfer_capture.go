@@ -1,0 +1,411 @@
+package main
+
+import (
+	"context"
+	"crypto/hpke"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/osixia/atoll/agent/internal/policybundle"
+	"github.com/osixia/atoll/agent/internal/transferfiles"
+	"github.com/osixia/atoll/agent/internal/vault"
+	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/portable"
+)
+
+func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Person, key hpke.PrivateKey, b *policybundle.Bundle, w exportWriter, written map[string]bool, base bool, omitted *referenceOmissions, transfer string) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	payload := p.Settings || personalSecret(p.RequestedSecrets) || !base && len(p.SourceIslets) > 0
+	baseNames := base && len(p.SourceIslets) > 0 && t.vaults != nil
+	if !payload && !baseNames && !(p.RequestedCatalogs && t.vaults != nil) {
+		return nil
+	}
+	source, closeSource, err := t.sourceSpace(ctx, p.Key, key)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, closeSource())
+	}()
+	if p.RequestedCatalogs {
+		if p.Catalogs, err = t.sourceCatalogs(source, p.Key); err != nil {
+			return err
+		}
+	}
+	if payload {
+		if err := captureTransferState(source, int(t.vaults.account()), p, omitted); err != nil {
+			return err
+		}
+	}
+	if !payload && !baseNames {
+		return nil
+	}
+	tree, err := transferfiles.Open(source, int(t.vaults.account()))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
+	if baseNames {
+		if err := captureBaseNames(tree, p); err != nil || !payload {
+			return err
+		}
+	}
+	allowed := map[string]bool{}
+	prepared := map[string]string{}
+	staged := map[string]string{}
+	// The files of an islet piloted by osixia-atoll-agent are its account's, in its
+	// own directory, and its frozen images the agent's personal references:
+	// read there, each tree checking its own owner, under the names the
+	// package has always had.
+	type extraSource struct {
+		tree *transferfiles.Tree
+		path string
+	}
+	extra := map[string]extraSource{}
+	var extraFiles []transferfiles.File
+	var extraTrees []*transferfiles.Tree
+	defer func() {
+		for _, t := range extraTrees {
+			t.Close()
+		}
+	}()
+	var references *transferfiles.Tree
+	referencesTree := func() (*transferfiles.Tree, error) {
+		if references == nil {
+			opened, err := transferfiles.Open(filepath.Join(source, "islets", "references", "images"), 0)
+			if err != nil {
+				return nil, err
+			}
+			references = opened
+			extraTrees = append(extraTrees, opened)
+		}
+		return references, nil
+	}
+	addExtra := func(from *transferfiles.Tree, prefix, packagePrefix string) error {
+		found, err := from.Scan(ctx, func(name string, _ bool) bool { return name == prefix || strings.HasPrefix(name, prefix+"/") })
+		if err != nil {
+			return err
+		}
+		for _, f := range found {
+			name := packagePrefix + strings.TrimPrefix(f.Path, prefix+"/")
+			extra[name] = extraSource{from, f.Path}
+			f.Path = name
+			extraFiles = append(extraFiles, f)
+		}
+		return nil
+	}
+	stage := portable.ExportStage(transfer)
+	prepareCurrent := !base && len(p.SourceIslets) != 0 && t.person != nil && p.Key == t.person()
+	prepareClosed := !base && len(p.SourceIslets) != 0 && !prepareCurrent
+	if prepareClosed && source != vault.ExportSpace(vault.Images, p.Key) {
+		closeSource = func() error { return t.closeExportSpace(ctx, p.Key) }
+	}
+	if prepareCurrent && stage == "" {
+		return errors.New("Ce transfert n’a pas de disque préparé. Relancez l’export depuis l’interface à jour.")
+	}
+	if !base {
+		for key, id := range p.SourceIslets {
+			if t.islets.updates != nil && t.islets.updates.isRunning(id) {
+				return errors.New("Fermez d’abord les îlots à exporter dans leur état actuel.")
+			}
+			allowed["islets/"+id] = true
+			var managedIslet *managedIslet
+			if t.islets != nil {
+				managedIslet = t.islets.managed.lookup(id)
+			}
+			if managedIslet != nil && !prepareCurrent {
+				return errors.New("Cet îlot ne peut être exporté tel qu’il est que depuis l’espace ouvert de sa personne.")
+			}
+			if managedIslet != nil {
+				own, err := transferfiles.Open(filepath.Join(agentipc.IsletStorage, managedIslet.owner, id), int(managedIslet.display.hypervisorUID))
+				if err != nil {
+					return err
+				}
+				extraTrees = append(extraTrees, own)
+				if err := checkExportDisk(own, stage+"/disk.qcow2"); err != nil {
+					return err
+				}
+				if err := addExtra(own, stage, "islets/"+id+"/"); err != nil {
+					return err
+				}
+			} else if prepareCurrent {
+				disk := "islets/" + id + "/disk.qcow2"
+				copy := "islets/" + id + "/" + stage + "/disk.qcow2"
+				if err := checkExportDisk(tree, copy); err != nil {
+					return err
+				}
+				prepared[disk], staged[copy] = copy, disk
+			}
+			input, err := tree.Read("islets/" + id + "/islet.json")
+			if err != nil {
+				return err
+			}
+			data, err := io.ReadAll(io.LimitReader(input, 32<<10))
+			input.Close()
+			if err != nil {
+				return err
+			}
+			var record struct {
+				Image string `json:"image"`
+			}
+			if json.Unmarshal(data, &record) != nil || !policy.ValidFilePrint(record.Image) {
+				return errors.New("L’image de cet îlot n’est pas reconnue.")
+			}
+			seen := map[string]bool{}
+			// Frozen layers are private; only ancestors of a selected islet go.
+			for image := record.Image; image != ""; {
+				if seen[image] || len(seen) >= 32 {
+					return errors.New("Les images de cet îlot ne peuvent pas être exportées.")
+				}
+				seen[image] = true
+				layers, layerPath := tree, "islets/images/"+image
+				if managedIslet != nil {
+					if layers, err = referencesTree(); err != nil {
+						return err
+					}
+					layerPath = image
+				}
+				file, err := layers.Read(layerPath + "/frozen.json")
+				if errors.Is(err, os.ErrNotExist) {
+					if (prepareCurrent || prepareClosed) && image != p.Policy.Islets[key].InitialImage {
+						return transferfiles.ErrInvalid
+					}
+					break
+				}
+				if err != nil {
+					return err
+				}
+				raw, err := io.ReadAll(io.LimitReader(file, 4097))
+				file.Close()
+				if err != nil || len(raw) > 4096 {
+					return transferfiles.ErrInvalid
+				}
+				var layer struct {
+					Parent string `json:"parent"`
+				}
+				if json.Unmarshal(raw, &layer) != nil || !policy.ValidFilePrint(layer.Parent) {
+					return transferfiles.ErrInvalid
+				}
+				if prepareCurrent || prepareClosed {
+					if err := checkExportDisk(layers, layerPath+"/reference.qcow2"); err != nil {
+						return err
+					}
+				}
+				if managedIslet != nil {
+					if _, done := extra["islets/images/"+image+"/reference.qcow2"]; !done {
+						if err := addExtra(layers, layerPath, "islets/images/"+image+"/"); err != nil {
+							return err
+						}
+					}
+				} else {
+					allowed["islets/images/"+image] = true
+				}
+				if p.SourceLayers == nil {
+					p.SourceLayers = map[string][]string{}
+				}
+				p.SourceLayers[key] = append(p.SourceLayers[key], image)
+				image = layer.Parent
+			}
+		}
+	}
+	include := func(name string, dir bool) bool {
+		if _, ok := staged[name]; ok {
+			return !dir
+		}
+		if _, ok := prepared[name]; ok {
+			return false
+		}
+		if strings.HasSuffix(name, "/.lock") || strings.HasSuffix(name, ".sock") || strings.Contains(name, "/backups/") || strings.Contains(name, "/.backups/") || strings.HasSuffix(name, "/backups") || strings.HasSuffix(name, "/.backups") {
+			return false
+		}
+		if name == "catalogs/tokens.json" || isDownload(name) {
+			return false
+		}
+		if name == ".osixia-atoll-agent" || name == ".atoll-import" || strings.HasPrefix(name, ".transfer-") {
+			return false
+		}
+		if name == "islets" || strings.HasPrefix(name, "islets/") {
+			if strings.HasPrefix(path.Base(name), portable.ExportStagePrefix) {
+				return dir && path.Base(name) == stage && staged[name+"/disk.qcow2"] != ""
+			}
+			if strings.HasPrefix(path.Base(name), ".firmware-") {
+				return false
+			}
+			for prefix := range allowed {
+				if name == prefix || strings.HasPrefix(name, prefix+"/") || dir && strings.HasPrefix(prefix, name+"/") {
+					return true
+				}
+			}
+			return false
+		}
+		// Everything else of the space is the settings of the person, kept by
+		// the interface (preferences, background, screens, copies of private
+		// catalogues), distinct from the selected islet disks. The agent's
+		// sealed network/device state is handled separately, never copied blindly.
+		return p.Settings
+	}
+	files, err := tree.Scan(ctx, include)
+	if err != nil {
+		return err
+	}
+	for _, f := range extraFiles {
+		if slices.ContainsFunc(files, func(other transferfiles.File) bool { return other.Path == f.Path }) {
+			return errors.New("Un îlot à exporter a des fichiers à deux endroits.")
+		}
+	}
+	files = append(files, extraFiles...)
+	var workspace *transferfiles.Tree
+	var converted map[string]transferfiles.File
+	if prepareClosed {
+		workspace, converted, err = t.prepareClosedDisks(ctx, p, tree, filepath.Join(vault.ExportWorkRoot, p.Key), files)
+		if err != nil {
+			return err
+		}
+		defer workspace.Close()
+	}
+	for i, file := range files {
+		if convertedFile, ok := converted[file.Path]; ok {
+			files[i] = convertedFile
+			files[i].Path = file.Path
+		} else if disk := staged[file.Path]; disk != "" {
+			files[i].Path = disk
+		}
+	}
+	if err := portable.ValidateAssets(files); err != nil {
+		return err
+	}
+	p.Files = files
+	for _, file := range files {
+		if written[file.Print] {
+			continue
+		}
+		source := file.Path
+		treeForFile := tree
+		if convertedFile, ok := converted[source]; ok {
+			source, treeForFile = convertedFile.Path, workspace
+		} else if from, ok := extra[source]; ok {
+			source, treeForFile = from.path, from.tree
+		}
+		if copy := prepared[source]; copy != "" {
+			source = copy
+		}
+		input, err := treeForFile.Read(source)
+		if err != nil {
+			return err
+		}
+		reader, writer := io.Pipe()
+		go func() {
+			err := b.SealStream(file.Print, file.StoredSize(), contextReader{ctx: ctx, r: file.Reader(input)}, writer)
+			input.Close()
+			writer.CloseWithError(err)
+		}()
+		err = w.Write(ctx, file.Print+".stream", reader, streamSize(b, file.StoredSize()))
+		reader.Close()
+		if err != nil {
+			return err
+		}
+		written[file.Print] = true
+	}
+	return nil
+}
+
+func checkExportDisk(tree *transferfiles.Tree, path string) error {
+	file, err := tree.Read(path)
+	if err != nil {
+		return errors.New("Le disque préparé pour l’export est introuvable.")
+	}
+	defer file.Close()
+	var header [72]byte
+	if _, err := io.ReadFull(file, header[:]); err != nil {
+		return transferfiles.ErrInvalid
+	}
+	version := binary.BigEndian.Uint32(header[4:8])
+	if string(header[:4]) != "QFI\xfb" || version != 2 && version != 3 ||
+		binary.BigEndian.Uint32(header[60:64]) != 0 || binary.BigEndian.Uint64(header[64:72]) != 0 {
+		return errors.New("Le disque préparé pour l’export contient encore des points de restauration.")
+	}
+	return nil
+}
+
+func captureBaseNames(tree *transferfiles.Tree, person *policybundle.Person) error {
+	const maxRecordSize = 32 << 10
+	for key, id := range person.SourceIslets {
+		input, err := tree.Read("islets/" + id + "/islet.json")
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		raw, err := io.ReadAll(io.LimitReader(input, maxRecordSize+1))
+		input.Close()
+		if err != nil {
+			return err
+		}
+		var record struct {
+			Name string `json:"name"`
+		}
+		if len(raw) > maxRecordSize || json.Unmarshal(raw, &record) != nil || !policy.ValidInitialName(record.Name) {
+			continue
+		}
+		rule := person.Policy.Islets[key]
+		rule.InitialName = record.Name
+		person.Policy.Islets[key] = rule
+	}
+	return nil
+}
+func streamSize(b *policybundle.Bundle, size int64) int64 {
+	overhead := int64(5)
+	if b.Protected {
+		overhead += 28
+	}
+	return size + ((size+policybundle.ChunkSize-1)/policybundle.ChunkSize+1)*overhead
+}
+
+// isDownload tells a download in progress of the interface, never exported:
+// it is fetched again on the computer that needs it.
+func isDownload(name string) bool {
+	return name == "downloads" || strings.HasPrefix(name, "downloads/")
+}
+
+func portableSelected(file transferfiles.File, p policybundle.Person, selectionSettings bool, islets []string) bool {
+	if isDownload(file.Path) {
+		return false
+	}
+	if strings.HasPrefix(file.Path, "islets/") {
+		if strings.HasPrefix(file.Path, "islets/images/") {
+			parts := strings.Split(file.Path, "/")
+			if len(parts) < 4 {
+				return false
+			}
+			for _, key := range islets {
+				for _, image := range p.SourceLayers[key] {
+					if parts[2] == image {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		for _, key := range islets {
+			if source := p.SourceIslets[key]; source != "" && (file.Path == "islets/"+source || strings.HasPrefix(file.Path, "islets/"+source+"/")) {
+				return true
+			}
+		}
+		return false
+	}
+	return selectionSettings && path.Clean(file.Path) == file.Path
+}

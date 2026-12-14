@@ -1,0 +1,26 @@
+[Unit]
+Description=Osixia Atoll vaults of the people, for osixia-atoll-agent
+# Never on the system of the installation of our ISO (osixia-atoll.install on
+# the command line of its UKI, ARCHITECTURE.md 6.0): there the installer runs
+# alone, without the system VMs, the vaults nor the USB controllers taken.
+ConditionKernelCommandLine=!osixia-atoll.install
+# Open until osixia-atoll-agent stops (After= in its unit), the vault closed
+# at the shutdown: no conflict with shutdown.target, nor a requirement of
+# sysinit.target, which stops first; systemd refuses the connections of a
+# socket whose stop is queued.
+DefaultDependencies=no
+After=sysinit.target
+Before=sockets.target
+
+[Socket]
+# Reserved to root, osixia-atoll-agent: the service creates, opens and closes the
+# vault of a person (ARCHITECTURE.md 6.0.1), one connection, one request.
+ListenStream=/run/osixia-atoll-vault.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- osixia-atoll recover (ARCHITECTURE.md 13.4): this program alone, which
+     takes no argument, run as root with the password of an administrator. -->
+<policyconfig>
+  <action id="net.osixia.atoll.recover">
+    <description>Rendre le réseau, l’USB et le Bluetooth à cet ordinateur</description>
+    <message>Osixia Atoll demande le mot de passe administrateur pour rendre le réseau, l’USB et le Bluetooth à cet ordinateur.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/osixia-atoll/osixia-atoll-recover</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,307 @@
+// Contract between osixia-atoll-agent and the agent of the USB system VM, internal
+// to osixia-atoll-agent (ARCHITECTURE.md 11.6.1).
+//
+// Frames travel over the virtio-serial port net.osixia.atoll.usbvm: a 4-byte
+// big-endian length, then the message. The VM is not trusted: osixia-atoll-agent
+// decodes strictly and validates every field. A device goes to an
+// environment, and a file of a storage device to osixia-atoll-agent, over a vsock
+// stream osixia-atoll-agent opens to the VM, which a HostRequest frame starts.
+syntax = "proto3";
+
+package osixia.atoll.usbvm.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/usbvmproto/v1;usbvmv1";
+
+// VmMessage is sent by the agent of the USB VM to osixia-atoll-agent.
+message VmMessage {
+  oneof body {
+    Hello hello = 1;
+    Devices devices = 2;
+  }
+}
+
+// Hello opens each connection.
+message Hello {
+  // Kernel release the VM runs.
+  string kernel = 1;
+}
+
+// Devices is the whole list of the USB devices the VM sees, sent after each
+// change and again regularly, so that osixia-atoll-agent knows the VM is alive.
+message Devices {
+  repeated Device devices = 1;
+  // The memory the VM has left, MemAvailable in kibibytes, to size it
+  // (ARCHITECTURE.md 11.6, « Nature »); osixia-atoll-agent only notes it.
+  uint64 available_kib = 2;
+}
+
+// Device is what a USB device declares about itself: it can lie.
+message Device {
+  // Bus identifier in the VM, as in sysfs, for example "1-2.3".
+  string bus_id = 1;
+  uint32 vendor_id = 2;
+  uint32 product_id = 3;
+  string manufacturer = 4;
+  string product = 5;
+  string serial = 6;
+  uint32 device_class = 7;
+  // The functions of the device, which tell its kind.
+  repeated Interface interfaces = 8;
+  // Negotiated speed, in kbit/s.
+  uint32 speed_kbps = 9;
+  // Whether it is a sound card of the VM, that plays or records.
+  bool playback = 10;
+  bool capture = 11;
+  // Whether it has a FIDO function, as the descriptors of its HID reports
+  // say (usage page 0xF1D0): a security key, which may open a vault
+  // (SecurityKey).
+  bool security_key = 12;
+}
+
+// Interface is a function of a device, as its descriptors declare it.
+message Interface {
+  uint32 class = 1;
+  uint32 subclass = 2;
+  uint32 protocol = 3;
+}
+
+// HostRequest starts each stream osixia-atoll-agent opens to the VM on the vsock
+// port usbvm.StreamPort: what it asks for.
+message HostRequest {
+  oneof body {
+    Redirect redirect = 1;
+    ListFiles list_files = 2;
+    ReadFile read_file = 3;
+    Input input = 4;
+    AudioPlay play = 5;
+    AudioRecord record = 6;
+    Bluetooth bluetooth = 7;
+    Lend lend = 8;
+    WriteFile write_file = 9;
+    SecurityKey security_key = 10;
+  }
+}
+
+// Redirect asks for a device: the stream then carries the usbredir protocol
+// between that device and the QEMU of an environment, which osixia-atoll-agent
+// relays without reading it.
+message Redirect {
+  string bus_id = 1;
+}
+
+// ListFiles asks for the files of the storage devices of the VM whose name
+// ends with one of extensions, in lower case, and whose size is at most
+// max_size. The VM answers with a FileList, then ends the stream.
+message ListFiles {
+  repeated string extensions = 1;
+  uint64 max_size = 2;
+}
+
+// FileList lists files as their storage device names them: the names can
+// lie, and only osixia-atoll-agent decides what a content is.
+message FileList {
+  repeated File files = 1;
+  // The storage devices none of whose partitions could be mounted, by bus
+  // identifier: their file system is not one the VM reads.
+  repeated string unreadable = 2;
+  // Always true: a frame is never empty, even without file.
+  bool done = 3;
+}
+
+// File is a file of a storage device: its device, its path from the root of
+// the file system, the partition first, such as "sda1/logos/logo.png", and
+// its size.
+message File {
+  string bus_id = 1;
+  string path = 2;
+  uint64 size = 3;
+}
+
+// ReadFile asks for the content of a file of FileList, at most max_size
+// bytes. The VM answers with a FileContent, then ends the stream.
+message ReadFile {
+  string bus_id = 1;
+  string path = 2;
+  uint64 max_size = 3;
+  // A part of the file instead, of at most length bytes from offset, short at
+  // its end: max_size then does not apply. The VM keeps the file open a few
+  // seconds for the next part.
+  uint64 offset = 4;
+  uint32 length = 5;
+}
+
+// FileContent is the content of a file; error tells why it could not be
+// read.
+message FileContent {
+  bytes data = 1;
+  string error = 2;
+}
+
+// WriteFile writes data in a new file of the first partition of the storage
+// device bus_id that the VM can write, never over another, osixia-atoll-agent
+// choosing the names and the content. A file may come in parts: the first,
+// at offset 0, chooses its name, name-2 to name-9 before the extension when
+// taken, and the next ones, at the offset where it is, give that name; it
+// stays under a hidden name until its last part (last), then takes its own.
+// In dir, a folder at the root, or at the root when empty: with new_dir, a
+// new folder, dir-2 to dir-9 when taken; otherwise one made before. The VM
+// answers with a FileWritten, then ends the stream.
+message WriteFile {
+  string bus_id = 1;
+  string name = 2;
+  bytes data = 3;
+  string dir = 4;
+  bool new_dir = 5;
+  uint64 offset = 6;
+  bool last = 7;
+}
+
+// FileWritten is the path of the file written, as File.path, its partition
+// first, then its folder, if any, and its name; error tells why it could not
+// be.
+message FileWritten {
+  string path = 1;
+  string error = 2;
+}
+
+// Input asks for the input of the keyboards and mice of the VM: the VM
+// announces each of its input devices, then sends their events, as
+// InputMessage frames, until the stream ends. osixia-atoll-agent sends back InputLeds frames. A new Input stream replaces
+// the former.
+message Input {}
+
+// InputMessage is sent by the VM on an Input stream.
+message InputMessage {
+  oneof body {
+    InputDevice device = 1;
+    InputRemoved removed = 2;
+    InputEvents events = 3;
+  }
+}
+
+// InputKind is what an input device of the VM says it is.
+enum InputKind {
+  INPUT_KIND_UNSPECIFIED = 0;
+  INPUT_KIND_KEYBOARD = 1;
+  INPUT_KIND_MOUSE = 2;
+  INPUT_KIND_TOUCH = 3;
+}
+
+// InputDevice announces an input device of the VM, by an identifier of the
+// VM, and the USB device it belongs to.
+message InputDevice {
+  uint32 id = 1;
+  string bus_id = 2;
+  InputKind kind = 3;
+  // The absolute axes of a touch screen, as the device declares them.
+  repeated AbsAxis axes = 4;
+}
+
+// AbsAxis is an absolute axis of a touch screen and its range.
+message AbsAxis {
+  uint32 code = 1;
+  sint32 min = 2;
+  sint32 max = 3;
+  sint32 resolution = 4;
+}
+
+// InputRemoved tells that an input device left.
+message InputRemoved {
+  uint32 id = 1;
+}
+
+// InputEvents are events of an input device, as the kernel of the VM reads
+// them, up to a synchronisation; osixia-atoll-agent checks each of them against the
+// kind of the device.
+message InputEvents {
+  uint32 id = 1;
+  repeated InputEvent events = 2;
+}
+
+message InputEvent {
+  uint32 type = 1;
+  uint32 code = 2;
+  sint32 value = 3;
+}
+
+// InputLeds is sent by osixia-atoll-agent on an Input stream: the lights the session
+// sets on an accepted keyboard, bit 0 Num Lock, bit 1 Caps Lock, bit 2
+// Scroll Lock. A keyboard that waits, or was refused, never gets them: a
+// program of the session could tell it the code with them.
+message InputLeds {
+  uint32 id = 1;
+  uint32 leds = 2;
+}
+
+// AudioPlay asks to play on the sound card of the device bus_id the raw
+// sound osixia-atoll-agent then sends on the stream: 48 kHz, signed 16 bits little
+// endian, two channels (usbvm.Audio*).
+message AudioPlay {
+  string bus_id = 1;
+}
+
+// AudioRecord asks for the raw sound of the microphone of the device bus_id,
+// which the VM then sends on the stream: 48 kHz, signed 16 bits little
+// endian, one channel.
+message AudioRecord {
+  string bus_id = 1;
+}
+
+// Bluetooth asks for the Bluetooth adapter of the device bus_id: the VM
+// loads its firmware, then holds it whole for osixia-atoll-agent, whose Bluetooth
+// drives it (ARCHITECTURE.md 10.4, 11.6.1). The VM answers with a
+// BluetoothStarted frame once it holds the adapter; the stream then carries
+// the HCI packets of the adapter as a serial line does (H4: a type byte,
+// then the packet), which osixia-atoll-agent checks one by one (usbvm.ReadH4).
+message Bluetooth {
+  string bus_id = 1;
+}
+
+// BluetoothStarted tells that the adapter is held: always true, a frame is
+// never empty.
+message BluetoothStarted {
+  bool started = 1;
+}
+
+// Lend asks for a device to lend to the computer itself over USB/IP, for a
+// device the computer must drive, such as a DisplayLink dock
+// (ARCHITECTURE.md 11.6.1, « Prêt d’un appareil à l’ordinateur »). The VM answers with a Lent frame, then gives the stream to
+// its kernel (usbip-host), which carries the USB/IP protocol between the
+// device and the vhci_hcd of the computer until either side ends it, or the
+// device leaves. While it is lent, no Redirect stream takes the device.
+message Lend {
+  string bus_id = 1;
+}
+
+// Lent is what vhci_hcd of the computer needs to attach the device; error
+// tells why it is not lent, and the stream then ends.
+message Lent {
+  uint32 bus_num = 1;
+  uint32 dev_num = 2;
+  // Speed of the device, as enum usb_device_speed of the kernel.
+  uint32 speed = 3;
+  string error = 4;
+}
+
+// SecurityKey asks for the FIDO function of the security key bus_id, to
+// open a vault (ARCHITECTURE.md 6.0.1): the VM answers SecurityKeyOpened,
+// then the stream carries HidReport frames both ways, the reports of that
+// function alone, until either side ends it. Its other functions (a
+// keyboard that types codes) stay in the VM; the device serves no
+// environment meanwhile.
+message SecurityKey {
+  string bus_id = 1;
+}
+
+// SecurityKeyOpened tells whether the FIDO function is open; error, why
+// not, and the stream then ends.
+message SecurityKeyOpened {
+  string error = 1;
+}
+
+// HidReport is a report of the FIDO function: from the VM, one the key
+// sent, 64 bytes; from osixia-atoll-agent, one to send, its report number first
+// (0), 65 bytes.
+message HidReport {
+  bytes data = 1;
+}

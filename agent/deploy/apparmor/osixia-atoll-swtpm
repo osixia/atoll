@@ -1,0 +1,26 @@
+# Installed as /etc/apparmor.d/osixia-atoll-swtpm by the package
+# osixia-atoll-agent: the profile osixia-atoll-agent gives swtpm when it starts
+# the TPM of an islet (managed_tpm.go, AppArmorProfile= of its unit,
+# ARCHITECTURE.md 11.1), in place of the swtpm profile of the distribution,
+# whose only addition point is the local file of the administrator. Named
+# only, attached to no program: nothing else runs under it. swtpm runs
+# under the identity of the islet; it serves the socket QEMU joins and
+# keeps the state of the TPM in the vault, nothing else.
+
+#include <tunables/global>
+
+profile osixia-atoll-swtpm {
+  #include <abstractions/base>
+  #include <abstractions/openssl>
+
+  /usr/bin/swtpm rm,
+  owner /etc/nsswitch.conf r,
+
+  # QEMU of the islet, confined by libvirt, joins the socket.
+  unix (send, receive) type=stream addr=none peer=(label=libvirt-*),
+  owner /run/osixia-atoll/managed-islets/islet-[0-9]*/tpm/ctrl.sock rw,
+
+  # The state of the TPM, beside the disk of the islet, locked while it runs.
+  owner /run/osixia-atoll/islet-storage/[a-z0-9]*/islet-[0-9]*/tpm/ rw,
+  owner /run/osixia-atoll/islet-storage/[a-z0-9]*/islet-[0-9]*/tpm/* rwk,
+}

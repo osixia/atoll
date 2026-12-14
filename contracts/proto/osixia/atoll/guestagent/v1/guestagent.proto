@@ -1,0 +1,139 @@
+// Contract between the guest agent and the host guest gateway.
+//
+// Messages travel over virtio-serial as length-prefixed frames (see the frame
+// package). The guest is untrusted: the gateway rejects unknown fields and
+// unknown enum values, and never relays a guest message as a privileged call.
+//
+// The guest agent shows no icon and receives no host state: the Osixia Atoll bar of the
+// host shows them (ARCHITECTURE.md 10.7). The channel carries the handshake and
+// the number of screens wanted, the offers to send files to another islet
+// (ARCHITECTURE.md 11.7), and later the session lock and the guest agent updates.
+syntax = "proto3";
+
+package osixia.atoll.guestagent.v1;
+import "osixia/atoll/update/v1/update.proto";
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/guestagent/v1;guestagentv1";
+
+// GuestMessage is sent by the guest agent to the host.
+message GuestMessage {
+  reserved 2;
+  reserved "open_section";
+  oneof message {
+    Hello hello = 1;
+    SendOffer send_offer = 3;
+    osixia.atoll.update.v1.Capability update = 4;
+  }
+}
+
+// HostMessage is sent by the host to the guest agent.
+message HostMessage {
+  reserved 2;
+  reserved "state";
+  oneof message {
+    Welcome welcome = 1;
+    Screens screens = 3;
+    SendClosed send_closed = 4;
+    FilesOpen files_open = 5;
+    Sharing sharing = 6;
+    Regional regional = 7;
+    Clock clock = 8;
+  }
+}
+
+// Hello opens a session; it must be the first guest message.
+message Hello {
+  uint32 protocol_version = 1;
+  osixia.atoll.update.v1.Capability update = 2;
+}
+
+// Welcome acknowledges Hello with the negotiated protocol version.
+message Welcome {
+  uint32 protocol_version = 1;
+}
+
+// Screens gives the number of screens the host shows of this guest, since
+// protocol version 4. A guest whose system does not turn on its new screens by
+// itself turns them on. Sent after Welcome and at each change.
+message Screens {
+  uint32 count = 1;
+}
+
+// SendOffer asks the host to send files or folders the person chose in this
+// guest to another islet, since protocol version 5. The guest neither names
+// nor learns the destination: the bar of the host asks for it. The contents
+// travel later, only if accepted, on the files port of this guest
+// (osixia.atoll.files.v1). Every value is checked by the files package of the
+// contracts module; a new offer while one is open is ignored.
+message SendOffer {
+  // offer_id identifies the offer in SendClosed and in the files Start; any
+  // value but zero, chosen by the guest.
+  uint32 offer_id = 1;
+  // name is the name of the first chosen item, shown in the bar.
+  string name = 2;
+  // item_count is the number of chosen items: entries with a one-element path.
+  uint32 item_count = 3;
+  // file_count and folder_count count every entry, nested ones included.
+  uint32 file_count = 4;
+  uint32 folder_count = 5;
+  // total_size is the sum of the sizes of the files, in bytes.
+  uint64 total_size = 6;
+  // skipped counts what the guest leaves out: links, shortcuts, special
+  // files, unreadable entries. The bar tells it.
+  uint32 skipped = 7;
+}
+
+// FilesOpen tells the guest that the host opened its files port for a send,
+// since protocol version 5: the guest opens it, and closes it at the end of
+// the send. Nothing listens to the files port the rest of the time, without
+// any polling: a virtio-serial port without host ends at once on Linux.
+message FilesOpen {}
+
+// SendClosed ends an offer, since protocol version 5. The guest forgets the
+// chosen items; it is not told why an offer was not sent.
+message SendClosed {
+  uint32 offer_id = 1;
+  Outcome outcome = 2;
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // OUTCOME_SENT: every entry arrived in the destination.
+    OUTCOME_SENT = 1;
+    // OUTCOME_NOT_SENT: refused, canceled, not allowed or failed.
+    OUTCOME_NOT_SENT = 2;
+  }
+}
+
+// Sharing controls only the visibility of send actions, since version 7.
+// It grants no transfer permission and exposes no destination identifiers.
+message Sharing {
+  bool available = 1;
+}
+
+// Regional gives the keyboard and the time zone of this computer, since
+// protocol version 8: the guest applies the keyboard to the session of the
+// person, so that the keys typed on the computer give the same characters
+// in the islet, and the time zone to its clock, by its system part. Sent after Welcome
+// and at each change. The values come from the host, bounded by the
+// regional package of the contracts module, and checked again by the guest;
+// an empty layout leaves the guest as it is.
+message Regional {
+  // keyboard_layout is an XKB layout, fr or us; keyboard_variant one of its
+  // variants, bepo or intl, or empty.
+  string keyboard_layout = 1;
+  string keyboard_variant = 2;
+  // time_zone is an IANA name, Europe/Paris, or empty: the guest keeps its
+  // own.
+  string time_zone = 3;
+}
+
+// Clock gives the time of this computer, since protocol version 8: at the
+// connection, and when the islet resumes after a pause, its own clock having
+// stopped with it. The guest sets its clock to it by its system part, within
+// bounds (regional package of the contracts module), its own time
+// synchronization turned off: the time of the islets comes from the computer.
+message Clock {
+  // unix_millis is the time of the computer at sending, in milliseconds
+  // since 1970, UTC.
+  int64 unix_millis = 1;
+}

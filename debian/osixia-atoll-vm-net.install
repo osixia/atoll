@@ -1,0 +1,4 @@
+bin/netvm/vmlinuz usr/lib/osixia-atoll/vm/netvm/
+bin/netvm/initramfs.cpio usr/lib/osixia-atoll/vm/netvm/
+bin/netvm/SHA256SUMS usr/lib/osixia-atoll/vm/netvm/
+bin/netvm/VERSIONS usr/lib/osixia-atoll/vm/netvm/

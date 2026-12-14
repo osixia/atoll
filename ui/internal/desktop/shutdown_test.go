@@ -1,0 +1,147 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/osixia/atoll/ui/internal/environments"
+	"github.com/osixia/atoll/ui/internal/station"
+)
+
+// stopProbe is a guest that does not follow a close (stuck), or that waits
+// for release before closing.
+type stopProbe struct {
+	environments.Simulated
+	stuck   string
+	release chan struct{}
+}
+
+func (p *stopProbe) Stop(ctx context.Context, id string) error {
+	if id == p.stuck {
+		return fmt.Errorf("%s ne s’est pas fermé : %w.", id, environments.ErrNotClosed)
+	}
+	if p.release != nil {
+		<-p.release
+	}
+	return p.Simulated.Stop(ctx, id)
+}
+
+// stationProbe counts the shutdowns of the computer.
+type stationProbe struct {
+	station.Host
+	shutdowns int
+}
+
+func (s *stationProbe) Shutdown(restart bool) error {
+	s.shutdowns++
+	return nil
+}
+
+func shutdownApp(t *testing.T, engine environments.Engine, open ...string) (*App, *stationProbe) {
+	t.Helper()
+	computer := &stationProbe{}
+	app := &App{ctx: context.Background(), Environments: &environments.Manager{Engine: engine}, Station: computer}
+	for _, id := range open {
+		if err := app.Environments.Prepare(context.Background(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return app, computer
+}
+
+func state(app *App, id string) environments.Status {
+	for _, s := range app.Environments.Statuses() {
+		if s.ID == id {
+			return s
+		}
+	}
+	return environments.Status{}
+}
+
+func TestLogoutClosesEnvironmentsWithoutTurningOff(t *testing.T) {
+	app, computer := shutdownApp(t, &stopProbe{}, "debian")
+	ended := false
+	app.exit = func() { ended = true }
+	if err := NewAPI(app).Logout(false); err != nil {
+		t.Fatal(err)
+	}
+	if state(app, "debian").State != environments.StateOff {
+		t.Fatal("environment still open at the logout")
+	}
+	if computer.shutdowns != 0 {
+		t.Fatalf("%d shutdowns", computer.shutdowns)
+	}
+	if !ended {
+		t.Fatal("the interface goes on")
+	}
+}
+
+func TestShutdownClosesEnvironmentsFirst(t *testing.T) {
+	app, computer := shutdownApp(t, &stopProbe{}, "debian", "ubuntu")
+	if err := NewAPI(app).Shutdown(false, false); err != nil {
+		t.Fatal(err)
+	}
+	if state(app, "debian").State != environments.StateOff || state(app, "ubuntu").State != environments.StateOff {
+		t.Fatal("environments still open at the shutdown")
+	}
+	if computer.shutdowns != 1 {
+		t.Fatalf("%d shutdowns", computer.shutdowns)
+	}
+}
+
+func TestShutdownHeldBackUntilForced(t *testing.T) {
+	app, computer := shutdownApp(t, &stopProbe{stuck: "ubuntu"}, "debian", "ubuntu")
+	api := NewAPI(app)
+	// The state says it, not the error: the screen asks to force by it.
+	err := api.Shutdown(false, false)
+	if err != nil || computer.shutdowns != 0 {
+		t.Fatalf("shutdown with an environment that did not close: %v, %d shutdowns", err, computer.shutdowns)
+	}
+	if !state(app, "ubuntu").Stuck || state(app, "debian").State != environments.StateOff {
+		t.Fatal("the environment that did not close is not said")
+	}
+	if l := app.leavingNow(); l == nil || !l.Stuck || l.How != "off" {
+		t.Fatalf("the screen of the shutdown does not ask to force: %+v", l)
+	}
+	if err := api.Shutdown(false, true); err != nil {
+		t.Fatal(err)
+	}
+	if state(app, "ubuntu").State != environments.StateOff || computer.shutdowns != 1 {
+		t.Fatal("forcing did not stop the environment and the computer")
+	}
+}
+
+func TestCancelledShutdownKeepsComputerOn(t *testing.T) {
+	engine := &stopProbe{release: make(chan struct{})}
+	app, computer := shutdownApp(t, engine, "debian")
+	api := NewAPI(app)
+	done := make(chan error)
+	go func() { done <- api.Shutdown(false, false) }()
+	for state(app, "debian").Operation != environments.OperationClosing {
+	}
+	api.CancelShutdown()
+	close(engine.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if l := app.leavingNow(); l != nil {
+		t.Fatalf("the screen of the shutdown stays after a cancel: %+v", l)
+	}
+	// The close stops waiting: the islet is no longer said closing.
+	if computer.shutdowns != 0 || state(app, "debian").Operation != "" {
+		t.Fatal("a cancelled shutdown turned the computer off, or still waits")
+	}
+}
+
+func TestStuckOnlyKeepsOtherErrors(t *testing.T) {
+	notClosed := fmt.Errorf("Ubuntu ne s’est pas fermé : %w.", environments.ErrNotClosed)
+	other := errors.New("L’affichage ne fonctionne pas.")
+	if stuckOnly(notClosed) != nil || stuckOnly(errors.Join(notClosed, notClosed)) != nil {
+		t.Fatal("environments that did not close are given as an error")
+	}
+	if err := errors.Join(notClosed, other); stuckOnly(err) != err || stuckOnly(other) != other {
+		t.Fatal("another failure is lost")
+	}
+}

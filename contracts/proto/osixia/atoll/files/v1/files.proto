@@ -1,0 +1,138 @@
+// Contract of the files port of a guest: the contents of a send between
+// islets (ARCHITECTURE.md 11.7).
+//
+// The offer itself travels on the guest agent channel (osixia.atoll.guestagent.v1
+// SendOffer). The host opens the files port only for a send the person
+// accepted in the bar and closes it at the end, so that nothing listens to it
+// the rest of the time. Messages are length-prefixed frames (frame package),
+// decoded strictly; the files package of the contracts module checks names,
+// paths, order and totals, both in the relay of the host and in the receiving
+// guest.
+//
+// Source guest:      Hello  →  ← Welcome, Start  →  Entry, Data…, Done (or Cancel)
+// Destination guest: Hello  →  ← Welcome, Incoming  →  Ready (or Refuse)
+//                    ← Entry, Data…, Done (or Cancel)  →  Result
+syntax = "proto3";
+
+package osixia.atoll.files.v1;
+import "osixia/atoll/update/v1/update.proto";
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/files/v1;filesv1";
+
+// GuestMessage is sent by a guest on its files port.
+message GuestMessage {
+  oneof message {
+    Hello hello = 1;
+    // As source.
+    Entry entry = 2;
+    Data data = 3;
+    Done done = 4;
+    Cancel cancel = 5;
+    // As destination.
+    Ready ready = 6;
+    Refuse refuse = 7;
+    Result result = 8;
+    osixia.atoll.update.v1.Reply update = 9;
+  }
+}
+
+// HostMessage is sent by the host on the files port of a guest.
+message HostMessage {
+  oneof message {
+    Welcome welcome = 1;
+    // To the source.
+    Start start = 2;
+    // To the destination.
+    Incoming incoming = 3;
+    Entry entry = 4;
+    Data data = 5;
+    Done done = 6;
+    Cancel cancel = 7;
+    // Explicit user request, never an executable or shell command.
+    OpenURL open_url = 8;
+    osixia.atoll.update.v1.Request update = 9;
+  }
+}
+
+// Optional operation on the existing port. Older guests reject it closed.
+message OpenURL { bytes url = 1; }
+
+// Hello opens the port; it must be the first guest message.
+message Hello {
+  uint32 protocol_version = 1;
+}
+
+// Welcome acknowledges Hello with the negotiated protocol version.
+message Welcome {
+  uint32 protocol_version = 1;
+}
+
+// Start asks the source to send the entries of an accepted offer.
+message Start {
+  uint32 offer_id = 1;
+}
+
+// Incoming announces a send to the destination, with totals that the stream
+// must match exactly.
+message Incoming {
+  // source_name is the name of the source islet, given by the host, never by
+  // the source: the destination stores the send under it.
+  string source_name = 1;
+  uint32 item_count = 2;
+  uint32 file_count = 3;
+  uint32 folder_count = 4;
+  uint64 total_size = 5;
+}
+
+// Ready: the destination has the room and receives.
+message Ready {}
+
+// Refuse: the destination does not receive this send.
+message Refuse {
+  Reason reason = 1;
+
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_NO_SPACE = 1;
+    REASON_BUSY = 2;
+    REASON_FAILED = 3;
+  }
+}
+
+// Entry starts a folder or a file. Its parent folder came before it; a file
+// is followed by Data messages whose chunks add up to its size exactly.
+message Entry {
+  // path lists the names from the chosen item down to this entry, one name
+  // per element: never a separator inside a name.
+  repeated string path = 1;
+  Kind kind = 2;
+  // size is zero for a folder.
+  uint64 size = 3;
+
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_FOLDER = 1;
+    KIND_FILE = 2;
+  }
+}
+
+// Data carries a chunk of the current file, never empty.
+message Data {
+  bytes chunk = 1;
+}
+
+// Done ends the stream once every announced entry was sent.
+message Done {}
+
+// Cancel ends the stream without completing it: the destination removes what
+// it wrote.
+message Cancel {}
+
+// Result is the last message of the destination.
+message Result {
+  // complete: every entry was written and renamed in place.
+  bool complete = 1;
+  // renamed counts the entries stored under another name because the name
+  // was taken.
+  uint32 renamed = 2;
+}

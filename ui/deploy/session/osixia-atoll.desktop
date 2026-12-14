@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Osixia Atoll
+Comment=Vos îlots, sans bureau autour
+Exec=/usr/libexec/osixia-atoll/osixia-atoll-session
+TryExec=/usr/libexec/osixia-atoll/osixia-atoll-session
+Type=Application
+DesktopNames=labwc

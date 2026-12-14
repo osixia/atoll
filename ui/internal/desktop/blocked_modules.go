@@ -1,0 +1,95 @@
+package desktop
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// BlockedModules are the kernel modules forbidden on this computer
+// (ARCHITECTURE.md 10, « Modules Linux »), on our ISO only, where
+// osixia-atoll-agent writes them for modprobe; and, read when the page asks, those
+// still loaded until the computer restarts and those part of the kernel,
+// which no rule blocks.
+type BlockedModules struct {
+	Names  []string `json:"names"`
+	Loaded []string `json:"loaded"`
+	Inside []string `json:"inside"`
+}
+
+func (a *App) blockedModules() *[]string {
+	if !a.personsAddable() {
+		return nil
+	}
+	names := slices.Clone(a.computer().BlockedModules)
+	if names == nil {
+		names = []string{}
+	}
+	return &names
+}
+
+// BlockedModulesState reads which forbidden modules still escape their
+// rule; only what the page shows, the rules being osixia-atoll-agent's.
+func (p *API) BlockedModulesState() BlockedModules {
+	state := BlockedModules{Names: []string{}, Loaded: []string{}, Inside: []string{}}
+	names := p.app.blockedModules()
+	if names == nil {
+		return state
+	}
+	state.Names = *names
+	loaded := policy.LoadedModules(readBounded("/proc/modules"))
+	release := strings.TrimSpace(string(readBounded("/proc/sys/kernel/osrelease")))
+	inside := policy.BuiltinModules(readBounded(filepath.Join("/lib/modules", release, "modules.builtin")))
+	for _, name := range state.Names {
+		switch key := policy.ModuleKey(name); {
+		case inside[key]:
+			state.Inside = append(state.Inside, name)
+		case loaded[key]:
+			state.Loaded = append(state.Loaded, name)
+		}
+	}
+	return state
+}
+
+var errModuleName = errors.New("Un nom de module ne contient que des minuscules sans accent, des chiffres, « - » et « _ », 64 au plus.")
+
+// readBounded reads at most 4 MiB of path, nothing when it fails.
+func readBounded(path string) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 4<<20))
+	return b
+}
+
+// AddBlockedModule, in the administrator mode, forbids a module; the
+// kernel taking a dash for an underscore, the name is kept with
+// underscores. osixia-atoll-agent checks the list again.
+func (p *API) AddBlockedModule(name string) error {
+	name = policy.ModuleKey(strings.ToLower(strings.TrimSpace(name)))
+	if !policy.ValidModuleName(name) {
+		return errModuleName
+	}
+	return p.app.editComputer(func(c *policy.Computer) error {
+		if slices.ContainsFunc(c.BlockedModules, func(n string) bool { return policy.ModuleKey(n) == name }) {
+			return nil
+		}
+		c.BlockedModules = append(c.BlockedModules, name)
+		return nil
+	})
+}
+
+// RemoveBlockedModule, in the administrator mode, lets a module load again.
+func (p *API) RemoveBlockedModule(name string) error {
+	return p.app.editComputer(func(c *policy.Computer) error {
+		c.BlockedModules = slices.DeleteFunc(c.BlockedModules, func(n string) bool { return n == name })
+		return nil
+	})
+}

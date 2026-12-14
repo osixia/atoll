@@ -1,0 +1,52 @@
+// Contract between osixia-atoll-agent and the file relay it starts for one send
+// between islets, internal to osixia-atoll-agent (ARCHITECTURE.md 11.7).
+//
+// The relay writes length-prefixed frames on a pipe osixia-atoll-agent gives it. The
+// relay passes bytes of two untrusted guests and may be compromised by them:
+// osixia-atoll-agent decodes strictly and bounds every value, and a report changes
+// nothing but what the bar shows.
+syntax = "proto3";
+
+package osixia.atoll.filerelay.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/filerelayproto/v1;filerelayv1";
+
+// Report is sent by the relay to osixia-atoll-agent.
+message Report {
+  oneof body {
+    Progress progress = 1;
+    Result result = 2;
+  }
+}
+
+// Progress tells what the destination received so far, at most a few times a
+// second.
+message Progress {
+  uint32 entries = 1;
+  uint64 bytes = 2;
+}
+
+// Result is the last report of the relay.
+message Result {
+  Outcome outcome = 1;
+  // renamed counts the entries the destination stored under another name.
+  uint32 renamed = 2;
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // OUTCOME_SENT: every entry is in place in the destination.
+    OUTCOME_SENT = 1;
+    // OUTCOME_NO_SPACE: the destination has not the room.
+    OUTCOME_NO_SPACE = 2;
+    // OUTCOME_DESTINATION_BUSY: the destination receives another send.
+    OUTCOME_DESTINATION_BUSY = 3;
+    // OUTCOME_SOURCE_CANCELED: the source stopped, such as for a file
+    // changed since the offer.
+    OUTCOME_SOURCE_CANCELED = 4;
+    // OUTCOME_SOURCE_FAILED: the source did not answer or broke the contract.
+    OUTCOME_SOURCE_FAILED = 5;
+    // OUTCOME_DESTINATION_FAILED: the destination did not answer, refused or
+    // could not write.
+    OUTCOME_DESTINATION_FAILED = 6;
+  }
+}

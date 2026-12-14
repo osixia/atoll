@@ -1,0 +1,66 @@
+syntax = "proto3";
+package osixia.atoll.update.v1;
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1;updatev1";
+
+// Signed byte-for-byte, with a product-specific domain prefix.
+message Manifest {
+  string product = 1;
+  string system = 2;
+  string architecture = 3;
+  uint64 sequence = 4;
+  string version = 5;
+  uint64 size = 6;
+  bytes sha256 = 7;
+  uint32 updater_protocol = 8;
+}
+message Header { bytes manifest = 1; bytes signature = 2; }
+message Request {
+  oneof body {
+    Header header = 1;
+    bytes chunk = 2;
+    bool done = 3;
+    bytes healthy = 4;
+    bool rollback = 5;
+    bool recover = 6;
+    // time_zone asks the system part of the guest service to set the time
+    // zone of the islet, an IANA name it checks (regional package of the
+    // contracts module) and finds under /usr/share/zoneinfo; nothing else.
+    string time_zone = 7;
+    // time_unix_millis asks it to set the clock of the islet to the time of
+    // the computer, within bounds it checks; nothing else.
+    int64 time_unix_millis = 8;
+  }
+}
+message Reply {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_READY = 1;
+    STATUS_INSTALLED = 2;
+    STATUS_UNCHANGED = 3;
+    STATUS_BUSY = 4;
+    STATUS_REFUSED = 5;
+    STATUS_FAILED = 6;
+  }
+  Status status = 1;
+}
+// An untrusted capability announcement, never an integrity proof.
+message Capability {
+  string system = 1;
+  string architecture = 2;
+  uint64 sequence = 3;
+  bytes sha256 = 4;
+  uint32 updater_protocol = 5;
+  bool previous_update_failed = 6;
+  bool health_pending = 7;
+}
+// Protected guest journal, including the high-water mark across recovery.
+message State {
+  Header current = 1;
+  Header previous = 2;
+  Header pending = 3;
+  uint64 highest_sequence = 4;
+  bytes highest_sha256 = 5;
+  bool awaiting_health = 6;
+  int64 health_deadline_unix = 7;
+  bytes rejected_sha256 = 8;
+}

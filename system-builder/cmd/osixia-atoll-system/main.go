@@ -1,0 +1,201 @@
+// Command osixia-atoll-system assembles the immutable system of Osixia
+// Atoll's ISO (ARCHITECTURE.md 13.3): Debian forky and Atoll's packages,
+// committed into OSTree and signed with the system key, its delta from the
+// previous version, and the two UKIs that boot it from a stable slot. The
+// CI only calls it; an organization uses it to assemble its own system
+// with its key. It never runs on the computers it builds for.
+//
+//	osixia-atoll-system keygen -out DIR [-owner NAME]
+//	osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-deb FILE]...
+//	osixia-atoll-system disk -work DIR -version V -out FILE
+//
+// The work directory must be reachable by the root of a user namespace
+// (outside a private home directory, for example under /var/tmp) when the
+// command does not run as root.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/osixia/atoll/system-builder/internal/system"
+)
+
+func main() {
+	log.SetFlags(0)
+	log.SetPrefix("osixia-atoll-system: ")
+	if system.IsPostCopyInit() {
+		os.Exit(system.PostCopyInit())
+	}
+	if len(os.Args) == 2 && os.Args[1] == system.GuestCommand {
+		os.Exit(system.GuestMain())
+	}
+	if len(os.Args) > 1 && os.Args[1] == system.ChrootHelper {
+		os.Exit(system.ChrootMain(os.Args[2:]))
+	}
+	if len(os.Args) < 2 {
+		usage()
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch os.Args[1] {
+	case "keygen":
+		err = keygen(os.Args[2:])
+	case "build":
+		err = build(ctx, os.Args[2:])
+	case "disk":
+		err = disk(ctx, os.Args[2:])
+	default:
+		usage()
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `usage:
+  osixia-atoll-system keygen -out DIR [-owner NAME]
+  osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-deb FILE]... [-package NAME]... [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
+  osixia-atoll-system disk -work DIR -version V -out FILE [-size 6G]`)
+	os.Exit(2)
+}
+
+type list []string
+
+func (l *list) String() string     { return strings.Join(*l, ",") }
+func (l *list) Set(v string) error { *l = append(*l, v); return nil }
+
+func keygen(args []string) error {
+	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
+	out := fs.String("out", "", "directory for system.key (secret), system.pub and the Secure Boot keys in "+system.SecureBootDir)
+	owner := fs.String("owner", "Osixia Atoll development", "name in the Secure Boot certificates")
+	fs.Parse(args)
+	if *out == "" {
+		usage()
+	}
+	secret, public, err := system.NewKey()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(*out, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(*out, "system.key"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(f, secret); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(*out, "system.pub"), []byte(public+"\n"), 0o644); err != nil {
+		return err
+	}
+	return system.NewSecureBootKeys(filepath.Join(*out, system.SecureBootDir), *owner)
+}
+
+func workdir(dir string) (system.Work, *system.Runner, error) {
+	if dir == "" {
+		return system.Work{}, nil, errors.New("-work is required")
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return system.Work{}, nil, err
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return system.Work{}, nil, err
+	}
+	r, err := system.NewRunner(abs, os.Stderr)
+	return system.Work{Dir: abs}, r, err
+}
+
+func build(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("build", flag.ExitOnError)
+	var o system.BuildOptions
+	var debs, packages list
+	work := fs.String("work", "", "work directory")
+	fs.StringVar(&o.Key, "key", "", "system key (keygen)")
+	fs.StringVar(&o.SecureBoot, "secureboot", "", "Secure Boot keys PK, KEK and db (keygen; default: "+system.SecureBootDir+" beside -key)")
+	fs.StringVar(&o.Version, "version", "", "version of the system")
+	fs.Var(&debs, "deb", "Atoll package to install (repeatable)")
+	fs.Var(&packages, "package", "Debian package to add (repeatable)")
+	fs.StringVar(&o.Mirror, "mirror", system.DefaultMirror, "Debian mirror")
+	fs.StringVar(&o.Keyring, "keyring", "", "Debian's archive keyring, to start the build tree on a computer whose keyring is not recent enough")
+	fs.StringVar(&o.KernelArgs, "kernel-args", "", "added to the UKIs' command line, for tests (-development only)")
+	fs.BoolVar(&o.Development, "development", false, "a development version, never published: keeps the consoles and takes -kernel-args")
+	fs.BoolVar(&o.Refresh, "refresh", false, "rebuild the build tree and ostree")
+	fs.BoolVar(&o.ISO, "iso", false, "also make the version's ISO")
+	var v system.VMOptions
+	vm := fs.Bool("vm", false, "build as root in a forky virtual machine (the CI: /dev/kvm, no privileged container)")
+	fs.StringVar(&v.Image, "vm-image", system.DefaultVMImage, "Debian cloud image of the virtual machine")
+	fs.StringVar(&v.ImageSHA512, "vm-image-sha512", system.DefaultVMImageSHA512, "its SHA-512 fingerprint")
+	fs.StringVar(&v.Memory, "vm-memory", "6G", "memory of the virtual machine")
+	fs.Parse(args)
+	if o.Key == "" || o.Version == "" {
+		usage()
+	}
+	o.Debs, o.Packages = debs, packages
+	if o.SecureBoot == "" {
+		o.SecureBoot = filepath.Join(filepath.Dir(o.Key), system.SecureBootDir)
+	}
+	if *vm {
+		if *work == "" {
+			return errors.New("-work is required")
+		}
+		if err := system.BuildInVM(ctx, os.Stderr, *work, o, v); err != nil {
+			return err
+		}
+		fmt.Printf("OSTree repository: %s\nUKIs: %s\n", filepath.Join(*work, "out/repo"), filepath.Join(*work, "out/uki"))
+		if o.ISO {
+			fmt.Printf("ISO: %s\n", filepath.Join(*work, "out/iso", system.ISOName(o.Version)))
+		}
+		return nil
+	}
+	w, r, err := workdir(*work)
+	if err != nil {
+		return err
+	}
+	if err := system.Build(ctx, r, w, o); err != nil {
+		return err
+	}
+	fmt.Printf("OSTree repository: %s\nUKIs: %s\n", w.Host(system.InRepo), w.Host(system.InOut))
+	if o.ISO {
+		fmt.Printf("ISO: %s\n", w.Host(filepath.Join(system.InISO, system.ISOName(o.Version))))
+	}
+	return nil
+}
+
+func disk(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("disk", flag.ExitOnError)
+	var o system.DiskOptions
+	work := fs.String("work", "", "work directory")
+	fs.StringVar(&o.Version, "version", "", "version built")
+	fs.StringVar(&o.Output, "out", "", "raw disk image to write")
+	fs.StringVar(&o.Size, "size", "6G", "size of the system partition")
+	fs.Parse(args)
+	if o.Version == "" || o.Output == "" {
+		usage()
+	}
+	w, r, err := workdir(*work)
+	if err != nil {
+		return err
+	}
+	if err := system.Disk(ctx, r, w, o); err != nil {
+		return err
+	}
+	fmt.Println("Disk:", o.Output)
+	return nil
+}

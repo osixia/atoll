@@ -1,0 +1,4 @@
+bin/vpnvm/vmlinuz usr/lib/osixia-atoll/vm/vpnvm/
+bin/vpnvm/initramfs.cpio usr/lib/osixia-atoll/vm/vpnvm/
+bin/vpnvm/SHA256SUMS usr/lib/osixia-atoll/vm/vpnvm/
+bin/vpnvm/VERSIONS usr/lib/osixia-atoll/vm/vpnvm/

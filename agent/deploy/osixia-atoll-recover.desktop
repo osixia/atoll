@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Osixia Atoll : rendre le réseau et l’USB à cet ordinateur
+Comment=Quand le réseau, l’USB ou le Bluetooth manquent hors de la session Osixia Atoll
+Exec=/usr/bin/osixia-atoll recover
+Icon=network-wired
+Terminal=true
+Categories=System;
+NotShowIn=labwc;
