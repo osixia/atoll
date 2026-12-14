@@ -154,6 +154,8 @@ Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 
 
 - **Protection USB avec deux écrans sur une station d’accueil Thunderbolt** — Relever la pile native du `SIGABRT` à la bascule USB. Il se produit même sans Vulkan sur la station, avec relance automatique de l’interface et retour des trois écrans. Les écrans virtuels ne le reproduisent pas. Vérifier le retour du pilote du contrôleur, des ports PCIe et des écrans après expiration de l’essai.
 
+- **Construction des îlots de développement** — Diagnostiquer la résolution DNS dans la construction Debian quand le poste garde ses cartes réseau. Vérifier le transfert sur le poste depuis la sortie du pare-feu, puis la publication par `make dev-islets`.
+
 - **Retrait d’un îlot incompatible** (ARCHITECTURE.md 11.2.4) — Vérifier le retrait après confirmation, le refus si l’arrêt reste incertain et la présence de l’îlot dans la liste après un refus de l’agent.
 
 - **Séparation des archipels par `osixia-atoll-agent`** (ARCHITECTURE.md 10.2) : deux archipels séparés, l’un en veille, l’autre s’ouvre ; puis, l’un en marche, demander l’ouverture de l’autre directement à `osixia-atoll-agent` (sans `Isolate`) : refus « Un îlot d’un autre archipel est encore ouvert… ». Après un redémarrage de `osixia-atoll-agent`, vérifier le refus tant que l’îlot en veille n’est pas fermé, et ce que l’interface en montre.

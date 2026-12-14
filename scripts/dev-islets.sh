@@ -59,7 +59,7 @@ work="${XDG_CACHE_HOME:-$HOME/.cache}/osixia-atoll-dev-islets"
 # fetches only through the browser of Atoll. It checks the image against the
 # fingerprint of the recipe all the same, and removes one that does not match.
 images="${XDG_DATA_HOME:-$HOME/.local/share}/osixia-atoll-islets/images"
-# fetch_image RECIPE SOURCE EXT: the source (from, drivers) of the recipe,
+# fetch_image RECIPE SOURCE EXT: the source (source, drivers) of the recipe,
 # under the name the tool looks for, its fingerprint and EXT (.qcow2 for the
 # cloud image of a Linux base, .iso for the two discs of Windows).
 fetch_image() {
@@ -81,10 +81,10 @@ fetch_image() {
 install -d -m 0700 "$out" "$work"
 for recipe in "$islets"/*/islet.json; do
 	if grep -Eq '"system"[[:space:]]*:[[:space:]]*"windows"' "$recipe"; then
-		fetch_image "$recipe" from .iso
+		fetch_image "$recipe" source .iso
 		fetch_image "$recipe" drivers .iso
 	else
-		fetch_image "$recipe" from .qcow2
+		fetch_image "$recipe" source .qcow2
 	fi
 done
 # The working copies of the tool, from a build cut short: each build starts
