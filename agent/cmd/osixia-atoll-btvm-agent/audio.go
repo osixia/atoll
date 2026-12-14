@@ -81,31 +81,34 @@ func play(b *blue, stream *os.File) error {
 	}
 	// plug converts the rate and the format to those of the codec the
 	// device chose.
-	// -B: aplay keeps 150 ms ahead, not its 500 ms by default.
 	cmd := exec.Command(aplay, "-v", "-t", "raw", "-f", "S16_LE", "-r", strconv.Itoa(btvm.AudioRate), "-c", strconv.Itoa(btvm.AudioChannels),
 		"-B", strconv.Itoa(aplayBuffer), "-D", "plug:'bluealsa:DEV="+address+",PROFILE=a2dp'")
-	counted := &counter{r: stream}
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	stdin, err := cmd.StdinPipe()
+	reader, writer, err := playbackPipe()
 	if err != nil {
 		return err
 	}
-	go counted.report(address)
-	go func() {
-		if dropped := feed(counted, stdin, keptChunks); dropped > 0 {
-			log.Printf("audio: %s: %d ms of sound late, dropped", address, dropped*10)
-		}
-	}()
+	cmd.Stdin = reader
 	playing.Lock()
 	if former := playing.by[address]; former != nil && former.Process != nil {
 		_ = former.Process.Kill()
 	}
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	reader.Close()
+	if err != nil {
 		playing.Unlock()
+		writer.Close()
 		return err
 	}
 	playing.by[address] = cmd
 	playing.Unlock()
+	counted := &counter{r: stream}
+	go counted.report(address)
+	go func() {
+		if dropped := feed(counted, writer, keptChunks); dropped > 0 {
+			log.Printf("audio: %s: %d ms of sound late, dropped", address, dropped*10)
+		}
+	}()
 	log.Printf("audio: playing on %s", address)
 	err = cmd.Wait()
 	counted.done.Store(true)
@@ -118,15 +121,27 @@ func play(b *blue, stream *os.File) error {
 	return err
 }
 
-// The sound goes to aplay in chunks of 10 ms, keptChunks at most waiting:
-// what comes beyond, sent while the radio of the speaker starts again
-// after a silence for instance, would stay as a delay for the whole stream,
-// over a second heard on 18 novembre 2026. The oldest is dropped instead.
+// Five 10 ms chunks accommodate a burst of 2048 frames at 48 kHz even
+// before the writer runs. Any further backlog, e.g. while the speaker
+// wakes up, would delay the whole stream once playback resumes.
 const (
 	chunkBytes  = btvm.AudioRate / 100 * btvm.AudioChannels * 2
-	keptChunks  = 15
-	aplayBuffer = 150000 // µs
+	keptChunks  = 5
+	aplayBuffer = 80000 // µs requested with aplay -B
 )
+
+// Once in the pipe, old sound can no longer be dropped by feed. Request
+// room for two chunks (rounded up to a page) before starting aplay.
+func playbackPipe() (*os.File, *os.File, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := unix.FcntlInt(r.Fd(), unix.F_SETPIPE_SZ, 2*chunkBytes); err != nil {
+		log.Printf("audio: keeping default playback pipe size: %v", err)
+	}
+	return r, w, nil
+}
 
 // feed copies src to dst, closed at the end, in chunks of chunkBytes,
 // reading src as it comes whatever dst takes: when kept chunks wait for

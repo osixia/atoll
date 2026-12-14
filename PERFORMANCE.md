@@ -201,6 +201,19 @@ L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixi
   des limites de concurrence. Ne pas ajouter de cache DNS partagé entre
   invités ou tunnels pour économiser des requêtes.
 
+## Son de la VM Bluetooth (14 décembre 2026)
+
+Essai local du relais `feed` sur le portable de développement. Un flux stéréo 48 kHz, 16 bits, arrive par blocs de 10 ms pendant 1,4 s. Un lecteur simulé consomme le son au même rythme après un éventuel retard initial. Il lit par périodes de 37,5 puis 20 ms, durées obtenues avec `aplay -D null` pour les tampons demandés de 150 puis 80 ms. La file du relais passe de 15 à 5 blocs et le tube Linux de 65 536 à 4 096 octets sur ce banc.
+
+Âge médian du premier échantillon de chaque lecture à la sortie du tube, sur les 500 dernières millisecondes du flux, médiane de trois essais. La mesure s’arrête avant l’encodage et la transmission à l’enceinte.
+
+| Démarrage du lecteur simulé | Avant | Après | Son écarté après réglage |
+| --- | ---: | ---: | ---: |
+| Immédiat | 31 ms | 11 ms | Aucun |
+| Retardé de 300 ms | 301 ms | 71 ms | 230 ms |
+
+En lecture régulière, aucun bloc perdu pour des arrivées groupées de 1 024 ou 2 048 échantillons par canal, avec le lecteur simulé puis avec `aplay -D null`. Une file de trois blocs perdait du son à 2 048. Des arrivées de 4 096 échantillons par canal peuvent encore dépasser la file de cinq blocs. Le délai audible et les coupures restent à vérifier avec une enceinte.
+
 ## Actualisations de l’interface (14 décembre 2026)
 
 Médianes de trois essais sur le portable de développement (Intel Core i5-8265U). Chaque ligne isole une opération, avec 24 réseaux Wi-Fi et 8 périphériques Bluetooth simulés. Les durées dépendent de la charge de la machine. Les octets alloués sont cumulés par opération. Ces essais ne mesurent ni la mémoire résidente ni la consommation CPU de la session entière.
