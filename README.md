@@ -61,3 +61,20 @@ refusent tant qu’une préparation de `osixia-atoll-islet` est ouverte sur Atol
 L’interface n’utilise que des composants [shadcn/ui](https://ui.shadcn.com)
 natifs, ajoutés sans modification avec `npx shadcn@4.21.1 add …` (seuls les
 imports de `cn` pointent vers `@/lib/utils`), et le thème shadcn par défaut.
+
+## Licence
+
+Osixia Atoll est un logiciel libre d’Osixia :
+
+- le code de l’ordinateur (`agent/`, `ui/`, `system-builder/`, `tools/`,
+  `scripts/`, `debian/`) et la documentation sont sous
+  [GPL v3](LICENSE) ;
+- ce qui sert à d’autres logiciels ou part dans les îlots est sous
+  [Apache 2.0](contracts/LICENSE) : `contracts/`, `guest-agent/` et
+  `ui/internal/builder/guest/` ;
+- les guides de l’ANSSI de `references/` gardent leur licence
+  ([references/README.md](references/README.md)).
+
+Le nom et le logo ne sont pas couverts par ces licences
+([TRADEMARKS.md](TRADEMARKS.md)). Une contribution demande de signer
+l’[accord de licence des contributeurs](CLA.md) ([CONTRIBUTING.md](CONTRIBUTING.md)).
