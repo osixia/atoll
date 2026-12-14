@@ -401,3 +401,29 @@ func completeTestSwitch(t *testing.T, s *islets, id string) {
 		t.Fatal(err)
 	}
 }
+
+// The searches are on the clock of osixia-atoll-agent (ARCHITECTURE.md 13.3,
+// « Quand chercher »): the interface tells how each ended, and reads when
+// the next is due.
+func TestIsletUpdatesSearched(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+	s.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(t.TempDir(), "updates.json")), session: os.Getuid(),
+		now: func() time.Time { return now }, started: now}
+	ctx := context.Background()
+	call := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
+	r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES})
+	if r.Error != "" || r.IsletUpdatePlan.GetNextSearchUnix() != now.Add(isletupdate.SearchFirst).Unix() {
+		t.Fatalf("first search: %v", r)
+	}
+	r = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES_SEARCHED})
+	if r.Error != "" || r.IsletUpdatePlan.GetNextSearchUnix() != now.Add(isletupdate.SearchRetry).Unix() {
+		t.Fatalf("after a search that did not end well: %v", r)
+	}
+	r = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES_SEARCHED, IsletUpdatesEnded: true})
+	every := time.Duration(policy.DefaultUpdateCheckHours) * time.Hour
+	next := time.Unix(r.IsletUpdatePlan.GetNextSearchUnix(), 0)
+	if r.Error != "" || next.Before(now.Add(every-every/20)) || next.After(now.Add(every+every/20)) {
+		t.Fatalf("after a search that ended well: %v", r)
+	}
+}

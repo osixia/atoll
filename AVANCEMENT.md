@@ -120,7 +120,7 @@ Parcours court :
 
 1. **Prérequis de l’installation**, à essayer (ARCHITECTURE.md 6.0, 11.6) : dans la VM UEFI, l’installation arrêtée sans virtualisation (VM sans `/dev/kvm` imbriqué) et avec moins de 8 Gio ; sur le portable, l’installation qui passe.
 2. **Protections du micrologiciel lues** (ARCHITECTURE.md 11.1.3), à essayer sur la machine : en mode administrateur, Protection montre « Protections de cet ordinateur » comme le dit le journal de `osixia-atoll-agent` au démarrage (« firmware: secure boot … ») ; Secure Boot et l’effacement de la mémoire changés dans les réglages de démarrage, puis redémarré, suivis ; sur une machine avec Thunderbolt, la protection de ses ports.
-3. **Recherche des mises à jour par `osixia-atoll-agent`** (ARCHITECTURE.md 12.9, 13.3) : le minuteur, son décalage au hasard, la reprise à 15 minutes et `updates-searched.json` passent de l’interface à l’agent.
+3. **Recherche des mises à jour par `osixia-atoll-agent`**, à essayer après `make dev` (ARCHITECTURE.md 13.3) : la première recherche 2 minutes après le démarrage de l’agent, la suivante à la fréquence des règles, 15 minutes après un échec ; la même heure quelle que soit la personne en session ; le fichier `updates-searched.json` de l’interface, qui ne sert plus, laissé dans les dossiers des personnes.
 4. **Swap chiffré de notre ISO** (ARCHITECTURE.md 2, 6.0.1, 10.2) : posé par l’installation, chiffré par une clé tirée à chaque démarrage.
 
 Plus tard : les contrôleurs USB réservés dès l’allumage (ARCHITECTURE.md 6.0.1, 11.6.1, à étudier sur le matériel) ; la question avant une bascule pour un envoi en route ou un appel (11.6.5).

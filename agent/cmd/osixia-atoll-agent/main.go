@@ -240,6 +240,9 @@ func main() {
 		}
 	}, administrator.Lock, logind.InhibitLid)
 	station.interfaceWait = interfaceRelease
+	// One lock per account in an added session. On our ISO a single
+	// person can be active until reboot, even before binding the account.
+	station.restoreLock(filepath.Join(filepath.Dir(*socket), "station-lock-"+strconv.Itoa(served.uid)))
 	lid := builtin.FollowLid(context.Background(), func(closed bool) {
 		station.Lid(closed)
 		if f := lidChanged.Load(); f != nil {
@@ -816,7 +819,7 @@ func main() {
 			return exec.CommandContext(ctx, "/usr/sbin/ip", "link", "delete", "dev", vpn.Tap(index)).Run()
 		},
 	}
-	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid}
+	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
 	// The images no islet stands on any more, left by a removal or an
 	// update interrupted.
 	islet.pruneImages()
@@ -1499,9 +1502,9 @@ func main() {
 		turnOff.follow(ctx, station.State())
 	}
 	lockChanged.Store(&lockDone)
-	// A vault found suspended already (vault_suspend.go) locked before
-	// this: all that follows the lock, done now.
-	if personVault.keyCleared() {
+	// A previous agent or a suspended vault can already have locked the
+	// computer before the callbacks were ready.
+	if station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED || personVault.keyCleared() {
 		lockDone()
 	} else {
 		lockPreparation.notify()

@@ -543,6 +543,11 @@ const (
 	// away. Reserved to the administrator mode, refused while her space is
 	// not open.
 	Action_ACTION_SET_CATALOG_TOKEN Action = 176
+	// A search of new versions of the islets is over, ended well or not
+	// (Request.islet_updates_ended): osixia-atoll-agent keeps it and draws the
+	// next one (Response.islet_update_plan.next_search_unix, ARCHITECTURE.md
+	// 13.3, « Quand chercher »). Never reserved: it changes only when to look.
+	Action_ACTION_ISLET_UPDATES_SEARCHED Action = 177
 )
 
 // Enum value maps for Action.
@@ -712,6 +717,7 @@ var (
 		174: "ACTION_READ_DISPLAYS",
 		175: "ACTION_CATALOG_TOKEN",
 		176: "ACTION_SET_CATALOG_TOKEN",
+		177: "ACTION_ISLET_UPDATES_SEARCHED",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -878,6 +884,7 @@ var (
 		"ACTION_READ_DISPLAYS":                174,
 		"ACTION_CATALOG_TOKEN":                175,
 		"ACTION_SET_CATALOG_TOKEN":            176,
+		"ACTION_ISLET_UPDATES_SEARCHED":       177,
 	}
 )
 
@@ -2306,6 +2313,8 @@ type Request struct {
 	// « Étiquettes »); osixia-atoll-agent reads that tag in its own list, for
 	// an islet of the same publisher and islet only.
 	IsletTagOf string `protobuf:"bytes,129,opt,name=islet_tag_of,json=isletTagOf,proto3" json:"islet_tag_of,omitempty"`
+	// With ACTION_ISLET_UPDATES_SEARCHED: the search ended well.
+	IsletUpdatesEnded bool `protobuf:"varint,130,opt,name=islet_updates_ended,json=isletUpdatesEnded,proto3" json:"islet_updates_ended,omitempty"`
 	// With ACTION_SET_CATALOG_TOKEN: the token of the private catalog, never
 	// given back.
 	CatalogToken string `protobuf:"bytes,126,opt,name=catalog_token,json=catalogToken,proto3" json:"catalog_token,omitempty"`
@@ -2728,6 +2737,13 @@ func (x *Request) GetIsletTagOf() string {
 		return x.IsletTagOf
 	}
 	return ""
+}
+
+func (x *Request) GetIsletUpdatesEnded() bool {
+	if x != nil {
+		return x.IsletUpdatesEnded
+	}
+	return false
 }
 
 func (x *Request) GetCatalogToken() string {
@@ -3981,9 +3997,11 @@ type IsletUpdatePlan struct {
 	InstallDeferral  uint32 `protobuf:"varint,8,opt,name=install_deferral,json=installDeferral,proto3" json:"install_deferral,omitempty"`
 	MaxAge           uint32 `protobuf:"varint,9,opt,name=max_age,json=maxAge,proto3" json:"max_age,omitempty"`
 	// The hours between two searches of the updates (ARCHITECTURE.md 13.3).
-	CheckHours    uint32 `protobuf:"varint,10,opt,name=check_hours,json=checkHours,proto3" json:"check_hours,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CheckHours uint32 `protobuf:"varint,10,opt,name=check_hours,json=checkHours,proto3" json:"check_hours,omitempty"`
+	// When the next search is due, decided by osixia-atoll-agent.
+	NextSearchUnix int64 `protobuf:"varint,11,opt,name=next_search_unix,json=nextSearchUnix,proto3" json:"next_search_unix,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *IsletUpdatePlan) Reset() {
@@ -4082,6 +4100,13 @@ func (x *IsletUpdatePlan) GetMaxAge() uint32 {
 func (x *IsletUpdatePlan) GetCheckHours() uint32 {
 	if x != nil {
 		return x.CheckHours
+	}
+	return 0
+}
+
+func (x *IsletUpdatePlan) GetNextSearchUnix() int64 {
+	if x != nil {
+		return x.NextSearchUnix
 	}
 	return 0
 }
@@ -10135,7 +10160,7 @@ var File_osixia_atoll_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xfd \n" +
+	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xae!\n" +
 	"\aRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x125\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1d.osixia.atoll.agent.v1.ActionR\x06action\x12,\n" +
@@ -10180,7 +10205,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x0eislet_instance\x18% \x01(\tR\risletInstance\x12\x1b\n" +
 	"\tislet_tag\x18} \x01(\tR\bisletTag\x12!\n" +
 	"\fislet_tag_of\x18\x81\x01 \x01(\tR\n" +
-	"isletTagOf\x12#\n" +
+	"isletTagOf\x12/\n" +
+	"\x13islet_updates_ended\x18\x82\x01 \x01(\bR\x11isletUpdatesEnded\x12#\n" +
 	"\rcatalog_token\x18~ \x01(\tR\fcatalogToken\x12\x1f\n" +
 	"\vpolicy_file\x18& \x01(\tR\n" +
 	"policyFile\x12,\n" +
@@ -10304,7 +10330,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x10IsletUpdateOffer\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\x03R\x04size\"\x9e\x04\n" +
+	"\x04size\x18\x03 \x01(\x03R\x04size\"\xc8\x04\n" +
 	"\x0fIsletUpdatePlan\x12K\n" +
 	"\bdecision\x18\x01 \x01(\x0e2/.osixia.atoll.agent.v1.IsletUpdatePlan.DecisionR\bdecision\x12.\n" +
 	"\x13deferred_until_unix\x18\x02 \x01(\x03R\x11deferredUntilUnix\x12\x18\n" +
@@ -10319,7 +10345,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\amax_age\x18\t \x01(\rR\x06maxAge\x12\x1f\n" +
 	"\vcheck_hours\x18\n" +
 	" \x01(\rR\n" +
-	"checkHours\"w\n" +
+	"checkHours\x12(\n" +
+	"\x10next_search_unix\x18\v \x01(\x03R\x0enextSearchUnix\"w\n" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rDECISION_NONE\x10\x01\x12\x15\n" +
@@ -10965,7 +10992,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xd4'\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\xf8'\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -11131,7 +11158,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x14ACTION_SAVE_DISPLAYS\x10\xad\x01\x12\x19\n" +
 	"\x14ACTION_READ_DISPLAYS\x10\xae\x01\x12\x19\n" +
 	"\x14ACTION_CATALOG_TOKEN\x10\xaf\x01\x12\x1d\n" +
-	"\x18ACTION_SET_CATALOG_TOKEN\x10\xb0\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
+	"\x18ACTION_SET_CATALOG_TOKEN\x10\xb0\x01\x12\"\n" +
+	"\x1dACTION_ISLET_UPDATES_SEARCHED\x10\xb1\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +

@@ -112,6 +112,8 @@ message Request {
   // « Étiquettes »); osixia-atoll-agent reads that tag in its own list, for
   // an islet of the same publisher and islet only.
   string islet_tag_of = 129;
+  // With ACTION_ISLET_UPDATES_SEARCHED: the search ended well.
+  bool islet_updates_ended = 130;
   // With ACTION_SET_CATALOG_TOKEN: the token of the private catalog, never
   // given back.
   string catalog_token = 126;
@@ -873,6 +875,11 @@ enum Action {
   // away. Reserved to the administrator mode, refused while her space is
   // not open.
   ACTION_SET_CATALOG_TOKEN = 176;
+  // A search of new versions of the islets is over, ended well or not
+  // (Request.islet_updates_ended): osixia-atoll-agent keeps it and draws the
+  // next one (Response.islet_update_plan.next_search_unix, ARCHITECTURE.md
+  // 13.3, « Quand chercher »). Never reserved: it changes only when to look.
+  ACTION_ISLET_UPDATES_SEARCHED = 177;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -948,6 +955,8 @@ message IsletUpdatePlan {
   uint32 max_age = 9;
   // The hours between two searches of the updates (ARCHITECTURE.md 13.3).
   uint32 check_hours = 10;
+  // When the next search is due, decided by osixia-atoll-agent.
+  int64 next_search_unix = 11;
 }
 
 message GuestUpdate {

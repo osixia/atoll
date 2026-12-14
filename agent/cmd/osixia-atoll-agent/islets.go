@@ -441,7 +441,7 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			if s.updates != nil {
 				s.updates.setRunning(started)
 			}
-		case agentv1.Action_ACTION_ISLET_UPDATES, agentv1.Action_ACTION_UPDATE_ISLET, agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, agentv1.Action_ACTION_DEFER_ISLET_UPDATES, agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW:
+		case agentv1.Action_ACTION_ISLET_UPDATES, agentv1.Action_ACTION_UPDATE_ISLET, agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, agentv1.Action_ACTION_DEFER_ISLET_UPDATES, agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW, agentv1.Action_ACTION_ISLET_UPDATES_SEARCHED:
 			if s.updates == nil {
 				return &agentv1.Response{Error: "Les mises à jour des îlots ne sont pas disponibles."}
 			}
@@ -462,9 +462,11 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				_, err = u.state.Defer(u.clock(), s.computerNow())
 			case agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW:
 				err = u.state.DownloadNow(u.clock(), s.computerNow())
+			case agentv1.Action_ACTION_ISLET_UPDATES_SEARCHED:
+				_, err = u.state.Searched(u.clock(), r.IsletUpdatesEnded, s.computerNow(), drawSearch)
 			}
 			if plan == nil {
-				plan = planResponse(u.state.Current(u.clock(), s.computerNow()))
+				plan = s.planOf(u.state.Current(u.clock(), s.computerNow()))
 			}
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			response.IsletUpdateCandidates, response.IsletUpdatePlan = candidates, plan

@@ -46,6 +46,9 @@ type IsletUpdatePlan struct {
 	Deferrable    bool  `json:"deferrable"`
 	// Rules are the rules in force, the person's choices included.
 	Rules policy.UpdateRules `json:"rules"`
+	// NextSearch is when osixia-atoll-agent wants the next search, in
+	// milliseconds since 1970 (ARCHITECTURE.md 13.3, « Quand chercher »).
+	NextSearch int64 `json:"nextSearch"`
 }
 
 var errNoPlan = errors.New("Les mises à jour des îlots ne sont pas disponibles.")
@@ -66,6 +69,9 @@ func plan(r *agentv1.Response) (IsletUpdatePlan, error) {
 		Rules: policy.UpdateRules{DownloadDeferral: int(p.DownloadDeferral), InstallDeferral: int(p.InstallDeferral), MaxAge: int(p.MaxAge), CheckHours: int(p.CheckHours)}}
 	if p.DeferredUntilUnix > 0 {
 		out.DeferredUntil = p.DeferredUntilUnix * 1000
+	}
+	if p.NextSearchUnix > 0 {
+		out.NextSearch = p.NextSearchUnix * 1000
 	}
 	return out, nil
 }
@@ -165,6 +171,16 @@ func (c *Client) DropPreviousIslet(ctx context.Context, id string) error {
 // DownloadUpdatesNow is « Télécharger maintenant ».
 func (c *Client) DownloadUpdatesNow(ctx context.Context) (IsletUpdatePlan, error) {
 	r, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW})
+	if err != nil {
+		return IsletUpdatePlan{}, err
+	}
+	return plan(r)
+}
+
+// IsletUpdatesSearched tells osixia-atoll-agent a search is over, ended well
+// or not; it gives when the next is due.
+func (c *Client) IsletUpdatesSearched(ctx context.Context, ended bool) (IsletUpdatePlan, error) {
+	r, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES_SEARCHED, IsletUpdatesEnded: ended})
 	if err != nil {
 		return IsletUpdatePlan{}, err
 	}

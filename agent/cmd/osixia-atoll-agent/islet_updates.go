@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"time"
@@ -32,6 +33,9 @@ type isletUpdates struct {
 	// session is the account of the session, whose files only are read.
 	session int
 	now     func() time.Time
+	// started is when osixia-atoll-agent started: the first search waits a
+	// little after it (isletupdate.SearchFirst).
+	started time.Time
 
 	// mu serializes the verifications of the disks, long, apart from the
 	// other requests of the islets.
@@ -66,6 +70,30 @@ var (
 	errIsletRunning = errors.New("Cet îlot est ouvert : il prendra sa nouvelle version à sa fermeture.")
 	errIsletUsed    = errors.New("Vous avez travaillé dans cet îlot : sa mise à jour le remet à neuf, à demander depuis la page Mises à jour.")
 )
+
+// startedAt is started, or now in the tests that leave it.
+func (u *isletUpdates) startedAt() time.Time {
+	if u.started.IsZero() {
+		return u.clock()
+	}
+	return u.started
+}
+
+// drawSearch draws the part at random of the time to the next search.
+func drawSearch(span time.Duration) time.Duration {
+	if span <= 0 {
+		return 0
+	}
+	return rand.N(span)
+}
+
+// planOf is the plan p for the interface, with when to search next.
+func (s *islets) planOf(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
+	out := planResponse(p)
+	u := s.updates
+	out.NextSearchUnix = u.state.NextSearch(u.startedAt(), s.computerNow()).Unix()
+	return out
+}
 
 func planResponse(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 	decision := map[isletupdate.Decision]agentv1.IsletUpdatePlan_Decision{
@@ -107,7 +135,7 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 		}
 	}
 	if len(r.IsletUpdateOffers) == 0 {
-		return candidates, planResponse(u.state.Current(u.clock(), s.computerNow())), nil
+		return candidates, s.planOf(u.state.Current(u.clock(), s.computerNow())), nil
 	}
 	if len(r.IsletUpdateOffers) > maxIsletOffers {
 		return nil, nil, errIsletOffer
@@ -128,7 +156,7 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 	if err != nil {
 		return nil, nil, err
 	}
-	return candidates, planResponse(plan), nil
+	return candidates, s.planOf(plan), nil
 }
 
 // followedTag is the tag the islet of e follows (ARCHITECTURE.md 12.9,

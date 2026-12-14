@@ -3,12 +3,8 @@ package desktop
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
-	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -31,10 +27,10 @@ import (
 
 const (
 	// isletUpdatesEvery tells a search that ended well; the next one comes
-	// after the frequency of the rules (searchEvery).
+	// when osixia-atoll-agent says (nextSearchIn).
 	isletUpdatesEvery = 24 * time.Hour
-	// isletUpdatesFirst waits after the start, when the last search is older
-	// than the frequency: the computer first.
+	// isletUpdatesFirst waits after the start when osixia-atoll-agent has
+	// not said when to search: the computer first.
 	isletUpdatesFirst = 2 * time.Minute
 	// isletUpdatesRetry looks again while a new version waits for its islet
 	// to close.
@@ -117,9 +113,10 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 	// The choice in force, for the page, at once; the catalogs later.
 	a.readIsletPlan(ctx)
 	a.lookForIsletUpdates(ctx, true)
-	// One search for the islets, at the frequency of the rules (ARCHITECTURE.md 13.3, « Quand chercher »): at the start only
-	// when the last one that ended well is older.
-	timer := time.NewTimer(a.firstSearchIn())
+	// One search for the islets, when osixia-atoll-agent says
+	// (ARCHITECTURE.md 13.3, « Quand chercher »): it keeps when the last
+	// ones were and draws the next, for the computer.
+	timer := time.NewTimer(a.nextSearchIn())
 	defer timer.Stop()
 	var expiry *time.Timer
 	var expires <-chan time.Time
@@ -171,14 +168,18 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 		case <-wake:
 		}
 		a.setIsletUpdatesChecking("islets")
-		failed := a.checkIsletUpdates(ctx) == isletUpdatesRetry
+		ended := a.checkIsletUpdates(ctx) != isletUpdatesRetry
 		a.setIsletUpdatesChecking("")
-		if failed {
+		call, cancel := context.WithTimeout(ctx, 20*time.Second)
+		plan, err := a.Agent.IsletUpdatesSearched(call, ended)
+		cancel()
+		if err != nil {
+			log.Printf("islet updates: the end of the search not told: %v", err)
 			timer.Reset(isletUpdatesRetry)
-		} else {
-			a.searched(time.Now())
-			timer.Reset(a.searchEvery())
+			continue
 		}
+		a.setIsletPlan(plan)
+		timer.Reset(a.nextSearchIn())
 	}
 }
 
@@ -787,46 +788,12 @@ func (a *App) ensureUpdateParents(ctx context.Context, f found, report func(isle
 	return nil
 }
 
-// searchedFile keeps when the last search that ended well was, in the
-// directory of the session account: a restart does not search again.
-const searchedFile = "updates-searched.json"
-
-// searchEvery is the frequency of the rules, a little drawn at random so
-// that the computers of an organisation do not ask all at once.
-func (a *App) searchEvery() time.Duration {
-	hours := a.isletUpdatesShown().Plan.Rules.CheckHours
-	if hours <= 0 {
-		hours = policy.DefaultUpdateCheckHours
-	}
-	every := time.Duration(hours) * time.Hour
-	return every - every/20 + rand.N(every/10)
-}
-
-// firstSearchIn is when to search after the start: at once, the computer
-// first, when the last search that ended well is older than the frequency;
-// at its time otherwise.
-func (a *App) firstSearchIn() time.Duration {
-	b, err := os.ReadFile(filepath.Join(personal.Dir(), searchedFile))
-	var last struct {
-		Unix int64 `json:"unix"`
-	}
-	if err != nil || json.Unmarshal(b, &last) != nil || last.Unix <= 0 {
+// nextSearchIn is when osixia-atoll-agent wants the next search, from now;
+// isletUpdatesFirst when it has not said.
+func (a *App) nextSearchIn() time.Duration {
+	next := a.isletUpdatesShown().Plan.NextSearch
+	if next <= 0 {
 		return isletUpdatesFirst
 	}
-	hours := a.isletUpdatesShown().Plan.Rules.CheckHours
-	if hours <= 0 {
-		hours = policy.DefaultUpdateCheckHours
-	}
-	left := time.Until(time.Unix(last.Unix, 0).Add(time.Duration(hours) * time.Hour))
-	return max(left, isletUpdatesFirst)
-}
-
-// searched keeps when a search ended well.
-func (a *App) searched(at time.Time) {
-	b, _ := json.Marshal(struct {
-		Unix int64 `json:"unix"`
-	}{at.Unix()})
-	if err := os.WriteFile(filepath.Join(personal.Dir(), searchedFile), b, 0o600); err != nil {
-		log.Printf("updates: the time of the search not kept: %v", err)
-	}
+	return max(time.Until(time.UnixMilli(next)), 0)
 }
