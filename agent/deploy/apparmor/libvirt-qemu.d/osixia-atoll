@@ -3,6 +3,10 @@
 # generator omits external TPM sockets, and the sound and the portal of the
 # islets need these files. Owned by QEMU only where it says owner.
   owner /run/osixia-atoll/managed-islets/islet-[0-9]*/tpm/ctrl.sock rw,
+# QEMU passes one end of an unnamed socket pair to the TPM over ctrl.sock
+# (CMD_SET_DATAFD). libvirt's rule for the distribution's swtpm profile
+# does not cover the separate profile used by managed_tpm.go.
+  unix (send, receive) type=stream addr=none peer=(label=osixia-atoll-swtpm),
 # The sound of an islet: QEMU is a client of the islet's own PipeWire
 # (managed_audio.go), which reads its configuration and joins its socket.
   /usr/share/pipewire/ r,

@@ -147,6 +147,8 @@ Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 
 
 ## À essayer sur la machine
 
+- **Démarrage d’un îlot éphémère** — Après `make dev`, ouvrir Internet, y créer un fichier de test, éteindre puis rouvrir l’îlot. Vérifier que le fichier a disparu et que les sauvegardes restent indisponibles.
+
 - **Architecture des catalogues** (ARCHITECTURE.md 12.9) : republier les catalogues avec le champ obligatoire `architecture` (les anciens sans ce champ sont refusés). Essayer un catalogue signé mêlant AMD64 et ARM64 : variante AMD64 prioritaire sur ce poste, ARM64 proposée à défaut avec avertissement, étiquettes et nouvelles versions conservant l’architecture ; ajout depuis le réseau et une clé, îlot imposé et refus d’un fichier dont le manifeste contredit le catalogue. `osixia-atoll-islet tag -architecture arm64` ne doit pas déplacer l’étiquette AMD64. Construction automatisée ARM64 hors périmètre ; qualification du mode de dépannage ci-dessous.
 
 - **Récupération en session ajoutée** : essayer `osixia-atoll recover` avec une protection imposée et un arrêt refusé, puis après rétablissement de libvirt. Vérifier le résultat annoncé, le retour des cartes et du clavier, et le redémarrage de l’agent. Sur l’ISO, vérifier le refus de la récupération privilégiée. Sur un dock, vérifier le repli limité aux claviers, souris et concentrateurs, y compris si un bus refuse de bloquer ses interfaces par défaut.

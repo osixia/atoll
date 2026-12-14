@@ -23,7 +23,7 @@ func (d *managedIslet) backup(ctx context.Context, id, action, argument string, 
 // backupWith runs action on the stopped islet; image is the verified common
 // reference a reset recreates the disk over.
 func (d *managedIslet) backupWith(ctx context.Context, id, action, argument string, count uint32, image string, personal bool, capacity int64) ([]byte, error) {
-	backup, err := d.stoppedDefinition(ctx, id, action == "list" || action == "previous-size")
+	backup, err := d.stoppedDefinition(ctx, id, backupDiskUse(action))
 	if err != nil {
 		return nil, err
 	}
@@ -42,15 +42,34 @@ func (d *managedIslet) backupWith(ctx context.Context, id, action, argument stri
 	return response.GetBackupReport(), nil
 }
 
-// stoppedDefinition checks the islet is off (unless anyState), its TPM
+type managedDiskUse uint8
+
+const (
+	diskForChange managedDiskUse = iota
+	diskForInspection
+	diskForStart
+)
+
+func backupDiskUse(action string) managedDiskUse {
+	switch action {
+	case "list", "previous-size":
+		return diskForInspection
+	case "recover":
+		return diskForStart
+	default:
+		return diskForChange
+	}
+}
+
+// stoppedDefinition checks the islet is off (unless inspecting), its TPM
 // emulator stopped, publishes its storage and gives the files of its
 // definition, its boot variables its own account's.
-func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, anyState bool) (*vaultv1.ManagedBackup, error) {
+func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, use managedDiskUse) (*vaultv1.ManagedBackup, error) {
 	virsh, err := managedDomain(ctx, id, d.uuid)
 	if err != nil {
 		return nil, err
 	}
-	if !anyState {
+	if use != diskForInspection {
 		state, err := readPilotIsletState(ctx, virsh)
 		if err != nil {
 			return nil, err
@@ -77,14 +96,14 @@ func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, anyStat
 	if err != nil {
 		return nil, err
 	}
-	backup, err := managedBackupDefinition(out, id, d.uuid, d.display.hypervisorUID)
+	backup, err := managedDiskDefinition(out, id, d.uuid, d.display.hypervisorUID, use)
 	if err != nil {
 		return nil, err
 	}
 	if err := d.publishDiskStorage(ctx, id, backup); err != nil {
 		return nil, err
 	}
-	if !anyState {
+	if use != diskForInspection {
 		if err := ownNVRAM(backup); err != nil {
 			return nil, err
 		}
@@ -182,7 +201,7 @@ func (d *managedIslet) publishDiskStorage(ctx context.Context, id string, backup
 	return nil
 }
 
-func managedBackupDefinition(raw []byte, id, uuid string, expectedUID uint32) (*vaultv1.ManagedBackup, error) {
+func managedDiskDefinition(raw []byte, id, uuid string, expectedUID uint32, use managedDiskUse) (*vaultv1.ManagedBackup, error) {
 	var definition struct {
 		Disks []struct {
 			Type   string `xml:"type,attr"`
@@ -219,8 +238,13 @@ func managedBackupDefinition(raw []byte, id, uuid string, expectedUID uint32) (*
 		return nil, errors.New("La sauvegarde de cet îlot n’est pas disponible.")
 	}
 	disk := definition.Disks[0]
+	// A transient disk still needs its storage published before libvirt
+	// creates the temporary overlay. It cannot be backed up.
+	if len(disk.Transient) > 1 || (len(disk.Transient) == 1 && use != diskForStart) {
+		return nil, errors.New("La sauvegarde de ce disque n’est pas disponible.")
+	}
 	if disk.Type != "file" || disk.Device != "disk" || disk.Driver.Format != "qcow2" ||
-		len(disk.Transient)+len(disk.Readonly) != 0 || !filepath.IsAbs(disk.Source.File) {
+		len(disk.Readonly) != 0 || !filepath.IsAbs(disk.Source.File) {
 		return nil, errors.New("La sauvegarde de ce disque n’est pas disponible.")
 	}
 	tpm := ""

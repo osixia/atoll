@@ -968,6 +968,10 @@ func withManagedIslets(
 				err = stateErr
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 					_, err = domain.backup(ctx, request.Environment, "recover", "", 0)
+					if err != nil {
+						log.Printf("managed islet %s: disk recovery before start: %.600q", request.Environment, err)
+						return &agentv1.Response{Error: "Impossible de préparer le disque de cet îlot pour le démarrage. Réessayez."}
+					}
 				}
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 					memory, cpus := domains.imposedAllotment(request.Environment, owners, policyNow(), request.ManagedMemoryMib, request.ManagedCpus)
@@ -1065,22 +1069,25 @@ func withManagedIslets(
 						}
 						stop, err := domain.startCompanions(ctx, request.Environment)
 						if err != nil {
-							return nil, err
+							log.Printf("managed islet %s: start companions: %.600q", request.Environment, err)
+							return nil, errors.New("Impossible de préparer cet îlot pour le démarrage. Réessayez.")
 						}
 						out, err := virsh(ctx, command)
 						if err == nil {
 							if err := domain.openGuestAgent(request.Environment); err != nil {
 								log.Printf("managed islet %s: guest agent channel: %v", request.Environment, err)
 							}
+							return out, nil
 						}
-						if err != nil && stop != nil {
+						if stop != nil {
 							check, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentipc.RequestTime)
 							defer cancel()
 							if state, e := readPilotIsletState(check, virsh); e == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 								stop()
 							}
 						}
-						return out, err
+						log.Printf("managed islet %s: start: %.600q", request.Environment, err)
+						return nil, errors.New("Cet îlot n’a pas pu démarrer. Réessayez.")
 					}
 					closing := request.Action == agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN || request.Action == agentv1.Action_ACTION_MANAGED_ISLET_KILL
 					action, cut := closingAction(request.Action, phase, func() bool { return domains.vaultSuspended(ctx) })

@@ -107,7 +107,7 @@ func (m *managedIslets) copyFirmware(ctx context.Context, from string, source *m
 		id string
 		d  *managedIslet
 	}{{from, source}, {to, target}} {
-		b, err := side.d.stoppedDefinition(ctx, side.id, false)
+		b, err := side.d.stoppedDefinition(ctx, side.id, diskForChange)
 		if err != nil {
 			return err
 		}
@@ -249,7 +249,7 @@ func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet,
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 	defer cancel()
-	b, err := d.stoppedDefinition(ctx, id, false)
+	b, err := d.stoppedDefinition(ctx, id, diskForChange)
 	if err != nil {
 		return err
 	}

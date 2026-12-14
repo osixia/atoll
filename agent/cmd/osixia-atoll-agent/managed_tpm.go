@@ -38,7 +38,7 @@ func (d *managedIslet) startCompanions(ctx context.Context, id string) (stopAll 
 	if err != nil {
 		return nil, err
 	}
-	b, err := managedBackupDefinition(raw, id, d.uuid, d.display.hypervisorUID)
+	b, err := managedDiskDefinition(raw, id, d.uuid, d.display.hypervisorUID, diskForStart)
 	if err != nil {
 		return nil, err
 	}
