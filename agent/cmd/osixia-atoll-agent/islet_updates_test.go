@@ -17,6 +17,7 @@ import (
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // signedCatalog is the catalog of osixia, its internet at the versions
@@ -161,5 +162,191 @@ func TestStartedWithoutNetwork(t *testing.T) {
 	}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES}); len(r.IsletUpdateCandidates) != 1 || !r.IsletUpdateCandidates[0].Used {
 		t.Fatalf("an islet that ran without network offered: %v", r.IsletUpdateCandidates)
+	}
+}
+
+// Exercise the real agent authorization, including its second verification and
+// durable commit. Store-only tests replace this boundary with an always-allow
+// callback and cannot detect a renewal rejected as an ordinary base update.
+func TestUsedIsletRenewal(t *testing.T) {
+	for _, name := range []string{"keep", "discard", "ordinary", "running", "unsigned", "other islet", "other architecture", "other tag", "wrong disk", "revoked", "revoked during verification", "backup imposed", "backup forbidden"} {
+		t.Run(name, func(t *testing.T) {
+			public, private, _ := ed25519.GenerateKey(nil)
+			s, _, _ := testIslets(t, true)
+			s.applied = func() policy.Policy {
+				return policy.Policy{Islets: map[string]policy.Islet{"bureau": {Image: "osixia/internet"}}}
+			}
+			keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
+			s.keys = func() []isletfile.Key { return keys }
+			statePath := filepath.Join(t.TempDir(), "updates.json")
+			s.updates = &isletUpdates{state: isletupdate.OpenState(statePath), session: os.Getuid()}
+			ctx := context.Background()
+			id, err := s.add(ctx, testManifest, isletfile.Sign(testManifest, private), "bureau")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.trusted.Opened([]string{id}); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := s.entry(id)
+			if !before.Used() {
+				t.Fatal("not a used islet")
+			}
+			body := []byte("new disk")
+			sum := sha256.Sum256(body)
+			disk := filepath.Join(t.TempDir(), "disk.qcow2")
+			if err = os.WriteFile(disk, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			raw := strings.Replace(string(testManifest), `"version":"1"`, `"version":"2"`, 1)
+			raw = strings.Replace(raw, `"disk":{"size":1,`, `"disk":{"size":8,`, 1)
+			raw = strings.Replace(raw, strings.Repeat("0", 64), hex.EncodeToString(sum[:]), 1)
+			if name == "other islet" {
+				raw = strings.Replace(raw, `"islet":"internet"`, `"islet":"debian"`, 1)
+			}
+			if name == "other architecture" {
+				raw = strings.Replace(raw, `"architecture":"amd64"`, `"architecture":"arm64"`, 1)
+			}
+			manifest := []byte(raw)
+			request := &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id, IsletRenew: true, IsletRenewKeep: name != "discard", IsletManifest: manifest, IsletSignature: isletfile.Sign(manifest, private), IsletDiskPath: disk, IsletCatalogs: signedCatalog(t, private, "1", "2")}
+			switch name {
+			case "ordinary":
+				request.IsletRenew = false
+			case "running":
+				s.updates.setRunning([]string{id})
+			case "unsigned":
+				request.IsletSignature = nil
+			case "other tag":
+				request.IsletCatalogs = signedCatalog(t, private, "2", "1")
+			case "wrong disk":
+				if err = os.WriteFile(disk, []byte("bad disk"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "revoked":
+				keys = nil
+			case "revoked during verification":
+				reads := 0
+				s.keys = func() []isletfile.Key {
+					reads++
+					if reads >= 3 {
+						return nil
+					}
+					return keys
+				}
+			}
+			wantKeep := request.IsletRenewKeep
+			if name == "backup imposed" || name == "backup forbidden" {
+				wantKeep = name == "backup imposed"
+				request.IsletRenewKeep = !wantKeep
+				s.applied = func() policy.Policy {
+					return policy.Policy{Islets: map[string]policy.Islet{"bureau": {
+						Image: "osixia/internet", RenewBackup: &policy.Setting[bool]{Value: wantKeep, Imposed: true},
+					}}}
+				}
+			}
+			call := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
+			response := call(ctx, request)
+			success := name == "keep" || name == "discard" || name == "backup imposed" || name == "backup forbidden"
+			if !success {
+				if response.Error == "" {
+					t.Fatal("invalid renewal accepted")
+				}
+				if _, ok := s.updates.state.Prepared(id); ok {
+					t.Fatal("invalid renewal persisted")
+				}
+				if after, _ := s.entry(id); after != before {
+					t.Fatal("refused renewal changed identity")
+				}
+				return
+			}
+			if response.Error != "" {
+				t.Fatal(response.Error)
+			}
+			prepared, ok := s.updates.state.Prepared(id)
+			if !ok || !prepared.Renew || prepared.Keep != wantKeep || prepared.Image != hex.EncodeToString(sum[:]) {
+				t.Fatalf("prepared: %+v", prepared)
+			}
+			if after, _ := s.entry(id); after != before {
+				t.Fatal("authorization already changed the used islet")
+			}
+			// A service restart must retain both the renewal mode and backup choice.
+			s.updates.state = isletupdate.OpenState(statePath)
+			reopened, ok := s.updates.state.Prepared(id)
+			if !ok || reopened != prepared {
+				t.Fatalf("authorization lost on restart: %+v", reopened)
+			}
+			commit := &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: "2"}
+			if response = call(ctx, commit); response.Error != "" {
+				t.Fatal(response.Error)
+			}
+			after, _ := s.entry(id)
+			if after.Version != "2" || !after.InBaseState() {
+				t.Fatalf("renewal not committed: %+v", after)
+			}
+			if wantKeep {
+				if after.Previous == nil || after.Previous.Version != before.Version || after.Previous.Image != before.Image {
+					t.Fatalf("previous version not kept: %+v", after.Previous)
+				}
+			} else if after.Previous != nil {
+				t.Fatal("previous version kept against choice")
+			}
+			if response = call(ctx, commit); response.Error != "" {
+				t.Fatalf("lost acknowledgement cannot be retried: %s", response.Error)
+			}
+		})
+	}
+}
+
+// Even when it is the only offer, an imposed renewal must enter the common
+// notice and deferral plan. A manual renewal cannot become an automatic offer.
+func TestUsedIsletRenewalPlan(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	s, _, _ := testIslets(t, true)
+	s.applied = func() policy.Policy {
+		return policy.Policy{Islets: map[string]policy.Islet{"bureau": {Image: "osixia/internet"}}}
+	}
+	s.keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+	s.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(t.TempDir(), "updates.json")), session: os.Getuid(), now: func() time.Time { return now }}
+	ctx := context.Background()
+	id, err := s.add(ctx, testManifest, isletfile.Sign(testManifest, private), "bureau")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.trusted.Opened([]string{id}); err != nil {
+		t.Fatal(err)
+	}
+	call := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
+	offer := &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: id, Version: "2", Size: 8}}, IsletCatalogs: signedCatalog(t, private, "1", "2")}
+	if r := call(ctx, offer); r.Error == "" {
+		t.Fatal("manual renewal entered the automatic plan")
+	}
+	imposed := false
+	s.applied = func() policy.Policy {
+		return policy.Policy{Islets: map[string]policy.Islet{"bureau": {Image: "osixia/internet", Renew: &policy.Setting[bool]{Value: imposed, Imposed: true}}}}
+	}
+	if r := call(ctx, offer); r.Error == "" {
+		t.Fatal("disabled renewal entered the automatic plan")
+	}
+	imposed = true
+	r := call(ctx, offer)
+	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_ASK {
+		t.Fatalf("notice not applied: %v", r)
+	}
+	r = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DEFER_ISLET_UPDATES})
+	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_DEFERRED {
+		t.Fatalf("deferral: %v", r)
+	}
+	r = call(ctx, offer)
+	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_DEFERRED {
+		t.Fatalf("new search lost deferral: %v", r)
+	}
+	r = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW})
+	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_DOWNLOAD {
+		t.Fatalf("explicit download: %v", r)
+	}
+	imposed = false
+	if r := call(ctx, offer); r.Error == "" {
+		t.Fatal("removed renewal policy still authorizes automatic offer")
 	}
 }

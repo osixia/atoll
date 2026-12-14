@@ -290,9 +290,15 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 				all = append(all, f)
 			}
 		}
+		planned := slices.Clone(all)
+		for _, f := range used {
+			if imposed, _, _ := a.renewPolicy(f.offer.Environment); imposed {
+				planned = append(planned, f)
+			}
+		}
 		var offers []agentclient.IsletUpdateOffer
 		var signed []agentclient.SignedCatalog
-		for _, f := range all {
+		for _, f := range planned {
 			offers = append(offers, f.offer)
 			if !slices.ContainsFunc(signed, func(s agentclient.SignedCatalog) bool { return bytes.Equal(s.Catalog, f.signed.Catalog) }) {
 				signed = append(signed, f.signed)
@@ -317,11 +323,8 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 	}
 	// The plan of the downloads holds the base updates and the renewals the
 	// policy imposes alike: none while a deferral or the notice runs.
-	if plan.Decision == "ask" || plan.Decision == "deferred" {
-		return next
-	}
 	if plan.Decision != "download" {
-		all = nil
+		return next
 	}
 	for _, f := range all {
 		if !a.isletStopped(f.offer.Environment) {

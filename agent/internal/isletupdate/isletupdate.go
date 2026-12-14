@@ -1,8 +1,9 @@
 // Package isletupdate decides, in osixia-atoll-agent, whether another version of an
 // islet of a publisher may replace the one this computer has
-// (ARCHITECTURE.md 12.9), as a pull of Docker by a tag: only an islet in its
-// state of base, only the version the tag it follows names in the catalog
-// of its publisher, signed by a key admitted for him; only by a manifest
+// (ARCHITECTURE.md 12.9), as a pull of Docker by a tag: an islet in its
+// state of base, or explicitly renewed when used; only the version the tag
+// it follows names in its publisher’s catalog, signed by an admitted key;
+// only by a manifest
 // signed so, naming the same islet of his, of that version; and its disk,
 // once downloaded, only when its print is that of the manifest. The
 // interface brings the catalog, verified here.
@@ -34,7 +35,17 @@ var (
 // version tag names there. The catalog must be signed by one of keys for
 // the publisher of entry and name another version than that of entry.
 func Offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string) (string, error) {
-	if !entry.InBaseState() {
+	return offered(entry, raw, sig, keys, tag, false)
+}
+
+// OfferedRenewal admits a used islet only for an explicit renewal. All
+// catalog, publisher, tag and architecture checks are shared with Offered.
+func OfferedRenewal(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string) (string, error) {
+	return offered(entry, raw, sig, keys, tag, true)
+}
+
+func offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string, renew bool) (string, error) {
+	if !entry.InBaseState() && !(renew && entry.Used()) {
 		return "", ErrNotInBaseState
 	}
 	c, err := catalog.Parse(raw, sig, keys)
@@ -56,7 +67,17 @@ func Offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag str
 // its disk still to match (Disk), the islet it is a layer over too when it
 // names one (CheckParent).
 func Check(entry envlist.Entry, manifest, signature []byte, keys []isletfile.Key, want string) (isletfile.Manifest, error) {
-	if !entry.InBaseState() {
+	return check(entry, manifest, signature, keys, want, false)
+}
+
+// CheckRenewal verifies the replacement for an explicitly renewed islet.
+// This never authorizes retaining its old writable layer under a new image.
+func CheckRenewal(entry envlist.Entry, manifest, signature []byte, keys []isletfile.Key, want string) (isletfile.Manifest, error) {
+	return check(entry, manifest, signature, keys, want, true)
+}
+
+func check(entry envlist.Entry, manifest, signature []byte, keys []isletfile.Key, want string, renew bool) (isletfile.Manifest, error) {
+	if !entry.InBaseState() && !(renew && entry.Used()) {
 		return isletfile.Manifest{}, ErrNotInBaseState
 	}
 	m, verified, err := isletfile.VerifyManifest(manifest, signature, keys)

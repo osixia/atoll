@@ -98,8 +98,12 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 			candidates = append(candidates, &agentv1.IsletUpdateCandidate{Environment: e.ID, Publisher: e.Publisher, PublisherIslet: e.PublisherIslet, Version: e.Version, Tag: followedTag(p, e)})
 			entries[e.ID] = e
 		case e.Used():
-			// Shown only: an offer for it is refused (not in entries).
+			// Only a renewal imposed by the policy joins the automatic plan.
+			// A manual renewal remains a separate explicit request.
 			candidates = append(candidates, &agentv1.IsletUpdateCandidate{Environment: e.ID, Publisher: e.Publisher, PublisherIslet: e.PublisherIslet, Version: e.Version, Used: true, Tag: followedTag(p, e)})
+			if imposed, _, _, _ := p.RenewOf(policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, true)); imposed {
+				entries[e.ID] = e
+			}
 		}
 	}
 	if len(r.IsletUpdateOffers) == 0 {
@@ -114,7 +118,7 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 		if !ok || o.Size < 0 || slices.ContainsFunc(offers, func(x isletupdate.Offer) bool { return x.Environment == o.Environment }) {
 			return nil, nil, errIsletOffer
 		}
-		version, err := s.offered(e, r.IsletCatalogs, p)
+		version, err := s.offered(e, r.IsletCatalogs, p, e.Used())
 		if err != nil || version != o.Version {
 			return nil, nil, errIsletOffer
 		}
@@ -143,7 +147,7 @@ func followedTag(p policy.Policy, e envlist.Entry) string {
 // offered is the version the tag the islet of e follows (followedTag)
 // names in one of the catalogs signed, verified here: the first of its
 // publisher.
-func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p policy.Policy) (string, error) {
+func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p policy.Policy, renew bool) (string, error) {
 	if err := s.updates.state.Check(); err != nil {
 		return "", err
 	}
@@ -154,13 +158,17 @@ func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p pol
 	if s.keys != nil {
 		keys = s.keys()
 	}
+	offered := isletupdate.Offered
+	if renew {
+		offered = isletupdate.OfferedRenewal
+	}
 	tag := followedTag(p, e)
 	err := error(isletupdate.ErrNotOffered)
 	for _, c := range signed {
 		if c == nil {
 			continue
 		}
-		version, e2 := isletupdate.Offered(e, c.Catalog, c.Signature, keys, tag)
+		version, e2 := offered(e, c.Catalog, c.Signature, keys, tag)
 		if e2 == nil {
 			return version, nil
 		}
@@ -191,11 +199,15 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if s.keys != nil {
 		keys = s.keys()
 	}
-	want, err := s.offered(entry, r.IsletCatalogs, s.policyNow())
+	check := isletupdate.Check
+	if r.IsletRenew {
+		check = isletupdate.CheckRenewal
+	}
+	want, err := s.offered(entry, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
 	if err != nil {
 		return err
 	}
-	m, err := isletupdate.Check(entry, r.IsletManifest, r.IsletSignature, keys, want)
+	m, err := check(entry, r.IsletManifest, r.IsletSignature, keys, want)
 	if err != nil {
 		return err
 	}
@@ -238,14 +250,14 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if u.isRunning(entry.ID) {
 		return errIsletRunning
 	}
-	want, err = s.offered(current, r.IsletCatalogs, s.policyNow())
+	want, err = s.offered(current, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
 	if err != nil {
 		return err
 	}
 	if s.keys != nil {
 		keys = s.keys()
 	}
-	m, err = isletupdate.Check(current, r.IsletManifest, r.IsletSignature, keys, want)
+	m, err = check(current, r.IsletManifest, r.IsletSignature, keys, want)
 	if err != nil {
 		return err
 	}
