@@ -116,7 +116,8 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 	// One search for the islets, when osixia-atoll-agent says
 	// (ARCHITECTURE.md 13.3, « Quand chercher »): it keeps when the last
 	// ones were and draws the next, for the computer.
-	timer := time.NewTimer(a.nextSearchIn())
+	delay, rescheduled := a.nextSearchIn()
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	var expiry *time.Timer
 	var expires <-chan time.Time
@@ -130,6 +131,11 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-rescheduled:
+			// The agent can advance a retry without a new download plan.
+			delay, rescheduled = a.nextSearchIn()
+			timer.Reset(delay)
+			continue
 		case <-changed:
 			if expiry != nil {
 				expiry.Stop()
@@ -179,7 +185,8 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 			continue
 		}
 		a.setIsletPlan(plan)
-		timer.Reset(a.nextSearchIn())
+		delay, rescheduled = a.nextSearchIn()
+		timer.Reset(delay)
 	}
 }
 
@@ -394,7 +401,7 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 		if offline {
 			s, err = a.Catalogs.ReadKept(read, src.Source)
 		} else {
-			s, err = a.Catalogs.ReadSigned(read, src.Source)
+			s, err = a.Catalogs.ReadForUpdate(read, src.Source)
 		}
 		cancel()
 		if err != nil {
@@ -405,7 +412,9 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			if c.Publisher != k.Publisher {
 				continue
 			}
-			verified[k.Environment] = true
+			if !s.Fallback {
+				verified[k.Environment] = true
+			}
 			tag := k.Tag
 			if tag == "" {
 				tag = catalog.Latest
@@ -790,10 +799,14 @@ func (a *App) ensureUpdateParents(ctx context.Context, f found, report func(isle
 
 // nextSearchIn is when osixia-atoll-agent wants the next search, from now;
 // isletUpdatesFirst when it has not said.
-func (a *App) nextSearchIn() time.Duration {
-	next := a.isletUpdatesShown().Plan.NextSearch
+func (a *App) nextSearchIn() (time.Duration, <-chan struct{}) {
+	next, changed := a.Agent.NextIsletSearch()
 	if next <= 0 {
-		return isletUpdatesFirst
+		return isletUpdatesFirst, changed
 	}
-	return max(time.Until(time.UnixMilli(next)), 0)
+	u := &a.isletUpdates
+	u.mu.Lock()
+	u.shown.Plan.NextSearch = next
+	u.mu.Unlock()
+	return max(time.Until(time.UnixMilli(next)), 0), changed
 }

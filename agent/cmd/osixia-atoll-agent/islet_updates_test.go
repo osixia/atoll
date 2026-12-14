@@ -420,6 +420,15 @@ func TestIsletUpdatesSearched(t *testing.T) {
 	if r.Error != "" || r.IsletUpdatePlan.GetNextSearchUnix() != now.Add(isletupdate.SearchRetry).Unix() {
 		t.Fatalf("after a search that did not end well: %v", r)
 	}
+	// The interface learns of the earlier deadline through its usual
+	// watch, with no request to the agent to change it.
+	now = now.Add(3 * time.Minute)
+	s.updates.internetRestored()
+	watch := withWatch(call, newChanges())
+	r = watch(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_WATCH})
+	if r.Error != "" || r.IsletUpdatePlan.GetNextSearchUnix() != now.Unix() {
+		t.Fatalf("retry due now: %v", r)
+	}
 	r = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES_SEARCHED, IsletUpdatesEnded: true})
 	every := time.Duration(policy.DefaultUpdateCheckHours) * time.Hour
 	next := time.Unix(r.IsletUpdatePlan.GetNextSearchUnix(), 0)

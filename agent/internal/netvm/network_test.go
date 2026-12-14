@@ -7,6 +7,51 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Only a transition to full connectivity on the current uplink counts.
+// The watch must see the retry before it sees the new network state.
+func TestInternetRestored(t *testing.T) {
+	events := make(chan int, 12)
+	_, vm, ctx := joined(t, func(m *Manager) {
+		restored := 0
+		m.InternetRestored = func() { restored++ }
+		m.Changed = func() { events <- restored }
+	})
+	check := func(want int) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("Internet restored %d times, want %d", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("no change reported")
+		}
+	}
+	check(0) // initial networks in range
+	send := func(generation uint64, connectivity netvmv1.Connectivity, address string) {
+		s := &netvmv1.Status{Generation: generation, Connectivity: connectivity}
+		if address != "" {
+			s.Uplink = &netvmv1.Uplink{Address: address, Gateway: "192.0.2.1"}
+		}
+		vm.send(&netvmv1.VmMessage{Body: &netvmv1.VmMessage_Status{Status: s}})
+	}
+	const full = netvmv1.Connectivity_CONNECTIVITY_FULL
+	send(0, full, "192.0.2.2/24")
+	send(1, full, "")
+	check(0)
+	send(1, netvmv1.Connectivity_CONNECTIVITY_PORTAL, "192.0.2.2/24")
+	check(0)
+	send(1, full, "192.0.2.2/24")
+	check(1)
+	send(1, full, "192.0.2.2/24")
+	send(1, full, "192.0.2.3/24")
+	check(1)
+	send(1, netvmv1.Connectivity_CONNECTIVITY_LIMITED, "192.0.2.3/24")
+	check(1)
+	send(1, full, "192.0.2.3/24")
+	check(2)
+}
+
 // What the tunnels depend on changes with another network, address,
 // gateway, resolvers or test of the network, never with the same state
 // again (ARCHITECTURE.md 9.3).

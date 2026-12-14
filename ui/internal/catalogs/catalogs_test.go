@@ -122,6 +122,11 @@ func TestServer(t *testing.T) {
 	}
 	// No answer: the one kept, read again from the disk.
 	answering = false
+	// An update check must try the server even with a recent catalog in
+	// memory. The saved version remains visible but the check failed.
+	if s, err := c.ReadForUpdate(t.Context(), src); err != nil || !s.Fallback || !s.Catalog.Generated.Equal(older) {
+		t.Fatalf("offline update: %+v %v", s, err)
+	}
 	c2 := &Catalogs{State: c.State, download: c.download}
 	if got, err := c2.Read(context.Background(), src); err != nil || !got.Generated.Equal(older) {
 		t.Fatalf("offline: %+v %v", got, err)
@@ -129,7 +134,9 @@ func TestServer(t *testing.T) {
 	// A download of a file, removed by done.
 	answering = true
 	write(t, served, key, now.Add(time.Hour), []byte("v3"))
-	c.read = nil
+	if s, err := c.ReadForUpdate(t.Context(), src); err != nil || s.Fallback || !s.Catalog.Generated.Equal(now.Add(time.Hour)) {
+		t.Fatalf("online update: %+v %v", s, err)
+	}
 	got, _ = c.Read(context.Background(), src)
 	f, done, err := c.Open(context.Background(), src, got.Items[0], nil)
 	if err != nil {

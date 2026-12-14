@@ -163,6 +163,8 @@ type Signed struct {
 	Catalog   catalog.Catalog
 	Raw       []byte
 	Signature []byte
+	// Fallback is a verified copy kept when the source did not answer.
+	Fallback bool
 }
 
 // fresh is how long a catalog read is shown again without asking anew.
@@ -193,11 +195,17 @@ func (c *Catalogs) ReadSigned(ctx context.Context, src Source) (Signed, error) {
 		return r.s, nil
 	}
 	c.mu.Unlock()
-	kept, keptOK := c.kept(src)
+	return c.ReadForUpdate(ctx, src)
+}
+
+// ReadForUpdate checks the source even if the interface recently showed
+// its catalog. A saved copy still lets it show the last known versions.
+func (c *Catalogs) ReadForUpdate(ctx context.Context, src Source) (Signed, error) {
 	raw, sig, err := c.get(ctx, src)
 	if err != nil {
 		log.Printf("catalogs: %s: %v", src.where(), err)
-		if keptOK {
+		if kept, ok := c.kept(src); ok {
+			kept.Fallback = true
 			return kept, nil
 		}
 		return Signed{}, ErrUnreachable

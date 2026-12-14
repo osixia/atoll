@@ -832,6 +832,9 @@ func main() {
 		},
 	}
 	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
+	if networkVM != nil {
+		networkVM.InternetRestored = islet.updates.internetRestored
+	}
 	// The images no islet stands on any more, left by a removal or an
 	// update interrupted.
 	islet.pruneImages()
@@ -923,6 +926,7 @@ func main() {
 		if m == nil {
 			return
 		}
+		m.InternetRestored = islet.updates.internetRestored
 		if err := m.SetHostname(publicname.Hostname(public.name())); err != nil {
 			log.Printf("public name: network: %v", err)
 		}
@@ -977,9 +981,12 @@ func main() {
 			return netRules(), true
 		}
 		hostNetwork.Listed = stateChanges.bump
-		hostNetwork.Changed = func(hostnm.State) {
+		hostNetwork.Changed = func(internetRestored bool) {
 			if vms.Network() == nil {
 				service.NetworkChanged()
+				if internetRestored {
+					islet.updates.internetRestored()
+				}
 				stateChanges.bump()
 			}
 		}

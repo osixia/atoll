@@ -1,11 +1,26 @@
 package hostnm
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/netvm"
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
 )
+
+func TestInternetRestored(t *testing.T) {
+	var got []bool
+	w := Watcher{Changed: func(restored bool) { got = append(got, restored) }}
+	w.set(State{Uplink: "portal"})
+	w.set(State{Uplink: "online", internet: true})
+	w.set(State{Uplink: "online", internet: true})
+	w.set(State{Uplink: "new address", internet: true})
+	w.set(State{})
+	w.set(State{Uplink: "online", internet: true})
+	if !slices.Equal(got, []bool{false, true, false, false, true}) {
+		t.Fatalf("Internet restored on changes: %v", got)
+	}
+}
 
 // Access point flags of NetworkManager, as the tests give them.
 const (

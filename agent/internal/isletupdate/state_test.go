@@ -256,3 +256,67 @@ func TestSearches(t *testing.T) {
 		t.Fatalf("drawn over %v: %v", span, err)
 	}
 }
+
+// A change of the network brings the next search forward only after a
+// search that did not end well, never within a minute of it, and is kept.
+func TestNetworkChanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	c := policy.Computer{}
+	none := func(time.Duration) time.Duration { return 0 }
+	started := day0.Add(-time.Hour)
+	if err := s.NetworkChanged(day0); err != nil {
+		t.Fatal(err)
+	}
+	if next := s.NextSearch(started, c); !next.Equal(started.Add(SearchFirst)) {
+		t.Fatalf("never searched: %v", next)
+	}
+	every := policy.DefaultUpdateCheckHours * time.Hour
+	if _, err := s.Searched(day0, true, c, none); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NetworkChanged(day0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if next := s.NextSearch(started, c); !next.Equal(day0.Add(every - every/20)) {
+		t.Fatalf("ended well, brought forward: %v", next)
+	}
+	failed := day0.Add(2 * time.Hour)
+	if _, err := s.Searched(failed, false, c, none); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NetworkChanged(failed.Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if next := s.NextSearch(started, c); !next.Equal(failed.Add(SearchAfterNetwork)) {
+		t.Fatalf("within a minute of the failure: %v", next)
+	}
+	if err := s.NetworkChanged(failed.Add(5 * time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if next := s.NextSearch(started, c); !next.Equal(failed.Add(SearchAfterNetwork)) {
+		t.Fatalf("pushed back by a later change: %v", next)
+	}
+	if next := OpenState(path).NextSearch(started, c); !next.Equal(failed.Add(SearchAfterNetwork)) {
+		t.Fatalf("not kept: %v", next)
+	}
+}
+
+func TestNetworkRetryLeavesAFullMinute(t *testing.T) {
+	s := OpenState(filepath.Join(t.TempDir(), "updates.json"))
+	c := policy.Computer{UpdateCheckHours: &policy.Setting[int]{Value: 1}}
+	if _, err := s.Searched(day0, true, c, func(time.Duration) time.Duration { return 0 }); err != nil {
+		t.Fatal(err)
+	}
+	// A manual search failed just before the regular one was due.
+	failed := day0.Add(time.Hour - 30*time.Second + time.Millisecond)
+	if _, err := s.Searched(failed, false, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NetworkChanged(failed.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if delay := s.NextSearch(day0, c).Sub(failed); delay < time.Minute || delay >= time.Minute+time.Second {
+		t.Fatalf("retry after %v", delay)
+	}
+}

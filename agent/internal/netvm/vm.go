@@ -155,6 +155,9 @@ type Manager struct {
 	// following at once, another network, address, gateway or resolvers, or
 	// a network that lets it out again, the tunnels trying again at once.
 	NetworkChanged func()
+	// InternetRestored reports a transition to full connectivity on a
+	// validated uplink, before Changed wakes the interface.
+	InternetRestored func()
 	// USBReady allows USB relays once the VM has applied its configuration.
 	// Serialize callbacks separately: USB may call back into this manager.
 	USBReady func(bool)
@@ -799,6 +802,7 @@ func (m *Manager) follow(ctx context.Context) error {
 				continue
 			}
 			before := m.uplink()
+			restored := online(b.Status) && !online(m.status)
 			applied := m.status == nil || m.status.Generation != b.Status.Generation
 			differs := m.status == nil || !proto.Equal(m.status, b.Status)
 			m.status = b.Status
@@ -810,6 +814,9 @@ func (m *Manager) follow(ctx context.Context) error {
 			}
 			if applied {
 				m.syncUSB()
+			}
+			if restored && m.InternetRestored != nil {
+				m.InternetRestored()
 			}
 			if differs && m.Changed != nil {
 				m.Changed()
@@ -1092,6 +1099,10 @@ func (m *Manager) medium() string {
 		return WiFi
 	}
 	return Wired
+}
+
+func online(s *netvmv1.Status) bool {
+	return s.GetConnectivity() == netvmv1.Connectivity_CONNECTIVITY_FULL && s.GetUplink().GetGateway() != ""
 }
 
 // uplink is what the tunnels depend on in the state of the VM, empty while

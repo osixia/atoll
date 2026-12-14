@@ -390,6 +390,8 @@ func (s *State) Current(now time.Time, c policy.Computer) Plan {
 const (
 	SearchFirst = 2 * time.Minute
 	SearchRetry = 15 * time.Minute
+	// A return of Internet access can shorten a retry to one minute.
+	SearchAfterNetwork = time.Minute
 )
 
 // NextSearch is when the next search is due: the one drawn after the last
@@ -400,6 +402,10 @@ func (s *State) NextSearch(started time.Time, c policy.Computer) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	first := started.Add(SearchFirst)
+	// Even a change in frequency must leave a minute after a failure.
+	if retry := time.Unix(s.f.TriedUnix, 0).Add(SearchAfterNetwork); s.f.TriedUnix > s.f.SearchedUnix && retry.After(first) {
+		first = retry
+	}
 	var next time.Time
 	if s.f.NextSearchUnix > 0 {
 		next = time.Unix(s.f.NextSearchUnix, 0)
@@ -434,11 +440,39 @@ func (s *State) Searched(now time.Time, ended bool, c policy.Computer, draw func
 		s.f.SearchedUnix = now.Unix()
 	}
 	s.f.TriedUnix, s.f.NextSearchUnix = now.Unix(), next.Unix()
+	if !ended && now.Nanosecond() != 0 {
+		// Deadlines are in whole seconds. Never round the minute short.
+		s.f.TriedUnix++
+	}
 	if err := s.save(); err != nil {
 		s.f = before
 		return time.Time{}, err
 	}
 	return next, nil
+}
+
+// NetworkChanged advances a failed search's retry when Internet access
+// returns, at most once per failure.
+func (s *State) NetworkChanged(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	if s.f.TriedUnix == 0 || s.f.TriedUnix <= s.f.SearchedUnix {
+		return nil
+	}
+	due := max(now.Unix(), s.f.TriedUnix+int64(SearchAfterNetwork/time.Second))
+	if s.f.NextSearchUnix <= due {
+		return nil
+	}
+	before := s.f
+	s.f.NextSearchUnix = due
+	if err := s.save(); err != nil {
+		s.f = before
+		return err
+	}
+	return nil
 }
 
 // checkEvery is the frequency of the searches of the rules c.

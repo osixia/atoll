@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -87,11 +88,23 @@ func drawSearch(span time.Duration) time.Duration {
 	return rand.N(span)
 }
 
+// The network watcher wakes the interface after this call, so its next
+// snapshot already carries the new deadline.
+func (u *isletUpdates) internetRestored() {
+	if err := u.state.NetworkChanged(u.clock()); err != nil {
+		log.Printf("islet updates: could not bring the next search forward: %v", err)
+	}
+}
+
+func (s *islets) nextSearchUnix() int64 {
+	u := s.updates
+	return u.state.NextSearch(u.startedAt(), s.computerNow()).Unix()
+}
+
 // planOf is the plan p for the interface, with when to search next.
 func (s *islets) planOf(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 	out := planResponse(p)
-	u := s.updates
-	out.NextSearchUnix = u.state.NextSearch(u.startedAt(), s.computerNow()).Unix()
+	out.NextSearchUnix = s.nextSearchUnix()
 	return out
 }
 

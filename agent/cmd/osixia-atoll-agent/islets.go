@@ -374,6 +374,14 @@ func withoutIslet(r *agentv1.FileSending, id string) *agentv1.FileSending {
 func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, s *islets) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		switch r.Action {
+		case agentv1.Action_ACTION_SNAPSHOT:
+			response := call(ctx, r)
+			// A watch needs only the deadline, even when the network
+			// change is otherwise invisible to the interface.
+			if s.updates != nil && response.Error == "" {
+				response.IsletUpdatePlan = &agentv1.IsletUpdatePlan{NextSearchUnix: s.nextSearchUnix()}
+			}
+			return response
 		case agentv1.Action_ACTION_MANAGED_ISLET_CREATE:
 			s.mu.Lock()
 			defer s.mu.Unlock()

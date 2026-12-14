@@ -53,6 +53,17 @@ type IsletUpdatePlan struct {
 
 var errNoPlan = errors.New("Les mises à jour des îlots ne sont pas disponibles.")
 
+// NextIsletSearch gives the deadline in milliseconds and closes the
+// channel when it changes. Reading both together cannot miss a change.
+func (c *Client) NextIsletSearch() (int64, <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.searchChanged == nil {
+		c.searchChanged = make(chan struct{})
+	}
+	return c.nextSearchUnix * 1000, c.searchChanged
+}
+
 func plan(r *agentv1.Response) (IsletUpdatePlan, error) {
 	p := r.GetIsletUpdatePlan()
 	if p == nil {

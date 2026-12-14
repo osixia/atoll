@@ -217,6 +217,9 @@ type Client struct {
 	isletInstances map[string]string
 	// isletPrevious are the former versions of islets kept by renewals.
 	isletPrevious []IsletPrevious
+	// The next search comes with the watch as well as the update plan.
+	nextSearchUnix int64
+	searchChanged  chan struct{}
 	// catalogs are the catalogs trusted beside that of Osixia, as the last
 	// response said.
 	catalogs []TrustedCatalog
@@ -304,6 +307,13 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		return response, err
 	}
 	c.instance, c.revision = response.Instance, response.Revision
+	if next := response.GetIsletUpdatePlan().GetNextSearchUnix(); next > 0 && next != c.nextSearchUnix {
+		c.nextSearchUnix = next
+		if c.searchChanged != nil {
+			close(c.searchChanged)
+			c.searchChanged = nil
+		}
+	}
 	c.state = State{Available: true, CanManage: response.CanManage, CanAssign: response.CanAssign, CanConnect: response.CanConnect, Configs: []Config{}, Places: []Place{}, LocalNetwork: append([]string{}, response.LocalNetwork...), NoNetwork: append([]string{}, response.NoNetwork...), TunnelsOnly: append([]string{}, response.TunnelsOnly...), HostNetwork: response.HostNetwork,
 		MediaChoice: response.MediaChoice, NoWired: append([]string{}, response.NoWired...), NoWifi: append([]string{}, response.NoWifi...), Medium: response.Medium, PresenceChoice: response.PresenceChoice}
 	c.tunnels = []settings.Tunnel{}

@@ -47,6 +47,7 @@ const (
 	connectivityNone    = 1
 	connectivityPortal  = 2
 	connectivityLimited = 3
+	connectivityFull    = 4
 
 	// maxDevices bounds what is read of the devices: the bus is the system's,
 	// but a list without end would only cost.
@@ -66,16 +67,17 @@ type State struct {
 	// Uplink is what the tunnels depend on: it changes when the computer
 	// joins another network, gets another address or gets out after a
 	// portal.
-	Uplink string
+	Uplink   string
+	internet bool
 }
 
 // Watcher follows NetworkManager. Enforce gives the rules of the policy,
 // false while they do not apply on the computer (its cards in the network
-// VM, no Osixia Atoll session, no space open); Changed receives each new
-// state.
+// VM, no Osixia Atoll session, no space open). Changed reports every
+// change and whether Internet access just became available.
 type Watcher struct {
 	Enforce func() (netvm.Rules, bool)
-	Changed func(State)
+	Changed func(internetRestored bool)
 	// Listed is told when the networks in range it refuses change.
 	Listed func()
 
@@ -214,10 +216,11 @@ func drain(signals chan *dbus.Signal) bool {
 func (w *Watcher) set(s State) {
 	w.mu.Lock()
 	changed := s != w.state
+	restored := s.internet && !w.state.internet
 	w.state = s
 	w.mu.Unlock()
 	if changed && w.Changed != nil {
-		w.Changed(s)
+		w.Changed(restored)
 	}
 }
 
@@ -450,7 +453,7 @@ func state(ctx context.Context, conn *dbus.Conn, nm map[string]dbus.Variant) Sta
 	if err != nil {
 		return State{Diagnosis: "Cet ordinateur n’est connecté à aucun réseau."}
 	}
-	s := State{}
+	s := State{internet: connectivity == connectivityFull}
 	// By the card it goes out by: another kind (a modem, a bridge) is
 	// neither, the islets kept from one way closed in doubt.
 	if devices := value[[]dbus.ObjectPath](active, "Devices"); len(devices) > 0 {
