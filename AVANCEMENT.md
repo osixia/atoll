@@ -48,7 +48,10 @@ La revue d’ARCHITECTURE.md se code décision par décision (ci-dessus) ; les e
   - les clés, sans VM USB (l’ordinateur tenant l’USB) : écriture (demande d’inscription à un réseau privé, export des réglages et des données) et import (11.6.1) ; un catalogue sur une clé (`osixia-atoll-islet mirror`, « Mises à jour depuis une clé » : îlot ajouté, nouvelle version prise) ;
   - sans les mises à jour de la distribution : « Éteindre ou verrouiller » sans « Mettre à jour et éteindre », le verrouillage et son extinction, la page Mises à jour et « Depuis une clé » (catalogue seul), Administration sans « Batterie minimale » ; une configuration de l’ordinateur qui avait `updateMinBattery` s’ouvre, le réglage écarté et dit dans le journal ;
   À coder :
-  - l’ISO comme source de mises à jour (13.3, « Sans réseau, par une clé ») et les catalogues embarqués dans l’ISO d’une organisation (6.0) ; question ouverte d’abord : lire l’intérieur d’une ISO d’une clé sans la monter dans le noyau de l’ordinateur ;
+  - les catalogues embarqués dans l’ISO d’une organisation (6.0) : le choix des îlots copiés, la vérification des images à l’installation et leur rangement ;
+  - la mise à jour du système de notre ISO sur le poste par `osixia-atoll-agent` : seuls les fichiers changés téléchargés, second déploiement, emplacements de démarrage, signal de confirmation, retour automatique, prise d’effet à l’extinction choisie et deux reports (13.3, « État » et « Prise d’effet ») ;
+  - relancer la recherche des mises à jour après une connexion au réseau (13.3, « Quand chercher ») ;
+  - l’ISO, ou une copie du dépôt OSTree sur une clé, comme source du système, sans jamais revenir en arrière (13.3, « Sans réseau, par une clé ») ; question ouverte d’abord : lire l’intérieur d’une ISO d’une clé sans la monter dans le noyau de l’ordinateur ;
   - la source du système depuis le fichier d’organisation sur l’ISO (dépôt OSTree d’Osixia, miroir ou celui de l’organisation) et sa configuration par l’installateur et le MDM ;
   - le réglage de report de l’installation dans Administration, quand la prise d’effet des mises à jour de l’ordinateur est prise en charge.
 - Autorisation du premier démarrage d’une personne (ARCHITECTURE.md 6.0.1) : une personne n’existe que si l’administrateur ou le MDM l’a ajoutée ; avec un MDM, code d’activation à usage unique par personne.
@@ -69,6 +72,12 @@ La revue d’ARCHITECTURE.md se code décision par décision (ci-dessus) ; les e
 - Clés USB quand l’ordinateur tient l’USB (ARCHITECTURE.md 11.6.1, « Fichiers ») : essayer la lecture par `osixia-atoll-agent` (espace de montage à lui, disques de l’ordinateur écartés), ainsi que l’import des réglages et des données d’un autre ordinateur par ce même chemin.
 - Une clé qu’un îlot tient (ARCHITECTURE.md 11.6.1) : essayer « L’utiliser ici » sur la machine, clé de stockage et clé de sécurité, des deux côtés, et le retour à l’îlot à la fermeture de l’écran.
   Avec les exports et la reprise de poste (ARCHITECTURE.md 8.6) : la clé de sécurité est enregistrée de nouveau sur l’ordinateur d’arrivée à la création du coffre, la personne gardant le code de sa clé, sans rien dans l’export ; l’autorisation « lockout » du TPM, propre à chaque ordinateur, n’entre jamais dans un export, même pour un modèle ; la forme du code fixée par la politique s’applique selon le matériel de l’ordinateur d’arrivée, et une forme impossible à y suivre (clé imposée qui ne peut servir, PIN sans TPM) dit à la personne ce qui manque au lieu de la bloquer sans explication.
+- **Profil d’énergie** changé par `osixia-atoll-agent`, plus par l’interface auprès de `power-profiles-daemon` (ARCHITECTURE.md 10.3).
+- **Son des îlots** : le chemin de sortie choisi par `osixia-atoll-agent` (ARCHITECTURE.md 10.1, « Capture »).
+- **Câble avec certificat (EAP-TLS)** : les certificats de l’ordinateur donnés par la politique et rattachés au TPM (ARCHITECTURE.md 9.5).
+- **3D des îlots** rendue dans un processus à part, confiné (vhost-user-gpu) (ARCHITECTURE.md 11.3).
+- **Envois entre îlots** : un journal de chaque envoi (source, destination, nombre, tailles, issue) ; « Rendre sûr » par une VM système jetable, que la politique peut imposer (ARCHITECTURE.md 11.7).
+- **Boîtes Vagrant en entrée** : lues comme non vérifiées, en mode administrateur seulement, interdites par défaut sur un poste géré (ARCHITECTURE.md 12.9, 12.10).
 - Avant un déploiement sur des postes confiés (revue du 24 novembre) : distinguer les profils de démarrage renforcé ou non sur l’ISO et l’intégrité du système après l’ouverture de `root` ; délais de révocation par accès sensible ; qualifier l’échec de capture USB sous isolement imposé, la fenêtre USB du démarrage et un VPN obligatoire pendant les transitions des VM système.
 
 ## Export et import : reste à faire
@@ -82,6 +91,16 @@ La revue d’ARCHITECTURE.md se code décision par décision (ci-dessus) ; les e
 
 - Côté Atoll, réalisable sans MDM : au premier démarrage d’un poste neuf, lire le fichier d’organisation, écrire la demande sur la clé, lire la réponse et raccorder le magasin local. Appliquer la configuration initiale de façon rejouable. Essayer l’échange USB, le redémarrage après acceptation de la réponse et la reprise pendant l’application, avec une réponse signée par une clé de test.
 - Côté MDM, à reprendre quand il existera : importer et approuver la demande, attribuer le numéro d’inventaire, signer la réponse et confirmer l’inscription au retour du réseau. Valider ensuite l’échange complet avec un opérateur.
+
+- L’écran de démarrage laissé seul n’éteint pas l’ordinateur pendant l’inscription auprès d’une organisation (ARCHITECTURE.md 6.0.1, « Écran laissé seul »).
+
+### Avec le MDM, côté poste
+
+- Export et import imposés par la configuration signée de l’ordinateur, rapprochés au retour du réseau (ARCHITECTURE.md 8.6, « Exporter et importer, permis ou interdits »).
+- Dossier d’export signé par le MDM et chiffré pour l’ordinateur (HPKE, protection `mdm`) (ARCHITECTURE.md 8.6, « Avec le MDM, hors ligne »).
+- Réseaux privés de l’organisation et droits de la personne reçus du MDM ; inscription WireGuard et IKEv2 de l’ordinateur par le MDM, certificat IKEv2 renouvelé seul (ARCHITECTURE.md 9, 6.3).
+- Paquets du service invité distribués par le MDM, avec un plancher de versions signé gardé hors de l’îlot (ARCHITECTURE.md 13.1).
+- Recherche immédiate des mises à jour demandée par le MDM (ARCHITECTURE.md 13.3, « Quand chercher »).
 
 ### Duplication sur le même ordinateur : essais sur notre ISO
 
