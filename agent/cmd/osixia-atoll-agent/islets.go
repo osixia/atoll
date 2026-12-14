@@ -193,6 +193,11 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 		}
 		identity.Instance = instance
 	}
+	if s.updates != nil {
+		if err := s.updates.state.Check(); err != nil {
+			return "", err
+		}
+	}
 	e, err := s.trusted.Add(identity)
 	if errors.Is(err, envlist.ErrInstanceTaken) {
 		return "", errors.New("Cet îlot est déjà sur cet ordinateur.")
@@ -209,6 +214,14 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 		_ = s.trusted.Remove(e.ID)
 		log.Printf("islets: %s not added: %v", e.ID, cause)
 		return "", errors.New("L’îlot n’a pas pu être ajouté.")
+	}
+	// A reused identifier must never inherit an offer or its deadline,
+	// including after recovery of a previously unreadable history.
+	if s.updates != nil {
+		if err := s.updates.state.Updated(e.ID); err != nil {
+			_ = s.trusted.Remove(e.ID)
+			return "", err
+		}
 	}
 	if err := s.network.AddEnvironment(ctx, e.ID, e.Index); err != nil {
 		return undo(err)
@@ -260,7 +273,10 @@ func (s *islets) remove(ctx context.Context, id string) error {
 		return errors.New("Retirer un îlot n’est pas permis sur cet ordinateur.")
 	}
 	entry, ok := s.entry(id)
-	if !ok || !entry.Islet {
+	if !ok && managedIsletID.MatchString(id) {
+		return nil // already removed here, as in authorizeRemoval
+	}
+	if !ok || !entry.Islet || s.person != nil && entry.Person != s.person() {
 		return errors.New("Îlot inconnu.")
 	}
 	if s.applied != nil && s.applied().Required(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true)) {
@@ -289,7 +305,8 @@ func (s *islets) remove(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	if s.updates != nil {
+	// An unreadable history stays untouched and continues to block reuse.
+	if s.updates != nil && s.updates.state.Check() == nil {
 		if err := s.updates.state.Updated(id); err != nil {
 			return err
 		}

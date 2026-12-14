@@ -1186,7 +1186,9 @@ L’interface affiche occupation et espace libre de l’espace personnel et de d
 
 Le retrait de l’îlot est une action distincte, confirmée par la personne ou l’administrateur, avec annonce de la perte des données. Il supprime surcouche et états UEFI/TPM et invalide reprises et instantanés, sans toucher le coffre, ses autres îlots ni la référence commune ; instance et services doivent être arrêtés. Dans un coffre verrouillé, la suppression attend son ouverture autorisée, n’est pas dite terminée et se réévalue avant exécution. L’interdiction de démarrage n’attend pas cette suppression.
 
-Une réattribution peut réutiliser l’instance conservée après vérification de la politique, de sa référence et de ses autorisations, sans rétablir d’anciens droits. Les images suivent la section 11.2.
+**Cible.** Une réattribution peut réutiliser l’instance conservée après vérification de la politique, de sa référence et de ses autorisations, sans rétablir d’anciens droits. Les images suivent la section 11.2.
+
+**Fait.** Une configuration devenue incompatible ne permet aucun démarrage. Pour le retrait confirmé, `osixia-atoll-agent` vérifie directement auprès de libvirt l’identité et l’arrêt de l’îlot ou son absence. Les autorisations habituelles restent nécessaires. Un historique de mises à jour illisible reste intact et empêche la réutilisation des identifiants.
 
 #### 11.2.5 Sauvegardes locales et retour arrière
 

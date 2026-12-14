@@ -384,3 +384,47 @@ func TestManagedIsletWithoutVMIsAbsent(t *testing.T) {
 		t.Fatalf("before the admission: %v %q", r.GetPilotIsletState(), r.GetError())
 	}
 }
+
+func TestIncompatibleIsletOnlyReportsStopped(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	owners, err := envlist.Open(filepath.Join(dir, "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := entry.ID
+	t.Setenv("NAME", agentipc.EnvironmentDomain(id))
+	script := `#!/bin/bash
+case "$4" in
+domname) echo "$NAME" ;;
+domstats) echo "Domain: '$NAME'"; echo "state.state=$CODE" ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "virsh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := &managedIslet{uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", owner: entry.Person}
+	domains := &managedIslets{domains: map[string]*managedIslet{id: d}}
+	d.incompatible.Store(true)
+	for _, code := range []string{"1", "3", "4", "5", "7", "unknown"} {
+		t.Setenv("CODE", code)
+		got := d.unavailableState(context.Background(), id)
+		var want agentv1.PilotIsletState
+		if code == "5" {
+			want = agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF
+		}
+		bulk := managedStates(context.Background(), domains, owners, entry.Person, nil, nil)
+		if got != want || bulk.ManagedIsletStates[id] != want || d.ready.Load() {
+			t.Fatalf("code %s: %v, %v", code, got, bulk)
+		}
+	}
+	t.Setenv("CODE", "5")
+	if other := managedStates(context.Background(), domains, owners, "bob", nil, nil); len(other.ManagedIsletStates) != 0 {
+		t.Fatal("state disclosed to another person")
+	}
+}

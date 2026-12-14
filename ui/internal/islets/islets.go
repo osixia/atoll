@@ -584,9 +584,7 @@ func (s *Store) makeInstance(ctx context.Context, r Record, capacity int64, prep
 }
 
 // Remove deletes the islet id, its disks and its firmware state: the work in
-// it is lost. The caller has made sure that its VM is off. The directory leaves
-// first, so that an interrupted removal goes on at the next start rather than
-// showing half an islet.
+// it is lost. Keep the local record until the agent confirms removal.
 func (s *Store) Remove(ctx context.Context, id string) error {
 	s.importing.Lock()
 	defer s.importing.Unlock()
@@ -595,6 +593,11 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 	s.mu.Unlock()
 	if !known {
 		return ErrUnknown
+	}
+	if s.Release != nil {
+		if err := s.Release(ctx, id); err != nil {
+			return err
+		}
 	}
 	gone := filepath.Join(s.Dir, removing+id)
 	if err := os.Rename(filepath.Join(s.Dir, id), gone); err != nil {
@@ -607,7 +610,6 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 	if err := os.RemoveAll(gone); err != nil {
 		return err
 	}
-	s.release(ctx, id)
 	s.pruneImages()
 	return nil
 }

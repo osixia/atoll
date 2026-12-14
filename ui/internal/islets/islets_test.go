@@ -699,3 +699,17 @@ func TestARMImportAndInstance(t *testing.T) {
 		t.Fatalf("instance: %+v: %v", copied, err)
 	}
 }
+
+func TestRemovalRefusedKeepsRecord(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	r, err := s.Import(ctx, bytes.NewReader(file(t, testManifest(), testDisk, nil)), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("refused")
+	s.Release = func(context.Context, string) error { return refused }
+	if !errors.Is(s.Remove(ctx, r.ID), refused) || len(s.List()) != 1 || !exists(filepath.Join(s.Dir, r.ID)) {
+		t.Fatal("lost record on refusal")
+	}
+}

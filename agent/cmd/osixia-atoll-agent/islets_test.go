@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -291,5 +293,31 @@ func TestRemoveManagedIsletUndefinesFirst(t *testing.T) {
 	}
 	if _, ok := s.trusted.Index(id); ok || len(asked) != 2 {
 		t.Fatalf("not removed: %v", asked)
+	}
+}
+
+func TestRemoveWithUnreadableHistory(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	ctx := context.Background()
+	id, err := s.add(ctx, testManifest, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "history")
+	if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.updates = &isletUpdates{state: isletupdate.OpenState(path)}
+	if err := s.remove(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.add(ctx, testManifest, nil, ""); !errors.Is(err, isletupdate.ErrState) {
+		t.Fatalf("reuse: %v", err)
+	}
+	if _, ok := s.trusted.Index(id); ok {
+		t.Fatal("identifier reused")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "invalid" {
+		t.Fatal("history changed")
 	}
 }

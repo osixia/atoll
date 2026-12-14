@@ -50,8 +50,9 @@ type managedIslet struct {
 	listener       *net.UnixListener
 	op             sync.Mutex
 	// ready: tap, mac and display are checked and stay as they are.
-	ready       atomic.Bool
-	memoryKills atomic.Uint64
+	ready        atomic.Bool
+	incompatible atomic.Bool // may report a confirmed stop, never ready on that basis
+	memoryKills  atomic.Uint64
 	// standby: paused, its memory sent to the swap of the host
 	// (ACTION_MANAGED_ISLET_RECLAIM); it does not count in the memory
 	// budget until it resumes (memoryBudget). Lost when osixia-atoll-agent
@@ -312,6 +313,7 @@ func (m *managedIslets) prepare(ctx context.Context, id string, d *managedIslet)
 	sessionUID, owners, listen := m.sessionUID, m.owners, m.listenFn
 	m.mu.RUnlock()
 	d.tried = time.Now()
+	d.incompatible.Store(false)
 	if d.ready.Load() {
 		return nil
 	}
@@ -333,6 +335,7 @@ func (m *managedIslets) prepare(ctx context.Context, id string, d *managedIslet)
 	for _, e := range owners.Entries() {
 		if e.ID == id {
 			if err := checkIsletExecution(e.System, e.Arch()); err != nil {
+				d.incompatible.Store(e.DomainUUID == d.uuid)
 				return err
 			}
 			d.architecture = e.Arch()
@@ -795,10 +798,11 @@ func withManagedIslets(
 				cancel()
 			}
 			if err != nil {
-				// Its VM gone from libvirt, it never comes back: told absent,
-				// for the interface to offer its removal.
-				if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_STATE && managedDomainGone(ctx, request.Environment) {
-					return &agentv1.Response{PilotIsletState: agentv1.PilotIsletState_PILOT_ISLET_STATE_ABSENT}
+				// A state request bearing an image also asks us to verify it.
+				if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_STATE && request.Id == "" {
+					if state := domain.unavailableState(ctx, request.Environment); state != 0 {
+						return &agentv1.Response{PilotIsletState: state}
+					}
 				}
 				log.Printf("managed islet %s: %v; still unavailable", request.Environment, err)
 				return &agentv1.Response{Error: "Cet îlot est indisponible pour le moment. Réessayez dans un instant."}
@@ -1435,7 +1439,11 @@ func (m *managedIslets) removeDomain(ctx context.Context, entry envlist.Entry, s
 	if err != nil {
 		return err
 	}
-	if slices.Contains(strings.Fields(string(uuids)), entry.DomainUUID) {
+	if !slices.Contains(strings.Fields(string(uuids)), entry.DomainUUID) {
+		if !managedDomainGone(ctx, id) {
+			return errors.New("cannot confirm absence of the managed domain")
+		}
+	} else {
 		virsh, err := managedDomain(ctx, id, entry.DomainUUID)
 		if err != nil {
 			return err

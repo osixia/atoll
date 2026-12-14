@@ -23,11 +23,22 @@ func managedStates(ctx context.Context, domains *managedIslets, owners *envlist.
 	}
 	byName, seen := parseDomainStates(string(out))
 	states := map[string]agentv1.PilotIsletState{}
-	for id, d := range domains.snapshot() {
+	for id, d := range domains.all() {
 		if d.owner != current || !owners.Owned(id, current) {
 			continue
 		}
 		state, ok := byName[agentipc.EnvironmentDomain(id)]
+		if !d.ready.Load() {
+			// Reuse this poll. The individual check also matches the UUID.
+			if d.incompatible.Load() {
+				if !seen[agentipc.EnvironmentDomain(id)] {
+					states[id] = agentv1.PilotIsletState_PILOT_ISLET_STATE_ABSENT
+				} else if state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+					states[id] = state
+				}
+			}
+			continue
+		}
 		if !ok {
 			// Its VM is gone from libvirt: nothing to close, the interface
 			// may let it be removed (removeDomain bears the missing VM).
@@ -64,6 +75,23 @@ func (d *managedIslet) stopCompanionsSeenOff(station *stationLock) {
 	if d.companions && station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED {
 		_ = d.stopCompanions()
 	}
+}
+
+func (d *managedIslet) unavailableState(ctx context.Context, id string) agentv1.PilotIsletState {
+	if d.incompatible.Load() {
+		virsh, err := managedDomain(ctx, id, d.uuid)
+		if err == nil {
+			state, err := readPilotIsletState(ctx, virsh)
+			if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+				return state
+			}
+			return 0
+		}
+	}
+	if managedDomainGone(ctx, id) {
+		return agentv1.PilotIsletState_PILOT_ISLET_STATE_ABSENT
+	}
+	return 0
 }
 
 // managedDomainGone tells whether libvirt answers without the VM of the
