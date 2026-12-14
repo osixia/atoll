@@ -254,7 +254,7 @@ func AuthorizeComputer() {
 	if read(authorizedDefault) == "0" {
 		write(authorizedDefault, "1")
 	}
-	ReleasePorts()
+	retryPorts := ReleasePorts() != nil
 	devices, probe, until := usbDevices, driversProbe, time.Now().Add(authorizeFor)
 	authorizeComputer(devices, probe)
 	admissionGeneration.Unlock()
@@ -265,6 +265,9 @@ func AuthorizeComputer() {
 			if admissionGeneration.epoch != epoch {
 				admissionGeneration.Unlock()
 				return
+			}
+			if retryPorts {
+				retryPorts = ReleasePorts() != nil
 			}
 			authorizeComputer(devices, probe)
 			admissionGeneration.Unlock()

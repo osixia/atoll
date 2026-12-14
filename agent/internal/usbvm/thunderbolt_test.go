@@ -3,6 +3,7 @@ package usbvm
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/devhardware"
@@ -73,5 +74,54 @@ func TestThunderboltPortsUnknownFailClosed(t *testing.T) {
 	m := &Manager{Config: Config{Controllers: controllers}}
 	if err := m.holdPorts(); err == nil {
 		t.Fatal("Thunderbolt controller given with unknown PCIe ports")
+	}
+}
+
+func TestReleaseRetriesControllerBeforePort(t *testing.T) {
+	port := thunderboltSys(t, true)
+	controller := filepath.Join(pciDevices, "0000:00:0d.2")
+	if err := os.Symlink(controller, filepath.Join(port, "supplier:pci:0000:00:0d.2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(port, "driver")); err != nil {
+		t.Fatal(err)
+	}
+	mark := filepath.Join(port, "driver_override")
+	write(mark, devhardware.HeldPort)
+	reservation := filepath.Join(controller, "driver_override")
+	if err := os.WriteFile(reservation, []byte(heldDriver), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := writeFile
+	t.Cleanup(func() { writeFile = old })
+	var probes []string
+	writeFile = func(path string, value []byte, mode os.FileMode) error {
+		if filepath.Base(path) != "drivers_probe" {
+			return old(path, value, mode)
+		}
+		probes = append(probes, string(value))
+		switch len(probes) {
+		case 1, 3:
+			return os.ErrInvalid
+		case 2:
+			return os.Symlink("../drivers/thunderbolt", filepath.Join(controller, "driver"))
+		default:
+			return os.Symlink("../drivers/pcieport", filepath.Join(port, "driver"))
+		}
+	}
+	if ReleasePorts() == nil || len(probes) != 0 || read(mark) != devhardware.HeldPort {
+		t.Fatal("probed a reserved controller")
+	}
+	write(reservation, "(null)")
+	for range 2 {
+		if ReleasePorts() == nil || read(mark) != devhardware.HeldPort || read(filepath.Join(port, "rescan")) != "" {
+			t.Fatal("failed handback lost its marker or rescanned the port")
+		}
+	}
+	if err := ReleasePorts(); err != nil || read(mark) != "" || read(filepath.Join(port, "rescan")) != "1" {
+		t.Fatalf("handback failed: %v", err)
+	}
+	if !slices.Equal(probes, []string{"0000:00:0d.2", "0000:00:0d.2", "0000:00:07.0", "0000:00:07.0"}) {
+		t.Fatalf("wrong order: %v", probes)
 	}
 }

@@ -2,10 +2,12 @@ package usbvm
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/osixia/atoll/agent/internal/devhardware"
 )
@@ -70,6 +72,65 @@ func holdPort(port string) error {
 	return nil
 }
 
+// The dock's USB4 driver can time out while libvirt returns the controller.
+// Only retry an unbound supplier of a port we still hold. Never displace
+// another driver, or clear a reservation on the controller.
+func restoreSupplier(dir string) error {
+	links, err := filepath.Glob(filepath.Join(dir, "supplier:pci:*"))
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		pci := strings.TrimPrefix(filepath.Base(link), "supplier:pci:")
+		if !pciAddress.MatchString(pci) || !devhardware.Thunderbolt(sysRoot(), pci) {
+			continue
+		}
+		controller := filepath.Join(pciDevices, pci)
+		driver := filepath.Join(controller, "driver")
+		if target, err := os.Readlink(driver); err == nil && filepath.Base(target) == "thunderbolt" {
+			continue
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("controller %s not returned to thunderbolt", pci)
+		}
+		override, err := os.ReadFile(filepath.Join(controller, "driver_override"))
+		if mark := strings.TrimSpace(string(override)); err != nil || mark != "(null)" && mark != "" {
+			return fmt.Errorf("controller %s still reserved", pci)
+		}
+		if err := writeFile(filepath.Join(filepath.Dir(pciDevices), "drivers_probe"), []byte(pci), 0); err != nil {
+			return err
+		}
+		if target, err := os.Readlink(driver); err != nil || filepath.Base(target) != "thunderbolt" {
+			return fmt.Errorf("controller %s still without thunderbolt driver", pci)
+		}
+	}
+	return nil
+}
+
+func releasePort(port string) error {
+	dir := filepath.Join(pciDevices, port)
+	if err := restoreSupplier(dir); err != nil {
+		return err
+	}
+	override := filepath.Join(dir, "driver_override")
+	if err := writeFile(override, []byte("\n"), 0); err != nil {
+		return err
+	}
+	// Keep the marker for the next recovery pass if any step failed.
+	retry := func(err error) error {
+		return errors.Join(err, writeFile(override, []byte(devhardware.HeldPort), 0))
+	}
+	if err := writeFile(filepath.Join(filepath.Dir(pciDevices), "drivers_probe"), []byte(port), 0); err != nil {
+		return retry(err)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "driver")); err != nil || filepath.Base(target) != "pcieport" {
+		return retry(errors.New("PCIe port driver unavailable"))
+	}
+	if err := writeFile(filepath.Join(dir, "rescan"), []byte("1"), 0); err != nil {
+		return retry(err)
+	}
+	return nil
+}
+
 // ReleasePorts gives the computer back the PCIe ports held: its driver binds
 // them again, and the devices behind them are found again. Once it drives
 // its Thunderbolt controllers again; for the computer taking back its USB,
@@ -77,12 +138,7 @@ func holdPort(port string) error {
 func ReleasePorts() error {
 	var failures error
 	for _, port := range devhardware.HeldPorts(sysRoot()) {
-		dir := filepath.Join(pciDevices, port)
-		err := errors.Join(
-			writeFile(filepath.Join(dir, "driver_override"), []byte("\n"), 0),
-			writeFile(filepath.Join(filepath.Dir(pciDevices), "drivers_probe"), []byte(port), 0),
-			writeFile(filepath.Join(dir, "rescan"), []byte("1"), 0))
-		if err != nil {
+		if err := releasePort(port); err != nil {
 			log.Printf("usbvm: PCIe port %s: %v", port, err)
 			failures = errors.Join(failures, err)
 			continue
