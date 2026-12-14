@@ -42,6 +42,7 @@ const (
 	isoLabel    = "OSIXIA_ATOLL"
 	rootLabel   = "osixia-atoll-root"
 	dataLabel   = "osixia-atoll-data"
+	swapLabel   = "osixia-atoll-swap"
 )
 
 // Sizes of the default partitioning (ARCHITECTURE.md 6.0, « Découpage »).
@@ -49,8 +50,15 @@ const (
 	espSize     = 512 << 20
 	rootSize    = 16 << 30
 	minDataSize = 8 << 30
-	minDisk     = espSize + rootSize + minDataSize + 64<<20
+	maxSwapSize = 32 << 30
 )
+
+// swapSize is the swap of this computer: as much as its memory, up to
+// maxSwapSize (checkMemory); 8 GiB, the least memory, until read.
+var swapSize int64 = memoryAsked << 30
+
+// minDisk is the smallest disk the default partitioning fits on.
+func minDisk() int64 { return espSize + rootSize + swapSize + minDataSize + 64<<20 }
 
 const (
 	work        = "/run/osixia-atoll-install"
@@ -317,6 +325,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if err := mountData(etc, parts[dataLabel].UUID); err != nil {
 		return written(err)
 	}
+	if err := swapEncrypted(etc, parts[swapLabel].UUID); err != nil {
+		return written(err)
+	}
 	data := filepath.Join(work, "data")
 	if err := mount(ctx, dataDev, data, "ext4", "nodev,nosuid,noexec"); err != nil {
 		return written(err)
@@ -401,7 +412,7 @@ func candidates(sysBlock, isoDisk string) (found, small []string, err error) {
 		if readInt(filepath.Join(dir, "ro")) == 1 {
 			continue
 		}
-		if readInt(filepath.Join(dir, "size"))*512 < minDisk {
+		if readInt(filepath.Join(dir, "size"))*512 < minDisk() {
 			small = append(small, name)
 			continue
 		}
@@ -411,7 +422,7 @@ func candidates(sysBlock, isoDisk string) (found, small []string, err error) {
 	case len(found) > 0:
 		return found, small, nil
 	case len(small) > 0:
-		return nil, small, fmt.Errorf("%w of at least %d GiB (too small: %s)", errNoDisk, minDisk>>30, strings.Join(small, ", "))
+		return nil, small, fmt.Errorf("%w of at least %d GiB (too small: %s)", errNoDisk, minDisk()>>30, strings.Join(small, ", "))
 	}
 	return nil, nil, errNoDisk
 }

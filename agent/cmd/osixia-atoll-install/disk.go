@@ -45,6 +45,10 @@ func repart(ctx context.Context, disk, keyFile string) (map[string]part, error) 
 		"10-esp.conf": fmt.Sprintf("[Partition]\nType=esp\nFormat=vfat\nSizeMinBytes=%d\nSizeMaxBytes=%d\n", espSize, espSize),
 		// ext4 with fs-verity, which the signed tree needs (ARCHITECTURE.md 13.3).
 		"20-root.conf": fmt.Sprintf("[Partition]\nType=root-x86-64\nLabel=%s\nFormat=ext4\nSizeMinBytes=%d\nSizeMaxBytes=%d\n", rootLabel, rootSize, rootSize),
+		// The swap, neither formatted nor of the swap type, which systemd
+		// would turn on by itself unencrypted: encrypted at each start by a
+		// key drawn then (swapEncrypted).
+		"25-swap.conf": fmt.Sprintf("[Partition]\nType=linux-generic\nLabel=%s\nSizeMinBytes=%d\nSizeMaxBytes=%d\n", swapLabel, swapSize, swapSize),
 		"30-data.conf": fmt.Sprintf("[Partition]\nType=linux-generic\nLabel=%s\nFormat=ext4\nSizeMinBytes=%d\n", dataLabel, minDataSize),
 	}
 	if keyFile != "" {
@@ -101,7 +105,7 @@ func repartNodes(b []byte, disk string) (map[string]part, error) {
 		}
 		nodes[key] = part{Node: p.Node, UUID: p.UUID}
 	}
-	for _, k := range []string{"esp", rootLabel, dataLabel} {
+	for _, k := range []string{"esp", rootLabel, swapLabel, dataLabel} {
 		if nodes[k].Node == "" {
 			return nil, fmt.Errorf("systemd-repart: no partition %s", k)
 		}
@@ -137,6 +141,46 @@ func dataCrypttab(uuid string) string {
 	return "# Written by osixia-atoll-install: the data volume of this computer, opened by the TPM\n" +
 		"# alone, never by a typed code (ARCHITECTURE.md 6.0.1, « Récupération »).\n" +
 		dataVolume + " /dev/disk/by-partuuid/" + uuid + " none tpm2-device=auto,headless\n"
+}
+
+// swapVolume is the name of the opened swap, swapUnit its unit.
+const (
+	swapVolume = "osixia-atoll-swap"
+	swapUnit   = `dev-mapper-osixia\x2datoll\x2dswap.swap`
+)
+
+// swapEncrypted writes in the /etc of the deployment the swap of this
+// computer (ARCHITECTURE.md 6.0.1, « Rien de ce qu’une personne laisse… »),
+// with the strengthened chain or not: its crypttab entry, by the UUID of its
+// partition, encrypted by a key drawn at each start and never kept, then
+// formatted (swap), and its unit. What the swap holds is lost at each stop.
+func swapEncrypted(etc, uuid string) error {
+	if !uuidPattern.MatchString(uuid) {
+		return fmt.Errorf("swap partition UUID %q", uuid)
+	}
+	crypttab := filepath.Join(etc, "crypttab")
+	before, err := os.ReadFile(crypttab)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := writeFile(crypttab, append(before, swapCrypttab(uuid)...)); err != nil {
+		return err
+	}
+	unit := "# Written by osixia-atoll-install: the swap of this computer, encrypted anew at each start.\n" +
+		"[Unit]\nDescription=Osixia Atoll swap\n\n[Swap]\nWhat=/dev/mapper/" + swapVolume + "\n\n[Install]\nWantedBy=swap.target\n"
+	if err := writeFile(filepath.Join(etc, "systemd/system", swapUnit), []byte(unit)); err != nil {
+		return err
+	}
+	wants := filepath.Join(etc, "systemd/system/swap.target.wants")
+	if err := os.MkdirAll(wants, 0o755); err != nil {
+		return err
+	}
+	return os.Symlink("../"+swapUnit, filepath.Join(wants, swapUnit))
+}
+
+func swapCrypttab(uuid string) string {
+	return "# Written by osixia-atoll-install: the swap, encrypted by a key drawn at each start.\n" +
+		swapVolume + " /dev/disk/by-partuuid/" + uuid + " /dev/urandom swap,plain,cipher=aes-xts-plain64,size=512,sector-size=4096\n"
 }
 
 func writeDataMount(etc, unit string) error {

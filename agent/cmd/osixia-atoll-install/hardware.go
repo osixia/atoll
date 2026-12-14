@@ -63,11 +63,19 @@ func checkMemory() error {
 		return fmt.Errorf("memory of this computer: %w", err)
 	}
 	if seen >= memorySeen {
+		swapSize = swapFor(seen)
 		return nil
 	}
 	return stopped(installv1.StopKind_STOP_KIND_HARDWARE, "Cet ordinateur n’a pas assez de mémoire",
 		fmt.Sprintf("Osixia Atoll a besoin d’au moins %d Go de mémoire pour ouvrir ses îlots ; cet ordinateur en a moins.", memoryAsked),
 		fmt.Errorf("MemTotal %d MiB, below %d MiB", seen>>20, memorySeen>>20))
+}
+
+// swapFor is the swap for memory seen: as much, rounded up to a gibibyte, up
+// to maxSwapSize (ARCHITECTURE.md 6.0.1): the islets put in the background
+// fit there all at once.
+func swapFor(seen int64) int64 {
+	return min((seen+1<<30-1)&^(1<<30-1), maxSwapSize)
 }
 
 // memTotal reads MemTotal, in bytes, from a meminfo file of at most 64 KiB.

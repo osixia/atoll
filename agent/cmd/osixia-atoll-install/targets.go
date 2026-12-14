@@ -58,7 +58,7 @@ func diskWords(err error) string {
 	case errors.Is(err, errSeveralDisks):
 		return "Cet ordinateur a plusieurs disques, et votre organisation ne dit pas lequel prendre. Demandez-lui quoi faire."
 	case errors.Is(err, errNoDisk) && strings.Contains(err.Error(), "too small"):
-		return fmt.Sprintf("Le disque de cet ordinateur est trop petit : il faut au moins %d Go.", minDisk>>30)
+		return fmt.Sprintf("Le disque de cet ordinateur est trop petit : il faut au moins %d Go.", minDisk()>>30)
 	}
 	return "Cet ordinateur n’a pas de disque où installer Osixia Atoll. Les clés USB ne comptent pas."
 }

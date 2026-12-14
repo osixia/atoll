@@ -110,9 +110,9 @@ func TestBootFilesRejectsChangedUKI(t *testing.T) {
 }
 
 func TestRepartNodes(t *testing.T) {
-	out := `[{"type":"esp","label":"ESP","uuid":"11111111-1111-4111-8111-111111111111","node":"/dev/vda1"},{"type":"root-x86-64","label":"osixia-atoll-root","uuid":"22222222-2222-4222-8222-222222222222","node":"/dev/vda2"},{"type":"linux-generic","label":"osixia-atoll-data","uuid":"33333333-3333-4333-8333-333333333333","node":"/dev/vda3"}]`
+	out := `[{"type":"esp","label":"ESP","uuid":"11111111-1111-4111-8111-111111111111","node":"/dev/vda1"},{"type":"root-x86-64","label":"osixia-atoll-root","uuid":"22222222-2222-4222-8222-222222222222","node":"/dev/vda2"},{"type":"linux-generic","label":"osixia-atoll-swap","uuid":"44444444-4444-4444-8444-444444444444","node":"/dev/vda4"},{"type":"linux-generic","label":"osixia-atoll-data","uuid":"33333333-3333-4333-8333-333333333333","node":"/dev/vda3"}]`
 	n, err := repartNodes([]byte(out), "/dev/vda")
-	if err != nil || n["esp"].Node != "/dev/vda1" || n[rootLabel].Node != "/dev/vda2" || n[dataLabel] != (part{"/dev/vda3", "33333333-3333-4333-8333-333333333333"}) {
+	if err != nil || n["esp"].Node != "/dev/vda1" || n[rootLabel].Node != "/dev/vda2" || n[dataLabel] != (part{"/dev/vda3", "33333333-3333-4333-8333-333333333333"}) || n[swapLabel].Node != "/dev/vda4" {
 		t.Fatal(n, err)
 	}
 	if _, err := repartNodes([]byte(strings.Replace(out, "/dev/vda3", "/dev/sda3", 1)), "/dev/vda"); err == nil {
@@ -123,6 +123,34 @@ func TestRepartNodes(t *testing.T) {
 	}
 	if _, err := repartNodes([]byte(strings.Replace(out, "33333333-3333-4333-8333-333333333333", "3333\\nWhat=/x", 1)), "/dev/vda"); err == nil {
 		t.Fatal("bad UUID accepted")
+	}
+}
+
+// The swap, encrypted by a key drawn at each start, after the data volume
+// in crypttab, never in place of it; as much as the memory, up to 32 GiB.
+func TestSwapEncrypted(t *testing.T) {
+	etc := t.TempDir()
+	if err := dataMountEncrypted(etc, "33333333-3333-4333-8333-333333333333"); err != nil {
+		t.Fatal(err)
+	}
+	if err := swapEncrypted(etc, "44444444-4444-4444-8444-444444444444"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(etc, "crypttab"))
+	if err != nil || !strings.Contains(string(b), dataVolume+" /dev/disk/by-partuuid/33333333-3333-4333-8333-333333333333 none tpm2-device=auto") ||
+		!strings.Contains(string(b), "osixia-atoll-swap /dev/disk/by-partuuid/44444444-4444-4444-8444-444444444444 /dev/urandom swap,plain,") {
+		t.Fatalf("crypttab: %q %v", b, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(etc, "systemd/system/swap.target.wants", swapUnit)); err != nil || !strings.Contains(string(b), "What=/dev/mapper/osixia-atoll-swap\n") {
+		t.Fatalf("swap unit: %q %v", b, err)
+	}
+	if err := swapEncrypted(t.TempDir(), "4444\nWhat=/x"); err == nil {
+		t.Fatal("bad UUID accepted")
+	}
+	for seen, want := range map[int64]int64{7 << 30: 7 << 30, 7<<30 + 1: 8 << 30, 15662520 << 10: 15 << 30, 64 << 30: 32 << 30} {
+		if got := swapFor(seen); got != want {
+			t.Fatalf("swap for %d: %d, not %d", seen, got, want)
+		}
 	}
 }
 
