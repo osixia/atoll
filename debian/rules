@@ -1,7 +1,6 @@
 #!/usr/bin/make -f
-# The packages of Osixia Atoll (ARCHITECTURE.md 13.3): files, what debhelper
-# writes from them, and one script of ours run as root, which loads the
-# AppArmor profile of swtpm (osixia-atoll-agent.postinst). Built from the
+# The packages of Osixia Atoll (ARCHITECTURE.md 13.3): only files and what
+# debhelper writes from them, no script of ours run as root. Built from the
 # programs and images make build leaves in bin/ (scripts/packages.sh).
 
 %:
@@ -10,6 +9,13 @@
 # Built by make build: nothing to configure, build, test or clean here. Above
 # all, dh_auto_clean must never run make clean, which empties bin/.
 override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_install override_dh_auto_clean override_dh_autoreconf override_dh_update_autotools_config:
+
+# The AppArmor profile of swtpm, which osixia-atoll-agent gives to the TPM
+# of each islet: loaded at the installation by the script dh_apparmor
+# writes, when AppArmor is on; AppArmor loads it itself at the next starts.
+override_dh_install:
+	dh_install
+	dh_apparmor --profile-name=osixia-atoll-swtpm -posixia-atoll-agent
 
 # Installed, enabled, never started nor restarted by the package: the new
 # version takes effect at the next start (ARCHITECTURE.md 13.3).

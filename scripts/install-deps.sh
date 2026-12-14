@@ -47,7 +47,7 @@ packages=(
 	# compressed initramfs of the system VMs
 	zstd
 	# the Debian packages of Osixia Atoll (scripts/packages.sh, ARCHITECTURE.md 13.3)
-	debhelper dpkg-dev
+	debhelper dpkg-dev dh-apparmor
 	# the system of our ISO (osixia-atoll-system, ARCHITECTURE.md 13.3): its
 	# Debian trees, built without root in a user namespace
 	mmdebstrap uidmap
