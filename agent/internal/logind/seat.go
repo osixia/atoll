@@ -36,7 +36,7 @@ func FollowSeat(ctx context.Context) (*Seat, error) {
 	}
 	s := &Seat{conn: conn, signals: make(chan *dbus.Signal, 16)}
 	conn.Signal(s.signals)
-	if err := conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, service).Store(&s.owner); err != nil {
+	if err := followOwner(ctx, conn, &s.owner); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func (s *Seat) Wait(ctx context.Context) bool {
 			if !ok {
 				return false
 			}
-			if ActiveChanged(signal, s.owner) {
+			if (ownerChanged(signal, &s.owner) && s.owner != "") || ActiveChanged(signal, s.owner) {
 				return true
 			}
 		}

@@ -355,6 +355,9 @@ func (m *Manager) Run(ctx context.Context) {
 			m.mu.Lock()
 			m.failed = true
 			m.mu.Unlock()
+			if m.Changed != nil {
+				m.Changed()
+			}
 			continue
 		}
 		select {
@@ -367,13 +370,17 @@ func (m *Manager) Run(ctx context.Context) {
 // disconnected forgets the running VM; the commands waiting fail.
 func (m *Manager) disconnected() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	changed := m.status != nil
 	m.cid, m.status, m.conn = 0, nil, nil
 	m.reconnected = false
 	m.closeAudio()
 	for id, w := range m.waiting {
 		w <- btvmv1.Error_ERROR_FAILED
 		delete(m.waiting, id)
+	}
+	m.mu.Unlock()
+	if changed && m.Changed != nil {
+		m.Changed()
 	}
 }
 

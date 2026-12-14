@@ -247,6 +247,17 @@ go test ./ui/internal/desktop ./ui/internal/hostsettings ./ui/internal/agentclie
 - `BluetoothRefresh` utilise un bus D-Bus privé avec NetworkManager et BlueZ simulés dans le processus du test, un inventaire USB vide et les lectures des réglages déjà mutualisées dans les deux cas. Le délai de regroupement des signaux est exclu. Les lectures de propriétés réseau passent de 27 à 0.
 - `WatchReport` comprend aussi un VPN. Il mesure la copie du message, sa publication et la comparaison des états, hors transport et attente entre deux réponses.
 
+Contrôle du maintien du verrouillage lors d’une coupure de l’agent, sur les mêmes données. Médianes de cinq passages alternés par version, 600 ms par mesure, en fonctionnement normal. La variante écran verrouillé ajoute à chaque réponse un verrouillage inchangé de révision 2.
+
+| Opération | Durée avant → après | Allocations par opération, inchangées |
+| --- | ---: | ---: |
+| Réponse inchangée de l’agent | 34,59 → 34,47 µs | 100 |
+| Même réponse, écran verrouillé | 35,66 → 35,90 µs | 102 |
+| État des barres | 90,69 → 88,80 µs | 253 |
+| Relecture après un signal Bluetooth | 368,68 → 370,00 µs | 1 691 |
+
+Le test `TestIdleRequiresConfirmedStop` simule un refus d’arrêt de la VM VPN. Une fois l’arrêt confirmé, il ne relève aucun nouvel appel à libvirt pendant une heure simulée.
+
 Le test de la fenêtre principale vérifie qu’une série de dix événements pendant une lecture de l’état ne déclenche qu’une lecture supplémentaire. Dix événements reçus fenêtre masquée déclenchent une seule lecture à sa réouverture. Une transition du verrouillage ou un changement de vue déclenche immédiatement sa propre lecture.
 
 ## Mémoire des VM système et de l’interface (14 décembre 2026)

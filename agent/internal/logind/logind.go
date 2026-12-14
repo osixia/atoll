@@ -46,7 +46,7 @@ func Inhibit(ctx context.Context) (*Lock, error) {
 	}
 	l := &Lock{conn: conn, signals: make(chan *dbus.Signal, 8)}
 	conn.Signal(l.signals)
-	if err := conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, service).Store(&l.owner); err != nil {
+	if err := followOwner(ctx, conn, &l.owner); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -70,6 +70,9 @@ func (l *Lock) Wait(ctx context.Context) bool {
 		case s, ok := <-l.signals:
 			if !ok {
 				return false
+			}
+			if ownerChanged(s, &l.owner) {
+				continue
 			}
 			if Preparing(s, l.owner) {
 				return true

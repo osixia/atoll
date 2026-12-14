@@ -206,7 +206,8 @@ type Client struct {
 	retained []*agentv1.RetainedInput
 	vault    *agentv1.VaultState
 	// stationLock is the lock of the computer, as the last response said.
-	stationLock *agentv1.StationLock
+	stationLock  *agentv1.StationLock
+	lockInstance uint64
 	// battery is the battery as osixia-atoll-agent watches it, likewise.
 	battery *agentv1.BatteryGuard
 	// startOffAt is the last minute of the start screen left alone, likewise.
@@ -263,22 +264,34 @@ func (c *Client) exchange(ctx context.Context, r *agentv1.Request) (*agentv1.Res
 	// The actions of the person go one at a time; a watch waits beside them.
 	c.callMu.Lock()
 	defer c.callMu.Unlock()
+	return c.request(ctx, r)
+}
+
+// A watch and an action can straddle a restart. A late reply from the
+// former agent must not undo the new agent's lock.
+func (c *Client) request(ctx context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	c.mu.Lock()
+	instance := c.instance
+	c.mu.Unlock()
 	ipc := c.IPC
 	if ipc == nil {
 		ipc = agentipc.Client{}
 	}
 	response, err := ipc.Call(ctx, r)
-	return c.publish(response, err)
+	return c.publish(instance, response, err)
 }
 
 // publish keeps the state a response gives, unless another one, made
 // later by the agent, was already kept: a watch answered just before an
 // action does not undo it. Without response, the agent is unavailable and
 // the microphone closes.
-func (c *Client) publish(response *agentv1.Response, err error) (*agentv1.Response, error) {
+func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (*agentv1.Response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	wasInstance := c.instance
+	if response != nil && sentTo != wasInstance && response.Instance != wasInstance {
+		return response, err
+	}
 	if response == nil {
 		c.state.Available = false
 		c.sessionSent = false
@@ -342,9 +355,15 @@ func (c *Client) publish(response *agentv1.Response, err error) (*agentv1.Respon
 	if response.Vault != nil {
 		c.vault = proto.Clone(response.Vault).(*agentv1.VaultState)
 	}
-	c.stationLock = nil
-	if response.StationLock != nil {
-		c.stationLock = proto.Clone(response.StationLock).(*agentv1.StationLock)
+	// A refused request can omit the lock. Only an explicit, current
+	// state can release the screen and resume the islets.
+	if l := response.StationLock; l != nil {
+		_, known := lockPhases[l.Phase]
+		if (known || l.Phase == agentv1.StationLock_PHASE_UNSPECIFIED) &&
+			(c.stationLock == nil || c.lockInstance != response.Instance || l.Revision >= c.stationLock.Revision) {
+			c.stationLock = proto.Clone(l).(*agentv1.StationLock)
+			c.lockInstance = response.Instance
+		}
 	}
 	c.isletInstances = map[string]string{}
 	for id, instance := range response.IsletInstances {
@@ -446,6 +465,7 @@ type observed struct {
 	files, clipboard   *agentv1.FileSending
 	sends              []*agentv1.FileSendState
 	lock               *agentv1.StationLock
+	lockInstance       uint64
 	battery            *agentv1.BatteryGuard
 	input              *agentv1.InputSettings
 }
@@ -458,7 +478,7 @@ func (c *Client) observe() observed {
 		usb: c.usbVM, bluetooth: c.bluetoothVM, network: c.networkVM,
 		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, installation: c.installation,
 		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
-		lock: c.stationLock, battery: c.battery, input: c.input,
+		lock: c.stationLock, lockInstance: c.lockInstance, battery: c.battery, input: c.input,
 	}
 }
 
@@ -469,7 +489,7 @@ func (o *observed) changes(next *observed, policyChanged bool) (notify, devices 
 		o.installation != next.installation || !proto.Equal(o.usb, next.usb) || !proto.Equal(o.bluetooth, next.bluetooth) ||
 		!proto.Equal(o.access, next.access) || !proto.Equal(o.rules, next.rules) ||
 		!slices.EqualFunc(o.holdings, next.holdings, func(a, b *agentv1.Holding) bool { return proto.Equal(a, b) })
-	notify = devices || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
+	notify = devices || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
 		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) ||
 		!proto.Equal(o.files, next.files) || !proto.Equal(o.clipboard, next.clipboard) ||
 		!slices.EqualFunc(o.sends, next.sends, func(a, b *agentv1.FileSendState) bool { return proto.Equal(a, b) })
@@ -934,16 +954,12 @@ func (c *Client) KeepIsletImage(ctx context.Context, manifest, signature []byte,
 	return c.KeepIsletImageFromCatalog(ctx, manifest, signature, disk, nil, progress)
 }
 func (c *Client) KeepIsletImageFromCatalog(ctx context.Context, manifest, signature []byte, disk string, proof *agentv1.SignedCatalog, progress func(int64, int64)) error {
-	ipc := c.IPC
-	if ipc == nil {
-		ipc = agentipc.Client{}
-	}
 	request := &agentv1.Request{Action: agentv1.Action_ACTION_KEEP_ISLET_IMAGE, IsletManifest: manifest, IsletSignature: signature, IsletDiskPath: disk}
 	if proof != nil {
 		request.IsletCatalogs = []*agentv1.SignedCatalog{proof}
 	}
 	for {
-		response, err := c.publish(ipc.Call(ctx, request))
+		response, err := c.request(ctx, request)
 		if err != nil {
 			return err
 		}
@@ -1165,12 +1181,7 @@ func (c *Client) watch(ctx context.Context) error {
 }
 
 func (c *Client) watchAfter(ctx context.Context, instance, revision uint64) error {
-	ipc := c.IPC
-	if ipc == nil {
-		ipc = agentipc.Client{}
-	}
-	response, err := ipc.Call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_WATCH, Instance: instance, Revision: revision})
-	_, err = c.publish(response, err)
+	_, err := c.request(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_WATCH, Instance: instance, Revision: revision})
 	return err
 }
 

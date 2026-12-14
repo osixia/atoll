@@ -228,22 +228,10 @@ func (m *Manager) Run(ctx context.Context) {
 		m.Virsh = sysvm.Virsh
 	}
 	defer m.Virsh(context.WithoutCancel(ctx), nil, "destroy", m.Config.Name)
-	ran := false
 	for ctx.Err() == nil {
-		if !m.awaitNeed(ctx, func() {
-			// No tunnel any more: the VM goes, and Run waits for the next one.
-			if ran {
-				if _, err := m.Virsh(context.WithoutCancel(ctx), nil, "destroy", m.Config.Name); err != nil {
-					log.Printf("vpnvm: stop after last tunnel: %v", err)
-				} else {
-					log.Print("vpnvm: stopped, no tunnel needs it")
-					ran = false
-				}
-			}
-		}) {
+		if !m.awaitNeed(ctx) {
 			return
 		}
-		ran = true
 		run, stop := context.WithCancel(ctx)
 		go m.stopUnneeded(run, stop)
 		if err := m.start(run); err != nil {
@@ -321,32 +309,43 @@ func (m *Manager) signalLocked() {
 	}
 }
 
-// awaitNeed waits until the VM is needed, calling idle first when it is
-// not; false once ctx ends.
-func (m *Manager) awaitNeed(ctx context.Context, idle func()) bool {
+// awaitNeed reports idle only after libvirt confirms the VM is gone.
+// A new demand interrupts even the backoff after a failed stop.
+func (m *Manager) awaitNeed(ctx context.Context) bool {
+	// Even on the first call a previous agent may have left a VM behind.
+	stopped := false
+	delay := retry
+	var again <-chan time.Time
 	for {
 		m.mu.Lock()
 		needed, _ := m.neededLocked(time.Now())
+		m.idle = stopped && !needed
 		wake := m.wakeLocked()
 		m.mu.Unlock()
 		if needed {
-			m.setIdle(false)
 			return true
 		}
-		idle()
-		m.setIdle(true)
+		if !stopped && again == nil {
+			if err := sysvm.Stop(ctx, m.Virsh, m.Config.Name); err != nil {
+				if ctx.Err() != nil {
+					return false
+				}
+				log.Printf("vpnvm: stop after last tunnel: %v", err)
+				again = time.After(delay)
+				delay = min(2*delay, time.Minute)
+			} else {
+				stopped = true
+				continue // Recheck demand after the call to libvirt.
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return false
 		case <-wake:
+		case <-again:
+			again = nil
 		}
 	}
-}
-
-func (m *Manager) setIdle(idle bool) {
-	m.mu.Lock()
-	m.idle = idle
-	m.mu.Unlock()
 }
 
 // stopUnneeded ends run, the VM running, once nothing needs it any more.

@@ -22,6 +22,7 @@ type StationLock struct {
 	OffAt           int64
 	OffMinutes      int
 	SpaceSetAside   bool
+	Instance        uint64
 	Revision        uint64
 	VaultKeyCleared bool
 	// IdleMinutes is how long without a key nor a click before the computer
@@ -62,16 +63,15 @@ var lockPhases = map[agentv1.StationLock_Phase]string{
 	agentv1.StationLock_PHASE_OFF:    "off",
 }
 
-// StationLock is the lock as the last response said; none while the agent
-// is away.
+// StationLock keeps the last confirmed state across a lost connection.
 func (c *Client) StationLock() StationLock {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	l := c.stationLock
-	if l == nil || !c.state.Available {
+	if l == nil {
 		return StationLock{}
 	}
-	lock := StationLock{Phase: lockPhases[l.Phase], LockedAt: l.LockedAt, OffAt: l.OffAt, OffMinutes: int(l.OffMinutes), SpaceSetAside: l.SpaceSetAside, Revision: l.Revision, VaultKeyCleared: l.VaultKeyCleared,
+	lock := StationLock{Phase: lockPhases[l.Phase], LockedAt: l.LockedAt, OffAt: l.OffAt, OffMinutes: int(l.OffMinutes), SpaceSetAside: l.SpaceSetAside, Instance: c.lockInstance, Revision: l.Revision, VaultKeyCleared: l.VaultKeyCleared,
 		IdleMinutes: int(l.IdleMinutes), StayAwakeUntil: l.StayAwakeUntil, StayAwakeMinutes: int(l.StayAwakeMinutes),
 		Public: l.PublicPlace, PublicChosen: l.PublicChosen, PublicForced: l.PublicForced, HasLid: l.HasLid}
 	for _, d := range l.Delays {

@@ -79,3 +79,33 @@ func TestActionBetweenWatches(t *testing.T) {
 		t.Fatalf("duplicate notification %t, error %v", notify, err)
 	}
 }
+
+func TestWatchKeepsLockUntilConfirmedRelease(t *testing.T) {
+	c, ipc := clientFixture()
+	ctx := t.Context()
+	var last observed
+	check := func(want string) {
+		t.Helper()
+		c.follow(ctx, &last)
+		if got := c.StationLock().Phase; got != want {
+			t.Fatalf("phase %q, want %q", got, want)
+		}
+	}
+	ipc.response.Instance = 7
+	ipc.response.StationLock = &agentv1.StationLock{Phase: agentv1.StationLock_PHASE_LOCKED, Revision: 12}
+	check("locked")
+	ipc.response, ipc.err = nil, errors.New("offline")
+	check("locked")
+	ipc.response, ipc.err = &agentv1.Response{Instance: 8}, nil
+	check("locked")
+	ipc.response.StationLock = &agentv1.StationLock{Phase: agentv1.StationLock_PHASE_LOCKED, Revision: 2}
+	check("locked")
+	c.publish(7, &agentv1.Response{Instance: 7, StationLock: &agentv1.StationLock{Revision: 13}}, nil)
+	if c.StationLock().Phase != "locked" {
+		t.Fatal("late reply released the screen")
+	}
+	ipc.response.StationLock = &agentv1.StationLock{Revision: 1}
+	check("locked")
+	ipc.response.StationLock = &agentv1.StationLock{Revision: 3}
+	check("")
+}

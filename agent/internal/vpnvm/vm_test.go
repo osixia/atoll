@@ -2,9 +2,12 @@ package vpnvm
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
@@ -94,12 +97,12 @@ func TestDomainXML(t *testing.T) {
 // The VM starts with the first tunnel only, and stops Linger after the last.
 func TestStartedOnDemand(t *testing.T) {
 	var mu sync.Mutex
-	destroyed := 0
+	checks := 0
 	m := &Manager{Linger: 100 * time.Millisecond, Config: Config{Name: "test", Kernel: "/nonexistent/vmlinuz", Initramfs: "/nonexistent/initramfs.cpio"},
 		Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
-			if args[0] == "destroy" {
+			if args[0] == "list" {
 				mu.Lock()
-				destroyed++
+				checks++
 				mu.Unlock()
 			}
 			return nil, nil
@@ -132,12 +135,70 @@ func TestStartedOnDemand(t *testing.T) {
 	}
 	state(agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED, "the last tunnel gone")
 	mu.Lock()
-	if destroyed == 0 {
-		t.Error("the VM stopped without being destroyed")
+	if checks < 2 {
+		t.Error("idle without checking for a remaining VM")
 	}
 	mu.Unlock()
 	// Hold starts it without a tunnel, for a while.
 	m.Hold(100 * time.Millisecond)
 	state(agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE, "held")
 	state(agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED, "held no longer")
+}
+
+func TestIdleRequiresConfirmedStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var calls atomic.Int32
+		m := &Manager{Config: Config{Name: "test"}, Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+			calls.Add(1)
+			if args[0] == "destroy" {
+				return nil, errors.New("stop refused")
+			}
+			if calls.Load() <= 3 {
+				return []byte("test\n"), nil
+			}
+			return nil, nil
+		}}
+		go m.awaitNeed(ctx)
+		synctest.Wait()
+		if m.DiagnosticState() != agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE || calls.Load() != 3 {
+			t.Fatalf("unconfirmed stop: %v, %d calls", m.DiagnosticState(), calls.Load())
+		}
+		m.Hold(0)
+		synctest.Wait()
+		if calls.Load() != 3 {
+			t.Fatal("a wake without demand bypassed the retry delay")
+		}
+		time.Sleep(retry)
+		synctest.Wait()
+		if m.DiagnosticState() != agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED || calls.Load() != 4 {
+			t.Fatalf("stop after retry: %v, %d calls", m.DiagnosticState(), calls.Load())
+		}
+		time.Sleep(time.Hour)
+		if calls.Load() != 4 {
+			t.Fatal("polling while idle")
+		}
+	})
+}
+
+func TestNeedInterruptsStopRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		m := &Manager{Config: Config{Name: "test"}, Virsh: func(context.Context, []byte, ...string) ([]byte, error) { return nil, errors.New("offline") }}
+		ready := make(chan bool, 1)
+		go func() { ready <- m.awaitNeed(ctx) }()
+		synctest.Wait()
+		m.Hold(time.Minute)
+		synctest.Wait()
+		select {
+		case ok := <-ready:
+			if !ok {
+				t.Fatal("demand ignored")
+			}
+		default:
+			t.Fatal("new demand waited for retry")
+		}
+	})
 }

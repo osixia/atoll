@@ -31,6 +31,7 @@ type stationLock struct {
 	transitions sync.Mutex
 	effects     sync.Mutex // serialize callbacks, including a concurrent unlock
 	work        map[chan struct{}]struct{}
+	lockFile    string
 	phase       agentv1.StationLock_Phase
 	lockAt      time.Time
 	offAt       time.Time
@@ -207,6 +208,7 @@ func (l *stationLock) set(phase agentv1.StationLock_Phase) {
 	case agentv1.StationLock_PHASE_LOCKED:
 		l.armOff(l.delayNow(policy.DelayOff))
 	}
+	l.saveLock()
 	log.Printf("lock: %s", phase)
 }
 
@@ -271,6 +273,7 @@ func (l *stationLock) placeChanged() {
 	case agentv1.StationLock_PHASE_LOCKED:
 		if after := l.delayNow(policy.DelayOff); now.Add(after).Before(l.offAt) {
 			l.armOff(after)
+			l.saveLock()
 			changed = true
 		}
 	}

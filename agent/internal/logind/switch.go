@@ -11,14 +11,8 @@ import (
 // none: on our ISO, the session osixia-atoll-agent started for a person
 // (ARCHITECTURE.md 6.0.1).
 func (s *Seat) SessionOf(ctx context.Context, uid uint32) (dbus.ObjectPath, error) {
-	var sessions []struct {
-		ID   string
-		UID  uint32
-		User string
-		Seat string
-		Path dbus.ObjectPath
-	}
-	if err := s.conn.Object(service, path).CallWithContext(ctx, manager+".ListSessions", 0).Store(&sessions); err != nil {
+	sessions, err := listSessions(ctx, s.conn, service)
+	if err != nil {
 		return "", err
 	}
 	for _, session := range sessions {

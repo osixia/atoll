@@ -130,6 +130,7 @@ type spaceDoor struct {
 	closing bool
 	shut    bool
 	told    uint64
+	agent   uint64
 }
 
 // followSpace closes the door on the space of the person as soon as the
@@ -146,7 +147,7 @@ func (a *App) followSpace() {
 	d.mu.Lock()
 	if l.Phase == station.PhaseNone {
 		reopen := d.shut || personal.DoorClosed()
-		d.shut, d.told = false, 0
+		d.shut, d.told, d.agent = false, 0, 0
 		d.mu.Unlock()
 		if reopen {
 			personal.OpenDoor()
@@ -164,9 +165,10 @@ func (a *App) followSpace() {
 		}
 		return
 	}
-	tell := l.Phase != station.PhaseOff && d.told != l.Revision
+	// A restarted agent can restore the same lock with the same revision.
+	tell := l.Phase != station.PhaseOff && (d.told != l.Revision || d.agent != l.Instance)
 	if tell {
-		d.told = l.Revision
+		d.told, d.agent = l.Revision, l.Instance
 	}
 	d.mu.Unlock()
 	if tell {

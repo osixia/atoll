@@ -3,6 +3,7 @@ package logind
 import (
 	"context"
 	"errors"
+	"log"
 	"sync"
 	"time"
 
@@ -52,7 +53,7 @@ func FollowSessions(ctx context.Context, uid uint32, changed func(open bool)) (*
 	}
 	s := &Sessions{uid: uid, conn: conn, signals: make(chan *dbus.Signal, 16), changed: changed, open: map[dbus.ObjectPath]bool{}, left: map[dbus.ObjectPath]time.Time{}, wake: make(chan struct{}, 1)}
 	conn.Signal(s.signals)
-	if err := conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, service).Store(&s.owner); err != nil {
+	if err := followOwner(ctx, conn, &s.owner); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -228,7 +229,17 @@ func ownedBy(v dbus.Variant, uid uint32) bool {
 func (s *Sessions) Run(ctx context.Context) {
 	defer s.conn.Close()
 	var timer *time.Timer
-	var due <-chan time.Time
+	var due, retry <-chan time.Time
+	recheck := func() {
+		retry = nil
+		if s.owner == "" {
+			return
+		}
+		if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("logind: rechecking sessions: %v", err)
+			retry = time.After(5 * time.Second)
+		}
+	}
 	defer func() {
 		if timer != nil {
 			timer.Stop()
@@ -255,6 +266,8 @@ func (s *Sessions) Run(ctx context.Context) {
 			return
 		case <-s.wake:
 			follow()
+		case <-retry:
+			recheck()
 		case <-due:
 			follow()
 		case signal, ok := <-s.signals:
@@ -268,6 +281,10 @@ func (s *Sessions) Run(ctx context.Context) {
 					s.changed(false)
 				}
 				return
+			}
+			if ownerChanged(signal, &s.owner) {
+				recheck()
+				continue
 			}
 			session, ok := Removed(signal, s.owner)
 			if !ok {
@@ -306,4 +323,76 @@ func (s *Sessions) Known() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.open) > 0
+}
+
+type sessionInfo struct {
+	ID   string
+	UID  uint32
+	User string
+	Seat string
+	Path dbus.ObjectPath
+}
+
+func listSessions(ctx context.Context, conn *dbus.Conn, owner string) ([]sessionInfo, error) {
+	var sessions []sessionInfo
+	if err := conn.Object(owner, path).CallWithContext(ctx, manager+".ListSessions", 0).Store(&sessions); err != nil {
+		return nil, err
+	}
+	for _, session := range sessions {
+		if !session.Path.IsValid() || session.Path == "/" {
+			return nil, errors.New("invalid session path")
+		}
+	}
+	return sessions, nil
+}
+
+// Recheck only previously claimed sessions after a service replacement.
+// Do not hold mu across the call or discard claims made during it.
+func (s *Sessions) reconcile(ctx context.Context) error {
+	s.mu.Lock()
+	uid := s.uid
+	pending := make(map[dbus.ObjectPath]bool, len(s.open)+len(s.left))
+	for p := range s.open {
+		pending[p] = true
+	}
+	for p := range s.left {
+		pending[p] = true
+	}
+	s.mu.Unlock()
+	if len(pending) == 0 {
+		return nil
+	}
+	check, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	sessions, err := listSessions(check, s.conn, s.owner)
+	if err != nil {
+		return err
+	}
+	for _, session := range sessions {
+		if session.UID == uid {
+			delete(pending, session.Path)
+		}
+	}
+	s.mu.Lock()
+	if s.uid != uid {
+		s.mu.Unlock()
+		return nil
+	}
+	wasOpen := len(s.open) > 0
+	removed := false
+	for p := range pending {
+		_, left := s.left[p]
+		removed = removed || left || s.open[p]
+		delete(s.open, p)
+		delete(s.left, p)
+	}
+	closed := len(s.open) == 0
+	s.mu.Unlock()
+	if closed && wasOpen && s.changed != nil {
+		s.changed(false)
+	}
+	if closed && removed && s.ended != nil {
+		s.ended()
+	}
+	return nil
 }

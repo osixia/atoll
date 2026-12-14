@@ -239,6 +239,8 @@ Rien de ce qui suit n’a été essayé ; `make dev` d’abord quand `osixia-ato
 
 ## Robustesse et contrôle des accès — essais sur la machine
 
+- Après `make dev`, dans une session de test, vérifier le redémarrage de l’agent écran verrouillé puis capot fermé. Contrôler la pause des îlots, l’échéance d’extinction et le déverrouillage. Vérifier aussi la fermeture du coffre à la fin de la dernière session après un redémarrage de logind.
+- Sur une machine de test, vérifier le signalement immédiat de la perte de la VM Bluetooth et la reprise du VPN si une connexion est demandée après un échec d’arrêt de sa VM.
 - Après `make dev`, modifier ensemble la mémoire et le nombre de cœurs d’un îlot éteint. Vérifier au premier démarrage les deux valeurs et les limites de mémoire, y compris avec des valeurs imposées.
 - Essayer Windows sur deux écrans dès le démarrage puis à la reprise. Vérifier le réveil du second écran à la connexion de l’agent SPICE, puis le passage à un écran pendant la connexion. Vérifier aussi le focus clavier à l’ouverture de la grande fenêtre et les branchements USB pendant une recherche Wi-Fi ou Bluetooth.
 - Pour le son des îlots, mesurer les tailles des blocs réellement émis et les coupures avec deux graphes PipeWire avant de raccourcir la latence de lecture commune.
