@@ -29,6 +29,38 @@ func TestCheckIOMMU(t *testing.T) {
 	}
 }
 
+func TestCheckMemory(t *testing.T) {
+	old := memInfo
+	defer func() { memInfo = old }()
+	memInfo = filepath.Join(t.TempDir(), "meminfo")
+	for _, c := range []struct {
+		text string
+		ok   bool
+	}{
+		{"MemTotal:       15662520 kB\nMemFree:         1000 kB\n", true},
+		{"MemTotal:        6815744 kB\n", true}, // 6.5 GiB seen: 8 GiB installed
+		{"MemTotal:        3923000 kB\n", false},
+	} {
+		if err := os.WriteFile(memInfo, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := checkMemory()
+		var s *stopError
+		if c.ok != (err == nil) || !c.ok && (!errors.As(err, &s) || s.Kind != installv1.StopKind_STOP_KIND_HARDWARE || !strings.Contains(s.Text, "8 Go")) {
+			t.Fatalf("%q: %v", c.text, err)
+		}
+	}
+	for _, bad := range []string{"", "MemTotal: x kB\n", "MemTotal: -5 kB\n"} {
+		if err := os.WriteFile(memInfo, []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var s *stopError
+		if err := checkMemory(); err == nil || errors.As(err, &s) {
+			t.Fatalf("%q: read as %v", bad, err)
+		}
+	}
+}
+
 func TestCheckVirtualization(t *testing.T) {
 	old := kvmDevice
 	defer func() { kvmDevice = old }()

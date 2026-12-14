@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/osixia/atoll/agent/internal/devhardware"
@@ -12,8 +15,10 @@ import (
 )
 
 // What the checks read, moved by the tests: the kernel's view of the devices,
-// its IOMMU groups, the virtualization device and the mounts and swaps.
+// its IOMMU groups, the virtualization device, the mounts and swaps, and the
+// memory.
 var (
+	memInfo     = "/proc/meminfo"
 	sysRoot     = "/sys"
 	iommuGroups = "/sys/kernel/iommu_groups"
 	kvmDevice   = "/dev/kvm"
@@ -26,9 +31,12 @@ const elsewhere = "Sinon, Osixia Atoll peut s’ajouter à un ordinateur qui a d
 
 // checkHardware stops the installation, before any question, on a computer
 // our ISO cannot run on as it must (ARCHITECTURE.md 6.0, 11.6, « Prérequis
-// matériel »): the IOMMU, the virtualization, and system VMs able to hold
-// their functions.
+// matériel »): the memory, the IOMMU, the virtualization, and system VMs able
+// to hold their functions.
 func checkHardware() error {
+	if err := checkMemory(); err != nil {
+		return err
+	}
 	if err := checkIOMMU(); err != nil {
 		return err
 	}
@@ -36,6 +44,55 @@ func checkHardware() error {
 		return err
 	}
 	return checkSystemVMs()
+}
+
+// The memory our ISO asks: 8 GiB installed, for the reserve of the computer
+// (2 GiB, policy.DefaultMemoryReserve), the system VMs (about 1.4 GiB) and an
+// islet of 4 GiB. The kernel sees less than what is installed, the firmware
+// and the integrated graphics keeping their share (about 1 GiB of 16 on the
+// development laptop): 8 GiB installed counts from 6.5 GiB seen.
+const (
+	memoryAsked = 8
+	memorySeen  = 6656 << 20
+)
+
+// checkMemory: below, the islets would not have room to start.
+func checkMemory() error {
+	seen, err := memTotal(memInfo)
+	if err != nil {
+		return fmt.Errorf("memory of this computer: %w", err)
+	}
+	if seen >= memorySeen {
+		return nil
+	}
+	return stopped(installv1.StopKind_STOP_KIND_HARDWARE, "Cet ordinateur n’a pas assez de mémoire",
+		fmt.Sprintf("Osixia Atoll a besoin d’au moins %d Go de mémoire pour ouvrir ses îlots ; cet ordinateur en a moins.", memoryAsked),
+		fmt.Errorf("MemTotal %d MiB, below %d MiB", seen>>20, memorySeen>>20))
+}
+
+// memTotal reads MemTotal, in bytes, from a meminfo file of at most 64 KiB.
+func memTotal(path string) (int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	s := bufio.NewScanner(io.LimitReader(f, 64<<10))
+	for s.Scan() {
+		fields := strings.Fields(s.Text())
+		if len(fields) != 3 || fields[0] != "MemTotal:" || fields[2] != "kB" {
+			continue
+		}
+		kib, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil || kib <= 0 || kib > 1<<40 {
+			return 0, errors.New("invalid MemTotal")
+		}
+		return kib << 10, nil
+	}
+	if err := s.Err(); err != nil {
+		return 0, err
+	}
+	return 0, errors.New("no MemTotal")
 }
 
 // checkIOMMU: our ISO gives its controllers to the system VMs, which it
