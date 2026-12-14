@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       # Actions pinned by commit: a moved tag runs nothing new here.
@@ -27,9 +27,10 @@ jobs:
         with:
           node-version: 22
       # What cgo compiles against: Wails (GTK 4, WebKitGTK 6), PipeWire, and
-      # spice-gtk for the viewer; qemu-img, which the islet builder runs.
+      # spice-gtk for the viewer; qemu-img (snapshot -f, which 8.2 lacks) and
+      # the UEFI firmware, which the islet builder and the backups use.
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libpipewire-0.3-dev libspice-client-gtk-3.0-dev qemu-utils
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libpipewire-0.3-dev libspice-client-gtk-3.0-dev qemu-utils ovmf
       # The interface embeds the built frontend.
       - run: make frontend test
