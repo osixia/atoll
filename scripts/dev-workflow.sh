@@ -104,6 +104,8 @@ make build
 # The Debian tree of the images, made again when its packages change or
 # after a week: the images it changes are built again.
 (. scripts/sysvm-image.sh && sysvm_tree)
+# A requested refresh is complete. Each image reuses this same tree.
+unset SYSVM_REFRESH
 for vm in usbvm vpnvm fwvm netvm btvm; do
 	fingerprint=$(sysvm_fingerprint "$vm")
 	if sysvm_current "$vm" "$fingerprint"; then

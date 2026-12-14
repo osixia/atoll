@@ -25,6 +25,7 @@ unset DESTDIR
 printf 'package fixture\n' >src/agent.go
 for vm in usbvm vpnvm fwvm netvm btvm; do
 	cat >"scripts/build-$vm.sh" <<EOF
+[[ -z \${SYSVM_REFRESH:-} ]] || exit 1
 echo "build $vm" >>"\$TEST_CALLS"
 mkdir -p bin/$vm
 for f in vmlinuz initramfs.cpio VERSIONS release; do echo image >"bin/$vm/\$f"; done
@@ -33,7 +34,13 @@ echo src >bin/$vm/sources
 EOF
 done
 # The Debian tree of the images, made without network.
-printf 'sysvm_tree() { mkdir -p bin/.sysvm-root && echo "linux test" >bin/.sysvm-root/packages; }\n' >scripts/sysvm-image.sh
+cat >scripts/sysvm-image.sh <<'EOF'
+sysvm_tree() {
+	if [[ -n ${SYSVM_REFRESH:-} ]]; then echo refresh >>"$TEST_CALLS"; fi
+	mkdir -p bin/.sysvm-root
+	echo "linux test" >bin/.sysvm-root/packages
+}
+EOF
 printf 'echo test-version\n' >scripts/version.sh
 printf 'echo "portal $*" >>"$TEST_CALLS"\n' >scripts/vm.sh
 printf 'echo "packages $*" >>"$TEST_CALLS"\nmkdir -p bin/deb\nfor p; do : >"bin/deb/${p}_test_amd64.deb"; done\n' >scripts/packages.sh
@@ -110,8 +117,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -Eq -- "$1" "$TEST_CALLS" || fail "missing $1"; }
 lacks() { if grep -Eq -- "$1" "$TEST_CALLS"; then fail "unexpected $1"; fi; }
 
-# First use builds all four images, then installs; the next use skips both.
-bash scripts/dev-workflow.sh run >first.log 2>&1
+# One refresh for all five images, then installation; the next use skips both.
+SYSVM_REFRESH=1 bash scripts/dev-workflow.sh run >first.log 2>&1
+has '^refresh$'
 for vm in usbvm vpnvm fwvm netvm btvm; do has "build $vm"; done
 has 'packages osixia-atoll-agent'
 has 'sudo bash scripts/install-packages.sh --dev-hardware'

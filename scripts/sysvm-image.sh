@@ -31,8 +31,13 @@ SYSVM_TREE=$sysvm_cache/tree
 # package of the kernel of linux-image-amd64 downloaded beside them, not
 # installed (its initramfs is of no use). Unprivileged: mmdebstrap writes a
 # tar, unpacked here without its devices nor owners.
-sysvm_tree() {
-	local wanted stamp
+sysvm_tree() (
+	# Individual image builds can run beside make dev. Lock outside the
+	# tree before checking its stamp so only one downloads and unpacks it.
+	local wanted stamp lock
+	mkdir -p bin
+	exec {lock}>"$sysvm_cache.lock"
+	flock "$lock" || exit 1
 	wanted="$SYSVM_SUITE $SYSVM_MIRROR ${SYSVM_PACKAGES[*]}"
 	stamp=$sysvm_cache/stamp
 	if [[ -z "${SYSVM_REFRESH:-}" && -f "$stamp" && "$(cat "$stamp")" == "$wanted" && -n "$(find "$stamp" -mtime -7)" ]]; then
@@ -75,7 +80,7 @@ EOS
 		dpkg-query --admindir="$SYSVM_TREE/var/lib/dpkg" -W -f '${Package} ${Version}\n'
 	} >"$sysvm_cache/packages"
 	echo "$wanted" >"$stamp"
-}
+)
 
 # sysvm_begin OUT AGENT makes the tree when needed, unpacks its kernel and
 # modules, and starts the image in $image with AGENT, a Go package, as its
