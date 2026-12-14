@@ -289,3 +289,19 @@ func openTerminal(t *testing.T, o Options, n int) {
 		return len(strings.Fields(string(data))) == n
 	})
 }
+
+func TestRuntimeCrashRestartsOnce(t *testing.T) {
+	o, dir := fixture(t)
+	write(t, filepath.Join(dir, "osixia-atoll-ui"), "#!/bin/bash\necho $$ >> ui-pids\nexit 2\n")
+	serve(t, o)
+	path := filepath.Join(o.Repository, "ui-pids")
+	eventually(t, func() bool {
+		data, _ := os.ReadFile(path)
+		return len(strings.Fields(string(data))) == 2
+	})
+	time.Sleep(1200 * time.Millisecond)
+	if len(pids(t, path)) != 2 {
+		t.Fatal("crash loop")
+	}
+	openTerminal(t, o, 1)
+}

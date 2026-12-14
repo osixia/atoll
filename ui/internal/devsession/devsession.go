@@ -117,8 +117,8 @@ func generation(repository string) (string, error) {
 	return dir, nil
 }
 
-// Serve waits for explicit local commands. A failed interface stays stopped,
-// leaving the terminal usable; there is no watcher, poll or restart loop.
+// Serve handles explicit local commands and retries a crashed runtime once.
+// Normal exits and startup errors remain available for inspection.
 func Serve(ctx context.Context, o Options) error {
 	if err := privateDirectory(o.Runtime); err != nil {
 		return err
@@ -146,9 +146,17 @@ func Serve(ctx context.Context, o Options) error {
 	defer stopListening()
 
 	baseEnv := os.Environ()
+	var uiMu sync.Mutex
 	var ui *child
-	defer func() { _ = ui.stop() }()
+	defer func() {
+		uiMu.Lock()
+		defer uiMu.Unlock()
+		_ = ui.stop()
+		ui = nil
+	}()
 	launch := func() error {
+		uiMu.Lock()
+		defer uiMu.Unlock()
 		// Validate the complete replacement before disturbing the current UI.
 		dir, err := generation(o.Repository)
 		if err != nil {
@@ -162,9 +170,36 @@ func Serve(ctx context.Context, o Options) error {
 		args := []string{"--labwc-config", filepath.Join(o.Runtime, "labwc", "rc.xml"), "--bar-socket", filepath.Join(o.Runtime, "bar.sock")}
 		args = append(args, "--vms")
 		env := append(withoutPath(baseEnv), "PATH="+dir+":"+os.Getenv("PATH"))
-		ui, err = start(filepath.Join(dir, "osixia-atoll-ui"), args, env, o.Repository, output)
+		run := func() (*child, error) {
+			return start(filepath.Join(dir, "osixia-atoll-ui"), args, env, o.Repository, output)
+		}
+		ui, err = run()
 		if err == nil {
 			logger.Printf("interface started from %s", dir)
+			go func(first *child) {
+				<-first.done
+				// Go exits with status 2 on SIGABRT during a native call.
+				if first.cmd.ProcessState == nil || first.cmd.ProcessState.ExitCode() != 2 {
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Second):
+				}
+				uiMu.Lock()
+				defer uiMu.Unlock()
+				if ui != first || ctx.Err() != nil {
+					return
+				}
+				logger.Print("interface crashed; restarting once")
+				next, err := run()
+				if err != nil {
+					logger.Printf("interface restart failed: %v", err)
+					return
+				}
+				ui = next
+			}(ui)
 		}
 		return err
 	}
@@ -209,10 +244,12 @@ func Serve(ctx context.Context, o Options) error {
 			case "terminal":
 				err = terminal()
 			case "status":
+				uiMu.Lock()
 				answer = "interface stopped; make dev-session to restart"
 				if ui.running() {
 					answer = "interface running"
 				}
+				uiMu.Unlock()
 			case "stop":
 				quit = true
 			default:
