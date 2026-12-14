@@ -2,7 +2,7 @@ package environments
 
 // CohabitationRelease preserves the outgoing group's standby/stop choice.
 // None only allows cohabitation with another None group; otherwise the
-// incoming group's choice releases the outgoing one. Pause remains legacy.
+// incoming group's choice releases the outgoing one.
 func CohabitationRelease(outgoing, incoming Release) Release {
 	if outgoing == ReleaseNone {
 		if incoming == ReleaseNone || ValidRelease(incoming) {

@@ -4,9 +4,9 @@ import type { ReleaseText } from '@/lib/environments';
 import { cn } from '@/lib/utils';
 
 // What happens to a group when one of another group starts, at a glance: an
-// icon each, inheriting the theme's text colour. Standby and pause resume at
-// once; a stop loses the unsaved work.
-export const releaseIcons: Record<GroupRelease, LucideIcon> = {standby: Pause, pause: Pause, stop: Power, none: Play};
+// icon each, inheriting the theme's text colour. Standby resumes at once; a
+// stop loses the unsaved work.
+export const releaseIcons: Record<GroupRelease, LucideIcon> = {standby: Pause, stop: Power, none: Play};
 
 export function ReleaseIcon({release, className}: {release: GroupRelease; className?: string}) {
   const Icon = releaseIcons[release];

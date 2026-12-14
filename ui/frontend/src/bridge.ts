@@ -578,7 +578,7 @@ export interface State {
 }
 // stop: they stop cleanly; pause: they pause, in memory; standby: they pause,
 // their memory sent to the swap of the host.
-export type GroupRelease = 'stop' | 'pause' | 'standby' | 'none';
+export type GroupRelease = 'stop' | 'standby' | 'none';
 // saved: in standby, paused with its memory in the swap of the host; it
 // resumes at once.
 export type EnvironmentState = 'unknown' | 'absent' | 'off' | 'running' | 'paused' | 'saved';
@@ -910,7 +910,7 @@ interface API {
   // the compact view first.
   UseEnvironmentEverywhere(id: string): Promise<void>;
   // Pauses, puts in standby or stops an environment; shown, it closes first.
-  ControlEnvironment(id: string, action: Exclude<GroupRelease, 'none'>): Promise<void>;
+  ControlEnvironment(id: string, action: 'stop' | 'pause' | 'standby'): Promise<void>;
   ForceCloseEnvironment(id: string): Promise<void>;
   KeepDisplayLayout(): Promise<void>;
   RevertDisplayLayout(): Promise<void>;

@@ -259,7 +259,6 @@ func TestIsolateReleasesOtherGroups(t *testing.T) {
 		want    State
 	}{
 		{ReleaseStop, StateOff},
-		{ReleasePause, StatePaused},
 		{ReleaseStandby, StateSaved},
 	} {
 		engine := &Simulated{}

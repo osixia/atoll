@@ -132,3 +132,46 @@ func TestAdmit(t *testing.T) {
 	}
 	b.mu.Unlock()
 }
+
+func TestAdmitIsletSeparated(t *testing.T) {
+	other := domainMemory{name: "osixia-atoll-islet-2", givenKiB: 1024 << 10}
+	stranger := domainMemory{name: "osixia-atoll-islet-3", givenKiB: 1024 << 10}
+	standby := map[string]bool{}
+	together := true
+	m := &managedIslets{
+		domains: map[string]*managedIslet{
+			"islet-1": {owner: "lucie"}, "islet-2": {owner: "lucie"}, "islet-3": {owner: "paul"},
+		},
+		cohabit: func(a, b string) bool { return together },
+	}
+	m.budget = &memoryBudget{
+		standby: func() map[string]bool { return standby },
+		read: func(context.Context) ([]domainMemory, int, error) {
+			return []domainMemory{other, stranger}, 16384, nil
+		},
+	}
+	resume := func() error {
+		release, err := m.admitIslet(context.Background(), "islet-1", m.domains["islet-1"], "resume", false)
+		if err == nil {
+			release()
+		}
+		return err
+	}
+	if err := resume(); err != nil {
+		t.Fatalf("refused beside an islet it may stay open with: %v", err)
+	}
+	together = false
+	if err := resume(); err == nil || err.Error() != errApart {
+		t.Fatalf("resumed beside a separated archipelago in memory: %v", err)
+	}
+	if !m.budget.mu.TryLock() {
+		t.Fatal("budget held after a refusal")
+	}
+	m.budget.mu.Unlock()
+	// In standby, it no longer keeps the other from opening; an islet of
+	// another person is not of these archipelagos.
+	standby[other.name] = true
+	if err := resume(); err != nil {
+		t.Fatalf("refused beside an islet in standby: %v", err)
+	}
+}

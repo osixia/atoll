@@ -84,6 +84,13 @@ func fits(totalMiB, reserveMiB, usedMiB, demandMiB int) bool {
 // cannot be read refuses: a start that could exhaust the memory of the
 // computer is worse than one to try again.
 func (b *memoryBudget) admit(ctx context.Context, self string, demandMiB int, refusal string) (release func(), err error) {
+	return b.hold(ctx, self, demandMiB, refusal, nil)
+}
+
+// hold is admit, demandMiB negative to check no memory, with check, when
+// not nil, refusing from the same reading of the domains in memory, under
+// the same lock (the separation of the archipelagos, admitIslet).
+func (b *memoryBudget) hold(ctx context.Context, self string, demandMiB int, refusal string, check func([]domainMemory, map[string]bool) error) (release func(), err error) {
 	b.mu.Lock()
 	read := b.read
 	if read == nil {
@@ -98,6 +105,15 @@ func (b *memoryBudget) admit(ctx context.Context, self string, demandMiB int, re
 	var standby map[string]bool
 	if b.standby != nil {
 		standby = b.standby()
+	}
+	if check != nil {
+		if err := check(domains, standby); err != nil {
+			b.mu.Unlock()
+			return nil, err
+		}
+	}
+	if demandMiB < 0 {
+		return b.mu.Unlock, nil
 	}
 	reserve := reserveMiB()
 	used := counted(domains, standby, self)
@@ -167,10 +183,40 @@ func parseDomainMemory(out []byte) ([]domainMemory, error) {
 	return domains, scanner.Err()
 }
 
-// admitIslet checks the budget for the islet id before command, start or
-// resume: it asks the memory of its definition, that it will have once
-// started, or has, paused.
-func (m *managedIslets) admitIslet(ctx context.Context, id string, d *managedIslet, command string) (func(), error) {
+// errApart refuses an islet while one of an archipelago that may not
+// stay open with its own is still in memory (ARCHITECTURE.md 10.2).
+const errApart = "Un îlot d’un autre archipel est encore ouvert. Fermez-le ou mettez-le en veille, puis réessayez."
+
+// admitIslet checks, before command, start or resume, that no islet of the
+// same person in an archipelago separated from that of id is running or
+// paused out of standby (ARCHITECTURE.md 10.2); then, with memory, the
+// budget for id: it asks the memory of its definition, that it will have
+// once started, or has, paused. A standby forgotten by a restart of
+// osixia-atoll-agent counts as a pause: refused, the safe side.
+func (m *managedIslets) admitIslet(ctx context.Context, id string, d *managedIslet, command string, memory bool) (func(), error) {
+	self := agentipc.EnvironmentDomain(id)
+	check := func(domains []domainMemory, standby map[string]bool) error {
+		if m.cohabit == nil {
+			return nil
+		}
+		for _, other := range domains {
+			oid, ok := strings.CutPrefix(other.name, agentipc.EnvironmentDomain(""))
+			if other.name == self || standby[other.name] || !ok || !isletDomainName.MatchString(other.name) {
+				continue
+			}
+			m.mu.RLock()
+			o := m.domains[oid]
+			m.mu.RUnlock()
+			if o != nil && o.owner == d.owner && !m.cohabit(id, oid) {
+				log.Printf("managed islet %s: refused, %s of a separated archipelago in memory", id, oid)
+				return errors.New(errApart)
+			}
+		}
+		return nil
+	}
+	if !memory {
+		return m.budget.hold(ctx, self, -1, errMemoryIslet, check)
+	}
 	args := []string{"dumpxml", d.uuid}
 	if command == "start" {
 		args = append(args, "--inactive")
@@ -187,5 +233,5 @@ func (m *managedIslets) admitIslet(ctx context.Context, id string, d *managedIsl
 		log.Printf("memory budget: islet %s: %v", id, err)
 		return nil, errors.New(errMemoryIslet)
 	}
-	return m.budget.admit(ctx, agentipc.EnvironmentDomain(id), int(def.memoryMiB()), errMemoryIslet)
+	return m.budget.hold(ctx, self, int(def.memoryMiB()), errMemoryIslet, check)
 }

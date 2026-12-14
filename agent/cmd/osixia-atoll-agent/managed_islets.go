@@ -100,6 +100,10 @@ type managedIslets struct {
 	// budget checks the memory before an islet starts or leaves its
 	// standby (ARCHITECTURE.md 11.1.1); none in tests.
 	budget *memoryBudget
+	// cohabit tells whether two islets may stay open together
+	// (archipelagos.cohabit): under budget, none starts or resumes while
+	// one it may not stay open with is in memory (ARCHITECTURE.md 10.2).
+	cohabit func(a, b string) bool
 }
 
 // standbyDomains gives the domains of the islets in standby.
@@ -1103,8 +1107,9 @@ func withManagedIslets(
 				if err == nil {
 					run := func(ctx context.Context, command string) ([]byte, error) {
 						if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_START && domains.budget != nil &&
-							(command == "start" || command == "resume" && domain.standby.Load()) {
-							release, err := domains.admitIslet(ctx, request.Environment, domain, command)
+							(command == "start" || command == "resume") {
+							memory := command == "start" || domain.standby.Load()
+							release, err := domains.admitIslet(ctx, request.Environment, domain, command, memory)
 							if err != nil {
 								return nil, err
 							}

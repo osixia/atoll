@@ -149,8 +149,9 @@ const (
 func inMemory(s State) bool { return s == StateRunning || s == StatePaused }
 
 // Release is what happens to the environments in memory of a group when one
-// of another group starts: they stop cleanly, pause, or pause with their
-// memory sent to the swap of the host.
+// of another group starts: they stop cleanly, or go to standby, paused with
+// their memory sent to the swap of the host. A pause, which frees nothing,
+// is only an action of the person on one environment (Control).
 type Release string
 
 const (
@@ -161,9 +162,14 @@ const (
 	ReleaseNone Release = "none"
 )
 
-// ValidRelease checks a release behaviour.
+// ValidRelease checks what a group does when another starts.
 func ValidRelease(r Release) bool {
-	return r == ReleaseStop || r == ReleasePause || r == ReleaseStandby
+	return r == ReleaseStop || r == ReleaseStandby
+}
+
+// validAction checks an action of the person on one environment.
+func validAction(r Release) bool {
+	return r == ReleasePause || ValidRelease(r)
 }
 
 // Layout gives the host screens of each environment, by identifier, in the
@@ -987,7 +993,7 @@ func (m *Manager) Control(ctx context.Context, id string, action Release) error 
 	if _, ok := Find(id); !ok {
 		return errors.New(errUnknown)
 	}
-	if !ValidRelease(action) {
+	if !validAction(action) {
 		return errors.New("Action inconnue.")
 	}
 	// Its screens close at once; its VM then pauses or stops without holding

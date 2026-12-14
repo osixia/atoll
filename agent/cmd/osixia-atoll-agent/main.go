@@ -796,6 +796,9 @@ func main() {
 	islands := openArchipelagos(personaldir.Closed{})
 	islands.applied, islands.names = applied, isletNames(trusted)
 	fileSending.cohabit, clipboardSending.cohabit = islands.cohabit, islands.cohabit
+	// Nor does an islet open while one it may not stay open with is in
+	// memory (ARCHITECTURE.md 10.2).
+	managed.cohabit = islands.cohabit
 	islands.changed = func() {
 		fileSending.recheck()
 		clipboardSending.separated()

@@ -285,9 +285,7 @@ func TestLargeDiskTruncated(t *testing.T) {
 func TestManifestValues(t *testing.T) {
 	for name, edit := range map[string]func(*Manifest){
 		"newer format": func(m *Manifest) { m.Format = Format + 1 },
-		"from before its format": func(m *Manifest) {
-			m.Format, m.From = 2, &Parent{Name: "Debian", Version: "13", SHA256: strings.Repeat("a", 64), Capacity: m.Disk.Capacity}
-		},
+		"older format": func(m *Manifest) { m.Format = Format - 1 },
 		"from of another size": func(m *Manifest) {
 			m.From = &Parent{Name: "Debian", Version: "13", SHA256: strings.Repeat("a", 64), Capacity: m.Disk.Capacity + 1}
 		},
@@ -448,13 +446,13 @@ func TestSign(t *testing.T) {
 	}
 }
 
-// An islet of an older format reads; a layer over another islet is
+// An islet of an older format is refused; a layer over another islet is
 // accepted in its format.
 func TestLayersFormat(t *testing.T) {
 	old := testManifest()
-	old.Format = 1
-	if err := old.validate(); err != nil {
-		t.Fatalf("older format: %v", err)
+	old.Format = 2
+	if err := old.validate(); err == nil {
+		t.Fatal("older format accepted")
 	}
 	layer := testManifest()
 	layer.From = &Parent{Name: "Debian", Version: "2026.11", SHA256: strings.Repeat("a", 64), Capacity: layer.Disk.Capacity}

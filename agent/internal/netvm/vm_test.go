@@ -292,18 +292,20 @@ func TestForgetAndSaveKeepTheIdentifier(t *testing.T) {
 	}
 }
 
-// The links, and the route of the host through them, leave with the VM.
+// The links leave with the VM; one already gone is not deleted.
 func TestRemoveLinks(t *testing.T) {
-	var commands []string
-	RemoveLinks(context.Background(), func(_ context.Context, path string, args ...string) error {
-		commands = append(commands, strings.Join(args, " "))
-		if args[0] == "link" && args[1] == "show" && args[3] == FirewallTap {
-			return os.ErrNotExist
+	for _, present := range []bool{true, false} {
+		var commands []string
+		RemoveLinks(context.Background(), func(_ context.Context, path string, args ...string) error {
+			commands = append(commands, strings.Join(args, " "))
+			if !present && args[0] == "link" && args[1] == "show" && args[3] == FirewallTap {
+				return os.ErrNotExist
+			}
+			return nil
+		})
+		if slices.Contains(commands, "link delete dev at-nvf") != present {
+			t.Fatalf("present %v: %q", present, commands)
 		}
-		return nil
-	})
-	if !slices.Contains(commands, "link delete dev at-nvh") || slices.Contains(commands, "link delete dev at-nvf") {
-		t.Fatalf("%q", commands)
 	}
 }
 

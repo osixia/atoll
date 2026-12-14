@@ -30,10 +30,6 @@ import (
 // address: the computer itself goes out behind the firewall VM.
 const FirewallTap = "at-nvf"
 
-// formerHostTap is the link of the computer to the VM of before, routed:
-// removed with the links, its route would win over those of the cards.
-const formerHostTap = "at-nvh"
-
 // The VM sends its state at least every 2 s: silent for silence, it is
 // started again. A failed start is retried after retry. A command waits for
 // its result commandTime at most, a connection to a network its 45 s.
@@ -284,7 +280,7 @@ func RemoveLinks(ctx context.Context, run func(ctx context.Context, path string,
 		run = command
 	}
 	failures = unrelay(ctx, run)
-	taps := []string{formerHostTap, FirewallTap}
+	taps := []string{FirewallTap}
 	relays, _ := filepath.Glob("/sys/class/net/at-nvr*")
 	for _, r := range relays {
 		taps = append(taps, filepath.Base(r))

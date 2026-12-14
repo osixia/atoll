@@ -29,7 +29,7 @@ const cohabitationIconTones = {
 };
 
 export function CohabitationButton({group, state, busy, run}: {group: string; state: State; busy: boolean; run: Run}) {
-  const release = releaseOf(state, group) === 'pause' ? 'standby' : releaseOf(state, group) as keyof typeof releaseChoices;
+  const release = releaseOf(state, group);
   // The choice waits for « Enregistrer »: it may close islets, and a click
   // aside changes nothing. Opened again, the window shows the saved choice.
   const [open, setOpen] = useState(false);

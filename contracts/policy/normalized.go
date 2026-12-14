@@ -10,7 +10,6 @@ import (
 func (p Policy) Normalized() Policy {
 	all := p.Imposed
 	n := p
-	n.UpdateAutomatic = nil
 	n.Imposed = false
 	n.HomeGroupOrder = fold(p.HomeGroupOrder, all)
 	n.HomeEnvironmentOrder = fold(p.HomeEnvironmentOrder, all)

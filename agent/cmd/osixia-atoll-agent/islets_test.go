@@ -148,7 +148,7 @@ func TestResetAuthorizationKeepsPermissionsAndRequiresTrustedIslet(t *testing.T)
 }
 
 // testManifest is a manifest an islet file could hold, unsigned.
-var testManifest = []byte(`{"format":1,"name":"Internet","version":"1","system":"linux","architecture":"amd64","created":"2026-11-01T10:00:00Z","publisher":{"id":"osixia","islet":"internet"},"disk":{"size":1,"capacity":1073741824,"sha256":"` + strings.Repeat("0", 64) + `"},"wishes":{"memoryMiB":1024,"cpus":1,"screens":1}}`)
+var testManifest = []byte(`{"format":3,"name":"Internet","version":"1","system":"linux","architecture":"amd64","created":"2026-11-01T10:00:00Z","publisher":{"id":"osixia","islet":"internet"},"disk":{"size":1,"capacity":1073741824,"sha256":"` + strings.Repeat("0", 64) + `"},"wishes":{"memoryMiB":1024,"cpus":1,"screens":1}}`)
 
 // The publisher and the islet of a manifest osixia-atoll-agent verified are kept
 // with the islet; an unsigned one names nobody, refused on a computer of

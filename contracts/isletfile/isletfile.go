@@ -27,8 +27,7 @@ import (
 const (
 	// Extension names an islet file.
 	Extension = ".atoll"
-	// Format is the version of the manifest this package writes; it reads
-	// the formats before it too, without From.
+	// Format is the version of the manifest this package writes and reads.
 	Format = 3
 	// MaxChain bounds the islets under an islet, its parent, the parent of
 	// its parent and so on (ARCHITECTURE.md 12.9): only against a trapped
@@ -290,10 +289,8 @@ func ParseManifest(raw []byte) (Manifest, error) {
 
 func (m Manifest) validate() error {
 	switch {
-	case m.Format < 1 || m.Format > Format:
+	case m.Format != Format:
 		return fmt.Errorf("format %d", m.Format)
-	case m.From != nil && m.Format != Format:
-		return errors.New("from before its format")
 	case m.From != nil && (!validText(m.From.Name, 64) || m.From.Name == "" || !versionPattern.MatchString(m.From.Version) || !sha256Pattern.MatchString(m.From.SHA256) || m.From.Capacity != m.Disk.Capacity || m.From.SHA256 == m.Disk.SHA256):
 		return errors.New("from")
 	case !validText(m.Name, 64) || m.Name == "":

@@ -19,7 +19,7 @@ import (
 )
 
 func manifest(publisher, islet, version, sha string, size int64) []byte {
-	return []byte(`{"format":1,"name":"Internet","version":"` + version + `","system":"linux","architecture":"amd64","created":"2026-11-01T10:00:00Z","publisher":{"id":"` + publisher + `","islet":"` + islet + `"},"disk":{"size":` + strconv.FormatInt(size, 10) + `,"capacity":1073741824,"sha256":"` + sha + `"},"wishes":{"memoryMiB":1024,"cpus":1,"screens":1,"ephemeral":true}}`)
+	return []byte(`{"format":3,"name":"Internet","version":"` + version + `","system":"linux","architecture":"amd64","created":"2026-11-01T10:00:00Z","publisher":{"id":"` + publisher + `","islet":"` + islet + `"},"disk":{"size":` + strconv.FormatInt(size, 10) + `,"capacity":1073741824,"sha256":"` + sha + `"},"wishes":{"memoryMiB":1024,"cpus":1,"screens":1,"ephemeral":true}}`)
 }
 
 var zero = strings.Repeat("0", 64)

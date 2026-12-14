@@ -27,8 +27,6 @@ type Setting[T any] struct {
 // Policy is the settings the organisation gives; a setting absent is the
 // user's alone.
 type Policy struct {
-	// Legacy update preference, decoded so existing policies still apply.
-	UpdateAutomatic *Setting[bool] `json:"updateAutomatic,omitempty"`
 	// Imposed imposes every setting the policy gives.
 	Imposed bool `json:"imposed,omitempty"`
 	// DefaultIslet is the islet that opens on every screen when nothing is

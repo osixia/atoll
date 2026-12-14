@@ -150,6 +150,8 @@ Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 
 
 ## À essayer sur la machine
 
+- **Séparation des archipels par `osixia-atoll-agent`** (ARCHITECTURE.md 10.2) : deux archipels séparés, l’un en veille, l’autre s’ouvre ; puis, l’un en marche, demander l’ouverture de l’autre directement à `osixia-atoll-agent` (sans `Isolate`) : refus « Un îlot d’un autre archipel est encore ouvert… ». Après un redémarrage de `osixia-atoll-agent`, vérifier le refus tant que l’îlot en veille n’est pas fermé, et ce que l’interface en montre.
+
 - **Démarrage d’un îlot éphémère** — Ouvrir Internet, y créer un fichier de test, éteindre puis rouvrir l’îlot. Vérifier que le fichier a disparu, que les sauvegardes restent indisponibles et qu’une page web s’ouvre après chaque démarrage.
 
 - **Architecture des catalogues** (ARCHITECTURE.md 12.9) : republier les catalogues avec le champ obligatoire `architecture` (les anciens sans ce champ sont refusés). Essayer un catalogue signé mêlant AMD64 et ARM64 : variante AMD64 prioritaire sur ce poste, ARM64 proposée à défaut avec avertissement, étiquettes et nouvelles versions conservant l’architecture ; ajout depuis le réseau et une clé, îlot imposé et refus d’un fichier dont le manifeste contredit le catalogue. `osixia-atoll-islet tag -architecture arm64` ne doit pas déplacer l’étiquette AMD64. Construction automatisée ARM64 hors périmètre ; qualification du mode de dépannage ci-dessous.
