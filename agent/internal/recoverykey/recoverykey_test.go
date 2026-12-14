@@ -76,7 +76,10 @@ func TestRecoveryKey(t *testing.T) {
 		if got, err := Open(private, token); err != nil || string(got) != "RECOVERY KEY" {
 			t.Fatal("the token of before no longer opens")
 		}
-		if _, err := Open(private, append([]byte("x"), token[1:]...)); err == nil {
+		// One bit changed: a byte replaced by "x" was the same once in 256.
+		changed := bytes.Clone(token)
+		changed[0] ^= 1
+		if _, err := Open(private, changed); err == nil {
 			t.Fatal("a changed token opened")
 		}
 	}
