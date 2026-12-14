@@ -22,11 +22,7 @@ func TestModels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := xml.Unmarshal([]byte(raw), new(struct {
-				XMLName xml.Name `xml:"domain"`
-			})); err != nil {
-				t.Fatalf("%v\n%s", err, raw)
-			}
+			checkUSBController(t, raw)
 			if strings.Contains(raw, "<hostdev") {
 				t.Fatalf("name not escaped:\n%s", raw)
 			}
@@ -39,6 +35,33 @@ func TestModels(t *testing.T) {
 	}
 	if _, err := (Domain{ID: "islet-1", CPUs: 1, MemoryMiB: 1024, Screens: 1}).Definition("plan9"); err == nil {
 		t.Fatal("unknown system accepted")
+	}
+}
+
+func checkUSBController(t *testing.T, raw string) {
+	t.Helper()
+	var def struct {
+		XMLName     xml.Name `xml:"domain"`
+		Controllers []struct {
+			Type  string `xml:"type,attr"`
+			Model string `xml:"model,attr"`
+			Ports int    `xml:"ports,attr"`
+		} `xml:"devices>controller"`
+	}
+	if err := xml.Unmarshal([]byte(raw), &def); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, c := range def.Controllers {
+		if c.Type == "usb" {
+			count++
+			if c.Model != "qemu-xhci" || c.Ports != 15 {
+				t.Errorf("unexpected USB controller: %+v", c)
+			}
+		}
+	}
+	if count != 1 {
+		t.Errorf("got %d USB controllers, want 1", count)
 	}
 }
 
@@ -122,7 +145,8 @@ func TestARMFallbackModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"type='qemu'", "arch='aarch64' machine='virt'", "cortex-a72", "<link state='down'/>", "managed='no'", "<label>+64991:+109</label>", "relabel='no'", "net.osixia.atoll.files", "net.osixia.atoll.guest-agent", "model='qemu-xhci'", "model='ehci'", "type='pipewire' runtimeDir='/run/osixia-atoll/managed-islets/islet-1/audio'", "<filetransfer enable='no'/>", "<hard_limit"} {
+	checkUSBController(t, raw)
+	for _, want := range []string{"type='qemu'", "arch='aarch64' machine='virt'", "cortex-a72", "<link state='down'/>", "managed='no'", "<label>+64991:+109</label>", "relabel='no'", "net.osixia.atoll.files", "net.osixia.atoll.guest-agent", "type='pipewire' runtimeDir='/run/osixia-atoll/managed-islets/islet-1/audio'", "<filetransfer enable='no'/>", "<hard_limit"} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("missing %s", want)
 		}

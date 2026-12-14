@@ -262,6 +262,7 @@ Rien de ce qui suit n’a été essayé ; `make dev` d’abord quand `osixia-ato
 
 ## Robustesse et contrôle des accès — essais sur la machine
 
+- Sur de nouveaux îlots Linux et Windows, brancher et retirer à chaud des périphériques physiques USB 1.1, 2.0 et 3.0 via la VM USB. Après saturation des 15 ports du xHCI, vérifier que l’attribution refusée libère le relais et qu’un port libéré est réutilisable.
 - Avec une station d’accueil, vérifier dans une session de test la coupure des relais Ethernet, audio et Bluetooth à la perte de la VM USB, puis leur retour après inventaire. Arrêter et relancer la VM réseau, avec et sans connexion, puis vérifier le signalement immédiat et le respect des interdictions de câble et de relais.
 - Comparer sur un îlot de test la mémoire résidente, les fichiers ouverts et les processus d’affichage restants après plusieurs séries d’ouvertures et de fermetures sur deux écrans.
 - Après `make dev`, dans une session de test, vérifier le redémarrage de l’agent écran verrouillé puis capot fermé. Contrôler la pause des îlots, le maintien de l’échéance d’extinction choisie à 8 h et le déverrouillage. Vérifier aussi la fermeture du coffre à la fin de la dernière session après un redémarrage de logind.

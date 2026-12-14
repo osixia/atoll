@@ -15,6 +15,17 @@ Scénarios :
 5. Révocation d’un accès micro ou réseau ;
 6. Démarrage : ordinateur, ouverture du coffre, VM système.
 
+## Contrôleur USB des îlots au repos (14 décembre 2026)
+
+Sur le portable de développement, deux VM de test tournent en parallèle sous QEMU 10.2.1 et KVM avec la même configuration q35, deux processeurs virtuels, 384 Mio, Linux 7.3.8 en initramfs minimal et le pointeur USB virtuel. Une seule mesure de 30 s par processus QEMU, après chargement des pilotes et 4 s de repos, sans bureau ni redirection active.
+
+| Contrôleurs | CPU d’un cœur | RSS finale | Changements de contexte par seconde |
+|---|---:|---:|---:|
+| xHCI 15 ports et EHCI | 1,33 % | 198,6 Mio | 289 |
+| xHCI 15 ports seul | 1,20 % | 199,4 Mio | 283 |
+
+Les écarts sur cet essai court ne permettent pas de conclure à une économie. Dans un essai séparé avec le xHCI seul, Linux a reconnu à chaud un clavier, une souris et un stockage simulés à 12, 480 et 5 000 Mbit/s respectivement. Ces vitesses indiquent le mode de connexion, sans mesure du débit utile.
+
 ## Essai ARM64 émulé sur AMD64 (14 décembre 2026)
 
 Banc jetable hors du produit, sur l’Intel Core i5-8265U : QEMU 10.2.1 d’Ubuntu, machine `virt`, Cortex-A72, TCG multithread, deux processeurs et 1 Gio. Image officielle `debian-13-nocloud-arm64.qcow2` de Debian 13, empreinte SHA-512 vérifiée contre celle publiée, noyau `6.12.121+deb13-arm64`. Disque et surcouche dans `/tmp` (tmpfs). Le démarrage UEFI complet n’a pas donné de session pendant l’observation ; les mesures et échanges ci-dessous sont ceux du même noyau et de son initramfs démarrés directement avec `init=/bin/bash`, sans bureau ni initialisation normale de Debian. Ce ne sont pas des mesures d’un îlot Atoll utilisable.
