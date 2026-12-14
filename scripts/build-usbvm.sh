@@ -13,12 +13,13 @@ cd "$(dirname "$0")/.."
 # osixia-atoll-agent opens the streams of the devices given to
 # the environments, and the Bluetooth adapters, whose firmware the kernel loads
 # before the host holds them (cmac for the Bluetooth of the kernel, which
-# could no longer load it). Debian ships the USB controllers and file
+# could no longer load it). Debian ships the USB controllers (Renesas ones
+# by their own driver) and file
 # systems as modules. thunderbolt drives the Thunderbolt and
 # USB4 controllers given with the USB ones: it opens the USB and DisplayPort
 # tunnels of the docks; no PCIe tunnel is ever authorized here, and osixia-atoll-agent
 # keeps the computer from driving one (agent/internal/usbvm/thunderbolt.go).
-wanted=(xhci_pci ehci_pci ohci_pci uhci_hcd
+wanted=(xhci_pci xhci_pci_renesas ehci_pci ohci_pci uhci_hcd
 	usb-storage uas sd_mod vfat ext4 exfat isofs nls_cp437 nls_utf8 nls_iso8859-1
 	evdev usbhid hid-generic hid-multitouch snd-usb-audio usbip-host vmw_vsock_virtio_transport btusb cmac thunderbolt)
 
