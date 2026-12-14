@@ -40,9 +40,12 @@ const compileTailwind = {
 const fonts = {'.woff2': 'file'};
 
 await mkdir('dist', { recursive: true });
-await build({ entryPoints: {app: 'src/main.tsx', bar: 'src/bar-main.tsx', vault: 'src/vault-main.tsx'}, bundle: true, minify: true, sourcemap: false,
+const options = { bundle: true, minify: true, sourcemap: false,
   outdir: 'dist', entryNames: '[name]', target: ['es2020'], jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'eof', loader: fonts, assetNames: 'fonts/[name]-[hash]', plugins: [externalSonnerStyles, compileTailwind] });
+  define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'eof', loader: fonts, assetNames: 'fonts/[name]-[hash]', plugins: [externalSonnerStyles, compileTailwind] };
+// Only the main page uses a dynamic import. Keep the other windows standalone.
+await build({...options, entryPoints: {app: 'src/main.tsx'}, format: 'esm', splitting: true, chunkNames: 'modules/[name]'});
+await build({...options, entryPoints: {bar: 'src/bar-main.tsx', vault: 'src/vault-main.tsx'}});
 await copyFile('index.html', 'dist/index.html');
 // Secondary windows keep the same page/CSP but load only their own bundle.
 const barPage = (await readFile('index.html', 'utf8')).replace('./app.js', './bar.js').replace('./app.css', './bar.css');

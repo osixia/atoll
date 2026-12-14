@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func TestBootImage(t *testing.T) {
 	start := time.Now()
 	// Two links of the user network of QEMU, restricted: the VM reaches
 	// nothing, but finds its interfaces by their address.
-	qemu := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-m", "128", "-nodefaults", "-no-user-config",
+	qemu := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-m", strconv.Itoa(MemoryMiB), "-nodefaults", "-no-user-config",
 		"-display", "none", "-no-reboot", "-kernel", filepath.Join(image, "vmlinuz"), "-initrd", filepath.Join(image, "initramfs.cpio"),
 		"-append", sysvm.KernelArgs, "-serial", "file:"+filepath.Join(dir, "console.log"),
 		"-netdev", "user,id=clear,restrict=on", "-device", "virtio-net-pci,netdev=clear,mac="+ClearMAC,

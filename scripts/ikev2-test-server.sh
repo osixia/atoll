@@ -35,7 +35,7 @@ trap 'rm -rf "$work"' EXIT
 # The file system of the VPN VM, charon and swanctl included, as an image
 # Docker imports: it has no shell, charon is its entry point.
 mkdir "$work/root"
-(cd "$work/root" && cpio -idm --quiet --no-absolute-filenames) <"$image"
+zstd -qd -c <"$image" | (cd "$work/root" && cpio -idm --quiet --no-absolute-filenames)
 tar -C "$work/root" -cf "$out/rootfs.tar" .
 
 pki=$out/pki

@@ -249,6 +249,28 @@ go test ./ui/internal/desktop ./ui/internal/hostsettings ./ui/internal/agentclie
 
 Le test de la fenêtre principale vérifie qu’une série de dix événements pendant une lecture de l’état ne déclenche qu’une lecture supplémentaire. Dix événements reçus fenêtre masquée déclenchent une seule lecture à sa réouverture. Une transition du verrouillage ou un changement de vue déclenche immédiatement sa propre lecture.
 
+## Mémoire des VM système et de l’interface (14 décembre 2026)
+
+### Images des VM système
+
+Sur le portable de développement, démarrage séparé sous KVM, un processeur, sans périphérique physique, disque ni réseau extérieur. On compare la même archive de démarrage avant et après compression Zstandard au niveau 9, déjà utilisée pour le réseau et le Bluetooth. On relève la mémoire résidente de QEMU (`VmRSS`) 15 secondes après le relevé de mémoire de l’agent invité et le maximum atteint jusque-là (`VmHWM`). Une mesure par variante, en Mio.
+
+| VM | Allocation | RSS avant | RSS après | Pic avant | Pic après |
+|---|---:|---:|---:|---:|---:|
+| Pare-feu | 128 | 202,4 | 192,7 | 208,1 | 198,1 |
+| VPN | 192 | 274,9 | 258,2 | 278,6 | 262,0 |
+| USB | 256 | 346,4 | 336,1 | 347,3 | 338,2 |
+
+Le gain cumulé des trois mesures séparées atteint 37 Mio. Seul le gain des VM en marche s’applique. Les tests de démarrage du pare-feu et du VPN ont appliqué leur configuration avec les archives compressées. Pour le Bluetooth et le réseau (256 Mio chacun), un relevé précoce, une demi-seconde après celui de l’agent, donne respectivement 325,5 et 365,7 Mio résidents. Ce banc ne mesure ni les contrôleurs confiés aux VM ni leur activité en charge.
+
+### Interface
+
+Un écran, aucun îlot ouvert, seul le pare-feu en marche. La somme des PSS de `osixia-atoll-ui` et de ses descendants passe de 521 à 486 Mio, dont 352 puis 318 Mio pour les quatre processus de rendu WebKit. Les fenêtres avaient tourné 20 minutes avant la première mesure et 85 secondes après le rechargement. L’écart ne permet pas d’isoler le gain durable à usage identique.
+
+Sur un écran virtuel, dans WebKitGTK 6, le même voile ouvert contient 23 éléments sous la racine de la page. Deux secondes après la fermeture, il en reste 23 avant la modification et aucun après. La mémoire du processus de rendu reste proche de 70 Mio dans les deux cas. Retirer les éléments ne force pas WebKit à rendre immédiatement la mémoire.
+
+Le JavaScript chargé au démarrage de la fenêtre principale passe de 1 607 412 à 1 248 421 octets, module commun compris. Les graphiques chargent 353 448 octets à la première mesure. Sur disque, exclure les maquettes locales du binaire de développement ramène sa taille de 67,3 à 28,4 Mio.
+
 ## À mesurer ou à regarder
 
 - `osixia-atoll-ui` principal (364 réveils/s) et `osixia-atoll-agent` (175) au repos de l’interface, Debian inactive, pour savoir s’ils suivent le trafic (19 novembre).

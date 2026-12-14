@@ -38,6 +38,15 @@ type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<
 // its tile; the controls it holds (holding) wait for its end, those of its
 // group stay free.
 export function HomePage({state, busy, run, navigate}: {state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
+  // Release the SVG trees while the window is hidden. Keep the tiles,
+  // their dialogs and any pending arrangement mounted.
+  const [hidden, setHidden] = useState(document.hidden);
+  useEffect(() => {
+    const changed = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', changed);
+    changed();
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
   // An arrangement being saved shows at once; its status only when the save
   // lasts, so that the cards do not jump at each drop.
   const [pending, setPending] = useState<{order: HomeOrder; environmentGroups?: State['environmentGroups']} | null>(null);
@@ -81,7 +90,7 @@ export function HomePage({state, busy, run, navigate}: {state: State; busy: bool
       </div>}
       tile={(id, dragHandle) => <EnvironmentTile environment={state.environments.find(e => e.id === id)!} state={state}
         busy={busy || !!holding(state, id)} arranging={arranging} run={run} navigate={navigate} dragHandle={dragHandle}
-        phase={ids.indexOf(id) / ids.length} members={ids.filter(other => groupOf(state, other) === groupOf(state, id))}
+        phase={hidden ? undefined : ids.indexOf(id) / ids.length} members={ids.filter(other => groupOf(state, other) === groupOf(state, id))}
         reorder={members => reorderEnvironments(groupOf(state, id), members)}/>}/>
     {/* What the administrator forbids is not shown (Administration, below). */}
     {!state.isletChangesRefused && <AddIsletDialog state={state}/>}
@@ -97,7 +106,7 @@ export function HomePage({state, busy, run, navigate}: {state: State; busy: bool
 // needed. When it needs an answer, the card asks it, at the bottom: one that did not close, opened
 // to answer the window waiting in it, or forced; one that no longer opens,
 // back to a backup, opened anyway or reset from its menu.
-function EnvironmentTile({environment: e, state, busy, arranging, run, navigate, dragHandle, phase, members, reorder}: {environment: EnvironmentStatus; state: State; busy: boolean; arranging: boolean; run: Run; navigate(panel: Panel): void; dragHandle: ReactNode; phase: number; members: string[]; reorder(members: string[]): void}) {
+function EnvironmentTile({environment: e, state, busy, arranging, run, navigate, dragHandle, phase, members, reorder}: {environment: EnvironmentStatus; state: State; busy: boolean; arranging: boolean; run: Run; navigate(panel: Panel): void; dragHandle: ReactNode; phase?: number; members: string[]; reorder(members: string[]): void}) {
   const opener = useOpenEnvironment(e, state, run);
   const {opening} = opener;
   const reset = useResetIslet({environment: e, state, busy, run});
@@ -125,7 +134,7 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
     {dragHandle}
     {/* Behind, Atoll: its islet under its sky; its phase, its place among
         the cards, spreads the visitors so that the cards take turns. */}
-    <CardDecor look={state.homeCards} color={e.color} phase={phase} sky={skyOf(e, opening)} still={state.wavesSaving || state.waves?.still || state.waves?.hidden}/>
+    {phase !== undefined && <CardDecor look={state.homeCards} color={e.color} phase={phase} sky={skyOf(e, opening)} still={state.wavesSaving || state.waves?.still || state.waves?.hidden}/>}
     {/* The whole card shows the islet here, opening it if needed; one that
         needs an answer opens its page, its buttons below asking it. */}
     <Button variant="ghost" className="absolute inset-0 z-0 h-full w-full rounded-2xl p-0 hover:bg-foreground/[0.04] focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-foreground/[0.04]"

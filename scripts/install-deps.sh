@@ -44,7 +44,7 @@ packages=(
 	fido2-tools
 	# a Windows environment, in development: its TPM
 	swtpm
-	# images of the system VMs: the compressed initramfs of the network VM
+	# compressed initramfs of the system VMs
 	zstd
 	# the Debian packages of Osixia Atoll (scripts/packages.sh, ARCHITECTURE.md 13.3)
 	debhelper dpkg-dev

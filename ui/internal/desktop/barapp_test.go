@@ -72,6 +72,38 @@ func TestVeilReopeningCancelsPendingHide(t *testing.T) {
 	}
 }
 
+func TestHiddenDecorationsReceiveOnlyTheClosingUpdate(t *testing.T) {
+	for _, mode := range []BarMode{ModeVeil, ModeBackdrop} {
+		t.Run(string(mode), func(t *testing.T) {
+			w := &visibilityWindow{hidden: make(chan struct{}, 2)}
+			b := &BarApp{Info: BarInfo{Mode: mode, Output: "screen"}, Window: w, ctx: context.Background(), ready: true}
+			logo := "logo"
+			open := &bar.State{OsixiaAtoll: "screen", OrganizationLogo: &logo}
+			closed := &bar.State{Shown: map[string]bar.Environment{"screen": {}}}
+			b.changed(open)
+			if NewBarAPI(b).Snapshot().State.OrganizationLogo != nil || open.OrganizationLogo == nil {
+				t.Fatal("only the bar needs the logo")
+			}
+			b.changed(closed)
+			for range 10 {
+				b.changed(closed)
+			}
+			select {
+			case <-w.hidden:
+			case <-time.After(time.Second):
+				t.Fatal("window still visible")
+			}
+			b.changed(closed)
+			b.changed(open)
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.updates != 3 || w.shows != 2 || w.hides != 1 {
+				t.Fatalf("shows=%d hides=%d updates=%d", w.shows, w.hides, w.updates)
+			}
+		})
+	}
+}
+
 // At the start, the veils cover the screens other than that of the window
 // of the start, and paint them alone: no veil under the window, no bar, no
 // background.

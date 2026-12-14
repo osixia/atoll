@@ -49,7 +49,7 @@ func TestCountedMemory(t *testing.T) {
 		{"osixia-atoll-islet-3", 2048 << 10, 0},          // asking
 	}
 	got := counted(domains, map[string]bool{"osixia-atoll-islet-2": true}, "osixia-atoll-islet-3")
-	if want := 300 + 2048 + 4096; got != want {
+	if want := 300 + 2048 + 4096 + 100; got != want {
 		t.Fatalf("counted %d MiB, want %d", got, want)
 	}
 	// Without its standby known, after a restart of osixia-atoll-agent, it counts
@@ -76,12 +76,12 @@ func TestFits(t *testing.T) {
 }
 
 func TestAdmit(t *testing.T) {
-	islet := func(name string, mib uint64) domainMemory { return domainMemory{name: name, givenKiB: mib << 10} }
+	first := domainMemory{name: "osixia-atoll-islet-1", givenKiB: 8192 << 10}
 	standby := map[string]bool{}
 	b := &memoryBudget{
 		standby: func() map[string]bool { return standby },
 		read: func(context.Context) ([]domainMemory, int, error) {
-			return []domainMemory{islet("osixia-atoll-islet-1", 8192)}, 16384, nil
+			return []domainMemory{first}, 16384, nil
 		},
 	}
 	kept := reserveMiB
@@ -90,9 +90,24 @@ func TestAdmit(t *testing.T) {
 	if _, err := b.admit(context.Background(), "osixia-atoll-islet-2", 8192, errMemoryIslet); err == nil || err.Error() != errMemoryIslet {
 		t.Fatalf("admitted beyond the budget: %v", err)
 	}
-	// The first in standby, the second fits.
-	standby["osixia-atoll-islet-1"] = true
-	release, err := b.admit(context.Background(), "osixia-atoll-islet-2", 8192, errMemoryIslet)
+	// Standby may have reclaimed too little. Without a reading keep
+	// counting the full allocation, even for the portal.
+	standby[first.name] = true
+	for _, rss := range []uint64{0, (6144 << 10) + 1} {
+		first.rssKiB = rss
+		if release, err := b.admit(context.Background(), "osixia-atoll-portal", 8192, errMemoryPortal); err == nil {
+			release()
+			t.Errorf("admitted portal with %d KiB still resident", rss)
+		}
+	}
+	// Resuming the same islet replaces its resident memory in the budget.
+	release, err := b.admit(context.Background(), first.name, 8192, errMemoryIslet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	first.rssKiB = 6144 << 10
+	release, err = b.admit(context.Background(), "osixia-atoll-islet-2", 8192, errMemoryIslet)
 	if err != nil {
 		t.Fatal(err)
 	}

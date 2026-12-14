@@ -9,7 +9,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh
 
-command -v zstd >/dev/null || { echo "Missing zstd." >&2; exit 1; }
 # The Bluetooth stack of the kernel, which decodes what comes over the
 # radio here rather than on the host; the virtual adapter osixia-atoll-agent feeds
 # the packets of the real one into (hci_vhci); RFCOMM, which carries the
@@ -38,4 +37,4 @@ install -D -m 0644 "$work/tools/etc/alsa/conf.d/20-bluealsa.conf" "$image/etc/al
 # The packages of this station the configuration of ALSA comes from.
 sysvm_station_files /usr/share/alsa/alsa.conf
 sysvm_modules "${wanted[@]}"
-SYSVM_COMPRESS=1 sysvm_finish "Bluetooth VM"
+sysvm_finish "Bluetooth VM"

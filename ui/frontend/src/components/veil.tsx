@@ -19,14 +19,24 @@ import { personPair } from '@/lib/colors';
 // Only its contents fade in; the native window intercepts clicks from the
 // start and until the closing fade ends (VeilBlank, desktop/barapp.go).
 export function Veil({output, snapshot}: {output: string; snapshot: BarSnapshot}) {
-  const open = snapshot.connected && (!!snapshot.state.osixiaAtoll || !!snapshot.state.idleWarning || !!snapshot.state.identify?.some(m => m.output === output));
+  const {osixiaAtoll, start, idleWarning, identify} = snapshot.state;
+  const open = snapshot.connected && ((!!osixiaAtoll && !(start && osixiaAtoll === output)) || !!idleWarning || !!identify?.some(m => m.output === output));
   const [shown, setShown] = useState(false);
-  const kept = useRef(snapshot);
-  if (open) kept.current = snapshot;
+  const kept = useRef<BarSnapshot | null>(null);
+  const [retained, setRetained] = useState(false);
+  // Keep the last visible frame only through the fade. A quick reopening
+  // cancels the cleanup and uses the new state immediately.
+  useEffect(() => { if (open) kept.current = snapshot; }, [open, snapshot]);
   // Nobody uses the computer while it is locked or starts: the waves rest.
-  useRestingDecorations(snapshot.connected && (!!snapshot.state.locked || !!snapshot.state.start));
+  useRestingDecorations(open && (!!snapshot.state.locked || !!start));
   useEffect(() => {
-    if (!open) { setShown(false); return; }
+    if (!open) {
+      setShown(false);
+      if (!kept.current) return;
+      const timer = setTimeout(() => { kept.current = null; setRetained(false); }, 150);
+      return () => clearTimeout(timer);
+    }
+    setRetained(true);
     let second = 0;
     const frame = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => setShown(true));
@@ -35,7 +45,9 @@ export function Veil({output, snapshot}: {output: string; snapshot: BarSnapshot}
   }, [open]);
   // It comes quickly and leaves slowly, as the waves: in 100 ms, before the
   // interface shows over it (veilDelay), out in 150 ms after it hid.
-  return <div className={cn('transition-opacity motion-reduce:transition-none', shown ? 'duration-100 ease-out' : 'duration-150 ease-in-out opacity-0')}><VeilContent output={output} snapshot={kept.current} shown={shown}/></div>;
+  const frame = open ? snapshot : retained ? kept.current : null;
+  if (!frame) return null;
+  return <div className={cn('transition-opacity motion-reduce:transition-none', shown ? 'duration-100 ease-out' : 'duration-150 ease-in-out opacity-0')}><VeilContent output={output} snapshot={frame} shown={shown}/></div>;
 }
 
 function VeilContent({output, snapshot, shown}: {output: string; snapshot: BarSnapshot; shown: boolean}) {

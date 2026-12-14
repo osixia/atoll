@@ -8,6 +8,8 @@ import { personPair } from '@/lib/colors';
 // the lights of the veils (PageLights), and their violet waves, drifting. Below it, until it shows, labwc leaves the
 // screen black.
 export function ScreenBackdrop({output, snapshot}: {output: string; snapshot: BarSnapshot}) {
+  // The native window keeps its last visibility across a disconnection.
+  if (snapshot.state.start || snapshot.state.shown?.[output]) return null;
   const bar = snapshot.connected ? snapshot.state : undefined;
   // While the full interface is open, its veil only paints over the bar;
   // these waves stay in place and take the colour of its page.

@@ -1803,9 +1803,7 @@ func vpnVM(dir string) *vpnvm.Manager {
 		Kernel:    filepath.Join(dir, "vmlinuz"),
 		Initramfs: filepath.Join(dir, "initramfs.cpio"),
 		Console:   "/var/log/libvirt/qemu/osixia-atoll-vpn-console.log",
-		// strongSwan in its image: it started at 144 MiB, not at 128, the
-		// kernel holding the image and its unpacking; 192 for margin.
-		MemoryMiB: 192,
+		MemoryMiB: vpnvm.MemoryMiB,
 	}}
 }
 

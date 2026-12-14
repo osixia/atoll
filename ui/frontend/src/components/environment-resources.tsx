@@ -1,20 +1,16 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Cpu, HardDrive, MemoryStick } from 'lucide-react';
 import { api, onBlank, onView, type EnvironmentResources as Resources, type EnvironmentStatus } from '@/bridge';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
-import { Line, LineChart, XAxis, YAxis } from 'recharts';
+import { bytes, integer } from '@/lib/resource-values';
 import { Spinner } from '@/components/ui/spinner';
 
-type Sample = {at: number; cpu: number | null; memory: number | null};
+// The charts are the only use of Recharts. Load them with the first
+// reading, without delaying the subscription to window events.
+const ResourceChart = lazy(() => import('./resource-chart'));
+export type Sample = {at: number; cpu: number | null; memory: number | null};
 const historyDuration = 5 * 60_000;
 const unavailable: Resources = {diskBytes: null, sharedBaseBytes: null, memoryBytes: null, cpuPercent: null, simulated: false};
-const decimal = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 1});
-const integer = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 0});
-const bytes = (value: number | null) => value === null ? 'Indisponible'
-  : value >= 1e9 ? `${decimal.format(value / 1e9)} Go`
-  : value >= 1e6 ? `${integer.format(value / 1e6)} Mo`
-  : value === 0 ? '0 Mo' : '< 1 Mo';
 
 // Only the visible environment page polls. Requests never overlap; switching
 // page, blanking the Wails window or hiding the tab discards late responses.
@@ -71,11 +67,11 @@ export function EnvironmentResources({environment, visible}: {environment: Envir
       <SettingsRow icon={<Cpu/>} title="Processeur" description={`Part de la puissance attribuée à ${name} utilisée en ce moment.`}>
         <span className="text-xl font-semibold tabular-nums">{data.cpuPercent === null ? 'Indisponible' : `${integer.format(data.cpuPercent)} %`}</span>
       </SettingsRow>
-      <SettingsRow className="pt-0 before:hidden"><ResourceChart samples={samples} metric="cpu"/></SettingsRow>
+      <SettingsRow className="pt-0 before:hidden"><Suspense fallback={<div className="h-24"/>}><ResourceChart samples={samples} metric="cpu"/></Suspense></SettingsRow>
       <SettingsRow icon={<MemoryStick/>} title="Mémoire" description="Place occupée dans la mémoire de cet ordinateur.">
         <span className="text-xl font-semibold tabular-nums">{bytes(data.memoryBytes)}</span>
       </SettingsRow>
-      <SettingsRow className="pt-0 before:hidden"><ResourceChart samples={samples} metric="memory"/></SettingsRow>
+      <SettingsRow className="pt-0 before:hidden"><Suspense fallback={<div className="h-24"/>}><ResourceChart samples={samples} metric="memory"/></Suspense></SettingsRow>
       <SettingsRow icon={<HardDrive/>} title="Disque" description="Cet îlot, sauvegardes comprises, sur cet ordinateur.">
         <span className="text-xl font-semibold tabular-nums">{bytes(data.diskBytes)}</span>
       </SettingsRow>
@@ -86,18 +82,4 @@ export function EnvironmentResources({environment, visible}: {environment: Envir
     <p className="px-1 text-xs text-muted-foreground">Depuis l’ouverture de cette page · 5 dernières minutes au maximum.{!active || !tabVisible ? ' Mesures en pause.' : ''}</p>
     {data.simulated && <p className="px-1 text-xs text-muted-foreground">Mesures d’exemple</p>}
   </div>;
-}
-
-function ResourceChart({samples, metric}: {samples: Sample[]; metric: 'cpu' | 'memory'}) {
-  const cpu = metric === 'cpu';
-  return <ChartContainer className="h-24 w-full [--color-cpu:var(--primary)] [--color-memory:var(--primary)]" config={{[metric]: {label: cpu ? 'Processeur' : 'Mémoire'}}}>
-    <LineChart accessibilityLayer data={samples} margin={{left: 4, right: 4, top: 8, bottom: 0}}>
-      <XAxis dataKey="at" type="number" domain={['dataMin', 'dataMax']} tickLine={false} axisLine={false} minTickGap={48}
-        tickFormatter={value => new Date(value).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit', second: '2-digit'})}/>
-      <YAxis hide domain={cpu ? [0, 100] : [0, 'auto']}/>
-      <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, payload) => new Date(Number(payload[0]?.payload.at)).toLocaleTimeString('fr-FR')}
-        formatter={value => cpu ? `${integer.format(Number(value))} %` : bytes(Number(value))}/>}/>
-      <Line type="linear" dataKey={metric} stroke={`var(--color-${metric})`} strokeWidth={2} dot={{r: 2}} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false}/>
-    </LineChart>
-  </ChartContainer>;
 }

@@ -21,7 +21,7 @@ import (
 // The memory budget of the islets (ARCHITECTURE.md 11.1.1): before an
 // islet starts from off, an islet in standby resumes or the page of
 // connection opens, osixia-atoll-agent checks that the memory of the computer,
-// less the reserve of the computer, the memory the system VMs really use
+// less the reserve, the resident memory of system VMs and standby islets
 // and that given to the islets running or paused, still holds what it
 // asks. The check and the start are one step under mu: two starts never
 // both count the same free memory.
@@ -34,8 +34,7 @@ const (
 // memoryBudget is shared by the islets and the portal.
 type memoryBudget struct {
 	mu sync.Mutex
-	// standby gives the domains of the islets in standby: paused, their
-	// memory sent to the swap; they do not count.
+	// A standby islet may have released only part of its memory.
 	standby func() map[string]bool
 	// read gives the domains running or paused, and the memory of this
 	// computer; readMemory when nil, moved by tests.
@@ -56,26 +55,23 @@ type domainMemory struct {
 
 var isletDomainName = regexp.MustCompile(`^osixia-atoll-islet-[1-9][0-9]{0,2}$`)
 
-// counted gives the memory, in MiB, the domains already take: that given
-// to an islet, but for one in standby; that really used by any other, as a
-// system VM, the portal included, or a domain foreign to Osixia Atoll. self,
-// the domain asking, does not count.
+// Count the allocation of active and paused islets. For standby islets
+// and other domains use resident memory when available. The request
+// already includes the full allocation of self, even on resume.
 func counted(domains []domainMemory, standby map[string]bool, self string) int {
 	var kib uint64
 	for _, d := range domains {
 		switch {
 		case d.name == self:
-		case isletDomainName.MatchString(d.name):
-			if !standby[d.name] {
-				kib += d.givenKiB
-			}
+		case isletDomainName.MatchString(d.name) && !standby[d.name]:
+			kib += d.givenKiB
 		case d.rssKiB > 0:
 			kib += d.rssKiB
 		default:
 			kib += d.givenKiB
 		}
 	}
-	return int(kib >> 10)
+	return int((kib + 1023) >> 10)
 }
 
 // fits tells whether demandMiB still holds in the memory of the computer.

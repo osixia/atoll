@@ -13,7 +13,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh
 
-command -v zstd >/dev/null || { echo "Missing zstd." >&2; exit 1; }
 sysvm_begin bin/netvm ./agent/cmd/osixia-atoll-netvm-agent
 # NetworkManager manages the cards and their connections, with its own DHCP
 # client; wpa_supplicant signs in to the Wi-Fi networks; dbus-daemon is the
@@ -114,4 +113,4 @@ for driver in e1000e r8169 igc igb ixgbe tg3 atlantic alx atl1c; do sysvm_card "
 } >"$image/lib/modules/cards.firmware"
 
 cut -d" " -f1 "$image/lib/modules/cards" >bin/netvm/cards
-SYSVM_COMPRESS=1 sysvm_finish "Network VM"
+sysvm_finish "Network VM"

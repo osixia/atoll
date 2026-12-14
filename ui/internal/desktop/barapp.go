@@ -58,9 +58,9 @@ type BarApp struct {
 	ctx      context.Context
 	ready    bool
 	snapshot BarSnapshot
-	// veil counts the changes of a veil: a hide waiting for its page to
-	// empty is dropped when another change comes meanwhile.
-	veil int
+	// Only reopening can cancel a pending hide. Updates while hidden
+	// must neither restart the fade nor wake the page.
+	veilHide *time.Timer
 	// Re-presenting an already visible GTK window can take keyboard focus.
 	visibilityKnown bool
 	visible         bool
@@ -126,60 +126,63 @@ func (b *BarApp) changed(state *bar.State) {
 		b.snapshot.Connected = false
 	} else {
 		b.snapshot = BarSnapshot{Connected: true, State: *state}
+		if b.Info.Mode == ModeVeil || b.Info.Mode == ModeBackdrop {
+			b.snapshot.State.OrganizationLogo = nil
+		}
 	}
 	snapshot, ctx, ready := b.snapshot, b.ctx, b.ready
+	hidden := b.visibilityKnown && !b.visible || b.veilHide != nil
 	b.mu.Unlock()
 	if ctx == nil {
 		return
 	}
 	if b.Info.Mode == ModeVeil {
-		// The page paints the veil.
-		if ready {
-			b.emit(ctx, snapshot)
-		}
 		// While the full interface is shown, the veils cover every screen,
 		// that of the interface below it.
 		// At the start, the window of the start covers its own screen.
 		open := state != nil && state.OsixiaAtoll != "" && !(state.Start && state.OsixiaAtoll == b.Info.Output)
 		identified := state != nil && (state.IdleWarning || slices.ContainsFunc(state.Identify, func(m bar.Mark) bool { return m.Output == b.Info.Output }))
-		// The page empties the veil before it hides (VeilBlank), so that it
-		// shows nothing when it is mapped again.
-		b.mu.Lock()
-		b.veil++
-		change := b.veil
-		if open || identified {
-			b.setVisibleLocked(true)
-		}
-		b.mu.Unlock()
-		if open || identified {
+		if !open && !identified && hidden {
 			return
 		}
-		time.AfterFunc(VeilBlank, func() {
+		if ready {
+			b.emit(ctx, snapshot)
+		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if open || identified {
+			if b.veilHide != nil {
+				b.veilHide.Stop()
+				b.veilHide = nil
+			}
+			b.setVisibleLocked(true)
+			return
+		}
+		var timer *time.Timer
+		timer = time.AfterFunc(VeilBlank, func() {
 			b.mu.Lock()
-			if b.veil == change {
+			if b.veilHide == timer {
+				b.veilHide = nil
 				b.setVisibleLocked(false)
 			}
 			b.mu.Unlock()
 		})
+		b.veilHide = timer
 		return
 	}
 	if b.Info.Mode == ModeBackdrop {
-		if ready {
-			b.emit(ctx, snapshot)
-		}
 		// Shown on a screen without environment, hidden as soon as one shows
 		// there: hidden, it draws nothing. While the full interface is open,
 		// it stays, in the colours of its page, under the veil, which covers
 		// only the bar there (Veil): swapped for a veil drawing the same, its
 		// waves jumped. Without the interface it keeps its state.
-		if state == nil {
-			return
+		_, shown := snapshot.State.Shown[b.Info.Output]
+		visible := !shown && !snapshot.State.Start
+		if ready && (visible || !hidden) {
+			b.emit(ctx, snapshot)
 		}
-		// At the start, the veils paint the screens themselves.
-		if _, shown := state.Shown[b.Info.Output]; shown || state.Start {
-			b.setVisible(false)
-		} else {
-			b.setVisible(true)
+		if state != nil {
+			b.setVisible(visible)
 		}
 		return
 	}
@@ -208,7 +211,7 @@ func (b *BarApp) setVisible(visible bool) {
 }
 
 // Called with mu held, including the delayed hide, so a stale hide cannot
-// run after a new show. State updates still reach the page on every change.
+// run after a new show.
 func (b *BarApp) setVisibleLocked(visible bool) {
 	if b.visibilityKnown && b.visible == visible {
 		return
@@ -266,7 +269,7 @@ func (b *BarApp) covered() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	_, shown := b.snapshot.State.Shown[b.Info.Output]
-	return shown
+	return shown || b.snapshot.State.Start
 }
 
 // woken wakes the waves of this background, the mouse having moved over

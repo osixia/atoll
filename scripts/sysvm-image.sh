@@ -1,5 +1,5 @@
 # Steps shared by the images of the system VMs (ARCHITECTURE.md 11.6),
-# sourced by scripts/build-usbvm.sh and scripts/build-vpnvm.sh: the kernel
+# sourced by the system VM build scripts. They use the kernel
 # of the distribution, downloaded as a package, and an initramfs whose init
 # is the agent of the VM, with the modules and tools it needs. Without root:
 # the kernel of /boot is readable by root only.
@@ -12,7 +12,7 @@
 sysvm_begin() {
 	out=$1
 	release="${KERNEL_RELEASE:-$(uname -r)}"
-	for tool in apt-get dpkg-deb depmod modprobe cpio go ldd; do
+	for tool in apt-get dpkg-deb depmod modprobe cpio zstd go ldd; do
 		command -v "$tool" >/dev/null || { echo "Missing $tool." >&2; exit 1; }
 	done
 	mkdir -p "$out"
@@ -202,14 +202,14 @@ sysvm_card() {
 }
 
 # sysvm_finish NAME writes the kernel, the initramfs and their manifest in
-# $out. SYSVM_COMPRESS compresses the initramfs: while the kernel unpacks it,
-# the VM holds both. SYSVM_LOG_MODULES, in development, tells on the console the
+# $out. QEMU keeps a copy of the initramfs after boot. Compress it for
+# every VM. SYSVM_LOG_MODULES, in development, tells on the console the
 # modules the kernel asks for and the image lacks.
 sysvm_finish() {
 	install -m 0644 "$work/root/boot/vmlinuz-$release" "$out/vmlinuz"
 	if [[ -n "${SYSVM_LOG_MODULES:-}" ]]; then : >"$image/lib/modules/log-requests"; fi
 	(cd "$image" && find . -mindepth 1 | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) |
-		if [[ -n "${SYSVM_COMPRESS:-}" ]]; then zstd -q -9 -T1; else cat; fi >"$out/initramfs.cpio"
+		zstd -q -9 -T1 >"$out/initramfs.cpio"
 	echo "$release" >"$out/release"
 	install -m 0644 "$versions" "$out/VERSIONS"
 	# osixia-atoll-agent starts the VM only from these bytes (ARCHITECTURE.md 11.6),
