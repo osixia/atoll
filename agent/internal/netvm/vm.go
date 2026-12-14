@@ -155,6 +155,11 @@ type Manager struct {
 	// following at once, another network, address, gateway or resolvers, or
 	// a network that lets it out again, the tunnels trying again at once.
 	NetworkChanged func()
+	// USBReady allows USB relays once the VM has applied its configuration.
+	// Serialize callbacks separately: USB may call back into this manager.
+	USBReady func(bool)
+	usbMu    sync.Mutex
+	usbReady bool
 	// WriteFile writes a file of the host, readable by all; os.WriteFile by
 	// default.
 	WriteFile func(path string, data []byte) error
@@ -665,22 +670,50 @@ func (m *Manager) Loop(ctx context.Context) {
 				log.Printf("netvm: %v; starting again", err)
 			}
 		}
-		m.mu.Lock()
-		before := m.uplink()
-		m.port, m.status = nil, nil
-		changed := before != ""
-		for id, done := range m.commands {
-			done <- netvmv1.Failure_FAILURE_FAILED
-			delete(m.commands, id)
-		}
-		m.mu.Unlock()
-		if changed && m.NetworkChanged != nil {
-			m.NetworkChanged()
-		}
+		m.disconnected()
 		select {
 		case <-ctx.Done():
 		case <-time.After(retry):
 		}
+	}
+}
+
+// Loss of the VM changes the visible state even without an uplink.
+func (m *Manager) disconnected() {
+	m.mu.Lock()
+	uplink := m.uplink() != ""
+	changed := m.port != nil || m.status != nil
+	m.port, m.status, m.unaddressed = nil, nil, nil
+	for id, done := range m.commands {
+		done <- netvmv1.Failure_FAILURE_FAILED
+		delete(m.commands, id)
+	}
+	m.mu.Unlock()
+	if uplink && m.NetworkChanged != nil {
+		m.NetworkChanged()
+	}
+	m.syncUSB()
+	if changed && m.Changed != nil {
+		m.Changed()
+	}
+}
+
+// Recheck after taking usbMu so that a late status cannot undo a stop
+// or a policy change. Never hold the network lock across a USB callback.
+func (m *Manager) syncUSB() {
+	if m.USBReady == nil {
+		return
+	}
+	m.usbMu.Lock()
+	defer m.usbMu.Unlock()
+	m.mu.Lock()
+	r := m.rules()
+	ready := m.Config.USB && !r.ForbidRelayed && !r.ForbidCable && m.port != nil &&
+		m.status != nil && m.config != nil && m.status.Generation == m.config.Generation
+	m.mu.Unlock()
+	if ready != m.usbReady {
+		m.usbReady = ready
+		m.USBReady(ready)
 	}
 }
 
@@ -766,6 +799,7 @@ func (m *Manager) follow(ctx context.Context) error {
 				continue
 			}
 			before := m.uplink()
+			applied := m.status == nil || m.status.Generation != b.Status.Generation
 			differs := m.status == nil || !proto.Equal(m.status, b.Status)
 			m.status = b.Status
 			m.waitAddress(b.Status, time.Now())
@@ -773,6 +807,9 @@ func (m *Manager) follow(ctx context.Context) error {
 			m.mu.Unlock()
 			if changed && m.NetworkChanged != nil {
 				m.NetworkChanged()
+			}
+			if applied {
+				m.syncUSB()
 			}
 			if differs && m.Changed != nil {
 				m.Changed()
@@ -963,6 +1000,9 @@ func (m *Manager) SetRules(ctx context.Context, r Rules) error {
 	m.mediumCarry = false
 	c, port := m.config, m.port
 	m.mu.Unlock()
+	if r.ForbidRelayed || r.ForbidCable {
+		m.syncUSB()
+	}
 	if m.Changed != nil {
 		m.Changed()
 	}

@@ -133,6 +133,31 @@ type networkLink struct {
 	cancel context.CancelFunc
 }
 
+// SetNetworkReady follows the network VM even while the USB inventory
+// stays unchanged. A missing VM needs no redirection or retry timer.
+func (m *Manager) SetNetworkReady(ready bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.networkReady != ready {
+		m.networkReady = ready
+		m.refreshNetwork()
+	}
+}
+
+// The caller holds m.mu. A lent adapter stays with the computer, including
+// when the network VM restarts between two inventories.
+func (m *Manager) refreshNetwork() {
+	if !m.connected || !m.networkReady {
+		m.syncNetwork(nil)
+		return
+	}
+	devices := m.devices
+	if len(m.lendings) != 0 {
+		devices = slices.DeleteFunc(slices.Clone(devices), func(d *usbvmv1.Device) bool { return m.lent(d.BusId) })
+	}
+	m.syncNetwork(devices)
+}
+
 // syncNetwork gives the network adapters among devices to the network VM, each
 // on a free socket, and takes back those gone. The caller holds m.mu.
 func (m *Manager) syncNetwork(devices []*usbvmv1.Device) {
@@ -198,10 +223,19 @@ func (m *Manager) carryOnce(ctx context.Context, busID, socket string) error {
 	m.mu.Lock()
 	cid := m.cid
 	m.mu.Unlock()
+	if ctx.Err() != nil {
+		qemu.Close()
+		return ctx.Err()
+	}
 	vm, err := dialVM(cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Redirect{Redirect: &usbvmv1.Redirect{BusId: busID}}})
 	if err != nil {
 		qemu.Close()
 		return err
+	}
+	if ctx.Err() != nil {
+		qemu.Close()
+		vm.Close()
+		return ctx.Err()
 	}
 	stop := context.AfterFunc(ctx, func() { qemu.Close(); vm.Close() })
 	defer stop()

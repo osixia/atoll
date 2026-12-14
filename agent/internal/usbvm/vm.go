@@ -66,6 +66,7 @@ type Manager struct {
 	// networkLinks holds the network adapters given to the network VM, by bus
 	// identifier (network.go).
 	networkLinks map[string]*networkLink
+	networkReady bool
 	// audio holds the sockets of the sound cards, by bus identifier and
 	// direction (audio.go).
 	audio map[string]*relay
@@ -304,16 +305,21 @@ func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
 		}
 	}
 	m.connected, m.devices = connected, devices
+	if !connected {
+		// Invalidate the old VM before a new one can reuse its address.
+		// Keep the islets' listening sockets for QEMU to reconnect.
+		m.cid = 0
+		m.releaseAdapters()
+		m.syncNetwork(nil)
+	}
 	m.noteKeys()
 	m.syncLends(connected, devices)
 	if connected {
 		m.admit(devices)
-		// A device lent is the computer's: its network adapter stays out of
-		// the network VM (lend.go).
-		m.syncNetwork(slices.DeleteFunc(slices.Clone(devices), func(d *usbvmv1.Device) bool { return m.lent(d.BusId) }))
-		m.syncAudio()
+		m.refreshNetwork()
 		m.syncBluetooth()
 	}
+	m.syncAudio()
 	// A device unplugged from the VM leaves its environment; while the VM
 	// starts again, its devices keep their sockets, where QEMU reconnects.
 	for busID := range m.relays {

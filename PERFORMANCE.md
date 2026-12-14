@@ -264,6 +264,12 @@ Avec un adaptateur réservé au Bluetooth éteint, le relais demandait à la VM 
 
 Les tests `TestIdleRequiresConfirmedStop` et `TestBluetoothRetriesRefusedStopThenSleeps` simulent un refus d’arrêt des VM VPN et Bluetooth. Une fois l’arrêt confirmé, ils ne relèvent aucun nouvel appel à libvirt pendant une heure simulée.
 
+## Relais Ethernet USB et cycles d’ouverture (14 décembre 2026)
+
+Sur une carte Ethernet USB simulée, les tentatives de connexion au canal de la VM réseau passent de **30 à 0 par minute** quand cette VM est arrêtée. À la perte de la VM USB, elles passent également de **30 à 0 par minute**. L’essai compte les appels à `carryOnce` avec une ouverture en échec et une horloge simulée. La confirmation de disponibilité entre les deux coupures déclenche une tentative immédiate.
+
+Pour l’ouverture et la fermeture d’un îlot sur deux écrans, l’essai enchaîne `Prepare`, `Show` et `Control(ReleaseStop)`. Le gestionnaire utilise un îlot simulé et lance un processus de test à la place de l’afficheur. Les relevés après 250, 500, 1 500 et 3 000 cycles donnent chacun 2 goroutines, 6 descripteurs ouverts et aucun processus enfant restant. Entre les cycles 500 et 3 000, le tas Go après collecte passe de 975 128 à 1 041 928 octets. Le profil attribue l’essentiel de la hausse à la création de goroutines et au suivi des commandes par Go. Cet essai ne mesure ni QEMU ni le rendu des écrans.
+
 ## Mémoire des VM système et de l’interface (14 décembre 2026)
 
 ### Images des VM système

@@ -294,6 +294,7 @@ func (s *stack) networkToVM(ctx context.Context) error {
 	// with the computer until osixia-atoll-agent starts again.
 	if s.usb != nil && len(s.usb.vm.Config.NetworkSockets) > 0 && !m.Config.Rules.ForbidRelayed {
 		m.Config.USB = true
+		m.USBReady = s.usb.vm.SetNetworkReady
 	}
 	m.NetworkChanged = s.service.NetworkChanged
 	if s.onNetwork != nil {
