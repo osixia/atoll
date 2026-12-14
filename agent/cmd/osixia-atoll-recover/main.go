@@ -113,7 +113,7 @@ func restoreDevices(ctx context.Context) error {
 	if err := setAuthorization("/sys/module/usbcore/parameters/authorized_default"); err != nil {
 		return err
 	}
-	failures := errors.Join(netvm.RemoveLinks(ctx, nil), usbvm.ReleasePorts())
+	failures := errors.Join(netvm.RemoveLinks(ctx, nil), usbvm.ReleasePorts(), usbvm.ReleaseControllers())
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(failures, err)

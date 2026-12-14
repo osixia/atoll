@@ -85,6 +85,7 @@ func (m *Manager) fallBack(ctx context.Context) error {
 		return err
 	}
 	log.Printf("usbvm: the VM failed %d times: the host takes back its keyboards and mice", failures)
+	ReleaseControllers()
 	m.mu.Lock()
 	m.fallback = true
 	m.mu.Unlock()
@@ -177,6 +178,7 @@ func (m *Manager) Release() (after func(ctx context.Context), err error) {
 	admissionGeneration.epoch++
 	epoch := admissionGeneration.epoch
 	err = writeFile(authorizedDefault, []byte("1"), 0)
+	ReleaseControllers()
 	if err == nil && read(authorizedDefault) != "1" {
 		err = fmt.Errorf("USB default authorization not restored")
 	}

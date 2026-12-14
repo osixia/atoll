@@ -267,9 +267,10 @@ func (m *Manager) Want() {
 }
 
 // keepAway keeps the controllers from the drivers of the host while the VM
-// waits: on our ISO the kernel already gives them to VFIO from the start
-// (section 11.6.1); elsewhere libvirt detaches them, as it would when the
-// VM starts, the host then reading no USB. Once.
+// waits: on our ISO no driver of the computer holds them from the start
+// (HoldControllers, ARCHITECTURE.md 11.6.2), and libvirt gives them to VFIO;
+// elsewhere libvirt detaches them, as it would when the VM starts, the host
+// then reading no USB. Once.
 func (m *Manager) keepAway(ctx context.Context) {
 	if m.awayKept {
 		return

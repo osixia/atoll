@@ -338,12 +338,20 @@ var Slots = []string{"a", "b"}
 // an initramfs that fails restarts the computer, without a shell
 // (ARCHITECTURE.md 6.0.1, « Avant la saisie du secret »).
 func KernelCommandLine(slot, extra string) string {
-	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "androidboot.slot_suffix=_" + slot, "quiet"}
+	// The USB host drivers never loaded by the kernel itself: from power-on,
+	// nothing plugged in is driven by the computer until osixia-atoll-agent
+	// --hold-usb has kept the controllers of the USB VM from them
+	// (ARCHITECTURE.md 11.6.2). Same list as usbvm.HostDrivers.
+	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "androidboot.slot_suffix=_" + slot, "quiet",
+		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ",")}
 	if extra = strings.TrimSpace(extra); extra != "" {
 		args = append(args, extra)
 	}
 	return strings.Join(args, " ")
 }
+
+// HostUSBDrivers are the USB host drivers of the computer.
+var HostUSBDrivers = []string{"xhci_pci", "xhci_pci_renesas", "ehci_pci", "ohci_pci", "uhci_hcd"}
 
 // RootLabel is the GPT label of the partition that holds the system.
 const RootLabel = "osixia-atoll-root"
@@ -487,7 +495,8 @@ func treeFiles(public, osRelease string) []treeFile {
 		// active under the product's keys (diskseal.go of the agent), its
 		// failure said in the journal without holding Atoll.
 		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
-			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n"},
+			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n" +
+			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --hold-usb --installation=iso\n"},
 		// The new version is confirmed only once Atoll serves.
 		{Path: "usr/lib/systemd/system/osixia-atoll-boot-ok.service", Content: "[Unit]\n" +
 			"Description=Osixia Atoll is running\n" +

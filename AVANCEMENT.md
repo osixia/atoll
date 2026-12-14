@@ -123,7 +123,9 @@ Parcours court :
 3. **Recherche des mises à jour par `osixia-atoll-agent`**, à essayer après `make dev` (ARCHITECTURE.md 13.3) : la première recherche 2 minutes après le démarrage de l’agent, la suivante à la fréquence des règles, 15 minutes après un échec ; la même heure quelle que soit la personne en session ; le fichier `updates-searched.json` de l’interface, qui ne sert plus, laissé dans les dossiers des personnes.
 4. **Swap chiffré de notre ISO**, à essayer dans la VM UEFI (ARCHITECTURE.md 6.0, 6.0.1) : la partition `osixia-atoll-swap` de la taille de la mémoire, `swapon --show` sur `/dev/mapper/osixia-atoll-swap`, un autre en-tête à chaque démarrage (`cryptsetup status`), et un îlot mis en veille dont la mémoire y part.
 
-Plus tard : les contrôleurs USB réservés dès l’allumage (ARCHITECTURE.md 6.0.1, 11.6.1, à étudier sur le matériel) ; la question avant une bascule pour un envoi en route ou un appel (11.6.5).
+5. **Prises USB écartées de l’ordinateur dès l’allumage**, à essayer dans la VM UEFI puis sur la machine (ARCHITECTURE.md 11.6.2) : aucun pilote USB chargé avant `--hold-usb` (`lsmod`), contrôleurs de la VM USB marqués `vfio-pci` et tenus par elle, un contrôleur gardé par l’ordinateur piloté avec ses claviers, le repli après trois échecs et le retour de l’USB à l’ordinateur qui rendent les prises.
+
+Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 11.6.1, à étudier sur le matériel) ; la question avant une bascule pour un envoi en route ou un appel (11.6.5).
 
 ## À essayer sur la machine
 
@@ -239,6 +241,8 @@ Rien de ce qui suit n’a été essayé ; `make dev` d’abord quand `osixia-ato
 
 ## Robustesse et contrôle des accès — essais sur la machine
 
+- Avec une station d’accueil, vérifier dans une session de test la coupure des relais Ethernet, audio et Bluetooth à la perte de la VM USB, puis leur retour après inventaire. Arrêter et relancer la VM réseau, avec et sans connexion, puis vérifier le signalement immédiat et le respect des interdictions de câble et de relais.
+- Comparer sur un îlot de test la mémoire résidente, les fichiers ouverts et les processus d’affichage restants après plusieurs séries d’ouvertures et de fermetures sur deux écrans.
 - Après `make dev`, dans une session de test, vérifier le redémarrage de l’agent écran verrouillé puis capot fermé. Contrôler la pause des îlots, le maintien de l’échéance d’extinction choisie à 8 h et le déverrouillage. Vérifier aussi la fermeture du coffre à la fin de la dernière session après un redémarrage de logind.
 - Sur une machine de test, vérifier le signalement immédiat de la perte de la VM Bluetooth. Bluetooth éteint, mesurer les réveils de la VM USB, puis vérifier la reconnexion du casque au rallumage. Essayer de réactiver le Bluetooth et le VPN après un refus d’arrêt de leur VM respective.
 - Après `make dev`, modifier ensemble la mémoire et le nombre de cœurs d’un îlot éteint. Vérifier au premier démarrage les deux valeurs et les limites de mémoire, y compris avec des valeurs imposées.

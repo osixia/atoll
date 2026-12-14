@@ -75,6 +75,7 @@ func main() {
 	netRelay := flag.String("netvm-relay", "", "network cards of the host relayed to the network VM, as PCI addresses such as 0000:00:1f.6, separated by commas, when their IOMMU group cannot be given whole: less protected")
 	hostExtraLinks := flag.String("host-extra-links", "", "for development only, links the computer may use besides the firewall VM, separated by commas, such as docker0,br-*,veth*")
 	installation := flag.String("installation", "session", "how Osixia Atoll is installed (ARCHITECTURE.md 11.6.5): session, added to an existing Linux, whose computer holds every function at first; or iso, our ISO, whose system VMs hold them")
+	holdUSB := flag.Bool("hold-usb", false, "on our ISO, keep the USB controllers of the USB VM from the computer, then load its USB drivers for the others (ARCHITECTURE.md 11.6.2), then exit: run before the agent with full privileges")
 	sealOnly := flag.Bool("seal-disks", false, "on our ISO, bind root and data to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent with full privileges")
 	vaultSuspend := flag.Bool("vault-suspend", false, "development only, until tried on the computer: wipe the key of the vault from the memory while the computer is locked (luksSuspend), given back by the code of unlocking (ARCHITECTURE.md 11.1.3)")
 	managed := &managedIslets{}
@@ -84,6 +85,12 @@ func main() {
 	flag.Parse()
 	if os.Geteuid() != 0 || flag.NArg() != 0 {
 		log.Fatal("osixia-atoll-agent must run as root")
+	}
+	if *holdUSB {
+		if *installation == "iso" {
+			holdUSBControllers(context.Background())
+		}
+		return
 	}
 	if *sealOnly {
 		if *installation == "iso" {
@@ -502,6 +509,7 @@ func main() {
 			if usb != nil && !networkVM.Config.Rules.ForbidRelayed {
 				networkVM.Config.USB = true
 				usb.Config.NetworkSockets = netvm.USBSockets()
+				networkVM.USBReady = usb.SetNetworkReady
 			}
 			// The computer itself goes out through the firewall VM, as one
 			// environment more, at its own index (ARCHITECTURE.md 11.6.3).
