@@ -41,7 +41,8 @@ make recover-dev       # secours : rend le réseau et l’USB à l’ordinateur
 make test              # les tests
 make proto             # régénère les contrats Protobuf
 make preview           # les écrans hors de la fenêtre (démarrage, verrouillé, extinction) dans un navigateur
-make dev-islets        # construit les îlots de développement, signés par la clé du poste
+make islets            # comme make dev-islets, construit les îlots de développement signés par la clé du poste
+make islets private    # ajoute au même catalogue local les recettes d’islets-private, signées par la clé du poste
 make guest-update-media  # disque qui installe la mise à jour du service invité dans les îlots existants
 make RELEASE=1 release GUEST_UPDATE_KEY=fichier  # les fichiers d’une release dans bin/release (fait par .github/workflows/release.yml)
 ```

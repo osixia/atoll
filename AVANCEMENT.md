@@ -154,7 +154,7 @@ Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 
 
 - **Protection USB avec deux écrans sur une station d’accueil Thunderbolt** — Relever la pile native du `SIGABRT` à la bascule USB. Il se produit même sans Vulkan sur la station, avec relance automatique de l’interface et retour des trois écrans. Les écrans virtuels ne le reproduisent pas. Vérifier le retour du pilote du contrôleur, des ports PCIe et des écrans après expiration de l’essai.
 
-- **Construction des îlots de développement** — Diagnostiquer la résolution DNS dans la construction Debian quand le poste garde ses cartes réseau. Vérifier le transfert sur le poste depuis la sortie du pare-feu, puis la publication par `make dev-islets`.
+- **Construction des îlots de développement** — Diagnostiquer la résolution DNS dans la construction Debian quand le poste garde ses cartes réseau. Vérifier le transfert sur le poste depuis la sortie du pare-feu, puis la publication par `make dev-islets`. Essayer `make islets private` avec assez de place pour Windows et vérifier la présence des deux jeux d’îlots dans le catalogue local. Diagnostiquer le refus de l’agent à la vérification de `islet-updates.json`, puis réessayer l’ajout de Debian et d’Ubuntu déjà construits.
 
 - **Retrait d’un îlot incompatible** (ARCHITECTURE.md 11.2.4) — Vérifier le retrait après confirmation, le refus si l’arrêt reste incertain et la présence de l’îlot dans la liste après un refus de l’agent.
 

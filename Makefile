@@ -20,7 +20,7 @@ DEV_PUBLISHER_FLAG = $(if $(wildcard .osixia-atoll-dev-signing/publisher.pub), -
 endif
 
 .PHONY: deps tools proto proto-lint frontend build test check-project-deps proto-breaking check-gateway-deps check-fetch-deps install-dev-session dev-session dev-session-logs dev-quit dev dev-off dev-nested dev-vm recover-dev clean
-.PHONY: guest-update-media dev-keys dev-islets preview packages release
+.PHONY: guest-update-media dev-keys dev-islets islets preview packages release
 
 # The key of the publisher osixia-dev of this computer, made once.
 dev-keys:
@@ -201,6 +201,16 @@ dev-vm: build
 # that changed (REBUILD=all or REBUILD="debian,internet" all the same),
 # signed by osixia-dev, in the folder of the files to add
 # (scripts/dev-islets.sh).
+# In "make islets private", both goals share a single publication.
+islets: dev-islets
+ifneq ($(filter islets,$(MAKECMDGOALS)),)
+.PHONY: private
+private: islets
+ifneq ($(filter private,$(MAKECMDGOALS)),)
+dev-islets: ISLETS ?= $(if $(wildcard ../islets-private/.),../islets-private,$(HOME)/Workspace/gitlab.osixia.net/atoll/islets-private)
+endif
+endif
+
 dev-islets: build
 	ISLETS="$(ISLETS)" REBUILD="$(REBUILD)" bash scripts/dev-islets.sh
 
