@@ -32,6 +32,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/spacemove"
 	"github.com/osixia/atoll/ui/internal/speech"
 	"github.com/osixia/atoll/ui/internal/station"
+	"github.com/osixia/atoll/ui/internal/uiscale"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -1300,6 +1301,7 @@ func (v *VaultAPI) dropBackground() {
 // showStart shows the window of the start over the whole screen until it
 // ends; it tells whether the move of the space was put off.
 func showStart(pages fs.FS, api *VaultAPI) bool {
+	uiscale.Initialize()
 	wapp := application.New(application.Options{
 		Name:           "Osixia Atoll",
 		Services:       []application.Service{application.NewService(api)},

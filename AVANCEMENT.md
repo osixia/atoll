@@ -150,6 +150,8 @@ Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 
 
 ## À essayer sur la machine
 
+- **Taille au déverrouillage** — Comparer la taille du texte avant et après l’ouverture de la session sur un écran externe à 100 % avec l’écran intégré à 125 %. Vérifier aussi la fenêtre d’installation de l’ISO.
+
 - **Séparation des archipels par `osixia-atoll-agent`** (ARCHITECTURE.md 10.2) : deux archipels séparés, l’un en veille, l’autre s’ouvre ; puis, l’un en marche, demander l’ouverture de l’autre directement à `osixia-atoll-agent` (sans `Isolate`) : refus « Un îlot d’un autre archipel est encore ouvert… ». Après un redémarrage de `osixia-atoll-agent`, vérifier le refus tant que l’îlot en veille n’est pas fermé, et ce que l’interface en montre.
 
 - **Démarrage d’un îlot éphémère** — Ouvrir Internet, y créer un fichier de test, éteindre puis rouvrir l’îlot. Vérifier que le fichier a disparu, que les sauvegardes restent indisponibles et qu’une page web s’ouvre après chaque démarrage.

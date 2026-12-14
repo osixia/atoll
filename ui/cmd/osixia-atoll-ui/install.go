@@ -14,6 +14,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/display"
 	"github.com/osixia/atoll/ui/internal/keyboard"
 	"github.com/osixia/atoll/ui/internal/labwc"
+	"github.com/osixia/atoll/ui/internal/uiscale"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -191,6 +192,7 @@ func (a *InstallAPI) follow(ctx context.Context) {
 // for this start only. The other screens have the veils of the start
 // (startScreensOf).
 func runInstall(pages fs.FS, labwcConfig, barSocket string) {
+	uiscale.Initialize()
 	api := &InstallAPI{view: InstallView{Phase: "unavailable"}}
 	start := &VaultAPI{view: VaultView{Accessibility: startAccessibility(nil)}, start: true,
 		screens: startScreensOf{rc: labwcConfig, socket: barSocket}}
