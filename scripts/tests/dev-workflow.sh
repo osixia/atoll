@@ -62,7 +62,7 @@ build)
 	printf '#!/bin/bash\necho ready >>"$TEST_CALLS"\n[[ ! -f "$TEST_FIXTURE/fail-ready" ]]\n' >bin/osixia-atoll-dev-hardware
 	chmod +x bin/osixia-atoll-dev-hardware
 	mkdir -p bin/guest-updates
-	for f in osixia-atoll-agent osixia-atoll-vault osixia-atoll-recover osixia-atoll osixia-atoll-file-relay guest-updates/update-key.pub guest-updates/linux-amd64.atupd guest-updates/linux-arm64.atupd guest-updates/windows-amd64.atupd; do echo program >"bin/$f"; done
+	for f in osixia-atoll-agent osixia-atoll-swtpm osixia-atoll-vault osixia-atoll-recover osixia-atoll osixia-atoll-file-relay guest-updates/update-key.pub guest-updates/linux-amd64.atupd guest-updates/linux-arm64.atupd guest-updates/windows-amd64.atupd; do echo program >"bin/$f"; done
 	;;
 esac
 EOF

@@ -18,12 +18,10 @@ import (
 	"github.com/osixia/atoll/contracts/agentipc"
 )
 
+const swtpmLauncher = "/usr/libexec/osixia-atoll/osixia-atoll-swtpm"
+
 // Only a cold start needs a new swtpm. Its persistent state is inside the
 // published vault and its socket directory lives only as long as the unit.
-// swtpmProfile is the AppArmor profile swtpm runs under
-// (agent/deploy/apparmor/osixia-atoll-swtpm), loaded by the package.
-const swtpmProfile = "osixia-atoll-swtpm"
-
 func (d *managedIslet) startCompanions(ctx context.Context, id string) (stopAll func(), resultErr error) {
 	if uid := int(d.display.hypervisorUID); runtimeIsletUID(uid) {
 		if err := prepareIsletIdentity(ctx, uid); err != nil {
@@ -94,10 +92,9 @@ func (d *managedIslet) startCompanions(ctx context.Context, id string) (stopAll 
 		"-p", "RuntimeDirectory="+runtime, "-p", "RuntimeDirectoryMode=0700", "-p", "UMask=0077",
 		"-p", "NoNewPrivileges=yes", "-p", "PrivateDevices=yes", "-p", "ProtectHome=yes",
 		"-p", "ProtectSystem=strict", "-p", "ReadWritePaths="+filepath.Dir(b.Disk), "-p", "RestrictAddressFamilies=AF_UNIX",
-		// The profile of Atoll, from its package, never that of the
-		// distribution: without it loaded, swtpm does not start.
-		"-p", "AppArmorProfile="+swtpmProfile,
-		"/usr/bin/swtpm", "socket", "--tpm2", "--terminate", "--ctrl", "type=unixio,path="+socket+",mode=0600",
+		// The launcher verifies the attached AppArmor profile, then execs
+		// swtpm in the same process, still under the islet's account.
+		swtpmLauncher, "socket", "--tpm2", "--terminate", "--ctrl", "type=unixio,path="+socket+",mode=0600",
 		"--tpmstate", "dir="+b.Tpm+",mode=0600,lock")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("swtpm: %w: %.300s", err, out)

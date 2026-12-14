@@ -60,6 +60,7 @@ build: frontend $(DEV_KEYS)
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS) -H=windowsgui' -o bin/osixia-atoll-guest-agent.exe ./guest-agent/cmd/osixia-atoll-guest-agent
 	# Static: no library of the system (ARCHITECTURE.md 13.3).
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-agent ./agent/cmd/osixia-atoll-agent
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-swtpm ./agent/cmd/osixia-atoll-swtpm
 	# Static too: started by systemd for osixia-atoll-agent, the vaults of the people
 	# (ARCHITECTURE.md 6.0.1).
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-vault ./agent/cmd/osixia-atoll-vault

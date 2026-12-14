@@ -1,4 +1,5 @@
 bin/osixia-atoll-agent usr/libexec/osixia-atoll/
+bin/osixia-atoll-swtpm usr/libexec/osixia-atoll/
 bin/osixia-atoll-vault usr/libexec/osixia-atoll/
 bin/osixia-atoll-recover usr/libexec/osixia-atoll/
 bin/osixia-atoll usr/bin/
