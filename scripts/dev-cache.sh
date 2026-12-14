@@ -19,7 +19,10 @@ sysvm_fingerprint() {
 		done <<<"$files"
 		# Firmware, libraries and distribution packages used by the builders.
 		dpkg-query -W -f='${binary:Package} ${Version}\n' | LC_ALL=C sort || return
-		find -L /lib/firmware -type f -printf '%p %s %T@\n' | LC_ALL=C sort || return
+		# None on a computer without firmware, as a CI runner.
+		if [[ -d /lib/firmware ]]; then
+			find -L /lib/firmware -type f -printf '%p %s %T@\n' | LC_ALL=C sort || return
+		fi
 	} | sha256sum
 }
 
