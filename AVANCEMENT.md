@@ -142,6 +142,7 @@ Parcours court :
 4. **Swap chiffré de notre ISO**, à essayer dans la VM UEFI (ARCHITECTURE.md 6.0, 6.0.1) : la partition `osixia-atoll-swap` de la taille de la mémoire, `swapon --show` sur `/dev/mapper/osixia-atoll-swap`, un autre en-tête à chaque démarrage (`cryptsetup status`), et un îlot mis en veille dont la mémoire y part.
 
 5. **Prises USB écartées de l’ordinateur dès l’allumage**, à essayer dans la VM UEFI puis sur la machine (ARCHITECTURE.md 11.6.2) : aucun pilote USB chargé avant `--hold-usb` (`lsmod`), contrôleurs de la VM USB marqués `vfio-pci` et tenus par elle, un contrôleur gardé par l’ordinateur piloté avec ses claviers, le repli après trois échecs et le retour de l’USB à l’ordinateur qui rendent les prises.
+6. **Images des VM système depuis un arbre Debian forky** (ARCHITECTURE.md 11.6), à essayer par `make dev` : les cinq VM démarrent avec le noyau Debian (7.3.8) au lieu de celui du poste ; la VM réseau (Wi-Fi, câble, NAT64), la VM USB (clés vfat, exFAT, NTFS par le nouveau pilote `ntfs`, son, Bluetooth), la VM VPN (WireGuard, IKEv2) et la VM Bluetooth (casque) ; le firmware de Debian couvre les cartes de ce poste.
 
 Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 11.6.1, à étudier sur le matériel) ; la question avant une bascule pour un envoi en route ou un appel (11.6.5).
 

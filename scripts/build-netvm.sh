@@ -8,7 +8,6 @@
 # For the general public, it serves the usual cards of any computer: images
 # narrowed to a known fleet come with the clients who ask for them.
 #
-#   KERNEL_RELEASE   kernel to use, the running one by default
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh
@@ -28,17 +27,19 @@ plugins=("$work/tools"/usr/lib/x86_64-linux-gnu/NetworkManager/*/libnm-device-pl
 sysvm_tools /usr/sbin/NetworkManager /usr/sbin/wpa_supplicant /usr/bin/dbus-daemon /usr/sbin/ip /usr/sbin/nft /usr/sbin/tayga /usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so "${plugins[@]#"$work/tools"}"
 # The certificate authorities that check the authentication server of an
 # enterprise network, and the radio rules of each country.
-install -D -m 0644 /etc/ssl/certs/ca-certificates.crt "$image/etc/ssl/certs/ca-certificates.crt"
+install -D -m 0644 "$root/etc/ssl/certs/ca-certificates.crt" "$image/etc/ssl/certs/ca-certificates.crt"
 mkdir -p "$image/lib/firmware"
-cp /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s "$image/lib/firmware/"
+for f in regulatory.db regulatory.db.p7s; do
+	install -m 0644 "$root$(sysvm_resolve "/lib/firmware/$f")" "$image/lib/firmware/$f"
+done
 
 # firmware_copy PATTERN... copies firmware files, followed through their
 # links; a link of the package that leads nowhere is left out.
 firmware_copy() {
 	(
-		cd /lib/firmware
+		cd "$root/lib/firmware"
 		shopt -s nullglob
-		# Unquoted: the patterns expand here, in the firmware of this station.
+		# Unquoted: the patterns expand here, in the firmware of the tree.
 		for f in $*; do
 			if [[ -e "$f" ]]; then
 				cp -rL --parents "$f" "$image/lib/firmware/" || echo "Firmware $f: partly copied." >&2
@@ -59,7 +60,7 @@ modinfo -b "$base" -k "$release" -F firmware iwlwifi | while read -r name; do
 	asked="${asked%.ucode}"
 	[[ "$asked" =~ ^[0-9]+$ ]] || continue
 	for ((version = asked; version > 0 && version > asked - 40; version--)); do
-		found=(/lib/firmware/"$stem-$version".ucode*)
+		found=("$root/lib/firmware/$stem-$version".ucode*)
 		if [[ -e "${found[0]}" ]]; then
 			firmware_copy "$stem-$version.ucode*"
 			break
@@ -76,10 +77,10 @@ firmware_copy rtw88 rtw89 \
 	ath10k/QCA6174 ath11k/WCN6855
 # Those of the Ethernet cards and USB adapters of Realtek and of Broadcom.
 firmware_copy rtl_nic tigon
-# The packages of this station the certificates, the radio rules and the
+# The packages of the tree the certificates, the radio rules and the
 # firmware come from.
 mapfile -t firmware < <(cd "$image/lib/firmware" && find . -type f | sed "s|^\.|/lib/firmware|")
-sysvm_station_files /usr/sbin/update-ca-certificates "${firmware[@]}"
+sysvm_tree_files /usr/sbin/update-ca-certificates "${firmware[@]}"
 
 # Always there: ccm and cmac, the keys of WPA2 and WPA3, which mac80211 asks
 # for once modules no longer load (vminit), so that a right password fails

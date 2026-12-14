@@ -3,7 +3,9 @@
 sysvm_fingerprint() {
 	local vm=$1 file
 	{
-		printf '%s\n' "${KERNEL_RELEASE:-$(uname -r)}" "${SYSVM_LOG_MODULES:-1}" "${GOFLAGS:-}"
+		# The Debian tree the images are made of (sysvm_tree), made first.
+		cat bin/.sysvm-root/packages || return
+		printf '%s\n' "${SYSVM_LOG_MODULES:-1}" "${GOFLAGS:-}"
 		"${OSIXIA_ATOLL_DEV_GO:-go}" version || return
 		bash scripts/version.sh || return
 		sha256sum scripts/sysvm-image.sh "scripts/build-$vm.sh" scripts/version.sh || return

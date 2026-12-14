@@ -4,7 +4,6 @@
 # initramfs whose init is osixia-atoll-btvm-agent, with BlueZ, bluealsa and the modules
 # the VM needs (scripts/sysvm-image.sh).
 #
-#   KERNEL_RELEASE   kernel to use, the running one by default
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh
@@ -31,10 +30,10 @@ sysvm_packages bluez dbus-daemon bluez-alsa-utils libasound2-plugin-bluez alsa-u
 sysvm_tools /usr/libexec/bluetooth/bluetoothd /usr/bin/dbus-daemon /usr/bin/bluealsa /usr/bin/aplay \
 	/usr/lib/x86_64-linux-gnu/alsa-lib/libasound_module_pcm_bluealsa.so /usr/lib/x86_64-linux-gnu/alsa-lib/libasound_module_ctl_bluealsa.so
 ln -s aplay "$image/usr/bin/arecord"
-install -D -m 0644 /usr/share/alsa/alsa.conf "$image/usr/share/alsa/alsa.conf"
-cp -r /usr/share/alsa/cards /usr/share/alsa/pcm "$image/usr/share/alsa/"
+install -D -m 0644 "$root/usr/share/alsa/alsa.conf" "$image/usr/share/alsa/alsa.conf"
+cp -r "$root/usr/share/alsa/cards" "$root/usr/share/alsa/pcm" "$image/usr/share/alsa/"
 install -D -m 0644 "$work/tools/etc/alsa/conf.d/20-bluealsa.conf" "$image/etc/alsa/conf.d/20-bluealsa.conf"
-# The packages of this station the configuration of ALSA comes from.
-sysvm_station_files /usr/share/alsa/alsa.conf
+# The package of the tree the configuration of ALSA comes from.
+sysvm_tree_files /usr/share/alsa/alsa.conf
 sysvm_modules "${wanted[@]}"
 sysvm_finish "Bluetooth VM"

@@ -4,7 +4,6 @@
 # initramfs whose init is osixia-atoll-vpnvm-agent, with WireGuard, ip and wg, and
 # strongSwan for IPsec/IKEv2 (scripts/sysvm-image.sh).
 #
-#   KERNEL_RELEASE   kernel to use, the running one by default
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh

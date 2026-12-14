@@ -49,8 +49,9 @@ packages=(
 	# the Debian packages of Osixia Atoll (scripts/packages.sh, ARCHITECTURE.md 13.3)
 	debhelper dpkg-dev dh-apparmor
 	# the system of our ISO (osixia-atoll-system, ARCHITECTURE.md 13.3): its
-	# Debian trees, built without root in a user namespace
-	mmdebstrap uidmap
+	# Debian trees, and that of the images of the system VMs (scripts/sysvm-image.sh),
+	# built without root in a user namespace
+	mmdebstrap uidmap debian-archive-keyring
 	# the ISO of an organization (osixia-atoll-org iso, ARCHITECTURE.md 6.0):
 	# its partition, its EFI partition and the ISO made again
 	xorriso erofs-utils mtools fdisk

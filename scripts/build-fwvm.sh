@@ -4,7 +4,6 @@
 # initramfs whose init is osixia-atoll-fwvm-agent, with ip and nft
 # (scripts/sysvm-image.sh).
 #
-#   KERNEL_RELEASE   kernel to use, the running one by default
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh

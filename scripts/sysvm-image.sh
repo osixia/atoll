@@ -1,33 +1,107 @@
 # Steps shared by the images of the system VMs (ARCHITECTURE.md 11.6),
-# sourced by the system VM build scripts. They use the kernel
-# of the distribution, downloaded as a package, and an initramfs whose init
-# is the agent of the VM, with the modules and tools it needs. Without root:
-# the kernel of /boot is readable by root only.
-#
-#   KERNEL_RELEASE   kernel to use, the running one by default
+# sourced by the system VM build scripts. Everything comes from a tree of
+# Debian forky, the distribution of our ISO, made apart by mmdebstrap
+# without root (sysvm_tree): its kernel, its modules, the tools, their
+# libraries, the firmware and the configuration they need, never a file of
+# the computer that builds, so that an image does not depend on it. The
+# init of the image is the agent of the VM.
 
-# sysvm_begin OUT AGENT checks the tools, downloads the kernel and its
+# The packages of the tree, for all the system VMs; a build script asks for
+# its own among them (sysvm_packages).
+SYSVM_PACKAGES=(
+	# USB VM
+	usbredirect alsa-utils
+	# network VM
+	network-manager wpasupplicant dbus-daemon iproute2 nftables openssl-provider-legacy tayga-core ca-certificates wireless-regdb
+	# VPN VM
+	wireguard-tools strongswan-charon strongswan-libcharon libstrongswan strongswan-swanctl libcharon-extra-plugins libcharon-extauth-plugins
+	# Bluetooth VM
+	bluez bluez-alsa-utils libasound2-plugin-bluez
+	# the firmware of the network cards and Bluetooth adapters
+	firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek firmware-misc-nonfree
+)
+SYSVM_SUITE=forky
+SYSVM_MIRROR=${SYSVM_MIRROR:-http://deb.debian.org/debian}
+# The tree, made again when its packages change, after a week (the
+# corrections of Debian), or with SYSVM_REFRESH=1.
+sysvm_cache=bin/.sysvm-root
+SYSVM_TREE=$sysvm_cache/tree
+
+# sysvm_tree makes the tree when needed: the packages installed, and the
+# package of the kernel of linux-image-amd64 downloaded beside them, not
+# installed (its initramfs is of no use). Unprivileged: mmdebstrap writes a
+# tar, unpacked here without its devices nor owners.
+sysvm_tree() {
+	local wanted stamp
+	wanted="$SYSVM_SUITE $SYSVM_MIRROR ${SYSVM_PACKAGES[*]}"
+	stamp=$sysvm_cache/stamp
+	if [[ -z "${SYSVM_REFRESH:-}" && -f "$stamp" && "$(cat "$stamp")" == "$wanted" && -n "$(find "$stamp" -mtime -7)" ]]; then
+		return
+	fi
+	for tool in mmdebstrap tar dpkg-deb dpkg-query; do
+		command -v "$tool" >/dev/null || { echo "Missing $tool: run make deps first." >&2; exit 1; }
+	done
+	[[ -f /usr/share/keyrings/debian-archive-keyring.gpg ]] || { echo "Missing the Debian archive keyring: run make deps first." >&2; exit 1; }
+	echo "Debian $SYSVM_SUITE tree of the system VMs in $SYSVM_TREE…"
+	rm -rf "$sysvm_cache"
+	mkdir -p "$SYSVM_TREE"
+	local packages
+	packages=$(IFS=,; echo "${SYSVM_PACKAGES[*]}")
+	# The kernel, downloaded in the tree: the package linux-image-amd64 points
+	# at, and those it is made of in forky (the kernel, its modules and their
+	# lists).
+	cat >"$sysvm_cache/kernel.sh" <<'EOS'
+set -e
+mkdir -p /kernel
+cd /kernel
+image=$(apt-cache depends linux-image-amd64 | sed -n 's/^ *Depends: \(linux-image-[0-9].*\)/\1/p' | head -1)
+release=${image#linux-image-}
+apt-get download -q "$image"
+for part in linux-base linux-binary linux-modules; do
+	if apt-cache show "$part-$release" >/dev/null 2>&1; then apt-get download -q "$part-$release"; fi
+done
+EOS
+	mmdebstrap --mode=unshare --variant=apt --components=main,non-free-firmware \
+		--keyring=/usr/share/keyrings/debian-archive-keyring.gpg --include="$packages" \
+		--customize-hook="copy-in $sysvm_cache/kernel.sh /tmp" --customize-hook='chroot "$1" sh /tmp/kernel.sh' \
+		"$SYSVM_SUITE" - "$SYSVM_MIRROR" 2>"$sysvm_cache/mmdebstrap.log" |
+		tar -x -C "$SYSVM_TREE" --exclude=./dev --no-same-owner --no-same-permissions --delay-directory-restore ||
+		{ echo "The tree of the system VMs could not be made: $sysvm_cache/mmdebstrap.log" >&2; exit 1; }
+	local kernel=("$SYSVM_TREE"/kernel/linux-image-*.deb)
+	[[ -f "${kernel[0]}" ]] || { echo "No kernel in the tree: $sysvm_cache/mmdebstrap.log" >&2; exit 1; }
+	# What the tree is made of: the images record it, make dev compares it.
+	{
+		echo "linux $(dpkg-deb -f "${kernel[0]}" Package) $(dpkg-deb -f "${kernel[0]}" Version)"
+		dpkg-query --admindir="$SYSVM_TREE/var/lib/dpkg" -W -f '${Package} ${Version}\n'
+	} >"$sysvm_cache/packages"
+	echo "$wanted" >"$stamp"
+}
+
+# sysvm_begin OUT AGENT makes the tree when needed, unpacks its kernel and
 # modules, and starts the image in $image with AGENT, a Go package, as its
 # init.
 sysvm_begin() {
 	out=$1
-	release="${KERNEL_RELEASE:-$(uname -r)}"
-	for tool in apt-get dpkg-deb depmod modprobe cpio zstd go ldd; do
+	for tool in depmod modprobe cpio zstd go; do
 		command -v "$tool" >/dev/null || { echo "Missing $tool." >&2; exit 1; }
 	done
+	sysvm_tree
+	root=$PWD/$SYSVM_TREE
 	mkdir -p "$out"
 	work="$(mktemp -d)"
 	trap 'rm -rf "$work"' EXIT
-	# The kernel and its modules: Debian ships the modules in linux-image,
-	# Ubuntu in linux-modules.
-	packages="$work/packages"
-	mkdir -p "$packages" "$work/root" "$work/tools"
-	sysvm_download "linux-image-$release"
-	dpkg-deb -x "$packages"/linux-image-*.deb "$work/root"
-	if [[ ! -d "$work/root/lib/modules/$release/kernel" && ! -d "$work/root/usr/lib/modules/$release/kernel" ]]; then
-		sysvm_download "linux-modules-$release"
-		dpkg-deb -x "$packages"/linux-modules-*.deb "$work/root"
-	fi
+	local kernel=("$root"/kernel/linux-image-*.deb)
+	release=$(dpkg-deb -f "${kernel[0]}" Package)
+	release=${release#linux-image-}
+	mkdir -p "$work/root"
+	for deb in "$root"/kernel/*.deb; do dpkg-deb -x "$deb" "$work/root"; done
+	# The tools are those of the tree, read where the build scripts look.
+	ln -s "$root" "$work/tools"
+	# The firmware is copied with its links followed (cp -L): none may lead
+	# outside the tree, but those the build scripts resolve (sysvm_resolve).
+	local outside
+	outside=$(cd "$root/lib/firmware" && find . -type l -lname '/*' ! -name 'regulatory.db*')
+	[[ -z "$outside" ]] || { echo "Firmware links outside the tree: $outside" >&2; exit 1; }
 	base="$work/root"
 	[[ -d "$base/usr/lib/modules/$release" && ! -d "$base/lib/modules/$release" ]] && base="$work/root/usr"
 	depmod -b "$base" "$release"
@@ -39,7 +113,7 @@ sysvm_begin() {
 	version="$(bash scripts/version.sh)"
 	versions="$work/VERSIONS"
 	echo "osixia-atoll $version" >"$versions"
-	echo "linux $(dpkg-deb -f "$packages"/linux-image-*.deb Version)" >>"$versions"
+	echo "linux $(dpkg-deb -f "${kernel[0]}" Version)" >>"$versions"
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/osixia/atoll/contracts/buildinfo.version=$version" -o "$image/init" "$2"
 	# An empty root for unprivileged parsers, with the same static program.
 	# cpio records the hard link once; no second executable in memory.
@@ -51,82 +125,83 @@ sysvm_begin() {
 	: >"$image/lib/modules/load"
 }
 
-# sysvm_download PACKAGE... puts the packages of the distribution in
-# $packages, from bin/.packages when it holds the same bytes as the
-# archive, by their SHA-512 as apt announces it, downloaded there otherwise:
-# the images share the kernel, 190 MB.
-sysvm_download() {
-	local cache=bin/.packages
-	mkdir -p "$cache"
-	for p in "$@"; do
-		local uri file size sum
-		read -r uri file size sum < <(apt-get download --print-uris -q "$p")
-		# An epoch is written %3a in the name of the file.
-		[[ "$file" =~ ^[A-Za-z0-9.+~%_-]+\.deb$ && "$sum" == SHA512:* ]] || { echo "No package $p." >&2; exit 1; }
-		if [[ ! -f "$cache/$file" ]] || ! echo "${sum#SHA512:}  $cache/$file" | sha512sum -c --status -; then
-			rm -f "$cache/$file"
-			(cd "$cache" && apt-get download -q "$p" >/dev/null)
-		fi
-		cp "$cache/$file" "$packages/"
+# sysvm_resolve PATH gives the file of the tree a path of the tree leads to,
+# its links followed in the tree: an absolute link, such as those of
+# /etc/alternatives, would lead outside it.
+sysvm_resolve() {
+	local p=$1 t i
+	for ((i = 0; i < 40; i++)); do
+		[[ -L "$root$p" ]] || { echo "$p"; return; }
+		t=$(readlink "$root$p")
+		if [[ $t == /* ]]; then p=$t; else p=$(dirname "$p")/$t; fi
 	done
+	echo "Too many links: $1" >&2
+	return 1
 }
 
-# sysvm_packages PACKAGE... downloads packages of the distribution and
-# extracts them in $work/tools, for sysvm_tools.
-# The tools come from the archive, the libraries they load from this station
-# (sysvm_tools): a station behind the archive gives a library a tool of the
-# same source no longer runs with (dbus-daemon, 9 December 2026), and the VM
-# stops at once. The build stops before.
+# sysvm_packages PACKAGE... records the packages of the tree a VM takes
+# its tools from, each with its version.
 sysvm_packages() {
-	sysvm_download "$@"
-	local p deb source version station
+	local p version
 	for p in "$@"; do
-		deb=("$packages/${p}"_*.deb)
-		dpkg-deb -x "${deb[0]}" "$work/tools"
-		version=$(dpkg-deb -f "${deb[0]}" Version)
-		echo "$p $version" >>"$versions"
-		source=$(dpkg-deb -f "${deb[0]}" Source)
-		source=${source%% *}
-		station=$(dpkg-query -W -f '${db:Status-Abbrev} ${source:Package} ${Version} ${Package}\n' 2>/dev/null |
-			awk -v s="${source:-$p}" -v v="$version" '!found && $1 == "ii" && $2 == s && $3 != v { print $4 " " $3; found = 1 }')
-		if [[ -n "$station" ]]; then
-			echo "$p $version is newer than ${station% *} ${station#* } on this computer: update it first (sudo apt upgrade)." >&2
-			exit 1
-		fi
+		version=$(dpkg-query --admindir="$root/var/lib/dpkg" -W -f '${db:Status-Abbrev}${Version}' "$p" 2>/dev/null) || true
+		[[ "$version" == "ii "* ]] || { echo "$p is not in the tree: add it to SYSVM_PACKAGES (scripts/sysvm-image.sh)." >&2; exit 1; }
+		echo "$p ${version#ii }" >>"$versions"
 	done
 }
 
-# sysvm_station_files PATH... records the packages of this station that
-# files copied from it into the image belong to, such as firmware.
-sysvm_station_files() {
-	{ dpkg -S "$@" $(readlink -f "$@") 2>/dev/null || true; } | cut -d: -f1 | tr ',' '\n' | tr -d ' ' | sort -u | while read -r p; do
-		echo "$p $(dpkg-query -W -f '${Version}' "$p")" >>"$versions"
+# sysvm_tree_files PATH... records the packages of the tree that files
+# copied from it into the image, such as firmware, belong to.
+sysvm_tree_files() {
+	local p
+	printf '%s\n' "$@" | awk 'NR == FNR { want[$0] = 1; want["/usr" $0] = 1; next }
+		($0 in want) { f = FILENAME; sub(/.*\//, "", f); sub(/\.list$/, "", f); sub(/:.*/, "", f); print f }' - "$root"/var/lib/dpkg/info/*.list |
+		sort -u | while read -r p; do
+			echo "$p $(dpkg-query --admindir="$root/var/lib/dpkg" -W -f '${Version}' "$p")" >>"$versions"
+		done
+}
+
+# sysvm_libs [DIR...] -- FILE... lists the libraries the files load, found
+# in the tree by its own loader, never in the computer (its cache
+# inhibited): their paths in the tree. DIR are more directories of the tree
+# to look in. A library missing, or found outside the tree, stops the build.
+sysvm_libs() {
+	local dirs="$root/usr/lib/x86_64-linux-gnu:$root/usr/lib" file line
+	while [[ $1 != -- ]]; do dirs="$root$1:$dirs"; shift; done
+	shift
+	for file in "$@"; do
+		"$root/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2" --inhibit-cache --library-path "$dirs" --list "$file" ||
+			{ echo "Libraries of $file not found." >&2; return 1; }
+	done | while read -r line; do
+		[[ $line == *"not found"* ]] && { echo "Missing library in the tree: $line" >&2; return 1; }
+		set -- $line
+		if [[ $2 == "=>" ]]; then line=$3; else line=$1; fi
+		[[ $line == /* ]] || continue
+		[[ $line == "$root"/* ]] || { echo "Library outside the tree: $line" >&2; return 1; }
+		echo "${line#"$root"}"
 	done
 }
 
-# sysvm_tools PATH... installs tools of $work/tools in the image, with the
-# libraries they load, those of this station, as the kernel is of its
-# distribution.
+# sysvm_tools PATH... installs tools of the tree in the image, with the
+# libraries they load and the loader.
 sysvm_tools() {
+	local tool lib
 	for tool in "$@"; do
-		install -D -m 0755 "$work/tools$tool" "$image$tool"
+		install -D -m 0755 "$root$tool" "$image$tool"
 	done
-	for tool in "$@"; do
-		if ldd "$image$tool" | grep -q "not found"; then
-			echo "Missing libraries of $tool: run make deps first." >&2
-			exit 1
-		fi
-		ldd "$image$tool" | awk '$2 == "=>" { print $3; next } $1 ~ /^\// { print $1 }'
-	done | sort -u | while read -r lib; do
-		# Executable, as on the station: the kernel runs the loader of the tools.
-		install -D -m 0755 "$(readlink -f "$lib")" "$image$lib"
+	{
+		echo /lib64/ld-linux-x86-64.so.2
+		sysvm_libs -- "${@/#/$root}" || exit 1
+	} | sort -u | while read -r lib; do
+		# Executable, as in the tree: the kernel runs the loader of the tools.
+		install -D -m 0755 "$root$(sysvm_resolve "$lib")" "$image$lib"
 	done
 }
 
 # sysvm_ipsec PLUGIN... installs strongSwan (ARCHITECTURE.md 9), from its
-# packages already in $work/tools: charon and swanctl, its libraries of
-# /usr/lib/ipsec, which ldd does not find on the station, the plugins named
-# alone, and the libraries of the station they load; and a strongswan.conf
+# packages of the tree: charon and swanctl, its libraries of /usr/lib/ipsec,
+# the plugins named alone, and the libraries of the tree they load; and a
+# strongswan.conf
 # that loads those plugins and nothing else.
 sysvm_ipsec() {
 	local ipsec=/usr/lib/ipsec lib p
@@ -139,21 +214,20 @@ sysvm_ipsec() {
 	for p in "$@"; do
 		install -D -m 0755 "$work/tools$ipsec/plugins/libstrongswan-$p.so" "$image$ipsec/plugins/libstrongswan-$p.so"
 	done
-	for lib in "$image$ipsec/charon" "$image/usr/sbin/swanctl" "$image$ipsec"/lib*.so.0 "$image$ipsec"/plugins/*.so; do
-		if LD_LIBRARY_PATH="$image$ipsec" ldd "$lib" | grep -q "not found"; then
-			echo "Missing libraries of $lib: run make deps first." >&2
-			exit 1
-		fi
-		LD_LIBRARY_PATH="$image$ipsec" ldd "$lib" | awk -v ipsec="$image$ipsec" '$2 == "=>" && index($3, ipsec) != 1 { print $3 }'
-	done | sort -u | while read -r lib; do
-		install -D -m 0755 "$(readlink -f "$lib")" "$image$lib"
+	{
+		echo /lib64/ld-linux-x86-64.so.2
+		local plugins=()
+		for p in "$@"; do plugins+=("$root$ipsec/plugins/libstrongswan-$p.so"); done
+		sysvm_libs "$ipsec" -- "$root$ipsec/charon" "$root/usr/sbin/swanctl" "$root$ipsec"/lib*.so.0.0.0 "${plugins[@]}" || exit 1
+	} | sort -u | while read -r lib; do
+		[[ $lib == "$ipsec"/* ]] && continue
+		install -D -m 0755 "$root$(sysvm_resolve "$lib")" "$image$lib"
 	done
 	# glibc loads libgcc_s itself to cancel a thread, which strongSwan does:
-	# ldd does not list it, and without it swanctl and charon abort (found by
-	# a tunnel between two containers, 17 November 2026).
-	lib="$(gcc -print-file-name=libgcc_s.so.1 2>/dev/null || true)"
-	[[ -f "$lib" && "$lib" == /* ]] || lib="$(ldconfig -p | awk '$1 == "libgcc_s.so.1" && /x86-64/ { print $NF; exit }')"
-	[[ -f "$lib" ]] || { echo "Missing libgcc_s.so.1: run make deps first." >&2; exit 1; }
+	# the loader does not list it, and without it swanctl and charon abort
+	# (found by a tunnel between two containers, 17 November 2026).
+	lib="$root/usr/lib/x86_64-linux-gnu/libgcc_s.so.1"
+	[[ -f "$lib" ]] || { echo "Missing libgcc_s.so.1 in the tree." >&2; exit 1; }
 	install -D -m 0755 "$(readlink -f "$lib")" "$image/usr/lib/x86_64-linux-gnu/libgcc_s.so.1"
 	mkdir -p "$image/etc/swanctl"
 	# MD4, which EAP-MSCHAPv2 hashes the password with, is in the legacy
@@ -171,7 +245,7 @@ sysvm_ipsec() {
 # load order, which the agent loads at its start.
 sysvm_modules() {
 	for m in "$@"; do
-		# Without the configuration of this station, whose install rules hide
+		# Without the configuration of the computer, whose install rules hide
 		# some modules, such as those of ALSA.
 		modprobe -C /dev/null -d "$base" -S "$release" --show-depends "$m"
 	done | awk '$1 == "insmod" { print $2 }' | while read -r path; do
@@ -206,7 +280,9 @@ sysvm_card() {
 # every VM. SYSVM_LOG_MODULES, in development, tells on the console the
 # modules the kernel asks for and the image lacks.
 sysvm_finish() {
-	install -m 0644 "$work/root/boot/vmlinuz-$release" "$out/vmlinuz"
+	local vmlinuz="$work/root/boot/vmlinuz-$release"
+	[[ -f "$vmlinuz" ]] || vmlinuz="$work/root/usr/lib/modules/$release/vmlinuz"
+	install -m 0644 "$vmlinuz" "$out/vmlinuz"
 	if [[ -n "${SYSVM_LOG_MODULES:-}" ]]; then : >"$image/lib/modules/log-requests"; fi
 	(cd "$image" && find . -mindepth 1 | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) |
 		zstd -q -9 -T1 >"$out/initramfs.cpio"

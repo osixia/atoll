@@ -28,6 +28,8 @@ var writableSystems = []struct{ name, options string }{
 	{"vfat", "iocharset=utf8,shortname=mixed"},
 	{"exfat", "iocharset=utf8"},
 	{"ntfs3", "iocharset=utf8"},
+	// The NTFS driver of Linux 7.3 and later, in place of ntfs3.
+	{"ntfs", "iocharset=utf8"},
 	{"ext4", ""},
 }
 

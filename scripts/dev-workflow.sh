@@ -101,6 +101,9 @@ make deps
 echo "== Construction de l’application et de l’agent"
 make build
 . scripts/dev-cache.sh
+# The Debian tree of the images, made again when its packages change or
+# after a week: the images it changes are built again.
+(. scripts/sysvm-image.sh && sysvm_tree)
 for vm in usbvm vpnvm fwvm netvm btvm; do
 	fingerprint=$(sysvm_fingerprint "$vm")
 	if sysvm_current "$vm" "$fingerprint"; then
