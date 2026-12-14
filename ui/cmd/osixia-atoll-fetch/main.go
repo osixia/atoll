@@ -9,12 +9,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"log"
 	"net"
@@ -53,9 +52,7 @@ func run() int {
 		return fail(fetch.ReasonInvalid, errors.Join(err, errors.New("request")))
 	}
 	var r fetch.Request
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&r); err != nil || decoder.More() {
+	if err := strictjson.Unmarshal(raw, &r); err != nil {
 		return fail(fetch.ReasonInvalid, errors.Join(err, errors.New("request")))
 	}
 	if err := r.Validate(); err != nil {

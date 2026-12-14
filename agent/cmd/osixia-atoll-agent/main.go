@@ -822,6 +822,9 @@ func main() {
 	releaseImages = func(prints ...string) { go islet.releaseImages(prints...) }
 	managed.privateSpace = func(person string) (string, error) { return islet.privateSpace(person) }
 	managed.prepared = islet.updates.state.Prepared
+	managed.beginSwitch = islet.updates.state.Begin
+	managed.finishSwitch = islet.updates.state.Switched
+	managed.checkVersionChange = islet.updates.state.Check
 	islet.managed = managed
 	// The lifecycle of the islets, followed by events for the interface.
 	go managed.watchLifecycle(ctx, person, stateChanges.bump)

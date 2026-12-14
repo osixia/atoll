@@ -1,10 +1,9 @@
 package policy
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"os"
 	"strings"
@@ -190,13 +189,8 @@ func decodeStrict(data []byte, v any, what string) error {
 	if len(data) > MaxSize {
 		return fmt.Errorf("%s trop volumineuse", what)
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
+	if err := strictjson.Unmarshal(data, v); err != nil {
 		return fmt.Errorf("%s illisible : %w", what, err)
-	}
-	if d.More() {
-		return fmt.Errorf("%s illisible : données après la fin", what)
 	}
 	return nil
 }

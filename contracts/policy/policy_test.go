@@ -181,7 +181,6 @@ func TestBackgroundOf(t *testing.T) {
 	}
 }
 
-
 // TestVirtualizationOf: off without a choice nor a rule, the choice of the
 // person else, the policy deciding once it imposes; read from its JSON key.
 func TestVirtualizationOf(t *testing.T) {
@@ -206,5 +205,19 @@ func TestVirtualizationOf(t *testing.T) {
 		if run, imposed := tc.p.VirtualizationOf(n, tc.on, tc.chosen); run != tc.run || imposed != tc.imposed {
 			t.Errorf("%+v: %v %v", tc, run, imposed)
 		}
+	}
+}
+
+func TestConfigurationsRejectMalformedJSON(t *testing.T) {
+	parsers := []func([]byte) error{func(b []byte) error { _, err := Parse(b); return err }, func(b []byte) error { _, err := ParseComputer(b); return err }, func(b []byte) error { _, err := ParseOrganization(b); return err }}
+	for _, parse := range parsers {
+		for _, raw := range []string{"{}]", "{}}", "{} {}"} {
+			if err := parse([]byte(raw)); err == nil {
+				t.Fatalf("accepted %q", raw)
+			}
+		}
+	}
+	if _, err := Parse([]byte(`{"lockOff":{"value":15},"lockOff":{"value":480}}`)); err == nil {
+		t.Fatal("repeated policy key accepted")
 	}
 }

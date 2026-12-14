@@ -153,8 +153,8 @@ func (c *Client) IsletPrevious() []IsletPrevious {
 }
 
 // RevertIslet puts the stopped islet id back on its former version.
-func (c *Client) RevertIslet(ctx context.Context, id string) error {
-	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REVERT_ISLET, Environment: id})
+func (c *Client) RevertIslet(ctx context.Context, id, version, image string) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REVERT_ISLET, Environment: id, IsletUpdateVersion: version, Id: image})
 }
 
 // DropPreviousIslet drops the former version kept of the islet id.

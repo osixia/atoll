@@ -1,12 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -107,9 +107,7 @@ func openAdmissions(path string, person func() string, protected func() bool, ch
 	case err != nil:
 		return nil, err
 	default:
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&a.f); err != nil || decoder.More() || a.f.Version != admissionVersion || a.f.Refused < 0 {
+		if err := strictjson.Unmarshal(data, &a.f); err != nil || a.f.Version != admissionVersion || a.f.Refused < 0 {
 			return nil, errors.New("admissions: invalid file")
 		}
 		for _, e := range a.f.People {

@@ -10,9 +10,9 @@ import (
 	_ "embed"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	gohash "hash"
 	"io"
 	"os"
@@ -147,10 +147,8 @@ func ReadRecipe(dir string) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(b))
-	decoder.DisallowUnknownFields()
 	var r Recipe
-	if err := decoder.Decode(&r); err != nil || decoder.More() {
+	if err := strictjson.Unmarshal(b, &r); err != nil {
 		return Recipe{}, fmt.Errorf("%s : %w", RecipeFile, errors.Join(err, errors.New("illisible")))
 	}
 	if err := r.validate(); err != nil {

@@ -2,11 +2,11 @@ package display
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"io/fs"
 	"log"
@@ -365,9 +365,7 @@ func (l *labwcScreens) load() saved {
 		// The copy at the computer, which another person may have written,
 		// is read strictly: anything unknown, and nothing of it is taken.
 		if computer {
-			decoder := json.NewDecoder(bytes.NewReader(data))
-			decoder.DisallowUnknownFields()
-			if decoder.Decode(&s) != nil || decoder.More() {
+			if strictjson.Unmarshal(data, &s) != nil {
 				s = saved{}
 			}
 		} else {

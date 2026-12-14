@@ -11,6 +11,7 @@ import (
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/strictjson"
 )
 
 // An islet of a publisher in its state of base takes his new version
@@ -59,6 +60,9 @@ func (s *Store) update(ctx context.Context, id string, src io.Reader, expect fun
 		s.sourceProof = proofs[0]
 	}
 	defer func() { s.sourceProof = nil }()
+	if _, err := s.finishUpdate(ctx, id); err != nil {
+		return Record{}, err
+	}
 	former, ok := s.find(id)
 	if !ok {
 		return Record{}, ErrUnknown
@@ -205,53 +209,131 @@ func (s *Store) completeUpdate(ctx context.Context, r *Record) error {
 	return nil
 }
 
-// switchTo puts the islet r on its new version: osixia-atoll-agent makes its disk,
-// boot variables and TPM again (SwitchVersion), then its record replaces the
-// former one, through its next copy, which Load finishes (finishUpdate).
+// switchTo persists the target before asking the service to substitute the
+// disk, boot variables and TPM. Load resumes the same operation after failure.
 func (s *Store) switchTo(ctx context.Context, former, r Record, capacity int64) error {
-	record := filepath.Join(s.Dir, r.ID, recordFile)
-	nextRecord := record + nextSuffix
 	if s.SwitchVersion == nil {
 		return errors.New("Cet îlot ne peut pas prendre cette version.")
 	}
-	if err := s.SwitchVersion(ctx, r.ID); err != nil {
+	if err := s.saveVersionIntent(r.ID, versionIntent{Kind: "switch", Record: r}); err != nil {
 		return err
 	}
-	b, err := json.Marshal(r)
+	_, err := s.finishUpdate(ctx, r.ID)
+	return err
+}
+
+// finishUpdate reconciles an intent before publishing its record. Worker
+// receipts make both operations idempotent even when their reply was lost.
+func (s *Store) finishUpdate(ctx context.Context, id string) (bool, error) {
+	dir := filepath.Join(s.Dir, id)
+	path := filepath.Join(dir, versionIntentFile)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		next := filepath.Join(dir, recordFile+nextSuffix)
+		if !exists(next) {
+			return false, nil
+		}
+		if err := os.Rename(next, filepath.Join(dir, recordFile)); err != nil {
+			return false, err
+		}
+		return true, syncUpdateDir(dir)
+	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	if err := writeSynced(nextRecord, b); err != nil {
-		return err
+	var intent versionIntent
+	if len(raw) > 64<<10 || strictjson.Unmarshal(raw, &intent) != nil || intent.Record.ID != id {
+		return false, errors.New("Le changement de version enregistré n’est pas lisible.")
 	}
-	if err := os.Rename(nextRecord, record); err != nil {
-		return err
+	switch intent.Kind {
+	case "switch":
+		if s.SwitchVersion == nil {
+			return false, errors.New("Le service doit reprendre le changement de version.")
+		}
+		err = s.SwitchVersion(ctx, id)
+	case "revert":
+		if s.RevertVersion == nil {
+			return false, errors.New("Le service doit reprendre le retour à l’ancienne version.")
+		}
+		err = s.RevertVersion(ctx, id, intent.Record.Version, intent.Record.Image)
+	default:
+		return false, errors.New("Changement de version inconnu.")
 	}
-	if err := syncUpdateDir(filepath.Join(s.Dir, r.ID)); err != nil {
-		return err
+	if err != nil {
+		return false, err
+	}
+	target := intent.Record
+	b, err := json.Marshal(target)
+	if err != nil {
+		return false, err
+	}
+	next := filepath.Join(dir, recordFile+nextSuffix)
+	if err = os.Remove(next); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if err = writeSynced(next, b); err != nil {
+		return false, err
+	}
+	if err = os.Rename(next, filepath.Join(dir, recordFile)); err != nil {
+		return false, err
+	}
+	if err = syncUpdateDir(dir); err != nil {
+		return false, err
+	}
+	if intent.Kind == "revert" {
+		if err = os.Remove(filepath.Join(dir, previousRecordFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	if err = os.Remove(path); err != nil {
+		return false, err
+	}
+	if err = syncUpdateDir(dir); err != nil {
+		return false, err
 	}
 	s.mu.Lock()
 	for i := range s.records {
-		if s.records[i].ID == r.ID {
-			s.records[i] = r
+		if s.records[i].ID == id {
+			s.records[i] = target
 		}
 	}
 	s.mu.Unlock()
-	return nil
+	return true, nil
 }
 
-// finishUpdate finishes, at the start, a switch stopped after osixia-atoll-agent
-// switched the disk: the next record takes its place.
-func (s *Store) finishUpdate(id string) (bool, error) {
+const versionIntentFile = "version-change.json"
+
+type versionIntent struct {
+	Kind   string `json:"kind"`
+	Record Record `json:"record"`
+}
+
+func (s *Store) saveVersionIntent(id string, intent versionIntent) error {
 	dir := filepath.Join(s.Dir, id)
-	nextRecord := filepath.Join(dir, recordFile+nextSuffix)
-	if !exists(nextRecord) {
-		return false, nil
+	if exists(filepath.Join(dir, versionIntentFile)) {
+		return errors.New("Un changement de version doit d’abord se terminer.")
 	}
-	if err := os.Rename(nextRecord, filepath.Join(dir, recordFile)); err != nil {
-		return true, err
+	raw, err := json.Marshal(intent)
+	if err != nil {
+		return err
 	}
-	return true, syncUpdateDir(dir)
+	temp, err := os.CreateTemp(dir, ".version-change-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	_, err = temp.Write(raw)
+	if err == nil {
+		err = temp.Sync()
+	}
+	err = errors.Join(err, temp.Close())
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(temp.Name(), filepath.Join(dir, versionIntentFile)); err != nil {
+		return err
+	}
+	return syncUpdateDir(dir)
 }
 
 func syncUpdateDir(path string) error {
@@ -263,12 +345,18 @@ func syncUpdateDir(path string) error {
 	return d.Sync()
 }
 
-// ReconcileUpdates retries only pending acknowledgements, never a disk reset.
+// ReconcileUpdates resumes durable intents and pending acknowledgements.
+// Service receipts prevent a completed disk substitution from running twice.
 func (s *Store) ReconcileUpdates(ctx context.Context) error {
 	if !s.importing.TryLock() {
 		return ErrBusy
 	}
 	defer s.importing.Unlock()
+	for _, id := range s.ids() {
+		if _, err := s.finishUpdate(ctx, id); err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	records := append([]Record(nil), s.records...)
 	s.mu.Unlock()
@@ -285,48 +373,35 @@ func (s *Store) ReconcileUpdates(ctx context.Context) error {
 // Revert puts the stopped islet id back on the former version its renewal
 // kept: revert has osixia-atoll-agent put back its disk, boot variables and TPM,
 // then its record follows, its name, colour and icon those of now.
-func (s *Store) Revert(ctx context.Context, id string, revert func(context.Context, string) error) (Record, error) {
+func (s *Store) Revert(ctx context.Context, id string, revert func(context.Context, string, string, string) error) (Record, error) {
 	if !s.importing.TryLock() {
 		return Record{}, ErrBusy
 	}
 	defer s.importing.Unlock()
+	s.RevertVersion = revert
+	resumed, err := s.finishUpdate(ctx, id)
+	if err != nil {
+		return Record{}, err
+	}
 	current, ok := s.find(id)
 	if !ok {
 		return Record{}, ErrUnknown
 	}
-	previousPath := filepath.Join(s.Dir, id, previousRecordFile)
-	previous, err := readRecord(previousPath, id)
+	if resumed {
+		return current, nil
+	}
+	previous, err := readRecord(filepath.Join(s.Dir, id, previousRecordFile), id)
 	if err != nil {
 		return Record{}, errors.New("Aucune ancienne version de cet îlot n’est gardée.")
 	}
-	if err := revert(ctx, id); err != nil {
-		return Record{}, err
-	}
 	previous.Name = current.Name
 	previous.UpdatePending = false
-	b, err := json.Marshal(previous)
-	if err != nil {
+	if err = s.saveVersionIntent(id, versionIntent{Kind: "revert", Record: previous}); err != nil {
 		return Record{}, err
 	}
-	record := filepath.Join(s.Dir, id, recordFile)
-	_ = os.Remove(record + nextSuffix)
-	if err := writeSynced(record+nextSuffix, b); err != nil {
+	if _, err = s.finishUpdate(ctx, id); err != nil {
 		return Record{}, err
 	}
-	if err := os.Rename(record+nextSuffix, record); err != nil {
-		return Record{}, err
-	}
-	_ = os.Remove(previousPath)
-	if err := syncUpdateDir(filepath.Join(s.Dir, id)); err != nil {
-		return Record{}, err
-	}
-	s.mu.Lock()
-	for i := range s.records {
-		if s.records[i].ID == id {
-			s.records[i] = previous
-		}
-	}
-	s.mu.Unlock()
 	return previous, nil
 }
 

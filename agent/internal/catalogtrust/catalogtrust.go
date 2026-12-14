@@ -8,12 +8,12 @@
 package catalogtrust
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"log"
 	"net/url"
 	"regexp"
@@ -142,9 +142,7 @@ func Decode(b []byte) (File, error) {
 	if len(b) > MaxFile {
 		return File{}, invalid
 	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&f); err != nil || d.More() || f.Version != Version || len(f.Catalogs) > Max || len(f.Removed) > Max {
+	if err := strictjson.Unmarshal(b, &f); err != nil || f.Version != Version || len(f.Catalogs) > Max || len(f.Removed) > Max {
 		return File{}, invalid
 	}
 	for i, p := range f.Removed {

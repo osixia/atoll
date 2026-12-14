@@ -182,3 +182,31 @@ func TestDownloadNow(t *testing.T) {
 		t.Fatalf("the next batch without notice: %+v", plan)
 	}
 }
+
+func TestDiskTransactionSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	p := Prepared{From: "1", Version: "2", Image: strings.Repeat("a", 64)}
+	if err := s.Prepare("islet-1", p); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := s.Prepared("islet-1")
+	if len(first.Transaction) != 32 || first.Started {
+		t.Fatal("missing operation identity")
+	}
+	if err := s.Begin("islet-1"); err != nil {
+		t.Fatal(err)
+	}
+	s = OpenState(path)
+	if err := s.Prepare("islet-1", p); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := s.Prepared("islet-1")
+	if !again.Started || again.Transaction != first.Transaction {
+		t.Fatal("retry replaced operation identity")
+	}
+	p.Version = "3"
+	if err := s.Prepare("islet-1", p); err == nil {
+		t.Fatal("unfinished substitution overwritten")
+	}
+}

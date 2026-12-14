@@ -173,7 +173,7 @@ func (m *managedIslets) switchVersion(ctx context.Context, id string, d *managed
 		return errors.New("this islet takes no new version")
 	}
 	p, ok := m.prepared(id)
-	if !ok || p.From != entry.Version || !frozenPrint.MatchString(p.Image) {
+	if !ok || p.From != entry.Version || !frozenPrint.MatchString(p.Image) || (!p.Renew && !entry.InBaseState()) {
 		return errors.New("no new version prepared for this islet")
 	}
 	personal := !isletimages.Has(isletimages.Images, p.Image)
@@ -200,12 +200,21 @@ func (m *managedIslets) switchVersion(ctx context.Context, id string, d *managed
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentipc.SlowRequestTime)
 	defer cancel()
-	argument := ""
-	if p.Renew && p.Keep {
-		argument = "keep"
+	if m.beginSwitch == nil || m.finishSwitch == nil {
+		return errors.New("disk transaction tracking unavailable")
 	}
-	_, err = d.backupWith(ctx, id, "switch", argument, 0, p.Image, personal, manifest.Disk.Capacity)
-	return err
+	if err := m.beginSwitch(id); err != nil {
+		return err
+	}
+	argument, err := json.Marshal(versionChange{ID: p.Transaction, Kind: "switch", Renew: p.Renew, Keep: p.Keep})
+	if err != nil {
+		return err
+	}
+	_, err = d.backupWith(ctx, id, "switch", string(argument), 0, p.Image, personal, manifest.Disk.Capacity)
+	if err != nil {
+		return err
+	}
+	return m.finishSwitch(id)
 }
 
 // exportStage has the stopped islet's account write its current disk and

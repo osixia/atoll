@@ -10,9 +10,9 @@ package catalog
 import (
 	"bytes"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"net/url"
 	"regexp"
 	"strings"
@@ -140,10 +140,8 @@ func parse(raw, signature []byte, keys []isletfile.Key, anyPublisher bool) (Cata
 	if err != nil {
 		return Catalog{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
 	var c Catalog
-	if err := decoder.Decode(&c); err != nil || decoder.More() {
+	if err := strictjson.Unmarshal(raw, &c); err != nil {
 		return Catalog{}, fmt.Errorf("catalog: %w", errors.Join(err, errors.New("invalid")))
 	}
 	if err := c.Validate(); err != nil {

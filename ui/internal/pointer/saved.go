@@ -1,8 +1,8 @@
 package pointer
 
 import (
-	"bytes"
 	"encoding/json"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"os"
 	"path/filepath"
@@ -38,9 +38,7 @@ func readSaved(path string) (Settings, bool) {
 		return Settings{}, false
 	}
 	var s Settings
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if d.Decode(&s) != nil || d.More() || !s.valid() {
+	if strictjson.Unmarshal(data, &s) != nil || !s.valid() {
 		return Settings{}, false
 	}
 	return s, true

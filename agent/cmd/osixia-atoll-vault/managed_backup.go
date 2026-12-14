@@ -228,48 +228,21 @@ func managedBackupDo(r *vaultv1.ManagedBackup) ([]byte, error) {
 			Print string `json:"print"`
 			Size  int64  `json:"size"`
 		}{hex.EncodeToString(h.Sum(nil)), size})
-	case "switch":
-		// A new disk over the new version, beside the former, which it
-		// replaces at once; then boot variables and TPM start again
-		// (ARCHITECTURE.md 11.2.1, 11.2.2): libvirt makes new variables from
-		// the firmware template, swtpm a new TPM.
-		if !managedDiskPath.MatchString(r.Disk) || !managedImagePrint.MatchString(r.ReferenceImage) || r.Capacity <= 0 {
-			return nil, errors.New("invalid managed islet disk")
-		}
-		next := r.Disk + ".next"
-		if err := os.Remove(next); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		reference := filepath.Join(referenceImages(r), r.ReferenceImage, "reference.qcow2")
-		if err := diskimage.CreateOverlay(ctx, reference, next, r.Capacity); err != nil {
-			return nil, err
-		}
-		// A renewal that keeps the former version moves the disk, with its
-		// backups, its boot variables and its TPM aside first
-		// (ARCHITECTURE.md 12.9, « Îlot utilisé »).
-		if r.Argument == "keep" {
-			if err := keepPrevious(r); err != nil {
-				_ = os.Remove(next)
-				return nil, err
-			}
-		}
-		if err := os.Rename(next, r.Disk); err != nil {
-			_ = os.Remove(next)
-			return nil, err
-		}
-		for _, state := range []string{r.Nvram, r.Tpm} {
-			if state != "" {
-				if err := os.RemoveAll(state); err != nil {
-					return nil, err
-				}
-			}
-		}
-		return nil, nil
-	case "revert":
+	case "switch", "revert":
 		if !managedDiskPath.MatchString(r.Disk) {
 			return nil, errors.New("invalid managed islet disk")
 		}
-		return nil, revertPrevious(r)
+		change, err := parseDiskChange(r.Argument, r.Action)
+		if err != nil {
+			return nil, err
+		}
+		if r.Action == "switch" && (!managedImagePrint.MatchString(r.ReferenceImage) || r.Capacity <= 0) {
+			return nil, errors.New("invalid managed islet disk")
+		}
+		create := func(next string) error {
+			return diskimage.CreateOverlay(ctx, filepath.Join(referenceImages(r), r.ReferenceImage, "reference.qcow2"), next, r.Capacity)
+		}
+		return nil, changeDisk(r, change, create, nil)
 	case "drop-previous":
 		if !managedDiskPath.MatchString(r.Disk) {
 			return nil, errors.New("invalid managed islet disk")
@@ -506,67 +479,4 @@ func isletsGroups() []uint32 {
 // previousDir is where a renewal keeps the former version of an islet.
 func previousDir(r *vaultv1.ManagedBackup) string {
 	return filepath.Join(filepath.Dir(r.Disk), "previous")
-}
-
-// keepPrevious moves the disk, the boot variables and the TPM of the
-// stopped islet into its previous folder, the former one replaced: built
-// beside, then put in place at once.
-func keepPrevious(r *vaultv1.ManagedBackup) error {
-	previous := previousDir(r)
-	building := previous + ".next"
-	if err := os.RemoveAll(building); err != nil {
-		return err
-	}
-	if err := os.Mkdir(building, 0o700); err != nil {
-		return err
-	}
-	moves := [][2]string{{r.Disk, filepath.Join(building, filepath.Base(r.Disk))}}
-	if r.Nvram != "" {
-		moves = append(moves, [2]string{r.Nvram, filepath.Join(building, filepath.Base(r.Nvram))})
-	}
-	if r.Tpm != "" {
-		moves = append(moves, [2]string{r.Tpm, filepath.Join(building, filepath.Base(r.Tpm))})
-	}
-	for i, m := range moves {
-		if err := os.Rename(m[0], m[1]); err != nil && !(i > 0 && errors.Is(err, os.ErrNotExist)) {
-			// Put back what moved, the islet unchanged.
-			for _, back := range moves[:i] {
-				_ = os.Rename(back[1], back[0])
-			}
-			_ = os.RemoveAll(building)
-			return err
-		}
-	}
-	if err := os.RemoveAll(previous); err != nil {
-		return err
-	}
-	return os.Rename(building, previous)
-}
-
-// revertPrevious puts back the former version kept: its disk replaces the
-// current one, its boot variables and TPM those of now, then the folder goes.
-func revertPrevious(r *vaultv1.ManagedBackup) error {
-	previous := previousDir(r)
-	disk := filepath.Join(previous, filepath.Base(r.Disk))
-	if info, err := os.Lstat(disk); err != nil || !info.Mode().IsRegular() {
-		return errors.New("Aucune ancienne version de cet îlot n’est gardée.")
-	}
-	// The disk first: the islet is the former one from here on; boot
-	// variables and TPM follow, never those of now over the former disk.
-	if err := os.Rename(disk, r.Disk); err != nil {
-		return err
-	}
-	for _, state := range []string{r.Nvram, r.Tpm} {
-		if state == "" {
-			continue
-		}
-		if err := os.RemoveAll(state); err != nil {
-			return err
-		}
-		kept := filepath.Join(previous, filepath.Base(state))
-		if err := os.Rename(kept, state); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	return os.RemoveAll(previous)
 }

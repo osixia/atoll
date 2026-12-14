@@ -104,7 +104,9 @@ func watch(ctx context.Context, changed func(Reading)) error {
 			// A change of a device, or UPower restarted or gone (read again,
 			// nothing measured while it is away). Several changes come
 			// together: read once for all of them.
-			drain(signals)
+			if !drain(signals) {
+				return errBusClosed
+			}
 			changed(read(ctx, conn))
 		}
 	}
@@ -116,12 +118,15 @@ func (e busError) Error() string { return string(e) }
 
 const errBusClosed = busError("system bus closed")
 
-func drain(signals chan *dbus.Signal) {
+func drain(signals chan *dbus.Signal) bool {
 	for {
 		select {
-		case <-signals:
+		case _, ok := <-signals:
+			if !ok {
+				return false
+			}
 		default:
-			return
+			return true
 		}
 	}
 }

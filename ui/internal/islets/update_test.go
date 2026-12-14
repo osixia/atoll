@@ -224,14 +224,14 @@ func TestRenewAndRevert(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reverted []string
-	back, err := s.Revert(ctx, r.ID, func(_ context.Context, id string) error { reverted = append(reverted, id); return nil })
+	back, err := s.Revert(ctx, r.ID, func(_ context.Context, id, version, image string) error { reverted = append(reverted, id); return nil })
 	if err != nil || back.Version != "1" || back.Name != "Bureau" || len(reverted) != 1 {
 		t.Fatalf("%+v %v %v", back, err, reverted)
 	}
 	if got, _ := s.find(r.ID); got.Version != "1" {
 		t.Fatal("record not back")
 	}
-	if _, err := s.Revert(ctx, r.ID, func(context.Context, string) error { return nil }); err == nil {
+	if _, err := s.Revert(ctx, r.ID, func(context.Context, string, string, string) error { return nil }); err == nil {
 		t.Fatal("went back twice")
 	}
 	// Renewed without keeping: nothing aside.
@@ -240,5 +240,86 @@ func TestRenewAndRevert(t *testing.T) {
 	}
 	if exists(filepath.Join(s.Dir, r.ID, previousRecordFile)) {
 		t.Fatal("former kept though not asked")
+	}
+}
+
+// A lost worker reply retains the durable intent. Reconciliation may call the
+// worker again, but its receipt must spare work made after the first switch.
+func TestSwitchReplyLostBeforeRecord(t *testing.T) {
+	s, _, sign := signedStore(t)
+	ctx := context.Background()
+	r, err := s.Import(ctx, bytes.NewReader(file(t, version("1", testDisk), testDisk, sign)), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switched := false
+	calls := 0
+	s.SwitchVersion = func(context.Context, string) error {
+		calls++
+		if !switched {
+			switched = true
+			return errors.New("reply lost after disk substitution")
+		}
+		return nil
+	}
+	s.CommitUpdate = func(context.Context, string, string) error { return nil }
+	allow := func(context.Context, string, []byte, []byte, string) error { return nil }
+	if _, err = s.Update(ctx, r.ID, bytes.NewReader(file(t, version("2", []byte("new disk")), []byte("new disk"), sign)), nil, allow, nothing); err == nil {
+		t.Fatal("reply loss not returned")
+	}
+	if !exists(filepath.Join(s.Dir, r.ID, versionIntentFile)) {
+		t.Fatal("no durable intent before worker call")
+	}
+	if err = s.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, ok := s.find(r.ID)
+	if !ok || current.Version != "2" || current.UpdatePending || calls != 2 {
+		t.Fatalf("not reconciled: %+v, calls %d", current, calls)
+	}
+	if exists(filepath.Join(s.Dir, r.ID, versionIntentFile)) {
+		t.Fatal("completed intent remains")
+	}
+}
+
+func TestRevertReplyLostBeforeRecord(t *testing.T) {
+	s, _, sign := signedStore(t)
+	ctx := context.Background()
+	r, err := s.Import(ctx, bytes.NewReader(file(t, version("1", testDisk), testDisk, sign)), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow := func(context.Context, string, []byte, []byte, string) error { return nil }
+	if _, err = s.Renew(ctx, r.ID, bytes.NewReader(file(t, version("2", []byte("new disk")), []byte("new disk"), sign)), nil, allow, nothing, true); err != nil {
+		t.Fatal(err)
+	}
+	reverted := false
+	calls := 0
+	revert := func(_ context.Context, id, version, image string) error {
+		calls++
+		if id != r.ID || version != "1" || image != r.Image {
+			t.Fatal("wrong revert target")
+		}
+		if !reverted {
+			reverted = true
+			return errors.New("reply lost after return")
+		}
+		return nil
+	}
+	if _, err = s.Revert(ctx, r.ID, revert); err == nil {
+		t.Fatal("reply loss not returned")
+	}
+	if !exists(filepath.Join(s.Dir, r.ID, versionIntentFile)) {
+		t.Fatal("no durable revert intent")
+	}
+	if err = s.ReconcileUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, ok := s.find(r.ID)
+	if !ok || current.Version != "1" || calls != 2 {
+		t.Fatalf("not reconciled: %+v", current)
+	}
+	if exists(filepath.Join(s.Dir, r.ID, previousRecordFile)) {
+		t.Fatal("restored version still listed as previous")
 	}
 }

@@ -2,6 +2,8 @@ package isletupdate
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -65,9 +67,12 @@ const stateVersion = 1
 
 // Prepared is an authorized replacement, not an installed version.
 type Prepared struct {
-	From      string `json:"from"`
-	Version   string `json:"version"`
-	Ephemeral bool   `json:"ephemeral,omitempty"`
+	Transaction string `json:"transaction,omitempty"`
+	Started     bool   `json:"started,omitempty"`
+	Completed   bool   `json:"completed,omitempty"`
+	From        string `json:"from"`
+	Version     string `json:"version"`
+	Ephemeral   bool   `json:"ephemeral,omitempty"`
 	// Image and Parent are the prints of the new version and of the islet
 	// it is a layer over (ARCHITECTURE.md 12.9), spelled base before.
 	Image  string `json:"image,omitempty"`
@@ -173,7 +178,7 @@ func OpenState(path string) *State {
 		return s
 	}
 	for id, p := range read.Pending {
-		if id == "" || len(id) > 64 || !isletfile.ValidVersion(p.From) || !isletfile.ValidVersion(p.Version) || p.From == p.Version {
+		if id == "" || len(id) > 64 || !isletfile.ValidVersion(p.From) || !isletfile.ValidVersion(p.Version) || p.From == p.Version || p.Transaction != "" && (len(p.Transaction) != 32 || strings.Trim(p.Transaction, "0123456789abcdef") != "") || (p.Started && p.Transaction == "" || p.Completed && !p.Started) {
 			return s
 		}
 	}
@@ -237,6 +242,26 @@ func (s *State) Prepare(id string, p Prepared) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	if old, ok := s.f.Pending[id]; ok {
+		a, b := old, p
+		a.Transaction, b.Transaction = "", ""
+		a.Started, b.Started = false, false
+		a.Completed, b.Completed = false, false
+		if a == b && len(old.Transaction) == 32 {
+			return nil
+		}
+		if old.Started {
+			return errors.New("a disk substitution is still pending")
+		}
+	}
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	p.Transaction, p.Started, p.Completed = hex.EncodeToString(nonce[:]), false, false
 	before := s.f.Pending
 	next := make(map[string]Prepared, len(before)+1)
 	for id, p := range before {
@@ -489,4 +514,53 @@ func (s *State) historyMarker() error {
 	}
 	defer d.Close()
 	return d.Sync()
+}
+
+// Begin records that the stopped disk may change before invoking its worker.
+func (s *State) Begin(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	p, ok := s.f.Pending[id]
+	if !ok || len(p.Transaction) != 32 {
+		return ErrState
+	}
+	if p.Started {
+		return nil
+	}
+	old := p
+	p.Started = true
+	s.f.Pending[id] = p
+	if err := s.save(); err != nil {
+		s.f.Pending[id] = old
+		return err
+	}
+	return nil
+}
+
+// Switched records the trusted worker's successful result before the interface
+// can acknowledge it. An interface request alone cannot clear the start guard.
+func (s *State) Switched(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	p, ok := s.f.Pending[id]
+	if !ok || !p.Started {
+		return ErrState
+	}
+	if p.Completed {
+		return nil
+	}
+	old := p
+	p.Completed = true
+	s.f.Pending[id] = p
+	if err := s.save(); err != nil {
+		s.f.Pending[id] = old
+		return err
+	}
+	return nil
 }

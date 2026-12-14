@@ -190,18 +190,23 @@ func (w *Watcher) watch(ctx context.Context) error {
 				return nil
 			case <-time.After(settle):
 			}
-			drain(signals)
+			if !drain(signals) {
+				return errBusClosed
+			}
 		}
 		w.read(ctx, conn)
 	}
 }
 
-func drain(signals chan *dbus.Signal) {
+func drain(signals chan *dbus.Signal) bool {
 	for {
 		select {
-		case <-signals:
+		case _, ok := <-signals:
+			if !ok {
+				return false
+			}
 		default:
-			return
+			return true
 		}
 	}
 }

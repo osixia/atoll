@@ -8,12 +8,12 @@
 package envlist
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -101,6 +101,7 @@ type Entry struct {
 // Previous is the former version of a renewed islet: what it was, and when it
 // was kept, Unix seconds.
 type Previous struct {
+	RevertID  string `json:"revertId,omitempty"`
 	Version   string `json:"version"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
 	Image     string `json:"image"`
@@ -265,9 +266,7 @@ func Open(path string, base []string) (*List, error) {
 		return nil, err
 	default:
 		var f file
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&f); err != nil || decoder.More() {
+		if err := strictjson.Unmarshal(data, &f); err != nil {
 			return nil, fmt.Errorf("environment list: %w", errors.Join(err, errors.New("invalid file")))
 		}
 		if f.Version != version {
@@ -641,3 +640,29 @@ func (l *List) save() error {
 
 // Arch is the signed architecture, AMD64 for the existing native-only records.
 func (e Entry) Arch() string { return isletarch.Effective(e.Architecture) }
+
+// BeginRevert gives one stable operation identifier to an interrupted return.
+func (l *List) BeginRevert(id string) (string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || l.entries[i].Previous == nil {
+		return "", errors.New("no former version")
+	}
+	old := l.entries[i].Previous
+	if old.RevertID != "" {
+		return old.RevertID, nil
+	}
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	next := *old
+	next.RevertID = hex.EncodeToString(nonce[:])
+	l.entries[i].Previous = &next
+	if err := l.save(); err != nil {
+		l.entries[i].Previous = old
+		return "", err
+	}
+	return next.RevertID, nil
+}

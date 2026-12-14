@@ -107,10 +107,10 @@ func TestSourcesOfIslets(t *testing.T) {
 		t.Fatal("unverified")
 	}
 	for document, ok := range map[string]bool{
-		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/v1/catalog.json","publisher":"atelier","key":"` + key + `"}}}`: true,
-		`{"name":"Atelier","catalog":{"url":"http://islets.atelier.example/catalog.json","publisher":"atelier","key":"` + key + `"}}}`:     false,
-		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/catalog.json","publisher":"osixia","key":"` + key + `"}}}`:     false,
-		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/catalog.json","publisher":"atelier","key":"abcd"}}`:            false,
+		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/v1/catalog.json","publisher":"atelier","key":"` + key + `"}}`: true,
+		`{"name":"Atelier","catalog":{"url":"http://islets.atelier.example/catalog.json","publisher":"atelier","key":"` + key + `"}}`:     false,
+		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/catalog.json","publisher":"osixia","key":"` + key + `"}}`:     false,
+		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/catalog.json","publisher":"atelier","key":"abcd"}}`:           false,
 	} {
 		if _, err := ParseOrganization([]byte(document)); (err == nil) != ok {
 			t.Errorf("%s: %v", document, err)

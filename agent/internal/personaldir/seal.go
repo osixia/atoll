@@ -1,13 +1,13 @@
 package personaldir
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"io/fs"
 	"os"
@@ -71,9 +71,7 @@ func OpenSealer(keyPath, revisions string) (*Sealer, error) {
 	case err != nil:
 		return nil, err
 	default:
-		d := json.NewDecoder(bytes.NewReader(data))
-		d.DisallowUnknownFields()
-		if err := d.Decode(&s.revs); err != nil || d.More() || len(s.revs) > maxSeals {
+		if err := strictjson.Unmarshal(data, &s.revs); err != nil || len(s.revs) > maxSeals {
 			return nil, errors.New("personaldir: invalid seal revisions")
 		}
 	}

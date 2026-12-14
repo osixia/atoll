@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -100,6 +101,10 @@ func TestIsletUpdates(t *testing.T) {
 	if e, _ := s.entry(id); e.Version != "1" {
 		t.Fatalf("prepared update already installed: %+v", e)
 	}
+	if err := s.commitIsletUpdate(id, "2"); err == nil {
+		t.Fatal("interface committed before worker completion")
+	}
+	completeTestSwitch(t, s, id)
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: "2"}); r.Error != "" {
 		t.Fatal(r.Error)
 	}
@@ -119,6 +124,7 @@ func TestIsletUpdates(t *testing.T) {
 	if r := call(ctx, again); r.Error != "" {
 		t.Fatalf("the image read once: %s", r.Error)
 	}
+	completeTestSwitch(t, s, second)
 	if err := s.commitIsletUpdate(second, "2"); err != nil {
 		t.Fatal(err)
 	}
@@ -275,6 +281,7 @@ func TestUsedIsletRenewal(t *testing.T) {
 			if !ok || reopened != prepared {
 				t.Fatalf("authorization lost on restart: %+v", reopened)
 			}
+			completeTestSwitch(t, s, id)
 			commit := &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: "2"}
 			if response = call(ctx, commit); response.Error != "" {
 				t.Fatal(response.Error)
@@ -348,5 +355,49 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 	imposed = false
 	if r := call(ctx, offer); r.Error == "" {
 		t.Fatal("removed renewal policy still authorizes automatic offer")
+	}
+}
+
+// A stop between the two persistent writes must not replace the previous
+// version again, nor make a disk used since then fresh again.
+func TestRenewalCommitInterruptedAfterIdentity(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	e, err := s.trusted.Add(envlist.Identity{Person: "p1", System: "linux", Architecture: "amd64", Publisher: "osixia", Islet: "internet", Version: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath := filepath.Join(t.TempDir(), "updates.json")
+	s.updates = &isletUpdates{state: isletupdate.OpenState(statePath)}
+	p := isletupdate.Prepared{From: "1", Version: "2", Renew: true, Keep: true}
+	if err = s.updates.state.Prepare(e.ID, p); err != nil {
+		t.Fatal(err)
+	}
+	completeTestSwitch(t, s, e.ID)
+	if err = s.trusted.Renewed(e.ID, "2", false, "", "", true, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.trusted.Opened([]string{e.ID}); err != nil {
+		t.Fatal(err)
+	}
+	s.updates.state = isletupdate.OpenState(statePath)
+	if err = s.commitIsletUpdate(e.ID, "2"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.entry(e.ID)
+	if after.Previous == nil || after.Previous.Version != "1" || after.Fresh {
+		t.Fatalf("replayed renewal changed saved history: %+v", after)
+	}
+	if _, ok := s.updates.state.Prepared(e.ID); ok {
+		t.Fatal("authorization not cleared")
+	}
+}
+
+func completeTestSwitch(t *testing.T, s *islets, id string) {
+	t.Helper()
+	if err := s.updates.state.Begin(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.updates.state.Switched(id); err != nil {
+		t.Fatal(err)
 	}
 }

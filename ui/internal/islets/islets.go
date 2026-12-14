@@ -158,6 +158,7 @@ type Store struct {
 	// SwitchVersion has osixia-atoll-agent put an islet it pilots on the new
 	// version it prepared (ARCHITECTURE.md 11.2.1).
 	SwitchVersion func(ctx context.Context, id string) error
+	RevertVersion func(context.Context, string, string, string) error
 	// ExportStage has osixia-atoll-agent prepare (or, prepare false, remove) the
 	// current disk and firmware of an islet it pilots for an export;
 	// Restore has it give a new islet it pilots the disk and firmware
@@ -254,7 +255,7 @@ func (s *Store) Load(ctx context.Context) error {
 			s.release(ctx, id)
 			continue
 		}
-		interruptedUpdate, err := s.finishUpdate(id)
+		interruptedUpdate, err := s.finishUpdate(ctx, id)
 		if err != nil {
 			return fmt.Errorf("finishing update %s: %w", id, err)
 		}

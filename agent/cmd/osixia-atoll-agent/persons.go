@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"log"
 	"maps"
 	"os"
@@ -173,9 +174,7 @@ func openPersonsWith(path, ticketPath string, boot func() string, now func() tim
 	case err != nil:
 		return nil, err
 	default:
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&p.f); err != nil || decoder.More() || p.f.Version != personsVersion || len(p.f.People) == 0 || len(p.f.People) > maxPersons || len(p.f.Removed) > 1024 {
+		if err := strictjson.Unmarshal(data, &p.f); err != nil || p.f.Version != personsVersion || len(p.f.People) == 0 || len(p.f.People) > maxPersons || len(p.f.Removed) > 1024 {
 			return nil, errors.New("persons: invalid file")
 		}
 		seen, uids, linux := map[string]bool{}, map[int]bool{}, map[int]bool{}

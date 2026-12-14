@@ -311,17 +311,20 @@ func (s *islets) commitIsletUpdate(id, version string) error {
 		}
 		return errIsletOffer
 	}
-	if p.Version != version || (e.Version != p.From && e.Version != p.Version) {
+	if !p.Completed || p.Version != version || (e.Version != p.From && e.Version != p.Version) ||
+		e.Version == p.Version && (e.Image != p.Image || e.Parent != p.Parent || e.Ephemeral != p.Ephemeral) {
 		return errIsletOffer
 	}
 	// Updated preserves Fresh: a late acknowledgement never empties a used
 	// disk. A renewal made the disk again: in its state of base.
-	if p.Renew {
+	if p.Renew && e.Version != p.Version {
 		if err := s.trusted.Renewed(id, p.Version, p.Ephemeral, p.Image, p.Parent, p.Keep, u.clock().Unix()); err != nil {
 			return err
 		}
-	} else if err := s.trusted.Updated(id, p.Version, p.Ephemeral, p.Image, p.Parent); err != nil {
-		return err
+	} else if e.Version != p.Version {
+		if err := s.trusted.Updated(id, p.Version, p.Ephemeral, p.Image, p.Parent); err != nil {
+			return err
+		}
 	}
 	if err := u.state.Updated(id); err != nil {
 		return err

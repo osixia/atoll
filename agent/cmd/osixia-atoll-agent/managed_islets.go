@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -85,7 +86,10 @@ type managedIslets struct {
 	privateSpace func(string) (string, error)
 	// prepared is the new version osixia-atoll-agent authorized for an islet
 	// (isletupdate.State.Prepared).
-	prepared func(string) (isletupdate.Prepared, bool)
+	prepared           func(string) (isletupdate.Prepared, bool)
+	beginSwitch        func(string) error
+	finishSwitch       func(string) error
+	checkVersionChange func() error
 	// events counts the lifecycle events of the managed islets of the open
 	// person (watchLifecycle).
 	events atomic.Uint64
@@ -696,6 +700,12 @@ func withManagedIslets(
 							continue
 						}
 						d.op.Lock()
+						switching, reverting := domains.versionChangePending(owners, p.Environment)
+						if switching || reverting || domains.checkVersionChange != nil && domains.checkVersionChange() != nil {
+							d.op.Unlock()
+							kept = append(kept, p)
+							continue
+						}
 						if p.Expired {
 							if _, err := d.backupWith(ctx, p.Environment, "drop-previous", "", 0, "", false, 0); err != nil {
 								log.Printf("managed islet %s: former version past its days: %v", p.Environment, err)
@@ -760,6 +770,16 @@ func withManagedIslets(
 				return &agentv1.Response{Error: "L’image du catalogue ne correspond pas à cet îlot."}
 			}
 		}
+		switching, reverting := domains.versionChangePending(owners, request.Environment)
+		if domains.checkVersionChange != nil && versionChangeConflicts(request.Action) {
+			if err := domains.checkVersionChange(); err != nil {
+				return &agentv1.Response{Error: err.Error()}
+			}
+		}
+		retry := switching && !reverting && request.Action == agentv1.Action_ACTION_MANAGED_ISLET_SWITCH_VERSION || reverting && !switching && request.Action == agentv1.Action_ACTION_REVERT_ISLET
+		if (switching || reverting) && versionChangeConflicts(request.Action) && !retry {
+			return &agentv1.Response{Error: "Le changement de version doit se terminer avant d’ouvrir ou de modifier cet îlot. Réessayez la mise à jour."}
+		}
 		if isManagedBackupAction(request.Action) {
 			return domain.backupRequest(ctx, request)
 		}
@@ -814,11 +834,22 @@ func withManagedIslets(
 				// Back on the former version its renewal kept
 				// (ARCHITECTURE.md 12.9, « Îlot utilisé »), stopped.
 				if entry.Previous == nil {
+					if request.Id != "" && entry.Image == request.Id && entry.Version == request.IsletUpdateVersion {
+						return &agentv1.Response{}
+					}
 					return &agentv1.Response{Error: "Aucune ancienne version de cet îlot n’est gardée."}
 				}
+				if entry.Previous.Image != request.Id || entry.Previous.Version != request.IsletUpdateVersion {
+					return &agentv1.Response{Error: "L’ancienne version ne correspond pas à celle demandée."}
+				}
+				nonce, err := owners.BeginRevert(request.Environment)
+				if err != nil {
+					return &agentv1.Response{Error: err.Error()}
+				}
+				argument, _ := json.Marshal(versionChange{ID: nonce, Kind: "revert"})
 				revert, cancel := context.WithTimeout(ctx, agentipc.SlowRequestTime)
 				defer cancel()
-				if _, err := domain.backupWith(revert, request.Environment, "revert", "", 0, "", false, 0); err != nil {
+				if _, err := domain.backupWith(revert, request.Environment, "revert", string(argument), 0, "", false, 0); err != nil {
 					log.Printf("managed islet %s: revert: %v", request.Environment, err)
 					return &agentv1.Response{Error: "Cet îlot n’a pas pu revenir à son ancienne version. Réessayez."}
 				}
@@ -1484,4 +1515,42 @@ func previousImages(owners *envlist.List, id string) []string {
 		}
 	}
 	return nil
+}
+
+// The domain lock serializes these operations with an in-flight substitution.
+func versionChangeConflicts(action agentv1.Action) bool {
+	if isManagedBackupAction(action) {
+		return true
+	}
+	switch action {
+	case agentv1.Action_ACTION_MANAGED_ISLET_START, agentv1.Action_ACTION_MANAGED_ISLET_RESET,
+		agentv1.Action_ACTION_MANAGED_ISLET_SWITCH_VERSION, agentv1.Action_ACTION_REVERT_ISLET,
+		agentv1.Action_ACTION_MANAGED_ISLET_FREEZE, agentv1.Action_ACTION_MANAGED_ISLET_RESTORE,
+		agentv1.Action_ACTION_MANAGED_ISLET_COPY_FIRMWARE, agentv1.Action_ACTION_MANAGED_ISLET_EXPORT_STAGE,
+		agentv1.Action_ACTION_MANAGED_ISLET_DISCARD_FROZEN, agentv1.Action_ACTION_DROP_PREVIOUS_ISLET:
+		return true
+	}
+	return false
+}
+
+type versionChange struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Renew bool   `json:"renew,omitempty"`
+	Keep  bool   `json:"keep,omitempty"`
+}
+
+func (m *managedIslets) versionChangePending(owners *envlist.List, id string) (bool, bool) {
+	switching, reverting := false, false
+	if m.prepared != nil {
+		if p, ok := m.prepared(id); ok && p.Started {
+			switching = true
+		}
+	}
+	for _, e := range owners.Entries() {
+		if e.ID == id && e.Previous != nil && e.Previous.RevertID != "" {
+			reverting = true
+		}
+	}
+	return switching, reverting
 }

@@ -412,3 +412,36 @@ func TestARMArchitecturePersistsAcrossUpdate(t *testing.T) {
 		t.Fatalf("entries: %+v", entries)
 	}
 }
+
+func TestRevertTransactionSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "list.json")
+	l, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "1", Image: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = l.Renewed(e.ID, "2", false, strings.Repeat("b", 64), "", true, 100); err != nil {
+		t.Fatal(err)
+	}
+	id, err := l.BeginRevert(e.ID)
+	if err != nil || len(id) != 32 {
+		t.Fatalf("transaction: %q %v", id, err)
+	}
+	again, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := again.BeginRevert(e.ID)
+	if err != nil || retry != id {
+		t.Fatalf("lost transaction: %q %v", retry, err)
+	}
+	if err = again.Reverted(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = again.BeginRevert(e.ID); err == nil {
+		t.Fatal("authorized a second revert without a previous version")
+	}
+}

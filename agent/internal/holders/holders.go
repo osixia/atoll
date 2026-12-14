@@ -12,10 +12,10 @@
 package holders
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
 	"path/filepath"
 	"slices"
@@ -258,10 +258,8 @@ func Open(path string, mode Mode, apply Applier, abilities func(Function) Abilit
 	case err != nil:
 		return nil, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	var f file
-	if err := decoder.Decode(&f); err != nil || decoder.More() || f.Version != version {
+	if err := strictjson.Unmarshal(data, &f); err != nil || f.Version != version {
 		return nil, errors.New("holders file: invalid")
 	}
 	for fn, holder := range f.Confirmed {

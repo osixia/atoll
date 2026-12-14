@@ -213,3 +213,14 @@ L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixi
 Mesure locale du chiffrement seul, sans USB ni ouverture de coffre : Intel Core i5-8265U, linux/amd64, `go test ./agent/internal/policybundle -run '^$' -bench 'BenchmarkStream$' -benchmem -benchtime=1s`. Pour 8 Mio, morceaux de 256 Kio : 79,55 ms/op, 105,44 Mo/s, 8 928 858 octets alloués cumulés et 276 allocations/op. La dérivation initiale du code est exclue de cette mesure ; les allocations cumulées ne sont pas une mesure de mémoire résidente. Le test de fichier creux de 64 Gio vérifie la copie des seules plages présentes, sans lecture de tous ses zéros. Restent à mesurer sur matériel : pic mémoire, stockage temporaire, durée complète sur clé, coût de conversion d’un disque représentatif et récupération successive de plusieurs coffres.
 
 Conversion confinée seule, sur tmpfs (Core i7-1255U, QEMU 10.2.1, trois essais) : disque QCOW2 synthétique de 32 Gio, couche intermédiaire de 192 Mio de données et couche courante de 128 Mio, dont 64 Mio recouvrent la couche intermédiaire. La sortie occupe 256,38 Mio alloués ; avec les deux copies d’entrée, le maximum observé par somme des blocs en fin de conversion atteint 577,01 Mio, hors référence locale et paquet. Conversion, changement de parent et validation de la sortie prennent 0,13 à 0,15 s. `time` rapporte 25 700 à 26 116 Kio de RSS maximal, sans sommer les processus simultanés. `qemu-img compare` confirme le contenu à chaque essai. La mesure sur un coffre avec un disque d’îlot réel reste à faire.
+
+## Lecture stricte des documents JSON (14 décembre 2026)
+
+Sur le portable de développement (Intel Core i5-8265U), `go test ./contracts/strictjson -run '^$' -bench BenchmarkDocument -benchmem -count=3`, sans compilation concurrente. Document synthétique valide de 1 000 entrées de catalogue (77 013 octets), mêmes données et même destination pour les deux lecteurs ; médiane de trois essais. Le nouveau lecteur refuse aussi les clés répétées et borne l’imbrication.
+
+| Lecteur | Durée par document | Octets alloués par document | Allocations |
+| --- | ---: | ---: | ---: |
+| Ancien décodeur | 1,25 ms | 438 889 | 2 031 |
+| Lecture stricte | 4,51 ms | 1 482 372 | 45 051 |
+
+Le contrôle supplémentaire coûte environ 3,26 ms et 1 Mio d’allocations cumulées pour ce document. Il intervient au chargement, sans processus ni suivi périodique supplémentaire ; ces allocations ne sont pas une mesure de mémoire conservée ni de pic RSS. Le changement de version conserve et publie les générations par renommage, sans ajouter de copie intégrale du disque.

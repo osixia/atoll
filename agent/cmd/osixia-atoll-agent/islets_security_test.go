@@ -99,6 +99,7 @@ func TestPreparedUpdateSurvivesRestartWithoutPrematureCommit(t *testing.T) {
 	if err := s.commitIsletUpdate(id, "3"); err == nil {
 		t.Fatal("wrong version accepted")
 	}
+	completeTestSwitch(t, s, id)
 	if err := s.commitIsletUpdate(id, "2"); err != nil {
 		t.Fatal(err)
 	}

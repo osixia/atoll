@@ -113,6 +113,7 @@ func (a *App) loadIslets(engine environments.Engine) {
 		a.Islets.Freeze = a.Agent.FreezeIslet
 		a.Islets.DiscardFrozen = a.Agent.DiscardFrozenImage
 		a.Islets.SwitchVersion = a.Agent.SwitchIsletVersion
+		a.Islets.RevertVersion = a.Agent.RevertIslet
 		a.Islets.ExportStage = a.Agent.ExportIsletStage
 		a.Islets.Restore = a.Agent.RestoreIslet
 		a.Islets.CommitUpdate = a.Agent.CommitIsletUpdate

@@ -8,10 +8,10 @@
 package installmedia
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"regexp"
 )
@@ -101,14 +101,9 @@ func Decode(r io.Reader) (Manifest, error) {
 	if len(b) > maxSize {
 		return Manifest{}, errors.New("manifest too large")
 	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
 	var m Manifest
-	if err := d.Decode(&m); err != nil {
+	if err := strictjson.Unmarshal(b, &m); err != nil {
 		return Manifest{}, err
-	}
-	if d.More() {
-		return Manifest{}, errors.New("data after the manifest")
 	}
 	return m, m.Validate()
 }
