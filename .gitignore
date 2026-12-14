@@ -5,8 +5,9 @@
 /ui/frontend/dist/
 /ui/frontend/.test-build/
 /ui/frontend/builder/dist/
-# Programs that go build leaves when run from a module or a package
-# directory; make build writes them to bin/.
+# Programs that go build leaves when run from the root, a module or a
+# package directory; make build writes them to bin/.
+/osixia-atoll*
 /agent/*-agent
 /agent/osixia-atoll-agent
 /agent/osixia-atoll-dev-hardware
