@@ -335,7 +335,7 @@ func (m *managedIslets) prepare(ctx context.Context, id string, d *managedIslet)
 		}
 	}
 	tap := vpn.Tap(index)
-	uid, mac, err := managedQEMUIdentity(ctx, id, d.uuid, tap, true, d.architecture)
+	uid, mac, err := d.qemuIdentity(ctx, id, tap, true)
 	if err != nil {
 		return err
 	}
@@ -401,8 +401,8 @@ func checkManagedLibvirtAccess(uid int) error {
 	return nil
 }
 
-func managedQEMUIdentity(ctx context.Context, id, uuid, tap string, inactive bool, architecture string) (int, string, error) {
-	args := []string{"dumpxml", uuid}
+func (d *managedIslet) qemuIdentity(ctx context.Context, id, tap string, inactive bool) (int, string, error) {
+	args := []string{"dumpxml", d.uuid}
 	if inactive {
 		args = append(args, "--inactive")
 	}
@@ -410,10 +410,10 @@ func managedQEMUIdentity(ctx context.Context, id, uuid, tap string, inactive boo
 	if err != nil {
 		return 0, "", err
 	}
-	if err := managedXMLArchitecture(out, architecture); err != nil {
+	if err := managedXMLArchitecture(out, d.architecture); err != nil {
 		return 0, "", err
 	}
-	return managedXMLIdentity(out, id, tap, inactive)
+	return managedXMLIdentity(out, id, tap, d.owner, inactive)
 }
 
 type diskLabel struct {
@@ -421,7 +421,47 @@ type diskLabel struct {
 	Relabel string `xml:"relabel,attr"`
 }
 
-func managedXMLIdentity(out []byte, id, tap string, inactive bool) (int, string, error) {
+type managedDiskSource struct {
+	File   string      `xml:"file,attr"`
+	Labels []diskLabel `xml:"seclabel"`
+}
+
+type managedDisk struct {
+	Type      string              `xml:"type,attr"`
+	Device    string              `xml:"device,attr"`
+	Source    []managedDiskSource `xml:"source"`
+	Transient []struct{}          `xml:"transient"`
+	Backing   []struct {
+		Type   string              `xml:"type,attr"`
+		Source []managedDiskSource `xml:"source"`
+	} `xml:"backingStore"`
+}
+
+func (disk managedDisk) keepsOwner(id, owner string, inactive bool) bool {
+	if len(disk.Source) != 1 || len(disk.Transient) > 1 {
+		return false
+	}
+	source := disk.Source[0]
+	if !inactive && len(disk.Transient) == 1 {
+		// In the live XML libvirt inserts its disposable overlay. Only
+		// the original disk immediately below it carries our DAC label.
+		if !validPersonID(owner) || !managedIsletID.MatchString(id) || disk.Type != "file" || disk.Device != "disk" ||
+			len(disk.Backing) != 1 || disk.Backing[0].Type != "file" || len(disk.Backing[0].Source) != 1 {
+			return false
+		}
+		path := filepath.Join(agentipc.IsletStorage, owner, id, "disk.qcow2")
+		if source.File != path+".TRANSIENT-"+agentipc.EnvironmentDomain(id) || len(source.Labels) != 0 {
+			return false
+		}
+		source = disk.Backing[0].Source[0]
+		if source.File != path {
+			return false
+		}
+	}
+	return slices.Contains(source.Labels, diskLabel{"dac", "no"})
+}
+
+func managedXMLIdentity(out []byte, id, tap, owner string, inactive bool) (int, string, error) {
 	type stream struct {
 		Name   string `xml:"name,attr"`
 		Stream string `xml:"streamName,attr"`
@@ -462,9 +502,7 @@ func managedXMLIdentity(out []byte, id, tap string, inactive bool) (int, string,
 		} `xml:"devices>sound"`
 		Hostdev  []managedHostdev        `xml:"devices>hostdev"`
 		USBRedir []managedUSBRedirection `xml:"devices>redirdev"`
-		Disks    []struct {
-			Labels []diskLabel `xml:"source>seclabel"`
-		} `xml:"devices>disk"`
+		Disks    []managedDisk           `xml:"devices>disk"`
 		Channels []struct {
 			Type   string `xml:"type,attr"`
 			Source struct {
@@ -484,7 +522,7 @@ func managedXMLIdentity(out []byte, id, tap string, inactive bool) (int, string,
 	}
 	// Relabeling would hand the common references under the disk to this
 	// UID, which could then rewrite the islets of other people.
-	if len(definition.Disks) != 1 || !slices.Contains(definition.Disks[0].Labels, diskLabel{"dac", "no"}) {
+	if len(definition.Disks) != 1 || !definition.Disks[0].keepsOwner(id, owner, inactive) {
 		return 0, "", errors.New("the managed islet disk must keep its owner and that of its backing chain")
 	}
 	// Each channel is bound where only root can write, at its own path.
@@ -1039,7 +1077,7 @@ func withManagedIslets(
 					if domain.hostUSBBlocked.Load() {
 						err = errors.New("Un périphérique interdit est encore relié à cet îlot. Retirez-le avant de reprendre.")
 					} else {
-						uid, mac, checkErr := managedQEMUIdentity(ctx, request.Environment, domain.uuid, domain.tap, true, domain.architecture)
+						uid, mac, checkErr := domain.qemuIdentity(ctx, request.Environment, domain.tap, true)
 						if checkErr != nil || uint32(uid) != domain.display.hypervisorUID || mac != domain.mac {
 							err = errors.New("La définition de cet îlot a changé.")
 						}
@@ -1122,7 +1160,7 @@ func withManagedIslets(
 func (d *managedIslet) setNetwork(ctx context.Context, id string) error {
 	link := "down"
 	if d.network {
-		uid, mac, err := managedQEMUIdentity(ctx, id, d.uuid, d.tap, false, d.architecture)
+		uid, mac, err := d.qemuIdentity(ctx, id, d.tap, false)
 		if err != nil || uint32(uid) != d.display.hypervisorUID || mac != d.mac {
 			_, _ = sysvm.Virsh(ctx, nil, "domif-setlink", d.uuid, d.mac, "down")
 			return errors.New("Le raccordement réseau de cet îlot n’a pas pu être vérifié.")

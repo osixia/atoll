@@ -82,13 +82,20 @@ firmware_copy rtl_nic tigon
 mapfile -t firmware < <(cd "$image/lib/firmware" && find . -type f | sed "s|^\.|/lib/firmware|")
 sysvm_tree_files /usr/sbin/update-ca-certificates "${firmware[@]}"
 
+# The packed initramfs and its contents coexist at boot. Keep the firmware
+# compressed until the kernel requests an individual file for a card.
+grep -qx 'CONFIG_FW_LOADER_COMPRESS_ZSTD=y' "$base/lib/modules/$release/config" ||
+	{ echo "The network VM kernel cannot load Zstandard firmware." >&2; exit 1; }
+find "$image/lib/firmware" -type f \( -name '*.bin' -o -name '*.fw' -o -name '*.ucode' -o -name '*.pnvm' \) \
+	-exec zstd -q -T1 --rm -- {} +
+
 # Always there: ccm and cmac, the keys of WPA2 and WPA3, which mac80211 asks
 # for once modules no longer load (vminit), so that a right password fails
 # without them; the USB adapters of docks, plugged in after the VM started; the
 # tracking of connections and the masking of nft; the interface of tayga.
-# virtio-net, which reaches the host, and virtio-serial are built into the
-# kernel of Debian and Ubuntu.
-sysvm_modules virtio-rng ccm cmac r8152 r8153_ecm cdc_ether cdc_ncm cdc_mbim ax88179_178a asix aqc111 nft_ct nft_nat nft_chain_nat nft_masq tun
+# virtio-net reaches the firewall and xHCI serves redirected USB adapters.
+# wpa_supplicant opens nl80211 at startup, even without a Wi-Fi card.
+sysvm_modules virtio_net xhci_pci virtio-rng cfg80211 ccm cmac r8152 r8153_ecm cdc_ether cdc_ncm cdc_mbim ax88179_178a asix aqc111 nft_ct nft_nat nft_chain_nat nft_masq tun
 
 # Loaded only when the computer has such a card. Each iwlwifi card asks for
 # its own of two modules, and those of Qualcomm ask for theirs

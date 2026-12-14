@@ -8,17 +8,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh
 
-# The storage and file systems of the keys (vfat and ext4 are built into the
-# kernel), keyboards, touch screens, sound cards and USB/IP export of the
-# VM, and vsock, where osixia-atoll-agent opens the streams of the devices given to
+# Storage and file systems of USB drives, keyboards, touch screens,
+# sound cards and USB/IP export of the VM, and vsock, where
+# osixia-atoll-agent opens the streams of the devices given to
 # the environments, and the Bluetooth adapters, whose firmware the kernel loads
 # before the host holds them (cmac for the Bluetooth of the kernel, which
-# could no longer load it); the USB controllers and virtio-serial are built
-# into the kernel of Debian and Ubuntu. thunderbolt drives the Thunderbolt and
+# could no longer load it). Debian ships the USB controllers and file
+# systems as modules. thunderbolt drives the Thunderbolt and
 # USB4 controllers given with the USB ones: it opens the USB and DisplayPort
 # tunnels of the docks; no PCIe tunnel is ever authorized here, and osixia-atoll-agent
 # keeps the computer from driving one (agent/internal/usbvm/thunderbolt.go).
-wanted=(usb-storage uas exfat isofs nls_utf8 nls_iso8859-1 usbhid hid-generic hid-multitouch snd-usb-audio usbip-host vmw_vsock_virtio_transport btusb cmac thunderbolt)
+wanted=(xhci_pci ehci_pci ohci_pci uhci_hcd
+	usb-storage uas sd_mod vfat ext4 exfat isofs nls_cp437 nls_utf8 nls_iso8859-1
+	evdev usbhid hid-generic hid-multitouch snd-usb-audio usbip-host vmw_vsock_virtio_transport btusb cmac thunderbolt)
 
 sysvm_begin bin/usbvm ./agent/cmd/osixia-atoll-usbvm-agent
 # usbredirect, the redirection USB of QEMU, which serves a device to an

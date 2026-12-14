@@ -23,7 +23,7 @@ func TestManagedIsletNetworkRequiresItsFilteredTAP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if uid, mac, err := managedXMLIdentity([]byte(definition), "islet-1", "at-env4", true); err != nil || uid != 64001 || mac != "52:54:00:10:20:30" {
+	if uid, mac, err := managedXMLIdentity([]byte(definition), "islet-1", "at-env4", "test", true); err != nil || uid != 64001 || mac != "52:54:00:10:20:30" {
 		t.Fatalf("filtered interface: %d, %q, %v", uid, mac, err)
 	}
 	for _, input := range []string{
@@ -40,8 +40,50 @@ func TestManagedIsletNetworkRequiresItsFilteredTAP(t *testing.T) {
 		strings.Replace(definition, agentipc.ManagedFilesSocket("islet-1"), "/run/user/1000/files.sock", 1),
 		strings.Replace(definition, "<source mode='bind' path='"+agentipc.ManagedFilesSocket("islet-1"), "<source mode='connect' path='"+agentipc.ManagedFilesSocket("islet-1"), 1),
 	} {
-		if _, _, err := managedXMLIdentity([]byte(input), "islet-1", "at-env4", true); err == nil {
+		if _, _, err := managedXMLIdentity([]byte(input), "islet-1", "at-env4", "test", true); err == nil {
 			t.Fatalf("unsafe interface accepted: %s", input)
+		}
+	}
+}
+
+func TestManagedNetworkChecksTheOriginalDiskOfALiveTransientIslet(t *testing.T) {
+	const id = "islet-1"
+	path := filepath.Join(agentipc.IsletStorage, "test", id, "disk.qcow2")
+	def, err := (isletdomain.Domain{
+		ID: id, UID: 64001, GID: 64001, TAP: "at-env4", MAC: "52:54:00:10:20:30",
+		Disk: path, PrivateDisk: true, Transient: true, MemoryMiB: 1024, CPUs: 1, Screens: 1,
+	}).Definition("linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(raw string, inactive bool) error {
+		_, _, err := managedXMLIdentity([]byte(raw), id, "at-env4", "test", inactive)
+		return err
+	}
+	if err := check(def, true); err != nil {
+		t.Fatal(err)
+	}
+	source := "<source file='" + path + "'><seclabel model='dac' relabel='no'/></source>"
+	overlay := "<source file='" + path + ".TRANSIENT-" + agentipc.EnvironmentDomain(id) + "'/>"
+	live := strings.Replace(def, source, overlay+"<backingStore type='file'>"+source+"</backingStore>", 1)
+	if err := check(live, false); err != nil {
+		t.Fatal(err)
+	}
+	if check(live, true) == nil {
+		t.Fatal("temporary overlay accepted in the inactive definition")
+	}
+	for _, invalid := range []string{
+		strings.Replace(live, "<transient/>", "", 1),
+		strings.Replace(live, ".TRANSIENT-osixia-atoll-islet-1", ".TRANSIENT-osixia-atoll-islet-2", 1),
+		strings.ReplaceAll(live, "/test/", "/other/"),
+		strings.Replace(live, source, strings.Replace(source, path, path+".other", 1), 1),
+		strings.Replace(live, source, source+source, 1),
+		strings.Replace(live, source, "", 1),
+		strings.Replace(live, "relabel='no'", "relabel='yes'", 1),
+		strings.Replace(live, "at-env4", "at-env5", 1),
+	} {
+		if err := check(invalid, false); err == nil {
+			t.Errorf("unsafe live definition accepted: %s", invalid)
 		}
 	}
 }

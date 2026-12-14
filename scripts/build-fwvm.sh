@@ -11,9 +11,9 @@ cd "$(dirname "$0")/.."
 sysvm_begin bin/fwvm ./agent/cmd/osixia-atoll-fwvm-agent
 # ip routes each environment, nft filters and masks it (connection
 # tracking, redirection of its DNS, masking by the uplink); virtio-rng
-# gives the randomness of the host to its DNS; virtio-net and virtio-serial
-# are built into the kernel of Debian and Ubuntu.
+# gives the randomness of the host to its DNS. Debian ships virtio-net
+# as a module, needed for every link before the agent sets up the rules.
 sysvm_packages iproute2 nftables
 sysvm_tools /usr/sbin/ip /usr/sbin/nft
-sysvm_modules virtio-rng nft_ct nft_nat nft_chain_nat nft_masq
+sysvm_modules virtio_net virtio-rng nft_ct nft_nat nft_chain_nat nft_masq
 sysvm_finish "Firewall VM"

@@ -284,6 +284,18 @@ Sur le portable de développement, démarrage séparé sous KVM, un processeur, 
 
 Le gain cumulé des trois mesures séparées atteint 37 Mio. Seul le gain des VM en marche s’applique. Les tests de démarrage du pare-feu et du VPN ont appliqué leur configuration avec les archives compressées. Pour le Bluetooth et le réseau (256 Mio chacun), un relevé précoce, une demi-seconde après celui de l’agent, donne respectivement 325,5 et 365,7 Mio résidents. Ce banc ne mesure ni les contrôleurs confiés aux VM ni leur activité en charge.
 
+### Démarrage de la VM réseau sous Debian forky
+
+Avec le noyau Debian 7.3.8, le test `TestBootImage` de `netvm` sous KVM garde 256 Mio et utilise une carte Ethernet simulée. La mémoire s’épuise pendant le déballage de l’archive de démarrage quand les fichiers de firmware sont déjà décompressés. Leur compression individuelle par Zstandard permet au noyau de décompresser uniquement les fichiers demandés par les pilotes.
+
+| Espace occupé dans l’image | Avant | Après |
+|---|---:|---:|
+| Répertoire du firmware | 124 Mio | 38 Mio |
+| Arborescence complète déballée | 183 Mio | 97 Mio |
+| Archive de démarrage compressée | 50 Mio | 62 Mio |
+
+Les 139 fichiers recompressés sont identiques après décompression. Avec le module `cfg80211` chargé au démarrage, la carte simulée se connecte en 2,1 s. Ces tailles mesurent les fichiers, pas la mémoire résidente de QEMU.
+
 ### Interface
 
 Un écran, aucun îlot ouvert, seul le pare-feu en marche. La somme des PSS de `osixia-atoll-ui` et de ses descendants passe de 521 à 486 Mio, dont 352 puis 318 Mio pour les quatre processus de rendu WebKit. Les fenêtres avaient tourné 20 minutes avant la première mesure et 85 secondes après le rechargement. L’écart ne permet pas d’isoler le gain durable à usage identique.

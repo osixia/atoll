@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 # Energy pairing, with AES (aesni_intel); the crypto interface of the kernel
 # (af_alg, algif_*), which BlueZ asks for in a loop without it (essai du
 # 14 novembre 2026).
-wanted=(bluetooth hci_vhci rfcomm hidp uhid hid-generic vmw_vsock_virtio_transport cmac aesni_intel af_alg algif_hash algif_skcipher)
+wanted=(bluetooth hci_vhci rfcomm hidp uhid hid-generic evdev vmw_vsock_virtio_transport cmac aesni_intel af_alg algif_hash algif_skcipher)
 
 sysvm_begin bin/btvm ./agent/cmd/osixia-atoll-btvm-agent
 # bluetoothd is BlueZ; dbus-daemon the bus BlueZ, bluealsa and osixia-atoll-btvm-agent
