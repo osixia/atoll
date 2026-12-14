@@ -51,14 +51,24 @@ func probePortal(check settings.PortalCheck) bool {
 // connection found one, and tests it again in the background when the result
 // is old or of another connection. The caller holds h.mu.
 func (h *Host) checkPortal(conn *dbus.Conn) {
+	h.checkLimited(conn, false)
+}
+
+func (h *Host) checkLimited(conn *dbus.Conn, repeat bool) {
 	c := h.net.limited
+	if c == "" || !repeat && h.net.Portal.Detected {
+		return
+	}
+	if h.cards() != nil {
+		return
+	}
 	check := h.PortalCheck
 	if h.AgentPortal != nil {
 		if agent, ok := h.AgentPortal(); ok {
 			check = agent
 		}
 	}
-	if c == "" || h.net.Portal.Detected || check.URL == "" {
+	if check.URL == "" {
 		return
 	}
 	p := h.probe
@@ -66,7 +76,7 @@ func (h *Host) checkPortal(conn *dbus.Conn) {
 		if p.portal {
 			h.net.Portal = settings.Portal{Detected: true, Network: p.name}
 		}
-		if time.Since(p.at) < portalProbeFor {
+		if !repeat && time.Since(p.at) < portalProbeFor {
 			return
 		}
 	}
@@ -85,6 +95,16 @@ func (h *Host) checkPortal(conn *dbus.Conn) {
 		h.mu.Unlock()
 		h.refresh(conn, changed, readNM)
 	}()
+}
+
+// ProbeLimited repeats only the supplementary HTTP test at the agent's
+// request. No privileged process reads the response to this test.
+func (h *Host) ProbeLimited() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.conn != nil {
+		h.checkLimited(h.conn, true)
+	}
 }
 
 // retestPortal makes the next refresh test the limited connection again,

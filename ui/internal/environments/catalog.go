@@ -61,6 +61,28 @@ func Forget(id string) {
 // Refresh reads the states again after the catalog changed.
 func (m *Manager) Refresh(ctx context.Context) { m.refresh(ctx, false) }
 
+// ErrIsletReopened tells a background update to wait for the next close.
+var ErrIsletReopened = errors.New("islet reopened during the download")
+
+// BeginStoppedUpdate checks the actual state once opening is excluded.
+// Unlike a confirmed renewal, a background update must never stop an islet.
+func (m *Manager) BeginStoppedUpdate(ctx context.Context, id string) (func(), error) {
+	end, err := m.Begin(id, OperationUpdating, nil)
+	if err != nil {
+		return nil, err
+	}
+	state, err := m.Engine.State(ctx, id)
+	if err != nil {
+		end()
+		return nil, err
+	}
+	if state != StateOff {
+		end()
+		return nil, ErrIsletReopened
+	}
+	return end, nil
+}
+
 // StopThenChange is used only after confirmation of a destructive action.
 // Keep one operation lock through the clean shutdown and disk mutation. An
 // acknowledgement alone is never enough, and no force-stop fallback is used.

@@ -432,9 +432,9 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 		case agentv1.Action_ACTION_SET_RUNNING:
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			// An islet that runs is no longer in its state of base; seen
-			// here, never told otherwise by the interface. The tunnels
-			// follow the request as before.
+			// The agent records first use of managed islets itself.
+			// This list still tells which islets are busy and which
+			// tunnels to keep, and records first use for the others.
 			// started names them all, their network cut or not; running,
 			// those whose tunnels are kept, among them.
 			started := append(slices.Clone(r.Started), r.Running...)

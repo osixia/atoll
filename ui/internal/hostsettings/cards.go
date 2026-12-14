@@ -168,8 +168,3 @@ var cardsMethods = map[string]agentv1.EnterpriseMethod{
 	settings.MethodPEAP: agentv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP,
 	settings.MethodTTLS: agentv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS,
 }
-
-// Keeps tells whether the computer drives its cards, and its Bluetooth,
-// itself, no system VM holding them: the interface then applies what the
-// policy forbids of them, osixia-atoll-agent doing it otherwise.
-func (h *Host) Keeps() (cards, bluetooth bool) { return h.cards() == nil, h.radio() == nil }

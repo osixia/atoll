@@ -703,6 +703,23 @@ func main() {
 	}
 	// The captive portal VM, piloted here (ARCHITECTURE.md 9.4).
 	portal := &portalVM{sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget}
+	portal.detected = func() bool {
+		if netRules().PortalURL == "" {
+			return false
+		}
+		if m := vms.Network(); m != nil {
+			return m.PortalDetected()
+		}
+		return hostNetwork.PortalPossible()
+	}
+	portal.check = func(ctx context.Context) {
+		if m := vms.Network(); m != nil {
+			m.CheckConnectivity(ctx)
+		} else if hostNetwork.CheckConnectivity(ctx) && ctx.Err() == nil && vms.Network() == nil {
+			portal.probe.Add(1)
+			stateChanges.bump()
+		}
+	}
 	// The displays of the islets and of the portal, for the account: on our
 	// ISO, once it is bound.
 	var stopDisplays []func()
@@ -832,8 +849,23 @@ func main() {
 		},
 	}
 	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
+	required := &requiredRetries{changed: stateChanges.bump}
+	followNetwork := func(m *netvm.Manager) {
+		m.InternetRestored = islet.updates.internetRestored
+		m.NetworkChanged = func() {
+			service.NetworkChanged()
+			// A local catalog can be reachable without Internet.
+			if m.Medium() != "" && !m.PortalDetected() {
+				required.online()
+			}
+		}
+		m.Changed = func() {
+			portal.networkChanged()
+			stateChanges.bump()
+		}
+	}
 	if networkVM != nil {
-		networkVM.InternetRestored = islet.updates.internetRestored
+		followNetwork(networkVM)
 	}
 	// The images no islet stands on any more, left by a removal or an
 	// update interrupted.
@@ -885,6 +917,7 @@ func main() {
 		return managed.removeDomain(ctx, e, served.uid32())
 	}
 	call = withIslets(call, islet)
+	call = required.follow(call, person)
 	call = withCatalogs(call, catalogs, func() bool { return !applied().IsletChangesRefused() }, policies.Organization, servedGiven)
 	// The public name of the computer, which the network and the Bluetooth
 	// devices around see (ARCHITECTURE.md 8.4), from the start: that of the
@@ -904,10 +937,8 @@ func main() {
 			bt.Recheck()
 		}
 	}
+	vms.bluetoothMoved = hostBluetooth.Wake
 	vms.onBluetooth = func(bt *btvm.Manager) {
-		// The Bluetooth VM came, or went: the pairing agent of the
-		// computer withdraws, or serves again.
-		hostBluetooth.Wake()
 		if bt != nil {
 			bt.Refuse = bluetoothRefuse(deviceRuleStore, spaceOpen)
 			// And the devices of the person, their space open.
@@ -919,14 +950,15 @@ func main() {
 	}
 	// The network VM of the moment; a new one gets the name before it starts.
 	public.network = networkNames{vms}
-	vms.onNetwork = func(m *netvm.Manager) {
-		// The computer keeps its cards again, or no longer: its
-		// NetworkManager followed accordingly.
+	vms.networkMoved = func() {
 		hostNetwork.Wake()
+		portal.networkChanged()
+	}
+	vms.onNetwork = func(m *netvm.Manager) {
 		if m == nil {
 			return
 		}
-		m.InternetRestored = islet.updates.internetRestored
+		followNetwork(m)
 		if err := m.SetHostname(publicname.Hostname(public.name())); err != nil {
 			log.Printf("public name: network: %v", err)
 		}
@@ -981,10 +1013,14 @@ func main() {
 			return netRules(), true
 		}
 		hostNetwork.Listed = stateChanges.bump
-		hostNetwork.Changed = func(internetRestored bool) {
+		hostNetwork.Changed = func(restored bool) {
 			if vms.Network() == nil {
+				portal.networkChanged()
 				service.NetworkChanged()
-				if internetRestored {
+				if hostNetwork.Connected() {
+					required.online()
+				}
+				if restored {
 					islet.updates.internetRestored()
 				}
 				stateChanges.bump()
@@ -994,6 +1030,7 @@ func main() {
 	}
 	if checks.files.BlueZ() {
 		hostBluetooth.Enabled = func() bool { return vms.Bluetooth() == nil && holding.SessionOpen() }
+		hostBluetooth.Forbidden = func() bool { return spaceOpen() && !bluetoothAllowed() }
 		go hostBluetooth.Run(ctx)
 	}
 	// The isolation the configuration of the computer imposes: the
@@ -1288,11 +1325,13 @@ func main() {
 		}
 		stateChanges.bump()
 		hostNetwork.Wake()
+		hostBluetooth.Wake()
 		if err := service.PolicyChanged(ctx); err != nil {
 			log.Printf("network: the vault not applied at once: %v", err)
 		}
 	}
 	policyChanged := func() {
+		portal.networkChanged()
 		if modules != nil {
 			modules.apply()
 		}
@@ -1326,6 +1365,7 @@ func main() {
 			}
 		}
 		hostNetwork.Wake()
+		hostBluetooth.Wake()
 		if bt := vms.Bluetooth(); bt != nil {
 			bt.SetForbidden(!vms.bluetoothAllowed())
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -883,6 +884,14 @@ func (m *manager) uplink4(a map[string]dbus.Variant, read propertyReader) *netvm
 
 // run carries out a command of osixia-atoll-agent.
 func (m *manager) run(c *netvmv1.Command) netvmv1.Failure {
+	if c.GetCheckConnectivity() != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if m.conn.Object(nmName, nmPath).CallWithContext(ctx, nmName+".CheckConnectivity", 0).Err != nil {
+			return netvmv1.Failure_FAILURE_FAILED
+		}
+		return netvmv1.Failure_FAILURE_UNSPECIFIED
+	}
 	wifi := m.devices(deviceWiFi)
 	switch a := c.Action.(type) {
 	case *netvmv1.Command_Scan:

@@ -82,6 +82,8 @@ type stack struct {
 	controllers func() []string
 	failed      func(holders.Function) bool
 	onBluetooth func(*btvm.Manager)
+	// Wake the host watchers only after the new holders are visible.
+	networkMoved, bluetoothMoved func()
 
 	mu       sync.Mutex
 	tunnel   *running[*vpnvm.Manager]
@@ -112,17 +114,23 @@ func (s *stack) publish() {
 	if s.firewall != nil {
 		s.now.firewall.Store(s.firewall.vm)
 	}
-	s.now.network.Store(nil)
+	var network *netvm.Manager
 	if s.network != nil {
-		s.now.network.Store(s.network.vm.Manager)
+		network = s.network.vm.Manager
+	}
+	if s.now.network.Swap(network) != network && s.networkMoved != nil {
+		s.networkMoved()
 	}
 	s.now.usb.Store(nil)
 	if s.usb != nil {
 		s.now.usb.Store(s.usb.vm)
 	}
-	s.now.bt.Store(nil)
+	var bluetooth *btvm.Manager
 	if s.bt != nil {
-		s.now.bt.Store(s.bt.vm)
+		bluetooth = s.bt.vm
+	}
+	if s.now.bt.Swap(bluetooth) != bluetooth && s.bluetoothMoved != nil {
+		s.bluetoothMoved()
 	}
 }
 

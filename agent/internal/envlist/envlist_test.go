@@ -205,6 +205,96 @@ func TestInstanceKept(t *testing.T) {
 	}
 }
 
+func TestManagedRestoreProtectedUntilStartOrReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	if err := l.BindDomain(e.ID, e.Person, uuid, 1001); err != nil {
+		t.Fatal(err)
+	}
+	restore := func() {
+		t.Helper()
+		if err := l.BeginManagedRestore(e.ID, e.Person, uuid); err != nil {
+			t.Fatal(err)
+		}
+		if got := l.Entries()[0]; !got.Fresh || !got.Used() || got.InBaseState() {
+			t.Fatalf("import left disk replaceable or not resumable: %+v", got)
+		}
+	}
+	restore()
+	l, err = Open(path, nil)
+	if err != nil || !l.Entries()[0].Used() {
+		t.Fatalf("lost imported work across restart: %v", err)
+	}
+	restore()
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, false); err != nil || l.Entries()[0].Restored || !l.Entries()[0].Used() {
+		t.Fatalf("first start: %v", err)
+	}
+	if l.BeginManagedRestore(e.ID, e.Person, uuid) == nil {
+		t.Fatal("continued import after start")
+	}
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, true); err != nil {
+		t.Fatal(err)
+	}
+	restore()
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, true); err != nil || !l.Entries()[0].InBaseState() {
+		t.Fatalf("reset: %v", err)
+	}
+	restore()
+	if err := l.Renewed(e.ID, "2", false, "", "", false, 1); err != nil || !l.Entries()[0].InBaseState() {
+		t.Fatalf("renewal: %v", err)
+	}
+}
+
+func TestManagedFreshRequiresDomainAndDurableWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	if err := l.BindDomain(e.ID, e.Person, uuid, 1001); err != nil {
+		t.Fatal(err)
+	}
+	if l.SetManagedFresh(e.ID, "p2", uuid, false) == nil || l.SetManagedFresh(e.ID, e.Person, "other", false) == nil {
+		t.Fatal("wrong owner or domain accepted")
+	}
+	l.path = filepath.Join(path, "unwritable")
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, false); err == nil || !l.Entries()[0].Fresh {
+		t.Fatal("an unsuccessful write must still be retried on the next start")
+	}
+	l.path = path
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, false); err != nil {
+		t.Fatal(err)
+	}
+	l.path = filepath.Join(path, "unwritable")
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, false); err != nil {
+		t.Fatal("a later start wrote the same state again")
+	}
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, true); err == nil || !l.Entries()[0].Used() {
+		t.Fatal("reset not saved, disk marked fresh")
+	}
+	l.unsynced = true // a reset renamed but its directory sync failed
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, false); err == nil {
+		t.Fatal("allowed a start with an uncertain on-disk state")
+	}
+	l.path = path
+	if err := l.SetManagedFresh(e.ID, e.Person, uuid, false); err != nil || l.unsynced {
+		t.Fatal("first use not saved again")
+	}
+}
+
 // An islet of a publisher is in its state of base until it runs, again
 // once reset; one that starts afresh always; one unverified, or of a list
 // written before, never. Kept across a reopening.

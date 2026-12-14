@@ -244,11 +244,30 @@ func (s *State) Check() error { s.mu.Lock(); defer s.mu.Unlock(); return s.loadE
 
 // Prepare persists authorization without changing the installed version.
 func (s *State) Prepare(id string, p Prepared) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.prepare(id, p)
+}
+
+// PrepareAutomaticRenewal checks the exact offer and its deadline under
+// the same lock as the authorization. A different batch ready to download
+// never authorizes emptying this islet.
+func (s *State) PrepareAutomaticRenewal(id string, p Prepared, now time.Time, c policy.Computer) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	if !p.Renew || s.f.Seen[id].Version != p.Version || s.plan(now, c, s.f.Seen).Decision != Download {
+		return errors.New("La mise à jour automatique de cet îlot n’est pas prévue pour le moment.")
+	}
+	return s.prepare(id, p)
+}
+
+func (s *State) prepare(id string, p Prepared) error {
 	if id == "" || len(id) > 64 || !isletfile.ValidVersion(p.From) || !isletfile.ValidVersion(p.Version) || p.From == p.Version {
 		return ErrState
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.loadErr != nil {
 		return s.loadErr
 	}

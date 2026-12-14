@@ -11,7 +11,6 @@ import (
 
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
-	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
 	"github.com/osixia/atoll/ui/internal/environments"
@@ -59,8 +58,8 @@ type IsletUpdate struct {
 type IsletUpdates struct {
 	Plan    agentclient.IsletUpdatePlan `json:"plan"`
 	Updates []IsletUpdate               `json:"updates"`
-	// Used are the new versions of islets worked in: shown, never
-	// downloaded by the plan, taken only by a renewal (ARCHITECTURE.md 12.9).
+	// Used are the new versions of islets worked in, taken only by a
+	// renewal. Those imposed by the policy follow the common plan.
 	Used []IsletUpdate `json:"used"`
 	// Previous are the former versions kept by renewals, and their room.
 	Previous    []IsletPreviousShown `json:"previous"`
@@ -75,11 +74,12 @@ type IsletUpdates struct {
 
 // found is a new version, where it is.
 type found struct {
-	offer  agentclient.IsletUpdateOffer
-	src    catalogs.Source
-	c      catalog.Catalog
-	signed agentclient.SignedCatalog
-	item   catalog.Item
+	candidate agentclient.IsletUpdateCandidate
+	offer     agentclient.IsletUpdateOffer
+	src       catalogs.Source
+	c         catalog.Catalog
+	signed    agentclient.SignedCatalog
+	item      catalog.Item
 }
 
 type isletUpdater struct {
@@ -282,25 +282,21 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 		a.setIsletUpdateError()
 		return isletUpdatesRetry
 	}
-	var all, used []found
+	var all, used, planned []found
 	var incomplete bool
 	if len(candidates) > 0 {
 		var every []found
 		every, incomplete = a.findIsletUpdates(ctx, candidates, offline)
-		worked := map[string]bool{}
-		for _, k := range candidates {
-			worked[k.Environment] = k.Used
-		}
 		for _, f := range every {
-			if worked[f.offer.Environment] {
+			if f.candidate.Used {
 				used = append(used, f)
 			} else {
 				all = append(all, f)
 			}
 		}
-		planned := slices.Clone(all)
+		planned = slices.Clone(all)
 		for _, f := range used {
-			if imposed, _, _ := a.renewPolicy(f.offer.Environment); imposed {
+			if f.candidate.RenewImposed {
 				planned = append(planned, f)
 			}
 		}
@@ -334,48 +330,21 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 	if plan.Decision != "download" {
 		return next
 	}
-	for _, f := range all {
+	for _, f := range planned {
 		if !a.isletStopped(f.offer.Environment) {
 			// At its close: looked at again meanwhile.
 			next = isletUpdatesRetry
 			continue
 		}
 		if err := a.updateIslet(ctx, f); err != nil {
-			log.Printf("islet updates: %s: %v", f.offer.Environment, err)
-			a.setIsletUpdateError()
-			next = isletUpdatesRetry
-		}
-	}
-	// The renewals the policy imposes, at the closing of their islet, by
-	// the common plan (ARCHITECTURE.md 12.9, « Îlot utilisé »).
-	for _, f := range used {
-		imposed, backup, _ := a.renewPolicy(f.offer.Environment)
-		if !imposed {
-			continue
-		}
-		if !a.isletStopped(f.offer.Environment) {
-			next = isletUpdatesRetry
-			continue
-		}
-		if err := a.renewIslet(ctx, f, backup); err != nil {
-			log.Printf("islet updates: renewal of %s: %v", f.offer.Environment, err)
-			a.setIsletUpdateError()
+			if !errors.Is(err, environments.ErrIsletReopened) {
+				log.Printf("islet updates: %s: %v", f.offer.Environment, err)
+				a.setIsletUpdateError()
+			}
 			next = isletUpdatesRetry
 		}
 	}
 	return next
-}
-
-// renewPolicy is what the policy says of the renewal of the islet id:
-// imposed, the backup before, and whether that backup is imposed.
-func (a *App) renewPolicy(id string) (imposed, backup, backupImposed bool) {
-	for _, r := range a.Islets.List() {
-		if r.ID == id {
-			imposed, backup, backupImposed, _ = a.policy().RenewOf(policy.NamedIslet(r.ID, r.Instance, r.Publisher, r.PublisherIslet, true))
-			return imposed, backup, backupImposed
-		}
-	}
-	return false, true, false
 }
 
 // findIsletUpdates looks, for each candidate, for the version the tag it
@@ -432,7 +401,7 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			}
 			it := c.Items[i]
 			size := a.sizeWithParents(c, it)
-			best[k.Environment] = found{offer: agentclient.IsletUpdateOffer{Environment: k.Environment, Version: it.Version, Size: size}, src: src.Source, c: c,
+			best[k.Environment] = found{candidate: k, offer: agentclient.IsletUpdateOffer{Environment: k.Environment, Version: it.Version, Size: size}, src: src.Source, c: c,
 				signed: agentclient.SignedCatalog{Catalog: s.Raw, Signature: s.Signature}, item: it}
 		}
 	}
@@ -475,21 +444,27 @@ func (a *App) updateIslet(ctx context.Context, f found) error {
 		return err
 	}
 	defer file.Close()
-	end, err := a.Environments.Begin(f.offer.Environment, environments.OperationUpdating, nil)
+	end, err := a.Environments.BeginStoppedUpdate(ctx, f.offer.Environment)
 	if err != nil {
 		return err
 	}
 	defer end()
-	// Stopped since it was looked at: no opening can race the substitution.
-	if !a.isletStopped(f.offer.Environment) {
-		return errors.New("islet opened meanwhile")
-	}
+	renewal := agentclient.Renewal{Automatic: f.candidate.RenewImposed, Keep: f.candidate.RenewBackup}
 	authorize := func(ctx context.Context, id string, manifest, signature []byte, disk string) error {
 		call, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
+		if renewal.Automatic {
+			return a.Agent.RenewIslet(call, id, manifest, signature, disk, f.signed, renewal)
+		}
 		return a.Agent.UpdateIslet(call, id, manifest, signature, disk, f.signed)
 	}
-	if _, err := a.Islets.Update(ctx, f.offer.Environment, file, catalogs.Expect(f.c, f.item), authorize, report, &agentv1.SignedCatalog{Catalog: f.signed.Catalog, Signature: f.signed.Signature}); err != nil {
+	proof := &agentv1.SignedCatalog{Catalog: f.signed.Catalog, Signature: f.signed.Signature}
+	if renewal.Automatic {
+		_, err = a.Islets.Renew(ctx, f.offer.Environment, file, catalogs.Expect(f.c, f.item), authorize, report, renewal.Keep, proof)
+	} else {
+		_, err = a.Islets.Update(ctx, f.offer.Environment, file, catalogs.Expect(f.c, f.item), authorize, report, proof)
+	}
+	if err != nil {
 		return err
 	}
 	done()
@@ -517,10 +492,9 @@ func (a *App) showIsletUpdates(plan agentclient.IsletUpdatePlan, all, used []fou
 		var shown []IsletUpdate
 		for _, f := range founds {
 			u := IsletUpdate{ID: f.offer.Environment, Name: names[f.offer.Environment], Version: f.offer.Version, Size: f.offer.Size}
-			imposed, backup, backupImposed := a.renewPolicy(f.offer.Environment)
-			u.RenewImposed = imposed
-			if backupImposed {
-				u.BackupFixed = map[bool]string{true: "yes", false: "no"}[backup]
+			u.RenewImposed = f.candidate.RenewImposed
+			if f.candidate.RenewBackupImposed {
+				u.BackupFixed = map[bool]string{true: "yes", false: "no"}[f.candidate.RenewBackup]
 			}
 			shown = append(shown, u)
 		}
@@ -692,8 +666,8 @@ func (p *API) RenewIslet(id string, keep bool) error {
 	return err
 }
 
-// renewIslet closes the islet of f, downloads its new version and makes it
-// again over it, keep keeping its former version aside.
+// renewIslet may close the islet only on the person's explicit request.
+// An imposed renewal goes through updateIslet, which never closes it.
 func (a *App) renewIslet(ctx context.Context, f found, keep bool) error {
 	id := f.offer.Environment
 	ctx, release, err := a.holdImport(ctx)
@@ -718,7 +692,7 @@ func (a *App) renewIslet(ctx context.Context, f found, keep bool) error {
 		authorize := func(ctx context.Context, id string, manifest, signature []byte, disk string) error {
 			call, cancel := context.WithTimeout(ctx, 10*time.Minute)
 			defer cancel()
-			return a.Agent.RenewIslet(call, id, manifest, signature, disk, f.signed, keep)
+			return a.Agent.RenewIslet(call, id, manifest, signature, disk, f.signed, agentclient.Renewal{Keep: keep})
 		}
 		if _, err := a.Islets.Renew(ctx, id, file, catalogs.Expect(f.c, f.item), authorize, report, keep, &agentv1.SignedCatalog{Catalog: f.signed.Catalog, Signature: f.signed.Signature}); err != nil {
 			return err

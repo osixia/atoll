@@ -213,11 +213,13 @@ message Request {
   // imposes otherwise (ARCHITECTURE.md 8.5, 11.1).
   bool managed_virtualization = 127;
   bool managed_virtualization_chosen = 128;
-  // ACTION_UPDATE_ISLET on an islet worked in: its renewal, asked by the
-  // person (ARCHITECTURE.md 12.9, « Îlot utilisé »); islet_renew_keep keeps
+  // ACTION_UPDATE_ISLET on an islet worked in: its renewal, requested or
+  // imposed (ARCHITECTURE.md 12.9, « Îlot utilisé »); islet_renew_keep keeps
   // its former version aside. Refused without islet_renew on such an islet.
   bool islet_renew = 84;
   bool islet_renew_keep = 85;
+  // An automatic renewal must still be imposed and due at authorization.
+  bool islet_renew_automatic = 131;
   // ACTION_SET_LOCK_DELAY: the minutes the person chooses for the delay of
   // the lock lock_delay (policy.LockDelay: lidLock, idleLock, lockOff,
   // stayAwake), for a public place when lock_delay_public.
@@ -880,6 +882,11 @@ enum Action {
   // next one (Response.islet_update_plan.next_search_unix, ARCHITECTURE.md
   // 13.3, « Quand chercher »). Never reserved: it changes only when to look.
   ACTION_ISLET_UPDATES_SEARCHED = 177;
+  // Work on missing required islets started. Only the agent decides
+  // when a change of network warrants another attempt.
+  ACTION_REQUIRED_ISLETS_STARTED = 178;
+  // Check the current connection again while the portal page is open.
+  ACTION_PORTAL_CHECK = 179;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -888,13 +895,17 @@ message IsletUpdateCandidate {
   string publisher = 2;
   string publisher_islet = 3;
   string version = 4;
-  // Used: worked in, not in its state of base. Its new version is shown,
-  // never offered to the plan: it takes it only by a renewal
+  // Used: worked in, not in its state of base. Its new version joins
+  // the plan only for an imposed renewal
   // (ARCHITECTURE.md 12.9, « Îlot utilisé »).
   bool used = 5;
   // The tag it follows: that of the policy, otherwise the one the person
   // chose, latest without (ARCHITECTURE.md 12.9, « Étiquettes »).
   string tag = 6;
+  // Renewal policy for a used islet, as decided by the agent.
+  bool renew_imposed = 7;
+  bool renew_backup = 8;
+  bool renew_backup_imposed = 9;
 }
 
 // IsletPrevious is the former version a renewal kept of an islet: its disk
@@ -1572,6 +1583,10 @@ message Response {
   // 11.1.3), in every response: information for the administrator, which
   // no decision follows.
   FirmwareProtections firmware = 102;
+  // A new value asks the session to retry required islets still waiting.
+  uint64 required_islets_retry = 103;
+  // A new value requests the unprivileged test on a limited host connection.
+  uint64 portal_probe = 104;
 }
 
 // FirmwareProtections are the protections of the firmware and the processor

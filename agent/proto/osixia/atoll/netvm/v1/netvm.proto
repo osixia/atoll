@@ -269,6 +269,7 @@ message Command {
     Scan scan = 2;
     Connect connect = 3;
     Disconnect disconnect = 4;
+    CheckConnectivity check_connectivity = 5;
   }
 }
 
@@ -282,3 +283,6 @@ message Connect {
 
 // Disconnect leaves the Wi-Fi network in use.
 message Disconnect {}
+
+// Ask NetworkManager to repeat its configured captive portal test.
+message CheckConnectivity {}

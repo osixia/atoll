@@ -109,3 +109,45 @@ func TestWatchKeepsLockUntilConfirmedRelease(t *testing.T) {
 	ipc.response.StationLock = &agentv1.StationLock{Revision: 3}
 	check("")
 }
+
+func TestRequiredRetryOnlyOnAgentRequest(t *testing.T) {
+	c, ipc := clientFixture()
+	var last observed
+	calls := 0
+	c.OnRequiredRetry = func() { calls++ }
+	for _, step := range []struct {
+		instance, retry uint64
+		want            int
+	}{
+		{1, 0, 0}, {1, 1, 1}, {1, 0, 1}, {1, 1, 1}, {1, 2, 2}, {2, 0, 2}, {2, 1, 3},
+	} {
+		ipc.response.Instance = step.instance
+		ipc.response.Revision++
+		ipc.response.RequiredIsletsRetry = step.retry
+		ipc.response.Battery = &agentv1.BatteryGuard{Low: ipc.response.Revision%2 == 0}
+		if _, _, err := c.follow(t.Context(), &last); err != nil || calls != step.want {
+			t.Fatalf("step %+v: %d retries, %v", step, calls, err)
+		}
+	}
+}
+
+func TestPortalProbeOncePerRequest(t *testing.T) {
+	c, ipc := clientFixture()
+	var last observed
+	probes := 0
+	c.OnPortalProbe = func() {
+		c.PortalCheck() // outside the client lock
+		probes++
+	}
+	for _, seq := range []uint64{0, 1, 1, 0, 2, 1, 2} {
+		ipc.response.Instance = 1
+		ipc.response.Revision++
+		ipc.response.PortalProbe = seq
+		if _, _, err := c.follow(t.Context(), &last); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if probes != 2 {
+		t.Fatalf("%d probes for two requests", probes)
+	}
+}

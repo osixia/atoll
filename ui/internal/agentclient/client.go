@@ -244,6 +244,12 @@ type Client struct {
 	OnManagedIslets func()
 	// managedEvents is the count of those events the agent told last.
 	managedEvents uint64
+	// OnRequiredRetry runs outside the client lock, once per request
+	// from the agent to retry installing missing islets.
+	OnRequiredRetry func()
+	requiredRetry   uint64
+	OnPortalProbe   func()
+	portalProbe     uint64
 	// OnManagedMemoryKill runs under the client lock and must not call it.
 	OnManagedMemoryKill func(string)
 	managedMemoryKills  map[string]uint64
@@ -307,6 +313,12 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		return response, err
 	}
 	c.instance, c.revision = response.Instance, response.Revision
+	if wasInstance != response.Instance {
+		c.requiredRetry = 0
+		c.portalProbe = 0
+	}
+	c.requiredRetry = max(c.requiredRetry, response.RequiredIsletsRetry)
+	c.portalProbe = max(c.portalProbe, response.PortalProbe)
 	if next := response.GetIsletUpdatePlan().GetNextSearchUnix(); next > 0 && next != c.nextSearchUnix {
 		c.nextSearchUnix = next
 		if c.searchChanged != nil {
@@ -463,6 +475,8 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 // to the client: callers still get independent copies from the accessors.
 type observed struct {
 	instance, revision uint64
+	requiredRetry      uint64
+	portalProbe        uint64
 	state              State
 	tunnels            []settings.Tunnel
 	usb                *agentv1.UsbVm
@@ -484,7 +498,9 @@ func (c *Client) observe() observed {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return observed{
-		instance: c.instance, revision: c.revision, state: c.state, tunnels: c.tunnels,
+		requiredRetry: c.requiredRetry,
+		portalProbe:   c.portalProbe,
+		instance:      c.instance, revision: c.revision, state: c.state, tunnels: c.tunnels,
 		usb: c.usbVM, bluetooth: c.bluetoothVM, network: c.networkVM,
 		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, installation: c.installation,
 		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
@@ -526,6 +542,12 @@ func (c *Client) follow(ctx context.Context, previous *observed) (bool, bool, er
 	}
 	policyChanged := c.followPolicy(ctx)
 	next := c.observe()
+	if next.requiredRetry != 0 && (previous.instance != next.instance || previous.requiredRetry != next.requiredRetry) && c.OnRequiredRetry != nil {
+		c.OnRequiredRetry()
+	}
+	if next.portalProbe != 0 && (previous.instance != next.instance || previous.portalProbe != next.portalProbe) && c.OnPortalProbe != nil {
+		c.OnPortalProbe()
+	}
 	notify, devices := previous.changes(&next, policyChanged)
 	*previous = next
 	return notify, devices, err
@@ -596,8 +618,11 @@ func (c *Client) USBVM() *agentv1.UsbVm {
 	return proto.Clone(c.usbVM).(*agentv1.UsbVm)
 }
 
-// PortalCheck is the captive portal test the agent decided, and whether the
-// agent answers: then it alone decides, none meaning no test.
+// CheckPortal asks the agent to repeat the test where the cards are.
+func (c *Client) CheckPortal(ctx context.Context) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_PORTAL_CHECK})
+}
+
 // PortalRefused tells whether the agent keeps the page of a captive portal
 // from opening, by the policy.
 func (c *Client) PortalRefused() bool {
@@ -936,6 +961,11 @@ func (c *Client) SetRunning(ctx context.Context, running, started []string) erro
 	}
 	c.mu.Unlock()
 	return err
+}
+
+// RequiredIsletsStarted sets the start of the attempt for the agent.
+func (c *Client) RequiredIsletsStarted(ctx context.Context) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REQUIRED_ISLETS_STARTED})
 }
 
 // AddIslet asks the agent to trust one islet more (ARCHITECTURE.md 12.10):

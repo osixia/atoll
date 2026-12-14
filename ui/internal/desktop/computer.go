@@ -78,7 +78,6 @@ func due[T any](a *App, s *policy.Setting[T], key string) (T, bool) {
 // so already: at its first reading and at each of its changes.
 func (a *App) applyPolicy() {
 	p := a.policy()
-	a.applyRadiosPolicy()
 	// The speakers an islet may no longer use go quiet at once, and an
 	// islet goes back to one screen.
 	if a.Sound != nil {

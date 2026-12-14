@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -137,6 +139,63 @@ func TestManagedIsletLifecycleUsesTheStationLock(t *testing.T) {
 		if _, err := managedLifecycle(ctx, action, agentv1.StationLock_PHASE_OFF, virsh); err != nil {
 			t.Fatalf("%s refused at the end of the lock: %v", action, err)
 		}
+	}
+}
+
+// A fast start and shutdown can fit between two interface observations.
+// The disk must already be protected when the command reaches libvirt,
+// even across a restart and without a single SET_RUNNING.
+func TestManagedStartRecordsUseBeforeLibvirt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	owners, err := envlist.Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := owners.Add(envlist.Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &managedIslet{owner: e.Person, uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
+	if err := owners.BindDomain(e.ID, d.owner, d.uuid, 1001); err != nil {
+		t.Fatal(err)
+	}
+	lost := errors.New("lost reply")
+	virsh := func(_ context.Context, command string) ([]byte, error) {
+		reopened, err := envlist.Open(path, nil)
+		if err != nil || command != "start" || !reopened.Entries()[0].Used() {
+			t.Fatalf("disk unprotected at %s: %v", command, err)
+		}
+		return nil, lost
+	}
+	if _, err := d.start(t.Context(), owners, e.ID, virsh); !errors.Is(err, lost) || !owners.Entries()[0].Used() {
+		t.Fatalf("uncertain start: %v", err)
+	}
+	if err := owners.SetManagedFresh(e.ID, d.owner, d.uuid, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := owners.Opened([]string{e.ID}); err != nil || !owners.Entries()[0].Fresh {
+		t.Fatal("a delayed running notification undid the reset")
+	}
+	if _, err := d.start(t.Context(), owners, e.ID, virsh); !errors.Is(err, lost) {
+		t.Fatal(err)
+	}
+	if err := owners.Reset(e.ID); err != nil || !owners.Entries()[0].Used() {
+		t.Fatal("a delayed reset acknowledgement undid the next start")
+	}
+	if err := owners.SetManagedFresh(e.ID, d.owner, d.uuid, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".before"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.start(t.Context(), owners, e.ID, func(context.Context, string) ([]byte, error) {
+		t.Fatal("started without a durable first use")
+		return nil, nil
+	}); err == nil {
+		t.Fatal("first use write failure ignored")
 	}
 }
 

@@ -67,8 +67,8 @@ type State struct {
 	// Uplink is what the tunnels depend on: it changes when the computer
 	// joins another network, gets another address or gets out after a
 	// portal.
-	Uplink   string
-	internet bool
+	Uplink       string
+	connectivity uint32
 }
 
 // Watcher follows NetworkManager. Enforce gives the rules of the policy,
@@ -82,6 +82,7 @@ type Watcher struct {
 	Listed func()
 
 	mu       sync.Mutex
+	conn     *dbus.Conn
 	state    State
 	refusals []Refusal
 	wake     chan struct{}
@@ -132,6 +133,36 @@ func (w *Watcher) Diagnosis() string {
 	return w.state.Diagnosis
 }
 
+// PortalPossible also covers a limited connection: the unprivileged
+// supplementary test can find a sign-in page there.
+func (w *Watcher) PortalPossible() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.conn != nil && (w.state.connectivity == connectivityPortal || w.state.connectivity == connectivityLimited)
+}
+
+// Connected includes a local network with no Internet test.
+func (w *Watcher) Connected() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.state.Uplink != "" && w.state.connectivity != connectivityPortal
+}
+
+// CheckConnectivity asks the same NetworkManager the watcher follows.
+// Only a limited connection needs the unprivileged supplementary test.
+func (w *Watcher) CheckConnectivity(ctx context.Context) bool {
+	w.mu.Lock()
+	conn := w.conn
+	w.mu.Unlock()
+	if conn == nil {
+		return false
+	}
+	var result uint32
+	err := conn.Object(nmName, nmPath).CallWithContext(ctx, nmName+".CheckConnectivity", dbus.FlagNoAutoStart).Store(&result)
+	w.Wake()
+	return err == nil && result == connectivityLimited
+}
+
 // Run follows NetworkManager until ctx ends, again after a loss of the bus
 // or of NetworkManager; without it, the state stays empty.
 func (w *Watcher) Run(ctx context.Context) {
@@ -177,6 +208,14 @@ func (w *Watcher) watch(ctx context.Context) error {
 	}
 	signals := make(chan *dbus.Signal, 32)
 	conn.Signal(signals)
+	w.mu.Lock()
+	w.conn = conn
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.conn = nil
+		w.mu.Unlock()
+	}()
 	w.read(ctx, conn)
 	for {
 		select {
@@ -216,7 +255,7 @@ func drain(signals chan *dbus.Signal) bool {
 func (w *Watcher) set(s State) {
 	w.mu.Lock()
 	changed := s != w.state
-	restored := s.internet && !w.state.internet
+	restored := s.connectivity == connectivityFull && w.state.connectivity != connectivityFull
 	w.state = s
 	w.mu.Unlock()
 	if changed && w.Changed != nil {
@@ -453,7 +492,7 @@ func state(ctx context.Context, conn *dbus.Conn, nm map[string]dbus.Variant) Sta
 	if err != nil {
 		return State{Diagnosis: "Cet ordinateur n’est connecté à aucun réseau."}
 	}
-	s := State{internet: connectivity == connectivityFull}
+	s := State{connectivity: connectivity}
 	// By the card it goes out by: another kind (a modem, a bridge) is
 	// neither, the islets kept from one way closed in doubt.
 	if devices := value[[]dbus.ObjectPath](active, "Devices"); len(devices) > 0 {

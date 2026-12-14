@@ -48,16 +48,11 @@ const (
 	requiredMissing  = "missing"
 )
 
-// requiredRetry bounds how often a network change tries again an islet
-// that waits: the network changes often, the catalogs are read each time.
-const requiredRetry = time.Minute
-
 type requiredIslets struct {
 	mu      sync.Mutex
 	list    []RequiredIslet
 	running bool
 	again   bool
-	last    time.Time
 	shown   int
 }
 
@@ -82,7 +77,7 @@ func (a *App) installRequired() {
 		r.mu.Unlock()
 		return
 	}
-	r.running, r.last = true, time.Now()
+	r.running = true
 	r.mu.Unlock()
 	go func() {
 		for {
@@ -99,15 +94,20 @@ func (a *App) installRequired() {
 	}()
 }
 
-// retryRequired tries again, after a change of the network, the islets that
-// wait for it, at most once a minute.
+// retryRequired follows the agent's request only if an islet still waits.
 func (a *App) retryRequired() {
 	r := &a.required
 	r.mu.Lock()
 	waiting := slices.ContainsFunc(r.list, func(i RequiredIslet) bool { return i.State == requiredWaiting })
-	due := time.Since(r.last) >= requiredRetry
+	// The network may come back before an old download reports its
+	// failure. Recompute what is missing once the attempt is over.
+	if r.running && len(r.list) != 0 {
+		r.again = true
+		r.mu.Unlock()
+		return
+	}
 	r.mu.Unlock()
-	if waiting && due {
+	if waiting {
 		a.installRequired()
 	}
 }
@@ -154,6 +154,14 @@ func (a *App) installRequiredOnce(parent context.Context) {
 		missing = append(missing, RequiredIslet{Key: n.Key, Name: name, State: requiredWaiting, image: n.Image, tag: p.TagOf(n), initialImage: rule.InitialImage, as: as})
 	}
 	a.setRequired(missing)
+	if len(missing) > 0 && a.Agent != nil {
+		call, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := a.Agent.RequiredIsletsStarted(call)
+		cancel()
+		if err != nil {
+			log.Printf("islets: start of required installations not reported: %v", err)
+		}
+	}
 	for i := range missing {
 		missing[i] = a.installOne(ctx, missing[i])
 		a.setRequired(missing)
@@ -230,7 +238,11 @@ type requiredFound struct {
 // that no key trusted signed is ignored.
 func (a *App) requiredIn(ctx context.Context, sources []namedSource, publisher, name, tag string) (found []requiredFound, unread bool) {
 	for _, src := range sources {
-		c, err := a.Catalogs.Read(ctx, src.Source)
+		signed, err := a.Catalogs.ReadSigned(ctx, src.Source)
+		if signed.Fallback {
+			unread = true
+		}
+		c := signed.Catalog
 		if err != nil {
 			if !src.Key.Computer() {
 				unread = true

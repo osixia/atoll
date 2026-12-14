@@ -340,6 +340,26 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_ASK {
 		t.Fatalf("notice not applied: %v", r)
 	}
+	if len(r.IsletUpdateCandidates) != 1 || !r.IsletUpdateCandidates[0].RenewImposed || !r.IsletUpdateCandidates[0].RenewBackup || r.IsletUpdateCandidates[0].RenewBackupImposed {
+		t.Fatalf("renewal not communicated: %v", r.IsletUpdateCandidates)
+	}
+	if err := s.updates.state.Verified(strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	manifest := []byte(strings.Replace(string(testManifest), `"version":"1"`, `"version":"2"`, 1))
+	automatic := &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id,
+		IsletRenew: true, IsletRenewAutomatic: true, IsletRenewKeep: true, IsletCatalogs: offer.IsletCatalogs,
+		IsletManifest: manifest, IsletSignature: isletfile.Sign(manifest, private)}
+	refused := func(reason string) {
+		t.Helper()
+		if r := call(ctx, automatic); r.Error == "" {
+			t.Fatalf("automatic renewal authorized during %s", reason)
+		}
+		if _, ok := s.updates.state.Prepared(id); ok {
+			t.Fatalf("authorization persisted during %s", reason)
+		}
+	}
+	refused("notice")
 	r = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DEFER_ISLET_UPDATES})
 	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_DEFERRED {
 		t.Fatalf("deferral: %v", r)
@@ -348,6 +368,7 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_DEFERRED {
 		t.Fatalf("new search lost deferral: %v", r)
 	}
+	refused("deferral")
 	r = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW})
 	if r.Error != "" || r.IsletUpdatePlan.GetDecision() != agentv1.IsletUpdatePlan_DECISION_DOWNLOAD {
 		t.Fatalf("explicit download: %v", r)
@@ -355,6 +376,28 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 	imposed = false
 	if r := call(ctx, offer); r.Error == "" {
 		t.Fatal("removed renewal policy still authorizes automatic offer")
+	}
+	refused("withdrawn policy")
+	imposed = true
+	automatic.IsletRenewKeep = false
+	refused("changed backup")
+	automatic.IsletRenewKeep = true
+	s.updates.setRunning([]string{id})
+	refused("reopening")
+	s.updates.setRunning(nil)
+	// A plan for a different version cannot authorize this renewal.
+	if _, err := s.updates.state.Plan(now, policy.Computer{}, []isletupdate.Offer{{Environment: id, Version: "3"}}); err != nil {
+		t.Fatal(err)
+	}
+	refused("different version in plan")
+	if r := call(ctx, offer); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if r := call(ctx, automatic); r.Error != "" {
+		t.Fatalf("valid automatic renewal refused: %v", r)
+	}
+	if p, ok := s.updates.state.Prepared(id); !ok || !p.Renew || !p.Keep || p.Version != "2" {
+		t.Fatalf("automatic renewal: %+v", p)
 	}
 }
 

@@ -1562,6 +1562,7 @@ type Command struct {
 	//	*Command_Scan
 	//	*Command_Connect
 	//	*Command_Disconnect
+	//	*Command_CheckConnectivity
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1638,6 +1639,15 @@ func (x *Command) GetDisconnect() *Disconnect {
 	return nil
 }
 
+func (x *Command) GetCheckConnectivity() *CheckConnectivity {
+	if x != nil {
+		if x, ok := x.Action.(*Command_CheckConnectivity); ok {
+			return x.CheckConnectivity
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -1654,11 +1664,17 @@ type Command_Disconnect struct {
 	Disconnect *Disconnect `protobuf:"bytes,4,opt,name=disconnect,proto3,oneof"`
 }
 
+type Command_CheckConnectivity struct {
+	CheckConnectivity *CheckConnectivity `protobuf:"bytes,5,opt,name=check_connectivity,json=checkConnectivity,proto3,oneof"`
+}
+
 func (*Command_Scan) isCommand_Action() {}
 
 func (*Command_Connect) isCommand_Action() {}
 
 func (*Command_Disconnect) isCommand_Action() {}
+
+func (*Command_CheckConnectivity) isCommand_Action() {}
 
 // Scan searches for the networks in range.
 type Scan struct {
@@ -1779,6 +1795,43 @@ func (*Disconnect) Descriptor() ([]byte, []int) {
 	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{18}
 }
 
+// Ask NetworkManager to repeat its configured captive portal test.
+type CheckConnectivity struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckConnectivity) Reset() {
+	*x = CheckConnectivity{}
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckConnectivity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckConnectivity) ProtoMessage() {}
+
+func (x *CheckConnectivity) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckConnectivity.ProtoReflect.Descriptor instead.
+func (*CheckConnectivity) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{19}
+}
+
 var File_osixia_atoll_netvm_v1_netvm_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
@@ -1883,14 +1936,15 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\x06method\x18\x01 \x01(\x0e2'.osixia.atoll.netvm.v1.EnterpriseMethodR\x06method\x12\x1a\n" +
 	"\bidentity\x18\x02 \x01(\tR\bidentity\x12\x1a\n" +
 	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x16\n" +
-	"\x06domain\x18\x04 \x01(\tR\x06domain\"\xd7\x01\n" +
+	"\x06domain\x18\x04 \x01(\tR\x06domain\"\xb2\x02\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x121\n" +
 	"\x04scan\x18\x02 \x01(\v2\x1b.osixia.atoll.netvm.v1.ScanH\x00R\x04scan\x12:\n" +
 	"\aconnect\x18\x03 \x01(\v2\x1e.osixia.atoll.netvm.v1.ConnectH\x00R\aconnect\x12C\n" +
 	"\n" +
 	"disconnect\x18\x04 \x01(\v2!.osixia.atoll.netvm.v1.DisconnectH\x00R\n" +
-	"disconnectB\b\n" +
+	"disconnect\x12Y\n" +
+	"\x12check_connectivity\x18\x05 \x01(\v2(.osixia.atoll.netvm.v1.CheckConnectivityH\x00R\x11checkConnectivityB\b\n" +
 	"\x06action\"\x06\n" +
 	"\x04Scan\")\n" +
 	"\aConnect\x12\x1e\n" +
@@ -1898,7 +1952,8 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"connection\x18\x01 \x01(\tR\n" +
 	"connection\"\f\n" +
 	"\n" +
-	"Disconnect*\x81\x01\n" +
+	"Disconnect\"\x13\n" +
+	"\x11CheckConnectivity*\x81\x01\n" +
 	"\bSecurity\x12\x18\n" +
 	"\x14SECURITY_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSECURITY_OPEN\x10\x01\x12\x15\n" +
@@ -1941,32 +1996,33 @@ func file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_netvm_v1_netvm_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_osixia_atoll_netvm_v1_netvm_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_osixia_atoll_netvm_v1_netvm_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_osixia_atoll_netvm_v1_netvm_proto_goTypes = []any{
-	(Security)(0),         // 0: osixia.atoll.netvm.v1.Security
-	(ActiveState)(0),      // 1: osixia.atoll.netvm.v1.ActiveState
-	(Connectivity)(0),     // 2: osixia.atoll.netvm.v1.Connectivity
-	(Failure)(0),          // 3: osixia.atoll.netvm.v1.Failure
-	(EnterpriseMethod)(0), // 4: osixia.atoll.netvm.v1.EnterpriseMethod
-	(*VmMessage)(nil),     // 5: osixia.atoll.netvm.v1.VmMessage
-	(*Hello)(nil),         // 6: osixia.atoll.netvm.v1.Hello
-	(*Status)(nil),        // 7: osixia.atoll.netvm.v1.Status
-	(*Wifi)(nil),          // 8: osixia.atoll.netvm.v1.Wifi
-	(*Network)(nil),       // 9: osixia.atoll.netvm.v1.Network
-	(*Ethernet)(nil),      // 10: osixia.atoll.netvm.v1.Ethernet
-	(*Active)(nil),        // 11: osixia.atoll.netvm.v1.Active
-	(*Uplink)(nil),        // 12: osixia.atoll.netvm.v1.Uplink
-	(*Result)(nil),        // 13: osixia.atoll.netvm.v1.Result
-	(*HostMessage)(nil),   // 14: osixia.atoll.netvm.v1.HostMessage
-	(*Config)(nil),        // 15: osixia.atoll.netvm.v1.Config
-	(*Wired)(nil),         // 16: osixia.atoll.netvm.v1.Wired
-	(*Static)(nil),        // 17: osixia.atoll.netvm.v1.Static
-	(*Connection)(nil),    // 18: osixia.atoll.netvm.v1.Connection
-	(*Enterprise)(nil),    // 19: osixia.atoll.netvm.v1.Enterprise
-	(*Command)(nil),       // 20: osixia.atoll.netvm.v1.Command
-	(*Scan)(nil),          // 21: osixia.atoll.netvm.v1.Scan
-	(*Connect)(nil),       // 22: osixia.atoll.netvm.v1.Connect
-	(*Disconnect)(nil),    // 23: osixia.atoll.netvm.v1.Disconnect
+	(Security)(0),             // 0: osixia.atoll.netvm.v1.Security
+	(ActiveState)(0),          // 1: osixia.atoll.netvm.v1.ActiveState
+	(Connectivity)(0),         // 2: osixia.atoll.netvm.v1.Connectivity
+	(Failure)(0),              // 3: osixia.atoll.netvm.v1.Failure
+	(EnterpriseMethod)(0),     // 4: osixia.atoll.netvm.v1.EnterpriseMethod
+	(*VmMessage)(nil),         // 5: osixia.atoll.netvm.v1.VmMessage
+	(*Hello)(nil),             // 6: osixia.atoll.netvm.v1.Hello
+	(*Status)(nil),            // 7: osixia.atoll.netvm.v1.Status
+	(*Wifi)(nil),              // 8: osixia.atoll.netvm.v1.Wifi
+	(*Network)(nil),           // 9: osixia.atoll.netvm.v1.Network
+	(*Ethernet)(nil),          // 10: osixia.atoll.netvm.v1.Ethernet
+	(*Active)(nil),            // 11: osixia.atoll.netvm.v1.Active
+	(*Uplink)(nil),            // 12: osixia.atoll.netvm.v1.Uplink
+	(*Result)(nil),            // 13: osixia.atoll.netvm.v1.Result
+	(*HostMessage)(nil),       // 14: osixia.atoll.netvm.v1.HostMessage
+	(*Config)(nil),            // 15: osixia.atoll.netvm.v1.Config
+	(*Wired)(nil),             // 16: osixia.atoll.netvm.v1.Wired
+	(*Static)(nil),            // 17: osixia.atoll.netvm.v1.Static
+	(*Connection)(nil),        // 18: osixia.atoll.netvm.v1.Connection
+	(*Enterprise)(nil),        // 19: osixia.atoll.netvm.v1.Enterprise
+	(*Command)(nil),           // 20: osixia.atoll.netvm.v1.Command
+	(*Scan)(nil),              // 21: osixia.atoll.netvm.v1.Scan
+	(*Connect)(nil),           // 22: osixia.atoll.netvm.v1.Connect
+	(*Disconnect)(nil),        // 23: osixia.atoll.netvm.v1.Disconnect
+	(*CheckConnectivity)(nil), // 24: osixia.atoll.netvm.v1.CheckConnectivity
 }
 var file_osixia_atoll_netvm_v1_netvm_proto_depIdxs = []int32{
 	6,  // 0: osixia.atoll.netvm.v1.VmMessage.hello:type_name -> osixia.atoll.netvm.v1.Hello
@@ -1994,11 +2050,12 @@ var file_osixia_atoll_netvm_v1_netvm_proto_depIdxs = []int32{
 	21, // 22: osixia.atoll.netvm.v1.Command.scan:type_name -> osixia.atoll.netvm.v1.Scan
 	22, // 23: osixia.atoll.netvm.v1.Command.connect:type_name -> osixia.atoll.netvm.v1.Connect
 	23, // 24: osixia.atoll.netvm.v1.Command.disconnect:type_name -> osixia.atoll.netvm.v1.Disconnect
-	25, // [25:25] is the sub-list for method output_type
-	25, // [25:25] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	24, // 25: osixia.atoll.netvm.v1.Command.check_connectivity:type_name -> osixia.atoll.netvm.v1.CheckConnectivity
+	26, // [26:26] is the sub-list for method output_type
+	26, // [26:26] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_netvm_v1_netvm_proto_init() }
@@ -2019,6 +2076,7 @@ func file_osixia_atoll_netvm_v1_netvm_proto_init() {
 		(*Command_Scan)(nil),
 		(*Command_Connect)(nil),
 		(*Command_Disconnect)(nil),
+		(*Command_CheckConnectivity)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2026,7 +2084,7 @@ func file_osixia_atoll_netvm_v1_netvm_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_netvm_v1_netvm_proto_rawDesc), len(file_osixia_atoll_netvm_v1_netvm_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

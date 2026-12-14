@@ -117,6 +117,22 @@ func (m *Manager) forbidden(n *netvmv1.Network) bool {
 	return n.Weak && m.rules().ForbidWeak
 }
 
+// PortalDetected only trusts a status from the current configuration.
+func (m *Manager) PortalDetected() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.port != nil && m.config != nil && m.status != nil && m.status.Generation == m.config.Generation &&
+		m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_PORTAL
+}
+
+// CheckConnectivity repeats NetworkManager's test in the VM. Its
+// regular, validated status reports the result.
+func (m *Manager) CheckConnectivity(ctx context.Context) {
+	_, _ = m.Run(ctx, func(c *netvmv1.Command) {
+		c.Action = &netvmv1.Command_CheckConnectivity{CheckConnectivity: &netvmv1.CheckConnectivity{}}
+	})
+}
+
 // Scan searches for the networks in range.
 func (m *Manager) Scan(ctx context.Context) error {
 	if m.rules().ForbidWiFi {

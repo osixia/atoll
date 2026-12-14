@@ -620,6 +620,8 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 	}
 	host.PortalCheck = portal
 	a.Agent = &agentclient.Client{}
+	a.Agent.OnRequiredRetry = a.retryRequired
+	a.Agent.OnPortalProbe = host.ProbeLimited
 	// On our ISO, the copy of the screens at the computer is kept by
 	// osixia-atoll-agent (ARCHITECTURE.md 2.1).
 	display.SetComputerCopy(agentDisplays{a})
@@ -740,14 +742,12 @@ func (a *App) networkChanged(lockChanged bool) {
 	a.emit("network:changed", lockChanged)
 	a.publishAll()
 	a.askDevice()
-	a.retryRequired()
 }
 
 // setPortalOpen opens the page of the captive portal in its VM, on the
 // screen of the view, or closes it (ARCHITECTURE.md 9.4). The page opens
 // only on a portal NetworkManager detected; the interface hides so that it
-// shows, and NetworkManager tests the connectivity again every few seconds
-// while it is open (watchPortal).
+// shows. The agent follows connectivity while the page is open.
 func (a *App) setPortalOpen(open bool) error {
 	if !open {
 		a.Portal.Close()
@@ -772,25 +772,8 @@ func (a *App) setPortalOpen(open bool) error {
 	if visible {
 		a.hide()
 	}
-	go a.watchPortal()
 	a.publishAll()
 	return nil
-}
-
-// watchPortal asks NetworkManager to test the connectivity again while the
-// page of the captive portal is open: the portal goes away once the sign-in
-// is done, and NetworkChanged closes the page.
-func (a *App) watchPortal() {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	for range ticker.C {
-		if !a.Portal.IsOpen() {
-			return
-		}
-		if err := a.Settings.CheckPortal(); err != nil {
-			log.Printf("portal: %v", err)
-		}
-	}
 }
 
 // layout gives each environment its host screens (ARCHITECTURE.md 10.2), its

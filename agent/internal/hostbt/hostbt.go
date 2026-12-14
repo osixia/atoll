@@ -1,8 +1,8 @@
-// Package hostbt makes osixia-atoll-agent the pairing agent of BlueZ on the
-// computer while the computer keeps its Bluetooth (ARCHITECTURE.md 10.4,
-// 11.6.5), during an Osixia Atoll session only: it accepts only a pairing
-// the person started from Osixia Atoll, for that device, which the rules
-// do not refuse, and rejects any other. Out of the session it withdraws,
+// Package hostbt enforces the Bluetooth policy and makes osixia-atoll-agent
+// the pairing agent of BlueZ while the computer keeps its Bluetooth
+// (ARCHITECTURE.md 10.4, 11.6.5), during an Osixia Atoll session only.
+// It accepts only a pairing the person started from Osixia Atoll, for that
+// device, which the rules do not refuse. Out of the session it withdraws,
 // and BlueZ goes back to the agent it had before, that of the other desktop
 // of the Linux.
 package hostbt
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"log"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,12 +20,15 @@ import (
 )
 
 const (
-	bluezName    = "org.bluez"
-	bluezDevice  = "org.bluez.Device1"
-	agentPath    = dbus.ObjectPath("/net/osixia/atoll/HostBluetoothAgent")
-	agentIface   = "org.bluez.Agent1"
-	agentManager = "org.bluez.AgentManager1"
-	rejected     = "org.bluez.Error.Rejected"
+	bluezName     = "org.bluez"
+	bluezDevice   = "org.bluez.Device1"
+	adapter       = "org.bluez.Adapter1"
+	properties    = "org.freedesktop.DBus.Properties"
+	objectManager = "org.freedesktop.DBus.ObjectManager"
+	agentPath     = dbus.ObjectPath("/net/osixia/atoll/HostBluetoothAgent")
+	agentIface    = "org.bluez.Agent1"
+	agentManager  = "org.bluez.AgentManager1"
+	rejected      = "org.bluez.Error.Rejected"
 	// DisplayYesNo keeps the codes of keyboards, which a device would skip
 	// with NoInputNoOutput; speakers and mice pair without one either way.
 	capability = "DisplayYesNo"
@@ -41,6 +45,7 @@ var (
 	errAddress  = errors.New("Adresse de périphérique invalide.")
 	needsCode   = "Ce périphérique demande un code de jumelage, qu’Osixia Atoll ne sait pas encore afficher."
 	addressForm = regexp.MustCompile(`^[0-9A-F]{2}(:[0-9A-F]{2}){5}$`)
+	adapterPath = regexp.MustCompile(`^/org/bluez/hci[0-9]{1,5}$`)
 )
 
 // Agent is the pairing agent. Enabled tells whether it serves now (the
@@ -48,7 +53,10 @@ var (
 // whether the rules refuse a device by its address and icon.
 type Agent struct {
 	Enabled func() bool
-	Refuse  func(address, icon string) bool
+	// Forbidden keeps all adapters off while Enabled. A lifted ban never
+	// turns a radio back on for the person.
+	Forbidden func() bool
+	Refuse    func(address, icon string) bool
 
 	mu         sync.Mutex
 	conn       *dbus.Conn
@@ -72,8 +80,7 @@ func (a *Agent) init() {
 	})
 }
 
-// Wake asks to look again whether the agent serves: the session, the
-// holder of the Bluetooth changed.
+// Wake follows a change of session, policy or holder of the Bluetooth.
 func (a *Agent) Wake() {
 	a.init()
 	select {
@@ -118,34 +125,114 @@ func (a *Agent) serve(ctx context.Context) error {
 	if err := conn.Export(handler{a}, agentPath, agentIface); err != nil {
 		return err
 	}
-	if err := conn.AddMatchSignalContext(ctx, dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, bluezName)); err != nil {
-		return err
-	}
 	signals := make(chan *dbus.Signal, 8)
 	conn.Signal(signals)
+	for _, match := range [][]dbus.MatchOption{
+		{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, bluezName)},
+		{dbus.WithMatchSender(bluezName), dbus.WithMatchInterface(objectManager), dbus.WithMatchMember("InterfacesAdded")},
+		{dbus.WithMatchSender(bluezName), dbus.WithMatchInterface(properties), dbus.WithMatchMember("PropertiesChanged"), dbus.WithMatchArg(0, adapter)},
+	} {
+		if err := conn.AddMatchSignalContext(ctx, match...); err != nil {
+			return err
+		}
+	}
 	a.mu.Lock()
 	a.conn = conn
 	a.mu.Unlock()
-	a.reconcile(ctx, conn)
+	var retry <-chan time.Time
+	a.Wake()
 	for {
 		select {
 		case <-ctx.Done():
 			a.withdraw(conn)
 			return nil
 		case <-a.wake:
+		case <-retry:
 		case s, ok := <-signals:
 			if !ok {
 				return errors.New("system bus closed")
 			}
-			// BlueZ restarted or gone: what it knew of the agent is lost.
-			if len(s.Body) == 3 {
+			if s.Name == "org.freedesktop.DBus.NameOwnerChanged" && s.Sender == "org.freedesktop.DBus" && len(s.Body) == 3 && s.Body[0] == bluezName {
+				// BlueZ restarted or gone: previous pairings are over.
 				a.mu.Lock()
 				a.registered = false
+				clear(a.pairing)
 				a.mu.Unlock()
+			} else if !powerChanged(s) {
+				continue
+			}
+		}
+		retry = nil
+		if a.pairingPermission() == errRefused {
+			a.mu.Lock()
+			clear(a.pairing)
+			a.mu.Unlock()
+			if err := a.powerOff(ctx, conn); err != nil {
+				log.Printf("Bluetooth of the computer: could not turn off: %v", err)
+				retry = time.After(5 * time.Second)
 			}
 		}
 		a.reconcile(ctx, conn)
 	}
+}
+
+// Only an adapter arriving or turning on needs another reading. A signal
+// never supplies the target of an operation on the system bus.
+func powerChanged(s *dbus.Signal) bool {
+	switch {
+	case s.Name == objectManager+".InterfacesAdded" && len(s.Body) == 2:
+		interfaces, _ := s.Body[1].(map[string]map[string]dbus.Variant)
+		_, found := interfaces[adapter]
+		return found
+	case s.Name == properties+".PropertiesChanged" && len(s.Body) == 3 && s.Body[0] == adapter:
+		changed, _ := s.Body[1].(map[string]dbus.Variant)
+		invalid, _ := s.Body[2].([]string)
+		return changed["Powered"].Value() == true || slices.Contains(invalid, "Powered")
+	}
+	return false
+}
+
+// Outside the session, leave the adapters alone. While the policy
+// forbids Bluetooth, refuse pairings even before BlueZ turns it off.
+func (a *Agent) pairingPermission() error {
+	if a.Enabled == nil || !a.Enabled() {
+		return errNotNow
+	}
+	if a.Forbidden != nil && a.Forbidden() {
+		return errRefused
+	}
+	return nil
+}
+
+// powerOff shares the pairing agent's connection. Recheck the session
+// and policy after reading BlueZ, and before each write.
+func (a *Agent) powerOff(ctx context.Context, conn *dbus.Conn) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var all map[dbus.ObjectPath]map[string]map[string]dbus.Variant
+	if err := conn.Object(bluezName, "/").CallWithContext(ctx, objectManager+".GetManagedObjects", dbus.FlagNoAutoStart).Store(&all); err != nil {
+		var e dbus.Error
+		if errors.As(err, &e) && (e.Name == "org.freedesktop.DBus.Error.NameHasNoOwner" || e.Name == "org.freedesktop.DBus.Error.ServiceUnknown") {
+			return nil // NameOwnerChanged will tell when BlueZ starts.
+		}
+		return err
+	}
+	if len(all) > maxObjects {
+		return errUnknown
+	}
+	var result error
+	for path, ifaces := range all {
+		if ifaces[adapter]["Powered"].Value() != true || !adapterPath.MatchString(string(path)) {
+			continue
+		}
+		if a.pairingPermission() != errRefused {
+			break
+		}
+		if err := conn.Object(bluezName, path).CallWithContext(ctx, properties+".Set", dbus.FlagNoAutoStart, adapter, "Powered", dbus.MakeVariant(false)).Err; err != nil {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
 }
 
 // reconcile registers the agent, by default too, while it serves, and
@@ -202,6 +289,9 @@ func (a *Agent) Start(ctx context.Context, address string) error {
 	if !addressForm.MatchString(address) {
 		return errAddress
 	}
+	if err := a.pairingPermission(); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	conn, registered := a.conn, a.registered
 	a.mu.Unlock()
@@ -212,11 +302,17 @@ func (a *Agent) Start(ctx context.Context, address string) error {
 	if err != nil {
 		return err
 	}
+	if err := a.pairingPermission(); err != nil {
+		return err
+	}
 	if a.Refuse != nil && a.Refuse(address, icon) {
 		return errRefused
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if conn != a.conn || !a.registered {
+		return errNotNow
+	}
 	for p, w := range a.pairing {
 		if time.Now().After(w.until) {
 			delete(a.pairing, p)
@@ -256,7 +352,7 @@ func (a *Agent) End(ctx context.Context, address string) string {
 // find gives the path and icon of the device address that BlueZ knows.
 func find(ctx context.Context, conn *dbus.Conn, address string) (dbus.ObjectPath, string, error) {
 	var objects map[dbus.ObjectPath]map[string]map[string]dbus.Variant
-	if err := conn.Object(bluezName, "/").CallWithContext(ctx, "org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objects); err != nil {
+	if err := conn.Object(bluezName, "/").CallWithContext(ctx, objectManager+".GetManagedObjects", 0).Store(&objects); err != nil {
 		return "", "", errNotNow
 	}
 	if len(objects) > maxObjects {
@@ -276,6 +372,9 @@ func find(ctx context.Context, conn *dbus.Conn, address string) (dbus.ObjectPath
 }
 
 func (a *Agent) isPairing(device dbus.ObjectPath) bool {
+	if a.pairingPermission() != nil {
+		return false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w, ok := a.pairing[device]

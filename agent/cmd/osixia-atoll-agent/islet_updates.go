@@ -141,8 +141,10 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 		case e.Used():
 			// Only a renewal imposed by the policy joins the automatic plan.
 			// A manual renewal remains a separate explicit request.
-			candidates = append(candidates, &agentv1.IsletUpdateCandidate{Environment: e.ID, Publisher: e.Publisher, PublisherIslet: e.PublisherIslet, Version: e.Version, Used: true, Tag: followedTag(p, e)})
-			if imposed, _, _, _ := p.RenewOf(policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, true)); imposed {
+			imposed, backup, fixed, _ := p.RenewOf(policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, true))
+			candidates = append(candidates, &agentv1.IsletUpdateCandidate{Environment: e.ID, Publisher: e.Publisher, PublisherIslet: e.PublisherIslet, Version: e.Version, Used: true, Tag: followedTag(p, e),
+				RenewImposed: imposed, RenewBackup: backup, RenewBackupImposed: fixed})
+			if imposed {
 				entries[e.ID] = e
 			}
 		}
@@ -231,6 +233,9 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if u.isRunning(entry.ID) {
 		return errIsletRunning
 	}
+	if r.IsletRenewAutomatic && (!r.IsletRenew || !entry.Used()) {
+		return errIsletOffer
+	}
 	// An islet worked in takes a new version only by its renewal, which
 	// empties it (ARCHITECTURE.md 12.9, « Îlot utilisé »).
 	if !entry.InBaseState() && !r.IsletRenew {
@@ -306,14 +311,25 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if m.From != nil {
 		base = m.From.SHA256
 	}
-	renew := r.IsletRenew && !current.InBaseState()
-	keep := r.IsletRenewKeep
-	// The backup before, when the policy imposes it, whatever was asked.
-	if _, backup, imposed, _ := s.policyNow().RenewOf(policy.NamedIslet(current.ID, current.Instance, current.Publisher, current.PublisherIslet, true)); imposed {
-		keep = backup
+	prepared := isletupdate.Prepared{From: entry.Version, Version: m.Version, Ephemeral: m.Wishes.Ephemeral, Image: m.Disk.SHA256, Parent: base,
+		Renew: r.IsletRenew && current.Used()}
+	if prepared.Renew {
+		imposed, backup, fixed, _ := s.policyNow().RenewOf(policy.NamedIslet(current.ID, current.Instance, current.Publisher, current.PublisherIslet, true))
+		if r.IsletRenewAutomatic {
+			// A policy change during the download must not turn an imposed
+			// renewal into a manual one or change which record is kept.
+			if !imposed || r.IsletRenewKeep != backup {
+				return errIsletOffer
+			}
+			prepared.Keep = backup
+			return u.state.PrepareAutomaticRenewal(entry.ID, prepared, u.clock(), s.computerNow())
+		}
+		prepared.Keep = r.IsletRenewKeep
+		if fixed {
+			prepared.Keep = backup
+		}
 	}
-	return u.state.Prepare(entry.ID, isletupdate.Prepared{From: entry.Version, Version: m.Version, Ephemeral: m.Wishes.Ephemeral, Image: m.Disk.SHA256, Parent: base,
-		Renew: renew, Keep: renew && keep})
+	return u.state.Prepare(entry.ID, prepared)
 }
 
 func (s *islets) computerNow() policy.Computer {

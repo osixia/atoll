@@ -18,15 +18,15 @@ import (
 // maxCandidates bounds what the interface takes from a response.
 const maxCandidates = 64
 
-// IsletUpdateCandidate is an islet osixia-atoll-agent takes in its state of base.
+// IsletUpdateCandidate is an islet whose catalog the agent asks us to read.
 type IsletUpdateCandidate struct {
 	Environment, Publisher, PublisherIslet, Version string
 	// Tag is the tag it follows, as osixia-atoll-agent decides it
 	// (ARCHITECTURE.md 12.9, « Étiquettes »).
 	Tag string
-	// Used: worked in; its new version is shown, never offered: it takes it
-	// only by a renewal (ARCHITECTURE.md 12.9, « Îlot utilisé »).
-	Used bool
+	// Only an imposed renewal of a used islet enters the common plan.
+	Used                                          bool
+	RenewImposed, RenewBackup, RenewBackupImposed bool
 }
 
 // IsletUpdateOffer is a newer version found in a catalog, and what is to
@@ -135,7 +135,8 @@ func (c *Client) OfferIsletUpdates(ctx context.Context, offers []IsletUpdateOffe
 		if !catalog.TagPattern.MatchString(tag) {
 			tag = catalog.Latest
 		}
-		candidates = append(candidates, IsletUpdateCandidate{Environment: k.Environment, Publisher: k.Publisher, PublisherIslet: k.PublisherIslet, Version: k.Version, Tag: tag, Used: k.Used})
+		candidates = append(candidates, IsletUpdateCandidate{Environment: k.Environment, Publisher: k.Publisher, PublisherIslet: k.PublisherIslet, Version: k.Version, Tag: tag, Used: k.Used,
+			RenewImposed: k.RenewImposed, RenewBackup: k.RenewBackup, RenewBackupImposed: k.RenewBackupImposed})
 	}
 	p, err := plan(r)
 	return candidates, p, err
@@ -149,11 +150,16 @@ func (c *Client) UpdateIslet(ctx context.Context, id string, manifest, signature
 		IsletCatalogs: signedCatalogs([]SignedCatalog{signed})})
 }
 
-// RenewIslet is UpdateIslet for an islet worked in: its renewal, keep
-// keeping its former version aside (ARCHITECTURE.md 12.9, « Îlot utilisé »).
-func (c *Client) RenewIslet(ctx context.Context, id string, manifest, signature []byte, disk string, signed SignedCatalog, keep bool) error {
+// Renewal distinguishes an explicit request from a renewal due under
+// the policy, which the agent must authorize against the current plan.
+type Renewal struct {
+	Keep, Automatic bool
+}
+
+// RenewIslet is UpdateIslet for an islet worked in.
+func (c *Client) RenewIslet(ctx context.Context, id string, manifest, signature []byte, disk string, signed SignedCatalog, renewal Renewal) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id, IsletManifest: manifest, IsletSignature: signature, IsletDiskPath: disk,
-		IsletCatalogs: signedCatalogs([]SignedCatalog{signed}), IsletRenew: true, IsletRenewKeep: keep})
+		IsletCatalogs: signedCatalogs([]SignedCatalog{signed}), IsletRenew: true, IsletRenewKeep: renewal.Keep, IsletRenewAutomatic: renewal.Automatic})
 }
 
 // IsletPrevious is the former version a renewal kept of an islet.

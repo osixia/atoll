@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestPortalPolicyRevokesOpenPage(t *testing.T) {
@@ -84,5 +87,43 @@ func TestPortalOpening(t *testing.T) {
 	}
 	if _, err := portalOpening("1", [][2]string{{"start_url", "a\nb"}}); err == nil {
 		t.Fatal("a line break in a value accepted")
+	}
+}
+
+func TestPortalClosesDuringCheck(t *testing.T) {
+	// No real VM or network. Even a blocked check must be canceled
+	// when the network reports that the page is no longer needed.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "virsh"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var detected atomic.Bool
+	detected.Store(true)
+	checking, done := make(chan struct{}), make(chan struct{})
+	p := &portalVM{open: true, detected: detected.Load, refused: func() bool { return false }, check: func(ctx context.Context) {
+		close(checking)
+		<-ctx.Done()
+		close(done)
+	}}
+	p.startWatch()
+	p.checkNow()
+	select {
+	case <-checking:
+	case <-time.After(time.Second):
+		t.Fatal("no check")
+	}
+	detected.Store(false)
+	p.networkChanged()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("check was not canceled")
+	}
+	if p.isOpen() || p.watch.Load() != nil {
+		t.Fatal("page still open")
+	}
+	if err := p.openPage(t.Context(), "http://example.org/"); !errors.Is(err, errNoPortal) {
+		t.Fatalf("opened after login: %v", err)
 	}
 }

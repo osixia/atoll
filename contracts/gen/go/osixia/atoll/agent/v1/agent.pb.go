@@ -548,6 +548,11 @@ const (
 	// next one (Response.islet_update_plan.next_search_unix, ARCHITECTURE.md
 	// 13.3, « Quand chercher »). Never reserved: it changes only when to look.
 	Action_ACTION_ISLET_UPDATES_SEARCHED Action = 177
+	// Work on missing required islets started. Only the agent decides
+	// when a change of network warrants another attempt.
+	Action_ACTION_REQUIRED_ISLETS_STARTED Action = 178
+	// Check the current connection again while the portal page is open.
+	Action_ACTION_PORTAL_CHECK Action = 179
 )
 
 // Enum value maps for Action.
@@ -718,6 +723,8 @@ var (
 		175: "ACTION_CATALOG_TOKEN",
 		176: "ACTION_SET_CATALOG_TOKEN",
 		177: "ACTION_ISLET_UPDATES_SEARCHED",
+		178: "ACTION_REQUIRED_ISLETS_STARTED",
+		179: "ACTION_PORTAL_CHECK",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -885,6 +892,8 @@ var (
 		"ACTION_CATALOG_TOKEN":                175,
 		"ACTION_SET_CATALOG_TOKEN":            176,
 		"ACTION_ISLET_UPDATES_SEARCHED":       177,
+		"ACTION_REQUIRED_ISLETS_STARTED":      178,
+		"ACTION_PORTAL_CHECK":                 179,
 	}
 )
 
@@ -2402,11 +2411,13 @@ type Request struct {
 	// imposes otherwise (ARCHITECTURE.md 8.5, 11.1).
 	ManagedVirtualization       bool `protobuf:"varint,127,opt,name=managed_virtualization,json=managedVirtualization,proto3" json:"managed_virtualization,omitempty"`
 	ManagedVirtualizationChosen bool `protobuf:"varint,128,opt,name=managed_virtualization_chosen,json=managedVirtualizationChosen,proto3" json:"managed_virtualization_chosen,omitempty"`
-	// ACTION_UPDATE_ISLET on an islet worked in: its renewal, asked by the
-	// person (ARCHITECTURE.md 12.9, « Îlot utilisé »); islet_renew_keep keeps
+	// ACTION_UPDATE_ISLET on an islet worked in: its renewal, requested or
+	// imposed (ARCHITECTURE.md 12.9, « Îlot utilisé »); islet_renew_keep keeps
 	// its former version aside. Refused without islet_renew on such an islet.
 	IsletRenew     bool `protobuf:"varint,84,opt,name=islet_renew,json=isletRenew,proto3" json:"islet_renew,omitempty"`
 	IsletRenewKeep bool `protobuf:"varint,85,opt,name=islet_renew_keep,json=isletRenewKeep,proto3" json:"islet_renew_keep,omitempty"`
+	// An automatic renewal must still be imposed and due at authorization.
+	IsletRenewAutomatic bool `protobuf:"varint,131,opt,name=islet_renew_automatic,json=isletRenewAutomatic,proto3" json:"islet_renew_automatic,omitempty"`
 	// ACTION_SET_LOCK_DELAY: the minutes the person chooses for the delay of
 	// the lock lock_delay (policy.LockDelay: lidLock, idleLock, lockOff,
 	// stayAwake), for a public place when lock_delay_public.
@@ -3015,6 +3026,13 @@ func (x *Request) GetIsletRenew() bool {
 func (x *Request) GetIsletRenewKeep() bool {
 	if x != nil {
 		return x.IsletRenewKeep
+	}
+	return false
+}
+
+func (x *Request) GetIsletRenewAutomatic() bool {
+	if x != nil {
+		return x.IsletRenewAutomatic
 	}
 	return false
 }
@@ -3698,15 +3716,19 @@ type IsletUpdateCandidate struct {
 	Publisher      string                 `protobuf:"bytes,2,opt,name=publisher,proto3" json:"publisher,omitempty"`
 	PublisherIslet string                 `protobuf:"bytes,3,opt,name=publisher_islet,json=publisherIslet,proto3" json:"publisher_islet,omitempty"`
 	Version        string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
-	// Used: worked in, not in its state of base. Its new version is shown,
-	// never offered to the plan: it takes it only by a renewal
+	// Used: worked in, not in its state of base. Its new version joins
+	// the plan only for an imposed renewal
 	// (ARCHITECTURE.md 12.9, « Îlot utilisé »).
 	Used bool `protobuf:"varint,5,opt,name=used,proto3" json:"used,omitempty"`
 	// The tag it follows: that of the policy, otherwise the one the person
 	// chose, latest without (ARCHITECTURE.md 12.9, « Étiquettes »).
-	Tag           string `protobuf:"bytes,6,opt,name=tag,proto3" json:"tag,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Tag string `protobuf:"bytes,6,opt,name=tag,proto3" json:"tag,omitempty"`
+	// Renewal policy for a used islet, as decided by the agent.
+	RenewImposed       bool `protobuf:"varint,7,opt,name=renew_imposed,json=renewImposed,proto3" json:"renew_imposed,omitempty"`
+	RenewBackup        bool `protobuf:"varint,8,opt,name=renew_backup,json=renewBackup,proto3" json:"renew_backup,omitempty"`
+	RenewBackupImposed bool `protobuf:"varint,9,opt,name=renew_backup_imposed,json=renewBackupImposed,proto3" json:"renew_backup_imposed,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *IsletUpdateCandidate) Reset() {
@@ -3779,6 +3801,27 @@ func (x *IsletUpdateCandidate) GetTag() string {
 		return x.Tag
 	}
 	return ""
+}
+
+func (x *IsletUpdateCandidate) GetRenewImposed() bool {
+	if x != nil {
+		return x.RenewImposed
+	}
+	return false
+}
+
+func (x *IsletUpdateCandidate) GetRenewBackup() bool {
+	if x != nil {
+		return x.RenewBackup
+	}
+	return false
+}
+
+func (x *IsletUpdateCandidate) GetRenewBackupImposed() bool {
+	if x != nil {
+		return x.RenewBackupImposed
+	}
+	return false
 }
 
 // IsletPrevious is the former version a renewal kept of an islet: its disk
@@ -6048,7 +6091,11 @@ type Response struct {
 	// firmware and the processor of this computer give (ARCHITECTURE.md
 	// 11.1.3), in every response: information for the administrator, which
 	// no decision follows.
-	Firmware      *FirmwareProtections `protobuf:"bytes,102,opt,name=firmware,proto3" json:"firmware,omitempty"`
+	Firmware *FirmwareProtections `protobuf:"bytes,102,opt,name=firmware,proto3" json:"firmware,omitempty"`
+	// A new value asks the session to retry required islets still waiting.
+	RequiredIsletsRetry uint64 `protobuf:"varint,103,opt,name=required_islets_retry,json=requiredIsletsRetry,proto3" json:"required_islets_retry,omitempty"`
+	// A new value requests the unprivileged test on a limited host connection.
+	PortalProbe   uint64 `protobuf:"varint,104,opt,name=portal_probe,json=portalProbe,proto3" json:"portal_probe,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6788,6 +6835,20 @@ func (x *Response) GetFirmware() *FirmwareProtections {
 		return x.Firmware
 	}
 	return nil
+}
+
+func (x *Response) GetRequiredIsletsRetry() uint64 {
+	if x != nil {
+		return x.RequiredIsletsRetry
+	}
+	return 0
+}
+
+func (x *Response) GetPortalProbe() uint64 {
+	if x != nil {
+		return x.PortalProbe
+	}
+	return 0
 }
 
 // FirmwareProtections are the protections of the firmware and the processor
@@ -10160,7 +10221,7 @@ var File_osixia_atoll_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xae!\n" +
+	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xe3!\n" +
 	"\aRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x125\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1d.osixia.atoll.agent.v1.ActionR\x06action\x12,\n" +
@@ -10249,7 +10310,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x1dmanaged_virtualization_chosen\x18\x80\x01 \x01(\bR\x1bmanagedVirtualizationChosen\x12\x1f\n" +
 	"\vislet_renew\x18T \x01(\bR\n" +
 	"isletRenew\x12(\n" +
-	"\x10islet_renew_keep\x18U \x01(\bR\x0eisletRenewKeep\x12,\n" +
+	"\x10islet_renew_keep\x18U \x01(\bR\x0eisletRenewKeep\x123\n" +
+	"\x15islet_renew_automatic\x18\x83\x01 \x01(\bR\x13isletRenewAutomatic\x12,\n" +
 	"\x12lock_delay_minutes\x18S \x01(\rR\x10lockDelayMinutes\x12\x1d\n" +
 	"\n" +
 	"lock_delay\x18x \x01(\tR\tlockDelay\x12*\n" +
@@ -10310,14 +10372,17 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"leftHanded\x12\x14\n" +
 	"\x05speed\x18\x02 \x01(\x01R\x05speed\x12\"\n" +
 	"\facceleration\x18\x03 \x01(\bR\facceleration\x12%\n" +
-	"\x0enatural_scroll\x18\x04 \x01(\bR\rnaturalScroll\"\xbf\x01\n" +
+	"\x0enatural_scroll\x18\x04 \x01(\bR\rnaturalScroll\"\xb9\x02\n" +
 	"\x14IsletUpdateCandidate\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x1c\n" +
 	"\tpublisher\x18\x02 \x01(\tR\tpublisher\x12'\n" +
 	"\x0fpublisher_islet\x18\x03 \x01(\tR\x0epublisherIslet\x12\x18\n" +
 	"\aversion\x18\x04 \x01(\tR\aversion\x12\x12\n" +
 	"\x04used\x18\x05 \x01(\bR\x04used\x12\x10\n" +
-	"\x03tag\x18\x06 \x01(\tR\x03tag\"\x96\x01\n" +
+	"\x03tag\x18\x06 \x01(\tR\x03tag\x12#\n" +
+	"\rrenew_imposed\x18\a \x01(\bR\frenewImposed\x12!\n" +
+	"\frenew_backup\x18\b \x01(\bR\vrenewBackup\x120\n" +
+	"\x14renew_backup_imposed\x18\t \x01(\bR\x12renewBackupImposed\"\x96\x01\n" +
 	"\rIsletPrevious\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
@@ -10522,7 +10587,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xf9+\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xd0,\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -10636,7 +10701,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\bdisplays\x18b \x01(\fR\bdisplays\x12#\n" +
 	"\rcatalog_token\x18d \x01(\tR\fcatalogToken\x12)\n" +
 	"\x10provisional_lock\x18e \x01(\bR\x0fprovisionalLock\x12F\n" +
-	"\bfirmware\x18f \x01(\v2*.osixia.atoll.agent.v1.FirmwareProtectionsR\bfirmware\x1aB\n" +
+	"\bfirmware\x18f \x01(\v2*.osixia.atoll.agent.v1.FirmwareProtectionsR\bfirmware\x122\n" +
+	"\x15required_islets_retry\x18g \x01(\x04R\x13requiredIsletsRetry\x12!\n" +
+	"\fportal_probe\x18h \x01(\x04R\vportalProbe\x1aB\n" +
 	"\x14EnvironmentTapsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1am\n" +
@@ -10992,7 +11059,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xf8'\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\xb7(\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -11159,7 +11226,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x14ACTION_READ_DISPLAYS\x10\xae\x01\x12\x19\n" +
 	"\x14ACTION_CATALOG_TOKEN\x10\xaf\x01\x12\x1d\n" +
 	"\x18ACTION_SET_CATALOG_TOKEN\x10\xb0\x01\x12\"\n" +
-	"\x1dACTION_ISLET_UPDATES_SEARCHED\x10\xb1\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
+	"\x1dACTION_ISLET_UPDATES_SEARCHED\x10\xb1\x01\x12#\n" +
+	"\x1eACTION_REQUIRED_ISLETS_STARTED\x10\xb2\x01\x12\x18\n" +
+	"\x13ACTION_PORTAL_CHECK\x10\xb3\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +

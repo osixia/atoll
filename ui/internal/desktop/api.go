@@ -162,7 +162,12 @@ func (p *API) SetPortalOpen(open bool) error {
 
 // CheckPortal tests the connectivity again, after a sign-in on the page of
 // the captive portal.
-func (p *API) CheckPortal() error { return p.network(p.app.Settings.CheckPortal()) }
+func (p *API) CheckPortal() error {
+	if p.app.Agent != nil {
+		return p.app.Agent.CheckPortal(p.app.ctx)
+	}
+	return p.network(p.app.Settings.CheckPortal())
+}
 
 func (p *API) AttachDevice(id, environment string) error {
 	return p.network(p.app.Settings.AttachDevice(id, environment))

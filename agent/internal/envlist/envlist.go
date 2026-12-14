@@ -55,7 +55,7 @@ var (
 //
 // Version and Ephemeral, of a verified islet only, are those of the manifest
 // osixia-atoll-agent verified; Fresh tells that it never ran since it was added or
-// reset (Opened, Reset). Together they tell whether it is in its state of
+// reset (SetManagedFresh, Opened, Reset). Together they tell whether it is in its state of
 // base (InBaseState): nothing of the person in it, so that it may take the
 // new version of its publisher (ARCHITECTURE.md 12.9). A list written before
 // them has none: its islets are taken as used.
@@ -73,6 +73,9 @@ type Entry struct {
 	Tag       string `json:"tag,omitempty"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
 	Fresh     bool   `json:"fresh,omitempty"`
+	// A portable import can resume until the first start, but the disk
+	// may already contain the person's work.
+	Restored bool `json:"restored,omitempty"`
 	// System is that of its manifest verified here, linux or windows
 	// (ARCHITECTURE.md 12.7): what its VM was defined for.
 	System       string `json:"system,omitempty"`
@@ -169,13 +172,13 @@ func (l *List) BindDomain(id, owner, uuid string, uid int) error {
 // one that starts afresh at each opening, or one that never ran since it was
 // added or reset.
 func (e Entry) InBaseState() bool {
-	return e.Islet && e.Publisher != "" && e.Version != "" && (e.Ephemeral || e.Fresh)
+	return e.Islet && e.Publisher != "" && e.Version != "" && (e.Ephemeral || e.Fresh && !e.Restored)
 }
 
 // Used tells an islet of a publisher worked in: its new versions only by a
 // renewal (ARCHITECTURE.md 12.9, « Îlot utilisé »).
 func (e Entry) Used() bool {
-	return e.Islet && e.Publisher != "" && e.Version != "" && !e.Ephemeral && !e.Fresh
+	return e.Islet && e.Publisher != "" && e.Version != "" && !e.Ephemeral && (!e.Fresh || e.Restored)
 }
 
 // Identity names an islet by its publisher: both empty, or both given; and
@@ -235,6 +238,9 @@ type List struct {
 	path    string
 	mu      sync.Mutex
 	entries []Entry
+	// A rename followed by a failed directory sync can leave a reset on
+	// disk but rolled back in memory. Persist again before the next start.
+	unsynced bool
 }
 
 type file struct {
@@ -454,16 +460,16 @@ func (l *List) Add(identity Identity) (Entry, error) {
 	return e, nil
 }
 
-// Opened takes the islets among running as having run: no longer in their
-// state of base, unless they start afresh at each opening. Written only
-// when something changed.
+// Opened records the islets the session saw running. For a managed domain
+// the agent records this itself: a late report, or a state still unknown
+// to the interface, must not undo a reset.
 func (l *List) Opened(running []string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	before := slices.Clone(l.entries)
 	changed := false
 	for i, e := range l.entries {
-		if e.Fresh && slices.Contains(running, e.ID) {
+		if e.DomainUUID == "" && e.Fresh && slices.Contains(running, e.ID) {
 			l.entries[i].Fresh, changed = false, true
 		}
 	}
@@ -477,8 +483,9 @@ func (l *List) Opened(running []string) error {
 	return nil
 }
 
-// Reset takes an islet added as never run again, once its reset is
-// authorized: what it held goes with the reset.
+// Reset acknowledges the reset of an islet of the session. A managed
+// domain's reset has already been recorded under its operation lock. A
+// delayed acknowledgement cannot put a disk used since back at its base.
 func (l *List) Reset(id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -486,12 +493,46 @@ func (l *List) Reset(id string) error {
 	if i < 0 || !l.entries[i].Islet {
 		return errors.New("unknown islet")
 	}
-	if l.entries[i].Fresh {
+	if l.entries[i].DomainUUID != "" {
 		return nil
 	}
-	l.entries[i].Fresh = true
+	return l.setFresh(i, true, false)
+}
+
+// SetManagedFresh records first use (before starting) or a successful
+// reset. The caller serializes both with disk replacement. Check the
+// binding under the list lock too: identifiers are reused after removal.
+func (l *List) SetManagedFresh(id, owner, uuid string, fresh bool) error {
+	return l.setManagedFresh(id, owner, uuid, fresh, false)
+}
+
+// BeginManagedRestore protects the disk before the first write, including
+// an interrupted import. Only a disk never started can take that import.
+func (l *List) BeginManagedRestore(id, owner, uuid string) error {
+	return l.setManagedFresh(id, owner, uuid, true, true)
+}
+
+func (l *List) setManagedFresh(id, owner, uuid string, fresh, restored bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Person != owner || uuid == "" || l.entries[i].DomainUUID != uuid {
+		return errors.New("managed domain identity changed")
+	}
+	if restored && !l.entries[i].Fresh {
+		return errors.New("only a new islet takes a restored disk")
+	}
+	return l.setFresh(i, fresh, restored)
+}
+
+func (l *List) setFresh(i int, fresh, restored bool) error {
+	before := l.entries[i]
+	if before.Fresh == fresh && before.Restored == restored && !l.unsynced {
+		return nil
+	}
+	l.entries[i].Fresh, l.entries[i].Restored = fresh, restored
 	if err := l.save(); err != nil {
-		l.entries[i].Fresh = false
+		l.entries[i] = before
 		return err
 	}
 	return nil
@@ -510,6 +551,7 @@ func (l *List) Updated(id, version string, ephemeral bool, image, base string) e
 	before := l.entries[i]
 	l.entries[i].Version, l.entries[i].Ephemeral = version, ephemeral
 	l.entries[i].Image, l.entries[i].Parent = image, base
+	l.entries[i].Restored = false
 	if err := l.save(); err != nil {
 		l.entries[i] = before
 		return err
@@ -534,7 +576,7 @@ func (l *List) Renewed(id, version string, ephemeral bool, image, base string, k
 	}
 	l.entries[i].Version, l.entries[i].Ephemeral = version, ephemeral
 	l.entries[i].Image, l.entries[i].Parent = image, base
-	l.entries[i].Fresh = true
+	l.entries[i].Fresh, l.entries[i].Restored = true, false
 	if err := l.save(); err != nil {
 		l.entries[i] = before
 		return err
@@ -553,7 +595,7 @@ func (l *List) Reverted(id string) error {
 	before := l.entries[i]
 	p := *before.Previous
 	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Image, l.entries[i].Parent = p.Version, p.Ephemeral, p.Image, p.Parent
-	l.entries[i].Fresh, l.entries[i].Previous = false, nil
+	l.entries[i].Fresh, l.entries[i].Restored, l.entries[i].Previous = false, false, nil
 	if err := l.save(); err != nil {
 		l.entries[i] = before
 		return err
@@ -630,12 +672,15 @@ func (l *List) save() error {
 	if err = os.Rename(f.Name(), l.path); err != nil {
 		return err
 	}
+	l.unsynced = true
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	err = d.Sync()
+	l.unsynced = err != nil
+	return err
 }
 
 // Arch is the signed architecture, AMD64 for the existing native-only records.

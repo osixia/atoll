@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -51,7 +52,12 @@ type portalVM struct {
 	sessionUID uint32
 	display    *isletPilotDisplay
 	open       bool
-	timer      *time.Timer
+	// Each opening has its own lifetime. Late replies and expiry of the
+	// previous one must never close a new page.
+	watch    atomic.Pointer[portalWatch]
+	probe    atomic.Uint64
+	detected func() bool
+	check    func(context.Context)
 	// locked tells that the computer is locked: nothing opens.
 	locked  func() bool
 	refused func() bool
@@ -282,6 +288,9 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 	if p.refused() {
 		return errors.New("La page de connexion est interdite par l’administrateur.")
 	}
+	if !p.detected() {
+		return errNoPortal
+	}
 	if p.open {
 		return nil
 	}
@@ -330,13 +339,14 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 	if p.refused() {
 		return errors.New("La page de connexion est interdite par l’administrateur.")
 	}
+	// Snapshot preparation can outlast the connection or a lock.
+	if !p.detected() || p.locked != nil && p.locked() {
+		return errNoPortal
+	}
 	p.display.setPath(path)
 	p.display.setEnabled(true)
 	p.open = true
-	if p.timer != nil {
-		p.timer.Stop()
-	}
-	p.timer = time.AfterFunc(portalTimeout, p.close)
+	p.startWatch()
 	return nil
 }
 
@@ -357,9 +367,8 @@ func (p *portalVM) closeIfRefused() {
 }
 
 func (p *portalVM) closeLocked() {
-	if p.timer != nil {
-		p.timer.Stop()
-		p.timer = nil
+	if w := p.watch.Swap(nil); w != nil {
+		w.cancel()
 	}
 	if p.display != nil {
 		p.display.setEnabled(false)
@@ -432,7 +441,13 @@ func (p *portalVM) listen(gid int, admitted func() bool) (func(), error) {
 func withPortal(call func(context.Context, *agentv1.Request) *agentv1.Response, p *portalVM, admitted func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		switch r.Action {
-		case agentv1.Action_ACTION_PORTAL_STATE, agentv1.Action_ACTION_PORTAL_OPEN, agentv1.Action_ACTION_PORTAL_CLOSE:
+		case agentv1.Action_ACTION_SNAPSHOT:
+			response := call(ctx, r)
+			if p.watch.Load() != nil {
+				response.PortalProbe = p.probe.Load()
+			}
+			return response
+		case agentv1.Action_ACTION_PORTAL_STATE, agentv1.Action_ACTION_PORTAL_OPEN, agentv1.Action_ACTION_PORTAL_CLOSE, agentv1.Action_ACTION_PORTAL_CHECK:
 		default:
 			return call(ctx, r)
 		}
@@ -442,6 +457,10 @@ func withPortal(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 		if r.Action == agentv1.Action_ACTION_PORTAL_CLOSE {
 			p.close()
 			return &agentv1.Response{}
+		}
+		if r.Action == agentv1.Action_ACTION_PORTAL_CHECK {
+			p.checkNow()
+			return call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 		}
 		now := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 		_, _, account := p.account()

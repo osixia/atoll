@@ -1,10 +1,43 @@
 package environments
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/osixia/atoll/ui/internal/islets"
 )
+
+func TestBackgroundUpdateNeverClosesReopenedIslet(t *testing.T) {
+	ctx := t.Context()
+	engine := &Simulated{}
+	manager := &Manager{Engine: engine}
+	for _, state := range []State{StateRunning, StatePaused, StateSaved, StateUnknown, StateAbsent} {
+		if err := engine.set("debian", state); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.BeginStoppedUpdate(ctx, "debian"); !errors.Is(err, ErrIsletReopened) {
+			t.Fatalf("update while %s: %v", state, err)
+		}
+		if got, _ := engine.State(ctx, "debian"); got != state {
+			t.Fatalf("background update changed %s to %s", state, got)
+		}
+		if _, _, busy := manager.Operation("debian"); busy {
+			t.Fatal("update lock not released")
+		}
+	}
+	if err := engine.set("debian", StateOff); err != nil {
+		t.Fatal(err)
+	}
+	end, err := manager.BeginStoppedUpdate(ctx, "debian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer end()
+	if release, err := manager.Begin("debian", OperationOpening, nil); err == nil {
+		release()
+		t.Fatal("opening during the update")
+	}
+}
 
 func TestListFollowsWhatIsThere(t *testing.T) {
 	t.Cleanup(func() {

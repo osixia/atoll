@@ -12,13 +12,32 @@ func TestInternetRestored(t *testing.T) {
 	var got []bool
 	w := Watcher{Changed: func(restored bool) { got = append(got, restored) }}
 	w.set(State{Uplink: "portal"})
-	w.set(State{Uplink: "online", internet: true})
-	w.set(State{Uplink: "online", internet: true})
-	w.set(State{Uplink: "new address", internet: true})
+	w.set(State{Uplink: "online", connectivity: connectivityFull})
+	w.set(State{Uplink: "online", connectivity: connectivityFull})
+	w.set(State{Uplink: "new address", connectivity: connectivityFull})
 	w.set(State{})
-	w.set(State{Uplink: "online", internet: true})
+	w.set(State{Uplink: "online", connectivity: connectivityFull})
 	if !slices.Equal(got, []bool{false, true, false, false, true}) {
 		t.Fatalf("Internet restored on changes: %v", got)
+	}
+}
+
+func TestLocalCatalogConnection(t *testing.T) {
+	w := &Watcher{}
+	for _, test := range []struct {
+		state State
+		want  bool
+	}{
+		{State{}, false},
+		{State{Uplink: "portal", connectivity: connectivityPortal}, false},
+		{State{Uplink: "local", connectivity: connectivityLimited}, true},
+		{State{Uplink: "untested"}, true},
+		{State{Uplink: "online", connectivity: connectivityFull}, true},
+	} {
+		w.set(test.state)
+		if w.Connected() != test.want {
+			t.Fatalf("unexpected connection for %+v", test.state)
+		}
 	}
 }
 

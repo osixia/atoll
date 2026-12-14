@@ -327,3 +327,32 @@ func TestWiFiAndCablesForbidden(t *testing.T) {
 		t.Fatalf("allowed again: %v", c)
 	}
 }
+
+func TestPortalCheckUsesNetworkVM(t *testing.T) {
+	m, vm, ctx := joined(t)
+	if m.PortalDetected() {
+		t.Fatal("portal without detection")
+	}
+	status := inRange(1)
+	status.GetStatus().Connectivity = netvmv1.Connectivity_CONNECTIVITY_PORTAL
+	vm.send(status)
+	done := make(chan struct{})
+	go func() { m.CheckConnectivity(ctx); close(done) }()
+	select {
+	case cmd := <-vm.commands:
+		if cmd.GetCheckConnectivity() == nil {
+			t.Fatalf("unexpected command: %v", cmd)
+		}
+		vm.send(&netvmv1.VmMessage{Body: &netvmv1.VmMessage_Result{Result: &netvmv1.Result{Command: cmd.Id}}})
+	case <-ctx.Done():
+		t.Fatal("no check in the network VM")
+	}
+	<-done
+	if !m.PortalDetected() {
+		t.Fatal("missing portal")
+	}
+	m.disconnected()
+	if m.PortalDetected() {
+		t.Fatal("portal after losing the VM")
+	}
+}

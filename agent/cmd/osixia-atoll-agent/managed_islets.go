@@ -819,6 +819,14 @@ func withManagedIslets(
 			return &agentv1.Response{Error: "Le changement de version doit se terminer avant d’ouvrir ou de modifier cet îlot. Réessayez la mise à jour."}
 		}
 		if isManagedBackupAction(request.Action) {
+			// A backup may restore work even on an islet just reset.
+			// Protect it before the worker can write, including on error.
+			if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_RESTORE {
+				if err := owners.SetManagedFresh(request.Environment, domain.owner, domain.uuid, false); err != nil {
+					log.Printf("managed islet %s: recording backup restoration: %v", request.Environment, err)
+					return &agentv1.Response{Error: "La restauration de cet îlot n’a pas pu être préparée."}
+				}
+			}
 			return domain.backupRequest(ctx, request)
 		}
 		if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_RESOURCES {
@@ -942,6 +950,10 @@ func withManagedIslets(
 				}
 				return &agentv1.Response{}
 			case agentv1.Action_ACTION_MANAGED_ISLET_RESTORE:
+				if err := owners.BeginManagedRestore(request.Environment, domain.owner, domain.uuid); err != nil {
+					log.Printf("managed islet %s: recording import: %v", request.Environment, err)
+					return &agentv1.Response{Error: "Le disque de cet îlot n’a pas pu être préparé."}
+				}
 				if err := domains.restore(ctx, request.Environment, domain, entry, request.Id); err != nil {
 					log.Printf("managed islet %s: restore: %v", request.Environment, err)
 					return &agentv1.Response{Error: "Le disque de cet îlot n’a pas pu être préparé."}
@@ -973,6 +985,11 @@ func withManagedIslets(
 			personal := !isletimages.Has(isletimages.Images, reference)
 			if _, err := domain.backupWith(ctx, request.Environment, "reset", "", 0, reference, personal, 0); err != nil {
 				return &agentv1.Response{Error: err.Error()}
+			}
+			// Still under domain.op: a new start cannot precede this write.
+			if err := owners.SetManagedFresh(request.Environment, domain.owner, domain.uuid, true); err != nil {
+				log.Printf("managed islet %s: recording reset: %v", request.Environment, err)
+				return &agentv1.Response{Error: "La réinitialisation de cet îlot n’a pas pu être enregistrée."}
 			}
 			return &agentv1.Response{}
 		}
@@ -1110,7 +1127,7 @@ func withManagedIslets(
 							log.Printf("managed islet %s: start companions: %.600q", request.Environment, err)
 							return nil, errors.New("Impossible de préparer cet îlot pour le démarrage. Réessayez.")
 						}
-						out, err := virsh(ctx, command)
+						out, err := domain.start(ctx, owners, request.Environment, virsh)
 						if err == nil {
 							if err := domain.openGuestAgent(request.Environment); err != nil {
 								log.Printf("managed islet %s: guest agent channel: %v", request.Environment, err)
@@ -1155,6 +1172,17 @@ func withManagedIslets(
 		}
 		return result
 	}
+}
+
+// start runs under d.op, like reset and switchVersion. Persist first use
+// before handing the disk to libvirt: even if the agent stops here or the
+// reply is lost, the guest may already have written to it. An uncertain
+// start therefore never restores Fresh.
+func (d *managedIslet) start(ctx context.Context, owners *envlist.List, id string, virsh func(context.Context, string) ([]byte, error)) ([]byte, error) {
+	if err := owners.SetManagedFresh(id, d.owner, d.uuid, false); err != nil {
+		return nil, fmt.Errorf("recording first use: %w", err)
+	}
+	return virsh(ctx, "start")
 }
 
 func (d *managedIslet) setNetwork(ctx context.Context, id string) error {
