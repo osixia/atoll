@@ -91,8 +91,13 @@ type Manager struct {
 	// adapter: the USB VM holds an adapter for it (SetAdapter); without
 	// one, the VM does not run.
 	adapter bool
-	keys    *btvmv1.Keys
-	name    string
+	// USB relays wait for the current setup, sharing one lifetime until
+	// the VM disconnects or access to the adapter is revoked.
+	adapterReady chan struct{}
+	adapterLive  context.Context
+	adapterStop  context.CancelFunc
+	keys         *btvmv1.Keys
+	name         string
 	// connected are the devices connected when the VM last ran
 	// (btvmv1.Kept); reconnected tells that this run of the VM connected
 	// them again, after which the list follows the devices.
@@ -188,6 +193,7 @@ func (m *Manager) SetEnabled(on bool) error {
 	}
 	changed := m.enabled != on || m.failed
 	m.enabled, m.failed = on, false
+	m.syncAdapterLocked()
 	if !on {
 		m.revokeLocked()
 	}
@@ -215,6 +221,7 @@ func (m *Manager) SetForbidden(forbidden bool) {
 	m.load()
 	changed := m.forbidden != forbidden
 	m.forbidden = forbidden
+	m.syncAdapterLocked()
 	if forbidden {
 		m.revokeLocked()
 	}
@@ -269,13 +276,14 @@ var AdapterGrace = 30 * time.Second
 
 // SetAdapter tells whether the USB VM holds an adapter for the Bluetooth:
 // without one, the VM does not start, or stops AdapterGrace after it went
-// (usbvm.Manager.BluetoothAdapter). It must not wait: the USB VM calls it
+// (usbvm.BluetoothDriver). It must not wait: the USB VM calls it
 // under its lock.
 func (m *Manager) SetAdapter(held bool) {
 	m.mu.Lock()
 	m.load()
 	changed := m.adapter != held
 	m.adapter = held
+	m.syncAdapterLocked()
 	m.mu.Unlock()
 	if !changed {
 		return
@@ -315,22 +323,19 @@ func (m *Manager) Run(ctx context.Context) {
 	m.mu.Unlock()
 	defer m.Virsh(context.WithoutCancel(ctx), nil, "destroy", m.Config.Name)
 	failed := 0
-	for ctx.Err() == nil {
+	for sysvm.AwaitNeed(ctx, m.Virsh, m.Config.Name, wake, func(_ bool) bool {
 		m.mu.Lock()
-		on, gaveUp := m.enabled && !m.forbidden && m.adapter, m.failed
-		m.mu.Unlock()
-		if !on || gaveUp {
-			_, _ = m.Virsh(context.WithoutCancel(ctx), nil, "destroy", m.Config.Name)
+		defer m.mu.Unlock()
+		if !m.enabled || m.forbidden || !m.adapter || m.failed {
 			failed = 0
-			select {
-			case <-ctx.Done():
-			case <-wake:
-			}
-			continue
+			return false
 		}
+		return true
+	}) {
 		started := time.Now()
 		runCtx, stop := context.WithCancel(ctx)
-		go m.stopWhenOff(runCtx, stop, wake)
+		var watcher sync.WaitGroup
+		watcher.Go(func() { m.stopWhenOff(runCtx, stop, wake) })
 		// The keyboards and mice of its devices, while it runs.
 		go m.relayInput(runCtx)
 		if err := m.start(runCtx); err != nil {
@@ -342,6 +347,7 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		turnedOff := runCtx.Err() != nil && ctx.Err() == nil
 		stop()
+		watcher.Wait() // Only one reader of wake, even across a restart.
 		m.disconnected()
 		if turnedOff {
 			log.Print("btvm: Bluetooth turned off, or without adapter")
@@ -372,6 +378,7 @@ func (m *Manager) disconnected() {
 	m.mu.Lock()
 	changed := m.status != nil
 	m.cid, m.status, m.conn = 0, nil, nil
+	m.syncAdapterLocked()
 	m.reconnected = false
 	m.closeAudio()
 	for id, w := range m.waiting {
@@ -437,6 +444,7 @@ func (m *Manager) follow(ctx context.Context) error {
 			differs := m.status == nil || !proto.Equal(m.status, s)
 			changed := m.status == nil || m.status.Ready != s.Ready || m.status.Adapter != s.Adapter
 			m.cid, m.status = cid, s
+			m.syncAdapterLocked()
 			m.syncAudio(s)
 			m.followConnected(s)
 			m.mu.Unlock()
@@ -631,7 +639,7 @@ func (r deadlineReader) Read(b []byte) (int, error) {
 // them when the adapter appears.
 func (m *Manager) DialAdapter() (*os.File, error) {
 	m.mu.Lock()
-	ready := m.cid != 0 && m.status != nil && m.status.Ready && m.status.Setup == m.generation && m.generation > 0
+	ready := m.adapterReadyLocked()
 	m.mu.Unlock()
 	if !ready {
 		return nil, errors.New("Bluetooth VM not ready")

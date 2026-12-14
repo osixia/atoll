@@ -501,11 +501,11 @@ func (s *stack) bluetoothToVM(ctx context.Context) error {
 	}
 	r := start(s.ctx, bt)
 	usb := s.usb.vm
-	usb.SetBluetoothVM(bt.DialAdapter, bt.SetAdapter)
+	usb.SetBluetoothVM(bt)
 	// Turned off, or without an adapter, it does not run: nothing to wait
 	// for.
 	if err := wait(ctx, func() bool { st := bt.State(); return !st.Enabled || !st.Adapter || st.Ready }); err != nil {
-		usb.SetBluetoothVM(nil, nil)
+		usb.SetBluetoothVM(nil)
 		r.end()
 		if s.onBluetooth != nil {
 			s.onBluetooth(nil)
@@ -527,7 +527,7 @@ func (s *stack) bluetoothToComputer(ctx context.Context) error {
 	on := s.bt.vm.State().Enabled
 	vhci(ctx)
 	if s.usb != nil {
-		s.usb.vm.SetBluetoothVM(nil, nil)
+		s.usb.vm.SetBluetoothVM(nil)
 	}
 	s.bt.end()
 	if err := sysvm.Stop(ctx, s.bt.vm.Virsh, s.bt.vm.Config.Name); err != nil {

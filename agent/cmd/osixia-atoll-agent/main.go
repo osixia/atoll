@@ -240,9 +240,14 @@ func main() {
 		}
 	}, administrator.Lock, logind.InhibitLid)
 	station.interfaceWait = interfaceRelease
+	applied := func() policy.Policy { return policies.Effective(person()) }
+	station.delays.given = applied
 	// One lock per account in an added session. On our ISO a single
 	// person can be active until reboot, even before binding the account.
 	station.restoreLock(filepath.Join(filepath.Dir(*socket), "station-lock-"+strconv.Itoa(served.uid)))
+	if station.Locked() {
+		station.placeChanged()
+	}
 	lid := builtin.FollowLid(context.Background(), func(closed bool) {
 		station.Lid(closed)
 		if f := lidChanged.Load(); f != nil {
@@ -459,7 +464,7 @@ func main() {
 			bluetoothVM = nil
 		}
 		if bluetoothVM != nil {
-			usb.BluetoothVM, usb.BluetoothAdapter = bluetoothVM.DialAdapter, bluetoothVM.SetAdapter
+			usb.BluetoothVM = bluetoothVM
 			// Off, whatever the person chose, where the policy imposes it.
 			bluetoothVM.SetForbidden(!bluetoothAllowed())
 		}
@@ -549,7 +554,9 @@ func main() {
 		stateChanges.bump()
 		station.placeChanged()
 	}
+	station.mu.Lock()
 	station.present = service.AtOffice
+	station.mu.Unlock()
 	// A VPN VM that connects or sends another state of its tunnels, a firewall
 	// VM that connects: read now, not at the next refresh.
 	if tunnelVM != nil {
@@ -751,13 +758,10 @@ func main() {
 	}
 	clipboardSending.dialURL = fileSending.reserveURL
 	// The rules of the sends, bounded by the policy that applies.
-	applied := func() policy.Policy { return policies.Effective(person()) }
 	fileSending.applied, clipboardSending.applied = applied, applied
 	// The USB, the camera, the microphone and the speakers of the computer,
 	// within the policy.
 	deviceAccess.given = applied
-	// And how long the computer stays locked before it turns off.
-	station.delays.given = applied
 	// And the lending of a device to the computer (lend.go).
 	lendPolicy.Store(&applied)
 	// And the share of each islet the policy names.

@@ -155,6 +155,7 @@ func (m *Manager) Reload(files personaldir.Files) {
 	}
 	merged := mergeKept(computer, person)
 	m.keys, m.connected, m.enabled = merged.Keys, merged.Connected, !merged.Off
+	m.syncAdapterLocked()
 	m.revokeLocked()
 	m.mu.Unlock()
 	// On or off as the person left it: the VM stops or starts.

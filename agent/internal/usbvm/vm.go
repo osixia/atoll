@@ -72,12 +72,8 @@ type Manager struct {
 	// BluetoothVM opens the stream to the Bluetooth VM, where the adapters
 	// held go instead of the host (ARCHITECTURE.md 11.6.4); nil keeps them
 	// on the host.
-	BluetoothVM func() (*os.File, error)
-	// BluetoothAdapter is told whether the VM holds a Bluetooth adapter for
-	// the host, at each change, m.mu held: it must not take it. The
-	// Bluetooth VM runs only with one (btvm.Manager.SetAdapter).
-	BluetoothAdapter func(held bool)
-	// adapterHeld is what BluetoothAdapter was last told.
+	BluetoothVM BluetoothDriver
+	// adapterHeld is what SetAdapter was last told.
 	adapterHeld bool
 	// Used, when set, is told, in its own goroutine, of a keyboard or a mouse
 	// that reaches the host for the first time since it was plugged in:

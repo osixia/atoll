@@ -233,7 +233,8 @@ func (m *Manager) Run(ctx context.Context) {
 			return
 		}
 		run, stop := context.WithCancel(ctx)
-		go m.stopUnneeded(run, stop)
+		var watcher sync.WaitGroup
+		watcher.Go(func() { m.stopUnneeded(run, stop) })
 		if err := m.start(run); err != nil {
 			if run.Err() == nil {
 				log.Printf("vpnvm: start: %v", err)
@@ -243,6 +244,7 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		unneeded := run.Err() != nil && ctx.Err() == nil
 		stop()
+		watcher.Wait() // Leave the next demand for awaitNeed.
 		m.mu.Lock()
 		m.port, m.handshakes, m.failures, m.probes, m.keys, m.answers, m.addresses = nil, nil, nil, nil, nil, nil, nil
 		m.applied, m.failed = 0, false
@@ -312,40 +314,16 @@ func (m *Manager) signalLocked() {
 // awaitNeed reports idle only after libvirt confirms the VM is gone.
 // A new demand interrupts even the backoff after a failed stop.
 func (m *Manager) awaitNeed(ctx context.Context) bool {
-	// Even on the first call a previous agent may have left a VM behind.
-	stopped := false
-	delay := retry
-	var again <-chan time.Time
-	for {
+	m.mu.Lock()
+	wake := m.wakeLocked()
+	m.mu.Unlock()
+	return sysvm.AwaitNeed(ctx, m.Virsh, m.Config.Name, wake, func(stopped bool) bool {
 		m.mu.Lock()
+		defer m.mu.Unlock()
 		needed, _ := m.neededLocked(time.Now())
 		m.idle = stopped && !needed
-		wake := m.wakeLocked()
-		m.mu.Unlock()
-		if needed {
-			return true
-		}
-		if !stopped && again == nil {
-			if err := sysvm.Stop(ctx, m.Virsh, m.Config.Name); err != nil {
-				if ctx.Err() != nil {
-					return false
-				}
-				log.Printf("vpnvm: stop after last tunnel: %v", err)
-				again = time.After(delay)
-				delay = min(2*delay, time.Minute)
-			} else {
-				stopped = true
-				continue // Recheck demand after the call to libvirt.
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return false
-		case <-wake:
-		case <-again:
-			again = nil
-		}
-	}
+		return needed
+	})
 }
 
 // stopUnneeded ends run, the VM running, once nothing needs it any more.
@@ -360,18 +338,15 @@ func (m *Manager) stopUnneeded(run context.Context, stop context.CancelFunc) {
 			return
 		}
 		var held <-chan time.Time
-		timer := time.NewTimer(time.Until(until))
 		if !until.IsZero() {
-			held = timer.C
+			held = time.After(time.Until(until))
 		}
 		select {
 		case <-run.Done():
-			timer.Stop()
 			return
 		case <-wake:
 		case <-held:
 		}
-		timer.Stop()
 	}
 }
 

@@ -256,9 +256,13 @@ Contrôle du maintien du verrouillage lors d’une coupure de l’agent, sur les
 | État des barres | 90,69 → 88,80 µs | 253 |
 | Relecture après un signal Bluetooth | 368,68 → 370,00 µs | 1 691 |
 
-Le test `TestIdleRequiresConfirmedStop` simule un refus d’arrêt de la VM VPN. Une fois l’arrêt confirmé, il ne relève aucun nouvel appel à libvirt pendant une heure simulée.
-
 Le test de la fenêtre principale vérifie qu’une série de dix événements pendant une lecture de l’état ne déclenche qu’une lecture supplémentaire. Dix événements reçus fenêtre masquée déclenchent une seule lecture à sa réouverture. Une transition du verrouillage ou un changement de vue déclenche immédiatement sa propre lecture.
+
+## Bluetooth et VPN au repos (14 décembre 2026)
+
+Avec un adaptateur réservé au Bluetooth éteint, le relais demandait à la VM USB d’ouvrir un flux **60 fois en une minute simulée** (une tentative immédiate puis 59 autres). Il attend désormais que la VM Bluetooth soit prête, soit **0 demande** sur la même durée. La mesure compte les appels à `dialVM` avec une ouverture simulée en échec. Elle ne mesure pas le CPU des VM sur le portable.
+
+Les tests `TestIdleRequiresConfirmedStop` et `TestBluetoothRetriesRefusedStopThenSleeps` simulent un refus d’arrêt des VM VPN et Bluetooth. Une fois l’arrêt confirmé, ils ne relèvent aucun nouvel appel à libvirt pendant une heure simulée.
 
 ## Mémoire des VM système et de l’interface (14 décembre 2026)
 

@@ -6,9 +6,11 @@ import (
 	"io"
 	"log"
 	"os"
+	"slices"
 	"time"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The agent owns this file under /run. It survives the service, never a
@@ -36,19 +38,17 @@ func (l *stationLock) restoreLock(path string) {
 	}
 	// No reliable lid history across a restart. Require an unlock even if
 	// the previous agent was still waiting for the lid to open.
-	if deadline > 0 && deadline <= l.now().UnixMilli() {
+	now := l.now()
+	latest := now.Add(time.Duration(slices.Max(policy.DelayOff.Choices())) * time.Minute)
+	switch {
+	case deadline > 0 && deadline <= now.UnixMilli():
 		l.set(agentv1.StationLock_PHASE_OFF)
-		return
+	case deadline > 0 && deadline <= latest.UnixMilli():
+		// The deadline is already on disk. Do not truncate it on restart.
+		l.setUntil(agentv1.StationLock_PHASE_LOCKED, time.UnixMilli(deadline))
+	default:
+		l.set(agentv1.StationLock_PHASE_LOCKED)
 	}
-	// Keep the earlier deadline intact while rebuilding the timer.
-	l.lockFile = ""
-	l.set(agentv1.StationLock_PHASE_LOCKED)
-	l.lockFile = path
-	if deadline > 0 && deadline < l.offAt.UnixMilli() {
-		l.armOff(time.UnixMilli(deadline).Sub(l.now()))
-		return
-	}
-	l.saveLock()
 }
 
 // Called under mu only on a transition or a shorter deadline. Truncation

@@ -3,13 +3,114 @@ package btvm
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
 )
+
+func TestAdapterWaitsForSetupAndRevokesExistingRelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &Manager{}
+		m.SetAdapter(true)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		attached := make(chan context.Context, 1)
+		wait := func() {
+			go func() { attached <- m.WaitAdapter(ctx) }()
+			synctest.Wait()
+			if len(attached) != 0 {
+				t.Fatal("attached too early")
+			}
+		}
+		ready := func(setup uint64) {
+			m.mu.Lock()
+			m.cid, m.generation = 5, 2
+			m.status = &btvmv1.Status{Ready: true, Setup: setup}
+			m.syncAdapterLocked()
+			m.mu.Unlock()
+			synctest.Wait()
+		}
+		wait()
+		ready(1)
+		if len(attached) != 0 {
+			t.Fatal("accepted a previous setup")
+		}
+		ready(2)
+		live := <-attached
+		m.SetForbidden(true)
+		if live.Err() == nil {
+			t.Fatal("policy left an active relay")
+		}
+		wait()
+		time.Sleep(time.Hour)
+		m.SetForbidden(false)
+		live = <-attached
+		m.disconnected()
+		if live.Err() == nil {
+			t.Fatal("relay survived VM loss")
+		}
+		wait()
+		ready(2)
+		live = <-attached
+		if err := m.SetEnabled(false); err != nil || live.Err() == nil {
+			t.Fatal("turning Bluetooth off left a relay")
+		}
+		wait()
+		cancel()
+		if (<-attached).Err() == nil {
+			t.Fatal("wait survived removal")
+		}
+	})
+}
+
+func TestBluetoothRetriesRefusedStopThenSleeps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		var stopped atomic.Bool
+		var calls atomic.Int32
+		m := &Manager{Config: Config{Name: "test"}, Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+			calls.Add(1)
+			switch args[0] {
+			case "list":
+				if !stopped.Load() {
+					return []byte("test\n"), nil
+				}
+			case "destroy":
+				if time.Since(start) < retry {
+					return nil, errors.New("stop refused")
+				}
+				stopped.Store(true)
+			}
+			return nil, nil
+		}}
+		go m.Run(ctx)
+		synctest.Wait()
+		if stopped.Load() || calls.Load() == 0 {
+			t.Fatal("expected a refused stop without an adapter")
+		}
+		time.Sleep(retry)
+		synctest.Wait()
+		if !stopped.Load() {
+			t.Fatal("the VM is still running after a refused stop")
+		}
+		idle := calls.Load()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if calls.Load() != idle {
+			t.Fatal("polling while Bluetooth is idle")
+		}
+	})
+}
 
 // Without an adapter held by the USB VM, the VM does not start, even on.
 func TestStartsWithAnAdapterOnly(t *testing.T) {

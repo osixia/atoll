@@ -7,7 +7,47 @@ import (
 	"time"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
+
+func TestRestartBeforeLockChoicesAreAvailable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	now := time.Unix(100000, 0)
+	restart := func() *stationLock {
+		l := newStationLock(nil, nil, nil)
+		l.now = func() time.Time { return now }
+		l.after = (&fakeTimers{}).after
+		l.restoreLock(path)
+		return l
+	}
+	first := restart()
+	files := memFiles{}
+	first.reload(files)
+	if err := first.SetDelay("lockOff", false, 480); err != nil {
+		t.Fatal(err)
+	}
+	first.Lock()
+	deadline := now.Add(8 * time.Hour).UnixMilli()
+	now = now.Add(time.Hour)
+	next := restart()
+	next.placeChanged()
+	if next.State().OffAt != deadline {
+		t.Fatal("the default replaced the saved deadline while loading settings")
+	}
+	next.reload(files)
+	if next.State().OffAt != deadline {
+		t.Fatal("reloading the settings changed the deadline")
+	}
+	// A ceiling imposed before the personal space opens still applies.
+	next = restart()
+	next.delays.given = func() policy.Policy {
+		return policy.Policy{LockOff: &policy.Setting[int]{Value: 15, Imposed: true}}
+	}
+	next.placeChanged()
+	if restart().State().OffAt != now.Add(15*time.Minute).UnixMilli() {
+		t.Fatal("lost the shorter deadline imposed during the lock")
+	}
+}
 
 func TestLockAcrossAgentRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lock")

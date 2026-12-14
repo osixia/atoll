@@ -19,6 +19,15 @@ import (
 // packets of the adapters of the VM go (drivers/bluetooth/hci_vhci.c).
 const vhci = "/dev/vhci"
 
+// BluetoothDriver takes the adapters held by the USB VM. SetAdapter is
+// called under the USB lock and must not wait. WaitAdapter waits for the
+// VM to be ready and returns a context revoked when the relay must end.
+type BluetoothDriver interface {
+	SetAdapter(bool)
+	WaitAdapter(context.Context) context.Context
+	DialAdapter() (*os.File, error)
+}
+
 // The VM loads the firmware of an adapter before it holds it: startWait
 // bounds the wait. A stream that ends is opened again after
 // bluetoothRetry.
@@ -85,12 +94,12 @@ func (m *Manager) syncBluetooth() {
 			m.adapters = map[string]context.CancelFunc{}
 		}
 		m.adapters[busID] = stop
-		go m.holdAdapter(ctx, busID)
+		go m.holdAdapter(ctx, busID, m.BluetoothVM)
 	}
 	m.tellAdapterLocked(false)
 }
 
-// tellAdapterLocked tells BluetoothAdapter whether an adapter is held, when
+// tellAdapterLocked tells the driver whether an adapter is held, when
 // it changed or always. The caller holds m.mu.
 func (m *Manager) tellAdapterLocked(always bool) {
 	held := len(m.adapters) > 0
@@ -98,8 +107,8 @@ func (m *Manager) tellAdapterLocked(always bool) {
 		return
 	}
 	m.adapterHeld = held
-	if m.BluetoothAdapter != nil {
-		m.BluetoothAdapter(held)
+	if m.BluetoothVM != nil {
+		m.BluetoothVM.SetAdapter(held)
 	}
 }
 
@@ -114,26 +123,44 @@ func (m *Manager) BluetoothAdapterHeld() bool {
 // holdAdapter keeps the adapter busID of the VM a Bluetooth adapter of the
 // host until ctx ends, holding it again when its stream fails, after a
 // restart of the VM for instance.
-func (m *Manager) holdAdapter(ctx context.Context, busID string) {
+func (m *Manager) holdAdapter(ctx context.Context, busID string, driver BluetoothDriver) {
 	failed := ""
 	for ctx.Err() == nil {
-		if err := m.relayAdapter(ctx, busID); err != nil && ctx.Err() == nil && err.Error() != failed {
+		// Wait before asking the USB VM to take the radio. Keep the
+		// original driver throughout a relay, even during a handover.
+		live := ctx
+		if driver != nil {
+			live = driver.WaitAdapter(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+		}
+		err := m.relayAdapter(ctx, live, busID, driver)
+		if err != nil && ctx.Err() == nil && live.Err() == nil && err.Error() != failed {
 			log.Printf("usbvm: Bluetooth %s: %v", busID, err)
 			failed = err.Error()
 		}
 		select {
 		case <-ctx.Done():
+		case <-live.Done():
 		case <-time.After(bluetoothRetry):
 		}
 	}
 }
 
-// relayAdapter asks the VM for the adapter busID, then relays its HCI
-// packets to a virtual adapter of the host, checked one by one, and back,
-// until either ends. The Bluetooth of the host drives it as its own: the
-// pairings and the policy stay on the host, the VM only carries the
-// packets.
-func (m *Manager) relayAdapter(ctx context.Context, busID string) error {
+// relayAdapter asks the USB VM for the adapter, then checks and relays
+// HCI packets until either side ends or access is revoked.
+func (m *Manager) relayAdapter(ctx, live context.Context, busID string, driver BluetoothDriver) error {
+	if driver != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(live, cancel)
+		defer stop()
+		if live.Err() != nil {
+			return live.Err()
+		}
+	}
 	m.mu.Lock()
 	cid := m.cid
 	m.mu.Unlock()
@@ -153,11 +180,20 @@ func (m *Manager) relayAdapter(ctx context.Context, busID string) error {
 		return errors.New("not held")
 	}
 	_ = vm.SetReadDeadline(time.Time{})
-	host, next, err := m.bluetoothHost(busID)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	host, next, err := bluetoothHost(busID, driver)
 	if err != nil {
 		return err
 	}
 	defer host.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := live.Err(); err != nil {
+		return err
+	}
 	stopHost := context.AfterFunc(ctx, func() { host.Close() })
 	defer stopHost()
 	done := make(chan error, 2)
@@ -214,12 +250,9 @@ func (m *Manager) releaseAdapters() {
 // packets are checked one by one, as it is not trusted (ARCHITECTURE.md
 // 11.6.4); otherwise a virtual adapter of the host, whose kernel gives one
 // packet per read.
-func (m *Manager) bluetoothHost(busID string) (io.ReadWriteCloser, func() ([]byte, error), error) {
-	m.mu.Lock()
-	dial := m.BluetoothVM
-	m.mu.Unlock()
-	if dial != nil {
-		vm, err := dial()
+func bluetoothHost(busID string, driver BluetoothDriver) (io.ReadWriteCloser, func() ([]byte, error), error) {
+	if driver != nil {
+		vm, err := driver.DialAdapter()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -294,14 +327,13 @@ func (t *hciTraffic) watch(busID string) func() {
 	return func() { close(stop) }
 }
 
-// SetBluetoothVM gives the adapters held to the Bluetooth VM dial opens,
+// SetBluetoothVM gives the adapters held to the Bluetooth VM,
 // nil for the Bluetooth of the computer (ARCHITECTURE.md 11.6.5): their
-// relays end, and start again toward the new side; adapter, its
-// BluetoothAdapter, is told at once whether one is held.
-func (m *Manager) SetBluetoothVM(dial func() (*os.File, error), adapter func(held bool)) {
+// relays end and start again toward the new side.
+func (m *Manager) SetBluetoothVM(driver BluetoothDriver) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.BluetoothVM, m.BluetoothAdapter = dial, adapter
+	m.BluetoothVM = driver
 	for busID, stop := range m.adapters {
 		stop()
 		delete(m.adapters, busID)

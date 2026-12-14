@@ -88,6 +88,19 @@ func (o *lockDelays) policy() policy.Policy {
 	return o.given().Normalized()
 }
 
+// Until the personal space opens, the default is not a change to an
+// existing lock. An imposed limit still applies without the space.
+func (o *lockDelays) offKnown() bool {
+	o.mu.Lock()
+	_, closed := o.files.(personaldir.Closed)
+	o.mu.Unlock()
+	if !closed {
+		return true
+	}
+	off := o.policy().LockOff
+	return off != nil && off.Imposed
+}
+
 // Value is the value of d, usual or for a public place, as the person has
 // it within their policy.
 func (o *lockDelays) Value(d policy.LockDelay, public bool) policy.LockDelayValue {

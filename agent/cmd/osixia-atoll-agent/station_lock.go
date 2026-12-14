@@ -191,6 +191,13 @@ func (l *stationLock) State() *agentv1.StationLock {
 // set moves to phase, its timer armed, then tells what follows. The caller
 // holds l.mu, released before changed.
 func (l *stationLock) set(phase agentv1.StationLock_Phase) {
+	l.setUntil(phase, time.Time{})
+	l.saveLock()
+}
+
+// A restored lock already has an absolute deadline, even before the
+// choices of the person are available.
+func (l *stationLock) setUntil(phase agentv1.StationLock_Phase, deadline time.Time) {
 	if l.timer != nil {
 		l.timer.Stop()
 		l.timer = nil
@@ -206,9 +213,11 @@ func (l *stationLock) set(phase agentv1.StationLock_Phase) {
 	case agentv1.StationLock_PHASE_PAUSED:
 		l.armLid(l.delayNow(policy.DelayLid))
 	case agentv1.StationLock_PHASE_LOCKED:
-		l.armOff(l.delayNow(policy.DelayOff))
+		if deadline.IsZero() {
+			deadline = l.changedAt.Add(l.delayNow(policy.DelayOff))
+		}
+		l.armOff(l.changedAt, deadline)
 	}
-	l.saveLock()
 	log.Printf("lock: %s", phase)
 }
 
@@ -243,15 +252,14 @@ func (l *stationLock) armLid(after time.Duration) {
 	l.timer = l.after(after, func() { l.lock(&revision) })
 }
 
-// armOff turns off after the computer stayed locked for after. The caller
-// holds mu, in PHASE_LOCKED.
-func (l *stationLock) armOff(after time.Duration) {
+// armOff turns off at deadline. The caller holds mu, in PHASE_LOCKED.
+func (l *stationLock) armOff(now, deadline time.Time) {
 	if l.timer != nil {
 		l.timer.Stop()
 	}
 	revision := l.revision
-	l.offAt = l.now().Add(after)
-	l.timer = l.after(after, func() { l.turnOff(revision) })
+	l.offAt = deadline
+	l.timer = l.after(deadline.Sub(now), func() { l.turnOff(revision) })
 }
 
 // placeChanged follows a change of the place or of the delays (the policy,
@@ -271,8 +279,8 @@ func (l *stationLock) placeChanged() {
 			changed = true
 		}
 	case agentv1.StationLock_PHASE_LOCKED:
-		if after := l.delayNow(policy.DelayOff); now.Add(after).Before(l.offAt) {
-			l.armOff(after)
+		if end := now.Add(l.delayNow(policy.DelayOff)); end.Before(l.offAt) && (public || l.delays.offKnown()) {
+			l.armOff(now, end)
 			l.saveLock()
 			changed = true
 		}
