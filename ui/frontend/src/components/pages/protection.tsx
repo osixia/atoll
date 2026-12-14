@@ -2,9 +2,9 @@ import { settingRules } from '@/components/admin-rules';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { setBy } from '@/lib/organization';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bluetooth, Cable, FolderLock, Monitor, Network, TriangleAlert, Usb, Waypoints, Wifi } from 'lucide-react';
+import { Bluetooth, Cable, Cpu, FolderLock, Monitor, Network, TriangleAlert, Usb, Waypoints, Wifi } from 'lucide-react';
 import { DeviceItem, LendItem, lending, UseHereButton, useBorrowed } from '@/components/device-control';
-import { api, isletName, onVaultRemovalProgress, type EnvironmentStatus, type HeldFunction, type Holder, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
+import { api, isletName, onVaultRemovalProgress, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { LockSettings } from '@/components/lock-settings';
 import { administrationShown } from '@/lib/admin';
@@ -16,6 +16,7 @@ import { isOpen, listNames } from '@/lib/environments';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Hint } from '@/components/hint';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Countdown, useCountdown } from '@/components/countdown';
@@ -103,7 +104,40 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
     {trial && !administrationShown(state) && <TrialDialog holding={trial} busy={busy} run={run}/>}
     <SpaceSection state={state} busy={busy} run={run}/>
     <LockSettings state={state} busy={busy} run={run}/>
+    {administrationShown(state) && state.firmware && <FirmwareSection firmware={state.firmware}/>}
   </div>;
+}
+
+// The protections the firmware and the processor of this computer give,
+// as osixia-atoll-agent read them at its start (ARCHITECTURE.md 11.1.3):
+// for the administrator, read only; nothing is blocked by them.
+const firmwareRows: {key: keyof Firmware; title: string; description: string; off: string; absent: string}[] = [
+  {key: 'secureBoot', title: 'Démarrage vérifié', description: 'Seul un système reconnu peut démarrer cet ordinateur.',
+    off: 'Se règle dans les réglages de démarrage de cet ordinateur.', absent: 'Cet ordinateur ne le permet pas.'},
+  {key: 'memoryErased', title: 'Mémoire effacée au redémarrage', description: 'Redémarré sur un autre système, cet ordinateur ne laisse rien relire de ce qui était ouvert.',
+    off: 'Se règle dans les réglages de démarrage de cet ordinateur.', absent: 'Cet ordinateur ne le permet pas.'},
+  {key: 'memoryEncrypted', title: 'Mémoire chiffrée', description: 'Ce qui est ouvert reste illisible, même pour qui démonte cet ordinateur.',
+    off: 'Se règle dans les réglages de démarrage de cet ordinateur, s’il le permet.', absent: 'Cet ordinateur ne le permet pas.'},
+  {key: 'dma', title: 'Ports protégés contre la lecture de la mémoire', description: 'Un périphérique branché ne peut pas lire ce qui est ouvert.',
+    off: 'Se règle dans les réglages de démarrage de cet ordinateur.', absent: 'Cet ordinateur ne le permet pas.'},
+  {key: 'tpm', title: 'Puce de sécurité', description: 'Garde les clés qui protègent les données de cet ordinateur.',
+    off: 'Trop ancienne pour servir.', absent: 'Cet ordinateur n’en a pas.'},
+];
+
+const firmwareValue: Record<FirmwareState, string> = {on: 'Oui', off: 'Non', absent: 'Non', unknown: 'Inconnu'};
+
+function FirmwareSection({firmware}: {firmware: Firmware}) {
+  return <SettingsSection icon={<Cpu/>} title="Protections de cet ordinateur" description="Assurées par cet ordinateur lui-même, contre qui l’aurait en main.">
+    {firmwareRows.map(row => {
+      const value = firmware[row.key];
+      const more = value === 'off' ? row.off : value === 'absent' ? row.absent : '';
+      return <SettingsRow key={row.key} title={row.title} description={more ? `${row.description} ${more}` : row.description}>
+        {value === 'unknown'
+          ? <Hint label="Cet ordinateur ne permet pas de le savoir."><span tabIndex={0} className="text-sm text-muted-foreground">{firmwareValue[value]}</span></Hint>
+          : <span className={value === 'on' ? 'text-sm' : 'text-sm text-warning'}>{firmwareValue[value]}</span>}
+      </SettingsRow>;
+    })}
+  </SettingsSection>;
 }
 
 // A group the computer holds, wholly or in part: what it lets through, and

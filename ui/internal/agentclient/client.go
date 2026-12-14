@@ -227,6 +227,9 @@ type Client struct {
 	// (input.go).
 	installation agentv1.Installation
 	input        *agentv1.InputSettings
+	// firmware are the protections of the firmware osixia-atoll-agent read at
+	// its start, the last it said (firmware.go).
+	firmware *agentv1.FirmwareProtections
 	// instance and revision are those of the last response kept.
 	instance, revision uint64
 	// OnCapture receives each decision of the agent for the microphone,
@@ -366,6 +369,9 @@ func (c *Client) publish(response *agentv1.Response, err error) (*agentv1.Respon
 	}
 	c.installation = response.Installation
 	c.input = response.Input
+	if response.Firmware != nil {
+		c.firmware = proto.Clone(response.Firmware).(*agentv1.FirmwareProtections)
+	}
 	c.usbVM = response.UsbVm
 	c.networkVM = response.NetworkVm
 	c.hostWifi = response.HostWifi

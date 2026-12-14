@@ -1558,6 +1558,39 @@ message Response {
   // start: Secure Boot was not active under the product's keys alone at the
   // last start (ARCHITECTURE.md 6.0.1). Said by the start window.
   bool provisional_lock = 101;
+  // What osixia-atoll-agent read, once at its start, of the protections the
+  // firmware and the processor of this computer give (ARCHITECTURE.md
+  // 11.1.3), in every response: information for the administrator, which
+  // no decision follows.
+  FirmwareProtections firmware = 102;
+}
+
+// FirmwareProtections are the protections of the firmware and the processor
+// of the computer, as osixia-atoll-agent read them.
+message FirmwareProtections {
+  // Secure Boot active.
+  FirmwareProtection secure_boot = 1;
+  // The memory erased at the next start (MOR, its ClearMemory bit).
+  FirmwareProtection memory_erased = 2;
+  // The memory encrypted by the processor (Intel TME, AMD SME); AMD TSME
+  // cannot be read.
+  FirmwareProtection memory_encrypted = 3;
+  // The IOMMU translating the devices' memory accesses, the external
+  // (Thunderbolt) ports protected from the start.
+  FirmwareProtection dma = 4;
+  // A TPM 2.0.
+  FirmwareProtection tpm = 5;
+}
+
+// FirmwareProtection is one protection read.
+enum FirmwareProtection {
+  // Could not be read: unknown.
+  FIRMWARE_PROTECTION_UNSPECIFIED = 0;
+  FIRMWARE_PROTECTION_ON = 1;
+  // The computer has it, not active.
+  FIRMWARE_PROTECTION_OFF = 2;
+  // The computer does not have it.
+  FIRMWARE_PROTECTION_ABSENT = 3;
 }
 
 // ManagedIsletResources is what a managed islet uses and is given.

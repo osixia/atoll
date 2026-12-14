@@ -33,6 +33,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/btvm"
 	"github.com/osixia/atoll/agent/internal/builtin"
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
+	"github.com/osixia/atoll/agent/internal/firmware"
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	"github.com/osixia/atoll/agent/internal/holders"
 	"github.com/osixia/atoll/agent/internal/hostbt"
@@ -1222,6 +1223,8 @@ func main() {
 	// keyboard and the mouse of the computer.
 	inputs := input.Open(*inputStore)
 	call = withInput(call, inputs, mode == holders.ISO, input.SystemLayout, policies.Computer)
+	// The protections of the firmware, read once, in every response.
+	call = withFirmware(call, firmware.Read(firmware.System))
 	// On our ISO, the TPM lock left provisional at this start.
 	call = withProvisionalLock(call, mode == holders.ISO, provisionalMark)
 	// The policies, read and changed, their revision in every response; that

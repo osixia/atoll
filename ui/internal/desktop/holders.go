@@ -19,6 +19,15 @@ func (a *App) holdings() []agentclient.Holding {
 	return a.Agent.Holdings()
 }
 
+// firmware is what osixia-atoll-agent read of the protections of the
+// firmware, nil without it.
+func (a *App) firmware() *agentclient.Firmware {
+	if a.Agent == nil {
+		return nil
+	}
+	return a.Agent.Firmware()
+}
+
 // TryGroup gives the functions of group (network, devices) to holder (vm or
 // computer), step after step; the USB devices are given back by
 // themselves unless ConfirmHolder within 30 s.

@@ -119,7 +119,7 @@ Parcours court :
 ## Écarts entre ARCHITECTURE.md et le code : à coder, dans cet ordre
 
 1. **Prérequis de l’installation**, à essayer (ARCHITECTURE.md 6.0, 11.6) : dans la VM UEFI, l’installation arrêtée sans virtualisation (VM sans `/dev/kvm` imbriqué) et avec moins de 8 Gio ; sur le portable, l’installation qui passe.
-2. **Protections du micrologiciel lues** (ARCHITECTURE.md 11.1.3) : MOR, TME, protection DMA et TPM, montrés à l’administrateur dans Protection, sans bloquer.
+2. **Protections du micrologiciel lues** (ARCHITECTURE.md 11.1.3), à essayer sur la machine : en mode administrateur, Protection montre « Protections de cet ordinateur » comme le dit le journal de `osixia-atoll-agent` au démarrage (« firmware: secure boot … ») ; Secure Boot et l’effacement de la mémoire changés dans les réglages de démarrage, puis redémarré, suivis ; sur une machine avec Thunderbolt, la protection de ses ports.
 3. **Recherche des mises à jour par `osixia-atoll-agent`** (ARCHITECTURE.md 12.9, 13.3) : le minuteur, son décalage au hasard, la reprise à 15 minutes et `updates-searched.json` passent de l’interface à l’agent.
 4. **Swap chiffré de notre ISO** (ARCHITECTURE.md 2, 6.0.1, 10.2) : posé par l’installation, chiffré par une clé tirée à chaque démarrage.
 
