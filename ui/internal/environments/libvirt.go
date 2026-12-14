@@ -28,16 +28,16 @@ type Libvirt struct {
 	// that the guest orders its screens as they stand.
 	ScreenPlaces func() map[string]int
 	// ScreensShown tells the number of screens shown of a VM to its guest agent.
-	ScreensShown func(id string, screens int)
+	ScreensShown func(viewer context.Context, id string, screens int)
 	// Allot gives the memory and the processors an environment starts with,
 	// 0 for those of its definition (vm_resources.go).
-	Allot   func(id string) Allotment
+	Allot func(id string) Allotment
 	// Virtualization gives the choice of the person to let an environment
 	// start its own VMs, and whether she made one; osixia-atoll-agent decides
 	// with the policy (ARCHITECTURE.md 8.5).
 	Virtualization func(id string) (on, chosen bool)
-	mu      sync.Mutex
-	viewers map[string]context.CancelFunc
+	mu             sync.Mutex
+	viewers        map[string]context.CancelFunc
 	// cpuSamples only advances when an environment page requests a measurement.
 	cpuSamples map[string]cpuSample
 	// lifecycle holds those who follow the islets (OnLifecycle).
@@ -159,6 +159,10 @@ func (l *Libvirt) Show(ctx context.Context, e Environment, screens []string) err
 	}
 	cmd := exec.CommandContext(vctx, exe, args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if count := len(screens); l.ScreensShown != nil && count > 1 {
+		cmd.Args = append(cmd.Args, "--notify-screens")
+		cmd.Stdout = &screenNotice{notify: func() { l.ScreensShown(vctx, e.ID, count) }}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -166,7 +170,7 @@ func (l *Libvirt) Show(ctx context.Context, e Environment, screens []string) err
 		return fmt.Errorf("%s n’a pas pu s’afficher. %s", e.Name, retry)
 	}
 	if l.ScreensShown != nil {
-		l.ScreensShown(e.ID, len(screens))
+		l.ScreensShown(vctx, e.ID, len(screens))
 	}
 	l.mu.Lock()
 	if l.viewers == nil {
@@ -175,11 +179,29 @@ func (l *Libvirt) Show(ctx context.Context, e Environment, screens []string) err
 	l.viewers[e.ID] = cancel
 	l.mu.Unlock()
 	go func() {
+		defer cancel()
 		if err := cmd.Wait(); err != nil && vctx.Err() == nil {
 			log.Printf("environments: viewer of %s: %v", e.ID, err)
 		}
 	}()
 	return nil
+}
+
+// On a cold start the first request can precede the Windows session.
+// The viewer signals the first SPICE agent connection with a single byte.
+// Only repeat the original request, once, with the host's own screen count.
+type screenNotice struct {
+	notify func()
+}
+
+func (s *screenNotice) Write(p []byte) (int, error) {
+	if notify := s.notify; notify != nil {
+		s.notify = nil
+		if len(p) == 1 && p[0] == 1 {
+			notify()
+		}
+	}
+	return len(p), nil
 }
 
 func viewerArgs(socket string, e Environment, screens int) []string {

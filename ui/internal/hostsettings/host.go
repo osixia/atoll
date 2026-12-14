@@ -33,10 +33,11 @@ import (
 const (
 	// usbPoll reads the USB devices again when the kernel does not tell
 	// them plugged in (followUSB).
-	usbPoll        = 2 * time.Second
-	refreshPeriod  = 30 * time.Second
-	retryPeriod    = 10 * time.Second
-	signalDebounce = 300 * time.Millisecond
+	usbPoll       = 2 * time.Second
+	refreshPeriod = 30 * time.Second
+	retryPeriod   = 10 * time.Second
+	usbSettle     = 300 * time.Millisecond
+	radioBatch    = 100 * time.Millisecond
 	// scanFor bounds a search for Wi-Fi networks.
 	scanFor     = 15 * time.Second
 	callTimeout = 60 * time.Second
@@ -236,6 +237,8 @@ func (h *Host) follow(ctx context.Context, changed func(), usb, wake, lost <-cha
 	full := time.NewTicker(refreshPeriod)
 	defer full.Stop()
 	h.refresh(conn, changed, readAll)
+	var pending refreshParts
+	var radio <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -244,24 +247,17 @@ func (h *Host) follow(ctx context.Context, changed func(), usb, wake, lost <-cha
 			if !ok {
 				return
 			}
-			// A burst can contain changes from both services. Limit the
-			// drain to the pending batch so USB and cancellation get a turn.
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(signalDebounce):
+			// Start at the first signal. Later signals join the batch
+			// without postponing it or blocking a USB wake.
+			if radio == nil {
+				radio = time.After(radioBatch)
 			}
-			parts := signalParts(signal)
-			for range len(signals) {
-				next, ok := <-signals
-				if !ok {
-					return
-				}
-				parts |= signalParts(next)
-			}
-			h.refresh(conn, changed, parts)
+			pending |= signalParts(signal)
+		case <-radio:
+			h.refresh(conn, changed, pending)
+			pending, radio = 0, nil
 		case <-usb:
-			settle.Reset(signalDebounce)
+			settle.Reset(usbSettle)
 		case <-settle.C:
 			h.refreshUSB(changed)
 		case <-wake:
@@ -276,6 +272,7 @@ func (h *Host) follow(ctx context.Context, changed func(), usb, wake, lost <-cha
 			h.refreshUSB(changed)
 		case <-full.C:
 			h.refresh(conn, changed, readAll)
+			pending, radio = 0, nil
 		}
 	}
 }

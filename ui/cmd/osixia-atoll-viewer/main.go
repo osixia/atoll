@@ -486,6 +486,7 @@ func main() {
 	id := flag.String("id", "", "identifier of the environment, which names its windows for the labwc rules")
 	environment := flag.String("environment", "", "name of the environment")
 	screens := flag.Int("screens", 1, "screens of the VM to show")
+	notifyScreens := flag.Bool("notify-screens", false, "signal the first SPICE agent connection on standard output")
 	screenX := flag.String("screen-x", "", "place of each screen from the left on the host, separated by commas; by default in the order of the screens")
 	banner := flag.String("banner", "", "warning of the captive portal VM, above its single screen")
 	title := flag.String("title", "", "title of the captive portal window")
@@ -511,11 +512,17 @@ func main() {
 	}
 	cURI, cHandoff, cID, cEnvironment := C.CString(*uri), C.CString(*handoffSocket), C.CString(*id), C.CString(*environment)
 	if !portal {
+		if *notifyScreens && *screens > 1 {
+			go func() {
+				<-spiceAgentReady
+				_, _ = os.Stdout.Write([]byte{1})
+			}()
+		}
 		// The agent prepared a private directory for this session.
 		// A stale socket makes startup fail closed; remove it only after proving
 		// that no viewer still listens (the launcher normally ends the old one).
 		go func() {
-			if err := serveGuestClipboard(context.Background(), clipboard.Socket(*id), clipboardReady); err != nil {
+			if err := serveGuestClipboard(context.Background(), clipboard.Socket(*id), spiceAgentReady); err != nil {
 				log.Printf("clipboard endpoint unavailable: %v", err)
 			}
 		}()

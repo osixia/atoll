@@ -21,13 +21,18 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
+type memorySizeXML struct {
+	Unit  string `xml:"unit,attr"`
+	Value uint64 `xml:",chardata"`
+}
+
 type managedDefinition struct {
-	ID     string `xml:"id,attr"`
-	Memory struct {
-		Unit  string `xml:"unit,attr"`
-		Value uint64 `xml:",chardata"`
-	} `xml:"memory"`
-	VCPU struct {
+	ID            string         `xml:"id,attr"`
+	Memory        memorySizeXML  `xml:"memory"`
+	CurrentMemory *memorySizeXML `xml:"currentMemory"`
+	HardLimit     *memorySizeXML `xml:"memtune>hard_limit"`
+	SoftLimit     *memorySizeXML `xml:"memtune>soft_limit"`
+	VCPU          struct {
 		Current uint32 `xml:"current,attr"`
 		Value   uint32 `xml:",chardata"`
 	} `xml:"vcpu"`
@@ -47,8 +52,20 @@ type managedDefinition struct {
 }
 
 func (def managedDefinition) memoryMiB() uint32 {
-	kib := def.Memory.Value
-	switch def.Memory.Unit {
+	return def.Memory.miB()
+}
+
+// A previous attempt may have stopped after setmaxmem or setmem.
+func (def managedDefinition) memoryMatches(memory, hard, soft uint32) bool {
+	return def.memoryMiB() == memory &&
+		(def.CurrentMemory == nil || def.CurrentMemory.miB() == memory) &&
+		def.HardLimit != nil && def.HardLimit.miB() == hard &&
+		def.SoftLimit != nil && def.SoftLimit.miB() == soft
+}
+
+func (m memorySizeXML) miB() uint32 {
+	kib := m.Value
+	switch m.Unit {
 	case "", "KiB", "k":
 	case "MiB", "M":
 		kib *= 1024
@@ -208,20 +225,8 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 		cpus = def.cpus()
 	}
 	cpus = min(max(cpus, 1), uint32(runtime.NumCPU()))
-	if memoryMiB != def.memoryMiB() {
-		kib := strconv.FormatUint(uint64(memoryMiB)*1024, 10)
-		for _, args := range [][]string{
-			{"setmaxmem", d.uuid, kib, "--config"},
-			{"setmem", d.uuid, kib, "--config"},
-			{"memtune", d.uuid, "--config",
-				"--hard-limit", strconv.FormatUint(uint64(memoryMiB+isletdomain.GraphicsMaxMiB)*1024, 10),
-				"--soft-limit", strconv.FormatUint(uint64(memoryMiB+isletdomain.GraphicsHighMiB)*1024, 10)},
-		} {
-			if _, err := sysvm.Virsh(ctx, nil, args...); err != nil {
-				return err
-			}
-		}
-	}
+	// define writes back the whole original XML. Do it before changing
+	// memory, or it would undo both the allotment and its limits.
 	if cpus != def.cpus() && strings.Contains(string(raw), "<topology ") {
 		// One socket of cpus cores (isletdomain): libvirt refuses setvcpus
 		// against a topology, so both change together.
@@ -237,6 +242,21 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 		for _, args := range [][]string{
 			{"setvcpus", d.uuid, n, "--config", "--maximum"},
 			{"setvcpus", d.uuid, n, "--config"},
+		} {
+			if _, err := sysvm.Virsh(ctx, nil, args...); err != nil {
+				return err
+			}
+		}
+	}
+	hard, soft := memoryMiB+isletdomain.GraphicsMaxMiB, memoryMiB+isletdomain.GraphicsHighMiB
+	if !def.memoryMatches(memoryMiB, hard, soft) {
+		kib := strconv.FormatUint(uint64(memoryMiB)*1024, 10)
+		for _, args := range [][]string{
+			{"setmaxmem", d.uuid, kib, "--config"},
+			{"setmem", d.uuid, kib, "--config"},
+			{"memtune", d.uuid, "--config",
+				"--hard-limit", strconv.FormatUint(uint64(hard)*1024, 10),
+				"--soft-limit", strconv.FormatUint(uint64(soft)*1024, 10)},
 		} {
 			if _, err := sysvm.Virsh(ctx, nil, args...); err != nil {
 				return err

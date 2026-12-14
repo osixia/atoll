@@ -201,6 +201,19 @@ L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixi
   des limites de concurrence. Ne pas ajouter de cache DNS partagé entre
   invités ou tunnels pour économiser des requêtes.
 
+## Délais côté hôte (14 décembre 2026)
+
+Médianes de cinq essais sur le portable de développement. La fenêtre simulée mesure le temps de `show(ViewFull)` jusqu’à l’appel de présentation sur un écran, hors rendu. L’essai réseau utilise le bus D-Bus privé de `testRadios`, 24 réseaux et 8 périphériques simulés. Le délai va du premier de dix signaux consécutifs à la lecture des 27 propriétés réseau, à la milliseconde près.
+
+| Opération | Avant | Après |
+| --- | ---: | ---: |
+| Présentation de la grande fenêtre | 180,6 ms | 100,3 ms |
+| Relecture du réseau de l’ordinateur | 328 ms | 108 ms |
+
+**Sortie audio commune des îlots.** Essai de `pw-cat` sur un serveur PipeWire privé avec la configuration de l’îlot et une sortie vers un tube. Le générateur fournit 3,2 s de son stéréo à 48 kHz, après 100 ms de démarrage. Deux passages par réglage et taille de bloc. Le compteur des échantillons par canal permet de détecter les pertes après la première seconde.
+
+Avec des blocs de 1 024 échantillons par canal, aucune perte pour la cible par défaut de 100 ms ni pour 30 et 40 ms. Avec 2 048, aucune perte par défaut, des pertes aux deux passages à 30 et 40 ms. La cible de 20 ms a aussi perdu des échantillons sur un flux par blocs de 10 ms. La cible de lecture commune reste inchangée. Le banc ne mesure ni le délai complet depuis un îlot ni le Bluetooth.
+
 ## Son de la VM Bluetooth (14 décembre 2026)
 
 Essai local du relais `feed` sur le portable de développement. Un flux stéréo 48 kHz, 16 bits, arrive par blocs de 10 ms pendant 1,4 s. Un lecteur simulé consomme le son au même rythme après un éventuel retard initial. Il lit par périodes de 37,5 puis 20 ms, durées obtenues avec `aplay -D null` pour les tampons demandés de 150 puis 80 ms. La file du relais passe de 15 à 5 blocs et le tube Linux de 65 536 à 4 096 octets sur ce banc.

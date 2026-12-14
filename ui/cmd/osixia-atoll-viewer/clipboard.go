@@ -23,12 +23,12 @@ type clipResult struct {
 var clipMu sync.Mutex
 var clipWait = map[uint64]chan clipResult{}
 var clipSequence atomic.Uint64
-var clipboardReady = make(chan struct{})
-var clipboardReadyOnce sync.Once
+var spiceAgentReady = make(chan struct{})
+var spiceAgentOnce sync.Once
 
 //export clipboardAgentConnected
 func clipboardAgentConnected() {
-	clipboardReadyOnce.Do(func() { close(clipboardReady) })
+	spiceAgentOnce.Do(func() { close(spiceAgentReady) })
 }
 
 // Do not publish a listener while the new viewer still connects to the

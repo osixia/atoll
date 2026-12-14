@@ -229,6 +229,9 @@ Rien de ce qui suit n’a été essayé ; `make dev` d’abord quand `osixia-ato
 
 ## Robustesse et contrôle des accès — essais sur la machine
 
+- Après `make dev`, modifier ensemble la mémoire et le nombre de cœurs d’un îlot éteint. Vérifier au premier démarrage les deux valeurs et les limites de mémoire, y compris avec des valeurs imposées.
+- Essayer Windows sur deux écrans dès le démarrage puis à la reprise. Vérifier le réveil du second écran à la connexion de l’agent SPICE, puis le passage à un écran pendant la connexion. Vérifier aussi le focus clavier à l’ouverture de la grande fenêtre et les branchements USB pendant une recherche Wi-Fi ou Bluetooth.
+- Pour le son des îlots, mesurer les tailles des blocs réellement émis et les coupures avec deux graphes PipeWire avant de raccourcir la latence de lecture commune.
 - Après `make dev`, comparer le décalage entre l’image et le son du même îlot sur la même enceinte, Bluetooth confié à la VM puis géré par l’ordinateur. Vérifier le début de lecture, la reprise après plus de 5 s de silence et plusieurs minutes de lecture sous charge. Relever les coupures, les blocs écartés, le tampon obtenu par `aplay`, le CPU et les réveils de la VM Bluetooth.
 - Mesurer pendant une minute le CPU et les réveils de l’interface et des VM système, fenêtre ouverte puis masquée, au repos et pendant une recherche Wi-Fi et Bluetooth. Vérifier les barres et les demandes de périphériques sur plusieurs écrans avec un branchement USB simultané, puis un verrouillage et un déverrouillage.
 - Après `make dev` : vérifier qu’un catalogue privé ne fournit plus son accès pendant le verrouillage, avec les réglages personnels suspendus, puis redevient utilisable au déverrouillage.

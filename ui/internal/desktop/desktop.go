@@ -1906,10 +1906,9 @@ func (a *App) pageBlanked() {
 }
 
 // veilDelay lets the bar processes show their veils before the full
-// interface maps: mapped last, it keeps the keyboard focus. Long enough for
-// the veil to be almost in (100 ms, veil.tsx) when the window comes: shown
-// together, the window and the veil looked stuck to each other.
-const veilDelay = 180 * time.Millisecond
+// interface maps: mapped last, it keeps the keyboard focus. Match the
+// opening transition of the veil (veil.tsx).
+const veilDelay = 100 * time.Millisecond
 
 // staysFor tells whether the window, showing a compact view opened on the
 // given screen, stays to show the next one (switchMini): from a compact view

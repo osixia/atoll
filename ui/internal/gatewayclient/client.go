@@ -93,9 +93,13 @@ func (c *Client) writeSharing(conn *net.UnixConn) {
 
 // SetScreens gives the number of screens shown of an instance. It is kept and
 // given again after a reconnection.
-func (c *Client) SetScreens(id string, count int) {
+func (c *Client) SetScreens(viewer context.Context, id string, count int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A readiness notice from a replaced viewer must not undo the new layout.
+	if viewer.Err() != nil {
+		return
+	}
 	if c.screens == nil {
 		c.screens = map[string]uint32{}
 	}
