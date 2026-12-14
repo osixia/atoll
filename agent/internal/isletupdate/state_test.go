@@ -210,3 +210,49 @@ func TestDiskTransactionSurvivesRestart(t *testing.T) {
 		t.Fatal("unfinished substitution overwritten")
 	}
 }
+
+func TestSearches(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	c := policy.Computer{}
+	none := func(time.Duration) time.Duration { return 0 }
+	if next := s.NextSearch(day0, c); !next.Equal(day0.Add(SearchFirst)) {
+		t.Fatalf("never searched: %v", next)
+	}
+	// Ended well: the frequency of the rules, less 5 % with nothing drawn.
+	every := policy.DefaultUpdateCheckHours * time.Hour
+	next, err := s.Searched(day0, true, c, none)
+	if err != nil || !next.Equal(day0.Add(every-every/20)) {
+		t.Fatalf("after a search: %v %v", next, err)
+	}
+	// Kept for the computer, across a restart of osixia-atoll-agent.
+	s = OpenState(path)
+	if got := s.NextSearch(day0.Add(time.Hour), c); !got.Equal(next) {
+		t.Fatalf("after a restart: %v, not %v", got, next)
+	}
+	// A restart past its time: SearchFirst after the start.
+	late := day0.Add(2 * every)
+	if got := s.NextSearch(late, c); !got.Equal(late.Add(SearchFirst)) {
+		t.Fatalf("restart past due: %v", got)
+	}
+	// A shorter frequency set since the last search counts at once.
+	hourly := policy.Computer{UpdateCheckHours: &policy.Setting[int]{Value: 1}}
+	if got := s.NextSearch(day0, hourly); !got.Equal(day0.Add(time.Hour)) {
+		t.Fatalf("frequency shortened: %v", got)
+	}
+	// Did not end well: again after SearchRetry, the last good one kept.
+	failed := day0.Add(every)
+	if next, err := s.Searched(failed, false, c, none); err != nil || !next.Equal(failed.Add(SearchRetry)) {
+		t.Fatalf("after a failure: %v %v", next, err)
+	}
+	for _, rules := range []policy.Computer{c, hourly} {
+		if got := s.NextSearch(failed.Add(-time.Hour), rules); !got.Equal(failed.Add(SearchRetry)) {
+			t.Fatalf("retry brought forward by the frequency: %v", got)
+		}
+	}
+	// The drawn part stays within 10 % of the frequency.
+	var span time.Duration
+	if _, err := s.Searched(day0, true, c, func(d time.Duration) time.Duration { span = d; return d - 1 }); err != nil || span != every/10 {
+		t.Fatalf("drawn over %v: %v", span, err)
+	}
+}

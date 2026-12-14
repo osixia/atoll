@@ -58,6 +58,13 @@ type stateFile struct {
 	// said (Disk), the most recent last.
 	Disks   []string            `json:"disks,omitempty"`
 	Pending map[string]Prepared `json:"pending,omitempty"`
+	// SearchedUnix is when the last search that ended well was, TriedUnix
+	// the last search, ended well or not, NextSearchUnix when the next one
+	// is due (ARCHITECTURE.md 13.3, « Quand chercher »): one for the
+	// computer, whoever is in session.
+	SearchedUnix   int64 `json:"searchedUnix,omitempty"`
+	TriedUnix      int64 `json:"triedUnix,omitempty"`
+	NextSearchUnix int64 `json:"nextSearchUnix,omitempty"`
 }
 
 // maxDisks bounds the prints kept.
@@ -374,6 +381,73 @@ func (s *State) Current(now time.Time, c policy.Computer) Plan {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.plan(now, c, s.f.Seen)
+}
+
+// The searches of new versions (ARCHITECTURE.md 13.3, « Quand chercher »):
+// SearchFirst after the start of osixia-atoll-agent, the computer first;
+// SearchRetry after a search that did not end well, or while a new version
+// waits for its islet to close.
+const (
+	SearchFirst = 2 * time.Minute
+	SearchRetry = 15 * time.Minute
+)
+
+// NextSearch is when the next search is due: the one drawn after the last
+// search; never later than the frequency of the rules c after the last one
+// that ended well, when that comes after the last search (a frequency
+// shortened since, not a retry); never before SearchFirst after started.
+func (s *State) NextSearch(started time.Time, c policy.Computer) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	first := started.Add(SearchFirst)
+	var next time.Time
+	if s.f.NextSearchUnix > 0 {
+		next = time.Unix(s.f.NextSearchUnix, 0)
+	}
+	if s.f.SearchedUnix > 0 {
+		due := time.Unix(s.f.SearchedUnix, 0).Add(checkEvery(c))
+		if next.IsZero() || due.Before(next) && due.Unix() > s.f.TriedUnix {
+			next = due
+		}
+	}
+	if next.Before(first) {
+		return first
+	}
+	return next
+}
+
+// Searched keeps how a search ended and draws the next: after the frequency
+// of the rules c, a little drawn at random (draw, of a span, gives a
+// duration in it) so that the computers of an organisation do not ask all
+// at once; after SearchRetry when it did not end well.
+func (s *State) Searched(now time.Time, ended bool, c policy.Computer, draw func(time.Duration) time.Duration) (time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return time.Time{}, s.loadErr
+	}
+	before := s.f
+	next := now.Add(SearchRetry)
+	if ended {
+		every := checkEvery(c)
+		next = now.Add(every - every/20 + draw(every/10))
+		s.f.SearchedUnix = now.Unix()
+	}
+	s.f.TriedUnix, s.f.NextSearchUnix = now.Unix(), next.Unix()
+	if err := s.save(); err != nil {
+		s.f = before
+		return time.Time{}, err
+	}
+	return next, nil
+}
+
+// checkEvery is the frequency of the searches of the rules c.
+func checkEvery(c policy.Computer) time.Duration {
+	hours := c.Updates().CheckHours
+	if hours <= 0 {
+		hours = policy.DefaultUpdateCheckHours
+	}
+	return time.Duration(hours) * time.Hour
 }
 
 // ErrNotDeferrable refuses « Plus tard » when the policy allows no deferral.
