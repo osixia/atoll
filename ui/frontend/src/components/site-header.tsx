@@ -70,8 +70,8 @@ export function SiteHeader({panel, navigate, admin, adminShown, state, busy, run
 }
 
 // Above the title of a page that is not a tab, the way back to it: the
-// archipelago of an islet before its name, « Îlots » when there is only one,
-// leads to the islets, at that archipelago.
+// archipelago of an islet, when there are several, before its name leads to
+// the islets, at that archipelago.
 export function PageTrail({panel, title, archipelago, navigate}: {panel: Panel; title?: string; archipelago?: {group: string; name: string}; navigate(panel: Panel): void}) {
   const path = trail(panel);
   if (path.length < 2) return null;

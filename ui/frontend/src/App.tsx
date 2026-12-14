@@ -491,9 +491,9 @@ export default function App() {
   // The page of an islet, or that of its settings.
   const settingsOf = isIsletSettingsPanel(panel) ? isletOfSettings(panel) : isIsletResourcesPanel(panel) ? isletOfResources(panel) : undefined;
   const environment = state?.environments.find(e => e.id === (settingsOf ?? panel));
-  // Its archipelago in the trail, leading to it on home; « Îlots » when
-  // there is only one.
-  const archipelago = state && environment ? {group: groupOf(state, environment.id), name: new Set(state.environments.map(e => groupOf(state, e.id))).size > 1 ? groupName(state, groupOf(state, environment.id)) : 'Îlots'} : undefined;
+  // Its archipelago in the trail, leading to it on home; none when there
+  // is only one: « Mes îlots » then leads straight to the islet.
+  const archipelago = state && environment && new Set(state.environments.map(e => groupOf(state, e.id))).size > 1 ? {group: groupOf(state, environment.id), name: groupName(state, groupOf(state, environment.id))} : undefined;
   // The full view takes its screen under the bar, transparent: the veil of
   // its screen, or its background, shows its lights, its picture and its
   // waves, in the colour of the page (ARCHITECTURE.md 10.7), already there
