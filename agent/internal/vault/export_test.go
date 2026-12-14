@@ -13,7 +13,7 @@ import (
 func TestPrivateReadOnlyExport(t *testing.T) {
 	v, f := newFake(t)
 	ctx := context.Background()
-	w := who{uid: 1000, person: "alice"}
+	w := who{uid: testUID, person: "alice"}
 	if err := os.MkdirAll(v.Images, 0700); err != nil {
 		t.Fatal(err)
 	}

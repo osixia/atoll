@@ -38,7 +38,7 @@ func TestExportWorkspaceRequiresReadOnlySourceAndCleansUp(t *testing.T) {
 	v, f := newFake(t)
 	v.ExportWork = filepath.Join(filepath.Dir(v.Images), "workspace")
 	v.WorkMount = v.Mount
-	w := who{uid: 1000, person: "alice"}
+	w := who{uid: testUID, person: "alice"}
 	if outcome, err := v.openExportWork(t.Context(), w, 256<<20); err != nil || outcome != vaultv1.Outcome_OUTCOME_MISSING {
 		t.Fatalf("workspace without source: %v %v", outcome, err)
 	}
@@ -104,7 +104,7 @@ func TestExportWorkspaceMountFailureLeavesSourceForCleanup(t *testing.T) {
 	v.ExportWork = filepath.Join(filepath.Dir(v.Images), "workspace")
 	failure := errors.New("mount failed")
 	v.WorkMount = func(string, string) error { return failure }
-	w := who{uid: 1000, person: "alice"}
+	w := who{uid: testUID, person: "alice"}
 	source := ExportSpace(v.Images, w.person)
 	if err := os.MkdirAll(source, 0700); err != nil {
 		t.Fatal(err)

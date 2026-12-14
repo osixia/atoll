@@ -58,6 +58,9 @@ type reception struct {
 
 // prepare checks the announce and the room, and opens the folder of the
 // source; the answer to the host is Ready, or Refuse with its reason.
+// spaceOf tells the free space of a folder; moved by tests.
+var spaceOf = freeSpace
+
 func (r *Receiver) prepare(dir string, in *filesv1.Incoming) (*reception, filesv1.Refuse_Reason, error) {
 	want, err := files.CheckIncoming(in, files.MaxTotalSize)
 	if err != nil {
@@ -66,7 +69,7 @@ func (r *Receiver) prepare(dir string, in *filesv1.Incoming) (*reception, filesv
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return nil, filesv1.Refuse_REASON_FAILED, err
 	}
-	if free, err := freeSpace(dir); err != nil || free < want.Size+spaceMargin {
+	if free, err := spaceOf(dir); err != nil || free < want.Size+spaceMargin {
 		return nil, filesv1.Refuse_REASON_NO_SPACE, fmt.Errorf("%d bytes free for %d", free, want.Size)
 	}
 	base, err := os.OpenRoot(dir)

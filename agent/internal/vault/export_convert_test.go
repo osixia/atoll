@@ -10,7 +10,7 @@ import (
 
 func TestExportConversionRefusesRootAndSessionIdentity(t *testing.T) {
 	v, f := newFake(t)
-	w := who{uid: 1000, person: "alice"}
+	w := who{uid: testUID, person: "alice"}
 	v.ExportWork = filepath.Join(filepath.Dir(v.Images), "work")
 	f.mounts[filepath.Join(v.ExportWork, w.person)] = true
 	f.opened[exportWorkMapper(w.person)] = true

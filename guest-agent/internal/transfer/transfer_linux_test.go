@@ -368,6 +368,10 @@ func TestLeftoversRemovedAtNextSend(t *testing.T) {
 }
 
 func TestRefusals(t *testing.T) {
+	// A disk with less free space than the largest transfer, whatever the
+	// one the tests run on has.
+	spaceOf = func(string) (uint64, error) { return files.MaxTotalSize / 2, nil }
+	t.Cleanup(func() { spaceOf = freeSpace })
 	r := &Receiver{Dir: t.TempDir()}
 	for name, in := range map[string]*filesv1.Incoming{
 		"source path": {SourceName: "../x", ItemCount: 1, FileCount: 1},

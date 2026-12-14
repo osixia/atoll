@@ -24,7 +24,7 @@ func TestPublishIsletStorageRefusesClosedVault(t *testing.T) {
 	}
 	r := &vaultv1.Request{
 		Operation: vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE,
-		Uid:       1000, Person: "alice",
+		Uid:       testUID, Person: "alice",
 		ManagedStorage: &vaultv1.ManagedStorage{Id: "islet-1", Uid: 64991, Gid: 109},
 	}
 	out, err := v.Do(context.Background(), r)

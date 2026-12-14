@@ -27,9 +27,9 @@ jobs:
         with:
           node-version: 22
       # What cgo compiles against: Wails (GTK 4, WebKitGTK 6), PipeWire, and
-      # spice-gtk for the viewer.
+      # spice-gtk for the viewer; qemu-img, which the islet builder runs.
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libpipewire-0.3-dev libspice-client-gtk-3.0-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libpipewire-0.3-dev libspice-client-gtk-3.0-dev qemu-utils
       # The interface embeds the built frontend.
       - run: make frontend test

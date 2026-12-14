@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,6 +60,13 @@ func newFake(t *testing.T) (*Vaults, *fake) {
 	}
 	return v, f
 }
+
+// testUID is the account of the person in the tests: the one that runs
+// them, which may give a space to itself, whatever its number.
+var (
+	testUID     = uint32(os.Getuid())
+	testAccount = strconv.Itoa(os.Getuid())
+)
 
 // slotOf is the value of --key-slot in args.
 func slotOf(args []string) string {
@@ -143,7 +151,7 @@ func (f *fake) run(_ context.Context, keys [][]byte, name string, args ...string
 
 func do(t *testing.T, v *Vaults, op vaultv1.Operation, secret string) *vaultv1.Response {
 	t.Helper()
-	r, err := v.Do(context.Background(), &vaultv1.Request{Operation: op, Uid: 1000, Person: "p1", Secret: []byte(secret), Recovery: []byte("RECOVERY")})
+	r, err := v.Do(context.Background(), &vaultv1.Request{Operation: op, Uid: testUID, Person: "p1", Secret: []byte(secret), Recovery: []byte("RECOVERY")})
 	if err != nil {
 		t.Fatalf("%s: %v", op, err)
 	}
@@ -216,7 +224,7 @@ func TestCreateRefuses(t *testing.T) {
 	// A failure removes what was made.
 	v, f = newFake(t)
 	v.Mount = func(string, string) error { return errors.New("no") }
-	if r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Uid: 1000, Person: "p1", Secret: []byte("s"), Recovery: []byte("r")}); r.Outcome != vaultv1.Outcome_OUTCOME_FAILED || r.Exists {
+	if r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Uid: testUID, Person: "p1", Secret: []byte("s"), Recovery: []byte("r")}); r.Outcome != vaultv1.Outcome_OUTCOME_FAILED || r.Exists {
 		t.Fatalf("failed create: %v", r)
 	}
 	entries, _ := os.ReadDir(v.Images)
@@ -228,7 +236,7 @@ func TestCreateRefuses(t *testing.T) {
 			t.Fatalf("account %d: %v", uid, r)
 		}
 	}
-	if _, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_OPEN, Uid: 1000, Person: "p1", Secret: []byte(strings.Repeat("a", MaxSecret+1))}); err == nil {
+	if _, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_OPEN, Uid: testUID, Person: "p1", Secret: []byte(strings.Repeat("a", MaxSecret+1))}); err == nil {
 		t.Fatal("long secret accepted")
 	}
 }
@@ -240,7 +248,7 @@ func TestRecover(t *testing.T) {
 	v, f := newFake(t)
 	recover := func(recovery, secret, newRecovery string) *vaultv1.Response {
 		t.Helper()
-		r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_RECOVER, Uid: 1000, Person: "p1",
+		r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_RECOVER, Uid: testUID, Person: "p1",
 			Recovery: []byte(recovery), NewSecret: []byte(secret), NewRecovery: []byte(newRecovery)})
 		return r
 	}
@@ -303,7 +311,7 @@ func TestRecover(t *testing.T) {
 	}
 	// A vault is never made without its recovery key.
 	v, _ = newFake(t)
-	if r, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Uid: 1000, Person: "p1", Secret: []byte("s")}); err == nil || r.Exists {
+	if r, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Uid: testUID, Person: "p1", Secret: []byte("s")}); err == nil || r.Exists {
 		t.Fatalf("create without recovery key: %v", r)
 	}
 }
@@ -351,7 +359,7 @@ func TestChange(t *testing.T) {
 	v, f := newFake(t)
 	change := func(current, secret string) *vaultv1.Response {
 		t.Helper()
-		r, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CHANGE, Uid: 1000, Person: "p1", Secret: []byte(current), NewSecret: []byte(secret)})
+		r, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CHANGE, Uid: testUID, Person: "p1", Secret: []byte(current), NewSecret: []byte(secret)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -395,7 +403,7 @@ func TestRecoveryToken(t *testing.T) {
 	ctx := context.Background()
 	token := func() *vaultv1.Response {
 		t.Helper()
-		r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_TOKEN, Uid: 1000, Person: "p1"})
+		r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_TOKEN, Uid: testUID, Person: "p1"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -404,14 +412,14 @@ func TestRecoveryToken(t *testing.T) {
 	if r := token(); r.Outcome != vaultv1.Outcome_OUTCOME_MISSING {
 		t.Fatalf("without vault: %v", r)
 	}
-	if r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Uid: 1000, Person: "p1", Secret: []byte("secret"), Recovery: []byte("RANDOM KEY"), Token: []byte("sealed for the administrator")}); err != nil || r.Outcome != vaultv1.Outcome_OUTCOME_DONE {
+	if r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Uid: testUID, Person: "p1", Secret: []byte("secret"), Recovery: []byte("RANDOM KEY"), Token: []byte("sealed for the administrator")}); err != nil || r.Outcome != vaultv1.Outcome_OUTCOME_DONE {
 		t.Fatalf("create: %v %v", r, err)
 	}
 	if r := token(); string(r.Token) != "sealed for the administrator" {
 		t.Fatalf("token: %v", r)
 	}
 	do(t, v, vaultv1.Operation_OPERATION_CLOSE, "")
-	if r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_RECOVER, Uid: 1000, Person: "p1", Recovery: []byte("RANDOM KEY"), NewSecret: []byte("new"), NewRecovery: []byte("RANDOM KEY 2"), Token: []byte("sealed again")}); err != nil || r.Outcome != vaultv1.Outcome_OUTCOME_DONE {
+	if r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_RECOVER, Uid: testUID, Person: "p1", Recovery: []byte("RANDOM KEY"), NewSecret: []byte("new"), NewRecovery: []byte("RANDOM KEY 2"), Token: []byte("sealed again")}); err != nil || r.Outcome != vaultv1.Outcome_OUTCOME_DONE {
 		t.Fatalf("recover: %v %v", r, err)
 	}
 	if r := token(); string(r.Token) != "sealed again" {
@@ -428,7 +436,7 @@ func TestReseal(t *testing.T) {
 	do(t, v, vaultv1.Operation_OPERATION_CREATE, "secret")
 	reseal := func(secret string) *vaultv1.Response {
 		t.Helper()
-		r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_RESEAL, Uid: 1000, Person: "p1", Secret: []byte(secret), NewRecovery: []byte("LONG KEY"), Token: []byte("sealed"), TokenKey: "print"})
+		r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_RESEAL, Uid: testUID, Person: "p1", Secret: []byte(secret), NewRecovery: []byte("LONG KEY"), Token: []byte("sealed"), TokenKey: "print"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -444,7 +452,7 @@ func TestReseal(t *testing.T) {
 	if len(slots) != 2 || slots["0"] != "secret" || slots["1"] != "LONG KEY" {
 		t.Fatalf("slots: %v", slots)
 	}
-	r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_TOKEN, Uid: 1000, Person: "p1"})
+	r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_TOKEN, Uid: testUID, Person: "p1"})
 	if err != nil || string(r.Token) != "sealed" || r.TokenKey != "print" {
 		t.Fatalf("token: %v %v", r, err)
 	}
@@ -490,7 +498,7 @@ func TestErasePersonRemovesOnlyFixedSubject(t *testing.T) {
 	v, f := newFake(t)
 	v.ExportClear = t.TempDir()
 	do(t, v, vaultv1.Operation_OPERATION_CREATE, "secret")
-	clear := filepath.Join(v.ExportClear, "1000")
+	clear := filepath.Join(v.ExportClear, testAccount)
 	for _, id := range []string{"p1", "p2"} {
 		os.MkdirAll(filepath.Join(clear, id), 0700)
 		os.WriteFile(filepath.Join(clear, id, "document"), []byte(id), 0600)
@@ -525,7 +533,7 @@ func TestErasePersonRemovesOnlyFixedSubject(t *testing.T) {
 func TestRemoveHomeAndAccountDirectory(t *testing.T) {
 	v, _ := newFake(t)
 	v.ExportClear = t.TempDir()
-	account := filepath.Join(v.ExportClear, "1000")
+	account := filepath.Join(v.ExportClear, testAccount)
 	outside := filepath.Join(t.TempDir(), "kept")
 	os.MkdirAll(filepath.Join(account, "home", ".config"), 0700)
 	os.WriteFile(outside, []byte("kept"), 0600)

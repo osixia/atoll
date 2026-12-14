@@ -109,7 +109,7 @@ func (s *suspension) run(ctx context.Context, keys [][]byte, name string, args .
 
 func doKey(t *testing.T, v *Vaults, op vaultv1.Operation, secret, recovery string) *vaultv1.Response {
 	t.Helper()
-	r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: op, Uid: 1000, Person: "p1", Secret: []byte(secret), Recovery: []byte(recovery)})
+	r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: op, Uid: testUID, Person: "p1", Secret: []byte(secret), Recovery: []byte(recovery)})
 	return r
 }
 
@@ -227,7 +227,7 @@ func TestSuspendFailures(t *testing.T) {
 	v, s = newSuspension(t)
 	do(t, v, vaultv1.Operation_OPERATION_CREATE, "secret")
 	s.fail["drop"] = true
-	if r, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_SUSPEND, Uid: 1000, Person: "p1"}); r.Outcome != vaultv1.Outcome_OUTCOME_DONE || !r.Suspended || err == nil {
+	if r, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_SUSPEND, Uid: testUID, Person: "p1"}); r.Outcome != vaultv1.Outcome_OUTCOME_DONE || !r.Suspended || err == nil {
 		t.Fatalf("cache kept: %v %v", r, err)
 	}
 	// Not open, or without vault.
@@ -286,7 +286,7 @@ func TestSuspendedRefuses(t *testing.T) {
 		vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES, vaultv1.Operation_OPERATION_MANAGED_CARRY,
 	} {
 		runs := len(s.runs)
-		r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: op, Uid: 1000, Person: "p1", Secret: []byte("secret"), NewSecret: []byte("n"), Recovery: []byte("RECOVERY"), NewRecovery: []byte("R2")})
+		r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: op, Uid: testUID, Person: "p1", Secret: []byte("secret"), NewSecret: []byte("n"), Recovery: []byte("RECOVERY"), NewRecovery: []byte("R2")})
 		if r.Outcome != vaultv1.Outcome_OUTCOME_BUSY || !r.Suspended || !r.Open || len(s.runs) != runs {
 			t.Fatalf("%s: %v %v", op, r, s.runs[runs:])
 		}
