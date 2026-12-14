@@ -118,7 +118,7 @@ Parcours court :
 
 ## Écarts entre ARCHITECTURE.md et le code : à coder, dans cet ordre
 
-1. **Prérequis de l’installation** (ARCHITECTURE.md 6.0, 11.6) : la virtualisation, la mémoire minimale, des contrôleurs USB et des cartes réseau qui peuvent partir aux VM système ; l’installation s’arrête et dit quoi faire.
+1. **Prérequis de l’installation** (ARCHITECTURE.md 6.0, 11.6) : reste la mémoire minimale, dont le seuil est à décider. À essayer dans la VM UEFI : l’installation arrêtée sans virtualisation (VM sans `/dev/kvm` imbriqué) ; sur le portable, l’installation qui passe.
 2. **Protections du micrologiciel lues** (ARCHITECTURE.md 11.1.3) : MOR, TME, protection DMA et TPM, montrés à l’administrateur dans Protection, sans bloquer.
 3. **Recherche des mises à jour par `osixia-atoll-agent`** (ARCHITECTURE.md 12.9, 13.3) : le minuteur, son décalage au hasard, la reprise à 15 minutes et `updates-searched.json` passent de l’interface à l’agent.
 4. **Swap chiffré de notre ISO** (ARCHITECTURE.md 2, 6.0.1, 10.2) : posé par l’installation, chiffré par une clé tirée à chaque démarrage.

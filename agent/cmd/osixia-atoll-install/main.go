@@ -195,7 +195,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		}
 		ukis[slot] = p
 	}
-	if err := checkIOMMU(); err != nil {
+	if err := checkHardware(); err != nil {
 		return err
 	}
 	// An Osixia Atoll here that the TPM no longer opens: repaired without
