@@ -32,7 +32,8 @@ echo src >bin/$vm/sources
 (cd bin/$vm && sha256sum vmlinuz initramfs.cpio VERSIONS >SHA256SUMS)
 EOF
 done
-: >scripts/sysvm-image.sh
+# The Debian tree of the images, made without network.
+printf 'sysvm_tree() { mkdir -p bin/.sysvm-root && echo "linux test" >bin/.sysvm-root/packages; }\n' >scripts/sysvm-image.sh
 printf 'echo test-version\n' >scripts/version.sh
 printf 'echo "portal $*" >>"$TEST_CALLS"\n' >scripts/vm.sh
 printf 'echo "packages $*" >>"$TEST_CALLS"\nmkdir -p bin/deb\nfor p; do : >"bin/deb/${p}_test_amd64.deb"; done\n' >scripts/packages.sh
