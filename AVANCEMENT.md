@@ -116,6 +116,16 @@ Parcours court :
 - **Îlots en couches, à essayer sur le poste** : recettes d’`atoll/islets` à refaire (`debian` avec `source` et `tags: ["13"]`, `ubuntu` avec `["26.04"]`, les autres avec `"from": "debian:13"`), puis une publication ; ajouter Perso d’un catalogue (Debian gardé sans être ajouté), puis Debian lui-même, sans le télécharger de nouveau ; Perso retiré avant d’ajouter Debian, ou Debian gardé par une autre personne : Debian ajouté sans téléchargement ; choisir la version 13 d’un îlot et vérifier qu’il la suit ; un îlot sur un îlot sur un îlot ; retrait du dernier îlot qui s’en sert ; export et duplication d’une personne avec ces îlots. Les fichiers en couches déjà publiés (format 2) et les anciennes bases (`/var/lib/osixia-atoll/bases`, à effacer à la main) ne servent plus.
 - **Fin de session avec un îlot allumé**, en session ajoutée (ARCHITECTURE.md 11.1.2), après `make dev` : un îlot ouvert, fin de session demandée au Linux ; l’îlot se ferme, puis le coffre (journal « the islets closed, then the vault » puis « closed at the end of the session ») ; rouvrir Atoll pendant la fermeture l’arrête.
 
+## Écarts entre ARCHITECTURE.md et le code : à coder, dans cet ordre
+
+1. **Contrôles de la CI** (ARCHITECTURE.md 3) : les projets ne dépendent les uns des autres que par `contracts` ; `buf breaking` contre `main`.
+2. **Prérequis de l’installation** (ARCHITECTURE.md 6.0, 11.6) : la virtualisation, la mémoire minimale, des contrôleurs USB et des cartes réseau qui peuvent partir aux VM système ; l’installation s’arrête et dit quoi faire.
+3. **Protections du micrologiciel lues** (ARCHITECTURE.md 11.1.3) : MOR, TME, protection DMA et TPM, montrés à l’administrateur dans Protection, sans bloquer.
+4. **Recherche des mises à jour par `osixia-atoll-agent`** (ARCHITECTURE.md 12.9, 13.3) : le minuteur, son décalage au hasard, la reprise à 15 minutes et `updates-searched.json` passent de l’interface à l’agent.
+5. **Swap chiffré de notre ISO** (ARCHITECTURE.md 2, 6.0.1, 10.2) : posé par l’installation, chiffré par une clé tirée à chaque démarrage.
+
+Plus tard : les contrôleurs USB réservés dès l’allumage (ARCHITECTURE.md 6.0.1, 11.6.1, à étudier sur le matériel) ; la question avant une bascule pour un envoi en route ou un appel (11.6.5).
+
 ## À essayer sur la machine
 
 - **Architecture des catalogues** (ARCHITECTURE.md 12.9) : republier les catalogues avec le champ obligatoire `architecture` (les anciens sans ce champ sont refusés). Essayer un catalogue signé mêlant AMD64 et ARM64 : variante AMD64 prioritaire sur ce poste, ARM64 proposée à défaut avec avertissement, étiquettes et nouvelles versions conservant l’architecture ; ajout depuis le réseau et une clé, îlot imposé et refus d’un fichier dont le manifeste contredit le catalogue. `osixia-atoll-islet tag -architecture arm64` ne doit pas déplacer l’étiquette AMD64. Construction automatisée ARM64 hors périmètre ; qualification du mode de dépannage ci-dessous.
