@@ -56,6 +56,45 @@ func TestSearchRescheduledByWatch(t *testing.T) {
 	}
 }
 
+// A deadline given during a search whose end osixia-atoll-agent was not told
+// does not replace the retry: the search waits isletUpdatesRetry, woken only
+// by a deadline given after.
+func TestSearchRetryIgnoresEarlierDeadline(t *testing.T) {
+	w := &searchWatch{}
+	a := &App{Agent: &agentclient.Client{IPC: w}}
+	send := func(revision uint64, next int64) {
+		t.Helper()
+		w.response = &agentv1.Response{Instance: 1, Revision: revision, IsletUpdatePlan: &agentv1.IsletUpdatePlan{NextSearchUnix: next}}
+		if err := a.Agent.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(1, time.Now().Add(time.Hour).Unix())
+	_, during := a.nextSearchIn()
+	// During the search, the watch gives a deadline already past.
+	send(2, time.Now().Add(-time.Minute).Unix())
+	select {
+	case <-during:
+	default:
+		t.Fatal("watch did not close the channel of the search")
+	}
+	delay, changed := a.retrySearchIn()
+	if delay != isletUpdatesRetry {
+		t.Fatalf("retry in %v", delay)
+	}
+	select {
+	case <-changed:
+		t.Fatal("deadline given during the search woke the retry")
+	default:
+	}
+	send(3, time.Now().Add(time.Minute).Unix())
+	select {
+	case <-changed:
+	default:
+		t.Fatal("deadline given after the retry did not wake it")
+	}
+}
+
 // The rules of the updates: the defaults, then those of the computer.
 func TestUpdateRules(t *testing.T) {
 	a := &App{Preferences: preferences.Load("")}

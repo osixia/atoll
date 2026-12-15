@@ -102,8 +102,11 @@ echo "== Construction de l’application et de l’agent"
 make build
 . scripts/dev-cache.sh
 # The Debian tree of the images, made again when its packages change or
-# after a week: the images it changes are built again.
-(. scripts/sysvm-image.sh && sysvm_tree)
+# after a week: the images it changes are built again. Held until they are
+# built, so that another build does not make it again under them, nor between
+# the fingerprint and the image (sysvm_hold).
+. scripts/sysvm-image.sh
+sysvm_hold
 # A requested refresh is complete. Each image reuses this same tree.
 unset SYSVM_REFRESH
 for vm in usbvm vpnvm fwvm netvm btvm; do
@@ -117,6 +120,7 @@ for vm in usbvm vpnvm fwvm netvm btvm; do
 		printf '%s\n' "$fingerprint" >"bin/$vm/dev-inputs.sha256"
 	fi
 done
+sysvm_release
 
 # The portal image goes into its package with the others.
 echo "== Préparation du portail de connexion"

@@ -27,22 +27,54 @@ SYSVM_MIRROR=${SYSVM_MIRROR:-http://deb.debian.org/debian}
 sysvm_cache=bin/.sysvm-root
 SYSVM_TREE=$sysvm_cache/tree
 
-# sysvm_tree makes the tree when needed: the packages installed, and the
-# package of the kernel of linux-image-amd64 downloaded beside them, not
-# installed (its initramfs is of no use). Unprivileged: mmdebstrap writes a
-# tar, unpacked here without its devices nor owners.
-sysvm_tree() (
-	# Individual image builds can run beside make dev. Lock outside the
-	# tree before checking its stamp so only one downloads and unpacks it.
-	local wanted stamp lock
+# sysvm_fresh tells a tree made of the packages wanted, less than a week ago.
+sysvm_fresh() {
+	local stamp=$sysvm_cache/stamp
+	[[ -f "$stamp" && "$(cat "$stamp")" == "$SYSVM_SUITE $SYSVM_MIRROR ${SYSVM_PACKAGES[*]}" && -n "$(find "$stamp" -mtime -7)" ]]
+}
+
+# sysvm_hold makes the tree when needed and keeps it from being made again
+# until sysvm_release or the end of the shell: images are built beside one
+# another, and beside make dev. A shared lock is held while the tree is read,
+# an exclusive one alone to make it again; the shared lock is let go before
+# asking the exclusive one, so that two builds that both find the tree stale
+# do not wait for each other, and the stamp is checked again under each.
+# SYSVM_HELD, exported, tells the build scripts this shell runs that the
+# tree is held for them: they keep its lock, inherited, and take no other.
+sysvm_hold() {
+	local refresh=${SYSVM_REFRESH:-}
 	mkdir -p bin
-	exec {lock}>"$sysvm_cache.lock"
-	flock "$lock" || exit 1
-	wanted="$SYSVM_SUITE $SYSVM_MIRROR ${SYSVM_PACKAGES[*]}"
-	stamp=$sysvm_cache/stamp
-	if [[ -z "${SYSVM_REFRESH:-}" && -f "$stamp" && "$(cat "$stamp")" == "$wanted" && -n "$(find "$stamp" -mtime -7)" ]]; then
-		return
-	fi
+	exec {sysvm_lock}>"$sysvm_cache.lock"
+	while :; do
+		flock -s "$sysvm_lock" || exit 1
+		if [[ -z $refresh ]] && sysvm_fresh; then
+			export SYSVM_HELD=1
+			return
+		fi
+		flock -u "$sysvm_lock"
+		flock -x "$sysvm_lock" || exit 1
+		if [[ -n $refresh ]] || ! sysvm_fresh; then
+			sysvm_tree
+		fi
+		# Made once for a refresh; another build may make it again before the
+		# shared lock is back, the loop checks it then.
+		refresh=
+	done
+}
+
+# sysvm_release lets the tree be made again.
+sysvm_release() {
+	exec {sysvm_lock}>&-
+	unset SYSVM_HELD
+}
+
+# sysvm_tree makes the tree, under the exclusive lock of sysvm_hold: the
+# packages installed, and the package of the kernel of linux-image-amd64
+# downloaded beside them, not installed (its initramfs is of no use).
+# Unprivileged: mmdebstrap writes a tar, unpacked here without its devices
+# nor owners.
+sysvm_tree() (
+	local wanted="$SYSVM_SUITE $SYSVM_MIRROR ${SYSVM_PACKAGES[*]}" stamp=$sysvm_cache/stamp
 	for tool in mmdebstrap tar dpkg-deb dpkg-query; do
 		command -v "$tool" >/dev/null || { echo "Missing $tool: run make deps first." >&2; exit 1; }
 	done
@@ -82,15 +114,19 @@ EOS
 	echo "$wanted" >"$stamp"
 )
 
-# sysvm_begin OUT AGENT makes the tree when needed, unpacks its kernel and
-# modules, and starts the image in $image with AGENT, a Go package, as its
-# init.
+# sysvm_begin OUT AGENT makes the tree when needed and holds it until the
+# end of the build (sysvm_hold), unpacks its kernel and modules, and starts
+# the image in $image with AGENT, a Go package, as its init.
 sysvm_begin() {
 	out=$1
 	for tool in depmod modprobe cpio zstd go; do
 		command -v "$tool" >/dev/null || { echo "Missing $tool." >&2; exit 1; }
 	done
-	sysvm_tree
+	if [[ -n ${SYSVM_HELD:-} ]]; then
+		[[ -f $sysvm_cache/stamp ]] || { echo "No tree of the system VMs: $SYSVM_TREE." >&2; exit 1; }
+	else
+		sysvm_hold
+	fi
 	root=$PWD/$SYSVM_TREE
 	mkdir -p "$out"
 	work="$(mktemp -d)"

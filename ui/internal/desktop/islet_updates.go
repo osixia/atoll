@@ -181,7 +181,8 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 		cancel()
 		if err != nil {
 			log.Printf("islet updates: the end of the search not told: %v", err)
-			timer.Reset(isletUpdatesRetry)
+			delay, rescheduled = a.retrySearchIn()
+			timer.Reset(delay)
 			continue
 		}
 		a.setIsletPlan(plan)
@@ -778,9 +779,14 @@ func (a *App) nextSearchIn() (time.Duration, <-chan struct{}) {
 	if next <= 0 {
 		return isletUpdatesFirst, changed
 	}
-	u := &a.isletUpdates
-	u.mu.Lock()
-	u.shown.Plan.NextSearch = next
-	u.mu.Unlock()
 	return max(time.Until(time.UnixMilli(next)), 0), changed
+}
+
+// retrySearchIn is the wait after a search osixia-atoll-agent was not told
+// the end of, with a channel watching only the deadlines given after it: one
+// given during the search, its channel already closed, would replace the
+// retry by a deadline often past, a search at once.
+func (a *App) retrySearchIn() (time.Duration, <-chan struct{}) {
+	_, changed := a.Agent.NextIsletSearch()
+	return isletUpdatesRetry, changed
 }

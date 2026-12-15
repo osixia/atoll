@@ -25,7 +25,7 @@ unset DESTDIR
 printf 'package fixture\n' >src/agent.go
 for vm in usbvm vpnvm fwvm netvm btvm; do
 	cat >"scripts/build-$vm.sh" <<EOF
-[[ -z \${SYSVM_REFRESH:-} ]] || exit 1
+[[ -z \${SYSVM_REFRESH:-} && -n \${SYSVM_HELD:-} ]] || exit 1
 echo "build $vm" >>"\$TEST_CALLS"
 mkdir -p bin/$vm
 for f in vmlinuz initramfs.cpio VERSIONS release; do echo image >"bin/$vm/\$f"; done
@@ -35,11 +35,13 @@ EOF
 done
 # The Debian tree of the images, made without network.
 cat >scripts/sysvm-image.sh <<'EOF'
-sysvm_tree() {
+sysvm_hold() {
 	if [[ -n ${SYSVM_REFRESH:-} ]]; then echo refresh >>"$TEST_CALLS"; fi
 	mkdir -p bin/.sysvm-root
 	echo "linux test" >bin/.sysvm-root/packages
+	export SYSVM_HELD=1
 }
+sysvm_release() { unset SYSVM_HELD; }
 EOF
 printf 'echo test-version\n' >scripts/version.sh
 printf 'echo "portal $*" >>"$TEST_CALLS"\n' >scripts/vm.sh
