@@ -248,12 +248,24 @@ func (s *Store) Load(ctx context.Context) error {
 	var records []Record
 	for _, id := range s.ids() {
 		if left := filepath.Join(s.Dir, removing+id); exists(left) {
-			if err := os.RemoveAll(left); err != nil {
-				log.Printf("islets: %s: %v", id, err)
+			// A removal stopped before or after the agent agreed: only once
+			// it no longer trusts the islet are its files erased; else the
+			// islet comes back as it was.
+			if err := s.releaseRemoved(ctx, id); err != nil {
+				log.Printf("islets: %s: removal not finished: %v", id, err)
+				if !exists(filepath.Join(s.Dir, id)) {
+					if err := os.Rename(left, filepath.Join(s.Dir, id)); err != nil {
+						log.Printf("islets: %s: %v", id, err)
+						continue
+					}
+					syncDir(s.Dir)
+				}
+			} else {
+				if err := os.RemoveAll(left); err != nil {
+					log.Printf("islets: %s: %v", id, err)
+				}
 				continue
 			}
-			s.release(ctx, id)
-			continue
 		}
 		interruptedUpdate, err := s.finishUpdate(ctx, id)
 		if err != nil {
@@ -584,7 +596,9 @@ func (s *Store) makeInstance(ctx context.Context, r Record, capacity int64, prep
 }
 
 // Remove deletes the islet id, its disks and its firmware state: the work in
-// it is lost. Keep the local record until the agent confirms removal.
+// it is lost. The directory leaves before the agent is asked, so that an
+// islet it no longer trusts is never read again as a normal one (Load goes
+// on with the removal); it comes back if the agent refuses.
 func (s *Store) Remove(ctx context.Context, id string) error {
 	s.importing.Lock()
 	defer s.importing.Unlock()
@@ -594,16 +608,19 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 	if !known {
 		return ErrUnknown
 	}
-	if s.Release != nil {
-		if err := s.Release(ctx, id); err != nil {
-			return err
-		}
-	}
-	gone := filepath.Join(s.Dir, removing+id)
-	if err := os.Rename(filepath.Join(s.Dir, id), gone); err != nil {
+	dir, gone := filepath.Join(s.Dir, id), filepath.Join(s.Dir, removing+id)
+	if err := os.Rename(dir, gone); err != nil {
 		return err
 	}
 	syncDir(s.Dir)
+	if err := s.releaseRemoved(ctx, id); err != nil {
+		if back := os.Rename(gone, dir); back != nil {
+			// Load asks the agent again and puts it back if it still keeps it.
+			log.Printf("islets: %s: not put back: %v", id, back)
+		}
+		syncDir(s.Dir)
+		return err
+	}
 	s.mu.Lock()
 	s.records = slices.DeleteFunc(s.records, func(r Record) bool { return r.ID == id })
 	s.mu.Unlock()
@@ -798,6 +815,15 @@ func (s *Store) reserveFor(ctx context.Context, manifest, signature []byte, as A
 		return "", errors.New("L’îlot n’a pas pu être ajouté.")
 	}
 	return id, nil
+}
+
+// releaseRemoved has osixia-atoll-agent no longer trust id, whose directory
+// is being removed; nil once it no longer trusts it, already removed included.
+func (s *Store) releaseRemoved(ctx context.Context, id string) error {
+	if s.Release == nil {
+		return nil
+	}
+	return s.Release(ctx, id)
 }
 
 // release has osixia-atoll-agent no longer trust id, an islet gone or never made.

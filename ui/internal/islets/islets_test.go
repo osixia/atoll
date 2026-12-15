@@ -709,7 +709,59 @@ func TestRemovalRefusedKeepsRecord(t *testing.T) {
 	}
 	refused := errors.New("refused")
 	s.Release = func(context.Context, string) error { return refused }
-	if !errors.Is(s.Remove(ctx, r.ID), refused) || len(s.List()) != 1 || !exists(filepath.Join(s.Dir, r.ID)) {
+	if !errors.Is(s.Remove(ctx, r.ID), refused) || len(s.List()) != 1 || !exists(filepath.Join(s.Dir, r.ID)) || exists(filepath.Join(s.Dir, removing+r.ID)) {
 		t.Fatal("lost record on refusal")
+	}
+}
+
+// The directory leaves before the agent is asked, and an interrupted removal
+// the agent has not agreed to brings the islet back rather than erasing it.
+func TestRemovalBeforeReleaseIsResumed(t *testing.T) {
+	s, m := newStore(t)
+	ctx := context.Background()
+	r, err := s.Import(ctx, bytes.NewReader(file(t, testManifest(), testDisk, nil)), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, gone := filepath.Join(s.Dir, r.ID), filepath.Join(s.Dir, removing+r.ID)
+	released := s.Release
+	s.Release = func(ctx context.Context, id string) error {
+		if exists(dir) || !exists(gone) {
+			t.Error("released before the directory left")
+		}
+		return released(ctx, id)
+	}
+	if err := s.Remove(ctx, r.ID); err != nil || exists(gone) || len(s.List()) != 0 {
+		t.Fatalf("removal: %v", err)
+	}
+	r, err = s.Import(ctx, bytes.NewReader(file(t, testManifest(), testDisk, nil)), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stopped between the renaming and the agent, which still keeps it.
+	if err := os.Rename(dir, gone); err != nil {
+		t.Fatal(err)
+	}
+	refused := &Store{Dir: s.Dir, Slots: s.Slots, Machines: m, Unverified: s.Unverified,
+		Release: func(context.Context, string) error { return errors.New("refused") }}
+	if err := refused.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(dir) || exists(gone) || len(refused.List()) != 1 || refused.List()[0].ID != r.ID {
+		t.Fatalf("islet not put back: %v", refused.List())
+	}
+	// Agreed this time: the removal goes on.
+	if err := os.Rename(dir, gone); err != nil {
+		t.Fatal(err)
+	}
+	fresh := &Store{Dir: s.Dir, Slots: s.Slots, Machines: m, Unverified: s.Unverified, Release: released}
+	if err := fresh.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir) || exists(gone) || len(fresh.List()) != 0 {
+		t.Fatalf("removal not finished: %v", fresh.List())
+	}
+	if _, ok := m.defined[r.ID]; ok {
+		t.Fatal("definition left")
 	}
 }
