@@ -1110,10 +1110,13 @@ func withManagedIslets(
 				}
 				if err == nil {
 					run := func(ctx context.Context, command string) ([]byte, error) {
-						if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_START && domains.budget != nil &&
-							(command == "start" || command == "resume") {
+						if domains.budget != nil && admitsFirst(request.Action, phase, command) {
 							memory := command == "start" || domain.standby.Load()
-							release, err := domains.admitIslet(ctx, request.Environment, domain, command, memory)
+							refusal := errMemoryIslet
+							if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN {
+								refusal = errMemoryClose
+							}
+							release, err := domains.admitIslet(ctx, request.Environment, domain, command, memory, refusal)
 							if err != nil {
 								return nil, err
 							}
@@ -1206,6 +1209,22 @@ func (d *managedIslet) setNetwork(ctx context.Context, id string) error {
 	}
 	_, err := sysvm.Virsh(ctx, nil, "domif-setlink", d.uuid, d.mac, link)
 	return err
+}
+
+// admitsFirst tells whether command, run for action, goes through
+// admitIslet first: a start, and any resume, that of a close too, which
+// resumes a paused islet to stop it cleanly. Refused, an islet in pause
+// stays in pause, its work kept: never forced off in its place. At the end
+// of the lock (PHASE_OFF), the islets the lock paused are resumed one after
+// the other to close for the computer to turn off, nobody using them.
+func admitsFirst(action agentv1.Action, phase agentv1.StationLock_Phase, command string) bool {
+	switch action {
+	case agentv1.Action_ACTION_MANAGED_ISLET_START:
+		return command == "start" || command == "resume"
+	case agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN:
+		return command == "resume" && phase == agentv1.StationLock_PHASE_UNSPECIFIED
+	}
+	return false
 }
 
 func managedLifecycle(ctx context.Context, action agentv1.Action, phase agentv1.StationLock_Phase, virsh func(context.Context, string) ([]byte, error)) (agentv1.PilotIsletState, error) {

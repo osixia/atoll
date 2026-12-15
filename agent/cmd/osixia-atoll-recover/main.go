@@ -113,21 +113,28 @@ func restoreDevices(ctx context.Context) error {
 	if err := setAuthorization("/sys/module/usbcore/parameters/authorized_default"); err != nil {
 		return err
 	}
-	failures := errors.Join(netvm.RemoveLinks(ctx, nil), usbvm.ReleasePorts(), usbvm.ReleaseControllers())
+	// The controllers before their ports, again while some are not given
+	// back: libvirt may still be returning a controller.
+	links := netvm.RemoveLinks(ctx, nil)
+	held := usbvm.ReleaseAll()
+	failures := func() error { return errors.Join(links, held) }
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
 		if err := ctx.Err(); err != nil {
-			return errors.Join(failures, err)
+			return errors.Join(failures(), err)
+		}
+		if held != nil {
+			held = usbvm.ReleaseAll()
 		}
 		if err := authorizeUSB("/sys/bus/usb/devices", "/sys/bus/usb/drivers_probe"); err != nil {
-			return errors.Join(failures, err)
+			return errors.Join(failures(), err)
 		}
 		select {
 		case <-ctx.Done():
-			return errors.Join(failures, ctx.Err())
+			return errors.Join(failures(), ctx.Err())
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-	return failures
+	return failures()
 }
 
 const virsh = "/usr/bin/virsh"

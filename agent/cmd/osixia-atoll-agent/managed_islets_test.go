@@ -142,6 +142,47 @@ func TestManagedIsletLifecycleUsesTheStationLock(t *testing.T) {
 	}
 }
 
+// Closing an islet in pause resumes it first: that resume goes through the
+// admission of the islets (the separation of the archipelagos, the memory),
+// and refused, the islet stays in pause, neither shut down nor forced off.
+func TestManagedIsletCloseResumesThroughAdmission(t *testing.T) {
+	unspecified := agentv1.StationLock_PHASE_UNSPECIFIED
+	shutdown := agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN
+	start := agentv1.Action_ACTION_MANAGED_ISLET_START
+	for _, c := range []struct {
+		action  agentv1.Action
+		phase   agentv1.StationLock_Phase
+		command string
+		want    bool
+	}{
+		{start, unspecified, "start", true},
+		{start, unspecified, "resume", true},
+		{shutdown, unspecified, "resume", true},
+		{shutdown, unspecified, "shutdown", false},
+		{shutdown, agentv1.StationLock_PHASE_OFF, "resume", false},
+		{agentv1.Action_ACTION_MANAGED_ISLET_KILL, unspecified, "destroy", false},
+		{agentv1.Action_ACTION_MANAGED_ISLET_PAUSE, unspecified, "suspend", false},
+	} {
+		if got := admitsFirst(c.action, c.phase, c.command); got != c.want {
+			t.Errorf("admitsFirst(%s, %s, %s) = %v", c.action, c.phase, c.command, got)
+		}
+	}
+	var commands []string
+	run := func(_ context.Context, command string) ([]byte, error) {
+		if admitsFirst(shutdown, unspecified, command) {
+			return nil, errors.New(errApart)
+		}
+		commands = append(commands, command)
+		return []byte("state.state=3\n"), nil
+	}
+	if _, err := managedLifecycle(context.Background(), shutdown, unspecified, run); err == nil || err.Error() != errApart {
+		t.Fatalf("closed beside a separated archipelago: %v", err)
+	}
+	if !slices.Equal(commands, []string{"domstats"}) {
+		t.Fatalf("libvirt commands after a refused resume: %v", commands)
+	}
+}
+
 // A fast start and shutdown can fit between two interface observations.
 // The disk must already be protected when the command reaches libvirt,
 // even across a restart and without a single SET_RUNNING.

@@ -125,3 +125,46 @@ func TestReleaseRetriesControllerBeforePort(t *testing.T) {
 		t.Fatalf("wrong order: %v", probes)
 	}
 }
+
+// A controller still reserved for the VM is given back before its port, in
+// one pass: the port, given first, would stay held (osixia-atoll recover).
+func TestReleaseAllControllerThenPort(t *testing.T) {
+	port := thunderboltSys(t, true)
+	controller := filepath.Join(pciDevices, "0000:00:0d.2")
+	if err := os.Symlink(controller, filepath.Join(port, "supplier:pci:0000:00:0d.2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(port, "driver")); err != nil {
+		t.Fatal(err)
+	}
+	mark := filepath.Join(port, "driver_override")
+	write(mark, devhardware.HeldPort)
+	if err := os.WriteFile(filepath.Join(controller, "driver_override"), []byte(heldDriver), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := writeFile
+	t.Cleanup(func() { writeFile = old })
+	var probes []string
+	writeFile = func(path string, value []byte, mode os.FileMode) error {
+		if filepath.Base(path) != "drivers_probe" {
+			return old(path, value, mode)
+		}
+		probes = append(probes, string(value))
+		if string(value) == "0000:00:0d.2" {
+			if read(filepath.Join(controller, "driver_override")) != "" {
+				return os.ErrPermission
+			}
+			return os.Symlink("../drivers/thunderbolt", filepath.Join(controller, "driver"))
+		}
+		return os.Symlink("../drivers/pcieport", filepath.Join(port, "driver"))
+	}
+	if err := ReleaseAll(); err != nil {
+		t.Fatal(err)
+	}
+	if read(mark) != "" || read(filepath.Join(port, "rescan")) != "1" {
+		t.Fatal("port not given back")
+	}
+	if !slices.Equal(probes, []string{"0000:00:0d.2", "0000:00:07.0"}) {
+		t.Fatalf("wrong order: %v", probes)
+	}
+}

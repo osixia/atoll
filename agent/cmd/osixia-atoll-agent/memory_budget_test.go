@@ -124,8 +124,8 @@ func TestAdmit(t *testing.T) {
 	// A state that cannot be read refuses.
 	reserveMiB = func() int { return 2048 }
 	b.read = func(context.Context) ([]domainMemory, int, error) { return nil, 0, errors.New("libvirt") }
-	if _, err := b.admit(context.Background(), "osixia-atoll-portal", 2048, errMemoryPortal); err == nil || err.Error() != errMemoryPortal {
-		t.Fatalf("admitted with an unknown state: %v", err)
+	if _, err := b.admit(context.Background(), "osixia-atoll-portal", 2048, errMemoryPortal); err == nil || err.Error() != errMemoryUnread {
+		t.Fatalf("admitted with an unknown state, or refused for lack of memory: %v", err)
 	}
 	if !b.mu.TryLock() {
 		t.Fatal("budget held after a refusal")
@@ -151,7 +151,7 @@ func TestAdmitIsletSeparated(t *testing.T) {
 		},
 	}
 	resume := func() error {
-		release, err := m.admitIslet(context.Background(), "islet-1", m.domains["islet-1"], "resume", false)
+		release, err := m.admitIslet(context.Background(), "islet-1", m.domains["islet-1"], "resume", false, errMemoryIslet)
 		if err == nil {
 			release()
 		}

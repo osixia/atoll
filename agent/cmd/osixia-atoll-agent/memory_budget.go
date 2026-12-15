@@ -28,7 +28,11 @@ import (
 
 const (
 	errMemoryIslet  = "Il manque de la mémoire pour l’ouvrir : fermez un autre îlot, puis réessayez."
+	errMemoryClose  = "Il manque de la mémoire pour le fermer proprement : fermez un autre îlot, puis réessayez."
 	errMemoryPortal = "Il manque de la mémoire pour ouvrir la page de connexion : fermez un autre îlot, puis réessayez."
+	// errMemoryUnread refuses when the memory in use cannot be read: not a
+	// lack of memory, which closing an islet would not cure.
+	errMemoryUnread = "La mémoire de cet ordinateur n’a pas pu être vérifiée. Réessayez dans un instant."
 )
 
 // memoryBudget is shared by the islets and the portal.
@@ -80,9 +84,10 @@ func fits(totalMiB, reserveMiB, usedMiB, demandMiB int) bool {
 }
 
 // admit checks that demandMiB holds for self; on success the caller starts
-// it, then calls release. refusal is the sentence of a refusal. A state that
-// cannot be read refuses: a start that could exhaust the memory of the
-// computer is worse than one to try again.
+// it, then calls release. refusal is the sentence of a refusal for lack of
+// memory. A state that cannot be read refuses too, with errMemoryUnread: a
+// start that could exhaust the memory of the computer is worse than one to
+// try again.
 func (b *memoryBudget) admit(ctx context.Context, self string, demandMiB int, refusal string) (release func(), err error) {
 	return b.hold(ctx, self, demandMiB, refusal, nil)
 }
@@ -100,7 +105,7 @@ func (b *memoryBudget) hold(ctx context.Context, self string, demandMiB int, ref
 	if err != nil {
 		b.mu.Unlock()
 		log.Printf("memory budget: %s: %v", self, err)
-		return nil, errors.New(refusal)
+		return nil, errors.New(errMemoryUnread)
 	}
 	var standby map[string]bool
 	if b.standby != nil {
@@ -192,8 +197,9 @@ const errApart = "Un îlot d’un autre archipel est encore ouvert. Fermez-le ou
 // paused out of standby (ARCHITECTURE.md 10.2); then, with memory, the
 // budget for id: it asks the memory of its definition, that it will have
 // once started, or has, paused. A standby forgotten by a restart of
-// osixia-atoll-agent counts as a pause: refused, the safe side.
-func (m *managedIslets) admitIslet(ctx context.Context, id string, d *managedIslet, command string, memory bool) (func(), error) {
+// osixia-atoll-agent counts as a pause: refused, the safe side. refusal is
+// the sentence of a lack of memory (errMemoryIslet, errMemoryClose).
+func (m *managedIslets) admitIslet(ctx context.Context, id string, d *managedIslet, command string, memory bool, refusal string) (func(), error) {
 	self := agentipc.EnvironmentDomain(id)
 	check := func(domains []domainMemory, standby map[string]bool) error {
 		if m.cohabit == nil {
@@ -215,7 +221,7 @@ func (m *managedIslets) admitIslet(ctx context.Context, id string, d *managedIsl
 		return nil
 	}
 	if !memory {
-		return m.budget.hold(ctx, self, -1, errMemoryIslet, check)
+		return m.budget.hold(ctx, self, -1, refusal, check)
 	}
 	args := []string{"dumpxml", d.uuid}
 	if command == "start" {
@@ -231,7 +237,7 @@ func (m *managedIslets) admitIslet(ctx context.Context, id string, d *managedIsl
 	}
 	if err != nil {
 		log.Printf("memory budget: islet %s: %v", id, err)
-		return nil, errors.New(errMemoryIslet)
+		return nil, errors.New(errMemoryUnread)
 	}
-	return m.budget.hold(ctx, self, int(def.memoryMiB()), errMemoryIslet, check)
+	return m.budget.hold(ctx, self, int(def.memoryMiB()), refusal, check)
 }

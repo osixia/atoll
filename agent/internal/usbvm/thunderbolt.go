@@ -147,3 +147,11 @@ func ReleasePorts() error {
 	}
 	return failures
 }
+
+// ReleaseAll gives the computer back the USB controllers marked for the USB
+// VM, then the PCIe ports held: a port is never given back before its
+// Thunderbolt controller (restoreSupplier), whose mark ReleaseControllers
+// clears. Once the VM is confirmed stopped; for osixia-atoll recover.
+func ReleaseAll() error {
+	return errors.Join(ReleaseControllers(), ReleasePorts())
+}
