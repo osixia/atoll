@@ -1,7 +1,7 @@
 # Installed as /etc/apparmor.d/osixia-atoll-swtpm by the package
-# osixia-atoll-agent: the profile osixia-atoll-agent gives swtpm when it starts
-# the TPM of an islet (managed_tpm.go, ARCHITECTURE.md 11.1). Attach only
-# to the Atoll launcher. It checks its label before executing swtpm, which
+# osixia-atoll-agent: the profile of swtpm when osixia-atoll-agent starts the
+# TPM of an islet (managed_tpm.go, ARCHITECTURE.md 11.1), attached by path to
+# the Atoll launcher only. It checks its label before executing swtpm, which
 # inherits this profile instead of the distribution's. swtpm runs
 # under the identity of the islet; it serves the socket QEMU joins and
 # keeps the state of the TPM in the vault, nothing else.

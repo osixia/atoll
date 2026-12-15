@@ -78,7 +78,10 @@ sysvm_tree() (
 	for tool in mmdebstrap tar dpkg-deb dpkg-query; do
 		command -v "$tool" >/dev/null || { echo "Missing $tool: run make deps first." >&2; exit 1; }
 	done
-	[[ -f /usr/share/keyrings/debian-archive-keyring.gpg ]] || { echo "Missing the Debian archive keyring: run make deps first." >&2; exit 1; }
+	# SYSVM_KEYRING gives another keyring of the Debian archive, where the
+	# distribution one is too old for forky (Ubuntu).
+	local keyring=${SYSVM_KEYRING:-/usr/share/keyrings/debian-archive-keyring.gpg}
+	[[ -f $keyring ]] || { echo "Missing the Debian archive keyring $keyring: run make deps first, or give SYSVM_KEYRING." >&2; exit 1; }
 	echo "Debian $SYSVM_SUITE tree of the system VMs in $SYSVM_TREE…"
 	rm -rf "$sysvm_cache"
 	mkdir -p "$SYSVM_TREE"
@@ -99,7 +102,7 @@ for part in linux-base linux-binary linux-modules; do
 done
 EOS
 	mmdebstrap --mode=unshare --variant=apt --components=main,non-free-firmware \
-		--keyring=/usr/share/keyrings/debian-archive-keyring.gpg --include="$packages" \
+		--keyring="$keyring" --include="$packages" \
 		--customize-hook="copy-in $sysvm_cache/kernel.sh /tmp" --customize-hook='chroot "$1" sh /tmp/kernel.sh' \
 		"$SYSVM_SUITE" - "$SYSVM_MIRROR" 2>"$sysvm_cache/mmdebstrap.log" |
 		tar -x -C "$SYSVM_TREE" --exclude=./dev --no-same-owner --no-same-permissions --delay-directory-restore ||

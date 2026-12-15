@@ -15,7 +15,7 @@
 /agent/cmd/*/*-agent
 /agent/cmd/osixia-atoll-agent/osixia-atoll-agent
 /ui/cmd/osixia-atoll/osixia-atoll
-/agent/cmd/osixia-atoll-recover/osixia-atoll-recover
+/agent/cmd/osixia-atoll-*/osixia-atoll-*
 /ui/osixia-atoll-ui
 /ui/cmd/*/osixia-atoll-ui
 /ui/cmd/*/osixia-atoll-*

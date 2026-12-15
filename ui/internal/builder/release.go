@@ -488,7 +488,7 @@ func (d Folder) Published(_ context.Context, keys []isletfile.Key) (catalog.Cata
 	}
 	c, err := catalog.Parse(raw, sig, keys)
 	if err != nil {
-		return catalog.Catalog{}, fmt.Errorf("Le catalogue est illisible ou signé par une autre clé, rien n’est publié : %w", err)
+		return catalog.Catalog{}, fmt.Errorf("Le catalogue de %s est illisible, d’un ancien format ou signé par une autre clé, rien n’est publié ; pour repartir d’un catalogue neuf, videz ce dossier : %w", string(d), err)
 	}
 	return c, nil
 }
