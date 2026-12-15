@@ -712,6 +712,10 @@ func main() {
 		}
 		return hostNetwork.PortalPossible()
 	}
+	portal.pending = func() bool {
+		m := vms.Network()
+		return netRules().PortalURL != "" && m != nil && m.PortalPending()
+	}
 	portal.check = func(ctx context.Context) {
 		if m := vms.Network(); m != nil {
 			m.CheckConnectivity(ctx)

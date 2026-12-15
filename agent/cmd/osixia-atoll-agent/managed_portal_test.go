@@ -127,3 +127,29 @@ func TestPortalClosesDuringCheck(t *testing.T) {
 		t.Fatalf("opened after login: %v", err)
 	}
 }
+
+// A new network rule is not the portal gone: the page stays open until
+// the network answers the new configuration, then closes if it has none.
+func TestPortalWaitsForNewConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "virsh"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var detected, pending atomic.Bool
+	p := &portalVM{open: true, detected: detected.Load, pending: pending.Load, refused: func() bool { return false }, check: func(context.Context) {}}
+	pending.Store(true)
+	p.startWatch()
+	p.networkChanged()
+	time.Sleep(100 * time.Millisecond)
+	if !p.isOpen() {
+		t.Fatal("closed before the network answered the new configuration")
+	}
+	pending.Store(false)
+	p.networkChanged()
+	for deadline := time.Now().Add(time.Second); p.isOpen(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still open once the network reported no portal")
+		}
+	}
+}

@@ -248,8 +248,12 @@ type Client struct {
 	// from the agent to retry installing missing islets.
 	OnRequiredRetry func()
 	requiredRetry   uint64
-	OnPortalProbe   func()
-	portalProbe     uint64
+	// OnAgentRestarted runs outside the client lock when another
+	// instance of the agent answers: what it kept in memory went with
+	// the former one.
+	OnAgentRestarted func()
+	OnPortalProbe    func()
+	portalProbe      uint64
 	// OnManagedMemoryKill runs under the client lock and must not call it.
 	OnManagedMemoryKill func(string)
 	managedMemoryKills  map[string]uint64
@@ -542,6 +546,9 @@ func (c *Client) follow(ctx context.Context, previous *observed) (bool, bool, er
 	}
 	policyChanged := c.followPolicy(ctx)
 	next := c.observe()
+	if previous.instance != 0 && next.instance != 0 && previous.instance != next.instance && c.OnAgentRestarted != nil {
+		c.OnAgentRestarted()
+	}
 	if next.requiredRetry != 0 && (previous.instance != next.instance || previous.requiredRetry != next.requiredRetry) && c.OnRequiredRetry != nil {
 		c.OnRequiredRetry()
 	}

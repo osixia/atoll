@@ -621,6 +621,7 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 	host.PortalCheck = portal
 	a.Agent = &agentclient.Client{}
 	a.Agent.OnRequiredRetry = a.retryRequired
+	a.Agent.OnAgentRestarted = a.redeclareRequired
 	a.Agent.OnPortalProbe = host.ProbeLimited
 	// On our ISO, the copy of the screens at the computer is kept by
 	// osixia-atoll-agent (ARCHITECTURE.md 2.1).

@@ -151,3 +151,21 @@ func TestPortalProbeOncePerRequest(t *testing.T) {
 		t.Fatalf("%d probes for two requests", probes)
 	}
 }
+
+// A new instance of the agent is told once, not the first one.
+func TestAgentRestartedOnNewInstance(t *testing.T) {
+	c, ipc := clientFixture()
+	var last observed
+	restarts := 0
+	c.OnAgentRestarted = func() { restarts++ }
+	for _, step := range []struct {
+		instance uint64
+		want     int
+	}{{1, 0}, {1, 0}, {2, 1}, {2, 1}, {3, 2}} {
+		ipc.response.Instance = step.instance
+		ipc.response.Revision++
+		if _, _, err := c.follow(t.Context(), &last); err != nil || restarts != step.want {
+			t.Fatalf("step %+v: %d restarts, %v", step, restarts, err)
+		}
+	}
+}

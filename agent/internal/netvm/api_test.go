@@ -348,11 +348,38 @@ func TestPortalCheckUsesNetworkVM(t *testing.T) {
 		t.Fatal("no check in the network VM")
 	}
 	<-done
-	if !m.PortalDetected() {
+	if !m.PortalDetected() || m.PortalPending() {
 		t.Fatal("missing portal")
 	}
-	m.disconnected()
+	// A new rule: the portal pends until the VM answers it, then the
+	// status of the new generation decides.
+	if err := m.SetRules(ctx, Rules{ForbidOpen: true}); err != nil {
+		t.Fatal(err)
+	}
+	c := <-vm.configs
+	if m.PortalDetected() || !m.PortalPending() {
+		t.Fatal("the portal did not pend for the new configuration")
+	}
+	gone := inRange(c.Generation)
+	vm.send(gone)
+	for deadline := time.Now().Add(5 * time.Second); m.PortalPending(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still pending after the status of the new generation")
+		}
+	}
 	if m.PortalDetected() {
+		t.Fatal("portal after the VM reported none")
+	}
+	status = inRange(c.Generation)
+	status.GetStatus().Connectivity = netvmv1.Connectivity_CONNECTIVITY_PORTAL
+	vm.send(status)
+	for deadline := time.Now().Add(5 * time.Second); !m.PortalDetected(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("missing portal")
+		}
+	}
+	m.disconnected()
+	if m.PortalDetected() || m.PortalPending() {
 		t.Fatal("portal after losing the VM")
 	}
 }

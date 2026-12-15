@@ -57,7 +57,11 @@ type portalVM struct {
 	watch    atomic.Pointer[portalWatch]
 	probe    atomic.Uint64
 	detected func() bool
-	check    func(context.Context)
+	// pending tells that the network was told a new configuration and
+	// has not confirmed the portal for it yet: the page stays open,
+	// closing at the answer if the portal is gone. Nil: never.
+	pending func() bool
+	check   func(context.Context)
 	// locked tells that the computer is locked: nothing opens.
 	locked  func() bool
 	refused func() bool
@@ -283,7 +287,7 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.locked != nil && p.locked() {
-		return errors.New("Cet ordinateur est verrouillé.")
+		return errLockedPortal
 	}
 	if p.refused() {
 		return errors.New("La page de connexion est interdite par l’administrateur.")
@@ -340,7 +344,10 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 		return errors.New("La page de connexion est interdite par l’administrateur.")
 	}
 	// Snapshot preparation can outlast the connection or a lock.
-	if !p.detected() || p.locked != nil && p.locked() {
+	if p.locked != nil && p.locked() {
+		return errLockedPortal
+	}
+	if !p.detected() {
 		return errNoPortal
 	}
 	p.display.setPath(path)

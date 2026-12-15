@@ -125,6 +125,16 @@ func (m *Manager) PortalDetected() bool {
 		m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_PORTAL
 }
 
+// PortalPending tells that the latest status, under an older generation,
+// reported a portal and the VM has not answered the current configuration
+// yet: a new rule is not the portal gone. Without the VM, nothing pends.
+func (m *Manager) PortalPending() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.port != nil && m.config != nil && m.status != nil && m.status.Generation < m.config.Generation &&
+		m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_PORTAL
+}
+
 // CheckConnectivity repeats NetworkManager's test in the VM. Its
 // regular, validated status reports the result.
 func (m *Manager) CheckConnectivity(ctx context.Context) {

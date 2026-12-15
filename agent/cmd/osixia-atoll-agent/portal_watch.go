@@ -6,7 +6,16 @@ import (
 	"time"
 )
 
-var errNoPortal = errors.New("Aucune connexion au réseau n’est demandée.")
+var (
+	errNoPortal     = errors.New("Aucune connexion au réseau n’est demandée.")
+	errLockedPortal = errors.New("Cet ordinateur est verrouillé.")
+)
+
+// awaited tells that the page is still wanted: the portal detected, or
+// pending the answer of the network to a new configuration.
+func (p *portalVM) awaited() bool {
+	return p.detected() || p.pending != nil && p.pending()
+}
 
 type portalWatch struct {
 	cancel  context.CancelFunc
@@ -60,7 +69,7 @@ func (p *portalVM) startWatch() {
 				}
 			}
 		}()
-		for ctx.Err() == nil && p.detected() && !p.refused() {
+		for ctx.Err() == nil && p.awaited() && !p.refused() {
 			select {
 			case <-ctx.Done():
 			case <-w.network:

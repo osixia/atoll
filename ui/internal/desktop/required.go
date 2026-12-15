@@ -112,6 +112,28 @@ func (a *App) retryRequired() {
 	}
 }
 
+// redeclareRequired tells a new agent that islets the policy requires
+// still wait, or are arriving: the attempt the former one kept went with
+// it, and only the agent retries at the next network change
+// (ARCHITECTURE.md 8.5).
+func (a *App) redeclareRequired() {
+	r := &a.required
+	r.mu.Lock()
+	waiting := slices.ContainsFunc(r.list, func(i RequiredIslet) bool { return i.State != requiredMissing })
+	r.mu.Unlock()
+	if !waiting || a.Agent == nil {
+		return
+	}
+	// Outside the watch of the agent, which calls this.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := a.Agent.RequiredIsletsStarted(ctx); err != nil {
+			log.Printf("islets: required installations not reported again: %v", err)
+		}
+	}()
+}
+
 // presentKeys are the instances here, as the policy names them.
 func (a *App) presentKeys() map[policy.Named]bool {
 	present := map[policy.Named]bool{}
