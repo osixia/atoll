@@ -79,7 +79,7 @@ Le pic mémoire est celui du processus de test ponctuel, pas celui de l’agent 
 
 ## Une Debian ouverte, toutes les VM système (scénario 2, 19 novembre 2026)
 
-Relevé à 21 h 30 sur le portable de développement (Alder Lake), dock débranché, `make dev-session` de 21 h 00 : VM système toutes en marche (VPN, pare-feu, réseau, USB avec `00:14.0` et `0d.0`, Bluetooth), Debian ouverte, un seul écran (eDP-1), secteur branché. Deux relevés de 60 s concordants, CPU en pourcentage d’un cœur (temps utilisateur et système de tous les fils), réveils comptés par les changements de contexte. **Pas au repos pour le réseau** : Debian recevait environ 4,8 Mo/s (3 000 paquets/s), sans qu’on sache quoi (mise à jour, vidéo).
+Relevé à 21 h 30 sur le portable de développement, dock débranché, `make dev-session` de 21 h 00 : VM système toutes en marche (VPN, pare-feu, réseau, USB avec `00:14.0` et `0d.0`, Bluetooth), Debian ouverte, un seul écran (eDP-1), secteur branché. Deux relevés de 60 s concordants, CPU en pourcentage d’un cœur (temps utilisateur et système de tous les fils), réveils comptés par les changements de contexte. **Pas au repos pour le réseau** : Debian recevait environ 4,8 Mo/s (3 000 paquets/s), sans qu’on sache quoi (mise à jour, vidéo).
 
 | Groupe | CPU | Réveils/s | Mémoire |
 | --- | ---: | ---: | ---: |

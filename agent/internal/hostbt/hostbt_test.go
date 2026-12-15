@@ -33,21 +33,21 @@ func TestAcceptsOnlyAskedPairing(t *testing.T) {
 	a := &Agent{Enabled: func() bool { return true }}
 	h := handler{a}
 	a.init()
-	roam, other := dbus.ObjectPath("/org/bluez/hci0/dev_38_42_0B_0F_10_B0"), dbus.ObjectPath("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF")
-	if h.RequestAuthorization(roam) == nil || h.AuthorizeService(roam, "") == nil {
+	speaker, other := dbus.ObjectPath("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01"), dbus.ObjectPath("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF")
+	if h.RequestAuthorization(speaker) == nil || h.AuthorizeService(speaker, "") == nil {
 		t.Fatal("a pairing no one asked for was accepted")
 	}
-	started(a, roam)
-	if h.RequestAuthorization(roam) != nil || h.AuthorizeService(roam, "") != nil {
+	started(a, speaker)
+	if h.RequestAuthorization(speaker) != nil || h.AuthorizeService(speaker, "") != nil {
 		t.Fatal("the pairing the person started was rejected")
 	}
 	if h.RequestAuthorization(other) == nil {
 		t.Fatal("another device paired during the pairing of the first")
 	}
-	if reason := ended(a, roam); reason != "" {
+	if reason := ended(a, speaker); reason != "" {
 		t.Fatalf("reason %q for an accepted pairing", reason)
 	}
-	if h.RequestAuthorization(roam) == nil {
+	if h.RequestAuthorization(speaker) == nil {
 		t.Fatal("the pairing was still accepted once ended")
 	}
 }
@@ -83,10 +83,10 @@ func TestRejectsCodes(t *testing.T) {
 // Start refuses a malformed address and an agent that does not serve.
 func TestStartRefuses(t *testing.T) {
 	a := &Agent{}
-	if err := a.Start(t.Context(), "38:42:0b:0f:10:b0"); err != errAddress {
+	if err := a.Start(t.Context(), "aa:bb:cc:dd:ee:01"); err != errAddress {
 		t.Fatalf("lower case address: %v", err)
 	}
-	if err := a.Start(t.Context(), "38:42:0B:0F:10:B0"); err != errNotNow {
+	if err := a.Start(t.Context(), "AA:BB:CC:DD:EE:01"); err != errNotNow {
 		t.Fatalf("not registered: %v", err)
 	}
 }

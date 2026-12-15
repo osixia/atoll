@@ -382,8 +382,8 @@ func (b *blue) discover(ctx context.Context, on bool) btvmv1.Error {
 }
 
 // pair pairs the device, trusts it so that it reconnects, and connects
-// it. A device that fails the pairing alone may pair on connecting, as the
-// Sonos Roam does (14 novembre 2026): the connection is tried then, and
+// it. A device that fails the pairing alone may pair on connecting, as a speaker
+// tried did: the connection is tried then, and
 // counts once the device is paired.
 func (b *blue) pair(ctx context.Context, path dbus.ObjectPath, device dbus.BusObject) btvmv1.Error {
 	b.mu.Lock()
@@ -510,8 +510,8 @@ func (a *pairAgent) AuthorizeService(device dbus.ObjectPath, _ string) *dbus.Err
 // no screen to show it on: for an audio device osixia-atoll-agent asked to pair,
 // by the services it offers (audioOnly), it is accepted, as a pairing
 // without code would be (risk accepted, ARCHITECTURE.md 11.6.4: someone
-// near could step in during the pairing); the Sonos Roam asks it (14
-// novembre 2026). Any other device, a phone, a computer, one that offers a
+// near could step in during the pairing); a speaker tried asks it.
+// Any other device, a phone, a computer, one that offers a
 // keyboard or a mouse whatever its class, or one whose services are not
 // known yet, shows the code: the interface shows it too and the person
 // tells whether it is the same (Command.confirm), within confirmTime.

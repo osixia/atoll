@@ -15,7 +15,7 @@ func TestRetainForget(t *testing.T) {
 	if s.Any(USB, true) {
 		t.Fatal("retained at first")
 	}
-	if err := s.Retain(USB, kbd, "Logitech\x00 K120", true, "alice"); err != nil {
+	if err := s.Retain(USB, kbd, "Clavier\x00 USB", true, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Retain(USB, kbd, "", false, "bob"); err != nil {
@@ -38,7 +38,7 @@ func TestRetainForget(t *testing.T) {
 	if !s.Any(USB, true) || !s.Any(Bluetooth, false) || s.Any(Bluetooth, true) || !s.Has(USB, kbd) {
 		t.Fatal("not retained")
 	}
-	if of := s.Of("alice"); len(of) != 1 || of[0].Name != "Logitech K120" || of[0].Persons != nil || !of[0].Keyboard {
+	if of := s.Of("alice"); len(of) != 1 || of[0].Name != "Clavier USB" || of[0].Persons != nil || !of[0].Keyboard {
 		t.Fatalf("alice: %+v", of)
 	}
 	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {

@@ -263,7 +263,7 @@ func driverMissing(root, card string, served []string) string {
 
 // dead reads the device itself rather than sysfs attributes, which the kernel
 // caches: a card off its bus answers all ones. Handing it to QEMU would block
-// the start of the network VM, and so every other card, for minutes. An RTL8168
+// the start of the network VM, and so every other card, for minutes. A wired card
 // answered again after 8 minutes, but kept falling off under its own driver
 // until the computer restarted: an answer at one moment proves little.
 func dead(root, pci string) bool {
@@ -280,7 +280,7 @@ func dead(root, pci string) bool {
 }
 
 // busResetOnly is true when the device can only be reset through its whole
-// bus. Each start of a VM resets a card it receives; a Realtek RTL8168 fell off
+// bus. Each start of a VM resets a card it receives; a wired network card fell off
 // its bus for minutes doing so (DPC containment) after surviving the same reset
 // earlier, so one good try proves nothing.
 func busResetOnly(root, pci string) bool {

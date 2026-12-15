@@ -63,7 +63,7 @@ func device(address, name string) *btvmv1.Device {
 // The devices around name themselves: their names are checked, as their
 // addresses and their number.
 func TestCheckStatus(t *testing.T) {
-	ok := &btvmv1.Status{Address: "10:F6:0A:26:C7:D4", Devices: []*btvmv1.Device{device("38:42:0B:0F:10:B0", "Sonos Roam (SONOS 10B0)")}}
+	ok := &btvmv1.Status{Address: "AA:BB:CC:DD:EE:02", Devices: []*btvmv1.Device{device("AA:BB:CC:DD:EE:01", "Enceinte du salon")}}
 	if err := checkStatus(ok); err != nil {
 		t.Fatal(err)
 	}
@@ -73,11 +73,11 @@ func TestCheckStatus(t *testing.T) {
 	}
 	for name, s := range map[string]*btvmv1.Status{
 		"adapter address":  {Address: "../../etc"},
-		"device address":   {Devices: []*btvmv1.Device{device("38:42:0b:0f:10:b0", "x")}},
-		"twice":            {Devices: []*btvmv1.Device{device("38:42:0B:0F:10:B0", "x"), device("38:42:0B:0F:10:B0", "y")}},
-		"control in name":  {Devices: []*btvmv1.Device{device("38:42:0B:0F:10:B0", "a\nb")}},
-		"long name":        {Devices: []*btvmv1.Device{device("38:42:0B:0F:10:B0", strings.Repeat("é", 125))}},
-		"icon":             {Devices: []*btvmv1.Device{{Address: "38:42:0B:0F:10:B0", Icon: "../x"}}},
+		"device address":   {Devices: []*btvmv1.Device{device("aa:bb:cc:dd:ee:01", "x")}},
+		"twice":            {Devices: []*btvmv1.Device{device("AA:BB:CC:DD:EE:01", "x"), device("AA:BB:CC:DD:EE:01", "y")}},
+		"control in name":  {Devices: []*btvmv1.Device{device("AA:BB:CC:DD:EE:01", "a\nb")}},
+		"long name":        {Devices: []*btvmv1.Device{device("AA:BB:CC:DD:EE:01", strings.Repeat("é", 125))}},
+		"icon":             {Devices: []*btvmv1.Device{{Address: "AA:BB:CC:DD:EE:01", Icon: "../x"}}},
 		"too many devices": many,
 	} {
 		if checkStatus(s) == nil {
@@ -86,12 +86,12 @@ func TestCheckStatus(t *testing.T) {
 	}
 }
 
-const roamInfo = "[General]\nName=Sonos Roam\nTrusted=true\n\n[LinkKey]\nKey=00112233445566778899AABBCCDDEEFF\nType=4\nPINLength=0\n"
+const speakerInfo = "[General]\nName=Enceinte du salon\nTrusted=true\n\n[LinkKey]\nKey=00112233445566778899AABBCCDDEEFF\nType=4\nPINLength=0\n"
 
 // The keys come from the VM: lines of sections and keys only, bounded,
 // before osixia-atoll-agent keeps them.
 func TestCheckKeys(t *testing.T) {
-	good := &btvmv1.Keys{Address: "10:F6:0A:26:C7:D4", Stored: []*btvmv1.Stored{{Address: "38:42:0B:0F:10:B0", Info: []byte(roamInfo)}}}
+	good := &btvmv1.Keys{Address: "AA:BB:CC:DD:EE:02", Stored: []*btvmv1.Stored{{Address: "AA:BB:CC:DD:EE:01", Info: []byte(speakerInfo)}}}
 	if err := checkKeys(good); err != nil {
 		t.Fatal(err)
 	}
@@ -102,12 +102,12 @@ func TestCheckKeys(t *testing.T) {
 		"too long":    "[General]\nName=" + strings.Repeat("a", maxInfo) + "\n",
 		"bad section": "[Gen eral]\n",
 	} {
-		k := &btvmv1.Keys{Address: good.Address, Stored: []*btvmv1.Stored{{Address: "38:42:0B:0F:10:B0", Info: []byte(info)}}}
+		k := &btvmv1.Keys{Address: good.Address, Stored: []*btvmv1.Stored{{Address: "AA:BB:CC:DD:EE:01", Info: []byte(info)}}}
 		if checkKeys(k) == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if checkKeys(&btvmv1.Keys{Address: good.Address, Stored: []*btvmv1.Stored{{Address: "../evil", Info: []byte(roamInfo)}}}) == nil {
+	if checkKeys(&btvmv1.Keys{Address: good.Address, Stored: []*btvmv1.Stored{{Address: "../evil", Info: []byte(speakerInfo)}}}) == nil {
 		t.Error("device address accepted")
 	}
 }
@@ -119,8 +119,8 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil || kept.Off || kept.Keys != nil {
 		t.Fatalf("nothing kept: %v %v", kept, err)
 	}
-	want := &btvmv1.Keys{Address: "10:F6:0A:26:C7:D4", Stored: []*btvmv1.Stored{{Address: "38:42:0B:0F:10:B0", Info: []byte(roamInfo)}}}
-	wantKept := &btvmv1.Kept{Off: true, Keys: want, Connected: []string{"38:42:0B:0F:10:B0"}}
+	want := &btvmv1.Keys{Address: "AA:BB:CC:DD:EE:02", Stored: []*btvmv1.Stored{{Address: "AA:BB:CC:DD:EE:01", Info: []byte(speakerInfo)}}}
+	wantKept := &btvmv1.Kept{Off: true, Keys: want, Connected: []string{"AA:BB:CC:DD:EE:01"}}
 	if err := s.save(wantKept); err != nil {
 		t.Fatal(err)
 	}

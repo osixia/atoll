@@ -11,14 +11,14 @@ import (
 // The card of the portable of 9 novembre 2026: its speakers in profile 2
 // only, its headphone jack, unplugged, in profile 1 only, in use.
 const profileFixture = `[
- {"id":51,"type":"PipeWire:Interface:Device","info":{"props":{"object.serial":51,"device.description":"Alder Lake"},"params":{
+ {"id":51,"type":"PipeWire:Interface:Device","info":{"props":{"object.serial":51,"device.description":"Carte son"},"params":{
   "Profile":[{"index":1}],
   "EnumRoute":[
    {"index":2,"direction":"Output","description":"HDMI 1","available":"yes","profiles":[2,1],"devices":[2]},
    {"index":3,"direction":"Output","description":"Speaker","available":"unknown","profiles":[2],"devices":[3]},
    {"index":4,"direction":"Input","description":"Stereo Microphone","available":"no","profiles":[2],"devices":[4]},
    {"index":6,"direction":"Output","description":"Headphones","available":"no","profiles":[1],"devices":[6]}]}}},
- {"id":56,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","object.serial":5600,"node.name":"hdmi1","node.description":"Alder Lake HDMI 1","device.id":51,"card.profile.device":2}}},
+ {"id":56,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","object.serial":5600,"node.name":"hdmi1","node.description":"Carte son HDMI 1","device.id":51,"card.profile.device":2}}},
  {"id":40,"type":"PipeWire:Interface:Metadata","props":{"metadata.name":"default"},"metadata":[
   {"subject":0,"key":"default.audio.sink","value":{"name":"hdmi1"}}]}
 ]`
@@ -36,7 +36,7 @@ func TestPortsOfOtherProfilesAreOffered(t *testing.T) {
 	speakers, microphones := deviceLists(profileTopology(t))
 	// HDMI 1 as its node; the speakers of profile 2; not the headphone jack,
 	// unplugged, nor the microphone of profile 2, unplugged.
-	if len(speakers) != 2 || speakers[0].Name != "Alder Lake HDMI 1" || speakers[1].ID != "route-51-3" || speakers[1].Name != "Alder Lake Speaker" || speakers[1].Default {
+	if len(speakers) != 2 || speakers[0].Name != "Carte son HDMI 1" || speakers[1].ID != "route-51-3" || speakers[1].Name != "Carte son Speaker" || speakers[1].Default {
 		t.Fatalf("speakers %+v", speakers)
 	}
 	if len(microphones) != 0 {

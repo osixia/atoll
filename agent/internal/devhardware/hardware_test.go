@@ -288,7 +288,7 @@ func TestDriverMissing(t *testing.T) {
 }
 
 // The Intel chipsets put their shared SRAM, without driver, in the IOMMU
-// group of the USB controller (an Alder Lake laptop, 00:14.2): the controller alone goes
+// group of the USB controller (00:14.2 on the development laptop): the controller alone goes
 // to the USB VM; with a driver on the memory, nothing does.
 func TestBluetoothControllerBesideIdleChipsetMemory(t *testing.T) {
 	f := newFixture(t)
@@ -335,7 +335,7 @@ func TestUSBControllerWithoutBluetooth(t *testing.T) {
 
 // thunderbolt builds the controllers of USB-C ports: a USB controller and two
 // USB4 controllers in one IOMMU group, and the PCIe port of each, as on the
-// development laptop (Alder Lake).
+// development laptop.
 func (f fixture) thunderbolt(t *testing.T, linked bool) (nhi, port string) {
 	t.Helper()
 	f.pci(t, "0000:00:0d.0", "0x0c0330", "9")

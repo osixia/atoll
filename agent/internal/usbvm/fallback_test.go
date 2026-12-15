@@ -196,7 +196,7 @@ func TestAuthorizeComputer(t *testing.T) {
 }
 
 // A device the controller given back finds after the first passes, as the
-// Bluetooth adapter of an Alder Lake laptop, is authorized too.
+// Bluetooth adapter of the development laptop, is authorized too.
 func TestAuthorizeComputerLateDevice(t *testing.T) {
 	dir := t.TempDir()
 	authorizedDefault = filepath.Join(dir, "authorized_default")

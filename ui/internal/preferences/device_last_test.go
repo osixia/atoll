@@ -10,16 +10,16 @@ import (
 func TestDeviceLast(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "preferences.json")
 	s := Load(path)
-	if err := s.SetDeviceLast("bluetooth:38:42:0B:0F:10:B0", "islet-1"); err != nil {
+	if err := s.SetDeviceLast("bluetooth:AA:BB:CC:DD:EE:01", "islet-1"); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.SetDeviceLast("../etc", "islet-1")
 	_ = s.SetDeviceLast("usb:1234:5678:", "")
 	got := Load(path).DeviceLast()
-	if len(got) != 1 || got["bluetooth:38:42:0B:0F:10:B0"] != "islet-1" {
+	if len(got) != 1 || got["bluetooth:AA:BB:CC:DD:EE:01"] != "islet-1" {
 		t.Fatalf("%v", got)
 	}
-	if err := s.SetDeviceLast("bluetooth:38:42:0B:0F:10:B0", ""); err != nil {
+	if err := s.SetDeviceLast("bluetooth:AA:BB:CC:DD:EE:01", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := Load(path).DeviceLast(); len(got) != 0 {

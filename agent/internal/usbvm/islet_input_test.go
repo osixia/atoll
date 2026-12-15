@@ -7,7 +7,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
-// securityKey is a YubiKey: a keyboard, FIDO and a smartcard reader.
+// securityKey is a security key: a keyboard, FIDO and a smartcard reader.
 func securityKey(busID string) *usbvmv1.Device {
 	return &usbvmv1.Device{BusId: busID, VendorId: 0x1050, ProductId: 0x0407,
 		Interfaces: []*usbvmv1.Interface{{Class: 0x03, Subclass: 1, Protocol: 1}, {Class: 0x03}, {Class: 0x0b}}}

@@ -1309,7 +1309,7 @@ func (h *Host) ScanBluetooth() error {
 // PairBluetooth pairs a device the policy does not refuse, trusts it so that
 // it reconnects, and connects it. The agent accepts the pairing of this
 // device only meanwhile (bluetooth_agent.go). A device that fails the
-// pairing alone may pair on connecting, as the Sonos Roam does: the
+// pairing alone may pair on connecting, as a speaker tried did: the
 // connection is tried then, and counts once the device is paired.
 func (h *Host) PairBluetooth(id string) error {
 	// With the Bluetooth VM, the policy here, the pairing in the VM, which

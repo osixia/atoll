@@ -244,7 +244,7 @@ func authorizeAll(c Controller) {
 // device authorized shows its interfaces then. Then again in the background
 // for authorizeFor: libvirt gives the controllers of a VM stopped just before
 // back while osixia-atoll-agent starts, and their devices, found one after the other,
-// came unauthorized after these two (the Bluetooth adapter, seen on an Alder Lake laptop,
+// came unauthorized after these two (the Bluetooth adapter, seen on the development laptop,
 // with which the controller and the USB VM were no longer found). The PCIe
 // ports of its Thunderbolt controllers are given back too (ReleasePorts).
 func AuthorizeComputer() {
