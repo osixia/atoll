@@ -35,11 +35,6 @@ import (
 
 func main() {
 	portals.Disable()
-	// A dock can withdraw several surfaces together during USB handover.
-	// Avoid probing Vulkan surfaces, including in the per-screen processes.
-	if os.Getenv("GSK_RENDERER") == "" && os.Getenv("GDK_DISABLE") == "" {
-		os.Setenv("GDK_DISABLE", "vulkan")
-	}
 	// Wails writes the background of its windows into a GTK style sheet in
 	// en_US.UTF-8, which a French computer may not have: in fr_FR, the
 	// decimal comma made GTK reject it, and the windows showed white until
