@@ -148,3 +148,67 @@ func TestResetCompletionOnlyFollowsSuccessUnderOperationLock(t *testing.T) {
 		t.Fatal("successful reset not acknowledged", calls, err)
 	}
 }
+
+// killProbe records whether the islet was cut or closed cleanly, and can
+// refuse the cut or leave the islet on after it.
+type killProbe struct {
+	Simulated
+	stopped, killed bool
+	killError       error
+	ignoreKill      bool
+}
+
+func (p *killProbe) Stop(ctx context.Context, id string) error {
+	p.stopped = true
+	return p.Simulated.Stop(ctx, id)
+}
+func (p *killProbe) Kill(ctx context.Context, id string) error {
+	p.killed = true
+	if p.killError != nil {
+		return p.killError
+	}
+	if p.ignoreKill {
+		return nil
+	}
+	return p.Simulated.Kill(ctx, id)
+}
+
+// A removal cuts an open or paused islet at once, never waiting for a clean
+// close, and still changes nothing until the islet is seen off.
+func TestRemovalCutsTheIsletThenWaitsUntilOff(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name        string
+		paused      bool
+		probe       *killProbe
+		shouldClear bool
+	}{
+		{"running", false, &killProbe{}, true},
+		{"paused", true, &killProbe{}, true},
+		{"cut refused", false, &killProbe{killError: ErrNotClosed}, false},
+		{"still on", false, &killProbe{ignoreKill: true}, false},
+	} {
+		_ = c.probe.Start(ctx, "debian")
+		if c.paused {
+			_ = c.probe.Pause(ctx, "debian")
+		}
+		manager := &Manager{Engine: c.probe}
+		changed := false
+		err := manager.KillThenChange(ctx, "debian", OperationRemoving, func() error {
+			changed = true
+			if state, _ := c.probe.State(ctx, "debian"); state != StateOff {
+				t.Fatalf("%s: changed before the islet was off", c.name)
+			}
+			return nil
+		})
+		if changed != c.shouldClear || (err == nil) != c.shouldClear {
+			t.Fatalf("%s: change=%v error=%v", c.name, changed, err)
+		}
+		if !c.probe.killed || c.probe.stopped {
+			t.Fatalf("%s: killed=%v stopped=%v", c.name, c.probe.killed, c.probe.stopped)
+		}
+		if _, _, busy := manager.Operation("debian"); busy {
+			t.Fatalf("%s: operation lock leaked", c.name)
+		}
+	}
+}

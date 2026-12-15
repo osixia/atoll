@@ -496,7 +496,7 @@ func (p *API) RemoveIslet(id string) error {
 			return err
 		}
 	}
-	err := p.app.Environments.StopThenChange(ctx, id, environments.OperationRemoving, func() error {
+	err := p.app.Environments.KillThenChange(ctx, id, environments.OperationRemoving, func() error {
 		if err := p.app.forgetInAgent(ctx, id); err != nil {
 			log.Printf("islets: remove %s: %v", id, err)
 			return errors.New("Cet îlot n’a pas pu être retiré : le service Osixia Atoll ne répond pas. Réessayez.")

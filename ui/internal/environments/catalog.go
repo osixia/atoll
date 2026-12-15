@@ -87,6 +87,17 @@ func (m *Manager) BeginStoppedUpdate(ctx context.Context, id string) (func(), er
 // Keep one operation lock through the clean shutdown and disk mutation. An
 // acknowledgement alone is never enough, and no force-stop fallback is used.
 func (m *Manager) StopThenChange(ctx context.Context, id string, kind Operation, change func() error) error {
+	return m.closeThenChange(ctx, id, kind, false, change)
+}
+
+// KillThenChange is StopThenChange for a change that erases the islet: an
+// open or paused islet is cut at once rather than closed cleanly, its work
+// being lost anyway; the change still waits until it is off.
+func (m *Manager) KillThenChange(ctx context.Context, id string, kind Operation, change func() error) error {
+	return m.closeThenChange(ctx, id, kind, true, change)
+}
+
+func (m *Manager) closeThenChange(ctx context.Context, id string, kind Operation, kill bool, change func() error) error {
 	end, err := m.Begin(id, kind, nil)
 	if err != nil {
 		return err
@@ -100,7 +111,12 @@ func (m *Manager) StopThenChange(ctx context.Context, id string, kind Operation,
 		if state != StateRunning && state != StatePaused && state != StateSaved {
 			return errors.New("L’état de cet îlot ne peut pas être vérifié. Réessayez.")
 		}
-		if err := m.Control(ctx, id, ReleaseStop); err != nil {
+		// A saved islet (standby) is not running: its close goes as before.
+		if kill && state != StateSaved {
+			if err := m.Kill(ctx, id); err != nil {
+				return err
+			}
+		} else if err := m.Control(ctx, id, ReleaseStop); err != nil {
 			return err
 		}
 	}
