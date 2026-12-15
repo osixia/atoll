@@ -18,7 +18,7 @@ func transitionsIslets(virsh virshFunc) *managedIslets {
 	d := &managedIslet{uuid: transitionsUUID, owner: "p1"}
 	d.ready.Store(true)
 	return &managedIslets{
-		domains: map[string]*managedIslet{"islet-1": d},
+		domains: map[string]*managedIslet{"islet-00000001": d},
 		domain:  func(context.Context, string, string) (virshFunc, error) { return virsh, nil },
 	}
 }
@@ -104,7 +104,7 @@ func TestStationLockPausesAStartRunningMeanwhile(t *testing.T) {
 	})
 	started := make(chan error, 1)
 	go l.transition(func(phase agentv1.StationLock_Phase) {
-		virsh, err := m.virsh(ctx, "islet-1", transitionsUUID)
+		virsh, err := m.virsh(ctx, "islet-00000001", transitionsUUID)
 		if err == nil {
 			_, err = managedLifecycle(ctx, agentv1.Action_ACTION_MANAGED_ISLET_START, phase, virsh)
 		}
@@ -169,8 +169,8 @@ func TestStationResumeStopsAtANewLock(t *testing.T) {
 	})
 	second := &managedIslet{uuid: "aaaaaaaa-bbbb-cccc-dddd-ffffffffffff", owner: "p1"}
 	second.ready.Store(true)
-	m.domains["islet-2"] = second
-	m.lockPaused = map[string]bool{"islet-1": true, "islet-2": true}
+	m.domains["islet-00000002"] = second
+	m.lockPaused = map[string]bool{"islet-00000001": true, "islet-00000002": true}
 	if err := m.resume(ctx, l, "p1"); err != nil {
 		t.Fatal(err)
 	}

@@ -117,7 +117,7 @@ func (s *Store) update(ctx context.Context, id string, src io.Reader, expect fun
 		return Record{}, err
 	}
 	r := record(id, m, true, former.Name)
-	r.Instance, r.ImageName = former.Instance, former.ImageName
+	r.Instance, r.ImageName, r.AddedUnixNano = former.Instance, former.ImageName, former.AddedUnixNano
 	r.UpdatePending = s.CommitUpdate != nil
 	r.KeyID = isletfile.SignerID(f.Signature)
 	r.Image = m.Disk.SHA256

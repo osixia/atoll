@@ -320,3 +320,22 @@ func TestNetworkRetryLeavesAFullMinute(t *testing.T) {
 		t.Fatalf("retry after %v", delay)
 	}
 }
+
+// The history names the islets it keeps a version seen or a replacement
+// prepared for; unreadable, none.
+func TestMentions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "islet-updates.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"seen":{"islet-aaaaaaa1":{"version":"2","firstUnix":1}},"pending":{"islet-aaaaaaa2":{"from":"1","version":"2"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := OpenState(path)
+	if !s.Mentions("islet-aaaaaaa1") || !s.Mentions("islet-aaaaaaa2") || s.Mentions("islet-aaaaaaa3") {
+		t.Fatal("mentions")
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if OpenState(path).Mentions("islet-aaaaaaa1") {
+		t.Fatal("an unreadable history names an islet")
+	}
+}

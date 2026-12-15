@@ -18,7 +18,7 @@ func TestExportConversionRefusesRootAndSessionIdentity(t *testing.T) {
 		v.WorkCredential = func() (*syscall.Credential, error) {
 			return &syscall.Credential{Uid: uid, Gid: 987}, nil
 		}
-		outcome, err := v.convertExportDisk(t.Context(), w, "islet-1")
+		outcome, err := v.convertExportDisk(t.Context(), w, "islet-00000001")
 		if outcome != vaultv1.Outcome_OUTCOME_FAILED || err == nil ||
 			err.Error() != "conversion requires a separate unprivileged account" {
 			t.Fatalf("conversion admitted identity %d: %v %v", uid, outcome, err)

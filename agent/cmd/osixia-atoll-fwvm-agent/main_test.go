@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,4 +100,68 @@ func TestTunnelBecomesAvailableWithoutIntermediateClosure(t *testing.T) {
 	if len(calls) != 1 || f.status().GetStatus().Failed {
 		t.Fatal("expected one atomic update", calls)
 	}
+}
+
+// The connections tracked for the address of a link are forgotten when it
+// leaves the plan, before and after its rules go, and when one enters it,
+// before its rules come; a failure closes everything and is retried at
+// the next plan. A plan that changes no link forgets nothing.
+func TestLinksForgetTrackedConnections(t *testing.T) {
+	var events []string
+	failing := false
+	f := &firewall{plugged: func(i int) bool { return i == 1 }}
+	f.forget = func(addrs []netip.Addr) error {
+		var names []string
+		for _, a := range addrs {
+			names = append(names, a.String())
+		}
+		slices.Sort(names)
+		events = append(events, "forget "+strings.Join(names, ","))
+		if failing {
+			return errors.New("ctnetlink failed")
+		}
+		return nil
+	}
+	f.gate = &gate.Gate{Links: gate.Indices(2), Uplink: "at-fwu", Run: func(_ context.Context, path, input string, _ ...string) (string, error) {
+		if path == "/usr/sbin/nft" {
+			switch {
+			case strings.Contains(input, "th dport 53 drop"):
+				events = append(events, "close")
+			case strings.Contains(input, `"at-env1"`):
+				events = append(events, "open with 1")
+			default:
+				events = append(events, "open without 1")
+			}
+		}
+		return "", nil
+	}}
+	plan := func(generation uint64, indices ...uint32) *fwvmv1.Plan {
+		p := &fwvmv1.Plan{Generation: generation, Resolvers: []string{"192.0.2.53"}}
+		for _, i := range indices {
+			p.Environments = append(p.Environments, &fwvmv1.Environment{Index: i})
+		}
+		return p
+	}
+	step := func(p *fwvmv1.Plan, failed bool, want ...string) {
+		t.Helper()
+		events = nil
+		f.apply(p)
+		if !slices.Equal(events, want) {
+			t.Fatalf("plan %d: %q, want %q", p.Generation, events, want)
+		}
+		if f.status().GetStatus().Failed != failed {
+			t.Fatalf("plan %d: failed %v", p.Generation, !failed)
+		}
+	}
+	step(plan(1, 0, 1), false, "close", "open with 1")
+	step(plan(2, 0), false, "forget 10.203.1.2", "close", "open without 1", "forget 10.203.1.2")
+	// The islet that receives the index: its link plugged again.
+	// Its forgetting failing, nothing opens.
+	failing = true
+	step(plan(3, 0, 1), true, "forget 10.203.1.2", "close")
+	failing = false
+	step(plan(4, 0, 1), false, "forget 10.203.1.2", "close", "open with 1")
+	step(plan(5, 0, 1), false, "open with 1")
+	// A closed plan changes no link.
+	step(&fwvmv1.Plan{Generation: 6, Closed: true}, false, "close", "close")
 }

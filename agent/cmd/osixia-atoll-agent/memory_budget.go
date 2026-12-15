@@ -57,7 +57,7 @@ type domainMemory struct {
 	givenKiB, rssKiB uint64
 }
 
-var isletDomainName = regexp.MustCompile(`^osixia-atoll-islet-[1-9][0-9]{0,2}$`)
+var isletDomainName = regexp.MustCompile(`^osixia-atoll-` + agentipc.IsletIDPattern + `$`)
 
 // Count the allocation of active and paused islets. For standby islets
 // and other domains use resident memory when available. The request

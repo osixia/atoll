@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var storageID = regexp.MustCompile(`^islet-[1-9][0-9]{0,2}$`)
+var storageID = regexp.MustCompile(`^` + agentipc.IsletIDPattern + `$`)
 
 func (v *Vaults) isletStorage(ctx context.Context, r *vaultv1.Request, w who) error {
 	s := r.GetManagedStorage()

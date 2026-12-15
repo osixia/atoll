@@ -33,7 +33,7 @@ func (l *Libvirt) Define(ctx context.Context, r islets.Record, p islets.Paths) e
 	return err
 }
 
-var validIslet = regexp.MustCompile(`^islet-[1-9][0-9]{0,2}$`)
+var validIslet = regexp.MustCompile(`^` + agentipc.IsletIDPattern + `$`)
 
 // limits is what this computer can give a VM.
 type limits struct {

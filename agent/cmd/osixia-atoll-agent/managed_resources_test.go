@@ -105,7 +105,7 @@ func TestVirtualizationOfIslet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := owners.Add(envlist.Identity{Person: "alice", Publisher: "osixia", Islet: "windows", Instance: "dev", Version: "1"})
+	entry, err := owners.Add(envlist.Identity{Person: "alice", Publisher: "osixia", Islet: "windows", Instance: "dev", Version: "1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

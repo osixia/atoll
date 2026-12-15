@@ -187,8 +187,8 @@ func TestPersonalSpaceRetiresTheSpaceInClear(t *testing.T) {
 	p := newPersonalSpace(os.Getuid(), func() string { return "p1" }, func(context.Context) *agentv1.VaultState { return state })
 	p.clear, p.vaults = filepath.Join(root, "people"), filepath.Join(root, "spaces")
 	old, vault := filepath.Join(p.clear, "p1", personaldir.Name), filepath.Join(p.vaults, "p1", personaldir.Name)
-	islet := filepath.Join(old, "islets", "islet-1")
-	for _, dir := range []string{islet, filepath.Join(old, "islets", "islet-2"), vault} {
+	islet := filepath.Join(old, "islets", "islet-00000001")
+	for _, dir := range []string{islet, filepath.Join(old, "islets", "islet-00000002"), vault} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -214,7 +214,7 @@ func TestPersonalSpaceRetiresTheSpaceInClear(t *testing.T) {
 			t.Fatalf("%s in the vault: %q, %v", name, b, err)
 		}
 	}
-	for _, gone := range []string{"wifi.pb", archipelagosFile, "link", filepath.Join("islets", "islet-2")} {
+	for _, gone := range []string{"wifi.pb", archipelagosFile, "link", filepath.Join("islets", "islet-00000002")} {
 		if _, err := os.Lstat(filepath.Join(old, gone)); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%s left in clear: %v", gone, err)
 		}

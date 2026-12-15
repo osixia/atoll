@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/conntrack"
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/gate"
@@ -160,6 +162,14 @@ type firewall struct {
 	services   *guestServices
 	generation uint64
 	failed     bool
+	// stale are the links whose tracked connections are to be forgotten,
+	// those that entered or left the plan (ARCHITECTURE.md 12.10), until
+	// done; forget does it, conntrack.Forget but in tests. The links of
+	// the start need none: the VM starts with an empty table.
+	stale  map[int]bool
+	forget func([]netip.Addr) error
+	// plugged, in tests, tells the links the host plugged, already set up.
+	plugged func(int) bool
 }
 
 // apply applies plan, or keeps everything closed if it is invalid or fails.
@@ -170,8 +180,9 @@ func (f *firewall) apply(plan *fwvmv1.Plan) {
 	// as a widening of the former one.
 	err := fwvm.Validate(plan)
 	relinked := false
+	var left []int
 	if err == nil {
-		relinked, err = f.syncLinks(plan)
+		relinked, left, err = f.syncLinks(plan)
 	}
 	former := f.plan.Load()
 	widening := err == nil && !relinked && former != nil && !former.Closed && fwvm.Widens(former, plan) && f.gate.SameRouting(former, plan)
@@ -187,12 +198,22 @@ func (f *firewall) apply(plan *fwvmv1.Plan) {
 		// routes. R2 also applies across this new process boundary.
 		err = f.services.Apply(context.Background(), &fwvmv1.Plan{Closed: true, Generation: plan.Generation})
 	}
+	// A link that enters is served only once the connections tracked for
+	// its address, of the islet that had its index before, are forgotten.
+	if err == nil {
+		err = f.forgetStale(nil)
+	}
 	if err == nil {
 		if widening {
 			err = f.gate.Open(context.Background(), plan)
 		} else {
 			err = f.gate.Apply(context.Background(), plan)
 		}
+	}
+	// Those of a link that left, again once its rules are gone: none
+	// can be tracked anew.
+	if err == nil {
+		err = f.forgetStale(left)
 	}
 	if err == nil && f.services != nil {
 		err = f.services.Apply(context.Background(), plan)
@@ -291,14 +312,59 @@ func setUpLink(mac, name, address string) error {
 	return nil
 }
 
+// plug sets up the link of index i if the host has plugged it, and tells
+// whether it has.
+func (f *firewall) plug(i int) (bool, error) {
+	if f.plugged != nil {
+		return f.plugged(i), nil
+	}
+	if _, err := byMAC(fwvm.EnvironmentMAC(i)); err != nil {
+		return false, nil
+	}
+	return true, setUpLink(fwvm.EnvironmentMAC(i), gate.Tap(i), gate.Gateway(i)+fmt.Sprintf("/%d", fwvm.LinkBits))
+}
+
+// forgetStale forgets the connections tracked for the address of the
+// links of again, marked stale first, and of every stale link, which
+// stay so if it fails. The caller holds f.mu.
+func (f *firewall) forgetStale(again []int) error {
+	for _, i := range again {
+		f.markStale(i)
+	}
+	if len(f.stale) == 0 {
+		return nil
+	}
+	var addrs []netip.Addr
+	for i := range f.stale {
+		addrs = append(addrs, netip.MustParseAddr(gate.Guest(i)))
+	}
+	forget := f.forget
+	if forget == nil {
+		forget = conntrack.Forget
+	}
+	if err := forget(addrs); err != nil {
+		return fmt.Errorf("forgetting the connections of a link: %w", err)
+	}
+	clear(f.stale)
+	return nil
+}
+
+func (f *firewall) markStale(i int) {
+	if f.stale == nil {
+		f.stale = map[int]bool{}
+	}
+	f.stale[i] = true
+}
+
 // syncLinks follows the environments of an open plan (ARCHITECTURE.md
 // 12.10): the link of one the plan names and the host has plugged since
 // the start is set up and served; that of one it no longer names is no
-// longer served, before the host unplugs it. A closed plan names none and
-// changes nothing. The caller holds f.mu.
-func (f *firewall) syncLinks(plan *fwvmv1.Plan) (bool, error) {
+// longer served, before the host unplugs it, and returned. Both are
+// marked stale. A closed plan names none and changes nothing. The caller
+// holds f.mu.
+func (f *firewall) syncLinks(plan *fwvmv1.Plan) (bool, []int, error) {
 	if plan.Closed {
-		return false, nil
+		return false, nil, nil
 	}
 	var links []int
 	for _, e := range plan.Environments {
@@ -308,21 +374,33 @@ func (f *firewall) syncLinks(plan *fwvmv1.Plan) (bool, error) {
 			continue
 		}
 		// Not plugged yet: left out until a plan after it.
-		if _, err := byMAC(fwvm.EnvironmentMAC(i)); err != nil {
-			continue
+		plugged, err := f.plug(i)
+		if err != nil {
+			return false, nil, err
 		}
-		if err := setUpLink(fwvm.EnvironmentMAC(i), gate.Tap(i), gate.Gateway(i)+fmt.Sprintf("/%d", fwvm.LinkBits)); err != nil {
-			return false, err
+		if plugged {
+			links = append(links, i)
 		}
-		links = append(links, i)
 	}
 	slices.Sort(links)
 	if slices.Equal(links, f.gate.Links) {
-		return false, nil
+		return false, nil, nil
+	}
+	var left []int
+	for _, i := range links {
+		if !slices.Contains(f.gate.Links, i) {
+			f.markStale(i)
+		}
+	}
+	for _, i := range f.gate.Links {
+		if !slices.Contains(links, i) {
+			f.markStale(i)
+			left = append(left, i)
+		}
 	}
 	f.gate.Links = links
 	if f.services == nil {
-		return true, nil
+		return true, left, nil
 	}
-	return true, f.services.setLinks(context.Background(), links)
+	return true, left, f.services.setLinks(context.Background(), links)
 }

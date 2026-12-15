@@ -405,7 +405,7 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 // version again, nor make a disk used since then fresh again.
 func TestRenewalCommitInterruptedAfterIdentity(t *testing.T) {
 	s, _, _ := testIslets(t, true)
-	e, err := s.trusted.Add(envlist.Identity{Person: "p1", System: "linux", Architecture: "amd64", Publisher: "osixia", Islet: "internet", Version: "1"})
+	e, err := s.trusted.Add(envlist.Identity{Person: "p1", System: "linux", Architecture: "amd64", Publisher: "osixia", Islet: "internet", Version: "1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

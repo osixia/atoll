@@ -12,10 +12,12 @@ sysvm_begin bin/vpnvm ./agent/cmd/osixia-atoll-vpnvm-agent
 # ip mounts the links, the tunnels and their routing, wg their keys and
 # servers, nft masks the environments behind the address of each tunnel,
 # which its server expects; virtio-rng gives the randomness of the host to
-# the handshakes of WireGuard; virtio-net connects the two firewall links.
+# the handshakes of WireGuard; virtio-net connects the two firewall links;
+# nf_conntrack_netlink lets the agent forget the connections of an
+# environment that starts or stops using the tunnels (package conntrack).
 sysvm_packages iproute2 wireguard-tools nftables
 sysvm_tools /usr/bin/ip /usr/bin/wg /usr/sbin/nft
-sysvm_modules virtio_net wireguard virtio-rng nft_chain_nat nft_masq
+sysvm_modules virtio_net wireguard virtio-rng nft_chain_nat nft_masq nf_conntrack_netlink
 # IPsec/IKEv2 by strongSwan (ARCHITECTURE.md 9), validated on 17 November
 # 2026: charon reads the IKE of the Internet, here and never on the host;
 # swanctl loads what osixia-atoll-vpnvm-agent writes. Only the plugins of a client: the

@@ -18,9 +18,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"sync"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
 	"github.com/osixia/atoll/contracts/isletarch"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -36,8 +36,9 @@ const (
 	PortalIndex = MaxIndex - 1
 )
 
-// IsletPrefix starts the identifier of an islet added: islet-1, islet-2…
-const IsletPrefix = "islet-"
+// IsletPrefix starts the identifier of an islet added, followed by
+// agentipc.IsletIDLength characters drawn at random (newID).
+const IsletPrefix = agentipc.IsletIDPrefix
 
 var (
 	validID   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
@@ -93,6 +94,11 @@ type Entry struct {
 	Person     string `json:"person,omitempty"`
 	DomainUUID string `json:"domainUUID,omitempty"`
 	QEMUUser   int    `json:"qemuUser,omitempty"`
+	// Defining tells that the agent began to define the VM of the islet
+	// (BeginDefine) and has not bound it yet (BindDomain): its domain and
+	// its directory may exist, which its removal looks for by its
+	// identifier (ARCHITECTURE.md 12.10, « Révocation lors du retrait »).
+	Defining bool `json:"defining,omitempty"`
 	// Reference is the print of the image the disk of a managed islet stands
 	// on, when it is not Image: a frozen image above it (ARCHITECTURE.md 12.11).
 	Reference string `json:"reference,omitempty"`
@@ -160,7 +166,30 @@ func (l *List) BindDomain(id, owner, uuid string, uid int) error {
 			return errors.New("managed domain identity is already assigned")
 		}
 	}
-	l.entries[i].DomainUUID, l.entries[i].QEMUUser = uuid, uid
+	l.entries[i].DomainUUID, l.entries[i].QEMUUser, l.entries[i].Defining = uuid, uid, false
+	if err := l.save(); err != nil {
+		l.entries[i] = old
+		return err
+	}
+	return nil
+}
+
+// BeginDefine records, before the VM of the islet id of owner is defined,
+// that its domain and its directory may exist from now on, until it is
+// bound (BindDomain): written first, so that an agent cut meanwhile still
+// removes them with the islet.
+func (l *List) BeginDefine(id, owner string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Person != owner || owner == "" || l.entries[i].DomainUUID != "" {
+		return errors.New("invalid managed domain reservation")
+	}
+	if l.entries[i].Defining && !l.unsynced {
+		return nil
+	}
+	old := l.entries[i]
+	l.entries[i].Defining = true
 	if err := l.save(); err != nil {
 		l.entries[i] = old
 		return err
@@ -327,6 +356,36 @@ func (l *List) newInstance(person string) (string, error) {
 	return "", errors.New("no instance name free")
 }
 
+// isletIDAlphabet is what the identifier of an islet is drawn from.
+const isletIDAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+// newID draws an identifier for an islet: IsletPrefix and 8 characters of
+// isletIDAlphabet, uniform, one no environment of the list has and known
+// does not name. The caller holds l.mu.
+func (l *List) newID(known func(string) bool) (string, error) {
+	for range 8 {
+		var b [agentipc.IsletIDLength]byte
+		for i := range b {
+			// Rejection keeps the draw uniform: 252 = 7 × 36.
+			for {
+				var r [1]byte
+				if _, err := rand.Read(r[:]); err != nil {
+					return "", err
+				}
+				if r[0] < 252 {
+					b[i] = isletIDAlphabet[r[0]%36]
+					break
+				}
+			}
+		}
+		id := IsletPrefix + string(b[:])
+		if l.find(id) < 0 && (known == nil || !known(id)) {
+			return id, nil
+		}
+	}
+	return "", errors.New("no islet identifier free")
+}
+
 // Instances gives the instance name of each islet of person, by identifier.
 func (l *List) Instances(person string) map[string]string {
 	l.mu.Lock()
@@ -348,7 +407,7 @@ func check(entries []Entry) error {
 	}
 	ids, indices, instances := map[string]bool{}, map[int]bool{}, map[string]bool{}
 	for _, e := range entries {
-		if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !validID.MatchString(e.ID) || ids[e.ID] || e.Index < 0 || e.Index >= HostIndex || indices[e.Index] || !e.validIdentity() || e.Instance != "" && instances[e.Person+"/"+e.Instance] || e.Person != "" && !validPerson(e.Person) {
+		if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || e.Defining && (!e.Islet || e.DomainUUID != "") || !validID.MatchString(e.ID) || ids[e.ID] || e.Index < 0 || e.Index >= HostIndex || indices[e.Index] || !e.validIdentity() || e.Instance != "" && instances[e.Person+"/"+e.Instance] || e.Person != "" && !validPerson(e.Person) {
 			return errors.New("environment list: invalid entry")
 		}
 		ids[e.ID], indices[e.Index] = true, true
@@ -420,10 +479,13 @@ func (l *List) Index(id string) (int, bool) {
 	return 0, false
 }
 
-// Add trusts one islet more, under the lowest free identifier islet-N and the
-// lowest free index, with its identity, and writes the list before giving
-// it: an islet the list does not hold once written has no link.
-func (l *List) Add(identity Identity) (Entry, error) {
+// Add trusts one islet more, under an identifier drawn at random and never
+// given again (ARCHITECTURE.md 12.10), and the lowest free index, with its
+// identity, and writes the list before giving it: an islet the list does
+// not hold once written has no link. known tells an identifier something
+// else still names (the history of the updates, when it reads), drawn
+// again; nil, none.
+func (l *List) Add(identity Identity, known func(id string) bool) (Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	e := Entry{Islet: true, Publisher: identity.Publisher, PublisherIslet: identity.Islet, Instance: identity.Instance,
@@ -447,11 +509,11 @@ func (l *List) Add(identity Identity) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	n := 1
-	for l.find(IsletPrefix+strconv.Itoa(n)) >= 0 {
-		n++
+	id, err := l.newID(known)
+	if err != nil {
+		return Entry{}, err
 	}
-	e.ID, e.Index = IsletPrefix+strconv.Itoa(n), index
+	e.ID, e.Index = id, index
 	l.entries = append(l.entries, e)
 	if err := l.save(); err != nil {
 		l.entries = l.entries[:len(l.entries)-1]

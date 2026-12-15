@@ -242,6 +242,20 @@ func (s *State) save() error {
 // Check reports lost or unreadable trust history without rewriting it.
 func (s *State) Check() error { s.mu.Lock(); defer s.mu.Unlock(); return s.loadErr }
 
+// Mentions tells whether the history, read, still names the islet id: a
+// version seen or a replacement prepared for it. An unreadable history
+// names none; an identifier is drawn at random anyway (envlist.Add).
+func (s *State) Mentions(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return false
+	}
+	_, seen := s.f.Seen[id]
+	_, pending := s.f.Pending[id]
+	return seen || pending
+}
+
 // Prepare persists authorization without changing the installed version.
 func (s *State) Prepare(id string, p Prepared) error {
 	s.mu.Lock()

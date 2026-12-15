@@ -892,13 +892,20 @@ func main() {
 			return personaldir.ErrClosed
 		}
 		if d := managed.registered(e.ID); d != nil {
-			// Not yet bound when its first check failed.
-			if d.owner != e.Person || e.DomainUUID != "" && d.uuid != e.DomainUUID {
+			// Not yet bound when its first check failed; a registration
+			// the list does not record as begun for this islet is never
+			// taken over (removeUnbound purges it).
+			if d.owner != e.Person || e.DomainUUID != "" && d.uuid != e.DomainUUID || e.DomainUUID == "" && !e.Defining {
 				return errors.New("managed domain registration changed")
 			}
 			d.op.Lock()
 			defer d.op.Unlock()
 			return managed.prepare(ctx, e.ID, d)
+		}
+		// Written before anything is made, so that a removal finds what an
+		// interruption may leave (ARCHITECTURE.md 12.10).
+		if err := trusted.BeginDefine(e.ID, e.Person); err != nil {
+			return err
 		}
 		uuid, err := defineManagedCatalogueIslet(ctx, e, islet.keys(), served.uid32(), islet.referenceDirectory(e.Image),
 			reference, islet.referenceDirectory(reference))
@@ -921,6 +928,9 @@ func main() {
 		return managed.prepare(ctx, e.ID, d)
 	}
 	islet.removeManaged = func(ctx context.Context, e envlist.Entry) error {
+		if e.DomainUUID == "" {
+			return managed.removeUnbound(ctx, e, served.uid32())
+		}
 		return managed.removeDomain(ctx, e, served.uid32())
 	}
 	call = withIslets(call, islet)

@@ -13,7 +13,7 @@ import (
 
 const managedOOMPrefix = "oom-kill:constraint=CONSTRAINT_MEMCG,"
 
-var managedOOMScope = regexp.MustCompile(`^/machine\.slice/machine-qemu\\x2d[0-9]{1,10}\\x2dosixia\\x2datoll\\x2d(islet\\x2d[1-9][0-9]{0,2})\.scope$`)
+var managedOOMScope = regexp.MustCompile(`^/machine\.slice/machine-qemu\\x2d[0-9]{1,10}\\x2dosixia\\x2datoll\\x2d(islet\\x2d[a-z0-9]{8})\.scope$`)
 
 // The kernel names both the cgroup whose limit was reached and the victim's
 // cgroup. Require the same islet scope for both, excluding host-wide OOM kills.

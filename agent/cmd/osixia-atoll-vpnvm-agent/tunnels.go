@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/osixia/atoll/agent/internal/conntrack"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
 	"github.com/osixia/atoll/contracts/probesign"
@@ -58,6 +60,12 @@ type tunnels struct {
 	// be read while this agent, holding mu, waits for swanctl.
 	failuresMu sync.Mutex
 	failures   map[string]vpnvmv1.TunnelFailure
+	// stale are the addresses of environments whose tracked connections
+	// are to be forgotten, those that began or stopped using the tunnels
+	// (ARCHITECTURE.md 12.10), until done; forget does it,
+	// conntrack.Forget but in tests.
+	stale  map[netip.Addr]bool
+	forget func([]netip.Addr) error
 }
 
 // probedTunnel is a tunnel with a probe and its latest handshake.
@@ -108,6 +116,15 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 		}
 	}
 	t.rules = nil
+	// No environment is routed now: those that start or stop using the
+	// tunnels, an islet removed or the one that receives its index, have
+	// their connections forgotten before any is routed again. The first
+	// configuration needs none: the VM starts with an empty table.
+	if t.config != nil {
+		if err := t.forgetSources(t.config, config); err != nil {
+			return err
+		}
+	}
 	if t.config != nil {
 		for _, old := range t.config.Tunnels {
 			if !slices.ContainsFunc(config.Tunnels, func(n *vpnvmv1.Tunnel) bool { return n.Id == old.Id }) {
@@ -154,6 +171,59 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 		failed = err
 	}
 	return failed
+}
+
+// forgetSources forgets the connections tracked for the sources that are
+// in former or next only, and for those still stale from a failure.
+func (t *tunnels) forgetSources(former, next *vpnvmv1.Config) error {
+	before, after := sources(former), sources(next)
+	for a := range before {
+		if !after[a] {
+			t.markStale(a)
+		}
+	}
+	for a := range after {
+		if !before[a] {
+			t.markStale(a)
+		}
+	}
+	if len(t.stale) == 0 {
+		return nil
+	}
+	addrs := make([]netip.Addr, 0, len(t.stale))
+	for a := range t.stale {
+		addrs = append(addrs, a)
+	}
+	forget := t.forget
+	if forget == nil {
+		forget = conntrack.Forget
+	}
+	if err := forget(addrs); err != nil {
+		return err
+	}
+	clear(t.stale)
+	return nil
+}
+
+func (t *tunnels) markStale(a netip.Addr) {
+	if t.stale == nil {
+		t.stale = map[netip.Addr]bool{}
+	}
+	t.stale[a] = true
+}
+
+// sources are the addresses of the environments that use a tunnel of
+// config, checked by vpnvm.Validate.
+func sources(config *vpnvmv1.Config) map[netip.Addr]bool {
+	set := map[netip.Addr]bool{}
+	for _, tunnel := range config.Tunnels {
+		for _, s := range tunnel.Sources {
+			if a, err := netip.ParseAddr(s); err == nil {
+				set[a] = true
+			}
+		}
+	}
+	return set
 }
 
 // Guest assignments/keepalives do not change a probe's trust context. Keep

@@ -27,5 +27,5 @@ const IsletStorage = "/run/osixia-atoll/islet-storage"
 // person, reachable by the IsletsGroup only (ARCHITECTURE.md 2.1).
 const IsletReferences = "/run/osixia-atoll/islet-references"
 
-// IsletsGroup has every islet account (osixia-atoll-islet-N) as member.
+// IsletsGroup has every islet account (osixia-atoll-qemu-N, N its index) as member.
 const IsletsGroup = "osixia-atoll-islets"

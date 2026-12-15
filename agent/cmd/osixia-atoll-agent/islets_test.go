@@ -13,6 +13,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/agent/internal/vpn"
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
@@ -72,7 +73,7 @@ func TestAddAndRemoveIslet(t *testing.T) {
 	s, d, deleted := testIslets(t, true)
 	ctx := context.Background()
 	id, err := s.add(ctx, testManifest, nil, "")
-	if err != nil || id != "islet-1" || d.links[2] != "islet-1" || !s.files.envs.contains(id) {
+	if err != nil || !agentipc.ValidIsletID(id) || d.links[2] != id || !s.files.envs.contains(id) {
 		t.Fatalf("added %q %v %v", id, err, d.links)
 	}
 	if err := s.files.setRules(&agentv1.FileSending{Enabled: true, NoSend: []string{id}}); err != nil {
@@ -114,7 +115,7 @@ func TestAddIsletRefused(t *testing.T) {
 	}
 	s, d, _ := testIslets(t, true)
 	d.fail = true
-	if _, err := s.add(context.Background(), testManifest, nil, ""); err == nil || len(s.trusted.IDs()) != 2 || s.files.envs.contains("islet-1") {
+	if _, err := s.add(context.Background(), testManifest, nil, ""); err == nil || len(s.trusted.IDs()) != 2 || s.files.envs.contains("islet-00000001") {
 		t.Fatalf("half added: %v %v", err, s.trusted.IDs())
 	}
 }
@@ -136,15 +137,15 @@ func TestResetAuthorizationKeepsPermissionsAndRequiresTrustedIslet(t *testing.T)
 	if !slices.Contains(rules.NoSend, id) || d.links[2] != id || len(*deleted) != 0 {
 		t.Fatal("authorizing reset changed permissions or the slot")
 	}
-	if s.authorizeReset("debian") == nil || s.authorizeReset("islet-999") == nil {
+	if s.authorizeReset("debian") == nil || s.authorizeReset("islet-00000999") == nil {
 		t.Fatal("unknown or built-in islet authorized")
 	}
 	// Its removal only: an islet not here at all, nothing guarded for it.
-	if s.authorizeRemoval("islet-999") != nil || s.authorizeRemoval("debian") == nil || s.authorizeRemoval("../islet-9") == nil {
+	if s.authorizeRemoval("islet-00000999") != nil || s.authorizeRemoval("debian") == nil || s.authorizeRemoval("../islet-00000009") == nil {
 		t.Fatal("removal of an islet not here wrongly decided")
 	}
 	s.allowed = func() bool { return false }
-	if s.authorizeReset(id) == nil || s.authorizeRemoval(id) == nil || s.authorizeRemoval("islet-999") == nil {
+	if s.authorizeReset(id) == nil || s.authorizeRemoval(id) == nil || s.authorizeRemoval("islet-00000999") == nil {
 		t.Fatal("reset or removal authorized against policy")
 	}
 }
@@ -296,7 +297,10 @@ func TestRemoveManagedIsletUndefinesFirst(t *testing.T) {
 	}
 }
 
-func TestRemoveWithUnreadableHistory(t *testing.T) {
+// An unreadable history of the updates stays untouched and no longer
+// blocks an addition: the identifier is never given again anyway
+// (ARCHITECTURE.md 11.2.4).
+func TestRemoveAndAddWithUnreadableHistory(t *testing.T) {
 	s, _, _ := testIslets(t, true)
 	ctx := context.Background()
 	id, err := s.add(ctx, testManifest, nil, "")
@@ -311,8 +315,9 @@ func TestRemoveWithUnreadableHistory(t *testing.T) {
 	if err := s.remove(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.add(ctx, testManifest, nil, ""); !errors.Is(err, isletupdate.ErrState) {
-		t.Fatalf("reuse: %v", err)
+	next, err := s.add(ctx, testManifest, nil, "")
+	if err != nil || next == id || !agentipc.ValidIsletID(next) {
+		t.Fatalf("addition: %q, %v", next, err)
 	}
 	if _, ok := s.trusted.Index(id); ok {
 		t.Fatal("identifier reused")

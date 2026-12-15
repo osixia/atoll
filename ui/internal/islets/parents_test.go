@@ -152,7 +152,7 @@ func TestReleaseKeptUnderLayer(t *testing.T) {
 	n := 0
 	s.Reserve = func(context.Context, []byte, []byte, string) (string, error) {
 		n++
-		return fmt.Sprintf("islet-%d", n), nil
+		return fmt.Sprintf("islet-%08d", n), nil
 	}
 	ctx := context.Background()
 	debian := testManifest()

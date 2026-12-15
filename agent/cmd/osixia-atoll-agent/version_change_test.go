@@ -15,7 +15,7 @@ func TestUnfinishedVersionChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := owners.Add(envlist.Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "1", Image: strings.Repeat("a", 64)})
+	e, err := owners.Add(envlist.Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "1", Image: strings.Repeat("a", 64)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -246,7 +246,7 @@ func TestPruneImages(t *testing.T) {
 		t.Fatal("immutable image removed with its last instance")
 	}
 	// An islet of before, its image unknown. The unused reference is already retained.
-	if _, err := s.trusted.Add(envlist.Identity{Person: "p1"}); err != nil {
+	if _, err := s.trusted.Add(envlist.Identity{Person: "p1"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	s.pruneImages()

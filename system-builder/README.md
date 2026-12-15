@@ -75,11 +75,23 @@ La mise en œuvre des règles d’ARCHITECTURE.md 13.3 :
 
 ## Essayer l’ISO dans une VM UEFI
 
-Une VM QEMU avec OVMF et swtpm, l’ISO branchée comme une clé USB. Les
+Prévoir une VM QEMU isolée du réseau, avec OVMF, swtpm, 8 Gio de mémoire,
+un disque virtuel vide de 40 Gio et l’ISO en clé USB en lecture seule.
+Garder les variables UEFI et l’état du TPM entre les démarrages. Exposer
+la virtualisation imbriquée et un IOMMU à la VM. Pour cet essai, QEMU prend
+`-enable-kvm -cpu host -machine q35,kernel-irqchip=split -device intel-iommu,intremap=on,caching-mode=on`.
+
+Les
 paquets se construisent dans une copie propre du dépôt, puis l’ISO par
-`build -vm -iso -development -kernel-args 'systemd.debug_shell=/dev/ttyS0'` :
+`build -vm -iso -development -kernel-args 'systemd.debug_shell=/dev/ttyS0 intel_iommu=on'` :
 sans `osixia-atoll-station`, `osixia-atoll-desktop` ni la VM du portail,
-jamais construite sur le poste de développement. L’installation se fait seule.
+jamais construite sur le poste de développement. Réserver cette image à
+l’essai local, sa console série donne un accès root sans authentification.
+
+Sans fichier d’organisation, choisir la langue, le fuseau horaire, le clavier
+et le disque à l’écran. Avec ce fichier, l’installation se fait seule sur
+l’unique disque disponible, qui doit être vide. Après l’arrêt, retirer l’ISO
+et démarrer sur le disque.
 
 - Un shell root attend sur la console série : rien n’y taper pendant le
   démarrage, qui reviendrait au menu du firmware.
@@ -92,6 +104,17 @@ jamais construite sur le poste de développement. L’installation se fait seule
   chaud, monté par-dessus `/usr/libexec/osixia-atoll` par une unité `.mount`
   dans `/etc`.
 
+### Essayer le retour au système précédent
+
+Sur une copie à l’arrêt du disque installé en A, avec une copie des variables
+UEFI et du TPM, déposer dans `EFI/Linux` de la partition EFI l’UKI B de la
+même construction en renommant la fin `-b.efi` en `-b+1.efi`. Laisser
+`root.b` absent. Vérifier dans la console que B est essayé, échoue et que
+la VM redémarre seule en A. Contrôler `androidboot.slot_suffix=_a` dans
+`/proc/cmdline`, le compteur épuisé de B (`+0-1.efi`), l’agent actif et
+`findmnt /var/lib/osixia-atoll`. Cet essai couvre le retour après un échec
+de démarrage. La pose d’une mise à jour complète reste à essayer.
+
 ## Essayer l’ISO sur un vrai ordinateur
 
 L’ISO d’essai prend `-development -kernel-args 'systemd.debug_shell=/dev/tty9'` au lieu
@@ -100,8 +123,8 @@ pour les essais seulement. Elle s’écrit sur une clé
 (`sudo dd if=….iso of=/dev/sdX bs=4M conv=fsync status=progress`, le
 périphérique vérifié par `lsblk`). Sur l’ordinateur, tant que l’installation
 ne fait pas le reste : Secure Boot coupé (l’UKI d’installation n’est pas
-signée), un seul disque interne, vide (`wipefs -a` depuis un Linux live) ;
-l’installation se fait seule et l’éteint. Clé retirée, au redémarrage :
+signée), un seul disque interne, vide et réservé à l’essai.
+Suivre les mêmes étapes que dans la VM. Clé retirée, au redémarrage :
 `findmnt /var/lib/osixia-atoll` et, avec un fichier d’organisation,
 `ls -l /var/lib/osixia-atoll/agent/organization`.
 

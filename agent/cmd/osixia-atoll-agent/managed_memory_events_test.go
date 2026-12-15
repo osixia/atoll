@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestManagedOOM(t *testing.T) {
-	scope := `/machine.slice/machine-qemu\x2d12\x2dosixia\x2datoll\x2dislet\x2d34.scope`
+	scope := `/machine.slice/machine-qemu\x2d12\x2dosixia\x2datoll\x2dislet\x2d00000034.scope`
 	for _, tc := range []struct {
 		prefix, limit, task, uid string
 		want                     bool
@@ -17,7 +17,7 @@ func TestManagedOOM(t *testing.T) {
 	} {
 		line := tc.prefix + "oom_memcg=" + tc.limit + ",task_memcg=" + tc.task + ",task=qemu-system-x86,pid=123,uid=" + tc.uid
 		id, uid, ok := managedOOM(line)
-		if ok != tc.want || ok && (id != "islet-34" || uid != 64134) {
+		if ok != tc.want || ok && (id != "islet-00000034" || uid != 64134) {
 			t.Errorf("managedOOM(%q) = %q, %d, %t, want valid=%t", line, id, uid, ok, tc.want)
 		}
 	}

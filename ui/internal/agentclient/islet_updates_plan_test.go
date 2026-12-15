@@ -14,7 +14,7 @@ func (a *renewalAgent) Call(_ context.Context, r *agentv1.Request) (*agentv1.Res
 	return &agentv1.Response{
 		IsletUpdatePlan: &agentv1.IsletUpdatePlan{Decision: agentv1.IsletUpdatePlan_DECISION_DOWNLOAD},
 		IsletUpdateCandidates: []*agentv1.IsletUpdateCandidate{{
-			Environment: "islet-1", Used: true, RenewImposed: true, RenewBackupImposed: true,
+			Environment: "islet-00000001", Used: true, RenewImposed: true, RenewBackupImposed: true,
 		}},
 	}, nil
 }
@@ -27,7 +27,7 @@ func TestRenewalIntent(t *testing.T) {
 		t.Fatalf("renewal rules lost: %+v, %v", candidates, err)
 	}
 	for _, intent := range []Renewal{{Automatic: true}, {Keep: true}} {
-		if err := c.RenewIslet(t.Context(), "islet-1", nil, nil, "", SignedCatalog{}, intent); err != nil {
+		if err := c.RenewIslet(t.Context(), "islet-00000001", nil, nil, "", SignedCatalog{}, intent); err != nil {
 			t.Fatal(err)
 		}
 		if r := agent.request; !r.IsletRenew || r.IsletRenewAutomatic != intent.Automatic || r.IsletRenewKeep != intent.Keep {

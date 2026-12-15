@@ -75,14 +75,14 @@ func TestWithOwnIslets(t *testing.T) {
 	call := withOwnIslets(func(context.Context, *agentv1.Request) *agentv1.Response {
 		passed++
 		return &agentv1.Response{}
-	}, owners{"islet-1": "alice", "islet-2": "bob", "base": ""}, func() string { return "alice" })
+	}, owners{"islet-00000001": "alice", "islet-00000002": "bob", "base": ""}, func() string { return "alice" })
 	ctx := context.Background()
 	for _, r := range []*agentv1.Request{
-		{Action: agentv1.Action_ACTION_REMOVE_ISLET, Environment: "islet-2"},
-		{Action: agentv1.Action_ACTION_SET_RUNNING, Running: []string{"islet-1", "islet-2"}},
-		{Action: agentv1.Action_ACTION_SEND_FILES, FileSend: &agentv1.FileSend{Source: "islet-1", Destination: "islet-2"}},
-		{Action: agentv1.Action_ACTION_SEND_CLIPBOARD, ClipboardSend: &agentv1.ClipboardSend{Source: "islet-2", Destination: "islet-1"}},
-		{Action: agentv1.Action_ACTION_UPDATE_ISLET, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: "islet-2"}}},
+		{Action: agentv1.Action_ACTION_REMOVE_ISLET, Environment: "islet-00000002"},
+		{Action: agentv1.Action_ACTION_SET_RUNNING, Running: []string{"islet-00000001", "islet-00000002"}},
+		{Action: agentv1.Action_ACTION_SEND_FILES, FileSend: &agentv1.FileSend{Source: "islet-00000001", Destination: "islet-00000002"}},
+		{Action: agentv1.Action_ACTION_SEND_CLIPBOARD, ClipboardSend: &agentv1.ClipboardSend{Source: "islet-00000002", Destination: "islet-00000001"}},
+		{Action: agentv1.Action_ACTION_UPDATE_ISLET, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: "islet-00000002"}}},
 	} {
 		passed = 0
 		if response := call(ctx, r); response.Error != "Îlot inconnu." || passed != 1 {
@@ -90,7 +90,7 @@ func TestWithOwnIslets(t *testing.T) {
 		}
 	}
 	for _, r := range []*agentv1.Request{
-		{Action: agentv1.Action_ACTION_REMOVE_ISLET, Environment: "islet-1"},
+		{Action: agentv1.Action_ACTION_REMOVE_ISLET, Environment: "islet-00000001"},
 		{Action: agentv1.Action_ACTION_USB_ATTACH, Environment: "base"},
 		{Action: agentv1.Action_ACTION_SET_USES, Environment: "wg-travail"},
 	} {
@@ -104,31 +104,31 @@ func TestWithOwnIslets(t *testing.T) {
 // field, those of the person, of base and what is not an environment
 // staying; the state of the layer below is not changed.
 func TestOwnResponses(t *testing.T) {
-	vpn := &agentv1.Vpn{Id: "wg-travail", Uses: []*agentv1.Use{{Environment: "islet-1"}, {Environment: "islet-2"}}}
-	taps := map[string]string{"islet-1": "tap1", "islet-2": "tap2", "base": "tap0"}
+	vpn := &agentv1.Vpn{Id: "wg-travail", Uses: []*agentv1.Use{{Environment: "islet-00000001"}, {Environment: "islet-00000002"}}}
+	taps := map[string]string{"islet-00000001": "tap1", "islet-00000002": "tap2", "base": "tap0"}
 	call := withOwnIslets(func(context.Context, *agentv1.Request) *agentv1.Response {
 		return &agentv1.Response{
-			EnvironmentTaps: taps, NoNetwork: []string{"islet-2", "base"}, LocalNetwork: []string{"islet-1"},
-			NoWired: []string{"islet-2"}, NoWifi: []string{"islet-2"}, CaptureAllowed: []string{"islet-2"}, TunnelsOnly: []string{"islet-2"},
+			EnvironmentTaps: taps, NoNetwork: []string{"islet-00000002", "base"}, LocalNetwork: []string{"islet-00000001"},
+			NoWired: []string{"islet-00000002"}, NoWifi: []string{"islet-00000002"}, CaptureAllowed: []string{"islet-00000002"}, TunnelsOnly: []string{"islet-00000002"},
 			Vpns:                  []*agentv1.Vpn{vpn},
-			Places:                []*agentv1.Place{{Id: "bureau", Uses: []*agentv1.Use{{Environment: "islet-2"}}}},
-			UsbVm:                 &agentv1.UsbVm{Devices: []*agentv1.UsbDevice{{BusId: "1-1", Environment: "islet-2"}, {BusId: "1-2", Environment: "islet-1"}}},
-			FileSends:             []*agentv1.FileSendState{{Source: "islet-1", Destination: "islet-2"}, {Source: "islet-1", Destination: "base"}},
-			IsletUpdateCandidates: []*agentv1.IsletUpdateCandidate{{Environment: "islet-2"}, {Environment: "islet-1"}},
-			DeviceRules:           &agentv1.DeviceRules{Islets: map[string]*agentv1.IsletDeviceRules{"islet-2": {}, "islet-1": {}}},
-			Archipelagos:          &agentv1.Archipelagos{Islets: map[string]string{"islet-2": "a", "islet-1": "b"}, Open: []string{"islet-2"}},
-			Islet:                 "islet-2",
+			Places:                []*agentv1.Place{{Id: "bureau", Uses: []*agentv1.Use{{Environment: "islet-00000002"}}}},
+			UsbVm:                 &agentv1.UsbVm{Devices: []*agentv1.UsbDevice{{BusId: "1-1", Environment: "islet-00000002"}, {BusId: "1-2", Environment: "islet-00000001"}}},
+			FileSends:             []*agentv1.FileSendState{{Source: "islet-00000001", Destination: "islet-00000002"}, {Source: "islet-00000001", Destination: "base"}},
+			IsletUpdateCandidates: []*agentv1.IsletUpdateCandidate{{Environment: "islet-00000002"}, {Environment: "islet-00000001"}},
+			DeviceRules:           &agentv1.DeviceRules{Islets: map[string]*agentv1.IsletDeviceRules{"islet-00000002": {}, "islet-00000001": {}}},
+			Archipelagos:          &agentv1.Archipelagos{Islets: map[string]string{"islet-00000002": "a", "islet-00000001": "b"}, Open: []string{"islet-00000002"}},
+			Islet:                 "islet-00000002",
 		}
-	}, owners{"islet-1": "alice", "islet-2": "bob", "base": ""}, func() string { return "alice" })
+	}, owners{"islet-00000001": "alice", "islet-00000002": "bob", "base": ""}, func() string { return "alice" })
 	r := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
-	if _, ok := r.EnvironmentTaps["islet-2"]; ok || len(r.EnvironmentTaps) != 2 || len(r.NoNetwork) != 1 || r.NoNetwork[0] != "base" || len(r.LocalNetwork) != 1 ||
+	if _, ok := r.EnvironmentTaps["islet-00000002"]; ok || len(r.EnvironmentTaps) != 2 || len(r.NoNetwork) != 1 || r.NoNetwork[0] != "base" || len(r.LocalNetwork) != 1 ||
 		len(r.NoWired)+len(r.NoWifi)+len(r.CaptureAllowed)+len(r.TunnelsOnly) != 0 {
 		t.Fatalf("lists: %v", r)
 	}
-	if len(r.Vpns[0].Uses) != 1 || r.Vpns[0].Uses[0].Environment != "islet-1" || len(r.Places[0].Uses) != 0 {
+	if len(r.Vpns[0].Uses) != 1 || r.Vpns[0].Uses[0].Environment != "islet-00000001" || len(r.Places[0].Uses) != 0 {
 		t.Fatalf("uses: %v %v", r.Vpns, r.Places)
 	}
-	if r.UsbVm.Devices[0].Environment != "" || r.UsbVm.Devices[1].Environment != "islet-1" {
+	if r.UsbVm.Devices[0].Environment != "" || r.UsbVm.Devices[1].Environment != "islet-00000001" {
 		t.Fatalf("devices: %v", r.UsbVm.Devices)
 	}
 	if len(r.FileSends) != 1 || len(r.IsletUpdateCandidates) != 1 || len(r.DeviceRules.Islets) != 1 || len(r.Archipelagos.Islets) != 1 || len(r.Archipelagos.Open) != 0 || r.Islet != "" {

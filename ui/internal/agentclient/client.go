@@ -1108,7 +1108,7 @@ func (c *Client) IsletInstance(id string) string {
 	return c.isletInstances[id]
 }
 
-var validIslet = regexp.MustCompile(`^islet-[1-9][0-9]{0,2}$`)
+var validIslet = regexp.MustCompile(`^` + agentipc.IsletIDPattern + `$`)
 
 // Admin is the administrator mode of the computer (ARCHITECTURE.md 12.10):
 // Available once the agent told it; Protected when a code protects the

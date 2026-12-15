@@ -10,6 +10,7 @@
 package islets
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletarch"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -96,6 +98,10 @@ type Record struct {
 	Instance string `json:"instance,omitempty"`
 	// UpdatePending persists a completed disk substitution awaiting the agent.
 	UpdatePending bool `json:"updatePending,omitempty"`
+	// AddedUnixNano is when the islet was made here: the islets are listed
+	// in the order they were added, their identifiers being drawn at random
+	// (ARCHITECTURE.md 12.10).
+	AddedUnixNano int64 `json:"addedUnixNano,omitempty"`
 }
 
 // Paths are the disks of an islet.
@@ -293,6 +299,7 @@ func (s *Store) Load(ctx context.Context) error {
 		}
 		records = append(records, r)
 	}
+	sortRecords(records)
 	s.mu.Lock()
 	s.records = records
 	s.mu.Unlock()
@@ -572,6 +579,9 @@ func (s *Store) keep(ctx context.Context, f *isletfile.File, disk string, report
 func (s *Store) makeInstance(ctx context.Context, r Record, capacity int64, prepared string) error {
 	// Its disk is its account's, which osixia-atoll-agent makes (ARCHITECTURE.md 11.1).
 	paths := s.pathsOf(r)
+	if r.AddedUnixNano == 0 {
+		r.AddedUnixNano = time.Now().UnixNano()
+	}
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -590,7 +600,7 @@ func (s *Store) makeInstance(ctx context.Context, r Record, capacity int64, prep
 	syncDir(s.Dir)
 	s.mu.Lock()
 	s.records = append(s.records, r)
-	slices.SortFunc(s.records, func(a, b Record) int { return islet(a.ID) - islet(b.ID) })
+	sortRecords(s.records)
 	s.mu.Unlock()
 	return nil
 }
@@ -811,7 +821,7 @@ func (s *Store) reserveFor(ctx context.Context, manifest, signature []byte, as A
 		log.Printf("islets: reserve: %v", err)
 		return "", err
 	}
-	if islet(id) == 0 {
+	if !agentipc.ValidIsletID(id) {
 		return "", errors.New("L’îlot n’a pas pu être ajouté.")
 	}
 	return id, nil
@@ -836,7 +846,8 @@ func (s *Store) release(ctx context.Context, id string) {
 	}
 }
 
-// ids reads the islets in order of their number, including removals in progress.
+// ids reads the islets, including removals in progress; their order is
+// that of their records (sortRecords).
 // A store with a fixed allocation uses its configured slots.
 func (s *Store) ids() []string {
 	if s.Reserve == nil && len(s.Slots) != 0 {
@@ -846,21 +857,22 @@ func (s *Store) ids() []string {
 	var ids []string
 	for _, e := range entries {
 		id := strings.TrimPrefix(e.Name(), removing)
-		if e.IsDir() && islet(id) > 0 && !slices.Contains(ids, id) {
+		if e.IsDir() && agentipc.ValidIsletID(id) && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
-	slices.SortFunc(ids, func(a, b string) int { return islet(a) - islet(b) })
 	return ids
 }
 
-// islet gives the number of an identifier islet-N, 0 for another one.
-func islet(id string) int {
-	n, err := strconv.Atoi(strings.TrimPrefix(id, "islet-"))
-	if err != nil || !strings.HasPrefix(id, "islet-") || n < 1 || n > 999 || strconv.Itoa(n) != strings.TrimPrefix(id, "islet-") {
-		return 0
-	}
-	return n
+// sortRecords puts the islets in the order they were added; those of
+// before AddedUnixNano first, by identifier.
+func sortRecords(records []Record) {
+	slices.SortStableFunc(records, func(a, b Record) int {
+		if c := cmp.Compare(a.AddedUnixNano, b.AddedUnixNano); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
 }
 
 func (s *Store) keys() []isletfile.Key {

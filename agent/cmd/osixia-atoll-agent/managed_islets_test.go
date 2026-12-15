@@ -18,14 +18,14 @@ import (
 
 func TestManagedIsletNetworkRequiresItsFilteredTAP(t *testing.T) {
 	definition, err := (isletdomain.Domain{
-		ID: "islet-1", UID: 64001, GID: 109, TAP: "at-env4", MAC: "52:54:00:10:20:30", PrivateDisk: true,
-		GuestAgent: agentipc.ManagedGuestAgentSocket("islet-1"), Files: agentipc.ManagedFilesSocket("islet-1"),
+		ID: "islet-00000001", UID: 64001, GID: 109, TAP: "at-env4", MAC: "52:54:00:10:20:30", PrivateDisk: true,
+		GuestAgent: agentipc.ManagedGuestAgentSocket("islet-00000001"), Files: agentipc.ManagedFilesSocket("islet-00000001"),
 		MemoryMiB: 1024, CPUs: 1, Screens: 1,
 	}).Definition("linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if uid, mac, err := managedXMLIdentity([]byte(definition), "islet-1", "at-env4", "test", true); err != nil || uid != 64001 || mac != "52:54:00:10:20:30" {
+	if uid, mac, err := managedXMLIdentity([]byte(definition), "islet-00000001", "at-env4", "test", true); err != nil || uid != 64001 || mac != "52:54:00:10:20:30" {
 		t.Fatalf("filtered interface: %d, %q, %v", uid, mac, err)
 	}
 	for _, input := range []string{
@@ -38,18 +38,18 @@ func TestManagedIsletNetworkRequiresItsFilteredTAP(t *testing.T) {
 		strings.Replace(definition, "type='none'", "type='spice'", 1),
 		strings.Replace(definition, "<seclabel model='dac' relabel='no'/>", "", 1),
 		strings.Replace(definition, "relabel='no'/></source>", "relabel='yes'/></source>", 1),
-		strings.Replace(definition, agentipc.ManagedGuestAgentSocket("islet-1"), agentipc.ManagedGuestAgentSocket("islet-2"), 1),
-		strings.Replace(definition, agentipc.ManagedFilesSocket("islet-1"), "/run/user/1000/files.sock", 1),
-		strings.Replace(definition, "<source mode='bind' path='"+agentipc.ManagedFilesSocket("islet-1"), "<source mode='connect' path='"+agentipc.ManagedFilesSocket("islet-1"), 1),
+		strings.Replace(definition, agentipc.ManagedGuestAgentSocket("islet-00000001"), agentipc.ManagedGuestAgentSocket("islet-00000002"), 1),
+		strings.Replace(definition, agentipc.ManagedFilesSocket("islet-00000001"), "/run/user/1000/files.sock", 1),
+		strings.Replace(definition, "<source mode='bind' path='"+agentipc.ManagedFilesSocket("islet-00000001"), "<source mode='connect' path='"+agentipc.ManagedFilesSocket("islet-00000001"), 1),
 	} {
-		if _, _, err := managedXMLIdentity([]byte(input), "islet-1", "at-env4", "test", true); err == nil {
+		if _, _, err := managedXMLIdentity([]byte(input), "islet-00000001", "at-env4", "test", true); err == nil {
 			t.Fatalf("unsafe interface accepted: %s", input)
 		}
 	}
 }
 
 func TestManagedNetworkChecksTheOriginalDiskOfALiveTransientIslet(t *testing.T) {
-	const id = "islet-1"
+	const id = "islet-00000001"
 	path := filepath.Join(agentipc.IsletStorage, "test", id, "disk.qcow2")
 	def, err := (isletdomain.Domain{
 		ID: id, UID: 64001, GID: 64001, TAP: "at-env4", MAC: "52:54:00:10:20:30",
@@ -76,7 +76,7 @@ func TestManagedNetworkChecksTheOriginalDiskOfALiveTransientIslet(t *testing.T) 
 	}
 	for _, invalid := range []string{
 		strings.Replace(live, "<transient/>", "", 1),
-		strings.Replace(live, ".TRANSIENT-osixia-atoll-islet-1", ".TRANSIENT-osixia-atoll-islet-2", 1),
+		strings.Replace(live, ".TRANSIENT-osixia-atoll-islet-00000001", ".TRANSIENT-osixia-atoll-islet-00000002", 1),
 		strings.ReplaceAll(live, "/test/", "/other/"),
 		strings.Replace(live, source, strings.Replace(source, path, path+".other", 1), 1),
 		strings.Replace(live, source, source+source, 1),
@@ -192,7 +192,7 @@ func TestManagedStartRecordsUseBeforeLibvirt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := owners.Add(envlist.Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"})
+	e, err := owners.Add(envlist.Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,10 +243,10 @@ func TestManagedStartRecordsUseBeforeLibvirt(t *testing.T) {
 func TestManagedIsletRegistrationRejectsAliases(t *testing.T) {
 	domains := &managedIslets{}
 	const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := domains.register("islet-1=" + uuid + "=alice"); err != nil {
+	if err := domains.register("islet-00000001=" + uuid + "=alice"); err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{"islet-1=" + uuid + "=bob", "islet-2=" + uuid + "=alice", "usb=" + uuid + "=alice", "islet-3=" + uuid} {
+	for _, value := range []string{"islet-00000001=" + uuid + "=bob", "islet-00000002=" + uuid + "=alice", "usb=" + uuid + "=alice", "islet-00000003=" + uuid} {
 		if err := domains.register(value); err == nil {
 			t.Fatalf("registered %q", value)
 		}
@@ -260,7 +260,7 @@ func TestManagedIsletRemovalStaysWithItsOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	entry, err := owners.Add(envlist.Identity{Person: "alice"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestUncheckedManagedIsletStaysUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	entry, err := owners.Add(envlist.Identity{Person: "alice"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestBoundIsletWithoutRegistrationStaysPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	entry, err := owners.Add(envlist.Identity{Person: "alice"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,14 +342,14 @@ func TestBoundIsletWithoutRegistrationStaysPrivate(t *testing.T) {
 }
 
 func TestParseDomainStates(t *testing.T) {
-	out := "Domain: 'osixia-atoll-islet-1'\n  state.state=1\n  state.reason=1\n\nDomain: 'osixia-atoll-islet-2'\n  state.state=5\n\nDomain: 'other'\n  state.state=99\n"
+	out := "Domain: 'osixia-atoll-islet-00000001'\n  state.state=1\n  state.reason=1\n\nDomain: 'osixia-atoll-islet-00000002'\n  state.state=5\n\nDomain: 'other'\n  state.state=99\n"
 	states, seen := parseDomainStates(out)
-	if len(states) != 2 || states["osixia-atoll-islet-1"] != agentv1.PilotIsletState_PILOT_ISLET_STATE_RUNNING ||
-		states["osixia-atoll-islet-2"] != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+	if len(states) != 2 || states["osixia-atoll-islet-00000001"] != agentv1.PilotIsletState_PILOT_ISLET_STATE_RUNNING ||
+		states["osixia-atoll-islet-00000002"] != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 		t.Fatalf("states: %v", states)
 	}
 	// One in a state not read is still seen: never told absent.
-	if !seen["other"] || !seen["osixia-atoll-islet-1"] || seen["osixia-atoll-islet-3"] {
+	if !seen["other"] || !seen["osixia-atoll-islet-00000001"] || seen["osixia-atoll-islet-00000003"] {
 		t.Fatalf("seen: %v", seen)
 	}
 }
@@ -358,7 +358,7 @@ func TestParseDomainStates(t *testing.T) {
 // refuses it, for every islet or for its instance (ARCHITECTURE.md 12.11).
 func TestCopyRefusedByPolicy(t *testing.T) {
 	off := &policy.Setting[policy.Permission]{Value: false, Imposed: true}
-	signed := envlist.Entry{ID: "islet-1", Instance: "travail", Publisher: "osixia", PublisherIslet: "debian"}
+	signed := envlist.Entry{ID: "islet-00000001", Instance: "travail", Publisher: "osixia", PublisherIslet: "debian"}
 	if copyRefused(policy.Policy{}, signed) {
 		t.Fatal("refused without a policy")
 	}
@@ -379,7 +379,7 @@ func TestImposedAllotment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := owners.Add(envlist.Identity{Person: "alice", Publisher: "osixia", Islet: "debian", Instance: "travail", Version: "1"})
+	entry, err := owners.Add(envlist.Identity{Person: "alice", Publisher: "osixia", Islet: "debian", Instance: "travail", Version: "1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestManagedIsletWithoutVMIsAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bobs, err := owners.Add(envlist.Identity{Person: "bob"})
+	bobs, err := owners.Add(envlist.Identity{Person: "bob"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,16 +412,16 @@ func TestManagedIsletWithoutVMIsAbsent(t *testing.T) {
 	state := func(id string) *agentv1.Response {
 		return call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_STATE, Environment: id})
 	}
-	if r := state("islet-4"); r.GetError() != "" || r.GetPilotIsletState() != agentv1.PilotIsletState_PILOT_ISLET_STATE_ABSENT {
+	if r := state("islet-00000004"); r.GetError() != "" || r.GetPilotIsletState() != agentv1.PilotIsletState_PILOT_ISLET_STATE_ABSENT {
 		t.Fatalf("islet without VM: %v %q", r.GetPilotIsletState(), r.GetError())
 	}
-	for _, id := range []string{bobs.ID, "../islet-4"} {
+	for _, id := range []string{bobs.ID, "../islet-00000004"} {
 		if r := state(id); r.GetError() != "Îlot inconnu." || r.GetPilotIsletState() != agentv1.PilotIsletState_PILOT_ISLET_STATE_UNSPECIFIED {
 			t.Fatalf("%s: %v %q", id, r.GetPilotIsletState(), r.GetError())
 		}
 	}
 	admitted = false
-	if r := state("islet-4"); r.GetError() != "Îlot inconnu." {
+	if r := state("islet-00000004"); r.GetError() != "Îlot inconnu." {
 		t.Fatalf("before the admission: %v %q", r.GetPilotIsletState(), r.GetError())
 	}
 }
@@ -433,7 +433,7 @@ func TestIncompatibleIsletOnlyReportsStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	entry, err := owners.Add(envlist.Identity{Person: "alice"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

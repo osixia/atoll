@@ -138,14 +138,14 @@ func TestIsletStorageRefusesLinks(t *testing.T) {
 	}
 	defer d.Close()
 	uid := os.Getuid() + 1
-	if _, err := d.OpenIsletStorage("../islet-1", uid, uid); err == nil {
+	if _, err := d.OpenIsletStorage("../islet-00000001", uid, uid); err == nil {
 		t.Fatal("unsafe identifier accepted")
 	}
 	storage := filepath.Join(space, Name, "islets")
 	if err := os.Symlink(t.TempDir(), storage); err != nil {
 		t.Fatal(err)
 	}
-	if f, err := d.OpenIsletStorage("islet-1", uid, uid); err == nil {
+	if f, err := d.OpenIsletStorage("islet-00000001", uid, uid); err == nil {
 		f.Close()
 		t.Fatal("islet storage followed a symlink")
 	}
@@ -155,10 +155,10 @@ func TestIsletStorageRefusesLinks(t *testing.T) {
 	if err := os.Mkdir(storage, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(storage, "islet-1"), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(storage, "islet-00000001"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if f, err := d.OpenIsletStorage("islet-1", uid, uid); err == nil {
+	if f, err := d.OpenIsletStorage("islet-00000001", uid, uid); err == nil {
 		f.Close()
 		t.Fatal("an existing directory owned by another account was accepted")
 	}

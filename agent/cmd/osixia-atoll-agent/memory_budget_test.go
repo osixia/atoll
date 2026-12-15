@@ -12,7 +12,7 @@ func TestParseDomainMemory(t *testing.T) {
   balloon.maximum=524288
   balloon.rss=310000
 
-Domain: 'osixia-atoll-islet-1'
+Domain: 'osixia-atoll-islet-00000001'
   balloon.current=4194304
   balloon.maximum=4194304
   balloon.rss=4300000
@@ -21,7 +21,7 @@ Domain: 'osixia-atoll-islet-1'
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []domainMemory{{"osixia-atoll-netvm", 524288, 310000}, {"osixia-atoll-islet-1", 4194304, 4300000}}
+	want := []domainMemory{{"osixia-atoll-netvm", 524288, 310000}, {"osixia-atoll-islet-00000001", 4194304, 4300000}}
 	if len(domains) != len(want) || domains[0] != want[0] || domains[1] != want[1] {
 		t.Fatalf("got %+v", domains)
 	}
@@ -42,19 +42,19 @@ Domain: 'osixia-atoll-islet-1'
 
 func TestCountedMemory(t *testing.T) {
 	domains := []domainMemory{
-		{"osixia-atoll-netvm", 512 << 10, 300 << 10},     // system VM: what it really uses
-		{"osixia-atoll-portal", 2048 << 10, 0},           // no rss read: what it was given
-		{"osixia-atoll-islet-1", 4096 << 10, 5000 << 10}, // islet: what it was given
-		{"osixia-atoll-islet-2", 8192 << 10, 100 << 10},  // in standby
-		{"osixia-atoll-islet-3", 2048 << 10, 0},          // asking
+		{"osixia-atoll-netvm", 512 << 10, 300 << 10},            // system VM: what it really uses
+		{"osixia-atoll-portal", 2048 << 10, 0},                  // no rss read: what it was given
+		{"osixia-atoll-islet-00000001", 4096 << 10, 5000 << 10}, // islet: what it was given
+		{"osixia-atoll-islet-00000002", 8192 << 10, 100 << 10},  // in standby
+		{"osixia-atoll-islet-00000003", 2048 << 10, 0},          // asking
 	}
-	got := counted(domains, map[string]bool{"osixia-atoll-islet-2": true}, "osixia-atoll-islet-3")
+	got := counted(domains, map[string]bool{"osixia-atoll-islet-00000002": true}, "osixia-atoll-islet-00000003")
 	if want := 300 + 2048 + 4096 + 100; got != want {
 		t.Fatalf("counted %d MiB, want %d", got, want)
 	}
 	// Without its standby known, after a restart of osixia-atoll-agent, it counts
 	// whole.
-	if got := counted(domains, nil, "osixia-atoll-islet-3"); got != 300+2048+4096+8192 {
+	if got := counted(domains, nil, "osixia-atoll-islet-00000003"); got != 300+2048+4096+8192 {
 		t.Fatalf("counted %d MiB without standby", got)
 	}
 }
@@ -76,7 +76,7 @@ func TestFits(t *testing.T) {
 }
 
 func TestAdmit(t *testing.T) {
-	first := domainMemory{name: "osixia-atoll-islet-1", givenKiB: 8192 << 10}
+	first := domainMemory{name: "osixia-atoll-islet-00000001", givenKiB: 8192 << 10}
 	standby := map[string]bool{}
 	b := &memoryBudget{
 		standby: func() map[string]bool { return standby },
@@ -87,7 +87,7 @@ func TestAdmit(t *testing.T) {
 	kept := reserveMiB
 	t.Cleanup(func() { reserveMiB = kept })
 	reserveMiB = func() int { return 2048 }
-	if _, err := b.admit(context.Background(), "osixia-atoll-islet-2", 8192, errMemoryIslet); err == nil || err.Error() != errMemoryIslet {
+	if _, err := b.admit(context.Background(), "osixia-atoll-islet-00000002", 8192, errMemoryIslet); err == nil || err.Error() != errMemoryIslet {
 		t.Fatalf("admitted beyond the budget: %v", err)
 	}
 	// Standby may have reclaimed too little. Without a reading keep
@@ -107,7 +107,7 @@ func TestAdmit(t *testing.T) {
 	}
 	release()
 	first.rssKiB = 6144 << 10
-	release, err = b.admit(context.Background(), "osixia-atoll-islet-2", 8192, errMemoryIslet)
+	release, err = b.admit(context.Background(), "osixia-atoll-islet-00000002", 8192, errMemoryIslet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestAdmit(t *testing.T) {
 	release()
 	// A larger reserve refuses.
 	reserveMiB = func() int { return 8192 + 1 }
-	if _, err := b.admit(context.Background(), "osixia-atoll-islet-2", 8192, errMemoryIslet); err == nil {
+	if _, err := b.admit(context.Background(), "osixia-atoll-islet-00000002", 8192, errMemoryIslet); err == nil {
 		t.Fatal("admitted within the reserve")
 	}
 	// A state that cannot be read refuses.
@@ -134,13 +134,13 @@ func TestAdmit(t *testing.T) {
 }
 
 func TestAdmitIsletSeparated(t *testing.T) {
-	other := domainMemory{name: "osixia-atoll-islet-2", givenKiB: 1024 << 10}
-	stranger := domainMemory{name: "osixia-atoll-islet-3", givenKiB: 1024 << 10}
+	other := domainMemory{name: "osixia-atoll-islet-00000002", givenKiB: 1024 << 10}
+	stranger := domainMemory{name: "osixia-atoll-islet-00000003", givenKiB: 1024 << 10}
 	standby := map[string]bool{}
 	together := true
 	m := &managedIslets{
 		domains: map[string]*managedIslet{
-			"islet-1": {owner: "lucie"}, "islet-2": {owner: "lucie"}, "islet-3": {owner: "paul"},
+			"islet-00000001": {owner: "lucie"}, "islet-00000002": {owner: "lucie"}, "islet-00000003": {owner: "paul"},
 		},
 		cohabit: func(a, b string) bool { return together },
 	}
@@ -151,7 +151,7 @@ func TestAdmitIsletSeparated(t *testing.T) {
 		},
 	}
 	resume := func() error {
-		release, err := m.admitIslet(context.Background(), "islet-1", m.domains["islet-1"], "resume", false, errMemoryIslet)
+		release, err := m.admitIslet(context.Background(), "islet-00000001", m.domains["islet-00000001"], "resume", false, errMemoryIslet)
 		if err == nil {
 			release()
 		}

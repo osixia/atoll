@@ -25,7 +25,7 @@ func TestPublishIsletStorageRefusesClosedVault(t *testing.T) {
 	r := &vaultv1.Request{
 		Operation: vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE,
 		Uid:       testUID, Person: "alice",
-		ManagedStorage: &vaultv1.ManagedStorage{Id: "islet-1", Uid: 64991, Gid: 109},
+		ManagedStorage: &vaultv1.ManagedStorage{Id: "islet-00000001", Uid: 64991, Gid: 109},
 	}
 	out, err := v.Do(context.Background(), r)
 	if !errors.Is(err, personaldir.ErrClosed) || out.Outcome != vaultv1.Outcome_OUTCOME_FAILED {
@@ -37,7 +37,7 @@ func TestCloseKeepsVaultOpenWhenIsletMountIsBusy(t *testing.T) {
 	v, f := newFake(t)
 	v.IsletMounts = t.TempDir()
 	do(t, v, vaultv1.Operation_OPERATION_CREATE, "secret")
-	mount := filepath.Join(v.IsletMounts, "p1", "islet-1")
+	mount := filepath.Join(v.IsletMounts, "p1", "islet-00000001")
 	if err := os.MkdirAll(mount, 0700); err != nil {
 		t.Fatal(err)
 	}

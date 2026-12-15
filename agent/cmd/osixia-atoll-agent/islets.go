@@ -193,12 +193,14 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 		}
 		identity.Instance = instance
 	}
+	// An identifier never given again: none of the list, none the history
+	// of the updates still names when it reads; unreadable, it does not
+	// block the addition (ARCHITECTURE.md 11.2.4, 12.10).
+	var known func(string) bool
 	if s.updates != nil {
-		if err := s.updates.state.Check(); err != nil {
-			return "", err
-		}
+		known = s.updates.state.Mentions
 	}
-	e, err := s.trusted.Add(identity)
+	e, err := s.trusted.Add(identity, known)
 	if errors.Is(err, envlist.ErrInstanceTaken) {
 		return "", errors.New("Cet îlot est déjà sur cet ordinateur.")
 	}
@@ -214,14 +216,6 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 		_ = s.trusted.Remove(e.ID)
 		log.Printf("islets: %s not added: %v", e.ID, cause)
 		return "", errors.New("L’îlot n’a pas pu être ajouté.")
-	}
-	// A reused identifier must never inherit an offer or its deadline,
-	// including after recovery of a previously unreadable history.
-	if s.updates != nil {
-		if err := s.updates.state.Updated(e.ID); err != nil {
-			_ = s.trusted.Remove(e.ID)
-			return "", err
-		}
 	}
 	if err := s.network.AddEnvironment(ctx, e.ID, e.Index); err != nil {
 		return undo(err)
@@ -282,7 +276,9 @@ func (s *islets) remove(ctx context.Context, id string) error {
 	if s.applied != nil && s.applied().Required(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true)) {
 		return errors.New("Cet îlot est imposé sur cet ordinateur : il ne peut pas être retiré.")
 	}
-	if s.removeManaged != nil && entry.DomainUUID != "" {
+	// A VM bound, or one whose creation stopped before (Defining): its
+	// domain and its directory go first.
+	if s.removeManaged != nil && (entry.DomainUUID != "" || entry.Defining) {
 		if err := s.removeManaged(ctx, entry); err != nil {
 			log.Printf("islets: managed %s not removed: %v", id, err)
 			return errors.New("Cet îlot n’a pas pu être retiré. Fermez-le, puis réessayez.")
@@ -305,7 +301,8 @@ func (s *islets) remove(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	// An unreadable history stays untouched and continues to block reuse.
+	// An unreadable history stays untouched: the identifier is never
+	// given again anyway.
 	if s.updates != nil && s.updates.state.Check() == nil {
 		if err := s.updates.state.Updated(id); err != nil {
 			return err
@@ -562,7 +559,7 @@ func (s *islets) removePerson(ctx context.Context, person string) error {
 			s.files.envs.remove(e.ID)
 		}
 		// Its domain goes with it; its files go with the person's spaces.
-		if e.DomainUUID != "" && s.managed != nil {
+		if (e.DomainUUID != "" || e.Defining) && s.managed != nil {
 			if err := s.managed.forget(ctx, e, uint32(s.session)); err != nil {
 				return err
 			}

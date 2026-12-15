@@ -47,7 +47,7 @@ func TestPrepareClosedDisksReplacesCurrentDiskWithSnapshotFreeCopy(t *testing.T)
 		t.Fatal(err)
 	}
 	source := filepath.Join(dir, "source")
-	const id = "islet-1"
+	const id = "islet-00000001"
 	const logical = "islets/" + id + "/disk.qcow2"
 	disk := filepath.Join(source, logical)
 	if err := os.MkdirAll(filepath.Dir(disk), 0700); err != nil {

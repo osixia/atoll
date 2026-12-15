@@ -13,7 +13,7 @@ import (
 
 func TestWorkPersons(t *testing.T) {
 	disk := func(person string) *vaultv1.ManagedBackup {
-		return &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/" + person + "/islet-1/disk.qcow2"}
+		return &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/" + person + "/islet-00000001/disk.qcow2"}
 	}
 	for _, c := range []struct {
 		r    *vaultv1.Request
@@ -40,7 +40,7 @@ func TestWorkPersons(t *testing.T) {
 			t.Errorf("%s: %q, %v; want %q", c.r.Operation, got, err, c.want)
 		}
 	}
-	for _, d := range []string{"/tmp/disk.qcow2", "/run/osixia-atoll/islet-storage/../x/islet-1/disk.qcow2", "/run/osixia-atoll/islet-storage/p1/disk.qcow2"} {
+	for _, d := range []string{"/tmp/disk.qcow2", "/run/osixia-atoll/islet-storage/../x/islet-00000001/disk.qcow2", "/run/osixia-atoll/islet-storage/p1/disk.qcow2"} {
 		if _, err := workPersons(&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP, ManagedBackup: &vaultv1.ManagedBackup{Disk: d}}); err == nil {
 			t.Errorf("%s: a person read from a disk out of the islet storage", d)
 		}
@@ -51,7 +51,7 @@ func TestWorkRefusedWhileTheComputerIsLocked(t *testing.T) {
 	workDir = t.TempDir()
 	t.Cleanup(func() { workDir = vaultwork.Dir })
 	backup := &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP,
-		ManagedBackup: &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/p1/islet-1/disk.qcow2"}}
+		ManagedBackup: &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/p1/islet-00000001/disk.qcow2"}}
 	shares, refused, err := holdWork(backup)
 	if err != nil || refused != nil {
 		t.Fatalf("work refused while unlocked: %v", err)

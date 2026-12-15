@@ -158,7 +158,7 @@ func TestDuplicatePersonBaseImage(t *testing.T) {
 	if err := isletimages.Keep(tr.islets.images, m, manifest, signature, source, os.Getuid(), nil); err != nil {
 		t.Fatal(err)
 	}
-	original, err := trusted.Add(envlist.Identity{Publisher: "osixia", Islet: "internet", Image: print, Version: "1", Person: tr.person()})
+	original, err := trusted.Add(envlist.Identity{Publisher: "osixia", Islet: "internet", Image: print, Version: "1", Person: tr.person()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

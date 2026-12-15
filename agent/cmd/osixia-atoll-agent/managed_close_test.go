@@ -15,9 +15,9 @@ func TestCloseUnattended(t *testing.T) {
 	defer func() { closePoll = 500 * time.Millisecond }()
 	var mu sync.Mutex
 	commands := map[string][]string{}
-	// islet-1 runs and follows its stop; islet-2 is paused and ignores it;
-	// islet-3 is off.
-	states := map[string]string{"islet-1": "1", "islet-2": "3", "islet-3": "5"}
+	// islet-00000001 runs and follows its stop; islet-00000002 is paused and ignores it;
+	// islet-00000003 is off.
+	states := map[string]string{"islet-00000001": "1", "islet-00000002": "3", "islet-00000003": "5"}
 	m := &managedIslets{domain: func(_ context.Context, id, _ string) (func(context.Context, string) ([]byte, error), error) {
 		return func(_ context.Context, command string) ([]byte, error) {
 			mu.Lock()
@@ -26,7 +26,7 @@ func TestCloseUnattended(t *testing.T) {
 				commands[id] = append(commands[id], command)
 			}
 			switch {
-			case command == "destroy", command == "shutdown" && id == "islet-1":
+			case command == "destroy", command == "shutdown" && id == "islet-00000001":
 				states[id] = "5"
 			case command == "resume":
 				states[id] = "1"
@@ -34,14 +34,14 @@ func TestCloseUnattended(t *testing.T) {
 			return []byte("state.state=" + states[id] + "\n"), nil
 		}, nil
 	}}
-	for i, id := range []string{"islet-1", "islet-2", "islet-3"} {
+	for i, id := range []string{"islet-00000001", "islet-00000002", "islet-00000003"} {
 		if err := m.register(id + "=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee" + string(rune('0'+i)) + "=p1"); err != nil {
 			t.Fatal(err)
 		}
 		m.registered(id).ready.Store(true)
 	}
 	l := newStationLock(nil, nil, nil)
-	times := map[string]time.Duration{"islet-1": time.Minute, "islet-2": 50 * time.Millisecond, "islet-3": time.Minute}
+	times := map[string]time.Duration{"islet-00000001": time.Minute, "islet-00000002": 50 * time.Millisecond, "islet-00000003": time.Minute}
 	done := make(chan struct{})
 	go func() { m.closeUnattended(context.Background(), l, times); close(done) }()
 	select {
@@ -51,15 +51,15 @@ func TestCloseUnattended(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if got := commands["islet-1"]; !slices.Contains(got, "shutdown") || slices.Contains(got, "destroy") {
-		t.Fatalf("islet-1: %v", got)
+	if got := commands["islet-00000001"]; !slices.Contains(got, "shutdown") || slices.Contains(got, "destroy") {
+		t.Fatalf("islet-00000001: %v", got)
 	}
-	if got := commands["islet-2"]; !slices.Contains(got, "resume") || !slices.Contains(got, "shutdown") || got[len(got)-1] != "destroy" {
-		t.Fatalf("islet-2: %v", got)
+	if got := commands["islet-00000002"]; !slices.Contains(got, "resume") || !slices.Contains(got, "shutdown") || got[len(got)-1] != "destroy" {
+		t.Fatalf("islet-00000002: %v", got)
 	}
-	for _, c := range commands["islet-3"] {
+	for _, c := range commands["islet-00000003"] {
 		if c == "shutdown" || c == "destroy" || c == "resume" {
-			t.Fatalf("islet-3, off, touched: %v", commands["islet-3"])
+			t.Fatalf("islet-00000003, off, touched: %v", commands["islet-00000003"])
 		}
 	}
 }

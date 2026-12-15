@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/agentipc"
 )
 
 var base = []string{"debian", "ubuntu", "internet", "windows", "islet-1", "islet-2", "builder"}
@@ -33,17 +35,18 @@ func TestOpenNumbersTheBaseInOrder(t *testing.T) {
 	}
 }
 
-// An islet added takes the lowest free index; removing one moves no other,
-// and its index is given again later.
+// An islet added takes the lowest free index and an identifier drawn at
+// random; removing one moves no other, and its index is given again later,
+// never its identifier.
 func TestAddAndRemoveMoveNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "environments.json")
 	l, _ := Open(path, []string{"debian", "ubuntu"})
-	a, err := l.Add(Identity{Person: "p1"})
-	if err != nil || a.ID != "islet-1" || a.Index != 2 || !a.Islet {
+	a, err := l.Add(Identity{Person: "p1"}, nil)
+	if err != nil || !agentipc.ValidIsletID(a.ID) || a.Index != 2 || !a.Islet {
 		t.Fatalf("first islet %+v, %v", a, err)
 	}
-	b, _ := l.Add(Identity{Person: "p1"})
-	if b.ID != "islet-2" || b.Index != 3 {
+	b, _ := l.Add(Identity{Person: "p1"}, nil)
+	if !agentipc.ValidIsletID(b.ID) || b.ID == a.ID || b.Index != 3 {
 		t.Fatalf("second islet %+v", b)
 	}
 	if err := l.Remove(a.ID); err != nil {
@@ -52,16 +55,84 @@ func TestAddAndRemoveMoveNothing(t *testing.T) {
 	if index, _ := l.Index(b.ID); index != 3 {
 		t.Fatalf("an islet moved: %d", index)
 	}
-	c, _ := l.Add(Identity{Person: "p1"})
-	if c.ID != "islet-1" || c.Index != 2 {
+	// The removed identifier, still named elsewhere, is never drawn again.
+	c, _ := l.Add(Identity{Person: "p1"}, func(id string) bool { return id == a.ID })
+	if !agentipc.ValidIsletID(c.ID) || c.ID == a.ID || c.ID == b.ID || c.Index != 2 {
 		t.Fatalf("freed place not given again: %+v", c)
 	}
 	if l.Remove("debian") == nil || l.Remove("nope") == nil {
 		t.Fatal("removed an environment of base or an unknown one")
 	}
 	again, _ := Open(path, []string{"debian", "ubuntu"})
-	if index, ok := again.Index("islet-2"); !ok || index != 3 {
+	if index, ok := again.Index(b.ID); !ok || index != 3 {
 		t.Fatalf("not kept: %d, %t", index, ok)
+	}
+}
+
+// The identifier is drawn again while the list or known names it, and the
+// addition is refused rather than give one taken.
+func TestAddDrawsAnIdentifierNoOneNames(t *testing.T) {
+	l, _ := Open(filepath.Join(t.TempDir(), "environments.json"), []string{"debian"})
+	var asked []string
+	e, err := l.Add(Identity{Person: "p1"}, func(id string) bool {
+		asked = append(asked, id)
+		return len(asked) < 3
+	})
+	if err != nil || len(asked) != 3 || e.ID != asked[2] || !agentipc.ValidIsletID(e.ID) {
+		t.Fatalf("%+v, %v, %v", e, asked, err)
+	}
+	if _, err := l.Add(Identity{Person: "p1"}, func(string) bool { return true }); err == nil {
+		t.Fatal("added under an identifier named elsewhere")
+	}
+	if len(l.IDs()) != 2 {
+		t.Fatalf("refused addition kept: %v", l.IDs())
+	}
+	// Drawn uniformly from the whole alphabet.
+	seen := map[rune]bool{}
+	for range 200 {
+		id, err := l.newID(nil)
+		if err != nil || !agentipc.ValidIsletID(id) {
+			t.Fatal(id, err)
+		}
+		for _, r := range id[len(IsletPrefix):] {
+			seen[r] = true
+		}
+	}
+	if len(seen) != len(isletIDAlphabet) {
+		t.Fatalf("%d characters drawn", len(seen))
+	}
+}
+
+// Defining is written before the VM is defined, cleared once it is bound,
+// and only for an islet of its person.
+func TestBeginDefineUntilBound(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian"})
+	e, _ := l.Add(Identity{Person: "p1"}, nil)
+	if l.BeginDefine(e.ID, "p2") == nil || l.BeginDefine("debian", "p1") == nil || l.BeginDefine("nope", "p1") == nil {
+		t.Fatal("defining recorded for another")
+	}
+	if err := l.BeginDefine(e.ID, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(path, []string{"debian"})
+	if err != nil || !again.Entries()[1].Defining {
+		t.Fatalf("not written: %+v, %v", again.Entries(), err)
+	}
+	if err := l.BindDomain(e.ID, "p1", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", 64001); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Entries()[1]; got.Defining || got.DomainUUID == "" {
+		t.Fatalf("still defining once bound: %+v", got)
+	}
+	if l.BeginDefine(e.ID, "p1") == nil {
+		t.Fatal("defining a bound islet again")
+	}
+	if err := os.WriteFile(path, []byte(`{"version":1,"entries":[{"id":"debian","index":0,"defining":true}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path, []string{"debian"}); err == nil {
+		t.Fatal("an environment of base defining")
 	}
 }
 
@@ -70,7 +141,7 @@ func TestAddAndRemoveMoveNothing(t *testing.T) {
 func TestOpenAddsANewEnvironmentOfBase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "environments.json")
 	l, _ := Open(path, []string{"debian"})
-	l.Add(Identity{Person: "p1"})
+	added, _ := l.Add(Identity{Person: "p1"}, nil)
 	l2, err := Open(path, []string{"debian", "ubuntu"})
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +149,7 @@ func TestOpenAddsANewEnvironmentOfBase(t *testing.T) {
 	if index, _ := l2.Index("ubuntu"); index != 2 {
 		t.Fatalf("ubuntu at %d", index)
 	}
-	if index, _ := l2.Index("islet-1"); index != 1 {
+	if index, _ := l2.Index(added.ID); index != 1 {
 		t.Fatalf("islet moved to %d", index)
 	}
 }
@@ -88,7 +159,7 @@ func TestOpenAddsANewEnvironmentOfBase(t *testing.T) {
 func TestOpenForgetsAnEnvironmentOfBaseNoLongerGiven(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "environments.json")
 	l, _ := Open(path, []string{"debian", "ubuntu", "internet", "windows"})
-	added, _ := l.Add(Identity{Person: "p1"})
+	added, _ := l.Add(Identity{Person: "p1"}, nil)
 	l2, err := Open(path, []string{"windows"})
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +175,7 @@ func TestOpenForgetsAnEnvironmentOfBaseNoLongerGiven(t *testing.T) {
 	if index, ok := l2.Index(added.ID); !ok || index != added.Index {
 		t.Fatalf("islet moved: %d, %t", index, ok)
 	}
-	if next, _ := l2.Add(Identity{Person: "p1"}); next.Index != 0 {
+	if next, _ := l2.Add(Identity{Person: "p1"}, nil); next.Index != 0 {
 		t.Fatalf("freed index not given again: %+v", next)
 	}
 	if again, _ := Open(path, []string{"windows"}); slices.Contains(again.IDs(), "debian") {
@@ -138,11 +209,11 @@ func TestOpenRefusesABadFile(t *testing.T) {
 func TestAddStopsAtTheBound(t *testing.T) {
 	l, _ := Open(filepath.Join(t.TempDir(), "environments.json"), nil)
 	for range HostIndex {
-		if _, err := l.Add(Identity{Person: "p1"}); err != nil {
+		if _, err := l.Add(Identity{Person: "p1"}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := l.Add(Identity{Person: "p1"}); err == nil {
+	if _, err := l.Add(Identity{Person: "p1"}, nil); err == nil {
 		t.Fatal("added beyond the bound")
 	}
 }
@@ -153,12 +224,12 @@ func TestAddStopsAtTheBound(t *testing.T) {
 func TestIdentityKept(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "environments.json")
 	l, _ := Open(path, []string{"debian"})
-	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet"})
+	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet"}, nil)
 	if err != nil || a.Publisher != "osixia" || a.PublisherIslet != "internet" {
 		t.Fatalf("added %+v, %v", a, err)
 	}
 	for _, bad := range []Identity{{Publisher: "osixia"}, {Islet: "internet"}, {Publisher: "Osixia", Islet: "internet"}, {Publisher: "osixia", Islet: "a/b"}} {
-		if _, err := l.Add(bad); err == nil {
+		if _, err := l.Add(bad, nil); err == nil {
 			t.Errorf("%+v accepted", bad)
 		}
 	}
@@ -180,19 +251,19 @@ func TestIdentityKept(t *testing.T) {
 func TestInstanceKept(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "environments.json")
 	l, _ := Open(path, []string{"debian"})
-	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Instance: "travail"})
+	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Instance: "travail"}, nil)
 	if err != nil || a.Instance != "travail" {
 		t.Fatalf("added %+v, %v", a, err)
 	}
-	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Instance: "travail"}); !errors.Is(err, ErrInstanceTaken) {
+	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Instance: "travail"}, nil); !errors.Is(err, ErrInstanceTaken) {
 		t.Fatalf("a name given twice: %v", err)
 	}
 	for _, bad := range []Identity{{Instance: "perso"}, {Publisher: "osixia", Islet: "debian", Instance: "Perso"}} {
-		if _, err := l.Add(bad); err == nil {
+		if _, err := l.Add(bad, nil); err == nil {
 			t.Errorf("%+v accepted", bad)
 		}
 	}
-	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian"}); err != nil {
+	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian"}, nil); err != nil {
 		t.Fatalf("an instance without name: %v", err)
 	}
 	again, err := Open(path, []string{"debian"})
@@ -211,7 +282,7 @@ func TestManagedRestoreProtectedUntilStartOrReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"})
+	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +330,7 @@ func TestManagedFreshRequiresDomainAndDurableWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"})
+	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,15 +375,15 @@ func TestStateOfBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "2026.11.1"})
+	fresh, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "2026.11.1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	internet, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "2026.11.1", Ephemeral: true})
+	internet, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "2026.11.1", Ephemeral: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	own, err := l.Add(Identity{Person: "p1"})
+	own, err := l.Add(Identity{Person: "p1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,10 +412,10 @@ func TestStateOfBase(t *testing.T) {
 	}
 	// A version on an islet unverified, or one a manifest could not give,
 	// is refused.
-	if _, err := l.Add(Identity{Person: "p1", Version: "1"}); err == nil {
+	if _, err := l.Add(Identity{Person: "p1", Version: "1"}, nil); err == nil {
 		t.Fatal("a version without a publisher")
 	}
-	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "x", Version: "1 2"}); err == nil {
+	if _, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "x", Version: "1 2"}, nil); err == nil {
 		t.Fatal("an invalid version")
 	}
 	// A list written before: its islets are taken as used.
@@ -365,20 +436,20 @@ func TestServes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := l.Add(Identity{Person: "alice", Publisher: "osixia", Islet: "internet", Instance: "travail"})
+	a, err := l.Add(Identity{Person: "alice", Publisher: "osixia", Islet: "internet", Instance: "travail"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !l.Serves(a.ID, "alice") || l.Serves(a.ID, "bob") || !l.Serves("base", "bob") || l.Serves("unknown", "alice") {
 		t.Fatal("served to the wrong person")
 	}
-	if _, err := l.Add(Identity{Person: "bob", Publisher: "osixia", Islet: "internet", Instance: "travail"}); err != nil {
+	if _, err := l.Add(Identity{Person: "bob", Publisher: "osixia", Islet: "internet", Instance: "travail"}, nil); err != nil {
 		t.Fatalf("instance of another person: %v", err)
 	}
-	if _, err := l.Add(Identity{Person: "alice", Publisher: "osixia", Islet: "internet", Instance: "travail"}); !errors.Is(err, ErrInstanceTaken) {
+	if _, err := l.Add(Identity{Person: "alice", Publisher: "osixia", Islet: "internet", Instance: "travail"}, nil); !errors.Is(err, ErrInstanceTaken) {
 		t.Fatalf("instance twice: %v", err)
 	}
-	if _, err := l.Add(Identity{}); err == nil {
+	if _, err := l.Add(Identity{}, nil); err == nil {
 		t.Fatal("islet without person")
 	}
 }
@@ -391,7 +462,7 @@ func TestRenewed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	added, err := l.Add(Identity{Publisher: "osixia", Islet: "bureau", Version: "1", Image: a, Person: "p1"})
+	added, err := l.Add(Identity{Publisher: "osixia", Islet: "bureau", Version: "1", Image: a, Person: "p1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,11 +494,11 @@ func TestRenewed(t *testing.T) {
 func TestAddKeepsTheSystem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "environments.json")
 	l, _ := Open(path, []string{"debian"})
-	a, err := l.Add(Identity{Person: "p1", System: "windows"})
+	a, err := l.Add(Identity{Person: "p1", System: "windows"}, nil)
 	if err != nil || a.System != "windows" {
 		t.Fatalf("islet %+v, %v", a, err)
 	}
-	if _, err := l.Add(Identity{Person: "p1", System: "macos"}); err == nil {
+	if _, err := l.Add(Identity{Person: "p1", System: "macos"}, nil); err == nil {
 		t.Fatal("an unknown system accepted")
 	}
 	again, _ := Open(path, []string{"debian"})
@@ -445,12 +516,12 @@ func TestEveryIsletHasAnInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := l.Add(Identity{Person: "p1"})
+	a, err := l.Add(Identity{Person: "p1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := l.Add(Identity{Person: "p1"})
-	named, _ := l.Add(Identity{Person: "p1", Instance: "travail"})
+	b, _ := l.Add(Identity{Person: "p1"}, nil)
+	named, _ := l.Add(Identity{Person: "p1", Instance: "travail"}, nil)
 	if len(a.Instance) != 16 || a.Instance == b.Instance || named.Instance != "travail" {
 		t.Fatalf("instances %q %q %q", a.Instance, b.Instance, named.Instance)
 	}
@@ -486,7 +557,7 @@ func TestARMArchitecturePersistsAcrossUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := l.Add(Identity{Person: "p1", System: "linux", Architecture: "arm64", Publisher: "osixia", Islet: "internet", Version: "1", Ephemeral: true})
+	e, err := l.Add(Identity{Person: "p1", System: "linux", Architecture: "arm64", Publisher: "osixia", Islet: "internet", Version: "1", Ephemeral: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +580,7 @@ func TestRevertTransactionSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "1", Image: strings.Repeat("a", 64)})
+	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "1", Image: strings.Repeat("a", 64)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

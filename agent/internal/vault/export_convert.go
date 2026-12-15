@@ -36,7 +36,7 @@ type ExportJob struct {
 	Layers   []string `json:"layers,omitempty"`
 }
 
-var exportIsletID = regexp.MustCompile(`^islet-[0-9]{1,18}$`)
+var exportIsletID = regexp.MustCompile(`^` + agentipc.IsletIDPattern + `$`)
 
 func ExportLayerName(print string) string { return "layer-" + print + ".qcow2" }
 

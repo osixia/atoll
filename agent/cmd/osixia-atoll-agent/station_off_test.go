@@ -36,7 +36,7 @@ func newOffRecorder(suspended bool) (*unattendedOff, *offRecorder) {
 				t = min(t, most)
 			}
 			r.most = most
-			return map[string]time.Duration{"islet-1": t}, t
+			return map[string]time.Duration{"islet-00000001": t}, t
 		},
 		close:    func(context.Context, map[string]time.Duration) { step("close") },
 		powerOff: func() error { step("off"); r.done <- struct{}{}; return nil },
@@ -111,7 +111,7 @@ func TestUnattendedOff(t *testing.T) {
 func TestCutAll(t *testing.T) {
 	var mu sync.Mutex
 	commands := map[string][]string{}
-	states := map[string]string{"islet-1": "1", "islet-2": "3", "islet-3": "5"}
+	states := map[string]string{"islet-00000001": "1", "islet-00000002": "3", "islet-00000003": "5"}
 	m := &managedIslets{domain: func(_ context.Context, id, _ string) (func(context.Context, string) ([]byte, error), error) {
 		return func(_ context.Context, command string) ([]byte, error) {
 			mu.Lock()
@@ -123,7 +123,7 @@ func TestCutAll(t *testing.T) {
 			return []byte("state.state=" + states[id] + "\n"), nil
 		}, nil
 	}}
-	for i, id := range []string{"islet-1", "islet-2", "islet-3"} {
+	for i, id := range []string{"islet-00000001", "islet-00000002", "islet-00000003"} {
 		if err := m.register(id + "=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee" + string(rune('0'+i)) + "=p1"); err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +141,7 @@ func TestCutAll(t *testing.T) {
 	if err := m.cutAll(ctx, l); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string][]string{"islet-1": {"domstats", "destroy"}, "islet-2": {"domstats", "destroy"}, "islet-3": {"domstats"}} {
+	for id, want := range map[string][]string{"islet-00000001": {"domstats", "destroy"}, "islet-00000002": {"domstats", "destroy"}, "islet-00000003": {"domstats"}} {
 		if !slices.Equal(commands[id], want) {
 			t.Fatalf("%s: %v, want %v", id, commands[id], want)
 		}

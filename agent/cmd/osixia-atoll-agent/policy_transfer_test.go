@@ -177,10 +177,10 @@ func TestPortablePolicyReportsOmittedReferences(t *testing.T) {
 			"other": {Islets: []policy.IsletRef{missing}},
 		},
 		DefaultIslet:         &policy.Setting[policy.IsletRef]{Value: replaced},
-		HomeEnvironmentOrder: &policy.Setting[policy.HomeEnvironmentOrder]{Value: policy.HomeEnvironmentOrder{"islet-1", "other"}},
+		HomeEnvironmentOrder: &policy.Setting[policy.HomeEnvironmentOrder]{Value: policy.HomeEnvironmentOrder{"islet-00000001", "other"}},
 	}
 	var omitted referenceOmissions
-	got := portablePolicy(p, map[string]string{"work": "islet-1"}, &omitted)
+	got := portablePolicy(p, map[string]string{"work": "islet-00000001"}, &omitted)
 	if got.DefaultIslet != nil || len(got.Archipelagos) != 1 || !slices.Equal(got.Archipelagos["work"].Islets, []policy.IsletRef{kept}) ||
 		!slices.Equal(got.HomeEnvironmentOrder.Value, policy.HomeEnvironmentOrder{"work"}) {
 		t.Fatal("references were lost, kept or remapped incorrectly")

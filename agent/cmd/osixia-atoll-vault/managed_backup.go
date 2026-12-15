@@ -28,7 +28,7 @@ import (
 	"github.com/osixia/atoll/contracts/portable"
 )
 
-var managedDiskPath = regexp.MustCompile(`^/run/osixia-atoll/islet-storage/[a-z0-9]{1,32}/islet-[1-9][0-9]{0,2}/disk\.qcow2$`)
+var managedDiskPath = regexp.MustCompile(`^/run/osixia-atoll/islet-storage/[a-z0-9]{1,32}/` + agentipc.IsletIDPattern + `/disk\.qcow2$`)
 var managedImagePrint = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func runManagedBackup(ctx context.Context, request *vaultv1.ManagedBackup) (*vaultv1.Response, error) {

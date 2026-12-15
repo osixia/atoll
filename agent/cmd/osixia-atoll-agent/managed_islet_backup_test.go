@@ -10,8 +10,8 @@ import (
 
 func TestTransientDiskStartsWithoutEnablingBackups(t *testing.T) {
 	d := isletdomain.Domain{
-		ID: "islet-1", UID: 64001, GID: 64001, PrivateDisk: true, Transient: true,
-		Disk:      agentipc.IsletStorage + "/0123456789abcdef/islet-1/disk.qcow2",
+		ID: "islet-00000001", UID: 64001, GID: 64001, PrivateDisk: true, Transient: true,
+		Disk:      agentipc.IsletStorage + "/0123456789abcdef/islet-00000001/disk.qcow2",
 		MemoryMiB: 1024, CPUs: 1, Screens: 1,
 	}
 	raw, err := d.Definition("linux")

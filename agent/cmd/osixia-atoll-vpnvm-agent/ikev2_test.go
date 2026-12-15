@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"google.golang.org/protobuf/proto"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,7 +107,7 @@ func TestStartIKE(t *testing.T) {
 			return "", errors.New("no such device")
 		}
 		return "", nil
-	}}
+	}, forget: func([]netip.Addr) error { return nil }}
 	v.vici = fakeCharon(t, func() []*viciSection { mu.Lock(); defer mu.Unlock(); return sas })
 	setSAs := func(s ...*viciSection) { mu.Lock(); defer mu.Unlock(); sas = s }
 	apply := func(tunnel *vpnvmv1.Tunnel) []string {

@@ -601,7 +601,7 @@ func TestInstanceOfImage(t *testing.T) {
 	var asked []string
 	s.Reserve = func(_ context.Context, _, _ []byte, instance string) (string, error) {
 		asked = append(asked, instance)
-		return fmt.Sprintf("islet-%d", len(asked)), nil
+		return fmt.Sprintf("islet-%08d", len(asked)), nil
 	}
 	var froze []string
 	s.Freeze = freezeAsAgent(t, s, &froze)

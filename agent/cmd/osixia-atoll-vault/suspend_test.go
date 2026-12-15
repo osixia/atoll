@@ -42,7 +42,7 @@ func TestWorkRefusedOnASuspendedVault(t *testing.T) {
 	t.Cleanup(func() { workDir = vaultwork.Dir })
 	vaults := &vault.Vaults{Suspended: func(name string) (bool, error) { return name == "osixia-atoll-vault-p1", nil }}
 	backup := &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP,
-		ManagedBackup: &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/p1/islet-1/disk.qcow2"}}
+		ManagedBackup: &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/p1/islet-00000001/disk.qcow2"}}
 	refused, _ := refuseSuspended(vaults, backup)
 	if refused == nil || refused.Outcome != vaultv1.Outcome_OUTCOME_BUSY || refused.BackupError == "" {
 		t.Fatalf("backup on a suspended vault: %v", refused)
@@ -58,7 +58,7 @@ func TestWorkRefusedOnASuspendedVault(t *testing.T) {
 		}
 	}
 	other := &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP,
-		ManagedBackup: &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/p2/islet-1/disk.qcow2"}}
+		ManagedBackup: &vaultv1.ManagedBackup{Disk: "/run/osixia-atoll/islet-storage/p2/islet-00000001/disk.qcow2"}}
 	if refused, _ := refuseSuspended(vaults, other); refused != nil {
 		t.Fatalf("backup of another person refused: %v", refused)
 	}

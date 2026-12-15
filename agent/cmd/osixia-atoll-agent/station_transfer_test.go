@@ -122,7 +122,7 @@ func TestLockedIsletUpdatesLeaveTheVault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := owners.Add(envlist.Identity{Person: "alice"})
+	entry, err := owners.Add(envlist.Identity{Person: "alice"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

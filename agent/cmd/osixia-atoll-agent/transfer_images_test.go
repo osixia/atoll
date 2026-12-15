@@ -60,7 +60,7 @@ func TestOfflineBaseModelCarriesAndChecksImage(t *testing.T) {
 	if err = isletimages.Keep(from.islets.images, m, manifest, signature, source, os.Getuid(), nil); err != nil {
 		t.Fatal(err)
 	}
-	e, err := from.islets.trusted.Add(envlist.Identity{Publisher: "osixia", Islet: "internet", Image: print, Version: "1", Tag: "13", Person: from.person()})
+	e, err := from.islets.trusted.Add(envlist.Identity{Publisher: "osixia", Islet: "internet", Image: print, Version: "1", Tag: "13", Person: from.person()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestOfflineBaseModelCarriesAndChecksImage(t *testing.T) {
 		if islet.Installed != nil && islet.Installed.Value {
 			t.Fatal("free source guest became imposed")
 		}
-		entry, err := to.islets.trusted.Add(envlist.Identity{Publisher: "osixia", Islet: "internet", Image: print, Version: "1", Person: people[1].Id, Instance: key})
+		entry, err := to.islets.trusted.Add(envlist.Identity{Publisher: "osixia", Islet: "internet", Image: print, Version: "1", Person: people[1].Id, Instance: key}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func testOfflineModelTransfersUnverifiedImage(t *testing.T, signed bool) {
 	if err := isletimages.Keep(from.islets.images, m, manifest, signature, disk, os.Getuid(), nil); err != nil {
 		t.Fatal(err)
 	}
-	entry, err := from.islets.trusted.Add(envlist.Identity{Image: hash, Person: from.person()})
+	entry, err := from.islets.trusted.Add(envlist.Identity{Image: hash, Person: from.person()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func testOfflineModelTransfersUnverifiedImage(t *testing.T, signed bool) {
 
 func TestBaseModelCapturesLocalNameOnly(t *testing.T) {
 	dir := t.TempDir()
-	record := filepath.Join(dir, "islets", "islet-1", "islet.json")
+	record := filepath.Join(dir, "islets", "islet-00000001", "islet.json")
 	if err := os.MkdirAll(filepath.Dir(record), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestBaseModelCapturesLocalNameOnly(t *testing.T) {
 	}
 	defer tree.Close()
 	person := policybundle.Person{
-		SourceIslets: map[string]string{"internet": "islet-1"},
+		SourceIslets: map[string]string{"internet": "islet-00000001"},
 		Policy: policy.Policy{Islets: map[string]policy.Islet{"internet": {
 			Image: "osixia/internet", Name: &policy.Setting[string]{Value: "Internet"},
 		}}},

@@ -1,9 +1,9 @@
 
 // devices holds USB and Bluetooth, input the keyboard and the mouse.
 // The page of an islet added from a file carries its identifier.
-export type IsletPanel = `islet-${number}`;
+export type IsletPanel = `islet-${string}`;
 export type Panel = 'sharing' | 'home' | 'sound' | 'network' | 'energy' | 'screen' | 'devices' | 'input' | 'settings' | 'windows' | 'about' | 'protection' | 'appearance' | 'updates' | 'organization' | 'computer' | 'persons' | 'transfer' | 'administration' | IsletPanel | IsletSettingsPanel | IsletResourcesPanel;
-export const isIsletPanel = (panel: unknown): panel is IsletPanel => typeof panel === 'string' && /^islet-[1-9][0-9]*$/.test(panel);
+export const isIsletPanel = (panel: unknown): panel is IsletPanel => typeof panel === 'string' && /^islet-[a-z0-9]{8}$/.test(panel);
 // The settings of an islet, a page after its own: « debian/settings ».
 export type IsletSettingsPanel = `${string}/settings`;
 // Any islet identifier: the page checks it is one (App), osixia-atoll-ui too.

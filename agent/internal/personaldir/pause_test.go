@@ -32,7 +32,7 @@ func TestPauseKeepsSettingsAndRefusesAllAccess(t *testing.T) {
 	if err := d.CopyTo(next); !errors.Is(err, ErrPaused) {
 		t.Fatalf("copy while paused: %v", err)
 	}
-	if _, err := d.OpenIsletStorage("islet-1", os.Getuid()+1, os.Getgid()+1); !errors.Is(err, ErrPaused) {
+	if _, err := d.OpenIsletStorage("islet-00000001", os.Getuid()+1, os.Getgid()+1); !errors.Is(err, ErrPaused) {
 		t.Fatalf("storage publication while paused: %v", err)
 	}
 	d.SetPaused(false)

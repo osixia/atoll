@@ -33,7 +33,7 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-var managedIsletID = regexp.MustCompile(`^islet-[1-9][0-9]{0,2}$`)
+var managedIsletID = regexp.MustCompile(`^` + agentipc.IsletIDPattern + `$`)
 
 // managedRetry spaces the checks of an islet left unavailable, so that the
 // states the interface asks for do not query libvirt each time.
@@ -232,7 +232,7 @@ func (m *managedIslets) register(value string) error {
 	id, rest, ok := strings.Cut(value, "=")
 	uuid, owner, hasOwner := strings.Cut(rest, "=")
 	if !ok || !hasOwner || !managedIsletID.MatchString(id) || !isletPilotUUID.MatchString(uuid) || owner == "" || m.domains[id] != nil {
-		return errors.New("expected a distinct managed islet as islet-N=UUID=PERSON")
+		return errors.New("expected a distinct managed islet as islet-ID=UUID=PERSON")
 	}
 	for _, existing := range m.domains {
 		if existing.uuid == uuid {
@@ -1481,7 +1481,15 @@ func (m *managedIslets) removeDomain(ctx context.Context, entry envlist.Entry, s
 	if err := stopUnits(audioUnit(entry.DomainUUID), tpmUnit(entry.DomainUUID)); err != nil {
 		return err
 	}
-	storage := &vaultv1.ManagedStorage{Id: id, Uid: uint32(entry.QEMUUser), Gid: uint32(gid)}
+	return m.removeStorage(ctx, entry, entry.QEMUUser, gid, sessionUID, d)
+}
+
+// removeStorage has the account uid of the islet of entry empty its
+// directory, then removes the directory, its sockets, its registration d
+// (nil, none) and its account. Its domain is gone, its services stopped.
+func (m *managedIslets) removeStorage(ctx context.Context, entry envlist.Entry, uid int, gid uint32, sessionUID uint32, d *managedIslet) error {
+	id := entry.ID
+	storage := &vaultv1.ManagedStorage{Id: id, Uid: uint32(uid), Gid: gid}
 	ask := func(op vaultv1.Operation, backup *vaultv1.ManagedBackup) error {
 		r, err := callVault(ctx, &vaultv1.Request{Operation: op, Uid: sessionUID, Person: entry.Person, ManagedStorage: storage, ManagedBackup: backup})
 		if err != nil {
@@ -1497,32 +1505,177 @@ func (m *managedIslets) removeDomain(ctx context.Context, entry envlist.Entry, s
 		return err
 	}
 	if err := ask(vaultv1.Operation_OPERATION_MANAGED_BACKUP, &vaultv1.ManagedBackup{
-		Action: "remove", Disk: disk, Uid: uint32(entry.QEMUUser), Gid: uint32(gid),
+		Action: "remove", Disk: disk, Uid: uint32(uid), Gid: gid,
 	}); err != nil {
 		return err
 	}
 	if err := ask(vaultv1.Operation_OPERATION_REMOVE_ISLET_STORAGE, nil); err != nil {
 		return err
 	}
-	if d != nil {
-		d.ready.Store(false)
-		if d.display != nil {
-			d.display.setEnabled(false)
-		}
-		m.mu.Lock()
-		if d.listener != nil {
-			_ = d.listener.Close()
-			m.listeners = slices.DeleteFunc(m.listeners, func(l *net.UnixListener) bool { return l == d.listener })
-		}
-		delete(m.domains, id)
-		m.mu.Unlock()
-	}
+	m.unregister(id, d)
 	if err := errors.Join(
 		os.RemoveAll(filepath.Dir(agentipc.ManagedDisplaySocket(id))),
 		os.RemoveAll(filepath.Dir(agentipc.ManagedGuestAgentSocket(id)))); err != nil {
 		return err
 	}
-	return removeIsletIdentity(entry.QEMUUser)
+	return removeIsletIdentity(uid)
+}
+
+// unregister forgets the registration d of the islet id, nil for none: its
+// display closed, its socket no longer served.
+func (m *managedIslets) unregister(id string, d *managedIslet) {
+	if d == nil {
+		return
+	}
+	d.ready.Store(false)
+	if d.display != nil {
+		d.display.setEnabled(false)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d.listener != nil {
+		_ = d.listener.Close()
+		m.listeners = slices.DeleteFunc(m.listeners, func(l *net.UnixListener) bool { return l == d.listener })
+	}
+	if m.domains[id] == d {
+		delete(m.domains, id)
+	}
+}
+
+// unboundUID is the account the agent gives the VM of the islet of entry
+// when it defines it (defineManagedCatalogueIslet): that of its index.
+func unboundUID(entry envlist.Entry) int { return isletUIDBase + entry.Index }
+
+// unboundDomain finds the domain the creation of the islet of entry, stopped
+// before its VM was bound (envlist.Entry.Defining), may have left: by its
+// name, then checked as the agent defined it for this islet of this person
+// (unboundDefinition), registered under no other UUID (d) and bound to no
+// other islet. "" when libvirt has none by this name.
+func (m *managedIslets) unboundDomain(ctx context.Context, entry envlist.Entry, d *managedIslet) (string, error) {
+	name := agentipc.EnvironmentDomain(entry.ID)
+	names, err := sysvm.Virsh(ctx, nil, "list", "--all", "--name")
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(strings.Fields(string(names)), name) {
+		return "", nil
+	}
+	out, err := sysvm.Virsh(ctx, nil, "domuuid", name)
+	if err != nil {
+		return "", err
+	}
+	uuid := strings.TrimSpace(string(out))
+	if !isletPilotUUID.MatchString(uuid) || d != nil && d.uuid != uuid {
+		return "", errors.New("the libvirt domain is not the one registered for the islet")
+	}
+	m.mu.RLock()
+	owners := m.owners
+	m.mu.RUnlock()
+	if owners != nil && slices.ContainsFunc(owners.Entries(), func(e envlist.Entry) bool { return e.DomainUUID == uuid }) {
+		return "", errors.New("the libvirt domain is bound to another islet")
+	}
+	definition, err := sysvm.Virsh(ctx, nil, "dumpxml", uuid, "--inactive")
+	if err != nil {
+		return "", err
+	}
+	if err := unboundDefinition(definition, entry); err != nil {
+		return "", err
+	}
+	return uuid, nil
+}
+
+// unboundDefinition checks that out, the inactive definition of a domain, is
+// the one the agent makes for the islet of entry: its name, its channels,
+// its interface on the TAP of its index, its UID that of its index, its
+// disk in the directory of this islet of this person.
+func unboundDefinition(out []byte, entry envlist.Entry) error {
+	uid, _, err := managedXMLIdentity(out, entry.ID, vpn.Tap(entry.Index), entry.Person, true)
+	if err != nil {
+		return err
+	}
+	if uid != unboundUID(entry) {
+		return errors.New("the libvirt domain does not have the UID of the islet")
+	}
+	var definition struct {
+		Disks []managedDisk `xml:"devices>disk"`
+	}
+	if err := xml.Unmarshal(out, &definition); err != nil {
+		return err
+	}
+	disk := filepath.Join(agentipc.IsletStorage, entry.Person, entry.ID, "disk.qcow2")
+	if len(definition.Disks) != 1 || len(definition.Disks[0].Source) != 1 || definition.Disks[0].Source[0].File != disk {
+		return errors.New("the libvirt domain does not have the disk of the islet")
+	}
+	return nil
+}
+
+// removeUnbound removes what the creation of the islet of entry, stopped
+// before its VM was bound, may have left (ARCHITECTURE.md 12.10,
+// « Révocation lors du retrait »): its domain, found by its name and
+// checked as this islet's (unboundDomain), off, its services, its
+// directory, its sockets, its registration and its account. Each step can
+// run again after an interruption.
+func (m *managedIslets) removeUnbound(ctx context.Context, entry envlist.Entry, sessionUID uint32) error {
+	uid := unboundUID(entry)
+	if !managedIsletID.MatchString(entry.ID) || !entry.Islet || entry.DomainUUID != "" || !validPersonID(entry.Person) ||
+		!runtimeIsletUID(uid) || uint32(uid) == sessionUID {
+		return errors.New("invalid managed islet")
+	}
+	d := m.registered(entry.ID)
+	if d != nil {
+		d.op.Lock()
+		defer d.op.Unlock()
+		if d.owner != entry.Person {
+			return errors.New("the islet is registered for another person")
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, agentipc.SlowRequestTime)
+	defer cancel()
+	uuid, err := m.unboundDomain(ctx, entry, d)
+	if err != nil {
+		return err
+	}
+	if uuid == "" && d != nil {
+		uuid = d.uuid
+	}
+	if uuid != "" {
+		if err := m.undefineOff(ctx, entry.ID, uuid); err != nil {
+			return err
+		}
+		if err := stopUnits(audioUnit(uuid), tpmUnit(uuid)); err != nil {
+			return err
+		}
+	}
+	gid, err := managedIsletGroup(uid)
+	if err != nil {
+		return err
+	}
+	return m.removeStorage(ctx, entry, uid, gid, sessionUID, d)
+}
+
+// undefineOff undefines the domain uuid of the islet id once libvirt says
+// it is off; nothing when libvirt no longer has it.
+func (m *managedIslets) undefineOff(ctx context.Context, id, uuid string) error {
+	uuids, err := sysvm.Virsh(ctx, nil, "list", "--all", "--uuid")
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(strings.Fields(string(uuids)), uuid) {
+		return nil
+	}
+	virsh, err := managedDomain(ctx, id, uuid)
+	if err != nil {
+		return err
+	}
+	state, err := readPilotIsletState(ctx, virsh)
+	if err != nil {
+		return err
+	}
+	if state != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+		return errors.New("the islet is not off")
+	}
+	_, err = sysvm.Virsh(ctx, nil, "undefine", uuid, "--keep-nvram")
+	return err
 }
 
 func (m *managedIslets) sessionUIDValue() uint32 {
@@ -1533,10 +1686,13 @@ func (m *managedIslets) sessionUIDValue() uint32 {
 
 // forget undefines the managed islet of a retired person, whose files go with
 // their spaces: its domain, its services, the publication of its directory,
-// its sockets and its registration. It must be off.
+// its sockets and its registration. It must be off. One whose creation
+// stopped before its VM was bound (envlist.Entry.Defining) has its domain
+// looked for by its name (unboundDomain).
 func (m *managedIslets) forget(ctx context.Context, entry envlist.Entry, sessionUID uint32) error {
 	id := entry.ID
-	if !managedIsletID.MatchString(id) || !isletPilotUUID.MatchString(entry.DomainUUID) {
+	uuid, uid := entry.DomainUUID, entry.QEMUUser
+	if !managedIsletID.MatchString(id) || uuid != "" && !isletPilotUUID.MatchString(uuid) || uuid == "" && !entry.Defining {
 		return errors.New("invalid managed islet")
 	}
 	d := m.registered(id)
@@ -1546,32 +1702,48 @@ func (m *managedIslets) forget(ctx context.Context, entry envlist.Entry, session
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentipc.SlowRequestTime)
 	defer cancel()
-	uuids, err := sysvm.Virsh(ctx, nil, "list", "--all", "--uuid")
-	if err != nil {
-		return err
-	}
-	if slices.Contains(strings.Fields(string(uuids)), entry.DomainUUID) {
-		virsh, err := managedDomain(ctx, id, entry.DomainUUID)
+	if uuid == "" {
+		uid = unboundUID(entry)
+		if d != nil && d.owner != entry.Person || !runtimeIsletUID(uid) || uint32(uid) == sessionUID {
+			return errors.New("invalid managed islet")
+		}
+		found, err := m.unboundDomain(ctx, entry, d)
 		if err != nil {
 			return err
 		}
-		if state, err := readPilotIsletState(ctx, virsh); err != nil || state != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
-			return errors.New("the islet of a retired person is not off")
+		uuid = found
+		if uuid == "" && d != nil {
+			uuid = d.uuid
 		}
-		if _, err := sysvm.Virsh(ctx, nil, "undefine", entry.DomainUUID, "--keep-nvram"); err != nil {
+	}
+	if uuid != "" {
+		uuids, err := sysvm.Virsh(ctx, nil, "list", "--all", "--uuid")
+		if err != nil {
+			return err
+		}
+		if slices.Contains(strings.Fields(string(uuids)), uuid) {
+			virsh, err := managedDomain(ctx, id, uuid)
+			if err != nil {
+				return err
+			}
+			if state, err := readPilotIsletState(ctx, virsh); err != nil || state != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+				return errors.New("the islet of a retired person is not off")
+			}
+			if _, err := sysvm.Virsh(ctx, nil, "undefine", uuid, "--keep-nvram"); err != nil {
+				return err
+			}
+		}
+		if err := stopUnits(audioUnit(uuid), tpmUnit(uuid)); err != nil {
 			return err
 		}
 	}
-	if err := stopUnits(audioUnit(entry.DomainUUID), tpmUnit(entry.DomainUUID)); err != nil {
-		return err
-	}
-	if entry.QEMUUser > 0 {
-		gid, err := managedIsletGroup(entry.QEMUUser)
+	if uid > 0 {
+		gid, err := managedIsletGroup(uid)
 		if err != nil {
 			return err
 		}
 		r, err := callVault(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_UNPUBLISH_ISLET_STORAGE, Uid: sessionUID, Person: entry.Person,
-			ManagedStorage: &vaultv1.ManagedStorage{Id: id, Uid: uint32(entry.QEMUUser), Gid: gid}})
+			ManagedStorage: &vaultv1.ManagedStorage{Id: id, Uid: uint32(uid), Gid: gid}})
 		if err != nil {
 			return err
 		}
@@ -1579,25 +1751,13 @@ func (m *managedIslets) forget(ctx context.Context, entry envlist.Entry, session
 			return errors.New("the islet's directory is still published")
 		}
 	}
-	if d != nil {
-		d.ready.Store(false)
-		if d.display != nil {
-			d.display.setEnabled(false)
-		}
-		m.mu.Lock()
-		if d.listener != nil {
-			_ = d.listener.Close()
-			m.listeners = slices.DeleteFunc(m.listeners, func(l *net.UnixListener) bool { return l == d.listener })
-		}
-		delete(m.domains, id)
-		m.mu.Unlock()
-	}
+	m.unregister(id, d)
 	if err := errors.Join(
 		os.RemoveAll(filepath.Dir(agentipc.ManagedDisplaySocket(id))),
 		os.RemoveAll(filepath.Dir(agentipc.ManagedGuestAgentSocket(id)))); err != nil {
 		return err
 	}
-	return removeIsletIdentity(entry.QEMUUser)
+	return removeIsletIdentity(uid)
 }
 
 // copyRefused tells whether the policy keeps the islet of entry from being

@@ -5,10 +5,11 @@ import (
 	"os"
 	"regexp"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"golang.org/x/sys/unix"
 )
 
-var isletStorageID = regexp.MustCompile(`^islet-[1-9][0-9]{0,2}$`)
+var isletStorageID = regexp.MustCompile(`^` + agentipc.IsletIDPattern + `$`)
 
 // OpenIsletStorage opens the private directory for the disk and firmware of
 // an islet. Callers must publish it from this descriptor, because the session

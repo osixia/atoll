@@ -66,11 +66,11 @@ func TestRemovalRevokesUSBAndRulesBeforeReuse(t *testing.T) {
 		t.Fatal("retired identifier accepted")
 	}
 	next, err := s.add(ctx, testManifest, nil, "")
-	if err != nil || next != id {
-		t.Fatal(next, err)
+	if index, _ := s.trusted.Index(next); err != nil || next == id || index != 2 {
+		t.Fatal(next, index, err)
 	}
 	loaded, err := openDeviceRules(rules.files, rules.known)
-	if err != nil || loaded.rules.Islets[id] != nil {
+	if err != nil || loaded.rules.Islets[id] != nil || loaded.rules.Islets[next] != nil {
 		t.Fatal("old rules returned", err)
 	}
 }
