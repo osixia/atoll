@@ -36,6 +36,9 @@ type VMDevice struct {
 	Lend, LendReason string
 	LendRemembered   bool
 	LendIdentity     string
+	// Streaming: a camera given to an environment that sends it images now
+	// (ARCHITECTURE.md 10.7).
+	Streaming bool
 }
 
 // USBInterface is a function of a USB device, as its descriptors declare it.
@@ -81,7 +84,7 @@ func withVM(usb []item, vm USBVM) []item {
 		name := settings.DisplayName(strings.ReplaceAll(d.Name, "_", " "), usbFallbackName(kind, vendor, product))
 		held = append(held, item{ID: "usbvm-" + d.BusID, Identity: identity, Name: name, Kind: kind, Bus: settings.BusUSB,
 			Paired: true, Connected: true, Address: settings.USBAddress{VM: d.BusID}, Input: d.Input, Code: d.Code, Typed: d.Typed, Failures: d.Failures, WiFi: d.WiFi, Lend: d.Lend, LendReason: d.LendReason,
-			LendRemembered: d.LendRemembered, LendIdentity: d.LendIdentity})
+			LendRemembered: d.LendRemembered, LendIdentity: d.LendIdentity, Streaming: d.Streaming})
 	}
 	usb = slices.DeleteFunc(slices.Clone(usb), func(it item) bool {
 		return identities[it.Identity] || slices.ContainsFunc(vm.Reserved, func(r string) bool { return strings.HasPrefix(it.Identity, "usb:"+r+":") })

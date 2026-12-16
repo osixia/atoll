@@ -58,6 +58,8 @@ type item struct {
 	Lend, LendReason string
 	LendRemembered   bool
 	LendIdentity     string
+	// Streaming: a camera that sends images now (VMDevice).
+	Streaming bool
 }
 
 type usbInterface struct{ class, subclass, protocol int }

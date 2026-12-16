@@ -239,6 +239,6 @@ func (m *Manager) carryOnce(ctx context.Context, busID, socket string) error {
 	}
 	stop := context.AfterFunc(ctx, func() { qemu.Close(); vm.Close() })
 	defer stop()
-	splice(qemu, vm)
+	splice(qemu, vm, nil)
 	return nil
 }

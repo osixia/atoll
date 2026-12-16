@@ -298,12 +298,12 @@ function Capsule({indicators, state}: {indicators: BarIndicators; state: BarStat
   // elsewhere; one waiting for a choice is a label of the bar.
   const level = indicators.camera;
   const camera = !level || level === 'none' || level === 'pending' ? undefined
-    : {Icon: level === 'ready' ? Camera : CameraOff, words: level === 'ready' ? 'caméra accessible ici' : level === 'unknown' ? 'caméra, état inconnu' : 'caméra non accessible ici', dim: level !== 'ready'};
+    : {Icon: level === 'ready' ? Camera : CameraOff, words: level === 'ready' ? 'caméra accessible ici' : level === 'unknown' ? 'caméra, état inconnu' : 'caméra non accessible ici', dim: level !== 'ready', used: indicators.cameraUsed};
   // What the environment may not use of the computer leaves its bar, as the
   // sound and the microphone: its network, its Bluetooth.
   const showLink = !indicators.noNetwork;
   const showBluetooth = state.bluetooth && !indicators.noBluetooth;
-  const label = ['Centre de contrôle', state.airplane && 'mode avion', shield && privateTitles[shield], showLink && `Réseau · ${link.words}`, showBluetooth && 'Bluetooth activé', camera?.words, mic && (mic.used ? `${mic.words}, utilisé` : mic.words), sound && (sound.used ? `${sound.words}, utilisé` : sound.words), power.words].filter(Boolean).join(' · ');
+  const label = ['Centre de contrôle', state.airplane && 'mode avion', shield && privateTitles[shield], showLink && `Réseau · ${link.words}`, showBluetooth && 'Bluetooth activé', camera && (camera.used ? `${camera.words}, utilisée` : camera.words), mic && (mic.used ? `${mic.words}, utilisé` : mic.words), sound && (sound.used ? `${sound.words}, utilisé` : sound.words), power.words].filter(Boolean).join(' · ');
   const divider = <Separator orientation="vertical" className="bg-foreground/25 data-[orientation=vertical]:h-3"/>;
   const media = !!(camera || mic || sound);
   // A line only between two groups that show something: an islet without
@@ -323,7 +323,7 @@ function Capsule({indicators, state}: {indicators: BarIndicators; state: BarStat
         on the bars of the islets that may receive Bluetooth devices. */}
     {showBluetooth && <Bluetooth className="size-4"/>}
     {network && media && divider}
-    {camera && <camera.Icon className={cn('size-4', camera.dim && 'opacity-50')}/>}
+    {camera && <InUse used={camera.used}><camera.Icon className={cn('size-4', camera.dim && 'opacity-50')}/></InUse>}
     {mic && <InUse used={mic.used}><mic.Icon className={cn('size-4', mic.dim && 'opacity-50')}/></InUse>}
     {sound && <InUse used={sound.used}><sound.Icon className={cn('size-4', sound.dim && 'opacity-50')}/></InUse>}
     {(network || media) && divider}

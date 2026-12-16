@@ -2416,6 +2416,11 @@ func (a *App) indicators(e environments.Environment, s settings.Snapshot) bar.In
 		if a.Sound != nil {
 			i.SpeakersUsed, i.MicrophoneUsed = a.Sound.Used(e.ID)
 		}
+		// A camera of the environment that sends it images, as the agent counts
+		// them (ARCHITECTURE.md 10.7).
+		i.CameraUsed = i.Camera == settings.CameraReady && slices.ContainsFunc(s.Devices, func(d settings.Device) bool {
+			return d.Kind == settings.KindCamera && d.Attached == e.ID && d.Streaming
+		})
 		i.NoNetwork = network == settings.NetworkNone
 		i.NoBluetooth = !a.buses(e.ID, settings.BusBluetooth)
 	}

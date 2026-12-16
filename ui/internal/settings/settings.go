@@ -524,6 +524,9 @@ type Device struct {
 	// plus demander »; LendIdentity names it for forgetting it.
 	LendRemembered bool   `json:"lendRemembered,omitempty"`
 	LendIdentity   string `json:"lendIdentity,omitempty"`
+	// Streaming: a camera given to an environment that sends it images now,
+	// as osixia-atoll-agent counts them (ARCHITECTURE.md 10.7).
+	Streaming bool `json:"streaming,omitempty"`
 }
 
 // AsksKeyboard reports whether the question of a device is that of its

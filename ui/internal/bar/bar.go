@@ -49,6 +49,8 @@ type Indicators struct {
 	NoMicrophone bool `json:"noMicrophone,omitempty"`
 	// SpeakersUsed and MicrophoneUsed: the environment plays sound, or takes
 	// the microphone, now, as its relays see it; its bar marks them.
+	// CameraUsed: a camera given to it sends it images now.
+	CameraUsed     bool `json:"cameraUsed,omitempty"`
 	SpeakersUsed   bool `json:"speakersUsed,omitempty"`
 	MicrophoneUsed bool `json:"microphoneUsed,omitempty"`
 	// NoNetwork: the environment has no network, by its switch or kept from

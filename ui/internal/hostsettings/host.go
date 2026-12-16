@@ -750,7 +750,7 @@ func (h *Host) Snapshot() settings.Snapshot {
 			Allowed: append([]string{}, allowed...), Refusal: refusal, Hardened: refusal != "" && base == "", NotOffered: refusal == settings.NotOffered, Attached: h.attached[it.ID], Last: h.last[it.Identity], USBVM: it.Address.VM != "",
 			Paired: it.Paired, Connected: it.Connected, Heard: it.Bus == settings.BusBluetooth && it.RSSI != nil, Bars: max(it.Bars, 0), Ignored: h.ignored[it.ID], Waiting: input == "waiting", Declined: input == "refused", Code: code, Typed: typed, Failures: failures,
 			PairingCode: it.PairingCode, PairingEntered: it.PairingEntered, PairingConfirm: it.PairingConfirm, Lend: it.Lend, LendReason: it.LendReason,
-			LendRemembered: it.LendRemembered, LendIdentity: it.LendIdentity})
+			LendRemembered: it.LendRemembered, LendIdentity: it.LendIdentity, Streaming: it.Streaming})
 	}
 	s.DevicesError = h.usbErr
 	if btErr != "" {

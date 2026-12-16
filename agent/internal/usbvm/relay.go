@@ -30,6 +30,9 @@ type relay struct {
 	mu          sync.Mutex
 	open        []io.Closer
 	closed      bool
+	// meter counts the images of a camera (ARCHITECTURE.md 10.7); nil for
+	// any other device.
+	meter *streamMeter
 }
 
 // Attach gives the device busID of the VM to environment: osixia-atoll-agent opens
@@ -88,6 +91,13 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 		return errors.New("Le passage du périphérique a échoué.")
 	}
 	r := &relay{environment: environment, uid: uid, listener: l}
+	if slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && videoDevice(d) }) {
+		r.meter = &streamMeter{changed: func() {
+			if m.Changed != nil {
+				go m.Changed()
+			}
+		}}
+	}
 	if m.relays == nil {
 		m.relays = map[string]*relay{}
 	}
@@ -180,6 +190,9 @@ func (r *relay) close() {
 	defer r.mu.Unlock()
 	r.closed = true
 	r.listener.Close()
+	if r.meter != nil {
+		r.meter.stop()
+	}
 	for _, c := range r.open {
 		c.Close()
 	}
@@ -233,7 +246,7 @@ func (m *Manager) accept(busID string, r *relay) {
 		}
 		log.Printf("usbvm: %s: stream to %s opened", busID, r.environment)
 		go func() {
-			splice(qemu, vm)
+			splice(qemu, vm, r.meter)
 			r.untrack(qemu, vm)
 			log.Printf("usbvm: %s: stream to %s closed", busID, r.environment)
 		}()
@@ -267,10 +280,15 @@ func dialVM(cid uint32, request *usbvmv1.HostRequest) (*os.File, error) {
 	return vm, nil
 }
 
-// splice copies a and b into each other until either ends, then closes both.
-func splice(a, b io.ReadWriteCloser) {
+// splice copies a and b into each other until either ends, then closes both;
+// meter, if any, counts what b sends to a.
+func splice(a, b io.ReadWriteCloser, meter *streamMeter) {
 	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(a, b); done <- struct{}{} }()
+	var from io.Reader = b
+	if meter != nil {
+		from = meteredReader{r: b, meter: meter}
+	}
+	go func() { _, _ = io.Copy(a, from); done <- struct{}{} }()
 	go func() { _, _ = io.Copy(b, a); done <- struct{}{} }()
 	<-done
 	a.Close()

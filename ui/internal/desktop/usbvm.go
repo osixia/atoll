@@ -39,7 +39,7 @@ func usbVM(vm *agentv1.UsbVm) hostsettings.USBVM {
 		}
 		state.Devices = append(state.Devices, hostsettings.VMDevice{BusID: d.BusId, Vendor: uint16(d.VendorId), Product: uint16(d.ProductId),
 			Name: d.Product, Serial: d.Serial, DeviceClass: int(d.DeviceClass), Interfaces: interfaces, Network: d.NetworkAdapter, WiFi: d.WifiAdapter, Input: inputStates[d.Input], Code: d.KeyboardCode, Typed: d.KeyboardTyped, Failures: int(d.KeyboardFailures), Lend: lendStates[d.Lend], LendReason: d.LendReason,
-			LendRemembered: d.LendRemembered, LendIdentity: d.LendIdentity})
+			LendRemembered: d.LendRemembered, LendIdentity: d.LendIdentity, Streaming: d.Streaming})
 	}
 	return state
 }

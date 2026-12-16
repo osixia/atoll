@@ -2171,6 +2171,9 @@ message UsbDevice {
   bool lend_remembered = 20;
   // Its identity in UsbVm.remembered, for ACTION_USB_LEND_FORGET.
   string lend_identity = 21;
+  // A camera given to an environment whose relay carries images now, from
+  // the bytes osixia-atoll-agent counts, never reads (ARCHITECTURE.md 10.7).
+  bool streaming = 22;
 }
 
 // LendState is where the lending of a device to the computer stands.

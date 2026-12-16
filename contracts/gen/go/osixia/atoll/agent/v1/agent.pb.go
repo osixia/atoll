@@ -9207,7 +9207,10 @@ type UsbDevice struct {
 	// Lent without question, kept (UsbVm.remembered).
 	LendRemembered bool `protobuf:"varint,20,opt,name=lend_remembered,json=lendRemembered,proto3" json:"lend_remembered,omitempty"`
 	// Its identity in UsbVm.remembered, for ACTION_USB_LEND_FORGET.
-	LendIdentity  string `protobuf:"bytes,21,opt,name=lend_identity,json=lendIdentity,proto3" json:"lend_identity,omitempty"`
+	LendIdentity string `protobuf:"bytes,21,opt,name=lend_identity,json=lendIdentity,proto3" json:"lend_identity,omitempty"`
+	// A camera given to an environment whose relay carries images now, from
+	// the bytes osixia-atoll-agent counts, never reads (ARCHITECTURE.md 10.7).
+	Streaming     bool `protobuf:"varint,22,opt,name=streaming,proto3" json:"streaming,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9387,6 +9390,13 @@ func (x *UsbDevice) GetLendIdentity() string {
 		return x.LendIdentity
 	}
 	return ""
+}
+
+func (x *UsbDevice) GetStreaming() bool {
+	if x != nil {
+		return x.Streaming
+	}
+	return false
 }
 
 // UsbFile is a file of a storage device of the USB VM: the device, by its
@@ -10994,7 +11004,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"remembered\"@\n" +
 	"\x0eRememberedLend\x12\x1a\n" +
 	"\bidentity\x18\x01 \x01(\tR\bidentity\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"\x97\x06\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xb5\x06\n" +
 	"\tUsbDevice\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x12\x1b\n" +
 	"\tvendor_id\x18\x02 \x01(\rR\bvendorId\x12\x1d\n" +
@@ -11021,7 +11031,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\vlend_reason\x18\x13 \x01(\tR\n" +
 	"lendReason\x12'\n" +
 	"\x0flend_remembered\x18\x14 \x01(\bR\x0elendRemembered\x12#\n" +
-	"\rlend_identity\x18\x15 \x01(\tR\flendIdentity\"H\n" +
+	"\rlend_identity\x18\x15 \x01(\tR\flendIdentity\x12\x1c\n" +
+	"\tstreaming\x18\x16 \x01(\bR\tstreaming\"H\n" +
 	"\aUsbFile\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +

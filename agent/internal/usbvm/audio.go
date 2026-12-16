@@ -93,7 +93,7 @@ func (m *Manager) acceptAudio(key string, r *relay) {
 			return
 		}
 		go func() {
-			splice(session, vm)
+			splice(session, vm, nil)
 			r.untrack(session, vm)
 		}()
 	}

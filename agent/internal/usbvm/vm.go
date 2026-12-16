@@ -441,6 +441,7 @@ func (m *Manager) Agent() *agentv1.UsbVm {
 		}
 		if r := m.relays[d.BusId]; r != nil {
 			a.Environment = r.environment
+			a.Streaming = r.meter != nil && r.meter.Streaming()
 		}
 		a.Playback, a.Capture = d.Playback, d.Capture
 		a.NetworkAdapter, a.WifiAdapter = IsNetworkAdapter(d), IsWiFiAdapter(d)
