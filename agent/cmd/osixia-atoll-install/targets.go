@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/osixia/atoll/agent/internal/input"
@@ -127,7 +128,7 @@ func eraseDisk(ctx context.Context, sysBlock, disk string) error {
 	}
 	devices := []string{}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), disk) {
+		if partitionOf(disk, e.Name()) {
 			devices = append(devices, e.Name())
 		}
 	}
@@ -140,10 +141,27 @@ func eraseDisk(ctx context.Context, sysBlock, disk string) error {
 		if d == disk {
 			holders = filepath.Join(sysBlock, disk, "holders")
 		}
-		if held, _ := os.ReadDir(holders); len(held) > 0 || mounted["/dev/"+d] {
+		held, err := os.ReadDir(holders)
+		if err != nil {
+			return fmt.Errorf("checking users of /dev/%s: %w", d, err)
+		}
+		if len(held) > 0 || mounted["/dev/"+d] {
 			return stopped(installv1.StopKind_STOP_KIND_DISK, "Ce disque est utilisé",
 				"Il ne peut pas être effacé maintenant. Éteignez l’ordinateur, puis recommencez.", fmt.Errorf("/dev/%s is in use", d))
 		}
+	}
+	// Ask the kernel as well, before wiping even the first partition.
+	// A swap partition, for example, does not appear in /proc/self/mounts.
+	probe, err := os.OpenFile("/dev/"+disk, os.O_RDONLY|syscall.O_EXCL, 0)
+	if errors.Is(err, syscall.EBUSY) {
+		return stopped(installv1.StopKind_STOP_KIND_DISK, "Ce disque est utilisé",
+			"Il ne peut pas être effacé maintenant. Éteignez l’ordinateur, puis recommencez.", err)
+	}
+	if err != nil {
+		return err
+	}
+	if err := probe.Close(); err != nil {
+		return err
 	}
 	say("erasing /dev/%s", disk)
 	for _, d := range devices {

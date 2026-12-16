@@ -16,7 +16,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -475,7 +474,7 @@ func readInt(path string) int64 {
 }
 
 // checkEmpty refuses a disk with partitions or any signature blkid knows:
-// erasing a disk that holds something asks the person first, not done yet.
+// erasing a disk that holds something asks the person first.
 func checkEmpty(ctx context.Context, disk string) error {
 	entries, err := os.ReadDir(filepath.Join("/sys/block", disk))
 	if err != nil {
@@ -483,12 +482,10 @@ func checkEmpty(ctx context.Context, disk string) error {
 	}
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), disk) {
-			return fmt.Errorf("/dev/%s has partitions: erasing a disk is not done yet", disk)
+			return fmt.Errorf("/dev/%s has partitions", disk)
 		}
 	}
-	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "blkid", "-p", "-o", "export", "/dev/"+disk)
-	cmd.Stdout = &out
 	err = cmd.Run()
 	var exit *exec.ExitError
 	switch {
@@ -497,7 +494,7 @@ func checkEmpty(ctx context.Context, disk string) error {
 	case err != nil:
 		return fmt.Errorf("blkid /dev/%s: %w", disk, err)
 	default:
-		return fmt.Errorf("/dev/%s is not empty (%s): erasing a disk is not done yet", disk, strings.Join(strings.Fields(out.String()), " "))
+		return fmt.Errorf("/dev/%s is not empty", disk)
 	}
 }
 

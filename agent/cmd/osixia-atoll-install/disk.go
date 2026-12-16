@@ -79,6 +79,21 @@ func repart(ctx context.Context, disk, keyFile string) (map[string]part, error) 
 	return repartNodes(out.Bytes(), disk)
 }
 
+// partitionOf distinguishes a partition from another disk with the same
+// prefix. Linux separates the number with p when the disk ends in a digit.
+func partitionOf(disk, node string) bool {
+	if disk == "" {
+		return false
+	}
+	if last := disk[len(disk)-1]; last >= '0' && last <= '9' {
+		disk += "p"
+	}
+	number, ok := strings.CutPrefix(node, disk)
+	return ok && partitionNumber.MatchString(number)
+}
+
+var partitionNumber = regexp.MustCompile(`^[1-9][0-9]*$`)
+
 // repartNodes reads the partitions systemd-repart made, keeping only those
 // of disk.
 func repartNodes(b []byte, disk string) (map[string]part, error) {
@@ -92,8 +107,9 @@ func repartNodes(b []byte, disk string) (map[string]part, error) {
 		return nil, fmt.Errorf("systemd-repart: %w", err)
 	}
 	nodes := map[string]part{}
+	seen := map[string]bool{}
 	for _, p := range parts {
-		if !strings.HasPrefix(p.Node, disk) {
+		if !partitionOf(disk, p.Node) {
 			return nil, fmt.Errorf("systemd-repart: partition %q not on %s", p.Node, disk)
 		}
 		key := p.Label
@@ -103,6 +119,10 @@ func repartNodes(b []byte, disk string) (map[string]part, error) {
 		if !uuidPattern.MatchString(p.UUID) {
 			return nil, fmt.Errorf("systemd-repart: partition %q: UUID %q", p.Node, p.UUID)
 		}
+		if seen[p.Node] || seen[p.UUID] || nodes[key].Node != "" {
+			return nil, fmt.Errorf("systemd-repart: duplicate partition %q", p.Node)
+		}
+		seen[p.Node], seen[p.UUID] = true, true
 		nodes[key] = part{Node: p.Node, UUID: p.UUID}
 	}
 	for _, k := range []string{"esp", rootLabel, swapLabel, dataLabel} {

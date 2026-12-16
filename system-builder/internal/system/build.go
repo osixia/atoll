@@ -484,6 +484,9 @@ func treeFiles(public, osRelease string) []treeFile {
 		{Path: "etc/hosts", Content: "127.0.0.1\tlocalhost\n127.0.1.1\t" + OS + "\n::1\tlocalhost ip6-localhost ip6-loopback\n"},
 		{Path: "usr/lib/ostree/prepare-root.conf", Content: "[composefs]\nenabled = signed\nkeypath = /etc/ostree/initramfs-root-binding.key\n"},
 		{Path: "etc/ostree/initramfs-root-binding.key", Content: public + "\n"},
+		// The GPT grow flag concerns the backing partition. The mounted
+		// root is a read-only composefs tree and cannot be grown.
+		{Path: "etc/systemd/system/systemd-growfs-root.service", Link: "/dev/null"},
 		// A tree that cannot be mounted restarts the computer instead of
 		// leaving it in the emergency shell, so that the boot counting
 		// brings back the previous version.

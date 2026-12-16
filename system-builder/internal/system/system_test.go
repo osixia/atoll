@@ -121,6 +121,15 @@ func TestTreeFilesHaveNoBuildHost(t *testing.T) {
 	}
 }
 
+func TestComposefsRootDoesNotGrow(t *testing.T) {
+	for _, file := range treeFiles("PUB", "ID=debian\n") {
+		if file.Path == "etc/systemd/system/systemd-growfs-root.service" && file.Link == "/dev/null" {
+			return
+		}
+	}
+	t.Fatal("automatic resizing enabled on the read-only root")
+}
+
 func TestRunnerRedactsSecrets(t *testing.T) {
 	var log strings.Builder
 	r := &Runner{Root: true, Log: &log, Secrets: []string{"S3CRET"}}

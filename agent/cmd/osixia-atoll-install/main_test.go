@@ -138,14 +138,46 @@ func TestBootFilesRejectsChangedUKI(t *testing.T) {
 	}
 }
 
+func TestEraseChecksAllPartitionsBeforeWriting(t *testing.T) {
+	sys := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	for _, path := range []string{"testdisk/holders", "testdisk/testdisk1/holders", "testdisk/testdisk2"} {
+		if err := os.MkdirAll(filepath.Join(sys, path), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holders := filepath.Join(sys, "testdisk/testdisk2/holders")
+	var pathErr *os.PathError
+	if err := eraseDisk(t.Context(), sys, "testdisk"); !errors.As(err, &pathErr) || pathErr.Path != holders {
+		t.Fatalf("missing inventory: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(holders, "busy"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var stop *stopError
+	if err := eraseDisk(t.Context(), sys, "testdisk"); !errors.As(err, &stop) || stop.Written {
+		t.Fatalf("busy partition: %v", err)
+	}
+}
+
 func TestRepartNodes(t *testing.T) {
 	out := `[{"type":"esp","label":"ESP","uuid":"11111111-1111-4111-8111-111111111111","node":"/dev/vda1"},{"type":"root-x86-64","label":"osixia-atoll-root","uuid":"22222222-2222-4222-8222-222222222222","node":"/dev/vda2"},{"type":"linux-generic","label":"osixia-atoll-swap","uuid":"44444444-4444-4444-8444-444444444444","node":"/dev/vda4"},{"type":"linux-generic","label":"osixia-atoll-data","uuid":"33333333-3333-4333-8333-333333333333","node":"/dev/vda3"}]`
 	n, err := repartNodes([]byte(out), "/dev/vda")
 	if err != nil || n["esp"].Node != "/dev/vda1" || n[rootLabel].Node != "/dev/vda2" || n[dataLabel] != (part{"/dev/vda3", "33333333-3333-4333-8333-333333333333"}) || n[swapLabel].Node != "/dev/vda4" {
 		t.Fatal(n, err)
 	}
-	if _, err := repartNodes([]byte(strings.Replace(out, "/dev/vda3", "/dev/sda3", 1)), "/dev/vda"); err == nil {
-		t.Fatal("partition of another disk accepted")
+	for _, bad := range []string{"/dev/sda3", "/dev/vdaa3", "/dev/vda", "/dev/vda3/other", "/dev/vda2"} {
+		if _, err := repartNodes([]byte(strings.Replace(out, "/dev/vda3", bad, 1)), "/dev/vda"); err == nil {
+			t.Fatalf("invalid or duplicate partition accepted: %s", bad)
+		}
+	}
+	for _, pair := range [][2]string{{dataLabel, rootLabel}, {n[dataLabel].UUID, n[rootLabel].UUID}} {
+		if _, err := repartNodes([]byte(strings.Replace(out, pair[0], pair[1], 1)), "/dev/vda"); err == nil {
+			t.Fatalf("duplicate %s accepted", pair[1])
+		}
+	}
+	if _, err := repartNodes([]byte(strings.ReplaceAll(out, "/dev/vda", "/dev/testdisk0p")), "/dev/testdisk0"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := repartNodes([]byte(`[{"type":"esp","label":"ESP","uuid":"11111111-1111-4111-8111-111111111111","node":"/dev/vda1"}]`), "/dev/vda"); err == nil {
 		t.Fatal("missing partitions accepted")
