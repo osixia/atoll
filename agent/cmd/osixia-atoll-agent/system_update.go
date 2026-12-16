@@ -28,6 +28,10 @@ type systemUpdatePolicy struct {
 // verifyManifest authenticates the candidate for every transport. The commit
 // and UKIs must still be checked against it before use.
 func (p systemUpdatePolicy) verifyManifest(ctx context.Context, document, signature io.Reader) (installmedia.Manifest, error) {
+	return p.verifyCandidate(ctx, document, signature, false)
+}
+
+func (p systemUpdatePolicy) verifyCandidate(ctx context.Context, document, signature io.Reader, forKey bool) (installmedia.Manifest, error) {
 	if isletfile.Revoked(p.trusted, p.revoked) {
 		return installmedia.Manifest{}, errors.New("revoked system signing key")
 	}
@@ -36,6 +40,9 @@ func (p systemUpdatePolicy) verifyManifest(ctx context.Context, document, signat
 		return installmedia.Manifest{}, err
 	}
 	if err := checkSystemUpdateTarget(ctx, p.currentVersion, p.authorizedRef, m); err != nil {
+		if forKey && errors.Is(err, errSystemCurrent) && m.Version == p.currentVersion {
+			return m, nil
+		}
 		return installmedia.Manifest{}, err
 	}
 	return m, nil

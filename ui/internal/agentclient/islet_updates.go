@@ -38,6 +38,8 @@ type IsletUpdateOffer struct {
 
 // IsletUpdatePlan is the decision of osixia-atoll-agent, and what the page shows.
 type IsletUpdatePlan struct {
+	SystemOffer    string `json:"-"`
+	SystemPrepared string `json:"-"`
 	// Decision: none, download, ask or deferred.
 	Decision string `json:"decision"`
 	// DeferredUntil, in milliseconds since 1970, 0 without.
@@ -76,7 +78,7 @@ func plan(r *agentv1.Response) (IsletUpdatePlan, error) {
 	if decision == "" {
 		return IsletUpdatePlan{}, errNoPlan
 	}
-	out := IsletUpdatePlan{Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
+	out := IsletUpdatePlan{SystemOffer: p.SystemOffer, SystemPrepared: p.SystemPrepared, Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
 		Rules: policy.UpdateRules{DownloadDeferral: int(p.DownloadDeferral), InstallDeferral: int(p.InstallDeferral), MaxAge: int(p.MaxAge), CheckHours: int(p.CheckHours)}}
 	if p.DeferredUntilUnix > 0 {
 		out.DeferredUntil = p.DeferredUntilUnix * 1000

@@ -134,8 +134,9 @@ func onlineSystemSource(ctx context.Context) (systemSource, func(), error) {
 // A single operation owns the channel and the hand-off to systemd.
 // Closing a space cancels network work even if the UI has already exited.
 type systemOperations struct {
-	mu     sync.Mutex
-	cancel context.CancelFunc
+	mu       sync.Mutex
+	cancel   context.CancelFunc
+	schedule func(version string, prepared bool) error
 }
 
 func (s *systemOperations) stop() {
@@ -162,11 +163,14 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration) 
 	}, true
 }
 
-func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+var errSystemChanged = errors.New("system version changed after confirmation")
+
+func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low, keyAllowed func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		list := r.Action == agentv1.Action_ACTION_USB_FILES && r.FileKind == agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE
 		prepare := r.Action == agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE
-		if !list && !prepare && r.Action != agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE {
+		write := r.Action == agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY
+		if !list && !prepare && !write && r.Action != agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE {
 			return call(ctx, r)
 		}
 		reply := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
@@ -177,46 +181,60 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		if !iso || !open() {
 			return fail("La recherche de mises à jour est indisponible.")
 		}
+		if prepare && !installmedia.ValidVersion(r.SystemUpdateVersion) {
+			return fail("Vérifiez la version avant de préparer la mise à jour.")
+		}
+		if write && !keyAllowed() {
+			return fail("La création d’une clé de mise à jour est interdite par l’administrateur.")
+		}
+		if write && (r.UsbFile != nil || !usbvm.ValidBusID(r.UsbDevice)) {
+			return fail("Choisissez une clé pour la mise à jour.")
+		}
 		var usb *usbvm.Manager
-		if list || r.UsbFile != nil {
+		if list || write || r.UsbFile != nil {
 			usb = usbNow()
 			if usb == nil {
 				return fail(errNoKeys.Error())
 			}
-			if list {
-				var err error
-				reply.UsbFiles, reply.UsbUnreadable, err = listFiles(usb, r.FileKind)
-				if err != nil {
-					return fail("Impossible de lire la clé.")
-				}
-				return reply
-			}
 		}
-		if prepare && low() {
+		if (prepare || write) && low() {
 			return fail("Branchez cet ordinateur avant de préparer la mise à jour.")
 		}
 		parent, timeout := ctx, agentipc.SlowRequestTime
 		if prepare {
 			parent, timeout = lifetime, agentipc.TransferRequestTime
+		} else if write {
+			timeout = agentipc.TransferRequestTime
 		}
 		op, end, ok := s.begin(parent, timeout)
 		if !ok {
 			return fail("Une mise à jour est déjà en cours.")
 		}
 		defer end()
+		if list {
+			// A scan would interrupt a batch being written by the USB VM.
+			var err error
+			reply.UsbFiles, reply.UsbUnreadable, err = listFiles(usb, r.FileKind)
+			if err != nil || op.Err() != nil || !open() || usb != usbNow() {
+				reply.UsbFiles, reply.UsbUnreadable = nil, nil
+				return fail("Impossible de lire la clé.")
+			}
+			return reply
+		}
 		p, err := installedUpdatePolicy("/usr", revoked())
 		if err != nil {
 			return fail("Les informations de mise à jour de cet ordinateur sont indisponibles.")
 		}
 		valid := func() bool {
-			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) && (!prepare || !low())
+			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) &&
+				(!write || (keyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low())
 		}
 		if !valid() {
 			return fail("La vérification a été interrompue.")
 		}
 		var src systemSource
 		var done func()
-		if usb != nil {
+		if r.UsbFile != nil {
 			src, err = usbSystemSource(r.UsbFile, usb)
 		} else {
 			src, done, err = onlineSystemSource(op)
@@ -229,8 +247,10 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			return fail("Impossible d’accéder aux mises à jour.")
 		}
 		var m installmedia.Manifest
-		if prepare {
-			m, err = p.prepareFromSource(op, src, valid, done)
+		if write {
+			m, err = p.writeSystemKey(op, usb, r.UsbDevice, src, valid, done)
+		} else if prepare {
+			m, err = p.prepareFromSource(op, src, valid, done, r.SystemUpdateVersion)
 		} else {
 			m, err = p.checkSource(op, src)
 		}
@@ -238,21 +258,35 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			return fail("La vérification a été interrompue.")
 		}
 		switch {
+		case errors.Is(err, errSystemCurrent) && !prepare && !write && usb == nil:
+			if s.schedule != nil && s.schedule("", false) != nil {
+				return fail("Impossible d’enregistrer le résultat de la recherche.")
+			}
+			return reply
+		case errors.Is(err, errSystemChanged):
+			return fail("La version disponible a changé. Relancez la recherche.")
 		case errors.Is(err, errSystemCurrent):
 			return fail("Cette version est déjà installée.")
 		case errors.Is(err, errSystemOlder):
 			return fail("Cette version est plus ancienne que celle de cet ordinateur.")
 		case err != nil && prepare:
 			return fail("Impossible de préparer la mise à jour.")
+		case err != nil && write:
+			return fail("Impossible de préparer la clé de mise à jour. Vérifiez la connexion et la place disponible sur la clé.")
 		case err != nil:
 			return fail("Impossible de vérifier cette mise à jour.")
+		}
+		if !write && (prepare || usb == nil) && s.schedule != nil {
+			if err := s.schedule(m.Version, prepare); err != nil {
+				return fail("Impossible d’enregistrer la mise à jour.")
+			}
 		}
 		reply.SystemUpdateVersion = m.Version
 		return reply
 	}
 }
 
-func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSource, valid func() bool, closeTransport func()) (installmedia.Manifest, error) {
+func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSource, valid func() bool, closeTransport func(), expected string) (installmedia.Manifest, error) {
 	var empty installmedia.Manifest
 	active, err := runningSystemSlot()
 	if err != nil {
@@ -266,17 +300,12 @@ func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSou
 	if err = clearSystemInbox(ctx); err != nil {
 		return empty, err
 	}
-	// No other operation owns this private directory. Discard a partial
-	// transfer left by an interrupted agent before reserving space again.
-	work := filepath.Join(systemUpdateParent, "downloading")
-	if err = os.RemoveAll(work); err != nil {
-		return empty, err
-	}
-	if err = os.Mkdir(work, 0700); err != nil {
+	work, err := systemDownloadDir()
+	if err != nil {
 		return empty, err
 	}
 	defer os.RemoveAll(work)
-	stage, err := p.stageSystem(ctx, work, installedSystemRepo, active, src)
+	stage, err := p.stage(ctx, work, src.guarded(valid), stageTarget{installed: installedSystemRepo, active: active, expected: expected})
 	if err != nil {
 		return empty, err
 	}
@@ -305,6 +334,16 @@ func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSou
 	return stage.manifest, nil
 }
 
+// No other operation owns this private directory. Discard a partial
+// transfer left by an interrupted agent before reserving space again.
+func systemDownloadDir() (string, error) {
+	work := filepath.Join(systemUpdateParent, "downloading")
+	if err := os.RemoveAll(work); err != nil {
+		return "", err
+	}
+	return work, os.MkdirAll(work, 0700)
+}
+
 func clearSystemInbox(ctx context.Context) error {
 	if _, err := os.Lstat(systemUpdateInbox); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -318,4 +357,13 @@ func clearSystemInbox(ctx context.Context) error {
 		}
 	}
 	return os.RemoveAll(systemUpdateInbox)
+}
+
+func (src systemSource) guarded(valid func() bool) systemSource {
+	return func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
+		if !valid() {
+			return nil, context.Canceled
+		}
+		return src(ctx, name, limit)
+	}
 }

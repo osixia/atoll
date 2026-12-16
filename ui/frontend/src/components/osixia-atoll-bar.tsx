@@ -220,7 +220,7 @@ function waitingItems(state: State) {
   const cable = !!state.ethernet?.some(e => e.connected);
   const signIn = state.portal?.detected && (cable || state.networks?.some(n => n.active)) || state.barIndicators?.network === 'action-required';
   const updates = state.isletUpdates;
-  const reminder = !!updates?.reminder && updates.updates.length > 0;
+  const reminder = !!updates?.reminder && (updates.updates.length > 0 || (!!state.systemUpdate?.version && !state.systemUpdate.ready));
   return [...(state.barIndicators ? labels(state.barIndicators) : []), signIn && signInLabel(cable ? 'cable' : 'wifi'), reminder && reminderLabel].filter(item => !!item);
 }
 

@@ -25,8 +25,6 @@ import { MiniClipboard } from './components/mini-clipboard';
 import { MiniControl } from './components/mini-control';
 import { LockScreen } from './components/lock-screen';
 import { KeyboardWaitingCorner, waitingKeyboards } from './components/keyboard-waiting';
-import { RefreshButton } from './components/refresh-button';
-import { UpdatesFromKey } from './components/updates-from-key';
 import { ShutdownOverlay } from './components/shutdown-screen';
 import { Toaster } from './components/ui/sonner';
 import { toast } from 'sonner';
@@ -34,7 +32,7 @@ import { ShutdownDialog, ShutdownView, ShutdownWindow } from './components/shutd
 import { HomePage } from './components/pages/home';
 import { AdvancedPage } from './components/pages/advanced';
 import { KeyRequiredPrompt } from './components/pages/protection';
-import { UpdatesPage } from './components/pages/updates';
+import { UpdatesPage, UpdateSearch } from './components/pages/updates';
 import { AdministrationPage } from './components/pages/administration';
 import { SettingsPage } from './components/pages/settings';
 import { SoundPage } from './components/pages/sound';
@@ -521,11 +519,7 @@ export default function App() {
             <h1 className="osixia-atoll-page-title flex items-center gap-2 text-3xl font-semibold tracking-tight">
               {pageTitle(panel)}
             </h1>
-            {panel === 'updates' && state && <div className="ml-auto flex items-center gap-1">
-              <UpdatesFromKey state={state} busy={busy} run={run}/>
-              <RefreshButton searching={!!state.isletUpdates?.checking} label="Chercher de nouveau les mises à jour" busyLabel="Recherche des mises à jour…"
-                ariaLabel="Chercher les mises à jour" disabled={busy} large onClick={() => void run(() => api().CheckIsletUpdates())}/>
-            </div>}
+            {panel === 'updates' && state && <UpdateSearch state={state} busy={busy} run={run}/>}
             {panel === 'network' && state && <div className="ml-auto"><NetworkDiagnostic state={state} busy={busy} run={run}/></div>}
           </div>
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

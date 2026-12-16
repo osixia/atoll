@@ -198,11 +198,16 @@ type Write struct {
 	busID, dir   string
 	partition    string
 	newDir, done bool
+	buffer       []byte
 }
 
 // NewWrite begins a writing on the key busID, in a new folder dir, or at its
 // root when dir is empty.
 func (m *Manager) NewWrite(busID, dir string) (*Write, error) {
+	update := UpdateFolder(dir)
+	m.mu.Lock()
+	cid := m.cid
+	m.mu.Unlock()
 	send := func(part *usbvmv1.WriteFile) (*usbvmv1.FileWritten, error) {
 		var written usbvmv1.FileWritten
 		err := m.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_WriteFile{WriteFile: part}}, &written)
@@ -211,6 +216,9 @@ func (m *Manager) NewWrite(busID, dir string) (*Write, error) {
 	held := func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		if update {
+			return m.cid != cid || !m.canWriteUpdate(busID)
+		}
 		return m.held(busID)
 	}
 	return NewWrite(send, held, busID, dir)
@@ -219,7 +227,7 @@ func (m *Manager) NewWrite(busID, dir string) (*Write, error) {
 // NewWrite begins a writing whose parts send writes on the key busID; held
 // tells whether an environment holds it meanwhile.
 func NewWrite(send func(*usbvmv1.WriteFile) (*usbvmv1.FileWritten, error), held func() bool, busID, dir string) (*Write, error) {
-	if !ValidBusID(busID) || !ValidWriteDir(dir) {
+	if !ValidBusID(busID) || (!ValidWriteDir(dir) && !UpdateFolder(dir)) {
 		return nil, errors.New("Ce fichier ne peut pas être écrit.")
 	}
 	return &Write{send: send, held: held, busID: busID, dir: dir, newDir: dir != ""}, nil
@@ -238,14 +246,21 @@ func (w *Write) Write(name string, data []byte) (string, error) {
 
 // WriteReader streams a bounded file. The final part alone publishes it.
 func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, error) {
-	if !ValidWriteName(name) || size <= 0 || size > MaxWritten {
+	update := UpdateFolder(w.dir)
+	if w.done || size <= 0 || size > MaxWritten || (!update && !ValidWriteName(name)) || (update && uint64(size) > UpdateLimit(w.dir, name)) {
 		return "", errors.New("Ce fichier ne peut pas être écrit.")
 	}
 	if w.held() {
 		return "", errHeld
 	}
 	var path string
-	buffer := make([]byte, MaxWrite)
+	buffer := w.buffer
+	if buffer == nil {
+		buffer = make([]byte, MaxWrite)
+		if update {
+			w.buffer = buffer
+		}
+	}
 	for offset := int64(0); offset < size; {
 		n := int(min(int64(MaxWrite), size-offset))
 		if _, err := io.ReadFull(source, buffer[:n]); err != nil {
@@ -265,9 +280,18 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 		part := &usbvmv1.WriteFile{BusId: w.busID, Name: name, Data: buffer[:n], Offset: uint64(offset), Last: end == size}
 		offset = end
 		part.Dir, part.NewDir = w.dir, w.newDir
+		if update && w.held() {
+			return "", errHeld
+		}
 		written, err := w.send(part)
 		if err != nil {
 			return "", err
+		}
+		if update && w.held() {
+			return "", errHeld
+		}
+		if written == nil {
+			return "", errors.New("La clé n’a pas répondu.")
 		}
 		if written.Error != "" || checkFile(w.busID, written.Path) != nil {
 			log.Printf("usbvm: write %s: %.200q", name, written.Error)
@@ -275,7 +299,13 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 		}
 		// The names the VM chose, kept for the next parts and files.
 		partition, rest, _ := strings.Cut(written.Path, "/")
-		if w.dir != "" {
+		if update {
+			if partition == "." || partition == ".." || rest != w.dir+"/"+name || (!w.newDir && w.partition != partition+"/"+w.dir) {
+				return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
+			}
+			w.partition = partition + "/" + w.dir
+			w.done = part.Last && name == UpdateManifest
+		} else if w.dir != "" {
 			folder, file, ok := strings.Cut(rest, "/")
 			if !ok || (!w.newDir && folder != w.dir) {
 				return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
@@ -288,4 +318,26 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 		path = written.Path
 	}
 	return path, nil
+}
+
+// CanWriteUpdate is a preflight check, not an identity: the VM must keep
+// the same partition mounted and check its disk sequence through publication.
+func (m *Manager) CanWriteUpdate(bus string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.canWriteUpdate(bus)
+}
+
+func (m *Manager) canWriteUpdate(bus string) bool {
+	if !m.connected || m.cid == 0 || !ValidBusID(bus) || m.lent(bus) || m.held(bus) {
+		return false
+	}
+	for _, d := range m.devices {
+		if d.BusId == bus {
+			return d.DeviceClass == 0x08 || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool {
+				return i.GetClass() == 0x08
+			})
+		}
+	}
+	return false
 }

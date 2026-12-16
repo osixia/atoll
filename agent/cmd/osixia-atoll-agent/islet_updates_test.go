@@ -479,3 +479,28 @@ func TestIsletUpdatesSearched(t *testing.T) {
 		t.Fatalf("after a search that ended well: %v", r)
 	}
 }
+
+func TestSystemOfferAndSearch(t *testing.T) {
+	u := isletUpdates{systemRequired: true, state: isletupdate.OpenState(filepath.Join(t.TempDir(), "state"))}
+	if u.searchEnded(true) {
+		t.Fatal("unchecked system search")
+	}
+	if err := u.scheduleSystem("2026.12.2", false); err != nil {
+		t.Fatal(err)
+	}
+	if !u.searchEnded(true) || u.searchEnded(true) {
+		t.Fatal("search result must be consumed once")
+	}
+	if got := u.state.Current(u.clock(), policy.Computer{}); got.SystemOffer != "2026.12.2" {
+		t.Fatal(got)
+	}
+	if err := u.scheduleSystem("2026.12.2", true); err != nil {
+		t.Fatal(err)
+	}
+	if u.searchEnded(true) {
+		t.Fatal("preparation counted as a search")
+	}
+	if got := u.state.Current(u.clock(), policy.Computer{}); got.SystemOffer != "" || u.systemPrepared != "2026.12.2" {
+		t.Fatal(got)
+	}
+}

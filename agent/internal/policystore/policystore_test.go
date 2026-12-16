@@ -285,3 +285,29 @@ func TestComputerLimitsResistLocalReplacement(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemKeyPolicy(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil || !s.Computer().SystemKeyAllowed() {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{`{"prepareUpdateKey":{"value":false,"imposed":true}}`, `{"imposed":true,"prepareUpdateKey":{"value":false}}`} {
+		c, err := policy.ParseComputer([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.SetComputer(c); err != nil {
+			t.Fatal(err)
+		}
+		s, err = Open(dir)
+		if err != nil || s.Computer().SystemKeyAllowed() {
+			t.Fatal(err)
+		}
+		for _, bad := range []policy.Computer{{}, {PrepareUpdateKey: &policy.Setting[bool]{Value: true}}, {PrepareUpdateKey: &policy.Setting[bool]{Value: false}}} {
+			if _, err := s.SetComputerLocally(bad); err == nil {
+				t.Fatal("local policy bypass")
+			}
+		}
+	}
+}

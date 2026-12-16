@@ -203,6 +203,11 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
       description="Maximum par fichier pour les mises à jour des îlots. Le changement s’applique au prochain fichier."/>
     <LimitRow state={state} busy={busy} run={run} name="updateNoticeMinutes" title="Prévenir avant le téléchargement"
       description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
+    {state.systemUpdate && <SettingsRow whole title="Autoriser la préparation de clés de mise à jour" htmlFor="prepare-update-key"
+      description={`Pour mettre à jour d’autres ordinateurs sans Internet.${state.systemUpdate.prepareImposed ? ` Réglage fixé ${setBy(state)}.` : ''}`}>
+      <Switch id="prepare-update-key" checked={state.systemUpdate.prepareAllowed} disabled={busy || state.systemUpdate.prepareImposed}
+        onCheckedChange={on => void run(() => api().SetPrepareUpdateKey(on))}/>
+    </SettingsRow>}
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
     {row('maxAge', 'Au plus tard', 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
   </SettingsSection>;

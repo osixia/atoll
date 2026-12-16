@@ -40,7 +40,13 @@ func partial(name string) string { return "." + name + ".part" }
 func (s *Store) Write(r *usbvmv1.WriteFile) *usbvmv1.FileWritten {
 	var p string
 	var err error
-	s.Exclusive(func() { p, err = s.write(r) })
+	s.Exclusive(func() {
+		if usbvm.UpdateFolder(r.Dir) {
+			p, err = s.writeUpdate(r)
+		} else {
+			p, err = s.write(r)
+		}
+	})
 	if err != nil {
 		log.Printf("files: write %s/%s: %v", r.Dir, r.Name, err)
 		return &usbvmv1.FileWritten{Error: err.Error()}
@@ -50,7 +56,7 @@ func (s *Store) Write(r *usbvmv1.WriteFile) *usbvmv1.FileWritten {
 
 func (s *Store) write(r *usbvmv1.WriteFile) (string, error) {
 	if !usbvm.ValidBusID(r.BusId) || !usbvm.ValidWriteName(r.Name) || !usbvm.ValidWriteDir(r.Dir) || r.NewDir && r.Dir == "" ||
-		r.NewDir && r.Offset != 0 || len(r.Data) > usbvm.MaxWrite || r.Offset+uint64(len(r.Data)) > usbvm.MaxWritten || len(r.Data) == 0 && !r.Last {
+		r.NewDir && r.Offset != 0 || len(r.Data) > usbvm.MaxWrite || r.Offset > usbvm.MaxWritten-uint64(len(r.Data)) || len(r.Data) == 0 && !r.Last {
 		return "", errors.New("invalid request")
 	}
 	s.wake()
@@ -58,6 +64,9 @@ func (s *Store) write(r *usbvmv1.WriteFile) (string, error) {
 	for _, p := range s.Partitions() {
 		if p.BusID != r.BusId {
 			continue
+		}
+		if s.busy(p) {
+			return "", errUpdate
 		}
 		written, err := s.writeOn(p, r)
 		if err == nil {
@@ -78,6 +87,15 @@ func (s *Store) write(r *usbvmv1.WriteFile) (string, error) {
 // writeOn writes the part r on p and gives the path written, folder first.
 // The partition is unmounted before the answer, its data written to the key.
 func (s *Store) writeOn(p Partition, r *usbvmv1.WriteFile) (string, error) {
+	dir, err := s.mountWritable(p)
+	if err != nil {
+		return "", err
+	}
+	written, err := writeIn(dir, r)
+	return written, errors.Join(err, unmountWritable(dir))
+}
+
+func (s *Store) mountWritable(p Partition) (string, error) {
 	dir := filepath.Join(s.Mounts, p.Name)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
@@ -96,15 +114,15 @@ func (s *Store) writeOn(p Partition, r *usbvmv1.WriteFile) (string, error) {
 	if !mounted {
 		return "", errors.Join(errs...)
 	}
-	written, err := writeIn(dir, r)
-	// Unmounted at once, its data written; detached if busy.
-	if uerr := syscall.Unmount(dir, 0); uerr != nil {
+	return dir, nil
+}
+
+func unmountWritable(dir string) error {
+	if err := syscall.Unmount(dir, 0); err != nil {
 		_ = syscall.Unmount(dir, syscall.MNT_DETACH)
-		if err == nil {
-			err = uerr
-		}
+		return err
 	}
-	return written, err
+	return nil
 }
 
 // free gives name, or the first of name-2 to name-9, before ext, that exists

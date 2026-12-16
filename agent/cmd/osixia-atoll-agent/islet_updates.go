@@ -30,7 +30,11 @@ const (
 )
 
 type isletUpdates struct {
-	state *isletupdate.State
+	state          *isletupdate.State
+	preparedMu     sync.Mutex
+	systemPrepared string
+	systemRequired bool
+	systemChecked  bool
 	// session is the account of the session, whose files only are read.
 	session int
 	now     func() time.Time
@@ -104,6 +108,9 @@ func (s *islets) nextSearchUnix() int64 {
 // planOf is the plan p for the interface, with when to search next.
 func (s *islets) planOf(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 	out := planResponse(p)
+	s.updates.preparedMu.Lock()
+	out.SystemPrepared = s.updates.systemPrepared
+	s.updates.preparedMu.Unlock()
 	out.NextSearchUnix = s.nextSearchUnix()
 	return out
 }
@@ -113,7 +120,7 @@ func planResponse(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 		isletupdate.None: agentv1.IsletUpdatePlan_DECISION_NONE, isletupdate.Download: agentv1.IsletUpdatePlan_DECISION_DOWNLOAD,
 		isletupdate.Ask: agentv1.IsletUpdatePlan_DECISION_ASK, isletupdate.Deferred: agentv1.IsletUpdatePlan_DECISION_DEFERRED,
 	}[p.Decision]
-	out := &agentv1.IsletUpdatePlan{Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
+	out := &agentv1.IsletUpdatePlan{SystemOffer: p.SystemOffer, Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
 		DownloadDeferral: uint32(p.Rules.DownloadDeferral), InstallDeferral: uint32(p.Rules.InstallDeferral), MaxAge: uint32(p.Rules.MaxAge), CheckHours: uint32(p.Rules.CheckHours)}
 	if !p.DeferredUntil.IsZero() {
 		out.DeferredUntilUnix = p.DeferredUntil.Unix()
@@ -395,4 +402,35 @@ func (s *islets) commitIsletUpdate(id, version string) error {
 	}
 	go s.releaseImages(left...)
 	return nil
+}
+
+// The shared schedule accepts a system offer only after verification by
+// this agent. A catalogue result cannot stand in for the system search.
+func (u *isletUpdates) scheduleSystem(version string, prepared bool) error {
+	u.preparedMu.Lock()
+	defer u.preparedMu.Unlock()
+	if prepared {
+		u.systemPrepared = version
+		if current := u.state.Current(u.clock(), policy.Computer{}).SystemOffer; current != version {
+			return nil
+		}
+	}
+	if version == u.systemPrepared {
+		version = ""
+	}
+	if err := u.state.SetSystem(u.clock(), version); err != nil {
+		return err
+	}
+	if !prepared {
+		u.systemChecked = true
+	}
+	return nil
+}
+
+func (u *isletUpdates) searchEnded(isletsOK bool) bool {
+	u.preparedMu.Lock()
+	defer u.preparedMu.Unlock()
+	ok := isletsOK && (!u.systemRequired || u.systemChecked)
+	u.systemChecked = false
+	return ok
 }

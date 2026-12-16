@@ -67,8 +67,12 @@ type Store struct {
 	// Only the USB VM supplies a reader for files inside an ISO.
 	OpenISO func(io.ReaderAt) (ISOMembers, error)
 
-	mu   sync.Mutex
-	kept struct {
+	// UpdateWrites is enabled only in the USB VM.
+	UpdateWrites bool
+	update       *updateWrite
+	transferred  map[string]int
+	mu           sync.Mutex
+	kept         struct {
 		busID, partition, path string
 		root                   *os.Root
 		iso                    ISOMembers
@@ -154,7 +158,8 @@ func (s *Store) mount(p Partition) (string, func(), error) {
 	return "", nil, errors.Join(errs...)
 }
 
-// Exclusive runs f alone, with no file kept open: to write on a key. f runs
+// Exclusive runs f alone, with no read kept open. A pending update owns
+// its mount until it is published, fails or times out. f runs
 // where the mounts are made.
 func (s *Store) Exclusive(f func()) {
 	s.run(func() {
@@ -182,6 +187,9 @@ func (s *Store) list(r *usbvmv1.ListFiles) *usbvmv1.FileList {
 	// A device is unreadable while none of its partitions mounts.
 	devices, readable := map[string]bool{}, map[string]bool{}
 	for _, p := range s.Partitions() {
+		if s.busy(p) {
+			continue
+		}
 		devices[p.BusID] = true
 		dir, unmount, err := s.mount(p)
 		if err != nil {
@@ -244,6 +252,11 @@ func (s *Store) Read(r *usbvmv1.ReadFile) *usbvmv1.FileContent {
 	s.run(func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		partition, _, _ := strings.Cut(r.Path, "/")
+		if s.busy(Partition{r.BusId, partition}) {
+			err = errUpdate
+			return
+		}
 		if r.IsoMember != "" && (s.OpenISO == nil || r.Length == 0 || !strings.EqualFold(path.Ext(r.Path), ".iso") || !usbvm.ValidUpdateMember(r.IsoMember)) {
 			err = errors.New("invalid ISO request")
 			return

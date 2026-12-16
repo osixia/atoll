@@ -134,7 +134,7 @@ func loadPerson(path string) (policy.Policy, error) {
 }
 
 // computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "portalMinutes", "backupHours", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "usbFallbackOff", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules"}
+var computerKeys = []string{"imposed", "prepareUpdateKey", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "portalMinutes", "backupHours", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "usbFallbackOff", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules"}
 
 // loadComputer reads the configuration of the computer strictly; a file of
 // the policy of the computer there was before, under the same name, keeps
@@ -285,6 +285,10 @@ func (s *Store) setComputer(p policy.Computer, local bool) (bool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if local && policy.Imposed(s.computer.PrepareUpdateKey, s.computer.Imposed) &&
+		(!policy.Imposed(p.PrepareUpdateKey, p.Imposed) || !reflect.DeepEqual(s.computer.PrepareUpdateKey, p.PrepareUpdateKey)) {
+		return false, errors.New("La préparation des clés de mise à jour est fixée par l’administrateur.")
+	}
 	if local && !p.KeepsImposedLimits(s.computer) {
 		return false, errors.New("Ce réglage est fixé par l’administrateur.")
 	}

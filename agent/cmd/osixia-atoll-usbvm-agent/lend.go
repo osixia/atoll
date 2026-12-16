@@ -56,6 +56,11 @@ func lendDevice(stream *os.File, busID string) error {
 	if !usbvm.ValidBusID(busID) {
 		return fail(errors.New("bus identifier"))
 	}
+	releaseUpdate, err := store.Transfer(busID)
+	if err != nil {
+		return fail(err)
+	}
+	defer releaseUpdate()
 	lent.Lock()
 	if lent.by[busID] {
 		lent.Unlock()

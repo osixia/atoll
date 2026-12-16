@@ -60,7 +60,6 @@ func (c *changes) now() (uint64, <-chan struct{}) {
 var readOnly = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_SNAPSHOT: true, agentv1.Action_ACTION_POLICY: true, agentv1.Action_ACTION_DIAGNOSTICS: true,
 	agentv1.Action_ACTION_USB_READ: true, agentv1.Action_ACTION_USB_FILES: true, agentv1.Action_ACTION_USB_LOGO: true,
-	agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE:   true,
 	agentv1.Action_ACTION_INSPECT_CLIPBOARD_URL: true,
 	// Asking where the copy of an image is; the copy tells its own changes.
 	agentv1.Action_ACTION_KEEP_ISLET_IMAGE: true,

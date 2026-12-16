@@ -13,7 +13,7 @@ const wanted: Record<USBFileKind, string> = {
   wallpaper: 'une photo PNG ou JPEG',
   certificate: 'le certificat du serveur (.pem, .crt ou .cer)',
   policy: 'des réglages enregistrés par un autre ordinateur (osixia-atoll.policy)',
-  updates: 'un catalogue d’îlots (catalog.json)',
+  updates: 'des mises à jour',
 };
 
 // The keys are searched again while the chooser is open: a key plugged in
@@ -29,7 +29,9 @@ function size(bytes: number) {
 // Chooses a file on a USB key. The files come from the keys through the USB
 // system VM and the agent, never through the file chooser of the webview,
 // which would only show those of this computer (ARCHITECTURE.md 11.6.1).
-export function USBFileChooser({kind, value, onChange, state, busy, run}: {
+export function USBFileChooser({kind, value, onChange, state, busy, run, paused = false, onBorrow}: {
+  paused?: boolean;
+  onBorrow?(id: string): void;
   kind: USBFileKind; value: USBFile | null; onChange(file: USBFile | null): void;
   state: State; busy: boolean; run(action: () => Promise<void>): Promise<void>;
 }) {
@@ -40,6 +42,7 @@ export function USBFileChooser({kind, value, onChange, state, busy, run}: {
   const [unreadable, setUnreadable] = useState<string[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
+    if (paused) return;
     let stopped = false;
     let timer = 0;
     const search = async () => {
@@ -58,7 +61,7 @@ export function USBFileChooser({kind, value, onChange, state, busy, run}: {
     };
     void search();
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [kind]);
+  }, [kind, paused]);
   // A key taken out takes its file with it.
   useEffect(() => {
     if (files && value && !files.some(f => same(value, f))) onChange(null);
@@ -85,7 +88,7 @@ export function USBFileChooser({kind, value, onChange, state, busy, run}: {
     {held.length > 0 && <div className="grid gap-2">
       <p className="text-sm text-muted-foreground">{held.length > 1 ? 'Ces clés servent à un îlot : utilisez-en une ici pour y chercher un fichier.' : 'Cette clé sert à un îlot : utilisez-la ici pour y chercher un fichier.'}</p>
       <ItemGroup className="gap-2">{held.map(d => <DeviceItem key={d.id} device={d} colors={state.environmentColors} islets={state.environments}>
-        <ItemActions><UseHereButton device={d} islets={state.environments} busy={busy} run={run} onUsed={borrowed.keep}/></ItemActions>
+        <ItemActions><UseHereButton device={d} islets={state.environments} busy={busy} run={run} onUsed={onBorrow ?? borrowed.keep}/></ItemActions>
       </DeviceItem>)}</ItemGroup>
     </div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

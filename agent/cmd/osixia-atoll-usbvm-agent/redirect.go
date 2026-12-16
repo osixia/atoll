@@ -152,6 +152,11 @@ func redirectDevice(stream *os.File, busID string) error {
 	if !usbvm.ValidBusID(busID) {
 		return errors.New("bus identifier")
 	}
+	releaseUpdate, err := store.Transfer(busID)
+	if err != nil {
+		return err
+	}
+	defer releaseUpdate()
 	// Lent to the computer, the device serves no environment meanwhile.
 	if isLent(busID) {
 		return errors.New("lent to the computer")

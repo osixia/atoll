@@ -33,6 +33,7 @@ type systemStage struct {
 	manifest      installmedia.Manifest
 	slot          string
 	composeDigest string
+	keyObjects    []systemObject
 }
 
 // fetchTo writes a new file, never following an external name. The caller
@@ -122,8 +123,18 @@ func verifySystemCommit(ctx context.Context, repo string, m installmedia.Manifes
 // repository. No deployment, boot slot or EFI entry is changed here.
 // parent is private to the agent. installed is the current bare repository.
 func (p systemUpdatePolicy) stageSystem(ctx context.Context, parent, installed, active string, src systemSource) (*systemStage, error) {
-	slot := map[string]string{"a": "b", "b": "a"}[active]
-	if slot == "" {
+	return p.stage(ctx, parent, src, stageTarget{installed: installed, active: active})
+}
+
+type stageTarget struct {
+	installed, active, expected string
+	forKey                      bool
+}
+
+func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src systemSource, target stageTarget) (*systemStage, error) {
+	installed := target.installed
+	slot := map[string]string{"a": "b", "b": "a"}[target.active]
+	if !target.forKey && (slot == "" || installed == "") {
 		return nil, errors.New("unknown running system slot")
 	}
 	dir, err := os.MkdirTemp(parent, "system-")
@@ -150,9 +161,12 @@ func (p systemUpdatePolicy) stageSystem(ctx context.Context, parent, installed, 
 	if err != nil {
 		return nil, err
 	}
-	m, err := p.verifyManifest(ctx, bytes.NewReader(doc), bytes.NewReader(sig))
+	m, err := p.verifyCandidate(ctx, bytes.NewReader(doc), bytes.NewReader(sig), target.forKey)
 	if err != nil {
 		return nil, err
+	}
+	if target.expected != "" && target.expected != m.Version {
+		return nil, errSystemChanged
 	}
 	repo := filepath.Join(dir, installmedia.RepoDir)
 	if err := exec.CommandContext(ctx, "ostree", "init", "--repo="+repo, "--mode=archive").Run(); err != nil {
@@ -179,15 +193,17 @@ func (p systemUpdatePolicy) stageSystem(ctx context.Context, parent, installed, 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		info, err := os.Lstat(filepath.Join(installed, obj.installedName()))
-		if err == nil {
-			if !info.Mode().IsRegular() && !(obj.ext == "filez" && info.Mode()&os.ModeSymlink != 0) {
-				return nil, errors.New("invalid installed object")
+		if !target.forKey {
+			info, err := os.Lstat(filepath.Join(installed, obj.installedName()))
+			if err == nil {
+				if !info.Mode().IsRegular() && !(obj.ext == "filez" && info.Mode()&os.ModeSymlink != 0) {
+					return nil, errors.New("invalid installed object")
+				}
+				continue
 			}
-			continue
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			if !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
 		}
 		download += obj.archived + 4096
 		unpacked += obj.unpacked + 4096
@@ -195,26 +211,29 @@ func (p systemUpdatePolicy) stageSystem(ctx context.Context, parent, installed, 
 	}
 
 	// The archive remains on disk while OSTree imports its contents.
-	var archiveFS, repoFS unix.Stat_t
-	if err := unix.Stat(dir, &archiveFS); err != nil {
-		return nil, err
+	slots := []string{slot}
+	if target.forKey {
+		slots = []string{"a", "b"}
+	} else {
+		var archiveFS, repoFS unix.Stat_t
+		if err := unix.Stat(dir, &archiveFS); err != nil {
+			return nil, err
+		}
+		if err := unix.Stat(installed, &repoFS); err != nil {
+			return nil, err
+		}
+		if archiveFS.Dev == repoFS.Dev {
+			download += unpacked
+		}
+		if err := checkTransferSpace(installed, unpacked+systemSpaceMargin); err != nil {
+			return nil, err
+		}
 	}
-	if err := unix.Stat(installed, &repoFS); err != nil {
-		return nil, err
-	}
-	if archiveFS.Dev == repoFS.Dev {
-		download += unpacked
-	}
-	if err := checkTransferSpace(dir, download+maxSystemUKI+systemSpaceMargin); err != nil {
-		return nil, err
-	}
-	if err := checkTransferSpace(installed, unpacked+systemSpaceMargin); err != nil {
-		return nil, err
-	}
+	download += int64(len(slots))*maxSystemUKI + systemSpaceMargin
 	var sinceCheck int64
 	for i, obj := range missing {
 		if i%256 == 0 || sinceCheck+obj.archived >= systemSpaceMargin {
-			if err := checkTransferSpace(dir, download+maxSystemUKI+systemSpaceMargin); err != nil {
+			if err := checkTransferSpace(dir, download); err != nil {
 				return nil, err
 			}
 			sinceCheck = 0
@@ -229,16 +248,27 @@ func (p systemUpdatePolicy) stageSystem(ctx context.Context, parent, installed, 
 		download -= obj.archived + 4096
 		sinceCheck += obj.archived
 	}
-	if err := checkTransferSpace(dir, download+maxSystemUKI+systemSpaceMargin); err != nil {
-		return nil, err
+	for _, s := range slots {
+		if err := checkTransferSpace(dir, download); err != nil {
+			return nil, err
+		}
+		u := m.UKIs[s]
+		if err := src.fetchTo(ctx, dir, installmedia.UKIDir+"/"+u.Name, maxSystemUKI, u.SHA256); err != nil {
+			return nil, err
+		}
+		download -= maxSystemUKI
 	}
-	u := m.UKIs[slot]
-	if err := src.fetchTo(ctx, dir, installmedia.UKIDir+"/"+u.Name, maxSystemUKI, u.SHA256); err != nil {
-		return nil, err
-	}
-	if err := checkTransferSpace(installed, unpacked+systemSpaceMargin); err != nil {
+	stage := &systemStage{dir: dir, manifest: m, slot: slot, composeDigest: digest}
+	if target.forKey {
+		// In particular, check the decompressed content of every filez
+		// against its OSTree checksum before writing anything to the key.
+		if err := exec.CommandContext(ctx, "ostree", "fsck", "--quiet", "--repo="+repo).Run(); err != nil {
+			return nil, err
+		}
+		stage.keyObjects = objects
+	} else if err := checkTransferSpace(installed, unpacked+systemSpaceMargin); err != nil {
 		return nil, err
 	}
 	keep = true
-	return &systemStage{dir: dir, manifest: m, slot: slot, composeDigest: digest}, nil
+	return stage, nil
 }

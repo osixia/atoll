@@ -851,7 +851,7 @@ func main() {
 	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	var updates systemOperations
-	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low })
+	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, func() bool { return policies.Computer().SystemKeyAllowed() })
 	call = withHostNetwork(call, vms.Network, hostNetwork)
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
 	// during an Osixia Atoll session (ARCHITECTURE.md 10.4); started once
@@ -882,6 +882,11 @@ func main() {
 		},
 	}
 	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
+	islet.updates.systemRequired = iso
+	if iso {
+		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys)
+	}
+	updates.schedule = islet.updates.scheduleSystem
 	required := &requiredRetries{changed: stateChanges.bump}
 	followNetwork := func(m *netvm.Manager) {
 		m.InternetRestored = islet.updates.internetRestored

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -53,6 +54,7 @@ type stateFile struct {
 	// (« Télécharger maintenant »), until it is gone.
 	DownloadNow       bool            `json:"downloadNow,omitempty"`
 	PackagesFirstUnix int64           `json:"packagesFirstUnix,omitempty"`
+	System            *Seen           `json:"system,omitempty"`
 	Seen              map[string]Seen `json:"seen,omitempty"`
 	// Disks are the prints of the disks read and found as their manifest
 	// said (Disk), the most recent last.
@@ -119,6 +121,7 @@ const (
 
 // Plan is the decision for the offers, and what the page shows.
 type Plan struct {
+	SystemOffer   string
 	Decision      Decision
 	DeferredUntil time.Time
 	Overdue       bool
@@ -166,6 +169,9 @@ func OpenState(path string) *State {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if d.Decode(&read) != nil || d.Decode(new(any)) != io.EOF || read.Version != stateVersion || len(read.Seen) > 256 {
+		return s
+	}
+	if read.System != nil && (!installmedia.ValidVersion(read.System.Version) || read.System.FirstUnix <= 0) {
 		return s
 	}
 	for env, seen := range read.Seen {
@@ -353,7 +359,7 @@ func (s *State) Plan(now time.Time, c policy.Computer, offers []Offer) (Plan, er
 	}
 	if changed {
 		before, report, asked := s.f.Seen, s.f.DownloadAfter, s.f.DownloadNow
-		if len(seen) == 0 || len(before) == 0 {
+		if s.f.System == nil && (len(seen) == 0 || len(before) == 0) {
 			s.f.DownloadAfter, s.f.DownloadNow = 0, false
 		}
 		s.f.Seen = seen
@@ -369,10 +375,27 @@ func (s *State) plan(now time.Time, c policy.Computer, seen map[string]Seen) Pla
 	rules := c.Updates()
 	plan := Plan{Rules: rules}
 	var oldest time.Time
+	var systemFirst time.Time
+	if offer := s.f.System; offer != nil {
+		plan.SystemOffer = offer.Version
+		systemFirst = time.Unix(offer.FirstUnix, 0)
+	}
 	for _, v := range seen {
 		first := time.Unix(v.FirstUnix, 0)
 		if oldest.IsZero() || first.Before(oldest) {
 			oldest = first
+		}
+	}
+	var noticeEnds time.Time
+	if !oldest.IsZero() {
+		noticeEnds = oldest.Add(time.Duration(c.DownloadNoticeMinutes()) * time.Minute)
+	}
+	if !systemFirst.IsZero() {
+		if oldest.IsZero() || systemFirst.Before(oldest) {
+			oldest = systemFirst
+		}
+		if noticeEnds.IsZero() || systemFirst.Add(time.Hour).Before(noticeEnds) {
+			noticeEnds = systemFirst.Add(time.Hour)
 		}
 	}
 	if oldest.IsZero() {
@@ -384,8 +407,7 @@ func (s *State) plan(now time.Time, c policy.Computer, seen map[string]Seen) Pla
 	if plan.Overdue || rules.DownloadDeferral == 0 || s.f.DownloadNow {
 		return plan
 	}
-	notice := time.Duration(c.DownloadNoticeMinutes()) * time.Minute
-	noticeEnds := minTime(oldest.Add(notice), deadline)
+	noticeEnds = minTime(noticeEnds, deadline)
 	if s.f.DownloadAfter != 0 {
 		// Lowering an administrative limit can shorten an existing report.
 		until := minTime(time.Unix(s.f.DownloadAfter, 0), minTime(deadline, noticeEnds.Add(time.Duration(rules.DownloadDeferral)*day)))
@@ -699,6 +721,36 @@ func (s *State) Switched(id string) error {
 	s.f.Pending[id] = p
 	if err := s.save(); err != nil {
 		s.f.Pending[id] = old
+		return err
+	}
+	return nil
+}
+
+// SetSystem records only a verified offer. Islet catalogue refreshes cannot
+// discard it or reset the common deferral. Empty clears the system alone.
+func (s *State) SetSystem(now time.Time, version string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	if version != "" && (!installmedia.ValidVersion(version) || now.Unix() <= 0) {
+		return ErrState
+	}
+	old := s.f
+	if old.System == nil && version == "" || old.System != nil && old.System.Version == version {
+		return nil
+	}
+	if len(old.Seen) == 0 && (old.System == nil || version == "") {
+		s.f.DownloadNow = false
+		s.f.DownloadAfter = 0
+	}
+	s.f.System = nil
+	if version != "" {
+		s.f.System = &Seen{Version: version, FirstUnix: now.Unix()}
+	}
+	if err := s.save(); err != nil {
+		s.f = old
 		return err
 	}
 	return nil

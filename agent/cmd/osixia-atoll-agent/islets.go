@@ -485,7 +485,7 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			case agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW:
 				err = u.state.DownloadNow(u.clock(), s.computerNow())
 			case agentv1.Action_ACTION_ISLET_UPDATES_SEARCHED:
-				_, err = u.state.Searched(u.clock(), r.IsletUpdatesEnded, s.computerNow(), drawSearch)
+				_, err = u.state.Searched(u.clock(), u.searchEnded(r.IsletUpdatesEnded), s.computerNow(), drawSearch)
 			}
 			if plan == nil {
 				plan = s.planOf(u.state.Current(u.clock(), s.computerNow()))

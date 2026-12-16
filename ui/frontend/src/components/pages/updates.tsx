@@ -1,4 +1,6 @@
-import { Archive, Boxes } from 'lucide-react';
+import { RefreshButton } from '@/components/refresh-button';
+import { UpdateKeys } from '@/components/updates-from-key';
+import { Archive, Boxes, Monitor, Clock, Check } from 'lucide-react';
 import { RenewIsletButton } from '@/components/renew-islet-dialog';
 import { setBy } from '@/lib/organization';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -12,32 +14,70 @@ import { size } from '@/components/add-islet-dialog';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
-const count = (what: string, n: number) => n === 1 ? `${what} · 1 mise à jour` : `${what} · ${n} mises à jour`;
+type Props = {state: State; busy: boolean; run: Run};
+
+const count = (n: number) => n === 1 ? '1 mise à jour' : `${n} mises à jour`;
+const dateTime = (ms: number) => new Date(ms).toLocaleString('fr-FR', {dateStyle: 'long', timeStyle: 'short'});
+
+export function UpdateSearch({state, busy, run}: Props) {
+  const system = state.systemUpdate;
+  const searching = !!(state.isletUpdates?.checking || system?.checking);
+  return <div className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+    <span role="status">{searching ? 'Recherche en cours…' : system?.checkedAt ? `Dernière recherche le ${dateTime(system.checkedAt)}` : ''}</span>
+    <RefreshButton searching={searching} label="Chercher les mises à jour" busyLabel="Recherche en cours…" ariaLabel="Chercher les mises à jour"
+      disabled={busy || searching || system?.downloading || system?.writing || !!state.isletUpdates?.downloading} large onClick={() => void run(() => api().CheckIsletUpdates())}/>
+  </div>;
+}
 
 export const daysLabel = (days: number) => days === 0 ? 'Jamais' : days === 1 ? '1 jour' : `${days} jours`;
 
-// What waits: the islets to update, their download and its date; the page Mises à jour shows it first, the view of the icon of the
-// bar alone (MiniUpdates).
-export function PendingUpdates({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+// The summary and the detail share one decision for all pending downloads.
+export function PendingUpdates({state, busy, run, detail = false}: Props & {detail?: boolean}) {
   const updates = state.isletUpdates;
+  const system = state.systemUpdate;
   const plan = updates?.plan;
   const available = updates?.updates ?? [];
   const used = updates?.used ?? [];
-  const hasError = updates?.error;
-  const hasPending = available.length > 0;
-  const checked = updates?.checked;
+  const offered = !!system?.version && !system.ready;
+  const total = available.length + Number(offered);
+  const bytes = available.reduce((sum, u) => sum + u.size, 0);
+  const volume = bytes > 0 ? ` · ${size(bytes)}` : '';
+  const checking = !!(updates?.checking || system?.checking);
+  const downloading = updates?.downloading || system?.downloading;
+  const disabled = busy || checking || !!downloading || system?.writing;
   const scheduled = plan?.deferredUntil ?? 0;
-  // An islet by its name, as everywhere else.
-  const nameOf = (id: string) => available.find(u => u.id === id)?.name || state.environments.find(e => e.id === id)?.name || 'Îlot';
-  const date = new Date(scheduled).toLocaleString('fr-FR', {dateStyle: 'long', timeStyle: 'short'});
+  const nameOf = (id: string) => available.find(u => u.id === id)?.name || used.find(u => u.id === id)?.name || state.environments.find(e => e.id === id)?.name || 'Îlot';
+  const names = available.map(u => nameOf(u.id));
+  // A failed search can coexist with an older offer. Retrying that search
+  // must not override a deferral or the person's pending choice.
+  const retryDownload = !!system?.error && offered && plan?.decision === 'download';
+  const choice = total > 0 && !downloading && (plan?.decision === 'ask' || plan?.decision === 'deferred');
+  const buttons = choice && <div className="flex flex-wrap gap-2">
+    {plan.deferrable && <Button variant="ghost" disabled={disabled} onClick={() => void run(() => api().DeferIsletUpdates())}>Plus tard</Button>}
+    <Button disabled={disabled} onClick={() => void run(() => api().DownloadUpdatesNow())}>Télécharger maintenant</Button>
+  </div>;
+  const schedule = scheduled > 0 && (updates?.reminder
+    ? <strong role="status">Le report prend fin le {dateTime(scheduled)}. Le téléchargement reprendra automatiquement.</strong>
+    : `${plan?.decision === 'deferred' ? 'Téléchargement reporté au' : 'Téléchargement prévu le'} ${dateTime(scheduled)}.`);
   return <SettingsSection>
-    {hasError && <SettingsRow description={hasError}>
-      <Button disabled={busy} onClick={() => void run(() => api().CheckIsletUpdates())}>Réessayer</Button>
+    {system?.error && <SettingsRow description={system.error}>
+      <Button disabled={disabled} onClick={() => void run(() => retryDownload ? api().DownloadUpdatesNow() : api().CheckIsletUpdates())}>Réessayer</Button>
     </SettingsRow>}
-    {!hasError && available.length === 0 && used.length === 0 && <SettingsRow icon={updates?.checking ? <Spinner/> : undefined} description={updates?.checking ? 'Recherche des nouvelles versions des îlots…' : checked ? 'Aucune mise à jour trouvée.' : 'Vérification en attente.'}/>}
-    {available.length > 0 && <SettingsRow icon={updates?.downloading ? <Spinner/> : <Boxes/>}
-      title={count('Îlots', available.length)}
-      description={`${updates?.downloading ? `Téléchargement de ${nameOf(updates.downloading)}…` : listWords(available.map(u => nameOf(u.id)))} · ${size(available.reduce((sum, u) => sum + u.size, 0))}`}/>}
+    {updates?.error && updates.error !== system?.error && <SettingsRow description={updates.error}>
+      <Button disabled={disabled} onClick={() => void run(() => api().CheckIsletUpdates())}>Réessayer</Button>
+    </SettingsRow>}
+    {!updates?.error && !system?.error && !total && !used.length && !system?.ready && !downloading && <SettingsRow icon={checking ? <Spinner/> : undefined}
+      description={checking ? 'Recherche des mises à jour…' : updates?.checked || system?.checkedAt ? 'Aucune mise à jour trouvée.' : 'Vérification en attente.'}/>}
+    {system?.ready && <SettingsRow icon={<Check/>} title="Mise à jour d’Osixia Atoll prête" description={system.version && `Version ${system.version}`}/>}
+    {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
+    {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}
+    {!detail && !!total && !downloading && <SettingsRow icon={offered ? <Monitor/> : <Boxes/>}
+      title={`${count(total)} ${total === 1 ? 'disponible' : 'disponibles'}`}
+      description={offered ? listWords(['Osixia Atoll', ...names]) : listWords(names) + volume}>{buttons}</SettingsRow>}
+    {system?.downloading && <SettingsRow role="status" icon={<Spinner/>} title="Préparation de la mise à jour d’Osixia Atoll…"
+      description={system.usb ? 'Laissez la clé branchée.' : 'Téléchargement et vérification en cours.'}/>}
+    {updates?.downloading && <SettingsRow role="status" icon={<Spinner/>} title={`Téléchargement de ${nameOf(updates.downloading)}…`}/>}
+    {choice && (detail || schedule) && <SettingsRow icon={schedule ? <Clock/> : undefined} description={schedule}>{detail && buttons}</SettingsRow>}
     {used.map(u => {
       const environment = state.environments.find(e => e.id === u.id);
       return <SettingsRow key={u.id} icon={<Boxes/>} title={`${nameOf(u.id)}, version ${u.version}`}
@@ -47,15 +87,6 @@ export function PendingUpdates({state, busy, run}: {state: State; busy: boolean;
         {environment && <RenewIsletButton environment={environment} version={u.version} backupFixed={u.backupFixed} state={state} busy={busy} run={run}/>}
       </SettingsRow>;
     })}
-    {hasPending && !updates?.downloading && (plan?.decision === 'ask' || plan?.decision === 'deferred') &&
-      <SettingsRow description={scheduled > 0 && (updates?.reminder
-        ? <strong role="status">Le report prend fin le {date}. Le téléchargement reprendra automatiquement.</strong>
-        : `Téléchargement prévu le ${date}.`)}>
-        <div className="flex gap-2">
-          {plan.deferrable && <Button variant="ghost" disabled={busy} onClick={() => void run(() => api().DeferIsletUpdates())}>Plus tard</Button>}
-          <Button disabled={busy} onClick={() => void run(() => api().DownloadUpdatesNow())}>Télécharger maintenant</Button>
-        </div>
-      </SettingsRow>}
   </SettingsSection>;
 }
 
@@ -69,8 +100,9 @@ export function UpdatesPage({state, busy, run}: {state: State; busy: boolean; ru
   const [confirm, setConfirm] = useState<{id: string; action: 'revert' | 'drop'} | null>(null);
   // An islet by its name, as everywhere else.
   const nameOf = (id: string) => available.find(u => u.id === id)?.name || state.environments.find(e => e.id === id)?.name || 'Îlot';
-  return <div className="grid max-w-3xl gap-8">
-    <PendingUpdates state={state} busy={busy} run={run}/>
+  return <div className="grid gap-8">
+    <PendingUpdates detail state={state} busy={busy} run={run}/>
+    <UpdateKeys state={state} busy={busy} run={run}/>
     {previous.length > 0 && <SettingsSection icon={<Archive/>} title="Anciennes versions gardées"
       description={`${previous.length === 1 ? '1 ancienne version' : `${previous.length} anciennes versions`} · ${size(previous.reduce((sum, p) => sum + p.size, 0))}. Supprimez celles dont vous n’avez plus besoin pour libérer de la place.`}>
       {previous.map(p => <SettingsRow key={p.id} icon={<Boxes/>} title={`${nameOf(p.id)}, version ${p.version}`}

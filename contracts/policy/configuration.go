@@ -20,9 +20,10 @@ type Computer struct {
 	// Export and Import permit the administrator to write a folder on a USB
 	// key, and to take one in, its persons and their duplication on this
 	// computer included (ARCHITECTURE.md 8.6). Absent: allowed.
-	Export          *Setting[bool]   `json:"export,omitempty"`
-	Import          *Setting[bool]   `json:"import,omitempty"`
-	InventoryNumber *Setting[string] `json:"inventoryNumber,omitempty"`
+	PrepareUpdateKey *Setting[bool]   `json:"prepareUpdateKey,omitempty"`
+	Export           *Setting[bool]   `json:"export,omitempty"`
+	Import           *Setting[bool]   `json:"import,omitempty"`
+	InventoryNumber  *Setting[string] `json:"inventoryNumber,omitempty"`
 	// Imposed imposes every setting the configuration gives.
 	Imposed bool `json:"imposed,omitempty"`
 	// PublicName is the name of the computer, on its screens and for the
@@ -220,6 +221,11 @@ func readBounded(path string) ([]byte, error) {
 
 // ExportAllowed is checked by the agent before it writes a folder on a key.
 func (p Computer) ExportAllowed() bool { return p.Export == nil || p.Export.Value }
+
+// SystemKeyAllowed concerns copying a public release, never importing one.
+func (p Computer) SystemKeyAllowed() bool {
+	return p.PrepareUpdateKey == nil || p.PrepareUpdateKey.Value
+}
 
 // ImportAllowed is checked by the agent before it reads a folder, applies
 // anything of it, repairs an import or duplicates a person.

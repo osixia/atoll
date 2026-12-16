@@ -85,9 +85,10 @@ type found struct {
 }
 
 type isletUpdater struct {
-	mu    sync.Mutex
-	shown IsletUpdates
-	found []found
+	mu     sync.Mutex
+	shown  IsletUpdates
+	system SystemUpdate
+	found  []found
 	// usedFound are the new versions of islets worked in, for a renewal.
 	usedFound   []found
 	checking    bool
@@ -114,7 +115,7 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 	u.mu.Unlock()
 	// The choice in force, for the page, at once; the catalogs later.
 	a.readIsletPlan(ctx)
-	a.lookForIsletUpdates(ctx, true)
+	a.lookForIsletUpdates(ctx, cachedSearch)
 	// One search for the islets, when osixia-atoll-agent says
 	// (ARCHITECTURE.md 13.3, « Quand chercher »): it keeps when the last
 	// ones were and draws the next, for the computer.
@@ -165,7 +166,7 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 		case <-expires:
 			expires = nil
 			if time.Now().Before(downloadAt) {
-				a.publishAll()
+				a.publishUpdates()
 				u.mu.Lock()
 				u.notifyPlanChanged()
 				u.mu.Unlock()
@@ -200,7 +201,7 @@ func (a *App) setIsletUpdatesChecking(checking string) {
 	u.shown.Checking = checking
 	u.mu.Unlock()
 	if changed {
-		a.publishAll()
+		a.publishUpdates()
 	}
 }
 
@@ -235,10 +236,18 @@ func (a *App) wakeIsletUpdates() {
 // tells it what it found, and downloads when it decides so, or when the
 // common schedule allows it. It gives when to look again.
 func (a *App) checkIsletUpdates(ctx context.Context) time.Duration {
-	return a.lookForIsletUpdates(ctx, false)
+	return a.lookForIsletUpdates(ctx, onlineSearch)
 }
 
-// lookForIsletUpdates is checkIsletUpdates; offline, it reads the catalogs
+type searchSource int
+
+const (
+	cachedSearch searchSource = iota
+	onlineSearch
+	keySearch
+)
+
+// lookForIsletUpdates is checkIsletUpdates; at startup, it reads the catalogs
 // as last read, without the network, and downloads nothing: what the page
 // shows at the start, before the next search (ARCHITECTURE.md 13.3).
 //
@@ -247,7 +256,7 @@ func (a *App) checkIsletUpdates(ctx context.Context) time.Duration {
 // looks again at the unlock; under way at the lock, its readings and
 // downloads stop there, the lock waiting for its end, and it looks again at
 // the unlock too.
-func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Duration {
+func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) time.Duration {
 	ctx, leave, err := personal.Enter(parent)
 	if err != nil {
 		personal.Later(&a.isletUpdates, a.wakeIsletUpdates)
@@ -277,6 +286,7 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 		a.setIsletUpdateError()
 		return isletUpdatesRetry
 	}
+	systemOK := mode != onlineSearch || !a.onISO() || a.checkSystem(ctx)
 	call, cancel := context.WithTimeout(ctx, 20*time.Second)
 	candidates, plan, err := a.Agent.IsletUpdates(call, nil)
 	cancel()
@@ -289,7 +299,7 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 	var incomplete bool
 	if len(candidates) > 0 {
 		var every []found
-		every, incomplete = a.findIsletUpdates(ctx, candidates, offline)
+		every, incomplete = a.findIsletUpdates(ctx, candidates, mode)
 		for _, f := range every {
 			if f.candidate.Used {
 				used = append(used, f)
@@ -320,12 +330,12 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 			return isletUpdatesRetry
 		}
 	}
-	a.showIsletUpdates(plan, all, used, incomplete && !offline)
-	if offline {
+	a.showIsletUpdates(plan, all, used, incomplete && mode == onlineSearch)
+	if mode == cachedSearch {
 		return isletUpdatesEvery
 	}
 	next := isletUpdatesEvery
-	if incomplete {
+	if incomplete && mode == onlineSearch || !systemOK {
 		next = isletUpdatesRetry
 	}
 	// The plan of the downloads holds the base updates and the renewals the
@@ -333,7 +343,15 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 	if plan.Decision != "download" {
 		return next
 	}
+	if mode == onlineSearch && systemOK && plan.SystemOffer != "" && a.onISO() {
+		if err := a.prepareOnlineSystem(ctx, plan.SystemOffer); err != nil {
+			next = isletUpdatesRetry
+		}
+	}
 	for _, f := range planned {
+		if mode == keySearch && (f.src.Key == nil || f.src.Key.Computer()) {
+			continue
+		}
 		if !a.isletStopped(f.offer.Environment) {
 			// At its close: looked at again meanwhile.
 			next = isletUpdatesRetry
@@ -357,7 +375,7 @@ func (a *App) lookForIsletUpdates(parent context.Context, offline bool) time.Dur
 // when the publisher tagged it so; in the catalog its publisher signed
 // last, when several are read, which osixia-atoll-agent verifies again, and what
 // is to download for it.
-func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.IsletUpdateCandidate, offline bool) ([]found, bool) {
+func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.IsletUpdateCandidate, mode searchSource) ([]found, bool) {
 	best := map[string]found{}
 	verified := map[string]bool{}
 	architectures := map[string]string{}
@@ -370,7 +388,9 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 		read, cancel := context.WithTimeout(ctx, readCatalogWithin)
 		var s catalogs.Signed
 		var err error
-		if offline {
+		if mode == keySearch && src.id == catalogKey {
+			s, err = a.Catalogs.ReadSigned(read, src.Source)
+		} else if mode != onlineSearch {
 			s, err = a.Catalogs.ReadKept(read, src.Source)
 		} else {
 			s, err = a.Catalogs.ReadForUpdate(read, src.Source)
@@ -482,7 +502,7 @@ func (a *App) setIsletDownloading(id string) {
 	u.downloading = id
 	u.shown.Downloading = id
 	u.mu.Unlock()
-	a.publishAll()
+	a.publishUpdates()
 }
 
 // showIsletUpdates keeps what the page shows.
@@ -517,7 +537,7 @@ func (a *App) showIsletUpdates(plan agentclient.IsletUpdatePlan, all, used []fou
 	u.usedFound = used
 	u.notifyPlanChanged()
 	u.mu.Unlock()
-	a.publishAll()
+	a.publishUpdates()
 }
 
 func (a *App) isletUpdatesShown() IsletUpdates {
@@ -544,7 +564,7 @@ func (a *App) isletUpdatesShown() IsletUpdates {
 
 func (a *App) updateNotice() string {
 	updates := a.isletUpdatesShown()
-	if len(updates.Updates) == 0 {
+	if len(updates.Updates) == 0 && updates.Plan.SystemOffer == "" {
 		return ""
 	}
 	if updates.Reminder {
@@ -610,7 +630,7 @@ func (a *App) setIsletPlan(plan agentclient.IsletUpdatePlan) {
 	if (previous == "ask" || previous == "deferred") && plan.Decision == "download" {
 		a.wakeIsletUpdates()
 	}
-	a.publishAll()
+	a.publishUpdates()
 }
 
 // notifyPlanChanged coalesces changes while the caller holds u.mu.
@@ -628,7 +648,7 @@ func (a *App) setIsletUpdateError() {
 	u.mu.Lock()
 	u.shown.Error = isletUpdateError
 	u.mu.Unlock()
-	a.publishAll()
+	a.publishUpdates()
 }
 
 // IsletPreviousShown is a former version a renewal kept, for the page:
@@ -791,4 +811,10 @@ func (a *App) nextSearchIn() (time.Duration, <-chan struct{}) {
 func (a *App) retrySearchIn() (time.Duration, <-chan struct{}) {
 	_, changed := a.Agent.NextIsletSearch()
 	return isletUpdatesRetry, changed
+}
+
+// Refresh the open page as well as the bars on each change of phase.
+func (a *App) publishUpdates() {
+	a.publishAll()
+	a.emit("environments:changed", nil)
 }

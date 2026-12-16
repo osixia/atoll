@@ -26,8 +26,19 @@ func TestCheckSystemSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []*USBFile{nil, &file} {
-		if _, err := c.PrepareSystemUpdate(t.Context(), f); err != nil || ipc.req.Action != agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE || (ipc.req.UsbFile == nil) != (f == nil) {
+		if _, err := c.PrepareSystemUpdate(t.Context(), f, "2026.12.2"); err != nil || ipc.req.SystemUpdateVersion != "2026.12.2" || ipc.req.Action != agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE || (ipc.req.UsbFile == nil) != (f == nil) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestSystemKeyRequest(t *testing.T) {
+	ipc := &systemCheckIPC{}
+	c := &Client{IPC: ipc}
+	if _, err := c.WriteSystemUpdateKey(t.Context(), "1-2"); err != nil || ipc.req.Action != agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY || ipc.req.UsbDevice != "1-2" || ipc.req.UsbFile != nil {
+		t.Fatal(ipc.req, err)
+	}
+	if _, err := c.PrepareSystemUpdate(t.Context(), nil, "2026.12.3"); err == nil {
+		t.Fatal("changed version")
 	}
 }

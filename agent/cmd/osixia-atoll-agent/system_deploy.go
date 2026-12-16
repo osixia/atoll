@@ -351,3 +351,47 @@ func (stage *systemStage) verifyDeployment(ctx context.Context, dir string) erro
 	}
 	return nil
 }
+
+// Restore the status for display after an agent restart. No boot entry
+// is selected here. Only a signed release with its matching inactive UKI
+// can be reported as prepared.
+func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
+	fd, err := unix.Open(systemUpdatePrepared, unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return
+	}
+	defer unix.Close(fd)
+	p, err := installedUpdatePolicy("/usr", revoked)
+	if err != nil {
+		return
+	}
+	current, err := runningSystemSlot()
+	if err != nil {
+		return
+	}
+	if v := preparedVersion(ctx, p, current, inboxSource(fd)); v != "" {
+		_ = u.scheduleSystem(v, true)
+	}
+}
+
+func preparedVersion(ctx context.Context, p systemUpdatePolicy, current string, files systemSource) string {
+	m, err := p.checkSource(ctx, files)
+	if err != nil {
+		return ""
+	}
+	slot := map[string]string{"a": "b", "b": "a"}[current]
+	if slot == "" {
+		return ""
+	}
+	uki := m.UKIs[slot]
+	f, err := files(ctx, installmedia.UKIDir+"/"+uki.Name, maxSystemUKI)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if n, err := io.Copy(h, io.LimitReader(f, maxSystemUKI+1)); err != nil || n <= 0 || n > maxSystemUKI || hex.EncodeToString(h.Sum(nil)) != uki.SHA256 {
+		return ""
+	}
+	return m.Version
+}

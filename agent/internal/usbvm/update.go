@@ -1,6 +1,7 @@
 package usbvm
 
 import (
+	"crypto/ed25519"
 	"regexp"
 	"strings"
 
@@ -31,4 +32,44 @@ func ValidUpdateMember(member string) bool {
 		}
 	}
 	return false
+}
+
+// UpdateFolder is a fresh, agent-selected folder for a single release.
+func UpdateFolder(dir string) bool {
+	_, ok := updateVersion(dir)
+	return ok
+}
+
+var updateSuffix = regexp.MustCompile("^[0-9a-f]{16}$")
+
+func updateVersion(dir string) (string, bool) {
+	const prefix = "osixia-atoll-"
+	i := len(dir) - 17
+	if i <= len(prefix) || !strings.HasPrefix(dir, prefix) || dir[i] != '-' || !updateSuffix.MatchString(dir[i+1:]) {
+		return "", false
+	}
+	v := dir[len(prefix):i]
+	return v, installmedia.ValidVersion(v)
+}
+
+const UpdateManifest = installmedia.UKIDir + "/" + installmedia.ManifestName
+
+// UpdateLimit binds an update member to its folder. Zero refuses it.
+func UpdateLimit(dir, name string) uint64 {
+	version, ok := updateVersion(dir)
+	if !ok || !ValidUpdateMember(name) {
+		return 0
+	}
+	switch name {
+	case UpdateManifest:
+		return installmedia.MaxManifestSize
+	case installmedia.UKIDir + "/" + installmedia.SignatureName:
+		return ed25519.SignatureSize
+	case installmedia.UKIDir + "/" + installmedia.UKIName(version, "a"), installmedia.UKIDir + "/" + installmedia.UKIName(version, "b"):
+		return 256 << 20
+	}
+	if strings.HasPrefix(name, installmedia.RepoDir+"/") {
+		return 4 << 30
+	}
+	return 0
 }

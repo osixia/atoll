@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -87,16 +89,24 @@ func TestInstalledSystemSources(t *testing.T) {
 	for _, s := range []string{"a", "b"} {
 		m.UKIs[s] = installmedia.UKI{Name: installmedia.UKIName(m.Version, s), SHA256: strings.Repeat(s, 64)}
 	}
+	boot := []byte("boot")
+	m.UKIs["b"] = installmedia.UKI{Name: installmedia.UKIName(m.Version, "b"), SHA256: fmt.Sprintf("%x", sha256.Sum256(boot))}
 	doc, err := m.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
 	sig := ed25519.Sign(priv, doc)
 	ctx := t.Context()
-	if got, err := p.checkSource(ctx, func(_ context.Context, name string, _ int64) (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(map[string][]byte{"uki/manifest.json": doc, "uki/manifest.sig": sig}[name])), nil
-	}); err != nil || got.Version != m.Version {
-		t.Fatal(got, err)
+	files := map[string][]byte{"uki/manifest.json": doc, "uki/manifest.sig": sig, "uki/" + m.UKIs["b"].Name: boot}
+	src := func(_ context.Context, name string, _ int64) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(files[name])), nil
+	}
+	if got := preparedVersion(ctx, p, "a", src); got != m.Version {
+		t.Fatal(got)
+	}
+	boot[0] ^= 1
+	if preparedVersion(ctx, p, "a", src) != "" {
+		t.Fatal("corrupt boot image reported ready")
 	}
 	for _, name := range []string{"part/update.iso", "part/update/uki/manifest.json"} {
 		k := &testUpdateKey{t: t, iso: strings.HasSuffix(name, ".iso"), doc: doc, sig: sig}
@@ -136,8 +146,8 @@ func TestCheckSystemUpdateUnavailable(t *testing.T) {
 		return &agentv1.Response{}
 	}
 	for _, iso := range []bool{false, true} {
-		call := (&systemOperations{}).wrap(t.Context(), snapshot, iso, func() bool { return !iso }, nil, nil, nil)
-		for _, action := range []agentv1.Action{agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE, agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE} {
+		call := (&systemOperations{}).wrap(t.Context(), snapshot, iso, func() bool { return !iso }, nil, nil, nil, nil)
+		for _, action := range []agentv1.Action{agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE, agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE, agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY} {
 			r := call(t.Context(), &agentv1.Request{Action: action, FileKind: agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE})
 			if r.Error == "" {
 				t.Fatal("allowed in added session or closed space")
@@ -165,4 +175,31 @@ func TestSystemOperationCancellation(t *testing.T) {
 		t.Fatal("new operation refused")
 	}
 	end()
+}
+
+func TestSystemKeyRefusedBeforeNetwork(t *testing.T) {
+	snapshot := func(_ context.Context, r *agentv1.Request) *agentv1.Response {
+		if r.Action != agentv1.Action_ACTION_SNAPSHOT {
+			t.Fatal(r.Action)
+		}
+		return &agentv1.Response{}
+	}
+	allowed := false
+	call := (&systemOperations{}).wrap(t.Context(), snapshot, true, func() bool { return true }, nil, nil, nil, func() bool { return allowed })
+	r := &agentv1.Request{Action: agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY, UsbDevice: "1-2"}
+	if reply := call(t.Context(), r); !strings.Contains(reply.Error, "par l’administrateur") {
+		t.Fatal(reply)
+	}
+	allowed = true
+	r.UsbFile = &agentv1.UsbFile{BusId: "1-2", Path: "part/update.iso"}
+	if reply := call(t.Context(), r); reply.Error == "" {
+		t.Fatal("accepted a caller-selected source for export")
+	}
+	r.UsbDevice, r.UsbFile = "../", nil
+	if reply := call(t.Context(), r); reply.Error == "" {
+		t.Fatal("accepted an invalid destination")
+	}
+	if reply := call(t.Context(), &agentv1.Request{Action: agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE}); reply.Error == "" {
+		t.Fatal("accepted preparation without a confirmed version")
+	}
 }

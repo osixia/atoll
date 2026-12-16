@@ -146,6 +146,49 @@ func TestSecondSystemDeployment(t *testing.T) {
 	write("uki/manifest.json", doc)
 	write("uki/manifest.sig", ed25519.Sign(priv, doc))
 	p := systemUpdatePolicy{trusted: public, authorizedRef: ref, currentVersion: "1"}
+	t.Run("complete key", func(t *testing.T) {
+		source := func(_ context.Context, name string, _ int64) (io.ReadCloser, error) {
+			return os.Open(path(name))
+		}
+		if _, err := p.stage(ctx, dir, source, stageTarget{active: "a", installed: repo, expected: "3"}); !errors.Is(err, errSystemChanged) {
+			t.Fatal("wrong version prepared", err)
+		}
+		same := p
+		same.currentVersion = m.Version
+		if _, err := same.stageSystem(ctx, dir, repo, "a", source); !errors.Is(err, errSystemCurrent) {
+			t.Fatal("same version allowed for installation", err)
+		}
+		full, err := same.stage(ctx, dir, source, stageTarget{forKey: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := &recordSystemKey{}
+		if err := full.copySystemKey(key, func() bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		if len(key.files) != len(full.keyObjects)+6 || key.files[len(key.files)-1] != "uki/manifest.json" {
+			t.Fatal("incomplete or early publication", key.files)
+		}
+		offline, err := key.source()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, active := range []string{"a", "b"} {
+			got, err := p.stage(ctx, dir, offline, stageTarget{active: active, installed: t.TempDir(), expected: m.Version})
+			if err != nil || got.manifest.Commit != m.Commit || got.slot == active {
+				t.Fatal("could not prepare from the key alone", active, err)
+			}
+		}
+		tampered := func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
+			if strings.HasSuffix(name, ".filez") {
+				return io.NopCloser(strings.NewReader("bad")), nil
+			}
+			return source(ctx, name, limit)
+		}
+		if _, err := same.stage(ctx, dir, tampered, stageTarget{forKey: true}); err == nil {
+			t.Fatal("export accepted damaged compressed content")
+		}
+	})
 	for _, suffix := range []string{".commit", ".commitmeta", installmedia.UKIName("2", "b")} {
 		parent := t.TempDir()
 		replaced := false

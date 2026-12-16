@@ -401,6 +401,7 @@ export interface State {
   blockedModules?: string[] | null;
   // The new versions of the islets in their state of base.
   isletUpdates?: IsletUpdates;
+  systemUpdate?: SystemUpdate;
   policyImposed?: {input?: Partial<Record<InputOption, boolean>>; powerProfile: boolean; voiceEnhancement: boolean; reducedUsbAudio: boolean; askDevices?: boolean; screenOff: boolean; defaultIslet: boolean;
     // Forbidden by the policy; airplane, both radios, the airplane mode imposed.
     wifiOff: boolean; cableOff: boolean; bluetoothOff: boolean; airplane: boolean;
@@ -821,6 +822,9 @@ interface API {
   DeferIsletUpdates(): Promise<void>;
   DownloadUpdatesNow(): Promise<void>;
   UseKeyCatalog(file: USBFile): Promise<void>;
+  UseSystemUpdateKey(file: USBFile): Promise<void>;
+  PrepareSystemUpdateKey(device: string): Promise<void>;
+  SetPrepareUpdateKey(allowed: boolean): Promise<void>;
   RenewIslet(id: string, keep: boolean): Promise<void>;
   SetIsletRenewal(id: string, imposed: boolean, backup: string, days: number): Promise<void>;
   SetIsletCloseTime(id: string, seconds: number): Promise<void>;
@@ -1255,6 +1259,18 @@ export interface BatteryGuard { warning: number; shutdown: number; low: boolean;
 // The thresholds of the battery of the computer, and their choices.
 export type BatteryRule = 'batteryWarning' | 'batteryShutdown';
 export interface BatteryRules { warning: number; shutdown: number; warningChoices: number[]; shutdownChoices: number[] }
+export interface SystemUpdate {
+  checkedAt: number;
+  checking?: boolean;
+  downloading?: boolean;
+  writing?: boolean;
+  usb?: boolean;
+  version?: string;
+  ready?: boolean;
+  error?: string;
+  prepareAllowed: boolean;
+  prepareImposed: boolean;
+}
 export interface UpdateRules extends Record<UpdateRule, number> {
   deferralChoices: number[];
   maxAgeChoices: number[];

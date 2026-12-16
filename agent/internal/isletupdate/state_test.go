@@ -380,3 +380,45 @@ func TestMentions(t *testing.T) {
 		t.Fatal("an unreadable history names an islet")
 	}
 }
+
+func TestSharedSystemDownloadSchedule(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedule")
+	s := OpenState(path)
+	c := policy.Computer{UpdateNoticeMinutes: &policy.Setting[int]{Value: 5}}
+	if err := s.SetSystem(day0, "../invalid"); err == nil {
+		t.Fatal("invalid version")
+	}
+	if err := s.SetSystem(day0, "2026.12.3"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Current(day0, c); got.SystemOffer != "2026.12.3" || got.Decision != Ask || !got.DeferredUntil.Equal(day0.Add(time.Hour)) {
+		t.Fatal(got)
+	}
+	offers := []Offer{{Environment: "islet-1", Version: "2"}}
+	if got, err := s.Plan(day0, c, offers); err != nil || !got.DeferredUntil.Equal(day0.Add(5*time.Minute)) {
+		t.Fatal(got, err)
+	}
+	until, err := s.Defer(day0, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = OpenState(path)
+	if got, err := s.Plan(day0, c, nil); err != nil || got.Decision != Deferred || !got.DeferredUntil.Equal(until) {
+		t.Fatal(got, err)
+	}
+	if err = s.DownloadNow(day0, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Current(day0, c); got.Decision != Download {
+		t.Fatal(got)
+	}
+	if err = s.SetSystem(day0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Current(day0, c); got.Decision != None {
+		t.Fatal(got)
+	}
+	if got, err := s.Plan(day0, c, offers); err != nil || got.Decision != Ask {
+		t.Fatal(got, err)
+	}
+}

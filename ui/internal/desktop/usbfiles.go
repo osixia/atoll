@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,20 @@ func (p *API) USBFiles(kind string) (USBFiles, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), usbFilesWithin)
 	defer cancel()
 	found, unreadable, err := p.app.Agent.USBFiles(ctx, k)
+	if kind == "updates" && p.app.onISO() {
+		system, failed, systemErr := p.app.Agent.USBFiles(ctx, agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE)
+		if systemErr == nil {
+			err = nil
+			found = append(found, system...)
+			for _, bus := range failed {
+				if !slices.Contains(unreadable, bus) {
+					unreadable = append(unreadable, bus)
+				}
+			}
+		} else if len(found) == 0 {
+			return USBFiles{}, systemErr
+		}
+	}
 	if err != nil {
 		return USBFiles{}, err
 	}
