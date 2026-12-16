@@ -19,9 +19,9 @@ profile osixia-atoll-swtpm /usr/libexec/osixia-atoll/osixia-atoll-swtpm {
 
   # QEMU of the islet, confined by libvirt, joins the socket.
   unix (send, receive) type=stream addr=none peer=(label=libvirt-*),
-  owner /run/osixia-atoll/managed-islets/islet-[0-9]*/tpm/ctrl.sock rw,
+  owner /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/tpm/ctrl.sock rw,
 
   # The state of the TPM, beside the disk of the islet, locked while it runs.
-  owner /run/osixia-atoll/islet-storage/[a-z0-9]*/islet-[0-9]*/tpm/ rw,
-  owner /run/osixia-atoll/islet-storage/[a-z0-9]*/islet-[0-9]*/tpm/* rwk,
+  owner /run/osixia-atoll/islet-storage/[a-z0-9]*/islet-[a-z0-9]*/tpm/ rw,
+  owner /run/osixia-atoll/islet-storage/[a-z0-9]*/islet-[a-z0-9]*/tpm/* rwk,
 }

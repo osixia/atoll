@@ -2,7 +2,7 @@
 # included by the profile libvirt generates for each VM: the libvirt 12
 # generator omits external TPM sockets, and the sound and the portal of the
 # islets need these files. Owned by QEMU only where it says owner.
-  owner /run/osixia-atoll/managed-islets/islet-[0-9]*/tpm/ctrl.sock rw,
+  owner /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/tpm/ctrl.sock rw,
 # QEMU passes one end of an unnamed socket pair to the TPM over ctrl.sock
 # (CMD_SET_DATAFD). libvirt's rule for the distribution's swtpm profile
 # does not cover the separate profile used by managed_tpm.go.
@@ -13,7 +13,7 @@
   /usr/share/pipewire/** r,
   /etc/pipewire/ r,
   /etc/pipewire/** r,
-  owner /run/osixia-atoll/managed-islets/islet-[0-9]*/audio/pipewire-0 rw,
+  owner /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/audio/pipewire-0 rw,
 # The captive portal VM reads the variables of its opening through fw_cfg,
 # the address of the test only (managed_portal.go).
   /run/osixia-atoll/portal/vars r,
