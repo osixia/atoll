@@ -14,6 +14,10 @@
   /etc/pipewire/ r,
   /etc/pipewire/** r,
   owner /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/audio/pipewire-0 rw,
+# A USB device given to an islet: QEMU joins the socket osixia-atoll-agent
+# opens for it, owned by the QEMU account of that islet only (usbvm/relay.go).
+# libvirt adds no rule for a device attached live.
+  owner /run/osixia-atoll/usb/*.sock rw,
 # The captive portal VM reads the variables of its opening through fw_cfg,
 # the address of the test only (managed_portal.go).
   /run/osixia-atoll/portal/vars r,
