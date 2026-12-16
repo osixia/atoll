@@ -25,7 +25,6 @@ import (
 	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/agent/internal/sysvm"
-	"github.com/osixia/atoll/agent/internal/usbvm"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -572,8 +571,8 @@ func managedXMLIdentity(out []byte, id, tap, owner string, inactive bool) (int, 
 		}
 	}
 	for _, device := range definition.USBRedir {
-		bus, ok := strings.CutPrefix(device.Alias.Name, managedUSBPrefix)
-		if inactive || !ok || !usbvm.ValidBusID(bus) || device.Source.Path != agentipc.USBSocket(bus) {
+		bus, ok := aliasBus(device.Alias.Name)
+		if inactive || !ok || device.Source.Path != agentipc.USBSocket(bus) {
 			return 0, "", errors.New("the islet has an unmanaged USB redirection")
 		}
 	}
@@ -1202,6 +1201,7 @@ func (d *managedIslet) setNetwork(ctx context.Context, id string) error {
 	if d.network {
 		uid, mac, err := d.qemuIdentity(ctx, id, d.tap, false)
 		if err != nil || uint32(uid) != d.display.hypervisorUID || mac != d.mac {
+			log.Printf("managed islet %s: network kept down: definition %v, account %d, address %q", id, err, uid, mac)
 			_, _ = sysvm.Virsh(ctx, nil, "domif-setlink", d.uuid, d.mac, "down")
 			return errors.New("Le raccordement réseau de cet îlot n’a pas pu être vérifié.")
 		}

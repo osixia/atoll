@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A webcam takes the first port of the USB 2 controller left free, a hub
 // holding its port; none without that controller or with its ports taken.
@@ -18,6 +21,25 @@ func TestFreeUSB2Port(t *testing.T) {
 	} {
 		if got := freeUSB2Port([]byte(`<domain><devices>` + c.devices + `</devices></domain>`)); got != c.want {
 			t.Errorf("%s: port %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A device behind a hub keeps an alias libvirt accepts, and its bus comes
+// back from it; an alias of another device or form is not ours.
+func TestUSBAlias(t *testing.T) {
+	for _, bus := range []string{"1-6", "1-1.3.5", "2-1.4"} {
+		alias := usbAlias(bus)
+		if strings.Contains(alias, ".") {
+			t.Errorf("alias %q of %s holds a dot", alias, bus)
+		}
+		if got, ok := aliasBus(alias); !ok || got != bus {
+			t.Errorf("aliasBus(%q) = %q, %v, want %s", alias, got, ok, bus)
+		}
+	}
+	for _, alias := range []string{"redir0", "ua-atoll-usb-", "ua-atoll-usb-1-1_", "ua-atoll-usb-../x", "ua-other-1-6"} {
+		if bus, ok := aliasBus(alias); ok {
+			t.Errorf("aliasBus(%q) = %q, accepted", alias, bus)
 		}
 	}
 }

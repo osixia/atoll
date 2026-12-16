@@ -17,6 +17,18 @@ import (
 
 const managedUSBPrefix = "ua-atoll-usb-"
 
+// usbAlias names the redirection of bus in the definition of an islet. libvirt
+// replaces a user alias that holds a dot, which the bus of a device behind a
+// hub has ("1-1.3"): the agent would then no longer know it as its own.
+func usbAlias(bus string) string { return managedUSBPrefix + strings.ReplaceAll(bus, ".", "_") }
+
+// aliasBus is the bus of a redirection named by usbAlias.
+func aliasBus(alias string) (string, bool) {
+	name, ok := strings.CutPrefix(alias, managedUSBPrefix)
+	bus := strings.ReplaceAll(name, "_", ".")
+	return bus, ok && usbvm.ValidBusID(bus)
+}
+
 func (d *managedIslet) attachUSB(ctx context.Context, vm *usbvm.Manager, id, bus string) error {
 	if !usbvm.ValidBusID(bus) {
 		return errors.New("Périphérique USB inconnu.")
@@ -58,7 +70,7 @@ func (d *managedIslet) redirectUSB(ctx context.Context, bus string, camera bool)
 			log.Printf("managed islet: webcam %s on the USB 3 controller, no USB 2 port free", bus)
 		}
 	}
-	definition := fmt.Sprintf(`<redirdev bus="usb" type="unix"><source mode="connect" path="%s"><reconnect enabled="yes" timeout="1"/></source><alias name="%s"/>%s</redirdev>`, sysvm.Escape(agentipc.USBSocket(bus)), managedUSBPrefix+bus, address)
+	definition := fmt.Sprintf(`<redirdev bus="usb" type="unix"><source mode="connect" path="%s"><reconnect enabled="yes" timeout="1"/></source><alias name="%s"/>%s</redirdev>`, sysvm.Escape(agentipc.USBSocket(bus)), usbAlias(bus), address)
 	_, err := sysvm.Virsh(ctx, []byte(definition), "attach-device", d.uuid, "/dev/stdin", "--live")
 	return err
 }
@@ -112,7 +124,7 @@ func (d *managedIslet) detachUSB(ctx context.Context, vm *usbvm.Manager, id, bus
 	if err != nil || !present {
 		return err
 	}
-	_, err = sysvm.Virsh(ctx, nil, "detach-device-alias", d.uuid, managedUSBPrefix+bus, "--live")
+	_, err = sysvm.Virsh(ctx, nil, "detach-device-alias", d.uuid, usbAlias(bus), "--live")
 	return err
 }
 
@@ -137,7 +149,7 @@ func (d *managedIslet) hasUSBRedirection(ctx context.Context, bus string) (bool,
 		return false, err
 	}
 	for _, device := range definition.USBRedir {
-		if device.Alias.Name == managedUSBPrefix+bus {
+		if device.Alias.Name == usbAlias(bus) {
 			if device.Source.Path != agentipc.USBSocket(bus) {
 				return false, errors.New("Redirection USB de l’îlot incohérente.")
 			}
