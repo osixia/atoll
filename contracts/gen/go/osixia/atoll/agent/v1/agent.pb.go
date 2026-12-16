@@ -557,6 +557,8 @@ const (
 	Action_ACTION_CHECK_SYSTEM_UPDATE Action = 180
 	// Prepare a signed system update from the configured source or usb_file.
 	Action_ACTION_PREPARE_SYSTEM_UPDATE Action = 181
+	// Write a complete release to usb_device through the USB VM.
+	Action_ACTION_WRITE_SYSTEM_UPDATE_KEY Action = 182
 )
 
 // Enum value maps for Action.
@@ -731,6 +733,7 @@ var (
 		179: "ACTION_PORTAL_CHECK",
 		180: "ACTION_CHECK_SYSTEM_UPDATE",
 		181: "ACTION_PREPARE_SYSTEM_UPDATE",
+		182: "ACTION_WRITE_SYSTEM_UPDATE_KEY",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -902,6 +905,7 @@ var (
 		"ACTION_PORTAL_CHECK":                 179,
 		"ACTION_CHECK_SYSTEM_UPDATE":          180,
 		"ACTION_PREPARE_SYSTEM_UPDATE":        181,
+		"ACTION_WRITE_SYSTEM_UPDATE_KEY":      182,
 	}
 )
 
@@ -2454,9 +2458,11 @@ type Request struct {
 	Islets []string `protobuf:"bytes,123,rep,name=islets,proto3" json:"islets,omitempty"`
 	// ACTION_SAVE_DISPLAYS: the layout of the screens, opaque to
 	// osixia-atoll-agent.
-	Displays      []byte `protobuf:"bytes,124,opt,name=displays,proto3" json:"displays,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Displays []byte `protobuf:"bytes,124,opt,name=displays,proto3" json:"displays,omitempty"`
+	// Version selected from a verified system offer, checked again before preparation.
+	SystemUpdateVersion string `protobuf:"bytes,134,opt,name=system_update_version,json=systemUpdateVersion,proto3" json:"system_update_version,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -3117,6 +3123,13 @@ func (x *Request) GetDisplays() []byte {
 		return x.Displays
 	}
 	return nil
+}
+
+func (x *Request) GetSystemUpdateVersion() string {
+	if x != nil {
+		return x.SystemUpdateVersion
+	}
+	return ""
 }
 
 // DeviceRules are the rules of the person for the devices (ARCHITECTURE.md
@@ -4055,6 +4068,9 @@ type IsletUpdatePlan struct {
 	CheckHours uint32 `protobuf:"varint,10,opt,name=check_hours,json=checkHours,proto3" json:"check_hours,omitempty"`
 	// When the next search is due, decided by osixia-atoll-agent.
 	NextSearchUnix int64 `protobuf:"varint,11,opt,name=next_search_unix,json=nextSearchUnix,proto3" json:"next_search_unix,omitempty"`
+	// Only versions already checked by the agent. Neither field authorizes a boot.
+	SystemOffer    string `protobuf:"bytes,12,opt,name=system_offer,json=systemOffer,proto3" json:"system_offer,omitempty"`
+	SystemPrepared string `protobuf:"bytes,13,opt,name=system_prepared,json=systemPrepared,proto3" json:"system_prepared,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -4164,6 +4180,20 @@ func (x *IsletUpdatePlan) GetNextSearchUnix() int64 {
 		return x.NextSearchUnix
 	}
 	return 0
+}
+
+func (x *IsletUpdatePlan) GetSystemOffer() string {
+	if x != nil {
+		return x.SystemOffer
+	}
+	return ""
+}
+
+func (x *IsletUpdatePlan) GetSystemPrepared() string {
+	if x != nil {
+		return x.SystemPrepared
+	}
+	return ""
 }
 
 type GuestUpdate struct {
@@ -10242,7 +10272,7 @@ var File_osixia_atoll_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\x96\"\n" +
+	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xcb\"\n" +
 	"\aRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x125\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1d.osixia.atoll.agent.v1.ActionR\x06action\x12,\n" +
@@ -10345,7 +10375,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"stay_awake\x18Y \x01(\bR\tstayAwake\x12\x1b\n" +
 	"\tlock_idle\x18Z \x01(\bR\blockIdle\x12\x16\n" +
 	"\x06islets\x18{ \x03(\tR\x06islets\x12\x1a\n" +
-	"\bdisplays\x18| \x01(\fR\bdisplaysJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YJ\x06\b\x84\x01\x10\x85\x01J\x06\b\x85\x01\x10\x86\x01R\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restartR\x0fsystem_manifestR\x10system_signature\"\xfb\x01\n" +
+	"\bdisplays\x18| \x01(\fR\bdisplays\x123\n" +
+	"\x15system_update_version\x18\x86\x01 \x01(\tR\x13systemUpdateVersionJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YJ\x06\b\x84\x01\x10\x85\x01J\x06\b\x85\x01\x10\x86\x01R\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restartR\x0fsystem_manifestR\x10system_signature\"\xfb\x01\n" +
 	"\vDeviceRules\x12@\n" +
 	"\bcomputer\x18\x01 \x01(\v2$.osixia.atoll.agent.v1.DeviceRuleSetR\bcomputer\x12F\n" +
 	"\x06islets\x18\x02 \x03(\v2..osixia.atoll.agent.v1.DeviceRules.IsletsEntryR\x06islets\x1ab\n" +
@@ -10416,7 +10447,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x10IsletUpdateOffer\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\x03R\x04size\"\xc8\x04\n" +
+	"\x04size\x18\x03 \x01(\x03R\x04size\"\x94\x05\n" +
 	"\x0fIsletUpdatePlan\x12K\n" +
 	"\bdecision\x18\x01 \x01(\x0e2/.osixia.atoll.agent.v1.IsletUpdatePlan.DecisionR\bdecision\x12.\n" +
 	"\x13deferred_until_unix\x18\x02 \x01(\x03R\x11deferredUntilUnix\x12\x18\n" +
@@ -10432,7 +10463,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\vcheck_hours\x18\n" +
 	" \x01(\rR\n" +
 	"checkHours\x12(\n" +
-	"\x10next_search_unix\x18\v \x01(\x03R\x0enextSearchUnix\"w\n" +
+	"\x10next_search_unix\x18\v \x01(\x03R\x0enextSearchUnix\x12!\n" +
+	"\fsystem_offer\x18\f \x01(\tR\vsystemOffer\x12'\n" +
+	"\x0fsystem_prepared\x18\r \x01(\tR\x0esystemPrepared\"w\n" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rDECISION_NONE\x10\x01\x12\x15\n" +
@@ -11081,7 +11114,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xfb(\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\xa0)\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -11252,7 +11285,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x1eACTION_REQUIRED_ISLETS_STARTED\x10\xb2\x01\x12\x18\n" +
 	"\x13ACTION_PORTAL_CHECK\x10\xb3\x01\x12\x1f\n" +
 	"\x1aACTION_CHECK_SYSTEM_UPDATE\x10\xb4\x01\x12!\n" +
-	"\x1cACTION_PREPARE_SYSTEM_UPDATE\x10\xb5\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
+	"\x1cACTION_PREPARE_SYSTEM_UPDATE\x10\xb5\x01\x12#\n" +
+	"\x1eACTION_WRITE_SYSTEM_UPDATE_KEY\x10\xb6\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +

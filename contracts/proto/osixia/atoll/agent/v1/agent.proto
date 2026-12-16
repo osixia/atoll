@@ -246,6 +246,8 @@ message Request {
   // ACTION_SAVE_DISPLAYS: the layout of the screens, opaque to
   // osixia-atoll-agent.
   bytes displays = 124;
+  // Version selected from a verified system offer, checked again before preparation.
+  string system_update_version = 134;
   reserved 132, 133;
   reserved "system_manifest", "system_signature";
 }
@@ -893,6 +895,8 @@ enum Action {
   ACTION_CHECK_SYSTEM_UPDATE = 180;
   // Prepare a signed system update from the configured source or usb_file.
   ACTION_PREPARE_SYSTEM_UPDATE = 181;
+  // Write a complete release to usb_device through the USB VM.
+  ACTION_WRITE_SYSTEM_UPDATE_KEY = 182;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -974,6 +978,9 @@ message IsletUpdatePlan {
   uint32 check_hours = 10;
   // When the next search is due, decided by osixia-atoll-agent.
   int64 next_search_unix = 11;
+  // Only versions already checked by the agent. Neither field authorizes a boot.
+  string system_offer = 12;
+  string system_prepared = 13;
 }
 
 message GuestUpdate {
