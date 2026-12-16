@@ -501,7 +501,7 @@ export default function App() {
   const covered = !!state?.lock.phase || !!state?.leaving;
   return <div data-slot="full-window" className="relative flex h-dvh flex-col overflow-hidden">
     {!covered && <>
-    <SiteHeader panel={panel} navigate={navigateFromSidebar} admin={state?.admin} adminShown={state?.adminShown} state={state} busy={busy} run={run}/>
+    <SiteHeader panel={panel} navigate={navigateFromSidebar} state={state} busy={busy} run={run}/>
     {/* The power key pressed while the window shows: the complete question
         here, once. */}
     {shutdownAsked && <ShutdownDialog open mode="full" state={state} busy={busy} run={run} onOpenChange={open => { if (!open) setShutdownAsked(false); }}/>}

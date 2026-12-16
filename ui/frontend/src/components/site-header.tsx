@@ -1,9 +1,9 @@
 import { administrationShown } from '@/lib/admin';
 import { Fragment, useEffect } from 'react';
 import { TriangleAlert, X } from 'lucide-react';
-import { AdminHeaderBadge } from '@/components/admin';
+import { PersonMenu } from '@/components/admin';
 import { AccessibilityMenu } from '@/components/accessibility-card';
-import { api, type AdminState, type Panel, type State } from '@/bridge';
+import { api, type Panel, type State } from '@/bridge';
 import { HeaderBadge } from '@/components/header-badge';
 import { pageTitle, showArchipelago, tabOf, tabs, trail, type Tab } from '@/navigation';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
@@ -12,19 +12,20 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Brand } from '@/components/brand';
 import { Separator } from '@/components/ui/separator';
 import { usePersonName } from '@/lib/account-name';
+import { headerLeave } from '@/components/header-buttons';
 
 
 // The full interface takes its screen under the bar, the other screens and
 // the bars veiled: its header closes it, as does Escape outside a dialog.
 // Osixia Atoll, or the organisation, and the person on the left; the three tabs in the
 // middle, always in the same place; on the right, the reduced protection
-// and the administrator mode, reminders of the bars, the accessibility and
+// a reminder of the bars, the accessibility and
 // closing, as « Éteindre » on the screen of the start; nothing
 // hidden behind a « ⋯ ». What waits for the person (a device, a network to
 // sign in to) waits in the bars, which the window veils: a keyboard that
 // waits shows its own question over everything (KeyboardWaitingCorner).
-export function SiteHeader({panel, navigate, admin, adminShown, state, busy, run}: {
-  panel: Panel; navigate(panel: Panel, keyboard?: boolean): void; admin?: AdminState; adminShown?: boolean; state?: State | null; busy: boolean; run(action: () => Promise<void>): Promise<void>;
+export function SiteHeader({panel, navigate, state, busy, run}: {
+  panel: Panel; navigate(panel: Panel, keyboard?: boolean): void; state?: State | null; busy: boolean; run(action: () => Promise<void>): Promise<void>;
 }) {
   const close = () => void api().Close().catch(() => {});
   const person = usePersonName(state ?? null);
@@ -38,13 +39,14 @@ export function SiteHeader({panel, navigate, admin, adminShown, state, busy, run
   // Positioned, it shows above the waves, which cover the page behind it.
   return <header className="relative z-10 grid h-18 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-8">
     {/* The brand, then, as the bar after the organisation, the person
-        whose space is open: marks, not buttons, the tabs leading to the
-        pages; no name without a known one. */}
+        whose space is open: the brand a mark, the tabs leading to the
+        pages; the name the menu of the administrator mode (PersonMenu)
+        where this computer has one; no name without a known one. */}
     <div className="flex min-w-0 items-center gap-3">
       <div className="flex min-w-0 shrink"><Brand organization={state?.organization}/></div>
       {person && <>
         <Separator orientation="vertical" className="data-[orientation=vertical]:h-6"/>
-        <span className="min-w-0 shrink-[2] truncate text-base text-muted-foreground">{person}</span>
+        {state ? <PersonMenu state={state} run={run} person={person}/> : <span className="min-w-0 shrink-[2] truncate text-base text-muted-foreground">{person}</span>}
       </>}
     </div>
     {/* A click opens the first page of the tab, even from one of its own. */}
@@ -59,12 +61,11 @@ export function SiteHeader({panel, navigate, admin, adminShown, state, busy, run
           the same order, the reduced protection first, the risk before a mode
           the person opened: each opens the page the badge of the bars opens. */}
       {state?.reducedProtection && <HeaderBadge label="Protection réduite · voir pourquoi" icon={<TriangleAlert className="text-amber-600 dark:text-amber-400"/>} onClick={() => navigate(administrationShown(state) ? 'computer' : 'protection')}>Protection réduite</HeaderBadge>}
-      <AdminHeaderBadge admin={admin} shown={adminShown}/>
       {state && <AccessibilityMenu state={state} busy={busy} run={run}/>}
       {state && <Separator orientation="vertical" className="data-[orientation=vertical]:h-5"/>}
       {/* Closing in words, apart from the person: a cross alone said
           neither what it closed nor where it led. */}
-      <Button variant="ghost" size="sm" className="-mr-2" onClick={close}><X/>Fermer</Button>
+      <Button variant="outline" className={headerLeave} onClick={close}><X/>Fermer</Button>
     </div>
   </header>;
 }

@@ -13,6 +13,7 @@ import { Brand } from '@/components/brand';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
+import { headerLeave, headerRound } from '@/components/header-buttons';
 
 // The preview (make preview): the screens outside the window of Osixia
 // Atoll, the installation (a mockup), the start, the locked screen and the shutdown, in a browser,
@@ -65,9 +66,9 @@ function FullWindowDecor() {
         </TabsList>
       </Tabs>
       <div className="flex items-center justify-end gap-2">
-        <Button variant="ghost" size="icon-sm" aria-label="Accessibilité"><PersonStanding/></Button>
+        <Button variant="ghost" size="icon" className={headerRound} aria-label="Accessibilité"><PersonStanding/></Button>
         <Separator orientation="vertical" className="data-[orientation=vertical]:h-5"/>
-        <Button variant="ghost" size="sm" className="-mr-2"><X/>Fermer</Button>
+        <Button variant="outline" className={headerLeave}><X/>Fermer</Button>
       </div>
     </header>
     <main className="relative mx-auto grid w-full max-w-5xl flex-1 content-start gap-6 px-10 pt-24 opacity-60">

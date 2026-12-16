@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Separator } from '@/components/ui/separator';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
+import { headerRound } from '@/components/header-buttons';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 type Setting = 'highContrast' | 'screenReader' | 'voiceSpeed' | 'startupSound';
@@ -104,6 +105,6 @@ export function AccessibilityMenu({state, busy, run}: {state: State; busy: boole
       voiceSpeed: lock('screenReaderSpeed', 'cette vitesse', imposed.voiceSpeed),
       startupSound: lock('startupSound', 'le son au démarrage', imposed.startupSound),
     }}>
-    <Button variant="ghost" size="icon-sm" aria-label="Accessibilité"><PersonStanding/></Button>
+    <Button variant="ghost" size="icon" className={headerRound} aria-label="Accessibilité"><PersonStanding/></Button>
   </AccessibilityPopover>;
 }

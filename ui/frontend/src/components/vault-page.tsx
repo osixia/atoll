@@ -30,6 +30,7 @@ import { listWords } from '@/lib/environments';
 import { cn } from '@/lib/utils';
 import { playPageMotion } from '@/lib/page-motion';
 import { personColors, personGradient, personPair } from '@/lib/colors';
+import { headerLeave, headerRound } from '@/components/header-buttons';
 
 // What osixia-atoll-ui says of the start (cmd/osixia-atoll-ui VaultView).
 // The organisation that manages this computer, from its policy, and its
@@ -425,9 +426,9 @@ export function Bare({children, view, organization, background, shutdown: canShu
     <Brand organization={organization}/>
     {center && <div className="absolute left-1/2 -translate-x-1/2">{center}</div>}
     <div className="ml-auto flex items-center gap-2">
-      {view && setView && view.mode !== 'locked' && <AccessibilityChoice view={view} setView={setView} hint="Accessibilité"><Button variant="ghost" size="icon-sm" aria-label="Accessibilité"><PersonStanding/></Button></AccessibilityChoice>}
+      {view && setView && view.mode !== 'locked' && <AccessibilityChoice view={view} setView={setView} hint="Accessibilité"><Button variant="ghost" size="icon" className={headerRound} aria-label="Accessibilité"><PersonStanding/></Button></AccessibilityChoice>}
       {view && setView && view.mode !== 'locked' && canShutdown && <Separator orientation="vertical" className="data-[orientation=vertical]:h-5"/>}
-      {canShutdown && setView && <ShutdownDialog setView={setView} locked={view?.mode === 'locked'}><Button variant="ghost" size="sm" className="-mr-2"><Power/>Éteindre</Button></ShutdownDialog>}
+      {canShutdown && setView && <ShutdownDialog setView={setView} locked={view?.mode === 'locked'}><Button variant="outline" className={headerLeave}><Power/>Éteindre</Button></ShutdownDialog>}
     </div>
   </header>;
   const colour = person ?? view?.person;
