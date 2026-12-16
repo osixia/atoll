@@ -718,7 +718,11 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 			sound := a.environmentAudio(id)
 			return sound.Output, sound.Input
 		}, Capture: libvirt.Capture, Speakers: &speaker.Gates{}, Graph: a.Audio.RoutingGraph,
-			OutputFailed: func() { a.emit("audio:output-failed", nil) }}
+			OutputFailed: func() { a.emit("audio:output-failed", nil) }, UsageChanged: func() {
+				if a.Bars != nil {
+					a.publishAll()
+				}
+			}}
 		a.Audio.GraphChanged = a.Sound.Wake
 	}
 	a.wireFiles()
@@ -2408,6 +2412,9 @@ func (a *App) indicators(e environments.Environment, s settings.Snapshot) bar.In
 		}
 		sound := a.environmentAudio(e.ID)
 		i.NoSpeakers, i.NoMicrophone = !sound.Output, !sound.Input
+		if a.Sound != nil {
+			i.SpeakersUsed, i.MicrophoneUsed = a.Sound.Used(e.ID)
+		}
 		i.NoNetwork = network == settings.NetworkNone
 		i.NoBluetooth = !a.buses(e.ID, settings.BusBluetooth)
 	}

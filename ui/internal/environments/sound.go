@@ -26,6 +26,9 @@ type Sound struct {
 	// Allowed tells what an environment gets, by identifier.
 	Allowed      func(id string) (output, input bool)
 	OutputFailed func()
+	// UsageChanged runs when an islet starts or stops using its speakers or
+	// its microphone (Used), on a goroutine of its own.
+	UsageChanged func()
 
 	mu           sync.Mutex
 	wake         chan struct{}

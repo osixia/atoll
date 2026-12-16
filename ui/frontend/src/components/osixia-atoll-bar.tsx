@@ -291,9 +291,9 @@ function Capsule({indicators, state}: {indicators: BarIndicators; state: BarStat
   // The microphone and the sound of the computer, as the environment may use
   // them: crossed out while cut, the sound by its volume.
   const mic = indicators.noMicrophone ? undefined : !state.microphone.available ? {Icon: MicOff, words: 'micro indisponible', dim: true}
-    : {Icon: state.microphone.muted ? MicOff : Mic, words: state.microphone.muted ? 'micro coupé' : `micro ${state.microphone.volume} %`, dim: false};
+    : {Icon: state.microphone.muted ? MicOff : Mic, words: state.microphone.muted ? 'micro coupé' : `micro ${state.microphone.volume} %`, dim: false, used: indicators.microphoneUsed};
   const sound = indicators.noSpeakers ? undefined : !state.audio.available ? {Icon: VolumeX, words: 'son indisponible', dim: true}
-    : {Icon: volumeIcon(state.audio.volume, state.audio.muted), words: state.audio.muted ? 'son coupé' : `son ${state.audio.volume} %`, dim: false};
+    : {Icon: volumeIcon(state.audio.volume, state.audio.muted), words: state.audio.muted ? 'son coupé' : `son ${state.audio.volume} %`, dim: false, used: indicators.speakersUsed};
   // The camera, while the environment may use it, dimmed when it is plugged
   // elsewhere; one waiting for a choice is a label of the bar.
   const level = indicators.camera;
@@ -303,7 +303,7 @@ function Capsule({indicators, state}: {indicators: BarIndicators; state: BarStat
   // sound and the microphone: its network, its Bluetooth.
   const showLink = !indicators.noNetwork;
   const showBluetooth = state.bluetooth && !indicators.noBluetooth;
-  const label = ['Centre de contrôle', state.airplane && 'mode avion', shield && privateTitles[shield], showLink && `Réseau · ${link.words}`, showBluetooth && 'Bluetooth activé', camera?.words, mic?.words, sound?.words, power.words].filter(Boolean).join(' · ');
+  const label = ['Centre de contrôle', state.airplane && 'mode avion', shield && privateTitles[shield], showLink && `Réseau · ${link.words}`, showBluetooth && 'Bluetooth activé', camera?.words, mic && (mic.used ? `${mic.words}, utilisé` : mic.words), sound && (sound.used ? `${sound.words}, utilisé` : sound.words), power.words].filter(Boolean).join(' · ');
   const divider = <Separator orientation="vertical" className="bg-foreground/25 data-[orientation=vertical]:h-3"/>;
   const media = !!(camera || mic || sound);
   // A line only between two groups that show something: an islet without
@@ -324,12 +324,20 @@ function Capsule({indicators, state}: {indicators: BarIndicators; state: BarStat
     {showBluetooth && <Bluetooth className="size-4"/>}
     {network && media && divider}
     {camera && <camera.Icon className={cn('size-4', camera.dim && 'opacity-50')}/>}
-    {mic && <mic.Icon className={cn('size-4', mic.dim && 'opacity-50')}/>}
-    {sound && <sound.Icon className={cn('size-4', sound.dim && 'opacity-50')}/>}
+    {mic && <InUse used={mic.used}><mic.Icon className={cn('size-4', mic.dim && 'opacity-50')}/></InUse>}
+    {sound && <InUse used={sound.used}><sound.Icon className={cn('size-4', sound.dim && 'opacity-50')}/></InUse>}
     {(network || media) && divider}
     {power.icon}
     <Power className="size-4"/>
   </Indicator>;
+}
+
+// The dot of a camera, a microphone or speakers that the environment uses now
+// (ARCHITECTURE.md 10.7), as phones show it: the violet of Atoll whatever the
+// accent of the organization, the computer saying it, not the brand.
+function InUse({used, children}: {used?: boolean; children: ReactNode}) {
+  if (!used) return children;
+  return <span className="relative flex">{children}<span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-violet-600 ring-2 ring-background"/></span>;
 }
 
 // What the right of a bar shows (ARCHITECTURE.md 10.7): what waits for the

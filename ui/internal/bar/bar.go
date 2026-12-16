@@ -47,6 +47,10 @@ type Indicators struct {
 	// off for the environment in its page; the bar hides them.
 	NoSpeakers   bool `json:"noSpeakers,omitempty"`
 	NoMicrophone bool `json:"noMicrophone,omitempty"`
+	// SpeakersUsed and MicrophoneUsed: the environment plays sound, or takes
+	// the microphone, now, as its relays see it; its bar marks them.
+	SpeakersUsed   bool `json:"speakersUsed,omitempty"`
+	MicrophoneUsed bool `json:"microphoneUsed,omitempty"`
 	// NoNetwork: the environment has no network, by its switch or kept from
 	// the way the computer is connected; its bar shows no link. NoBluetooth:
 	// it may receive no Bluetooth device; its bar shows no Bluetooth. What
