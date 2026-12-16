@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -22,7 +22,7 @@ func send(paths []string) int {
 		chosen, err := desktop.ChooseFiles(ctx)
 		stop()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "file chooser:", err)
+			log.Print("file chooser: ", err)
 			notify(failed, "La fenêtre de choix des fichiers ne s’est pas ouverte.")
 			return 1
 		}
@@ -32,7 +32,7 @@ func send(paths []string) int {
 		paths = chosen
 	}
 	if err := transfer.Send(paths); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		log.Print("send: ", err)
 		notify(failed, explain(err))
 		return 1
 	}
@@ -57,6 +57,6 @@ func explain(err error) string {
 
 func notify(summary, body string) {
 	if err := desktop.Notify(summary, body); err != nil {
-		fmt.Fprintln(os.Stderr, "notification:", err)
+		log.Print("notification: ", err)
 	}
 }

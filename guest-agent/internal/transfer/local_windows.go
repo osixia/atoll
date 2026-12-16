@@ -99,8 +99,11 @@ func (m *Manager) servePipe(h windows.Handle) {
 	defer f.Close()
 	defer windows.DisconnectNamedPipe(h)
 	_ = f.SetDeadline(time.Now().Add(time.Minute))
+	// Each refusal is noted in the log of the service, the command having
+	// no window to show more than a notification in everyday words.
 	reply := func(err error) {
 		if err != nil {
+			log.Printf("send request refused: %v", err)
 			fmt.Fprintf(f, "error %s: %v\n", errorCode(err), err)
 		} else {
 			fmt.Fprintln(f, "ok")
@@ -141,11 +144,14 @@ func (m *Manager) servePipe(h windows.Handle) {
 	// Only once something was read may the guest agent take the rights of its client.
 	id, err := pipeClient(h)
 	if err != nil {
-		log.Printf("send request: %v", err)
 		reply(err)
 		return
 	}
-	reply(m.RequestAs(paths, id))
+	err = m.RequestAs(paths, id)
+	if err == nil {
+		log.Printf("send request: offered %d paths", len(paths))
+	}
+	reply(err)
 }
 
 // decodePaths checks the request: absolute paths in UTF-8, separated by NUL.
@@ -224,13 +230,12 @@ func localSend(raw []byte, timeout time.Duration) error {
 // checkServer gives the paths, and the rights to read them, only to the guest agent
 // itself: a process of session 0, where the services run and where no program
 // of the person can be started, a name taken first by a program of the
-// session being refused.
+// session being refused. The session is asked of the pipe: a person may not
+// open the process of the service, a SYSTEM one, to ask it of the process,
+// which made every send fail as if the service did not answer.
 func checkServer(h windows.Handle) error {
-	var pid, session uint32
-	if err := windows.GetNamedPipeServerProcessId(h, &pid); err != nil {
-		return err
-	}
-	if err := windows.ProcessIdToSessionId(pid, &session); err != nil {
+	var session uint32
+	if r, _, err := getNamedPipeServerSessionId.Call(uintptr(h), uintptr(unsafe.Pointer(&session))); r == 0 {
 		return err
 	}
 	if session != 0 {
@@ -238,6 +243,8 @@ func checkServer(h windows.Handle) error {
 	}
 	return nil
 }
+
+var getNamedPipeServerSessionId = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetNamedPipeServerSessionId")
 
 // Windows menus are updated by the service in the user's security context.
 func SendAvailable() bool { return localSend([]byte{0}, 150*time.Millisecond) == nil }

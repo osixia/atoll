@@ -115,6 +115,10 @@ func timeFor(action agentv1.Action) time.Duration {
 		return TransferRequestTime
 	case agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE:
 		return SlowRequestTime
+	// The relay of a guest update has 85 s to copy the service into the
+	// islet: cut sooner, the copy stops and the islet keeps the old one.
+	case agentv1.Action_ACTION_RUN_GUEST_UPDATE:
+		return SlowRequestTime
 	// The three device VMs may each need a separate shutdown and check.
 	case agentv1.Action_ACTION_HOLDER_GIVE_BACK:
 		return SlowRequestTime
