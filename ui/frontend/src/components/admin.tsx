@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { ChevronDown, KeyRound, UserCog } from 'lucide-react';
+import { KeyRound, UserCog } from 'lucide-react';
 import { api, type AdminState, type State } from '@/bridge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { PasswordInput } from '@/components/password-input';
@@ -8,11 +8,7 @@ import { Button } from '@/components/ui/button';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Switch } from '@/components/ui/switch';
-import { cn } from '@/lib/utils';
-import { adminMinutes, adminOpen, administrationShown, closeAdministration } from '@/lib/admin';
-import { headerPerson } from '@/components/header-buttons';
+import { adminMinutes, adminOpen } from '@/lib/admin';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
@@ -140,56 +136,4 @@ export function AdminCodeSection({state, busy, run}: {state: State; busy: boolea
       </SettingsRow>}
     {reserved.dialog}
   </SettingsSection>;
-}
-
-// The person, in the header of the full window after the brand: with an
-// administrator mode on this computer, a button whose menu holds it, drawn
-// as the menu of the accessibility, one line with its switch. On, the name
-// goes violet with the icon of the mode before it, the menu telling the minutes
-// left under a code; opened from any page, the page stays, its reserved
-// settings appearing in it. The bars keep their badge, a reminder
-// (osixia-atoll-bar); « Administration » in « Cet ordinateur » opens it too.
-export function PersonMenu({state, run, person}: {state: State; run: Run; person: string}) {
-  const id = useId();
-  const [menu, setMenu] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [now, setNow] = useState(Date.now());
-  const admin = state.admin;
-  const until = admin?.until ?? 0;
-  useEffect(() => {
-    if (!until || until <= now) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(60_000, until - now));
-    return () => clearTimeout(timer);
-  }, [until, now]);
-  if (!admin?.available) return <span className="min-w-0 shrink-[2] truncate text-base text-muted-foreground">{person}</span>;
-  const on = administrationShown(state);
-  const change = (next: boolean) => {
-    if (!next) void run(() => closeAdministration(admin));
-    else if (admin.protected) { setMenu(false); setAsking(true); }
-    else void run(() => api().ShowAdmin(true));
-  };
-  return <>
-    <Popover open={menu} onOpenChange={setMenu}>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" aria-label={on ? `${person}, mode administrateur ouvert` : person}
-          className={cn(headerPerson, 'min-w-0 shrink-[2] gap-1.5 text-base font-normal', on ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : 'bg-foreground/6 text-muted-foreground hover:bg-foreground/10')}>
-          {on && <UserCog/>}<span className="truncate">{person}</span><ChevronDown className="opacity-70"/>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="grid w-80 gap-1 rounded-3xl border-foreground/10 bg-background p-2 shadow-2xl shadow-black/40">
-        <div className="flex items-start gap-3 px-3 py-2.5">
-          <span aria-hidden className="flex h-5 items-center text-muted-foreground [&_svg]:size-4"><UserCog/></span>
-          <label htmlFor={id} className="grid min-w-0 flex-1 gap-0.5 select-none">
-            <span className="text-sm font-medium">Mode administrateur</span>
-            <span className="text-xs text-muted-foreground">{on
-              ? (until > 0 ? `Ouvert encore ${adminMinutes(until, now)} min.` : 'Ouvert. Les réglages réservés apparaissent dans chaque page.')
-              : admin.protected ? 'Demande le code administrateur.' : 'Les réglages réservés apparaissent dans chaque page.'}</span>
-          </label>
-          <Switch id={id} className="self-center" checked={on} onCheckedChange={change}/>
-        </div>
-      </PopoverContent>
-    </Popover>
-    {admin.protected && <AdminUnlockDialog admin={admin} open={asking} onOpenChange={setAsking} onUnlocked={() => { setAsking(false); void run(async () => {}); }}
-      description="Les réglages réservés à l’administrateur apparaissent dans chaque page."/>}
-  </>;
 }

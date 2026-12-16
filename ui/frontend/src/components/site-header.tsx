@@ -1,7 +1,7 @@
 import { administrationShown } from '@/lib/admin';
 import { Fragment, useEffect } from 'react';
 import { TriangleAlert, X } from 'lucide-react';
-import { PersonMenu } from '@/components/admin';
+import { PersonMenu } from '@/components/person-menu';
 import { AccessibilityMenu } from '@/components/accessibility-card';
 import { api, type Panel, type State } from '@/bridge';
 import { HeaderBadge } from '@/components/header-badge';
@@ -40,13 +40,13 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
   return <header className="relative z-10 grid h-18 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-8">
     {/* The brand, then, as the bar after the organisation, the person
         whose space is open: the brand a mark, the tabs leading to the
-        pages; the name the menu of the administrator mode (PersonMenu)
-        where this computer has one; no name without a known one. */}
+        pages; the name its menu, the administrator mode and the code of
+        unlocking (PersonMenu); no name without a known one. */}
     <div className="flex min-w-0 items-center gap-3">
       <div className="flex min-w-0 shrink"><Brand organization={state?.organization}/></div>
       {person && <>
         <Separator orientation="vertical" className="data-[orientation=vertical]:h-6"/>
-        {state ? <PersonMenu state={state} run={run} person={person}/> : <span className="min-w-0 shrink-[2] truncate text-base text-muted-foreground">{person}</span>}
+        {state ? <PersonMenu state={state} busy={busy} run={run} person={person}/> : <span className="min-w-0 shrink-[2] truncate text-base text-muted-foreground">{person}</span>}
       </>}
     </div>
     {/* A click opens the first page of the tab, even from one of its own. */}

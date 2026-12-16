@@ -519,8 +519,9 @@ const checkKey = (seen: KeyCheck) => api().CheckSecurityKey(seen);
 // change it. keyRequired: the policy leaves the key alone to choose, whose
 // code given to it has minKeyCode characters at least (ARCHITECTURE.md
 // 6.0.1). startOpen opens it at once, without its button where
-// hideTrigger, onClosed told when it closes.
-export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, remove = false, keyRequired = false, minKeyCode = 0, startOpen = false, hideTrigger = false, onClosed}: {state: State; busy: boolean; run: Run; minSecret: number; keyOffered: boolean; hasKey: boolean; remove?: boolean; keyRequired?: boolean; minKeyCode?: number; startOpen?: boolean; hideTrigger?: boolean; onClosed?: () => void}) {
+// hideTrigger, onClosed told when it closes, onDone when the code changed
+// (a menu without the line « Code changé. » tells it itself).
+export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, remove = false, keyRequired = false, minKeyCode = 0, startOpen = false, hideTrigger = false, onClosed, onDone}: {state: State; busy: boolean; run: Run; minSecret: number; keyOffered: boolean; hasKey: boolean; remove?: boolean; keyRequired?: boolean; minKeyCode?: number; startOpen?: boolean; hideTrigger?: boolean; onClosed?: () => void; onDone?: () => void}) {
   const [open, setOpen] = useState(startOpen);
   const [ticket, setTicket] = useState('');
   const ticketRef = useRef('');
@@ -584,7 +585,7 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, r
         ticketRef.current = '';
         if (remove) await api().RemoveSecret(authorized);
         else await api().ChangeSecret(authorized, secret, useKey);
-        close(); setDone(true);
+        close(); setDone(true); onDone?.();
       }
     } catch (reason) {
       discard(); setCurrent(''); setSecret(''); setAgain('');
