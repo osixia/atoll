@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/systemfetch"
 )
 
 // OS is the OSTree name of the system (its stateroot).
@@ -46,8 +49,9 @@ var basePackages = []string{
 
 // BuildOptions describe one version of the system.
 type BuildOptions struct {
-	Version string // IMAGE_VERSION, e.g. 2026.12.0
-	Key     string // ed25519 secret key in OSTree's format (keygen)
+	UpdateURL string // optional HTTPS publication root
+	Version   string // IMAGE_VERSION, e.g. 2026.12.0
+	Key       string // ed25519 secret key in OSTree's format (keygen)
 	// SecureBoot is the directory of the Secure Boot keys PK, KEK and db
 	// (keygen, secureboot.go): db signs systemd-boot and the UKIs.
 	SecureBoot string
@@ -67,13 +71,16 @@ type BuildOptions struct {
 	SignSummary bool
 }
 
-var versionPattern = regexp.MustCompile(`^[0-9][0-9A-Za-z.~+-]{0,63}$`)
-
 // check refuses a version name out of the pattern, and arguments of the
 // kernel outside development: one of them, systemd.debug_shell, opens a root
 // shell without a password.
 func (o BuildOptions) check() error {
-	if !versionPattern.MatchString(o.Version) {
+	if o.UpdateURL != "" {
+		if _, err := systemfetch.Base(o.UpdateURL); err != nil {
+			return fmt.Errorf("invalid update URL: %w", err)
+		}
+	}
+	if !installmedia.ValidVersion(o.Version) {
 		return fmt.Errorf("version %q: digits, letters and . ~ + - only, starting with a digit", o.Version)
 	}
 	if o.KernelArgs != "" && !o.Development {
@@ -104,10 +111,11 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	if err != nil {
 		return err
 	}
-	public, err := PublicFromSecret(string(secret))
+	private, err := systemPrivateKey(string(secret))
 	if err != nil {
 		return fmt.Errorf("%s: %w", o.Key, err)
 	}
+	public := systemPublicKey(private)
 	sbKeys, err := LoadSecureBootKeys(o.SecureBoot)
 	if err != nil {
 		return fmt.Errorf("Secure Boot keys: %w", err)
@@ -144,8 +152,15 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 			return err
 		}
 	}
+	manifest, err := systemManifest(ctx, r, w, o.Version)
+	if err != nil {
+		return err
+	}
+	if err := writeUpdateManifest(ctx, r, w, manifest, private); err != nil {
+		return err
+	}
 	if o.ISO {
-		if err := makeISO(ctx, r, w, kver, o.Version, o.KernelArgs); err != nil {
+		if err := makeISO(ctx, r, w, kver, o.Version, o.KernelArgs, manifest); err != nil {
 			return err
 		}
 	}
@@ -208,6 +223,14 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	// the first three; until then, the defaults of Debian.
 	files := append(treeFiles(public, OSRelease(string(osRelease), o.Version)),
 		treeFile{Path: "etc/systemd/system/systemd-firstboot.service", Link: "/dev/null"})
+	cert, err := os.ReadFile(w.Host(inDBCert))
+	if err != nil {
+		return err
+	}
+	files = append(files, treeFile{Path: "usr/lib/osixia-atoll/db.crt", Content: string(cert)})
+	if o.UpdateURL != "" {
+		files = append(files, treeFile{Path: "usr/lib/osixia-atoll/system.url", Content: o.UpdateURL + "\n"})
+	}
 	files = append(files, enrollmentFiles(enrollments)...)
 	if !o.Development {
 		files = append(files, noConsoles()...)
@@ -308,7 +331,7 @@ func commit(ctx context.Context, r *Runner, w Work, o BuildOptions, secret strin
 	}
 	defer r.Run(context.WithoutCancel(ctx), "rm", "-f", w.Host(key))
 	if err := r.Chroot(ctx, b, "ostree", "commit", "--repo="+InRepo, "--branch="+Ref,
-		"--tree=dir="+InTree, "--generate-composefs-metadata", "--owner-uid=0", "--owner-gid=0",
+		"--tree=dir="+InTree, "--generate-composefs-metadata", "--generate-sizes", "--owner-uid=0", "--owner-gid=0",
 		"--sign-from-file="+key, "--sign-type=ed25519",
 		"--subject=Osixia Atoll "+o.Version, "--add-metadata-string=version="+o.Version); err != nil {
 		return err
@@ -356,12 +379,6 @@ var HostUSBDrivers = []string{"xhci_pci", "xhci_pci_renesas", "ehci_pci", "ohci_
 // RootLabel is the GPT label of the partition that holds the system.
 const RootLabel = "osixia-atoll-root"
 
-// UKIName is the file of a slot's UKI on the EFI partition; systemd-boot
-// orders them by the IMAGE_VERSION they carry, not by name.
-func UKIName(version, slot string) string {
-	return fmt.Sprintf("osixia-atoll-%s-%s.efi", version, slot)
-}
-
 func makeUKI(ctx context.Context, r *Runner, w Work, kver, version, slot, extra string) error {
 	modules := filepath.Join(InTree, "usr/lib/modules", kver)
 	return r.Chroot(ctx, w.Builder(), "ukify", "build",
@@ -372,7 +389,7 @@ func makeUKI(ctx context.Context, r *Runner, w Work, kver, version, slot, extra 
 		// starts, needs no signature of its own, and systemd-sbsign cannot
 		// tell ukify whether Debian's already has one.
 		"--signtool=systemd-sbsign", "--secureboot-private-key="+inDBKey, "--secureboot-certificate="+inDBCert, "--no-sign-kernel",
-		"--output="+filepath.Join(InOut, UKIName(version, slot)))
+		"--output="+filepath.Join(InOut, installmedia.UKIName(version, slot)))
 }
 
 func kernelVersion(w Work) (string, error) {
@@ -438,11 +455,6 @@ type treeFile struct {
 	Link    string
 }
 
-// BootTimeout is how long a new version has to be confirmed by Atoll
-// before the computer restarts on the previous one (ARCHITECTURE.md 13.3,
-// of the order of 5 minutes, to be settled).
-const BootTimeout = "5min"
-
 // noCodeDir holds, in the tree, what the system's initramfs gets beside
 // dracut's modules: root and data are opened by the TPM alone, never by a
 // typed code (ARCHITECTURE.md 6.0.1, « Récupération »). The password
@@ -464,6 +476,7 @@ const (
 func treeFiles(public, osRelease string) []treeFile {
 	return append([]treeFile{
 		{Path: "usr/lib/os-release", Content: osRelease},
+		{Path: "usr/lib/osixia-atoll/system.ref", Content: Ref + "\n"},
 		// mmdebstrap copies the name and the name servers of the computer
 		// that builds: neither belongs in a published system. osixia-atoll-agent
 		// sets the computer's name at each start.
@@ -494,7 +507,7 @@ func treeFiles(public, osRelease string) []treeFile {
 		// does not give: root and data bound to Secure Boot once it is
 		// active under the product's keys (diskseal.go of the agent), its
 		// failure said in the journal without holding Atoll.
-		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
+		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket\nAfter=osixia-atoll-system-fetch.socket\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
 			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n" +
 			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --hold-usb --installation=iso\n"},
 		// The new version is confirmed only once Atoll serves.
@@ -505,7 +518,14 @@ func treeFiles(public, osRelease string) []treeFile {
 			"ConditionKernelCommandLine=!" + InstallFlag + "\n\n" +
 			"[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n"},
 		{Path: "usr/lib/systemd/system/boot-complete.target.requires/osixia-atoll-boot-ok.service", Link: "../osixia-atoll-boot-ok.service"},
-		{Path: "usr/lib/systemd/system/boot-complete.target.d/osixia-atoll-timeout.conf", Content: "[Unit]\nJobTimeoutSec=" + BootTimeout + "\nJobTimeoutAction=reboot-force\n"},
+		// A failed agent cancels the boot-complete job, including any job
+		// timeout. Start the timer independently in the trial transaction.
+		{Path: "usr/lib/systemd/system/systemd-bless-boot.service.d/osixia-atoll.conf", Content: "[Unit]\nWants=osixia-atoll-boot-timeout.timer\nAfter=osixia-atoll-boot-timeout.timer\n\n" +
+			"[Service]\nExecStartPost=/usr/bin/systemctl --no-block stop osixia-atoll-boot-timeout.timer\n"},
+		{Path: "usr/lib/systemd/system/osixia-atoll-boot-timeout.timer", Content: "[Unit]\nDescription=Limit an Osixia Atoll trial boot\nDefaultDependencies=no\nConflicts=shutdown.target\nBefore=shutdown.target boot-complete.target\n" +
+			"ConditionKernelCommandLine=ostree\nConditionKernelCommandLine=!" + InstallFlag + "\nConditionPathExistsGlob=/sys/firmware/efi/efivars/LoaderBootCountPath-*\n\n" +
+			fmt.Sprintf("[Timer]\nOnBootSec=%dmin\nAccuracySec=1s\n", policy.DefaultUpdateBootMinutes)},
+		{Path: "usr/lib/systemd/system/osixia-atoll-boot-timeout.service", Content: "[Unit]\nDescription=Restart after an unconfirmed Osixia Atoll boot\nDefaultDependencies=no\nRefuseManualStart=yes\nSuccessAction=reboot-force\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n"},
 		{Path: "usr/lib/systemd/system.conf.d/osixia-atoll-watchdog.conf", Content: "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"},
 		// OSTree takes /boot; the EFI partition goes to /efi, where
 		// systemd-bless-boot confirms the entry.

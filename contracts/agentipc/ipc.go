@@ -110,6 +110,11 @@ const (
 // timeFor is how long action may take.
 func timeFor(action agentv1.Action) time.Duration {
 	switch action {
+	// The USB VM can take a full file deadline for each of the two reads.
+	case agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE:
+		return TransferRequestTime
+	case agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE:
+		return SlowRequestTime
 	// The three device VMs may each need a separate shutdown and check.
 	case agentv1.Action_ACTION_HOLDER_GIVE_BACK:
 		return SlowRequestTime

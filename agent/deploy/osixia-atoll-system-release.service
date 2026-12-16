@@ -1,0 +1,37 @@
+[Unit]
+Description=Release the inactive Osixia Atoll boot entry
+RefuseManualStart=yes
+AssertKernelCommandLine=ostree
+AssertKernelCommandLine=!osixia-atoll.install
+AssertPathIsMountPoint=/efi
+RequiresMountsFor=/efi /sysroot/ostree /var/lib/osixia-atoll
+Requisite=osixia-atoll-agent.service
+Requires=osixia-atoll-boot-ok.service
+After=osixia-atoll-agent.service osixia-atoll-boot-ok.service systemd-bless-boot.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --release-system-slot
+TimeoutStartSec=2min
+UMask=0077
+RuntimeDirectory=osixia-atoll-system-release
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+ReadWritePaths=/efi/EFI/Linux
+TemporaryFileSystem=/var/lib/osixia-atoll:ro
+BindReadOnlyPaths=/var/lib/osixia-atoll/agent/system-update/incoming /var/lib/osixia-atoll/agent/policy

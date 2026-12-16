@@ -1,6 +1,7 @@
 [Unit]
 Description=Osixia Atoll privileged agent
-After=network.target
+After=network.target osixia-atoll-dns.socket
+Requires=osixia-atoll-dns.socket
 # The images of the system VMs, installed under /usr/lib/osixia-atoll/vm by
 # their packages, seen under /run, where libvirt accepts them
 # (run-osixia\x2datoll-vm.mount); a VM whose image is absent does not start.

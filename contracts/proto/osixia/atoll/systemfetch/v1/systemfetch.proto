@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package osixia.atoll.systemfetch.v1;
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/systemfetch/v1;systemfetchv1";
+
+// One operation per private connection. Every request comes from the agent.
+message Request {
+  string url = 1;
+  int64 limit = 2;
+}
+
+// Nonempty chunks followed by a single end marker. A closed connection
+// before that marker always aborts the operation.
+message Reply {
+  bytes data = 1;
+  bool end = 2;
+}

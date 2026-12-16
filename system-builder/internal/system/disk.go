@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/osixia/atoll/contracts/installmedia"
 )
 
 // PostCopyName is the name under which the command, copied at the root of
@@ -37,7 +39,7 @@ func Disk(ctx context.Context, r *Runner, w Work, o DiskOptions) error {
 		o.Size = "6G"
 	}
 	b := w.Builder()
-	efi := filepath.Join(w.Host(InOut), UKIName(o.Version, "a"))
+	efi := filepath.Join(w.Host(InOut), installmedia.UKIName(o.Version, "a"))
 	if _, err := os.Stat(efi); err != nil {
 		return fmt.Errorf("%s: %w", efi, errNoBuild)
 	}
@@ -74,7 +76,7 @@ func Disk(ctx context.Context, r *Runner, w Work, o DiskOptions) error {
 	for _, s := range [][]string{
 		{"ln", "-s", deployment, w.Host(filepath.Join(sysroot, "ostree/root.a"))},
 		{"install", "-D", "-m", "644", w.Host("/usr/lib/systemd/boot/efi/systemd-bootx64.efi"), w.Host(filepath.Join(esp, "EFI/BOOT/BOOTX64.EFI"))},
-		{"install", "-D", "-m", "644", efi, w.Host(filepath.Join(esp, "EFI/Linux", UKIName(o.Version, "a")))},
+		{"install", "-D", "-m", "644", efi, w.Host(filepath.Join(esp, "EFI/Linux", installmedia.UKIName(o.Version, "a")))},
 		{"install", "-m", "755", r.Self, w.Host(filepath.Join(sysroot, PostCopyName))},
 	} {
 		if err := r.Run(ctx, s...); err != nil {

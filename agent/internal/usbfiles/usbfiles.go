@@ -24,6 +24,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/contracts/installmedia"
 )
 
 // Bounds of a listing: a key holds many files, the person looks for a few.
@@ -45,6 +46,11 @@ var FileSystems = []struct{ Name, Options string }{
 	{"iso9660", ""},
 }
 
+// ISOMembers resolves update files inside one open image in the USB VM.
+type ISOMembers interface {
+	Member(name string) (*io.SectionReader, error)
+}
+
 // Store reads the keys of one side, one listing or reading at a time.
 type Store struct {
 	// Block is sysfs, its block, and Dev the devices; Mounts the folder
@@ -58,13 +64,17 @@ type Store struct {
 	// Run runs f where the mounts are made and seen, such as the thread
 	// of a mount namespace; nil runs it in place.
 	Run func(f func())
+	// Only the USB VM supplies a reader for files inside an ISO.
+	OpenISO func(io.ReaderAt) (ISOMembers, error)
 
 	mu   sync.Mutex
 	kept struct {
-		busID, path string
-		f           *os.File
-		close       func()
-		timer       *time.Timer
+		busID, partition, path string
+		root                   *os.Root
+		iso                    ISOMembers
+		f                      *os.File
+		close                  func()
+		timer                  *time.Timer
 	}
 }
 
@@ -168,6 +178,7 @@ func (s *Store) list(r *usbvmv1.ListFiles) *usbvmv1.FileList {
 	s.wake()
 	list := &usbvmv1.FileList{Done: true}
 	visited := 0
+	updates := slices.Contains(r.Extensions, installmedia.ManifestName)
 	// A device is unreadable while none of its partitions mounts.
 	devices, readable := map[string]bool{}, map[string]bool{}
 	for _, p := range s.Partitions() {
@@ -194,7 +205,10 @@ func (s *Store) list(r *usbvmv1.ListFiles) *usbvmv1.FileList {
 				return nil
 			}
 			if d.IsDir() {
-				if strings.Count(rel, "/") >= maxDepth-1 {
+				// A full repository at the root of a key sorts before
+				// uki/ and would exhaust the visit budget by itself.
+				if strings.Count(rel, "/") >= maxDepth-1 ||
+					(updates && strings.HasSuffix("/"+rel, "/"+installmedia.RepoDir+"/objects")) {
 					return fs.SkipDir
 				}
 				return nil
@@ -230,8 +244,15 @@ func (s *Store) Read(r *usbvmv1.ReadFile) *usbvmv1.FileContent {
 	s.run(func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if r.IsoMember != "" && (s.OpenISO == nil || r.Length == 0 || !strings.EqualFold(path.Ext(r.Path), ".iso") || !usbvm.ValidUpdateMember(r.IsoMember)) {
+			err = errors.New("invalid ISO request")
+			return
+		}
 		if r.Length > 0 {
 			data, err = s.readPart(r)
+			if err != nil {
+				s.closeKept()
+			}
 		} else {
 			s.closeKept()
 			data, err = s.read(r)
@@ -247,54 +268,101 @@ func (s *Store) Read(r *usbvmv1.ReadFile) *usbvmv1.FileContent {
 // closeKept closes the file read by parts and unmounts its partition. The
 // caller holds s.mu, where the mounts are made.
 func (s *Store) closeKept() {
-	if s.kept.f == nil {
+	k := &s.kept
+	if k.root == nil {
 		return
 	}
-	s.kept.timer.Stop()
-	s.kept.close()
-	s.kept.f, s.kept.close, s.kept.timer = nil, nil, nil
+	k.timer.Stop()
+	if k.f != nil {
+		k.f.Close()
+	}
+	k.close()
+	k.root, k.iso, k.f, k.close, k.timer = nil, nil, nil, nil, nil
 }
 
-// readPart reads a part of a file, short at its end, from the file kept open
-// when it is the same. The caller holds s.mu.
+// readPart keeps the mount while the agent asks for successive files of
+// the same partition. The ISO index belongs to the open file alone.
 func (s *Store) readPart(r *usbvmv1.ReadFile) ([]byte, error) {
-	if r.Length > usbvm.MaxFile-1024 || r.Offset > math.MaxInt64 {
+	if r.Length > usbvm.MaxFile-1024 || r.Offset > math.MaxInt64 || usbvm.CheckFile(r.BusId, r.Path) != nil {
 		return nil, errors.New("invalid part")
 	}
-	if s.kept.f == nil || s.kept.busID != r.BusId || s.kept.path != r.Path {
+	k := &s.kept
+	partition, rel, _ := strings.Cut(r.Path, "/")
+	if k.root == nil || k.busID != r.BusId || k.partition != partition {
 		s.closeKept()
-		f, closeAll, err := s.open(r)
+		root, closeAll, err := s.openPartition(r.BusId, partition)
 		if err != nil {
 			return nil, err
 		}
-		s.kept.busID, s.kept.path, s.kept.f, s.kept.close = r.BusId, r.Path, f, closeAll
-		s.kept.timer = time.AfterFunc(keptFor, func() {
+		k.busID, k.partition, k.root, k.close = r.BusId, partition, root, closeAll
+		k.timer = time.AfterFunc(keptFor, func() {
 			s.run(func() {
 				s.mu.Lock()
 				defer s.mu.Unlock()
-				s.closeKept()
+				if k.root == root {
+					s.closeKept()
+				}
 			})
 		})
 	}
-	s.kept.timer.Reset(keptFor)
-	data := make([]byte, r.Length)
-	n, err := s.kept.f.ReadAt(data, int64(r.Offset))
+	k.timer.Reset(keptFor)
+	if k.f == nil || k.path != r.Path {
+		if k.f != nil {
+			k.f.Close()
+			k.f, k.iso = nil, nil
+		}
+		f, err := openFile(k.root, rel)
+		if err != nil {
+			return nil, err
+		}
+		k.path, k.f = r.Path, f
+	}
+	var file io.ReaderAt = k.f
+	length := int64(r.Length)
+	if r.IsoMember != "" {
+		if k.iso == nil {
+			iso, err := s.OpenISO(k.f)
+			if err != nil {
+				return nil, err
+			}
+			k.iso = iso
+		}
+		part, err := k.iso.Member(r.IsoMember)
+		if err != nil {
+			return nil, err
+		}
+		if r.Offset >= uint64(part.Size()) {
+			return nil, nil
+		}
+		file = part
+		length = min(length, part.Size()-int64(r.Offset))
+	}
+	data := make([]byte, length)
+	n, err := file.ReadAt(data, int64(r.Offset))
 	if err != nil && err != io.EOF {
-		s.closeKept()
 		return nil, err
+	}
+	if r.IsoMember != "" && n < len(data) {
+		return nil, io.ErrUnexpectedEOF
 	}
 	return data[:n], nil
 }
 
 func (s *Store) read(r *usbvmv1.ReadFile) ([]byte, error) {
-	if r.MaxSize > usbvm.MaxFile-1024 {
+	if r.MaxSize > usbvm.MaxFile-1024 || r.Offset != 0 || usbvm.CheckFile(r.BusId, r.Path) != nil {
 		return nil, errors.New("invalid path")
 	}
-	f, closeAll, err := s.open(r)
+	partition, rel, _ := strings.Cut(r.Path, "/")
+	root, closeAll, err := s.openPartition(r.BusId, partition)
 	if err != nil {
 		return nil, err
 	}
 	defer closeAll()
+	f, err := openFile(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, int64(r.MaxSize)+1))
 	if err != nil {
 		return nil, err
@@ -305,16 +373,10 @@ func (s *Store) read(r *usbvmv1.ReadFile) ([]byte, error) {
 	return data, nil
 }
 
-// open opens a file of List, confined to its partition, which stays mounted
-// until the function returned is called.
-func (s *Store) open(r *usbvmv1.ReadFile) (*os.File, func(), error) {
-	name, rel, ok := strings.Cut(r.Path, "/")
-	if !ok || path.Clean(rel) != rel || rel == "." || strings.HasPrefix(rel, "../") {
-		return nil, nil, errors.New("invalid path")
-	}
+func (s *Store) openPartition(busID, name string) (*os.Root, func(), error) {
 	s.wake()
 	parts := s.Partitions()
-	i := slices.IndexFunc(parts, func(p Partition) bool { return p.Name == name && p.BusID == r.BusId })
+	i := slices.IndexFunc(parts, func(p Partition) bool { return p.Name == name && p.BusID == busID })
 	if i < 0 {
 		return nil, nil, errors.New("no such partition")
 	}
@@ -322,27 +384,25 @@ func (s *Store) open(r *usbvmv1.ReadFile) (*os.File, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// The root keeps the file inside the partition, links included.
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		unmount()
 		return nil, nil, err
 	}
-	defer root.Close()
-	info, err := root.Lstat(rel)
-	if err == nil && !info.Mode().IsRegular() {
-		err = errors.New("not a regular file")
-	}
-	var f *os.File
-	if err == nil {
-		f, err = root.Open(rel)
-	}
-	if err != nil {
-		unmount()
-		return nil, nil, err
-	}
-	return f, func() {
-		f.Close()
+	return root, func() {
+		root.Close()
 		unmount()
 	}, nil
+}
+
+// The root keeps the file inside the partition, links included.
+func openFile(root *os.Root, rel string) (*os.File, error) {
+	info, err := root.Lstat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	return root.Open(rel)
 }

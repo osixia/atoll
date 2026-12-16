@@ -59,8 +59,7 @@ type Linux struct {
 	// its clear side faces the firewall VM, its encrypted side reaches the
 	// servers of the tunnels only.
 	VM VMTunnels
-	// Resolve gives the addresses of a server of a tunnel for the VM; the
-	// resolver of the host by default.
+	// Resolve replaces the isolated resolver in tests.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Firewall applies the plan of the firewall in the firewall VM
 	// (ARCHITECTURE.md 11.6.3): the host has no address on the links of the
@@ -217,8 +216,8 @@ func (l *Linux) generation() (uint32, bool) {
 // configureVM prepares the tunnel of v for the VPN VM: its server resolved
 // by the host, IPv4 only, the VM having no IPv6, and the addresses of the
 // environments that use it.
-func (l *Linux) configureVM(ctx context.Context, v *agentv1.Vpn, previous *vpnvmv1.Tunnel) error {
-	endpoint, err := l.resolveEndpoint(ctx, v.Endpoint)
+func (l *Linux) configureVM(ctx context.Context, dns *serverDNS, v *agentv1.Vpn, previous *vpnvmv1.Tunnel) error {
+	endpoint, err := dns.resolveEndpoint(ctx, v.Endpoint)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errUnresolved, err)
 	}
@@ -290,32 +289,8 @@ func (l *Linux) configureVM(ctx context.Context, v *agentv1.Vpn, previous *vpnvm
 	return nil
 }
 
-// resolveEndpoint gives the address and port of the server endpoint, which
-// the host resolves for the VM, which resolves nothing.
-// resolver resolves the names of the servers of the tunnels and of the time.
-// Behind the firewall VM, it asks that VM alone, which sends these names
-// outside the tunnels: never the resolver of the host, which personal
-// settings, such as the domains of a WireGuard connection of
-// NetworkManager, may send where the host cannot go (essai du 3 novembre
-// 2026).
-func (l *Linux) resolver() func(context.Context, string) ([]netip.Addr, error) {
-	if l.Resolve != nil {
-		return l.Resolve
-	}
-	resolver := net.DefaultResolver
-	if l.NetworkVM {
-		server := net.JoinHostPort(Gateway(fwvm.HostIndex), "53")
-		resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, network, server)
-		}}
-	}
-	return func(ctx context.Context, host string) ([]netip.Addr, error) {
-		return resolver.LookupNetIP(ctx, "ip4", host)
-	}
-}
-
-func (l *Linux) resolveEndpoint(ctx context.Context, endpoint string) (string, error) {
+// A numeric server needs no lookup and starts no resolver.
+func (dns *serverDNS) resolveEndpoint(ctx context.Context, endpoint string) (string, error) {
 	host, port, err := net.SplitHostPort(endpoint)
 	if err != nil {
 		return "", err
@@ -326,9 +301,7 @@ func (l *Linux) resolveEndpoint(ctx context.Context, endpoint string) (string, e
 		}
 		return a.String() + ":" + port, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	addresses, err := l.resolver()(ctx, host)
+	addresses, err := dns.lookup(ctx, host)
 	if err != nil {
 		return "", err
 	}
@@ -508,6 +481,8 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 			return err
 		}
 	}
+	dns := l.serverDNS()
+	defer dns.close()
 	for _, v := range vpns {
 		l.known[v.Id] = true
 		if !v.Enabled && !Required(v, "") || v.Idle {
@@ -531,7 +506,7 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 		if _, ok := l.since[v.Id]; !ok {
 			l.since[v.Id] = time.Now()
 		}
-		err := l.configureVM(ctx, v, previous[v.Id])
+		err := l.configureVM(ctx, dns, v, previous[v.Id])
 		l.lastTry[v.Id] = time.Now()
 		l.prepared[v.Id] = err == nil
 		l.unresolved[v.Id] = errors.Is(err, errUnresolved)
@@ -558,14 +533,14 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 	}
 	l.configs = vpns
 	l.needsApply = false
-	return l.settle(ctx, vpns)
+	return l.settle(ctx, vpns, dns)
 }
 
 // settle reads the state of the tunnels just applied. A presence at the
 // office proved or lost meanwhile is applied next, Wake asking for it: not
 // a failure, which would close everything until the next try.
-func (l *Linux) settle(ctx context.Context, vpns []*agentv1.Vpn) error {
-	if err := l.Refresh(ctx, vpns); !errors.Is(err, errNeedsApply) {
+func (l *Linux) settle(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS) error {
+	if err := l.refresh(ctx, vpns, dns); !errors.Is(err, errNeedsApply) {
 		return err
 	}
 	return nil
@@ -728,6 +703,12 @@ func (l *Linux) failure(id string) string {
 }
 
 func (l *Linux) Refresh(ctx context.Context, vpns []*agentv1.Vpn) error {
+	dns := l.serverDNS()
+	defer dns.close()
+	return l.refresh(ctx, vpns, dns)
+}
+
+func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS) error {
 	if l.needsApply {
 		return errNeedsApply
 	}
@@ -736,7 +717,7 @@ func (l *Linux) Refresh(ctx context.Context, vpns []*agentv1.Vpn) error {
 		return l.nftKept(ctx, l.Rules(vpns))
 	}
 	if l.NetworkVM && l.Upstream != nil {
-		l.tick(ctx)
+		l.tick(ctx, dns)
 	}
 	l.followPresence(vpns)
 	for _, v := range vpns {
@@ -834,7 +815,7 @@ func (l *Linux) Refresh(ctx context.Context, vpns []*agentv1.Vpn) error {
 		// The server may have moved: resolved again, it is given to the VM,
 		// and the encrypted side reaches its new address only.
 		if t := l.tunnels[v.Id]; t != nil {
-			endpoint, err := l.resolveEndpoint(ctx, v.Endpoint)
+			endpoint, err := dns.resolveEndpoint(ctx, v.Endpoint)
 			l.unresolved[v.Id] = err != nil
 			if err == nil && endpoint != t.Endpoint {
 				t.Endpoint = endpoint

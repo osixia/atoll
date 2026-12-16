@@ -1,0 +1,12 @@
+[Unit]
+Description=Osixia Atoll private DNS channel for tunnel and time servers
+ConditionKernelCommandLine=!osixia-atoll.install
+
+[Socket]
+ListenStream=/run/osixia-atoll-dns.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes

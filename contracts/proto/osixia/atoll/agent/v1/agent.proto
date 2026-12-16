@@ -246,6 +246,8 @@ message Request {
   // ACTION_SAVE_DISPLAYS: the layout of the screens, opaque to
   // osixia-atoll-agent.
   bytes displays = 124;
+  reserved 132, 133;
+  reserved "system_manifest", "system_signature";
 }
 
 // DeviceRules are the rules of the person for the devices (ARCHITECTURE.md
@@ -887,6 +889,10 @@ enum Action {
   ACTION_REQUIRED_ISLETS_STARTED = 178;
   // Check the current connection again while the portal page is open.
   ACTION_PORTAL_CHECK = 179;
+  // Check a signed system update on our ISO (ARCHITECTURE.md 13.3).
+  ACTION_CHECK_SYSTEM_UPDATE = 180;
+  // Prepare a signed system update from the configured source or usb_file.
+  ACTION_PREPARE_SYSTEM_UPDATE = 181;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1587,6 +1593,8 @@ message Response {
   uint64 required_islets_retry = 103;
   // A new value requests the unprivileged test on a limited host connection.
   uint64 portal_probe = 104;
+  // A verified offer only, not a prepared deployment.
+  string system_update_version = 105;
 }
 
 // FirmwareProtections are the protections of the firmware and the processor
@@ -2209,6 +2217,8 @@ enum FileKind {
   // What brings updates without network: a catalog of islets with its
   // files beside it (ARCHITECTURE.md 12.4), read by parts (ACTION_USB_READ).
   FILE_KIND_UPDATES = 9;
+  // An ISO file or the manifest beside the UKIs.
+  FILE_KIND_SYSTEM_UPDATE = 10;
 }
 
 // UsbFile is a file of a storage device of the USB VM: the device, by its

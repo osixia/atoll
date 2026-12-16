@@ -15,6 +15,26 @@ Scénarios :
 5. Révocation d’un accès micro ou réseau ;
 6. Démarrage : ordinateur, ouverture du coffre, VM système.
 
+## Second déploiement OSTree sur Atoll démarré (16 décembre 2026)
+
+VM KVM du poste de développement, deux processeurs virtuels, 2 200 Mio de mémoire, disque de test en instantané, ext4 et composefs signé. Un passage avec de petits arbres et UKI de test signés. Signal de disponibilité de l’agent permanent simulé. Mesures systemd de la tâche de préparation, de la vérification des fichiers reçus à la conservation de l’UKI, hors transfert et tâche distincte de retrait de l’entrée EFI.
+
+| Préparation | Temps écoulé | Temps CPU | Pic mémoire |
+| --- | ---: | ---: | ---: |
+| Emplacement libre | 3,98 s | 2,72 s | 145,2 Mio |
+| Réutilisation de cet emplacement pour une autre version | 2,72 s | 2,30 s | 24,5 Mio |
+
+Les deux passages se suivent dans la même VM. Les fichiers déjà protégés par fs-verity et les caches diffèrent. Ces pics ponctuels restent à mesurer avec une version complète du système.
+
+## Lecture des objets OSTree dans une ISO de mise à jour (15 décembre 2026)
+
+Sur le poste de développement, le lecteur de la VM USB parcourt localement une ISO hybride temporaire construite avec xorriso et Joliet. Lecture de 10 532 objets dans l’ordre des noms, soit 268 637 084 octets, et calcul des SHA-256, tous identiques à ceux des fichiers du dépôt. Temps médians de trois passages, hors construction de l’image, support physique, VM et transport.
+
+| Lecture des répertoires Joliet | Médiane | Minimum à maximum |
+|---|---:|---:|
+| Sans cache | 1,803 s | 1,707 à 1,884 s |
+| Un répertoire en cache par niveau | 0,909 s | 0,895 à 1,231 s |
+
 ## Contrôleur USB des îlots au repos (14 décembre 2026)
 
 Sur le portable de développement, deux VM de test tournent en parallèle sous QEMU 10.2.1 et KVM avec la même configuration q35, deux processeurs virtuels, 384 Mio, Linux 7.3.8 en initramfs minimal et le pointeur USB virtuel. Une seule mesure de 30 s par processus QEMU, après chargement des pilotes et 4 s de repos, sans bureau ni redirection active.

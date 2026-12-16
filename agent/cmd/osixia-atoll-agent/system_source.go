@@ -1,0 +1,321 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/usbvm"
+	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/systemfetch"
+)
+
+// The running deployment supplies its branch and key. Read the immutable
+// defaults under /usr, never the USB files or the writable copy in /etc.
+func installedUpdatePolicy(usr string, revoked []string) (systemUpdatePolicy, error) {
+	read := func(name string, limit int64) (string, error) {
+		f, err := os.Open(filepath.Join(usr, name))
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, limit+1))
+		if err != nil || int64(len(b)) > limit {
+			return "", errors.New("invalid installed system metadata")
+		}
+		return strings.TrimSuffix(string(b), "\n"), nil
+	}
+	release, err := read("lib/os-release", 64<<10)
+	if err != nil {
+		return systemUpdatePolicy{}, err
+	}
+	var version string
+	for line := range strings.SplitSeq(release, "\n") {
+		if v, ok := strings.CutPrefix(line, "IMAGE_VERSION="); ok {
+			if version != "" || !installmedia.ValidVersion(v) {
+				return systemUpdatePolicy{}, errors.New("invalid image version")
+			}
+			version = v
+		}
+	}
+	ref, err := read("lib/osixia-atoll/system.ref", 256)
+	if err != nil {
+		return systemUpdatePolicy{}, err
+	}
+	raw, err := read("etc/ostree/initramfs-root-binding.key", 128)
+	if err != nil {
+		return systemUpdatePolicy{}, err
+	}
+	key, err := base64.StdEncoding.Strict().DecodeString(raw)
+	if err != nil || len(key) != ed25519.PublicKeySize || base64.StdEncoding.EncodeToString(key) != raw || version == "" || ref == "" {
+		return systemUpdatePolicy{}, errors.New("invalid installed system trust data")
+	}
+	return systemUpdatePolicy{trusted: key, revoked: revoked, authorizedRef: ref, currentVersion: version}, nil
+}
+
+// ISO 9660 addresses at most 2^32 logical blocks of 2048 bytes.
+const maxSystemISO = 1 << 43
+
+func updateFile(name string, size uint64) bool {
+	if !filepath.IsLocal(name) || path.Clean(name) != name {
+		return false
+	}
+	return (strings.EqualFold(path.Ext(name), ".iso") && size <= maxSystemISO) ||
+		(size <= installmedia.MaxManifestSize && strings.HasSuffix(name, "/"+installmedia.UKIDir+"/"+installmedia.ManifestName))
+}
+
+func (p systemUpdatePolicy) checkSource(ctx context.Context, src systemSource) (installmedia.Manifest, error) {
+	doc, err := src(ctx, installmedia.UKIDir+"/"+installmedia.ManifestName, installmedia.MaxManifestSize)
+	if err != nil {
+		return installmedia.Manifest{}, err
+	}
+	defer doc.Close()
+	// Finish each reply before the next request on a shared connection.
+	raw, err := io.ReadAll(io.LimitReader(doc, installmedia.MaxManifestSize+1))
+	if err != nil || len(raw) > installmedia.MaxManifestSize {
+		return installmedia.Manifest{}, errors.New("invalid system manifest")
+	}
+	sig, err := src(ctx, installmedia.UKIDir+"/"+installmedia.SignatureName, ed25519.SignatureSize)
+	if err != nil {
+		return installmedia.Manifest{}, err
+	}
+	defer sig.Close()
+	return p.verifyManifest(ctx, bytes.NewReader(raw), sig)
+}
+
+// The publication address comes only from the installed image. Never
+// accept a caller's URL, a local download path or a trust key.
+func onlineSystemSource(ctx context.Context) (systemSource, func(), error) {
+	f, err := os.Open("/usr/lib/osixia-atoll/system.url")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 2049))
+	if err != nil || len(b) > 2048 {
+		return nil, nil, systemfetch.ErrInvalid
+	}
+	base, err := systemfetch.Base(strings.TrimSuffix(string(b), "\n"))
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", systemfetch.Socket)
+	if err != nil {
+		return nil, nil, err
+	}
+	if uid, err := agentipc.PeerUID(conn); err != nil || uid != 0 {
+		conn.Close()
+		return nil, nil, systemfetch.ErrInvalid
+	}
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	closeSource := func() { stop(); conn.Close() }
+	return func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return systemfetch.Get(conn, base, name, limit)
+	}, closeSource, nil
+}
+
+// A single operation owns the channel and the hand-off to systemd.
+// Closing a space cancels network work even if the UI has already exited.
+type systemOperations struct {
+	mu     sync.Mutex
+	cancel context.CancelFunc
+}
+
+func (s *systemOperations) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel != nil {
+		s.cancel()
+	}
+}
+
+func (s *systemOperations) begin(parent context.Context, timeout time.Duration) (context.Context, func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel != nil {
+		return nil, nil, false
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	s.cancel = cancel
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		s.cancel = nil
+		s.mu.Unlock()
+	}, true
+}
+
+func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		list := r.Action == agentv1.Action_ACTION_USB_FILES && r.FileKind == agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE
+		prepare := r.Action == agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE
+		if !list && !prepare && r.Action != agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE {
+			return call(ctx, r)
+		}
+		reply := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+		if reply.Error != "" {
+			return reply
+		}
+		fail := func(msg string) *agentv1.Response { reply.Error = msg; return reply }
+		if !iso || !open() {
+			return fail("La recherche de mises à jour est indisponible.")
+		}
+		var usb *usbvm.Manager
+		if list || r.UsbFile != nil {
+			usb = usbNow()
+			if usb == nil {
+				return fail(errNoKeys.Error())
+			}
+			if list {
+				var err error
+				reply.UsbFiles, reply.UsbUnreadable, err = listFiles(usb, r.FileKind)
+				if err != nil {
+					return fail("Impossible de lire la clé.")
+				}
+				return reply
+			}
+		}
+		if prepare && low() {
+			return fail("Branchez cet ordinateur avant de préparer la mise à jour.")
+		}
+		parent, timeout := ctx, agentipc.SlowRequestTime
+		if prepare {
+			parent, timeout = lifetime, agentipc.TransferRequestTime
+		}
+		op, end, ok := s.begin(parent, timeout)
+		if !ok {
+			return fail("Une mise à jour est déjà en cours.")
+		}
+		defer end()
+		p, err := installedUpdatePolicy("/usr", revoked())
+		if err != nil {
+			return fail("Les informations de mise à jour de cet ordinateur sont indisponibles.")
+		}
+		valid := func() bool {
+			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) && (!prepare || !low())
+		}
+		if !valid() {
+			return fail("La vérification a été interrompue.")
+		}
+		var src systemSource
+		var done func()
+		if usb != nil {
+			src, err = usbSystemSource(r.UsbFile, usb)
+		} else {
+			src, done, err = onlineSystemSource(op)
+			if err == nil {
+				done = sync.OnceFunc(done)
+				defer done()
+			}
+		}
+		if err != nil {
+			return fail("Impossible d’accéder aux mises à jour.")
+		}
+		var m installmedia.Manifest
+		if prepare {
+			m, err = p.prepareFromSource(op, src, valid, done)
+		} else {
+			m, err = p.checkSource(op, src)
+		}
+		if !valid() {
+			return fail("La vérification a été interrompue.")
+		}
+		switch {
+		case errors.Is(err, errSystemCurrent):
+			return fail("Cette version est déjà installée.")
+		case errors.Is(err, errSystemOlder):
+			return fail("Cette version est plus ancienne que celle de cet ordinateur.")
+		case err != nil && prepare:
+			return fail("Impossible de préparer la mise à jour.")
+		case err != nil:
+			return fail("Impossible de vérifier cette mise à jour.")
+		}
+		reply.SystemUpdateVersion = m.Version
+		return reply
+	}
+}
+
+func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSource, valid func() bool, closeTransport func()) (installmedia.Manifest, error) {
+	var empty installmedia.Manifest
+	active, err := runningSystemSlot()
+	if err != nil {
+		return empty, err
+	}
+	if err = os.MkdirAll(systemUpdateParent, 0700); err != nil {
+		return empty, err
+	}
+	// A previous attempt may have lost its caller while systemd was
+	// completing it. Never replace a live unit's input.
+	if err = clearSystemInbox(ctx); err != nil {
+		return empty, err
+	}
+	// No other operation owns this private directory. Discard a partial
+	// transfer left by an interrupted agent before reserving space again.
+	work := filepath.Join(systemUpdateParent, "downloading")
+	if err = os.RemoveAll(work); err != nil {
+		return empty, err
+	}
+	if err = os.Mkdir(work, 0700); err != nil {
+		return empty, err
+	}
+	defer os.RemoveAll(work)
+	stage, err := p.stageSystem(ctx, work, installedSystemRepo, active, src)
+	if err != nil {
+		return empty, err
+	}
+	if closeTransport != nil {
+		closeTransport()
+	}
+	if !valid() {
+		return empty, context.Canceled
+	}
+	if err = os.Rename(stage.dir, systemUpdateInbox); err != nil {
+		return empty, err
+	}
+	// A fixed oneshot unit. Wait for its result, never for a caller-supplied job.
+	if err = exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "osixia-atoll-system-prepare.service").Run(); err != nil {
+		return empty, err
+	}
+	// systemd also returns success for an unmet unit condition. Match the
+	// prepared files to this specific operation before reporting success.
+	stage.dir = systemUpdateInbox
+	if ok, err := stage.matchesPrepared(systemUpdatePrepared); err != nil || !ok {
+		return empty, errors.New("prepared deployment does not match the request")
+	}
+	if err = os.RemoveAll(systemUpdateInbox); err != nil {
+		return empty, err
+	}
+	return stage.manifest, nil
+}
+
+func clearSystemInbox(ctx context.Context) error {
+	if _, err := os.Lstat(systemUpdateInbox); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	for _, unit := range []string{"osixia-atoll-system-prepare.service", "osixia-atoll-system-release.service"} {
+		state, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", unit).Output()
+		if err != nil || (string(state) != "inactive\n" && string(state) != "failed\n") {
+			return errors.New("system preparation still active")
+		}
+	}
+	return os.RemoveAll(systemUpdateInbox)
+}

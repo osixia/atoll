@@ -47,7 +47,7 @@ type clock struct {
 
 // tick chooses the time servers, resolves their names when due, and gives
 // their addresses to systemd-timesyncd when they change.
-func (l *Linux) tick(ctx context.Context) {
+func (l *Linux) tick(ctx context.Context, dns *serverDNS) {
 	_, ntp := l.Upstream()
 	c := &l.clock
 	var addresses []netip.Addr
@@ -69,7 +69,7 @@ func (l *Linux) tick(ctx context.Context) {
 		due := time.Since(c.at) >= resolveTime || len(c.addresses) == 0 && time.Since(c.at) >= retryTime
 		if due && len(c.names) > 0 {
 			c.at = time.Now()
-			if resolved := l.resolveServers(ctx, c.names); len(resolved) > 0 {
+			if resolved := dns.resolveServers(ctx, c.names); len(resolved) > 0 {
 				addresses = resolved
 			}
 		}
@@ -97,13 +97,10 @@ func (l *Linux) fallbackServers(ctx context.Context) []string {
 
 // resolveServers gives the first IPv4 address of each name, asked through
 // the firewall VM, which sends these names outside the tunnels.
-func (l *Linux) resolveServers(ctx context.Context, names []string) []netip.Addr {
-	resolve := l.resolver()
+func (dns *serverDNS) resolveServers(ctx context.Context, names []string) []netip.Addr {
 	var addresses []netip.Addr
 	for _, n := range names {
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		found, err := resolve(ctx, n)
-		cancel()
+		found, err := dns.lookup(ctx, n)
 		if err != nil {
 			continue
 		}

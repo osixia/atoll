@@ -553,6 +553,10 @@ const (
 	Action_ACTION_REQUIRED_ISLETS_STARTED Action = 178
 	// Check the current connection again while the portal page is open.
 	Action_ACTION_PORTAL_CHECK Action = 179
+	// Check a signed system update on our ISO (ARCHITECTURE.md 13.3).
+	Action_ACTION_CHECK_SYSTEM_UPDATE Action = 180
+	// Prepare a signed system update from the configured source or usb_file.
+	Action_ACTION_PREPARE_SYSTEM_UPDATE Action = 181
 )
 
 // Enum value maps for Action.
@@ -725,6 +729,8 @@ var (
 		177: "ACTION_ISLET_UPDATES_SEARCHED",
 		178: "ACTION_REQUIRED_ISLETS_STARTED",
 		179: "ACTION_PORTAL_CHECK",
+		180: "ACTION_CHECK_SYSTEM_UPDATE",
+		181: "ACTION_PREPARE_SYSTEM_UPDATE",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -894,6 +900,8 @@ var (
 		"ACTION_ISLET_UPDATES_SEARCHED":       177,
 		"ACTION_REQUIRED_ISLETS_STARTED":      178,
 		"ACTION_PORTAL_CHECK":                 179,
+		"ACTION_CHECK_SYSTEM_UPDATE":          180,
+		"ACTION_PREPARE_SYSTEM_UPDATE":        181,
 	}
 )
 
@@ -1931,21 +1939,24 @@ const (
 	// What brings updates without network: a catalog of islets with its
 	// files beside it (ARCHITECTURE.md 12.4), read by parts (ACTION_USB_READ).
 	FileKind_FILE_KIND_UPDATES FileKind = 9
+	// An ISO file or the manifest beside the UKIs.
+	FileKind_FILE_KIND_SYSTEM_UPDATE FileKind = 10
 )
 
 // Enum value maps for FileKind.
 var (
 	FileKind_name = map[int32]string{
-		0: "FILE_KIND_UNSPECIFIED",
-		1: "FILE_KIND_LOGO",
-		2: "FILE_KIND_WIREGUARD",
-		3: "FILE_KIND_ISLET",
-		4: "FILE_KIND_WALLPAPER",
-		5: "FILE_KIND_CERTIFICATE",
-		6: "FILE_KIND_POLICY",
-		7: "FILE_KIND_ORGANIZATION_BOOTSTRAP",
-		8: "FILE_KIND_ENROLLMENT_RESPONSE",
-		9: "FILE_KIND_UPDATES",
+		0:  "FILE_KIND_UNSPECIFIED",
+		1:  "FILE_KIND_LOGO",
+		2:  "FILE_KIND_WIREGUARD",
+		3:  "FILE_KIND_ISLET",
+		4:  "FILE_KIND_WALLPAPER",
+		5:  "FILE_KIND_CERTIFICATE",
+		6:  "FILE_KIND_POLICY",
+		7:  "FILE_KIND_ORGANIZATION_BOOTSTRAP",
+		8:  "FILE_KIND_ENROLLMENT_RESPONSE",
+		9:  "FILE_KIND_UPDATES",
+		10: "FILE_KIND_SYSTEM_UPDATE",
 	}
 	FileKind_value = map[string]int32{
 		"FILE_KIND_UNSPECIFIED":            0,
@@ -1958,6 +1969,7 @@ var (
 		"FILE_KIND_ORGANIZATION_BOOTSTRAP": 7,
 		"FILE_KIND_ENROLLMENT_RESPONSE":    8,
 		"FILE_KIND_UPDATES":                9,
+		"FILE_KIND_SYSTEM_UPDATE":          10,
 	}
 )
 
@@ -6095,9 +6107,11 @@ type Response struct {
 	// A new value asks the session to retry required islets still waiting.
 	RequiredIsletsRetry uint64 `protobuf:"varint,103,opt,name=required_islets_retry,json=requiredIsletsRetry,proto3" json:"required_islets_retry,omitempty"`
 	// A new value requests the unprivileged test on a limited host connection.
-	PortalProbe   uint64 `protobuf:"varint,104,opt,name=portal_probe,json=portalProbe,proto3" json:"portal_probe,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PortalProbe uint64 `protobuf:"varint,104,opt,name=portal_probe,json=portalProbe,proto3" json:"portal_probe,omitempty"`
+	// A verified offer only, not a prepared deployment.
+	SystemUpdateVersion string `protobuf:"bytes,105,opt,name=system_update_version,json=systemUpdateVersion,proto3" json:"system_update_version,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Response) Reset() {
@@ -6849,6 +6863,13 @@ func (x *Response) GetPortalProbe() uint64 {
 		return x.PortalProbe
 	}
 	return 0
+}
+
+func (x *Response) GetSystemUpdateVersion() string {
+	if x != nil {
+		return x.SystemUpdateVersion
+	}
+	return ""
 }
 
 // FirmwareProtections are the protections of the firmware and the processor
@@ -10221,7 +10242,7 @@ var File_osixia_atoll_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xe3!\n" +
+	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\x96\"\n" +
 	"\aRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x125\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1d.osixia.atoll.agent.v1.ActionR\x06action\x12,\n" +
@@ -10324,7 +10345,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"stay_awake\x18Y \x01(\bR\tstayAwake\x12\x1b\n" +
 	"\tlock_idle\x18Z \x01(\bR\blockIdle\x12\x16\n" +
 	"\x06islets\x18{ \x03(\tR\x06islets\x12\x1a\n" +
-	"\bdisplays\x18| \x01(\fR\bdisplaysJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YR\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restart\"\xfb\x01\n" +
+	"\bdisplays\x18| \x01(\fR\bdisplaysJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YJ\x06\b\x84\x01\x10\x85\x01J\x06\b\x85\x01\x10\x86\x01R\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restartR\x0fsystem_manifestR\x10system_signature\"\xfb\x01\n" +
 	"\vDeviceRules\x12@\n" +
 	"\bcomputer\x18\x01 \x01(\v2$.osixia.atoll.agent.v1.DeviceRuleSetR\bcomputer\x12F\n" +
 	"\x06islets\x18\x02 \x03(\v2..osixia.atoll.agent.v1.DeviceRules.IsletsEntryR\x06islets\x1ab\n" +
@@ -10587,7 +10608,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xd0,\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\x84-\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -10703,7 +10724,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x10provisional_lock\x18e \x01(\bR\x0fprovisionalLock\x12F\n" +
 	"\bfirmware\x18f \x01(\v2*.osixia.atoll.agent.v1.FirmwareProtectionsR\bfirmware\x122\n" +
 	"\x15required_islets_retry\x18g \x01(\x04R\x13requiredIsletsRetry\x12!\n" +
-	"\fportal_probe\x18h \x01(\x04R\vportalProbe\x1aB\n" +
+	"\fportal_probe\x18h \x01(\x04R\vportalProbe\x122\n" +
+	"\x15system_update_version\x18i \x01(\tR\x13systemUpdateVersion\x1aB\n" +
 	"\x14EnvironmentTapsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1am\n" +
@@ -11059,7 +11081,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xb7(\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\xfb(\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -11228,7 +11250,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x18ACTION_SET_CATALOG_TOKEN\x10\xb0\x01\x12\"\n" +
 	"\x1dACTION_ISLET_UPDATES_SEARCHED\x10\xb1\x01\x12#\n" +
 	"\x1eACTION_REQUIRED_ISLETS_STARTED\x10\xb2\x01\x12\x18\n" +
-	"\x13ACTION_PORTAL_CHECK\x10\xb3\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
+	"\x13ACTION_PORTAL_CHECK\x10\xb3\x01\x12\x1f\n" +
+	"\x1aACTION_CHECK_SYSTEM_UPDATE\x10\xb4\x01\x12!\n" +
+	"\x1cACTION_PREPARE_SYSTEM_UPDATE\x10\xb5\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +
@@ -11331,7 +11355,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x17INPUT_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14INPUT_STATE_ACCEPTED\x10\x01\x12\x17\n" +
 	"\x13INPUT_STATE_WAITING\x10\x02\x12\x17\n" +
-	"\x13INPUT_STATE_REFUSED\x10\x03*\x91\x02\n" +
+	"\x13INPUT_STATE_REFUSED\x10\x03*\xae\x02\n" +
 	"\bFileKind\x12\x19\n" +
 	"\x15FILE_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eFILE_KIND_LOGO\x10\x01\x12\x17\n" +
@@ -11342,7 +11366,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x10FILE_KIND_POLICY\x10\x06\x12$\n" +
 	" FILE_KIND_ORGANIZATION_BOOTSTRAP\x10\a\x12!\n" +
 	"\x1dFILE_KIND_ENROLLMENT_RESPONSE\x10\b\x12\x15\n" +
-	"\x11FILE_KIND_UPDATES\x10\tBHZFgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1;agentv1b\x06proto3"
+	"\x11FILE_KIND_UPDATES\x10\t\x12\x1b\n" +
+	"\x17FILE_KIND_SYSTEM_UPDATE\x10\n" +
+	"BHZFgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_osixia_atoll_agent_v1_agent_proto_rawDescOnce sync.Once

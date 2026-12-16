@@ -30,6 +30,32 @@ sans mot de passe. `build -vm` construit dans une VM forky, comme la CI :
 `/dev/kvm` suffit, ni root ni conteneur privilégié ; le dépôt et les UKI
 sortent dans `out/repo` et `out/uki` du dossier de travail, dont le disque de
 travail de la VM garde l’arbre de construction et le dépôt d’une fois sur l’autre.
+
+Chaque construction écrit aussi `manifest.json` et `manifest.sig` à côté des
+UKI. La signature Ed25519 brute de 64 octets couvre le JSON exact, saut de
+ligne final compris. Publier ces deux fichiers ensemble avec les UKI de la
+version et le dépôt correspondant. La clé de vérification doit déjà être
+approuvée par le destinataire. Réserver une clé distincte aux essais,
+en particulier aux images de développement avec console de débogage.
+
+L’ISO embarque les deux fichiers dans `uki/` pour la mise à jour sans
+démarrer sur la clé. Le système d’installation garde sa copie du même
+manifeste sous la protection de dm-verity. Pour une publication HTTPS ou
+une copie sur clé, garder les dossiers `uki/` et `repo/` côte à côte.
+Pour la recherche en ligne, passer par exemple
+`-update-url https://example.org/releases` à `build`, avec ou sans `-vm`.
+Le constructeur place cette adresse dans `/usr/lib/osixia-atoll/system.url`.
+Sans cette option, la vérification sur clé reste disponible. L’adresse
+désigne le dossier parent de `uki/` et `repo/`, sans paramètres ni identifiants.
+Le constructeur inclut l’inventaire des objets dans chaque commit signé
+(`--generate-sizes`) et le certificat public de signature des UKI dans
+`/usr/lib/osixia-atoll/db.crt`. Il faut reconstruire les versions d’essai
+dépourvues de ces éléments pour tester la préparation du second déploiement.
+L’agent lit la branche dans `/usr/lib/osixia-atoll/system.ref`, la version
+dans `/usr/lib/os-release` et la clé publique du déploiement dans
+`/usr/etc/ostree/initramfs-root-binding.key`. Une image antérieure sans
+`system.ref` ne permet pas cette vérification.
+
 `build -iso` fait aussi l’ISO de la version (ARCHITECTURE.md 6.0, « Ce que
 démarre l’ISO »), dans `out/iso` avec `-vm` : à démarrer en UEFI, Secure Boot
 coupé, son UKI d’installation n’étant signée par aucune clé de démarrage.
@@ -59,9 +85,12 @@ La mise en œuvre des règles d’ARCHITECTURE.md 13.3 :
   compteur d’essais, sans entrée par défaut imposée ;
 - la partition EFI, reconnue par son type, est montée sur `/efi`, OSTree
   prenant `/boot`, pour que `systemd-bless-boot` y valide l’entrée ;
-- la validation attend un service requis par `boot-complete.target`, dont le
-  délai est un `JobTimeoutSec` avec `JobTimeoutAction=reboot-force` ; le
-  chien de garde matériel est armé par `RuntimeWatchdogSec` ;
+- la validation attend le signal de disponibilité de l’agent via
+  `boot-complete.target`. Lors d’un essai, `systemd-bless-boot.service`
+  demande aussi le minuteur indépendant `osixia-atoll-boot-timeout.timer`.
+  Un échec de l’agent peut annuler le démarrage de la cible. Le minuteur
+  reste alors armé et déclenche le redémarrage forcé. Une confirmation
+  réussie l’arrête. Le chien de garde matériel utilise `RuntimeWatchdogSec` ;
 - le déploiement se fait avec `--retain`, sinon OSTree supprime celui vers
   lequel pointe un emplacement ;
 - chaque UKI désigne son emplacement par `ostree androidboot.slot_suffix=_a`
@@ -106,6 +135,14 @@ et démarrer sur le disque.
 
 ### Essayer le retour au système précédent
 
+La préparation lit `updateBootMinutes` dans la configuration de l’ordinateur
+et écrit le délai dans le déploiement à essayer. Par exemple,
+`{"updateBootMinutes":{"value":12,"imposed":true}}` impose douze minutes.
+Le délai court depuis le démarrage du noyau. Une modification ultérieure
+de la politique s’applique à la prochaine préparation.
+Contrôler le délai et l’état avec
+`systemctl show -p TimersMonotonic -p ActiveState osixia-atoll-boot-timeout.timer`.
+
 Sur une copie à l’arrêt du disque installé en A, avec une copie des variables
 UEFI et du TPM, déposer dans `EFI/Linux` de la partition EFI l’UKI B de la
 même construction en renommant la fin `-b.efi` en `-b+1.efi`. Laisser
@@ -113,7 +150,29 @@ même construction en renommant la fin `-b.efi` en `-b+1.efi`. Laisser
 la VM redémarre seule en A. Contrôler `androidboot.slot_suffix=_a` dans
 `/proc/cmdline`, le compteur épuisé de B (`+0-1.efi`), l’agent actif et
 `findmnt /var/lib/osixia-atoll`. Cet essai couvre le retour après un échec
-de démarrage. La pose d’une mise à jour complète reste à essayer.
+de démarrage avant le lancement de l’agent.
+
+Sur une autre copie, avec B déployé et son lien `root.b` en place, vérifier
+le démarrage en B et la disparition du compteur sur son UKI. Contrôler
+l’ordre des quatre activations avec la commande suivante.
+
+```bash
+systemctl show -p Id -p ActiveState -p ActiveEnterTimestampMonotonic \
+  osixia-atoll-agent.service osixia-atoll-boot-ok.service \
+  boot-complete.target systemd-bless-boot.service
+/usr/lib/systemd/systemd-bless-boot status
+```
+
+Les quatre unités doivent être actives dans cet ordre. Sur ce premier
+démarrage réussi, le statut attendu est `good`. Vérifier séparément que
+l’ouverture de l’espace de la personne fonctionne. La disponibilité du
+service de l’agent ne suffit pas à le démontrer.
+
+Enfin, repartir de B à un essai et provoquer un échec du service de l’agent
+avant son signal de disponibilité, uniquement dans le déploiement B de la
+VM de test. L’entrée B doit garder son compteur épuisé. Vérifier que la VM
+redémarre **sans intervention** sur A, puis que l’agent y devient actif.
+Un redémarrage manuel ne vérifie pas le délai de retour automatique.
 
 ## Essayer l’ISO sur un vrai ordinateur
 

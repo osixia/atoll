@@ -22,6 +22,7 @@ import (
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
 )
 
@@ -41,6 +42,7 @@ var fileKinds = map[agentv1.FileKind]struct {
 	agentv1.FileKind_FILE_KIND_POLICY:                 {[]string{".policy"}, policybundle.MaxFile},
 	agentv1.FileKind_FILE_KIND_ORGANIZATION_BOOTSTRAP: {[]string{enrollment.OrganizationExtension}, enrollment.MaxOrganization},
 	agentv1.FileKind_FILE_KIND_ENROLLMENT_RESPONSE:    {[]string{enrollment.ResponseExtension}, enrollment.MaxResponse},
+	agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE:          {[]string{".iso", installmedia.ManifestName}, maxSystemISO},
 	// A catalog of islets, which the interface reads by parts.
 	agentv1.FileKind_FILE_KIND_UPDATES: {[]string{catalog.File}, catalog.MaxSize},
 	// Read by parts (readIslet): the agent does not look at it.
@@ -232,9 +234,12 @@ func listFiles(usb storageFiles, kind agentv1.FileKind) ([]*agentv1.UsbFile, []s
 	if err != nil {
 		return nil, nil, err
 	}
-	files := make([]*agentv1.UsbFile, len(found))
-	for i, f := range found {
-		files[i] = &agentv1.UsbFile{BusId: f.BusId, Path: f.Path, Size: f.Size}
+	files := make([]*agentv1.UsbFile, 0, len(found))
+	for _, f := range found {
+		if kind == agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE && !updateFile(f.Path, f.Size) {
+			continue
+		}
+		files = append(files, &agentv1.UsbFile{BusId: f.BusId, Path: f.Path, Size: f.Size})
 	}
 	return files, unreadable, nil
 }

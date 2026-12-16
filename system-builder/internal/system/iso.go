@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -145,8 +146,8 @@ func maskInstallUnits(ctx context.Context, r *Runner, w Work, live string) error
 	return nil
 }
 
-// isoManifest is the manifest of the version just committed.
-func isoManifest(ctx context.Context, r *Runner, w Work, version string) ([]byte, error) {
+// systemManifest is the manifest of the version just committed.
+func systemManifest(ctx context.Context, r *Runner, w Work, version string) ([]byte, error) {
 	b := w.Builder()
 	commit, err := r.Output(ctx, b, "ostree", "rev-parse", "--repo="+InRepo, Ref)
 	if err != nil {
@@ -154,7 +155,7 @@ func isoManifest(ctx context.Context, r *Runner, w Work, version string) ([]byte
 	}
 	m := installmedia.Manifest{Version: version, OS: OS, Ref: Ref, Commit: strings.TrimSpace(commit), UKIs: map[string]installmedia.UKI{}}
 	for _, slot := range Slots {
-		name := UKIName(version, slot)
+		name := installmedia.UKIName(version, slot)
 		out, err := r.Output(ctx, b, "sha256sum", filepath.Join(InOut, name))
 		if err != nil {
 			return nil, err
@@ -165,8 +166,25 @@ func isoManifest(ctx context.Context, r *Runner, w Work, version string) ([]byte
 	return m.Encode()
 }
 
+// writeUpdateManifest publishes the same signed bytes even for builds
+// without an ISO. Only the detached signature leaves the signer.
+func writeUpdateManifest(ctx context.Context, r *Runner, w Work, manifest []byte, private ed25519.PrivateKey) error {
+	sig := ed25519.Sign(private, manifest)
+	if err := r.install(ctx, w, filepath.Join(InOut, installmedia.SignatureName), sig, 0o644); err != nil {
+		return err
+	}
+	return r.install(ctx, w, filepath.Join(InOut, installmedia.ManifestName), manifest, 0o644)
+}
+
+// copyUpdateFiles takes only this release from the accumulated build output.
+func copyUpdateFiles(out, files, version string) []string {
+	return []string{"cp", filepath.Join(out, installmedia.ManifestName), filepath.Join(out, installmedia.SignatureName),
+		filepath.Join(out, installmedia.UKIName(version, "a")), filepath.Join(out, installmedia.UKIName(version, "b")),
+		filepath.Join(files, installmedia.UKIDir)}
+}
+
 // makeISO makes the ISO of the version just committed, in InISO.
-func makeISO(ctx context.Context, r *Runner, w Work, kver, version, extra string) error {
+func makeISO(ctx context.Context, r *Runner, w Work, kver, version, extra string, manifest []byte) error {
 	b := w.Builder()
 	if err := r.Chroot(ctx, b, append([]string{"apt-get", "install", "-y", "-q", "--no-install-recommends"}, isoPackages...)...); err != nil {
 		return err
@@ -203,16 +221,12 @@ func makeISO(ctx context.Context, r *Runner, w Work, kver, version, extra string
 	// What the installer takes from the ISO 9660 filesystem, which nothing
 	// checks, is checked against this manifest, in the system of the
 	// installation, which dm-verity checks.
-	manifest, err := isoManifest(ctx, r, w, version)
-	if err != nil {
-		return err
-	}
 	if err := r.installFiles(ctx, w, live, []treeFile{{Path: strings.TrimPrefix(installmedia.Path, "/"), Content: string(manifest)}}); err != nil {
 		return err
 	}
 	steps = [][]string{
 		{"mkdir", "-p", filepath.Join(files, installmedia.UKIDir)},
-		{"cp", filepath.Join(InOut, UKIName(version, "a")), filepath.Join(InOut, UKIName(version, "b")), filepath.Join(files, installmedia.UKIDir)},
+		copyUpdateFiles(InOut, files, version),
 		{"mkfs.erofs", "--quiet", "-zlz4hc", erofs, live},
 		{"veritysetup", "format", "--root-hash-file=" + rootHash, erofs, verity},
 		// The repository the installer deploys from: this version alone.

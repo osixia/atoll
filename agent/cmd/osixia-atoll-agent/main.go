@@ -56,6 +56,18 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--release-system-slot" {
+		if err := releaseSystemSlot(context.Background()); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "--prepare-mounts" || os.Args[1] == "--prepare-system-update") {
+		if err := runSystemPreparation(os.Args[1]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	socket := flag.String("socket", agentipc.DefaultSocket, "local API socket")
 	state := flag.String("state", "/var/lib/osixia-atoll/agent/vpns.pb", "private persistent state")
 	defaults := []string{"windows", agentipc.BuilderEnvironment}
@@ -75,6 +87,7 @@ func main() {
 	netRelay := flag.String("netvm-relay", "", "network cards of the host relayed to the network VM, as PCI addresses such as 0000:00:1f.6, separated by commas, when their IOMMU group cannot be given whole: less protected")
 	hostExtraLinks := flag.String("host-extra-links", "", "for development only, links the computer may use besides the firewall VM, separated by commas, such as docker0,br-*,veth*")
 	installation := flag.String("installation", "session", "how Osixia Atoll is installed (ARCHITECTURE.md 11.6.5): session, added to an existing Linux, whose computer holds every function at first; or iso, our ISO, whose system VMs hold them")
+	resolve := flag.Bool("resolve-servers", false, "resolve server names on the private DNS socket and exit")
 	holdUSB := flag.Bool("hold-usb", false, "on our ISO, keep the USB controllers of the USB VM from the computer, then load its USB drivers for the others (ARCHITECTURE.md 11.6.2), then exit: run before the agent with full privileges")
 	sealOnly := flag.Bool("seal-disks", false, "on our ISO, bind root and data to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent with full privileges")
 	vaultSuspend := flag.Bool("vault-suspend", false, "development only, until tried on the computer: wipe the key of the vault from the memory while the computer is locked (luksSuspend), given back by the code of unlocking (ARCHITECTURE.md 11.1.3)")
@@ -83,6 +96,15 @@ func main() {
 	// 11.1.1).
 	managed.budget = &memoryBudget{standby: managed.standbyDomains}
 	flag.Parse()
+	if *resolve {
+		if os.Geteuid() == 0 || flag.NArg() != 0 || *holdUSB || *sealOnly {
+			log.Fatal("invalid DNS service invocation")
+		}
+		if err := vpn.ServeServerDNS(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if os.Geteuid() != 0 || flag.NArg() != 0 {
 		log.Fatal("osixia-atoll-agent must run as root")
 	}
@@ -827,6 +849,9 @@ func main() {
 	givenCatalogTokens := newGivenTokens()
 	servedGiven := servedCatalogs{person: person, policy: policies.Effective, open: spaceOpen, tokens: givenCatalogTokens}
 	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
+	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
+	var updates systemOperations
+	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low })
 	call = withHostNetwork(call, vms.Network, hostNetwork)
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
 	// during an Osixia Atoll session (ARCHITECTURE.md 10.4); started once
@@ -1443,6 +1468,7 @@ func main() {
 	}
 	personVault.removeIfOptional = policies.WithOptionalVault
 	space.reload = []func(personaldir.Files){
+		func(_ personaldir.Files) { updates.stop() },
 		// The catalogs they trust, sealed, first: what follows verifies
 		// by them.
 		func(f personaldir.Files) {
@@ -1530,7 +1556,6 @@ func main() {
 	personSessionEnded.Store(&sessionOver)
 	// The battery (battery_guard.go): the warning and the emergency
 	// shutdown, at the thresholds of the computer.
-	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	battery.shutdown = func() { turnOff.battery(ctx) }
 	go battery.Run(ctx)
 	call = withBatteryGuard(call, battery)

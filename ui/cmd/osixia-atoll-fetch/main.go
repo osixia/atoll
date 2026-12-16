@@ -1,5 +1,5 @@
 // Command osixia-atoll-fetch downloads one file of a catalog for osixia-atoll-ui
-// (ARCHITECTURE.md 12.9), confined before it reads anything it is sent:
+// (ARCHITECTURE.md 12.9), confined before it reads the network:
 // the request on its standard input, the file to write as descriptor 3,
 // where it is on its standard output, one line at a time. It is static,
 // without cgo, so that its confinement holds for each of its threads.
@@ -22,6 +22,7 @@ import (
 	"syscall"
 
 	"github.com/osixia/atoll/ui/internal/fetch"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -30,10 +31,49 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "-check" {
 		os.Exit(check())
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--system" {
+		if err := runSystem(); err != nil && !errors.Is(err, context.Canceled) {
+			log.Fatal("system download failed")
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--mdm" {
+		if err := runMDM(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) != 1 {
 		log.Fatal("usage: osixia-atoll-fetch < request 3<> file")
 	}
 	os.Exit(run())
+}
+
+// Descriptor 3 is a private channel in this mode, never a download file.
+// The peer credentials alone cannot authorize use of the computer's identity.
+func runMDM() error {
+	const fd = 3
+	if !agentChannel(fd) {
+		return errors.New("missing private agent channel")
+	}
+	if os.Geteuid() == 0 {
+		return errors.New("MDM transport must run unprivileged")
+	}
+	if _, err := fetch.Confine(0); err != nil {
+		return err
+	}
+	// No network or signing request until the device API and its
+	// authentication protocol are defined (ARCHITECTURE.md 6.1.1, 7.3).
+	return errors.New("MDM exchange unavailable")
+}
+
+func agentChannel(fd int) bool {
+	addr, err := unix.Getpeername(fd)
+	if _, ok := addr.(*unix.SockaddrUnix); err != nil || !ok {
+		return false
+	}
+	peer, err := unix.GetsockoptUcred(fd, unix.SOL_SOCKET, unix.SO_PEERCRED)
+	return err == nil && peer.Uid == 0 && peer.Pid > 0
 }
 
 func fail(reason string, err error) int {

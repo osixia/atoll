@@ -85,8 +85,8 @@ Package: osixia-atoll-fetch
 Architecture: amd64
 Depends: ${misc:Depends}
 Description: Osixia Atoll, the confined downloader
- osixia-atoll-fetch, which downloads the catalogs and the islets, confined,
- for the interface and the islet builder, which also serves without Atoll.
+ osixia-atoll-fetch downloads catalogs and islets for the interface and
+ the islet builder, and system updates for the agent, under confinement.
 
 Package: osixia-atoll-viewer
 Architecture: amd64

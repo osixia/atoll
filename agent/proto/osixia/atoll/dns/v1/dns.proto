@@ -1,0 +1,15 @@
+syntax = "proto3";
+package osixia.atoll.dns.v1;
+option go_package = "github.com/osixia/atoll/agent/internal/dnsproto/v1;dnsv1";
+
+// Private stream between the agent and its unprivileged DNS worker. The
+// worker cannot be asked to use an arbitrary resolver, port or query type.
+message Lookup {
+  string host = 1;
+  bool behind_firewall = 2;
+}
+
+message Answer {
+  string host = 1;
+  repeated bytes ipv4 = 2;
+}

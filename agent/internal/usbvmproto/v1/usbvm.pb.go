@@ -921,8 +921,10 @@ type ReadFile struct {
 	// A part of the file instead, of at most length bytes from offset, short at
 	// its end: max_size then does not apply. The VM keeps the file open a few
 	// seconds for the next part.
-	Offset        uint64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
-	Length        uint32 `protobuf:"varint,5,opt,name=length,proto3" json:"length,omitempty"`
+	Offset uint64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
+	Length uint32 `protobuf:"varint,5,opt,name=length,proto3" json:"length,omitempty"`
+	// In an ISO, the relative name of a system update member (by parts).
+	IsoMember     string `protobuf:"bytes,6,opt,name=iso_member,json=isoMember,proto3" json:"iso_member,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -990,6 +992,13 @@ func (x *ReadFile) GetLength() uint32 {
 		return x.Length
 	}
 	return 0
+}
+
+func (x *ReadFile) GetIsoMember() string {
+	if x != nil {
+		return x.IsoMember
+	}
+	return ""
 }
 
 // FileContent is the content of a file; error tells why it could not be
@@ -2218,13 +2227,15 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"\x04File\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\x04R\x04size\"\x80\x01\n" +
+	"\x04size\x18\x03 \x01(\x04R\x04size\"\x9f\x01\n" +
 	"\bReadFile\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x19\n" +
 	"\bmax_size\x18\x03 \x01(\x04R\amaxSize\x12\x16\n" +
 	"\x06offset\x18\x04 \x01(\x04R\x06offset\x12\x16\n" +
-	"\x06length\x18\x05 \x01(\rR\x06length\"7\n" +
+	"\x06length\x18\x05 \x01(\rR\x06length\x12\x1d\n" +
+	"\n" +
+	"iso_member\x18\x06 \x01(\tR\tisoMember\"7\n" +
 	"\vFileContent\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"\xa1\x01\n" +

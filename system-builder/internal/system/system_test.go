@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/installmedia"
 )
 
 func TestPatchRules(t *testing.T) {
@@ -88,12 +90,12 @@ func TestParseChroot(t *testing.T) {
 
 func TestVersionPattern(t *testing.T) {
 	for _, v := range []string{"2026.12.0", "1", "2026.12.0~rc1"} {
-		if !versionPattern.MatchString(v) {
+		if !installmedia.ValidVersion(v) {
 			t.Fatalf("%q refused", v)
 		}
 	}
 	for _, v := range []string{"", "v1", "1 2", "1/2", "../1"} {
-		if versionPattern.MatchString(v) {
+		if installmedia.ValidVersion(v) {
 			t.Fatalf("%q accepted", v)
 		}
 	}
@@ -107,6 +109,9 @@ func TestTreeFilesHaveNoBuildHost(t *testing.T) {
 	}
 	if seen["etc/hostname"] != "osixia-atoll\n" {
 		t.Fatalf("hostname %q", seen["etc/hostname"])
+	}
+	if seen["usr/lib/osixia-atoll/system.ref"] != Ref+"\n" {
+		t.Fatal("missing installed update branch")
 	}
 	if _, ok := seen["etc/resolv.conf"]; ok {
 		t.Fatal("resolv.conf written")
@@ -185,5 +190,25 @@ func TestSessionFiles(t *testing.T) {
 	}
 	if seen["etc/systemd/system/getty@tty1.service"].Link != "/dev/null" || seen["usr/lib/systemd/system/graphical.target.wants/"+StartUnit].Link == "" {
 		t.Fatal("getty kept or window not started")
+	}
+}
+
+func TestTrialTimeoutIsIndependent(t *testing.T) {
+	units := map[string]string{}
+	for _, f := range treeFiles("", "") {
+		if name, ok := strings.CutPrefix(f.Path, "usr/lib/systemd/system/"); ok {
+			units[name] = f.Content
+		}
+	}
+	timer := units["osixia-atoll-boot-timeout.timer"]
+	if !strings.Contains(timer, "OnBootSec=5min\n") || !strings.Contains(timer, "LoaderBootCountPath-") || strings.Contains(timer, "Requires=osixia-atoll-agent") {
+		t.Fatal(timer)
+	}
+	bless := units["systemd-bless-boot.service.d/osixia-atoll.conf"]
+	if !strings.Contains(bless, "Wants=osixia-atoll-boot-timeout.timer\n") || !strings.Contains(bless, "ExecStartPost=/usr/bin/systemctl --no-block stop osixia-atoll-boot-timeout.timer") {
+		t.Fatal(bless)
+	}
+	if !strings.Contains(units["osixia-atoll-boot-timeout.service"], "SuccessAction=reboot-force") {
+		t.Fatal("missing reboot")
 	}
 }

@@ -21,18 +21,30 @@ func NewKey() (secret, public string, err error) {
 
 // PublicFromSecret checks a secret key and returns its public key.
 func PublicFromSecret(secret string) (string, error) {
+	priv, err := systemPrivateKey(secret)
+	if err != nil {
+		return "", err
+	}
+	return systemPublicKey(priv), nil
+}
+
+func systemPublicKey(priv ed25519.PrivateKey) string {
+	return base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
+}
+
+func systemPrivateKey(secret string) (ed25519.PrivateKey, error) {
 	lines := strings.Fields(secret)
 	if len(lines) != 1 {
-		return "", errors.New("expected one ed25519 secret key, in OSTree's base64 format")
+		return nil, errors.New("expected one ed25519 secret key, in OSTree's base64 format")
 	}
 	raw, err := base64.StdEncoding.DecodeString(lines[0])
 	if err != nil || len(raw) != ed25519.PrivateKeySize {
-		return "", errors.New("not an ed25519 secret key in OSTree's base64 format")
+		return nil, errors.New("not an ed25519 secret key in OSTree's base64 format")
 	}
 	priv := ed25519.PrivateKey(raw)
 	derived := ed25519.NewKeyFromSeed(priv.Seed())
 	if !priv.Equal(derived) {
-		return "", errors.New("the public half does not match the secret key")
+		return nil, errors.New("the public half does not match the secret key")
 	}
-	return base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey)), nil
+	return priv, nil
 }

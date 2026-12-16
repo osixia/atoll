@@ -4,6 +4,12 @@ bin/osixia-atoll-vault usr/libexec/osixia-atoll/
 bin/osixia-atoll-recover usr/libexec/osixia-atoll/
 bin/osixia-atoll usr/bin/
 bin/osixia-atoll-file-relay usr/libexec/osixia-atoll/file-relay-root/
+agent/deploy/osixia-atoll-dns.socket usr/lib/systemd/system/
+agent/deploy/osixia-atoll-dns@.service usr/lib/systemd/system/
+agent/deploy/osixia-atoll-system-fetch.socket usr/lib/systemd/system/
+agent/deploy/osixia-atoll-system-fetch@.service usr/lib/systemd/system/
+agent/deploy/osixia-atoll-system-prepare.service usr/lib/systemd/system/
+agent/deploy/osixia-atoll-system-release.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-agent.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-vault.socket usr/lib/systemd/system/
 agent/deploy/osixia-atoll-vault@.service usr/lib/systemd/system/

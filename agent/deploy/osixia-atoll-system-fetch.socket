@@ -1,0 +1,13 @@
+[Unit]
+Description=Osixia Atoll system download requests
+ConditionKernelCommandLine=!osixia-atoll.install
+ConditionPathExists=/usr/lib/osixia-atoll/system.url
+
+[Socket]
+ListenStream=/run/osixia-atoll-system-fetch.sock
+SocketMode=0600
+SocketUser=root
+SocketGroup=root
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes

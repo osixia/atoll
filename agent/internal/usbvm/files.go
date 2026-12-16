@@ -91,22 +91,43 @@ func (m *Manager) ReadFile(busID, filePath string, maxSize uint64) ([]byte, erro
 // device busID from offset, short at its end, unless an environment holds the
 // device.
 func (m *Manager) ReadPart(busID, filePath string, offset uint64, length uint32) ([]byte, error) {
+	return m.readPart(busID, filePath, "", offset, length)
+}
+
+// ReadISOPart reads a single bounded part of an update file. Offsets
+// refer to the member, never to the ISO containing it.
+func (m *Manager) ReadISOPart(busID, filePath, member string, offset uint64, length uint32) ([]byte, error) {
+	if !strings.EqualFold(path.Ext(filePath), ".iso") || !ValidUpdateMember(member) {
+		return nil, errors.New("invalid ISO member")
+	}
+	return m.readPart(busID, filePath, member, offset, length)
+}
+
+func (m *Manager) readPart(busID, filePath, member string, offset uint64, length uint32) ([]byte, error) {
 	if err := checkFile(busID, filePath); err != nil || length == 0 || uint64(length) > MaxFile-1024 {
 		return nil, errors.New("Ce fichier ne peut pas être lu.")
 	}
 	m.mu.Lock()
 	held := m.held(busID)
+	cid := m.cid
 	m.mu.Unlock()
 	if held {
 		return nil, errHeld
 	}
 	var content usbvmv1.FileContent
-	if err := m.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_ReadFile{ReadFile: &usbvmv1.ReadFile{BusId: busID, Path: filePath, Offset: offset, Length: length}}}, &content); err != nil {
+	if err := m.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_ReadFile{ReadFile: &usbvmv1.ReadFile{BusId: busID, Path: filePath, IsoMember: member, Offset: offset, Length: length}}}, &content); err != nil {
 		return nil, err
 	}
 	if content.Error != "" || uint64(len(content.Data)) > uint64(length) {
 		log.Printf("usbvm: read %s: %.200q", filePath, content.Error)
 		return nil, errors.New("Ce fichier ne peut pas être lu. Vérifiez la clé, puis réessayez.")
+	}
+	// A relay may have taken the device or the VM restarted during
+	// the read, including while receiving the last part.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cid != cid || m.held(busID) {
+		return nil, errHeld
 	}
 	return content.Data, nil
 }
@@ -114,7 +135,9 @@ func (m *Manager) ReadPart(busID, filePath string, offset uint64, length uint32)
 // held tells whether an environment holds the device busID, or whether it
 // is no longer plugged. The caller holds m.mu.
 func (m *Manager) held(busID string) bool {
-	m.prune()
+	if m.relays[busID] != nil {
+		m.prune()
+	}
 	return m.relays[busID] != nil || !slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID })
 }
 

@@ -8,25 +8,30 @@
 package installmedia
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"regexp"
+
+	"github.com/osixia/atoll/contracts/strictjson"
 )
 
 // Path is where the manifest is, in the system of the installation.
-const Path = "/usr/lib/osixia-atoll/install/manifest.json"
+const Path = "/usr/lib/osixia-atoll/install/" + ManifestName
 
 // Under the ISO 9660 filesystem: the OSTree repository and the UKIs.
 const (
 	RepoDir = "repo"
 	UKIDir  = "uki"
+	// The same update files accompany the UKIs online and on removable media.
+	ManifestName  = "manifest.json"
+	SignatureName = "manifest.sig"
 )
 
-// maxSize bounds the manifest read.
-const maxSize = 4096
+// MaxManifestSize bounds the manifest read.
+const MaxManifestSize = 4096
 
 // Manifest names the version on the ISO.
 type Manifest struct {
@@ -49,14 +54,21 @@ var (
 	namePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	refPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*){0,7}$`)
 	hex64          = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	ukiPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9.~+-]{0,127}\.efi$`)
 )
+
+// UKIName binds the file name to the version and boot slot.
+func UKIName(version, slot string) string {
+	return fmt.Sprintf("osixia-atoll-%s-%s.efi", version, slot)
+}
+
+// ValidVersion reports whether a system IMAGE_VERSION can be used in a file name.
+func ValidVersion(version string) bool { return versionPattern.MatchString(version) }
 
 // Validate checks every field, so that none reaches a path or a command
 // unchecked.
 func (m Manifest) Validate() error {
 	switch {
-	case !versionPattern.MatchString(m.Version):
+	case !ValidVersion(m.Version):
 		return fmt.Errorf("version %q", m.Version)
 	case !namePattern.MatchString(m.OS):
 		return fmt.Errorf("os %q", m.OS)
@@ -72,7 +84,7 @@ func (m Manifest) Validate() error {
 		if !ok {
 			return fmt.Errorf("no UKI for slot %s", slot)
 		}
-		if !ukiPattern.MatchString(u.Name) || !hex64.MatchString(u.SHA256) {
+		if u.Name != UKIName(m.Version, slot) || !hex64.MatchString(u.SHA256) {
 			return fmt.Errorf("UKI of slot %s: %q", slot, u.Name)
 		}
 	}
@@ -88,22 +100,63 @@ func (m Manifest) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(b)+1 > MaxManifestSize {
+		return nil, errors.New("manifest too large")
+	}
 	return append(b, '\n'), nil
 }
 
 // Decode reads a manifest strictly: bounded, no unknown field, nothing
 // after it, every field checked.
 func Decode(r io.Reader) (Manifest, error) {
-	b, err := io.ReadAll(io.LimitReader(r, maxSize+1))
+	b, err := readManifest(r)
 	if err != nil {
 		return Manifest{}, err
 	}
-	if len(b) > maxSize {
-		return Manifest{}, errors.New("manifest too large")
+	return decodeManifest(b)
+}
+
+func readManifest(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, MaxManifestSize+1))
+	if err != nil {
+		return nil, err
 	}
+	if len(b) > MaxManifestSize {
+		return nil, errors.New("manifest too large")
+	}
+	return b, nil
+}
+
+// Verify reads the detached signature and authenticates the exact bytes
+// before interpreting any field. The key must come from local trust policy.
+func Verify(document, signature io.Reader, trusted ed25519.PublicKey) (Manifest, error) {
+	if len(trusted) != ed25519.PublicKeySize {
+		return Manifest{}, errors.New("invalid system public key")
+	}
+	sig, err := io.ReadAll(io.LimitReader(signature, ed25519.SignatureSize+1))
+	if err != nil {
+		return Manifest{}, err
+	}
+	if len(sig) != ed25519.SignatureSize {
+		return Manifest{}, errors.New("invalid manifest signature length")
+	}
+	b, err := readManifest(document)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if !ed25519.Verify(trusted, b, sig) {
+		return Manifest{}, errors.New("invalid system manifest signature")
+	}
+	return decodeManifest(b)
+}
+
+func decodeManifest(b []byte) (Manifest, error) {
 	var m Manifest
 	if err := strictjson.Unmarshal(b, &m); err != nil {
 		return Manifest{}, err
 	}
-	return m, m.Validate()
+	if err := m.Validate(); err != nil {
+		return Manifest{}, err
+	}
+	return m, nil
 }

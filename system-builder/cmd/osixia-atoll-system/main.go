@@ -134,6 +134,7 @@ func build(ctx context.Context, args []string) error {
 	fs.Var(&packages, "package", "Debian package to add (repeatable)")
 	fs.StringVar(&o.Mirror, "mirror", system.DefaultMirror, "Debian mirror")
 	fs.StringVar(&o.Keyring, "keyring", "", "Debian's archive keyring, to start the build tree on a computer whose keyring is not recent enough")
+	fs.StringVar(&o.UpdateURL, "update-url", "", "HTTPS publication root for system updates")
 	fs.StringVar(&o.KernelArgs, "kernel-args", "", "added to the UKIs' command line, for tests (-development only)")
 	fs.BoolVar(&o.Development, "development", false, "a development version, never published: keeps the consoles and takes -kernel-args")
 	fs.BoolVar(&o.Refresh, "refresh", false, "rebuild the build tree and ostree")

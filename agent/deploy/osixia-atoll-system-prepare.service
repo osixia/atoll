@@ -1,0 +1,37 @@
+[Unit]
+Description=Prepare a verified Osixia Atoll system deployment
+AssertKernelCommandLine=ostree
+AssertKernelCommandLine=!osixia-atoll.install
+RequiresMountsFor=/var/lib/osixia-atoll /sysroot/ostree /sysroot/boot
+Requisite=osixia-atoll-agent.service
+After=osixia-atoll-agent.service
+Requires=osixia-atoll-system-release.service
+After=osixia-atoll-system-release.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --prepare-mounts
+TimeoutStartSec=30min
+Nice=15
+IOSchedulingClass=idle
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_LINUX_IMMUTABLE CAP_SYS_ADMIN
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+RestrictNamespaces=mnt
+LockPersonality=yes
+ReadWritePaths=/sysroot/ostree /sysroot/boot
+BindPaths=/sysroot/ostree /sysroot/boot
+TemporaryFileSystem=/var/lib/osixia-atoll:ro
+BindReadOnlyPaths=/var/lib/osixia-atoll/agent/system-update/incoming /var/lib/osixia-atoll/agent/policy
+InaccessiblePaths=/efi

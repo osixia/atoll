@@ -128,6 +128,8 @@ message ReadFile {
   // seconds for the next part.
   uint64 offset = 4;
   uint32 length = 5;
+  // In an ISO, the relative name of a system update member (by parts).
+  string iso_member = 6;
 }
 
 // FileContent is the content of a file; error tells why it could not be
