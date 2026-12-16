@@ -1416,7 +1416,7 @@ flowchart LR
 
 **Deux vérifications, toujours faites par `osixia-atoll-agent`**, sur des fichiers locaux de l’ordinateur lus strictement, jamais sur ce que dit une VM :
 
-- *La VM peut tenir la fonction* : son image installée et vérifiée ; l’IOMMU active ; le groupe IOMMU de la carte ou du contrôleur confiable en entier, sans le disque système, sa racine, son swap ni l’affichage (les règles de `osixia-atoll-dev-hardware`) ; la VM pare-feu et la VM VPN en marche pour la VM réseau, la VM USB pour la VM Bluetooth.
+- *La VM peut tenir la fonction* : son image installée et vérifiée ; l’IOMMU active ; le groupe IOMMU de la carte ou du contrôleur confiable en entier, sans le disque système, sa racine, son swap ni l’affichage (les règles de `agent/internal/devhardware`) ; la VM pare-feu et la VM VPN en marche pour la VM réseau, la VM USB pour la VM Bluetooth.
 - *L’ordinateur peut tenir la fonction* : pour le réseau, NetworkManager et un pilote du noyau pour chaque carte ; pour l’USB, le pilote du contrôleur ; pour le Bluetooth, BlueZ et le pilote de l’adaptateur.
 
 Une possibilité n’est proposée que si sa vérification réussit : l’interface ne montre jamais un choix voué à l’échec.

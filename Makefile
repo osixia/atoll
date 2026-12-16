@@ -72,7 +72,7 @@ build: frontend $(DEV_KEYS)
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-recover ./agent/cmd/osixia-atoll-recover
 	# Static too: the installer of our ISO (ARCHITECTURE.md 6.0).
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-install ./agent/cmd/osixia-atoll-install
-	$(GO) build -trimpath -o bin/osixia-atoll-dev-hardware ./agent/cmd/osixia-atoll-dev-hardware
+	$(GO) build -trimpath -o .tools/osixia-atoll-dev-session ./ui/cmd/osixia-atoll-dev-session
 	$(GO) build -trimpath -ldflags '$(LDFLAGS)' -tags production -o bin/osixia-atoll-islet ./ui/cmd/osixia-atoll-islet
 	# Static: it copies itself into the build tree and into a test disk, where
 	# it runs without the libraries of the computer (ARCHITECTURE.md 13.3).

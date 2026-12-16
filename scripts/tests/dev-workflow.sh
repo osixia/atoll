@@ -69,8 +69,9 @@ echo "make $*" >>"$TEST_CALLS"
 [[ ! -f "$TEST_FIXTURE/fail-build" || $1 != build ]] || exit 1
 case $1 in
 build)
-	printf '#!/bin/bash\necho ready >>"$TEST_CALLS"\n[[ ! -f "$TEST_FIXTURE/fail-ready" ]]\n' >bin/osixia-atoll-dev-hardware
-	chmod +x bin/osixia-atoll-dev-hardware
+	mkdir -p .tools
+	printf '#!/bin/bash\n[[ "$*" == "wait-ready 30s" ]] || exit 2\necho ready >>"$TEST_CALLS"\n[[ ! -f "$TEST_FIXTURE/fail-ready" ]]\n' >.tools/osixia-atoll-dev-session
+	chmod +x .tools/osixia-atoll-dev-session
 	mkdir -p bin/guest-updates
 	for f in osixia-atoll-agent osixia-atoll-swtpm osixia-atoll-vault osixia-atoll-recover osixia-atoll osixia-atoll-file-relay guest-updates/update-key.pub guest-updates/linux-amd64.atupd guest-updates/linux-arm64.atupd guest-updates/windows-amd64.atupd; do echo program >"bin/$f"; done
 	;;

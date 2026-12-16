@@ -7,14 +7,10 @@ Osixia Atoll sans MDM.
 ## Installation sur le poste de développement
 
 `make dev` construit et prépare l’ensemble du poste, agent et images
-des VM système compris, puis ouvre l’interface. Il conserve les réglages déjà installés avec `--keep-config`, ajoute
-les attributions réseau/Bluetooth manquantes avec `--dev-hardware` et refuse
-de changer silencieusement le compte autorisé. La sélection automatique reste
-limitée aux groupes PCI compatibles : Ethernet peut utiliser le relais de
-développement moins isolé, si autorisé ; Bluetooth reste sur le poste si son
-contrôleur USB n’est pas isolable ou porte du stockage. Le plan est affiché,
-BlueZ est démarré et la disponibilité des VM configurées est attendue avant
-de poursuivre. `bin/osixia-atoll-dev-hardware` affiche un plan sans rien modifier.
+des VM système compris, puis ouvre l’interface. Le matériel reste d’abord
+sur le poste. La page Protection permet de le confier aux VM système.
+Avant de poursuivre, `make dev` lance `.tools/osixia-atoll-dev-session wait-ready 30s`
+avec le compte de la session pour vérifier les diagnostics de l’agent.
 Pour une installation
 manuelle ou pour remplacer les choix de matériel :
 

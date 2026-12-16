@@ -1,4 +1,4 @@
-// Command osixia-atoll-dev-session controls only the opt-in development session.
+// Command osixia-atoll-dev-session manages the development session and checks system VM readiness.
 package main
 
 import (
@@ -19,7 +19,13 @@ func main() {
 		log.Fatal("the development session must never run as root")
 	}
 	if len(os.Args) < 2 {
-		log.Fatal("expected serve, restart, terminal, status, prepare-config or stop")
+		log.Fatal("expected serve, restart, terminal, status, prepare-config, wait-ready or stop")
+	}
+	if os.Args[1] == "wait-ready" {
+		if err := waitReady(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	repository := flags.String("repository", "", "absolute checkout path")

@@ -211,13 +211,13 @@ exec 6>&-
 check_agent() {
 	# The agent authenticates the session account, including this read-only API.
 	echo "== Attente des VM système (30 secondes au plus)"
-	bin/osixia-atoll-dev-hardware --wait-ready 30s && return
+	"$helper" wait-ready 30s && return
 	if ! $installed_now; then
 		echo "== L’agent ne répond pas correctement ; remise en route"
 		creation_must_be_closed
 		sudo systemctl restart osixia-atoll-agent.service
 		local ready=0
-		bin/osixia-atoll-dev-hardware --wait-ready 30s || ready=$?
+		"$helper" wait-ready 30s || ready=$?
 		exec 6>&-
 		((ready == 0)) && return
 	fi

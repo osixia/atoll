@@ -15,7 +15,7 @@
 #   OSIXIA_ATOLL_VAULT_SUSPEND   true wipes the key of the vault while the
 #                                computer is locked (ARCHITECTURE.md 11.1.3)
 # --dev-hardware loads the modules of the USB VM now, turns on BlueZ for the
-# Bluetooth the USB VM relays, and waits for the system VMs.
+# Bluetooth the USB VM relays. The session account checks readiness separately.
 # --dev-session installs the login entry « Atoll — développement » and its
 # launcher (make install-dev-session), development tools kept out of the
 # packages; without package, only them.
@@ -71,10 +71,6 @@ if $dev_session; then
 		echo "Development session entry installed; the checkout is selected by each account."
 		exit 0
 	fi
-fi
-if $dev_hardware; then
-	command -v runuser >/dev/null || { echo "Missing runuser (util-linux): needed to check the agent as the session account." >&2; exit 1; }
-	[[ -x bin/osixia-atoll-dev-hardware ]] || { echo "Build the development hardware helper first: make build" >&2; exit 1; }
 fi
 # An image of a system VM older than the code of osixia-atoll-agent may not speak
 # its contract any more: its agent refuses what it does not know, and the

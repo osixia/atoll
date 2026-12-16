@@ -1,4 +1,4 @@
-package devhardware
+package main
 
 import (
 	"context"

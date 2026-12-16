@@ -9,7 +9,6 @@
 # directory; make build writes them to bin/.
 /agent/*-agent
 /agent/osixia-atoll-agent
-/agent/osixia-atoll-dev-hardware
 /agent/osixia-atoll-file-relay
 /agent/osixia-atoll*
 /agent/cmd/*/*-agent

@@ -85,7 +85,9 @@ SHIM
 		[[ -f bin/guest-updates/$guest_update_file && ! -L bin/guest-updates/$guest_update_file ]] || { echo "Missing guest update package: make build." >&2; exit 1; }
 		cp "bin/guest-updates/$guest_update_file" "$stage/guest-updates/$guest_update_file"
 	done
-	"$compiler" build -trimpath -o "$helper" ./ui/cmd/osixia-atoll-dev-session
+	if [[ $action != reload-built ]]; then
+		"$compiler" build -trimpath -o "$helper" ./ui/cmd/osixia-atoll-dev-session
+	fi
 	# Readers always see a complete generation. Executing children resolve to
 	# that generation, even if another build subsequently changes current.
 	ln -sfn "releases/$(basename "$stage")" bin/dev-session/next
