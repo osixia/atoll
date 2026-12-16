@@ -765,3 +765,39 @@ func TestRemovalBeforeReleaseIsResumed(t *testing.T) {
 		t.Fatal("definition left")
 	}
 }
+
+// An earlier removal was confirmed but its local directory survived. The
+// agent can already give the same identifier to the next import.
+func TestOldRemovalCannotReleaseNewIslet(t *testing.T) {
+	s, m := newStore(t)
+	ctx := context.Background()
+	r, err := s.Import(ctx, bytes.NewReader(file(t, testManifest(), testDisk, nil)), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(s.Dir, removing+r.ID)
+	if err := os.Mkdir(left, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.Release = func(context.Context, string) error {
+		t.Fatal("asked the agent to remove the new islet")
+		return nil
+	}
+	// If the current record cannot be read, neither directory is disposable.
+	path := filepath.Join(s.Dir, r.ID, recordFile)
+	if err := os.Rename(path, path+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Load(ctx); err != nil || !exists(left) || !exists(path+".aside") {
+		t.Fatalf("ambiguous removal: %v", err)
+	}
+	if err := os.Rename(path+".aside", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.defined[r.ID]; !ok || len(s.List()) != 1 || s.List()[0].ID != r.ID || exists(left) {
+		t.Fatal("lost the new islet or kept the obsolete removal")
+	}
+}

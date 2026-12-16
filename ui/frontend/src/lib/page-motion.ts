@@ -24,7 +24,7 @@ function still() { return matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // The tabs of a page: the islet of its permissions or its resources, else
 // the page itself, the overview of an islet among them. The islets that
-// come with Osixia Atoll (debian, internet…) are not islet-N panels:
+// come with Osixia Atoll (debian, internet…) are not islet-… panels:
 // isIsletPanel does not tell them.
 export function tabsOf(panel: Panel): string {
   if (advancedPanels.includes(panel)) return 'advanced';

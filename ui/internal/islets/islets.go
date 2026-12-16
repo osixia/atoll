@@ -253,31 +253,40 @@ func (s *Store) Load(ctx context.Context) error {
 	}
 	var records []Record
 	for _, id := range s.ids() {
-		if left := filepath.Join(s.Dir, removing+id); exists(left) {
-			// A removal stopped before or after the agent agreed: only once
-			// it no longer trusts the islet are its files erased; else the
-			// islet comes back as it was.
-			if err := s.releaseRemoved(ctx, id); err != nil {
-				log.Printf("islets: %s: removal not finished: %v", id, err)
-				if !exists(filepath.Join(s.Dir, id)) {
-					if err := os.Rename(left, filepath.Join(s.Dir, id)); err != nil {
-						log.Printf("islets: %s: %v", id, err)
-						continue
-					}
-					syncDir(s.Dir)
-				}
-			} else {
-				if err := os.RemoveAll(left); err != nil {
-					log.Printf("islets: %s: %v", id, err)
-				}
+		dir, left := filepath.Join(s.Dir, id), filepath.Join(s.Dir, removing+id)
+		staleRemoval := false
+		if exists(left) {
+			// A confirmed removal can leave files behind after the agent
+			// has reused the identifier. Never release the new instance.
+			switch _, err := os.Lstat(dir); {
+			case err == nil:
+				staleRemoval = true
+			case !errors.Is(err, os.ErrNotExist):
+				log.Printf("islets: %s: %v", id, err)
 				continue
+			default:
+				// Only erase the files once the agent agrees. A refusal
+				// restores the islet so the person can try again.
+				if err := s.releaseRemoved(ctx, id); err == nil {
+					if err := os.RemoveAll(left); err != nil {
+						log.Printf("islets: %s: %v", id, err)
+					}
+					continue
+				} else {
+					log.Printf("islets: %s: removal not finished: %v", id, err)
+				}
+				if err := os.Rename(left, dir); err != nil {
+					log.Printf("islets: %s: %v", id, err)
+					continue
+				}
+				syncDir(s.Dir)
 			}
 		}
 		interruptedUpdate, err := s.finishUpdate(ctx, id)
 		if err != nil {
 			return fmt.Errorf("finishing update %s: %w", id, err)
 		}
-		r, err := readRecord(filepath.Join(s.Dir, id, recordFile), id)
+		r, err := readRecord(filepath.Join(dir, recordFile), id)
 		if errors.Is(err, os.ErrNotExist) {
 			// An import stopped before its last step: osixia-atoll-agent no longer
 			// trusts it, its definition gone with it (Import).
@@ -286,6 +295,11 @@ func (s *Store) Load(ctx context.Context) error {
 		if err != nil {
 			log.Printf("islets: %s: %v", id, err)
 			continue
+		}
+		if staleRemoval {
+			if err := os.RemoveAll(left); err != nil {
+				log.Printf("islets: %s: %v", id, err)
+			}
 		}
 		if r.UpdatePending {
 			if err := s.completeUpdate(ctx, &r); err != nil {
