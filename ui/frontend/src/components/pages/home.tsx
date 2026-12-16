@@ -39,7 +39,10 @@ type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<
 // group stay free.
 export function HomePage({state, busy, run, navigate}: {state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
   // Release the SVG trees while the window is hidden. Keep the tiles,
-  // their dialogs and any pending arrangement mounted.
+  // their dialogs and any pending arrangement mounted, but out of the
+  // layout: hidden, the window lays the page out 0 wide, a letter a line,
+  // and WebKitGTK kept the height of a row of the grid so laid out once the
+  // window was shown again, one card twice as tall as it should be.
   const [hidden, setHidden] = useState(document.hidden);
   useEffect(() => {
     const changed = () => setHidden(document.hidden);
@@ -66,7 +69,7 @@ export function HomePage({state, busy, run, navigate}: {state: State; busy: bool
   };
   const arranging = busy || !!pendingOrder || state.environments.some(e => !!e.operation);
   if (state.environments.length === 0 && !state.requiredIslets?.length) return <FirstIslet state={state}/>;
-  return <div className="grid content-start gap-6">
+  return <div className={cn('grid content-start gap-6', hidden && 'hidden')}>
     <RequiredIslets state={state}/>
     {saving && <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-3.5"/>Enregistrement…</span>}
     <HomeArrangement state={state} groups={groups} ids={ids} busy={arranging}
