@@ -251,7 +251,7 @@ Rien de ce qui suit n’a été essayé ; `make dev` d’abord quand `osixia-ato
 
 1. **Autres moteurs** : contrats et capacités par adaptateur (conteneurs, microVM), sans promettre les mêmes fonctions ; extension bureaux et VM à distance (protocole, client, authentification, contrôle réseau côté serveur), tous les choix ouverts.
 2. **NixOS** : services réseau, interdiction de modules Linux (chargement automatique et explicite, après redémarrage, hors ligne), arrêt ordonné avant la fermeture LUKS, énergie ; Debian d’abord.
-3. **Périphériques** : format de la liste de filtrage du MDM ; webcams données à un îlot (fluidité, retrait, micro des webcams composites).
+3. **Périphériques** : format de la liste de filtrage du MDM ; webcams données à un îlot (retrait, micro des webcams composites).
 4. **MDM** : rôles, LDAP/OIDC, disponibilité et charge pour 10 000 postes, cluster partagé ou dédié ; documents signés (JSON Schema, format de signature : JWS, COSE ou OpenPGP) et API du poste ; inscription par QR code et identifiants d’inventaire.
 5. **Mode maintenance** : identification de l’intervenant, durée, preuve de validité temporelle, fermeture des terminaux, journal ; récupération si ce mode est inutilisable.
 6. **Réinitialisation de l’hôte** en gardant les disques des îlots, leurs états UEFI et TPM virtuels, et en réappliquant les configurations.
@@ -276,7 +276,7 @@ Rien de ce qui suit n’a été essayé ; `make dev` d’abord quand `osixia-ato
 
 ## Robustesse et contrôle des accès — essais sur la machine
 
-- Sur de nouveaux îlots Linux et Windows (ajoutés après `make dev` : ceux d’avant n’ont pas le contrôleur USB 2), brancher et retirer à chaud des périphériques physiques USB 1.1, 2.0 et 3.0 via la VM USB. Une webcam passe sur le contrôleur USB 2 (`lsusb -t` dans l’îlot : `ehci-pci`), son image reste fluide sur la durée et l’ordinateur ne plante pas ; une webcam USB 3 y marche aussi. Après saturation des 15 ports du xHCI, vérifier que l’attribution refusée libère le relais et qu’un port libéré est réutilisable.
+- Sur de nouveaux îlots Linux et Windows (ajoutés après `make dev` : ceux d’avant n’ont pas le contrôleur USB 2), brancher et retirer à chaud des périphériques physiques USB 1.1, 2.0 et 3.0 via la VM USB. Une webcam USB 3 marche aussi sur le contrôleur USB 2 (`lsusb -t` dans l’îlot : `ehci-pci`). Après saturation des 15 ports du xHCI, vérifier que l’attribution refusée libère le relais et qu’un port libéré est réutilisable.
 - Point de la caméra dans la barre (ARCHITECTURE.md 10.7) : compter dans `osixia-atoll-agent` les octets du relais d’une caméra et les donner à l’interface, une fois les `.proto` d’agent en cours commités.
 - Points du micro et du son dans la barre (ARCHITECTURE.md 10.7), sous Linux et Windows : le point du micro seulement pendant un enregistrement dans l’îlot (pas dès que le micro lui est permis), celui du son seulement quand il joue (pas une vidéo en pause) ; tous deux éteints 3 s après ; aucun retard audible du son ni du micro en visioconférence.
 - Avec une station d’accueil, vérifier dans une session de test la coupure des relais Ethernet, audio et Bluetooth à la perte de la VM USB, puis leur retour après inventaire. Arrêter et relancer la VM réseau, avec et sans connexion, puis vérifier le signalement immédiat et le respect des interdictions de câble et de relais.
