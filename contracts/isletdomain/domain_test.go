@@ -3,9 +3,11 @@ package isletdomain
 import (
 	"bytes"
 	"encoding/xml"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -38,12 +40,15 @@ func TestModels(t *testing.T) {
 	}
 }
 
+// checkUSBController wants the USB 3 controller of 15 ports, then the USB 2
+// controller that only webcams use (ARCHITECTURE.md 11.6.1).
 func checkUSBController(t *testing.T, raw string) {
 	t.Helper()
 	var def struct {
 		XMLName     xml.Name `xml:"domain"`
 		Controllers []struct {
 			Type  string `xml:"type,attr"`
+			Index string `xml:"index,attr"`
 			Model string `xml:"model,attr"`
 			Ports int    `xml:"ports,attr"`
 		} `xml:"devices>controller"`
@@ -51,17 +56,14 @@ func checkUSBController(t *testing.T, raw string) {
 	if err := xml.Unmarshal([]byte(raw), &def); err != nil {
 		t.Fatal(err)
 	}
-	count := 0
+	var got []string
 	for _, c := range def.Controllers {
 		if c.Type == "usb" {
-			count++
-			if c.Model != "qemu-xhci" || c.Ports != 15 {
-				t.Errorf("unexpected USB controller: %+v", c)
-			}
+			got = append(got, fmt.Sprintf("%s/%s/%d", c.Index, c.Model, c.Ports))
 		}
 	}
-	if count != 1 {
-		t.Errorf("got %d USB controllers, want 1", count)
+	if want := []string{"/qemu-xhci/15", "1/ehci/0"}; !slices.Equal(got, want) {
+		t.Errorf("USB controllers %v, want %v", got, want)
 	}
 }
 

@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"log"
+	"strconv"
+	"strings"
 
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/usbvm"
@@ -25,13 +29,75 @@ func (d *managedIslet) attachUSB(ctx context.Context, vm *usbvm.Manager, id, bus
 	}
 	present, err := d.hasUSBRedirection(ctx, bus)
 	if err == nil && !present {
-		definition := fmt.Sprintf(`<redirdev bus="usb" type="unix"><source mode="connect" path="%s"><reconnect enabled="yes" timeout="1"/></source><alias name="%s"/></redirdev>`, sysvm.Escape(agentipc.USBSocket(bus)), managedUSBPrefix+bus)
-		_, err = sysvm.Virsh(ctx, []byte(definition), "attach-device", d.uuid, "/dev/stdin", "--live")
+		err = d.redirectUSB(ctx, bus, vm.Camera(bus))
 	}
 	if err != nil {
 		vm.Detach(bus)
 	}
 	return err
+}
+
+// managedUSB2Ports is the number of ports of the USB 2 controller of QEMU
+// (EHCI), which the definition of an islet adds after its USB 3 controller.
+const managedUSB2Ports = 6
+
+// redirectUSB adds the redirection of bus to the islet: a webcam on a free
+// port of its USB 2 controller, where its image does not break up as on the
+// USB 3 one (ARCHITECTURE.md 11.6.1); the rest, or a webcam that finds none
+// (islet defined without it, ports all taken), on its USB 3 controller.
+func (d *managedIslet) redirectUSB(ctx context.Context, bus string, camera bool) error {
+	address := ""
+	if camera {
+		out, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid)
+		if err != nil {
+			return err
+		}
+		if port := freeUSB2Port(out); port != "" {
+			address = `<address type="usb" bus="1" port="` + port + `"/>`
+		} else {
+			log.Printf("managed islet: webcam %s on the USB 3 controller, no USB 2 port free", bus)
+		}
+	}
+	definition := fmt.Sprintf(`<redirdev bus="usb" type="unix"><source mode="connect" path="%s"><reconnect enabled="yes" timeout="1"/></source><alias name="%s"/>%s</redirdev>`, sysvm.Escape(agentipc.USBSocket(bus)), managedUSBPrefix+bus, address)
+	_, err := sysvm.Virsh(ctx, []byte(definition), "attach-device", d.uuid, "/dev/stdin", "--live")
+	return err
+}
+
+// freeUSB2Port returns the first port of the USB 2 controller (index 1,
+// EHCI) that no device of the live definition holds, or "".
+func freeUSB2Port(definition []byte) string {
+	controller, taken := false, map[string]bool{}
+	decoder := xml.NewDecoder(bytes.NewReader(definition))
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			break
+		}
+		element, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		attrs := map[string]string{}
+		for _, a := range element.Attr {
+			attrs[a.Name.Local] = a.Value
+		}
+		switch {
+		case element.Name.Local == "controller" && attrs["type"] == "usb" && attrs["index"] == "1" && attrs["model"] == "ehci":
+			controller = true
+		case element.Name.Local == "address" && attrs["type"] == "usb" && attrs["bus"] == "1":
+			// A hub behind a port ("1.2") holds that port.
+			taken[strings.SplitN(attrs["port"], ".", 2)[0]] = true
+		}
+	}
+	if !controller {
+		return ""
+	}
+	for port := 1; port <= managedUSB2Ports; port++ {
+		if p := strconv.Itoa(port); !taken[p] {
+			return p
+		}
+	}
+	return ""
 }
 
 func (d *managedIslet) detachUSB(ctx context.Context, vm *usbvm.Manager, id, bus string) error {

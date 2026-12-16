@@ -101,10 +101,24 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 // before ALSA has found their PCM devices. The microphone of a webcam is
 // the explicit camera exception (ARCHITECTURE.md 10.4).
 func hostAudio(d *usbvmv1.Device) bool {
-	if d.DeviceClass == 0x0e || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool { return i.Class == 0x0e }) {
+	if videoDevice(d) {
 		return false
 	}
 	return d.Playback || d.Capture || d.DeviceClass == 0x01 || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool { return i.Class == 0x01 })
+}
+
+// videoDevice tells a device with a video function, a webcam.
+func videoDevice(d *usbvmv1.Device) bool {
+	return d.DeviceClass == 0x0e || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool { return i.Class == 0x0e })
+}
+
+// Camera tells whether busID is a webcam, which goes to the USB 2 controller
+// of an islet (ARCHITECTURE.md 11.6.1). Its class comes from the VM, as for
+// the filtering by type: a lie only changes the controller it goes to.
+func (m *Manager) Camera(busID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && videoDevice(d) })
 }
 
 // listenAt opens a socket for the session account.

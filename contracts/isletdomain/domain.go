@@ -141,6 +141,7 @@ const commonDevices = `    <disk type='file' device='disk'>
       {{if .Transient}}<transient/>{{end}}
     </disk>
     <controller type='usb' model='qemu-xhci' ports='15'/>
+    <controller type='usb' index='1' model='ehci'/>
     {{if .TAP}}<interface type='ethernet'>
       <mac address='{{x .MAC}}'/>
       <target dev='{{x .TAP}}' managed='no'/>
