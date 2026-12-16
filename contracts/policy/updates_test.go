@@ -27,3 +27,28 @@ func TestUpdates(t *testing.T) {
 
 // The choice of downloading automatically: imposed, the policy's; else the
 // person's once chosen; else the proposal; else automatically.
+
+func TestUpdateBootMinutes(t *testing.T) {
+	var p Computer
+	if p.BootMinutes() != 5 {
+		t.Fatal("missing default")
+	}
+	s, choices := p.UpdateRule(RuleBootMinutes)
+	if s == nil || len(choices) != 14 {
+		t.Fatal(choices)
+	}
+	for n := 0; n <= 16; n++ {
+		*s = &Setting[int]{Value: n}
+		if ok := p.Validate() == nil; ok != (n >= 2 && n <= 15) {
+			t.Fatalf("minutes %d accepted: %v", n, ok)
+		}
+		if n >= 2 && n <= 15 && (p.BootMinutes() != n || choices[n-2] != n) {
+			t.Fatal(n)
+		}
+	}
+	for _, raw := range []string{`{"updateBootMinutes":{"value":-1}}`, `{"updateBootMinutes":{"value":0}}`, `{"updateBootMinutes":{"value":5.5}}`, `{"updateBootMinutes":{"value":16}}`} {
+		if _, err := ParseComputer([]byte(raw)); err == nil {
+			t.Fatal(raw)
+		}
+	}
+}

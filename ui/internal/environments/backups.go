@@ -198,15 +198,11 @@ type automaticEngine interface {
 	SaveAutomaticBackup(ctx context.Context, id string, keep int) error
 }
 
-// AutomaticBackupEvery spaces the automatic points of an islet: at most one
-// a day, however often it closes.
-const AutomaticBackupEvery = 24 * time.Hour
-
 // AutomaticBackup makes an automatic point of an islet just closed, unless
 // its last one is recent, keeping its latest keep automatic points
 // (ARCHITECTURE.md 11.2.5). It never stops the islet: one still on is left
 // as it is. It tells whether it made one.
-func (m *Manager) AutomaticBackup(ctx context.Context, id string, keep int) (bool, error) {
+func (m *Manager) AutomaticBackup(ctx context.Context, id string, keep int, interval time.Duration) (bool, error) {
 	e, ok := Find(id)
 	if !ok || !e.Backupable {
 		return false, nil
@@ -228,7 +224,7 @@ func (m *Manager) AutomaticBackup(ctx context.Context, id string, keep int) (boo
 		return false, err
 	}
 	for _, p := range list.Points {
-		if p.Automatic && time.Since(time.UnixMilli(p.Created)) < AutomaticBackupEvery {
+		if p.Automatic && time.Since(time.UnixMilli(p.Created)) < interval {
 			return false, nil
 		}
 	}

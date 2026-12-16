@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { PersonStanding, Ban, BatteryWarning, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, Usb } from 'lucide-react';
-import { api, voiceSpeedLimits, type BatteryRule, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
+import { PersonStanding, Ban, BatteryWarning, Clock, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, Usb } from 'lucide-react';
+import { api, voiceSpeedLimits, type BatteryRule, type ComputerLimit, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
+import { setBy } from '@/lib/organization';
 import { StartLock } from '@/components/admin-rules';
 import { SliderRow } from '@/components/keyboard-card';
 import { AdminCodeSection } from '@/components/admin';
@@ -50,6 +51,14 @@ export function AdministrationPage({panel, state, busy, run, navigate}: {
     {panel === 'computer' && columns(<>
       <ComputerNameSection state={state} busy={busy} run={run}/>
       <InventoryNumberSection state={state} busy={busy} run={run}/>
+      <SettingsSection icon={<Clock/>} title="Durées">
+        <LimitRow state={state} busy={busy} run={run} name="adminMinutes" title="Mode administrateur"
+          description="Après la saisie du code administrateur. Réduire cette durée peut fermer le mode en cours."/>
+        <LimitRow state={state} busy={busy} run={run} name="portalMinutes" title="Page de connexion au Wi-Fi"
+          description="Temps laissé pour se connecter quand un réseau demande de remplir une page."/>
+        <LimitRow state={state} busy={busy} run={run} name="backupHours" title="Entre deux sauvegardes automatiques"
+          description="Délai minimum entre deux sauvegardes du même îlot à sa fermeture."/>
+      </SettingsSection>
       <BeforeOpeningSection state={state} busy={busy} run={run}/>
       <StartAccessibilitySection state={state} busy={busy} run={run}/>
     </>, <>
@@ -160,19 +169,40 @@ function StartAccessibilitySection({state, busy, run}: {state: State; busy: bool
   </SettingsSection>;
 }
 
+function LimitRow({state, busy, run, name, title, description}: {
+  state: State; busy: boolean; run: Run; name: ComputerLimit; title: string; description: string;
+}) {
+  const limit = state.computerLimits?.[name];
+  if (!limit) return null;
+  const unit = name === 'backupHours' ? 'h' : name === 'updateDownloadMiB' ? 'Mio/s' : 'min';
+  return <SettingsRow title={title} htmlFor={name} description={limit.imposed ? `${description} Réglage fixé ${setBy(state)}.` : description}>
+    <Select value={String(limit.value)} disabled={busy || limit.imposed} onValueChange={value => void run(() => api().SetComputerLimit(name, Number(value)))}>
+      <SelectTrigger id={name} className="w-36"><SelectValue/></SelectTrigger>
+      <SelectContent>{limit.choices.map(value => <SelectItem key={value} value={String(value)}>{value} {unit}</SelectItem>)}</SelectContent>
+    </Select>
+  </SettingsRow>;
+}
+
 // The rules of the updates of the islets of this computer, the same for
 // every person: when to search, and their delays (ARCHITECTURE.md 13.3).
 function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.updateRules;
   if (!rules) return null;
   const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={description}>
-    <Select value={String(rules[rule])} disabled={busy} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
+    <Select value={String(rules[rule])} disabled={busy || (rule === 'bootMinutes' && rules.bootMinutesImposed)} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
       <SelectTrigger id={`delay-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
       <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{label(d)}</SelectItem>)}</SelectContent>
     </Select>
   </SettingsRow>;
   return <SettingsSection icon={<RefreshCw/>} title="Mises à jour" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
     {row('checkHours', 'Rechercher les mises à jour', 'Pour les îlots de cet ordinateur.', rules.checkHoursChoices ?? [], value => value === 1 ? 'Toutes les heures' : `Toutes les ${value} h`)}
+    {rules.bootMinutesChoices && row('bootMinutes', 'Retour à la version précédente',
+      `Si cet ordinateur ne démarre pas après une mise à jour, il revient à la version précédente après ce délai.${rules.bootMinutesImposed ? ` Délai fixé ${setBy(state)}.` : ''}`,
+      rules.bootMinutesChoices, value => `${value} minutes`)}
+    <LimitRow state={state} busy={busy} run={run} name="updateDownloadMiB" title="Vitesse des téléchargements automatiques"
+      description="Maximum par fichier pour les mises à jour des îlots. Le changement s’applique au prochain fichier."/>
+    <LimitRow state={state} busy={busy} run={run} name="updateNoticeMinutes" title="Prévenir avant le téléchargement"
+      description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
     {row('maxAge', 'Au plus tard', 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
   </SettingsSection>;

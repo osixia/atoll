@@ -3,6 +3,9 @@ package environments
 import (
 	"errors"
 	"testing"
+	"time"
+
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 func TestPortalBanner(t *testing.T) {
@@ -56,5 +59,18 @@ func TestPortalRefused(t *testing.T) {
 	p := &Portal{URL: "http://interface.example/", Refused: func() bool { return true }}
 	if err := p.Open("Gare", "titre", 800, 600, 1); !errors.Is(err, errRefused) || !p.IsRefused() || p.IsOpen() {
 		t.Fatal(err)
+	}
+}
+
+func TestPortalWindowTimeout(t *testing.T) {
+	p := &Portal{}
+	if got := p.windowTimeout(); got != 10*time.Minute {
+		t.Fatalf("default window timeout: %v", got)
+	}
+	p.Computer = func() policy.Computer {
+		return policy.Computer{PortalMinutes: &policy.Setting[int]{Value: 2, Imposed: true}}
+	}
+	if got := p.windowTimeout(); got != 2*time.Minute {
+		t.Fatalf("configured window timeout: %v", got)
 	}
 }

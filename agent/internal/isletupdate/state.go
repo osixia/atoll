@@ -365,9 +365,6 @@ func (s *State) Plan(now time.Time, c policy.Computer, offers []Offer) (Plan, er
 	return s.plan(now, c, seen), nil
 }
 
-// downloadNotice gives the person time to postpone a new batch.
-const downloadNotice = time.Hour
-
 func (s *State) plan(now time.Time, c policy.Computer, seen map[string]Seen) Plan {
 	rules := c.Updates()
 	plan := Plan{Rules: rules}
@@ -387,10 +384,11 @@ func (s *State) plan(now time.Time, c policy.Computer, seen map[string]Seen) Pla
 	if plan.Overdue || rules.DownloadDeferral == 0 || s.f.DownloadNow {
 		return plan
 	}
-	noticeEnds := minTime(oldest.Add(downloadNotice), deadline)
+	notice := time.Duration(c.DownloadNoticeMinutes()) * time.Minute
+	noticeEnds := minTime(oldest.Add(notice), deadline)
 	if s.f.DownloadAfter != 0 {
 		// Lowering an administrative limit can shorten an existing report.
-		until := minTime(time.Unix(s.f.DownloadAfter, 0), minTime(deadline, oldest.Add(downloadNotice+time.Duration(rules.DownloadDeferral)*day)))
+		until := minTime(time.Unix(s.f.DownloadAfter, 0), minTime(deadline, noticeEnds.Add(time.Duration(rules.DownloadDeferral)*day)))
 		if now.Before(until) {
 			plan.Decision, plan.DeferredUntil = Deferred, until
 			return plan

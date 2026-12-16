@@ -21,10 +21,10 @@ func TestPlan(t *testing.T) {
 	if plan, err := s.Plan(day0, c, nil); err != nil || plan.Decision != None {
 		t.Fatalf("nothing offered: %+v %v", plan, err)
 	}
-	if plan, err := s.Plan(day0, c, offers); err != nil || plan.Decision != Ask || !plan.Deferrable || !plan.DeferredUntil.Equal(day0.Add(downloadNotice)) {
+	if plan, err := s.Plan(day0, c, offers); err != nil || plan.Decision != Ask || !plan.Deferrable || !plan.DeferredUntil.Equal(day0.Add(time.Hour)) {
 		t.Fatalf("initial notice: %+v %v", plan, err)
 	}
-	if plan := s.Current(day0.Add(downloadNotice), c); plan.Decision != Download {
+	if plan := s.Current(day0.Add(time.Hour), c); plan.Decision != Download {
 		t.Fatalf("automatic after notice: %+v", plan)
 	}
 
@@ -48,6 +48,47 @@ func TestPlan(t *testing.T) {
 	}
 	if plan := s.Current(day0.Add(policy.DefaultUpdateMaxAge*day), c); plan.Decision != Download || !plan.Overdue {
 		t.Fatalf("deadline: %+v", plan)
+	}
+}
+
+func TestDownloadNoticeUsesFirstOfferAndCurrentPolicy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	offers := []Offer{{Environment: "islet-1", Version: "1"}}
+	if _, err := s.Plan(day0, policy.Computer{}, offers); err != nil {
+		t.Fatal(err)
+	}
+	c := policy.Computer{UpdateNoticeMinutes: &policy.Setting[int]{Value: 5, Imposed: true}}
+	end := day0.Add(5 * time.Minute)
+	if plan := s.Current(end.Add(-time.Second), c); plan.Decision != Ask || !plan.DeferredUntil.Equal(end) {
+		t.Fatalf("shorter notice: %+v", plan)
+	}
+	if _, err := s.Defer(end, c); !errors.Is(err, ErrNotDeferrable) {
+		t.Fatalf("late deferral: %v", err)
+	}
+	if plan := s.Current(end, c); plan.Decision != Download {
+		t.Fatalf("expired notice: %+v", plan)
+	}
+}
+
+func TestShorterNoticeCapsExistingDeferral(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	c := policy.Computer{}
+	if _, err := s.Plan(day0, c, []Offer{{Environment: "islet-1", Version: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Defer(day0.Add(40*time.Minute), c); err != nil {
+		t.Fatal(err)
+	}
+	c.UpdateNoticeMinutes = &policy.Setting[int]{Value: 10}
+	end := day0.Add(policy.DefaultUpdateDeferral*day + 10*time.Minute)
+	s = OpenState(path)
+	if plan := s.Current(end.Add(-time.Second), c); plan.Decision != Deferred || !plan.DeferredUntil.Equal(end) {
+		t.Fatalf("deferral after restart: %+v", plan)
+	}
+	if plan := s.Current(end, c); plan.Decision != Download {
+		t.Fatalf("expired deferral: %+v", plan)
 	}
 }
 

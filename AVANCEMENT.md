@@ -150,6 +150,8 @@ Plus tard : le pilote `thunderbolt` écarté dès l’allumage (ARCHITECTURE.md 
 
 ## À essayer sur la machine
 
+- **Réglages de l’ordinateur** (après `make dev`) : raccourcir le mode administrateur et la page de connexion Wi-Fi en cours, vérifier qu’un allongement ne les prolonge pas. Contrôler le débit au fichier suivant, le préavis quand le report est autorisé et l’intervalle entre deux sauvegardes à la fermeture du même îlot. Refaire avec les cinq réglages imposés par fichier d’organisation signé, puis avec le MDM quand il sera disponible.
+
 - **Taille au déverrouillage** — Comparer la taille du texte avant et après l’ouverture de la session sur un écran externe à 100 % avec l’écran intégré à 125 %. Vérifier aussi la fenêtre d’installation de l’ISO.
 
 - **Protection USB avec deux écrans sur une station d’accueil Thunderbolt** — Relever la pile native du `SIGABRT` à la bascule USB. Il se produit même sans Vulkan sur la station, avec relance automatique de l’interface et retour des trois écrans. Les écrans virtuels ne le reproduisent pas. Vérifier le retour du pilote du contrôleur, des ports PCIe et des écrans après expiration de l’essai.

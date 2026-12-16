@@ -165,6 +165,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	policies.OnAdminMinutesChanged(administrator.SetDurationMinutes)
 	// In an added session, a USB VM that keeps failing always gives the USB
 	// back to the computer (ARCHITECTURE.md 11.6.5): the setting holds on our
 	// ISO only.
@@ -702,7 +703,7 @@ func main() {
 		log.Fatal(err)
 	}
 	// The captive portal VM, piloted here (ARCHITECTURE.md 9.4).
-	portal := &portalVM{sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget}
+	portal := &portalVM{computer: policies.Computer, sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget}
 	portal.detected = func() bool {
 		if netRules().PortalURL == "" {
 			return false
@@ -1348,6 +1349,7 @@ func main() {
 		}
 	}
 	policyChanged := func() {
+		portal.limitOpening()
 		portal.networkChanged()
 		if modules != nil {
 			modules.apply()

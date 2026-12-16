@@ -70,6 +70,6 @@ function AdministrationButton({state, run, navigate}: {state: State; run: Run; n
   return <>
     <Button variant="ghost" size="sm" onClick={open}><UserCog/>Administration</Button>
     {admin?.available && admin.protected && <AdminUnlockDialog admin={admin} open={asking} onOpenChange={setAsking} onUnlocked={() => { setAsking(false); void run(async () => {}).then(() => navigate('organization')); }}
-      description="Les réglages réservés à l’administrateur apparaissent dans chaque page. Le mode administrateur reste ouvert 15 minutes."/>}
+      description="Les réglages réservés à l’administrateur apparaissent dans chaque page."/>}
   </>;
 }

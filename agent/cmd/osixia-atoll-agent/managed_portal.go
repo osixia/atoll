@@ -24,6 +24,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/vpn"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The captive portal VM, piloted by osixia-atoll-agent in qemu:///system
@@ -37,7 +38,6 @@ const (
 	portalImageDir = "/run/osixia-atoll/vm/portal"
 	portalStore    = "/var/lib/osixia-atoll/portal"
 	portalRuntime  = "/run/osixia-atoll/portal"
-	portalTimeout  = 10 * time.Minute
 	// portalBuild bounds the first start, until the browser is idle.
 	portalBuild = 5 * time.Minute
 	// portalVars is the size of the fw_cfg entry the VM reads, that of its
@@ -63,8 +63,9 @@ type portalVM struct {
 	pending func() bool
 	check   func(context.Context)
 	// locked tells that the computer is locked: nothing opens.
-	locked  func() bool
-	refused func() bool
+	locked   func() bool
+	refused  func() bool
+	computer func() policy.Computer
 	// budget checks the memory before the page opens (ARCHITECTURE.md
 	// 11.1.1); none in tests.
 	budget *memoryBudget
@@ -282,7 +283,7 @@ func (p *portalVM) built(ctx context.Context) error {
 }
 
 // openPage restores the snapshot on address, and gives its display to the
-// session; the page closes after portalTimeout at the latest.
+// session. The policy limits the lifetime of the restored page.
 func (p *portalVM) openPage(ctx context.Context, address string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -375,7 +376,10 @@ func (p *portalVM) closeIfRefused() {
 
 func (p *portalVM) closeLocked() {
 	if w := p.watch.Swap(nil); w != nil {
+		w.mu.Lock()
+		w.timer.Stop()
 		w.cancel()
+		w.mu.Unlock()
 	}
 	if p.display != nil {
 		p.display.setEnabled(false)

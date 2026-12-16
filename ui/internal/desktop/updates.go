@@ -23,31 +23,46 @@ type UpdateRules struct {
 	DeferralChoices []int `json:"deferralChoices"`
 	MaxAgeChoices   []int `json:"maxAgeChoices"`
 	// CheckHoursChoices are the hours offered between two searches.
-	CheckHoursChoices []int `json:"checkHoursChoices"`
+	CheckHoursChoices  []int `json:"checkHoursChoices"`
+	BootMinutes        int   `json:"bootMinutes"`
+	BootMinutesChoices []int `json:"bootMinutesChoices,omitempty"`
+	BootMinutesImposed bool  `json:"bootMinutesImposed"`
 }
 
 // updateRules gives the rules of the computer, the same for every person.
 func (a *App) updateRules() UpdateRules {
-	return UpdateRules{UpdateRules: a.computer().Updates(), DeferralChoices: policy.UpdateDeferralChoices, MaxAgeChoices: policy.UpdateMaxAgeChoices, CheckHoursChoices: policy.UpdateCheckHoursChoices}
+	c := a.computer()
+	rules := UpdateRules{UpdateRules: c.Updates(), DeferralChoices: policy.UpdateDeferralChoices, MaxAgeChoices: policy.UpdateMaxAgeChoices, CheckHoursChoices: policy.UpdateCheckHoursChoices}
+	if a.onISO() {
+		rules.BootMinutes = c.BootMinutes()
+		rules.BootMinutesChoices = policy.UpdateBootMinutesChoices
+		rules.BootMinutesImposed = policy.Imposed(c.UpdateBootMinutes, c.Imposed)
+	}
+	return rules
 }
 
 var errUpdateRule = errors.New("Cette valeur n’est pas proposée.")
 
 // SetComputerUpdateRule, in the administrator mode, sets the rule for this
 // computer, for every person.
-func (p *API) SetComputerUpdateRule(rule string, days int) error {
+func (p *API) SetComputerUpdateRule(rule string, value int) error {
 	a := p.app
 	if err := a.editComputer(func(c *policy.Computer) error {
 		setting, choices := c.UpdateRule(rule)
-		if choices == nil || !slices.Contains(choices, days) {
+		if choices == nil || !slices.Contains(choices, value) {
 			return errUpdateRule
 		}
-		*setting = &policy.Setting[int]{Value: days, Imposed: true}
+		if rule == policy.RuleBootMinutes && (!a.onISO() || policy.Imposed(*setting, c.Imposed)) {
+			return errUpdateRule
+		}
+		*setting = &policy.Setting[int]{Value: value, Imposed: rule != policy.RuleBootMinutes}
 		return nil
 	}); err != nil {
 		return err
 	}
-	a.refreshIsletPlan()
+	if rule != policy.RuleBootMinutes {
+		a.refreshIsletPlan()
+	}
 	return nil
 }
 
@@ -62,4 +77,9 @@ func (a *App) refreshIsletPlan() {
 	if _, plan, err := a.Agent.IsletUpdates(ctx, nil); err == nil {
 		a.setIsletPlan(plan)
 	}
+}
+
+// SetComputerLimit changes a bounded setting for everyone on this computer.
+func (p *API) SetComputerLimit(name string, value int) error {
+	return p.app.editComputer(func(c *policy.Computer) error { return c.SetLimit(name, value) })
 }

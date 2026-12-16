@@ -29,7 +29,7 @@ export function useReserved(state: State) {
 
 // The question of the code, before a reserved function: the code passes
 // once to osixia-atoll-agent, which opens the mode, never kept here.
-export function AdminUnlockDialog({admin, open, onOpenChange, onUnlocked, description = 'Cette action est réservée. Le mode administrateur reste ouvert 15 minutes.'}: {admin: AdminState; open: boolean; onOpenChange(open: boolean): void; onUnlocked(): void; description?: string}) {
+export function AdminUnlockDialog({admin, open, onOpenChange, onUnlocked, description = 'Cette action demande le code administrateur.'}: {admin: AdminState; open: boolean; onOpenChange(open: boolean): void; onUnlocked(): void; description?: string}) {
   const field = useId();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -126,7 +126,7 @@ export function AdminCodeSection({state, busy, run}: {state: State; busy: boolea
   // A section of its own: what the code protects, then the form in a row,
   // or the buttons to choose, change or remove it.
   return <SettingsSection icon={<KeyRound/>} title="Code administrateur" description={admin.protected
-      ? 'Ajouter, créer ou retirer un îlot demande ce code. Le mode administrateur reste ouvert 15 minutes.'
+      ? 'Ajouter, créer ou retirer un îlot demande ce code.'
       : 'Sans code, vous êtes administrateur : tout le monde peut ajouter ou retirer un îlot sur cet ordinateur.'}>
     {editing ? <SettingsRow className="flex-col items-stretch py-3.5">{editing === 'remove' ? removing : form}</SettingsRow>
       : <SettingsRow>

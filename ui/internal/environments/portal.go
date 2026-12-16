@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"log"
 	"maps"
 	"os"
@@ -20,10 +21,6 @@ import (
 // portalID names the captive portal VM, osixia-atoll-portal of scripts/vm.sh.
 const portalID = "portal"
 
-// PortalTimeout bounds the opening of the page of a captive portal
-// (ARCHITECTURE.md 9.4).
-const PortalTimeout = 10 * time.Minute
-
 // vmDir is the directory of the session where the window of a VM keeps its
 // files, the banner of the portal page among them.
 func vmDir(id string) string {
@@ -35,10 +32,13 @@ func vmDir(id string) string {
 // snapshot of the VM taken with Firefox alone started (scripts/vm.sh), in a
 // few seconds, and has it open the address of the policy, in the window of
 // osixia-atoll-viewer under a warning banner drawn by the host. The page closes
-// with the button of the banner, at the end of PortalTimeout, or by Close;
+// with the button of the banner, at the policy deadline, or by Close;
 // the VM then stops, and the next opening restores the snapshot again: what
 // a session leaves goes away.
 type Portal struct {
+	// Computer bounds the lifetime of the window. The agent independently
+	// stops the VM and revokes its display, including on policy changes.
+	Computer func() policy.Computer
 	// OnClose follows the closing of the page, whatever closes it.
 	OnClose func()
 	// URL is the address the browser opens, that of the captive portal test
@@ -174,6 +174,14 @@ func (p *Portal) Forget() {
 	p.mu.Unlock()
 }
 
+func (p *Portal) windowTimeout() time.Duration {
+	var computer policy.Computer
+	if p.Computer != nil {
+		computer = p.Computer()
+	}
+	return time.Duration(computer.PortalDurationMinutes()) * time.Minute
+}
+
 // Open shows the window of the page at once, titled title for the labwc
 // rules of the interface, at width by height, and restores the VM in the
 // background (restore). network names the network in the banner; the
@@ -198,7 +206,7 @@ func (p *Portal) Open(network, title string, width, height int, zoom float64) er
 	exe, _ := exec.LookPath("osixia-atoll-viewer")
 	// The window shows at once and waits for the VM, which the snapshot
 	// restores meanwhile.
-	vctx, stop := context.WithTimeout(context.Background(), PortalTimeout)
+	vctx, stop := context.WithTimeout(context.Background(), p.windowTimeout())
 	args := []string{"--handoff", agentipc.PortalDisplaySocket, "--id", portalID,
 		"--environment", "Portail captif", "--banner", portalBanner(network), "--title", title,
 		"--width", strconv.Itoa(width), "--height", strconv.Itoa(height), "--zoom", strconv.FormatFloat(zoom, 'f', -1, 64)}

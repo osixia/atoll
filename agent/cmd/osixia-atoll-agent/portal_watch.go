@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 )
 
@@ -18,9 +19,36 @@ func (p *portalVM) awaited() bool {
 }
 
 type portalWatch struct {
-	cancel  context.CancelFunc
-	now     chan struct{}
-	network chan struct{}
+	mu       sync.Mutex
+	opened   time.Time
+	deadline time.Time
+	timer    *time.Timer
+	cancel   context.CancelFunc
+	now      chan struct{}
+	network  chan struct{}
+}
+
+// limitOpening never waits for a snapshot build. A shorter policy counts
+// from the original opening. A longer one only applies to the next page.
+func (p *portalVM) limitOpening() {
+	w := p.watch.Load()
+	if w == nil {
+		return
+	}
+	end := w.opened.Add(time.Duration(p.computer().PortalDurationMinutes()) * time.Minute)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if p.watch.Load() != w {
+		return
+	}
+	if w.deadline.IsZero() || end.Before(w.deadline) {
+		w.deadline = end
+		if w.timer == nil {
+			w.timer = time.AfterFunc(time.Until(end), w.cancel)
+		} else {
+			w.timer.Reset(time.Until(end))
+		}
+	}
 }
 
 // networkChanged must never wait for the portal lock: building its
@@ -47,9 +75,10 @@ func (p *portalVM) checkNow() {
 
 // startWatch runs only while the page is open. The caller holds p.mu.
 func (p *portalVM) startWatch() {
-	ctx, cancel := context.WithTimeout(context.Background(), portalTimeout)
-	w := &portalWatch{cancel: cancel, now: make(chan struct{}, 1), network: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &portalWatch{opened: time.Now(), cancel: cancel, now: make(chan struct{}, 1), network: make(chan struct{}, 1)}
 	p.watch.Store(w)
+	p.limitOpening()
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()

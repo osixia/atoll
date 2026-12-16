@@ -336,13 +336,14 @@ function BackupsCard({id, state, busy, run}: {id: string; state: State; busy: bo
 function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
   const e = state.environments.find(e => e.id === id);
   if (!e?.backupable || e.state === 'absent') return null;
+  const hours = state.computerLimits?.backupHours.value ?? 24;
   const automatic = state.environmentBackups?.[id] ?? {enabled: true, keep: 5};
   // Each option imposed on its own, a lock beside each.
   const imposed = state.backupsImposed?.[id] ?? {enabled: false, keep: false};
   const set = (enabled: boolean, keep: number) => void run(() => api().SetEnvironmentBackups(id, enabled, keep));
   return <SettingsSection icon={<ClockArrowDown aria-hidden="true"/>} title="Sauvegardes automatiques">
     <SettingsRow title="Sauvegarder en fermant" htmlFor={`${id}-automatic-backups`} whole
-      description={`Au plus une fois par jour${imposed.enabled ? ` · fixé ${setBy(state)}` : ''}.`}>
+      description={`Au moins ${hours} h entre deux sauvegardes automatiques${imposed.enabled ? ` · fixé ${setBy(state)}` : ''}.`}>
       <IsletFixLock state={state} id={id} setting="backups" what="la sauvegarde en fermant" busy={busy} run={run}/>
       <Switch id={`${id}-automatic-backups`} checked={automatic.enabled} disabled={busy || imposed.enabled} onCheckedChange={on => set(on, automatic.keep)}/>
     </SettingsRow>

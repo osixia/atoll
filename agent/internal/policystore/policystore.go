@@ -42,6 +42,7 @@ type Store struct {
 	people       map[string]policy.Policy
 	computer     policy.Computer
 	organization policy.Organization
+	adminMinutes func(int)
 	// revisions keeps the revision of each person, computed once after
 	// each change rather than at each response.
 	revisions map[string]string
@@ -133,7 +134,7 @@ func loadPerson(path string) (policy.Policy, error) {
 }
 
 // computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "updateCheckHours", "batteryWarning", "batteryShutdown", "beforeOpening", "usbFallbackOff", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules"}
+var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "portalMinutes", "backupHours", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "usbFallbackOff", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules"}
 
 // loadComputer reads the configuration of the computer strictly; a file of
 // the policy of the computer there was before, under the same name, keeps
@@ -258,13 +259,22 @@ func (s *Store) Computer() policy.Computer {
 	return s.computer
 }
 
+// OnAdminMinutesChanged applies the persisted limit at startup and each
+// change. The callback runs under the store lock and must not reenter it.
+func (s *Store) OnAdminMinutesChanged(apply func(int)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.adminMinutes = apply
+	apply(s.computer.AdminDurationMinutes())
+}
+
 // SetComputer replaces the configuration of the computer by p, already read
 // strictly; an empty one removes it. It reports whether it changed.
 func (s *Store) SetComputer(p policy.Computer) (bool, error) {
 	return s.setComputer(p, false)
 }
 
-// SetComputerLocally protects the imposed inventory number against local edits.
+// SetComputerLocally protects imposed computer limits, inventory number and boot delay against local edits.
 func (s *Store) SetComputerLocally(p policy.Computer) (bool, error) {
 	return s.setComputer(p, true)
 }
@@ -275,6 +285,13 @@ func (s *Store) setComputer(p policy.Computer, local bool) (bool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if local && !p.KeepsImposedLimits(s.computer) {
+		return false, errors.New("Ce réglage est fixé par l’administrateur.")
+	}
+	if local && policy.Imposed(s.computer.UpdateBootMinutes, s.computer.Imposed) &&
+		(!policy.Imposed(p.UpdateBootMinutes, p.Imposed) || !reflect.DeepEqual(s.computer.UpdateBootMinutes, p.UpdateBootMinutes)) {
+		return false, errors.New("Ce délai est fixé par l’administrateur.")
+	}
 	if local && policy.Imposed(s.computer.InventoryNumber, s.computer.Imposed) &&
 		(!policy.Imposed(p.InventoryNumber, p.Imposed) || !reflect.DeepEqual(s.computer.InventoryNumber, p.InventoryNumber)) {
 		return false, errors.New("Ce numéro est fixé par l’administrateur.")
@@ -286,6 +303,9 @@ func (s *Store) setComputer(p policy.Computer, local bool) (bool, error) {
 		return false, err
 	}
 	clear(s.revisions)
+	if s.adminMinutes != nil && s.computer.AdminDurationMinutes() != p.AdminDurationMinutes() {
+		s.adminMinutes(p.AdminDurationMinutes())
+	}
 	s.computer = p
 	return true, nil
 }

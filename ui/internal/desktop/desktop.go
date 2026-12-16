@@ -172,7 +172,8 @@ type State struct {
 	PolicyImposed PolicyImposed `json:"policyImposed"`
 	// UpdateRules are the rules of the updates of the computer and of its
 	// islets (updates.go).
-	UpdateRules UpdateRules `json:"updateRules"`
+	UpdateRules    UpdateRules                     `json:"updateRules"`
+	ComputerLimits map[string]policy.ComputerLimit `json:"computerLimits"`
 	// BatteryGuard is the battery as osixia-atoll-agent watches it, BatteryRules
 	// the thresholds of the computer (battery.go).
 	BatteryGuard agentclient.BatteryGuard `json:"batteryGuard"`
@@ -638,7 +639,7 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 	// longer seeing its adapter.
 	host.BluetoothVM, host.Radio = a.Agent.BluetoothVM, a.Agent
 	a.Settings = host
-	a.Portal = &environments.Portal{OnClose: a.NetworkChanged, URL: portal.URL}
+	a.Portal = &environments.Portal{Computer: a.computer, OnClose: a.NetworkChanged, URL: portal.URL}
 	a.Portal.Changed = a.NetworkChanged
 	// Behind the agent, the portal VM goes out through its firewall VM.
 	a.Portal.AgentURL = func() (string, bool) {
@@ -2521,7 +2522,7 @@ func (a *App) snapshot() State {
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
 		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), CopyRefused: a.copyRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BeforeOpening: a.beforeOpening(), USBFallback: a.usbFallback(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, Passthrough: a.passthrough(), RememberedDocks: a.rememberedDocks(), RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
-		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), IsletUpdates: a.isletUpdatesShown(), Organization: a.organization(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
+		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), IsletUpdates: a.isletUpdatesShown(), Organization: a.organization(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 	}
 }
 

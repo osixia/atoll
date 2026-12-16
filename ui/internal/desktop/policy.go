@@ -71,12 +71,16 @@ func (a *App) followPolicy() {
 	if !ok {
 		return
 	}
+	notice := a.computer().DownloadNoticeMinutes()
 	changed, first := a.takeDocuments(d)
 	switch {
 	case first:
 		log.Printf("policy: given by osixia-atoll-agent")
 	case changed:
 		log.Printf("policy: changed")
+		if d.Computer.DownloadNoticeMinutes() != notice {
+			go a.refreshIsletPlan()
+		}
 	default:
 		return
 	}

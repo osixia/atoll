@@ -22,7 +22,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/tpmseal"
 )
 
-const Duration = 15 * time.Minute
+const maxDuration = 15 * time.Minute
 const (
 	MinCode = 8
 	MaxCode = 256
@@ -62,6 +62,8 @@ type Admin struct {
 	now              func() time.Time
 	mu               sync.Mutex
 	f                file
+	duration         time.Duration
+	opened           time.Time
 	until, waitUntil time.Time
 	sealer           recoverykey.Sealer
 	blocked          bool
@@ -72,7 +74,7 @@ type Admin struct {
 // services can still run. The separate marker detects loss of this file, not
 // malicious rollback of the whole disk (the monotonic state is still a target).
 func Open(path string, sealer ...recoverykey.Sealer) (*Admin, error) {
-	a := &Admin{path: path, now: time.Now, f: file{Version: version}}
+	a := &Admin{path: path, now: time.Now, duration: maxDuration, f: file{Version: version}}
 	if len(sealer) > 0 {
 		a.sealer = sealer[0]
 	}
@@ -136,6 +138,22 @@ func (a *Admin) State() State  { a.mu.Lock(); defer a.mu.Unlock(); return a.stat
 func (a *Admin) Allowed() bool { return a.State().Open }
 func (a *Admin) Lock()         { a.mu.Lock(); defer a.mu.Unlock(); a.until = time.Time{} }
 
+// SetDurationMinutes applies a shorter limit from the original opening.
+// Only a fresh authorization can extend the deadline.
+func (a *Admin) SetDurationMinutes(minutes int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.duration = time.Duration(min(max(minutes, 1), int(maxDuration/time.Minute))) * time.Minute
+	if limit := a.opened.Add(a.duration); limit.Before(a.until) {
+		a.until = limit
+	}
+}
+
+func (a *Admin) begin() {
+	a.opened = a.now()
+	a.until = a.opened.Add(a.duration)
+}
+
 // attempt persists a charge BEFORE checking the code, so a killed process
 // cannot regain a try. Only an authenticated success clears the charge.
 func (a *Admin) attempt(code string, check func() error) error {
@@ -196,7 +214,7 @@ func (a *Admin) Unlock(code string) error {
 	if err := a.attempt(code, func() error { return a.f.Key.Verify(code, a.sealer) }); err != nil {
 		return err
 	}
-	a.until = a.now().Add(Duration)
+	a.begin()
 	log.Print("administrator: mode opened with administrator code")
 	return nil
 }
@@ -282,8 +300,8 @@ func (a *Admin) ChangeCode(current, next string, hasVaults bool) error {
 	}
 	if key == nil {
 		a.until = time.Time{}
-	} else if !a.now().Before(a.until) {
-		a.until = a.now().Add(Duration)
+	} else if before.Key == nil {
+		a.begin()
 	}
 	return nil
 }

@@ -215,3 +215,73 @@ func TestVaultRemovalGuard(t *testing.T) {
 		t.Fatal("invalid person accepted")
 	}
 }
+
+func TestComputerBootMinutes(t *testing.T) {
+	d := t.TempDir()
+	s, err := Open(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := policy.Computer{UpdateBootMinutes: &policy.Setting[int]{Value: 3}}
+	if _, err = s.SetComputerLocally(local); err != nil {
+		t.Fatal(err)
+	}
+	c, err := policy.ParseComputer([]byte(`{"updateBootMinutes":{"value":12,"imposed":true}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SetComputer(c); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []policy.Computer{local, {}, {UpdateBootMinutes: &policy.Setting[int]{Value: 12}}} {
+		if _, err = s.SetComputerLocally(bad); err == nil {
+			t.Fatal("local override of imposed delay")
+		}
+	}
+	if s.Computer().BootMinutes() != 12 {
+		t.Fatal("lost imposed delay")
+	}
+}
+
+func TestComputerLimitsResistLocalReplacement(t *testing.T) {
+	for name, rule := range (policy.Computer{}).Limits() {
+		dir := t.TempDir()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c policy.Computer
+		if err := c.SetLimit(name, rule.Choices[0]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SetComputerLocally(c); err != nil {
+			t.Fatal(err)
+		}
+		imposed := c
+		imposed.Imposed = true
+		if _, err := s.SetComputer(imposed); err != nil {
+			t.Fatal(err)
+		}
+		s, err = Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := c
+		if err := changed.SetLimit(name, rule.Choices[1]); err != nil {
+			t.Fatal(err)
+		}
+		changed.Imposed = true
+		for _, bad := range []policy.Computer{{}, c, changed} {
+			if _, err := s.SetComputerLocally(bad); err == nil {
+				t.Fatalf("local replacement of %s", name)
+			}
+		}
+		if _, err := s.SetComputer(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

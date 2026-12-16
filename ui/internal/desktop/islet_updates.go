@@ -34,10 +34,12 @@ const (
 	// isletUpdatesRetry looks again while a new version waits for its islet
 	// to close.
 	isletUpdatesRetry = 15 * time.Minute
-	// isletUpdateRate bounds a download in the background, in bytes per
-	// second: the islets keep the rest of the connection.
-	isletUpdateRate = 2 << 20
 )
+
+// Each new background download takes the current limit in bytes per second.
+func (a *App) isletUpdateRate() int64 {
+	return int64(a.computer().DownloadMiBPerSecond()) << 20
+}
 
 // IsletUpdate is a new version for the page Mises à jour.
 type IsletUpdate struct {
@@ -438,7 +440,7 @@ func (a *App) updateIslet(ctx context.Context, f found) error {
 	if err := a.ensureUpdateParents(ctx, f, report); err != nil {
 		return err
 	}
-	file, done, err := a.Catalogs.OpenPaced(ctx, f.src, f.item, isletUpdateRate, func(have, total int64) {
+	file, done, err := a.Catalogs.OpenPaced(ctx, f.src, f.item, a.isletUpdateRate(), func(have, total int64) {
 		report(islets.Progress{Phase: islets.PhaseDownloading, Done: have, Total: total})
 	})
 	if err != nil {
@@ -753,7 +755,7 @@ func (a *App) ensureUpdateParents(ctx context.Context, f found, report func(isle
 		return islets.ErrNoParent{Parent: *f.item.From}
 	}
 	for _, parent := range missing {
-		file, done, err := a.Catalogs.OpenPaced(ctx, f.src, parent, isletUpdateRate, func(have, total int64) {
+		file, done, err := a.Catalogs.OpenPaced(ctx, f.src, parent, a.isletUpdateRate(), func(have, total int64) {
 			report(islets.Progress{Phase: islets.PhaseDownloading, Done: have, Total: total})
 		})
 		if err != nil {

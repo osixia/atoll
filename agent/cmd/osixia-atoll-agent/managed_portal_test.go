@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 func TestPortalPolicyRevokesOpenPage(t *testing.T) {
@@ -101,7 +103,7 @@ func TestPortalClosesDuringCheck(t *testing.T) {
 	var detected atomic.Bool
 	detected.Store(true)
 	checking, done := make(chan struct{}), make(chan struct{})
-	p := &portalVM{open: true, detected: detected.Load, refused: func() bool { return false }, check: func(ctx context.Context) {
+	p := &portalVM{computer: func() policy.Computer { return policy.Computer{} }, open: true, detected: detected.Load, refused: func() bool { return false }, check: func(ctx context.Context) {
 		close(checking)
 		<-ctx.Done()
 		close(done)
@@ -137,7 +139,7 @@ func TestPortalWaitsForNewConfiguration(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	var detected, pending atomic.Bool
-	p := &portalVM{open: true, detected: detected.Load, pending: pending.Load, refused: func() bool { return false }, check: func(context.Context) {}}
+	p := &portalVM{computer: func() policy.Computer { return policy.Computer{} }, open: true, detected: detected.Load, pending: pending.Load, refused: func() bool { return false }, check: func(context.Context) {}}
 	pending.Store(true)
 	p.startWatch()
 	p.networkChanged()
@@ -151,5 +153,33 @@ func TestPortalWaitsForNewConfiguration(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("still open once the network reported no portal")
 		}
+	}
+}
+
+func TestPortalDeadlineFromOpening(t *testing.T) {
+	minutes := 4
+	p := &portalVM{computer: func() policy.Computer {
+		return policy.Computer{PortalMinutes: &policy.Setting[int]{Value: minutes, Imposed: true}}
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := &portalWatch{opened: time.Now().Add(-90 * time.Second), cancel: cancel}
+	p.watch.Store(w)
+	p.limitOpening()
+	defer w.timer.Stop()
+	if got := w.deadline.Sub(w.opened); got != 4*time.Minute {
+		t.Fatalf("initial duration: %v", got)
+	}
+	minutes = 10
+	p.limitOpening()
+	if got := w.deadline.Sub(w.opened); got != 4*time.Minute {
+		t.Fatalf("extended current opening: %v", got)
+	}
+	minutes = 1
+	p.limitOpening()
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("already expired page not cancelled")
 	}
 }

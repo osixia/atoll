@@ -4,11 +4,48 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/admin"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
+
+func TestAdminLimitFollowsComputer(t *testing.T) {
+	a, err := admin.Open(filepath.Join(t.TempDir(), "admin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := policystore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	computer := func(n int) policy.Computer {
+		return policy.Computer{AdminMinutes: &policy.Setting[int]{Value: n}}
+	}
+	if _, err := store.SetComputer(computer(5)); err != nil {
+		t.Fatal(err)
+	}
+	store.OnAdminMinutesChanged(a.SetDurationMinutes)
+	if err := a.SetCode("une phrase assez longue"); err != nil {
+		t.Fatal(err)
+	}
+	until := a.State().Until
+	if _, err := store.SetComputerLocally(computer(3)); err != nil {
+		t.Fatal(err)
+	}
+	if got := until.Sub(a.State().Until); got != 2*time.Minute {
+		t.Fatalf("local edit shortened mode by %v", got)
+	}
+	if _, err := store.SetComputer(computer(1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := until.Sub(a.State().Until); got != 4*time.Minute {
+		t.Fatalf("computer policy shortened mode by %v", got)
+	}
+}
 
 // A reserved function passes only while the mode is open; the state comes
 // with every response, never the code.

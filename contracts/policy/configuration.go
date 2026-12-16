@@ -40,7 +40,13 @@ type Computer struct {
 	UpdateInstallDeferral  *Setting[int] `json:"updateInstallDeferral,omitempty"`
 	UpdateMaxAge           *Setting[int] `json:"updateMaxAge,omitempty"`
 	// UpdateCheckHours are the hours between two searches of the updates.
-	UpdateCheckHours *Setting[int] `json:"updateCheckHours,omitempty"`
+	UpdateCheckHours    *Setting[int] `json:"updateCheckHours,omitempty"`
+	UpdateBootMinutes   *Setting[int] `json:"updateBootMinutes,omitempty"`
+	AdminMinutes        *Setting[int] `json:"adminMinutes,omitempty"`
+	PortalMinutes       *Setting[int] `json:"portalMinutes,omitempty"`
+	BackupHours         *Setting[int] `json:"backupHours,omitempty"`
+	UpdateDownloadMiB   *Setting[int] `json:"updateDownloadMiB,omitempty"`
+	UpdateNoticeMinutes *Setting[int] `json:"updateNoticeMinutes,omitempty"`
 	// BatteryWarning and BatteryShutdown are the charges, in percent, at
 	// which the battery is low and the computer turns off (battery.go).
 	BatteryWarning  *Setting[int] `json:"batteryWarning,omitempty"`
@@ -128,6 +134,9 @@ func (p Computer) Validate() error {
 		return err
 	}
 	if err := p.validateBlockedModules(); err != nil {
+		return err
+	}
+	if err := p.validateLimits(); err != nil {
 		return err
 	}
 	return p.validateUpdates()

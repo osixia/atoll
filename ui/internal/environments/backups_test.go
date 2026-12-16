@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/contracts/backups"
 )
@@ -149,19 +150,19 @@ func TestAutomaticBackupOnceADay(t *testing.T) {
 	s := &Simulated{}
 	m := &Manager{Engine: s}
 	ctx := context.Background()
-	if made, err := m.AutomaticBackup(ctx, "debian", 2); err != nil || !made {
+	if made, err := m.AutomaticBackup(ctx, "debian", 2, 24*time.Hour); err != nil || !made {
 		t.Fatalf("first automatic backup: %t, %v", made, err)
 	}
-	if made, err := m.AutomaticBackup(ctx, "debian", 2); err != nil || made {
+	if made, err := m.AutomaticBackup(ctx, "debian", 2, 24*time.Hour); err != nil || made {
 		t.Fatalf("a second one the same day: %t, %v", made, err)
 	}
-	if made, _ := m.AutomaticBackup(ctx, "internet", 2); made {
+	if made, _ := m.AutomaticBackup(ctx, "internet", 2, 24*time.Hour); made {
 		t.Fatal("a disposable islet saved itself")
 	}
 	if err := s.Start(ctx, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if made, err := m.AutomaticBackup(ctx, "ubuntu", 2); err != nil || made {
+	if made, err := m.AutomaticBackup(ctx, "ubuntu", 2, 24*time.Hour); err != nil || made {
 		t.Fatalf("an islet still on saved itself: %t, %v", made, err)
 	}
 	list, _ := m.Backups(ctx, "debian")
@@ -192,5 +193,15 @@ func TestOpenFailedUntilRestored(t *testing.T) {
 	list, _ := m.Backups(ctx, "debian")
 	if err := m.RestoreBackup(ctx, "debian", list.Points[0].ID); err != nil || failed() {
 		t.Fatalf("restored, still failed: %v", err)
+	}
+}
+
+func TestAutomaticBackupInterval(t *testing.T) {
+	s := &Simulated{backups: map[string][]backups.Point{"debian": {{Created: time.Now().Add(-4 * time.Hour).UnixMilli(), Automatic: true}}}}
+	m := &Manager{Engine: s}
+	for _, hours := range []int{6, 3} {
+		if made, err := m.AutomaticBackup(context.Background(), "debian", 2, time.Duration(hours)*time.Hour); err != nil || made != (hours == 3) {
+			t.Fatalf("%dh: made %v, error %v", hours, made, err)
+		}
 	}
 }

@@ -106,3 +106,21 @@ func TestUpdateRules(t *testing.T) {
 		t.Fatalf("given %+v", r)
 	}
 }
+
+func TestTrialBootMinutesShownOnlyOnISO(t *testing.T) {
+	w := &searchWatch{response: &agentv1.Response{Instance: 1, Revision: 1, Installation: agentv1.Installation_INSTALLATION_ISO}}
+	a := &App{Agent: &agentclient.Client{IPC: w}, Preferences: preferences.Load("")}
+	if len(a.updateRules().BootMinutesChoices) != 0 {
+		t.Fatal("boot setting without ISO")
+	}
+	if err := a.Agent.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if r := a.updateRules(); r.BootMinutes != 5 || len(r.BootMinutesChoices) != 14 || r.BootMinutesImposed {
+		t.Fatal(r)
+	}
+	a.setComputer(policy.Computer{UpdateBootMinutes: &policy.Setting[int]{Value: 12, Imposed: true}})
+	if r := a.updateRules(); r.BootMinutes != 12 || !r.BootMinutesImposed {
+		t.Fatal(r)
+	}
+}

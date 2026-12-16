@@ -382,6 +382,7 @@ export interface State {
   // The rules of the updates of the computer and of its islets, in days,
   // changed in the administrator mode only.
   updateRules?: UpdateRules;
+  computerLimits?: Record<ComputerLimit, {value: number; choices: number[]; imposed: boolean}>;
   // The battery as osixia-atoll-agent watches it, and the thresholds of the
   // computer (ARCHITECTURE.md 10.3).
   batteryGuard?: BatteryGuard;
@@ -749,6 +750,7 @@ interface API {
   UseOrganizationBackground(): Promise<void>;
   RemoveOrganizationBackground(): Promise<void>;
   SetOwnBackgrounds(own: boolean): Promise<void>;
+  SetComputerLimit(name: ComputerLimit, value: number): Promise<void>;
   SetComputerUpdateRule(rule: UpdateRule, days: number): Promise<void>;
   SetComputerBatteryRule(rule: BatteryRule, percent: number): Promise<void>;
   SetComputerStartOff(minutes: number): Promise<void>;
@@ -1237,10 +1239,12 @@ export interface Holding {
 }
 
 
+export type ComputerLimit = 'adminMinutes' | 'portalMinutes' | 'backupHours' | 'updateDownloadMiB' | 'updateNoticeMinutes';
+
 // The rules of the updates: how long their download and their installation
 // may be put off, the age past which nothing may be, and the hours between
 // two searches.
-export type UpdateRule = 'downloadDeferral' | 'installDeferral' | 'maxAge' | 'checkHours';
+export type UpdateRule = 'downloadDeferral' | 'installDeferral' | 'maxAge' | 'checkHours' | 'bootMinutes';
 // The battery as osixia-atoll-agent watches it (ARCHITECTURE.md 10.3): the
 // thresholds in percent; low, from the warning until plugged in; offAt, the
 // end of the countdown of the emergency shutdown (Unix ms, 0 without);
@@ -1254,6 +1258,8 @@ export interface UpdateRules extends Record<UpdateRule, number> {
   deferralChoices: number[];
   maxAgeChoices: number[];
   checkHoursChoices: number[];
+  bootMinutesChoices?: number[];
+  bootMinutesImposed: boolean;
 }
 
 // The new versions of the islets in their state of base: what osixia-atoll-agent

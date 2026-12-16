@@ -25,6 +25,18 @@ var UpdateMaxAgeChoices = []int{7, 14, 30, 60, 90}
 // chercher »).
 var UpdateCheckHoursChoices = []int{1, 3, 6, 12, 24}
 
+// A trial boot must always have a finite deadline.
+var UpdateBootMinutesChoices = []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
+
+const DefaultUpdateBootMinutes = 5
+
+func (p Computer) BootMinutes() int {
+	if s := p.UpdateBootMinutes; s != nil && slices.Contains(UpdateBootMinutesChoices, s.Value) {
+		return s.Value
+	}
+	return DefaultUpdateBootMinutes
+}
+
 // The rules without a policy.
 const (
 	DefaultUpdateDeferral   = 7
@@ -63,6 +75,7 @@ const (
 	RuleInstallDeferral  = "installDeferral"
 	RuleMaxAge           = "maxAge"
 	RuleCheckHours       = "checkHours"
+	RuleBootMinutes      = "bootMinutes"
 )
 
 // UpdateRule gives the setting of the rule name in p, and its choices; nil
@@ -75,6 +88,8 @@ func (p *Computer) UpdateRule(name string) (**Setting[int], []int) {
 		return &p.UpdateInstallDeferral, UpdateDeferralChoices
 	case RuleMaxAge:
 		return &p.UpdateMaxAge, UpdateMaxAgeChoices
+	case RuleBootMinutes:
+		return &p.UpdateBootMinutes, UpdateBootMinutesChoices
 	case RuleCheckHours:
 		return &p.UpdateCheckHours, UpdateCheckHoursChoices
 	}
@@ -89,6 +104,9 @@ func (p Computer) validateUpdates() error {
 	}
 	if s := p.UpdateMaxAge; s != nil && !slices.Contains(UpdateMaxAgeChoices, s.Value) {
 		return fmt.Errorf("délai maximal des mises à jour invalide : %d jours", s.Value)
+	}
+	if s := p.UpdateBootMinutes; s != nil && !slices.Contains(UpdateBootMinutesChoices, s.Value) {
+		return fmt.Errorf("délai de retour à la version précédente invalide (%d minutes)", s.Value)
 	}
 	if s := p.UpdateCheckHours; s != nil && !slices.Contains(UpdateCheckHoursChoices, s.Value) {
 		return fmt.Errorf("fréquence de recherche des mises à jour invalide : %d heures", s.Value)

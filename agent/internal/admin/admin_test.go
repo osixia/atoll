@@ -14,7 +14,7 @@ import (
 )
 
 // Without a code, the person is the administrator; with one, the mode opens
-// by the code for Duration, ends at Lock, and the code is kept across a
+// by the code for the default duration, ends at Lock, and the code is kept across a
 // restart, never in clear.
 func TestCodeOpensTheMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "admin.json")
@@ -55,9 +55,49 @@ func TestCodeOpensTheMode(t *testing.T) {
 		t.Fatalf("not opened by the code: %v", err)
 	}
 	now := time.Now()
-	again.now = func() time.Time { return now.Add(Duration + time.Second) }
+	again.now = func() time.Time { return now.Add(maxDuration + time.Second) }
 	if again.Allowed() {
 		t.Fatal("still open after its time")
+	}
+}
+
+func TestDurationLimitsTheCurrentAuthorization(t *testing.T) {
+	a, err := Open(filepath.Join(t.TempDir(), "admin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	now := start
+	a.now = func() time.Time { return now }
+	a.SetDurationMinutes(5)
+	const code = "une phrase assez longue"
+	if err := a.SetCode(code); err != nil {
+		t.Fatal(err)
+	}
+	if !a.State().Until.Equal(start.Add(5 * time.Minute)) {
+		t.Fatal("initial code ignored configured duration")
+	}
+	now = start.Add(2 * time.Minute)
+	a.SetDurationMinutes(3)
+	a.SetDurationMinutes(15)
+	if !a.State().Until.Equal(start.Add(3 * time.Minute)) {
+		t.Fatal("changing the limit restarted or extended the mode")
+	}
+	a.SetDurationMinutes(2)
+	a.SetDurationMinutes(5)
+	if a.Allowed() {
+		t.Fatal("expired mode reopened")
+	}
+	if err := a.Unlock(code); err != nil {
+		t.Fatal(err)
+	}
+	if !a.State().Until.Equal(now.Add(5 * time.Minute)) {
+		t.Fatal("next authorization ignored configured duration")
+	}
+	a.Lock()
+	a.SetDurationMinutes(1)
+	if a.Allowed() {
+		t.Fatal("locked mode reopened")
 	}
 }
 
