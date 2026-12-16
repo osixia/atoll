@@ -90,6 +90,14 @@ func (p slotPlan) receipt() ([]byte, error) {
 	return sum[:], nil
 }
 
+func (p slotPlan) confirmedEntries(ctx context.Context, dir string) (string, error) {
+	status, err := exec.CommandContext(ctx, "/usr/lib/systemd/systemd-bless-boot", "status").Output()
+	if err != nil {
+		return "", fmt.Errorf("boot confirmation: %w", err)
+	}
+	return p.bootEntries(dir, strings.TrimSpace(string(status)))
+}
+
 // Entry names come only from validated deployments. A trial can have one
 // attempt remaining or one failed attempt. Reject unfamiliar layouts.
 func (p slotPlan) bootEntries(dir, status string) (string, error) {
@@ -125,7 +133,7 @@ func (p slotPlan) bootEntries(dir, status string) (string, error) {
 			return "", errors.New("unidentified boot entry")
 		}
 		base := strings.TrimSuffix(installmedia.UKIName(p.Other.Version, p.inactive()), ".efi")
-		if name != base+".efi" && name != base+"+1.efi" && name != base+"+0-1.efi" {
+		if name != base+".efi" && name != base+".pending" && name != base+"+0-1.efi" {
 			return "", errors.New("unexpected inactive boot entry")
 		}
 		remove = name
@@ -148,10 +156,8 @@ func syncSlotFS(dir string) error {
 // This unit has no capabilities and no writable access to OSTree. Read only
 // the signed request and its UKI from the inbox, using a private copy.
 func releaseSystemSlot(ctx context.Context) error {
-	var caps [2]unix.CapUserData
-	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	if n, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0); os.Geteuid() != 0 || err != nil || n != 1 || unix.Capget(&header, &caps[0]) != nil || caps != deploymentRights(0) {
-		return errors.New("invalid boot entry service context")
+	if err := checkBootService(); err != nil {
+		return err
 	}
 	if err := os.Remove(slotReceipt); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -214,11 +220,7 @@ func releaseSystemSlot(ctx context.Context) error {
 	if err := unix.Statfs(dir, &fs); err != nil || fs.Type != unix.MSDOS_SUPER_MAGIC {
 		return errors.New("missing EFI filesystem")
 	}
-	status, err := exec.CommandContext(ctx, "/usr/lib/systemd/systemd-bless-boot", "status").Output()
-	if err != nil {
-		return fmt.Errorf("boot confirmation: %w", err)
-	}
-	remove, err := plan.bootEntries(dir, strings.TrimSpace(string(status)))
+	remove, err := plan.confirmedEntries(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -280,6 +282,15 @@ func (stage *systemStage) reuseSlot(ctx context.Context, root, active string, p 
 		if err := exec.CommandContext(ctx, "ostree", "admin", "undeploy", "--sysroot="+root, strconv.Itoa(plan.Index)).Run(); err != nil {
 			return fmt.Errorf("release inactive deployment: %w", err)
 		}
+	}
+	return nil
+}
+
+func checkBootService() error {
+	var caps [2]unix.CapUserData
+	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	if n, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0); os.Geteuid() != 0 || err != nil || n != 1 || unix.Capget(&header, &caps[0]) != nil || caps != deploymentRights(0) {
+		return errors.New("invalid boot entry service context")
 	}
 	return nil
 }

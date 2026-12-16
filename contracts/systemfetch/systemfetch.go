@@ -34,14 +34,26 @@ func Base(s string) (*url.URL, error) {
 
 // Get is sequential. Close the connection on any error or incomplete read.
 func Get(rw io.ReadWriter, base *url.URL, name string, limit int64) (io.ReadCloser, error) {
-	if name == "" || name == "." || name == ".." || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "../") || path.Clean(name) != name || strings.ContainsAny(name, "?#% \\") || limit <= 0 || limit > MaxFile {
-		return nil, ErrInvalid
+	in, _, err := GetFrom(rw, base, name, limit, 0)
+	return in, err
+}
+
+// GetFrom reports the actual start before the caller appends any bytes.
+func GetFrom(rw io.ReadWriter, base *url.URL, name string, limit, offset int64) (io.ReadCloser, int64, error) {
+	if offset < 0 || offset >= limit || name == "" || name == "." || name == ".." || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "../") || path.Clean(name) != name || strings.ContainsAny(name, "?#% \\") || limit <= 0 || limit > MaxFile {
+		return nil, 0, ErrInvalid
 	}
-	req := &pb.Request{Url: base.JoinPath(name).String(), Limit: limit}
+	req := &pb.Request{Url: base.JoinPath(name).String(), Limit: limit, Offset: offset}
 	if err := frame.Write(rw, req, RequestSize); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return io.NopCloser(&body{r: rw, left: limit}), nil
+	b := &body{r: rw, left: limit - offset}
+	if offset > 0 {
+		if err := b.next(&offset); err != nil {
+			return nil, 0, err
+		}
+	}
+	return io.NopCloser(b), offset, nil
 }
 
 type body struct {
@@ -56,25 +68,43 @@ func (b *body) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	if len(b.data) == 0 {
-		var reply pb.Reply
-		if err := frame.Read(b.r, &reply, ReplySize, nil); err != nil {
-			if err == io.EOF {
-				err = io.ErrUnexpectedEOF
-			}
+		if err := b.next(nil); err != nil {
 			return 0, err
 		}
-		n := len(reply.Data)
-		if reply.End != (n == 0) || n > Chunk || int64(n) > b.left {
-			return 0, ErrInvalid
-		}
-		if reply.End {
-			b.done = true
-			return 0, io.EOF
-		}
-		b.left -= int64(n)
-		b.data = reply.Data
 	}
 	n := copy(p, b.data)
 	b.data = b.data[n:]
 	return n, nil
+}
+
+// Only the first frame of a range request may reset the start.
+func (b *body) next(offset *int64) error {
+	var reply pb.Reply
+	if err := frame.Read(b.r, &reply, ReplySize, nil); err != nil {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return err
+	}
+	n := len(reply.Data)
+	if reply.Restart {
+		if offset == nil || n == 0 {
+			return ErrInvalid
+		}
+		b.left += *offset
+		*offset = 0
+	}
+	if offset != nil && n == 0 {
+		return ErrInvalid
+	}
+	if reply.End != (n == 0) || n > Chunk || int64(n) > b.left {
+		return ErrInvalid
+	}
+	if reply.End {
+		b.done = true
+		return io.EOF
+	}
+	b.left -= int64(n)
+	b.data = reply.Data
+	return nil
 }

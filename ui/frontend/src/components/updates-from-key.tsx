@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ArrowDownToLine, ArrowUpFromLine, Usb } from 'lucide-react';
-import { api, type State, type USBFile } from '@/bridge';
+import { api, type State, type SystemUpdate, type USBFile } from '@/bridge';
 import { USBFileChooser } from '@/components/usb-file-chooser';
 import { writableKey } from '@/components/usb-keys';
 import { SettingsChoice, SettingsChoices, SettingsRow, SettingsSection } from '@/components/settings-group';
@@ -13,6 +13,17 @@ import { setBy } from '@/lib/organization';
 type Props = {state: State; busy: boolean; run(action: () => Promise<void>, options?: {free?: boolean}): Promise<void>};
 type Mode = 'use' | 'make';
 
+const megabytes = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 1});
+
+export function transferStatus(system: SystemUpdate) {
+  const copied = system.keyBytes ?? 0;
+  const bytes = copied || system.readBytes || 0;
+  const amount = bytes < 1e6 ? 'moins de 1 Mo' : `${megabytes.format(bytes / 1e6)} Mo`;
+  const step = copied ? 'Copie sur la clé' : system.usb && !system.writing ? 'Lecture de la clé' : 'Téléchargement';
+  const status = bytes ? `${step} · ${amount}` : 'Préparation en cours…';
+  return system.writing || system.usb ? `${status} · Laissez la clé branchée.` : status;
+}
+
 export function UpdateKeys(props: Props) {
   const {state, busy} = props;
   const [mode, setMode] = useState<Mode>();
@@ -23,7 +34,7 @@ export function UpdateKeys(props: Props) {
       <Button disabled={disabled} onClick={() => setMode('use')}>Utiliser une clé</Button>
     </SettingsRow>
     {system && <SettingsRow icon={system.writing ? <Spinner/> : <ArrowUpFromLine/>} title="Pour d’autres ordinateurs"
-      description={system.writing ? 'Préparation en cours… Laissez la clé branchée.' : system.prepareAllowed
+      description={system.writing ? transferStatus(system) : system.prepareAllowed
         ? 'Téléchargez Osixia Atoll sur une clé pour les mettre à jour sans Internet.'
         : `La préparation de clés est désactivée ${setBy(state)}.`}>
       <Button disabled={disabled || !system.prepareAllowed} onClick={() => setMode('make')}>Préparer une clé</Button>
@@ -90,8 +101,8 @@ function UpdateKeyDialog({state, busy, run, mode, close}: Props & {mode: Mode; c
   const title = working ? (make ? 'Préparation de la clé…' : catalog ? 'Vérification du catalogue…' : 'Préparation de la mise à jour…')
     : done ? success
     : make ? 'Préparer une clé de mise à jour' : 'Mettre à jour depuis une clé';
-  const description = working ? 'Laissez la clé branchée jusqu’à la fin de l’opération.'
-    : done ? (make ? 'Vous pouvez retirer la clé et l’utiliser sur un autre ordinateur.' : catalog ? 'Laissez la clé branchée pendant la recherche et la copie des mises à jour.' : 'Vous pouvez retirer la clé.')
+  const description = working ? (!catalog && state.systemUpdate ? transferStatus(state.systemUpdate) : 'Laissez la clé branchée jusqu’à la fin de l’opération.')
+    : done ? (make ? 'Vous pouvez retirer la clé et l’utiliser sur un autre ordinateur.' : catalog ? 'La recherche est terminée. Vous pouvez retirer la clé.' : 'Vous pouvez retirer la clé.')
     : make ? 'Cette clé pourra servir à plusieurs ordinateurs. Vos documents et vos réglages ne seront pas copiés.'
     : file && !catalog ? 'Osixia Atoll vérifiera la mise à jour avant de la préparer sur cet ordinateur.'
     : state.systemUpdate ? 'Choisissez une mise à jour ou un catalogue d’îlots sur une clé USB.'

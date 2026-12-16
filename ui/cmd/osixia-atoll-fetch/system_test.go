@@ -106,3 +106,65 @@ func TestSystemDownloadStopsOnDisconnect(t *testing.T) {
 		t.Fatal("request not canceled")
 	}
 }
+
+func TestSystemDownloadRange(t *testing.T) {
+	base, _ := sf.Base("https://example.org")
+	for _, tc := range []struct {
+		name       string
+		status     int
+		span, body string
+		offset     int64
+	}{
+		{"resume", 206, "bytes 3-5/6", "def", 3},
+		{"ignored", 200, "", "abcdef", 0},
+		{"wrong start", 206, "bytes 2-4/5", "def", -1},
+		{"wrong end", 206, "bytes 3-4/6", "de", -1},
+		{"too large", 206, "bytes 3-6/7", "defg", -1},
+		{"short", 206, "bytes 3-5/6", "de", -1},
+		{"unsolicited range", 200, "bytes 3-5/6", "def", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := systemPipe(t, func(req *http.Request) (*http.Response, error) {
+				if req.Header.Get("Range") != "bytes=3-" || req.Header.Get("Accept-Encoding") != "identity" {
+					return nil, sf.ErrInvalid
+				}
+				h := make(http.Header)
+				if tc.span != "" {
+					h.Set("Content-Range", tc.span)
+				}
+				return &http.Response{StatusCode: tc.status, Header: h, ContentLength: -1, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})
+			in, start, err := sf.GetFrom(client, base, "repo/object", 6, 3)
+			var got []byte
+			if err == nil {
+				got, err = io.ReadAll(in)
+				in.Close()
+			}
+			if tc.offset < 0 {
+				if err == nil {
+					t.Fatal("invalid range accepted")
+				}
+			} else if err != nil || start != tc.offset || string(got) != tc.body {
+				t.Fatal(start, string(got), err)
+			}
+		})
+	}
+}
+
+func TestSystemDownloadRejectedOffset(t *testing.T) {
+	base, _ := sf.Base("https://example.org")
+	client := systemPipe(t, func(req *http.Request) (*http.Response, error) {
+		if req.Header.Get("Range") != "" {
+			return &http.Response{StatusCode: 416, Body: http.NoBody}, nil
+		}
+		return &http.Response{StatusCode: 200, ContentLength: 3, Body: io.NopCloser(strings.NewReader("abc"))}, nil
+	})
+	in, start, err := sf.GetFrom(client, base, "uki/boot", 32, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if b, err := io.ReadAll(in); err != nil || start != 0 || string(b) != "abc" {
+		t.Fatal(start, string(b), err)
+	}
+}

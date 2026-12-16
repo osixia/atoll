@@ -115,6 +115,38 @@ func repartNodes(b []byte, disk string) (map[string]part, error) {
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+// On encrypted boots the ESP designator may stay tentative in systemd
+// after the initramfs hands over. Pin the partition we just created in
+// the deployment's /etc, preserving the mount options of the signed tree.
+func espMount(etc, uuid string) error {
+	if !uuidPattern.MatchString(uuid) {
+		return errors.New("invalid EFI partition UUID")
+	}
+	path := filepath.Join(etc, "fstab")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	const source = "/dev/disk/by-designator/esp"
+	lines := strings.Split(string(b), "\n")
+	found := false
+	for i, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || strings.HasPrefix(fields[0], "#") || fields[1] != "/efi" {
+			continue
+		}
+		if found || len(fields) < 4 || fields[0] != source || fields[2] != "vfat" {
+			return errors.New("unexpected EFI mount")
+		}
+		lines[i] = strings.Replace(line, source, "/dev/disk/by-partuuid/"+uuid, 1)
+		found = true
+	}
+	if !found {
+		return errors.New("missing EFI mount")
+	}
+	return writeFile(path, []byte(strings.Join(lines, "\n")))
+}
+
 // dataMount writes in the /etc of the deployment, which OSTree carries from
 // one deployment to the next, the mount of data on /var/lib/osixia-atoll
 // (ARCHITECTURE.md 6.0, « Découpage »): by the UUID of its partition, never

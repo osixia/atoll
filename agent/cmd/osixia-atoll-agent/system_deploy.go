@@ -173,6 +173,10 @@ func prepareSystemUpdate(ctx context.Context) error {
 	if err := os.RemoveAll(filepath.Join(stage.dir, installmedia.RepoDir)); err != nil {
 		return err
 	}
+	// Only a fully verified deployment may be referenced by a boot image.
+	if err := stage.linkDeployment(systemDeploymentRoot, next); err != nil {
+		return err
+	}
 	if err := unix.Renameat2(unix.AT_FDCWD, stage.dir, unix.AT_FDCWD, systemUpdatePrepared, unix.RENAME_NOREPLACE); err != nil {
 		return err
 	}
@@ -355,7 +359,7 @@ func (stage *systemStage) verifyDeployment(ctx context.Context, dir string) erro
 // Restore the status for display after an agent restart. No boot entry
 // is selected here. Only a signed release with its matching inactive UKI
 // can be reported as prepared.
-func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
+func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string, computer policy.Computer) {
 	fd, err := unix.Open(systemUpdatePrepared, unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return
@@ -369,8 +373,23 @@ func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
 	if err != nil {
 		return
 	}
-	if v := preparedVersion(ctx, p, current, inboxSource(fd)); v != "" {
-		_ = u.scheduleSystem(v, true)
+	u.runningSlot, u.runningVersion = current, p.currentVersion
+	u.observeTrial()
+	b := u.state.Boot()
+	if b.Slot == current {
+		return
+	}
+	src := inboxSource(fd)
+	m, err := p.checkSource(ctx, src)
+	if err != nil {
+		return
+	}
+	slot := map[string]string{"a": "b", "b": "a"}[current]
+	if bootFileMatches(filepath.Join(bootDir, bootBase(m.Version, slot)+".pending"), m.UKIs[slot].SHA256) != nil {
+		return
+	}
+	if u.state.Ready(u.clock(), computer, m.Version, m.Commit, slot) == nil {
+		_ = u.scheduleSystem(m.Version, true)
 	}
 }
 
@@ -394,4 +413,16 @@ func preparedVersion(ctx context.Context, p systemUpdatePolicy, current string, 
 		return ""
 	}
 	return m.Version
+}
+
+func (stage *systemStage) linkDeployment(root, next string) error {
+	dir := filepath.Join(root, "ostree")
+	target, err := filepath.Rel(dir, next)
+	if err != nil || !filepath.IsLocal(target) || (stage.slot != "a" && stage.slot != "b") {
+		return errors.New("invalid slot target")
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "root."+stage.slot)); err != nil {
+		return err
+	}
+	return syncSlotFS(dir)
 }

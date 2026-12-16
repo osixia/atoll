@@ -169,3 +169,23 @@ func TestAgentRestartedOnNewInstance(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemProgressWatch(t *testing.T) {
+	c, ipc := clientFixture()
+	var last observed
+	c.follow(t.Context(), &last)
+	calls := 0
+	c.OnSystemProgress = func() { calls++; _ = c.SystemProgress() }
+	for _, n := range []uint64{120, 120, 240, 0} {
+		ipc.response.Revision++
+		ipc.response.SystemReadBytes = n
+		ipc.response.SystemKeyBytes = n / 2
+		notify, devices, err := c.follow(t.Context(), &last)
+		if notify || devices || err != nil || c.SystemProgress() != (SystemProgress{ReadBytes: n, KeyBytes: n / 2}) {
+			t.Fatal(notify, devices, err, c.SystemProgress())
+		}
+	}
+	if calls != 3 {
+		t.Fatal(calls)
+	}
+}

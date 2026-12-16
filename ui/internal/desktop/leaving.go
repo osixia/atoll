@@ -14,15 +14,16 @@ import (
 // slow to close is said stuck before (environments.Status.Stuck), the
 // shutdown waiting on.
 type Leaving struct {
-	How   string `json:"how"`
-	Stuck bool   `json:"stuck"`
+	Update string `json:"update,omitempty"`
+	How    string `json:"how"`
+	Stuck  bool   `json:"stuck"`
 }
 
 // startLeaving shows the screen of the shutdown on the whole screen, over
 // the islets, before they close.
-func (a *App) startLeaving(how string) {
+func (a *App) startLeaving(how, update string) {
 	a.mu.Lock()
-	a.leaving = &Leaving{How: how}
+	a.leaving = &Leaving{How: how, Update: update}
 	a.mu.Unlock()
 	a.show(ViewFull)
 	a.emit("environments:changed", nil)

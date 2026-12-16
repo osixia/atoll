@@ -311,3 +311,25 @@ func TestSystemKeyPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestActivationLimitsStayImposed(t *testing.T) {
+	for _, rule := range []string{policy.RuleMaxAge, policy.RuleInstallDeferral} {
+		s, err := Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c policy.Computer
+		setting, choices := c.UpdateRule(rule)
+		*setting = &policy.Setting[int]{Value: choices[0], Imposed: true}
+		if _, err := s.SetComputer(c); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SetComputerLocally(policy.Computer{}); err == nil {
+			t.Fatal("removed", rule)
+		}
+		*setting = &policy.Setting[int]{Value: choices[1], Imposed: true}
+		if _, err := s.SetComputerLocally(c); err == nil {
+			t.Fatal("changed", rule)
+		}
+	}
+}

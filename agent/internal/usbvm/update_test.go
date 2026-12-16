@@ -43,7 +43,13 @@ func TestWriteUpdate(t *testing.T) {
 					t.Fatal(name)
 				}
 			}
+			ack := 0
+			w.OnWritten = func(n int) { ack += n }
 			_, err = w.Write(image, make([]byte, MaxWrite+1))
+			want := map[string]int{"partition": MaxWrite, "success": MaxWrite + 1}[tc]
+			if ack != want {
+				t.Fatalf("acknowledged %d, want %d", ack, want)
+			}
 			if tc != "success" {
 				if err == nil {
 					t.Fatal("bad answer accepted")

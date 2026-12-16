@@ -203,3 +203,34 @@ func TestSystemKeyRefusedBeforeNetwork(t *testing.T) {
 		t.Fatal("accepted preparation without a confirmed version")
 	}
 }
+
+func TestSystemProgress(t *testing.T) {
+	notices := 0
+	s := systemOperations{changed: func() { notices++ }}
+	_, end, ok := s.begin(t.Context(), time.Minute)
+	if !ok {
+		t.Fatal("busy")
+	}
+	now := time.Now()
+	s.advance(10, 0, now)
+	s.advance(20, 0, now.Add(time.Millisecond))
+	s.advance(30, 0, now.Add(time.Second))
+	s.advance(0, 20, now.Add(time.Second))
+	s.advance(0, 10, now.Add(time.Second))
+	if notices != 3 || s.readBytes != 60 || s.keyBytes != 30 {
+		t.Fatal(notices, s.readBytes, s.keyBytes)
+	}
+	open := true
+	snapshot := s.withProgress(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, func() bool { return open })
+	if r := snapshot(t.Context(), nil); r.SystemReadBytes != 60 || r.SystemKeyBytes != 30 {
+		t.Fatal(r)
+	}
+	open = false
+	if r := snapshot(t.Context(), nil); r.SystemReadBytes != 0 || r.SystemKeyBytes != 0 {
+		t.Fatal("closed space")
+	}
+	end()
+	if s.readBytes != 0 || s.keyBytes != 0 || !s.lastNotice.IsZero() {
+		t.Fatal("stale transfer")
+	}
+}

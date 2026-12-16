@@ -88,7 +88,7 @@ func Disk(ctx context.Context, r *Runner, w Work, o DiskOptions) error {
 		// systemd starts only a root that looks like a system; the command
 		// removes it once fs-verity is enabled.
 		{Path: "sysroot/etc/os-release", Content: "ID=osixia-atoll-system-postcopy\n"},
-		{Path: "defs/10-esp.conf", Content: "[Partition]\nType=esp\nFormat=vfat\nCopyFiles=" + esp + ":/\nSizeMinBytes=512M\nSizeMaxBytes=512M\n"},
+		{Path: "defs/10-esp.conf", Content: "[Partition]\nType=esp\nFormat=vfat\nCopyFiles=" + esp + ":/\nSizeMinBytes=1G\nSizeMaxBytes=1G\n"},
 		{Path: "defs/20-root.conf", Content: "[Partition]\nType=root-x86-64\nLabel=" + RootLabel + "\nCopyBlocks=" + filepath.Join(InDisk, "root.img") + "\n"},
 	}); err != nil {
 		return err

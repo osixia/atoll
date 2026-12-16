@@ -1,5 +1,5 @@
 import { RefreshButton } from '@/components/refresh-button';
-import { UpdateKeys } from '@/components/updates-from-key';
+import { transferStatus, UpdateKeys } from '@/components/updates-from-key';
 import { Archive, Boxes, Monitor, Clock, Check } from 'lucide-react';
 import { RenewIsletButton } from '@/components/renew-islet-dialog';
 import { setBy } from '@/lib/organization';
@@ -66,16 +66,17 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
     {updates?.error && updates.error !== system?.error && <SettingsRow description={updates.error}>
       <Button disabled={disabled} onClick={() => void run(() => api().CheckIsletUpdates())}>Réessayer</Button>
     </SettingsRow>}
-    {!updates?.error && !system?.error && !total && !used.length && !system?.ready && !downloading && <SettingsRow icon={checking ? <Spinner/> : undefined}
+    {!updates?.error && !system?.error && !total && !used.length && !system?.ready && !system?.failed && !downloading && <SettingsRow icon={checking ? <Spinner/> : undefined}
       description={checking ? 'Recherche des mises à jour…' : updates?.checked || system?.checkedAt ? 'Aucune mise à jour trouvée.' : 'Vérification en attente.'}/>}
-    {system?.ready && <SettingsRow icon={<Check/>} title="Mise à jour d’Osixia Atoll prête" description={system.version && `Version ${system.version}`}/>}
+    {system?.failed && <SettingsRow title="Retour à la version précédente" description={`Osixia Atoll n’a pas pu démarrer avec la version ${system.failed}. Vous pouvez continuer à utiliser cet ordinateur.`}/>}
+    {(system?.ready || system?.prepared) && <SettingsRow icon={<Check/>} title="Mise à jour d’Osixia Atoll prête" description={`Version ${system.prepared || system.version}`}/>}
     {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
     {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}
     {!detail && !!total && !downloading && <SettingsRow icon={offered ? <Monitor/> : <Boxes/>}
       title={`${count(total)} ${total === 1 ? 'disponible' : 'disponibles'}`}
       description={offered ? listWords(['Osixia Atoll', ...names]) : listWords(names) + volume}>{buttons}</SettingsRow>}
     {system?.downloading && <SettingsRow role="status" icon={<Spinner/>} title="Préparation de la mise à jour d’Osixia Atoll…"
-      description={system.usb ? 'Laissez la clé branchée.' : 'Téléchargement et vérification en cours.'}/>}
+      description={transferStatus(system)}/>}
     {updates?.downloading && <SettingsRow role="status" icon={<Spinner/>} title={`Téléchargement de ${nameOf(updates.downloading)}…`}/>}
     {choice && (detail || schedule) && <SettingsRow icon={schedule ? <Clock/> : undefined} description={schedule}>{detail && buttons}</SettingsRow>}
     {used.map(u => {

@@ -507,7 +507,7 @@ func treeFiles(public, osRelease string) []treeFile {
 		// does not give: root and data bound to Secure Boot once it is
 		// active under the product's keys (diskseal.go of the agent), its
 		// failure said in the journal without holding Atoll.
-		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket\nAfter=osixia-atoll-system-fetch.socket\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
+		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket osixia-atoll-system-select.service\nAfter=osixia-atoll-system-fetch.socket\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
 			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n" +
 			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --hold-usb --installation=iso\n"},
 		// The new version is confirmed only once Atoll serves.

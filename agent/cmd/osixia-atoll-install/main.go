@@ -32,6 +32,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/isletupdate"
 	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 )
@@ -47,7 +48,7 @@ const (
 
 // Sizes of the default partitioning (ARCHITECTURE.md 6.0, « Découpage »).
 const (
-	espSize     = 512 << 20
+	espSize     = 1 << 30
 	rootSize    = 16 << 30
 	minDataSize = 8 << 30
 	maxSwapSize = 32 << 30
@@ -318,6 +319,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	w.progress(partBoot)
 	etc := filepath.Join(deployment, "etc")
+	if err := espMount(etc, parts["esp"].UUID); err != nil {
+		return written(err)
+	}
 	mountData := dataMount
 	if strong {
 		mountData = dataMountEncrypted
@@ -333,6 +337,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		return written(err)
 	}
 	defer unmount(data)
+	if err := isletupdate.OpenState(filepath.Join(data, "agent/islet-updates.json")).Installed(time.Now()); err != nil {
+		return written(err)
+	}
 	if settings != nil {
 		if err := applyChoices(etc, data, settings); err != nil {
 			return written(err)

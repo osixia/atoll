@@ -40,3 +40,38 @@ func TestSystemReply(t *testing.T) {
 		}
 	}
 }
+
+func TestRangeFrames(t *testing.T) {
+	base, _ := Base("https://example.org")
+	for _, offset := range []int64{-1, 6, 7} {
+		var buf bytes.Buffer
+		if _, _, err := GetFrom(&buf, base, "file", 6, offset); err == nil || buf.Len() != 0 {
+			t.Fatal(offset)
+		}
+	}
+	for _, seq := range [][]*pb.Reply{
+		{{Data: []byte("ab"), Restart: true}},
+		{{Data: []byte("a")}, {Data: []byte("b"), Restart: true}},
+		{{End: true, Restart: true}},
+	} {
+		var buf bytes.Buffer
+		for _, msg := range seq {
+			if err := frame.Write(&buf, msg, ReplySize); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := frame.Write(&buf, &pb.Reply{End: true}, ReplySize); err != nil {
+			t.Fatal(err)
+		}
+		b := &body{r: &buf, left: 5}
+		if len(seq) > 1 {
+			offset := int64(1)
+			if err := b.next(&offset); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := io.ReadAll(b); err == nil {
+			t.Fatal("misplaced restart accepted")
+		}
+	}
+}

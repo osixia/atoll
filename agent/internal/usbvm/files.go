@@ -199,6 +199,7 @@ type Write struct {
 	partition    string
 	newDir, done bool
 	buffer       []byte
+	OnWritten    func(int) // Bytes acknowledged by the VM after checking its reply.
 }
 
 // NewWrite begins a writing on the key busID, in a new folder dir, or at its
@@ -316,6 +317,9 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 		}
 		w.newDir = false
 		path = written.Path
+		if w.OnWritten != nil {
+			w.OnWritten(n)
+		}
 	}
 	return path, nil
 }

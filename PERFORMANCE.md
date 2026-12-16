@@ -24,7 +24,37 @@ VM KVM du poste de développement, deux processeurs virtuels, 2 200 Mio de mémo
 | Emplacement libre | 3,98 s | 2,72 s | 145,2 Mio |
 | Réutilisation de cet emplacement pour une autre version | 2,72 s | 2,30 s | 24,5 Mio |
 
-Les deux passages se suivent dans la même VM. Les fichiers déjà protégés par fs-verity et les caches diffèrent. Ces pics ponctuels restent à mesurer avec une version complète du système.
+Les deux passages se suivent dans la même VM. Les fichiers déjà protégés par fs-verity et les caches diffèrent.
+
+Sur une installation complète de l’ISO de développement, VM KVM de quatre processeurs virtuels et 8 Gio, disque virtuel en clair, agent en service. Un passage de A à B avec les mêmes paquets et une version différente dans le système et ses images de démarrage. Les fichiers signés nécessaires à B sont déjà dans le dossier de réception. Mesures systemd par tâche, hors transfert et extinction.
+
+| Tâche | Temps écoulé | Temps CPU | Pic mémoire |
+| --- | ---: | ---: | ---: |
+| Vérifier que l’emplacement B est libre | 1,84 s | 1,58 s | 113,5 Mio |
+| Préparer le déploiement B | 81,75 s | 23,50 s | 274,1 Mio |
+| Vérifier et déposer l’image de démarrage de 51 Mio sur la partition EFI | 1,61 s | 0,86 s | 72,4 Mio |
+
+Les pics concernent des tâches successives. La durée dépend notamment des entrées-sorties de la VM. Cet essai ne mesure pas le coût d’une mise à jour qui renouvelle beaucoup de paquets.
+
+Sur deux copies du même disque prêt à essayer B, sans ouverture de session, systemd confirme B à 10,61 s depuis le démarrage du noyau et arrête le minuteur. Avec l’agent bloqué avant son signal de disponibilité, le noyau redémarre à 301,03 s pour un délai de cinq minutes. Le retour sur A et la remise en service de son agent viennent ensuite.
+
+Premier démarrage chiffré dans une VM de même taille avec Secure Boot et TPM 2.0 virtuel. Avec le lien générique de la partition EFI, systemd attend 90 s puis abandonne le montage. Sur une installation neuve avec l’installateur corrigé fourni séparément et la partition désignée par son identifiant GPT, le montage réussit à 6,34 s et l’agent est disponible à 15,34 s depuis le démarrage du noyau.
+
+Essai de mise à jour avec Secure Boot, système et données chiffrés, accès liés au PCR 7. Sur cette première VM, le montage EFI a été corrigé dans le déploiement A avant la préparation de B. La politique signée à l’installation impose deux minutes. Un passage par cas, sans ouverture de session.
+
+| Tâche sur disque chiffré | Temps écoulé | Temps CPU | Pic mémoire |
+| --- | ---: | ---: | ---: |
+| Vérifier que l’emplacement B est libre | 2,66 s | 2,62 s | 114,6 Mio |
+| Préparer le déploiement B | 79,64 s | 20,02 s | 276,4 Mio |
+| Vérifier et déposer l’image sur la partition EFI | 1,48 s | 1,21 s | 72,3 Mio |
+
+| Essai chiffré | Événement mesuré depuis le démarrage du noyau de B | Temps |
+| --- | --- | ---: |
+| Agent disponible et confirmation possible | B confirmé, minuteur arrêté | 8,62 s |
+| Agent bloqué avant son signal de disponibilité | Redémarrage forcé | 120,59 s |
+| Partition EFI en lecture seule pour la confirmation | Redémarrage forcé | 126,14 s |
+
+Dans les deux échecs, le temps comprend l’arrêt forcé après échéance du minuteur. La racine chiffrée est signalée encore occupée à l’arrêt. A redémarre ensuite avec les deux volumes ouverts et l’agent actif.
 
 ## Lecture des objets OSTree dans une ISO de mise à jour (15 décembre 2026)
 

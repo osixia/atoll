@@ -127,6 +127,7 @@ func (p systemUpdatePolicy) stageSystem(ctx context.Context, parent, installed, 
 }
 
 type stageTarget struct {
+	resume                      *systemResume
 	installed, active, expected string
 	forKey                      bool
 }
@@ -187,7 +188,19 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 	if err != nil {
 		return nil, err
 	}
+	resume := target.resume
+	transfer := src.fetchTo
+	if resume != nil {
+		if err := resume.start(doc); err != nil {
+			return nil, err
+		}
+		transfer = resume.transfer
+	}
 	missing := objects[:0]
+	var credits []int64
+	if resume != nil && resume.reused {
+		credits = make([]int64, 0, len(objects))
+	}
 	var download, unpacked int64
 	for _, obj := range objects {
 		if err := ctx.Err(); err != nil {
@@ -205,7 +218,12 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 				return nil, err
 			}
 		}
-		download += obj.archived + 4096
+		var credit int64
+		if credits != nil {
+			credit = resume.credit(installmedia.RepoDir+"/"+obj.relative(), obj.archived)
+			credits = append(credits, credit)
+		}
+		download += obj.archived + 4096 - credit
 		unpacked += obj.unpacked + 4096
 		missing = append(missing, obj)
 	}
@@ -229,7 +247,10 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 			return nil, err
 		}
 	}
-	download += int64(len(slots))*maxSystemUKI + systemSpaceMargin
+	download += systemSpaceMargin
+	for _, s := range slots {
+		download += maxSystemUKI - resume.credit(installmedia.UKIDir+"/"+m.UKIs[s].Name, maxSystemUKI)
+	}
 	var sinceCheck int64
 	for i, obj := range missing {
 		if i%256 == 0 || sinceCheck+obj.archived >= systemSpaceMargin {
@@ -242,21 +263,32 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 		if obj.ext == "filez" {
 			want = ""
 		}
-		if err := src.fetchTo(ctx, dir, installmedia.RepoDir+"/"+obj.relative(), obj.archived, want); err != nil {
+		if err := transfer(ctx, dir, installmedia.RepoDir+"/"+obj.relative(), obj.archived, want); err != nil {
 			return nil, err
 		}
-		download -= obj.archived + 4096
-		sinceCheck += obj.archived
+		needed := obj.archived
+		if credits != nil {
+			needed -= credits[i]
+		}
+		download -= needed + 4096
+		sinceCheck += needed
 	}
 	for _, s := range slots {
 		if err := checkTransferSpace(dir, download); err != nil {
 			return nil, err
 		}
 		u := m.UKIs[s]
-		if err := src.fetchTo(ctx, dir, installmedia.UKIDir+"/"+u.Name, maxSystemUKI, u.SHA256); err != nil {
+		credit := resume.credit(installmedia.UKIDir+"/"+u.Name, maxSystemUKI)
+		if err := transfer(ctx, dir, installmedia.UKIDir+"/"+u.Name, maxSystemUKI, u.SHA256); err != nil {
 			return nil, err
 		}
-		download -= maxSystemUKI
+		download -= maxSystemUKI - credit
+	}
+	// Drop the extra links before the isolated importer checks link counts.
+	if resume != nil {
+		if err := os.RemoveAll(resume.root); err != nil {
+			return nil, err
+		}
 	}
 	stage := &systemStage{dir: dir, manifest: m, slot: slot, composeDigest: digest}
 	if target.forKey {

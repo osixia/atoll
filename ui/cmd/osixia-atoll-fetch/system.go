@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/osixia/atoll/contracts/frame"
@@ -53,7 +55,7 @@ func serveSystem(ctx context.Context, conn net.Conn, client *http.Client) error 
 		defer cancel()
 		for {
 			var r pb.Request
-			if frame.Read(conn, &r, sf.RequestSize, nil) != nil || r.Limit <= 0 || r.Limit > sf.MaxFile || fetch.ValidURL(r.Url) != nil {
+			if frame.Read(conn, &r, sf.RequestSize, nil) != nil || r.Offset < 0 || r.Offset >= r.Limit || r.Limit > sf.MaxFile || fetch.ValidURL(r.Url) != nil {
 				return
 			}
 			select {
@@ -83,29 +85,77 @@ func downloadSystem(ctx context.Context, client *http.Client, out io.Writer, r *
 	if err != nil {
 		return err
 	}
+	req.Header.Set("Accept-Encoding", "identity")
+	if r.Offset > 0 {
+		req.Header.Set("Range", "bytes="+strconv.FormatInt(r.Offset, 10)+"-")
+	}
 	timer := time.AfterFunc(fetch.Stalled, cancel)
 	defer timer.Stop()
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
+	// The previous stream may have ended just before its final marker.
+	// Retry a rejected offset once, without the Range header.
+	if r.Offset > 0 && resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		resp.Body.Close()
+		full := req.Clone(ctx)
+		full.Header.Del("Range")
+		resp, err = client.Do(full)
+		if err != nil {
+			return err
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return sf.ErrInvalid
+		}
+	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.ContentLength > r.Limit || resp.ContentLength == 0 || resp.Header.Get("Content-Encoding") != "" {
+	if len(resp.Header.Values("Content-Encoding")) != 0 || resp.ContentLength == 0 {
+		return sf.ErrInvalid
+	}
+	limit := r.Limit
+	restart := false
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if len(resp.Header.Values("Content-Range")) != 0 {
+			return sf.ErrInvalid
+		}
+		restart = r.Offset > 0
+	case http.StatusPartialContent:
+		ranges := resp.Header.Values("Content-Range")
+		if r.Offset == 0 || len(ranges) != 1 {
+			return sf.ErrInvalid
+		}
+		_, raw, ok := strings.Cut(ranges[0], "/")
+		size, err := strconv.ParseInt(raw, 10, 64)
+		if !ok || err != nil || size <= r.Offset || size > limit || ranges[0] != "bytes "+strconv.FormatInt(r.Offset, 10)+"-"+strconv.FormatInt(size-1, 10)+"/"+strconv.FormatInt(size, 10) {
+			return sf.ErrInvalid
+		}
+		limit = size - r.Offset
+		if resp.ContentLength >= 0 && resp.ContentLength != limit {
+			return sf.ErrInvalid
+		}
+	default:
+		return sf.ErrInvalid
+	}
+	if resp.ContentLength > limit {
 		return sf.ErrInvalid
 	}
 	var total int64
-	in := io.LimitReader(resp.Body, r.Limit+1)
+	in := io.LimitReader(resp.Body, limit+1)
 	for {
 		n, err := in.Read(buf)
 		if n > 0 {
 			total += int64(n)
-			if total > r.Limit {
+			if total > limit {
 				return sf.ErrInvalid
 			}
 			timer.Reset(fetch.Stalled)
-			if e := frame.Write(out, &pb.Reply{Data: buf[:n]}, sf.ReplySize); e != nil {
+			if e := frame.Write(out, &pb.Reply{Data: buf[:n], Restart: restart}, sf.ReplySize); e != nil {
 				return e
 			}
+			restart = false
 		}
 		if err == io.EOF {
 			break
@@ -114,7 +164,7 @@ func downloadSystem(ctx context.Context, client *http.Client, out io.Writer, r *
 			return err
 		}
 	}
-	if total == 0 {
+	if total == 0 || resp.StatusCode == http.StatusPartialContent && total != limit || resp.ContentLength >= 0 && total != resp.ContentLength {
 		return sf.ErrInvalid
 	}
 	return frame.Write(out, &pb.Reply{End: true}, sf.ReplySize)

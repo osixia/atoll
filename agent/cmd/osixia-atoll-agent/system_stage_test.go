@@ -146,6 +146,60 @@ func TestSecondSystemDeployment(t *testing.T) {
 	write("uki/manifest.json", doc)
 	write("uki/manifest.sig", ed25519.Sign(priv, doc))
 	p := systemUpdatePolicy{trusted: public, authorizedRef: ref, currentVersion: "1"}
+	t.Run("signed resume", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "resume")
+		source := func(_ context.Context, name string, _ int64) (io.ReadCloser, error) { return os.Open(path(name)) }
+		calls := map[string]int{}
+		var broken string
+		var resumed bool
+		get := func(_ context.Context, name string, limit, offset int64) (io.ReadCloser, int64, error) {
+			calls[name]++
+			b, err := os.ReadFile(path(name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "uki/"+m.UKIs["b"].Name {
+				if broken == "" {
+					broken = name
+					return io.NopCloser(io.MultiReader(bytes.NewReader(b[:3]), interruptedSystemReader{})), 0, nil
+				}
+				if offset != 3 {
+					t.Fatal("lost partial image", offset)
+				}
+				resumed = true
+			} else if calls[name] > 1 {
+				t.Fatal("repeated full object", name)
+			}
+			return io.NopCloser(bytes.NewReader(b[offset:])), offset, nil
+		}
+		stage := func(src systemSource) (*systemStage, error) {
+			r := &systemResume{root: root, get: get, valid: func() bool { return true }}
+			return p.stage(ctx, dir, src, stageTarget{resume: r, forKey: true})
+		}
+		if _, err := stage(source); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal(err)
+		}
+		bad := func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
+			if name == "uki/manifest.sig" {
+				return io.NopCloser(bytes.NewReader(make([]byte, ed25519.SignatureSize))), nil
+			}
+			return source(ctx, name, limit)
+		}
+		if _, err := stage(bad); err == nil || resumed {
+			t.Fatal("unverified resume")
+		}
+		full, err := stage(source)
+		if err != nil || !resumed {
+			t.Fatal("resume", err)
+		}
+		defer os.RemoveAll(full.dir)
+		if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("cache retained", err)
+		}
+		if err := full.copySystemKey(&recordSystemKey{}, func() bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("complete key", func(t *testing.T) {
 		source := func(_ context.Context, name string, _ int64) (io.ReadCloser, error) {
 			return os.Open(path(name))
@@ -329,7 +383,7 @@ func TestSecondSystemDeployment(t *testing.T) {
 		}
 	}
 	// Simulate a confirmed boot of slot B, still second in OSTree order.
-	if err := os.Symlink(deployment+second+".0", inactive); err != nil {
+	if err := stage.linkDeployment(sys, next); err != nil {
 		t.Fatal(err)
 	}
 	third := commit("3")

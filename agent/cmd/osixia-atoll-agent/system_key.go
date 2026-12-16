@@ -15,14 +15,14 @@ import (
 
 // Download the complete published version, even when this computer already
 // has it. Never copy objects from the installed repository to a key.
-func (p systemUpdatePolicy) writeSystemKey(ctx context.Context, usb *usbvm.Manager, bus string, src systemSource, valid func() bool, closeTransport func()) (installmedia.Manifest, error) {
+func (p systemUpdatePolicy) writeSystemKey(ctx context.Context, usb *usbvm.Manager, bus string, src systemSource, resume *systemResume, valid func() bool, closeTransport func(), written func(int)) (installmedia.Manifest, error) {
 	var empty installmedia.Manifest
 	work, err := systemDownloadDir()
 	if err != nil {
 		return empty, err
 	}
 	defer os.RemoveAll(work)
-	stage, err := p.stage(ctx, work, src.guarded(valid), stageTarget{forKey: true})
+	stage, err := p.stage(ctx, work, src.guarded(valid), stageTarget{forKey: true, resume: resume})
 	closeTransport()
 	if err != nil {
 		return empty, err
@@ -37,6 +37,7 @@ func (p systemUpdatePolicy) writeSystemKey(ctx context.Context, usb *usbvm.Manag
 	if err != nil {
 		return empty, err
 	}
+	w.OnWritten = written
 	if err := stage.copySystemKey(w, valid); err != nil {
 		return empty, err
 	}

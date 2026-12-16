@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/ui/internal/agentclient"
+	"github.com/osixia/atoll/ui/internal/preferences"
 	"testing"
 
 	"github.com/osixia/atoll/ui/internal/environments"
@@ -31,12 +34,13 @@ func (p *stopProbe) Stop(ctx context.Context, id string) error {
 // stationProbe counts the shutdowns of the computer.
 type stationProbe struct {
 	station.Host
-	shutdowns int
+	shutdowns   int
+	shutdownErr error
 }
 
 func (s *stationProbe) Shutdown(restart bool) error {
 	s.shutdowns++
-	return nil
+	return s.shutdownErr
 }
 
 func shutdownApp(t *testing.T, engine environments.Engine, open ...string) (*App, *stationProbe) {
@@ -143,5 +147,39 @@ func TestStuckOnlyKeepsOtherErrors(t *testing.T) {
 	}
 	if err := errors.Join(notClosed, other); stuckOnly(err) != err || stuckOnly(other) != other {
 		t.Fatal("another failure is lost")
+	}
+}
+
+type trialIPC struct{ requests []string }
+
+func (w *trialIPC) Call(_ context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	if r.Action == agentv1.Action_ACTION_SELECT_SYSTEM_UPDATE {
+		w.requests = append(w.requests, r.SystemUpdateVersion)
+	}
+	return &agentv1.Response{Instance: 1, Revision: 1, Installation: agentv1.Installation_INSTALLATION_ISO}, nil
+}
+
+func TestTrialAfterCloseAndCancelledOnShutdownError(t *testing.T) {
+	app, computer := shutdownApp(t, &stopProbe{stuck: "debian"}, "debian")
+	w := &trialIPC{}
+	app.Agent = &agentclient.Client{IPC: w}
+	app.Preferences = preferences.Load("")
+	if err := app.Agent.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	app.isletUpdates.shown.Plan.SystemPrepared = "2"
+	api := NewAPI(app)
+	if err := api.ShutdownWithUpdate(true, false, "2"); err != nil {
+		t.Fatal(err)
+	}
+	if l := app.leavingNow(); l == nil || !l.Stuck || l.Update != "2" || len(w.requests) != 0 || computer.shutdowns != 0 {
+		t.Fatalf("premature selection: %v, %v", l, w.requests)
+	}
+	computer.shutdownErr = errors.New("refused")
+	if err := api.ShutdownWithUpdate(true, true, "2"); !errors.Is(err, computer.shutdownErr) {
+		t.Fatal(err)
+	}
+	if len(w.requests) != 2 || w.requests[0] != "2" || w.requests[1] != "" {
+		t.Fatalf("selection and cancellation: %q", w.requests)
 	}
 }

@@ -83,8 +83,11 @@ La mise en œuvre des règles d’ARCHITECTURE.md 13.3 :
   `ostree-prepare-root`, dans l’initramfs ;
 - systemd-boot choisit par la version de chaque UKI (`IMAGE_VERSION`) et son
   compteur d’essais, sans entrée par défaut imposée ;
-- la partition EFI, reconnue par son type, est montée sur `/efi`, OSTree
-  prenant `/boot`, pour que `systemd-bless-boot` y valide l’entrée ;
+- l’installateur inscrit dans `/etc/fstab` l’identifiant GPT de la partition
+  EFI qu’il vient de créer. Son montage sur `/efi` permet à
+  `systemd-bless-boot` de valider l’entrée. OSTree utilise `/boot`.
+  Sur une racine chiffrée, systemd peut attendre en vain le lien générique
+  `/dev/disk/by-designator/esp` même quand celui-ci est visible ;
 - la validation attend le signal de disponibilité de l’agent via
   `boot-complete.target`. Lors d’un essai, `systemd-bless-boot.service`
   demande aussi le minuteur indépendant `osixia-atoll-boot-timeout.timer`.
@@ -122,6 +125,14 @@ et le disque à l’écran. Avec ce fichier, l’installation se fait seule sur
 l’unique disque disponible, qui doit être vide. Après l’arrêt, retirer l’ISO
 et démarrer sur le disque.
 
+Pour l’essai chiffré, utiliser OVMF compatible Secure Boot en mode Setup,
+avec un magasin de variables vierge, SMM et un TPM 2.0 virtuel. Vérifier
+dans le journal de l’installation l’enrôlement des clés. Au premier
+démarrage, contrôler que Secure Boot est actif, que les deux volumes
+chiffrés sont ouverts, que l’agent lie leurs accès au PCR 7 puis retire
+les accès provisoires et que `efi.mount` est actif. Répéter ces contrôles
+de montage sur les deux versions du système.
+
 - Un shell root attend sur la console série : rien n’y taper pendant le
   démarrage, qui reviendrait au menu du firmware.
 - La souris se pilote par `input-send-event`, en positions absolues, sur le
@@ -134,6 +145,30 @@ et démarrer sur le disque.
   dans `/etc`.
 
 ### Essayer le retour au système précédent
+
+Installer une première version en A. Préparer une version supérieure de la
+même branche avec les mêmes clés de test. Pour tester séparément les
+services après le transfert, dans la VM de développement uniquement,
+copier `uki/` et `repo/` dans
+`/var/lib/osixia-atoll/agent/system-update/incoming/`. Ne donner à
+l’agent aucun accès en écriture à la partition EFI. Depuis la console
+de la VM, attendre que l’agent soit actif, puis lancer les deux tâches.
+
+```bash
+systemctl start osixia-atoll-system-prepare.service &&
+  systemctl start osixia-atoll-system-stage.service
+ls -l /efi/EFI/Linux
+```
+
+Le lancement direct des services contourne le suivi du transfert.
+Redémarrer l’agent dans la VM pour vérifier qu’il retrouve la version
+prête. Contrôler dans `/var/lib/osixia-atoll/agent/islet-updates.json`
+que la date limite ne recule pas après un nouvel arrêt ordinaire.
+Avant échéance, sans demande d’installation, A doit redémarrer et B
+rester en `.pending`. Avec un report réglé à zéro, éteindre la VM.
+À l’arrêt, conserver ensemble le disque, les variables UEFI et le TPM
+pour répéter les essais. Sur la partition EFI, B doit être en `+1.efi`
+et l’empreinte de `loader.conf` doit être inchangée.
 
 La préparation lit `updateBootMinutes` dans la configuration de l’ordinateur
 et écrit le délai dans le déploiement à essayer. Par exemple,
@@ -173,6 +208,13 @@ avant son signal de disponibilité, uniquement dans le déploiement B de la
 VM de test. L’entrée B doit garder son compteur épuisé. Vérifier que la VM
 redémarre **sans intervention** sur A, puis que l’agent y devient actif.
 Un redémarrage manuel ne vérifie pas le délai de retour automatique.
+
+Sur une autre copie de la VM, ajouter `ReadOnlyPaths=/efi` dans la section
+`[Service]` de `systemd-bless-boot.service` pour ce seul essai. Vérifier
+dans son journal que le renommage échoue sur un système de fichiers en
+lecture seule. Même avec l’agent actif, le minuteur doit rester armé et
+ramener la VM sur A à l’échéance. Vérifier que l’échec est enregistré
+et que le prochain arrêt ne redonne pas un essai à B.
 
 ## Essayer l’ISO sur un vrai ordinateur
 

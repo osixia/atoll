@@ -292,9 +292,14 @@ func (s *Store) setComputer(p policy.Computer, local bool) (bool, error) {
 	if local && !p.KeepsImposedLimits(s.computer) {
 		return false, errors.New("Ce réglage est fixé par l’administrateur.")
 	}
-	if local && policy.Imposed(s.computer.UpdateBootMinutes, s.computer.Imposed) &&
-		(!policy.Imposed(p.UpdateBootMinutes, p.Imposed) || !reflect.DeepEqual(s.computer.UpdateBootMinutes, p.UpdateBootMinutes)) {
-		return false, errors.New("Ce délai est fixé par l’administrateur.")
+	if local {
+		for _, name := range []string{policy.RuleBootMinutes, policy.RuleInstallDeferral, policy.RuleMaxAge} {
+			old, _ := s.computer.UpdateRule(name)
+			next, _ := p.UpdateRule(name)
+			if policy.Imposed(*old, s.computer.Imposed) && (!policy.Imposed(*next, p.Imposed) || !reflect.DeepEqual(*old, *next)) {
+				return false, errors.New("Ce délai est fixé par l’administrateur.")
+			}
+		}
 	}
 	if local && policy.Imposed(s.computer.InventoryNumber, s.computer.Imposed) &&
 		(!policy.Imposed(p.InventoryNumber, p.Imposed) || !reflect.DeepEqual(s.computer.InventoryNumber, p.InventoryNumber)) {

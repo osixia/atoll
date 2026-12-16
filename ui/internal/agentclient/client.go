@@ -253,6 +253,8 @@ type Client struct {
 	// the former one.
 	OnAgentRestarted func()
 	OnPortalProbe    func()
+	OnSystemProgress func()
+	progress         SystemProgress
 	portalProbe      uint64
 	// OnManagedMemoryKill runs under the client lock and must not call it.
 	OnManagedMemoryKill func(string)
@@ -307,6 +309,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	}
 	if response == nil {
 		c.state.Available = false
+		c.progress = SystemProgress{}
 		c.sessionSent = false
 		c.state.Error = err.Error()
 		c.captureChoice, c.captureAllowed = false, nil
@@ -323,6 +326,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	}
 	c.requiredRetry = max(c.requiredRetry, response.RequiredIsletsRetry)
 	c.portalProbe = max(c.portalProbe, response.PortalProbe)
+	c.progress = SystemProgress{ReadBytes: response.SystemReadBytes, KeyBytes: response.SystemKeyBytes}
 	if next := response.GetIsletUpdatePlan().GetNextSearchUnix(); next > 0 && next != c.nextSearchUnix {
 		c.nextSearchUnix = next
 		if c.searchChanged != nil {
@@ -481,6 +485,7 @@ type observed struct {
 	instance, revision uint64
 	requiredRetry      uint64
 	portalProbe        uint64
+	progress           SystemProgress
 	state              State
 	tunnels            []settings.Tunnel
 	usb                *agentv1.UsbVm
@@ -504,6 +509,7 @@ func (c *Client) observe() observed {
 	return observed{
 		requiredRetry: c.requiredRetry,
 		portalProbe:   c.portalProbe,
+		progress:      c.progress,
 		instance:      c.instance, revision: c.revision, state: c.state, tunnels: c.tunnels,
 		usb: c.usbVM, bluetooth: c.bluetoothVM, network: c.networkVM,
 		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, installation: c.installation,
@@ -554,6 +560,9 @@ func (c *Client) follow(ctx context.Context, previous *observed) (bool, bool, er
 	}
 	if next.portalProbe != 0 && (previous.instance != next.instance || previous.portalProbe != next.portalProbe) && c.OnPortalProbe != nil {
 		c.OnPortalProbe()
+	}
+	if previous.progress != next.progress && c.OnSystemProgress != nil {
+		c.OnSystemProgress()
 	}
 	notify, devices := previous.changes(&next, policyChanged)
 	*previous = next

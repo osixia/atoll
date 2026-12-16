@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentProps } from 'react';
-import { Lock, LogOut, Power, RotateCcw, type LucideIcon } from 'lucide-react';
+import { RefreshCw, Lock, LogOut, Power, RotateCcw, type LucideIcon } from 'lucide-react';
 import { api, type State } from '@/bridge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogChoice, DialogChoiceMedia, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -68,7 +68,17 @@ function ShutdownChoices({mode, state, busy, run, onClose}: {mode: ShutdownMode;
   // The screen of the shutdown follows on the whole screen (ShutdownOverlay),
   // with the islets that do not close and their forcing, which the state
   // says (stuck), not an error.
-  const leave = (how: 'off' | 'restart' | 'session') => void run(async () => {
+  const prepared = state?.systemUpdate?.prepared;
+  const until = state?.systemUpdate?.installUntil ?? 0;
+  const [tick, refresh] = useState(0);
+  useEffect(() => {
+    if (!prepared || until <= Date.now()) return;
+    const timer = setTimeout(() => refresh(n => n + 1), Math.min(2147483647, until - Date.now() + 1));
+    return () => clearTimeout(timer);
+  }, [prepared, until, tick]);
+  const canWait = !prepared || until > Date.now();
+  const leave = (how: 'off' | 'restart' | 'session', update = false) => void run(async () => {
+    if (update && prepared) return api().ShutdownWithUpdate(how === 'restart', false, prepared);
     await (how === 'session' ? api().Logout(false) : api().Shutdown(how === 'restart', false));
   });
   // Leaving the session from the menu of the person starts at once.
@@ -80,9 +90,15 @@ function ShutdownChoices({mode, state, busy, run, onClose}: {mode: ShutdownMode;
   });
   return <>
     {mode !== 'session' && <div className="flex flex-col gap-3">
-      <SettingsGroup>
-        <DialogChoice icon={<Power/>} title="Éteindre" autoFocus disabled={busy} onClick={() => leave('off')}/>
-      </SettingsGroup>
+      {prepared && <SettingsGroup>
+        <DialogChoice icon={<RefreshCw/>} title="Mettre à jour et éteindre" disabled={busy} autoFocus={!canWait} onClick={() => leave('off', true)}
+          text={canWait ? 'La nouvelle version sera utilisée au prochain démarrage.' : 'Cette mise à jour ne peut plus être reportée.'}/>
+        <DialogChoice icon={<RotateCcw/>} title="Mettre à jour et redémarrer" disabled={busy} onClick={() => leave('restart', true)}/>
+      </SettingsGroup>}
+      {canWait && <SettingsGroup>
+        <DialogChoice icon={<Power/>} title="Éteindre" autoFocus disabled={busy} onClick={() => leave('off')}
+          text={prepared ? 'Garder la version actuelle.' : undefined}/>
+      </SettingsGroup>}
       {mode === 'full' && <SettingsGroup>
         <DialogChoice icon={<Lock/>} title="Verrouiller" disabled={busy} onClick={lock} text="Vous reprenez là où vous en étiez."/>
       </SettingsGroup>}
@@ -92,7 +108,7 @@ function ShutdownChoices({mode, state, busy, run, onClose}: {mode: ShutdownMode;
     </div>}
     <DialogFooter className="justify-between sm:justify-between">
       <div className="flex flex-wrap gap-2">
-        {mode !== 'session' && <Button variant="ghost" disabled={busy} onClick={() => leave('restart')}><RotateCcw/>Redémarrer</Button>}
+        {mode !== 'session' && canWait && <Button variant="ghost" disabled={busy} onClick={() => leave('restart')}><RotateCcw/>Redémarrer</Button>}
       </div>
       <Button variant="ghost" onClick={cancel}>Annuler</Button>
     </DialogFooter>

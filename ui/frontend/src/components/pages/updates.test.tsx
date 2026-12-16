@@ -5,6 +5,7 @@ import { act } from 'react';
 import { render } from '@/test/dom';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { api, State } from '@/bridge';
+import { ShutdownDialog } from '@/components/shutdown-dialog';
 import { PendingUpdates, UpdatesPage } from './updates';
 
 const run = (action: () => Promise<void>) => action();
@@ -111,4 +112,45 @@ test('a borrowed key is returned only after the background update finishes', asy
     await act(async () => finish());
     assert.deepEqual(calls, ['take usbvm-a', 'return usbvm-a']);
   } finally { finish(); view.unmount(); delete window.go; }
+});
+
+test('system transfers distinguish downloads, USB reads and acknowledged writes', () => {
+  const page = (change: Partial<NonNullable<State['systemUpdate']>>) =>
+    <UpdatesPage state={{...offer, systemUpdate: {...offer.systemUpdate!, ...change}}} busy={false} run={run}/>;
+  const view = render(page({downloading: true, readBytes: 12500000}));
+  try {
+    assert.match(view.container.textContent ?? '', /Téléchargement · 12,5 Mo/);
+    view.rerender(page({downloading: true, usb: true, readBytes: 3200000}));
+    assert.match(view.container.textContent ?? '', /Lecture de la clé · 3,2 Mo/);
+    view.rerender(page({writing: true, usb: true, readBytes: 8000000}));
+    assert.match(view.container.textContent ?? '', /Téléchargement · 8 Mo/);
+    view.rerender(page({writing: true, readBytes: 8000000, keyBytes: 2300000}));
+    assert.match(view.container.textContent ?? '', /Copie sur la clé · 2,3 Mo/);
+    view.rerender(page({}));
+    assert.doesNotMatch(view.container.textContent ?? '', /2,3 Mo/);
+  } finally { view.unmount(); }
+});
+
+test('shutdown preserves a free choice until the activation deadline and always allows locking', async () => {
+  const calls: unknown[] = [];
+  window.go = {desktop: {API: {
+    ShutdownWithUpdate: async (...args: unknown[]) => {calls.push(args);},
+    Shutdown: async (...args: unknown[]) => {calls.push(args);},
+  } as unknown as ReturnType<typeof api>}};
+  const page = (prepared?: string, installUntil = 0) => <TooltipProvider><ShutdownDialog open mode="full" onOpenChange={() => {}} busy={false} run={run}
+    state={{...offer, systemUpdate: {...offer.systemUpdate!, prepared, installUntil}}}/></TooltipProvider>;
+  const choice = (title: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.startsWith(title));
+  const view = render(page());
+  try {
+    assert.equal(choice('Mettre à jour et éteindre'), undefined);
+    view.rerender(page('2', Date.now() + 60000));
+    await act(async () => choice('Éteindre')!.click());
+    await act(async () => choice('Mettre à jour et redémarrer')!.click());
+    assert.deepEqual(calls, [[false, false], [true, false, '2']]);
+    view.rerender(page('2'));
+    assert.equal(choice('Éteindre'), undefined);
+    assert.equal(choice('Redémarrer'), undefined);
+    assert.ok(choice('Mettre à jour et éteindre'));
+    assert.ok(choice('Verrouiller'));
+  } finally { view.unmount(); delete window.go; }
 });

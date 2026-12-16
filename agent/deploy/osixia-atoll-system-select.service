@@ -1,0 +1,34 @@
+[Unit]
+Description=Select the next Osixia Atoll boot at shutdown
+RefuseManualStop=yes
+ConditionKernelCommandLine=ostree
+ConditionKernelCommandLine=!osixia-atoll.install
+ConditionPathIsMountPoint=/efi
+RequiresMountsFor=/efi /sysroot/ostree /var/lib/osixia-atoll
+Before=osixia-atoll-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/libexec/osixia-atoll/osixia-atoll-agent --select-system-boot
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+ReadWritePaths=/efi/EFI/Linux
+TemporaryFileSystem=/var/lib/osixia-atoll:ro
+BindReadOnlyPaths=-/var/lib/osixia-atoll/agent/policy -/var/lib/osixia-atoll/agent/islet-updates.json

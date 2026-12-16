@@ -445,7 +445,7 @@ export interface State {
   lock: Lock;
   // The shutdown, restart or end of session under way, on the whole screen
   // until the end (ShutdownOverlay); stuck: islets did not close.
-  leaving?: {how: 'off' | 'restart' | 'session'; stuck: boolean};
+  leaving?: {update?: string; how: 'off' | 'restart' | 'session'; stuck: boolean};
   // Identifier of the environment shown on the screen whose bar opened the
   // view, empty without.
   environment: string;
@@ -924,6 +924,7 @@ interface API {
   SetScreenOff(minutes: number): Promise<void>;
   SetNightLight(nightLight: NightLight): Promise<void>;
   Shutdown(restart: boolean, force: boolean): Promise<void>;
+  ShutdownWithUpdate(restart: boolean, force: boolean, version: string): Promise<void>;
   Logout(force: boolean): Promise<void>;
   CancelShutdown(): Promise<void>;
   Lock(): Promise<void>;
@@ -1260,6 +1261,11 @@ export interface BatteryGuard { warning: number; shutdown: number; low: boolean;
 export type BatteryRule = 'batteryWarning' | 'batteryShutdown';
 export interface BatteryRules { warning: number; shutdown: number; warningChoices: number[]; shutdownChoices: number[] }
 export interface SystemUpdate {
+  prepared?: string;
+  installUntil?: number;
+  failed?: string;
+  readBytes?: number;
+  keyBytes?: number;
   checkedAt: number;
   checking?: boolean;
   downloading?: boolean;
@@ -1277,6 +1283,8 @@ export interface UpdateRules extends Record<UpdateRule, number> {
   checkHoursChoices: number[];
   bootMinutesChoices?: number[];
   bootMinutesImposed: boolean;
+  installDeferralImposed?: boolean;
+  maxAgeImposed?: boolean;
 }
 
 // The new versions of the islets in their state of base: what osixia-atoll-agent

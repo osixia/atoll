@@ -897,6 +897,8 @@ enum Action {
   ACTION_PREPARE_SYSTEM_UPDATE = 181;
   // Write a complete release to usb_device through the USB VM.
   ACTION_WRITE_SYSTEM_UPDATE_KEY = 182;
+  // Select this prepared release for the imminent shutdown, or clear the request.
+  ACTION_SELECT_SYSTEM_UPDATE = 183;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -981,6 +983,8 @@ message IsletUpdatePlan {
   // Only versions already checked by the agent. Neither field authorizes a boot.
   string system_offer = 12;
   string system_prepared = 13;
+  int64 system_install_until_unix = 14;
+  string system_failed = 15;
 }
 
 message GuestUpdate {
@@ -1602,6 +1606,9 @@ message Response {
   uint64 portal_probe = 104;
   // A verified offer only, not a prepared deployment.
   string system_update_version = 105;
+  // Live transfer counts, never proof of a verified deployment.
+  uint64 system_read_bytes = 106;
+  uint64 system_key_bytes = 107;
 }
 
 // FirmwareProtections are the protections of the firmware and the processor

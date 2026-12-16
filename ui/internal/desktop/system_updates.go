@@ -18,6 +18,10 @@ import (
 )
 
 type SystemUpdate struct {
+	agentclient.SystemProgress
+	Prepared       string `json:"prepared,omitempty"`
+	InstallUntil   int64  `json:"installUntil,omitempty"`
+	Failed         string `json:"failed,omitempty"`
 	CheckedAt      int64  `json:"checkedAt"`
 	Checking       bool   `json:"checking,omitempty"`
 	Downloading    bool   `json:"downloading,omitempty"`
@@ -41,6 +45,10 @@ func (a *App) systemUpdateShown() *SystemUpdate {
 	u.mu.Lock()
 	out, plan := u.system, u.shown.Plan
 	u.mu.Unlock()
+	if (out.Downloading || out.Writing) && a.Agent != nil {
+		out.SystemProgress = a.Agent.SystemProgress()
+	}
+	out.Prepared, out.InstallUntil, out.Failed = plan.SystemPrepared, plan.SystemInstallUntil, plan.SystemFailed
 	out.Version = plan.SystemOffer
 	if out.Version == "" && plan.SystemPrepared != "" {
 		out.Ready = true

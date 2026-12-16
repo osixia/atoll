@@ -52,10 +52,17 @@ import (
 	"github.com/osixia/atoll/contracts/clipboard"
 	"github.com/osixia/atoll/contracts/devices"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--stage-system-boot" || os.Args[1] == "--select-system-boot") {
+		if err := systemBootEntry(context.Background(), os.Args[1] == "--select-system-boot"); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--release-system-slot" {
 		if err := releaseSystemSlot(context.Background()); err != nil {
 			log.Fatal(err)
@@ -850,7 +857,7 @@ func main() {
 	servedGiven := servedCatalogs{person: person, policy: policies.Effective, open: spaceOpen, tokens: givenCatalogTokens}
 	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
-	var updates systemOperations
+	updates := systemOperations{changed: stateChanges.bump}
 	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, func() bool { return policies.Computer().SystemKeyAllowed() })
 	call = withHostNetwork(call, vms.Network, hostNetwork)
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
@@ -884,7 +891,15 @@ func main() {
 	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
 	islet.updates.systemRequired = iso
 	if iso {
-		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys)
+		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys, policies.Computer())
+		updates.choose = islet.updates.chooseBoot
+		updates.ready = func(m installmedia.Manifest) error {
+			current, err := runningSystemSlot()
+			if err != nil {
+				return err
+			}
+			return islet.updates.state.Ready(time.Now(), policies.Computer(), m.Version, m.Commit, map[string]string{"a": "b", "b": "a"}[current])
+		}
 	}
 	updates.schedule = islet.updates.scheduleSystem
 	required := &requiredRetries{changed: stateChanges.bump}
@@ -1379,6 +1394,11 @@ func main() {
 		}
 	}
 	policyChanged := func() {
+		if iso {
+			if err := islet.updates.state.LimitBoot(time.Now(), policies.Computer()); err != nil {
+				log.Print("cannot record activation deadline: ", err)
+			}
+		}
 		portal.limitOpening()
 		portal.networkChanged()
 		if modules != nil {
@@ -1644,6 +1664,9 @@ func main() {
 			log.Printf("person cleanup pending: %v", err)
 		}
 	}()
+	if iso {
+		call = updates.withProgress(call, spaceOpen)
+	}
 	inner := binding.serve(withVaultLock(withGuestUpdates(call, &guestUpdates{directory: guestUpdatesDirectory, files: fileSending, staged: map[string]*preparedGuestUpdate{}}), locked, admitted.Required))
 	// Only the session on the screen, of the account served: on our ISO,
 	// none before it is bound; in an added session, its person made at its
@@ -1774,6 +1797,9 @@ func main() {
 				log.Print("start window socket: ", err)
 			}
 		}()
+	}
+	if iso {
+		go islet.updates.followTrial(ctx)
 	}
 	serveErr := notifyReady(iso, startListener)
 	if serveErr == nil {

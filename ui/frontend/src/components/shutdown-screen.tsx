@@ -144,6 +144,7 @@ export function ShutdownOverlay({state, busy, run}: {state: State; busy: boolean
     }
     // Islets that still do not close are said by the state (stuck), not
     // by an error.
+    if (leaving.update) return api().ShutdownWithUpdate(leaving.how === 'restart', true, leaving.update);
     await (leaving.how === 'session' ? api().Logout(true) : api().Shutdown(leaving.how === 'restart', true));
   });
   return <ShutdownScreen step={now.step} how={now.how} person={state.personsAddable && (state.persons?.length ?? 0) > 1 ? state.persons?.find(p => p.open)?.id : undefined} organization={startOrganization(state)} busy={busy}

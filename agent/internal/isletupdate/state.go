@@ -42,7 +42,8 @@ type Seen struct {
 // stateFile is the state of osixia-atoll-agent, at the computer: what keeps an
 // update safe (the disks verified, the replacements authorized), never in reach of the person.
 type stateFile struct {
-	Version int `json:"version"`
+	Boot    Boot `json:"boot,omitzero"`
+	Version int  `json:"version"`
 	// Automatic, Rules, DeferredUntil and PackagesFirstUnix (the system
 	// updates of before, now the distribution's) are read from a file of
 	// before, and dropped. DownloadAfter is the shared deadline chosen on this computer.
@@ -131,10 +132,11 @@ type Plan struct {
 }
 
 // OpenState refuses a damaged trust history instead of forgetting it.
-func OpenState(path string) *State {
+func OpenState(path string) *State { return openState(path, false) }
+func openState(path string, readonly bool) *State {
 	s := &State{path: path, f: stateFile{Version: stateVersion}}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) && !readonly {
 		// A separate initialization marker distinguishes first use from a lost
 		// history. Losing both is indistinguishable from a fresh installation.
 		if _, markerErr := os.Lstat(path + ".initialized"); !errors.Is(markerErr, os.ErrNotExist) {
@@ -171,6 +173,9 @@ func OpenState(path string) *State {
 	if d.Decode(&read) != nil || d.Decode(new(any)) != io.EOF || read.Version != stateVersion || len(read.Seen) > 256 {
 		return s
 	}
+	if !read.Boot.valid() {
+		return s
+	}
 	if read.System != nil && (!installmedia.ValidVersion(read.System.Version) || read.System.FirstUnix <= 0) {
 		return s
 	}
@@ -199,6 +204,9 @@ func OpenState(path string) *State {
 	// Old preferences do not take part in the common download schedule.
 	read.Automatic, read.Rules, read.DeferredUntil, read.PackagesFirstUnix = nil, nil, 0, 0
 	s.f = read
+	if readonly {
+		return s
+	}
 	if err := s.historyMarker(); err != nil {
 		s.loadErr = ErrState
 	}
@@ -402,6 +410,13 @@ func (s *State) plan(now time.Time, c policy.Computer, seen map[string]Seen) Pla
 		return plan
 	}
 	deadline := oldest.Add(time.Duration(rules.MaxAge) * day)
+	if s.f.System != nil && s.f.Boot.Since > 0 {
+		since := time.Unix(s.f.Boot.Since, 0)
+		deadline = minTime(deadline, since.Add(time.Duration(rules.MaxAge)*day))
+		if now.Before(since) || now.Before(systemFirst) {
+			deadline = now
+		}
+	}
 	plan.Overdue = !now.Before(deadline)
 	plan.Decision = Download
 	if plan.Overdue || rules.DownloadDeferral == 0 || s.f.DownloadNow {

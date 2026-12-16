@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -30,11 +31,12 @@ const (
 )
 
 type isletUpdates struct {
-	state          *isletupdate.State
-	preparedMu     sync.Mutex
-	systemPrepared string
-	systemRequired bool
-	systemChecked  bool
+	state                       *isletupdate.State
+	preparedMu                  sync.Mutex
+	runningSlot, runningVersion string
+	systemPrepared              string
+	systemRequired              bool
+	systemChecked               bool
 	// session is the account of the session, whose files only are read.
 	session int
 	now     func() time.Time
@@ -110,6 +112,24 @@ func (s *islets) planOf(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 	out := planResponse(p)
 	s.updates.preparedMu.Lock()
 	out.SystemPrepared = s.updates.systemPrepared
+	if s.updates.systemRequired {
+		u := s.updates
+		u.observeTrial()
+		now := u.clock()
+		computer := s.computerNow()
+		err := u.state.LimitBoot(now, computer)
+		b := u.state.Boot()
+		if b.Failed {
+			out.SystemFailed = b.Version
+			out.SystemPrepared = ""
+		} else if out.SystemPrepared != "" {
+			if b.Version != out.SystemPrepared || !regularBootFile(filepath.Join(bootDir, bootBase(b.Version, b.Slot)+".pending")) {
+				out.SystemPrepared = ""
+			} else if err == nil && !b.Due(now, computer) {
+				out.SystemInstallUntilUnix = b.Until
+			}
+		}
+	}
 	s.updates.preparedMu.Unlock()
 	out.NextSearchUnix = s.nextSearchUnix()
 	return out
@@ -415,7 +435,11 @@ func (u *isletUpdates) scheduleSystem(version string, prepared bool) error {
 			return nil
 		}
 	}
-	if version == u.systemPrepared {
+	b := u.state.Boot()
+	if !prepared && b.Version != "" && b.Version == u.systemPrepared && !regularBootFile(filepath.Join(bootDir, bootBase(b.Version, b.Slot)+".pending")) {
+		u.systemPrepared = ""
+	}
+	if version == u.systemPrepared || b.Failed && version == b.Version {
 		version = ""
 	}
 	if err := u.state.SetSystem(u.clock(), version); err != nil {

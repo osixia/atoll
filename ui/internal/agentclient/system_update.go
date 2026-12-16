@@ -47,3 +47,23 @@ func (c *Client) checkSystemOffer(ctx context.Context, req *agentv1.Request) (st
 func (c *Client) WriteSystemUpdateKey(ctx context.Context, bus string) (string, error) {
 	return c.checkSystemOffer(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY, UsbDevice: bus})
 }
+
+type SystemProgress struct {
+	ReadBytes uint64 `json:"readBytes,omitempty"`
+	KeyBytes  uint64 `json:"keyBytes,omitempty"`
+}
+
+func (c *Client) SystemProgress() SystemProgress {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.progress
+}
+
+// Empty clears an explicit request if logind refused the shutdown.
+func (c *Client) SelectSystemUpdate(ctx context.Context, version string) error {
+	if version != "" && !installmedia.ValidVersion(version) {
+		return errors.New("Version de mise à jour inconnue.")
+	}
+	_, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SELECT_SYSTEM_UPDATE, SystemUpdateVersion: version})
+	return err
+}

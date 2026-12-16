@@ -14,6 +14,35 @@ import (
 	"github.com/osixia/atoll/contracts/installmedia"
 )
 
+func TestESPMount(t *testing.T) {
+	etc := t.TempDir()
+	path := filepath.Join(etc, "fstab")
+	const uuid = "11111111-1111-4111-8111-111111111111"
+	const options = " /efi vfat umask=0077,nosuid,nodev,noexec,nofail 0 2\n"
+	const entry = "/dev/disk/by-designator/esp" + options
+	const other = "# /efi\ntmpfs /tmp tmpfs nodev 0 0\n"
+	for _, invalid := range []string{other, entry + entry, "LABEL=ESP" + options} {
+		if err := os.WriteFile(path, []byte(invalid), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if espMount(etc, uuid) == nil {
+			t.Fatal("accepted unexpected mount table")
+		}
+	}
+	if err := os.WriteFile(path, []byte(other+entry), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if espMount(etc, uuid+"\n") == nil {
+		t.Fatal("accepted malformed UUID")
+	}
+	if err := espMount(etc, uuid); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != other+"/dev/disk/by-partuuid/"+uuid+options {
+		t.Fatalf("unexpected fstab %q: %v", got, err)
+	}
+}
+
 func TestHasFlag(t *testing.T) {
 	if !hasFlag("roothash=ab osixia-atoll.install quiet\n", installFlag) {
 		t.Fatal("flag not seen")

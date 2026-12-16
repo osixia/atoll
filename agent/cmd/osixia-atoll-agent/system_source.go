@@ -99,7 +99,7 @@ func (p systemUpdatePolicy) checkSource(ctx context.Context, src systemSource) (
 
 // The publication address comes only from the installed image. Never
 // accept a caller's URL, a local download path or a trust key.
-func onlineSystemSource(ctx context.Context) (systemSource, func(), error) {
+func onlineSystemSource(ctx context.Context) (systemRange, func(), error) {
 	f, err := os.Open("/usr/lib/osixia-atoll/system.url")
 	if err != nil {
 		return nil, nil, err
@@ -123,20 +123,25 @@ func onlineSystemSource(ctx context.Context) (systemSource, func(), error) {
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	closeSource := func() { stop(); conn.Close() }
-	return func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
+	return func(ctx context.Context, name string, limit, offset int64) (io.ReadCloser, int64, error) {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		return systemfetch.Get(conn, base, name, limit)
+		return systemfetch.GetFrom(conn, base, name, limit, offset)
 	}, closeSource, nil
 }
 
 // A single operation owns the channel and the hand-off to systemd.
 // Closing a space cancels network work even if the UI has already exited.
 type systemOperations struct {
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	schedule func(version string, prepared bool) error
+	mu                  sync.Mutex
+	cancel              context.CancelFunc
+	schedule            func(version string, prepared bool) error
+	ready               func(installmedia.Manifest) error
+	choose              func(string) error
+	changed             func()
+	readBytes, keyBytes uint64
+	lastNotice          time.Time
 }
 
 func (s *systemOperations) stop() {
@@ -159,6 +164,8 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration) 
 		cancel()
 		s.mu.Lock()
 		s.cancel = nil
+		s.readBytes, s.keyBytes = 0, 0
+		s.lastNotice = time.Time{}
 		s.mu.Unlock()
 	}, true
 }
@@ -170,7 +177,8 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		list := r.Action == agentv1.Action_ACTION_USB_FILES && r.FileKind == agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE
 		prepare := r.Action == agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE
 		write := r.Action == agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY
-		if !list && !prepare && !write && r.Action != agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE {
+		selectBoot := r.Action == agentv1.Action_ACTION_SELECT_SYSTEM_UPDATE
+		if !list && !prepare && !write && !selectBoot && r.Action != agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE {
 			return call(ctx, r)
 		}
 		reply := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
@@ -183,6 +191,12 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		if prepare && !installmedia.ValidVersion(r.SystemUpdateVersion) {
 			return fail("Vérifiez la version avant de préparer la mise à jour.")
+		}
+		if selectBoot {
+			if s.choose == nil || s.choose(r.SystemUpdateVersion) != nil {
+				return fail("Cette mise à jour n’est plus prête. Vérifiez les mises à jour.")
+			}
+			return reply
 		}
 		if write && !keyAllowed() {
 			return fail("La création d’une clé de mise à jour est interdite par l’administrateur.")
@@ -233,11 +247,24 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			return fail("La vérification a été interrompue.")
 		}
 		var src systemSource
+		var resume *systemResume
 		var done func()
 		if r.UsbFile != nil {
 			src, err = usbSystemSource(r.UsbFile, usb)
 		} else {
-			src, done, err = onlineSystemSource(op)
+			var get systemRange
+			get, done, err = onlineSystemSource(op)
+			src = func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
+				f, _, err := get(ctx, name, limit, 0)
+				return f, err
+			}
+			resume = &systemResume{root: filepath.Join(systemUpdateParent, "resume"), valid: valid, get: func(ctx context.Context, name string, limit, offset int64) (io.ReadCloser, int64, error) {
+				f, start, err := get(ctx, name, limit, offset)
+				if err != nil {
+					return nil, 0, err
+				}
+				return systemProgressReader{f, s}, start, nil
+			}}
 			if err == nil {
 				done = sync.OnceFunc(done)
 				defer done()
@@ -246,11 +273,14 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		if err != nil {
 			return fail("Impossible d’accéder aux mises à jour.")
 		}
+		if prepare || write {
+			src = s.measure(src)
+		}
 		var m installmedia.Manifest
 		if write {
-			m, err = p.writeSystemKey(op, usb, r.UsbDevice, src, valid, done)
+			m, err = p.writeSystemKey(op, usb, r.UsbDevice, src, resume, valid, done, s.written)
 		} else if prepare {
-			m, err = p.prepareFromSource(op, src, valid, done, r.SystemUpdateVersion)
+			m, err = p.prepareFromSource(op, src, resume, valid, done, r.SystemUpdateVersion)
 		} else {
 			m, err = p.checkSource(op, src)
 		}
@@ -276,6 +306,11 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		case err != nil:
 			return fail("Impossible de vérifier cette mise à jour.")
 		}
+		if prepare && s.ready != nil {
+			if err := s.ready(m); err != nil {
+				return fail("Impossible d’enregistrer la mise à jour.")
+			}
+		}
 		if !write && (prepare || usb == nil) && s.schedule != nil {
 			if err := s.schedule(m.Version, prepare); err != nil {
 				return fail("Impossible d’enregistrer la mise à jour.")
@@ -286,7 +321,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 	}
 }
 
-func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSource, valid func() bool, closeTransport func(), expected string) (installmedia.Manifest, error) {
+func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSource, resume *systemResume, valid func() bool, closeTransport func(), expected string) (installmedia.Manifest, error) {
 	var empty installmedia.Manifest
 	active, err := runningSystemSlot()
 	if err != nil {
@@ -305,7 +340,7 @@ func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSou
 		return empty, err
 	}
 	defer os.RemoveAll(work)
-	stage, err := p.stage(ctx, work, src.guarded(valid), stageTarget{installed: installedSystemRepo, active: active, expected: expected})
+	stage, err := p.stage(ctx, work, src.guarded(valid), stageTarget{resume: resume, installed: installedSystemRepo, active: active, expected: expected})
 	if err != nil {
 		return empty, err
 	}
@@ -328,14 +363,19 @@ func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSou
 	if ok, err := stage.matchesPrepared(systemUpdatePrepared); err != nil || !ok {
 		return empty, errors.New("prepared deployment does not match the request")
 	}
+	if !valid() {
+		return empty, context.Canceled
+	}
+	if err = exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "osixia-atoll-system-stage.service").Run(); err != nil {
+		return empty, err
+	}
 	if err = os.RemoveAll(systemUpdateInbox); err != nil {
 		return empty, err
 	}
 	return stage.manifest, nil
 }
 
-// No other operation owns this private directory. Discard a partial
-// transfer left by an interrupted agent before reserving space again.
+// Discard only the transient archive. The private network cache is separate.
 func systemDownloadDir() (string, error) {
 	work := filepath.Join(systemUpdateParent, "downloading")
 	if err := os.RemoveAll(work); err != nil {
@@ -350,7 +390,7 @@ func clearSystemInbox(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	for _, unit := range []string{"osixia-atoll-system-prepare.service", "osixia-atoll-system-release.service"} {
+	for _, unit := range []string{"osixia-atoll-system-stage.service", "osixia-atoll-system-prepare.service", "osixia-atoll-system-release.service"} {
 		state, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", unit).Output()
 		if err != nil || (string(state) != "inactive\n" && string(state) != "failed\n") {
 			return errors.New("system preparation still active")
@@ -365,5 +405,62 @@ func (src systemSource) guarded(valid func() bool) systemSource {
 			return nil, context.Canceled
 		}
 		return src(ctx, name, limit)
+	}
+}
+
+// Report progress through the existing watch. No timer runs while idle.
+func (s *systemOperations) advance(read, written int, now time.Time) {
+	s.mu.Lock()
+	firstWrite := written > 0 && s.keyBytes == 0
+	s.readBytes += uint64(read)
+	s.keyBytes += uint64(written)
+	notify := firstWrite || now.Sub(s.lastNotice) >= time.Second
+	if notify {
+		s.lastNotice = now
+	}
+	s.mu.Unlock()
+	if notify && s.changed != nil {
+		s.changed()
+	}
+}
+
+func (s *systemOperations) written(n int) { s.advance(0, n, time.Now()) }
+
+type systemProgressReader struct {
+	io.ReadCloser
+	ops *systemOperations
+}
+
+func (r systemProgressReader) Read(b []byte) (int, error) {
+	n, err := r.ReadCloser.Read(b)
+	if n > 0 {
+		r.ops.advance(n, 0, time.Now())
+	}
+	return n, err
+}
+
+func (s *systemOperations) measure(src systemSource) systemSource {
+	return func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
+		f, err := src(ctx, name, limit)
+		if err != nil {
+			return nil, err
+		}
+		return systemProgressReader{f, s}, nil
+	}
+}
+
+// Include the same counts on concurrent requests so that an unrelated
+// action cannot clear the progress last seen by the watch.
+func (s *systemOperations) withProgress(call func(context.Context, *agentv1.Request) *agentv1.Response, open func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		response := call(ctx, r)
+		s.mu.Lock()
+		read, key := s.readBytes, s.keyBytes
+		active := s.cancel != nil
+		s.mu.Unlock()
+		if active && open() {
+			response.SystemReadBytes, response.SystemKeyBytes = read, key
+		}
+		return response
 	}
 }

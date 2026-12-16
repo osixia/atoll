@@ -188,16 +188,17 @@ function LimitRow({state, busy, run, name, title, description}: {
 function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.updateRules;
   if (!rules) return null;
-  const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={description}>
-    <Select value={String(rules[rule])} disabled={busy || (rule === 'bootMinutes' && rules.bootMinutesImposed)} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
+  const imposed = (rule: UpdateRule) => rule === 'bootMinutes' ? rules.bootMinutesImposed : rule === 'installDeferral' ? rules.installDeferralImposed : rule === 'maxAge' && rules.maxAgeImposed;
+  const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={imposed(rule) ? `${description} Délai fixé ${setBy(state)}.` : description}>
+    <Select value={String(rules[rule])} disabled={busy || imposed(rule)} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
       <SelectTrigger id={`delay-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
       <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{label(d)}</SelectItem>)}</SelectContent>
     </Select>
   </SettingsRow>;
   return <SettingsSection icon={<RefreshCw/>} title="Mises à jour" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
-    {row('checkHours', 'Rechercher les mises à jour', 'Pour les îlots de cet ordinateur.', rules.checkHoursChoices ?? [], value => value === 1 ? 'Toutes les heures' : `Toutes les ${value} h`)}
+    {row('checkHours', 'Rechercher les mises à jour', state.systemUpdate ? 'Pour Osixia Atoll et les îlots.' : 'Pour les îlots de cet ordinateur.', rules.checkHoursChoices ?? [], value => value === 1 ? 'Toutes les heures' : `Toutes les ${value} h`)}
     {rules.bootMinutesChoices && row('bootMinutes', 'Retour à la version précédente',
-      `Si cet ordinateur ne démarre pas après une mise à jour, il revient à la version précédente après ce délai.${rules.bootMinutesImposed ? ` Délai fixé ${setBy(state)}.` : ''}`,
+      'Si cet ordinateur ne démarre pas après une mise à jour, il revient à la version précédente après ce délai.',
       rules.bootMinutesChoices, value => `${value} minutes`)}
     <LimitRow state={state} busy={busy} run={run} name="updateDownloadMiB" title="Vitesse des téléchargements automatiques"
       description="Maximum par fichier pour les mises à jour des îlots. Le changement s’applique au prochain fichier."/>
@@ -209,7 +210,8 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
         onCheckedChange={on => void run(() => api().SetPrepareUpdateKey(on))}/>
     </SettingsRow>}
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
-    {row('maxAge', 'Au plus tard', 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
+    {state.systemUpdate && row('installDeferral', 'Reporter le démarrage de la nouvelle version', 'Pendant ce délai, vous pouvez encore éteindre ou redémarrer cet ordinateur en gardant la version actuelle.', rules.deferralChoices, daysLabel)}
+    {row('maxAge', 'Au plus tard', state.systemUpdate ? 'Passé ce délai depuis la dernière mise à jour réussie d’Osixia Atoll, vous ne pouvez plus reporter la suivante.' : 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
   </SettingsSection>;
 }
 

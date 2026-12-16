@@ -213,16 +213,44 @@ func (p *API) network(err error) error {
 // holds the shutdown back; force, which the interface asks first, stops
 // those at once.
 func (p *API) Shutdown(restart, force bool) error {
+	return p.shutdown(restart, force, "")
+}
+
+func (p *API) ShutdownWithUpdate(restart, force bool, version string) error {
+	u := p.app.systemUpdateShown()
+	if u == nil || version == "" || version != u.Prepared {
+		return errNoSystem
+	}
+	return p.shutdown(restart, force, version)
+}
+
+func (p *API) shutdown(restart, force bool, version string) error {
 	how := "off"
 	if restart {
 		how = "restart"
 	}
-	p.app.startLeaving(how)
+	p.app.startLeaving(how, version)
 	if leaving, err := p.closeToLeave(force); err != nil || !leaving {
 		p.app.leavingStopped(err)
 		return stuckOnly(err)
 	}
+	// Do not arm a trial while a person can still cancel a stuck close.
+	choose := func(v string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return p.app.Agent.SelectSystemUpdate(ctx, v)
+	}
+	if version != "" {
+		if err := choose(version); err != nil {
+			_ = choose("")
+			p.app.leavingStopped(err)
+			return err
+		}
+	}
 	if err := p.app.Station.Shutdown(restart); err != nil {
+		if version != "" {
+			err = errors.Join(err, choose(""))
+		}
 		p.app.leavingStopped(err)
 		return err
 	}
@@ -238,7 +266,7 @@ func (p *API) Logout(force bool) error {
 	if p.app.onISO() {
 		return errors.New("Cet ordinateur s’éteint ou redémarre, sans fermer la session.")
 	}
-	p.app.startLeaving("session")
+	p.app.startLeaving("session", "")
 	if leaving, err := p.closeToLeave(force); err != nil || !leaving {
 		p.app.leavingStopped(err)
 		return stuckOnly(err)

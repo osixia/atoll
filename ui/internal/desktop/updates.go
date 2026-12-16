@@ -23,17 +23,21 @@ type UpdateRules struct {
 	DeferralChoices []int `json:"deferralChoices"`
 	MaxAgeChoices   []int `json:"maxAgeChoices"`
 	// CheckHoursChoices are the hours offered between two searches.
-	CheckHoursChoices  []int `json:"checkHoursChoices"`
-	BootMinutes        int   `json:"bootMinutes"`
-	BootMinutesChoices []int `json:"bootMinutesChoices,omitempty"`
-	BootMinutesImposed bool  `json:"bootMinutesImposed"`
+	CheckHoursChoices      []int `json:"checkHoursChoices"`
+	BootMinutes            int   `json:"bootMinutes"`
+	BootMinutesChoices     []int `json:"bootMinutesChoices,omitempty"`
+	InstallDeferralImposed bool  `json:"installDeferralImposed"`
+	MaxAgeImposed          bool  `json:"maxAgeImposed"`
+	BootMinutesImposed     bool  `json:"bootMinutesImposed"`
 }
 
 // updateRules gives the rules of the computer, the same for every person.
 func (a *App) updateRules() UpdateRules {
 	c := a.computer()
 	rules := UpdateRules{UpdateRules: c.Updates(), DeferralChoices: policy.UpdateDeferralChoices, MaxAgeChoices: policy.UpdateMaxAgeChoices, CheckHoursChoices: policy.UpdateCheckHoursChoices}
+	rules.MaxAgeImposed = policy.Imposed(c.UpdateMaxAge, c.Imposed)
 	if a.onISO() {
+		rules.InstallDeferralImposed = policy.Imposed(c.UpdateInstallDeferral, c.Imposed)
 		rules.BootMinutes = c.BootMinutes()
 		rules.BootMinutesChoices = policy.UpdateBootMinutesChoices
 		rules.BootMinutesImposed = policy.Imposed(c.UpdateBootMinutes, c.Imposed)
@@ -52,10 +56,14 @@ func (p *API) SetComputerUpdateRule(rule string, value int) error {
 		if choices == nil || !slices.Contains(choices, value) {
 			return errUpdateRule
 		}
-		if rule == policy.RuleBootMinutes && (!a.onISO() || policy.Imposed(*setting, c.Imposed)) {
+		if (rule == policy.RuleBootMinutes || rule == policy.RuleInstallDeferral) && !a.onISO() {
 			return errUpdateRule
 		}
-		*setting = &policy.Setting[int]{Value: value, Imposed: rule != policy.RuleBootMinutes}
+		protected := rule == policy.RuleBootMinutes || rule == policy.RuleInstallDeferral || rule == policy.RuleMaxAge
+		if protected && policy.Imposed(*setting, c.Imposed) {
+			return errUpdateRule
+		}
+		*setting = &policy.Setting[int]{Value: value, Imposed: !protected}
 		return nil
 	}); err != nil {
 		return err

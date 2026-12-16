@@ -26,6 +26,7 @@ type Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
 	Limit         int64                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	Offset        int64                  `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -74,12 +75,21 @@ func (x *Request) GetLimit() int64 {
 	return 0
 }
 
+func (x *Request) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
 // Nonempty chunks followed by a single end marker. A closed connection
 // before that marker always aborts the operation.
 type Reply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
-	End           bool                   `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	End   bool                   `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
+	// Only on the first data chunk if a range was ignored.
+	Restart       bool `protobuf:"varint,3,opt,name=restart,proto3" json:"restart,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -128,17 +138,26 @@ func (x *Reply) GetEnd() bool {
 	return false
 }
 
+func (x *Reply) GetRestart() bool {
+	if x != nil {
+		return x.Restart
+	}
+	return false
+}
+
 var File_osixia_atoll_systemfetch_v1_systemfetch_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_systemfetch_v1_systemfetch_proto_rawDesc = "" +
 	"\n" +
-	"-osixia/atoll/systemfetch/v1/systemfetch.proto\x12\x1bosixia.atoll.systemfetch.v1\"1\n" +
+	"-osixia/atoll/systemfetch/v1/systemfetch.proto\x12\x1bosixia.atoll.systemfetch.v1\"I\n" +
 	"\aRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x03R\x05limit\"-\n" +
+	"\x05limit\x18\x02 \x01(\x03R\x05limit\x12\x16\n" +
+	"\x06offset\x18\x03 \x01(\x03R\x06offset\"G\n" +
 	"\x05Reply\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\bR\x03endBTZRgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/systemfetch/v1;systemfetchv1b\x06proto3"
+	"\x03end\x18\x02 \x01(\bR\x03end\x12\x18\n" +
+	"\arestart\x18\x03 \x01(\bR\arestartBTZRgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/systemfetch/v1;systemfetchv1b\x06proto3"
 
 var (
 	file_osixia_atoll_systemfetch_v1_systemfetch_proto_rawDescOnce sync.Once
