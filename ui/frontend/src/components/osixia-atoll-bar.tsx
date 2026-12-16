@@ -289,21 +289,25 @@ function Capsule({indicators, state}: {indicators: BarIndicators; state: BarStat
   const power = powerGlyph(state.power, state.batteryPercentage);
   const shield = indicators.private && indicators.private !== 'off' ? indicators.private : undefined;
   // The microphone and the sound of the computer, as the environment may use
-  // them: crossed out while cut, the sound by its volume.
-  const mic = indicators.noMicrophone ? undefined : !state.microphone.available ? {Icon: MicOff, words: 'micro indisponible', dim: true}
-    : {Icon: state.microphone.muted ? MicOff : Mic, words: state.microphone.muted ? 'micro coupé' : `micro ${state.microphone.volume} %`, dim: false, used: indicators.microphoneUsed};
-  const sound = indicators.noSpeakers ? undefined : !state.audio.available ? {Icon: VolumeX, words: 'son indisponible', dim: true}
-    : {Icon: volumeIcon(state.audio.volume, state.audio.muted), words: state.audio.muted ? 'son coupé' : `son ${state.audio.volume} %`, dim: false, used: indicators.speakersUsed};
+  // them: crossed out while cut, the sound by its volume. One that an islet
+  // uses shows on every bar, with its dot, even where it is turned off.
+  const micUsers = indicators.microphoneUsedBy, soundUsers = indicators.speakersUsedBy, cameraUsers = indicators.cameraUsedBy;
+  const mic = indicators.noMicrophone && !micUsers?.length ? undefined : !state.microphone.available ? {Icon: MicOff, words: 'micro indisponible', dim: true}
+    : {Icon: state.microphone.muted ? MicOff : Mic, words: state.microphone.muted ? 'micro coupé' : `micro ${state.microphone.volume} %`, dim: false, users: micUsers};
+  const sound = indicators.noSpeakers && !soundUsers?.length ? undefined : !state.audio.available ? {Icon: VolumeX, words: 'son indisponible', dim: true}
+    : {Icon: volumeIcon(state.audio.volume, state.audio.muted), words: state.audio.muted ? 'son coupé' : `son ${state.audio.volume} %`, dim: false, users: soundUsers};
   // The camera, while the environment may use it, dimmed when it is plugged
-  // elsewhere; one waiting for a choice is a label of the bar.
+  // elsewhere; one waiting for a choice is a label of the bar. One that an
+  // islet uses shows on every bar.
   const level = indicators.camera;
-  const camera = !level || level === 'none' || level === 'pending' ? undefined
-    : {Icon: level === 'ready' ? Camera : CameraOff, words: level === 'ready' ? 'caméra accessible ici' : level === 'unknown' ? 'caméra, état inconnu' : 'caméra non accessible ici', dim: level !== 'ready', used: indicators.cameraUsed};
+  const camera = !level || level === 'none' || level === 'pending'
+    ? cameraUsers?.length ? {Icon: Camera, words: 'caméra', dim: false, users: cameraUsers} : undefined
+    : {Icon: level === 'ready' ? Camera : CameraOff, words: level === 'ready' ? 'caméra accessible ici' : level === 'unknown' ? 'caméra, état inconnu' : 'caméra non accessible ici', dim: level !== 'ready' && !cameraUsers?.length, users: cameraUsers};
   // What the environment may not use of the computer leaves its bar, as the
   // sound and the microphone: its network, its Bluetooth.
   const showLink = !indicators.noNetwork;
   const showBluetooth = state.bluetooth && !indicators.noBluetooth;
-  const label = ['Centre de contrôle', state.airplane && 'mode avion', shield && privateTitles[shield], showLink && `Réseau · ${link.words}`, showBluetooth && 'Bluetooth activé', camera && (camera.used ? `${camera.words}, utilisée` : camera.words), mic && (mic.used ? `${mic.words}, utilisé` : mic.words), sound && (sound.used ? `${sound.words}, utilisé` : sound.words), power.words].filter(Boolean).join(' · ');
+  const label = ['Centre de contrôle', state.airplane && 'mode avion', shield && privateTitles[shield], showLink && `Réseau · ${link.words}`, showBluetooth && 'Bluetooth activé', camera && usedBy(camera.words, camera.users, 'utilisée'), mic && usedBy(mic.words, mic.users, 'utilisé'), sound && usedBy(sound.words, sound.users, 'utilisé'), power.words].filter(Boolean).join(' · ');
   const divider = <Separator orientation="vertical" className="bg-foreground/25 data-[orientation=vertical]:h-3"/>;
   const media = !!(camera || mic || sound);
   // A line only between two groups that show something: an islet without
@@ -323,16 +327,24 @@ function Capsule({indicators, state}: {indicators: BarIndicators; state: BarStat
         on the bars of the islets that may receive Bluetooth devices. */}
     {showBluetooth && <Bluetooth className="size-4"/>}
     {network && media && divider}
-    {camera && <InUse used={camera.used}><camera.Icon className={cn('size-4', camera.dim && 'opacity-50')}/></InUse>}
-    {mic && <InUse used={mic.used}><mic.Icon className={cn('size-4', mic.dim && 'opacity-50')}/></InUse>}
-    {sound && <InUse used={sound.used}><sound.Icon className={cn('size-4', sound.dim && 'opacity-50')}/></InUse>}
+    {camera && <InUse used={!!camera.users?.length}><camera.Icon className={cn('size-4', camera.dim && 'opacity-50')}/></InUse>}
+    {mic && <InUse used={!!mic.users?.length}><mic.Icon className={cn('size-4', mic.dim && 'opacity-50')}/></InUse>}
+    {sound && <InUse used={!!sound.users?.length}><sound.Icon className={cn('size-4', sound.dim && 'opacity-50')}/></InUse>}
     {(network || media) && divider}
     {power.icon}
     <Power className="size-4"/>
   </Indicator>;
 }
 
-// The dot of a camera, a microphone or speakers that the environment uses now
+// The words of a camera, a microphone or speakers, with the islets that use
+// them now: « micro 40 %, utilisé par Debian et Windows ».
+function usedBy(words: string, users: string[] | undefined, used: string) {
+  if (!users?.length) return words;
+  const names = users.length === 1 ? users[0] : `${users.slice(0, -1).join(', ')} et ${users[users.length - 1]}`;
+  return `${words}, ${used} par ${names}`;
+}
+
+// The dot of a camera, a microphone or speakers that an islet uses now
 // (ARCHITECTURE.md 10.7), as phones show it: the violet of Atoll whatever the
 // accent of the organization, the computer saying it, not the brand.
 function InUse({used, children}: {used?: boolean; children: ReactNode}) {

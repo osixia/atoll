@@ -988,10 +988,10 @@ export interface BarEnvironment { id: string; name: string; color: string; icon:
 export interface BarLink { kind: 'ethernet' | 'wifi' | 'none'; bars: number; name: string; portal: boolean }
 // noSpeakers, noMicrophone: turned off for the environment in its page, hidden;
 // noNetwork, noBluetooth: what the environment may not use of the computer,
-// hidden as well. cameraUsed, speakersUsed, microphoneUsed: the environment
-// receives images, plays sound or takes the microphone now, as the computer
-// sees it pass; a dot marks them.
-export interface BarIndicators { network: NetworkLevel; usb: PeripheralLevel; bluetooth: PeripheralLevel; camera: CameraLevel; noSpeakers?: boolean; noMicrophone?: boolean; cameraUsed?: boolean; speakersUsed?: boolean; microphoneUsed?: boolean; noNetwork?: boolean; noBluetooth?: boolean; private?: 'off' | 'connecting' | 'on' | 'verified' | 'warning' | 'failed';
+// hidden as well. cameraUsedBy, speakersUsedBy, microphoneUsedBy: the names
+// of the islets, shown or not, that receive images, play sound or take the
+// microphone now, as the computer sees it pass; a dot marks them on every bar.
+export interface BarIndicators { network: NetworkLevel; usb: PeripheralLevel; bluetooth: PeripheralLevel; camera: CameraLevel; noSpeakers?: boolean; noMicrophone?: boolean; cameraUsedBy?: string[]; speakersUsedBy?: string[]; microphoneUsedBy?: string[]; noNetwork?: boolean; noBluetooth?: boolean; private?: 'off' | 'connecting' | 'on' | 'verified' | 'warning' | 'failed';
   // The sends of files the environment takes part in, the one it offered or
   // those it receives, each its icon: waiting for a destination, running, or
   // ended until its outcome is closed.

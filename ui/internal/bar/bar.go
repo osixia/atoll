@@ -47,12 +47,13 @@ type Indicators struct {
 	// off for the environment in its page; the bar hides them.
 	NoSpeakers   bool `json:"noSpeakers,omitempty"`
 	NoMicrophone bool `json:"noMicrophone,omitempty"`
-	// SpeakersUsed and MicrophoneUsed: the environment plays sound, or takes
-	// the microphone, now, as its relays see it; its bar marks them.
-	// CameraUsed: a camera given to it sends it images now.
-	CameraUsed     bool `json:"cameraUsed,omitempty"`
-	SpeakersUsed   bool `json:"speakersUsed,omitempty"`
-	MicrophoneUsed bool `json:"microphoneUsed,omitempty"`
+	// SpeakersUsedBy and MicrophoneUsedBy: the names of the islets that play
+	// sound, or take the microphone, now, as their relays see it;
+	// CameraUsedBy, those a camera sends images to now. Every bar marks them,
+	// whichever islet it shows (ARCHITECTURE.md 10.7).
+	CameraUsedBy     []string `json:"cameraUsedBy,omitempty"`
+	SpeakersUsedBy   []string `json:"speakersUsedBy,omitempty"`
+	MicrophoneUsedBy []string `json:"microphoneUsedBy,omitempty"`
 	// NoNetwork: the environment has no network, by its switch or kept from
 	// the way the computer is connected; its bar shows no link. NoBluetooth:
 	// it may receive no Bluetooth device; its bar shows no Bluetooth. What

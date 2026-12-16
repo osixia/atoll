@@ -2414,18 +2414,36 @@ func (a *App) indicators(e environments.Environment, s settings.Snapshot) bar.In
 		}
 		sound := a.environmentAudio(e.ID)
 		i.NoSpeakers, i.NoMicrophone = !sound.Output, !sound.Input
-		if a.Sound != nil {
-			i.SpeakersUsed, i.MicrophoneUsed = a.Sound.Used(e.ID)
-		}
-		// A camera of the environment that sends it images, as the agent counts
-		// them (ARCHITECTURE.md 10.7).
-		i.CameraUsed = i.Camera == settings.CameraReady && slices.ContainsFunc(s.Devices, func(d settings.Device) bool {
-			return d.Kind == settings.KindCamera && d.Attached == e.ID && d.Streaming
-		})
 		i.NoNetwork = network == settings.NetworkNone
 		i.NoBluetooth = !a.buses(e.ID, settings.BusBluetooth)
 	}
+	i.CameraUsedBy, i.MicrophoneUsedBy, i.SpeakersUsedBy = a.mediaUsers(s)
 	return i
+}
+
+// mediaUsers are the names of the islets that receive images of a camera,
+// take the microphone or play sound now, any of them, shown or not: every bar
+// marks them (ARCHITECTURE.md 10.7). The camera as the agent counts its bytes,
+// the sound as the relays of the interface see it.
+func (a *App) mediaUsers(s settings.Snapshot) (camera, microphone, speakers []string) {
+	for _, e := range environments.List() {
+		if slices.ContainsFunc(s.Devices, func(d settings.Device) bool {
+			return d.Kind == settings.KindCamera && d.Attached == e.ID && d.Streaming
+		}) {
+			camera = append(camera, e.Name)
+		}
+		if a.Sound == nil {
+			continue
+		}
+		out, in := a.Sound.Used(e.ID)
+		if in {
+			microphone = append(microphone, e.Name)
+		}
+		if out {
+			speakers = append(speakers, e.Name)
+		}
+	}
+	return camera, microphone, speakers
 }
 
 // viewOutput is the screen of the views of the interface: that of the bar
