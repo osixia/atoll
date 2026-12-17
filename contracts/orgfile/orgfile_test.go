@@ -1,8 +1,10 @@
 package orgfile
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"math/big"
 	"testing"
@@ -42,13 +44,14 @@ func mdm(t *testing.T) *enrollmentv1.Mdm {
 
 func TestWithoutMDM(t *testing.T) {
 	public, private := key(t)
-	org := &enrollmentv1.Organization{SigningKey: public, ComputerConfiguration: []byte(`{"imposed":true}`)}
+	print := sha256.Sum256([]byte("manifest"))
+	org := &enrollmentv1.Organization{SigningKey: public, ExportManifest: print[:]}
 	raw, err := Sign(org, private, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f, err := Read(raw, now)
-	if err != nil || f.Mdm != nil || string(f.ComputerConfiguration) != `{"imposed":true}` || f.FormerSigningKey != nil {
+	if err != nil || f.Mdm != nil || !bytes.Equal(f.ExportManifest, print[:]) || f.FormerSigningKey != nil {
 		t.Fatal(f, err)
 	}
 	for i := range raw {
@@ -62,9 +65,14 @@ func TestWithoutMDM(t *testing.T) {
 	if _, err := Sign(org, otherPrivate, nil, now); err == nil {
 		t.Fatal("signed by a key the file does not carry")
 	}
-	org.ComputerConfiguration = []byte(`{"unknown":1}`)
+	org.ExportManifest = print[:31]
 	if _, err := Sign(org, private, nil, now); err == nil {
-		t.Fatal("invalid configuration accepted")
+		t.Fatal("print of the export of another length accepted")
+	}
+	// The export is an administrator's, without an MDM only.
+	org.ExportManifest, org.Mdm = print[:], mdm(t)
+	if _, err := Sign(org, private, nil, now); err == nil {
+		t.Fatal("export with an MDM accepted")
 	}
 }
 
@@ -102,7 +110,7 @@ func TestContinues(t *testing.T) {
 		return f
 	}
 	sealed := read(&enrollmentv1.Organization{SigningKey: oldPublic}, oldPrivate, nil)
-	same := read(&enrollmentv1.Organization{SigningKey: oldPublic, ComputerConfiguration: []byte(`{}`)}, oldPrivate, nil)
+	same := read(&enrollmentv1.Organization{SigningKey: oldPublic, ExportManifest: make([]byte, 32)}, oldPrivate, nil)
 	rotated := read(&enrollmentv1.Organization{SigningKey: newPublic}, newPrivate, oldPrivate)
 	stranger := read(&enrollmentv1.Organization{SigningKey: newPublic}, newPrivate, nil)
 	if !same.Continues(sealed) || !rotated.Continues(sealed) || stranger.Continues(sealed) {

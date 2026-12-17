@@ -222,7 +222,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		// disk until the plan has a schema.
 		w.update(func(s *installv1.State) {
 			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil
-			s.Organization = organizationShown(org)
+			s.Organization = organizationShown(org, sealedDir)
 		})
 		if target, err = chooseDisk("/sys/block", isoDisk); err != nil {
 			return stopped(installv1.StopKind_STOP_KIND_DISK, "Pas de disque où installer", diskWords(err), err)

@@ -24,15 +24,20 @@ message Organization {
   bytes signing_key = 1;
   // Without an MDM, no enrollment.
   Mdm mdm = 2;
-  // The configuration of the organization and that of the computer, as
-  // documents of contracts/policy (JSON), applied at the first start
-  // without an MDM.
-  bytes organization_configuration = 3;
-  bytes computer_configuration = 4;
+  // 3, 4: the configurations of the organization and of the computer,
+  // replaced by the export the file designates (export_manifest).
+  reserved 3, 4;
+  reserved "organization_configuration", "computer_configuration";
   // 5: the installation plan, its schema to define.
   reserved 5;
   // When it was signed: a file never takes the place of an older one's.
   int64 signed_unix = 6;
+  // Without an MDM, the SHA-256 of the manifest (osixia-atoll.policy) of
+  // the export folder it designates, made by an administrator for an
+  // organization file (ARCHITECTURE.md 8.6), without protection: kept
+  // with the file, applied at the first start as an import by the
+  // administrator. Another folder is refused.
+  bytes export_manifest = 7;
 }
 
 message Mdm {

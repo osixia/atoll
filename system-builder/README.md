@@ -240,7 +240,12 @@ depuis celle d’Osixia, qui le scelle (`xorriso`, `erofs-utils`, `mtools`,
 ```sh
 O=$PWD/bin/osixia-atoll-org
 $O keygen orga.key                     # orga.key, secrète, et orga.pub
-$O file -key orga.key -computer ordinateur.json -out osixia-atoll.atollorg
+$O file -key orga.key -export EXPORT -out osixia-atoll.atollorg
 $O iso -in osixia-atoll-2026.12.0.iso -file osixia-atoll.atollorg \
-  [-catalogs DOSSIER] [-export DOSSIER] -out orga.iso
+  [-catalogs DOSSIER] -export EXPORT -out orga.iso
 ```
+
+`EXPORT` est le dossier d’un export sans protection fait en Administration
+(organisation et ordinateur) : le fichier le désigne par l’empreinte de son
+manifeste, et l’ISO le scelle avec lui. Un fichier fait avec
+`-organization` ou `-computer` n’est plus accepté : le refaire ainsi.

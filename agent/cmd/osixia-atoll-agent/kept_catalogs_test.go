@@ -131,7 +131,7 @@ func TestKeptCatalogsServed(t *testing.T) {
 	signKept(t, filepath.Join(org, installmedia.OrganizationCatalogsDir), "atelier", "Atelier", key)
 	call := withOrganizationFile(func(context.Context, *agentv1.Request) *agentv1.Response {
 		return &agentv1.Response{Error: "keys"}
-	}, nil, func() storageFiles { return nil }, org, nil, func() bool { return false }, servedCatalogs{})
+	}, nil, func() storageFiles { return nil }, org, nil, nil, func() bool { return false }, servedCatalogs{})
 	// No policy here: no organisation catalogue, the preinstalled ones only.
 	if got := call(context.Background(), keptRead("0/"+catalog.File, 0, 64)); got.Error == "" || got.Error == "keys" {
 		t.Fatalf("%+v", got)

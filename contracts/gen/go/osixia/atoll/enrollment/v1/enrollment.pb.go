@@ -103,15 +103,16 @@ type Organization struct {
 	SigningKey []byte `protobuf:"bytes,1,opt,name=signing_key,json=signingKey,proto3" json:"signing_key,omitempty"`
 	// Without an MDM, no enrollment.
 	Mdm *Mdm `protobuf:"bytes,2,opt,name=mdm,proto3" json:"mdm,omitempty"`
-	// The configuration of the organization and that of the computer, as
-	// documents of contracts/policy (JSON), applied at the first start
-	// without an MDM.
-	OrganizationConfiguration []byte `protobuf:"bytes,3,opt,name=organization_configuration,json=organizationConfiguration,proto3" json:"organization_configuration,omitempty"`
-	ComputerConfiguration     []byte `protobuf:"bytes,4,opt,name=computer_configuration,json=computerConfiguration,proto3" json:"computer_configuration,omitempty"`
 	// When it was signed: a file never takes the place of an older one's.
-	SignedUnix    int64 `protobuf:"varint,6,opt,name=signed_unix,json=signedUnix,proto3" json:"signed_unix,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SignedUnix int64 `protobuf:"varint,6,opt,name=signed_unix,json=signedUnix,proto3" json:"signed_unix,omitempty"`
+	// Without an MDM, the SHA-256 of the manifest (osixia-atoll.policy) of
+	// the export folder it designates, made by an administrator for an
+	// organization file (ARCHITECTURE.md 8.6), without protection: kept
+	// with the file, applied at the first start as an import by the
+	// administrator. Another folder is refused.
+	ExportManifest []byte `protobuf:"bytes,7,opt,name=export_manifest,json=exportManifest,proto3" json:"export_manifest,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Organization) Reset() {
@@ -158,25 +159,18 @@ func (x *Organization) GetMdm() *Mdm {
 	return nil
 }
 
-func (x *Organization) GetOrganizationConfiguration() []byte {
-	if x != nil {
-		return x.OrganizationConfiguration
-	}
-	return nil
-}
-
-func (x *Organization) GetComputerConfiguration() []byte {
-	if x != nil {
-		return x.ComputerConfiguration
-	}
-	return nil
-}
-
 func (x *Organization) GetSignedUnix() int64 {
 	if x != nil {
 		return x.SignedUnix
 	}
 	return 0
+}
+
+func (x *Organization) GetExportManifest() []byte {
+	if x != nil {
+		return x.ExportManifest
+	}
+	return nil
 }
 
 type Mdm struct {
@@ -556,15 +550,14 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\x12,\n" +
 	"\x12former_signing_key\x18\x03 \x01(\fR\x10formerSigningKey\x12)\n" +
-	"\x10former_signature\x18\x04 \x01(\fR\x0fformerSignature\"\xff\x01\n" +
+	"\x10former_signature\x18\x04 \x01(\fR\x0fformerSignature\"\xf2\x01\n" +
 	"\fOrganization\x12\x1f\n" +
 	"\vsigning_key\x18\x01 \x01(\fR\n" +
 	"signingKey\x121\n" +
-	"\x03mdm\x18\x02 \x01(\v2\x1f.osixia.atoll.enrollment.v1.MdmR\x03mdm\x12=\n" +
-	"\x1aorganization_configuration\x18\x03 \x01(\fR\x19organizationConfiguration\x125\n" +
-	"\x16computer_configuration\x18\x04 \x01(\fR\x15computerConfiguration\x12\x1f\n" +
+	"\x03mdm\x18\x02 \x01(\v2\x1f.osixia.atoll.enrollment.v1.MdmR\x03mdm\x12\x1f\n" +
 	"\vsigned_unix\x18\x06 \x01(\x03R\n" +
-	"signedUnixJ\x04\b\x05\x10\x06\"p\n" +
+	"signedUnix\x12'\n" +
+	"\x0fexport_manifest\x18\a \x01(\fR\x0eexportManifestJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x1aorganization_configurationR\x16computer_configuration\"p\n" +
 	"\x03Mdm\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12%\n" +
 	"\x0eencryption_key\x18\x02 \x01(\fR\rencryptionKey\x12*\n" +

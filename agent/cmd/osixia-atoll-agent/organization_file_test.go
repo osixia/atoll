@@ -2,28 +2,79 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/orgfile"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
-func keptFile(t *testing.T, dir string, org *enrollmentv1.Organization, key ed25519.PrivateKey) {
+// The organization file names the manifest of an export as the agent
+// writes it.
+func TestOrganizationFileExportNames(t *testing.T) {
+	if orgfile.ExportManifest != policybundle.FileName || orgfile.MaxExportManifest != policybundle.MaxFile {
+		t.Fatal(orgfile.ExportManifest, orgfile.MaxExportManifest)
+	}
+}
+
+// writeKeptExport writes in dir the export folder of the organization name, its
+// computer forbidding the export, with people, protected by password if
+// any; the print of its manifest.
+func writeKeptExport(t *testing.T, dir, name string, people int, password string) []byte {
+	t.Helper()
+	a := policybundle.Archive{Purpose: "restore", Organization: &policy.Organization{Name: name},
+		Computer: &policy.Computer{Export: &policy.Setting[bool]{Value: false, Imposed: true}, PublicName: &policy.Setting[string]{Value: "Poste 1"}}}
+	for i := range people {
+		a.People = append(a.People, policybundle.Person{Key: "p" + string(rune('a'+i)), Name: "Lucie"})
+	}
+	manifest, _, err := policybundle.SealArchive(a, password, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := filepath.Join(dir, installmedia.OrganizationExportDir)
+	if err := os.RemoveAll(export); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(export, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(export, policybundle.FileName), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	print := sha256.Sum256(manifest)
+	return print[:]
+}
+
+func keptFile(t *testing.T, dir string, org *enrollmentv1.Organization, key ed25519.PrivateKey, at time.Time) {
 	t.Helper()
 	org.SigningKey = key.Public().(ed25519.PublicKey)
-	raw, err := orgfile.Sign(org, key, nil, time.Now())
+	raw, err := orgfile.Sign(org, key, nil, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, orgfile.Name), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func keptTransfer(t *testing.T, agent string) *policyTransfer {
+	t.Helper()
+	policies, err := policystore.Open(filepath.Join(agent, "policy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &policyTransfer{store: policies, now: time.Now}
 }
 
 func TestApplyKeptOrganization(t *testing.T) {
@@ -33,56 +84,89 @@ func TestApplyKeptOrganization(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	policies, err := policystore.Open(filepath.Join(agent, "policy"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
+	transfer := keptTransfer(t, agent)
+	policies := transfer.store
+	ctx, now := context.Background(), time.Now()
+	apply := func() (bool, error) { return applyKeptOrganization(ctx, dir, transfer, true, now) }
 
 	// No file: nothing.
-	if applied, err := applyKeptOrganization(dir, policies, true, now); applied || err != nil {
+	if applied, err := apply(); applied || err != nil {
 		t.Fatal(applied, err)
 	}
-	keptFile(t, dir, &enrollmentv1.Organization{
-		OrganizationConfiguration: []byte(`{"name":"Orga"}`),
-		ComputerConfiguration:     []byte(`{"export":{"value":false,"imposed":true}}`),
-	}, key)
+	print := writeKeptExport(t, dir, "Orga", 2, "")
+	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: print}, key, now.Add(-time.Hour))
 
 	// A computer someone came to: nothing.
-	if applied, err := applyKeptOrganization(dir, policies, false, now); applied || err != nil || policies.Organization().Name != "" {
+	if applied, err := applyKeptOrganization(ctx, dir, transfer, false, now); applied || err != nil || policies.Organization().Name != "" {
 		t.Fatal(applied, err)
 	}
-	if applied, err := applyKeptOrganization(dir, policies, true, now); !applied || err != nil {
+	// Interrupted after the organization was set: done again, whole.
+	if _, err := policies.ImportOrganization(policy.Organization{Name: "Orga"}); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := apply(); !applied || err != nil {
 		t.Fatal(applied, err)
 	}
-	if policies.Organization().Name != "Orga" || policies.Computer().Export == nil || policies.Computer().Export.Value {
-		t.Fatal(policies.Organization(), policies.Computer())
+	c := policies.Computer()
+	if policies.Organization().Name != "Orga" || c.Export == nil || c.Export.Value || !c.Export.Imposed {
+		t.Fatal(policies.Organization(), c)
+	}
+	// Neither the name of the computer: a file serves many.
+	if c.PublicName != nil {
+		t.Fatal("name of the computer taken from the export", c.PublicName)
 	}
 	// Once per file: not again over what came after.
-	if applied, err := applyKeptOrganization(dir, policies, true, now); applied || err != nil {
+	if applied, err := apply(); applied || err != nil {
 		t.Fatal(applied, err)
 	}
-	// A file that replaces it sets its own; without configuration, the
-	// defaults.
-	time.Sleep(1100 * time.Millisecond)
-	keptFile(t, dir, &enrollmentv1.Organization{}, key)
-	if applied, err := applyKeptOrganization(dir, policies, true, now); !applied || err != nil {
+	// A file that replaces it with another organization: its own, the
+	// former taken back first.
+	print = writeKeptExport(t, dir, "Orga 2", 0, "")
+	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: print}, key, now.Add(-30*time.Minute))
+	if applied, err := apply(); !applied || err != nil || policies.Organization().Name != "Orga 2" {
+		t.Fatal(applied, err, policies.Organization())
+	}
+	// Without an export, the defaults.
+	keptFile(t, dir, &enrollmentv1.Organization{}, key, now.Add(-20*time.Minute))
+	if applied, err := apply(); !applied || err != nil {
 		t.Fatal(applied, err)
 	}
 	if policies.Organization().Name != "" || policies.Computer().Export != nil {
 		t.Fatal(policies.Organization(), policies.Computer())
 	}
+	// Another folder than the one the file designates, a protected one, or
+	// none: refused, nothing changed.
+	designated := writeKeptExport(t, dir, "Orga 3", 0, "")
+	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: designated}, key, now.Add(-10*time.Minute))
+	writeKeptExport(t, dir, "Autre", 0, "")
+	if _, err := apply(); !errors.Is(err, errOtherExport) || policies.Organization().Name != "" {
+		t.Fatal(err, policies.Organization())
+	}
+	protected := writeKeptExport(t, dir, "Orga 3", 0, "mot de passe long")
+	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: protected}, key, now.Add(-9*time.Minute))
+	if _, err := apply(); err == nil || policies.Organization().Name != "" {
+		t.Fatal(err, policies.Organization())
+	}
+	if err := os.RemoveAll(filepath.Join(dir, installmedia.OrganizationExportDir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := apply(); !errors.Is(err, errOtherExport) {
+		t.Fatal(err)
+	}
+	if len(transfer.previews) != 0 {
+		t.Fatal("readings left", transfer.previews)
+	}
 	// Readable by others, or altered: refused, nothing changed.
 	if err := os.Chmod(filepath.Join(dir, orgfile.Name), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyKeptOrganization(dir, policies, true, now); err == nil {
+	if _, err := apply(); err == nil {
 		t.Fatal("file readable by others read")
 	}
 	if err := os.WriteFile(filepath.Join(dir, orgfile.Name), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyKeptOrganization(dir, policies, true, now); err == nil {
+	if _, err := apply(); err == nil {
 		t.Fatal("altered file read")
 	}
 }
@@ -92,12 +176,15 @@ func TestUseOrganizationFile(t *testing.T) {
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
 	agent := t.TempDir()
 	dir := keptOrganizationDir(agent)
-	policies, err := policystore.Open(filepath.Join(agent, "policy"))
-	if err != nil {
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sign := func(k ed25519.PrivateKey, name string, at time.Time) []byte {
-		org := &enrollmentv1.Organization{SigningKey: k.Public().(ed25519.PublicKey), OrganizationConfiguration: []byte(`{"name":"` + name + `"}`)}
+	transfer := keptTransfer(t, agent)
+	policies := transfer.store
+	ctx := context.Background()
+	print := writeKeptExport(t, dir, "A", 0, "")
+	sign := func(k ed25519.PrivateKey, export []byte, at time.Time) []byte {
+		org := &enrollmentv1.Organization{SigningKey: k.Public().(ed25519.PublicKey), ExportManifest: export}
 		raw, err := orgfile.Sign(org, k, nil, at)
 		if err != nil {
 			t.Fatal(err)
@@ -106,34 +193,40 @@ func TestUseOrganizationFile(t *testing.T) {
 	}
 	now := time.Now()
 	// Without a kept file: the first one brought is taken.
-	if err := useOrganizationFile(dir, sign(key, "A", now.Add(-time.Hour)), policies, true, now); err != nil || policies.Organization().Name != "A" {
+	if err := useOrganizationFile(ctx, dir, sign(key, print, now.Add(-time.Hour)), transfer, true, now); err != nil || policies.Organization().Name != "A" {
 		t.Fatal(err, policies.Organization())
 	}
-	// Then only one that continues it.
+	// Then only one that continues it, whose export is here.
+	path := filepath.Join(dir, orgfile.Name)
+	kept, _ := os.ReadFile(path)
+	elsewhere := sha256.Sum256([]byte("another export"))
 	for name, raw := range map[string][]byte{
-		"other key": sign(other, "B", now),
-		"older":     sign(key, "B", now.Add(-2*time.Hour)),
-		"altered":   []byte("x"),
+		"other key":      sign(other, nil, now),
+		"older":          sign(key, nil, now.Add(-2*time.Hour)),
+		"altered":        []byte("x"),
+		"another export": sign(key, elsewhere[:], now),
 	} {
-		if err := useOrganizationFile(dir, raw, policies, true, now); err == nil || policies.Organization().Name != "A" {
+		if err := useOrganizationFile(ctx, dir, raw, transfer, true, now); err == nil || policies.Organization().Name != "A" {
 			t.Fatalf("%s: %v %v", name, err, policies.Organization())
 		}
+		if b, _ := os.ReadFile(path); !bytes.Equal(b, kept) {
+			t.Fatalf("%s: the kept file changed", name)
+		}
 	}
-	if err := useOrganizationFile(dir, sign(key, "C", now), policies, false, now); err == nil {
+	if err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, false, now); err == nil {
 		t.Fatal("taken once someone came")
 	}
-	if err := useOrganizationFile(dir, sign(key, "C", now), policies, true, now); err != nil || policies.Organization().Name != "C" {
+	if err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, true, now); err != nil || policies.Organization().Name != "" {
 		t.Fatal(err, policies.Organization())
 	}
-	path := filepath.Join(dir, orgfile.Name)
 	damaged := []byte("damaged organization file")
 	if err := os.WriteFile(path, damaged, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := useOrganizationFile(dir, sign(key, "D", now), policies, true, now); err == nil {
+	if err := useOrganizationFile(ctx, dir, sign(key, print, now), transfer, true, now); err == nil {
 		t.Fatal("replaced a file whose signing key could not be verified")
 	}
-	if kept, err := os.ReadFile(path); err != nil || !bytes.Equal(kept, damaged) || policies.Organization().Name != "C" {
+	if kept, err := os.ReadFile(path); err != nil || !bytes.Equal(kept, damaged) || policies.Organization().Name != "" {
 		t.Fatalf("refusal changed the file or settings: %q, %v, %v", kept, err, policies.Organization())
 	}
 }

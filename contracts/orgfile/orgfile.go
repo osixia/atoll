@@ -15,7 +15,6 @@ import (
 	"time"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
-	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -24,8 +23,13 @@ const (
 	Extension = ".atollorg"
 	Name      = "osixia-atoll" + Extension
 	// Max bounds the file.
-	Max    = 32 << 10
-	domain = "osixia-atoll organization v1\x00"
+	Max = 32 << 10
+	// ExportManifest names the manifest of the export folder the file
+	// designates, as osixia-atoll-agent writes it (policybundle.FileName);
+	// MaxExportManifest bounds it (policybundle.MaxFile).
+	ExportManifest    = "osixia-atoll.policy"
+	MaxExportManifest = 2 << 20
+	domain            = "osixia-atoll organization v1\x00"
 )
 
 var (
@@ -47,7 +51,8 @@ type File struct {
 
 // Read checks raw: canonical encodings, the signature by the key it
 // carries, and the former one's if any; the MDM, if any, at now (its TLS
-// authority valid); the configurations, if any, by contracts/policy.
+// authority valid); the print of the export it designates, if any, without
+// an MDM. The export itself is checked against it where it is kept.
 func Read(raw []byte, now time.Time) (*File, error) {
 	if len(raw) > Max {
 		return nil, ErrInvalid
@@ -71,15 +76,10 @@ func Read(raw []byte, now time.Time) (*File, error) {
 			return nil, err
 		}
 	}
-	if len(org.OrganizationConfiguration) != 0 {
-		if _, err := policy.ParseOrganization(org.OrganizationConfiguration); err != nil {
-			return nil, ErrInvalid
-		}
-	}
-	if len(org.ComputerConfiguration) != 0 {
-		if _, err := policy.ParseComputer(org.ComputerConfiguration); err != nil {
-			return nil, ErrInvalid
-		}
+	// The export of an administrator, without an MDM only: with one, the
+	// configurations are its own.
+	if len(org.ExportManifest) != 0 && (len(org.ExportManifest) != sha256.Size || org.Mdm != nil) {
+		return nil, ErrInvalid
 	}
 	return f, nil
 }

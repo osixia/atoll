@@ -6,23 +6,28 @@
 //
 //	osixia-atoll-org keygen FICHIER
 //	osixia-atoll-org file -key FICHIER [-former-key FICHIER] [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-//	                      [-organization FICHIER] [-computer FICHIER] -out FICHIER
+//	                      [-export DOSSIER] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -58,8 +63,9 @@ func usage() {
   osixia-atoll-org keygen FICHIER   crée la clé de l’organisation et sa partie publique (.pub)
   osixia-atoll-org file -key FICHIER [-former-key FICHIER]
                         [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-                        [-organization FICHIER] [-computer FICHIER] -out FICHIER
-                                    écrit le fichier d’organisation signé
+                        [-export DOSSIER] -out FICHIER
+                                    écrit le fichier d’organisation signé ; sans MDM, il désigne
+                                    le dossier d’export, sans protection, qui l’accompagne
   osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
                                     fait l’ISO de l’organisation depuis celle d’Osixia, qui scelle
                                     son fichier, ses catalogues et son dossier d’export`)
@@ -117,8 +123,7 @@ func file(args []string) error {
 	origin := fs.String("mdm-origin", "", "origine HTTPS du MDM")
 	encryption := fs.String("mdm-encryption-key", "", "clé publique de chiffrement du MDM, en base64")
 	authority := fs.String("mdm-tls-authority", "", "autorité du certificat TLS du MDM, PEM ou DER")
-	organization := fs.String("organization", "", "configuration de l’organisation (JSON, contracts/policy)")
-	computer := fs.String("computer", "", "configuration de l’ordinateur (JSON, contracts/policy)")
+	export := fs.String("export", "", "dossier d’export sans protection, fait par un administrateur, sans MDM")
 	out := fs.String("out", "", "fichier d’organisation à écrire, "+orgfile.Name+" sur une clé")
 	fs.Parse(args)
 	if *keyFile == "" || *out == "" || fs.NArg() != 0 {
@@ -148,22 +153,19 @@ func file(args []string) error {
 	case *origin != "" || *encryption != "" || *authority != "":
 		return errors.New("Un MDM demande -mdm-origin, -mdm-encryption-key et -mdm-tls-authority.")
 	}
-	for _, c := range []struct {
-		path string
-		dst  *[]byte
-	}{{*organization, &org.OrganizationConfiguration}, {*computer, &org.ComputerConfiguration}} {
-		if c.path == "" {
-			continue
+	if *export != "" {
+		if org.Mdm != nil {
+			return errors.New("Avec un MDM, les configurations sont les siennes : pas de -export.")
 		}
-		b, err := os.ReadFile(c.path)
+		print, err := exportManifest(*export)
 		if err != nil {
 			return err
 		}
-		*c.dst = b
+		org.ExportManifest = print[:]
 	}
 	raw, err := orgfile.Sign(org, key, former, time.Now())
 	if err != nil {
-		return fmt.Errorf("%w : vérifiez le MDM (origine HTTPS seule, clé de chiffrement, autorité TLS valide) et les configurations", err)
+		return fmt.Errorf("%w : vérifiez le MDM (origine HTTPS seule, clé de chiffrement, autorité TLS valide)", err)
 	}
 	return os.WriteFile(*out, raw, 0o644)
 }
@@ -175,7 +177,7 @@ func iso(args []string) error {
 	in := fs.String("in", "", "ISO d’Osixia, vérifiée avant (empreinte et signature publiées)")
 	orgFile := fs.String("file", "", "fichier d’organisation (file)")
 	catalogs := fs.String("catalogs", "", "dossier au format d’une clé de catalogues")
-	export := fs.String("export", "", "dossier d’export (Administration, « Préparer un modèle »)")
+	export := fs.String("export", "", "dossier d’export que désigne le fichier")
 	out := fs.String("out", "", "ISO de l’organisation à écrire")
 	fs.Parse(args)
 	if *in == "" || *orgFile == "" || *out == "" || fs.NArg() != 0 {
@@ -185,11 +187,54 @@ func iso(args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := orgfile.Read(raw, time.Now()); err != nil {
+	f, err := orgfile.Read(raw, time.Now())
+	if err != nil {
 		return fmt.Errorf("%s : %w", *orgFile, err)
+	}
+	// The folder the file designates, no other: the first start refuses
+	// another.
+	switch {
+	case len(f.ExportManifest) == 0 && *export != "":
+		return errors.New("Ce fichier ne désigne pas de dossier d’export : refaites-le avec -export.")
+	case len(f.ExportManifest) != 0 && *export == "":
+		return errors.New("Ce fichier désigne un dossier d’export : donnez-le avec -export.")
+	case *export != "":
+		print, err := exportManifest(*export)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(print[:], f.ExportManifest) {
+			return fmt.Errorf("%s n’est pas le dossier d’export que désigne %s.", *export, *orgFile)
+		}
 	}
 	return system.SealOrganization(context.Background(), *in, *out,
 		system.Organization{File: raw, Catalogs: *catalogs, Export: *export}, os.Stderr)
+}
+
+// exportManifest gives the print of the manifest of the export folder dir,
+// which must be without protection: the file's signature covers it, and
+// the first start applies it without any question (ARCHITECTURE.md 8.6).
+func exportManifest(dir string) ([sha256.Size]byte, error) {
+	path := filepath.Join(dir, orgfile.ExportManifest)
+	f, err := os.Open(path)
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, orgfile.MaxExportManifest+1))
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	var head struct {
+		Protection string `json:"protection"`
+	}
+	if len(data) > orgfile.MaxExportManifest || json.Unmarshal(data, &head) != nil {
+		return [sha256.Size]byte{}, fmt.Errorf("%s n’est pas le manifeste d’un export d’Osixia Atoll.", path)
+	}
+	if head.Protection != "none" {
+		return [sha256.Size]byte{}, fmt.Errorf("%s est protégé : refaites l’export sans protection.", dir)
+	}
+	return sha256.Sum256(data), nil
 }
 
 func readKey(path string) (ed25519.PrivateKey, error) {

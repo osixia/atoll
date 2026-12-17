@@ -230,13 +230,15 @@ func main() {
 		}
 		freshPersonHomes(context.Background(), callVault, people)
 	}
-	// The organization file the installation kept, without an MDM: its
-	// configurations on a new computer (organization_file.go). One that
-	// does not apply is said, and the computer starts with what it had.
-	if applied, err := applyKeptOrganization(keptOrganizationDir(filepath.Dir(*state)), policies, people.New(), time.Now()); err != nil {
+	// The organization file the installation kept, without an MDM: the
+	// export it designates applied on a new computer, as an import by the
+	// administrator (organization_file.go). One that does not apply is
+	// said, and the computer starts with what it had.
+	keptOrganization := &policyTransfer{store: policies, people: people, iso: iso, now: time.Now}
+	if applied, err := applyKeptOrganization(context.Background(), keptOrganizationDir(filepath.Dir(*state)), keptOrganization, people.New(), time.Now()); err != nil {
 		log.Printf("organization file kept by the installation: %v", err)
 	} else if applied {
-		log.Print("organization file kept by the installation: configurations set")
+		log.Print("organization file kept by the installation: its export applied")
 	}
 	transferJournal := filepath.Join(filepath.Dir(*state), "import-commit.json")
 	if err := recoverTransferCommit(transferJournal, policies, people.Known); err != nil {
@@ -855,7 +857,7 @@ func main() {
 	// (catalogs.go), their tokens in her space, open.
 	givenCatalogTokens := newGivenTokens()
 	servedGiven := servedCatalogs{person: person, policy: policies.Effective, open: spaceOpen, tokens: givenCatalogTokens}
-	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
+	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, keptOrganization, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
 	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, func() bool { return policies.Computer().SystemKeyAllowed() })

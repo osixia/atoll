@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -13,9 +15,11 @@ import (
 	"unicode"
 
 	"github.com/osixia/atoll/agent/internal/input"
+	"github.com/osixia/atoll/agent/internal/policybundle"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
-	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/orgfile"
 )
 
 // offered are the disks the window offers, each told empty or not: by
@@ -256,11 +260,20 @@ func applyChoices(etc, data string, c *installv1.Choices) error {
 }
 
 // organizationShown is what the window shows of the organization: its
-// name and logo, from its configuration, checked by contracts/policy.
-func organizationShown(org *candidate) *installv1.Organization {
-	o, err := policy.ParseOrganization(org.OrganizationConfiguration)
-	if err != nil || o.Name == "" {
+// name and logo, from the export the file designates, sealed with it in
+// sealedDir, read only when its manifest has the print the file's
+// signature covers (orgfile), and strictly (policybundle).
+func organizationShown(org *candidate, sealedDir string) *installv1.Organization {
+	if len(org.ExportManifest) == 0 || sealedDir == "" {
 		return &installv1.Organization{}
 	}
-	return &installv1.Organization{Name: o.Name, Logo: o.Logo}
+	data, err := readBounded(filepath.Join(sealedDir, installmedia.OrganizationExportDir, orgfile.ExportManifest), orgfile.MaxExportManifest)
+	if print := sha256.Sum256(data); err != nil || !bytes.Equal(print[:], org.ExportManifest) {
+		return &installv1.Organization{}
+	}
+	b, err := policybundle.Open(data, "")
+	if err != nil || b.Archive.Organization == nil || b.Archive.Organization.Name == "" {
+		return &installv1.Organization{}
+	}
+	return &installv1.Organization{Name: b.Archive.Organization.Name, Logo: b.Archive.Organization.Logo}
 }
