@@ -285,7 +285,9 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 		download -= maxSystemUKI - credit
 	}
 	// Drop the extra links before the isolated importer checks link counts.
-	if resume != nil {
+	// A key keeps its cache until written: a failure on the key side must
+	// not restart the whole download.
+	if resume != nil && !target.forKey {
 		if err := os.RemoveAll(resume.root); err != nil {
 			return nil, err
 		}
@@ -295,6 +297,10 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 		// In particular, check the decompressed content of every filez
 		// against its OSTree checksum before writing anything to the key.
 		if err := exec.CommandContext(ctx, "ostree", "fsck", "--quiet", "--repo="+repo).Run(); err != nil {
+			// Never resume from content that failed verification.
+			if resume != nil {
+				os.RemoveAll(resume.root)
+			}
 			return nil, err
 		}
 		stage.keyObjects = objects

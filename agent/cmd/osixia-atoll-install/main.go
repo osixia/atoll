@@ -535,11 +535,9 @@ func deploy(ctx context.Context, m installmedia.Manifest, isoRepo, root string, 
 			return "", err
 		}
 	}
-	if err := runCmd(ctx, "ostree", "refs", "--repo="+repo, "--create="+m.Ref, m.Commit); err != nil {
-		return "", err
-	}
 	say("deploying")
-	if err := runCmd(ctx, "ostree", "admin", "deploy", "--sysroot="+root, "--os="+m.OS, "--retain", m.Ref); err != nil {
+	// By commit, as updates do: a ref would keep this tree once replaced.
+	if err := runCmd(ctx, "ostree", "admin", "deploy", "--sysroot="+root, "--os="+m.OS, "--retain", m.Commit); err != nil {
 		return "", err
 	}
 	deployment := fmt.Sprintf("deploy/%s/deploy/%s.0", m.OS, m.Commit)

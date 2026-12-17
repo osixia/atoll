@@ -284,7 +284,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		} else {
 			m, err = p.checkSource(op, src)
 		}
-		if !valid() {
+		if systemResultWithheld(prepare && err == nil, valid, func() bool { return isletfile.Revoked(p.trusted, revoked()) }) {
 			return fail("La vérification a été interrompue.")
 		}
 		switch {
@@ -319,6 +319,17 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		reply.SystemUpdateVersion = m.Version
 		return reply
 	}
+}
+
+// A successful preparation has already linked its deployment and copied
+// its boot image: record it even if the request ended meanwhile, as an
+// agent restart would. Only a revoked key, which restorePrepared and the
+// boot selection refuse too, withholds it.
+func systemResultWithheld(prepared bool, valid, revoked func() bool) bool {
+	if prepared {
+		return revoked()
+	}
+	return !valid()
 }
 
 func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSource, resume *systemResume, valid func() bool, closeTransport func(), expected string) (installmedia.Manifest, error) {

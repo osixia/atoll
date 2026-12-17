@@ -177,6 +177,30 @@ func TestSystemOperationCancellation(t *testing.T) {
 	end()
 }
 
+// A deployment already prepared is recorded even if the request ended.
+func TestSystemPreparedResultKept(t *testing.T) {
+	yes, no := func() bool { return true }, func() bool { return false }
+	for _, c := range []struct {
+		prepared, valid, revoked, withheld bool
+	}{
+		{true, false, false, false},
+		{true, true, true, true},
+		{false, false, false, true},
+		{false, true, true, false},
+	} {
+		valid, revoked := no, no
+		if c.valid {
+			valid = yes
+		}
+		if c.revoked {
+			revoked = yes
+		}
+		if got := systemResultWithheld(c.prepared, valid, revoked); got != c.withheld {
+			t.Fatal(c, got)
+		}
+	}
+}
+
 func TestSystemKeyRefusedBeforeNetwork(t *testing.T) {
 	snapshot := func(_ context.Context, r *agentv1.Request) *agentv1.Response {
 		if r.Action != agentv1.Action_ACTION_SNAPSHOT {

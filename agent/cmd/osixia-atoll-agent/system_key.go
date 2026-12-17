@@ -41,6 +41,9 @@ func (p systemUpdatePolicy) writeSystemKey(ctx context.Context, usb *usbvm.Manag
 	if err := stage.copySystemKey(w, valid); err != nil {
 		return empty, err
 	}
+	if resume != nil {
+		os.RemoveAll(resume.root)
+	}
 	return stage.manifest, nil
 }
 

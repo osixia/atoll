@@ -300,7 +300,30 @@ func (stage *systemStage) importCommit(ctx context.Context, root string, p syste
 	}
 	// undeploy prunes unreachable objects. Keep the candidate reachable,
 	// including objects shared only with the deployment being removed.
-	return runDeploymentCommand(ctx, "refs", "--repo="+repo, "--create=atoll-preparing", "--force", commit)
+	if err := runDeploymentCommand(ctx, "refs", "--repo="+repo, "--create=atoll-preparing", "--force", commit); err != nil {
+		return err
+	}
+	return dropOtherRefs(ctx, repo)
+}
+
+// Any other ref, such as the one an earlier installer created for its
+// commit, would keep a third tree on the disk after undeploy. The refs
+// OSTree keeps for the deployments themselves ("ostree/…") stay: they hold
+// the running system.
+func dropOtherRefs(ctx context.Context, repo string) error {
+	out, err := exec.CommandContext(ctx, "ostree", "refs", "--repo="+repo).Output()
+	if err != nil {
+		return fmt.Errorf("ostree refs: %w", err)
+	}
+	for _, ref := range strings.Fields(string(out)) {
+		if ref == "atoll-preparing" || strings.HasPrefix(ref, "ostree/") {
+			continue
+		}
+		if err := runDeploymentCommand(ctx, "refs", "--repo="+repo, "--delete", ref); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Returning the deployment path does not mark it ready. The filesystem

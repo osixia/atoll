@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,6 +71,39 @@ func TestSystemInbox(t *testing.T) {
 	}
 	if _, err := src(t.Context(), "alias", 4); err == nil {
 		t.Fatal("hard link accepted")
+	}
+}
+
+// The ref of an earlier installation must not keep its tree after undeploy.
+func TestSystemRefsDropped(t *testing.T) {
+	if _, err := exec.LookPath("ostree"); err != nil {
+		t.Skip("requires OSTree")
+	}
+	dir := t.TempDir()
+	repo, tree := filepath.Join(dir, "repo"), filepath.Join(dir, "tree")
+	if err := os.MkdirAll(tree, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "file"), []byte("content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("ostree", append(args, "--repo="+repo)...).Output()
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return string(out)
+	}
+	run("init", "--mode=bare-user")
+	commit := strings.TrimSpace(run("commit", "--branch=osixia-atoll/forky/x86_64", "--tree=dir="+tree))
+	run("refs", "--create=atoll-preparing", commit)
+	run("refs", "--create=atoll", commit)
+	if err := dropOtherRefs(t.Context(), repo); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(run("refs")); got != "atoll-preparing" {
+		t.Fatalf("refs left: %q", got)
 	}
 }
 

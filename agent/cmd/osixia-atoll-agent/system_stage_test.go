@@ -124,6 +124,8 @@ func TestSecondSystemDeployment(t *testing.T) {
 	}
 	run("pull-local", "--untrusted", "--repo="+repo, src, first)
 	run("admin", "deploy", "--sysroot="+sys, "--os="+osname, "--retain", first)
+	// As left by an installer that kept the ref of its commit.
+	run("refs", "--repo="+repo, "--create="+ref, first)
 	deployment := "deploy/" + osname + "/deploy/"
 	active := deployment + first + ".0"
 	if err := os.Symlink(active, path("system/ostree/root.a")); err != nil {
@@ -192,10 +194,18 @@ func TestSecondSystemDeployment(t *testing.T) {
 		if err != nil || !resumed {
 			t.Fatal("resume", err)
 		}
-		defer os.RemoveAll(full.dir)
-		if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("cache retained", err)
+		// A key that fails to be written keeps the download for a retry.
+		if err := os.RemoveAll(full.dir); err != nil {
+			t.Fatal(err)
 		}
+		get = func(_ context.Context, name string, _, _ int64) (io.ReadCloser, int64, error) {
+			t.Fatal("download restarted", name)
+			return nil, 0, nil
+		}
+		if full, err = stage(source); err != nil {
+			t.Fatal("retry from cache", err)
+		}
+		defer os.RemoveAll(full.dir)
 		if err := full.copySystemKey(&recordSystemKey{}, func() bool { return true }); err != nil {
 			t.Fatal(err)
 		}
@@ -448,6 +458,12 @@ func TestSecondSystemDeployment(t *testing.T) {
 	}
 	if list, err := systemDeployments(ctx, sys); err != nil || len(list) != 1 || list[0].Checksum != second {
 		t.Fatal("lost running deployment", list, err)
+	}
+	if refs := run("refs", "--repo="+repo); refs != "atoll-preparing" {
+		t.Fatal("unexpected refs", refs)
+	}
+	if err := exec.Command("ostree", "show", "--repo="+repo, first).Run(); err == nil {
+		t.Fatal("released installation commit kept")
 	}
 	if _, err := thirdStage.deploy(ctx, sys, "b", p, confirmed("b", thirdStage), check); err != nil {
 		t.Fatal(err)
