@@ -15,7 +15,6 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/portable"
 	"github.com/osixia/atoll/ui/internal/portableimport"
-	"golang.org/x/sys/unix"
 )
 
 // RestorePortable builds new local VM identities from the destination
@@ -73,17 +72,14 @@ func (s *Store) RestorePortable(ctx context.Context, p *portableimport.Package, 
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		var disk *portable.File
-		prefix := "islets/" + sourceID + "/"
-		for _, file := range p.Metadata.Files {
-			if file.Path == prefix+diskFile {
-				copy := file
-				disk = &copy
-				break
+		// osixia-atoll-agent gives it the disk and firmware of the import,
+		// read and checked on the side of the vault: the interface does not
+		// touch them (ARCHITECTURE.md 8.6).
+		if slices.ContainsFunc(p.Metadata.Files, func(file portable.File) bool { return file.Path == "islets/"+sourceID+"/"+diskFile }) {
+			if s.Restore == nil {
+				return nil, ErrRefused
 			}
-		}
-		if disk != nil {
-			if err := s.restorePortableDisk(ctx, p, key, made, *disk); err != nil {
+			if err := s.Restore(ctx, made.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -148,129 +144,4 @@ func portableIsletName(p *portableimport.Package, id string) (string, error) {
 		return "", nil
 	}
 	return "", nil
-}
-
-func (s *Store) restorePortableDisk(ctx context.Context, p *portableimport.Package, key string, made Record, disk portable.File) (err error) {
-	defer func() {
-		if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
-			err = errors.New("Il manque de la place pour préparer le disque. Libérez de la place, puis reprenez l’import.")
-		}
-	}()
-	layers := p.Metadata.SourceLayers[key]
-	files := make([]portable.File, len(layers))
-	needed := disk.StoredSize()
-	for i, layer := range layers {
-		name := "islets/images/" + layer + "/" + referenceFile
-		index := slices.IndexFunc(p.Metadata.Files, func(file portable.File) bool { return file.Path == name })
-		if index < 0 {
-			return ErrRefused
-		}
-		files[i] = p.Metadata.Files[index]
-		needed += files[i].StoredSize()
-	}
-	if err := checkPortableWorkspace(s.Dir, needed); err != nil {
-		return err
-	}
-	work, err := os.MkdirTemp(s.Dir, ".portable-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(work)
-	parent := s.Paths(made.ID).Reference
-	parents := []string{parent}
-	if made.Parent != "" {
-		chain, err := s.chain(made.Parent)
-		if err != nil {
-			return err
-		}
-		for _, print := range append([]string{made.Parent}, chain...) {
-			parents = append(parents, s.ParentPath(print))
-		}
-	}
-	for i := len(layers) - 1; i >= 0; i-- {
-		target := filepath.Join(work, layers[i]+".qcow2")
-		if err := p.Copy(ctx, files[i], target); err != nil {
-			return err
-		}
-		if _, err := rebasePortable(ctx, target, parent, made.Capacity); err != nil {
-			return err
-		}
-		parent = target
-		parents = append(parents, target)
-	}
-	source := filepath.Join(work, "source.qcow2")
-	if err := p.Copy(ctx, disk, source); err != nil {
-		return err
-	}
-	capacity, err := rebasePortable(ctx, source, parent, made.Capacity)
-	if err != nil {
-		return err
-	}
-	output := filepath.Join(work, "current.qcow2")
-	if err := convertPortable(ctx, source, output, s.Paths(made.ID).Reference, parents, capacity); err != nil {
-		return err
-	}
-	// Conversion has closed its inputs and verified that the output only
-	// refers to the local reference. Release the copies before restoring firmware.
-	if err := os.Remove(source); err != nil {
-		return err
-	}
-	for _, layer := range layers {
-		if err := os.Remove(filepath.Join(work, layer+".qcow2")); err != nil {
-			return err
-		}
-	}
-	prefix := "islets/" + p.Metadata.SourceIslets[key] + "/"
-	tpmFiles := 0
-	for _, file := range p.Metadata.Files {
-		if !strings.HasPrefix(file.Path, prefix) {
-			continue
-		}
-		relative := strings.TrimPrefix(file.Path, prefix)
-		if relative != "uefi-vars.fd" && !strings.HasPrefix(relative, "tpm/") {
-			continue
-		}
-		if strings.HasPrefix(relative, "tpm/") {
-			tpmFiles++
-			if tpmFiles > 16 {
-				return ErrRefused
-			}
-		}
-		if file.Size > 64<<20 {
-			return ErrRefused
-		}
-		temporary := filepath.Join(work, "firmware", relative)
-		if err := os.MkdirAll(filepath.Dir(temporary), 0700); err != nil {
-			return err
-		}
-		if err := p.Copy(ctx, file, temporary); err != nil {
-			return err
-		}
-	}
-	// Its account takes the disk and the firmware left here, set over its
-	// own reference (ARCHITECTURE.md 11.1).
-	if s.Restore == nil {
-		return ErrRefused
-	}
-	return s.Restore(ctx, made.ID, filepath.Base(work))
-}
-
-// checkPortableWorkspace accounts for bytes copied before conversion.
-// Sparse holes need no space, and the new disk adds to the eventual peak.
-func checkPortableWorkspace(dir string, needed int64) error {
-	var space unix.Statfs_t
-	if err := unix.Statfs(dir, &space); err != nil {
-		return err
-	}
-	block := int64(space.Frsize)
-	if block <= 0 {
-		block = int64(space.Bsize)
-	}
-	if block <= 0 {
-		return ErrRefused
-	}
-	if needed > 0 && uint64((needed-1)/block+1) > space.Bavail {
-		return unix.ENOSPC
-	}
-	return nil
 }

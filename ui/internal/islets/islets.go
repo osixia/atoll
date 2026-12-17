@@ -167,10 +167,10 @@ type Store struct {
 	RevertVersion func(context.Context, string, string, string) error
 	// ExportStage has osixia-atoll-agent prepare (or, prepare false, remove) the
 	// current disk and firmware of an islet it pilots for an export;
-	// Restore has it give a new islet it pilots the disk and firmware
-	// flattened in islets/work (ARCHITECTURE.md 8.6).
+	// Restore has it give a new islet it pilots the disk and firmware of
+	// the current import, which it alone reads and checks (ARCHITECTURE.md 8.6).
 	ExportStage  func(ctx context.Context, id, transfer string, prepare bool) error
-	Restore      func(ctx context.Context, id, work string) error
+	Restore      func(ctx context.Context, id string) error
 	CommitUpdate func(ctx context.Context, id, version string) error
 	// Keys gives the keys we trust, asked at each file: they change as
 	// catalogs are trusted or no longer.

@@ -195,3 +195,18 @@ func TestImposedThenProposed(t *testing.T) {
 		t.Fatalf("left: %v", n)
 	}
 }
+
+// Out of range, a network of the name of the organisation's is not saved
+// with another protection, which would keep its mark.
+func TestOrgNetworkOfAnotherSecurityOutOfRange(t *testing.T) {
+	r := Rules{OrgWiFis: []OrgWiFi{{Key: "loin", SSID: []byte("Loin"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: "mot de passe", Imposed: true}}}
+	m, _, ctx := joined(t, func(m *Manager) { m.Config.Rules = r })
+	if err := m.Join(ctx, &agentv1.WifiLogin{Ssid: []byte("Loin"), Hidden: true, Keep: true, Enterprise: &agentv1.EnterpriseLogin{Method: agentv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP, Identity: "anne", Password: "secret", Domain: "radius.example.org"}}); err != errOrgMismatch {
+		t.Fatalf("joined: %v", err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if n := byName(m.config, "Loin"); n != nil && n.Security != netvmv1.Security_SECURITY_PERSONAL {
+		t.Fatalf("saved: %v", n)
+	}
+}

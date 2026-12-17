@@ -86,9 +86,10 @@ const (
 	// Copies the boot variables and the TPM state of a stopped islet to
 	// another, from the account of one to that of the other.
 	Operation_OPERATION_MANAGED_FIRMWARE_COPY Operation = 21
-	// Gives the managed islet of managed_backup the disk and firmware the
-	// interface left in islets/work_islet of the person's space, read as
-	// files of the session account, written by the islet's account.
+	// Gives the new managed islet of managed_backup the disk and firmware of
+	// the import, whose files and prints managed_backup.argument names: read
+	// in the package of the person's space as files of the session account,
+	// checked against their prints and written by the islet's account.
 	Operation_OPERATION_MANAGED_RESTORE Operation = 22
 	// Moves the directory of the managed islet of managed_storage between the
 	// space in clear and the vault of the person, managed_backup.action being
@@ -315,7 +316,7 @@ type Request struct {
 	// state of managed_backup.
 	ManagedTarget *ManagedBackup `protobuf:"bytes,14,opt,name=managed_target,json=managedTarget,proto3" json:"managed_target,omitempty"`
 	// OPERATION_MANAGED_RESTORE: the space of the person, where the vault
-	// service reads islets/work_islet.
+	// service reads the package of the import.
 	Space         string `protobuf:"bytes,15,opt,name=space,proto3" json:"space,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

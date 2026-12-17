@@ -74,6 +74,9 @@ func (t *policyTransfer) completePersonalState(ctx context.Context) error {
 	}
 	defer folder.Close()
 	sealed := t.sealer.Seal(folder, id)
+	if err := clearPortableRestores(sealed); err != nil {
+		return err
+	}
 	raw, err := sealed.Read(transferStateFile, 2*transferstate.MaxBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

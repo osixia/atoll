@@ -231,6 +231,11 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 		if err != nil {
 			return err
 		}
+		// Out of range too: what the person types never saves, under the
+		// name of the organisation's network, another protection.
+		if org != nil && n.Security != org.Security {
+			return errOrgMismatch
+		}
 		// Not in range: the rules judge it by the protection typed, until
 		// the network shows its own.
 		if seen == nil && m.forbidden(&netvmv1.Network{Ssid: n.Ssid, Security: n.Security}) {

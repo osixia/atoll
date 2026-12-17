@@ -63,3 +63,27 @@ func TestSetEnvironment(t *testing.T) {
 		t.Fatalf("%q", l.Environments)
 	}
 }
+
+type mediaDriver struct {
+	fakeDriver
+	noWired, noWifi []string
+}
+
+func (d *mediaDriver) SetMedia(noWired, noWifi []string) { d.noWired, d.noWifi = noWired, noWifi }
+
+// An islet added is kept from the cable or the Wi-Fi the policy refuses it
+// from its first plan, not only at the next change.
+func TestAddEnvironmentAppliesImposedMedia(t *testing.T) {
+	d := &mediaDriver{}
+	s, err := Open(filepath.Join(t.TempDir(), "vpns.pb"), []string{"debian"}, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Bounds = func(env string) Bound { return Bound{NoWired: env == "islet-1", NoWiFi: env == "islet-1"} }
+	if err := s.AddEnvironment(context.Background(), "islet-1", 5); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(d.noWired, "islet-1") || !slices.Contains(d.noWifi, "islet-1") {
+		t.Fatalf("media %q %q", d.noWired, d.noWifi)
+	}
+}

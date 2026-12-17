@@ -76,7 +76,9 @@ func main() {
 	}
 	conn.SetDeadline(time.Now().Add(timeout))
 	var request vaultv1.Request
-	if err := frame.Read(conn, &request, MaxFrame, nil); err != nil {
+	// A restore of an islet of an import carries the prints and extents of
+	// its files (managed_restore.go); the peer is root.
+	if err := frame.Read(conn, &request, vault.MaxRestoreFrame, nil); err != nil {
 		log.Fatal("request: ", err)
 	}
 	converts := request.Operation == vaultv1.Operation_OPERATION_CONVERT_EXPORT_DISK || request.Operation == vaultv1.Operation_OPERATION_MANAGED_RESTORE ||

@@ -19,6 +19,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/fido2"
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/secretcode"
+	"github.com/osixia/atoll/agent/internal/vault"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/frame"
@@ -250,7 +251,11 @@ func callVault(ctx context.Context, r *vaultv1.Request) (*vaultv1.Response, erro
 	} else {
 		conn.SetDeadline(time.Now().Add(2 * time.Minute))
 	}
-	if err := frame.Write(conn, r, 4*maxSecret+64); err != nil {
+	limit := 4*maxSecret + 64
+	if r.Operation == vaultv1.Operation_OPERATION_MANAGED_RESTORE {
+		limit = vault.MaxRestoreFrame
+	}
+	if err := frame.Write(conn, r, limit); err != nil {
 		return nil, err
 	}
 	var response vaultv1.Response

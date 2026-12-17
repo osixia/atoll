@@ -1095,9 +1095,9 @@ func (c *Client) ExportIsletStage(ctx context.Context, id, transfer string, prep
 }
 
 // RestoreIslet has osixia-atoll-agent give the new islet id the disk and firmware
-// flattened in islets/work of the person's space.
-func (c *Client) RestoreIslet(ctx context.Context, id, work string) error {
-	_, err := c.managedCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_RESTORE, Environment: id, Id: work})
+// of the current import: the agent finds them, never the interface.
+func (c *Client) RestoreIslet(ctx context.Context, id string) error {
+	_, err := c.managedCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_RESTORE, Environment: id})
 	return err
 }
 

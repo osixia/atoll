@@ -220,31 +220,6 @@ func (p *Package) restoreInput(ctx context.Context, file portable.File, input io
 }
 func fdString(f *os.File) string { return strconv.FormatUint(uint64(f.Fd()), 10) }
 
-// Copy verifies a file while copying its allocated bytes to a fresh working
-// file. The original handoff stays intact so an interrupted step can retry.
-func (p *Package) Copy(ctx context.Context, file portable.File, target string) error {
-	input, err := p.Read(file)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-	output, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	defer output.Close()
-	h := sha256.New()
-	writer := portable.NewWriter(output, file)
-	n, err := io.Copy(io.MultiWriter(writer, h), contextReader{ctx, file.Reader(input)})
-	if err != nil {
-		return err
-	}
-	if n != file.StoredSize() || hex.EncodeToString(h.Sum(nil)) != file.Print {
-		return portable.ErrInvalid
-	}
-	return writer.Finish()
-}
-
 func (p *Package) RestorePreferences(ctx context.Context, transform func([]byte) ([]byte, error)) error {
 	for _, file := range p.Metadata.Files {
 		if file.Path != "preferences.json" {

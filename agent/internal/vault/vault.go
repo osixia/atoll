@@ -35,6 +35,10 @@ const Images = "/var/lib/osixia-atoll/vaults"
 // MaxSecret bounds the secret, in bytes.
 const MaxSecret = 1024
 
+// MaxRestoreFrame bounds a request that restores an islet of an import:
+// the prints and extents of its files (ARCHITECTURE.md 8.6).
+const MaxRestoreFrame = 1 << 20
+
 // A new vault takes the room free on the computer but a margin, kept for the
 // computer and the other people: the image grows as it fills, and gives
 // back what is deleted (discard). Below minSize, no vault.

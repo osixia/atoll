@@ -496,8 +496,7 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			// those past the days of the policy marked, to be dropped.
 			for _, e := range s.trusted.Entries() {
 				if e.Previous != nil && e.Person == s.person() {
-					_, _, _, days := s.policyNow().RenewOf(policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, true))
-					expired := days > 0 && u.clock().Unix() >= e.Previous.KeptUnix+int64(days)*86400
+					expired := previousExpired(s.policyNow(), e, u.clock())
 					response.IsletPrevious = append(response.IsletPrevious, &agentv1.IsletPrevious{Environment: e.ID, Version: e.Previous.Version, KeptUnix: e.Previous.KeptUnix, Expired: expired})
 				}
 			}

@@ -48,6 +48,7 @@ func (s *Service) AddEnvironment(ctx context.Context, id string, index int) erro
 	s.driver.SetLocal(s.localNetwork())
 	s.driver.SetTunnelsOnly(s.tunnelsOnly())
 	s.driver.SetCut(s.cut())
+	s.driver.SetMedia(s.noWired(), s.noWifi())
 	return s.driver.Apply(ctx, s.vpns())
 }
 

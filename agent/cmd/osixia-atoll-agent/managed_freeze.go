@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletimages"
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -88,9 +90,32 @@ func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, 
 	return written.Print, nil
 }
 
+// allowCopy lets the copy over the frozen image print, just made of the
+// islet from, take the firmware of from, once.
+func (m *managedIslets) allowCopy(from, print string) {
+	m.copiesMu.Lock()
+	defer m.copiesMu.Unlock()
+	if m.copies == nil {
+		m.copies = map[string]string{}
+	}
+	m.copies[from] = print
+}
+
+// takeCopy uses the authorization the last freeze of from gave, whatever
+// follows: a copy that fails is removed, never given the firmware later.
+func (m *managedIslets) takeCopy(from string) (string, bool) {
+	m.copiesMu.Lock()
+	defer m.copiesMu.Unlock()
+	print, ok := m.copies[from]
+	delete(m.copies, from)
+	return print, ok
+}
+
 // copyFirmware gives the stopped islet to the boot variables and TPM state
 // of the stopped islet from, both of the person current: a process of the
 // account of one streams them to a process of the account of the other.
+// Only to the copy just made of from (ARCHITECTURE.md 12.11): an islet never
+// started over the image the last freeze of from made, once.
 func (m *managedIslets) copyFirmware(ctx context.Context, from string, source *managedIslet, to string, owners *envlist.List, current string) error {
 	target := m.lookup(to)
 	if target == nil || target == source || target.owner != current || !owners.Owned(to, current) {
@@ -100,6 +125,14 @@ func (m *managedIslets) copyFirmware(ctx context.Context, from string, source *m
 		return errors.New("the target islet is busy")
 	}
 	defer target.op.Unlock()
+	print, ok := m.takeCopy(from)
+	index := slices.IndexFunc(owners.Entries(), func(e envlist.Entry) bool { return e.ID == to && e.Person == current })
+	if !ok || index < 0 {
+		return errors.New("no copy of this islet to give its firmware")
+	}
+	if e := owners.Entries()[index]; !e.Fresh || e.Reference != print {
+		return errors.New("the target islet is not the copy just made")
+	}
 	ctx, cancel := context.WithTimeout(ctx, agentipc.SlowRequestTime)
 	defer cancel()
 	definitions := make([]*vaultv1.ManagedBackup, 2)
@@ -236,15 +269,57 @@ func (m *managedIslets) exportStage(ctx context.Context, id string, d *managedIs
 	return err
 }
 
-// restore gives the new islet, never started, the disk and firmware the
-// interface flattened in islets/work of the person's space, over the
-// reference the agent verified at its creation.
-func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet, entry envlist.Entry, work string) error {
-	if !entry.Fresh || m.privateSpace == nil {
+// restore gives the new islet, never started, the disk and firmware of the
+// current import (ARCHITECTURE.md 8.6): only an islet of the list the agent
+// sealed when it applied the import, by its name of instance and image, and
+// once. The service of the vault reads the files of the package and the
+// islet's account checks each against its sealed print while it writes it,
+// then rebuilds the disk over the reference the agent verified at its
+// creation; the interface only names the islet. begin records the restore
+// before the disk changes.
+func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet, entry envlist.Entry, begin func() error) error {
+	if !entry.Fresh || m.privateSpace == nil || m.restoreSealer == nil {
 		return errors.New("only a new islet takes a restored disk")
 	}
+	portableRestoreMu.Lock()
+	defer portableRestoreMu.Unlock()
 	space, err := m.privateSpace(d.owner)
 	if err != nil {
+		return err
+	}
+	folder, err := personaldir.Open(space, int(m.sessionUIDValue()))
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	sealed := m.restoreSealer.Seal(folder, d.owner)
+	plan, done, err := takePortableRestore(sealed, entry.Instance, entry.Image, id, entry.Restored)
+	if err != nil || done {
+		return err
+	}
+	argument, err := json.Marshal(plan)
+	if err != nil {
+		return err
+	}
+	// The capacity of its image: no layer of the import is smaller.
+	images := isletimages.Images
+	if !isletimages.Has(isletimages.Images, entry.Image) {
+		roots, err := isletimages.OpenPrivate(space, m.sessionUID)
+		if err != nil {
+			return err
+		}
+		defer roots.Close()
+		images = roots.Images()
+	}
+	raw, err := isletimages.ReadMetadata(images, entry.Image, "manifest.json", 64<<10)
+	if err != nil {
+		return err
+	}
+	manifest, err := isletfile.ParseManifest(raw)
+	if err != nil || manifest.Disk.SHA256 != entry.Image || manifest.Disk.Capacity <= 0 {
+		return errors.New("the image of this islet does not match its manifest")
+	}
+	if err := begin(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
@@ -255,18 +330,25 @@ func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet,
 	}
 	b.ReferenceImage = entry.ReferenceOrImage()
 	b.PersonalReference = !isletimages.Has(isletimages.Images, b.ReferenceImage)
+	b.Capacity = manifest.Disk.Capacity
+	b.Argument = string(argument)
 	response, err := callVault(ctx, &vaultv1.Request{
 		Operation: vaultv1.Operation_OPERATION_MANAGED_RESTORE, Uid: m.sessionUIDValue(), Person: d.owner,
-		ManagedBackup: b, WorkIslet: work, Space: space,
+		ManagedBackup: b, Space: space,
 	})
 	if err != nil {
 		return err
 	}
 	if response.GetOutcome() != vaultv1.Outcome_OUTCOME_DONE {
-		return errors.New(response.GetBackupError())
+		return restoreFailure(response.GetBackupError())
 	}
-	return nil
+	return consumePortableRestore(sealed, entry.Instance, id)
 }
+
+// restoreFailure is the message of the service of the vault, for the person.
+type restoreFailure string
+
+func (f restoreFailure) Error() string { return string(f) }
 
 // carry moves the directory of every managed islet of person between their
 // space in clear and their vault (vault.carryIslet); each must be off.

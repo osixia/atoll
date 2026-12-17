@@ -24,6 +24,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/agent/internal/vpn"
@@ -104,6 +105,13 @@ type managedIslets struct {
 	// (archipelagos.cohabit): under budget, none starts or resumes while
 	// one it may not stay open with is in memory (ARCHITECTURE.md 10.2).
 	cohabit func(a, b string) bool
+	// copies are the frozen images FREEZE made, by the islet frozen: the
+	// one copy each authorizes to take its firmware (copyFirmware).
+	copiesMu sync.Mutex
+	copies   map[string]string
+	// restoreSealer reads the prints of the islets of the current import,
+	// sealed in the space of the person (restore).
+	restoreSealer *personaldir.Sealer
 }
 
 // standbyDomains gives the domains of the islets in standby.
@@ -895,6 +903,11 @@ func withManagedIslets(
 				if entry.Previous.Image != request.Id || entry.Previous.Version != request.IsletUpdateVersion {
 					return &agentv1.Response{Error: "L’ancienne version ne correspond pas à celle demandée."}
 				}
+				// Past the days the policy keeps it, whatever the interface
+				// still shows.
+				if previousExpired(policyNow(), entry, time.Now()) {
+					return &agentv1.Response{Error: "L’ancienne version de cet îlot n’est plus gardée : elle ne peut plus être reprise."}
+				}
 				nonce, err := owners.BeginRevert(request.Environment)
 				if err != nil {
 					return &agentv1.Response{Error: err.Error()}
@@ -949,6 +962,7 @@ func withManagedIslets(
 					log.Printf("managed islet %s: freeze: %v", request.Environment, err)
 					return &agentv1.Response{Error: "L’état de cet îlot n’a pas pu être copié. Réessayez."}
 				}
+				domains.allowCopy(request.Environment, print)
 				return &agentv1.Response{ManagedFrozenImage: print}
 			case agentv1.Action_ACTION_MANAGED_ISLET_EXPORT_STAGE:
 				if err := domains.exportStage(ctx, request.Environment, domain, entry, request.Id, request.Enabled); err != nil {
@@ -957,12 +971,15 @@ func withManagedIslets(
 				}
 				return &agentv1.Response{}
 			case agentv1.Action_ACTION_MANAGED_ISLET_RESTORE:
-				if err := owners.BeginManagedRestore(request.Environment, domain.owner, domain.uuid); err != nil {
-					log.Printf("managed islet %s: recording import: %v", request.Environment, err)
-					return &agentv1.Response{Error: "Le disque de cet îlot n’a pas pu être préparé."}
-				}
-				if err := domains.restore(ctx, request.Environment, domain, entry, request.Id); err != nil {
+				// From the current import only, never a disk the
+				// interface names (ARCHITECTURE.md 8.6).
+				begin := func() error { return owners.BeginManagedRestore(request.Environment, domain.owner, domain.uuid) }
+				if err := domains.restore(ctx, request.Environment, domain, entry, begin); err != nil {
 					log.Printf("managed islet %s: restore: %v", request.Environment, err)
+					var shown restoreFailure
+					if errors.As(err, &shown) && shown != "" {
+						return &agentv1.Response{Error: string(shown)}
+					}
 					return &agentv1.Response{Error: "Le disque de cet îlot n’a pas pu être préparé."}
 				}
 				return &agentv1.Response{}
@@ -973,6 +990,11 @@ func withManagedIslets(
 				}
 				return &agentv1.Response{}
 			case agentv1.Action_ACTION_MANAGED_ISLET_COPY_FIRMWARE:
+				// Its TPM and boot variables are part of the copy the policy
+				// may refuse (ARCHITECTURE.md 12.11).
+				if copyRefused(policyNow(), entry) {
+					return &agentv1.Response{Error: "La copie de cet îlot est interdite par l’administrateur."}
+				}
 				if err := domains.copyFirmware(ctx, request.Environment, domain, request.Id, owners, current); err != nil {
 					log.Printf("managed islet %s: firmware copy to %s: %v", request.Environment, request.Id, err)
 					return &agentv1.Response{Error: "L’état de démarrage de cet îlot n’a pas pu être copié."}
@@ -1764,6 +1786,16 @@ func (m *managedIslets) forget(ctx context.Context, entry envlist.Entry, session
 // copied: every islet, or this instance, imposed off (ARCHITECTURE.md 12.11).
 func copyRefused(p policy.Policy, entry envlist.Entry) bool {
 	return p.CopyRefused(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true))
+}
+
+// previousExpired tells whether the former version entry keeps is past the
+// days the policy keeps it (previousDays), at now.
+func previousExpired(p policy.Policy, entry envlist.Entry, now time.Time) bool {
+	if entry.Previous == nil {
+		return false
+	}
+	_, _, _, days := p.RenewOf(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true))
+	return days > 0 && now.Unix() >= entry.Previous.KeptUnix+int64(days)*86400
 }
 
 // releaseImages removes the common images an islet left for another version

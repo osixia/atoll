@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -368,6 +369,89 @@ func TestCopyRefusedByPolicy(t *testing.T) {
 	proposed := &policy.Setting[policy.Permission]{Value: false}
 	if copyRefused(policy.Policy{IsletCopies: proposed}, signed) {
 		t.Fatal("a proposed refusal bound the person")
+	}
+}
+
+// The firmware of an islet goes only to the copy just made of it: an islet
+// never started over the image its last freeze made, once
+// (ARCHITECTURE.md 12.11); never to another islet of the person.
+func TestCopyFirmwareOnlyToTheCopyJustMade(t *testing.T) {
+	owners, err := envlist.Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for range 3 {
+		e, err := owners.Add(envlist.Identity{Person: "alice"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, e.ID)
+	}
+	source, copy, other := ids[0], ids[1], ids[2]
+	frozen := strings.Repeat("b", 64)
+	for _, id := range []string{copy, other} {
+		if err := owners.SetReference(id, "alice", frozen); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The other islet over that image was started since.
+	uuid := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	if err := owners.BindDomain(other, "alice", uuid, 64001); err != nil {
+		t.Fatal(err)
+	}
+	if err := owners.SetManagedFresh(other, "alice", uuid, false); err != nil {
+		t.Fatal(err)
+	}
+	m := &managedIslets{domains: map[string]*managedIslet{}}
+	for _, id := range ids {
+		d := &managedIslet{owner: "alice"}
+		d.ready.Store(true)
+		m.domains[id] = d
+	}
+	ctx := context.Background()
+	refused := func(to string) bool {
+		err := m.copyFirmware(ctx, source, m.lookup(source), to, owners, "alice")
+		return err != nil && (strings.Contains(err.Error(), "no copy") || strings.Contains(err.Error(), "not the copy"))
+	}
+	if !refused(copy) {
+		t.Fatal("firmware given without a freeze")
+	}
+	m.allowCopy(source, frozen)
+	if !refused(other) {
+		t.Fatal("firmware given to an islet already started")
+	}
+	if !refused(copy) {
+		t.Fatal("authorization of the freeze used twice")
+	}
+	m.allowCopy(source, strings.Repeat("c", 64))
+	if !refused(copy) {
+		t.Fatal("firmware given to an islet over another image")
+	}
+	m.allowCopy(source, frozen)
+	if print, ok := m.takeCopy(source); !ok || print != frozen {
+		t.Fatal("authorization of the freeze lost")
+	}
+}
+
+// The former version a renewal kept is past its days for the agent itself,
+// which refuses to go back to it (REVERT_ISLET), whatever the interface shows.
+func TestPreviousExpired(t *testing.T) {
+	kept := time.Unix(1_000_000, 0)
+	entry := envlist.Entry{ID: "islet-00000001", Instance: "travail", Publisher: "osixia", PublisherIslet: "debian",
+		Previous: &envlist.Previous{Version: "1.0.0", Image: strings.Repeat("a", 64), KeptUnix: kept.Unix()}}
+	p := policy.Policy{Islets: map[string]policy.Islet{"travail": {Image: "osixia/debian", PreviousDays: &policy.Setting[int]{Value: 2, Imposed: true}}}}
+	if previousExpired(policy.Policy{}, entry, kept.Add(1000*24*time.Hour)) {
+		t.Fatal("expired without days in the policy")
+	}
+	if previousExpired(p, entry, kept.Add(47*time.Hour)) {
+		t.Fatal("expired before its days")
+	}
+	if !previousExpired(p, entry, kept.Add(48*time.Hour)) {
+		t.Fatal("kept past its days")
+	}
+	if previousExpired(p, envlist.Entry{ID: entry.ID}, kept.Add(48*time.Hour)) {
+		t.Fatal("an islet without former version expired")
 	}
 }
 

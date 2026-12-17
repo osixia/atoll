@@ -929,6 +929,7 @@ func main() {
 	managed.beginSwitch = islet.updates.state.Begin
 	managed.finishSwitch = islet.updates.state.Switched
 	managed.checkVersionChange = islet.updates.state.Check
+	managed.restoreSealer = sealer
 	islet.managed = managed
 	// The lifecycle of the islets, followed by events for the interface.
 	go managed.watchLifecycle(ctx, person, stateChanges.bump)

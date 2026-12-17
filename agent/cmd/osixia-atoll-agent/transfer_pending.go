@@ -445,6 +445,22 @@ func (p *pendingImports) Apply(ctx context.Context, id string) (err error) {
 			return err
 		}
 	}
+	// The prints of the disks and firmware of its islets, sealed before the
+	// session receives the package it can change (ARCHITECTURE.md 8.6).
+	if restores := portableRestores(packageID, person); len(restores.Islets) > 0 {
+		if p.sealer == nil {
+			return errors.New("La protection des îlots importés n’est pas disponible.")
+		}
+		private, err := personaldir.Open(space, p.uid)
+		if err != nil {
+			return err
+		}
+		err = writePortableRestore(p.sealer.Seal(private, id), restores)
+		private.Close()
+		if err != nil {
+			return err
+		}
+	}
 	// Only public preparation metadata is handed to the session. Policy
 	// passwords stay in the agent, outside the person's readable files.
 	descriptor := portable.Package{Format: portable.PackageFormat, PackageID: packageID, Files: person.Files, SourceIslets: person.SourceIslets, SourceLayers: person.SourceLayers}

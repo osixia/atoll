@@ -68,7 +68,8 @@ func restorePortableSpace(ctx context.Context, omitted *bool, beforeCommit func(
 	keys = isletfile.Trusted(keys, organization.RevokedKeys)
 	client := &agentclient.Client{}
 	store := &islets.Store{Dir: filepath.Join(personal.VaultSpace(), "islets"), ImagesDir: agentipc.Images,
-		Keys: func() []isletfile.Key { return keys }, Machines: &environments.Libvirt{}, Reserve: client.AddIslet, Release: client.RemoveIslet}
+		Keys: func() []isletfile.Key { return keys }, Machines: &environments.Libvirt{}, Reserve: client.AddIslet, Release: client.RemoveIslet,
+		Restore: client.RestoreIslet}
 	if err := store.Load(ctx); err != nil {
 		return err
 	}
