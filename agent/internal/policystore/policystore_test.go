@@ -312,8 +312,8 @@ func TestSystemKeyPolicy(t *testing.T) {
 	}
 }
 
-func TestActivationLimitsStayImposed(t *testing.T) {
-	for _, rule := range []string{policy.RuleMaxAge, policy.RuleInstallDeferral} {
+func TestUpdateRulesStayImposed(t *testing.T) {
+	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleInstallDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
 		s, err := Open(t.TempDir())
 		if err != nil {
 			t.Fatal(err)

@@ -33,7 +33,13 @@ type serverDNS struct {
 	firewall bool
 	resolve  func(context.Context, string) ([]netip.Addr, error)
 	conn     net.Conn
-	answers  map[string][]netip.Addr
+	// asked counts the names asked on conn: the worker answers at most
+	// MaxVPNs+maxTimeServers of them, then ends, so a new one is opened
+	// before (failed names are not kept and may be asked again).
+	asked   int
+	answers map[string][]netip.Addr
+	// dial opens a worker; nil for its socket.
+	dial func(context.Context) (net.Conn, error)
 }
 
 func (l *Linux) serverDNS() *serverDNS {
@@ -66,13 +72,22 @@ func (s *serverDNS) lookup(ctx context.Context, host string) ([]netip.Addr, erro
 	if reply := s.answers[host]; reply != nil {
 		return reply, nil
 	}
+	if s.conn != nil && s.asked >= MaxVPNs+maxTimeServers {
+		s.close()
+	}
 	if s.conn == nil {
-		var d net.Dialer
-		conn, err := d.DialContext(ctx, "unix", dnsSocket)
+		dial := s.dial
+		if dial == nil {
+			dial = func(ctx context.Context) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", dnsSocket)
+			}
+		}
+		conn, err := dial(ctx)
 		if err != nil {
 			return nil, err
 		}
-		s.conn = conn
+		s.conn, s.asked = conn, 0
 	}
 	conn := s.conn
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
@@ -83,6 +98,7 @@ func (s *serverDNS) lookup(ctx context.Context, host string) ([]netip.Addr, erro
 		s.close()
 		return nil, err
 	}
+	s.asked++
 	if err := frame.Write(conn, &dnsv1.Lookup{Host: host, BehindFirewall: s.firewall}, dnsFrame); err != nil {
 		s.close()
 		return nil, err

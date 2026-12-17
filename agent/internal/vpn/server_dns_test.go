@@ -192,3 +192,26 @@ func TestServerDNSCancelRead(t *testing.T) {
 		t.Fatal("cancellation did not interrupt lookup")
 	}
 }
+
+// Names that fail are not kept and may be asked again: past the answers of
+// one worker, the next name goes to a new worker rather than failing on the
+// end of the first.
+func TestServerDNSRenewsSpentWorker(t *testing.T) {
+	failing := func(context.Context, string, bool) ([]netip.Addr, error) { return nil, errors.New("no such host") }
+	dials := 0
+	s := &serverDNS{dial: func(context.Context) (net.Conn, error) {
+		dials++
+		client, worker := net.Pipe()
+		go func() { defer worker.Close(); _ = serveServerDNS(worker, failing) }()
+		return client, nil
+	}}
+	defer s.close()
+	for i := 0; i < MaxVPNs+maxTimeServers+1; i++ {
+		if _, err := s.lookup(t.Context(), "vpn.example.org"); err == nil || err.Error() != "no DNS answer" {
+			t.Fatalf("lookup %d: %v", i, err)
+		}
+	}
+	if dials != 2 {
+		t.Fatalf("%d workers", dials)
+	}
+}

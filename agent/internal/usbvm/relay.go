@@ -122,14 +122,21 @@ func videoDevice(d *usbvmv1.Device) bool {
 	return d.DeviceClass == 0x0e || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool { return i.Class == 0x0e })
 }
 
-// Camera tells whether busID is a webcam, which goes to the USB 2 controller
-// of an islet (ARCHITECTURE.md 11.6.1). Its class comes from the VM, as for
-// the filtering by type: a lie only changes the controller it goes to.
+// Camera tells whether busID is a webcam that goes to the USB 2 controller of
+// an islet (ARCHITECTURE.md 11.6.1): high speed or faster, the emulated USB 2
+// controller having no companion for the slower ones, which stay on USB 3.
+// Its class and speed come from the VM, as for the filtering by type: a lie
+// only changes the controller it goes to.
 func (m *Manager) Camera(busID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && videoDevice(d) })
+	return slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool {
+		return d.BusId == busID && videoDevice(d) && d.SpeedKbps > fullSpeedKbps
+	})
 }
+
+// fullSpeedKbps is the speed of USB 1.1 (12 Mbit/s), as the VM reports it.
+const fullSpeedKbps = 12_000
 
 // listenAt opens a socket for the session account.
 func (m *Manager) listenAt(dir, name string) (net.Listener, error) {

@@ -293,7 +293,7 @@ func (s *Store) setComputer(p policy.Computer, local bool) (bool, error) {
 		return false, errors.New("Ce réglage est fixé par l’administrateur.")
 	}
 	if local {
-		for _, name := range []string{policy.RuleBootMinutes, policy.RuleInstallDeferral, policy.RuleMaxAge} {
+		for _, name := range []string{policy.RuleDownloadDeferral, policy.RuleInstallDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
 			old, _ := s.computer.UpdateRule(name)
 			next, _ := p.UpdateRule(name)
 			if policy.Imposed(*old, s.computer.Imposed) && (!policy.Imposed(*next, p.Imposed) || !reflect.DeepEqual(*old, *next)) {

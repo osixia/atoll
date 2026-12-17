@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 )
 
 // A camera that waits sends too little to count; images within a second do,
@@ -49,4 +51,22 @@ func TestMeteredReader(t *testing.T) {
 		t.Fatalf("%d bytes, %v, streaming %v", len(got), err, s.Streaming())
 	}
 	s.stop()
+}
+
+// A webcam goes to the USB 2 controller of an islet from high speed up; a
+// USB 1 one, which that controller refuses, stays on USB 3.
+func TestCameraController(t *testing.T) {
+	video := []*usbvmv1.Interface{{Class: 0x0e}}
+	m := &Manager{devices: []*usbvmv1.Device{
+		{BusId: "1-1", Interfaces: video, SpeedKbps: 480_000},
+		{BusId: "1-2", Interfaces: video, SpeedKbps: 5_000_000},
+		{BusId: "1-3", Interfaces: video, SpeedKbps: 12_000},
+		{BusId: "1-4", Interfaces: video},
+		{BusId: "1-5", SpeedKbps: 480_000},
+	}}
+	for bus, want := range map[string]bool{"1-1": true, "1-2": true, "1-3": false, "1-4": false, "1-5": false} {
+		if got := m.Camera(bus); got != want {
+			t.Errorf("%s: %t", bus, got)
+		}
+	}
 }
