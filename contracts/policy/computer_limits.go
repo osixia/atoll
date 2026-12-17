@@ -10,7 +10,6 @@ import (
 type ComputerLimit struct {
 	Value   int   `json:"value"`
 	Choices []int `json:"choices"`
-	Imposed bool  `json:"imposed"`
 }
 
 var computerLimits = map[string]struct {
@@ -30,29 +29,14 @@ func (p *Computer) SetLimit(name string, value int) error {
 	if !ok || !slices.Contains(rule.choices, value) {
 		return fmt.Errorf("Cette valeur n’est pas proposée.")
 	}
-	field := rule.field(p)
-	if Imposed(*field, p.Imposed) {
-		return fmt.Errorf("Ce réglage est fixé par l’administrateur.")
-	}
-	*field = &Setting[int]{Value: value}
+	*rule.field(p) = &Setting[int]{Value: value}
 	return nil
-}
-
-// KeepsImposedLimits also checks a whole document received from a local client.
-func (p Computer) KeepsImposedLimits(old Computer) bool {
-	for _, rule := range computerLimits {
-		before, after := *rule.field(&old), *rule.field(&p)
-		if Imposed(before, old.Imposed) && (!Imposed(after, p.Imposed) || *before != *after) {
-			return false
-		}
-	}
-	return true
 }
 
 func (p Computer) Limits() map[string]ComputerLimit {
 	limits := make(map[string]ComputerLimit, len(computerLimits))
 	for name, rule := range computerLimits {
-		limits[name] = ComputerLimit{Value: p.limitValue(name), Choices: rule.choices, Imposed: Imposed(*rule.field(&p), p.Imposed)}
+		limits[name] = ComputerLimit{Value: p.limitValue(name), Choices: rule.choices}
 	}
 	return limits
 }

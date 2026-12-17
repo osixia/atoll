@@ -33,7 +33,7 @@ func TestAdminLimitFollowsComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	until := a.State().Until
-	if _, err := store.SetComputerLocally(computer(3)); err != nil {
+	if _, err := store.SetComputer(computer(3)); err != nil {
 		t.Fatal(err)
 	}
 	if got := until.Sub(a.State().Until); got != 2*time.Minute {

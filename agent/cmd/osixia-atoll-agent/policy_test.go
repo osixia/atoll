@@ -67,14 +67,18 @@ func TestPolicyThroughTheAPI(t *testing.T) {
 	if err := setComputer(`{"publicName":{"value":"PC-1","imposed":true},"inventoryNumber":{"value":"INV-2","imposed":true}}`); err != "" {
 		t.Fatal(err)
 	}
+	// Without a MDM, the administrator changes then lifts what it imposed.
 	for _, document := range []string{
-		`{}`,
-		`{"inventoryNumber":{"value":"INV-3","imposed":true}}`,
-		`{"inventoryNumber":{"value":"INV-2"}}`,
+		`{"publicName":{"value":"PC-1","imposed":true},"inventoryNumber":{"value":"INV-3","imposed":true}}`,
+		`{"publicName":{"value":"PC-1","imposed":true},"inventoryNumber":{"value":"INV-2"}}`,
+		`{"publicName":{"value":"PC-1","imposed":true}}`,
 	} {
-		if err := setComputer(document); err == "" {
-			t.Fatalf("local edit changed the imposed inventory number: %s", document)
+		if err := setComputer(document); err != "" {
+			t.Fatalf("administrator could not change the imposed inventory number: %s: %s", document, err)
 		}
+	}
+	if store.Computer().InventoryNumber != nil {
+		t.Fatal("inventory number not lifted")
 	}
 	// And that of the organisation, apart too.
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_ORGANIZATION, Organization: []byte(`{"name":"Atelier"}`)}); r.Error != "" {

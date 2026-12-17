@@ -116,11 +116,11 @@ func TestTrialBootMinutesShownOnlyOnISO(t *testing.T) {
 	if err := a.Agent.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if r := a.updateRules(); r.BootMinutes != 5 || len(r.BootMinutesChoices) != 14 || r.BootMinutesImposed {
+	if r := a.updateRules(); r.BootMinutes != 5 || len(r.BootMinutesChoices) != 14 {
 		t.Fatal(r)
 	}
 	a.setComputer(policy.Computer{UpdateBootMinutes: &policy.Setting[int]{Value: 12, Imposed: true}})
-	if r := a.updateRules(); r.BootMinutes != 12 || !r.BootMinutesImposed {
+	if r := a.updateRules(); r.BootMinutes != 12 {
 		t.Fatal(r)
 	}
 }
@@ -140,7 +140,7 @@ func TestSystemOfferShownOnlyOnISO(t *testing.T) {
 	}
 	a.setComputer(policy.Computer{PrepareUpdateKey: &policy.Setting[bool]{Imposed: true}})
 	a.isletUpdates.shown.Plan = agentclient.IsletUpdatePlan{SystemPrepared: "2026.12.2"}
-	if got := a.systemUpdateShown(); got.PrepareAllowed || !got.PrepareImposed || !got.Ready || got.Version != "2026.12.2" {
+	if got := a.systemUpdateShown(); got.PrepareAllowed || !got.Ready || got.Version != "2026.12.2" {
 		t.Fatal(got)
 	}
 	if err := (&API{app: a}).PrepareSystemUpdateKey("usbvm-1-2"); err == nil {

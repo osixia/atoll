@@ -1,8 +1,10 @@
 package policystore
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -216,120 +218,73 @@ func TestVaultRemovalGuard(t *testing.T) {
 	}
 }
 
-func TestComputerBootMinutes(t *testing.T) {
-	d := t.TempDir()
-	s, err := Open(d)
-	if err != nil {
-		t.Fatal(err)
+// Without a MDM, nothing is above the administrator: what it imposed on the
+// computer, by the administrator mode, the organization file or an import,
+// it changes then lifts (ARCHITECTURE.md 8.2).
+func TestAdministratorChangesThenLiftsImposed(t *testing.T) {
+	docs := map[string][2]string{
+		"bootMinutes":      {`{"updateBootMinutes":{"value":12,"imposed":true}}`, `{"updateBootMinutes":{"value":3,"imposed":true}}`},
+		"prepareUpdateKey": {`{"prepareUpdateKey":{"value":false,"imposed":true}}`, `{"prepareUpdateKey":{"value":true,"imposed":true}}`},
+		"allImposed":       {`{"imposed":true,"prepareUpdateKey":{"value":false}}`, `{"prepareUpdateKey":{"value":false}}`},
+		"inventoryNumber":  {`{"inventoryNumber":{"value":"A-1","imposed":true}}`, `{"inventoryNumber":{"value":"B-2","imposed":true}}`},
+		"isolation":        {`{"isolation":{"value":{"network":true},"imposed":true}}`, `{"isolation":{"value":{"network":false},"imposed":true}}`},
+		"export":           {`{"export":{"value":false,"imposed":true}}`, `{"export":{"value":true,"imposed":true}}`},
+		"import":           {`{"import":{"value":false,"imposed":true}}`, `{"import":{"value":true}}`},
 	}
-	local := policy.Computer{UpdateBootMinutes: &policy.Setting[int]{Value: 3}}
-	if _, err = s.SetComputerLocally(local); err != nil {
-		t.Fatal(err)
+	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleInstallDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
+		var before, after policy.Computer
+		setting, choices := before.UpdateRule(rule)
+		*setting = &policy.Setting[int]{Value: choices[0], Imposed: true}
+		setting, _ = after.UpdateRule(rule)
+		*setting = &policy.Setting[int]{Value: choices[1], Imposed: true}
+		docs[rule] = [2]string{mustJSON(t, before), mustJSON(t, after)}
 	}
-	c, err := policy.ParseComputer([]byte(`{"updateBootMinutes":{"value":12,"imposed":true}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.SetComputer(c); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []policy.Computer{local, {}, {UpdateBootMinutes: &policy.Setting[int]{Value: 12}}} {
-		if _, err = s.SetComputerLocally(bad); err == nil {
-			t.Fatal("local override of imposed delay")
-		}
-	}
-	if s.Computer().BootMinutes() != 12 {
-		t.Fatal("lost imposed delay")
-	}
-}
-
-func TestComputerLimitsResistLocalReplacement(t *testing.T) {
 	for name, rule := range (policy.Computer{}).Limits() {
+		var before, after policy.Computer
+		if err := before.SetLimit(name, rule.Choices[0]); err != nil {
+			t.Fatal(err)
+		}
+		before.Imposed = true
+		if err := after.SetLimit(name, rule.Choices[1]); err != nil {
+			t.Fatal(err)
+		}
+		docs[name] = [2]string{mustJSON(t, before), mustJSON(t, after)}
+	}
+	for name, doc := range docs {
 		dir := t.TempDir()
 		s, err := Open(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var c policy.Computer
-		if err := c.SetLimit(name, rule.Choices[0]); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.SetComputerLocally(c); err != nil {
-			t.Fatal(err)
-		}
-		imposed := c
-		imposed.Imposed = true
-		if _, err := s.SetComputer(imposed); err != nil {
-			t.Fatal(err)
-		}
-		s, err = Open(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		changed := c
-		if err := changed.SetLimit(name, rule.Choices[1]); err != nil {
-			t.Fatal(err)
-		}
-		changed.Imposed = true
-		for _, bad := range []policy.Computer{{}, c, changed} {
-			if _, err := s.SetComputerLocally(bad); err == nil {
-				t.Fatalf("local replacement of %s", name)
+		var steps [2]policy.Computer
+		for i, raw := range doc {
+			if steps[i], err = policy.ParseComputer([]byte(raw)); err != nil {
+				t.Fatal(name, err)
 			}
 		}
-		if _, err := s.SetComputer(c); err != nil {
-			t.Fatal(err)
+		if _, err = s.SetComputer(steps[0]); err != nil {
+			t.Fatal(name, err)
+		}
+		if s, err = Open(dir); err != nil || !reflect.DeepEqual(s.Computer(), steps[0]) {
+			t.Fatal(name, "imposed value not kept", err)
+		}
+		if changed, err := s.SetComputer(steps[1]); err != nil || !changed {
+			t.Fatal(name, "administrator could not change an imposed value", err)
+		}
+		if changed, err := s.SetComputer(policy.Computer{}); err != nil || !changed {
+			t.Fatal(name, "administrator could not lift an imposed value", err)
+		}
+		if s, err = Open(dir); err != nil || !reflect.DeepEqual(s.Computer(), policy.Computer{}) {
+			t.Fatal(name, "lifted value came back", err)
 		}
 	}
 }
 
-func TestSystemKeyPolicy(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(dir)
-	if err != nil || !s.Computer().SystemKeyAllowed() {
+func mustJSON(t *testing.T, c policy.Computer) string {
+	t.Helper()
+	raw, err := json.Marshal(c)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range []string{`{"prepareUpdateKey":{"value":false,"imposed":true}}`, `{"imposed":true,"prepareUpdateKey":{"value":false}}`} {
-		c, err := policy.ParseComputer([]byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.SetComputer(c); err != nil {
-			t.Fatal(err)
-		}
-		s, err = Open(dir)
-		if err != nil || s.Computer().SystemKeyAllowed() {
-			t.Fatal(err)
-		}
-		for _, bad := range []policy.Computer{{}, {PrepareUpdateKey: &policy.Setting[bool]{Value: true}}, {PrepareUpdateKey: &policy.Setting[bool]{Value: false}}} {
-			if _, err := s.SetComputerLocally(bad); err == nil {
-				t.Fatal("local policy bypass")
-			}
-		}
-	}
-}
-
-func TestUpdateRulesStayImposed(t *testing.T) {
-	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleInstallDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
-		s, err := Open(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		var c policy.Computer
-		setting, choices := c.UpdateRule(rule)
-		*setting = &policy.Setting[int]{Value: choices[0], Imposed: true}
-		if _, err := s.SetComputer(c); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.SetComputerLocally(policy.Computer{}); err == nil {
-			t.Fatal("removed", rule)
-		}
-		*setting = &policy.Setting[int]{Value: choices[1], Imposed: true}
-		if _, err := s.SetComputerLocally(c); err == nil {
-			t.Fatal("changed", rule)
-		}
-	}
+	return string(raw)
 }

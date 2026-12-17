@@ -31,7 +31,6 @@ type SystemUpdate struct {
 	Ready          bool   `json:"ready,omitempty"`
 	Error          string `json:"error,omitempty"`
 	PrepareAllowed bool   `json:"prepareAllowed"`
-	PrepareImposed bool   `json:"prepareImposed"`
 }
 
 var errNoSystem = errors.New("Les mises à jour d’Osixia Atoll ne sont pas disponibles ici.")
@@ -56,7 +55,6 @@ func (a *App) systemUpdateShown() *SystemUpdate {
 	}
 	c := a.computer()
 	out.PrepareAllowed = c.SystemKeyAllowed()
-	out.PrepareImposed = policy.Imposed(c.PrepareUpdateKey, c.Imposed)
 	return &out
 }
 
@@ -65,9 +63,6 @@ func (p *API) SetPrepareUpdateKey(allowed bool) error {
 		return errNoSystem
 	}
 	return p.app.editComputer(func(c *policy.Computer) error {
-		if policy.Imposed(c.PrepareUpdateKey, c.Imposed) {
-			return errImposed
-		}
 		c.PrepareUpdateKey = &policy.Setting[bool]{Value: allowed}
 		return nil
 	})

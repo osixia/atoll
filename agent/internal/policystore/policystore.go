@@ -269,42 +269,15 @@ func (s *Store) OnAdminMinutesChanged(apply func(int)) {
 }
 
 // SetComputer replaces the configuration of the computer by p, already read
-// strictly; an empty one removes it. It reports whether it changed.
+// strictly; an empty one removes it. It reports whether it changed. Without
+// a MDM, nothing is above the administrator: what it imposed, it changes or
+// lifts here (ARCHITECTURE.md 8.2).
 func (s *Store) SetComputer(p policy.Computer) (bool, error) {
-	return s.setComputer(p, false)
-}
-
-// SetComputerLocally protects imposed computer limits, inventory number and boot delay against local edits.
-func (s *Store) SetComputerLocally(p policy.Computer) (bool, error) {
-	return s.setComputer(p, true)
-}
-
-func (s *Store) setComputer(p policy.Computer, local bool) (bool, error) {
 	if err := p.Validate(); err != nil {
 		return false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if local && policy.Imposed(s.computer.PrepareUpdateKey, s.computer.Imposed) &&
-		(!policy.Imposed(p.PrepareUpdateKey, p.Imposed) || !reflect.DeepEqual(s.computer.PrepareUpdateKey, p.PrepareUpdateKey)) {
-		return false, errors.New("La préparation des clés de mise à jour est fixée par l’administrateur.")
-	}
-	if local && !p.KeepsImposedLimits(s.computer) {
-		return false, errors.New("Ce réglage est fixé par l’administrateur.")
-	}
-	if local {
-		for _, name := range []string{policy.RuleDownloadDeferral, policy.RuleInstallDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
-			old, _ := s.computer.UpdateRule(name)
-			next, _ := p.UpdateRule(name)
-			if policy.Imposed(*old, s.computer.Imposed) && (!policy.Imposed(*next, p.Imposed) || !reflect.DeepEqual(*old, *next)) {
-				return false, errors.New("Ce délai est fixé par l’administrateur.")
-			}
-		}
-	}
-	if local && policy.Imposed(s.computer.InventoryNumber, s.computer.Imposed) &&
-		(!policy.Imposed(p.InventoryNumber, p.Imposed) || !reflect.DeepEqual(s.computer.InventoryNumber, p.InventoryNumber)) {
-		return false, errors.New("Ce numéro est fixé par l’administrateur.")
-	}
 	if reflect.DeepEqual(s.computer, p) {
 		return false, nil
 	}

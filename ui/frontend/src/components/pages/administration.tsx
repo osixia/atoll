@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PersonStanding, Ban, BatteryWarning, Clock, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, Usb } from 'lucide-react';
 import { api, voiceSpeedLimits, type BatteryRule, type ComputerLimit, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
-import { setBy } from '@/lib/organization';
 import { StartLock } from '@/components/admin-rules';
 import { SliderRow } from '@/components/keyboard-card';
 import { AdminCodeSection } from '@/components/admin';
@@ -175,8 +174,8 @@ function LimitRow({state, busy, run, name, title, description}: {
   const limit = state.computerLimits?.[name];
   if (!limit) return null;
   const unit = name === 'backupHours' ? 'h' : name === 'updateDownloadMiB' ? 'Mio/s' : 'min';
-  return <SettingsRow title={title} htmlFor={name} description={limit.imposed ? `${description} Réglage fixé ${setBy(state)}.` : description}>
-    <Select value={String(limit.value)} disabled={busy || limit.imposed} onValueChange={value => void run(() => api().SetComputerLimit(name, Number(value)))}>
+  return <SettingsRow title={title} htmlFor={name} description={description}>
+    <Select value={String(limit.value)} disabled={busy} onValueChange={value => void run(() => api().SetComputerLimit(name, Number(value)))}>
       <SelectTrigger id={name} className="w-36"><SelectValue/></SelectTrigger>
       <SelectContent>{limit.choices.map(value => <SelectItem key={value} value={String(value)}>{value} {unit}</SelectItem>)}</SelectContent>
     </Select>
@@ -188,9 +187,8 @@ function LimitRow({state, busy, run, name, title, description}: {
 function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.updateRules;
   if (!rules) return null;
-  const imposed = (rule: UpdateRule) => !!rules[`${rule}Imposed` as const];
-  const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={imposed(rule) ? `${description} Délai fixé ${setBy(state)}.` : description}>
-    <Select value={String(rules[rule])} disabled={busy || imposed(rule)} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
+  const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={description}>
+    <Select value={String(rules[rule])} disabled={busy} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
       <SelectTrigger id={`delay-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
       <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{label(d)}</SelectItem>)}</SelectContent>
     </Select>
@@ -205,8 +203,8 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
     <LimitRow state={state} busy={busy} run={run} name="updateNoticeMinutes" title="Prévenir avant le téléchargement"
       description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
     {state.systemUpdate && <SettingsRow whole title="Autoriser la préparation de clés de mise à jour" htmlFor="prepare-update-key"
-      description={`Pour mettre à jour d’autres ordinateurs sans Internet.${state.systemUpdate.prepareImposed ? ` Réglage fixé ${setBy(state)}.` : ''}`}>
-      <Switch id="prepare-update-key" checked={state.systemUpdate.prepareAllowed} disabled={busy || state.systemUpdate.prepareImposed}
+      description="Pour mettre à jour d’autres ordinateurs sans Internet.">
+      <Switch id="prepare-update-key" checked={state.systemUpdate.prepareAllowed} disabled={busy}
         onCheckedChange={on => void run(() => api().SetPrepareUpdateKey(on))}/>
     </SettingsRow>}
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}

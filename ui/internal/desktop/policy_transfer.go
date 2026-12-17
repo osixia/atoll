@@ -227,18 +227,14 @@ func (p *API) RepairPendingImport(id, code, originalActivation string) (agentcli
 
 // TransferSettings are read from the destination, never from an archive.
 type TransferSettings struct {
-	ExportAllowed    bool   `json:"exportAllowed"`
-	ExportImposed    bool   `json:"exportImposed"`
-	ImportAllowed    bool   `json:"importAllowed"`
-	ImportImposed    bool   `json:"importImposed"`
-	InventoryNumber  string `json:"inventoryNumber"`
-	InventoryImposed bool   `json:"inventoryImposed"`
+	ExportAllowed   bool   `json:"exportAllowed"`
+	ImportAllowed   bool   `json:"importAllowed"`
+	InventoryNumber string `json:"inventoryNumber"`
 }
 
 func (a *App) transferSettings() TransferSettings {
 	c := a.computer()
-	s := TransferSettings{ExportAllowed: c.ExportAllowed(), ExportImposed: policy.Imposed(c.Export, c.Imposed),
-		ImportAllowed: c.ImportAllowed(), ImportImposed: policy.Imposed(c.Import, c.Imposed), InventoryImposed: policy.Imposed(c.InventoryNumber, c.Imposed)}
+	s := TransferSettings{ExportAllowed: c.ExportAllowed(), ImportAllowed: c.ImportAllowed()}
 	if c.InventoryNumber != nil {
 		s.InventoryNumber = c.InventoryNumber.Value
 	}
@@ -258,18 +254,12 @@ func (p *API) SetTransferRule(rule string, allowed bool) error {
 		default:
 			return errors.New("Règle inconnue.")
 		}
-		if policy.Imposed(*setting, c.Imposed) {
-			return errors.New("Ce choix est fixé par l’administrateur.")
-		}
 		*setting = &policy.Setting[bool]{Value: allowed}
 		return nil
 	})
 }
 func (p *API) SetInventoryNumber(number string) error {
 	return p.app.editComputer(func(c *policy.Computer) error {
-		if policy.Imposed(c.InventoryNumber, c.Imposed) {
-			return errors.New("Ce numéro est fixé par l’administrateur.")
-		}
 		if number == "" {
 			c.InventoryNumber = nil
 		} else {

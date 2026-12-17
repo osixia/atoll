@@ -13,7 +13,7 @@ func TestComputerLimits(t *testing.T) {
 	}
 	for name, want := range defaults {
 		rule := c.Limits()[name]
-		if rule.Value != want || rule.Imposed {
+		if rule.Value != want {
 			t.Fatalf("%s: %+v", name, rule)
 		}
 		for _, value := range rule.Choices {
@@ -22,7 +22,11 @@ func TestComputerLimits(t *testing.T) {
 			}
 			doc := fmt.Sprintf(`{"%s":{"value":%d,"imposed":true}}`, name, value)
 			parsed, err := ParseComputer([]byte(doc))
-			if err != nil || !parsed.Limits()[name].Imposed || parsed.Limits()[name].Value != value || parsed.SetLimit(name, want) == nil {
+			if err != nil || parsed.Limits()[name].Value != value {
+				t.Fatalf("%s: %v", doc, err)
+			}
+			// Imposed by the administrator, it still changes it.
+			if err := parsed.SetLimit(name, want); err != nil || parsed.Limits()[name].Value != want {
 				t.Fatalf("%s: %v", doc, err)
 			}
 		}

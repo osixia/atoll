@@ -17,34 +17,24 @@ import (
 // Nothing here decides.
 
 // UpdateRules are the rules in force, for the page: the days each may be put
-// off, the choices offered, and which of them the policy locks.
+// off and the choices offered.
 type UpdateRules struct {
 	policy.UpdateRules
 	DeferralChoices []int `json:"deferralChoices"`
 	MaxAgeChoices   []int `json:"maxAgeChoices"`
 	// CheckHoursChoices are the hours offered between two searches.
-	CheckHoursChoices       []int `json:"checkHoursChoices"`
-	BootMinutes             int   `json:"bootMinutes"`
-	BootMinutesChoices      []int `json:"bootMinutesChoices,omitempty"`
-	InstallDeferralImposed  bool  `json:"installDeferralImposed"`
-	MaxAgeImposed           bool  `json:"maxAgeImposed"`
-	BootMinutesImposed      bool  `json:"bootMinutesImposed"`
-	DownloadDeferralImposed bool  `json:"downloadDeferralImposed"`
-	CheckHoursImposed       bool  `json:"checkHoursImposed"`
+	CheckHoursChoices  []int `json:"checkHoursChoices"`
+	BootMinutes        int   `json:"bootMinutes"`
+	BootMinutesChoices []int `json:"bootMinutesChoices,omitempty"`
 }
 
 // updateRules gives the rules of the computer, the same for every person.
 func (a *App) updateRules() UpdateRules {
 	c := a.computer()
 	rules := UpdateRules{UpdateRules: c.Updates(), DeferralChoices: policy.UpdateDeferralChoices, MaxAgeChoices: policy.UpdateMaxAgeChoices, CheckHoursChoices: policy.UpdateCheckHoursChoices}
-	rules.MaxAgeImposed = policy.Imposed(c.UpdateMaxAge, c.Imposed)
-	rules.DownloadDeferralImposed = policy.Imposed(c.UpdateDownloadDeferral, c.Imposed)
-	rules.CheckHoursImposed = policy.Imposed(c.UpdateCheckHours, c.Imposed)
 	if a.onISO() {
-		rules.InstallDeferralImposed = policy.Imposed(c.UpdateInstallDeferral, c.Imposed)
 		rules.BootMinutes = c.BootMinutes()
 		rules.BootMinutesChoices = policy.UpdateBootMinutesChoices
-		rules.BootMinutesImposed = policy.Imposed(c.UpdateBootMinutes, c.Imposed)
 	}
 	return rules
 }
@@ -52,7 +42,7 @@ func (a *App) updateRules() UpdateRules {
 var errUpdateRule = errors.New("Cette valeur n’est pas proposée.")
 
 // SetComputerUpdateRule, in the administrator mode, sets the rule for this
-// computer, for every person.
+// computer, for every person, even one it imposed before (ARCHITECTURE.md 8.2).
 func (p *API) SetComputerUpdateRule(rule string, value int) error {
 	a := p.app
 	if err := a.editComputer(func(c *policy.Computer) error {
@@ -61,12 +51,6 @@ func (p *API) SetComputerUpdateRule(rule string, value int) error {
 			return errUpdateRule
 		}
 		if (rule == policy.RuleBootMinutes || rule == policy.RuleInstallDeferral) && !a.onISO() {
-			return errUpdateRule
-		}
-		// A rule the organization imposed stays as it is (osixia-atoll-agent
-		// refuses it too); the administrator's own choice does not lock
-		// it, so that it may change it again.
-		if policy.Imposed(*setting, c.Imposed) {
 			return errUpdateRule
 		}
 		*setting = &policy.Setting[int]{Value: value}

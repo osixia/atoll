@@ -79,19 +79,17 @@ export function StartLock({setting, what, imposed, busy, run}: {setting: 'screen
 
 
 // The export or the import of this computer (Administration › Personnes):
-// closed, osixia-atoll-agent refuses it; fixed by the organisation, shown closed or
-// open and not changed here.
+// closed, osixia-atoll-agent refuses it; the administrator changes it
+// whoever set it, the organization file or an import (ARCHITECTURE.md 8.2).
 export function TransferLock({state, rule, busy, run}: {state: State; rule: 'export' | 'import'; busy: boolean; run: Run}) {
   if (!settingRules(state)) return null;
   const t = state.transfer;
   const forbidden = rule === 'export' ? t?.exportAllowed === false : t?.importAllowed === false;
-  const imposed = rule === 'export' ? !!t?.exportImposed : !!t?.importImposed;
   const what = rule === 'export' ? 'l’export' : 'l’import';
-  const [state_, action] = imposed
-    ? [forbidden ? 'Interdit sur cet ordinateur.' : 'Autorisé sur cet ordinateur.', 'Ce choix est fixé par l’administrateur.']
-    : forbidden ? ['Interdit sur cet ordinateur.', `Cliquez pour autoriser de nouveau ${what}.`]
+  const [state_, action] = forbidden
+    ? ['Interdit sur cet ordinateur.', `Cliquez pour autoriser de nouveau ${what}.`]
     : ['Autorisé.', `Cliquez pour interdire ${what} sur cet ordinateur.`];
-  return <LockToggle state={state_} action={action} pressed={forbidden} busy={busy || imposed} change={on => void run(() => api().SetTransferRule(rule, !on))}/>;
+  return <LockToggle state={state_} action={action} pressed={forbidden} busy={busy} change={on => void run(() => api().SetTransferRule(rule, !on))}/>;
 }
 
 // A part of the rules of the devices of every islet (desktop/device_policy.go):

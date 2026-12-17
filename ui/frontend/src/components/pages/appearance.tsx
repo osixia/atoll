@@ -197,13 +197,12 @@ export function ComputerNameSection({state, busy, run}: {state: State; busy: boo
 
 export function InventoryNumberSection({state, busy, run}: {state: State; busy: boolean; run(action: () => Promise<void>): Promise<void>}) {
   const current = state.transfer?.inventoryNumber ?? '';
-  const imposed = !!state.transfer?.inventoryImposed;
   const [draft, setDraft] = useState<{from: string; value: string}>();
   const [saved, setSaved] = useState<string>();
-  const number = !imposed && draft?.from === current ? draft.value : current;
+  const number = draft?.from === current ? draft.value : current;
   const changed = number !== current;
   const tooLong = new TextEncoder().encode(number).length > 128;
-  const editable = state.organizationEditable && !imposed;
+  const editable = state.organizationEditable;
   return <form onSubmit={event => {
     event.preventDefault();
     if (busy || !editable || !changed || tooLong) return;
@@ -218,11 +217,9 @@ export function InventoryNumberSection({state, busy, run}: {state: State; busy: 
         <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
           <Label htmlFor="inventory-number">Numéro d’inventaire</Label>
           <Input id="inventory-number" value={number} disabled={busy || !editable}
-            aria-describedby={imposed || tooLong ? 'inventory-number-help' : undefined}
+            aria-describedby={tooLong ? 'inventory-number-help' : undefined}
             onChange={event => { setDraft({from: current, value: event.target.value}); setSaved(undefined); }}/>
-          {(imposed || tooLong) && <p id="inventory-number-help" className="text-sm text-muted-foreground">
-            {imposed ? `Fixé ${setBy(state)}.` : 'Ce numéro est trop long.'}
-          </p>}
+          {tooLong && <p id="inventory-number-help" className="text-sm text-muted-foreground">Ce numéro est trop long.</p>}
         </SettingsRow>
       </SettingsGroup>
       {editable && <SaveLine disabled={busy || !changed || tooLong} saved={saved === current && !changed}/>}

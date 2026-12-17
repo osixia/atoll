@@ -382,7 +382,7 @@ export interface State {
   // The rules of the updates of the computer and of its islets, in days,
   // changed in the administrator mode only.
   updateRules?: UpdateRules;
-  computerLimits?: Record<ComputerLimit, {value: number; choices: number[]; imposed: boolean}>;
+  computerLimits?: Record<ComputerLimit, {value: number; choices: number[]}>;
   // The battery as osixia-atoll-agent watches it, and the thresholds of the
   // computer (ARCHITECTURE.md 10.3).
   batteryGuard?: BatteryGuard;
@@ -474,7 +474,7 @@ export interface State {
   // for the neutral one; the person's own, editable unless the policy
   // imposes it.
   publicName: string;
-  transfer?: {exportAllowed: boolean; exportImposed: boolean; importAllowed: boolean; importImposed: boolean; inventoryNumber: string; inventoryImposed: boolean};
+  transfer?: {exportAllowed: boolean; importAllowed: boolean; inventoryNumber: string};
   // The administrator mode of osixia-atoll-agent (ARCHITECTURE.md 12.10): available
   // once it told it; without a code (protected), always open; until and
   // retryAfter in milliseconds, 0 without.
@@ -1275,18 +1275,12 @@ export interface SystemUpdate {
   ready?: boolean;
   error?: string;
   prepareAllowed: boolean;
-  prepareImposed: boolean;
 }
 export interface UpdateRules extends Record<UpdateRule, number> {
   deferralChoices: number[];
   maxAgeChoices: number[];
   checkHoursChoices: number[];
   bootMinutesChoices?: number[];
-  bootMinutesImposed: boolean;
-  installDeferralImposed?: boolean;
-  maxAgeImposed?: boolean;
-  downloadDeferralImposed?: boolean;
-  checkHoursImposed?: boolean;
 }
 
 // The new versions of the islets in their state of base: what osixia-atoll-agent

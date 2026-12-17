@@ -145,7 +145,7 @@ func setComputer(store *policystore.Store, r *agentv1.Request) (bool, error) {
 			return false, err
 		}
 	}
-	changed, err := store.SetComputerLocally(c)
+	changed, err := store.SetComputer(c)
 	if changed {
 		log.Printf("policy: configuration of the computer changed")
 	}
