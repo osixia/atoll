@@ -82,12 +82,12 @@ func recoverTransferCommit(path string, store *policystore.Store, known func(str
 	defer release()
 	// Retain any setting that was independently changed after the import.
 	if c.Computer != nil && sameTransferDocument(store.Computer(), *c.Computer) {
-		if _, err := store.SetComputer(c.OldComputer); err != nil {
+		if _, err := store.ImportComputer(c.OldComputer); err != nil {
 			return err
 		}
 	}
 	if c.Organization != nil && sameTransferDocument(store.Organization(), *c.Organization) {
-		if _, err := store.SetOrganization(c.OldOrganization); err != nil {
+		if _, err := store.ImportOrganization(c.OldOrganization); err != nil {
 			return err
 		}
 	}

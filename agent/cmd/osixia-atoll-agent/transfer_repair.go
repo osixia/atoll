@@ -210,7 +210,7 @@ func (t *policyTransfer) repairPendingImport(id, administratorCode, activation s
 		return nil, errPersonUnknown
 	}
 	if !t.store.Computer().ImportAllowed() {
-		return nil, errImportForbidden
+		return nil, t.forbidden(errImportForbidden, "import", "L’import est interdit")
 	}
 	if administratorCode == "" && activation == "" {
 		return nil, errors.New("Confirmez le code administrateur.")
@@ -246,7 +246,7 @@ func (t *policyTransfer) repairPendingImport(id, administratorCode, activation s
 		return nil, err
 	}
 	if !t.store.Computer().ImportAllowed() {
-		return nil, errImportForbidden
+		return nil, t.forbidden(errImportForbidden, "import", "L’import est interdit")
 	}
 	if err := t.pending.makeOrphanPending(id); err != nil {
 		return nil, errors.Join(err, t.pending.ReconcilePeople(t.people.Known))

@@ -6,6 +6,7 @@ import (
 	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -78,6 +79,9 @@ type Computer struct {
 	// BlockedModules are the kernel modules forbidden on this computer, on
 	// our ISO (modules.go); always applied, the person having no say.
 	BlockedModules []string `json:"blockedModules,omitempty"`
+	// Lifted and Locked are the marks of the locks of the MDM (mdm.go).
+	Lifted []string        `json:"lifted,omitempty"`
+	Locked map[string]Lock `json:"locked,omitempty"`
 }
 
 // BeforeOpening is what the computer lets in before a vault opens
@@ -111,6 +115,9 @@ func (p Computer) USBFallback() bool { return !p.USBFallbackOff }
 
 // Validate checks every value the configuration gives.
 func (p Computer) Validate() error {
+	if err := validateMarks(reflect.TypeFor[Computer](), p.Lifted, p.Locked); err != nil {
+		return err
+	}
 	if p.InventoryNumber != nil && (len(p.InventoryNumber.Value) > 128 || !utf8.ValidString(p.InventoryNumber.Value) || strings.ContainsFunc(p.InventoryNumber.Value, unicode.IsControl)) {
 		return errors.New("Donnez un numéro d’inventaire de 128 caractères au plus, sans caractère de contrôle.")
 	}

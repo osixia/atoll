@@ -9,6 +9,7 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -182,6 +183,9 @@ type Policy struct {
 	// Catalogs are the private catalogs the organisation gives the person,
 	// by their publisher, each with her token (catalogs.go).
 	Catalogs map[string]PrivateCatalog `json:"catalogs,omitempty"`
+	// Lifted and Locked are the marks of the locks of the MDM (mdm.go).
+	Lifted []string        `json:"lifted,omitempty"`
+	Locked map[string]Lock `json:"locked,omitempty"`
 }
 
 // Organization is the configuration of the organisation of this computer
@@ -210,6 +214,9 @@ type Organization struct {
 	// keeps it for every person, none choosing hers.
 	Background      string `json:"background,omitempty"`
 	BackgroundFixed bool   `json:"backgroundFixed,omitempty"`
+	// Locked is shown by osixia-atoll-agent, with an MDM: every setting of
+	// the organisation is its own (mdm.go).
+	Locked map[string]Lock `json:"locked,omitempty"`
 }
 
 // Support is the help desk of the organisation, in plain text the interface
@@ -255,6 +262,9 @@ const MaxLogo = 128 << 10
 // Validate checks the organisation: empty, or named, with its logo, its
 // assistance, its catalog and its keys revoked.
 func (o Organization) Validate() error {
+	if err := validateLocks(reflect.TypeFor[Organization](), o.Locked); err != nil {
+		return err
+	}
 	if !isletfile.ValidRevoked(o.RevokedKeys) {
 		return errors.New("clés révoquées invalides")
 	}
@@ -343,6 +353,9 @@ func ParseKeeping(data []byte, former Policy) (Policy, error) {
 
 // Validate checks every value the policy gives.
 func (p Policy) Validate() error {
+	if err := validateMarks(reflect.TypeFor[Policy](), p.Lifted, p.Locked); err != nil {
+		return err
+	}
 	if err := p.validateLockOff(); err != nil {
 		return err
 	}

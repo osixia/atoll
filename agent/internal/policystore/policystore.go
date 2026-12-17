@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -52,6 +53,8 @@ type Store struct {
 	lastFile string
 	pins     map[string]int
 	checked  map[string]bool
+	// mdm is what the MDM gives, nil without (mdm.go).
+	mdm *mdmState
 }
 
 // Open reads the policies of dir, created for root alone if missing. A file
@@ -87,6 +90,9 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.organization, err = policy.LoadOrganization(filepath.Join(dir, organizationFile)); err != nil {
 		return nil, fmt.Errorf("configuration of the organisation: %w", err)
+	}
+	if err := s.loadMDM(); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -188,11 +194,14 @@ func validPerson(person string) bool {
 	return true
 }
 
-// Effective is the policy that applies to person: theirs, the only one.
+// Effective is the policy that applies to person: theirs, the only one,
+// with what the MDM gives and locks (mdm.go).
 func (s *Store) Effective(person string) policy.Policy {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.people[person]
+	p := s.personNow(person)
+	p.Locked = nil
+	return p
 }
 
 // Get is the policy of person, refused for an identifier not valid.
@@ -202,7 +211,9 @@ func (s *Store) Get(person string) (policy.Policy, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.people[person], nil
+	p := s.personNow(person)
+	p.Locked = nil
+	return p, nil
 }
 
 // WithInitialImages supplies the images still promised by imported policies,
@@ -212,8 +223,14 @@ func (s *Store) WithInitialImages(use func(map[string]bool)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	images := map[string]bool{}
-	for _, p := range s.people {
-		for _, rule := range p.Islets {
+	people := maps.Clone(s.people)
+	if s.mdm != nil {
+		for person := range s.mdm.people {
+			people[person] = policy.Policy{}
+		}
+	}
+	for person := range people {
+		for _, rule := range s.personNow(person).Islets {
 			if rule.InitialImage != "" {
 				images[rule.InitialImage] = true
 			}
@@ -222,8 +239,11 @@ func (s *Store) WithInitialImages(use func(map[string]bool)) {
 	use(images)
 }
 
-// Set replaces the policy of person by p, already read strictly; an empty
-// one removes it. It reports whether the policy changed.
+// Set replaces the policy of person by p, already read strictly, the
+// policy in force as read (Get) and changed; an empty one removes it. With
+// an MDM, what it locks for everyone is refused, what it locks for the
+// person lifted where p no longer imposes it (contracts/policy,
+// LocalizePolicy). It reports whether the policy changed.
 func (s *Store) Set(person string, p policy.Policy) (bool, error) {
 	if !validPerson(person) {
 		return false, errors.New("Personne inconnue.")
@@ -233,6 +253,13 @@ func (s *Store) Set(person string, p policy.Policy) (bool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p, err := policy.LocalizePolicy(s.people[person], p, s.mdm.personLayer(person), policy.Administer)
+	if err != nil {
+		return false, err
+	}
+	if err := p.Validate(); err != nil {
+		return false, err
+	}
 	if reflect.DeepEqual(s.people[person], p) {
 		return false, nil
 	}
@@ -252,11 +279,73 @@ func (s *Store) Set(person string, p policy.Policy) (bool, error) {
 	return true, nil
 }
 
-// Computer is the configuration of the computer.
+// UpdateLocal changes, by change, the policy the administrator gave
+// person, as the system keeps it up to date (an initial image consumed):
+// never what the MDM gives, which change does not see and which no copy
+// of it takes; change tells whether it changed something. It reports
+// whether the policy changed.
+func (s *Store) UpdateLocal(person string, change func(*policy.Policy) bool) (bool, error) {
+	if !validPerson(person) {
+		return false, errors.New("Personne inconnue.")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.people[person]
+	p.Islets = maps.Clone(p.Islets)
+	if !change(&p) {
+		return false, nil
+	}
+	if err := p.Validate(); err != nil {
+		return false, err
+	}
+	if err := policy.ResolvePolicy(p, s.mdm.personLayer(person)).Validate(); err != nil {
+		return false, err
+	}
+	if err := s.missingFiles(p.Files()); err != nil {
+		return false, err
+	}
+	if err := write(filepath.Join(s.dir, peopleDir, person+".json"), p, reflect.DeepEqual(p, policy.Policy{})); err != nil {
+		return false, err
+	}
+	clear(s.revisions)
+	if reflect.DeepEqual(p, policy.Policy{}) {
+		delete(s.people, person)
+	} else {
+		s.people[person] = p
+	}
+	s.pruneFiles()
+	return true, nil
+}
+
+// Remove removes the policy of person, removed from this computer: that of
+// the administrator; what the MDM gives stays its own, until it says
+// otherwise.
+func (s *Store) Remove(person string) error {
+	if !validPerson(person) {
+		return errors.New("Personne inconnue.")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.people[person]; !ok {
+		return nil
+	}
+	if err := write(filepath.Join(s.dir, peopleDir, person+".json"), nil, true); err != nil {
+		return err
+	}
+	clear(s.revisions)
+	delete(s.people, person)
+	s.pruneFiles()
+	return nil
+}
+
+// Computer is the configuration of the computer in force, with what the
+// MDM gives and locks (mdm.go).
 func (s *Store) Computer() policy.Computer {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.computer
+	c := s.computerNow()
+	c.Locked = nil
+	return c
 }
 
 // OnAdminMinutesChanged applies the persisted limit at startup and each
@@ -265,19 +354,41 @@ func (s *Store) OnAdminMinutesChanged(apply func(int)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.adminMinutes = apply
-	apply(s.computer.AdminDurationMinutes())
+	apply(s.computerNow().AdminDurationMinutes())
 }
 
 // SetComputer replaces the configuration of the computer by p, already read
-// strictly; an empty one removes it. It reports whether it changed. Without
-// a MDM, nothing is above the administrator: what it imposed, it changes or
-// lifts here (ARCHITECTURE.md 8.2).
+// strictly, the configuration in force as read (Computer) and changed; an
+// empty one removes it. It reports whether it changed. Without a MDM,
+// nothing is above the administrator: what it imposed, it changes or
+// lifts here (ARCHITECTURE.md 8.2); with one, as Set.
 func (s *Store) SetComputer(p policy.Computer) (bool, error) {
+	return s.setComputer(p, policy.Administer)
+}
+
+// ImportComputer is SetComputer for a configuration from a folder, or
+// back to the one before it: what the MDM locks stays, never refused
+// (ARCHITECTURE.md 8.6).
+func (s *Store) ImportComputer(p policy.Computer) (bool, error) {
+	return s.setComputer(p, policy.Import)
+}
+
+func (s *Store) setComputer(p policy.Computer, mode policy.WriteMode) (bool, error) {
 	if err := p.Validate(); err != nil {
 		return false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p, err := policy.LocalizeComputer(s.computer, p, s.mdm.computerLayer(), mode)
+	if err != nil {
+		return false, err
+	}
+	if err := p.Validate(); err != nil {
+		return false, err
+	}
+	if err := policy.ResolveComputer(p, s.mdm.computerLayer()).Validate(); err != nil {
+		return false, err
+	}
 	if reflect.DeepEqual(s.computer, p) {
 		return false, nil
 	}
@@ -285,26 +396,39 @@ func (s *Store) SetComputer(p policy.Computer) (bool, error) {
 		return false, err
 	}
 	clear(s.revisions)
-	if s.adminMinutes != nil && s.computer.AdminDurationMinutes() != p.AdminDurationMinutes() {
-		s.adminMinutes(p.AdminDurationMinutes())
-	}
+	before := s.computerNow().AdminDurationMinutes()
 	s.computer = p
+	if after := s.computerNow().AdminDurationMinutes(); s.adminMinutes != nil && before != after {
+		s.adminMinutes(after)
+	}
 	return true, nil
 }
 
-// Organization is the configuration of the organisation.
+// Organization is the configuration of the organisation in force: with an
+// MDM, its own (mdm.go).
 func (s *Store) Organization() policy.Organization {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.organization
+	o := s.organizationNow()
+	o.Locked = nil
+	return o
 }
 
 // SetOrganization replaces the configuration of the organisation by o,
 // already read strictly, preserving the keys already revoked.
-// It reports whether the configuration changed.
+// It reports whether the configuration changed. With an MDM, the identity
+// and the trust of the organisation are its own: refused unless the same
+// (ARCHITECTURE.md 2.1).
 func (s *Store) SetOrganization(o policy.Organization) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.mdm != nil {
+		if unchanged(o, s.organizationNow()) {
+			return false, nil
+		}
+		return false, policy.ErrLockedByOrganization
+	}
+	o.Locked = nil
 	keys := slices.Clone(o.RevokedKeys)
 	for _, revoked := range s.organization.RevokedKeys {
 		if !slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, revoked) }) {
@@ -330,8 +454,19 @@ func (s *Store) SetOrganization(o policy.Organization) (bool, error) {
 	return true, nil
 }
 
+// ImportOrganization is SetOrganization for a configuration from a
+// folder, or back to the one before it: with an MDM, it changes nothing,
+// never refused (ARCHITECTURE.md 8.6).
+func (s *Store) ImportOrganization(o policy.Organization) (bool, error) {
+	if s.Managed() {
+		return false, nil
+	}
+	return s.SetOrganization(o)
+}
+
 // Revision changes with the policy that applies to person and with the
-// configurations of the computer and of its organisation: the first bytes
+// configurations of the computer and of its organisation, and with what
+// the MDM locks of them: the first bytes
 // of the SHA-256 of its JSON. The same policy gives the same revision,
 // after a restart of osixia-atoll-agent too.
 func (s *Store) Revision(person string) string {
@@ -344,7 +479,7 @@ func (s *Store) Revision(person string) string {
 		Policy       policy.Policy       `json:"policy"`
 		Computer     policy.Computer     `json:"computer"`
 		Organization policy.Organization `json:"organization"`
-	}{s.people[person], s.computer, s.organization})
+	}{s.personNow(person), s.computerNow(), s.organizationNow()})
 	if err != nil {
 		return ""
 	}
@@ -359,12 +494,11 @@ func (s *Store) Revision(person string) string {
 // write replaces path by the document p whole: written aside, flushed,
 // then renamed; an empty one removes the file.
 func write(path string, p any, empty bool) error {
-	dir := filepath.Dir(path)
 	if empty {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		return syncDir(dir)
+		return syncDir(filepath.Dir(path))
 	}
 	data, err := json.Marshal(p)
 	if err != nil {
@@ -373,6 +507,13 @@ func write(path string, p any, empty bool) error {
 	if len(data) > policy.MaxSize {
 		return errors.New("Politique trop volumineuse.")
 	}
+	return writeBytes(path, data)
+}
+
+// writeBytes replaces path by data whole: written aside, flushed, then
+// renamed.
+func writeBytes(path string, data []byte) error {
+	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".policy-*")
 	if err != nil {
 		return err
@@ -412,8 +553,8 @@ func (s *Store) WithOptionalVault(person string, remove func() error) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if required, _ := s.people[person].VaultNow(); required {
-		return errors.New("Le code de déverrouillage est imposé par l’administrateur.")
+	if required, _ := s.personNow(person).VaultNow(); required {
+		return errors.New("Le code de déverrouillage est imposé " + policy.SetBy(s.personNow(person).Locked, "vault") + ".")
 	}
 	return remove()
 }

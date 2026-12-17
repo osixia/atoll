@@ -37,16 +37,18 @@ func withPolicy(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 		switch r.Action {
 		case agentv1.Action_ACTION_POLICY:
 			response = call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
-			// The passwords of the Wi-Fi of the organisation stay here.
-			effective := store.Effective(person)
+			// The passwords of the Wi-Fi of the organisation stay here; what
+			// the MDM locks is shown (Locked), for the interface to say who
+			// set it.
+			effective := store.ShownPolicy(person)
 			response.IsletsProvided = len(effective.RequiredIslets()) > 0 || len(effective.InitialIslets()) > 0
 			var err error
 			response.Policy, err = json.Marshal(effective.WithoutSecrets())
 			if err == nil {
-				response.Computer, err = json.Marshal(store.Computer())
+				response.Computer, err = json.Marshal(store.ShownComputer())
 			}
 			if err == nil {
-				response.Organization, err = json.Marshal(store.Organization())
+				response.Organization, err = json.Marshal(store.ShownOrganization())
 			}
 			if err != nil {
 				response.Error = err.Error()
@@ -198,6 +200,9 @@ func savedPlace(r *agentv1.Request) string {
 func editGivenVPN(ctx context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, store *policystore.Store, person string, vpns policyVPNs, place string, r *agentv1.Request) (*agentv1.Response, bool) {
 	key := vpns.GivenKey(place)
 	former, err := store.Get(person)
+	if err == nil {
+		err = lockedForAll(store, person, "vpns")
+	}
 	if err != nil {
 		response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 		response.Error = err.Error()
@@ -261,11 +266,32 @@ func adoptVPN(store *policystore.Store, person string, vpns policyVPNs, place, k
 	})
 }
 
+// lockedForAll refuses a change of the setting key of the policy of
+// person that its MDM locks for everyone, before any side effect of the
+// change (ARCHITECTURE.md 8.2).
+func lockedForAll(store *policystore.Store, person, key string) error {
+	if store.ShownPolicy(person).Locked[key] == policy.LockAll {
+		return policy.ErrLockedByOrganization
+	}
+	return nil
+}
+
 // releaseNetwork removes from the policy the network of r,
 // which stays this computer's (ACTION_RELEASE_NETWORK): a Wi-Fi with its
 // password, the cable as each port signs in, a private network with its
 // key, its addresses, its account and its uses.
 func releaseNetwork(store *policystore.Store, person string, network func() *netvm.Manager, vpns policyVPNs, r *agentv1.Request) (bool, error) {
+	// Refused before anything is given back to this computer.
+	key := "wifiNetworks"
+	switch {
+	case r.Place.GetId() != "":
+		key = "vpns"
+	case len(r.Wifi.GetSsid()) == 0 && r.Id != "":
+		key = "cableAccount"
+	}
+	if err := lockedForAll(store, person, key); err != nil {
+		return false, err
+	}
 	if place := r.Place.GetId(); place != "" {
 		if vpns == nil {
 			return false, errors.New("Réseau privé inconnu.")

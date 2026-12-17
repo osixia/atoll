@@ -261,13 +261,33 @@ var (
 	errImportForbidden = errors.New("L’import est interdit par l’administrateur.")
 )
 
+// refusedBy is a refusal by a rule of the configuration of the computer
+// that its MDM locks: it says so (ARCHITECTURE.md 8.2), errors.Is still
+// finding the refusal of the administrator it stands for.
+type refusedBy struct {
+	refusal error
+	text    string
+}
+
+func (e refusedBy) Error() string { return e.text }
+func (e refusedBy) Unwrap() error { return e.refusal }
+
+// forbidden is refusal, said « par votre organisation » when the MDM
+// locks the setting key, as what, its subject, followed by who.
+func (t *policyTransfer) forbidden(refusal error, key, what string) error {
+	if by := t.store.ComputerSetBy(key); by != policy.SetByAdministrator {
+		return refusedBy{refusal: refusal, text: what + " " + by + "."}
+	}
+	return refusal
+}
+
 // exportContext writes on a key; the options read before it, also by the
 // duplication of a person, give nothing out and stay allowed.
 func (t *policyTransfer) exportContext(ctx context.Context, r *agentv1.Request, omitted *referenceOmissions) (string, string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.store.Computer().ExportAllowed() {
-		return "", "", errExportForbidden
+		return "", "", t.forbidden(errExportForbidden, "export", "L’export est interdit")
 	}
 	usb, err := t.usb()
 	if err != nil {
@@ -409,7 +429,7 @@ func (t *policyTransfer) importArchive(ctx context.Context, r *agentv1.Request) 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.store.Computer().ImportAllowed() {
-		return "", false, false, nil, errImportForbidden
+		return "", false, false, nil, t.forbidden(errImportForbidden, "import", "L’import est interdit")
 	}
 	usb, e := t.usb()
 	if e != nil {

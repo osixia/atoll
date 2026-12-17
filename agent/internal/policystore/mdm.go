@@ -1,0 +1,406 @@
+package policystore
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// The locks of the MDM (ARCHITECTURE.md 8.2, « Qui verrouille »): its last
+// signed documents, kept apart from the documents of the local
+// administrator, as they came, under mdm/ (anchor.json, organization.json,
+// computer.json, people/<person>.json). Each is checked again at each
+// start against the anchor kept with them; the value in force is computed
+// by contracts/policy (Resolve…), here alone, and every local write is
+// checked by it (Localize…).
+
+const (
+	mdmDir        = "mdm"
+	mdmAnchorFile = "anchor.json"
+)
+
+var (
+	errOtherMDM   = errors.New("Cet ordinateur dépend déjà d’un autre MDM.")
+	errMDMOlder   = errors.New("document du MDM refusé : pas plus récent que celui appliqué")
+	errMDMTwice   = errors.New("document du MDM refusé : donné deux fois")
+	errMDMInvalid = errors.New("documents du MDM invalides")
+)
+
+// mdmDoc is a document of the MDM checked, with its bytes as signed.
+type mdmDoc struct {
+	raw     []byte
+	checked policy.CheckedMDM
+}
+
+// mdmState is what the MDM gives this computer; nil without an MDM.
+type mdmState struct {
+	anchor       policy.MDMAnchor
+	organization *mdmDoc
+	computer     *mdmDoc
+	people       map[string]*mdmDoc
+}
+
+func (m *mdmState) personLayer(person string) *policy.MDMLayer[policy.Policy] {
+	if m == nil || m.people[person] == nil {
+		return nil
+	}
+	c := m.people[person].checked
+	return &policy.MDMLayer[policy.Policy]{Document: c.Policy, Locks: c.Locks}
+}
+
+func (m *mdmState) computerLayer() *policy.MDMLayer[policy.Computer] {
+	if m == nil || m.computer == nil {
+		return nil
+	}
+	c := m.computer.checked
+	return &policy.MDMLayer[policy.Computer]{Document: c.Computer, Locks: c.Locks}
+}
+
+func (m *mdmState) organizationDoc() *policy.Organization {
+	if m == nil || m.organization == nil {
+		return nil
+	}
+	return &m.organization.checked.Organization
+}
+
+// doc is the document of kind for person kept, nil without.
+func (m *mdmState) doc(kind, person string) *mdmDoc {
+	switch kind {
+	case policy.MDMOrganization:
+		return m.organization
+	case policy.MDMComputer:
+		return m.computer
+	}
+	return m.people[person]
+}
+
+func (m *mdmState) set(d *mdmDoc) {
+	switch d.checked.Kind {
+	case policy.MDMOrganization:
+		m.organization = d
+	case policy.MDMComputer:
+		m.computer = d
+	default:
+		m.people[d.checked.Person] = d
+	}
+}
+
+func (s *Store) mdmPath(kind, person string) string {
+	switch kind {
+	case policy.MDMOrganization:
+		return filepath.Join(s.dir, mdmDir, organizationFile)
+	case policy.MDMComputer:
+		return filepath.Join(s.dir, mdmDir, computerFile)
+	}
+	return filepath.Join(s.dir, mdmDir, peopleDir, person+".json")
+}
+
+// loadMDM reads and checks again the documents of the MDM kept. Without
+// its anchor, nothing may be there. One that does not check refuses the
+// start: going on without it would lift what it locks, and it was
+// written only once checked.
+func (s *Store) loadMDM() error {
+	anchorData, err := readPrivate(filepath.Join(s.dir, mdmDir, mdmAnchorFile), policy.MaxSize)
+	if err != nil {
+		return fmt.Errorf("MDM: %w", err)
+	}
+	if anchorData == nil {
+		for _, kind := range []string{policy.MDMOrganization, policy.MDMComputer} {
+			if _, err := os.Lstat(s.mdmPath(kind, "")); err == nil {
+				return errMDMInvalid
+			}
+		}
+		if entries, _ := os.ReadDir(filepath.Join(s.dir, mdmDir, peopleDir)); len(entries) > 0 {
+			return errMDMInvalid
+		}
+		return nil
+	}
+	anchor, err := policy.ParseMDMAnchor(anchorData)
+	if err != nil {
+		return fmt.Errorf("MDM: %w", err)
+	}
+	m := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
+	load := func(kind, person string) error {
+		raw, err := readPrivate(s.mdmPath(kind, person), policy.MaxMDMDocument)
+		if err != nil || raw == nil {
+			return err
+		}
+		c, err := policy.ReadMDM(raw, anchor)
+		if err != nil {
+			return err
+		}
+		if c.Kind != kind || c.Person != person {
+			return errMDMInvalid
+		}
+		m.set(&mdmDoc{raw: raw, checked: c})
+		return nil
+	}
+	if err := load(policy.MDMOrganization, ""); err != nil {
+		return fmt.Errorf("MDM, organisation : %w", err)
+	}
+	if err := load(policy.MDMComputer, ""); err != nil {
+		return fmt.Errorf("MDM, ordinateur : %w", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(s.dir, mdmDir, peopleDir))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(entries) > maxPeople {
+		return errors.New("MDM: too many people")
+	}
+	for _, e := range entries {
+		// Written by the agent alone: anything else there is refused, as a
+		// document that does not check.
+		person, ok := strings.CutSuffix(e.Name(), ".json")
+		if strings.HasPrefix(e.Name(), ".policy-") && e.Type().IsRegular() {
+			// A write cut before its rename: not a document.
+			continue
+		}
+		if !ok || !validPerson(person) || !e.Type().IsRegular() {
+			return fmt.Errorf("MDM, personnes : %q inattendu", e.Name())
+		}
+		if err := load(policy.MDMPerson, person); err != nil {
+			return fmt.Errorf("MDM, personne %s : %w", person, err)
+		}
+	}
+	s.mdm = m
+	return nil
+}
+
+// readPrivate reads path, a regular file, without following a link, at
+// most max bytes; nil without error when it does not exist.
+func readPrivate(path string, max int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, errMDMInvalid
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, errMDMInvalid
+	}
+	return data, nil
+}
+
+// InstallMDM installs documents of the MDM, signed, for the MDM of anchor:
+// at its first installation, which ties this computer to it, and at each
+// synchronisation; the internal API of the MDM client (and of the tests).
+// Every document is checked before anything is written: signature,
+// computer, schema, a revision higher than the one applied (the same
+// bytes again change nothing), its files kept, the documents in force
+// valid; one refused refuses them all, the last valid staying applied.
+// It reports whether something changed.
+func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error) {
+	if err := anchor.Validate(); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mdm != nil && (!bytes.Equal(s.mdm.anchor.Key, anchor.Key) || s.mdm.anchor.Computer != anchor.Computer) {
+		return false, errOtherMDM
+	}
+	next := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
+	if s.mdm != nil {
+		*next = *s.mdm
+		next.people = make(map[string]*mdmDoc, len(s.mdm.people))
+		for k, v := range s.mdm.people {
+			next.people[k] = v
+		}
+	}
+	var fresh []*mdmDoc
+	seen := map[string]bool{}
+	for _, raw := range raws {
+		c, err := policy.ReadMDM(raw, anchor)
+		if err != nil {
+			return false, err
+		}
+		id := c.Kind + "/" + c.Person
+		if seen[id] {
+			return false, errMDMTwice
+		}
+		seen[id] = true
+		if kept := next.doc(c.Kind, c.Person); kept != nil {
+			if bytes.Equal(kept.raw, raw) {
+				continue
+			}
+			if c.Revision <= kept.checked.Revision {
+				return false, errMDMOlder
+			}
+		}
+		d := &mdmDoc{raw: raw, checked: c}
+		next.set(d)
+		fresh = append(fresh, d)
+	}
+	if len(next.people) > maxPeople {
+		return false, errors.New("MDM: too many people")
+	}
+	if err := s.missingFiles(policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Files()); err != nil {
+		return false, err
+	}
+	// What would be in force must hold: the MDM's with the administrator's.
+	if err := policy.ResolveComputer(s.computer, next.computerLayer()).Validate(); err != nil {
+		return false, err
+	}
+	if err := policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Validate(); err != nil {
+		return false, err
+	}
+	for _, d := range fresh {
+		if d.checked.Kind == policy.MDMPerson {
+			if err := policy.ResolvePolicy(s.people[d.checked.Person], next.personLayer(d.checked.Person)).Validate(); err != nil {
+				return false, err
+			}
+		}
+	}
+	if s.mdm == nil {
+		data, err := marshalAnchor(anchor)
+		if err != nil {
+			return false, err
+		}
+		if err := os.MkdirAll(filepath.Join(s.dir, mdmDir, peopleDir), 0o700); err != nil {
+			return false, err
+		}
+		if err := writeBytes(filepath.Join(s.dir, mdmDir, mdmAnchorFile), data); err != nil {
+			return false, err
+		}
+		s.mdm = &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
+	}
+	if len(fresh) == 0 {
+		return false, nil
+	}
+	adminBefore := s.computerNow().AdminDurationMinutes()
+	for _, d := range fresh {
+		if err := writeBytes(s.mdmPath(d.checked.Kind, d.checked.Person), d.raw); err != nil {
+			// Those written are each whole and checked: kept, as the next
+			// start reads them.
+			return true, err
+		}
+		s.mdm.set(d)
+	}
+	clear(s.revisions)
+	if after := s.computerNow().AdminDurationMinutes(); s.adminMinutes != nil && after != adminBefore {
+		s.adminMinutes(after)
+	}
+	s.pruneFiles()
+	return true, nil
+}
+
+func marshalAnchor(a policy.MDMAnchor) ([]byte, error) {
+	data, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := policy.ParseMDMAnchor(data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// Managed tells whether an MDM manages this computer.
+func (s *Store) Managed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mdm != nil
+}
+
+// personNow is the policy in force of person, with its locks shown; the
+// caller holds s.mu.
+func (s *Store) personNow(person string) policy.Policy {
+	return policy.ResolvePolicy(s.people[person], s.mdm.personLayer(person))
+}
+
+// computerNow is the configuration of the computer in force, with its
+// locks shown; the caller holds s.mu.
+func (s *Store) computerNow() policy.Computer {
+	return policy.ResolveComputer(s.computer, s.mdm.computerLayer())
+}
+
+// organizationNow is the configuration of the organisation in force, with
+// its locks shown; the caller holds s.mu.
+func (s *Store) organizationNow() policy.Organization {
+	return policy.ResolveOrganization(s.organization, s.mdm.organizationDoc(), s.mdm != nil)
+}
+
+// ShownPolicy, ShownComputer and ShownOrganization are the documents in
+// force as the interface reads them, Locked saying what the MDM holds.
+func (s *Store) ShownPolicy(person string) policy.Policy {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.personNow(person)
+}
+
+func (s *Store) ShownComputer() policy.Computer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.computerNow()
+}
+
+func (s *Store) ShownOrganization() policy.Organization {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.organizationNow()
+}
+
+// SetBy is who set the setting key of the policy of person, which the
+// person cannot change: « par votre organisation » for a lock of the MDM,
+// « par l’administrateur » otherwise.
+func (s *Store) SetBy(person, key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return policy.SetBy(s.personNow(person).Locked, key)
+}
+
+// ComputerSetBy is SetBy for a setting of the configuration of the
+// computer.
+func (s *Store) ComputerSetBy(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return policy.SetBy(s.computerNow().Locked, key)
+}
+
+// ImportedComputer is the configuration of the computer that an import of
+// c would put in force, nothing written: what the MDM locks stays
+// (ARCHITECTURE.md 8.6); without an MDM, c replaces the choices of the
+// administrator.
+func (s *Store) ImportedComputer(c policy.Computer) (policy.Computer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, err := policy.LocalizeComputer(s.computer, c, s.mdm.computerLayer(), policy.Import)
+	if err != nil {
+		return policy.Computer{}, err
+	}
+	out := policy.ResolveComputer(next, s.mdm.computerLayer())
+	out.Locked = nil
+	return out, out.Validate()
+}
+
+// unchanged tells two documents of the same type equal but for Locked,
+// which osixia-atoll-agent recomputes.
+func unchanged[T any](a, b T) bool {
+	clearLocked(&a)
+	clearLocked(&b)
+	return reflect.DeepEqual(a, b)
+}
+
+func clearLocked(doc any) {
+	if f := reflect.ValueOf(doc).Elem().FieldByName("Locked"); f.IsValid() {
+		f.Set(reflect.Zero(f.Type()))
+	}
+}

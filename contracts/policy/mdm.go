@@ -1,0 +1,574 @@
+package policy
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/osixia/atoll/contracts/strictjson"
+)
+
+// The locks of the MDM (ARCHITECTURE.md 8.2, « Qui verrouille »). For each
+// setting of the computer, of the organisation and of each person, the MDM
+// says one of three levels: locked for everyone (LockAll), nobody changing
+// it on the computer, administrator mode included; locked for the person
+// (LockPerson), the local administrator may lift it; free, its value a
+// default the administrator may replace. The MDM gives them in signed
+// documents (MDMDocument), kept by osixia-atoll-agent apart from the
+// documents of the local administrator; the value in force is computed
+// here alone (ResolvePolicy, ResolveComputer, ResolveOrganization), and
+// every local write is checked here, field by field, for every field of
+// the document (LocalizePolicy, LocalizeComputer).
+//
+// A setting is a field of the document, by its JSON name: a map (islets,
+// Wi-Fi networks…) is one setting, locked whole, what it gives inside
+// imposed or proposed for the person as the MDM writes it.
+
+// Lock is the level the MDM gives a setting, in its documents and in what
+// osixia-atoll-agent shows (Locked).
+type Lock string
+
+const (
+	LockAll    Lock = "all"
+	LockPerson Lock = "person"
+)
+
+// Who set a setting the person cannot change, in the words of the
+// interface and of the messages of osixia-atoll-agent: the administrator,
+// or the organisation for a lock of its MDM, never its name.
+const (
+	SetByAdministrator = "par l’administrateur"
+	SetByOrganization  = "par votre organisation"
+)
+
+// ErrLockedByOrganization refuses a change of what the MDM locks for
+// everyone.
+var ErrLockedByOrganization = errors.New("Réglé par votre organisation : ce réglage ne se change pas sur cet ordinateur.")
+
+// The kinds of documents of the MDM.
+const (
+	MDMOrganization = "organization"
+	MDMComputer     = "computer"
+	MDMPerson       = "person"
+)
+
+// MaxMDMDocument bounds a signed document of the MDM: a document of
+// MaxSize, its marks, and the base64 of the envelope.
+const MaxMDMDocument = 320 << 10
+
+const mdmDomain = "osixia-atoll mdm document v1\x00"
+
+// MDMAnchor is what a document of the MDM is checked by: the public key
+// the MDM signs with, and the computer it is for, as the MDM names it.
+// The MDM client gives it at the installation of the first documents; a
+// computer does not change of MDM (ARCHITECTURE.md 2.1).
+type MDMAnchor struct {
+	Key      []byte `json:"key"`
+	Computer string `json:"computer"`
+}
+
+var mdmComputer = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+// Validate checks the key and the name of the computer.
+func (a MDMAnchor) Validate() error {
+	if len(a.Key) != ed25519.PublicKeySize || !mdmComputer.MatchString(a.Computer) {
+		return errors.New("ancrage du MDM invalide")
+	}
+	return nil
+}
+
+// ParseMDMAnchor reads an anchor strictly.
+func ParseMDMAnchor(data []byte) (MDMAnchor, error) {
+	var a MDMAnchor
+	if err := decodeStrict(data, &a, "ancrage du MDM"); err != nil {
+		return MDMAnchor{}, err
+	}
+	return a, a.Validate()
+}
+
+// MDMDocument is what the MDM signs: one document, for one computer, of a
+// kind (the organisation, the computer, a person), with its revision,
+// higher at each change, and the locks of its settings; a setting it gives
+// without lock is free.
+type MDMDocument struct {
+	Computer string          `json:"computer"`
+	Kind     string          `json:"kind"`
+	Person   string          `json:"person,omitempty"`
+	Revision uint64          `json:"revision"`
+	Locks    map[string]Lock `json:"locks,omitempty"`
+	Document json.RawMessage `json:"document"`
+}
+
+// mdmEnvelope carries the signed bytes, as signed.
+type mdmEnvelope struct {
+	Payload   []byte `json:"payload"`
+	Signature []byte `json:"signature"`
+}
+
+// CheckedMDM is a document of the MDM checked by ReadMDM: one of
+// Organization, Computer and Policy given, by Kind.
+type CheckedMDM struct {
+	Kind         string
+	Person       string
+	Revision     uint64
+	Locks        map[string]Lock
+	Organization Organization
+	Computer     Computer
+	Policy       Policy
+}
+
+var mdmPerson = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+
+// ReadMDM checks raw, a document from the MDM, untrusted until then:
+// bounded, decoded strictly, signed by the key of anchor, for its
+// computer; then its document, strictly, as a local one, without the marks
+// of the administrator nor an imposed mark, the locks saying it; the
+// locks naming settings of its kind. The revision is the caller's to
+// compare.
+func ReadMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
+	invalid := func(why string) (CheckedMDM, error) {
+		return CheckedMDM{}, fmt.Errorf("document du MDM refusé : %s", why)
+	}
+	if err := anchor.Validate(); err != nil {
+		return CheckedMDM{}, err
+	}
+	if len(raw) > MaxMDMDocument {
+		return invalid("trop volumineux")
+	}
+	var envelope mdmEnvelope
+	if err := strictjson.Unmarshal(raw, &envelope); err != nil {
+		return invalid("illisible")
+	}
+	if !ed25519.Verify(ed25519.PublicKey(anchor.Key), mdmMessage(envelope.Payload), envelope.Signature) {
+		return invalid("signature invalide")
+	}
+	var d MDMDocument
+	if err := strictjson.Unmarshal(envelope.Payload, &d); err != nil {
+		return invalid("contenu illisible")
+	}
+	if d.Computer != anchor.Computer {
+		return invalid("destiné à un autre ordinateur")
+	}
+	if d.Revision == 0 {
+		return invalid("sans révision")
+	}
+	c := CheckedMDM{Kind: d.Kind, Person: d.Person, Revision: d.Revision, Locks: d.Locks}
+	if (d.Kind == MDMPerson) != (d.Person != "") || d.Person != "" && !mdmPerson.MatchString(d.Person) {
+		return invalid("personne invalide")
+	}
+	var err error
+	switch d.Kind {
+	case MDMOrganization:
+		// Its identity and its trust are the MDM's for everyone: no lock
+		// to say.
+		if len(d.Locks) != 0 {
+			return invalid("verrous de l’organisation")
+		}
+		if c.Organization, err = ParseOrganization(d.Document); err == nil && c.Organization.Locked != nil {
+			err = errors.New("marques locales")
+		}
+	case MDMComputer:
+		if c.Computer, err = ParseComputer(d.Document); err == nil {
+			err = givenByMDM(reflect.ValueOf(c.Computer), c.Computer.Imposed, d.Locks)
+			c.Computer = canonical(c.Computer)
+		}
+	case MDMPerson:
+		if c.Policy, err = Parse(d.Document); err == nil {
+			err = givenByMDM(reflect.ValueOf(c.Policy), c.Policy.Imposed, d.Locks)
+			// In the form the local documents are compared in: the Wi-Fi
+			// networks always imposed.
+			c.Policy = canonical(c.Policy).Normalized()
+		}
+	default:
+		return invalid("nature inconnue")
+	}
+	if err != nil {
+		return invalid(err.Error())
+	}
+	return c, nil
+}
+
+// SignMDM signs d with key: for the tests, and for the MDM. The result is
+// checked by ReadMDM, against the public key of key.
+func SignMDM(d MDMDocument, key ed25519.PrivateKey) ([]byte, error) {
+	if len(key) != ed25519.PrivateKeySize {
+		return nil, errors.New("clé du MDM invalide")
+	}
+	payload, err := json.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(mdmEnvelope{Payload: payload, Signature: ed25519.Sign(key, mdmMessage(payload))})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := ReadMDM(raw, MDMAnchor{Key: key.Public().(ed25519.PublicKey), Computer: d.Computer}); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func mdmMessage(payload []byte) []byte {
+	return append([]byte(mdmDomain), payload...)
+}
+
+// givenByMDM refuses in a document of the MDM what is the local
+// administrator's or says a level otherwise than by its locks: the marks
+// Lifted and Locked, the imposed mark of the document or of a setting.
+func givenByMDM(doc reflect.Value, imposed bool, locks map[string]Lock) error {
+	if imposed {
+		return errors.New("marque « imposé » : les verrous le disent")
+	}
+	for _, f := range documentFields(doc.Type()) {
+		v := doc.Field(f.index)
+		switch {
+		case f.mark && !v.IsZero():
+			return fmt.Errorf("marque locale %s", f.key)
+		case f.setting && v.Interface().(settingValue).imposedMark():
+			return fmt.Errorf("%s : les verrous disent ce qui est imposé", f.key)
+		}
+	}
+	return validateLocks(doc.Type(), locks)
+}
+
+// settingValue is a *Setting[T], whatever T.
+type settingValue interface {
+	imposedMark() bool
+	withImposed(bool) any
+}
+
+func (s *Setting[T]) imposedMark() bool { return s != nil && s.Imposed }
+
+func (s *Setting[T]) withImposed(imposed bool) any {
+	if s == nil {
+		return s
+	}
+	c := *s
+	c.Imposed = imposed
+	return &c
+}
+
+var settingType = reflect.TypeFor[settingValue]()
+
+// documentField is a field of a document: a setting, or a mark
+// (imposed, lifted, locked) that is none.
+type documentField struct {
+	index   int
+	key     string
+	setting bool
+	mark    bool
+}
+
+var fieldsCache sync.Map
+
+// documentFields are the fields of a document type, by their JSON name,
+// read from the type itself: no list kept by hand.
+func documentFields(t reflect.Type) []documentField {
+	if cached, ok := fieldsCache.Load(t); ok {
+		return cached.([]documentField)
+	}
+	var fields []documentField
+	for i := range t.NumField() {
+		f := t.Field(i)
+		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if !f.IsExported() || key == "" || key == "-" {
+			continue
+		}
+		fields = append(fields, documentField{
+			index:   i,
+			key:     key,
+			setting: f.Type.Implements(settingType),
+			mark:    key == "imposed" || key == "lifted" || key == "locked",
+		})
+	}
+	fieldsCache.Store(t, fields)
+	return fields
+}
+
+// settingKey tells a setting of the document type t.
+func settingKey(t reflect.Type, key string) bool {
+	return slices.ContainsFunc(documentFields(t), func(f documentField) bool { return f.key == key && !f.mark })
+}
+
+func validateLocks(t reflect.Type, locks map[string]Lock) error {
+	for key, lock := range locks {
+		if !settingKey(t, key) {
+			return fmt.Errorf("verrou d’un réglage inconnu : %q", key)
+		}
+		if lock != LockAll && lock != LockPerson {
+			return fmt.Errorf("niveau de verrou inconnu : %q", lock)
+		}
+	}
+	return nil
+}
+
+// validateMarks checks the marks of a local document: Lifted, settings of
+// t, sorted, each once; Locked, as validateLocks.
+func validateMarks(t reflect.Type, lifted []string, locked map[string]Lock) error {
+	for i, key := range lifted {
+		if !settingKey(t, key) || i > 0 && lifted[i-1] >= key {
+			return errors.New("réglages levés invalides")
+		}
+	}
+	return validateLocks(t, locked)
+}
+
+// MDMLayer is what the MDM gives for one document: its settings, and the
+// locks of its settings.
+type MDMLayer[T any] struct {
+	Document T
+	Locks    map[string]Lock
+}
+
+// ResolvePolicy is the policy in force of a person, from local, that of
+// the local administrator, and m, the MDM's (nil without); its Locked
+// says which settings the MDM's locks hold.
+func ResolvePolicy(local Policy, m *MDMLayer[Policy]) Policy {
+	local.Locked = nil
+	if m == nil {
+		local.Lifted = nil
+		return local
+	}
+	var out Policy
+	out.Locked = resolve(reflect.ValueOf(&out).Elem(), reflect.ValueOf(local.Normalized()), reflect.ValueOf(m.Document), m.Locks, local.Lifted)
+	return out
+}
+
+// ResolveComputer is the configuration of the computer in force, as
+// ResolvePolicy.
+func ResolveComputer(local Computer, m *MDMLayer[Computer]) Computer {
+	local.Locked = nil
+	if m == nil {
+		local.Lifted = nil
+		return local
+	}
+	var out Computer
+	out.Locked = resolve(reflect.ValueOf(&out).Elem(), reflect.ValueOf(local.Normalized()), reflect.ValueOf(m.Document), m.Locks, local.Lifted)
+	return out
+}
+
+// ResolveOrganization is the configuration of the organisation in force:
+// with an MDM (managed), its identity and its trust are the MDM's, every
+// setting locked for everyone, m once it gave it; the keys revoked here
+// stay revoked, never trusted again.
+func ResolveOrganization(local Organization, m *Organization, managed bool) Organization {
+	local.Locked = nil
+	if !managed {
+		return local
+	}
+	out := local
+	if m != nil {
+		out = *m
+		for _, key := range local.RevokedKeys {
+			if !slices.ContainsFunc(out.RevokedKeys, func(k string) bool { return strings.EqualFold(k, key) }) {
+				out.RevokedKeys = append(slices.Clip(out.RevokedKeys), key)
+			}
+		}
+	}
+	out.Locked = map[string]Lock{}
+	for _, f := range documentFields(reflect.TypeFor[Organization]()) {
+		if !f.mark {
+			out.Locked[f.key] = LockAll
+		}
+	}
+	return out
+}
+
+// resolve fills out, field by field, with the value in force
+// (ARCHITECTURE.md 8.2): the one the MDM locks for everyone; else the one
+// the administrator imposes (a setting imposed, or a rule given), or
+// gives where it lifted the MDM's; else the one the MDM locks for the
+// person; else the default of the administrator, then the MDM's. local is
+// folded (Normalized). It returns the locks of the MDM that hold.
+func resolve(out, local, mdm reflect.Value, locks map[string]Lock, lifted []string) map[string]Lock {
+	held := map[string]Lock{}
+	for _, f := range documentFields(out.Type()) {
+		if f.mark {
+			continue
+		}
+		l, m := local.Field(f.index), mdm.Field(f.index)
+		lock := locks[f.key]
+		var v reflect.Value
+		switch {
+		case lock == LockAll:
+			v = withImposed(f, m, true)
+			held[f.key] = LockAll
+		case slices.Contains(lifted, f.key) || strong(f, l):
+			v = l
+		case lock == LockPerson:
+			v = withImposed(f, m, true)
+			held[f.key] = LockPerson
+		case !l.IsZero():
+			v = l
+		default:
+			v = withImposed(f, m, false)
+		}
+		out.Field(f.index).Set(v)
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	return held
+}
+
+// strong tells a value of the administrator over a lock of the MDM for the
+// person: a setting imposed, or a rule given, which has no default.
+func strong(f documentField, v reflect.Value) bool {
+	if f.setting {
+		return v.Interface().(settingValue).imposedMark()
+	}
+	return !v.IsZero()
+}
+
+func withImposed(f documentField, v reflect.Value, imposed bool) reflect.Value {
+	if !f.setting || v.IsNil() {
+		return v
+	}
+	return reflect.ValueOf(v.Interface().(settingValue).withImposed(imposed))
+}
+
+// WriteMode is how a local write meets the locks of the MDM: Administer,
+// in the administrator mode or by the system, refused where it changes
+// what the MDM locks for everyone, lifting what it locks for the person;
+// Import, a folder, which never lifts a lock of the MDM: what the MDM locks
+// stays, never refused (ARCHITECTURE.md 8.6).
+type WriteMode int
+
+const (
+	Administer WriteMode = iota
+	Import
+)
+
+// LocalizePolicy is the document of the local administrator to keep when
+// asked is written, asked being the policy in force as read
+// (ResolvePolicy) and changed: each setting asked as it was in force keeps
+// what the administrator had; one changed is checked against the locks of
+// the MDM, then kept as the administrator's, lifting the MDM's where it
+// must. Without m, asked is kept as is, its marks aside.
+func LocalizePolicy(former, asked Policy, m *MDMLayer[Policy], mode WriteMode) (Policy, error) {
+	asked.Locked = nil
+	if m == nil {
+		asked.Lifted = nil
+		return asked, nil
+	}
+	former, asked = canonical(former), canonical(asked)
+	var next Policy
+	lifted, err := localize(reflect.ValueOf(&next).Elem(), reflect.ValueOf(former.Normalized()), reflect.ValueOf(ResolvePolicy(former, m)), reflect.ValueOf(asked.Normalized()), reflect.ValueOf(m.Document), m.Locks, former.Lifted, mode)
+	next.Lifted = lifted
+	return next, err
+}
+
+// LocalizeComputer is LocalizePolicy for the configuration of the
+// computer.
+func LocalizeComputer(former, asked Computer, m *MDMLayer[Computer], mode WriteMode) (Computer, error) {
+	asked.Locked = nil
+	if m == nil {
+		asked.Lifted = nil
+		return asked, nil
+	}
+	former, asked = canonical(former), canonical(asked)
+	var next Computer
+	lifted, err := localize(reflect.ValueOf(&next).Elem(), reflect.ValueOf(former.Normalized()), reflect.ValueOf(ResolveComputer(former, m)), reflect.ValueOf(asked.Normalized()), reflect.ValueOf(m.Document), m.Locks, former.Lifted, mode)
+	next.Lifted = lifted
+	return next, err
+}
+
+// localize fills next, the document of the administrator, from asked;
+// former and was are the document of the administrator and the one in
+// force before. It returns the settings lifted.
+func localize(next, former, was, asked, mdm reflect.Value, locks map[string]Lock, formerLifted []string, mode WriteMode) ([]string, error) {
+	var lifted []string
+	for _, f := range documentFields(next.Type()) {
+		if f.mark {
+			continue
+		}
+		a, m := asked.Field(f.index), mdm.Field(f.index)
+		lock := locks[f.key]
+		keep := func() {
+			next.Field(f.index).Set(former.Field(f.index))
+			if slices.Contains(formerLifted, f.key) {
+				lifted = append(lifted, f.key)
+			}
+		}
+		switch {
+		case reflect.DeepEqual(a.Interface(), was.Field(f.index).Interface()):
+			keep()
+		case lock == LockAll && mode == Administer:
+			return nil, ErrLockedByOrganization
+		case lock != "" && mode == Import:
+			keep()
+		case lock == LockPerson:
+			switch {
+			case reflect.DeepEqual(a.Interface(), withImposed(f, m, true).Interface()):
+				// The MDM's again.
+			case strong(f, a):
+				next.Field(f.index).Set(a)
+			default:
+				next.Field(f.index).Set(a)
+				lifted = append(lifted, f.key)
+			}
+		case !m.IsZero():
+			switch {
+			case reflect.DeepEqual(a.Interface(), withImposed(f, m, false).Interface()):
+				// The MDM's default again.
+			case a.IsZero():
+				lifted = append(lifted, f.key)
+			default:
+				next.Field(f.index).Set(a)
+			}
+		default:
+			next.Field(f.index).Set(a)
+		}
+	}
+	slices.Sort(lifted)
+	return lifted, nil
+}
+
+// canonical is doc as it comes back from its JSON: an empty map or list
+// the JSON leaves out comes back nil, as from the interface, so that a
+// document read and written back compares equal, setting by setting. On
+// a failure, which a checked document cannot meet, doc as it is.
+func canonical[T any](doc T) T {
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return doc
+	}
+	var out T
+	if json.Unmarshal(data, &out) != nil {
+		return doc
+	}
+	return out
+}
+
+// Normalized gives every setting of the configuration its own imposed
+// mark, as Policy.Normalized: the configuration imposing them all at once
+// (Imposed) or not.
+func (p Computer) Normalized() Computer {
+	if !p.Imposed {
+		return p
+	}
+	n := p
+	n.Imposed = false
+	v := reflect.ValueOf(&n).Elem()
+	for _, f := range documentFields(v.Type()) {
+		if f.setting {
+			v.Field(f.index).Set(withImposed(f, v.Field(f.index), true))
+		}
+	}
+	return n
+}
+
+// SetBy is who set the setting key, which locked says the MDM holds or
+// not.
+func SetBy(locked map[string]Lock, key string) string {
+	if locked[key] != "" {
+		return SetByOrganization
+	}
+	return SetByAdministrator
+}

@@ -9,7 +9,6 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/retained"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
-	"github.com/osixia/atoll/contracts/policy"
 )
 
 var errPersonOpen = errors.New("Cette personne est ouverte en ce moment. Redémarrez l’ordinateur et choisissez une autre personne avant de la supprimer.")
@@ -223,7 +222,7 @@ func (d *personDeletion) clean(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	if _, err := t.store.Set(id, policy.Policy{}); err != nil {
+	if err := t.store.Remove(id); err != nil {
 		return err
 	}
 	if t.sealer != nil {

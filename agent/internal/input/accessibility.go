@@ -20,8 +20,15 @@ const (
 var accessibilityKeys = []string{ScreenReader, VoiceSpeed, HighContrast}
 
 // ErrImposed refuses a change of what the configuration of the computer
-// imposes.
-var ErrImposed = errors.New("Réglé par l’administrateur.")
+// imposes; ErrImposedByOrganization, of what its MDM locks.
+var (
+	ErrImposed               = errors.New("Réglé " + policy.SetByAdministrator + ".")
+	ErrImposedByOrganization = errors.New("Réglé " + policy.SetByOrganization + ".")
+)
+
+// computerKeys are the settings of the configuration of the computer that
+// give those of the window.
+var computerKeys = map[string]string{ScreenReader: "startScreenReader", VoiceSpeed: "startVoiceSpeed", HighContrast: "startHighContrast"}
 
 func validChosen(chosen []string) bool {
 	for i, k := range chosen {
@@ -83,6 +90,9 @@ func Merge(kept, asked *agentv1.StartAccessibility, c policy.Computer) (*agentv1
 			return nil
 		}
 		if slices.Contains(now.Imposed, key) {
+			if c.Locked[computerKeys[key]] != "" {
+				return ErrImposedByOrganization
+			}
 			return ErrImposed
 		}
 		set()
@@ -94,12 +104,14 @@ func Merge(kept, asked *agentv1.StartAccessibility, c policy.Computer) (*agentv1
 	if !policy.ValidVoiceSpeed(int(asked.GetVoiceSpeed())) {
 		return nil, errors.New("Vitesse de la voix hors limites.")
 	}
-	if err := errors.Join(
+	for _, err := range []error{
 		change(ScreenReader, asked.GetScreenReader() != now.ScreenReader, func() { next.ScreenReader = asked.GetScreenReader() }),
 		change(VoiceSpeed, asked.GetVoiceSpeed() != now.VoiceSpeed, func() { next.VoiceSpeed = asked.GetVoiceSpeed() }),
 		change(HighContrast, asked.GetHighContrast() != now.HighContrast, func() { next.HighContrast = asked.GetHighContrast() }),
-	); err != nil {
-		return nil, ErrImposed
+	} {
+		if err != nil {
+			return nil, err
+		}
 	}
 	return next, nil
 }

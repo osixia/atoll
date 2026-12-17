@@ -1345,7 +1345,7 @@ func main() {
 	// How Osixia Atoll is installed, in every response, and on our ISO the
 	// keyboard and the mouse of the computer.
 	inputs := input.Open(*inputStore)
-	call = withInput(call, inputs, mode == holders.ISO, input.SystemLayout, policies.Computer)
+	call = withInput(call, inputs, mode == holders.ISO, input.SystemLayout, policies.ShownComputer)
 	// The protections of the firmware, read once, in every response.
 	call = withFirmware(call, firmware.Read(firmware.System))
 	// On our ISO, the TPM lock left provisional at this start.

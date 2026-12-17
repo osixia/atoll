@@ -112,7 +112,7 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 	}
 	// Checked against the destination BEFORE any configuration from the key.
 	if !t.store.Computer().ImportAllowed() {
-		return errImportForbidden
+		return t.forbidden(errImportForbidden, "import", "L’import est interdit")
 	}
 	if len(s.People) > 0 && !t.iso {
 		return errOnePerson
@@ -126,8 +126,9 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 	if len(s.People) > 0 && t.people == nil {
 		return errPersonUnknown
 	}
-	// Preserve every imposed destination setting. A portable document is never
-	// authority to remove a restriction, even when imported by an administrator.
+	// Without an MDM, the folder replaces the choices of the administrator,
+	// who imports it; what the MDM of this computer locks stays, the folder
+	// never lifting it (ARCHITECTURE.md 8.6).
 	oldComputer, oldOrganization := t.store.Computer(), t.store.Organization()
 	var c *policy.Computer
 	if s.Computer {
@@ -141,7 +142,8 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 		if !s.InventoryNumber {
 			next.InventoryNumber = oldComputer.InventoryNumber
 		}
-		if err := keepImposed(oldComputer, &next); err != nil {
+		next, err := t.store.ImportedComputer(next)
+		if err != nil {
 			return err
 		}
 		c = &next
@@ -259,11 +261,11 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 	rollback := func() error {
 		var failures []error
 		if c != nil && reflect.DeepEqual(t.store.Computer(), *c) {
-			_, err := t.store.SetComputer(oldComputer)
+			_, err := t.store.ImportComputer(oldComputer)
 			failures = append(failures, err)
 		}
 		if o != nil && reflect.DeepEqual(t.store.Organization(), *o) {
-			_, err := t.store.SetOrganization(oldOrganization)
+			_, err := t.store.ImportOrganization(oldOrganization)
 			failures = append(failures, err)
 		}
 		return errors.Join(failures...)
@@ -287,12 +289,12 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 		}
 		writingDocuments = o != nil || c != nil
 		if o != nil {
-			if _, err := t.store.SetOrganization(*o); err != nil {
+			if _, err := t.store.ImportOrganization(*o); err != nil {
 				return err
 			}
 		}
 		if c != nil {
-			_, err := t.store.SetComputer(*c)
+			_, err := t.store.ImportComputer(*c)
 			return err
 		}
 		return nil
@@ -345,24 +347,6 @@ func startAccessibilityProposed(c *policy.Computer, now *agentv1.StartAccessibil
 	if !policy.Imposed(c.StartHighContrast, c.Imposed) {
 		c.StartHighContrast = &policy.Setting[bool]{Value: now.HighContrast}
 	}
-}
-
-func keepImposed(old policy.Computer, next *policy.Computer) error {
-	a, b := reflect.ValueOf(old), reflect.ValueOf(next).Elem()
-	for i := 0; i < a.NumField(); i++ {
-		v := a.Field(i)
-		if v.Kind() != reflect.Pointer || v.IsNil() {
-			continue
-		}
-		imposed := v.Elem().FieldByName("Imposed")
-		if old.Imposed || imposed.IsValid() && imposed.Bool() {
-			b.Field(i).Set(v)
-		}
-	}
-	if old.Imposed {
-		next.Imposed = true
-	}
-	return next.Validate()
 }
 
 // Import publishes all new people together, only after their policies are
@@ -460,32 +444,28 @@ func (t *policyTransfer) options() *agentv1.TransferSelection {
 }
 
 // Initial images prepare a person's workspace once. They do not turn a
-// freely removable source islet into an imposed one.
+// freely removable source islet into an imposed one. Consumed in the
+// policy of the administrator alone: one the MDM gives is its own
+// (ARCHITECTURE.md 8.2), neither changed nor copied here.
 func consumeInitialSettings(store *policystore.Store, entries *envlist.List, person func() string, changed func()) func([]string) error {
 	return func(ids []string) error {
-		p, err := store.Get(person())
-		if err != nil {
-			return err
-		}
-		p.Islets = maps.Clone(p.Islets)
-		dirty := false
-		for _, e := range entries.Entries() {
-			if e.Person != person() || !slices.Contains(ids, e.ID) {
-				continue
+		done, err := store.UpdateLocal(person(), func(p *policy.Policy) bool {
+			dirty := false
+			for _, e := range entries.Entries() {
+				if e.Person != person() || !slices.Contains(ids, e.ID) {
+					continue
+				}
+				r, ok := p.Islets[e.Instance]
+				if ok && r.InitialImage != "" {
+					r.InitialImage = ""
+					r.InitialName = ""
+					r.InitialTag = ""
+					p.Islets[e.Instance] = r
+					dirty = true
+				}
 			}
-			r, ok := p.Islets[e.Instance]
-			if ok && r.InitialImage != "" {
-				r.InitialImage = ""
-				r.InitialName = ""
-				r.InitialTag = ""
-				p.Islets[e.Instance] = r
-				dirty = true
-			}
-		}
-		if !dirty {
-			return nil
-		}
-		done, err := store.Set(person(), p)
+			return dirty
+		})
 		if done && changed != nil {
 			changed()
 		}

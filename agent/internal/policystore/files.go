@@ -117,7 +117,7 @@ func (s *Store) ReadFile(person, print string, offset uint64) ([]byte, uint64, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	referred := false
-	for _, p := range append(s.people[person].Files(), s.organization.Files()...) {
+	for _, p := range append(s.personNow(person).Files(), s.organizationNow().Files()...) {
 		referred = referred || p == print
 	}
 	if !referred || !s.hasFile(print) {
@@ -165,7 +165,7 @@ func (s *Store) pruneFiles() {
 			keep[print] = true
 		}
 	}
-	for _, print := range s.organization.Files() {
+	for _, print := range append(s.organization.Files(), s.organizationNow().Files()...) {
 		keep[print] = true
 	}
 	entries, err := os.ReadDir(filepath.Join(s.dir, filesDir))
