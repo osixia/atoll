@@ -21,7 +21,7 @@ func ValidUpdateMember(member string) bool {
 	case installmedia.RepoDir:
 		return updateObject.MatchString(name)
 	case installmedia.UKIDir:
-		if name == installmedia.ManifestName || name == installmedia.SignatureName {
+		if name == installmedia.TrustName || name == installmedia.ManifestName || name == installmedia.SignatureName {
 			return true
 		}
 		for _, slot := range []string{"a", "b"} {
@@ -61,6 +61,8 @@ func UpdateLimit(dir, name string) uint64 {
 		return 0
 	}
 	switch name {
+	case installmedia.UKIDir + "/" + installmedia.TrustName:
+		return installmedia.MaxTrustSize
 	case UpdateManifest:
 		return installmedia.MaxManifestSize
 	case installmedia.UKIDir + "/" + installmedia.SignatureName:

@@ -42,11 +42,34 @@ L’ISO embarque les deux fichiers dans `uki/` pour la mise à jour sans
 démarrer sur la clé. Le système d’installation garde sa copie du même
 manifeste sous la protection de dm-verity. Pour une publication HTTPS ou
 une copie sur clé, garder les dossiers `uki/` et `repo/` côte à côte.
-Pour la recherche en ligne, passer par exemple
-`-update-url https://example.org/releases` à `build`, avec ou sans `-vm`.
-Le constructeur place cette adresse dans `/usr/lib/osixia-atoll/system.url`.
-Sans cette option, la vérification sur clé reste disponible. L’adresse
-désigne le dossier parent de `uki/` et `repo/`, sans paramètres ni identifiants.
+Pour la recherche en ligne, préparer le dossier de publication sur une
+machine de confiance. Il contient les racines TUF signées et numérotées
+depuis `1.root.json`, puis `timestamp.json`, `snapshot.json`, `targets.json`
+et la cible `authorities.der`. Cette dernière contient les certificats DER
+concaténés des autorités HTTPS de publication, un ou deux pendant la rotation.
+Les rôles `root` et `targets` exigent chacun deux signatures sur trois clés
+Ed25519. Préserver les octets exacts des versions précédentes, y compris les
+espaces et fins de ligne. Incrémenter la version de chaque fichier modifié.
+Conserver les clés privées TUF hors de la construction.
+
+Depuis ce dossier, assembler les fichiers déjà signés avec
+`osixia-atoll-system trust -in . -out trust.json`. Le constructeur vérifie la
+chaîne et les échéances. La première racine doit être authentifiée par
+l’opérateur, sa signature seule ne prouve pas sa provenance.
+Passer `-update-url https://example.org/releases -update-trust trust.json`
+à `build`, avec ou sans `-vm`. Les deux options vont ensemble. Sans elles,
+une image de développement accepte seulement les mises à jour sur clé.
+L’adresse désigne le parent de `uki/` et `repo/`, sans paramètres,
+identifiants ni redirection. Le déploiement contient `system.url` et
+`trust.json` sous `/usr/lib/osixia-atoll/`. Le constructeur place aussi
+`trust.json` dans `uki/` pour la publication et l’ISO.
+
+Renouveler les métadonnées avant expiration, même entre deux versions du
+système. Publier atomiquement le nouveau `uki/trust.json`. Une ISO ancienne
+peut avoir des métadonnées expirées. Dans ce cas, préparer une clé récente
+avec Atoll ou reconstruire l’ISO. Le renouvellement des certificats HTTPS
+ne change pas les clés du manifeste, du commit OSTree ou des UKI.
+
 Le constructeur inclut l’inventaire des objets dans chaque commit signé
 (`--generate-sizes`) et le certificat public de signature des UKI dans
 `/usr/lib/osixia-atoll/db.crt`. Il faut reconstruire les versions d’essai

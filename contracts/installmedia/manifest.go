@@ -28,6 +28,8 @@ const (
 	// The same update files accompany the UKIs online and on removable media.
 	ManifestName  = "manifest.json"
 	SignatureName = "manifest.sig"
+	TrustName     = "trust.json"
+	MaxTrustSize  = 512 << 10
 )
 
 // MaxManifestSize bounds the manifest read.

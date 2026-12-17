@@ -50,6 +50,8 @@ func main() {
 	switch os.Args[1] {
 	case "keygen":
 		err = keygen(os.Args[2:])
+	case "trust":
+		err = trustBundle(os.Args[2:])
 	case "build":
 		err = build(ctx, os.Args[2:])
 	case "disk":
@@ -65,7 +67,8 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   osixia-atoll-system keygen -out DIR [-owner NAME]
-  osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-deb FILE]... [-package NAME]... [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
+  osixia-atoll-system trust -in DIR -out FILE
+  osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-deb FILE]... [-package NAME]... [-update-url URL -update-trust FILE] [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
   osixia-atoll-system disk -work DIR -version V -out FILE [-size 6G]`)
 	os.Exit(2)
 }
@@ -134,6 +137,7 @@ func build(ctx context.Context, args []string) error {
 	fs.Var(&packages, "package", "Debian package to add (repeatable)")
 	fs.StringVar(&o.Mirror, "mirror", system.DefaultMirror, "Debian mirror")
 	fs.StringVar(&o.Keyring, "keyring", "", "Debian's archive keyring, to start the build tree on a computer whose keyring is not recent enough")
+	trust := fs.String("update-trust", "", "signed TUF publication bundle")
 	fs.StringVar(&o.UpdateURL, "update-url", "", "HTTPS publication root for system updates")
 	fs.StringVar(&o.KernelArgs, "kernel-args", "", "added to the UKIs' command line, for tests (-development only)")
 	fs.BoolVar(&o.Development, "development", false, "a development version, never published: keeps the consoles and takes -kernel-args")
@@ -147,6 +151,16 @@ func build(ctx context.Context, args []string) error {
 	fs.Parse(args)
 	if o.Key == "" || o.Version == "" {
 		usage()
+	}
+	if *trust != "" {
+		data, err := readTrustFile(*trust)
+		if err != nil {
+			return err
+		}
+		if len(data) == 0 {
+			return errors.New("empty publication trust")
+		}
+		o.UpdateTrust = data
 	}
 	o.Debs, o.Packages = debs, packages
 	if o.SecureBoot == "" {

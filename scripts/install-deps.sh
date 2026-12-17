@@ -79,7 +79,7 @@ recent() {
 go_version() { go env GOVERSION 2>/dev/null | sed 's/^go//'; }
 node_version() { node --version 2>/dev/null | sed 's/^v//'; }
 
-recent go "$(go_version)" 1.25 || packages+=(golang-go)
+recent go "$(go_version)" 1.27.5 || packages+=(golang-go)
 # Debian's npm package pulls hundreds of node-* packages: only without Node.js.
 recent node "$(node_version)" 20 || packages+=(nodejs npm)
 
@@ -114,6 +114,6 @@ bash "$(dirname "$0")/install-pocket-tts.sh"
 
 # apt may provide versions too old for the prototype.
 status=0
-recent go "$(go_version)" 1.25 || { echo "Go 1.25 or later is needed: https://go.dev/dl/" >&2; status=1; }
+recent go "$(go_version)" 1.27.5 || { echo "Go 1.27.5 or later is needed: https://go.dev/dl/" >&2; status=1; }
 recent node "$(node_version)" 20 || { echo "Node.js 20 or later is needed, for example through nvm." >&2; status=1; }
 exit $status

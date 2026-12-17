@@ -24,9 +24,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # The tools (buf) ask for the most recent Go of the repository; the
-          # workspace builds with it too.
-          go-version-file: tools/go.mod
+          go-version-file: go.work
           # The modules of every project of the workspace, and of its tools.
           cache-dependency-path: "**/go.sum"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

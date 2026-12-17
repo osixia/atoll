@@ -34,6 +34,7 @@ type systemStage struct {
 	slot          string
 	composeDigest string
 	keyObjects    []systemObject
+	publication   []byte
 }
 
 // fetchTo writes a new file, never following an external name. The caller

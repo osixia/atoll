@@ -19,3 +19,10 @@ message Reply {
   // Only on the first data chunk if a range was ignored.
   bool restart = 3;
 }
+
+// Sent once, before any request. Only the installed publication origin
+// and its authorized DER trust anchors are valid on this connection.
+message Trust {
+  string base = 1;
+  bytes authorities = 2;
+}

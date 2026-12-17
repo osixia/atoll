@@ -13,6 +13,7 @@ import (
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/systemfetch"
+	"github.com/osixia/atoll/contracts/updatetrust"
 )
 
 // OS is the OSTree name of the system (its stateroot).
@@ -49,9 +50,10 @@ var basePackages = []string{
 
 // BuildOptions describe one version of the system.
 type BuildOptions struct {
-	UpdateURL string // optional HTTPS publication root
-	Version   string // IMAGE_VERSION, e.g. 2026.12.0
-	Key       string // ed25519 secret key in OSTree's format (keygen)
+	UpdateTrust []byte
+	UpdateURL   string // optional HTTPS publication root
+	Version     string // IMAGE_VERSION, e.g. 2026.12.0
+	Key         string // ed25519 secret key in OSTree's format (keygen)
 	// SecureBoot is the directory of the Secure Boot keys PK, KEK and db
 	// (keygen, secureboot.go): db signs systemd-boot and the UKIs.
 	SecureBoot string
@@ -75,7 +77,13 @@ type BuildOptions struct {
 // kernel outside development: one of them, systemd.debug_shell, opens a root
 // shell without a password.
 func (o BuildOptions) check() error {
+	if (o.UpdateURL != "") != (len(o.UpdateTrust) > 0) {
+		return errors.New("-update-url and -update-trust must be supplied together")
+	}
 	if o.UpdateURL != "" {
+		if _, err := updatetrust.Bootstrap(o.UpdateTrust, time.Now()); err != nil {
+			return fmt.Errorf("invalid update trust: %w", err)
+		}
 		if _, err := systemfetch.Base(o.UpdateURL); err != nil {
 			return fmt.Errorf("invalid update URL: %w", err)
 		}
@@ -156,11 +164,16 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	if err != nil {
 		return err
 	}
+	if len(o.UpdateTrust) > 0 {
+		if err := r.install(ctx, w, filepath.Join(InOut, installmedia.TrustName), o.UpdateTrust, 0644); err != nil {
+			return err
+		}
+	}
 	if err := writeUpdateManifest(ctx, r, w, manifest, private); err != nil {
 		return err
 	}
 	if o.ISO {
-		if err := makeISO(ctx, r, w, kver, o.Version, o.KernelArgs, manifest); err != nil {
+		if err := makeISO(ctx, r, w, kver, o.Version, o.KernelArgs, manifest, len(o.UpdateTrust) > 0); err != nil {
 			return err
 		}
 	}
@@ -229,7 +242,7 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	}
 	files = append(files, treeFile{Path: "usr/lib/osixia-atoll/db.crt", Content: string(cert)})
 	if o.UpdateURL != "" {
-		files = append(files, treeFile{Path: "usr/lib/osixia-atoll/system.url", Content: o.UpdateURL + "\n"})
+		files = append(files, treeFile{Path: "usr/lib/osixia-atoll/" + installmedia.TrustName, Content: string(o.UpdateTrust)}, treeFile{Path: "usr/lib/osixia-atoll/system.url", Content: o.UpdateURL + "\n"})
 	}
 	files = append(files, enrollmentFiles(enrollments)...)
 	if !o.Development {

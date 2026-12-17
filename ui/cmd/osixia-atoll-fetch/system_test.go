@@ -3,7 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"strings"
@@ -166,5 +171,52 @@ func TestSystemDownloadRejectedOffset(t *testing.T) {
 	defer in.Close()
 	if b, err := io.ReadAll(in); err != nil || start != 0 || string(b) != "abc" {
 		t.Fatal(start, string(b), err)
+	}
+}
+
+func TestSystemTrustChannel(t *testing.T) {
+	now := time.Now()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, c, c, pub, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire bytes.Buffer
+	const base = "https://updates.example.org/releases"
+	for _, input := range [][]byte{nil, []byte("invalid"), der} {
+		if err := sf.SendTrust(&wire, base, input); err != nil {
+			t.Fatal(err)
+		}
+		client, err := systemClient(&wire)
+		if !bytes.Equal(input, der) {
+			if err == nil {
+				t.Fatal("invalid trust accepted")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.CloseIdleConnections()
+		transport := client.Transport.(publicationTransport).RoundTripper.(*http.Transport)
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := x509.NewCertPool()
+		want.AddCert(cert)
+		if transport.TLSClientConfig.InsecureSkipVerify || !want.Equal(transport.TLSClientConfig.RootCAs) {
+			t.Fatal("unexpected HTTPS authority")
+		}
+		if _, err := client.Get("https://other.example.org/"); !errors.Is(err, sf.ErrInvalid) {
+			t.Fatal("unexpected origin", err)
+		}
+		if client.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
+			t.Fatal("redirect allowed")
+		}
 	}
 }

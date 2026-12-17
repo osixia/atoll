@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -38,6 +39,10 @@ func (p systemUpdatePolicy) writeSystemKey(ctx context.Context, usb *usbvm.Manag
 		return empty, err
 	}
 	w.OnWritten = written
+	if p.publication == nil {
+		return empty, errors.New("missing verified publication")
+	}
+	stage.publication = p.publication.data
 	if err := stage.copySystemKey(w, valid); err != nil {
 		return empty, err
 	}
@@ -54,7 +59,7 @@ type systemKeyWriter interface {
 // WriteReader pulls one bounded frame at a time. Recheck access for each
 // frame, including the last read before publication.
 type systemKeyReader struct {
-	file  *os.File
+	file  io.Reader
 	valid func() bool
 }
 
@@ -96,6 +101,14 @@ func (stage *systemStage) copySystemKey(w systemKeyWriter, valid func() bool) er
 	}
 	for _, obj := range stage.keyObjects {
 		if err := write(installmedia.RepoDir + "/" + obj.relative()); err != nil {
+			return err
+		}
+	}
+	if len(stage.publication) > 0 {
+		if !valid() {
+			return context.Canceled
+		}
+		if _, err := w.WriteReader(installmedia.UKIDir+"/"+installmedia.TrustName, systemKeyReader{bytes.NewReader(stage.publication), valid}, int64(len(stage.publication))); err != nil {
 			return err
 		}
 	}

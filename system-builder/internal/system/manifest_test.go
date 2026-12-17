@@ -75,7 +75,10 @@ func TestWriteUpdateManifest(t *testing.T) {
 				t.Fatalf("%s: %v: %s", args[0], err, out)
 			}
 		}
-		run(copyUpdateFiles(w.Host(InOut), files, m.Version)...)
+		if err := os.WriteFile(w.Host(filepath.Join(InOut, installmedia.TrustName)), []byte("publication"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		run(copyUpdateFiles(w.Host(InOut), files, m.Version, true)...)
 		// Exercise the real ISO 9660 layout with a placeholder boot partition.
 		esp := filepath.Join(dir, "esp")
 		if err := os.WriteFile(esp, make([]byte, 32768), 0600); err != nil {
@@ -85,7 +88,7 @@ func TestWriteUpdateManifest(t *testing.T) {
 		run(isoCommand(image, files, []isoPartition{{2, "0xef", esp}})...)
 		extracted := filepath.Join(dir, "extracted")
 		run("xorriso", "-osirrox", "on", "-indev", image, "-extract", "/"+installmedia.UKIDir, extracted)
-		for _, name := range []string{installmedia.ManifestName, installmedia.SignatureName, m.UKIs["a"].Name, m.UKIs["b"].Name} {
+		for _, name := range []string{installmedia.TrustName, installmedia.ManifestName, installmedia.SignatureName, m.UKIs["a"].Name, m.UKIs["b"].Name} {
 			b, err := os.ReadFile(filepath.Join(extracted, name))
 			if err != nil || !bytes.Equal(b, read(name)) {
 				t.Fatalf("ISO copy of %s: %v", name, err)

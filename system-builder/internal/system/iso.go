@@ -177,14 +177,17 @@ func writeUpdateManifest(ctx context.Context, r *Runner, w Work, manifest []byte
 }
 
 // copyUpdateFiles takes only this release from the accumulated build output.
-func copyUpdateFiles(out, files, version string) []string {
-	return []string{"cp", filepath.Join(out, installmedia.ManifestName), filepath.Join(out, installmedia.SignatureName),
-		filepath.Join(out, installmedia.UKIName(version, "a")), filepath.Join(out, installmedia.UKIName(version, "b")),
-		filepath.Join(files, installmedia.UKIDir)}
+func copyUpdateFiles(out, files, version string, withTrust bool) []string {
+	args := []string{"cp", filepath.Join(out, installmedia.ManifestName), filepath.Join(out, installmedia.SignatureName),
+		filepath.Join(out, installmedia.UKIName(version, "a")), filepath.Join(out, installmedia.UKIName(version, "b"))}
+	if withTrust {
+		args = append(args, filepath.Join(out, installmedia.TrustName))
+	}
+	return append(args, filepath.Join(files, installmedia.UKIDir))
 }
 
 // makeISO makes the ISO of the version just committed, in InISO.
-func makeISO(ctx context.Context, r *Runner, w Work, kver, version, extra string, manifest []byte) error {
+func makeISO(ctx context.Context, r *Runner, w Work, kver, version, extra string, manifest []byte, withTrust bool) error {
 	b := w.Builder()
 	if err := r.Chroot(ctx, b, append([]string{"apt-get", "install", "-y", "-q", "--no-install-recommends"}, isoPackages...)...); err != nil {
 		return err
@@ -226,7 +229,7 @@ func makeISO(ctx context.Context, r *Runner, w Work, kver, version, extra string
 	}
 	steps = [][]string{
 		{"mkdir", "-p", filepath.Join(files, installmedia.UKIDir)},
-		copyUpdateFiles(InOut, files, version),
+		copyUpdateFiles(InOut, files, version, withTrust),
 		{"mkfs.erofs", "--quiet", "-zlz4hc", erofs, live},
 		{"veritysetup", "format", "--root-hash-file=" + rootHash, erofs, verity},
 		// The repository the installer deploys from: this version alone.

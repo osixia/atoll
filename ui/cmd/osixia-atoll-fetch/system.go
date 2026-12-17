@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"crypto/x509"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -24,10 +24,6 @@ func runSystem() error {
 	if os.Geteuid() == 0 || !agentChannel(0) {
 		return errors.New("invalid system download channel")
 	}
-	roots, err := x509.SystemCertPool()
-	if err != nil {
-		return err
-	}
 	conn, err := net.FileConn(os.Stdin)
 	if err != nil {
 		return err
@@ -40,9 +36,48 @@ func runSystem() error {
 	if !confined.Network {
 		return errors.New("network confinement unavailable")
 	}
-	client := fetch.Client(roots, nil)
+	client, err := systemClient(conn)
+	if err != nil {
+		return err
+	}
 	defer client.CloseIdleConnections()
 	return serveSystem(context.Background(), conn, client)
+}
+
+func systemClient(conn io.Reader) (*http.Client, error) {
+	var trust pb.Trust
+	if err := frame.Read(conn, &trust, sf.TrustSize, nil); err != nil {
+		return nil, err
+	}
+	base, err := sf.Base(trust.Base)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := sf.Authorities(trust.Authorities, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	client := fetch.Client(roots, nil)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client.Transport = publicationTransport{client.Transport, base}
+	return client, nil
+}
+
+type publicationTransport struct {
+	http.RoundTripper
+	base *url.URL
+}
+
+func (p publicationTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme != p.base.Scheme || r.URL.Host != p.base.Host {
+		return nil, sf.ErrInvalid
+	}
+	return p.RoundTripper.RoundTrip(r)
+}
+func (p publicationTransport) CloseIdleConnections() {
+	if c, ok := p.RoundTripper.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }
 
 func serveSystem(ctx context.Context, conn net.Conn, client *http.Client) error {

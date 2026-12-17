@@ -23,6 +23,7 @@ type systemUpdatePolicy struct {
 	revoked        []string
 	authorizedRef  string
 	currentVersion string
+	publication    *verifiedPublication
 }
 
 // verifyManifest authenticates the candidate for every transport. The commit

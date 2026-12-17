@@ -58,9 +58,9 @@ func TestSystemKeyPublishesOnlyCompleteVersion(t *testing.T) {
 		m.UKIs[s] = installmedia.UKI{Name: installmedia.UKIName(m.Version, s), SHA256: strings.Repeat(s, 64)}
 	}
 	obj := systemObject{sum: strings.Repeat("d", 64), ext: "filez"}
-	stage := systemStage{dir: t.TempDir(), manifest: m, keyObjects: []systemObject{obj}}
+	stage := systemStage{publication: []byte("verified"), dir: t.TempDir(), manifest: m, keyObjects: []systemObject{obj}}
 	commit := "repo/objects/cc/" + m.Commit[2:] + ".commit"
-	files := []string{commit, commit + "meta", "repo/" + obj.relative(), "uki/" + m.UKIs["a"].Name, "uki/" + m.UKIs["b"].Name, "uki/manifest.sig", "uki/manifest.json"}
+	files := []string{commit, commit + "meta", "repo/" + obj.relative(), "uki/trust.json", "uki/" + m.UKIs["a"].Name, "uki/" + m.UKIs["b"].Name, "uki/manifest.sig", "uki/manifest.json"}
 	for _, name := range append(slices.Clone(files), "repo/config", "uki/local", "personal") {
 		dest := filepath.Join(stage.dir, name)
 		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
@@ -73,6 +73,9 @@ func TestSystemKeyPublishesOnlyCompleteVersion(t *testing.T) {
 	var key recordSystemKey
 	if err := stage.copySystemKey(&key, func() bool { return true }); err != nil || !slices.Equal(key.files, files) {
 		t.Fatal(key.files, err)
+	}
+	if string(key.data["uki/trust.json"]) != "verified" {
+		t.Fatal("unverified local file copied")
 	}
 	key.files = nil
 	if err := stage.copySystemKey(&key, func() bool { return len(key.files) < len(files)-1 }); !errors.Is(err, context.Canceled) || !slices.Equal(key.files, files[:len(files)-1]) {
