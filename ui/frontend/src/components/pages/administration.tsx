@@ -188,7 +188,7 @@ function LimitRow({state, busy, run, name, title, description}: {
 function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.updateRules;
   if (!rules) return null;
-  const imposed = (rule: UpdateRule) => rule === 'bootMinutes' ? rules.bootMinutesImposed : rule === 'installDeferral' ? rules.installDeferralImposed : rule === 'maxAge' && rules.maxAgeImposed;
+  const imposed = (rule: UpdateRule) => !!rules[`${rule}Imposed` as const];
   const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={imposed(rule) ? `${description} Délai fixé ${setBy(state)}.` : description}>
     <Select value={String(rules[rule])} disabled={busy || imposed(rule)} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
       <SelectTrigger id={`delay-${rule}`} className="w-36"><SelectValue/></SelectTrigger>

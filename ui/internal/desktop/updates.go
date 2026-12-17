@@ -23,12 +23,14 @@ type UpdateRules struct {
 	DeferralChoices []int `json:"deferralChoices"`
 	MaxAgeChoices   []int `json:"maxAgeChoices"`
 	// CheckHoursChoices are the hours offered between two searches.
-	CheckHoursChoices      []int `json:"checkHoursChoices"`
-	BootMinutes            int   `json:"bootMinutes"`
-	BootMinutesChoices     []int `json:"bootMinutesChoices,omitempty"`
-	InstallDeferralImposed bool  `json:"installDeferralImposed"`
-	MaxAgeImposed          bool  `json:"maxAgeImposed"`
-	BootMinutesImposed     bool  `json:"bootMinutesImposed"`
+	CheckHoursChoices       []int `json:"checkHoursChoices"`
+	BootMinutes             int   `json:"bootMinutes"`
+	BootMinutesChoices      []int `json:"bootMinutesChoices,omitempty"`
+	InstallDeferralImposed  bool  `json:"installDeferralImposed"`
+	MaxAgeImposed           bool  `json:"maxAgeImposed"`
+	BootMinutesImposed      bool  `json:"bootMinutesImposed"`
+	DownloadDeferralImposed bool  `json:"downloadDeferralImposed"`
+	CheckHoursImposed       bool  `json:"checkHoursImposed"`
 }
 
 // updateRules gives the rules of the computer, the same for every person.
@@ -36,6 +38,8 @@ func (a *App) updateRules() UpdateRules {
 	c := a.computer()
 	rules := UpdateRules{UpdateRules: c.Updates(), DeferralChoices: policy.UpdateDeferralChoices, MaxAgeChoices: policy.UpdateMaxAgeChoices, CheckHoursChoices: policy.UpdateCheckHoursChoices}
 	rules.MaxAgeImposed = policy.Imposed(c.UpdateMaxAge, c.Imposed)
+	rules.DownloadDeferralImposed = policy.Imposed(c.UpdateDownloadDeferral, c.Imposed)
+	rules.CheckHoursImposed = policy.Imposed(c.UpdateCheckHours, c.Imposed)
 	if a.onISO() {
 		rules.InstallDeferralImposed = policy.Imposed(c.UpdateInstallDeferral, c.Imposed)
 		rules.BootMinutes = c.BootMinutes()
@@ -59,11 +63,13 @@ func (p *API) SetComputerUpdateRule(rule string, value int) error {
 		if (rule == policy.RuleBootMinutes || rule == policy.RuleInstallDeferral) && !a.onISO() {
 			return errUpdateRule
 		}
-		protected := rule == policy.RuleBootMinutes || rule == policy.RuleInstallDeferral || rule == policy.RuleMaxAge
-		if protected && policy.Imposed(*setting, c.Imposed) {
+		// A rule the organization imposed stays as it is (osixia-atoll-agent
+		// refuses it too); the administrator's own choice does not lock
+		// it, so that it may change it again.
+		if policy.Imposed(*setting, c.Imposed) {
 			return errUpdateRule
 		}
-		*setting = &policy.Setting[int]{Value: value, Imposed: !protected}
+		*setting = &policy.Setting[int]{Value: value}
 		return nil
 	}); err != nil {
 		return err

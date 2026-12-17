@@ -1285,6 +1285,8 @@ export interface UpdateRules extends Record<UpdateRule, number> {
   bootMinutesImposed: boolean;
   installDeferralImposed?: boolean;
   maxAgeImposed?: boolean;
+  downloadDeferralImposed?: boolean;
+  checkHoursImposed?: boolean;
 }
 
 // The new versions of the islets in their state of base: what osixia-atoll-agent
