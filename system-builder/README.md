@@ -272,3 +272,6 @@ $O iso -in osixia-atoll-2026.12.0.iso -file osixia-atoll.atollorg \
 (organisation et ordinateur) : le fichier le désigne par l’empreinte de son
 manifeste, et l’ISO le scelle avec lui. Un fichier fait avec
 `-organization` ou `-computer` n’est plus accepté : le refaire ainsi.
+`-administrator-code FICHIER` (réservé au compte, première ligne) y met
+l’empreinte d’un code administrateur initial, de 16 caractères au moins,
+reconnu au premier usage sur chaque ordinateur : le changer après la remise.

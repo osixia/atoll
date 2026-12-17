@@ -62,6 +62,12 @@ type personsFile struct {
 	// clear is (people/<uid>/<person>), never an account to remove, which is
 	// the Linux's.
 	RemovedLinuxAccounts map[string]int `json:"removedLinuxAccounts,omitempty"`
+	// FileImports are the operations of the imports of the people of
+	// organization files (organization_file.go), their ImportID begun by
+	// one; FileRemoved, the people a file removed before any started, the
+	// default person among them. Neither ends the new computer.
+	FileImports []string        `json:"fileImports,omitempty"`
+	FileRemoved map[string]bool `json:"fileRemoved,omitempty"`
 }
 
 type personEntry struct {
@@ -196,6 +202,19 @@ func openPersonsWith(path, ticketPath string, boot func() string, now func() tim
 	for id := range p.f.Removed {
 		if !validPersonID(id) || p.find(id) != nil {
 			return nil, errors.New("persons: invalid removed identity")
+		}
+	}
+	if len(p.f.FileImports) > maxFileImports || len(p.f.FileRemoved) > 1024 {
+		return nil, errors.New("persons: invalid organization people")
+	}
+	for _, op := range p.f.FileImports {
+		if _, err := hex.DecodeString(op); err != nil || len(op) != 32 {
+			return nil, errors.New("persons: invalid organization people")
+		}
+	}
+	for id := range p.f.FileRemoved {
+		if !validPersonID(id) {
+			return nil, errors.New("persons: invalid organization people")
 		}
 	}
 	for id, uid := range p.f.RemovedAccounts {
@@ -503,15 +522,134 @@ func (p *persons) StartNext(id string) error {
 // New tells a computer no one has come to yet: the new computer that alone
 // accepts an organization file (ARCHITECTURE.md 6.0). The file starts with
 // one person, unnamed, until the end of their first start (Welcomed); one
-// added, imported or removed by the administrator came too.
+// added, imported or removed by the administrator came too. The people of
+// an organization file do not end it, nor their removal by another file,
+// until one of them ends her first start.
 func (p *persons) New() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.f.People) != 1 || len(p.f.Removed) != 0 {
-		return false
+	for id := range p.f.Removed {
+		if !p.f.FileRemoved[id] {
+			return false
+		}
 	}
-	e := p.f.People[0]
-	return e.Name == "" && e.ImportID == "" && (e.Start == nil || !e.Start.Welcomed)
+	defaults := 0
+	for _, e := range p.f.People {
+		if e.Start != nil && e.Start.Welcomed {
+			return false
+		}
+		switch {
+		case e.ImportID == "" && e.Name == "":
+			defaults++
+		case !p.ofFile(e):
+			return false
+		}
+	}
+	return defaults <= 1
+}
+
+// maxFileImports bounds the organization files whose people came, each
+// replacing the one before.
+const maxFileImports = 64
+
+// ofFile tells a person of an organization file; with p.mu held.
+func (p *persons) ofFile(e *personEntry) bool {
+	operation, _, ok := strings.Cut(e.ImportID, ":")
+	return ok && slices.Contains(p.f.FileImports, operation)
+}
+
+// FileImport records operation as that of the people of an organization
+// file, before they are imported.
+func (p *persons) FileImport(operation string) error {
+	if _, err := hex.DecodeString(operation); err != nil || len(operation) != 32 {
+		return errPersonUnknown
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if slices.Contains(p.f.FileImports, operation) {
+		return nil
+	}
+	if len(p.f.FileImports) >= maxFileImports {
+		return errPersonsFull
+	}
+	p.f.FileImports = append(p.f.FileImports, operation)
+	if err := p.save(); err != nil {
+		p.f.FileImports = p.f.FileImports[:len(p.f.FileImports)-1]
+		return err
+	}
+	return nil
+}
+
+// OfFile gives the people of the import operation of an organization file;
+// all those of organization files for "".
+func (p *persons) OfFile(operation string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []string
+	for _, e := range p.f.People {
+		if p.ofFile(e) && (operation == "" || strings.HasPrefix(e.ImportID, operation+":")) {
+			ids = append(ids, e.ID)
+		}
+	}
+	return ids
+}
+
+// Default gives the unnamed person the computer starts with, "" for none.
+func (p *persons) Default() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, e := range p.f.People {
+		if e.ImportID == "" && e.Name == "" {
+			return e.ID
+		}
+	}
+	return ""
+}
+
+// AddDefault adds the unnamed person a computer starts with, once the
+// people of an organization file are to go and none other stays.
+func (p *persons) AddDefault() (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	id, err := p.freshID()
+	if err != nil {
+		return "", err
+	}
+	entry := &personEntry{ID: id}
+	next := p.f.NextUID
+	if err := p.giveAccount(entry); err != nil {
+		return "", err
+	}
+	p.f.People = append(p.f.People, entry)
+	if err := p.save(); err != nil {
+		p.f.People, p.f.NextUID = p.f.People[:len(p.f.People)-1], next
+		return "", err
+	}
+	p.publishAccount(entry)
+	return id, nil
+}
+
+// RemoveForFile removes id, a person no one started, for the people of
+// another organization file, at the start of osixia-atoll-agent before
+// anything of anyone is served: chosen, she is no longer. Her cleaning
+// follows that of any removal (personDeletion.Resume).
+func (p *persons) RemoveForFile(id string) error {
+	p.mu.Lock()
+	e := p.find(id)
+	if e == nil || e.Start != nil && e.Start.Welcomed || !p.ofFile(e) && (e.ImportID != "" || e.Name != "") {
+		p.mu.Unlock()
+		return errPersonUnknown
+	}
+	if p.Current() == id {
+		p.setCurrent("")
+		p.fromTicket = false
+	}
+	if p.f.FileRemoved == nil {
+		p.f.FileRemoved = map[string]bool{}
+	}
+	p.f.FileRemoved[id] = true
+	p.mu.Unlock()
+	return p.markRemoved(id)
 }
 
 func (p *persons) Known(id string) bool {

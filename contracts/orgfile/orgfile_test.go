@@ -137,3 +137,34 @@ func TestContinues(t *testing.T) {
 		t.Fatal("older file accepted")
 	}
 }
+
+func TestAdministratorCode(t *testing.T) {
+	if _, err := AdministratorCodePrint("trop court"); err == nil {
+		t.Fatal("short code accepted")
+	}
+	code := "un code administrateur long"
+	print, err := AdministratorCodePrint(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !AdministratorCodeMatches(print, code) || AdministratorCodeMatches(print, code+"x") || AdministratorCodeMatches(print[:47], code) {
+		t.Fatal("print does not tell its code alone")
+	}
+	public, private := key(t)
+	org := &enrollmentv1.Organization{SigningKey: public, AdministratorCode: print}
+	raw, err := Sign(org, private, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := Read(raw, now); err != nil || !bytes.Equal(f.AdministratorCode, print) {
+		t.Fatal(err)
+	}
+	org.AdministratorCode = print[:40]
+	if _, err := Sign(org, private, nil, now); err == nil {
+		t.Fatal("print of another length accepted")
+	}
+	org.AdministratorCode, org.Mdm = print, mdm(t)
+	if _, err := Sign(org, private, nil, now); err == nil {
+		t.Fatal("initial administrator code with an MDM accepted")
+	}
+}

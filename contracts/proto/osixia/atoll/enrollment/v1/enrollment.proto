@@ -38,6 +38,11 @@ message Organization {
   // with the file, applied at the first start as an import by the
   // administrator. Another folder is refused.
   bytes export_manifest = 7;
+  // Without an MDM, the print of an initial administrator code
+  // (orgfile.AdministratorCodePrint: a salt and its Argon2id), never the
+  // code: recognised at its first use, then protected as any
+  // administrator code, the print forgotten.
+  bytes administrator_code = 8;
 }
 
 message Mdm {

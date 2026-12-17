@@ -122,6 +122,11 @@ type policyTransfer struct {
 	journal  string
 	runMu    sync.Mutex
 	active   *transferRun
+	// keepActivation keeps the activation code that seals the data of a
+	// person before they are prepared: the people of an organization file
+	// start without one, osixia-atoll-agent opening it for them
+	// (organization_file.go). nil otherwise.
+	keepActivation func(id, code string) error
 }
 
 func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Response, t *policyTransfer) func(context.Context, *agentv1.Request) *agentv1.Response {
@@ -550,6 +555,11 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 		}
 		prepared = append(prepared, &agentv1.TransferActivation{Person: id, Name: person.Name, Code: code})
 		if personalPayload(person) || len(person.Islets) > 0 && len(bundle.Archive.Images) > 0 {
+			if t.keepActivation != nil {
+				if e := t.keepActivation(id, code); e != nil {
+					return e
+				}
+			}
 			return t.pending.Prepare(ctx, id, code, person, bundle.Archive.Images, bundle, usb, f.BusId, dir)
 		}
 		return nil

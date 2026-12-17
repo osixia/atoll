@@ -20,6 +20,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/tpmseal"
+	"github.com/osixia/atoll/contracts/orgfile"
 )
 
 const maxDuration = 15 * time.Minute
@@ -56,6 +57,11 @@ type file struct {
 	Version int               `json:"version"`
 	Key     *recoverykey.File `json:"key,omitempty"`
 	Refused int               `json:"refused,omitempty"`
+	// Initial is the print of the initial administrator code of the
+	// organization file (orgfile.AdministratorCodePrint), while no code is
+	// set: the computer protected by it, the code recognised at its first
+	// use, then protected as any (Key), the print forgotten.
+	Initial []byte `json:"initial,omitempty"`
 }
 type Admin struct {
 	path             string
@@ -107,7 +113,8 @@ func Open(path string, sealer ...recoverykey.Sealer) (*Admin, error) {
 		d := json.NewDecoder(bytes.NewReader(data))
 		d.DisallowUnknownFields()
 		var tail any
-		if d.Decode(&a.f) != nil || d.Decode(&tail) != io.EOF || a.f.Version != version || a.f.Refused < 0 || a.f.Refused > maxRefused || a.f.Key != nil && !a.f.Key.Valid() || a.f.Key == nil && a.f.Refused != 0 {
+		if d.Decode(&a.f) != nil || d.Decode(&tail) != io.EOF || a.f.Version != version || a.f.Refused < 0 || a.f.Refused > maxRefused || a.f.Key != nil && !a.f.Key.Valid() || a.f.Key == nil && len(a.f.Initial) == 0 && a.f.Refused != 0 ||
+			len(a.f.Initial) != 0 && (a.f.Key != nil || !validInitial(a.f.Initial)) {
 			return bad(errors.New("administrator protection invalid or obsolete"))
 		}
 	}
@@ -122,7 +129,7 @@ func Open(path string, sealer ...recoverykey.Sealer) (*Admin, error) {
 }
 func waitAfter(n int) time.Duration { return min(firstWait<<min(max(n-freeTries, 0), 7), maxWait) }
 func (a *Admin) state() State {
-	s := State{Protected: a.blocked || a.f.Key != nil}
+	s := State{Protected: a.blocked || a.f.Key != nil || len(a.f.Initial) != 0}
 	if !a.blocked {
 		s.Open = !s.Protected || a.now().Before(a.until)
 	}
@@ -160,7 +167,7 @@ func (a *Admin) attempt(code string, check func() error) error {
 	if a.blocked {
 		return ErrUnavailable
 	}
-	if a.f.Key == nil {
+	if a.f.Key == nil && len(a.f.Initial) == 0 {
 		return ErrWrong
 	}
 	if a.now().Before(a.waitUntil) {
@@ -208,10 +215,10 @@ func (a *Admin) Unlock(code string) error {
 	if a.blocked {
 		return ErrUnavailable
 	}
-	if a.f.Key == nil {
+	if a.f.Key == nil && len(a.f.Initial) == 0 {
 		return nil
 	}
-	if err := a.attempt(code, func() error { return a.f.Key.Verify(code, a.sealer) }); err != nil {
+	if err := a.verify(code); err != nil {
 		return err
 	}
 	a.begin()
@@ -221,7 +228,73 @@ func (a *Admin) Unlock(code string) error {
 func (a *Admin) Check(code string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.attempt(code, func() error { return a.f.Key.Verify(code, a.sealer) })
+	return a.verify(code)
+}
+
+// verify checks code, counting it: against the protected code, or the
+// initial print, whose code it then protects as any, the print forgotten.
+func (a *Admin) verify(code string) error {
+	if a.f.Key != nil || len(a.f.Initial) == 0 {
+		return a.attempt(code, func() error { return a.f.Key.Verify(code, a.sealer) })
+	}
+	if err := a.attempt(code, func() error {
+		if !orgfile.AdministratorCodeMatches(a.f.Initial, code) {
+			return recoverykey.ErrWrongCode
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !utf8.ValidString(code) || utf8.RuneCountInString(code) < MinCode {
+		return ErrShort
+	}
+	k, err := recoverykey.Create(code, a.sealer)
+	if err != nil {
+		log.Printf("administrator protection creation: %v", err)
+		return ErrUnavailable
+	}
+	before := a.f
+	a.f = file{Version: version, Key: &k}
+	if err := a.save(); err != nil {
+		a.f = before
+		a.blocked = true
+		a.until = time.Time{}
+		return ErrUnavailable
+	}
+	log.Print("administrator: initial code of the organization file recognised, now protected")
+	return nil
+}
+
+// initialSize is that of a print of orgfile.AdministratorCodePrint.
+const initialSize = 48
+
+func validInitial(print []byte) bool { return len(print) == initialSize }
+
+// SetInitial keeps print, the initial administrator code of the
+// organization file, on a computer that has no code yet; nil forgets one
+// not used yet. A code set stays.
+func (a *Admin) SetInitial(print []byte) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked {
+		return ErrUnavailable
+	}
+	if a.f.Key != nil || bytes.Equal(print, a.f.Initial) {
+		return nil
+	}
+	if len(print) != 0 && len(print) != initialSize {
+		return errors.New("administrator: invalid initial code print")
+	}
+	before := a.f
+	a.f.Initial = bytes.Clone(print)
+	if len(print) == 0 {
+		a.f.Initial, a.f.Refused, a.waitUntil = nil, 0, time.Time{}
+	}
+	if err := a.save(); err != nil {
+		a.f = before
+		return err
+	}
+	return nil
 }
 func (a *Admin) RecoveryPublic() []byte {
 	a.mu.Lock()

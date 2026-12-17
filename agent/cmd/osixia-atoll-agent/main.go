@@ -234,7 +234,7 @@ func main() {
 	// export it designates applied on a new computer, as an import by the
 	// administrator (organization_file.go). One that does not apply is
 	// said, and the computer starts with what it had.
-	keptOrganization := &policyTransfer{store: policies, people: people, iso: iso, now: time.Now}
+	keptOrganization := &policyTransfer{store: policies, people: people, iso: iso, admin: administrator, now: time.Now}
 	if applied, err := applyKeptOrganization(context.Background(), keptOrganizationDir(filepath.Dir(*state)), keptOrganization, people.New(), time.Now()); err != nil {
 		log.Printf("organization file kept by the installation: %v", err)
 	} else if applied {
@@ -1464,6 +1464,17 @@ func main() {
 		enrol: service.EnrolWith, changed: policyChanged, now: time.Now}
 	call = withPolicyTransfer(call, transfers)
 	deletions := &personDeletion{transfers: transfers, retained: retainedInputs}
+	// The people of the organization file kept, on our ISO, before anything
+	// of anyone is served (organization_file.go); their data waiting,
+	// opened for them.
+	if changed, err := applyKeptPeople(ctx, keptOrganizationDir(filepath.Dir(*state)), transfers, time.Now()); err != nil {
+		log.Printf("people of the organization file: %v", err)
+	} else if changed {
+		log.Print("people of the organization file: on the computer")
+	}
+	if err := openKeptPeople(keptOrganizationDir(filepath.Dir(*state)), transfers); err != nil {
+		log.Printf("people of the organization file: %v", err)
+	}
 	// The administrator mode, outermost: no reserved function passes it
 	// while it is closed.
 	call = withAdmin(call, administrator)

@@ -6,7 +6,7 @@
 //
 //	osixia-atoll-org keygen FICHIER
 //	osixia-atoll-org file -key FICHIER [-former-key FICHIER] [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-//	                      [-export DOSSIER] -out FICHIER
+//	                      [-export DOSSIER [-administrator-code FICHIER]] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
 package main
 
@@ -63,9 +63,10 @@ func usage() {
   osixia-atoll-org keygen FICHIER   crée la clé de l’organisation et sa partie publique (.pub)
   osixia-atoll-org file -key FICHIER [-former-key FICHIER]
                         [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-                        [-export DOSSIER] -out FICHIER
+                        [-export DOSSIER [-administrator-code FICHIER]] -out FICHIER
                                     écrit le fichier d’organisation signé ; sans MDM, il désigne
-                                    le dossier d’export, sans protection, qui l’accompagne
+                                    le dossier d’export, sans protection, qui l’accompagne, et
+                                    l’empreinte d’un code administrateur initial, lu dans FICHIER
   osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
                                     fait l’ISO de l’organisation depuis celle d’Osixia, qui scelle
                                     son fichier, ses catalogues et son dossier d’export`)
@@ -124,6 +125,7 @@ func file(args []string) error {
 	encryption := fs.String("mdm-encryption-key", "", "clé publique de chiffrement du MDM, en base64")
 	authority := fs.String("mdm-tls-authority", "", "autorité du certificat TLS du MDM, PEM ou DER")
 	export := fs.String("export", "", "dossier d’export sans protection, fait par un administrateur, sans MDM")
+	adminCode := fs.String("administrator-code", "", "fichier qui contient le code administrateur initial, sans MDM : seule son empreinte va dans le fichier")
 	out := fs.String("out", "", "fichier d’organisation à écrire, "+orgfile.Name+" sur une clé")
 	fs.Parse(args)
 	if *keyFile == "" || *out == "" || fs.NArg() != 0 {
@@ -162,6 +164,18 @@ func file(args []string) error {
 			return err
 		}
 		org.ExportManifest = print[:]
+	}
+	if *adminCode != "" {
+		if org.Mdm != nil {
+			return errors.New("Avec un MDM, pas de code administrateur initial.")
+		}
+		code, err := readSecret(*adminCode)
+		if err != nil {
+			return err
+		}
+		if org.AdministratorCode, err = orgfile.AdministratorCodePrint(code); err != nil {
+			return fmt.Errorf("Choisissez un code administrateur de %d caractères au moins : il se cherche hors ligne depuis son empreinte.", orgfile.MinAdministratorCode)
+		}
 	}
 	raw, err := orgfile.Sign(org, key, former, time.Now())
 	if err != nil {
@@ -235,6 +249,24 @@ func exportManifest(dir string) ([sha256.Size]byte, error) {
 		return [sha256.Size]byte{}, fmt.Errorf("%s est protégé : refaites l’export sans protection.", dir)
 	}
 	return sha256.Sum256(data), nil
+}
+
+// readSecret reads the code in path, its first line, from a file of the
+// person alone, never from the command line where others see it.
+func readSecret(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s est lisible par d’autres : réservez-le à votre compte (chmod 600).", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	line, _, _ := strings.Cut(string(data), "\n")
+	return strings.TrimSuffix(line, "\r"), nil
 }
 
 func readKey(path string) (ed25519.PrivateKey, error) {

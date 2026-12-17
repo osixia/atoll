@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/tpmseal"
+	"github.com/osixia/atoll/contracts/orgfile"
 	"os"
 	"path/filepath"
 	"strings"
@@ -399,5 +400,62 @@ func TestStateMustBeARegularFile(t *testing.T) {
 				t.Fatalf("accepted %s", kind)
 			}
 		})
+	}
+}
+
+// The initial code of an organization file protects the computer by its
+// print alone: a wrong code is counted, the right one opens the mode and is
+// then protected as any, the print forgotten; a code set stays.
+func TestInitialCode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := "le code initial de l’organisation"
+	print, err := orgfile.AdministratorCodePrint(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetInitial(print[:10]); err == nil {
+		t.Fatal("invalid print kept")
+	}
+	if err := a.SetInitial(print); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := again.State(); !s.Protected || s.Open {
+		t.Fatalf("not protected by the initial print: %+v", s)
+	}
+	if again.Unlock("pas le code initial du tout") != ErrWrong || again.f.Refused != 1 || again.Allowed() {
+		t.Fatal("wrong initial code not refused and counted")
+	}
+	if err := again.Unlock(code); err != nil || !again.Allowed() {
+		t.Fatal(err)
+	}
+	if again.f.Key == nil || again.f.Initial != nil || again.f.Refused != 0 {
+		t.Fatalf("not protected as any code: %+v", again.f)
+	}
+	if b, _ := os.ReadFile(path); bytes.Contains(b, []byte(`"initial"`)) {
+		t.Fatal("print kept")
+	}
+	other, _ := orgfile.AdministratorCodePrint("un autre code initial assez long")
+	if err := again.SetInitial(other); err != nil || again.f.Initial != nil {
+		t.Fatal("a code set replaced by a print", err)
+	}
+	again.Lock()
+	if err := again.Check(code); err != nil {
+		t.Fatal(err)
+	}
+	// Forgotten before use: unprotected again.
+	b, _ := Open(filepath.Join(t.TempDir(), "admin.json"))
+	if err := b.SetInitial(print); err != nil || !b.State().Protected {
+		t.Fatal(err)
+	}
+	if err := b.SetInitial(nil); err != nil || b.State().Protected {
+		t.Fatal(err)
 	}
 }

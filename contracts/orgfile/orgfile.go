@@ -8,13 +8,17 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/hpke"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"errors"
 	"net/url"
 	"time"
+	"unicode/utf8"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"golang.org/x/crypto/argon2"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -81,6 +85,9 @@ func Read(raw []byte, now time.Time) (*File, error) {
 	if len(org.ExportManifest) != 0 && (len(org.ExportManifest) != sha256.Size || org.Mdm != nil) {
 		return nil, ErrInvalid
 	}
+	if len(org.AdministratorCode) != 0 && (len(org.AdministratorCode) != administratorCodeSize || org.Mdm != nil) {
+		return nil, ErrInvalid
+	}
 	return f, nil
 }
 
@@ -139,6 +146,43 @@ func Sign(org *enrollmentv1.Organization, key, former ed25519.PrivateKey, now ti
 		return nil, err
 	}
 	return raw, nil
+}
+
+// The print of an initial administrator code: a random salt, then the
+// Argon2id of the code under it, with the parameters of the administrator
+// code (agent/internal/admin). Whoever reads the file can search it offline,
+// slowed by Argon2id alone: a long code, changed after the computer is
+// handed over (ARCHITECTURE.md 8.6).
+const (
+	MinAdministratorCode  = 16
+	maxAdministratorCode  = 256
+	codeSalt              = 16
+	codeHash              = 32
+	codeTime              = 3
+	codeMemory            = 64 << 10
+	administratorCodeSize = codeSalt + codeHash
+)
+
+// AdministratorCodePrint gives the print of code, at least
+// MinAdministratorCode characters.
+func AdministratorCodePrint(code string) ([]byte, error) {
+	if !utf8.ValidString(code) || utf8.RuneCountInString(code) < MinAdministratorCode || len(code) > maxAdministratorCode {
+		return nil, ErrInvalid
+	}
+	salt := make([]byte, codeSalt)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	return append(salt, argon2.IDKey([]byte(code), salt, codeTime, codeMemory, 1, codeHash)...), nil
+}
+
+// AdministratorCodeMatches tells whether code is the one of print.
+func AdministratorCodeMatches(print []byte, code string) bool {
+	if len(print) != administratorCodeSize || len(code) > maxAdministratorCode || !utf8.ValidString(code) {
+		return false
+	}
+	sum := argon2.IDKey([]byte(code), print[:codeSalt], codeTime, codeMemory, 1, codeHash)
+	return subtle.ConstantTimeCompare(sum, print[codeSalt:]) == 1
 }
 
 func message(payload []byte) []byte { return append([]byte(domain), payload...) }

@@ -111,8 +111,13 @@ type Organization struct {
 	// with the file, applied at the first start as an import by the
 	// administrator. Another folder is refused.
 	ExportManifest []byte `protobuf:"bytes,7,opt,name=export_manifest,json=exportManifest,proto3" json:"export_manifest,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Without an MDM, the print of an initial administrator code
+	// (orgfile.AdministratorCodePrint: a salt and its Argon2id), never the
+	// code: recognised at its first use, then protected as any
+	// administrator code, the print forgotten.
+	AdministratorCode []byte `protobuf:"bytes,8,opt,name=administrator_code,json=administratorCode,proto3" json:"administrator_code,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Organization) Reset() {
@@ -169,6 +174,13 @@ func (x *Organization) GetSignedUnix() int64 {
 func (x *Organization) GetExportManifest() []byte {
 	if x != nil {
 		return x.ExportManifest
+	}
+	return nil
+}
+
+func (x *Organization) GetAdministratorCode() []byte {
+	if x != nil {
+		return x.AdministratorCode
 	}
 	return nil
 }
@@ -550,14 +562,15 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\x12,\n" +
 	"\x12former_signing_key\x18\x03 \x01(\fR\x10formerSigningKey\x12)\n" +
-	"\x10former_signature\x18\x04 \x01(\fR\x0fformerSignature\"\xf2\x01\n" +
+	"\x10former_signature\x18\x04 \x01(\fR\x0fformerSignature\"\xa1\x02\n" +
 	"\fOrganization\x12\x1f\n" +
 	"\vsigning_key\x18\x01 \x01(\fR\n" +
 	"signingKey\x121\n" +
 	"\x03mdm\x18\x02 \x01(\v2\x1f.osixia.atoll.enrollment.v1.MdmR\x03mdm\x12\x1f\n" +
 	"\vsigned_unix\x18\x06 \x01(\x03R\n" +
 	"signedUnix\x12'\n" +
-	"\x0fexport_manifest\x18\a \x01(\fR\x0eexportManifestJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x1aorganization_configurationR\x16computer_configuration\"p\n" +
+	"\x0fexport_manifest\x18\a \x01(\fR\x0eexportManifest\x12-\n" +
+	"\x12administrator_code\x18\b \x01(\fR\x11administratorCodeJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x1aorganization_configurationR\x16computer_configuration\"p\n" +
 	"\x03Mdm\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12%\n" +
 	"\x0eencryption_key\x18\x02 \x01(\fR\rencryptionKey\x12*\n" +

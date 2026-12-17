@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/admin"
+	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
@@ -193,7 +195,7 @@ func TestUseOrganizationFile(t *testing.T) {
 	}
 	now := time.Now()
 	// Without a kept file: the first one brought is taken.
-	if err := useOrganizationFile(ctx, dir, sign(key, print, now.Add(-time.Hour)), transfer, true, now); err != nil || policies.Organization().Name != "A" {
+	if _, err := useOrganizationFile(ctx, dir, sign(key, print, now.Add(-time.Hour)), transfer, true, now); err != nil || policies.Organization().Name != "A" {
 		t.Fatal(err, policies.Organization())
 	}
 	// Then only one that continues it, whose export is here.
@@ -206,27 +208,207 @@ func TestUseOrganizationFile(t *testing.T) {
 		"altered":        []byte("x"),
 		"another export": sign(key, elsewhere[:], now),
 	} {
-		if err := useOrganizationFile(ctx, dir, raw, transfer, true, now); err == nil || policies.Organization().Name != "A" {
+		if _, err := useOrganizationFile(ctx, dir, raw, transfer, true, now); err == nil || policies.Organization().Name != "A" {
 			t.Fatalf("%s: %v %v", name, err, policies.Organization())
 		}
 		if b, _ := os.ReadFile(path); !bytes.Equal(b, kept) {
 			t.Fatalf("%s: the kept file changed", name)
 		}
 	}
-	if err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, false, now); err == nil {
+	if _, err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, false, now); err == nil {
 		t.Fatal("taken once someone came")
 	}
-	if err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, true, now); err != nil || policies.Organization().Name != "" {
+	if _, err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, true, now); err != nil || policies.Organization().Name != "" {
 		t.Fatal(err, policies.Organization())
 	}
 	damaged := []byte("damaged organization file")
 	if err := os.WriteFile(path, damaged, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := useOrganizationFile(ctx, dir, sign(key, print, now), transfer, true, now); err == nil {
+	if _, err := useOrganizationFile(ctx, dir, sign(key, print, now), transfer, true, now); err == nil {
 		t.Fatal("replaced a file whose signing key could not be verified")
 	}
 	if kept, err := os.ReadFile(path); err != nil || !bytes.Equal(kept, damaged) || policies.Organization().Name != "" {
 		t.Fatalf("refusal changed the file or settings: %q, %v, %v", kept, err, policies.Organization())
+	}
+}
+
+// writePeopleExport writes in dir the export folder of the organization
+// Orga with people; the print of its manifest.
+func writePeopleExport(t *testing.T, dir string, people ...policybundle.Person) []byte {
+	t.Helper()
+	manifest, _, err := policybundle.SealArchive(policybundle.Archive{Purpose: "restore", Organization: &policy.Organization{Name: "Orga"}, People: people}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := filepath.Join(dir, installmedia.OrganizationExportDir)
+	if err := os.RemoveAll(export); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(export, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(export, policybundle.FileName), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	print := sha256.Sum256(manifest)
+	return print[:]
+}
+
+func TestApplyKeptPeople(t *testing.T) {
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	tr, store := computer(t, nil)
+	agent := t.TempDir()
+	dir := keptOrganizationDir(agent)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if tr.pending, err = openPendingImports(filepath.Join(agent, "imports"), os.Getuid(), nil); err != nil {
+		t.Fatal(err)
+	}
+	// An administrator code asked: the people of the file are let in
+	// without it.
+	if tr.admitted, err = openAdmissions(filepath.Join(agent, "admissions.json"), tr.person, func() bool { return true }, func(string) error { return errAdmissionWrong }); err != nil {
+		t.Fatal(err)
+	}
+	ctx, now := context.Background(), time.Now()
+	first := tr.people.Default()
+	apply := func(at time.Time, people ...policybundle.Person) {
+		t.Helper()
+		org := &enrollmentv1.Organization{}
+		if people != nil {
+			org.ExportManifest = writePeopleExport(t, dir, people...)
+		}
+		keptFile(t, dir, org, key, at)
+		if applied, err := applyKeptOrganization(ctx, dir, tr, tr.people.New(), now); !applied || err != nil {
+			t.Fatal(applied, err)
+		}
+		if changed, err := applyKeptPeople(ctx, dir, tr, now); !changed || err != nil {
+			t.Fatal(changed, err)
+		}
+	}
+	names := func() map[string]string {
+		m := map[string]string{}
+		for _, p := range tr.people.List() {
+			m[p.Name] = p.Id
+		}
+		return m
+	}
+	lucie := policybundle.Person{Key: "lucie", Name: "Lucie", Policy: policy.Policy{ScreenReader: &policy.Setting[bool]{Value: true}}}
+	paul := policybundle.Person{Key: "paul", Name: "Paul", Catalogs: &catalogtrust.File{Version: catalogtrust.Version}}
+	apply(now.Add(-time.Hour), lucie, paul)
+	got := names()
+	if len(got) != 2 || got["Lucie"] == "" || got["Paul"] == "" || tr.people.Default() != "" || !tr.people.WasRemoved(first) || tr.people.Current() != "" {
+		t.Fatalf("people of the file: %v, current %q", got, tr.people.Current())
+	}
+	if !tr.people.New() {
+		t.Fatal("the people of the file ended the new computer")
+	}
+	if p, _ := store.Get(got["Lucie"]); p.ScreenReader == nil || !p.ScreenReader.Value {
+		t.Fatal("policy not taken", p)
+	}
+	for _, id := range got {
+		if !tr.admitted.isAdmitted(id) {
+			t.Fatal("not let in without code")
+		}
+	}
+	// Paul's data waits, sealed by a code osixia-atoll-agent keeps and
+	// opens for him: he starts without it.
+	if !tr.pending.Exists(got["Paul"]) || tr.pending.Exists(got["Lucie"]) || !tr.pending.NeedsCode(got["Paul"]) {
+		t.Fatal("data of Paul not waiting")
+	}
+	if err := openKeptPeople(dir, tr); err != nil || tr.pending.NeedsCode(got["Paul"]) {
+		t.Fatal("data of Paul not opened", err)
+	}
+	if info, err := os.Stat(filepath.Join(dir, keptCodesName)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatal("codes not kept for root alone", err)
+	}
+	// Once per file; interrupted, it goes on without making them twice.
+	if changed, err := applyKeptPeople(ctx, dir, tr, now); changed || err != nil {
+		t.Fatal(changed, err)
+	}
+	if err := os.Remove(filepath.Join(dir, peopleAppliedName)); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := applyKeptPeople(ctx, dir, tr, now); !changed || err != nil || len(names()) != 2 {
+		t.Fatal(changed, err, names())
+	}
+	// A file that replaces it, before any started: its people instead.
+	apply(now.Add(-30*time.Minute), policybundle.Person{Key: "marie", Name: "Marie"})
+	got = names()
+	if len(got) != 1 || got["Marie"] == "" || !tr.people.New() {
+		t.Fatalf("people replaced: %v", got)
+	}
+	// The code of Paul, gone, is forgotten.
+	if err := openKeptPeople(dir, tr); err != nil {
+		t.Fatal(err)
+	}
+	if codes, _ := (keptCodes{path: filepath.Join(dir, keptCodesName)}).read(); len(codes) != 0 {
+		t.Fatal("code of a person gone kept", codes)
+	}
+	// Without people: the unnamed person again.
+	apply(now.Add(-20 * time.Minute))
+	if got := names(); len(got) != 1 || got[""] == "" || !tr.people.New() {
+		t.Fatalf("unnamed person not back: %v", got)
+	}
+	// Once someone started, nothing more; nor in an added session.
+	apply(now.Add(-10*time.Minute), lucie)
+	started := names()["Lucie"]
+	tr.people.mu.Lock()
+	tr.people.find(started).Start = &startChoice{Welcomed: true}
+	tr.people.mu.Unlock()
+	if tr.people.New() {
+		t.Fatal("still new once someone started")
+	}
+	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: writePeopleExport(t, dir, paul)}, key, now.Add(-5*time.Minute))
+	if changed, err := applyKeptPeople(ctx, dir, tr, now); changed || err != nil || len(names()) != 1 {
+		t.Fatal(changed, err)
+	}
+	tr.iso = false
+	if changed, err := applyKeptPeople(ctx, dir, tr, now); changed || err != nil {
+		t.Fatal(changed, err)
+	}
+}
+
+// The initial administrator code of the file protects the computer from
+// its first start; a file that replaces it without one, before any use,
+// takes it back; a code set stays.
+func TestKeptAdministratorCode(t *testing.T) {
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	agent := t.TempDir()
+	dir := keptOrganizationDir(agent)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tr := keptTransfer(t, agent)
+	var err error
+	if tr.admin, err = admin.Open(filepath.Join(agent, "admin.json")); err != nil {
+		t.Fatal(err)
+	}
+	code := "le code initial de l’organisation"
+	print, err := orgfile.AdministratorCodePrint(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, now := context.Background(), time.Now()
+	keptFile(t, dir, &enrollmentv1.Organization{AdministratorCode: print}, key, now.Add(-time.Hour))
+	if _, err := applyKeptOrganization(ctx, dir, tr, true, now); err != nil || !tr.admin.State().Protected || tr.admin.Allowed() {
+		t.Fatal("not protected by the initial code", err)
+	}
+	keptFile(t, dir, &enrollmentv1.Organization{}, key, now.Add(-30*time.Minute))
+	if _, err := applyKeptOrganization(ctx, dir, tr, true, now); err != nil || tr.admin.State().Protected {
+		t.Fatal("initial code of the file before kept", err)
+	}
+	keptFile(t, dir, &enrollmentv1.Organization{AdministratorCode: print}, key, now.Add(-20*time.Minute))
+	if _, err := applyKeptOrganization(ctx, dir, tr, true, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.admin.Unlock(code); err != nil || !tr.admin.Allowed() {
+		t.Fatal("initial code not recognised", err)
+	}
+	keptFile(t, dir, &enrollmentv1.Organization{}, key, now.Add(-10*time.Minute))
+	if _, err := applyKeptOrganization(ctx, dir, tr, true, now); err != nil || !tr.admin.State().Protected {
+		t.Fatal("a code set taken back", err)
 	}
 }
