@@ -1,6 +1,6 @@
 import { settingRules } from '@/components/admin-rules';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { setBy } from '@/lib/organization';
+import { lockedForAll, setBy } from '@/lib/organization';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bluetooth, Cable, Cpu, FolderLock, Monitor, Network, TriangleAlert, Usb, Waypoints, Wifi } from 'lucide-react';
 import { DeviceItem, LendItem, lending, UseHereButton, useBorrowed } from '@/components/device-control';
@@ -154,7 +154,7 @@ function ReducedItem({group, rows, state, busy, run}: {group: typeof groups[numb
   const title = rows.length === group.functions.length ? words.title : wordsList(rows.map(h => functions[h.function].title));
   const fallen = rows.filter(h => h.fallen);
   const cannot = rows.find(h => !h.vmPossible);
-  const imposed = state.isolation?.[group.group] !== undefined;
+  const imposed = state.isolation?.[group.group] !== undefined || lockedForAll(state, 'isolation');
   // The person who can change it is sent to the administration; the others
   // are told who decided.
   const settable = !imposed && (administrationShown(state) || (!!state.admin?.available && !state.admin.protected));
@@ -162,7 +162,7 @@ function ReducedItem({group, rows, state, busy, run}: {group: typeof groups[numb
   if (rows.some(h => h.changing || h.trialUntil > 0)) why = 'Changement en cours…';
   else if (fallen.length) why = <span className="text-warning">La protection s’est arrêtée : cet ordinateur a repris le relais.</span>;
   else if (cannot) why = cannot.whyNotVM || 'Cet ordinateur ne permet pas de l’isoler.';
-  else why = settable ? 'Se règle dans Administration.' : `Décidé ${setBy(state)}.`;
+  else why = settable ? 'Se règle dans Administration.' : `Décidé ${setBy(state, 'isolation')}.`;
   return <Item variant="outline" size="sm" className="flex-wrap">
     <ItemMedia variant="icon">{group.icon}</ItemMedia>
     <ItemContent>
@@ -204,8 +204,8 @@ export function IsolationSections({state, busy, run, editable = false}: {state: 
 // « Défaillance »): a setting of the computer.
 function FallbackRow({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   return <SettingsRow title="Claviers et souris de secours" htmlFor="usb-fallback" whole
-    description="Si cette protection s’arrête plusieurs fois, cet ordinateur reprend ses prises USB pour les claviers et souris seulement. Sans cela, un ordinateur sans clavier intégré peut rester sans clavier jusqu’au redémarrage.">
-    <Switch id="usb-fallback" checked={state.usbFallback ?? true} disabled={busy} onCheckedChange={on => void run(() => api().SetUSBFallback(on))}/>
+    description={`Si cette protection s’arrête plusieurs fois, cet ordinateur reprend ses prises USB pour les claviers et souris seulement. Sans cela, un ordinateur sans clavier intégré peut rester sans clavier jusqu’au redémarrage.${lockedForAll(state, 'usbFallbackOff') ? ' Réglé par votre organisation.' : ''}`}>
+    <Switch id="usb-fallback" checked={state.usbFallback ?? true} disabled={busy || lockedForAll(state, 'usbFallbackOff')} onCheckedChange={on => void run(() => api().SetUSBFallback(on))}/>
   </SettingsRow>;
 }
 
@@ -373,7 +373,7 @@ function GroupRow({group, rows, state, busy, run, editable}: {group: typeof grou
   }, [asked, moving, failure, apart]);
   const changing = moving || asked !== null;
   const toward: Holder = asked ?? (apart ? 'computer' : 'vm');
-  const imposed = state.isolation?.[group.group] !== undefined;
+  const imposed = state.isolation?.[group.group] !== undefined || lockedForAll(state, 'isolation');
   const canIsolate = rows.some(h => h.holder === 'computer' && h.vmPossible && !h.fallen);
   const canGiveBack = rows.filter(h => h.holder === 'vm').every(h => h.computerPossible && !h.locked);
   const canSwitch = !imposed && (apart ? canGiveBack : canIsolate);
@@ -381,7 +381,7 @@ function GroupRow({group, rows, state, busy, run, editable}: {group: typeof grou
   if (changing) {
     description = toward === 'vm' ? 'Isolement en cours…' : 'Retour à la protection de base…';
   } else if (imposed || !editable) {
-    description = <>{description} {administrationShown(state) && !imposed ? 'Se règle dans Administration.' : `Fixé ${setBy(state)}.`}</>;
+    description = <>{description} {administrationShown(state) && !imposed ? 'Se règle dans Administration.' : `Fixé ${setBy(state, 'isolation')}.`}</>;
   } else if (!apart && !canIsolate) {
     description = 'Cet ordinateur ne permet pas de l’isoler.';
   } else if (apart && !canGiveBack) {

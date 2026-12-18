@@ -23,7 +23,7 @@ export function SoundPage(props: Props) {
         description={<>
           <span className="block">Privilégie les prises jack et les périphériques intégrés pour le son et le microphone. Les périphériques USB restent disponibles.</span>
           <span className="block">Le son peut se couper brièvement à chaque changement. Un périphérique choisi manuellement reste prioritaire.</span>
-          {state.policyImposed?.reducedUsbAudio && <span className="block">Réglé {setBy(state)}.</span>}
+          {state.policyImposed?.reducedUsbAudio && <span className="block">Réglé {setBy(state, 'reducedUsbAudio')}.</span>}
           {state.usbPriority.error && <span className="block text-destructive">{state.usbPriority.error}</span>}
         </>}>
         <FixLock state={state} setting="reducedUsbAudio" what="la priorité réduite des périphériques USB" imposed={!!state.policyImposed?.reducedUsbAudio} busy={busy} run={run}/>
@@ -50,7 +50,7 @@ function AudioSection({kind, ...props}: Props & {kind: AudioKind}) {
     </div>}>
     {/* Off, nothing of it applies: its options are hidden, as on an islet;
         the message takes their place in the group, as on the Bluetooth page. */}
-    {!on && <SettingsRow description={`${kind === 'input' ? 'Aucun îlot ne peut utiliser le micro.' : 'Aucun îlot ne peut faire de son.'}${(kind === 'input' ? access.microphoneImposed : access.speakersImposed) ? ` Réglé ${setBy(state)}.` : ''}`}/>}
+    {!on && <SettingsRow description={`${kind === 'input' ? 'Aucun îlot ne peut utiliser le micro.' : 'Aucun îlot ne peut faire de son.'}${(kind === 'input' ? access.microphoneImposed : access.speakersImposed) ? ` Réglé ${setBy(state, kind === 'input' ? 'microphone' : 'speakers')}.` : ''}`}/>}
     {on && !access.available && <SettingsRow description="Indisponible pour le moment. Si cela dure, redémarrez cet ordinateur."/>}
     {on && <>
       {/* At the top: the meter unfolding below the volume does not move the test. */}

@@ -31,7 +31,7 @@ export function LockSettings({state, busy, run}: {state: State; busy: boolean; r
   return <AdvancedSection className="lg:col-span-2"
     description="Verrouillé, l’ordinateur garde vos îlots en pause. Sans retour de votre part, il les ferme et s’éteint.">
     <SettingsRow title="Lieu public" htmlFor="public-place"
-      description={lock.publicForced ? `Fixé ${setBy(state)}` : 'Des délais plus courts, quand d’autres personnes passent près de cet ordinateur.'}>
+      description={lock.publicForced ? `Fixé ${setBy(state, 'publicPlace')}` : 'Des délais plus courts, quand d’autres personnes passent près de cet ordinateur.'}>
       <Switch id="public-place" checked={!!lock.public} disabled={busy || !!lock.publicForced}
         onCheckedChange={on => void run(() => api().SetPublicPlace(on))}/>
     </SettingsRow>
@@ -84,7 +84,7 @@ function LockDelayRow({state, busy, run, name, isPublic, fix = false}: {state: S
   const id = `lock-delay-${name}${isPublic ? '-public' : ''}`;
   const key: LockDelayKey = isPublic ? `${name}Public` : name;
   return <SettingsRow title={lockDelayTitles[name]} htmlFor={id}
-    description={limited && !admin ? `${lockDelayLabel(name, most)} au plus, fixé ${setBy(state)}` : undefined}>
+    description={limited && !admin ? `${lockDelayLabel(name, most)} au plus, fixé ${setBy(state, key)}` : undefined}>
     <div className="flex items-center gap-1">
       {fix && <FixLock state={state} setting={key} what="ce délai" most imposed={limited} busy={busy} run={run}/>}
       <Select value={String(minutes)} disabled={busy}

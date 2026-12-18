@@ -83,7 +83,7 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
       const environment = state.environments.find(e => e.id === u.id);
       return <SettingsRow key={u.id} icon={<Boxes/>} title={`${nameOf(u.id)}, version ${u.version}`}
         description={u.renewImposed
-          ? `Sera remis à neuf à sa prochaine fermeture, ${setBy(state)} : ce qui est enregistré dedans sera effacé. Mettez vos documents à l’abri avant.`
+          ? `Sera remis à neuf à sa prochaine fermeture, ${setBy(state, 'islets')} : ce qui est enregistré dedans sera effacé. Mettez vos documents à l’abri avant.`
           : 'Pas mise à jour automatiquement : vous avez travaillé dans cet îlot, et sa mise à jour le remet à neuf.'}>
         {environment && <RenewIsletButton environment={environment} version={u.version} backupFixed={u.backupFixed} state={state} busy={busy} run={run}/>}
       </SettingsRow>;

@@ -43,7 +43,7 @@ export function BluetoothSection({state, busy, run}: {state: State; busy: boolea
     </div>}>
     {(!enabled || !listed.length || !state.passthrough || !!state.devicesError) && <SettingsGroup>
       <DeviceNotices state={state}/>
-      {!enabled ? <SettingsRow description={state.policyImposed?.bluetoothOff ? `Le Bluetooth est coupé ${setBy(state)}.` : state.airplane ? 'Mode avion activé : le Bluetooth est coupé.' : 'Le Bluetooth est désactivé.'}/>
+      {!enabled ? <SettingsRow description={state.policyImposed?.bluetoothOff ? `Le Bluetooth est coupé ${setBy(state, 'bluetooth')}.` : state.airplane ? 'Mode avion activé : le Bluetooth est coupé.' : 'Le Bluetooth est désactivé.'}/>
         : !listed.length && <SettingsRow description={state.bluetooth.discovering ? 'Recherche des périphériques…' : 'Aucun périphérique détecté.'}/>}
     </SettingsGroup>}
     {enabled && paired.length > 0 && <SettingsGroup>{paired.map(item)}</SettingsGroup>}

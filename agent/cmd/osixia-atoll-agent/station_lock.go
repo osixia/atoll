@@ -341,14 +341,17 @@ var (
 // as the interface says it. The caller holds mu.
 func (l *stationLock) awakeRefusal() error {
 	public, _ := l.place()
+	imposed := func(public bool) error {
+		return lockedRefusal(errStayAwakeImposed, policy.SetBy(l.delays.policy().Locked, policy.DelayAwake.Key(public)), "« Rester allumé » est interdit")
+	}
 	usual := l.delays.Value(policy.DelayAwake, false)
 	if usual.Limited && usual.Most == 0 {
-		return errStayAwakeImposed
+		return imposed(false)
 	}
 	if public {
 		v := l.delays.Value(policy.DelayAwake, true)
 		if v.Limited && v.Most == 0 {
-			return errStayAwakeImposed
+			return imposed(true)
 		}
 		if v.Minutes == 0 {
 			return errStayAwakePublic
@@ -462,7 +465,7 @@ func (l *stationLock) SetPublic(on bool) error {
 	_, forced := l.place()
 	l.mu.Unlock()
 	if !on && forced {
-		return errPublicForced
+		return lockedRefusal(errPublicForced, policy.SetBy(l.delays.policy().Locked, "publicPlace"), "Le lieu public est fixé")
 	}
 	if err := l.delays.SetPublic(on); err != nil {
 		return err

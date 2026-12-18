@@ -159,7 +159,7 @@ export function ClipboardSendingSection({state,busy,run}: Props) {
       <ForbidLock state={state} rule="clipboardSending" what="le copier-coller du texte" forbidden={!!state.policyImposed?.clipboardSendingOff} busy={busy} run={run}/>
       <Switch aria-label="Copier-coller du texte entre les îlots" checked={r.enabled} disabled={busy || !r.available || !!state.policyImposed?.clipboardSendingOff} onCheckedChange={value => void run(() => api().SetClipboardSending(value))}/>
     </div>}>
-    <SettingsRow description={!r.available ? 'Indisponible pour le moment. Si cela dure, redémarrez cet ordinateur.' : r.enabled ? 'Après une copie, choisissez la destination dans la barre. Le texte y reste disponible une minute.' : `Le texte copié reste dans la fenêtre où vous l’avez copié${state.policyImposed?.clipboardSendingOff ? ` : réglé ${setBy(state)}` : ''}.`}/>
+    <SettingsRow description={!r.available ? 'Indisponible pour le moment. Si cela dure, redémarrez cet ordinateur.' : r.enabled ? 'Après une copie, choisissez la destination dans la barre. Le texte y reste disponible une minute.' : `Le texte copié reste dans la fenêtre où vous l’avez copié${state.policyImposed?.clipboardSendingOff ? ` : réglé ${setBy(state, 'clipboardSending')}` : ''}.`}/>
   </SettingsSection>;
 }
 

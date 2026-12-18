@@ -195,13 +195,12 @@ func validPerson(person string) bool {
 }
 
 // Effective is the policy that applies to person: theirs, the only one,
-// with what the MDM gives and locks (mdm.go).
+// with what the MDM gives and locks (mdm.go), Locked saying it for the
+// refusals to say who set what they refuse (policy.SetBy).
 func (s *Store) Effective(person string) policy.Policy {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := s.personNow(person)
-	p.Locked = nil
-	return p
+	return s.personNow(person)
 }
 
 // Get is the policy of person, refused for an identifier not valid.

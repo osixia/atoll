@@ -54,7 +54,7 @@ export function MiniBluetooth({state, busy, run}: {state: State; busy: boolean; 
     {!present
       ? <SettingsGroup><SettingsRow description="Pas de Bluetooth sur cet ordinateur."/></SettingsGroup>
       : !enabled
-      ? <SettingsGroup><SettingsRow description={state.policyImposed?.bluetoothOff ? `Le Bluetooth est coupé ${setBy(state)}.` : state.airplane ? 'Mode avion activé : le Bluetooth est coupé.' : 'Le Bluetooth est désactivé.'}/></SettingsGroup>
+      ? <SettingsGroup><SettingsRow description={state.policyImposed?.bluetoothOff ? `Le Bluetooth est coupé ${setBy(state, 'bluetooth')}.` : state.airplane ? 'Mode avion activé : le Bluetooth est coupé.' : 'Le Bluetooth est désactivé.'}/></SettingsGroup>
       : <>
         {paired.length > 0 && <SettingsGroup>
           {paired.map(d => <DeviceItem key={d.id} rows device={d} colors={state.environmentColors} islets={state.environments} status={status(d)}
@@ -98,7 +98,7 @@ export function MiniIsletDevices({state, busy, run}: {state: State; busy: boolea
     state.devicesError && <SettingsRow key="error" description={<span className="text-destructive">{state.devicesError}</span>}/>,
     islet && closed.length > 0 && <SettingsRow key="closed" description={`${islet.name} ne peut pas utiliser de périphérique ${closed.join(' ni ')}.`}/>,
     // Its Bluetooth devices wait for the Bluetooth of the computer.
-    peripherals?.bluetooth && state.bluetooth.present && !state.bluetooth.enabled && <SettingsRow key="off" description={state.policyImposed?.bluetoothOff ? `Le Bluetooth est coupé ${setBy(state)} : ses périphériques ne sont pas disponibles.` : state.airplane ? 'Mode avion activé : les périphériques Bluetooth sont coupés.' : 'Le Bluetooth est désactivé : ses périphériques ne sont pas disponibles.'}/>,
+    peripherals?.bluetooth && state.bluetooth.present && !state.bluetooth.enabled && <SettingsRow key="off" description={state.policyImposed?.bluetoothOff ? `Le Bluetooth est coupé ${setBy(state, 'bluetooth')} : ses périphériques ne sont pas disponibles.` : state.airplane ? 'Mode avion activé : les périphériques Bluetooth sont coupés.' : 'Le Bluetooth est désactivé : ses périphériques ne sont pas disponibles.'}/>,
   ].filter(Boolean);
   return <MiniView title="Périphériques" islet={islet}>
     {notices.length > 0 && <SettingsGroup>{notices}</SettingsGroup>}

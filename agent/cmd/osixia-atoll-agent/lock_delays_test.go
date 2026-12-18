@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"testing"
 	"time"
@@ -62,6 +63,11 @@ func TestLockOff(t *testing.T) {
 	}
 	if err := l.SetDelay("lockOff", false, 60); err != errLockOffMost {
 		t.Fatalf("longer than imposed: %v", err)
+	}
+	// Its MDM locks it: said so.
+	given.Locked = map[string]policy.Lock{"lockOff": policy.LockPerson}
+	if err := l.SetDelay("lockOff", false, 60); !errors.Is(err, errLockOffMost) || err.Error() != "Ce délai est plus long que celui fixé par votre organisation." {
+		t.Fatalf("longer than locked by the MDM: %v", err)
 	}
 	given = policy.Policy{LockOff: &policy.Setting[int]{Value: 60}}
 	if s := l.State(); s.OffMinutes != 30 || s.Delays[2].Limited {
@@ -142,6 +148,11 @@ func TestIdleLockAndStayAwake(t *testing.T) {
 	if err := l.StayAwake(true); err != errStayAwakeImposed {
 		t.Fatalf("forbidden: %v", err)
 	}
+	given.Locked = map[string]policy.Lock{"stayAwake": policy.LockAll}
+	if err := l.StayAwake(true); !errors.Is(err, errStayAwakeImposed) || err.Error() != "« Rester allumé » est interdit par votre organisation." {
+		t.Fatalf("forbidden by the MDM: %v", err)
+	}
+	given.Locked = nil
 	if err := l.LockIdle(); err != nil {
 		t.Fatalf("idle lock once forbidden: %v", err)
 	}

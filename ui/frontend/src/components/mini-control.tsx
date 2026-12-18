@@ -281,22 +281,22 @@ export function MiniControl({state, busy, run, onEditing}: {state: State; busy: 
   // policy; or by the choice of the person, on the page Énergie.
   const awake = state.lock?.delays?.find(d => d.name === 'stayAwake');
   const awakeForbidden = !awake ? 'Interdit'
-    : awake.limited && !awake.most || state.lock?.public && awake.publicLimited && !awake.publicMost ? 'Interdit ' + setBy(state)
+    : awake.limited && !awake.most || state.lock?.public && awake.publicLimited && !awake.publicMost ? 'Interdit ' + setBy(state, awake.limited && !awake.most ? 'stayAwake' : 'stayAwakePublic')
     : state.lock?.public && !awake.publicMinutes ? 'Pas en lieu public'
     : 'Coupé dans Énergie';
   const toggles = [
     // Without islet on the screen, the network of the computer itself.
     !islet && <QuickLink key="network" target="connection" icon={shieldState && shieldState !== 'off' ? <TunnelShield state={shieldState}/> : <Globe/>} title="Réseau" description={reach}/>,
     state.wifiRadio.present && <QuickToggle key="wifi" on={state.wifiRadio.enabled} busy={busy || !!imposed?.wifiOff} target="wifi" choose="Choisir un Wi-Fi"
-      icon={<Signal/>} title="Wi-Fi" description={!state.wifiRadio.enabled ? (imposed?.wifiOff ? 'Coupé ' + setBy(state) : state.airplane ? 'Mode avion' : 'Désactivé') : wifi ? wifi.name : 'Non connecté'}
+      icon={<Signal/>} title="Wi-Fi" description={!state.wifiRadio.enabled ? (imposed?.wifiOff ? 'Coupé ' + setBy(state, 'wifi') : state.airplane ? 'Mode avion' : 'Désactivé') : wifi ? wifi.name : 'Non connecté'}
       toggle={() => void run(() => api().SetWiFiEnabled(!state.wifiRadio.enabled))}/>,
     // The network ports of the computer, all of them, as the switch of the
     // page Réseau.
     state.ethernet.length > 0 && <QuickToggle key="cable" on={cableOn} busy={busy || !!imposed?.cableOff || !state.ethernet.some(e => e.canToggle)} target="cable" choose="Prises réseau"
-      icon={<EthernetPort/>} title="Câble" description={!cableOn ? (imposed?.cableOff ? 'Coupé ' + setBy(state) : 'Désactivé') : wired ? 'Connecté' : plugged ? 'Non connecté' : 'Aucun câble'}
+      icon={<EthernetPort/>} title="Câble" description={!cableOn ? (imposed?.cableOff ? 'Coupé ' + setBy(state, 'cable') : 'Désactivé') : wired ? 'Connecté' : plugged ? 'Non connecté' : 'Aucun câble'}
       toggle={() => void run(() => api().SetAllEthernetEnabled(!cableOn))}/>,
     state.bluetooth.present && <QuickToggle key="bluetooth" on={state.bluetooth.enabled} busy={busy || !!imposed?.bluetoothOff} target="bluetooth" choose="Périphériques Bluetooth"
-      icon={state.bluetooth.enabled ? <Bluetooth/> : <BluetoothOff/>} title="Bluetooth" description={!state.bluetooth.enabled ? (imposed?.bluetoothOff ? 'Coupé ' + setBy(state) : state.airplane ? 'Mode avion' : 'Désactivé') : 'Activé'}
+      icon={state.bluetooth.enabled ? <Bluetooth/> : <BluetoothOff/>} title="Bluetooth" description={!state.bluetooth.enabled ? (imposed?.bluetoothOff ? 'Coupé ' + setBy(state, 'bluetooth') : state.airplane ? 'Mode avion' : 'Désactivé') : 'Activé'}
       toggle={() => void run(() => api().SetBluetoothEnabled(!state.bluetooth.enabled))}/>,
   ];
   // Then the energy and the screens, all in sight: nothing folded. The
@@ -327,12 +327,12 @@ export function MiniControl({state, busy, run, onEditing}: {state: State; busy: 
   toggles.push(...rare);
   const switches = [
     // The airplane mode first, which turns off the Wi-Fi and the Bluetooth.
-    <QuickSwitch key="airplane" on={state.airplane} busy={busy || !!imposed?.airplane} icon={<Plane/>} title="Mode avion" description={imposed?.airplane ? 'Fixé ' + setBy(state) : state.airplane ? 'Wi-Fi et Bluetooth coupés' : 'Désactivé'}
+    <QuickSwitch key="airplane" on={state.airplane} busy={busy || !!imposed?.airplane} icon={<Plane/>} title="Mode avion" description={imposed?.airplane ? 'Fixé ' + setBy(state, ['wifi', 'bluetooth']) : state.airplane ? 'Wi-Fi et Bluetooth coupés' : 'Désactivé'}
       toggle={() => void run(() => api().SetAirplaneMode(!state.airplane))}/>,
     // « Lieu public » (ARCHITECTURE.md 11.1.3), after the airplane mode: the
     // shorter delays of the lock; on and greyed when the policy puts the person there.
     !!state.lock?.delays?.length && <QuickSwitch key="public" on={!!state.lock.public} busy={busy || !!state.lock.publicForced}
-      icon={<Users/>} title="Lieu public" description={state.lock.publicForced ? 'Fixé ' + setBy(state) : state.lock.public ? 'Délais courts' : 'Désactivé'}
+      icon={<Users/>} title="Lieu public" description={state.lock.publicForced ? 'Fixé ' + setBy(state, 'publicPlace') : state.lock.public ? 'Délais courts' : 'Désactivé'}
       toggle={() => void run(() => api().SetPublicPlace(!state.lock?.public))}/>,
     // « Rester allumé » (ARCHITECTURE.md 11.1.3): neither the screens turn
     // off nor the computer locks by inactivity, for the longest the policy

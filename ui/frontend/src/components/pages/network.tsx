@@ -81,7 +81,7 @@ function WiFiSection({state, busy, run}: {state: State; busy: boolean; run: Run}
     </div>}>
     {/* Off, the list says why in a single row (WiFiNetworks); still on
         while the cut of the organisation applies, it says it above. */}
-    {forbidden && radio.enabled && <SettingsGroup><SettingsRow description={`Le Wi-Fi est coupé ${setBy(state)}.`}/></SettingsGroup>}
+    {forbidden && radio.enabled && <SettingsGroup><SettingsRow description={`Le Wi-Fi est coupé ${setBy(state, 'wifi')}.`}/></SettingsGroup>}
     {state.networkError && <SettingsGroup><SettingsRow description={<span className="text-destructive">{state.networkError}</span>}/></SettingsGroup>}
     <WiFiNetworks state={state} busy={busy} run={run} rows/>
   </SettingsSection>;
@@ -98,7 +98,7 @@ function EthernetSection({state, busy, run}: {state: State; busy: boolean; run: 
     </div>}>
     {/* Cut by the organisation, a single message, as for the Bluetooth:
         the ports, all « Non autorisée », would only repeat it. */}
-    {forbidden ? <SettingsGroup><SettingsRow description={`Les prises réseau sont coupées ${setBy(state)}.`}/></SettingsGroup>
+    {forbidden ? <SettingsGroup><SettingsRow description={`Les prises réseau sont coupées ${setBy(state, 'cable')}.`}/></SettingsGroup>
       : <EthernetDevices state={state} busy={busy} run={run} rows/>}
   </SettingsSection>;
 }
@@ -126,7 +126,7 @@ function PrivateNetworksSection({state, busy, run}: {state: State; busy: boolean
     </div>}
     description={(failed || empty || fixed) ? <>
       {failed ? <span className={toneText(summary?.tone)}>{summary?.text}</span> : empty && 'Les réseaux du bureau ou de la maison, à distance ou sur place, et les îlots qui y ont accès.'}
-      {fixed && <span className="block">Les réseaux privés sont fixés {setBy(state)}.</span>}
+      {fixed && <span className="block">Les réseaux privés sont fixés {setBy(state, 'vpn')}.</span>}
     </> : undefined}>
     <VPNManagement state={state} busy={busy} run={run}/>
   </SettingsSection>;

@@ -19,19 +19,20 @@ type Setting = 'highContrast' | 'screenReader' | 'voiceSpeed' | 'startupSound';
 export interface AccessibilityValues { highContrast: boolean; screenReader: boolean; voiceSpeed: number; startupSound?: boolean }
 export interface AccessibilityChanges { highContrast(on: boolean): void; screenReader(on: boolean): void; voiceSpeed(value: number): void; startupSound?(on: boolean): void }
 
-const byAdministrator = <span className="block text-xs text-muted-foreground">Réglé {setBy()}.</span>;
+// Who imposed it, under it (setBy).
+const imposedBy = (by = 'par l’administrateur') => <span className="block text-xs text-muted-foreground">Réglé {by}.</span>;
 
 // One choice: its icon on the line of its name, as a bullet, its name and
 // sentence, a label that clicks its switch, who imposed it; then its lock in
 // the administrator mode and its switch, the pointer changing nothing but
 // the switch itself.
-function Choice({id, icon, title, text, imposed, lock, checked, disabled, onChange}: {id: string; icon: ReactNode; title: string; text: string; imposed: boolean; lock?: ReactNode; checked: boolean; disabled: boolean; onChange(on: boolean): void}) {
+function Choice({id, icon, title, text, imposed, by, lock, checked, disabled, onChange}: {id: string; icon: ReactNode; title: string; text: string; imposed: boolean; by?: string; lock?: ReactNode; checked: boolean; disabled: boolean; onChange(on: boolean): void}) {
   return <div className="flex items-start gap-3 px-3 py-2.5">
     <span aria-hidden className="flex h-5 items-center text-muted-foreground [&_svg]:size-4">{icon}</span>
     <label htmlFor={id} className="grid min-w-0 flex-1 gap-0.5 select-none">
       <span className="text-sm font-medium">{title}</span>
       <span className="text-xs text-muted-foreground">{text}</span>
-      {imposed && byAdministrator}
+      {imposed && imposedBy(by)}
     </label>
     <div className="flex items-center gap-1 self-center">{lock}<Switch id={id} checked={checked} disabled={disabled || imposed} onCheckedChange={onChange}/></div>
   </div>;
@@ -47,9 +48,10 @@ function Choice({id, icon, title, text, imposed, lock, checked, disabled, onChan
 // sound at the start, about the computer, apart under a line. The speed is
 // never disabled while a change is saved: set with the keyboard by whoever
 // does not see the screen, it would lose the focus. locks: those of the
-// administrator mode.
-export function AccessibilityPopover({values, imposed, change, disabled = false, locks = {}, hint, children}: {
-  values: AccessibilityValues; imposed: Partial<Record<Setting, boolean>>; change: AccessibilityChanges; disabled?: boolean; locks?: Partial<Record<Setting, ReactNode>>; hint?: string; children: ReactElement;
+// administrator mode. by: who imposed each, « par l’administrateur » when
+// not said (setBy).
+export function AccessibilityPopover({values, imposed, by = {}, change, disabled = false, locks = {}, hint, children}: {
+  values: AccessibilityValues; imposed: Partial<Record<Setting, boolean>>; by?: Partial<Record<Setting, string>>; change: AccessibilityChanges; disabled?: boolean; locks?: Partial<Record<Setting, ReactNode>>; hint?: string; children: ReactElement;
 }) {
   const id = useId();
   // The slider moves freely; its value is applied when it is released.
@@ -59,9 +61,9 @@ export function AccessibilityPopover({values, imposed, change, disabled = false,
     <Hint label={hint}><PopoverTrigger asChild>{children}</PopoverTrigger></Hint>
     <PopoverContent align="end" className="grid w-80 gap-1 rounded-3xl border-foreground/10 bg-background p-2 shadow-2xl shadow-black/40">
       <h2 className="px-3 pt-2 pb-1 text-sm font-semibold">Accessibilité</h2>
-      <Choice id={`${id}-contrast`} icon={<Contrast/>} title="Contraste élevé" text="Textes et contours plus marqués." imposed={!!imposed.highContrast}
+      <Choice id={`${id}-contrast`} icon={<Contrast/>} title="Contraste élevé" text="Textes et contours plus marqués." imposed={!!imposed.highContrast} by={by.highContrast}
         lock={locks.highContrast} checked={values.highContrast} disabled={disabled} onChange={change.highContrast}/>
-      <Choice id={`${id}-reader`} icon={<AudioLines/>} title="Lecteur d’écran" text="Lit l’écran à voix haute. Alt et S aussi." imposed={!!imposed.screenReader}
+      <Choice id={`${id}-reader`} icon={<AudioLines/>} title="Lecteur d’écran" text="Lit l’écran à voix haute. Alt et S aussi." imposed={!!imposed.screenReader} by={by.screenReader}
         lock={locks.screenReader} checked={values.screenReader} disabled={disabled} onChange={change.screenReader}/>
       {values.screenReader && <div className="grid gap-1.5 pt-0.5 pr-3 pb-2 pl-10">
         <div className="flex min-h-5 items-center justify-between gap-2"><span id={`${id}-speed`} className="text-xs text-muted-foreground">Vitesse de la voix</span>{locks.voiceSpeed}</div>
@@ -71,13 +73,13 @@ export function AccessibilityPopover({values, imposed, change, disabled = false,
             value={[speed]} disabled={!!imposed.voiceSpeed} onValueChange={([next]) => setSpeed(next)} onValueCommit={([next]) => change.voiceSpeed(next)}/>
           <Rabbit aria-hidden className="size-4 shrink-0"/>
         </div>
-        {imposed.voiceSpeed && byAdministrator}
+        {imposed.voiceSpeed && imposedBy(by.voiceSpeed)}
       </div>}
       {/* On by default: whoever does not see the screen knows the computer
           is ready, even an islet on it. */}
       {values.startupSound !== undefined && change.startupSound && <>
         <Separator className="mx-3 my-1 w-auto!"/>
-        <Choice id={`${id}-sound`} icon={<Volume2/>} title="Son au démarrage" text="Un son quand l’ordinateur est prêt." imposed={!!imposed.startupSound}
+        <Choice id={`${id}-sound`} icon={<Volume2/>} title="Son au démarrage" text="Un son quand l’ordinateur est prêt." imposed={!!imposed.startupSound} by={by.startupSound}
           lock={locks.startupSound} checked={values.startupSound} disabled={disabled} onChange={change.startupSound}/>
       </>}
     </PopoverContent>
@@ -92,6 +94,7 @@ export function AccessibilityMenu({state, busy, run}: {state: State; busy: boole
   const lock = (setting: Parameters<typeof FixLock>[0]['setting'], what: string, fixed?: boolean) =>
     <FixLock state={state} setting={setting} what={what} imposed={!!fixed} busy={busy} run={run}/>;
   return <AccessibilityPopover hint="Accessibilité" disabled={busy} imposed={imposed}
+    by={{highContrast: setBy(state, 'highContrast'), screenReader: setBy(state, 'screenReader'), voiceSpeed: setBy(state, 'screenReaderSpeed'), startupSound: setBy(state, 'startupSound')}}
     values={{highContrast: state.highContrast, screenReader: state.screenReader, voiceSpeed: state.voiceSpeed, startupSound: state.startupSound}}
     change={{
       highContrast: on => void run(() => settingChange(state, 'highContrast', value => api().SetHighContrast(value))(on)),

@@ -20,7 +20,7 @@ export function MiniEnergy({state, busy, run}: {state: State; busy: boolean; run
       <SettingsLabel className="flex items-center justify-between">{heading.title}{heading.charge !== undefined && <span className="text-sm font-semibold text-foreground tabular-nums">{heading.charge} %</span>}</SettingsLabel>
       <SettingsGroup>
         <PowerStatus state={state} rows/>
-        {state.power.battery && <SettingsRow title="Pourcentage dans la barre" htmlFor="battery-percentage" whole description={state.appearanceImposed?.batteryPercentage ? `Fixé ${setBy(state)}` : undefined}>
+        {state.power.battery && <SettingsRow title="Pourcentage dans la barre" htmlFor="battery-percentage" whole description={state.appearanceImposed?.batteryPercentage ? `Fixé ${setBy(state, 'batteryPercentage')}` : undefined}>
           <Switch id="battery-percentage" checked={state.batteryPercentage} disabled={busy || !!state.appearanceImposed?.batteryPercentage} onCheckedChange={on => void run(() => settingChange(state, 'batteryPercentage', value => api().SetBatteryPercentage(value))(on))}/>
         </SettingsRow>}
       </SettingsGroup>

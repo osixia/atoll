@@ -21,7 +21,7 @@ export function HomeCardsChoice({state, busy, run}: {state: State; busy: boolean
   return <SettingsSection bare icon={<LayoutGrid/>} title="Cartes de l’accueil"
     action={<FixLock state={state} setting="homeCards" what="ces cartes" imposed={locked} busy={busy} run={run}/>}>
     {/* In its own group above the choices, as the Wi-Fi cut by the organisation. */}
-    {locked && <SettingsGroup><SettingsRow description={`Les cartes de l’accueil sont fixées ${setBy(state)}.`}/></SettingsGroup>}
+    {locked && <SettingsGroup><SettingsRow description={`Les cartes de l’accueil sont fixées ${setBy(state, 'homeCards')}.`}/></SettingsGroup>}
     <SettingsChoices value={current} disabled={busy || locked} onValueChange={value => void run(() => api().SetHomeCards(value as HomeCards))}>
       {looks.map(look => <SettingsChoice key={look.value} id={`home-cards-${look.value}`} value={look.value} className="items-center"
         title={look.title} description={look.text} aside={<PreviewTile state={state} look={look.value}/>}/>)}

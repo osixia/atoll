@@ -25,7 +25,7 @@ export function cameraRules(rules: DeviceRules | undefined, enabled: boolean): D
 export function CameraPermission({id, state, busy, run, forbidden = false, lock}: {id: string; state: State; busy: boolean; run: Run; forbidden?: boolean; lock?: ReactNode}) {
   const name = state.environments.find(e => e.id === id)?.name ?? id;
   const available = state.deviceAccess.usbEnabled && state.deviceAccess.cameraEnabled;
-  return <SettingsRow icon={<Camera/>} title="Caméra" description={!available ? 'Caméra désactivée sur cet ordinateur.' : forbidden ? `Interdite ${setBy(state)}.` : `${name} peut utiliser une caméra.`} htmlFor={`${id}-camera`} whole>
+  return <SettingsRow icon={<Camera/>} title="Caméra" description={!available ? 'Caméra désactivée sur cet ordinateur.' : forbidden ? `Interdite ${setBy(state, 'islets')}.` : `${name} peut utiliser une caméra.`} htmlFor={`${id}-camera`} whole>
           {lock}
           <Switch id={`${id}-camera`} aria-label={`Caméra pour ${name}`} disabled={busy || !available || forbidden}
       checked={available && !forbidden && cameraAllowed(state.environmentRules[id])}

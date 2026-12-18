@@ -1,10 +1,40 @@
 import type { State } from '@/bridge';
 
-// Who set what the person cannot change, the same words whoever manages
-// the computer: whoever holds its administrator code, here or through the
-// MDM, never the name of an organisation (decided on 18 November 2026).
-// state is kept for the callers.
-export const setBy = (_state?: State | null) => 'par l’administrateur';
+// The settings of the policy of the person, of the configuration of the
+// computer and of that of its organisation, by their name in the documents
+// (contracts/policy): what the MDM locks says them (state.locked), the
+// three documents naming theirs apart.
+export type SettingKey =
+  // The policy of the person.
+  | 'allowedDevices' | 'archipelagos' | 'askDevices' | 'automaticBackups' | 'automaticBackupsKept' | 'batteryPercentage' | 'bluetooth' | 'bluetoothKindsOff'
+  | 'cable' | 'cableAccount' | 'camera' | 'captivePortal' | 'catalogs' | 'certificateNotice' | 'clipboardSending' | 'codeMin' | 'defaultIslet' | 'deniedDevices'
+  | 'fileSending' | 'highContrast' | 'homeCards' | 'homeEnvironmentOrder' | 'homeGroupOrder' | 'idleLock' | 'idleLockPublic' | 'isletChanges' | 'isletCopies'
+  | 'isletFilesDisabled' | 'islets' | 'keyboardLayout' | 'keyboardRepeat' | 'lend' | 'lidLock' | 'lidLockPublic' | 'lockOff' | 'lockOffPublic' | 'microphone'
+  | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalPages' | 'powerProfile' | 'publicPlace'
+  | 'reducedUsbAudio' | 'screenOff' | 'screenReader' | 'screenReaderSpeed' | 'securityKey' | 'speakers' | 'startupSound' | 'stayAwake' | 'stayAwakePublic' | 'usb'
+  | 'usbKindsOff' | 'vault' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
+  // The configuration of the computer.
+  | 'adminMinutes' | 'backupHours' | 'batteryShutdown' | 'batteryWarning' | 'beforeOpening' | 'blockedModules' | 'export' | 'import' | 'inventoryNumber'
+  | 'isolation' | 'memoryReserve' | 'portalMinutes' | 'prepareUpdateKey' | 'publicName' | 'startHighContrast' | 'startScreenOff' | 'startScreenReader'
+  | 'startSound' | 'startVoiceSpeed' | 'updateBootMinutes' | 'updateCheckHours' | 'updateDownloadDeferral' | 'updateDownloadMiB' | 'updateInstallDeferral'
+  | 'updateMaxAge' | 'updateNoticeMinutes' | 'usbFallbackOff'
+  // The configuration of the organisation.
+  | 'name' | 'logo' | 'support' | 'catalog' | 'revokedKeys' | 'background' | 'backgroundFixed';
+
+// Who set what the person cannot change (AGENTS.md, « Verrouillage »):
+// « par votre organisation » when the MDM locks it, for her or for
+// everyone, every one of the settings keys the sentence speaks of; « par
+// l’administrateur » otherwise, for what the local administrator fixed
+// (administrator mode, organisation file, import). Never the name of the
+// organisation. osixia-atoll-agent decides; this only says.
+export const setBy = (state: State | null | undefined, keys: SettingKey | readonly SettingKey[]) => {
+  const all = typeof keys === 'string' ? [keys] : keys;
+  return all.length > 0 && all.every(key => state?.locked?.[key]) ? 'par votre organisation' : 'par l’administrateur';
+};
+
+// Whether the MDM locks key for everyone: nobody changes it on this
+// computer, the administrator mode included (ARCHITECTURE.md 8.2).
+export const lockedForAll = (state: State | null | undefined, key: SettingKey) => state?.locked?.[key] === 'all';
 
 // The name of the organisation that manages the computer, empty standalone.
 export const organizationName = (state: State | null | undefined) => state?.organization?.name ?? '';

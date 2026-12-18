@@ -403,6 +403,9 @@ export interface State {
     // Forbidden by the policy; airplane, both radios, the airplane mode imposed.
     wifiOff: boolean; cableOff: boolean; bluetoothOff: boolean; airplane: boolean;
     openWifiOff: boolean; weakWifiOff: boolean; onlyOrgWifi: boolean; relayedCardsOff: boolean; portalPagesOff?: boolean; vpnManageOff: boolean; vpnAssignOff: boolean; vpnConnectOff: boolean; fileSendingOff: boolean; clipboardSendingOff: boolean};
+  // The settings the MDM locks, by their name in the documents, for the
+  // person or for everyone (lib/organization.ts, setBy); absent without.
+  locked?: Record<string, 'all' | 'person'>;
   // When the end of the certificate of this computer in a private network is told, in days before it: soon, very soon.
   certificateNotice?: {soon: number; verySoon: number};
   orgNetworks?: OrgNetworks;

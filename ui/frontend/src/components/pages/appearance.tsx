@@ -2,7 +2,7 @@ import { FixLock } from '@/components/admin-rules';
 import { useCallback, useState } from 'react';
 import { Building2, Image, Laptop, Usb, Waves } from 'lucide-react';
 import { api, type State, type USBFile } from '@/bridge';
-import { setBy } from '@/lib/organization';
+import { lockedForAll, setBy } from '@/lib/organization';
 import { OrganizationLogo } from '@/components/organization';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,8 +18,8 @@ import { Switch } from '@/components/ui/switch';
 export function OrganizationSection({state, busy, run}: {
   state: State; busy: boolean; run(action: () => Promise<void>): Promise<void>;
 }) {
-  if (!state.organizationEditable) return <SettingsSection icon={<Building2/>} title="Nom et logo">
-    <SettingsRow description={`Le nom et le logo sont fixés ${setBy(state)}.`}/>
+  if (!state.organizationEditable || lockedForAll(state, 'name')) return <SettingsSection icon={<Building2/>} title="Nom et logo">
+    <SettingsRow description={`Le nom et le logo sont fixés ${setBy(state, ['name', 'logo'])}.`}/>
   </SettingsSection>;
   return <OrganizationForm state={state} busy={busy} run={run}/>;
 }
@@ -125,7 +125,7 @@ export function BackgroundSection({state, busy, run}: {state: State; busy: boole
     }
   };
   return <SettingsSection icon={<Image/>} title="Fond d’écran"
-    description={locked ? `Une photo derrière les vagues, choisie ${setBy(state)}.` : 'Une photo derrière les vagues, dans Osixia Atoll et sur les écrans sans îlot.'}>
+    description={locked ? `Une photo derrière les vagues, choisie ${setBy(state, 'backgroundFixed')}.` : 'Une photo derrière les vagues, dans Osixia Atoll et sur les écrans sans îlot.'}>
     <SettingsRow className="flex-col items-stretch gap-3 py-3.5">
       {version > 0 && <img src={`/osixia-atoll/background.jpg?v=${version}`} alt="Fond d’écran affiché" className="aspect-video w-full rounded-lg border object-cover"/>}
       {!locked && <p className="text-sm text-muted-foreground">Image PNG ou JPEG de moins de 16 Mo, sur une clé USB.</p>}
@@ -150,7 +150,7 @@ export function WavesSection({state, busy, run}: {state: State; busy: boolean; r
   const set = (next: {still?: boolean; hidden?: boolean}) => void run(() => api().SetWaves(next.still ?? still, next.hidden ?? hidden));
   const hiddenLocked = !!state.appearanceImposed?.wavesHidden, stillLocked = !!state.appearanceImposed?.wavesStill;
   return <SettingsSection icon={<Waves/>} title="Vagues"
-    description={hiddenLocked || stillLocked ? `Le décor de la barre, des pages et du fond de l’écran. Fixé ${setBy(state)}.` : 'Le décor de la barre, des pages et du fond de l’écran.'}>
+    description={hiddenLocked || stillLocked ? `Le décor de la barre, des pages et du fond de l’écran. Fixé ${setBy(state, (['wavesHidden', 'wavesStill'] as const).filter(key => state.appearanceImposed?.[key]))}.` : 'Le décor de la barre, des pages et du fond de l’écran.'}>
     <SettingsRow title="Afficher les vagues" htmlFor="waves-shown" whole description="Désactivé, le fond reste uni.">
       <FixLock state={state} setting="wavesHidden" what="l’affichage des vagues" imposed={hiddenLocked} busy={busy} run={run}/>
       <Switch id="waves-shown" checked={!hidden} disabled={busy || hiddenLocked} onCheckedChange={on => set({hidden: !on})}/>
@@ -170,9 +170,10 @@ export function ComputerNameSection({state, busy, run}: {state: State; busy: boo
   const [saved, setSaved] = useState(false);
   const changed = name.trim() !== state.publicName;
   const tooLong = [...name.trim()].length > 64;
+  const editable = state.organizationEditable && !lockedForAll(state, 'publicName');
   return <form onSubmit={event => {
     event.preventDefault();
-    if (busy || !changed || !state.organizationEditable) return;
+    if (busy || !changed || !editable) return;
     setSaved(false);
     void run(async () => {
       await api().SetPublicName(name.trim());
@@ -181,16 +182,16 @@ export function ComputerNameSection({state, busy, run}: {state: State; busy: boo
     });
   }}>
     <SettingsSection bare icon={<Laptop/>} title="Nom de cet ordinateur"
-      description="Le réseau et les périphériques Bluetooth alentour le voient : évitez d’y mettre votre nom. Les îlots ne le voient pas.">
+      description={`Le réseau et les périphériques Bluetooth alentour le voient : évitez d’y mettre votre nom. Les îlots ne le voient pas.${lockedForAll(state, 'publicName') ? ' Réglé par votre organisation.' : ''}`}>
       <SettingsGroup>
         <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
           <Label htmlFor="computer-name">Nom (facultatif)</Label>
-          <Input id="computer-name" value={name} placeholder="Ordinateur" maxLength={64} disabled={busy || !state.organizationEditable}
+          <Input id="computer-name" value={name} placeholder="Ordinateur" maxLength={64} disabled={busy || !editable}
             onChange={event => { setName(event.target.value); setSaved(false); }} aria-describedby="computer-name-help"/>
           <p id="computer-name-help" className="text-sm text-muted-foreground">64 caractères au maximum. Laissez vide pour « Ordinateur ».</p>
         </SettingsRow>
       </SettingsGroup>
-      <SaveLine disabled={busy || !changed || tooLong} saved={saved && !changed}/>
+      {editable && <SaveLine disabled={busy || !changed || tooLong} saved={saved && !changed}/>}
     </SettingsSection>
   </form>;
 }
@@ -202,7 +203,7 @@ export function InventoryNumberSection({state, busy, run}: {state: State; busy: 
   const number = draft?.from === current ? draft.value : current;
   const changed = number !== current;
   const tooLong = new TextEncoder().encode(number).length > 128;
-  const editable = state.organizationEditable;
+  const editable = state.organizationEditable && !lockedForAll(state, 'inventoryNumber');
   return <form onSubmit={event => {
     event.preventDefault();
     if (busy || !editable || !changed || tooLong) return;
@@ -212,7 +213,7 @@ export function InventoryNumberSection({state, busy, run}: {state: State; busy: 
       setSaved(number);
     });
   }}>
-    <SettingsSection bare title="Inventaire">
+    <SettingsSection bare title="Inventaire" description={lockedForAll(state, 'inventoryNumber') ? 'Réglé par votre organisation.' : undefined}>
       <SettingsGroup>
         <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
           <Label htmlFor="inventory-number">Numéro d’inventaire</Label>

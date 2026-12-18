@@ -49,7 +49,7 @@ export function KeyboardSection({state, busy, run}: {state: State; busy: boolean
   const set = (change: Partial<KeyboardSettings>) => void run(() => keyboardSetter(state)({...current, ...change}));
   const disabled = busy || !!error || inputImposed(state, 'keyboardLayout');
   return <SettingsSection icon={<Keyboard/>} title="Clavier"
-    description={`Ces réglages s’appliquent sur cet ordinateur${someInputImposed(state, ['keyboardLayout', 'keyboardRepeat']) ? `, certains fixés ${setBy(state)}` : ''} ; ${listNames(state.environments)} ${state.environments.length > 1 ? 'ont chacun leur' : 'a son'} propre réglage de clavier.`}>
+    description={`Ces réglages s’appliquent sur cet ordinateur${someInputImposed(state, ['keyboardLayout', 'keyboardRepeat']) ? `, certains fixés ${setBy(state, (['keyboardLayout', 'keyboardRepeat'] as const).filter(key => state.policyImposed?.input?.[key]))}` : ''} ; ${listNames(state.environments)} ${state.environments.length > 1 ? 'ont chacun leur' : 'a son'} propre réglage de clavier.`}>
     {error && <SettingsRow description={<span className="text-destructive">{error}</span>}/>}
     <SettingsRow title="Disposition" htmlFor="keyboard-layout">
       <InputLock state={state} option="keyboardLayout" what="la disposition" busy={busy} run={run}/>

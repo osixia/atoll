@@ -34,7 +34,7 @@ export function IsletAllotmentSettings({id, state, busy, run}: {id: string; stat
     await load();
   });
   const changed = (!allotment.memoryImposed && allotment.memoryMiB !== allotment.defaultMemoryMiB) || (!allotment.cpusImposed && allotment.cpus !== allotment.defaultCPUs);
-  const imposed = <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Lock className="size-3"/>Fixé {setBy(state)}</span>;
+  const imposed = <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Lock className="size-3"/>Fixé {setBy(state, 'islets')}</span>;
   // A row each, its value at the right of its name, its slider under them.
   return <div className="grid gap-2">
     <SettingsGroup>

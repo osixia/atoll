@@ -270,7 +270,7 @@ export function HostInternetSection({state, busy, run}: {state: State; busy: boo
   return <SettingsSection icon={<Globe/>} title="Internet en direct"
     action={<Switch aria-label="Internet en direct pour cet ordinateur" checked={on && !routes.length} disabled={busy || asking || !vpn.canAssign || routes.length > 0}
       onCheckedChange={next => next ? set(true) : reserved.guard(() => some ? set(false) : setAsking(true))}/>}>
-    <SettingsRow description={<>{text}{!vpn.canAssign && ` Fixé ${setBy(state)}.`}</>}/>
+    <SettingsRow description={<>{text}{!vpn.canAssign && ` Fixé ${setBy(state, 'vpn')}.`}</>}/>
     {asking && <SettingsRow className="flex-col items-start" description={<span className="text-foreground">Cet ordinateur n’aura plus Internet : ses mises à jour et l’assistance à distance ne passeront plus. Couper quand même ?</span>}>
       <div className="flex gap-2">
         <Button size="sm" disabled={busy} onClick={() => { setAsking(false); set(false); }}>Confirmer</Button>
@@ -703,7 +703,7 @@ function OrgLogin({place, state, busy, run}: {place: PlaceConfig; state: State; 
   const locked = busy || !state.vpn?.canConnect;
   const login = () => void run(async () => { await api().SetOrgVPNLogin(place.policy!, identity, password); setIdentity(''); setPassword(''); });
   return <div className="grid gap-2">
-    <p className="text-sm text-muted-foreground">Réseau privé de l’organisation, réglé {setBy(state)}.</p>
+    <p className="text-sm text-muted-foreground">Réseau privé de l’organisation, réglé {setBy(state, 'vpns')}.</p>
     {place.policyPending ? <>
       <p className="text-sm">Pour vous y connecter, saisissez l’identifiant et le mot de passe que l’organisation vous a donnés.</p>
       <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); login(); }}>
@@ -743,7 +743,7 @@ function OrgEnrol({place, state, busy, run}: {place: PlaceConfig; state: State; 
   const notice = ike && !place.policyPending ? certificateNotice(place.policyCertificateUntil ?? 0, state) : null;
   return <div className="grid gap-3">
     {reserved.dialog}
-    <p className="text-sm text-muted-foreground">Réseau privé de l’organisation, réglé {setBy(state)}.</p>
+    <p className="text-sm text-muted-foreground">Réseau privé de l’organisation, réglé {setBy(state, 'vpns')}.</p>
     {notice === 'soon' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Info className="size-4 shrink-0"/>Le certificat de cet ordinateur arrive à échéance le {until}.</p>}
     {notice === 'verySoon' && <Alert><TriangleAlert/><AlertDescription>Le certificat de cet ordinateur expire le {until} : ce réseau privé ne sera plus joignable après.</AlertDescription></Alert>}
     {notice === 'expired' && <Alert variant="destructive"><CircleAlert/><AlertDescription>Le certificat de cet ordinateur a expiré le {until} : ce réseau privé n’est plus joignable.</AlertDescription></Alert>}

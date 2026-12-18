@@ -954,8 +954,8 @@ func withManagedIslets(
 			case agentv1.Action_ACTION_MANAGED_ISLET_FREEZE:
 				// The policy that refuses copies binds here, where the
 				// copy is made, not only in the interface (ARCHITECTURE.md 12.11).
-				if copyRefused(policyNow(), entry) {
-					return &agentv1.Response{Error: "La copie de cet îlot est interdite par l’administrateur."}
+				if p := policyNow(); copyRefused(p, entry) {
+					return &agentv1.Response{Error: copyRefusal(p)}
 				}
 				print, err := domains.freeze(ctx, request.Environment, domain, entry)
 				if err != nil {
@@ -992,8 +992,8 @@ func withManagedIslets(
 			case agentv1.Action_ACTION_MANAGED_ISLET_COPY_FIRMWARE:
 				// Its TPM and boot variables are part of the copy the policy
 				// may refuse (ARCHITECTURE.md 12.11).
-				if copyRefused(policyNow(), entry) {
-					return &agentv1.Response{Error: "La copie de cet îlot est interdite par l’administrateur."}
+				if p := policyNow(); copyRefused(p, entry) {
+					return &agentv1.Response{Error: copyRefusal(p)}
 				}
 				if err := domains.copyFirmware(ctx, request.Environment, domain, request.Id, owners, current); err != nil {
 					log.Printf("managed islet %s: firmware copy to %s: %v", request.Environment, request.Id, err)
@@ -1786,6 +1786,16 @@ func (m *managedIslets) forget(ctx context.Context, entry envlist.Entry, session
 // copied: every islet, or this instance, imposed off (ARCHITECTURE.md 12.11).
 func copyRefused(p policy.Policy, entry envlist.Entry) bool {
 	return p.CopyRefused(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true))
+}
+
+// copyRefusal says a copy refused by p, by whoever set it: the copies of
+// every islet, or the rules of this one (ARCHITECTURE.md 8.2).
+func copyRefusal(p policy.Policy) string {
+	key := "islets"
+	if p.IsletCopiesRefused() {
+		key = "isletCopies"
+	}
+	return "La copie de cet îlot est interdite " + policy.SetBy(p.Locked, key) + "."
 }
 
 // previousExpired tells whether the former version entry keeps is past the

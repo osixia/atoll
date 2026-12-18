@@ -1,6 +1,7 @@
 import { UserCog } from 'lucide-react';
 import { ArchipelagoLock, PolicyRuleRow, FixLock, settingRules } from '@/components/admin-rules';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { lockedForAll } from '@/lib/organization';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Play, Power, RotateCcw, TriangleAlert } from 'lucide-react';
 import { api, type EnvironmentStatus, type HomeOrder, type Panel, type State } from '@/bridge';
@@ -214,8 +215,8 @@ function HomeAdministration({state, busy, run}: {state: State; busy: boolean; ru
   const atStart = state.environments.find(e => e.id === state.defaultIslet);
   return <SettingsSection icon={<UserCog/>} title="Administration">
     {/* Forbidden, « Ajouter » is no longer shown, nor « Retirer » on an islet. */}
-    <PolicyRuleRow row={{rule: 'isletChanges', title: 'Autoriser à ajouter et retirer des îlots', description: 'Sinon, « Ajouter » disparaît de l’accueil.', forbidden: !!state.isletChangesRefused}} busy={busy} run={run}/>
-    <PolicyRuleRow row={{rule: 'isletCopies', title: 'Autoriser les copies d’îlots', description: 'Sinon, « Faire une copie » disparaît du menu de chaque îlot.', forbidden: !!state.isletCopiesRefused}} busy={busy} run={run}/>
+    <PolicyRuleRow row={{rule: 'isletChanges', title: 'Autoriser à ajouter et retirer des îlots', description: 'Sinon, « Ajouter » disparaît de l’accueil.', forbidden: !!state.isletChangesRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletChanges')}/>
+    <PolicyRuleRow row={{rule: 'isletCopies', title: 'Autoriser les copies d’îlots', description: 'Sinon, « Faire une copie » disparaît du menu de chaque îlot.', forbidden: !!state.isletCopiesRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletCopies')}/>
     <SettingsRow title="Ordre des archipels" description="Leur ordre entre eux à l’accueil, tel qu’il est maintenant.">
       <FixLock state={state} setting="homeOrder" what="l’ordre des archipels" imposed={imposed} busy={busy} run={run}/>
     </SettingsRow>

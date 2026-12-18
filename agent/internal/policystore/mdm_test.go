@@ -100,6 +100,11 @@ func TestMDMLocks(t *testing.T) {
 	if s.SetBy("p1", "usb") != policy.SetByOrganization || s.SetBy("p2", "usb") != policy.SetByAdministrator {
 		t.Fatal("set by, person")
 	}
+	// The policy applied says them too, for the refusals; never the one
+	// written back.
+	if s.Effective("p1").Locked["usb"] != policy.LockAll || p.Locked != nil {
+		t.Fatalf("locks applied %v, read to write %v", s.Effective("p1").Locked, p.Locked)
+	}
 	p.USB = &policy.Setting[policy.Permission]{Value: true}
 	if _, err := s.Set("p1", p); !errors.Is(err, policy.ErrLockedByOrganization) {
 		t.Fatalf("usb locked for everyone changed: %v", err)

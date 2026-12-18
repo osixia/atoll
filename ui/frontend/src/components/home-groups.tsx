@@ -50,7 +50,7 @@ export function CohabitationButton({group, state, busy, run}: {group: string; st
           title={<span className="flex items-center gap-2"><ReleaseIcon release={value} className={`size-4 ${cohabitationIconTones[value]}`}/>{releaseChoices[value].name}</span>}
           description={releaseChoices[value].text}/>)}
       </SettingsChoices>
-      {imposed && <p className="text-sm text-muted-foreground">Cohabitation fixée {setBy(state)}</p>}
+      {imposed && <p className="text-sm text-muted-foreground">Cohabitation fixée {setBy(state, 'archipelagos')}</p>}
       <DialogFooter>
         <Button variant="ghost" onClick={() => setOpen(false)}>Annuler</Button>
         {!imposed && <Button disabled={busy || chosen === release} onClick={() => { setOpen(false); void run(() => api().SetGroupRelease(group, chosen)); }}>Enregistrer</Button>}
@@ -99,7 +99,7 @@ export function EnvironmentMoveMenu({id, state, busy, run, members, reorder}: {i
       </>}
       {targets.map(g => <DropdownMenuItem key={g} onSelect={() => void run(() => api().SetEnvironmentGroup(id, g))}><Waves/>Déplacer vers {groupName(state, g)}</DropdownMenuItem>)}
       {canCreate && <DropdownMenuItem onSelect={() => void run(async () => { await api().CreateGroup('', [id]); })}><Plus/>Nouvel archipel</DropdownMenuItem>}
-      {fixed && <p className="px-2 py-1.5 text-xs text-muted-foreground">Archipel fixé {setBy(state)}</p>}
+      {fixed && <p className="px-2 py-1.5 text-xs text-muted-foreground">Archipel fixé {setBy(state, 'archipelagos')}</p>}
     </DropdownMenuSubContent>
   </DropdownMenuSub>;
 }
@@ -119,7 +119,7 @@ export function GroupOrderChoice({group, groups, state, busy, reorder}: {group: 
     <SelectContent>
       <SelectItem value="up" disabled={imposed || index <= 0}><span className="flex items-center gap-2"><ArrowUp className="size-4"/>Déplacer vers le haut</span></SelectItem>
       <SelectItem value="down" disabled={imposed || index < 0 || index >= groups.length - 1}><span className="flex items-center gap-2"><ArrowDown className="size-4"/>Déplacer vers le bas</span></SelectItem>
-      {imposed && <p className="px-2 py-1.5 text-xs text-muted-foreground">Ordre fixé {setBy(state)}</p>}
+      {imposed && <p className="px-2 py-1.5 text-xs text-muted-foreground">Ordre fixé {setBy(state, 'homeGroupOrder')}</p>}
     </SelectContent>
   </Select>;
 }

@@ -55,13 +55,13 @@ function SoundCard({id, state, busy, run}: {id: string; state: State; busy: bool
       <Switch id={`sound-${id}`} aria-label={`Son pour ${name}`} checked={on} disabled={busy || cut || micForbidden && speakersForbidden} onCheckedChange={next => set(next && !speakersForbidden, next && !micForbidden)}/>
     </div>}>
     {/* All forbidden by its lock, as the network: nothing else below. */}
-    {!on && <SettingsRow description={cut ? 'Son et micro coupés sur cet ordinateur.' : micForbidden && speakersForbidden ? `Son et micro interdits pour ${name} ${setBy(state)}.` : `${name} n’a ni son ni micro.`}/>}
+    {!on && <SettingsRow description={cut ? 'Son et micro coupés sur cet ordinateur.' : micForbidden && speakersForbidden ? `Son et micro interdits pour ${name} ${setBy(state, 'islets')}.` : `${name} n’a ni son ni micro.`}/>}
     {(on || settingRules(state) && (micForbidden || speakersForbidden)) && !(micForbidden && speakersForbidden) && <>
-      <SettingsRow icon={<Volume2/>} title="Haut-parleurs ou casque" description={!speakers ? 'Haut-parleurs coupés sur cet ordinateur.' : speakersForbidden ? `Interdits ${setBy(state)}.` : `${name} peut faire du son.`} htmlFor={`${id}-sound-output`} whole>
+      <SettingsRow icon={<Volume2/>} title="Haut-parleurs ou casque" description={!speakers ? 'Haut-parleurs coupés sur cet ordinateur.' : speakersForbidden ? `Interdits ${setBy(state, 'islets')}.` : `${name} peut faire du son.`} htmlFor={`${id}-sound-output`} whole>
           <IsletForbidLock state={state} id={id} rule="speakers" what="les haut-parleurs et le casque" busy={busy} run={run}/>
           <Switch id={`${id}-sound-output`} aria-label={`Haut-parleurs ou casque pour ${name}`} checked={sound.output && !speakersForbidden} disabled={busy || !speakers || speakersForbidden} onCheckedChange={output => set(output, sound.input)}/>
         </SettingsRow>
-      <SettingsRow icon={<Mic/>} title="Micro" description={!microphone ? 'Micro coupé sur cet ordinateur.' : micForbidden ? `Interdit ${setBy(state)}.` : `${name} peut utiliser le micro.`} htmlFor={`${id}-microphone`} whole>
+      <SettingsRow icon={<Mic/>} title="Micro" description={!microphone ? 'Micro coupé sur cet ordinateur.' : micForbidden ? `Interdit ${setBy(state, 'islets')}.` : `${name} peut utiliser le micro.`} htmlFor={`${id}-microphone`} whole>
           <IsletForbidLock state={state} id={id} rule="microphone" what="le micro" busy={busy} run={run}/>
           <Switch id={`${id}-microphone`} aria-label={`Micro pour ${name}`} checked={sound.input && !micForbidden} disabled={busy || !microphone || micForbidden} onCheckedChange={input => set(sound.output, input)}/>
         </SettingsRow>
@@ -83,7 +83,7 @@ function NetworkCard({id, state, busy, run}: {id: string; state: State; busy: bo
       <Switch id={`network-${id}`} aria-label={`Réseau pour ${name}`} checked={on} disabled={busy || forbidden} onCheckedChange={next => void run(() => api().SetEnvironmentNetwork(id, next))}/>
     </div>}>
     {/* Turned off, nothing else applies: its options are hidden. */}
-    {!on && <SettingsGroup><SettingsRow description={forbidden ? `Réseau interdit pour ${name} ${setBy(state)}.` : `${name} n’a accès à aucun réseau.`}/></SettingsGroup>}
+    {!on && <SettingsGroup><SettingsRow description={forbidden ? `Réseau interdit pour ${name} ${setBy(state, 'islets')}.` : `${name} n’a accès à aucun réseau.`}/></SettingsGroup>}
     {on && <>
       <Media id={id} name={name} on={on} state={state} busy={busy} run={run}/>
       {/* Neither by cable nor by Wi-Fi, it has no network: nothing else applies. */}
@@ -122,7 +122,7 @@ function Media({id, name, on, state, busy, run}: {id: string; name: string; on: 
       // Forbidden to this islet by the policy: off for everyone.
       const forbidden = isletForbidden(state, id, m.rule);
       const allowed = on && !forbidden && !m.kept.includes(id);
-      return <SettingsRow key={m.title} icon={<m.icon/>} title={m.title} description={allowed ? `${name} a le réseau quand cet ordinateur est ${m.words}.` : forbidden ? `Interdit ${setBy(state)} : ${name} n’a pas de réseau quand cet ordinateur est ${m.words}.` : `${name} n’a pas de réseau quand cet ordinateur est ${m.words}.`} htmlFor={`${id}-medium-${m.wifi ? 'wifi' : 'wired'}`} whole>
+      return <SettingsRow key={m.title} icon={<m.icon/>} title={m.title} description={allowed ? `${name} a le réseau quand cet ordinateur est ${m.words}.` : forbidden ? `Interdit ${setBy(state, 'islets')} : ${name} n’a pas de réseau quand cet ordinateur est ${m.words}.` : `${name} n’a pas de réseau quand cet ordinateur est ${m.words}.`} htmlFor={`${id}-medium-${m.wifi ? 'wifi' : 'wired'}`} whole>
           <IsletForbidLock state={state} id={id} rule={m.rule} what={m.what} busy={busy} run={run}/>
           <Switch id={`${id}-medium-${m.wifi ? 'wifi' : 'wired'}`} aria-label={`${m.title} pour ${name}`} checked={allowed} disabled={busy || !on || forbidden || !vpn.canAssign || !vpn.mediaChoice && allowed}
             onCheckedChange={next => void run(() => api().SetEnvironmentMedium(id, m.wifi, next))}/>
@@ -141,7 +141,7 @@ function LocalNetwork({id, name, on, state, busy, run}: {id: string; name: strin
   if (!vpn?.available || !on || vpn.tunnelsOnly?.includes(id)) return null;
   const forbidden = isletForbidden(state, id, 'localNetwork');
   const local = (vpn.localNetwork?.includes(id) ?? false) && !forbidden;
-  return <SettingsRow icon={<Printer/>} title="Appareils du réseau local" description={local ? `${name} peut joindre l’imprimante, le stockage et les autres appareils du réseau de cet ordinateur.` : forbidden ? `Interdit ${setBy(state)} : ${name} n’accède qu’à Internet.` : `${name} n’accède qu’à Internet, pas aux appareils du réseau de cet ordinateur.`} htmlFor={`${id}-local-network`} whole>
+  return <SettingsRow icon={<Printer/>} title="Appareils du réseau local" description={local ? `${name} peut joindre l’imprimante, le stockage et les autres appareils du réseau de cet ordinateur.` : forbidden ? `Interdit ${setBy(state, 'islets')} : ${name} n’accède qu’à Internet.` : `${name} n’accède qu’à Internet, pas aux appareils du réseau de cet ordinateur.`} htmlFor={`${id}-local-network`} whole>
           <IsletForbidLock state={state} id={id} rule="localNetwork" what="les appareils du réseau local" busy={busy} run={run}/>
           <Switch id={`${id}-local-network`} aria-label={`Réseau local pour ${name}`} checked={local} disabled={busy || !vpn.canAssign || forbidden} onCheckedChange={next => void run(() => api().SetLocalNetwork(id, next))}/>
         </SettingsRow>;
@@ -173,17 +173,17 @@ function PeripheralsCard({id, state, busy, run}: {id: string; state: State; busy
       <IsletForbidLock state={state} id={id} rule={['camera', 'usb', 'bluetooth']} what="tous les périphériques" busy={busy} run={run}/>
       <Switch id={`peripherals-${id}`} aria-label={`Périphériques pour ${name}`} checked={on} disabled={busy || no.usb && no.bluetooth && no.camera} onCheckedChange={setAll}/>
     </div>}>
-    {!on && <SettingsRow description={no.usb && no.bluetooth && no.camera ? `Périphériques interdits pour ${name} ${setBy(state)}.` : `${name} ne reçoit aucun périphérique.`}/>}
+    {!on && <SettingsRow description={no.usb && no.bluetooth && no.camera ? `Périphériques interdits pour ${name} ${setBy(state, 'islets')}.` : `${name} ne reçoit aucun périphérique.`}/>}
     {/* What the policy forbids stays in reach of the administrator, unless
         its lock forbids everything, as the network: nothing else below. */}
     {(on || settingRules(state) && (no.usb || no.bluetooth || no.camera)) && !(no.usb && no.bluetooth && no.camera) && <>
       <CameraPermission id={id} state={state} busy={busy} run={run} forbidden={no.camera}
         lock={<IsletForbidLock state={state} id={id} rule="camera" what="la caméra" busy={busy} run={run}/>}/>
-      <SettingsRow icon={<Usb/>} title="USB" description={no.usb ? `Interdit ${setBy(state)}.` : 'Clés, disques, lecteurs de carte à puce, imprimantes…'} htmlFor={`${id}-usb`} whole>
+      <SettingsRow icon={<Usb/>} title="USB" description={no.usb ? `Interdit ${setBy(state, 'islets')}.` : 'Clés, disques, lecteurs de carte à puce, imprimantes…'} htmlFor={`${id}-usb`} whole>
           <IsletForbidLock state={state} id={id} rule="usb" what="l’USB" busy={busy} run={run}/>
           <Switch id={`${id}-usb`} aria-label={`USB pour ${name}`} checked={allowed.usb} disabled={busy || no.usb} onCheckedChange={usb => set(usb, allowed.bluetooth)}/>
         </SettingsRow>
-      <SettingsRow icon={<Bluetooth/>} title="Bluetooth" description={no.bluetooth ? `Interdit ${setBy(state)}.` : 'Casques, enceintes…'} htmlFor={`${id}-bluetooth`} whole>
+      <SettingsRow icon={<Bluetooth/>} title="Bluetooth" description={no.bluetooth ? `Interdit ${setBy(state, 'islets')}.` : 'Casques, enceintes…'} htmlFor={`${id}-bluetooth`} whole>
           <IsletForbidLock state={state} id={id} rule="bluetooth" what="le Bluetooth" busy={busy} run={run}/>
           <Switch id={`${id}-bluetooth`} aria-label={`Bluetooth pour ${name}`} checked={allowed.bluetooth} disabled={busy || no.bluetooth} onCheckedChange={bluetooth => set(allowed.usb, bluetooth)}/>
         </SettingsRow>
@@ -235,7 +235,7 @@ function ColorCard({id, state, busy, run, className}: {id: string; state: State;
   const locked = !!state.appearanceImposed?.colors.includes(id);
   const off = busy || locked;
   return <SettingsSection className={className} icon={<Palette/>} title="Couleur"
-    action={<IsletFixLock state={state} id={id} setting="color" what="sa couleur" busy={busy} run={run}/>} description={locked ? `La couleur de ${name}, fixée ${setBy(state)}.` : `La couleur de ${name} dans ses barres et dans cette page.`}>
+    action={<IsletFixLock state={state} id={id} setting="color" what="sa couleur" busy={busy} run={run}/>} description={locked ? `La couleur de ${name}, fixée ${setBy(state, 'islets')}.` : `La couleur de ${name} dans ses barres et dans cette page.`}>
     {/* One colour among a few: arrows go from one to the next; choosing
         the current one again keeps it. */}
     <SettingsRow>
@@ -272,12 +272,12 @@ function ScreenSettings({id, state, busy, run}: {id: string; state: State; busy:
     [next, ...state.screens.map(s => s.output).filter(o => o !== next && chosen.includes(o))]));
   const place = (s: ScreenMark) => screenName(state, s).replace(/^l’é/, 'É');
   return <SettingsSection icon={<Monitor/>} title="Écrans">
-    <SettingsRow title="Autoriser plusieurs écrans" htmlFor={`${id}-multi`} whole description={max === 1 ? `${name} ne peut s’afficher que sur un seul écran.` : forbidden ? `Interdit ${setBy(state)}.` : undefined}>
+    <SettingsRow title="Autoriser plusieurs écrans" htmlFor={`${id}-multi`} whole description={max === 1 ? `${name} ne peut s’afficher que sur un seul écran.` : forbidden ? `Interdit ${setBy(state, 'islets')}.` : undefined}>
       <IsletForbidLock state={state} id={id} rule="multiScreen" what="plusieurs écrans" busy={busy} run={run}/>
       <Switch id={`${id}-multi`} checked={multi} disabled={busy || max === 1 || forbidden} onCheckedChange={on => void run(() => api().SetEnvironmentMultiScreen(id, on))}/>
     </SettingsRow>
     <SettingsRow title="Continuer quand il n’est plus affiché" htmlFor={`${id}-background`} whole
-      description={backgroundImposed ? `Fixé ${setBy(state)}.` : `Pour un long calcul ou un traitement. Sinon, ${name} se met en pause quand un autre îlot prend sa place.`}>
+      description={backgroundImposed ? `Fixé ${setBy(state, 'islets')}.` : `Pour un long calcul ou un traitement. Sinon, ${name} se met en pause quand un autre îlot prend sa place.`}>
       <IsletFixLock state={state} id={id} setting="background" what="ce choix" busy={busy} run={run}/>
       <Switch id={`${id}-background`} checked={!!state.environmentBackground[id]} disabled={busy || backgroundImposed} onCheckedChange={on => void run(() => api().SetEnvironmentBackground(id, on))}/>
     </SettingsRow>
@@ -343,12 +343,12 @@ function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State;
   const set = (enabled: boolean, keep: number) => void run(() => api().SetEnvironmentBackups(id, enabled, keep));
   return <SettingsSection icon={<ClockArrowDown aria-hidden="true"/>} title="Sauvegardes automatiques">
     <SettingsRow title="Sauvegarder en fermant" htmlFor={`${id}-automatic-backups`} whole
-      description={`Au moins ${hours} h entre deux sauvegardes automatiques${imposed.enabled ? ` · fixé ${setBy(state)}` : ''}.`}>
+      description={`Au moins ${hours} h entre deux sauvegardes automatiques${imposed.enabled ? ` · fixé ${setBy(state, state.locked?.islets ? 'islets' : 'automaticBackups')}` : ''}.`}>
       <IsletFixLock state={state} id={id} setting="backups" what="la sauvegarde en fermant" busy={busy} run={run}/>
       <Switch id={`${id}-automatic-backups`} checked={automatic.enabled} disabled={busy || imposed.enabled} onCheckedChange={on => set(on, automatic.keep)}/>
     </SettingsRow>
     {automatic.enabled && <SettingsRow title="Sauvegardes automatiques gardées" htmlFor={`${id}-automatic-keep`}
-      description={imposed.keep ? `Fixé ${setBy(state)}.` : undefined}>
+      description={imposed.keep ? `Fixé ${setBy(state, state.locked?.islets ? 'islets' : 'automaticBackupsKept')}.` : undefined}>
       <IsletFixLock state={state} id={id} setting="backupsKept" what="le nombre de sauvegardes gardées" busy={busy} run={run}/>
       <Select value={String(automatic.keep)} disabled={busy || imposed.keep} onValueChange={keep => set(true, Number(keep))}>
         <SelectTrigger id={`${id}-automatic-keep`} className="w-40"><SelectValue/></SelectTrigger>
@@ -426,7 +426,7 @@ function IsletVirtualization({id, state, busy, run}: {id: string; state: State; 
   const emulated = !!state.isletPolicies?.[id]?.emulated;
   return <SettingsGroup className="mt-2">
     <SettingsRow title="Virtualisation dans l’îlot" htmlFor={`${id}-virtualization`} whole
-      description={emulated ? "Indisponible en mode de dépannage." : imposed ? `Fixé ${setBy(state)}.` : `Pour WSL, Hyper-V ou des machines virtuelles dans ${name}. Moins sûr : ${name} atteint davantage cet ordinateur. S’applique à son prochain démarrage.`}>
+      description={emulated ? "Indisponible en mode de dépannage." : imposed ? `Fixé ${setBy(state, 'islets')}.` : `Pour WSL, Hyper-V ou des machines virtuelles dans ${name}. Moins sûr : ${name} atteint davantage cet ordinateur. S’applique à son prochain démarrage.`}>
       {!emulated && <IsletFixLock state={state} id={id} setting="virtualization" what="ce choix" busy={busy} run={run}/>}
       <Switch id={`${id}-virtualization`} checked={!!state.environmentVirtualization?.[id]} disabled={busy || imposed || emulated} onCheckedChange={on => void run(() => api().SetEnvironmentVirtualization(id, on))}/>
     </SettingsRow>

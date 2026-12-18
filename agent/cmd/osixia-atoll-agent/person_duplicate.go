@@ -35,6 +35,10 @@ func (t *policyTransfer) duplicateResponse(ctx context.Context, r *agentv1.Reque
 	return response
 }
 
+// errDuplicationForbidden refuses a duplication while the import is
+// forbidden (forbidden says who).
+var errDuplicationForbidden = errors.New("La duplication de personnes est interdite par l’administrateur.")
+
 func (t *policyTransfer) duplicatePerson(ctx context.Context, r *agentv1.Request) ([]*agentv1.TransferActivation, string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -42,7 +46,7 @@ func (t *policyTransfer) duplicatePerson(ctx context.Context, r *agentv1.Request
 		return nil, "", errOnePerson
 	}
 	if !t.store.Computer().ImportAllowed() {
-		return nil, "", errors.New("La duplication de personnes est interdite " + t.store.ComputerSetBy("import") + ".")
+		return nil, "", t.forbidden(errDuplicationForbidden, "import", "La duplication de personnes est interdite")
 	}
 	s := r.Transfer
 	if r.Id == "" || r.PersonId == "" || s == nil || s.Purpose != "model" || s.Organization || s.Computer || s.PublicName || s.InventoryNumber || len(s.People) != 1 || s.People[0] == nil || s.People[0].Key != r.PersonId || s.Apply || s.OperationId != "" || r.PolicyPassword != "" || r.Enabled || r.UsbDevice != "" || r.UsbFile != nil {

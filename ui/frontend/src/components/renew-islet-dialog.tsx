@@ -48,8 +48,8 @@ export function useRenewIslet({environment, version, backupFixed, state, busy, r
           <DialogDescription>Il sera remis à neuf avec sa version {version} : les logiciels ajoutés, les réglages et les documents enregistrés dedans seront effacés.</DialogDescription>
         </DialogHeader>
         {backupFixed ? <p className="text-sm text-muted-foreground">{backupFixed === 'yes'
-          ? `L’îlot tel qu’il est sera gardé à part, ${setBy(state)} : vous pourrez y revenir, ou le supprimer depuis la page Mises à jour.`
-          : `Pas de sauvegarde avant, ${setBy(state)}.`}</p>
+          ? `L’îlot tel qu’il est sera gardé à part, ${setBy(state, 'islets')} : vous pourrez y revenir, ou le supprimer depuis la page Mises à jour.`
+          : `Pas de sauvegarde avant, ${setBy(state, 'islets')}.`}</p>
         : <div className="flex items-start gap-2">
           <Checkbox id={id} checked={keep} disabled={pending} onCheckedChange={v => setKeep(v === true)}/>
           <div className="grid gap-1">

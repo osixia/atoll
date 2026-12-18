@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PersonStanding, Ban, BatteryWarning, Clock, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, Usb } from 'lucide-react';
 import { api, voiceSpeedLimits, type BatteryRule, type ComputerLimit, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
 import { StartLock } from '@/components/admin-rules';
+import { lockedForAll, type SettingKey } from '@/lib/organization';
 import { SliderRow } from '@/components/keyboard-card';
 import { AdminCodeSection } from '@/components/admin';
 import { PageTabs, type PageTab } from '@/components/page-tabs';
@@ -20,6 +21,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
+
+// The description of a setting the MDM locks for everyone, said so: its
+// control greyed, the administrator mode included (ARCHITECTURE.md 8.2).
+const lockedDescription = (state: State, key: SettingKey, description?: string) =>
+  lockedForAll(state, key) ? `${description ? `${description} ` : ''}Réglé par votre organisation.` : description;
 
 // The tabs of the administration, each its own panel.
 export const administrationTabs: PageTab[] = [
@@ -88,7 +94,7 @@ function SupportSection({state, busy, run}: {state: State; busy: boolean; run: R
   const changed = (['name', 'hours', 'phone', 'email'] as const).some(k => support[k].trim() !== (given[k] ?? ''));
   const field = (key: keyof typeof support, label: string, type = 'text') => <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
     <Label htmlFor={`support-${key}`}>{label}</Label>
-    <Input id={`support-${key}`} type={type} value={support[key]} disabled={busy || !state.organizationEditable}
+    <Input id={`support-${key}`} type={type} value={support[key]} disabled={busy || !state.organizationEditable || lockedForAll(state, 'support')}
       onChange={event => { setSupport({...support, [key]: event.target.value}); setSaved(false); }}/>
   </SettingsRow>;
   return <form onSubmit={event => {
@@ -100,7 +106,7 @@ function SupportSection({state, busy, run}: {state: State; busy: boolean; run: R
       setSaved(true);
     });
   }}>
-    <SettingsSection bare icon={<LifeBuoy/>} title="Assistance" description="Qui appeler en cas de problème, montré dans « À propos » et sur l’écran de démarrage. Un moyen au moins.">
+    <SettingsSection bare icon={<LifeBuoy/>} title="Assistance" description={lockedDescription(state, 'support', 'Qui appeler en cas de problème, montré dans « À propos » et sur l’écran de démarrage. Un moyen au moins.')}>
       <div className="grid gap-3">
         <div className="overflow-hidden rounded-2xl bg-foreground/[0.045]">
           {field('name', 'Nom (facultatif)')}
@@ -119,12 +125,12 @@ function SupportSection({state, busy, run}: {state: State; busy: boolean; run: R
 function BeforeOpeningSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const now = state.beforeOpening ?? {usb: true, bluetooth: true};
   return <SettingsSection icon={<Keyboard/>} title="Avant l’ouverture d’une session"
-    description="Pour taper son code de déverrouillage au démarrage, avec un clavier déjà utilisé sur cet ordinateur.">
+    description={lockedDescription(state, 'beforeOpening', 'Pour taper son code de déverrouillage au démarrage, avec un clavier déjà utilisé sur cet ordinateur.')}>
     <SettingsRow title="Claviers et souris USB" htmlFor="before-usb" whole description="Sans clavier intégré, le premier clavier branché passe toujours.">
-      <Switch id="before-usb" checked={now.usb} disabled={busy} onCheckedChange={on => void run(() => api().SetBeforeOpening(on, now.bluetooth))}/>
+      <Switch id="before-usb" checked={now.usb} disabled={busy || lockedForAll(state, 'beforeOpening')} onCheckedChange={on => void run(() => api().SetBeforeOpening(on, now.bluetooth))}/>
     </SettingsRow>
     <SettingsRow title="Claviers et souris Bluetooth" htmlFor="before-bluetooth" whole description="La radio reste allumée tant que l’écran de démarrage est affiché.">
-      <Switch id="before-bluetooth" checked={now.bluetooth} disabled={busy} onCheckedChange={on => void run(() => api().SetBeforeOpening(now.usb, on))}/>
+      <Switch id="before-bluetooth" checked={now.bluetooth} disabled={busy || lockedForAll(state, 'beforeOpening')} onCheckedChange={on => void run(() => api().SetBeforeOpening(now.usb, on))}/>
     </SettingsRow>
   </SettingsSection>;
 }
@@ -146,21 +152,21 @@ function StartAccessibilitySection({state, busy, run}: {state: State; busy: bool
   return <SettingsSection icon={<PersonStanding/>} title="Écran de démarrage"
     description="Au premier démarrage et sur l’écran de connexion, avant qu’une personne soit choisie. Une personne qui n’a pas encore fait ses propres choix part de ceux-ci.">
     <SettingsRow title="Contraste élevé" htmlFor="start-contrast" whole description="Textes et contours plus marqués, plus faciles à lire.">
-      <StartLock setting="highContrast" what="le contraste élevé" imposed={now.imposed.highContrast} busy={busy} run={run}/>
+      <StartLock state={state} setting="highContrast" what="le contraste élevé" imposed={now.imposed.highContrast} busy={busy} run={run}/>
       <Switch id="start-contrast" checked={now.highContrast} disabled={busy || now.imposed.highContrast} onCheckedChange={on => set({highContrast: on})}/>
     </SettingsRow>
     <SettingsRow title="Lecteur d’écran" htmlFor="start-reader" whole description="Lit à voix haute ce qui se trouve à l’écran.">
-      <StartLock setting="screenReader" what="le lecteur d’écran" imposed={now.imposed.screenReader} busy={busy} run={run}/>
+      <StartLock state={state} setting="screenReader" what="le lecteur d’écran" imposed={now.imposed.screenReader} busy={busy} run={run}/>
       <Switch id="start-reader" checked={now.screenReader} disabled={busy || now.imposed.screenReader} onCheckedChange={on => set({screenReader: on})}/>
     </SettingsRow>
     {now.screenReader && <SliderRow id="start-voice-speed" label="Vitesse de la voix" min={voiceSpeedLimits.min} max={voiceSpeedLimits.max} step={voiceSpeedLimits.step}
       value={speed} valueText={value => `${value} pour cent`} disabled={now.imposed.voiceSpeed} ends={['Lente', 'Rapide']} onChange={setSpeed} onCommit={value => set({voiceSpeed: value})}
-      lock={<StartLock setting="voiceSpeed" what="cette vitesse" imposed={now.imposed.voiceSpeed} busy={busy} run={run}/>}/>}
-    <SettingsRow title="Son au démarrage" htmlFor="start-sound" whole description="Joue un son quand l’écran de démarrage est prêt.">
-      <Switch id="start-sound" checked={now.sound} disabled={busy} onCheckedChange={on => void run(() => api().SetStartSound(on))}/>
+      lock={<StartLock state={state} setting="voiceSpeed" what="cette vitesse" imposed={now.imposed.voiceSpeed} busy={busy} run={run}/>}/>}
+    <SettingsRow title="Son au démarrage" htmlFor="start-sound" whole description={lockedDescription(state, 'startSound', 'Joue un son quand l’écran de démarrage est prêt.')}>
+      <Switch id="start-sound" checked={now.sound} disabled={busy || lockedForAll(state, 'startSound')} onCheckedChange={on => void run(() => api().SetStartSound(on))}/>
     </SettingsRow>
-    {state.startOff && <SettingsRow title="Extinction automatique" htmlFor="start-off" description="Sans personne sur l’écran de démarrage pendant ce délai, l’ordinateur s’éteint, une minute après avoir prévenu.">
-      <Select value={String(state.startOff.minutes)} disabled={busy} onValueChange={value => void run(() => api().SetComputerStartOff(Number(value)))}>
+    {state.startOff && <SettingsRow title="Extinction automatique" htmlFor="start-off" description={lockedDescription(state, 'startScreenOff', 'Sans personne sur l’écran de démarrage pendant ce délai, l’ordinateur s’éteint, une minute après avoir prévenu.')}>
+      <Select value={String(state.startOff.minutes)} disabled={busy || lockedForAll(state, 'startScreenOff')} onValueChange={value => void run(() => api().SetComputerStartOff(Number(value)))}>
         <SelectTrigger id="start-off" className="w-36"><SelectValue/></SelectTrigger>
         <SelectContent>{state.startOff.choices.map(m => <SelectItem key={m} value={String(m)}>{m < 60 ? `${m} min` : `${m / 60} h`}</SelectItem>)}</SelectContent>
       </Select>
@@ -174,21 +180,23 @@ function LimitRow({state, busy, run, name, title, description}: {
   const limit = state.computerLimits?.[name];
   if (!limit) return null;
   const unit = name === 'backupHours' ? 'h' : name === 'updateDownloadMiB' ? 'Mio/s' : 'min';
-  return <SettingsRow title={title} htmlFor={name} description={description}>
-    <Select value={String(limit.value)} disabled={busy} onValueChange={value => void run(() => api().SetComputerLimit(name, Number(value)))}>
+  return <SettingsRow title={title} htmlFor={name} description={lockedDescription(state, name, description)}>
+    <Select value={String(limit.value)} disabled={busy || lockedForAll(state, name)} onValueChange={value => void run(() => api().SetComputerLimit(name, Number(value)))}>
       <SelectTrigger id={name} className="w-36"><SelectValue/></SelectTrigger>
       <SelectContent>{limit.choices.map(value => <SelectItem key={value} value={String(value)}>{value} {unit}</SelectItem>)}</SelectContent>
     </Select>
   </SettingsRow>;
 }
 
+const updateRuleKeys: Record<UpdateRule, SettingKey> = {checkHours: 'updateCheckHours', bootMinutes: 'updateBootMinutes', downloadDeferral: 'updateDownloadDeferral', installDeferral: 'updateInstallDeferral', maxAge: 'updateMaxAge'};
+
 // The rules of the updates of the islets of this computer, the same for
 // every person: when to search, and their delays (ARCHITECTURE.md 13.3).
 function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.updateRules;
   if (!rules) return null;
-  const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={description}>
-    <Select value={String(rules[rule])} disabled={busy} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
+  const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={lockedDescription(state, updateRuleKeys[rule], description)}>
+    <Select value={String(rules[rule])} disabled={busy || lockedForAll(state, updateRuleKeys[rule])} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
       <SelectTrigger id={`delay-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
       <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{label(d)}</SelectItem>)}</SelectContent>
     </Select>
@@ -203,8 +211,8 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
     <LimitRow state={state} busy={busy} run={run} name="updateNoticeMinutes" title="Prévenir avant le téléchargement"
       description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
     {state.systemUpdate && <SettingsRow whole title="Autoriser la préparation de clés de mise à jour" htmlFor="prepare-update-key"
-      description="Pour mettre à jour d’autres ordinateurs sans Internet.">
-      <Switch id="prepare-update-key" checked={state.systemUpdate.prepareAllowed} disabled={busy}
+      description={lockedDescription(state, 'prepareUpdateKey', 'Pour mettre à jour d’autres ordinateurs sans Internet.')}>
+      <Switch id="prepare-update-key" checked={state.systemUpdate.prepareAllowed} disabled={busy || lockedForAll(state, 'prepareUpdateKey')}
         onCheckedChange={on => void run(() => api().SetPrepareUpdateKey(on))}/>
     </SettingsRow>}
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
@@ -219,8 +227,8 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
 function BatterySection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.batteryRules;
   if (!rules || !state.power.battery) return null;
-  const row = (rule: BatteryRule, title: string, description: string, value: number, choices: number[]) => <SettingsRow title={title} htmlFor={`battery-${rule}`} description={description}>
-    <Select value={String(value)} disabled={busy} onValueChange={next => void run(() => api().SetComputerBatteryRule(rule, Number(next)))}>
+  const row = (rule: BatteryRule, title: string, description: string, value: number, choices: number[]) => <SettingsRow title={title} htmlFor={`battery-${rule}`} description={lockedDescription(state, rule, description)}>
+    <Select value={String(value)} disabled={busy || lockedForAll(state, rule)} onValueChange={next => void run(() => api().SetComputerBatteryRule(rule, Number(next)))}>
       <SelectTrigger id={`battery-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
       <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{d} %</SelectItem>)}</SelectContent>
     </Select>
@@ -238,8 +246,8 @@ function MemorySection({state, busy, run}: {state: State; busy: boolean; run: Ru
   const reserve = state.memoryReserve;
   if (!reserve) return null;
   return <SettingsSection icon={<MemoryStick/>} title="Mémoire" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
-    <SettingsRow title="Mémoire gardée pour cet ordinateur" htmlFor="memory-reserve" description="Pour qu’il reste fluide ; le reste va aux îlots.">
-      <Select value={String(reserve.gib)} disabled={busy} onValueChange={value => void run(() => api().SetComputerMemoryReserve(Number(value)))}>
+    <SettingsRow title="Mémoire gardée pour cet ordinateur" htmlFor="memory-reserve" description={lockedDescription(state, 'memoryReserve', 'Pour qu’il reste fluide ; le reste va aux îlots.')}>
+      <Select value={String(reserve.gib)} disabled={busy || lockedForAll(state, 'memoryReserve')} onValueChange={value => void run(() => api().SetComputerMemoryReserve(Number(value)))}>
         <SelectTrigger id="memory-reserve" className="w-36"><SelectValue/></SelectTrigger>
         <SelectContent>{reserve.choices.map(g => <SelectItem key={g} value={String(g)}>{g} Go</SelectItem>)}</SelectContent>
       </Select>
@@ -264,16 +272,17 @@ function BlockedModulesSection({state, busy, run}: {state: State; busy: boolean;
   }, [key]);
   if (!names) return null;
   const add = () => run(async () => { await api().AddBlockedModule(name); setName(''); });
+  const locked = lockedForAll(state, 'blockedModules');
   return <SettingsSection icon={<Ban/>} title="Modules interdits" description="Des parties du système que cet ordinateur ne charge jamais, désignées par leur nom, par exemple usb_storage pour les clés USB.">
     {names.map(n => <SettingsRow key={n} title={<span className="font-mono">{n}</span>}
       description={escaped.inside.includes(n) ? 'Fait partie du système : ne peut pas être interdit.' : escaped.loaded.includes(n) ? 'Encore utilisé : redémarrez l’ordinateur.' : undefined}>
-      <Button variant="outline" size="sm" disabled={busy} aria-label={`Ne plus interdire ${n}`} onClick={() => void run(() => api().RemoveBlockedModule(n))}>Retirer</Button>
+      <Button variant="outline" size="sm" disabled={busy || locked} aria-label={`Ne plus interdire ${n}`} onClick={() => void run(() => api().RemoveBlockedModule(n))}>Retirer</Button>
     </SettingsRow>)}
-    <SettingsRow title="Interdire un module" htmlFor="blocked-module">
+    <SettingsRow title="Interdire un module" htmlFor="blocked-module" description={lockedDescription(state, 'blockedModules')}>
       <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (name.trim()) void add(); }}>
         <Input id="blocked-module" className="w-44 font-mono" value={name} maxLength={64} spellCheck={false} autoCapitalize="none" autoComplete="off"
-          placeholder="usb_storage" disabled={busy} onChange={event => setName(event.target.value)}/>
-        <Button type="submit" size="sm" disabled={busy || !name.trim()}>Interdire</Button>
+          placeholder="usb_storage" disabled={busy || locked} onChange={event => setName(event.target.value)}/>
+        <Button type="submit" size="sm" disabled={busy || locked || !name.trim()}>Interdire</Button>
       </form>
     </SettingsRow>
   </SettingsSection>;
@@ -305,19 +314,19 @@ function OrganizationBackgroundSection({state, busy, run}: {state: State; busy: 
   return <SettingsSection icon={<Image/>} title="Fond d’écran" description="Derrière les vagues des pages et sur l’écran de démarrage, pour chaque personne qui n’a pas choisi le sien.">
     <SettingsRow className="flex-col items-stretch gap-3 py-3.5">
       {now.given && now.version > 0 && <img src={`/osixia-atoll/organization-background.jpg?v=${now.version}`} alt="Fond d’écran de l’organisation" className="aspect-video w-full rounded-lg border object-cover"/>}
-      <p className="text-sm text-muted-foreground">Image PNG ou JPEG de moins de 16 Mo, sur une clé USB.</p>
+      <p className="text-sm text-muted-foreground">{lockedDescription(state, 'background', 'Image PNG ou JPEG de moins de 16 Mo, sur une clé USB.')}</p>
       {choosing
         ? <USBFileChooser kind="wallpaper" value={file} onChange={chosen => void choose(chosen)} state={state} busy={busy || reading} run={run}/>
         : <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setChoosing(true); setError(''); }}><Usb/>{now.given ? 'Changer de fond' : 'Choisir sur une clé USB'}</Button>
-          {now.given && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void run(() => api().RemoveOrganizationBackground())}>Retirer</Button>}
+          <Button type="button" variant="outline" size="sm" disabled={busy || lockedForAll(state, 'background')} onClick={() => { setChoosing(true); setError(''); }}><Usb/>{now.given ? 'Changer de fond' : 'Choisir sur une clé USB'}</Button>
+          {now.given && <Button type="button" variant="outline" size="sm" disabled={busy || lockedForAll(state, 'background')} onClick={() => void run(() => api().RemoveOrganizationBackground())}>Retirer</Button>}
         </div>}
       {reading && <p role="status" className="text-sm text-muted-foreground">Lecture de l’image…</p>}
       {choosing && !reading && <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => { setChoosing(false); setFile(null); }}>Annuler</Button>}
     </SettingsRow>
     {error && <SettingsRow description={<span role="alert" className="text-destructive">{error}</span>}/>}
-    <SettingsRow title="Chacun peut mettre le sien" htmlFor="own-backgrounds" whole description="Dans Apparence. Sinon, celui-ci est le même pour tout le monde.">
-      <Switch id="own-backgrounds" checked={now.own} disabled={busy} onCheckedChange={on => void run(() => api().SetOwnBackgrounds(on))}/>
+    <SettingsRow title="Chacun peut mettre le sien" htmlFor="own-backgrounds" whole description={lockedDescription(state, 'backgroundFixed', 'Dans Apparence. Sinon, celui-ci est le même pour tout le monde.')}>
+      <Switch id="own-backgrounds" checked={now.own} disabled={busy || lockedForAll(state, 'backgroundFixed')} onCheckedChange={on => void run(() => api().SetOwnBackgrounds(on))}/>
     </SettingsRow>
   </SettingsSection>;
 }

@@ -128,7 +128,7 @@ func (o *lockDelays) Set(d policy.LockDelay, public bool, minutes int) error {
 		return errLockOffChoice
 	}
 	if v := o.Value(d, public); v.Limited && minutes > v.Most {
-		return errLockOffMost
+		return lockedRefusal(errLockOffMost, policy.SetBy(o.policy().Locked, d.Key(public)), "Ce délai est plus long que celui fixé")
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()

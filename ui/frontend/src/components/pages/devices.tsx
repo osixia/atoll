@@ -64,7 +64,7 @@ function AskDevices({state, busy, run}: {state: State; busy: boolean; run: Run})
   return <SettingsRow title="Toujours demander où va un périphérique" htmlFor="ask-devices" whole
     description={<>
       <span className="block">Sinon, un périphérique branché va dans l’îlot ouvert, ou dans celui où il a servi en dernier.</span>
-      {imposed && <span className="block">Réglé {setBy(state)}.</span>}
+      {imposed && <span className="block">Réglé {setBy(state, 'askDevices')}.</span>}
     </>}>
     <FixLock state={state} setting="askDevices" what="la question pour chaque périphérique" imposed={imposed} busy={busy} run={run}/>
     <Switch id="ask-devices" checked={!!state.askDevices} disabled={busy || imposed}

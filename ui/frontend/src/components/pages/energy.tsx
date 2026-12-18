@@ -33,7 +33,7 @@ export function EnergyPage({state, busy, run}: {state: State; busy: boolean; run
     <SettingsSection icon={heading.icon} title={heading.title} action={<Charge value={heading.charge}/>}>
       <PowerStatus state={state} rows/>
       {/* The charge shown beside the battery of the bar. */}
-      {battery && <SettingsRow title="Pourcentage dans la barre" htmlFor="page-battery-percentage" whole description={state.appearanceImposed?.batteryPercentage ? `Fixé ${setBy(state)}` : undefined}>
+      {battery && <SettingsRow title="Pourcentage dans la barre" htmlFor="page-battery-percentage" whole description={state.appearanceImposed?.batteryPercentage ? `Fixé ${setBy(state, 'batteryPercentage')}` : undefined}>
         <FixLock state={state} setting="batteryPercentage" what="le pourcentage dans la barre" imposed={!!state.appearanceImposed?.batteryPercentage} busy={busy} run={run}/>
         <Switch id="page-battery-percentage" checked={state.batteryPercentage} disabled={busy || !!state.appearanceImposed?.batteryPercentage}
           onCheckedChange={on => void run(() => settingChange(state, 'batteryPercentage', value => api().SetBatteryPercentage(value))(on))}/>
@@ -51,7 +51,7 @@ export function EnergyPage({state, busy, run}: {state: State; busy: boolean; run
     </SettingsSection>}
     {hasProfiles(state) && <SettingsSection icon={<Gauge/>} title={<>Profil d’énergie{profileTitle(activeProfile) && <span className="sr-only">, profil actif {profileTitle(activeProfile)}</span>}</>}
       action={<FixLock state={state} setting="powerProfile" what="ce profil d’énergie" imposed={!!state.policyImposed?.powerProfile} busy={busy} run={run}/>}
-      description={state.policyImposed?.powerProfile ? `Fixé ${setBy(state)}.` : undefined}>
+      description={state.policyImposed?.powerProfile ? `Fixé ${setBy(state, 'powerProfile')}.` : undefined}>
       <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
         <ProfileChoice state={state} busy={busy} run={run}/>
         <p role="note" tabIndex={0} aria-label={activeTitle ? `Profil d’énergie actif, ${activeTitle}` : 'Profil d’énergie actif inconnu'}
@@ -64,7 +64,7 @@ export function EnergyPage({state, busy, run}: {state: State; busy: boolean; run
       action={<FixLock state={state} setting="screenOff" what="ce délai" imposed={!!state.policyImposed?.screenOff} busy={busy} run={run}/>}
       description="L’ordinateur ne se met jamais en veille : seul l’écran s’éteint, et toucher le clavier ou la souris le rallume.">
       {screenOffError && <SettingsRow description={<span className="text-destructive">{screenOffError}</span>}/>}
-      <SettingsRow title="Éteindre l’écran en cas d’inactivité" htmlFor="screen-off" description={state.policyImposed?.screenOff ? `Fixé ${setBy(state)}` : undefined}>
+      <SettingsRow title="Éteindre l’écran en cas d’inactivité" htmlFor="screen-off" description={state.policyImposed?.screenOff ? `Fixé ${setBy(state, 'screenOff')}` : undefined}>
         <Select value={String(screenOff)} disabled={busy || !!screenOffError || !!state.policyImposed?.screenOff}
           onValueChange={value => void run(() => (settingRules(state) ? api().SetPolicyScreenOff : api().SetScreenOff)(Number(value)))}>
           <SelectTrigger id="screen-off" className="w-44"><SelectValue/></SelectTrigger>

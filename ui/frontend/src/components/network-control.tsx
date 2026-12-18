@@ -113,7 +113,7 @@ export function secureSummary(state: State): {text: string; tone?: Tone; failed:
   const {tunnels} = state;
   if (!tunnels.length) return null;
   if (tunnels.some(t => t.link === 'failed')) {
-    const advice = state.portal.detected ? (state.portal.refused ? `Ce réseau demande une connexion sur sa page, non autorisée ${setBy(state)} : choisissez-en un autre si vous le pouvez.` : state.portal.unavailable ? 'Ce réseau demande une connexion que cet ordinateur ne peut pas afficher : choisissez-en un autre si vous le pouvez.' : 'Connectez-vous d’abord à la page du Wi-Fi.')
+    const advice = state.portal.detected ? (state.portal.refused ? `Ce réseau demande une connexion sur sa page, non autorisée ${setBy(state, 'portalPages')} : choisissez-en un autre si vous le pouvez.` : state.portal.unavailable ? 'Ce réseau demande une connexion que cet ordinateur ne peut pas afficher : choisissez-en un autre si vous le pouvez.' : 'Connectez-vous d’abord à la page du Wi-Fi.')
       : !online(state) ? 'Choisissez un Wi-Fi ou branchez un câble.'
       : 'Une nouvelle tentative a lieu toute seule.';
     return {text: `Elle ne fonctionne pas. ${advice}`, tone: 'alert', failed: true};
@@ -148,7 +148,7 @@ function diagnosticSteps(state: State): Step[] {
   }, {
     title: 'Page de connexion du Wi-Fi', ok: !state.portal.detected,
     text: !state.portal.detected ? 'Aucune page à remplir.'
-      : state.portal.refused ? `« ${state.portal.network} » demande de vous connecter sur sa page, non autorisée ${setBy(state)} : choisissez un autre réseau si vous le pouvez.`
+      : state.portal.refused ? `« ${state.portal.network} » demande de vous connecter sur sa page, non autorisée ${setBy(state, 'portalPages')} : choisissez un autre réseau si vous le pouvez.`
       : state.portal.unavailable ? `« ${state.portal.network} » demande de vous connecter sur sa page, que cet ordinateur ne peut pas afficher : choisissez un autre réseau si vous le pouvez.`
       : `« ${state.portal.network} » demande de vous connecter sur sa page : ouvrez-la depuis la page Réseau.`,
   }, {
@@ -245,7 +245,7 @@ export function PortalNotice({state, busy, run, compact = false, listed = false}
       {portal.open
         ? <p>La page de connexion est ouverte. Elle se fermera toute seule une fois connecté.</p>
         : portal.refused
-          ? <p>« {portal.network} » demande de vous connecter sur sa page, non autorisée {setBy(state)}. Choisissez un autre réseau si vous le pouvez.</p>
+          ? <p>« {portal.network} » demande de vous connecter sur sa page, non autorisée {setBy(state, 'portalPages')}. Choisissez un autre réseau si vous le pouvez.</p>
         : portal.unavailable
           ? <p>« {portal.network} » demande de vous connecter sur sa page, que cet ordinateur ne peut pas afficher. Choisissez un autre réseau si vous le pouvez.</p>
         : compact
@@ -298,7 +298,7 @@ export function EthernetDevices({state, busy, run, rows = false}: {state: State;
           <ItemMedia className={cn('[&_svg]:size-4', !device.connected && 'text-muted-foreground', rows && device.connected && !device.unreachable && 'text-primary')}><EthernetPort/></ItemMedia>
           <ItemContent>
             <ItemTitle>{portName(state.ethernet, i)}</ItemTitle>
-            <ItemDescription className={toneText(device.refused ? 'alert' : device.connected && device.unreachable ? 'warning' : undefined)}>{device.forbidden ? `Non autorisée ${setBy(state)}` : device.status}{device.relayed && !device.forbidden && <> · <Hint label="Cette prise utilise directement cet ordinateur pour accéder au réseau. Une défaillance de la prise peut donc l’affecter.">
+            <ItemDescription className={toneText(device.refused ? 'alert' : device.connected && device.unreachable ? 'warning' : undefined)}>{device.forbidden ? `Non autorisée ${setBy(state, 'networkKinds')}` : device.status}{device.relayed && !device.forbidden && <> · <Hint label="Cette prise utilise directement cet ordinateur pour accéder au réseau. Une défaillance de la prise peut donc l’affecter.">
               <span tabIndex={0} className="underline decoration-dotted underline-offset-2">moins protégée</span>
             </Hint></>}</ItemDescription>
           </ItemContent>
@@ -818,7 +818,7 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
   // One sentence for why it is off, the strongest reason first, as for the
   // Bluetooth: the switch of the computer, the organisation, the airplane mode.
   const off = !radio.hardwareEnabled ? 'Le Wi-Fi est coupé par l’interrupteur de l’ordinateur.'
-    : !radio.enabled ? (state.policyImposed?.wifiOff ? `Le Wi-Fi est coupé ${setBy(state)}.` : state.airplane ? 'Mode avion activé : le Wi-Fi est coupé.' : 'Le Wi-Fi est désactivé.') : '';
+    : !radio.enabled ? (state.policyImposed?.wifiOff ? `Le Wi-Fi est coupé ${setBy(state, 'wifi')}.` : state.airplane ? 'Mode avion activé : le Wi-Fi est coupé.' : 'Le Wi-Fi est désactivé.') : '';
   // A search in progress turns the arrows of the button beside the title
   // (RefreshButton); an empty list says it meanwhile.
   const near = off ? [] : state.networks;
@@ -876,15 +876,15 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
       <ItemContent>
         <ItemTitle>{network.name}{network.security && <Lock className="size-3 text-muted-foreground"/>}{active && state.portal.detected && <Badge variant="outline" className="text-warning"><TriangleAlert/>Connexion requise</Badge>}{(network.refused || network.failed) && <Badge variant="destructive">Erreur</Badge>}</ItemTitle>
         <ItemDescription>
-          {network.refused && network.organization && network.security !== enterprise ? `Mot de passe refusé : il doit être mis à jour ${setBy(state)}`
+          {network.refused && network.organization && network.security !== enterprise ? `Mot de passe refusé : il doit être mis à jour ${setBy(state, 'wifiNetworks')}`
             : network.refused ? 'Mot de passe refusé : il a peut-être changé'
             : network.noAddress && !connecting ? 'Ce réseau ne donne pas d’adresse automatiquement'
             : network.failed ? 'Connexion impossible pour le moment. Réessayez dans un instant.'
-            : active && state.portal.detected ? (state.portal.open ? 'Page ouverte : elle se fermera toute seule une fois connecté.' : state.portal.refused ? `Demande de vous connecter sur une page non autorisée ${setBy(state)}` : state.portal.unavailable ? 'Demande de vous connecter sur une page que cet ordinateur ne peut pas afficher' : 'Demande de vous connecter sur sa page.')
+            : active && state.portal.detected ? (state.portal.open ? 'Page ouverte : elle se fermera toute seule une fois connecté.' : state.portal.refused ? `Demande de vous connecter sur une page non autorisée ${setBy(state, 'portalPages')}` : state.portal.unavailable ? 'Demande de vous connecter sur une page que cet ordinateur ne peut pas afficher' : 'Demande de vous connecter sur sa page.')
             : leaving ? <span className="flex items-center gap-1.5"><Spinner className="size-3.5"/>Déconnexion…</span>
             : connecting ? <span className="flex items-center gap-1.5"><Spinner className="size-3.5"/>Connexion…</span>
-            : network.forbidden ? <>{signalGroup(network.bars).label} · {network.security === 'WEP' ? 'trop ancien pour être protégé' : `non autorisé ${setBy(state)}`}</>
-            : <>{rows && active && <span className="text-primary">Connecté · </span>}{signalGroup(network.bars).label}{securityWords(network)}{network.weak && ' · peu protégé'}{network.address && ` · adresse fixe ${network.address.address}`}{network.imposed && ` · réglé ${setBy(state)}`}</>}
+            : network.forbidden ? <>{signalGroup(network.bars).label} · {network.security === 'WEP' ? 'trop ancien pour être protégé' : `non autorisé ${setBy(state, 'networkKinds')}`}</>
+            : <>{rows && active && <span className="text-primary">Connecté · </span>}{signalGroup(network.bars).label}{securityWords(network)}{network.weak && ' · peu protégé'}{network.address && ` · adresse fixe ${network.address.address}`}{network.imposed && ` · réglé ${setBy(state, 'wifiNetworks')}`}</>}
         </ItemDescription>
       </ItemContent>
       <ItemActions>

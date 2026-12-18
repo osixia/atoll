@@ -68,7 +68,7 @@ function firstProblem(state: State, report: AboutReport | null): Problem | null 
     ?? missing
     ?? broken(['fwvm', 'netvm', 'NetworkManager', 'osixia-atoll-guest-gateway'])
     ?? stopped
-    ?? (state.airplane ? (state.policyImposed?.airplane ? {tone: 'warn', text: 'Le mode avion est activé.', advice: `Le Wi-Fi et le Bluetooth sont coupés ${setBy(state)}.`}
+    ?? (state.airplane ? (state.policyImposed?.airplane ? {tone: 'warn', text: 'Le mode avion est activé.', advice: `Le Wi-Fi et le Bluetooth sont coupés ${setBy(state, ['wifi', 'bluetooth'])}.`}
       : {tone: 'warn', text: 'Le mode avion est activé.', advice: 'Le Wi-Fi et le Bluetooth sont coupés.', action: {label: 'Désactiver', run: () => api().SetAirplaneMode(false)}}) : null)
     ?? (!online(state) ? {tone: 'bad', text: 'Cet ordinateur n’a pas de réseau.', advice: 'Choisissez un Wi-Fi ou branchez un câble.', more: seeNetwork} : null)
     ?? broken(['vpnvm'])

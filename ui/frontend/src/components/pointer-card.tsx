@@ -28,7 +28,7 @@ export function PointerSection({state, busy, run}: {state: State; busy: boolean;
   const off = (option: Parameters<typeof inputImposed>[1]) => busy || !!error || inputImposed(state, option);
   const primaryButton = current.leftHanded ? 'right' : 'left';
   return <SettingsSection icon={<Mouse/>} title="Souris"
-    description={someInputImposed(state, ['pointerLeftHanded', 'pointerSpeed', 'naturalScroll', 'pointerAcceleration']) ? `Ces réglages valent partout ; certains fixés ${setBy(state)}.` : 'Ces réglages valent partout.'}>
+    description={someInputImposed(state, ['pointerLeftHanded', 'pointerSpeed', 'naturalScroll', 'pointerAcceleration']) ? `Ces réglages valent partout ; certains fixés ${setBy(state, (['pointerLeftHanded', 'pointerSpeed', 'naturalScroll', 'pointerAcceleration'] as const).filter(key => state.policyImposed?.input?.[key]))}.` : 'Ces réglages valent partout.'}>
     {error && <SettingsRow description={<span className="text-destructive">{error}</span>}/>}
     <SettingsRow title={<span id="pointer-primary">Bouton principal</span>} description={<span id="pointer-primary-description">Le bouton qui sélectionne et ouvre.</span>}>
       <InputLock state={state} option="pointerLeftHanded" what="le bouton principal" busy={busy} run={run}/>

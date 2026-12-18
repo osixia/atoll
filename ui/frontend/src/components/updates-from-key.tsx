@@ -36,7 +36,7 @@ export function UpdateKeys(props: Props) {
     {system && <SettingsRow icon={system.writing ? <Spinner/> : <ArrowUpFromLine/>} title="Pour d’autres ordinateurs"
       description={system.writing ? transferStatus(system) : system.prepareAllowed
         ? 'Téléchargez Osixia Atoll sur une clé pour les mettre à jour sans Internet.'
-        : `La préparation de clés est désactivée ${setBy(state)}.`}>
+        : `La préparation de clés est désactivée ${setBy(state, 'prepareUpdateKey')}.`}>
       <Button disabled={disabled || !system.prepareAllowed} onClick={() => setMode('make')}>Préparer une clé</Button>
     </SettingsRow>}
     {mode && <UpdateKeyDialog {...props} mode={mode} close={() => setMode(undefined)}/>}
@@ -119,7 +119,7 @@ function UpdateKeyDialog({state, busy, run, mode, close}: Props & {mode: Mode; c
             else void api().GiveDeviceBack(id);
           }}/>
       </div>}
-      {make && !working && !done && (!allowed ? <p role="alert">La préparation de clés est désactivée {setBy(state)}.</p>
+      {make && !working && !done && (!allowed ? <p role="alert">La préparation de clés est désactivée {setBy(state, 'prepareUpdateKey')}.</p>
         : !keys.length ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Usb className="size-4"/>Branchez une clé USB.</p>
         : <SettingsChoices aria-label="Clé USB" disabled={busy} value={chosen?.id ?? ''} onValueChange={setKey}>
           {keys.map(k => <SettingsChoice key={k.id} id={`${id}-${k.id}`} value={k.id} title={k.name}/>)}

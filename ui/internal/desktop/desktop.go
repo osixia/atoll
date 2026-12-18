@@ -170,6 +170,9 @@ type State struct {
 	AppearanceImposed AppearanceImposed `json:"appearanceImposed"`
 	// PolicyImposed is what of the settings of the computer it imposes.
 	PolicyImposed PolicyImposed `json:"policyImposed"`
+	// Locked are the settings the MDM locks, for the person or for
+	// everyone (mdm_locks.go).
+	Locked map[string]policy.Lock `json:"locked,omitempty"`
 	// UpdateRules are the rules of the updates of the computer and of its
 	// islets (updates.go).
 	UpdateRules    UpdateRules                     `json:"updateRules"`
@@ -2548,6 +2551,7 @@ func (a *App) snapshot() State {
 		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), CopyRefused: a.copyRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BeforeOpening: a.beforeOpening(), USBFallback: a.usbFallback(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, Passthrough: a.passthrough(), RememberedDocks: a.rememberedDocks(), RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
 		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), IsletUpdates: a.isletUpdatesShown(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
+		Locked: a.mdmLocks(),
 	}
 }
 

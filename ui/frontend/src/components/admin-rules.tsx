@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Lock, LockOpen } from 'lucide-react';
 import { api, type DevicePart, type InputOption, type LockDelayKey, type ProtectionGroup, type IsletRule, type IsletSetting, type State } from '@/bridge';
 import { administrationShown } from '@/lib/admin';
+import type { SettingKey } from '@/lib/organization';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Hint } from '@/components/hint';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,22 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // the computer may use, never the state of the moment. osixia-atoll-agent alone
 // accepts them, in the administrator mode.
 export type PolicyRule = 'vault' | 'wifi' | 'cable' | 'bluetooth' | 'microphone' | 'speakers' | 'usb' | 'camera' | 'isletChanges' | 'isletCopies' | 'fileSending' | 'clipboardSending' | 'openWifi' | 'weakWifi' | 'otherWifi' | 'relayedCards' | 'portalPages' | 'vpnManage' | 'vpnAssign' | 'vpnConnect';
+
+// The setting of the policy each rule writes (desktop/rules.go), for the
+// locks of the MDM.
+const ruleKeys: Record<PolicyRule, SettingKey> = {vault: 'vault', wifi: 'wifi', cable: 'cable', bluetooth: 'bluetooth', microphone: 'microphone', speakers: 'speakers', usb: 'usb', camera: 'camera',
+  isletChanges: 'isletChanges', isletCopies: 'isletCopies', fileSending: 'fileSending', clipboardSending: 'clipboardSending',
+  openWifi: 'networkKinds', weakWifi: 'networkKinds', otherWifi: 'networkKinds', relayedCards: 'networkKinds', portalPages: 'portalPages', vpnManage: 'vpn', vpnAssign: 'vpn', vpnConnect: 'vpn'};
+export const ruleKey = (rule: PolicyRule) => ruleKeys[rule];
+
+// The lock of the MDM over the settings keys, for the lock beside them in
+// the administrator mode (ARCHITECTURE.md 8.2): for everyone, it greys,
+// what the MDM sets staying; for the person, the administrator changes it,
+// or leaves it to her, his value winning.
+export function mdmLock(state: State, ...keys: SettingKey[]): 'all' | 'person' | undefined {
+  const locks = keys.map(key => state.locked?.[key]);
+  return locks.includes('all') ? 'all' : locks.find(lock => lock === 'person');
+}
 
 // Whether the rules show: the administrator mode open (administrationShown).
 export const settingRules = (state: State) => administrationShown(state);
@@ -34,7 +51,7 @@ export function ForbidLock({state, rule, what, forbidden, busy, run, ask}: {
     ? ['Interdit sur cet ordinateur.', `Cliquez pour autoriser de nouveau ${what}.`]
     : ['Autorisé : chacun choisit.', `Cliquez pour interdire ${what}.`];
   return <>
-    <LockToggle state={state_} action={action} pressed={forbidden} busy={busy}
+    <LockToggle state={state_} action={action} pressed={forbidden} busy={busy} lock={mdmLock(state, ruleKey(rule))}
       change={on => on && ask ? setAsking(true) : on ? forbid() : void run(() => api().SetPolicyRule(rule, true))}/>
     {ask && <Dialog open={asking} onOpenChange={open => { if (!busy) setAsking(open); }}>
       <DialogContent>
@@ -55,6 +72,10 @@ export function ForbidLock({state, rule, what, forbidden, busy, run, ask}: {
 // page (desktop/fixed.go): the switch gives the value, the default of the
 // person; the lock beside it imposes it, open again it is the default only.
 export type PolicySetting = 'voiceEnhancement' | 'reducedUsbAudio' | 'askDevices' | 'screenReader' | 'screenReaderSpeed' | 'highContrast' | 'startupSound' | 'batteryPercentage' | 'powerProfile' | 'screenOff' | LockDelayKey | 'wavesHidden' | 'wavesStill' | 'homeCards' | 'homeOrder' | 'defaultIslet' | InputOption;
+// The settings of the policy each writes: its own name, but the order of
+// the home page, which writes that of the archipelagos and clears that of
+// the islets (desktop/appearance_policy.go).
+export const settingKeys = (setting: PolicySetting): SettingKey[] => setting === 'homeOrder' ? ['homeGroupOrder', 'homeEnvironmentOrder'] : [setting];
 // own: a setting without default, the person's again once opened (the
 // name and the logo, the background, the name of the computer). most: a
 // delay imposed as the longest, the person still choosing a shorter one.
@@ -65,16 +86,17 @@ export function FixLock({state, setting, what, imposed, own = false, most = fals
   const [state_, action] = imposed
     ? [most ? 'Le plus long permis : chacun peut en choisir un plus court.' : 'Imposé : personne ne peut le changer.', own ? 'Cliquez pour le rendre à chacun.' : 'Cliquez pour en faire seulement le réglage par défaut.']
     : [own ? 'Chacun choisit.' : 'Réglage par défaut : chacun peut le changer.', most ? `Cliquez pour en faire ${what} le plus long permis, comme maintenant.` : `Cliquez pour imposer ${what}, comme maintenant.`];
-  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} change={on => void run(() => api().FixPolicySetting(setting, on))}/>;
+  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} lock={mdmLock(state, ...settingKeys(setting))} change={on => void run(() => api().FixPolicySetting(setting, on))}/>;
 }
 
 // A setting of the window of the start (page Administration › Ordinateur):
 // closed, imposed as it is now; open, chosen on the window again.
-export function StartLock({setting, what, imposed, busy, run}: {setting: 'screenReader' | 'voiceSpeed' | 'highContrast'; what: string; imposed: boolean; busy: boolean; run: Run}) {
+const startKeys = {screenReader: 'startScreenReader', voiceSpeed: 'startVoiceSpeed', highContrast: 'startHighContrast'} as const;
+export function StartLock({state, setting, what, imposed, busy, run}: {state: State; setting: 'screenReader' | 'voiceSpeed' | 'highContrast'; what: string; imposed: boolean; busy: boolean; run: Run}) {
   const [state_, action] = imposed
     ? ['Imposé : personne ne peut le changer sur l’écran de démarrage.', 'Cliquez pour qu’il se choisisse de nouveau sur l’écran de démarrage.']
     : ['Se choisit aussi sur l’écran de démarrage.', `Cliquez pour imposer ${what}, comme maintenant.`];
-  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} change={on => void run(() => api().FixStartAccessibility(setting, on))}/>;
+  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} lock={mdmLock(state, startKeys[setting])} change={on => void run(() => api().FixStartAccessibility(setting, on))}/>;
 }
 
 
@@ -89,8 +111,10 @@ export function TransferLock({state, rule, busy, run}: {state: State; rule: 'exp
   const [state_, action] = forbidden
     ? ['Interdit sur cet ordinateur.', `Cliquez pour autoriser de nouveau ${what}.`]
     : ['Autorisé.', `Cliquez pour interdire ${what} sur cet ordinateur.`];
-  return <LockToggle state={state_} action={action} pressed={forbidden} busy={busy} change={on => void run(() => api().SetTransferRule(rule, !on))}/>;
+  return <LockToggle state={state_} action={action} pressed={forbidden} busy={busy} lock={mdmLock(state, rule)} change={on => void run(() => api().SetTransferRule(rule, !on))}/>;
 }
+
+const devicePartKeys = {usbKinds: 'usbKindsOff', bluetoothKinds: 'bluetoothKindsOff', allowed: 'allowedDevices', denied: 'deniedDevices'} as const;
 
 // A part of the rules of the devices of every islet (desktop/device_policy.go):
 // closed, imposed as it is; open, the person's again.
@@ -101,7 +125,7 @@ export function DeviceLock({state, part, what, busy, run}: {state: State; part: 
   const [state_, action] = imposed
     ? ['Imposé : personne ne peut le changer.', 'Cliquez pour le rendre à chacun.']
     : ['Chacun choisit.', `Cliquez pour imposer ${what}, tels qu’ils sont maintenant.`];
-  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} change={on => void run(() => api().FixDeviceRules(part, on))}/>;
+  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} lock={mdmLock(state, devicePartKeys[part])} change={on => void run(() => api().FixDeviceRules(part, on))}/>;
 }
 
 // An archipelago fixed whole in the policy (desktop/archipelago_policy.go):
@@ -112,7 +136,7 @@ export function ArchipelagoLock({state, group, busy, run}: {state: State; group:
   const fixed = !!state.groupPolicies?.[group]?.fixed;
   const [state_, action] = fixed ? ['Figé : son nom, ses îlots, leur ordre et sa cohabitation.', 'Cliquez pour le rendre à chacun.']
     : ['Chacun l’organise.', 'Cliquez pour figer cet archipel tel qu’il est, ses îlots compris, sur chaque ordinateur.'];
-  return <LockToggle state={state_} action={action} pressed={fixed} busy={busy} change={on => void run(() => api().FixArchipelago(group, on))}/>;
+  return <LockToggle state={state_} action={action} pressed={fixed} busy={busy} lock={mdmLock(state, 'archipelagos')} change={on => void run(() => api().FixArchipelago(group, on))}/>;
 }
 
 // Whether the policy forbids rule to the islet id, or imposes its setting:
@@ -136,7 +160,7 @@ export function IsletForbidLock({state, id, rule, what, busy, run}: {state: Stat
   const [state_, action] = forbidden
     ? [`Interdit pour ${name}.`, `Cliquez pour autoriser de nouveau ${what}.`]
     : ['Autorisé : chacun choisit.', `Cliquez pour interdire ${what} à ${name}.`];
-  return <LockToggle state={state_} action={action} pressed={forbidden} busy={busy} change={on => void run(() => api().SetIsletRules(id, rules, !on))}/>;
+  return <LockToggle state={state_} action={action} pressed={forbidden} busy={busy} lock={mdmLock(state, 'islets')} change={on => void run(() => api().SetIsletRules(id, rules, !on))}/>;
 }
 
 // The lock beside a setting of an islet: closed, imposed as it is now;
@@ -147,7 +171,7 @@ export function IsletFixLock({state, id, setting, what, busy, run}: {state: Stat
   const [state_, action] = imposed
     ? ['Imposé : personne ne peut le changer.', 'Cliquez pour le rendre à chacun.']
     : ['Chacun choisit.', `Cliquez pour imposer ${what}, comme maintenant.`];
-  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} change={on => void run(() => api().FixIsletSetting(id, setting, on))}/>;
+  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} lock={mdmLock(state, 'islets')} change={on => void run(() => api().FixIsletSetting(id, setting, on))}/>;
 }
 
 // In the administrator mode, the switch of such a setting writes it in the
@@ -161,9 +185,13 @@ export function settingChange(state: State, setting: PolicySetting, own: (value:
 // Its tooltip says where it stands, then what a click does. Closed, in the
 // colour of the islet on its pages (accent(), lib/colors.ts), the violet of
 // Atoll elsewhere: --brand, resolved once at the root, does not follow it.
-function LockToggle({state, action, pressed, busy, change}: {state: string; action: string; pressed: boolean; busy: boolean; change(on: boolean): void}) {
+// lock: what the MDM locks there (mdmLock); for everyone, closed and
+// greyed, said so; for the person, said so, the administrator changing it.
+function LockToggle({state, action, pressed, busy, lock, change}: {state: string; action: string; pressed: boolean; busy: boolean; lock?: 'all' | 'person'; change(on: boolean): void}) {
+  if (lock === 'all') [state, action, pressed] = ['Réglé par votre organisation.', 'Il ne se change pas sur cet ordinateur.', true];
+  else if (lock === 'person' && pressed) state = 'Fixé par votre organisation.';
   return <Hint label={<><span className="block font-medium">{state}</span><span className="block">{action}</span></>}>
-    <Toggle size="sm" pressed={pressed} disabled={busy} aria-label={`${state} ${action}`} className="text-muted-foreground aria-pressed:bg-transparent aria-pressed:text-[var(--environment,var(--brand))] aria-pressed:hover:bg-accent aria-pressed:hover:text-[var(--environment,var(--brand))]"
+    <Toggle size="sm" pressed={pressed} disabled={busy || lock === 'all'} aria-label={`${state} ${action}`} className="text-muted-foreground aria-pressed:bg-transparent aria-pressed:text-[var(--environment,var(--brand))] aria-pressed:hover:bg-accent aria-pressed:hover:text-[var(--environment,var(--brand))]"
       onPressedChange={change}>
       {pressed ? <Lock/> : <LockOpen/>}
     </Toggle>
@@ -178,13 +206,14 @@ export function PolicyRules({state, rules, busy, run, title = 'Règles de cet or
   if (!settingRules(state) || !rules.length) return null;
   return <div className="grid gap-2">
     <SettingsLabel>{title}</SettingsLabel>
-    <SettingsGroup>{rules.map(r => <PolicyRuleRow key={r.rule} row={r} busy={busy} run={run}/>)}</SettingsGroup>
+    <SettingsGroup>{rules.map(r => <PolicyRuleRow key={r.rule} row={r} busy={busy} run={run} locked={mdmLock(state, ruleKey(r.rule)) === 'all'}/>)}</SettingsGroup>
   </div>;
 }
 
-export function PolicyRuleRow({row, busy, run}: {row: RuleRow; busy: boolean; run: Run}) {
+// locked: the MDM locks it for everyone, greyed, said so.
+export function PolicyRuleRow({row, busy, run, locked = false}: {row: RuleRow; busy: boolean; run: Run; locked?: boolean}) {
   const id = useId();
-  return <SettingsRow whole htmlFor={id} title={row.title} description={row.description}>
-    <Switch id={id} checked={!row.forbidden} disabled={busy} onCheckedChange={allowed => void run(() => api().SetPolicyRule(row.rule, allowed))}/>
+  return <SettingsRow whole htmlFor={id} title={row.title} description={locked ? `${row.description} Réglé par votre organisation.` : row.description}>
+    <Switch id={id} checked={!row.forbidden} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetPolicyRule(row.rule, allowed))}/>
   </SettingsRow>;
 }

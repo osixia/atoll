@@ -18,7 +18,7 @@ function Permission({icon, title, description, label, checked, disabled, onChang
 }) {
   const switchId = useId();
   const forbidden = isletForbidden(state, id, rule);
-  return <SettingsRow icon={icon} title={title} description={forbidden ? `Interdit ${setBy(state)}.` : description} htmlFor={switchId} whole>
+  return <SettingsRow icon={icon} title={title} description={forbidden ? `Interdit ${setBy(state, 'islets')}.` : description} htmlFor={switchId} whole>
     <IsletForbidLock state={state} id={id} rule={rule} what={what} busy={busy} run={run}/>
     <Switch id={switchId} aria-label={label} checked={checked && !forbidden} disabled={disabled || forbidden} onCheckedChange={onChange}/>
   </SettingsRow>;
@@ -57,7 +57,7 @@ export function IsletShareCard({id, state, busy, run}: {id: string; state: State
       <IsletForbidLock state={state} id={id} rule={allShares} what="tous les partages" busy={busy} run={run}/>
       <Switch id={`share-${id}`} aria-label={`Partages pour ${name}`} checked={on} disabled={busy || closed} onCheckedChange={setAll}/>
     </div>}>
-    {!shown && <SettingsGroup><SettingsRow description={closed ? `Partages interdits pour ${name} ${setBy(state)}.` : `${name} n’envoie et ne reçoit ni fichier ni texte copié.`}/></SettingsGroup>}
+    {!shown && <SettingsGroup><SettingsRow description={closed ? `Partages interdits pour ${name} ${setBy(state, 'islets')}.` : `${name} n’envoie et ne reçoit ni fichier ni texte copié.`}/></SettingsGroup>}
     {shown && withFiles && <section className="grid gap-2" aria-label="Fichiers">
       <SettingsLabel>Fichiers</SettingsLabel>
       <SettingsGroup>

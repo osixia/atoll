@@ -22,7 +22,7 @@ export function FileSendingSection({state, busy, run}: {state: State; busy: bool
     </div>}>
     <SettingsRow description={!rules.available ? 'Indisponible pour le moment. Si cela dure, redémarrez cet ordinateur.'
       : rules.enabled ? 'Les îlots peuvent s’envoyer des fichiers : à chaque envoi, vous choisissez où il va.'
-      : `Les îlots ne peuvent pas s’envoyer de fichiers${state.policyImposed?.fileSendingOff ? ` : réglé ${setBy(state)}` : ''}.`}/>
+      : `Les îlots ne peuvent pas s’envoyer de fichiers${state.policyImposed?.fileSendingOff ? ` : réglé ${setBy(state, 'fileSending')}` : ''}.`}/>
   </SettingsSection>;
 }
 

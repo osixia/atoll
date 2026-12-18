@@ -182,7 +182,7 @@ export function HomeArrangement({state, groups, ids, busy, header, tile, reorder
         const gridStyle = draggingCard ? {gridAutoRows: `${height}px`} : undefined;
         return <ArrangementItem key={group} target={{kind: 'group', group}} name={groupName(state, group)}
           setNode={node => { if (node) nodes.current.set(`group:${group}`, node); else nodes.current.delete(`group:${group}`); }} hidden={draggingGroup && group === dragged.group}
-          imposed={imposed.groups} setter={setBy(state)} disabled={busy || groups.length < 2} showHandle={groups.length > 1 || imposed.groups} render={handle => <section id={`archipelago-${group}`} aria-label={groupName(state, group)} className="grid scroll-mt-4 content-start gap-3">
+          imposed={imposed.groups} setter={setBy(state, 'homeGroupOrder')} disabled={busy || groups.length < 2} showHandle={groups.length > 1 || imposed.groups} render={handle => <section id={`archipelago-${group}`} aria-label={groupName(state, group)} className="grid scroll-mt-4 content-start gap-3">
             {groups.length > 1 && header(group, handle)}
             <div className="grid">
               {open && <div aria-hidden="true" className="pointer-events-none col-start-1 row-start-1 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" style={gridStyle}>
@@ -190,7 +190,7 @@ export function HomeArrangement({state, groups, ids, busy, header, tile, reorder
               </div>}
               <div className="col-start-1 row-start-1 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" style={gridStyle}>
                 {members.map(id => <ArrangementItem key={id} target={{kind: 'environment', id, group: groupOf(state, id)}}
-                  name={state.environments.find(e => e.id === id)!.name} imposed={imposed.environments || !!state.groupPolicies?.[group]?.fixed} setter={setBy(state)} disabled={busy || ids.length < 2}
+                  name={state.environments.find(e => e.id === id)!.name} imposed={imposed.environments || !!state.groupPolicies?.[group]?.fixed} setter={setBy(state, state.groupPolicies?.[group]?.fixed ? 'archipelagos' : 'homeEnvironmentOrder')} disabled={busy || ids.length < 2}
                   showHandle={!state.groupPolicies?.[group]?.fixed}
                   setNode={node => { if (node) nodes.current.set(id, node); else nodes.current.delete(id); }} hidden={draggingCard && id === dragged.id} render={handle => tile(id, handle)}/>)}
               </div>

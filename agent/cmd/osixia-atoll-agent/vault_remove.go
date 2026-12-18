@@ -5,11 +5,22 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"time"
+
+	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 var errVaultRequired = errors.New("Le code de déverrouillage est imposé par l’administrateur.")
+
+// vaultRequired refuses the removal of the vault while p requires one,
+// said by whoever set it; nil otherwise.
+func vaultRequired(p policy.Policy) error {
+	if required, _ := p.VaultNow(); required {
+		return lockedRefusal(errVaultRequired, policy.SetBy(p.Locked, "vault"), "Le code de déverrouillage est imposé")
+	}
+	return nil
+}
 
 type vaultRemoval struct {
 	ticket, person string
@@ -30,8 +41,8 @@ func (v *vaults) PrepareRemoval(ctx context.Context, ticket string) (string, err
 	if !valid {
 		return "", errVaultChangeExpired
 	}
-	if required, _ := v.policy().VaultNow(); required {
-		return "", errVaultRequired
+	if err := vaultRequired(v.policy()); err != nil {
+		return "", err
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -65,8 +76,8 @@ func (v *vaults) Remove(ctx context.Context, ticket string) error {
 	if a.person != v.person() || !v.now().Before(a.until) {
 		return errVaultChangeExpired
 	}
-	if required, _ := v.policy().VaultNow(); required {
-		return errVaultRequired
+	if err := vaultRequired(v.policy()); err != nil {
+		return err
 	}
 	if v.prepareRemoval == nil {
 		return errVaultAvailable
@@ -82,8 +93,8 @@ func (v *vaults) Remove(ctx context.Context, ticket string) error {
 		return err
 	}
 	resume = release
-	if required, _ := v.policy().VaultNow(); required {
-		return errVaultRequired
+	if err := vaultRequired(v.policy()); err != nil {
+		return err
 	}
 	commit := func() error { return v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_REMOVE}) }
 	if v.removeIfOptional != nil {

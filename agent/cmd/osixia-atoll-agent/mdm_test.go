@@ -204,3 +204,94 @@ func (v *recordingVPNs) Release(string, func(string) error) error {
 	return nil
 }
 func (v *recordingVPNs) GivenKey(string) string { return "" }
+
+// In the administrator mode, over what the MDM locks for the person: what
+// the administrator imposes wins, said his; what he leaves free is the
+// person's, no lock held (ARCHITECTURE.md 8.2).
+func TestMDMPersonLockLiftedByAdministrator(t *testing.T) {
+	dir := t.TempDir()
+	store, err := policystore.Open(filepath.Join(dir, "policy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installTestMDM(t, store, "1000")
+	a, err := admin.Open(filepath.Join(dir, "admin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := withAdmin(withPolicy(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, store, func() string { return "1000" }, nil, nil, nil, nil), a)
+	ctx := context.Background()
+	shown := func() policy.Policy {
+		var p policy.Policy
+		if err := json.Unmarshal(call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_POLICY}).Policy, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	set := func(p policy.Policy) string {
+		data, _ := json.Marshal(p)
+		return call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_POLICY, Policy: data}).Error
+	}
+	p := shown()
+	if p.Locked["camera"] != policy.LockPerson || p.Camera == nil || !p.Camera.Imposed || bool(p.Camera.Value) {
+		t.Fatalf("camera of the MDM: %+v %v", p.Camera, p.Locked)
+	}
+	// Imposed otherwise by the administrator: his value, his lock.
+	p.Camera = &policy.Setting[policy.Permission]{Value: true, Imposed: true}
+	if e := set(p); e != "" {
+		t.Fatalf("imposed by the administrator: %s", e)
+	}
+	if p = shown(); p.Locked["camera"] != "" || !p.Camera.Imposed || !bool(p.Camera.Value) || policy.SetBy(p.Locked, "camera") != policy.SetByAdministrator {
+		t.Fatalf("administrator over the MDM: %+v %v", p.Camera, p.Locked)
+	}
+	// Left free: the person's.
+	p.Camera = nil
+	if e := set(p); e != "" {
+		t.Fatalf("free: %s", e)
+	}
+	if p = shown(); p.Locked["camera"] != "" || p.Camera != nil || store.Effective("1000").Camera != nil {
+		t.Fatalf("free over the MDM: %+v %v", p.Camera, p.Locked)
+	}
+	// What it locks for everyone stays refused, said so.
+	p.USB = nil
+	if e := set(p); e != policy.ErrLockedByOrganization.Error() {
+		t.Fatalf("usb locked for everyone: %q", e)
+	}
+}
+
+// The refusals of the policy say who set what they refuse: the
+// administrator, or the organisation for a lock of its MDM.
+func TestRefusalsSayWhoSetIt(t *testing.T) {
+	required := policy.Policy{Vault: &policy.Setting[bool]{Value: true, Imposed: true}}
+	if err := vaultRequired(required); err != errVaultRequired {
+		t.Fatalf("vault, administrator: %v", err)
+	}
+	required.Locked = map[string]policy.Lock{"vault": policy.LockPerson}
+	if err := vaultRequired(required); !errors.Is(err, errVaultRequired) || err.Error() != "Le code de déverrouillage est imposé par votre organisation." {
+		t.Fatalf("vault, MDM: %v", err)
+	}
+	if err := vaultRequired(policy.Policy{Locked: required.Locked}); err != nil {
+		t.Fatalf("vault not required: %v", err)
+	}
+	off := &policy.Setting[policy.Permission]{Value: false, Imposed: true}
+	if got := copyRefusal(policy.Policy{IsletCopies: off}); got != "La copie de cet îlot est interdite par l’administrateur." {
+		t.Fatalf("copies, administrator: %q", got)
+	}
+	if got := copyRefusal(policy.Policy{IsletCopies: off, Locked: map[string]policy.Lock{"isletCopies": policy.LockAll}}); got != "La copie de cet îlot est interdite par votre organisation." {
+		t.Fatalf("copies, MDM: %q", got)
+	}
+	if got := copyRefusal(policy.Policy{Locked: map[string]policy.Lock{"isletCopies": policy.LockAll}}); got != "La copie de cet îlot est interdite par l’administrateur." {
+		t.Fatalf("copies of an islet, administrator: %q", got)
+	}
+}
+
+// The duplication of a person, refused with the import the MDM locks, says
+// so.
+func TestMDMDuplicationRefused(t *testing.T) {
+	tr, store := computer(t, fakeKey{})
+	installTestMDM(t, store, tr.person())
+	selection := &agentv1.TransferSelection{Purpose: "model", People: []*agentv1.TransferPerson{{Key: tr.person(), Name: "Lucie"}}}
+	if _, _, err := tr.duplicatePerson(context.Background(), &agentv1.Request{Id: "new", PersonId: tr.person(), Transfer: selection}); !errors.Is(err, errDuplicationForbidden) || err.Error() != "La duplication de personnes est interdite par votre organisation." {
+		t.Fatalf("duplication: %v", err)
+	}
+}
