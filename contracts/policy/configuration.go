@@ -55,12 +55,12 @@ type Computer struct {
 	BatteryShutdown *Setting[int] `json:"batteryShutdown,omitempty"`
 	// BeforeOpening is what the computer lets in before a vault opens; nil,
 	// the keyboards and mice in USB and in Bluetooth.
-	BeforeOpening *BeforeOpening `json:"beforeOpening,omitempty"`
-	// USBFallbackOff keeps the USB controllers at the USB VM when it keeps
-	// failing, instead of giving them back to the computer for its
+	BeforeOpening *Setting[BeforeOpening] `json:"beforeOpening,omitempty"`
+	// USBFallbackOff, true, keeps the USB controllers at the USB VM when it
+	// keeps failing, instead of giving them back to the computer for its
 	// keyboards and mice, at the risk of a desktop computer left without
 	// keyboard until it restarts (ARCHITECTURE.md 11.6.1, « Défaillance »).
-	USBFallbackOff bool `json:"usbFallbackOff,omitempty"`
+	USBFallbackOff *Setting[bool] `json:"usbFallbackOff,omitempty"`
 	// The accessibility of the window of the start, before a person is
 	// chosen (ARCHITECTURE.md 10.8): its screen reader, the speed of the
 	// voice and its high contrast, imposed or proposed over what was chosen
@@ -78,7 +78,7 @@ type Computer struct {
 	MemoryReserve *Setting[int] `json:"memoryReserve,omitempty"`
 	// BlockedModules are the kernel modules forbidden on this computer, on
 	// our ISO (modules.go); always applied, the person having no say.
-	BlockedModules []string `json:"blockedModules,omitempty"`
+	BlockedModules *Setting[[]string] `json:"blockedModules,omitempty"`
 	// Lifted and Locked are the marks of the locks of the MDM (mdm.go).
 	Lifted []string        `json:"lifted,omitempty"`
 	Locked map[string]Lock `json:"locked,omitempty"`
@@ -102,16 +102,16 @@ func (p Computer) PublicNameImposed() bool { return Imposed(p.PublicName, p.Impo
 // the keyboards and mice in by its USB VM, by its Bluetooth VM, before a
 // vault opens.
 func (p Computer) USBBeforeOpening() bool {
-	return p.BeforeOpening == nil || !p.BeforeOpening.USBOff
+	return p.BeforeOpening == nil || !p.BeforeOpening.Value.USBOff
 }
 
 func (p Computer) BluetoothBeforeOpening() bool {
-	return p.BeforeOpening == nil || !p.BeforeOpening.BluetoothOff
+	return p.BeforeOpening == nil || !p.BeforeOpening.Value.BluetoothOff
 }
 
 // USBFallback tells whether the computer takes back its USB controllers,
 // for its keyboards and mice, when the USB VM keeps failing.
-func (p Computer) USBFallback() bool { return !p.USBFallbackOff }
+func (p Computer) USBFallback() bool { return p.USBFallbackOff == nil || !p.USBFallbackOff.Value }
 
 // Validate checks every value the configuration gives.
 func (p Computer) Validate() error {

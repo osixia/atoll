@@ -457,7 +457,7 @@ func main() {
 	// on our ISO only, the Linux of an added session being the person's.
 	var modules *blockedModules
 	if mode == holders.ISO {
-		modules = &blockedModules{path: blockedModulesPath, names: func() []string { return policies.Computer().BlockedModules }}
+		modules = &blockedModules{path: blockedModulesPath, names: func() []string { return policies.Computer().Modules() }}
 		modules.apply()
 	}
 	// In an added session, a function confirmed to the computer starts

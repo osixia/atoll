@@ -29,12 +29,20 @@ func ModuleKey(name string) string { return strings.ReplaceAll(name, "-", "_") }
 // the rules of modprobe.
 func ValidModuleName(name string) bool { return moduleName.MatchString(name) }
 
+// Modules are the kernel modules forbidden on the computer p.
+func (p Computer) Modules() []string {
+	if p.BlockedModules == nil {
+		return nil
+	}
+	return p.BlockedModules.Value
+}
+
 func (p Computer) validateBlockedModules() error {
-	if len(p.BlockedModules) > MaxBlockedModules {
+	if len(p.Modules()) > MaxBlockedModules {
 		return fmt.Errorf("Interdisez %d modules au plus.", MaxBlockedModules)
 	}
 	seen := map[string]bool{}
-	for _, name := range p.BlockedModules {
+	for _, name := range p.Modules() {
 		if !ValidModuleName(name) {
 			return errors.New("Un nom de module ne contient que des minuscules sans accent, des chiffres, « - » et « _ », 64 au plus.")
 		}

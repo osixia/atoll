@@ -187,12 +187,12 @@ func TestLocalizePolicy(t *testing.T) {
 
 func TestLocalizeComputer(t *testing.T) {
 	m := &MDMLayer[Computer]{
-		Document: Computer{Export: &Setting[bool]{Value: false}, USBFallbackOff: true, BlockedModules: []string{"usb_storage"}},
+		Document: Computer{Export: &Setting[bool]{Value: false}, USBFallbackOff: &Setting[bool]{Value: true}, BlockedModules: &Setting[[]string]{Value: []string{"usb_storage"}}},
 		Locks:    map[string]Lock{"export": LockPerson, "blockedModules": LockAll},
 	}
 	former := Computer{}
 	shown := ResolveComputer(former, m)
-	if shown.ExportAllowed() || !shown.USBFallbackOff || !reflect.DeepEqual(shown.Locked, map[string]Lock{"export": LockPerson, "blockedModules": LockAll}) {
+	if shown.ExportAllowed() || shown.USBFallback() || !reflect.DeepEqual(shown.Locked, map[string]Lock{"export": LockPerson, "blockedModules": LockAll}) {
 		t.Fatalf("in force %+v", shown)
 	}
 	asked := shown
@@ -202,12 +202,12 @@ func TestLocalizeComputer(t *testing.T) {
 	}
 	asked = shown
 	asked.Export = &Setting[bool]{Value: true}
-	asked.USBFallbackOff = false
+	asked.USBFallbackOff = &Setting[bool]{Value: false}
 	next, err := LocalizeComputer(former, asked, m, Administer)
-	if err != nil || !slices.Equal(next.Lifted, []string{"export", "usbFallbackOff"}) {
+	if err != nil || !slices.Equal(next.Lifted, []string{"export"}) || next.USBFallbackOff == nil || next.USBFallbackOff.Value {
 		t.Fatalf("lifted %+v %v", next, err)
 	}
-	if now := ResolveComputer(next, m); !now.ExportAllowed() || now.USBFallbackOff || now.Locked["export"] != "" {
+	if now := ResolveComputer(next, m); !now.ExportAllowed() || !now.USBFallback() || now.Locked["export"] != "" {
 		t.Fatalf("after lifting %+v", now)
 	}
 	// The administrator imposing all at once: folded, each setting its own.
@@ -306,7 +306,7 @@ func TestLocalizeAfterJSON(t *testing.T) {
 		t.Fatalf("policy %+v %v", next, err)
 	}
 	raw = signedMDM(t, MDMComputer, "", 1, map[string]Lock{"blockedModules": LockAll, "inventoryNumber": LockPerson},
-		json.RawMessage(`{"blockedModules":[],"inventoryNumber":{"value":"INV-1"}}`))
+		json.RawMessage(`{"blockedModules":{"value":[]},"inventoryNumber":{"value":"INV-1"}}`))
 	if c, err = ReadMDM(raw, testAnchor); err != nil {
 		t.Fatal(err)
 	}

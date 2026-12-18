@@ -116,10 +116,7 @@ func (a *App) beforeOpening() BeforeOpening {
 // in, or not, before a session opens.
 func (p *API) SetBeforeOpening(usb, bluetooth bool) error {
 	return p.app.editComputer(func(c *policy.Computer) error {
-		c.BeforeOpening = &policy.BeforeOpening{USBOff: !usb, BluetoothOff: !bluetooth}
-		if usb && bluetooth {
-			c.BeforeOpening = nil
-		}
+		c.BeforeOpening = &policy.Setting[policy.BeforeOpening]{Value: policy.BeforeOpening{USBOff: !usb, BluetoothOff: !bluetooth}, Imposed: true}
 		return nil
 	})
 }
@@ -129,7 +126,7 @@ func (p *API) SetBeforeOpening(usb, bluetooth bool) error {
 // failing, or not (ARCHITECTURE.md 11.6.1, « Défaillance »).
 func (p *API) SetUSBFallback(on bool) error {
 	return p.app.editComputer(func(c *policy.Computer) error {
-		c.USBFallbackOff = !on
+		c.USBFallbackOff = &policy.Setting[bool]{Value: !on, Imposed: true}
 		return nil
 	})
 }

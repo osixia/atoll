@@ -26,7 +26,7 @@ func (a *App) blockedModules() *[]string {
 	if !a.personsAddable() {
 		return nil
 	}
-	names := slices.Clone(a.computer().BlockedModules)
+	names := slices.Clone(a.computer().Modules())
 	if names == nil {
 		names = []string{}
 	}
@@ -78,10 +78,11 @@ func (p *API) AddBlockedModule(name string) error {
 		return errModuleName
 	}
 	return p.app.editComputer(func(c *policy.Computer) error {
-		if slices.ContainsFunc(c.BlockedModules, func(n string) bool { return policy.ModuleKey(n) == name }) {
+		names := c.Modules()
+		if slices.ContainsFunc(names, func(n string) bool { return policy.ModuleKey(n) == name }) {
 			return nil
 		}
-		c.BlockedModules = append(c.BlockedModules, name)
+		c.BlockedModules = &policy.Setting[[]string]{Value: append(slices.Clip(names), name), Imposed: true}
 		return nil
 	})
 }
@@ -89,7 +90,11 @@ func (p *API) AddBlockedModule(name string) error {
 // RemoveBlockedModule, in the administrator mode, lets a module load again.
 func (p *API) RemoveBlockedModule(name string) error {
 	return p.app.editComputer(func(c *policy.Computer) error {
-		c.BlockedModules = slices.DeleteFunc(c.BlockedModules, func(n string) bool { return n == name })
+		names := slices.DeleteFunc(slices.Clone(c.Modules()), func(n string) bool { return n == name })
+		if len(names) == 0 {
+			names = nil
+		}
+		c.BlockedModules = &policy.Setting[[]string]{Value: names, Imposed: true}
 		return nil
 	})
 }

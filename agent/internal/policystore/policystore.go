@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/strictjson"
 )
 
 const (
@@ -142,6 +143,13 @@ func loadPerson(path string) (policy.Policy, error) {
 // computerKeys are the settings of the configuration of the computer.
 var computerKeys = []string{"imposed", "prepareUpdateKey", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "portalMinutes", "backupHours", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "usbFallbackOff", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules"}
 
+// reformedComputer are the settings of the computer whose form changed
+// (imposed or by default, ARCHITECTURE.md 8.2): one written before in the
+// former form is left out, said, rather than refuse the start; the
+// administrator gives it again. To remove once the computers of
+// development have been through it.
+var reformedComputer = []string{"beforeOpening", "usbFallbackOff", "blockedModules"}
+
 // loadComputer reads the configuration of the computer strictly; a file of
 // the policy of the computer there was before, under the same name, keeps
 // its settings of the computer alone, the others left out, said, rather
@@ -159,7 +167,7 @@ func loadComputer(path string) (policy.Computer, error) {
 	kept := map[string]json.RawMessage{}
 	var dropped []string
 	for key, value := range fields {
-		if slices.Contains(computerKeys, key) {
+		if slices.Contains(computerKeys, key) && !formerForm(key, value) {
 			kept[key] = value
 		} else {
 			dropped = append(dropped, key)
@@ -175,9 +183,20 @@ func loadComputer(path string) (policy.Computer, error) {
 	c, err = policy.ParseComputer(data)
 	if err == nil {
 		slices.Sort(dropped)
-		log.Printf("policy: %s: settings that are not of the computer left out: %v", filepath.Base(path), dropped)
+		log.Printf("policy: %s: settings that are not of the computer, or in a former form, left out: %v", filepath.Base(path), dropped)
 	}
 	return c, err
+}
+
+// formerForm tells a setting of reformedComputer that does not decode in
+// its form; one that decodes but is out of bounds still refuses the start.
+func formerForm(key string, value json.RawMessage) bool {
+	if !slices.Contains(reformedComputer, key) {
+		return false
+	}
+	data, err := json.Marshal(map[string]json.RawMessage{key: value})
+	var c policy.Computer
+	return err != nil || strictjson.Unmarshal(data, &c) != nil
 }
 
 // validPerson: an identifier of osixia-atoll-agent (persons.go), lowercase letters
