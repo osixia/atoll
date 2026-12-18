@@ -1,11 +1,13 @@
 package netvm
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 var orgRules = Rules{OrgWiFis: []OrgWiFi{
@@ -208,5 +210,31 @@ func TestOrgNetworkOfAnotherSecurityOutOfRange(t *testing.T) {
 	defer m.mu.Unlock()
 	if n := byName(m.config, "Loin"); n != nil && n.Security != netvmv1.Security_SECURITY_PERSONAL {
 		t.Fatalf("saved: %v", n)
+	}
+}
+
+// Each refusal of the Wi-Fi of the organisation says who decided it: the
+// administrator, or the organisation for a lock of its MDM, never its name.
+func TestOrgRefusalSaysWho(t *testing.T) {
+	admin := Rules{OrgBy: policy.SetByAdministrator, OnlyOrgBy: policy.SetByAdministrator}
+	for _, err := range []error{ErrOnlyOrg, ErrOrgImposed, errOrgMismatch, errOrgPassword} {
+		if got := admin.orgRefusal(err); got != err {
+			t.Fatalf("by the administrator: %v", got)
+		}
+	}
+	mdm := Rules{OrgBy: policy.SetByOrganization, OnlyOrgBy: policy.SetByOrganization}
+	for err, want := range map[error]string{
+		ErrOnlyOrg:     "Seuls les Wi-Fi préréglés par votre organisation sont autorisés sur cet ordinateur.",
+		ErrOrgImposed:  "Ce Wi-Fi est réglé par votre organisation : il ne peut pas être oublié.",
+		errOrgMismatch: "Ce Wi-Fi porte le nom d’un Wi-Fi préréglé par votre organisation, mais n’est pas protégé de la même façon : il n’est pas rejoint.",
+		errOrgPassword: "Ce Wi-Fi est réglé par votre organisation : son mot de passe ne se change pas ici.",
+	} {
+		if got := mdm.orgRefusal(err); !errors.Is(got, err) || got.Error() != want {
+			t.Fatalf("by the organisation: %v", got)
+		}
+	}
+	// Each by its own setting: only networkKinds locked.
+	if got := (Rules{OnlyOrgBy: policy.SetByOrganization}).orgRefusal(ErrOrgImposed); got != ErrOrgImposed {
+		t.Fatalf("wifiNetworks not locked: %v", got)
 	}
 }

@@ -522,7 +522,7 @@ func (m *Manager) Revert(id string) {
 func (m *Manager) Forget(id string) error {
 	return m.change(func(c *netvmv1.Config) error {
 		if slices.ContainsFunc(c.Connections, func(n *netvmv1.Connection) bool { return n.Id == id && n.Organization }) {
-			return ErrOrgImposed
+			return m.rules().orgRefusal(ErrOrgImposed)
 		}
 		delete(m.trying, id)
 		before := len(c.Connections)
@@ -970,6 +970,10 @@ type Rules struct {
 	OrgWiFis []OrgWiFi
 	OnlyOrg  bool
 	Cable    *OrgCable
+	// OrgBy and OnlyOrgBy are who set OrgWiFis and OnlyOrg (policy.SetBy
+	// of wifiNetworks and networkKinds), said by their refusals; empty:
+	// the administrator.
+	OrgBy, OnlyOrgBy string
 }
 
 // rules are the rules of the moment.

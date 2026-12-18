@@ -63,8 +63,11 @@ type portalVM struct {
 	pending func() bool
 	check   func(context.Context)
 	// locked tells that the computer is locked: nothing opens.
-	locked   func() bool
-	refused  func() bool
+	locked  func() bool
+	refused func() bool
+	// setBy is who keeps the page from opening (policy.SetBy of
+	// portalPages); nil: the administrator.
+	setBy    func() string
 	computer func() policy.Computer
 	// budget checks the memory before the page opens (ARCHITECTURE.md
 	// 11.1.1); none in tests.
@@ -282,6 +285,18 @@ func (p *portalVM) built(ctx context.Context) error {
 	return os.WriteFile(stamp, image, 0o600)
 }
 
+// errPortalForbidden refuses the page the policy keeps from opening.
+var errPortalForbidden = errors.New("La page de connexion est interdite par l’administrateur.")
+
+// refusal is errPortalForbidden, said by who decided it (ARCHITECTURE.md 8.2).
+func (p *portalVM) refusal() error {
+	by := policy.SetByAdministrator
+	if p.setBy != nil {
+		by = p.setBy()
+	}
+	return lockedRefusal(errPortalForbidden, by, "La page de connexion est interdite")
+}
+
 // openPage restores the snapshot on address, and gives its display to the
 // session. The policy limits the lifetime of the restored page.
 func (p *portalVM) openPage(ctx context.Context, address string) error {
@@ -291,7 +306,7 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 		return errLockedPortal
 	}
 	if p.refused() {
-		return errors.New("La page de connexion est interdite par l’administrateur.")
+		return p.refusal()
 	}
 	if !p.detected() {
 		return errNoPortal
@@ -325,7 +340,7 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 		return errors.New("La page de connexion n’a pas pu s’ouvrir.")
 	}
 	if p.refused() {
-		return errors.New("La page de connexion est interdite par l’administrateur.")
+		return p.refusal()
 	}
 	_, _ = sysvm.Virsh(ctx, nil, "destroy", portalDomain)
 	if err := portalWriteVars([][2]string{{"profile", "portal"}, {"start_url", address}}); err != nil {
@@ -342,7 +357,7 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 		return errors.New("L’affichage de la page de connexion a échoué.")
 	}
 	if p.refused() {
-		return errors.New("La page de connexion est interdite par l’administrateur.")
+		return p.refusal()
 	}
 	// Snapshot preparation can outlast the connection or a lock.
 	if p.locked != nil && p.locked() {

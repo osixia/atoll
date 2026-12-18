@@ -734,7 +734,8 @@ func main() {
 		log.Fatal(err)
 	}
 	// The captive portal VM, piloted here (ARCHITECTURE.md 9.4).
-	portal := &portalVM{computer: policies.Computer, sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget}
+	portal := &portalVM{computer: policies.Computer, sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget,
+		setBy: func() string { return policies.SetBy(person(), "portalPages") }}
 	portal.detected = func() bool {
 		if netRules().PortalURL == "" {
 			return false
@@ -1114,6 +1115,7 @@ func main() {
 	isolation := func(move bool) {
 		p := policies.Computer()
 		apart, computer := p.ImposedFunctionsNow()
+		holding.SetLockedBy(policies.ComputerSetBy("isolation"))
 		changed := false
 		// What it only proposes: when the person has not chosen.
 		defaults := p.IsolationDefaults()

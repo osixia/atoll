@@ -41,13 +41,47 @@ type OrgCable struct {
 	Domain string
 }
 
-// Messages of a refusal.
+// Messages of a refusal, each said by who decided it (orgRefusal).
 var (
-	ErrOnlyOrg     = errors.New("Seuls les Wi-Fi préréglés par l’administrateur sont autorisés sur cet ordinateur.")
-	ErrOrgImposed  = errors.New("Ce Wi-Fi est réglé par l’administrateur : il ne peut pas être oublié.")
-	errOrgMismatch = errors.New("Ce Wi-Fi porte le nom d’un Wi-Fi préréglé par l’administrateur, mais n’est pas protégé de la même façon : il n’est pas rejoint.")
-	errOrgPassword = errors.New("Ce Wi-Fi est réglé par l’administrateur : son mot de passe ne se change pas ici.")
+	ErrOnlyOrg     = errors.New(onlyOrgText(policy.SetByAdministrator))
+	ErrOrgImposed  = errors.New(orgImposedText(policy.SetByAdministrator))
+	errOrgMismatch = errors.New(orgMismatchText(policy.SetByAdministrator))
+	errOrgPassword = errors.New(orgPasswordText(policy.SetByAdministrator))
 )
+
+func onlyOrgText(by string) string {
+	return "Seuls les Wi-Fi préréglés " + by + " sont autorisés sur cet ordinateur."
+}
+
+func orgImposedText(by string) string {
+	return "Ce Wi-Fi est réglé " + by + " : il ne peut pas être oublié."
+}
+
+func orgMismatchText(by string) string {
+	return "Ce Wi-Fi porte le nom d’un Wi-Fi préréglé " + by + ", mais n’est pas protégé de la même façon : il n’est pas rejoint."
+}
+
+func orgPasswordText(by string) string {
+	return "Ce Wi-Fi est réglé " + by + " : son mot de passe ne se change pas ici."
+}
+
+// orgRefusal is err, one of the refusals above, said « par votre
+// organisation » when the MDM locks the setting it comes from
+// (ARCHITECTURE.md 8.2): networkKinds for ErrOnlyOrg, wifiNetworks for
+// the others; errors.Is still finds err.
+func (r Rules) orgRefusal(err error) error {
+	switch err {
+	case ErrOnlyOrg:
+		return policy.Refused(err, r.OnlyOrgBy, onlyOrgText(r.OnlyOrgBy))
+	case ErrOrgImposed:
+		return policy.Refused(err, r.OrgBy, orgImposedText(r.OrgBy))
+	case errOrgMismatch:
+		return policy.Refused(err, r.OrgBy, orgMismatchText(r.OrgBy))
+	case errOrgPassword:
+		return policy.Refused(err, r.OrgBy, orgPasswordText(r.OrgBy))
+	}
+	return err
+}
 
 // orgWiFi is the network of the organisation named ssid, nil for none.
 func (r Rules) orgWiFi(ssid []byte) *OrgWiFi {

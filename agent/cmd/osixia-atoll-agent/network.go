@@ -97,6 +97,7 @@ func networkRules(p policy.Policy) netvm.Rules {
 	r := netvm.Rules{ForbidOpen: !kinds.OpenWiFi, ForbidWeak: !kinds.WeakWiFi, ForbidRelayed: !kinds.RelayedCards, ForbidWiFi: !radios.WiFi, ForbidCable: !radios.Cable, PortalURL: portal.URL, PortalAnswer: portal.Answer}
 	r.OnlyOrg = kinds.OnlyOrgWiFi
 	r.OrgWiFis = orgWiFis(p)
+	r.OrgBy, r.OnlyOrgBy = policy.SetBy(p.Locked, "wifiNetworks"), policy.SetBy(p.Locked, "networkKinds")
 	if c := p.CableAccountNow(); c != nil && c.Imposed {
 		r.Cable = &netvm.OrgCable{Method: enterpriseMethod(c.Value.Method), Domain: c.Value.Domain}
 	}

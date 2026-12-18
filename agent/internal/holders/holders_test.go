@@ -335,8 +335,13 @@ func TestLockedByPolicy(t *testing.T) {
 	if holderOf(h, Network) != VM {
 		t.Fatal("imposed VM not applied")
 	}
-	if err := h.Try(ctx, Network, Computer); !errors.Is(err, ErrLocked) {
+	if err := h.Try(ctx, Network, Computer); !errors.Is(err, ErrLocked) || err.Error() != "Réglé par l’administrateur." {
 		t.Fatalf("leaving an imposed VM: %v", err)
+	}
+	// Locked by the MDM: said so, never its name (ARCHITECTURE.md 8.2).
+	h.SetLockedBy(policy.SetByOrganization)
+	if err := h.Try(ctx, Network, Computer); !errors.Is(err, ErrLocked) || err.Error() != "Réglé par votre organisation." {
+		t.Fatalf("leaving a VM the MDM imposes: %v", err)
 	}
 }
 

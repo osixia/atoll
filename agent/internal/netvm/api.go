@@ -179,11 +179,11 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 	}
 	rules := m.rules()
 	if rules.otherForbidden(login.Ssid) {
-		return ErrOnlyOrg
+		return rules.orgRefusal(ErrOnlyOrg)
 	}
 	org := rules.orgWiFi(login.Ssid)
 	if org != nil && org.Imposed && org.Security != netvmv1.Security_SECURITY_ENTERPRISE && login.Password != "" {
-		return errOrgPassword
+		return rules.orgRefusal(errOrgPassword)
 	}
 	m.mu.Lock()
 	m.load()
@@ -215,7 +215,7 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 	// A network of the name of the organisation's, of another security:
 	// another one, maybe a fake access point, never given its secrets.
 	if org != nil && seen != nil && seen.Security != org.Security {
-		return errOrgMismatch
+		return rules.orgRefusal(errOrgMismatch)
 	}
 	id := ""
 	switch {
@@ -234,7 +234,7 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 		// Out of range too: what the person types never saves, under the
 		// name of the organisation's network, another protection.
 		if org != nil && n.Security != org.Security {
-			return errOrgMismatch
+			return rules.orgRefusal(errOrgMismatch)
 		}
 		// Not in range: the rules judge it by the protection typed, until
 		// the network shows its own.

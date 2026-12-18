@@ -57,6 +57,20 @@ esac
 	}
 }
 
+// The page refused says who refused it: the administrator, or the
+// organisation for a lock of its MDM, never its name (ARCHITECTURE.md 8.2).
+func TestPortalRefusalSaysWho(t *testing.T) {
+	for by, want := range map[string]string{
+		policy.SetByAdministrator: "La page de connexion est interdite par l’administrateur.",
+		policy.SetByOrganization:  "La page de connexion est interdite par votre organisation.",
+	} {
+		p := &portalVM{refused: func() bool { return true }, setBy: func() string { return by }}
+		if err := p.openPage(t.Context(), "http://example.org/"); !errors.Is(err, errPortalForbidden) || err.Error() != want {
+			t.Fatalf("%s: %v", by, err)
+		}
+	}
+}
+
 // The snapshot is found by its exact name, not inside another one.
 func TestHasLine(t *testing.T) {
 	if !hasLine([]byte("first\nready\n"), "ready") || !hasLine([]byte(" ready \n"), "ready") {

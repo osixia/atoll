@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
 	"path/filepath"
@@ -177,6 +178,8 @@ type Holders struct {
 	// locked is the holder the policy imposes for each function, none
 	// where it is free.
 	locked map[Function]Holder
+	// lockedBy is who imposes them (SetLockedBy), said by their refusals.
+	lockedBy string
 	// defaults are what the policy of the person proposes (SetDefault).
 	defaults map[Function]Holder
 	// givenBack: osixia-atoll recover gave everything back (file.Back).
@@ -326,6 +329,20 @@ func (h *Holders) Lock(f Function, holder Holder) {
 		h.done = nil
 		clear(h.pending)
 	}
+}
+
+// SetLockedBy tells who imposes what Lock sets (policy.SetBy): the
+// administrator, or the organisation for a lock of its MDM.
+func (h *Holders) SetLockedBy(by string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lockedBy = by
+}
+
+// errLocked is ErrLocked, said by who imposes (ARCHITECTURE.md 8.2). The
+// caller holds mu.
+func (h *Holders) errLocked() error {
+	return policy.Refused(ErrLocked, h.lockedBy, "Réglé "+h.lockedBy+".")
 }
 
 // Locked tells the holder the policy imposes for f itself, "" for none.
@@ -556,7 +573,7 @@ func (h *Holders) chain(f Function, to Holder) ([]Function, error) {
 		a := h.abilities(g)
 		switch {
 		case h.imposed(g) != "" && h.imposed(g) != to:
-			return nil, ErrLocked
+			return nil, h.errLocked()
 		case to == Computer && !a.Computer:
 			return nil, ErrComputerCan
 		case to == VM && !a.VM && a.WhyNotVM != "":
@@ -617,8 +634,9 @@ func (h *Holders) steps(ctx context.Context, target Function, steps []Function, 
 			h.trial = nil
 			h.rest = nil
 			h.done = nil
+			err := h.errLocked()
 			h.mu.Unlock()
-			return ErrLocked
+			return err
 		}
 		ab := h.abilities(g)
 		if to == VM && !ab.VM || to == Computer && !ab.Computer {
@@ -675,7 +693,7 @@ func (h *Holders) run(ctx context.Context, f Function, from, to Holder) error {
 		h.mu.Unlock()
 		h.back(ctx, f, from)
 		h.mu.Lock()
-		return ErrLocked
+		return h.errLocked()
 	}
 	if h.trial == nil {
 		return nil

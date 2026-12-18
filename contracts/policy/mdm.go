@@ -572,3 +572,24 @@ func SetBy(locked map[string]Lock, key string) string {
 	}
 	return SetByAdministrator
 }
+
+// refusedBy is a refusal by a setting the MDM locks: it says so
+// (ARCHITECTURE.md 8.2), errors.Is still finding the refusal of the
+// administrator it stands for.
+type refusedBy struct {
+	refusal error
+	text    string
+}
+
+func (e refusedBy) Error() string { return e.text }
+func (e refusedBy) Unwrap() error { return e.refusal }
+
+// Refused is refusal, a refusal « par l’administrateur », said text
+// instead when by, who set the setting it refuses by (SetBy), is the
+// organisation; errors.Is still finds refusal.
+func Refused(refusal error, by, text string) error {
+	if by == SetByOrganization {
+		return refusedBy{refusal: refusal, text: text}
+	}
+	return refusal
+}

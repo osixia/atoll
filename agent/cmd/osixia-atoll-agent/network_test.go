@@ -41,6 +41,18 @@ func TestNetworkRulesOfThePolicy(t *testing.T) {
 	}
 }
 
+// The refusals of the Wi-Fi of the policy say who set them: the
+// organisation for what its MDM locks, the administrator otherwise.
+func TestNetworkRulesSayWhoSetTheWiFi(t *testing.T) {
+	if r := networkRules(policy.Policy{}); r.OrgBy != policy.SetByAdministrator || r.OnlyOrgBy != policy.SetByAdministrator {
+		t.Fatalf("without MDM: %q %q", r.OrgBy, r.OnlyOrgBy)
+	}
+	r := networkRules(policy.Policy{Locked: map[string]policy.Lock{"wifiNetworks": policy.LockPerson}})
+	if r.OrgBy != policy.SetByOrganization || r.OnlyOrgBy != policy.SetByAdministrator {
+		t.Fatalf("Wi-Fi locked by the MDM: %q %q", r.OrgBy, r.OnlyOrgBy)
+	}
+}
+
 // The Wi-Fi and the cables the policy imposes off go to the network VM.
 func TestRadiosOfThePolicyToTheNetworkVM(t *testing.T) {
 	off := &policy.Setting[policy.Permission]{Value: false, Imposed: true}

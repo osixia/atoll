@@ -271,17 +271,6 @@ var (
 	errImportForbidden = errors.New("L’import est interdit par l’administrateur.")
 )
 
-// refusedBy is a refusal by a setting the MDM locks: it says so
-// (ARCHITECTURE.md 8.2), errors.Is still finding the refusal of the
-// administrator it stands for.
-type refusedBy struct {
-	refusal error
-	text    string
-}
-
-func (e refusedBy) Error() string { return e.text }
-func (e refusedBy) Unwrap() error { return e.refusal }
-
 // forbidden is refusal, said « par votre organisation » when the MDM
 // locks the setting key, as what, its subject, followed by who.
 func (t *policyTransfer) forbidden(refusal error, key, what string) error {
@@ -292,10 +281,7 @@ func (t *policyTransfer) forbidden(refusal error, key, what string) error {
 // what, its subject, followed by by when the MDM set it (policy.SetBy,
 // ARCHITECTURE.md 8.2); errors.Is still finds refusal.
 func lockedRefusal(refusal error, by, what string) error {
-	if by != policy.SetByAdministrator {
-		return refusedBy{refusal: refusal, text: what + " " + by + "."}
-	}
-	return refusal
+	return policy.Refused(refusal, by, what+" "+by+".")
 }
 
 // exportContext writes on a key; the options read before it, also by the
