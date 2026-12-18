@@ -7,8 +7,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,8 @@ import (
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
+	"github.com/osixia/atoll/agent/internal/transferfiles"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/orgfile"
@@ -195,7 +199,7 @@ func TestUseOrganizationFile(t *testing.T) {
 	}
 	now := time.Now()
 	// Without a kept file: the first one brought is taken.
-	if _, err := useOrganizationFile(ctx, dir, sign(key, print, now.Add(-time.Hour)), transfer, true, now); err != nil || policies.Organization().Name != "A" {
+	if err := useOrganizationFile(ctx, dir, sign(key, print, now.Add(-time.Hour)), nil, nil, transfer, true, now); err != nil || policies.Organization().Name != "A" {
 		t.Fatal(err, policies.Organization())
 	}
 	// Then only one that continues it, whose export is here.
@@ -208,24 +212,24 @@ func TestUseOrganizationFile(t *testing.T) {
 		"altered":        []byte("x"),
 		"another export": sign(key, elsewhere[:], now),
 	} {
-		if _, err := useOrganizationFile(ctx, dir, raw, transfer, true, now); err == nil || policies.Organization().Name != "A" {
+		if err := useOrganizationFile(ctx, dir, raw, nil, nil, transfer, true, now); err == nil || policies.Organization().Name != "A" {
 			t.Fatalf("%s: %v %v", name, err, policies.Organization())
 		}
 		if b, _ := os.ReadFile(path); !bytes.Equal(b, kept) {
 			t.Fatalf("%s: the kept file changed", name)
 		}
 	}
-	if _, err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, false, now); err == nil {
+	if err := useOrganizationFile(ctx, dir, sign(key, nil, now), nil, nil, transfer, false, now); err == nil {
 		t.Fatal("taken once someone came")
 	}
-	if _, err := useOrganizationFile(ctx, dir, sign(key, nil, now), transfer, true, now); err != nil || policies.Organization().Name != "" {
+	if err := useOrganizationFile(ctx, dir, sign(key, nil, now), nil, nil, transfer, true, now); err != nil || policies.Organization().Name != "" {
 		t.Fatal(err, policies.Organization())
 	}
 	damaged := []byte("damaged organization file")
 	if err := os.WriteFile(path, damaged, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := useOrganizationFile(ctx, dir, sign(key, print, now), transfer, true, now); err == nil {
+	if err := useOrganizationFile(ctx, dir, sign(key, print, now), nil, nil, transfer, true, now); err == nil {
 		t.Fatal("replaced a file whose signing key could not be verified")
 	}
 	if kept, err := os.ReadFile(path); err != nil || !bytes.Equal(kept, damaged) || policies.Organization().Name != "" {
@@ -410,5 +414,342 @@ func TestKeptAdministratorCode(t *testing.T) {
 	keptFile(t, dir, &enrollmentv1.Organization{}, key, now.Add(-10*time.Minute))
 	if _, err := applyKeptOrganization(ctx, dir, tr, true, now); err != nil || !tr.admin.State().Protected {
 		t.Fatal("a code set taken back", err)
+	}
+}
+
+// fileComputer is a new computer of our ISO, its imports ready, and the
+// folder of its kept organization file.
+func fileComputer(t *testing.T) (*policyTransfer, *policystore.Store, string) {
+	t.Helper()
+	tr, store := computer(t, nil)
+	agent := t.TempDir()
+	dir := keptOrganizationDir(agent)
+	var err error
+	if tr.pending, err = openPendingImports(filepath.Join(agent, "imports"), os.Getuid(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if tr.admitted, err = openAdmissions(filepath.Join(agent, "admissions.json"), tr.person, func() bool { return false }, func(string) error { return errAdmissionWrong }); err != nil {
+		t.Fatal(err)
+	}
+	return tr, store, dir
+}
+
+func signedFile(t *testing.T, key ed25519.PrivateKey, export []byte, at time.Time) []byte {
+	t.Helper()
+	raw, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: key.Public().(ed25519.PublicKey), ExportManifest: export}, key, nil, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func peopleNames(p *persons) map[string]string {
+	m := map[string]string{}
+	for _, e := range p.List() {
+		m[e.Name] = e.Id
+	}
+	return m
+}
+
+// A file taken at the welcome screen sets its people at once, in place of
+// the unnamed person, without a start again; refused once a person is
+// chosen; interrupted, the next start ends it.
+func TestUseOrganizationFilePeople(t *testing.T) {
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	tr, store, dir := fileComputer(t)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, now := context.Background(), time.Now()
+	first := tr.people.Default()
+	if tr.people.Current() != first {
+		t.Fatal("the only person is not that of the start")
+	}
+	use := func(raw []byte) error { return useOrganizationFile(ctx, dir, raw, nil, nil, tr, tr.people.New(), now) }
+	lucie := policybundle.Person{Key: "lucie", Name: "Lucie", Policy: policy.Policy{ScreenReader: &policy.Setting[bool]{Value: true}}}
+	paul := policybundle.Person{Key: "paul", Name: "Paul", Catalogs: &catalogtrust.File{Version: catalogtrust.Version}}
+	if err := use(signedFile(t, key, writePeopleExport(t, dir, lucie, paul), now.Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	got := peopleNames(tr.people)
+	if len(got) != 2 || got["Lucie"] == "" || got["Paul"] == "" || !tr.people.WasRemoved(first) || tr.people.Current() != "" || !tr.people.New() {
+		t.Fatalf("people of the file: %v, current %q", got, tr.people.Current())
+	}
+	if p, _ := store.Get(got["Lucie"]); p.ScreenReader == nil || !p.ScreenReader.Value {
+		t.Fatal("policy not taken", p)
+	}
+	// The data of Paul waiting, opened for him at once.
+	if !tr.pending.Exists(got["Paul"]) || tr.pending.NeedsCode(got["Paul"]) {
+		t.Fatal("data of Paul not opened")
+	}
+	// No one chosen yet: another file replaces them; one person left is
+	// that of the start, as at a start.
+	if err := use(signedFile(t, key, writePeopleExport(t, dir, policybundle.Person{Key: "marie", Name: "Marie"}), now.Add(-50*time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	got = peopleNames(tr.people)
+	if len(got) != 1 || got["Marie"] == "" || tr.people.Current() != got["Marie"] {
+		t.Fatalf("people replaced: %v, current %q", got, tr.people.Current())
+	}
+	// Two people, one chosen on « Qui êtes-vous ? »: refused, nothing
+	// changed; no one chosen while a file changes them.
+	if err := use(signedFile(t, key, writePeopleExport(t, dir, lucie, paul), now.Add(-40*time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	got = peopleNames(tr.people)
+	if err := tr.people.Choose(got["Lucie"]); err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := os.ReadFile(filepath.Join(dir, orgfile.Name))
+	if err := use(signedFile(t, key, writePeopleExport(t, dir, policybundle.Person{Key: "marie", Name: "Marie"}), now.Add(-30*time.Minute))); !errors.Is(err, errNotNew) {
+		t.Fatal("taken once a person is chosen", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, orgfile.Name)); !bytes.Equal(b, kept) || len(peopleNames(tr.people)) != 2 {
+		t.Fatal("a refused file changed the computer")
+	}
+
+	// Interrupted while its people are made: the next start ends it.
+	tr, _, dir = fileComputer(t)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pending := tr.pending
+	tr.pending = nil
+	if err := use(signedFile(t, key, writePeopleExport(t, dir, lucie, paul), now.Add(-time.Hour))); err == nil {
+		t.Fatal("people made without their imports")
+	}
+	if _, err := os.Stat(filepath.Join(dir, peopleAppliedName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("people recorded applied", err)
+	}
+	tr.pending = pending
+	if changed, err := applyKeptPeople(ctx, dir, tr, now); !changed || err != nil || len(peopleNames(tr.people)) != 2 {
+		t.Fatal("not ended at the next start", changed, err, peopleNames(tr.people))
+	}
+}
+
+// writeKeyExport writes on key, beside the organization file at, the export
+// folder of the organization Orga, with its background and a person with a
+// document; the print of its manifest.
+func writeKeyExport(t *testing.T, key fakeKey, at string) []byte {
+	t.Helper()
+	background := []byte("le fond de l’organisation")
+	bgPrint := sha256.Sum256(background)
+	document := bytes.Repeat([]byte("lettre "), 1000)
+	docPrint := sha256.Sum256(document)
+	bg, doc := hexOf(bgPrint[:]), hexOf(docPrint[:])
+	a := policybundle.Archive{Purpose: "restore", Organization: &policy.Organization{Name: "Orga", Background: policy.FileRef(bg)},
+		People: []policybundle.Person{{Key: "lucie", Name: "Lucie", Settings: true, Files: []transferfiles.File{{Path: "Documents/lettre.txt", Print: doc, Size: int64(len(document))}}}}}
+	manifest, bundle, err := policybundle.SealArchive(a, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := bundle.SealFile(bg, background)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stream bytes.Buffer
+	if err := bundle.SealStream(doc, int64(len(document)), bytes.NewReader(document), &stream); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Dir(at) + "/" + installmedia.OrganizationExportDir + "/"
+	key[folder+policybundle.FileName] = manifest
+	key[folder+bg+policybundle.FileExt] = sealed
+	key[folder+doc+".stream"] = stream.Bytes()
+	print := sha256.Sum256(manifest)
+	return print[:]
+}
+
+func hexOf(b []byte) string { return fmt.Sprintf("%x", b) }
+
+// The export folder beside a file on its key: taken once its manifest is
+// the one the file designates and each of its files is whole, in place of
+// the kept one only then.
+func TestUseOrganizationFileExportBeside(t *testing.T) {
+	_, signer, _ := ed25519.GenerateKey(rand.Reader)
+	tr, store, dir := fileComputer(t)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, now := context.Background(), time.Now()
+	former := writeKeptExport(t, dir, "Ancienne", 0, "")
+	const path = "sdb1/orga/" + orgfile.Name
+	at := &agentv1.UsbFile{BusId: "1-2", Path: path}
+	keptExport := func() []byte {
+		b, _ := os.ReadFile(filepath.Join(dir, installmedia.OrganizationExportDir, policybundle.FileName))
+		print := sha256.Sum256(b)
+		return print[:]
+	}
+	refused := func(name string, key fakeKey, raw []byte) {
+		t.Helper()
+		if err := useOrganizationFile(ctx, dir, raw, key, at, tr, true, now); err == nil {
+			t.Fatalf("%s: taken", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, orgfile.Name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: the file kept", name)
+		}
+		if !bytes.Equal(keptExport(), former) {
+			t.Fatalf("%s: the kept export replaced", name)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+			t.Fatalf("%s: left %v", name, entries)
+		}
+	}
+	key := fakeKey{}
+	print := writeKeyExport(t, key, path)
+	raw := signedFile(t, signer, print, now.Add(-time.Hour))
+	// Another folder than the one the file designates.
+	other := sha256.Sum256([]byte("another export"))
+	refused("another folder", key, signedFile(t, signer, other[:], now.Add(-time.Hour)))
+	// None beside it.
+	refused("no folder", fakeKey{}, raw)
+	// A file short, long or missing.
+	for name, change := range map[string]func(k fakeKey, p string){
+		"short":   func(k fakeKey, p string) { k[p] = k[p][:len(k[p])-1] },
+		"long":    func(k fakeKey, p string) { k[p] = append(bytes.Clone(k[p]), 0) },
+		"missing": func(k fakeKey, p string) { delete(k, p) },
+	} {
+		for p := range key {
+			if !strings.HasSuffix(p, ".stream") && !strings.HasSuffix(p, policybundle.FileExt) {
+				continue
+			}
+			altered := fakeKey{}
+			for k, v := range key {
+				altered[k] = v
+			}
+			change(altered, p)
+			refused(name+" "+filepath.Ext(p), altered, raw)
+		}
+	}
+	// Whole: taken, applied with its people.
+	if err := useOrganizationFile(ctx, dir, raw, key, at, tr, true, now); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(keptExport(), print) || store.Organization().Name != "Orga" {
+		t.Fatal("export beside the file not taken", store.Organization())
+	}
+	if bg, ok := policy.FilePrint(store.Organization().Background); !ok {
+		t.Fatal("background not taken")
+	} else if _, err := store.File(bg); err != nil {
+		t.Fatal("background not kept", err)
+	}
+	if id := peopleNames(tr.people)["Lucie"]; id == "" || !tr.pending.Exists(id) {
+		t.Fatal("the data of Lucie not waiting", peopleNames(tr.people))
+	}
+	if entries, _ := os.ReadDir(dir); slicesContainsPrefix(entries, stagedExportPrefix) {
+		t.Fatal("a copy left", entries)
+	}
+	// Kept now: the same file again needs no key.
+	if err := useOrganizationFile(ctx, dir, raw, nil, nil, tr, true, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func slicesContainsPrefix(entries []os.DirEntry, prefix string) bool {
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// A copy interrupted is removed at the next start; the kept export put
+// aside and not replaced, put back.
+func TestCleanStagedExports(t *testing.T) {
+	dir := t.TempDir()
+	print := writeKeptExport(t, dir, "Orga", 0, "")
+	if err := os.Rename(filepath.Join(dir, installmedia.OrganizationExportDir), filepath.Join(dir, stagedExportPrefix+"former")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, stagedExportPrefix+"123"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cleanStagedExports(dir)
+	b, err := os.ReadFile(filepath.Join(dir, installmedia.OrganizationExportDir, policybundle.FileName))
+	if sum := sha256.Sum256(b); err != nil || !bytes.Equal(sum[:], print) {
+		t.Fatal("kept export not put back", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatal("copies left", entries)
+	}
+}
+
+// No one is chosen while a file changes the people; none is taken once one
+// is chosen.
+func TestPersonsHoldForFile(t *testing.T) {
+	p, err := openPersons(filepath.Join(t.TempDir(), "persons.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := p.Add("Paul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.setCurrent("")
+	release, err := p.holdForFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Choose(second); !errors.Is(err, errPeopleChange) {
+		t.Fatal("chosen while the people change", err)
+	}
+	if _, err := p.holdForFile(); err == nil {
+		t.Fatal("held twice")
+	}
+	release()
+	if err := p.Choose(second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.holdForFile(); !errors.Is(err, errNotNew) {
+		t.Fatal("held once a person is chosen", err)
+	}
+}
+
+// After a file taken at the welcome screen, the account served is that of
+// the person of the start: that of a person gone let go, that of the only
+// one left bound.
+func TestAfterOrganizationFileAccount(t *testing.T) {
+	accounts := map[string]servedAccount{"a": {uid: 60001, gid: 60001, name: "a"}, "b": {uid: 60002, gid: 60002, name: "b"}}
+	var unbound, bound []int
+	b := &accountBinding{
+		lookup: func(id string) (servedAccount, error) {
+			if a, ok := accounts[id]; ok {
+				return a, nil
+			}
+			return servedAccount{}, errPersonUnknown
+		},
+		bind:   func(a servedAccount) error { bound = append(bound, a.uid); return nil },
+		unbind: func(a servedAccount) { unbound = append(unbound, a.uid) },
+	}
+	if err := b.bindTo(accounts["a"]); err != nil {
+		t.Fatal(err)
+	}
+	current, cleaned, chosen := "", 0, ""
+	answer := ""
+	call := b.afterOrganizationFile(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{Error: answer} },
+		func() string { return current }, func(context.Context) error { cleaned++; return nil }, func(id string) { chosen = id })
+	use := &agentv1.Request{Action: agentv1.Action_ACTION_USE_ORGANIZATION_FILE}
+	// Refused: nothing.
+	answer = "refusé"
+	call(context.Background(), use)
+	if len(unbound) != 0 || cleaned != 0 {
+		t.Fatal("followed a refused file")
+	}
+	// Several people, none chosen: let go.
+	answer = ""
+	call(context.Background(), use)
+	if _, ok := b.account.get(); ok || len(unbound) != 1 || unbound[0] != 60001 || cleaned != 1 || chosen != "" {
+		t.Fatal(unbound, cleaned, chosen)
+	}
+	// One left, the person of the start: hers bound, she chosen.
+	current = "b"
+	call(context.Background(), use)
+	if a, ok := b.account.get(); !ok || a.uid != 60002 || chosen != "b" || len(bound) != 2 {
+		t.Fatal(a, chosen, bound)
+	}
+	// The same person still: nothing more.
+	call(context.Background(), use)
+	if len(unbound) != 1 || len(bound) != 2 {
+		t.Fatal(unbound, bound)
 	}
 }

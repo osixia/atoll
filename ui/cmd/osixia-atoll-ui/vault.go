@@ -619,14 +619,15 @@ func (v *VaultAPI) OrganizationFiles() (desktop.USBFiles, error) {
 
 // UseOrganizationFile gives f to osixia-atoll-agent, which takes it in
 // place of the organization file of this computer or refuses it; taken,
-// the window starts again with what it sets.
+// its people with it, the window starts again with what it sets.
 func (v *VaultAPI) UseOrganizationFile(f desktop.USBFile) (VaultView, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !v.view.OrganizationFile {
 		return v.view, errors.New("Cet ordinateur n’accepte plus de fichier d’organisation.")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	// Its export copied from the key and its people made, as an import.
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.TransferRequestTime)
 	defer cancel()
 	if _, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USE_ORGANIZATION_FILE, UsbFile: &agentv1.UsbFile{BusId: f.BusID, Path: f.Path, Size: f.Size}}); failure != "" {
 		return v.view, errors.New(failure)

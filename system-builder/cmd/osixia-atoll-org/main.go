@@ -65,7 +65,8 @@ func usage() {
                         [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
                         [-export DOSSIER [-administrator-code FICHIER]] -out FICHIER
                                     écrit le fichier d’organisation signé ; sans MDM, il désigne
-                                    le dossier d’export, sans protection, qui l’accompagne, et
+                                    le dossier d’export, sans protection, qui l’accompagne, posé
+                                    sur une clé à côté de lui sous le nom export, et
                                     l’empreinte d’un code administrateur initial, lu dans FICHIER
   osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
                                     fait l’ISO de l’organisation depuis celle d’Osixia, qui scelle

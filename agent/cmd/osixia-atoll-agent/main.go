@@ -857,7 +857,10 @@ func main() {
 	// (catalogs.go), their tokens in her space, open.
 	givenCatalogTokens := newGivenTokens()
 	servedGiven := servedCatalogs{person: person, policy: policies.Effective, open: spaceOpen, tokens: givenCatalogTokens}
-	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, keptOrganization, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
+	// The import of the computer, for an organization file taken at the
+	// welcome screen; set below.
+	var organizationTransfers atomic.Pointer[policyTransfer]
+	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
 	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, func() bool { return policies.Computer().SystemKeyAllowed() })
@@ -1463,6 +1466,7 @@ func main() {
 	}, store: policies, person: person, admin: administrator, people: people, iso: mode == holders.ISO, islets: islet, vaults: personVault, recovery: recoveryKey, pending: pending, admitted: admitted, journal: transferJournal,
 		enrol: service.EnrolWith, changed: policyChanged, now: time.Now}
 	call = withPolicyTransfer(call, transfers)
+	organizationTransfers.Store(transfers)
 	deletions := &personDeletion{transfers: transfers, retained: retainedInputs}
 	// The people of the organization file kept, on our ISO, before anything
 	// of anyone is served (organization_file.go); their data waiting,
@@ -1694,6 +1698,14 @@ func main() {
 	// (account_binding.go): everything that took the account at its
 	// creation takes it now, before anything of hers is served.
 	binding.lookup = func(id string) (servedAccount, error) { return accounts.lookup(people, id) }
+	// What listens for an account, stopped when the person of the welcome
+	// screen goes with an organization file (afterOrganizationFile).
+	binding.unbind = func(servedAccount) {
+		for _, stop := range stopDisplays {
+			stop()
+		}
+		stopDisplays = nil
+	}
 	binding.bind = func(a servedAccount) error {
 		if err := prepareFilesPorts(clipboard.Sockets, a.uid); err != nil {
 			return err
@@ -1733,7 +1745,7 @@ func main() {
 	var startListener net.Listener
 	if iso {
 		background := func() string { print, _ := policy.FilePrint(policies.Organization().Background); return print }
-		startServer, startListener = serveStart(seat, withStartActions(handover.after(ctx, binding.choose(inner)), handover.started.Load, background))
+		startServer, startListener = serveStart(seat, withStartActions(handover.after(ctx, binding.afterOrganizationFile(binding.choose(inner), people.Current, deletions.Resume, personChosen)), handover.started.Load, background))
 		// A session of a person already open, at a start again of the
 		// agent: hers.
 		if err := handover.resume(ctx, people, func(id string) error {

@@ -112,6 +112,11 @@ type persons struct {
 	current atomic.Pointer[string]
 	// fromTicket: this start is that of a ticket, the person let in by it.
 	fromTicket bool
+	// chosen: the person of this start was chosen on « Qui êtes-vous ? »
+	// (Choose), not the only one of the computer; changing: an
+	// organization file changes the people meanwhile (holdForFile), no one
+	// is chosen.
+	chosen, changing bool
 	// accounts: each person has their own Linux account, on our ISO
 	// (GiveAccounts), whose number is given when they are added; published
 	// tells the system of an account given (person_account.go).
@@ -270,6 +275,7 @@ var (
 	errPersonUnknown = errors.New("Personne inconnue.")
 	errPersonName    = errors.New("Donnez un prénom de 64 caractères au plus.")
 	errPersonsFull   = errors.New("Il n’y a plus de place pour une autre personne sur cet ordinateur.")
+	errPeopleChange  = errors.New("Les personnes de cet ordinateur changent en ce moment : réessayez dans un instant.")
 )
 
 // Choose sets the person of this start, on « Qui êtes-vous ? »: once, never
@@ -277,6 +283,9 @@ var (
 func (p *persons) Choose(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.changing {
+		return errPeopleChange
+	}
 	if p.Current() != "" {
 		return errPersonChosen
 	}
@@ -284,7 +293,37 @@ func (p *persons) Choose(id string) error {
 		return errPersonUnknown
 	}
 	p.setCurrent(id)
+	p.chosen = true
 	return nil
+}
+
+// holdForFile holds the people for an organization file taken at the
+// welcome screen of a new computer (useOrganizationFile): refused once a
+// person was chosen on « Qui êtes-vous ? » or let in by a ticket; no one
+// is chosen until release.
+func (p *persons) holdForFile() (release func(), err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.chosen || p.fromTicket || p.changing {
+		return nil, errNotNew
+	}
+	p.changing = true
+	return func() {
+		p.mu.Lock()
+		p.changing = false
+		p.mu.Unlock()
+	}, nil
+}
+
+// settleAfterFile makes the only person, once an organization file changed
+// the people at the welcome screen, the person of this start, as at a
+// start (openPersonsWith).
+func (p *persons) settleAfterFile() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Current() == "" && len(p.f.People) == 1 {
+		p.setCurrent(p.f.People[0].ID)
+	}
 }
 
 // cleanName bounds the name given to a person: a label, printable, trimmed.
@@ -622,9 +661,11 @@ func (p *persons) Default() string {
 func (p *persons) AddDefault() (string, error) { return p.add(&personEntry{}) }
 
 // RemoveForFile removes id, a person no one started, for the people of
-// another organization file, at the start of osixia-atoll-agent before
-// anything of anyone is served: chosen, she is no longer. Her cleaning
-// follows that of any removal (personDeletion.Resume).
+// another organization file, before anything of anyone is served: at the
+// start of osixia-atoll-agent, or at the welcome screen, no one chosen nor
+// started (useOrganizationFile); the person of this start, she is no
+// longer. Her cleaning follows that of any removal
+// (personDeletion.Resume).
 func (p *persons) RemoveForFile(id string) error {
 	p.mu.Lock()
 	e := p.find(id)

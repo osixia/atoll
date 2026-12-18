@@ -176,6 +176,12 @@ func withStartScreenGuard(call func(context.Context, *agentv1.Request) *agentv1.
 				g.Activity(r.StartBusy)
 			}
 			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+		} else if r.Action == agentv1.Action_ACTION_USE_ORGANIZATION_FILE && g != nil {
+			// Busy while the export of the file is copied and its people
+			// made, minutes for an export with images; the wait again after.
+			g.Activity(true)
+			response = call(ctx, r)
+			g.Activity(false)
 		} else {
 			response = call(ctx, r)
 			if g != nil && r.Action == agentv1.Action_ACTION_SET_COMPUTER && response.Error == "" {

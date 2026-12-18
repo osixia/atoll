@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
 // testStartGuard gives a guard of 5 minutes, its timers kept to fire by hand.
@@ -81,5 +84,27 @@ func TestStartScreenActivityAndSession(t *testing.T) {
 	g.Activity(false)
 	if len(*timers) != 6 {
 		t.Fatal("waiting with a session open")
+	}
+}
+
+// An organization file taken holds the wait while it is applied, then
+// starts it again.
+func TestStartScreenBusyWithOrganizationFile(t *testing.T) {
+	open := false
+	g, timers, _ := testStartGuard(&open)
+	g.Activity(false)
+	waitingDuring := true
+	call := withStartScreenGuard(func(context.Context, *agentv1.Request) *agentv1.Response {
+		g.mu.Lock()
+		waitingDuring = g.waiting
+		g.mu.Unlock()
+		return &agentv1.Response{}
+	}, g)
+	call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_USE_ORGANIZATION_FILE})
+	g.mu.Lock()
+	waiting := g.waiting
+	g.mu.Unlock()
+	if waitingDuring || !waiting || !(*timers)[0].stopped {
+		t.Fatal("the wait not held while the file is applied", waitingDuring, waiting)
 	}
 }

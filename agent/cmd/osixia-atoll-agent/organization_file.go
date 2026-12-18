@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,20 +24,24 @@ import (
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/strictjson"
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 )
 
 // The organization file the installation kept in data
-// (installmedia.OrganizationDataDir), without an MDM: on a new computer,
-// osixia-atoll-agent applies the export it designates, kept beside it
-// (installmedia.OrganizationExportDir), as an import by the administrator,
-// without any question (ARCHITECTURE.md 6.0, « Premier démarrage et
-// inscription »): what it imposes is the administrator's choice. Both are
-// checked again, as anything read from data: the file by its signature, the
-// export by the print of its manifest, which the signature covers.
+// (installmedia.OrganizationDataDir), or one brought on a key at the welcome
+// screen of a new computer, with the export folder it designates beside it,
+// without an MDM: on a new computer, osixia-atoll-agent applies the export
+// it designates, kept beside it (installmedia.OrganizationExportDir), as an
+// import by the administrator, without any question (ARCHITECTURE.md 6.0,
+// « Premier démarrage et inscription »): what it imposes is the
+// administrator's choice. Both are checked again, as anything read from
+// data: the file by its signature, the export by the print of its
+// manifest, which the signature covers.
 
 // keptOrganizationDir is the folder of the kept file, in the agent's.
 func keptOrganizationDir(agentDir string) string {
@@ -56,6 +62,7 @@ var errOtherExport = errors.New("Le dossier d’export de cet ordinateur n’est
 // the defaults. Interrupted, it is done again at the next start, the
 // record written last.
 func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, newComputer bool, now time.Time) (bool, error) {
+	cleanStagedExports(dir)
 	if !newComputer {
 		return false, nil
 	}
@@ -198,8 +205,9 @@ func fileOperation(fingerprint [sha256.Size]byte) string {
 
 // applyKeptPeople makes, on our ISO, on a new computer, the people of the
 // export of the kept file, once its configurations are applied
-// (applyKeptOrganization), at the start of osixia-atoll-agent, before
-// anything of anyone is served: each with her policy and what the export
+// (applyKeptOrganization), before anything of anyone is served: at the
+// start of osixia-atoll-agent, or at the welcome screen for a file brought
+// there (useOrganizationFile): each with her policy and what the export
 // gives her, let in without code (ARCHITECTURE.md 6.0.1, risk accepted), to
 // open her space by choosing her unlock code, or, exported with an
 // activation code, by typing it first (adoptSealedPerson). The people of a file before
@@ -414,66 +422,395 @@ func readKept(path string) ([]byte, error) {
 	return b, nil
 }
 
-// useOrganizationFile puts raw, an organization file brought on a key, in
-// place of the kept one, on a new computer only, when it continues it
-// (orgfile.Continues: the same key, or a new one the former signed, and not
-// older), then applies the export it designates, which must be the one
-// kept: none is brought with it yet. Its people, or the going of those of
-// the file before, wait for the next start (applyKeptPeople), when no one
-// is chosen yet: restart tells it.
-func useOrganizationFile(ctx context.Context, dir string, raw []byte, t *policyTransfer, newComputer bool, now time.Time) (restart bool, err error) {
+// errNotNew refuses an organization file once someone came, or chose or
+// started at the welcome screen.
+var errNotNew = errors.New("Quelqu’un est déjà venu sur cet ordinateur : son organisation ne change plus ici.")
+
+// errNoExport refuses an organization file whose export is neither kept nor
+// beside it on its key.
+var errNoExport = errors.New("Les réglages qui vont avec ce fichier d’organisation ne sont ni sur cet ordinateur ni à côté de lui sur la clé. Demandez à votre organisation la clé qui les contient.")
+
+// useOrganizationFile puts raw, an organization file brought on a key at
+// at, in place of the kept one, on a new computer only, when it continues
+// it (orgfile.Continues: the same key, or a new one the former signed, and
+// not older), then applies it as at a start: its export
+// (applyKeptOrganization), kept or brought beside it (bringExport), then
+// its people in place of those of the file before or of the unnamed person
+// (applyKeptPeople, openKeptPeople), at once. The people change only at the
+// welcome screen, no one chosen on « Qui êtes-vous ? » nor started, no
+// vault open nor made: checked under their locks, held until the end.
+// Interrupted, the next start ends it, as it ends the application of a
+// kept file.
+func useOrganizationFile(ctx context.Context, dir string, raw []byte, key keyFiles, at *agentv1.UsbFile, t *policyTransfer, newComputer bool, now time.Time) error {
 	if !newComputer {
-		return false, errors.New("Quelqu’un est déjà venu sur cet ordinateur : son organisation ne change plus ici.")
+		return errNotNew
 	}
 	file, err := orgfile.Read(raw, now)
 	if err != nil {
-		return false, errors.New("Ce fichier d’organisation n’est pas valide. Demandez-en un autre à votre organisation.")
+		return errors.New("Ce fichier d’organisation n’est pas valide. Demandez-en un autre à votre organisation.")
 	}
-	restart = t.iso && t.people != nil && len(t.people.OfFile("")) != 0
 	kept, err := readKept(filepath.Join(dir, orgfile.Name))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		return false, err
+		return err
 	default:
 		former, err := orgfile.Read(kept, now)
 		if err != nil {
-			return false, errors.New("Le fichier d’organisation conservé sur cet ordinateur n’est plus valide. Il ne peut pas être remplacé ici.")
+			return errors.New("Le fichier d’organisation conservé sur cet ordinateur n’est plus valide. Il ne peut pas être remplacé ici.")
 		}
 		if !file.Continues(former) {
-			return false, errors.New("Ce fichier ne vient pas de l’organisation de cet ordinateur, ou il est plus ancien que le sien.")
+			return errors.New("Ce fichier ne vient pas de l’organisation de cet ordinateur, ou il est plus ancien que le sien.")
 		}
 	}
-	if len(file.ExportManifest) != 0 && file.Mdm == nil {
-		t.mu.Lock()
-		export, err := t.readKeptExport(ctx, filepath.Join(dir, installmedia.OrganizationExportDir), file.ExportManifest)
-		if err == nil {
-			restart = restart || t.iso && len(export.read.People) != 0
-			t.closeKeptExport(export)
+	if t.iso && t.people != nil {
+		if t.vaults != nil {
+			release, err := t.vaults.holdUnstarted(ctx)
+			if err != nil {
+				return err
+			}
+			defer release()
 		}
-		t.mu.Unlock()
+		release, err := t.people.holdForFile()
 		if err != nil {
-			log.Printf("organization file brought: %v", err)
-			return false, errors.New("Ce fichier d’organisation va avec des réglages qui ne sont pas sur cet ordinateur. Demandez à votre organisation la clé d’installation qui les contient.")
+			return err
+		}
+		defer release()
+		if !t.people.New() {
+			return errNotNew
 		}
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return false, err
+		return err
+	}
+	if len(file.ExportManifest) != 0 && file.Mdm == nil {
+		if err := t.bringExport(ctx, dir, key, at, file.ExportManifest); err != nil {
+			log.Printf("organization file brought: %v", err)
+			if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+				return errors.New("Il manque de la place sur cet ordinateur pour les réglages de ce fichier d’organisation.")
+			}
+			return errNoExport
+		}
 	}
 	if err := writeAtomic(filepath.Join(dir, orgfile.Name), raw); err != nil {
-		return false, err
+		return err
 	}
-	if _, err = applyKeptOrganization(ctx, dir, t, true, now); err != nil {
-		return false, err
+	if _, err := applyKeptOrganization(ctx, dir, t, true, now); err != nil {
+		return err
 	}
-	return restart, nil
+	changed, err := applyKeptPeople(ctx, dir, t, now)
+	if err != nil {
+		return err
+	}
+	if err := openKeptPeople(dir, t); err != nil {
+		return err
+	}
+	if changed {
+		t.people.settleAfterFile()
+		if t.changed != nil {
+			t.changed()
+		}
+	}
+	return nil
+}
+
+// holdUnstarted holds the vault of the person of this start, none open nor
+// made, for an organization file that changes the people
+// (useOrganizationFile): none opens nor is made until release. Its state
+// asked again, a service that does not answer refuses.
+func (v *vaults) holdUnstarted(ctx context.Context) (release func(), err error) {
+	v.mu.Lock()
+	if v.person() != "" {
+		v.known = false
+		v.refresh(ctx)
+		if !v.available || v.open.Load() || v.state.GetExists() || v.state.GetOpen() {
+			v.mu.Unlock()
+			return nil, errNotNew
+		}
+	}
+	return v.mu.Unlock, nil
+}
+
+// stagedExportPrefix begins the folders of an export brought beside an
+// organization file, while it is copied, and of the one it replaces:
+// removed, an interruption left them.
+const stagedExportPrefix = ".export-"
+
+// cleanStagedExports removes those an interruption left in dir; the kept
+// one put aside and not replaced, put back.
+func cleanStagedExports(dir string) {
+	kept, former := filepath.Join(dir, installmedia.OrganizationExportDir), filepath.Join(dir, stagedExportPrefix+"former")
+	if _, err := os.Lstat(kept); errors.Is(err, fs.ErrNotExist) {
+		if err := os.Rename(former, kept); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("organization file: %v", err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), stagedExportPrefix) {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				log.Printf("organization file: %v", err)
+			}
+		}
+	}
+}
+
+// bringExport makes the export folder of manifest, the print of its
+// manifest that the organization file designates, the kept one: kept
+// already, nothing more; otherwise the folder installmedia.
+// OrganizationExportDir beside the file at on key (ARCHITECTURE.md 6.0),
+// its manifest read and checked against the print before anything else,
+// its files copied, each bounded (copyExport), read again as the kept one
+// (readKeptExport), and only then put in its place.
+func (t *policyTransfer) bringExport(ctx context.Context, dir string, key keyFiles, at *agentv1.UsbFile, manifest []byte) error {
+	kept := filepath.Join(dir, installmedia.OrganizationExportDir)
+	check := func(folder string) error {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		export, err := t.readKeptExport(ctx, folder, manifest)
+		if err == nil {
+			t.closeKeptExport(export)
+		}
+		return err
+	}
+	keptErr := check(kept)
+	if keptErr == nil {
+		return nil
+	}
+	if key == nil || at == nil {
+		return keptErr
+	}
+	cleanStagedExports(dir)
+	staged, err := copyExport(ctx, dir, key, at, manifest)
+	if err != nil {
+		return fmt.Errorf("kept: %v; beside the file: %w", keptErr, err)
+	}
+	defer os.RemoveAll(staged)
+	if err := check(staged); err != nil {
+		return err
+	}
+	former := filepath.Join(dir, stagedExportPrefix+"former")
+	if err := os.Rename(kept, former); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(staged, kept); err != nil {
+		return errors.Join(err, os.Rename(former, kept))
+	}
+	if err := syncTransferDirectory(dir); err != nil {
+		return err
+	}
+	return os.RemoveAll(former)
+}
+
+// exportPart is a file of an export folder, by name, as it is checked
+// while it is copied: whole files, read and checked by their print (file,
+// header); streams, of size bytes exactly, opened as the import opens them
+// (stream, the print and the size of what they hold); the sealed part of
+// a person, of size bytes exactly, which her code alone opens.
+type exportPart struct {
+	name, print  string
+	size, stored int64
+	kind         exportPartKind
+}
+
+type exportPartKind int
+
+const (
+	partFile exportPartKind = iota
+	partHeader
+	partStream
+	partSealed
+)
+
+// bound is the most the part takes.
+func (p exportPart) bound() int64 {
+	switch p.kind {
+	case partFile:
+		return policyFileMax
+	case partHeader:
+		return policybundle.MaxFile
+	}
+	return p.size
+}
+
+// exportParts are the files of the export of b but its manifest, as the
+// import reads them: those of its configurations (policy_transfer.go), the
+// disks of its islets and the data of each person (transfer_pending.go),
+// or the sealed part of one exported with an activation code
+// (transfer_activation.go). A name given twice, as a file of a person and
+// the disk of an islet, holds the same.
+func exportParts(b *policybundle.Bundle) ([]exportPart, error) {
+	parts := map[string]exportPart{}
+	add := func(p exportPart) error {
+		if !policy.ValidFilePrint(p.print) || p.kind >= partStream && p.size <= 0 {
+			return errors.New("export: a file not valid")
+		}
+		if q, ok := parts[p.name]; ok && q != p {
+			return errors.New("export: a file named twice")
+		}
+		parts[p.name] = p
+		return nil
+	}
+	stream := func(print string, stored int64) error {
+		return add(exportPart{name: print + ".stream", print: print, size: streamSize(b, stored), stored: stored, kind: partStream})
+	}
+	for _, print := range b.Files {
+		if err := add(exportPart{name: print + policybundle.FileExt, print: print, kind: partFile}); err != nil {
+			return nil, err
+		}
+	}
+	for _, im := range b.Archive.Images {
+		m, err := isletfile.ParseManifest(im.Manifest)
+		if err != nil {
+			return nil, err
+		}
+		if err := stream(m.Disk.SHA256, m.Disk.Size); err != nil {
+			return nil, err
+		}
+	}
+	for _, person := range b.Archive.People {
+		if v := person.Activation; v != nil {
+			if err := add(exportPart{name: v.Header + policybundle.PersonExt, print: v.Header, kind: partHeader}); err != nil {
+				return nil, err
+			}
+			for _, s := range v.Streams {
+				if err := add(exportPart{name: s.Name + policybundle.SealedExt, print: s.Name, size: s.Size, kind: partSealed}); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		for _, f := range person.Files {
+			if err := stream(f.Print, f.StoredSize()); err != nil {
+				return nil, err
+			}
+		}
+	}
+	list := make([]exportPart, 0, len(parts))
+	for _, p := range parts {
+		list = append(list, p)
+	}
+	return list, nil
+}
+
+// copyExport copies the export folder beside the organization file at on
+// key into a new folder of dir, which it gives: its manifest, of the print
+// manifest, then the files it names, each checked (exportPart), refused
+// short, long, altered or missing; the place they take checked first.
+func copyExport(ctx context.Context, dir string, key keyFiles, at *agentv1.UsbFile, manifest []byte) (_ string, err error) {
+	bus, folder := at.BusId, path.Join(path.Dir(at.Path), installmedia.OrganizationExportDir)
+	data, err := readWhole(ctx, key, bus, folder+"/"+policybundle.FileName, policybundle.MaxFile)
+	if err != nil {
+		return "", err
+	}
+	if print := sha256.Sum256(data); !bytes.Equal(print[:], manifest) {
+		return "", errOtherExport
+	}
+	b, err := policybundle.Open(data, "")
+	if err != nil {
+		return "", err
+	}
+	parts, err := exportParts(b)
+	if err != nil {
+		return "", err
+	}
+	needed := int64(len(data))
+	for _, p := range parts {
+		needed += p.bound()
+	}
+	if err := checkTransferSpace(dir, needed); err != nil {
+		return "", err
+	}
+	copied, err := os.MkdirTemp(dir, stagedExportPrefix)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err != nil {
+			os.RemoveAll(copied)
+		}
+	}()
+	if err := writeAtomic(filepath.Join(copied, policybundle.FileName), data); err != nil {
+		return "", err
+	}
+	for _, p := range parts {
+		if err := copyExportPart(ctx, filepath.Join(copied, p.name), key, bus, folder+"/"+p.name, b, p); err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", fmt.Errorf("%s: %w", p.name, err)
+		}
+	}
+	if err := syncTransferDirectory(copied); err != nil {
+		return "", err
+	}
+	return copied, nil
+}
+
+// copyExportPart copies the file name of the key, p, to dest, checked as p
+// says; a stream streamed.
+func copyExportPart(ctx context.Context, dest string, key keyFiles, bus, name string, b *policybundle.Bundle, p exportPart) error {
+	var data []byte
+	if p.kind == partFile || p.kind == partHeader {
+		var err error
+		if data, err = readWhole(ctx, key, bus, name, int(p.bound())); err != nil {
+			return err
+		}
+		if p.kind == partFile {
+			if _, err := b.OpenFile(p.print, data); err != nil {
+				return err
+			}
+		} else if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != p.print {
+			return errors.New("not the one the export names")
+		}
+	}
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	if data != nil {
+		if _, err := out.Write(data); err != nil {
+			return err
+		}
+		return out.Sync()
+	}
+	counted := &countingWriter{w: out}
+	from := contextReader{ctx: ctx, r: &keyReader{usb: key, bus: bus, file: name, remaining: p.size + 1}}
+	if p.kind == partStream {
+		err = b.OpenStream(p.print, p.stored, io.TeeReader(from, counted), io.Discard)
+	} else {
+		_, err = io.Copy(counted, from)
+	}
+	if err != nil {
+		return err
+	}
+	if counted.n != p.size {
+		return fmt.Errorf("%d bytes, not those of the export", counted.n)
+	}
+	return out.Sync()
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // withOrganizationFile serves ACTION_USE_ORGANIZATION_FILE: the file read
-// on the side that holds the USB (keysSide), never by the interface. It
-// serves too the reading of the catalogues kept with it (keptCatalogs),
-// those of the person served, served.
-func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.Response, usbNow func() *usbvm.Manager, computer func() storageFiles, dir string, policies *policystore.Store, transfer *policyTransfer, newComputer func() bool, served servedCatalogs) func(context.Context, *agentv1.Request) *agentv1.Response {
+// on the side that holds the USB (keysSide), never by the interface, then
+// its export beside it. It serves too the reading of the catalogues kept
+// with it (keptCatalogs), those of the person served, served. transfer is
+// the import of the computer, nil until it is ready.
+func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.Response, usbNow func() *usbvm.Manager, computer func() storageFiles, dir string, policies *policystore.Store, transfer func() *policyTransfer, newComputer func() bool, served servedCatalogs) func(context.Context, *agentv1.Request) *agentv1.Response {
 	var mu sync.Mutex
 	kept := &keptCatalogs{dir: filepath.Join(dir, installmedia.OrganizationCatalogsDir), given: served.given}
 	if policies != nil {
@@ -487,18 +824,21 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 			return call(ctx, r)
 		}
 		mu.Lock()
-		raw, err := read(keysSide(usbNow(), computer), r.UsbFile, agentv1.FileKind_FILE_KIND_ORGANIZATION_BOOTSTRAP)
-		restart := false
+		side := keysSide(usbNow(), computer)
+		raw, err := read(side, r.UsbFile, agentv1.FileKind_FILE_KIND_ORGANIZATION_BOOTSTRAP)
 		if err == nil {
-			restart, err = useOrganizationFile(ctx, dir, raw, transfer, newComputer(), time.Now())
+			t := transfer()
+			if t == nil {
+				err = errors.New("Cet ordinateur n’est pas encore prêt. Réessayez dans un instant.")
+			} else {
+				err = useOrganizationFile(ctx, dir, raw, usbKeys{side}, r.UsbFile, t, newComputer(), time.Now())
+			}
 		}
 		mu.Unlock()
 		response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 		if err != nil {
 			log.Printf("organization file: %v", err)
 			response.Error = err.Error()
-		} else if restart {
-			response.Warning = "Redémarrez l’ordinateur pour retrouver les personnes de ce fichier d’organisation."
 		}
 		return response
 	}

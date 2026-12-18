@@ -16,14 +16,18 @@ import (
 // once the person is known, without starting again (ARCHITECTURE.md 6.2):
 // at the start when there is one person or a ticket, else when the start
 // window chooses her. Once only: another person needs a new start, as
-// persons.Choose already holds. Every request of both sockets is served
-// under mu read, the binding under mu write: no request sees half an
-// account.
+// persons.Choose already holds; but an organization file taken at the
+// welcome screen of a new computer, before anything of anyone is served,
+// whose people replace the person of the account (afterOrganizationFile).
+// Every request of both sockets is served under mu read, the binding under
+// mu write: no request sees half an account.
 type accountBinding struct {
 	mu      sync.RWMutex
 	account boundAccount
-	// bind gives a to everything that serves the account.
-	bind func(servedAccount) error
+	// bind gives a to everything that serves the account; unbind takes
+	// back what bind started for a that another binding does not replace.
+	bind   func(servedAccount) error
+	unbind func(servedAccount)
 	// lookup is the account of a person, an error when she has none ready.
 	lookup func(person string) (servedAccount, error)
 }
@@ -82,6 +86,57 @@ func (b *accountBinding) choose(call func(context.Context, *agentv1.Request) *ag
 			}
 		}
 		return call(ctx, r)
+	}
+}
+
+// afterOrganizationFile follows an organization file taken at the welcome
+// screen of a new computer, which may change its people
+// (useOrganizationFile): the account served is that of the person of this
+// start, as at a start. That of a person gone is let go, nothing of hers
+// served yet, no vault nor session (useOrganizationFile held them); the
+// people gone are cleaned (clean); the account of the only person left is
+// bound, she chosen (chosen) as on « Qui êtes-vous ? ». Outside serve, as
+// choose.
+func (b *accountBinding) afterOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.Response, current func() string, clean func(context.Context) error, chosen func(id string)) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		response := call(ctx, r)
+		if r.Action != agentv1.Action_ACTION_USE_ORGANIZATION_FILE || response.GetError() != "" {
+			return response
+		}
+		id := current()
+		b.mu.Lock()
+		if bound, ok := b.account.get(); ok {
+			want, err := servedAccount{}, errPersonUnknown
+			if id != "" {
+				want, err = b.lookup(id)
+			}
+			if err != nil || want != bound {
+				if b.unbind != nil {
+					b.unbind(bound)
+				}
+				b.account.v.Store(nil)
+				log.Printf("osixia-atoll-agent no longer serves the account %d: its person is gone with the organization file", bound.uid)
+			}
+		}
+		b.mu.Unlock()
+		if clean != nil {
+			if err := clean(ctx); err != nil {
+				log.Printf("people gone with the organization file: %v", err)
+			}
+		}
+		if _, bound := b.account.get(); id == "" || bound {
+			return response
+		}
+		a, err := b.lookup(id)
+		if err == nil {
+			err = b.bindTo(a)
+		}
+		if err != nil {
+			log.Printf("account of the person of the organization file: %v", err)
+		} else if chosen != nil {
+			chosen(id)
+		}
+		return response
 	}
 }
 
