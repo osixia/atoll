@@ -40,7 +40,7 @@ func TestAdmissions(t *testing.T) {
 	if err := a.Admit("mauvais"); !errors.Is(err, errAdmissionWrong) {
 		t.Fatalf("wrong administrator code: %v", err)
 	}
-	code, err := a.NewCode()
+	code, err := a.NewCodeFor("p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestAdmissions(t *testing.T) {
 	if a.Required() || a.State().CodePending {
 		t.Fatalf("after: %v", a.State())
 	}
-	if _, err := a.NewCode(); err == nil {
+	if _, err := a.NewCodeFor("p1"); err == nil {
 		t.Fatal("code drawn for a person admitted")
 	}
 	again, err := openAdmissions(path, func() string { return "p1" }, func() bool { return *protected }, nil)
@@ -99,7 +99,7 @@ func TestAdmissionsWait(t *testing.T) {
 	a, _, _ := testAdmissions(t)
 	now := time.Unix(1_800_000_000, 0)
 	a.now = func() time.Time { return now }
-	if _, err := a.NewCode(); err != nil {
+	if _, err := a.NewCodeFor("p1"); err != nil {
 		t.Fatal(err)
 	}
 	wrong := strings.Repeat("6", recoveryLength)
@@ -138,7 +138,10 @@ func TestWithAdmissions(t *testing.T) {
 		t.Fatalf("islet added before admission: %v", r)
 	}
 	open = true
-	r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_NEW_ACTIVATION_CODE})
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_NEW_ACTIVATION_CODE}); r.Error != errPersonUnknown.Error() || r.ActivationCode != "" {
+		t.Fatalf("code drawn for no one: %v", r)
+	}
+	r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_NEW_ACTIVATION_CODE, PersonId: "p1"})
 	if len(r.ActivationCode) != recoveryLength || !r.Admission.CodePending {
 		t.Fatalf("new code: %v", r)
 	}
@@ -150,5 +153,34 @@ func TestWithAdmissions(t *testing.T) {
 		if request.AdmissionCode != "" {
 			t.Fatalf("code passed on: %v", request)
 		}
+	}
+}
+
+// The activation codes set for a person: an identifier and a print checked,
+// the person no longer let in until it is typed, a fresh code never for a
+// person let in.
+func TestSetActivation(t *testing.T) {
+	a, _, _ := testAdmissions(t)
+	if _, err := a.NewCodeFor("P/1"); !errors.Is(err, errPersonUnknown) {
+		t.Fatalf("code for an invalid person: %v", err)
+	}
+	if err := a.SetActivationPrint("p1", []byte("short")); !errors.Is(err, errPersonUnknown) {
+		t.Fatalf("invalid print: %v", err)
+	}
+	if err := a.SetActivation("p1", "not a code"); !errors.Is(err, errAdmissionWrong) {
+		t.Fatalf("invalid code: %v", err)
+	}
+	if err := a.Grant("p1"); err != nil || a.Required() {
+		t.Fatalf("grant: %v", err)
+	}
+	if _, err := a.NewCodeFor("p1"); err == nil || a.Required() {
+		t.Fatalf("fresh code for a person let in: %v", err)
+	}
+	code := strings.Repeat("5", recoveryLength)
+	if err := a.SetActivation("p1", strings.ToLower(code[:4])+"-"+code[4:]); err != nil || !a.Required() || !a.State().CodePending {
+		t.Fatalf("activation set: %v, %v", err, a.State())
+	}
+	if err := a.Admit(code); err != nil || a.Required() {
+		t.Fatalf("admit with the code set: %v", err)
 	}
 }

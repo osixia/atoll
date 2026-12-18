@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Copy, QrCode } from 'lucide-react';
 import { toast } from 'sonner';
-import { api } from '@/bridge';
+import { api, type TransferActivation } from '@/bridge';
 import { Button } from '@/components/ui/button';
 
 // A code the computer has just given, shown once (an export code, an
@@ -29,4 +29,13 @@ export function CodeShown({code, label}: {code: string; label: string}) {
       {!qr && <Button type="button" variant="ghost" onClick={draw}><QrCode/>Afficher en QR code</Button>}
     </div>
   </div>;
+}
+
+// The activation codes of people, each under her name, shown once (after
+// an export, after an import).
+export function PersonCodes({activations}: {activations: TransferActivation[]}) {
+  return <>{activations.map(activation => <div key={activation.person} className="grid gap-2">
+    <p className="text-sm font-medium">{activation.name}</p>
+    <CodeShown code={activation.code} label={`Code d’activation de ${activation.name}`}/>
+  </div>)}</>;
 }

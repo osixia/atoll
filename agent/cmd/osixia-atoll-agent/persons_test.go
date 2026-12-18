@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,7 +12,6 @@ import (
 	"testing"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
-	"github.com/osixia/atoll/contracts/policy"
 	"time"
 )
 
@@ -216,15 +216,8 @@ func TestChooseAndTicket(t *testing.T) {
 	}
 }
 
-type fakePolicies map[string]policy.Policy
-
-func (f fakePolicies) Get(person string) (policy.Policy, error) { return f[person], nil }
-func (f fakePolicies) Set(person string, p policy.Policy) (bool, error) {
-	f[person] = p
-	return true, nil
-}
-
-// Adding a person is reserved, on our ISO only; their policy is a copy.
+// Adding a person is reserved, on our ISO only; she starts with no policy,
+// never a copy of another's: that is a duplication.
 func TestWithPersons(t *testing.T) {
 	p, err := openPersons(filepath.Join(t.TempDir(), "persons.json"))
 	if err != nil {
@@ -232,10 +225,9 @@ func TestWithPersons(t *testing.T) {
 	}
 	first := p.Current()
 	allowed := false
-	policies := fakePolicies{first: {KeyboardLayout: &policy.Setting[string]{Value: "fr", Imposed: true}}}
 	call := withPersons(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, p,
-		personsActions{iso: false, allowed: func() bool { return allowed }, policies: policies})
-	add := &agentv1.Request{Action: agentv1.Action_ACTION_ADD_PERSON, PersonName: "Marie", PersonId: first}
+		personsActions{iso: false, allowed: func() bool { return allowed }})
+	add := &agentv1.Request{Action: agentv1.Action_ACTION_ADD_PERSON, PersonName: "Marie"}
 	if r := call(context.Background(), add); r.Error != errReserved.Error() {
 		t.Fatalf("added outside the administrator mode: %v", r)
 	}
@@ -248,10 +240,14 @@ func TestWithPersons(t *testing.T) {
 		t.Fatalf("renamed in an added session: %v", r)
 	}
 	call = withPersons(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, p,
-		personsActions{iso: true, allowed: func() bool { return allowed }, policies: policies})
+		personsActions{iso: true, allowed: func() bool { return allowed }})
+	copied := &agentv1.Request{Action: agentv1.Action_ACTION_ADD_PERSON, PersonName: "Marie", PersonId: first}
+	if r := call(context.Background(), copied); r.Error != errPersonUnknown.Error() || r.PersonAdded != "" || len(p.List()) != 1 {
+		t.Fatalf("added with the rules of another: %v", r)
+	}
 	r := call(context.Background(), add)
-	if r.Error != "" || r.PersonAdded == "" || policies[r.PersonAdded].KeyboardLayout.Value != "fr" {
-		t.Fatalf("added: %v, %v", r, policies)
+	if r.Error != "" || r.PersonAdded == "" || !p.Known(r.PersonAdded) {
+		t.Fatalf("added: %v", r)
 	}
 }
 
@@ -527,5 +523,50 @@ func TestAccountPersonAtFirstRequest(t *testing.T) {
 		t.Fatal("an account lost her person")
 	} else if id, made, err := full.AccountPerson(); err != nil || made || id != camille {
 		t.Fatalf("an account not served: %v", err)
+	}
+}
+
+// Every person is added by insert: never an identifier of a person here,
+// removed, invalid or twice in the same addition, never past maxPersons;
+// nothing kept of an addition refused.
+func TestPersonsInsert(t *testing.T) {
+	p, err := openPersons(filepath.Join(t.TempDir(), "persons.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := p.Current()
+	gone, err := p.Add("Lucie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.markRemoved(gone); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(ids ...string) error {
+		var entries []*personEntry
+		for _, id := range ids {
+			entries = append(entries, &personEntry{ID: id})
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.insert(entries...)
+	}
+	for _, ids := range [][]string{{gone}, {first}, {"Not/valid"}, {"abc", "abc"}, {"abd", gone}} {
+		if err := insert(ids...); !errors.Is(err, errPersonUnknown) {
+			t.Fatalf("%v inserted: %v", ids, err)
+		}
+	}
+	if len(p.List()) != 1 || p.Known("abd") {
+		t.Fatalf("kept after a refusal: %v", p.List())
+	}
+	many := make([]string, maxPersons)
+	for i := range many {
+		many[i] = fmt.Sprintf("p%d", i)
+	}
+	if err := insert(many...); !errors.Is(err, errPersonsFull) {
+		t.Fatalf("past the limit: %v", err)
+	}
+	if err := insert("abc", "abd"); err != nil || !p.Known("abc") || !p.Known("abd") {
+		t.Fatalf("inserted: %v", err)
 	}
 }

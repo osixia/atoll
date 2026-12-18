@@ -139,6 +139,15 @@ func TestMDMImport(t *testing.T) {
 	if _, err := s.ImportComputer(next); err != nil || !reflect.DeepEqual(s.Computer(), next) {
 		t.Fatalf("import written: %v %+v", err, s.Computer())
 	}
+	// The policy of a person from a folder: what the MDM locks stays, never
+	// refused, the rest kept as the administrator's.
+	allowed := &policy.Setting[policy.Permission]{Value: true}
+	if _, err := s.ImportPerson("p1", policy.Policy{USB: allowed, Camera: allowed, KeyboardLayout: &policy.Setting[string]{Value: "fr"}}); err != nil {
+		t.Fatalf("person imported: %v", err)
+	}
+	if p := s.Effective("p1"); !reflect.DeepEqual(p.USB, off(true)) || !reflect.DeepEqual(p.Camera, off(true)) || p.KeyboardLayout.Value != "fr" {
+		t.Fatalf("person imported over the locks %+v %+v %+v", p.USB, p.Camera, p.KeyboardLayout)
+	}
 	free, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -1665,7 +1665,7 @@ func main() {
 	}
 	call = withPersons(call, people, personsActions{
 		iso: mode == holders.ISO, allowed: administrator.Allowed, admitted: admitted,
-		policies: policies, remove: deletions.Remove,
+		remove: deletions.Remove,
 		chosen: personChosen, byCode: byAdminCode(administrator),
 	})
 	// The watch, outermost: every response carries its revision, and the

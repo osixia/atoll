@@ -1447,10 +1447,9 @@ func (c *Client) Persons() []Person {
 	return list
 }
 
-// AddPerson adds a person named name, with the policy of from when given;
-// their identifier.
-func (c *Client) AddPerson(ctx context.Context, name, from string) (string, error) {
-	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_PERSON, PersonName: name, PersonId: from})
+// AddPerson adds a person named name, with no policy; their identifier.
+func (c *Client) AddPerson(ctx context.Context, name string) (string, error) {
+	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_PERSON, PersonName: name})
 	if err != nil {
 		return "", err
 	}

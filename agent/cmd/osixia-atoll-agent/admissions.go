@@ -237,35 +237,60 @@ func (a *admissions) Admit(code string) error {
 	return nil
 }
 
-// NewCode draws an activation code for the person open, in place
-// of the one before; only its print is kept. Reserved: the caller checks the
-// administrator mode.
-func (a *admissions) NewCode() (string, error) { return a.NewCodeFor(a.person()) }
-
 // NewCodeFor draws an activation code for person, « Plus tard » when an
-// administrator adds them: given to them, typed at their first start.
+// administrator adds them: given to them, typed at their first start; never
+// for a person already let in, who has her unlocking code.
 func (a *admissions) NewCodeFor(person string) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if person == "" {
-		return "", errPersonUnknown
-	}
-	e := a.entryOf(person)
-	if e.Admitted {
-		return "", errors.New("Cette personne a déjà commencé sur cet ordinateur.")
-	}
 	code, err := a.newCode()
 	if err != nil {
 		return "", err
 	}
 	print := sha256.Sum256([]byte(code))
-	previous := e.Code
-	e.Code = print[:]
-	if err := a.save(); err != nil {
-		e.Code = previous
+	if err := a.setActivation(person, print[:], true); err != nil {
 		return "", err
 	}
 	return code, nil
+}
+
+// SetActivation waits for code, an activation code given before, for
+// person (transfer_repair.go).
+func (a *admissions) SetActivation(person, code string) error {
+	normalized, ok := normalRecoveryCode(code)
+	if !ok {
+		return errAdmissionWrong
+	}
+	print := sha256.Sum256([]byte(normalized))
+	return a.setActivation(person, print[:], false)
+}
+
+// SetActivationPrint waits for the activation code of person whose print
+// is given: that of an export for an organisation file
+// (transfer_activation.go), its code never known here.
+func (a *admissions) SetActivationPrint(person string, print []byte) error {
+	return a.setActivation(person, print, false)
+}
+
+// setActivation waits for the activation code of person whose print is
+// given, in place of the one before: she is no longer let in until it is
+// typed (Admit). fresh refuses a person already let in.
+func (a *admissions) setActivation(person string, print []byte, fresh bool) error {
+	if !validPersonID(person) || len(print) != sha256.Size {
+		return errPersonUnknown
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if e := a.f.People[person]; fresh && e != nil && e.Admitted {
+		return errors.New("Cette personne a déjà commencé sur cet ordinateur.")
+	}
+	e := a.entryOf(person)
+	old := *e
+	e.Code, e.Admitted = slices.Clone(print), false
+	if err := a.save(); err != nil {
+		*e = old
+		return err
+	}
+	a.publish()
+	return nil
 }
 
 // Grant lets person in without code: « Commencer maintenant », the
@@ -314,10 +339,8 @@ func withAdmissions(call func(context.Context, *agentv1.Request) *agentv1.Respon
 				if err == nil {
 					err = a.SetActivation(r.PersonId, code)
 				}
-			case r.PersonId != "":
-				code, err = a.NewCodeFor(r.PersonId)
 			default:
-				code, err = a.NewCode()
+				code, err = a.NewCodeFor(r.PersonId)
 			}
 			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 			response.ActivationCode = code
@@ -331,49 +354,6 @@ func withAdmissions(call func(context.Context, *agentv1.Request) *agentv1.Respon
 		response.Admission = a.State()
 		return response
 	}
-}
-
-func (a *admissions) SetActivation(person, code string) error {
-	if !validPersonID(person) {
-		return errPersonUnknown
-	}
-	normalized, ok := normalRecoveryCode(code)
-	if !ok {
-		return errAdmissionWrong
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	e := a.entryOf(person)
-	old := *e
-	sum := sha256.Sum256([]byte(normalized))
-	e.Code = sum[:]
-	e.Admitted = false
-	if err := a.save(); err != nil {
-		*e = old
-		return err
-	}
-	a.publish()
-	return nil
-}
-
-// SetActivationPrint waits for the activation code of person whose print
-// is given: that of an export for an organisation file
-// (transfer_activation.go), its code never known here.
-func (a *admissions) SetActivationPrint(person string, print []byte) error {
-	if !validPersonID(person) || len(print) != sha256.Size {
-		return errPersonUnknown
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	e := a.entryOf(person)
-	old := *e
-	e.Code, e.Admitted = slices.Clone(print), false
-	if err := a.save(); err != nil {
-		*e = old
-		return err
-	}
-	a.publish()
-	return nil
 }
 
 func (a *admissions) Forget(id string) error {

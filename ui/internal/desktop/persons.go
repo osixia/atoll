@@ -54,13 +54,14 @@ func (a *App) usbFallback() *bool {
 	return &on
 }
 
-// AddPerson adds a person named name, whose policy starts as that of from
-// (empty for none), in the administrator mode; their identifier.
-func (p *API) AddPerson(name, from string) (string, error) {
+// AddPerson adds a person named name, with no policy, in the administrator
+// mode: the rules of another are copied by duplicating her; their
+// identifier.
+func (p *API) AddPerson(name string) (string, error) {
 	var id string
 	err := p.adminCall(func(ctx context.Context) error {
 		var err error
-		id, err = p.app.Agent.AddPerson(ctx, strings.TrimSpace(name), from)
+		id, err = p.app.Agent.AddPerson(ctx, strings.TrimSpace(name))
 		return err
 	})
 	return id, err
@@ -77,28 +78,17 @@ func (p *API) StartPerson(id string) error {
 	return p.adminCall(func(ctx context.Context) error { return p.app.Agent.StartPerson(ctx, id) })
 }
 
-// ActivationCode is a code for id to start with, « Plus tard », and the same
-// as a QR code of the code alone, which a telephone copies as is, drawn on
-// demand by the page.
-type ActivationCode struct {
-	Code string      `json:"code"`
-	QR   qrcode.Code `json:"qr"`
-}
-
-// NewActivationCode draws an activation code for id, which replaces the one
-// before; shown once.
-func (p *API) NewActivationCode(id, administratorCode string) (ActivationCode, error) {
+// NewActivationCode draws an activation code for id, « Plus tard », which
+// replaces the one before; shown once, its QR code drawn on demand
+// (CodeQR).
+func (p *API) NewActivationCode(id, administratorCode string) (string, error) {
 	var code string
 	err := p.adminCall(func(ctx context.Context) error {
 		var err error
 		code, err = p.app.Agent.ActivationCode(ctx, id, administratorCode)
 		return err
 	})
-	if err != nil {
-		return ActivationCode{}, err
-	}
-	qr, _ := qrcode.Draw(codeGroups(code))
-	return ActivationCode{Code: code, QR: qr}, nil
+	return code, err
 }
 
 // codeGroups writes a code by groups of four, as it is shown and copied.

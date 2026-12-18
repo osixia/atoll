@@ -236,7 +236,7 @@ func (t *policyTransfer) repairPendingImport(id, administratorCode, activation s
 		}
 	}
 	person.Policy.Vault = &policy.Setting[bool]{Value: true, Imposed: true}
-	if _, err := t.store.Set(id, person.Policy); err != nil {
+	if _, err := t.store.ImportPerson(id, person.Policy); err != nil {
 		return nil, err
 	}
 	if err := t.admitted.SetActivation(id, code); err != nil {

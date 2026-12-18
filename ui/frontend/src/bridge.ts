@@ -367,9 +367,6 @@ export interface RequiredIslet {
 // already, the one of this start.
 export interface Person { importPending?:boolean; id: string; name: string; admitted: boolean; open: boolean; accountName?: string; accountGone?: boolean }
 
-// An activation code for a person to start with, and the same as a QR code.
-export interface ActivationCode { code: string; qr: {size: number; path: string} }
-
 export interface State {
   barIndicators?: BarIndicators;
   batteryPercentage: boolean;
@@ -767,12 +764,12 @@ interface API {
   RetryHolder(fn: HeldFunction): Promise<void>;
   AdminLock(): Promise<void>;
   SetAdminCode(current: string, code: string): Promise<void>;
-  AddPerson(name: string, from: string): Promise<string>;
+  AddPerson(name: string): Promise<string>;
   RemovePerson(id: string): Promise<void>;
   StartPerson(id: string): Promise<void>;
   RenamePerson(id: string, name: string): Promise<void>;
   AccountName(): Promise<string>;
-  NewActivationCode(id: string, administratorCode: string): Promise<ActivationCode>;
+  NewActivationCode(id: string, administratorCode: string): Promise<string>;
   USBFiles(kind: USBFileKind): Promise<USBFiles>;
   IsletSources(): Promise<IsletSources>;
   IsletFiles(): Promise<IsletFiles>;

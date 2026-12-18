@@ -24,7 +24,6 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/accounts"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
-	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -303,32 +302,27 @@ func (p *persons) Add(name string) (string, error) {
 	if !ok {
 		return "", errPersonName
 	}
+	return p.add(&personEntry{Name: name})
+}
+
+// add adds e, a new person, under an identifier drawn now (freshID); it.
+func (p *persons) add(e *personEntry) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	id, err := p.freshID()
 	if err != nil {
 		return "", err
 	}
-	entry := &personEntry{ID: id, Name: name}
-	next := p.f.NextUID
-	if err := p.giveAccount(entry); err != nil {
+	e.ID = id
+	if err := p.insert(e); err != nil {
 		return "", err
 	}
-	p.f.People = append(p.f.People, entry)
-	if err := p.save(); err != nil {
-		p.f.People, p.f.NextUID = p.f.People[:len(p.f.People)-1], next
-		return "", err
-	}
-	p.publishAccount(entry)
 	return id, nil
 }
 
 // freshID draws the identifier of a new person, with p.mu held: none of a
 // person here nor removed.
 func (p *persons) freshID() (string, error) {
-	if len(p.f.People) >= maxPersons {
-		return "", errPersonsFull
-	}
 	for range 8 {
 		next, err := newPersonID()
 		if err != nil {
@@ -339,6 +333,39 @@ func (p *persons) freshID() (string, error) {
 		}
 	}
 	return "", errPersonsFull
+}
+
+// insert adds the new people entries, with p.mu held, the only way a
+// person is added: each identifier valid, of no one here nor removed, nor
+// twice; each takes her account, on our ISO; all are kept together, then
+// their accounts published. On a failure, none is kept.
+func (p *persons) insert(entries ...*personEntry) error {
+	if len(p.f.People)+len(entries) > maxPersons {
+		return errPersonsFull
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if !validPersonID(e.ID) || p.find(e.ID) != nil || p.wasRemoved(e.ID) || seen[e.ID] {
+			return errPersonUnknown
+		}
+		seen[e.ID] = true
+	}
+	previous, next := len(p.f.People), p.f.NextUID
+	for _, e := range entries {
+		if err := p.giveAccount(e); err != nil {
+			p.f.NextUID = next
+			return err
+		}
+	}
+	p.f.People = append(p.f.People, entries...)
+	if err := p.save(); err != nil {
+		p.f.People, p.f.NextUID = p.f.People[:previous], next
+		return err
+	}
+	for _, e := range entries {
+		p.publishAccount(e)
+	}
+	return nil
 }
 
 // ServeAccount makes the account uid of the Linux the one served, in an
@@ -409,9 +436,7 @@ func (p *persons) AccountPerson() (id string, made bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	p.f.People = append(p.f.People, &personEntry{ID: id, LinuxAccount: p.linuxAccount})
-	if err := p.save(); err != nil {
-		p.f.People = p.f.People[:len(p.f.People)-1]
+	if err := p.insert(&personEntry{ID: id, LinuxAccount: p.linuxAccount}); err != nil {
 		return "", false, err
 	}
 	log.Printf("persons: a person made for the account %d", p.linuxAccount)
@@ -458,28 +483,14 @@ func withAccountPerson(call func(context.Context, *agentv1.Request) *agentv1.Res
 // import and preparing a new activation for the original local identity.
 func (p *persons) restoreImportedPerson(id, name string) error {
 	name, ok := cleanName(name)
-	if !ok || !validPersonID(id) {
+	if !ok {
 		return errPersonUnknown
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.find(id) != nil || p.wasRemoved(id) {
-		return errPersonUnknown
-	}
-	if len(p.f.People) >= maxPersons {
-		return errPersonsFull
-	}
-	entry := &personEntry{ID: id, Name: name}
-	next := p.f.NextUID
-	if err := p.giveAccount(entry); err != nil {
+	if err := p.insert(&personEntry{ID: id, Name: name}); err != nil {
 		return err
 	}
-	p.f.People = append(p.f.People, entry)
-	if err := p.save(); err != nil {
-		p.f.People, p.f.NextUID = p.f.People[:len(p.f.People)-1], next
-		return err
-	}
-	p.publishAccount(entry)
 	return syncTransferDirectory(filepath.Dir(p.path))
 }
 
@@ -608,26 +619,7 @@ func (p *persons) Default() string {
 
 // AddDefault adds the unnamed person a computer starts with, once the
 // people of an organization file are to go and none other stays.
-func (p *persons) AddDefault() (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	id, err := p.freshID()
-	if err != nil {
-		return "", err
-	}
-	entry := &personEntry{ID: id}
-	next := p.f.NextUID
-	if err := p.giveAccount(entry); err != nil {
-		return "", err
-	}
-	p.f.People = append(p.f.People, entry)
-	if err := p.save(); err != nil {
-		p.f.People, p.f.NextUID = p.f.People[:len(p.f.People)-1], next
-		return "", err
-	}
-	p.publishAccount(entry)
-	return id, nil
-}
+func (p *persons) AddDefault() (string, error) { return p.add(&personEntry{}) }
 
 // RemoveForFile removes id, a person no one started, for the people of
 // another organization file, at the start of osixia-atoll-agent before
@@ -868,18 +860,14 @@ func withPerson(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 
 // personsActions are what « Qui êtes-vous ? » and adding a person need:
 // whether Atoll is our ISO (an added session has one person by account),
-// whether the administrator mode is open, the admissions and the policies,
-// and what follows a person chosen.
+// whether the administrator mode is open, the admissions, and what follows
+// a person chosen.
 type personsActions struct {
 	iso      bool
 	allowed  func() bool
 	admitted *admissions
-	policies interface {
-		Get(person string) (policy.Policy, error)
-		Set(person string, p policy.Policy) (bool, error)
-	}
-	remove func(context.Context, string) error
-	chosen func(id string)
+	remove   func(context.Context, string) error
+	chosen   func(id string)
 	// byCode: the administrator mode is open by the administrator code
 	// (byAdminCode), which removing the person of another account of the
 	// Linux needs, in an added session.
@@ -919,18 +907,12 @@ func withPersons(call func(context.Context, *agentv1.Request) *agentv1.Response,
 				err = errReserved
 			case !act.iso:
 				err = errOnePerson
-			case r.PersonId != "" && !p.Known(r.PersonId):
+			// A person added starts with no policy: the rules of another
+			// are copied by duplicating her (person_duplicate.go).
+			case r.PersonId != "":
 				err = errPersonUnknown
 			default:
 				added, err = p.Add(r.PersonName)
-				// Their policy starts as that of the person named, a copy:
-				// nothing personal is in a policy (ARCHITECTURE.md 8).
-				if err == nil && r.PersonId != "" {
-					var from policy.Policy
-					if from, err = act.policies.Get(r.PersonId); err == nil {
-						_, err = act.policies.Set(added, from)
-					}
-				}
 			}
 		case agentv1.Action_ACTION_RENAME_PERSON:
 			// In an added session, the person is named by her account

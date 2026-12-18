@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { api, type State, type USBFile, type TransferSelection, type TransferActivation } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { TransferLock } from '@/components/admin-rules';
-import { CodeShown } from '@/components/code-shown';
+import { PersonCodes } from '@/components/code-shown';
 import { ExportDialog } from '@/components/export-dialog';
 export { ExportForm } from '@/components/export-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -154,7 +154,7 @@ export function ActivationCodes({activations, message, done, local=false}: {acti
   return <>
     <DialogHeader><DialogTitle>Personnes préparées</DialogTitle><DialogDescription>{local ? 'Remettez ce code d’activation à la nouvelle personne. Elle choisira son propre code de déverrouillage à son premier démarrage.' : drawn.length > 0 ? 'Remettez à chaque personne son code d’activation, séparément de la clé. Elle choisira ensuite son nouveau code de déverrouillage.' : 'Chaque personne commencera par le code d’activation donné avec l’export, puis choisira son nouveau code de déverrouillage.'}</DialogDescription></DialogHeader>
     {message && <p className="text-sm text-muted-foreground">{message}</p>}
-    {drawn.length > 0 && <div className="grid gap-5">{drawn.map(activation => <div key={activation.person} className="grid gap-2"><p className="text-sm font-medium">{activation.name}</p><CodeShown code={activation.code} label={`Code d’activation de ${activation.name}`}/></div>)}</div>}
+    {drawn.length > 0 && <div className="grid gap-5"><PersonCodes activations={drawn}/></div>}
     {drawn.length > 0 && given.length > 0 && <p className="text-sm">{given.map(a => a.name).join(', ')} : {given.length > 1 ? 'leurs codes d’activation sont ceux donnés avec l’export.' : 'son code d’activation est celui donné avec l’export.'}</p>}
     {drawn.length > 0 ? <><p className="text-sm text-muted-foreground">Ces codes ne seront plus affichés après la fermeture.</p><DialogFooter><Button onClick={done}>J’ai conservé les codes</Button></DialogFooter></>
       : <DialogFooter><Button onClick={done}>Fermer</Button></DialogFooter>}

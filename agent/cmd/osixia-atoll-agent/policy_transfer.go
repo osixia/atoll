@@ -564,7 +564,7 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 					if t.pending != nil {
 						_ = t.pending.Discard(item.Person)
 					}
-					_, _ = t.store.Set(item.Person, policy.Policy{})
+					_ = t.store.Remove(item.Person)
 					if t.admitted != nil {
 						_ = t.admitted.Forget(item.Person)
 					}

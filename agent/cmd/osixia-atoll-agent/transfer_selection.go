@@ -353,7 +353,7 @@ func startAccessibilityProposed(c *policy.Computer, now *agentv1.StartAccessibil
 // durable. A failure before publication leaves at most inaccessible policies,
 // never a partly prepared person or an overwritten existing account.
 func (p *persons) Import(from []policybundle.Person, store interface {
-	Set(string, policy.Policy) (bool, error)
+	ImportPerson(string, policy.Policy) (bool, error)
 }, operation string, beforePublish func([]string) error, prepare ...func(string, policybundle.Person) error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -375,11 +375,11 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 		if importID != "" && slices.ContainsFunc(p.f.People, func(e *personEntry) bool { return e.ImportID == importID }) {
 			continue
 		}
-		id, err := newPersonID()
+		id, err := p.freshID()
 		if err != nil {
 			return err
 		}
-		if _, err := store.Set(id, person.Policy); err != nil {
+		if _, err := store.ImportPerson(id, person.Policy); err != nil {
 			return fmt.Errorf("Les règles de %s n’ont pas pu être préparées : %w", person.Name, err)
 		}
 		if len(prepare) > 0 {
@@ -396,22 +396,7 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 	if err := beforePublish(ids); err != nil {
 		return err
 	}
-	previous, next := len(p.f.People), p.f.NextUID
-	for _, e := range entries {
-		if err := p.giveAccount(e); err != nil {
-			p.f.NextUID = next
-			return err
-		}
-	}
-	p.f.People = append(p.f.People, entries...)
-	if err := p.save(); err != nil {
-		p.f.People, p.f.NextUID = p.f.People[:previous], next
-		return err
-	}
-	for _, e := range entries {
-		p.publishAccount(e)
-	}
-	return nil
+	return p.insert(entries...)
 }
 
 func (t *policyTransfer) options() *agentv1.TransferSelection {

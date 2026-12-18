@@ -1,8 +1,9 @@
 import { useId, useState, type FormEvent } from 'react';
 import { Copy, User, UserPlus } from 'lucide-react';
-import { api, type ActivationCode, type Person, type State } from '@/bridge';
+import { api, type Person, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { useAccountName } from '@/lib/account-name';
+import { CodeShown } from '@/components/code-shown';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { PasswordInput } from '@/components/password-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { DuplicatePersonDialog } from '@/components/person-duplicate';
 
@@ -24,9 +24,9 @@ export function personName(p: Person): string {
 
 // The people of the computer (ARCHITECTURE.md 2.1, 6.0.1), on our ISO: each
 // with their space and their policy, chosen on « Qui êtes-vous ? » at the
-// start. Adding one is reserved to the administrator: their name, the rules
-// they start with (those of a person here, copied), then whether they
-// start now, the computer restarting for them, or later, with a code.
+// start. Adding one is reserved to the administrator: their name, without
+// rules (« Dupliquer » copies those of a person), then whether they start
+// now, the computer restarting for them, or later, with a code.
 export function PersonsSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const reserved = useReserved(state);
   const account = useAccountName(state);
@@ -36,7 +36,7 @@ export function PersonsSection({state, busy, run}: {state: State; busy: boolean;
  const [administratorCode,setAdministratorCode]=useState('');
  const [duplicate, setDuplicate] = useState<Person | null>(null);
  const [adding, setAdding] = useState(false);
-  const [code, setCode] = useState<{person: Person; code: ActivationCode} | null>(null);
+  const [code, setCode] = useState<{person: Person; code: string} | null>(null);
   const persons = state.persons ?? [];
   const removeDialog = (name: string, extra?: string) => <RemovePersonDialog person={deleting} name={name} extra={extra} removing={removing} busy={busy}
     onClose={() => setDeleting(null)} onRemove={id => {
@@ -103,11 +103,10 @@ function RemovePersonDialog({person, name, extra, removing, busy, onClose, onRem
   </DialogContent></Dialog>;
 }
 
-// Adding a person: their name and the rules they start with, then now or
-// later.
+// Adding a person: their name, then now or later.
 function AddPersonDialog({state, open, onOpenChange, run, onCode}: {
   state: State; open: boolean; onOpenChange(open: boolean): void; run: Run;
-  onCode(c: {person: Person; code: ActivationCode}): void;
+  onCode(c: {person: Person; code: string}): void;
 }) {
   const field = useId();
   const persons = state.persons ?? [];
@@ -117,7 +116,6 @@ function AddPersonDialog({state, open, onOpenChange, run, onCode}: {
   // for « Qui êtes-vous ? ».
   const [mine, setMine] = useState('');
   const unnamed = !!me && !me.name;
-  const [from, setFrom] = useState(me?.id ?? 'none');
   const [added, setAdded] = useState<Person | null>(null);
   const [working, setWorking] = useState(false);
   const close = () => { onOpenChange(false); setName(''); setAdded(null); setWorking(false); };
@@ -127,7 +125,7 @@ function AddPersonDialog({state, open, onOpenChange, run, onCode}: {
     setWorking(true);
     void run(async () => {
       if (unnamed && me) await api().RenamePerson(me.id, mine);
-      const id = await api().AddPerson(name, from === 'none' ? '' : from);
+      const id = await api().AddPerson(name);
       setAdded({id, name: name.trim(), admitted: false, open: false});
     }).finally(() => setWorking(false));
   };
@@ -163,16 +161,6 @@ function AddPersonDialog({state, open, onOpenChange, run, onCode}: {
           <Label htmlFor={`${field}-name`}>{unnamed ? 'Prénom de la nouvelle personne' : 'Prénom'}</Label>
           <Input id={`${field}-name`} autoFocus={!unnamed} maxLength={64} value={name} disabled={working} onChange={event => setName(event.target.value)}/>
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor={`${field}-from`}>Ses règles</Label>
-          <Select value={from} disabled={working} onValueChange={setFrom}>
-            <SelectTrigger id={`${field}-from`}><SelectValue/></SelectTrigger>
-            <SelectContent>
-              {persons.map(p => <SelectItem key={p.id} value={p.id}>Les mêmes que {p.open ? 'les vôtres' : personName(p)}</SelectItem>)}
-              <SelectItem value="none">Aucune : tout se règle librement</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
         <DialogFooter>
           <Button type="button" variant="ghost" disabled={working} onClick={close}>Annuler</Button>
           <Button type="submit" disabled={working || !name.trim() || unnamed && !mine.trim()}>{working && <Spinner/>}Ajouter</Button>
@@ -191,28 +179,19 @@ function AddPersonDialog({state, open, onOpenChange, run, onCode}: {
   </Dialog>;
 }
 
-// The activation code of a person, shown once, with its QR code on demand.
-function CodeDialog({shown, onClose}: {shown: {person: Person; code: ActivationCode} | null; onClose(): void}) {
-  const [qr, setQR] = useState(false);
-  const groups = shown?.code.code.match(/.{1,4}/g) ?? [];
-  return <Dialog open={!!shown} onOpenChange={next => { if (!next) { setQR(false); onClose(); } }}>
+// The activation code of a person, shown once.
+function CodeDialog({shown, onClose}: {shown: {person: Person; code: string} | null; onClose(): void}) {
+  const name = shown ? personName(shown.person) : '';
+  return <Dialog open={!!shown} onOpenChange={next => { if (!next) onClose(); }}>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>Code d’activation de {shown ? personName(shown.person) : ''}</DialogTitle>
-        <DialogDescription>À donner à {shown ? personName(shown.person) : ''}, qui le tape à son premier démarrage. Il ne servira qu’une fois et ne s’affichera plus.</DialogDescription>
+        <DialogTitle>Code d’activation de {name}</DialogTitle>
+        <DialogDescription>À donner à {name}, qui le tape à son premier démarrage. Il ne servira qu’une fois et ne s’affichera plus.</DialogDescription>
       </DialogHeader>
-      <div role="group" aria-label={`Code d’activation : ${groups.join(' ')}`} className="grid grid-cols-3 gap-x-6 gap-y-2 rounded-xl border bg-card px-5 py-5 text-center font-mono text-2xl font-medium tracking-[0.12em]">
-        {groups.map((g, i) => <span key={i} aria-hidden>{g}</span>)}
-      </div>
-      {shown && (qr && shown.code.qr.size > 0
-        ? <svg role="img" aria-label="Code d’activation en QR code" viewBox={`0 0 ${shown.code.qr.size} ${shown.code.qr.size}`} className="mx-auto size-44 rounded-lg bg-white" shapeRendering="crispEdges">
-          <path d={shown.code.qr.path} fill="#000"/>
-        </svg>
-        : <Button variant="ghost" className="w-fit" onClick={() => setQR(true)}>Afficher en QR code</Button>)}
+      {shown && <CodeShown code={shown.code} label="Code d’activation"/>}
       <DialogFooter>
-        <Button onClick={() => { setQR(false); onClose(); }}>Terminé</Button>
+        <Button onClick={onClose}>Terminé</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
 }
-

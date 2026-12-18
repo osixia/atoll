@@ -171,12 +171,7 @@ func (t *policyTransfer) imageStreams(ctx context.Context, a policybundle.Archiv
 			}
 		}
 		sourceDir, sourcePrint := dir, m.Disk.SHA256
-		chunks := (m.Disk.Size+policybundle.ChunkSize-1)/policybundle.ChunkSize + 1
-		overhead := int64(5)
-		if b.Protected {
-			overhead += 28
-		}
-		out = append(out, namedFile{name: m.Disk.SHA256 + ".stream", size: m.Disk.Size + chunks*overhead, open: func() (io.ReadCloser, error) {
+		out = append(out, namedFile{name: m.Disk.SHA256 + ".stream", size: streamSize(b, m.Disk.Size), open: func() (io.ReadCloser, error) {
 			f, err := isletimages.OpenReference(sourceDir, sourcePrint)
 			if err != nil {
 				return nil, err

@@ -245,38 +245,22 @@ func (s *Store) WithInitialImages(use func(map[string]bool)) {
 // person lifted where p no longer imposes it (contracts/policy,
 // LocalizePolicy). It reports whether the policy changed.
 func (s *Store) Set(person string, p policy.Policy) (bool, error) {
-	if !validPerson(person) {
-		return false, errors.New("Personne inconnue.")
-	}
+	return s.setPerson(person, p, policy.Administer)
+}
+
+// ImportPerson is Set for the policy of a person from a folder: what the
+// MDM locks stays, never refused (ARCHITECTURE.md 8.6), as ImportComputer.
+func (s *Store) ImportPerson(person string, p policy.Policy) (bool, error) {
+	return s.setPerson(person, p, policy.Import)
+}
+
+func (s *Store) setPerson(person string, p policy.Policy, mode policy.WriteMode) (bool, error) {
 	if err := p.Validate(); err != nil {
 		return false, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, err := policy.LocalizePolicy(s.people[person], p, s.mdm.personLayer(person), policy.Administer)
-	if err != nil {
-		return false, err
-	}
-	if err := p.Validate(); err != nil {
-		return false, err
-	}
-	if reflect.DeepEqual(s.people[person], p) {
-		return false, nil
-	}
-	if err := s.missingFiles(p.Files()); err != nil {
-		return false, err
-	}
-	if err := write(filepath.Join(s.dir, peopleDir, person+".json"), p, reflect.DeepEqual(p, policy.Policy{})); err != nil {
-		return false, err
-	}
-	clear(s.revisions)
-	if reflect.DeepEqual(p, policy.Policy{}) {
-		delete(s.people, person)
-	} else {
-		s.people[person] = p
-	}
-	s.pruneFiles()
-	return true, nil
+	return s.updatePerson(person, func(former policy.Policy, m *policy.MDMLayer[policy.Policy]) (policy.Policy, error) {
+		return policy.LocalizePolicy(former, p, m, mode)
+	})
 }
 
 // UpdateLocal changes, by change, the policy the administrator gave
@@ -285,20 +269,38 @@ func (s *Store) Set(person string, p policy.Policy) (bool, error) {
 // of it takes; change tells whether it changed something. It reports
 // whether the policy changed.
 func (s *Store) UpdateLocal(person string, change func(*policy.Policy) bool) (bool, error) {
+	return s.updatePerson(person, func(former policy.Policy, _ *policy.MDMLayer[policy.Policy]) (policy.Policy, error) {
+		p := former
+		p.Islets = maps.Clone(p.Islets)
+		if !change(&p) {
+			return former, nil
+		}
+		return p, nil
+	})
+}
+
+// updatePerson writes the policy of person that next makes of the one the
+// administrator gave, checked alone and with what the MDM gives, as the
+// configuration of the computer is (setComputer); unchanged, nothing is
+// checked nor written. It reports whether the policy changed.
+func (s *Store) updatePerson(person string, next func(former policy.Policy, m *policy.MDMLayer[policy.Policy]) (policy.Policy, error)) (bool, error) {
 	if !validPerson(person) {
 		return false, errors.New("Personne inconnue.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := s.people[person]
-	p.Islets = maps.Clone(p.Islets)
-	if !change(&p) {
+	m := s.mdm.personLayer(person)
+	p, err := next(s.people[person], m)
+	if err != nil {
+		return false, err
+	}
+	if reflect.DeepEqual(s.people[person], p) {
 		return false, nil
 	}
 	if err := p.Validate(); err != nil {
 		return false, err
 	}
-	if err := policy.ResolvePolicy(p, s.mdm.personLayer(person)).Validate(); err != nil {
+	if err := policy.ResolvePolicy(p, m).Validate(); err != nil {
 		return false, err
 	}
 	if err := s.missingFiles(p.Files()); err != nil {

@@ -3,7 +3,7 @@ import { writableKey } from '@/components/usb-keys';
 import { ChevronRight, LockKeyhole, Monitor, TriangleAlert, Usb, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type PolicyExport, type State, type TransferPerson, type TransferSelection } from '@/bridge';
-import { CodeShown } from '@/components/code-shown';
+import { CodeShown, PersonCodes } from '@/components/code-shown';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { PasswordInput } from '@/components/password-input';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
@@ -134,7 +134,7 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
       {result.warning && <Alert><TriangleAlert/><AlertDescription>{result.warning}</AlertDescription></Alert>}
       <div className="grid gap-5">
         {result.code && <CodeShown code={result.code} label="Code de l’export"/>}
-        {activations.map(activation => <div key={activation.person} className="grid gap-2"><p className="text-sm font-medium">{activation.name}</p><CodeShown code={activation.code} label={`Code d’activation de ${activation.name}`}/></div>)}
+        <PersonCodes activations={activations}/>
       </div>
       {(result.code || several) && <p className="text-sm text-muted-foreground">{result.code && !several ? 'Il ne sera plus affiché après la fermeture.' : 'Ces codes ne seront plus affichés après la fermeture.'}</p>}
       <DialogFooter><Button onClick={done}>{result.code && !several ? 'J’ai noté le code' : several ? 'J’ai noté les codes' : 'Fermer'}</Button></DialogFooter>
