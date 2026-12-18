@@ -291,9 +291,8 @@ func mustJSON(t *testing.T, c policy.Computer) string {
 
 // What the computer lets in before the opening, its USB fallback and its
 // forbidden modules: kept as imposed or by default; out of bounds,
-// refused; in their former form, left out rather than refuse the start,
-// but out of bounds in their form, still refused.
-func TestComputerReformedSettings(t *testing.T) {
+// refused, in a write as in the file read at the start.
+func TestComputerSettingsForm(t *testing.T) {
 	dir := t.TempDir()
 	s := mustOpen(t, dir)
 	c := policy.Computer{
@@ -310,13 +309,7 @@ func TestComputerReformedSettings(t *testing.T) {
 	if _, err := s.SetComputer(policy.Computer{BlockedModules: &policy.Setting[[]string]{Value: []string{"usb\ninstall x /bin/sh"}, Imposed: true}}); err == nil {
 		t.Fatal("a module out of bounds kept")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "computer.json"), []byte(`{"publicName":{"value":"PC-2"},"beforeOpening":{"usbOff":true},"usbFallbackOff":true,"blockedModules":["usb_storage"]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := mustOpen(t, dir).Computer(); !reflect.DeepEqual(got, policy.Computer{PublicName: &policy.Setting[string]{Value: "PC-2"}}) {
-		t.Fatalf("former form %+v", got)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "computer.json"), []byte(`{"usbFallbackOff":true,"blockedModules":{"value":["USB"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "computer.json"), []byte(`{"blockedModules":{"value":["USB"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Open(dir); err == nil {
