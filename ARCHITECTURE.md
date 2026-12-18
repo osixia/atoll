@@ -1237,7 +1237,7 @@ Le retrait de l’îlot est une action distincte, confirmée par la personne ou 
 
 #### 11.2.5 Sauvegardes locales et retour arrière
 
-Un îlot local peut permettre les sauvegardes de son instance complète (disque et états modifiables). Cette capacité est explicite dans le catalogue (`Backupable`), montrée par l’interface et contrôlée par le backend ; un îlot qui repart à neuf à chaque démarrage ne l’a pas. La politique donnera ensuite cette capacité. Les sauvegardes configurées dans l’invité restent hors périmètre (section 11.2).
+Un îlot local peut permettre les sauvegardes de son instance complète (disque et états modifiables). Cette capacité vient du fichier de l’îlot (souhait `backups`), montrée par l’interface ; `osixia-atoll-agent` la garde avec l’îlot et refuse la réinitialisation à un îlot qui ne l’a pas (cible : aujourd’hui l’interface seule la vérifie, l’agent ne refusant que l’îlot éphémère) ; un îlot qui repart à neuf à chaque démarrage ne l’a pas. La politique donnera ensuite cette capacité. Les sauvegardes configurées dans l’invité restent hors périmètre (section 11.2).
 
 La place des sauvegardes est une estimation, leurs blocs étant partagés : celle du fichier du disque moins son état actuel, plus les copies des réglages de démarrage, lue sans verrouiller le disque. Une opération qui demande l’arrêt annonce la fermeture ; aucun arrêt forcé implicite, et l’îlot reste éteint après.
 
