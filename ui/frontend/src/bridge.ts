@@ -112,7 +112,7 @@ export type USBFileKind = 'logo' | 'wireguard' | 'wallpaper' | 'certificate' | '
 // What an import of the settings tells: the password it needs, the code of the administrator of the computer it comes from or one of the file, or what to say once done.
 export interface TransferActivation {person:string;name:string;code:string}
 export interface PolicyImport { activations?:TransferActivation[]; selection?: TransferSelection; needsPassword: boolean; generatedCode: boolean; message: string }
-export interface PolicyExport { path: string; code: string; warning?: string }
+export interface PolicyExport { path: string; code: string; activations?: TransferActivation[]; warning?: string }
 // An islet file (ARCHITECTURE.md 12.7), on a key or waiting on this computer.
 export interface IsletSources { catalog: string; managed: boolean; filesDisabled: boolean }
 export interface IsletFile { local: boolean; busId: string; path: string; size: number; name: string; device: string }
@@ -1304,7 +1304,7 @@ export interface IsletUpdates {
 }
 
 export interface TransferPerson {recovery_required?:boolean;key: string; name: string; policy: boolean; settings?: boolean; catalogs?: boolean; islets?: string[]; islet_names?: Record<string,string>; secrets?:string[]; secret_names?:Record<string,string>}
-export interface TransferSelection {purpose: 'restore' | 'model'; organization: boolean; computer: boolean; public_name: boolean; inventory_number: boolean; people: TransferPerson[]; base_state: boolean; apply?: boolean; operation_id?:string}
+export interface TransferSelection {purpose: 'restore' | 'model'; organization: boolean; computer: boolean; public_name: boolean; inventory_number: boolean; people: TransferPerson[]; base_state: boolean; apply?: boolean; operation_id?:string; activation_codes?: boolean}
 
 export function onVaultRemovalProgress(callback: (done: number, total: number) => void): () => void {
   return window.runtime?.EventsOn('vault-removal-progress', value => {

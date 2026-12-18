@@ -1,6 +1,9 @@
 package policybundle
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -9,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
+	"github.com/osixia/atoll/agent/internal/secretcode"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
 	"github.com/osixia/atoll/agent/internal/transferstate"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -47,6 +51,67 @@ type Person struct {
 	Policy            policy.Policy        `json:"policy"`
 	Islets            []string             `json:"islets,omitempty"`
 	Secrets           []string             `json:"secrets,omitempty"`
+	// Activation, in an export made with an activation code
+	// (ARCHITECTURE.md 8.6), stands for what is hers but her policy:
+	// sealed under her code, none of it in the manifest.
+	Activation *Activation `json:"activation,omitempty"`
+}
+
+// Activation is the part of a person sealed under her activation code, drawn
+// at the export and given once to the administrator: the folder holds only
+// its print, and, sealed under it, the code of her part. Her part is a
+// manifest of its own, in the folder as Header+PersonExt, and her streams,
+// as SealedName+SealedExt, sealed under that code.
+type Activation struct {
+	// Code is the SHA-256 of the activation code, as an admission keeps it:
+	// 120 bits drawn at random, no slow print needed.
+	Code []byte `json:"code"`
+	// Wrapped is the code of her part, sealed under the activation code
+	// for her key in this export.
+	Nonce   []byte `json:"nonce"`
+	Wrapped []byte `json:"wrapped"`
+	Header  string `json:"header"`
+	// Streams are the names of her streams, which tell nothing of them
+	// (SealedName), and their size in the folder.
+	Streams []SealedStream `json:"streams,omitempty"`
+}
+
+type SealedStream struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// Names of the sealed part of a person in the folder.
+const (
+	PersonExt = ".person"
+	SealedExt = ".sealed"
+)
+
+// SealedName is the name of the stream of print in the sealed part of a
+// person whose code is content: drawn from it, for the folder not to tell
+// the prints of her files.
+func SealedName(content, print string) string {
+	mac := hmac.New(sha256.New, []byte("osixia-atoll sealed stream\x00"+content))
+	mac.Write([]byte(print))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// maxSealedStream bounds a sealed stream in the folder: the largest stream,
+// with a nonce, a tag and a head by part.
+const maxSealedStream = MaxStreamSize + (MaxStreamSize/ChunkSize+1)*33
+
+func (v *Activation) validate() bool {
+	if len(v.Code) != sha256.Size || len(v.Nonce) != 12 || len(v.Wrapped) != secretcode.Length+16 || !policy.ValidFilePrint(v.Header) || len(v.Streams) >= transferfiles.MaxFiles {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, s := range v.Streams {
+		if !policy.ValidFilePrint(s.Name) || seen[s.Name] || s.Size <= 0 || s.Size > maxSealedStream {
+			return false
+		}
+		seen[s.Name] = true
+	}
+	return true
 }
 
 func (a Archive) Validate() error {
@@ -105,6 +170,10 @@ func (a Archive) Validate() error {
 			delete(expected, secret)
 		}
 		if len(p.Islets) > 64 {
+			return invalid
+		}
+		// Sealed, nothing of hers but her policy in the manifest.
+		if p.Activation != nil && (a.Purpose != "restore" || !p.Activation.validate() || len(p.Agent) != 0 || len(p.Files) != 0 || p.Catalogs != nil || p.Settings || len(p.SourceLayers) != 0) {
 			return invalid
 		}
 		used := map[string]bool{}
@@ -189,6 +258,7 @@ func parseArchive(raw []byte) (Archive, error) {
 			Policy       json.RawMessage      `json:"policy"`
 			Islets       []string             `json:"islets,omitempty"`
 			Secrets      []string             `json:"secrets,omitempty"`
+			Activation   *Activation          `json:"activation,omitempty"`
 		} `json:"people,omitempty"`
 	}
 	if err := decode(raw, &fields); err != nil {
@@ -214,7 +284,7 @@ func parseArchive(raw []byte) (Archive, error) {
 		if err != nil {
 			return a, err
 		}
-		person := Person{Key: p.Key, Name: p.Name, Policy: v, Islets: p.Islets, Secrets: p.Secrets, Agent: p.Agent, Files: p.Files, Settings: p.Settings, SourceIslets: p.SourceIslets, SourceLayers: p.SourceLayers}
+		person := Person{Key: p.Key, Name: p.Name, Policy: v, Islets: p.Islets, Secrets: p.Secrets, Agent: p.Agent, Files: p.Files, Settings: p.Settings, SourceIslets: p.SourceIslets, SourceLayers: p.SourceLayers, Activation: p.Activation}
 		if len(p.Catalogs) > 0 {
 			c, err := catalogtrust.Decode(p.Catalogs)
 			if err != nil {

@@ -127,6 +127,9 @@ type policyTransfer struct {
 	// start without one, osixia-atoll-agent opening it for them
 	// (organization_file.go). nil otherwise.
 	keepActivation func(id, code string) error
+	// exportActivations are the activation codes drawn by the export of
+	// an organisation file, given once with it (transfer_activation.go).
+	exportActivations []*agentv1.TransferActivation
 }
 
 func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Response, t *policyTransfer) func(context.Context, *agentv1.Request) *agentv1.Response {
@@ -202,13 +205,14 @@ func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Re
 				return &agentv1.Response{Error: err.Error()}
 			}
 			defer finish()
-			dir, code, err := t.exportContext(runCtx, r, &omitted)
+			dir, code, activations, err := t.exportContext(runCtx, r, &omitted)
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
 				response.Error = transferError(err)
 			} else {
 				response.UsbFiles = []*agentv1.UsbFile{{BusId: r.UsbDevice, Path: dir}}
 				response.PolicyExportCode = code
+				response.TransferActivations = activations
 				response.Warning = omitted.message()
 			}
 			return response
@@ -257,7 +261,8 @@ func (t *policyTransfer) usb() (keyFiles, error) {
 // export writes the policy on the key of r and gives the
 // folder written, partition first.
 func (t *policyTransfer) export(r *agentv1.Request) (string, string, error) {
-	return t.exportContext(context.Background(), r, &referenceOmissions{})
+	dir, code, _, err := t.exportContext(context.Background(), r, &referenceOmissions{})
+	return dir, code, err
 }
 
 // The errors of the two locks of Administration › Personnes.
@@ -288,17 +293,25 @@ func (t *policyTransfer) forbidden(refusal error, key, what string) error {
 
 // exportContext writes on a key; the options read before it, also by the
 // duplication of a person, give nothing out and stay allowed.
-func (t *policyTransfer) exportContext(ctx context.Context, r *agentv1.Request, omitted *referenceOmissions) (string, string, error) {
+// The activation codes of an export for an organisation file come back
+// with it, once (exportActivations).
+func (t *policyTransfer) exportContext(ctx context.Context, r *agentv1.Request, omitted *referenceOmissions) (string, string, []*agentv1.TransferActivation, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.store.Computer().ExportAllowed() {
-		return "", "", t.forbidden(errExportForbidden, "export", "L’export est interdit")
+		return "", "", nil, t.forbidden(errExportForbidden, "export", "L’export est interdit")
 	}
 	usb, err := t.usb()
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	return t.exportTo(ctx, r, omitted, usb, false)
+	dir, code, err := t.exportTo(ctx, r, omitted, usb, false)
+	activations := t.exportActivations
+	t.exportActivations = nil
+	if err != nil {
+		return "", "", nil, err
+	}
+	return dir, code, activations, nil
 }
 
 // exportTo shares capture and sealing with local duplication. Its caller holds mu.
@@ -316,6 +329,13 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 		return "", "", errors.New("Choisissez une seule protection pour l’export.")
 	} else if password != "" && (!utf8.ValidString(password) || utf8.RuneCountInString(password) < minFilePassword || len(password) > admin.MaxCode) {
 		return "", "", errors.New("Choisissez un mot de passe de 8 caractères au moins.")
+	}
+	t.exportActivations = nil
+	withCodes := r.Transfer.GetActivationCodes()
+	if withCodes {
+		if err := activationExportAllowed(r, local); err != nil {
+			return "", "", err
+		}
 	}
 	var private hpke.PrivateKey
 	needsData := false
@@ -370,7 +390,16 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 		return "", "", err
 	}
 	written := map[string]bool{}
+	var activations []*agentv1.TransferActivation
 	for i := range a.People {
+		if withCodes {
+			activation, err := t.captureSealedPerson(ctx, &a, i, private, writer, omitted, r.Id)
+			if err != nil {
+				return "", "", err
+			}
+			activations = append(activations, activation)
+			continue
+		}
 		if err := t.capturePerson(ctx, &a.People[i], private, bundle, writer, written, a.BaseState, omitted, r.Id); err != nil {
 			return "", "", err
 		}
@@ -425,6 +454,7 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 	if err = writer.Write(ctx, policybundle.FileName, bytes.NewReader(file), int64(len(file))); err != nil {
 		return "", "", err
 	}
+	t.exportActivations = activations
 	return writer.Dir(), code, nil
 }
 
@@ -543,6 +573,13 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 		}
 	}()
 	prepare := func(id string, person policybundle.Person) error {
+		if person.Activation != nil {
+			if t.pending == nil || t.admitted == nil {
+				return errors.New("La reprise des données n’est pas disponible.")
+			}
+			prepared = append(prepared, &agentv1.TransferActivation{Person: id, Name: person.Name})
+			return t.adoptSealedPerson(ctx, id, person, usb, f.BusId, dir)
+		}
 		if t.pending == nil || t.admitted == nil {
 			if personalPayload(person) || len(person.Islets) > 0 && len(bundle.Archive.Images) > 0 {
 				return errors.New("La reprise des données n’est pas disponible.")

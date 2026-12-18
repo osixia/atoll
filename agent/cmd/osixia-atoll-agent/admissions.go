@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -347,6 +348,26 @@ func (a *admissions) SetActivation(person, code string) error {
 	sum := sha256.Sum256([]byte(normalized))
 	e.Code = sum[:]
 	e.Admitted = false
+	if err := a.save(); err != nil {
+		*e = old
+		return err
+	}
+	a.publish()
+	return nil
+}
+
+// SetActivationPrint waits for the activation code of person whose print
+// is given: that of an export for an organisation file
+// (transfer_activation.go), its code never known here.
+func (a *admissions) SetActivationPrint(person string, print []byte) error {
+	if !validPersonID(person) || len(print) != sha256.Size {
+		return errPersonUnknown
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e := a.entryOf(person)
+	old := *e
+	e.Code, e.Admitted = slices.Clone(print), false
 	if err := a.save(); err != nil {
 		*e = old
 		return err

@@ -1288,11 +1288,13 @@ func ikev2Of(v *agentv1.Vpn) *IKEv2 {
 }
 
 // PolicyExport is a completed export and its freshly drawn code, returned
-// only by this action, never kept in the shared state or watch responses.
+// only by this action, never kept in the shared state or watch responses;
+// so are the activation codes of an export for an organisation file.
 type PolicyExport struct {
-	Path    string `json:"path"`
-	Code    string `json:"code"`
-	Warning string `json:"warning,omitempty"`
+	Path        string               `json:"path"`
+	Code        string               `json:"code"`
+	Activations []TransferActivation `json:"activations,omitempty"`
+	Warning     string               `json:"warning,omitempty"`
 }
 
 func (c *Client) ExportPolicy(ctx context.Context, busID, password string, unprotected bool, selection *agentv1.TransferSelection, administratorCode, id string) (PolicyExport, error) {
@@ -1303,7 +1305,11 @@ func (c *Client) ExportPolicy(ctx context.Context, busID, password string, unpro
 	if len(response.UsbFiles) != 1 {
 		return PolicyExport{}, errors.New("Les réglages n’ont pas pu être écrits sur la clé.")
 	}
-	return PolicyExport{Path: response.UsbFiles[0].Path, Code: response.PolicyExportCode, Warning: response.Warning}, nil
+	result := PolicyExport{Path: response.UsbFiles[0].Path, Code: response.PolicyExportCode, Warning: response.Warning}
+	for _, a := range response.TransferActivations {
+		result.Activations = append(result.Activations, TransferActivation{Person: a.Person, Name: a.Name, Code: a.Code})
+	}
+	return result, nil
 }
 
 // PolicyImport distinguishes a generated export code from an exact password.

@@ -39,6 +39,10 @@ type pendingTicket struct {
 	Nonce       []byte `json:"nonce"`
 	Wrapped     []byte `json:"wrapped"`
 	Recovery    []byte `json:"recovery,omitempty"`
+	// Bound is the key, in its export, of a person sealed under her
+	// activation code, adopted as it is (transfer_activation.go): the
+	// envelope is bound to it until her code settles it.
+	Bound string `json:"bound,omitempty"`
 }
 type pendingImport struct {
 	ticket  pendingTicket
@@ -103,7 +107,7 @@ func readPendingImport(dir string) (*pendingImport, error) {
 		return nil, err
 	}
 	var ticket pendingTicket
-	if json.Unmarshal(raw, &ticket) != nil || len(ticket.Fingerprint) != 32 || len(ticket.Nonce) != 12 || len(ticket.Wrapped) != secretcode.Length+16 || len(ticket.Recovery) > 8192 {
+	if json.Unmarshal(raw, &ticket) != nil || len(ticket.Fingerprint) != 32 || len(ticket.Nonce) != 12 || len(ticket.Wrapped) != secretcode.Length+16 || len(ticket.Recovery) > 8192 || ticket.Bound != "" && !validExportKey(ticket.Bound) {
 		return nil, errors.New("Un import en attente est invalide.")
 	}
 	return &pendingImport{ticket: ticket}, nil
@@ -171,6 +175,11 @@ func (p *pendingImports) Unlock(id, typed string) error {
 	}
 	if e.opened != nil {
 		return nil
+	}
+	if e.ticket.Bound != "" {
+		if err := p.settle(id, code, e); err != nil {
+			return err
+		}
 	}
 	aead, err := activationAEAD(id, code)
 	if err != nil {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
-import { ExportForm } from '@/components/policy-transfer';
+import { ActivationCodes, ExportForm } from '@/components/policy-transfer';
 import { Dialog } from '@/components/dialog';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api, type State, type TransferSelection } from '@/bridge';
@@ -82,6 +82,9 @@ test('a model starts from the base, with the settings and without access', () =>
     assert.equal(control('Wi-Fi Bureau').getAttribute('data-state'), 'unchecked');
     assert.equal(control('Réseau privé').getAttribute('data-state'), 'unchecked');
     assert.equal(document.querySelector('[aria-label="État des îlots"] [data-state="on"]')?.textContent, 'Leur état de base');
+    // No activation code for a model: each import draws its own.
+    act(() => button('Continuer').click());
+    assert.ok(![...document.querySelectorAll('label')].some(l => l.textContent === 'Exporter avec un code d’activation'));
   } finally { view.unmount(); }
 });
 
@@ -118,4 +121,55 @@ test('the closed spaces open once with the administrator code', async () => {
     assert.equal(requests[0][4], 'admin-code');
     assert.equal(requests[0][5], true);
   } finally { view.unmount(); delete window.go; }
+});
+
+// The option shows when the export carries people, unchecked, with any
+// protection; the codes drawn show once, by person, with that of the export.
+test('an export with an activation code per person shows them with its own code', async () => {
+  const requests: unknown[][] = [];
+  let done = false;
+  window.go = { desktop: { API: {
+    ExportPolicy: async (...args: unknown[]) => { requests.push(args); return {path: 'sdb1/export', code: 'ABCDEFGHJKMNPQRSTVWXYZ01', activations: [{person: 'alice', name: 'Alice', code: '0123456789ABCDEFGHJKMNPQ'}]}; },
+  } as unknown as ReturnType<typeof api> } };
+  const state = {admin: {available: true, protected: true, open: true}, persons: [{id: 'alice', open: true, name: 'Alice'}], devices: [
+    {kind: 'storage', bus: 'usb', usbVM: true, connected: true, attached: false, id: 'usbvm-1-2', name: 'Clé'},
+  ]} as unknown as State;
+  const options: TransferSelection = {purpose: 'restore', organization: true, computer: true, public_name: false, inventory_number: false, base_state: true, people: [{key: 'alice', name: 'Alice', policy: true}]};
+  const view = render(<TooltipProvider><Dialog open><ExportForm options={options} state={state} busy={false} run={async action => { await action(); }} done={() => { done = true; }}/></Dialog></TooltipProvider>);
+  try {
+    act(() => button('Continuer').click());
+    act(() => button('Continuer').click());
+    assert.equal(control('Exporter avec un code d’activation').getAttribute('data-state'), 'unchecked');
+    act(() => control('Exporter avec un code d’activation').click());
+    assert.equal(control('Exporter avec un code d’activation').getAttribute('data-state'), 'checked');
+    act(() => button('Continuer').click());
+    act(() => button('Exporter').click());
+    await tick();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0][2], false);
+    assert.equal((requests[0][3] as TransferSelection).activation_codes, true);
+    assert.ok(document.querySelector('[aria-label="Code de l’export : ABCD EFGH JKMN PQRS TVWX YZ01"]'));
+    assert.ok(document.querySelector('[aria-label="Code d’activation de Alice : 0123 4567 89AB CDEF GHJK MNPQ"]'));
+    act(() => button('J’ai noté les codes').click());
+    assert.equal(done, true);
+  } finally { view.unmount(); delete window.go; }
+});
+
+// A person exported with her activation code has none drawn at the import:
+// hers is the one given with the export.
+test('an import says the code of a person is the one given with the export', () => {
+  let done = false;
+  const view = render(<Dialog open><ActivationCodes activations={[{person: 'a', name: 'Alice', code: ''}, {person: 'b', name: 'Bob', code: '0123456789ABCDEFGHJKMNPQ'}]} message="" done={() => { done = true; }}/></Dialog>);
+  try {
+    assert.ok(document.body.textContent?.includes('Alice : son code d’activation est celui donné avec l’export.'));
+    assert.equal(document.querySelector('[aria-label^="Code d’activation de Alice"]'), null);
+    assert.ok(document.querySelector('[aria-label="Code d’activation de Bob : 0123 4567 89AB CDEF GHJK MNPQ"]'));
+    act(() => button('J’ai conservé les codes').click());
+    assert.equal(done, true);
+  } finally { view.unmount(); }
+  const alone = render(<Dialog open><ActivationCodes activations={[{person: 'a', name: 'Alice', code: ''}]} message="" done={() => {}}/></Dialog>);
+  try {
+    assert.ok(document.body.textContent?.includes('donné avec l’export'));
+    button('Fermer');
+  } finally { alone.unmount(); }
 });

@@ -270,7 +270,7 @@ func Open(data []byte, password string) (*Bundle, error) {
 		if c, err = aead.Open(nil, e.Nonce, e.Sealed, policyAAD(e.Protection)); err != nil {
 			return nil, ErrWrongPassword
 		}
-		b.aead, b.Protected, b.GeneratedCode = aead, true, e.Protection == Generated
+		b.aead, b.Protected, b.GeneratedCode, b.sealKDF = aead, true, e.Protection == Generated, k
 	case MDM:
 		return nil, ErrMDM
 	default:

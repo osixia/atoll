@@ -10,6 +10,7 @@ import { SettingsGroup, SettingsRow } from '@/components/settings-group';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -72,12 +73,15 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
   const keys = state.devices.filter(writableKey);
   const chosenKey = keys.find(k => k.id === key) ?? (keys.length === 1 ? keys[0] : undefined);
   const short = mode === 'password' && [...password].length < 8;
+  // Each person then starts with an activation code given at the end,
+  // whatever imports the export (ARCHITECTURE.md 8.6).
+  const codes = !model && selection.people.length > 0 && !!selection.activation_codes;
   const chosen = (p: TransferPerson) => selection.people.find(c => c.key === p.key);
   const change = (p: TransferPerson, next: Partial<TransferPerson>) => setSelection(s => ({...s, people: s.people.map(c => c.key === p.key ? {...c, ...next} : c)}));
   // A closed space gives only its rules until it is opened.
   const fresh = (p: TransferPerson): TransferPerson => ({...p, settings: isClosed(p) ? false : p.settings, catalogs: isClosed(p) ? false : p.catalogs, islets: isClosed(p) ? [] : p.islets, secrets: []});
   const choose = (p: TransferPerson, on: boolean) => setSelection(s => ({...s, people: on ? (model ? [fresh(p)] : [...s.people, fresh(p)]) : s.people.filter(c => c.key !== p.key)}));
-  const purpose = (next: string) => setSelection(s => ({...s, purpose: next as 'restore' | 'model', base_state: next === 'model', people: s.people.slice(0, next === 'model' ? 1 : undefined).map(p => ({...p, secrets: []}))}));
+  const purpose = (next: string) => setSelection(s => ({...s, purpose: next as 'restore' | 'model', base_state: next === 'model', activation_codes: next === 'model' ? false : s.activation_codes, people: s.people.slice(0, next === 'model' ? 1 : undefined).map(p => ({...p, secrets: []}))}));
 
   const open = (event: React.FormEvent) => {
     event.preventDefault();
@@ -97,10 +101,10 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
     void run(async () => {
       setExporting(true);
       try {
-        const exported = await api().ExportPolicy(chosenKey.id, mode === 'password' ? password : '', mode === 'clear', selection, recoveryRequired ? administratorCode : '', copiesCurrent);
+        const exported = await api().ExportPolicy(chosenKey.id, mode === 'password' ? password : '', mode === 'clear', {...selection, activation_codes: codes}, recoveryRequired ? administratorCode : '', copiesCurrent);
         setAdministratorCode('');
         setPassword('');
-        if (exported.code || exported.warning) setResult(exported);
+        if (exported.code || exported.warning || exported.activations?.length) setResult(exported);
         else { toast.success(`Export enregistré sur ${chosenKey.name}.`); done(); }
       } finally { setExporting(false); }
     });
@@ -116,16 +120,26 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
     {next}
   </DialogFooter>;
 
-  if (result) return <>
-    <DialogHeader>
-      <DialogTitle>Export enregistré sur la clé</DialogTitle>
-      <DialogDescription>{result.code ? 'Notez ce code et gardez-le à part de la clé : il sera demandé pour l’importer.' : `Dossier ${result.path.split('/').pop()}`}</DialogDescription>
-    </DialogHeader>
-    {result.warning && <Alert><TriangleAlert/><AlertDescription>{result.warning}</AlertDescription></Alert>}
-    {result.code && <CodeShown code={result.code} label="Code de l’export"/>}
-    {result.code && <p className="text-sm text-muted-foreground">Il ne sera plus affiché après la fermeture.</p>}
-    <DialogFooter><Button onClick={done}>{result.code ? 'J’ai noté le code' : 'Fermer'}</Button></DialogFooter>
-  </>;
+  if (result) {
+    const activations = result.activations ?? [];
+    const several = activations.length > 0;
+    return <>
+      <DialogHeader>
+        <DialogTitle>Export enregistré sur la clé</DialogTitle>
+        <DialogDescription>{result.code && several ? 'Gardez le code de l’export à part de la clé : il sera demandé pour l’importer. Remettez à chaque personne son code d’activation, séparément de la clé.'
+          : result.code ? 'Notez ce code et gardez-le à part de la clé : il sera demandé pour l’importer.'
+          : several ? 'Remettez à chaque personne son code d’activation, séparément de la clé. Elle choisira ensuite son code de déverrouillage.'
+          : `Dossier ${result.path.split('/').pop()}`}</DialogDescription>
+      </DialogHeader>
+      {result.warning && <Alert><TriangleAlert/><AlertDescription>{result.warning}</AlertDescription></Alert>}
+      <div className="grid gap-5">
+        {result.code && <CodeShown code={result.code} label="Code de l’export"/>}
+        {activations.map(activation => <div key={activation.person} className="grid gap-2"><p className="text-sm font-medium">{activation.name}</p><CodeShown code={activation.code} label={`Code d’activation de ${activation.name}`}/></div>)}
+      </div>
+      {(result.code || several) && <p className="text-sm text-muted-foreground">{result.code && !several ? 'Il ne sera plus affiché après la fermeture.' : 'Ces codes ne seront plus affichés après la fermeture.'}</p>}
+      <DialogFooter><Button onClick={done}>{result.code && !several ? 'J’ai noté le code' : several ? 'J’ai noté les codes' : 'Fermer'}</Button></DialogFooter>
+    </>;
+  }
 
   if (exporting) return <>
     <DialogHeader>
@@ -208,12 +222,19 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
       <PasswordInput id={`${id}-pw`} autoComplete="new-password" value={password} maxLength={256} onChange={e => setPassword(e.target.value)}/>
       <p className={cn('text-sm', password && short ? 'text-destructive' : 'text-muted-foreground')}>8 caractères au moins, différent du code administrateur et des codes de déverrouillage.</p>
     </div>}
-    {mode === 'clear' && <Alert><TriangleAlert/><AlertDescription>Sans protection, qui trouve la clé lit les réglages et peut utiliser les accès exportés.</AlertDescription></Alert>}
+    {!model && selection.people.length > 0 && <div className="flex items-start gap-3">
+      <Checkbox id={`${id}-codes`} className="mt-0.5" checked={!!selection.activation_codes} onCheckedChange={on => setSelection(s => ({...s, activation_codes: on === true}))}/>
+      <div className="grid gap-1">
+        <Label htmlFor={`${id}-codes`}>Exporter avec un code d’activation</Label>
+        <p className="text-sm text-muted-foreground">Chaque personne commencera par son code d’activation, donné à la fin, et ce qui est à elle restera protégé par ce code.</p>
+      </div>
+    </div>}
+    {mode === 'clear' && <Alert><TriangleAlert/><AlertDescription>{codes ? 'Sans protection, qui trouve la clé lit les réglages et les autorisations des personnes.' : 'Sans protection, qui trouve la clé lit les réglages et peut utiliser les accès exportés.'}</AlertDescription></Alert>}
     {footer(<Button type="button" disabled={short} onClick={() => setStep(4)}>Continuer</Button>)}
   </>;
 
   return <>
-    {header('Sur quelle clé ?', mode === 'generated' ? 'Protégé par un code généré.' : mode === 'password' ? 'Protégé par votre mot de passe.' : 'Sans protection.')}
+    {header('Sur quelle clé ?', (mode === 'generated' ? 'Protégé par un code généré' : mode === 'password' ? 'Protégé par votre mot de passe' : 'Sans protection') + (codes ? ', avec un code d’activation par personne.' : '.'))}
     {keys.length === 0
       ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Usb className="size-4"/>Branchez une clé USB.</p>
       : <RadioGroup aria-label="Clé" value={chosenKey?.id ?? ''} onValueChange={setKey} className="gap-0 overflow-hidden rounded-2xl bg-foreground/[0.045]">

@@ -201,7 +201,8 @@ func fileOperation(fingerprint [sha256.Size]byte) string {
 // (applyKeptOrganization), at the start of osixia-atoll-agent, before
 // anything of anyone is served: each with her policy and what the export
 // gives her, let in without code (ARCHITECTURE.md 6.0.1, risk accepted), to
-// open her space by choosing her unlock code. The people of a file before
+// open her space by choosing her unlock code, or, exported with an
+// activation code, by typing it first (adoptSealedPerson). The people of a file before
 // it, and the unnamed person a computer starts with, none of them started,
 // go (persons.RemoveForFile); a file without people brings that person
 // back. Interrupted, it goes on at the next start, the record written last.
@@ -250,8 +251,12 @@ func applyKeptPeople(ctx context.Context, dir string, t *policyTransfer, now tim
 			}
 		}
 	}
-	// Let in without code, the code of the administrator asked or not.
+	// Let in without code, the code of the administrator asked or not;
+	// those exported with an activation code start with it.
 	for _, id := range t.people.OfFile(operation) {
+		if t.pending != nil && t.pending.Sealed(id) {
+			continue
+		}
 		if err := t.admitted.Grant(id); err != nil {
 			return false, err
 		}

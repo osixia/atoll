@@ -97,6 +97,14 @@ func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space stri
 			}
 		}
 		input, err := os.OpenFile(filepath.Join(p.dir, id, m.Disk.SHA256+".stream"), os.O_RDONLY, 0)
+		if errors.Is(err, os.ErrNotExist) && isletimages.Has(isletimages.Images, m.Disk.SHA256) {
+			// Sealed under her activation code, her part does not carry
+			// it: it came with the import, common (transfer_activation.go).
+			if err := roots.UseCommon(isletimages.Images, m.Disk.SHA256); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
