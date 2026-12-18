@@ -9976,6 +9976,11 @@ type TransferSelection struct {
 	BaseState       bool                   `protobuf:"varint,7,opt,name=base_state,json=baseState,proto3" json:"base_state,omitempty"`
 	Apply           bool                   `protobuf:"varint,8,opt,name=apply,proto3" json:"apply,omitempty"`
 	OperationId     string                 `protobuf:"bytes,9,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// An export for an organisation file (ARCHITECTURE.md 8.6): draws an
+	// activation code per person, given once in
+	// Response.transfer_activations, the export keeping only its hash and
+	// sealing the person's data under it. Off by default.
+	ActivationCodes bool `protobuf:"varint,10,opt,name=activation_codes,json=activationCodes,proto3" json:"activation_codes,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -10071,6 +10076,13 @@ func (x *TransferSelection) GetOperationId() string {
 		return x.OperationId
 	}
 	return ""
+}
+
+func (x *TransferSelection) GetActivationCodes() bool {
+	if x != nil {
+		return x.ActivationCodes
+	}
+	return false
 }
 
 type TransferPerson struct {
@@ -11131,7 +11143,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x17OUTCOME_SOURCE_CANCELED\x10\x04\x12\x19\n" +
 	"\x15OUTCOME_SOURCE_FAILED\x10\x05\x12\x1e\n" +
 	"\x1aOUTCOME_DESTINATION_FAILED\x10\x06\x12\x14\n" +
-	"\x10OUTCOME_CANCELED\x10\a\"\xd0\x02\n" +
+	"\x10OUTCOME_CANCELED\x10\a\"\xfb\x02\n" +
 	"\x11TransferSelection\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\"\n" +
 	"\forganization\x18\x02 \x01(\bR\forganization\x12\x1a\n" +
@@ -11143,7 +11155,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"base_state\x18\a \x01(\bR\tbaseState\x12\x14\n" +
 	"\x05apply\x18\b \x01(\bR\x05apply\x12!\n" +
-	"\foperation_id\x18\t \x01(\tR\voperationId\"\xa3\x04\n" +
+	"\foperation_id\x18\t \x01(\tR\voperationId\x12)\n" +
+	"\x10activation_codes\x18\n" +
+	" \x01(\bR\x0factivationCodes\"\xa3\x04\n" +
 	"\x0eTransferPerson\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +

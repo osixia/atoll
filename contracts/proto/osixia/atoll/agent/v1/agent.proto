@@ -2340,6 +2340,11 @@ message TransferSelection {
   bool base_state = 7;
   bool apply = 8;
   string operation_id = 9;
+  // An export for an organisation file (ARCHITECTURE.md 8.6): draws an
+  // activation code per person, given once in
+  // Response.transfer_activations, the export keeping only its hash and
+  // sealing the person's data under it. Off by default.
+  bool activation_codes = 10;
 }
 message TransferPerson {
   string key = 1;
