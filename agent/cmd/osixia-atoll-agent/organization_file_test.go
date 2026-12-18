@@ -177,6 +177,37 @@ func TestApplyKeptOrganization(t *testing.T) {
 	}
 }
 
+func TestOrganizationFileRefusedAfterEnrollmentBeforeFirstPerson(t *testing.T) {
+	tr, store := computer(t, nil)
+	dir := t.TempDir()
+	ctx, now := t.Context(), time.Now()
+	before := signedFile(t, testMDMKey, nil, now.Add(-time.Hour))
+	path := filepath.Join(dir, orgfile.Name)
+	if err := os.WriteFile(path, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installTestMDM(t, store, tr.people.Default())
+	if !tr.people.New() {
+		t.Fatal("expected a computer where nobody has started")
+	}
+	next := signedFile(t, testMDMKey, nil, now)
+	if err := useOrganizationFile(ctx, dir, next, nil, nil, tr, true, now); !errors.Is(err, errNotNew) {
+		t.Fatalf("replacement after enrollment: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, before) {
+		t.Fatalf("kept file changed: %v", err)
+	}
+	if applied, err := applyKeptOrganization(ctx, dir, tr, true, now); applied || err != nil {
+		t.Fatalf("kept file after enrollment: %v %v", applied, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, orgfile.Name), []byte("invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := applyKeptPeople(ctx, dir, tr, now); applied || err != nil {
+		t.Fatalf("people of a stale file after enrollment: %v %v", applied, err)
+	}
+}
+
 func TestUseOrganizationFile(t *testing.T) {
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	_, other, _ := ed25519.GenerateKey(rand.Reader)

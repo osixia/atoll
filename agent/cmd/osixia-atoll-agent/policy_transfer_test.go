@@ -90,6 +90,39 @@ func computer(t *testing.T, key fakeKey) (*policyTransfer, *policystore.Store) {
 	}
 	return &policyTransfer{usbNow: func() keyFiles { return key }, store: store, people: people, iso: true, person: people.Current, now: time.Now, journal: filepath.Join(dir, "import-commit.json")}, store
 }
+func TestExportIndependentSelections(t *testing.T) {
+	key := fakeKey{}
+	from, _ := computer(t, key)
+	for _, selection := range []string{"", "o", "c", "p", "oc", "op", "cp", "ocp"} {
+		s := &agentv1.TransferSelection{
+			Purpose:      "restore",
+			Organization: strings.Contains(selection, "o"),
+			Computer:     strings.Contains(selection, "c"),
+		}
+		if strings.Contains(selection, "p") {
+			s.People = []*agentv1.TransferPerson{{Key: from.person(), Policy: true}}
+		}
+		dir, _, err := from.export(&agentv1.Request{UsbDevice: "1-2", Transfer: s, Enabled: true})
+		if selection == "" {
+			if err == nil || len(key) != 0 {
+				t.Fatal("empty selection exported")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("selection %q: %v", selection, err)
+		}
+		bundle, err := policybundle.Open(key[dir+"/"+policybundle.FileName], "")
+		if err != nil {
+			t.Fatalf("selection %q: %v", selection, err)
+		}
+		a := bundle.Archive
+		if (a.Organization != nil) != s.Organization || (a.Computer != nil) != s.Computer || len(a.People) != len(s.People) {
+			t.Fatalf("selection %q: unexpected contents", selection)
+		}
+	}
+}
+
 func TestSelectiveArchiveAndModel(t *testing.T) {
 	key := fakeKey{}
 	from, store := computer(t, key)

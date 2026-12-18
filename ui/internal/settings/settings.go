@@ -565,8 +565,7 @@ type Snapshot struct {
 	Portal        Portal              `json:"portal"`
 	// Internet is what the test of connectivity found (ARCHITECTURE.md 9.4):
 	// "full", "limited" (connected, the Internet not answering), "portal",
-	// "none", or empty before any test. From the network VM, it is shown
-	// only.
+	// "ipv6Only" (no translation for Atoll), "none", or empty before any test.
 	Internet     string    `json:"internet"`
 	Devices      []Device  `json:"devices"`
 	DevicesError string    `json:"devicesError"`

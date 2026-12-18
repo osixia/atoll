@@ -100,9 +100,15 @@ func fromCards(vm *agentv1.NetworkVm) network {
 	for _, e := range vm.Ethernet {
 		joined = joined || e.Connected
 	}
-	n.Internet = map[agentv1.Connectivity]string{agentv1.Connectivity_CONNECTIVITY_NONE: "none", agentv1.Connectivity_CONNECTIVITY_PORTAL: "portal", agentv1.Connectivity_CONNECTIVITY_LIMITED: "limited", agentv1.Connectivity_CONNECTIVITY_FULL: "full"}[vm.Connectivity]
+	n.Internet = map[agentv1.Connectivity]string{
+		agentv1.Connectivity_CONNECTIVITY_NONE:      "none",
+		agentv1.Connectivity_CONNECTIVITY_PORTAL:    "portal",
+		agentv1.Connectivity_CONNECTIVITY_LIMITED:   "limited",
+		agentv1.Connectivity_CONNECTIVITY_FULL:      "full",
+		agentv1.Connectivity_CONNECTIVITY_IPV6_ONLY: "ipv6Only",
+	}[vm.Connectivity]
 	switch vm.Connectivity {
-	case agentv1.Connectivity_CONNECTIVITY_FULL, agentv1.Connectivity_CONNECTIVITY_LIMITED:
+	case agentv1.Connectivity_CONNECTIVITY_FULL, agentv1.Connectivity_CONNECTIVITY_LIMITED, agentv1.Connectivity_CONNECTIVITY_IPV6_ONLY:
 		n.online = true
 	case agentv1.Connectivity_CONNECTIVITY_PORTAL:
 		n.Portal = settings.Portal{Detected: true, Network: active}

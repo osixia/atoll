@@ -64,13 +64,13 @@ func (t *policyTransfer) archive(s *agentv1.TransferSelection, omitted *referenc
 		}
 		v = policybundle.WithSecrets(v, p.Secrets)
 		person := policybundle.Person{Key: p.Key, Name: name, Policy: v, RequestedSecrets: slices.Clone(p.Secrets), RequestedCatalogs: p.Catalogs, Secrets: slices.DeleteFunc(slices.Clone(p.Secrets), func(key string) bool { return !policybundle.PolicySecret(key) }), Settings: p.Settings}
-		if err := t.addBaseIslets(&a, &person, p.Islets); err != nil {
+		if err := t.addBaseIslets(&person, p.Islets); err != nil {
 			return a, err
 		}
 		person.Policy = portablePolicy(person.Policy, person.SourceIslets, omitted)
 		a.People = append(a.People, person)
 	}
-	return a, a.Validate()
+	return a, a.ValidateSelection()
 }
 
 // summary contains no secrets and no paths of the source computer.

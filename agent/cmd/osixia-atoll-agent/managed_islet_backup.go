@@ -27,6 +27,10 @@ func (d *managedIslet) backupWith(ctx context.Context, id, action, argument stri
 	if err != nil {
 		return nil, err
 	}
+	// Only the checked inactive definition can request fresh firmware.
+	if action == "recover" && backup.Action == "recover-transient" {
+		action = backup.Action
+	}
 	backup.Action, backup.Argument, backup.Count, backup.ReferenceImage = action, argument, count, image
 	backup.PersonalReference, backup.Capacity = personal, capacity
 	response, err := callVault(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP, ManagedBackup: backup})
@@ -273,10 +277,17 @@ func managedDiskDefinition(raw []byte, id, uuid string, expectedUID uint32, use 
 		uid, uidErr := strconv.ParseUint(strings.TrimPrefix(user, "+"), 10, 32)
 		gid, gidErr := strconv.ParseUint(strings.TrimPrefix(group, "+"), 10, 32)
 		if uidErr == nil && gidErr == nil && uid != 0 && gid != 0 && uint32(uid) == expectedUID {
-			return &vaultv1.ManagedBackup{
+			b := &vaultv1.ManagedBackup{
 				Disk: disk.Source.File, Nvram: strings.TrimSpace(definition.NVRAM), Tpm: tpm,
 				Machine: uuid + ":" + definition.Loader, Uid: uint32(uid), Gid: uint32(gid),
-			}, nil
+			}
+			if len(disk.Transient) == 1 {
+				if b.Nvram != filepath.Join(filepath.Dir(b.Disk), "uefi-vars.fd") {
+					return nil, errors.New("Les réglages de démarrage de cet îlot ne peuvent pas être renouvelés.")
+				}
+				b.Action = "recover-transient"
+			}
+			return b, nil
 		}
 	}
 	return nil, errors.New("Le compte de cet îlot a changé.")

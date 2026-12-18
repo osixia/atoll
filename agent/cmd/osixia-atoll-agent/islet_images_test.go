@@ -15,6 +15,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletimages"
+	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 )
@@ -125,6 +126,98 @@ func TestKeepIsletImage(t *testing.T) {
 	}
 	if chain, err := isletimages.Chain(ownImages, s.images, upperPrint); err != nil || len(chain) != 2 || chain[0] != layerPrint || chain[1] != parentPrint {
 		t.Fatalf("chain %v, %v", chain, err)
+	}
+}
+
+func TestRevokedSignerRefusedAtAdmission(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	public, key, _ := ed25519.GenerateKey(nil)
+	s.revokedKeys = func() []string { return []string{hex.EncodeToString(public)} }
+	raw, _, _ := imageFile(t, "new", nil)
+	sig := isletfile.Sign(raw, key)
+	if _, err := s.add(t.Context(), raw, sig, ""); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("revoked file: %v", err)
+	}
+	if _, err := s.keepImage(&agentv1.Request{IsletManifest: raw, IsletSignature: sig}); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("revoked file kept: %v", err)
+	}
+	m, err := isletfile.ParseManifest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := &agentv1.SignedCatalog{Signature: catalog.Sign(nil, key)}
+	if _, _, err := s.imageStorage(m, []*agentv1.SignedCatalog{proof}); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("revoked catalog: %v", err)
+	}
+	_, unknown, _ := ed25519.GenerateKey(nil)
+	for _, signature := range [][]byte{nil, isletfile.Sign(raw, unknown)} {
+		if _, err := s.add(t.Context(), raw, signature, ""); err != nil {
+			t.Fatalf("unverified file allowed by policy: %v", err)
+		}
+	}
+}
+
+func TestRevocationOfStoredAncestorBlocksOnlyNewInstances(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	s.images = t.TempDir()
+	space := t.TempDir()
+	private := filepath.Join(space, "islets", "references", "images")
+	s.privateSpace = func(string) (string, error) { return space, nil }
+	public, key, _ := ed25519.GenerateKey(nil)
+	root, _, base := imageFile(t, "root", nil)
+	putImage(t, s.images, root, base, false)
+	if err := os.WriteFile(filepath.Join(s.images, base, "manifest.sig"), isletfile.Sign(root, key), 0444); err != nil {
+		t.Fatal(err)
+	}
+	layer := func(content, parent string) ([]byte, string) {
+		t.Helper()
+		raw, _, print := imageFile(t, content, func(m map[string]any) {
+			m["from"] = map[string]any{"name": "Internet", "version": "1", "sha256": parent, "capacity": 1073741824}
+		})
+		putImage(t, private, raw, print, false)
+		return raw, print
+	}
+	_, mid := layer("middle", base)
+	top, print := layer("upper", mid)
+	if err := os.Symlink(filepath.Join(s.images, base), filepath.Join(private, base)); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.add(t.Context(), top, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.revokedKeys = func() []string { return []string{hex.EncodeToString(public)} }
+	for _, raw := range [][]byte{root, top} {
+		if _, err := s.add(t.Context(), raw, nil, ""); !errors.Is(err, isletfile.ErrRevoked) {
+			t.Fatalf("stored signature bypassed: %v", err)
+		}
+	}
+	if _, err := s.keepImage(&agentv1.Request{IsletManifest: top}); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("already kept layer bypassed revocation: %v", err)
+	}
+	if _, ok := s.entry(id); !ok || !isletimages.Has(private, print) {
+		t.Fatal("revocation removed an installed islet")
+	}
+}
+
+func TestFrozenInstanceRechecksSignerAtDefinition(t *testing.T) {
+	dir := t.TempDir()
+	public, key, _ := ed25519.GenerateKey(nil)
+	raw, _, base := imageFile(t, "base", nil)
+	putImage(t, dir, raw, base, false)
+	_, disk, frozen := imageFile(t, "frozen", nil)
+	meta, err := json.Marshal(map[string]string{"parent": base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := isletimages.KeepFrozen(t.Context(), dir, frozen, int64(len("frozen")), raw, isletfile.Sign(raw, key), meta, disk, os.Getuid()); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNewInstance(dir, base, dir, frozen, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNewInstance(dir, base, dir, frozen, []string{hex.EncodeToString(public)}); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("frozen signature ignored: %v", err)
 	}
 }
 

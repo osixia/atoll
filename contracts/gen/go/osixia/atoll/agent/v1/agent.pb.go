@@ -437,7 +437,7 @@ const (
 	Action_ACTION_MANAGED_ISLET_BACKUP_RESTORE Action = 143
 	Action_ACTION_MANAGED_ISLET_BACKUP_DELETE  Action = 144
 	Action_ACTION_MANAGED_ISLET_CREATE         Action = 145
-	// Recreates the disk of a stopped managed islet over its verified reference.
+	// Recreates the disk and boot state, invalidating the islet's backups.
 	Action_ACTION_MANAGED_ISLET_RESET Action = 146
 	// Sends the memory of a paused managed islet to the swap of the host.
 	Action_ACTION_MANAGED_ISLET_RECLAIM Action = 147
@@ -1064,6 +1064,8 @@ const (
 	Connectivity_CONNECTIVITY_PORTAL      Connectivity = 2
 	Connectivity_CONNECTIVITY_LIMITED     Connectivity = 3
 	Connectivity_CONNECTIVITY_FULL        Connectivity = 4
+	// IPv6 works but no translation to IPv4 is available for Atoll.
+	Connectivity_CONNECTIVITY_IPV6_ONLY Connectivity = 5
 )
 
 // Enum value maps for Connectivity.
@@ -1074,6 +1076,7 @@ var (
 		2: "CONNECTIVITY_PORTAL",
 		3: "CONNECTIVITY_LIMITED",
 		4: "CONNECTIVITY_FULL",
+		5: "CONNECTIVITY_IPV6_ONLY",
 	}
 	Connectivity_value = map[string]int32{
 		"CONNECTIVITY_UNSPECIFIED": 0,
@@ -1081,6 +1084,7 @@ var (
 		"CONNECTIVITY_PORTAL":      2,
 		"CONNECTIVITY_LIMITED":     3,
 		"CONNECTIVITY_FULL":        4,
+		"CONNECTIVITY_IPV6_ONLY":   5,
 	}
 )
 
@@ -2477,9 +2481,13 @@ type Request struct {
 	// Version selected from a verified system offer, checked again before preparation.
 	SystemUpdateVersion string `protobuf:"bytes,134,opt,name=system_update_version,json=systemUpdateVersion,proto3" json:"system_update_version,omitempty"`
 	// Exactly one personal energy choice per request.
-	Energy        *EnergyChoices `protobuf:"bytes,135,opt,name=energy,proto3" json:"energy,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Energy *EnergyChoices `protobuf:"bytes,135,opt,name=energy,proto3" json:"energy,omitempty"`
+	// ACTION_MANAGED_ISLET_RESET requires confirmation of the loss of all
+	// backups and boot state. Also sent before stopping the islet, on
+	// ACTION_AUTHORIZE_ISLET_RESET, so an older agent refuses the request.
+	ConfirmIsletReset bool `protobuf:"varint,136,opt,name=confirm_islet_reset,json=confirmIsletReset,proto3" json:"confirm_islet_reset,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -3156,6 +3164,13 @@ func (x *Request) GetEnergy() *EnergyChoices {
 	return nil
 }
 
+func (x *Request) GetConfirmIsletReset() bool {
+	if x != nil {
+		return x.ConfirmIsletReset
+	}
+	return false
+}
+
 // DeviceRules are the rules of the person for the devices (ARCHITECTURE.md
 // 10.4, contracts/devices): for the whole computer, and for each islet, by
 // identifier, its buses and its own rules. osixia-atoll-agent keeps them and
@@ -3693,11 +3708,14 @@ type PointerSettings struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	LeftHanded bool                   `protobuf:"varint,1,opt,name=left_handed,json=leftHanded,proto3" json:"left_handed,omitempty"`
 	// From -1 (slow) to 1 (fast).
-	Speed         float64 `protobuf:"fixed64,2,opt,name=speed,proto3" json:"speed,omitempty"`
-	Acceleration  bool    `protobuf:"varint,3,opt,name=acceleration,proto3" json:"acceleration,omitempty"`
-	NaturalScroll bool    `protobuf:"varint,4,opt,name=natural_scroll,json=naturalScroll,proto3" json:"natural_scroll,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Speed              float64 `protobuf:"fixed64,2,opt,name=speed,proto3" json:"speed,omitempty"`
+	Acceleration       bool    `protobuf:"varint,3,opt,name=acceleration,proto3" json:"acceleration,omitempty"`
+	NaturalScroll      bool    `protobuf:"varint,4,opt,name=natural_scroll,json=naturalScroll,proto3" json:"natural_scroll,omitempty"`
+	TapToClick         bool    `protobuf:"varint,5,opt,name=tap_to_click,json=tapToClick,proto3" json:"tap_to_click,omitempty"`
+	DisableWhileTyping bool    `protobuf:"varint,6,opt,name=disable_while_typing,json=disableWhileTyping,proto3" json:"disable_while_typing,omitempty"`
+	DisableWithMouse   bool    `protobuf:"varint,7,opt,name=disable_with_mouse,json=disableWithMouse,proto3" json:"disable_with_mouse,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *PointerSettings) Reset() {
@@ -3754,6 +3772,27 @@ func (x *PointerSettings) GetAcceleration() bool {
 func (x *PointerSettings) GetNaturalScroll() bool {
 	if x != nil {
 		return x.NaturalScroll
+	}
+	return false
+}
+
+func (x *PointerSettings) GetTapToClick() bool {
+	if x != nil {
+		return x.TapToClick
+	}
+	return false
+}
+
+func (x *PointerSettings) GetDisableWhileTyping() bool {
+	if x != nil {
+		return x.DisableWhileTyping
+	}
+	return false
+}
+
+func (x *PointerSettings) GetDisableWithMouse() bool {
+	if x != nil {
+		return x.DisableWithMouse
 	}
 	return false
 }
@@ -10473,7 +10512,7 @@ var File_osixia_atoll_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\x8a#\n" +
+	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xbb#\n" +
 	"\aRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x125\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1d.osixia.atoll.agent.v1.ActionR\x06action\x12,\n" +
@@ -10578,7 +10617,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x06islets\x18{ \x03(\tR\x06islets\x12\x1a\n" +
 	"\bdisplays\x18| \x01(\fR\bdisplays\x123\n" +
 	"\x15system_update_version\x18\x86\x01 \x01(\tR\x13systemUpdateVersion\x12=\n" +
-	"\x06energy\x18\x87\x01 \x01(\v2$.osixia.atoll.agent.v1.EnergyChoicesR\x06energyJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YJ\x06\b\x84\x01\x10\x85\x01J\x06\b\x85\x01\x10\x86\x01R\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restartR\x0fsystem_manifestR\x10system_signature\"\xfb\x01\n" +
+	"\x06energy\x18\x87\x01 \x01(\v2$.osixia.atoll.agent.v1.EnergyChoicesR\x06energy\x12/\n" +
+	"\x13confirm_islet_reset\x18\x88\x01 \x01(\bR\x11confirmIsletResetJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YJ\x06\b\x84\x01\x10\x85\x01J\x06\b\x85\x01\x10\x86\x01R\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restartR\x0fsystem_manifestR\x10system_signature\"\xfb\x01\n" +
 	"\vDeviceRules\x12@\n" +
 	"\bcomputer\x18\x01 \x01(\v2$.osixia.atoll.agent.v1.DeviceRuleSetR\bcomputer\x12F\n" +
 	"\x06islets\x18\x02 \x03(\v2..osixia.atoll.agent.v1.DeviceRules.IsletsEntryR\x06islets\x1ab\n" +
@@ -10620,13 +10660,17 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x06layout\x18\x01 \x01(\tR\x06layout\x12\x16\n" +
 	"\x06repeat\x18\x02 \x01(\bR\x06repeat\x12\x14\n" +
 	"\x05delay\x18\x03 \x01(\rR\x05delay\x12\x12\n" +
-	"\x04rate\x18\x04 \x01(\rR\x04rate\"\x93\x01\n" +
+	"\x04rate\x18\x04 \x01(\rR\x04rate\"\x95\x02\n" +
 	"\x0fPointerSettings\x12\x1f\n" +
 	"\vleft_handed\x18\x01 \x01(\bR\n" +
 	"leftHanded\x12\x14\n" +
 	"\x05speed\x18\x02 \x01(\x01R\x05speed\x12\"\n" +
 	"\facceleration\x18\x03 \x01(\bR\facceleration\x12%\n" +
-	"\x0enatural_scroll\x18\x04 \x01(\bR\rnaturalScroll\"\xb9\x02\n" +
+	"\x0enatural_scroll\x18\x04 \x01(\bR\rnaturalScroll\x12 \n" +
+	"\ftap_to_click\x18\x05 \x01(\bR\n" +
+	"tapToClick\x120\n" +
+	"\x14disable_while_typing\x18\x06 \x01(\bR\x12disableWhileTyping\x12,\n" +
+	"\x12disable_with_mouse\x18\a \x01(\bR\x10disableWithMouse\"\xb9\x02\n" +
 	"\x14IsletUpdateCandidate\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x1c\n" +
 	"\tpublisher\x18\x02 \x01(\tR\tpublisher\x12'\n" +
@@ -11526,13 +11570,14 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12WIFI_SECURITY_OPEN\x10\x01\x12\x1a\n" +
 	"\x16WIFI_SECURITY_PERSONAL\x10\x02\x12\x1c\n" +
 	"\x18WIFI_SECURITY_ENTERPRISE\x10\x03\x12\x1d\n" +
-	"\x19WIFI_SECURITY_UNSUPPORTED\x10\x04*\x8d\x01\n" +
+	"\x19WIFI_SECURITY_UNSUPPORTED\x10\x04*\xa9\x01\n" +
 	"\fConnectivity\x12\x1c\n" +
 	"\x18CONNECTIVITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CONNECTIVITY_NONE\x10\x01\x12\x17\n" +
 	"\x13CONNECTIVITY_PORTAL\x10\x02\x12\x18\n" +
 	"\x14CONNECTIVITY_LIMITED\x10\x03\x12\x15\n" +
-	"\x11CONNECTIVITY_FULL\x10\x04*N\n" +
+	"\x11CONNECTIVITY_FULL\x10\x04\x12\x1a\n" +
+	"\x16CONNECTIVITY_IPV6_ONLY\x10\x05*N\n" +
 	"\x05Reach\x12\x15\n" +
 	"\x11REACH_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REACH_OFFICE_DIRECT\x10\x01\x12\x15\n" +

@@ -12,7 +12,6 @@ import (
 	"io"
 	"path"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -90,13 +89,7 @@ func (k usbKeys) WriteFiles(ctx context.Context, busID, dir string, files []name
 	return w.Dir(), nil
 }
 
-type exportSource struct {
-	path  string
-	close func() error
-}
-
 type policyTransfer struct {
-	exportSources map[string]exportSource
 	// start is what the window of the start applies, exported with the
 	// configuration of the computer (startAccessibilityProposed).
 	start    func() *agentv1.StartAccessibility
@@ -348,25 +341,6 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 			return "", "", err
 		}
 	}
-	t.exportSources = map[string]exportSource{}
-	defer func() {
-		for _, source := range t.exportSources {
-			err = errors.Join(err, source.close())
-		}
-		t.exportSources = nil
-	}()
-	if r.Transfer != nil && t.vaults != nil {
-		for _, p := range r.Transfer.People {
-			if p == nil || t.people == nil || !t.people.Known(p.Key) {
-				return "", "", errPersonUnknown
-			}
-			if p.Settings || p.Catalogs || personalSecret(p.Secrets) || len(p.Islets) > 0 {
-				if _, _, err := t.sourceSpace(ctx, p.Key, private); err != nil {
-					return "", "", err
-				}
-			}
-		}
-	}
 	a, err := t.archive(r.Transfer, omitted)
 	if err != nil {
 		return "", "", err
@@ -382,43 +356,12 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 	if err != nil {
 		return "", "", err
 	}
-	written := map[string]bool{}
-	var activations []*agentv1.TransferActivation
-	for i := range a.People {
-		if withCodes {
-			activation, err := t.captureSealedPerson(ctx, &a, i, private, writer, omitted, r.Id)
-			if err != nil {
-				return "", "", err
-			}
-			activations = append(activations, activation)
-			continue
-		}
-		if err := t.capturePerson(ctx, &a.People[i], private, bundle, writer, written, a.BaseState, omitted, r.Id); err != nil {
-			return "", "", err
-		}
+	openSource := func(id string) (string, func() error, error) {
+		return t.sourceSpace(ctx, id, private)
 	}
-	// Local copies reuse immutable images already kept on this computer.
-	// Their manifests are still checked by the normal import path.
-	{
-		streams, err := t.imageStreams(ctx, a, bundle)
-		if err != nil {
-			return "", "", err
-		}
-		for _, file := range streams {
-			print := strings.TrimSuffix(file.name, ".stream")
-			if written[print] {
-				continue
-			}
-			reader, err := file.open()
-			if err != nil {
-				return "", "", err
-			}
-			err = writer.Write(ctx, file.name, reader, file.size)
-			reader.Close()
-			if err != nil {
-				return "", "", err
-			}
-		}
+	activations, err := t.exportPeople(ctx, &a, openSource, bundle, writer, omitted, r.Id, withCodes)
+	if err != nil {
+		return "", "", err
 	}
 	for _, print := range a.Files() {
 		data, err := t.store.File(print)

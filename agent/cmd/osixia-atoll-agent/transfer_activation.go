@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -71,7 +70,7 @@ func (w *sealedWriter) Write(ctx context.Context, name string, r io.Reader, size
 // manifest of its own, as the import makes of her data waiting; nothing of
 // hers but her policy and her islets stays in that of a. Its caller holds
 // mu.
-func (t *policyTransfer) captureSealedPerson(ctx context.Context, a *policybundle.Archive, i int, private hpke.PrivateKey, writer exportWriter, omitted *referenceOmissions, transfer string) (*agentv1.TransferActivation, error) {
+func (t *policyTransfer) captureSealedPerson(ctx context.Context, a *policybundle.Archive, i int, source string, writer exportWriter, omitted *referenceOmissions, transfer string) (*agentv1.TransferActivation, error) {
 	p := &a.People[i]
 	content, err := secretcode.New()
 	if err != nil {
@@ -82,7 +81,7 @@ func (t *policyTransfer) captureSealedPerson(ctx context.Context, a *policybundl
 		return nil, err
 	}
 	streams := &sealedWriter{w: writer, content: content}
-	if err := t.capturePerson(ctx, p, private, sealer, streams, map[string]bool{}, a.BaseState, omitted, transfer); err != nil {
+	if err := t.capturePerson(ctx, p, source, sealer, streams, map[string]bool{}, a.BaseState, omitted, transfer); err != nil {
 		return nil, err
 	}
 	return sealPerson(ctx, a, i, content, sealer, streams.streams, writer)

@@ -2,6 +2,7 @@ package isletimages
 
 import (
 	"errors"
+	"os"
 
 	"github.com/osixia/atoll/contracts/isletfile"
 )
@@ -16,10 +17,49 @@ var ErrChain = errors.New("Il manque à cet îlot un îlot dont il part.")
 // images of a person, whose parents may be links to common (UseCommon), read
 // there. Each must be kept, isletfile.MaxChain at most.
 func Chain(dir, common, print string) ([]string, error) {
+	return walkChain(dir, common, print, nil)
+}
+
+// CheckRevocations is for new additions only. An existing islet may still
+// run when its publisher loses trust. Check the actual stored signature
+// of every layer, even when the caller supplied an unsigned manifest.
+func CheckRevocations(dir, common, print string, revoked []string) error {
+	_, err := walkChain(dir, common, print, func(where, hash string) error {
+		return CheckSigner(where, hash, revoked)
+	})
+	return err
+}
+
+// CheckSigner also covers frozen images, whose parent is in frozen.json.
+func CheckSigner(dir, print string, revoked []string) error {
+	sig, err := ReadMetadata(dir, print, signatureFile, 4096)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return ErrDisk
+	}
+	if isletfile.RevokedID(isletfile.SignerID(sig), revoked) {
+		return isletfile.ErrRevoked
+	}
+	return nil
+}
+
+func walkChain(dir, common, print string, check func(string, string) error) ([]string, error) {
 	var chain []string
 	architecture := ""
 	seen := map[string]bool{print: true}
 	for {
+		// Once the disk links to the common store its own relative parent
+		// path resolves there, even if a private copy has the same print.
+		if check != nil && dir != common && common != "" && Linked(dir, common, print) {
+			dir = common
+		}
+		if check != nil {
+			if err := check(dir, print); err != nil {
+				return nil, err
+			}
+		}
 		m, err := keptManifest(dir, common, print)
 		if err != nil {
 			return nil, err

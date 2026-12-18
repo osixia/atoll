@@ -178,6 +178,9 @@ type Store struct {
 	Machines Machines
 	// Unverified tells whether a file no key we trust signed is accepted.
 	Unverified func() bool
+	// RevokedKeys supplies the organisation's explicit revocations at each
+	// new addition. Removing a catalog alone does not revoke a key.
+	RevokedKeys func() []string
 	// Revoked tells whether an installed islet is no longer verified: the
 	// key that signed its file (Record.KeyID) revoked, or its publisher no
 	// longer trusted, by Osixia or the policy (ARCHITECTURE.md 12.9); nil,
@@ -363,6 +366,9 @@ func (s *Store) Preview(src io.Reader) (isletfile.Manifest, bool, error) {
 		log.Printf("islets: preview: %v", err)
 		return isletfile.Manifest{}, false, ErrRefused
 	}
+	if err := s.checkRevocations(f.Manifest, f.Signature); err != nil {
+		return isletfile.Manifest{}, false, err
+	}
 	if !f.Verified && !s.Unverified() {
 		return isletfile.Manifest{}, false, ErrUnverified
 	}
@@ -423,6 +429,9 @@ func (s *Store) ImportAs(ctx context.Context, src io.Reader, expect func(isletfi
 		return Record{}, ErrRefused
 	}
 	m := f.Manifest
+	if err := s.checkRevocations(m, f.Signature); err != nil {
+		return Record{}, err
+	}
 	if !f.Verified && !s.Unverified() {
 		return Record{}, ErrUnverified
 	}

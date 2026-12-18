@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"syscall"
 
+	"github.com/osixia/atoll/contracts/distribution"
 	"github.com/osixia/atoll/contracts/isletfile"
 )
 
@@ -78,14 +80,65 @@ func (s *Store) ParentPath(print string) string {
 	return filepath.Join(s.imagePath(print), referenceFile)
 }
 
+// Give the reason at preview and again at addition. Missing parents may
+// still come from a catalog, where each is checked on import. The agent
+// independently enforces the decision against the images it actually uses.
+func (s *Store) checkRevocations(m isletfile.Manifest, signature []byte) error {
+	var revoked []string
+	if s.RevokedKeys != nil {
+		revoked = s.RevokedKeys()
+	}
+	if len(revoked) == 0 && len(distribution.RevokedKeys) == 0 {
+		return nil
+	}
+	for depth := 0; ; depth++ {
+		if isletfile.RevokedID(isletfile.SignerID(signature), revoked) {
+			return isletfile.ErrRevoked
+		}
+		if m.From == nil {
+			return nil
+		}
+		if depth >= isletfile.MaxChain {
+			return ErrRefused
+		}
+		print := m.From.SHA256
+		parent, ok := s.manifestOf(print)
+		if !ok {
+			return nil
+		}
+		sig, err := readImageMetadata(s.imagePath(print), imageSignature, 4096)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return ErrRefused
+		}
+		m, signature = parent, sig
+	}
+}
+
+func readImageMetadata(dir, name string, limit int64) ([]byte, error) {
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrRefused
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, ErrRefused
+	}
+	return data, nil
+}
+
 // manifestOf reads the manifest of the image of print kept here, as
 // osixia-atoll-agent kept it.
 func (s *Store) manifestOf(print string) (isletfile.Manifest, bool) {
 	if !validPrint.MatchString(print) {
 		return isletfile.Manifest{}, false
 	}
-	raw, err := os.ReadFile(filepath.Join(s.imagePath(print), imageManifest))
-	if err != nil || len(raw) > isletfile.MaxManifest {
+	raw, err := readImageMetadata(s.imagePath(print), imageManifest, isletfile.MaxManifest)
+	if err != nil {
 		return isletfile.Manifest{}, false
 	}
 	m, err := isletfile.ParseManifest(raw)

@@ -10,6 +10,46 @@ import (
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 )
 
+func TestTransientFirmwareColdStart(t *testing.T) {
+	dir := t.TempDir()
+	r := &vaultv1.ManagedBackup{Disk: filepath.Join(dir, "disk.qcow2"), Nvram: filepath.Join(dir, nvramFile), Tpm: filepath.Join(dir, "tpm")}
+	write := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte("state"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(r.Disk)
+	for range 2 {
+		write(r.Nvram)
+		if err := os.Mkdir(r.Tpm, 0700); err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(r.Tpm, "tpm2-00.permall"))
+		write(filepath.Join(r.Tpm, ".lock"))
+		if err := discardTransientFirmware(r); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{r.Nvram, r.Tpm} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatal("old firmware left behind", err)
+			}
+		}
+		if err := discardTransientFirmware(r); err != nil {
+			t.Fatal("retry after interrupted start", err)
+		}
+	}
+	if err := os.Symlink(dir, r.Tpm); err != nil {
+		t.Fatal(err)
+	}
+	if err := discardTransientFirmware(r); err == nil {
+		t.Fatal("TPM directory symlink accepted")
+	}
+	if got, err := os.ReadFile(r.Disk); err != nil || string(got) != "state" {
+		t.Fatal("disk altered", err)
+	}
+}
+
 func firmwareArchive(t *testing.T, entries ...tar.Header) *bytes.Buffer {
 	t.Helper()
 	var b bytes.Buffer

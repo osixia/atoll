@@ -35,19 +35,14 @@ type Point struct {
 	Automatic bool `json:"automatic,omitempty"`
 }
 
-// The points kept before a restoration or a reset: the state being
-// replaced, which may be the very one that no longer works.
-const (
-	BeforeRestore = "Avant restauration"
-	BeforeReset   = "Avant réinitialisation"
-)
+// BeforeRestore names the point kept to undo a restoration.
+const BeforeRestore = "Avant restauration"
 
-// LastUseful gives the date of the latest point, newest first, worth
-// offering to go back to: not one kept before a restoration or a reset,
-// which holds the state being replaced; 0 for none.
+// LastUseful skips the state replaced by a restoration, which may be
+// precisely the one that no longer works. Points are newest first.
 func LastUseful(points []Point) int64 {
 	for _, p := range points {
-		if p.Name != BeforeRestore && p.Name != BeforeReset {
+		if p.Name != BeforeRestore {
 			return p.Created
 		}
 	}
@@ -477,56 +472,47 @@ func (s *Store) Restore(ctx context.Context, id string) error {
 	return s.clearJournal()
 }
 
-// ResetToReference copies the installed reference into the existing QCOW2
-// image rather than replacing it: its internal restore points and identity stay
-// intact. The normal restore journal rolls back partial writes before any boot.
-// The caller has stopped the VM and supplies the locally installed reference,
-// never a path from the guest, the UI or the original removable device.
-func (s *Store) ResetToReference(ctx context.Context, reference string) error {
-	if err := s.Recover(ctx); err != nil {
+// DiscardResetPoints runs after the replacement is durable and before the
+// old disk is moved. List matches its identity so a kept previous version
+// retains its own firmware and snapshot metadata. A retry is idempotent.
+func (s *Store) DiscardResetPoints() error {
+	points, err := s.List()
+	if err != nil {
 		return err
+	}
+	for _, p := range points {
+		if err := os.RemoveAll(s.dir(p.ID)); err != nil {
+			return err
+		}
+	}
+	if err := syncDir(s.root()); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// ResetCapacity checks the stopped disk and its installed reference before
+// the vault service replaces the disk and its firmware state together.
+func (s *Store) ResetCapacity(ctx context.Context, reference string) (int64, error) {
+	if err := s.Recover(ctx); err != nil {
+		return 0, err
 	}
 	info, bases, err := s.info(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	original, err := fileStamp(reference)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if len(info) < 2 || len(bases) < 1 || !sameDisk(original, bases[0]) ||
 		info[1].Format != "qcow2" || info[0].VirtualSize <= 0 || info[0].VirtualSize != info[1].VirtualSize {
-		return errors.New("L’image d’origine de cet îlot n’est pas disponible ou ne correspond plus à son disque.")
+		return 0, errors.New("L’image d’origine de cet îlot n’est pas disponible ou ne correspond plus à son disque.")
 	}
 	if _, err := s.qemu(ctx, "check", "-q", "-f", "qcow2", s.Disk); err != nil {
-		return err
+		return 0, err
 	}
-	before, err := s.Create(ctx, BeforeReset)
-	if err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(s.root(), "restore.json"), before); err != nil {
-		return err
-	}
-	// -n keeps the existing image and snapshots. Never use --target-is-zero:
-	// old changes, including data where the reference has zeroes, must vanish.
-	convert := []string{"convert", "-n", "-f", "qcow2", "-O", "qcow2", reference, s.Disk}
-	var convertErr error
-	if s.command != nil {
-		_, convertErr = s.command(ctx, convert...)
-	} else {
-		args := append([]string{"--as=4294967296", "--cpu=900", "--nofile=64", "--core=0", "/usr/bin/qemu-img"}, convert...)
-		_, convertErr = runCommand(ctx, "/usr/bin/prlimit", args...)
-	}
-	if err := convertErr; err != nil {
-		recovery, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		if rollback := s.Recover(recovery); rollback != nil {
-			return fmt.Errorf("Réinitialisation interrompue. Gardez cet îlot fermé et réessayez. %w", errors.Join(err, rollback))
-		}
-		return fmt.Errorf("La réinitialisation a échoué ; l’état précédent a été conservé : %w", err)
-	}
-	return s.clearJournal()
+	return info[0].VirtualSize, nil
 }
 
 func (s *Store) apply(ctx context.Context, id string) error {

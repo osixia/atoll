@@ -29,7 +29,10 @@ func (a *App) followInput() {
 		}
 		var p *pointer.Settings
 		if pt := kept.GetPointer(); pt != nil {
-			p = &pointer.Settings{LeftHanded: pt.LeftHanded, Speed: pt.Speed, Acceleration: pt.Acceleration, NaturalScroll: pt.NaturalScroll}
+			p = &pointer.Settings{
+				LeftHanded: pt.LeftHanded, Speed: pt.Speed, Acceleration: pt.Acceleration, NaturalScroll: pt.NaturalScroll,
+				TapToClick: pt.TapToClick, DisableWhileTyping: pt.DisableWhileTyping, DisableWithMouse: pt.DisableWithMouse,
+			}
 		}
 		a.Keyboard.KeepWith(k, func(s keyboard.Settings) error {
 			ctx, cancel := context.WithTimeout(context.Background(), inputTimeout)
@@ -39,7 +42,10 @@ func (a *App) followInput() {
 		a.Pointer.KeepWith(p, func(s pointer.Settings) error {
 			ctx, cancel := context.WithTimeout(context.Background(), inputTimeout)
 			defer cancel()
-			return a.Agent.SetInput(ctx, &agentv1.InputSettings{Pointer: &agentv1.PointerSettings{LeftHanded: s.LeftHanded, Speed: s.Speed, Acceleration: s.Acceleration, NaturalScroll: s.NaturalScroll}})
+			return a.Agent.SetInput(ctx, &agentv1.InputSettings{Pointer: &agentv1.PointerSettings{
+				LeftHanded: s.LeftHanded, Speed: s.Speed, Acceleration: s.Acceleration, NaturalScroll: s.NaturalScroll,
+				TapToClick: s.TapToClick, DisableWhileTyping: s.DisableWhileTyping, DisableWithMouse: s.DisableWithMouse,
+			}})
 		})
 		a.publishAll()
 	})

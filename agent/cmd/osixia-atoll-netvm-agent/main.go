@@ -8,6 +8,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -126,6 +127,8 @@ func main() {
 	// To the console, root only: the VM has no syslog, and a failed sign-in
 	// could not be explained without these messages.
 	start(wpaSupplicant, "-u")
+	pref64 := &pref64Cache{}
+	go pref64.run(context.Background())
 	start(networkManager, "--debug", "--config=/etc/NetworkManager/NetworkManager.conf")
 	conn, err := dbus.Connect("unix:path=" + busSocket)
 	if err != nil {
@@ -135,6 +138,7 @@ func main() {
 		log.Fatal(err)
 	}
 	m := newManager(conn)
+	m.pref64 = pref64
 	go logDisconnects(m)
 	go logKernel()
 	hello := &netvmv1.VmMessage{Body: &netvmv1.VmMessage_Hello{Hello: &netvmv1.Hello{Kernel: kernel}}}

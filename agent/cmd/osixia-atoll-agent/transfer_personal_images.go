@@ -67,21 +67,37 @@ func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space stri
 	if len(b.Archive.People) == 1 && b.Archive.People[0].Catalogs != nil {
 		own = *b.Archive.People[0].Catalogs
 	}
+	dir := filepath.Join(space, "islets", "references", "images")
+	revocations := func() []string {
+		if p.imageRevoked != nil {
+			return p.imageRevoked()
+		}
+		return nil
+	}
+	checkStored := func(print string) error {
+		return isletimages.CheckRevocations(dir, isletimages.Images, print, revocations())
+	}
 	for _, im := range b.Archive.Images {
 		m, err := isletfile.ParseManifest(im.Manifest)
 		if err != nil {
 			return err
 		}
+		if isletfile.RevokedID(isletfile.SignerID(im.Signature), revocations()) {
+			return isletfile.ErrRevoked
+		}
 		if p.imageKeys != nil {
 			var verified bool
 			m, verified, err = isletfile.VerifyManifest(im.Manifest, im.Signature, p.imageKeys(id, own))
 			allowed := p.imageUnverified != nil && p.imageUnverified(id)
-			if err != nil || !verified && !allowed || p.imageRevoked != nil && isletfile.RevokedID(isletfile.SignerID(im.Signature), p.imageRevoked()) {
+			if err != nil || !verified && !allowed {
 				return errors.New("Une image importée n’est plus vérifiée pour cette personne.")
 			}
 		}
 		target := roots.Images()
 		if isletimages.Has(target, m.Disk.SHA256) {
+			if err := checkStored(m.Disk.SHA256); err != nil {
+				return err
+			}
 			continue
 		}
 		// What it stands on: taken back before it, or common (ARCHITECTURE.md
@@ -92,8 +108,11 @@ func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space stri
 			}
 		}
 		if m.From != nil {
-			if chain, err := isletimages.ParentChain(filepath.Join(space, "islets", "references", "images"), isletimages.Images, m); err != nil || len(chain) >= isletfile.MaxChain {
+			if chain, err := isletimages.ParentChain(dir, isletimages.Images, m); err != nil || len(chain) >= isletfile.MaxChain {
 				return isletimages.ErrChain
+			}
+			if err := checkStored(m.From.SHA256); err != nil {
+				return err
 			}
 		}
 		input, err := os.OpenFile(filepath.Join(p.dir, id, m.Disk.SHA256+".stream"), os.O_RDONLY, 0)
@@ -101,6 +120,9 @@ func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space stri
 			// Sealed under her activation code, her part does not carry
 			// it: it came with the import, common (transfer_activation.go).
 			if err := roots.UseCommon(isletimages.Images, m.Disk.SHA256); err != nil {
+				return err
+			}
+			if err := checkStored(m.Disk.SHA256); err != nil {
 				return err
 			}
 			continue

@@ -14,13 +14,31 @@ import (
 type stubIPC struct {
 	response *agentv1.Response
 	err      error
+	request  *agentv1.Request
 }
 
-func (s *stubIPC) Call(context.Context, *agentv1.Request) (*agentv1.Response, error) {
+func (s *stubIPC) Call(_ context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	s.request = r
 	if s.response == nil {
 		return nil, s.err
 	}
 	return proto.Clone(s.response).(*agentv1.Response), s.err
+}
+
+func TestResetConfirmationDoesNotApplyToRemoval(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		c, ipc := clientFixture()
+		authorize := c.AuthorizeIsletRemoval
+		if reset {
+			authorize = c.AuthorizeIsletReset
+		}
+		if err := authorize(t.Context(), "islet-1"); err != nil {
+			t.Fatal(err)
+		}
+		if r := ipc.request; r == nil || r.Action != agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET || r.Environment != "islet-1" || r.ConfirmIsletReset != reset {
+			t.Fatalf("reset %v, request %v", reset, r)
+		}
+	}
 }
 
 func clientFixture() (*Client, *stubIPC) {

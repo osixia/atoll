@@ -90,11 +90,11 @@ func (a *App) loadIslets(engine environments.Engine) {
 	ctx, cancel := context.WithTimeout(context.Background(), loadIsletsWithin)
 	defer cancel()
 	// The files of Osixia and of the catalogs trusted are verified by their
-	// keys, asked at each file; any other is unverified,
-	// which only a computer without an organisation accepts (ARCHITECTURE.md
-	// 12.7).
+	// keys, asked at each file. A revoked signature cannot be treated as
+	// an unknown one, even when unverified files are allowed.
 	a.Islets = &islets.Store{Dir: islets.DefaultDir(), ImagesDir: agentipc.Images, Machines: machines, Keys: a.trustedKeys,
-		Unverified: func() bool { return a.policy().UnverifiedAccepted(a.organizationNow()) },
+		Unverified:  func() bool { return a.policy().UnverifiedAccepted(a.organizationNow()) },
+		RevokedKeys: func() []string { return a.organizationNow().RevokedKeys },
 		// Its signing key revoked, an installed islet is no longer verified.
 		Revoked:   a.revokedIslet,
 		CleanName: func(name string) string { return settings.DisplayName(name, "Îlot") },
@@ -303,7 +303,13 @@ func (p *API) addIslet(parent context.Context, f IsletFile, report func(islets.P
 	// What it is over missing, from the catalog beside it when there is
 	// one: then the file again.
 	var noParent islets.ErrNoParent
-	if errors.As(err, &noParent) && f.Local && p.parentBeside(ctx, noParent.Parent) {
+	if errors.As(err, &noParent) && f.Local {
+		if parentErr := p.parentBeside(ctx, noParent.Parent); parentErr != nil {
+			if errors.Is(parentErr, isletfile.ErrRevoked) {
+				return "", parentErr
+			}
+			return "", err
+		}
 		src.Close()
 		if src, err = p.openIslet(ctx, f); err != nil {
 			return "", err
@@ -492,7 +498,7 @@ func (p *API) RemoveIslet(id string) error {
 	// The same reserved-action gate must pass before asking the guest to stop.
 	// Final removal below rechecks authorization and revokes its permissions.
 	if p.app.Agent != nil {
-		if err := p.app.Agent.AuthorizeIsletReset(ctx, id); err != nil {
+		if err := p.app.Agent.AuthorizeIsletRemoval(ctx, id); err != nil {
 			return err
 		}
 	}

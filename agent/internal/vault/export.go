@@ -75,6 +75,18 @@ func (v *Vaults) openExport(ctx context.Context, w who, recovery []byte) (vaultv
 	if err := v.rootDir(v.Images, 0700); err != nil {
 		return vaultv1.Outcome_OUTCOME_FAILED, err
 	}
+	// The service holds lockExports through this request. A directory is
+	// created before opening the mapping and removed only after closing it.
+	// A failed close must block even a later export of another person.
+	entries, err := os.ReadDir(v.Images)
+	if err != nil {
+		return vaultv1.Outcome_OUTCOME_FAILED, err
+	}
+	for _, entry := range entries {
+		if id, ok := strings.CutPrefix(entry.Name(), ".export-"); ok && validPerson(id) && id != w.person {
+			return vaultv1.Outcome_OUTCOME_BUSY, nil
+		}
+	}
 	where := ExportSpace(v.Images, w.person)
 	// A previous export never authorizes this one. Its leftover mapping must
 	// first be closed; the caller rechecks the administrator key every time.

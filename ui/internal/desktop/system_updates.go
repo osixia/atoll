@@ -118,7 +118,7 @@ func (a *App) prepareOnlineSystem(ctx context.Context, version string) error {
 	return a.systemOperation(false, false, false, func() error {
 		if a.Settings != nil {
 			switch a.Settings.Snapshot().Internet {
-			case "limited", "portal", "none":
+			case "limited", "portal", "none", "ipv6Only":
 				return errors.New("La mise à jour attend une connexion Internet disponible.")
 			}
 		}

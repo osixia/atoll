@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -138,6 +139,11 @@ func managedBackupDo(r *vaultv1.ManagedBackup) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
+	if r.Action != "remove" && r.Action != "prepare" && r.Action != "discard-prepared" {
+		if resumed, err := resumeReset(r); err != nil || resumed {
+			return nil, err
+		}
+	}
 	switch r.Action {
 	case "prepare-tpm":
 		if !managedDiskPath.MatchString(r.Disk) || r.Tpm != filepath.Join(filepath.Dir(r.Disk), "tpm") {
@@ -173,7 +179,7 @@ func managedBackupDo(r *vaultv1.ManagedBackup) ([]byte, error) {
 		if !managedDiskPath.MatchString(r.Disk) || !managedImagePrint.MatchString(r.ReferenceImage) {
 			return nil, errors.New("invalid managed islet disk")
 		}
-		return nil, s.ResetToReference(ctx, filepath.Join(referenceImages(r), r.ReferenceImage, "reference.qcow2"))
+		return nil, resetDisk(ctx, r, filepath.Join(referenceImages(r), r.ReferenceImage, "reference.qcow2"))
 	case "remove":
 		// Everything in the directory of the islet is its own: this account
 		// empties it, and root only removes the empty directory afterwards.
@@ -335,6 +341,14 @@ func managedBackupDo(r *vaultv1.ManagedBackup) ([]byte, error) {
 		}{points, used})
 	case "recover":
 		return nil, s.Recover(ctx)
+	case "recover-transient":
+		if err := validFirmware(r); err != nil {
+			return nil, err
+		}
+		if err := s.Recover(ctx); err != nil {
+			return nil, err
+		}
+		return nil, discardTransientFirmware(r)
 	case "save":
 		if r.Count != 0 {
 			_, err := s.CreateAutomatic(ctx, int(r.Count))
@@ -479,4 +493,22 @@ func isletsGroups() []uint32 {
 // previousDir is where a renewal keeps the former version of an islet.
 func previousDir(r *vaultv1.ManagedBackup) string {
 	return filepath.Join(filepath.Dir(r.Disk), "previous")
+}
+
+func resetDisk(ctx context.Context, r *vaultv1.ManagedBackup, reference string) error {
+	var nonce [16]byte
+	rand.Read(nonce[:])
+	change := diskChange{ID: hex.EncodeToString(nonce[:]), Kind: "reset"}
+	return changeDisk(r, change, func(next string) error {
+		s := backups.Store{Disk: r.Disk, NVRAM: r.Nvram, TPM: r.Tpm, Machine: r.Machine}
+		capacity, err := s.ResetCapacity(ctx, reference)
+		if err != nil {
+			return err
+		}
+		// Reject unreadable point metadata before committing the reset.
+		if _, err := s.List(); err != nil {
+			return err
+		}
+		return diskimage.CreateOverlay(ctx, reference, next, capacity)
+	}, nil)
 }

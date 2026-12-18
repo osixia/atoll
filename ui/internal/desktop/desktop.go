@@ -1379,6 +1379,9 @@ func (a *App) Startup(ctx context.Context) {
 			a.publishAll()
 		})
 	}
+	if a.Pointer != nil {
+		go a.Pointer.Run(ctx, func() { a.emit("pointer:changed", nil) })
+	}
 	go a.Display.Run(ctx, func() {
 		a.emit("display:changed", nil)
 		a.followScreens()

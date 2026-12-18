@@ -32,7 +32,7 @@ const managedRenderNode = "/dev/dri/renderD128"
 // images, or the personal ones of its person (islets.referenceDirectory).
 // reference is the print of the image the disk stands on, in referenceImages:
 // entry.Image, or a frozen image of the person above it.
-func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys []isletfile.Key, sessionUID uint32, images, reference, referenceImages string) (uuid string, err error) {
+func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys []isletfile.Key, sessionUID uint32, images, reference, referenceImages string, revocations func() []string) (uuid string, err error) {
 	if entry.Index < 0 || entry.Index >= envlist.HostIndex {
 		return "", errors.New("invalid managed islet index")
 	}
@@ -46,11 +46,6 @@ func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys 
 	}
 	if !managedIsletID.MatchString(entry.ID) || !entry.Islet || !entry.Fresh {
 		return "", errors.New("invalid catalogue reservation")
-	}
-	if reference != entry.Image {
-		if err := frozenLineage(referenceImages, reference, entry.Image); err != nil {
-			return "", err
-		}
 	}
 	personal := images != isletimages.Images
 	raw, err := isletimages.ReadMetadata(images, entry.Image, "manifest.json", 64<<10)
@@ -167,6 +162,9 @@ func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys 
 		return "", err
 	}
 	diskCreated = true
+	if err := checkNewInstance(images, entry.Image, referenceImages, reference, revocations()); err != nil {
+		return "", err
+	}
 	if _, err := sysvm.Virsh(ctx, []byte(definition), "define", "--validate", "/dev/stdin"); err != nil {
 		// The command may have completed on the server before its client was
 		// interrupted. Retain the mount if libvirt did persist this UUID.
@@ -194,10 +192,24 @@ func managedRender3D(m isletfile.Manifest, renderNode bool) bool {
 	return m.Wishes.Graphics3D && m.System == "linux" && m.Architecture == "amd64" && renderNode
 }
 
+// Check at reservation completion and again immediately before definition:
+// trust may change while the new overlay is being created.
+func checkNewInstance(images, image, references, reference string, revoked []string) error {
+	if reference != image {
+		if err := frozenLineage(references, reference, image, revoked); err != nil {
+			return err
+		}
+	}
+	return isletimages.CheckRevocations(images, isletimages.Images, image, revoked)
+}
+
 // frozenLineage checks that the frozen image print descends from ancestor,
 // through the frozen images the agent kept in dir (ARCHITECTURE.md 12.11).
-func frozenLineage(dir, print, ancestor string) error {
+func frozenLineage(dir, print, ancestor string, revoked []string) error {
 	for range 16 {
+		if err := isletimages.CheckSigner(dir, print, revoked); err != nil {
+			return err
+		}
 		raw, err := isletimages.ReadMetadata(dir, print, isletimages.FrozenFile, 4096)
 		if err != nil {
 			return err

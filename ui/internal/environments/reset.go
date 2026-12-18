@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/osixia/atoll/contracts/backups"
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -12,8 +12,8 @@ type resetEngine interface {
 	ResetIslet(context.Context, string, string) error
 }
 
-// Reset restores installed content, without changing host permissions or the
-// machine's identity. It shares the open/close operation lock with backups.
+// Reset restores installed content and discards the islet's previous points.
+// It shares the open/close operation lock with backups.
 func (m *Manager) ResetIslet(ctx context.Context, id, reference string, completed ...func() error) error {
 	e, ok := Find(id)
 	if !ok || !e.Imported || !e.Backupable {
@@ -42,10 +42,16 @@ func (m *Manager) ResetIslet(ctx context.Context, id, reference string, complete
 
 func (l *Libvirt) ResetIslet(ctx context.Context, id, reference string) error {
 	// Over the reference osixia-atoll-agent verified, never the path given here.
-	_, err := l.managedCall(ctx, id, agentv1.Action_ACTION_MANAGED_ISLET_RESET)
+	_, err := (agentipc.Client{}).Call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_RESET, Environment: id, ConfirmIsletReset: true})
 	return err
 }
 
 func (s *Simulated) ResetIslet(ctx context.Context, id, _ string) error {
-	return s.SaveBackup(ctx, id, backups.BeforeReset)
+	if err := s.wait(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.backups, id)
+	return nil
 }

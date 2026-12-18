@@ -26,9 +26,12 @@ const (
 	ChosenStartupSound = "startupSound"
 )
 
-// InputKeys are the options of the keyboard and the mouse, each chosen on
+// InputKeys are the options of the keyboard, mouse and touchpad, each chosen on
 // its own (desktop input_policy.go).
-var InputKeys = []string{"keyboardLayout", "keyboardRepeat", "pointerLeftHanded", "pointerSpeed", "naturalScroll", "pointerAcceleration"}
+var InputKeys = []string{
+	"keyboardLayout", "keyboardRepeat", "pointerLeftHanded", "pointerSpeed", "naturalScroll", "pointerAcceleration",
+	"touchpadTapToClick", "touchpadDisableWhileTyping", "touchpadDisableWithMouse",
+}
 
 var appearanceKeys = append([]string{ChosenBatteryPercentage, ChosenWavesHidden, ChosenWavesStill, ChosenHomeCards, ChosenBackground, ChosenVoiceEnhancement, ChosenReducedUSBAudio, ChosenScreenOff, ChosenDefaultIslet, ChosenAskDevices, ChosenScreenReader, ChosenVoiceSpeed, ChosenHighContrast, ChosenStartupSound}, InputKeys...)
 

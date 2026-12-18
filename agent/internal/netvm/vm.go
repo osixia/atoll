@@ -1123,6 +1123,8 @@ func (m *Manager) Diagnosis() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {
+	case m.status.GetConnectivity() == netvmv1.Connectivity_CONNECTIVITY_IPV6_ONLY:
+		return "Atoll ne peut pas accéder à Internet sur ce réseau IPv6. Essayez un autre réseau."
 	case m.status == nil || m.status.Uplink == nil:
 		return "Cet ordinateur n’est connecté à aucun réseau."
 	case m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_PORTAL:

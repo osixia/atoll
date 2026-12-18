@@ -63,7 +63,7 @@ var errOtherExport = errors.New("Le dossier d’export de cet ordinateur n’est
 // record written last.
 func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, newComputer bool, now time.Time) (bool, error) {
 	cleanStagedExports(dir)
-	if !newComputer {
+	if !newComputer || t.store.Managed() {
 		return false, nil
 	}
 	raw, err := readKept(filepath.Join(dir, orgfile.Name))
@@ -216,7 +216,7 @@ func fileOperation(fingerprint [sha256.Size]byte) string {
 // back. Interrupted, it goes on at the next start, the record written last.
 // It reports whether it changed the people.
 func applyKeptPeople(ctx context.Context, dir string, t *policyTransfer, now time.Time) (bool, error) {
-	if !t.iso || t.people == nil || !t.people.New() {
+	if !t.iso || t.people == nil || !t.people.New() || t.store.Managed() {
 		return false, nil
 	}
 	raw, err := readKept(filepath.Join(dir, orgfile.Name))
@@ -422,9 +422,9 @@ func readKept(path string) ([]byte, error) {
 	return b, nil
 }
 
-// errNotNew refuses an organization file once someone came, or chose or
-// started at the welcome screen.
-var errNotNew = errors.New("Quelqu’un est déjà venu sur cet ordinateur : son organisation ne change plus ici.")
+// errNotNew refuses a file after enrollment or once a person has started
+// or been chosen at the welcome screen.
+var errNotNew = errors.New("Cet ordinateur n’accepte plus de fichier d’organisation.")
 
 // errNoExport refuses an organization file whose export is neither kept nor
 // beside it on its key.
@@ -442,7 +442,9 @@ var errNoExport = errors.New("Les réglages qui vont avec ce fichier d’organis
 // Interrupted, the next start ends it, as it ends the application of a
 // kept file.
 func useOrganizationFile(ctx context.Context, dir string, raw []byte, key keyFiles, at *agentv1.UsbFile, t *policyTransfer, newComputer bool, now time.Time) error {
-	if !newComputer {
+	// Enrollment can finish before the first person starts. A pending
+	// request alone does not install an MDM anchor.
+	if !newComputer || t.store.Managed() {
 		return errNotNew
 	}
 	file, err := orgfile.Read(raw, now)

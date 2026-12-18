@@ -198,8 +198,11 @@ func TestInputOptions(t *testing.T) {
 		t.Fatalf("refused: %v (%s)", err, data)
 	}
 	var changed policy.Policy
-	writeChanged(&changed, pointerOptions, pointer.Defaults, pointer.Settings{Acceleration: true, Speed: 0.5})
-	if changed.PointerSpeed == nil || changed.PointerSpeed.Value != 0.5 || changed.PointerLeftHanded != nil || changed.PointerAcceleration != nil {
+	faster := pointer.Defaults
+	faster.Speed = 0.5
+	writeChanged(&changed, pointerOptions, pointer.Defaults, faster)
+	if changed.PointerSpeed == nil || changed.PointerSpeed.Value != 0.5 || changed.PointerLeftHanded != nil || changed.PointerAcceleration != nil ||
+		changed.TouchpadTapToClick != nil || changed.TouchpadDisableWhileTyping != nil || changed.TouchpadDisableWithMouse != nil {
 		t.Fatalf("written: %+v", changed)
 	}
 	if len(preferences.InputKeys) != len(keyboardOptions)+len(pointerOptions) {
@@ -218,6 +221,39 @@ func TestInputOptions(t *testing.T) {
 	_ = a.Preferences.MarkChosen("pointerSpeed")
 	if _, ok := dueOptions(a, pointerOptions, pointer.Defaults); ok {
 		t.Fatal("a proposal applied over the person's choice")
+	}
+}
+
+func TestTouchpadPolicy(t *testing.T) {
+	a := &App{Preferences: preferences.Load("")}
+	p := policy.Policy{
+		TouchpadTapToClick:         &policy.Setting[bool]{Value: true},
+		TouchpadDisableWhileTyping: &policy.Setting[bool]{Value: true, Imposed: true},
+		TouchpadDisableWithMouse:   &policy.Setting[bool]{Value: false, Imposed: true},
+	}
+	a.setPolicy(p)
+	current := pointer.Settings{Speed: 0.5, DisableWithMouse: true}
+	want, changed := dueOptions(a, pointerOptions, current)
+	if !changed || want != (pointer.Settings{Speed: 0.5, TapToClick: true, DisableWhileTyping: true}) {
+		t.Fatalf("due: %+v", want)
+	}
+	api := NewAPI(a)
+	next := want
+	next.DisableWithMouse = true
+	if err := chooseOptions(api, pointerOptions, want, next); err != errImposed {
+		t.Fatalf("changed an imposed option: %v", err)
+	}
+	next = want
+	next.TapToClick = false
+	if err := chooseOptions(api, pointerOptions, want, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, changed := dueOptions(a, pointerOptions, next); changed {
+		t.Fatal("proposal applied over personal choice")
+	}
+	p.Imposed = true
+	if !inputImposed(p.Normalized())["touchpadTapToClick"] {
+		t.Fatal("lost global lock")
 	}
 }
 

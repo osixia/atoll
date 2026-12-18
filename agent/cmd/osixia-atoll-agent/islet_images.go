@@ -35,6 +35,9 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 		log.Printf("islets: image manifest refused: %v", err)
 		return nil, errors.New("Ce fichier d’îlot n’est pas valide.")
 	}
+	if isletfile.RevokedID(isletfile.SignerID(r.IsletSignature), s.revocations()) {
+		return nil, isletfile.ErrRevoked
+	}
 	if !verified && s.verifiedOnly != nil && s.verifiedOnly() {
 		return nil, errors.New("Cet ordinateur n’accepte que des îlots d’un éditeur de confiance.")
 	}
@@ -67,6 +70,11 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 	}
 	manifest, signature, path, session := r.IsletManifest, r.IsletSignature, r.IsletDiskPath, s.session
 	already := func() bool { return isletimages.Has(dir, m.Disk.SHA256) }
+	if already() {
+		if err := isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, s.revocations()); err != nil {
+			return nil, err
+		}
+	}
 	// A registry proof is persisted even when the immutable disk was already here.
 	if !personal && isletimages.Has(dir, m.Disk.SHA256) {
 		if err := isletimages.RegistryProof(dir, m.Disk.SHA256, proof.Catalog, proof.Signature); err != nil {
@@ -101,8 +109,19 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 			if err != nil || len(chain) >= isletfile.MaxChain {
 				return isletimages.ErrChain
 			}
+			if err := isletimages.CheckRevocations(dir, s.images, m.From.SHA256, s.revocations()); err != nil {
+				return err
+			}
 		}
 		err := isletimages.KeepContext(ctx, target, m, manifest, signature, path, session, progress)
+		if err == nil {
+			revoked := s.revocations()
+			if isletfile.RevokedID(isletfile.SignerID(signature), revoked) ||
+				proof != nil && isletfile.RevokedID(isletfile.SignerID(proof.Signature), revoked) {
+				return isletfile.ErrRevoked
+			}
+			err = isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, revoked)
+		}
 		if err == nil && proof != nil {
 			err = isletimages.RegistryProof(target, m.Disk.SHA256, proof.Catalog, proof.Signature)
 		}

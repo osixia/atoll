@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { beginMiniSwitch, enterMiniContent, fitMiniHeight, setMiniFrame } from './lib/mini-switch';
 import { fadeInWindow, fadeOutWindow, pageMotion, playPageMotion, tabsOf } from './lib/page-motion';
 import { LifeBuoy } from 'lucide-react';
-import { isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
+import { isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onPointer, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
 import { pageTitle, titles } from './navigation';
 import { pageIcons } from './components/page-icons';
 import { replayLogo } from './components/osixia-atoll-logo';
@@ -234,6 +234,7 @@ export default function App() {
     });
     const offPower = onPower(updates.changed);
     const offDisplay = onDisplay(updates.changed);
+    const offPointer = onPointer(updates.changed);
     const offEnvironments = onEnvironments(updates.changed);
     const offFiles = onFiles(updates.changed);
     // Audio, simulated network transitions and screen changes are pushed by
@@ -246,7 +247,7 @@ export default function App() {
     void updates.now().then(next => { if (initialRevision === pageRevision && next?.visible) reveal(); }).catch(e => setError(String(e)));
     return () => {
       updates.stop();
-      mounted.current = false; offAudio(); offView(); offBlank(); offShutdown(); offNetwork(); offPower(); offDisplay(); offEnvironments(); offFiles();
+      mounted.current = false; offAudio(); offView(); offBlank(); offShutdown(); offNetwork(); offPower(); offDisplay(); offPointer(); offEnvironments(); offFiles();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);

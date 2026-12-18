@@ -49,17 +49,24 @@ var ownPrefix = netip.MustParsePrefix("fd61:746f:6c6c::/48")
 // nat64Want is what the network gives that decides the translation: the
 // IPv6 resolvers to find the prefix with and to map. Empty, no translation.
 type nat64Want struct {
+	connection, iface string
+	router            netip.Addr
+	prefix            netip.Prefix // Live PREF64 of this connection, ahead of DNS.
+
 	resolvers []netip.Addr
 	// why it is wanted or not, logged when it changes.
 	why string
 }
 
 func (w nat64Want) key() string {
+	if len(w.resolvers) == 0 {
+		return ""
+	}
 	parts := make([]string, len(w.resolvers))
 	for i, r := range w.resolvers {
 		parts[i] = r.String()
 	}
-	return strings.Join(parts, " ")
+	return strings.Join([]string{w.connection, w.iface, w.router.String(), w.prefix.String(), strings.Join(parts, " ")}, "|")
 }
 
 // translation is a translation running: the prefix of the NAT64 of the
@@ -94,12 +101,30 @@ type translator struct {
 	busy    bool
 	failed  time.Time
 	stop    func()
+	cancel  context.CancelFunc
+	missing bool
 }
 
-// follow starts, changes or stops the translation for w, without waiting:
-// the prefix is asked of the network and tayga started meanwhile. It
-// returns the translation running, nil while none does.
+// A timeout, a local startup failure or a pending discovery is not evidence
+// that the network lacks translation.
+func (x *translator) unavailable() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.missing
+}
+
+var errNoNAT64 = errors.New("the network announces no NAT64")
+
 func (x *translator) follow(w nat64Want) *translation {
+	return x.followWith(w, discoverPrefix, runTayga)
+}
+
+type discovery func(context.Context, []netip.Addr) (netip.Prefix, error)
+type launch func(translation, func()) (func(), error)
+
+// Only one setup may own the tunnel. A change of connection or a newly
+// advertised prefix cancels the previous discovery, even with identical DNS.
+func (x *translator) followWith(w nat64Want, discover discovery, run launch) *translation {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if w.why != x.why {
@@ -108,61 +133,83 @@ func (x *translator) follow(w nat64Want) *translation {
 	}
 	key := w.key()
 	if key != x.want {
-		x.want, x.failed = key, time.Time{}
+		x.want, x.failed, x.missing = key, time.Time{}, false
+		if x.cancel != nil {
+			x.cancel()
+		}
 		if x.stop != nil {
 			x.stop()
 			x.stop, x.current = nil, nil
 		}
 	}
 	if key != "" && x.current == nil && !x.busy && time.Since(x.failed) > taygaRetry {
-		x.busy = true
-		go x.start(key, w)
+		ctx, cancel := context.WithCancel(context.Background())
+		x.busy, x.cancel = true, cancel
+		go func() {
+			defer cancel()
+			x.start(ctx, w, discover, run)
+		}()
 	}
 	return x.current
 }
 
-func (x *translator) start(key string, w nat64Want) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	prefix, err := discoverPrefix(ctx, w.resolvers)
-	cancel()
-	var t *translation
-	var stop func()
+func (x *translator) start(ctx context.Context, w nat64Want, discover discovery, run launch) {
+	t := &translation{prefix: w.prefix}
+	var err error
+	if !t.prefix.IsValid() {
+		ask, cancel := context.WithTimeout(ctx, 10*time.Second)
+		t.prefix, err = discover(ask, w.resolvers)
+		cancel()
+	}
 	if err == nil {
-		t = &translation{prefix: prefix, resolvers: w.resolvers[:min(len(w.resolvers), len(mappedResolvers))]}
-		stop, err = runTayga(*t, x.lost(key))
+		for _, r := range w.resolvers {
+			if !t.prefix.Contains(r) && !ownPrefix.Contains(r) && len(t.resolvers) < len(mappedResolvers) {
+				t.resolvers = append(t.resolvers, r)
+			}
+		}
+		if !validNAT64Prefix(t.prefix) || len(t.resolvers) == 0 {
+			err = errors.New("invalid or overlapping network translation")
+		}
+	}
+	var stop func()
+	// The process may exit even before run returns.
+	exited := false
+	if err == nil && ctx.Err() == nil {
+		stop, err = run(*t, func() {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			exited = true
+			if x.current == t {
+				log.Printf("nat64: tayga ended")
+				x.current, x.stop, x.failed = nil, nil, time.Now()
+			}
+		})
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.busy = false
-	if err != nil {
-		log.Printf("nat64: %v", err)
-		x.failed = time.Now()
-		return
-	}
-	if key != x.want {
-		stop()
-		return
-	}
-	log.Printf("nat64: translating toward %s", prefix)
-	x.current, x.stop = t, stop
-}
-
-// lost forgets the translation of key when tayga ends by itself: tried
-// again after taygaRetry.
-func (x *translator) lost(key string) func() {
-	return func() {
-		x.mu.Lock()
-		defer x.mu.Unlock()
-		if x.want == key && x.current != nil {
-			log.Printf("nat64: tayga ended")
-			x.current, x.stop, x.failed = nil, nil, time.Now()
+	x.busy, x.cancel = false, nil
+	if ctx.Err() != nil {
+		if stop != nil {
+			stop()
 		}
+		return
 	}
+	if err != nil || exited {
+		if err != nil {
+			log.Printf("nat64: %v", err)
+		}
+		x.failed = time.Now()
+		x.missing = errors.Is(err, errNoNAT64)
+		return
+	}
+	log.Printf("nat64: translating toward %s", t.prefix)
+	x.current, x.stop, x.missing = t, stop, false
 }
 
 // discoverPrefix asks the resolvers of the network for ipv4only.arpa (RFC
 // 7050): a NAT64 synthesizes its prefix before the IPv4 of the name.
 func discoverPrefix(ctx context.Context, resolvers []netip.Addr) (netip.Prefix, error) {
+	var transient error
 	for _, r := range resolvers {
 		server := netip.AddrPortFrom(r, 53).String()
 		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -172,6 +219,10 @@ func discoverPrefix(ctx context.Context, resolvers []netip.Addr) (netip.Prefix, 
 		addrs, err := resolver.LookupNetIP(ask, "ip6", "ipv4only.arpa.")
 		cancel()
 		if err != nil {
+			var dns *net.DNSError
+			if !errors.As(err, &dns) || !dns.IsNotFound {
+				transient = err
+			}
 			continue
 		}
 		for _, a := range addrs {
@@ -180,31 +231,10 @@ func discoverPrefix(ctx context.Context, resolvers []netip.Addr) (netip.Prefix, 
 			}
 		}
 	}
-	return netip.Prefix{}, errors.New("the network announces no NAT64")
-}
-
-// nat64Prefix is the prefix of a, an address the NAT64 of the network
-// synthesized for ipv4only.arpa: a /96 before 192.0.0.170 or 192.0.0.171,
-// never one of the VM, of the link, nor a special one. The answer comes
-// from the network, untrusted: a false prefix only sends the translated
-// traffic elsewhere on the network, as its router could.
-func nat64Prefix(a netip.Addr) (netip.Prefix, bool) {
-	a = a.WithZone("")
-	if !a.Is6() || a.Is4In6() {
-		return netip.Prefix{}, false
+	if transient != nil {
+		return netip.Prefix{}, transient
 	}
-	b := a.As16()
-	if b[12] != 192 || b[13] != 0 || b[14] != 0 || (b[15] != 170 && b[15] != 171) {
-		return netip.Prefix{}, false
-	}
-	var p [16]byte
-	copy(p[:12], b[:12])
-	pa := netip.AddrFrom16(p)
-	if pa.IsLoopback() || pa.IsUnspecified() || pa.IsMulticast() || pa.IsLinkLocalUnicast() || ownPrefix.Contains(pa) ||
-		netip.MustParsePrefix("::/96").Contains(pa) {
-		return netip.Prefix{}, false
-	}
-	return netip.PrefixFrom(pa, 96), true
+	return netip.Prefix{}, errNoNAT64
 }
 
 // runTayga sets up the translation of t and starts tayga; stop undoes it.

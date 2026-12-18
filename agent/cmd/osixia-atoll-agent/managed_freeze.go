@@ -221,7 +221,8 @@ func (m *managedIslets) switchVersion(ctx context.Context, id string, d *managed
 			return err
 		}
 		defer roots.Close()
-		images = roots.Images()
+		// ReadMetadata refuses magic links, including /proc/self/fd.
+		images = filepath.Join(space, "islets", "references", "images")
 	}
 	raw, err := isletimages.ReadMetadata(images, p.Image, "manifest.json", 64<<10)
 	if err != nil {
@@ -235,6 +236,16 @@ func (m *managedIslets) switchVersion(ctx context.Context, id string, d *managed
 	defer cancel()
 	if m.beginSwitch == nil || m.finishSwitch == nil {
 		return errors.New("disk transaction tracking unavailable")
+	}
+	// A key can be revoked between download and installation. Once begun,
+	// an interrupted replacement must finish with its original disk set.
+	if !p.Started {
+		if m.revokedKeys == nil {
+			return errors.New("missing revocation policy")
+		}
+		if err := isletimages.CheckRevocations(images, isletimages.Images, p.Image, m.revokedKeys()); err != nil {
+			return err
+		}
 	}
 	if err := m.beginSwitch(id); err != nil {
 		return err
@@ -309,7 +320,7 @@ func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet,
 			return err
 		}
 		defer roots.Close()
-		images = roots.Images()
+		images = filepath.Join(space, "islets", "references", "images")
 	}
 	raw, err := isletimages.ReadMetadata(images, entry.Image, "manifest.json", 64<<10)
 	if err != nil {
@@ -318,6 +329,12 @@ func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet,
 	manifest, err := isletfile.ParseManifest(raw)
 	if err != nil || manifest.Disk.SHA256 != entry.Image || manifest.Disk.Capacity <= 0 {
 		return errors.New("the image of this islet does not match its manifest")
+	}
+	if m.revokedKeys == nil {
+		return errors.New("missing revocation policy")
+	}
+	if err := isletimages.CheckRevocations(images, isletimages.Images, entry.Image, m.revokedKeys()); err != nil {
+		return err
 	}
 	if err := begin(); err != nil {
 		return err

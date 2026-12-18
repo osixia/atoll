@@ -3,6 +3,7 @@ package isletfile
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"strings"
 
@@ -12,6 +13,9 @@ import (
 // revoked are the public keys this build of Atoll never trusts, in
 // hexadecimal (distribution.RevokedKeys, ARCHITECTURE.md 12.9).
 var revoked = distribution.RevokedKeys
+
+// ErrRevoked refuses a new addition, even when unsigned files are allowed.
+var ErrRevoked = errors.New("Cet îlot ne peut plus être ajouté. Demandez une nouvelle version à son éditeur.")
 
 // MaxRevoked bounds a list of revoked keys a policy gives.
 const MaxRevoked = 256
@@ -38,8 +42,8 @@ func Revoked(public ed25519.PublicKey, extra []string) bool {
 	return slices.ContainsFunc(revoked, match) || slices.ContainsFunc(extra, match)
 }
 
-// Trusted are keys without those revoked: a revoked key is exactly an
-// unknown key, the file it signs is not verified, the catalog refused.
+// Trusted excludes revoked keys. Admission additionally rejects a revoked
+// signer with RevokedID, even when no trusted signature is required.
 func Trusted(keys []Key, extra []string) []Key {
 	return slices.DeleteFunc(slices.Clone(keys), func(k Key) bool { return Revoked(k.Public, extra) })
 }

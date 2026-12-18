@@ -39,9 +39,9 @@ type islets struct {
 	allowed      func() bool
 	// keys are those osixia-atoll-agent trusts for the files of islets: the
 	// catalogs trusted, without the keys revoked (ARCHITECTURE.md 12.9);
-	// verifiedOnly refuses an islet whose manifest none of them signed, on
-	// a computer of an organisation or whose policy refuses such files
-	// (policy.UnverifiedAccepted, ARCHITECTURE.md 12.7).
+	// verifiedOnly refuses an islet whose manifest none of them signed,
+	// when the organisation gives a catalog or the policy refuses such
+	// files (policy.UnverifiedAccepted, ARCHITECTURE.md 12.7).
 	keys         func() []isletfile.Key
 	verifiedOnly func() bool
 	revokedKeys  func() []string
@@ -77,6 +77,13 @@ type islets struct {
 	// person is the one of this start (persons.go): an islet added is
 	// theirs.
 	person func() string
+}
+
+func (s *islets) revocations() []string {
+	if s.revokedKeys != nil {
+		return s.revokedKeys()
+	}
+	return nil
 }
 
 // add trusts one islet more: its manifest and its signature verified here,
@@ -125,6 +132,22 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	if err := manifestRunsHere(m); err != nil {
 		return "", err
 	}
+	revoked := s.revocations()
+	if isletfile.RevokedID(isletfile.SignerID(signature), revoked) {
+		return "", isletfile.ErrRevoked
+	}
+	// Reservation precedes the disk copy. A retained image may have a
+	// signature even when the caller provides none.
+	if dir := s.referenceDirectory(m.Disk.SHA256); dir != "" && isletimages.Has(dir, m.Disk.SHA256) {
+		if err := isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, revoked); err != nil {
+			return "", err
+		}
+	} else if m.From != nil {
+		parent := m.From.SHA256
+		if err := isletimages.CheckRevocations(s.referenceDirectory(parent), s.images, parent, revoked); err != nil {
+			return "", err
+		}
+	}
 	if !verified && s.verifiedOnly != nil && s.verifiedOnly() {
 		return "", errors.New("Cet ordinateur n’accepte que des îlots d’un éditeur de confiance.")
 	}
@@ -165,11 +188,7 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	unverifiedInitial := false
 	if !verified && instance != "" && s.applied != nil {
 		p := s.applied()
-		var revoked []string
-		if s.revokedKeys != nil {
-			revoked = s.revokedKeys()
-		}
-		unverifiedInitial = !isletfile.RevokedID(isletfile.SignerID(signature), revoked) && !p.IsletChangesRefused() && p.Initial(policy.Named{Key: instance}, m.Disk.SHA256)
+		unverifiedInitial = !p.IsletChangesRefused() && p.Initial(policy.Named{Key: instance}, m.Disk.SHA256)
 		if unverifiedInitial {
 			unverifiedInitial = matchesTransferManifest(s.referenceDirectory(m.Disk.SHA256), m.Disk.SHA256, manifest, signature)
 		}
@@ -405,6 +424,9 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				return &agentv1.Response{Error: "La création de cet îlot n’est pas autorisée."}
 			}
 			if err := s.createManaged(ctx, e, r.Id); err != nil {
+				if errors.Is(err, isletfile.ErrRevoked) {
+					return &agentv1.Response{Error: isletfile.ErrRevoked.Error()}
+				}
 				log.Printf("managed catalogue creation %s: %v", e.ID, err)
 				return &agentv1.Response{Error: "Cet îlot n’a pas pu être créé."}
 			}

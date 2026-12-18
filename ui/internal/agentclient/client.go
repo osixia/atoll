@@ -1105,6 +1105,12 @@ func (c *Client) RestoreIslet(ctx context.Context, id string) error {
 var validPrint = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func (c *Client) AuthorizeIsletReset(ctx context.Context, id string) error {
+	// Check compatibility before asking the guest to close. Older agents
+	// reject unknown fields and cannot perform the confirmed reset.
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, Environment: id, ConfirmIsletReset: true})
+}
+
+func (c *Client) AuthorizeIsletRemoval(ctx context.Context, id string) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, Environment: id})
 }
 

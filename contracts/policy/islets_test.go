@@ -103,6 +103,12 @@ func TestIsletInstalled(t *testing.T) {
 func TestSourcesOfIslets(t *testing.T) {
 	key := strings.Repeat("ab", 32)
 	catalog := Organization{Name: "Atelier", Catalog: &OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: key}}
+	// Enrollment alone leaves unverified imports and the creator available.
+	managed := ResolveOrganization(Organization{}, &Organization{Name: "Atelier"}, true)
+	if !(Policy{}).UnverifiedAccepted(managed) || (Policy{IsletFilesDisabled: true}).UnverifiedAccepted(managed) ||
+		(Policy{}).UnverifiedAccepted(ResolveOrganization(Organization{}, &catalog, true)) {
+		t.Fatal("MDM enrollment must respect the effective catalog and policy")
+	}
 	if !(Policy{}).UnverifiedAccepted(Organization{}) || !(Policy{}).UnverifiedAccepted(Organization{Name: "Famille"}) || (Policy{IsletFilesDisabled: true}).UnverifiedAccepted(Organization{}) || (Policy{}).UnverifiedAccepted(catalog) {
 		t.Fatal("unverified")
 	}

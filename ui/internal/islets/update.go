@@ -89,6 +89,9 @@ func (s *Store) update(ctx context.Context, id string, src io.Reader, expect fun
 		return Record{}, ErrRefused
 	}
 	m := f.Manifest
+	if err := s.checkRevocations(m, f.Signature); err != nil {
+		return Record{}, err
+	}
 	if m.Architecture != former.Arch() || !f.Verified || m.Publisher == nil || m.Publisher.ID != former.Publisher || m.Publisher.Islet != former.PublisherIslet {
 		return Record{}, ErrNotUpdatable
 	}

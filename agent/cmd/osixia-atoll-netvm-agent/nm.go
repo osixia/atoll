@@ -101,7 +101,9 @@ const portalConfig = "/etc/NetworkManager/conf.d/portal.conf"
 type manager struct {
 	conn *dbus.Conn
 	// nat64 translates toward the NAT64 of a network that offers only IPv6.
-	nat64 translator
+	nat64   translator
+	pref64  *pref64Cache
+	primary dbus.ObjectPath
 
 	mu sync.Mutex
 	// config is the latest configuration applied; given, the connections
@@ -558,6 +560,7 @@ func (m *manager) status() *netvmv1.Status {
 	read := reportProperties(m.conn)
 	nm, err := read(nmPath, nmName)
 	if err != nil {
+		m.noUplink()
 		return s
 	}
 	var wifi, ethernet []device
@@ -602,6 +605,14 @@ func (m *manager) status() *netvmv1.Status {
 	}
 	if primary := value[dbus.ObjectPath](nm, "PrimaryConnection"); primary != "/" && primary != "" {
 		s.Uplink = m.uplink(primary, read)
+		// NetworkManager can report full connectivity over IPv6 alone.
+		// Keep the sign-in page ahead of a translation diagnosis.
+		if m.nat64.unavailable() && value[uint32](nm, "Connectivity") != 2 {
+			s.Connectivity = netvmv1.Connectivity_CONNECTIVITY_IPV6_ONLY
+			return s
+		}
+	} else {
+		m.noUplink()
 	}
 	switch value[uint32](nm, "Connectivity") {
 	case 1:
@@ -768,15 +779,35 @@ func (m *manager) active(path dbus.ObjectPath, mac string, read propertyReader) 
 	return r
 }
 
+// A disconnected network must leave neither a default route nor a
+// reusable router announcement, even if the next router uses the same address.
+func (m *manager) noUplink() {
+	if m.primary != "" && m.pref64 != nil {
+		m.pref64.clear()
+	}
+	m.primary = ""
+	m.nat64.follow(nat64Want{})
+}
+
 // uplink is what the network gave the primary connection: in IPv4, or by
 // the translation toward its NAT64 when it offers only IPv6 (nat64.go).
 func (m *manager) uplink(primary dbus.ObjectPath, read propertyReader) *netvmv1.Uplink {
+	if m.primary != "" && m.primary != primary {
+		m.noUplink()
+	}
+	m.primary = primary
 	a, err := read(primary, nmActive)
 	if err != nil {
+		m.noUplink()
 		return nil
 	}
 	u := m.uplink4(a, read)
-	t := m.nat64.follow(nat64Wanted(a, u, read))
+	w := nat64Wanted(a, u, read)
+	w.connection = string(primary)
+	if m.pref64 != nil && len(w.resolvers) > 0 {
+		w.prefix = m.pref64.lookup(w.iface, w.router)
+	}
+	t := m.nat64.follow(w)
 	if t == nil {
 		return u
 	}
@@ -800,8 +831,8 @@ func (m *manager) uplink(primary dbus.ObjectPath, read propertyReader) *netvmv1.
 // router and no way out in IPv4: no IPv4 router, or NetworkManager seeing
 // no Internet in IPv4. Its test in IPv6 may fail too, limited, on a network
 // whose IPv6 works (a box giving a local IPv4 without a way out, 11
-// décembre 2026): the prefix asked of the resolvers of the network decides
-// (discoverPrefix), none found, no translation. A captive portal keeps it
+// décembre 2026): a router advertisement or a DNS answer decides
+// whether translation is possible. A captive portal keeps it
 // off: the page comes first.
 func nat64Wanted(a map[string]dbus.Variant, u *netvmv1.Uplink, read propertyReader) nat64Want {
 	config := value[dbus.ObjectPath](a, "Ip6Config")
@@ -812,26 +843,28 @@ func nat64Wanted(a map[string]dbus.Variant, u *netvmv1.Uplink, read propertyRead
 	if err != nil || value[string](c, "Gateway") == "" {
 		return nat64Want{why: "no IPv6 router"}
 	}
-	if u != nil && u.Gateway != "" {
-		devices, _ := a["Devices"].Value().([]dbus.ObjectPath)
-		if len(devices) == 0 {
-			return nat64Want{why: "no device"}
-		}
-		d, err := read(devices[0], nmDevice)
-		if err != nil {
-			return nat64Want{why: "device unreadable"}
-		}
-		// 1 none, 2 portal, 3 limited, 4 full (NMConnectivityState).
-		four, six := value[uint32](d, "Ip4Connectivity"), value[uint32](d, "Ip6Connectivity")
-		if (four != 1 && four != 3) || (six != 3 && six != 4) {
-			return nat64Want{why: fmt.Sprintf("connectivity IPv4 %d, IPv6 %d", four, six)}
-		}
+	devices, _ := a["Devices"].Value().([]dbus.ObjectPath)
+	if len(devices) == 0 {
+		return nat64Want{why: "no device"}
 	}
-	w := nat64Want{why: "no IPv6 resolver"}
+	d, err := read(devices[0], nmDevice)
+	if err != nil {
+		return nat64Want{why: "device unreadable"}
+	}
+	// 1 none, 2 portal, 3 limited, 4 full (NMConnectivityState).
+	four, six := value[uint32](d, "Ip4Connectivity"), value[uint32](d, "Ip6Connectivity")
+	if four == 2 || six == 2 || (u != nil && u.Gateway != "" && ((four != 1 && four != 3) || (six != 3 && six != 4))) {
+		return nat64Want{why: fmt.Sprintf("connectivity IPv4 %d, IPv6 %d", four, six)}
+	}
+	router, err := netip.ParseAddr(value[string](c, "Gateway"))
+	if err != nil || !router.Is6() || router.Is4In6() || router.IsMulticast() || router.IsUnspecified() || router.IsLoopback() {
+		return nat64Want{why: "invalid IPv6 router"}
+	}
+	w := nat64Want{why: "no IPv6 resolver", iface: value[string](d, "Interface"), router: router.WithZone("")}
 	servers, _ := c["Nameservers"].Value().([][]byte)
 	for _, s := range servers {
 		if r, ok := netip.AddrFromSlice(s); ok && r.Is6() && !r.Is4In6() && !r.IsLinkLocalUnicast() && !r.IsMulticast() &&
-			!r.IsLoopback() && !r.IsUnspecified() && len(w.resolvers) < len(mappedResolvers) {
+			!r.IsLoopback() && !r.IsUnspecified() && !ownPrefix.Contains(r) && len(w.resolvers) < len(mappedResolvers) {
 			w.resolvers = append(w.resolvers, r)
 		}
 	}

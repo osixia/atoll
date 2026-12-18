@@ -88,11 +88,11 @@ func (s *Store) NewInstance(ctx context.Context, id string) (Record, error) {
 // osixia-atoll-agent, which gives its identifier. The caller holds s.importing.
 func (s *Store) instanceOf(ctx context.Context, from Record, as As, prepared string) (Record, error) {
 	dir := s.imagePath(from.Image)
-	manifest, err := os.ReadFile(filepath.Join(dir, imageManifest))
+	manifest, err := readImageMetadata(dir, imageManifest, isletfile.MaxManifest)
 	if err != nil {
 		return Record{}, err
 	}
-	signature, err := os.ReadFile(filepath.Join(dir, imageSignature))
+	signature, err := readImageMetadata(dir, imageSignature, 4096)
 	if errors.Is(err, os.ErrNotExist) {
 		signature = nil
 	} else if err != nil {
@@ -103,8 +103,9 @@ func (s *Store) instanceOf(ctx context.Context, from Record, as As, prepared str
 		log.Printf("islets: image of %s: %v", from.ID, err)
 		return Record{}, ErrRefused
 	}
-	// Its key revoked since, or this computer no longer taking unsigned
-	// islets: no instance more.
+	if err := s.checkRevocations(m, signature); err != nil {
+		return Record{}, err
+	}
 	if !verified && (from.Verified || s.Unverified == nil || !s.Unverified()) {
 		log.Printf("islets: image %s of %s unverified: %d keys, signature of %d bytes, in %s", from.Image, from.ID, len(s.keys()), len(signature), dir)
 		return Record{}, ErrUnverified
@@ -268,12 +269,12 @@ func (s *Store) signedAt(dir, print, publisher, islet, version string) (Record, 
 	if !exists(filepath.Join(dir, referenceFile)) {
 		return Record{}, false
 	}
-	manifest, err := os.ReadFile(filepath.Join(dir, imageManifest))
-	if err != nil || len(manifest) > 64<<10 {
+	manifest, err := readImageMetadata(dir, imageManifest, isletfile.MaxManifest)
+	if err != nil {
 		return Record{}, false
 	}
-	signature, err := os.ReadFile(filepath.Join(dir, imageSignature))
-	if err != nil || len(signature) > 4096 {
+	signature, err := readImageMetadata(dir, imageSignature, 4096)
+	if err != nil {
 		return Record{}, false
 	}
 	m, verified, err := isletfile.VerifyManifest(manifest, signature, s.keys())
@@ -314,15 +315,18 @@ func (s *Store) InstanceOfHash(ctx context.Context, hash, publisher, name string
 		return Record{}, ErrNoImage
 	}
 	dir := s.imagePath(hash)
-	raw, err := os.ReadFile(filepath.Join(dir, imageManifest))
+	raw, err := readImageMetadata(dir, imageManifest, isletfile.MaxManifest)
 	if err != nil {
 		return Record{}, ErrNoImage
 	}
-	signature, err := os.ReadFile(filepath.Join(dir, imageSignature))
+	signature, err := readImageMetadata(dir, imageSignature, 4096)
 	if err != nil && !(publisher == "" && name == "" && errors.Is(err, os.ErrNotExist)) {
 		return Record{}, ErrUnverified
 	}
 	m, verified, err := isletfile.VerifyManifest(raw, signature, s.keys())
+	if err := s.checkRevocations(m, signature); err != nil {
+		return Record{}, err
+	}
 	signed := verified && m.Publisher.ID == publisher && m.Publisher.Islet == name
 	unverified := !verified && publisher == "" && name == "" && s.Unverified != nil && s.Unverified()
 	if err != nil || !signed && !unverified || m.Disk.SHA256 != hash {

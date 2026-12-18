@@ -16,6 +16,7 @@ import (
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/frame"
+	"golang.org/x/sys/unix"
 )
 
 // The firmware state of an islet: its boot variables and the files of its
@@ -30,6 +31,45 @@ const (
 )
 
 var tpmFileName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// discardTransientFirmware runs under the islet's account with the guest and
+// swtpm stopped. Every cold start repeats it, even after an interrupted start.
+// Libvirt creates fresh variables from its template and swtpm starts empty.
+func discardTransientFirmware(r *vaultv1.ManagedBackup) error {
+	if r.Nvram != "" {
+		if err := unix.Unlink(r.Nvram); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if r.Tpm == "" {
+		return nil
+	}
+	fd, err := unix.Open(r.Tpm, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	dir := os.NewFile(uintptr(fd), r.Tpm)
+	defer dir.Close()
+	names, err := dir.Readdirnames(maxTPMFiles + 1)
+	if err != nil && err != io.EOF {
+		return err
+	}
+	if len(names) > maxTPMFiles {
+		return errors.New("too many TPM files")
+	}
+	for _, name := range names {
+		if !tpmFileName.MatchString(name) {
+			return errors.New("unexpected TPM file")
+		}
+		if err := unix.Unlinkat(fd, name, 0); err != nil {
+			return err
+		}
+	}
+	return unix.Rmdir(r.Tpm)
+}
 
 func validFirmware(r *vaultv1.ManagedBackup) error {
 	if r == nil || r.Uid < 1 || r.Gid < 1 || !managedDiskPath.MatchString(r.Disk) {

@@ -250,6 +250,10 @@ message Request {
   string system_update_version = 134;
   // Exactly one personal energy choice per request.
   EnergyChoices energy = 135;
+  // ACTION_MANAGED_ISLET_RESET requires confirmation of the loss of all
+  // backups and boot state. Also sent before stopping the islet, on
+  // ACTION_AUTHORIZE_ISLET_RESET, so an older agent refuses the request.
+  bool confirm_islet_reset = 136;
   reserved 132, 133;
   reserved "system_manifest", "system_signature";
 }
@@ -348,6 +352,9 @@ message PointerSettings {
   double speed = 2;
   bool acceleration = 3;
   bool natural_scroll = 4;
+  bool tap_to_click = 5;
+  bool disable_while_typing = 6;
+  bool disable_with_mouse = 7;
 }
 
 // Action names the operations exposed to the host interface.
@@ -773,7 +780,7 @@ enum Action {
   ACTION_MANAGED_ISLET_BACKUP_RESTORE = 143;
   ACTION_MANAGED_ISLET_BACKUP_DELETE = 144;
   ACTION_MANAGED_ISLET_CREATE = 145;
-  // Recreates the disk of a stopped managed islet over its verified reference.
+  // Recreates the disk and boot state, invalidating the islet's backups.
   ACTION_MANAGED_ISLET_RESET = 146;
   // Sends the memory of a paused managed islet to the swap of the host.
   ACTION_MANAGED_ISLET_RECLAIM = 147;
@@ -1166,6 +1173,8 @@ enum Connectivity {
   CONNECTIVITY_PORTAL = 2;
   CONNECTIVITY_LIMITED = 3;
   CONNECTIVITY_FULL = 4;
+  // IPv6 works but no translation to IPv4 is available for Atoll.
+  CONNECTIVITY_IPV6_ONLY = 5;
 }
 
 // Vpn describes one WireGuard peer, a remote connection; private material is

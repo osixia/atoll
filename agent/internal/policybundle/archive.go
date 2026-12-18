@@ -114,7 +114,14 @@ func (v *Activation) validate() bool {
 	return true
 }
 
-func (a Archive) Validate() error {
+func (a Archive) Validate() error { return a.validate(true) }
+
+// ValidateSelection checks the requested contents before opening any vault.
+// The images are collected one person at a time. Manifest always validates
+// the complete archive including all references before publication.
+func (a Archive) ValidateSelection() error { return a.validate(false) }
+
+func (a Archive) validate(requireImages bool) error {
 	invalid := errors.New("Le contenu de cet export n’est pas valide.")
 	if a.Purpose != "restore" && a.Purpose != "model" || len(a.People) > 32 || a.Purpose == "model" && len(a.People) != 1 {
 		return invalid
@@ -179,7 +186,7 @@ func (a Archive) Validate() error {
 		used := map[string]bool{}
 		for _, key := range p.Islets {
 			r, ok := p.Policy.Islets[key]
-			if !ok || used[key] || !imageSeen[r.InitialImage] {
+			if !ok || used[key] || requireImages && !imageSeen[r.InitialImage] {
 				return invalid
 			}
 			used[key] = true

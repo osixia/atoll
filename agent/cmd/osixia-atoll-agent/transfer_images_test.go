@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +16,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletimages"
+	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
@@ -20,6 +24,140 @@ import (
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
+
+type uniqueImageWriter struct{ *fakeExport }
+
+func TestRevokedStoredParentBlocksImportAndVersionSwitch(t *testing.T) {
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked := []string{hex.EncodeToString(public)}
+	space := t.TempDir()
+	dir := filepath.Join(space, "islets", "references", "images")
+	parent, _, base := imageFile(t, "stored parent", nil)
+	putImage(t, dir, parent, base, false)
+	if err := os.WriteFile(filepath.Join(dir, base, "manifest.sig"), isletfile.Sign(parent, key), 0444); err != nil {
+		t.Fatal(err)
+	}
+	layer, _, print := imageFile(t, "new layer", func(m map[string]any) {
+		m["from"] = map[string]any{"name": "Internet", "version": "1", "sha256": base, "capacity": 1073741824}
+	})
+	transfer, store := computer(t, fakeKey{})
+	transfer.islets = &islets{images: dir}
+	if _, err := store.SetOrganization(policy.Organization{RevokedKeys: revoked}); err != nil {
+		t.Fatal(err)
+	}
+	// Only the new layer travels. The revoked parent is already here.
+	b := &policybundle.Bundle{Archive: policybundle.Archive{Images: []policybundle.Image{{Manifest: layer}}}}
+	if err := transfer.receiveImages(t.Context(), nil, "", "", b); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("import over revoked parent: %v", err)
+	}
+
+	putImage(t, dir, layer, print, false)
+	stop := errors.New("stop before disk replacement")
+	var denied []string
+	domains := &managedIslets{
+		sessionUID:   os.Getuid(),
+		privateSpace: func(string) (string, error) { return space, nil },
+		prepared: func(string) (isletupdate.Prepared, bool) {
+			return isletupdate.Prepared{From: "1", Version: "2", Image: print, Parent: base, Renew: true}, true
+		},
+		revokedKeys:  func() []string { return denied },
+		beginSwitch:  func(string) error { return stop },
+		finishSwitch: func(string) error { t.Fatal("unexpected switch"); return nil },
+	}
+	try := func() error {
+		return domains.switchVersion(t.Context(), "test", &managedIslet{owner: "test"}, envlist.Entry{Version: "1"})
+	}
+	if err := try(); !errors.Is(err, stop) {
+		t.Fatalf("could not reach the switch before revocation: %v", err)
+	}
+	denied = revoked
+	if err := try(); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("switch over revoked parent: %v", err)
+	}
+}
+
+func (w uniqueImageWriter) Write(ctx context.Context, name string, r io.Reader, size int64) error {
+	if _, exists := w.k[w.dir+"/"+name]; exists {
+		return os.ErrExist
+	}
+	return w.fakeExport.Write(ctx, name, r, size)
+}
+
+func TestExportPrivateLayersBeforeClosingEachSpace(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := t.TempDir()
+	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
+	tr := &policyTransfer{vaults: &vaults{uid: uint32(os.Getuid())}, islets: &islets{
+		images: common, keys: func() []isletfile.Key { return keys },
+	}}
+	keep := func(dir, contents, parent string) string {
+		t.Helper()
+		raw, disk, print := imageFile(t, contents, func(m map[string]any) {
+			if parent != "" {
+				m["from"] = map[string]any{"name": "Internet", "version": "1", "sha256": parent, "capacity": 1073741824}
+			}
+		})
+		sig := isletfile.Sign(raw, private)
+		m, verified, err := isletfile.VerifyManifest(raw, sig, keys)
+		if err != nil || !verified {
+			t.Fatalf("verify: %v", err)
+		}
+		if err := isletimages.Keep(dir, m, raw, sig, disk, os.Getuid(), nil); err != nil {
+			t.Fatal(err)
+		}
+		return print
+	}
+	parent := keep(common, "shared", "")
+	a := policybundle.Archive{Purpose: "restore", BaseState: true}
+	spaces := map[string]string{}
+	layers := map[string]string{}
+	for _, id := range []string{"first", "second"} {
+		spaces[id] = t.TempDir()
+		layers[id] = keep(filepath.Join(spaces[id], "islets", "references", "images"), id, parent)
+		a.People = append(a.People, policybundle.Person{
+			Key: id, Islets: []string{"internet"}, SourceIslets: map[string]string{"internet": "islet-00000001"},
+			Policy: policy.Policy{Islets: map[string]policy.Islet{"internet": {Image: "osixia/internet", InitialImage: layers[id]}}},
+		})
+	}
+	b, err := policybundle.NewSealer("", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := uniqueImageWriter{&fakeExport{k: fakeKey{}, dir: "export"}}
+	check := func(print, want string) {
+		t.Helper()
+		var got bytes.Buffer
+		data := w.k[w.dir+"/"+print+".stream"]
+		if err := b.OpenStream(print, int64(len(want)), bytes.NewReader(data), &got); err != nil || got.String() != want {
+			t.Fatalf("missing or invalid stream for %s: %v", want, err)
+		}
+	}
+	active := ""
+	open := func(id string) (string, func() error, error) {
+		if active != "" {
+			t.Fatalf("opening %s before closing %s", id, active)
+		}
+		active = id
+		return spaces[id], func() error {
+			check(layers[id], id)
+			active = ""
+			return os.Rename(spaces[id], filepath.Join(t.TempDir(), "closed"))
+		}, nil
+	}
+	if _, err := tr.exportPeople(t.Context(), &a, open, b, w, nil, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if active != "" || len(a.Images) != 3 || len(w.k) != 3 {
+		t.Fatalf("active=%q images=%d streams=%d", active, len(a.Images), len(w.k))
+	}
+	check(parent, "shared")
+}
 
 func TestOfflineBaseModelCarriesAndChecksImage(t *testing.T) {
 	key := fakeKey{}

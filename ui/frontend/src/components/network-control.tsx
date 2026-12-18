@@ -159,10 +159,11 @@ function diagnosticSteps(state: State): Step[] {
 
 // What the test of connectivity of the network found, shown only: it decides
 // nothing (ARCHITECTURE.md 9.4).
-export const internetDown = (state: State) => state.internet === 'limited' || state.internet === 'none';
+export const internetDown = (state: State) => state.internet === 'limited' || state.internet === 'none' || state.internet === 'ipv6Only';
 export function internetText(state: State): string {
   switch (state.internet) {
     case 'full': return 'Accessible';
+    case 'ipv6Only': return 'Atoll ne peut pas accéder à Internet sur ce réseau IPv6. Essayez un autre réseau.';
     case 'limited': return 'Inaccessible : le Wi-Fi ou le câble est connecté, mais Internet ne répond pas. Essayez un autre réseau, ou redémarrez la box.';
     case 'none': return 'Inaccessible';
     case 'portal': return 'Après la page de connexion du Wi-Fi';

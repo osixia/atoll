@@ -230,8 +230,8 @@ export const waitingNow = (d: Peripheral, environments: EnvironmentStatus[]) => 
 export const isletName = (islets: Pick<EnvironmentStatus, 'id' | 'name'>[], id: string) => islets.find(e => e.id === id)?.name ?? '';
 // Mouse settings, applied by the compositor to the host and every
 // environment. speed goes from -1 (slow) to 1 (fast).
-export interface PointerSettings { leftHanded: boolean; speed: number; acceleration: boolean; naturalScroll: boolean }
-export interface Pointer extends PointerSettings { error: string }
+export interface PointerSettings { leftHanded: boolean; speed: number; acceleration: boolean; naturalScroll: boolean; tapToClick: boolean; disableWhileTyping: boolean; disableWithMouse: boolean }
+export interface Pointer extends PointerSettings { hasTouchpad: boolean; error: string }
 // Keyboard settings: XKB layout with its variant after a "+" ("fr+bepo"),
 // delay before a held key repeats in milliseconds, repeats per second. The
 // backlight goes from 0 (off) to max, on stations that have one.
@@ -436,7 +436,7 @@ export interface State {
   power: PowerState;
   tunnels: Tunnel[]; portal: Portal;
   // What the test of connectivity found: the Internet answering, limited (connected, it does not answer), a page to fill, no network, or empty before any test.
-  internet?: '' | 'full' | 'limited' | 'portal' | 'none';
+  internet?: '' | 'full' | 'limited' | 'ipv6Only' | 'portal' | 'none';
   vpn?: VPNState;
   devices: Peripheral[]; devicesError: string; bluetooth: Bluetooth;
   pointer: Pointer;
@@ -628,7 +628,8 @@ export interface DeviceRef { bus: Bus; identity: string; name: string }
 // list, which, when it holds devices of a bus, lets only them through on that
 // bus; and a black list.
 // The options of the keyboard and the mouse the policy gives one by one.
-export type InputOption = 'keyboardLayout' | 'keyboardRepeat' | 'pointerLeftHanded' | 'pointerSpeed' | 'naturalScroll' | 'pointerAcceleration';
+export type InputOption = 'keyboardLayout' | 'keyboardRepeat' | 'pointerLeftHanded' | 'pointerSpeed' | 'naturalScroll' | 'pointerAcceleration'
+  | 'touchpadTapToClick' | 'touchpadDisableWhileTyping' | 'touchpadDisableWithMouse';
 export interface DeviceRules { off: string[] | null; allow: DeviceRef[] | null; deny: DeviceRef[] | null }
 // The parts of the rules of every islet the policy imposes, each absent when it does not.
 export interface DevicePolicy { usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[] }
@@ -1177,6 +1178,10 @@ export function onFiles(callback: () => void): () => void {
 
 export function onEnvironments(callback: () => void): () => void {
   return window.runtime?.EventsOn('environments:changed', () => callback()) ?? (() => {});
+}
+
+export function onPointer(callback: () => void): () => void {
+  return window.runtime?.EventsOn('pointer:changed', () => callback()) ?? (() => {});
 }
 
 export function onDisplay(callback: () => void): () => void {

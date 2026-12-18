@@ -110,7 +110,7 @@ export function BackupsDialog({state, busy, run, environment, compact = false, t
             {data.points.map(point => <Item key={point.id} variant="outline" size="sm" className="group/backup">
               <ItemContent className="min-w-0">
                 <ItemTitle className="max-w-full wrap-anywhere">{point.name}</ItemTitle>
-                <ItemDescription>{date(point.created)}{replaced(point.name) && ' · l’état qui a été remplacé'}</ItemDescription>
+                <ItemDescription>{date(point.created)}{point.name === 'Avant restauration' && ' · l’état qui a été remplacé'}</ItemDescription>
               </ItemContent>
               <ItemActions className="shrink-0 gap-1">
                 <Button variant="outline" size="sm" className={revealed} disabled={locked} onClick={() => changeStep({kind: 'restore', point})}><RotateCcw/>Restaurer</Button>
@@ -175,10 +175,6 @@ export function BackupsDialog({state, busy, run, environment, compact = false, t
 }
 
 // The same backup workflow embedded in an islet’s page.
-// The points kept before a restoration or a reset hold the state that was
-// replaced (backups.BeforeRestore, backups.BeforeReset on the host).
-const replaced = (name: string) => name === 'Avant restauration' || name === 'Avant réinitialisation';
-
 export function BackupsPanel(props: {state: State; busy: boolean; run: Run; environment: string}) {
   return <BackupsDialog key={props.environment} {...props} inline/>;
 }

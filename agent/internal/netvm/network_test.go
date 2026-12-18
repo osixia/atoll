@@ -101,6 +101,7 @@ func TestDiagnosis(t *testing.T) {
 		want   string
 	}{
 		{nil, "Cet ordinateur n’est connecté à aucun réseau."},
+		{&netvmv1.Status{Connectivity: netvmv1.Connectivity_CONNECTIVITY_IPV6_ONLY}, "Atoll ne peut pas accéder à Internet sur ce réseau IPv6. Essayez un autre réseau."},
 		{&netvmv1.Status{}, "Cet ordinateur n’est connecté à aucun réseau."},
 		{&netvmv1.Status{Uplink: &netvmv1.Uplink{Address: "10.0.0.2/24"}}, "Le réseau ne donne pas accès à Internet."},
 		{&netvmv1.Status{Uplink: &netvmv1.Uplink{Address: "10.0.0.2/24", Gateway: "10.0.0.1"}, Connectivity: netvmv1.Connectivity_CONNECTIVITY_PORTAL}, "Le réseau demande de se connecter sur sa page."},

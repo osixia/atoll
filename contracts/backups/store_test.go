@@ -354,118 +354,37 @@ func TestTPMStateIsNeverLeftOut(t *testing.T) {
 	}
 }
 
-func TestResetToInstalledReferenceKeepsBackupsAndZeroes(t *testing.T) {
+func TestResetCapacityChecksReferenceBeforeReplacement(t *testing.T) {
 	s, reference := testStore(t)
-	ctx := context.Background()
-	writeState(t, s, "0x22", "firmware B")
-	tool(t, "qemu-io", "-f", "qcow2", "-c", "write -P 0x33 1M 64k", s.Disk)
-	old, err := s.Create(ctx, "Mes documents")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.ResetToReference(ctx, reference); err != nil {
-		t.Fatal(err)
-	}
-	checkState(t, s, "0x11", "firmware B")
-	tool(t, "qemu-io", "-r", "-f", "qcow2", "-c", "read -P 0x00 1M 64k", s.Disk)
-	points, err := s.List()
-	if err != nil || len(points) != 2 {
-		t.Fatalf("backups lost: %v, %v", points, err)
-	}
-	if err := s.Restore(ctx, old.ID); err != nil {
-		t.Fatal(err)
-	}
-	checkState(t, s, "0x22", "firmware B")
-	tool(t, "qemu-io", "-r", "-f", "qcow2", "-c", "read -P 0x33 1M 64k", s.Disk)
-}
-
-func TestResetFailureRollsBackAndRefusesWrongReference(t *testing.T) {
-	s, reference := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	writeState(t, s, "0x44", "firmware C")
+	if size, err := s.ResetCapacity(ctx, reference); err != nil || size != 16<<20 {
+		t.Fatalf("capacity %d, error %v", size, err)
+	}
 	wrong := filepath.Join(filepath.Dir(s.Disk), "other.qcow2")
 	tool(t, "qemu-img", "create", "-f", "qcow2", wrong, "16M")
-	if err := s.ResetToReference(ctx, wrong); err == nil {
-		t.Fatal("unrelated original accepted")
-	}
-	points, err := s.List()
-	if err != nil || len(points) != 0 {
-		t.Fatal("wrong reference mutated backup state")
+	if _, err := s.ResetCapacity(ctx, wrong); err == nil {
+		t.Fatal("unrelated reference accepted")
 	}
 	s.command = func(ctx context.Context, args ...string) (string, error) {
-		if args[0] == "convert" {
-			tool(t, "qemu-io", "-f", "qcow2", "-c", "write -P 0x55 0 64k", s.Disk)
-			return "", errors.New("interrupted copy")
+		if args[0] == "check" {
+			return "", errors.New("damaged disk")
 		}
 		return runCommand(ctx, "/usr/bin/qemu-img", args...)
 	}
-	if err := s.ResetToReference(ctx, reference); err == nil {
-		t.Fatal("failed conversion accepted")
-	}
-	checkState(t, s, "0x44", "firmware C")
-	if pending, err := s.Pending(); err != nil || pending {
-		t.Fatalf("rollback did not finish: %v %v", pending, err)
-	}
-}
-
-func TestInterruptedResetRemainsRecoverable(t *testing.T) {
-	s, reference := testStore(t)
-	ctx := context.Background()
-	writeState(t, s, "0x66", "firmware D")
-	s.command = func(ctx context.Context, args ...string) (string, error) {
-		if args[0] == "convert" {
-			tool(t, "qemu-io", "-f", "qcow2", "-c", "write -P 0x77 0 64k", s.Disk)
-			return "", errors.New("copy interrupted")
-		}
-		if len(args) > 1 && args[0] == "snapshot" && args[1] == "-a" {
-			return "", errors.New("rollback unavailable")
-		}
-		return runCommand(ctx, "/usr/bin/qemu-img", args...)
-	}
-	if err := s.ResetToReference(ctx, reference); err == nil {
-		t.Fatal("interrupted reset accepted")
-	}
-	if pending, err := s.Pending(); err != nil || !pending {
-		t.Fatal("unfinished reset lost its recovery journal")
+	if _, err := s.ResetCapacity(ctx, reference); err == nil {
+		t.Fatal("failed disk check ignored")
 	}
 	s.command = nil
-	if err := s.Recover(ctx); err != nil {
-		t.Fatal(err)
+	checkState(t, s, "0x44", "firmware C")
+	if points, err := s.List(); err != nil || len(points) != 0 {
+		t.Fatalf("validation changed backup state: %v, %v", points, err)
 	}
-	checkState(t, s, "0x66", "firmware D")
 }
-
-func TestResetRepresentativeCost(t *testing.T) {
-	if os.Getenv("OSIXIA_ATOLL_RESET_COST") != "1" {
-		t.Skip("set OSIXIA_ATOLL_RESET_COST=1 for disk reset cost check")
-	}
-	s, reference := testStore(t)
-	tool(t, "qemu-img", "resize", reference, "4G")
-	tool(t, "qemu-img", "resize", s.Disk, "4G")
-	tool(t, "qemu-io", "-f", "qcow2", "-c", "write -P 0x11 0 64M", reference)
-	tool(t, "qemu-io", "-f", "qcow2", "-c", "write -P 0x22 128M 64M", s.Disk)
-	before, err := os.Stat(s.Disk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	started := time.Now()
-	if err := s.ResetToReference(context.Background(), reference); err != nil {
-		t.Fatal(err)
-	}
-	duration := time.Since(started)
-	after, err := os.Stat(s.Disk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("4 GiB virtual disk, 64 MiB reference data + 64 MiB changes: reset=%s, logical file before=%d after=%d", duration, before.Size(), after.Size())
-}
-
-// The date offered when an islet no longer opens skips the points kept
-// before a restoration or a reset: they hold the state that was replaced.
 func TestLastUsefulSkipsSafetyPoints(t *testing.T) {
 	points := []Point{
 		{Name: BeforeRestore, Created: 50},
-		{Name: BeforeReset, Created: 40},
+		{Name: BeforeRestore, Created: 40},
 		{Name: "Sauvegarde automatique", Created: 30, Automatic: true},
 		{Name: "Avant les vacances", Created: 20},
 	}

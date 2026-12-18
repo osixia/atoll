@@ -1,5 +1,5 @@
-// Package pointer holds the mouse settings: primary button, pointer speed,
-// acceleration and scroll direction. The compositor applies them through
+// Package pointer holds the shared mouse and touchpad settings and the
+// options specific to touchpads. The compositor applies them through
 // libinput to the host and to every environment (ARCHITECTURE.md 10.5).
 //
 // The backend is labwc, the target compositor, whose configuration file
@@ -15,22 +15,26 @@ import (
 	"github.com/osixia/atoll/ui/internal/labwc"
 )
 
-// Settings are the mouse settings. Speed goes from -1 (slow) to 1 (fast).
+// Settings are the pointer settings. Speed goes from -1 (slow) to 1 (fast).
 type Settings struct {
-	LeftHanded    bool    `json:"leftHanded"`
-	Speed         float64 `json:"speed"`
-	Acceleration  bool    `json:"acceleration"`
-	NaturalScroll bool    `json:"naturalScroll"`
+	LeftHanded         bool    `json:"leftHanded"`
+	Speed              float64 `json:"speed"`
+	Acceleration       bool    `json:"acceleration"`
+	NaturalScroll      bool    `json:"naturalScroll"`
+	TapToClick         bool    `json:"tapToClick"`
+	DisableWhileTyping bool    `json:"disableWhileTyping"`
+	DisableWithMouse   bool    `json:"disableWithMouse"`
 }
 
-// Defaults are the libinput defaults.
-var Defaults = Settings{Acceleration: true}
+// Defaults keep tapping and palm protection while typing enabled.
+var Defaults = Settings{Acceleration: true, TapToClick: true, DisableWhileTyping: true}
 
 // State is what the interface shows: the settings, or why they are not
 // available.
 type State struct {
 	Settings
-	Error string `json:"error"`
+	HasTouchpad bool   `json:"hasTouchpad"`
+	Error       string `json:"error"`
 }
 
 func (s Settings) valid() bool {
@@ -53,9 +57,10 @@ func (unavailable) write(Settings) error    { return errUnavailable }
 
 // Service reads and changes the settings.
 type Service struct {
-	mu      sync.Mutex
-	backend backend
-	state   State
+	mu          sync.Mutex
+	backend     backend
+	state       State
+	hasTouchpad bool
 	// saved is where the choice of the person is kept (saved.go), empty
 	// outside labwc.
 	saved string
@@ -90,6 +95,7 @@ func New(labwcConfig string) *Service {
 		saved = savedPath()
 	}
 	s := &Service{backend: b, saved: saved}
+	s.RefreshTouchpad()
 	s.state = s.load()
 	// The working copy of labwc starts from the product's at each opening of
 	// the session: the choice kept comes back.
@@ -111,7 +117,9 @@ func (s *Service) load() State {
 func (s *Service) Current() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.state
+	state := s.state
+	state.HasTouchpad = s.hasTouchpad
+	return state
 }
 
 // Set applies all the settings, and keeps them for the next openings of the

@@ -91,6 +91,7 @@ type managedIslets struct {
 	// prepared is the new version osixia-atoll-agent authorized for an islet
 	// (isletupdate.State.Prepared).
 	prepared           func(string) (isletupdate.Prepared, bool)
+	revokedKeys        func() []string
 	beginSwitch        func(string) error
 	finishSwitch       func(string) error
 	checkVersionChange func() error
@@ -1027,6 +1028,10 @@ func withManagedIslets(
 			}
 			// The reset is checked again where it is done: an interface
 			// that skipped its authorization does not reset (ARCHITECTURE.md 11.2).
+			// Earlier clients promised to keep the backups.
+			if !request.ConfirmIsletReset {
+				return &agentv1.Response{Error: "Confirmez la suppression des sauvegardes avant de réinitialiser cet îlot."}
+			}
 			if err := authorizeReset(request.Environment); err != nil {
 				return &agentv1.Response{Error: err.Error()}
 			}
@@ -1068,6 +1073,7 @@ func withManagedIslets(
 		if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_START && domain.hostUSBBlocked.Load() {
 			hostUSB.recheck(ctx, map[string]*managedIslet{request.Environment: domain}, current)
 		}
+		coldPrepared := false
 		if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_START &&
 			station.State().Phase == agentv1.StationLock_PHASE_UNSPECIFIED {
 			virsh, err := managedDomain(ctx, request.Environment, domain.uuid)
@@ -1076,6 +1082,7 @@ func withManagedIslets(
 				err = stateErr
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 					_, err = domain.backup(ctx, request.Environment, "recover", "", 0)
+					coldPrepared = err == nil
 					if err != nil {
 						log.Printf("managed islet %s: disk recovery before start: %.600q", request.Environment, err)
 						return &agentv1.Response{Error: "Impossible de préparer le disque de cet îlot pour le démarrage. Réessayez."}
@@ -1178,6 +1185,11 @@ func withManagedIslets(
 						}
 						if command != "start" {
 							return virsh(ctx, command)
+						}
+						// A running or paused guest may have stopped between the
+						// two state reads. Never skip cold-start recovery.
+						if !coldPrepared {
+							return nil, errors.New("Cet îlot vient de s’éteindre. Réessayez.")
 						}
 						stop, err := domain.startCompanions(ctx, request.Environment)
 						if err != nil {

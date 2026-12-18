@@ -512,7 +512,7 @@ func (a *App) importFromCatalog(ctx context.Context, src catalogs.Source, c cata
 	defer file.Close()
 	r, err := a.Islets.ImportAs(ctx, file, catalogs.Expect(c, it), as, report)
 	switch {
-	case err == nil, errors.Is(err, islets.ErrParentKept), errors.Is(err, islets.ErrDuplicate), errors.Is(err, islets.ErrRefused):
+	case err == nil, errors.Is(err, islets.ErrParentKept), errors.Is(err, islets.ErrDuplicate), errors.Is(err, islets.ErrRefused), errors.Is(err, isletfile.ErrRevoked):
 		// Read whole, or refused: nothing to resume.
 		done()
 	}
@@ -524,28 +524,31 @@ func (a *App) importFromCatalog(ctx context.Context, src catalogs.Source, c cata
 
 // parentBeside keeps the islet ref, and those under it, from the catalog
 // waiting in the folder of the files to add, as for an islet chosen there:
-// one action, the system doing the rest. It tells whether ref is now here.
-func (p *API) parentBeside(ctx context.Context, ref isletfile.Parent) bool {
+// one action, the system doing the rest. A revoked parent must be reported.
+func (p *API) parentBeside(ctx context.Context, ref isletfile.Parent) error {
 	src, ok := p.app.catalogSource(catalogHere)
 	if !ok || p.app.Catalogs == nil {
-		return false
+		return islets.ErrNoParent{Parent: ref}
 	}
 	c, err := p.app.Catalogs.Read(ctx, src.Source)
 	if err != nil {
-		return false
+		return err
 	}
 	for _, b := range c.Items {
 		if b.Disk != ref.SHA256 || b.Name != ref.Name || b.Version != ref.Version {
 			continue
 		}
 		report := func(progress islets.Progress) { p.app.emit("islets:progress", progress) }
-		if p.app.keepParents(ctx, src.Source, c, b, report) != nil {
-			return false
+		if err := p.app.keepParents(ctx, src.Source, c, b, report); err != nil {
+			return err
 		}
 		_, err := p.app.importFromCatalog(ctx, src.Source, c, b, islets.As{ParentOnly: true}, report)
-		return errors.Is(err, islets.ErrParentKept)
+		if errors.Is(err, islets.ErrParentKept) {
+			return nil
+		}
+		return cancelled(err)
 	}
-	return false
+	return islets.ErrNoParent{Parent: ref}
 }
 
 // revokedIslet tells whether an installed islet is no longer verified: the

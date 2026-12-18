@@ -33,7 +33,7 @@ export function useResetIslet({environment, state, busy, run, onReset}: {environ
           setOpen(false); setSuccess(true); onReset?.();
         } catch (cause) {
           setFailure(cause instanceof Error ? cause.message : String(cause));
-          onReset?.(); // A failed reset can still have created its safety backup.
+          onReset?.(); // Refresh even if the final acknowledgement was lost.
         }
       });
     } finally { setPending(false); }
@@ -48,9 +48,9 @@ export function useResetIslet({environment, state, busy, run, onReset}: {environ
       <DialogContent style={accent(environment.color)} onEscapeKeyDown={event => { if (pending) event.preventDefault(); }} onPointerDownOutside={event => { if (pending) event.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle>Réinitialiser {environment.name} ?</DialogTitle>
-          <DialogDescription>Ses fichiers, logiciels et réglages retrouveront l’état de l’îlot téléchargé ou installé. Vos documents et les changements faits depuis seront remplacés.</DialogDescription>
+          <DialogDescription>{environment.name} retrouvera son état d’origine. Vous perdrez définitivement les documents enregistrés dedans, les logiciels ajoutés et toutes vos modifications. Les réglages de démarrage et les clés qui protègent ses données seront aussi effacés.</DialogDescription>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">Une sauvegarde « Avant réinitialisation » gardera l’état actuel. Vos autres sauvegardes, sa couleur et ses autorisations seront conservées.</p>
+        <p className="text-sm font-medium">Toutes les sauvegardes de la version actuelle de {environment.name} seront supprimées. Atoll ne fera pas de sauvegarde avant la réinitialisation.</p>
         {running && <p className="text-sm font-medium">{environment.name} sera d’abord fermé.</p>}
         {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {pending && <p role="status" className="flex items-center gap-2 text-sm"><Spinner/>{running ? 'Fermeture en cours…' : 'Réinitialisation en cours…'} Laissez Atoll terminer.</p>}
@@ -68,7 +68,7 @@ export function useResetIslet({environment, state, busy, run, onReset}: {environ
 export function ResetIsletDialog(props: {environment: EnvironmentStatus; state: State; busy: boolean; run: Run; onReset(): void}) {
   const {request, disabled, dialog, success} = useResetIslet(props);
   return <div className="grid justify-items-end gap-2">
-    <Button size="sm" disabled={disabled} onClick={request}><RotateCcw/>Réinitialiser cet îlot</Button>
+    <Button size="sm" variant="outline" disabled={disabled} onClick={request}><RotateCcw/>Réinitialiser cet îlot</Button>
     {dialog}
     {success && <p role="status" className="text-sm text-muted-foreground">{props.environment.name} a retrouvé son état d’origine.</p>}
   </div>;

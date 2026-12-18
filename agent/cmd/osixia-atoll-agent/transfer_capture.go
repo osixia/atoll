@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/hpke"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -17,26 +16,75 @@ import (
 	"github.com/osixia/atoll/agent/internal/transferfiles"
 	"github.com/osixia/atoll/agent/internal/vault"
 	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/portable"
 )
 
-func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Person, key hpke.PrivateKey, b *policybundle.Bundle, w exportWriter, written map[string]bool, base bool, omitted *referenceOmissions, transfer string) (err error) {
+// exportPeople keeps only the manifest and the set of streams already
+// written across people. Even the private reference disks are read before
+// closing their owner's space. A failed close stops the whole export.
+func (t *policyTransfer) exportPeople(ctx context.Context, a *policybundle.Archive, openSource func(string) (string, func() error, error), b *policybundle.Bundle, w exportWriter, omitted *referenceOmissions, transfer string, withCodes bool) ([]*agentv1.TransferActivation, error) {
+	written := map[string]bool{}
+	var activations []*agentv1.TransferActivation
+	capture := func(i int) (err error) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		p := &a.People[i]
+		var source string
+		if p.Settings || personalSecret(p.RequestedSecrets) || !a.BaseState && len(p.SourceIslets) > 0 ||
+			t.vaults != nil && (p.RequestedCatalogs || len(p.SourceIslets) > 0) {
+			var closeSource func() error
+			source, closeSource, err = openSource(p.Key)
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, closeSource()) }()
+		}
+		start := len(a.Images)
+		for _, k := range p.Islets {
+			rule := p.Policy.Islets[k]
+			if err := t.appendImage(a, rule.InitialImage, rule.Image == "", source); err != nil {
+				return err
+			}
+		}
+		if len(a.Images) > start {
+			// Check the image bounds and references before reading disks.
+			partial := *a
+			partial.People = a.People[i : i+1]
+			if err := partial.Validate(); err != nil {
+				return err
+			}
+		}
+		if withCodes {
+			activation, err := t.captureSealedPerson(ctx, a, i, source, w, omitted, transfer)
+			if err != nil {
+				return err
+			}
+			activations = append(activations, activation)
+		} else if err := t.capturePerson(ctx, p, source, b, w, written, a.BaseState, omitted, transfer); err != nil {
+			return err
+		}
+		return t.writeImages(ctx, source, a.Images[start:], b, w, written)
+	}
+	for i := range a.People {
+		if err := capture(i); err != nil {
+			return nil, err
+		}
+	}
+	return activations, nil
+}
+
+func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Person, source string, b *policybundle.Bundle, w exportWriter, written map[string]bool, base bool, omitted *referenceOmissions, transfer string) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	payload := p.Settings || personalSecret(p.RequestedSecrets) || !base && len(p.SourceIslets) > 0
 	baseNames := base && len(p.SourceIslets) > 0 && t.vaults != nil
-	if !payload && !baseNames && !(p.RequestedCatalogs && t.vaults != nil) {
+	if source == "" {
 		return nil
 	}
-	source, closeSource, err := t.sourceSpace(ctx, p.Key, key)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		err = errors.Join(err, closeSource())
-	}()
 	if p.RequestedCatalogs {
 		if p.Catalogs, err = t.sourceCatalogs(source, p.Key); err != nil {
 			return err
@@ -111,7 +159,7 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 	prepareCurrent := !base && len(p.SourceIslets) != 0 && t.person != nil && p.Key == t.person()
 	prepareClosed := !base && len(p.SourceIslets) != 0 && !prepareCurrent
 	if prepareClosed && source != vault.ExportSpace(vault.Images, p.Key) {
-		closeSource = func() error { return t.closeExportSpace(ctx, p.Key) }
+		defer func() { err = errors.Join(err, t.closeExportSpace(ctx, p.Key)) }()
 	}
 	if prepareCurrent && stage == "" {
 		return errors.New("Ce transfert n’a pas de disque préparé. Relancez l’export depuis l’interface à jour.")
@@ -306,20 +354,29 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 		if err != nil {
 			return err
 		}
-		reader, writer := io.Pipe()
-		go func() {
-			err := b.SealStream(file.Print, file.StoredSize(), contextReader{ctx: ctx, r: file.Reader(input)}, writer)
-			input.Close()
-			writer.CloseWithError(err)
-		}()
-		err = w.Write(ctx, file.Print+".stream", reader, streamSize(b, file.StoredSize()))
-		reader.Close()
-		if err != nil {
+		if err := writeExportStream(ctx, b, w, file.Print, file.StoredSize(), file.Reader(input), input); err != nil {
 			return err
 		}
 		written[file.Print] = true
 	}
 	return nil
+}
+
+// A writer can return after reading exactly size bytes, before SealStream
+// checks the final digest. Wait for that check and the input close, even
+// on cancellation, so no reader can hold the vault open during unmount.
+func writeExportStream(ctx context.Context, b *policybundle.Bundle, w exportWriter, print string, size int64, src io.Reader, input io.Closer) error {
+	reader, writer := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := b.SealStream(print, size, contextReader{ctx: ctx, r: src}, writer)
+		err = errors.Join(err, input.Close())
+		writer.CloseWithError(err)
+		done <- err
+	}()
+	err := w.Write(ctx, print+".stream", reader, streamSize(b, size))
+	reader.Close()
+	return errors.Join(err, <-done)
 }
 
 func checkExportDisk(tree *transferfiles.Tree, path string) error {

@@ -40,7 +40,7 @@ func TestStoreKeepsEachPart(t *testing.T) {
 	if before, after, err := s.Set(keyboard("fr")); err != nil || before != "" || after != "fr" {
 		t.Fatal(before, after, err)
 	}
-	pointer := &agentv1.PointerSettings{LeftHanded: true, Speed: 0.5}
+	pointer := &agentv1.PointerSettings{LeftHanded: true, Speed: 0.5, TapToClick: true, DisableWhileTyping: true, DisableWithMouse: true}
 	if before, after, err := s.Set(&agentv1.InputSettings{Pointer: pointer}); err != nil || before != "fr" || after != "fr" {
 		t.Fatal(before, after, err)
 	}

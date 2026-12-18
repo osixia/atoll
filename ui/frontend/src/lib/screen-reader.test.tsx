@@ -469,6 +469,11 @@ test('the bar in words: the battery, the connection, the Internet', async () => 
   const state = {power: {battery: {measured: true, percentage: 80, charging: true, onMains: true, minutes: 0}, source: 'battery'},
     networks: [{name: 'Maison', active: true}], ethernet: [], internet: 'limited'} as unknown as import('@/bridge').State;
   assert.equal(statusWords(state), 'Batterie 80 %, en charge. Wi-Fi Maison, Internet ne répond pas.');
+  const ipv6 = {...state, internet: 'ipv6Only' as const};
+  assert.match(statusWords(ipv6), /Internet inaccessible pour Atoll sur ce réseau IPv6/);
+  const {internetDown, internetText} = await import('@/components/network-control');
+  assert.equal(internetDown(ipv6), true);
+  assert.match(internetText(ipv6), /IPv6.*Essayez un autre réseau/);
   assert.equal(statusWords({...state, networks: [], power: {battery: null, source: 'mains'}} as unknown as import('@/bridge').State), 'Sur secteur. Aucune connexion.');
 });
 

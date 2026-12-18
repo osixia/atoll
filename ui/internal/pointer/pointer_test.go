@@ -66,3 +66,61 @@ func TestLabwcConfig(t *testing.T) {
 		t.Fatalf("config:\n%s", config)
 	}
 }
+
+func TestSharedPointerAndTouchpadOptions(t *testing.T) {
+	l := &labwcFile{path: filepath.Join(t.TempDir(), "rc.xml")}
+	want := Settings{LeftHanded: true, Speed: 0.25, NaturalScroll: true, TapToClick: true, DisableWithMouse: true}
+	config := render(want)
+	mouse, pad, ok := strings.Cut(config, `<device category="touchpad">`)
+	if !ok {
+		t.Fatal("missing touchpad")
+	}
+	for _, option := range []string{"<leftHanded>yes", "<pointerSpeed>0.25", "<naturalScroll>yes", "<accelProfile>flat"} {
+		if !strings.Contains(mouse, option) || !strings.Contains(pad, option) {
+			t.Fatalf("option %s not shared", option)
+		}
+	}
+	for _, option := range []string{"<tap>yes", "<disableWhileTyping>no", "<sendEventsMode>disabledOnExternalMouse"} {
+		if strings.Contains(mouse, option) || !strings.Contains(pad, option) {
+			t.Fatalf("option %s should only apply to touchpads", option)
+		}
+	}
+	for _, settings := range []Settings{want, Defaults, {DisableWhileTyping: true}} {
+		if err := os.WriteFile(l.path, []byte(render(settings)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := l.read(); err != nil || got != settings {
+			t.Fatalf("round trip %+v: %+v, %v", settings, got, err)
+		}
+	}
+}
+
+func TestTouchpadPresent(t *testing.T) {
+	input, database := t.TempDir(), t.TempDir()
+	write := func(path, contents string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record := filepath.Join(database, "c13:69")
+	const pad = "E:ID_INPUT_TOUCHPAD=1\n"
+	write(record, pad)
+	if touchpadPresent(input, database) {
+		t.Fatal("stale udev record")
+	}
+	node := filepath.Join(input, "event5")
+	if err := os.Mkdir(node, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(node, "dev"), "13:69\n")
+	if !touchpadPresent(input, database) {
+		t.Fatal("live touchpad not found")
+	}
+	for _, invalid := range []string{"E:ID_INPUT_MOUSE=1\n", "E:ID_INPUT_TOUCHPAD=10\n", pad + "E:LIBINPUT_IGNORE_DEVICE=1\n", pad + strings.Repeat("x", 64<<10)} {
+		write(record, invalid)
+		if touchpadPresent(input, database) {
+			t.Fatal("unexpected touchpad")
+		}
+	}
+}

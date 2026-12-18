@@ -22,6 +22,9 @@ func (s *islets) imageStorage(m isletfile.Manifest, proofs []*agentv1.SignedCata
 		keys = s.keys()
 	}
 	proof := proofs[0]
+	if isletfile.RevokedID(isletfile.SignerID(proof.Signature), s.revocations()) {
+		return false, nil, isletfile.ErrRevoked
+	}
 	c, err := catalog.Parse(proof.Catalog, proof.Signature, keys)
 	if err != nil || c.Publisher != m.Publisher.ID {
 		return false, nil, errors.New("Le registre de cette image n’est pas vérifié.")

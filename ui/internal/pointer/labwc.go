@@ -11,8 +11,8 @@ import (
 )
 
 // labwcFile applies the settings to the target compositor: they go into the
-// libinput section of its configuration file, for the mice ("non-touch"
-// devices), then labwc reloads its configuration.
+// libinput section of its configuration file, for mice and touchpads,
+// then labwc reloads its configuration.
 type labwcFile struct{ path string }
 
 // The settings live between these markers, so that the rest of the file,
@@ -22,11 +22,14 @@ var markers = labwc.Markers{Begin: "<!-- osixia-atoll:pointer -->", End: "<!-- /
 var errLabwc = errors.New("Réglages de la souris indisponibles : configuration de labwc illisible.")
 
 type libinputDevice struct {
-	Category      string `xml:"category,attr"`
-	LeftHanded    string `xml:"leftHanded"`
-	PointerSpeed  string `xml:"pointerSpeed"`
-	AccelProfile  string `xml:"accelProfile"`
-	NaturalScroll string `xml:"naturalScroll"`
+	Category           string `xml:"category,attr"`
+	LeftHanded         string `xml:"leftHanded"`
+	PointerSpeed       string `xml:"pointerSpeed"`
+	AccelProfile       string `xml:"accelProfile"`
+	NaturalScroll      string `xml:"naturalScroll"`
+	Tap                string `xml:"tap"`
+	DisableWhileTyping string `xml:"disableWhileTyping"`
+	SendEventsMode     string `xml:"sendEventsMode"`
 }
 
 func (l *labwcFile) read() (Settings, error) {
@@ -39,18 +42,29 @@ func (l *labwcFile) read() (Settings, error) {
 		return Defaults, nil
 	}
 	var d struct {
-		Device libinputDevice `xml:"device"`
+		Devices []libinputDevice `xml:"device"`
 	}
 	if xml.Unmarshal([]byte(block), &d) != nil {
 		return Settings{}, errLabwc
 	}
-	speed, _ := strconv.ParseFloat(d.Device.PointerSpeed, 64)
-	return Settings{
-		LeftHanded:    d.Device.LeftHanded == "yes",
-		Speed:         speed,
-		Acceleration:  d.Device.AccelProfile != "flat",
-		NaturalScroll: d.Device.NaturalScroll == "yes",
-	}, nil
+	settings := Defaults
+	for _, device := range d.Devices {
+		switch device.Category {
+		case "non-touch":
+			settings.LeftHanded = device.LeftHanded == "yes"
+			settings.Speed, err = strconv.ParseFloat(device.PointerSpeed, 64)
+			if err != nil || !settings.valid() {
+				return Settings{}, errLabwc
+			}
+			settings.Acceleration = device.AccelProfile != "flat"
+			settings.NaturalScroll = device.NaturalScroll == "yes"
+		case "touchpad":
+			settings.TapToClick = device.Tap == "yes"
+			settings.DisableWhileTyping = device.DisableWhileTyping == "yes"
+			settings.DisableWithMouse = device.SendEventsMode == "disabledOnExternalMouse"
+		}
+	}
+	return settings, nil
 }
 
 func yesNo(b bool) string {
@@ -60,22 +74,32 @@ func yesNo(b bool) string {
 	return "no"
 }
 
-// render writes the libinput section for the mice.
+// render writes the libinput section with the same pointer options for both devices.
 func render(s Settings) string {
 	profile := "flat"
 	if s.Acceleration {
 		profile = "adaptive"
 	}
-	return fmt.Sprintf(`%s
-  <libinput>
-    <device category="non-touch">
+	sendEvents := "yes"
+	if s.DisableWithMouse {
+		sendEvents = "disabledOnExternalMouse"
+	}
+	common := fmt.Sprintf(`
       <leftHanded>%s</leftHanded>
       <pointerSpeed>%.2f</pointerSpeed>
       <accelProfile>%s</accelProfile>
-      <naturalScroll>%s</naturalScroll>
+      <naturalScroll>%s</naturalScroll>`, yesNo(s.LeftHanded), s.Speed, profile, yesNo(s.NaturalScroll))
+	return fmt.Sprintf(`%s
+  <libinput>
+    <device category="non-touch">%s
+    </device>
+    <device category="touchpad">%s
+      <tap>%s</tap>
+      <disableWhileTyping>%s</disableWhileTyping>
+      <sendEventsMode>%s</sendEventsMode>
     </device>
   </libinput>
-  %s`, markers.Begin, yesNo(s.LeftHanded), s.Speed, profile, yesNo(s.NaturalScroll), markers.End)
+  %s`, markers.Begin, common, common, yesNo(s.TapToClick), yesNo(s.DisableWhileTyping), sendEvents, markers.End)
 }
 
 func (l *labwcFile) write(s Settings) error {

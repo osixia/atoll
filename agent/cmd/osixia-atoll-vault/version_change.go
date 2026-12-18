@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
+	"github.com/osixia/atoll/contracts/backups"
 	"github.com/osixia/atoll/contracts/strictjson"
 )
 
@@ -38,6 +39,50 @@ func parseDiskChange(argument, kind string) (diskChange, error) {
 		return c, errors.New("invalid disk transaction")
 	}
 	return c, nil
+}
+
+func readDiskChange(root *os.Root) (diskChangeJournal, error) {
+	var journal diskChangeJournal
+	f, err := root.OpenFile(diskChangeFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err == nil {
+		st, e := f.Stat()
+		if e != nil || !st.Mode().IsRegular() || st.Size() > 4096 {
+			f.Close()
+			return journal, errors.New("invalid disk transaction journal")
+		}
+		data, e := io.ReadAll(io.LimitReader(f, 4097))
+		f.Close()
+		if e != nil {
+			return journal, e
+		}
+		if strictjson.Unmarshal(data, &journal) != nil || !slices.Contains([]string{"prepared", "saved", "published", "done"}, journal.Phase) {
+			return journal, errors.New("invalid disk transaction journal")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return journal, err
+	}
+	return journal, nil
+}
+
+// An interrupted reset has a durable replacement disk before any old state
+// is touched. Only the stopped reset or pre-boot worker may finish it.
+func resumeReset(r *vaultv1.ManagedBackup) (bool, error) {
+	root, err := os.OpenRoot(filepath.Dir(r.Disk))
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	j, err := readDiskChange(root)
+	if err != nil || j.Phase == "" || j.Phase == "done" || j.Change.Kind != "reset" {
+		return false, err
+	}
+	if r.Action != "reset" && r.Action != "recover" {
+		return false, errors.New("Terminez la réinitialisation de cet îlot avant de continuer.")
+	}
+	if j.Change.Keep || j.Change.Renew || len(j.Change.ID) != 32 || strings.Trim(j.Change.ID, "0123456789abcdef") != "" {
+		return false, errors.New("invalid reset transaction")
+	}
+	return true, changeDisk(r, j.Change, nil, nil)
 }
 
 // changeDisk resumes at every rename boundary. The caller holds the service's
@@ -103,22 +148,11 @@ func changeDisk(r *vaultv1.ManagedBackup, change diskChange, create func(string)
 		}
 		return syncDir(".")
 	}
-	var journal diskChangeJournal
-	f, err := root.OpenFile(diskChangeFile, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err == nil {
-		st, e := f.Stat()
-		if e != nil || !st.Mode().IsRegular() || st.Size() > 4096 {
-			f.Close()
-			return errors.New("invalid disk transaction journal")
-		}
-		data, e := io.ReadAll(io.LimitReader(f, 4097))
-		f.Close()
-		if e != nil {
-			return e
-		}
-		if strictjson.Unmarshal(data, &journal) != nil || !slices.Contains([]string{"prepared", "saved", "published", "done"}, journal.Phase) {
-			return errors.New("invalid disk transaction journal")
-		}
+	journal, err := readDiskChange(root)
+	if err != nil {
+		return err
+	}
+	if journal.Phase != "" {
 		if journal.Change.ID == change.ID {
 			if journal.Change != change || !slices.Equal(journal.Names, names) {
 				return errors.New("disk transaction mismatch")
@@ -131,8 +165,6 @@ func changeDisk(r *vaultv1.ManagedBackup, change diskChange, create func(string)
 		} else {
 			journal = diskChangeJournal{}
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	checkpoint := func(phase string) error {
 		journal.Phase = phase
@@ -154,9 +186,12 @@ func changeDisk(r *vaultv1.ManagedBackup, change diskChange, create func(string)
 				return err
 			}
 		}
-		if change.Kind == "switch" {
+		if change.Kind == "switch" || change.Kind == "reset" {
 			if err = root.Mkdir(next, 0700); err != nil {
 				return err
+			}
+			if create == nil {
+				return errors.New("missing prepared disk")
 			}
 			if err = create(filepath.Join(filepath.Dir(r.Disk), next, "disk.qcow2")); err != nil {
 				return err
@@ -206,6 +241,12 @@ func changeDisk(r *vaultv1.ManagedBackup, change diskChange, create func(string)
 					return errors.New("current disk missing")
 				}
 				continue
+			}
+			if name == "disk.qcow2" && change.Kind == "reset" {
+				s := backups.Store{Disk: r.Disk, NVRAM: r.Nvram, TPM: r.Tpm, Machine: r.Machine}
+				if err = s.DiscardResetPoints(); err != nil {
+					return err
+				}
 			}
 			if err = root.Rename(name, old); err != nil {
 				return err

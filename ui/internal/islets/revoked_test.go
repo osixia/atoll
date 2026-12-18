@@ -1,10 +1,75 @@
 package islets
 
 import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
 	"testing"
 
 	"github.com/osixia/atoll/contracts/isletfile"
 )
+
+func TestRevokedFileRefusedEvenWhenUnverifiedAllowed(t *testing.T) {
+	s, machines, sign := signedStore(t)
+	key := hex.EncodeToString(s.keys()[0].Public)
+	s.Keys = nil
+	data := file(t, version("1", testDisk), testDisk, sign)
+	if _, verified, err := s.Preview(bytes.NewReader(data)); err != nil || verified {
+		t.Fatalf("unknown signature: verified %v, error %v", verified, err)
+	}
+	s.RevokedKeys = func() []string { return []string{key} }
+	for _, as := range []As{{}, {ParentOnly: true}} {
+		if _, err := s.ImportAs(t.Context(), bytes.NewReader(data), nil, as, nothing); !errors.Is(err, isletfile.ErrRevoked) {
+			t.Fatalf("revoked file after preview: %v", err)
+		}
+	}
+	if _, _, err := s.Preview(bytes.NewReader(data)); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("revoked preview: %v", err)
+	}
+	if len(machines.defined) != 0 || s.hasImage(testManifest().Disk.SHA256) {
+		t.Fatal("revoked file was installed")
+	}
+	if _, verified, err := s.Preview(bytes.NewReader(file(t, testManifest(), testDisk, nil))); err != nil || verified {
+		t.Fatalf("unsigned file: verified %v, error %v", verified, err)
+	}
+}
+
+func TestRevokedAncestorOfKeptImage(t *testing.T) {
+	s, machines, sign := signedStore(t)
+	s.inspectLayer = func(context.Context, string, int64, string) error { return nil }
+	base := version("1", testDisk)
+	middle := layerOver(base, "Bureau", []byte("middle"))
+	top := layerOver(middle, "Travail", []byte("top"))
+	data := file(t, top, []byte("top"), nil)
+	for _, parent := range [][]byte{file(t, base, testDisk, sign), file(t, middle, []byte("middle"), nil)} {
+		if _, err := s.ImportAs(t.Context(), bytes.NewReader(parent), nil, As{ParentOnly: true}, nothing); !errors.Is(err, ErrParentKept) {
+			t.Fatal(err)
+		}
+	}
+	r, err := s.Import(t.Context(), bytes.NewReader(data), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := hex.EncodeToString(s.keys()[0].Public)
+	s.RevokedKeys = func() []string { return []string{key} }
+	s.Keys = nil
+	if _, _, err := s.Preview(bytes.NewReader(data)); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("layer preview: %v", err)
+	}
+	if _, err := s.Import(t.Context(), bytes.NewReader(data), nothing); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("new layer: %v", err)
+	}
+	if _, err := s.NewInstance(t.Context(), r.ID); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("new instance: %v", err)
+	}
+	if _, err := s.InstanceOfHash(t.Context(), base.Disk.SHA256, "", "", As{}); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("kept image: %v", err)
+	}
+	if len(machines.defined) != 1 || len(s.List()) != 1 || s.List()[0].ID != r.ID {
+		t.Fatal("existing islet changed")
+	}
+}
 
 // An installed islet whose key is revoked still works, but is no longer
 // verified nor its publisher's: its publisher may give it again with a new

@@ -119,7 +119,7 @@ type Policy struct {
 	WavesHidden *Setting[bool]   `json:"wavesHidden,omitempty"`
 	WavesStill  *Setting[bool]   `json:"wavesStill,omitempty"`
 	HomeCards   *Setting[string] `json:"homeCards,omitempty"`
-	// The keyboard and the mouse, option by option, PowerProfile,
+	// The keyboard, mouse and touchpad, option by option, PowerProfile,
 	// VoiceEnhancement and
 	// ReducedUSBAudio (the jacks and the built-in devices before the USB
 	// ones, for the sound and the microphone) are settings of the computer
@@ -130,9 +130,14 @@ type Policy struct {
 	PointerSpeed        *Setting[float64]        `json:"pointerSpeed,omitempty"`
 	NaturalScroll       *Setting[bool]           `json:"naturalScroll,omitempty"`
 	PointerAcceleration *Setting[bool]           `json:"pointerAcceleration,omitempty"`
-	OptimizeOnBattery   *Setting[bool]          `json:"optimizeOnBattery,omitempty"`
-	PowerProfile        *Setting[string]         `json:"powerProfile,omitempty"`
-	VoiceEnhancement    *Setting[bool]           `json:"voiceEnhancement,omitempty"`
+
+	TouchpadTapToClick         *Setting[bool] `json:"touchpadTapToClick,omitempty"`
+	TouchpadDisableWhileTyping *Setting[bool] `json:"touchpadDisableWhileTyping,omitempty"`
+	TouchpadDisableWithMouse   *Setting[bool] `json:"touchpadDisableWithMouse,omitempty"`
+
+	OptimizeOnBattery *Setting[bool]   `json:"optimizeOnBattery,omitempty"`
+	PowerProfile      *Setting[string] `json:"powerProfile,omitempty"`
+	VoiceEnhancement  *Setting[bool]   `json:"voiceEnhancement,omitempty"`
 	// ScreenOff is the minutes of inactivity before the screens turn off,
 	// 0 for never.
 	ScreenOff *Setting[int] `json:"screenOff,omitempty"`

@@ -18,6 +18,6 @@ export function statusWords(state: State) {
     : state.power.source === 'mains' ? 'Sur secteur' : '';
   const wifi = state.networks.find(n => n.active);
   const connection = wifi ? `Wi-Fi ${wifi.name}` : state.ethernet.some(e => e.connected) ? 'Câble connecté' : 'Aucune connexion';
-  const internet = (wifi || state.ethernet.some(e => e.connected)) && {limited: 'Internet ne répond pas', portal: 'une page de connexion est à remplir', none: 'pas d’Internet', full: '', '': ''}[state.internet ?? ''];
+  const internet = (wifi || state.ethernet.some(e => e.connected)) && {ipv6Only: 'Internet inaccessible pour Atoll sur ce réseau IPv6', limited: 'Internet ne répond pas', portal: 'une page de connexion est à remplir', none: 'pas d’Internet', full: '', '': ''}[state.internet ?? ''];
   return [battery, [connection, internet].filter(Boolean).join(', ')].filter(Boolean).join('. ') + '.';
 }

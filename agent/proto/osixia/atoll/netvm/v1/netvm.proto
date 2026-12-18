@@ -143,6 +143,8 @@ enum Connectivity {
   // The network answers, Internet does not.
   CONNECTIVITY_LIMITED = 3;
   CONNECTIVITY_FULL = 4;
+  // IPv6 works but no translation to IPv4 is available for Atoll.
+  CONNECTIVITY_IPV6_ONLY = 5;
 }
 
 // Result answers a command, by its identifier.

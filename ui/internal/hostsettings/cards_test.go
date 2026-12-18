@@ -237,3 +237,16 @@ func TestWiFiAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestIPv6OnlyConnectedWithoutInternet(t *testing.T) {
+	vm := cardsVM()
+	vm.Connectivity = agentv1.Connectivity_CONNECTIVITY_IPV6_ONLY
+	h := onCardsHost(vm, &fakeCards{})
+	if s := h.Snapshot(); s.Internet != "ipv6Only" || s.Portal.Detected || s.LinkLevel != settings.NetworkConnected {
+		t.Fatalf("Internet=%q, portal=%v, link=%v", s.Internet, s.Portal.Detected, s.LinkLevel)
+	}
+	vm.Connectivity = agentv1.Connectivity_CONNECTIVITY_FULL
+	if s := h.Snapshot(); s.Internet != "full" {
+		t.Fatalf("Internet after recovery: %q", s.Internet)
+	}
+}

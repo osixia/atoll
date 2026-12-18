@@ -8,6 +8,28 @@ import (
 	"github.com/osixia/atoll/ui/internal/islets"
 )
 
+func TestSimulatedResetDiscardsOnlyThisIsletsBackups(t *testing.T) {
+	ctx := t.Context()
+	engine := &Simulated{}
+	for _, id := range []string{"islet-1", "islet-2"} {
+		if err := engine.SaveBackup(ctx, id, "Travail"); err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.SaveAutomaticBackup(ctx, id, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := engine.ResetIslet(ctx, "islet-1", "reference"); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"islet-1": 0, "islet-2": 2} {
+		list, err := engine.Backups(ctx, id)
+		if err != nil || len(list.Points) != want {
+			t.Fatalf("%s: got %d backups, want %d, err %v", id, len(list.Points), want, err)
+		}
+	}
+}
+
 type resetProbe struct {
 	Simulated
 	calls            int

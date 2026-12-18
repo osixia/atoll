@@ -23,7 +23,7 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-func (t *policyTransfer) addBaseIslets(a *policybundle.Archive, person *policybundle.Person, ids []string) error {
+func (t *policyTransfer) addBaseIslets(person *policybundle.Person, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -58,9 +58,6 @@ func (t *policyTransfer) addBaseIslets(a *policybundle.Archive, person *policybu
 		}
 		if entry == nil {
 			return errors.New("Cet îlot ne dispose pas d’une image de base vérifiée.")
-		}
-		if err := t.appendImage(a, entry.Image, entry.Publisher == "", person.Key); err != nil {
-			return err
 		}
 		key := entry.Instance
 		if key == "" {
@@ -117,11 +114,11 @@ func matchesTransferManifest(dir, hash string, manifest, signature []byte) bool 
 // appendImage adds the image of print to a, after those it stands on
 // (ARCHITECTURE.md 12.9): unverified tells an islet without publisher, whose
 // image must have no signature that holds; one under it may have either.
-func (t *policyTransfer) appendImage(a *policybundle.Archive, print string, unverified bool, person string) error {
-	return t.appendChain(a, print, &unverified, person, 0)
+func (t *policyTransfer) appendImage(a *policybundle.Archive, print string, unverified bool, source string) error {
+	return t.appendChain(a, print, &unverified, source, 0)
 }
 
-func (t *policyTransfer) appendChain(a *policybundle.Archive, print string, unverified *bool, person string, depth int) error {
+func (t *policyTransfer) appendChain(a *policybundle.Archive, print string, unverified *bool, source string, depth int) error {
 	for _, im := range a.Images {
 		m, _, _ := isletfile.VerifyManifest(im.Manifest, im.Signature, nil)
 		if m.Disk.SHA256 == print {
@@ -134,7 +131,7 @@ func (t *policyTransfer) appendChain(a *policybundle.Archive, print string, unve
 	if depth > isletfile.MaxChain {
 		return isletimages.ErrChain
 	}
-	dir := t.imageDirectory(person, print)
+	dir := t.imageDirectory(source, print)
 	manifest, err := isletimages.ReadMetadata(dir, print, "manifest.json", 64<<10)
 	if err != nil {
 		return err
@@ -148,44 +145,34 @@ func (t *policyTransfer) appendChain(a *policybundle.Archive, print string, unve
 		return errors.New("L’image de cet îlot n’est plus vérifiée.")
 	}
 	if m.From != nil {
-		if err := t.appendChain(a, m.From.SHA256, nil, person, depth+1); err != nil {
+		if err := t.appendChain(a, m.From.SHA256, nil, source, depth+1); err != nil {
 			return err
 		}
 	}
 	a.Images = append(a.Images, policybundle.Image{Manifest: manifest, Signature: signature})
 	return nil
 }
-func (t *policyTransfer) imageStreams(ctx context.Context, a policybundle.Archive, b *policybundle.Bundle) ([]namedFile, error) {
-	var out []namedFile
-	for _, im := range a.Images {
+
+func (t *policyTransfer) writeImages(ctx context.Context, source string, images []policybundle.Image, b *policybundle.Bundle, writer exportWriter, written map[string]bool) error {
+	for _, im := range images {
 		m, _, err := isletfile.VerifyManifest(im.Manifest, im.Signature, nil)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		dir := t.islets.images
-		for _, person := range a.People {
-			candidate := t.imageDirectory(person.Key, m.Disk.SHA256)
-			if isletimages.Has(candidate, m.Disk.SHA256) {
-				dir = candidate
-				break
-			}
+		print := m.Disk.SHA256
+		if written[print] {
+			continue
 		}
-		sourceDir, sourcePrint := dir, m.Disk.SHA256
-		out = append(out, namedFile{name: m.Disk.SHA256 + ".stream", size: streamSize(b, m.Disk.Size), open: func() (io.ReadCloser, error) {
-			f, err := isletimages.OpenReference(sourceDir, sourcePrint)
-			if err != nil {
-				return nil, err
-			}
-			r, w := io.Pipe()
-			go func() {
-				err := b.SealStream(m.Disk.SHA256, m.Disk.Size, contextReader{ctx: ctx, r: f}, w)
-				f.Close()
-				w.CloseWithError(err)
-			}()
-			return r, nil
-		}})
+		f, err := isletimages.OpenReference(t.imageDirectory(source, print), print)
+		if err != nil {
+			return err
+		}
+		if err := writeExportStream(ctx, b, writer, print, m.Disk.Size, f, f); err != nil {
+			return err
+		}
+		written[print] = true
 	}
-	return out, nil
+	return nil
 }
 
 // USB input is bounded at every read. EOF is checked by OpenStream after its
@@ -251,6 +238,9 @@ func (t *policyTransfer) receiveImages(ctx context.Context, usb keyFiles, bus, d
 			parent := m.From.SHA256
 			under, inExport := depth[parent]
 			if !inExport {
+				if err := isletimages.CheckRevocations(t.islets.images, t.islets.images, parent, revoked); err != nil {
+					return err
+				}
 				chain, err := isletimages.Chain(t.islets.images, t.islets.images, parent)
 				if err != nil {
 					return errors.New("Un îlot dont part un îlot de cet export manque.")
@@ -267,6 +257,9 @@ func (t *policyTransfer) receiveImages(ctx context.Context, usb keyFiles, bus, d
 		known[m.Disk.SHA256] = m
 		target := t.islets.images
 		if isletimages.Has(target, m.Disk.SHA256) {
+			if err := isletimages.CheckRevocations(target, target, m.Disk.SHA256, revoked); err != nil {
+				return err
+			}
 			if !verified && !matchesTransferManifest(target, m.Disk.SHA256, im.Manifest, im.Signature) {
 				return errors.New("Une image de cet export existe déjà avec un manifeste ou une signature différente.")
 			}
@@ -407,10 +400,10 @@ func (t *policyTransfer) importImageKeys(a policybundle.Archive, s *agentv1.Tran
 	return isletfile.Trusted(keys, organization.RevokedKeys), nil
 }
 
-func (t *policyTransfer) imageDirectory(person, print string) string {
+func (t *policyTransfer) imageDirectory(source, print string) string {
 	common := t.islets.images
-	if source, ok := t.exportSources[person]; ok {
-		private := filepath.Join(source.path, "islets", "references", "images")
+	if source != "" {
+		private := filepath.Join(source, "islets", "references", "images")
 		if isletimages.Has(private, print) {
 			return private
 		}

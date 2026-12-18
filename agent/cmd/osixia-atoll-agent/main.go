@@ -936,6 +936,7 @@ func main() {
 	releaseImages = func(prints ...string) { go islet.releaseImages(prints...) }
 	managed.privateSpace = func(person string) (string, error) { return islet.privateSpace(person) }
 	managed.prepared = islet.updates.state.Prepared
+	managed.revokedKeys = islet.revocations
 	managed.beginSwitch = islet.updates.state.Begin
 	managed.finishSwitch = islet.updates.state.Switched
 	managed.checkVersionChange = islet.updates.state.Check
@@ -947,6 +948,10 @@ func main() {
 	islet.createManaged = func(ctx context.Context, e envlist.Entry, reference string) error {
 		if locked() || person() != e.Person {
 			return personaldir.ErrClosed
+		}
+		images, references := islet.referenceDirectory(e.Image), islet.referenceDirectory(reference)
+		if err := checkNewInstance(images, e.Image, references, reference, islet.revocations()); err != nil {
+			return err
 		}
 		if d := managed.registered(e.ID); d != nil {
 			// Not yet bound when its first check failed; a registration
@@ -964,8 +969,8 @@ func main() {
 		if err := trusted.BeginDefine(e.ID, e.Person); err != nil {
 			return err
 		}
-		uuid, err := defineManagedCatalogueIslet(ctx, e, islet.keys(), served.uid32(), islet.referenceDirectory(e.Image),
-			reference, islet.referenceDirectory(reference))
+		uuid, err := defineManagedCatalogueIslet(ctx, e, islet.keys(), served.uid32(), images,
+			reference, references, islet.revocations)
 		if err != nil {
 			return err
 		}

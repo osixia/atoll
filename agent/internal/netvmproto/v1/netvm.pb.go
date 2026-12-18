@@ -153,6 +153,8 @@ const (
 	// The network answers, Internet does not.
 	Connectivity_CONNECTIVITY_LIMITED Connectivity = 3
 	Connectivity_CONNECTIVITY_FULL    Connectivity = 4
+	// IPv6 works but no translation to IPv4 is available for Atoll.
+	Connectivity_CONNECTIVITY_IPV6_ONLY Connectivity = 5
 )
 
 // Enum value maps for Connectivity.
@@ -163,6 +165,7 @@ var (
 		2: "CONNECTIVITY_PORTAL",
 		3: "CONNECTIVITY_LIMITED",
 		4: "CONNECTIVITY_FULL",
+		5: "CONNECTIVITY_IPV6_ONLY",
 	}
 	Connectivity_value = map[string]int32{
 		"CONNECTIVITY_UNSPECIFIED": 0,
@@ -170,6 +173,7 @@ var (
 		"CONNECTIVITY_PORTAL":      2,
 		"CONNECTIVITY_LIMITED":     3,
 		"CONNECTIVITY_FULL":        4,
+		"CONNECTIVITY_IPV6_ONLY":   5,
 	}
 )
 
@@ -1964,13 +1968,14 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\x18ACTIVE_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17ACTIVE_STATE_CONNECTING\x10\x01\x12\x1a\n" +
 	"\x16ACTIVE_STATE_CONNECTED\x10\x02\x12\x1e\n" +
-	"\x1aACTIVE_STATE_DISCONNECTING\x10\x03*\x8d\x01\n" +
+	"\x1aACTIVE_STATE_DISCONNECTING\x10\x03*\xa9\x01\n" +
 	"\fConnectivity\x12\x1c\n" +
 	"\x18CONNECTIVITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CONNECTIVITY_NONE\x10\x01\x12\x17\n" +
 	"\x13CONNECTIVITY_PORTAL\x10\x02\x12\x18\n" +
 	"\x14CONNECTIVITY_LIMITED\x10\x03\x12\x15\n" +
-	"\x11CONNECTIVITY_FULL\x10\x04*\x8f\x01\n" +
+	"\x11CONNECTIVITY_FULL\x10\x04\x12\x1a\n" +
+	"\x16CONNECTIVITY_IPV6_ONLY\x10\x05*\x8f\x01\n" +
 	"\aFailure\x12\x17\n" +
 	"\x13FAILURE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11FAILURE_NOT_FOUND\x10\x01\x12\x13\n" +

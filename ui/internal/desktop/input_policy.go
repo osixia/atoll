@@ -8,7 +8,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/pointer"
 )
 
-// The keyboard and the mouse in the policy, option by option (contracts
+// The keyboard, mouse and touchpad in the policy, option by option (contracts
 // policy computer.go): each imposed or proposed on its own, with its lock in
 // the page Clavier et souris; the interface applies what is due and leaves
 // the rest to the person. Its key names it in the preferences (Chosen), in
@@ -64,6 +64,12 @@ var pointerOptions = []inputOption[pointer.Settings]{
 		func(m pointer.Settings) bool { return m.NaturalScroll }, func(m *pointer.Settings, v bool) { m.NaturalScroll = v }),
 	option("pointerAcceleration", func(p *policy.Policy) **policy.Setting[bool] { return &p.PointerAcceleration },
 		func(m pointer.Settings) bool { return m.Acceleration }, func(m *pointer.Settings, v bool) { m.Acceleration = v }),
+	option("touchpadTapToClick", func(p *policy.Policy) **policy.Setting[bool] { return &p.TouchpadTapToClick },
+		func(m pointer.Settings) bool { return m.TapToClick }, func(m *pointer.Settings, v bool) { m.TapToClick = v }),
+	option("touchpadDisableWhileTyping", func(p *policy.Policy) **policy.Setting[bool] { return &p.TouchpadDisableWhileTyping },
+		func(m pointer.Settings) bool { return m.DisableWhileTyping }, func(m *pointer.Settings, v bool) { m.DisableWhileTyping = v }),
+	option("touchpadDisableWithMouse", func(p *policy.Policy) **policy.Setting[bool] { return &p.TouchpadDisableWithMouse },
+		func(m pointer.Settings) bool { return m.DisableWithMouse }, func(m *pointer.Settings, v bool) { m.DisableWithMouse = v }),
 }
 
 // inputImposed tells, by key, the options the policy imposes.
@@ -130,7 +136,7 @@ func (p *API) SetKeyboard(k keyboard.Settings) error {
 	return p.setKeyboard(k)
 }
 
-// SetPointer applies the settings of the mouse.
+// SetPointer applies the settings of the mouse and touchpad.
 func (p *API) SetPointer(m pointer.Settings) error {
 	if p.app.Pointer == nil {
 		return errNoPointer
@@ -158,7 +164,7 @@ func (p *API) SetPolicyKeyboard(k keyboard.Settings) error {
 	return p.setKeyboard(k)
 }
 
-// SetPolicyPointer, in the administrator mode, does so for the mouse.
+// SetPolicyPointer, in the administrator mode, does so for the mouse and touchpad.
 func (p *API) SetPolicyPointer(m pointer.Settings) error {
 	if p.app.Pointer == nil {
 		return errNoPointer
