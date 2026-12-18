@@ -3,10 +3,28 @@ package agentclient
 import (
 	"context"
 	"errors"
+	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/systemfetch"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 )
+
+// This limited response is not a snapshot. Never publish it as one.
+func (c *Client) IsletAuthorities(ctx context.Context) ([]byte, error) {
+	ipc := c.IPC
+	if ipc == nil {
+		ipc = agentipc.Client{}
+	}
+	r, err := ipc.Call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_AUTHORITIES})
+	if err != nil {
+		return nil, err
+	}
+	if r == nil || r.Error != "" || len(r.IsletAuthorities) == 0 || len(r.IsletAuthorities) > systemfetch.TrustSize {
+		return nil, systemfetch.ErrInvalid
+	}
+	return r.IsletAuthorities, nil
+}
 
 // The agent selects the publication and verifies every response.
 func (c *Client) CheckSystemUpdate(ctx context.Context) (string, error) {

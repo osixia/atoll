@@ -4,7 +4,7 @@ import { api, asksKeyboard, hostEnvironment, pending, type AudioKind, type Devic
 import { useInputMeter } from '@/components/audio-control';
 import { cameraAllowed } from '@/components/camera-control';
 import { OsixiaAtollLogo } from '@/components/osixia-atoll-logo';
-import { batteryIcon, nextProfile, ProfileIcon, profileTitle, profileWords } from '@/components/energy-control';
+import { batteryIcon, canChooseProfile, nextProfile, ProfileIcon, profileTitle, profileWords } from '@/components/energy-control';
 import { TunnelShield } from '@/components/network-control';
 import { allInternet } from '@/components/vpn-management';
 import { Hint } from '@/components/hint';
@@ -310,7 +310,7 @@ export function MiniControl({state, busy, run, onEditing}: {state: State; busy: 
     // night light: lit away from the usual one, the icon of the one in use;
     // the battery in words, its
     // arrow to the view Énergie. Without a choice, the view alone.
-    profiles.length > 1 && state.power.canSet && !state.policyImposed?.powerProfile ? <QuickToggle key="energy" on={state.power.activeProfile !== 'balanced'} busy={busy} target="energy" choose="Énergie"
+    profiles.length > 1 && canChooseProfile(state) ? <QuickToggle key="energy" on={state.power.activeProfile !== 'balanced'} busy={busy} target="energy" choose="Énergie"
       icon={<ProfileIcon id={state.power.activeProfile}/>} title="Énergie" description={[profileTitle(state.power.activeProfile), energy].filter(Boolean).join(' · ')}
       toggle={() => { const next = nextProfile(state.power.activeProfile, profiles); if (next) void run(() => api().SetPowerProfile(next)); }}/>
       : <QuickLink key="energy" target="energy" icon={<BatteryIcon/>} title="Énergie" description={energy + profileWords(state.power.activeProfile)}/>,

@@ -248,6 +248,8 @@ message Request {
   bytes displays = 124;
   // Version selected from a verified system offer, checked again before preparation.
   string system_update_version = 134;
+  // Exactly one personal energy choice per request.
+  EnergyChoices energy = 135;
   reserved 132, 133;
   reserved "system_manifest", "system_signature";
 }
@@ -899,6 +901,11 @@ enum Action {
   ACTION_WRITE_SYSTEM_UPDATE_KEY = 182;
   // Select this prepared release for the imminent shutdown, or clear the request.
   ACTION_SELECT_SYSTEM_UPDATE = 183;
+  // Current public HTTPS authorities for the Osixia islet publication only.
+  ACTION_ISLET_AUTHORITIES = 184;
+  ACTION_SET_ENERGY = 185;
+  // Personal speaker choice for the managed islet in environment.
+  ACTION_SET_ISLET_SPEAKERS = 186;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1609,6 +1616,8 @@ message Response {
   // Live transfer counts, never proof of a verified deployment.
   uint64 system_read_bytes = 106;
   uint64 system_key_bytes = 107;
+  // Concatenated DER certificates, only for ACTION_ISLET_AUTHORITIES.
+  bytes islet_authorities = 108;
 }
 
 // FirmwareProtections are the protections of the firmware and the processor
@@ -1669,8 +1678,13 @@ enum PilotIsletState {
   PILOT_ISLET_STATE_ABSENT = 4;
 }
 
-// StationLock is the lock of the computer (ARCHITECTURE.md 11.1.3), which
-// osixia-atoll-agent holds with its timers.
+// A personal choice stores the usual profile and the switch independently.
+// A temporary selection while discharging stays in memory.
+message EnergyChoices {
+  string profile = 1;
+  optional bool optimize_on_battery = 2;
+}
+
 // The battery of the computer as osixia-atoll-agent watches it (ARCHITECTURE.md
 // 10.3): the thresholds of the configuration of the computer, the warning
 // and the emergency shutdown it decides.
@@ -1688,8 +1702,14 @@ message BatteryGuard {
   // milliseconds).
   bool turning_off = 5;
   int64 forced_at = 6;
+  string usual_profile = 7;
+  bool optimize_on_battery = 8;
+  bool on_laptop_battery = 9;
+  bool profile_failed = 10;
 }
 
+// StationLock is the lock of the computer (ARCHITECTURE.md 11.1.3), which
+// osixia-atoll-agent holds with its timers.
 message StationLock {
   enum Phase {
     // In use.
@@ -2048,6 +2068,8 @@ message TrustedCatalog {
   // token, kept in her space by osixia-atoll-agent, asked to it
   // (ACTION_CATALOG_TOKEN).
   bool given = 6;
+  // SHA-256 of the HTTPS leaf SubjectPublicKeyInfo for a personal catalog.
+  string server_pin = 7;
 }
 
 // AdminState is the administrator mode: whether a code protects the
@@ -2083,6 +2105,10 @@ message DeviceAccess {
   bool camera_chosen = 10;
   bool usb_imposed = 11;
   bool camera_imposed = 12;
+  // Personal choices. Absent entries follow the policy default.
+  map<string, bool> islet_speakers = 13;
+  // Responses only. A missing agent decision never opens a relay.
+  bool speaker_relay = 14;
 }
 
 // DiagnosticComponent contains no guest-controlled text or private data.

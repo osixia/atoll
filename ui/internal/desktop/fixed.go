@@ -24,6 +24,21 @@ type fixedSetting struct {
 }
 
 var fixedSettings = map[string]fixedSetting{
+	"optimizeOnBattery": {
+		field: func(p *policy.Policy) **policy.Setting[bool] { return &p.OptimizeOnBattery },
+		current: func(p *API) (bool, error) {
+			b := p.app.batteryNow()
+			if b.UsualProfile == "" {
+				return false, errNoPower
+			}
+			if b.PolicyOptimization != nil {
+				return *b.PolicyOptimization, nil
+			}
+			return b.OptimizeOnBattery, nil
+		},
+		// The agent applies both energy settings on a change of policy.
+		apply: func(*API, bool) error { return nil },
+	},
 	"voiceEnhancement": {
 		field: func(p *policy.Policy) **policy.Setting[bool] { return &p.VoiceEnhancement },
 		current: func(p *API) (bool, error) {
@@ -126,8 +141,15 @@ func (p *API) FixPolicySetting(name string, imposed bool) error {
 		if p.app.Power == nil {
 			return errNoPower
 		}
-		now := p.app.Power.Current().ActiveProfile
+		b := p.app.batteryNow()
+		now := b.UsualProfile
+		if now == "" {
+			return errNoPower
+		}
 		return p.app.editPolicy(func(c *policy.Policy) error {
+			if b.PolicyProfile != "" {
+				now = b.PolicyProfile
+			}
 			c.PowerProfile = &policy.Setting[string]{Value: now, Imposed: imposed}
 			return nil
 		})
@@ -155,13 +177,10 @@ func (p *API) SetPolicyPowerProfile(id string) error {
 	if p.app.Power == nil {
 		return errNoPower
 	}
-	if err := p.app.editPolicy(func(c *policy.Policy) error {
+	return p.app.editPolicy(func(c *policy.Policy) error {
 		c.PowerProfile = &policy.Setting[string]{Value: id, Imposed: c.PowerProfile != nil && c.PowerProfile.Imposed}
 		return nil
-	}); err != nil {
-		return err
-	}
-	return p.setPowerProfile(id)
+	})
 }
 
 var errNoDisplay = errors.New("L’extinction de l’écran ne se règle pas ici.")

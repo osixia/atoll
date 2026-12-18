@@ -1,5 +1,15 @@
 package agentclient
 
+import (
+	"context"
+
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+)
+
+func (c *Client) SetEnergy(ctx context.Context, choice *agentv1.EnergyChoices) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_ENERGY, Energy: choice})
+}
+
 // BatteryGuard is the battery as osixia-atoll-agent watches it (ARCHITECTURE.md
 // 10.3): Warning and Shutdown, the thresholds of the computer in percent;
 // Low, on battery at the warning or under until plugged in; OffAt, when the
@@ -7,12 +17,19 @@ package agentclient
 // countdown over, the islets to close before osixia-atoll-agent turns the computer
 // off itself at ForcedAt. Times in Unix milliseconds.
 type BatteryGuard struct {
-	Warning    int   `json:"warning"`
-	Shutdown   int   `json:"shutdown"`
-	Low        bool  `json:"low"`
-	OffAt      int64 `json:"offAt"`
-	TurningOff bool  `json:"turningOff"`
-	ForcedAt   int64 `json:"forcedAt"`
+	// Defaults being edited can differ from the personal choices.
+	PolicyProfile      string `json:"policyProfile,omitempty"`
+	PolicyOptimization *bool  `json:"policyOptimization,omitempty"`
+	UsualProfile       string `json:"usualProfile"`
+	OptimizeOnBattery  bool   `json:"optimizeOnBattery"`
+	OnLaptopBattery    bool   `json:"onLaptopBattery"`
+	ProfileFailed      bool   `json:"profileFailed"`
+	Warning            int    `json:"warning"`
+	Shutdown           int    `json:"shutdown"`
+	Low                bool   `json:"low"`
+	OffAt              int64  `json:"offAt"`
+	TurningOff         bool   `json:"turningOff"`
+	ForcedAt           int64  `json:"forcedAt"`
 }
 
 // Battery is the battery as the last response said; nothing while the agent
@@ -24,7 +41,7 @@ func (c *Client) Battery() BatteryGuard {
 	if b == nil || !c.state.Available {
 		return BatteryGuard{}
 	}
-	return BatteryGuard{Warning: int(b.Warning), Shutdown: int(b.Shutdown), Low: b.Low, OffAt: b.OffAt, TurningOff: b.TurningOff, ForcedAt: b.ForcedAt}
+	return BatteryGuard{UsualProfile: b.UsualProfile, OptimizeOnBattery: b.OptimizeOnBattery, OnLaptopBattery: b.OnLaptopBattery, ProfileFailed: b.ProfileFailed, Warning: int(b.Warning), Shutdown: int(b.Shutdown), Low: b.Low, OffAt: b.OffAt, TurningOff: b.TurningOff, ForcedAt: b.ForcedAt}
 }
 
 // StartOffAt is when the computer turns off for its start screen left

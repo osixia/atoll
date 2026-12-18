@@ -178,6 +178,17 @@ var errSystemChanged = errors.New("system version changed after confirmation")
 
 func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low, keyAllowed func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		if r.Action == agentv1.Action_ACTION_ISLET_AUTHORITIES {
+			if iso && open() {
+				trust, err := loadPublication("/usr/lib/osixia-atoll", systemUpdateParent)
+				if err == nil && trust != nil {
+					if _, err = systemfetch.Authorities(trust.Authorities, time.Now()); err == nil && ctx.Err() == nil && open() {
+						return &agentv1.Response{IsletAuthorities: trust.Authorities}
+					}
+				}
+			}
+			return &agentv1.Response{Error: "Impossible de vérifier le serveur des îlots."}
+		}
 		list := r.Action == agentv1.Action_ACTION_USB_FILES && r.FileKind == agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE
 		prepare := r.Action == agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE
 		write := r.Action == agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY

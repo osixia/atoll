@@ -348,3 +348,138 @@ func TestPreferredArchitecture(t *testing.T) {
 		t.Fatalf("proposals: %+v", got)
 	}
 }
+
+func TestDiscoverPersonalCatalog(t *testing.T) {
+	dir := t.TempDir()
+	key, keys := keys(t)
+	write(t, dir, key, time.Now().UTC().Truncate(time.Second), []byte("file"))
+	pub := hex.EncodeToString(keys[0].Public)
+	pin := strings.Repeat("a", 64)
+	private := false
+	c := &Catalogs{State: t.TempDir(), download: func(_ context.Context, path string, r fetch.Request, report func(fetch.Report)) error {
+		if err := r.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Peer == nil || r.Peer.Host != "example.org" {
+			t.Fatal("missing peer")
+		}
+		if r.Peer.Pin == "" {
+			if r.Auth != nil || r.Index.URL != "https://example.org/catalog.json" {
+				t.Fatal("unsafe discovery")
+			}
+			report(fetch.Report{Pin: pin})
+			if private {
+				return fetch.ErrReason(fetch.ReasonPrivate)
+			}
+		} else if r.Peer.Pin != pin {
+			return fetch.ErrReason(fetch.ReasonIdentity)
+		}
+		if private && r.Auth == nil {
+			return fetch.ErrReason(fetch.ReasonPrivate)
+		}
+		name := filepath.Base(r.Index.URL)
+		if name == catalog.PublicFile {
+			return os.WriteFile(path, []byte(pub), 0600)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, b, 0600)
+	}}
+	const address = "https://example.org/catalog.json"
+	d, err := c.Discover(t.Context(), address, "", "")
+	if err != nil || d.Private || d.Pin != pin || !bytes.Equal(d.Key, keys[0].Public) || len(d.Catalog.Items) != 1 {
+		t.Fatalf("public: %v", err)
+	}
+	private = true
+	if _, err := c.Discover(t.Context(), address, "", "example"); err == nil {
+		t.Fatal("token before confirmation")
+	}
+	d, err = c.Discover(t.Context(), address, "", "")
+	if err != nil || !d.Private || d.Pin != pin || d.Key != nil {
+		t.Fatalf("challenge: %v", err)
+	}
+	d, err = c.Discover(t.Context(), address, d.Pin, "example")
+	if err != nil || d.Private {
+		t.Fatalf("private: %v", err)
+	}
+	if err := c.SetPinnedToken(address, pin, d.Key, "example"); err != nil {
+		t.Fatal(err)
+	}
+	other := strings.Repeat("b", 64)
+	if c.PinnedToken(address, pin, d.Key) != "example" || c.PinnedToken(address, other, d.Key) != "" || c.PinnedToken(address, pin, []byte("other")) != "" {
+		t.Fatal("credential crossed identity")
+	}
+	if _, err := c.Discover(t.Context(), address, other, "example"); !errors.Is(err, ErrIdentity) {
+		t.Fatal(err)
+	}
+	src := Source{URL: address, Keys: keys, ServerPin: pin, Token: "example"}
+	original, err := c.Read(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, replacement, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, replacement, time.Now().UTC(), []byte("file"))
+	if _, _, err := c.Open(t.Context(), src, original.Items[0], nil); !errors.Is(err, ErrIdentity) {
+		t.Fatalf("cached listing after publisher rotation: %v", err)
+	}
+	pub = other
+	if _, err := c.Discover(t.Context(), address, pin, "example"); !errors.Is(err, ErrRefused) {
+		t.Fatal(err)
+	}
+}
+
+func TestPublicationCatalog(t *testing.T) {
+	dir := t.TempDir()
+	key, trusted := keys(t)
+	write(t, dir, key, time.Now().UTC().Truncate(time.Second), []byte("file"))
+	const address = "https://" + fetch.PublicationHost + "/v1/catalog.json"
+	if got, err := CatalogURL("ISLETS.ATOLL.OSIXIA.NET:443"); err != nil || got != address {
+		t.Fatal(got, err)
+	}
+	var reads, downloads int
+	src := Source{URL: address, Keys: trusted, Publication: func(context.Context) ([]byte, error) { reads++; return []byte{byte(reads)}, nil }}
+	c := &Catalogs{State: t.TempDir(), download: func(_ context.Context, path string, r fetch.Request, _ func(fetch.Report)) error {
+		downloads++
+		if r.Auth != nil || r.Peer != nil || !bytes.Equal(r.Authorities, []byte{byte(reads)}) || r.Validate() != nil {
+			t.Fatal("publication trust not applied")
+		}
+		name := "perso.atoll"
+		if r.Index != nil {
+			name = filepath.Base(r.Index.URL)
+		} else if len(r.Parts[0].URLs) != 1 {
+			t.Fatal("authority available to a mirror")
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, data, 0600)
+	}}
+	got, err := c.Read(t.Context(), src)
+	if err != nil || reads != 1 || downloads != 2 {
+		t.Fatal(err, reads, downloads)
+	}
+	item := got.Items[0]
+	item.Parts[0].URLs = append(item.Parts[0].URLs, "https://other.example.org/image")
+	f, done, err := c.Open(t.Context(), src, item, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	done()
+	if reads != 2 || downloads != 3 {
+		t.Fatal(reads, downloads)
+	}
+	src.Publication = func(context.Context) ([]byte, error) { return nil, errors.New("no authorities") }
+	if _, err := c.ReadForUpdate(t.Context(), src); !errors.Is(err, ErrPublication) {
+		t.Fatal("fallback after authority failure", err)
+	}
+	if _, _, err := c.Open(t.Context(), src, item, nil); !errors.Is(err, ErrPublication) || downloads != 3 {
+		t.Fatal("download after authority failure", err)
+	}
+}

@@ -160,7 +160,7 @@ func TestGivenCatalogsBesideOrganization(t *testing.T) {
 	}
 	// One of the person with the publisher of a given one gives way to it.
 	if err := own.change(func(l *catalogtrust.List) error {
-		return l.Add(catalogtrust.Catalog{URL: "https://perso.example/catalog.json", Publisher: "prive", Name: "Perso", Key: bytes.Repeat([]byte{7}, 32)})
+		return l.Add(catalogtrust.Catalog{URL: "https://perso.example/catalog.json", Publisher: "prive", Name: "Perso", ServerPin: strings.Repeat("a", 64), Key: bytes.Repeat([]byte{7}, 32)})
 	}); err != nil {
 		t.Fatal(err)
 	}

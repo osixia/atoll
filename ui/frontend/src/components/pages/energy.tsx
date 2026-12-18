@@ -3,7 +3,7 @@ import { BatteryCountdown } from '@/components/battery-countdown';
 import { api, type State } from '@/bridge';
 import { setBy } from '@/lib/organization';
 import { FixLock, settingChange, settingRules } from '@/components/admin-rules';
-import { hasProfiles, PowerStatus, powerHeading, ProfileChoice, profileDescription, profileTitle } from '@/components/energy-control';
+import { BatteryOptimization, hasProfiles, PowerStatus, powerHeading, ProfileChoice, profileDescription, profileTitle } from '@/components/energy-control';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Switch } from '@/components/ui/switch';
 import { Progress } from '@/components/ui/progress';
@@ -28,6 +28,10 @@ export function EnergyPage({state, busy, run}: {state: State; busy: boolean; run
   const healthKnown = typeof health === 'number' && Number.isFinite(health) && health >= 0 && health <= 100;
   const activeTitle = profileTitle(activeProfile);
   const heading = powerHeading(state);
+  const defaultProfile = settingRules(state) && state.batteryGuard?.policyProfile;
+  const profileNote = state.policyImposed?.powerProfile
+    ? `Profil habituel ${profileTitle(state.batteryGuard?.usualProfile ?? activeProfile)}, fixé ${setBy(state, 'powerProfile')}.`
+    : defaultProfile && defaultProfile !== activeProfile ? `Profil par défaut · ${profileTitle(defaultProfile)}` : undefined;
   return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
     {(state.batteryGuard?.offAt || state.batteryGuard?.turningOff) ? <div className="lg:col-span-2"><BatteryCountdown guard={state.batteryGuard}/></div> : null}
     <SettingsSection icon={heading.icon} title={heading.title} action={<Charge value={heading.charge}/>}>
@@ -51,14 +55,17 @@ export function EnergyPage({state, busy, run}: {state: State; busy: boolean; run
     </SettingsSection>}
     {hasProfiles(state) && <SettingsSection icon={<Gauge/>} title={<>Profil d’énergie{profileTitle(activeProfile) && <span className="sr-only">, profil actif {profileTitle(activeProfile)}</span>}</>}
       action={<FixLock state={state} setting="powerProfile" what="ce profil d’énergie" imposed={!!state.policyImposed?.powerProfile} busy={busy} run={run}/>}
-      description={state.policyImposed?.powerProfile ? `Fixé ${setBy(state, 'powerProfile')}.` : undefined}>
+      description={profileNote}>
       <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
         <ProfileChoice state={state} busy={busy} run={run}/>
+        {state.batteryGuard?.profileFailed && <p role="alert" className="text-sm text-destructive">Le profil demandé n’a pas pu être appliqué.</p>}
+        {state.power.degraded && state.power.activeProfile === 'performance' && <p className="text-sm text-muted-foreground">Les performances sont momentanément limitées.</p>}
         <p role="note" tabIndex={0} aria-label={activeTitle ? `Profil d’énergie actif, ${activeTitle}` : 'Profil d’énergie actif inconnu'}
           className="rounded-sm text-center text-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring">
           {activeTitle ? <><span className="font-medium text-foreground">{activeTitle}</span> · {profileDescription(activeProfile)}</> : 'Profil actif inconnu'}
         </p>
       </SettingsRow>
+      <BatteryOptimization state={state} busy={busy} run={run}/>
     </SettingsSection>}
     <SettingsSection icon={<MonitorOff/>} title="Écran"
       action={<FixLock state={state} setting="screenOff" what="ce délai" imposed={!!state.policyImposed?.screenOff} busy={busy} run={run}/>}

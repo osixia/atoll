@@ -39,6 +39,7 @@ type batteryGuard struct {
 	// shutdown closes the islets and turns the computer off, nobody being
 	// there (unattendedOff.battery).
 	shutdown func()
+	energy   *energy
 
 	mu      sync.Mutex
 	reading upower.Reading
@@ -59,7 +60,11 @@ func newBatteryGuard(rules func() policy.BatteryRules, changed func()) *batteryG
 
 // Run follows the battery until ctx ends.
 func (g *batteryGuard) Run(ctx context.Context) {
-	upower.Watch(ctx, g.Update)
+	var refresh func()
+	if g.energy != nil {
+		refresh = g.energy.refresh
+	}
+	upower.Watch(ctx, g.Update, refresh)
 }
 
 // Update decides on a new reading of the battery.
@@ -68,6 +73,9 @@ func (g *batteryGuard) Update(r upower.Reading) {
 	g.reading = r
 	changed := g.decide()
 	g.mu.Unlock()
+	if g.energy != nil {
+		g.energy.supply(r)
+	}
 	if changed {
 		g.changed()
 	}
@@ -168,6 +176,9 @@ func withBatteryGuard(call func(context.Context, *agentv1.Request) *agentv1.Resp
 			g.Recheck()
 		}
 		response.Battery = g.State()
+		if g.energy != nil {
+			g.energy.state(response.Battery)
+		}
 		return response
 	}
 }

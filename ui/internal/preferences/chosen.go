@@ -14,7 +14,6 @@ const (
 	ChosenWavesStill        = "wavesStill"
 	ChosenHomeCards         = "homeCards"
 	ChosenBackground        = "background"
-	ChosenPowerProfile      = "powerProfile"
 	ChosenVoiceEnhancement  = "voiceEnhancement"
 	ChosenReducedUSBAudio   = "reducedUsbAudio"
 	ChosenScreenOff         = "screenOff"
@@ -31,7 +30,7 @@ const (
 // its own (desktop input_policy.go).
 var InputKeys = []string{"keyboardLayout", "keyboardRepeat", "pointerLeftHanded", "pointerSpeed", "naturalScroll", "pointerAcceleration"}
 
-var appearanceKeys = append([]string{ChosenBatteryPercentage, ChosenWavesHidden, ChosenWavesStill, ChosenHomeCards, ChosenBackground, ChosenPowerProfile, ChosenVoiceEnhancement, ChosenReducedUSBAudio, ChosenScreenOff, ChosenDefaultIslet, ChosenAskDevices, ChosenScreenReader, ChosenVoiceSpeed, ChosenHighContrast, ChosenStartupSound}, InputKeys...)
+var appearanceKeys = append([]string{ChosenBatteryPercentage, ChosenWavesHidden, ChosenWavesStill, ChosenHomeCards, ChosenBackground, ChosenVoiceEnhancement, ChosenReducedUSBAudio, ChosenScreenOff, ChosenDefaultIslet, ChosenAskDevices, ChosenScreenReader, ChosenVoiceSpeed, ChosenHighContrast, ChosenStartupSound}, InputKeys...)
 
 // Chosen tells whether the person chose the setting key herself.
 func (s *Store) Chosen(key string) bool {

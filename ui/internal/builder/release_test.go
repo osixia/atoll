@@ -247,7 +247,7 @@ func TestReleaseGitLab(t *testing.T) {
 				return
 			}
 		}
-	}); len(names) != 2 {
+	}); len(names) != 3 {
 		t.Fatalf("catalog files: %v", names)
 	}
 

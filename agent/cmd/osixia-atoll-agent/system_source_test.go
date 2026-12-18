@@ -147,7 +147,7 @@ func TestCheckSystemUpdateUnavailable(t *testing.T) {
 	}
 	for _, iso := range []bool{false, true} {
 		call := (&systemOperations{}).wrap(t.Context(), snapshot, iso, func() bool { return !iso }, nil, nil, nil, nil)
-		for _, action := range []agentv1.Action{agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE, agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE, agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY} {
+		for _, action := range []agentv1.Action{agentv1.Action_ACTION_ISLET_AUTHORITIES, agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE, agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE, agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY} {
 			r := call(t.Context(), &agentv1.Request{Action: action, FileKind: agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE})
 			if r.Error == "" {
 				t.Fatal("allowed in added session or closed space")

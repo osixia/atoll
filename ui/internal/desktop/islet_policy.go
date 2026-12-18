@@ -387,7 +387,7 @@ func (p *API) SetEnvironmentVirtualization(id string, on bool) error {
 }
 
 // speakersForbidden tells whether the policy forbids the islet id its
-// speakers; the interface cuts them, as for the whole computer.
+// speakers. The agent enforces the decision on the stream.
 func (a *App) speakersForbidden(id string) bool {
 	s := a.policy().IsletOf(a.isletKey(id)).Speakers
 	return s != nil && s.Imposed && !bool(s.Value)

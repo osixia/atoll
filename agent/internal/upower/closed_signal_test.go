@@ -11,7 +11,7 @@ func TestDrainClosedSignals(t *testing.T) {
 	ch <- &dbus.Signal{}
 	close(ch)
 	done := make(chan bool, 1)
-	go func() { done <- drain(ch) }()
+	go func() { done <- drain(ch, nil) }()
 	select {
 	case open := <-done:
 		if open {
@@ -22,7 +22,7 @@ func TestDrainClosedSignals(t *testing.T) {
 	}
 	open := make(chan *dbus.Signal, 1)
 	open <- &dbus.Signal{}
-	if !drain(open) || len(open) != 0 {
+	if !drain(open, nil) || len(open) != 0 {
 		t.Fatal("open channel not drained")
 	}
 }

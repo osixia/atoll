@@ -10,7 +10,7 @@ export type SettingKey =
   | 'cable' | 'cableAccount' | 'camera' | 'captivePortal' | 'catalogs' | 'certificateNotice' | 'clipboardSending' | 'codeMin' | 'defaultIslet' | 'deniedDevices'
   | 'fileSending' | 'highContrast' | 'homeCards' | 'homeEnvironmentOrder' | 'homeGroupOrder' | 'idleLock' | 'idleLockPublic' | 'isletChanges' | 'isletCopies'
   | 'isletFilesDisabled' | 'islets' | 'keyboardLayout' | 'keyboardRepeat' | 'lend' | 'lidLock' | 'lidLockPublic' | 'lockOff' | 'lockOffPublic' | 'microphone'
-  | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalPages' | 'powerProfile' | 'publicPlace'
+  | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalPages' | 'optimizeOnBattery' | 'powerProfile' | 'publicPlace'
   | 'reducedUsbAudio' | 'screenOff' | 'screenReader' | 'screenReaderSpeed' | 'securityKey' | 'speakers' | 'startupSound' | 'stayAwake' | 'stayAwakePublic' | 'usb'
   | 'usbKindsOff' | 'vault' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
   // The configuration of the computer.

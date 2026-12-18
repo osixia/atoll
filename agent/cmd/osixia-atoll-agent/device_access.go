@@ -27,7 +27,11 @@ type deviceAccess struct {
 	// given is the policy that applies, for what it gives the USB devices,
 	// the camera, the microphone and the speakers of the computer; nil
 	// without (ARCHITECTURE.md 10.1).
-	given func() policy.Policy
+	given    func() policy.Policy
+	islets   func() func(string) policy.Islet
+	owns     func(string) bool
+	admitted func() bool
+	playing  map[string]*managedIslet
 }
 
 // switchOff is a switch of the computer as it applies: imposed off by the
@@ -61,6 +65,7 @@ func (s *deviceAccess) effective() *agentv1.DeviceAccess {
 
 // deviceAccessFile is the switches of the person in the folder of osixia-atoll-agent.
 const deviceAccessFile = "device-access.pb"
+const maxDeviceAccessBytes = 4096
 
 func openDeviceAccess(files personaldir.Files) (*deviceAccess, error) {
 	return &deviceAccess{files: files, state: readDeviceAccess(files)}, nil
@@ -70,12 +75,18 @@ func openDeviceAccess(files personaldir.Files) (*deviceAccess, error) {
 // those of the computer: the folder is theirs to change.
 func readDeviceAccess(files personaldir.Files) *agentv1.DeviceAccess {
 	state := &agentv1.DeviceAccess{}
-	data, err := files.Read(deviceAccessFile, 1024)
+	data, err := files.Read(deviceAccessFile, maxDeviceAccessBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return state
 	}
 	if err == nil {
 		err = strict.Unmarshal(data, state)
+		state.SpeakerRelay = false
+		for id := range state.IsletSpeakers {
+			if !managedIsletID.MatchString(id) {
+				delete(state.IsletSpeakers, id)
+			}
+		}
 	}
 	if err != nil {
 		log.Printf("device access of the person not read: %v", err)
@@ -90,6 +101,9 @@ func (s *deviceAccess) reload(files personaldir.Files, usb deviceAccessUSB) {
 	state := readDeviceAccess(files)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, d := range s.playing {
+		d.speaker.closeStream()
+	}
 	s.files, s.state = files, state
 	s.revoke(usb)
 }
@@ -126,6 +140,11 @@ func (s *deviceAccess) recheck(usb deviceAccessUSB) {
 }
 
 func (s *deviceAccess) revoke(usb deviceAccessUSB) {
+	for id, d := range s.playing {
+		if !s.canPlay(id, d) {
+			d.speaker.closeStream()
+		}
+	}
 	if usb == nil {
 		return
 	}
@@ -162,12 +181,20 @@ func (s *deviceAccess) set(kind string, enabled bool, usb deviceAccessUSB) error
 	default:
 		return errors.New("Type de périphérique inconnu.")
 	}
+	return s.save(next, usb)
+}
+
+func (s *deviceAccess) save(next *agentv1.DeviceAccess, usb deviceAccessUSB) error {
+	next.SpeakerRelay = false
 	if proto.Equal(next, s.state) {
 		return nil
 	}
 	data, err := proto.Marshal(next)
 	if err != nil {
 		return err
+	}
+	if len(data) > maxDeviceAccessBytes {
+		return errors.New("Trop de réglages de son.")
 	}
 	if err := s.files.Write(deviceAccessFile, data); err != nil {
 		return err
@@ -210,6 +237,10 @@ func enforceDeviceAccess(call func(context.Context, *agentv1.Request) *agentv1.R
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		var err error
+		if req.Action == agentv1.Action_ACTION_SET_ISLET_SPEAKERS {
+			err = s.setSpeaker(req.Environment, req.Enabled)
+			req = &agentv1.Request{ProtocolVersion: req.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
+		}
 		if req.Action == agentv1.Action_ACTION_SET_DEVICE_ACCESS {
 			err = s.set(req.Id, req.Enabled, usb)
 			req = &agentv1.Request{ProtocolVersion: req.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
@@ -225,6 +256,7 @@ func enforceDeviceAccess(call func(context.Context, *agentv1.Request) *agentv1.R
 		}
 		response := call(ctx, req)
 		response.DeviceAccess = s.effective()
+		response.DeviceAccess.SpeakerRelay = s.speakerAvailable()
 		// The microphone of the computer off, no islet captures, whatever it
 		// was given: the gates of the interface open only on this list.
 		if response.DeviceAccess.MicrophoneDisabled {

@@ -32,7 +32,7 @@ func TestUpload(t *testing.T) {
 	}))
 	defer server.Close()
 	dir := t.TempDir()
-	for _, name := range []string{"debian-13.atoll", catalog.File, catalog.SignatureFile} {
+	for _, name := range []string{"debian-13.atoll", catalog.PublicFile, catalog.File, catalog.SignatureFile} {
 		os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644)
 	}
 	lab := GitLab{Project: server.URL + "/api/v4/projects/7", Package: "islets", Version: "2026.11", Current: "current", JobToken: "jeton", client: server.Client()}
@@ -44,7 +44,7 @@ func TestUpload(t *testing.T) {
 	if err := lab.Upload(context.Background(), dir, c, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	want := "2026.11/debian-13.atoll 2026.11/catalog.json 2026.11/catalog.sig current/catalog.json current/catalog.sig"
+	want := "2026.11/debian-13.atoll 2026.11/catalog.pub 2026.11/catalog.json 2026.11/catalog.sig current/catalog.pub current/catalog.json current/catalog.sig"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("%v", got)
 	}

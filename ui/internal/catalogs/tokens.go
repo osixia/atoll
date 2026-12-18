@@ -1,10 +1,13 @@
 package catalogs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // The tokens of private catalogs, by address (ARCHITECTURE.md 12.9): the
@@ -24,7 +27,9 @@ func (c *Catalogs) readTokens() map[string]string {
 	tokens := map[string]string{}
 	b, err := os.ReadFile(c.tokensPath())
 	if err == nil {
-		_ = json.Unmarshal(b, &tokens)
+		if json.Unmarshal(b, &tokens) != nil || tokens == nil {
+			return map[string]string{}
+		}
 	}
 	return tokens
 }
@@ -36,11 +41,38 @@ func (c *Catalogs) Token(address string) string {
 	return c.readTokens()[address]
 }
 
-// SetToken keeps the token of the catalog at address; empty, forgets it.
-func (c *Catalogs) SetToken(address, token string) error {
+// ForgetToken removes the credential when a catalog is removed.
+func (c *Catalogs) ForgetToken(address string) error { return c.saveToken(address, "") }
+
+// Keep the address as the export selector. An imported credential can
+// only open the same server and publisher, even at a reused address.
+func binding(address, pin string, key []byte) string {
+	sum := sha256.Sum256([]byte(address + "\x00" + pin + "\x00" + string(key)))
+	return hex.EncodeToString(sum[:]) + ":"
+}
+func (c *Catalogs) PinnedToken(address, pin string, key []byte) string {
+	if pin == "" {
+		return ""
+	}
+	token, ok := strings.CutPrefix(c.Token(address), binding(address, pin, key))
+	if !ok || CheckToken(token) != nil {
+		return ""
+	}
+	return token
+}
+func (c *Catalogs) SetPinnedToken(address, pin string, key []byte, token string) error {
 	if err := CheckToken(token); err != nil {
 		return err
 	}
+	if token != "" {
+		if pin == "" {
+			return ErrIdentity
+		}
+		token = binding(address, pin, key) + token
+	}
+	return c.saveToken(address, token)
+}
+func (c *Catalogs) saveToken(address, token string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	tokens := c.readTokens()

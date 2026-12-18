@@ -192,14 +192,19 @@ func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability, retry bool) 
 				time.AfterFunc(2*time.Second, func() { a.observeGuestUpdate(event, true) })
 			}
 		} else {
-			t.mu.Lock()
-			t.attempted[id] = fingerprint
-			t.mu.Unlock()
 			message := "Le service n’a pas pu être mis à jour. La version précédente est conservée."
+			var reported *agentipc.Error
 			if code == agentv1.ErrorCode_ERROR_CODE_CATALOGUE_MISSING {
 				message = "Les mises à jour du service doivent être préparées sur cet ordinateur."
+			} else if request != nil && errors.As(err, &reported) && reported.Message != "" {
+				message = reported.Message
 			}
-			a.guestUpdateStatus(id, GuestUpdateStatus{Message: message, Retry: true})
+			// Publish both together so a reconnect cannot lose the failed attempt.
+			t.mu.Lock()
+			t.attempted[id] = fingerprint
+			t.status[id] = GuestUpdateStatus{Message: message, Retry: true}
+			t.mu.Unlock()
+			a.emit("network:changed", nil)
 		}
 	}()
 }

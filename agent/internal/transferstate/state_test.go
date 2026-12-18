@@ -187,3 +187,16 @@ func TestGivenCatalogTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestRemapSpeakerChoices(t *testing.T) {
+	const file = "device-access.pb"
+	in := State{file: encode(t, &agentv1.DeviceAccess{SpeakerRelay: true, IsletSpeakers: map[string]bool{"islet-00000001": false, "islet-00000002": true}})}
+	out, omitted, err := in.Remap(map[string]string{"islet-00000001": "islet-00000003"})
+	if err != nil || !omitted {
+		t.Fatal("unselected islet", err)
+	}
+	got, err := Decode(file, out[file])
+	if err != nil || !proto.Equal(got, &agentv1.DeviceAccess{IsletSpeakers: map[string]bool{"islet-00000003": false}}) {
+		t.Fatal(got, err)
+	}
+}

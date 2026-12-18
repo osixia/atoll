@@ -2,8 +2,11 @@ package desktop
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +18,7 @@ import (
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
+	"github.com/osixia/atoll/ui/internal/fetch"
 	"github.com/osixia/atoll/ui/internal/islets"
 	"github.com/osixia/atoll/ui/internal/settings"
 )
@@ -87,12 +91,15 @@ type CatalogIslets struct {
 	Catalogs  []CatalogGroup `json:"catalogs"`
 }
 
-// CatalogCandidate is a catalog read with the key the person gave, before
-// they trust it.
+// CatalogCandidate describes a provisional identity without exposing the keys.
 type CatalogCandidate struct {
-	Name      string `json:"name"`
-	Publisher string `json:"publisher"`
-	Islets    int    `json:"islets"`
+	ID        string   `json:"id"`
+	Host      string   `json:"host"`
+	Private   bool     `json:"private"`
+	Examples  []string `json:"examples"`
+	Name      string   `json:"name"`
+	Publisher string   `json:"publisher"`
+	Islets    int      `json:"islets"`
 }
 
 type namedSource struct {
@@ -142,8 +149,12 @@ func (a *App) catalogSources() []namedSource {
 			continue
 		}
 		// One the policy gives stays, the administrator's.
+		var publication func(context.Context) ([]byte, error)
+		if a.onISO() && t.Builtin && !t.Given && t.Publisher == "osixia" && fetch.PublicationURL(t.URL) {
+			publication = a.Agent.IsletAuthorities
+		}
 		sources = append(sources, namedSource{id: catalogTrusted + t.Publisher, name: settings.DisplayName(t.Name, t.Publisher), removable: a.Agent != nil && !managed && !t.Given,
-			Source: catalogs.Source{URL: t.URL, Keys: isletfile.Trusted([]isletfile.Key{{Publisher: t.Publisher, Public: t.Key}}, a.organizationNow().RevokedKeys), Token: a.catalogToken(t)}})
+			Source: catalogs.Source{Publication: publication, URL: t.URL, ServerPin: t.ServerPin, Keys: isletfile.Trusted([]isletfile.Key{{Publisher: t.Publisher, Public: t.Key}}, a.organizationNow().RevokedKeys), Token: a.catalogToken(t)}})
 	}
 	return sources
 }
@@ -183,7 +194,7 @@ func (a *App) catalogToken(t agentclient.TrustedCatalog) string {
 	if a.Catalogs == nil {
 		return ""
 	}
-	return a.Catalogs.Token(t.URL)
+	return a.Catalogs.PinnedToken(t.URL, t.ServerPin, t.Key)
 }
 
 // trustedKeys are the keys of the catalogs trusted, without those this
@@ -210,10 +221,10 @@ func (a *App) catalogSource(id string) (namedSource, bool) {
 func (p *API) CatalogIslets() (CatalogIslets, error) {
 	out := CatalogIslets{Catalogs: []CatalogGroup{}}
 	sources := p.app.catalogSources()
-	if p.app.Islets == nil || p.app.Catalogs == nil || len(sources) == 0 {
+	if p.app.Islets == nil || p.app.Catalogs == nil {
 		return out, nil
 	}
-	out.Available, out.CanTrust = true, p.app.Agent != nil
+	out.Available, out.CanTrust = len(sources) > 0, p.canTrustCatalog()
 	ctx, cancel := context.WithTimeout(context.Background(), readCatalogWithin)
 	defer cancel()
 	for _, src := range sources {
@@ -250,52 +261,121 @@ func (p *API) CatalogIslets() (CatalogIslets, error) {
 	return out, nil
 }
 
-// PreviewCatalog reads the catalog at address with key, as its publisher
-// gives them, for the person to decide: nothing is trusted yet.
-func (p *API) PreviewCatalog(address, key, token string) (CatalogCandidate, error) {
-	c, err := p.candidate(address, key, token)
-	if err != nil {
-		return CatalogCandidate{}, err
-	}
-	return CatalogCandidate{Name: settings.DisplayName(c.Name, c.Publisher), Publisher: c.Publisher, Islets: len(catalogs.Preferred(c, runtime.GOARCH))}, nil
+type catalogPreview struct {
+	id        string
+	at        time.Time
+	source    catalogs.Discovery
+	tokenHash [32]byte
 }
 
-// A bare Atoll, without any catalog, may trust one; where the organisation
-// gives its catalog, that one only.
-func (p *API) candidate(address, key, token string) (catalog.Catalog, error) {
-	if p.app.Catalogs == nil || p.app.Agent == nil || !p.app.organizationNow().CatalogsAddable() {
-		return catalog.Catalog{}, errors.New("Ajouter un catalogue n’est pas disponible ici.")
+var errPreview = errors.New("Recommencez l’ajout de ce catalogue pour vérifier son identité.")
+
+func (p *API) preview(id string, private bool) (*catalogPreview, error) {
+	v := p.app.catalogPreview.Load()
+	if v == nil || v.id != id || v.source.Private != private || time.Since(v.at) > 5*time.Minute {
+		return nil, errPreview
+	}
+	return v, nil
+}
+
+func (p *API) canTrustCatalog() bool {
+	return p.app.Catalogs != nil && p.app.Agent != nil && p.app.organizationNow().CatalogsAddable() && !p.app.policy().IsletChangesRefused()
+}
+func (p *API) discover(address, pin, token string) (catalogs.Discovery, error) {
+	if !p.canTrustCatalog() {
+		return catalogs.Discovery{}, errors.New("Ajouter un catalogue n’est pas disponible ici.")
 	}
 	address, err := catalogs.CatalogURL(address)
 	if err != nil {
-		return catalog.Catalog{}, err
+		return catalogs.Discovery{}, err
 	}
-	public, err := catalogs.ParseKey(key)
-	if err != nil {
-		return catalog.Catalog{}, err
+	for _, known := range p.app.trustedCatalogs() {
+		if known.URL == address {
+			return catalogs.Discovery{}, errors.New("Ce catalogue a déjà été ajouté.")
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), readCatalogWithin)
 	defer cancel()
-	return p.app.Catalogs.ReadCandidate(ctx, address, public, token)
+	if p.app.onISO() && fetch.PublicationURL(address) {
+		for _, built := range catalogs.PreinstalledCatalogs() {
+			if built.URL == address && built.Publisher == "osixia" && token == "" {
+				d, err := p.app.Catalogs.DiscoverPublication(ctx, address, pin, p.app.Agent.IsletAuthorities)
+				if err != nil {
+					return catalogs.Discovery{}, err
+				}
+				if !slices.Equal(d.Key, built.Key) || d.Catalog.Publisher != built.Publisher {
+					return catalogs.Discovery{}, catalogs.ErrIdentity
+				}
+				return d, nil
+			}
+		}
+		return catalogs.Discovery{}, catalogs.ErrRefused
+	}
+	return p.app.Catalogs.Discover(ctx, address, pin, token)
 }
 
-// TrustCatalog reads the catalog at address again with key, then has the
-// agent trust it, a reserved function.
-func (p *API) TrustCatalog(address, key, token string) error {
-	c, err := p.candidate(address, key, token)
+// With no challenge this is always anonymous. A private server must first
+// have been shown to the person, and the token can only go to that server.
+func (p *API) PreviewCatalog(address, id, token string) (CatalogCandidate, error) {
+	var empty CatalogCandidate
+	var pin string
+	if id != "" {
+		v, err := p.preview(id, true)
+		if err != nil || token == "" {
+			return empty, errPreview
+		}
+		address, pin = v.source.Address, v.source.Pin
+	} else if token != "" {
+		return empty, errPreview
+	}
+	d, err := p.discover(address, pin, token)
+	if err != nil {
+		return empty, err
+	}
+	u, _ := url.Parse(d.Address)
+	v := &catalogPreview{id: rand.Text(), at: time.Now(), source: d, tokenHash: sha256.Sum256([]byte(token))}
+	out := CatalogCandidate{Host: u.Host, ID: v.id, Private: d.Private, Examples: []string{}}
+	if !d.Private {
+		c := d.Catalog
+		out.Name = settings.DisplayName(c.Name, c.Publisher)
+		out.Publisher = c.Publisher
+		items := catalogs.Preferred(c, runtime.GOARCH)
+		out.Islets = len(items)
+		for _, it := range items[:min(len(items), 3)] {
+			out.Examples = append(out.Examples, it.Name)
+		}
+	}
+	v.source.Raw = nil
+	v.source.Signature = nil
+	v.source.Catalog.Items = nil
+	p.app.catalogPreview.Store(v)
+	return out, nil
+}
+
+func (p *API) TrustCatalog(id, token string) error {
+	v, err := p.preview(id, false)
+	if err != nil || v.tokenHash != sha256.Sum256([]byte(token)) {
+		return errPreview
+	}
+	old := v.source
+	d, err := p.discover(old.Address, old.Pin, token)
 	if err != nil {
 		return err
 	}
-	// The address as candidate read it, completed.
-	address, _ = catalogs.CatalogURL(address)
-	public, _ := catalogs.ParseKey(key)
+	c := d.Catalog
+	if d.Private || !slices.Equal(d.Key, old.Key) || c.Publisher != old.Catalog.Publisher || c.Name != old.Catalog.Name {
+		return catalogs.ErrIdentity
+	}
+	if !p.app.catalogPreview.CompareAndSwap(v, nil) {
+		return errPreview
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), trustWithin)
 	defer cancel()
-	if err := p.app.Agent.AddCatalog(ctx, agentclient.TrustedCatalog{URL: address, Publisher: c.Publisher, Name: c.Name, Key: public}); err != nil {
+	t := agentclient.TrustedCatalog{URL: d.Address, Publisher: c.Publisher, Name: c.Name, Key: d.Key, ServerPin: d.Pin}
+	if err := p.app.Agent.AddCatalog(ctx, t, d.Raw, d.Signature); err != nil {
 		return err
 	}
-	// The token of the person, kept by osixia-atoll-ui; the trust, by the agent.
-	if err := p.app.Catalogs.SetToken(address, token); err != nil {
+	if err := p.app.Catalogs.SetPinnedToken(t.URL, t.ServerPin, t.Key, token); err != nil {
 		return err
 	}
 	p.app.publishAll()
@@ -313,7 +393,7 @@ func (p *API) ForgetCatalog(address string) error {
 	if err := p.app.Agent.RemoveCatalog(ctx, address); err != nil {
 		return err
 	}
-	if err := p.app.Catalogs.SetToken(address, ""); err != nil {
+	if err := p.app.Catalogs.ForgetToken(address); err != nil {
 		log.Printf("catalogs: token: %v", err)
 	}
 	p.app.publishAll()

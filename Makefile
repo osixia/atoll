@@ -94,7 +94,7 @@ packages: build
 guest-update-media: build
 	rm -rf bin/guest-tools
 	mkdir -p bin/guest-tools/guest-updates
-	cp bin/osixia-atoll-guest-agent bin/osixia-atoll-guest-agent-arm64 bin/osixia-atoll-guest-agent.exe ui/internal/builder/guest/osixia-atoll-install-guest-agent.sh ui/internal/builder/guest/osixia-atoll-install-guest-agent.cmd ui/internal/builder/guest/osixia-atoll-install-guest-agent.ps1 ui/internal/builder/guest/LISEZMOI.txt ui/internal/builder/guest/osixia-atoll-send.py ui/internal/builder/guest/osixia-atoll-send.desktop ui/internal/builder/guest/osixia-atoll-send-files.desktop bin/guest-tools/
+	cp bin/osixia-atoll-guest-agent bin/osixia-atoll-guest-agent-arm64 bin/osixia-atoll-guest-agent.exe ui/internal/builder/guest/osixia-atoll-install-guest-agent.sh ui/internal/builder/guest/osixia-atoll-install-guest-agent.cmd ui/internal/builder/guest/osixia-atoll-install-guest-agent.ps1 ui/internal/builder/guest/osixia-atoll.ico ui/internal/builder/guest/LISEZMOI.txt ui/internal/builder/guest/osixia-atoll-send.py ui/internal/builder/guest/osixia-atoll-send.desktop ui/internal/builder/guest/osixia-atoll-send-files.desktop bin/guest-tools/
 	cp bin/guest-updates/update-key.pub bin/guest-updates/linux-amd64.atupd bin/guest-updates/linux-arm64.atupd bin/guest-updates/windows-amd64.atupd bin/guest-tools/guest-updates/
 	genisoimage -quiet -iso-level 3 -J -joliet-long -r -udf -V OSIXIA_ATOLL_TOOLS -o bin/guest-tools.iso bin/guest-tools
 

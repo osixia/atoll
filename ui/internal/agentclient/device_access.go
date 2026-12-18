@@ -31,3 +31,20 @@ func (c *Client) SetDeviceAccess(ctx context.Context, kind string, enabled bool)
 	}
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_ACCESS, Id: kind, Enabled: enabled})
 }
+
+// IsletSpeakers stays closed with an older or unavailable agent.
+func (c *Client) IsletSpeakers(id string, fallback bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.state.Available || !c.deviceAccess.GetSpeakerRelay() || c.deviceAccess.SpeakersDisabled {
+		return false
+	}
+	if on, ok := c.deviceAccess.IsletSpeakers[id]; ok {
+		return on
+	}
+	return fallback
+}
+
+func (c *Client) SetIsletSpeakers(ctx context.Context, id string, on bool) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_ISLET_SPEAKERS, Environment: id, Enabled: on})
+}

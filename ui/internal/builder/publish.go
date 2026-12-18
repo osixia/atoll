@@ -91,7 +91,7 @@ func (g GitLab) Upload(ctx context.Context, dir string, c catalog.Catalog, log i
 		if version == "" {
 			continue
 		}
-		for _, name := range []string{catalog.File, catalog.SignatureFile} {
+		for _, name := range []string{catalog.PublicFile, catalog.File, catalog.SignatureFile} {
 			if err := send(version, name); err != nil {
 				return err
 			}

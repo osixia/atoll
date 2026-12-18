@@ -109,7 +109,7 @@ func Download(ctx context.Context, path string, r Request, report func(Report)) 
 	}
 	if waitErr != nil || last.Phase != PhaseDone {
 		switch last.Reason {
-		case ReasonRefused, ReasonWrite, ReasonInvalid, ReasonTimedOut:
+		case ReasonPrivate, ReasonIdentity, ReasonRefused, ReasonWrite, ReasonInvalid, ReasonTimedOut:
 			return ErrReason(last.Reason)
 		}
 		return ErrReason(ReasonNetwork)

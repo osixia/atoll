@@ -40,15 +40,17 @@ var managedIsletID = regexp.MustCompile(`^` + agentipc.IsletIDPattern + `$`)
 const managedRetry = 10 * time.Second
 
 type managedIslet struct {
-	uuid, owner    string
-	architecture   string
-	display        *isletPilotDisplay
-	tap, mac       string
-	companions     bool // audio or TPM may run; guarded by stationLock.transitions
-	network        bool // guarded by stationLock.transitions
-	hostUSBBlocked atomic.Bool
-	listener       *net.UnixListener
-	op             sync.Mutex
+	uuid, owner     string
+	architecture    string
+	display         *isletPilotDisplay
+	tap, mac        string
+	companions      bool // audio or TPM may run; guarded by stationLock.transitions
+	network         bool // guarded by stationLock.transitions
+	hostUSBBlocked  atomic.Bool
+	listener        *net.UnixListener
+	speakerListener *net.UnixListener
+	speaker         speakerOutput
+	op              sync.Mutex
 	// ready: tap, mac and display are checked and stay as they are.
 	ready        atomic.Bool
 	incompatible atomic.Bool // may report a confirmed stop, never ready on that basis
@@ -81,6 +83,7 @@ type managedIslets struct {
 	owners     *envlist.List
 	listenFn   func(string, *managedIslet) error
 	listeners  []*net.UnixListener
+	speakers   *deviceAccess
 	preparing  sync.Mutex
 	// privateSpace is the space of a person, where the agent keeps their
 	// personal references (islets.privateSpace).
@@ -624,8 +627,17 @@ func (m *managedIslets) listen(gid int, person func() string, admitted func() bo
 			return err
 		}
 		d.listener = listener
+		if m.speakers != nil {
+			d.speakerListener, err = m.speakers.listenSpeaker(id, d, gid)
+			if err != nil {
+				log.Printf("managed islet %s: speakers: %v", id, err)
+			}
+		}
 		m.mu.Lock()
 		m.listeners = append(m.listeners, listener)
+		if d.speakerListener != nil {
+			m.listeners = append(m.listeners, d.speakerListener)
+		}
 		m.mu.Unlock()
 		return nil
 	}
@@ -644,7 +656,10 @@ func (m *managedIslets) listen(gid int, person func() string, admitted func() bo
 		}
 		m.listeners = nil
 		m.mu.Unlock()
-		m.revokeDisplays("")
+		for _, d := range m.snapshot() {
+			d.speaker.stop()
+		}
+		m.revokeSessionStreams("")
 	}
 }
 
@@ -657,10 +672,22 @@ func (domain *managedIslet) listenDisplay(id string, gid int, person func() stri
 			return nil, err
 		}
 	}
+	listener, err := listenManagedSocket(path, gid)
+	if err != nil {
+		return nil, err
+	}
+	domain.display.allow = func() bool {
+		return person() == domain.owner && admitted() && station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED
+	}
+	go domain.display.serve(listener)
+	return listener, nil
+}
+
+func listenManagedSocket(path string, gid int) (*net.UnixListener, error) {
 	if info, err := os.Lstat(path); err == nil {
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || stat.Uid != 0 || info.Mode()&os.ModeSocket == 0 {
-			return nil, errors.New("unsafe managed display socket")
+			return nil, errors.New("unsafe managed socket")
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, err
@@ -680,16 +707,13 @@ func (domain *managedIslet) listenDisplay(id string, gid int, person func() stri
 		_ = listener.Close()
 		return nil, err
 	}
-	domain.display.allow = func() bool {
-		return person() == domain.owner && admitted() && station.State().Phase == agentv1.StationLock_PHASE_UNSPECIFIED
-	}
-	go domain.display.serve(listener)
 	return listener, nil
 }
 
-func (m *managedIslets) revokeDisplays(keepOwner string) {
+func (m *managedIslets) revokeSessionStreams(keepOwner string) {
 	for _, domain := range m.snapshot() {
 		if domain.owner != keepOwner {
+			domain.speaker.closeStream()
 			domain.display.setEnabled(false)
 		}
 	}
@@ -1550,14 +1574,18 @@ func (m *managedIslets) unregister(id string, d *managedIslet) {
 		return
 	}
 	d.ready.Store(false)
+	d.speaker.stop()
 	if d.display != nil {
 		d.display.setEnabled(false)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if d.listener != nil {
-		_ = d.listener.Close()
-		m.listeners = slices.DeleteFunc(m.listeners, func(l *net.UnixListener) bool { return l == d.listener })
+	for _, listener := range []*net.UnixListener{d.listener, d.speakerListener} {
+		if listener == nil {
+			continue
+		}
+		_ = listener.Close()
+		m.listeners = slices.DeleteFunc(m.listeners, func(l *net.UnixListener) bool { return l == listener })
 	}
 	if m.domains[id] == d {
 		delete(m.domains, id)

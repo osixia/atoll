@@ -41,6 +41,7 @@ const (
 	// in a folder, on a server or a USB key.
 	File          = "catalog.json"
 	SignatureFile = "catalog.sig"
+	PublicFile    = "catalog.pub"
 
 	signatureSize   = 8 + ed25519.SignatureSize
 	signatureDomain = "osixia-atoll-catalog-v1\x00"

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/osixia/atoll/contracts/distribution"
 )
 
 func valid() Catalog {
-	return Catalog{URL: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", Key: bytes.Repeat([]byte{1}, 32)}
+	return Catalog{URL: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", ServerPin: strings.Repeat("a", 64), Key: bytes.Repeat([]byte{1}, 32)}
 }
 
 // preinstalled replaces the catalogs of this build for a test.

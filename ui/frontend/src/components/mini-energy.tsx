@@ -2,7 +2,7 @@ import { settingChange } from '@/components/admin-rules';
 import { BatteryCountdown } from '@/components/battery-countdown';
 import { api, type State } from '@/bridge';
 import { setBy } from '@/lib/organization';
-import { hasProfiles, PowerStatus, powerHeading, ProfileChoice, profileDescription, profileTitle } from '@/components/energy-control';
+import { BatteryOptimization, hasProfiles, PowerStatus, powerHeading, ProfileChoice, profileDescription, profileTitle } from '@/components/energy-control';
 import { MiniView } from '@/components/mini-view';
 import { SettingsGroup, SettingsLabel, SettingsRow } from '@/components/settings-group';
 import { Switch } from '@/components/ui/switch';
@@ -30,8 +30,11 @@ export function MiniEnergy({state, busy, run}: {state: State; busy: boolean; run
       <SettingsGroup>
         <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
           <ProfileChoice state={state} busy={busy} run={run}/>
+          {state.batteryGuard?.profileFailed && <p role="alert" className="text-sm text-destructive">Le profil demandé n’a pas pu être appliqué.</p>}
+          {state.power.degraded && state.power.activeProfile === 'performance' && <p className="text-sm text-muted-foreground">Les performances sont momentanément limitées.</p>}
           {profileDescription(state.power.activeProfile) && <p className="text-center text-sm text-muted-foreground">{profileDescription(state.power.activeProfile)}</p>}
         </SettingsRow>
+        <BatteryOptimization state={state} busy={busy} run={run} compact/>
       </SettingsGroup>
     </section>}
   </MiniView>;

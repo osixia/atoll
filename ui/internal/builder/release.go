@@ -263,6 +263,9 @@ func writeCatalog(ctx context.Context, to Destination, dir string, c catalog.Cat
 	if err := os.WriteFile(filepath.Join(dir, catalog.File), raw, 0o644); err != nil {
 		return err
 	}
+	if err := writePublicKey(dir, key.Public().(ed25519.PublicKey)); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(dir, catalog.SignatureFile), catalog.Sign(raw, key), 0o644); err != nil {
 		return err
 	}
@@ -536,12 +539,12 @@ type countWriter struct{ n int64 }
 
 func (c *countWriter) Write(b []byte) (int, error) { c.n += int64(len(b)); return len(b), nil }
 
-// PutCatalog writes the signature, then the catalog, by a rename each.
+// PutCatalog writes the public key and signature before the catalog.
 func (d Folder) PutCatalog(_ context.Context, dir string, _ io.Writer) error {
 	if same, _ := sameDir(dir, string(d)); same {
 		return nil
 	}
-	for _, name := range []string{catalog.SignatureFile, catalog.File} {
+	for _, name := range []string{catalog.PublicFile, catalog.SignatureFile, catalog.File} {
 		tmp := filepath.Join(string(d), "."+name+".part")
 		if err := copyFile(filepath.Join(dir, name), tmp); err != nil {
 			return err
@@ -617,7 +620,7 @@ func (g GitLab) Fetch(ctx context.Context, it catalog.Item, path string) error {
 }
 
 func (g GitLab) PutCatalog(ctx context.Context, dir string, log io.Writer) error {
-	for _, name := range []string{catalog.File, catalog.SignatureFile} {
+	for _, name := range []string{catalog.PublicFile, catalog.File, catalog.SignatureFile} {
 		fmt.Fprintf(log, "osixia-atoll-islet: envoi de %s\n", name)
 		if err := g.put(ctx, g.httpClient(), g.folder(catalogPackage, currentVersion)+name, filepath.Join(dir, name)); err != nil {
 			return err

@@ -10,7 +10,7 @@ package main
 
 import (
 	"context"
-	"crypto/x509"
+
 	"errors"
 	"fmt"
 	"github.com/osixia/atoll/contracts/strictjson"
@@ -95,13 +95,9 @@ func run() int {
 	if err := strictjson.Unmarshal(raw, &r); err != nil {
 		return fail(fetch.ReasonInvalid, errors.Join(err, errors.New("request")))
 	}
-	if err := r.Validate(); err != nil {
-		return fail(fetch.ReasonInvalid, err)
-	}
-	// The certificates are read now: no file opens once confined.
-	roots, err := x509.SystemCertPool()
+	client, err := fetch.CatalogClient(r)
 	if err != nil {
-		return fail(fetch.ReasonInvalid, fmt.Errorf("certificates: %w", err))
+		return fail(fetch.ReasonInvalid, err)
 	}
 	confined, err := fetch.Confine(r.Total())
 	if err != nil {
@@ -115,7 +111,7 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	report := func(rep fetch.Report) { _ = fetch.Encode(os.Stdout, rep) }
-	if err := fetch.Run(ctx, fetch.Client(roots, r.Auth), out, r, report, log.Printf); err != nil {
+	if err := fetch.Run(ctx, client, out, r, report, log.Printf); err != nil {
 		reason := fetch.ReasonNetwork
 		var e *fetch.Error
 		if errors.As(err, &e) {

@@ -1,9 +1,13 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"log"
 	"slices"
+
+	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
@@ -74,8 +78,16 @@ func (a *App) askBattery(countdown bool) {
 // batteryNow is the battery for the page.
 func (a *App) batteryNow() agentclient.BatteryGuard {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.batteryGuard
+	b := a.batteryGuard
+	a.mu.Unlock()
+	p := a.policy()
+	if p.PowerProfile != nil {
+		b.PolicyProfile = p.PowerProfile.Value
+	}
+	if p.OptimizeOnBattery != nil {
+		b.PolicyOptimization = &p.OptimizeOnBattery.Value
+	}
+	return b
 }
 
 // BatteryRules are the thresholds of the computer, for the page
@@ -104,4 +116,24 @@ func (p *API) SetComputerBatteryRule(rule string, percent int) error {
 		*setting = &policy.Setting[int]{Value: percent, Imposed: true}
 		return nil
 	})
+}
+
+func (p *API) SetPowerProfile(id string) error {
+	return p.setEnergy(&agentv1.EnergyChoices{Profile: id})
+}
+
+func (p *API) SetOptimizeOnBattery(on bool) error {
+	return p.setEnergy(&agentv1.EnergyChoices{OptimizeOnBattery: &on})
+}
+
+func (p *API) setEnergy(choice *agentv1.EnergyChoices) error {
+	if p.app.Agent == nil {
+		return errNoAgent
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.RequestTime)
+	defer cancel()
+	err := p.app.Agent.SetEnergy(ctx, choice)
+	p.app.followBattery()
+	p.app.publishAll()
+	return err
 }

@@ -78,7 +78,6 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [reload, setReload] = useState(0);
   const [address, setAddress] = useState('');
-  const [key, setKey] = useState('');
   const [token, setToken] = useState('');
   const id = useId();
   // Nothing to propose: no catalog has an islet, and the first that could not
@@ -122,10 +121,10 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
   useEffect(() => { if (files && file && !files.some(f => sameFile(file, f))) setFile(null); }, [files, file]);
   useEffect(() => onIsletProgress(setProgress), []);
 
-  const reset = () => { setStep({kind: 'source'}); setFiles(null); setFile(null); setFailure(''); setProgress(null); setProposed(null); setChosen({}); setAddress(''); setKey(''); setToken(''); };
+  const reset = () => { setStep({kind: 'source'}); setFiles(null); setFile(null); setFailure(''); setProgress(null); setProposed(null); setChosen({}); setAddress(''); setToken(''); };
   const change = (next: boolean) => {
     // An islet being added stops by its own button: closing would hide it.
-    if (step.kind === 'adding') return;
+    if (step.kind === 'adding' || (reading && (step.kind === 'trust' || step.kind === 'trust-confirm'))) return;
     if (next && !open) { reserved.guard(() => show(true)); return; }
     show(next);
   };
@@ -172,16 +171,16 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
       setFailure(cause instanceof Error ? cause.message : String(cause));
     }
   };
-  // Another catalog: read first with the key given, shown, then trusted.
-  const readCatalog = async () => {
+  // A private server must be shown before it receives any credentials.
+  const readCatalog = async (challenge = '') => {
     setReading(true); setFailure('');
-    try { setStep({kind: 'trust-confirm', candidate: await api().PreviewCatalog(address.trim(), key, token.trim())}); }
+    try { setStep({kind: 'trust-confirm', candidate: await api().PreviewCatalog(address.trim(), challenge, challenge ? token.trim() : '')}); }
     catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)); }
     finally { setReading(false); }
   };
-  const trust = async () => {
+  const trust = async (id: string) => {
     setReading(true); setFailure('');
-    try { await api().TrustCatalog(address.trim(), key, token.trim()); setAddress(''); setKey(''); setToken(''); setStep({kind: 'catalog'}); }
+    try { await api().TrustCatalog(id, token.trim()); setAddress(''); setToken(''); setStep({kind: 'catalog'}); }
     catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)); }
     finally { setReading(false); }
   };
@@ -217,8 +216,8 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
         <DialogDescription>
           {step.kind === 'source' && 'D’où vient-il ?'}
           {step.kind === 'catalog' && (proposed && proposed.catalogs.length > 1 ? 'Les îlots proposés par vos catalogues.' : `Les îlots proposés par ${sources?.catalog ?? 'vos catalogues'}.`)}
-          {step.kind === 'trust' && 'L’éditeur du catalogue vous donne son adresse et sa clé.'}
-          {step.kind === 'trust-confirm' && 'Voici ce que ce catalogue annonce.'}
+          {step.kind === 'trust' && 'Collez l’adresse du catalogue pour voir ce qu’il propose.'}
+          {step.kind === 'trust-confirm' && (step.candidate.private ? 'Ce catalogue demande un jeton d’accès.' : 'Voici ce que ce catalogue annonce.')}
           {step.kind === 'choose' && 'Choisissez le fichier de l’îlot.'}
           {step.kind === 'preview' && 'Voici ce que ce fichier annonce.'}
           {step.kind === 'fallback' && 'Un fonctionnement plus lent sur cet ordinateur.'}
@@ -241,8 +240,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
         title={catalogFailure ? 'Liste indisponible' : 'Rien à ajouter pour le moment'} description={catalogFailure || 'Les îlots proposés s’afficheront ici dès qu’il y en aura.'}/></SettingsGroup>}
       {step.kind === 'catalog' && proposed !== null && !nothing && <div className="grid max-h-80 gap-3 overflow-y-auto">
         {proposed.catalogs.filter(group => group.islets.length || group.failure || group.removable).map(group => <section key={group.source} className="grid gap-2">
-          {/* The name of a catalog only where there are several. */}
-          {proposed.catalogs.length > 1 && <SettingsLabel className="flex items-center justify-between gap-2">
+          {(group.removable || proposed.catalogs.length > 1) && <SettingsLabel className="flex items-center justify-between gap-2">
             <span className="break-words">{group.name}</span>
             {group.removable && <Button variant="outline" size="sm" disabled={reading} onClick={() => void forget(group.url)}>Ne plus utiliser</Button>}
           </SettingsLabel>}
@@ -280,23 +278,24 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
       {step.kind === 'trust' && <SettingsGroup><SettingsRow className="flex-col items-stretch gap-3 py-3.5">
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-address`}>Adresse du catalogue</Label>
-          <Input id={`${id}-address`} value={address} onChange={event => setAddress(event.target.value)} placeholder="islets.exemple.fr" autoComplete="off" spellCheck={false}/>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-key`}>Clé de son éditeur</Label>
-          <Input id={`${id}-key`} value={key} onChange={event => setKey(event.target.value)} placeholder="64 caractères" autoComplete="off" spellCheck={false} className="font-mono"/>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-token`}>Jeton d’accès <span className="font-normal text-muted-foreground">· pour un catalogue privé</span></Label>
-          <Input id={`${id}-token`} type="password" value={token} onChange={event => setToken(event.target.value)} autoComplete="off" spellCheck={false}/>
+          <Input id={`${id}-address`} value={address} disabled={reading} onChange={event => setAddress(event.target.value)} placeholder="islets.exemple.fr" autoComplete="off" spellCheck={false}/>
         </div>
       </SettingsRow></SettingsGroup>}
 
       {step.kind === 'trust-confirm' && <SettingsGroup>
-        <SettingsRow title={<span className="break-words">{step.candidate.name}</span>}
-          description={`${step.candidate.islets === 0 ? 'Aucun îlot proposé pour le moment' : step.candidate.islets === 1 ? '1 îlot proposé' : `${step.candidate.islets} îlots proposés`} · éditeur « ${step.candidate.publisher} »`}/>
-        <SettingsRow icon={<ShieldAlert className="text-warning"/>} title="Faites-lui confiance seulement si vous connaissez cet éditeur"
-          description="Ses îlots seront présentés comme vérifiés par lui."/>
+        <SettingsRow title={<bdi className="break-all">{step.candidate.host}</bdi>}
+          description="C’est votre première connexion. Vérifiez l’adresse auprès de l’éditeur."/>
+        {step.candidate.private ? <SettingsRow className="flex-col items-stretch gap-2 py-3.5">
+          <Label htmlFor={`${id}-token`}>Jeton d’accès</Label>
+          <Input id={`${id}-token`} type="password" value={token} disabled={reading} onChange={event => setToken(event.target.value)} autoComplete="off" spellCheck={false}/>
+          <p className="text-sm text-muted-foreground">Ce serveur recevra votre jeton pour vous montrer le catalogue.</p>
+        </SettingsRow> : <>
+          <SettingsRow title={<bdi className="break-words">{step.candidate.name}</bdi>}
+            description={`${step.candidate.islets === 0 ? 'Aucun îlot proposé pour le moment' : step.candidate.islets === 1 ? '1 îlot proposé' : `${step.candidate.islets} îlots proposés`} · éditeur « ${step.candidate.publisher} »`}/>
+          {step.candidate.examples.length > 0 && <SettingsRow description={<bdi className="break-words">{step.candidate.examples.join(' · ')}</bdi>}/>}
+          <SettingsRow icon={<ShieldAlert className="text-warning"/>} title="Connaissez-vous cet éditeur ?"
+            description="En ajoutant ce catalogue, vous lui faites confiance pour ses îlots et leurs mises à jour."/>
+        </>}
       </SettingsGroup>}
 
       {step.kind === 'choose' && <div className="grid gap-3">
@@ -338,16 +337,18 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
         {step.kind === 'source' && <Button variant="ghost" onClick={() => change(false)}>Annuler</Button>}
         {step.kind === 'catalog' && <>
           <Button variant="ghost" onClick={() => { setStep({kind: 'source'}); setFailure(''); }}>Retour</Button>
-          {proposed?.canTrust && <Button variant="ghost" onClick={() => { setStep({kind: 'trust'}); setFailure(''); }}>Ajouter un catalogue</Button>}
+          {proposed?.canTrust && <Button variant="ghost" disabled={reading} onClick={() => { setStep({kind: 'trust'}); setToken(''); setFailure(''); }}>Ajouter un catalogue</Button>}
           {nothing && catalogFailure && <Button onClick={() => { setFailure(''); setReload(n => n + 1); }}>Réessayer</Button>}
         </>}
         {step.kind === 'trust' && <>
-          <Button variant="ghost" onClick={() => { setStep({kind: 'catalog'}); setFailure(''); }}>Annuler</Button>
-          <Button disabled={!address.trim() || !key.trim() || reading} onClick={() => void readCatalog()}>{reading && <Spinner/>}Continuer</Button>
+          <Button variant="ghost" disabled={reading} onClick={() => { setStep({kind: 'catalog'}); setFailure(''); }}>Annuler</Button>
+          <Button disabled={!address.trim() || reading} onClick={() => void readCatalog()}>{reading && <Spinner/>}Continuer</Button>
         </>}
         {step.kind === 'trust-confirm' && <>
-          <Button variant="ghost" onClick={() => { setStep({kind: 'trust'}); setFailure(''); }}>Annuler</Button>
-          <Button disabled={reading} onClick={() => void trust()}>{reading && <Spinner/>}Faire confiance</Button>
+          <Button variant="ghost" disabled={reading} onClick={() => { setStep({kind: 'trust'}); setToken(''); setFailure(''); }}>Annuler</Button>
+          {step.candidate.private
+            ? <Button disabled={reading || !token.trim()} onClick={() => void readCatalog(step.candidate.id)}>{reading && <Spinner/>}Envoyer le jeton</Button>
+            : <Button disabled={reading} onClick={() => void trust(step.candidate.id)}>{reading && <Spinner/>}Faire confiance et ajouter</Button>}
         </>}
         {step.kind === 'choose' && <>
           <Button variant="ghost" onClick={() => { setStep({kind: 'source'}); setFile(null); setFailure(''); }}>Retour</Button>

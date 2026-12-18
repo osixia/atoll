@@ -131,7 +131,7 @@ export interface CatalogTag { tag: string; version: string; size: number; here: 
 export interface CatalogGroup { source: string; name: string; url: string; removable: boolean; computer: boolean; failure: string; islets: CatalogIslet[] }
 export interface CatalogIslets { available: boolean; canTrust: boolean; catalogs: CatalogGroup[] }
 // A catalog read with the key the person gave, before they trust it.
-export interface CatalogCandidate { name: string; publisher: string; islets: number }
+export interface CatalogCandidate { id: string; host: string; private: boolean; examples: string[]; name: string; publisher: string; islets: number }
 // What a search on the keys found, and the keys it could not read.
 export interface USBFiles { files: USBFile[]; unreadable: string[] }
 // A configuration on a key is read by the agent itself: its keys never reach
@@ -399,7 +399,7 @@ export interface State {
   // The new versions of the islets in their state of base.
   isletUpdates?: IsletUpdates;
   systemUpdate?: SystemUpdate;
-  policyImposed?: {input?: Partial<Record<InputOption, boolean>>; powerProfile: boolean; voiceEnhancement: boolean; reducedUsbAudio: boolean; askDevices?: boolean; screenOff: boolean; defaultIslet: boolean;
+  policyImposed?: {input?: Partial<Record<InputOption, boolean>>; powerProfile: boolean; optimizeOnBattery?: boolean; voiceEnhancement: boolean; reducedUsbAudio: boolean; askDevices?: boolean; screenOff: boolean; defaultIslet: boolean;
     // Forbidden by the policy; airplane, both radios, the airplane mode imposed.
     wifiOff: boolean; cableOff: boolean; bluetoothOff: boolean; airplane: boolean;
     openWifiOff: boolean; weakWifiOff: boolean; onlyOrgWifi: boolean; relayedCardsOff: boolean; portalPagesOff?: boolean; vpnManageOff: boolean; vpnAssignOff: boolean; vpnConnectOff: boolean; fileSendingOff: boolean; clipboardSendingOff: boolean};
@@ -684,6 +684,7 @@ interface API {
   // A fixed address for the saved Wi-Fi network id, or the automatic back
   // (null); it is joined again.
   SetWiFiAddress(id: string, address: EthernetAddress | null): Promise<void>;
+  SetOptimizeOnBattery(on: boolean): Promise<void>;
   SetPowerProfile(id: PowerProfileID): Promise<void>;
   ConnectWiFi(id: string, password: string): Promise<void>;
   ConnectEnterpriseWiFi(id: string, login: EnterpriseLogin): Promise<void>;
@@ -780,8 +781,8 @@ interface API {
   AddIslet(file: IsletFile): Promise<string>;
   CatalogIslets(): Promise<CatalogIslets>;
   AddCatalogIslet(source: string, id: string, version: string, tag: string): Promise<string>;
-  PreviewCatalog(address: string, key: string, token: string): Promise<CatalogCandidate>;
-  TrustCatalog(address: string, key: string, token: string): Promise<void>;
+  PreviewCatalog(address: string, challenge: string, token: string): Promise<CatalogCandidate>;
+  TrustCatalog(id: string, token: string): Promise<void>;
   ForgetCatalog(address: string): Promise<void>;
   AddPolicyCatalog(address: string, key: string, token: string): Promise<void>;
   SetPolicyCatalogToken(publisher: string, token: string): Promise<void>;
@@ -1256,7 +1257,7 @@ export type UpdateRule = 'downloadDeferral' | 'installDeferral' | 'maxAge' | 'ch
 // end of the countdown of the emergency shutdown (Unix ms, 0 without);
 // turningOff, the islets closing, the computer turned off by osixia-atoll-agent at
 // forcedAt at the latest.
-export interface BatteryGuard { warning: number; shutdown: number; low: boolean; offAt: number; turningOff: boolean; forcedAt: number }
+export interface BatteryGuard { policyProfile?: string; policyOptimization?: boolean; usualProfile?: string; optimizeOnBattery?: boolean; onLaptopBattery?: boolean; profileFailed?: boolean; warning: number; shutdown: number; low: boolean; offAt: number; turningOff: boolean; forcedAt: number }
 // The thresholds of the battery of the computer, and their choices.
 export type BatteryRule = 'batteryWarning' | 'batteryShutdown';
 export interface BatteryRules { warning: number; shutdown: number; warningChoices: number[]; shutdownChoices: number[] }

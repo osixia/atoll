@@ -70,18 +70,21 @@ func (s *Store) Copy(ctx context.Context, id string, report func(Progress)) (Rec
 		return Record{}, errors.New("La copie de cet îlot n’est pas disponible.")
 	}
 	report(Progress{Phase: PhaseCopying})
+	prepared := filepath.Join(s.Dir, preparation)
+	if err := os.RemoveAll(prepared); err != nil {
+		return Record{}, err
+	}
+	defer os.RemoveAll(prepared)
 	print, err := s.Freeze(ctx, id)
 	if err != nil {
 		return Record{}, err
 	}
 	r := from
 	r.Image, r.ImageName = print, from.Name
-	prepared := filepath.Join(s.Dir, preparation)
-	if err := os.RemoveAll(prepared); err != nil {
-		return Record{}, err
+	var made Record
+	if err = ctx.Err(); err == nil {
+		made, err = s.instanceOf(ctx, r, As{}, filepath.Join(prepared, "islet"))
 	}
-	defer os.RemoveAll(prepared)
-	made, err := s.instanceOf(ctx, r, As{}, filepath.Join(prepared, "islet"))
 	// A copy that fails leaves no image.
 	if err != nil && s.DiscardFrozen != nil {
 		discard, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)

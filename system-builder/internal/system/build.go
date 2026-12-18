@@ -486,6 +486,25 @@ const (
 		"  L'ordinateur va s'éteindre.\n"
 )
 
+// Keep the session read-only on both names of the profile service.
+// This restriction belongs only to our ISO, never to another desktop
+// sharing the system bus with an added Atoll session.
+const powerBusPolicy = `<busconfig>
+  <policy context="default">
+    <deny send_destination="org.freedesktop.UPower.PowerProfiles" send_type="method_call"/>
+    <deny send_destination="net.hadess.PowerProfiles" send_type="method_call"/>
+    <allow send_destination="org.freedesktop.UPower.PowerProfiles" send_interface="org.freedesktop.DBus.Properties" send_member="GetAll"/>
+    <allow send_destination="net.hadess.PowerProfiles" send_interface="org.freedesktop.DBus.Properties" send_member="GetAll"/>
+    <allow send_destination="org.freedesktop.UPower.PowerProfiles" send_interface="org.freedesktop.DBus.Properties" send_member="Get"/>
+    <allow send_destination="net.hadess.PowerProfiles" send_interface="org.freedesktop.DBus.Properties" send_member="Get"/>
+  </policy>
+  <policy user="root">
+    <allow send_destination="org.freedesktop.UPower.PowerProfiles"/>
+    <allow send_destination="net.hadess.PowerProfiles"/>
+  </policy>
+</busconfig>
+`
+
 func treeFiles(public, osRelease string) []treeFile {
 	return append([]treeFile{
 		{Path: "usr/lib/os-release", Content: osRelease},
@@ -493,6 +512,7 @@ func treeFiles(public, osRelease string) []treeFile {
 		// mmdebstrap copies the name and the name servers of the computer
 		// that builds: neither belongs in a published system. osixia-atoll-agent
 		// sets the computer's name at each start.
+		{Path: "etc/dbus-1/system.d/osixia-atoll-energy.conf", Content: powerBusPolicy},
 		{Path: "etc/hostname", Content: OS + "\n"},
 		{Path: "etc/hosts", Content: "127.0.0.1\tlocalhost\n127.0.1.1\t" + OS + "\n::1\tlocalhost ip6-localhost ip6-loopback\n"},
 		{Path: "usr/lib/ostree/prepare-root.conf", Content: "[composefs]\nenabled = signed\nkeypath = /etc/ostree/initramfs-root-binding.key\n"},

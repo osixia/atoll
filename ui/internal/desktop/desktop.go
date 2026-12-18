@@ -487,7 +487,8 @@ type App struct {
 	isletUpdates isletUpdater
 	// keyCatalog is the folder of a catalog on a key chosen by « Depuis une
 	// clé… », nil without (catalog.go).
-	keyCatalog atomic.Pointer[catalogs.KeyDir]
+	keyCatalog     atomic.Pointer[catalogs.KeyDir]
+	catalogPreview atomic.Pointer[catalogPreview]
 	// Window is the window of the views, given by main before Wails runs.
 	Window           Window
 	ctx              context.Context
@@ -1352,6 +1353,9 @@ func (a *App) Startup(ctx context.Context) {
 			if !devices {
 				return
 			}
+			if a.Sound != nil {
+				a.Sound.Wake()
+			}
 			// The devices of the USB and Bluetooth VMs, the code typed on a
 			// keyboard of the USB VM included: read without polling.
 			if host, ok := a.Settings.(interface{ WakeUSB() }); ok {
@@ -2162,7 +2166,9 @@ func (a *App) instance(id string, connected bool) {
 	// A new service may be another version: osixia-atoll-agent tells it again.
 	a.guestUpdate.mu.Lock()
 	delete(a.guestUpdate.versions, id)
-	if connected {
+	// A refused update must not occupy the file channel again on each
+	// reconnect. A different fingerprint or an explicit retry can proceed.
+	if connected && !a.guestUpdate.status[id].Retry {
 		delete(a.guestUpdate.attempted, id)
 		delete(a.guestUpdate.last, id)
 	}
@@ -2912,9 +2918,22 @@ func (a *App) setEnvironmentAudio(id string, sound preferences.Audio) error {
 	if !access.SpeakersEnabled || a.speakersForbidden(id) {
 		sound.Output = a.Preferences.EnvironmentAudio(id).Output
 	}
-	if engine, ok := a.Environments.Engine.(*environments.Libvirt); ok {
+	engine, libvirt := a.Environments.Engine.(*environments.Libvirt)
+	managed := a.managedAudio(id)
+	if libvirt {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if managed && access.SpeakersEnabled && !a.speakersForbidden(id) && sound.Output != a.environmentAudio(id).Output {
+			if a.Agent == nil {
+				return errors.New("Le service Osixia Atoll ne répond pas.")
+			}
+			if err := a.Agent.SetIsletSpeakers(ctx, id, sound.Output); err != nil {
+				return err
+			}
+			if a.Sound != nil {
+				a.Sound.Apply()
+			}
+		}
 		if err := engine.PrepareCapture(ctx, id); err != nil {
 			return err
 		}
@@ -2926,7 +2945,10 @@ func (a *App) setEnvironmentAudio(id string, sound preferences.Audio) error {
 			return err
 		}
 	}
-	err := a.Preferences.SetEnvironmentAudio(id, sound)
+	var err error
+	if !managed {
+		err = a.Preferences.SetEnvironmentAudio(id, sound)
+	}
 	if a.Sound != nil {
 		a.Sound.Apply()
 	}
@@ -2934,8 +2956,20 @@ func (a *App) setEnvironmentAudio(id string, sound preferences.Audio) error {
 	return err
 }
 
+func (a *App) managedAudio(id string) bool {
+	if a.Environments == nil {
+		return false
+	}
+	engine, ok := a.Environments.Engine.(*environments.Libvirt)
+	return ok && engine.IsManaged(id)
+}
+
 func (a *App) environmentAudio(id string) preferences.Audio {
 	sound := a.Preferences.EnvironmentAudio(id)
+	if a.managedAudio(id) {
+		rule := a.policy().IsletOf(a.isletKey(id)).Speakers
+		sound.Output = a.Agent != nil && a.Agent.IsletSpeakers(id, rule == nil || bool(rule.Value))
+	}
 	if a.Sound != nil && a.Sound.Capture != nil {
 		sound.Input = a.Agent != nil && a.Agent.CaptureAllowed(id)
 	}

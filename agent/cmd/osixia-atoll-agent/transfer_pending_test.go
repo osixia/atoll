@@ -336,7 +336,7 @@ func TestImportedCatalogsSealedInTheNewSpace(t *testing.T) {
 	if err := os.MkdirAll(space, 0700); err != nil {
 		t.Fatal(err)
 	}
-	own := &catalogtrust.File{Version: catalogtrust.Version, Catalogs: []catalogtrust.Catalog{{URL: "https://atelier.example.test/catalog.json", Publisher: "atelier", Name: "Atelier", Key: bytes.Repeat([]byte{4}, 32)}}, Removed: []string{"osixia"}}
+	own := &catalogtrust.File{Version: catalogtrust.Version, Catalogs: []catalogtrust.Catalog{{URL: "https://atelier.example.test/catalog.json", Publisher: "atelier", Name: "Atelier", ServerPin: strings.Repeat("a", 64), Key: bytes.Repeat([]byte{4}, 32)}}, Removed: []string{"osixia"}}
 	source, err := policybundle.NewSealer("", false)
 	if err != nil {
 		t.Fatal(err)

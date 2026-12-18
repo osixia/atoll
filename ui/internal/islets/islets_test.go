@@ -561,6 +561,28 @@ func TestCopy(t *testing.T) {
 	if _, err := s.Copy(context.Background(), r.ID, nothing); err == nil || len(discarded) != 1 {
 		t.Fatalf("failed copy: %v, discarded %v", err, discarded)
 	}
+	m.fail = nil
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	freeze := s.Freeze
+	s.Freeze = func(ctx context.Context, id string) (string, error) {
+		print, err := freeze(ctx, id)
+		cancel()
+		return print, err
+	}
+	before := ownImages(t, s)
+	s.DiscardFrozen = func(cleanup context.Context, id, print string) error {
+		if cleanup.Err() != nil || id != r.ID || print == copied.Image {
+			t.Fatal("invalid cleanup after cancellation")
+		}
+		return os.RemoveAll(s.imagePath(print))
+	}
+	if _, err := s.Copy(ctx, r.ID, nothing); !errors.Is(err, context.Canceled) {
+		t.Fatalf("copy continued after cancellation: %v", err)
+	}
+	if got := ownImages(t, s); !slices.Equal(got, before) {
+		t.Fatalf("images after cancellation: %v, want %v", got, before)
+	}
 }
 
 // freezeAsAgent freezes an islet as osixia-atoll-agent does: an image of its state

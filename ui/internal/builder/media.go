@@ -20,6 +20,9 @@ var installWindows []byte
 //go:embed guest/osixia-atoll-install-guest-agent.ps1
 var installWindowsTask []byte
 
+//go:embed guest/osixia-atoll.ico
+var windowsIcon []byte
+
 //go:embed guest/osixia-atoll-prepare-share.sh
 var prepareLinux []byte
 
@@ -55,6 +58,7 @@ func (s *Store) toolsImage(ctx context.Context, run string) (string, error) {
 	}{
 		{"LISEZMOI.txt", readme, 0o644}, {"osixia-atoll-install-guest-agent.sh", installLinux, 0o755}, {"osixia-atoll-install-guest-agent.cmd", installWindows, 0o644},
 		{"osixia-atoll-install-guest-agent.ps1", installWindowsTask, 0o644}, {"osixia-atoll-prepare-share.sh", prepareLinux, 0o755},
+		{"osixia-atoll.ico", windowsIcon, 0o644},
 		{"osixia-atoll-send.py", sendNautilus, 0o644}, {"osixia-atoll-send.desktop", sendDolphin, 0o644},
 		{"osixia-atoll-send-files.desktop", sendApplication, 0o644},
 	} {

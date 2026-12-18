@@ -33,6 +33,7 @@ func (p Policy) Normalized() Policy {
 	n.BatteryPercentage, n.WavesHidden, n.WavesStill, n.HomeCards = fold(p.BatteryPercentage, all), fold(p.WavesHidden, all), fold(p.WavesStill, all), fold(p.HomeCards, all)
 	n.KeyboardLayout, n.KeyboardRepeat = fold(p.KeyboardLayout, all), fold(p.KeyboardRepeat, all)
 	n.PointerLeftHanded, n.PointerSpeed, n.NaturalScroll, n.PointerAcceleration = fold(p.PointerLeftHanded, all), fold(p.PointerSpeed, all), fold(p.NaturalScroll, all), fold(p.PointerAcceleration, all)
+	n.OptimizeOnBattery = fold(p.OptimizeOnBattery, all)
 	n.PowerProfile, n.VoiceEnhancement = fold(p.PowerProfile, all), fold(p.VoiceEnhancement, all)
 	n.ReducedUSBAudio = fold(p.ReducedUSBAudio, all)
 	n.AskDevices = fold(p.AskDevices, all)

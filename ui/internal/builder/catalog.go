@@ -33,7 +33,7 @@ type CatalogOptions struct {
 
 // MakeCatalog makes the signed catalog of the islet files of dir
 // (ARCHITECTURE.md 12.9): each file whole or, beyond catalog.MaxPart, in
-// parts beside it (file.atoll.0, .1…), then catalog.json and catalog.sig
+// parts beside it (file.atoll.0, .1…), then catalog.json, catalog.pub and catalog.sig
 // in dir, ready to be copied where Mirrors say. Each file is read as Atoll
 // reads it: one that Atoll would refuse is not listed.
 func MakeCatalog(dir string, o CatalogOptions) (catalog.Catalog, error) {
@@ -74,6 +74,9 @@ func MakeCatalog(dir string, o CatalogOptions) (catalog.Catalog, error) {
 		return catalog.Catalog{}, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, catalog.File), raw, 0o644); err != nil {
+		return catalog.Catalog{}, err
+	}
+	if err := writePublicKey(dir, o.Key.Public().(ed25519.PublicKey)); err != nil {
 		return catalog.Catalog{}, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, catalog.SignatureFile), catalog.Sign(raw, o.Key), 0o644); err != nil {
@@ -166,4 +169,11 @@ func catalogItem(path, id string, mirrors []string) (catalog.Item, error) {
 	}
 	item.SHA256 = hex.EncodeToString(whole.Sum(nil))
 	return item, nil
+}
+
+func writePublicKey(dir string, public ed25519.PublicKey) error {
+	if len(public) != ed25519.PublicKeySize {
+		return catalog.ErrUnsigned
+	}
+	return os.WriteFile(filepath.Join(dir, catalog.PublicFile), []byte(hex.EncodeToString(public)), 0644)
 }

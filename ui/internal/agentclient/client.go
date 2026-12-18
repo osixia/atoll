@@ -413,7 +413,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	c.catalogs = c.catalogs[:0:0]
 	for _, t := range response.Catalogs {
 		if len(t.Key) == ed25519.PublicKeySize {
-			c.catalogs = append(c.catalogs, TrustedCatalog{URL: t.Url, Publisher: t.Publisher, Name: t.Name, Key: slices.Clone(t.Key), Builtin: t.Builtin, Given: t.Given})
+			c.catalogs = append(c.catalogs, TrustedCatalog{URL: t.Url, Publisher: t.Publisher, Name: t.Name, Key: slices.Clone(t.Key), ServerPin: t.ServerPin, Builtin: t.Builtin, Given: t.Given})
 		}
 	}
 	c.installation = response.Installation
@@ -1190,6 +1190,7 @@ func (c *Client) SetAdminCode(ctx context.Context, current, code string) error {
 // TrustedCatalog is a catalog of islets this computer trusts beside that of
 // Osixia (ARCHITECTURE.md 12.9), as the agent keeps it.
 type TrustedCatalog struct {
+	ServerPin string
 	URL       string
 	Publisher string
 	Name      string
@@ -1214,8 +1215,8 @@ func (c *Client) Catalogs() []TrustedCatalog {
 
 // AddCatalog asks the agent to trust a catalog and the key of its
 // publisher; RemoveCatalog no longer the one at address. Both are reserved.
-func (c *Client) AddCatalog(ctx context.Context, t TrustedCatalog) error {
-	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_CATALOG, Catalog: &agentv1.TrustedCatalog{Url: t.URL, Publisher: t.Publisher, Name: t.Name, Key: t.Key}})
+func (c *Client) AddCatalog(ctx context.Context, t TrustedCatalog, raw, sig []byte) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_CATALOG, IsletCatalogs: []*agentv1.SignedCatalog{{Catalog: raw, Signature: sig}}, Catalog: &agentv1.TrustedCatalog{Url: t.URL, Publisher: t.Publisher, Name: t.Name, Key: t.Key, ServerPin: t.ServerPin}})
 }
 func (c *Client) RemoveCatalog(ctx context.Context, address string) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REMOVE_CATALOG, Catalog: &agentv1.TrustedCatalog{Url: address}})

@@ -47,3 +47,10 @@ func ManagedFilesSocket(id string) string {
 // PortalDisplaySocket is the session-facing SPICE relay of the captive
 // portal VM, piloted by osixia-atoll-agent (ARCHITECTURE.md 9.4).
 const PortalDisplaySocket = "/run/osixia-atoll/portal/spice.sock"
+
+// ManagedSpeakerSocket carries one SpeakerReady byte then raw stereo PCM.
+func ManagedSpeakerSocket(id string) string {
+	return filepath.Join(filepath.Dir(ManagedDisplaySocket(id)), "speaker.sock")
+}
+
+const SpeakerReady byte = 1

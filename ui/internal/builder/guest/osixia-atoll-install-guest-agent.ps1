@@ -28,7 +28,8 @@ $acl.AddAccessRule($read)
 Set-Acl -Path $guest -AclObject $acl
 Set-Acl -Path $folder -AclObject $acl
 # Existing files must lose user ownership and explicit write permissions.
-$protectedFiles = @((Join-Path $folder 'osixia-atoll-guest-agent.exe'))
+$icon = Join-Path $folder 'osixia-atoll.ico'
+$protectedFiles = @((Join-Path $folder 'osixia-atoll-guest-agent.exe'), $icon, (Join-Path $folder 'send.lnk'))
 foreach ($name in @('osixia-atoll-guest-agent.exe','update-key.pub','state.pb','previous','candidate','child.pid')) { $protectedFiles += Join-Path $guest $name }
 foreach ($path in $protectedFiles) {
     if (Test-Path $path) {
@@ -44,6 +45,7 @@ foreach ($path in $protectedFiles) {
     }
 }
 Copy-Item -Force (Join-Path $PSScriptRoot 'osixia-atoll-guest-agent.exe') (Join-Path $folder 'osixia-atoll-guest-agent.exe')
+Copy-Item -Force (Join-Path $PSScriptRoot 'osixia-atoll.ico') $icon
 # The program is a window application (-H=windowsgui): PowerShell would not
 # wait for it, nor give its exit code, with a plain call.
 $update = Start-Process -FilePath (Join-Path $folder 'osixia-atoll-guest-agent.exe') -Wait -PassThru -NoNewWindow -ArgumentList @(
@@ -68,6 +70,7 @@ function New-Shortcut($path, $description) {
 	$link = $shell.CreateShortcut($path)
 	$link.TargetPath = $program
 	$link.Arguments = 'send'
+	$link.IconLocation = "$icon,0"
 	$link.Description = $description
 	$link.Save()
 }

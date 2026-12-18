@@ -70,6 +70,19 @@ func (s *Store) Mirror(ctx context.Context, address, dir string, keys []isletfil
 			}
 		}
 	}
+	if candidate == nil {
+		for _, k := range keys {
+			if k.Publisher == c.Publisher {
+				if _, err := catalog.ParseCandidate(raw, sig, k.Public); err == nil {
+					candidate = k.Public
+					break
+				}
+			}
+		}
+	}
+	if err := writePublicKey(dir, candidate); err != nil {
+		return catalog.Catalog{}, err
+	}
 	// The catalog last: on a key copied in the middle, nothing names a file
 	// that is not there.
 	if err := os.WriteFile(filepath.Join(dir, catalog.SignatureFile), sig, 0o644); err != nil {

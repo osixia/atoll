@@ -12,10 +12,7 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// The Wails backend reads UPower and power-profiles-daemon on the system bus,
-// under the session account. In the target, a profile change goes through
-// the agent (ARCHITECTURE.md 10.3); the prototype asks power-profiles-daemon
-// directly, which polkit allows for the active local session.
+// The session reads the actual profile. Only the agent asks for changes.
 
 const (
 	upowerName      = "org.freedesktop.UPower"
@@ -48,9 +45,7 @@ type Service struct {
 	// warning and shutdown are the thresholds of the computer
 	// (SetThresholds), zero while none is known.
 	warning, shutdown int
-	state   State
-	conn    *dbus.Conn
-	profile struct{ name, path, iface string }
+	state             State
 }
 
 // SetThresholds gives the warning and the emergency shutdown of the
@@ -109,14 +104,6 @@ func (s *Service) follow(ctx context.Context, changed func()) error {
 		return err
 	}
 	defer conn.Close()
-	s.mu.Lock()
-	s.conn = conn
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		s.conn = nil
-		s.mu.Unlock()
-	}()
 	signals := make(chan *dbus.Signal, 32)
 	conn.Signal(signals)
 	for _, sender := range []string{upowerName, profileServices[0].name, profileServices[1].name} {
@@ -362,29 +349,7 @@ func (s *Service) readProfiles(conn *dbus.Conn, st *State) {
 		}
 		st.Degraded = degraded != ""
 		st.CanSet = true
-		s.mu.Lock()
-		s.profile = svc
-		s.mu.Unlock()
 		return
 	}
 	st.ProfilesError = noProfiles
-}
-
-// SetProfile applies an available energy profile.
-func (s *Service) SetProfile(id string) error {
-	if !slices.Contains(knownProfiles, id) {
-		return errors.New("Profil indisponible.")
-	}
-	s.mu.Lock()
-	conn, svc := s.conn, s.profile
-	available := slices.ContainsFunc(s.state.Profiles, func(p Profile) bool { return p.ID == id && p.Available })
-	s.mu.Unlock()
-	if conn == nil || svc.name == "" || !available {
-		return errors.New("Profil indisponible.")
-	}
-	err := conn.Object(svc.name, dbus.ObjectPath(svc.path)).Call(propertiesIface+".Set", 0, svc.iface, "ActiveProfile", dbus.MakeVariant(id)).Err
-	if err != nil {
-		return errors.New("Le profil d’énergie n’a pas pu être appliqué.")
-	}
-	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/transferstate"
+	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
@@ -56,7 +57,21 @@ func withCatalogs(call func(context.Context, *agentv1.Request) *agentv1.Response
 				// One publisher, one catalog: that of the policy.
 				err = errGivenCatalog
 			case r.Action == agentv1.Action_ACTION_ADD_CATALOG:
-				c := catalogtrust.Catalog{URL: r.Catalog.Url, Publisher: r.Catalog.Publisher, Name: r.Catalog.Name, Key: r.Catalog.Key}
+				c := catalogtrust.Catalog{URL: r.Catalog.Url, Publisher: r.Catalog.Publisher, Name: r.Catalog.Name, Key: r.Catalog.Key, ServerPin: r.Catalog.ServerPin}
+				if c.Validate() != nil || c.ServerPin == "" || len(r.IsletCatalogs) != 1 || r.IsletCatalogs[0] == nil {
+					err = catalogtrust.ErrInvalid
+					break
+				}
+				proof := r.IsletCatalogs[0]
+				signed, verifyErr := catalog.ParseCandidate(proof.Catalog, proof.Signature, c.Key)
+				if verifyErr != nil || signed.Publisher != c.Publisher || signed.Name != c.Name {
+					err = catalogtrust.ErrInvalid
+					break
+				}
+				if isletfile.Revoked(c.Key, organization().RevokedKeys) {
+					err = catalogtrust.ErrRevoked
+					break
+				}
 				if err = own.change(func(l *catalogtrust.List) error { return l.Add(c) }); err == nil {
 					log.Printf("catalogs: %s (%s) trusted", c.Publisher, c.URL)
 				}
@@ -83,7 +98,7 @@ func withCatalogs(call func(context.Context, *agentv1.Request) *agentv1.Response
 			if isletfile.Revoked(ed25519.PublicKey(c.Key), o.RevokedKeys) {
 				continue
 			}
-			response.Catalogs = append(response.Catalogs, &agentv1.TrustedCatalog{Url: c.URL, Publisher: c.Publisher, Name: c.Name, Key: c.Key, Builtin: c.Builtin, Given: c.Given})
+			response.Catalogs = append(response.Catalogs, &agentv1.TrustedCatalog{Url: c.URL, Publisher: c.Publisher, Name: c.Name, Key: c.Key, ServerPin: c.ServerPin, Builtin: c.Builtin, Given: c.Given})
 		}
 		return response
 	}

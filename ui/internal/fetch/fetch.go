@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/osixia/atoll/contracts/systemfetch"
 )
 
 const (
@@ -59,9 +61,11 @@ type Part struct {
 // parts of a file, or a small file whose print nobody knows yet, as a
 // catalog and its signature, at most Max bytes.
 type Request struct {
-	Parts []Part `json:"parts,omitempty"`
-	Index *Index `json:"index,omitempty"`
-	Auth  *Auth  `json:"auth,omitempty"`
+	Authorities []byte `json:"authorities,omitempty"`
+	Peer        *Peer  `json:"peer,omitempty"`
+	Parts       []Part `json:"parts,omitempty"`
+	Index       *Index `json:"index,omitempty"`
+	Auth        *Auth  `json:"auth,omitempty"`
 	// Rate bounds a download in the background, in bytes per second, so
 	// that it leaves the connection to the islets; 0 for none.
 	Rate int64 `json:"rate,omitempty"`
@@ -122,6 +126,7 @@ const (
 // Report is a line osixia-atoll-fetch writes back: where it is, or, at the end,
 // done or the reason it stopped, one of the Reason values.
 type Report struct {
+	Pin    string `json:"pin,omitempty"`
 	Phase  string `json:"phase,omitempty"`
 	Done   int64  `json:"done"`
 	Total  int64  `json:"total"`
@@ -130,6 +135,8 @@ type Report struct {
 
 // Reasons of a failed download, the only words osixia-atoll-fetch may say.
 const (
+	ReasonIdentity = "identity"
+	ReasonPrivate  = "private"
 	ReasonNetwork  = "network"  // no address answered
 	ReasonRefused  = "refused"  // what came is not what the catalog says
 	ReasonWrite    = "write"    // the file could not be written
@@ -142,6 +149,40 @@ var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // Validate bounds the request: only absolute HTTPS addresses, on port 443,
 // without credentials.
 func (r Request) Validate() error {
+	if r.Authorities != nil {
+		if r.Auth != nil || len(r.Authorities) == 0 || len(r.Authorities) > systemfetch.TrustSize || (r.Peer != nil && r.Peer.Host != PublicationHost) {
+			return errIdentity
+		}
+		if r.Index != nil && !PublicationURL(r.Index.URL) {
+			return errIdentity
+		}
+		for _, part := range r.Parts {
+			for _, address := range part.URLs {
+				if !PublicationURL(address) {
+					return errIdentity
+				}
+			}
+		}
+	}
+	if p := r.Peer; p != nil {
+		u, err := url.Parse("https://" + p.Host)
+		if err != nil || u.Host != p.Host || u.Hostname() == "" || ValidURL(u.String()) != nil || (r.Auth != nil && r.Auth.Host != p.Host) {
+			return errors.New("peer")
+		}
+		if p.Pin == "" {
+			if r.Auth != nil || r.Index == nil {
+				return errors.New("discovery")
+			}
+		} else if !ValidPin(p.Pin) {
+			return errors.New("pin")
+		}
+		if r.Index != nil {
+			target, e := url.Parse(r.Index.URL)
+			if e != nil || target.Host != p.Host {
+				return errors.New("index host")
+			}
+		}
+	}
 	if r.Rate != 0 && (r.Rate < MinRate || r.Rate > MaxRate) {
 		return errors.New("rate")
 	}
@@ -212,7 +253,7 @@ func (e *Error) Unwrap() error { return e.Err }
 // every interval; logf tells what failed, for the log of osixia-atoll-ui.
 func Run(ctx context.Context, client *http.Client, out *os.File, r Request, report func(Report), logf func(string, ...any)) error {
 	if r.Index != nil {
-		return index(ctx, client, out, *r.Index, report)
+		return index(ctx, client, out, *r.Index, r.Peer, report)
 	}
 	ctx, cancel := context.WithTimeout(ctx, Within)
 	defer cancel()
@@ -297,6 +338,9 @@ func part(ctx context.Context, client *http.Client, out *os.File, start, kept in
 			}
 			if ctx.Err() != nil {
 				return timedOut(ctx)
+			}
+			if errors.Is(err, errIdentity) {
+				return &Error{ReasonIdentity, err}
 			}
 			var e *Error
 			if errors.As(err, &e) && e.Reason == ReasonWrite {
@@ -524,7 +568,7 @@ func Encode(w io.Writer, r Report) error {
 const indexWithin = 2 * time.Minute
 
 // index downloads the small file ix whole into out, refused beyond its Max.
-func index(ctx context.Context, client *http.Client, out *os.File, ix Index, report func(Report)) error {
+func index(ctx context.Context, client *http.Client, out *os.File, ix Index, peer *Peer, report func(Report)) error {
 	ctx, cancel := context.WithTimeout(ctx, indexWithin)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, ix.URL, nil)
@@ -535,12 +579,24 @@ func index(ctx context.Context, client *http.Client, out *os.File, ix Index, rep
 	request.Header.Set("Accept-Encoding", "identity")
 	response, err := client.Do(request)
 	if err != nil {
+		if errors.Is(err, errIdentity) {
+			return &Error{ReasonIdentity, err}
+		}
 		if ctx.Err() != nil {
 			return timedOut(ctx)
 		}
 		return &Error{ReasonNetwork, err}
 	}
 	defer response.Body.Close()
+	if peer != nil && peer.Pin == "" {
+		if response.TLS == nil || len(response.TLS.PeerCertificates) == 0 {
+			return &Error{ReasonIdentity, errIdentity}
+		}
+		report(Report{Total: ix.Max, Pin: serverPin(response.TLS.PeerCertificates[0])})
+	}
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		return &Error{ReasonPrivate, errors.New("access required")}
+	}
 	if response.StatusCode != http.StatusOK {
 		return &Error{ReasonNetwork, fmt.Errorf("status %d", response.StatusCode)}
 	}

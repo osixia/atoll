@@ -519,9 +519,6 @@ func (p *API) setNightLight(n display.NightLight) error {
 // SetKeyboardBacklight changes the keyboard backlight level.
 func (p *API) SetKeyboardBacklight(level int) error { return p.app.Keyboard.SetBacklight(level) }
 
-// SetPowerProfile applies a profile through power-profiles-daemon.
-func (p *API) setPowerProfile(id string) error { return p.app.Power.SetProfile(id) }
-
 // SetHighContrast shows the windows in high contrast, or not.
 func (p *API) SetHighContrast(on bool) error { return p.app.SetHighContrast(on) }
 

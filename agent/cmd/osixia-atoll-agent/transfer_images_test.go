@@ -308,7 +308,7 @@ func TestImportedCatalogTrustIsScopedAndRevocationWins(t *testing.T) {
 	image.Publisher.ID = "atelier"
 	manifest, _ = json.Marshal(image)
 	signature := isletfile.Sign(manifest, private)
-	own := &catalogtrust.File{Version: catalogtrust.Version, Catalogs: []catalogtrust.Catalog{{Name: "Atelier", URL: "https://catalogue.example.test", Publisher: "atelier", Key: public}}}
+	own := &catalogtrust.File{Version: catalogtrust.Version, Catalogs: []catalogtrust.Catalog{{Name: "Atelier", URL: "https://catalogue.example.test", Publisher: "atelier", ServerPin: strings.Repeat("a", 64), Key: public}}}
 	archive := policybundle.Archive{Purpose: "model", BaseState: true, Images: []policybundle.Image{{Manifest: manifest, Signature: signature}}, People: []policybundle.Person{{Key: "source", Name: "Alice", Catalogs: own}}}
 	selection := &agentv1.TransferSelection{People: []*agentv1.TransferPerson{{Key: "source", Policy: true, Catalogs: true}}}
 	keys, err := transfer.importImageKeys(archive, selection)

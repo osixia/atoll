@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
@@ -162,7 +163,7 @@ func BenchmarkGeneratedExport(b *testing.B) {
 // The catalogs of a person travel apart from their settings, read back
 // strictly: one that is not valid refuses the export.
 func TestPersonCatalogs(t *testing.T) {
-	own := &catalogtrust.File{Version: catalogtrust.Version, Catalogs: []catalogtrust.Catalog{{URL: "https://atelier.example.test/catalog.json", Publisher: "atelier", Name: "Atelier", Key: bytes.Repeat([]byte{4}, 32)}}, Removed: []string{"osixia"}}
+	own := &catalogtrust.File{Version: catalogtrust.Version, Catalogs: []catalogtrust.Catalog{{URL: "https://atelier.example.test/catalog.json", Publisher: "atelier", Name: "Atelier", ServerPin: strings.Repeat("a", 64), Key: bytes.Repeat([]byte{4}, 32)}}, Removed: []string{"osixia"}}
 	for _, valid := range []bool{true, false} {
 		sealer, err := NewSealer("", false)
 		if err != nil {

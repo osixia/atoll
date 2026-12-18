@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,11 +88,10 @@ func (s *Sound) usageChanged() {
 // Drop samples queued under the previous permission before linking a new
 // stream. Bound the read even when a guest continuously writes to its sink.
 func (d audioDirection) discardQueued() {
-	name := "speaker.pcm"
-	if d.mic {
-		name = "microphone.pcm"
+	if !d.mic {
+		return
 	}
-	path := filepath.Join(filepath.Dir(agentipc.ManagedDisplaySocket(d.id)), name)
+	path := filepath.Join(filepath.Dir(agentipc.ManagedDisplaySocket(d.id)), "microphone.pcm")
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return
@@ -119,18 +119,27 @@ func (d audioDirection) discardQueued() {
 // one channel of 16 bits.
 const micRate = 48000 * 2
 
-// open starts the relay of d: pw-cat in the session, and between it and the
-// pipe of the islet a copy that notes in u whether sound passes, without
-// keeping any. The copy stops with pw-cat, and pw-cat with the pipe.
-func (d audioDirection) open(u *usage) (*audioProcess, error) {
-	mode, name, target, channels, flags := "--playback", "speaker.pcm", speaker.Prefix+d.id, 2, unix.O_RDONLY
-	if d.mic {
-		mode, name, target, channels, flags = "--record", "microphone.pcm", capture.Prefix+d.id, 1, unix.O_WRONLY
+func (d audioDirection) stream() (io.ReadWriteCloser, int, error) {
+	if !d.mic {
+		conn, err := net.DialTimeout("unix", agentipc.ManagedSpeakerSocket(d.id), time.Second)
+		if err != nil {
+			return nil, 0, err
+		}
+		uid, err := agentipc.PeerUID(conn)
+		var ready [1]byte
+		if err == nil && uid == 0 && conn.SetReadDeadline(time.Now().Add(time.Second)) == nil {
+			if _, err = io.ReadFull(conn, ready[:]); err == nil && ready[0] == agentipc.SpeakerReady && conn.SetReadDeadline(time.Time{}) == nil {
+				return conn, 0, nil
+			}
+		}
+		conn.Close()
+		return nil, 0, errors.New("speaker relay unavailable")
 	}
+	name := "microphone.pcm"
 	path := filepath.Join(filepath.Dir(agentipc.ManagedDisplaySocket(d.id)), name)
-	fd, err := unix.Open(path, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// Non-blocking, the pipe goes through the poller of Go: closing it ends
 	// a copy waiting on a silent islet.
@@ -138,15 +147,30 @@ func (d audioDirection) open(u *usage) (*audioProcess, error) {
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
 		pipe.Close()
-		return nil, err
+		return nil, 0, err
 	}
 	if st.Mode != unix.S_IFIFO|0660 || st.Uid != uint32(os.Getuid()) {
 		pipe.Close()
-		return nil, errors.New("invalid managed audio FIFO")
+		return nil, 0, errors.New("invalid managed audio FIFO")
 	}
 	capacity, err := unix.FcntlInt(uintptr(fd), unix.F_GETPIPE_SZ, 0)
 	if err != nil {
 		pipe.Close()
+		return nil, 0, err
+	}
+	return pipe, capacity, nil
+}
+
+// open starts the relay of d: pw-cat in the session, and between it and the
+// pipe of the islet a copy that notes in u whether sound passes, without
+// keeping any. The copy stops with pw-cat, and pw-cat with the pipe.
+func (d audioDirection) open(u *usage) (*audioProcess, error) {
+	mode, target, channels := "--playback", speaker.Prefix+d.id, 2
+	if d.mic {
+		mode, target, channels = "--record", capture.Prefix+d.id, 1
+	}
+	pipe, capacity, err := d.stream()
+	if err != nil {
 		return nil, err
 	}
 	local, remote, err := os.Pipe()

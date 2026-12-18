@@ -373,6 +373,14 @@ func (s State) Remap(ids map[string]string) (State, bool, error) {
 			}
 			c.Islets = next
 		case *agentv1.DeviceAccess:
+			next := make(map[string]bool)
+			for id, on := range c.IsletSpeakers {
+				if target := lookup(id); target != "" {
+					next[target] = on
+				}
+			}
+			c.IsletSpeakers = next
+			c.SpeakerRelay = false
 			c.UsbImposed = false
 			c.CameraImposed = false
 			c.MicrophoneImposed = false

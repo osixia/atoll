@@ -3,9 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
+	"github.com/osixia/atoll/contracts/catalog"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/personaldir"
@@ -14,6 +19,17 @@ import (
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
+
+func catalogRequest(t *testing.T, c *agentv1.TrustedCatalog) *agentv1.Request {
+	t.Helper()
+	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{2}, 32))
+	c.Key = key.Public().(ed25519.PublicKey)
+	raw, err := json.Marshal(catalog.Catalog{Format: catalog.Format, Name: c.Name, Publisher: c.Publisher, Generated: time.Now().UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &agentv1.Request{Action: agentv1.Action_ACTION_ADD_CATALOG, Catalog: c, IsletCatalogs: []*agentv1.SignedCatalog{{Catalog: raw, Signature: catalog.Sign(raw, key)}}}
+}
 
 // testCatalogs are the catalogs of a person p1 whose space is open, kept
 // sealed in a folder in memory, and the organisation, over.
@@ -52,8 +68,21 @@ func TestCatalogs(t *testing.T) {
 	allowed := true
 	call := withCatalogs(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, own, func() bool { return allowed }, organization, servedCatalogs{})
 	ctx := context.Background()
-	c := &agentv1.TrustedCatalog{Url: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", Key: bytes.Repeat([]byte{2}, 32)}
-	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_CATALOG, Catalog: c}); r.Error != "" || len(added(r)) != 1 {
+	c := &agentv1.TrustedCatalog{Url: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", ServerPin: strings.Repeat("a", 64), Key: bytes.Repeat([]byte{2}, 32)}
+	bad := catalogRequest(t, c)
+	bad.IsletCatalogs[0].Signature[9] ^= 1
+	if r := call(ctx, bad); r.Error == "" || len(added(r)) != 0 {
+		t.Fatal("invalid signature accepted")
+	}
+	for _, pin := range []string{"", "x", strings.Repeat("g", 64)} {
+		bad := catalogRequest(t, c)
+		bad.Catalog.ServerPin = pin
+		if r := call(ctx, bad); r.Error == "" || len(added(r)) != 0 {
+			t.Fatal("invalid pin accepted")
+		}
+	}
+	c.ServerPin = strings.Repeat("a", 64)
+	if r := call(ctx, catalogRequest(t, c)); r.Error != "" || len(added(r)) != 1 {
 		t.Fatalf("add: %v", r)
 	}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT}); len(added(r)) != 1 || added(r)[0].Publisher != "exemple" {
@@ -62,13 +91,13 @@ func TestCatalogs(t *testing.T) {
 	// Kept in the space of the person, sealed: read again when it opens.
 	again := newOwnCatalogs()
 	again.Reload(sealer.Seal(files, "p1"))
-	if f := again.File(); len(f.Catalogs) != 1 || f.Catalogs[0].Publisher != "exemple" {
+	if f := again.File(); len(f.Catalogs) != 1 || f.Catalogs[0].Publisher != "exemple" || f.Catalogs[0].ServerPin != c.ServerPin {
 		t.Fatalf("space: %+v", f)
 	}
 	// No other key may speak for a preinstalled publisher.
 	for _, b := range distribution.Trusted() {
-		official := &agentv1.TrustedCatalog{Url: "https://autre.example.org/catalog.json", Publisher: b.Publisher, Name: b.Name, Key: bytes.Repeat([]byte{3}, 32)}
-		if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_CATALOG, Catalog: official}); r.Error == "" {
+		official := &agentv1.TrustedCatalog{Url: "https://autre.example.org/catalog.json", Publisher: b.Publisher, Name: b.Name, ServerPin: c.ServerPin, Key: bytes.Repeat([]byte{3}, 32)}
+		if r := call(ctx, catalogRequest(t, official)); r.Error == "" {
 			t.Fatalf("a key for %s accepted", b.Publisher)
 		}
 	}
@@ -88,7 +117,7 @@ func TestCatalogs(t *testing.T) {
 func TestCatalogsOfTheSpace(t *testing.T) {
 	own, files, sealer, organization := testCatalogs(t, nil)
 	key := bytes.Repeat([]byte{2}, 32)
-	add := catalogtrust.Catalog{URL: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", Key: key}
+	add := catalogtrust.Catalog{URL: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", ServerPin: strings.Repeat("a", 64), Key: key}
 	if err := own.change(func(l *catalogtrust.List) error { return l.Add(add) }); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +187,7 @@ func TestCatalogsFollowTheOrganization(t *testing.T) {
 	atelier := policy.Organization{Name: "Atelier", Catalog: &policy.OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: hex.EncodeToString(bytes.Repeat([]byte{3}, 32))}}
 	ctx := context.Background()
 	key := bytes.Repeat([]byte{2}, 32)
-	c := &agentv1.TrustedCatalog{Url: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", Key: key}
+	c := &agentv1.TrustedCatalog{Url: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", ServerPin: strings.Repeat("a", 64), Key: key}
 	listed := func(r *agentv1.Response) bool {
 		for _, t := range r.Catalogs {
 			if t.Publisher == "exemple" {
@@ -168,14 +197,14 @@ func TestCatalogsFollowTheOrganization(t *testing.T) {
 		return false
 	}
 	*over = atelier
-	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_CATALOG, Catalog: c}); r.Error == "" || listed(r) {
+	if r := call(ctx, catalogRequest(t, c)); r.Error == "" || listed(r) {
 		t.Fatal("catalog added beside that of the organisation")
 	}
 	*over = policy.Organization{Name: "Famille"}
-	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_CATALOG, Catalog: c}); r.Error != "" || !listed(r) {
+	if r := call(ctx, catalogRequest(t, c)); r.Error != "" || !listed(r) {
 		t.Fatalf("add: %v", r)
 	}
-	*over = policy.Organization{RevokedKeys: []string{hex.EncodeToString(key)}}
+	*over = policy.Organization{RevokedKeys: []string{hex.EncodeToString(c.Key)}}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT}); listed(r) {
 		t.Fatal("catalog of a revoked key listed")
 	}
@@ -191,7 +220,7 @@ func TestOrganizationCatalogAlone(t *testing.T) {
 	own, _, _, _ := testCatalogs(t, nil)
 	other := bytes.Repeat([]byte{2}, 32)
 	if err := own.change(func(l *catalogtrust.List) error {
-		return l.Add(catalogtrust.Catalog{URL: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", Key: other})
+		return l.Add(catalogtrust.Catalog{URL: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", ServerPin: strings.Repeat("a", 64), Key: other})
 	}); err != nil {
 		t.Fatal(err)
 	}

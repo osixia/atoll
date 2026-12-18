@@ -38,6 +38,7 @@ type Catalog struct {
 	Publisher string `json:"publisher"`
 	Name      string `json:"name"`
 	Key       []byte `json:"key"`
+	ServerPin string `json:"serverPin,omitempty"`
 	Builtin   bool   `json:"-"`
 	Given     bool   `json:"-"`
 }
@@ -52,7 +53,8 @@ var (
 	ErrRevoked = errors.New("La clé de ce catalogue a été révoquée : il n’est plus digne de confiance.")
 	ErrUnknown = errors.New("Ce catalogue n’est pas sur cet ordinateur.")
 
-	slug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	pinPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	slug       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 )
 
 // revoked tells whether this build of Atoll revokes a key (isletfile,
@@ -93,6 +95,8 @@ func (c Catalog) validate(noURL bool) error {
 	case !slug.MatchString(c.Publisher):
 		return ErrInvalid
 	case c.Name == "" || utf8.RuneCountInString(c.Name) > 64 || strings.TrimSpace(c.Name) != c.Name || strings.IndexFunc(c.Name, unicode.IsControl) >= 0:
+		return ErrInvalid
+	case c.ServerPin != "" && !pinPattern.MatchString(c.ServerPin):
 		return ErrInvalid
 	case len(c.Key) != ed25519.PublicKeySize:
 		return ErrInvalid
@@ -151,7 +155,7 @@ func Decode(b []byte) (File, error) {
 		}
 	}
 	for i, c := range f.Catalogs {
-		if c.Validate() != nil || slices.ContainsFunc(f.Catalogs[:i], func(k Catalog) bool { return k.URL == c.URL || k.Publisher == c.Publisher }) {
+		if c.ServerPin == "" || c.Validate() != nil || slices.ContainsFunc(f.Catalogs[:i], func(k Catalog) bool { return k.URL == c.URL || k.Publisher == c.Publisher }) {
 			return File{}, invalid
 		}
 	}
@@ -247,6 +251,9 @@ func (l *List) Add(c Catalog) error {
 	kept := slices.DeleteFunc(slices.Clone(l.list), func(k Catalog) bool { return revoked(k.Key) })
 	if err := l.conflict(c, kept); err != nil {
 		return err
+	}
+	if c.ServerPin == "" {
+		return ErrInvalid
 	}
 	if len(kept) >= Max {
 		return ErrFull

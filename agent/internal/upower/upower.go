@@ -38,6 +38,7 @@ type Reading struct {
 	// Measured: a reserve is there and its charge is known; never an
 	// unknown charge taken for an empty one.
 	Measured bool
+	Laptop   bool
 	// OnBattery: the reserve powers the computer.
 	OnBattery bool
 	// Percentage is the charge, rounded.
@@ -55,10 +56,10 @@ type device struct {
 // Watch reads the reserve, then again at each change UPower signals, and
 // gives each reading to changed; it reconnects after a loss of the bus or
 // of UPower, until ctx ends. Without UPower, nothing is measured.
-func Watch(ctx context.Context, changed func(Reading)) {
+func Watch(ctx context.Context, changed func(Reading), profiles func()) {
 	wait := time.Second
 	for ctx.Err() == nil {
-		err := watch(ctx, changed)
+		err := watch(ctx, changed, profiles)
 		if ctx.Err() != nil {
 			return
 		}
@@ -73,7 +74,7 @@ func Watch(ctx context.Context, changed func(Reading)) {
 	}
 }
 
-func watch(ctx context.Context, changed func(Reading)) error {
+func watch(ctx context.Context, changed func(Reading), profiles func()) error {
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return err
@@ -90,24 +91,48 @@ func watch(ctx context.Context, changed func(Reading)) error {
 			return err
 		}
 	}
+	// Follow profile service restarts on the same connection. Failure to
+	// subscribe must never disable the emergency battery guard.
+	if profiles != nil {
+		for _, name := range profileNames {
+			_ = conn.AddMatchSignalContext(ctx, dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, name))
+			_ = conn.AddMatchSignalContext(ctx, dbus.WithMatchSender(name), dbus.WithMatchInterface(propsIface), dbus.WithMatchMember("PropertiesChanged"), dbus.WithMatchArg(0, name))
+		}
+	}
 	signals := make(chan *dbus.Signal, 16)
 	conn.Signal(signals)
 	changed(read(ctx, conn))
+	if profiles != nil {
+		profiles()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case _, ok := <-signals:
+		case signal, ok := <-signals:
 			if !ok {
 				return errBusClosed
 			}
-			// A change of a device, or UPower restarted or gone (read again,
-			// nothing measured while it is away). Several changes come
-			// together: read once for all of them.
-			if !drain(signals) {
+			// Coalesce each kind separately. A profile change should not
+			// cause another enumeration of all battery devices.
+			power, profile := false, false
+			classify := func(s *dbus.Signal) {
+				if s != nil && len(s.Body) > 0 && (s.Body[0] == profileNames[0] || s.Body[0] == profileNames[1]) {
+					profile = true
+				} else {
+					power = true
+				}
+			}
+			classify(signal)
+			if !drain(signals, classify) {
 				return errBusClosed
 			}
-			changed(read(ctx, conn))
+			if power {
+				changed(read(ctx, conn))
+			}
+			if profile && profiles != nil {
+				profiles()
+			}
 		}
 	}
 }
@@ -118,12 +143,15 @@ func (e busError) Error() string { return string(e) }
 
 const errBusClosed = busError("system bus closed")
 
-func drain(signals chan *dbus.Signal) bool {
+func drain(signals chan *dbus.Signal, consume func(*dbus.Signal)) bool {
 	for {
 		select {
-		case _, ok := <-signals:
+		case signal, ok := <-signals:
 			if !ok {
 				return false
+			}
+			if consume != nil {
+				consume(signal)
 			}
 		default:
 			return true
@@ -185,6 +213,7 @@ func reading(d device) Reading {
 	}
 	return Reading{
 		Measured:   true,
+		Laptop:     d.Type == typeBattery,
 		OnBattery:  d.State == stateDischarging || d.State == stateEmpty || d.State == statePendingDischarge,
 		Percentage: int(d.Percentage + 0.5),
 		Action:     d.WarningLevel >= warningAction,

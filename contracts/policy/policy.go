@@ -130,6 +130,7 @@ type Policy struct {
 	PointerSpeed        *Setting[float64]        `json:"pointerSpeed,omitempty"`
 	NaturalScroll       *Setting[bool]           `json:"naturalScroll,omitempty"`
 	PointerAcceleration *Setting[bool]           `json:"pointerAcceleration,omitempty"`
+	OptimizeOnBattery   *Setting[bool]          `json:"optimizeOnBattery,omitempty"`
 	PowerProfile        *Setting[string]         `json:"powerProfile,omitempty"`
 	VoiceEnhancement    *Setting[bool]           `json:"voiceEnhancement,omitempty"`
 	// ScreenOff is the minutes of inactivity before the screens turn off,

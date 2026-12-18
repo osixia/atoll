@@ -9,8 +9,8 @@ import (
 )
 
 // The settings of the computer the policy gives (contracts/policy
-// computer.go): the keyboard, the mouse, the night mode, the profile of
-// energy, the voice enhancement. No decision of security: the interface
+// computer.go): the keyboard, the mouse, the night mode,
+// the voice enhancement. No decision of security: the interface
 // applies them. Imposed, the policy's, applied and not changed; proposed,
 // applied until the person chooses hers, which these settings, kept by the
 // system rather than the preferences, mark chosen (Preferences.MarkChosen).
@@ -20,13 +20,14 @@ import (
 type PolicyImposed struct {
 	// Input, by key, the options of the keyboard and the mouse it imposes
 	// (input_policy.go).
-	Input            map[string]bool `json:"input"`
-	PowerProfile     bool            `json:"powerProfile"`
-	VoiceEnhancement bool            `json:"voiceEnhancement"`
-	ReducedUSBAudio  bool            `json:"reducedUsbAudio"`
-	AskDevices       bool            `json:"askDevices"`
-	ScreenOff        bool            `json:"screenOff"`
-	DefaultIslet bool `json:"defaultIslet"`
+	Input             map[string]bool `json:"input"`
+	OptimizeOnBattery bool            `json:"optimizeOnBattery"`
+	PowerProfile      bool            `json:"powerProfile"`
+	VoiceEnhancement  bool            `json:"voiceEnhancement"`
+	ReducedUSBAudio   bool            `json:"reducedUsbAudio"`
+	AskDevices        bool            `json:"askDevices"`
+	ScreenOff         bool            `json:"screenOff"`
+	DefaultIslet      bool            `json:"defaultIslet"`
 	// WiFiOff, CableOff and BluetoothOff: the policy forbids them (radios.go);
 	// Airplane, it forbids both radios, the airplane mode imposed.
 	WiFiOff      bool `json:"wifiOff"`
@@ -56,8 +57,9 @@ func (a *App) policyImposed() PolicyImposed {
 	r := p.RadiosNow()
 	k, v := p.NetworkKindsNow(), p.VPNRightsNow()
 	return PolicyImposed{Input: inputImposed(p),
-		PowerProfile:     policy.Imposed(p.PowerProfile, p.Imposed),
-		VoiceEnhancement: policy.Imposed(p.VoiceEnhancement, p.Imposed), ReducedUSBAudio: policy.Imposed(p.ReducedUSBAudio, p.Imposed), AskDevices: policy.Imposed(p.AskDevices, p.Imposed), ScreenOff: policy.Imposed(p.ScreenOff, p.Imposed), DefaultIslet: policy.Imposed(p.DefaultIslet, p.Imposed),
+		OptimizeOnBattery: policy.Imposed(p.OptimizeOnBattery, p.Imposed),
+		PowerProfile:      policy.Imposed(p.PowerProfile, p.Imposed),
+		VoiceEnhancement:  policy.Imposed(p.VoiceEnhancement, p.Imposed), ReducedUSBAudio: policy.Imposed(p.ReducedUSBAudio, p.Imposed), AskDevices: policy.Imposed(p.AskDevices, p.Imposed), ScreenOff: policy.Imposed(p.ScreenOff, p.Imposed), DefaultIslet: policy.Imposed(p.DefaultIslet, p.Imposed),
 		WiFiOff: !r.WiFi, CableOff: !r.Cable, BluetoothOff: !r.Bluetooth, Airplane: r.AirplaneImposed(),
 		OpenWiFiOff: !k.OpenWiFi, OnlyOrgWiFi: k.OnlyOrgWiFi, WeakWiFiOff: !k.WeakWiFi, RelayedCardsOff: !k.RelayedCards, PortalPagesOff: !p.PortalPagesAllowed(),
 		VPNManageOff: !v.Manage, VPNAssignOff: !v.Assign, VPNConnectOff: !v.Connect,
@@ -100,12 +102,6 @@ func (a *App) applyPolicy() {
 			}
 		}
 	}
-	if e, ok := due(a, p.PowerProfile, preferences.ChosenPowerProfile); ok && a.Power != nil && a.Power.Current().ActiveProfile != e {
-		// A profile this computer does not have is left: the person's.
-		if err := api.setPowerProfile(e); err != nil {
-			log.Printf("policy: profile of energy %s: %v", e, err)
-		}
-	}
 	if v, ok := due(a, p.VoiceEnhancement, preferences.ChosenVoiceEnhancement); ok && a.Sound != nil && a.Sound.Capture != nil && a.Sound.Capture.Voice() != v {
 		if err := api.setVoiceEnhancement(v); err != nil {
 			log.Printf("policy: voice enhancement: %v", err)
@@ -137,14 +133,6 @@ func (p *API) choose(imposed bool, key string) error {
 
 // SetNightLight applies the night mode, the person's alone.
 func (p *API) SetNightLight(n display.NightLight) error { return p.setNightLight(n) }
-
-// SetPowerProfile applies a profile of energy.
-func (p *API) SetPowerProfile(id string) error {
-	if err := p.choose(p.app.policyImposed().PowerProfile, preferences.ChosenPowerProfile); err != nil {
-		return err
-	}
-	return p.setPowerProfile(id)
-}
 
 // SetVoiceEnhancement turns the enhancement of the voice of the microphone
 // on or off.

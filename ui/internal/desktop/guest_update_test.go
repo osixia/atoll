@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	updatev1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1"
 	"github.com/osixia/atoll/ui/internal/agentclient"
@@ -132,4 +133,77 @@ func TestGuestServicesFollowConnectionAndVersion(t *testing.T) {
 	if got := a.guestServices(); len(got) != 0 {
 		t.Fatal("service of an islet disconnected", got)
 	}
+}
+
+type refusedUpdate struct{ calls chan agentv1.Action }
+
+func (p refusedUpdate) Call(_ context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	p.calls <- r.Action
+	switch r.Action {
+	case agentv1.Action_ACTION_PREPARE_GUEST_UPDATE:
+		return &agentv1.Response{GuestUpdateTicket: make([]byte, 32)}, nil
+	case agentv1.Action_ACTION_RUN_GUEST_UPDATE:
+		return nil, &agentipc.Error{Message: "Mise à jour refusée."}
+	}
+	return &agentv1.Response{}, nil
+}
+
+func TestGuestUpdateRefusalAcrossReconnect(t *testing.T) {
+	probe := refusedUpdate{make(chan agentv1.Action, 12)}
+	a := &App{instances: map[string]bool{}, Agent: &agentclient.Client{IPC: probe}, Gateway: &gatewayclient.Client{}}
+	const id = "internet"
+	event := &gatewayv1.UpdateCapability{InstanceId: id, Capability: &updatev1.Capability{
+		System: "linux", Architecture: "amd64", Sequence: 1, Sha256: bytes.Repeat([]byte{1}, 32), UpdaterProtocol: 1,
+	}}
+	wait := func() {
+		t.Helper()
+		for _, action := range []agentv1.Action{agentv1.Action_ACTION_PREPARE_GUEST_UPDATE, agentv1.Action_ACTION_RUN_GUEST_UPDATE, agentv1.Action_ACTION_DROP_GUEST_UPDATE} {
+			select {
+			case got := <-probe.calls:
+				if got != action {
+					t.Fatal(got)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("missing call", action)
+			}
+		}
+		deadline := time.Now().Add(time.Second)
+		for {
+			a.guestUpdate.mu.Lock()
+			busy := a.guestUpdate.running
+			a.guestUpdate.mu.Unlock()
+			if !busy {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("file channel not released")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if s := a.guestUpdateSnapshot()[id]; !s.Retry || s.Busy || s.Message != "Mise à jour refusée." {
+			t.Fatal(s)
+		}
+	}
+	a.instance(id, true)
+	a.guestUpdateCapability(event)
+	wait()
+	a.instance(id, false)
+	a.instance(id, true)
+	a.guestUpdate.mu.Lock()
+	delete(a.guestUpdate.last, id)
+	a.guestUpdate.mu.Unlock()
+	a.guestUpdateCapability(event)
+	a.guestUpdate.mu.Lock()
+	running := a.guestUpdate.running
+	a.guestUpdate.mu.Unlock()
+	if running || len(probe.calls) != 0 {
+		t.Fatal("reconnection retried refused update")
+	}
+	if err := NewAPI(a).RetryGuestUpdate(id); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	event.Capability.Sha256[0]++
+	a.guestUpdateCapability(event)
+	wait()
 }

@@ -1,8 +1,9 @@
-import { settingRules } from '@/components/admin-rules';
+import { FixLock, settingChange, settingRules } from '@/components/admin-rules';
 import { Activity, Battery as BatteryIcon, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Gauge, Leaf, Zap, type LucideIcon } from 'lucide-react';
 import { api, type Battery, type PowerProfileID, type PowerSource, type State } from '@/bridge';
-import { organizationName } from '@/lib/organization';
+import { organizationName, setBy } from '@/lib/organization';
 import { cn, segment } from '@/lib/utils';
+import { Switch } from '@/components/ui/switch';
 import { Progress } from '@/components/ui/progress';
 import { Hint } from '@/components/hint';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -128,17 +129,46 @@ export function ProfileMark({id}: {id: string}) {
   </span>;
 }
 
+export function batteryOptimizationActive(state: State) {
+  return !!state.batteryGuard?.onLaptopBattery && !!state.batteryGuard.optimizeOnBattery;
+}
+
+export function canChooseProfile(state: State) {
+  return !!state.batteryGuard?.usualProfile && state.power.canSet && !state.policyImposed?.powerProfile
+    && !(batteryOptimizationActive(state) && state.policyImposed?.optimizeOnBattery);
+}
+
+export function BatteryOptimization({state, busy, run, compact = false}: {state: State; busy: boolean; run: Run; compact?: boolean}) {
+  const guard = state.batteryGuard;
+  if (state.power.source !== 'battery' || !guard?.usualProfile) return null;
+  const imposed = !!state.policyImposed?.optimizeOnBattery;
+  const available = state.power.profiles.some(p => p.id === 'power-saver' && p.available);
+  const checked = settingRules(state) ? guard.policyOptimization ?? !!guard.optimizeOnBattery : !!guard.optimizeOnBattery;
+  const description = !available ? 'Le mode Économie est indisponible.'
+    : checked !== guard.optimizeOnBattery ? 'Réglage par défaut. Votre choix personnel reste actif.'
+    : batteryOptimizationActive(state) && state.power.activeProfile !== 'power-saver' && !guard.profileFailed && !imposed
+      ? 'Votre choix est temporaire, jusqu’au prochain branchement.'
+      : 'Passe en mode Économie quand vous débranchez cet ordinateur.';
+  const id = compact ? 'mini-optimize-on-battery' : 'optimize-on-battery';
+  return <SettingsRow title="Optimiser sur batterie" htmlFor={id} whole
+    description={imposed ? `${description} Réglé ${setBy(state, 'optimizeOnBattery')}.` : description}>
+    {!compact && <FixLock state={state} setting="optimizeOnBattery" what="l’optimisation sur batterie" imposed={imposed} busy={busy} run={run}/>}
+    <Switch id={id} checked={checked} disabled={busy || imposed || !available || !state.power.canSet}
+      onCheckedChange={on => void run(() => settingChange(state, 'optimizeOnBattery', value => api().SetOptimizeOnBattery(value))(on))}/>
+  </SettingsRow>;
+}
+
 // The profiles in one segmented bar, each with its icon, the same on the page
 // and in the compact window: one click; the one in use framed in violet, its
 // icon in its colour.
 export function ProfileChoice({state, busy, run}: {state: State; busy: boolean; run: Run}) {
-  const {activeProfile, canSet} = state.power;
+  const {activeProfile} = state.power;
   const activeTitle = profileTitle(activeProfile);
   // From the most saving to the fastest, left to right.
   const available = state.power.profiles.filter(p => p.available).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   // In the administrator mode, the profile is the default of the policy too (FixLock).
-  const set = (id: string) => void run(() => (settingRules(state) ? api().SetPolicyPowerProfile : api().SetPowerProfile)(id as PowerProfileID));
-  return <ToggleGroup type="single" variant="outline" value={activeProfile} disabled={!canSet || !!state.policyImposed?.powerProfile}
+  const set = (id: string) => void run(() => (settingRules(state) && !batteryOptimizationActive(state) ? api().SetPolicyPowerProfile : api().SetPowerProfile)(id as PowerProfileID));
+  return <ToggleGroup type="single" variant="outline" value={activeProfile} disabled={busy || !canChooseProfile(state)}
     onValueChange={id => !busy && id && id !== activeProfile && set(id)} className="grid w-full auto-cols-fr grid-flow-col" aria-label="Profil d’énergie" data-reader-position="off">
     {available.map(p => {
       const Icon = profiles[p.id].icon;

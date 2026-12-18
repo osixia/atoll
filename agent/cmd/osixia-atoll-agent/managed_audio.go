@@ -38,6 +38,7 @@ func stopUnits(units ...string) error {
 }
 
 func (d *managedIslet) stopAudio() {
+	d.speaker.stop()
 	if stopUnits(audioUnit(d.uuid)) == nil {
 		d.companions = false
 	}
@@ -46,6 +47,7 @@ func (d *managedIslet) stopAudio() {
 // stopCompanions stops the audio server and the TPM emulator of an islet
 // that is off, including those left by an agent that restarted meanwhile.
 func (d *managedIslet) stopCompanions() error {
+	d.speaker.stop()
 	if err := stopUnits(audioUnit(d.uuid), tpmUnit(d.uuid)); err != nil {
 		return err
 	}
@@ -54,6 +56,7 @@ func (d *managedIslet) stopCompanions() error {
 }
 
 func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) error {
+	d.speaker.stop()
 	dir := agentipc.ManagedAudioRuntime(id)
 	parent := filepath.Dir(dir)
 	expected, err := managedIsletGroup(int(d.display.hypervisorUID))
@@ -85,7 +88,11 @@ func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) er
 		if err := os.Chmod(path, 0660); err != nil {
 			return err
 		}
-		if err := os.Chown(path, int(d.display.sessionUID), int(gid)); err != nil {
+		owner := 0
+		if name == "microphone.pcm" {
+			owner = int(d.display.sessionUID)
+		}
+		if err := os.Chown(path, owner, int(gid)); err != nil {
 			return err
 		}
 	}
@@ -127,6 +134,7 @@ func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) er
 		if err == nil {
 			stat, ok := info.Sys().(*syscall.Stat_t)
 			if ok && stat.Uid == d.display.hypervisorUID && stat.Gid == gid && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0600 {
+				d.speaker.start()
 				return nil
 			}
 			d.stopAudio()

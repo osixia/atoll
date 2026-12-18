@@ -225,8 +225,10 @@ func (u *guestUpdates) run(ctx context.Context, r *agentv1.GuestUpdate) error {
 		return nil
 	case updatev1.Reply_STATUS_BUSY:
 		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi de fichiers est en attente. La mise à jour reprendra ensuite.")
+	case updatev1.Reply_STATUS_REFUSED:
+		return errors.New("Cet îlot a refusé la mise à jour de son service. La version précédente est conservée.")
 	default:
-		return errors.New("La mise à jour a été refusée ou interrompue ; le service précédent est conservé.")
+		return errors.New("La mise à jour du service a été interrompue. La version précédente est conservée.")
 	}
 }
 func withGuestUpdates(call func(context.Context, *agentv1.Request) *agentv1.Response, u *guestUpdates) func(context.Context, *agentv1.Request) *agentv1.Response {

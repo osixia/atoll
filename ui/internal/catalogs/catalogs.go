@@ -12,7 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
+
 	"io"
 	"log"
 	"net/url"
@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,6 +68,8 @@ func PreinstalledKeys() []isletfile.Key {
 
 // The messages say what the person can do about it; the details go to the log.
 var (
+	ErrPublication = errors.New("Impossible de vérifier le serveur des îlots Osixia. Vérifiez les mises à jour de cet ordinateur.")
+	ErrIdentity    = errors.New("L’identité du serveur ou de l’éditeur ne correspond plus. Vérifiez ce changement avant de retirer puis de rajouter le catalogue.")
 	ErrUnreachable = errors.New("Les îlots proposés n’ont pas pu être lus. Vérifiez la connexion à Internet, puis réessayez.")
 	ErrRefused     = errors.New("La liste des îlots proposés ne peut pas être lue : elle n’a pas la signature attendue.")
 	ErrDownload    = errors.New("Cet îlot n’a pas pu être téléchargé. Vérifiez la connexion à Internet, puis réessayez : le téléchargement reprendra où il s’est arrêté.")
@@ -80,8 +83,13 @@ var (
 // Source is where a catalog is: at the HTTPS address URL, or in the folder
 // Dir of this computer, its files beside it; Keys sign it.
 type Source struct {
-	URL string
-	Dir string
+	// For the preinstalled publication on our ISO, request the current
+	// authorities only when starting a network read.
+	Publication func(context.Context) ([]byte, error)
+	authorities []byte
+	ServerPin   string
+	URL         string
+	Dir         string
 	// Key is a folder of a USB key, read through osixia-atoll-agent (ReadKey).
 	Key  *KeyDir
 	Keys []isletfile.Key
@@ -121,6 +129,12 @@ func CheckToken(token string) error {
 func (s Source) id() string {
 	h := sha256.New()
 	h.Write([]byte(s.URL + "\x00" + s.Dir))
+	if s.Publication != nil {
+		h.Write([]byte("\x00publication"))
+	}
+	if s.ServerPin != "" {
+		h.Write([]byte("\x00pin:" + s.ServerPin))
+	}
 	if s.Key != nil {
 		h.Write([]byte("\x00key\x00" + s.Key.BusID + "\x00" + s.Key.Dir))
 	}
@@ -201,9 +215,23 @@ func (c *Catalogs) ReadSigned(ctx context.Context, src Source) (Signed, error) {
 // ReadForUpdate checks the source even if the interface recently showed
 // its catalog. A saved copy still lets it show the last known versions.
 func (c *Catalogs) ReadForUpdate(ctx context.Context, src Source) (Signed, error) {
+	if src.ServerPin != "" {
+		c.mu.Lock()
+		delete(c.read, src.id())
+		c.mu.Unlock()
+	}
 	raw, sig, err := c.get(ctx, src)
 	if err != nil {
 		log.Printf("catalogs: %s: %v", src.where(), err)
+		if errors.Is(err, ErrPublication) {
+			return Signed{}, ErrPublication
+		}
+		if errors.Is(err, fetch.ErrReason(fetch.ReasonIdentity)) {
+			if src.Publication != nil {
+				return Signed{}, ErrPublication
+			}
+			return Signed{}, ErrIdentity
+		}
 		if kept, ok := c.kept(src); ok {
 			kept.Fallback = true
 			return kept, nil
@@ -213,6 +241,9 @@ func (c *Catalogs) ReadForUpdate(ctx context.Context, src Source) (Signed, error
 	parsed, err := catalog.Parse(raw, sig, src.Keys)
 	if err != nil {
 		log.Printf("catalogs: %s: %v", src.where(), err)
+		if src.ServerPin != "" {
+			return Signed{}, ErrIdentity
+		}
 		return Signed{}, ErrRefused
 	}
 	got := Signed{Catalog: parsed, Raw: raw, Signature: sig}
@@ -263,29 +294,79 @@ func (c *Catalogs) get(ctx context.Context, src Source) ([]byte, []byte, error) 
 		sig, err := readBounded(root, catalog.SignatureFile, 128)
 		return raw, sig, err
 	}
+	if err := src.preparePublication(ctx); err != nil {
+		return nil, nil, err
+	}
 	sigURL, err := resolve(src.URL, catalog.SignatureFile)
 	if err != nil {
 		return nil, nil, err
 	}
-	dir := filepath.Join(c.personalState(), "catalogs")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	raw, err := c.index(ctx, src, fetch.Index{URL: src.URL, Max: catalog.MaxSize}, nil)
+	if err != nil {
 		return nil, nil, err
 	}
-	var files [2][]byte
-	for i, ix := range []fetch.Index{{URL: src.URL, Max: catalog.MaxSize}, {URL: sigURL, Max: 128}} {
-		path := filepath.Join(dir, fmt.Sprintf(".%s.%d", src.id(), i))
-		if err := c.fetcher()(ctx, path, fetch.Request{Index: &ix, Auth: src.auth()}, nil); err != nil {
-			os.Remove(path)
-			return nil, nil, err
-		}
-		b, err := readFile(path, ix.Max)
-		os.Remove(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		files[i] = b
+	sig, err := c.index(ctx, src, fetch.Index{URL: sigURL, Max: 128}, nil)
+	return raw, sig, err
+}
+
+func (src *Source) preparePublication(ctx context.Context) error {
+	if src.Publication == nil {
+		return nil
 	}
-	return files[0], files[1], nil
+	if !fetch.PublicationURL(src.URL) || src.Token != "" {
+		return ErrIdentity
+	}
+	authorities, err := src.Publication(ctx)
+	if err != nil || len(authorities) == 0 {
+		return ErrPublication
+	}
+	src.authorities = authorities
+	return nil
+}
+
+func (src Source) peer() *fetch.Peer {
+	if src.ServerPin == "" {
+		return nil
+	}
+	u, _ := url.Parse(src.URL)
+	if u == nil {
+		return &fetch.Peer{}
+	}
+	return &fetch.Peer{Host: u.Host, Pin: src.ServerPin}
+}
+
+// A non-nil discovered is only for the first, anonymous catalog request.
+func (c *Catalogs) index(ctx context.Context, src Source, ix fetch.Index, discovered *string) ([]byte, error) {
+	dir := filepath.Join(c.personalState(), "catalogs")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp(dir, ".index-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(f.Name())
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	r := fetch.Request{Authorities: src.authorities, Index: &ix, Auth: src.auth(), Peer: src.peer()}
+	var report func(fetch.Report)
+	if discovered != nil {
+		u, err := url.Parse(ix.URL)
+		if err != nil || src.Token != "" || r.Peer != nil {
+			return nil, ErrAddress
+		}
+		r.Peer = &fetch.Peer{Host: u.Host}
+		report = func(rep fetch.Report) {
+			if fetch.ValidPin(rep.Pin) {
+				*discovered = rep.Pin
+			}
+		}
+	}
+	if err := c.fetcher()(ctx, f.Name(), r, report); err != nil {
+		return nil, err
+	}
+	return readFile(f.Name(), ix.Max)
 }
 
 func readBounded(root *os.Root, name string, max int64) ([]byte, error) {
@@ -457,6 +538,22 @@ func (c *Catalogs) OpenPaced(ctx context.Context, src Source, it catalog.Item, r
 	if src.Dir != "" {
 		return c.openInFolder(src, it)
 	}
+	// A cached listing can be displayed offline. Before a personal download,
+	// including through a mirror, require a live signed offer for this item.
+	if src.ServerPin != "" {
+		s, err := c.ReadForUpdate(ctx, src)
+		if err != nil {
+			return nil, nil, err
+		}
+		if s.Fallback {
+			return nil, nil, ErrUnreachable
+		}
+		if !slices.ContainsFunc(s.Catalog.Items, func(current catalog.Item) bool {
+			return current.ID == it.ID && current.Architecture == it.Architecture && current.Version == it.Version && current.SHA256 == it.SHA256 && reflect.DeepEqual(current.Parts, it.Parts)
+		}) {
+			return nil, nil, ErrRefused
+		}
+	}
 	state := c.State
 	if src.Token != "" || it.Personal() {
 		state = c.personalState()
@@ -476,11 +573,14 @@ func (c *Catalogs) OpenPaced(ctx context.Context, src Source, it catalog.Item, r
 	if err := c.checkSpace(dir, 2*it.Size-have); err != nil {
 		return nil, nil, err
 	}
-	r := fetch.Request{Auth: src.auth(), Rate: rate}
+	if err := src.preparePublication(ctx); err != nil {
+		return nil, nil, err
+	}
+	r := fetch.Request{Authorities: src.authorities, Auth: src.auth(), Rate: rate, Peer: src.peer()}
 	for _, p := range it.Parts {
 		part := fetch.Part{Size: p.Size, SHA256: p.SHA256}
 		for _, u := range p.URLs {
-			if full, err := resolve(src.URL, u); err == nil && fetch.ValidURL(full) == nil {
+			if full, err := resolve(src.URL, u); err == nil && fetch.ValidURL(full) == nil && (src.Publication == nil || fetch.PublicationURL(full)) {
 				part.URLs = append(part.URLs, full)
 			}
 		}
@@ -498,6 +598,9 @@ func (c *Catalogs) OpenPaced(ctx context.Context, src Source, it catalog.Item, r
 			return nil, nil, ctx.Err()
 		}
 		log.Printf("catalogs: download %s: %v", it.ID, err)
+		if errors.Is(err, fetch.ErrReason(fetch.ReasonIdentity)) {
+			return nil, nil, ErrIdentity
+		}
 		if errors.Is(err, fetch.ErrReason(fetch.ReasonRefused)) {
 			// What came is wrong: not kept for a resumption.
 			os.Remove(path)
@@ -702,8 +805,11 @@ func CatalogURL(typed string) (string, error) {
 		typed = "https://" + typed
 	}
 	u, err := url.Parse(typed)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.RawQuery != "" || u.ForceQuery {
 		return "", ErrAddress
+	}
+	if strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), fetch.PublicationHost) && (u.Port() == "" || u.Port() == "443") {
+		u.Host = fetch.PublicationHost
 	}
 	if !strings.HasSuffix(strings.ToLower(u.Path), ".json") {
 		u.Path = strings.TrimRight(u.Path, "/") + CatalogPath

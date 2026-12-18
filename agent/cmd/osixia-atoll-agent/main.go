@@ -756,6 +756,15 @@ func main() {
 			stateChanges.bump()
 		}
 	}
+	deviceAccess, err := openDeviceAccess(personaldir.Closed{})
+	if err != nil {
+		log.Fatal("device access configuration: ", err)
+	}
+	deviceAccess.given = applied
+	deviceAccess.islets = isletPolicies
+	deviceAccess.owns = func(id string) bool { return trusted.Owned(id, person()) }
+	deviceAccess.admitted = func() bool { return !locked() && station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED }
+	managed.speakers = deviceAccess
 	// The displays of the islets and of the portal, for the account: on our
 	// ISO, once it is bound.
 	var stopDisplays []func()
@@ -796,10 +805,6 @@ func main() {
 	if err := os.Chmod(*socket, 0660); err != nil {
 		log.Fatal(err)
 	}
-	deviceAccess, err := openDeviceAccess(personaldir.Closed{})
-	if err != nil {
-		log.Fatal("device access configuration: ", err)
-	}
 	// The rules of the person for the devices, which decide their
 	// attachment to the islets (ARCHITECTURE.md 10.4).
 	deviceRuleStore, err := openDeviceRules(personaldir.Closed{}, func(id string) bool { _, ok := trusted.Index(id); return ok })
@@ -820,9 +825,6 @@ func main() {
 	clipboardSending.dialURL = fileSending.reserveURL
 	// The rules of the sends, bounded by the policy that applies.
 	fileSending.applied, clipboardSending.applied = applied, applied
-	// The USB, the camera, the microphone and the speakers of the computer,
-	// within the policy.
-	deviceAccess.given = applied
 	// And the lending of a device to the computer (lend.go).
 	lendPolicy.Store(&applied)
 	// And the share of each islet the policy names.
@@ -863,6 +865,8 @@ func main() {
 	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
+	battery.energy = newEnergy(applied, stateChanges.bump)
+	go battery.energy.run(ctx)
 	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, func() bool { return policies.Computer().SystemKeyAllowed() })
 	call = withHostNetwork(call, vms.Network, hostNetwork)
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
@@ -1364,17 +1368,12 @@ func main() {
 		computer: func() bool { return computerKeyFiles() != nil },
 	}
 	vaultChanged := func() {
+		owner := person()
 		if locked() {
-			managedUSB.recheck(ctx, managed.snapshot(), "")
-		} else {
-			managedUSB.recheck(ctx, managed.snapshot(), person())
+			owner = ""
 		}
-
-		if locked() {
-			managed.revokeDisplays("")
-		} else {
-			managed.revokeDisplays(person())
-		}
+		managed.revokeSessionStreams(owner)
+		managedUSB.recheck(ctx, managed.snapshot(), owner)
 		// The guest agents of the islets of the person open alone reach
 		// the gateway, locked or not: paused, they get the time again
 		// at their resumption.
@@ -1400,6 +1399,8 @@ func main() {
 		}
 	}
 	policyChanged := func() {
+		deviceAccess.recheck(nil)
+		battery.energy.policyChanged()
 		if iso {
 			if err := islet.updates.state.LimitBoot(time.Now(), policies.Computer()); err != nil {
 				log.Print("cannot record activation deadline: ", err)
@@ -1524,7 +1525,7 @@ func main() {
 		givenCatalogTokens.Reload,
 		islands.reload, fileSending.reload, clipboardSending.reload, deviceRuleStore.reload,
 		func(f personaldir.Files) { deviceAccess.reload(f, usbOfTheMoment{vms.USB}) },
-		station.reload,
+		station.reload, battery.energy.reload,
 		// Their private networks, and the network settings of their islets,
 		// over those of the computer (vpn/split.go).
 		func(f personaldir.Files) {
@@ -1571,6 +1572,7 @@ func main() {
 		},
 	}
 	vaultChangedLater.Store(&vaultChanged)
+	call = withEnergy(call, battery.energy)
 	call = withVault(call, personVault, vaultChanged)
 	call = withManagedIslets(call, managed, trusted, person, func() bool { return !locked() }, station, managedUSB,
 		func() policy.Policy { return policies.Effective(person()) }, islet.authorizeReset)
@@ -1628,8 +1630,8 @@ func main() {
 		}
 	})
 	lockDone := func() {
-		if station.State().Phase != agentv1.StationLock_PHASE_UNSPECIFIED {
-			managed.revokeDisplays("")
+		if station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED {
+			managed.revokeSessionStreams("")
 			portal.close()
 			// Nothing searched for while locked (ARCHITECTURE.md 11.1.3).
 			if bt := vms.Bluetooth(); bt != nil {
