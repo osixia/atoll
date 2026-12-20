@@ -22,7 +22,13 @@ func TestCheckChoices(t *testing.T) {
 	if err := checkChoices(good(), disks); err != nil {
 		t.Fatal(err)
 	}
+	english := good()
+	english.Language, english.Keyboard = "en", "pl"
+	if err := checkChoices(english, disks); err != nil {
+		t.Fatal(err)
+	}
 	for name, change := range map[string]func(*installv1.Choices){
+		"removed":     func(c *installv1.Choices) { c.Language = "de" },
 		"language":    func(c *installv1.Choices) { c.Language = "xx" },
 		"zone":        func(c *installv1.Choices) { c.TimeZone = "Europe/Lyon" },
 		"zone path":   func(c *installv1.Choices) { c.TimeZone = "../etc/passwd" },

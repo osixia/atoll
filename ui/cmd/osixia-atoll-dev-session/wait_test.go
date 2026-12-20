@@ -117,3 +117,55 @@ func TestReadyAcceptsSystemVMsHeldByTheComputer(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitUnlockFollowsVault(t *testing.T) {
+	calls := 0
+	err := waitUnlock(context.Background(), func(_ context.Context, req *agentv1.Request) (*agentv1.Response, error) {
+		calls++
+		switch calls {
+		case 1:
+			if req.Action != agentv1.Action_ACTION_SNAPSHOT {
+				t.Fatal(req)
+			}
+		case 2:
+			if req.Action != agentv1.Action_ACTION_WATCH || req.Instance != 7 || req.Revision != 3 {
+				t.Fatal(req)
+			}
+		default:
+			t.Fatal("continued after unlock")
+		}
+		return &agentv1.Response{Instance: 7, Revision: 3, Vault: &agentv1.VaultState{Exists: true, Open: calls == 2}}, nil
+	})
+	if err != nil || calls != 2 {
+		t.Fatal(err, calls)
+	}
+}
+
+func TestWaitUnlockAfterAgentRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	calls := 0
+	err := waitUnlock(ctx, func(_ context.Context, req *agentv1.Request) (*agentv1.Response, error) {
+		calls++
+		switch calls {
+		case 1:
+			return nil, errors.New("agent restarting")
+		case 2:
+			if req.Action != agentv1.Action_ACTION_SNAPSHOT {
+				t.Fatal(req)
+			}
+			return &agentv1.Response{Vault: &agentv1.VaultState{Exists: true}}, nil
+		case 3:
+			if req.Action != agentv1.Action_ACTION_WATCH {
+				t.Fatal(req)
+			}
+			return &agentv1.Response{Vault: &agentv1.VaultState{Exists: true, Open: true}}, nil
+		default:
+			t.Fatal("continued after unlock")
+			return nil, nil
+		}
+	})
+	if err != nil || calls != 3 {
+		t.Fatal(err, calls)
+	}
+}

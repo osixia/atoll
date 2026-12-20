@@ -15,6 +15,30 @@ Scénarios :
 5. Révocation d’un accès micro ou réseau ;
 6. Démarrage : ordinateur, ouverture du coffre, VM système.
 
+## Vérification de la clé avant effacement (20 décembre 2026)
+
+Dans une VM UEFI sous KVM (4 processeurs virtuels, 7 Gio), premier passage de `ostree fsck` sur le dépôt intact de l’ISO de développement montée en lecture seule par USB virtuel. Le contrôle des 21 064 objets d’un seul commit prend 76,04 s, chronométrées dans la VM. Cette mesure exclut le démarrage et le contrôle des UKI. Le cache du portable n’a pas été vidé. Le temps sur une clé physique reste à mesurer.
+
+## Formats régionaux du système installé (20 décembre 2026)
+
+Sur les deux installations UEFI en VM, `du -sh` mesure 3,0 Mio pour `/usr/lib/locale/fr_FR.utf8` et 2,9 Mio pour `/usr/lib/locale/en_GB.utf8`. Les sources de compilation de ces formats sont absentes du système installé.
+
+## Fermeture de la racine chiffrée (20 décembre 2026)
+
+Dans la VM KVM de 7 Gio installée depuis l’ISO de développement, la restauration de l’initramfs de 38 505 956 octets occupe 129 Mio dans `/run/initramfs` (mesure par `du -sh` après extraction). Cette allocation a lieu à l’arrêt. Un contrôle dans le dernier crochet de dracut a confirmé la disparition de `dm-0` avant la mise hors tension.
+
+## Image du portail dans l’ISO de développement (20 décembre 2026)
+
+Deux installations UEFI en VM KVM (4 processeurs virtuels, 7 Gio, disque vierge de 40 Gio, démarrage sécurisé et TPM virtuel). Même contenu du disque virtuel du portail vérifié avec `qemu-img compare`. Une conversion avec `qemu-img convert -c` a pris 55 s sur le poste de développement.
+
+| Taille en octets | QCOW2 initial | QCOW2 compressé |
+| --- | ---: | ---: |
+| Image du portail | 2 459 762 688 | 1 049 624 576 |
+| Paquet Debian du portail | 938 421 798 | 1 034 230 602 |
+| ISO complète | 4 468 123 648 | 4 292 618 240 |
+
+Les ISO ont des versions différentes. Sur la première, la lecture à froid par composefs a échoué deux fois au premier accès au portail, une fois par démarrage. Sur la seconde, les six contrôles SHA-256 sont passés dès le premier accès, celui du portail aussi après vidage des caches de la VM. Cet essai ne mesure pas le coût de décompression pendant la navigation.
+
 ## Second déploiement OSTree sur Atoll démarré (16 décembre 2026)
 
 VM KVM du poste de développement, deux processeurs virtuels, 2 200 Mio de mémoire, disque de test en instantané, ext4 et composefs signé. Un passage avec de petits arbres et UKI de test signés. Signal de disponibilité de l’agent permanent simulé. Mesures systemd de la tâche de préparation, de la vérification des fichiers reçus à la conservation de l’UKI, hors transfert et tâche distincte de retrait de l’entrée EFI.

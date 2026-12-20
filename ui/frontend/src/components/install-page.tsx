@@ -53,33 +53,9 @@ export interface InstallView {
   start?: number;
 }
 
-// The languages, each by its own name, its name in French to search it,
-// and the time zone proposed with it; the most common first.
-const languages: {id: string; name: string; french: string; zone: string; common?: boolean}[] = [
-  {id: 'fr', name: 'Français', french: 'français', zone: 'Europe/Paris', common: true},
-  {id: 'en', name: 'English', french: 'anglais', zone: 'Europe/London', common: true},
-  {id: 'de', name: 'Deutsch', french: 'allemand', zone: 'Europe/Berlin', common: true},
-  {id: 'es', name: 'Español', french: 'espagnol', zone: 'Europe/Madrid', common: true},
-  {id: 'it', name: 'Italiano', french: 'italien', zone: 'Europe/Rome', common: true},
-  {id: 'nl', name: 'Nederlands', french: 'néerlandais', zone: 'Europe/Amsterdam', common: true},
-  {id: 'pt', name: 'Português', french: 'portugais', zone: 'Europe/Lisbon', common: true},
-  {id: 'ar', name: 'العربية', french: 'arabe', zone: 'Africa/Casablanca'},
-  {id: 'ca', name: 'Català', french: 'catalan', zone: 'Europe/Madrid'},
-  {id: 'cs', name: 'Čeština', french: 'tchèque', zone: 'Europe/Prague'},
-  {id: 'da', name: 'Dansk', french: 'danois', zone: 'Europe/Copenhagen'},
-  {id: 'el', name: 'Ελληνικά', french: 'grec', zone: 'Europe/Athens'},
-  {id: 'eu', name: 'Euskara', french: 'basque', zone: 'Europe/Madrid'},
-  {id: 'fi', name: 'Suomi', french: 'finnois', zone: 'Europe/Helsinki'},
-  {id: 'hu', name: 'Magyar', french: 'hongrois', zone: 'Europe/Budapest'},
-  {id: 'ja', name: '日本語', french: 'japonais', zone: 'Asia/Tokyo'},
-  {id: 'nb', name: 'Norsk', french: 'norvégien', zone: 'Europe/Oslo'},
-  {id: 'pl', name: 'Polski', french: 'polonais', zone: 'Europe/Warsaw'},
-  {id: 'ro', name: 'Română', french: 'roumain', zone: 'Europe/Bucharest'},
-  {id: 'ru', name: 'Русский', french: 'russe', zone: 'Europe/Moscow'},
-  {id: 'sv', name: 'Svenska', french: 'suédois', zone: 'Europe/Stockholm'},
-  {id: 'tr', name: 'Türkçe', french: 'turc', zone: 'Europe/Istanbul'},
-  {id: 'uk', name: 'Українська', french: 'ukrainien', zone: 'Europe/Kyiv'},
-  {id: 'zh', name: '中文', french: 'chinois', zone: 'Asia/Shanghai'},
+const languages = [
+  {id: 'fr', name: 'Français', zone: 'Europe/Paris'},
+  {id: 'en', name: 'English', zone: 'Europe/London'},
 ];
 const languageOf = (id: string) => languages.find(l => l.id === id)!;
 
@@ -107,11 +83,6 @@ const cities: Record<string, [string, string, string]> = {
 const byLanguage: Record<string, string[]> = {
   fr: ['Europe/Paris', 'Europe/Brussels', 'Europe/Zurich', 'Europe/Luxembourg', 'Europe/Monaco', 'America/Toronto', 'Africa/Casablanca', 'Africa/Algiers', 'Africa/Tunis', 'Africa/Dakar', 'Africa/Abidjan', 'Indian/Reunion', 'America/Martinique', 'America/Guadeloupe', 'Pacific/Noumea'],
   en: ['Europe/London', 'Europe/Dublin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'America/Toronto', 'Australia/Sydney'],
-  de: ['Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich', 'Europe/Luxembourg'],
-  es: ['Europe/Madrid', 'America/Mexico_City', 'America/Argentina/Buenos_Aires', 'America/Bogota'],
-  it: ['Europe/Rome', 'Europe/Zurich'],
-  nl: ['Europe/Amsterdam', 'Europe/Brussels'],
-  pt: ['Europe/Lisbon', 'America/Sao_Paulo'],
 };
 const regions: Record<string, string> = {Africa: 'Afrique', America: 'Amérique', Antarctica: 'Antarctique', Asia: 'Asie', Atlantic: 'Atlantique', Australia: 'Océanie', Europe: 'Europe', Indian: 'Océan Indien', Pacific: 'Pacifique'};
 const cityOf = (zone: string) => cities[zone]?.[0] ?? zone.split('/').slice(1).join(', ').replace(/_/g, ' ');
@@ -131,12 +102,6 @@ const keyboards: Record<string, string> = {
 const keyboardRules: Record<string, Record<string, string>> = {
   fr: {'': 'fr', BE: 'be', CH: 'ch+fr', LU: 'ch+fr', CA: 'ca'},
   en: {'': 'us', GB: 'gb', IE: 'gb'},
-  de: {'': 'de', CH: 'ch'},
-  es: {'': 'latam', ES: 'es'},
-  pt: {'': 'pt', BR: 'br'},
-  nl: {'': 'us+intl', BE: 'be'},
-  it: {'': 'it'}, ar: {'': 'ara'}, ca: {'': 'es'}, cs: {'': 'cz'}, da: {'': 'dk'}, el: {'': 'gr'}, eu: {'': 'es'}, fi: {'': 'fi'}, hu: {'': 'hu'},
-  ja: {'': 'jp'}, nb: {'': 'no'}, pl: {'': 'pl'}, ro: {'': 'ro'}, ru: {'': 'ru'}, sv: {'': 'se'}, tr: {'': 'tr'}, uk: {'': 'ua'}, zh: {'': 'cn'},
 };
 const keyboardFor = (language: string, zone: string) => {
   const rules = keyboardRules[language] ?? {'': 'us'};
@@ -253,26 +218,18 @@ function Questions({view, setView, install, setInstall, live}: {view: VaultView;
 // changed by hand.
 const withKeyboard = (c: Choices): Choices => c.keyboardChosen ? c : {...c, keyboard: keyboardFor(c.language, c.zone)};
 
-// The language as cards, the most common, the others in a list that
-// searches; it proposes the time zone and the keyboard of the next step.
+// The language proposes a time zone and keyboard for the next step.
 function Language({choices, setChoices, next}: {choices: Choices; setChoices: (c: Choices) => void; next: () => void}) {
   const id = useId();
   const choose = (l: string) => setChoices(withKeyboard({...choices, language: l, zone: languageOf(l).zone}));
-  const language = (l: typeof languages[number]): SearchOption => ({value: l.id, label: <span lang={l.id}>{l.name}</span>, text: l.name, keywords: [l.french]});
-  // The cards: the common languages, and the one chosen in the list.
-  const chosen = languageOf(choices.language);
-  const shown = [...languages.filter(l => l.common), ...(chosen.common ? [] : [chosen])];
   const tile = cn(card, pressable, 'relative flex h-16 flex-col items-center justify-center py-0');
   return <div className="flex flex-1 flex-col">
-    <Heading title="Langue">Bienvenue ! Choisissez votre langue.</Heading>
-    <RadioGroup aria-label="Langues" value={choices.language} onValueChange={choose} className="mt-9 grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
-      {shown.map(l => <Label key={l.id} htmlFor={`${id}-${l.id}`} className={cn(tile, checked)}>
+    <Heading title="Langue">Choisissez la langue du système. L’interface d’Atoll reste en français.</Heading>
+    <RadioGroup aria-label="Langues" value={choices.language} onValueChange={choose} className="mt-9 grid w-full grid-cols-2 gap-3">
+      {languages.map(l => <Label key={l.id} htmlFor={`${id}-${l.id}`} className={cn(tile, checked)}>
         <span lang={l.id} className="text-lg font-semibold tracking-tight">{l.name}</span>
         <RadioGroupItem id={`${id}-${l.id}`} value={l.id} className="sr-only"/>
       </Label>)}
-      <SearchSelect value={choices.language} search="Rechercher une langue…" empty="Aucune langue de ce nom." onValueChange={choose}
-        groups={[{label: 'Toutes les langues', options: languages.map(language)}]}
-        trigger={<button type="button" className={cn(tile, 'text-[15px] text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none')}>Autre langue…</button>}/>
     </RadioGroup>
     <Actions><Button size="lg" className="px-8" onClick={next}>Continuer</Button></Actions>
   </div>;
@@ -290,7 +247,7 @@ function Region({choices, setChoices, back, next}: {choices: Choices; setChoices
     <div className="mt-9 grid w-full gap-3">
       <SearchSelect value={choices.zone} search="Rechercher une ville ou un pays…" empty="Aucune ville ni aucun pays de ce nom."
         onValueChange={z => setChoices(withKeyboard({...choices, zone: z}))}
-        groups={[{label: `Pour le ${languageOf(choices.language).french}`, options: proposed.map(zone)},
+        groups={[{label: 'Proposés', options: proposed.map(zone)},
           {label: 'Toutes les villes', options: allZones.filter(z => !proposed.includes(z)).sort((a, b) => cityOf(a).localeCompare(cityOf(b), 'fr')).map(zone)}]}
         trigger={<Choice icon={Clock} label="Heure" value={zoneWords(choices.zone)}/>}/>
       <SearchSelect value={choices.keyboard} search="Rechercher un clavier…" empty="Aucun clavier de ce nom."

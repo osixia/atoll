@@ -57,6 +57,7 @@ appareils USB donnés un par un à la VM USB, liens hors de la VM pare-feu,
 option de la clé du coffre effacée) sont un complément d’unité de
 `osixia-atoll-agent`. `make dev` (s’il change l’agent) et `make dev-off`
 refusent tant qu’une préparation de `osixia-atoll-islet` est ouverte sur Atoll.
+Dans la session de développement, `make dev` attend jusqu’à cinq minutes le déverrouillage dans la fenêtre Atoll avant de vérifier les VM système.
 `make recover-dev` sert quand `osixia-atoll-agent` lui-même ne démarre plus.
 
 L’interface n’utilise que des composants [shadcn/ui](https://ui.shadcn.com)

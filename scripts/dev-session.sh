@@ -176,6 +176,7 @@ session)
 	printf '%s\n' "${config/<keyboard>/<keyboard>$bindings}" >"$run/labwc/rc.xml"
 	"$helper" prepare-config --runtime "$run"
 	export PATH="$repository/.tools:$repository/bin/dev-session/current:$PATH"
+	osixia-atoll-ui --prepare-keyboard --labwc-config "$run/labwc/rc.xml" 9>&- || echo "Could not prepare the keyboard before labwc." >&2
 	export OSIXIA_ATOLL_BAR_SOCKET="$run/bar.sock"
 	# Our own desktop name: the desktop portals read osixia-atoll-portals.conf
 	# alone (package osixia-atoll-session), never the GNOME backend that the

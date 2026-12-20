@@ -26,6 +26,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/desktop"
 	"github.com/osixia/atoll/ui/internal/display"
 	"github.com/osixia/atoll/ui/internal/environments"
+	"github.com/osixia/atoll/ui/internal/keyboard"
 	"github.com/osixia/atoll/ui/internal/personal"
 	"github.com/osixia/atoll/ui/internal/portals"
 	"github.com/osixia/atoll/ui/internal/settings"
@@ -47,6 +48,7 @@ func main() {
 	// The guest gateway, a system service (ARCHITECTURE.md 7.1), reached by
 	// the socket osixia-atoll-agent gives to the account it serves.
 	gateway := flag.String("gateway", agentipc.GuestGatewaySocket, "guest gateway socket")
+	prepareKeyboard := flag.Bool("prepare-keyboard", false, "set the keyboard layout before labwc starts and exit")
 	labwcConfig := flag.String("labwc-config", "", "rc.xml of the labwc compositor the interface runs in, for the mouse, keyboard and screen settings")
 	brightness := flag.Int("brightness", 0, "change the built-in screen brightness by this many percent, then exit: the brightness keys under labwc")
 	restoreAudio := flag.Bool("restore-audio-policy", false, "remove only Atoll's optional USB priority rule and restore WirePlumber, then exit")
@@ -83,6 +85,15 @@ func main() {
 	}
 	if os.Geteuid() == 0 {
 		log.Fatal("the host interface must never run as root")
+	}
+	if *prepareKeyboard {
+		if *labwcConfig == "" {
+			log.Fatal("--prepare-keyboard requires --labwc-config")
+		}
+		if err := keyboard.Prepare(*labwcConfig); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if *brightness != 0 {
 		if err := display.StepBrightness(*brightness); err != nil {

@@ -6,7 +6,7 @@
 // with its key. It never runs on the computers it builds for.
 //
 //	osixia-atoll-system keygen -out DIR [-owner NAME]
-//	osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-deb FILE]...
+//	osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...]
 //	osixia-atoll-system disk -work DIR -version V -out FILE
 //
 // The work directory must be reachable by the root of a user namespace
@@ -68,7 +68,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   osixia-atoll-system keygen -out DIR [-owner NAME]
   osixia-atoll-system trust -in DIR -out FILE
-  osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-deb FILE]... [-package NAME]... [-update-url URL -update-trust FILE] [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
+  osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...] [-package NAME]... [-update-url URL -update-trust FILE] [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
   osixia-atoll-system disk -work DIR -version V -out FILE [-size 6G]`)
 	os.Exit(2)
 }
@@ -133,6 +133,7 @@ func build(ctx context.Context, args []string) error {
 	fs.StringVar(&o.Key, "key", "", "system key (keygen)")
 	fs.StringVar(&o.SecureBoot, "secureboot", "", "Secure Boot keys PK, KEK and db (keygen; default: "+system.SecureBootDir+" beside -key)")
 	fs.StringVar(&o.Version, "version", "", "version of the system")
+	station := fs.String("station", "", "directory of Debian packages for osixia-atoll-station and its dependencies")
 	fs.Var(&debs, "deb", "Atoll package to install (repeatable)")
 	fs.Var(&packages, "package", "Debian package to add (repeatable)")
 	fs.StringVar(&o.Mirror, "mirror", system.DefaultMirror, "Debian mirror")
@@ -161,6 +162,16 @@ func build(ctx context.Context, args []string) error {
 			return errors.New("empty publication trust")
 		}
 		o.UpdateTrust = data
+	}
+	if *station != "" {
+		if len(debs) != 0 {
+			return errors.New("-station and -deb cannot be combined")
+		}
+		files, err := stationPackages(ctx, *station)
+		if err != nil {
+			return err
+		}
+		debs = files
 	}
 	o.Debs, o.Packages = debs, packages
 	if o.SecureBoot == "" {

@@ -100,13 +100,42 @@ func (l *labwcFiles) write(s Settings) error {
 	if !ok {
 		return errLabwc
 	}
-	data, err = os.ReadFile(l.environment())
+	if err := writeLayout(l.environment(), s); err != nil {
+		return err
+	}
+	if labwc.Replace(l.rc, []byte(rc)) != nil {
+		return errLabwcWrite
+	}
+	return labwc.Reload()
+}
+
+var errLabwcWrite = errors.New("La configuration de labwc n’a pas pu être enregistrée.")
+
+// Prepare sets the layout before labwc opens the first keyboard. Leave its
+// environment alone if neither the person nor the system has a choice.
+func Prepare(rc string) error {
+	return prepareLayout((&labwcFiles{rc: rc}).environment(), savedPath(), systemLayout)
+}
+
+func prepareLayout(path, saved string, system func() (string, bool)) error {
+	s, ok := readSaved(saved)
+	if !ok {
+		s.Layout, ok = system()
+		if !ok {
+			return nil
+		}
+	}
+	return writeLayout(path, s)
+}
+
+func writeLayout(path string, s Settings) error {
+	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errLabwc
 	}
 	env, _ := envMarkers.Set(string(data), renderEnv(s), "")
-	if labwc.Replace(l.environment(), []byte(env)) != nil || labwc.Replace(l.rc, []byte(rc)) != nil {
-		return errors.New("La configuration de labwc n’a pas pu être enregistrée.")
+	if labwc.Replace(path, []byte(env)) != nil {
+		return errLabwcWrite
 	}
-	return labwc.Reload()
+	return nil
 }

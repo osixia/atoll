@@ -223,6 +223,17 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 			return err
 		}
 	}
+	// Only compiled locale data enters the deployment. Validate it with
+	// the target libc, including when the build tree came from the cache.
+	for _, base := range installmedia.Locales() {
+		if err := r.Chroot(ctx, b, "localedef", "--no-archive", "-i", base, "-f", "UTF-8",
+			filepath.Join(InTree, "usr/lib/locale", base+".utf8")); err != nil {
+			return err
+		}
+		if err := r.Chroot(ctx, w.Host(InTree), "env", "LC_ALL="+base+".UTF-8", "sh", "-ec", `test "$(locale charmap)" = UTF-8`); err != nil {
+			return err
+		}
+	}
 	if err := checkModules(w.Host(modules)); err != nil {
 		return err
 	}
@@ -265,6 +276,9 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	if err := checkPAM(w.Host(InTree)); err != nil {
 		return err
 	}
+	if err := r.Chroot(ctx, w.Host(InTree), "test", "-x", "/usr/bin/3cpio"); err != nil {
+		return err
+	}
 	if err := r.Run(ctx, "install", "-m", "644",
 		filepath.Join(w.Host(InTree), "boot", "vmlinuz-"+kver), w.Host(filepath.Join(modules, "vmlinuz"))); err != nil {
 		return err
@@ -283,7 +297,7 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	// No code typed before root (ARCHITECTURE.md 6.0.1, « Récupération »):
 	// no password agent, the TPM's refusal said, then the computer off.
 	args := append([]string{"dracut", "--tmpdir", "/tmp", "--force", "--no-hostonly",
-		"--add", "ostree systemd-cryptsetup", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
+		"--add", "ostree systemd-cryptsetup shutdown", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
 		"--include", noCodeDir, "/", "--install", "cat sleep"}, initramfsTrim...)
 	for _, l := range tpm {
 		args = append(args, "--install", l)
@@ -520,6 +534,12 @@ func treeFiles(public, osRelease string) []treeFile {
 		// The GPT grow flag concerns the backing partition. The mounted
 		// root is a read-only composefs tree and cannot be grown.
 		{Path: "etc/systemd/system/systemd-growfs-root.service", Link: "/dev/null"},
+		// Restore dracut at shutdown to close the encrypted root or detach
+		// the ISO's verity volume. Use only the verified system image,
+		// never an initrd from the ESP. /run/initramfs still has boot logs,
+		// which 3cpio refuses without --force. Keep dracut's failure cleanup.
+		{Path: "usr/lib/systemd/system/dracut-shutdown.service.d/osixia-atoll.conf", Content: "[Service]\nWorkingDirectory=/run/initramfs\n" +
+			"ExecStop=\nExecStop=/usr/bin/3cpio --extract --force /usr/lib/modules/%v/initramfs.img\n"},
 		// A tree that cannot be mounted restarts the computer instead of
 		// leaving it in the emergency shell, so that the boot counting
 		// brings back the previous version.

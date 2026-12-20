@@ -29,3 +29,50 @@ func waitReady(args []string) error {
 	fmt.Println("System VMs are ready.")
 	return nil
 }
+
+// The desktop claims the session after the vault opens. The time spent
+// typing the code must not count against the firewall startup timeout.
+func waitUnlock(ctx context.Context, call func(context.Context, *agentv1.Request) (*agentv1.Response, error)) error {
+	req := &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT}
+	var unavailable time.Time
+	prompted := false
+	for {
+		r, err := call(ctx, req)
+		if ctx.Err() != nil {
+			return fmt.Errorf("Délai de déverrouillage dépassé. Déverrouillez Atoll puis relancez make dev.")
+		}
+		if err != nil {
+			// A service restart also interrupts a watch. Start again with
+			// a fresh snapshot before counting any firewall startup time.
+			if unavailable.IsZero() {
+				unavailable = time.Now()
+				fmt.Println("En attente de l’agent Atoll…")
+			}
+			if time.Since(unavailable) >= 30*time.Second {
+				return fmt.Errorf("ouverture de session impossible à vérifier : %w", err)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+			req = &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT}
+			continue
+		}
+		unavailable = time.Time{}
+		if !r.GetVault().GetExists() || r.GetVault().GetOpen() {
+			return nil
+		}
+		if !prompted {
+			prompted = true
+			fmt.Println("Déverrouillez Atoll dans sa fenêtre pour démarrer le pare-feu (attente maximale de 5 minutes).")
+		}
+		req = &agentv1.Request{Action: agentv1.Action_ACTION_WATCH, Instance: r.Instance, Revision: r.Revision}
+		// A full set of watchers makes the agent answer immediately.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}

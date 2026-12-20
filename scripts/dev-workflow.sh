@@ -208,7 +208,14 @@ fi
 exec 6>&-
 # check_agent waits for the system VMs; an agent installed before that does
 # not answer well is restarted once, without new packages.
+wait_for_session() {
+	if $in_session; then
+		echo "== Vérification de l’ouverture de la session Atoll"
+		"$helper" wait-unlock || exit 1
+	fi
+}
 check_agent() {
+	wait_for_session
 	# The agent authenticates the session account, including this read-only API.
 	echo "== Attente des VM système (30 secondes au plus)"
 	"$helper" wait-ready 30s && return
@@ -216,6 +223,7 @@ check_agent() {
 		echo "== L’agent ne répond pas correctement ; remise en route"
 		creation_must_be_closed
 		sudo systemctl restart osixia-atoll-agent.service
+		wait_for_session
 		local ready=0
 		"$helper" wait-ready 30s || ready=$?
 		exec 6>&-

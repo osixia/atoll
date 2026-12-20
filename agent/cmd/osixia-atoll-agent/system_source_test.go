@@ -18,6 +18,7 @@ import (
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 type testUpdateKey struct {
@@ -208,13 +209,17 @@ func TestSystemKeyRefusedBeforeNetwork(t *testing.T) {
 		}
 		return &agentv1.Response{}
 	}
-	allowed := false
-	call := (&systemOperations{}).wrap(t.Context(), snapshot, true, func() bool { return true }, nil, nil, nil, func() bool { return allowed })
+	rules := policy.Computer{PrepareUpdateKey: &policy.Setting[bool]{Value: false}}
+	call := (&systemOperations{}).wrap(t.Context(), snapshot, true, func() bool { return true }, nil, nil, nil, func() policy.Computer { return rules })
 	r := &agentv1.Request{Action: agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY, UsbDevice: "1-2"}
 	if reply := call(t.Context(), r); !strings.Contains(reply.Error, "par l’administrateur") {
 		t.Fatal(reply)
 	}
-	allowed = true
+	rules.Locked = map[string]policy.Lock{"prepareUpdateKey": policy.LockAll}
+	if reply := call(t.Context(), r); reply.Error != "La création d’une clé de mise à jour est interdite par votre organisation." {
+		t.Fatal(reply)
+	}
+	rules.PrepareUpdateKey.Value = true
 	r.UsbFile = &agentv1.UsbFile{BusId: "1-2", Path: "part/update.iso"}
 	if reply := call(t.Context(), r); reply.Error == "" {
 		t.Fatal("accepted a caller-selected source for export")

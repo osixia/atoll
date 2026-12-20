@@ -145,7 +145,10 @@ func besideFile(ctx context.Context, sysBlock, isoDisk string) (*candidate, erro
 	var file *candidate
 	for _, e := range entries {
 		disk := e.Name()
-		if disk == isoDisk || skipped(disk) || !isKey(sysBlock, disk) {
+		if disk == isoDisk || skipped(disk) {
+			continue
+		}
+		if key, known := keyStatus(filepath.Join(sysBlock, disk)); !known || !key {
 			continue
 		}
 		for _, vol := range volumes(sysBlock, disk) {
@@ -177,13 +180,17 @@ func besideFile(ctx context.Context, sysBlock, isoDisk string) (*candidate, erro
 	return file, nil
 }
 
-// isKey tells a removable or USB disk.
-func isKey(sysBlock, disk string) bool {
-	if readInt(filepath.Join(sysBlock, disk, "removable")) == 1 {
-		return true
+// A disk that cannot be classified must not become an installation target.
+func keyStatus(dir string) (key, known bool) {
+	switch readInt(filepath.Join(dir, "removable")) {
+	case 1:
+		return true, true
+	case 0:
+		path, err := filepath.EvalSymlinks(dir)
+		return strings.Contains(path, "/usb"), err == nil
+	default:
+		return false, false
 	}
-	p, err := filepath.EvalSymlinks(filepath.Join(sysBlock, disk))
-	return err == nil && strings.Contains(p, "/usb")
 }
 
 // volumes are the partitions of a disk, or the disk itself without.

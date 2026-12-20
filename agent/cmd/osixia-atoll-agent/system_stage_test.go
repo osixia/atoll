@@ -459,8 +459,18 @@ func TestSecondSystemDeployment(t *testing.T) {
 	if list, err := systemDeployments(ctx, sys); err != nil || len(list) != 1 || list[0].Checksum != second {
 		t.Fatal("lost running deployment", list, err)
 	}
-	if refs := run("refs", "--repo="+repo); refs != "atoll-preparing" {
-		t.Fatal("unexpected refs", refs)
+	// OSTree can retain its own deployment refs. Only the running
+	// deployment and the candidate may still be referenced.
+	if got := run("rev-parse", "--repo="+repo, "atoll-preparing"); got != third {
+		t.Fatal("wrong preparation ref", got)
+	}
+	for _, ref := range strings.Fields(run("refs", "--repo="+repo)) {
+		if ref == "atoll-preparing" {
+			continue
+		}
+		if !strings.HasPrefix(ref, "ostree/") || run("rev-parse", "--repo="+repo, ref) != second {
+			t.Fatal("unexpected deployment ref", ref)
+		}
 	}
 	if err := exec.Command("ostree", "show", "--repo="+repo, first).Run(); err == nil {
 		t.Fatal("released installation commit kept")

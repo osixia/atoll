@@ -1,6 +1,7 @@
 package keyboard
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
@@ -81,18 +83,20 @@ func writeSaved(path string, s Settings) error {
 // first layout and variant, as the keyboard settings of the Linux set them;
 // false without localed or with names that are not XKB ones.
 func systemLayout() (string, bool) {
-	conn, err := dbus.ConnectSystemBus()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
 	if err != nil {
 		return "", false
 	}
 	defer conn.Close()
 	locale := conn.Object("org.freedesktop.locale1", "/org/freedesktop/locale1")
+	var props map[string]dbus.Variant
+	if err := locale.CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, "org.freedesktop.locale1").Store(&props); err != nil {
+		return "", false
+	}
 	read := func(name string) string {
-		v, err := locale.GetProperty("org.freedesktop.locale1." + name)
-		if err != nil {
-			return ""
-		}
-		s, _ := v.Value().(string)
+		s, _ := props[name].Value().(string)
 		first, _, _ := strings.Cut(s, ",")
 		return strings.TrimSpace(first)
 	}

@@ -75,6 +75,7 @@ export OSIXIA_ATOLL_INTERFACE_PID="$interface_pid"
 # of the mouse, the keyboard and the screens into it.
 rm -rf "$run/labwc"
 cp -r "$share/labwc" "$run/labwc"
+osixia-atoll-ui --prepare-keyboard --labwc-config "$run/labwc/rc.xml" 9>&- || echo "Could not prepare the keyboard before labwc." >&2
 interface=("$0" --interface --labwc-config "$run/labwc/rc.xml" --bar-socket "$run/bar.sock")
 if ((${#start[@]})); then
 	interface+=("${start[@]}")

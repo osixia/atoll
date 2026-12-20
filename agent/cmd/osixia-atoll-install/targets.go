@@ -24,11 +24,7 @@ import (
 
 // offered are the disks the window offers, each told empty or not: by
 // blkid alone, never mounted nor read (ARCHITECTURE.md 6.0).
-func offered(ctx context.Context, sysBlock, isoDisk string) ([]*installv1.Disk, error) {
-	found, _, err := candidates(sysBlock, isoDisk)
-	if err != nil {
-		return nil, err
-	}
+func offered(ctx context.Context, sysBlock string, found []string) []*installv1.Disk {
 	var disks []*installv1.Disk
 	for _, name := range found {
 		dir := filepath.Join(sysBlock, name)
@@ -36,7 +32,7 @@ func offered(ctx context.Context, sysBlock, isoDisk string) ([]*installv1.Disk, 
 		disks = append(disks, &installv1.Disk{Id: name, Size: uint64(readInt(filepath.Join(dir, "size"))) * 512,
 			Model: diskModel(filepath.Join(dir, "device/model")), Empty: empty})
 	}
-	return disks, nil
+	return disks
 }
 
 // diskModel is the model a disk tells, a label only: printable, bounded.
@@ -68,16 +64,6 @@ func diskWords(err error) string {
 	return "Cet ordinateur n’a pas de disque où installer Osixia Atoll. Les clés USB ne comptent pas."
 }
 
-// locales are the languages the window offers, and the locale each gives
-// to the installed system.
-var locales = map[string]string{
-	"fr": "fr_FR.UTF-8", "en": "en_US.UTF-8", "de": "de_DE.UTF-8", "es": "es_ES.UTF-8", "it": "it_IT.UTF-8",
-	"nl": "nl_NL.UTF-8", "pt": "pt_PT.UTF-8", "ar": "ar_MA.UTF-8", "ca": "ca_ES.UTF-8", "cs": "cs_CZ.UTF-8",
-	"da": "da_DK.UTF-8", "el": "el_GR.UTF-8", "eu": "eu_ES.UTF-8", "fi": "fi_FI.UTF-8", "hu": "hu_HU.UTF-8",
-	"ja": "ja_JP.UTF-8", "nb": "nb_NO.UTF-8", "pl": "pl_PL.UTF-8", "ro": "ro_RO.UTF-8", "ru": "ru_RU.UTF-8",
-	"sv": "sv_SE.UTF-8", "tr": "tr_TR.UTF-8", "uk": "uk_UA.UTF-8", "zh": "zh_CN.UTF-8",
-}
-
 var zonePattern = regexp.MustCompile(`^[A-Z][A-Za-z_+-]{1,30}(/[A-Za-z0-9_+-]{1,30}){1,2}$`)
 
 // zoneinfo is where the time zones of the system are.
@@ -98,7 +84,7 @@ func checkChoices(c *installv1.Choices, disks []*installv1.Disk) error {
 	if c == nil {
 		return errors.New("Aucun choix.")
 	}
-	if _, ok := locales[c.Language]; !ok {
+	if _, ok := installmedia.Locales()[c.Language]; !ok {
 		return errors.New("Langue inconnue.")
 	}
 	if !validZone(c.TimeZone) {
@@ -220,14 +206,14 @@ func written(err error) error {
 // C.UTF-8: an absent locale would make glibc fall back to ASCII. The
 // interface of Atoll does not depend on it.
 func localeIn(tree, language string) string {
-	name := locales[language]
-	compiled := strings.Replace(name, ".UTF-8", ".utf8", 1)
-	for _, p := range []string{"usr/lib/locale/" + compiled, "usr/lib/locale/locale-archive"} {
-		if _, err := os.Stat(filepath.Join(tree, p)); err == nil && name != "" {
-			return name
+	base, ok := installmedia.Locales()[language]
+	if ok {
+		info, err := os.Stat(filepath.Join(tree, "usr/lib/locale", base+".utf8", "LC_CTYPE"))
+		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			return base + ".UTF-8"
 		}
 	}
-	say("locale %s not in the system: C.UTF-8", name)
+	say("locale %s not in the system: C.UTF-8", base)
 	return "C.UTF-8"
 }
 

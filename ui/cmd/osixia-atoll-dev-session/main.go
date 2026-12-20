@@ -10,6 +10,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
+
+	"github.com/osixia/atoll/contracts/agentipc"
 
 	"github.com/osixia/atoll/ui/internal/devsession"
 )
@@ -19,7 +22,15 @@ func main() {
 		log.Fatal("the development session must never run as root")
 	}
 	if len(os.Args) < 2 {
-		log.Fatal("expected serve, restart, terminal, status, prepare-config, wait-ready or stop")
+		log.Fatal("expected serve, restart, terminal, status, prepare-config, wait-unlock, wait-ready or stop")
+	}
+	if os.Args[1] == "wait-unlock" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		if err := waitUnlock(ctx, (agentipc.Client{}).Call); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if os.Args[1] == "wait-ready" {
 		if err := waitReady(os.Args[2:]); err != nil {

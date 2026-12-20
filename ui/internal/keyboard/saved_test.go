@@ -78,3 +78,30 @@ func TestKeptByTheComputer(t *testing.T) {
 		t.Fatal("kept in the folder of the person", err)
 	}
 }
+
+func TestLayoutBeforeLabwc(t *testing.T) {
+	dir := t.TempDir()
+	env, saved := filepath.Join(dir, "environment"), filepath.Join(dir, "keyboard.json")
+	const options = "XKB_DEFAULT_OPTIONS=srvrkeys:none\n"
+	if err := os.WriteFile(env, []byte(options), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string, system func() (string, bool)) {
+		t.Helper()
+		if err := prepareLayout(env, saved, system); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(env)
+		if err != nil || string(data) != options+renderEnv(Settings{Layout: want})+"\n" {
+			t.Fatalf("%s: %v", data, err)
+		}
+	}
+	check("fr+latin9", func() (string, bool) { return "fr+latin9", true })
+	s := Defaults
+	s.Layout = "be"
+	if err := writeSaved(saved, s); err != nil {
+		t.Fatal(err)
+	}
+	check("be", func() (string, bool) { return "fr", true })
+	check("be", nil)
+}

@@ -649,7 +649,9 @@ image() {
 	# make dev to install.
 	if [ "$name" = portal ]; then
 		mkdir -p bin/portal
-		qemu-img convert -q -O qcow2 "$data/$name.qcow2" bin/portal/portal.qcow2.part
+		# Keep the immutable portal small enough for a cold read through composefs.
+		qemu-img convert -q -c -f qcow2 -O qcow2 "$data/$name.qcow2" bin/portal/portal.qcow2.part
+		qemu-img compare -q -f qcow2 -F qcow2 "$data/$name.qcow2" bin/portal/portal.qcow2.part
 		mv bin/portal/portal.qcow2.part bin/portal/portal.qcow2
 		(cd bin/portal && sha256sum portal.qcow2 >SHA256SUMS)
 		drop_building

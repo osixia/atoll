@@ -21,6 +21,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/systemfetch"
 )
 
@@ -176,7 +177,7 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration) 
 
 var errSystemChanged = errors.New("system version changed after confirmation")
 
-func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low, keyAllowed func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low func() bool, computer func() policy.Computer) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		if r.Action == agentv1.Action_ACTION_ISLET_AUTHORITIES {
 			if iso && open() {
@@ -213,8 +214,11 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			}
 			return reply
 		}
-		if write && !keyAllowed() {
-			return fail("La création d’une clé de mise à jour est interdite par l’administrateur.")
+		if write {
+			rules := computer()
+			if !rules.SystemKeyAllowed() {
+				return fail("La création d’une clé de mise à jour est interdite " + policy.SetBy(rules.Locked, "prepareUpdateKey") + ".")
+			}
 		}
 		if write && (r.UsbFile != nil || !usbvm.ValidBusID(r.UsbDevice)) {
 			return fail("Choisissez une clé pour la mise à jour.")
@@ -256,7 +260,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		valid := func() bool {
 			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) &&
-				(!write || (keyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low())
+				(!write || (computer().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low())
 		}
 		if !valid() {
 			return fail("La vérification a été interrompue.")

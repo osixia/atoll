@@ -59,7 +59,7 @@ func fakeDisk(t *testing.T, sys, name string, bytes int64, removable int) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for f, v := range map[string]string{"size": strconv.FormatInt(bytes/512, 10), "removable": strconv.Itoa(removable), "ro": "0"} {
+	for f, v := range map[string]string{"diskseq": "1", "size": strconv.FormatInt(bytes/512, 10), "removable": strconv.Itoa(removable), "ro": "0"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte(v+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -78,21 +78,29 @@ func TestChooseDisk(t *testing.T) {
 	}
 	fakeDisk(t, sys, "loop0", 64<<30, 0)
 	fakeDisk(t, sys, "sr0", 64<<30, 0)
-	if got, err := chooseDisk(sys, "sda"); err != nil || got != "vda" {
+	choose := func(sys string) (string, error) {
+		found, _, err := candidates(sys, "sda")
+		if err != nil {
+			return "", err
+		}
+		return chooseDisk(found)
+	}
+	if got, err := choose(sys); err != nil || got != "vda" {
 		t.Fatal(got, err)
 	}
 	fakeDisk(t, sys, "nvme0n1", 128<<30, 0)
-	if _, err := chooseDisk(sys, "sda"); err == nil || !strings.Contains(err.Error(), "several") {
+	if _, err := choose(sys); err == nil || !strings.Contains(err.Error(), "several") {
 		t.Fatal("two disks accepted:", err)
 	}
 	small := t.TempDir()
 	fakeDisk(t, small, "vda", 10<<30, 0)
-	if _, err := chooseDisk(small, "sda"); err == nil || !strings.Contains(err.Error(), "too small") {
+	if _, err := choose(small); err == nil || !strings.Contains(err.Error(), "too small") {
 		t.Fatal("small disk accepted:", err)
 	}
 }
 
-func TestVerifyRepository(t *testing.T) {
+func installationArchive(t *testing.T) (installmedia.Manifest, string) {
+	t.Helper()
 	if _, err := exec.LookPath("ostree"); err != nil {
 		t.Skip("ostree unavailable")
 	}
@@ -107,19 +115,52 @@ func TestVerifyRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := installmedia.Manifest{Ref: "atoll", Commit: strings.TrimSpace(string(out))}
+	return installmedia.Manifest{Ref: "atoll", Commit: strings.TrimSpace(string(out))}, repo
+}
+
+func TestVerifyRepository(t *testing.T) {
+	m, repo := installationArchive(t)
 	if err := verifyRepository(t.Context(), m, repo); err != nil {
 		t.Fatal(err)
 	}
-	objects, err := filepath.Glob(filepath.Join(repo, "objects", "*", "*.filez"))
-	if err != nil || len(objects) != 1 {
-		t.Fatalf("repository objects: %v, %v", objects, err)
-	}
-	if err := os.Remove(objects[0]); err != nil {
-		t.Fatal(err)
-	}
-	if err := verifyRepository(t.Context(), m, repo); err == nil {
-		t.Fatal("repository missing an object was accepted")
+	t.Run("different commit", func(t *testing.T) {
+		other := m
+		other.Commit = strings.Repeat("0", 64)
+		if err := verifyRepository(t.Context(), other, repo); err == nil {
+			t.Fatal("accepted a ref different from the manifest")
+		}
+	})
+	t.Run("partial commit", func(t *testing.T) {
+		if err := os.WriteFile(filepath.Join(repo, "state", m.Commit+".commitpartial"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := verifyRepository(t.Context(), m, repo); err == nil {
+			t.Fatal("accepted a partial commit")
+		}
+	})
+	// fsck may mark a damaged commit as partial. Start each check with
+	// a fresh archive so a previous failure cannot mask the next one.
+	for _, ext := range []string{"commit", "dirtree", "dirmeta", "filez"} {
+		for _, damage := range []string{"missing", "truncated"} {
+			t.Run(damage+" "+ext, func(t *testing.T) {
+				m, repo := installationArchive(t)
+				objects, err := filepath.Glob(filepath.Join(repo, "objects", "*", "*."+ext))
+				if err != nil || len(objects) != 1 {
+					t.Fatalf("repository objects: %v, %v", objects, err)
+				}
+				if damage == "missing" {
+					err = os.Remove(objects[0])
+				} else {
+					err = os.Truncate(objects[0], 0)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := verifyRepository(t.Context(), m, repo); err == nil {
+					t.Fatal("accepted damaged archive")
+				}
+			})
+		}
 	}
 }
 

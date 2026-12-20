@@ -13,7 +13,7 @@ que le root d’un espace de noms puisse traverser.
 B=$PWD/bin/osixia-atoll-system; W=/var/tmp/osixia-atoll-system
 $B keygen -out $W/keys                 # clés d’essai (système, Secure Boot), une fois
 $B build -work $W/w -key $W/keys/system.key -version 2026.12.0 \
-  -deb bin/deb/osixia-atoll-agent_….deb -development -kernel-args "console=ttyS0"
+  -station bin/deb -development -kernel-args "console=ttyS0"
 $B disk -work $W/w -version 2026.12.0 -out $W/disk.raw
 ```
 
@@ -136,12 +136,35 @@ Garder les variables UEFI et l’état du TPM entre les démarrages. Exposer
 la virtualisation imbriquée et un IOMMU à la VM. Pour cet essai, QEMU prend
 `-enable-kvm -cpu host -machine q35,kernel-irqchip=split -device intel-iommu,intremap=on,caching-mode=on`.
 
-Les
-paquets se construisent dans une copie propre du dépôt, puis l’ISO par
-`build -vm -iso -development -kernel-args 'systemd.debug_shell=/dev/ttyS0 intel_iommu=on'` :
-sans `osixia-atoll-station`, `osixia-atoll-desktop` ni la VM du portail,
-jamais construite sur le poste de développement. Réserver cette image à
-l’essai local, sa console série donne un accès root sans authentification.
+Dans une copie propre, préparer les binaires et les images des six VM
+système comme pour `make dev`, y compris `bash scripts/vm.sh image portal`.
+Pour cet essai, partir d’un `bin/portal` vide afin de produire une image
+QCOW2 compressée. Le script réutilise toute image déjà présente.
+Construire les paquets ensemble, puis l’ISO avec une clé réservée aux essais.
+
+```bash
+bash scripts/packages.sh
+B=$PWD/bin/osixia-atoll-system
+W=/var/tmp/osixia-atoll-system
+"$B" keygen -out "$W/keys"  # une seule fois
+"$B" build -vm -iso -station bin/deb -work "$W/w" -key "$W/keys/system.key" \
+  -version 2026.12.0 -development -kernel-args 'systemd.debug_shell=/dev/ttyS0 intel_iommu=on'
+```
+
+`-station` prend le dossier de paquets locaux produits par la construction.
+Il suit les dépendances d’`osixia-atoll-station` entre paquets Atoll,
+y compris les dépendances indirectes. Il refuse un paquet manquant ou en
+double avant de lancer la VM. Les dépendances Debian et les contraintes de
+version restent vérifiées par apt pendant l’assemblage. Pour un essai
+partiel, les options `-deb` s’utilisent séparément de `-station`.
+
+Réserver cette image à l’essai local, sa console série donne un accès root
+sans authentification.
+
+Le paquet Debian `locales` reste dans l’arbre de construction. Seules les
+données compilées du français (`fr_FR.UTF-8`) et de l’anglais britannique
+(`en_GB.UTF-8`) sont ajoutées au système. Ce choix règle notamment les dates
+et les nombres. L’interface d’Atoll reste en français.
 
 Sans fichier d’organisation, choisir la langue, le fuseau horaire, le clavier
 et le disque à l’écran. Avec ce fichier, l’installation se fait seule sur

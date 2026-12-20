@@ -121,6 +121,24 @@ func TestTreeFilesHaveNoBuildHost(t *testing.T) {
 	}
 }
 
+func TestShutdownRestoresInstalledInitramfs(t *testing.T) {
+	for _, file := range treeFiles("PUB", "ID=debian\n") {
+		if file.Path != "usr/lib/systemd/system/dracut-shutdown.service.d/osixia-atoll.conf" {
+			continue
+		}
+		for _, want := range []string{
+			"WorkingDirectory=/run/initramfs\n",
+			"ExecStop=\nExecStop=/usr/bin/3cpio --extract --force /usr/lib/modules/%v/initramfs.img\n",
+		} {
+			if !strings.Contains(file.Content, want) {
+				t.Errorf("missing %q in %q", want, file.Content)
+			}
+		}
+		return
+	}
+	t.Fatal("missing dracut shutdown configuration")
+}
+
 func TestComposefsRootDoesNotGrow(t *testing.T) {
 	for _, file := range treeFiles("PUB", "ID=debian\n") {
 		if file.Path == "etc/systemd/system/systemd-growfs-root.service" && file.Link == "/dev/null" {

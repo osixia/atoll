@@ -96,9 +96,20 @@ func TestLocaleIn(t *testing.T) {
 	if got := localeIn(tree, "fr"); got != "C.UTF-8" {
 		t.Fatal(got)
 	}
-	os.MkdirAll(filepath.Join(tree, "usr/lib/locale/fr_FR.utf8"), 0o755)
-	if got := localeIn(tree, "fr"); got != "fr_FR.UTF-8" {
-		t.Fatal(got)
+	for language, base := range map[string]string{"fr": "fr_FR", "en": "en_GB"} {
+		dir := filepath.Join(tree, "usr/lib/locale", base+".utf8")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := localeIn(tree, language); got != "C.UTF-8" {
+			t.Fatalf("empty directory accepted: %s", got)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "LC_CTYPE"), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := localeIn(tree, language); got != base+".UTF-8" {
+			t.Fatal(got)
+		}
 	}
 	if got := localeIn(tree, "de"); got != "C.UTF-8" {
 		t.Fatal(got)

@@ -25,7 +25,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -224,7 +223,13 @@ func install(ctx context.Context, w *window, cmdline string) error {
 			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil
 			s.Organization = organizationShown(org, sealedDir)
 		})
-		if target, err = chooseDisk("/sys/block", isoDisk); err != nil {
+	}
+	found, sequences, err := candidates("/sys/block", isoDisk)
+	if err != nil {
+		return stopped(installv1.StopKind_STOP_KIND_DISK, "Pas de disque où installer", diskWords(err), err)
+	}
+	if org != nil {
+		if target, err = chooseDisk(found); err != nil {
 			return stopped(installv1.StopKind_STOP_KIND_DISK, "Pas de disque où installer", diskWords(err), err)
 		}
 		if err := checkEmpty(ctx, target); err != nil {
@@ -232,10 +237,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 				"Votre organisation prévoit d’installer sur un disque vide. Demandez-lui quoi faire.", err)
 		}
 	} else {
-		disks, err := offered(ctx, "/sys/block", isoDisk)
-		if err != nil {
-			return stopped(installv1.StopKind_STOP_KIND_DISK, "Pas de disque où installer", diskWords(err), err)
-		}
+		disks := offered(ctx, "/sys/block", found)
 		w.mu.Lock()
 		w.check = func(c *installv1.Choices) error { return checkChoices(c, disks) }
 		w.mu.Unlock()
@@ -257,8 +259,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
 			"Une partie du système qu’elle porte ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
 	}
-	found, _, err := candidates("/sys/block", isoDisk)
-	if err != nil || !slices.Contains(found, target) {
+	if !sameTarget("/sys/block", isoDisk, target, sequences[target]) {
 		return stopped(installv1.StopKind_STOP_KIND_DISK, "Le disque choisi n’est plus disponible",
 			"Vérifiez les disques branchés, puis recommencez.", fmt.Errorf("installation target /dev/%s no longer eligible", target))
 	}
@@ -402,33 +403,40 @@ func diskOf(dev string) (string, error) {
 	return dev, nil
 }
 
-// candidates are the disks where to install: not the ISO's, not
-// removable nor virtual, large enough; small, those too small.
-func candidates(sysBlock, isoDisk string) (found, small []string, err error) {
+// candidates lists eligible disks in name order and records the kernel
+// disk sequence number before the window offers any of them.
+func candidates(sysBlock, isoDisk string) (found []string, sequences map[string]int64, err error) {
+	var small []string
+	sequences = make(map[string]int64)
 	entries, err := os.ReadDir(sysBlock)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if name == isoDisk || skipped(name) || isKey(sysBlock, name) {
+		if name == isoDisk || skipped(name) {
 			continue
 		}
 		dir := filepath.Join(sysBlock, name)
-		if readInt(filepath.Join(dir, "ro")) == 1 {
+		seq := readInt(filepath.Join(dir, "diskseq"))
+		if key, known := keyStatus(dir); !known || key || seq <= 0 {
+			continue
+		}
+		if readInt(filepath.Join(dir, "ro")) != 0 {
 			continue
 		}
 		if readInt(filepath.Join(dir, "size"))*512 < minDisk() {
 			small = append(small, name)
 			continue
 		}
+		sequences[name] = seq
 		found = append(found, name)
 	}
 	switch {
 	case len(found) > 0:
-		return found, small, nil
+		return found, sequences, nil
 	case len(small) > 0:
-		return nil, small, fmt.Errorf("%w of at least %d GiB (too small: %s)", errNoDisk, minDisk()>>30, strings.Join(small, ", "))
+		return nil, nil, fmt.Errorf("%w of at least %d GiB (too small: %s)", errNoDisk, minDisk()>>30, strings.Join(small, ", "))
 	}
 	return nil, nil, errNoDisk
 }
@@ -441,15 +449,22 @@ var (
 // chooseDisk is the one disk to install, with an organization file. None
 // or several stops the installation: the disk is never the first one
 // found.
-func chooseDisk(sysBlock, isoDisk string) (string, error) {
-	found, _, err := candidates(sysBlock, isoDisk)
-	if err != nil {
-		return "", err
+func chooseDisk(found []string) (string, error) {
+	if len(found) == 0 {
+		return "", errNoDisk
 	}
 	if len(found) > 1 {
 		return "", fmt.Errorf("%w (%s): the plan of the organization file chooses, not defined yet", errSeveralDisks, strings.Join(found, ", "))
 	}
 	return found[0], nil
+}
+
+// A name can be reused while the person chooses or the archive is
+// checked. Only the kernel identifies the original disk, never the UI.
+func sameTarget(sysBlock, isoDisk, name string, sequence int64) bool {
+	_, current, err := candidates(sysBlock, isoDisk)
+	return err == nil && sequence > 0 && current[name] == sequence &&
+		readInt(filepath.Join(sysBlock, name, "diskseq")) == sequence
 }
 
 func skipped(name string) bool {

@@ -868,7 +868,7 @@ func main() {
 	updates := systemOperations{changed: stateChanges.bump}
 	battery.energy = newEnergy(applied, stateChanges.bump)
 	go battery.energy.run(ctx)
-	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, func() bool { return policies.Computer().SystemKeyAllowed() })
+	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, policies.ShownComputer)
 	call = withHostNetwork(call, vms.Network, hostNetwork)
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
 	// during an Osixia Atoll session (ARCHITECTURE.md 10.4); started once

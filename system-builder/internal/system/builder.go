@@ -23,7 +23,7 @@ var builderPackages = []string{
 	"ostree", "composefs", "dracut", "systemd-ukify", "systemd-boot-efi",
 	"systemd-repart", "e2fsprogs", "dosfstools", "mtools", "fsverity",
 	"kmod", "xz-utils", "binutils", "ca-certificates", "dpkg-dev",
-	"build-essential",
+	"build-essential", "locales",
 }
 
 // rebuiltPackages are the binary packages of the ostree rebuild that the
@@ -75,8 +75,9 @@ func (r *Runner) mmdebstrapMode() string {
 // that builds has none recent enough (not Debian); empty for its own.
 func EnsureBuilder(ctx context.Context, r *Runner, w Work, mirror, keyring string, refresh bool) error {
 	ready := w.state("builder-ready")
+	packages := strings.Join(builderPackages, ",")
 	if !refresh {
-		if _, err := os.Stat(ready); err == nil {
+		if have, err := os.ReadFile(ready); err == nil && string(have) == packages {
 			return nil
 		}
 	}
@@ -88,7 +89,7 @@ func EnsureBuilder(ctx context.Context, r *Runner, w Work, mirror, keyring strin
 		return err
 	}
 	args := []string{"mmdebstrap", r.mmdebstrapMode(), "--variant=apt",
-		"--include=" + strings.Join(append(builderPackages, "debian-archive-keyring"), ",")}
+		"--include=" + packages + ",debian-archive-keyring"}
 	if keyring != "" {
 		args = append(args, "--keyring="+keyring)
 	}
@@ -99,7 +100,7 @@ func EnsureBuilder(ctx context.Context, r *Runner, w Work, mirror, keyring strin
 	if err := rebuildOstree(ctx, r, w); err != nil {
 		return err
 	}
-	return os.WriteFile(ready, nil, 0o644)
+	return os.WriteFile(ready, []byte(packages), 0o644)
 }
 
 func rebuildOstree(ctx context.Context, r *Runner, w Work) error {
