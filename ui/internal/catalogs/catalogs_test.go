@@ -483,3 +483,16 @@ func TestPublicationCatalog(t *testing.T) {
 		t.Fatal("download after authority failure", err)
 	}
 }
+
+func TestCatalogCacheScope(t *testing.T) {
+	c := &Catalogs{State: t.TempDir(), Tokens: t.TempDir()}
+	shared := Source{URL: "https://example.org/catalog.json", Shared: true}
+	if c.sourceState(shared) != c.State {
+		t.Fatal("anonymous computer catalog kept inside the vault")
+	}
+	for _, src := range []Source{{URL: shared.URL}, {URL: shared.URL, Shared: true, Token: "example"}} {
+		if c.sourceState(src) != c.Tokens || src.id() == shared.id() {
+			t.Fatal("private catalog can reuse the computer cache")
+		}
+	}
+}

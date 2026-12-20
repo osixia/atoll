@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
@@ -80,6 +81,20 @@ func (m *Manager) inputState(address string) agentv1.InputState {
 		return agentv1.InputState_INPUT_STATE_ACCEPTED
 	}
 	return agentv1.InputState_INPUT_STATE_WAITING
+}
+
+// KeyboardAvailable counts only a connected keyboard with a live input
+// that the agent would actually relay.
+func (m *Manager) KeyboardAvailable() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, in := range m.inputs {
+		if in.kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD && m.inputState(in.address) == agentv1.InputState_INPUT_STATE_ACCEPTED &&
+			slices.ContainsFunc(m.status.Devices, func(d *btvmv1.Device) bool { return d.Address == in.address && d.Connected }) {
+			return true
+		}
+	}
+	return false
 }
 
 // Input is what the interface shows of the input of the device address: its

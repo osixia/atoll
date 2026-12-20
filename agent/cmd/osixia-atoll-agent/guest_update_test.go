@@ -140,8 +140,8 @@ func TestGuestUpdateAlreadyCurrentDoesNotOpenGuest(t *testing.T) {
 	}
 }
 func TestGuestUpdateUsesCommonConfinementWithAbsoluteDeadline(t *testing.T) {
-	base := relayProperties([]string{"/osixia-atoll-file-relay", "--offer", "1"}, nil)
-	update := relayProperties([]string{"/osixia-atoll-file-relay", "--guest-update", "--update-key", "public-key"}, nil)
+	base := relayProperties("test-relay", []string{"/osixia-atoll-file-relay", "--offer", "1"}, nil)
+	update := relayProperties("test-relay", []string{"/osixia-atoll-file-relay", "--guest-update", "--update-key", "public-key"}, nil)
 	props := map[string]string{}
 	for _, p := range update {
 		props[p.Name] = p.Value.String()

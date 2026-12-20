@@ -96,6 +96,17 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestParseRefusesPublisherStorage(t *testing.T) {
+	raw, _ := json.Marshal(testCatalog())
+	public, private, _ := ed25519.GenerateKey(nil)
+	for _, scope := range []string{"common", "personal"} {
+		data := []byte(strings.Replace(string(raw), `"id":"debian"`, `"id":"debian","storage":"`+scope+`"`, 1))
+		if _, err := Parse(data, Sign(data, private), []isletfile.Key{{Publisher: "osixia", Public: public}}); err == nil {
+			t.Errorf("accepted publisher storage %q", scope)
+		}
+	}
+}
+
 // A candidate is read with the key the person gave, its publisher its own.
 func TestParseCandidate(t *testing.T) {
 	raw, sig, keys := signed(t, testCatalog())

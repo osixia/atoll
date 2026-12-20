@@ -93,7 +93,7 @@ func TestExportPrivateLayersBeforeClosingEachSpace(t *testing.T) {
 	}
 	common := t.TempDir()
 	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
-	tr := &policyTransfer{vaults: &vaults{uid: uint32(os.Getuid())}, islets: &islets{
+	tr := &policyTransfer{vaults: &vaults{uid: uint32(os.Getuid()) + 1}, islets: &islets{
 		images: common, keys: func() []isletfile.Key { return keys },
 	}}
 	keep := func(dir, contents, parent string) string {
@@ -139,12 +139,12 @@ func TestExportPrivateLayersBeforeClosingEachSpace(t *testing.T) {
 		}
 	}
 	active := ""
-	open := func(id string) (string, func() error, error) {
+	open := func(id string) (exportSpace, func() error, error) {
 		if active != "" {
 			t.Fatalf("opening %s before closing %s", id, active)
 		}
 		active = id
-		return spaces[id], func() error {
+		return exportSpace{spaces[id], uint32(os.Getuid())}, func() error {
 			check(layers[id], id)
 			active = ""
 			return os.Rename(spaces[id], filepath.Join(t.TempDir(), "closed"))

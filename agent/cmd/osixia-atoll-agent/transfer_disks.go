@@ -29,7 +29,7 @@ type exportDiskInput struct {
 // prepareClosedDisks copies only the selected disks into the encrypted
 // workspace. Conversion runs in the vault service under its dedicated UID.
 // Paths returned here are relative to the workspace descriptor.
-func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policybundle.Person, source *transferfiles.Tree, workspace string, files []transferfiles.File) (*transferfiles.Tree, map[string]transferfiles.File, error) {
+func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policybundle.Person, uid uint32, source *transferfiles.Tree, workspace string, files []transferfiles.File) (*transferfiles.Tree, map[string]transferfiles.File, error) {
 	byPath := make(map[string]transferfiles.File, len(files))
 	for _, file := range files {
 		byPath[file.Path] = file
@@ -79,7 +79,7 @@ func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policyb
 		return nil, nil, errors.New("Les disques sélectionnés demandent trop de place pour cet export.")
 	}
 	reply, err := t.vaults.call(ctx, &vaultv1.Request{
-		Operation: vaultv1.Operation_OPERATION_OPEN_EXPORT_WORK, Uid: t.vaults.account(), Person: person.Key, WorkBytes: workBytes,
+		Operation: vaultv1.Operation_OPERATION_OPEN_EXPORT_WORK, Uid: uid, Person: person.Key, WorkBytes: workBytes,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -115,7 +115,7 @@ func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policyb
 			return nil, nil, err
 		}
 		reply, err := t.vaults.call(ctx, &vaultv1.Request{
-			Operation: vaultv1.Operation_OPERATION_CONVERT_EXPORT_DISK, Uid: t.vaults.account(), Person: person.Key, WorkIslet: input.id,
+			Operation: vaultv1.Operation_OPERATION_CONVERT_EXPORT_DISK, Uid: uid, Person: person.Key, WorkIslet: input.id,
 		})
 		if err != nil {
 			return nil, nil, err

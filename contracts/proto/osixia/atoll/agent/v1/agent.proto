@@ -254,6 +254,8 @@ message Request {
   // backups and boot state. Also sent before stopping the islet, on
   // ACTION_AUTHORIZE_ISLET_RESET, so an older agent refuses the request.
   bool confirm_islet_reset = 136;
+  // Confirmation of the exact set of unused common images previously offered.
+  string islet_cleanup_token = 137;
   reserved 132, 133;
   reserved "system_manifest", "system_signature";
 }
@@ -913,6 +915,9 @@ enum Action {
   ACTION_SET_ENERGY = 185;
   // Personal speaker choice for the managed islet in environment.
   ACTION_SET_ISLET_SPEAKERS = 186;
+  // Administrator only. The agent determines the images in both calls.
+  ACTION_PREVIEW_ISLET_CLEANUP = 187;
+  ACTION_CLEAN_ISLET_IMAGES = 188;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1627,6 +1632,14 @@ message Response {
   uint64 system_key_bytes = 107;
   // Concatenated DER certificates, only for ACTION_ISLET_AUTHORITIES.
   bytes islet_authorities = 108;
+  IsletCleanup islet_cleanup = 109;
+  // BACKUP_LIST only. Save and restore recheck this permission independently.
+  bool managed_backup_allowed = 110;
+}
+
+message IsletCleanup {
+  uint64 disk_bytes = 1;
+  string token = 2;
 }
 
 // FirmwareProtections are the protections of the firmware and the processor

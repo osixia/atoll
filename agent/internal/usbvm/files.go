@@ -197,6 +197,7 @@ type Write struct {
 	held         func() bool
 	busID, dir   string
 	partition    string
+	diskSequence uint64
 	newDir, done bool
 	buffer       []byte
 	OnWritten    func(int) // Bytes acknowledged by the VM after checking its reply.
@@ -208,6 +209,14 @@ func (m *Manager) NewWrite(busID, dir string) (*Write, error) {
 	update := UpdateFolder(dir)
 	m.mu.Lock()
 	cid := m.cid
+	if !update && m.connected && cid != 0 && !m.held(busID) && m.writeAccess[busID] == 0 {
+		if m.writeAccess == nil {
+			m.writeAccess = make(map[string]uint64)
+		}
+		m.nextWriteAccess++
+		m.writeAccess[busID] = m.nextWriteAccess
+	}
+	access := m.writeAccess[busID]
 	m.mu.Unlock()
 	send := func(part *usbvmv1.WriteFile) (*usbvmv1.FileWritten, error) {
 		var written usbvmv1.FileWritten
@@ -220,7 +229,7 @@ func (m *Manager) NewWrite(busID, dir string) (*Write, error) {
 		if update {
 			return m.cid != cid || !m.canWriteUpdate(busID)
 		}
-		return m.held(busID)
+		return access == 0 || access != m.writeAccess[busID] || m.cid != cid || m.held(busID)
 	}
 	return NewWrite(send, held, busID, dir)
 }
@@ -235,7 +244,24 @@ func NewWrite(send func(*usbvmv1.WriteFile) (*usbvmv1.FileWritten, error), held 
 }
 
 // Dir is the folder written, as the key names it, once a file is.
-func (w *Write) Dir() string { return w.partition }
+func (w *Write) Dir() string {
+	if w.partition == "" || w.dir == "" {
+		return w.partition
+	}
+	return w.partition + "/" + w.dir
+}
+
+// Only the first acknowledgement of a name may add a collision suffix.
+func matchesWriteName(want, got, ext string, first bool) bool {
+	if got == want {
+		return true
+	}
+	if !first || !strings.HasSuffix(got, ext) {
+		return false
+	}
+	suffix, ok := strings.CutPrefix(strings.TrimSuffix(got, ext), strings.TrimSuffix(want, ext)+"-")
+	return ok && len(suffix) == 1 && suffix[0] >= '2' && suffix[0] <= '9'
+}
 
 // Write writes the file name with data and gives its path, partition first.
 func (w *Write) Write(name string, data []byte) (string, error) {
@@ -254,7 +280,7 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 	if w.held() {
 		return "", errHeld
 	}
-	var path string
+	var writtenPath string
 	buffer := w.buffer
 	if buffer == nil {
 		buffer = make([]byte, MaxWrite)
@@ -281,14 +307,18 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 		part := &usbvmv1.WriteFile{BusId: w.busID, Name: name, Data: buffer[:n], Offset: uint64(offset), Last: end == size}
 		offset = end
 		part.Dir, part.NewDir = w.dir, w.newDir
-		if update && w.held() {
+		if !update {
+			part.Partition, part.DiskSequence = w.partition, w.diskSequence
+			part.ChoosePartition = w.partition == ""
+		}
+		if w.held() {
 			return "", errHeld
 		}
 		written, err := w.send(part)
 		if err != nil {
 			return "", err
 		}
-		if update && w.held() {
+		if w.held() {
 			return "", errHeld
 		}
 		if written == nil {
@@ -300,28 +330,34 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 		}
 		// The names the VM chose, kept for the next parts and files.
 		partition, rest, _ := strings.Cut(written.Path, "/")
-		if update {
-			if partition == "." || partition == ".." || rest != w.dir+"/"+name || (!w.newDir && w.partition != partition+"/"+w.dir) {
-				return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
-			}
-			w.partition = partition + "/" + w.dir
-			w.done = part.Last && name == UpdateManifest
-		} else if w.dir != "" {
-			folder, file, ok := strings.Cut(rest, "/")
-			if !ok || (!w.newDir && folder != w.dir) {
-				return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
-			}
-			w.dir, w.partition, name = folder, partition+"/"+folder, file
-		} else {
-			w.partition, name = partition, rest
+		if partition == "." || partition == ".." || w.partition != "" && w.partition != partition {
+			return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
 		}
+		if update {
+			if rest != w.dir+"/"+name {
+				return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
+			}
+			w.done = part.Last && name == UpdateManifest
+		} else {
+			folder, file := "", rest
+			if w.dir != "" {
+				folder, file, _ = strings.Cut(rest, "/")
+			}
+			if written.DiskSequence == 0 || w.diskSequence != 0 && w.diskSequence != written.DiskSequence ||
+				!ValidWriteDir(folder) || !matchesWriteName(w.dir, folder, "", w.newDir) ||
+				!ValidWriteName(file) || !matchesWriteName(name, file, path.Ext(name), part.Offset == 0) {
+				return "", errors.New("Le fichier n’a pas pu être écrit sur la clé.")
+			}
+			w.dir, w.diskSequence, name = folder, written.DiskSequence, file
+		}
+		w.partition = partition
 		w.newDir = false
-		path = written.Path
+		writtenPath = written.Path
 		if w.OnWritten != nil {
 			w.OnWritten(n)
 		}
 	}
-	return path, nil
+	return writtenPath, nil
 }
 
 // CanWriteUpdate is a preflight check, not an identity: the VM must keep

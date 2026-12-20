@@ -102,7 +102,6 @@ var validBuildMode = regexp.MustCompile(`^(build|finish)$`)
 // starts from (Source, the cloud image of a system, or From, another
 // islet), the tags it puts on its versions, its resources.
 type Recipe struct {
-	Storage     string `json:"storage,omitempty"`
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
@@ -183,8 +182,6 @@ func (r Recipe) validate() error {
 		return utf8.RuneCountInString(s) <= max && strings.TrimSpace(s) == s && strings.IndexFunc(s, unicode.IsControl) < 0
 	}
 	switch {
-	case r.Storage != "" && r.Storage != catalog.StorageCommon && r.Storage != catalog.StoragePersonal:
-		return errors.New("stockage : common ou personal")
 	case !recipeID.MatchString(r.ID):
 		return errors.New("id : des minuscules, des chiffres et des tirets")
 	case r.Name == "" || !text(r.Name, 64):

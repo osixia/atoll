@@ -28,7 +28,6 @@ type CatalogOptions struct {
 	Name      string
 	Key       ed25519.PrivateKey
 	Mirrors   []string
-	Personal  []string
 }
 
 // MakeCatalog makes the signed catalog of the islet files of dir
@@ -56,15 +55,7 @@ func MakeCatalog(dir string, o CatalogOptions) (catalog.Catalog, error) {
 		if err != nil {
 			return catalog.Catalog{}, fmt.Errorf("%s : %w", filepath.Base(path), err)
 		}
-		if slices.Contains(o.Personal, item.ID) {
-			item.Storage = catalog.StoragePersonal
-		}
 		c.Items = append(c.Items, item)
-	}
-	for _, id := range o.Personal {
-		if !slices.ContainsFunc(c.Items, func(it catalog.Item) bool { return it.ID == id }) {
-			return catalog.Catalog{}, fmt.Errorf("Image personnelle inconnue : %s", id)
-		}
 	}
 	if err := c.Validate(); err != nil {
 		return catalog.Catalog{}, fmt.Errorf("Ce catalogue n’a pas pu être décrit : %w", err)

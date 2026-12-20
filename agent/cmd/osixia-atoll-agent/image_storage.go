@@ -2,14 +2,15 @@ package main
 
 import (
 	"errors"
+	"slices"
+
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 )
 
-// imageStorage never trusts a scope chosen by the UI. Only a trusted signed
-// registry entry naming this exact disk authorizes common storage. A file
-// imported without registry evidence is always personal.
+// imageStorage determines scope locally. The signature proves the publisher
+// and disk, never who may share them. No catalog means a personal file.
 func (s *islets) imageStorage(m isletfile.Manifest, proofs []*agentv1.SignedCatalog) (bool, *agentv1.SignedCatalog, error) {
 	if len(proofs) == 0 {
 		return true, nil, nil
@@ -29,20 +30,22 @@ func (s *islets) imageStorage(m isletfile.Manifest, proofs []*agentv1.SignedCata
 	if err != nil || c.Publisher != m.Publisher.ID {
 		return false, nil, errors.New("Le registre de cette image n’est pas vérifié.")
 	}
-	found := false
-	personal := true
 	for _, it := range c.Items {
 		if it.Architecture != m.Architecture || it.Version != m.Version || it.Disk != m.Disk.SHA256 || it.Islet != "" && it.Islet != m.Publisher.Islet {
 			continue
 		}
-		if found && personal != it.Personal() {
-			return false, nil, errors.New("Ce registre donne deux emplacements différents à la même image.")
+		// Each publisher has one trusted key. Match the entire key as well
+		// as the publisher, including across a change of organization.
+		if s.commonKeys != nil {
+			for _, k := range s.commonKeys() {
+				if k.Publisher == c.Publisher && slices.ContainsFunc(keys, func(t isletfile.Key) bool {
+					return t.Publisher == k.Publisher && slices.Equal(t.Public, k.Public)
+				}) {
+					return false, proof, nil
+				}
+			}
 		}
-		found = true
-		personal = it.Personal()
+		return true, proof, nil
 	}
-	if !found {
-		return false, nil, errors.New("Le registre doit être republié avec l’empreinte du disque de cette image.")
-	}
-	return personal, proof, nil
+	return false, nil, errors.New("Le registre doit être republié avec l’empreinte du disque de cette image.")
 }

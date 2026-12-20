@@ -67,8 +67,11 @@ func TestPrepareClosedDisksReplacesCurrentDiskWithSnapshotFreeCopy(t *testing.T)
 		t.Fatal(err)
 	}
 	workspace := filepath.Join(dir, "workspace")
-	tr := &policyTransfer{islets: &islets{images: images}, vaults: &vaults{uid: uint32(os.Getuid()),
+	tr := &policyTransfer{islets: &islets{images: images}, vaults: &vaults{uid: uint32(os.Getuid()) + 1,
 		call: func(ctx context.Context, req *vaultv1.Request) (*vaultv1.Response, error) {
+			if req.Uid != uint32(os.Getuid()) {
+				t.Fatal("disk conversion uses the session account")
+			}
 			switch req.Operation {
 			case vaultv1.Operation_OPERATION_OPEN_EXPORT_WORK:
 				if req.WorkBytes <= uint64(files[0].StoredSize()) {
@@ -96,7 +99,7 @@ func TestPrepareClosedDisksReplacesCurrentDiskWithSnapshotFreeCopy(t *testing.T)
 	}}
 	person := policybundle.Person{Key: "alice", SourceIslets: map[string]string{"bureau": id},
 		Policy: policy.Policy{Islets: map[string]policy.Islet{"bureau": {InitialImage: image}}}}
-	work, converted, err := tr.prepareClosedDisks(t.Context(), &person, tree, workspace, files)
+	work, converted, err := tr.prepareClosedDisks(t.Context(), &person, uint32(os.Getuid()), tree, workspace, files)
 	if err != nil {
 		t.Fatal(err)
 	}

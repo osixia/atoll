@@ -15,6 +15,7 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"log"
 	"net"
@@ -30,9 +31,34 @@ import (
 	updatev1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1"
 )
 
-// UID is the account of the relay, osixia-atoll-relay, which owns nothing on
-// the host (agent/deploy/osixia-atoll.sysusers).
-const UID = 64010
+// systemd allocates DynamicUser IDs from 61184 through 65519. The
+// agent rejects pre-existing user and group names before starting us.
+// Supplementary groups must not grant access to any other account.
+func relayIdentity(name string, uid int, groups []int) bool {
+	if uid < 61184 || uid > 65519 || len(name) != 31 || name[:7] != "atoll-r" {
+		return false
+	}
+	if _, err := hex.DecodeString(name[7:]); err != nil {
+		return false
+	}
+	for _, group := range groups {
+		if group != uid {
+			return false
+		}
+	}
+	return true
+}
+
+func restrictRelay() error {
+	uid := os.Getuid()
+	groups, err := os.Getgroups()
+	if err != nil || !relayIdentity(os.Getenv("USER"), uid, groups) {
+		return errors.New("invalid relay account")
+	}
+	// Also check the effective UID, real and effective GID, and all
+	// capabilities before installing the syscall filter on every thread.
+	return vminit.RestrictProcess(uid)
+}
 
 // MaxReport bounds a report frame.
 const MaxReport = 256
@@ -52,7 +78,7 @@ func main() {
 	size := flag.Uint64("size", 0, "bytes")
 	limit := flag.Uint64("limit", files.DefaultMaxTotalSize, "largest send the policy allows, in bytes")
 	flag.Parse()
-	if err := vminit.RestrictProcess(UID); err != nil {
+	if err := restrictRelay(); err != nil {
 		log.Fatalf("osixia-atoll-file-relay: %v", err)
 	}
 	if *updateMode {

@@ -92,7 +92,7 @@ func (a *App) loadIslets(engine environments.Engine) {
 	// The files of Osixia and of the catalogs trusted are verified by their
 	// keys, asked at each file. A revoked signature cannot be treated as
 	// an unknown one, even when unverified files are allowed.
-	a.Islets = &islets.Store{Dir: islets.DefaultDir(), ImagesDir: agentipc.Images, Machines: machines, Keys: a.trustedKeys,
+	a.Islets = &islets.Store{Dir: islets.DefaultDir(), ImagesDir: agentipc.Images, Machines: machines, Keys: a.trustedKeys, CommonKeys: a.commonCatalogKeys,
 		Unverified:  func() bool { return a.policy().UnverifiedAccepted(a.organizationNow()) },
 		RevokedKeys: func() []string { return a.organizationNow().RevokedKeys },
 		// Its signing key revoked, an installed islet is no longer verified.

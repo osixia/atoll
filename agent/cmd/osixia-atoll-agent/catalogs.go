@@ -317,6 +317,18 @@ func trustedNow(own catalogtrust.File, o policy.Organization, given []catalogtru
 	return catalogtrust.WithGiven(builtin, given, added)
 }
 
+// A preinstalled catalog or the organization's catalog can authorize a
+// common reference. A publisher trusted only for files has no catalog.
+func commonCatalogKeys(o policy.Organization) []isletfile.Key {
+	var keys []isletfile.Key
+	for _, c := range trustedNow(catalogtrust.File{}, o, nil) {
+		if c.URL != "" {
+			keys = append(keys, isletfile.Key{Publisher: c.Publisher, Public: c.Key})
+		}
+	}
+	return isletfile.Trusted(keys, o.RevokedKeys)
+}
+
 // trustedKeys are the keys of the catalogs trusted under own, o and given,
 // those revoked by this build or by the organisation left out: what
 // verifies the manifest of an islet added (islets.add), as the interface

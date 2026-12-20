@@ -43,6 +43,7 @@ type islets struct {
 	// when the organisation gives a catalog or the policy refuses such
 	// files (policy.UnverifiedAccepted, ARCHITECTURE.md 12.7).
 	keys         func() []isletfile.Key
+	commonKeys   func() []isletfile.Key
 	verifiedOnly func() bool
 	revokedKeys  func() []string
 	// applied is the policy that applies, nil without: an islet it requires
@@ -179,6 +180,7 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	}
 	identity.Image, identity.System, identity.Person = m.Disk.SHA256, m.System, s.person()
 	identity.Architecture = m.Architecture
+	identity.Backups = m.Wishes.Backups
 	if m.From != nil {
 		identity.Parent = m.From.SHA256
 	}
@@ -367,32 +369,37 @@ func (s *islets) entry(id string) (envlist.Entry, bool) {
 func (s *islets) authorizeReset(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.checkReset(id)
+}
+
+// checkReset runs under s.mu, including when completing a reset.
+func (s *islets) checkReset(id string) error {
 	if !s.allowed() {
 		return errors.New("Réinitialiser un îlot n’est pas permis sur cet ordinateur.")
 	}
 	entry, ok := s.entry(id)
-	if !ok || !entry.Islet {
+	if !ok || !entry.Islet || entry.Person != s.person() {
 		return errors.New("Îlot inconnu.")
 	}
-	// Authorization never changes what the disk may still contain.
+	if !entry.AllowsBackups() {
+		return errors.New("Cet îlot ne peut pas être réinitialisé.")
+	}
 	return nil
 }
 
-// authorizeRemoval is authorizeReset, and lets the interface remove an islet
-// it still has that is not here at all: no disk, no VM, nothing this
-// computer guards for it; the policy still decides.
+// Removal is independent of backup support. The interface may also need
+// to remove a local record for which the agent has no disk or VM.
 func (s *islets) authorizeRemoval(id string) error {
-	err := s.authorizeReset(id)
-	if err != nil && managedIsletID.MatchString(id) {
-		s.mu.Lock()
-		_, known := s.entry(id)
-		allowed := s.allowed()
-		s.mu.Unlock()
-		if !known && allowed {
-			return nil
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.allowed() {
+		return errors.New("Retirer un îlot n’est pas permis sur cet ordinateur.")
 	}
-	return err
+	entry, known := s.entry(id)
+	if known && !entry.Islet || !known && !managedIsletID.MatchString(id) {
+		return errors.New("Îlot inconnu.")
+	}
+	return nil
 }
 
 // withoutIslet gives rules of sends that no longer name id.
@@ -438,19 +445,22 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				return &agentv1.Response{Error: "Îlot inconnu."}
 			}
 		case agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_COMPLETE_ISLET_RESET:
-			authorize := s.authorizeReset
-			if r.Action == agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET {
-				authorize = s.authorizeRemoval
-			}
-			err := authorize(r.Environment)
-			if err == nil && r.Action == agentv1.Action_ACTION_COMPLETE_ISLET_RESET {
+			var err error
+			switch {
+			case r.Action == agentv1.Action_ACTION_COMPLETE_ISLET_RESET:
 				s.mu.Lock()
-				if s.updates != nil && s.updates.isRunning(r.Environment) {
-					err = errIsletRunning
-				} else {
-					err = s.trusted.Reset(r.Environment)
+				if err = s.checkReset(r.Environment); err == nil {
+					if s.updates != nil && s.updates.isRunning(r.Environment) {
+						err = errIsletRunning
+					} else {
+						err = s.trusted.Reset(r.Environment)
+					}
 				}
 				s.mu.Unlock()
+			case r.ConfirmIsletReset:
+				err = s.authorizeReset(r.Environment)
+			default:
+				err = s.authorizeRemoval(r.Environment)
 			}
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
@@ -524,6 +534,15 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			}
 			if err != nil {
 				response.Error = err.Error()
+			}
+			return response
+		case agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP, agentv1.Action_ACTION_CLEAN_ISLET_IMAGES:
+			result, err := s.cleanupImages(ctx, r.Action == agentv1.Action_ACTION_CLEAN_ISLET_IMAGES, r.IsletCleanupToken)
+			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				response.Error = err.Error()
+			} else {
+				response.IsletCleanup = result
 			}
 			return response
 		case agentv1.Action_ACTION_KEEP_ISLET_IMAGE:

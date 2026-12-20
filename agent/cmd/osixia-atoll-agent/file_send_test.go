@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	filerelayv1 "github.com/osixia/atoll/agent/internal/filerelayproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -238,5 +240,89 @@ func TestPrepareFilesPorts(t *testing.T) {
 	}
 	if err := prepareFilesPorts(link, os.Getuid()); err == nil {
 		t.Fatal("a link taken for the folder")
+	}
+}
+
+func TestRelayDynamicAccount(t *testing.T) {
+	account := relayAccount()
+	if account == relayAccount() || len(account) != 31 || !strings.HasPrefix(account, "atoll-r") {
+		t.Fatal("relay name is invalid or reused")
+	}
+	props := map[string]any{}
+	for _, property := range relayProperties(account, nil, nil) {
+		props[property.Name] = property.Value.Value()
+	}
+	if props["DynamicUser"] != true || props["User"] != account || props["Group"] != account {
+		t.Fatal("missing dynamic relay account")
+	}
+	if props["RootDirectory"] != relayRoot || props["NoNewPrivileges"] != true || props["CapabilityBoundingSet"] != uint64(0) ||
+		props["PrivateNetwork"] != true || props["PrivateIPC"] != true {
+		t.Fatal("incomplete relay confinement")
+	}
+	if err := checkRelayAccount(t.Context(), account); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRelayAccount(t.Context(), "root"); err == nil {
+		t.Fatal("existing account accepted")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := checkRelayAccount(ctx, account); err == nil {
+		t.Fatal("lookup failure accepted")
+	}
+}
+
+// Observe credentials on the first request, before either viewer answers.
+// Both units must be alive at the same time: UID recycling later is fine.
+func TestConcurrentRealSystemdRelays(t *testing.T) {
+	if os.Geteuid() != 0 || os.Getenv("OSIXIA_ATOLL_TEST_SYSTEMD") != "1" {
+		t.Skip("requires explicit systemd integration run as root")
+	}
+	start := func() *net.UnixConn {
+		t.Helper()
+		src, peer := clipPair(t)
+		raw, err := peer.SyscallConn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var optionErr error
+		if err := raw.Control(func(fd uintptr) {
+			optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_PASSCRED, 1)
+		}); err != nil || optionErr != nil {
+			t.Fatalf("SO_PASSCRED: %v %v", err, optionErr)
+		}
+		w, err := startClipboardRelay(t.Context(), src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(w.close)
+		src.Close()
+		return peer
+	}
+	credential := func(peer *net.UnixConn) *unix.Ucred {
+		t.Helper()
+		if err := peer.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		oob := make([]byte, unix.CmsgSpace(unix.SizeofUcred))
+		_, n, _, _, err := peer.ReadMsgUnix(make([]byte, 1), oob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages, err := unix.ParseSocketControlMessage(oob[:n])
+		if err != nil || len(messages) != 1 {
+			t.Fatalf("missing credentials: %v", err)
+		}
+		cred, err := unix.ParseUnixCredentials(&messages[0])
+		if err != nil || cred.Uid < 61184 || cred.Uid > 65519 || cred.Gid != cred.Uid {
+			t.Fatalf("invalid credentials: %v %v", cred, err)
+		}
+		return cred
+	}
+	first := start()
+	second := start()
+	a, b := credential(first), credential(second)
+	if a.Uid == b.Uid || a.Pid == b.Pid {
+		t.Fatal("two concurrent relays share an identity")
 	}
 }

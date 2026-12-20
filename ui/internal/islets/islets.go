@@ -136,6 +136,7 @@ type Progress struct {
 // Store holds the islets of a directory.
 type Store struct {
 	sourceProof   *agentv1.SignedCatalog
+	CommonKeys    func() []isletfile.Key
 	ReserveSource func(context.Context, []byte, []byte, string, string, string, *agentv1.SignedCatalog) (string, error)
 	KeepSource    func(context.Context, []byte, []byte, string, *agentv1.SignedCatalog, func(int64, int64)) error
 	// Dir holds the islets of the person, and the images they froze.

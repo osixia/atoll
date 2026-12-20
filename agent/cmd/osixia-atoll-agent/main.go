@@ -300,6 +300,9 @@ func main() {
 	// whoever the person chosen.
 	usbBefore := func() bool { return policies.Computer().USBBeforeOpening() }
 	bluetoothBeforeOpening := func() bool { return policies.Computer().BluetoothBeforeOpening() }
+	usbInputAllowed = func(firstKeyboard bool) bool {
+		return spaceOpen() || usbBefore() || firstKeyboard && space != nil && space.beforeFirstOpening()
+	}
 	retaining(retainedInputs, person, spaceOpen, usbBefore, bluetoothBeforeOpening, lid)
 	lockAdmitting(retainedInputs, person, station.Locked)
 	// The Bluetooth as the computer and the opening allow it, then as the
@@ -733,6 +736,8 @@ func main() {
 	if err := os.Chown(*socket, 0, served.gid); err != nil {
 		log.Fatal(err)
 	}
+	// Reserve before serving any session, even if USB is currently off.
+	firstAgent := claimFirstKeyboard(filepath.Dir(*socket))
 	// The captive portal VM, piloted here (ARCHITECTURE.md 9.4).
 	portal := &portalVM{computer: policies.Computer, sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget,
 		setBy: func() string { return policies.SetBy(person(), "portalPages") }}
@@ -889,6 +894,7 @@ func main() {
 		keys: func() []isletfile.Key {
 			return trustedKeys(catalogs.File(), policies.Organization(), servedGiven.given())
 		},
+		commonKeys:   func() []isletfile.Key { return commonCatalogKeys(policies.Organization()) },
 		verifiedOnly: func() bool { return !applied().UnverifiedAccepted(policies.Organization()) },
 		revokedKeys:  func() []string { return policies.Organization().RevokedKeys },
 		applied:      applied, consumeInitial: consumeInitialSettings(policies, trusted, person, stateChanges.bump),
@@ -1371,6 +1377,7 @@ func main() {
 	// The vault required closed, or open again: the islets lose their
 	// devices and network, or get their network back.
 	managedUSB := managedUSBAccess{
+		files: keysOfComputer,
 		rules: deviceRuleStore, access: deviceAccess,
 		computer: func() bool { return computerKeyFiles() != nil },
 	}
@@ -1764,6 +1771,7 @@ func main() {
 			return nil
 		}); err != nil {
 			log.Printf("session of a person already open: %v", err)
+			firstAgent = false
 		}
 		if id := person(); id != "" {
 			if a, err := binding.lookup(id); err != nil {
@@ -1773,6 +1781,12 @@ func main() {
 			} else {
 				prepare(id)
 			}
+		}
+	}
+	if usb != nil && firstAgent {
+		usb.FirstKeyboard = func() bool {
+			return !handover.started.Load() && space.beforeFirstOpening() &&
+				station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED && !lid.Keyboard()
 		}
 	}
 	// The state of the vault, read once now: a vault left open by an
@@ -1915,11 +1929,12 @@ func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error)
 		}
 	}
 	return withLending(&usbvm.Manager{Changed: stateChanges.bump, IsletsLocked: isletsLocked,
-		Used:       func(identity, name string, keyboard bool) { usbUsed(identity, name, keyboard) },
-		Wanted:     func() bool { return usbWanted() },
-		BootAdmits: func(identity string) bool { return usbBootAdmit(identity) },
-		LockAdmits: func(identity string) bool { return usbLockAdmit(identity) },
-		FallsBack:  func() bool { return usbFallback() },
+		Used:         func(identity, name string, keyboard bool) { usbUsed(identity, name, keyboard) },
+		Wanted:       func() bool { return usbWanted() },
+		InputAllowed: usbInputAllowed,
+		BootAdmits:   func(identity string) bool { return usbBootAdmit(identity) },
+		LockAdmits:   func(identity string) bool { return usbLockAdmit(identity) },
+		FallsBack:    func() bool { return usbFallback() },
 		Config: usbvm.Config{
 			Sockets:      agentipc.USBSockets,
 			AudioSockets: agentipc.AudioSockets,

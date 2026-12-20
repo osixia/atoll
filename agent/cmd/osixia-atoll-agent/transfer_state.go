@@ -26,11 +26,11 @@ func personalPayload(person policybundle.Person) bool {
 // osixia-atoll-agent sealed them (ARCHITECTURE.md 8.6): none when there are
 // none, or when their file was removed, changed or is not valid, as when
 // the space opens (ownCatalogs).
-func (t *policyTransfer) sourceCatalogs(source, person string) (*catalogtrust.File, error) {
+func (t *policyTransfer) sourceCatalogs(source exportSpace, person string) (*catalogtrust.File, error) {
 	if t.sealer == nil || t.vaults == nil {
 		return nil, nil
 	}
-	dir, err := personaldir.OpenReadOnly(source, int(t.vaults.account()))
+	dir, err := personaldir.OpenReadOnly(source.path, int(source.uid))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -191,7 +191,7 @@ func (t *policyTransfer) optionsContext(ctx context.Context, administratorCode s
 		if err != nil {
 			return nil, err
 		}
-		state, readErr := readTransferState(source, int(t.vaults.account()))
+		state, readErr := readTransferState(source.path, int(source.uid))
 		own, catalogsErr := t.sourceCatalogs(source, person.Key)
 		if err := errors.Join(readErr, catalogsErr, closeSource()); err != nil {
 			return nil, err

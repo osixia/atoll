@@ -365,11 +365,11 @@ func TestImportedCatalogsSealedInTheNewSpace(t *testing.T) {
 	if f := got.File(); len(f.Catalogs) != 1 || f.Catalogs[0].Publisher != "atelier" || len(f.Removed) != 1 {
 		t.Fatalf("catalogs in the new space: %+v", f)
 	}
-	transfer := &policyTransfer{vaults: &vaults{uid: uint32(os.Getuid())}, sealer: pending.sealer}
-	if read, err := transfer.sourceCatalogs(space, id); err != nil || read == nil || read.Catalogs[0].URL != own.Catalogs[0].URL {
+	transfer := &policyTransfer{vaults: &vaults{uid: uint32(os.Getuid()) + 1}, sealer: pending.sealer}
+	if read, err := transfer.sourceCatalogs(exportSpace{space, uint32(os.Getuid())}, id); err != nil || read == nil || read.Catalogs[0].URL != own.Catalogs[0].URL {
 		t.Fatalf("export: %+v %v", read, err)
 	}
-	if read, err := transfer.sourceCatalogs(space, "other"); err != nil || read != nil {
+	if read, err := transfer.sourceCatalogs(exportSpace{space, uint32(os.Getuid())}, "other"); err != nil || read != nil {
 		t.Fatalf("sealed for another person read: %+v %v", read, err)
 	}
 }

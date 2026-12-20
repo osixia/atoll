@@ -193,6 +193,7 @@ func (d *managedIslet) hostUSB(ctx context.Context, address hostUSBAddress, devi
 }
 
 type managedUSBAccess struct {
+	files    *computerFiles
 	rules    *deviceRules
 	access   *deviceAccess
 	computer func() bool
@@ -255,6 +256,13 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 	if present {
 		return nil
 	}
+	// Exclude writes until libvirt has taken the device away from the
+	// storage driver. Once returned, it has a new disk sequence.
+	release, err := a.files.store.Transfer(device.BusId)
+	if err != nil {
+		return errors.New("Ce périphérique est encore utilisé par cet ordinateur.")
+	}
+	defer release()
 	if err := d.hostUSB(ctx, address, device); err != nil {
 		return err
 	}

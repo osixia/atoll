@@ -30,6 +30,7 @@ func TestReadRecipe(t *testing.T) {
 		"short print":   strings.Replace(baseRecipe, "%s", "abc", 1),
 		"http":          strings.Replace(strings.Replace(baseRecipe, "%s", strings.Repeat("a", 128), 1), "https://", "http://", 1),
 		"unknown field": strings.Replace(good, `"system"`, `"extra": 1, "system"`, 1),
+		"storage":       strings.Replace(good, `"system"`, `"storage": "personal", "system"`, 1),
 		"windows":       strings.Replace(good, `"linux"`, `"windows"`, 1),
 		"both starts":   strings.Replace(good, `"tags"`, `"from": "autre", "tags"`, 1),
 		"id":            strings.Replace(good, `"debian"`, `"Debian 13"`, 1),

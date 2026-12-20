@@ -154,7 +154,7 @@ func (a *App) catalogSources() []namedSource {
 			publication = a.Agent.IsletAuthorities
 		}
 		sources = append(sources, namedSource{id: catalogTrusted + t.Publisher, name: settings.DisplayName(t.Name, t.Publisher), removable: a.Agent != nil && !managed && !t.Given,
-			Source: catalogs.Source{Publication: publication, URL: t.URL, ServerPin: t.ServerPin, Keys: isletfile.Trusted([]isletfile.Key{{Publisher: t.Publisher, Public: t.Key}}, a.organizationNow().RevokedKeys), Token: a.catalogToken(t)}})
+			Source: catalogs.Source{Shared: !t.Given && (managed || t.Builtin), Publication: publication, URL: t.URL, ServerPin: t.ServerPin, Keys: isletfile.Trusted([]isletfile.Key{{Publisher: t.Publisher, Public: t.Key}}, a.organizationNow().RevokedKeys), Token: a.catalogToken(t)}})
 	}
 	return sources
 }
@@ -195,6 +195,17 @@ func (a *App) catalogToken(t agentclient.TrustedCatalog) string {
 		return ""
 	}
 	return a.Catalogs.PinnedToken(t.URL, t.ServerPin, t.Key)
+}
+
+func (a *App) commonCatalogKeys() []isletfile.Key {
+	org := a.organizationNow()
+	var keys []isletfile.Key
+	for _, t := range a.trustedCatalogs() {
+		if t.URL != "" && !t.Given && (t.Builtin || !org.CatalogsAddable()) {
+			keys = append(keys, isletfile.Key{Publisher: t.Publisher, Public: t.Key})
+		}
+	}
+	return isletfile.Trusted(keys, org.RevokedKeys)
 }
 
 // trustedKeys are the keys of the catalogs trusted, without those this

@@ -1065,16 +1065,22 @@ func (x *FileContent) GetError() string {
 // new folder, dir-2 to dir-9 when taken; otherwise one made before. The VM
 // answers with a FileWritten, then ends the stream.
 type WriteFile struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	BusId         string                 `protobuf:"bytes,1,opt,name=bus_id,json=busId,proto3" json:"bus_id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Data          []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
-	Dir           string                 `protobuf:"bytes,4,opt,name=dir,proto3" json:"dir,omitempty"`
-	NewDir        bool                   `protobuf:"varint,5,opt,name=new_dir,json=newDir,proto3" json:"new_dir,omitempty"`
-	Offset        uint64                 `protobuf:"varint,6,opt,name=offset,proto3" json:"offset,omitempty"`
-	Last          bool                   `protobuf:"varint,7,opt,name=last,proto3" json:"last,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	BusId  string                 `protobuf:"bytes,1,opt,name=bus_id,json=busId,proto3" json:"bus_id,omitempty"`
+	Name   string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Data   []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	Dir    string                 `protobuf:"bytes,4,opt,name=dir,proto3" json:"dir,omitempty"`
+	NewDir bool                   `protobuf:"varint,5,opt,name=new_dir,json=newDir,proto3" json:"new_dir,omitempty"`
+	Offset uint64                 `protobuf:"varint,6,opt,name=offset,proto3" json:"offset,omitempty"`
+	Last   bool                   `protobuf:"varint,7,opt,name=last,proto3" json:"last,omitempty"`
+	// Ordinary writes repeat the partition and disk sequence acknowledged
+	// on the first part, also on later files. Updates keep their own mount.
+	Partition    string `protobuf:"bytes,8,opt,name=partition,proto3" json:"partition,omitempty"`
+	DiskSequence uint64 `protobuf:"varint,9,opt,name=disk_sequence,json=diskSequence,proto3" json:"disk_sequence,omitempty"`
+	// Set only on the first ordinary write, before the partition is known.
+	ChoosePartition bool `protobuf:"varint,10,opt,name=choose_partition,json=choosePartition,proto3" json:"choose_partition,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *WriteFile) Reset() {
@@ -1156,6 +1162,27 @@ func (x *WriteFile) GetLast() bool {
 	return false
 }
 
+func (x *WriteFile) GetPartition() string {
+	if x != nil {
+		return x.Partition
+	}
+	return ""
+}
+
+func (x *WriteFile) GetDiskSequence() uint64 {
+	if x != nil {
+		return x.DiskSequence
+	}
+	return 0
+}
+
+func (x *WriteFile) GetChoosePartition() bool {
+	if x != nil {
+		return x.ChoosePartition
+	}
+	return false
+}
+
 // FileWritten is the path of the file written, as File.path, its partition
 // first, then its folder, if any, and its name; error tells why it could not
 // be.
@@ -1163,6 +1190,7 @@ type FileWritten struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	DiskSequence  uint64                 `protobuf:"varint,3,opt,name=disk_sequence,json=diskSequence,proto3" json:"disk_sequence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1209,6 +1237,13 @@ func (x *FileWritten) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *FileWritten) GetDiskSequence() uint64 {
+	if x != nil {
+		return x.DiskSequence
+	}
+	return 0
 }
 
 // Input asks for the input of the keyboards and mice of the VM: the VM
@@ -2238,7 +2273,7 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"iso_member\x18\x06 \x01(\tR\tisoMember\"7\n" +
 	"\vFileContent\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xa1\x01\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\x8f\x02\n" +
 	"\tWriteFile\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -2246,10 +2281,15 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"\x03dir\x18\x04 \x01(\tR\x03dir\x12\x17\n" +
 	"\anew_dir\x18\x05 \x01(\bR\x06newDir\x12\x16\n" +
 	"\x06offset\x18\x06 \x01(\x04R\x06offset\x12\x12\n" +
-	"\x04last\x18\a \x01(\bR\x04last\"7\n" +
+	"\x04last\x18\a \x01(\bR\x04last\x12\x1c\n" +
+	"\tpartition\x18\b \x01(\tR\tpartition\x12#\n" +
+	"\rdisk_sequence\x18\t \x01(\x04R\fdiskSequence\x12)\n" +
+	"\x10choose_partition\x18\n" +
+	" \x01(\bR\x0fchoosePartition\"\\\n" +
 	"\vFileWritten\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\a\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12#\n" +
+	"\rdisk_sequence\x18\x03 \x01(\x04R\fdiskSequence\"\a\n" +
 	"\x05Input\"\xd3\x01\n" +
 	"\fInputMessage\x12<\n" +
 	"\x06device\x18\x01 \x01(\v2\".osixia.atoll.usbvm.v1.InputDeviceH\x00R\x06device\x12?\n" +

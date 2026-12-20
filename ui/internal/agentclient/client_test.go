@@ -164,3 +164,21 @@ func TestLevelWithoutAnyMedium(t *testing.T) {
 		t.Fatalf("kept from the Wi-Fi in use: %v", got)
 	}
 }
+
+func TestIsletCleanupConfirmation(t *testing.T) {
+	c, ipc := clientFixture()
+	if _, err := c.IsletCleanup(t.Context(), false, ""); err == nil {
+		t.Fatal("missing response treated as an empty cache")
+	}
+	token := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	ipc.response.IsletCleanup = &agentv1.IsletCleanup{Token: token, DiskBytes: 4096}
+	preview, err := c.IsletCleanup(t.Context(), false, "")
+	if err != nil || preview.Bytes != 4096 || ipc.request.Action != agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP {
+		t.Fatal(preview, err)
+	}
+	ipc.response.IsletCleanup.Token = ""
+	result, err := c.IsletCleanup(t.Context(), true, preview.Token)
+	if err != nil || result.Bytes != 4096 || ipc.request.Action != agentv1.Action_ACTION_CLEAN_ISLET_IMAGES || ipc.request.IsletCleanupToken != token {
+		t.Fatal(result, err)
+	}
+}

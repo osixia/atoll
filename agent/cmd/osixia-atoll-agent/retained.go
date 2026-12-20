@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/osixia/atoll/agent/internal/btvm"
@@ -17,18 +19,36 @@ import (
 // souris retenus, et l’écran de connexion »), told by the USB and Bluetooth
 // VMs, set in main before they run.
 var (
-	usbUsed      = func(identity, name string, keyboard bool) {}
-	usbBootAdmit = func(identity string) bool { return true }
-	usbLockAdmit = func(identity string) bool { return false }
-	btUsed       = func(address, name string, keyboard bool) {}
-	usbWanted    = func() bool { return true }
+	usbUsed         = func(identity, name string, keyboard bool) {}
+	usbBootAdmit    = func(identity string) bool { return false }
+	usbLockAdmit    = func(identity string) bool { return false }
+	btUsed          = func(address, name string, keyboard bool) {}
+	usbWanted       = func() bool { return true }
+	usbInputAllowed func(bool) bool
 )
+
+// claimFirstKeyboard reserves the exception for the first agent of this
+// boot. The service keeps its root-owned directory under /run across
+// restarts. One marker covers all accounts, even before a person is chosen.
+func claimFirstKeyboard(dir string) bool {
+	f, err := os.OpenFile(filepath.Join(dir, "first-keyboard"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			log.Printf("first keyboard: automatic admission disabled: %v", err)
+		}
+		return false
+	}
+	if err := f.Close(); err != nil {
+		log.Printf("first keyboard: automatic admission disabled: %v", err)
+		return false
+	}
+	return true
+}
 
 // retaining sets what the VMs tell: a keyboard or a mouse used once the
 // space of the person is open is retained for them, a Bluetooth one only
 // where their policy allows the Bluetooth; at the start, a keyboard passes
-// at once when retained, or when none could answer otherwise (no keyboard
-// of the computer itself, none retained).
+// at once when retained. The USB manager handles the first keyboard separately.
 //
 // Before any space opens, the USB VM runs only for a keyboard or a mouse
 // retained, or without a keyboard of the computer itself (its lid closed,
@@ -51,10 +71,7 @@ func retaining(store *retained.Store, person func() string, open func() bool, us
 	usbUsed = func(identity, name string, keyboard bool) { retain(retained.USB, identity, name, keyboard) }
 	btUsed = func(address, name string, keyboard bool) { retain(retained.Bluetooth, address, name, keyboard) }
 	usbBootAdmit = func(identity string) bool {
-		if store.Has(retained.USB, identity) {
-			return true
-		}
-		return !store.Any(retained.USB, true) && !store.Any(retained.Bluetooth, true) && !lid.Keyboard()
+		return store.HasKeyboard(retained.USB, identity)
 	}
 	usbWanted = func() bool {
 		return open() || !lid.Keyboard() || usb() && (store.Any(retained.USB, false) || bluetooth() && store.Any(retained.Bluetooth, false))
@@ -64,7 +81,7 @@ func retaining(store *retained.Store, person func() string, open func() bool, us
 // lockAdmitting sets what passes while the computer is locked
 // (ARCHITECTURE.md 11.1.3): a USB keyboard plugged in again passes at once
 // when the person locked retained it, as at the start, and stays accepted
-// once unlocked; any other waits, without a question on the locked screen.
+// once unlocked; any other waits, for approval on the locked screen.
 func lockAdmitting(store *retained.Store, person func() string, locked func() bool) {
 	usbLockAdmit = func(identity string) bool {
 		p := person()

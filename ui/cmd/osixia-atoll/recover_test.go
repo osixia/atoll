@@ -1,8 +1,10 @@
 package main
 
 import (
-	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"bytes"
 	"testing"
+
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
 func TestReturned(t *testing.T) {
@@ -24,5 +26,20 @@ func TestReturned(t *testing.T) {
 	list[0].Holder = agentv1.Holder_HOLDER_VM
 	if returned(list) {
 		t.Fatal("function still isolated")
+	}
+}
+
+func TestOptionalRecovery(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		var out bytes.Buffer
+		if run([]string{"help"}, &out, installed) != 0 ||
+			bytes.Contains(out.Bytes(), []byte("recover")) != installed ||
+			!bytes.Contains(out.Bytes(), []byte("islet")) {
+			t.Fatalf("recovery installed %t: %s", installed, &out)
+		}
+	}
+	var out bytes.Buffer
+	if run([]string{"recover"}, &out, false) != 2 || bytes.Contains(out.Bytes(), []byte("recover")) {
+		t.Fatalf("accepted unavailable command: %s", &out)
 	}
 }

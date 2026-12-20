@@ -4,19 +4,51 @@ import (
 	"context"
 	"crypto/ed25519"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/policy"
 )
+
+// A preflight for the previous version cannot authorize a reset after the
+// installed version changes. Check the managed path even when the interface
+// bypasses preflight and requests a confirmed reset directly.
+func TestManagedResetRechecksBackupsAfterVersionChange(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	public, key, _ := ed25519.GenerateKey(nil)
+	s.keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
+	id, err := s.add(t.Context(), resetManifest, isletfile.Sign(resetManifest, key), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &managedIslet{owner: s.person()}
+	d.ready.Store(true)
+	domains := &managedIslets{domains: map[string]*managedIslet{id: d}}
+	next := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
+	call := withManagedIslets(next, domains, s.trusted, s.person, func() bool { return true },
+		nil, managedUSBAccess{}, func() policy.Policy { return policy.Policy{} }, s.authorizeReset)
+	r := &agentv1.Request{Action: agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, Environment: id, ConfirmIsletReset: true}
+	if reply := call(t.Context(), r); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	if err := s.trusted.Updated(id, "2", false, false, strings.Repeat("b", 64), ""); err != nil {
+		t.Fatal(err)
+	}
+	r.Action = agentv1.Action_ACTION_MANAGED_ISLET_RESET
+	if reply := call(t.Context(), r); reply.Error != "Cet îlot ne peut pas être réinitialisé." {
+		t.Fatalf("direct reset after losing backup support: %q", reply.Error)
+	}
+}
 
 func TestResetAuthorizationDoesNotMakeUsedDiskReplaceable(t *testing.T) {
 	s, _, _ := testIslets(t, true)
 	ctx := context.Background()
 	public, key, _ := ed25519.GenerateKey(nil)
 	s.keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
-	id, err := s.add(ctx, testManifest, isletfile.Sign(testManifest, key), "")
+	id, err := s.add(ctx, resetManifest, isletfile.Sign(resetManifest, key), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +121,7 @@ func TestPreparedUpdateSurvivesRestartWithoutPrematureCommit(t *testing.T) {
 	if err := s.commitIsletUpdate(id, "2"); err == nil {
 		t.Fatal("unprepared commit accepted")
 	}
-	if err := s.updates.state.Prepare(id, isletupdate.Prepared{From: "1", Version: "2", Ephemeral: false}); err != nil {
+	if err := s.updates.state.Prepare(id, isletupdate.Prepared{From: "1", Version: "2", Backups: true}); err != nil {
 		t.Fatal(err)
 	}
 	if e, _ := s.entry(id); e.Version != "1" {
@@ -105,6 +137,9 @@ func TestPreparedUpdateSurvivesRestartWithoutPrematureCommit(t *testing.T) {
 	}
 	if err := s.commitIsletUpdate(id, "2"); err != nil {
 		t.Fatal("lost reply not repeatable", err)
+	}
+	if err := s.authorizeReset(id); err != nil {
+		t.Fatal("lost backup permission across restart", err)
 	}
 	if _, ok := s.updates.state.Prepared(id); ok {
 		t.Fatal("journal retained after completion")

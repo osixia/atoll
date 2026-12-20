@@ -101,6 +101,7 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 	if m.relays == nil {
 		m.relays = map[string]*relay{}
 	}
+	delete(m.writeAccess, busID)
 	m.relays[busID] = r
 	go m.accept(busID, r)
 	log.Printf("usbvm: %s attached to %s", busID, environment)

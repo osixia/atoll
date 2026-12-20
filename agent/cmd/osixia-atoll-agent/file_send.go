@@ -2,17 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,8 +30,6 @@ import (
 )
 
 const (
-	// relayUID is the account of the file relay (cmd/osixia-atoll-file-relay).
-	relayUID = 64010
 	// relayRoot is the empty root of the relay, which holds only its program.
 	relayRoot = "/usr/libexec/osixia-atoll/file-relay-root"
 	// maxReport bounds a report of the relay (cmd/osixia-atoll-file-relay MaxReport).
@@ -490,9 +489,6 @@ const (
 	relayTasks  = 32
 )
 
-// relayUnits numbers the units of the relays.
-var relayUnits atomic.Uint64
-
 // startRelay starts cmd/osixia-atoll-file-relay as a transient service of systemd, which
 // confines it: the agent itself has no right to change account, root or
 // namespaces. In its empty root, without /proc, under its own account,
@@ -534,9 +530,9 @@ type relayProperty struct {
 	Value dbus.Variant
 }
 
-// Both modes use exactly the same confinement and executable. Only their
+// All modes use exactly the same confinement and executable. Only their
 // already-open descriptors and mode arguments differ.
-func relayProperties(argv []string, files []*os.File) []relayProperty {
+func relayProperties(account string, argv []string, files []*os.File) []relayProperty {
 	type exec struct {
 		Path   string
 		Argv   []string
@@ -550,13 +546,16 @@ func relayProperties(argv []string, files []*os.File) []relayProperty {
 	for i, f := range files {
 		descriptors[i] = fd{dbus.UnixFD(f.Fd()), fmt.Sprintf("port%d", i)}
 	}
-	id := strconv.Itoa(relayUID)
 	props := []relayProperty{
 		{"Description", dbus.MakeVariant("Osixia Atoll file relay")},
 		{"ExecStart", dbus.MakeVariant([]exec{{"/osixia-atoll-file-relay", argv, false}})},
 		{"ExtraFileDescriptors", dbus.MakeVariant(descriptors)},
-		{"User", dbus.MakeVariant(id)},
-		{"Group", dbus.MakeVariant(id)},
+		{"DynamicUser", dbus.MakeVariant(true)},
+		{"User", dbus.MakeVariant(account)},
+		{"Group", dbus.MakeVariant(account)},
+		// DynamicUser implies private temporary directories. The relay
+		// needs no writable scratch space, even private to this unit.
+		{"InaccessiblePaths", dbus.MakeVariant([]string{"-/tmp", "-/var/tmp"})},
 		{"RootDirectory", dbus.MakeVariant(relayRoot)},
 		{"WorkingDirectory", dbus.MakeVariant("/")},
 		{"Environment", dbus.MakeVariant([]string{"GOMAXPROCS=2"})},
@@ -583,16 +582,42 @@ func relayProperties(argv []string, files []*os.File) []relayProperty {
 	return props
 }
 
+// A fresh unit also gets a fresh account, even across agent restarts.
+// 31 characters fit a Linux account name. No guest input enters the name.
+func relayAccount() string {
+	var id [12]byte
+	rand.Read(id[:])
+	return fmt.Sprintf("atoll-r%x", id)
+}
+
+// DynamicUser reuses a static user or group of the same name if present.
+// Consult NSS, including site accounts that a static Go binary cannot see.
+// Only getent's explicit "not found" permits the launch.
+func checkRelayAccount(ctx context.Context, account string) error {
+	for _, database := range []string{"passwd", "group"} {
+		err := exec.CommandContext(ctx, "/usr/bin/getent", database, account).Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 2 {
+			return fmt.Errorf("file relay: account already known or lookup failed in %s", database)
+		}
+	}
+	return nil
+}
+
 func startRelayUnit(ctx context.Context, argv []string, files []*os.File) (func(), error) {
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("system bus: %w", err)
 	}
 	defer conn.Close()
-	props := relayProperties(argv, files)
-	name := fmt.Sprintf("osixia-atoll-file-relay-%d-%d.service", os.Getpid(), relayUnits.Add(1))
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	account := relayAccount()
+	if err := checkRelayAccount(ctx, account); err != nil {
+		return nil, err
+	}
+	props := relayProperties(account, argv, files)
+	name := account + ".service"
 	var job dbus.ObjectPath
 	err = conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1").CallWithContext(ctx,
 		"org.freedesktop.systemd1.Manager.StartTransientUnit", 0, name, "fail", props, []struct {

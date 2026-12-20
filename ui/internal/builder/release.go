@@ -165,7 +165,6 @@ func (s *Store) Release(ctx context.Context, o ReleaseOptions) (catalog.Catalog,
 			return catalog.Catalog{}, err
 		}
 		item.Recipe = prints[r.ID]
-		item.Storage = r.Storage
 		if err := o.To.Put(ctx, o.Out, item, o.Log); err != nil {
 			return catalog.Catalog{}, err
 		}

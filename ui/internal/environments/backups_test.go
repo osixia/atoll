@@ -35,6 +35,44 @@ func (p *backupProbe) SaveBackup(ctx context.Context, id, label string) error {
 	return p.Simulated.SaveBackup(ctx, id, label)
 }
 
+type deniedBackupProbe struct{ backupProbe }
+
+func (p *deniedBackupProbe) Backups(ctx context.Context, id string) (BackupList, error) {
+	list, err := p.Simulated.Backups(ctx, id)
+	list.canSaveRestore = false
+	return list, err
+}
+
+func TestBackupDeniedBeforeStop(t *testing.T) {
+	ctx := context.Background()
+	p := &deniedBackupProbe{}
+	m := &Manager{Engine: p}
+	const id = "debian"
+	if err := p.Simulated.SaveBackup(ctx, id, "A"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := m.Backups(ctx, id)
+	if err != nil || len(list.Points) != 1 {
+		t.Fatalf("listing existing point: %v, %v", list, err)
+	}
+	point := list.Points[0].ID
+	if err := p.Start(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SaveBackup(ctx, id, "B"); err == nil || p.saved {
+		t.Fatal("save accepted without permission")
+	}
+	if err := m.RestoreBackup(ctx, id, point); err == nil {
+		t.Fatal("restore accepted without permission")
+	}
+	if state, err := p.State(ctx, id); err != nil || state != StateRunning {
+		t.Fatalf("denied change interrupted the islet: %v, %v", state, err)
+	}
+	if err := m.DeleteBackup(ctx, id, point); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBackupCapabilityAndPreflight(t *testing.T) {
 	ctx := context.Background()
 	p := &backupProbe{}

@@ -70,7 +70,7 @@ func (w *sealedWriter) Write(ctx context.Context, name string, r io.Reader, size
 // manifest of its own, as the import makes of her data waiting; nothing of
 // hers but her policy and her islets stays in that of a. Its caller holds
 // mu.
-func (t *policyTransfer) captureSealedPerson(ctx context.Context, a *policybundle.Archive, i int, source string, writer exportWriter, omitted *referenceOmissions, transfer string) (*agentv1.TransferActivation, error) {
+func (t *policyTransfer) captureSealedPerson(ctx context.Context, a *policybundle.Archive, i int, source exportSpace, writer exportWriter, omitted *referenceOmissions, transfer string) (*agentv1.TransferActivation, error) {
 	p := &a.People[i]
 	content, err := secretcode.New()
 	if err != nil {

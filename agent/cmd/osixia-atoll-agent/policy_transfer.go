@@ -356,7 +356,7 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 	if err != nil {
 		return "", "", err
 	}
-	openSource := func(id string) (string, func() error, error) {
+	openSource := func(id string) (exportSpace, func() error, error) {
 		return t.sourceSpace(ctx, id, private)
 	}
 	activations, err := t.exportPeople(ctx, &a, openSource, bundle, writer, omitted, r.Id, withCodes)

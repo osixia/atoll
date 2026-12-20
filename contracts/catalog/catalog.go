@@ -61,15 +61,8 @@ type Catalog struct {
 // size and print), its parts in order, the print of its disk, which the
 // islets over it name (isletfile.Parent), and, for a layer, the islet it is
 // over (ARCHITECTURE.md 12.9).
-const StorageCommon = "common"
-const StoragePersonal = "personal"
-
-// Common storage is the publisher’s default, independently of registry access.
-func (it Item) Personal() bool { return it.Storage == StoragePersonal }
-
 type Item struct {
-	Storage string `json:"storage,omitempty"`
-	ID      string `json:"id"`
+	ID string `json:"id"`
 	// Islet is the name its publisher gives the islet in its signed
 	// manifest (isletfile.Publisher.Islet), by which a policy names it
 	// (osixia/internet); the import checks the file gives it. Empty in a
@@ -227,8 +220,6 @@ func (it Item) validate() error {
 		return errors.New("sha256")
 	case it.Disk != "" && !sha256Pattern.MatchString(it.Disk):
 		return errors.New("disk")
-	case it.Storage != "" && it.Storage != StorageCommon && it.Storage != StoragePersonal:
-		return errors.New("storage")
 	case it.From != nil && (!sha256Pattern.MatchString(it.From.SHA256) || !versionPattern.MatchString(it.From.Version) || !validText(it.From.Name, 64) || it.From.Capacity <= 0):
 		return errors.New("from")
 	case it.Recipe != "" && !sha256Pattern.MatchString(it.Recipe):

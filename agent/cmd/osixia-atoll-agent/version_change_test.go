@@ -28,7 +28,7 @@ func TestUnfinishedVersionChange(t *testing.T) {
 		t.Fatal("unfinished switch ignored")
 	}
 	m.prepared = nil
-	if err := owners.Renewed(e.ID, "2", false, strings.Repeat("b", 64), "", true, 100); err != nil {
+	if err := owners.Renewed(e.ID, "2", false, false, strings.Repeat("b", 64), "", true, 100); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := owners.BeginRevert(e.ID); err != nil {

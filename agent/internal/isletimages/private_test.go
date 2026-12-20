@@ -86,12 +86,21 @@ func TestCarryPreservesPrivateReferences(t *testing.T) {
 	if err := KeepStreamContext(context.Background(), roots.Images(), m, raw, nil, bytes.NewReader(body)); err != nil {
 		t.Fatal(err)
 	}
+	if err := RegistryProof(roots.Images(), print, []byte("index"), []byte("signature")); err != nil {
+		t.Fatal(err)
+	}
 	roots.Close()
 	if err := Carry(context.Background(), from, to, os.Getuid(), filepath.Join(t.TempDir(), "bases")); err != nil {
 		t.Fatal(err)
 	}
 	source := filepath.Join(from, "islets", "references", "images")
 	destination := filepath.Join(to, "islets", "references", "images")
+	for _, name := range []string{"catalog.json", "catalog.sig"} {
+		info, err := os.Stat(filepath.Join(destination, print, name))
+		if err != nil || info.Mode().Perm() != 0400 {
+			t.Fatalf("carry exposed catalog proof: %v, %v", info, err)
+		}
+	}
 	if !Has(source, print) || !Has(destination, print) {
 		t.Fatal("carry lost an immutable reference")
 	}

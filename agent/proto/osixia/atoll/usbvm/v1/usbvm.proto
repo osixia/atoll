@@ -156,6 +156,12 @@ message WriteFile {
   bool new_dir = 5;
   uint64 offset = 6;
   bool last = 7;
+  // Ordinary writes repeat the partition and disk sequence acknowledged
+  // on the first part, also on later files. Updates keep their own mount.
+  string partition = 8;
+  uint64 disk_sequence = 9;
+  // Set only on the first ordinary write, before the partition is known.
+  bool choose_partition = 10;
 }
 
 // FileWritten is the path of the file written, as File.path, its partition
@@ -164,6 +170,7 @@ message WriteFile {
 message FileWritten {
   string path = 1;
   string error = 2;
+  uint64 disk_sequence = 3;
 }
 
 // Input asks for the input of the keyboards and mice of the VM: the VM

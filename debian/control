@@ -15,12 +15,20 @@ Homepage: https://atoll.osixia.net
 Package: osixia-atoll-agent
 Architecture: amd64
 Depends: ${misc:Depends}, libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-system-arm, qemu-efi-aarch64, qemu-utils, ovmf, swtpm, swtpm-tools, cryptsetup-bin, e2fsprogs, nftables, iproute2, util-linux, libnss-systemd
-Recommends: fido2-tools, policykit-1 | polkitd, osixia-atoll-guest-tools (>= ${osixia:Minimum})
+Recommends: fido2-tools, osixia-atoll-guest-tools (>= ${osixia:Minimum})
 Description: Osixia Atoll, its privileged agent
  osixia-atoll-agent, which takes the security decisions of Osixia Atoll: people and
  vaults, network of the islets and private networks, system VMs, devices,
- sends. With the service of the vaults, the relay of the sends, the command
- osixia-atoll and its recovery.
+ sends. With the service of the vaults, the relay of the sends and the
+ osixia-atoll command.
+
+Package: osixia-atoll-recover
+Architecture: amd64
+Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), pkexec
+Replaces: osixia-atoll-agent (<< ${binary:Version})
+Description: Osixia Atoll, device recovery for an existing Linux installation
+ The privileged helper for osixia-atoll recover, its polkit rule and its
+ desktop entry, for use outside the Osixia Atoll session.
 
 Package: osixia-atoll-install
 Architecture: amd64
@@ -118,7 +126,7 @@ Description: Osixia Atoll, the islet builder
 
 Package: osixia-atoll-desktop
 Architecture: all
-Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum})
+Depends: ${misc:Depends}, osixia-atoll-recover (>= ${osixia:Minimum}), osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum})
 Description: Osixia Atoll, as a session added to this Linux
  Installs Osixia Atoll beside the desktop of this computer: its session at
  the login screen, its agent and its system VMs. The firewall VM runs

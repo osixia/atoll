@@ -46,6 +46,7 @@ func TestStationWorkWaitsForAdmittedRequest(t *testing.T) {
 		agentv1.Action_ACTION_SEND_FILES, agentv1.Action_ACTION_ADD_ISLET,
 		agentv1.Action_ACTION_MANAGED_ISLET_START, agentv1.Action_ACTION_MANAGED_ISLET_CREATE,
 		agentv1.Action_ACTION_MANAGED_ISLET_RESET, agentv1.Action_ACTION_REMOVE_ISLET,
+		agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP, agentv1.Action_ACTION_CLEAN_ISLET_IMAGES,
 	} {
 		if r := call(context.Background(), &agentv1.Request{Action: action}); r.Error != errStationLocked.Error() {
 			t.Fatalf("%s admitted after lock: %q", action, r.Error)

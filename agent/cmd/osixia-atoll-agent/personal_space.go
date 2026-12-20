@@ -34,11 +34,12 @@ type personalSpace struct {
 	// following serialises the follows, held while the settings are read
 	// again; mu guards where and dir alone, never held while reloading:
 	// a reload asks Open (the rules of the network, the Bluetooth).
-	following sync.Mutex
-	mu        sync.Mutex
-	where     string
-	dir       *personaldir.Dir
-	paused    bool
+	following  sync.Mutex
+	mu         sync.Mutex
+	where      string
+	dir        *personaldir.Dir
+	paused     bool
+	everOpened bool
 }
 
 func newPersonalSpace(uid int, person func() string, state func(context.Context) *agentv1.VaultState) *personalSpace {
@@ -101,6 +102,7 @@ func (p *personalSpace) follow(ctx context.Context) {
 	}
 	p.mu.Lock()
 	p.where, p.dir = where, next
+	p.everOpened = p.everOpened || next != nil
 	p.mu.Unlock()
 	var files personaldir.Files = personaldir.Closed{}
 	if next != nil {
@@ -113,6 +115,13 @@ func (p *personalSpace) follow(ctx context.Context) {
 	if previous != nil {
 		previous.Close()
 	}
+}
+
+// beforeFirstOpening stays false even during a release or a change of space.
+func (p *personalSpace) beforeFirstOpening() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.everOpened && p.dir == nil
 }
 
 // Open tells whether a space of the person is open: before, only what serves

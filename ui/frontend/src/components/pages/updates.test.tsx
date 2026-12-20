@@ -154,3 +154,46 @@ test('shutdown preserves a free choice until the activation deadline and always 
     assert.ok(choice('Verrouiller'));
   } finally { view.unmount(); delete window.go; }
 });
+
+test('cleanup is visible only in administration and needs confirmation of the current selection', async () => {
+  const calls: string[] = [];
+  let checks = 0;
+  let finish!: (bytes: number) => void;
+  const cleaning = new Promise<number>(resolve => { finish = resolve; });
+  window.go = {desktop: {API: {
+    PreviewIsletCleanup: async () => ({bytes: 2e9, token: String(++checks)}),
+    CleanIsletImages: async (token: string) => {
+      calls.push(token);
+      if (calls.length === 1) throw new Error('Les fichiers ont changé.');
+      return cleaning;
+    },
+  } as unknown as ReturnType<typeof api>}};
+  const page = (open: boolean) => <TooltipProvider><UpdatesPage state={{...offer,
+    admin: {available: true, protected: true, open, until: 0, retryAfter: 0}}} busy={false} run={run}/></TooltipProvider>;
+  const view = render(page(false));
+  try {
+    assert.equal(checks, 0);
+    await act(async () => view.rerender(page(true)));
+    assert.match(view.container.textContent ?? '', /2 Go à libérer/);
+    await act(async () => button('Nettoyer…')!.click());
+    assert.match(document.querySelector('[role=dialog]')?.textContent ?? '', /pour tout le monde/);
+    await act(async () => button('Annuler')!.click());
+    assert.deepEqual(calls, []);
+    await act(async () => button('Nettoyer…')!.click());
+    await act(async () => view.rerender(page(false)));
+    assert.equal(button('Nettoyer'), undefined);
+    await act(async () => view.rerender(page(true)));
+    await act(async () => button('Nettoyer…')!.click());
+    await act(async () => button('Nettoyer')!.click());
+    assert.match(view.container.textContent ?? '', /Les fichiers ont changé/);
+    await act(async () => button('Réessayer')!.click());
+    assert.deepEqual(calls, ['2']);
+    await act(async () => button('Nettoyer…')!.click());
+    await act(async () => button('Nettoyer')!.click());
+    assert.match(view.container.textContent ?? '', /Nettoyage en cours/);
+    await act(async () => finish(1.5e9));
+    assert.deepEqual(calls, ['2', '3']);
+    assert.match(view.container.textContent ?? '', /1,5 Go libérés/);
+    assert.equal(button('Nettoyer…'), undefined);
+  } finally { finish(0); view.unmount(); delete window.go; }
+});

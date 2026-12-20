@@ -198,6 +198,14 @@ func (c *counting) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Catalog proofs may include authenticated listings, even for shared disks.
+func metadataMode(name string) os.FileMode {
+	if name == "catalog.json" || name == "catalog.sig" {
+		return 0400
+	}
+	return 0444
+}
+
 func writeReadOnly(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
@@ -210,7 +218,7 @@ func writeReadOnly(path string, data []byte) error {
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	return f.Chmod(0o444)
+	return f.Chmod(metadataMode(filepath.Base(path)))
 }
 
 // Remove removes the image or the base of print from dir.
@@ -306,7 +314,7 @@ func RegistryProof(dir, print string, raw, signature []byte) error {
 			if err := f.Sync(); err != nil {
 				return err
 			}
-			if err := f.Chmod(0444); err != nil {
+			if err := f.Chmod(metadataMode(name)); err != nil {
 				return err
 			}
 			return os.Rename(partial, filepath.Join(parent, name))

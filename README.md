@@ -19,13 +19,33 @@ moins protégée.
 
 ## Documents
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) : ce qui est vrai du système, chaque point avec son statut (fait, cible, limite, risque accepté) ;
+- [ARCHITECTURE.md](ARCHITECTURE.md) : les décisions, les responsabilités, les règles de sécurité, les limites et les risques acceptés ;
 - [AVANCEMENT.md](AVANCEMENT.md) : ce qui reste à faire et à essayer ;
 - [PERFORMANCE.md](PERFORMANCE.md) : les mesures de consommation ;
 - [CONFORMITE.md](CONFORMITE.md) : l’écart aux guides de l’ANSSI ;
 - [AGENTS.md](AGENTS.md) : les règles de travail ;
 - [agent/README.md](agent/README.md) : le service système `osixia-atoll-agent` ;
 - [system-builder/README.md](system-builder/README.md) : le système de notre ISO et l’outil des organisations.
+
+## Organisation du dépôt
+
+```
+atoll/
+├── go.work               un module Go par projet, reliés tant que le dépôt est unique
+├── contracts/            contrats versionnés, futur dépôt : Protobuf des canaux du poste, paquets Go
+│                         partagés ; OpenAPI et JSON Schema des échanges avec le MDM, à venir
+├── agent/                ce qui tourne en root sur l’ordinateur : l’agent, le service du coffre,
+│                         le relais des envois, la récupération ; les agents des VM système
+├── ui/                   ce qui tourne avec le compte de la personne ou sans droit : l’interface,
+│                         la passerelle des îlots, la visionneuse, le téléchargeur confiné,
+│                         la commande osixia-atoll, l’outil de création d’îlots
+├── guest-agent/          le service invité, Linux et Windows
+├── system-builder/       ce qui ne tourne jamais sur un poste : le système de notre ISO,
+│                         la signature des paquets du service invité
+└── scripts/, tools/      construction, installation et développement
+```
+
+**Noms.** Tout ce qu’Atoll installe, construit ou lit porte le préfixe `osixia-atoll` (programmes, unités, dossiers, fichiers temporaires) ou `OSIXIA_ATOLL_` (variables d’environnement, étiquettes), outils de développement compris (`osixia-atoll-dev-…`). Un programme s’appelle `osixia-atoll-<où>-<rôle>`, l’endroit seulement quand ce n’est pas l’ordinateur : `osixia-atoll-agent`, `osixia-atoll-ui`, `osixia-atoll-file-relay` sur l’ordinateur, `osixia-atoll-usbvm-agent` dans la VM USB, `osixia-atoll-guest-agent` dans un îlot. Le même nom sert dans le code et les documents. Ce qui est déjà rangé sous un dossier `osixia-atoll` (une socket, un sous-dossier) garde un nom court.
 
 ## Développer
 
@@ -63,6 +83,30 @@ Dans la session de développement, `make dev` attend jusqu’à cinq minutes le 
 L’interface n’utilise que des composants [shadcn/ui](https://ui.shadcn.com)
 natifs, ajoutés sans modification avec `npx shadcn@4.21.1 add …` (seuls les
 imports de `cn` pointent vers `@/lib/utils`), et le thème shadcn par défaut.
+
+## Commandes complémentaires
+
+- `osixia-atoll` liste les commandes disponibles. En session ajoutée, `osixia-atoll recover` rend les périphériques à l’ordinateur (ARCHITECTURE.md, section 13.4).
+- `osixia-atoll-islet release RECETTES -to DESTINATION` construit et publie les îlots (section 12.9).
+- Dans le projet distinct `atoll/probe`, `osixia-atoll-probe keygen` crée la clé de la sonde de l’organisation et `osixia-atoll-probe serve` répond aux défis du tunnel (section 9.1).
+
+## Paquets Debian
+
+Le fichier [debian/control](debian/control) décrit les dépendances des paquets. La section 13.3 d’ARCHITECTURE.md précise les règles de compatibilité et de publication.
+
+| Paquet | Contenu | Construit |
+| --- | --- | --- |
+| `osixia-atoll-agent` | `osixia-atoll-agent`, `osixia-atoll-file-relay`, la commande commune `osixia-atoll`, unité systemd, comptes, règles | une fois (statique) |
+| `osixia-atoll-recover` | programme privilégié de récupération, règle polkit et entrée de menu, en session ajoutée uniquement (ARCHITECTURE.md, section 13.4) | une fois (statique) |
+| `osixia-atoll-guest-gateway` | passerelle des invités, son compte et son unité durcie | une fois (statique) |
+| `osixia-atoll-ui` | `osixia-atoll-ui` avec son frontend | par version de distribution |
+| `osixia-atoll-fetch` | téléchargeur confiné des catalogues et des îlots, pour l’interface et l’outil de création, aussi utilisable hors d’Atoll. Téléchargement du système codé, MDM cible (ARCHITECTURE.md, section 5) | une fois (statique) |
+| `osixia-atoll-viewer` | visionneuse des îlots | par version de distribution |
+| `osixia-atoll-session` | session : configuration labwc, entrée du gestionnaire de connexion | une fois |
+| `osixia-atoll-vm-usb`, `-vm-net`, `-vm-fw`, `-vm-vpn`, `-vm-bt`, `-vm-portal` | une image de VM système par paquet, avec son agent | une fois |
+| `osixia-atoll-guest-tools` | `osixia-atoll-guest-agent` Linux et Windows proposés aux îlots (ARCHITECTURE.md, section 13.1) | une fois |
+| `osixia-atoll-install` | installateur de notre ISO (ARCHITECTURE.md, section 6.0, « Ce que démarre l’ISO ») et son unité, qui ne démarre qu’avec `osixia-atoll.install` dans la ligne de commande de l’UKI d’installation ; dans l’arbre signé, inerte sur un poste installé | une fois (statique) |
+| `osixia-atoll-islet-builder` | outil de création d’îlots (`osixia-atoll-islet`, aussi `osixia-atoll islet`), facultatif | par version de distribution |
 
 ## Licence
 

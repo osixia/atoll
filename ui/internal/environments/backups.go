@@ -18,10 +18,12 @@ import (
 )
 
 type BackupList struct {
-	Available bool            `json:"available"`
-	Reason    string          `json:"reason"`
-	Simulated bool            `json:"simulated"`
-	Points    []backups.Point `json:"points"`
+	// Only the agent can grant permission, never the JSON report.
+	canSaveRestore bool
+	Available      bool            `json:"available"`
+	Reason         string          `json:"reason"`
+	Simulated      bool            `json:"simulated"`
+	Points         []backups.Point `json:"points"`
 	// Used estimates the space the points take, in bytes; 0 when unknown.
 	Used int64 `json:"used"`
 }
@@ -97,6 +99,9 @@ func (m *Manager) backupChange(ctx context.Context, id string, kind Operation, p
 	if !list.Available {
 		return errors.New(list.Reason)
 	}
+	if (kind == OperationSaving || kind == OperationRestoring) && !list.canSaveRestore {
+		return errors.New("Cet îlot ne permet pas les sauvegardes.")
+	}
 	if kind != OperationSaving && !slices.ContainsFunc(list.Points, func(p backups.Point) bool { return p.ID == point }) {
 		return errors.New("Cette sauvegarde n’est plus disponible.")
 	}
@@ -128,7 +133,7 @@ func (l *Libvirt) Backups(ctx context.Context, id string) (BackupList, error) {
 	if err != nil {
 		return BackupList{Reason: err.Error(), Points: []backups.Point{}}, nil
 	}
-	list := BackupList{Available: true}
+	list := BackupList{Available: true, canSaveRestore: response.GetManagedBackupAllowed()}
 	if err := json.Unmarshal(response.GetManagedBackups(), &list); err != nil {
 		return BackupList{}, backupFailure(id, "consultées", err)
 	}
@@ -166,7 +171,7 @@ func (s *Simulated) Backups(ctx context.Context, id string) (BackupList, error) 
 	defer s.mu.Unlock()
 	points := append([]backups.Point{}, s.backups[id]...)
 	// Some space for each point, to show it.
-	return BackupList{Available: true, Simulated: true, Points: points, Used: int64(len(points)) * 850 << 20}, nil
+	return BackupList{Available: true, canSaveRestore: true, Simulated: true, Points: points, Used: int64(len(points)) * 850 << 20}, nil
 }
 func (s *Simulated) SaveBackup(ctx context.Context, id, label string) error {
 	if err := s.wait(ctx); err != nil {
@@ -220,7 +225,7 @@ func (m *Manager) AutomaticBackup(ctx context.Context, id string, keep int, inte
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	list, err := engine.Backups(ctx, id)
-	if err != nil || !list.Available {
+	if err != nil || !list.Available || !list.canSaveRestore {
 		return false, err
 	}
 	for _, p := range list.Points {

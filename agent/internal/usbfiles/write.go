@@ -39,57 +39,85 @@ func partial(name string) string { return "." + name + ".part" }
 // Write writes the part r on its key, alone, where the mounts are made.
 func (s *Store) Write(r *usbvmv1.WriteFile) *usbvmv1.FileWritten {
 	var p string
+	var seq uint64
 	var err error
 	s.Exclusive(func() {
 		if usbvm.UpdateFolder(r.Dir) {
 			p, err = s.writeUpdate(r)
 		} else {
-			p, err = s.write(r)
+			p, seq, err = s.write(r, s.writeOn)
 		}
 	})
 	if err != nil {
 		log.Printf("files: write %s/%s: %v", r.Dir, r.Name, err)
 		return &usbvmv1.FileWritten{Error: err.Error()}
 	}
-	return &usbvmv1.FileWritten{Path: p}
+	return &usbvmv1.FileWritten{Path: p, DiskSequence: seq}
 }
 
-func (s *Store) write(r *usbvmv1.WriteFile) (string, error) {
+func (s *Store) write(r *usbvmv1.WriteFile, writeOn func(Partition, *usbvmv1.WriteFile, uint64) (string, error)) (string, uint64, error) {
 	if !usbvm.ValidBusID(r.BusId) || !usbvm.ValidWriteName(r.Name) || !usbvm.ValidWriteDir(r.Dir) || r.NewDir && r.Dir == "" ||
-		r.NewDir && r.Offset != 0 || len(r.Data) > usbvm.MaxWrite || r.Offset > usbvm.MaxWritten-uint64(len(r.Data)) || len(r.Data) == 0 && !r.Last {
-		return "", errors.New("invalid request")
+		r.NewDir && (r.Offset != 0 || r.Partition != "") || len(r.Data) > usbvm.MaxWrite || r.Offset > usbvm.MaxWritten-uint64(len(r.Data)) || len(r.Data) == 0 && !r.Last ||
+		r.ChoosePartition != (r.Partition == "") || r.ChoosePartition != (r.DiskSequence == 0) || r.Partition == "" && (r.Offset > 0 || r.Dir != "" && !r.NewDir) {
+		return "", 0, errors.New("invalid request")
+	}
+	// Transfer and Write share the store lock. Never mount a key while a
+	// redirect owns it, even if the request was already in flight.
+	if s.transferred[r.BusId] != 0 {
+		return "", 0, errors.New("USB device transferred")
 	}
 	s.wake()
 	var errs []error
 	for _, p := range s.Partitions() {
-		if p.BusID != r.BusId {
+		if p.BusID != r.BusId || r.Partition != "" && r.Partition != p.Name {
 			continue
 		}
 		if s.busy(p) {
-			return "", errUpdate
+			return "", 0, errUpdate
 		}
-		written, err := s.writeOn(p, r)
+		seq, err := s.diskSequence(p)
+		if err != nil {
+			return "", 0, err
+		}
+		if r.DiskSequence != 0 && seq != r.DiskSequence {
+			return "", 0, errors.New("USB disk changed")
+		}
+		written, err := writeOn(p, r, seq)
 		if err == nil {
-			return p.Name + "/" + written, nil
+			return p.Name + "/" + written, seq, nil
+		}
+		if r.Partition != "" {
+			return "", 0, err
 		}
 		errs = append(errs, err)
-		// A file begun on this partition goes on there only.
-		if r.Offset > 0 || r.Dir != "" && !r.NewDir {
-			break
-		}
 	}
 	if len(errs) == 0 {
-		return "", errors.New("no such device")
+		return "", 0, errors.New("no such device")
 	}
-	return "", errors.Join(errs...)
+	return "", 0, errors.Join(errs...)
 }
 
-// writeOn writes the part r on p and gives the path written, folder first.
+// A replugged disk may reuse both the USB port and the partition name.
+func (s *Store) diskSequence(p Partition) (uint64, error) {
+	raw, err := os.ReadFile(filepath.Join(s.Block, strings.TrimRight(p.Name, "0123456789"), "diskseq"))
+	if err != nil {
+		return 0, err
+	}
+	seq, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil || seq == 0 {
+		return 0, errors.New("invalid disk sequence")
+	}
+	return seq, nil
+}
+
 // The partition is unmounted before the answer, its data written to the key.
-func (s *Store) writeOn(p Partition, r *usbvmv1.WriteFile) (string, error) {
+func (s *Store) writeOn(p Partition, r *usbvmv1.WriteFile, seq uint64) (string, error) {
 	dir, err := s.mountWritable(p)
 	if err != nil {
 		return "", err
+	}
+	if now, err := s.diskSequence(p); err != nil || now != seq {
+		return "", errors.Join(errors.New("USB disk changed"), unmountWritable(dir))
 	}
 	written, err := writeIn(dir, r)
 	return written, errors.Join(err, unmountWritable(dir))

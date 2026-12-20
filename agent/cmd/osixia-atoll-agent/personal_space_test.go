@@ -30,6 +30,9 @@ func TestPersonalSpace(t *testing.T) {
 	p.reload = []func(personaldir.Files){func(f personaldir.Files) { files, reloads = f, reloads+1 }}
 	ctx := context.Background()
 
+	if !p.beforeFirstOpening() {
+		t.Fatal("first opening already consumed")
+	}
 	// Without vault: the space in clear.
 	p.follow(ctx)
 	if reloads != 1 || files.Write(archipelagosFile, []byte("kept")) != nil {
@@ -55,6 +58,9 @@ func TestPersonalSpace(t *testing.T) {
 	// Closed: none, the values of the computer.
 	state = &agentv1.VaultState{Available: true, Exists: true}
 	p.follow(ctx)
+	if p.beforeFirstOpening() {
+		t.Fatal("closing the vault restored the first keyboard exception")
+	}
 	if _, err := files.Read(archipelagosFile, 64); reloads != 3 || !errors.Is(err, fs.ErrNotExist) || !errors.Is(files.Write(archipelagosFile, nil), personaldir.ErrClosed) {
 		t.Fatalf("closed: %v, %d reloads", err, reloads)
 	}

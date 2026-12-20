@@ -1,10 +1,11 @@
 import { RefreshButton } from '@/components/refresh-button';
 import { transferStatus, UpdateKeys } from '@/components/updates-from-key';
-import { Archive, Boxes, Monitor, Clock, Check } from 'lucide-react';
+import { Archive, Boxes, HardDrive, Monitor, Clock, Check } from 'lucide-react';
+import { administrationShown } from '@/lib/admin';
 import { RenewIsletButton } from '@/components/renew-islet-dialog';
 import { setBy } from '@/lib/organization';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, type State } from '@/bridge';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
@@ -91,6 +92,67 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
   </SettingsSection>;
 }
 
+type Cleanup =
+  | {step: 'checking' | 'cleaning'}
+  | {step: 'ready'; bytes: number; token: string}
+  | {step: 'failed'; message: string}
+  | {step: 'done'; bytes: number};
+
+// Check on entry and on explicit retry. The agent rechecks the selection
+// when confirmed, including dependencies belonging to other people.
+function IsletCleanup({busy, run}: Pick<Props, 'busy' | 'run'>) {
+  const [cleanup, setCleanup] = useState<Cleanup>({step: 'checking'});
+  const [confirm, setConfirm] = useState(false);
+  const fail = (error: unknown) => setCleanup({step: 'failed', message: error instanceof Error ? error.message : String(error)});
+  useEffect(() => {
+    if (cleanup.step !== 'checking') return;
+    let active = true;
+    api().PreviewIsletCleanup().then(({bytes, token}) => {
+      if (active) setCleanup({step: 'ready', bytes, token});
+    }).catch(error => { if (active) fail(error); });
+    return () => { active = false; };
+  }, [cleanup.step]);
+
+  const clean = () => {
+    if (cleanup.step !== 'ready') return;
+    void run(async () => {
+      setConfirm(false);
+      setCleanup({step: 'cleaning'});
+      try {
+        const bytes = await api().CleanIsletImages(cleanup.token);
+        setCleanup({step: 'done', bytes});
+      } catch (error) { fail(error); }
+    });
+  };
+  return <SettingsSection icon={<HardDrive/>} title="Libérer de la place">
+    {cleanup.step === 'checking' && <SettingsRow role="status" icon={<Spinner/>} description="Calcul de l’espace à libérer…"/>}
+    {cleanup.step === 'cleaning' && <SettingsRow role="status" icon={<Spinner/>} description="Nettoyage en cours…"/>}
+    {cleanup.step === 'failed' && <SettingsRow role="alert" description={cleanup.message}>
+      <Button disabled={busy} onClick={() => setCleanup({step: 'checking'})}>Réessayer</Button>
+    </SettingsRow>}
+    {cleanup.step === 'done' && <SettingsRow role="status" icon={<Check/>} description={cleanup.bytes > 0
+      ? `Nettoyage terminé · ${size(cleanup.bytes)} libérés.` : 'Aucun fichier à supprimer.'}/>}
+    {cleanup.step === 'ready' && (cleanup.bytes > 0 ? <>
+      <SettingsRow title={`Environ ${size(cleanup.bytes)} à libérer`}
+        description="Ces fichiers permettent de réinstaller des îlots sans les télécharger à nouveau.">
+        <Button variant="outline" disabled={busy} onClick={() => setConfirm(true)}>Nettoyer…</Button>
+      </SettingsRow>
+      <Dialog open={confirm} onOpenChange={setConfirm}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Libérer environ {size(cleanup.bytes)} sur cet ordinateur ?</DialogTitle>
+            <DialogDescription>Les fichiers d’installation inutilisés seront supprimés pour tout le monde. Pour réinstaller ces îlots, il faudra les télécharger à nouveau ou les apporter sur une clé USB.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirm(false)}>Annuler</Button>
+            <Button variant="destructive" disabled={busy} onClick={clean}>Nettoyer</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </> : <SettingsRow role="status" description="Aucun fichier d’installation à supprimer."/>)}
+  </SettingsSection>;
+}
+
 // The new versions of the islets, and whether to download them
 // automatically (ARCHITECTURE.md 12.9 and 13.3); their delays are those of
 // the computer, in the administration. osixia-atoll-agent keeps and applies them.
@@ -104,6 +166,7 @@ export function UpdatesPage({state, busy, run}: {state: State; busy: boolean; ru
   return <div className="grid gap-8">
     <PendingUpdates detail state={state} busy={busy} run={run}/>
     <UpdateKeys state={state} busy={busy} run={run}/>
+    {administrationShown(state) && <IsletCleanup busy={busy} run={run}/>}
     {previous.length > 0 && <SettingsSection icon={<Archive/>} title="Anciennes versions gardées"
       description={`${previous.length === 1 ? '1 ancienne version' : `${previous.length} anciennes versions`} · ${size(previous.reduce((sum, p) => sum + p.size, 0))}. Supprimez celles dont vous n’avez plus besoin pour libérer de la place.`}>
       {previous.map(p => <SettingsRow key={p.id} icon={<Boxes/>} title={`${nameOf(p.id)}, version ${p.version}`}

@@ -26,6 +26,7 @@ type BluetoothDriver interface {
 	SetAdapter(bool)
 	WaitAdapter(context.Context) context.Context
 	DialAdapter() (*os.File, error)
+	KeyboardAvailable() bool
 }
 
 // The VM loads the firmware of an adapter before it holds it: startWait

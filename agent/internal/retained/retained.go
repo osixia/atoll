@@ -237,6 +237,17 @@ func (s *Store) Has(kind Kind, id string) bool {
 	return s.index(kind, id) >= 0
 }
 
+// HasKeyboard excludes mice that now claim to be keyboards.
+func (s *Store) HasKeyboard(kind Kind, id string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(kind, id)
+	return i >= 0 && s.devices[i].Keyboard
+}
+
 // Others tells whether the device is retained, but not by person: theirs
 // to see and use, never told to person (nothing of the others is).
 func (s *Store) Others(kind Kind, id, person string) bool {

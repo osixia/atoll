@@ -47,7 +47,7 @@ fi
 (($# > 0)) || $dev_session || { echo "Give the packages to install (scripts/packages.sh)." >&2; exit 2; }
 # The packages that osixia-atoll-agent does not run: installing them alone
 # does not restart it.
-interface_packages=" osixia-atoll-ui osixia-atoll-fetch osixia-atoll-viewer osixia-atoll-guest-gateway osixia-atoll-session osixia-atoll-islet-builder osixia-atoll-desktop osixia-atoll-station "
+interface_packages=" osixia-atoll-recover osixia-atoll-ui osixia-atoll-fetch osixia-atoll-viewer osixia-atoll-guest-gateway osixia-atoll-session osixia-atoll-islet-builder osixia-atoll-desktop osixia-atoll-station "
 agent_changed=false
 gateway_changed=false
 for deb in "$@"; do

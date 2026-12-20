@@ -80,7 +80,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 3.12.2 Échec journalisé | États explicites ; journalisation non précisée | Idem | partiel / partiel | 13.3 |
 | 3.12.3 Mises à jour signées et vérifiées | Arbre OSTree et UKI signés, vérifiés par le poste | Signatures APT | cible / partiel | 13.2, 13.3 |
 | 3.13.1 à 3.13.4 Rôles séparés, chacun dans son domaine | Un seul mode administrateur dans `osixia-atoll-ui` | Idem | écart à trancher / écart à trancher | 12.10, 11.4 |
-| 3.13.5 Pas d’accès aux données des personnes | Le mode administrateur n’ouvre pas les coffres ; le mode maintenance (cible) donne un terminal | Idem | partiel / partiel | 11.4 |
+| 3.13.5 Pas d’accès aux données des personnes | Le mode administrateur ne donne pas de terminal sur l’hôte. L’export des données d’une autre personne reste possible sous les conditions de la section 8.6 | Idem | partiel / partiel | 8.6, 11.4, 12.10 |
 | 3.13.7 Authentification forte de l’administration | Code administrateur seul ; mode administrateur sans code sur un poste sans code | Idem | écart à trancher / écart à trancher | 12.10 |
 | 3.14.1 Démarrage sécurisé de chaque îlot | Windows avec Secure Boot ; Linux sans ; menu UEFI non verrouillé | Idem | limite connue / limite connue | 11.1 |
 | 3.14.2, 3.14.3 vTPM par îlot, cloisonné | `swtpm` pour Windows, sous l’identité de QEMU ; rien pour Linux | Idem | partiel / partiel | 11.1, 11.2.2 |

@@ -34,7 +34,7 @@ func TestCatalogPublicationScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		src, ok := a.catalogSource(catalogTrusted + "osixia")
-		if !ok || (src.Publication != nil) != tc.official || ipc.requests != 0 {
+		if !ok || src.Shared != tc.builtin || (len(a.commonCatalogKeys()) != 0) != tc.builtin || (src.Publication != nil) != tc.official || ipc.requests != 0 {
 			t.Fatal("unexpected trust or eager request", tc)
 		}
 		if !tc.official {

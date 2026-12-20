@@ -65,7 +65,7 @@ func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys 
 	signed := entry.Publisher != ""
 	if err != nil || verified != signed || signed && (m.Publisher == nil || entry.Publisher != m.Publisher.ID ||
 		entry.PublisherIslet != m.Publisher.Islet || entry.Version != m.Version) ||
-		!signed && !personal ||
+		!signed && !personal || entry.Backups && !m.Wishes.Backups ||
 		entry.Image != m.Disk.SHA256 || m.Architecture != entry.Arch() ||
 		(m.From == nil && entry.Parent != "") || (m.From != nil && m.From.SHA256 != entry.Parent) {
 		return "", errors.New("the image does not match the islet reservation")

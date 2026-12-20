@@ -121,6 +121,14 @@ Le calcul choisi est environ 6,7 fois plus lent en émulation ; ce rapport ne s�
 
 **Non abouti.** Le client DHCP de diagnostic n’a reçu aucune offre : la capture du lien montre une découverte IPv4 valide (longueurs et sommes de contrôle vérifiées), sans réponse. À reproduire avec un invité AMD64 dans le même banc pour séparer un défaut du banc, de l’image du pare-feu ou de l’invité. Le démarrage complet de Debian, le DHCP, le DNS, le bureau SPICE, la 3D, le son, les périphériques physiques et les sauvegardes restent à qualifier. Cet essai précède l’ajout du mode de dépannage ; il ne valide pas son parcours intégré. Traces et programmes jetables : `/tmp/osixia-atoll-arm-trial/`, notamment `trial.log`, `arm-console.log`, `normal-boot-console.log` et `fw-link.pcap` ; les grosses images de préparation sont retirées après l’essai.
 
+## Taille des mises à jour du système sur maquette
+
+Sur deux semaines de mises à jour de Debian forky incluant un nouveau noyau, la maquette décrite en [section 13.3](ARCHITECTURE.md) ramène le delta de **113 Mo à 25 Mo** au prix d’environ **450 Mo supplémentaires** sur disque. La taille sur le système installé reste à mesurer.
+
+## Mémoire de la demande d’accord pour un clavier
+
+Garder une fenêtre ouverte en permanence pour éviter la prise de focus demandait un processus web supplémentaire par écran, soit environ **45 Mo par écran**. La section 11.6.1 d’ARCHITECTURE.md décrit la limite de la vue temporaire retenue.
+
 ## Initramfs des UKI de notre ISO (13 décembre 2026)
 
 UKI de l’emplacement a, version de développement, noyau 7.3.8 de forky, initramfs dracut `--no-hostonly` compressé en gzip. Avant (2026.12.7) : **55,1 Mo** compressés, **197 Mo** décompressés, dont 47 Mo de systèmes de fichiers, 25 Mo de contrôleurs SCSI et 12 Mo de réseau. Après `initramfsTrim` (`system-builder/internal/system/slim.go`, 2026.12.8) : **38,5 Mo** compressés, **129 Mo** décompressés (fs 11 Mo, SCSI 8,9 Mo, réseau 1,6 Mo) ; UKI de 53,4 Mo. Installation chiffrée, ouverture par le TPM et serrure liée au PCR 7 essayées avec lui dans une VM. Le reste du gros : 34 Mo de bibliothèques (libcrypto 6,4 Mo, glib et gio de `ostree`), le stockage (md 6,8 Mo, hid 5,6 Mo, usb 4,8 Mo, ata 4,3 Mo).

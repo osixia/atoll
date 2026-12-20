@@ -154,6 +154,14 @@ func TestGivenCatalogsBesideOrganization(t *testing.T) {
 	if len(list) != 2 || list[0].Publisher != "atelier" || list[1].Publisher != "prive" || !list[1].Given {
 		t.Fatalf("list: %+v", list)
 	}
+	if keys := commonCatalogKeys(o); len(keys) != 1 || keys[0].Publisher != "atelier" || !bytes.Equal(keys[0].Public, org) {
+		t.Fatalf("unexpected common keys: %v", keys)
+	}
+	revoked := o
+	revoked.RevokedKeys = []string{o.Catalog.Key}
+	if len(commonCatalogKeys(revoked)) != 0 {
+		t.Fatal("revoked organization key authorizes common storage")
+	}
 	given[0].Publisher = "atelier"
 	if list := trustedNow(own.File(), o, given); len(list) != 1 || list[0].Given {
 		t.Fatalf("publisher of the organisation taken: %+v", list)

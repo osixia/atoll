@@ -87,6 +87,7 @@ exit 0
 EOF
 cat >commands/cmp <<'EOF'
 #!/bin/bash
+[[ ! ( -e "$TEST_FIXTURE/recovery-changed" && $2 == bin/osixia-atoll-recover ) ]] || exit 1
 [[ ! ( -e "$TEST_FIXTURE/viewer-changed" && $2 == bin/osixia-atoll-viewer ) ]] || exit 1
 [[ -e "$TEST_FIXTURE/installed" ]]
 EOF
@@ -125,6 +126,7 @@ SYSVM_REFRESH=1 bash scripts/dev-workflow.sh run >first.log 2>&1
 has '^refresh$'
 for vm in usbvm vpnvm fwvm netvm btvm; do has "build $vm"; done
 has 'packages osixia-atoll-agent'
+has 'packages .*osixia-atoll-recover'
 has 'sudo bash scripts/install-packages.sh --dev-hardware'
 touch installed
 : >"$TEST_CALLS"
@@ -132,6 +134,15 @@ bash scripts/dev-workflow.sh run >repeat.log 2>&1
 lacks "build (usbvm|vpnvm|fwvm|netvm|btvm)"
 lacks sudo
 has ready
+
+# The optional recovery helper can change without restarting the agent.
+touch recovery-changed
+: >"$TEST_CALLS"
+bash scripts/dev-workflow.sh run >recovery.log 2>&1
+has 'packages osixia-atoll-recover$'
+has 'install-packages.sh --dev-hardware bin/deb/osixia-atoll-recover_test_amd64.deb$'
+lacks 'systemctl restart'
+rm recovery-changed
 
 # A package of the interface alone is installed without the agent: no
 # question about the creation tool, no message of interruption.

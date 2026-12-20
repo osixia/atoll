@@ -221,3 +221,28 @@ func (c *Client) DeferIsletUpdates(ctx context.Context) (IsletUpdatePlan, error)
 func (c *Client) CommitIsletUpdate(ctx context.Context, id, version string) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: version})
 }
+
+// IsletCleanup carries only the aggregate estimate and a confirmation token.
+type IsletCleanup struct {
+	Bytes uint64 `json:"bytes"`
+	Token string `json:"token"`
+}
+
+func (c *Client) IsletCleanup(ctx context.Context, remove bool, token string) (IsletCleanup, error) {
+	action := agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP
+	if remove {
+		if len(token) != 64 {
+			return IsletCleanup{}, errors.New("Vérifiez à nouveau la place à libérer.")
+		}
+		action = agentv1.Action_ACTION_CLEAN_ISLET_IMAGES
+	}
+	response, err := c.exchange(ctx, &agentv1.Request{Action: action, IsletCleanupToken: token})
+	if err != nil {
+		return IsletCleanup{}, err
+	}
+	result := response.GetIsletCleanup()
+	if result == nil || !remove && len(result.Token) != 64 || remove && result.Token != "" {
+		return IsletCleanup{}, errors.New("Le nettoyage n’est pas disponible sur cet ordinateur.")
+	}
+	return IsletCleanup{Bytes: result.DiskBytes, Token: result.Token}, nil
+}

@@ -11,11 +11,13 @@ import (
 )
 
 type waitingBluetooth struct {
-	held    bool
-	waiting chan context.Context
+	held     bool
+	keyboard bool
+	waiting  chan context.Context
 }
 
-func (b *waitingBluetooth) SetAdapter(held bool) { b.held = held }
+func (b *waitingBluetooth) KeyboardAvailable() bool { return b.keyboard }
+func (b *waitingBluetooth) SetAdapter(held bool)    { b.held = held }
 func (b *waitingBluetooth) WaitAdapter(ctx context.Context) context.Context {
 	b.waiting <- ctx
 	<-ctx.Done()

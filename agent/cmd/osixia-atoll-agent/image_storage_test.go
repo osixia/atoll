@@ -16,8 +16,8 @@ import (
 	"github.com/osixia/atoll/contracts/isletfile"
 )
 
-func TestImageStorageSignedChoiceAndManualFiles(t *testing.T) {
-	for _, choice := range []string{"default-common", "personal", "manual", "wrong-disk", "wrong-architecture", "tampered-choice"} {
+func TestImageStorageLocalScopeAndManualFiles(t *testing.T) {
+	for _, choice := range []string{"computer", "personal", "other-key", "other-publisher", "manual", "wrong-disk", "wrong-architecture", "tampered"} {
 		t.Run(choice, func(t *testing.T) {
 			s, _, _ := testIslets(t, true)
 			root := t.TempDir()
@@ -32,8 +32,17 @@ func TestImageStorageSignedChoiceAndManualFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := catalog.Item{ID: "internet", Islet: m.Publisher.Islet, Name: m.Name, Version: m.Version, System: m.System, Architecture: m.Architecture, Disk: print, Size: m.Disk.Size, SHA256: strings.Repeat("a", 64), Parts: []catalog.Part{{Size: m.Disk.Size, SHA256: strings.Repeat("a", 64), URLs: []string{"internet.atoll"}}}}
-			if choice == "personal" {
-				entry.Storage = catalog.StoragePersonal
+			s.commonKeys = func() []isletfile.Key {
+				switch choice {
+				case "personal":
+					return nil
+				case "other-key":
+					other, _, _ := ed25519.GenerateKey(nil)
+					return []isletfile.Key{{Publisher: "osixia", Public: other}}
+				case "other-publisher":
+					return []isletfile.Key{{Publisher: "other", Public: public}}
+				}
+				return s.keys()
 			}
 			if choice == "wrong-architecture" {
 				entry.Architecture = "arm64"
@@ -44,8 +53,8 @@ func TestImageStorageSignedChoiceAndManualFiles(t *testing.T) {
 			index := catalog.Catalog{Format: catalog.Format, Publisher: m.Publisher.ID, Name: "Registre", Generated: time.Now().UTC(), Items: []catalog.Item{entry}}
 			body, _ := json.Marshal(index)
 			proof := &agentv1.SignedCatalog{Catalog: body, Signature: catalog.Sign(body, key)}
-			if choice == "tampered-choice" {
-				index.Items[0].Storage = catalog.StoragePersonal
+			if choice == "tampered" {
+				index.Items[0].Name = "Autre"
 				proof.Catalog, _ = json.Marshal(index)
 			}
 			request := &agentv1.Request{IsletManifest: raw, IsletSignature: isletfile.Sign(raw, key), IsletDiskPath: disk, IsletCatalogs: []*agentv1.SignedCatalog{proof}}
@@ -54,7 +63,7 @@ func TestImageStorageSignedChoiceAndManualFiles(t *testing.T) {
 			}
 			for range 200 {
 				state, err := s.keepImage(request)
-				if choice == "wrong-disk" || choice == "wrong-architecture" || choice == "tampered-choice" {
+				if choice == "wrong-disk" || choice == "wrong-architecture" || choice == "tampered" {
 					if err == nil {
 						t.Fatal("invalid evidence accepted")
 					}
@@ -71,7 +80,15 @@ func TestImageStorageSignedChoiceAndManualFiles(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
-			personal := choice == "personal" || choice == "manual"
+			personal := choice != "computer"
+			if !personal {
+				for _, name := range []string{catalog.File, catalog.SignatureFile} {
+					info, err := os.Stat(filepath.Join(s.images, print, name))
+					if err != nil || info.Mode().Perm() != 0400 {
+						t.Fatalf("catalog proof must be private to the agent: %v, %v", info, err)
+					}
+				}
+			}
 			if isletimages.Has(s.images, print) == personal {
 				t.Fatal("wrong common placement")
 			}

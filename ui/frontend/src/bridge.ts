@@ -832,6 +832,8 @@ interface API {
   SetIsletCloseTime(id: string, seconds: number): Promise<void>;
   RevertIslet(id: string): Promise<void>;
   DropPreviousIslet(id: string): Promise<void>;
+  PreviewIsletCleanup(): Promise<{bytes: number; token: string}>;
+  CleanIsletImages(token: string): Promise<number>;
   SetKeyboardBacklight(level: number): Promise<void>;
   SetDisplayLayout(layout: DisplayLayout): Promise<void>;
   // Shows the number of every screen for a while; returns the mark of the

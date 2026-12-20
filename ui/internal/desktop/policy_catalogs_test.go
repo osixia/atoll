@@ -121,7 +121,7 @@ func TestGivenCatalogSource(t *testing.T) {
 			continue
 		}
 		found = true
-		if s.removable || s.Token != givenToken || s.name != "Privé" {
+		if s.Shared || s.removable || s.Token != givenToken || s.name != "Privé" {
 			t.Fatalf("source: %+v", s)
 		}
 	}
@@ -134,7 +134,7 @@ func TestGivenCatalogSource(t *testing.T) {
 	// Its token taken away: read without it.
 	delete(agent.tokens, givenURL)
 	for _, s := range a.catalogSources() {
-		if s.URL == givenURL && s.Token != "" {
+		if s.URL == givenURL && (s.Shared || s.Token != "" || len(a.commonCatalogKeys()) != 0) {
 			t.Fatalf("token after its removal: %+v", s)
 		}
 	}

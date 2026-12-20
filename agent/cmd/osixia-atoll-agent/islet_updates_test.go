@@ -82,7 +82,7 @@ func TestIsletUpdates(t *testing.T) {
 	if err := os.WriteFile(disk, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	manifest := []byte(strings.Replace(strings.Replace(string(testManifest), `"version":"1"`, `"version":"2"`, 1),
+	manifest := []byte(strings.Replace(strings.Replace(string(resetManifest), `"version":"1"`, `"version":"2"`, 1),
 		`"disk":{"size":1,`, `"disk":{"size":`+strconv.Itoa(len(data))+`,`, 1))
 	manifest = []byte(strings.Replace(string(manifest), strings.Repeat("0", 64), hex.EncodeToString(sum[:]), 1))
 	update := &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id, IsletManifest: manifest, IsletSignature: isletfile.Sign(manifest, private), IsletDiskPath: disk, IsletCatalogs: catalogs}
@@ -98,7 +98,7 @@ func TestIsletUpdates(t *testing.T) {
 	if r := call(ctx, update); r.Error != "" {
 		t.Fatal(r.Error)
 	}
-	if e, _ := s.entry(id); e.Version != "1" {
+	if e, _ := s.entry(id); e.Version != "1" || e.Backups {
 		t.Fatalf("prepared update already installed: %+v", e)
 	}
 	if err := s.commitIsletUpdate(id, "2"); err == nil {
@@ -108,7 +108,7 @@ func TestIsletUpdates(t *testing.T) {
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: "2"}); r.Error != "" {
 		t.Fatal(r.Error)
 	}
-	if e, _ := s.entry(id); e.Version != "2" || !e.InBaseState() {
+	if e, _ := s.entry(id); e.Version != "2" || !e.Backups || !e.InBaseState() {
 		t.Fatalf("after: %+v", e)
 	}
 	if r := call(ctx, update); r.Error == "" {
@@ -416,7 +416,7 @@ func TestRenewalCommitInterruptedAfterIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	completeTestSwitch(t, s, e.ID)
-	if err = s.trusted.Renewed(e.ID, "2", false, "", "", true, 1); err != nil {
+	if err = s.trusted.Renewed(e.ID, "2", false, false, "", "", true, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.trusted.Opened([]string{e.ID}); err != nil {

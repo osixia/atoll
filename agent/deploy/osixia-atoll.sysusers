@@ -1,10 +1,5 @@
 # The accounts of Osixia Atoll (ARCHITECTURE.md 13.3), read by
 # systemd-sysusers: never a home, a shell or a password.
-# The relay of the sends between islets runs under its own account, in an
-# empty root that holds only its program (ARCHITECTURE.md 11.7); its UID and
-# GID are fixed, without other groups.
-g osixia-atoll-relay 64010
-u osixia-atoll-relay 64010:64010 "Osixia Atoll file relay" /nonexistent /usr/sbin/nologin
 # The QEMU of the captive portal VM, in qemu:///system (ARCHITECTURE.md 9.4).
 u osixia-atoll-portal - "Osixia Atoll captive portal" /nonexistent /usr/sbin/nologin
 m osixia-atoll-portal kvm

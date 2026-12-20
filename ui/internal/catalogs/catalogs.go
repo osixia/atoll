@@ -95,6 +95,8 @@ type Source struct {
 	Keys []isletfile.Key
 	// Token opens a private catalog: "user:secret", or the secret alone.
 	Token string
+	// Shared means the source is trusted for the whole computer.
+	Shared bool
 }
 
 // auth is the access to the server of src, nil without a token.
@@ -129,6 +131,12 @@ func CheckToken(token string) error {
 func (s Source) id() string {
 	h := sha256.New()
 	h.Write([]byte(s.URL + "\x00" + s.Dir))
+	if !s.Shared {
+		h.Write([]byte("\x00personal"))
+	}
+	if s.Token != "" {
+		h.Write([]byte("\x00authenticated"))
+	}
 	if s.Publication != nil {
 		h.Write([]byte("\x00publication"))
 	}
@@ -146,8 +154,7 @@ func (s Source) id() string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// Catalogs reads catalogs and gives their files, keeping in State the last
-// catalog read from each place and the downloads under way.
+// Catalogs caches the last catalog and pending downloads in the source scope.
 type Catalogs struct {
 	State string
 	// Tokens is where the tokens of the private catalogs are kept, the
@@ -248,7 +255,7 @@ func (c *Catalogs) ReadForUpdate(ctx context.Context, src Source) (Signed, error
 	}
 	got := Signed{Catalog: parsed, Raw: raw, Signature: sig}
 	if src.URL != "" {
-		c.keep(src, raw, sig, parsed)
+		c.keep(src, raw, sig)
 	}
 	c.mu.Lock()
 	if c.read == nil {
@@ -407,52 +414,38 @@ func (c *Catalogs) ReadKept(ctx context.Context, src Source) (Signed, error) {
 	return Signed{}, ErrUnreachable
 }
 
-// kept is the last catalog read from src, checked again: of the copies kept
-// for the people and for the computer, the one written last.
+// Keep personal sources and authenticated downloads inside the person's space.
+func (c *Catalogs) sourceState(src Source) string {
+	if src.Shared && src.Token == "" && src.Dir == "" && src.Key == nil {
+		return c.State
+	}
+	return c.personalState()
+}
+
+// kept rechecks the last catalog in the current scope only.
 func (c *Catalogs) kept(src Source) (Signed, bool) {
 	if src.URL == "" {
 		return Signed{}, false
 	}
-	var best Signed
-	var bestAt time.Time
-	found := false
-	for _, state := range []string{c.personalState(), c.State} {
-		base := filepath.Join(state, "catalogs", src.id())
-		raw, err := readFile(base+".json", catalog.MaxSize)
-		if err != nil {
-			continue
-		}
-		sig, err := readFile(base+".sig", 128)
-		if err != nil {
-			continue
-		}
-		info, err := os.Lstat(base + ".json")
-		if err != nil {
-			continue
-		}
-		got, err := catalog.Parse(raw, sig, src.Keys)
-		if err == nil && (!found || info.ModTime().After(bestAt)) {
-			best = Signed{Catalog: got, Raw: raw, Signature: sig}
-			bestAt = info.ModTime()
-			found = true
-		}
+	base := filepath.Join(c.sourceState(src), "catalogs", src.id())
+	raw, err := readFile(base+".json", catalog.MaxSize)
+	if err != nil {
+		return Signed{}, false
 	}
-	return best, found
+	sig, err := readFile(base+".sig", 128)
+	if err != nil {
+		return Signed{}, false
+	}
+	got, err := catalog.Parse(raw, sig, src.Keys)
+	if err != nil {
+		return Signed{}, false
+	}
+	return Signed{Catalog: got, Raw: raw, Signature: sig}, true
 }
 
-// keep writes what was read, the catalog then its signature, each by a
-// rename: a catalog kept without its signature is not read.
-func (c *Catalogs) keep(src Source, raw, sig []byte, parsed catalog.Catalog) {
-	state := c.State
-	if src.Token != "" || src.Dir != "" || src.Key != nil {
-		state = c.personalState()
-	}
-	for _, it := range parsed.Items {
-		if it.Personal() {
-			state = c.personalState()
-			break
-		}
-	}
+// keep writes the catalog then its signature, each by a rename.
+func (c *Catalogs) keep(src Source, raw, sig []byte) {
+	state := c.sourceState(src)
 	if err := os.MkdirAll(filepath.Join(state, "catalogs"), 0700); err != nil {
 		log.Printf("catalogs: keep: %v", err)
 		return
@@ -554,10 +547,7 @@ func (c *Catalogs) OpenPaced(ctx context.Context, src Source, it catalog.Item, r
 			return nil, nil, ErrRefused
 		}
 	}
-	state := c.State
-	if src.Token != "" || it.Personal() {
-		state = c.personalState()
-	}
+	state := c.sourceState(src)
 	dir := filepath.Join(state, "downloads")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, nil, err

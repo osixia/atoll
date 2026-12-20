@@ -79,15 +79,131 @@ func TestWriteRefused(t *testing.T) {
 		"path":      {BusId: "1-2", Name: "../x.csr", Data: []byte("a")},
 		"hidden":    {BusId: "1-2", Name: ".x.csr", Data: []byte("a")},
 		"no ext":    {BusId: "1-2", Name: "demande", Data: []byte("a")},
-		"dir path":  {BusId: "1-2", Dir: "a/b", Name: "a.csr", Data: []byte("a")},
+		"dir path":  {BusId: "1-2", Dir: "a/b", NewDir: true, Name: "a.csr", Data: []byte("a")},
 		"new dir":   {BusId: "1-2", NewDir: true, Name: "a.csr", Data: []byte("a")},
 		"bus":       {BusId: "x", Name: "a.csr", Data: []byte("a")},
 		"empty":     {BusId: "1-2", Name: "a.csr"},
 		"too large": {BusId: "1-2", Name: "a.csr", Data: make([]byte, usbvm.MaxWrite+1)},
 		"too far":   {BusId: "1-2", Name: "a.csr", Data: []byte("a"), Offset: usbvm.MaxWritten},
 	} {
-		if _, err := (&Store{}).write(r); err == nil || err.Error() != "invalid request" {
+		if r.Offset == 0 {
+			r.ChoosePartition = true
+		} else {
+			r.Partition, r.DiskSequence = "sdb1", 42
+		}
+		if _, _, err := (&Store{}).write(r, nil); err == nil || err.Error() != "invalid request" {
 			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestWriteKeepsPartition(t *testing.T) {
+	for _, tc := range []string{"folder", "root", "removed", "replaced", "changed reply", "changed disk", "changed file", "changed folder", "old reply"} {
+		t.Run(tc, func(t *testing.T) {
+			s := &Store{Block: t.TempDir()}
+			disk := filepath.Join(t.TempDir(), "1-2", "sdb")
+			for _, name := range []string{"sdb1", "sdb2"} {
+				if err := os.MkdirAll(filepath.Join(disk, name), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(disk, filepath.Join(s.Block, "sdb")); err != nil {
+				t.Fatal(err)
+			}
+			seq := filepath.Join(disk, "diskseq")
+			if err := os.WriteFile(seq, []byte("42\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			dir := "export"
+			if tc == "root" {
+				dir = ""
+			} else if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			write := func(p Partition, r *usbvmv1.WriteFile, sequence uint64) (string, error) {
+				if p.Name == "sdb1" && calls == 0 {
+					return "", os.ErrPermission
+				}
+				if p.Name != "sdb2" || sequence != 42 || calls > 0 && (tc == "removed" || tc == "replaced") {
+					t.Fatalf("unexpected destination %v, sequence %d", p, sequence)
+				}
+				calls++
+				return writeIn(root, r)
+			}
+			send := func(r *usbvmv1.WriteFile) (*usbvmv1.FileWritten, error) {
+				if calls > 0 && (r.ChoosePartition || r.Partition != "sdb2" || r.DiskSequence != 42) {
+					t.Fatal("lost destination")
+				}
+				path, sequence, err := s.write(r, write)
+				if err != nil {
+					return nil, err
+				}
+				if calls == 1 {
+					switch tc {
+					case "removed":
+						err = os.Remove(filepath.Join(disk, "sdb2"))
+					case "replaced":
+						err = os.WriteFile(seq, []byte("43\n"), 0600)
+					case "old reply":
+						sequence = 0
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					switch tc {
+					case "changed reply":
+						path = "sdb1/export-2/a.file"
+					case "changed disk":
+						sequence++
+					case "changed file":
+						path = "sdb2/export-2/a-2.file"
+					case "changed folder":
+						path = "sdb2/export/a.file"
+					}
+				}
+				return &usbvmv1.FileWritten{Path: path, DiskSequence: sequence}, nil
+			}
+			w, err := usbvm.NewWrite(send, func() bool { return false }, "1-2", dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = w.Write("a.file", make([]byte, usbvm.MaxWrite+1))
+			if tc != "folder" && tc != "root" {
+				if err == nil {
+					t.Fatal("destination change accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "sdb2"
+			if dir != "" {
+				want += "/export-2"
+			}
+			if path, err := w.Write("b.file", []byte("ok")); err != nil || path != want+"/b.file" || w.Dir() != want || calls != 3 {
+				t.Fatalf("next file %q, directory %q, %d calls, %v", path, w.Dir(), calls, err)
+			}
+		})
+	}
+}
+
+func TestWriteRequiresPartitionSelection(t *testing.T) {
+	for _, r := range []*usbvmv1.WriteFile{
+		{},
+		{ChoosePartition: true, Offset: 1},
+		{ChoosePartition: true, Dir: "export"},
+		{Partition: "sdb2"},
+		{DiskSequence: 42},
+		{ChoosePartition: true, Partition: "sdb2", DiskSequence: 42},
+	} {
+		r.BusId, r.Name, r.Data = "1-2", "a.file", []byte("a")
+		s := &Store{Wake: func() { t.Fatal("invalid destination reached device enumeration") }}
+		if s.Write(r).Error == "" {
+			t.Fatal("invalid destination accepted")
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,35 +21,36 @@ import (
 // alone; it takes no argument.
 const recoverHelper = "/usr/libexec/osixia-atoll/osixia-atoll-recover"
 
-func usage() {
-	fmt.Fprint(os.Stderr, `Osixia Atoll
-
-  osixia-atoll recover   Rendre le réseau, l’USB et le Bluetooth à cet ordinateur,
-                         quand ils manquent hors de la session Osixia Atoll.
-  osixia-atoll islet     Créer un îlot (si l’outil est installé).
-`)
+func usage(out io.Writer, recovery bool) {
+	fmt.Fprintln(out, "Osixia Atoll")
+	fmt.Fprintln(out)
+	if recovery {
+		fmt.Fprintln(out, "  osixia-atoll recover   Rendre le réseau, l’USB et le Bluetooth à cet ordinateur,")
+		fmt.Fprintln(out, "                         quand ils manquent hors de la session Osixia Atoll.")
+	}
+	fmt.Fprintln(out, "  osixia-atoll islet     Créer un îlot (si l’outil est installé).")
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(2)
-	}
-	switch os.Args[1] {
-	case "recover":
-		if len(os.Args) != 2 {
-			usage()
-			os.Exit(2)
+	os.Exit(run(os.Args[1:], os.Stderr, isProgram(recoverHelper)))
+}
+
+func run(args []string, out io.Writer, recovery bool) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "recover":
+			if recovery && len(args) == 1 {
+				return recoverFunctions()
+			}
+		case "islet":
+			islet(args[1:])
+		case "-h", "--help", "help":
+			usage(out, recovery)
+			return 0
 		}
-		os.Exit(recoverFunctions())
-	case "islet":
-		islet(os.Args[2:])
-	case "-h", "--help", "help":
-		usage()
-	default:
-		usage()
-		os.Exit(2)
 	}
+	usage(out, recovery)
+	return 2
 }
 
 // recoverFunctions asks osixia-atoll-agent to give everything back to the computer;

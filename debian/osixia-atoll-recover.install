@@ -1,0 +1,3 @@
+bin/osixia-atoll-recover usr/libexec/osixia-atoll/
+agent/deploy/net.osixia.atoll.recover.policy usr/share/polkit-1/actions/
+agent/deploy/osixia-atoll-recover.desktop usr/share/applications/

@@ -235,7 +235,7 @@ func (u *updateWrite) append(r *usbvmv1.WriteFile, final bool) error {
 	return nil
 }
 
-// Transfer excludes an update mount while a device is being redirected or
+// Transfer excludes writes while a device is being redirected or
 // lent, including the interval before its driver actually detaches.
 func (s *Store) Transfer(bus string) (func(), error) {
 	s.mu.Lock()

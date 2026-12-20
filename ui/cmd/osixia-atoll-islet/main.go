@@ -413,8 +413,6 @@ func makeCatalog(args []string) error {
 	fs.StringVar(&o.Publisher, "publisher", "", "éditeur, comme dans les fichiers de ses îlots")
 	fs.StringVar(&o.Name, "name", "", "nom du catalogue, montré dans Atoll")
 	keyFile := fs.String("key", "", "clé de signature (keygen)")
-	var personal mirrors
-	fs.Var(&personal, "personal", "identifiant d’une image à conserver dans l’espace de chaque personne ; répéter pour plusieurs images (commun par défaut)")
 	var addresses mirrors
 	fs.Var(&addresses, "mirror", "adresse https du dossier des fichiers, une fois par miroir, la première essayée d'abord")
 	dir, err := split(fs, args)
@@ -428,7 +426,6 @@ func makeCatalog(args []string) error {
 		return err
 	}
 	o.Mirrors = addresses
-	o.Personal = personal
 	if lab.Project != "" {
 		lab.JobToken, lab.Token = os.Getenv("CI_JOB_TOKEN"), os.Getenv("GITLAB_TOKEN")
 		mirror, err := lab.PublishMirror()

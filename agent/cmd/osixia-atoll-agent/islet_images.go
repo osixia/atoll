@@ -272,9 +272,17 @@ func (s *islets) releaseImages(prints ...string) {
 }
 
 func (s *islets) pruneCache(onlyPortable bool, released map[string]bool) {
+	s.withImageUsage(func(used map[string]bool, keepPortable bool) {
+		s.pruneUnusedImages(used, keepPortable, onlyPortable, released)
+	})
+}
+
+// withImageUsage holds the islet and import policy locks through the operation.
+// If a dependency cannot be determined the operation is never called.
+func (s *islets) withImageUsage(use func(map[string]bool, bool)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.images == "" || s.importingImages != 0 {
+	if s.images == "" || s.importingImages != 0 || s.updates != nil && s.updates.state.Check() != nil {
 		return
 	}
 	used := map[string]bool{}
@@ -294,10 +302,16 @@ func (s *islets) pruneCache(onlyPortable bool, released map[string]bool) {
 		}
 		stands(e.Image, e.Parent)
 		if e.Previous != nil {
+			if e.Previous.Image == "" {
+				return
+			}
 			stands(e.Previous.Image, e.Previous.Parent)
 		}
 		if s.updates != nil {
 			if p, ok := s.updates.state.Prepared(e.ID); ok {
+				if p.Image == "" {
+					return
+				}
 				stands(p.Image, p.Parent)
 			}
 		}
@@ -329,7 +343,7 @@ func (s *islets) pruneCache(onlyPortable bool, released map[string]bool) {
 				used[under] = true
 			}
 		}
-		s.pruneUnusedImages(used, initial == nil, onlyPortable, released)
+		use(used, initial == nil)
 	}
 	if s.initialImages == nil {
 		prune(nil)

@@ -1,7 +1,6 @@
 bin/osixia-atoll-agent usr/libexec/osixia-atoll/
 bin/osixia-atoll-swtpm usr/libexec/osixia-atoll/
 bin/osixia-atoll-vault usr/libexec/osixia-atoll/
-bin/osixia-atoll-recover usr/libexec/osixia-atoll/
 bin/osixia-atoll usr/bin/
 bin/osixia-atoll-file-relay usr/libexec/osixia-atoll/file-relay-root/
 agent/deploy/osixia-atoll-dns.socket usr/lib/systemd/system/
@@ -16,8 +15,6 @@ agent/deploy/osixia-atoll-agent.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-vault.socket usr/lib/systemd/system/
 agent/deploy/osixia-atoll-vault@.service usr/lib/systemd/system/
 agent/deploy/run-osixia*-vm.mount usr/lib/systemd/system/
-agent/deploy/net.osixia.atoll.recover.policy usr/share/polkit-1/actions/
-agent/deploy/osixia-atoll-recover.desktop usr/share/applications/
 ui/internal/capture/90-osixia-atoll-capture.conf usr/share/pipewire/client.conf.d/
 agent/deploy/apparmor/libvirt-qemu.d/osixia-atoll etc/apparmor.d/abstractions/libvirt-qemu.d/
 agent/deploy/apparmor/osixia-atoll-swtpm etc/apparmor.d/

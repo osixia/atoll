@@ -60,6 +60,10 @@ type Manager struct {
 	cid uint32
 	// relays holds the devices given to the environments, by bus identifier.
 	relays map[string]*relay
+	// A handoff invalidates all writers for that device, even if the islet
+	// returns it before the next part. Only present devices have entries.
+	writeAccess     map[string]uint64
+	nextWriteAccess uint64
 	// qemuPIDs only locates a process; qemu rechecks its owner and command
 	// line on every call. Protected by mu, never an authorization cache.
 	qemuPIDs map[string]int
@@ -81,20 +85,21 @@ type Manager struct {
 	// identity as the device declares it (vendor:product:serial), its
 	// name, whether a keyboard; osixia-atoll-agent retains it (internal/retained).
 	Used func(identity, name string, keyboard bool)
-	// Wanted, when set, tells whether the VM may run now (ARCHITECTURE.md
-	// 2.1): before any space opens, only for a keyboard or a mouse retained
-	// or without a keyboard of the computer itself. Not wanted, it waits,
-	// its controllers kept from the drivers of the host (keepAway), until
-	// Want tells it to look again.
-	Wanted func() bool
+	// Wanted controls the VM, including access to the organization file.
+	// InputAllowed independently gates input before a space opens. The
+	// exception applies only to the first keyboard, never its other inputs.
+	Wanted       func() bool
+	InputAllowed func(firstKeyboard bool) bool
 	// wanted wakes the wait of Run.
 	wanted chan struct{}
 	// awayKept tells that the controllers were kept from the host.
 	awayKept bool
 	// BootAdmits, when set, tells whether a keyboard present when osixia-atoll-agent
-	// starts passes at once (ARCHITECTURE.md 2.1): one retained, or any when
-	// none could answer otherwise; false, it waits for its code. Unset, all.
+	// starts is retained (ARCHITECTURE.md 11.6.1). Unset, all.
 	BootAdmits func(identity string) bool
+	// FirstKeyboard permits one exception before the first opening when
+	// there is no built-in keyboard. Consumed under mu on the first keyboard.
+	FirstKeyboard func() bool
 	// LockAdmits, when set, tells whether a keyboard plugged in later passes
 	// at once: while the computer is locked, one the person retained
 	// (ARCHITECTURE.md 11.1.3). Read with m.mu held: it must not take it,
@@ -299,6 +304,11 @@ func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
 	}
 	if changed || connected != m.connected {
 		m.devicesGen++
+		for bus := range m.writeAccess {
+			if !connected || !slices.ContainsFunc(devices, func(d *usbvmv1.Device) bool { return d.BusId == bus }) {
+				delete(m.writeAccess, bus)
+			}
+		}
 		if m.devicesChanged != nil {
 			close(m.devicesChanged)
 			m.devicesChanged = nil

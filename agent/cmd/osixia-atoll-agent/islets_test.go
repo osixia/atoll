@@ -120,10 +120,59 @@ func TestAddIsletRefused(t *testing.T) {
 	}
 }
 
+var resetManifest = []byte(strings.Replace(string(testManifest), `"screens":1`, `"screens":1,"backups":true`, 1))
+
+func TestResetNeedsBackupsEvenWhenRemovalIsAllowed(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	ctx := t.Context()
+	call := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
+	public, key, _ := ed25519.GenerateKey(nil)
+	s.keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
+	for _, signed := range []bool{false, true} {
+		for _, raw := range [][]byte{testManifest, resetManifest} {
+			var sig []byte
+			if signed {
+				sig = isletfile.Sign(raw, key)
+			}
+			id, err := s.add(ctx, raw, sig, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.trusted.SetReference(id, "p1", strings.Repeat("a", 64)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.trusted.Opened([]string{id}); err != nil {
+				t.Fatal(err)
+			}
+			r := &agentv1.Request{Action: agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, Environment: id}
+			if reply := call(ctx, r); reply.Error != "" {
+				t.Fatalf("removal blocked: %s", reply.Error)
+			}
+			want := string(raw) == string(resetManifest)
+			r.ConfirmIsletReset = true
+			if reply := call(ctx, r); (reply.Error == "") != want {
+				t.Fatalf("signed=%v backups=%v: preflight %q", signed, want, reply.Error)
+			}
+			if (s.authorizeReset(id) == nil) != want {
+				t.Fatalf("signed=%v backups=%v: wrong reset authorization", signed, want)
+			}
+			if !want {
+				r.Action = agentv1.Action_ACTION_COMPLETE_ISLET_RESET
+				if reply := call(ctx, r); reply.Error == "" {
+					t.Fatal("completion accepted without backups")
+				}
+				if e, _ := s.entry(id); e.InBaseState() {
+					t.Fatal("denied completion discarded the used state")
+				}
+			}
+		}
+	}
+}
+
 func TestResetAuthorizationKeepsPermissionsAndRequiresTrustedIslet(t *testing.T) {
 	ctx := context.Background()
 	s, d, deleted := testIslets(t, true)
-	id, err := s.add(ctx, testManifest, nil, "")
+	id, err := s.add(ctx, resetManifest, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

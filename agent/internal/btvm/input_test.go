@@ -45,7 +45,7 @@ func TestBluetoothKeyboardWaitsForItsCode(t *testing.T) {
 	m.newInput = func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (usbvm.Replayer, error) {
 		return fakeReplay{&replayed}, nil
 	}
-	m.status = &btvmv1.Status{Devices: []*btvmv1.Device{{Address: kbd, Paired: true}, {Address: mouse, Paired: true}, {Address: stranger}}}
+	m.status = &btvmv1.Status{Devices: []*btvmv1.Device{{Address: kbd, Paired: true, Connected: true}, {Address: mouse, Paired: true}, {Address: stranger}}}
 	key := &usbvmv1.InputEvent{Type: 1, Code: 30, Value: 1}
 	for _, msg := range []*usbvmv1.InputMessage{
 		inputDevice(1, kbd, usbvmv1.InputKind_INPUT_KIND_KEYBOARD),
@@ -57,7 +57,7 @@ func TestBluetoothKeyboardWaitsForItsCode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if replayed != 0 {
+	if replayed != 0 || m.KeyboardAvailable() {
 		t.Fatal("a waiting or unpaired keyboard typed")
 	}
 	state, code, _, _ := m.Input(kbd)
@@ -78,6 +78,14 @@ func TestBluetoothKeyboardWaitsForItsCode(t *testing.T) {
 	if s, _, _, _ := m.Input(kbd); s != agentv1.InputState_INPUT_STATE_ACCEPTED {
 		t.Fatalf("after its code: %v", s)
 	}
+	if !m.KeyboardAvailable() {
+		t.Fatal("connected keyboard unavailable")
+	}
+	m.status.Devices[0].Connected = false
+	if m.KeyboardAvailable() {
+		t.Fatal("disconnected keyboard available")
+	}
+	m.status.Devices[0].Connected = true
 	if err := m.input(inputEvents(1, key)); err != nil || replayed != 2 {
 		t.Fatalf("accepted keyboard: %v %d", err, replayed)
 	}

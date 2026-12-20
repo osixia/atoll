@@ -6,9 +6,11 @@ import (
 	"encoding/xml"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -293,6 +295,25 @@ func managedDiskDefinition(raw []byte, id, uuid string, expectedUID uint32, use 
 	return nil, errors.New("Le compte de cet îlot a changé.")
 }
 
+const backupDenied = "Cet îlot ne permet pas les sauvegardes."
+
+// Manual and automatic saves use the same action. Neither the name of
+// the point nor its retention count can grant the manifest permission.
+func managedBackupAllowed(owners *envlist.List, d *managedIslet, req *agentv1.Request) bool {
+	switch req.Action {
+	case agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_SAVE, agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_RESTORE:
+		return managedBackupPermission(owners, d, req.Environment)
+	}
+	return true
+}
+
+func managedBackupPermission(owners *envlist.List, d *managedIslet, id string) bool {
+	return slices.ContainsFunc(owners.Entries(), func(e envlist.Entry) bool {
+		return e.AllowsBackups() && e.ID == id && e.Person == d.owner &&
+			(e.DomainUUID == d.uuid || e.DomainUUID == "" && !d.ready.Load())
+	})
+}
+
 func isManagedBackupAction(action agentv1.Action) bool {
 	switch action {
 	case agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_LIST, agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_SAVE,
@@ -302,7 +323,7 @@ func isManagedBackupAction(action agentv1.Action) bool {
 	return false
 }
 
-func (d *managedIslet) backupRequest(ctx context.Context, req *agentv1.Request) *agentv1.Response {
+func (d *managedIslet) backupRequest(ctx context.Context, req *agentv1.Request, owners *envlist.List) *agentv1.Response {
 	action := map[agentv1.Action]string{
 		agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_LIST:    "list",
 		agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_SAVE:    "save",
@@ -315,7 +336,11 @@ func (d *managedIslet) backupRequest(ctx context.Context, req *agentv1.Request) 
 	if err != nil {
 		return &agentv1.Response{Error: err.Error()}
 	}
-	return &agentv1.Response{ManagedBackups: report}
+	response := &agentv1.Response{ManagedBackups: report}
+	if req.Action == agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_LIST {
+		response.ManagedBackupAllowed = managedBackupPermission(owners, d, req.Environment)
+	}
+	return response
 }
 
 // previousSize is the room the former version kept by a renewal takes, 0

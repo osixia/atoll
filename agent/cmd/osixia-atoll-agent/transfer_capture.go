@@ -24,7 +24,7 @@ import (
 // exportPeople keeps only the manifest and the set of streams already
 // written across people. Even the private reference disks are read before
 // closing their owner's space. A failed close stops the whole export.
-func (t *policyTransfer) exportPeople(ctx context.Context, a *policybundle.Archive, openSource func(string) (string, func() error, error), b *policybundle.Bundle, w exportWriter, omitted *referenceOmissions, transfer string, withCodes bool) ([]*agentv1.TransferActivation, error) {
+func (t *policyTransfer) exportPeople(ctx context.Context, a *policybundle.Archive, openSource func(string) (exportSpace, func() error, error), b *policybundle.Bundle, w exportWriter, omitted *referenceOmissions, transfer string, withCodes bool) ([]*agentv1.TransferActivation, error) {
 	written := map[string]bool{}
 	var activations []*agentv1.TransferActivation
 	capture := func(i int) (err error) {
@@ -32,7 +32,7 @@ func (t *policyTransfer) exportPeople(ctx context.Context, a *policybundle.Archi
 			return err
 		}
 		p := &a.People[i]
-		var source string
+		var source exportSpace
 		if p.Settings || personalSecret(p.RequestedSecrets) || !a.BaseState && len(p.SourceIslets) > 0 ||
 			t.vaults != nil && (p.RequestedCatalogs || len(p.SourceIslets) > 0) {
 			var closeSource func() error
@@ -45,7 +45,7 @@ func (t *policyTransfer) exportPeople(ctx context.Context, a *policybundle.Archi
 		start := len(a.Images)
 		for _, k := range p.Islets {
 			rule := p.Policy.Islets[k]
-			if err := t.appendImage(a, rule.InitialImage, rule.Image == "", source); err != nil {
+			if err := t.appendImage(a, rule.InitialImage, rule.Image == "", source.path); err != nil {
 				return err
 			}
 		}
@@ -66,7 +66,7 @@ func (t *policyTransfer) exportPeople(ctx context.Context, a *policybundle.Archi
 		} else if err := t.capturePerson(ctx, p, source, b, w, written, a.BaseState, omitted, transfer); err != nil {
 			return err
 		}
-		return t.writeImages(ctx, source, a.Images[start:], b, w, written)
+		return t.writeImages(ctx, source.path, a.Images[start:], b, w, written)
 	}
 	for i := range a.People {
 		if err := capture(i); err != nil {
@@ -76,13 +76,13 @@ func (t *policyTransfer) exportPeople(ctx context.Context, a *policybundle.Archi
 	return activations, nil
 }
 
-func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Person, source string, b *policybundle.Bundle, w exportWriter, written map[string]bool, base bool, omitted *referenceOmissions, transfer string) (err error) {
+func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Person, source exportSpace, b *policybundle.Bundle, w exportWriter, written map[string]bool, base bool, omitted *referenceOmissions, transfer string) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	payload := p.Settings || personalSecret(p.RequestedSecrets) || !base && len(p.SourceIslets) > 0
 	baseNames := base && len(p.SourceIslets) > 0 && t.vaults != nil
-	if source == "" {
+	if source.path == "" {
 		return nil
 	}
 	if p.RequestedCatalogs {
@@ -91,14 +91,14 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 		}
 	}
 	if payload {
-		if err := captureTransferState(source, int(t.vaults.account()), p, omitted); err != nil {
+		if err := captureTransferState(source.path, int(source.uid), p, omitted); err != nil {
 			return err
 		}
 	}
 	if !payload && !baseNames {
 		return nil
 	}
-	tree, err := transferfiles.Open(source, int(t.vaults.account()))
+	tree, err := transferfiles.Open(source.path, int(source.uid))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -133,7 +133,7 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 	var references *transferfiles.Tree
 	referencesTree := func() (*transferfiles.Tree, error) {
 		if references == nil {
-			opened, err := transferfiles.Open(filepath.Join(source, "islets", "references", "images"), 0)
+			opened, err := transferfiles.Open(filepath.Join(source.path, "islets", "references", "images"), 0)
 			if err != nil {
 				return nil, err
 			}
@@ -158,8 +158,8 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 	stage := portable.ExportStage(transfer)
 	prepareCurrent := !base && len(p.SourceIslets) != 0 && t.person != nil && p.Key == t.person()
 	prepareClosed := !base && len(p.SourceIslets) != 0 && !prepareCurrent
-	if prepareClosed && source != vault.ExportSpace(vault.Images, p.Key) {
-		defer func() { err = errors.Join(err, t.closeExportSpace(ctx, p.Key)) }()
+	if prepareClosed && source.path != vault.ExportSpace(vault.Images, p.Key) {
+		defer func() { err = errors.Join(err, t.closeExportSpace(ctx, p.Key, source.uid)) }()
 	}
 	if prepareCurrent && stage == "" {
 		return errors.New("Ce transfert n’a pas de disque préparé. Relancez l’export depuis l’interface à jour.")
@@ -318,7 +318,7 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 	var workspace *transferfiles.Tree
 	var converted map[string]transferfiles.File
 	if prepareClosed {
-		workspace, converted, err = t.prepareClosedDisks(ctx, p, tree, filepath.Join(vault.ExportWorkRoot, p.Key), files)
+		workspace, converted, err = t.prepareClosedDisks(ctx, p, source.uid, tree, filepath.Join(vault.ExportWorkRoot, p.Key), files)
 		if err != nil {
 			return err
 		}

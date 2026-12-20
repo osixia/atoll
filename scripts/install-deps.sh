@@ -34,6 +34,8 @@ packages=(
 	libgtk-4-dev libwebkitgtk-6.0-dev
 	# host
 	pipewire-bin wireplumber network-manager bluez upower power-profiles-daemon
+	# osixia-atoll-recover: administrator authorization in an added session
+	pkexec
 	# osixia-atoll-agent: the links of the system VMs and the filtering of the host
 	nftables iproute2
 	# the kernel tests of the VPN VM (scripts/tests/vm-workers.sh), from /usr

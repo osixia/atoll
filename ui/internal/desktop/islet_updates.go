@@ -818,3 +818,22 @@ func (a *App) publishUpdates() {
 	a.publishAll()
 	a.emit("environments:changed", nil)
 }
+
+func (p *API) PreviewIsletCleanup() (agentclient.IsletCleanup, error) {
+	if p.app.Agent == nil {
+		return agentclient.IsletCleanup{}, errNoIsletUpdates
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return p.app.Agent.IsletCleanup(ctx, false, "")
+}
+
+func (p *API) CleanIsletImages(token string) (uint64, error) {
+	if p.app.Agent == nil {
+		return 0, errNoIsletUpdates
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	result, err := p.app.Agent.IsletCleanup(ctx, true, token)
+	return result.Bytes, err
+}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/frame"
 	"testing"
+	"time"
 
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -360,5 +361,180 @@ func TestInputAcceptedToUnlockOnly(t *testing.T) {
 	must(keys(3))
 	if state("1-1") != agentv1.InputState_INPUT_STATE_ACCEPTED || replayed != 4 {
 		t.Fatalf("accepted once open: %s, %d events", state("1-1"), replayed)
+	}
+}
+
+func TestFirstKeyboard(t *testing.T) {
+	const keyboard = usbvmv1.InputKind_INPUT_KIND_KEYBOARD
+	const accepted, waiting = agentv1.InputState_INPUT_STATE_ACCEPTED, agentv1.InputState_INPUT_STATE_WAITING
+	old := usbKeyboard("1-4", "old")
+	first, second := usbKeyboard("1-1", ""), usbKeyboard("1-2", "")
+	stick := usbKeyboard("1-3", "stick")
+	stick.DeviceClass = 8
+	for _, tc := range []struct {
+		name                                         string
+		inputsFirst, late, known, bluetooth, blocked bool
+		want                                         agentv1.InputState
+	}{
+		{name: "remembered keyboard absent", want: accepted},
+		{name: "both inputs before inventory", inputsFirst: true, want: accepted},
+		{name: "plugged at opening screen", late: true, want: accepted},
+		{name: "retained keyboard present", known: true, want: waiting},
+		{name: "Bluetooth in use", bluetooth: true, want: waiting},
+		{name: "exception disabled", blocked: true, want: waiting},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &Manager{FirstKeyboard: func() bool { return !tc.blocked }, BootAdmits: func(id string) bool { return id == identity(old) }, BluetoothVM: &waitingBluetooth{keyboard: tc.bluetooth}}
+			send := func(msg *usbvmv1.InputMessage) {
+				t.Helper()
+				if err := m.input(msg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wait := fakeClock(m)
+			devices := []*usbvmv1.Device{stick, first, second}
+			if tc.known {
+				devices = append(devices, old)
+			}
+			if tc.late {
+				m.set(true, []*usbvmv1.Device{stick})
+				wait(bootCalm)
+			}
+			if !tc.inputsFirst {
+				m.set(true, devices)
+			}
+			send(announce(3, stick.BusId, keyboard))
+			send(announce(4, second.BusId, usbvmv1.InputKind_INPUT_KIND_MOUSE))
+			send(announce(1, first.BusId, keyboard))
+			send(announce(2, second.BusId, keyboard))
+			if tc.inputsFirst {
+				m.set(true, devices)
+			}
+			if tc.known {
+				send(announce(5, old.BusId, keyboard))
+				if m.inputState(old.BusId) != accepted {
+					t.Fatal("retained keyboard blocked")
+				}
+			}
+			if m.inputState(first.BusId) != tc.want || m.inputState(second.BusId) != waiting || m.inputState(stick.BusId) != waiting {
+				t.Fatalf("first %v, second %v, stick %v", m.inputState(first.BusId), m.inputState(second.BusId), m.inputState(stick.BusId))
+			}
+			if err := m.Refuse(first.BusId); err != nil {
+				t.Fatal(err)
+			}
+			m.set(true, nil)
+			m.set(false, nil)
+			m.set(true, []*usbvmv1.Device{second})
+			send(announce(2, second.BusId, keyboard))
+			if m.inputState(second.BusId) != waiting {
+				t.Fatal("exception reused after removal and restart")
+			}
+		})
+	}
+}
+
+func TestFirstKeyboardRetainedOnUseAfterOpening(t *testing.T) {
+	locked := true
+	replayed := 0
+	used := make(chan bool, 2)
+	m := &Manager{FirstKeyboard: func() bool { return true }, BootAdmits: func(string) bool { return false },
+		IsletsLocked: func() bool { return locked },
+		Used:         func(_, _ string, keyboard bool) { used <- keyboard },
+		newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+			return fakeReplay{&replayed}, nil
+		}}
+	m.set(true, []*usbvmv1.Device{usbKeyboard("1-1", "new")})
+	if err := m.input(announce(1, "1-1", usbvmv1.InputKind_INPUT_KIND_KEYBOARD)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.input(keys(1)); err != nil || replayed != 2 || m.inputs[1].used {
+		t.Fatalf("before opening: %v, replayed %d", err, replayed)
+	}
+	locked = false
+	if err := m.input(keys(1)); err != nil || replayed != 4 {
+		t.Fatalf("after opening: %v, replayed %d", err, replayed)
+	}
+	select {
+	case keyboard := <-used:
+		if !keyboard {
+			t.Fatal("retained as mouse")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("not retained after opening")
+	}
+}
+
+// A new computer runs the VM for the organization file even when USB
+// input is disabled. Neither the inventory nor a click grants permission.
+func TestInputDisabledBeforeOpening(t *testing.T) {
+	const keyboard = usbvmv1.InputKind_INPUT_KIND_KEYBOARD
+	const mouse = usbvmv1.InputKind_INPUT_KIND_MOUSE
+	for _, tc := range []struct {
+		name                  string
+		rescue, retainedFirst bool
+	}{
+		{"built-in keyboard", false, false},
+		{"first keyboard unknown", true, false},
+		{"first keyboard retained", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, old := usbKeyboard("1-1", "first"), usbKeyboard("1-2", "old")
+			open, locked := false, false
+			events := 0
+			m := &Manager{
+				FirstKeyboard: func() bool { return tc.rescue },
+				BootAdmits:    func(id string) bool { return id == identity(old) || tc.retainedFirst && id == identity(first) },
+				InputAllowed:  func(first bool) bool { return open || first },
+				IsletsLocked:  func() bool { return !open || locked },
+				newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+					return fakeReplay{&events}, nil
+				},
+			}
+			send := func(msg *usbvmv1.InputMessage) {
+				t.Helper()
+				if err := m.input(msg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.set(true, []*usbvmv1.Device{first, old, usbKeyboard("1-3", "mouse"), usbKeyboard("1-4", "touch")})
+			send(announce(1, first.BusId, keyboard))
+			send(announce(2, old.BusId, keyboard))
+			send(announce(3, "1-3", mouse))
+			send(announce(4, first.BusId, mouse))
+			touch := announce(5, "1-4", usbvmv1.InputKind_INPUT_KIND_TOUCH)
+			touch.GetDevice().Axes = []*usbvmv1.AbsAxis{{Code: 0, Max: 100}}
+			send(touch)
+			for _, bus := range []string{first.BusId, old.BusId} {
+				if m.codeOf(bus) != "" || m.Accept(bus) == nil {
+					t.Fatalf("offered or accepted %s before opening", bus)
+				}
+			}
+			check := func(id uint32, want bool) {
+				t.Helper()
+				before := events
+				send(keys(id))
+				if (events > before) != want {
+					t.Fatalf("input %d forwarded, want %v (before %d, after %d)", id, want, before, events)
+				}
+			}
+			for id := uint32(1); id <= 5; id++ {
+				check(id, id == 1 && tc.rescue)
+			}
+			open = true
+			if !tc.rescue {
+				if err := m.Accept(first.BusId); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for id := uint32(1); id <= 5; id++ {
+				check(id, true)
+			}
+			locked = true
+			check(2, true)
+			check(3, true)
+			locked, open = false, false
+			check(2, false)
+			check(3, false)
+		})
 	}
 }

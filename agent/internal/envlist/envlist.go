@@ -73,6 +73,7 @@ type Entry struct {
 	// the policy goes first.
 	Tag       string `json:"tag,omitempty"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
+	Backups   bool   `json:"backups,omitempty"`
 	Fresh     bool   `json:"fresh,omitempty"`
 	// A portable import can resume until the first start, but the disk
 	// may already contain the person's work.
@@ -113,9 +114,16 @@ type Previous struct {
 	RevertID  string `json:"revertId,omitempty"`
 	Version   string `json:"version"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
+	Backups   bool   `json:"backups,omitempty"`
 	Image     string `json:"image"`
 	Parent    string `json:"base,omitempty"`
 	KeptUnix  int64  `json:"keptUnix"`
+}
+
+// AllowsBackups is required to save, restore or reset (ARCHITECTURE.md
+// 11.2.5). An entry without an explicit wish grants none of these.
+func (e Entry) AllowsBackups() bool {
+	return e.Islet && e.Backups && !e.Ephemeral
 }
 
 // ReferenceOrImage is the print of the image the disk stands on.
@@ -219,6 +227,8 @@ type Identity struct {
 	// Tag, chosen by the person, of an islet of a publisher only.
 	Tag       string
 	Ephemeral bool
+	// Backups is the manifest wish, including for unsigned islets.
+	Backups bool
 	// Image and Parent, of any islet, verified or not.
 	Image, Parent string
 	// System, of its manifest, linux or windows.
@@ -489,7 +499,7 @@ func (l *List) Add(identity Identity, known func(id string) bool) (Entry, error)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	e := Entry{Islet: true, Publisher: identity.Publisher, PublisherIslet: identity.Islet, Instance: identity.Instance,
-		Version: identity.Version, Tag: identity.Tag, Ephemeral: identity.Ephemeral, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person}
+		Version: identity.Version, Tag: identity.Tag, Ephemeral: identity.Ephemeral, Backups: identity.Backups, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person}
 	if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !e.validIdentity() || e.Person == "" || e.System != "" && e.System != "linux" && e.System != "windows" {
 		return Entry{}, errors.New("invalid islet identity")
 	}
@@ -603,7 +613,7 @@ func (l *List) setFresh(i int, fresh, restored bool) error {
 // Updated records the version a verified islet took (isletupdate.Check),
 // whether it starts afresh, and its image and base; still never run, it
 // stays in its state of base.
-func (l *List) Updated(id, version string, ephemeral bool, image, base string) error {
+func (l *List) Updated(id, version string, ephemeral, backups bool, image, base string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	i := l.find(id)
@@ -611,7 +621,7 @@ func (l *List) Updated(id, version string, ephemeral bool, image, base string) e
 		return errors.New("unknown islet")
 	}
 	before := l.entries[i]
-	l.entries[i].Version, l.entries[i].Ephemeral = version, ephemeral
+	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Backups = version, ephemeral, backups
 	l.entries[i].Image, l.entries[i].Parent = image, base
 	l.entries[i].Restored = false
 	if err := l.save(); err != nil {
@@ -624,7 +634,7 @@ func (l *List) Updated(id, version string, ephemeral bool, image, base string) e
 // Renewed records the islet id made again over a new version, in its state
 // of base; keep keeps what it was as its former version, replacing any, at
 // now; without, any former version is forgotten.
-func (l *List) Renewed(id, version string, ephemeral bool, image, base string, keep bool, now int64) error {
+func (l *List) Renewed(id, version string, ephemeral, backups bool, image, base string, keep bool, now int64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	i := l.find(id)
@@ -634,9 +644,9 @@ func (l *List) Renewed(id, version string, ephemeral bool, image, base string, k
 	before := l.entries[i]
 	l.entries[i].Previous = nil
 	if keep {
-		l.entries[i].Previous = &Previous{Version: before.Version, Ephemeral: before.Ephemeral, Image: before.Image, Parent: before.Parent, KeptUnix: now}
+		l.entries[i].Previous = &Previous{Version: before.Version, Ephemeral: before.Ephemeral, Backups: before.Backups, Image: before.Image, Parent: before.Parent, KeptUnix: now}
 	}
-	l.entries[i].Version, l.entries[i].Ephemeral = version, ephemeral
+	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Backups = version, ephemeral, backups
 	l.entries[i].Image, l.entries[i].Parent = image, base
 	l.entries[i].Fresh, l.entries[i].Restored = true, false
 	if err := l.save(); err != nil {
@@ -656,7 +666,8 @@ func (l *List) Reverted(id string) error {
 	}
 	before := l.entries[i]
 	p := *before.Previous
-	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Image, l.entries[i].Parent = p.Version, p.Ephemeral, p.Image, p.Parent
+	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Backups = p.Version, p.Ephemeral, p.Backups
+	l.entries[i].Image, l.entries[i].Parent = p.Image, p.Parent
 	l.entries[i].Fresh, l.entries[i].Restored, l.entries[i].Previous = false, false, nil
 	if err := l.save(); err != nil {
 		l.entries[i] = before

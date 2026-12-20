@@ -823,6 +823,10 @@ func withManagedIslets(
 		domain.op.Lock()
 		defer domain.op.Unlock()
 		if !domain.ready.Load() {
+			// A refused backup must not even trigger domain preparation.
+			if !managedBackupAllowed(owners, domain, request) {
+				return &agentv1.Response{Error: backupDenied}
+			}
 			err := errors.New("too soon after the previous check")
 			if time.Since(domain.tried) >= managedRetry {
 				check, cancel := context.WithTimeout(ctx, agentipc.RequestTime)
@@ -859,6 +863,11 @@ func withManagedIslets(
 			return &agentv1.Response{Error: "Le changement de version doit se terminer avant d’ouvrir ou de modifier cet îlot. Réessayez la mise à jour."}
 		}
 		if isManagedBackupAction(request.Action) {
+			// Read the installed version after checking for an unfinished
+			// switch and before marking a restored disk as used.
+			if !managedBackupAllowed(owners, domain, request) {
+				return &agentv1.Response{Error: backupDenied}
+			}
 			// A backup may restore work even on an islet just reset.
 			// Protect it before the worker can write, including on error.
 			if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_RESTORE {
@@ -867,7 +876,7 @@ func withManagedIslets(
 					return &agentv1.Response{Error: "La restauration de cet îlot n’a pas pu être préparée."}
 				}
 			}
-			return domain.backupRequest(ctx, request)
+			return domain.backupRequest(ctx, request, owners)
 		}
 		if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_RESOURCES {
 			check, cancel := context.WithTimeout(ctx, agentipc.RequestTime)

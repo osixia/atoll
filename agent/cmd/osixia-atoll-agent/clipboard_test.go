@@ -488,8 +488,8 @@ func TestClipboardContentsNeverInAgentSnapshot(t *testing.T) {
 	}
 }
 func TestClipboardAndFilesShareConfinement(t *testing.T) {
-	a := relayProperties([]string{"/osixia-atoll-file-relay", "--offer", "1"}, nil)
-	b := relayProperties([]string{"/osixia-atoll-file-relay", "--clipboard"}, nil)
+	a := relayProperties("test-relay", []string{"/osixia-atoll-file-relay", "--offer", "1"}, nil)
+	b := relayProperties("test-relay", []string{"/osixia-atoll-file-relay", "--clipboard"}, nil)
 	properties := func(in []relayProperty) map[string]string {
 		m := map[string]string{}
 		for _, p := range in {
@@ -512,7 +512,7 @@ func TestClipboardAndFilesShareConfinement(t *testing.T) {
 		t.Fatal("text runtime not bounded")
 	}
 	for _, mode := range []string{"--clipboard-url", "--clipboard-inspect"} {
-		p := relayProperties([]string{"/osixia-atoll-file-relay", mode}, nil)
+		p := relayProperties("test-relay", []string{"/osixia-atoll-file-relay", mode}, nil)
 		other := properties(p)
 		if len(p) != len(b) {
 			t.Fatal("URL runtime not bounded")

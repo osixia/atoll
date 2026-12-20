@@ -156,7 +156,7 @@ for package in $(sed -n 's/^Package: //p' debian/control); do
 	stale)
 		stale+=("$package")
 		case $package in
-		osixia-atoll-ui | osixia-atoll-fetch | osixia-atoll-viewer | osixia-atoll-guest-gateway | osixia-atoll-session | osixia-atoll-islet-builder | osixia-atoll-desktop) ;;
+		osixia-atoll-recover | osixia-atoll-ui | osixia-atoll-fetch | osixia-atoll-viewer | osixia-atoll-guest-gateway | osixia-atoll-session | osixia-atoll-islet-builder | osixia-atoll-desktop) ;;
 		*) agent_side=true ;;
 		esac
 		;;
