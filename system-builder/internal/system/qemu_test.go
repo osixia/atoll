@@ -10,22 +10,26 @@ import (
 	"testing"
 )
 
-func TestQEMUDisplay(t *testing.T) {
+func TestQEMUIsletSupport(t *testing.T) {
 	helpExit := exec.Command("false").Run()
 	const spice = "spice options:\n  gl=<bool (on/off)>\n"
+	const audio = "Available audio drivers:\nnone\npipewire\nspice\n"
 	const device = "virtio-vga-gl options:\n  max_outputs=<uint32>\n"
 	for _, tc := range []struct {
-		name, spice, device string
-		fail                bool
-		want                string
+		name, spice, device, audio string
+		failFlag                   string
+		want                       string
 	}{
-		{"partial", "", "", false, ""},
-		{"complete", spice, device, false, ""},
-		{"no spice", "", device, false, "spice"},
-		{"missing device with exit zero", spice, "Device 'virtio-vga-gl' not found", false, "virtio-vga-gl"},
-		{"wrong device", spice, "virtio-vga options:\n  max_outputs=<uint32>", false, "virtio-vga-gl"},
-		{"empty help", spice, "virtio-vga-gl options:\n", false, "virtio-vga-gl"},
-		{"command failed", spice, device, true, "failed"},
+		{"partial", "", "", audio, "", ""},
+		{"complete", spice, device, audio, "", ""},
+		{"missing pipewire", spice, device, "none\nspice\n", "", "pipewire"},
+		{"wrong audio driver", spice, device, "pipewire-other\n", "", "pipewire"},
+		{"audio command failed", spice, device, audio, "-audiodev", "audio"},
+		{"no spice", "", device, audio, "", "spice"},
+		{"missing device with exit zero", spice, "Device 'virtio-vga-gl' not found", audio, "", "virtio-vga-gl"},
+		{"wrong device", spice, "virtio-vga options:\n  max_outputs=<uint32>", audio, "", "virtio-vga-gl"},
+		{"empty help", spice, "virtio-vga-gl options:\n", audio, "", "virtio-vga-gl"},
+		{"command failed", spice, device, audio, "-device", "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree := t.TempDir()
@@ -46,15 +50,20 @@ func TestQEMUDisplay(t *testing.T) {
 				case "qemu-system-x86_64 -spice help":
 					return tc.spice, helpExit
 				case "qemu-system-x86_64 -device virtio-vga-gl,help":
-					if tc.fail {
+					if tc.failFlag == "-device" {
 						return tc.device, errors.New("failed")
 					}
 					return tc.device, nil
+				case "qemu-system-x86_64 -audiodev help":
+					if tc.failFlag == "-audiodev" {
+						return tc.audio, errors.New("failed")
+					}
+					return tc.audio, nil
 				}
 				t.Fatalf("unexpected command %v", args)
 				return "", nil
 			}
-			err := checkQEMUDisplay(context.Background(), tree, output)
+			err := checkQEMUIsletSupport(context.Background(), tree, output)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}

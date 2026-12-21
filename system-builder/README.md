@@ -176,7 +176,7 @@ double avant de lancer la VM. Les dépendances Debian et les contraintes de
 version restent vérifiées par apt pendant l’assemblage. Pour un essai
 partiel, les options `-deb` s’utilisent séparément de `-station`.
 Quand l’agent est installé, le constructeur vérifie dans le système assemblé
-les [capacités graphiques de QEMU](../architecture/mises-a-jour.md#s13-3) avant la signature.
+les [capacités graphiques et audio de QEMU](../architecture/mises-a-jour.md#s13-3) avant la signature.
 
 Réserver cette image à l’essai local, sa console série donne un accès root
 sans authentification.

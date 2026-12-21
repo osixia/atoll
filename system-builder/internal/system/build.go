@@ -200,7 +200,7 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	return r.install(ctx, w, filepath.Join(InOut, "system.pub"), []byte(public+"\n"), 0o644)
 }
 
-func checkQEMUDisplay(ctx context.Context, tree string, output func(context.Context, string, ...string) (string, error)) error {
+func checkQEMUIsletSupport(ctx context.Context, tree string, output func(context.Context, string, ...string) (string, error)) error {
 	// Partial test builds can omit the agent and its dependencies.
 	if _, err := os.Stat(filepath.Join(tree, "usr/libexec/osixia-atoll/osixia-atoll-agent")); err != nil {
 		if os.IsNotExist(err) {
@@ -224,7 +224,16 @@ func checkQEMUDisplay(ctx context.Context, tree string, output func(context.Cont
 			return fmt.Errorf("QEMU in the system tree did not list %s options", probe.name)
 		}
 	}
-	return nil
+	drivers, err := output(ctx, tree, "qemu-system-x86_64", "-audiodev", "help")
+	if err != nil {
+		return fmt.Errorf("checking QEMU audio in the system tree: %w", err)
+	}
+	for line := range strings.SplitSeq(drivers, "\n") {
+		if strings.TrimSpace(line) == "pipewire" {
+			return nil
+		}
+	}
+	return errors.New("QEMU in the system tree did not list the pipewire audio driver")
 }
 
 func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public string, enrollments []Enrollment, pcrPublic []byte) error {
@@ -287,7 +296,7 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	if err := checkLibvirtDrivers(w.Host(InTree)); err != nil {
 		return err
 	}
-	if err := checkQEMUDisplay(ctx, w.Host(InTree), r.commandOutput); err != nil {
+	if err := checkQEMUIsletSupport(ctx, w.Host(InTree), r.commandOutput); err != nil {
 		return err
 	}
 	osRelease, err := os.ReadFile(filepath.Join(w.Host(InTree), "usr/lib/os-release"))
