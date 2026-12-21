@@ -178,13 +178,15 @@ export function Islet({color, phase, sky, still, place = 'right-2 bottom-2'}: {c
       style={{animationDuration: `${seconds}s`, animationDelay: `${delay}s`}}/>);
   const ref = useDecorations<HTMLDivElement>();
   return <div ref={ref} aria-hidden="true" data-decor-still={still || undefined}
-    className={`osixia-atoll-islet pointer-events-none absolute ${place} z-0 h-30 w-40 select-none opacity-35 dark:opacity-40`} data-sky={sky} data-sky-from={skies.from}
+    className={`osixia-atoll-islet pointer-events-none absolute ${place} z-0 h-30 w-40 select-none opacity-50 dark:opacity-65`} data-sky={sky} data-sky-from={skies.from}
     style={{color, '--islet-flock-delay': flockDelay(phase), '--islet-monkey-delay': monkeyDelay(phase), '--islet-ship-delay': shipDelay(phase)} as CSSProperties}>
     {sky !== 'night' && <Ship/>}
     <Flock/>
-    <svg className="svg-unzoomed relative size-full" focusable="false" viewBox="0 0 160 120" overflow="visible">
+    {/* Leave the menu clear while keeping the full track of the ship and birds. */}
+    <svg className="svg-unzoomed relative size-full origin-bottom-right scale-70" focusable="false" viewBox="0 0 160 120" overflow="visible">
       <g fill="currentColor" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
         <SkyOf clip={clip}/>
+        <path stroke="none" fillOpacity=".18" d="M-78 122C-15 119 -22 91 40 95S126 89 180 94V122Z"/>
         <g fill="none">{waves(0, 1)}</g>
         <path fillOpacity="0.4" d="M44 99c6-10 21-15 38-15s32 5 38 15"/>
         <g className="islet-palm"><g className="islet-boing">

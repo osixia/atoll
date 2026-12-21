@@ -1,9 +1,9 @@
 import { FixLock } from '@/components/admin-rules';
 import { LayoutGrid } from 'lucide-react';
 import { api, type HomeCards, type State } from '@/bridge';
-import { accent, onColor, themeViolet } from '@/lib/colors';
+import { onColor, themeViolet } from '@/lib/colors';
 import { setBy } from '@/lib/organization';
-import { CardDecor } from '@/components/card-decor';
+import { CardDecor, cardSurface } from '@/components/card-decor';
 import { EnvironmentIcon } from '@/components/environment-label';
 import { SettingsChoice, SettingsChoices, SettingsGroup, SettingsRow, SettingsSection } from '@/components/settings-group';
 
@@ -37,13 +37,13 @@ function PreviewTile({state, look}: {state: State; look: HomeCards}) {
   const sample = {id: islet?.id ?? '', name: islet?.name ?? 'Internet', color: islet?.color || themeViolet, icon: islet?.icon ?? ''};
   return <div inert aria-hidden="true" className="pointer-events-none relative h-[91px] w-[165px] shrink-0 max-sm:hidden">
     <div className="absolute top-0 left-0 isolate flex h-[165px] w-[300px] origin-top-left scale-[0.55] flex-col justify-between overflow-hidden rounded-2xl border-[1.5px] px-5 pt-3.5 pb-3"
-      style={{...accent(sample.color), backgroundColor: `color-mix(in oklab, ${sample.color} 13%, transparent)`, borderColor: sample.color}}>
+      style={cardSurface(look, sample.color, true)}>
       <CardDecor look={look} color={sample.color} phase={0} sky="day" still={state.wavesSaving || state.waves?.still || state.waves?.hidden}/>
       <div className="relative z-10 flex min-w-0 items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-xl" style={{backgroundColor: sample.color}}><EnvironmentIcon environment={{...sample, color: onColor(sample.color)}} className="size-5"/></span>
         <span className="grid min-w-0 gap-0.5 pt-0.5">
           <span className="truncate text-lg font-semibold tracking-tight">{sample.name}</span>
-          <span className="text-[13px] text-muted-foreground">Ouvert sur cet écran</span>
+          <span className="text-[13px] text-foreground/80">Ouvert sur cet écran</span>
         </span>
       </div>
       <span className="relative z-10 h-8 w-36 rounded-lg border border-primary"/>

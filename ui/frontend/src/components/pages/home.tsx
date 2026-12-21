@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Play, Power, RotateCcw, TriangleAlert } from 'lucide-react';
 import { api, type EnvironmentStatus, type HomeOrder, type Panel, type State } from '@/bridge';
 import { groupName, groupOf, compareGroups, holding, isOpen, onThisScreen, openDescription } from '@/lib/environments';
-import { accent, onColor } from '@/lib/colors';
+import { onColor } from '@/lib/colors';
 import { cn } from '@/lib/utils';
 import { EnvironmentIcon } from '@/components/environment-label';
 import { CloseEnvironmentDialog, OpenButton, useOpenEnvironment } from '@/components/environment-controls';
@@ -23,7 +23,7 @@ import { HomeArrangement } from '@/components/home-arrangement';
 import { canMoveEnvironment, CohabitationButton, EnvironmentMoveMenu, GroupName, GroupOrderChoice } from '@/components/home-groups';
 import { inOrder } from '@/lib/home-order';
 import { Spinner } from '@/components/ui/spinner';
-import { CardDecor, skyOf } from '@/components/card-decor';
+import { CardDecor, cardSurface, skyOf } from '@/components/card-decor';
 import { RequiredIslets } from '@/components/required-islets';
 
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
@@ -133,12 +133,11 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
   // the settings (IconCard).
   const here = onThisScreen(state, e);
   return <Card className={cn('relative isolate min-h-32 gap-3 overflow-hidden rounded-2xl border-[1.5px] pt-3.5 pb-3 shadow-none', dashed && 'border-dashed', !available && 'opacity-60')}
-    style={{...accent(e.color), backgroundColor: `color-mix(in oklab, ${e.color} 13%, transparent)`,
-      borderColor: outlined || dashed ? e.color : 'transparent'}}>
+    style={cardSurface(state.homeCards, e.color, outlined || dashed)}>
     {dragHandle}
     {/* Behind, Atoll: its islet under its sky; its phase, its place among
         the cards, spreads the visitors so that the cards take turns. */}
-    {phase !== undefined && <CardDecor look={state.homeCards} color={e.color} phase={phase} sky={skyOf(e, opening)} still={state.wavesSaving || state.waves?.still || state.waves?.hidden}/>}
+    {phase !== undefined && !answer && <CardDecor look={state.homeCards} color={e.color} phase={phase} sky={skyOf(e, opening)} still={state.wavesSaving || state.waves?.still || state.waves?.hidden}/>}
     {/* The whole card shows the islet here, opening it if needed; one that
         needs an answer opens its page, its buttons below asking it. */}
     <Button variant="ghost" className="absolute inset-0 z-0 h-full w-full rounded-2xl p-0 hover:bg-foreground/[0.04] focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-foreground/[0.04]"
@@ -151,12 +150,12 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
     <div data-slot="card-header" className="pointer-events-none relative z-10 flex flex-col gap-2 px-5 [&_button]:pointer-events-auto [&_a]:pointer-events-auto">
       <div className="flex min-w-0 items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-xl" style={{backgroundColor: e.color}}><EnvironmentIcon environment={{...e, color: onColor(e.color)}} className="size-5"/></span>
-        <div className="flex min-w-0 flex-col gap-0.5 pt-0.5">
+        <div className={cn('flex min-w-0 flex-col gap-0.5 pt-0.5', state.homeCards !== 'sober' && !answer && 'pr-10')}>
           <div className="flex min-w-0 items-center gap-1.5">
             <CardTitle className="min-w-0 text-lg font-semibold tracking-tight wrap-anywhere">{e.name}</CardTitle>
             <StartupStar state={state} id={e.id}/>
           </div>
-          <CardDescription className="min-h-[1lh] text-[13px]">
+          <CardDescription className="min-h-[1lh] text-[13px] text-balance text-foreground/80">
             {failed ? <>
               <span className="flex items-center gap-1.5 font-medium text-destructive"><CircleAlert className="size-3.5"/>Ne s’ouvre plus</span>
             </> : stuck ? <>
