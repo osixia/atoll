@@ -15,7 +15,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 
 - Chiffrement authentifié (LUKS2 `--integrity`) : l’absence d’authentification est constatée (6.0.1), pas écrite comme risque accepté : PA-114 3.3.1 ; PA-054 R9.
 - Durcissement du noyau et du système de l’ISO : sysctl (BP-028 R9, R11 à R14), atténuations Spectre, `iommu=force`, IPv6 coupé au noyau, éditeur de systemd-boot ; liste de durcissement à écrire : PA-114 3.5.1, 3.5.4, 3.5.5, 3.5.6 ; BP-028 R5, R7 à R9, R11 à R14, R28, R33, R38 à R44, R56, R57 ; PA-054 R12, R14 ; PG-075 R35.
-- Verrou général des modules après le démarrage (`modules_disabled`, déjà posé dans les VM système par `vminit`), `osixia-atoll-agent` chargeant des modules à la demande ; signature des modules : PA-114 3.2.3 ; BP-028 R10.
+- Verrou général des modules après le démarrage (`modules_disabled`, déjà posé dans les VM système par `vminit`), `osixia-atoll-agent` chargeant des modules à la demande ; PA-114 3.2.3 ; BP-028 R10. Choix proposé : risque accepté tout de suite, puis verrou après le relevé sur la machine des modules chargés au fil d’une journée d’usage.
 - Profils AppArmor de `osixia-atoll-agent` et `osixia-atoll-ui` : PA-114 3.5.3 ; BP-028 R37, R45.
 - Journal protégé, dans un domaine dédié ou signé : PA-114 3.11.1, 3.11.2 ; BP-028 R73, R76, R77.
 - Journal du texte copié et des liens : PA-114 3.11.3, 3.18.5.
@@ -45,7 +45,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 3.1.2 Firmware non modifiable par l’utilisateur | Mot de passe du firmware gardé par qui l’administre, posé à la préparation par les organisations, recommandé ailleurs ; rien ne le vérifie | — | partiel / hors périmètre | 6.0.1, 11.1.3 |
 | 3.2.1 Exécutables inaltérables, même par root | `/usr` monté par composefs signé, chaque fichier vérifié par fs-verity ; `/etc` et `/var` restent modifiables | — | partiel / hors périmètre | 6.0.1, 13.3 |
 | 3.2.2 Noyau intègre en mémoire (Lockdown) | `lockdown=confidentiality` dans la ligne de commande signée de chaque UKI, Secure Boot ou non | — | codé / hors périmètre | 6.0.1 |
-| 3.2.3 Code noyau signé | Signature des modules non écrite ; `blockedModules` interdit des modules sans en contrôler l’intégrité | — | écart à trancher / hors périmètre | 10, 11.6.1 |
+| 3.2.3 Code noyau signé | Lockdown refuse tout module non signé par Debian ; `blockedModules` interdit des modules ; root peut charger tout module signé, faute de verrou général | — | partiel / hors périmètre | 6.0.1, 10, 11.6.1 |
 | 3.3.1 Toutes les données chiffrées et authentifiées | LUKS2 pour `root`, data et les coffres, swap chiffré à clé aléatoire, sans authentification (`vault.go`, `osixia-atoll-install/disk.go`) | Swap à l’administrateur du Linux | écart à trancher / écart à trancher | 6.0.1, 2.1 |
 | 3.3.2 ESP sans secret | Binaires signés et `loader.conf` ; une graine aléatoire de systemd-boot peut y être écrite | — | à vérifier / hors périmètre | 6.0.1 |
 | 3.3.3 Composant matériel pour les secrets | TPM pour `root` (data par une clé gardée dans `root`), PIN du coffre, code administrateur et autorisation « lockout » ; certificat IKEv2 hors TPM (strongSwan signe) ; identité MDM dans le TPM non codée | Pas de PIN : coffre par code long (Argon2id) ou clé FIDO2 ; TPM pour le compteur d’essais | partiel / partiel | 6.0.1, 9, 12.10 |

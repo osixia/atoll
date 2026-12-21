@@ -78,6 +78,7 @@ Reprendre C22 avec le MDM et vérifier C21 sur une installation réelle. Pour C2
 - Traiter la résolution DNS par domaine et la restriction du portail selon le type de lien. Vérifier la preuve obtenue par la sonde simple avant de la confier au processus de transport. Traiter les limites de confiance du chemin physique et de la VM pare-feu, dont R5.
 
 - Raccorder les certificats clients EAP-TLS du câble à la politique et au TPM ([§9.5](architecture/reseau.md#s9-5)). Vérifier ce chemin indépendamment des comptes 802.1X et du tunnel IKEv2.
+- Question à trancher : le prêt d’un dock DisplayLink ne peut pas marcher sur notre ISO ([§11.6.1](architecture/peripheriques.md#s11-6-1), « Prêt d’un appareil à l’ordinateur ») : son module `evdi`, hors arbre, n’est pas signé par Debian (refusé en Lockdown) et `/usr` ne s’y ajoute pas ; l’architecture ne le dit pas.
 - Capot fermé, éteindre l’écran et différer les tâches de fond non urgentes. Interdire les nouvelles autorisations Thunderbolt et USB4 pendant le verrouillage ([§11.1.3](architecture/session.md#s11-1-3)).
 - Après qualification de la suspension du coffre, l’activer par défaut et retirer `--vault-suspend` ainsi que `OSIXIA_ATOLL_VAULT_SUSPEND` de l’unité et de `scripts/install-packages.sh`.
 
