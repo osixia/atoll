@@ -197,30 +197,6 @@ func mustOpen(t *testing.T, dir string) *Store {
 	return s
 }
 
-func TestVaultRemovalGuard(t *testing.T) {
-	s, err := Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	called := false
-	if err := s.WithOptionalVault("p1", func() error { called = true; return nil }); err != nil || !called {
-		t.Fatal(err)
-	}
-	if _, err := s.Set("p1", policy.Policy{Vault: &policy.Setting[bool]{Value: true, Imposed: true}}); err != nil {
-		t.Fatal(err)
-	}
-	called = false
-	if err := s.WithOptionalVault("p1", func() error { called = true; return nil }); err == nil || called {
-		t.Fatal("required vault removed")
-	}
-	if err := s.WithOptionalVault("../p1", func() error { called = true; return nil }); err == nil || called {
-		t.Fatal("invalid person accepted")
-	}
-}
-
-// Without a MDM, nothing is above the administrator: what it imposed on the
-// computer, by the administrator mode, the organization file or an import,
-// it changes then lifts (ARCHITECTURE.md 8.2).
 func TestAdministratorChangesThenLiftsImposed(t *testing.T) {
 	docs := map[string][2]string{
 		"bootMinutes":      {`{"updateBootMinutes":{"value":12,"imposed":true}}`, `{"updateBootMinutes":{"value":3,"imposed":true}}`},

@@ -112,7 +112,7 @@ func TestStationWorkRejectsAnObsoletePreparation(t *testing.T) {
 	drained := make(chan error, 1)
 	go func() { drained <- l.waitWork(wait) }()
 	<-wait.seen
-	if err := l.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := l.Unlock(ctx, changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	l.Lock()
@@ -151,7 +151,7 @@ func TestStationPreparationDoesNotDelayUnlock(t *testing.T) {
 	}
 	// The copy has not released its files yet. Unlock must still return,
 	// cancel the obsolete preparation and queue resuming settings access.
-	if err := l.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := l.Unlock(ctx, changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -209,7 +209,7 @@ func TestStationLockTellsTheSpaceSetAside(t *testing.T) {
 	if !l.State().SpaceSetAside {
 		t.Fatal("not told set aside once prepared")
 	}
-	if err := l.Unlock(context.Background(), &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := l.Unlock(context.Background(), changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	if l.State().SpaceSetAside {

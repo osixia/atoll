@@ -4,8 +4,7 @@ package agentipc
 // (ARCHITECTURE.md 2.1): made by osixia-atoll-agent, reserved to that account
 // and so to its person, the same in every installation mode, outside the
 // directories of the Linux account and of libvirt. The interface keeps there
-// what serves before a space opens; in it, the space in clear of the person
-// without a vault, named by the person (Response.person).
+// only what serves before a space opens.
 const People = "/var/lib/osixia-atoll/people"
 
 // Images keeps the images of the islets common to the people of the

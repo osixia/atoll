@@ -34,7 +34,7 @@ func main() {
 	log.SetFlags(0)
 	workers := map[string]func() error{
 		"--managed-firmware-export": firmwareExport, "--managed-firmware-import": firmwareImport, "--managed-restore": restoreWorker,
-		vault.CarryWorker: carryWorker, "--managed-backup-worker": managedBackupWorker,
+		"--managed-backup-worker": managedBackupWorker,
 	}
 	if work := workers[os.Args[len(os.Args)-1]]; len(os.Args) == 2 && work != nil {
 		// A worker keeps the work lock of its request until the last
@@ -87,7 +87,6 @@ func main() {
 		return
 	}
 	converts := request.Operation == vaultv1.Operation_OPERATION_CONVERT_EXPORT_DISK || request.Operation == vaultv1.Operation_OPERATION_MANAGED_RESTORE ||
-		request.Operation == vaultv1.Operation_OPERATION_MANAGED_CARRY ||
 		request.Operation == vaultv1.Operation_OPERATION_MANAGED_BACKUP && copiesDisk(request.ManagedBackup.GetAction())
 	limit := timeout
 	if converts {

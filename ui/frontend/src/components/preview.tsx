@@ -24,9 +24,9 @@ import { headerLeave, headerRound } from '@/components/header-buttons';
 // and never reaches this file's answers.
 
 const base: VaultView = {mode: 'open', first: false, welcome: false, admission: false, admitted: false, forAdministrator: false, organization: null,
-  secret: false, required: false, wanted: false, retryAfter: 0, error: '',
+  secret: false, retryAfter: 0, error: '',
   keyboard: 'fr', layouts: [{id: 'fr', name: 'Français (AZERTY)'}, {id: 'us', name: 'Anglais (QWERTY)'}],
-  moving: false, done: 0, total: 0, openIslets: false, background: 0, recoveryCode: '', persons: null, minSecret: 8,
+  moving: false, done: 0, total: 0, background: 0, recoveryCode: '', persons: null, minSecret: 8,
   accessibility: {screenReader: false, voiceSpeed: 100, highContrast: false, sound: true, by: {}, imposed: {screenReader: false, voiceSpeed: false, highContrast: false}}};
 const firstStart: Partial<VaultView> = {mode: 'welcome', first: true, welcome: true, secret: true};
 const wrongSecret = 'Ce code n’ouvre pas votre espace.';
@@ -115,10 +115,9 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'installation-disque', label: 'Arrêt : disque trop petit', render: stopped('Le disque est trop petit', 'Votre organisation prévoit un disque d’au moins 256 Go ; celui de cet ordinateur fait 128 Go.', HardDrive)},
   ]},
   {group: 'Premier démarrage', items: [
-    {id: 'bienvenue', label: 'Bienvenue, code proposé', view: () => firstStart},
+    {id: 'bienvenue', label: 'Bienvenue, choix du code de déverrouillage', view: () => firstStart},
     {id: 'bienvenue-organisation', label: 'Ordinateur neuf, fichier d’organisation proposé', view: () => ({...firstStart, organizationFile: true})},
     {id: 'bienvenue-code', label: 'Avec un code d’activation', view: () => ({...firstStart, admission: true})},
-    {id: 'bienvenue-impose', label: 'Code imposé', view: () => ({...firstStart, required: true})},
     {id: 'bienvenue-administrateur', label: 'Code de secours pour l’administrateur', view: () => ({...firstStart, forAdministrator: true})},
     {id: 'bienvenue-cle', label: 'Clé de sécurité proposée : le choix, puis le code', view: () => ({...firstStart, welcome: false, keyOffered: true})},
     {id: 'bienvenue-cle-impossible', label: 'Clé de sécurité exigée, impossible ici', view: () => ({mode: 'create', keyRequired: true})},
@@ -126,8 +125,8 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
   {group: 'Connexion', items: [
     {id: 'connexion-chargement', label: 'Chargement', render: () => <StartLoading/>},
     {id: 'connexion-indisponible', label: 'Pas encore prêt', view: () => ({mode: 'unavailable'})},
-    {id: 'connexion-impossible', label: 'Protection exigée impossible', view: () => ({mode: 'missing'})},
-    {id: 'connexion-creation', label: 'Choisir son code, après le premier démarrage', view: () => ({mode: 'create'})},
+    {id: 'connexion-impossible', label: 'Espace indisponible', view: () => ({mode: 'missing'})},
+    {id: 'connexion-creation', label: 'Choisir son code de déverrouillage', view: () => ({mode: 'create'})},
     {id: 'connexion', label: 'Code à taper', view: () => ({})},
     {id: 'connexion-session', label: 'Session ajoutée à un Linux', view: () => ({personName: 'Camille Martin'})},
     {id: 'connexion-cle', label: 'Clé de sécurité, lue puis son code', view: () => ({key: true})},
@@ -146,14 +145,9 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'qui', label: 'Qui êtes-vous ?', view: () => ({mode: 'who', persons: [{id: '5f0c1a2b3d4e6f70', name: 'Camille'}, {id: '81a2b3c4d5e6f708', name: 'Léo'}, {id: 'c3d4e5f60718293a', name: 'Inès'}]})},
     {id: 'nouveau-code', label: 'Nouveau code de secours', view: () => ({mode: 'recovered', recoveryCode: fakeCode})},
   ]},
-  {group: 'Rangement', items: [
-    {id: 'rangement-preparation', label: 'Protection, préparation', view: () => ({mode: 'move', moving: true})},
-    {id: 'rangement', label: 'Protection en cours', view: () => ({mode: 'move', moving: true, done: 4, total: 10})},
-    {id: 'rangement-ouverts', label: 'Des îlots encore ouverts', view: () => ({mode: 'move', openIslets: true, openNames: ['Debian', 'Internet']})},
-    {id: 'rangement-ouverts-sans-nom', label: 'Des îlots encore ouverts, sans leurs noms', view: () => ({mode: 'move', openIslets: true})},
-    {id: 'rangement-interrompu', label: 'Rangement interrompu', view: () => ({mode: 'move', error: 'Vos îlots n’ont pas pu être rangés dans votre espace. Rien n’est perdu : ils restent où ils étaient.'})},
-    {id: 'reprise', label: 'Reprise en cours', view: () => ({mode: 'move', moving: true, importPending: true, canCancelImport: true, done: 4, total: 10})},
-    {id: 'reprise-interrompue', label: 'Reprise interrompue', view: () => ({mode: 'move', importPending: true, error: 'La reprise des données n’est pas disponible.'})},
+  {group: 'Reprise', items: [
+    {id: 'reprise', label: 'Reprise en cours', view: () => ({mode: 'restore', moving: true, importPending: true, canCancelImport: true, done: 4, total: 10})},
+    {id: 'reprise-interrompue', label: 'Reprise interrompue', view: () => ({mode: 'restore', importPending: true, error: 'La reprise des données n’est pas disponible.'})},
     {id: 'reprise-fin', label: 'Reprise faite, des réglages non repris', view: () => ({mode: 'importNotice'})},
   ]},
   {group: 'Verrouillage', items: [

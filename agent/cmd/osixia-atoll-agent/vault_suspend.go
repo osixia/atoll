@@ -118,7 +118,7 @@ func (v *vaults) suspendedNow(ctx context.Context) bool {
 // only its code gives the key back. With v.mu held.
 func (v *vaults) keep(response *vaultv1.Response) {
 	v.state = response
-	v.open.Store(response.Open)
+	v.open.Store(response.Exists && response.Open)
 	v.suspended.Store(response.Suspended)
 	if response.Suspended && v.foundSuspended != nil {
 		// Apart: what follows the lock reads the vault.

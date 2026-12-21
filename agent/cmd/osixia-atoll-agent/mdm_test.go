@@ -262,17 +262,6 @@ func TestMDMPersonLockLiftedByAdministrator(t *testing.T) {
 // The refusals of the policy say who set what they refuse: the
 // administrator, or the organisation for a lock of its MDM.
 func TestRefusalsSayWhoSetIt(t *testing.T) {
-	required := policy.Policy{Vault: &policy.Setting[bool]{Value: true, Imposed: true}}
-	if err := vaultRequired(required); err != errVaultRequired {
-		t.Fatalf("vault, administrator: %v", err)
-	}
-	required.Locked = map[string]policy.Lock{"vault": policy.LockPerson}
-	if err := vaultRequired(required); !errors.Is(err, errVaultRequired) || err.Error() != "Le code de déverrouillage est imposé par votre organisation." {
-		t.Fatalf("vault, MDM: %v", err)
-	}
-	if err := vaultRequired(policy.Policy{Locked: required.Locked}); err != nil {
-		t.Fatalf("vault not required: %v", err)
-	}
 	off := &policy.Setting[policy.Permission]{Value: false, Imposed: true}
 	if got := copyRefusal(policy.Policy{IsletCopies: off}); got != "La copie de cet îlot est interdite par l’administrateur." {
 		t.Fatalf("copies, administrator: %q", got)

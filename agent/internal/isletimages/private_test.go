@@ -1,13 +1,10 @@
 package isletimages
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"crypto/sha256"
 	"encoding/hex"
@@ -69,39 +66,5 @@ func TestPrivateStoreRefusesLinks(t *testing.T) {
 	entries, err := os.ReadDir(outside)
 	if err != nil || len(entries) != 0 {
 		t.Fatal("wrote outside personal space")
-	}
-}
-
-func TestCarryPreservesPrivateReferences(t *testing.T) {
-	from, to := t.TempDir(), t.TempDir()
-	roots, err := OpenPrivate(from, os.Getuid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := []byte("reference to carry")
-	sum := sha256.Sum256(body)
-	print := hex.EncodeToString(sum[:])
-	m := isletfile.Manifest{Format: isletfile.Format, Name: "Internet", Version: "1", System: "linux", Architecture: "amd64", Created: time.Now().UTC(), Disk: isletfile.Disk{SHA256: print, Size: int64(len(body)), Capacity: 1 << 30}, Wishes: isletfile.Wishes{MemoryMiB: 1024, CPUs: 1, Screens: 1}}
-	raw, _ := json.Marshal(m)
-	if err := KeepStreamContext(context.Background(), roots.Images(), m, raw, nil, bytes.NewReader(body)); err != nil {
-		t.Fatal(err)
-	}
-	if err := RegistryProof(roots.Images(), print, []byte("index"), []byte("signature")); err != nil {
-		t.Fatal(err)
-	}
-	roots.Close()
-	if err := Carry(context.Background(), from, to, os.Getuid(), filepath.Join(t.TempDir(), "bases")); err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(from, "islets", "references", "images")
-	destination := filepath.Join(to, "islets", "references", "images")
-	for _, name := range []string{"catalog.json", "catalog.sig"} {
-		info, err := os.Stat(filepath.Join(destination, print, name))
-		if err != nil || info.Mode().Perm() != 0400 {
-			t.Fatalf("carry exposed catalog proof: %v, %v", info, err)
-		}
-	}
-	if !Has(source, print) || !Has(destination, print) {
-		t.Fatal("carry lost an immutable reference")
 	}
 }

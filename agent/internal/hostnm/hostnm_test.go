@@ -4,9 +4,24 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/godbus/dbus/v5"
 	"github.com/osixia/atoll/agent/internal/netvm"
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
 )
+
+func TestPortalNetwork(t *testing.T) {
+	w := Watcher{conn: &dbus.Conn{}}
+	for _, status := range []uint32{connectivityPortal, connectivityLimited, connectivityFull} {
+		w.set(State{Medium: netvm.WiFi, ssid: "Exemple", connectivity: status})
+		if got := w.PortalNetwork(); got != (netvm.PortalNetwork{Medium: netvm.WiFi, SSID: "Exemple", Online: status == connectivityFull}) {
+			t.Fatal(got)
+		}
+	}
+	w.conn = nil
+	if w.PortalNetwork().Online {
+		t.Fatal("stale connectivity after loss of bus")
+	}
+}
 
 func TestInternetRestored(t *testing.T) {
 	var got []bool

@@ -50,8 +50,7 @@ enum Operation {
   OPERATION_CONVERT_EXPORT_DISK = 12;
   // Checks only personal secret slots of the open vault; changes nothing.
   OPERATION_VERIFY = 13;
-  // Unmounts and removes this person’s image; only after a complete clear copy.
-  OPERATION_REMOVE = 14;
+  reserved 14, 23;
   // Idempotent deletion of a retired person’s vault and clear space.
   OPERATION_ERASE_PERSON = 15;
   // Run the backup engine as an independently assigned islet account.
@@ -71,10 +70,6 @@ enum Operation {
   // in the package of the person's space as files of the session account,
   // checked against their prints and written by the islet's account.
   OPERATION_MANAGED_RESTORE = 22;
-  // Moves the directory of the managed islet of managed_storage between the
-  // space in clear and the vault of the person, managed_backup.action being
-  // "to-vault", "to-clear" or "finish" (the copy in clear removed).
-  OPERATION_MANAGED_CARRY = 23;
   // Sets the open vault aside while the computer is locked (ARCHITECTURE.md
   // 11.1.3): the writes flushed, its file system frozen, its key wiped from
   // the memory (luksSuspend), then the file cache of the computer dropped.

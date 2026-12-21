@@ -22,22 +22,14 @@ test('changing access asks for the current access before offering new access', (
 });
 
 
-test('the administrator sets a personal vault obligation and an imposed code cannot be removed', async () => {
- const requests:unknown[][]=[];
- window.go={desktop:{API:{SetPolicyRule:async(...args:unknown[])=>{requests.push(args);}} as unknown as ReturnType<typeof api>}};
- const state={admin:{available:true,protected:true,open:true},devices:[],vault:{available:true,exists:true,required:false,minSecret:8}} as unknown as State;
- const view=render(<TooltipProvider><SpaceSection state={state} busy={false} run={async action=>action()}/></TooltipProvider>);
- try {
-  assert.ok([...document.querySelectorAll('button')].some(b=>b.textContent==='Retirer le code'));
-  const toggle=document.querySelector<HTMLButtonElement>('[aria-label="Exiger un code de déverrouillage"]');assert.ok(toggle);
-  await act(async()=>{toggle.click();});
-  assert.deepEqual(requests,[['vault',false]]);
-  view.rerender(<TooltipProvider><SpaceSection state={{...state,vault:{...state.vault!,required:true}}} busy={false} run={async action=>action()}/></TooltipProvider>);
-  assert.ok(![...document.querySelectorAll('button')].some(b=>b.textContent==='Retirer le code'));
-  assert.ok(document.body.textContent?.includes('imposé par l’administrateur'));
-  view.rerender(<TooltipProvider><SpaceSection state={{...state,admin:{...state.admin,open:false}}} busy={false} run={async action=>action()}/></TooltipProvider>);
-  assert.equal(document.querySelector('[aria-label="Exiger un code de déverrouillage"]'),null);
- }finally{view.unmount();delete window.go;}
+test('even an administrator can only change the unlocking code', () => {
+  const state = {admin: {available: true, protected: true, open: true}, devices: [], vault: {available: true, exists: true, minSecret: 8}} as unknown as State;
+  const view = render(<TooltipProvider><SpaceSection state={state} busy={false} run={async action => action()}/></TooltipProvider>);
+  try {
+    assert.ok(document.body.textContent?.includes('Changer de code'));
+    assert.ok(!document.body.textContent?.includes('Retirer le code'));
+    assert.equal(document.querySelector('[aria-label="Exiger un code de déverrouillage"]'), null);
+  } finally { view.unmount(); }
 });
 
 test('dock choice respects local and organization locks at each level', () => {
@@ -68,7 +60,7 @@ test('the organization can lock either minimum independently for the administrat
   const panel = (open: boolean, locked: Record<string, 'person' | 'all'>) => {
     const state = {
       admin: {available: true, protected: true, open}, locked, devices: [],
-      vault: {available: true, exists: false},
+      vault: {available: true, exists: true},
       codeRules: {pinMin: 6, codeMin: 12, pinChoices: [4, 6, 8], codeChoices: [8, 12, 16]},
     } as unknown as State;
     return <TooltipProvider><SpaceSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
@@ -96,7 +88,7 @@ test('only an organization lock for everyone disables the security key rule', ()
   const panel = (lock?: 'person' | 'all', required = true) => {
     const state = {
       admin: {available: true, protected: true, open: true}, locked: {securityKey: lock},
-      vault: {available: true}, devices: [],
+      vault: {available: true, exists: true}, devices: [],
       codeRules: {pinMin: 6, codeMin: 12, pinChoices: [6], codeChoices: [12], securityKey: required},
     } as unknown as State;
     return <TooltipProvider><SpaceSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
@@ -127,43 +119,4 @@ test('registration names the authority that requires the key', () => {
     view.rerender(panel('par l’administrateur'));
     assert.ok(document.body.textContent?.includes('exigée par l’administrateur'));
   } finally { view.unmount(); }
-});
-
-test('vault requirements distinguish an organization lock from a local obligation', async () => {
-  const requests: unknown[][] = [];
-  window.go = {desktop: {API: {SetPolicyRule: async (...args: unknown[]) => { requests.push(args); }} as unknown as ReturnType<typeof api>}};
-  const panel = (exists: boolean, lock?: 'person' | 'all', open = true, required = true) => {
-    const state = {
-      admin: {available: true, protected: true, open}, locked: {vault: lock}, devices: [],
-      vault: {available: true, exists, required, minSecret: 8},
-    } as unknown as State;
-    return <TooltipProvider><SpaceSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
-  };
-  const toggle = () => document.querySelector<HTMLButtonElement>('[aria-label="Exiger un code de déverrouillage"]');
-  const view = render(panel(true, 'all'));
-  try {
-    for (const exists of [true, false]) {
-      view.rerender(panel(exists, 'all'));
-      assert.equal(toggle()?.disabled, true);
-      await act(async () => { toggle()!.click(); });
-      assert.deepEqual(requests, []);
-      assert.ok(document.body.textContent?.includes('imposé par votre organisation'));
-      assert.ok(!document.body.textContent?.includes('Retirer le code'));
-      view.rerender(panel(exists, 'person'));
-      assert.equal(toggle()?.disabled, false);
-      assert.ok(document.body.textContent?.includes('imposé par votre organisation'));
-      view.rerender(panel(exists, 'person', false));
-      assert.equal(toggle(), null);
-      assert.ok(document.body.textContent?.includes('imposé par votre organisation'));
-      view.rerender(panel(exists));
-      assert.ok(document.body.textContent?.includes('imposé par l’administrateur'));
-    }
-    view.rerender(panel(false, 'all', true, false));
-    assert.equal(toggle()?.disabled, true);
-    assert.ok(document.body.textContent?.includes('Réglé par votre organisation.'));
-    assert.ok(document.body.textContent?.includes('Protéger par un code'));
-    view.rerender(panel(true, 'person'));
-    await act(async () => { toggle()!.click(); });
-    assert.deepEqual(requests, [['vault', true]]);
-  } finally { view.unmount(); delete window.go; }
 });

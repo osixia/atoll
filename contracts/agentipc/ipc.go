@@ -140,7 +140,7 @@ func timeFor(action agentv1.Action) time.Duration {
 		return 6 * time.Minute
 	// An organization file taken at the start copies its export from the
 	// key and makes its people, as an import.
-	case agentv1.Action_ACTION_CARRY_PERSON_REFERENCES, agentv1.Action_ACTION_REMOVE_VAULT, agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_RESTORE_PERSON_DATA,
+	case agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_RESTORE_PERSON_DATA,
 		agentv1.Action_ACTION_USE_ORGANIZATION_FILE:
 		return TransferRequestTime
 	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_AUTHORIZE_VAULT_CHANGE, agentv1.Action_ACTION_CREATE_VAULT, agentv1.Action_ACTION_OPEN_VAULT, agentv1.Action_ACTION_RECOVER_VAULT, agentv1.Action_ACTION_CLOSE_VAULT, agentv1.Action_ACTION_CHANGE_VAULT_SECRET, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT:

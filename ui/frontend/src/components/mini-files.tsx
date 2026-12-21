@@ -8,7 +8,7 @@ import { MiniSection, MiniView } from '@/components/mini-view';
 import { SettingsGroup, SettingsLabel, SettingsRow } from '@/components/settings-group';
 import { Spinner } from '@/components/ui/spinner';
 import { FilesCrossing, FilesRoute, type RouteStep } from '@/components/files-crossing';
-import { IsletDestinations, revealedIslet } from '@/components/islet-destinations';
+import { IsletDestinations } from '@/components/islet-destinations';
 import { accent } from '@/lib/colors';
 import { cn } from '@/lib/utils';
 
@@ -70,13 +70,13 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
   const rules = state.fileSending;
   const destinations = state.environments.filter(e => e.id !== offer.source && !rules.noReceive.includes(e.id) && e.state !== 'absent');
   // Nothing can leave: the view only says why, and closing it declines.
-  const decline = (label = 'Fermer') => <Button variant="ghost" disabled={busy} onClick={() => void run(() => api().DeclineFiles(offer.source))}>{label}</Button>;
+  const decline = (label = 'Fermer') => <Button variant="ghost" disabled={busy} onClick={() => void run(() => api().DeclineFiles(offer.source, offer.revision))}>{label}</Button>;
   // Once a destination is chosen, the send runs free of its view:
   // « Fermer » only hides it, its icon in the bar shows it again, and
   // « Arrêter l’envoi », outlined as what stops, stops it.
   const hide = <Button key="hide" variant="ghost" disabled={busy} onClick={() => void run(() => api().Close())}>Fermer</Button>;
   const stop = (action: () => Promise<void>) => <Button key="stop" variant="outline" disabled={busy} onClick={() => void run(action)}>Arrêter l’envoi</Button>;
-  const stopOpening = stop(() => api().DeclineFiles(offer.source));
+  const stopOpening = stop(() => api().DeclineFiles(offer.source, offer.revision));
   // Covered on this screen by « Afficher », the source can come back to it,
   // on the screens it had: until it shows there again, while the send stays.
   const back = state.filesBack?.includes(offer.source) && <Button key="back" style={accent(env(offer.source)?.color)} onClick={() => void run(() => api().ReturnToFilesSource(offer.source), {free: true})}><ReleaseIcon release="none"/>Revenir à {source}</Button>;
@@ -147,7 +147,7 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
       {offer.outcome !== 'sent' && buttons(<>
         <Button key="close" variant="ghost" disabled={busy} onClick={() => void run(() => api().DismissFiles(offer.source))}>{offer.retry ? 'Annuler' : 'Fermer'}</Button>
         {back}
-        {offer.retry && <Button key="retry" disabled={busy} onClick={() => void run(() => api().RetryFiles(offer.source), {free: true})}>Réessayer</Button>}
+        {offer.retry && <Button key="retry" disabled={busy} onClick={() => void run(() => api().RetryFiles(offer.source, offer.revision), {free: true})}>Réessayer</Button>}
       </>)}
     </>;
   } else if (offer.opening) {
@@ -196,8 +196,8 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
       </SettingsGroup>
       <MiniSection title="Envoyer vers">
         <IsletDestinations state={state} source={{id: offer.source, name: source}} destinations={destinations} actions={e =>
-          <Button size="sm" className={revealedIslet} style={accent(e.color)} aria-label={`Envoyer vers ${e.name}`} disabled={busy}
-            onClick={() => void run(() => api().SendFiles(offer.source, e.id), {free: true})}>Envoyer</Button>}/>
+          <Button size="sm" className="bg-brand text-white hover:bg-brand/90" aria-label={`Envoyer vers ${e.name}`} disabled={busy}
+            onClick={() => void run(() => api().SendFiles(offer.source, e.id, offer.revision), {free: true})}>Envoyer</Button>}/>
       </MiniSection>
       {buttons(decline('Annuler'))}
     </>;
@@ -209,16 +209,12 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
   </section>;
 }
 
-// Compact window of the sends of files between islets, opened by itself on
-// the screen of the islet that offers, as a device waiting for a choice
-// opens its own, and from its indicator in the bar.
-// Each send has its icon in the bar and its own view: this one shows the
-// send of the islet its icon names (filesSource), never the others.
+// Only the offer opened from the bar may show a destination chooser.
 export function MiniFiles({state, busy, run}: {state: State; busy: boolean; run: Run}) {
-  const offers = state.fileOffers.filter(o => o.source === state.filesSource);
+  const offers = state.fileOffers.filter(o => o.source === state.filesSource && o.revision === state.filesRevision);
   const source = offers.length === 1 ? state.environments.find(e => e.id === offers[0].source) : undefined;
   return <MiniView title="Envoi de fichiers" islet={source}>
     {offers.length === 0 && <SettingsGroup><SettingsRow description="Aucun envoi en cours. Pour envoyer des fichiers, faites un clic droit dessus dans un îlot, puis « Envoyer vers… »."/></SettingsGroup>}
-    {offers.map(o => <OfferSection key={o.source} offer={o} state={state} busy={busy} run={run} alone={offers.length === 1}/>)}
+    {offers.map(o => <OfferSection key={o.revision} offer={o} state={state} busy={busy} run={run} alone={offers.length === 1}/>)}
   </MiniView>;
 }

@@ -545,17 +545,3 @@ func syncDir(dir string) error {
 	defer d.Close()
 	return d.Sync()
 }
-
-// WithOptionalVault keeps this person's obligation stable while committing a
-// removal. A concurrent policy change waits until the commit has ended.
-func (s *Store) WithOptionalVault(person string, remove func() error) error {
-	if !validPerson(person) {
-		return errors.New("Personne inconnue.")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if required, _ := s.personNow(person).VaultNow(); required {
-		return errors.New("Le code de déverrouillage est imposé " + policy.SetBy(s.personNow(person).Locked, "vault") + ".")
-	}
-	return remove()
-}

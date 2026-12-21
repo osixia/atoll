@@ -15,6 +15,32 @@ Scénarios :
 5. Révocation d’un accès micro ou réseau ;
 6. Démarrage : ordinateur, ouverture du coffre, VM système.
 
+## Services réseau isolés (21 décembre 2026)
+
+Sur le poste de développement, [essais noyau](scripts/tests/vm-workers.sh) dans deux conteneurs jetables sans réseau extérieur. Chaque mesure porte sur le processus de service après les premières réponses, hors processus de test et mémoire de la VM.
+
+| Processus | Mémoire résidente | Fils |
+|---|---:|---:|
+| DHCP et DNS du pare-feu, requêtes UDP et TCP | 10 088 Kio | 3 |
+| Sondes VPN, DNS et HTTP sur WireGuard | 9 564 Kio | 3 |
+
+Le processus des sondes n’a consommé aucun tic CPU mesurable en 2 s de repos. Les deux services ont repris après leur arrêt forcé sans interrompre le flux TCP déjà établi. Les mesures en conteneur ne donnent pas le coût de la VM entière.
+
+## Nettoyage manuel des images (21 décembre 2026)
+
+Sur un système de fichiers temporaire en mémoire, l’agent propose 12 Kio pour deux références sans utilisateur. Le fichier creux de 8 Mio occupe deux blocs de 4 Kio et sa couche un bloc. Après confirmation, les deux fichiers et leurs deux manifestes disparaissent. L’espace libre augmente de 20 Kio, dont 8 Kio pour les manifestes exclus de l’estimation. Mesure par `statfs` et comptage des blocs alloués dans le dossier avant et après suppression, avec des fichiers synthétiques.
+
+## Reprise après une coupure de D-Bus (21 décembre 2026)
+
+Deux essais Go isolés, chacun avec un `dbus-daemon` privé arrêté pendant 6 s puis relancé à la même adresse. NetworkManager et UPower sont simulés. Les suivis de l’agent (`hostnm` et `upower`) et de l’interface (`power`) perdent les valeurs précédentes en moins de 20 ms. Au retour du bus, l’agent retrouve le réseau et la batterie en 1 s, l’interface retrouve la batterie en 4 s. Un nouveau signal fait ensuite passer le suivi du Wi-Fi au câble et la charge de 51 à 52 % en 113 ms côté agent et la charge en 506 ms côté interface.
+
+Temps CPU utilisateur et système de chaque processus de test, simulateurs compris, hors démon D-Bus. Les fenêtres au repos excluent le traitement des changements. Aucune charge continue observée.
+
+| Suivi | Avant (3 s) | Bus coupé (6 s) | Après reprise (5 s) |
+|---|---:|---:|---:|
+| Agent, réseau et batterie | 0,38 ms | 2,44 ms | 0,38 ms |
+| Interface, batterie | 3,98 ms | 0,15 ms | 0,30 ms |
+
 ## Vérification de la clé avant effacement (20 décembre 2026)
 
 Dans une VM UEFI sous KVM (4 processeurs virtuels, 7 Gio), premier passage de `ostree fsck` sur le dépôt intact de l’ISO de développement montée en lecture seule par USB virtuel. Le contrôle des 21 064 objets d’un seul commit prend 76,04 s, chronométrées dans la VM. Cette mesure exclut le démarrage et le contrôle des UKI. Le cache du portable n’a pas été vidé. Le temps sur une clé physique reste à mesurer.
@@ -277,9 +303,11 @@ Aucun temps CPU détecté sur les trois secondes d’attente entre la série et 
 
 ## Suivis par événements plutôt que par sondage (17 novembre 2026)
 
-### Îlots suivis sans sondage
+### Îlots suivis sans sondage (21 décembre 2026)
 
-L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixia-atoll-agent`, `Manager.Run` relit leurs états en un appel (`ACTION_MANAGED_ISLET_STATES`) à chaque événement que l’agent signale (`ManagedChanged`), jamais à intervalles ; les moteurs sans événements (tests) relisent encore toutes les 2 s. Plus de contrôle du réseau des îlots par l’interface (`keepOnTaps`), `osixia-atoll-agent` les définissant lui-même sur leur carte. Pas encore mesuré depuis le retrait du suivi `virsh event` de la session.
+L’interface ne lance plus `virsh`. Après une première lecture, `Manager.Run` redemande les états ensemble à chaque notification de `Libvirt.ManagedChanged`. Côté agent, `managedStates` exécute encore un `virsh domstats` par demande groupée.
+
+Essai Go isolé sur 28 entrées, dont 24 îlots ajoutés, avec le suivi de l’interface et une réponse groupée simulée. Pendant 60 s au repos après la première lecture, aucune nouvelle demande, 0,745 ms de CPU et 31 changements de contexte pour le processus de test. Puis 100 notifications successives, chacune après traitement de la précédente, donnent 100 lectures groupées en 6,88 ms, pour 8,81 ms de CPU cumulées sur les fils du processus. Ces mesures excluent le transport, l’agent et libvirt.
 
 ### Écrans et règles du pare-feu sans sondage (17 novembre 2026)
 
@@ -291,7 +319,11 @@ L’interface ne lance plus `virsh` : tous les îlots étant pilotés par `osixi
 
 **Périphériques USB.** `hostsettings` suit les événements du noyau (`SUBSYSTEM=usb`, `kernelevent.Watch`, partagé avec les écrans et la luminosité) et relit les périphériques 300 ms après la rafale d’un branchement. Le suivi de l’agent déclenche `Host.WakeUSB` au démarrage, à la perte ou à la reprise de la liaison et pour les changements qui concernent les périphériques, leurs détenteurs ou les règles, y compris les chiffres tapés sur un clavier de la VM USB. Une variation du seul réseau ne le déclenche plus. La relecture complète reste prévue toutes les 30 s, celle de l’USB toutes les 2 s si l’écoute du noyau tombe.
 
-**Passerelle.** `osixia-atoll-guest-gateway` lisait chaque seconde le dossier des canaux et rappelait chaque îlot non connecté, fermé compris : un îlot fermé garde son canal, refusé à chaque fois. Mesure, Debian ouvert, Internet et Ubuntu fermés, 30 s : 40 ms de CPU et 468 réveils. Le dossier est maintenant suivi par inotify (`watchChannels`) : un îlot qui démarre, dont QEMU crée le canal, est connecté aussitôt ; un canal refusé et vieux de plus de 10 s n’est plus rappelé avant que sa VM redémarre ; une connexion terminée, la VM pouvant tourner encore, est reprise après 1 s comme avant. Relu toutes les 30 s ; chaque seconde tant que le dossier n’existe pas, ou pour la session si inotify tombe. Après : pas encore mesuré, l’interface ne se construisait plus au moment de l’essai (travail en cours d’une autre session).
+**Passerelle.** `osixia-atoll-guest-gateway` lisait chaque seconde le dossier des canaux et rappelait chaque îlot non connecté, fermé compris : un îlot fermé garde son canal, refusé à chaque fois. Mesure, Debian ouvert, Internet et Ubuntu fermés, 30 s : 40 ms de CPU et 468 réveils. Le dossier est maintenant suivi par inotify (`watchChannels`) : un îlot qui démarre, dont QEMU crée le canal, est connecté aussitôt ; un canal refusé et vieux de plus de 10 s n’est plus rappelé avant que sa VM redémarre ; une connexion terminée, la VM pouvant tourner encore, est reprise après 1 s comme avant. Relu toutes les 30 s ; chaque seconde tant que le dossier n’existe pas, ou pour la session si inotify tombe.
+
+**Mesures de la passerelle (21 décembre 2026).** Sur le poste de développement, en 60 s au repos, la passerelle installée passe de 6 308 à 6 316 Kio de mémoire résidente. Les compteurs de temps CPU ne changent pas à la résolution de 10 ms. Les sept fils cumulent 64 changements de contexte volontaires. Un canal invité est présent, sans connexion active confirmée.
+
+Avec le binaire reconstruit, une interface et un invité simulés connectés sur des sockets privées, deux autres canaux fermés depuis plus d’une minute, la mémoire résidente passe de 8 308 à 8 472 Kio en 60 s. Les neuf fils cumulent 2,10 ms de CPU et 49 passages sur processeur d’après `/proc/PID/task/*/schedstat`. Un passage sur processeur peut aussi suivre une préemption. Le nombre exact de réveils avec des îlots réels reste à mesurer.
 
 ## Mécanismes déjà favorables
 
@@ -438,3 +470,24 @@ Sur le portable de développement (Intel Core i5-8265U), `go test ./contracts/st
 | Lecture stricte | 4,51 ms | 1 482 372 | 45 051 |
 
 Le contrôle supplémentaire coûte environ 3,26 ms et 1 Mio d’allocations cumulées pour ce document. Il intervient au chargement, sans processus ni suivi périodique supplémentaire ; ces allocations ne sont pas une mesure de mémoire conservée ni de pic RSS. Le changement de version conserve et publie les générations par renommage, sans ajouter de copie intégrale du disque.
+
+## Fenêtre active lors d’une demande d’envoi (21 décembre 2026)
+
+Sur le poste de développement, labwc isolé avec deux écrans virtuels et deux fenêtres GTK 3 portant les identifiants des visionneuses. 150 interrogations successives de labwc par [le contrôle de la fenêtre active](ui/internal/labwc/focus.go) en 34,2 ms, soit 0,23 ms en moyenne par interrogation, connexion Wayland comprise. Temps écoulé, hors lancement des fenêtres et sans transfert de fichier. Aucune connexion de suivi conservée entre deux demandes.
+
+## Envoi de fichiers entre deux processus invités (21 décembre 2026)
+
+Sur le poste de développement, deux processus de transfert et le relais reliés par des sockets Unix locales ont transmis 3 221 422 088 octets en 9,256 s, soit 332 Mio/s. Le lot contenait sept fichiers et trois dossiers. Les empreintes SHA-256 concordent, y compris pour les deux fichiers renommés à la réception. Cet essai exclut les VM, les ports virtio et le lancement par systemd.
+
+## Vitesse des téléchargements d’îlots (21 décembre 2026)
+
+Sur le poste de développement, huit téléchargements de 4 Mio depuis un serveur HTTPS local. Mesure de l’ouverture du fichier de catalogue jusqu’à la fin du téléchargement sur disque, avec le moteur de transfert dans le processus de test. Chaque paire représente une base puis un îlot. Le réglage change pendant le premier fichier des deux paires automatiques. La nouvelle valeur s’applique au fichier suivant.
+
+| Mode | Réglage en Mio/s | Premier fichier en Mio/s | Second fichier en Mio/s |
+|---|---|---:|---:|
+| Automatique | 2 puis 4 | 1,99 | 3,98 |
+| Automatique | 4 puis sans limite | 3,99 | 286,79 |
+| Manuel | 4 pour les téléchargements automatiques | 191,38 | 284,59 |
+| Manuel | 1 pour les téléchargements automatiques | 297,38 | 268,86 |
+
+Les valeurs sans plafond dépendent du serveur local et de la petite taille des fichiers. Les essais excluent le lancement du processus confiné, l’import et l’écriture des disques des îlots.

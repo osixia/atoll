@@ -70,8 +70,6 @@ const (
 	Operation_OPERATION_CONVERT_EXPORT_DISK Operation = 12
 	// Checks only personal secret slots of the open vault; changes nothing.
 	Operation_OPERATION_VERIFY Operation = 13
-	// Unmounts and removes this person’s image; only after a complete clear copy.
-	Operation_OPERATION_REMOVE Operation = 14
 	// Idempotent deletion of a retired person’s vault and clear space.
 	Operation_OPERATION_ERASE_PERSON Operation = 15
 	// Run the backup engine as an independently assigned islet account.
@@ -91,10 +89,6 @@ const (
 	// in the package of the person's space as files of the session account,
 	// checked against their prints and written by the islet's account.
 	Operation_OPERATION_MANAGED_RESTORE Operation = 22
-	// Moves the directory of the managed islet of managed_storage between the
-	// space in clear and the vault of the person, managed_backup.action being
-	// "to-vault", "to-clear" or "finish" (the copy in clear removed).
-	Operation_OPERATION_MANAGED_CARRY Operation = 23
 	// Sets the open vault aside while the computer is locked (ARCHITECTURE.md
 	// 11.1.3): the writes flushed, its file system frozen, its key wiped from
 	// the memory (luksSuspend), then the file cache of the computer dropped.
@@ -147,7 +141,6 @@ var (
 		11: "OPERATION_OPEN_EXPORT_WORK",
 		12: "OPERATION_CONVERT_EXPORT_DISK",
 		13: "OPERATION_VERIFY",
-		14: "OPERATION_REMOVE",
 		15: "OPERATION_ERASE_PERSON",
 		16: "OPERATION_MANAGED_BACKUP",
 		17: "OPERATION_PUBLISH_ISLET_STORAGE",
@@ -156,7 +149,6 @@ var (
 		20: "OPERATION_PUBLISH_PERSON_REFERENCES",
 		21: "OPERATION_MANAGED_FIRMWARE_COPY",
 		22: "OPERATION_MANAGED_RESTORE",
-		23: "OPERATION_MANAGED_CARRY",
 		24: "OPERATION_SUSPEND",
 		25: "OPERATION_RESUME",
 		26: "OPERATION_REMOVE_HOME",
@@ -178,7 +170,6 @@ var (
 		"OPERATION_OPEN_EXPORT_WORK":          11,
 		"OPERATION_CONVERT_EXPORT_DISK":       12,
 		"OPERATION_VERIFY":                    13,
-		"OPERATION_REMOVE":                    14,
 		"OPERATION_ERASE_PERSON":              15,
 		"OPERATION_MANAGED_BACKUP":            16,
 		"OPERATION_PUBLISH_ISLET_STORAGE":     17,
@@ -187,7 +178,6 @@ var (
 		"OPERATION_PUBLISH_PERSON_REFERENCES": 20,
 		"OPERATION_MANAGED_FIRMWARE_COPY":     21,
 		"OPERATION_MANAGED_RESTORE":           22,
-		"OPERATION_MANAGED_CARRY":             23,
 		"OPERATION_SUSPEND":                   24,
 		"OPERATION_RESUME":                    25,
 		"OPERATION_REMOVE_HOME":               26,
@@ -819,7 +809,7 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\ttoken_key\x18\x05 \x01(\tR\btokenKey\x12#\n" +
 	"\rbackup_report\x18\x06 \x01(\fR\fbackupReport\x12!\n" +
 	"\fbackup_error\x18\a \x01(\tR\vbackupError\x12\x1c\n" +
-	"\tsuspended\x18\b \x01(\bR\tsuspended*\xb5\x06\n" +
+	"\tsuspended\x18\b \x01(\bR\tsuspended*\x8e\x06\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOPERATION_STATE\x10\x01\x12\x14\n" +
@@ -835,8 +825,7 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\x12\x1e\n" +
 	"\x1aOPERATION_OPEN_EXPORT_WORK\x10\v\x12!\n" +
 	"\x1dOPERATION_CONVERT_EXPORT_DISK\x10\f\x12\x14\n" +
-	"\x10OPERATION_VERIFY\x10\r\x12\x14\n" +
-	"\x10OPERATION_REMOVE\x10\x0e\x12\x1a\n" +
+	"\x10OPERATION_VERIFY\x10\r\x12\x1a\n" +
 	"\x16OPERATION_ERASE_PERSON\x10\x0f\x12\x1c\n" +
 	"\x18OPERATION_MANAGED_BACKUP\x10\x10\x12#\n" +
 	"\x1fOPERATION_PUBLISH_ISLET_STORAGE\x10\x11\x12%\n" +
@@ -844,13 +833,12 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\x1eOPERATION_REMOVE_ISLET_STORAGE\x10\x13\x12'\n" +
 	"#OPERATION_PUBLISH_PERSON_REFERENCES\x10\x14\x12#\n" +
 	"\x1fOPERATION_MANAGED_FIRMWARE_COPY\x10\x15\x12\x1d\n" +
-	"\x19OPERATION_MANAGED_RESTORE\x10\x16\x12\x1b\n" +
-	"\x17OPERATION_MANAGED_CARRY\x10\x17\x12\x15\n" +
+	"\x19OPERATION_MANAGED_RESTORE\x10\x16\x12\x15\n" +
 	"\x11OPERATION_SUSPEND\x10\x18\x12\x14\n" +
 	"\x10OPERATION_RESUME\x10\x19\x12\x19\n" +
 	"\x15OPERATION_REMOVE_HOME\x10\x1a\x12&\n" +
 	"\"OPERATION_REMOVE_ACCOUNT_DIRECTORY\x10\x1b\x12\x17\n" +
-	"\x13OPERATION_KEY_FILES\x10\x1c*\xb2\x01\n" +
+	"\x13OPERATION_KEY_FILES\x10\x1c\"\x04\b\x0e\x10\x0e\"\x04\b\x17\x10\x17*\xb2\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fOUTCOME_DONE\x10\x01\x12\x18\n" +

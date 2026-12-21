@@ -743,15 +743,9 @@ enum Action {
   ACTION_AUTHORIZE_VAULT_CHANGE = 116;
   // Discards Request.vault_change_ticket.
   ACTION_CANCEL_VAULT_CHANGE = 117;
-  // Consumes the verified access before copying out, only when optional.
-  ACTION_PREPARE_VAULT_REMOVAL = 118;
-  // Removes the vault after the session has durably published its clear copy.
-  ACTION_REMOVE_VAULT = 119;
+  reserved 118, 119, 123;
   // Administrator, ISO only: permanently removes a non-current person.
   ACTION_REMOVE_PERSON = 120;
-  // Copies root-owned personal references from the clear space into its open
-  // vault. enabled finishes the move by deleting the old clear references.
-  ACTION_CARRY_PERSON_REFERENCES = 123;
   // Locks the computer (ARCHITECTURE.md 11.1.3): the islets paused by the
   // interface, their network cut and no new device given to them, the
   // administrator mode closed; turned off after a long while
@@ -760,7 +754,7 @@ enum Action {
   ACTION_LOCK = 121;
   // Ends the lock by the code of unlocking of the person, Request.vault_secret
   // (that of their security key when their vault opens by it), checked and
-  // counted as at the opening; without code when they have no vault.
+  // counted as at the opening.
   ACTION_UNLOCK = 122;
   // Those of the former development pilot.
   reserved 124 to 131;
@@ -1892,14 +1886,12 @@ message PersonEntry {
 
 // StartChoice is what a person did at their first start (ARCHITECTURE.md
 // 2.1), kept by osixia-atoll-agent for each person, out of reach of the others on
-// the account: the welcome seen, « Pas maintenant » to the vault and the
-// vault asked from the settings for the next start.
+// the account: whether the welcome has been seen.
 message StartChoice {
   reserved 4;
   reserved "islets";
   bool welcomed = 1;
-  bool declined = 2;
-  bool wanted = 3;
+  reserved 2, 3;
 }
 
 // Admission tells whether the person of the session was let start on this
@@ -1928,11 +1920,7 @@ message VaultState {
   // After too many wrong secrets, the next try waits until then (Unix
   // seconds).
   int64 retry_after = 4;
-  // The policy imposes it: the space opens only with the secret.
-  bool required = 5;
-  // Without one, the interface offers it at the first start: always, unless
-  // the policy proposes it off.
-  bool offered = 6;
+  reserved 5, 6;
   // The administrator recovers the vaults of this computer by their code
   // (ARCHITECTURE.md 6.0.1): no recovery code to note at a creation.
   bool administrator_recovers = 7;
@@ -2350,6 +2338,18 @@ message StoredState {
   repeated Place places = 8;
   // The islets whose network the person cut.
   repeated string no_network = 9;
+  // A list above records only one side of a switch. Remember when the
+  // person picked the other side too, so a proposal cannot override it.
+  map<string, IsletNetworkDefaults> chosen_defaults = 10;
+}
+
+message IsletNetworkDefaults {
+  bool capture_denied = 1;
+  bool local_denied = 2;
+  bool network_allowed = 3;
+  bool wired_allowed = 4;
+  bool wifi_allowed = 5;
+  bool outside_tunnels_allowed = 6;
 }
 
 // FileSend is a send between islets the person accepted in the bar

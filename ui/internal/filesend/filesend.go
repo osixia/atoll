@@ -51,6 +51,9 @@ const (
 
 // Offer is an offer of an islet, and its send once accepted.
 type Offer struct {
+	// Revision is local to this coordinator. A guest may reuse its OfferID
+	// after reconnecting, but not a choice made for a previous offer.
+	Revision uint64 `json:"revision"`
 	Source   string `json:"source"`
 	OfferID  uint32 `json:"offerId"`
 	Name     string `json:"name"`
@@ -92,24 +95,21 @@ type Offer struct {
 type Coordinator struct {
 	Gateway Gateway
 	Agent   Agent
-	// Shown reports an islet shown on a screen: an offer of another one is
-	// refused at once, the person cannot have made it.
+	// Shown requires a visible islet whose viewer currently has focus.
 	Shown func(id string) bool
 	// Name gives the name of an islet as the interface shows it.
 	Name func(id string) string
 	// Changed tells the interface that the offers changed; it must not
 	// block.
 	Changed func()
-	// Asked tells the interface that an islet made a new offer, after
-	// Changed; optional, it must not block for long.
-	Asked func(source string)
 	// Ended tells the interface that the send of source ended, or could not
 	// start (Problem), after
 	// Changed; optional, it must not block for long.
 	Ended func(source, destination string, sent bool)
 
-	mu     sync.Mutex
-	offers map[string]*Offer
+	mu           sync.Mutex
+	offers       map[string]*Offer
+	nextRevision uint64
 	// stops end the openings, by source, when the offer goes meanwhile.
 	stops map[string]context.CancelFunc
 }
@@ -125,7 +125,7 @@ func (c *Coordinator) changed() {
 // totals out of it make it too large, whatever the gateway said.
 func (c *Coordinator) Offer(o *gatewayv1.SendOffer) {
 	id := o.GetInstanceId()
-	if !c.Shown(id) || o.GetOfferId() == 0 || files.CheckName(o.GetName()) != nil {
+	if o.GetOfferId() == 0 || files.CheckName(o.GetName()) != nil || !c.Shown(id) {
 		c.Gateway.CloseOffer(id, o.GetOfferId(), false)
 		return
 	}
@@ -142,13 +142,11 @@ func (c *Coordinator) Offer(o *gatewayv1.SendOffer) {
 		return
 	}
 	c.stopOpening(id)
-	c.offers[id] = &Offer{Source: id, OfferID: o.GetOfferId(), Name: o.GetName(), Items: o.GetItemCount(),
+	c.nextRevision++
+	c.offers[id] = &Offer{Revision: c.nextRevision, Source: id, OfferID: o.GetOfferId(), Name: o.GetName(), Items: o.GetItemCount(),
 		Files: o.GetFileCount(), Folders: o.GetFolderCount(), Size: o.GetTotalSize(), Skipped: o.GetSkipped(), TooLarge: tooLarge}
 	c.mu.Unlock()
 	c.changed()
-	if c.Asked != nil {
-		c.Asked(id)
-	}
 }
 
 // Disconnected forgets the offer of an islet whose guest agent went away, unless
@@ -180,10 +178,10 @@ func (c *Coordinator) Offers() []Offer {
 }
 
 // Decline refuses the offer of source, which sends nothing.
-func (c *Coordinator) Decline(source string) {
+func (c *Coordinator) Decline(source string, revision uint64) {
 	c.mu.Lock()
 	o := c.offers[source]
-	if o == nil || o.Destination != "" || o.accepting {
+	if o == nil || o.Revision != revision || o.Destination != "" || o.accepting {
 		c.mu.Unlock()
 		return
 	}
@@ -205,11 +203,11 @@ const agentTimeout = 10 * time.Second
 // opens the destination and waits for its service, the offer showing
 // Opening meanwhile; declining the offer then ends the context of ready,
 // and Accept returns without error.
-func (c *Coordinator) Accept(ctx context.Context, source, destination string, ready func(context.Context) error) error {
+func (c *Coordinator) Accept(ctx context.Context, source, destination string, revision uint64, ready func(context.Context) error) error {
 	c.mu.Lock()
 	o := c.offers[source]
 	switch {
-	case o == nil || o.Destination != "" || o.choice != "":
+	case o == nil || o.Revision != revision || o.Destination != "" || o.choice != "":
 		c.mu.Unlock()
 		return errGone
 	case o.TooLarge:
@@ -349,10 +347,10 @@ func (c *Coordinator) Cancel(ctx context.Context, source string) error {
 // destination. Check and removal are atomic with Accept: hiding the chooser
 // cannot cancel a destination already opening, an authorization in flight
 // or a running send.
-func (c *Coordinator) DeclineUnchosen(source string) {
+func (c *Coordinator) DeclineUnchosen(source string, revision uint64) {
 	c.mu.Lock()
 	o := c.offers[source]
-	if o == nil || o.Destination != "" || o.Opening != "" || o.choice != "" || o.accepting {
+	if o == nil || o.Revision != revision || o.Destination != "" || o.Opening != "" || o.choice != "" || o.accepting {
 		c.mu.Unlock()
 		return
 	}
@@ -395,10 +393,10 @@ func retryable(outcome string) bool {
 // Retry puts an ended send kept for another try back before its choice and
 // returns its destination, for Accept: osixia-atoll-agent checks it again as any
 // send. The islet kept the offer open, which serves its files again.
-func (c *Coordinator) Retry(source string) (string, error) {
+func (c *Coordinator) Retry(source string, revision uint64) (string, error) {
 	c.mu.Lock()
 	o := c.offers[source]
-	if o == nil || !o.Retry {
+	if o == nil || o.Revision != revision || !o.Retry {
 		c.mu.Unlock()
 		return "", errGone
 	}

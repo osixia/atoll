@@ -4,7 +4,7 @@ import { lockedForAll, setBy } from '@/lib/organization';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bluetooth, Cable, Cpu, FolderLock, Monitor, Network, TriangleAlert, Usb, Waypoints, Wifi } from 'lucide-react';
 import { DeviceItem, LendItem, lending, UseHereButton, useBorrowed } from '@/components/device-control';
-import { api, isletName, onVaultRemovalProgress, type DockMode, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
+import { api, isletName, type DockMode, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { LockSettings } from '@/components/lock-settings';
 import { administrationShown } from '@/lib/admin';
@@ -12,7 +12,6 @@ import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
-import { isOpen, listNames } from '@/lib/environments';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -300,44 +299,14 @@ function CodeRulesRows({state, busy, run}: {state: State; busy: boolean; run: Ru
   </>;
 }
 
-// The space of the person, protected by their secret or not
-// (ARCHITECTURE.md 6.0.1): « Protéger par un code » closes the islets open,
-// named in the question, then starts the interface again on the choice of
-// one, where the islets move in.
 export function SpaceSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const vault = state.vault;
-  const [asking, setAsking] = useState(false);
-  const open = (state.environments ?? []).filter(isOpen);
-  if (!vault?.available) return null;
-  const locked = lockedForAll(state, 'vault');
-  const by = setBy(state, 'vault');
+  if (!vault?.available || !vault.exists) return null;
   return <SettingsSection icon={<FolderLock/>} title="Votre espace">
-    <SettingsRow title={vault.exists ? 'Protégé par votre code de déverrouillage' : 'Sans code de déverrouillage'}
-      description={vault.exists ? (vault.required ? `Code de déverrouillage imposé ${by}. Vos îlots et vos réglages restent protégés.` : 'Vos îlots et vos réglages ne s’ouvrent qu’avec votre code de déverrouillage.')
-        : vault.required ? `Un code de déverrouillage est imposé ${by}. Protégez votre espace pour continuer.` : 'Vos îlots et vos réglages sont lisibles par qui a cet ordinateur en main, sauf si son disque est déjà chiffré.'}>
-      {!vault.exists && <Button size="sm" disabled={busy} onClick={() => setAsking(true)}>Protéger par un code</Button>}
-      {vault.exists && <div className="flex flex-wrap gap-2"><ChangeSecret state={state} busy={busy} run={run} minSecret={vault.minSecret ?? 0} keyOffered={!!vault.keyOffered} hasKey={!!vault.key} keyRequired={!!vault.keyRequired} minKeyCode={vault.minKeyCode ?? 0}/>{!vault.required && <ChangeSecret state={state} busy={busy} run={run} minSecret={0} keyOffered={false} hasKey={!!vault.key} remove/>}</div>}
+    <SettingsRow title="Code de déverrouillage" description="Il ouvre votre espace au démarrage et quand cet ordinateur est verrouillé.">
+      <ChangeSecret state={state} busy={busy} run={run} minSecret={vault.minSecret ?? 0} keyOffered={!!vault.keyOffered} hasKey={!!vault.key} keyRequired={!!vault.keyRequired} minKeyCode={vault.minKeyCode ?? 0}/>
     </SettingsRow>
-    {settingRules(state) && <SettingsRow title="Exiger un code de déverrouillage"
-      description={locked ? `Réglé ${by}.` : 'Pour cette personne. Elle choisit elle-même son code de déverrouillage ou sa clé de sécurité.'}>
-      <Switch aria-label="Exiger un code de déverrouillage" checked={vault.required} disabled={busy || locked} onCheckedChange={required => void run(() => api().SetPolicyRule('vault', !required))}/>
-    </SettingsRow>}
     {settingRules(state) && <CodeRulesRows state={state} busy={busy} run={run}/>}
-    <Dialog open={asking} onOpenChange={setAsking}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Protéger votre espace par un code de déverrouillage ?</DialogTitle>
-          <DialogDescription>
-            Osixia Atoll redémarre pour que vous choisissiez votre code de déverrouillage, puis range vos îlots dans votre espace protégé.
-            {open.length > 0 && ` ${listNames(open)} ${open.length > 1 ? 'vont se fermer' : 'va se fermer'} : enregistrez d’abord votre travail.`}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => setAsking(false)}>Annuler</Button>
-          <Button disabled={busy} onClick={() => void run(() => api().ProtectSpace())}>{busy && <Spinner/>}{open.length > 0 ? 'Fermer et continuer' : 'Continuer'}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </SettingsSection>;
 }
 
@@ -564,7 +533,7 @@ const checkKey = (seen: KeyCheck) => api().CheckSecurityKey(seen);
 // 6.0.1). startOpen opens it at once, without its button where
 // hideTrigger, onClosed told when it closes, onDone when the code changed
 // (a menu without the line « Code changé. » tells it itself).
-export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, remove = false, keyRequired = false, minKeyCode = 0, startOpen = false, hideTrigger = false, onClosed, onDone}: {state: State; busy: boolean; run: Run; minSecret: number; keyOffered: boolean; hasKey: boolean; remove?: boolean; keyRequired?: boolean; minKeyCode?: number; startOpen?: boolean; hideTrigger?: boolean; onClosed?: () => void; onDone?: () => void}) {
+export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, keyRequired = false, minKeyCode = 0, startOpen = false, hideTrigger = false, onClosed, onDone}: {state: State; busy: boolean; run: Run; minSecret: number; keyOffered: boolean; hasKey: boolean; keyRequired?: boolean; minKeyCode?: number; startOpen?: boolean; hideTrigger?: boolean; onClosed?: () => void; onDone?: () => void}) {
   const [open, setOpen] = useState(startOpen);
   const [ticket, setTicket] = useState('');
   const ticketRef = useRef('');
@@ -576,15 +545,10 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, r
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
-  useEffect(() => {
-    if (!remove || !working) { setProgress(null); return; }
-    return onVaultRemovalProgress((done, total) => setProgress(total > 0 ? Math.min(100, Math.floor(done * 100 / total)) : null));
-  }, [remove, working]);
-  const useKey = keyOffered && (chosenKey || (keyRequired && !remove));
+  const useKey = keyOffered && (chosenKey || keyRequired);
   // The key imposed where it cannot serve: no new code here.
-  const keyMissing = !!ticket && !remove && keyRequired && !keyOffered;
-  const keyNeeded = ticket ? !remove && useKey : hasKey;
+  const keyMissing = !!ticket && keyRequired && !keyOffered;
+  const keyNeeded = ticket ? useKey : hasKey;
   const keyCheck = useKeyCheck(open && keyNeeded, checkKey);
   const plugged = !keyNeeded || keyReady(keyCheck);
   const twice = !useKey || hasKey || !keyCheck?.hasCode;
@@ -609,7 +573,7 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, r
   // has stays as it is.
   const least = useKey ? twice ? Math.max(minKeyCode, keyMinCode) : keyMinCode : minSecret;
   const short = [...secret].length < Math.max(least, 1);
-  const ready = !working && !busy && !keyMissing && plugged && (ticket ? remove || (!short && (!twice || secret === again)) : !!current);
+  const ready = !working && !busy && !keyMissing && plugged && (ticket ? (!short && (!twice || secret === again)) : !!current);
   const submit = async () => {
     if (!ready) return;
     setWorking(true);
@@ -626,8 +590,7 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, r
         // The authorization is single-use, even when the change fails.
         const authorized = ticketRef.current;
         ticketRef.current = '';
-        if (remove) await api().RemoveSecret(authorized);
-        else await api().ChangeSecret(authorized, secret, useKey);
+        await api().ChangeSecret(authorized, secret, useKey);
         close(); setDone(true); onDone?.();
       }
     } catch (reason) {
@@ -637,23 +600,23 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, r
   };
   return <>
     <div className="flex items-center gap-3">
-      {done && <span role="status" className="text-sm text-muted-foreground">{remove ? 'Code retiré.' : 'Code changé.'}</span>}
-      {!hideTrigger && <Button size="sm" variant={remove ? "outline" : "default"} disabled={busy} onClick={() => { setDone(false); setOpen(true); }}>{remove ? "Retirer le code" : "Changer de code"}</Button>}
+      {done && <span role="status" className="text-sm text-muted-foreground">Code changé.</span>}
+      {!hideTrigger && <Button size="sm" disabled={busy} onClick={() => { setDone(false); setOpen(true); }}>Changer de code</Button>}
     </div>
     <Dialog open={open} onOpenChange={next => { if (!working && !next) close(); }}>
       <DialogContent>
         <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
           <DialogHeader>
-            <DialogTitle>{ticket ? remove ? 'Retirer le code de déverrouillage ?' : 'Choisir le nouvel accès' : 'Vérifier votre accès actuel'}</DialogTitle>
-            <DialogDescription>{ticket ? remove ? 'Étape 2 sur 2. Vos îlots et vos réglages seront conservés sans code de déverrouillage.' : 'Étape 2 sur 2. Votre code de secours reste le même.' : 'Étape 1 sur 2. Vérifiez votre accès avant de le changer.'}</DialogDescription>
+            <DialogTitle>{ticket ? 'Choisir le nouvel accès' : 'Vérifier votre accès actuel'}</DialogTitle>
+            <DialogDescription>{ticket ? 'Étape 2 sur 2. Votre code de secours reste le même.' : 'Étape 1 sur 2. Vérifiez votre accès avant de le changer.'}</DialogDescription>
           </DialogHeader>
-          {ticket && !remove && keyOffered && !keyRequired && <CodeKindChoice useKey={useKey} disabled={working} onChange={next => { setUseKey(next); setSecret(''); setAgain(''); }}/>}
+          {ticket && keyOffered && !keyRequired && <CodeKindChoice useKey={useKey} disabled={working} onChange={next => { setUseKey(next); setSecret(''); setAgain(''); }}/>}
           {keyMissing ? <Alert><TriangleAlert/><AlertDescription>{keyUnavailable(state.vault?.keyRequiredBy || setBy(state, 'securityKey'))}</AlertDescription></Alert>
           : plugged ? !ticket ? <div className="grid gap-2">
             <Label htmlFor="secret-current">{hasKey ? 'Code de votre clé de sécurité' : 'Code de déverrouillage actuel'}</Label>
             <Input key="current" id="secret-current" autoFocus type="password" autoComplete="off" value={current} disabled={working} onChange={event => setCurrent(event.target.value)}/>
             {hasKey && <p className="text-sm text-muted-foreground">Touchez votre clé de sécurité lorsqu’elle clignote.</p>}
-          </div> : remove ? <Alert><TriangleAlert/><AlertDescription>Les îlots seront fermés : enregistrez d’abord votre travail. Vos données seront copiées hors de l’espace chiffré et pourront être lues par les personnes qui ont accès à votre session. Le code de secours ne servira plus. Osixia Atoll redémarrera à la fin.</AlertDescription></Alert> : <>
+          </div> : <>
             <div className="grid gap-2">
               <Label htmlFor="secret-new">{!useKey ? 'Nouveau code de déverrouillage' : hasKey ? 'Nouveau code de votre clé de sécurité' : twice ? 'Choisissez un code pour votre clé de sécurité' : 'Code de votre clé de sécurité'}</Label>
               <Input key="new" id="secret-new" autoFocus type="password" autoComplete="new-password" value={secret} disabled={working} onChange={event => setSecret(event.target.value)} aria-describedby={twice && least > 0 ? 'secret-new-help' : undefined}/>
@@ -666,11 +629,11 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, r
             </div>}
           </> : <KeyPlug check={keyCheck} inIslet={open && <KeysInIslets state={state} ids={keyCheck?.inIslets ?? []} busy={busy || working} run={run} onUsed={borrowed.keep}/>}/>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          {working && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner/>{!ticket ? hasKey ? 'Vérification en cours… Touchez votre clé lorsqu’elle clignote.' : 'Vérification en cours… cela peut prendre quelques secondes.' : remove ? progress === null ? 'Retrait de la protection… Fermeture des îlots et copie de vos données. Cela peut prendre plusieurs minutes.' : `Copie de vos données : ${progress} %. Cela peut prendre plusieurs minutes.` : useKey ? 'Enregistrement en cours… Touchez votre clé chaque fois qu’elle clignote.' : 'Enregistrement du nouveau code… cela peut prendre quelques secondes.'}</p>}
+          {working && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner/>{!ticket ? hasKey ? 'Vérification en cours… Touchez votre clé lorsqu’elle clignote.' : 'Vérification en cours… cela peut prendre quelques secondes.' : useKey ? 'Enregistrement en cours… Touchez votre clé chaque fois qu’elle clignote.' : 'Enregistrement du nouveau code… cela peut prendre quelques secondes.'}</p>}
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={working} onClick={close}>Annuler</Button>
             {ticket && <Button type="button" variant="ghost" disabled={working} onClick={() => { discard(); setSecret(''); setAgain(''); setError(''); }}>Revenir</Button>}
-            <Button type="submit" variant={remove && ticket ? "destructive" : "default"} disabled={!ready}>{ticket ? remove ? "Retirer le code de déverrouillage" : useKey ? 'Enregistrer la clé' : 'Changer le code' : 'Vérifier'}</Button>
+            <Button type="submit" disabled={!ready}>{ticket ? useKey ? 'Enregistrer la clé' : 'Changer le code' : 'Vérifier'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

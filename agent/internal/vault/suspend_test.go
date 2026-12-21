@@ -280,10 +280,10 @@ func TestSuspendedRefuses(t *testing.T) {
 	do(t, v, vaultv1.Operation_OPERATION_CREATE, "secret")
 	do(t, v, vaultv1.Operation_OPERATION_SUSPEND, "")
 	for _, op := range []vaultv1.Operation{
-		vaultv1.Operation_OPERATION_CLOSE, vaultv1.Operation_OPERATION_REMOVE, vaultv1.Operation_OPERATION_OPEN,
+		vaultv1.Operation_OPERATION_CLOSE, vaultv1.Operation_OPERATION_OPEN,
 		vaultv1.Operation_OPERATION_RECOVER, vaultv1.Operation_OPERATION_CHANGE, vaultv1.Operation_OPERATION_RESEAL,
 		vaultv1.Operation_OPERATION_ERASE_PERSON, vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE,
-		vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES, vaultv1.Operation_OPERATION_MANAGED_CARRY,
+		vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES,
 	} {
 		runs := len(s.runs)
 		r, _ := v.Do(context.Background(), &vaultv1.Request{Operation: op, Uid: testUID, Person: "p1", Secret: []byte("secret"), NewSecret: []byte("n"), Recovery: []byte("RECOVERY"), NewRecovery: []byte("R2")})

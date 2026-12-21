@@ -82,45 +82,6 @@ func (s *sealedFor) change(t *testing.T) string {
 	return first
 }
 
-// A vault removed by its person takes with it a former key only it was
-// sealed for; one another vault is sealed for stays.
-func TestFormerKeyGoesWithItsVault(t *testing.T) {
-	for _, other := range []bool{false, true} {
-		s := newSealedFor(t)
-		v := changeVault(t)
-		v.recovery, v.admin = s.k, s.a
-		s.vault(t, v.person())
-		if other {
-			s.vault(t, "p2")
-		}
-		first := s.change(t)
-		v.prepareRemoval = func(context.Context) (func(), error) { return func() {}, nil }
-		old := v.call
-		v.call = func(ctx context.Context, r *vaultv1.Request) (*vaultv1.Response, error) {
-			if r.Operation == vaultv1.Operation_OPERATION_REMOVE {
-				s.gone(v.person())
-				return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_DONE}, nil
-			}
-			return old(ctx, r)
-		}
-		ctx := context.Background()
-		verified, err := v.AuthorizeChange(ctx, "right secret")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ticket, err := v.PrepareRemoval(ctx, verified)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := v.Remove(ctx, ticket); err != nil {
-			t.Fatal(err)
-		}
-		if got := s.a.FormerPrints(); other != slices.Contains(got, first) {
-			t.Fatalf("another vault %v, kept %v", other, got)
-		}
-	}
-}
-
 // A person removed takes with her a former key only her vault was sealed
 // for.
 func TestFormerKeyGoesWithItsPerson(t *testing.T) {

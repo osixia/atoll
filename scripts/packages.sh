@@ -68,9 +68,19 @@ options=()
 for package in "${packages[@]}"; do
 	options+=("-p$package")
 	rm -f bin/deb/"${package}"_*.deb
+	rm -f bin/deb/"${package}"_*.deb.cdx.json
 done
 DEB_RULES_REQUIRES_ROOT=no DH_OPTIONS="${options[*]}" debian/rules clean >/dev/null
 DEB_RULES_REQUIRES_ROOT=no DH_OPTIONS="${options[*]}" debian/rules binary
+if [[ ${RELEASE:-} == 1 ]]; then
+	for package in "${packages[@]}"; do
+		files=(bin/deb/"${package}"_*.deb)
+		((${#files[@]} == 1)) && [[ -f ${files[0]} ]] || exit 1
+		# Publish the exact inventory shipped in this package.
+		dpkg-deb --fsys-tarfile "${files[0]}" | tar -xOf - "./usr/share/doc/$package/sbom.cdx.json" >"${files[0]}.cdx.json"
+		test -s "${files[0]}.cdx.json"
+	done
+fi
 DEB_RULES_REQUIRES_ROOT=no DH_OPTIONS="${options[*]}" debian/rules clean >/dev/null
 echo "== Paquets $version dans bin/deb :"
 for package in "${packages[@]}"; do

@@ -399,8 +399,11 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 		t.Fatalf("manual renewal entered the automatic plan: %v, %s", r.IsletUpdatePlan, r.Error)
 	}
 	imposed := false
+	var backup *policy.Setting[bool]
 	s.applied = func() policy.Policy {
-		return policy.Policy{Islets: map[string]policy.Islet{"bureau": {Image: "osixia/internet", Renew: &policy.Setting[bool]{Value: imposed, Imposed: true}}}}
+		return policy.Policy{Islets: map[string]policy.Islet{"bureau": {
+			Image: "osixia/internet", Renew: &policy.Setting[bool]{Value: imposed, Imposed: true}, RenewBackup: backup,
+		}}}
 	}
 	if r := call(ctx, offer); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
 		t.Fatalf("disabled renewal entered the automatic plan: %v, %s", r.IsletUpdatePlan, r.Error)
@@ -451,6 +454,10 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 	}
 	refused("withdrawn policy")
 	imposed = true
+	// The download still carries the original choice when the rule changes.
+	backup = &policy.Setting[bool]{Value: false, Imposed: true}
+	refused("backup policy changed during download")
+	backup = nil
 	automatic.IsletRenewKeep = false
 	refused("changed backup")
 	automatic.IsletRenewKeep = true

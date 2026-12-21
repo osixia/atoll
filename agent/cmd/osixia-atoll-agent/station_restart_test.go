@@ -70,8 +70,7 @@ func TestLockAcrossAgentRestart(t *testing.T) {
 	if !second.Locked() || second.State().OffAt != off {
 		t.Fatal("lock or deadline lost")
 	}
-	vault, _, _ := testVaults(t)
-	if err := second.Unlock(t.Context(), vault, ""); err != nil {
+	if err := second.Unlock(t.Context(), changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	if restart().Locked() {

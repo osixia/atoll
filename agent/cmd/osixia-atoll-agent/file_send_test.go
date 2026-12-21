@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -92,6 +94,54 @@ func waitState(t *testing.T, s *fileSends, ok func(*agentv1.FileSendState) bool)
 	_, states := s.snapshot()
 	t.Fatalf("state %v", states)
 	return nil
+}
+
+func TestFileSendAudit(t *testing.T) {
+	for _, outcome := range []string{"NOT_STARTED", "OUTCOME_SENT", "OUTCOME_CANCELED", "OUTCOME_SOURCE_FAILED"} {
+		t.Run(outcome, func(t *testing.T) {
+			s, relays := testSends(t)
+			var journal bytes.Buffer
+			s.audit = log.New(&journal, "", 0)
+			if err := s.send(offer("unknown\ninjected", "travail")); err == nil || journal.Len() != 0 {
+				t.Fatal("untrusted identifier accepted or logged")
+			}
+			send := offer("internet", "travail")
+			send.SourceName = "Nom privé"
+			const prefix = "file-send source=\"internet\" destination=\"travail\" offer=3 items=1 files=2 folders=1 total_bytes=100 reported_bytes="
+			if outcome == "NOT_STARTED" {
+				if err := s.send(send); err == nil || journal.String() != prefix+"0 outcome=NOT_STARTED\n" {
+					t.Fatalf("refusal: %v, %q", err, journal.String())
+				}
+				return
+			}
+			if err := s.setRules(&agentv1.FileSending{Enabled: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.send(send); err != nil {
+				t.Fatal(err)
+			}
+			relay := <-relays
+			relay.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Progress{Progress: &filerelayv1.Progress{Entries: 1, Bytes: 40}}})
+			waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Bytes == 40 })
+			progress := "40"
+			switch outcome {
+			case "OUTCOME_SENT":
+				progress = "100"
+				relay.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Result{Result: &filerelayv1.Result{Outcome: filerelayv1.Result_OUTCOME_SENT}}})
+			case "OUTCOME_CANCELED":
+				if err := s.setRules(&agentv1.FileSending{}); err != nil {
+					t.Fatal(err)
+				}
+			case "OUTCOME_SOURCE_FAILED":
+				relay.reports.Close()
+			}
+			waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
+			s.cancel(send)
+			if got, want := journal.String(), prefix+"0 outcome=STARTED\n"+prefix+progress+" outcome="+outcome+"\n"; got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
+	}
 }
 
 func TestFileSendsClosedByDefault(t *testing.T) {

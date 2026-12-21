@@ -46,8 +46,7 @@ func workPersons(r *vaultv1.Request) ([]string, error) {
 	case vaultv1.Operation_OPERATION_MANAGED_RESTORE:
 		to, err := ofDisk(r.ManagedBackup)
 		return []string{r.Person, to}, err
-	case vaultv1.Operation_OPERATION_MANAGED_CARRY,
-		vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE, vaultv1.Operation_OPERATION_UNPUBLISH_ISLET_STORAGE,
+	case vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE, vaultv1.Operation_OPERATION_UNPUBLISH_ISLET_STORAGE,
 		vaultv1.Operation_OPERATION_REMOVE_ISLET_STORAGE, vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES:
 		return []string{r.Person}, nil
 	}

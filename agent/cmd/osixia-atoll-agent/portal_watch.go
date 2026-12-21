@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
+
+	"github.com/osixia/atoll/agent/internal/netvm"
 )
 
 var (
@@ -21,11 +24,29 @@ func (p *portalVM) awaited() bool {
 type portalWatch struct {
 	mu       sync.Mutex
 	opened   time.Time
+	initial  netvm.PortalNetwork
 	deadline time.Time
 	timer    *time.Timer
 	cancel   context.CancelFunc
 	now      chan struct{}
 	network  chan struct{}
+}
+
+// Both the viewer and the agent can close a page after a network change.
+// Only report Internet access when the same network confirms it. Never
+// log the test URL, browser data or raw, network-controlled SSID bytes.
+func (p *portalVM) sessionRecord(w *portalWatch, result string) string {
+	elapsed := time.Since(w.opened)
+	if p.network != nil && (result == "closed" || result == "network-changed") {
+		n := p.network()
+		if n.Medium != w.initial.Medium || n.SSID != w.initial.SSID {
+			result = "network-changed"
+		} else if n.Online && (n.Medium == netvm.Wired || n.Medium == netvm.WiFi && n.SSID != "") {
+			result = "online"
+		}
+	}
+	return fmt.Sprintf("portal: network=%q ssid=%+q opened=%s duration_ms=%d result=%s",
+		w.initial.Medium, w.initial.SSID, w.opened.UTC().Format(time.RFC3339Nano), elapsed.Milliseconds(), result)
 }
 
 // limitOpening never waits for a snapshot build. A shorter policy counts
@@ -77,6 +98,9 @@ func (p *portalVM) checkNow() {
 func (p *portalVM) startWatch() {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &portalWatch{opened: time.Now(), cancel: cancel, now: make(chan struct{}, 1), network: make(chan struct{}, 1)}
+	if p.network != nil {
+		w.initial = p.network()
+	}
 	p.watch.Store(w)
 	p.limitOpening()
 	go func() {
@@ -107,7 +131,14 @@ func (p *portalVM) startWatch() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.watch.Load() == w {
-			p.closeLocked()
+			result := "network-changed"
+			switch {
+			case ctx.Err() != nil:
+				result = "expired"
+			case p.refused():
+				result = "forbidden"
+			}
+			p.closeLocked(result)
 		}
 	}()
 }

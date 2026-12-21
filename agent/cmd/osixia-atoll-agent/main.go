@@ -789,6 +789,12 @@ func main() {
 		}
 		return service.PolicyChanged(ctx)
 	}
+	portal.network = func() netvm.PortalNetwork {
+		if m := vms.Network(); m != nil {
+			return m.PortalNetwork()
+		}
+		return hostNetwork.PortalNetwork()
+	}
 	portal.detected = func() bool {
 		if netRules().PortalURL == "" {
 			return false
@@ -845,14 +851,13 @@ func main() {
 	// The directory of the person, before the interface reads anything of
 	// theirs (ARCHITECTURE.md 2.1). Without it, the interface keeps nothing
 	// of the person, and the agent still protects the computer.
-	prepare := func(id string) {
-		vaultRequired, _ := policies.Effective(id).VaultNow()
-		if err := preparePerson(agentipc.People, 0, served.uid, served.gid, id, vaultRequired); err != nil {
+	prepare := func() {
+		if err := preparePerson(agentipc.People, 0, served.uid, served.gid); err != nil {
 			log.Print("directory of the person: ", err)
 		}
 	}
 	if id := person(); id != "" && !iso {
-		prepare(id)
+		prepare()
 	}
 	// The copies of images an interruption left.
 	isletimages.Clean(isletimages.Images)
@@ -1433,7 +1438,7 @@ func main() {
 	call = withDiskKey(call, mode == holders.ISO, diskKey)
 	// The policies, read and changed, their revision in every response; that
 	// of the person is the one of the session account.
-	// The vault required closed, or open again: the islets lose their
+	// The vault closed, or open again: the islets lose their
 	// devices and network, or get their network back.
 	managedUSB := managedUSBAccess{
 		files: keysOfComputer,
@@ -1574,16 +1579,13 @@ func main() {
 		}
 		return person()
 	}, personVault.State)
-	personVault.prepareRemoval = space.prepareRemoval
 	personVault.releaseSpace = space.release
-	personVault.carryIslets = managed.carry
 	islet.privateSpace = space.referenceSpace
 	personVault.stopImageCopies = islet.keeper.StopPerson
 	islet.keeper.accept = func(owner string) bool {
 		return owner != "" && owner == person() && !personVault.closing.Load() &&
 			station.State().Phase == agentv1.StationLock_PHASE_UNSPECIFIED
 	}
-	personVault.removeIfOptional = policies.WithOptionalVault
 	space.reload = []func(personaldir.Files){
 		func(_ personaldir.Files) { updates.stop() },
 		// The catalogs they trust, sealed, first: what follows verifies
@@ -1717,7 +1719,7 @@ func main() {
 				}
 			}
 			managed.revokeSessionStreams("")
-			portal.close()
+			portal.close("locked")
 		}
 
 		stateChanges.bump()
@@ -1743,7 +1745,7 @@ func main() {
 	// A person chosen, or made for the account served in an added session:
 	// her directory, and her vault and space read again.
 	personChosen := func(id string) {
-		prepare(id)
+		prepare()
 		personVault.Forget()
 		space.follow(context.Background())
 		vaultChanged()
@@ -1844,7 +1846,7 @@ func main() {
 			} else if err := binding.bindTo(a); err != nil {
 				log.Printf("account of the person of this start: %v", err)
 			} else {
-				prepare(id)
+				prepare()
 			}
 		}
 	}

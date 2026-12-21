@@ -118,6 +118,32 @@ func (m *Manager) forbidden(n *netvmv1.Network) bool {
 	return n.Weak && m.rules().ForbidWeak
 }
 
+// PortalNetwork is the part of the current connection needed for the
+// portal journal. It never contains an address or a connection profile.
+type PortalNetwork struct {
+	Medium string
+	SSID   string
+	Online bool
+}
+
+func (m *Manager) PortalNetwork() PortalNetwork {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.port == nil || m.config == nil || m.status == nil || m.status.Generation != m.config.Generation {
+		return PortalNetwork{}
+	}
+	n := PortalNetwork{Medium: m.medium(), Online: online(m.status)}
+	if id := m.status.Active.GetConnection(); n.Medium == WiFi && id != "" {
+		for _, c := range m.config.Connections {
+			if c.Id == id && len(c.Ssid) <= 32 {
+				n.SSID = string(c.Ssid)
+				break
+			}
+		}
+	}
+	return n
+}
+
 // PortalDetected only trusts a status from the current configuration.
 func (m *Manager) PortalDetected() bool {
 	m.mu.Lock()

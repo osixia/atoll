@@ -29,8 +29,8 @@ func stationWorkAction(action agentv1.Action) bool {
 	// The work on the vault itself, and the files of the islets read on
 	// it. The change of the code of unlocking passes: it only rewrites the
 	// header of the vault.
-	case agentv1.Action_ACTION_CLOSE_VAULT, agentv1.Action_ACTION_REMOVE_VAULT,
-		agentv1.Action_ACTION_PREPARE_VAULT_REMOVAL, agentv1.Action_ACTION_CARRY_PERSON_REFERENCES,
+	case agentv1.Action_ACTION_CREATE_VAULT, agentv1.Action_ACTION_OPEN_VAULT,
+		agentv1.Action_ACTION_CLOSE_VAULT,
 		agentv1.Action_ACTION_MANAGED_ISLET_RESOURCES:
 		return true
 	// The copies of the islets and of their disks, the memory sent to the

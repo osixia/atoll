@@ -22,7 +22,7 @@ func TestWorkPersons(t *testing.T) {
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP, ManagedBackup: disk("p1")}, []string{"p1"}},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_FIRMWARE_COPY, ManagedBackup: disk("p1"), ManagedTarget: disk("p2")}, []string{"p1", "p2"}},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_RESTORE, Person: "p1", ManagedBackup: disk("p1")}, []string{"p1", "p1"}},
-		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_CARRY, Person: "p1"}, []string{"p1"}},
+		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES, Person: "p1"}, []string{"p1"}},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE, Person: "p1"}, []string{"p1"}},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_UNPUBLISH_ISLET_STORAGE, Person: "p1"}, []string{"p1"}},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_REMOVE_ISLET_STORAGE, Person: "p1"}, []string{"p1"}},
@@ -71,15 +71,15 @@ func TestWorkRefusedWhileTheComputerIsLocked(t *testing.T) {
 	if !errors.Is(err, vaultwork.ErrLocked) || refused.GetOutcome() != vaultv1.Outcome_OUTCOME_BUSY || refused.GetBackupError() == "" {
 		t.Fatalf("backup while locked: %v, %v", refused, err)
 	}
-	carry := &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_CARRY, Person: "p1"}
-	if _, refused, err = holdWork(carry); refused.GetOutcome() != vaultv1.Outcome_OUTCOME_BUSY || refused.GetBackupError() != "" {
-		t.Fatalf("carry while locked: %v, %v", refused, err)
+	publish := &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES, Person: "p1"}
+	if _, refused, err = holdWork(publish); refused.GetOutcome() != vaultv1.Outcome_OUTCOME_BUSY || refused.GetBackupError() != "" {
+		t.Fatalf("publish while locked: %v, %v", refused, err)
 	}
 	// The code of unlocking is still checked, another person still served.
 	if _, refused, err = holdWork(&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_VERIFY, Person: "p1"}); refused != nil || err != nil {
 		t.Fatalf("verify while locked: %v, %v", refused, err)
 	}
-	other, refused, err := holdWork(&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_CARRY, Person: "p2"})
+	other, refused, err := holdWork(&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES, Person: "p2"})
 	if refused != nil || err != nil {
 		t.Fatalf("another person refused: %v", err)
 	}

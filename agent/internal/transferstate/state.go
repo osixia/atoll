@@ -277,6 +277,9 @@ func (s State) Filter(settings bool, selected []string) (State, error) {
 					}
 					if !reached[id] && !slices.Contains(c.NoNetwork, id) {
 						c.NoNetwork = append(c.NoNetwork, id)
+						if d := c.ChosenDefaults[id]; d != nil {
+							d.NetworkAllowed = false
+						}
 					}
 				}
 			}
@@ -290,6 +293,7 @@ func (s State) Filter(settings bool, selected []string) (State, error) {
 				c.NoWired = nil
 				c.CaptureAllowed = nil
 				c.NoNetwork = nil
+				c.ChosenDefaults = nil
 			}
 		default:
 			if !settings {
@@ -398,6 +402,13 @@ func (s State) Remap(ids map[string]string) (State, bool, error) {
 			c.NoWifi = list(c.NoWifi)
 			c.CaptureAllowed = list(c.CaptureAllowed)
 			c.NoNetwork = list(c.NoNetwork)
+			next := make(map[string]*agentv1.IsletNetworkDefaults)
+			for id, d := range c.ChosenDefaults {
+				if target := lookup(id); target != "" {
+					next[target] = d
+				}
+			}
+			c.ChosenDefaults = next
 		}
 		var err error
 		out[name], err = proto.Marshal(m)

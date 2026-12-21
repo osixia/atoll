@@ -41,7 +41,7 @@ func TestFilesBackFollowsTheScreen(t *testing.T) {
 	if got := a.filesBackList(); !slices.Equal(got, []string{"debian"}) {
 		t.Fatalf("covered source, got %v", got)
 	}
-	a.Files.Decline("debian")
+	a.Files.Decline("debian", 1)
 	if got := a.filesBackList(); len(got) != 0 || len(a.filesBack) != 0 {
 		t.Fatalf("send gone, got %v, kept %v", got, a.filesBack)
 	}

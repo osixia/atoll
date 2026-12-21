@@ -69,6 +69,7 @@ type State struct {
 	// portal.
 	Uplink       string
 	connectivity uint32
+	ssid         string
 }
 
 // Watcher follows NetworkManager. Enforce gives the rules of the policy,
@@ -131,6 +132,13 @@ func (w *Watcher) Diagnosis() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.state.Diagnosis
+}
+
+// PortalNetwork uses the same primary device as the connectivity test.
+func (w *Watcher) PortalNetwork() netvm.PortalNetwork {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return netvm.PortalNetwork{Medium: w.state.Medium, SSID: w.state.ssid, Online: w.conn != nil && w.state.connectivity == connectivityFull}
 }
 
 // PortalPossible also covers a limited connection: the unprivileged
@@ -295,7 +303,7 @@ func (w *Watcher) read(ctx context.Context, conn *dbus.Conn) {
 		}
 	}
 	w.list(refusals)
-	w.set(state(ctx, conn, nm))
+	w.set(state(ctx, conn, nm, devices))
 }
 
 func (w *Watcher) list(refusals []Refusal) {
@@ -482,7 +490,7 @@ func Forbidden(r netvm.Rules, ssid []byte, flags, wpa, rsn uint32) string {
 }
 
 // state reads how the computer is connected, from its primary connection.
-func state(ctx context.Context, conn *dbus.Conn, nm map[string]dbus.Variant) State {
+func state(ctx context.Context, conn *dbus.Conn, nm map[string]dbus.Variant, cards []device) State {
 	connectivity := value[uint32](nm, "Connectivity")
 	primary := value[dbus.ObjectPath](nm, "PrimaryConnection")
 	if primary == "" || primary == "/" {
@@ -502,6 +510,12 @@ func state(ctx context.Context, conn *dbus.Conn, nm map[string]dbus.Variant) Sta
 				s.Medium = netvm.Wired
 			case deviceWiFi:
 				s.Medium = netvm.WiFi
+				for _, d := range cards {
+					if d.path == devices[0] && d.active == primary && len(d.ssid) <= 32 {
+						s.ssid = string(d.ssid)
+						break
+					}
+				}
 			}
 		}
 	}

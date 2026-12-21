@@ -528,19 +528,6 @@ func TestVerifyOpenVaultDoesNotAcceptRecoveryOrChangeSlots(t *testing.T) {
 	}
 }
 
-func TestRemovePreservesBusyVault(t *testing.T) {
-	v, f := newFake(t)
-	do(t, v, vaultv1.Operation_OPERATION_CREATE, "secret")
-	f.busy = true
-	if r := do(t, v, vaultv1.Operation_OPERATION_REMOVE, ""); r.Outcome != vaultv1.Outcome_OUTCOME_BUSY || !r.Exists {
-		t.Fatalf("busy: %v", r)
-	}
-	f.busy = false
-	if r := do(t, v, vaultv1.Operation_OPERATION_REMOVE, ""); r.Outcome != vaultv1.Outcome_OUTCOME_DONE || r.Exists || r.Open {
-		t.Fatalf("removed: %v", r)
-	}
-}
-
 func TestErasePersonRemovesOnlyFixedSubject(t *testing.T) {
 	v, f := newFake(t)
 	v.ExportClear = t.TempDir()
@@ -607,5 +594,16 @@ func TestRemoveHomeAndAccountDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(account); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("account directory remains")
+	}
+}
+
+func TestUnreadableImageIsNotAnAbsentVault(t *testing.T) {
+	v, _ := newFake(t)
+	if err := os.MkdirAll(v.image("p1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r, err := v.Do(context.Background(), &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_STATE, Uid: testUID, Person: "p1"})
+	if err == nil || r.Outcome != vaultv1.Outcome_OUTCOME_FAILED {
+		t.Fatalf("invalid image: %v, %v", r, err)
 	}
 }

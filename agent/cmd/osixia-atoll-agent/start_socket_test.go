@@ -25,7 +25,7 @@ func TestStartActions(t *testing.T) {
 		{Action: agentv1.Action_ACTION_SNAPSHOT},
 		{Action: agentv1.Action_ACTION_CHOOSE_PERSON},
 		{Action: agentv1.Action_ACTION_OPEN_VAULT},
-		{Action: agentv1.Action_ACTION_SET_START_CHOICE, StartChoice: &agentv1.StartChoice{Declined: true}},
+		{Action: agentv1.Action_ACTION_SET_START_CHOICE, StartChoice: &agentv1.StartChoice{}},
 		{Action: agentv1.Action_ACTION_USB_FILES, FileKind: agentv1.FileKind_FILE_KIND_ORGANIZATION_BOOTSTRAP},
 		{Action: agentv1.Action_ACTION_READ_DISPLAYS},
 		{Action: agentv1.Action_ACTION_POLICY},
@@ -50,7 +50,6 @@ func TestStartActions(t *testing.T) {
 		{Action: agentv1.Action_ACTION_SET_INPUT, Input: &agentv1.InputSettings{Accessibility: &agentv1.StartAccessibility{}, Pointer: &agentv1.PointerSettings{}}},
 		{Action: agentv1.Action_ACTION_SET_INPUT},
 		{Action: agentv1.Action_ACTION_RECOVER_PENDING_IMPORT},
-		{Action: agentv1.Action_ACTION_CARRY_PERSON_REFERENCES},
 		{Action: agentv1.Action_ACTION_RESTORE_PERSON_DATA},
 		{Action: agentv1.Action_ACTION_COMPLETE_PERSON_IMPORT},
 		{Action: agentv1.Action_ACTION_CANCEL_POLICY_TRANSFER},
@@ -100,7 +99,7 @@ func TestStartState(t *testing.T) {
 			Accessibility: &agentv1.StartAccessibility{},
 		},
 		NetworkVm: &agentv1.NetworkVm{Connected: true, Networks: []*agentv1.WifiNetwork{{}}, Saved: []*agentv1.SavedWifi{{}}},
-		Policy:    []byte(`{"welcome":{"value":false},"isletChanges":{"value":false,"imposed":true},"vault":{"value":true,"imposed":true}}`),
+		Policy:    []byte(`{"welcome":{"value":false},"isletChanges":{"value":false,"imposed":true}}`),
 	}
 	r := startState(full)
 	if r.Vault == nil || len(r.Persons) != 1 || string(r.Organization) != `{"name":"Osixia"}` || !r.NetworkVm.GetConnected() {

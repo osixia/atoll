@@ -10,16 +10,8 @@ import (
 	"syscall"
 )
 
-// preparePerson makes the directory of account uid under people
-// (agentipc.People, ARCHITECTURE.md 2.1), that of its person alone, and the
-// space of person in it, reserved to that account when made. people is owned by
-// root, given as root, and readable by all, to reach one's own directory;
-// nothing in it is a link. The account owns its directory, and so what is in
-// it: an existing space is left as it is, never followed nor changed. That
-// space holds the islets and choices of the person in clear, without a vault;
-// with one, they are in it (agentipc.Spaces). The vault required (vaultOnly),
-// no space in clear is made.
-func preparePerson(people string, root, uid, gid int, person string, vaultOnly bool) error {
+// preparePerson prepares only the account directory. Personal data belongs in the vault.
+func preparePerson(people string, root, uid, gid int) error {
 	if err := os.MkdirAll(people, 0o755); err != nil {
 		return err
 	}
@@ -48,20 +40,7 @@ func preparePerson(people string, root, uid, gid int, person string, vaultOnly b
 			return err
 		}
 	}
-	// The vault required, no space in clear is made: one left from before
-	// stays, for the interface to move it into the vault.
-	if vaultOnly {
-		return nil
-	}
-	space := filepath.Join(dir, person)
-	if err := os.Mkdir(space, 0o700); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return nil
-		}
-		return err
-	}
-	// Changed for a link in between, Lchown changes the link alone.
-	return os.Lchown(space, uid, gid)
+	return nil
 }
 
 // checkDir refuses path unless it is a directory, not a link, owned by

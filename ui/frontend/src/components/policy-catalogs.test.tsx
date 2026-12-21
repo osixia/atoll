@@ -68,7 +68,10 @@ test('the organization can leave token renewal available on a locked catalog', (
     assert.equal(button('Retirer').disabled, true);
     assert.equal(button('Changer le jeton').disabled, false);
     act(() => button('Changer le jeton').click());
-    assert.ok(document.querySelector('input[type="password"]'));
+    const pending = document.querySelector<HTMLInputElement>('input[type="password"]');
+    assert.ok(pending);
+    typeIn(pending, 'deploy:provisoire');
+    assert.equal(button('Enregistrer').disabled, false);
     view.rerender(panel('all', 'all'));
     assert.equal(document.querySelector('input[type="password"]'), null);
     assert.equal(button('Changer le jeton').disabled, true);
@@ -76,5 +79,8 @@ test('the organization can leave token renewal available on a locked catalog', (
     view.rerender(panel('all', 'person'));
     assert.equal(button('Changer le jeton').disabled, false);
     assert.equal(document.querySelector('input[type="password"]'), null);
+    act(() => button('Changer le jeton').click());
+    assert.equal(document.querySelector<HTMLInputElement>('input[type="password"]')?.value, '');
+    assert.equal(button('Enregistrer').disabled, true);
   } finally { view.unmount(); }
 });

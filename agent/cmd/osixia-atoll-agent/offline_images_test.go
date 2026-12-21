@@ -19,7 +19,6 @@ import (
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/personaldir"
-	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
@@ -118,7 +117,7 @@ func TestOfflineImagesAcrossLockAndPeople(t *testing.T) {
 	s.commonKeys = func() []isletfile.Key { return commonCatalogKeys(org) }
 	state := &agentv1.VaultState{Available: true, Exists: true, Open: true}
 	space := newPersonalSpace(s.session, person, func(context.Context) *agentv1.VaultState { return state })
-	space.vaults, space.clear = t.TempDir(), t.TempDir()
+	space.vaults = t.TempDir()
 	for _, id := range []string{"p1", "p2"} {
 		if err := os.Mkdir(filepath.Join(space.vaults, id), 0700); err != nil {
 			t.Fatal(err)
@@ -218,7 +217,7 @@ func TestOfflineImagesAcrossLockAndPeople(t *testing.T) {
 	if err != nil || len(entries) != 1 || !isletimages.Linked(images("p1"), s.images, base) {
 		t.Fatalf("partial copy left behind: %v %v", entries, err)
 	}
-	if err := station.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := station.Unlock(ctx, changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	if err := prep.prepare(ctx); err != nil {

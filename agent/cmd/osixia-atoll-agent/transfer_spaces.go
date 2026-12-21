@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/recoverykey"
@@ -41,17 +39,13 @@ func (t *policyTransfer) sourceSpace(ctx context.Context, id string, key recover
 		// In an added session only the person of the served account is offered.
 		return exportSpace{}, nil, errPersonUnknown
 	}
-	clearSpace := exportSpace{filepath.Join(agentipc.People, strconv.Itoa(int(uid)), id), uid}
 	noop := func() error { return nil }
 	state, err := t.vaults.call(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_STATE, Uid: uid, Person: id})
 	if err != nil || state == nil || state.Outcome != vaultv1.Outcome_OUTCOME_DONE {
-		if _, e := os.Lstat(filepath.Join(vault.Images, id+".luks")); errors.Is(e, os.ErrNotExist) {
-			return clearSpace, noop, nil
-		}
 		return exportSpace{}, nil, errVaultFailed
 	}
 	if !state.Exists {
-		return clearSpace, noop, nil
+		return exportSpace{}, nil, errVaultLocked
 	}
 	if state.Open {
 		if id != t.person() {
@@ -89,12 +83,7 @@ func (t *policyTransfer) closeExportSpace(ctx context.Context, id string, uid ui
 	return nil
 }
 
-// A closed encrypted vault needs the administrator recovery key. The current
-// person's already open vault and unencrypted spaces do not.
+// Only the current person's already open vault needs no recovery key.
 func (t *policyTransfer) needsRecovery(id string) bool {
-	if t.person != nil && id == t.person() {
-		return false
-	}
-	_, err := os.Lstat(filepath.Join(vault.Images, id+".luks"))
-	return !errors.Is(err, os.ErrNotExist)
+	return t.person == nil || id != t.person()
 }

@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -45,12 +44,13 @@ func TestStationLockAnswersDuringASlowPause(t *testing.T) {
 	paused := make(chan error, 1)
 	go func() { paused <- m.pause(ctx, l) }()
 	<-entered
+	vault := changeVault(t)
 	answered := make(chan error, 1)
 	go func() {
 		if l.State().Phase != agentv1.StationLock_PHASE_LOCKED {
 			t.Error("lock not told")
 		}
-		answered <- l.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, "")
+		answered <- l.Unlock(ctx, vault, "right secret")
 	}()
 	select {
 	case err := <-answered:
@@ -138,7 +138,7 @@ func TestStationLockPausesAStartRunningMeanwhile(t *testing.T) {
 			t.Fatal("started while locked")
 		}
 	})
-	if err := l.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := l.Unlock(ctx, changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	select {

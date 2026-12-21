@@ -101,35 +101,6 @@ func TestNoLinkFollowed(t *testing.T) {
 	}
 }
 
-func TestCopyPrivateFilesRefusesLinks(t *testing.T) {
-	source, target := t.TempDir(), t.TempDir()
-	from, err := Open(source, os.Getuid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer from.Close()
-	to, err := Open(target, os.Getuid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer to.Close()
-	if err := from.Write("rules.json", []byte("settings")); err != nil {
-		t.Fatal(err)
-	}
-	if err := from.CopyTo(to); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := to.Read("rules.json", 64); err != nil || string(b) != "settings" {
-		t.Fatalf("copy: %s %v", b, err)
-	}
-	if err := os.Symlink("/etc/passwd", filepath.Join(source, Name, "other.json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := from.CopyTo(to); err == nil {
-		t.Fatal("followed a link")
-	}
-}
-
 func TestIsletStorageRefusesLinks(t *testing.T) {
 	space := t.TempDir()
 	d, err := Open(space, os.Getuid())

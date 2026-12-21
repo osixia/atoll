@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -147,7 +146,7 @@ type managedHostdev struct {
 }
 
 func (d *managedIslet) hostUSBs(ctx context.Context) ([]hostUSBAddress, error) {
-	out, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid)
+	out, err := isletVirsh(ctx, nil, "dumpxml", d.uuid)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +168,7 @@ func (d *managedIslet) hostUSBs(ctx context.Context) ([]hostUSBAddress, error) {
 
 func (d *managedIslet) hostUSB(ctx context.Context, address hostUSBAddress, device *agentv1.UsbDevice) error {
 	if device == nil {
-		if _, err := sysvm.Virsh(ctx, nil, "detach-device-alias", d.uuid, address.alias(), "--live"); err != nil {
+		if _, err := isletVirsh(ctx, nil, "detach-device-alias", d.uuid, address.alias(), "--live"); err != nil {
 			return err
 		}
 		ticker := time.NewTicker(100 * time.Millisecond)
@@ -188,7 +187,7 @@ func (d *managedIslet) hostUSB(ctx context.Context, address hostUSBAddress, devi
 	}
 	definition := fmt.Sprintf(`<hostdev mode="subsystem" type="usb"><source><vendor id="0x%04x"/><product id="0x%04x"/><address bus="%d" device="%d"/></source><alias name="%s"/></hostdev>`,
 		device.VendorId, device.ProductId, address.bus, address.device, address.alias())
-	_, err := sysvm.Virsh(ctx, []byte(definition), "attach-device", d.uuid, "/dev/stdin", "--live")
+	_, err := isletVirsh(ctx, []byte(definition), "attach-device", d.uuid, "/dev/stdin", "--live")
 	return err
 }
 

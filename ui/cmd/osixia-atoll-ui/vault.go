@@ -23,13 +23,10 @@ import (
 	"github.com/osixia/atoll/ui/internal/bar"
 	"github.com/osixia/atoll/ui/internal/desktop"
 	"github.com/osixia/atoll/ui/internal/display"
-	"github.com/osixia/atoll/ui/internal/environments"
-	"github.com/osixia/atoll/ui/internal/islets"
 	"github.com/osixia/atoll/ui/internal/keyboard"
 	"github.com/osixia/atoll/ui/internal/labwc"
 	"github.com/osixia/atoll/ui/internal/personal"
 	"github.com/osixia/atoll/ui/internal/qrcode"
-	"github.com/osixia/atoll/ui/internal/spacemove"
 	"github.com/osixia/atoll/ui/internal/speech"
 	"github.com/osixia/atoll/ui/internal/station"
 	"github.com/osixia/atoll/ui/internal/uiscale"
@@ -40,13 +37,8 @@ import (
 // The window of the start, before the interface (frontend vault-page.tsx):
 // at the first start, the welcome, the code that lets the person in and
 // their secret, in visible steps, their islets added afterwards in the
-// interface (ARCHITECTURE.md 2.1); at the next ones, their secret alone
-// when they have a vault. Then this program starts again in place of itself.
-
-// moveLater, in the environment of the interface started again, tells that
-// the person put off moving their space into their vault: the space in clear
-// serves until the next start.
-const moveLater = "OSIXIA_ATOLL_MOVE_LATER"
+// interface (ARCHITECTURE.md 2.1); at the next ones, their secret
+// alone. Then this program starts again in place of itself.
 
 // startSounded, in the environment of the window or the interface started
 // again, tells that the window of the start played its signature: once per
@@ -58,9 +50,7 @@ const (
 	startWelcome = "welcome" // the first start, its steps led by the page
 	vaultOpen    = "open"    // the vault exists: its secret opens it
 	vaultCreate  = "create"  // the person chooses a secret
-	vaultMove    = "move"    // open, it receives the space in clear
-	// imposed, but this computer has not what makes it: nothing opens,
-	// osixia-atoll-agent serving no islet (ARCHITECTURE.md 2.1)
+	vaultRestore = "restore"
 	vaultMissing = "missing"
 	// « Qui êtes-vous ? », in the start window of our ISO: several people,
 	// none chosen for this start
@@ -87,13 +77,10 @@ const unavailableRetry = 3 * time.Second
 
 // VaultView is what the page shows.
 type VaultView struct {
-	Existing        bool `json:"existing"`
-	ImportPending   bool `json:"importPending"`
-	CanCancelImport bool `json:"canCancelImport"`
-	// OpenNames are the names of the islets the move found open, to say
-	// them; empty when one could not be named.
-	OpenNames []string `json:"openNames"`
-	Mode      string   `json:"mode"`
+	Existing        bool   `json:"existing"`
+	ImportPending   bool   `json:"importPending"`
+	CanCancelImport bool   `json:"canCancelImport"`
+	Mode            string `json:"mode"`
 	// First: the first start, its steps shown; Admission and Secret tell
 	// which of their steps it has, besides the welcome.
 	First   bool `json:"first"`
@@ -115,10 +102,7 @@ type VaultView struct {
 	// « Utiliser un fichier d’organisation » (ARCHITECTURE.md 6.0);
 	// osixia-atoll-agent decides, refusing it once someone came.
 	OrganizationFile bool `json:"organizationFile"`
-	// Required: the policy imposes the vault, no « Pas maintenant ».
-	// Wanted: asked from the settings, not offered at the first start.
-	Required   bool   `json:"required"`
-	Wanted     bool   `json:"wanted"`
+
 	RetryAfter int64  `json:"retryAfter"`
 	Error      string `json:"error"`
 	// The layout of the keyboard the secret is typed with, and those offered.
@@ -192,12 +176,10 @@ type VaultView struct {
 	// Background is the version of the picture of the organisation behind
 	// the window, 0 for none: never that of the person, kept in their space.
 	Background int64 `json:"background"`
-	// The move: running, how far, and islets still open on the space in
-	// clear, which close first.
-	Moving     bool  `json:"moving"`
-	Done       int64 `json:"done"`
-	Total      int64 `json:"total"`
-	OpenIslets bool  `json:"openIslets"`
+	// Restoration of an imported space.
+	Moving bool  `json:"moving"`
+	Done   int64 `json:"done"`
+	Total  int64 `json:"total"`
 	// Keyboards are the keyboards that wait for an answer, their question
 	// shown over the screen (ARCHITECTURE.md 11.6.1).
 	Keyboards []WaitingKeyboard `json:"keyboards"`
@@ -308,21 +290,18 @@ type StartOrganization struct {
 // VaultAPI passes the secret of the person to osixia-atoll-agent, which alone
 // checks it and opens their vault (ARCHITECTURE.md 6.0.1); the secret is
 // kept nowhere here. In the session added to a Linux, this window is the
-// only place to type it (a known limit, ARCHITECTURE.md 6.0.1). Then it
-// moves the space in clear into the vault, by the account of the person.
+// only place to type it (a known limit, ARCHITECTURE.md 6.0.1).
 type VaultAPI struct {
 	// screens: the labwc configuration and the socket of the windows of
 	// the other screens (startScreens), empty without labwc.
-	screens  startScreensOf
-	mu       sync.Mutex
-	view     VaultView
-	choice   personal.Choice
-	keyboard *keyboard.Service
-	// vaulted: the space is now in the vault; later, its move put off.
-	vaulted, later bool
-	emit           func(VaultView)
-	finish         func(later bool)
-	cancelImport   context.CancelFunc
+	screens      startScreensOf
+	mu           sync.Mutex
+	view         VaultView
+	choice       personal.Choice
+	keyboard     *keyboard.Service
+	emit         func(VaultView)
+	finish       func()
+	cancelImport context.CancelFunc
 	// background is the file of the picture of the organisation, once
 	// drawn again here.
 	background string
@@ -332,7 +311,7 @@ type VaultAPI struct {
 	activity chan bool
 	// start: the start window of our ISO, under its own account, without
 	// access to the space of the person: it ends once the space is open,
-	// and her session moves or takes back her data (ARCHITECTURE.md 6.0.1).
+	// and her session takes back her data (ARCHITECTURE.md 6.0.1).
 	start bool
 }
 
@@ -345,13 +324,13 @@ func (agentChoices) Load() personal.Choice {
 	defer cancel()
 	response, _ := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 	c := response.GetStartChoice()
-	return personal.Choice{Welcomed: c.GetWelcomed(), Declined: c.GetDeclined(), Wanted: c.GetWanted()}
+	return personal.Choice{Welcomed: c.GetWelcomed()}
 }
 
 func (agentChoices) Save(c personal.Choice) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_START_CHOICE, StartChoice: &agentv1.StartChoice{Welcomed: c.Welcomed, Declined: c.Declined, Wanted: c.Wanted}})
+	_, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_START_CHOICE, StartChoice: &agentv1.StartChoice{Welcomed: c.Welcomed}})
 	if failure != "" {
 		return errors.New(failure)
 	}
@@ -513,8 +492,7 @@ func (v *VaultAPI) closeVoice() {
 }
 
 // Shutdown turns the computer off, or restarts it, from the window, before
-// anything of the person is open; never while the space moves into the
-// vault, which the page then does not offer either.
+// anything of the person is open, never while restoring an import.
 func (v *VaultAPI) Shutdown(restart bool) VaultView {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -563,7 +541,7 @@ func (v *VaultAPI) Choose(id string) VaultView {
 		v.view.Error = failure
 		return v.view
 	}
-	go v.finish(false)
+	go v.finish()
 	return v.view
 }
 
@@ -580,7 +558,7 @@ func (v *VaultAPI) Retry() VaultView {
 	if response, err := (agentipc.Client{}).Call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT}); err != nil || response == nil {
 		return v.view
 	}
-	go v.finish(false)
+	go v.finish()
 	return v.view
 }
 
@@ -650,7 +628,7 @@ func (v *VaultAPI) UseOrganizationFile(f desktop.USBFile) (VaultView, error) {
 	if _, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USE_ORGANIZATION_FILE, UsbFile: &agentv1.UsbFile{BusId: f.BusID, Path: f.Path, Size: f.Size}}); failure != "" {
 		return v.view, errors.New(failure)
 	}
-	go v.finish(false)
+	go v.finish()
 	return v.view, nil
 }
 
@@ -696,8 +674,7 @@ func (v *VaultAPI) unlock(action agentv1.Action, secret string, useKey bool) Vau
 	return v.view
 }
 
-// unlockLocked opens or creates the vault, then moves the space in clear
-// into it or ends; with v.mu held. It tells whether the vault opened.
+// unlockLocked opens or creates the vault with v.mu held.
 func (v *VaultAPI) unlockLocked(action agentv1.Action, secret string, useKey bool) bool {
 	// Argon2id, several times, and for a new vault its file system: 21 s
 	// measured for a creation (agentipc.SlowRequestTime).
@@ -710,7 +687,7 @@ func (v *VaultAPI) unlockLocked(action agentv1.Action, secret string, useKey boo
 		v.view.RetryAfter = response.Vault.RetryAfter
 		v.view.TPMWaiting = response.Vault.TpmWaiting
 	}
-	if response == nil || response.Vault == nil || !response.Vault.Open {
+	if failure != "" || vaultMode(response.GetVault()) != "" {
 		if v.view.Error == "" {
 			v.view.Error = "Votre espace n’a pas pu s’ouvrir. Réessayez."
 		}
@@ -723,28 +700,13 @@ func (v *VaultAPI) unlockLocked(action agentv1.Action, secret string, useKey boo
 	return true
 }
 
-// opened goes on once the vault is open: moves the space in clear into it,
-// or ends; with v.mu held.
+// opened restores a pending import in the personal session only.
 func (v *VaultAPI) opened() {
-	if v.start {
-		v.choice.Declined, v.choice.Wanted = false, false
-		v.save()
-		v.done()
-		return
-	}
-	if v.view.ImportPending {
+	if !v.start && v.view.ImportPending {
 		v.startRestore()
 		return
 	}
-	v.choice.Declined, v.choice.Wanted = false, false
-	v.save()
-	if !spacemove.Pending(personal.ClearSpace()) {
-		v.vaulted = true
-		v.done()
-		return
-	}
-	v.view.Mode = vaultMove
-	v.startMove(false)
+	v.done()
 }
 
 // RecoveryCode asks osixia-atoll-agent the recovery code of the vault to create,
@@ -780,7 +742,7 @@ func (v *VaultAPI) Recover(code, secret string, useKey bool) VaultView {
 	if response != nil && response.Vault != nil {
 		v.view.RetryAfter = response.Vault.RetryAfter
 	}
-	if response == nil || response.Vault == nil || !response.Vault.Open || response.VaultRecoveryCode == "" {
+	if failure != "" || vaultMode(response.GetVault()) != "" || response.VaultRecoveryCode == "" {
 		if v.view.Error == "" {
 			v.view.Error = "Votre espace n’a pas pu s’ouvrir. Réessayez."
 		}
@@ -805,7 +767,7 @@ func (v *VaultAPI) RecoverByAdministrator(code, secret string, useKey bool) Vaul
 	if response != nil && response.Vault != nil {
 		v.view.RetryAfter = response.Vault.RetryAfter
 	}
-	if response == nil || response.Vault == nil || !response.Vault.Open {
+	if failure != "" || vaultMode(response.GetVault()) != "" {
 		if v.view.Error == "" {
 			v.view.Error = "Votre espace n’a pas pu s’ouvrir. Réessayez."
 		}
@@ -845,32 +807,8 @@ func (v *VaultAPI) Continue() VaultView {
 	return v.view
 }
 
-// Later is « Pas maintenant », confirmed by the page: kept for the next
-// starts, or the wish from the settings dropped; for the move, the space in
-// clear serves until the next start. Refused when imposed.
-func (v *VaultAPI) Later() VaultView {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	// Islets open, the move is not put off: they close now (Move).
-	if v.view.Moving || v.view.ImportPending || v.view.OpenIslets || v.view.Required && v.view.Mode != vaultMove {
-		return v.view
-	}
-	switch v.view.Mode {
-	case vaultCreate:
-		v.choice.Declined, v.choice.Wanted = !v.view.Wanted, false
-		v.save()
-	case vaultMove:
-		v.later = true
-	}
-	v.next()
-	return v.view
-}
-
-// Finish ends the first start, which the person went through as they
-// liked, nothing done before: the vault created with secret, or declined;
-// then the space moves into the vault, or the interface starts. A vault that does not form leaves the page on the step
-// of the secret, its error said.
-func (v *VaultAPI) Finish(secret string, declined bool, useKey bool) VaultView {
+// Finish completes the first start after any required admission.
+func (v *VaultAPI) Finish(secret string, useKey bool) VaultView {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !v.view.First || v.view.Mode != startWelcome {
@@ -889,12 +827,7 @@ func (v *VaultAPI) Finish(secret string, declined bool, useKey bool) VaultView {
 		return v.view
 	}
 	if secret == "" {
-		if !declined || v.view.Required {
-			v.view.Error = "Choisissez votre code de déverrouillage."
-			return v.view
-		}
-		v.choice.Declined = true
-		v.done()
+		v.view.Error = "Choisissez votre code de déverrouillage."
 		return v.view
 	}
 	action := agentv1.Action_ACTION_CREATE_VAULT
@@ -905,9 +838,6 @@ func (v *VaultAPI) Finish(secret string, declined bool, useKey bool) VaultView {
 	return v.view
 }
 
-// next is the end of a step outside the first start; with v.mu held.
-func (v *VaultAPI) next() { v.done() }
-
 // done ends the window, the first start past; with v.mu held.
 func (v *VaultAPI) done() {
 	if v.view.First {
@@ -915,7 +845,7 @@ func (v *VaultAPI) done() {
 		v.save()
 		admit()
 	}
-	go v.finish(v.later)
+	go v.finish()
 }
 
 func (v *VaultAPI) save() {
@@ -924,130 +854,30 @@ func (v *VaultAPI) save() {
 	}
 }
 
-// Move moves the space again after a failure; with closeIslets, it first
-// closes those still open on it, as the person accepted.
-func (v *VaultAPI) Move(closeIslets bool) VaultView {
+func (v *VaultAPI) RetryRestore() VaultView {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.view.Mode == vaultMove && !v.view.Moving {
-		if v.view.ImportPending {
-			v.startRestore()
-		} else {
-			v.startMove(closeIslets)
-		}
+	if v.view.Mode == vaultRestore && v.view.ImportPending && !v.view.Moving {
+		v.startRestore()
 	}
 	return v.view
 }
 
-// startMove moves the space in the background, telling the page how far;
-// with v.mu held.
-func (v *VaultAPI) startMove(closeIslets bool) {
-	v.view.Moving, v.view.Error, v.view.OpenIslets, v.view.OpenNames, v.view.Done, v.view.Total = true, "", false, nil, 0, 0
-	v.busyChanged()
-	go func() {
-		ctx := context.Background()
-		machines := &environments.Libvirt{}
-		var err error
-		var names []string
-		if closeIslets {
-			err = closeOpen(ctx, machines)
-		}
-		// The agent carries the islets it pilots only closed: one still open
-		// asks the person, before anything is carried.
-		if err == nil {
-			if _, open, usingErr := machines.Using(ctx, personal.ClearSpace()); usingErr != nil {
-				err = usingErr
-			} else if len(open) > 0 {
-				err = spacemove.ErrOpen
-				names = openNames(open)
-			}
-		}
-		if err == nil {
-			if _, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_CARRY_PERSON_REFERENCES}); failure != "" {
-				err = errors.New(failure)
-			}
-		}
-		if err == nil {
-			// By the door on the space of the person, waited for by the lock.
-			var leave func()
-			if leave, err = personal.Use(); err == nil {
-				err = spacemove.Move(ctx, machines, personal.ClearSpace(), personal.VaultSpace(), func(done, total int64) {
-					v.mu.Lock()
-					v.view.Done, v.view.Total = done, total
-					view := v.view
-					v.mu.Unlock()
-					v.emit(view)
-				})
-				leave()
-			}
-		}
-		if err == nil {
-			if _, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_CARRY_PERSON_REFERENCES, Enabled: true}); failure != "" {
-				err = errors.New(failure)
-			}
-		}
-		v.mu.Lock()
-		v.view.Moving = false
-		v.busyChanged()
-		switch {
-		case err == nil:
-			v.vaulted = true
-			v.next()
-		case errors.Is(err, spacemove.ErrOpen):
-			v.view.OpenIslets, v.view.OpenNames = true, names
-		default:
-			log.Print("start: move: ", err)
-			v.view.Error = "Vos îlots n’ont pas pu être rangés dans votre espace. Rien n’est perdu : ils restent où ils étaient."
-		}
-		view := v.view
-		v.mu.Unlock()
-		v.emit(view)
-	}()
+// vaultMode only permits the desktop when the service confirms an open vault.
+func vaultMode(state *agentv1.VaultState) string {
+	switch {
+	case !state.GetAvailable() || state.Open && !state.Exists:
+		return vaultMissing
+	case state.Open:
+		return ""
+	case state.Exists:
+		return vaultOpen
+	default:
+		return vaultCreate
+	}
 }
 
-// closeOpen closes the islets open on the space in clear, as at the end of
-// a day, the guests asked first.
-// openNames are the names of the islets open, as the person sees them: those
-// of the space in clear, or the environments of base; none when one cannot
-// be named, the page then saying « Des îlots ».
-func openNames(open []string) []string {
-	dir := filepath.Join(personal.ClearSpace(), "islets")
-	var names []string
-	for _, id := range open {
-		name := islets.Name(dir, id)
-		if name == "" {
-			if e, ok := environments.Find(id); ok {
-				name = e.Name
-			}
-		}
-		if name == "" {
-			return nil
-		}
-		names = append(names, name)
-	}
-	return names
-}
-
-func closeOpen(ctx context.Context, machines *environments.Libvirt) error {
-	_, open, err := machines.Using(ctx, personal.ClearSpace())
-	if err != nil {
-		return err
-	}
-	for _, id := range open {
-		stop, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		err := machines.Stop(stop, id)
-		cancel()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// prepareSpace puts the space of the person where it is before the
-// interface reads it, after the window of the start when there is one: in
-// their vault, or in clear without one. The layout of the keyboard the
-// person keeps applies first: the secret is typed with it.
+// prepareSpace only runs without an agent in standalone development.
 func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	screens := startScreensOf{rc: labwcConfig, socket: barSocket}
 	view := VaultView{}
@@ -1079,7 +909,7 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	// Installed but silent, or of another version: the space in clear
 	// without agent is not that of the person, nor anything to show; the
 	// window waits for osixia-atoll-agent, then starts again.
-	if response == nil && agentipc.Installed() {
+	if response == nil && (start || agentipc.Installed()) {
 		cancel()
 		log.Print("start: osixia-atoll-agent unavailable: ", failure)
 		showStart(pages, &VaultAPI{view: VaultView{Mode: startUnavailable}, screens: screens, start: start})
@@ -1135,33 +965,13 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 		log.Print("start: ", failure)
 	}
 	cancel()
-	var state *agentv1.VaultState
+	state := response.GetVault()
 	if response != nil {
-		state = response.Vault
-	}
-	// The space in clear is out of reach of the start window: the session
-	// of the person moves it.
-	pending := !start && spacemove.Pending(personal.ClearSpace())
-	vaulted := false
-	switch {
-	case state == nil:
-	case !state.Available && state.Required:
-		view.Mode = vaultMissing
-	case !state.Available:
-	case !start && state.Open && (state.ImportPending || portableWaiting()) && response.GetAdmission().Admitted:
-		view.Mode = vaultMove
-	case state.Open && pending && os.Getenv(moveLater) == "":
-		view.Mode = vaultMove
-	case state.Open:
-		// Put off, the space in clear serves until the next start.
-		vaulted = !pending
-	case state.Exists:
-		view.Mode = vaultOpen
-	case state.Required || choice.Wanted || state.Offered && !choice.Declined:
-		view.Mode = vaultCreate
-	}
-	if state != nil {
-		view.Required, view.Wanted, view.RetryAfter = state.Required, choice.Wanted && !state.Exists, state.RetryAfter
+		view.Mode = vaultMode(state)
+		if !start && view.Mode == "" && (state.ImportPending || portableWaiting()) && response.GetAdmission().GetAdmitted() {
+			view.Mode = vaultRestore
+		}
+		view.RetryAfter = state.GetRetryAfter()
 	}
 	// The first start, without a vault yet: one there already opens alone.
 	view.First = !choice.Welcomed && view.Mode != vaultMissing
@@ -1169,10 +979,6 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	// code, whatever they did before (ARCHITECTURE.md 6.0.1).
 	if a := response.GetAdmission(); a != nil && a.Required && !a.Admitted && view.Mode != vaultMissing {
 		view.First, view.Admission = true, true
-	}
-	if !view.First && !choice.Welcomed {
-		choice.Welcomed = true
-		_ = personal.SaveChoice(choice)
 	}
 	admin := response.GetAdmin()
 	view.ForAdministrator = admin != nil && admin.Protected
@@ -1212,7 +1018,7 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 		view.Mode = startWelcome
 	}
 	if view.Mode == "" && !start {
-		personal.Settle(vaulted)
+		personal.Settle()
 		admit()
 		return
 	}
@@ -1221,7 +1027,7 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 		view.Mode = startOpening
 	}
 	view.Accessibility = startAccessibility(response)
-	api := &VaultAPI{view: view, choice: choice, vaulted: vaulted, screens: screens, start: start}
+	api := &VaultAPI{view: view, choice: choice, screens: screens, start: start}
 	if labwcConfig != "" {
 		api.keyboard = keyboard.New(labwcConfig)
 		// On our ISO, the layout the code is typed with is the computer's,
@@ -1237,17 +1043,13 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	if print, ok := policy.FilePrint(organization.Background); ok {
 		go api.loadBackground(print)
 	}
-	later := showStart(pages, api)
+	showStart(pages, api)
 	api.dropBackground()
-	env := os.Environ()
-	if later {
-		env = append(env, moveLater+"=1")
-	}
 	self, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Fatal(syscall.Exec(self, os.Args, env))
+	log.Fatal(syscall.Exec(self, os.Args, os.Environ()))
 }
 
 // startDisplays reads the copy of the screens at the computer from
@@ -1325,8 +1127,8 @@ func (v *VaultAPI) dropBackground() {
 }
 
 // showStart shows the window of the start over the whole screen until it
-// ends; it tells whether the move of the space was put off.
-func showStart(pages fs.FS, api *VaultAPI) bool {
+// ends.
+func showStart(pages fs.FS, api *VaultAPI) {
 	uiscale.Initialize()
 	wapp := application.New(application.Options{
 		Name:           "Osixia Atoll",
@@ -1336,7 +1138,6 @@ func showStart(pages fs.FS, api *VaultAPI) bool {
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "net.osixia.atoll.ui.vault", OnSecondInstanceLaunch: func(application.SecondInstanceData) {}},
 	})
 	var once sync.Once
-	var later bool
 	api.emit = func(v VaultView) { wapp.Event.Emit("vault", v) }
 	following, stopFollowing := context.WithCancel(context.Background())
 	defer stopFollowing()
@@ -1350,26 +1151,17 @@ func showStart(pages fs.FS, api *VaultAPI) bool {
 	api.mu.Lock()
 	api.view.Output, api.view.Places = output, places
 	api.mu.Unlock()
-	api.finish = func(l bool) {
-		once.Do(func() {
-			later = l
-			wapp.Quit()
-		})
-	}
+	api.finish = func() { once.Do(func() { wapp.Quit() }) }
 	if api.view.Mode == startUnavailable {
 		go api.retryAgent(following)
 	}
 	if api.view.Mode == startOpening {
-		opening := time.AfterFunc(openingWait, func() { api.finish(false) })
+		opening := time.AfterFunc(openingWait, func() { api.finish() })
 		defer opening.Stop()
 	}
-	if api.view.Mode == vaultMove {
+	if api.view.Mode == vaultRestore {
 		api.mu.Lock()
-		if api.view.ImportPending {
-			api.startRestore()
-		} else {
-			api.startMove(false)
-		}
+		api.startRestore()
 		api.mu.Unlock()
 	}
 	// Resizable for the compositor, which could not make it fill the screen
@@ -1405,7 +1197,6 @@ func showStart(pages fs.FS, api *VaultAPI) bool {
 		log.Fatal(err)
 	}
 	api.closeVoice()
-	return later
 }
 
 // followBattery keeps in the view the battery as osixia-atoll-agent watches it,
@@ -1455,7 +1246,7 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 }
 
 func (v *VaultAPI) startRestore() {
-	v.view.Mode, v.view.Moving, v.view.Error, v.view.Done, v.view.Total = vaultMove, true, "", 0, 0
+	v.view.Mode, v.view.Moving, v.view.Error, v.view.Done, v.view.Total = vaultRestore, true, "", 0, 0
 	v.busyChanged()
 	ctx, cancel := context.WithTimeout(context.Background(), agentipc.TransferRequestTime)
 	v.cancelImport = cancel
@@ -1562,7 +1353,7 @@ func (v *VaultAPI) wakeActivity(now bool) {
 }
 
 // tellActivity passes the activity of the start screen to osixia-atoll-agent, with
-// whether it is busy (the space moving into the vault, data taken in), at
+// whether it is busy (restoring an import), at
 // most every activityEvery but when asked at once.
 func (v *VaultAPI) tellActivity(ctx context.Context) {
 	var told time.Time

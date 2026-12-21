@@ -23,8 +23,7 @@ var errVaultUnreached = errors.New("Votre espace ne répond pas. Réessayez dans
 // CheckUnlock checks the code of unlocking of the person on her open
 // vault, as at the opening: counted and slowed down (ARCHITECTURE.md
 // 11.1.3, « Un seul code, celui du démarrage »), that of her security key
-// when it opens by it. Without vault, nothing to check; the service of the
-// vaults unreached, refused.
+// when it opens by it. A missing or unreachable vault never unlocks the session.
 //
 // A long operation on the vault holding it, the unlock does not wait for it
 // past unlockWait: the person tries again, the try not counted.
@@ -48,7 +47,7 @@ func (v *vaults) CheckUnlock(ctx context.Context, code string) error {
 		return errVaultUnreached
 	}
 	if !v.state.Exists {
-		return nil
+		return errVaultLocked
 	}
 	v.restore()
 	if v.waitUntil.After(v.now()) {

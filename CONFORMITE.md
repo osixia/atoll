@@ -19,7 +19,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 - Journal des envois entre îlots (nom, empreinte, heure, sens, refus) : PA-114 3.18.5.
 - Heure par NTS : PA-114 3.10.1.
 - Identité séparée de QEMU pour `swtpm` et le PipeWire de l’îlot : PA-114 3.6.3, 3.14.3.
-- Une seule personne par poste, le guide supposant un poste mono-utilisateur : PA-114 1 ; PA-054 R5.
+- Évaluer le partage du poste entre comptes distincts au regard de l’hypothèse mono-utilisateur de PA-114 §1 et des mesures de cloisonnement de PA-054 R5−.
 - Texte copié et liens entre îlots, le guide n’admettant que des fichiers ; règles par couple d’îlots et par sens : PA-114 3.18.1, 3.18.2.
 - Micro et sortie son partagés par plusieurs îlots en même temps : PA-114 3.8.1.
 - Clé USB écrite par un îlot lisible ailleurs : PA-114 3.8.3.
@@ -43,7 +43,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 3.3.1 Toutes les données chiffrées et authentifiées | LUKS2 partout, swap compris, sans authentification ; le coffre sans `--integrity` | Swap à l’administrateur du Linux | risque accepté / limite connue | 6.0.1, 2.1, `agent/internal/vault/vault.go` |
 | 3.3.2 ESP sans secret | Binaires signés seulement | — | cible / hors périmètre | 6.0.1 |
 | 3.3.3 Composant matériel pour les secrets | TPM pour `root` (data par une clé gardée dans `root`), clés VPN et MDM | TPM pour le coffre s’il existe | cible / partiel | 6.0.1 |
-| 3.3.4 Données d’un îlot chiffrées par un facteur de l’utilisateur | Coffre par personne, facultatif sauf politique `vault` | Idem | partiel / partiel | 2.1 |
+| 3.3.4 Données d’un îlot chiffrées par un facteur de l’utilisateur | [Coffre obligatoire](architecture/installation.md#le-coffre) par personne. | Idem | partiel / partiel | 2.1 |
 | 3.3.5 Algorithmes conformes au RGS | AES-XTS, Argon2id, AES-GCM, non documenté | Idem | à vérifier / à vérifier | — |
 | 3.4.1 Mémoire des îlots protégée du socle, même root | Yama, Lockdown non écrits | Compte de la personne et root dans la confiance | écart à trancher / risque accepté | 2.1 |
 | 3.4.2 Chiffrement de la RAM | Lu, vérifié et signalé, pas exigé | — | partiel / hors périmètre | 15 |
@@ -99,10 +99,10 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 
 | Exigence | Notre ISO | Statut | Renvoi |
 | --- | --- | --- | --- |
-| 1 Poste mono-utilisateur (hypothèse) | Plusieurs personnes sur un même compte | écart à trancher | 2.1, 6.1 |
+| 1 Poste mono-utilisateur (hypothèse) | Le poste peut être partagé. Chaque personne a son propre compte Linux. | écart à trancher | [2.1](architecture/installation.md#personnes-et-comptes), 6.1 |
 | 4.1.1 Socle au niveau du domaine le plus sensible | Le socle porte `osixia-atoll-ui` et une pile graphique complète | à vérifier | — |
 | 4.2.1 Architecture, surface d’attaque, modèle d’attaquant | ARCHITECTURE.md ; pas de modèle d’attaquant formel | partiel | — |
-| 4.2.2 SBOM avec chaque mise à jour | Une SBOM par paquet, et par version du système la réunion de celles de ses paquets | cible | 13.2, 13.3 |
+| 4.2.2 SBOM avec chaque mise à jour | [Inventaire CycloneDX](README.md#paquets-debian) dans chaque paquet Debian de publication. Reste à compléter le détail des images et à réunir les inventaires pour chaque version du système. | partiel | 13.2, 13.3 |
 | 4.3.1 Effacement sécurisé | Remise et réinstallation décrites ; pas de procédure de fin de vie | partiel | 6.0, 6.0.1 |
 | 4.4.1 Fonctions testables par un évaluateur | Scénarios d’acceptation | partiel | 15 |
 | 4.5.1 Défense en profondeur | VM système, relais confinés, `osixia-atoll-agent` seul décideur | fait | 4, 11.6 |
@@ -181,7 +181,7 @@ PA-085 (protection des systèmes essentiels, 18/12/2020) porte le même avis ; i
 
 | Exigence | Notre ISO | Session ajoutée | Statut (ISO / session) | Renvoi |
 | --- | --- | --- | --- | --- |
-| R5 Poste dédié à un utilisateur | Plusieurs personnes sur un compte, séparées par le coffre et `osixia-atoll-agent`, répertoire remis à zéro | Une personne par compte | écart à trancher / fait | 2.1 |
+| R5 Poste nomade dédié à une personne identifiée, R5− cloisonnement en cas de partage | L’agent crée un compte par personne. Le poste peut être partagé. | Chaque personne utilise son propre compte Linux. Le poste peut être partagé. | à vérifier / à vérifier | [2.1](architecture/installation.md#personnes-et-comptes), [attribution des comptes](agent/cmd/osixia-atoll-agent/person_account.go) |
 | R8 Démarrage intègre | Voir PA-114 3.1.1 | — | cible / hors périmètre | 6.0.1 |
 | R9, R9+ Disque chiffré par TPM, carte à puce en renforcé | TPM, PCR 7 et politique signée du PCR 11, sans PIN ; pas de carte à puce | — | risque accepté / hors périmètre | 6.0.1 |
 | R10 Périphériques amovibles maîtrisés | VM USB, règles de périphériques | Seulement pendant la session Atoll | fait / partiel | 10.4, 11.6 |

@@ -31,11 +31,8 @@ func (v *Vaults) publishReferences(ctx context.Context, w who) error {
 		return err
 	}
 	space := v.space(w.person)
-	if !open {
-		if exists {
-			return errors.New("the vault of this person is closed")
-		}
-		space = filepath.Join(agentipc.People, strconv.FormatUint(uint64(w.uid), 10), w.person)
+	if !exists || !open {
+		return errors.New("the vault of this person is closed")
 	}
 	how := &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS | unix.RESOLVE_NO_XDEV}
 	// The vault is mounted on the space: reaching it crosses that mount,

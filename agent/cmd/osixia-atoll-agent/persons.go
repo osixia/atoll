@@ -30,7 +30,7 @@ import (
 // The people of the computer (ARCHITECTURE.md 2.1, 6.1): one person, one
 // Linux account, never several people on the same account; a person is an
 // identifier osixia-atoll-agent gives, never a name nor an account. Their
-// vault, their space in clear, their policy and their admission are named
+// vault, their policy and their admission are named
 // by it. osixia-atoll-agent alone knows which person is open since the computer
 // started, never told by the interface.
 //
@@ -88,12 +88,10 @@ type personEntry struct {
 
 type startChoice struct {
 	Welcomed bool `json:"welcomed,omitempty"`
-	Declined bool `json:"declined,omitempty"`
-	Wanted   bool `json:"wanted,omitempty"`
-	// Islets were chosen at a first start that offered them: only accepted
-	// in a file of before so that the strict decoding still opens it,
-	// dropped at the opening and gone from the file at its next save.
-	Islets json.RawMessage `json:"islets,omitempty"`
+	// Decode obsolete fields only to keep existing account files readable.
+	Declined bool            `json:"declined,omitempty"`
+	Wanted   bool            `json:"wanted,omitempty"`
+	Islets   json.RawMessage `json:"islets,omitempty"`
 }
 
 type persons struct {
@@ -199,7 +197,7 @@ func openPersonsWith(path, ticketPath string, boot func() string, now func() tim
 			}
 			seen[e.ID], uids[e.UID], linux[e.LinuxAccount] = true, e.UID != 0, e.LinuxAccount != 0
 			if e.Start != nil {
-				e.Start.Islets = nil
+				e.Start = &startChoice{Welcomed: e.Start.Welcomed}
 			}
 		}
 	}
@@ -813,16 +811,12 @@ func (p *persons) Start() *agentv1.StartChoice {
 	if e == nil || e.Start == nil {
 		return &agentv1.StartChoice{}
 	}
-	c := e.Start
-	if c == nil {
-		return &agentv1.StartChoice{}
-	}
-	return &agentv1.StartChoice{Welcomed: c.Welcomed, Declined: c.Declined, Wanted: c.Wanted}
+	return &agentv1.StartChoice{Welcomed: e.Start.Welcomed}
 }
 
 // SetStart keeps what the person open did at their first start.
 func (p *persons) SetStart(c *agentv1.StartChoice) error {
-	next := &startChoice{Welcomed: c.GetWelcomed(), Declined: c.GetDeclined(), Wanted: c.GetWanted()}
+	next := &startChoice{Welcomed: c.GetWelcomed()}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e := p.entry()

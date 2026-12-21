@@ -160,8 +160,8 @@ const privateTitles: Record<ShieldState, string> = {
 // one coloured thing of the bar; a click opens its compact view, where its
 // question waits.
 const solid = 'bg-primary/85 text-primary-foreground';
-function Label({label, target, icon, children, trailing}: {label: string; target: BarTarget; icon?: ReactNode; children: ReactNode; trailing?: ReactNode}) {
-  return <Indicator label={label} target={target} activeClassName={solid} className={cn(shapeHeight, 'gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/85 hover:text-primary-foreground has-[>svg]:px-2 dark:hover:bg-primary/85')}>
+function Label({label, target, source, icon, children, trailing}: {label: string; target: BarTarget; source?: string; icon?: ReactNode; children: ReactNode; trailing?: ReactNode}) {
+  return <Indicator label={label} target={target} source={source} activeClassName={solid} className={cn(shapeHeight, 'gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/85 hover:text-primary-foreground has-[>svg]:px-2 dark:hover:bg-primary/85')}>
     {icon}<span className="whitespace-nowrap">{children}</span>{trailing}
   </Indicator>;
 }
@@ -382,7 +382,10 @@ function statusItems(indicators: BarIndicators, state: BarState): ReactNode[] {
     // phase, and opens its own view; its label names the islet it leaves.
     ...(indicators.files ?? []).map(send => {
       const from = Object.values(state.shown ?? {}).find(e => e.id === send.source)?.name;
-      const label = send.state === 'pending' ? 'Fichiers à envoyer' : send.state === 'sending' ? 'Envoi de fichiers en cours' : 'Envoi de fichiers terminé';
+      if (send.state === 'pending') {
+        return <Label key={`files-${send.source}`} target="files" source={send.source} label={from ? `Fichiers à envoyer · depuis ${from}` : 'Fichiers à envoyer'} icon={<FileUp className="size-4"/>}>Fichiers à envoyer</Label>;
+      }
+      const label = send.state === 'sending' ? 'Envoi de fichiers en cours' : 'Envoi de fichiers terminé';
       return <Indicator key={`files-${send.source}`} label={from ? `${label} · depuis ${from}` : label} target="files" source={send.source} className="px-1 has-[>svg]:px-1">
         {send.state === 'sending' ? <Spinner className="size-4"/> : <FileUp className="size-4"/>}
       </Indicator>;

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,7 +15,6 @@ import (
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
-	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/portable"
 )
@@ -366,64 +364,3 @@ func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet,
 type restoreFailure string
 
 func (f restoreFailure) Error() string { return string(f) }
-
-// carry moves the directory of every managed islet of person between their
-// space in clear and their vault (vault.carryIslet); each must be off.
-func (m *managedIslets) carry(ctx context.Context, person, action string) error {
-	for id, d := range m.all() {
-		if d.owner != person {
-			continue
-		}
-		d.op.Lock()
-		err := m.carryOne(ctx, id, d, action)
-		d.op.Unlock()
-		if err != nil {
-			return fmt.Errorf("%s: %w", id, err)
-		}
-	}
-	return nil
-}
-
-func (m *managedIslets) carryOne(ctx context.Context, id string, d *managedIslet, action string) error {
-	check, cancel := context.WithTimeout(ctx, agentipc.RequestTime)
-	defer cancel()
-	if virsh, err := managedDomain(check, id, d.uuid); err == nil {
-		state, err := readPilotIsletState(check, virsh)
-		if err != nil {
-			return err
-		}
-		if state != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
-			return errors.New("the islet is not off")
-		}
-	}
-	if err := stopUnits(audioUnit(d.uuid), tpmUnit(d.uuid)); err != nil {
-		return err
-	}
-	m.mu.RLock()
-	owners := m.owners
-	m.mu.RUnlock()
-	uid := 0
-	if owners != nil {
-		for _, e := range owners.Entries() {
-			if e.ID == id && e.Person == d.owner {
-				uid = e.QEMUUser
-			}
-		}
-	}
-	gid, err := managedIsletGroup(uid)
-	if err != nil {
-		return err
-	}
-	response, err := callVault(ctx, &vaultv1.Request{
-		Operation: vaultv1.Operation_OPERATION_MANAGED_CARRY, Uid: m.sessionUIDValue(), Person: d.owner,
-		ManagedStorage: &vaultv1.ManagedStorage{Id: id, Uid: uint32(uid), Gid: uint32(gid)},
-		ManagedBackup:  &vaultv1.ManagedBackup{Action: action},
-	})
-	if err != nil {
-		return err
-	}
-	if response.GetOutcome() != vaultv1.Outcome_OUTCOME_DONE {
-		return errors.New("the islet's directory could not be carried")
-	}
-	return nil
-}

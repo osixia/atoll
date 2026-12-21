@@ -32,7 +32,7 @@ type sessionSeat interface {
 }
 
 // sessionHandover opens, on our ISO, the session of the person once her
-// space is open, her vault opened or she admitted without one, and her first
+// vault is open, and her first
 // start over (ARCHITECTURE.md 2.1, 6.0.1): her home emptied once per start, the service of
 // her session started under her account on another virtual terminal while
 // the window stays shown; the window stopped only once the session is on
@@ -45,9 +45,7 @@ type sessionHandover struct {
 	// ready tells the space of the person open, and she let in.
 	ready func() bool
 	// welcomed tells her first start over (StartChoice.welcomed): before,
-	// the window still has its welcome, her code or its refusal to ask; a
-	// space in clear is open from the start on a new computer. It only
-	// holds the session back, never opens it.
+	// this may hold the session back but cannot open it.
 	welcomed func() bool
 	// fresh empties the home of the account once per start (ensureFreshHome).
 	fresh       func(ctx context.Context, person string, uid int) error

@@ -158,17 +158,3 @@ func (c *Client) FinishVaultChange(ctx context.Context, ticket, secret string, u
 func (c *Client) CancelVaultChange(ctx context.Context, ticket string) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_CANCEL_VAULT_CHANGE, VaultChangeTicket: ticket})
 }
-
-func (c *Client) PrepareVaultRemoval(ctx context.Context, ticket string) (string, error) {
-	r, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_PREPARE_VAULT_REMOVAL, VaultChangeTicket: ticket})
-	if err != nil {
-		return "", err
-	}
-	if len(r.VaultChangeTicket) != 64 {
-		return "", errors.New("Le retrait du code de déverrouillage n’est pas disponible.")
-	}
-	return r.VaultChangeTicket, nil
-}
-func (c *Client) RemoveVault(ctx context.Context, ticket string) error {
-	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REMOVE_VAULT, VaultChangeTicket: ticket})
-}

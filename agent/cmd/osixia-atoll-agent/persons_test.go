@@ -61,7 +61,7 @@ func TestPersons(t *testing.T) {
 
 type owners map[string]string
 
-func (o owners) Index(id string) (int, bool) { _, ok := o[id]; return 0, ok }
+func (o owners) Index(id string) (int, bool)        { _, ok := o[id]; return 0, ok }
 func (o owners) Instances(string) map[string]string { return nil }
 func (o owners) Serves(id, person string) bool {
 	owner, ok := o[id]
@@ -259,7 +259,7 @@ func TestPersonsNew(t *testing.T) {
 	if !p.New() {
 		t.Fatal("a computer just installed is not new")
 	}
-	if err := p.SetStart(&agentv1.StartChoice{Declined: true}); err != nil {
+	if err := p.SetStart(&agentv1.StartChoice{}); err != nil {
 		t.Fatal(err)
 	}
 	if !p.New() {

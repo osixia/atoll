@@ -14,7 +14,6 @@ import (
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/secretcode"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
-	"github.com/osixia/atoll/contracts/policy"
 	"golang.org/x/sys/unix"
 )
 
@@ -234,7 +233,6 @@ func (t *policyTransfer) repairPendingImport(id, administratorCode, activation s
 			return nil, errors.New("Une image nécessaire manque. Reprenez depuis la clé d’origine.")
 		}
 	}
-	person.Policy.Vault = &policy.Setting[bool]{Value: true, Imposed: true}
 	if _, err := t.store.ImportPerson(id, person.Policy); err != nil {
 		return nil, err
 	}

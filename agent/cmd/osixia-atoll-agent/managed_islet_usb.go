@@ -60,7 +60,7 @@ const managedUSB2Ports = 6
 func (d *managedIslet) redirectUSB(ctx context.Context, bus string, camera bool) error {
 	address := ""
 	if camera {
-		out, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid)
+		out, err := isletVirsh(ctx, nil, "dumpxml", d.uuid)
 		if err != nil {
 			return err
 		}
@@ -71,7 +71,7 @@ func (d *managedIslet) redirectUSB(ctx context.Context, bus string, camera bool)
 		}
 	}
 	definition := fmt.Sprintf(`<redirdev bus="usb" type="unix"><source mode="connect" path="%s"><reconnect enabled="yes" timeout="1"/></source><alias name="%s"/>%s</redirdev>`, sysvm.Escape(agentipc.USBSocket(bus)), usbAlias(bus), address)
-	_, err := sysvm.Virsh(ctx, []byte(definition), "attach-device", d.uuid, "/dev/stdin", "--live")
+	_, err := isletVirsh(ctx, []byte(definition), "attach-device", d.uuid, "/dev/stdin", "--live")
 	return err
 }
 
@@ -124,7 +124,7 @@ func (d *managedIslet) detachUSB(ctx context.Context, vm *usbvm.Manager, id, bus
 	if err != nil || !present {
 		return err
 	}
-	_, err = sysvm.Virsh(ctx, nil, "detach-device-alias", d.uuid, usbAlias(bus), "--live")
+	_, err = isletVirsh(ctx, nil, "detach-device-alias", d.uuid, usbAlias(bus), "--live")
 	return err
 }
 
@@ -138,7 +138,7 @@ type managedUSBRedirection struct {
 }
 
 func (d *managedIslet) hasUSBRedirection(ctx context.Context, bus string) (bool, error) {
-	out, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid)
+	out, err := isletVirsh(ctx, nil, "dumpxml", d.uuid)
 	if err != nil {
 		return false, err
 	}

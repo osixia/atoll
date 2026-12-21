@@ -210,7 +210,8 @@ type State struct {
 	Visible bool   `json:"visible"`
 	Device  Device `json:"device"`
 	// FilesSource is the islet whose send the view of the files shows.
-	FilesSource string `json:"filesSource"`
+	FilesSource   string `json:"filesSource"`
+	FilesRevision uint64 `json:"filesRevision"`
 	// FilesBack lists the sources whose islet the destination of their send
 	// covers on the screen of the view, since its « Afficher »: the view of
 	// the send offers to go back to it.
@@ -435,8 +436,6 @@ type App struct {
 	Agent                 *agentclient.Client
 	// adminShown: the administrator mode without code is open (ShowAdmin).
 	adminShown atomic.Bool
-	// restarting: the interface quits to start again (ProtectSpace).
-	restarting atomic.Bool
 	// exit replaces the end of the application, in tests.
 	exit func()
 	// documents are the policy that applies and the configurations of the
@@ -586,7 +585,8 @@ type App struct {
 	clipboardFailed      bool
 	// filesSource is the islet whose send the view of the files shows: each
 	// send has its icon in the bar and its own view.
-	filesSource string
+	filesSource   string
+	filesRevision uint64
 	// Preserve the file progress window while its destination is mapped.
 	filesTransition int
 	// filesBack holds, by source, the screens its islet showed on before
@@ -1618,7 +1618,14 @@ func (a *App) openTarget(target, output, source string) {
 			return
 		}
 	}
-	same := d.device != DeviceFiles || a.filesSource == source
+	var revision uint64
+	for _, o := range offers {
+		if o.Source == source {
+			revision = o.Revision
+			break
+		}
+	}
+	same := d.device != DeviceFiles || a.filesSource == source && a.filesRevision == revision
 	if !a.visible && a.dismissed == d.device && (d.device != DeviceFiles || a.dismissedFiles == source) && time.Since(a.dismissedAt) < dismissDelay {
 		log.Printf("bar: click %s ignored after loss of focus (%v)", target, time.Since(a.dismissedAt).Round(time.Millisecond))
 		a.dismissed = ""
@@ -1637,7 +1644,7 @@ func (a *App) openTarget(target, output, source string) {
 	stays := view == ViewMini && a.staysFor(d.device, screen)
 	a.device, a.panel = d.device, d.panel
 	if d.device == DeviceFiles {
-		a.filesSource = source
+		a.filesSource, a.filesRevision = source, revision
 	}
 	if d.device == DeviceClipboard && a.clipboardTransfer == nil {
 		a.clipboardFailed = false
@@ -1849,7 +1856,7 @@ func (a *App) hide() {
 	// updates meanwhile. Once a destination is chosen, hiding changes
 	// nothing: the send keeps its icon in the bar, which shows it again,
 	// and only its buttons stop (CancelFiles) or forget it (DismissFiles).
-	unchosen := ""
+	unchosen, revision := "", a.filesRevision
 	if a.visible && a.view == ViewMini && a.device == DeviceFiles {
 		unchosen = a.filesSource
 	}
@@ -1865,7 +1872,7 @@ func (a *App) hide() {
 	a.blank(fade)
 	a.window().Hide()
 	if unchosen != "" && a.Files != nil {
-		a.Files.DeclineUnchosen(unchosen)
+		a.Files.DeclineUnchosen(unchosen, revision)
 	}
 	a.applyPending()
 	a.publishAll()
@@ -2497,7 +2504,7 @@ func (a *App) snapshot() State {
 		vpn, d.Tunnels = a.Agent.Snapshot()
 	}
 	a.mu.Lock()
-	view, panel, device, visible, filesSource := a.view, a.panel, a.device, a.visible, a.filesSource
+	view, panel, device, visible, filesSource, filesRevision := a.view, a.panel, a.device, a.visible, a.filesSource, a.filesRevision
 	voiceEnhancement := a.voiceEnhancement
 	output := a.viewOutput()
 	screens := marks(a.screens)
@@ -2571,7 +2578,7 @@ func (a *App) snapshot() State {
 	}
 	return State{GuestUpdates: a.guestUpdateSnapshot(), GuestServices: a.guestServices(), BatteryPercentage: a.batteryPercentage(), AskDevices: a.askDevices(), Airplane: a.Preferences.Airplane().On || a.policy().RadiosNow().AirplaneImposed(), Waves: a.Waves(), WavesSaving: a.powerSaving(), BackgroundPicture: a.refreshBackground(), HomeCards: a.homeCards(), AppearanceImposed: a.appearanceImposed(), PolicyImposed: a.policyImposed(), CertificateNotice: a.policy().CertificateNoticeNow(), OrgNetworks: a.orgNetworks(), VoiceEnhancement: voiceEnhancement, VoiceEnhancementAvailable: voiceAvailable, VoiceEnhancementError: voiceError,
 		VPN:  vpn,
-		View: view, Visible: visible, Device: device, FilesSource: filesSource, FilesBack: a.filesBackList(), Panel: panel, BarIndicators: attentionIndicators,
+		View: view, Visible: visible, Device: device, FilesSource: filesSource, FilesRevision: filesRevision, FilesBack: a.filesBackList(), Panel: panel, BarIndicators: attentionIndicators,
 		Audio: u.Audio, AudioError: u.Error, Microphone: u.Microphone, MicrophoneError: u.MicrophoneError,
 		Speakers: u.Speakers, Microphones: u.Microphones, AudioDevicesError: u.DevicesError, USBPriority: a.Audio.USBPriority.Current(), DeviceAccess: a.deviceAccess(), FileSending: a.fileSending(), FileOffers: a.fileOffers(), ClipboardSending: a.clipboardSending(), ClipboardProgress: a.clipboardProgress(),
 		Networks: d.Networks, SavedNetworks: d.SavedNetworks, NetworkError: d.NetworkError, WiFiRadio: d.WiFiRadio,

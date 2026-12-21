@@ -203,7 +203,7 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 	if memoryMiB == 0 && cpus == 0 {
 		return nil
 	}
-	raw, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
+	raw, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 		if err != nil {
 			return err
 		}
-		if _, err := sysvm.Virsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
+		if _, err := isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
 			return err
 		}
 	} else if cpus != def.cpus() {
@@ -243,7 +243,7 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 			{"setvcpus", d.uuid, n, "--config", "--maximum"},
 			{"setvcpus", d.uuid, n, "--config"},
 		} {
-			if _, err := sysvm.Virsh(ctx, nil, args...); err != nil {
+			if _, err := isletVirsh(ctx, nil, args...); err != nil {
 				return err
 			}
 		}
@@ -258,7 +258,7 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 				"--hard-limit", strconv.FormatUint(uint64(hard)*1024, 10),
 				"--soft-limit", strconv.FormatUint(uint64(soft)*1024, 10)},
 		} {
-			if _, err := sysvm.Virsh(ctx, nil, args...); err != nil {
+			if _, err := isletVirsh(ctx, nil, args...); err != nil {
 				return err
 			}
 		}
@@ -284,7 +284,7 @@ func (m *managedIslets) virtualization(id string, owners *envlist.List, p policy
 // applyVirtualization gives the stopped islet the virtualization of its
 // processor, on or cut, when it is not already so.
 func (d *managedIslet) applyVirtualization(ctx context.Context, on bool) error {
-	raw, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
+	raw, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
 	if err != nil {
 		return err
 	}
@@ -292,7 +292,7 @@ func (d *managedIslet) applyVirtualization(ctx context.Context, on bool) error {
 	if err != nil || !changed {
 		return err
 	}
-	if _, err := sysvm.Virsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
+	if _, err := isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
 		return err
 	}
 	log.Printf("managed islet %s: its own VMs %s", d.uuid, map[bool]string{true: "allowed", false: "cut"}[on])

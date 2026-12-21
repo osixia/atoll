@@ -132,13 +132,12 @@ func TestStationLockRecover(t *testing.T) {
 	}
 }
 
-// TestStationLockWithoutVault: a person without code unlocks without one.
 func TestStationLockWithoutVault(t *testing.T) {
 	l := newStationLock(nil, nil, nil)
 	l.after = (&fakeTimers{}).after
 	v, _, _ := testVaults(t)
 	l.Lock()
-	if err := l.Unlock(context.Background(), v, ""); err != nil || l.Locked() {
+	if err := l.Unlock(context.Background(), v, ""); err == nil || !l.Locked() {
 		t.Fatalf("without vault: %v", err)
 	}
 }
@@ -155,8 +154,7 @@ func TestStationLockIgnoresPreviousTimers(t *testing.T) {
 		t.Fatalf("the previous lid timer changed the new pause: %v", phase)
 	}
 	timers.waiting[1]()
-	v, _, _ := testVaults(t)
-	if err := l.Unlock(context.Background(), v, ""); err != nil {
+	if err := l.Unlock(context.Background(), changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	l.Lock()

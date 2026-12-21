@@ -103,6 +103,25 @@ imports de `cn` pointent vers `@/lib/utils`), et le thème shadcn par défaut.
 
 Le fichier [debian/control](debian/control) décrit les dépendances des paquets. La section 13.3 d’ARCHITECTURE.md précise les règles de compatibilité et de publication.
 
+Avec `RELEASE=1`, chaque paquet contient son inventaire CycloneDX 1.6 dans
+`/usr/share/doc/<paquet>/sbom.cdx.json`. [La construction](scripts/packages.sh)
+en extrait une copie à côté du `.deb` dans `bin/deb/`. Les paquets de
+développement restent sans inventaire.
+
+Le [générateur](system-builder/cmd/osixia-atoll-sbom) relève la version Debian,
+les empreintes des fichiers installés par `dh_install`, les modules des exécutables
+Go, les composants npm retenus par la construction de chaque fenêtre et les
+versions fournies avec les images des VM système. Une image sans fichier
+`VERSIONS` est identifiée par son empreinte seule. Les licences Go et npm sont
+jointes dans le même dossier de documentation. Conserver le cache des modules
+et la chaîne Go de la compilation jusqu’à la fin de la construction.
+
+L’archive npm de `react-remove-scroll-bar` 2.3.8 déclare MIT sans inclure le
+texte. Pour préparer les paquets de publication, après `make frontend`, placer
+le fichier `LICENSE` du dépôt indiqué par son `package.json` dans
+`bin/react-remove-scroll-bar-2.3.8.txt`. [La construction](ui/frontend/build.mjs)
+contrôle son empreinte avant de l’inclure. Elle ne télécharge aucune licence.
+
 | Paquet | Contenu | Construit |
 | --- | --- | --- |
 | `osixia-atoll-agent` | `osixia-atoll-agent`, `osixia-atoll-file-relay`, la commande commune `osixia-atoll`, unité systemd, comptes, règles | une fois (statique) |

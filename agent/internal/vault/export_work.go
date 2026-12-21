@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
-	"github.com/osixia/atoll/agent/internal/transferfiles"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"golang.org/x/sys/unix"
 )
@@ -34,21 +32,7 @@ func (v *Vaults) openExportWork(ctx context.Context, w who, requested uint64) (v
 		return failed, err
 	}
 	if !open || !v.Opened(exportMapper(w.person)) {
-		exists, _, err := v.state(w)
-		if err != nil {
-			return failed, err
-		}
-		if exists || v.ExportClear == "" {
-			return vaultv1.Outcome_OUTCOME_MISSING, nil
-		}
-		// A person who never created a vault can also have exported
-		// islets. The configured account and opaque identity name the
-		// only source directory eligible for this fallback.
-		clearSpace, err := transferfiles.Open(filepath.Join(v.ExportClear, strconv.FormatUint(uint64(w.uid), 10), w.person), int(w.uid))
-		if err != nil {
-			return vaultv1.Outcome_OUTCOME_MISSING, err
-		}
-		clearSpace.Close()
+		return vaultv1.Outcome_OUTCOME_MISSING, nil
 	}
 	if err := v.rootDir(v.Images, 0700); err != nil {
 		return failed, err

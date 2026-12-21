@@ -16,6 +16,9 @@ override_dh_auto_configure override_dh_auto_build override_dh_auto_test override
 override_dh_install:
 	dh_install
 	dh_apparmor --profile-name=osixia-atoll-swtpm -posixia-atoll-agent
+ifeq ($(RELEASE),1)
+	go run ./system-builder/cmd/osixia-atoll-sbom "$$(dpkg-parsechangelog -SVersion)" $$(dh_listpackages)
+endif
 
 # Installed, enabled, never started nor restarted by the package: the new
 # version takes effect at the next start (ARCHITECTURE.md 13.3).
@@ -28,6 +31,10 @@ override_dh_installsystemd:
 # rewrites the dates of a cpio, and the image no longer matches the
 # SHA256SUMS beside it: osixia-atoll-agent refuses to start it).
 override_dh_dwz override_dh_strip override_dh_strip_nondeterminism:
+
+# Keep the machine-readable inventory directly usable by release tooling.
+override_dh_compress:
+	dh_compress -Xsbom.cdx.json
 
 # Each package needs the others at least at its own version, given by
 # scripts/packages.sh (OSIXIA_MINIMUM): a new interface never runs with an

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
-	"github.com/osixia/atoll/agent/internal/sysvm"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -85,7 +84,7 @@ func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, use man
 		}
 		// Libvirt lists the domains it keeps a saved state of: this one
 		// must not be among them.
-		saved, err := sysvm.Virsh(ctx, nil, "list", "--all", "--with-managed-save", "--uuid")
+		saved, err := isletVirsh(ctx, nil, "list", "--all", "--with-managed-save", "--uuid")
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +97,7 @@ func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, use man
 			return nil, err
 		}
 	}
-	out, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
+	out, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
 	if err != nil {
 		return nil, err
 	}

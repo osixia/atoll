@@ -5,8 +5,136 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
+
+type policyDriver struct {
+	fakeDriver
+	local, only, cut, wired, wifi []string
+}
+
+func (d *policyDriver) SetLocal(ids []string)         { d.local = ids }
+func (d *policyDriver) SetTunnelsOnly(ids []string)   { d.only = ids }
+func (d *policyDriver) SetCut(ids []string)           { d.cut = ids }
+func (d *policyDriver) SetMedia(wired, wifi []string) { d.wired, d.wifi = wired, wifi }
+
+func TestIsletProposalsAndPersonalChoices(t *testing.T) {
+	s := testService(t, AllRights)
+	d := &policyDriver{}
+	s.driver = d
+	var proposal Bound
+	p := &proposal.Proposed
+	p.Capture, p.Local, p.TunnelsOnly, p.NoNetwork, p.NoWired, p.NoWiFi = true, true, true, true, true, true
+	apply := func(b Bound) {
+		t.Helper()
+		s.Bounds = func(id string) Bound {
+			if id == "debian" {
+				return b
+			}
+			return Bound{}
+		}
+		if err := s.PolicyChanged(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(capture, local, only, cut, wired, wifi bool) {
+		t.Helper()
+		r := s.Snapshot()
+		assert := func(name string, want bool, lists ...[]string) {
+			t.Helper()
+			for _, list := range lists {
+				if (want && !slices.Equal(list, []string{"debian"})) || (!want && len(list) != 0) {
+					t.Fatalf("%s: %v, want debian=%t", name, list, want)
+				}
+			}
+		}
+		assert("capture", capture, r.CaptureAllowed)
+		assert("local", local, r.LocalNetwork, d.local)
+		assert("tunnels only", only, r.TunnelsOnly, d.only)
+		assert("cut", cut, r.NoNetwork, d.cut)
+		assert("no wired", wired, r.NoWired, d.wired)
+		assert("no Wi-Fi", wifi, r.NoWifi, d.wifi)
+	}
+	apply(proposal)
+	check(true, true, true, true, true, true)
+	apply(Bound{})
+	check(false, false, false, false, false, false)
+	apply(proposal)
+	s.CaptureChoice, s.MediaChoice = true, true
+	choose := func(a agentv1.Action, on bool) {
+		t.Helper()
+		r := s.Call(t.Context(), &agentv1.Request{Action: a, Environment: "debian", Enabled: on})
+		if r.Error != "" {
+			t.Fatal(a, r.Error)
+		}
+	}
+	choose(agentv1.Action_ACTION_SET_CAPTURE, false)
+	choose(agentv1.Action_ACTION_SET_WIFI, true)
+	check(false, true, true, true, true, false)
+	choose(agentv1.Action_ACTION_SET_LOCAL_NETWORK, false)
+	choose(agentv1.Action_ACTION_SET_TUNNELS_ONLY, false)
+	choose(agentv1.Action_ACTION_SET_ISLET_NETWORK, true)
+	choose(agentv1.Action_ACTION_SET_WIRED, true)
+	check(false, false, false, false, false, false)
+	reopened, err := Open(s.path, s.environments, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = reopened
+	apply(Bound{NoNetwork: true, NoWired: true, NoWiFi: true, TunnelsOnly: true})
+	check(false, false, true, true, true, true)
+	apply(proposal)
+	check(false, false, false, false, false, false)
+	if err := s.RemoveEnvironment(t.Context(), "debian"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddEnvironment(t.Context(), "debian", 0); err != nil {
+		t.Fatal(err)
+	}
+	check(true, true, true, true, true, true)
+}
+
+func TestStoredPersonalChoicesAndConflictingRefusals(t *testing.T) {
+	s := testService(t, AllRights)
+	all := []string{"debian", "ubuntu"}
+	state := &agentv1.StoredState{
+		Version: stateVersion, CaptureAllowed: slices.Clone(all), LocalNetwork: slices.Clone(all), NoNetwork: slices.Clone(all),
+		ChosenDefaults: map[string]*agentv1.IsletNetworkDefaults{
+			"ubuntu": {CaptureDenied: true, LocalDenied: true, NetworkAllowed: true},
+			"gone":   {CaptureDenied: true},
+		},
+	}
+	if err := s.take(state); err != nil {
+		t.Fatal(err)
+	}
+	r := s.Snapshot()
+	if !slices.Equal(r.CaptureAllowed, []string{"debian"}) || !slices.Equal(r.LocalNetwork, []string{"debian"}) ||
+		!slices.Equal(r.NoNetwork, all) || len(s.state.ChosenDefaults) != 1 {
+		t.Fatal("lost an existing choice or ignored a conflicting refusal")
+	}
+}
+
+func TestProposedAccessNeedsReadableChoices(t *testing.T) {
+	s := testService(t, AllRights)
+	s.Bounds = func(id string) (b Bound) {
+		b.Proposed.Capture, b.Proposed.Local, b.Proposed.NoNetwork = true, true, true
+		return b
+	}
+	files := dirFiles{t.TempDir()}
+	if err := files.Write(personalFile, []byte{0xff}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []personaldir.Files{personaldir.Closed{}, files} {
+		if err := s.Reload(t.Context(), f); err != nil {
+			t.Fatal(err)
+		}
+		r := s.Snapshot()
+		if len(r.CaptureAllowed) != 0 || len(r.LocalNetwork) != 0 || len(r.NoNetwork) != 2 {
+			t.Fatal("unreadable preferences granted access or removed the proposed cut")
+		}
+	}
+}
 
 // What the policy imposes bounds the choices of the person, from the first
 // response, without erasing them: they come back when it no longer

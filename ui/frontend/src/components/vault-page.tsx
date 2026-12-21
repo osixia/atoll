@@ -26,7 +26,6 @@ import { Spinner } from '@/components/ui/spinner';
 import { type BatteryGuard, type ScreenPlace, type State, type USBFile } from '@/bridge';
 import { SettingsChoice, SettingsChoices } from '@/components/settings-group';
 import { isReaderKeys, startScreenReader } from '@/lib/screen-reader';
-import { listWords } from '@/lib/environments';
 import { cn } from '@/lib/utils';
 import { playPageMotion } from '@/lib/page-motion';
 import { personColors, personGradient, personPair } from '@/lib/colors';
@@ -53,7 +52,7 @@ export interface VaultView {
   places?: Record<string, ScreenPlace> | null;
   // locked: the computer locked, the code of unlocking to type again
   // (ARCHITECTURE.md 11.1.3).
-  mode: 'welcome' | 'open' | 'create' | 'move' | 'recovered' | 'importNotice' | 'missing' | 'unavailable' | 'who' | 'locked' | 'opening';
+  mode: 'welcome' | 'open' | 'create' | 'restore' | 'recovered' | 'importNotice' | 'missing' | 'unavailable' | 'who' | 'locked' | 'opening';
   first: boolean; welcome: boolean; admission: boolean; admitted: boolean; secret: boolean;
   // The policy makes or gives the person islets: the welcome says they are
   // on the home.
@@ -61,14 +60,12 @@ export interface VaultView {
   organization: Organization | null;
   // A new computer on our ISO: the welcome offers « Utiliser un fichier d’organisation ».
   organizationFile?: boolean;
-  required: boolean; wanted: boolean; retryAfter: number; error: string;
+  retryAfter: number; error: string;
   keyboard: string; layouts: {id: string; name: string}[] | null;
   // The accessibility of the window, the computer's (ARCHITECTURE.md 10.8).
   accessibility: StartAccessibility;
   existing?: boolean; importPending?: boolean; canCancelImport?: boolean; moving: boolean;
-  // The names of the islets the move found open, to say them; none when one
-  // could not be named.
-  openNames?: string[]; done: number; total: number; openIslets: boolean;
+  done: number; total: number;
   // The keyboards that wait for an answer, their question shown over the
   // screen (KeyboardWaitingCorner, ARCHITECTURE.md 11.6.1).
   keyboards?: WaitingKeyboard[] | null;
@@ -158,7 +155,7 @@ const waves = {color: 'var(--primary)', seed: 'Osixia Atoll'};
 // menu shows the steps: the welcome, their code to be let in, their secret
 // (offered, or imposed by the policy); their islets, they add them in the
 // interface afterwards (ARCHITECTURE.md 2.1). At the next ones, their
-// secret alone when they have a vault, without menu: nothing is open yet
+// secret alone, without menu: nothing is open yet
 // to go to (ARCHITECTURE.md 6.0.1). osixia-atoll-agent checks the secret and counts
 // the wrong ones; this page only passes it on, and keeps it no longer than
 // the field.
@@ -240,9 +237,9 @@ function StartScreen({view, setView}: {view: VaultView | null; setView: SetView}
           : emergency ? <PersonHeading view={view} title="Batterie trop faible" icon={BatteryWarning} line="Branchez l’ordinateur pour continuer."/>
           : view.mode === 'missing' ? <Missing organization={view.organization}/>
           : view.mode === 'unavailable' ? <Unavailable setView={setView}/>
-          : view.mode === 'move' ? <Move view={view} setView={setView}/>
+          : view.mode === 'restore' ? <Restore view={view} setView={setView}/>
           : view.mode === 'importNotice' ? <div className="flex flex-col">
-            <MoveHeading view={view} title="Vos données ont été reprises">Les réglages de certains îlots n’ont pas pu être repris.</MoveHeading>
+            <RestoreHeading view={view} title="Vos données ont été reprises">Les réglages de certains îlots n’ont pas pu être repris.</RestoreHeading>
             <Actions><Button size="lg" className="px-8" onClick={() => void call<VaultView>('Continue').then(setView)}>Continuer</Button></Actions>
           </div>
           : view.mode === 'recovered' ? <Recovered view={view} setView={setView}/>
@@ -260,14 +257,14 @@ function StartScreen({view, setView}: {view: VaultView | null; setView: SetView}
 // framed: its veil, the whole screen, as in the preview; in the interface,
 // inside its window, with its lights and waves.
 export function LockedStart({view, setView, calls, framed = false, children}: {view: VaultView; setView: SetView; calls: StartCall; framed?: boolean; children?: ReactNode}) {
-  const screen = useScreenMotion(children ? 'aside' : view.mode === 'recovered' ? 'recovered' : view.secret ? 'secret' : 'without', [], true);
+  const screen = useScreenMotion(children ? 'aside' : view.mode === 'recovered' ? 'recovered' : 'secret', [], true);
   return <Calls.Provider value={calls}>
     <Bare view={view} organization={view.organization} shutdown={!children} setView={setView} framed={framed}>
       <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-auto px-10 pb-16">
         <div className="my-auto flex w-full flex-col items-center">
           <StartPanel ref={screen} className="max-w-4xl">
             {children ?? (view.mode === 'recovered' ? <Recovered view={view} setView={setView}/>
-              : view.secret ? <Secret view={view} setView={setView}/> : <UnlockWithoutCode view={view} setView={setView}/>)}
+              : <Secret view={view} setView={setView}/>)}
           </StartPanel>
           {!children && <LockDeadlineBelow view={view}/>}
         </div>
@@ -467,23 +464,23 @@ const stepNames: Record<Step, string> = {welcome: 'Bienvenue', admission: 'Code 
 
 // What the person chose so far at the first start, applied at its end only.
 // useKey: the code chosen is that of the security key of the person.
-interface Choices { secret: string; again: string; declined: boolean; useKey: boolean }
+interface Choices { secret: string; again: string; useKey: boolean }
 
 // The first start, its steps led here: each reached may be seen again, by
 // its name in the menu or « Retour », and nothing is done before
-// « Terminer », which creates the vault with the secret chosen, or not.
+// « Terminer », which creates the vault with the secret chosen.
 function FirstStart({view, setView}: {view: VaultView; setView: SetView}) {
   const steps: Step[] = [...(view.welcome ? ['welcome' as const] : []), ...(view.admission ? ['admission' as const] : []), ...(view.secret && view.keyOffered && !view.keyRequired ? ['protect' as const] : []), ...(view.secret ? ['secret' as const] : [])];
   const [at, setAt] = useState(0);
   const [reached, setReached] = useState(0);
-  const [choices, setChoices] = useState<Choices>({secret: '', again: '', declined: false, useKey: false});
+  const [choices, setChoices] = useState<Choices>({secret: '', again: '', useKey: false});
   const [finishing, setFinishing] = useState(false);
   const step = steps[at];
   const go = (to: number) => { setAt(to); setReached(r => Math.max(r, to)); };
   const last = at === steps.length - 1;
   const finish = (c: Choices) => {
     setFinishing(true);
-    void call<VaultView>('Finish', c.secret, c.declined, (c.useKey || !!view.keyRequired) && !!view.keyOffered).then(next => {
+    void call<VaultView>('Finish', c.secret, (c.useKey || !!view.keyRequired) && !!view.keyOffered).then(next => {
       setView(next);
       // The vault did not form: back to its step, the error said there.
       if (next.error && next.mode === 'welcome') { setFinishing(false); setChoices(c => ({...c, secret: '', again: ''})); setAt(steps.indexOf('secret')); }
@@ -654,8 +651,7 @@ function Who({view, setView}: {view: VaultView; setView: SetView}) {
   </div>;
 }
 
-// The vault imposed on a computer without what makes it: nothing of the
-// person opens, the help to call and « Éteindre » alone.
+// No space is opened while the computer cannot provide its vault.
 function Missing({organization}: {organization: Organization | null}) {
   return <div className="flex flex-col">
     <Heading icon={LifeBuoy} title="Votre espace ne peut pas s’ouvrir">Cet ordinateur doit protéger vos données, mais il ne peut pas le faire. {helpDesk(organization) ? 'Votre assistance' : 'L’administrateur'} saura régler cela.</Heading>
@@ -689,8 +685,6 @@ export function Actions({aside, children}: {aside?: ReactNode; children: ReactNo
   </div>;
 }
 
-// A step that may be left for later puts « Pas maintenant » on the left
-// (Actions aside), not between « Retour » and « Continuer ».
 function StepButtons({back, next, ready, last, busy}: {back?: () => void; next: () => void; ready: boolean; last: boolean; busy: boolean}) {
   return <>
     {back && <Button type="button" variant="ghost" size="lg" disabled={busy} onClick={back}>Retour</Button>}
@@ -861,7 +855,6 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
   const call = useCall();
   const [own, setOwn] = useState({secret: '', again: '', useKey: false});
   const [busy, setBusy] = useState(false);
-  const [confirmLater, setConfirmLater] = useState(false);
   const [now, setNow] = useState(Date.now());
   // The recovery code of the new vault, shown once the secret is chosen.
   const [noting, setNoting] = useState(false);
@@ -920,8 +913,7 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
   const twice = creating && (!useKey || chooseKeyCode);
   const different = twice && again !== '' && again !== secret;
   const ready = !working && !waiting && !keyMissing && plugged && !!secret && (!creating || (!short && (!twice || secret === again)));
-  // Opens, creates, or recovers: osixia-atoll-ui then moves the space in or starts
-  // the interface in place of this page, or shows the new recovery code.
+  // A pending import is restored before starting the desktop.
   const send = (method: string, ...args: unknown[]) => {
     setBusy(true);
     void call<VaultView>(method, ...args).then(next => {
@@ -942,21 +934,14 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
     // A new vault: its recovery code first, to note; none where the
     // administrator recovers the vaults.
     if (creating && !noting && !view.administratorRecovers) { setNoting(true); return; }
-    if (first) { first.next({...first.choices, declined: false}); return; }
+    if (first) { first.next(first.choices); return; }
     if (creating) send('Create', secret, useKey);
     else send('Open', secret);
-  };
-  const later = () => {
-    setConfirmLater(false);
-    if (first) first.next({...first.choices, secret: '', again: '', declined: true});
-    else void call<VaultView>('Later').then(setView);
   };
   const seconds = Math.ceil((waitUntil - now) / 1000);
   const hint = waiting ? `Trop d’essais : réessayez dans ${seconds > 60 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`}.`
     : different ? 'Les deux codes ne sont pas les mêmes.' : view.error || (twice && minSecret > 0 ? `${minSecret} caractères au moins.` : '');
   const alert = waiting || different || !!view.error;
-  const optional = creating && !view.required;
-  const declined = !!first?.choices.declined && !secret;
   // Opening, by a code or a key, what goes on is said under the heading
   // (PersonHeading), the spinner in its disc, not beside the words.
   const opening = !creating && busy;
@@ -965,7 +950,6 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
         : forgot ? locked ? 'Enregistrement de votre nouveau code… cela peut prendre quelques secondes.' : 'Ouverture de votre espace avec votre nouveau code… cela peut prendre quelques secondes.'
         : creating ? 'Préparation de votre espace… cela peut prendre quelques secondes.' : locked ? 'Vérification de votre code…' : 'Ouverture de votre espace…'}
     </p>
-    : declined ? <p className="text-base text-muted-foreground">Vous continuez sans code de déverrouillage. Vous pourrez en choisir un plus tard dans Paramètres avancés, Protection.</p>
     : hint && <p className={cn('text-sm', alert ? 'text-destructive' : 'text-muted-foreground')} role={alert ? 'alert' : undefined}>{hint}</p>;
   // Opening, the line under the heading says what to type: the label
   // stays for the screen reader only.
@@ -978,23 +962,6 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
     <PasswordInput id={field} autoFocus autoComplete={creating ? 'new-password' : 'current-password'} value={secret} disabled={working}
       onChange={event => set({secret: event.target.value})}/>
   </div>;
-  const laterDialog = <Dialog open={confirmLater} onOpenChange={setConfirmLater}>
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>Continuer sans code de déverrouillage ?</DialogTitle>
-        <DialogDescription>
-          Vos îlots et vos réglages resteront lisibles par qui a cet ordinateur en main, sauf si cet ordinateur protège déjà tout son disque.
-          Vous pourrez les protéger plus tard dans Paramètres avancés, Protection.
-        </DialogDescription>
-      </DialogHeader>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={later}>Continuer sans code</Button>
-        {/* Back to the step, a code or a key: a key may have its code already. */}
-        <Button type="button" onClick={() => setConfirmLater(false)}>Revenir</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>;
-
   // Its screens in the order they follow, each from the one before.
   const screen = useScreenMotion(noting && secret ? 'noting' : forgot === 'tpm' ? 'tpm' : forgot === 'code' ? 'code' : creating ? 'create' : 'open', secretScreens);
   // The recovery code of the new vault, before going on.
@@ -1003,7 +970,7 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
       ? 'Si le code de déverrouillage est oublié, ce code de secours le remplace. Il ne s’affichera qu’une fois : l’administrateur le note maintenant et le garde.'
       : 'Si vous oubliez votre code de déverrouillage, ce code de secours le remplace. Il ne s’affichera qu’une fois : notez-le maintenant.'}
     back={() => setNoting(false)} busy={working} last={first ? first.last : true} disc={!first}
-    next={() => first ? first.next({...first.choices, declined: false}) : send('Create', secret, useKey)}/>;
+    next={() => first ? first.next(first.choices) : send('Create', secret, useKey)}/>;
 
   // Too many wrong codes on this computer: the administrator types theirs
   // here, then the person tries hers again.
@@ -1108,16 +1075,14 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
     </div>
   </form>;
 
-  const createTitle = forgot ? 'Choisissez un nouveau code de déverrouillage' : view.required || view.wanted ? 'Choisissez votre code de déverrouillage' : 'Protégez vos données par un code de déverrouillage';
+  const createTitle = forgot ? 'Choisissez un nouveau code de déverrouillage' : 'Choisissez votre code de déverrouillage';
   const createText = forgot ? 'Il remplacera le code de déverrouillage que vous avez oublié.'
-    : view.required ? 'Cet ordinateur protège vos données par un code de déverrouillage. Elles ne s’ouvriront qu’avec lui, même si quelqu’un emporte cet ordinateur.'
-    : 'Vos données ne s’ouvriront qu’avec lui, même si quelqu’un emporte cet ordinateur.';
-  const createRequired = !forgot && view.required && <span className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground"><LockKeyhole className="size-3.5"/>Demandé par l’administrateur</span>;
+    : 'Ce code ouvre votre espace au démarrage et quand cet ordinateur est verrouillé.';
   return <form ref={screen} onSubmit={submit} className="flex min-h-full flex-1 flex-col">
     {/* In the steps of the first start, their heading; elsewhere, the
         disc of the person, as « Bonjour ». */}
-    {first ? <Heading title={createTitle}>{createText}{createRequired}</Heading>
-      : <PersonHeading view={view} title={createTitle} icon={RectangleEllipsis} line={createText}>{createRequired}</PersonHeading>}
+    {first ? <Heading title={createTitle}>{createText}</Heading>
+      : <PersonHeading view={view} title={createTitle} icon={RectangleEllipsis} line={createText}></PersonHeading>}
     <div className="mt-9 grid items-start gap-8 lg:grid-cols-3">
       <div className="grid gap-5 lg:col-span-2">
         {provisional}
@@ -1139,16 +1104,12 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
         <Button type="submit" size="lg" className="px-8" disabled={!ready}>{busy && <Spinner/>}Continuer</Button>
       </Actions>
       : first
-      ? <Actions aside={optional && !first.choices.declined && <Button type="button" variant="ghost" size="lg" className="-ml-3" disabled={working} onClick={() => setConfirmLater(true)}>Pas maintenant</Button>}>
-        <StepButtons back={first.back} next={() => declined ? first.next(first.choices) : submit()} ready={declined ? !working : ready} last={first.last} busy={first.busy}/>
+      ? <Actions>
+        <StepButtons back={first.back} next={() => submit()} ready={ready} last={first.last} busy={first.busy}/>
       </Actions>
       : <Actions>
-        {optional && <Button type="button" variant="ghost" size="lg" disabled={working} onClick={() => view.wanted ? later() : setConfirmLater(true)}>
-          {view.wanted ? 'Annuler' : 'Pas maintenant'}
-        </Button>}
         <Button type="submit" size="lg" className="px-8" disabled={!ready}>Continuer</Button>
       </Actions>}
-    {laterDialog}
   </form>;
 }
 
@@ -1174,26 +1135,6 @@ function PersonHeading({view, line, waiting, awaitsKey, live, title, icon: Icon,
     {text && <p role={live ? 'status' : undefined}><span key={text} className={fade}>{text}</span></p>}
     {children}
   </StartTitle>;
-}
-
-// Locked without code of unlocking: the same heading, and the button alone.
-function UnlockWithoutCode({view, setView}: {view: VaultView; setView: SetView}) {
-  const call = useCall();
-  const [busy, setBusy] = useState(false);
-  return <form className="grid gap-6" onSubmit={event => {
-    event.preventDefault();
-    setBusy(true);
-    void call<VaultView>('Open', '').then(next => { setView(next); if (next.error) setBusy(false); });
-  }}>
-    {/* Unlocking, the spinner in the disc, as with a code; no line under
-        the name, which would move it: said to the screen reader alone. */}
-    <PersonHeading view={view} waiting={busy}/>
-    <div className="mt-3 grid gap-4">
-      {busy && <p role="status" className="sr-only">Déverrouillage…</p>}
-      {view.error && <p className="text-sm text-destructive" role="alert">{view.error}</p>}
-      <div className="flex justify-end"><Button type="submit" size="lg" className="px-8" autoFocus disabled={busy}>Déverrouiller</Button></div>
-    </div>
-  </form>;
 }
 
 // A recovery code, in groups of four characters to copy without mistake.
@@ -1261,41 +1202,23 @@ function RecoveryCode({ref, view, setView, title, text, back, next, busy = false
   </div>;
 }
 
-// The space in clear moves into the vault: how far, or why it waits.
-function Move({view, setView}: {view: VaultView; setView: SetView}) {
+function Restore({view, setView}: {view: VaultView; setView: SetView}) {
   const percent = view.total > 0 ? Math.min(100, Math.round(view.done / view.total * 100)) : 0;
-  const move = (closeIslets: boolean) => void call<VaultView>('Move', closeIslets).then(setView);
   // As the other screens of the start: the blocks apart, the buttons at the
   // distance of Actions alone.
   if (view.moving) return <div className="flex flex-col">
-    <MoveHeading view={view} title={view.importPending ? 'Reprise de vos données' : 'Protection de vos données'}>Gardez l’ordinateur allumé jusqu’à la fin.</MoveHeading>
+    <RestoreHeading view={view} title="Reprise de vos données">Gardez l’ordinateur allumé jusqu’à la fin.</RestoreHeading>
     {/* The percent close under its bar, as on the screen of the shutdown. */}
     <div className="mt-9 grid gap-2.5">
-      <Progress value={view.total > 0 ? percent : null} aria-label={view.importPending ? 'Reprise de vos données' : 'Protection de vos données'}/>
+      <Progress value={view.total > 0 ? percent : null} aria-label="Reprise de vos données"/>
       <p className="text-sm text-muted-foreground tabular-nums" role="status">{view.total > 0 ? `${percent} %` : 'Préparation…'}</p>
     </div>
     {view.canCancelImport && <Actions><Button variant="outline" size="lg" onClick={() => void call<void>('CancelRestore')}>Interrompre la reprise</Button></Actions>}
   </div>;
-  // The islets open by their names, as on the screen of the shutdown, up to
-  // three; else « Des îlots ».
-  const names = view.openNames ?? [];
-  const named = names.length > 0 && names.length <= 3;
-  const one = named && names.length === 1;
   return <div className="flex flex-col">
-    {/* Interrupted, what it changes for the person and what they may do,
-        in place of the words of osixia-atoll-ui. */}
-    <MoveHeading view={view} alert={!view.openIslets} title={view.importPending ? 'Reprise interrompue'
-      : view.openIslets ? (named ? `${listWords(names)} ${one ? 'est encore ouvert' : 'sont encore ouverts'}` : 'Des îlots sont encore ouverts')
-      : 'Vos données ne sont pas encore protégées'}>
-      {view.openIslets ? `Pour protéger vos données, ${one ? 'il doit être fermé' : 'ils doivent être fermés'}. Enregistrez d’abord votre travail.`
-        : view.importPending ? view.error
-        : 'Rien n’est perdu : elles sont toujours là. Réessayez maintenant, ou plus tard : elles resteront sans protection jusqu’au prochain démarrage.'}
-    </MoveHeading>
+    <RestoreHeading view={view} alert title="Reprise interrompue">{view.error}</RestoreHeading>
     <Actions>
-      {/* Islets open: closed now, nothing put off to the next start, which
-          the person would not expect. */}
-      {!view.importPending && !view.openIslets && <Button variant="ghost" size="lg" onClick={() => void call<VaultView>('Later').then(setView)}>Plus tard</Button>}
-      <Button size="lg" className="px-8" onClick={() => move(view.openIslets)}>{view.openIslets ? 'Fermer et protéger' : 'Réessayer'}</Button>
+      <Button size="lg" className="px-8" onClick={() => void call<VaultView>('RetryRestore').then(setView)}>Réessayer</Button>
     </Actions>
   </div>;
 }
@@ -1303,7 +1226,7 @@ function Move({view, setView}: {view: VaultView; setView: SetView}) {
 // As the heading of the start (PersonHeading): the disc in the colour of the
 // person when the computer has several, else in the gradient of Osixia
 // Atoll; alert: its line said at once by the screen reader.
-function MoveHeading({view, title, alert, children}: {view: VaultView; title: string; alert?: boolean; children?: ReactNode}) {
+function RestoreHeading({view, title, alert, children}: {view: VaultView; title: string; alert?: boolean; children?: ReactNode}) {
   return <StartTitle disc={<StartDisc person={view.person}><FolderLock className="size-10"/></StartDisc>} title={title} alert={alert}>{children}</StartTitle>;
 }
 

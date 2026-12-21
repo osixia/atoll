@@ -8,6 +8,28 @@ import (
 	"testing"
 )
 
+func TestPortalNetwork(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	m := &Manager{port: a, config: &netvmv1.Config{Generation: 2, Connections: []*netvmv1.Connection{
+		{Id: "other", Ssid: []byte("Autre")}, {Id: "current", Ssid: []byte("Exemple"), Password: "unused"},
+	}}, status: &netvmv1.Status{Generation: 2, Active: &netvmv1.Active{Connection: "current"},
+		Uplink: &netvmv1.Uplink{Wifi: true, Gateway: "192.0.2.1"}, Connectivity: netvmv1.Connectivity_CONNECTIVITY_PORTAL}}
+	if n := m.PortalNetwork(); n != (PortalNetwork{Medium: WiFi, SSID: "Exemple"}) {
+		t.Fatal(n)
+	}
+	m.status.Connectivity = netvmv1.Connectivity_CONNECTIVITY_FULL
+	m.status.Uplink.Wifi = false
+	if n := m.PortalNetwork(); n != (PortalNetwork{Medium: Wired, Online: true}) {
+		t.Fatal(n)
+	}
+	m.config.Generation++
+	if n := m.PortalNetwork(); n != (PortalNetwork{}) {
+		t.Fatal(n)
+	}
+}
+
 func TestOldNetworkGenerationCannotSelectMedium(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()

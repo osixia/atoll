@@ -148,11 +148,6 @@ func (v *Vaults) Do(ctx context.Context, r *vaultv1.Request) (response *vaultv1.
 			return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_FAILED}, err
 		}
 		return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_DONE}, nil
-	case vaultv1.Operation_OPERATION_MANAGED_CARRY:
-		if err := v.carryIslet(ctx, r, *w); err != nil {
-			return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_FAILED}, err
-		}
-		return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_DONE}, nil
 	case vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES:
 		if err := v.publishReferences(ctx, *w); err != nil {
 			return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_FAILED}, err
@@ -182,8 +177,6 @@ func (v *Vaults) Do(ctx context.Context, r *vaultv1.Request) (response *vaultv1.
 		outcome, err = v.removeHome(ctx, *w)
 	case vaultv1.Operation_OPERATION_REMOVE_ACCOUNT_DIRECTORY:
 		outcome, err = v.removeAccountDirectory(ctx, *w)
-	case vaultv1.Operation_OPERATION_REMOVE:
-		outcome, err = v.remove(ctx, *w)
 	case vaultv1.Operation_OPERATION_VERIFY:
 		outcome, err = v.verify(ctx, *w, r.Secret)
 	case vaultv1.Operation_OPERATION_CHANGE:
@@ -211,7 +204,9 @@ func (v *Vaults) Do(ctx context.Context, r *vaultv1.Request) (response *vaultv1.
 	response.Exists, response.Open = exists, open
 	suspended, suspendedErr := v.suspendedOf(w.person)
 	response.Suspended = suspended
-	err = errors.Join(err, stateErr, suspendedErr)
+	if stateErr != nil || suspendedErr != nil || open && !exists {
+		return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_FAILED}, errors.Join(err, stateErr, suspendedErr, errors.New("inconsistent vault state"))
+	}
 	return response, err
 }
 
@@ -954,24 +949,4 @@ func (v *Vaults) verify(ctx context.Context, w who, secret []byte) (vaultv1.Outc
 		}
 	}
 	return vaultv1.Outcome_OUTCOME_WRONG_SECRET, nil
-}
-
-// remove never follows a path supplied by the session. The copy must have
-// been published first; a busy mount leaves the complete encrypted source.
-func (v *Vaults) remove(ctx context.Context, w who) (vaultv1.Outcome, error) {
-	if err := v.prepare(w); err != nil {
-		return vaultv1.Outcome_OUTCOME_FAILED, err
-	}
-	if outcome, err := v.close(ctx, w); err != nil || outcome != vaultv1.Outcome_OUTCOME_DONE {
-		return outcome, err
-	}
-	if err := os.Remove(v.image(w.person)); err != nil {
-		return vaultv1.Outcome_OUTCOME_FAILED, err
-	}
-	dir, err := os.Open(v.Images)
-	if err != nil {
-		return vaultv1.Outcome_OUTCOME_FAILED, err
-	}
-	defer dir.Close()
-	return vaultv1.Outcome_OUTCOME_DONE, dir.Sync()
 }

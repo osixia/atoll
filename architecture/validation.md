@@ -74,6 +74,7 @@ Chaque scénario d’acceptation renvoie à la section qui fixe la règle.
 - Un îlot réécrit l’en-tête de son disque pour nommer un autre parent : il ne démarre pas, et libvirt n’ouvre aucun fichier que nomme cet en-tête (section [11.2](isolation.md#s11-2)).
 - Une demande directe de sauvegarde, de restauration ou de réinitialisation interdite laisse le disque, les points de sauvegarde et l’état de l’îlot intacts (section [11.2.5](isolation.md#s11-2-5)).
 - Deux relais simultanés ont des comptes distincts. L’arrêt ou la révocation de l’un laisse l’autre continuer. Un échec d’attribution du compte empêche le transfert (section [11.7](isolation.md#s11-7)).
+- Une demande d’envoi pendant un clic dans l’îlot ne doit ni capter ce clic ni ouvrir de fenêtre. Ouvrir la demande depuis la barre, puis reconnecter la source avec une autre demande de même identifiant. Le choix précédent ne doit déclencher aucun envoi ([§11.7](isolation.md#s11-7)).
 - Un envoi entre îlots que la cohabitation ou les règles refusent est refusé par `osixia-atoll-agent`, quoi que dise l’interface (section [11.7](isolation.md#s11-7)).
 
 **Mises à jour**
@@ -84,6 +85,9 @@ Chaque scénario d’acceptation renvoie à la section qui fixe la règle.
 - Sur notre ISO, un programme de `/usr` modifié, même par root, ne se lit plus ; un arbre non signé ou d’une autre clé ne se déploie pas (section [13.3](mises-a-jour.md#s13-3), avec la mise à jour sur le poste).
 
 **Verrouillage et énergie**
+
+- Dans chacun des trois modes, interrompre la création du coffre, puis tenter d’ouvrir l’espace personnel et de démarrer un îlot. L’agent doit refuser les deux opérations jusqu’à l’ouverture du coffre, même si la bienvenue est désactivée ([§2.1](installation.md#le-coffre)).
+- Poste verrouillé, simuler un coffre absent et un service des coffres indisponible. Une demande de reprise sans code doit laisser le poste verrouillé et les îlots en pause. Vérifier ensuite la reprise par le code de déverrouillage et par la récupération autorisée ([§11.1.3](session.md#s11-1-3)).
 
 - Le capot fermé ou le poste verrouillé : îlots en pause, aucun nouveau périphérique attribué aux îlots ; verrouillé, clé du coffre effacée de la mémoire ; le code de déverrouillage reprend tout (section [11.1.3](session.md#s11-1-3) ; la clé effacée derrière une option de développement).
 - Le seuil de batterie déclenche l’extinction d’urgence, sans préparer de mise à jour ; vérifier la perte de mesure avant et pendant le compte à rebours, puis le retour du secteur selon la section [10.3](session.md#s10-3) (voir aussi section [13.3](mises-a-jour.md#s13-3)).

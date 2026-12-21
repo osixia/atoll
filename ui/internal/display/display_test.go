@@ -554,9 +554,9 @@ func TestDisplaysOfThePerson(t *testing.T) {
 		t.Fatalf("before the opening: %s", displaysPath())
 	}
 	t.Setenv("OSIXIA_ATOLL_PERSON", "0123456789abcdef")
-	t.Setenv("OSIXIA_ATOLL_SPACE", "clear")
+	t.Setenv("OSIXIA_ATOLL_SPACE", "vault")
 	personal.Inherit()
-	own := filepath.Join(personal.Dir(), "0123456789abcdef", "displays.json")
+	own := filepath.Join(dir, "spaces", "0123456789abcdef", "displays.json")
 	if displaysPath() != own {
 		t.Fatalf("after the opening: %s", displaysPath())
 	}

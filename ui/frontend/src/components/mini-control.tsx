@@ -32,35 +32,34 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 function QuickToggle({on, icon, title, description, busy, toggle, target, choose}: {
   on: boolean; icon: ReactNode; title: string; description: string; busy: boolean; toggle(): void; target?: Device; choose?: string;
 }) {
-  return <div className={cn('flex min-h-13 min-w-0 overflow-hidden rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring', on ? 'bg-primary text-primary-foreground' : 'bg-foreground/[0.07]')}>
-    <button type="button" aria-pressed={on} aria-label={`${title} : ${description}`} disabled={busy} onClick={toggle}
-      className={cn('flex min-w-0 flex-1 items-center gap-2.5 pr-2 pl-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60 [&>svg]:size-4 [&>svg]:shrink-0',
-        on ? 'hover:bg-black/10' : 'hover:bg-foreground/[0.05]')}>
+  return <div className={cn('flex min-h-13 min-w-0 overflow-hidden rounded-full', on ? 'bg-primary text-primary-foreground' : 'bg-foreground/[0.07]')}>
+    <Toggle pressed={on} aria-label={`${title} : ${description}`} disabled={busy} onPressedChange={toggle}
+      className="h-auto min-w-0 flex-1 justify-start gap-2.5 rounded-none pr-2 pl-4 text-left font-normal hover:bg-foreground/[0.05] hover:text-inherit focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60 data-[state=on]:bg-transparent data-[state=on]:text-inherit data-[state=on]:hover:bg-black/10">
       {icon}
       <span className="grid min-w-0">
         <span className="truncate text-sm font-medium">{title}</span>
         <span className={cn('truncate text-xs', on ? 'text-primary-foreground/80' : 'text-muted-foreground')}>{description}</span>
       </span>
-    </button>
-    {target && <button type="button" aria-label={choose ?? title} onClick={() => void api().OpenMini(target)}
-      className={cn('flex w-9 shrink-0 items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset', on ? 'bg-black/15 hover:bg-black/25' : 'bg-foreground/[0.05] hover:bg-foreground/[0.1]')}>
+    </Toggle>
+    {target && <Button type="button" size="icon" aria-label={choose ?? title} onClick={() => void api().OpenMini(target)}
+      className={cn('h-auto rounded-none text-inherit focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset', on ? 'bg-black/15 hover:bg-black/25' : 'bg-foreground/[0.05] hover:bg-foreground/[0.1]')}>
       <ChevronRight className="size-4"/>
-    </button>}
+    </Button>}
   </div>;
 }
 
 // A tile of the same shape that only opens a view, the whole of it: for
 // what has nothing to switch, as one screen alone.
 function QuickLink({icon, title, description, target}: {icon: ReactNode; title: string; description: string; target: Device}) {
-  return <button type="button" aria-label={`${title} : ${description}`} onClick={() => void api().OpenMini(target)}
-    className="flex min-h-13 min-w-0 items-center gap-2.5 rounded-full bg-foreground/[0.07] pr-3 pl-4 text-left outline-none hover:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring [&>svg]:size-4 [&>svg]:shrink-0">
+  return <Button type="button" aria-label={`${title} : ${description}`} onClick={() => void api().OpenMini(target)}
+    className="h-auto min-h-13 min-w-0 gap-2.5 rounded-full bg-foreground/[0.07] text-left font-normal text-inherit hover:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring has-[>svg]:pr-3 has-[>svg]:pl-4">
     {icon}
     <span className="grid min-w-0 flex-1">
       <span className="truncate text-sm font-medium">{title}</span>
       <span className="truncate text-xs text-muted-foreground">{description}</span>
     </span>
     <ChevronRight className="text-muted-foreground"/>
-  </button>;
+  </Button>;
 }
 
 // A simple switch with no view behind it, smaller than a tile: a pill of
@@ -107,12 +106,12 @@ const nextNight: Record<NightMode, NightMode> = {off: 'schedule', schedule: 'alw
 // its name; what it says (description) to a screen reader, its detail in the
 // view it opens.
 function ViewTile({target, icon, title, description, alert, color}: {target: Device; icon: ReactNode; title: string; description: string; alert?: 'warning' | 'failed'; color?: string}) {
-  return <button type="button" aria-label={`${title} : ${description}`} onClick={() => void api().OpenMini(target)}
-      className="flex min-w-0 flex-col items-center gap-1 px-1 py-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:bg-accent">
+  return <Button type="button" variant="ghost" aria-label={`${title} : ${description}`} onClick={() => void api().OpenMini(target)}
+      className="h-auto min-w-0 flex-col gap-1 rounded-none px-1 py-2.5 text-xs focus-visible:bg-accent focus-visible:ring-inset">
       <span className={cn('[&_svg]:size-4', alert === 'warning' ? 'text-warning' : alert === 'failed' ? 'text-destructive' : !color && 'text-primary')}
         style={!alert && color ? {color} : undefined}>{icon}</span>
       <span className="max-w-full truncate">{title}</span>
-  </button>;
+  </Button>;
 }
 
 // What the islet may not use of what the computer has on, a part of the

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/personaldir"
@@ -46,11 +45,8 @@ func (v *Vaults) isletStorage(ctx context.Context, r *vaultv1.Request, w who) er
 		return err
 	}
 	space := v.space(w.person)
-	if !open {
-		if exists {
-			return personaldir.ErrClosed
-		}
-		space = filepath.Join(agentipc.People, strconv.FormatUint(uint64(w.uid), 10), w.person)
+	if !exists || !open {
+		return personaldir.ErrClosed
 	}
 	d, err := personaldir.Open(space, int(w.uid))
 	if err != nil {

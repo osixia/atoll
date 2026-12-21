@@ -48,7 +48,7 @@ func (p Policy) Normalized() Policy {
 	n.StayAwake, n.StayAwakePublic = fold(p.StayAwake, all), fold(p.StayAwakePublic, all)
 	n.ScreenReader, n.ScreenReaderSpeed = fold(p.ScreenReader, all), fold(p.ScreenReaderSpeed, all)
 	n.HighContrast, n.StartupSound = fold(p.HighContrast, all), fold(p.StartupSound, all)
-	n.Vault, n.Welcome = fold(p.Vault, all), fold(p.Welcome, all)
+	n.Welcome = fold(p.Welcome, all)
 	n.PINMin, n.CodeMin, n.SecurityKey = fold(p.PINMin, all), fold(p.CodeMin, all), fold(p.SecurityKey, all)
 	n.Archipelagos = maps.Clone(p.Archipelagos)
 	n.DefaultIslet = fold(p.DefaultIslet, all)

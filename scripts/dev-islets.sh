@@ -15,41 +15,25 @@ elif [[ -d ../islets ]]; then islets=$(cd ../islets && pwd)
 else islets=$HOME/Workspace/gitlab.osixia.net/atoll/islets; fi
 key=.osixia-atoll-dev-signing/publisher.key
 tool=bin/osixia-atoll-islet
-# In the space the session uses (ARCHITECTURE.md 6.0.1): the vault, or the
-# space in clear while a move put off leaves it to serve. The interface hands
-# its choice to the windows it starts once the space is open
-# (personal.Settle): read there, the rule is not written twice. Without such
-# a window (session starting, or none), its rule: the vault mounted, the
-# only one of this account, and nothing left to move in the space in clear
-# (spacemove.Pending).
-person="" where=""
-while read -r pid comm; do
-	[[ $comm == osixia-atoll-ui ]] || continue
-	env=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null) || continue
-	p=$(sed -n 's/^OSIXIA_ATOLL_PERSON=//p' <<<"$env")
-	w=$(sed -n 's/^OSIXIA_ATOLL_SPACE=//p' <<<"$env")
-	[[ $p =~ ^[0-9a-f]{16}$ && $w =~ ^(vault|clear)$ ]] && person=$p where=$w
-done < <(ps -u "$(id -u)" -o pid=,comm= --sort=start_time)
-if [[ -z $person ]]; then
-	for d in /var/lib/osixia-atoll/spaces/*/; do
-		[[ -O $d && $(basename "$d") =~ ^[0-9a-f]{16}$ ]] && mountpoint -q "$d" && person=$(basename "$d") where=vault
-	done
-	if [[ -n $person ]]; then
-		for f in /var/lib/osixia-atoll/people/"$(id -u)"/"$person"/{*,.[!.]*,..?*}; do
-			[[ -e $f || -L $f ]] || continue
-			case $(basename "$f") in .osixia-atoll-agent | lost+found) ;; *) where=clear ;; esac
-		done
-	else
-		for d in /var/lib/osixia-atoll/people/"$(id -u)"/*/; do
-			[[ -O $d && $(basename "$d") =~ ^[0-9a-f]{16}$ ]] && person=$(basename "$d") where=clear
-		done
+# Only a mounted personal vault can receive development images. The
+# standalone UI on a machine without the agent has its own test space.
+out=""
+for d in /var/lib/osixia-atoll/spaces/*; do
+	if [[ -O $d && ! -L $d && ${d##*/} =~ ^[0-9a-f]{16}$ ]] && mountpoint -q "$d"; then
+		[[ -z $out ]] || { echo "Several open vaults." >&2; exit 1; }
+		out=$d/incoming
 	fi
+done
+if [[ -z $out ]]; then
+	# Keep in step with agentipc.Installed, even if the agent is stopped.
+	for path in /run/osixia-atoll/agent.sock /usr/lib/systemd/system/osixia-atoll-agent.service /usr/libexec/osixia-atoll/osixia-atoll-agent; do
+		if [[ -e $path || -L $path ]]; then
+			echo "Open your personal vault first." >&2
+			exit 1
+		fi
+	done
+	out=/var/lib/osixia-atoll/people/$(id -u)/space/incoming
 fi
-case $where in
-vault) out=/var/lib/osixia-atoll/spaces/$person/incoming ;;
-clear) out=/var/lib/osixia-atoll/people/$(id -u)/$person/incoming ;;
-*) out=/var/lib/osixia-atoll/people/$(id -u)/space/incoming ;;
-esac
 work="${XDG_CACHE_HOME:-$HOME/.cache}/osixia-atoll-dev-islets"
 [[ -d "$islets" ]] || { echo "No recipes in $islets: give ISLETS=folder." >&2; exit 1; }
 [[ -x "$tool" && -s "$key" ]] || { echo "Run make build first." >&2; exit 1; }

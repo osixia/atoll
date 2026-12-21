@@ -131,18 +131,10 @@ type vaults struct {
 	// releaseSpace lets go of the space before the closing, for it not to
 	// be busy; the function it returns follows it again after
 	// (personalSpace.release).
-	releaseSpace   func(context.Context) func()
-	change         *vaultChange
-	removal        *vaultRemoval
-	prepareRemoval func(context.Context) (func(), error)
-	// carryIslets moves the directories of the person's managed islets
-	// between their space in clear and their vault: "to-vault", "to-clear",
-	// or "finish" to remove the copy left in clear (managedIslets.carry).
-	carryIslets      func(ctx context.Context, person, action string) error
-	removeIfOptional func(string, func() error) error
-
-	imports *pendingImports
-	uid     uint32
+	releaseSpace func(context.Context) func()
+	change       *vaultChange
+	imports      *pendingImports
+	uid          uint32
 	// bound, when set, is the account bound later (account_binding.go),
 	// in place of uid.
 	bound *boundAccount
@@ -154,11 +146,7 @@ type vaults struct {
 	// policy is the one that applies to the person.
 	policy func() policy.Policy
 
-	mu vaultMutex // one operation at a time
-	// carrying is held by a move of the references between the space in
-	// clear and the vault, long, without mu: the vault cannot close nor go
-	// meanwhile, and two moves do not cross. Taken before mu.
-	carrying  sync.Mutex
+	mu        vaultMutex // one operation at a time
 	known     bool
 	available bool
 	state     *vaultv1.Response
@@ -225,12 +213,11 @@ type vaults struct {
 	foundSuspended func()
 }
 
-// Locked tells whether the policy requires the vault and it is not open:
+// Locked tells whether the vault is not open:
 // osixia-atoll-agent then serves no islet (ARCHITECTURE.md 2.1), whatever the
 // interface asks. Never waits for an operation.
 func (v *vaults) Locked() bool {
-	required, _ := v.policy().VaultNow()
-	return required && !v.open.Load()
+	return !v.open.Load()
 }
 
 func newVaults(uid int, person func() string, applies func() policy.Policy) *vaults {
@@ -276,10 +263,11 @@ func (v *vaults) refresh(ctx context.Context) {
 		return
 	}
 	response, err := v.call(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_STATE, Uid: v.account(), Person: v.person()})
-	if err != nil {
-		log.Print("vault: ", err)
-		v.available, v.state = false, nil
-		v.open.Store(false)
+	if err != nil || response.GetOutcome() != vaultv1.Outcome_OUTCOME_DONE || response.Open && !response.Exists {
+		if err != nil {
+			log.Print("vault: ", err)
+		}
+		v.unavailable()
 		// Tried again at the next request: the service may come.
 		return
 	}
@@ -287,12 +275,17 @@ func (v *vaults) refresh(ctx context.Context) {
 	v.keep(response)
 }
 
+func (v *vaults) unavailable() {
+	v.known, v.available, v.state = false, false, nil
+	v.open.Store(false)
+	v.last.Store(nil)
+}
+
 // Forget lets the state go, read again for the person chosen since.
 func (v *vaults) Forget() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.dropChange()
-	v.removal = nil
 	v.known, v.state, v.pending = false, nil, ""
 	v.refused, v.waitUntil, v.triesOf = 0, time.Time{}, ""
 	v.open.Store(false)
@@ -340,7 +333,6 @@ func (v *vaults) stateLocked(ctx context.Context) *agentv1.VaultState {
 	v.restore()
 	s := &agentv1.VaultState{Available: v.available}
 	applied := v.policy()
-	s.Required, s.Offered = applied.VaultNow()
 	s.AdministratorRecovers = v.recovery != nil && v.recovery.Public() != nil
 	// A new code is a PIN where the TPM keeps it, a long code otherwise,
 	// each of the fewest characters of the policy; the interface is told
@@ -359,7 +351,7 @@ func (v *vaults) stateLocked(ctx context.Context) *agentv1.VaultState {
 	s.KeyOffered = v.keyOffered()
 	s.Key = v.keys.Has(v.person())
 	if v.state != nil {
-		s.Exists, s.Open = v.state.Exists, v.state.Open
+		s.Exists, s.Open = v.state.Exists, v.state.Exists && v.state.Open
 	}
 	if v.waitUntil.After(v.now()) {
 		s.RetryAfter = v.waitUntil.Unix()
@@ -383,8 +375,13 @@ func (v *vaults) send(ctx context.Context, r *vaultv1.Request) error {
 	if err != nil {
 		log.Print("vault: ", err)
 		// The work may go on in the service: asked again next time.
-		v.known = false
+		v.unavailable()
 		return unanswered{errVaultFailed}
+	}
+	// An unreadable state is not evidence that a new vault can be made.
+	if response == nil || !response.Exists && (response.Open || response.Outcome == vaultv1.Outcome_OUTCOME_FAILED) {
+		v.unavailable()
+		return errVaultFailed
 	}
 	v.keep(response)
 	switch response.Outcome {
@@ -598,7 +595,6 @@ func (v *vaults) Create(ctx context.Context, secret string, useKey bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.dropChange()
-	v.removal = nil
 	if v.recovery != nil {
 		v.recovery.mu.Lock()
 		defer v.recovery.mu.Unlock()
@@ -673,7 +669,6 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, secret string
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.dropChange()
-	v.removal = nil
 	v.recovery.mu.Lock()
 	defer v.recovery.mu.Unlock()
 	private, err := v.recovery.private(code)
@@ -766,7 +761,6 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	ctx, cancel := checking(ctx)
 	defer cancel()
 	v.dropChange()
-	v.removal = nil
 	v.restore()
 	if v.waitUntil.After(v.now()) {
 		return "", errVaultWait
@@ -903,7 +897,6 @@ func (v *vaults) Open(ctx context.Context, secret string) error {
 	ctx, cancel := checking(ctx)
 	defer cancel()
 	v.dropChange()
-	v.removal = nil
 	v.restore()
 	if v.waitUntil.After(v.now()) {
 		return errVaultWait
@@ -1031,7 +1024,6 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 	ctx, cancel := checking(ctx)
 	defer cancel()
 	v.dropChange()
-	v.removal = nil
 	v.restore()
 	if v.waitUntil.After(v.now()) {
 		return errVaultWait
@@ -1163,13 +1155,11 @@ func (v *vaults) ResetTPM(code string) error {
 	return nil
 }
 
-// Close closes the vault, once the references are no longer moving.
+// Close releases the personal space before closing the vault.
 func (v *vaults) Close(ctx context.Context) error {
 	if v.releaseSpace != nil {
 		defer v.releaseSpace(ctx)()
 	}
-	v.carrying.Lock()
-	defer v.carrying.Unlock()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.closing.Store(true)
@@ -1180,7 +1170,6 @@ func (v *vaults) Close(ctx context.Context) error {
 		}
 	}
 	v.dropChange()
-	v.removal = nil
 	return v.do(ctx, vaultv1.Operation_OPERATION_CLOSE, "")
 }
 
@@ -1202,8 +1191,6 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 		var ticket string
 		vaultAction := true
 		switch r.Action {
-		case agentv1.Action_ACTION_CARRY_PERSON_REFERENCES:
-			err = v.carryReferences(ctx, r.Enabled)
 		case agentv1.Action_ACTION_CHECK_SECURITY_KEY:
 			check, err = v.CheckKey(ctx, r.SecurityKeySeen)
 		case agentv1.Action_ACTION_VAULT_RECOVERY_CODE:
@@ -1219,10 +1206,6 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 			err = v.Create(ctx, r.VaultSecret, r.VaultUseKey)
 		case agentv1.Action_ACTION_OPEN_VAULT:
 			err = v.Open(ctx, r.VaultSecret)
-		case agentv1.Action_ACTION_PREPARE_VAULT_REMOVAL:
-			ticket, err = v.PrepareRemoval(ctx, r.VaultChangeTicket)
-		case agentv1.Action_ACTION_REMOVE_VAULT:
-			err = v.Remove(ctx, r.VaultChangeTicket)
 		case agentv1.Action_ACTION_AUTHORIZE_VAULT_CHANGE:
 			ticket, err = v.AuthorizeChange(ctx, r.VaultCurrentSecret)
 		case agentv1.Action_ACTION_CANCEL_VAULT_CHANGE:
@@ -1265,7 +1248,7 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 }
 
 // lockedActions serve an islet, or keep one on the disk: refused while the
-// vault the policy requires is not open (vaults.Locked), whatever the
+// vault is not open (vaults.Locked), whatever the
 // interface asks. Its network is cut meanwhile (networkBound) and the USB
 // VM gives it no device (usbvm.Manager.IsletsLocked). Reading, removing an
 // islet, cancelling and the choices of the person still pass.
@@ -1300,8 +1283,8 @@ var lockedActions = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_RUN_GUEST_UPDATE:       true,
 }
 
-// withVaultLock refuses lockedActions while locked: the vault the policy
-// requires is not open, or the person was not let in (admissions.go); and
+// withVaultLock refuses lockedActions while locked: the vault
+// is not open, or the person was not let in (admissions.go); and
 // the creation of a vault while unadmitted. Outermost but for the watch,
 // the updates of the guests included.
 func withVaultLock(call func(context.Context, *agentv1.Request) *agentv1.Response, locked, unadmitted func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {

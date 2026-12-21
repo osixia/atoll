@@ -162,9 +162,7 @@ func TestSessionHandoverOnce(t *testing.T) {
 	}
 }
 
-// On a new computer, the space in clear of the only person is open from the
-// start: her session waits for the end of her first start (welcome, code or
-// its refusal), then opens.
+// Even with the vault open, wait until the first start is complete.
 func TestSessionHandoverAfterFirstStart(t *testing.T) {
 	seat := &fakeSessionSeat{sessions: map[uint32]dbus.ObjectPath{}}
 	run := &handoverRun{}

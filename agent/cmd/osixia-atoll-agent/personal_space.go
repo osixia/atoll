@@ -2,14 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"log"
 	"path/filepath"
-	"strconv"
 	"sync"
 
-	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -17,15 +13,12 @@ import (
 
 // personalSpace follows where the settings of the person open are
 // (ARCHITECTURE.md 2.1, « Réglages gardés par osixia-atoll-agent »): in their vault
-// once open; in their space in clear without vault; nowhere while their
-// vault is closed, the values of the computer applying. At each change, the
-// settings are read again from there.
+// once open, otherwise only the settings of the computer apply.
 type personalSpace struct {
 	uid int
 	// person is the one of this start, empty before one is chosen.
 	person func() string
-	// clear and vaults are where the spaces in clear and the vaults open.
-	clear, vaults string
+	vaults string
 	// state is that of the vault, as osixia-atoll-agent keeps it.
 	state func(context.Context) *agentv1.VaultState
 	// reload are told the folder of the space now, Closed for none.
@@ -43,23 +36,16 @@ type personalSpace struct {
 }
 
 func newPersonalSpace(uid int, person func() string, state func(context.Context) *agentv1.VaultState) *personalSpace {
-	return &personalSpace{uid: uid, person: person, clear: filepath.Join(agentipc.People, strconv.Itoa(uid)), vaults: agentipc.Spaces, state: state}
+	return &personalSpace{uid: uid, person: person, vaults: agentipc.Spaces, state: state}
 }
 
-// place is where the settings are for state: the vault open, the space in
-// clear without vault, else none, while the service of the vaults has not
-// answered too: a vault not known is closed (ARCHITECTURE.md 2.1).
+// Never substitute an account directory for an unavailable vault.
 func (p *personalSpace) place(state *agentv1.VaultState) string {
 	person := p.person()
-	switch {
-	case person == "", !state.GetAvailable():
-		// No one chosen yet, or the vault not known: nothing of anyone.
-	case state.GetOpen():
-		return filepath.Join(p.vaults, person)
-	case !state.GetExists():
-		return filepath.Join(p.clear, person)
+	if person == "" || !state.GetAvailable() || !state.GetExists() || !state.GetOpen() {
+		return ""
 	}
-	return ""
+	return filepath.Join(p.vaults, person)
 }
 
 // follow reads the settings again when their place changed.
@@ -83,21 +69,10 @@ func (p *personalSpace) follow(ctx context.Context) {
 	var next *personaldir.Dir
 	if where != "" {
 		d, err := personaldir.Open(where, p.uid)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			// No space in clear made (the vault required): none.
-		case err != nil:
+		if err != nil {
 			log.Printf("settings of the person: %v: those of the computer", err)
-		default:
+		} else {
 			next = d
-		}
-	}
-	// The vault open: what osixia-atoll-agent kept in the space in clear goes
-	// along, unless the vault has its own, and leaves the space in clear
-	// (ARCHITECTURE.md 2.1).
-	if next != nil && where == filepath.Join(p.vaults, p.person()) {
-		if err := personaldir.Retire(filepath.Join(p.clear, p.person()), p.uid, next); err != nil {
-			log.Printf("settings of the person: those left in clear not carried nor removed: %v", err)
 		}
 	}
 	p.mu.Lock()
@@ -215,57 +190,6 @@ func (p *personalSpace) release(ctx context.Context) func() {
 		p.following.Unlock()
 		p.follow(context.WithoutCancel(ctx))
 	}
-}
-
-// prepareRemoval carries the private settings before unmounting, then releases
-// every reader of the mount. following stays held through the service operation;
-// the normal outer withPersonalSpace follows the resulting state afterwards.
-func (p *personalSpace) prepareRemoval(ctx context.Context) (func(), error) {
-	p.following.Lock()
-	p.mu.Lock()
-	previous := p.dir
-	where := p.where
-	paused := p.paused
-	p.mu.Unlock()
-	if paused {
-		p.following.Unlock()
-		return nil, personaldir.ErrPaused
-	}
-	if previous == nil || where != filepath.Join(p.vaults, p.person()) {
-		p.following.Unlock()
-		return nil, errors.New("Votre espace doit être ouvert avant de retirer son code de déverrouillage.")
-	}
-	if err := isletimages.Carry(ctx, where, filepath.Join(p.clear, p.person()), p.uid, agentipc.Images); err != nil {
-		p.following.Unlock()
-		return nil, err
-	}
-	next, err := personaldir.Open(filepath.Join(p.clear, p.person()), p.uid)
-	if err != nil {
-		p.following.Unlock()
-		return nil, err
-	}
-	reader, err := personaldir.OpenReadOnly(where, p.uid)
-	if err != nil {
-		next.Close()
-		p.following.Unlock()
-		return nil, err
-	}
-	p.mu.Lock()
-	p.dir = nil
-	p.where = ""
-	p.mu.Unlock()
-	for _, reload := range p.reload {
-		reload(personaldir.Closed{})
-	}
-	previous.Close()
-	err = reader.CopyTo(next)
-	reader.Close()
-	next.Close()
-	if err != nil {
-		p.following.Unlock()
-		return nil, err
-	}
-	return p.following.Unlock, nil
 }
 
 func (p *personalSpace) referenceSpace(person string) (string, error) {

@@ -5,7 +5,6 @@ import (
 	"crypto/hpke"
 	"errors"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,10 +12,9 @@ import (
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
-	"github.com/osixia/atoll/contracts/agentipc"
 )
 
-func TestExportClearSpaceOfAnotherPerson(t *testing.T) {
+func TestExportRefusesMissingVault(t *testing.T) {
 	people := &persons{f: personsFile{People: []*personEntry{
 		{ID: "current", UID: 30001},
 		{ID: "other", UID: 30002},
@@ -31,14 +29,8 @@ func TestExportClearSpaceOfAnotherPerson(t *testing.T) {
 		}},
 	}
 	source, closeSource, err := tr.sourceSpace(t.Context(), "other", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if source.path != filepath.Join(agentipc.People, "30002", "other") || source.uid != 30002 || tr.vaults.account() != 30001 {
-		t.Fatalf("wrong source or session account: %+v", source)
-	}
-	if err := closeSource(); err != nil {
-		t.Fatal(err)
+	if err == nil || closeSource != nil || source.path != "" || tr.vaults.account() != 30001 {
+		t.Fatalf("missing vault: %+v %v", source, err)
 	}
 	for _, id := range []string{"unknown", "unbound"} {
 		if _, _, err := tr.sourceSpace(t.Context(), id, nil); !errors.Is(err, errPersonUnknown) {

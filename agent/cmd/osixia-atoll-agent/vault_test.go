@@ -51,7 +51,7 @@ func testVaults(t *testing.T) (*vaults, *time.Time, *int) {
 			if string(r.Secret) != secret {
 				outcome = vaultv1.Outcome_OUTCOME_WRONG_SECRET
 			} else {
-				open = true
+				exists, open = true, true
 			}
 		case vaultv1.Operation_OPERATION_CLOSE:
 			open = false
@@ -253,15 +253,8 @@ func TestVaultUnavailable(t *testing.T) {
 	}
 }
 
-// Required by the policy, the vault locks the islets until it opens, as
-// the service tells, and again once closed; changed is told each time,
-// the state first read included.
 func TestVaultLocked(t *testing.T) {
 	v, _, _ := testVaults(t)
-	required := true
-	v.policy = func() policy.Policy {
-		return policy.Policy{Vault: &policy.Setting[bool]{Value: required, Imposed: true}, PINMin: testCodes().PINMin, CodeMin: testCodes().CodeMin}
-	}
 	if !v.Locked() {
 		t.Fatal("unlocked before the state is known")
 	}
@@ -297,19 +290,10 @@ func TestVaultLocked(t *testing.T) {
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REMOVE_ISLET}); r.Error != "" {
 		t.Fatalf("remove: %v", r)
 	}
-	// Not required, nothing is locked, closed or not.
-	required = false
-	if v.Locked() {
-		t.Fatal("locked without the policy")
-	}
 }
 
-// The service gone, a vault required stays locked.
 func TestVaultLockedUnavailable(t *testing.T) {
 	v, _, _ := testVaults(t)
-	v.policy = func() policy.Policy {
-		return policy.Policy{Vault: &policy.Setting[bool]{Value: true, Imposed: true}, PINMin: testCodes().PINMin, CodeMin: testCodes().CodeMin}
-	}
 	v.call = func(context.Context, *vaultv1.Request) (*vaultv1.Response, error) {
 		return nil, errors.New("no service")
 	}
@@ -367,4 +351,26 @@ func TestVaultChange(t *testing.T) {
 // written with short codes (4 for a PIN, 8 for a long code).
 func testCodes() policy.Policy {
 	return policy.Policy{PINMin: &policy.Setting[int]{Value: 4}, CodeMin: &policy.Setting[int]{Value: 8}}
+}
+
+func TestInvalidVaultStateIsUnavailable(t *testing.T) {
+	for _, bad := range []*vaultv1.Response{
+		{Outcome: vaultv1.Outcome_OUTCOME_FAILED},
+		{Outcome: vaultv1.Outcome_OUTCOME_DONE, Open: true},
+	} {
+		v, _, _ := testVaults(t)
+		v.call = func(_ context.Context, r *vaultv1.Request) (*vaultv1.Response, error) {
+			if r.Operation != vaultv1.Operation_OPERATION_STATE {
+				t.Fatalf("unexpected operation %v", r.Operation)
+			}
+			return bad, nil
+		}
+		ctx := context.Background()
+		if v.State(ctx).Available || !v.Locked() || v.CheckUnlock(ctx, "") == nil {
+			t.Fatal("invalid vault state accepted")
+		}
+		if err := v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE}); err == nil {
+			t.Fatal("creation allowed with unknown state")
+		}
+	}
 }

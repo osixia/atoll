@@ -47,7 +47,7 @@ func TestWorkRefusedOnASuspendedVault(t *testing.T) {
 	if refused == nil || refused.Outcome != vaultv1.Outcome_OUTCOME_BUSY || refused.BackupError == "" {
 		t.Fatalf("backup on a suspended vault: %v", refused)
 	}
-	for _, op := range []vaultv1.Operation{vaultv1.Operation_OPERATION_CLOSE, vaultv1.Operation_OPERATION_REMOVE, vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE} {
+	for _, op := range []vaultv1.Operation{vaultv1.Operation_OPERATION_CLOSE, vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE} {
 		if refused, _ := refuseSuspended(vaults, &vaultv1.Request{Operation: op, Person: "p1"}); refused == nil || refused.Outcome != vaultv1.Outcome_OUTCOME_BUSY {
 			t.Fatalf("%s on a suspended vault: %v", op, refused)
 		}

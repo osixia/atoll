@@ -44,7 +44,7 @@ func TestManagedBackupPermission(t *testing.T) {
 		}
 		want := backupDenied
 		if allowed {
-			want = "virsh domname: checked"
+			want = "Impossible de vérifier l’identité de cet îlot."
 		}
 		if got := call(context.Background(), r).Error; got != want {
 			t.Fatalf("%s (%d): got %q, want %q", action, count, got, want)

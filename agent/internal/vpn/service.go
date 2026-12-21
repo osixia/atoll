@@ -67,12 +67,15 @@ type Service struct {
 	mu sync.Mutex
 	// path keeps the part of the computer of the state, personal that of
 	// the person open, in their space (split.go); Closed before it opens.
-	path         string
-	personal     personaldir.Files
-	state        *agentv1.StoredState
-	environments []string
-	driver       Driver
-	stopped      bool
+	path     string
+	personal personaldir.Files
+	// A missing choice may authorize capture or local access by proposal
+	// only after a successful read of the open person's settings.
+	choicesReadable bool
+	state           *agentv1.StoredState
+	environments    []string
+	driver          Driver
+	stopped         bool
 	// MediaChoice: the environments may be kept from the network by the way
 	// the computer is connected, which the network VM tells.
 	MediaChoice bool
@@ -90,7 +93,7 @@ type Service struct {
 	// Changed tells that what the responses give changed by itself, at a
 	// refresh of the tunnels.
 	Changed func()
-	// Bounds gives what the policy imposes on an environment (bound.go),
+	// Bounds gives what the policy imposes or proposes (bound.go),
 	// read again by PolicyChanged; nil, nothing. bounds is what it last
 	// gave.
 	Bounds func(env string) Bound
@@ -163,15 +166,21 @@ var openPersonal = func(string) personaldir.Files { return nil }
 func (s *Service) takePersonal(files personaldir.Files) {
 	computer, _ := splitState(s.state)
 	var person *agentv1.StoredState
+	_, closed := files.(personaldir.Closed)
+	s.choicesReadable = !closed
 	if data, err := files.Read(personalFile, 256<<10); err == nil {
 		person = &agentv1.StoredState{}
 		if err := strict.Unmarshal(data, person); err != nil {
 			log.Printf("network: part of the person not read: %v", err)
 			person = nil
+			s.choicesReadable = false
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		s.choicesReadable = false
 	}
 	if err := s.take(mergeState(computer, person)); err != nil {
 		log.Printf("network: part of the person left out: %v", err)
+		s.choicesReadable = false
 		_ = s.take(mergeState(computer, nil))
 	}
 }
@@ -263,12 +272,22 @@ func (s *Service) take(state *agentv1.StoredState) error {
 			p.Uses = slices.DeleteFunc(p.Uses, gone)
 		}
 		// An environment no longer known no longer reaches anything.
-		s.state.LocalNetwork = slices.DeleteFunc(s.state.LocalNetwork, func(e string) bool { return !slices.Contains(envs, e) })
+		// If imported choices disagree, a refusal still wins.
+		s.state.LocalNetwork = slices.DeleteFunc(s.state.LocalNetwork, func(e string) bool {
+			return !slices.Contains(envs, e) || s.state.ChosenDefaults[e].GetLocalDenied()
+		})
 		s.state.TunnelsOnly = slices.DeleteFunc(s.state.TunnelsOnly, func(e string) bool { return !slices.Contains(envs, e) })
 		s.state.NoWired = slices.DeleteFunc(s.state.NoWired, func(e string) bool { return !slices.Contains(envs, e) })
 		s.state.NoWifi = slices.DeleteFunc(s.state.NoWifi, func(e string) bool { return !slices.Contains(envs, e) })
-		s.state.CaptureAllowed = slices.DeleteFunc(s.state.CaptureAllowed, func(e string) bool { return e == HostEnvironment || !slices.Contains(envs, e) })
+		s.state.CaptureAllowed = slices.DeleteFunc(s.state.CaptureAllowed, func(e string) bool {
+			return e == HostEnvironment || !slices.Contains(envs, e) || s.state.ChosenDefaults[e].GetCaptureDenied()
+		})
 		s.state.NoNetwork = slices.DeleteFunc(s.state.NoNetwork, func(e string) bool { return e == HostEnvironment || !slices.Contains(envs, e) })
+		for id := range s.state.ChosenDefaults {
+			if id == HostEnvironment || !slices.Contains(envs, id) {
+				delete(s.state.ChosenDefaults, id)
+			}
+		}
 		if err := s.derive(); err != nil {
 			return err
 		}
@@ -468,6 +487,7 @@ func (s *Service) change(ctx context.Context, r *agentv1.Request) error {
 			s.state.CaptureAllowed = append(s.state.CaptureAllowed, r.Environment)
 		}
 		slices.Sort(s.state.CaptureAllowed)
+		s.chosenDefaults(r.Environment).CaptureDenied = !r.Enabled
 		if err := s.save(); err != nil {
 			s.state = before
 			return errors.New("Le choix du microphone n’a pas pu être enregistré.")
@@ -814,6 +834,9 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		slices.Sort(only)
 		s.state.TunnelsOnly = only
+		if r.Environment != HostEnvironment {
+			s.chosenDefaults(r.Environment).OutsideTunnelsAllowed = !r.Enabled
+		}
 	case agentv1.Action_ACTION_SET_LOCAL_NETWORK:
 		if !slices.Contains(s.environments, r.Environment) || r.Environment == HostEnvironment {
 			return errors.New("Îlot inconnu.")
@@ -827,6 +850,7 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		slices.Sort(local)
 		s.state.LocalNetwork = local
+		s.chosenDefaults(r.Environment).LocalDenied = !r.Enabled
 	case agentv1.Action_ACTION_SET_ISLET_NETWORK:
 		// Cutting is always possible; giving back, unless the policy
 		// imposes it cut.
@@ -842,6 +866,7 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		slices.Sort(cut)
 		s.state.NoNetwork = cut
+		s.chosenDefaults(r.Environment).NetworkAllowed = r.Enabled
 	case agentv1.Action_ACTION_SET_WIRED, agentv1.Action_ACTION_SET_WIFI:
 		// Without the network VM, a way may be given back, never taken.
 		if !s.MediaChoice && !r.Enabled || !slices.Contains(s.environments, r.Environment) || r.Environment == HostEnvironment {
@@ -860,6 +885,11 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		slices.Sort(kept)
 		*list = kept
+		if r.Action == agentv1.Action_ACTION_SET_WIFI {
+			s.chosenDefaults(r.Environment).WifiAllowed = r.Enabled
+		} else {
+			s.chosenDefaults(r.Environment).WiredAllowed = r.Enabled
+		}
 	case agentv1.Action_ACTION_RETRY:
 		// The presence at the office is proved again too.
 		s.driver.Moved()

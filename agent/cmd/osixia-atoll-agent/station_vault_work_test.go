@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/agent/internal/vaultwork"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
@@ -51,7 +50,7 @@ func TestStationPreparationWaitsForTheWorkOfTheService(t *testing.T) {
 	if _, err := vaultwork.Share(dir, "p1"); !errors.Is(err, vaultwork.ErrLocked) {
 		t.Fatalf("new work admitted while locked: %v", err)
 	}
-	if err := l.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := l.Unlock(ctx, changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	// Let go at once by the unlock, before the preparation runs again.
@@ -134,7 +133,7 @@ func TestStationPreparationTriesAgainUntilTheIsletsArePaused(t *testing.T) {
 	if _, err := vaultwork.Share(dir, "p1"); !errors.Is(err, vaultwork.ErrLocked) {
 		t.Fatalf("work admitted once set aside: %v", err)
 	}
-	if err := l.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := l.Unlock(ctx, changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	if p.Prepared() {
@@ -239,7 +238,7 @@ func TestManagedIsletsConfirmPause(t *testing.T) {
 	if err := m.confirmPause(ctx, l, first); err != nil || suspends != 1 {
 		t.Fatalf("confirmed again: %v, %d suspends", err, suspends)
 	}
-	if err := l.Unlock(ctx, &vaults{known: true, state: &vaultv1.Response{}}, ""); err != nil {
+	if err := l.Unlock(ctx, changeVault(t), "right secret"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.resume(ctx, l, "p1"); err != nil {

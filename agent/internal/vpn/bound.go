@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log"
 	"slices"
+
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
 // Bound is what the policy imposes on an environment (ARCHITECTURE.md
@@ -18,6 +20,23 @@ type Bound struct {
 	// NoWired and NoWiFi keep it from the network while the computer is
 	// connected by cable, or by Wi-Fi.
 	NoWired, NoWiFi bool
+	// Proposed values differ from the built-in defaults only when true.
+	// They never restrict a request or become a personal choice.
+	Proposed struct {
+		Capture, Local, NoNetwork, TunnelsOnly, NoWired, NoWiFi bool
+	}
+}
+
+// chosenDefaults records explicit choices that would otherwise look
+// identical to untouched switches. Called with s.mu held.
+func (s *Service) chosenDefaults(env string) *agentv1.IsletNetworkDefaults {
+	if s.state.ChosenDefaults == nil {
+		s.state.ChosenDefaults = make(map[string]*agentv1.IsletNetworkDefaults)
+	}
+	if s.state.ChosenDefaults[env] == nil {
+		s.state.ChosenDefaults[env] = &agentv1.IsletNetworkDefaults{}
+	}
+	return s.state.ChosenDefaults[env]
 }
 
 // errImposed refuses a choice the policy does not let the person make.
@@ -55,31 +74,24 @@ func (s *Service) refreshBounds() {
 // person within the policy, which the engines and the interface follow.
 // Called with s.mu held.
 func (s *Service) localNetwork() []string {
-	return slices.DeleteFunc(slices.Clone(s.state.LocalNetwork), func(e string) bool { return s.bound(e).NoLocal })
+	local := s.withBound(s.state.LocalNetwork, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
+		return b.Proposed.Local && s.choicesReadable && !d.GetLocalDenied()
+	})
+	return slices.DeleteFunc(local, func(e string) bool { return s.bound(e).NoLocal })
 }
 
 func (s *Service) tunnelsOnly() []string {
-	only := slices.Clone(s.state.TunnelsOnly)
-	for env, b := range s.boundsRead() {
-		if b.TunnelsOnly && !slices.Contains(only, env) {
-			only = append(only, env)
-		}
-	}
-	slices.Sort(only)
-	return only
+	return s.withBound(s.state.TunnelsOnly, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
+		return b.TunnelsOnly || b.Proposed.TunnelsOnly && !d.GetOutsideTunnelsAllowed()
+	})
 }
 
 // noNetwork are the islets whose network is cut, by the person or by the
 // policy. Called with s.mu held.
 func (s *Service) noNetwork() []string {
-	cut := slices.Clone(s.state.NoNetwork)
-	for env, b := range s.boundsRead() {
-		if b.NoNetwork && !slices.Contains(cut, env) {
-			cut = append(cut, env)
-		}
-	}
-	slices.Sort(cut)
-	return cut
+	return s.withBound(s.state.NoNetwork, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
+		return b.NoNetwork || b.Proposed.NoNetwork && !d.GetNetworkAllowed()
+	})
 }
 
 // cut are the environments whose network the plan closes: the islets cut,
@@ -99,18 +111,23 @@ func (s *Service) portalRefused() bool { return s.PortalRefused != nil && s.Port
 // computer is connected by cable, or by Wi-Fi: by the person or by the
 // policy. Called with s.mu held.
 func (s *Service) noWired() []string {
-	return s.withBound(s.state.NoWired, func(b Bound) bool { return b.NoWired })
+	return s.withBound(s.state.NoWired, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
+		return b.NoWired || b.Proposed.NoWired && !d.GetWiredAllowed()
+	})
 }
 
 func (s *Service) noWifi() []string {
-	return s.withBound(s.state.NoWifi, func(b Bound) bool { return b.NoWiFi })
+	return s.withBound(s.state.NoWifi, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
+		return b.NoWiFi || b.Proposed.NoWiFi && !d.GetWifiAllowed()
+	})
 }
 
-// withBound adds to chosen the islets the policy so bounds, sorted.
-func (s *Service) withBound(chosen []string, bound func(Bound) bool) []string {
+// withBound adds imposed restrictions and proposals not overridden by an
+// explicit choice of the built-in default. Never persist the resulting list.
+func (s *Service) withBound(chosen []string, include func(Bound, *agentv1.IsletNetworkDefaults) bool) []string {
 	out := slices.Clone(chosen)
 	for env, b := range s.boundsRead() {
-		if bound(b) && !slices.Contains(out, env) {
+		if include(b, s.state.ChosenDefaults[env]) && !slices.Contains(out, env) {
 			out = append(out, env)
 		}
 	}
@@ -119,7 +136,10 @@ func (s *Service) withBound(chosen []string, bound func(Bound) bool) []string {
 }
 
 func (s *Service) captureAllowed() []string {
-	return slices.DeleteFunc(slices.Clone(s.state.CaptureAllowed), func(e string) bool { return s.bound(e).NoCapture })
+	allowed := s.withBound(s.state.CaptureAllowed, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
+		return b.Proposed.Capture && s.choicesReadable && !d.GetCaptureDenied()
+	})
+	return slices.DeleteFunc(allowed, func(e string) bool { return s.bound(e).NoCapture })
 }
 
 // PolicyChanged reads the policy again and applies it at once: an

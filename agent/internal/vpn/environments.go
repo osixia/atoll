@@ -83,6 +83,7 @@ func (s *Service) removeEnvironment(ctx context.Context, id string) error {
 	s.state.LocalNetwork, s.state.TunnelsOnly = drop(s.state.LocalNetwork), drop(s.state.TunnelsOnly)
 	s.state.NoWired, s.state.NoWifi, s.state.CaptureAllowed = drop(s.state.NoWired), drop(s.state.NoWifi), drop(s.state.CaptureAllowed)
 	s.state.NoNetwork = drop(s.state.NoNetwork)
+	delete(s.state.ChosenDefaults, id)
 	unuse := func(uses []*agentv1.Use) []*agentv1.Use {
 		return slices.DeleteFunc(uses, func(u *agentv1.Use) bool { return u.Environment == id })
 	}

@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"log"
-	"path/filepath"
-	"strconv"
 	"sync"
 
-	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -172,11 +169,11 @@ func (p *personAccounts) lookup(people *persons, person string) (servedAccount, 
 	return servedAccount{uid: uid, gid: uid, name: name}, nil
 }
 
-// bindAccount gives the space the account uid, its clear folder with it.
+// bindAccount gives the space the account uid.
 func (p *personalSpace) bindAccount(uid int) {
 	p.following.Lock()
 	defer p.following.Unlock()
-	p.uid, p.clear = uid, filepath.Join(agentipc.People, strconv.Itoa(uid))
+	p.uid = uid
 }
 
 // account is the account of the vaults: the one bound, else uid.

@@ -28,7 +28,7 @@ func deletionComputer(t *testing.T) (*personDeletion, string, *bool, *int) {
 	if err := tr.admitted.SetActivation(id, strings.Repeat("A", recoveryLength)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tr.store.Set(id, policy.Policy{Vault: &policy.Setting[bool]{Value: true, Imposed: true}}); err != nil {
+	if _, err := tr.store.Set(id, policy.Policy{Welcome: &policy.Setting[bool]{Value: true, Imposed: true}}); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -77,7 +77,7 @@ func TestRemovePersonKeepsOthersAndRevokesAllAccess(t *testing.T) {
 	if tr.vaults.keys.Has(id) || tr.vaults.pins.Has(id) || len(d.retained.Of(id)) != 0 {
 		t.Fatal("credentials retained")
 	}
-	if p := tr.store.Effective(id); p.Vault != nil {
+	if p := tr.store.Effective(id); p.Welcome != nil {
 		t.Fatal("policy retained")
 	}
 	if len(tr.people.pendingRemovals()) != 0 {

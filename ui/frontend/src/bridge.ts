@@ -325,6 +325,7 @@ const devices: readonly Device[] = ['camera', 'wifi', 'cable', 'usb', 'bluetooth
 // it waits or runs.
 export type FileOutcome = '' | 'sent' | 'noSpace' | 'busy' | 'sourceCanceled' | 'canceled' | 'sourceFailed' | 'destinationFailed' | 'failed';
 export interface FileOffer {
+  revision: number;
   source: string; offerId: number; name: string; items: number; files: number; folders: number; size: number;
   skipped: number; tooLarge: boolean; arrivalPending?: boolean;
   // opening: the destination chosen while it opens, before the send starts.
@@ -424,7 +425,7 @@ export interface State {
   // visible: the window shows, maybe since before the page was ready.
   view: View; visible: boolean; device: Device;
   // The islet whose send the view of the files shows: each send its view.
-  filesSource: string;
+  filesSource: string; filesRevision: number;
   // The sources whose islet the destination of their send covers on the
   // screen of the view, since its « Afficher »: « Revenir à » shows it again.
   filesBack?: string[];
@@ -481,13 +482,12 @@ export interface State {
   // once it told it; without a code (protected), always open; until and
   // retryAfter in milliseconds, 0 without.
   admin: AdminState;
-  // The vault of the person (ARCHITECTURE.md 6.0.1): this computer has them,
-  // the person has one, the policy imposes it.
+  // The personal vault (ARCHITECTURE.md 6.0.1).
   // minSecret: the fewest characters of a new code of unlocking, 0 for none.
   // keyOffered: a security key may protect it here; key: it opens by the
   // key of the person; administratorRecovers: the administrator code opens
   // it again, in place of a recovery code.
-  vault?: {available: boolean; exists: boolean; required: boolean; minSecret: number; keyOffered?: boolean; key?: boolean; administratorRecovers?: boolean; minKeyCode?: number; keyRequired?: boolean; keyRequiredBy?: string};
+  vault?: {available: boolean; exists: boolean; minSecret: number; keyOffered?: boolean; key?: boolean; administratorRecovers?: boolean; minKeyCode?: number; keyRequired?: boolean; keyRequiredBy?: string};
   // The people of the computer, osixia-atoll-agent's; personsAddable on our ISO,
   // where an administrator adds one (ARCHITECTURE.md 2.1).
   persons?: Person[] | null; personsAddable?: boolean;
@@ -680,8 +680,6 @@ interface API {
   AdoptPrivateNetwork(place: string): Promise<void>;
   ReleasePrivateNetwork(place: string): Promise<void>;
   ShowAdmin(on: boolean): Promise<void>;
-  // Starts the interface again on the choice of a secret for the space.
-  ProtectSpace(): Promise<void>;
   SetEthernetEnabled(name: string, enabled: boolean): Promise<void>;
   SetAllEthernetEnabled(enabled: boolean): Promise<void>;
   // A fixed address for the port name, or the automatic back (null); the
@@ -742,7 +740,6 @@ interface API {
   RemoveBackground(): Promise<void>;
   SetOrganization(name: string, logo: string): Promise<void>;
   SetOrganizationSupport(name: string, hours: string, phone: string, email: string): Promise<void>;
-  RemoveSecret(ticket: string): Promise<void>;
   VerifySecret(current: string): Promise<string>;
   CancelSecretChange(ticket: string): Promise<void>;
   ChangeSecret(ticket: string, secret: string, useKey: boolean): Promise<void>;
@@ -902,12 +899,12 @@ interface API {
   SetIsletOpenURLs(id: string, enabled: boolean): Promise<void>;
   RetryGuestUpdate(id: string): Promise<void>;
   SetIsletFiles(id: string, send: boolean, receive: boolean): Promise<void>;
-  SendFiles(source: string, destination: string): Promise<void>;
-  DeclineFiles(source: string): Promise<void>;
+  SendFiles(source: string, destination: string, revision: number): Promise<void>;
+  DeclineFiles(source: string, revision: number): Promise<void>;
   CancelFiles(source: string): Promise<void>;
   DismissFiles(source: string): Promise<void>;
   // Sends again, to the same destination, a send that may leave again (FileOffer.retry).
-  RetryFiles(source: string): Promise<void>;
+  RetryFiles(source: string, revision: number): Promise<void>;
   // « Afficher » while a send waits for a login: its destination on the
   // screen of the view, the source kept to go back to (filesBack).
   ShowFilesDestination(source: string): Promise<void>;
@@ -1324,14 +1321,6 @@ export interface IsletUpdates {
 
 export interface TransferPerson {recovery_required?:boolean;key: string; name: string; policy: boolean; settings?: boolean; catalogs?: boolean; islets?: string[]; islet_names?: Record<string,string>; secrets?:string[]; secret_names?:Record<string,string>}
 export interface TransferSelection {purpose: 'restore' | 'model'; organization: boolean; computer: boolean; public_name: boolean; inventory_number: boolean; people: TransferPerson[]; base_state: boolean; apply?: boolean; operation_id?:string; activation_codes?: boolean}
-
-export function onVaultRemovalProgress(callback: (done: number, total: number) => void): () => void {
-  return window.runtime?.EventsOn('vault-removal-progress', value => {
-    if (!value || typeof value !== 'object') return;
-    const {done, total} = value as {done: number; total: number};
-    if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && total >= 0) callback(done, total);
-  }) ?? (() => {});
-}
 
 // The fewest characters of a new PIN and of a new long code, and the
 // security key imposed, in the policy of the person.

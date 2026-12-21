@@ -69,6 +69,7 @@ type fileSends struct {
 	managed *managedIslets
 	// start starts the relay of a send; replaced in the tests.
 	start func(src, dst *net.UnixConn, s *agentv1.FileSend, limit uint64) (relay, error)
+	audit *log.Logger
 	sends []*runningSend
 	// URL openings share the files port, exclusively with file sends.
 	urlBusy map[string]bool
@@ -93,7 +94,7 @@ type runningSend struct {
 const fileSendingFile = "file-sending.pb"
 
 func openFileSends(files personaldir.Files, envs []string, session int) (*fileSends, error) {
-	s := &fileSends{files: files, envs: newEnvSet(envs), session: session, start: startRelay}
+	s := &fileSends{files: files, envs: newEnvSet(envs), session: session, start: startRelay, audit: log.Default()}
 	s.rules, s.chosen = readSendingRules(files, fileSendingFile, nil)
 	return s, nil
 }
@@ -300,7 +301,7 @@ func (s *fileSends) refusal(src, dst string) error {
 }
 
 // send checks a send the person accepted, then starts its relay.
-func (s *fileSends) send(fs *agentv1.FileSend) error {
+func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 	if fs == nil || fs.OfferId == 0 {
 		return errors.New("Envoi inconnu.")
 	}
@@ -311,6 +312,15 @@ func (s *fileSends) send(fs *agentv1.FileSend) error {
 	}
 	if err := files.CheckName(fs.SourceName); err != nil {
 		return errors.New("Nom d’îlot invalide.")
+	}
+	// Only known islet IDs belong in the journal. Never log the display
+	// name, guest paths or a free-form reason supplied by a peer.
+	if s.envs.contains(fs.Source) && s.envs.contains(fs.Destination) {
+		defer func() {
+			if err != nil {
+				s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "NOT_STARTED")
+			}
+		}()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -346,6 +356,7 @@ func (s *fileSends) send(fs *agentv1.FileSend) error {
 	r := &runningSend{state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
 		TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize}, totals: totals, kill: rl.kill}
 	s.sends = append(s.sends, r)
+	s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "STARTED")
 	go s.follow(r, rl)
 	return nil
 }
@@ -453,6 +464,14 @@ func (s *fileSends) end(r *runningSend, o agentv1.FileSendState_Outcome, renamed
 	if o == agentv1.FileSendState_OUTCOME_SENT {
 		r.state.Entries, r.state.Bytes = r.state.TotalEntries, r.state.TotalSize
 	}
+	s.logSend(r.state.Source, r.state.Destination, r.state.OfferId, r.totals, r.state.Bytes, o.String())
+}
+
+// The relay reports aggregate progress. On failure it is only the last
+// progress seen, not proof that any file was kept by the destination.
+func (s *fileSends) logSend(src, dst string, offer uint32, totals files.Totals, progress uint64, outcome string) {
+	s.audit.Printf("file-send source=%.128q destination=%.128q offer=%d items=%d files=%d folders=%d total_bytes=%d reported_bytes=%d outcome=%s",
+		src, dst, offer, totals.Items, totals.Files, totals.Folders, totals.Size, progress, outcome)
 }
 
 func outcomeOf(o filerelayv1.Result_Outcome) agentv1.FileSendState_Outcome {

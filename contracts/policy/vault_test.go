@@ -2,29 +2,11 @@ package policy
 
 import "testing"
 
-func TestVaultNow(t *testing.T) {
-	for _, c := range []struct {
-		vault             *Setting[bool]
-		all               bool
-		required, offered bool
-	}{
-		{nil, false, false, true},
-		{&Setting[bool]{Value: true}, false, false, true},
-		{&Setting[bool]{Value: false}, false, false, false},
-		{&Setting[bool]{Value: true, Imposed: true}, false, true, true},
-		{&Setting[bool]{Value: true}, true, true, true},
-	} {
-		required, offered := Policy{Vault: c.vault, Imposed: c.all}.VaultNow()
-		if required != c.required || offered != c.offered {
-			t.Errorf("%+v %v: %v %v", c.vault, c.all, required, offered)
-		}
-	}
+func TestWelcomeShown(t *testing.T) {
 	if !(Policy{}).WelcomeShown() || (Policy{Welcome: &Setting[bool]{}}).WelcomeShown() {
 		t.Fatal("welcome")
 	}
-	if (Policy{Vault: &Setting[bool]{Imposed: true}}).validateVault() == nil {
-		t.Fatal("vault forbidden")
-	}
+
 }
 
 // The fewest characters of a new code are the policy's, proposed or imposed

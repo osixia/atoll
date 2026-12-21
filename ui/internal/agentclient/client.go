@@ -1154,13 +1154,10 @@ type Admin struct {
 	RetryAfter int64 `json:"retryAfter"`
 }
 
-// Vault is the vault of the person (ARCHITECTURE.md 6.0.1): whether this
-// computer has them, whether the person has one, and whether the policy
-// imposes it.
+// Vault describes the personal vault and the ways to open it.
 type Vault struct {
 	Available bool `json:"available"`
 	Exists    bool `json:"exists"`
-	Required  bool `json:"required"`
 	// MinSecret is the fewest characters of a new code, 0 for none.
 	MinSecret int32 `json:"minSecret"`
 	// KeyOffered: a security key may protect the vault here; Key: the
@@ -1185,7 +1182,7 @@ func (c *Client) Vault() Vault {
 	if c.vault == nil || !c.state.Available {
 		return Vault{}
 	}
-	return Vault{Available: c.vault.Available, Exists: c.vault.Exists, Required: c.vault.Required, MinSecret: c.vault.MinSecret, KeyOffered: c.vault.KeyOffered, Key: c.vault.Key, AdministratorRecovers: c.vault.AdministratorRecovers, MinKeyCode: c.vault.MinKeyCode, KeyRequired: c.vault.KeyRequired, KeyRequiredBy: c.vault.KeyRequiredBy}
+	return Vault{Available: c.vault.Available, Exists: c.vault.Exists, MinSecret: c.vault.MinSecret, KeyOffered: c.vault.KeyOffered, Key: c.vault.Key, AdministratorRecovers: c.vault.AdministratorRecovers, MinKeyCode: c.vault.MinKeyCode, KeyRequired: c.vault.KeyRequired, KeyRequiredBy: c.vault.KeyRequiredBy}
 }
 
 // Admin gives the administrator mode as the agent last told it.

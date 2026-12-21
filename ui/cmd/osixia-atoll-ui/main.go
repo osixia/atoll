@@ -146,7 +146,7 @@ func main() {
 		return
 	}
 	// The space of the person first (ARCHITECTURE.md 6.0.1): their vault
-	// opened, or offered, before anything of theirs is read.
+	// opened before anything of theirs is read.
 	// On our ISO, the start window under its own account: its socket, the
 	// actions of the start alone; it never goes on to the interface, nor
 	// reaches the guest gateway (ARCHITECTURE.md 6.0.1, 7.1).
@@ -242,14 +242,6 @@ func main() {
 	})
 	if err := wapp.Run(); err != nil {
 		log.Fatal(err)
-	}
-	// Started again in place of itself, on the window of the vault.
-	if app.Restarting() {
-		self, err := os.Executable()
-		if err != nil {
-			log.Fatal(err)
-		}
-		log.Fatal(syscall.Exec(self, os.Args, os.Environ()))
 	}
 }
 

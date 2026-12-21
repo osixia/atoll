@@ -62,15 +62,15 @@ func TestOfferOfAHiddenIsletIsRefused(t *testing.T) {
 func TestHidingChooserDeclinesOnlyUnchosenOffer(t *testing.T) {
 	c, g, _, _ := setup()
 	c.Offer(offer("internet", 1))
-	if err := c.Accept(context.Background(), "internet", "travail", nil); err != nil {
+	if err := c.Accept(context.Background(), "internet", "travail", 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	c.Offer(offer("perso", 2))
-	c.DeclineUnchosen("internet")
+	c.DeclineUnchosen("internet", 1)
 	if len(c.Offers()) != 2 || len(g.closed) != 0 {
 		t.Fatalf("running send was affected: %+v %v", c.Offers(), g.closed)
 	}
-	c.DeclineUnchosen("perso")
+	c.DeclineUnchosen("perso", 2)
 	remaining := c.Offers()
 	if len(remaining) != 1 || remaining[0].Source != "internet" || remaining[0].Destination != "travail" {
 		t.Fatalf("remaining: %+v", remaining)
@@ -78,7 +78,7 @@ func TestHidingChooserDeclinesOnlyUnchosenOffer(t *testing.T) {
 	if len(g.closed) != 1 || g.closed[0] != "perso 2 not sent" {
 		t.Fatalf("closed offers: %v", g.closed)
 	}
-	c.DeclineUnchosen("perso")
+	c.DeclineUnchosen("perso", 2)
 	if len(g.closed) != 1 {
 		t.Fatal("abandoned offer closed twice")
 	}
@@ -90,7 +90,7 @@ func TestHidingChooserKeepsDestinationOpening(t *testing.T) {
 	opening, proceed := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- c.Accept(context.Background(), "internet", "travail", func(ctx context.Context) error {
+		done <- c.Accept(context.Background(), "internet", "travail", 1, func(ctx context.Context) error {
 			close(opening)
 			select {
 			case <-proceed:
@@ -101,7 +101,7 @@ func TestHidingChooserKeepsDestinationOpening(t *testing.T) {
 		})
 	}()
 	<-opening
-	c.DeclineUnchosen("internet")
+	c.DeclineUnchosen("internet", 1)
 	remaining := c.Offers()
 	if len(remaining) != 1 || remaining[0].Opening != "travail" {
 		t.Fatalf("opening disappeared: %+v", remaining)
@@ -120,7 +120,7 @@ func TestAcceptAndFollow(t *testing.T) {
 	var receipts []bool
 	c.Ended = func(_, _ string, sent bool) { receipts = append(receipts, sent) }
 	c.Offer(offer("internet", 3))
-	if err := c.Accept(context.Background(), "internet", "travail", nil); err != nil {
+	if err := c.Accept(context.Background(), "internet", "travail", 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.sends) != 1 || a.sends[0].SourceName != "Reçu de Internet _ web" || a.sends[0].Destination != "travail" {
@@ -129,7 +129,7 @@ func TestAcceptAndFollow(t *testing.T) {
 	if len(g.opened) != 2 || g.opened[0] != "internet" || g.opened[1] != "travail" {
 		t.Fatalf("opened %v", g.opened)
 	}
-	if err := c.Accept(context.Background(), "internet", "perso", nil); err == nil {
+	if err := c.Accept(context.Background(), "internet", "perso", 1, nil); err == nil {
 		t.Fatal("accepted twice")
 	}
 	// A gateway that sends the open offer again changes nothing.
@@ -175,14 +175,14 @@ func TestRefusedByTheAgent(t *testing.T) {
 	}
 	c.Offer(offer("internet", 3))
 	a.err = errors.New("fermé")
-	if err := c.Accept(context.Background(), "internet", "travail", nil); err == nil {
+	if err := c.Accept(context.Background(), "internet", "travail", 1, nil); err == nil {
 		t.Fatal("accepted")
 	}
 	if o := c.Offers()[0]; o.Destination != "" || o.Problem != "fermé" || len(ended) != 1 || ended[0] != "internet travail" || len(g.opened) != 0 {
 		t.Fatalf("%+v %v", o, g.opened)
 	}
 	// The person may still choose another one, or decline.
-	c.Decline("internet")
+	c.Decline("internet", 1)
 	if len(c.Offers()) != 0 || g.closed[0] != "internet 3 not sent" {
 		t.Fatalf("%v", g.closed)
 	}
@@ -191,7 +191,7 @@ func TestRefusedByTheAgent(t *testing.T) {
 func TestUnknownToTheAgentFails(t *testing.T) {
 	c, g, _, _ := setup()
 	c.Offer(offer("internet", 3))
-	_ = c.Accept(context.Background(), "internet", "travail", nil)
+	_ = c.Accept(context.Background(), "internet", "travail", 1, nil)
 	c.Update(nil)
 	// Kept open for another try, closed once the view is.
 	if o := c.Offers()[0]; o.Outcome != Failed || !o.Retry || len(g.closed) != 0 {
@@ -208,7 +208,7 @@ func TestRetryAfterAFailure(t *testing.T) {
 	var ended []bool
 	c.Ended = func(_, _ string, sent bool) { ended = append(ended, sent) }
 	c.Offer(offer("internet", 3))
-	if err := c.Accept(context.Background(), "internet", "travail", nil); err != nil {
+	if err := c.Accept(context.Background(), "internet", "travail", 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	first := &agentv1.FileSendState{Source: "internet", Destination: "travail", OfferId: 3, Bytes: 4,
@@ -217,17 +217,17 @@ func TestRetryAfterAFailure(t *testing.T) {
 	if o := c.Offers()[0]; o.Outcome != DestinationFailed || !o.Retry || len(g.closed) != 0 || len(ended) != 1 || ended[0] {
 		t.Fatalf("%+v %v %v", o, g.closed, ended)
 	}
-	destination, err := c.Retry("internet")
+	destination, err := c.Retry("internet", 1)
 	if err != nil || destination != "travail" {
 		t.Fatalf("%q %v", destination, err)
 	}
 	if o := c.Offers()[0]; o.Destination != "" || o.Outcome != "" || o.Retry || o.Bytes != 0 {
 		t.Fatalf("not reset: %+v", o)
 	}
-	if _, err := c.Retry("internet"); err == nil {
+	if _, err := c.Retry("internet", 1); err == nil {
 		t.Fatal("retried twice")
 	}
-	if err := c.Accept(context.Background(), "internet", destination, nil); err != nil {
+	if err := c.Accept(context.Background(), "internet", destination, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.sends) != 2 || a.sends[1].OfferId != 3 {
@@ -250,12 +250,12 @@ func TestRetryAfterAFailure(t *testing.T) {
 func TestCanceledIsNotRetried(t *testing.T) {
 	c, g, _, _ := setup()
 	c.Offer(offer("internet", 3))
-	_ = c.Accept(context.Background(), "internet", "travail", nil)
+	_ = c.Accept(context.Background(), "internet", "travail", 1, nil)
 	c.Update([]*agentv1.FileSendState{{Source: "internet", OfferId: 3, Outcome: agentv1.FileSendState_OUTCOME_CANCELED}})
 	if o := c.Offers()[0]; o.Retry || len(g.closed) != 1 {
 		t.Fatalf("%+v %v", o, g.closed)
 	}
-	if _, err := c.Retry("internet"); err == nil {
+	if _, err := c.Retry("internet", 1); err == nil {
 		t.Fatal("retried")
 	}
 	c.Dismiss("internet")
@@ -269,11 +269,11 @@ func TestTooLargeAndSelf(t *testing.T) {
 	big := offer("internet", 1)
 	big.TooLarge = true
 	c.Offer(big)
-	if err := c.Accept(context.Background(), "internet", "travail", nil); err == nil {
+	if err := c.Accept(context.Background(), "internet", "travail", 1, nil); err == nil {
 		t.Fatal("too large accepted")
 	}
 	c.Offer(offer("perso", 2))
-	if err := c.Accept(context.Background(), "perso", "perso", nil); err == nil {
+	if err := c.Accept(context.Background(), "perso", "perso", 2, nil); err == nil {
 		t.Fatal("sent to itself")
 	}
 	if len(a.sends) != 0 {
@@ -288,7 +288,7 @@ func TestCancel(t *testing.T) {
 	if len(a.canceled) != 0 {
 		t.Fatal("canceled an offer not accepted")
 	}
-	_ = c.Accept(context.Background(), "internet", "travail", nil)
+	_ = c.Accept(context.Background(), "internet", "travail", 1, nil)
 	_ = c.Cancel(context.Background(), "internet")
 	if len(a.canceled) != 1 {
 		t.Fatal("not canceled")
@@ -303,14 +303,28 @@ func TestCancel(t *testing.T) {
 	}
 }
 
-func TestNewOfferAsks(t *testing.T) {
-	c, _, _, _ := setup()
-	var asked []string
-	c.Asked = func(id string) { asked = append(asked, id) }
-	c.Offer(offer("hidden", 1))
-	c.Offer(offer("internet", 2))
-	if len(asked) != 1 || asked[0] != "internet" {
-		t.Fatalf("asked %v", asked)
+func TestReconnectCannotReuseChoice(t *testing.T) {
+	c, g, a, changes := setup()
+	c.Offer(offer("internet", 1))
+	first := c.Offers()[0]
+	if *changes != 1 || len(a.sends) != 0 || len(g.opened) != 0 {
+		t.Fatal("offer should only notify the bar")
+	}
+	c.Disconnected("internet")
+	replacement := offer("internet", 1)
+	replacement.Name = "autre.pdf"
+	c.Offer(replacement)
+	c.DeclineUnchosen("internet", first.Revision)
+	c.Decline("internet", first.Revision)
+	if err := c.Accept(t.Context(), "internet", "travail", first.Revision, nil); err != errGone || len(a.sends) != 0 {
+		t.Fatalf("stale click: %v, %v", err, a.sends)
+	}
+	current := c.Offers()
+	if len(current) != 1 || current[0].Name != replacement.Name || current[0].Revision == first.Revision {
+		t.Fatalf("replacement lost: %v", current)
+	}
+	if err := c.Accept(t.Context(), "internet", "travail", current[0].Revision, nil); err != nil || len(a.sends) != 1 {
+		t.Fatalf("fresh choice: %v", err)
 	}
 }
 
@@ -324,7 +338,7 @@ func TestAcceptWaitsForTheDestination(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- c.Accept(context.Background(), "internet", "travail", func(ctx context.Context) error {
+		done <- c.Accept(context.Background(), "internet", "travail", 1, func(ctx context.Context) error {
 			close(started)
 			select {
 			case <-release:
@@ -345,7 +359,7 @@ func TestAcceptWaitsForTheDestination(t *testing.T) {
 	if o := c.Offers(); !o[0].Waiting {
 		t.Fatalf("not waiting: %+v", o)
 	}
-	c.Decline("internet")
+	c.Decline("internet", 1)
 	if err := <-done; err != nil {
 		t.Fatalf("declined while opening: %v", err)
 	}
@@ -355,14 +369,14 @@ func TestAcceptWaitsForTheDestination(t *testing.T) {
 
 	// Ready, the send goes to osixia-atoll-agent; not ready, the offer waits again.
 	c.Offer(offer("internet", 3))
-	if err := c.Accept(context.Background(), "internet", "travail", func(context.Context) error { return errors.New("pas prêt") }); err == nil {
+	if err := c.Accept(context.Background(), "internet", "travail", 2, func(context.Context) error { return errors.New("pas prêt") }); err == nil {
 		t.Fatal("accepted a destination not ready")
 	}
 	if o := c.Offers(); len(o) != 1 || o[0].Opening != "" || len(c.Busy()) != 0 || len(a.sends) != 0 {
 		t.Fatalf("after a failed opening: %+v busy %v", o, c.Busy())
 	}
 	close(release)
-	if err := c.Accept(context.Background(), "internet", "travail", func(context.Context) error { return nil }); err != nil {
+	if err := c.Accept(context.Background(), "internet", "travail", 2, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.sends) != 1 || c.Offers()[0].Destination != "travail" {
@@ -390,7 +404,7 @@ func TestOfferOutOfTheContractIsRefused(t *testing.T) {
 	if got := c.Offers(); len(got) != 1 || !got[0].TooLarge {
 		t.Fatalf("totals out of the contract not too large: %v", got)
 	}
-	if err := c.Accept(context.Background(), "internet", "travail", nil); err == nil || len(a.sends) != 0 {
+	if err := c.Accept(context.Background(), "internet", "travail", 1, nil); err == nil || len(a.sends) != 0 {
 		t.Fatal("sent", err, a.sends)
 	}
 }

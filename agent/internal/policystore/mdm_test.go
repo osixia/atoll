@@ -58,6 +58,39 @@ func managedStore(t *testing.T) (*Store, string) {
 	return s, dir
 }
 
+// Zero means unlimited. It must survive a restart and only the
+// organisation can switch a locked rate to or from that value.
+func TestMDMDownloadRate(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for revision, rate := range []int{4, 0, 1} {
+		doc := signed(t, policy.MDMComputer, "", uint64(revision+1),
+			map[string]policy.Lock{"updateDownloadMiB": policy.LockAll},
+			policy.Computer{UpdateDownloadMiB: &policy.Setting[int]{Value: rate}})
+		if changed, err := s.InstallMDM(testAnchor, [][]byte{doc}); err != nil || !changed {
+			t.Fatalf("install rate %d: %v, %v", rate, changed, err)
+		}
+		s, err = Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.ShownComputer().Locked["updateDownloadMiB"] != policy.LockAll {
+			t.Fatal("download rate appears editable")
+		}
+		asked := s.Computer()
+		asked.UpdateDownloadMiB = &policy.Setting[int]{Value: 2}
+		if _, err := s.SetComputer(asked); !errors.Is(err, policy.ErrLockedByOrganization) {
+			t.Fatalf("override of rate %d: %v", rate, err)
+		}
+		if got := s.Computer().DownloadMiBPerSecond(); got != rate {
+			t.Fatalf("download rate %d, want %d", got, rate)
+		}
+	}
+}
+
 // What the MDM locks for everyone is refused to the administrator, for the
 // computer and for a person; what it locks for the person, the
 // administrator lifts; what it leaves free is a default, which the

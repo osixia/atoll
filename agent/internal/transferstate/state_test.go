@@ -120,6 +120,7 @@ func TestDeselectingTunnelKeepsDirectNetworkBlocked(t *testing.T) {
 	m, _ := Decode("network-state.pb", state["network-state.pb"])
 	network := m.(*agentv1.StoredState)
 	network.NoNetwork = nil
+	network.ChosenDefaults = map[string]*agentv1.IsletNetworkDefaults{"islet-old": {NetworkAllowed: true}}
 	network.TunnelsOnly = []string{"islet-old"}
 	state["network-state.pb"] = encode(t, network)
 	filtered, err := state.Filter(true, nil)
@@ -128,8 +129,37 @@ func TestDeselectingTunnelKeepsDirectNetworkBlocked(t *testing.T) {
 	}
 	m, _ = Decode("network-state.pb", filtered["network-state.pb"])
 	restored := m.(*agentv1.StoredState)
-	if len(restored.NoNetwork) != 1 || restored.NoNetwork[0] != "islet-old" {
+	if len(restored.NoNetwork) != 1 || restored.NoNetwork[0] != "islet-old" || restored.ChosenDefaults["islet-old"].GetNetworkAllowed() {
 		t.Fatal("deselecting credential opened direct network")
+	}
+}
+
+func TestNetworkChoicesFollowPersonalSettings(t *testing.T) {
+	input := fixture(t)
+	const name = "network-state.pb"
+	m, _ := Decode(name, input[name])
+	m.(*agentv1.StoredState).ChosenDefaults = map[string]*agentv1.IsletNetworkDefaults{
+		"islet-old":  {CaptureDenied: true, LocalDenied: true},
+		"unselected": {WifiAllowed: true},
+	}
+	input[name] = encode(t, m)
+	for _, settings := range []bool{false, true} {
+		out, err := input.Filter(settings, []string{"vpn:vpn1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, err = out.Remap(map[string]string{"islet-old": "islet-new"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Decode(name, out[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := got.(*agentv1.StoredState).ChosenDefaults
+		if settings && (len(d) != 1 || !d["islet-new"].GetCaptureDenied() || !d["islet-new"].GetLocalDenied()) || !settings && len(d) != 0 {
+			t.Fatalf("settings=%v: %v", settings, d)
+		}
 	}
 }
 

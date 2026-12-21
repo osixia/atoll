@@ -16,6 +16,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -543,17 +544,37 @@ func checkEmpty(ctx context.Context, disk string) error {
 			return fmt.Errorf("%w: /dev/%s has partitions", errNotEmpty, disk)
 		}
 	}
-	cmd := exec.CommandContext(ctx, "blkid", "-p", "-o", "export", "/dev/"+disk)
-	err = cmd.Run()
+	return checkSignatures(ctx, "/dev/"+disk)
+}
+
+// blkid -p exits with 2 both when no signature is found and when the
+// device cannot be opened, sometimes without a diagnostic. Require a
+// successful, empty, read-only listing as well. Never parse disk labels.
+func checkSignatures(ctx context.Context, path string) error {
+	var out, diagnostic bytes.Buffer
+	probe := exec.CommandContext(ctx, "blkid", "-p", "-o", "export", path)
+	probe.Stdout, probe.Stderr = &limited{&out, 0}, &limited{&diagnostic, 0}
+	err := probe.Run()
 	var exit *exec.ExitError
-	switch {
-	case errors.As(err, &exit) && exit.ExitCode() == 2: // nothing found
-		return nil
-	case err != nil:
-		return fmt.Errorf("blkid /dev/%s: %w", disk, err)
-	default:
-		return fmt.Errorf("%w: signature on /dev/%s", errNotEmpty, disk)
+	if err == nil {
+		return fmt.Errorf("%w: signature on %s", errNotEmpty, path)
 	}
+	if !errors.As(err, &exit) || exit.ExitCode() != 2 || out.Len() != 0 || diagnostic.Len() != 0 {
+		return fmt.Errorf("blkid %s: %w", path, err)
+	}
+
+	list := exec.CommandContext(ctx, "wipefs", "--no-act", "--noheadings", "--output", "TYPE", path)
+	list.Stdout, list.Stderr = &limited{&out, 0}, &limited{&diagnostic, 0}
+	if err := list.Run(); err != nil {
+		return fmt.Errorf("listing signatures on %s: %w", path, err)
+	}
+	if diagnostic.Len() != 0 {
+		return fmt.Errorf("warning while listing signatures on %s", path)
+	}
+	if out.Len() != 0 {
+		return fmt.Errorf("%w: signature on %s", errNotEmpty, path)
+	}
+	return nil
 }
 
 // Recheck the disk after verifying the installation media. Its name

@@ -4,35 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 )
-
-func TestExportWorkspaceForAnUnencryptedSpace(t *testing.T) {
-	v, f := newFake(t)
-	v.ExportWork = filepath.Join(filepath.Dir(v.Images), "workspace")
-	v.ExportClear = filepath.Join(filepath.Dir(v.Images), "people")
-	v.WorkMount = v.Mount
-	w := who{uid: uint32(os.Getuid()), person: "alice"}
-	dir := filepath.Join(v.ExportClear, strconv.Itoa(os.Getuid()), w.person)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if outcome, err := v.openExportWork(t.Context(), w, 128<<20); err != nil || outcome != vaultv1.Outcome_OUTCOME_DONE {
-		t.Fatalf("clear space workspace: %v %v", outcome, err)
-	}
-	if !f.mounts[filepath.Join(v.ExportWork, w.person)] {
-		t.Fatal("workspace not mounted")
-	}
-	if err := v.CloseStaleExports(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if f.mounts[filepath.Join(v.ExportWork, w.person)] {
-		t.Fatal("orphaned workspace still mounted")
-	}
-}
 
 func TestExportWorkspaceRequiresReadOnlySourceAndCleansUp(t *testing.T) {
 	v, f := newFake(t)

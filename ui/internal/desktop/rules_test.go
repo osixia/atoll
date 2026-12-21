@@ -401,24 +401,9 @@ func TestDefaultIslet(t *testing.T) {
 	}
 }
 
-func TestVaultRequirementIsPerPerson(t *testing.T) {
-	original := policy.Policy{BatteryPercentage: &policy.Setting[bool]{Value: true}}
-	p, err := withRule(original, "vault", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if required, _ := p.VaultNow(); !required {
-		t.Fatal("vault not imposed")
-	}
-	if p.BatteryPercentage == nil {
-		t.Fatal("other rule lost")
-	}
-	p, err = withRule(p, "vault", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if required, _ := p.VaultNow(); required || p.Vault != nil {
-		t.Fatal("vault still imposed")
+func TestCannotDisableVault(t *testing.T) {
+	if _, err := withRule(policy.Policy{}, "vault", true); err == nil {
+		t.Fatal("accepted obsolete vault setting")
 	}
 }
 

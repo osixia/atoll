@@ -34,19 +34,24 @@ func isletNames(trusted *envlist.List) func() func(id string) policy.Named {
 	}
 }
 
-// networkBound is what the network bounds of the choices of the person for
-// an islet: what the policy imposes on it, a floor; what it only proposes
-// is shown by the interface until she chooses.
+// The network service applies proposals only where the person has no
+// choice recorded. Only imposed restrictions can refuse a change.
 func networkBound(islets func() func(id string) policy.Islet) func(env string) vpn.Bound {
 	return func(env string) vpn.Bound {
 		i := islets()(env)
 		var b vpn.Bound
-		if m := i.Microphone; m != nil && m.Imposed && !bool(m.Value) {
-			b.NoCapture = true
+		if m := i.Microphone; m != nil {
+			b.NoCapture = m.Imposed && !bool(m.Value)
+			b.Proposed.Capture = !m.Imposed && bool(m.Value)
 		}
-		if n := i.Network; n != nil && n.Imposed {
-			b.NoNetwork, b.NoLocal, b.TunnelsOnly = n.Value.Off, !n.Value.Local, n.Value.TunnelsOnly
-			b.NoWired, b.NoWiFi = n.Value.NoWired, n.Value.NoWiFi
+		if n := i.Network; n != nil {
+			if n.Imposed {
+				b.NoNetwork, b.NoLocal, b.TunnelsOnly = n.Value.Off, !n.Value.Local, n.Value.TunnelsOnly
+				b.NoWired, b.NoWiFi = n.Value.NoWired, n.Value.NoWiFi
+			} else {
+				b.Proposed.NoNetwork, b.Proposed.Local, b.Proposed.TunnelsOnly = n.Value.Off, n.Value.Local, n.Value.TunnelsOnly
+				b.Proposed.NoWired, b.Proposed.NoWiFi = n.Value.NoWired, n.Value.NoWiFi
+			}
 		}
 		return b
 	}

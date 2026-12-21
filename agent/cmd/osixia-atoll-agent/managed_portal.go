@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/fwvm"
+	"github.com/osixia/atoll/agent/internal/netvm"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -57,6 +58,7 @@ type portalVM struct {
 	watch    atomic.Pointer[portalWatch]
 	probe    atomic.Uint64
 	detected func() bool
+	network  func() netvm.PortalNetwork
 	// pending tells that the network was told a new configuration and
 	// has not confirmed the portal for it yet: the page stays open,
 	// closing at the answer if the portal is gone. Nil: never.
@@ -327,7 +329,7 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 	}
 	defer func() {
 		if !p.open {
-			p.closeLocked()
+			p.closeLocked("failed")
 		}
 	}()
 	// Its memory is counted before it starts, to build its snapshot or
@@ -379,22 +381,23 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 
 // close stops the VM: what the page left goes with its overlay at the
 // next restore.
-func (p *portalVM) close() {
+func (p *portalVM) close(result string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.closeLocked()
+	p.closeLocked(result)
 }
 
 func (p *portalVM) closeIfRefused() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.open && p.refused() {
-		p.closeLocked()
+		p.closeLocked("forbidden")
 	}
 }
 
-func (p *portalVM) closeLocked() {
-	if w := p.watch.Swap(nil); w != nil {
+func (p *portalVM) closeLocked(result string) {
+	w := p.watch.Swap(nil)
+	if w != nil {
 		w.mu.Lock()
 		w.timer.Stop()
 		w.cancel()
@@ -404,6 +407,10 @@ func (p *portalVM) closeLocked() {
 		p.display.setEnabled(false)
 	}
 	p.open = false
+	if w != nil {
+		// Record the end now, but don't wait for the journal to stop the VM.
+		defer log.Print(p.sessionRecord(w, result))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentipc.RequestTime)
 	defer cancel()
 	// Stopped unless libvirt says it is off: a state it cannot give, as
@@ -496,7 +503,7 @@ func withPortal(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			return response
 		}
 		if r.Action == agentv1.Action_ACTION_PORTAL_CLOSE {
-			p.close()
+			p.close("closed")
 			return &agentv1.Response{}
 		}
 		if r.Action == agentv1.Action_ACTION_PORTAL_CHECK {

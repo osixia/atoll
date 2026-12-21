@@ -18,6 +18,19 @@ const VirshTime = 15 * time.Second
 
 // Virsh runs virsh on the system libvirt with args, stdin as its input.
 func Virsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	out, err := RunVirsh(ctx, stdin, args...)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("virsh %s: %w", args[0], err)
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return nil, fmt.Errorf("virsh %s: %s", args[0], bytes.TrimSpace(exit.Stderr))
+	}
+	return out, err
+}
+
+// RunVirsh preserves the exit status for callers that must not expose stderr.
+func RunVirsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	if _, bounded := ctx.Deadline(); !bounded {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, VirshTime)
@@ -29,11 +42,7 @@ func Virsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	out, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("virsh %s: %w", args[0], ctx.Err())
-		}
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return nil, fmt.Errorf("virsh %s: %s", args[0], bytes.TrimSpace(exit.Stderr))
+			return nil, ctx.Err()
 		}
 		return nil, err
 	}

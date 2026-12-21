@@ -54,12 +54,6 @@ func withRule(p policy.Policy, rule string, allowed bool) (policy.Policy, error)
 		}
 	}
 	switch rule {
-	case "vault":
-		if allowed {
-			p.Vault = nil
-		} else {
-			p.Vault = &policy.Setting[bool]{Value: true, Imposed: true}
-		}
 	case "securityKey":
 		// Forbidding any other code imposes the security key.
 		if allowed {

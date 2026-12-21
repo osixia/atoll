@@ -165,10 +165,6 @@ type Policy struct {
 	ScreenReaderSpeed *Setting[int]  `json:"screenReaderSpeed,omitempty"`
 	HighContrast      *Setting[bool] `json:"highContrast,omitempty"`
 	StartupSound      *Setting[bool] `json:"startupSound,omitempty"`
-	// Vault is the vault of the person (vault.go): imposed, their space opens
-	// only with their secret; proposed, or absent, it is offered at the
-	// first start, unless proposed off.
-	Vault *Setting[bool] `json:"vault,omitempty"`
 	// PINMin and CodeMin are the fewest characters of a new code of
 	// unlocking, a PIN (and the code given to a security key without one)
 	// and a long code; SecurityKey, imposed true, leaves the security key

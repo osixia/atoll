@@ -5,7 +5,6 @@ import (
 	"errors"
 	"regexp"
 	"runtime"
-	"slices"
 	"syscall"
 
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -52,24 +51,4 @@ func machineLimits() limits {
 		l.memoryMiB = max(int(info.Totalram*uint64(info.Unit)>>20)-ReserveMiB(), 512)
 	}
 	return l
-}
-
-// Using lists the islets, and among them those not shut off: the space of
-// the person moving into their vault (internal/spacemove) needs them closed.
-// They keep their files in the space of their person: osixia-atoll-agent carries
-// them along, closed (ARCHITECTURE.md 2.1). dir is not read.
-func (l *Libvirt) Using(ctx context.Context, dir string) (ids, open []string, err error) {
-	r, err := (agentipc.Client{}).Call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_STATES})
-	if err != nil {
-		return nil, nil, err
-	}
-	for id, state := range r.GetManagedIsletStates() {
-		ids = append(ids, id)
-		if state != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
-			open = append(open, id)
-		}
-	}
-	slices.Sort(ids)
-	slices.Sort(open)
-	return ids, open, nil
 }

@@ -23,7 +23,7 @@ import (
 )
 
 // offered are the disks the window offers, each told empty or not: by
-// blkid alone, never mounted nor read (ARCHITECTURE.md 6.0).
+// partition and signature checks alone, never mounted (ARCHITECTURE.md 6.0).
 func offered(ctx context.Context, sysBlock string, found []string) []*installv1.Disk {
 	var disks []*installv1.Disk
 	for _, name := range found {

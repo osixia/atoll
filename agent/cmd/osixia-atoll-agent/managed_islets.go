@@ -274,21 +274,21 @@ func boundToDomain(owners *envlist.List, id string) bool {
 }
 
 func managedDomain(ctx context.Context, id, uuid string) (func(context.Context, string) ([]byte, error), error) {
-	out, err := sysvm.Virsh(ctx, nil, "domname", uuid)
+	out, err := isletVirsh(ctx, nil, "domname", uuid)
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(string(out)) != agentipc.EnvironmentDomain(id) {
-		return nil, errors.New("libvirt domain does not match the managed islet")
+		return nil, errors.New("Impossible de vérifier l’identité de cet îlot.")
 	}
 	return func(ctx context.Context, action string) ([]byte, error) {
 		if action == "domstats" {
-			return sysvm.Virsh(ctx, nil, action, uuid, "--state", "--raw")
+			return isletVirsh(ctx, nil, action, uuid, "--state", "--raw")
 		}
 		if action == "domdisplay" {
-			return sysvm.Virsh(ctx, nil, action, uuid, "--type", "spice")
+			return isletVirsh(ctx, nil, action, uuid, "--type", "spice")
 		}
-		return sysvm.Virsh(ctx, nil, action, uuid)
+		return isletVirsh(ctx, nil, action, uuid)
 	}, nil
 }
 
@@ -424,7 +424,7 @@ func (d *managedIslet) qemuIdentity(ctx context.Context, id, tap string, inactiv
 	if inactive {
 		args = append(args, "--inactive")
 	}
-	out, err := sysvm.Virsh(ctx, nil, args...)
+	out, err := isletVirsh(ctx, nil, args...)
 	if err != nil {
 		return 0, "", err
 	}
@@ -536,7 +536,7 @@ func managedXMLIdentity(out []byte, id, tap, owner string, inactive bool) (int, 
 		return 0, "", err
 	}
 	if definition.Name != agentipc.EnvironmentDomain(id) {
-		return 0, "", errors.New("libvirt domain does not match the managed islet")
+		return 0, "", errors.New("Impossible de vérifier l’identité de cet îlot.")
 	}
 	// Relabeling would hand the common references under the disk to this
 	// UID, which could then rewrite the islets of other people.
@@ -1276,13 +1276,13 @@ func (d *managedIslet) setNetwork(ctx context.Context, id string) error {
 	if d.network {
 		uid, mac, err := d.qemuIdentity(ctx, id, d.tap, false)
 		if err != nil || uint32(uid) != d.display.hypervisorUID || mac != d.mac {
-			log.Printf("managed islet %s: network kept down: definition %v, account %d, address %q", id, err, uid, mac)
-			_, _ = sysvm.Virsh(ctx, nil, "domif-setlink", d.uuid, d.mac, "down")
+			log.Printf("managed islet %s: network kept down: identity check failed", id)
+			_, _ = isletVirsh(ctx, nil, "domif-setlink", d.uuid, d.mac, "down")
 			return errors.New("Le raccordement réseau de cet îlot n’a pas pu être vérifié.")
 		}
 		link = "up"
 	}
-	_, err := sysvm.Virsh(ctx, nil, "domif-setlink", d.uuid, d.mac, link)
+	_, err := isletVirsh(ctx, nil, "domif-setlink", d.uuid, d.mac, link)
 	return err
 }
 

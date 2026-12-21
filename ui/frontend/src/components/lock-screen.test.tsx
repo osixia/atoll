@@ -35,3 +35,12 @@ test('locked, the security key an islet holds is taken back, then given back at 
     assert.deepEqual(calls, ['take usb-1-1.2', 'give usb-1-1.2']);
   } finally { view.unmount(); (wake as (() => void) | null)?.(); delete window.go; }
 });
+
+test('a missing vault cannot turn the lock into a button without a code', () => {
+  const state = {lock: {phase: 'locked', setAside: true}, devices: [], persons: []} as unknown as State;
+  const view = render(<TooltipProvider><LockScreen state={state}/></TooltipProvider>);
+  try {
+    assert.ok(document.querySelector('input[type="password"]'));
+    assert.equal(document.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled, true);
+  } finally { view.unmount(); }
+});

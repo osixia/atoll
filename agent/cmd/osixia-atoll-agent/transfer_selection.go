@@ -198,9 +198,6 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 				if stateErr != nil {
 					return stateErr
 				}
-				if personalPayload(from) || from.Activation != nil {
-					from.Policy.Vault = &policy.Setting[bool]{Value: true, Imposed: true}
-				}
 				from.SourceIslets = maps.Clone(from.SourceIslets)
 				from.SourceLayers = maps.Clone(from.SourceLayers)
 				for key := range from.SourceIslets {

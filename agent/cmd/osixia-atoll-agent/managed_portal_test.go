@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,8 +12,64 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/netvm"
 	"github.com/osixia/atoll/contracts/policy"
 )
+
+func TestPortalSessionJournal(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "virsh"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var journal bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&journal)
+	for _, result := range []string{"online", "closed", "locked", "forbidden", "expired", "network-changed"} {
+		t.Run(result, func(t *testing.T) {
+			journal.Reset()
+			var online, refused atomic.Bool
+			p := &portalVM{
+				open: true, computer: func() policy.Computer { return policy.Computer{} },
+				detected: func() bool { return !online.Load() }, refused: refused.Load,
+				check: func(context.Context) {},
+				network: func() netvm.PortalNetwork {
+					n := netvm.PortalNetwork{Medium: netvm.WiFi, SSID: "Exemple\n\x1b\xff", Online: online.Load()}
+					if n.Online && result == "network-changed" {
+						n.SSID = "Autre"
+					}
+					return n
+				},
+			}
+			p.startWatch()
+			w := p.watch.Load()
+			switch result {
+			case "online", "network-changed":
+				online.Store(true)
+				p.networkChanged()
+			case "forbidden":
+				refused.Store(true)
+				p.closeIfRefused()
+			case "expired":
+				w.cancel()
+			default:
+				p.close(result)
+			}
+			for deadline := time.Now().Add(time.Second); p.isOpen(); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("still open")
+				}
+			}
+			// A late viewer close must not produce another audit entry.
+			p.close("closed")
+			got := journal.String()
+			want := `portal: network="wifi" ssid="Exemple\n\x1b\xff" opened=` + w.opened.UTC().Format(time.RFC3339Nano) + " duration_ms="
+			if strings.Count(got, "\n") != 1 || !strings.Contains(got, want) || !strings.HasSuffix(got, " result="+result+"\n") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
 
 func TestPortalPolicyRevokesOpenPage(t *testing.T) {
 	dir := t.TempDir()
@@ -32,7 +89,7 @@ esac
 
 	// A VM libvirt says is off is left alone.
 	t.Setenv("PORTAL_TEST_STATE", "5")
-	(&portalVM{}).close()
+	(&portalVM{}).close("closed")
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("a stopped portal VM was destroyed")
 	}

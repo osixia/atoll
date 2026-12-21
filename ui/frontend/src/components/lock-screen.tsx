@@ -58,14 +58,13 @@ export function LockScreen({state}: {state: State}) {
   }, [waiting]);
   const view: VaultView = {
     mode: mine.recoveryCode ? 'recovered' : 'locked',
-    // secret: a code of unlocking to type; without vault, none.
-    first: false, welcome: false, admission: false, admitted: false, secret: !!state.vault?.exists,
+    first: false, welcome: false, admission: false, admitted: false, secret: true,
     organization: startOrganization(state),
-    required: false, wanted: false, retryAfter: 0, error: mine.error,
+    retryAfter: 0, error: mine.error,
     keyboard: '', layouts: null,
     // Locked, the person's own accessibility applies, never the start's.
     accessibility: {screenReader: false, voiceSpeed: 100, highContrast: false, sound: false, by: {}, imposed: {screenReader: false, voiceSpeed: false, highContrast: false}},
-    moving: false, done: 0, total: 0, openIslets: false,
+    moving: false, done: 0, total: 0,
     // In the window of the interface, over its own veil: no picture.
     background: 0,
     recoveryCode: mine.recoveryCode,

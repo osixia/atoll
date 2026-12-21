@@ -39,9 +39,6 @@ func (v *vaults) dropChange() {
 func (v *vaults) CancelChange(ticket string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.removal != nil && sameChangeTicket(v.removal.ticket, ticket) {
-		v.removal = nil
-	}
 	if v.change != nil && sameChangeTicket(v.change.ticket, ticket) {
 		v.dropChange()
 	}
@@ -60,7 +57,6 @@ func (v *vaults) AuthorizeChange(ctx context.Context, current string) (string, e
 	ctx, cancel := checking(ctx)
 	defer cancel()
 	v.dropChange()
-	v.removal = nil
 	v.restore()
 	if v.waitUntil.After(v.now()) {
 		return "", errVaultWait

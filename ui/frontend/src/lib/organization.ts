@@ -13,7 +13,7 @@ export type SettingKey =
   | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalPages' | 'optimizeOnBattery' | 'powerProfile' | 'publicPlace'
   | 'reducedUsbAudio' | 'screenOff' | 'screenReader' | 'screenReaderSpeed' | 'securityKey' | 'speakers' | 'startupSound' | 'stayAwake' | 'stayAwakePublic' | 'usb'
   | 'touchpadTapToClick' | 'touchpadDisableWhileTyping' | 'touchpadDisableWithMouse'
-  | 'usbKindsOff' | 'vault' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
+  | 'usbKindsOff' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
   // The configuration of the computer.
   | 'adminMinutes' | 'backupHours' | 'batteryShutdown' | 'batteryWarning' | 'beforeOpening' | 'blockedModules' | 'export' | 'import' | 'inventoryNumber'
   | 'isolation' | 'memoryReserve' | 'portalMinutes' | 'prepareUpdateKey' | 'publicName' | 'startHighContrast' | 'startScreenOff' | 'startScreenReader'

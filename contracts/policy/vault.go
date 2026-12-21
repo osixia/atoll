@@ -1,37 +1,15 @@
 package policy
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 )
-
-// The vault of the person (ARCHITECTURE.md 6.0.1): their space in an image
-// LUKS2 that opens with their secret. Optional: imposed, the space opens
-// only with it; otherwise the interface offers it at the first start, and
-// the person may say « Pas maintenant » and choose it later.
-
-// VaultNow tells whether the policy requires the vault, and whether the
-// interface offers it at the first start: always, unless proposed off.
-func (p Policy) VaultNow() (required, offered bool) {
-	s := p.Vault
-	if s == nil {
-		return false, true
-	}
-	if Imposed(s, p.Imposed) {
-		return s.Value, s.Value
-	}
-	return false, s.Value
-}
 
 // WelcomeShown tells whether the first start shows its welcome: unless the
 // policy turns it off.
 func (p Policy) WelcomeShown() bool { return p.Welcome == nil || p.Welcome.Value }
 
 func (p Policy) validateVault() error {
-	if s := p.Vault; s != nil && !s.Value && Imposed(s, p.Imposed) {
-		return errors.New("le coffre de la personne s’impose, il ne s’interdit pas")
-	}
 	if s := p.PINMin; s != nil && !slices.Contains(PINMinChoices, s.Value) {
 		return fmt.Errorf("longueur minimale du PIN invalide : %d", s.Value)
 	}

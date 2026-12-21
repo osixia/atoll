@@ -550,7 +550,7 @@ var (
 )
 
 // Unlock ends the lock by the code of unlocking of the person, checked by
-// the vault and counted as at the opening; without vault, without code.
+// the vault and counted as at the opening.
 // Turning off, it is too late: the islets are closing.
 func (l *stationLock) Unlock(ctx context.Context, v *vaults, code string) error {
 	l.mu.Lock()

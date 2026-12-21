@@ -205,7 +205,7 @@ type homeCaller func(ctx context.Context, r *vaultv1.Request) (*vaultv1.Response
 // (ARCHITECTURE.md 2.1). Its directory people/<uid> is made first, reserved
 // to the account (preparePerson).
 func freshPersonHome(ctx context.Context, call homeCaller, person string, uid int) error {
-	if err := preparePerson(agentipc.People, 0, uid, uid, person, true); err != nil {
+	if err := preparePerson(agentipc.People, 0, uid, uid); err != nil {
 		return err
 	}
 	response, err := call(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_REMOVE_HOME, Uid: uint32(uid), Person: person})

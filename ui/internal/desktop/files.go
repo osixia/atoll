@@ -13,6 +13,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/bar"
 	"github.com/osixia/atoll/ui/internal/environments"
 	"github.com/osixia/atoll/ui/internal/filesend"
+	"github.com/osixia/atoll/ui/internal/labwc"
 )
 
 // FileSending is the rule of the computer for the sends between islets
@@ -37,10 +38,12 @@ func (a *App) wireFiles() {
 	a.Files = &filesend.Coordinator{
 		Gateway: a.Gateway,
 		Agent:   a.Agent,
-		// The keyboard focus is not followed yet: an islet shown on a
-		// screen is the closest sign that the person made the offer.
-		Shown: func(id string) bool { return slices.Contains(a.shownIDs(), id) },
-		Name:  a.environmentName,
+		// Check only on receipt. The person will focus the bar to choose
+		// the destination, which must not invalidate an accepted offer.
+		Shown: func(id string) bool {
+			return slices.Contains(a.shownIDs(), id) && labwc.Active(bar.ViewerID(id))
+		},
+		Name: a.environmentName,
 		Changed: func() {
 			a.followFilePresentation()
 			a.emit("files:changed", nil)
@@ -48,7 +51,6 @@ func (a *App) wireFiles() {
 			// A send that ended frees its islets for the background.
 			go a.settle()
 		},
-		Asked: a.askFiles,
 		Ended: a.endedFiles,
 	}
 	a.Gateway.OnOffer = a.Files.Offer
@@ -82,18 +84,12 @@ func (a *App) endedFiles(source, destination string, sent bool) {
 // A result shows in the view of its send, unless the view of another send
 // shows: its icon in the bar tells it ended meanwhile.
 func (a *App) placeFileResult(source string) {
-	a.askFilesOn(a.filesOutput(a.Environments.Screens(source)), source, false)
-}
-
-// askFiles opens the view of the sends on the primary screen of the islet
-// that offers, where the person just chose the files, as a device that waits
-// for a choice opens its own.
-func (a *App) askFiles(source string) {
-	outputs := a.Environments.Screens(source)
-	if len(outputs) == 0 {
-		return
+	for _, o := range a.Files.Offers() {
+		if o.Source == source && o.Outcome != "" {
+			a.showFileResult(a.filesOutput(a.Environments.Screens(source)), source, o.Revision)
+			return
+		}
 	}
-	a.askFilesOn(a.filesOutput(outputs), source, true)
 }
 
 // Never send a result to an unplugged screen. Showing the message does not
@@ -109,22 +105,14 @@ func (a *App) filesOutput(outputs []string) string {
 	return a.viewOutput()
 }
 
-// askFilesOn shows the view of the send of source on output. A new offer
-// (switching) takes the place of the view of another send, which keeps its
-// icon in the bar; a result does not.
-func (a *App) askFilesOn(output, source string, switching bool) {
+// A result must not replace another send or open a new chooser.
+func (a *App) showFileResult(output, source string, revision uint64) {
 	a.mu.Lock()
-	files := a.visible && a.view == ViewMini && a.device == DeviceFiles
-	// Already open, it shows the change by itself, on whichever screen its
-	// icon opened it: showing it again would hide it a moment, or move it
-	// to the screen of the source at the outcome.
-	here := files && a.filesSource == source
-	other := files && a.filesSource != source && !switching
-	if a.visible && a.view == ViewFull || here || other {
+	if a.visible && (a.view == ViewFull || a.view == ViewMini && a.device == DeviceFiles) {
 		a.mu.Unlock()
 		return
 	}
-	a.output, a.device, a.panel, a.filesSource = output, DeviceFiles, "devices", source
+	a.output, a.device, a.panel, a.filesSource, a.filesRevision = output, DeviceFiles, "devices", source, revision
 	a.mu.Unlock()
 	a.show(ViewMini)
 }
@@ -278,7 +266,7 @@ const (
 // background once the send ends. The send starts once the guest agent of the
 // destination is connected, to receive it; the bar says it opens meanwhile,
 // then asks to log in there.
-func (p *API) SendFiles(source, destination string) error {
+func (p *API) SendFiles(source, destination string, revision uint64) error {
 	a := p.app
 	if a.Files == nil {
 		return errNoFiles
@@ -308,7 +296,7 @@ func (p *API) SendFiles(source, destination string) error {
 		}
 		return a.waitGuestAgent(ctx, source, destination, hint)
 	}
-	err := a.Files.Accept(context.Background(), source, destination, ready)
+	err := a.Files.Accept(context.Background(), source, destination, revision, ready)
 	if !running {
 		// Opened only for the send, it goes back to the background once
 		// the send ends, or at once if it did not start; unless the person
@@ -405,23 +393,23 @@ func (a *App) guestAgentReady(ctx context.Context, id string) bool {
 // RetryFiles sends again, to the same destination, a send that ended
 // without arriving and may leave again (filesend.Offer.Retry). It goes as
 // a first one: the destination opens if needed, osixia-atoll-agent checks it.
-func (p *API) RetryFiles(source string) error {
+func (p *API) RetryFiles(source string, revision uint64) error {
 	if p.app.Files == nil {
 		return errNoFiles
 	}
-	destination, err := p.app.Files.Retry(source)
+	destination, err := p.app.Files.Retry(source, revision)
 	if err != nil {
 		return err
 	}
-	return p.SendFiles(source, destination)
+	return p.SendFiles(source, destination, revision)
 }
 
 // DeclineFiles is the « Annuler » of an offer, or « Arrêter l’envoi » while
 // its destination opens: it hides its view, if shown, then refuses it.
-func (p *API) DeclineFiles(source string) {
+func (p *API) DeclineFiles(source string, revision uint64) {
 	p.app.hideFiles(source)
 	if p.app.Files != nil {
-		p.app.Files.Decline(source)
+		p.app.Files.Decline(source, revision)
 	}
 }
 

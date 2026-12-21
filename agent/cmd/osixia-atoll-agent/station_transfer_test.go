@@ -29,7 +29,6 @@ func TestStationLockRefusesCopiesAndTransfers(t *testing.T) {
 		agentv1.Action_ACTION_MANAGED_ISLET_RESTORE, agentv1.Action_ACTION_MANAGED_ISLET_DISCARD_FROZEN,
 		agentv1.Action_ACTION_MANAGED_ISLET_RECLAIM, agentv1.Action_ACTION_EXPORT_POLICY,
 		agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT,
-		agentv1.Action_ACTION_CARRY_PERSON_REFERENCES,
 	} {
 		requests = nil
 		r := call(context.Background(), &agentv1.Request{Action: action})
