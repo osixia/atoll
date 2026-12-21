@@ -306,13 +306,6 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 		return errors.New("Envoi inconnu.")
 	}
 	totals := files.Totals{Items: fs.ItemCount, Files: fs.FileCount, Folders: fs.FolderCount, Size: fs.TotalSize}
-	limit := s.limit()
-	if err := totals.Check(limit); err != nil {
-		return errors.New("Cet envoi est trop gros.")
-	}
-	if err := files.CheckName(fs.SourceName); err != nil {
-		return errors.New("Nom d’îlot invalide.")
-	}
 	// Only known islet IDs belong in the journal. Never log the display
 	// name, guest paths or a free-form reason supplied by a peer.
 	if s.envs.contains(fs.Source) && s.envs.contains(fs.Destination) {
@@ -321,6 +314,13 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 				s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "NOT_STARTED")
 			}
 		}()
+	}
+	limit := s.limit()
+	if err := totals.Check(limit); err != nil {
+		return errors.New("Cet envoi est trop gros.")
+	}
+	if err := files.CheckName(fs.SourceName); err != nil {
+		return errors.New("Nom d’îlot invalide.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

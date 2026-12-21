@@ -112,6 +112,13 @@ func TestFileSendAudit(t *testing.T) {
 				if err := s.send(send); err == nil || journal.String() != prefix+"0 outcome=NOT_STARTED\n" {
 					t.Fatalf("refusal: %v, %q", err, journal.String())
 				}
+				// Refused before the rules are read: logged too, never the name.
+				journal.Reset()
+				invalid := offer("internet", "travail")
+				invalid.SourceName = "..\nprivé"
+				if err := s.send(invalid); err == nil || journal.String() != prefix+"0 outcome=NOT_STARTED\n" {
+					t.Fatalf("invalid name: %v, %q", err, journal.String())
+				}
 				return
 			}
 			if err := s.setRules(&agentv1.FileSending{Enabled: true}); err != nil {
