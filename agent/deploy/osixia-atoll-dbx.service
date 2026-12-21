@@ -1,0 +1,30 @@
+[Unit]
+Description=Apply the dbx list of this Osixia Atoll version
+# On our ISO alone, wanted by osixia-atoll-agent (system-builder,
+# osixia-atoll-iso.conf), once its start is confirmed: the dbx the version
+# carries in its signed tree, written by the key of KEK, root bound
+# beforehand to the PCR 7 it will give (ARCHITECTURE.md 6.0.1, « Changement
+# de dbx », dbx_update.go). Refused by the agent, it is tried again at a
+# next start; refused by the firmware, only another list is. It
+# writes efivarfs and reads the header of root, the TPM and the key of
+# root, which the agent's own sandbox refuses.
+AssertKernelCommandLine=ostree
+AssertKernelCommandLine=!osixia-atoll.install
+ConditionPathExists=/usr/lib/osixia-atoll/secureboot/dbx.auth
+RequiresMountsFor=/sysroot/ostree /var/lib/osixia-atoll
+Requisite=osixia-atoll-agent.service
+Requires=osixia-atoll-boot-ok.service
+After=osixia-atoll-agent.service osixia-atoll-boot-ok.service systemd-bless-boot.service
+
+[Service]
+Type=oneshot
+# Once a start, even when the agent starts again.
+RemainAfterExit=yes
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --update-dbx
+TimeoutStartSec=2min
+UMask=0077
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+ProtectHome=yes

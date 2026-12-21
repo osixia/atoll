@@ -41,7 +41,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 
 | Exigence | Notre ISO | Session ajoutée | Statut (ISO / session) | Renvoi |
 | --- | --- | --- | --- | --- |
-| 3.1.1 Démarrage intègre, sans retour arrière | Secure Boot aux clés du produit, UKI signée à ligne de commande figée, TPM lié au PCR 7 et à une politique signée du PCR 11 ; liste dbx livrée avec chaque version et écrite par `osixia-atoll-agent` pour refuser une ancienne UKI : préparation codée (`updateDBX`), livraison pas codée | Démarrage du Linux de la personne | partiel / hors périmètre | 6.0.1, 6.3 |
+| 3.1.1 Démarrage intègre, sans retour arrière | Secure Boot aux clés du produit, UKI signée à ligne de commande figée, TPM lié au PCR 7 et à une politique signée du PCR 11 ; liste dbx livrée avec chaque version et écrite par `osixia-atoll-agent` pour refuser une ancienne UKI : codée, avec refus d’une liste qui révoque l’UKI démarrée | Démarrage du Linux de la personne | codé / hors périmètre | 6.0.1, 6.3 |
 | 3.1.2 Firmware non modifiable par l’utilisateur | Mot de passe du firmware gardé par qui l’administre, posé à la préparation par les organisations, recommandé ailleurs ; rien ne le vérifie | — | partiel / hors périmètre | 6.0.1, 11.1.3 |
 | 3.2.1 Exécutables inaltérables, même par root | `/usr` monté par composefs signé, chaque fichier vérifié par fs-verity ; `/etc` et `/var` restent modifiables | — | partiel / hors périmètre | 6.0.1, 13.3 |
 | 3.2.2 Noyau intègre en mémoire (Lockdown) | Rien d’écrit ; le noyau Debian passe peut-être de lui-même en Lockdown sous Secure Boot | — | écart à trancher / hors périmètre | — |

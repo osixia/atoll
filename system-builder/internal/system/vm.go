@@ -52,6 +52,7 @@ type guestJob struct {
 	Packages    []string `json:"packages"`
 	Mirror      string   `json:"mirror"`
 	UpdateTrust []byte   `json:"updateTrust"`
+	RevokedUKIs []string `json:"revokedUKIs"`
 	UpdateURL   string   `json:"updateURL"`
 	KernelArgs  string   `json:"kernelArgs"`
 	Development bool     `json:"development"`
@@ -238,7 +239,7 @@ func prepareInputs(in string, o BuildOptions) error {
 			return err
 		}
 	}
-	job := guestJob{UpdateTrust: o.UpdateTrust, UpdateURL: o.UpdateURL, Version: o.Version, Packages: o.Packages, Mirror: o.Mirror, KernelArgs: o.KernelArgs, Development: o.Development, Refresh: o.Refresh, ISO: o.ISO}
+	job := guestJob{UpdateTrust: o.UpdateTrust, RevokedUKIs: o.RevokedUKIs, UpdateURL: o.UpdateURL, Version: o.Version, Packages: o.Packages, Mirror: o.Mirror, KernelArgs: o.KernelArgs, Development: o.Development, Refresh: o.Refresh, ISO: o.ISO}
 	for _, d := range o.Debs {
 		if !strings.HasSuffix(d, ".deb") {
 			return fmt.Errorf("%s: not a .deb", d)
@@ -358,7 +359,7 @@ func guest(ctx context.Context) error {
 	if err := run("apt-get", "install", "-y", "-q", "mmdebstrap"); err != nil {
 		return err
 	}
-	o := BuildOptions{UpdateTrust: job.UpdateTrust, UpdateURL: job.UpdateURL, Version: job.Version, Key: filepath.Join(guestIn, "system.key"), SecureBoot: filepath.Join(guestIn, SecureBootDir), Packages: job.Packages,
+	o := BuildOptions{UpdateTrust: job.UpdateTrust, RevokedUKIs: job.RevokedUKIs, UpdateURL: job.UpdateURL, Version: job.Version, Key: filepath.Join(guestIn, "system.key"), SecureBoot: filepath.Join(guestIn, SecureBootDir), Packages: job.Packages,
 		Mirror: job.Mirror, KernelArgs: job.KernelArgs, Development: job.Development, Refresh: job.Refresh, ISO: job.ISO, SignSummary: true}
 	for _, d := range job.Debs {
 		if d != filepath.Base(d) {

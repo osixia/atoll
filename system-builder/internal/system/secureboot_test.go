@@ -7,9 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/asn1"
 	"encoding/binary"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -97,5 +99,72 @@ func TestGUIDBytes(t *testing.T) {
 	want := []byte{0x61, 0xdf, 0xe4, 0x8b, 0xca, 0x93, 0xd2, 0x11, 0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c}
 	if !bytes.Equal(guidBytes(efiGlobalVariable), want) {
 		t.Fatalf("%x", guidBytes(efiGlobalVariable))
+	}
+}
+
+// The dbx of a version: the UKIs revoked, sorted and once each, in one
+// list of SHA-256, signed by KEK over what the firmware checks; none
+// without a UKI revoked.
+func TestDBX(t *testing.T) {
+	dir := t.TempDir()
+	if err := NewSecureBootKeys(dir, "Test"); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := LoadSecureBootKeys(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	if e, err := DBX(keys, nil, at); e != nil || err != nil {
+		t.Fatalf("%v %v", e, err)
+	}
+	a, b := strings.Repeat("ab", 32), strings.Repeat("01", 32)
+	revoked, err := ParseRevokedUKIs([]byte("# revoked\n" + strings.ToUpper(a) + "\n\n " + b + "\n" + a + "\n"))
+	if err != nil || len(revoked) != 2 || revoked[0] != b || revoked[1] != a {
+		t.Fatalf("%v %v", revoked, err)
+	}
+	for _, bad := range []string{"abcd\n", strings.Repeat("zz", 32) + "\n", a + " " + b + "\n"} {
+		if _, err := ParseRevokedUKIs([]byte(bad)); err == nil {
+			t.Fatalf("%q read", bad)
+		}
+	}
+	if _, err := ParseRevokedUKIs([]byte(strings.Repeat(b+"\n", MaxRevokedUKIs+1))); err != nil {
+		t.Fatal("duplicates counted against the bound")
+	}
+	e, err := DBX(keys, []string{a, b, a}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.File() != "dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f" {
+		t.Fatal(e.File())
+	}
+	p := e.Payload
+	length := binary.LittleEndian.Uint32(p[16:])
+	p7, list := p[40:16+length], p[16+length:]
+	if !bytes.Equal(list[:16], guidBytes(efiCertSHA256)) || binary.LittleEndian.Uint32(list[16:]) != uint32(len(list)) ||
+		binary.LittleEndian.Uint32(list[20:]) != 0 || binary.LittleEndian.Uint32(list[24:]) != 48 || len(list) != 28+2*48 {
+		t.Fatalf("list %x", list)
+	}
+	if !bytes.Equal(list[28:44], guidBytes(signatureOwner)) || hex.EncodeToString(list[44:76]) != b || hex.EncodeToString(list[92:124]) != a {
+		t.Fatalf("entries %x", list[28:])
+	}
+	var signed bytes.Buffer
+	for _, u := range utf16.Encode([]rune("dbx")) {
+		binary.Write(&signed, binary.LittleEndian, u)
+	}
+	signed.Write(guidBytes(efiImageSecurityDB))
+	binary.Write(&signed, binary.LittleEndian, uint32(EnrollmentAttributes))
+	signed.Write(p[:16])
+	signed.Write(list)
+	var parsed pkcs7
+	if rest, err := asn1.Unmarshal(p7, &parsed); err != nil || len(rest) != 0 {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(signed.Bytes())
+	if err := rsa.VerifyPKCS1v15(&keys["KEK"].Key.PublicKey, crypto.SHA256, digest[:], parsed.Content.Signers[0].Signature); err != nil {
+		t.Fatal(err)
+	}
+	if files := enrollmentFiles([]Enrollment{*e}); files[0].Path != EnrollDir+"/dbx.auth" {
+		t.Fatal(files[0].Path)
 	}
 }

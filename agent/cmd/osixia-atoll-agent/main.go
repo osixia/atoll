@@ -69,6 +69,14 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--update-dbx" {
+		// Run by osixia-atoll-dbx.service (dbx_update.go): a refusal is
+		// said, and tried again at a next start, never sooner.
+		if err := applyShippedDBX(context.Background(), newDBXUpdate()); err != nil {
+			log.Print(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--release-system-slot" {
 		if err := releaseSystemSlot(context.Background()); err != nil {
 			log.Fatal(err)

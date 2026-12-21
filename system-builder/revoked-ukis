@@ -1,0 +1,3 @@
+# UKI révoquées par Osixia (ARCHITECTURE.md 6.0.1, « Changement de dbx »).
+# Une empreinte Authenticode SHA-256 en hexadécimal par ligne, celle de l’UKI
+# signée. La liste remplace dbx en entier : on y ajoute, on ne retire jamais.

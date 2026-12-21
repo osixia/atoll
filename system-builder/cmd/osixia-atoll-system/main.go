@@ -68,7 +68,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   osixia-atoll-system keygen -out DIR [-owner NAME] [-pcr]
   osixia-atoll-system trust -in DIR -out FILE
-  osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...] [-package NAME]... [-update-url URL -update-trust FILE] [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
+  osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...] [-package NAME]... [-update-url URL -update-trust FILE] [-revoked-ukis FILE] [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
   osixia-atoll-system disk -work DIR -version V -out FILE [-size 6G]`)
 	os.Exit(2)
 }
@@ -146,6 +146,7 @@ func build(ctx context.Context, args []string) error {
 	fs.StringVar(&o.Mirror, "mirror", system.DefaultMirror, "Debian mirror")
 	fs.StringVar(&o.Keyring, "keyring", "", "Debian's archive keyring, to start the build tree on a computer whose keyring is not recent enough")
 	trust := fs.String("update-trust", "", "signed TUF publication bundle")
+	revoked := fs.String("revoked-ukis", "", "UKIs the dbx of this version revokes, every one so far: one SHA-256 of a signed UKI (Authenticode) in hexadecimal per line; none: no dbx in the version")
 	fs.StringVar(&o.UpdateURL, "update-url", "", "HTTPS publication root for system updates")
 	fs.StringVar(&o.KernelArgs, "kernel-args", "", "added to the UKIs' command line, for tests (-development only)")
 	fs.BoolVar(&o.Development, "development", false, "a development version, never published: keeps the consoles and takes -kernel-args")
@@ -169,6 +170,15 @@ func build(ctx context.Context, args []string) error {
 			return errors.New("empty publication trust")
 		}
 		o.UpdateTrust = data
+	}
+	if *revoked != "" {
+		b, err := os.ReadFile(*revoked)
+		if err != nil {
+			return err
+		}
+		if o.RevokedUKIs, err = system.ParseRevokedUKIs(b); err != nil {
+			return fmt.Errorf("%s: %w", *revoked, err)
+		}
 	}
 	if *station != "" {
 		if len(debs) != 0 {

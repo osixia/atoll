@@ -64,6 +64,18 @@ identifiants ni redirection. Le déploiement contient `system.url` et
 `trust.json` sous `/usr/lib/osixia-atoll/`. Le constructeur place aussi
 `trust.json` dans `uki/` pour la publication et l’ISO.
 
+Pour révoquer des UKI, passer `-revoked-ukis FICHIER` à `build` (pour Osixia, `system-builder/revoked-ukis`, qu’une révocation allonge et qu’on ne raccourcit jamais) : une
+empreinte SHA-256 en hexadécimal par ligne, celle que le firmware calcule de
+l’UKI signée (Authenticode), lignes vides et commentaires `#` ignorés. La
+liste remplace en entier la dbx du firmware : y garder toutes les UKI
+révoquées jusque-là. L’agent refuse une liste qui révoque l’UKI avec
+laquelle l’ordinateur a démarré ; celle de l’autre emplacement peut l’être. Le
+constructeur la signe avec la KEK de `-secureboot` et la range dans
+`/usr/lib/osixia-atoll/secureboot/dbx.auth`. Sans option, ou fichier vide,
+la version ne porte pas de dbx et celle du firmware reste. L’agent
+l’applique au premier démarrage confirmé de la version
+(`osixia-atoll-dbx.service`).
+
 Renouveler les métadonnées avant expiration, même entre deux versions du
 système. Publier atomiquement le nouveau `uki/trust.json`. Une ISO ancienne
 peut avoir des métadonnées expirées. Dans ce cas, préparer une clé récente

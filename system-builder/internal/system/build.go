@@ -57,11 +57,15 @@ type BuildOptions struct {
 	// SecureBoot is the directory of the Secure Boot keys PK, KEK and db
 	// (keygen, secureboot.go): db signs systemd-boot and the UKIs.
 	SecureBoot string
-	Debs       []string // Atoll's packages, .deb files
-	Packages   []string // more packages of Debian
-	Mirror     string
-	Keyring    string // Debian's archive keyring for the build tree, if the computer's is not recent enough
-	KernelArgs string // added to the UKIs' command line (development only)
+	// RevokedUKIs are the UKIs the dbx of the version revokes, every one
+	// revoked so far, by the SHA-256 of their signed image (ParseRevokedUKIs,
+	// secureboot.go); none: no dbx in the version, the firmware's left.
+	RevokedUKIs []string
+	Debs        []string // Atoll's packages, .deb files
+	Packages    []string // more packages of Debian
+	Mirror      string
+	Keyring     string // Debian's archive keyring for the build tree, if the computer's is not recent enough
+	KernelArgs  string // added to the UKIs' command line (development only)
 	// Development is a version never published: it keeps the consoles
 	// (noConsoles) and takes KernelArgs (ARCHITECTURE.md 2.1).
 	Development bool
@@ -128,9 +132,17 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	if err != nil {
 		return fmt.Errorf("Secure Boot keys: %w", err)
 	}
-	enrollments, err := Enrollments(sbKeys, time.Now())
+	now := time.Now()
+	enrollments, err := Enrollments(sbKeys, now)
 	if err != nil {
 		return err
+	}
+	dbx, err := DBX(sbKeys, o.RevokedUKIs, now)
+	if err != nil {
+		return fmt.Errorf("dbx: %w", err)
+	}
+	if dbx != nil {
+		enrollments = append(enrollments, *dbx)
 	}
 	if o.Mirror == "" {
 		o.Mirror = DefaultMirror
@@ -589,8 +601,9 @@ func treeFiles(public, osRelease string) []treeFile {
 		// Type=simple. Before it, with full privileges, which its sandbox
 		// does not give: root and data bound to Secure Boot once it is
 		// active under the product's keys (diskseal.go of the agent), its
-		// failure said in the journal without holding Atoll.
-		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket osixia-atoll-system-select.service\nAfter=osixia-atoll-system-fetch.socket\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
+		// failure said in the journal without holding Atoll. Once its start
+		// is confirmed, the dbx of the version (osixia-atoll-dbx.service).
+		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket osixia-atoll-system-select.service osixia-atoll-dbx.service\nAfter=osixia-atoll-system-fetch.socket\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
 			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n" +
 			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --hold-usb --installation=iso\n"},
 		// The new version is confirmed only once Atoll serves.

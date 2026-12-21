@@ -56,15 +56,44 @@ type rootLocks struct {
 	boot string
 	log  string // the log of the measurements of this start
 	pcr7 string // PCR 7 in its SHA-256 bank, as the kernel gives it
+	// flock: the lock taken across the processes that change the locks of
+	// root (the sealing before the agent, osixia-atoll-root-lock.service,
+	// osixia-atoll-dbx.service); none in the tests.
+	flock string
 }
 
 func newRootLocks() rootLocks {
 	return rootLocks{key: rootKeyFile, boot: bootDir,
-		log: "/sys/kernel/security/tpm0/binary_bios_measurements", pcr7: "/sys/class/tpm/tpm0/pcr-sha256/7"}
+		log: "/sys/kernel/security/tpm0/binary_bios_measurements", pcr7: "/sys/class/tpm/tpm0/pcr-sha256/7",
+		flock: "/run/osixia-atoll-root.lock"}
 }
 
-// rootLockMu: one change of the locks of root at a time in this process.
+// rootLockMu: one change of the locks of root at a time in this process;
+// lockRoot, across the processes.
 var rootLockMu sync.Mutex
+
+// lockRoot takes rootLockMu and the lock of the file flock, waiting for
+// the other processes; what it gives releases both.
+func (s diskSeal) lockRoot() (func(), error) {
+	rootLockMu.Lock()
+	if s.locks.flock == "" {
+		return rootLockMu.Unlock, nil
+	}
+	f, err := os.OpenFile(s.locks.flock, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err == nil {
+		if err = unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
+			f.Close()
+		}
+	}
+	if err != nil {
+		rootLockMu.Unlock()
+		return nil, fmt.Errorf("lock of the locks of root: %w", err)
+	}
+	return func() {
+		f.Close()
+		rootLockMu.Unlock()
+	}, nil
+}
 
 // errRootNotBound: root is not bound to the signed UKI yet, or has no key
 // of its own: no lock can be added from the system in its course.
@@ -223,8 +252,11 @@ func signedSlot(h bootchain.Header, slot int) bool {
 // that one before anything else. Refused, dbx left as it is, when PCR 7
 // cannot be foreseen.
 func updateDBX(ctx context.Context, s diskSeal, dbx []byte, write func([]byte) error) error {
-	rootLockMu.Lock()
-	defer rootLockMu.Unlock()
+	unlock, err := s.lockRoot()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := s.bindNextPCR7(ctx, dbx); err != nil {
 		return fmt.Errorf("dbx update refused: %w", err)
 	}
@@ -344,8 +376,11 @@ func (s diskSeal) wipeNext(ctx context.Context, dev string, h bootchain.Header, 
 // keys that no UKI of the EFI partition carries. Anything not read keeps
 // every lock.
 func (s diskSeal) settleRootLocks(ctx context.Context, dev string, h bootchain.Header) (bootchain.Header, error) {
-	rootLockMu.Lock()
-	defer rootLockMu.Unlock()
+	unlock, err := s.lockRoot()
+	if err != nil {
+		return h, err
+	}
+	defer unlock()
 	if len(h.Next) != 0 {
 		now, err := s.readPCR7()
 		if err != nil {
@@ -550,8 +585,11 @@ func bindRootToPreparedUKI(ctx context.Context, m installmedia.Manifest, slot st
 // key of the PCR 11 policy key (DER), by the key of root, when it has
 // none.
 func (s diskSeal) bindRootToPolicyKey(ctx context.Context, key []byte) error {
-	rootLockMu.Lock()
-	defer rootLockMu.Unlock()
+	unlock, err := s.lockRoot()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	dev0, err := s.backing(sealedVolumes[0])
 	if err != nil {
 		return nil // root not encrypted
