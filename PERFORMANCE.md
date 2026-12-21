@@ -215,6 +215,17 @@ Debian ouverte depuis 40 s, aucun son joué. Son serveur PipeWire et son wireplu
 
 Deux écrans 1920×1080 : la VM USB entre 0,4 et 1 % d’un cœur au repos, 4 à 8 % en travail courant, jusqu’à 19 % en pointe ; le relais USB/IP de l’ordinateur 0 à 2 % ; le reste est DisplayLinkManager, comme sans Atoll.
 
+## Premier message du pare-feu en virtualisation imbriquée
+
+Sur le portable de développement, ISO de développement du 21 décembre 2026 dans une VM KVM de 4 processeurs virtuels et 7 Gio, mémoire adossée à un fichier. Une copie isolée de la VM pare-feu (KVM, 1 processeur virtuel, 128 Mio, noyau 7.3.8, sept cartes virtuelles sans liaison) démarre trois fois dans chaque configuration, en alternance. Délai du lancement de QEMU aux premiers octets sur le canal de contrôle, relevé toutes les 100 ms.
+
+| Ports racine PCIe ajoutés | Essai 1 | Essai 2 | Essai 3 |
+|---|---:|---:|---:|
+| 0 | 9,7 s | 1,9 s | 3,2 s |
+| 60 | 15,7 s | 15,5 s | 21,2 s |
+
+La VM de libvirt réserve 60 ports. L’agent attend 15 s à partir de la lecture du premier message, après connexion au canal. Le banc compte aussi le lancement du processus et utilise des cartes sans liaison. Ces durées expliquent pourquoi le démarrage mérite un contrôle séparé du suivi en fonctionnement. Elles ne mesurent ni un démarrage sur matériel physique ni le délai de coupure du réseau.
+
 ## VM système au repos (scénario 1)
 
 - **Au démarrage, sans îlot ni réseau privé** (22 novembre 2026, portable) : seules la VM pare-feu (226 Mio résidents) et la VM réseau (371 Mio) tournent ; la VM VPN ne démarre qu’avec un réseau privé.

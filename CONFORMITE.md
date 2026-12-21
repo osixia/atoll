@@ -35,14 +35,14 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 
 | Exigence | Notre ISO | Session ajoutée | Statut (ISO / session) | Renvoi |
 | --- | --- | --- | --- | --- |
-| 3.1.1 Démarrage intègre, sans retour arrière | Secure Boot aux clés du produit, UKI figée, TPM lié au seul PCR 7 ; refus d’une ancienne UKI révoquée à concevoir | Démarrage du Linux de la personne | partiel / hors périmètre | 6.0.1 |
+| 3.1.1 Démarrage intègre, sans retour arrière | Secure Boot aux clés du produit, UKI figée, TPM lié au PCR 7 et à une politique signée du PCR 11 réservant l’ouverture à l’initramfs des UKI signées ; refus d’une ancienne UKI révoquée à concevoir | Démarrage du Linux de la personne | partiel / hors périmètre | 6.0.1 |
 | 3.1.2 Firmware non modifiable par l’utilisateur | Mot de passe du firmware propre au poste ; qui le pose et le garde n’est pas décrit | — | partiel / hors périmètre | 6.0.1 |
 | 3.2.1 Exécutables inaltérables, même par root | Système immuable : `/usr` monté par composefs depuis l’arbre signé, chaque fichier vérifié par fs-verity ; `/etc` et `/var` restent modifiables | — | cible / hors périmètre | 6.0.1, 13.3 |
 | 3.2.2 Noyau intègre en mémoire (Lockdown) | Rien d’écrit | — | écart à trancher / hors périmètre | — |
 | 3.2.3 Code noyau signé | Modules signés sous Secure Boot, non écrit ; modules interdits par l’administrateur (`blockedModules`) | — | à vérifier / hors périmètre | 10 |
 | 3.3.1 Toutes les données chiffrées et authentifiées | LUKS2 partout, swap compris, sans authentification ; le coffre sans `--integrity` | Swap à l’administrateur du Linux | risque accepté / limite connue | 6.0.1, 2.1, `agent/internal/vault/vault.go` |
 | 3.3.2 ESP sans secret | Binaires signés seulement | — | cible / hors périmètre | 6.0.1 |
-| 3.3.3 Composant matériel pour les secrets | TPM pour `root`, data, clés VPN et MDM | TPM pour le coffre s’il existe | cible / partiel | 6.0.1 |
+| 3.3.3 Composant matériel pour les secrets | TPM pour `root` (data par une clé gardée dans `root`), clés VPN et MDM | TPM pour le coffre s’il existe | cible / partiel | 6.0.1 |
 | 3.3.4 Données d’un îlot chiffrées par un facteur de l’utilisateur | Coffre par personne, facultatif sauf politique `vault` | Idem | partiel / partiel | 2.1 |
 | 3.3.5 Algorithmes conformes au RGS | AES-XTS, Argon2id, AES-GCM, non documenté | Idem | à vérifier / à vérifier | — |
 | 3.4.1 Mémoire des îlots protégée du socle, même root | Yama, Lockdown non écrits | Compte de la personne et root dans la confiance | écart à trancher / risque accepté | 2.1 |
@@ -183,7 +183,7 @@ PA-085 (protection des systèmes essentiels, 18/12/2020) porte le même avis ; i
 | --- | --- | --- | --- | --- |
 | R5 Poste dédié à un utilisateur | Plusieurs personnes sur un compte, séparées par le coffre et `osixia-atoll-agent`, répertoire remis à zéro | Une personne par compte | écart à trancher / fait | 2.1 |
 | R8 Démarrage intègre | Voir PA-114 3.1.1 | — | cible / hors périmètre | 6.0.1 |
-| R9, R9+ Disque chiffré par TPM, carte à puce en renforcé | TPM, seul PCR 7, sans PIN ; pas de carte à puce | — | risque accepté / hors périmètre | 6.0.1 |
+| R9, R9+ Disque chiffré par TPM, carte à puce en renforcé | TPM, PCR 7 et politique signée du PCR 11, sans PIN ; pas de carte à puce | — | risque accepté / hors périmètre | 6.0.1 |
 | R10 Périphériques amovibles maîtrisés | VM USB, règles de périphériques | Seulement pendant la session Atoll | fait / partiel | 10.4, 11.6 |
 | R11 Protection non modifiable, VPN automatique | Politique imposée, « VPN requis » par îlot | root garde la main | fait / risque accepté | 8, 9, 2.1 |
 | R13 IPv6 coupé | IPv4 seul, sauf la VM réseau | Idem | fait / fait | 11.6.3 |

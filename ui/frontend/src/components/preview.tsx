@@ -27,7 +27,7 @@ const base: VaultView = {mode: 'open', first: false, welcome: false, admission: 
   secret: false, required: false, wanted: false, retryAfter: 0, error: '',
   keyboard: 'fr', layouts: [{id: 'fr', name: 'Français (AZERTY)'}, {id: 'us', name: 'Anglais (QWERTY)'}],
   moving: false, done: 0, total: 0, openIslets: false, background: 0, recoveryCode: '', persons: null, minSecret: 8,
-  accessibility: {screenReader: false, voiceSpeed: 100, highContrast: false, sound: true, imposed: {screenReader: false, voiceSpeed: false, highContrast: false}}};
+  accessibility: {screenReader: false, voiceSpeed: 100, highContrast: false, sound: true, by: {}, imposed: {screenReader: false, voiceSpeed: false, highContrast: false}}};
 const firstStart: Partial<VaultView> = {mode: 'welcome', first: true, welcome: true, secret: true};
 const wrongSecret = 'Ce code n’ouvre pas votre espace.';
 const wrongCode = 'Ce code n’est pas le bon.';
@@ -141,6 +141,8 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'connexion-administrateur', label: 'Code oublié, l’administrateur récupère', view: () => ({administratorRecovers: true})},
     {id: 'connexion-tpm', label: 'Trop d’essais sur l’ordinateur', view: () => ({error: 'Trop d’essais sur cet ordinateur : réessayez dans quelques minutes.', tpmWaiting: true})},
     {id: 'connexion-provisoire', label: 'Protection du démarrage pas active', view: () => ({provisionalLock: true})},
+    {id: 'connexion-disque', label: 'Protection du disque en cours', view: () => ({diskKey: 42})},
+    {id: 'connexion-disque-echec', label: 'Protection du disque en échec', view: () => ({diskKeyFailing: true})},
     {id: 'qui', label: 'Qui êtes-vous ?', view: () => ({mode: 'who', persons: [{id: '5f0c1a2b3d4e6f70', name: 'Camille'}, {id: '81a2b3c4d5e6f708', name: 'Léo'}, {id: 'c3d4e5f60718293a', name: 'Inès'}]})},
     {id: 'nouveau-code', label: 'Nouveau code de secours', view: () => ({mode: 'recovered', recoveryCode: fakeCode})},
   ]},

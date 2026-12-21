@@ -163,11 +163,11 @@ func TestProbeOfIKEv2(t *testing.T) {
 	tunnel.Probe = "https://intranet.atelier.example/"
 	tunnel.Dns = []string{"10.0.0.53"}
 	tunnel.DnsSource = "10.203.254.16"
-	if !slices.ContainsFunc(tunnelRules(tunnel), func(r []string) bool { return slices.Equal(r, []string{"oif", "aw0123456789ab"}) }) {
-		t.Fatalf("no rule for its probe: %v", tunnelRules(tunnel))
+	if !slices.ContainsFunc(tunnelRules(tunnel, "eth0"), func(r []string) bool { return slices.Equal(r, []string{"oif", "aw0123456789ab"}) }) {
+		t.Fatalf("no rule for its probe: %v", tunnelRules(tunnel, "eth0"))
 	}
 	plain := ikeTunnel()
-	if slices.ContainsFunc(tunnelRules(plain), func(r []string) bool { return r[0] == "oif" }) {
+	if slices.ContainsFunc(tunnelRules(plain, "eth0"), func(r []string) bool { return r[0] == "oif" }) {
 		t.Fatal("a rule by interface without probe")
 	}
 	var ran []string

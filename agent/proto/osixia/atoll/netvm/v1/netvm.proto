@@ -5,9 +5,11 @@
 // directions: a 4-byte big-endian length, then the message. The VM drives
 // the cards, whose drivers and firmware read what comes from outside: it is
 // not trusted, and osixia-atoll-agent decodes strictly and validates every field.
-// osixia-atoll-agent keeps the connections and their secrets, and sends them whole
-// at each connection and at each change; the VM keeps nothing across a
-// restart. NetworkManager runs in the VM; nothing of it crosses this port
+// osixia-atoll-agent keeps the connections and their secrets. It sends the
+// connections whole, without their secrets, at each connection and at each
+// change, the accounts of the Ethernet cards too; the VM asks the secret of
+// one when it is about to join its network (SecretRequest), and keeps
+// nothing across a restart. NetworkManager runs in the VM; nothing of it crosses this port
 // but what is below.
 syntax = "proto3";
 
@@ -21,7 +23,20 @@ message VmMessage {
     Hello hello = 1;
     Status status = 2;
     Result result = 3;
+    SecretRequest secret_request = 4;
   }
+}
+
+// SecretRequest asks for the secret of a connection of the configuration,
+// or of the account of an Ethernet card (Wired.enterprise), when
+// NetworkManager is about to join its network: osixia-atoll-agent answers by
+// a Secret of the same id. One of connection and ethernet, never both.
+message SecretRequest {
+  uint64 id = 1;
+  // The connection, by its identifier.
+  string connection = 2;
+  // The Ethernet card, by its MAC address.
+  string ethernet = 3;
 }
 
 // Hello opens each connection.
@@ -172,7 +187,23 @@ message HostMessage {
   oneof body {
     Config config = 1;
     Command command = 2;
+    Secret secret = 3;
   }
+}
+
+// Secret answers a SecretRequest: the secret of that connection or card
+// alone, or a refusal.
+message Secret {
+  // The id of the SecretRequest.
+  uint64 request = 1;
+  bool refused = 2;
+  // The mark of the secret, that of the connection (Connection.secret) or
+  // of the card (Wired.secret).
+  bytes mark = 3;
+  // The password of a personal network.
+  string password = 4;
+  // The password of the account of an enterprise network, Wi-Fi or cable.
+  string account_password = 5;
 }
 
 // Config is the whole configuration of the VM: it forgets the connections
@@ -181,8 +212,8 @@ message Config {
   // Generation of the configuration, increasing.
   uint64 generation = 1;
   bool wifi_enabled = 2;
-  // The Wi-Fi networks the computer joins again without asking, with
-  // their secrets.
+  // The Wi-Fi networks the computer joins again without asking, without
+  // their secrets (SecretRequest).
   repeated Connection connections = 3;
   // The Ethernet cards turned off, by their MAC address.
   repeated string ethernet_disabled = 4;
@@ -200,9 +231,7 @@ message Config {
   // The name the cards give in DHCP (option 12), checked by osixia-atoll-agent: a
   // host name label, lower case letters, digits and hyphens; empty, none.
   string dhcp_hostname = 9;
-  // The keys of the proposed Wi-Fi networks of the organisation already
-  // added (policy wifiNetworks), so that one the person forgot does not
-  // come back: osixia-atoll-agent's alone, never given to the VM.
+  // Forgotten proposals, kept per person and never given to the VM.
   repeated string proposed = 10;
 }
 
@@ -212,6 +241,9 @@ message Wired {
   string mac = 1;
   Static address = 2;
   Enterprise enterprise = 3;
+  // Given to the VM instead of the password of the account, then empty, as
+  // Connection.secret.
+  bytes secret = 4;
 }
 
 // Static is a fixed IPv4 address, checked by osixia-atoll-agent: the address as a
@@ -238,12 +270,14 @@ message Connection {
   // signs in to it with WPA2, which a fake access point of the same name
   // offering WPA2 only would get it to (personal networks only).
   bool wpa3 = 7;
-  // Imposed by the policy of the organisation, its password with it: the
-  // person neither changes nor forgets it, and it leaves when the policy no
-  // longer imposes it. osixia-atoll-agent's mark, never given to the VM.
+  // Follows the policy, including its password. Agent only.
   bool organization = 8;
   // A fixed address instead of the automatic, checked by osixia-atoll-agent.
   Static address = 9;
+  // Given to the VM instead of the secret of a personal or enterprise
+  // network, whose password and account password are then empty: a mark
+  // that changes with the secret, from which the secret cannot be found.
+  bytes secret = 10;
 }
 
 // Enterprise is the sign-in to an enterprise network. The certificate of
@@ -254,6 +288,8 @@ message Enterprise {
   string identity = 2;
   string password = 3;
   string domain = 4;
+  // Invalidate the login if the proposed authentication server changes. Agent only.
+  bool follows_policy = 5;
 }
 
 enum EnterpriseMethod {

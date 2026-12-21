@@ -91,6 +91,27 @@ func Read(raw []byte, now time.Time) (*File, error) {
 	return f, nil
 }
 
+// MaxAhead is how far past the clock of the computer a file taken in may
+// be dated, for the clocks of the organization and of the computer to
+// differ a little.
+const MaxAhead = 24 * time.Hour
+
+// Accept is Read for a file taken in, at the installation, from a key or
+// for an enrollment: dated besides no later than now plus MaxAhead, since a
+// file dated far ahead would stop every file after it (Continues). A file
+// kept, read again, is not held to it, the clock of the computer possibly
+// moved back since.
+func Accept(raw []byte, now time.Time) (*File, error) {
+	f, err := Read(raw, now)
+	if err != nil {
+		return nil, err
+	}
+	if f.SignedUnix > now.Add(MaxAhead).Unix() {
+		return nil, ErrInvalid
+	}
+	return f, nil
+}
+
 func checkMDM(m *enrollmentv1.Mdm, now time.Time) error {
 	origin, err := url.Parse(m.Origin)
 	if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil ||

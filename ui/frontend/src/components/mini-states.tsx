@@ -6,6 +6,7 @@ import { NotIsolatedItems } from '@/components/pages/protection';
 import { PendingUpdates } from '@/components/pages/updates';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { adminMinutes, administrationShown, closeAdministration } from '@/lib/admin';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
@@ -52,5 +53,20 @@ export function MiniAdmin({state, busy, run}: Props) {
 export function MiniUpdates({state, busy, run}: Props) {
   return <MiniView title="Mises à jour" page="updates">
     <PendingUpdates state={state} busy={busy} run={run}/>
+  </MiniView>;
+}
+
+// The protection of the disk after the installation (ARCHITECTURE.md
+// 6.0.1): how far, nothing to do; ended while open, it says so.
+export function MiniDiskKey({state}: {state: State}) {
+  const percent = state.diskKey;
+  return <MiniView title="Protection du disque">
+    {percent === undefined
+      ? <p className="px-1 text-sm text-muted-foreground">Le disque de cet ordinateur est protégé.</p>
+      : <div className="grid gap-2 px-1">
+        <p className="text-sm text-muted-foreground">Cet ordinateur termine la protection de son disque. Vous pouvez l’utiliser pendant ce temps.</p>
+        <Progress value={percent} aria-label="Protection du disque"/>
+        <p className="text-sm text-muted-foreground tabular-nums">{percent} %</p>
+      </div>}
   </MiniView>;
 }

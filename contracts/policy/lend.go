@@ -3,12 +3,10 @@ package policy
 import "errors"
 
 // Lend is whether a device only the computer can drive, such as the chip of
-// a DisplayLink dock, may be lent to it by the USB VM (ARCHITECTURE.md
-// 11.6.1, « Prêt d’un périphérique à l’ordinateur »), for the whole computer:
-// never, when the person says so as it is plugged in, or always without a
-// question. Not given, it is asked: the person decides, as for every
-// setting the policy does not give; an organisation imposes "never".
-// osixia-atoll-agent decides each lending.
+// a DisplayLink dock, may be lent to it by the USB VM. The person’s policy
+// follows the usual MDM and local administrator locks (ARCHITECTURE.md
+// 8.2, 11.6.1). Without a setting, osixia-atoll-agent asks before lending
+// an unremembered dock.
 type Lend string
 
 const (

@@ -95,12 +95,12 @@ func TestLockDelays(t *testing.T) {
 			t.Errorf("%s public %t %+v, chosen %d %t: %+v", c.d, c.public, c.given, c.chosen, c.chose, v)
 		}
 	}
-	for _, p := range []Policy{{LockOff: &Setting[int]{Value: 45}}, {IdleLockPublic: &Setting[int]{Value: 0}}, {StayAwake: &Setting[int]{Value: 90}}, {PublicPlace: "sometimes"}} {
+	for _, p := range []Policy{{LockOff: &Setting[int]{Value: 45}}, {IdleLockPublic: &Setting[int]{Value: 0}}, {StayAwake: &Setting[int]{Value: 90}}, {PublicPlace: &Setting[string]{Value: "sometimes"}}} {
 		if err := p.Validate(); err == nil {
 			t.Errorf("%+v accepted", p)
 		}
 	}
-	if err := (Policy{LidLockPublic: &Setting[int]{Value: 0, Imposed: true}, PublicPlace: PublicOffsite}).Validate(); err != nil {
+	if err := (Policy{LidLockPublic: &Setting[int]{Value: 0, Imposed: true}, PublicPlace: &Setting[string]{Value: PublicOffsite}}).Validate(); err != nil {
 		t.Error(err)
 	}
 	if d, public, ok := LockDelayOf("stayAwakePublic"); !ok || d != DelayAwake || !public {

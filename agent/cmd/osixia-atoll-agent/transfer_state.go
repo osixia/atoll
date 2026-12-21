@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/hpke"
 	"errors"
 	"io"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/policybundle"
+	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
 	"github.com/osixia/atoll/agent/internal/transferstate"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -169,7 +169,7 @@ func (t *policyTransfer) optionsContext(ctx context.Context, administratorCode s
 			selected[person.Key] = true
 		}
 	}
-	var private hpke.PrivateKey
+	var private recoverykey.Keys
 	for _, person := range options.People {
 		if selected[person.Key] && person.RecoveryRequired && administratorCode != "" {
 			if t.recovery == nil {

@@ -171,7 +171,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		sealedFile, sealedDir = seal.File, seal.Dir
 		say("organization file sealed in the ISO (%x)", sealedFile.Fingerprint[:8])
 	}
-	beside, err := besideFile(ctx, "/sys/block", isoDisk)
+	var sources catalogSources
+	defer sources.close()
+	beside, err := besideFile(ctx, "/sys/block", isoDisk, &sources)
 	if err != nil {
 		if errors.Is(err, errSeveralFiles) {
 			return stopped(installv1.StopKind_STOP_KIND_KEY, "Deux fichiers d’organisation",
@@ -210,6 +212,19 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if repaired, err := offerRepair(ctx, w, isoDisk, org != nil); err != nil || repaired {
 		return err
 	}
+	if sources.scanErr != nil {
+		return catalogStop(sources.scanErr)
+	}
+	if sealedDir != "" {
+		dir := filepath.Join(sealedDir, installmedia.OrganizationCatalogsDir)
+		if _, err := os.Lstat(dir); err == nil {
+			if err := sources.scan(dir); err != nil {
+				return catalogStop(err)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return catalogStop(err)
+		}
+	}
 	strong, weaker := systemChain.strong()
 	if !strong {
 		say("without the strengthened chain (%s): root and data in clear", weaker)
@@ -219,7 +234,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if org != nil {
 		// With an organization file and no plan, no question and no erase.
 		w.update(func(s *installv1.State) {
-			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil
+			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil || len(sources.mounts) > 0
 			s.Organization = organizationShown(org, sealedDir)
 		})
 	}
@@ -238,6 +253,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		w.mu.Unlock()
 		w.update(func(s *installv1.State) {
 			s.Phase, s.Disks, s.Strong = installv1.Phase_PHASE_QUESTIONS, disks, strong
+			s.FileKey = len(sources.mounts) > 0
 		})
 		say("waiting for the choices of the window")
 		select {
@@ -253,6 +269,12 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if err := verifyRepository(ctx, m, isoRepo); err != nil {
 		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
 			"Une partie du système qu’elle porte ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
+	}
+	if err := sources.present(); err != nil {
+		return catalogStop(err)
+	}
+	if n := sources.size(); n > 0 && readInt(filepath.Join("/sys/block", target, "size"))*512 < minDisk()-minDataSize+n {
+		return stopped(installv1.StopKind_STOP_KIND_DISK, "Il manque de la place", "Les îlots de la clé USB ne tiennent pas sur le disque choisi. Préparez une clé avec moins d’îlots ou choisissez un disque plus grand.", fmt.Errorf("catalogue parts require %d bytes", n))
 	}
 	if !sameTarget("/sys/block", isoDisk, target, sequences[target], org != nil) {
 		return stopped(installv1.StopKind_STOP_KIND_DISK, "Les disques disponibles ont changé",
@@ -271,9 +293,10 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	say("installing on /dev/%s", target)
 	// With the strengthened chain, root and data in LUKS2: first opened by
-	// a random start key, kept in the installation's memory only, then by a
-	// provisional lock in the TPM until the first start binds them to Secure
-	// Boot (encrypt.go); the start key wiped at the end.
+	// a random start key, kept in the installation's memory only; then root
+	// by a provisional lock in the TPM until the first start binds it to
+	// Secure Boot, data by a random key kept in root (encrypt.go); the start
+	// key wiped at the end.
 	var parts map[string]part
 	var keyFile string
 	rootDev, dataDev := "", ""
@@ -285,10 +308,8 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		if parts, err = partitionEncrypted(ctx, "/dev/"+target, keyFile); err != nil {
 			return written(err)
 		}
-		for _, l := range []string{rootLabel, dataLabel} {
-			if err := provisionalLock(ctx, parts[l].Node, keyFile); err != nil {
-				return written(err)
-			}
+		if err := provisionalLock(ctx, parts[rootLabel].Node, keyFile); err != nil {
+			return written(err)
 		}
 		var closeRoot, closeData func()
 		if rootDev, closeRoot, err = openVolume(ctx, parts[rootLabel].Node, "osixia-atoll-install-root", keyFile); err != nil {
@@ -327,6 +348,18 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if err := mountData(etc, parts[dataLabel].UUID); err != nil {
 		return written(err)
 	}
+	if strong {
+		key, err := dataKey(etc)
+		if err != nil {
+			return written(err)
+		}
+		if err := enrollDataKey(ctx, parts[dataLabel].Node, keyFile, key); err != nil {
+			return written(err)
+		}
+		if err := noteStartKey(ctx, parts[dataLabel].Node); err != nil {
+			return written(err)
+		}
+	}
 	if err := swapEncrypted(etc, parts[swapLabel].UUID); err != nil {
 		return written(err)
 	}
@@ -349,6 +382,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		}
 		say("organization file kept for the first start (%x)", org.Fingerprint[:8])
 	}
+	if err := sources.keep(ctx, data, w.progress); err != nil {
+		return written(catalogStop(err))
+	}
 	esp := filepath.Join(work, "esp")
 	if err := mount(ctx, parts["esp"].Node, esp, "vfat", "umask=0077"); err != nil {
 		return written(err)
@@ -359,9 +395,10 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	syscall.Sync()
 	if strong {
-		// The start key goes: the TPM alone opens root and data, no code
-		// (ARCHITECTURE.md 6.0.1, « Récupération »). A failure leaves a
-		// random key that nobody has, lost with the installation's memory.
+		// The start key goes: the TPM alone opens root, and root's key
+		// data, no code (ARCHITECTURE.md 6.0.1, « Récupération »). A
+		// failure leaves a random key that nobody has, lost with the
+		// installation's memory.
 		for _, l := range []string{rootLabel, dataLabel} {
 			if err := killStartKey(ctx, parts[l].Node); err != nil {
 				say("start key of %s not wiped: %v", l, err)

@@ -44,8 +44,7 @@ export interface InstallView {
   repaired?: boolean;
   // written: something was already written on the disk.
   stopped?: {title: string; text: ReactNode; icon?: LucideIcon; written?: boolean};
-  // fileKey: the organisation file was on a key of its own, beside that of
-  // the installation: two keys to leave in, then to take out.
+  // fileKey: another key provides the organisation file or catalogues.
   fileKey?: boolean;
   // How far the installation is, from 0 to 100; the preview plays it.
   percent?: number;
@@ -204,8 +203,8 @@ function Questions({view, setView, install, setInstall, live}: {view: VaultView;
   const left = useOffCountdown(install.phase === 'done');
   return <StepsWindow view={view} setView={setView} label="Installation" steps={steps.map(s => stepNames[s])} at={at} reached={reached} busy={busy} go={go} screen={screen}
     icon={install.phase === 'done' ? Check : stepIcons[step]} below={install.phase === 'done' ? <OffCountdown left={left}/> : null}>
-    {install.phase === 'installing' ? <Installing percent={install.percent} onDone={() => setInstall({...install, phase: 'done'})}/>
-      : install.phase === 'done' ? <Done left={left} powerOff={live?.powerOff}/>
+    {install.phase === 'installing' ? <Installing percent={install.percent} fileKey={install.fileKey} onDone={() => setInstall({...install, phase: 'done'})}/>
+      : install.phase === 'done' ? <Done fileKey={install.fileKey} left={left} powerOff={live?.powerOff}/>
       : step === 'language' ? <Language choices={choices} setChoices={setChoices} next={next}/>
       : step === 'region' ? <Region choices={choices} setChoices={setChoices} back={back} next={next}/>
       : step === 'disk' ? <DiskStep disks={install.disks} choices={choices} setChoices={setChoices} back={back} next={next}/>

@@ -34,11 +34,12 @@ type OrgWiFi struct {
 	Imposed bool
 }
 
-// OrgCable is how the cables sign in, imposed by the policy: the method
+// OrgCable is how the cables sign in, given by the policy: the method
 // and the domain of their server, the account being the person's.
 type OrgCable struct {
-	Method netvmv1.EnterpriseMethod
-	Domain string
+	Imposed bool
+	Method  netvmv1.EnterpriseMethod
+	Domain  string
 }
 
 // Messages of a refusal, each said by who decided it (orgRefusal).
@@ -104,97 +105,74 @@ func orgID(key string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// organize brings the configuration c to the rules r and tells whether it
-// changed:
-//   - an imposed open or personal network, as the policy gives it, in
-//     place of the person's of the same name, marked; one marked that the
-//     policy no longer imposes leaves, its password with it;
-//   - a proposed one, added once: the person's then;
-//   - an enterprise network, and the cards that sign in, with the method and
-//     the domain of the policy, the account of the person kept.
+// A saved login never changes server or authentication method. A new
+// policy invalidates it only when the login follows that policy.
+func invalidLogin(e *netvmv1.Enterprise, method netvmv1.EnterpriseMethod, domain string, imposed bool) bool {
+	if e == nil {
+		return false
+	}
+	if e.Method == method && e.Domain == domain {
+		e.FollowsPolicy = true
+		return false
+	}
+	return imposed || e.FollowsPolicy
+}
+
+// organize refreshes defaults without turning policy passwords into
+// personal passwords. A forgotten proposal stays forgotten across a lock.
 func organize(c *netvmv1.Config, r Rules) bool {
 	before := proto.Clone(c)
-	imposed := map[string]bool{}
-	for _, w := range r.OrgWiFis {
-		if w.Imposed && w.Security != netvmv1.Security_SECURITY_ENTERPRISE {
-			imposed[string(w.SSID)] = true
-		}
-	}
-	// One the policy no longer imposes goes, its password with it; one it
-	// now proposes stays, the person's then, as it was: its password, its
-	// fixed address.
-	proposed := map[string]bool{}
-	for _, w := range r.OrgWiFis {
-		if !w.Imposed && w.Security != netvmv1.Security_SECURITY_ENTERPRISE {
-			proposed[string(w.SSID)] = true
-		}
-	}
-	c.Connections = slices.DeleteFunc(c.Connections, func(n *netvmv1.Connection) bool {
-		if !n.Organization || imposed[string(n.Ssid)] {
-			return false
-		}
-		if proposed[string(n.Ssid)] {
-			n.Organization = false
-			return false
-		}
-		return true
-	})
-	for _, w := range r.OrgWiFis {
-		i := slices.IndexFunc(c.Connections, func(n *netvmv1.Connection) bool { return string(n.Ssid) == string(w.SSID) })
-		switch {
-		case w.Security == netvmv1.Security_SECURITY_ENTERPRISE:
-			if i >= 0 {
-				n := c.Connections[i]
-				if n.Security == netvmv1.Security_SECURITY_ENTERPRISE && n.Enterprise != nil {
-					n.Enterprise.Method, n.Enterprise.Domain = w.Method, w.Domain
-					n.Hidden = n.Hidden || w.Hidden
-				} else {
-					// Saved otherwise, it is no longer the network the
-					// organisation describes: the person gives her account.
-					c.Connections = slices.Delete(c.Connections, i, i+1)
-				}
-			}
-		case w.Imposed:
-			n := &netvmv1.Connection{Id: orgID(w.Key), Ssid: w.SSID, Security: w.Security, Password: w.Password, Hidden: w.Hidden, Organization: true}
-			if i >= 0 {
-				old := c.Connections[i]
-				// The fixed address is the person's, on this network.
-				n.Id, n.Wpa3, n.Address = old.Id, old.Wpa3 && old.Security == w.Security && w.Security == netvmv1.Security_SECURITY_PERSONAL, old.Address
-				c.Connections[i] = n
-			} else if len(c.Connections) < MaxConnections {
-				c.Connections = append(c.Connections, n)
-			}
-		case !slices.Contains(c.Proposed, w.Key):
-			c.Proposed = append(c.Proposed, w.Key)
-			if i < 0 && len(c.Connections) < MaxConnections {
-				id, err := newID()
-				if err != nil {
-					continue
-				}
-				c.Connections = append(c.Connections, &netvmv1.Connection{Id: id, Ssid: w.SSID, Security: w.Security, Password: w.Password, Hidden: w.Hidden})
-			}
-		}
-	}
-	// A key the policy no longer gives may come again: proposed anew then.
 	c.Proposed = slices.DeleteFunc(c.Proposed, func(key string) bool {
 		return !slices.ContainsFunc(r.OrgWiFis, func(w OrgWiFi) bool { return w.Key == key })
 	})
-	if r.Cable != nil {
-		for _, w := range c.Wired {
-			if w.Enterprise != nil {
-				w.Enterprise.Method, w.Enterprise.Domain = r.Cable.Method, r.Cable.Domain
+	c.Connections = slices.DeleteFunc(c.Connections, func(n *netvmv1.Connection) bool {
+		w := r.orgWiFi(n.Ssid)
+		if w == nil {
+			return n.Organization
+		}
+		if w.Security != n.Security {
+			return true
+		}
+		if n.Enterprise != nil {
+			if invalidLogin(n.Enterprise, w.Method, w.Domain, w.Imposed) {
+				return true
+			}
+			if n.Enterprise.FollowsPolicy {
+				n.Hidden = w.Hidden
 			}
 		}
+		return n.Organization && !w.Imposed && slices.Contains(c.Proposed, w.Key)
+	})
+	for _, w := range r.OrgWiFis {
+		if w.Security == netvmv1.Security_SECURITY_ENTERPRISE || !w.Imposed && slices.Contains(c.Proposed, w.Key) {
+			continue
+		}
+		i := slices.IndexFunc(c.Connections, func(n *netvmv1.Connection) bool { return string(n.Ssid) == string(w.SSID) })
+		n := &netvmv1.Connection{Id: orgID(w.Key), Ssid: w.SSID, Security: w.Security, Password: w.Password, Hidden: w.Hidden, Organization: true}
+		if i < 0 {
+			if len(c.Connections) < MaxConnections {
+				c.Connections = append(c.Connections, n)
+			}
+			continue
+		}
+		old := c.Connections[i]
+		// A personal password stays local during a temporary lock. Only
+		// the VM receives the imposed password (given).
+		if !old.Organization && (!w.Imposed || old.Password != w.Password) {
+			continue
+		}
+		n.Id, n.Wpa3, n.Address = old.Id, old.Wpa3, old.Address
+		c.Connections[i] = n
+	}
+	if a := r.Cable; a != nil {
+		c.Wired = slices.DeleteFunc(c.Wired, func(w *netvmv1.Wired) bool {
+			if invalidLogin(w.Enterprise, a.Method, a.Domain, a.Imposed) {
+				w.Enterprise = nil
+			}
+			return w.Enterprise == nil && w.Address == nil
+		})
 	}
 	return !proto.Equal(before, c)
-}
-
-// orgLogin gives the account the person typed for the card the method and
-// the domain of the policy, whatever the interface sent.
-func orgLogin(e *netvmv1.Enterprise, method netvmv1.EnterpriseMethod, domain string) {
-	if e != nil {
-		e.Method, e.Domain = method, domain
-	}
 }
 
 // orgJoin is what the person asks to join the network of the organisation
@@ -206,7 +184,7 @@ func orgJoin(login *agentv1.WifiLogin, w *OrgWiFi) *agentv1.WifiLogin {
 	login.Hidden = login.Hidden || w.Hidden
 	switch w.Security {
 	case netvmv1.Security_SECURITY_ENTERPRISE:
-		if login.Enterprise != nil {
+		if login.Enterprise != nil && (w.Imposed || login.Enterprise.Domain == "") {
 			login.Enterprise.Method, login.Enterprise.Domain = agentv1.EnterpriseMethod(w.Method), w.Domain
 		}
 	case netvmv1.Security_SECURITY_PERSONAL:

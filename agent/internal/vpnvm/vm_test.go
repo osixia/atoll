@@ -202,3 +202,17 @@ func TestNeedInterruptsStopRetry(t *testing.T) {
 		}
 	})
 }
+
+// The kernel release of a hello reaches the journal of osixia-atoll-agent
+// only bounded and without control character, from this VM and the
+// firewall VM.
+func TestValidKernel(t *testing.T) {
+	if !ValidKernel("7.0.0-1-amd64") {
+		t.Fatal("a kernel release refused")
+	}
+	for _, k := range []string{strings.Repeat("7", 65), "7.0\x1b[2J", "7.0\nforged line", "7.0\xff"} {
+		if ValidKernel(k) {
+			t.Fatalf("accepted %q", k)
+		}
+	}
+}

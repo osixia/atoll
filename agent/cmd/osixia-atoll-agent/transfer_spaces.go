@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/hpke"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,7 +23,7 @@ type exportSpace struct {
 
 // sourceSpace never switches the active person. A recovery mount lives under
 // a root-only parent and is always closed, including after USB/I/O failures.
-func (t *policyTransfer) sourceSpace(ctx context.Context, id string, key hpke.PrivateKey) (exportSpace, func() error, error) {
+func (t *policyTransfer) sourceSpace(ctx context.Context, id string, key recoverykey.Keys) (exportSpace, func() error, error) {
 	if t.vaults == nil {
 		return exportSpace{}, nil, errors.New("Les données personnelles ne sont pas disponibles.")
 	}
@@ -67,7 +66,7 @@ func (t *policyTransfer) sourceSpace(ctx context.Context, id string, key hpke.Pr
 	if err != nil || token == nil || token.Outcome != vaultv1.Outcome_OUTCOME_DONE || len(token.Token) == 0 {
 		return exportSpace{}, nil, errors.New("Ce coffre n’a pas d’accès de récupération pour l’administrateur.")
 	}
-	recovery, err := recoverykey.Open(key, token.Token)
+	recovery, err := key.Open(token.Token)
 	if err != nil {
 		return exportSpace{}, nil, errors.New("Ce coffre ne peut pas être ouvert avec l’accès de récupération de cet administrateur.")
 	}

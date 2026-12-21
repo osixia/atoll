@@ -37,7 +37,8 @@ func (m *Manager) Snapshot() *agentv1.NetworkVm {
 	bySSID := map[string]*netvmv1.Connection{}
 	for _, n := range m.config.Connections {
 		bySSID[string(n.Ssid)] = n
-		r.Saved = append(r.Saved, &agentv1.SavedWifi{Id: n.Id, Ssid: n.Ssid, Secured: n.Security != netvmv1.Security_SECURITY_OPEN, Imposed: n.Organization})
+		w := m.rules().orgWiFi(n.Ssid)
+		r.Saved = append(r.Saved, &agentv1.SavedWifi{Id: n.Id, Ssid: n.Ssid, Secured: n.Security != netvmv1.Security_SECURITY_OPEN, Imposed: w != nil && w.Imposed && n.Enterprise == nil})
 	}
 	s := m.status
 	if s == nil {
@@ -224,7 +225,11 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 	case seen == nil && !login.Hidden && !login.Keep && !(org != nil && org.Hidden):
 		return errNotFound
 	default:
+		useDefault := org != nil && login.Password == ""
 		if org != nil {
+			if e := login.Enterprise; e != nil && org.Security == netvmv1.Security_SECURITY_ENTERPRISE && org.Imposed && e.Domain != "" && (e.Domain != org.Domain || netvmv1.EnterpriseMethod(e.Method) != org.Method) {
+				return errBadAccount
+			}
 			login = orgJoin(login, org)
 		}
 		n, err := connection(login, seen)
@@ -241,9 +246,12 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 		if seen == nil && m.forbidden(&netvmv1.Network{Ssid: n.Ssid, Security: n.Security}) {
 			return ErrForbidden
 		}
-		n.Organization = org != nil && org.Imposed && org.Security != netvmv1.Security_SECURITY_ENTERPRISE
+		n.Organization = useDefault && n.Enterprise == nil
+		if e := n.Enterprise; e != nil && org != nil {
+			e.FollowsPolicy = e.Domain == org.Domain && e.Method == org.Method
+		}
 		// Tried first: kept only once the network accepts it.
-		if id, err = m.Save(n, true); err != nil {
+		if id, err = m.save(n, true, &rules); err != nil {
 			log.Printf("netvm: connection: %v", err)
 			return errRefused
 		}

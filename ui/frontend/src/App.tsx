@@ -13,7 +13,7 @@ import { MiniCable, MiniWiFi } from './components/mini-network';
 import { MiniBluetooth, MiniIsletDevices } from './components/mini-devices';
 import { MiniCamera } from './components/camera-control';
 import { MiniAttention } from './components/osixia-atoll-bar';
-import { MiniAdmin, MiniProtection, MiniUpdates } from './components/mini-states';
+import { MiniAdmin, MiniDiskKey, MiniProtection, MiniUpdates } from './components/mini-states';
 import { MiniEnergy } from './components/mini-energy';
 import { MiniDisplay } from './components/mini-display';
 import { groupName, groupOf } from './lib/environments';
@@ -444,6 +444,7 @@ export default function App() {
     if (device === 'protection') return <MiniProtection state={state} busy={busy} run={run}/>;
     if (device === 'admin') return <MiniAdmin state={state} busy={busy} run={run}/>;
     if (device === 'updates') return <MiniUpdates state={state} busy={busy} run={run}/>;
+    if (device === 'disk') return <MiniDiskKey state={state}/>;
     if (device === 'about') return <MiniAbout state={state} busy={busy} run={run}/>;
     if (device === 'camera') return <MiniCamera state={state} busy={busy} run={run}/>;
     if (device === 'wifi') return <MiniWiFi state={state} busy={busy} run={run}/>;

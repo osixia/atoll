@@ -109,7 +109,7 @@ func withStartActions(call func(context.Context, *agentv1.Request) *agentv1.Resp
 // the layout of the screens, the battery and the turning off of the start screen left
 // alone, whether the network works, the organization (its name, logo,
 // support and background shown from the start), whether the policy makes or
-// gives the person islets, the TPM lock left provisional, and what each action of the start gives back,
+// gives the person islets, the TPM lock left provisional, how far the renewal of the volume keys is, and what each action of the start gives back,
 // the background of the organization included; never the islets, the
 // settings nor the networks of anybody.
 func startState(full *agentv1.Response) *agentv1.Response {
@@ -143,6 +143,8 @@ func startState(full *agentv1.Response) *agentv1.Response {
 		Policy:            startPolicy(full.Policy),
 		IsletsProvided:    full.IsletsProvided,
 		ProvisionalLock:   full.ProvisionalLock,
+		DiskKey:           full.DiskKey,
+		DiskKeyFailing:    full.DiskKeyFailing,
 		// The part of the only file it may read (startAllowed).
 		PolicyFileData: full.PolicyFileData,
 		PolicyFileSize: full.PolicyFileSize,

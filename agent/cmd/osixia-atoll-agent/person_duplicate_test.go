@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -118,6 +119,47 @@ func TestDuplicatePersonRestrictions(t *testing.T) {
 			files, _ := os.ReadDir(tr.pending.dir)
 			if len(files) != 0 {
 				t.Fatal("failed preparation retained")
+			}
+		})
+	}
+}
+
+// A forbidden export refuses the duplication as it refuses the export,
+// whoever forbids it: the administrator, or the MDM locking it for all.
+func TestDuplicatePersonExportForbidden(t *testing.T) {
+	for _, by := range []string{policy.SetByAdministrator, policy.SetByOrganization} {
+		t.Run(by, func(t *testing.T) {
+			tr, r := duplicateComputer(t)
+			if by == policy.SetByAdministrator {
+				if _, err := tr.store.SetComputer(policy.Computer{Export: &policy.Setting[bool]{Value: false, Imposed: true}}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+				data, err := json.Marshal(policy.Computer{Export: &policy.Setting[bool]{Value: false}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := policy.SignMDM(policy.MDMDocument{Computer: anchor.Computer, Kind: policy.MDMComputer, Revision: 1, Locks: map[string]policy.Lock{"export": policy.LockAll}, Document: data}, testMDMKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tr.store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tr.store.Computer().ImportAllowed() || tr.store.Computer().ExportAllowed() {
+				t.Fatal("only the export should be forbidden")
+			}
+			_, _, err := tr.duplicatePerson(t.Context(), r)
+			if !errors.Is(err, errExportForbidden) || err.Error() != "L’export est interdit "+by+"." {
+				t.Fatalf("duplication: %v", err)
+			}
+			if len(tr.people.List()) != 1 {
+				t.Fatal("person published despite a forbidden export")
+			}
+			if files, _ := os.ReadDir(tr.pending.dir); len(files) != 0 {
+				t.Fatal("preparation started despite a forbidden export")
 			}
 		})
 	}

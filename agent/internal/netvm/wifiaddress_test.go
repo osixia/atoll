@@ -52,7 +52,7 @@ func TestWiFiFixedAddress(t *testing.T) {
 	}
 	for config := range vm.configs {
 		if n := byName(config, "Maison"); n != nil && n.Address != nil {
-			if n.Address.Address != "192.168.1.20/24" || n.Address.Gateway != "192.168.1.1" || n.Password != "correct horse" {
+			if n.Address.Address != "192.168.1.20/24" || n.Address.Gateway != "192.168.1.1" || n.Password != "" || len(n.Secret) != MarkSize {
 				t.Fatalf("given: %v", n)
 			}
 			break

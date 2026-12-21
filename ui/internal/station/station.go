@@ -46,7 +46,7 @@ type Lock struct {
 	StayAwakeUntil   int64 `json:"stayAwakeUntil"`
 	StayAwakeMinutes int   `json:"stayAwakeMinutes"`
 	// Delays are the delays of the lock of the person, usual and for a
-	// public place, with their choices, in the order of the page Énergie;
+	// public place, with their choices, in the order of the page Protection;
 	// Public tells those of a public place apply now, PublicChosen by the
 	// person, PublicForced by their policy (ARCHITECTURE.md 11.1.3).
 	Delays       []LockDelay `json:"delays"`
@@ -55,7 +55,10 @@ type Lock struct {
 	PublicForced bool        `json:"publicForced"`
 	// PublicPolicy is when the policy of the person puts her in a public
 	// place (policy.PublicPlaces), for the administrator mode.
-	PublicPolicy string `json:"publicPolicy"`
+	PublicMode      string `json:"publicMode"`
+	PublicAutomatic bool   `json:"publicAutomatic"`
+	PublicImposed   bool   `json:"publicImposed"`
+	PublicPolicy    string `json:"publicPolicy"`
 	// HasLid: the computer has a lid, found by osixia-atoll-agent; the delay of the
 	// lid closed is only shown then.
 	HasLid bool `json:"hasLid"`
@@ -65,14 +68,17 @@ type Lock struct {
 // with the longest the policy lets the person choose when limited, and the
 // minutes offered.
 type LockDelay struct {
-	Name          string `json:"name"`
-	Minutes       int    `json:"minutes"`
-	Most          int    `json:"most"`
-	Limited       bool   `json:"limited"`
-	PublicMinutes int    `json:"publicMinutes"`
-	PublicMost    int    `json:"publicMost"`
-	PublicLimited bool   `json:"publicLimited"`
-	Choices       []int  `json:"choices"`
+	// Policy values before the personal choice, for the administrator.
+	PolicyMinutes       int    `json:"policyMinutes"`
+	PublicPolicyMinutes int    `json:"publicPolicyMinutes"`
+	Name                string `json:"name"`
+	Minutes             int    `json:"minutes"`
+	Most                int    `json:"most"`
+	Limited             bool   `json:"limited"`
+	PublicMinutes       int    `json:"publicMinutes"`
+	PublicMost          int    `json:"publicMost"`
+	PublicLimited       bool   `json:"publicLimited"`
+	Choices             []int  `json:"choices"`
 }
 
 // Service is the host.

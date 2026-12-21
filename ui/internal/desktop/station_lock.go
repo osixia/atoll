@@ -40,7 +40,7 @@ func (s agentStation) LockState() station.Lock {
 	l := s.agent.StationLock()
 	lock := station.Lock{Phase: l.Phase, OffMinutes: l.OffMinutes, SetAside: l.SpaceSetAside,
 		IdleMinutes: l.IdleMinutes, StayAwakeUntil: l.StayAwakeUntil, StayAwakeMinutes: l.StayAwakeMinutes,
-		Public: l.Public, PublicChosen: l.PublicChosen, PublicForced: l.PublicForced, HasLid: l.HasLid}
+		PublicMode: l.PublicMode, PublicAutomatic: l.PublicAutomatic, Public: l.Public, PublicChosen: l.PublicChosen, PublicForced: l.PublicForced, HasLid: l.HasLid}
 	for _, d := range l.Delays {
 		lock.Delays = append(lock.Delays, station.LockDelay{Name: d.Name, Minutes: d.Minutes, Most: d.Most, Limited: d.Limited,
 			PublicMinutes: d.PublicMinutes, PublicMost: d.PublicMost, PublicLimited: d.PublicLimited, Choices: policy.LockDelay(d.Name).Choices()})
@@ -61,8 +61,24 @@ func (s agentStation) LockState() station.Lock {
 // public place, for the administrator mode.
 func (a *App) lockState() station.Lock {
 	lock := a.Station.LockState()
-	lock.PublicPolicy = a.policy().PublicPlace
+	p := a.policy()
+	for i := range lock.Delays {
+		delay := &lock.Delays[i]
+		d := policy.LockDelay(delay.Name)
+		if !d.Known() {
+			continue
+		}
+		delay.PolicyMinutes = policyDelay(&p, d, false)
+		delay.PublicPolicyMinutes = policyDelay(&p, d, true)
+	}
+	lock.PublicPolicy = p.PublicMode("")
+	lock.PublicImposed = p.PublicModeLocked()
 	return lock
+}
+
+// policyDelay leaves the personal choice out, even when shorter than the limit.
+func policyDelay(p *policy.Policy, d policy.LockDelay, public bool) int {
+	return policy.ResolveLockDelay(d, public, *p.LockDelaySetting(d, public), 0, false).Minutes
 }
 
 // followLock follows the lock osixia-atoll-agent tells: locked or paused, the
@@ -287,7 +303,7 @@ func (p *API) SetPolicyLockDelay(name string, public bool, minutes int) error {
 	}
 	return p.app.editPolicy(func(c *policy.Policy) error {
 		setting := c.LockDelaySetting(d, public)
-		*setting = &policy.Setting[int]{Value: minutes, Imposed: *setting != nil && (*setting).Imposed}
+		*setting = &policy.Setting[int]{Value: minutes, Imposed: policy.Imposed(*setting, c.Imposed)}
 		return nil
 	})
 }
@@ -308,6 +324,19 @@ func (p *API) SetPublicPlace(on bool) error {
 
 var errPublicPlace = errors.New("Ce choix n’est pas proposé.")
 
+func (p *API) SetPublicMode(place string) error {
+	if p.app.Agent == nil {
+		return errNoAgent
+	}
+	return withTimeout(func(ctx context.Context) error {
+		if err := p.app.Agent.SetPublicMode(ctx, place); err != nil {
+			return err
+		}
+		p.app.publishAll()
+		return nil
+	})
+}
+
 // SetPolicyPublicPlace, in the administrator mode, sets when the policy of
 // the person puts her in a public place: policy.PublicPlaces.
 func (p *API) SetPolicyPublicPlace(place string) error {
@@ -315,7 +344,7 @@ func (p *API) SetPolicyPublicPlace(place string) error {
 		return errPublicPlace
 	}
 	return p.app.editPolicy(func(c *policy.Policy) error {
-		c.PublicPlace = place
+		c.PublicPlace = &policy.Setting[string]{Value: place, Imposed: c.PublicModeLocked()}
 		return nil
 	})
 }

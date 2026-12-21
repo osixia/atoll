@@ -82,8 +82,8 @@ func TestGuestServicesKernel(t *testing.T) {
 	vmtest.IP(t, "-n", "fw-peer", "addr", "add", "192.0.2.1/32", "dev", "remote")
 	vmtest.IP(t, "-n", "fw-guest", "addr", "add", gate.Guest(0)+"/30", "dev", "guest")
 	vmtest.IP(t, "-n", "fw-guest", "route", "add", "default", "via", gate.Gateway(0))
-	links, err := setUpLinks()
-	if err != nil || len(links) != 1 || links[0] != 0 {
+	links := pluggedEnvironments()
+	if err := setUpLinks(links); err != nil || len(links) != 1 || links[0] != 0 {
 		t.Fatalf("setup: %v %v", links, err)
 	}
 	vmtest.Peer(t, "fw-peer", "TestGuestServicesPeer")

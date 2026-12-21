@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,6 +20,8 @@ func TestRepairOf(t *testing.T) {
 	empty := bootchain.Keys{PK: d(nil), KEK: d(nil), DB: d(nil), DBX: d(nil)}
 	otherDBX := empty
 	otherDBX.DBX = d([]byte("revoked"))
+	withNext := h
+	withNext.Next = []bootchain.NextLock{{Slot: 4, PCR7: d([]byte("pcr")), DBX: otherDBX.DBX}}
 	otherProduct := sealed
 	otherProduct.DB = d([]byte("rotated"))
 	otherSRK := append([]byte(nil), srk...)
@@ -36,6 +39,7 @@ func TestRepairOf(t *testing.T) {
 		{"other TPM", h, sealed, empty, otherSRK, true, false, noRepair},
 		{"no TPM key", h, sealed, empty, nil, true, false, noRepair},
 		{"dbx changed", h, sealed, otherDBX, srk, true, false, noRepair},
+		{"dbx changed, bound beforehand", withNext, sealed, otherDBX, srk, true, false, repairEnroll},
 		{"other product keys", h, otherProduct, empty, srk, true, false, noRepair},
 		{"never sealed", bootchain.Header{Provisional: []int{1}}, sealed, empty, srk, true, false, noRepair},
 		{"no chain token", bootchain.Header{Sealed: true, SRK: h.SRK}, sealed, empty, srk, true, false, noRepair},
@@ -52,17 +56,31 @@ func TestInstalledRoot(t *testing.T) {
 	sys := t.TempDir()
 	for _, p := range []struct{ disk, part, name string }{
 		{"sda", "sda1", "ESP"}, {"vda", "vda1", "osixia-atoll-esp"}, {"vda", "vda2", rootLabel}, {"sdb", "sdb2", rootLabel},
+		{"sdc", "sdc2", rootLabel}, {"sdd", "sdd2", rootLabel},
 	} {
 		dir := filepath.Join(sys, p.disk, p.part)
 		os.MkdirAll(dir, 0o755)
 		os.WriteFile(filepath.Join(dir, "uevent"), []byte("MAJOR=8\nDEVTYPE=partition\nPARTNAME="+p.name+"\n"), 0o644)
 	}
-	// The key of the installation is never taken.
-	if got := installedRoot(sys, "sdb"); got != "/dev/vda2" {
-		t.Fatal(got)
+	// sdc is a USB key, sdd cannot be told one: neither is taken.
+	for disk, removable := range map[string]string{"sda": "0", "vda": "0", "sdb": "0", "sdc": "1"} {
+		os.WriteFile(filepath.Join(sys, disk, "removable"), []byte(removable+"\n"), 0o644)
 	}
-	if got := installedRoot(sys, "vda"); got != "/dev/sdb2" {
-		t.Fatal(got)
+	// The key of the installation is never taken.
+	if got, err := installedRoot(sys, "sdb"); err != nil || got != "/dev/vda2" {
+		t.Fatal(got, err)
+	}
+	if got, err := installedRoot(sys, "vda"); err != nil || got != "/dev/sdb2" {
+		t.Fatal(got, err)
+	}
+	// Two roots: none taken.
+	if got, err := installedRoot(sys, "sdx"); !errors.Is(err, errSeveralRoots) || got != "" {
+		t.Fatalf("two roots: %q %v", got, err)
+	}
+	// sdb a USB key: not taken.
+	os.WriteFile(filepath.Join(sys, "sdb", "removable"), []byte("1\n"), 0o644)
+	if got, err := installedRoot(sys, "sdx"); err != nil || got != "/dev/vda2" {
+		t.Fatal(got, err)
 	}
 }
 

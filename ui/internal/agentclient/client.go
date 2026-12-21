@@ -212,6 +212,10 @@ type Client struct {
 	battery *agentv1.BatteryGuard
 	// startOffAt is the last minute of the start screen left alone, likewise.
 	startOffAt int64
+	// diskKey is how far the renewal of the volume keys is, likewise, -1
+	// without; diskKeyFailing, that renewal failed several times in a row.
+	diskKey        int
+	diskKeyFailing bool
 	// isletInstances are the names the policy designates the islets of the
 	// person by, by identifier, as osixia-atoll-agent keeps them.
 	isletInstances map[string]string
@@ -402,6 +406,11 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		}
 	}
 	c.startOffAt = response.StartOffAt
+	c.diskKey = -1
+	if d := response.DiskKey; d != nil && d.Percent <= 100 {
+		c.diskKey = int(d.Percent)
+	}
+	c.diskKeyFailing = response.DiskKeyFailing
 	c.battery = nil
 	if response.Battery != nil {
 		c.battery = proto.Clone(response.Battery).(*agentv1.BatteryGuard)
@@ -634,6 +643,10 @@ func (c *Client) USBVM() *agentv1.UsbVm {
 	return proto.Clone(c.usbVM).(*agentv1.UsbVm)
 }
 
+func (c *Client) SetPortalPages(ctx context.Context, enabled bool) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_PORTAL_PAGES, Enabled: enabled})
+}
+
 // CheckPortal asks the agent to repeat the test where the cards are.
 func (c *Client) CheckPortal(ctx context.Context) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_PORTAL_CHECK})
@@ -782,6 +795,10 @@ func (c *Client) AcceptKeyboard(ctx context.Context, busID string) error {
 // be lent without question when remember; Unlend gives it back.
 func (c *Client) Lend(ctx context.Context, busID string, remember bool) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USB_LEND, Id: busID, Enabled: remember})
+}
+
+func (c *Client) SetLendPreference(ctx context.Context, mode policy.Lend) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_LEND_PREFERENCE, Id: string(mode)})
 }
 
 // ForgetLend asks again for the dock identity, lent without question until
@@ -1156,8 +1173,9 @@ type Vault struct {
 	// MinKeyCode is the fewest characters of the code given to a security
 	// key that has none; KeyRequired: the policy leaves the security key
 	// alone to choose (ARCHITECTURE.md 6.0.1).
-	MinKeyCode  int32 `json:"minKeyCode"`
-	KeyRequired bool  `json:"keyRequired"`
+	MinKeyCode    int32  `json:"minKeyCode"`
+	KeyRequired   bool   `json:"keyRequired"`
+	KeyRequiredBy string `json:"keyRequiredBy,omitempty"`
 }
 
 // Vault gives the vault as the agent last told it.
@@ -1167,7 +1185,7 @@ func (c *Client) Vault() Vault {
 	if c.vault == nil || !c.state.Available {
 		return Vault{}
 	}
-	return Vault{Available: c.vault.Available, Exists: c.vault.Exists, Required: c.vault.Required, MinSecret: c.vault.MinSecret, KeyOffered: c.vault.KeyOffered, Key: c.vault.Key, AdministratorRecovers: c.vault.AdministratorRecovers, MinKeyCode: c.vault.MinKeyCode, KeyRequired: c.vault.KeyRequired}
+	return Vault{Available: c.vault.Available, Exists: c.vault.Exists, Required: c.vault.Required, MinSecret: c.vault.MinSecret, KeyOffered: c.vault.KeyOffered, Key: c.vault.Key, AdministratorRecovers: c.vault.AdministratorRecovers, MinKeyCode: c.vault.MinKeyCode, KeyRequired: c.vault.KeyRequired, KeyRequiredBy: c.vault.KeyRequiredBy}
 }
 
 // Admin gives the administrator mode as the agent last told it.

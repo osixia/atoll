@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/osixia/atoll/agent/internal/personaldir"
@@ -25,6 +26,7 @@ type lockDelays struct {
 	files        personaldir.Files
 	chosen       map[delayKey]int
 	publicChosen bool
+	publicMode   string
 	// given is the policy that applies; nil without.
 	given func() policy.Policy
 }
@@ -50,11 +52,11 @@ var (
 // read reads the choices of the person; missing, none; not valid, each
 // choice not valid is none: the folder is theirs to change, and the policy
 // bounds it anyway.
-func (o *lockDelays) read(files personaldir.Files) (map[delayKey]int, bool) {
+func (o *lockDelays) read(files personaldir.Files) (map[delayKey]int, bool, string) {
 	chosen := map[delayKey]int{}
 	data, err := files.Read(lockDelaysFile, 4<<10)
 	if errors.Is(err, os.ErrNotExist) {
-		return chosen, false
+		return chosen, false, ""
 	}
 	var choices agentv1.LockChoices
 	if err == nil {
@@ -62,7 +64,7 @@ func (o *lockDelays) read(files personaldir.Files) (map[delayKey]int, bool) {
 	}
 	if err != nil {
 		log.Printf("delays of the lock of the person not read: %v", err)
-		return chosen, false
+		return chosen, false, ""
 	}
 	for _, c := range choices.Delays {
 		d := policy.LockDelay(c.Name)
@@ -70,15 +72,18 @@ func (o *lockDelays) read(files personaldir.Files) (map[delayKey]int, bool) {
 			chosen[delayKey{d, c.Public}] = int(c.Minutes)
 		}
 	}
-	return chosen, choices.PublicPlace
+	if !slices.Contains(policy.PublicPlaces, choices.PublicMode) {
+		choices.PublicMode = ""
+	}
+	return chosen, choices.PublicPlace, choices.PublicMode
 }
 
 // reload takes the choices of the space now open, or none.
 func (o *lockDelays) reload(files personaldir.Files) {
-	chosen, public := o.read(files)
+	chosen, public, mode := o.read(files)
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.files, o.chosen, o.publicChosen = files, chosen, public
+	o.files, o.chosen, o.publicChosen, o.publicMode = files, chosen, public, mode
 }
 
 func (o *lockDelays) policy() policy.Policy {
@@ -141,18 +146,35 @@ func (o *lockDelays) Set(d policy.LockDelay, public bool, minutes int) error {
 		chosen[k] = v
 	}
 	chosen[key] = minutes
-	if err := o.save(chosen, o.publicChosen); err != nil {
+	if err := o.save(chosen, o.publicChosen, o.publicMode); err != nil {
 		return err
 	}
 	o.chosen = chosen
 	return nil
 }
 
-// PublicChosen tells whether the person went to a public place.
-func (o *lockDelays) PublicChosen() bool {
+// PublicChoices keeps manual activation independent of automatic activation.
+func (o *lockDelays) PublicChoices() (bool, string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.publicChosen
+	return o.publicChosen, o.publicMode
+}
+
+func (o *lockDelays) SetPublicMode(mode string) error {
+	if !slices.Contains(policy.PublicPlaces, mode) {
+		return errors.New("Ce choix n’est pas proposé.")
+	}
+	p := o.policy()
+	if p.PublicModeLocked() {
+		return lockedRefusal(errPublicForced, policy.SetBy(p.Locked, "publicPlace"), "Le lieu public est fixé")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if err := o.save(o.chosen, o.publicChosen, mode); err != nil {
+		return err
+	}
+	o.publicMode = mode
+	return nil
 }
 
 // SetPublic keeps whether the person goes to a public place.
@@ -162,7 +184,7 @@ func (o *lockDelays) SetPublic(on bool) error {
 	if on == o.publicChosen {
 		return nil
 	}
-	if err := o.save(o.chosen, on); err != nil {
+	if err := o.save(o.chosen, on, o.publicMode); err != nil {
 		return err
 	}
 	o.publicChosen = on
@@ -171,8 +193,8 @@ func (o *lockDelays) SetPublic(on bool) error {
 
 // save writes the choices, in the order of policy.LockDelays. The caller
 // holds mu.
-func (o *lockDelays) save(chosen map[delayKey]int, public bool) error {
-	choices := &agentv1.LockChoices{PublicPlace: public}
+func (o *lockDelays) save(chosen map[delayKey]int, public bool, mode string) error {
+	choices := &agentv1.LockChoices{PublicPlace: public, PublicMode: mode}
 	for _, d := range policy.LockDelays {
 		for _, p := range []bool{false, true} {
 			if minutes, ok := chosen[delayKey{d, p}]; ok {

@@ -79,13 +79,18 @@ type record struct {
 }
 
 type imageInfo struct {
-	Filename    string `json:"filename"`
-	Format      string `json:"format"`
-	VirtualSize int64  `json:"virtual-size"`
-	Snapshots   []struct {
+	Format              string `json:"format"`
+	VirtualSize         int64  `json:"virtual-size"`
+	BackingFilename     string `json:"backing-filename"`
+	FullBackingFilename string `json:"full-backing-filename"`
+	BackingFormat       string `json:"backing-filename-format"`
+	Snapshots           []struct {
 		Name string `json:"name"`
 	} `json:"snapshots"`
 }
+
+// maxChain bounds the files under a disk, as diskimage does.
+const maxChain = 40
 
 var validID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
@@ -106,11 +111,22 @@ func (s *Store) root() string {
 func (s *Store) dir(id string) string { return filepath.Join(s.root(), id) }
 func snapshot(id string) string       { return "osixia-atoll-backup-" + id }
 
-func (s *Store) qemu(ctx context.Context, args ...string) (string, error) {
+// qemu runs qemu-img on the image at path, the last of args being alone(path):
+// confined (diskimage), it sees this file alone, written only when edit, and
+// no socket nor network.
+func (s *Store) qemu(ctx context.Context, path string, edit bool, args ...string) (string, error) {
 	if s.command != nil {
 		return s.command(ctx, args...)
 	}
-	return runCommand(ctx, "/usr/bin/qemu-img", args...)
+	return runConfined(ctx, path, edit, args...)
+}
+
+// alone names the image at path to qemu-img as a local QCOW2 file without its
+// parent: what its header names, written by the islet for its disk, is never
+// opened, whether a file, a socket (nbd) or other options (json:).
+func alone(path string) string {
+	b, _ := json.Marshal(map[string]any{"driver": "qcow2", "backing": nil, "file": map[string]string{"driver": "file", "filename": path}})
+	return "json:" + string(b)
 }
 
 func fileStamp(path string) (stamp, error) {
@@ -194,25 +210,43 @@ func (s *Store) read(id string) (record, error) {
 	return r, nil
 }
 
-func (s *Store) info(ctx context.Context) ([]imageInfo, []stamp, error) {
-	out, err := s.qemu(ctx, "info", "--output=json", "--backing-chain", s.Disk)
+func (s *Store) inspect(ctx context.Context, path string) (imageInfo, error) {
+	var info imageInfo
+	out, err := s.qemu(ctx, path, false, "info", "--output=json", alone(path))
 	if err != nil {
-		return nil, nil, fmt.Errorf("lecture du disque : %w", err)
+		return info, fmt.Errorf("lecture du disque : %w", err)
 	}
-	var info []imageInfo
 	if err := json.Unmarshal([]byte(out), &info); err != nil {
+		return info, err
+	}
+	return info, nil
+}
+
+// info reads the disk, then the files under it, each alone: the header of
+// the disk is written by its islet, so a parent it names is only stamped and
+// read if it is a QCOW2 file of this computer, by its absolute path, never a
+// protocol (nbd, json:…).
+func (s *Store) info(ctx context.Context) ([]imageInfo, []stamp, error) {
+	disk, err := s.inspect(ctx, s.Disk)
+	if err != nil {
 		return nil, nil, err
 	}
-	if len(info) == 0 || info[0].Format != "qcow2" {
+	if disk.Format != "qcow2" {
 		return nil, nil, errors.New("Ce disque ne permet pas les sauvegardes locales.")
 	}
-	bases := []stamp{}
-	for _, image := range info[1:] {
-		st, err := fileStamp(image.Filename)
+	info, bases := []imageInfo{disk}, []stamp{}
+	for image := disk; image.BackingFilename != ""; {
+		if len(bases) == maxChain || image.BackingFormat != "qcow2" || !filepath.IsAbs(image.FullBackingFilename) {
+			return nil, nil, errors.New("Ce disque ne permet pas les sauvegardes locales.")
+		}
+		st, err := fileStamp(image.FullBackingFilename)
 		if err != nil {
 			return nil, nil, err
 		}
-		bases = append(bases, st)
+		if image, err = s.inspect(ctx, st.Path); err != nil {
+			return nil, nil, err
+		}
+		info, bases = append(info, image), append(bases, st)
 	}
 	return info, bases, nil
 }
@@ -425,13 +459,13 @@ func (s *Store) create(ctx context.Context, label string, automatic bool) (Point
 			}
 		}
 	}
-	if _, err := s.qemu(ctx, "snapshot", "-c", snapshot(point.ID), "-f", "qcow2", s.Disk); err != nil {
+	if _, err := s.qemu(ctx, s.Disk, true, "snapshot", "-c", snapshot(point.ID), alone(s.Disk)); err != nil {
 		return zero, fmt.Errorf("création de la sauvegarde : %w", err)
 	}
 	if err := writeJSON(filepath.Join(s.dir(point.ID), "point.json"), r); err != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		_, _ = s.qemu(cleanup, "snapshot", "-d", snapshot(point.ID), "-f", "qcow2", s.Disk)
+		_, _ = s.qemu(cleanup, s.Disk, true, "snapshot", "-d", snapshot(point.ID), alone(s.Disk))
 		return zero, err
 	}
 	if err := syncDir(s.root()); err != nil {
@@ -451,7 +485,7 @@ func (s *Store) Restore(ctx context.Context, id string) error {
 	if _, err := s.validate(ctx, id); err != nil {
 		return err
 	}
-	if _, err := s.qemu(ctx, "check", "-q", "-f", "qcow2", s.Disk); err != nil {
+	if _, err := s.qemu(ctx, s.Disk, false, "check", "-q", alone(s.Disk)); err != nil {
 		return fmt.Errorf("vérification du disque : %w", err)
 	}
 	before, err := s.Create(ctx, BeforeRestore)
@@ -509,7 +543,7 @@ func (s *Store) ResetCapacity(ctx context.Context, reference string) (int64, err
 		info[1].Format != "qcow2" || info[0].VirtualSize <= 0 || info[0].VirtualSize != info[1].VirtualSize {
 		return 0, errors.New("L’image d’origine de cet îlot n’est pas disponible ou ne correspond plus à son disque.")
 	}
-	if _, err := s.qemu(ctx, "check", "-q", "-f", "qcow2", s.Disk); err != nil {
+	if _, err := s.qemu(ctx, s.Disk, false, "check", "-q", alone(s.Disk)); err != nil {
 		return 0, err
 	}
 	return info[0].VirtualSize, nil
@@ -520,7 +554,7 @@ func (s *Store) apply(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.qemu(ctx, "snapshot", "-a", snapshot(id), "-f", "qcow2", s.Disk); err != nil {
+	if _, err := s.qemu(ctx, s.Disk, true, "snapshot", "-a", snapshot(id), alone(s.Disk)); err != nil {
 		return err
 	}
 	if r.NVRAM != "" {
@@ -607,7 +641,7 @@ func (s *Store) clearJournal() error {
 // the disk without locking it, so it holds while QEMU owns the disk, as an
 // estimate.
 func (s *Store) Used(ctx context.Context) (int64, error) {
-	out, err := s.qemu(ctx, "info", "--output=json", "-U", "-f", "qcow2", s.Disk)
+	out, err := s.qemu(ctx, s.Disk, false, "info", "--output=json", "-U", alone(s.Disk))
 	if err != nil {
 		return 0, fmt.Errorf("lecture du disque : %w", err)
 	}
@@ -617,7 +651,7 @@ func (s *Store) Used(ctx context.Context) (int64, error) {
 	if err := json.Unmarshal([]byte(out), &info); err != nil {
 		return 0, err
 	}
-	out, err = s.qemu(ctx, "map", "--output=json", "-U", "-f", "qcow2", s.Disk)
+	out, err = s.qemu(ctx, s.Disk, false, "map", "--output=json", "-U", alone(s.Disk))
 	if err != nil {
 		return 0, fmt.Errorf("lecture du disque : %w", err)
 	}
@@ -629,8 +663,8 @@ func (s *Store) Used(ctx context.Context) (int64, error) {
 	if err := json.Unmarshal([]byte(out), &extents); err != nil {
 		return 0, err
 	}
-	// The clusters of the current state that the file holds itself, not its
-	// backing images.
+	// The clusters of the current state that the file holds itself: its
+	// parent left out, those it does not hold are at depth 0 without data.
 	var current int64
 	for _, e := range extents {
 		if e.Depth == 0 && e.Data {
@@ -664,7 +698,7 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if _, err := s.validate(ctx, id); err != nil {
 		return err
 	}
-	if _, err := s.qemu(ctx, "snapshot", "-d", snapshot(id), "-f", "qcow2", s.Disk); err != nil {
+	if _, err := s.qemu(ctx, s.Disk, true, "snapshot", "-d", snapshot(id), alone(s.Disk)); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(s.dir(id)); err != nil {

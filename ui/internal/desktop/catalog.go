@@ -57,6 +57,7 @@ type CatalogIslet struct {
 	Emulated     bool   `json:"emulated"`
 	Size         int64  `json:"size"`
 	Here         bool   `json:"here"`
+	Download     bool   `json:"download"`
 	// Tags are those its publisher put on its versions, latest aside, for
 	// the person to choose the one it follows (ARCHITECTURE.md 12.9,
 	// « Étiquettes »).
@@ -65,16 +66,16 @@ type CatalogIslet struct {
 
 // CatalogTag is a tag of an islet of a catalog and the version it names.
 type CatalogTag struct {
-	Tag     string `json:"tag"`
-	Version string `json:"version"`
-	Size    int64  `json:"size"`
-	Here    bool   `json:"here"`
+	Tag      string `json:"tag"`
+	Version  string `json:"version"`
+	Size     int64  `json:"size"`
+	Here     bool   `json:"here"`
+	Download bool   `json:"download"`
 }
 
 // CatalogGroup is a catalog and what it proposes, or why it could not be
 // read. Removable is a catalog the person trusted, which they may stop
-// trusting; Computer, one of the computer, its islets copied from it, not
-// downloaded.
+// trusting; Computer, a possibly partial mirror on this computer.
 type CatalogGroup struct {
 	Source    string         `json:"source"`
 	Name      string         `json:"name"`
@@ -254,7 +255,12 @@ func (p *API) CatalogIslets() (CatalogIslets, error) {
 	defer cancel()
 	for _, src := range sources {
 		group := CatalogGroup{Source: src.id, Name: src.name, URL: src.URL, Removable: src.removable, Computer: src.Key.Computer(), Islets: []CatalogIslet{}}
-		c, err := p.app.Catalogs.Read(ctx, src.Source)
+		signed, err := p.app.Catalogs.ReadSigned(ctx, src.Source)
+		c := signed.Catalog
+		var available catalogs.Availability
+		if err == nil {
+			available, err = p.app.Catalogs.Availability(ctx, src.Source, signed)
+		}
 		if err != nil {
 			// One of the computer that no key trusted signed is left out,
 			// as any it could not read: nothing the person can do about it.
@@ -269,15 +275,18 @@ func (p *API) CatalogIslets() (CatalogIslets, error) {
 		}
 		for _, it := range catalogs.Preferred(c, runtime.GOARCH) {
 			islet := CatalogIslet{Source: src.id, ID: it.ID, Version: it.Version, Name: settings.DisplayName(it.Name, "Îlot"),
-				Description: settings.DisplayName(it.Description, ""), System: it.System, Architecture: it.Architecture, Emulated: it.Architecture != runtime.GOARCH, Size: p.app.sizeWithParents(c, it), Tags: []CatalogTag{}}
+				Description: settings.DisplayName(it.Description, ""), System: it.System, Architecture: it.Architecture, Emulated: it.Architecture != runtime.GOARCH, Tags: []CatalogTag{}}
 			// Here: nothing to download, one more islet of the image here.
 			here := func(it catalog.Item) bool {
 				return it.Islet != "" && p.app.Islets.HasRelease(c.Publisher, it.Islet, it.Version, it.Architecture)
 			}
 			islet.Here = here(it)
+			size, downloads := p.app.catalogTransfer(c, it, available)
+			islet.Size, islet.Download = size, len(downloads) > 0
 			for _, tag := range catalogTags(c, it.ID, it.Architecture) {
 				tagged := c.Items[c.Tagged(it.Architecture, func(o catalog.Item) bool { return o.ID == it.ID }, tag)]
-				islet.Tags = append(islet.Tags, CatalogTag{Tag: tag, Version: tagged.Version, Size: p.app.sizeWithParents(c, tagged), Here: here(tagged)})
+				size, downloads := p.app.catalogTransfer(c, tagged, available)
+				islet.Tags = append(islet.Tags, CatalogTag{Tag: tag, Version: tagged.Version, Size: size, Download: len(downloads) > 0, Here: here(tagged)})
 			}
 			group.Islets = append(group.Islets, islet)
 		}
@@ -466,7 +475,8 @@ func (p *API) AddCatalogIslet(source, id, version, tag string) (string, error) {
 		return "", err
 	}
 	defer release()
-	c, err := p.app.Catalogs.Read(ctx, src.Source)
+	signed, err := p.app.Catalogs.ReadSigned(ctx, src.Source)
+	c := signed.Catalog
 	if err != nil {
 		return "", err
 	}
@@ -496,6 +506,23 @@ func (p *API) AddCatalogIslet(source, id, version, tag string) (string, error) {
 		if !errors.Is(err, islets.ErrNoImage) {
 			log.Printf("catalogs: one more %s: %v", it.ID, err)
 			return "", cancelled(err)
+		}
+	}
+	if src.Key.Computer() {
+		available, err := p.app.Catalogs.Availability(ctx, src.Source, signed)
+		if err != nil {
+			return "", err
+		}
+		_, downloads := p.app.catalogTransfer(c, it, available)
+		if len(downloads) > 0 {
+			online, ok := p.app.catalogSource(catalogTrusted + c.Publisher)
+			if !ok {
+				return "", catalogs.ErrUnreachable
+			}
+			src.Source, err = p.app.Catalogs.WithDownloads(ctx, src.Source, signed, online.Source, downloads)
+			if err != nil {
+				return "", cancelled(err)
+			}
 		}
 	}
 	if err := p.app.keepParents(ctx, src.Source, c, it, manualDownload, func(progress islets.Progress) { p.app.emit("islets:progress", progress) }); err != nil {

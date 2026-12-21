@@ -44,7 +44,6 @@ func pinTPM(iso bool) pinSealer {
 type pinSealer interface {
 	Seal(data, auth []byte) (public, private []byte, err error)
 	Unseal(public, private, auth []byte) ([]byte, error)
-	ChangeAuth(public, private, old, auth []byte) ([]byte, error)
 	Lockout() (tpmseal.Lockout, error)
 }
 
@@ -73,8 +72,8 @@ func (k *sealedKey) valid() bool {
 }
 
 // pinEntry is the key of the vault of a person, and the one of a change
-// under way (a creation, a recovery): put in the vault, it replaces Key; an
-// interruption leaves both, tried in turn.
+// under way (a creation, a recovery, a change of PIN): put in the vault, it
+// replaces Key; an interruption leaves both, tried in turn.
 type pinEntry struct {
 	Key     *sealedKey `json:"key,omitempty"`
 	Pending *sealedKey `json:"pending,omitempty"`
@@ -347,39 +346,39 @@ func (p *pinStore) Keys(person, pin string) ([]pinKey, error) {
 	return keys, nil
 }
 
-// Change seals the keys of person under next in place of current.
-func (p *pinStore) Change(person, current, next string) error {
-	if p.tpm == nil {
-		return errVaultTPM
-	}
+// Keep keeps the key of person that her vault took, alone, before a change
+// of her PIN: hers, or the pending one (pending) left by a change
+// interrupted, which becomes hers. The other one opens nothing more.
+func (p *pinStore) Keep(person string, pending bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e, ok := p.f.People[person]
 	if !ok {
-		return errVaultTPM
+		return errors.New("no PIN kept")
 	}
-	changed := pinEntry{}
-	for _, k := range []struct {
-		from *sealedKey
-		to   **sealedKey
-	}{{e.Key, &changed.Key}, {e.Pending, &changed.Pending}} {
-		if k.from == nil {
-			continue
-		}
-		private, err := p.tpm.ChangeAuth(k.from.Public, k.from.Private, pinAuth(current), pinAuth(next))
-		switch {
-		case errors.Is(err, tpmseal.ErrAuth):
-			return errVaultWrong
-		case errors.Is(err, tpmseal.ErrLockout):
-			return errVaultTPMWait
-		case err != nil:
-			log.Printf("vault PIN: %v", err)
-			return errVaultTPM
-		}
-		*k.to = &sealedKey{Public: k.from.Public, Private: private}
+	if e.Pending == nil {
+		return nil
 	}
-	p.f.People[person] = changed
+	if pending {
+		p.f.People[person] = pinEntry{Key: e.Pending}
+	} else {
+		p.f.People[person] = pinEntry{Key: e.Key}
+	}
 	return p.save()
+}
+
+// Sealed tells how many keys are kept for person: hers and the pending one.
+func (p *pinStore) Sealed(person string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.f.People[person]
+	n := 0
+	for _, k := range []*sealedKey{e.Key, e.Pending} {
+		if k != nil {
+			n++
+		}
+	}
+	return n
 }
 
 // checkNewPIN bounds a PIN the person chooses: none empty, no other

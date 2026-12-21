@@ -1,10 +1,10 @@
-import { settingRules } from '@/components/admin-rules';
+import { FixLock, settingRules } from '@/components/admin-rules';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { lockedForAll, setBy } from '@/lib/organization';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bluetooth, Cable, Cpu, FolderLock, Monitor, Network, TriangleAlert, Usb, Waypoints, Wifi } from 'lucide-react';
 import { DeviceItem, LendItem, lending, UseHereButton, useBorrowed } from '@/components/device-control';
-import { api, isletName, onVaultRemovalProgress, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
+import { api, isletName, onVaultRemovalProgress, type DockMode, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { LockSettings } from '@/components/lock-settings';
 import { administrationShown } from '@/lib/admin';
@@ -20,7 +20,7 @@ import { Hint } from '@/components/hint';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Countdown, useCountdown } from '@/components/countdown';
-import { CodeKindChoice, KeyPlug, keyMinCode, keyReady, useKeyCheck, type KeyCheck } from '@/components/code-kind-choice';
+import { CodeKindChoice, KeyPlug, keyMinCode, keyUnavailable, keyReady, useKeyCheck, type KeyCheck } from '@/components/code-kind-choice';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
@@ -103,9 +103,42 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
     {/* A trial started in the administration, then left: answered here. */}
     {trial && !administrationShown(state) && <TrialDialog holding={trial} busy={busy} run={run}/>}
     <SpaceSection state={state} busy={busy} run={run}/>
+    <DockSettings state={state} busy={busy} run={run}/>
     <LockSettings state={state} busy={busy} run={run}/>
     {administrationShown(state) && state.firmware && <FirmwareSection firmware={state.firmware}/>}
   </div>;
+}
+
+export function DockSettings({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const reserved = useReserved(state);
+  const dock = state.dockSetting;
+  if (!dock) return null;
+  const admin = settingRules(state);
+  const locked = lockedForAll(state, 'lend') || (!admin && dock.imposed);
+  const mode = admin ? dock.default : dock.mode;
+  const choose = (next: DockMode) => {
+    const save = () => void run(() => api().SetDockMode(next, admin));
+    if (next === 'always') reserved.guard(save);
+    else save();
+  };
+  return <SettingsSection title="Stations d’accueil" icon={<Monitor/>}
+    description="Pour afficher l’image sur les écrans reliés à une station DisplayLink, cet ordinateur doit gérer la station lui-même, avec la protection de base.">
+    <SettingsRow title={admin ? 'Utilisation par défaut' : 'Au branchement'} htmlFor="dock-mode"
+      description={locked ? `Réglé ${setBy(state, 'lend')}.` : mode === 'ask' ? 'Les stations déjà autorisées restent reconnues.' : undefined}>
+      <div className="flex items-center gap-1">
+        <FixLock state={state} setting="lend" what="ce choix" imposed={dock.imposed} busy={busy} run={run}/>
+        <Select value={mode} disabled={busy || locked} onValueChange={value => choose(value as DockMode)}>
+          <SelectTrigger id="dock-mode" className="w-40"><SelectValue/></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="never">Jamais</SelectItem>
+            <SelectItem value="ask">Demander</SelectItem>
+            <SelectItem value="always">Toujours</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    </SettingsRow>
+    {reserved.dialog}
+  </SettingsSection>;
 }
 
 // The protections the firmware and the processor of this computer give,
@@ -228,7 +261,7 @@ export function KeyRequiredPrompt({state, busy, run}: {state: State; busy: boole
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Enregistrez votre clé de sécurité</DialogTitle>
-        <DialogDescription>L’administrateur demande une clé de sécurité pour ouvrir votre espace, à la place de votre code de déverrouillage. Gardez-la à portée de main : elle vous sera demandée à chaque démarrage.</DialogDescription>
+        <DialogDescription>Une clé de sécurité est exigée {vault.keyRequiredBy || setBy(state, 'securityKey')} à la place de votre code de déverrouillage. Après son enregistrement, gardez-la à portée de main pour chaque démarrage.</DialogDescription>
       </DialogHeader>
       <DialogFooter>
         <Button variant="ghost" onClick={postpone}>Plus tard</Button>
@@ -245,17 +278,24 @@ export function KeyRequiredPrompt({state, busy, run}: {state: State; busy: boole
 function CodeRulesRows({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.codeRules;
   if (!rules) return null;
-  const row = (kind: 'pin' | 'code', title: string, description: string, value: number, choices: number[]) => <SettingsRow title={title} htmlFor={`code-min-${kind}`} description={description}>
-    <Select value={String(value)} disabled={busy} onValueChange={next => void run(() => api().SetPolicyCodeMin(kind, Number(next)))}>
-      <SelectTrigger id={`code-min-${kind}`} className="w-44"><SelectValue/></SelectTrigger>
-      <SelectContent>{choices.map(n => <SelectItem key={n} value={String(n)}>{n} caractères au moins</SelectItem>)}</SelectContent>
-    </Select>
-  </SettingsRow>;
+  const keyLocked = lockedForAll(state, 'securityKey');
+  const row = (kind: 'pin' | 'code', title: string, description: string, value: number, choices: number[]) => {
+    const key = kind === 'pin' ? 'pinMin' : 'codeMin';
+    const locked = lockedForAll(state, key);
+    return <SettingsRow title={title} htmlFor={`code-min-${kind}`}
+      description={locked ? `${description} Longueur fixée ${setBy(state, key)}.` : description}>
+      <Select value={String(value)} disabled={busy || locked} onValueChange={next => void run(() => api().SetPolicyCodeMin(kind, Number(next)))}>
+        <SelectTrigger id={`code-min-${kind}`} className="w-44"><SelectValue/></SelectTrigger>
+        <SelectContent>{choices.map(n => <SelectItem key={n} value={String(n)}>{n} caractères au moins</SelectItem>)}</SelectContent>
+      </Select>
+    </SettingsRow>;
+  };
   return <>
     {row('pin', 'Longueur d’un code court', 'Sur un ordinateur qui limite les essais, et pour le code donné à une clé de sécurité. Vaut pour un nouveau code.', rules.pinMin, rules.pinChoices)}
     {row('code', 'Longueur d’un code long', 'Sur un ordinateur qui ne limite pas les essais. Vaut pour un nouveau code.', rules.codeMin, rules.codeChoices)}
-    <SettingsRow title="Exiger une clé de sécurité" htmlFor="security-key-required" description="Pour cette personne, à la place d’un code. Si elle a déjà un code, elle est invitée à enregistrer sa clé à chaque ouverture.">
-      <Switch id="security-key-required" checked={rules.securityKey} disabled={busy} onCheckedChange={on => void run(() => api().SetPolicyRule('securityKey', !on))}/>
+    <SettingsRow title="Exiger une clé de sécurité" htmlFor="security-key-required"
+      description={`Pour cette personne, à la place d’un code. Si elle a déjà un code, elle est invitée à enregistrer sa clé à chaque ouverture.${keyLocked ? ' Réglé ' + setBy(state, 'securityKey') + '.' : ''}`}>
+      <Switch id="security-key-required" checked={rules.securityKey} disabled={busy || keyLocked} onCheckedChange={on => void run(() => api().SetPolicyRule('securityKey', !on))}/>
     </SettingsRow>
   </>;
 }
@@ -269,15 +309,18 @@ export function SpaceSection({state, busy, run}: {state: State; busy: boolean; r
   const [asking, setAsking] = useState(false);
   const open = (state.environments ?? []).filter(isOpen);
   if (!vault?.available) return null;
+  const locked = lockedForAll(state, 'vault');
+  const by = setBy(state, 'vault');
   return <SettingsSection icon={<FolderLock/>} title="Votre espace">
     <SettingsRow title={vault.exists ? 'Protégé par votre code de déverrouillage' : 'Sans code de déverrouillage'}
-      description={vault.exists ? (vault.required ? 'Code de déverrouillage imposé par l’administrateur. Vos îlots et vos réglages restent protégés.' : 'Vos îlots et vos réglages ne s’ouvrent qu’avec votre code de déverrouillage.')
-        : vault.required ? 'Un code de déverrouillage est imposé par l’administrateur. Protégez votre espace pour continuer.' : 'Vos îlots et vos réglages sont lisibles par qui a cet ordinateur en main, sauf si son disque est déjà chiffré.'}>
+      description={vault.exists ? (vault.required ? `Code de déverrouillage imposé ${by}. Vos îlots et vos réglages restent protégés.` : 'Vos îlots et vos réglages ne s’ouvrent qu’avec votre code de déverrouillage.')
+        : vault.required ? `Un code de déverrouillage est imposé ${by}. Protégez votre espace pour continuer.` : 'Vos îlots et vos réglages sont lisibles par qui a cet ordinateur en main, sauf si son disque est déjà chiffré.'}>
       {!vault.exists && <Button size="sm" disabled={busy} onClick={() => setAsking(true)}>Protéger par un code</Button>}
       {vault.exists && <div className="flex flex-wrap gap-2"><ChangeSecret state={state} busy={busy} run={run} minSecret={vault.minSecret ?? 0} keyOffered={!!vault.keyOffered} hasKey={!!vault.key} keyRequired={!!vault.keyRequired} minKeyCode={vault.minKeyCode ?? 0}/>{!vault.required && <ChangeSecret state={state} busy={busy} run={run} minSecret={0} keyOffered={false} hasKey={!!vault.key} remove/>}</div>}
     </SettingsRow>
-    {settingRules(state) && <SettingsRow title="Exiger un code de déverrouillage" description="Pour cette personne. Elle choisit elle-même son code de déverrouillage ou sa clé de sécurité.">
-      <Switch aria-label="Exiger un code de déverrouillage" checked={vault.required} disabled={busy} onCheckedChange={required => void run(() => api().SetPolicyRule('vault', !required))}/>
+    {settingRules(state) && <SettingsRow title="Exiger un code de déverrouillage"
+      description={locked ? `Réglé ${by}.` : 'Pour cette personne. Elle choisit elle-même son code de déverrouillage ou sa clé de sécurité.'}>
+      <Switch aria-label="Exiger un code de déverrouillage" checked={vault.required} disabled={busy || locked} onCheckedChange={required => void run(() => api().SetPolicyRule('vault', !required))}/>
     </SettingsRow>}
     {settingRules(state) && <CodeRulesRows state={state} busy={busy} run={run}/>}
     <Dialog open={asking} onOpenChange={setAsking}>
@@ -605,7 +648,7 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, r
             <DialogDescription>{ticket ? remove ? 'Étape 2 sur 2. Vos îlots et vos réglages seront conservés sans code de déverrouillage.' : 'Étape 2 sur 2. Votre code de secours reste le même.' : 'Étape 1 sur 2. Vérifiez votre accès avant de le changer.'}</DialogDescription>
           </DialogHeader>
           {ticket && !remove && keyOffered && !keyRequired && <CodeKindChoice useKey={useKey} disabled={working} onChange={next => { setUseKey(next); setSecret(''); setAgain(''); }}/>}
-          {keyMissing ? <Alert><TriangleAlert/><AlertDescription>L’administrateur demande une clé de sécurité, mais elle ne peut pas servir sur cet ordinateur. Demandez à l’administrateur.</AlertDescription></Alert>
+          {keyMissing ? <Alert><TriangleAlert/><AlertDescription>{keyUnavailable(state.vault?.keyRequiredBy || setBy(state, 'securityKey'))}</AlertDescription></Alert>
           : plugged ? !ticket ? <div className="grid gap-2">
             <Label htmlFor="secret-current">{hasKey ? 'Code de votre clé de sécurité' : 'Code de déverrouillage actuel'}</Label>
             <Input key="current" id="secret-current" autoFocus type="password" autoComplete="off" value={current} disabled={working} onChange={event => setCurrent(event.target.value)}/>

@@ -41,6 +41,8 @@ func (v *vaults) CheckUnlock(ctx context.Context, code string) error {
 		return errVaultOccupied
 	}
 	defer v.mu.Unlock()
+	ctx, stop := checking(ctx)
+	defer stop()
 	v.refresh(ctx)
 	if v.state == nil {
 		return errVaultUnreached
@@ -52,8 +54,10 @@ func (v *vaults) CheckUnlock(ctx context.Context, code string) error {
 	if v.waitUntil.After(v.now()) {
 		return errVaultWait
 	}
+	// Counted before the check, settled by its outcome (attempt).
+	try := v.attempt()
 	if code == "" || !utf8.ValidString(code) || len(code) > maxSecret {
-		v.count(errVaultWrong)
+		v.settle(try, errVaultWrong)
 		return errVaultWrong
 	}
 	person := v.person()
@@ -64,6 +68,6 @@ func (v *vaults) CheckUnlock(ctx context.Context, code string) error {
 		err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_VERIFY, Secret: given})
 	}
 	clear(given)
-	v.count(err)
+	v.settle(try, err)
 	return err
 }

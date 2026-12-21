@@ -111,6 +111,13 @@ func (m *Manager) Reload(files personaldir.Files) error {
 		merged := mergeConfig(computer, person)
 		proto.Reset(c)
 		proto.Merge(c, merged)
+		if err := ValidateConfig(c); err != nil {
+			return err
+		}
+		clear(m.trying)
+		if files != nil {
+			organize(c, m.rules())
+		}
 		return nil
 	}
 	if err := m.change(edit); err != nil {

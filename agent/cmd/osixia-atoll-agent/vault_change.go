@@ -54,27 +54,36 @@ func sameChangeTicket(a, b string) bool {
 func (v *vaults) AuthorizeChange(ctx context.Context, current string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	// The check runs to its end, the client gone or not; the ticket is
+	// still refused below once the request is cancelled.
+	request := ctx
+	ctx, cancel := checking(ctx)
+	defer cancel()
 	v.dropChange()
 	v.removal = nil
 	v.restore()
 	if v.waitUntil.After(v.now()) {
 		return "", errVaultWait
 	}
-	if current == "" || !utf8.ValidString(current) || len(current) > maxSecret {
-		return "", errVaultWrong
-	}
 	person := v.person()
 	hasPIN, hasKey := v.pins.Has(person), v.keys.Has(person)
+	// Counted before the check, settled by its outcome (attempt); a code
+	// no vault could have is a wrong one, counted as such.
+	try := v.attempt()
+	if current == "" || !utf8.ValidString(current) || len(current) > maxSecret {
+		v.settle(try, errVaultWrong)
+		return "", errVaultWrong
+	}
 	given, err := v.currentSecret(ctx, person, current, hasPIN, hasKey)
 	if err == nil {
 		err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_VERIFY, Secret: given})
 	}
-	v.count(err)
+	v.settle(try, err)
 	if err != nil {
 		clear(given)
 		return "", err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := request.Err(); err != nil {
 		clear(given)
 		return "", err
 	}
@@ -137,13 +146,15 @@ func (v *vaults) FinishChange(ctx context.Context, ticket, secret string, useKey
 	if a.hasKey && mode == modeKey {
 		// Recheck the plugged key's identity: it may have been swapped while
 		// the new code was being typed. A code shared by two keys is not identity.
+		try := v.attempt()
 		err := v.changeKeyPIN(ctx, a.person, string(a.current), secret)
-		v.count(err)
+		v.settle(try, err)
 		return err
 	}
 	if a.hasPIN && mode == modePIN {
-		err := v.pins.Change(a.person, string(a.current), secret)
-		v.count(err)
+		try := v.attempt()
+		err := v.changePIN(ctx, a.person, string(a.current), secret)
+		v.settle(try, err)
 		return err
 	}
 	next, finish, err := v.newSecret(ctx, secret, mode)

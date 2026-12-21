@@ -37,7 +37,10 @@ type tunnels struct {
 	failed     bool
 	command    func(string, string, ...string) (string, error)
 	rules      []int
-	probes     probes
+	// clear is the link of the clear side (setUp): the environments and
+	// the DNS reach a tunnel from it only.
+	clear  string
+	probes probes
 	// changed wakes the probes at each configuration.
 	changed chan struct{}
 	// charon is the engine of IKEv2 while a tunnel of IKEv2 is configured
@@ -152,7 +155,7 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 			failed = err
 			continue
 		}
-		for _, r := range tunnelRules(tunnel) {
+		for _, r := range tunnelRules(tunnel, t.clear) {
 			args := append([]string{"rule", "add", "priority", strconv.Itoa(rule)}, r...)
 			if _, err := t.run(ip, "", append(args, "lookup", table)...); err != nil {
 				failed = err
@@ -253,19 +256,22 @@ func sameProbeContexts(former, next *vpnvmv1.Config) bool {
 // tunnel: the environments that use it, by their address; its DNS, asked
 // from its own address only (vpnvm.DNSSource), so that another tunnel with
 // the same DNS never receives these names; its probe, asked by the VM from
-// the address of the tunnel.
-func tunnelRules(tunnel *vpnvmv1.Tunnel) [][]string {
+// the address of the tunnel. The environments and the DNS enter from the
+// clear link only, the probe from the VM itself (iif lo): a server that
+// sends into its tunnel a packet whose source is an environment or the
+// address of another tunnel never has it routed into that other tunnel.
+func tunnelRules(tunnel *vpnvmv1.Tunnel, clear string) [][]string {
 	var rules [][]string
 	for _, source := range tunnel.Sources {
-		rules = append(rules, []string{"from", source + "/32"})
+		rules = append(rules, []string{"iif", clear, "from", source + "/32"})
 	}
 	for _, dns := range tunnel.Dns {
 		if tunnel.DnsSource != "" {
-			rules = append(rules, []string{"from", tunnel.DnsSource + "/32", "to", dns + "/32"})
+			rules = append(rules, []string{"iif", clear, "from", tunnel.DnsSource + "/32", "to", dns + "/32"})
 		}
 	}
 	if a, ok := tunnelAddress(tunnel); ok && tunnel.Probe != "" {
-		rules = append(rules, []string{"from", a.String() + "/32"})
+		rules = append(rules, []string{"iif", "lo", "from", a.String() + "/32"})
 	}
 	// The address of a tunnel of IKEv2 comes from its server once up: its
 	// probe, bound to its interface, finds its table by it. Only what this

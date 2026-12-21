@@ -295,6 +295,15 @@ func (v *Vaults) rootDir(dir string, perm fs.FileMode) error {
 	if err := os.Mkdir(dir, perm); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
+	if err := v.isRootDir(dir); err != nil {
+		return err
+	}
+	return os.Chmod(dir, perm)
+}
+
+// isRootDir refuses dir unless it is a directory of v.Owner (root), not a
+// link; fs.ErrNotExist when it is not there. It changes nothing.
+func (v *Vaults) isRootDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return err
@@ -303,7 +312,7 @@ func (v *Vaults) rootDir(dir string, perm fs.FileMode) error {
 	if !info.IsDir() || !ok || stat.Uid != v.Owner {
 		return fmt.Errorf("%s is not a directory of root", dir)
 	}
-	return os.Chmod(dir, perm)
+	return nil
 }
 
 func (v *Vaults) create(ctx context.Context, w who, secret, recovery, token []byte, tokenKey string) (vaultv1.Outcome, error) {
@@ -615,9 +624,13 @@ func (v *Vaults) putToken(ctx context.Context, image string, token []byte, key s
 }
 
 // token gives the token of the vault of w and the print of its key, nil
-// without one.
+// without one. It only reads: asked for the vault of anyone, not open or
+// not there, it makes and changes nothing (no directory of her space).
 func (v *Vaults) token(ctx context.Context, w who) (vaultv1.Outcome, []byte, string, error) {
-	if err := v.prepare(w); err != nil {
+	switch err := v.isRootDir(v.Images); {
+	case errors.Is(err, fs.ErrNotExist):
+		return vaultv1.Outcome_OUTCOME_MISSING, nil, "", nil
+	case err != nil:
 		return vaultv1.Outcome_OUTCOME_FAILED, nil, "", err
 	}
 	exists, _, err := v.state(w)

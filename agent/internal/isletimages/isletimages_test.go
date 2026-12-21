@@ -3,6 +3,7 @@ package isletimages
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -86,8 +87,8 @@ func TestKeepRefuses(t *testing.T) {
 		"a directory":  {base, os.Getuid(), m},
 		"missing file": {filepath.Join(base, "missing"), os.Getuid(), m},
 	} {
-		if err := Keep(dir, c.m, nil, nil, c.path, c.owner, nil); err == nil {
-			t.Fatalf("%s: kept", name)
+		if err := Keep(dir, c.m, nil, nil, c.path, c.owner, nil); !errors.Is(err, ErrDisk) {
+			t.Fatalf("%s: expected disk error, got %v", name, err)
 		}
 	}
 	if len(List(dir)) != 0 {
@@ -112,4 +113,35 @@ func TestClean(t *testing.T) {
 		t.Fatalf("left %v", entries)
 	}
 	Clean(filepath.Join(dir, "missing"))
+}
+
+// A trust withdrawn during the copy leaves nothing published; an image kept
+// before is refused, never removed.
+func TestKeepCheckedRefusesBeforePublishing(t *testing.T) {
+	disk := []byte("the disk of an islet")
+	m := manifestOf(disk)
+	from := filepath.Join(t.TempDir(), "disk.qcow2")
+	if err := os.WriteFile(from, disk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "images")
+	revoked := func() error { return isletfile.ErrRevoked }
+	if err := KeepChecked(t.Context(), dir, m, []byte("{}"), []byte("sig"), from, os.Getuid(), nil, revoked); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("expected revoked, got %v", err)
+	}
+	if Has(dir, m.Disk.SHA256) || len(List(dir)) != 0 {
+		t.Fatal("image published despite its revocation")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("copy left behind: %v", entries)
+	}
+	if err := Keep(dir, m, []byte("{}"), []byte("sig"), from, os.Getuid(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := KeepChecked(t.Context(), dir, m, nil, nil, from, os.Getuid(), nil, revoked); !errors.Is(err, isletfile.ErrRevoked) {
+		t.Fatalf("expected revoked, got %v", err)
+	}
+	if !Has(dir, m.Disk.SHA256) {
+		t.Fatal("an image kept before the call was removed")
+	}
 }

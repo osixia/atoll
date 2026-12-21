@@ -51,6 +51,117 @@ type guestUpdates struct {
 	staged    map[string]*preparedGuestUpdate
 	open      func(string) (*os.File, error)
 	busy      bool
+	// owned tells an islet of the person open, the only ones she may update;
+	// nil, none.
+	owned func(id string) bool
+	// tried is the last update of each islet: an islet that changes what it
+	// announces gets one every guestUpdateRetry at most, whatever it says.
+	tried map[string]guestUpdateTry
+	// verified is the package whose body was hashed, by its path, until its
+	// file changes.
+	verified map[string]verifiedPackage
+}
+
+// guestUpdateRetry bounds the updates of an islet: each one reads the
+// package again and starts a relay.
+const guestUpdateRetry = 3 * time.Minute
+
+type guestUpdateTry struct {
+	at time.Time
+	// busy: the files port of the islet was taken, the person waits for the
+	// end of a sending.
+	busy bool
+	// again: the one try that the end of the sending gives within
+	// guestUpdateRetry was made (ARCHITECTURE.md 13.1).
+	again bool
+}
+
+// verifiedPackage is a package whose body matched digest, as long as its file
+// keeps the same identity, size and dates.
+type verifiedPackage struct {
+	dev, ino     uint64
+	size         int64
+	mtime, ctime syscall.Timespec
+	digest       []byte
+}
+
+// packageIdentity is the identity of the package file f, false when unknown.
+func packageIdentity(f *os.File, digest []byte) (verifiedPackage, bool) {
+	st, err := f.Stat()
+	if err != nil {
+		return verifiedPackage{}, false
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return verifiedPackage{}, false
+	}
+	return verifiedPackage{dev: sys.Dev, ino: sys.Ino, size: sys.Size, mtime: sys.Mtim, ctime: sys.Ctim, digest: bytes.Clone(digest)}, true
+}
+
+// bodyVerified checks the body of the package f against m, hashing it only
+// when its file changed since the last check.
+func (u *guestUpdates) bodyVerified(path string, f *os.File, m *updatev1.Manifest) bool {
+	identity, known := packageIdentity(f, m.Sha256)
+	u.mu.Lock()
+	cached, hit := u.verified[path]
+	u.mu.Unlock()
+	if known && hit && cached.dev == identity.dev && cached.ino == identity.ino && cached.size == identity.size &&
+		cached.mtime == identity.mtime && cached.ctime == identity.ctime && bytes.Equal(cached.digest, identity.digest) {
+		return true
+	}
+	if guestpackage.CopyBody(io.Discard, f, m) != nil {
+		return false
+	}
+	if known {
+		u.mu.Lock()
+		if u.verified == nil {
+			u.verified = map[string]verifiedPackage{}
+		}
+		u.verified[path] = identity
+		u.mu.Unlock()
+	}
+	return true
+}
+
+// mayTry tells whether the islet id may have an update now, and records it;
+// the caller holds u.mu.
+func (u *guestUpdates) mayTry(id string, now time.Time) error {
+	if last, ok := u.tried[id]; ok && now.Sub(last.at) < guestUpdateRetry {
+		// A try that only waited for the end of a sending gives one more,
+		// when the islet says it is free again, without waiting: one only,
+		// the bound counted from the first.
+		if last.busy && !last.again {
+			u.tried[id] = guestUpdateTry{at: last.at, again: true}
+			return nil
+		}
+		if last.busy {
+			return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi de fichiers est en attente. La mise à jour reprendra ensuite.")
+		}
+		return errors.New("Une mise à jour de ce service vient d’être essayée. Réessayez dans quelques minutes.")
+	}
+	if u.tried == nil {
+		u.tried = map[string]guestUpdateTry{}
+	}
+	for other, last := range u.tried {
+		if now.Sub(last.at) >= guestUpdateRetry {
+			delete(u.tried, other)
+		}
+	}
+	u.tried[id] = guestUpdateTry{at: now}
+	return nil
+}
+
+// triedBusy notes that the last update of id waited for a sending.
+func (u *guestUpdates) triedBusy(id string, err error) {
+	if agentipc.ErrorCodeOf(err) != agentv1.ErrorCode_ERROR_CODE_BUSY {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if last, ok := u.tried[id]; ok {
+		last.busy = true
+		u.tried[id] = last
+	}
 }
 
 func openTrustedUpdate(path string) (*os.File, error) {
@@ -74,7 +185,8 @@ func openTrustedUpdate(path string) (*os.File, error) {
 // prepare also gives the version of the signed package when the guest already
 // runs it: the fingerprint, not the guest, tells it.
 func (u *guestUpdates) prepare(ctx context.Context, r *agentv1.GuestUpdate) ([]byte, string, error) {
-	if r == nil || len(r.Ticket) != 0 || guestpackage.CheckCapability(r.Capability) != nil || !u.files.envs.contains(r.Destination) {
+	if r == nil || len(r.Ticket) != 0 || guestpackage.CheckCapability(r.Capability) != nil || !u.files.envs.contains(r.Destination) ||
+		u.owned == nil || !u.owned(r.Destination) {
 		return nil, "", errors.New("Service invité non compatible avec la mise à jour automatique.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -111,7 +223,8 @@ func (u *guestUpdates) prepare(ctx context.Context, r *agentv1.GuestUpdate) ([]b
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil, "", errors.New("La clé des mises à jour n’est pas disponible.")
 	}
-	pkg, err := open(filepath.Join(u.directory, r.Capability.System+"-"+r.Capability.Architecture+".atupd"))
+	pkgPath := filepath.Join(u.directory, r.Capability.System+"-"+r.Capability.Architecture+".atupd")
+	pkg, err := open(pkgPath)
 	if err != nil {
 		return nil, "", errors.New("Le paquet de mise à jour n’est pas disponible.")
 	}
@@ -122,7 +235,7 @@ func (u *guestUpdates) prepare(ctx context.Context, r *agentv1.GuestUpdate) ([]b
 		}
 	}()
 	_, m, err := guestpackage.ReadHeader(pkg, key)
-	if err != nil || m.System != r.Capability.System || m.Architecture != r.Capability.Architecture || guestpackage.CopyBody(io.Discard, pkg, m) != nil {
+	if err != nil || m.System != r.Capability.System || m.Architecture != r.Capability.Architecture || !u.bodyVerified(pkgPath, pkg, m) {
 		return nil, "", errors.New("Le paquet de mise à jour n’a pas pu être vérifié.")
 	}
 	if bytes.Equal(m.Sha256, r.Capability.Sha256) {
@@ -139,8 +252,17 @@ func (u *guestUpdates) prepare(ctx context.Context, r *agentv1.GuestUpdate) ([]b
 	if _, exists := u.staged[r.Destination]; exists {
 		return nil, "", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Une mise à jour est déjà en préparation.")
 	}
+	// Counted before the files port, whose reservation already costs.
+	if err := u.mayTry(r.Destination, time.Now()); err != nil {
+		return nil, "", err
+	}
 	dst, release, err := u.files.reserveURL(ctx, r.Destination)
 	if err != nil {
+		if agentipc.ErrorCodeOf(err) == agentv1.ErrorCode_ERROR_CODE_BUSY {
+			last := u.tried[r.Destination]
+			last.busy = true
+			u.tried[r.Destination] = last
+		}
 		return nil, "", err
 	}
 	ticket := make([]byte, 32)
@@ -185,13 +307,17 @@ func (u *guestUpdates) take(r *agentv1.GuestUpdate) *preparedGuestUpdate {
 	p.timer.Stop()
 	return p
 }
-func (u *guestUpdates) run(ctx context.Context, r *agentv1.GuestUpdate) error {
+func (u *guestUpdates) run(ctx context.Context, r *agentv1.GuestUpdate) (err error) {
+	if r == nil || u.owned == nil || !u.owned(r.Destination) {
+		return errors.New("Îlot inconnu.")
+	}
 	u.mu.Lock()
 	p := u.take(r)
 	u.mu.Unlock()
 	if p == nil {
 		return errors.New("Cette mise à jour a expiré.")
 	}
+	defer func() { u.triedBusy(r.Destination, err) }()
 	defer p.close()
 	defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()
 	fd, err := p.destination.File()

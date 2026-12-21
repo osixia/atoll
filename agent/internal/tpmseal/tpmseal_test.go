@@ -178,7 +178,7 @@ func TestLockoutParametersAndReset(t *testing.T) {
 	if _, err := tpm.Unseal(public, private, right); !errors.Is(err, ErrLockout) {
 		t.Fatalf("waiting: %v", err)
 	}
-	if l, err := tpm.Lockout(); err != nil || !l.Waiting {
+	if l, err := tpm.Lockout(); err != nil || !l.Waiting || l.Failures != 2 {
 		t.Fatalf("not told waiting: %+v %v", l, err)
 	}
 	if err := tpm.LockoutReset(bytes.Repeat([]byte{9}, 32)); !errors.Is(err, ErrAuth) {
@@ -191,7 +191,7 @@ func TestLockoutParametersAndReset(t *testing.T) {
 	if got, err := tpm.Unseal(public, private, right); err != nil || string(got) != "secret" {
 		t.Fatalf("after the reset: %q %v", got, err)
 	}
-	if l, err := tpm.Lockout(); err != nil || l.Waiting {
+	if l, err := tpm.Lockout(); err != nil || l.Waiting || l.Failures != 0 {
 		t.Fatalf("still told waiting: %+v %v", l, err)
 	}
 }

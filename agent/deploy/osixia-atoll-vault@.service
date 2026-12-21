@@ -26,5 +26,11 @@ RestrictAddressFamilies=AF_UNIX AF_NETLINK
 LockPersonality=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
+# Neither modules, reboot, swap nor raw I/O. Not ProtectKernelModules= nor
+# ProtectKernelLogs=, which make a mount namespace, nor ProtectClock=, which
+# restricts the devices (DeviceAllow=) and with them the device mapper and
+# the loop devices.
+SystemCallFilter=~@module @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
 # The request reader and normal operations keep their shorter Go deadlines.
 TimeoutStartSec=6h 1min

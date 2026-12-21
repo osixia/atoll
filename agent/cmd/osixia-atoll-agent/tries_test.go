@@ -92,12 +92,57 @@ func TestTriesCounter(t *testing.T) {
 	if n := s.Refused("dddd"); n < vaultFreeTries {
 		t.Fatalf("counter below the file: %d", n)
 	}
-	// The TPM failing: the file alone, still counted.
+	// The TPM failing: still counted, and every person waits, the tries
+	// it could not count possibly lost with the file.
 	c.fail = errors.New("no TPM")
 	s = openTries(filepath.Join(t.TempDir(), "tries.json"), c)
 	s.Wrong("aaaa")
-	if s.Refused("aaaa") != 1 {
-		t.Fatal("not counted without the TPM")
+	if n := s.Refused("aaaa"); n <= vaultFreeTries {
+		t.Fatalf("counted without the TPM: %d", n)
+	}
+	if n := s.Refused("bbbb"); n < vaultFreeTries {
+		t.Fatalf("another person, the TPM failing: %d", n)
+	}
+}
+
+// The counter of the TPM unavailable at the start: a file it counted, or a
+// TPM there, makes every person wait; neither, the file alone.
+func TestTriesCounterUnavailable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tries.json")
+	s := openTries(path, &fakeCounter{value: 3})
+	s.Wrong("aaaa")
+	s.Right("aaaa")
+	s = openTries(path, nil)
+	s.CounterUnavailable(false)
+	if a, b := s.Refused("aaaa"), s.Refused("bbbb"); a < vaultFreeTries || b < vaultFreeTries {
+		t.Fatalf("counted by the TPM, then without it: %d %d", a, b)
+	}
+	if n := openTries(path, nil).Refused("aaaa"); n < vaultFreeTries {
+		t.Fatalf("not kept: %d", n)
+	}
+	s = openTries(filepath.Join(t.TempDir(), "tries.json"), nil)
+	s.CounterUnavailable(true)
+	if n := s.Refused("aaaa"); n < vaultFreeTries {
+		t.Fatalf("a TPM there, without the counter: %d", n)
+	}
+	s = openTries(filepath.Join(t.TempDir(), "tries.json"), nil)
+	s.CounterUnavailable(false)
+	if n := s.Refused("aaaa"); n != 0 {
+		t.Fatalf("no TPM, never counted: %d", n)
+	}
+}
+
+// A try given back leaves the counter of the TPM as it is, the file one
+// less, a later start finding nothing missed.
+func TestTriesGiveBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tries.json")
+	c := &fakeCounter{}
+	s := openTries(path, c)
+	s.Wrong("aaaa")
+	s.Wrong("aaaa")
+	s.GiveBack("aaaa")
+	if n := openTries(path, c).Refused("aaaa"); n != 1 || c.value != 2 {
+		t.Fatalf("given back: %d, counter %d", n, c.value)
 	}
 }
 

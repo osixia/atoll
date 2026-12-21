@@ -77,6 +77,11 @@ func Applied(kept *agentv1.StartAccessibility, c policy.Computer) *agentv1.Start
 	if out.HighContrast, imposed = pick(c.StartHighContrast, c.Imposed, slices.Contains(k.Chosen, HighContrast), k.HighContrast); imposed {
 		out.Imposed = append(out.Imposed, HighContrast)
 	}
+	for _, key := range out.Imposed {
+		if c.Locked[computerKeys[key]] != "" {
+			out.OrganizationImposed = append(out.OrganizationImposed, key)
+		}
+	}
 	return out
 }
 
@@ -90,7 +95,7 @@ func Merge(kept, asked *agentv1.StartAccessibility, c policy.Computer) (*agentv1
 			return nil
 		}
 		if slices.Contains(now.Imposed, key) {
-			if c.Locked[computerKeys[key]] != "" {
+			if slices.Contains(now.OrganizationImposed, key) {
 				return ErrImposedByOrganization
 			}
 			return ErrImposed

@@ -45,7 +45,7 @@ func usage() {
   osixia-atoll-islet publish DOSSIER  signe le catalogue des îlots d'un dossier et le publie
   osixia-atoll-islet release RECETTES  construit ce qui a changé et le publie dans un registre (-to)
   osixia-atoll-islet tag ID VERSION TAG  pose un tag sur une version publiée, ou l'y déplace
-  osixia-atoll-islet mirror ADRESSE DOSSIER  copie un catalogue publié, par exemple sur une clé USB
+  osixia-atoll-islet mirror ADRESSE DOSSIER [-islet ID[:TAG]]...  copie un catalogue et tous les îlots ou ceux choisis avec leurs bases
 
 Chaque commande détaille ses options avec -h.
 `)
@@ -531,9 +531,20 @@ func mirrorCatalog(args []string) error {
 	}
 	address, dir := args[0], args[1]
 	fs := flag.NewFlagSet("mirror", flag.ExitOnError)
+	var selectors []string
+	fs.Func("islet", "ID ou ID:TAG à copier avec ses bases (répétable, tous par défaut)", func(selector string) error {
+		if selector == "" {
+			return errors.New("indiquez un identifiant d’îlot")
+		}
+		selectors = append(selectors, selector)
+		return nil
+	})
 	key := fs.String("key", "", "clé publique de l'éditeur du catalogue, si ce n'est pas Osixia (64 caractères)")
 	if err := fs.Parse(args[2:]); err != nil {
 		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("Indiquez chaque îlot à copier avec -islet suivi de ID ou ID:TAG.")
 	}
 	var candidate []byte
 	if *key != "" {
@@ -545,11 +556,11 @@ func mirrorCatalog(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	c, err := store().Mirror(ctx, address, dir, catalogs.PreinstalledKeys(), candidate, os.Stdout)
+	c, err := store().Mirror(ctx, address, dir, catalogs.PreinstalledKeys(), candidate, os.Stdout, selectors...)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Catalogue « %s » copié dans %s : %d fichier(s).\n", c.Name, dir, len(c.Items))
+	fmt.Printf("Catalogue « %s » copié dans %s.\n", c.Name, dir)
 	return nil
 }
 

@@ -46,17 +46,19 @@ func main() {
 		return
 	}
 	kernel := vminit.Start("osixia-atoll-fwvm-agent: ")
-	environments, err := setUp()
-	if err != nil {
+	environments := pluggedEnvironments()
+	f := &firewall{gate: &gate.Gate{Links: environments, Run: run, Uplink: fwvm.Uplink}}
+	// Closed until the first plan, and from before any link is up or
+	// anything forwarded: the rules name the links, not their indexes.
+	if err := f.gate.Close(context.Background()); err != nil {
+		log.Fatalf("closing: %v", err)
+	}
+	if err := setUp(environments); err != nil {
 		// Without its links, the VM carries nothing: osixia-atoll-agent starts it
 		// again.
 		log.Fatalf("links: %v", err)
 	}
-	f := &firewall{gate: &gate.Gate{Links: environments, Run: run, Uplink: fwvm.Uplink}}
-	// Closed until the first plan.
-	if err := f.gate.Close(context.Background()); err != nil {
-		log.Fatalf("closing: %v", err)
-	}
+	var err error
 	f.services, err = startGuestServices(environments)
 	if err != nil {
 		log.Fatalf("DHCP and DNS: %v", err)
@@ -71,36 +73,41 @@ func main() {
 }
 
 // setUp names the links as the host named them, gives them the addresses
-// of the gateways, and routes by the uplink by default. It returns the
-// number of links of environments.
-func setUp() ([]int, error) {
-	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0); err != nil {
-		return nil, err
+// of the gateways, and routes by the uplink by default; forwarding starts
+// last. The closed table, for the same environments, is loaded before.
+func setUp(environments []int) error {
+	if err := setUpLinks(environments); err != nil {
+		return err
 	}
-	return setUpLinks()
+	return os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0)
 }
 
-func setUpLinks() ([]int, error) {
+// pluggedEnvironments are the links of environments the host plugged, by
+// their index, holes kept: an islet removed leaves its index free.
+func pluggedEnvironments() []int {
+	var environments []int
+	for i := range fwvm.MaxEnvironments {
+		if _, err := byMAC(fwvm.EnvironmentMAC(i)); err == nil {
+			environments = append(environments, i)
+		}
+	}
+	return environments
+}
+
+func setUpLinks(environments []int) error {
 	bits := fmt.Sprintf("/%d", fwvm.LinkBits)
 	links := []struct{ mac, name, address string }{
 		{fwvm.ClearMAC, vpnvm.ClearTap, vpnvm.ClearHost + bits},
 		{fwvm.EncryptedMAC, vpnvm.EncryptedTap, vpnvm.EncryptedHost + bits},
 		{fwvm.UplinkMAC, fwvm.Uplink, fwvm.UplinkVM + bits},
 	}
-	// Every link the host plugged, by its index, holes kept: an islet
-	// removed leaves its index free.
-	var environments []int
-	for i := range fwvm.MaxEnvironments {
-		if _, err := byMAC(fwvm.EnvironmentMAC(i)); err != nil {
-			continue
-		}
+	for _, i := range environments {
 		links = append(links, struct{ mac, name, address string }{fwvm.EnvironmentMAC(i), gate.Tap(i), gate.Gateway(i) + bits})
-		environments = append(environments, i)
 	}
 	for _, l := range links {
 		dev, err := byMAC(l.mac)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, args := range [][]string{
 			{"link", "set", "dev", dev, "name", l.name},
@@ -108,7 +115,7 @@ func setUpLinks() ([]int, error) {
 			{"link", "set", "dev", l.name, "up"},
 		} {
 			if _, err := run(context.Background(), ip, "", args...); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
@@ -116,11 +123,11 @@ func setUpLinks() ([]int, error) {
 	// beside its own on the clear side (vpnvm.DNSSources).
 	for slot := range vpnvm.MaxTunnels {
 		if _, err := run(context.Background(), ip, "", "address", "add", vpnvm.DNSSource(slot)+"/32", "dev", vpnvm.ClearTap); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	_, err := run(context.Background(), ip, "", "route", "add", "default", "via", fwvm.UplinkHost, "dev", fwvm.Uplink)
-	return environments, err
+	return err
 }
 
 // byMAC finds the interface of address mac.

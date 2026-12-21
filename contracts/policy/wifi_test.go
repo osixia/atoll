@@ -13,7 +13,7 @@ const orgWiFis = `{"wifiNetworks":{
 	"cableAccount":{"value":{"method":"ttls","domain":"radius.exemple.fr"},"imposed":true}}`
 
 // The Wi-Fi networks and the cable of the organisation: checked strictly,
-// always imposed, even without imposed in the file,
+// proposed or imposed,
 // in the person's policy.
 func TestOrgWiFis(t *testing.T) {
 	p, err := Parse([]byte(orgWiFis))
@@ -21,7 +21,7 @@ func TestOrgWiFis(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := p.OrgWiFisNow()
-	if len(now) != 3 || !now["bureau"].Imposed || !now["invites"].Imposed || now["entreprise"].Value.Enterprise.Domain != "radius.exemple.fr" {
+	if len(now) != 3 || !now["bureau"].Imposed || now["invites"].Imposed || now["entreprise"].Value.Enterprise.Domain != "radius.exemple.fr" {
 		t.Fatalf("networks: %+v", now)
 	}
 	if c := p.CableAccountNow(); c == nil || !c.Imposed || c.Value.Method != MethodTTLS {

@@ -42,7 +42,8 @@ func updateCatalog(t *testing.T) (*guestUpdates, *agentv1.GuestUpdate, []byte) {
 	if e := os.WriteFile(filepath.Join(dir, "linux-amd64.atupd"), pkg.Bytes(), 0644); e != nil {
 		t.Fatal(e)
 	}
-	u := &guestUpdates{directory: dir, files: files, staged: map[string]*preparedGuestUpdate{}, open: os.Open}
+	u := &guestUpdates{directory: dir, files: files, staged: map[string]*preparedGuestUpdate{}, open: os.Open,
+		owned: func(id string) bool { return id == "internet" }}
 	t.Cleanup(func() {
 		u.mu.Lock()
 		defer u.mu.Unlock()
@@ -178,5 +179,126 @@ func TestGuestUpdateWithoutCatalogueSaysItsCode(t *testing.T) {
 		&agentv1.Request{Action: agentv1.Action_ACTION_PREPARE_GUEST_UPDATE, GuestUpdate: r})
 	if res.Error == "" || res.ErrorCode != agentv1.ErrorCode_ERROR_CODE_CATALOGUE_MISSING {
 		t.Fatalf("missing catalogue: %q, %v", res.Error, res.ErrorCode)
+	}
+}
+
+// An islet of another person is neither prepared nor run: the interface of
+// one, even compromised, cannot name it.
+func TestGuestUpdateOnlyForIsletOfPersonOpen(t *testing.T) {
+	u, r, _ := updateCatalog(t)
+	ticket, _, e := u.prepare(context.Background(), r)
+	if e != nil || len(ticket) != 32 {
+		t.Fatal(e)
+	}
+	r.Ticket = ticket
+	u.owned = func(string) bool { return false }
+	if e := u.run(context.Background(), r); e == nil || e.Error() != "Îlot inconnu." {
+		t.Fatal("ran an update for an islet of another person", e)
+	}
+	if len(u.staged) != 1 {
+		t.Fatal("refused run consumed the ticket")
+	}
+	u.open = func(string) (*os.File, error) { t.Fatal("opened artifact for another person"); return nil, nil }
+	again := proto.Clone(r).(*agentv1.GuestUpdate)
+	again.Ticket = nil
+	if _, _, e := u.prepare(context.Background(), again); e == nil {
+		t.Fatal("prepared an update for an islet of another person")
+	}
+}
+
+// An islet that changes what it announces gets one update every
+// guestUpdateRetry at most; telling its version stays free, and the package
+// is hashed again only when its file changes.
+func TestGuestUpdateBoundedPerIslet(t *testing.T) {
+	u, r, digest := updateCatalog(t)
+	ticket, _, e := u.prepare(context.Background(), r)
+	if e != nil || len(ticket) != 32 {
+		t.Fatal(e)
+	}
+	u.mu.Lock()
+	p := u.take(&agentv1.GuestUpdate{Destination: r.Destination, Capability: r.Capability, Ticket: ticket})
+	u.busy = false
+	u.mu.Unlock()
+	p.close()
+	// Another fingerprint, at once: refused before the files port.
+	other := proto.Clone(r).(*agentv1.GuestUpdate)
+	other.Capability.Sha256 = bytes.Repeat([]byte{1}, 32)
+	if ticket, _, e := u.prepare(context.Background(), other); e == nil || len(ticket) != 0 || agentipc.ErrorCodeOf(e) == agentv1.ErrorCode_ERROR_CODE_BUSY {
+		t.Fatal("second update within the bound", e)
+	}
+	if u.busy || len(u.staged) != 0 || len(u.files.urlBusy) != 0 {
+		t.Fatal("refused update kept a reservation")
+	}
+	// Its version is still told, from the cached digest.
+	current := proto.Clone(r).(*agentv1.GuestUpdate)
+	current.Capability.Sha256 = digest
+	if _, version, e := u.prepare(context.Background(), current); e != nil || version != "test" {
+		t.Fatal("version refused within the bound", e, version)
+	}
+	// A try that only waited for a sending gives one more at once, when the
+	// islet says it is free again (ARCHITECTURE.md 13.1); a second wait is
+	// said as such until the bound, counted from the first, ends.
+	first := time.Now()
+	u.mu.Lock()
+	u.tried[r.Destination] = guestUpdateTry{at: first, busy: true}
+	u.mu.Unlock()
+	ticket, _, e = u.prepare(context.Background(), other)
+	if e != nil || len(ticket) != 32 {
+		t.Fatal("the try after a sending refused", e)
+	}
+	u.mu.Lock()
+	p = u.take(&agentv1.GuestUpdate{Destination: r.Destination, Capability: other.Capability, Ticket: ticket})
+	u.busy = false
+	u.mu.Unlock()
+	p.close()
+	u.triedBusy(r.Destination, agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "busy"))
+	if last := u.tried[r.Destination]; !last.at.Equal(first) || !last.busy || !last.again {
+		t.Fatalf("the bound moved: %+v", last)
+	}
+	if _, _, e := u.prepare(context.Background(), other); agentipc.ErrorCodeOf(e) != agentv1.ErrorCode_ERROR_CODE_BUSY {
+		t.Fatal("wait for a sending not told", e)
+	}
+	if len(u.staged) != 0 {
+		t.Fatal("a third try within the bound")
+	}
+	// After a try that did not wait, none at once.
+	u.mu.Lock()
+	u.tried[r.Destination] = guestUpdateTry{at: time.Now(), again: true}
+	u.mu.Unlock()
+	if _, _, e := u.prepare(context.Background(), other); e == nil || agentipc.ErrorCodeOf(e) == agentv1.ErrorCode_ERROR_CODE_BUSY {
+		t.Fatal("a try that did not wait gave another", e)
+	}
+	u.mu.Lock()
+	u.tried[r.Destination] = guestUpdateTry{at: time.Now().Add(-guestUpdateRetry)}
+	u.mu.Unlock()
+	if ticket, _, e := u.prepare(context.Background(), other); e != nil || len(ticket) != 32 {
+		t.Fatal("update refused after the bound", e)
+	}
+}
+
+func TestGuestUpdatePackageHashedAgainWhenItChanges(t *testing.T) {
+	u, r, digest := updateCatalog(t)
+	r.Capability.Sha256 = digest
+	if _, version, e := u.prepare(context.Background(), r); e != nil || version != "test" {
+		t.Fatal(e)
+	}
+	if len(u.verified) != 1 {
+		t.Fatal("digest not kept")
+	}
+	path := filepath.Join(u.directory, "linux-amd64.atupd")
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b[len(b)-1] ^= 1
+	// Same size, the file changed: its date and inode tell it.
+	if e := os.Remove(path); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(path, b, 0644); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e := u.prepare(context.Background(), r); e == nil {
+		t.Fatal("altered package accepted from the cache")
 	}
 }

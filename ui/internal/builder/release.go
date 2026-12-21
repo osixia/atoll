@@ -502,7 +502,7 @@ func (d Folder) Put(_ context.Context, dir string, it catalog.Item, log io.Write
 		return err
 	}
 	for _, p := range it.Parts {
-		name, ok := besideName(p)
+		name, ok := p.BesideName()
 		if !ok {
 			return fmt.Errorf("%s : un morceau sans nom", it.ID)
 		}
@@ -519,7 +519,7 @@ func (d Folder) Put(_ context.Context, dir string, it catalog.Item, log io.Write
 
 func (d Folder) Fetch(_ context.Context, it catalog.Item, path string) error {
 	return fetchParts(it, path, func(p catalog.Part, w io.Writer) error {
-		name, ok := besideName(p)
+		name, ok := p.BesideName()
 		if !ok {
 			return errors.New("un morceau sans nom")
 		}
@@ -700,7 +700,7 @@ func (g GitLab) published(ctx context.Context, keys []isletfile.Key) (catalog.Ca
 // uploadParts sends the parts of item, from dir, under the package of g.
 func (g GitLab) uploadParts(ctx context.Context, dir string, it catalog.Item, log io.Writer) error {
 	for _, p := range it.Parts {
-		name, ok := besideName(p)
+		name, ok := p.BesideName()
 		if !ok {
 			return fmt.Errorf("%s : un morceau sans nom", it.ID)
 		}

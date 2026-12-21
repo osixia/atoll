@@ -2,6 +2,7 @@ package usbvm
 
 import (
 	"os"
+	"slices"
 
 	"github.com/osixia/atoll/contracts/frame"
 	"testing"
@@ -537,4 +538,129 @@ func TestInputDisabledBeforeOpening(t *testing.T) {
 			check(3, false)
 		})
 	}
+}
+
+// A gadget that holds a hub presents its mouse and its keyboard under two
+// bus identifiers: the mouse waits with the keyboard, so that it cannot
+// click to accept it, as does one that comes together with a keyboard that
+// waits elsewhere (ARCHITECTURE.md 11.6.1).
+func TestPointerNearWaitingKeyboard(t *testing.T) {
+	const keyboard, mouse = usbvmv1.InputKind_INPUT_KIND_KEYBOARD, usbvmv1.InputKind_INPUT_KIND_MOUSE
+	events := 0
+	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+		return fakeReplay{&events}, nil
+	}}
+	send := func(msg *usbvmv1.InputMessage) {
+		t.Helper()
+		if err := m.input(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, id uint32, want bool) {
+		t.Helper()
+		before := events
+		send(keys(id))
+		if (events > before) != want {
+			t.Fatalf("%s: input %d forwarded, want %v", what, id, want)
+		}
+	}
+	removed := func(id uint32) *usbvmv1.InputMessage {
+		return &usbvmv1.InputMessage{Body: &usbvmv1.InputMessage_Removed{Removed: &usbvmv1.InputRemoved{Id: id}}}
+	}
+	wait := fakeClock(m)
+	start, touch := usbKeyboard("1-1", "start"), usbKeyboard("1-5", "touch")
+	present := []*usbvmv1.Device{start, touch}
+	plug := func(devices ...*usbvmv1.Device) {
+		present = append(present, devices...)
+		m.set(true, present)
+	}
+	unplug := func(busID string) {
+		present = slices.DeleteFunc(present, func(d *usbvmv1.Device) bool { return d.BusId == busID })
+		m.set(true, present)
+	}
+
+	// Present at the start: a keyboard, and a touch screen.
+	m.set(true, present)
+	send(announce(1, "1-1", keyboard))
+	screen := announce(2, "1-5", usbvmv1.InputKind_INPUT_KIND_TOUCH)
+	screen.GetDevice().Axes = []*usbvmv1.AbsAxis{{Code: 0, Max: 100}}
+	send(screen)
+	wait(bootCalm)
+
+	// A hub with a mouse alone: accepted.
+	plug(usbKeyboard("1-2", "hub"), usbKeyboard("1-2.1", "mouse"))
+	send(announce(3, "1-2.1", mouse))
+	check("mouse alone under a hub", 3, true)
+
+	// Its keyboard comes long after, on another port of the hub: the mouse
+	// waits with it, even refused, and cannot accept itself.
+	wait(time.Minute)
+	plug(usbKeyboard("1-2.3.1", "keyboard"))
+	send(announce(4, "1-2.3.1", keyboard))
+	check("mouse under the hub of a keyboard that waits", 3, false)
+	check("keyboard that waits", 4, false)
+	if m.Accept("1-2.1") == nil {
+		t.Fatal("the mouse accepted by itself")
+	}
+	if err := m.Refuse("1-2.3.1"); err != nil {
+		t.Fatal(err)
+	}
+	check("mouse under the hub of a keyboard refused", 3, false)
+	check("touch screen of the start, elsewhere", 2, true)
+	check("keyboard of the start", 1, true)
+	if err := m.Accept("1-2.3.1"); err != nil {
+		t.Fatal(err)
+	}
+	check("mouse under the hub of a keyboard accepted", 3, true)
+	check("keyboard accepted", 4, true)
+
+	// Unplugged then plugged in again, it waits again; unplugged, the mouse
+	// serves again.
+	send(removed(4))
+	unplug("1-2.3.1")
+	wait(time.Minute)
+	plug(usbKeyboard("1-2.3.1", "keyboard"))
+	send(announce(4, "1-2.3.1", keyboard))
+	check("mouse under the hub of a keyboard plugged in again", 3, false)
+	send(removed(4))
+	unplug("1-2.3.1")
+	check("mouse once the keyboard left", 3, true)
+
+	// A security key under the hub, never accepted, holds nothing.
+	wait(time.Minute)
+	key := usbKeyboard("1-2.4", "key")
+	key.Interfaces = []*usbvmv1.Interface{{Class: 0x0b}}
+	plug(key)
+	send(announce(5, "1-2.4", keyboard))
+	check("mouse under the hub of a key", 3, true)
+
+	// A mouse that comes within seconds of a keyboard that waits elsewhere
+	// waits with it; one that comes long after does not.
+	wait(time.Minute)
+	plug(usbKeyboard("2-1", "keyboard2"))
+	send(announce(6, "2-1", keyboard))
+	wait(2 * time.Second)
+	plug(usbKeyboard("3-4", "mouse2"))
+	send(announce(7, "3-4", mouse))
+	check("mouse that came with a keyboard that waits", 7, false)
+	check("mouse under a hub without the keyboard", 3, true)
+	check("touch screen of the start", 2, true)
+	wait(time.Minute)
+	plug(usbKeyboard("3-5", "mouse3"))
+	send(announce(8, "3-5", mouse))
+	check("mouse that came long after", 8, true)
+
+	// The VM restarts and finds its devices one after the other: found
+	// again while it settles, they did not come then, and the keyboard that
+	// waits again holds no mouse elsewhere.
+	m.set(false, nil)
+	m.set(true, slices.DeleteFunc(slices.Clone(present), func(d *usbvmv1.Device) bool { return d.BusId == "2-1" || d.BusId == "3-4" }))
+	wait(time.Second)
+	m.set(true, present)
+	check("keyboard found again", 6, false)
+	check("mouse found again with a keyboard that waits", 7, true)
+	if err := m.Accept("2-1"); err != nil {
+		t.Fatal(err)
+	}
+	check("keyboard accepted", 6, true)
 }

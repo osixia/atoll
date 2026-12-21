@@ -12,6 +12,8 @@ agent/deploy/osixia-atoll-system-release.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-system-stage.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-system-select.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-agent.service usr/lib/systemd/system/
+agent/deploy/osixia-atoll-disk-key.service usr/lib/systemd/system/
+agent/deploy/osixia-atoll-root-lock.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-vault.socket usr/lib/systemd/system/
 agent/deploy/osixia-atoll-vault@.service usr/lib/systemd/system/
 agent/deploy/run-osixia*-vm.mount usr/lib/systemd/system/

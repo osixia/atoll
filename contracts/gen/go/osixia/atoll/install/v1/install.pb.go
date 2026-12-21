@@ -498,7 +498,7 @@ type State struct {
 	Strong bool `protobuf:"varint,4,opt,name=strong,proto3" json:"strong,omitempty"`
 	// From the organization file; none without.
 	Organization *Organization `protobuf:"bytes,5,opt,name=organization,proto3" json:"organization,omitempty"`
-	// The organization file was on a key of its own.
+	// A separate key holds the organization file or catalogues.
 	FileKey bool `protobuf:"varint,6,opt,name=file_key,json=fileKey,proto3" json:"file_key,omitempty"`
 	// PHASE_INSTALLING: from 0 to 100.
 	Percent uint32 `protobuf:"varint,7,opt,name=percent,proto3" json:"percent,omitempty"`

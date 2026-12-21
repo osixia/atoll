@@ -12,9 +12,9 @@ import (
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 )
 
-// The key is made with the first code, kept under a new one, which needs
-// the current one, and goes with the code only while no vault depends on
-// it.
+// The key is made with the first code, a new pair drawn with a new one,
+// which needs the current one, and goes with the code only while no vault
+// depends on it.
 func TestRecoveryKeyFollowsTheCode(t *testing.T) {
 	dir := t.TempDir()
 	a, err := admin.Open(filepath.Join(dir, "admin.json"))
@@ -41,8 +41,8 @@ func TestRecoveryKeyFollowsTheCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	again := newAdminRecovery(reopened, vaults)
-	if string(again.Public()) != string(public) {
-		t.Fatal("another key under the new code")
+	if again.Public() == nil || string(again.Public()) == string(public) {
+		t.Fatal("the same key under the new code")
 	}
 	if _, err := again.private("un code nouveau"); err != nil {
 		t.Fatalf("the new code: %v", err)
@@ -109,7 +109,7 @@ func TestRecoverByAdministrator(t *testing.T) {
 		t.Fatal(err)
 	}
 	private, _ := k.private("le code de l’atelier")
-	if got, err := recoverykey.Open(private, token); err != nil || string(got) != string(recovery) {
+	if got, err := private.Open(token); err != nil || string(got) != string(recovery) {
 		t.Fatal("the token does not hold the recovery key")
 	}
 	if err := v.Close(ctx); err != nil {
@@ -165,10 +165,123 @@ func TestResealAtOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	private, _ := k.private("le code de l’atelier")
-	if got, err := recoverykey.Open(private, token); reseals != 1 || err != nil || string(got) != string(recovery) || tokenKey != recoverykey.Print(k.Public()) {
+	if got, err := private.Open(token); reseals != 1 || err != nil || string(got) != string(recovery) || tokenKey != recoverykey.Print(k.Public()) {
 		t.Fatalf("not resealed: %d %v", reseals, err)
 	}
 	if err := v.Open(ctx, "le secret"); err != nil || reseals != 1 {
 		t.Fatalf("resealed again: %d %v", reseals, err)
+	}
+}
+
+// After a change of the code, a vault not opened since is still recovered
+// by the new code, through the key of before kept for it; once its token
+// is for the key of now, the key of before goes. A vault opened since
+// takes the new lock at its opening, which forgets the key of before.
+func TestFormerKeyWhileAVaultNeedsIt(t *testing.T) {
+	for _, way := range []string{"recovery", "opening"} {
+		t.Run(way, func(t *testing.T) {
+			dir := t.TempDir()
+			a, err := admin.Open(filepath.Join(dir, "admin.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			vaults := filepath.Join(dir, "vaults")
+			k := newAdminRecovery(a, vaults)
+			if err := k.setCode("", "le code de l’atelier"); err != nil {
+				t.Fatal(err)
+			}
+			exists, open := false, false
+			var recovery, token, secret []byte
+			var tokenKey string
+			v := newVaults(1000, func() string { return "p1" }, testCodes)
+			v.recovery, v.admin = k, a
+			v.call = func(_ context.Context, r *vaultv1.Request) (*vaultv1.Response, error) {
+				out := &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_DONE}
+				switch r.Operation {
+				case vaultv1.Operation_OPERATION_CREATE:
+					exists, open, secret, recovery, token, tokenKey = true, true, r.Secret, r.Recovery, r.Token, r.TokenKey
+				case vaultv1.Operation_OPERATION_OPEN:
+					if string(r.Secret) != string(secret) {
+						out.Outcome = vaultv1.Outcome_OUTCOME_WRONG_SECRET
+					} else {
+						open = true
+					}
+				case vaultv1.Operation_OPERATION_TOKEN:
+					out.Token, out.TokenKey = token, tokenKey
+				case vaultv1.Operation_OPERATION_RESEAL:
+					recovery, token, tokenKey = append([]byte(nil), r.NewRecovery...), r.Token, r.TokenKey
+				case vaultv1.Operation_OPERATION_RECOVER:
+					if string(r.Recovery) != string(recovery) {
+						out.Outcome = vaultv1.Outcome_OUTCOME_WRONG_SECRET
+					} else {
+						open, secret, recovery, token, tokenKey = true, append([]byte(nil), r.NewSecret...), append([]byte(nil), r.NewRecovery...), r.Token, r.TokenKey
+					}
+				case vaultv1.Operation_OPERATION_CLOSE:
+					open = false
+				}
+				out.Exists, out.Open = exists, open
+				return out, nil
+			}
+			// The tokens of the vaults present, as the service gives them.
+			k.token = func(ctx context.Context, person string) (string, bool, error) {
+				r, err := v.call(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_TOKEN, Uid: 1000, Person: person})
+				return r.TokenKey, len(r.Token) > 0, err
+			}
+			k.tickets = func() (map[string]bool, bool) { return nil, true }
+			ctx := context.Background()
+			if err := v.Create(ctx, "le secret de Marie", false); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(vaults, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(vaults, "p1.luks"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := v.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			first := tokenKey
+			if err := a.Unlock("le code de l’atelier"); err != nil {
+				t.Fatal(err)
+			}
+			if err := k.setCode("le code de l’atelier", "un code nouveau"); err != nil {
+				t.Fatal(err)
+			}
+			if recoverykey.Print(k.Public()) == first || len(a.FormerPrints()) != 1 || a.FormerPrints()[0] != first {
+				t.Fatalf("the key of before not kept for the vault: %v", a.FormerPrints())
+			}
+			switch way {
+			case "recovery":
+				if err := v.RecoverByAdministrator(ctx, "le code de l’atelier", "un autre secret", false); !errors.Is(err, admin.ErrWrong) {
+					t.Fatalf("recovered by the code of before: %v", err)
+				}
+				if err := v.RecoverByAdministrator(ctx, "un code nouveau", "un autre secret", false); err != nil {
+					t.Fatal(err)
+				}
+			case "opening":
+				if err := v.Open(ctx, "le secret de Marie"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tokenKey != recoverykey.Print(k.Public()) || len(a.FormerPrints()) != 0 {
+				t.Fatalf("the key of before kept: %v", a.FormerPrints())
+			}
+			keys, err := k.private("un code nouveau")
+			if err != nil || len(keys) != 1 {
+				t.Fatalf("keys: %d %v", len(keys), err)
+			}
+			if got, err := keys.Open(token); err != nil || string(got) != string(recovery) {
+				t.Fatal("the token of now not opened")
+			}
+			// A change with no vault sealed for the key of now keeps none.
+			if err := a.Unlock("un code nouveau"); err != nil {
+				t.Fatal(err)
+			}
+			os.Remove(filepath.Join(vaults, "p1.luks"))
+			if err := k.setCode("un code nouveau", "un troisième code"); err != nil || len(a.FormerPrints()) != 0 {
+				t.Fatalf("kept without a vault: %v %v", err, a.FormerPrints())
+			}
+		})
 	}
 }

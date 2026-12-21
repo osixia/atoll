@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"syscall"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/contracts/catalog"
@@ -27,6 +28,7 @@ var (
 	ErrUnverified     = errors.New("manifest not signed by a key admitted")
 	ErrOtherIslet     = errors.New("manifest of another islet")
 	ErrNotOffered     = errors.New("version not the one the tag names")
+	ErrOlderCatalog   = errors.New("catalog older than the one that gave the islet its version")
 	ErrNotTheParent   = errors.New("not the islet the layer names")
 	ErrDisk           = errors.New("disk not the one of the manifest")
 )
@@ -47,38 +49,46 @@ func PublisherKey(entry envlist.Entry, keys []isletfile.Key) []isletfile.Key {
 }
 
 // Offered reads the catalog raw, signed sig, for the islet of entry: the
-// version tag names there. The catalog must be signed by one of keys for
-// the publisher of entry and name another version than that of entry.
-func Offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string) (string, error) {
+// version tag names there, and the date the catalog was generated. The
+// catalog must be signed by one of keys for the publisher of entry, be no
+// older than the one that gave entry its version (ARCHITECTURE.md 12.9)
+// and name another version than that of entry.
+func Offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string) (string, time.Time, error) {
 	return offered(entry, raw, sig, keys, tag, false)
 }
 
 // OfferedRenewal admits a used islet only for an explicit renewal. All
-// catalog, publisher, tag and architecture checks are shared with Offered.
-func OfferedRenewal(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string) (string, error) {
+// catalog, publisher, date, tag and architecture checks are shared with
+// Offered.
+func OfferedRenewal(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string) (string, time.Time, error) {
 	return offered(entry, raw, sig, keys, tag, true)
 }
 
-func offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string, renew bool) (string, error) {
+func offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string, renew bool) (string, time.Time, error) {
 	if !entry.InBaseState() && !(renew && entry.Used()) {
-		return "", ErrNotInBaseState
+		return "", time.Time{}, ErrNotInBaseState
 	}
 	keys = PublisherKey(entry, keys)
 	if len(keys) == 0 {
-		return "", ErrUnverified
+		return "", time.Time{}, ErrUnverified
 	}
 	c, err := catalog.Parse(raw, sig, keys)
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	if c.Publisher != entry.Publisher {
-		return "", ErrOtherIslet
+		return "", time.Time{}, ErrOtherIslet
+	}
+	// A server, a mirror or a key serving an older catalog, still signed,
+	// does not bring back a version older than the one the islet has.
+	if c.Generated.Unix() < entry.CatalogGenerated {
+		return "", time.Time{}, ErrOlderCatalog
 	}
 	i := c.Tagged(entry.Arch(), func(it catalog.Item) bool { return it.Islet == entry.PublisherIslet }, tag)
 	if i < 0 || c.Items[i].Version == entry.Version {
-		return "", ErrNotOffered
+		return "", time.Time{}, ErrNotOffered
 	}
-	return c.Items[i].Version, nil
+	return c.Items[i].Version, c.Generated, nil
 }
 
 // Check verifies the manifest of the version want of the islet of entry,

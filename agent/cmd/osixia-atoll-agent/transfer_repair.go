@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/hpke"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -30,7 +29,7 @@ func (p *pendingImports) orphanOptions(administratorCode string) ([]*agentv1.Tra
 		return nil, err
 	}
 	var options []*agentv1.TransferPerson
-	var private hpke.PrivateKey
+	var private recoverykey.Keys
 	for _, dir := range entries {
 		id, ok := strings.CutPrefix(dir.Name(), ".orphan-")
 		if !ok || !dir.IsDir() || !validPersonID(id) {
@@ -60,8 +59,8 @@ func (p *pendingImports) orphanOptions(administratorCode string) ([]*agentv1.Tra
 	return options, nil
 }
 
-func openOrphan(path, id string, entry *pendingImport, private hpke.PrivateKey) (policybundle.Person, []byte, error) {
-	content, err := recoverykey.Open(private, entry.ticket.Recovery)
+func openOrphan(path, id string, entry *pendingImport, private recoverykey.Keys) (policybundle.Person, []byte, error) {
+	content, err := private.Open(entry.ticket.Recovery)
 	if err != nil {
 		return policybundle.Person{}, nil, err
 	}

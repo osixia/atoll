@@ -46,16 +46,6 @@ func (f *fakeTPM) Unseal(public, private, auth []byte) ([]byte, error) {
 	return bytes.Clone(o.data), nil
 }
 
-func (f *fakeTPM) ChangeAuth(public, private, old, auth []byte) ([]byte, error) {
-	data, err := f.Unseal(public, private, old)
-	if err != nil {
-		return nil, err
-	}
-	next := []byte(string(private) + "'")
-	f.objects[string(public)+"/"+string(next)] = struct{ data, auth []byte }{data, bytes.Clone(auth)}
-	return next, nil
-}
-
 func (f *fakeTPM) Lockout() (tpmseal.Lockout, error) {
 	return tpmseal.Lockout{Protected: f.protected, MaxTries: 10, Interval: 600}, nil
 }
@@ -72,7 +62,7 @@ func pinVaults(t *testing.T) (*vaults, *fakeTPM, *string) {
 		if r.Operation == vaultv1.Operation_OPERATION_CREATE {
 			given = string(r.Secret)
 		}
-		if r.Operation == vaultv1.Operation_OPERATION_RECOVER {
+		if r.Operation == vaultv1.Operation_OPERATION_RECOVER || r.Operation == vaultv1.Operation_OPERATION_CHANGE {
 			given = string(r.NewSecret)
 		}
 		return call(ctx, r)
@@ -117,8 +107,128 @@ func TestVaultPIN(t *testing.T) {
 	if err := v.Open(ctx, "2345"); err != nil {
 		t.Fatalf("new PIN: %v", err)
 	}
-	if *given != key {
-		t.Fatal("a change of PIN changed the key of the vault")
+	if *given == key || len(*given) != 2*vaultKeyLen || v.pins.Sealed("p1") != 1 {
+		t.Fatalf("a change of PIN kept the key of the vault, or two keys: %d", v.pins.Sealed("p1"))
+	}
+}
+
+// A change of PIN draws a new key of the vault (ARCHITECTURE.md 6.3): a
+// copy of the file from before, with the former PIN, opens nothing.
+func TestVaultPINChangeFormerCopy(t *testing.T) {
+	v, tpm, _ := pinVaults(t)
+	ctx := context.Background()
+	v.RecoveryCode()
+	if err := v.Create(ctx, "1111", false); err != nil {
+		t.Fatal(err)
+	}
+	former, err := os.ReadFile(v.pins.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Change(ctx, "1111", "2345", false); err != nil {
+		t.Fatal(err)
+	}
+	v.Close(ctx)
+	path := filepath.Join(t.TempDir(), "vault-pins.json")
+	if err := os.WriteFile(path, former, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v.pins = openPins(path, tpm)
+	if err := v.Open(ctx, "1111"); err == nil || v.State(ctx).Open {
+		t.Fatal("the former PIN and a copy of the file from before opened the vault")
+	}
+}
+
+// A change of PIN cut at each step: the former PIN or the new one opens,
+// never none, the other refused as a wrong code; the next opening keeps
+// the key that opens.
+func TestVaultPINChangeInterrupted(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// taken: the vault took the new key before the cut.
+		taken          bool
+		opens, refused string
+	}{
+		{name: "before the vault", taken: false, opens: "1111", refused: "2345"},
+		{name: "after the vault", taken: true, opens: "2345", refused: "1111"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v, tpm, _ := pinVaults(t)
+			ctx := context.Background()
+			v.RecoveryCode()
+			if err := v.Create(ctx, "1111", false); err != nil {
+				t.Fatal(err)
+			}
+			call := v.call
+			v.call = func(ctx context.Context, r *vaultv1.Request) (*vaultv1.Response, error) {
+				if r.Operation == vaultv1.Operation_OPERATION_CHANGE {
+					if c.taken {
+						call(ctx, r)
+					}
+					return nil, errors.New("cut")
+				}
+				return call(ctx, r)
+			}
+			if err := v.Change(ctx, "1111", "2345", false); err == nil {
+				t.Fatal("a change cut said done")
+			}
+			v.call = call
+			if v.pins.Sealed("p1") != 2 {
+				t.Fatalf("%d keys kept after a cut", v.pins.Sealed("p1"))
+			}
+			v.Close(ctx)
+			// Read again, as at a start of osixia-atoll-agent.
+			v.pins = openPins(v.pins.path, tpm)
+			if err := v.Open(ctx, c.refused); !errors.Is(err, errVaultWrong) {
+				t.Fatalf("the PIN the vault does not take: %v", err)
+			}
+			if err := v.Open(ctx, c.opens); err != nil {
+				t.Fatalf("the PIN the vault takes: %v", err)
+			}
+			// The next change keeps the key that opens alone, then puts
+			// a new one in its place.
+			if err := v.Change(ctx, c.opens, "5555", false); err != nil {
+				t.Fatal(err)
+			}
+			if v.pins.Sealed("p1") != 1 {
+				t.Fatalf("%d keys kept after a change", v.pins.Sealed("p1"))
+			}
+			v.Close(ctx)
+			for _, pin := range []string{"1111", "2345"} {
+				if err := v.Open(ctx, pin); err == nil {
+					t.Fatalf("%s opens after the change", pin)
+				}
+			}
+			if err := v.Open(ctx, "5555"); err != nil {
+				t.Fatalf("new PIN: %v", err)
+			}
+		})
+	}
+}
+
+// The change through the check of the current code (AuthorizeChange,
+// FinishChange) draws a new key too.
+func TestVaultPINFinishChange(t *testing.T) {
+	v, _, given := pinVaults(t)
+	ctx := context.Background()
+	v.RecoveryCode()
+	if err := v.Create(ctx, "1111", false); err != nil {
+		t.Fatal(err)
+	}
+	key := *given
+	ticket, err := v.AuthorizeChange(ctx, "1111")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.FinishChange(ctx, ticket, "2345", false); err != nil {
+		t.Fatal(err)
+	}
+	if *given == key || v.pins.Sealed("p1") != 1 {
+		t.Fatal("the key of the vault kept")
+	}
+	v.Close(ctx)
+	if err := v.Open(ctx, "2345"); err != nil {
+		t.Fatalf("new PIN: %v", err)
 	}
 }
 
@@ -225,10 +335,11 @@ func TestVaultLongToPIN(t *testing.T) {
 		}
 		return call(ctx, r)
 	}
+	former := *given
 	if err := v.Change(ctx, "right secret", "7777", false); err != nil {
 		t.Fatal(err)
 	}
-	if !v.pins.HasKey("p1") || len(changed) != 2*vaultKeyLen || changed == *given {
+	if !v.pins.HasKey("p1") || len(changed) != 2*vaultKeyLen || changed == former {
 		t.Fatalf("the vault got %q", changed)
 	}
 	v.Close(ctx)

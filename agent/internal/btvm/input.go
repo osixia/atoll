@@ -170,6 +170,30 @@ func (m *Manager) setAccepted(address string, accept bool) {
 	}
 }
 
+// forgetKeyboard forgets the answer given about the keyboard address,
+// accepted or refused, and its code, once it is forgotten or no longer
+// paired; it tells whether there was one. The caller holds m.mu.
+func (m *Manager) forgetKeyboard(address string) bool {
+	had := slices.Contains(m.acceptedKeyboards, address) || m.refusedKeyboards[address] || m.codes[address] != nil
+	m.acceptedKeyboards = slices.DeleteFunc(m.acceptedKeyboards, func(a string) bool { return a == address })
+	delete(m.refusedKeyboards, address)
+	delete(m.codes, address)
+	return had
+}
+
+// answeredKeyboards are the keyboards accepted or refused, or with a code.
+// The caller holds m.mu.
+func (m *Manager) answeredKeyboards() []string {
+	answered := slices.Clone(m.acceptedKeyboards)
+	for a := range m.refusedKeyboards {
+		answered = append(answered, a)
+	}
+	for a := range m.codes {
+		answered = append(answered, a)
+	}
+	return answered
+}
+
 func valuesOf(inputs map[uint32]*btInput) []*btInput {
 	list := make([]*btInput, 0, len(inputs))
 	for _, in := range inputs {

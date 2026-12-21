@@ -78,9 +78,9 @@ func (a *App) guestUpdateStatus(id string, s GuestUpdateStatus) {
 }
 
 func (a *App) guestUpdateCapability(event *gatewayv1.UpdateCapability) {
-	a.observeGuestUpdate(event, false)
+	a.observeGuestUpdate(event)
 }
-func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability, retry bool) {
+func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability) {
 	if event == nil || a.Agent == nil || a.Gateway == nil {
 		return
 	}
@@ -103,9 +103,9 @@ func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability, retry bool) 
 	t.init()
 	t.capabilities[id] = cap
 	if t.active[id] {
-		if t.inflight[id] != fingerprint || cap.PreviousUpdateFailed {
-			t.queued[id] = &gatewayv1.UpdateCapability{InstanceId: id, Capability: cap}
-		}
+		// The same announce during a try is kept too: the islet says it is
+		// free again, after a sending the try may have waited for.
+		t.queued[id] = &gatewayv1.UpdateCapability{InstanceId: id, Capability: cap}
 		t.mu.Unlock()
 		return
 	}
@@ -146,7 +146,7 @@ func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability, retry bool) 
 			}
 			t.mu.Unlock()
 			if next != nil {
-				a.observeGuestUpdate(next, false)
+				a.observeGuestUpdate(next)
 			}
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
@@ -185,12 +185,10 @@ func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability, retry bool) 
 		// its words being only for the person.
 		code := agentipc.ErrorCodeOf(err)
 		if code == agentv1.ErrorCode_ERROR_CODE_BUSY {
+			// The islet announces itself again at the end of the sending,
+			// kept even during this try: osixia-atoll-agent gives that announce
+			// one more try at once (ARCHITECTURE.md 13.1).
 			a.guestUpdateStatus(id, GuestUpdateStatus{Message: "La mise à jour attend la fin de l’envoi de fichiers.", Retry: true})
-			// One bounded retry covers an idle event racing the reply. Further
-			// attempts require a new guest idle event or an explicit retry.
-			if !retry {
-				time.AfterFunc(2*time.Second, func() { a.observeGuestUpdate(event, true) })
-			}
 		} else {
 			message := "Le service n’a pas pu être mis à jour. La version précédente est conservée."
 			var reported *agentipc.Error

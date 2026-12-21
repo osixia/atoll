@@ -60,6 +60,17 @@ ProtectHome=yes
 PrivateTmp=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_VSOCK
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_CHOWN CAP_DAC_OVERRIDE
+LockPersonality=yes
+SystemCallArchitectures=native
+# No namespace: the files of the keys are read in one of the vault service
+# (computer_files.go), the system deployments prepared by units of their own
+# (osixia-atoll-system-*.service); without CAP_SYS_ADMIN, none could be made.
+RestrictNamespaces=yes
+# What the bounding set above already refuses, refused before the kernel:
+# loading modules (modprobe of a module already loaded, as at the start by
+# modules-load.d, needs none), rebooting, swap and raw I/O.
+SystemCallFilter=~@module @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
 ReadWritePaths=/run/osixia-atoll /var/lib/osixia-atoll/agent
 # The directories below are made at the start of the computer, before the
 # agent, by osixia-atoll.tmpfiles: volatile NSS records for dedicated QEMU

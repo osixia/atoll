@@ -369,3 +369,28 @@ func TestAcceptWaitsForTheDestination(t *testing.T) {
 		t.Fatalf("sends %v offers %+v", a.sends, c.Offers())
 	}
 }
+
+// The interface checks again what the gateway passes (ARCHITECTURE.md 7.1).
+func TestOfferOutOfTheContractIsRefused(t *testing.T) {
+	for name, o := range map[string]*gatewayv1.SendOffer{
+		"no identifier": offer("internet", 0),
+		"path":          {InstanceId: "internet", OfferId: 1, Name: "../a", ItemCount: 1, FileCount: 1},
+		"bidi":          {InstanceId: "internet", OfferId: 1, Name: "a\u202eb", ItemCount: 1, FileCount: 1},
+	} {
+		c, g, _, _ := setup()
+		c.Offer(o)
+		if len(c.Offers()) != 0 || len(g.closed) != 1 {
+			t.Errorf("%s: offers %v closed %v", name, c.Offers(), g.closed)
+		}
+	}
+	c, _, a, _ := setup()
+	nothing := offer("internet", 1)
+	nothing.ItemCount = 0
+	c.Offer(nothing)
+	if got := c.Offers(); len(got) != 1 || !got[0].TooLarge {
+		t.Fatalf("totals out of the contract not too large: %v", got)
+	}
+	if err := c.Accept(context.Background(), "internet", "travail", nil); err == nil || len(a.sends) != 0 {
+		t.Fatal("sent", err, a.sends)
+	}
+}

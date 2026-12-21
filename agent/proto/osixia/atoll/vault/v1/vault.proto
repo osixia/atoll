@@ -99,6 +99,15 @@ enum Operation {
   // removed on our ISO, the same way; never in an added session, whose
   // account is not Atoll's.
   OPERATION_REMOVE_ACCOUNT_DIRECTORY = 27;
+  // Reads and writes the files of the keys while the computer holds the
+  // USB (ARCHITECTURE.md 11.6.1, « Fichiers »), osixia-atoll-agent having no
+  // right to mount: after the answer, the connection carries the requests
+  // of files of usbvm.v1.HostRequest (list_files, read_file, write_file,
+  // nothing else), each answered by its FileList, FileContent or
+  // FileWritten. The partitions are mounted in a mount namespace of this
+  // program alone, which the session does not see; it ends with the
+  // connection, or after a short time without a request.
+  OPERATION_KEY_FILES = 28;
 }
 
 message Request {

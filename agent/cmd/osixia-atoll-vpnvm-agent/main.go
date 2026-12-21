@@ -39,8 +39,16 @@ const (
 // big comes from this VM, which the firewall VM does not let through to an
 // environment, so without it a connection whose packets are full, such as
 // LDAP over TLS, hung while ping and DNS went through (essai du 3 novembre
-// 2026).
-const masking = `table ip vpnvm {
+// 2026). What enters by a tunnel is forwarded to the clear link only, the
+// replies to the environments and to the DNS of the tunnels: a server never
+// has this VM carry a packet of its own to the encrypted side, outside any
+// tunnel and unmasked, nor into another tunnel. The probes are sent by the
+// VM itself (chain output), not forwarded.
+func masking(clear string) (string, error) {
+	if !validLink(clear) {
+		return "", fmt.Errorf("clear link %q", clear)
+	}
+	return `table ip vpnvm {
 	chain output {
 		type filter hook output priority -10; policy accept;
 		meta skuid 64001 oifname "aw*" accept
@@ -55,9 +63,26 @@ const masking = `table ip vpnvm {
 		type filter hook forward priority mangle; policy accept;
 		oifname "aw*" tcp flags & (syn | rst) == syn tcp option maxseg size 1341-65535 tcp option maxseg size set 1340
 		iifname "aw*" tcp flags & (syn | rst) == syn tcp option maxseg size 1341-65535 tcp option maxseg size set 1340
+		iifname "aw*" oifname != "` + clear + `" drop
 	}
 }
-`
+`, nil
+}
+
+// validLink tells whether name, read from sysfs, is a name of link that
+// can be written as is in the table of nft: at most 15 characters, letters,
+// digits, '.', '_' and '-', and never a name of tunnel.
+func validLink(name string) bool {
+	if name == "" || len(name) > 15 || strings.HasPrefix(name, "aw") {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // The state of the tunnels is sent at least every heartbeat, so that
 // osixia-atoll-agent knows the VM is alive.
@@ -79,12 +104,13 @@ func main() {
 		return
 	}
 	kernel := vminit.Start("osixia-atoll-vpnvm-agent: ")
-	if err := setUp(); err != nil {
+	clear, err := setUp()
+	if err != nil {
 		// Without its links, the VM carries nothing: osixia-atoll-agent starts it
 		// again.
 		log.Fatalf("links: %v", err)
 	}
-	t := &tunnels{changed: make(chan struct{}, 1)}
+	t := &tunnels{changed: make(chan struct{}, 1), clear: clear}
 	go t.probes.run(t)
 	hello := &vpnvmv1.VmMessage{Body: &vpnvmv1.VmMessage_Hello{Hello: &vpnvmv1.Hello{Kernel: kernel}}}
 	for {
@@ -100,15 +126,15 @@ func main() {
 // addresses the DNS of the tunnels is asked from, go back by the
 // clear side, the encrypted side leads to the servers, and nothing is
 // forwarded from it nor, without tunnel, from the clear side; what enters a
-// tunnel is masked behind its address.
-func setUp() error {
+// tunnel is masked behind its address. Forwarding starts last, once all of
+// this is in place, so that nothing from the clear side ever leaves by the
+// encrypted side outside a tunnel. It returns the clear link, the only one
+// the rules of the tunnels take the environments and the DNS from.
+func setUp() (string, error) {
 	clear, err1 := byMAC(vpnvm.ClearMAC)
 	encrypted, err2 := byMAC(vpnvm.EncryptedMAC)
 	if err := errors.Join(err1, err2); err != nil {
-		return err
-	}
-	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0); err != nil {
-		return err
+		return "", err
 	}
 	bits := fmt.Sprintf("/%d", vpnvm.LinkBits)
 	for _, args := range [][]string{
@@ -125,12 +151,18 @@ func setUp() error {
 		{"rule", "add", "priority", "30000", "iif", clear, "lookup", noTunnel},
 	} {
 		if _, err := run(ip, "", args...); err != nil {
-			return err
+			return "", err
 		}
 	}
+	table, err := masking(clear)
+	if err != nil {
+		return "", err
+	}
 	// Without udev, /dev has no stdin link.
-	_, err := run(nft, masking, "-f", "/proc/self/fd/0")
-	return err
+	if _, err := run(nft, table, "-f", "/proc/self/fd/0"); err != nil {
+		return "", err
+	}
+	return clear, os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0)
 }
 
 // byMAC finds the interface of address mac.

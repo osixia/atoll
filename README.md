@@ -58,6 +58,8 @@ make dev-session-logs  # l’état de l’interface et ses journaux
 make install-dev-session  # ajoute « Atoll — développement » à l’écran de connexion
 make dev-off           # ferme les îlots proprement et retire Atoll du système
 make recover-dev       # secours : rend le réseau et l’USB à l’ordinateur
+make dev-vm            # l’interface dans une fenêtre labwc, avec les VM des îlots
+make dev-nested        # l’interface seule dans une fenêtre labwc, sans îlots
 make test              # les tests
 make proto             # régénère les contrats Protobuf
 make preview           # les écrans hors de la fenêtre (démarrage, verrouillé, extinction) dans un navigateur
@@ -79,6 +81,10 @@ option de la clé du coffre effacée) sont un complément d’unité de
 refusent tant qu’une préparation de `osixia-atoll-islet` est ouverte sur Atoll.
 Dans la session de développement, `make dev` attend jusqu’à cinq minutes le déverrouillage dans la fenêtre Atoll avant de vérifier les VM système.
 `make recover-dev` sert quand `osixia-atoll-agent` lui-même ne démarre plus.
+`make dev-vm` et `make dev-nested` se lancent depuis un terminal de la session de
+développement d’Atoll : `osixia-atoll-agent` refuse tout programme hors de la session
+logind à l’écran (ARCHITECTURE.md, section 6.2), et un terminal GNOME tourne sous
+`systemd --user`, hors session ; lancées de là, elles le signalent.
 
 L’interface n’utilise que des composants [shadcn/ui](https://ui.shadcn.com)
 natifs, ajoutés sans modification avec `npx shadcn@4.21.1 add …` (seuls les
@@ -88,6 +94,9 @@ imports de `cn` pointent vers `@/lib/utils`), et le thème shadcn par défaut.
 
 - `osixia-atoll` liste les commandes disponibles. En session ajoutée, `osixia-atoll recover` rend les périphériques à l’ordinateur (ARCHITECTURE.md, section 13.4).
 - `osixia-atoll-islet release RECETTES -to DESTINATION` construit et publie les îlots (section 12.9).
+- `osixia-atoll-islet mirror ADRESSE DOSSIER` copie le catalogue complet et ses fichiers. Avec `-islet internet -islet bureau`, seuls les fichiers de ces deux identifiants et de leurs bases sont copiés, toutes versions et architectures confondues. Avec `-islet internet:13`, la copie inclut les variantes qui portent l’étiquette `13` et leurs bases. Utiliser `-islet internet:latest` pour la dernière version de chaque architecture. Le catalogue signé reste entier. Pour limiter le contenu de la clé à cette sélection, partir d’un dossier vide. Les fichiers déjà présents ne sont pas supprimés.
+- Pour installer hors ligne, mettre le résultat de `mirror` à la racine d’une clé FAT ou exFAT distincte de celle de l’ISO, ou dans un dossier par catalogue directement à la racine. Garder `catalog.json`, `catalog.sig`, `catalog.pub` et les parties ensemble. Brancher la clé avant le démarrage et la laisser en place jusqu’à la fin. L’installateur accepte jusqu’à 16 catalogues au total, ISO comprise. La clé publique du dossier ne donne aucun droit à son éditeur.
+- Après installation, « Sur cet ordinateur » affiche le catalogue signé complet des éditeurs autorisés. Pour la version choisie, « à télécharger » indique la taille des images manquantes, bases comprises. L’ajout les demande au catalogue en ligne autorisé du même éditeur. Si une image à télécharger n’est plus disponible dans la version exacte ou si un fichier local est altéré, l’ajout échoue.
 - Dans le projet distinct `atoll/probe`, `osixia-atoll-probe keygen` crée la clé de la sonde de l’organisation et `osixia-atoll-probe serve` répond aux défis du tunnel (section 9.1).
 
 ## Paquets Debian

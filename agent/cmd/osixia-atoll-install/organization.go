@@ -40,7 +40,7 @@ func readCandidate(path string) (*candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := orgfile.Read(raw, time.Now())
+	f, err := orgfile.Accept(raw, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -136,7 +136,7 @@ var keyFilesystems = map[string]bool{"vfat": true, "exfat": true}
 // besideFile looks for the organization file at the root of the keys
 // plugged in, other than the ISO's, mounted read-only: nil without; two
 // stop the installation rather than one be chosen.
-func besideFile(ctx context.Context, sysBlock, isoDisk string) (*candidate, error) {
+func besideFile(ctx context.Context, sysBlock, isoDisk string, sources *catalogSources) (*candidate, error) {
 	entries, err := os.ReadDir(sysBlock)
 	if err != nil {
 		return nil, err
@@ -151,6 +151,8 @@ func besideFile(ctx context.Context, sysBlock, isoDisk string) (*candidate, erro
 		if key, known := keyStatus(filepath.Join(sysBlock, disk)); !known || !key {
 			continue
 		}
+		sequence := filepath.Join(sysBlock, disk, "diskseq")
+		seq := readInt(sequence)
 		for _, vol := range volumes(sysBlock, disk) {
 			out, err := exec.CommandContext(ctx, "blkid", "-o", "value", "-s", "TYPE", "/dev/"+vol).Output()
 			fstype := strings.TrimSpace(string(out))
@@ -162,8 +164,23 @@ func besideFile(ctx context.Context, sysBlock, isoDisk string) (*candidate, erro
 				continue
 			}
 			c, err := readCandidate(filepath.Join(dir, orgfile.Name))
-			unmount(dir)
-			os.Remove(dir)
+			before := len(sources.copies)
+			if sources.scanErr == nil {
+				sources.scanErr = sources.scan(dir)
+			}
+			if len(sources.copies) == before {
+				unmount(dir)
+				os.Remove(dir)
+			} else {
+				sources.mounts = append(sources.mounts, dir)
+				if sources.sequences == nil {
+					sources.sequences = make(map[string]int64)
+				}
+				sources.sequences[sequence] = seq
+			}
+			if sources.scanErr == nil {
+				sources.scanErr = sources.present()
+			}
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
@@ -209,7 +226,7 @@ func volumes(sysBlock, disk string) []string {
 }
 
 // keepOrganization leaves in data, for the first start, the organization
-// file followed and the ISO's catalogues and export folder.
+// file followed and the ISO's export folder. Catalogues are staged separately.
 func keepOrganization(data string, org *candidate, sealedDir string) error {
 	dir := filepath.Join(data, installmedia.OrganizationDataDir)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
@@ -224,16 +241,11 @@ func keepOrganization(data string, org *candidate, sealedDir string) error {
 	if sealedDir == "" {
 		return nil
 	}
-	for _, sub := range []string{installmedia.OrganizationCatalogsDir, installmedia.OrganizationExportDir} {
-		src := filepath.Join(sealedDir, sub)
-		if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err := copyTree(src, filepath.Join(dir, sub)); err != nil {
-			return err
-		}
+	src := filepath.Join(sealedDir, installmedia.OrganizationExportDir)
+	if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	return nil
+	return copyTree(src, filepath.Join(dir, installmedia.OrganizationExportDir))
 }
 
 // copyTree copies a folder of regular files and folders, refusing anything

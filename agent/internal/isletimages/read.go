@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-func openImmutable(dir, print, name string) (*os.File, error) {
+func openImmutable(dir, print, name string, owner uint32) (*os.File, error) {
 	if !validPrint.MatchString(print) || filepath.Base(name) != name {
 		return nil, ErrDisk
 	}
@@ -24,15 +24,22 @@ func openImmutable(dir, print, name string) (*os.File, error) {
 		return nil, err
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode().IsRegular() || st.Uid != uint32(os.Geteuid()) || st.Nlink != 1 || info.Mode().Perm()&0222 != 0 {
+	if !ok || !info.Mode().IsRegular() || st.Uid != owner || st.Nlink != 1 || info.Mode().Perm()&0222 != 0 {
 		f.Close()
 		return nil, ErrDisk
 	}
 	return f, nil
 }
-func OpenReference(dir, print string) (*os.File, error) { return openImmutable(dir, print, diskFile) }
+func OpenReference(dir, print string) (*os.File, error) {
+	return openImmutable(dir, print, diskFile, uint32(os.Geteuid()))
+}
 func ReadMetadata(dir, print, name string, max int64) ([]byte, error) {
-	f, err := openImmutable(dir, print, name)
+	return ReadMetadataOf(dir, print, name, max, uint32(os.Geteuid()))
+}
+
+// ReadMetadataOf is ReadMetadata for the images owner keeps (HasOf).
+func ReadMetadataOf(dir, print, name string, max int64, owner uint32) ([]byte, error) {
+	f, err := openImmutable(dir, print, name, owner)
 	if err != nil {
 		return nil, err
 	}

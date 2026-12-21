@@ -119,6 +119,15 @@ const (
 	// removed on our ISO, the same way; never in an added session, whose
 	// account is not Atoll's.
 	Operation_OPERATION_REMOVE_ACCOUNT_DIRECTORY Operation = 27
+	// Reads and writes the files of the keys while the computer holds the
+	// USB (ARCHITECTURE.md 11.6.1, « Fichiers »), osixia-atoll-agent having no
+	// right to mount: after the answer, the connection carries the requests
+	// of files of usbvm.v1.HostRequest (list_files, read_file, write_file,
+	// nothing else), each answered by its FileList, FileContent or
+	// FileWritten. The partitions are mounted in a mount namespace of this
+	// program alone, which the session does not see; it ends with the
+	// connection, or after a short time without a request.
+	Operation_OPERATION_KEY_FILES Operation = 28
 )
 
 // Enum value maps for Operation.
@@ -152,6 +161,7 @@ var (
 		25: "OPERATION_RESUME",
 		26: "OPERATION_REMOVE_HOME",
 		27: "OPERATION_REMOVE_ACCOUNT_DIRECTORY",
+		28: "OPERATION_KEY_FILES",
 	}
 	Operation_value = map[string]int32{
 		"OPERATION_UNSPECIFIED":               0,
@@ -182,6 +192,7 @@ var (
 		"OPERATION_RESUME":                    25,
 		"OPERATION_REMOVE_HOME":               26,
 		"OPERATION_REMOVE_ACCOUNT_DIRECTORY":  27,
+		"OPERATION_KEY_FILES":                 28,
 	}
 )
 
@@ -808,7 +819,7 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\ttoken_key\x18\x05 \x01(\tR\btokenKey\x12#\n" +
 	"\rbackup_report\x18\x06 \x01(\fR\fbackupReport\x12!\n" +
 	"\fbackup_error\x18\a \x01(\tR\vbackupError\x12\x1c\n" +
-	"\tsuspended\x18\b \x01(\bR\tsuspended*\x9c\x06\n" +
+	"\tsuspended\x18\b \x01(\bR\tsuspended*\xb5\x06\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOPERATION_STATE\x10\x01\x12\x14\n" +
@@ -838,7 +849,8 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\x11OPERATION_SUSPEND\x10\x18\x12\x14\n" +
 	"\x10OPERATION_RESUME\x10\x19\x12\x19\n" +
 	"\x15OPERATION_REMOVE_HOME\x10\x1a\x12&\n" +
-	"\"OPERATION_REMOVE_ACCOUNT_DIRECTORY\x10\x1b*\xb2\x01\n" +
+	"\"OPERATION_REMOVE_ACCOUNT_DIRECTORY\x10\x1b\x12\x17\n" +
+	"\x13OPERATION_KEY_FILES\x10\x1c*\xb2\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fOUTCOME_DONE\x10\x01\x12\x18\n" +

@@ -71,7 +71,7 @@ export function ForbidLock({state, rule, what, forbidden, busy, run, ask}: {
 // The ordinary settings of the computer the administrator sets in their
 // page (desktop/fixed.go): the switch gives the value, the default of the
 // person; the lock beside it imposes it, open again it is the default only.
-export type PolicySetting = 'voiceEnhancement' | 'reducedUsbAudio' | 'askDevices' | 'screenReader' | 'screenReaderSpeed' | 'highContrast' | 'startupSound' | 'batteryPercentage' | 'optimizeOnBattery' | 'powerProfile' | 'screenOff' | LockDelayKey | 'wavesHidden' | 'wavesStill' | 'homeCards' | 'homeOrder' | 'defaultIslet' | InputOption;
+export type PolicySetting = 'publicPlace' | 'lend' | 'voiceEnhancement' | 'reducedUsbAudio' | 'askDevices' | 'screenReader' | 'screenReaderSpeed' | 'highContrast' | 'startupSound' | 'batteryPercentage' | 'optimizeOnBattery' | 'powerProfile' | 'screenOff' | LockDelayKey | 'wavesHidden' | 'wavesStill' | 'homeCards' | 'homeOrder' | 'defaultIslet' | InputOption;
 // The settings of the policy each writes: its own name, but the order of
 // the home page, which writes that of the archipelagos and clears that of
 // the islets (desktop/appearance_policy.go).

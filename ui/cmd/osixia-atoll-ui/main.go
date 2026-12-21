@@ -65,7 +65,7 @@ func main() {
 	placeholders := flag.Bool("placeholders", false, "development only: show a placeholder environment under each bar")
 	start := flag.Bool("start", false, "on our ISO, the start window, under its own account: osixia-atoll-agent then opens the session of the person")
 	install := flag.Bool("install", false, "on the system of the installation of our ISO, the window of the installation, under the account of the start window: it talks to osixia-atoll-install alone")
-	vms := flag.Bool("vms", false, "development only: drive the VMs of scripts/vm.sh in the libvirt session of the user and show them with osixia-atoll-viewer")
+	vms := flag.Bool("vms", false, "drive the real islets through osixia-atoll-agent, which pilots their VMs in the libvirt of the system, and show them with osixia-atoll-viewer; without it, the islets are simulated in memory for development")
 	portalURL := flag.String("portal-url", "http://detectportal.firefox.com/success.txt", "without the agent, which otherwise decides: plain HTTP address that tests for a captive portal, and that the page of a portal opens; empty, no test")
 	portalAnswer := flag.String("portal-answer", "success", "without the agent, which otherwise decides: exact answer of --portal-url when no captive portal intercepts the traffic")
 	separateWindows := flag.Bool("separate-windows", false, "keep each secondary window in its own process (fallback)")

@@ -18,7 +18,8 @@ import (
 // 11.6.3): a NetworkManager connection of that card alone, by its MAC
 // address, with a fixed address, an account (802.1X), or both. osixia-atoll-agent
 // checked them; the cards without stay with the connection NetworkManager
-// makes by itself.
+// makes by itself. The password of an account comes as for Wi-Fi, asked of
+// osixia-atoll-agent when the card signs in (secrets.go).
 
 const (
 	wiredType   = "802-3-ethernet"
@@ -60,7 +61,7 @@ func wiredSettings(w *netvmv1.Wired, hostname string) map[string]map[string]dbus
 			"eap":                 dbus.MakeVariant([]string{methods[0]}),
 			"phase2-auth":         dbus.MakeVariant(methods[1]),
 			"identity":            dbus.MakeVariant(strings.TrimSpace(e.Identity)),
-			"password":            dbus.MakeVariant(e.Password),
+			"password-flags":      dbus.MakeVariant(agentOwned),
 			"ca-cert":             dbus.MakeVariant(append([]byte("file://"+authorities), 0)),
 			"domain-suffix-match": dbus.MakeVariant(e.Domain),
 		}
@@ -131,6 +132,7 @@ func (m *manager) applyWired(c *netvmv1.Config) (map[string]bool, error) {
 			delete(m.wiredRefused, old.Mac)
 		}
 		delete(m.givenWired, id)
+		delete(m.secrets, id)
 	}
 	for id, w := range want {
 		if _, ok := m.givenWired[id]; ok {

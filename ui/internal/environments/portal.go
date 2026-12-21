@@ -65,6 +65,8 @@ type Portal struct {
 	// policy (portalPages): it closes the network of the VM itself, this
 	// only spares the person a step bound to fail.
 	Refused func() bool
+	// RefusedBy names the source of a refusal for the message only.
+	RefusedBy func() string
 	// Changed follows the answer of a check of Unavailable.
 	Changed func()
 
@@ -89,7 +91,11 @@ var errUnavailable = errors.New("Cet ordinateur ne peut pas afficher la page de 
 
 // errRefused is what the person reads when the policy keeps the page from
 // opening.
-var errRefused = errors.New("La page de connexion de ce réseau n’est pas autorisée par l’administrateur. Choisissez un autre réseau si vous le pouvez.")
+var errRefused = errors.New(portalRefusal(policy.SetByAdministrator))
+
+func portalRefusal(by string) string {
+	return "La page de connexion de ce réseau n’est pas autorisée " + by + ". Choisissez un autre réseau si vous le pouvez."
+}
 
 // IsRefused tells whether the policy keeps the page from opening.
 func (p *Portal) IsRefused() bool { return p.Refused != nil && p.Refused() }
@@ -101,6 +107,13 @@ func (p *Portal) IsRefused() bool { return p.Refused != nil && p.Refused() }
 // checked again by osixia-atoll-agent.
 func (p *Portal) check() error {
 	if p.IsRefused() {
+		if p.RefusedBy != nil {
+			by := p.RefusedBy()
+			if by == "" {
+				return errors.New("Les pages de connexion sont désactivées dans vos réglages réseau.")
+			}
+			return policy.Refused(errRefused, by, portalRefusal(by))
+		}
 		return errRefused
 	}
 	// No test address, nothing to open: osixia-atoll-agent opens only that one.

@@ -85,6 +85,34 @@ func (i Inspection) Check(capacity int64) error {
 	return nil
 }
 
+// InspectBacking gives the parent the header of a stopped islet disk names,
+// as written there, "" without one: the disk is written by its islet, and
+// what it names is only compared, never opened nor followed. A disk of
+// another format, with an external data file or encrypted is refused.
+func (t Tools) InspectBacking(ctx context.Context, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, inspectWithin)
+	defer cancel()
+	out, err := t.Confined(ctx, path, "info", "--output=json", "-f", "qcow2", path)
+	if err != nil {
+		return "", fmt.Errorf("info: %w", err)
+	}
+	var info Inspection
+	if err := json.Unmarshal(out, &info); err != nil {
+		return "", fmt.Errorf("info: %w", err)
+	}
+	switch {
+	case info.Format != "qcow2" || info.FormatSpecific.Type != "qcow2":
+		return "", fmt.Errorf("format %q", info.Format)
+	case info.FormatSpecific.Data.DataFile != "":
+		return "", errors.New("an external data file")
+	case info.Encrypted || len(info.FormatSpecific.Data.Encrypt) > 0:
+		return "", errors.New("encrypted")
+	case info.BackingFilename != "" && info.BackingFormat != "qcow2":
+		return "", errors.New("a parent of another format")
+	}
+	return info.BackingFilename, nil
+}
+
 // confined gives the child a read-only descriptor of the one inspected disk.
 // Landlock and seccomp are mandatory; there is no unconfined fallback.
 func (t Tools) Confined(ctx context.Context, input string, args ...string) ([]byte, error) {

@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
-	"github.com/osixia/atoll/agent/internal/personaldir"
 )
 
 // The lock of the computer (ARCHITECTURE.md 11.1.3): osixia-atoll-agent holds it,
@@ -157,11 +157,12 @@ func (l *stationLock) transition(run func(agentv1.StationLock_Phase)) {
 // State is the lock for every response.
 func (l *stationLock) State() *agentv1.StationLock {
 	l.mu.Lock()
-	public, forced := l.place()
+	place := l.place()
+	public := place.active
 	s := &agentv1.StationLock{Phase: l.phase, Revision: l.revision,
 		OffMinutes: uint32(l.delays.Applied(policy.DelayOff, public)), IdleMinutes: uint32(l.delays.Applied(policy.DelayIdle, public)),
 		StayAwakeMinutes: uint32(l.delays.Applied(policy.DelayAwake, public)),
-		PublicPlace: public, PublicChosen: l.delays.PublicChosen(), PublicForced: forced, HasLid: l.hasLid}
+		PublicPlace:      public, PublicChosen: place.manual, PublicForced: place.forced, PublicMode: place.mode, PublicAutomatic: place.automatic, HasLid: l.hasLid}
 	for _, d := range policy.LockDelays {
 		usual, away := l.delays.Value(d, false), l.delays.Value(d, true)
 		s.Delays = append(s.Delays, &agentv1.LockDelay{Name: string(d), Minutes: uint32(usual.Minutes), Most: uint32(usual.Most), Limited: usual.Limited,
@@ -221,23 +222,24 @@ func (l *stationLock) setUntil(phase agentv1.StationLock_Phase, deadline time.Ti
 	log.Printf("lock: %s", phase)
 }
 
-// place tells whether the delays of a public place apply now, and whether
-// the policy puts the person there, who cannot leave it (ARCHITECTURE.md
-// 11.1.3, « Lieu public »). The caller holds mu.
-func (l *stationLock) place() (public, forced bool) {
-	switch l.delays.policy().PublicPlace {
-	case policy.PublicAlways:
-		forced = true
-	case policy.PublicOffsite:
-		forced = l.present == nil || !l.present()
-	}
-	return forced || l.delays.PublicChosen(), forced
+type publicState struct {
+	mode                              string
+	active, manual, automatic, forced bool
+}
+
+// place combines the two ways to enter a public place. The caller holds mu.
+func (l *stationLock) place() publicState {
+	p := l.delays.policy()
+	manual, choice := l.delays.PublicChoices()
+	mode := p.PublicMode(choice)
+	automatic := mode == policy.PublicAlways || mode == policy.PublicOffsite && (l.present == nil || !l.present())
+	return publicState{mode: mode, manual: manual, automatic: automatic, active: manual || automatic, forced: automatic && p.PublicModeLocked()}
 }
 
 // delayNow is the delay d that applies in the place of now. The caller
 // holds mu.
 func (l *stationLock) delayNow(d policy.LockDelay) time.Duration {
-	public, _ := l.place()
+	public := l.place().active
 	return time.Duration(l.delays.Applied(d, public)) * time.Minute
 }
 
@@ -268,7 +270,7 @@ func (l *stationLock) armOff(now, deadline time.Time) {
 // next lock (ARCHITECTURE.md 11.1.3, « Lieu public »).
 func (l *stationLock) placeChanged() {
 	l.mu.Lock()
-	public, _ := l.place()
+	public := l.place().active
 	changed := public != l.wasPublic
 	l.wasPublic = public
 	now := l.now()
@@ -328,7 +330,7 @@ func (l *stationLock) lock(lidRevision *uint64) {
 }
 
 var (
-	errStayingAwake     = errors.New("Cet ordinateur reste allumé : il ne se verrouille pas par inactivité.")
+	errStayingAwake = errors.New("Cet ordinateur reste allumé : il ne se verrouille pas par inactivité.")
 	// « Rester allumé » refused, each saying why: forbidden by the policy,
 	// by the public place without policy or by the choice of the person
 	// there, or by the choice of the person for her usual place.
@@ -340,7 +342,7 @@ var (
 // awakeRefusal says why « Rester allumé » is forbidden in the place of now,
 // as the interface says it. The caller holds mu.
 func (l *stationLock) awakeRefusal() error {
-	public, _ := l.place()
+	public := l.place().active
 	imposed := func(public bool) error {
 		return lockedRefusal(errStayAwakeImposed, policy.SetBy(l.delays.policy().Locked, policy.DelayAwake.Key(public)), "« Rester allumé » est interdit")
 	}
@@ -462,7 +464,7 @@ var errPublicForced = errors.New("Le lieu public est fixé par l’administrateu
 // policy puts her there; what shortens applies at once.
 func (l *stationLock) SetPublic(on bool) error {
 	l.mu.Lock()
-	_, forced := l.place()
+	forced := l.place().forced
 	l.mu.Unlock()
 	if !on && forced {
 		return lockedRefusal(errPublicForced, policy.SetBy(l.delays.policy().Locked, "publicPlace"), "Le lieu public est fixé")
@@ -690,6 +692,11 @@ func withStationLock(call func(context.Context, *agentv1.Request) *agentv1.Respo
 				err = l.LockIdle()
 			} else {
 				l.Lock()
+			}
+		case agentv1.Action_ACTION_SET_PUBLIC_MODE:
+			err = l.delays.SetPublicMode(r.Id)
+			if err == nil {
+				l.placeChanged()
 			}
 		case agentv1.Action_ACTION_SET_PUBLIC_PLACE:
 			err = l.SetPublic(r.PublicPlace)

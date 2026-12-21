@@ -240,7 +240,7 @@ func TestSwapEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(etc, "crypttab"))
-	if err != nil || !strings.Contains(string(b), dataVolume+" /dev/disk/by-partuuid/33333333-3333-4333-8333-333333333333 none tpm2-device=auto") ||
+	if err != nil || !strings.Contains(string(b), dataVolume+" /dev/disk/by-partuuid/33333333-3333-4333-8333-333333333333 "+dataKeyFile+" headless") ||
 		!strings.Contains(string(b), "osixia-atoll-swap /dev/disk/by-partuuid/44444444-4444-4444-8444-444444444444 /dev/urandom swap,plain,") {
 		t.Fatalf("crypttab: %q %v", b, err)
 	}

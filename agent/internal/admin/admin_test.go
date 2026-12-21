@@ -3,6 +3,7 @@ package admin
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/tpmseal"
 	"github.com/osixia/atoll/contracts/orgfile"
@@ -175,6 +176,9 @@ func (s *testTPM) Seal(data, auth []byte) ([]byte, []byte, error) {
 }
 func (s *testTPM) Unseal(_, _, auth []byte) ([]byte, error) {
 	s.reads++
+	if s.beforeChange != nil {
+		s.beforeChange()
+	}
 	if s.failure != nil {
 		return nil, s.failure
 	}
@@ -182,17 +186,6 @@ func (s *testTPM) Unseal(_, _, auth []byte) ([]byte, error) {
 		return nil, tpmseal.ErrAuth
 	}
 	return bytes.Clone(s.secret), nil
-}
-func (s *testTPM) ChangeAuth(_, _, old, next []byte) ([]byte, error) {
-	if _, err := s.Unseal(nil, nil, old); err != nil {
-		return nil, err
-	}
-	if s.beforeChange != nil {
-		s.beforeChange()
-	}
-	// Used only by tests without rollback: each private part has its auth.
-	s.auth = bytes.Clone(next)
-	return []byte("new private"), nil
 }
 func TestTPMAuthorizationHasNoSoftwareFallback(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "admin.json")
@@ -309,11 +302,11 @@ func TestInterruptedCodeChangeKeepsRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			private, err := resumed.RecoveryPrivate(scenario.code)
+			keys, err := resumed.RecoveryKeys(scenario.code)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := recoverykey.Open(private, token); err != nil || string(got) != "recovery" {
+			if got, err := keys.Open(token); err != nil || string(got) != "recovery" {
 				t.Fatalf("recovery lost after cut: %v", err)
 			}
 		})
@@ -457,5 +450,189 @@ func TestInitialCode(t *testing.T) {
 	}
 	if err := b.SetInitial(nil); err != nil || b.State().Protected {
 		t.Fatal(err)
+	}
+}
+
+// The authorization of the lockout of the TPM: sealed for the recovery key,
+// opened only by the code, drawn again at a change of the code, the one of
+// before kept with it until the TPM took the new one, gone with the code;
+// a file that bears one without the key, or of another size, is refused.
+func TestLockoutAuthorization(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.NewLockout(); !errors.Is(err, ErrNoRecovery) {
+		t.Fatalf("drawn without a code: %v", err)
+	}
+	if err := a.SetCode("une phrase assez longue"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.LockoutAuth("une phrase assez longue"); !errors.Is(err, ErrNoLockout) {
+		t.Fatalf("none kept: %v", err)
+	}
+	auth, err := a.NewLockout()
+	if err != nil || len(auth) != recoverykey.LockoutSize {
+		t.Fatalf("drawn: %v", err)
+	}
+	if b, _ := os.ReadFile(path); bytes.Contains(b, auth) {
+		t.Fatal("kept in clear")
+	}
+	if got, err := a.LockoutAuth("pas la bonne phrase"); !errors.Is(err, ErrWrong) || got != nil {
+		t.Fatalf("opened by a wrong code: %v", err)
+	}
+	before, _ := os.ReadFile(path)
+	change, err := a.Change("une phrase assez longue", "une autre phrase longue", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(change.Former, auth) || len(change.Auth) != recoverykey.LockoutSize || bytes.Equal(change.Auth, auth) {
+		t.Fatal("not a new authorization in place of the one kept")
+	}
+	if data, _ := os.ReadFile(path); bytes.Contains(data, change.Auth) || bytes.Contains(data, auth) {
+		t.Fatal("kept in clear")
+	}
+	b, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Until the TPM takes it, the one of before is kept, for the new pair.
+	if !b.LockoutPending() {
+		t.Fatal("the one of before not kept")
+	}
+	if _, err := b.Change("une autre phrase longue", "une troisième phrase", true, nil); !errors.Is(err, ErrNeedsOn) {
+		t.Fatalf("closed: %v", err)
+	}
+	if err := b.Unlock("une autre phrase longue"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Change("une autre phrase longue", "une troisième phrase", true, nil); !errors.Is(err, ErrLockoutPending) {
+		t.Fatalf("changed again before the TPM took it: %v", err)
+	}
+	keys, err := b.RecoveryKeys("une autre phrase longue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	former, now, err := b.PendingLockout(keys.Current())
+	if err != nil || !bytes.Equal(former, auth) || !bytes.Equal(now, change.Auth) {
+		t.Fatalf("pending: %v", err)
+	}
+	if err := b.LockoutSettled(); err != nil || b.LockoutPending() {
+		t.Fatalf("settled: %v", err)
+	}
+	if got, err := b.LockoutAuth("une autre phrase longue"); err != nil || !bytes.Equal(got, change.Auth) {
+		t.Fatalf("not the new one: %v", err)
+	}
+	// The code of before, with the file of before, opens neither the new
+	// pair nor the new authorization.
+	old := filepath.Join(t.TempDir(), "admin.json")
+	os.WriteFile(old, before, 0o600)
+	o, err := Open(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldKeys, err := o.RecoveryKeys("une phrase assez longue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKeys, _ := b.RecoveryKeys("une autre phrase longue")
+	for _, k := range oldKeys {
+		if bytes.Equal(k.PublicKey().Bytes(), newKeys.Current().PublicKey().Bytes()) {
+			t.Fatal("the new pair opened by the code of before")
+		}
+	}
+	if got, err := o.LockoutAuth("une phrase assez longue"); err != nil || bytes.Equal(got, change.Auth) {
+		t.Fatalf("the new authorization opened by the code of before: %v", err)
+	}
+	if _, err := b.RecoveryKeys("une phrase assez longue"); !errors.Is(err, ErrWrong) {
+		t.Fatalf("the new file opened by the code of before: %v", err)
+	}
+	if err := b.Unlock("une autre phrase longue"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ChangeCode("une autre phrase longue", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); bytes.Contains(data, []byte(`"lockout"`)) {
+		t.Fatal("kept after the code")
+	}
+	for _, f := range []string{
+		`{"version":2,"lockout":"AAAA"}`,
+	} {
+		if err := os.WriteFile(path, []byte(f), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(path); err == nil {
+			t.Fatalf("accepted %s", f)
+		}
+	}
+}
+
+// A change of the code draws a new pair; the key of before stays, under
+// the new code alone, while something is sealed for it, and goes once
+// nothing is; too many kept refuse the change, before the code is tried.
+func TestFormerRecoveryKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, _ := Open(path)
+	if err := a.SetCode("le premier code"); err != nil {
+		t.Fatal(err)
+	}
+	first := a.RecoveryPublic()
+	token, _ := recoverykey.Seal(first, []byte("first vault"))
+	used := map[string]bool{recoverykey.Print(first): true}
+	keep := func(p string) bool { return used[p] }
+	if _, err := a.Change("le premier code", "le deuxième code", true, keep); err != nil {
+		t.Fatal(err)
+	}
+	second := a.RecoveryPublic()
+	if bytes.Equal(first, second) {
+		t.Fatal("the same pair")
+	}
+	if prints := a.FormerPrints(); len(prints) != 1 || prints[0] != recoverykey.Print(first) {
+		t.Fatalf("former %v", prints)
+	}
+	keys, err := a.RecoveryKeys("le deuxième code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := keys.Open(token); err != nil || string(got) != "first vault" {
+		t.Fatalf("a vault not opened since lost: %v", err)
+	}
+	// The second key designated by nothing: not kept at the next change.
+	if _, err := a.Change("le deuxième code", "le troisième code", true, keep); err != nil {
+		t.Fatal(err)
+	}
+	if prints := a.FormerPrints(); len(prints) != 1 || prints[0] != recoverykey.Print(first) {
+		t.Fatalf("former %v", prints)
+	}
+	// The vault took the new lock: the key of before goes.
+	delete(used, recoverykey.Print(first))
+	if err := a.Forget(keep); err != nil || len(a.FormerPrints()) != 0 {
+		t.Fatalf("not forgotten: %v", err)
+	}
+	keys, _ = a.RecoveryKeys("le troisième code")
+	if _, err := keys.Open(token); err == nil || len(keys) != 1 {
+		t.Fatal("still opened")
+	}
+	// Too many kept: refused, the try not counted.
+	all := func(string) bool { return true }
+	for i := range recoverykey.MaxFormer {
+		code := fmt.Sprintf("le code numéro %d", i)
+		prev := "le troisième code"
+		if i > 0 {
+			prev = fmt.Sprintf("le code numéro %d", i-1)
+		}
+		if _, err := a.Change(prev, code, true, all); err != nil {
+			t.Fatalf("change %d: %v", i, err)
+		}
+	}
+	last := fmt.Sprintf("le code numéro %d", recoverykey.MaxFormer-1)
+	if _, err := a.Change(last, "un code de plus", true, all); !errors.Is(err, ErrTooManyFormer) || a.f.Refused != 0 {
+		t.Fatalf("too many: %v", err)
+	}
+	reopened, err := Open(path)
+	if err != nil || len(reopened.FormerPrints()) != recoverykey.MaxFormer {
+		t.Fatalf("reopened: %v", err)
 	}
 }

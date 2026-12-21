@@ -116,7 +116,7 @@ func TestExportOneRecoveryMountAtATime(t *testing.T) {
 				if id == "policyonly" {
 					t.Fatal("opened a space to read the policy")
 				}
-				return tr.sourceSpace(ctx, id, key)
+				return tr.sourceSpace(ctx, id, recoverykey.Keys{key})
 			}
 			_, err := tr.exportPeople(ctx, &a, openSource, nil, nil, nil, "", false)
 			want := []string{"open first", "close first"}

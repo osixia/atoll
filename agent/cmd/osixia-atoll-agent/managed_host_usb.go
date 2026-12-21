@@ -258,7 +258,7 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 	}
 	// Exclude writes until libvirt has taken the device away from the
 	// storage driver. Once returned, it has a new disk sequence.
-	release, err := a.files.store.Transfer(device.BusId)
+	release, err := a.files.Transfer(device.BusId)
 	if err != nil {
 		return errors.New("Ce périphérique est encore utilisé par cet ordinateur.")
 	}

@@ -63,6 +63,12 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--bind-root-to-prepared-uki" {
+		if err := bindRootToPreparedSystem(context.Background()); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--release-system-slot" {
 		if err := releaseSystemSlot(context.Background()); err != nil {
 			log.Fatal(err)
@@ -96,7 +102,9 @@ func main() {
 	installation := flag.String("installation", "session", "how Osixia Atoll is installed (ARCHITECTURE.md 11.6.5): session, added to an existing Linux, whose computer holds every function at first; or iso, our ISO, whose system VMs hold them")
 	resolve := flag.Bool("resolve-servers", false, "resolve server names on the private DNS socket and exit")
 	holdUSB := flag.Bool("hold-usb", false, "on our ISO, keep the USB controllers of the USB VM from the computer, then load its USB drivers for the others (ARCHITECTURE.md 11.6.2), then exit: run before the agent with full privileges")
-	sealOnly := flag.Bool("seal-disks", false, "on our ISO, bind root and data to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent with full privileges")
+	sealOnly := flag.Bool("seal-disks", false, "on our ISO, bind root to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent with full privileges")
+	renewKeys := flag.Bool("renew-disk-keys", false, "on our ISO, renew the volume keys of root and data the installation drew (disk_key.go), then exit: run by osixia-atoll-disk-key.service with full privileges")
+	renewEnded := flag.Bool("renew-disk-keys-ended", false, "on our ISO, count a failure of the renewal of the volume keys that ended before counting itself, from SERVICE_RESULT (disk_key_failures.go), then exit: run by osixia-atoll-disk-key.service after it, with full privileges")
 	vaultSuspend := flag.Bool("vault-suspend", false, "development only, until tried on the computer: wipe the key of the vault from the memory while the computer is locked (luksSuspend), given back by the code of unlocking (ARCHITECTURE.md 11.1.3)")
 	managed := &managedIslets{}
 	// The memory budget of the islets and the portal (ARCHITECTURE.md
@@ -104,7 +112,7 @@ func main() {
 	managed.budget = &memoryBudget{standby: managed.standbyDomains}
 	flag.Parse()
 	if *resolve {
-		if os.Geteuid() == 0 || flag.NArg() != 0 || *holdUSB || *sealOnly {
+		if os.Geteuid() == 0 || flag.NArg() != 0 || *holdUSB || *sealOnly || *renewKeys || *renewEnded {
 			log.Fatal("invalid DNS service invocation")
 		}
 		if err := vpn.ServeServerDNS(); err != nil {
@@ -124,6 +132,18 @@ func main() {
 	if *sealOnly {
 		if *installation == "iso" {
 			sealDisks(context.Background(), newDiskSeal())
+		}
+		return
+	}
+	if *renewKeys {
+		if *installation == "iso" {
+			renewDiskKeys(context.Background(), newDiskSeal())
+		}
+		return
+	}
+	if *renewEnded {
+		if *installation == "iso" {
+			newDiskSeal().noteServiceEnd(os.Getenv("SERVICE_RESULT"), os.Getenv("EXIT_CODE"), os.Getenv("EXIT_STATUS"))
 		}
 		return
 	}
@@ -342,12 +362,20 @@ func main() {
 	// Its wrong tries, kept across the starts of osixia-atoll-agent, and counted by
 	// the TPM where there is one (tries.go); without, the file alone.
 	var triesCounter monotonic
+	noCounter := false
 	if c, err := tpmcounter.Open("/dev/tpmrm0", tpmcounter.Index); err != nil {
 		log.Printf("vault tries: without the counter of the TPM: %v", err)
+		noCounter = true
 	} else {
 		triesCounter = c
 	}
 	personVault.tries = openTries(filepath.Join(filepath.Dir(*state), "tries.json"), triesCounter)
+	if noCounter {
+		// A TPM there, or a file counted by it, and no counter: every person
+		// waits (tries.go).
+		_, statErr := os.Stat("/dev/tpmrm0")
+		personVault.tries.CounterUnavailable(!errors.Is(statErr, os.ErrNotExist))
+	}
 	// The keys of the vaults opened by a PIN, sealed by the TPM
 	// (vault_pin.go); a PIN only where the limit of its tries is protected.
 	personVault.pins = openPins(filepath.Join(filepath.Dir(*state), "vault-pins.json"), pinTPM(*installation == "iso"))
@@ -388,6 +416,11 @@ func main() {
 	admitted.pendingUnlock, admitted.pendingAdminUnlock, admitted.pendingCode = pending.Unlock, pending.UnlockByAdministrator, pending.Rekey
 	personVault.imports = pending
 	recoveryKey.pending = pending.Any
+	// What designates a former key of the administrator, kept after a
+	// change of the code (ARCHITECTURE.md 12.10): the tokens of the vaults
+	// present and the tickets of the data waiting.
+	recoveryKey.tickets = pending.RecoveryPrints
+	recoveryKey.token = vaultToken(personVault, people)
 	// The seal of what the person may not change alone, in their space
 	// (ARCHITECTURE.md 2.1): an unreadable key refuses the start rather
 	// than take any file for sealed.
@@ -622,7 +655,8 @@ func main() {
 	// computer; IKEv2 waits for its engine.
 	service.Given = func() []vpn.Given { return orgVPNs(policies.Effective(person())) }
 	// And whether the page of a captive portal may open (portalPages).
-	service.PortalRefused = func() bool { return !policies.Effective(person()).PortalPagesAllowed() }
+	pages := &portalPages{}
+	service.PortalRefused = func() bool { return pages.refused(policies.Effective(person())) }
 	if err := service.ReconcileGiven(); err != nil {
 		log.Printf("network: private networks of the policy: %v", err)
 	}
@@ -740,7 +774,21 @@ func main() {
 	firstAgent := claimFirstKeyboard(filepath.Dir(*socket))
 	// The captive portal VM, piloted here (ARCHITECTURE.md 9.4).
 	portal := &portalVM{computer: policies.Computer, sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget,
-		setBy: func() string { return policies.SetBy(person(), "portalPages") }}
+		setBy: func() string {
+			if policies.Effective(person()).PortalPagesAllowed() {
+				return ""
+			}
+			return policies.SetBy(person(), "portalPages")
+		}}
+	portal.setPages = func(ctx context.Context, allow bool) error {
+		if err := pages.set(policies.Effective(person()), allow); err != nil {
+			return err
+		}
+		if portal.refused() {
+			go portal.closeIfRefused()
+		}
+		return service.PolicyChanged(ctx)
+	}
 	portal.detected = func() bool {
 		if netRules().PortalURL == "" {
 			return false
@@ -1374,6 +1422,14 @@ func main() {
 	call = withFirmware(call, firmware.Read(firmware.System))
 	// On our ISO, the TPM lock left provisional at this start.
 	call = withProvisionalLock(call, mode == holders.ISO, provisionalMark)
+	// On our ISO, how far the renewal of the volume keys is, while it goes
+	// on.
+	diskKey := newDiskKeyRenewal()
+	if mode == holders.ISO {
+		diskKey.failures = diskKeyFailures
+		go diskKey.follow(ctx, diskKeyDir, stateChanges)
+	}
+	call = withDiskKey(call, mode == holders.ISO, diskKey)
 	// The policies, read and changed, their revision in every response; that
 	// of the person is the one of the session account.
 	// The vault required closed, or open again: the islets lose their
@@ -1542,6 +1598,12 @@ func main() {
 		islands.reload, fileSending.reload, clipboardSending.reload, deviceRuleStore.reload,
 		func(f personaldir.Files) { deviceAccess.reload(f, usbOfTheMoment{vms.USB}) },
 		station.reload, battery.energy.reload,
+		func(f personaldir.Files) {
+			pages.reload(f, sealer, person())
+			if portal.refused() {
+				go portal.closeIfRefused()
+			}
+		},
 		// Their private networks, and the network settings of their islets,
 		// over those of the computer (vpn/split.go).
 		func(f personaldir.Files) {
@@ -1703,7 +1765,7 @@ func main() {
 	if iso {
 		call = updates.withProgress(call, spaceOpen)
 	}
-	inner := binding.serve(withVaultLock(withGuestUpdates(call, &guestUpdates{directory: guestUpdatesDirectory, files: fileSending, staged: map[string]*preparedGuestUpdate{}}), locked, admitted.Required))
+	inner := binding.serve(withVaultLock(withGuestUpdates(call, &guestUpdates{directory: guestUpdatesDirectory, files: fileSending, staged: map[string]*preparedGuestUpdate{}, owned: func(id string) bool { return trusted.Owned(id, person()) }}), locked, admitted.Required))
 	// Only the session on the screen, of the account served: on our ISO,
 	// none before it is bound; in an added session, its person made at its
 	// first request (withAccountPerson).

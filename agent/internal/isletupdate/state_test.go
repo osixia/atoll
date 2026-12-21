@@ -221,6 +221,25 @@ func TestDownloadNow(t *testing.T) {
 	}
 }
 
+// An islet whose offer was left out keeps what was seen of it: neither
+// withdrawn nor offered anew, the choice to download now kept.
+func TestKeptOfferUnchanged(t *testing.T) {
+	s := OpenState(filepath.Join(t.TempDir(), "updates.json"))
+	c := policy.Computer{}
+	if _, err := s.Plan(day0, c, []Offer{{Environment: "islet-1", Version: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DownloadNow(day0, c); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := s.Plan(day0.Add(time.Hour), c, nil, "islet-1", "islet-unknown"); err != nil || plan.Decision != Download {
+		t.Fatalf("a kept offer changed: %+v %v", plan, err)
+	}
+	if plan, err := s.Plan(day0.Add(2*time.Hour), c, nil); err != nil || plan.Decision != None {
+		t.Fatalf("an offer no longer named: %+v %v", plan, err)
+	}
+}
+
 func TestDiskTransactionSurvivesRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "updates.json")
 	s := OpenState(path)

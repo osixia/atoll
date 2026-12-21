@@ -9,10 +9,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/usbdev"
+	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
-	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 )
 
 // Lending a device of the VM to the computer itself (ARCHITECTURE.md 11.6.1,
@@ -51,10 +52,13 @@ type Lending struct {
 type lending struct {
 	Lending
 	// identity and name are those the device declares, for LendMemory.
-	identity, name string
-	port           int
-	cards []string
-	net   LentNetwork
+	identity, name  string
+	vendor, product uint32
+	serial          string
+	port            int
+	cancel          context.CancelFunc
+	cards           []string
+	net             LentNetwork
 }
 
 // lendAnswer bounds the wait for the answer of the VM to Lend.
@@ -90,16 +94,48 @@ var needsLending = []uint32{0x17e9}
 // storage or network functions never served as such (lendServed).
 func NeedsLending(d *usbvmv1.Device) bool { return slices.Contains(needsLending, d.VendorId) }
 
-// lendServed are the interface classes the computer serves on a device
-// lent: the vendor's own (the image of DisplayLink, DisplayLinkManager),
-// sound (a speaker and a microphone of PipeWire), and the network (02, 0a)
-// when network says so: its card then goes to the network VM, without an
-// address on the computer (ARCHITECTURE.md 11.6.1). Every other one stays
+// lendServed tells which interfaces the computer serves on a device lent,
+// and which of them it offers to its drivers: the vendor's own (ff, the
+// image of DisplayLink), for DisplayLinkManager alone, never offered to a
+// driver of the kernel; sound (01, snd-usb-audio: a speaker and a
+// microphone of PipeWire); and, when network says so, the network of NCM
+// alone (02 of subclass 0d, cdc_ncm, and its data interface 0a, which
+// cdc_ncm takes itself): its card then goes to the network VM, without an
+// address on the computer (ARCHITECTURE.md 11.6.1). Every other one, the
+// other functions of class 02 (cdc_acm, RNDIS, MBIM…) included, stays
 // unauthorized.
-func lendServed(network bool) func(class uint8) bool {
-	return func(class uint8) bool {
-		return class == 0xff || class == 0x01 || network && (class == 0x02 || class == 0x0a)
+func lendServed(network bool) func(class, subclass uint8) (authorize, probe bool) {
+	return func(class, subclass uint8) (bool, bool) {
+		switch {
+		case class == 0xff:
+			return true, false
+		case class == 0x01:
+			return true, true
+		case network && class == 0x02 && subclass == 0x0d:
+			return true, true
+		case network && class == 0x0a:
+			return true, false
+		}
+		return false, false
 	}
+}
+
+// lentIdentity is the device a lending was decided for, as the VM
+// declared it when the person or the policy chose it: its vendor, its
+// product and its serial number, empty without one.
+type lentIdentity struct {
+	vendor, product uint32
+	serial          string
+}
+
+// lendable tells whether the device busID of the computer, attached by
+// vhci_hcd, is the one decided on: of a vendor that needs lending, and of
+// the vendor, product and serial number of want, as the kernel of the
+// computer reads them in sysfs. The VM that sends it is not trusted to send
+// the device osixia-atoll-agent decided on.
+func lendable(busID string, want lentIdentity) bool {
+	vendor, product, serial := usbdev.Identity(usbDevices, busID)
+	return slices.Contains(needsLending, vendor) && lentIdentity{vendor, product, serial} == want
 }
 
 // LentNetwork relays the network card of a device lent to the network VM
@@ -126,7 +162,12 @@ func (m *Manager) lendMode() policy.Lend {
 // lendRefusal tells why no device may be lent now, empty when one may.
 func (m *Manager) lendRefusal() string {
 	if m.lendMode() == policy.LendNever {
-		return "désactivé par les réglages de cet ordinateur"
+		if m.LendSetBy != nil {
+			if by := m.LendSetBy(); by != "" {
+				return "désactivé " + by
+			}
+		}
+		return "désactivé dans les réglages des stations d’accueil"
 	}
 	if m.CanLend != nil {
 		if why := m.CanLend(); why != "" {
@@ -149,7 +190,9 @@ func (m *Manager) lent(busID string) bool {
 // its lending. The caller holds m.mu.
 func (m *Manager) syncLends(connected bool, devices []*usbvmv1.Device) {
 	for busID, l := range m.lendings {
-		if !connected || !slices.ContainsFunc(devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && NeedsLending(d) }) {
+		if !connected || !slices.ContainsFunc(devices, func(d *usbvmv1.Device) bool {
+			return d.BusId == busID && d.VendorId == l.vendor && d.ProductId == l.product && d.Serial == l.serial
+		}) {
 			m.endLending(busID, l)
 			delete(m.lendings, busID)
 		}
@@ -164,7 +207,7 @@ func (m *Manager) syncLends(connected bool, devices []*usbvmv1.Device) {
 		if m.lendings == nil {
 			m.lendings = map[string]*lending{}
 		}
-		l := &lending{port: -1, identity: lendIdentity(d), name: lendName(d.Manufacturer + " " + d.Product)}
+		l := &lending{port: -1, vendor: d.VendorId, product: d.ProductId, serial: d.Serial, identity: lendIdentity(d), name: lendName(d.Manufacturer + " " + d.Product)}
 		m.lendings[d.BusId] = l
 		m.decideLending(d.BusId, l)
 	}
@@ -199,8 +242,8 @@ func (m *Manager) LendPolicyChanged() {
 		case m.lendRefusal() != "":
 			if l.State != LendRefused {
 				m.endLending(busID, l)
-				l.Lending = Lending{State: LendRefused, Reason: m.lendRefusal()}
 			}
+			l.Lending = Lending{State: LendRefused, Reason: m.lendRefusal()}
 		case l.State == LendRefused || l.State == LendWaiting && (m.lendMode() == policy.LendAlways || m.LendMemory.Has(l.identity)):
 			m.decideLending(busID, l)
 		}
@@ -303,27 +346,45 @@ func (m *Manager) startLending(busID string, l *lending) {
 	if m.LentNetwork != nil {
 		network = m.LentNetwork()
 	}
-	go func() {
-		port, cards, err := lendDevice(cid, busID, network)
+	// Publish the port at attachment, before enumeration or network setup.
+	// An end either prevents the attachment or sees its port and detaches it.
+	ctx, cancel := context.WithCancel(context.Background())
+	l.cancel = cancel
+	attach := func(port int, fd uintptr, devid, speed uint32) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		// Ended or replaced meanwhile: let the device go.
-		if m.lendings[busID] != l || l.State != LendPreparing {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := vhciAttach(port, fd, devid, speed); err != nil {
+			return err
+		}
+		l.port = port
+		return nil
+	}
+	prepare := lendDevice
+	want := lentIdentity{l.vendor, l.product, l.serial}
+	go func() {
+		defer cancel()
+		cards, err := prepare(ctx, cid, busID, want, network, attach)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		// A new attempt may already be preparing on the same bus.
+		if ctx.Err() != nil {
 			for _, card := range cards {
 				go network.RemoveLent(context.Background(), card)
 			}
-			if port >= 0 {
-				_ = vhciDetach(port)
-			}
 			return
 		}
+		l.cancel = nil
 		l.cards, l.net = cards, network
 		if err != nil {
+			m.endLending(busID, l)
 			log.Printf("usbvm: %s not lent to the computer: %v", busID, err)
 			l.Lending = Lending{State: LendFailed, Reason: "La préparation n’a pas abouti."}
 		} else {
-			log.Printf("usbvm: %s lent to the computer on port %d of vhci_hcd", busID, port)
-			l.Lending, l.port = Lending{State: LendLent}, port
+			log.Printf("usbvm: %s lent to the computer on port %d of vhci_hcd", busID, l.port)
+			l.Lending = Lending{State: LendLent}
 		}
 		if m.Changed != nil {
 			m.Changed()
@@ -335,20 +396,23 @@ func (m *Manager) startLending(busID string, l *lending) {
 // closes the stream, and the VM gives the device back to its drivers. The
 // caller holds m.mu.
 func (m *Manager) endLending(busID string, l *lending) {
+	if l.cancel != nil {
+		l.cancel()
+		l.cancel = nil
+	}
 	// Its network cards leave the network VM, in the background: the card
 	// itself leaves with the device.
 	for _, card := range l.cards {
 		go l.net.RemoveLent(context.Background(), card)
 	}
 	l.cards = nil
-	if l.port >= 0 && l.State == LendLent {
+	if l.port >= 0 && (l.State == LendPreparing || l.State == LendLent) {
 		if err := vhciDetach(l.port); err != nil {
 			log.Printf("usbvm: %s: end of the lending: %v", busID, err)
 		} else {
 			log.Printf("usbvm: %s given back to the VM", busID)
 		}
 	}
-	// A lending still preparing finds itself ended (startLending).
 	l.port = -1
 	if l.State == LendPreparing || l.State == LendLent {
 		l.State = LendIgnored
@@ -369,56 +433,48 @@ func (m *Manager) endLendings() {
 var lendDevice = lendTo
 
 // lendTo asks the VM for the device busID and gives the stream to
-// vhci_hcd, then authorizes on the computer the device and the interfaces
-// it serves, its network ones only when network takes its cards. It
-// returns the port of vhci_hcd, -1 when none was taken, and the network
-// cards relayed.
-func lendTo(cid uint32, busID string, network LentNetwork) (int, []string, error) {
-	if err := vhciPrepare(); err != nil {
-		return -1, nil, err
+// vhci_hcd, then, once the device attached is want (lendable), authorizes
+// on the computer the device and the interfaces it serves, its network
+// ones only when network takes its cards.
+func lendTo(ctx context.Context, cid uint32, busID string, want lentIdentity, network LentNetwork, attach func(int, uintptr, uint32, uint32) error) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	// The network cards kept from NetworkManager before they appear;
-	// otherwise, never authorized.
-	ctx := context.Background()
+	if err := vhciPrepare(ctx); err != nil {
+		return nil, err
+	}
 	if network != nil {
 		if err := network.PrepareLent(ctx); err != nil {
 			log.Printf("usbvm: %s: no network: %v", busID, err)
 			network = nil
 		}
 	}
-	stream, err := dialVM(cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Lend{Lend: &usbvmv1.Lend{BusId: busID}}})
+	stream, err := dialVMContext(ctx, cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Lend{Lend: &usbvmv1.Lend{BusId: busID}}})
 	if err != nil {
-		return -1, nil, err
+		return nil, err
 	}
-	// The kernel holds its own reference once attached.
-	defer stream.Close()
-	// A VM that does not answer leaves the device unlent, not preparing.
-	_ = stream.SetReadDeadline(time.Now().Add(lendAnswer))
-	answer, err := readLent(stream)
+	port, err := attachLent(ctx, stream, attach)
 	if err != nil {
-		return -1, nil, err
+		return nil, err
 	}
-	port, err := vhciFreePort(answer.Speed)
+	device, err := vhciDevice(ctx, port)
 	if err != nil {
-		return -1, nil, err
+		return nil, err
 	}
-	if err := vhciAttach(port, stream.Fd(), answer.BusNum<<16|answer.DevNum, answer.Speed); err != nil {
-		return -1, nil, fmt.Errorf("vhci-hcd attach: %w", err)
+	if !lendable(device, want) {
+		return nil, fmt.Errorf("vhci-hcd: %s is not the device decided on", device)
 	}
-	device, err := vhciDevice(port)
-	var served []uint8
-	if err == nil {
-		if served, err = vhciAuthorize(device, lendServed(network != nil)); err == nil {
-			log.Printf("usbvm: %s is %s on the computer, classes %x served", busID, device, served)
-		}
-	}
+	served, err := vhciAuthorize(ctx, device, lendServed(network != nil))
 	if err != nil {
-		_ = vhciDetach(port)
-		return -1, nil, err
+		return nil, err
 	}
+	log.Printf("usbvm: %s is %s on the computer, classes %x served", busID, device, served)
 	var cards []string
 	if network != nil && (slices.Contains(served, 0x02) || slices.Contains(served, 0x0a)) {
-		for _, c := range vhciCards(device, lentCardWait) {
+		for _, c := range vhciCards(ctx, device, lentCardWait) {
+			if err := ctx.Err(); err != nil {
+				return cards, err
+			}
 			if err := network.AddLent(ctx, c.name, c.mac); err != nil {
 				log.Printf("usbvm: %s: network card %s: %v", busID, c.name, err)
 				continue
@@ -426,7 +482,30 @@ func lendTo(cid uint32, busID string, network LentNetwork) (int, []string, error
 			cards = append(cards, c.name)
 		}
 	}
-	return port, cards, nil
+	return cards, ctx.Err()
+}
+
+// Interrupt the read on cancellation. Stop the closer before passing the
+// descriptor to the kernel, which keeps its own reference on success.
+func attachLent(ctx context.Context, stream *os.File, attach func(int, uintptr, uint32, uint32) error) (int, error) {
+	defer stream.Close()
+	stop := context.AfterFunc(ctx, func() { stream.Close() })
+	_ = stream.SetReadDeadline(time.Now().Add(lendAnswer))
+	answer, err := readLent(stream)
+	if !stop() || ctx.Err() != nil {
+		return -1, ctx.Err()
+	}
+	if err != nil {
+		return -1, err
+	}
+	port, err := vhciFreePort(answer.Speed)
+	if err != nil {
+		return -1, err
+	}
+	if err := attach(port, stream.Fd(), answer.BusNum<<16|answer.DevNum, answer.Speed); err != nil {
+		return -1, fmt.Errorf("vhci-hcd attach: %w", err)
+	}
+	return port, nil
 }
 
 // readLent reads the answer of the VM, untrusted: its bounds are checked

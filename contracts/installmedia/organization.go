@@ -26,9 +26,8 @@ const (
 )
 
 // OrganizationDataDir is where the installation leaves, in data (mounted on
-// /var/lib/osixia-atoll), the organization file it followed and the ISO's
-// catalogues and export folder, under the same names, for the first start,
-// which checks them again.
+// /var/lib/osixia-atoll), the organization file and export if any, plus
+// the catalogues staged from the ISO and USB keys for the first start.
 const OrganizationDataDir = "agent/organization"
 
 // The catalogues kept with the organization file are those of the computer,
@@ -41,6 +40,10 @@ const OrganizationDataDir = "agent/organization"
 const (
 	KeptCatalogsBus = "computer"
 	MaxKeptCatalogs = 16
+	// KeptAvailability is a virtual file of a visible catalogue, never
+	// read from USB. SHA-256 of catalog.json, then one byte per item:
+	// 0 absent, 1 local (including a damaged copy, refused at import).
+	KeptAvailability = "catalog.local"
 )
 
 // OrganizationType is the GPT type of the organization's partitions:

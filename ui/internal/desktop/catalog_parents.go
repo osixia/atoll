@@ -47,10 +47,25 @@ func (a *App) keepParents(ctx context.Context, src catalogs.Source, c catalog.Ca
 // sizeWithParents is what adding it downloads, or takes room for when here
 // already: it and the islets under it this computer does not have yet.
 func (a *App) sizeWithParents(c catalog.Catalog, it catalog.Item) int64 {
-	size := it.Size
-	missing, _ := a.missingParents(c, it)
-	for _, parent := range missing {
-		size += parent.Size
-	}
+	size, _ := a.catalogTransfer(c, it, catalogs.Availability{})
 	return size
+}
+
+// Quote only the bytes to download for a partial mirror. If everything
+// is local, quote the size to copy. Already imported parents cost nothing.
+func (a *App) catalogTransfer(c catalog.Catalog, it catalog.Item, available catalogs.Availability) (int64, []catalog.Item) {
+	parents, _ := a.missingParents(c, it)
+	var total, download int64
+	var needed []catalog.Item
+	for _, item := range append(parents, it) {
+		total += item.Size
+		if available.Missing(item) {
+			download += item.Size
+			needed = append(needed, item)
+		}
+	}
+	if len(needed) > 0 {
+		return download, needed
+	}
+	return total, nil
 }

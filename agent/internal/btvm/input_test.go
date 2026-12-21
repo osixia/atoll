@@ -3,13 +3,16 @@ package btvm
 import (
 	"bytes"
 	"io"
+	"net"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/contracts/frame"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -153,5 +156,47 @@ func TestRelaySoundRestsOnSilence(t *testing.T) {
 	}
 	if written >= len(input) || written < 2*len(sound) {
 		t.Fatalf("written %d of %d", written, len(input))
+	}
+}
+
+// A keyboard forgotten, or no longer paired, loses its answer and its code:
+// paired again, by itself or by a device that takes its address, it waits
+// for the person again.
+func TestForgottenKeyboardLosesItsAnswer(t *testing.T) {
+	const kbd, refused, other = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02", "AA:BB:CC:DD:EE:03"
+	m := &Manager{Store: Store{Path: filepath.Join(t.TempDir(), "bluetooth.pb")}}
+	t.Cleanup(m.saving.Wait)
+	m.load()
+	m.setAccepted(kbd, true)
+	m.setAccepted(other, true)
+	m.setAccepted(refused, false)
+	m.code(kbd)
+	// Unpaired in the VM: only those it still keeps keep their answer.
+	m.keep(&btvmv1.Keys{Address: "AA:BB:CC:DD:EE:F0", Stored: []*btvmv1.Stored{{Address: other, Info: []byte("[LinkKey]")}}})
+	if !slices.Equal(m.acceptedKeyboards, []string{other}) || m.refusedKeyboards[refused] || m.codes[kbd] != nil {
+		t.Fatalf("accepted %v, refused %v, codes %v", m.acceptedKeyboards, m.refusedKeyboards, m.codes)
+	}
+	if kept, err := m.Store.load(); err != nil || !slices.Equal(kept.AcceptedKeyboards, []string{other}) {
+		t.Fatalf("kept %v %v", kept.GetAcceptedKeyboards(), err)
+	}
+	// Forgotten by a command that succeeds.
+	vm, host := net.Pipe()
+	t.Cleanup(func() { vm.Close(); host.Close() })
+	m.conn = host
+	m.status = &btvmv1.Status{Ready: true, Adapter: true}
+	go func() {
+		var msg btvmv1.HostMessage
+		if err := frame.Read(vm, &msg, MaxFrame, nil); err == nil {
+			m.result(&btvmv1.Result{Id: msg.GetCommand().GetId()})
+		}
+	}()
+	if e, err := m.Command(t.Context(), &btvmv1.Command{Action: &btvmv1.Command_Forget{Forget: other}}); err != nil || e != btvmv1.Error_ERROR_UNSPECIFIED {
+		t.Fatalf("forget: %v %v", e, err)
+	}
+	if len(m.acceptedKeyboards) != 0 {
+		t.Fatalf("accepted after forget: %v", m.acceptedKeyboards)
+	}
+	if kept, err := m.Store.load(); err != nil || len(kept.AcceptedKeyboards) != 0 {
+		t.Fatalf("kept after forget %v %v", kept.GetAcceptedKeyboards(), err)
 	}
 }

@@ -138,11 +138,15 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	if err := EnsureBuilder(ctx, r, w, o.Mirror, o.Keyring, o.Refresh); err != nil {
 		return err
 	}
+	_, pcrPublic, err := LoadPCRPolicyKey(o.SecureBoot)
+	if err != nil {
+		return err
+	}
 	if err := installSigningKey(ctx, r, w, o.SecureBoot); err != nil {
 		return err
 	}
-	defer r.Run(context.WithoutCancel(ctx), "rm", "-f", w.Host(inDBKey), w.Host(inDBCert))
-	if err := makeTree(ctx, r, w, o, public, enrollments); err != nil {
+	defer r.Run(context.WithoutCancel(ctx), "rm", "-f", w.Host(inDBKey), w.Host(inDBCert), w.Host(inPCRKey), w.Host(inPCRPublic))
+	if err := makeTree(ctx, r, w, o, public, enrollments, pcrPublic); err != nil {
 		return err
 	}
 	kver, err := kernelVersion(w)
@@ -157,6 +161,9 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	}
 	for _, slot := range Slots {
 		if err := makeUKI(ctx, r, w, kver, o.Version, slot, o.KernelArgs); err != nil {
+			return err
+		}
+		if err := checkUKIPolicy(w.Host(filepath.Join(InOut, installmedia.UKIName(o.Version, slot))), pcrPublic); err != nil {
 			return err
 		}
 	}
@@ -180,7 +187,7 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	return r.install(ctx, w, filepath.Join(InOut, "system.pub"), []byte(public+"\n"), 0o644)
 }
 
-func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public string, enrollments []Enrollment) error {
+func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public string, enrollments []Enrollment, pcrPublic []byte) error {
 	b := w.Builder()
 	if err := r.RemoveAll(ctx, w.Host(InTree)); err != nil {
 		return err
@@ -256,6 +263,7 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 		files = append(files, treeFile{Path: "usr/lib/osixia-atoll/" + installmedia.TrustName, Content: string(o.UpdateTrust)}, treeFile{Path: "usr/lib/osixia-atoll/system.url", Content: o.UpdateURL + "\n"})
 	}
 	files = append(files, enrollmentFiles(enrollments)...)
+	files = append(files, treeFile{Path: PCRPublicInTree, Content: string(pcrPublic)})
 	if !o.Development {
 		files = append(files, noConsoles()...)
 	}
@@ -293,11 +301,13 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	}
 	// root encrypted, opened by the TPM: systemd-cryptsetup and the
 	// libraries it loads, which dracut does not follow (its tpm2-tss module
-	// wants tpm2-tools).
+	// wants tpm2-tools); systemd-pcrphase, which measures enter-initrd in
+	// PCR 11 before root is opened and leave-initrd when the initramfs
+	// ends, after which the TPM gives root's key no more (pcrpolicy.go).
 	// No code typed before root (ARCHITECTURE.md 6.0.1, « Récupération »):
 	// no password agent, the TPM's refusal said, then the computer off.
 	args := append([]string{"dracut", "--tmpdir", "/tmp", "--force", "--no-hostonly",
-		"--add", "ostree systemd-cryptsetup shutdown", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
+		"--add", "ostree systemd-cryptsetup systemd-pcrphase shutdown", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
 		"--include", noCodeDir, "/", "--install", "cat sleep"}, initramfsTrim...)
 	for _, l := range tpm {
 		args = append(args, "--install", l)
@@ -408,15 +418,18 @@ const RootLabel = "osixia-atoll-root"
 
 func makeUKI(ctx context.Context, r *Runner, w Work, kver, version, slot, extra string) error {
 	modules := filepath.Join(InTree, "usr/lib/modules", kver)
-	return r.Chroot(ctx, w.Builder(), "ukify", "build",
-		"--linux="+filepath.Join(modules, "vmlinuz"), "--initrd="+filepath.Join(modules, "initramfs.img"),
-		"--os-release=@"+filepath.Join(InTree, "usr/lib/os-release"),
-		"--cmdline="+KernelCommandLine(slot, extra),
+	args := []string{"ukify", "build",
+		"--linux=" + filepath.Join(modules, "vmlinuz"), "--initrd=" + filepath.Join(modules, "initramfs.img"),
+		"--os-release=@" + filepath.Join(InTree, "usr/lib/os-release"),
+		"--cmdline=" + KernelCommandLine(slot, extra),
 		// The UKI signed by db; the kernel inside it, which systemd-stub
 		// starts, needs no signature of its own, and systemd-sbsign cannot
 		// tell ukify whether Debian's already has one.
-		"--signtool=systemd-sbsign", "--secureboot-private-key="+inDBKey, "--secureboot-certificate="+inDBCert, "--no-sign-kernel",
-		"--output="+filepath.Join(InOut, installmedia.UKIName(version, slot)))
+		"--signtool=systemd-sbsign", "--secureboot-private-key=" + inDBKey, "--secureboot-certificate=" + inDBCert, "--no-sign-kernel",
+		"--output=" + filepath.Join(InOut, installmedia.UKIName(version, slot))}
+	// The values of PCR 11 in its initramfs, signed (pcrpolicy.go).
+	args = append(args, pcrPolicyArgs()...)
+	return r.Chroot(ctx, w.Builder(), args...)
 }
 
 func kernelVersion(w Work) (string, error) {
@@ -519,10 +532,16 @@ const powerBusPolicy = `<busconfig>
 </busconfig>
 `
 
+// Restrict both sockets at bind time, before libvirtd or the session starts.
+// The read-only socket would otherwise expose the list of other people's VMs.
+const libvirtSocketPolicy = "[Socket]\nSocketUser=root\nSocketGroup=root\nSocketMode=0600\n"
+
 func treeFiles(public, osRelease string) []treeFile {
 	return append([]treeFile{
 		{Path: "usr/lib/os-release", Content: osRelease},
 		{Path: "usr/lib/osixia-atoll/system.ref", Content: Ref + "\n"},
+		{Path: "usr/lib/systemd/system/libvirtd.socket.d/osixia-atoll.conf", Content: libvirtSocketPolicy},
+		{Path: "usr/lib/systemd/system/libvirtd-ro.socket.d/osixia-atoll.conf", Content: libvirtSocketPolicy},
 		// mmdebstrap copies the name and the name servers of the computer
 		// that builds: neither belongs in a published system. osixia-atoll-agent
 		// sets the computer's name at each start.

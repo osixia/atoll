@@ -225,7 +225,7 @@ func TestPublicPlace(t *testing.T) {
 	_ = l.SetPublic(false)
 
 	// Away from the office, the policy puts her there: she cannot leave.
-	given = policy.Policy{PublicPlace: policy.PublicOffsite}
+	given = policy.Policy{PublicPlace: &policy.Setting[string]{Value: policy.PublicOffsite, Imposed: true}}
 	l.placeChanged()
 	if s := l.State(); s.PublicPlace || s.PublicForced {
 		t.Fatalf("at the office: %v", s)
@@ -250,8 +250,101 @@ func TestPublicPlace(t *testing.T) {
 	if s := l.State(); waited != 0 || s.LockedAt != clock.UnixMilli() {
 		t.Fatalf("lid away: %v, %v", s, waited)
 	}
-	given = policy.Policy{PublicPlace: policy.PublicAlways}
+	given = policy.Policy{PublicPlace: &policy.Setting[string]{Value: policy.PublicAlways, Imposed: true}}
 	if s := l.State(); !s.PublicForced {
 		t.Fatalf("always: %v", s)
+	}
+}
+
+func TestPublicMode(t *testing.T) {
+	l := newStationLock(func() {}, func() {}, nil)
+	files := memFiles{}
+	l.reload(files)
+	mdm := &policy.MDMLayer[policy.Policy]{Document: policy.Policy{PublicPlace: &policy.Setting[string]{Value: policy.PublicAlways}}, Locks: map[string]policy.Lock{}}
+	var local policy.Policy
+	l.delays.given = func() policy.Policy { return policy.ResolvePolicy(local, mdm) }
+	if s := l.State(); !s.PublicAutomatic || s.PublicForced {
+		t.Fatal("MDM default", s)
+	}
+	if err := l.delays.SetPublicMode(policy.PublicNever); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SetPublic(true); err != nil {
+		t.Fatal(err)
+	}
+	l.reload(files)
+	if s := l.State(); !s.PublicChosen || s.PublicAutomatic || !s.PublicPlace {
+		t.Fatal("manual choice", s)
+	}
+	if err := l.SetPublic(false); err != nil {
+		t.Fatal(err)
+	}
+	local.PublicPlace = &policy.Setting[string]{Value: policy.PublicOffsite}
+	if l.State().PublicPlace {
+		t.Fatal("local default overrode personal choice")
+	}
+	for _, lock := range []policy.Lock{policy.LockPerson, policy.LockAll} {
+		mdm.Locks["publicPlace"] = lock
+		if !l.State().PublicForced || l.delays.SetPublicMode(policy.PublicNever) == nil || l.SetPublic(false) == nil {
+			t.Fatalf("ignored %s", lock)
+		}
+	}
+	local.PublicPlace = &policy.Setting[string]{Value: policy.PublicNever, Imposed: true}
+	if !l.State().PublicForced {
+		t.Fatal("admin overrode lock for everyone")
+	}
+	mdm.Locks["publicPlace"] = policy.LockPerson
+	if l.State().PublicPlace || l.delays.SetPublicMode(policy.PublicAlways) == nil {
+		t.Fatal("admin lock ignored")
+	}
+	if err := l.SetPublic(true); err != nil || !l.State().PublicPlace {
+		t.Fatal("manual protection refused", err)
+	}
+	delete(mdm.Locks, "publicPlace")
+	local = policy.Policy{}
+	if err := l.SetPublic(false); err != nil {
+		t.Fatal(err)
+	}
+	l.reload(files)
+	if l.State().PublicPlace || l.delays.SetPublicMode("invalid") == nil {
+		t.Fatal("personal choice lost or invalid mode accepted")
+	}
+	l.reload(memFiles{})
+	if !l.State().PublicAutomatic {
+		t.Fatal("choice crossed accounts")
+	}
+}
+
+func TestLockDelayMDMCeilings(t *testing.T) {
+	delays := newLockDelays()
+	delays.reload(memFiles{})
+	mdm := &policy.MDMLayer[policy.Policy]{Locks: map[string]policy.Lock{}}
+	delays.given = func() policy.Policy { return policy.ResolvePolicy(policy.Policy{}, mdm) }
+	for _, d := range policy.LockDelays {
+		for _, public := range []bool{false, true} {
+			key := d.Key(public)
+			choices := d.Choices()
+			short, limit, long := choices[0], choices[1], choices[2]
+			*mdm.Document.LockDelaySetting(d, public) = &policy.Setting[int]{Value: limit}
+			if err := delays.Set(d, public, long); err != nil {
+				t.Fatal(err)
+			}
+			for _, lock := range []policy.Lock{policy.LockPerson, policy.LockAll} {
+				mdm.Locks[key] = lock
+				if err := delays.Set(d, public, long); !errors.Is(err, errLockOffMost) {
+					t.Fatalf("%s %s: %v", key, lock, err)
+				}
+				if err := delays.Set(d, public, short); err != nil {
+					t.Fatal(err)
+				}
+				if got := delays.Value(d, public); !got.Limited || got.Minutes != short || got.Most != limit {
+					t.Fatalf("%s %s: %+v", key, lock, got)
+				}
+			}
+			delete(mdm.Locks, key)
+			if got := delays.Value(d, public); got.Limited || got.Minutes != short {
+				t.Fatalf("%s after unlock: %+v", key, got)
+			}
+		}
 	}
 }

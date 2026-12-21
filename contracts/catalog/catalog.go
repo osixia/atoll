@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -198,6 +199,19 @@ func (c Catalog) Tagged(architecture string, match func(Item) bool, tag string) 
 	return found
 }
 
+// ParentIndex finds the exact base used at import, independently of tags.
+// A layer cannot use a disk built for another architecture.
+func (c Catalog) ParentIndex(it Item) int {
+	if it.From != nil {
+		for i, b := range c.Items {
+			if b.Architecture == it.Architecture && b.Disk == it.From.SHA256 && b.Name == it.From.Name && b.Version == it.From.Version {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
 func (it Item) validate() error {
 	switch {
 	case !slugPattern.MatchString(it.ID):
@@ -252,6 +266,22 @@ func (it Item) validate() error {
 		return errors.New("parts do not make the file")
 	}
 	return nil
+}
+
+// BesideName is the name a part has beside its catalog, its relative
+// address, a plain file name.
+func (p Part) BesideName() (string, bool) {
+	for _, u := range p.URLs {
+		ref, err := url.Parse(u)
+		if err != nil || ref.Scheme != "" || ref.Host != "" {
+			continue
+		}
+		name := path.Clean(ref.Path)
+		if name == path.Base(name) && name != "." && name != ".." && !strings.HasPrefix(name, ".") {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // validURL admits an HTTPS address, or one relative to the catalog, as on a

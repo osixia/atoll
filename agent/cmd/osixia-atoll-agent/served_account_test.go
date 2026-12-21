@@ -14,7 +14,7 @@ type fakeScreen struct {
 	pid   int32
 }
 
-func (f *fakeScreen) Shows(_ context.Context, pid int32, _ uint32) (bool, error) {
+func (f *fakeScreen) Shows(_ context.Context, pid int32) (bool, error) {
 	f.pid = pid
 	return f.shown, f.err
 }

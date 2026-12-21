@@ -81,6 +81,11 @@ func main() {
 	if err := frame.Read(conn, &request, vault.MaxRestoreFrame, nil); err != nil {
 		log.Fatal("request: ", err)
 	}
+	// The files of the keys: no vault, no work lock (key_files.go).
+	if request.Operation == vaultv1.Operation_OPERATION_KEY_FILES {
+		serveKeyFiles(conn, &request)
+		return
+	}
 	converts := request.Operation == vaultv1.Operation_OPERATION_CONVERT_EXPORT_DISK || request.Operation == vaultv1.Operation_OPERATION_MANAGED_RESTORE ||
 		request.Operation == vaultv1.Operation_OPERATION_MANAGED_CARRY ||
 		request.Operation == vaultv1.Operation_OPERATION_MANAGED_BACKUP && copiesDisk(request.ManagedBackup.GetAction())

@@ -256,7 +256,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
               <ItemContent className="min-w-0">
                 <ItemTitle className="break-words">{islet.name}</ItemTitle>
                 {islet.description && <ItemDescription className="line-clamp-none break-words">{islet.description}</ItemDescription>}
-                <ItemDescription>{islet.system === 'windows' ? 'Windows' : 'Linux'} · {size(shown.size)} {shown.here ? 'déjà téléchargé' : group.computer ? 'à copier' : 'à télécharger'}</ItemDescription>
+                <ItemDescription>{islet.system === 'windows' ? 'Windows' : 'Linux'} · {size(shown.size)} {shown.here ? 'déjà téléchargé' : group.computer && !shown.download ? 'à copier' : 'à télécharger'}</ItemDescription>
               </ItemContent>
               <ItemActions>
                 {!!islet.tags.length && <Select value={tagged?.tag ?? 'latest'} onValueChange={tag => setChosen(was => ({...was, [key]: tag}))}>

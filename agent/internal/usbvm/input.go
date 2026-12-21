@@ -48,7 +48,8 @@ type inputDevice struct {
 // person accepts it, with a device already accepted or by typing on it the
 // code the screen shows (keycode.go), and the mice of the same device wait
 // with it, so that it cannot click to accept itself. A mouse alone is
-// accepted: it cannot type a command.
+// accepted: it cannot type a command; unless it is near a keyboard that
+// waits (pointerHeld).
 type admission struct {
 	// identity is the declared identity of the device, to forget the
 	// admission of a device another replaces.
@@ -122,6 +123,97 @@ func (m *Manager) inputStateFor(busID string, keyboardStream bool) agentv1.Input
 // The caller holds m.mu.
 func (m *Manager) takenBack(a *admission) bool {
 	return a.unlockOnly && (m.IsletsLocked == nil || !m.IsletsLocked())
+}
+
+// pointerNear is how close in time a pointer and a keyboard that come
+// together are, for pointerHeld: a dock or a trapped gadget presents them
+// within a second or two.
+const pointerNear = 5 * time.Second
+
+// appearance is when a device came, zero when it was found while the
+// inventory of its VM settled.
+type appearance struct {
+	identity string
+	at       time.Time
+}
+
+// pointerHeld tells whether the pointers (mice, touch screens) of the device
+// busID, which has no keyboard, wait with a keyboard that waits or was
+// refused, so that a gadget that holds a hub cannot click to accept its own
+// keyboard (ARCHITECTURE.md 11.6.1): a keyboard behind the same port of the
+// computer, under the same hub, or one that came within pointerNear of it.
+// A device found while the inventory settles, at the start or after the VM
+// restarted, came at no time: a built-in touch screen is not held by a
+// keyboard plugged in elsewhere. A keyboard for an islet, never accepted,
+// holds none. The caller holds m.mu.
+func (m *Manager) pointerHeld(busID string) bool {
+	if m.hasKeyboard(busID) {
+		return false
+	}
+	at := m.appeared[busID].at
+	for _, in := range m.inputs {
+		k := in.busID
+		if k == busID || in.kind != usbvmv1.InputKind_INPUT_KIND_KEYBOARD || !sameHub(k, busID) && !near(at, m.appeared[k].at) || m.forIslet(k) {
+			continue
+		}
+		if s := m.inputStateFor(k, true); s == agentv1.InputState_INPUT_STATE_WAITING || s == agentv1.InputState_INPUT_STATE_REFUSED {
+			return true
+		}
+	}
+	return false
+}
+
+// sameHub tells whether two devices are behind the same port of the
+// computer, so under the same hub: a hub of the computer itself has none of
+// its own in a bus identifier ("1-2" and "1-3" are not).
+func sameHub(a, b string) bool {
+	ra, _, _ := strings.Cut(a, ".")
+	rb, _, _ := strings.Cut(b, ".")
+	return ra == rb
+}
+
+// near tells whether two devices came within pointerNear of each other.
+func near(a, b time.Time) bool {
+	return !a.IsZero() && !b.IsZero() && a.Sub(b) <= pointerNear && b.Sub(a) <= pointerNear
+}
+
+// appear notes when the devices present came, for pointerHeld: at no time
+// while the inventory of the VM settles, as for the start (admit). The
+// caller holds m.mu.
+func (m *Manager) appear(present map[string]string, now time.Time) {
+	if !m.settled && !m.settleStart.IsZero() && (now.Sub(m.settleChanged) >= bootCalm || now.Sub(m.settleStart) >= bootLimit) {
+		m.settled = true
+	}
+	changed := len(present) != len(m.appeared)
+	for busID, id := range present {
+		changed = changed || m.appeared[busID].identity != id
+	}
+	if !m.settled {
+		if m.settleStart.IsZero() {
+			m.settleStart, m.settleChanged = now, now
+		}
+		if changed {
+			m.settleChanged = now
+		}
+	}
+	for busID := range m.appeared {
+		if _, ok := present[busID]; !ok {
+			delete(m.appeared, busID)
+		}
+	}
+	for busID, id := range present {
+		if m.appeared[busID].identity == id {
+			continue
+		}
+		if m.appeared == nil {
+			m.appeared = map[string]appearance{}
+		}
+		a := appearance{identity: id}
+		if m.settled {
+			a.at = now
+		}
+		m.appeared[busID] = a
+	}
 }
 
 // acceptNow accepts the keyboard of a, to open or unlock only when the
@@ -246,6 +338,7 @@ func (m *Manager) admit(devices []*usbvmv1.Device) {
 	if m.now != nil {
 		now = m.now()
 	}
+	m.appear(present, now)
 	// Settled before this inventory: its news comes later than the start.
 	if !m.bootFixed && !m.bootStart.IsZero() && (now.Sub(m.bootChanged) >= bootCalm || now.Sub(m.bootStart) >= bootLimit) {
 		m.bootFixed = true
@@ -389,7 +482,7 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 		if d.Kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD {
 			m.considerFirstKeyboard(d.BusId)
 		}
-		log.Printf("usbvm: %s: %s, %s", d.BusId, d.Kind, m.inputState(d.BusId))
+		log.Printf("usbvm: %s: %s, %s (held by a keyboard near it: %t)", d.BusId, d.Kind, m.inputState(d.BusId), m.pointerHeld(d.BusId))
 	case *usbvmv1.InputMessage_Removed:
 		if in := m.inputs[body.Removed.Id]; in != nil {
 			in.close()
@@ -404,9 +497,18 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 		if in == nil {
 			return nil
 		}
-		if m.inputStateFor(in.busID, in.kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD) != agentv1.InputState_INPUT_STATE_ACCEPTED {
-			if in.kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD {
+		keyboard := in.kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD
+		held := !keyboard && m.pointerHeld(in.busID)
+		if held || m.inputStateFor(in.busID, keyboard) != agentv1.InputState_INPUT_STATE_ACCEPTED {
+			if keyboard {
 				m.typed(in.busID, e.Events)
+			}
+			// Held while it served, it leaves the session, so that no
+			// button stays pressed; it comes back once the keyboard is
+			// accepted, or unplugged.
+			if held && in.replay != nil {
+				in.close()
+				log.Printf("usbvm: %s: %s waits with a keyboard near it", in.busID, in.kind)
 			}
 			return nil
 		}

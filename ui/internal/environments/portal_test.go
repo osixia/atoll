@@ -60,6 +60,23 @@ func TestPortalRefused(t *testing.T) {
 	if err := p.Open("Gare", "titre", 800, 600, 1); !errors.Is(err, errRefused) || !p.IsRefused() || p.IsOpen() {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct {
+		lock policy.Lock
+		want string
+	}{
+		{policy.LockPerson, "par votre organisation"},
+		{policy.LockAll, "par votre organisation"},
+		{"", "par l’administrateur"},
+	} {
+		p.RefusedBy = func() string {
+			return policy.SetBy(map[string]policy.Lock{"portalPages": tc.lock}, "portalPages")
+		}
+		err := p.Open("Gare", "titre", 800, 600, 1)
+		want := "La page de connexion de ce réseau n’est pas autorisée " + tc.want + ". Choisissez un autre réseau si vous le pouvez."
+		if !errors.Is(err, errRefused) || err.Error() != want || p.IsOpen() {
+			t.Fatalf("lock %q: %v", tc.lock, err)
+		}
+	}
 }
 
 func TestPortalWindowTimeout(t *testing.T) {

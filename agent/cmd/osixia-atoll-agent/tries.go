@@ -109,17 +109,18 @@ func (t *triesStore) catchUp() {
 	}
 	c, err := t.counter.Read()
 	if err != nil {
-		log.Printf("vault tries: counter of the TPM: %v", err)
+		// Unread, the tries it counted past the file may be missed, as
+		// after a copy of the disk put back: every person waits.
+		log.Printf("vault tries: counter of the TPM not read, every person waits: %v", err)
+		t.distrust()
+		t.save()
 		return
 	}
 	if c < t.f.Counter {
 		// Below the file: the counter was removed and defined again, by
 		// someone who could: every person waits, the file kept.
 		log.Printf("vault tries: counter of the TPM below the file (%d < %d): every person waits", c, t.f.Counter)
-		t.f.Penalty = max(t.f.Penalty, vaultFreeTries)
-		for person, n := range t.f.Refused {
-			t.f.Refused[person] = max(n, vaultFreeTries)
-		}
+		t.distrust()
 		t.f.Counter = c
 		t.save()
 		return
@@ -137,6 +138,32 @@ func (t *triesStore) catchUp() {
 	t.save()
 }
 
+// distrust makes every person wait, as after vaultFreeTries wrong tries:
+// the counter of the TPM cannot tell the tries the file may have lost.
+// With t.mu held.
+func (t *triesStore) distrust() {
+	t.f.Penalty = max(t.f.Penalty, vaultFreeTries)
+	for person, n := range t.f.Refused {
+		t.f.Refused[person] = max(n, vaultFreeTries)
+	}
+}
+
+// CounterUnavailable is told when the counter of the TPM could not be
+// opened: tpm, the computer has a TPM. A file written with the counter
+// (Counter > 0), or a TPM there, may hide a copy of the disk put back
+// while the counter is kept away: every person waits, rather than trust
+// the file alone.
+func (t *triesStore) CounterUnavailable(tpm bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.counter != nil || !tpm && t.f.Counter == 0 {
+		return
+	}
+	log.Printf("vault tries: counter of the TPM unavailable (counted %d before): every person waits", t.f.Counter)
+	t.distrust()
+	t.save()
+}
+
 // Wrong counts a wrong try of person: the counter of the TPM first, then
 // the file.
 func (t *triesStore) Wrong(person string) {
@@ -145,7 +172,10 @@ func (t *triesStore) Wrong(person string) {
 	t.catchUp()
 	if t.counter != nil {
 		if c, err := t.counter.Increment(); err != nil {
-			log.Printf("vault tries: counter of the TPM: %v", err)
+			// Not counted by the TPM, the try could be lost with the
+			// file: every person waits.
+			log.Printf("vault tries: counter of the TPM not counted, every person waits: %v", err)
+			t.distrust()
 		} else {
 			t.f.Counter = c
 		}
@@ -163,6 +193,19 @@ func (t *triesStore) Wrong(person string) {
 		t.f.Penalty = maxRefused
 	}
 	t.save()
+}
+
+// GiveBack takes back the try Wrong counted for person whose secret was
+// never checked (vaults.settle): in the file alone, the counter of the TPM
+// only going up; its value stays that of the file.
+func (t *triesStore) GiveBack(person string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.catchUp()
+	if n, ok := t.f.Refused[person]; ok && n > 0 {
+		t.f.Refused[person] = n - 1
+		t.save()
+	}
 }
 
 // Right forgets the wrong tries of person, her right secret or code given.

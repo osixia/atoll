@@ -5,9 +5,12 @@
 // a token of its header. The private key never stays in clear: sealed by
 // a random key protected by the TPM authorization, or by Argon2id without
 // TPM; the same protection verifies the administrator code (section 12.10).
+// A change of the code draws a new pair (Renew); the former private keys
+// stay, under the new code alone, while a vault designates them.
 package recoverykey
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hpke"
@@ -50,7 +53,21 @@ var ErrWrongCode = errors.New("wrong code")
 type Sealer interface {
 	Seal(data, auth []byte) (public, private []byte, err error)
 	Unseal(public, private, auth []byte) ([]byte, error)
-	ChangeAuth(public, private, old, auth []byte) ([]byte, error)
+}
+
+// MaxFormer bounds the former keys a file keeps.
+const MaxFormer = 16
+
+// ErrTooManyFormer refuses a change of the code that would keep more than
+// MaxFormer former keys.
+var ErrTooManyFormer = errors.New("too many former recovery keys")
+
+// Former is a private key of before a change of the code, kept while the
+// token of a vault, or of data waiting, is for it: encrypted by the random
+// key of the file, so opened by the code of now alone.
+type Former struct {
+	Public     []byte `json:"public"`
+	PrivateKey []byte `json:"privateKey"`
 }
 
 // File is the key as osixia-atoll-agent keeps it.
@@ -69,6 +86,8 @@ type File struct {
 	// KindTPM: the object the TPM sealed.
 	TPMPublic  []byte `json:"tpmPublic,omitempty"`
 	TPMPrivate []byte `json:"tpmPrivate,omitempty"`
+	// Former are the keys of before, while something is sealed for them.
+	Former []Former `json:"former,omitempty"`
 }
 
 // Valid tells a file whose fields fit its kind.
@@ -78,6 +97,19 @@ func (f File) Valid() bool {
 	}
 	if _, err := kem.NewPublicKey(f.Public); err != nil {
 		return false
+	}
+	if len(f.Former) > MaxFormer {
+		return false
+	}
+	seen := map[string]bool{string(f.Public): true}
+	for _, former := range f.Former {
+		if len(former.Public) == 0 || len(former.Public) > 4096 || len(former.PrivateKey) != 12+32+16 || seen[string(former.Public)] {
+			return false
+		}
+		if _, err := kem.NewPublicKey(former.Public); err != nil {
+			return false
+		}
+		seen[string(former.Public)] = true
 	}
 	switch f.Kind {
 	case KindCode:
@@ -98,30 +130,39 @@ func tpmAuth(code string) []byte {
 // Create makes a pair of keys and keeps its private key under code: sealed
 // by s, the TPM, or encrypted by the code without one (s nil).
 func Create(code string, s Sealer) (File, error) {
+	f, key, err := create(code, s)
+	clear(key)
+	return f, err
+}
+
+// create is Create, giving also the random key of the file, for the
+// caller to clear.
+func create(code string, s Sealer) (File, []byte, error) {
 	private, err := kem.GenerateKey()
 	if err != nil {
-		return File{}, err
+		return File{}, nil, err
 	}
 	public := private.PublicKey().Bytes()
 	secret, err := private.Bytes()
 	if err != nil {
-		return File{}, err
+		return File{}, nil, err
 	}
 	defer clear(secret)
 	key := make([]byte, keyLen)
-	defer clear(key)
 	if _, err := rand.Read(key); err != nil {
-		return File{}, err
+		return File{}, nil, err
 	}
 	encrypted, err := encrypt(key, secret, public)
 	if err != nil {
-		return File{}, err
+		clear(key)
+		return File{}, nil, err
 	}
 	f := File{Version: version, Public: public, PrivateKey: encrypted}
 	if err := f.wrap(key, code, s); err != nil {
-		return File{}, err
+		clear(key)
+		return File{}, nil, err
 	}
-	return f, nil
+	return f, key, nil
 }
 
 func (f *File) wrap(secret []byte, code string, s Sealer) error {
@@ -196,18 +237,36 @@ func (f File) secret(code string, s Sealer) ([]byte, error) {
 	return nil, errors.New("unknown kind of key")
 }
 
-// Private opens the private key with code.
-func (f File) Private(code string, s Sealer) (hpke.PrivateKey, error) {
-	secret, err := f.secret(code, s)
+// Keys are the private keys a file opens: the one of now first, then the
+// former ones.
+type Keys []hpke.PrivateKey
+
+// Current is the private key of now, nil without one.
+func (k Keys) Current() hpke.PrivateKey {
+	if len(k) == 0 {
+		return nil
+	}
+	return k[0]
+}
+
+// Open gives back the recovery key a token holds, sealed for one of the
+// keys.
+func (k Keys) Open(token []byte) ([]byte, error) {
+	for _, private := range k {
+		if recovery, err := Open(private, token); err == nil {
+			return recovery, nil
+		}
+	}
+	return nil, errors.New("no recovery key opens this token")
+}
+
+// open decrypts a private key encrypted by key for public.
+func open(key, encrypted, public []byte) (hpke.PrivateKey, error) {
+	gcm, err := keyGCM(key)
 	if err != nil {
 		return nil, err
 	}
-	defer clear(secret)
-	gcm, err := keyGCM(secret)
-	if err != nil {
-		return nil, err
-	}
-	private, err := gcm.Open(nil, f.PrivateKey[:gcm.NonceSize()], f.PrivateKey[gcm.NonceSize():], f.Public)
+	private, err := gcm.Open(nil, encrypted[:gcm.NonceSize()], encrypted[gcm.NonceSize():], public)
 	if err != nil {
 		return nil, errors.New("invalid encrypted recovery key")
 	}
@@ -215,33 +274,119 @@ func (f File) Private(code string, s Sealer) (hpke.PrivateKey, error) {
 	return kem.NewPrivateKey(private)
 }
 
-// Rewrap keeps the same private key under the code next, opened by code:
-// the vaults keep their locks.
-func (f File) Rewrap(code, next string, s Sealer) (File, error) {
-	if !f.Valid() {
-		return File{}, errors.New("invalid administrator protection")
+// Private opens the private key with code.
+func (f File) Private(code string, s Sealer) (hpke.PrivateKey, error) {
+	secret, err := f.secret(code, s)
+	if err != nil {
+		return nil, err
 	}
-	if f.Kind == KindTPM {
-		if s == nil {
-			return File{}, errors.New("the TPM that sealed the key is not here")
-		}
-		private, err := s.ChangeAuth(f.TPMPublic, f.TPMPrivate, tpmAuth(code), tpmAuth(next))
+	defer clear(secret)
+	return open(secret, f.PrivateKey, f.Public)
+}
+
+// Keys opens the private key of now and the former ones with code.
+func (f File) Keys(code string, s Sealer) (Keys, error) {
+	secret, err := f.secret(code, s)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(secret)
+	return f.keys(secret)
+}
+
+func (f File) keys(secret []byte) (Keys, error) {
+	current, err := open(secret, f.PrivateKey, f.Public)
+	if err != nil {
+		return nil, err
+	}
+	keys := Keys{current}
+	for _, former := range f.Former {
+		private, err := open(secret, former.PrivateKey, former.Public)
 		if err != nil {
-			return File{}, sealError(err)
+			return nil, err
 		}
-		f.TPMPrivate = private
-		return f, nil
+		keys = append(keys, private)
+	}
+	return keys, nil
+}
+
+// Renew draws a new pair under the code next, once code opens this one
+// (ARCHITECTURE.md 12.10): a new random key, sealed again by the TPM, or
+// by Argon2id, as this one is. The private key of now and the former ones
+// for which keep tells that something is sealed stay as former keys,
+// encrypted by the new random key alone: the code of before, with a copy
+// of this file, opens neither the new pair nor what the new file keeps.
+// It gives back the keys this file opened, the one of now first.
+func (f File) Renew(code, next string, s Sealer, keep func(print string) bool) (File, Keys, error) {
+	if !f.Valid() {
+		return File{}, nil, errors.New("invalid administrator protection")
 	}
 	secret, err := f.secret(code, s)
 	if err != nil {
-		return File{}, err
+		return File{}, nil, err
 	}
 	defer clear(secret)
-	// Keep the persisted mode: a later TPM does not silently change it.
-	if err := f.wrap(secret, next, nil); err != nil {
-		return File{}, err
+	keys, err := f.keys(secret)
+	if err != nil {
+		return File{}, nil, err
 	}
-	return f, nil
+	kept := []Former{{Public: f.Public}}
+	kept = append(kept, f.Former...)
+	// Keep the persisted mode: a later TPM does not silently change it.
+	sealer := s
+	if f.Kind == KindCode {
+		sealer = nil
+	}
+	n, key, err := create(next, sealer)
+	if err != nil {
+		return File{}, nil, err
+	}
+	defer clear(key)
+	for i, former := range kept {
+		if keep != nil && !keep(Print(former.Public)) {
+			continue
+		}
+		raw, err := keys[i].Bytes()
+		if err != nil {
+			return File{}, nil, err
+		}
+		encrypted, err := encrypt(key, raw, former.Public)
+		clear(raw)
+		if err != nil {
+			return File{}, nil, err
+		}
+		n.Former = append(n.Former, Former{Public: bytes.Clone(former.Public), PrivateKey: encrypted})
+	}
+	if len(n.Former) > MaxFormer {
+		return File{}, nil, ErrTooManyFormer
+	}
+	return n, keys, nil
+}
+
+// Forget drops the former keys for which keep tells that nothing is
+// sealed any more; no code: their encrypted copy is only removed. It
+// tells whether one went.
+func (f File) Forget(keep func(print string) bool) (File, bool) {
+	var former []Former
+	for _, k := range f.Former {
+		if keep(Print(k.Public)) {
+			former = append(former, k)
+		}
+	}
+	if len(former) == len(f.Former) {
+		return f, false
+	}
+	f.Former = former
+	return f, true
+}
+
+// FormerPrints are the prints of the former keys.
+func (f File) FormerPrints() []string {
+	prints := make([]string, 0, len(f.Former))
+	for _, k := range f.Former {
+		prints = append(prints, Print(k.Public))
+	}
+	return prints
 }
 
 // Verify checks the authorization without decrypting the recovery private key.
@@ -298,4 +443,45 @@ func Seal(public, recovery []byte) ([]byte, error) {
 // Open gives back the recovery key a token holds.
 func Open(private hpke.PrivateKey, token []byte) ([]byte, error) {
 	return hpke.Open(private, kdf, aead, info, token)
+}
+
+// The authorization of the lockout of the TPM (ARCHITECTURE.md 12.10) is
+// kept encrypted for the same public key, under an info of its own: a
+// token of a vault and it never stand for each other.
+var lockoutInfo = []byte("osixia-atoll lockout authorization v1")
+
+// LockoutSize is that of an authorization of the lockout, and
+// LockoutSealedSize that of it sealed: the encapsulated key of the KEM,
+// the authorization, the tag.
+const (
+	LockoutSize       = 32
+	LockoutSealedSize = 1120 + LockoutSize + 16
+)
+
+// SealLockout encrypts auth, an authorization of the lockout, for public.
+func SealLockout(public, auth []byte) ([]byte, error) {
+	if len(auth) != LockoutSize {
+		return nil, errors.New("invalid lockout authorization")
+	}
+	pk, err := kem.NewPublicKey(public)
+	if err != nil {
+		return nil, err
+	}
+	return hpke.Seal(pk, kdf, aead, lockoutInfo, auth)
+}
+
+// OpenLockout gives back the authorization of the lockout sealed holds.
+func OpenLockout(private hpke.PrivateKey, sealed []byte) ([]byte, error) {
+	if len(sealed) != LockoutSealedSize {
+		return nil, errors.New("invalid sealed lockout authorization")
+	}
+	auth, err := hpke.Open(private, kdf, aead, lockoutInfo, sealed)
+	if err != nil {
+		return nil, errors.New("invalid sealed lockout authorization")
+	}
+	if len(auth) != LockoutSize {
+		clear(auth)
+		return nil, errors.New("invalid lockout authorization")
+	}
+	return auth, nil
 }

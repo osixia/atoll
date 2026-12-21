@@ -153,10 +153,9 @@ type Policy struct {
 	LockOffPublic   *Setting[int] `json:"lockOffPublic,omitempty"`
 	StayAwake       *Setting[int] `json:"stayAwake,omitempty"`
 	StayAwakePublic *Setting[int] `json:"stayAwakePublic,omitempty"`
-	// PublicPlace is when the delays of a public place apply whatever the
-	// person says: PublicNever, PublicOffsite or PublicAlways (lock.go).
-	PublicPlace     string         `json:"publicPlace,omitempty"`
-	ReducedUSBAudio *Setting[bool] `json:"reducedUsbAudio,omitempty"`
+	// PublicPlace proposes or imposes automatic activation: PublicNever, PublicOffsite or PublicAlways (lock.go).
+	PublicPlace     *Setting[string] `json:"publicPlace,omitempty"`
+	ReducedUSBAudio *Setting[bool]   `json:"reducedUsbAudio,omitempty"`
 	// AskDevices: a device plugged in or connected waits for the person's
 	// choice instead of going by itself to an islet (ARCHITECTURE.md 10.4).
 	AskDevices *Setting[bool] `json:"askDevices,omitempty"`

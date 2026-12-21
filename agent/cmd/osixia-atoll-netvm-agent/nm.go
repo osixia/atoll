@@ -94,6 +94,9 @@ const scanFor = 15 * time.Second
 
 const authorities = "/etc/ssl/certs/ca-certificates.crt"
 
+// agentOwned marks a secret its agent gives (NM_SETTING_SECRET_FLAG_AGENT_OWNED).
+const agentOwned = uint32(0x1)
+
 // portalConfig is where the captive portal test of the policy goes.
 const portalConfig = "/etc/NetworkManager/conf.d/portal.conf"
 
@@ -134,11 +137,18 @@ type manager struct {
 	keyMgmt map[string]string
 	// seen are the networks found lately, by name.
 	seen map[string]seenNetwork
+	// agent is the secret agent of NetworkManager; secrets, the secrets
+	// osixia-atoll-agent gave, by connection, while it is given the same
+	// (secrets.go).
+	agent   *secretAgent
+	secrets map[string]*netvmv1.Secret
 }
 
 func newManager(conn *dbus.Conn) *manager {
-	return &manager{conn: conn, given: map[string]*netvmv1.Connection{}, refused: map[string]bool{}, givenWired: map[string]*netvmv1.Wired{}, wiredRefused: map[string]bool{},
-		wpa3: map[string]bool{}, keyMgmt: map[string]string{}}
+	m := &manager{conn: conn, given: map[string]*netvmv1.Connection{}, refused: map[string]bool{}, givenWired: map[string]*netvmv1.Wired{}, wiredRefused: map[string]bool{},
+		wpa3: map[string]bool{}, keyMgmt: map[string]string{}, secrets: map[string]*netvmv1.Secret{}}
+	m.agent = &secretAgent{m: m}
+	return m
 }
 
 // The sign-ins of a personal network: WPA3 (SAE) as soon as the network
@@ -223,6 +233,7 @@ func (m *manager) apply(c *netvmv1.Config) error {
 		delete(m.given, id)
 		delete(m.refused, id)
 		delete(m.keyMgmt, id)
+		delete(m.secrets, id)
 	}
 	for id, n := range want {
 		if _, ok := m.given[id]; ok {
@@ -274,7 +285,8 @@ func (m *manager) apply(c *netvmv1.Config) error {
 
 // settings are those of a NetworkManager connection named by its
 // identifier: it joins by itself when in range, a personal network by
-// keyMgmt, with CCMP only when strict: never WPA nor TKIP.
+// keyMgmt, with CCMP only when strict: never WPA nor TKIP. Its secret is
+// its agent's, asked when it joins (secrets.go).
 func settings(n *netvmv1.Connection, keyMgmt string, strict bool, hostname string) map[string]map[string]dbus.Variant {
 	s := map[string]map[string]dbus.Variant{
 		"connection":      {"type": dbus.MakeVariant("802-11-wireless"), "id": dbus.MakeVariant(n.Id), "autoconnect": dbus.MakeVariant(true)},
@@ -291,7 +303,7 @@ func settings(n *netvmv1.Connection, keyMgmt string, strict bool, hostname strin
 	}
 	switch n.Security {
 	case netvmv1.Security_SECURITY_PERSONAL:
-		s["802-11-wireless-security"] = map[string]dbus.Variant{"key-mgmt": dbus.MakeVariant(keyMgmt), "psk": dbus.MakeVariant(n.Password)}
+		s["802-11-wireless-security"] = map[string]dbus.Variant{"key-mgmt": dbus.MakeVariant(keyMgmt), "psk-flags": dbus.MakeVariant(agentOwned)}
 		if strict {
 			for k, v := range map[string][]string{"proto": {"rsn"}, "pairwise": {"ccmp"}, "group": {"ccmp"}} {
 				s["802-11-wireless-security"][k] = dbus.MakeVariant(v)
@@ -308,7 +320,7 @@ func settings(n *netvmv1.Connection, keyMgmt string, strict bool, hostname strin
 			"eap":                 dbus.MakeVariant([]string{methods[0]}),
 			"phase2-auth":         dbus.MakeVariant(methods[1]),
 			"identity":            dbus.MakeVariant(strings.TrimSpace(e.Identity)),
-			"password":            dbus.MakeVariant(e.Password),
+			"password-flags":      dbus.MakeVariant(agentOwned),
 			"ca-cert":             dbus.MakeVariant(append([]byte("file://"+authorities), 0)),
 			"domain-suffix-match": dbus.MakeVariant(e.Domain),
 		}

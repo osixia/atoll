@@ -203,15 +203,8 @@ func openKeyStream(cid uint32, busID string) (*os.File, error) {
 	}
 	if opened.Error != "" {
 		stream.Close()
-		return nil, errors.New("the VM: " + truncate(opened.Error))
+		return nil, fmt.Errorf("the VM: %.200q", opened.Error)
 	}
 	_ = stream.SetReadDeadline(time.Time{})
 	return stream, nil
-}
-
-func truncate(s string) string {
-	if len(s) > 200 {
-		return s[:200]
-	}
-	return s
 }

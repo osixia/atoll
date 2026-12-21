@@ -51,7 +51,7 @@ func Validate(s *agentv1.InputSettings) error {
 	if s == nil || s.Keyboard == nil && s.Pointer == nil && s.Accessibility == nil {
 		return errors.New("Aucun réglage du clavier, de la souris ni de l’accessibilité.")
 	}
-	if a := s.Accessibility; a != nil && (!policy.ValidVoiceSpeed(int(a.VoiceSpeed)) || !validChosen(a.Chosen) || len(a.Imposed) > 0 || a.StartSoundOff) {
+	if a := s.Accessibility; a != nil && (!policy.ValidVoiceSpeed(int(a.VoiceSpeed)) || !validChosen(a.Chosen) || len(a.Imposed) > 0 || len(a.OrganizationImposed) > 0 || a.StartSoundOff) {
 		return errors.New("Réglages de l’accessibilité invalides.")
 	}
 	if k := s.Keyboard; k != nil {

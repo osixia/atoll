@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,8 +26,14 @@ import (
 // given, the last its latest.
 func signedCatalog(t *testing.T, key ed25519.PrivateKey, versions ...string) []*agentv1.SignedCatalog {
 	t.Helper()
+	return signedCatalogAt(t, key, time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC), versions...)
+}
+
+// signedCatalogAt is signedCatalog generated at generated.
+func signedCatalogAt(t *testing.T, key ed25519.PrivateKey, generated time.Time, versions ...string) []*agentv1.SignedCatalog {
+	t.Helper()
 	sum := strings.Repeat("a", 64)
-	c := catalog.Catalog{Format: catalog.Format, Publisher: "osixia", Name: "Osixia", Generated: time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)}
+	c := catalog.Catalog{Format: catalog.Format, Publisher: "osixia", Name: "Osixia", Generated: generated}
 	for _, v := range versions {
 		c.Items = append(c.Items, catalog.Item{ID: "internet", Islet: "internet", Name: "Internet", Version: v, System: "linux", Architecture: "amd64", Size: 1, SHA256: sum,
 			Parts: []catalog.Part{{Size: 1, SHA256: sum, URLs: []string{"internet-" + v + ".atoll"}}}})
@@ -61,15 +68,21 @@ func TestIsletUpdates(t *testing.T) {
 	}
 	catalogs := signedCatalog(t, private, "1", "2")
 	offer := []*agentv1.IsletUpdateOffer{{Environment: id, Version: "2", Size: 8}}
-	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: offer}); r.Error == "" {
-		t.Fatal("an offer without its catalog")
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: offer}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
+		t.Fatalf("an offer without its catalog: %v, %s", r.IsletUpdatePlan, r.Error)
 	}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: offer, IsletCatalogs: catalogs}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_ASK {
 		t.Fatalf("plan %v, %s", r.IsletUpdatePlan, r.Error)
 	}
-	for _, bad := range []*agentv1.IsletUpdateOffer{{Environment: id, Version: "1"}, {Environment: "debian", Version: "2"}, {Environment: id, Version: "x"}} {
-		if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{bad}, IsletCatalogs: catalogs}); r.Error == "" {
-			t.Errorf("offer %v accepted", bad)
+	// An offer that does not hold is left out alone, what was seen of its
+	// islet kept as it was: the others still count.
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: id, Version: "1"}}, IsletCatalogs: catalogs}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_ASK {
+		t.Errorf("an offer left out changed the plan: %v, %s", r.IsletUpdatePlan, r.Error)
+	}
+	for _, bad := range []*agentv1.IsletUpdateOffer{{Environment: id, Version: "1"}, {Environment: "debian", Version: "2"}, {Environment: id, Version: "x"}, {Environment: id, Version: "2", Size: -1}} {
+		mixed := []*agentv1.IsletUpdateOffer{bad, offer[0]}
+		if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: mixed, IsletCatalogs: catalogs}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_ASK {
+			t.Errorf("offer %v kept the valid one out: %v, %s", bad, r.IsletUpdatePlan, r.Error)
 		}
 	}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_DEFER_ISLET_UPDATES}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_DEFERRED {
@@ -108,7 +121,7 @@ func TestIsletUpdates(t *testing.T) {
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: "2"}); r.Error != "" {
 		t.Fatal(r.Error)
 	}
-	if e, _ := s.entry(id); e.Version != "2" || !e.Backups || !e.InBaseState() {
+	if e, _ := s.entry(id); e.Version != "2" || !e.Backups || !e.InBaseState() || e.CatalogGenerated != time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC).Unix() {
 		t.Fatalf("after: %+v", e)
 	}
 	if r := call(ctx, update); r.Error == "" {
@@ -128,6 +141,20 @@ func TestIsletUpdates(t *testing.T) {
 	if err := s.commitIsletUpdate(second, "2"); err != nil {
 		t.Fatal(err)
 	}
+	// A catalog older than the one that gave it its version, still signed,
+	// offers it nothing, not even a version it never had; a newer one does
+	// (ARCHITECTURE.md 12.9).
+	e, _ := s.entry(second)
+	older := signedCatalogAt(t, private, time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC), "2", "3", "1")
+	if _, _, err := s.offered(e, older, policy.Policy{}, false); !errors.Is(err, isletupdate.ErrOlderCatalog) {
+		t.Fatalf("an older catalog: %v", err)
+	}
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: second, Version: "1"}}, IsletCatalogs: older}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
+		t.Fatalf("an offer from an older catalog taken: %v, %s", r.IsletUpdatePlan, r.Error)
+	}
+	if v, at, err := s.offered(e, signedCatalogAt(t, private, time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC), "2", "3"), policy.Policy{}, false); err != nil || v != "3" || at != time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC).Unix() {
+		t.Fatalf("a newer catalog: %q %d %v", v, at, err)
+	}
 	other := []byte(strings.Replace(string(manifest), `"version":"2"`, `"version":"3"`, 1))
 	other = []byte(strings.Replace(string(other), hex.EncodeToString(sum[:]), strings.Repeat("1", 64), 1))
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: second, IsletManifest: other, IsletSignature: isletfile.Sign(other, private), IsletCatalogs: signedCatalog(t, private, "1", "2", "3")}); r.Error == "" {
@@ -143,8 +170,51 @@ func TestIsletUpdates(t *testing.T) {
 		t.Fatalf("a used islet offered: %v", r.IsletUpdateCandidates)
 	}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: id, Version: "3"}},
-		IsletCatalogs: signedCatalog(t, private, "1", "2", "3")}); r.Error == "" {
-		t.Fatal("an offer for a used islet taken")
+		IsletCatalogs: signedCatalog(t, private, "1", "2", "3")}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
+		t.Fatalf("an offer for a used islet taken: %v, %s", r.IsletUpdatePlan, r.Error)
+	}
+}
+
+// An islet added from a signed catalog keeps its date from the addition:
+// an older catalog, still signed, offers it nothing, before any update
+// (ARCHITECTURE.md 12.9). Added from a file alone, it has none.
+func TestCatalogDateKeptFromAddition(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	s, _, _ := testIslets(t, true)
+	s.keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
+	s.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(t.TempDir(), "islet-updates.json")), session: os.Getuid(),
+		now: func() time.Time { return time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC) }}
+	at := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
+	signed := signedCatalogAt(t, private, at, "1")
+	c, err := catalog.Parse(signed[0].Catalog, signed[0].Signature, s.keys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Items[0].Disk = strings.Repeat("0", 64)
+	raw, _ := json.Marshal(c)
+	evidence := &agentv1.SignedCatalog{Catalog: raw, Signature: catalog.Sign(raw, private)}
+	ctx := context.Background()
+	id, err := s.add(ctx, testManifest, isletfile.Sign(testManifest, private), "", evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := s.entry(id)
+	if e.CatalogGenerated != at.Unix() {
+		t.Fatalf("date at the addition: %d", e.CatalogGenerated)
+	}
+	older := signedCatalogAt(t, private, at.Add(-24*time.Hour), "1", "2")
+	if _, _, err := s.offered(e, older, policy.Policy{}, false); !errors.Is(err, isletupdate.ErrOlderCatalog) {
+		t.Fatalf("an older catalog: %v", err)
+	}
+	if v, _, err := s.offered(e, signedCatalogAt(t, private, at, "1", "2"), policy.Policy{}, false); err != nil || v != "2" {
+		t.Fatalf("a catalog of the same date: %q, %v", v, err)
+	}
+	plain, err := s.add(ctx, testManifest, isletfile.Sign(testManifest, private), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := s.entry(plain); e.CatalogGenerated != 0 {
+		t.Fatalf("a date without a catalog: %d", e.CatalogGenerated)
 	}
 }
 
@@ -325,15 +395,15 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 	}
 	call := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
 	offer := &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: id, Version: "2", Size: 8}}, IsletCatalogs: signedCatalog(t, private, "1", "2")}
-	if r := call(ctx, offer); r.Error == "" {
-		t.Fatal("manual renewal entered the automatic plan")
+	if r := call(ctx, offer); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
+		t.Fatalf("manual renewal entered the automatic plan: %v, %s", r.IsletUpdatePlan, r.Error)
 	}
 	imposed := false
 	s.applied = func() policy.Policy {
 		return policy.Policy{Islets: map[string]policy.Islet{"bureau": {Image: "osixia/internet", Renew: &policy.Setting[bool]{Value: imposed, Imposed: true}}}}
 	}
-	if r := call(ctx, offer); r.Error == "" {
-		t.Fatal("disabled renewal entered the automatic plan")
+	if r := call(ctx, offer); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
+		t.Fatalf("disabled renewal entered the automatic plan: %v, %s", r.IsletUpdatePlan, r.Error)
 	}
 	imposed = true
 	r := call(ctx, offer)
@@ -374,8 +444,10 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 		t.Fatalf("explicit download: %v", r)
 	}
 	imposed = false
-	if r := call(ctx, offer); r.Error == "" {
-		t.Fatal("removed renewal policy still authorizes automatic offer")
+	// The offer left out changes nothing of what was seen; the renewal
+	// itself is refused.
+	if r := call(ctx, offer); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_DOWNLOAD {
+		t.Fatalf("an offer left out changed the plan: %v, %s", r.IsletUpdatePlan, r.Error)
 	}
 	refused("withdrawn policy")
 	imposed = true
@@ -522,7 +594,7 @@ func TestIsletUpdateSources(t *testing.T) {
 	}
 	r := &agentv1.Request{IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: id, Version: "2", Size: 1}},
 		IsletCatalogs: signedCatalog(t, other, "2")}
-	if _, plan, err := s.isletUpdates(r); err == nil {
+	if _, plan, err := s.isletUpdates(r); err != nil || plan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
 		t.Fatalf("second trusted key of the publisher offered a replacement: %v, %v", plan, err)
 	}
 	// The catalog of the original signer is last, beyond the former limit of eight.
@@ -533,7 +605,7 @@ func TestIsletUpdateSources(t *testing.T) {
 	if _, _, err := s.isletUpdates(r); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.offered(entry, make([]*agentv1.SignedCatalog, maxIsletCatalogs+1), policy.Policy{}, false); err != errIsletOffer {
+	if _, _, err := s.offered(entry, make([]*agentv1.SignedCatalog, maxIsletCatalogs+1), policy.Policy{}, false); err != errIsletOffer {
 		t.Fatal("unbounded batch")
 	}
 	none := func() {
@@ -543,7 +615,7 @@ func TestIsletUpdateSources(t *testing.T) {
 		if candidates, _, err := s.isletUpdates(&agentv1.Request{}); err != nil || len(candidates) != 0 {
 			t.Fatalf("unexpected candidates %v, %v", candidates, err)
 		}
-		if _, plan, err := s.isletUpdates(r); err == nil {
+		if _, plan, err := s.isletUpdates(r); err != nil || plan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
 			t.Fatalf("ineligible offer accepted: %v, %v", plan, err)
 		}
 	}
@@ -559,7 +631,7 @@ func TestIsletUpdateSources(t *testing.T) {
 	}
 	none()
 	entry, _ = s.entry(id)
-	if _, err := s.offered(entry, r.IsletCatalogs, policy.Policy{}, true); err == nil {
+	if _, _, err := s.offered(entry, r.IsletCatalogs, policy.Policy{}, true); err == nil {
 		t.Fatal("explicit renewal of a frozen islet")
 	}
 }

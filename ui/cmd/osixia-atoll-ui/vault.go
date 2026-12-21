@@ -154,14 +154,22 @@ type VaultView struct {
 	// MinKeyCode is the fewest characters of the code given to a security
 	// key that has none; KeyRequired: the policy leaves the key alone to
 	// choose, no vault made where it is not offered.
-	MinKeyCode  int32 `json:"minKeyCode"`
-	KeyRequired bool  `json:"keyRequired"`
+	MinKeyCode    int32  `json:"minKeyCode"`
+	KeyRequired   bool   `json:"keyRequired"`
+	KeyRequiredBy string `json:"keyRequiredBy,omitempty"`
 	// TPMWaiting: the TPM waits after too many wrong codes; the
 	// administrator code ends it (ResetTPM).
 	TPMWaiting bool `json:"tpmWaiting"`
 	// ProvisionalLock: on our ISO, the TPM lock of the computer still
 	// provisional, said before the code (ARCHITECTURE.md 6.0.1).
 	ProvisionalLock bool `json:"provisionalLock"`
+	// DiskKey: on our ISO, how far the renewal of the volume keys of the
+	// computer is, in percent, while it goes on, after the installation
+	// (ARCHITECTURE.md 6.0.1); nil otherwise.
+	DiskKey *int `json:"diskKey,omitempty"`
+	// DiskKeyFailing: that renewal failed several times in a row, said
+	// before the code at each start until one ends (ARCHITECTURE.md 6.0.1).
+	DiskKeyFailing bool `json:"diskKeyFailing,omitempty"`
 	// Battery is the battery as osixia-atoll-agent watches it: during an emergency
 	// shutdown, the start shows « Batterie trop faible » in place of its
 	// screen (ARCHITECTURE.md 10.3). Nil until read.
@@ -243,6 +251,7 @@ type StartAccessibility struct {
 	VoiceSpeed   int                    `json:"voiceSpeed"`
 	HighContrast bool                   `json:"highContrast"`
 	Imposed      StartAccessibilityLock `json:"imposed"`
+	By           map[string]string      `json:"by"`
 	Sound        bool                   `json:"sound"`
 }
 
@@ -263,8 +272,17 @@ func startAccessibility(response *agentv1.Response) StartAccessibility {
 		speed = policy.DefaultVoiceSpeed
 	}
 	imposed := a.GetImposed()
+	by := make(map[string]string)
+	for _, key := range []string{"screenReader", "voiceSpeed", "highContrast"} {
+		if slices.Contains(imposed, key) {
+			by[key] = policy.SetByAdministrator
+			if slices.Contains(a.GetOrganizationImposed(), key) {
+				by[key] = policy.SetByOrganization
+			}
+		}
+	}
 	return StartAccessibility{ScreenReader: a.GetScreenReader(), VoiceSpeed: speed, HighContrast: a.GetHighContrast(), Sound: !a.GetStartSoundOff(),
-		Imposed: StartAccessibilityLock{ScreenReader: slices.Contains(imposed, "screenReader"), VoiceSpeed: slices.Contains(imposed, "voiceSpeed"), HighContrast: slices.Contains(imposed, "highContrast")}}
+		By: by, Imposed: StartAccessibilityLock{ScreenReader: slices.Contains(imposed, "screenReader"), VoiceSpeed: slices.Contains(imposed, "voiceSpeed"), HighContrast: slices.Contains(imposed, "highContrast")}}
 }
 
 // StartPerson is a person on « Qui êtes-vous ? »: osixia-atoll-agent's identifier
@@ -1162,10 +1180,17 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	view.MinSecret = state.GetMinSecret()
 	view.KeyOffered, view.Key = state.GetKeyOffered(), state.GetKey()
 	view.MinKeyCode, view.KeyRequired = state.GetMinKeyCode(), state.GetKeyRequired()
+	view.KeyRequiredBy = state.GetKeyRequiredBy()
 	view.Existing = state.GetExists()
 	view.Secret = view.Mode == vaultCreate || view.Mode == vaultOpen
 	view.ImportPending = state.GetImportPending() || portableWaiting()
 	view.ProvisionalLock = response.GetProvisionalLock()
+	view.DiskKey = nil
+	if d := response.GetDiskKey(); d != nil && d.Percent <= 100 {
+		p := int(d.Percent)
+		view.DiskKey = &p
+	}
+	view.DiskKeyFailing = response.GetDiskKeyFailing()
 	if o := organization; o.Name != "" {
 		view.Organization = &StartOrganization{Name: o.Name, Logo: o.Logo}
 		if o.Support != nil {
@@ -1390,6 +1415,7 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 	client := &agentclient.Client{}
 	var last *agentclient.BatteryGuard
 	var lastOff int64
+	lastDiskKey, lastFailing := -1, false
 	var lastKeyboards []WaitingKeyboard
 	// fresh: the agent just reached, at the start or back: the start
 	// screen tells it is there, for osixia-atoll-agent to wait again.
@@ -1408,13 +1434,18 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 			fresh = false
 			v.wakeActivity(true)
 		}
-		battery, off, keyboards := client.Battery(), client.StartOffAt(), waitingKeyboards(client.USBVM())
-		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) {
+		battery, off, keyboards, diskKey, failing := client.Battery(), client.StartOffAt(), waitingKeyboards(client.USBVM()), client.DiskKey(), client.DiskKeyFailing()
+		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) && lastDiskKey == diskKey && lastFailing == failing {
 			continue
 		}
-		last, lastOff, lastKeyboards = &battery, off, keyboards
+		last, lastOff, lastKeyboards, lastDiskKey, lastFailing = &battery, off, keyboards, diskKey, failing
 		v.mu.Lock()
 		v.view.Battery, v.view.StartOffAt, v.view.Keyboards = &battery, off, keyboards
+		v.view.DiskKey = nil
+		if diskKey >= 0 {
+			v.view.DiskKey = &diskKey
+		}
+		v.view.DiskKeyFailing = failing
 		view := v.view
 		v.mu.Unlock()
 		if v.emit != nil {

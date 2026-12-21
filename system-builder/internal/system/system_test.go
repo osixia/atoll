@@ -121,6 +121,22 @@ func TestTreeFilesHaveNoBuildHost(t *testing.T) {
 	}
 }
 
+func TestLibvirtSocketsReservedToRoot(t *testing.T) {
+	files := treeFiles("PUB", "ID=debian\n")
+	for _, unit := range []string{"libvirtd.socket", "libvirtd-ro.socket"} {
+		path := "usr/lib/systemd/system/" + unit + ".d/osixia-atoll.conf"
+		var content string
+		for _, file := range files {
+			if file.Path == path {
+				content = file.Content
+			}
+		}
+		if content != "[Socket]\nSocketUser=root\nSocketGroup=root\nSocketMode=0600\n" {
+			t.Errorf("%s: missing or unsafe socket policy: %q", path, content)
+		}
+	}
+}
+
 func TestShutdownRestoresInstalledInitramfs(t *testing.T) {
 	for _, file := range treeFiles("PUB", "ID=debian\n") {
 		if file.Path != "usr/lib/systemd/system/dracut-shutdown.service.d/osixia-atoll.conf" {

@@ -211,7 +211,10 @@ func serve(hello *btvmv1.VmMessage, bus *dbus.Conn, b *blue, commands chan<- que
 				if body.Command.GetRevoke() {
 					cancel()
 					b.revoke()
-					batch, cancel = context.WithCancel(context.Background())
+					// The deferred call cancels the batch of then.
+					var next context.CancelFunc
+					batch, next = context.WithCancel(context.Background())
+					cancel = next
 					continue
 				}
 				// The answer to a code to compare, at once: the pairing in the

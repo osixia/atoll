@@ -13,7 +13,7 @@ const MaxOrganization = orgfile.Max
 // for an enrollment: signed, and naming an MDM. The caller must enforce
 // that the device is new before accepting it.
 func ReadOrganization(raw []byte, now time.Time) (*orgfile.File, [sha256.Size]byte, error) {
-	file, err := orgfile.Read(raw, now)
+	file, err := orgfile.Accept(raw, now)
 	if err != nil || file.Mdm == nil {
 		return nil, [sha256.Size]byte{}, errArtifact
 	}

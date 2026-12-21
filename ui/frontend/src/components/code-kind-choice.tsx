@@ -7,6 +7,11 @@ import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn, segment } from '@/lib/utils';
 
+// The start and the session report the same reason when a key cannot be used.
+export function keyUnavailable(by?: string) {
+  return `Une clé de sécurité est exigée${by ? ' ' + by : ''} pour protéger votre espace. Cet ordinateur ne peut pas l’utiliser. Contactez l’administrateur.`;
+}
+
 // What protects the space: a code of its own, or the security key of the
 // person, whose code is then the code of unlocking (ARCHITECTURE.md 6.0.1).
 // Offered only where osixia-atoll-agent says a key may serve; it decides.

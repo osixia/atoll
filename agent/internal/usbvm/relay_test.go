@@ -14,6 +14,12 @@ import (
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 )
 
+// Attach gives busID to environment as if its QEMU ran as the account of the
+// test, which stands for the identity of that islet.
+func (m *Manager) Attach(busID, environment string) error {
+	return m.AttachToUID(busID, environment, m.sessionUID())
+}
+
 func TestRelaySockets(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "usb")
 	m := &Manager{Config: Config{Sockets: dir, UID: os.Getuid()}}

@@ -101,7 +101,7 @@ message State {
   bool strong = 4;
   // From the organization file; none without.
   Organization organization = 5;
-  // The organization file was on a key of its own.
+  // A separate key holds the organization file or catalogues.
   bool file_key = 6;
   // PHASE_INSTALLING: from 0 to 100.
   uint32 percent = 7;

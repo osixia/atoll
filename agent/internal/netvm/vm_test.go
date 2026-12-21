@@ -132,6 +132,7 @@ type fakeVM struct {
 	conn     net.Conn
 	configs  chan *netvmv1.Config
 	commands chan *netvmv1.Command
+	secrets  chan *netvmv1.Secret
 	write    sync.Mutex
 }
 
@@ -141,7 +142,7 @@ func newFakeVM(t *testing.T) *fakeVM {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	return &fakeVM{t: t, listener: l, configs: make(chan *netvmv1.Config, 10), commands: make(chan *netvmv1.Command, 10)}
+	return &fakeVM{t: t, listener: l, configs: make(chan *netvmv1.Config, 10), commands: make(chan *netvmv1.Command, 10), secrets: make(chan *netvmv1.Secret, 10)}
 }
 
 func (v *fakeVM) serve() {
@@ -161,6 +162,8 @@ func (v *fakeVM) serve() {
 			v.configs <- b.Config
 		case *netvmv1.HostMessage_Command:
 			v.commands <- b.Command
+		case *netvmv1.HostMessage_Secret:
+			v.secrets <- b.Secret
 		}
 	}
 }
@@ -223,6 +226,14 @@ func TestManagerGivesTheConnectionsAndFollowsTheVM(t *testing.T) {
 	}
 	if !slices.Equal(m.Connections()[0].Ssid, []byte("Maison")) || m.Connections()[0].Password != "" {
 		t.Fatal("connections listed with their secrets")
+	}
+	// The VM gets the secret of the network in range when it asks for it.
+	if third.Connections[0].Password != "" {
+		t.Fatalf("secret given with the configuration: %v", third)
+	}
+	vm.send(&netvmv1.VmMessage{Body: &netvmv1.VmMessage_SecretRequest{SecretRequest: &netvmv1.SecretRequest{Id: 1, Connection: id}}})
+	if s := <-vm.secrets; s.Refused || s.Request != 1 || s.Password != "correct horse" || ValidateSecret(s, third.Connections[0]) != nil {
+		t.Fatalf("secret: %v", s)
 	}
 	// The resolvers of the network go to the plan of the firewall VM, which
 	// the computer asks; the names it kept are forgotten.

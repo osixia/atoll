@@ -36,10 +36,12 @@ type StationLock struct {
 	// public place, within their policy (ARCHITECTURE.md 11.1.3); Public
 	// tells the delays of a public place apply now, PublicChosen by the
 	// person, PublicForced by their policy, which she cannot leave.
-	Delays       []LockDelay
-	Public       bool
-	PublicChosen bool
-	PublicForced bool
+	Delays          []LockDelay
+	Public          bool
+	PublicChosen    bool
+	PublicMode      string
+	PublicAutomatic bool
+	PublicForced    bool
 	// HasLid: the computer has a lid, found by osixia-atoll-agent.
 	HasLid bool
 }
@@ -73,7 +75,7 @@ func (c *Client) StationLock() StationLock {
 	}
 	lock := StationLock{Phase: lockPhases[l.Phase], LockedAt: l.LockedAt, OffAt: l.OffAt, OffMinutes: int(l.OffMinutes), SpaceSetAside: l.SpaceSetAside, Instance: c.lockInstance, Revision: l.Revision, VaultKeyCleared: l.VaultKeyCleared,
 		IdleMinutes: int(l.IdleMinutes), StayAwakeUntil: l.StayAwakeUntil, StayAwakeMinutes: int(l.StayAwakeMinutes),
-		Public: l.PublicPlace, PublicChosen: l.PublicChosen, PublicForced: l.PublicForced, HasLid: l.HasLid}
+		PublicMode: l.PublicMode, PublicAutomatic: l.PublicAutomatic, Public: l.PublicPlace, PublicChosen: l.PublicChosen, PublicForced: l.PublicForced, HasLid: l.HasLid}
 	for _, d := range l.Delays {
 		lock.Delays = append(lock.Delays, LockDelay{Name: d.Name, Minutes: int(d.Minutes), Most: int(d.Most), Limited: d.Limited,
 			PublicMinutes: int(d.PublicMinutes), PublicMost: int(d.PublicMost), PublicLimited: d.PublicLimited})
@@ -95,6 +97,10 @@ func (c *Client) SetLockDelay(ctx context.Context, name string, public bool, min
 // osixia-atoll-agent refuses to leave one her policy puts her in.
 func (c *Client) SetPublicPlace(ctx context.Context, on bool) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_PUBLIC_PLACE, PublicPlace: on})
+}
+
+func (c *Client) SetPublicMode(ctx context.Context, mode string) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_PUBLIC_MODE, Id: mode})
 }
 
 // StayAwake starts or ends « Rester allumé », whose end osixia-atoll-agent holds.

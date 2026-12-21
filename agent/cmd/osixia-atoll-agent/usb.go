@@ -1,17 +1,15 @@
 package main
 
 import (
-	"regexp"
-
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
-	"github.com/osixia/atoll/contracts/catalog"
 	"image/png"
 	"io"
 	"log"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -21,9 +19,11 @@ import (
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/vpn"
+	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // fileKinds are the files the interface may take from a key
@@ -109,6 +109,14 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 		var unreadable []string
 		var logo string
 		switch r.Action {
+		case agentv1.Action_ACTION_SET_LEND_PREFERENCE:
+			applied := lendPolicy.Load()
+			if usb == nil || applied == nil {
+				err = errors.New("Le réglage des stations d’accueil n’est pas disponible.")
+			} else if err = usb.LendMemory.SetPreference((*applied)(), policy.Lend(r.Id)); err == nil {
+				usb.LendPolicyChanged()
+			}
+			r = &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
 		case agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_USB_LOGO:
 			switch {
 			case side == nil:
@@ -127,27 +135,30 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 			case r.Action == agentv1.Action_ACTION_USB_ATTACH && !trusted(r.Environment):
 				err = errors.New("Îlot inconnu.")
 			case r.Action == agentv1.Action_ACTION_USB_ATTACH:
-				if domain := managed.lookup(r.Environment); domain != nil {
-					if domain.owner != person() {
-						err = errors.New("Îlot inconnu.")
-					} else if station.State().Phase != agentv1.StationLock_PHASE_UNSPECIFIED {
-						err = errors.New("Cet ordinateur est verrouillé.")
-					} else {
-						err = domain.attachUSB(ctx, usb, r.Environment, r.Id)
-					}
+				// Only to an islet the agent drives, under its own identity
+				// (ARCHITECTURE.md 11.1): no other process of the session may
+				// take the stream of a device.
+				if domain := managed.registered(r.Environment); domain == nil || domain.owner != person() {
+					err = errors.New("Îlot inconnu.")
+				} else if station.State().Phase != agentv1.StationLock_PHASE_UNSPECIFIED {
+					err = errors.New("Cet ordinateur est verrouillé.")
+				} else if !domain.ready.Load() {
+					err = errors.New("Démarrez d’abord cet îlot.")
 				} else {
-					err = usb.Attach(r.Id, r.Environment)
+					err = domain.attachUSB(ctx, usb, r.Environment, r.Id)
 				}
 			case r.Action == agentv1.Action_ACTION_USB_DETACH:
-				holder := usb.Holder(r.Id)
-				if domain := managed.lookup(holder); domain != nil {
-					if domain.owner != person() {
+				// A device goes back to the USB VM only from an islet of the
+				// person opened; an islet not checked yet has no definition to
+				// change.
+				if holder := usb.Holder(r.Id); holder != "" {
+					if domain := managed.registered(holder); domain == nil || domain.owner != person() {
 						err = errors.New("Périphérique USB inconnu.")
-					} else {
+					} else if domain.ready.Load() {
 						err = domain.detachUSB(ctx, usb, holder, r.Id)
+					} else {
+						usb.Detach(r.Id)
 					}
-				} else {
-					usb.Detach(r.Id)
 				}
 			case r.Action == agentv1.Action_ACTION_USB_ACCEPT:
 				err = usb.Accept(r.Id)

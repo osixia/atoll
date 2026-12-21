@@ -70,7 +70,10 @@ func (v *vaults) resumeBy(ctx context.Context, key []byte, recovery bool) (wasSu
 		r.Secret = key
 	}
 	err = v.send(ctx, r)
-	if errors.Is(err, errVaultFailed) {
+	switch {
+	case errors.Is(err, errVaultUnanswered):
+		err = unanswered{errVaultResume}
+	case errors.Is(err, errVaultFailed):
 		err = errVaultResume
 	}
 	if err == nil && wasSuspended {

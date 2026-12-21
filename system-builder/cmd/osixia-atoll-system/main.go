@@ -5,7 +5,7 @@
 // CI only calls it; an organization uses it to assemble its own system
 // with its key. It never runs on the computers it builds for.
 //
-//	osixia-atoll-system keygen -out DIR [-owner NAME]
+//	osixia-atoll-system keygen -out DIR [-owner NAME] [-pcr]
 //	osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...]
 //	osixia-atoll-system disk -work DIR -version V -out FILE
 //
@@ -66,7 +66,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  osixia-atoll-system keygen -out DIR [-owner NAME]
+  osixia-atoll-system keygen -out DIR [-owner NAME] [-pcr]
   osixia-atoll-system trust -in DIR -out FILE
   osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...] [-package NAME]... [-update-url URL -update-trust FILE] [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
   osixia-atoll-system disk -work DIR -version V -out FILE [-size 6G]`)
@@ -82,9 +82,13 @@ func keygen(args []string) error {
 	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
 	out := fs.String("out", "", "directory for system.key (secret), system.pub and the Secure Boot keys in "+system.SecureBootDir)
 	owner := fs.String("owner", "Osixia Atoll development", "name in the Secure Boot certificates")
+	pcr := fs.Bool("pcr", false, "only the key of the PCR 11 policy, in "+system.SecureBootDir+", to a directory made before it")
 	fs.Parse(args)
 	if *out == "" {
 		usage()
+	}
+	if *pcr {
+		return system.NewPCRPolicyKey(filepath.Join(*out, system.SecureBootDir))
 	}
 	secret, public, err := system.NewKey()
 	if err != nil {
@@ -107,7 +111,10 @@ func keygen(args []string) error {
 	if err := os.WriteFile(filepath.Join(*out, "system.pub"), []byte(public+"\n"), 0o644); err != nil {
 		return err
 	}
-	return system.NewSecureBootKeys(filepath.Join(*out, system.SecureBootDir), *owner)
+	if err := system.NewSecureBootKeys(filepath.Join(*out, system.SecureBootDir), *owner); err != nil {
+		return err
+	}
+	return system.NewPCRPolicyKey(filepath.Join(*out, system.SecureBootDir))
 }
 
 func workdir(dir string) (system.Work, *system.Runner, error) {

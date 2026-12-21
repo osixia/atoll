@@ -28,6 +28,9 @@ import (
 const (
 	maxIsletOffers   = 64
 	maxIsletCatalogs = maxIsletOffers
+	// maxIgnoredOfferLogs bounds the lines an offer left out writes to the
+	// journal, per request.
+	maxIgnoredOfferLogs = 4
 )
 
 type isletUpdates struct {
@@ -193,19 +196,47 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 	if len(r.IsletUpdateOffers) > maxIsletOffers {
 		return nil, nil, errIsletOffer
 	}
+	// An offer that does not hold is left out alone, noted in the journal,
+	// what was seen of its islet kept as it was: one catalog older or not
+	// valid, on a key for instance, does not stop the search of the other
+	// islets (ARCHITECTURE.md 12.9).
 	var offers []isletupdate.Offer
+	var kept []string
+	ignored := 0
 	for _, o := range r.IsletUpdateOffers {
-		e, ok := entries[o.Environment]
-		if !ok || o.Size < 0 || slices.ContainsFunc(offers, func(x isletupdate.Offer) bool { return x.Environment == o.Environment }) {
-			return nil, nil, errIsletOffer
+		if o == nil {
+			continue
 		}
-		version, err := s.offered(e, r.IsletCatalogs, p, e.Used())
-		if err != nil || version != o.Version {
-			return nil, nil, errIsletOffer
+		e, ok := entries[o.Environment]
+		reason := error(nil)
+		switch {
+		case !ok:
+			reason = errors.New("not an islet in its state of base")
+		case o.Size < 0:
+			reason = errors.New("negative size")
+		case slices.ContainsFunc(offers, func(x isletupdate.Offer) bool { return x.Environment == o.Environment }):
+			reason = errors.New("offered twice")
+		default:
+			version, _, err := s.offered(e, r.IsletCatalogs, p, e.Used())
+			if err == nil && version != o.Version {
+				err = errors.New("not the version its tag names")
+			}
+			reason = err
+		}
+		if reason != nil {
+			if ignored < maxIgnoredOfferLogs {
+				log.Printf("islet updates: offer for %.64q ignored: %v", o.Environment, reason)
+			}
+			ignored++
+			kept = append(kept, o.Environment)
+			continue
 		}
 		offers = append(offers, isletupdate.Offer{Environment: o.Environment, Version: o.Version, Size: o.Size})
 	}
-	plan, err := u.state.Plan(u.clock(), s.computerNow(), offers)
+	if ignored > maxIgnoredOfferLogs {
+		log.Printf("islet updates: %d more offers ignored", ignored-maxIgnoredOfferLogs)
+	}
+	plan, err := u.state.Plan(u.clock(), s.computerNow(), offers, kept...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -227,13 +258,14 @@ func followedTag(p policy.Policy, e envlist.Entry) string {
 
 // offered is the version the tag the islet of e follows (followedTag)
 // names in one of the catalogs signed, verified here: the first of its
-// publisher.
-func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p policy.Policy, renew bool) (string, error) {
+// publisher no older than the one that gave e its version; with the date,
+// Unix seconds, of that catalog.
+func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p policy.Policy, renew bool) (string, int64, error) {
 	if err := s.updates.state.Check(); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if len(signed) > maxIsletCatalogs {
-		return "", errIsletOffer
+		return "", 0, errIsletOffer
 	}
 	var keys []isletfile.Key
 	if s.keys != nil {
@@ -249,13 +281,13 @@ func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p pol
 		if c == nil {
 			continue
 		}
-		version, e2 := offered(e, c.Catalog, c.Signature, keys, tag)
+		version, generated, e2 := offered(e, c.Catalog, c.Signature, keys, tag)
 		if e2 == nil {
-			return version, nil
+			return version, generated.Unix(), nil
 		}
 		err = e2
 	}
-	return "", err
+	return "", 0, err
 }
 
 // updateIslet answers ACTION_UPDATE_ISLET: everything verified here before
@@ -287,7 +319,7 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if r.IsletRenew {
 		check = isletupdate.CheckRenewal
 	}
-	want, err := s.offered(entry, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
+	want, _, err := s.offered(entry, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
 	if err != nil {
 		return err
 	}
@@ -334,7 +366,7 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if u.isRunning(entry.ID) {
 		return errIsletRunning
 	}
-	want, err = s.offered(current, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
+	want, generated, err := s.offered(current, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
 	if err != nil {
 		return err
 	}
@@ -350,7 +382,7 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 		base = m.From.SHA256
 	}
 	prepared := isletupdate.Prepared{From: entry.Version, Version: m.Version, Ephemeral: m.Wishes.Ephemeral, Backups: m.Wishes.Backups, Image: m.Disk.SHA256, Parent: base,
-		Renew: r.IsletRenew && current.Used()}
+		Renew: r.IsletRenew && current.Used(), Generated: generated}
 	if prepared.Renew {
 		imposed, backup, fixed, _ := s.policyNow().RenewOf(policy.NamedIslet(current.ID, current.Instance, current.Publisher, current.PublisherIslet, true))
 		if r.IsletRenewAutomatic {
@@ -409,6 +441,11 @@ func (s *islets) commitIsletUpdate(id, version string) error {
 	if !p.Completed || p.Version != version || (e.Version != p.From && e.Version != p.Version) ||
 		e.Version == p.Version && (e.Image != p.Image || e.Parent != p.Parent || e.Ephemeral != p.Ephemeral || e.Backups != p.Backups) {
 		return errIsletOffer
+	}
+	// The date of the catalog that offered the version goes first: kept
+	// alone after a cut, it only refuses older catalogs (ARCHITECTURE.md 12.9).
+	if err := s.trusted.CatalogSeen(id, p.Generated); err != nil {
+		return err
 	}
 	// Updated preserves Fresh: a late acknowledgement never empties a used
 	// disk. A renewal made the disk again: in its state of base.

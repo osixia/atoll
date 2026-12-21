@@ -180,8 +180,14 @@ func dataMount(etc, uuid string) error {
 // dataVolume is the name of the opened data volume.
 const dataVolume = "osixia-atoll-data"
 
+// dataKeyFile is where the key of data is, in the /etc of root
+// (ARCHITECTURE.md 6.0.1, « Liaison au TPM »): systemd's place for the
+// keys of volumes, carried by OSTree from one deployment to the next with
+// the crypttab that names it, never on data itself.
+const dataKeyFile = "/etc/cryptsetup-keys.d/" + dataVolume + ".key"
+
 // dataMountEncrypted is dataMount for data in LUKS2: its crypttab entry,
-// by the UUID of its partition, opened by the TPM, and its mount.
+// by the UUID of its partition, opened by its key in root, and its mount.
 func dataMountEncrypted(etc, uuid string) error {
 	if err := writeFile(filepath.Join(etc, "crypttab"), []byte(dataCrypttab(uuid))); err != nil {
 		return err
@@ -190,9 +196,9 @@ func dataMountEncrypted(etc, uuid string) error {
 }
 
 func dataCrypttab(uuid string) string {
-	return "# Written by osixia-atoll-install: the data volume of this computer, opened by the TPM\n" +
-		"# alone, never by a typed code (ARCHITECTURE.md 6.0.1, « Récupération »).\n" +
-		dataVolume + " /dev/disk/by-partuuid/" + uuid + " none tpm2-device=auto,headless\n"
+	return "# Written by osixia-atoll-install: the data volume of this computer, opened by its key\n" +
+		"# in root, never by the TPM nor a typed code (ARCHITECTURE.md 6.0.1, « Liaison au TPM »).\n" +
+		dataVolume + " /dev/disk/by-partuuid/" + uuid + " " + dataKeyFile + " headless\n"
 }
 
 // swapVolume is the name of the opened swap, swapUnit its unit.

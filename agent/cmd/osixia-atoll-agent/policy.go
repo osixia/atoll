@@ -276,12 +276,7 @@ func lockedForAll(store *policystore.Store, person, key string) error {
 	return nil
 }
 
-// releaseNetwork removes from the policy the network of r,
-// which stays this computer's (ACTION_RELEASE_NETWORK): a Wi-Fi with its
-// password, the cable as each port signs in, a private network with its
-// key, its addresses, its account and its uses.
-func releaseNetwork(store *policystore.Store, person string, network func() *netvm.Manager, vpns policyVPNs, r *agentv1.Request) (bool, error) {
-	// Refused before anything is given back to this computer.
+func networkPolicyKey(r *agentv1.Request) string {
 	key := "wifiNetworks"
 	switch {
 	case r.Place.GetId() != "":
@@ -289,7 +284,16 @@ func releaseNetwork(store *policystore.Store, person string, network func() *net
 	case len(r.Wifi.GetSsid()) == 0 && r.Id != "":
 		key = "cableAccount"
 	}
-	if err := lockedForAll(store, person, key); err != nil {
+	return key
+}
+
+// releaseNetwork removes from the policy the network of r,
+// which stays this computer's (ACTION_RELEASE_NETWORK): a Wi-Fi with its
+// password, the cable as each port signs in, a private network with its
+// key, its addresses, its account and its uses.
+func releaseNetwork(store *policystore.Store, person string, network func() *netvm.Manager, vpns policyVPNs, r *agentv1.Request) (bool, error) {
+	// Refused before anything is given back to this computer.
+	if err := lockedForAll(store, person, networkPolicyKey(r)); err != nil {
 		return false, err
 	}
 	if place := r.Place.GetId(); place != "" {
@@ -352,6 +356,9 @@ func releaseNetwork(store *policystore.Store, person string, network func() *net
 // key if the policy has it already; how an Ethernet card signs in; or a
 // private network.
 func adoptNetwork(store *policystore.Store, person string, network func() *netvm.Manager, vpns policyVPNs, r *agentv1.Request) (bool, error) {
+	if err := lockedForAll(store, person, networkPolicyKey(r)); err != nil {
+		return false, err
+	}
 	if place := r.Place.GetId(); place != "" {
 		if vpns == nil {
 			return false, errors.New("Réseau privé inconnu.")

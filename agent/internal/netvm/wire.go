@@ -5,6 +5,7 @@
 package netvm
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -54,8 +55,19 @@ const (
 	maxKernel      = 64
 )
 
-// ValidateConfig checks a configuration of osixia-atoll-agent.
-func ValidateConfig(c *netvmv1.Config) error {
+// MarkSize is the size of the mark given to the VM instead of a secret
+// (Connection.secret).
+const MarkSize = 16
+
+// ValidateConfig checks a configuration of osixia-atoll-agent, with the secrets
+// of its connections.
+func ValidateConfig(c *netvmv1.Config) error { return validateConfig(c, false) }
+
+// ValidateGiven checks a configuration as the VM receives it: the secrets
+// of its connections replaced by their marks (Connection.secret).
+func ValidateGiven(c *netvmv1.Config) error { return validateConfig(c, true) }
+
+func validateConfig(c *netvmv1.Config, given bool) error {
 	if !publicname.ValidHostname(c.DhcpHostname) {
 		return errors.New("DHCP host name")
 	}
@@ -78,7 +90,11 @@ func ValidateConfig(c *netvmv1.Config) error {
 		if n.Wpa3 && n.Security != netvmv1.Security_SECURITY_PERSONAL {
 			return fmt.Errorf("connection %s: WPA3 of a network without password", n.Id)
 		}
-		if err := secrets(n); err != nil {
+		check := secrets
+		if given {
+			check = marked
+		}
+		if err := check(n); err != nil {
 			return fmt.Errorf("connection %s: %w", n.Id, err)
 		}
 		if n.Address != nil {
@@ -90,7 +106,7 @@ func ValidateConfig(c *netvmv1.Config) error {
 	if err := macs(c.EthernetDisabled); err != nil {
 		return fmt.Errorf("Ethernet cards: %w", err)
 	}
-	if err := validateWired(c.Wired); err != nil {
+	if err := validateWired(c.Wired, given); err != nil {
 		return err
 	}
 	return ValidatePortal(c.PortalUrl, c.PortalAnswer)
@@ -117,6 +133,9 @@ func ValidatePortal(address, answer string) error {
 
 // secrets checks the secrets of a connection against its security.
 func secrets(n *netvmv1.Connection) error {
+	if len(n.Secret) != 0 {
+		return errors.New("mark of a secret")
+	}
 	switch n.Security {
 	case netvmv1.Security_SECURITY_OPEN:
 		if n.Password != "" || n.Enterprise != nil {
@@ -142,15 +161,106 @@ func secrets(n *netvmv1.Connection) error {
 	return nil
 }
 
+// marked checks a connection as the VM receives it: no secret, the mark of
+// the secret of a personal or enterprise network instead.
+func marked(n *netvmv1.Connection) error {
+	switch n.Security {
+	case netvmv1.Security_SECURITY_OPEN:
+		if n.Password != "" || n.Enterprise != nil || len(n.Secret) != 0 {
+			return errors.New("secrets on an open network")
+		}
+		return nil
+	case netvmv1.Security_SECURITY_PERSONAL:
+		if n.Password != "" || n.Enterprise != nil {
+			return errors.New("password given")
+		}
+	case netvmv1.Security_SECURITY_ENTERPRISE:
+		if n.Password != "" || n.Enterprise == nil || n.Enterprise.Password != "" {
+			return errors.New("account password given")
+		}
+		if err := accountFields(n.Enterprise); err != nil {
+			return err
+		}
+	default:
+		return errors.New("security")
+	}
+	if len(n.Secret) != MarkSize {
+		return errors.New("mark of the secret")
+	}
+	return nil
+}
+
+// ValidateSecret checks the answer of osixia-atoll-agent to a SecretRequest for
+// the connection n, as the VM received it: the secret its security needs,
+// under the mark of n, nothing else.
+func ValidateSecret(s *netvmv1.Secret, n *netvmv1.Connection) error {
+	if s.Refused {
+		if len(s.Mark) != 0 || s.Password != "" || s.AccountPassword != "" {
+			return errors.New("secret with a refusal")
+		}
+		return nil
+	}
+	if !bytes.Equal(s.Mark, n.Secret) || len(s.Mark) != MarkSize {
+		return errors.New("mark of the secret")
+	}
+	full := &netvmv1.Connection{Security: n.Security, Password: s.Password}
+	switch n.Security {
+	case netvmv1.Security_SECURITY_PERSONAL:
+		if s.AccountPassword != "" {
+			return errors.New("account password of a personal network")
+		}
+	case netvmv1.Security_SECURITY_ENTERPRISE:
+		if s.Password != "" || n.Enterprise == nil {
+			return errors.New("password of an enterprise network")
+		}
+		full.Password = ""
+		full.Enterprise = &netvmv1.Enterprise{Method: n.Enterprise.Method, Identity: n.Enterprise.Identity, Password: s.AccountPassword, Domain: n.Enterprise.Domain}
+	default:
+		return errors.New("secret of a network without one")
+	}
+	return secrets(full)
+}
+
+// ValidateWiredSecret checks the answer of osixia-atoll-agent to a
+// SecretRequest for the card of w, as the VM received it: the password of
+// its account, under the mark of w, nothing else.
+func ValidateWiredSecret(s *netvmv1.Secret, w *netvmv1.Wired) error {
+	if s.Refused {
+		if len(s.Mark) != 0 || s.Password != "" || s.AccountPassword != "" {
+			return errors.New("secret with a refusal")
+		}
+		return nil
+	}
+	if w.Enterprise == nil {
+		return errors.New("secret of a card without account")
+	}
+	if !bytes.Equal(s.Mark, w.Secret) || len(s.Mark) != MarkSize {
+		return errors.New("mark of the secret")
+	}
+	if s.Password != "" {
+		return errors.New("password of an enterprise network")
+	}
+	return account(&netvmv1.Enterprise{Method: w.Enterprise.Method, Identity: w.Enterprise.Identity, Password: s.AccountPassword, Domain: w.Enterprise.Domain})
+}
+
 // account checks the sign-in to an enterprise network, Wi-Fi or cable.
 func account(e *netvmv1.Enterprise) error {
+	if err := accountFields(e); err != nil {
+		return err
+	}
+	if e.Password == "" || len(e.Password) > maxAccount || !printable(e.Password) {
+		return errors.New("account password")
+	}
+	return nil
+}
+
+// accountFields checks the sign-in to an enterprise network but its password.
+func accountFields(e *netvmv1.Enterprise) error {
 	switch {
 	case e.Method != netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP && e.Method != netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS:
 		return errors.New("method")
 	case strings.TrimSpace(e.Identity) == "" || len(e.Identity) > maxAccount || !printable(e.Identity):
 		return errors.New("identity")
-	case e.Password == "" || len(e.Password) > maxAccount || !printable(e.Password):
-		return errors.New("account password")
 	case len(e.Domain) > 253 || !strings.Contains(e.Domain, ".") || !gate.ValidDomain(e.Domain):
 		return errors.New("domain of the authentication server")
 	}
@@ -167,6 +277,12 @@ func ValidateVM(m *netvmv1.VmMessage) error {
 	case *netvmv1.VmMessage_Status:
 		return validateStatus(b.Status)
 	case *netvmv1.VmMessage_Result:
+	case *netvmv1.VmMessage_SecretRequest:
+		r := b.SecretRequest
+		if r.Id == 0 || (r.Ethernet == "") == (r.Connection == "") || r.Connection != "" && !vpnvm.ValidID(r.Connection) ||
+			r.Ethernet != "" && macs([]string{r.Ethernet}) != nil {
+			return errors.New("secret request")
+		}
 	default:
 		return errors.New("empty message")
 	}

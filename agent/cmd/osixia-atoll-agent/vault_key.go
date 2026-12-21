@@ -16,6 +16,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/fido2"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -66,9 +67,17 @@ var (
 	errKeyPINForm     = errors.New("Le code de votre clé de sécurité a de 4 à 63 caractères.")
 	errKeyNotOffered  = errors.New("Les clés de sécurité ne peuvent pas servir sur cet ordinateur.")
 	// The policy imposes the security key (ARCHITECTURE.md 6.0.1).
-	errKeyRequired     = errors.New("L’administrateur demande une clé de sécurité pour protéger votre espace.")
-	errKeyRequiredHere = errors.New("L’administrateur demande une clé de sécurité, mais elle ne peut pas servir sur cet ordinateur. Demandez à l’administrateur.")
+	errKeyRequired     = errors.New(keyRequiredText(policy.SetByAdministrator))
+	errKeyRequiredHere = errors.New(keyRequiredHereText(policy.SetByAdministrator))
 )
+
+func keyRequiredText(by string) string {
+	return "Une clé de sécurité est exigée " + by + " pour protéger votre espace."
+}
+
+func keyRequiredHereText(by string) string {
+	return keyRequiredText(by) + " Cet ordinateur ne peut pas l’utiliser. Contactez l’administrateur."
+}
 
 // keyStore keeps the credentials of the vaults, in a file of root alone;
 // broken as pinStore.
@@ -359,10 +368,10 @@ func (v *vaults) keySecrets(ctx context.Context, path, person, pin string) ([]ke
 }
 
 // openByKey opens the vault of person by her key under pin, as openByPIN:
-// a code the key refuses is counted as a wrong secret. With v.mu held.
+// a code the key refuses is a wrong secret, the try counted by the caller.
+// With v.mu held.
 func (v *vaults) openByKey(ctx context.Context, person, pin string) error {
 	if checkKeyPIN(pin) != nil {
-		v.count(errVaultWrong)
 		return errVaultWrong
 	}
 	path, release, err := v.holdKey()
@@ -372,7 +381,6 @@ func (v *vaults) openByKey(ctx context.Context, person, pin string) error {
 	defer release()
 	secrets, err := v.keySecrets(ctx, path, person, pin)
 	if err != nil {
-		v.count(err)
 		return err
 	}
 	defer func() {
@@ -388,7 +396,6 @@ func (v *vaults) openByKey(ctx context.Context, person, pin string) error {
 					log.Printf("vault key: %v", err)
 				}
 			}
-			v.count(nil)
 			v.reseal(ctx, s.secret)
 			return nil
 		}

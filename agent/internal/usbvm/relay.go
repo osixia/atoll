@@ -2,6 +2,7 @@ package usbvm
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -35,15 +36,12 @@ type relay struct {
 	meter *streamMeter
 }
 
-// Attach gives the device busID of the VM to environment: osixia-atoll-agent opens
-// its socket, where it only accepts the QEMU of the VM of environment, and
-// relays the usbredir protocol between them without reading it. A device
-// given to another environment must leave it first.
-func (m *Manager) Attach(busID, environment string) error {
-	return m.AttachToUID(busID, environment, m.sessionUID())
-}
-
-// AttachToUID uses the dedicated identity of a system-libvirt islet.
+// AttachToUID gives the device busID of the VM to environment, an islet
+// osixia-atoll-agent drives whose QEMU runs as uid, its own identity
+// (ARCHITECTURE.md 11.1): osixia-atoll-agent opens its socket, where it only
+// accepts the QEMU of that islet, and relays the usbredir protocol between
+// them without reading it. A device given to another environment must leave
+// it first.
 func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -263,6 +261,13 @@ func (m *Manager) accept(busID string, r *relay) {
 
 // dialVM opens a stream to the agent of the VM for request.
 func dialVM(cid uint32, request *usbvmv1.HostRequest) (*os.File, error) {
+	return dialVMContext(context.Background(), cid, request)
+}
+
+func dialVMContext(ctx context.Context, cid uint32, request *usbvmv1.HostRequest) (*os.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if cid == 0 {
 		return nil, errors.New("USB VM not started")
 	}
@@ -270,7 +275,21 @@ func dialVM(cid uint32, request *usbvmv1.HostRequest) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := unix.Connect(fd, &unix.SockaddrVM{CID: cid, Port: StreamPort}); err != nil {
+	// Interrupt a pending connection without racing reuse of the descriptor.
+	if ctx.Done() != nil {
+		done := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() { _ = unix.Shutdown(fd, unix.SHUT_RDWR); close(done) })
+		err = unix.Connect(fd, &unix.SockaddrVM{CID: cid, Port: StreamPort})
+		if !stop() {
+			<-done
+		}
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+	} else {
+		err = unix.Connect(fd, &unix.SockaddrVM{CID: cid, Port: StreamPort})
+	}
+	if err != nil {
 		unix.Close(fd)
 		return nil, err
 	}
@@ -281,7 +300,15 @@ func dialVM(cid uint32, request *usbvmv1.HostRequest) (*os.File, error) {
 		return nil, err
 	}
 	vm := os.NewFile(uintptr(fd), "vsock")
-	if err := frame.Write(vm, request, MaxFile); err != nil {
+	var stop func() bool
+	if ctx.Done() != nil {
+		stop = context.AfterFunc(ctx, func() { vm.Close() })
+	}
+	err = frame.Write(vm, request, MaxFile)
+	if stop != nil && (!stop() || ctx.Err() != nil) {
+		err = ctx.Err()
+	}
+	if err != nil {
 		vm.Close()
 		return nil, err
 	}
@@ -329,9 +356,8 @@ func (m *Manager) detachAll() {
 }
 
 // fromQEMU checks that c comes from the QEMU of the VM of environment: a
-// process of the session whose identifier libvirt wrote for that VM, and
-// which runs it. A process of the session can still impersonate it; the
-// agent driving qemu:///system will close that gap (ARCHITECTURE.md 11.1).
+// process of uid, the identity of that islet alone (ARCHITECTURE.md 11.1),
+// which runs it.
 func (m *Manager) fromQEMU(c net.Conn, environment string, uid int) error {
 	unixConn, ok := c.(*net.UnixConn)
 	if !ok {

@@ -154,9 +154,17 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	if !verified && s.verifiedOnly != nil && s.verifiedOnly() {
 		return "", errors.New("Cet ordinateur n’accepte que des îlots d’un éditeur de confiance.")
 	}
+	// The date of the signed catalog that offered this version is kept from
+	// the addition: no update then comes from an older catalog
+	// (ARCHITECTURE.md 12.9, « Contre le retour à une ancienne version »).
+	var generated int64
 	if len(evidence) > 0 {
-		if _, _, err := s.imageStorage(m, evidence); err != nil {
+		_, proof, err := s.imageStorage(m, evidence)
+		if err != nil {
 			return "", err
+		}
+		if c, err := catalog.Parse(proof.Catalog, proof.Signature, keys); verified && err == nil {
+			generated = c.Generated.Unix()
 		}
 	}
 	owner := s.person()
@@ -180,7 +188,7 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	}
 	var identity envlist.Identity
 	if verified {
-		identity = envlist.Identity{Publisher: m.Publisher.ID, PublisherKey: hex.EncodeToString(signer.Public), Islet: m.Publisher.Islet, Version: m.Version, Tag: tag, Ephemeral: m.Wishes.Ephemeral}
+		identity = envlist.Identity{Publisher: m.Publisher.ID, PublisherKey: hex.EncodeToString(signer.Public), Islet: m.Publisher.Islet, Version: m.Version, Tag: tag, CatalogGenerated: generated, Ephemeral: m.Wishes.Ephemeral}
 	}
 	identity.Image, identity.System, identity.Person = m.Disk.SHA256, m.System, owner
 	identity.Architecture = m.Architecture

@@ -3,7 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -15,27 +19,46 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
-// The lock of root and data by the TPM on our ISO (ARCHITECTURE.md 6.0.1,
-// « Premier démarrage : une serrure provisoire »). The installation leaves
-// each volume a TPM lock bound to no PCR, enrolls the product's Secure
-// Boot keys and restarts. At each start, osixia-atoll-agent looks: Secure
-// Boot active under the product's keys alone, it adds to each volume the
-// lock bound to PCR 7, then wipes the provisional one; a power cut between
-// the two leaves both, and the next start ends the work. Secure Boot
-// inactive, or other keys, it adds nothing and the provisional lock stays,
-// which it says. Bound, root keeps in a token what PCR 7 measures (the
-// digests of PK, KEK, db and dbx, bootchain): the installation key reads
-// it to repair a computer whose firmware lost the keys, without any secret
-// (ARCHITECTURE.md 6.0.1, « Récupération »).
+// The lock of root by the TPM on our ISO (ARCHITECTURE.md 6.0.1,
+// « Premier démarrage : une serrure provisoire, puis une nouvelle clé de
+// volume »). The installation leaves root a TPM lock bound to no PCR,
+// enrolls the product's Secure Boot keys and restarts. At each start,
+// osixia-atoll-agent looks: Secure Boot active under the product's keys
+// alone, it notes in root the digest of the key the installation drew,
+// adds the lock bound to PCR 7 alone, wipes the provisional one, then has
+// the volume key renewed (disk_key.go); a power cut between two steps
+// leaves the locks of the one before, and the next start ends the work.
+// Renewed, the lock of root is bound to PCR 7 and to the policy of PCR 11
+// that each UKI signs for its initramfs (ARCHITECTURE.md 6.0.1, « Liaison
+// au TPM »): the TPM gives its key to a signed UKI in its initramfs alone,
+// never to the system once started nor to another root. data has no TPM
+// lock: the crypttab opens it after the initramfs by its key kept in root
+// (dataKeyFile), renewed with its volume key once root's is (disk_key.go).
+// Secure Boot inactive, or other keys, it adds nothing and the provisional
+// lock stays, which it says. Bound, root keeps in a token what PCR 7
+// measures (the digests of PK, KEK, db and dbx, bootchain): the
+// installation key reads it to repair a computer whose firmware lost the
+// keys, without any secret (ARCHITECTURE.md 6.0.1, « Récupération »).
 
-// The volumes opened at start: root by systemd's discovery in the
-// initramfs, data by the crypttab the installation wrote.
-var sealedVolumes = []string{"root", "osixia-atoll-data"}
+// The volumes sealed to the TPM: root, opened by systemd's discovery in
+// the initramfs.
+var sealedVolumes = []string{"root"}
+
+// dataVolume is data, opened by the crypttab the installation wrote, by
+// its key in root, dataKeyFile (osixia-atoll-install, disk.go).
+const (
+	dataVolume  = "osixia-atoll-data"
+	dataKeyFile = "/etc/cryptsetup-keys.d/" + dataVolume + ".key"
+)
 
 const (
 	efiGlobal  = bootchain.EFIGlobal
 	efiImageDB = bootchain.EFIImageDB
 	sealPCR    = bootchain.SealPCR
+	policyPCR  = bootchain.PolicyPCR
+	// pcrPublicName is the public key of the PCR 11 policy in the enroll
+	// directory (system-builder, pcrpolicy.go).
+	pcrPublicName = "tpm2-pcr-public-key.pem"
 )
 
 // diskSeal is what the sealing reads and runs, apart for the tests.
@@ -45,14 +68,30 @@ type diskSeal struct {
 	mapper   string // /dev/mapper
 	sysBlock string // /sys/block
 	mark     string // provisionalMark, none in the tests
-	// run runs a command, stdin its input, or none.
-	run func(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error)
+	// keyDir: where the renewal of the volume keys tells how far it is
+	// (diskKeyDir, disk_key.go); renewal, the volumes whose key waits for
+	// it, filled by seal and checkData; dataKey, the key of data
+	// (dataKeyFile).
+	keyDir  string
+	renewal map[string]bool
+	dataKey string
+	// failures: the count of the renewals failed in a row
+	// (diskKeyFailures, disk_key_failures.go), none in the tests.
+	failures string
+	// locks: the key of root and what its locks follow (root_lock.go),
+	// none in the tests.
+	locks rootLocks
+	// run runs a command, stdin its input, or none; follow, one whose
+	// lines are given as they come (followCommand).
+	run    func(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error)
+	follow func(ctx context.Context, line func([]byte), name string, args ...string) error
 }
 
 func newDiskSeal() diskSeal {
 	return diskSeal{
 		efivars: "/sys/firmware/efi/efivars", enroll: "/usr/lib/osixia-atoll/secureboot",
-		mapper: "/dev/mapper", sysBlock: "/sys/block", mark: provisionalMark,
+		mapper: "/dev/mapper", sysBlock: "/sys/block", mark: provisionalMark, keyDir: diskKeyDir, dataKey: dataKeyFile,
+		failures: diskKeyFailures, locks: newRootLocks(),
 		run: func(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
 			var stderr bytes.Buffer
 			cmd := exec.CommandContext(ctx, name, args...)
@@ -66,6 +105,7 @@ func newDiskSeal() diskSeal {
 			}
 			return out, nil
 		},
+		follow: followCommand,
 	}
 }
 
@@ -74,7 +114,7 @@ func newDiskSeal() diskSeal {
 // by systemd before the sealing, written by root alone.
 const provisionalMark = "/run/osixia-atoll/provisional-lock"
 
-// sealDisks seals each encrypted volume to PCR 7 when the chain allows it;
+// sealDisks seals each encrypted volume to the start when the chain allows it;
 // nothing on a computer whose volumes are not encrypted. A lock left
 // provisional is marked for the start window, the mark removed otherwise.
 func sealDisks(ctx context.Context, s diskSeal) {
@@ -82,6 +122,11 @@ func sealDisks(ctx context.Context, s diskSeal) {
 	defer cancel()
 	productKeys, why := s.productKeysOnly()
 	provisional := false
+	// blocked: a volume key to renew whose renewal could not be prepared;
+	// counted with the renewal's failures when it does not start
+	// (disk_key_failures.go), once per start.
+	blocked := false
+	s.renewal = map[string]bool{}
 	for _, name := range sealedVolumes {
 		dev, err := s.backing(name)
 		if err != nil {
@@ -90,8 +135,14 @@ func sealDisks(ctx context.Context, s diskSeal) {
 		left, err := s.seal(ctx, name, dev, productKeys, why)
 		if err != nil {
 			log.Printf("TPM lock of %s: %v", name, err)
+			blocked = blocked || errors.Is(err, errRenewalBlocked)
 		}
 		provisional = provisional || left
+	}
+	s.checkData(ctx, productKeys && !provisional)
+	started := len(s.renewal) != 0 && s.startRenewal(ctx)
+	if (blocked || len(s.renewal) != 0) && !started {
+		s.countFailure()
 	}
 	if s.mark == "" {
 		return
@@ -104,6 +155,10 @@ func sealDisks(ctx context.Context, s diskSeal) {
 		log.Printf("TPM lock: mark of the provisional lock: %v", err)
 	}
 }
+
+// errRenewalBlocked marks an error of seal that leaves a volume key to
+// renew without its renewal.
+var errRenewalBlocked = errors.New("volume key not renewed")
 
 // seal binds the volume name, on dev, when the chain allows it; left tells
 // its provisional lock still there.
@@ -118,22 +173,62 @@ func (s diskSeal) seal(ctx context.Context, name, dev string, productKeys bool, 
 		}
 		return len(h.Provisional) != 0, nil
 	}
+	signed := name == sealedVolumes[0]
+	// The volume key the installation drew is renewed first (disk_key.go):
+	// the provisional lock, which opens it from any start, is wiped before,
+	// never carried to the new key; the lock bound to PCR 7 alone that
+	// takes its place, the system in its course can open, to reencrypt.
 	if len(h.Provisional) != 0 {
-		if !h.Sealed {
-			if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-tpm2-device=auto",
-				"--tpm2-device=auto", "--tpm2-pcrs="+strconv.Itoa(sealPCR), dev); err != nil {
-				return true, err
-			}
-			log.Printf("TPM lock of %s: bound to Secure Boot (PCR %d)", name, sealPCR)
+		if err := s.leaveStartKey(ctx, name, dev, h); err != nil {
+			return true, fmt.Errorf("%w: %w", errRenewalBlocked, err)
 		}
-		for _, slot := range h.Provisional {
+		if h, err = s.header(ctx, dev); err != nil {
+			return false, fmt.Errorf("%w: %w", errRenewalBlocked, err)
+		}
+	}
+	renewing := false
+	if len(h.StartKeys) != 0 {
+		if renewing = !h.Renewed(); renewing && s.renewal != nil {
+			s.renewal[name] = true
+		}
+		if !renewing {
+			if err := s.forgetStartKey(ctx, name, dev, h); err != nil {
+				return false, err
+			}
+		}
+	}
+	// Renewed, root bound to the signed UKI by its lock bound to PCR 7
+	// alone, wiped after: a power cut between the two leaves both.
+	if signed && !renewing && len(h.Bare) != 0 {
+		// The key of root first, enrolled on the renewed volume key by the
+		// lock the system in its course opens (root_lock.go).
+		if err := s.ensureRootKey(ctx, dev, h); err != nil {
+			return false, err
+		}
+		if !h.Signed {
+			key, err := s.pcrPublicKey()
+			if err != nil {
+				return false, err
+			}
+			if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-tpm2-device=auto", "--tpm2-device=auto",
+				"--tpm2-pcrs="+strconv.Itoa(sealPCR), "--tpm2-public-key="+key, "--tpm2-public-key-pcrs="+strconv.Itoa(policyPCR), dev); err != nil {
+				return false, err
+			}
+			log.Printf("TPM lock of %s: bound to Secure Boot (PCR %d) and to the signed UKI in its initramfs (PCR %d)", name, sealPCR, policyPCR)
+		}
+		for _, slot := range h.Bare {
 			if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--wipe-slot="+strconv.Itoa(slot), dev); err != nil {
-				return true, err
+				return false, err
 			}
 		}
-		log.Printf("TPM lock of %s: provisional lock wiped", name)
+		log.Printf("TPM lock of %s: lock bound to PCR %d alone wiped", name, sealPCR)
 		if h, err = s.header(ctx, dev); err != nil {
 			return false, err
+		}
+	}
+	if signed && !renewing && h.Signed && len(h.Bare) == 0 {
+		if h, err = s.settleRootLocks(ctx, dev, h); err != nil {
+			log.Printf("TPM lock of %s: %v", name, err)
 		}
 	}
 	if name == sealedVolumes[0] && h.Sealed {
@@ -142,8 +237,36 @@ func (s diskSeal) seal(ctx context.Context, name, dev string, productKeys bool, 
 	return false, nil
 }
 
+// pcrPublicKey is the public key of the PCR 11 policy that the tree, signed
+// with the UKIs it came with, gives: checked to be one PEM public key
+// before systemd-cryptenroll binds root to it, the provisional lock wiped
+// after.
+func (s diskSeal) pcrPublicKey() (string, error) {
+	path := filepath.Join(s.enroll, pcrPublicName)
+	f, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("public key of the PCR 11 policy: %w", err)
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("public key of the PCR 11 policy: not a file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 16<<10+1))
+	if err != nil {
+		return "", err
+	}
+	block, rest := pem.Decode(b)
+	if len(b) > 16<<10 || block == nil || block.Type != "PUBLIC KEY" || len(bytes.TrimSpace(rest)) != 0 {
+		return "", fmt.Errorf("public key of the PCR 11 policy: not one PEM public key")
+	}
+	if _, err := x509.ParsePKIXPublicKey(block.Bytes); err != nil {
+		return "", fmt.Errorf("public key of the PCR 11 policy: %w", err)
+	}
+	return path, nil
+}
+
 // withProvisionalLock tells, on our ISO, in every response, the lock of
-// root and data left provisional at this start (sealDisks): the start
+// root left provisional at this start (sealDisks): the start
 // window says it (ARCHITECTURE.md 6.0.1).
 func withProvisionalLock(call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, mark string) func(context.Context, *agentv1.Request) *agentv1.Response {
 	if !iso {

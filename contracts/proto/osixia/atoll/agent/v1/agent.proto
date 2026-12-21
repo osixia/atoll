@@ -321,8 +321,7 @@ message InputSettings {
 // person is chosen, and what a person who never chose their own starts
 // with. In a response, the values that apply, the configuration of the
 // computer imposing or proposing each over what was chosen on the window;
-// in a request, the values asked, imposed, chosen and start_sound_off
-// ignored.
+// in a request, only the values asked are used.
 message StartAccessibility {
   bool screen_reader = 1;
   // In percent, as the policy offers it (contracts/policy ValidVoiceSpeed).
@@ -337,6 +336,8 @@ message StartAccessibility {
   repeated string imposed = 5;
   // The window of the start plays no signature.
   bool start_sound_off = 6;
+  // Subset of imposed locked by the MDM, for either lock level. Response only.
+  repeated string organization_imposed = 7;
 }
 
 message KeyboardSettings {
@@ -918,6 +919,12 @@ enum Action {
   // Administrator only. The agent determines the images in both calls.
   ACTION_PREVIEW_ISLET_CLEANUP = 187;
   ACTION_CLEAN_ISLET_IMAGES = 188;
+  // Personal preference only. Request.id is never, ask or always.
+  ACTION_SET_LEND_PREFERENCE = 189;
+  // Personal automatic public place choice in Request.id.
+  ACTION_SET_PUBLIC_MODE = 190;
+  // Personal choice for captive portal pages (Request.enabled).
+  ACTION_SET_PORTAL_PAGES = 191;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1635,6 +1642,20 @@ message Response {
   IsletCleanup islet_cleanup = 109;
   // BACKUP_LIST only. Save and restore recheck this permission independently.
   bool managed_backup_allowed = 110;
+  // On our ISO, in every response while the volume keys of root and data
+  // are renewed after the installation (ARCHITECTURE.md 6.0.1, « Premier
+  // démarrage »): how far; none otherwise. Said by the start window.
+  DiskKeyRenewal disk_key = 111;
+  // On our ISO, in every response once that renewal failed three times in
+  // a row, until one ends: the start window says it (ARCHITECTURE.md
+  // 6.0.1, « Premier démarrage »).
+  bool disk_key_failing = 112;
+}
+
+// DiskKeyRenewal is how far the renewal of the volume keys is, in percent
+// of the bytes of root and data reencrypted.
+message DiskKeyRenewal {
+  uint32 percent = 1;
 }
 
 message IsletCleanup {
@@ -1782,6 +1803,9 @@ message StationLock {
   bool public_place = 15;
   bool public_chosen = 16;
   bool public_forced = 17;
+  // Effective automatic mode and whether it applies here.
+  string public_mode = 20;
+  bool public_automatic = 21;
   // The computer has a lid, its switch found by osixia-atoll-agent: the delay of
   // the lid closed only means something then.
   bool has_lid = 19;
@@ -1811,6 +1835,7 @@ message LockChoices {
   }
   repeated Delay delays = 1;
   bool public_place = 2;
+  string public_mode = 3;
 }
 
 // SecurityKeyCheck is the security key plugged in for a vault
@@ -1932,6 +1957,8 @@ message VaultState {
   // The policy leaves the security key alone to choose as the new code of
   // unlocking; where key_offered is false, no vault is made here.
   bool key_required = 14;
+  // policy.SetBy for this requirement, empty when no key is required.
+  string key_required_by = 15;
 }
 
 // IsletImageKeep is where the copy of an image by osixia-atoll-agent is
@@ -2179,6 +2206,8 @@ message UsbVm {
   // The docks lent without question (ACTION_USB_LEND with Request.enabled),
   // plugged in or not.
   repeated RememberedLend remembered = 5;
+  // Effective dock setting for the current person.
+  string lend_mode = 6;
 }
 
 // RememberedLend is a dock lent without question: the identity it declares

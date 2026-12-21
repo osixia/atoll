@@ -6,6 +6,7 @@ package admin
 import (
 	"bytes"
 	"crypto/hpke"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +48,12 @@ var (
 	ErrTPMWait      = errors.New("Cet ordinateur doit attendre avant de vérifier un autre code. Réessayez plus tard.")
 	ErrRecoveryKept = errors.New("Des espaces ne peuvent être récupérés qu’avec ce code : il peut changer, pas disparaître.")
 	ErrNoRecovery   = errors.New("Cet ordinateur n’a pas de clé de récupération de l’administrateur.")
+	// ErrNoLockout: no authorization of the lockout of the TPM is kept.
+	ErrNoLockout = errors.New("administrator: no lockout authorization kept")
+	// ErrLockoutPending: the TPM may still hold the authorization of the
+	// lockout of before the last change of the code; settled first.
+	ErrLockoutPending = errors.New("administrator: lockout authorization change pending")
+	ErrTooManyFormer  = errors.New("Des espaces n’ont pas été ouverts depuis plusieurs changements de ce code : ouvrez-les avant de le changer encore.")
 )
 
 type State struct {
@@ -62,6 +69,15 @@ type file struct {
 	// set: the computer protected by it, the code recognised at its first
 	// use, then protected as any (Key), the print forgotten.
 	Initial []byte `json:"initial,omitempty"`
+	// Lockout is the authorization of the lockout of the TPM, drawn at
+	// random and sealed for the recovery key (recoverykey.SealLockout,
+	// ARCHITECTURE.md 12.10): opened only with it, after the code is
+	// checked; a change of the code draws another one with the pair.
+	Lockout []byte `json:"lockout,omitempty"`
+	// FormerLockout is the authorization the TPM held before the last
+	// change of the code, sealed for the recovery key of now, kept until
+	// the TPM takes Lockout in its place (ARCHITECTURE.md 12.10).
+	FormerLockout []byte `json:"formerLockout,omitempty"`
 }
 type Admin struct {
 	path             string
@@ -114,7 +130,9 @@ func Open(path string, sealer ...recoverykey.Sealer) (*Admin, error) {
 		d.DisallowUnknownFields()
 		var tail any
 		if d.Decode(&a.f) != nil || d.Decode(&tail) != io.EOF || a.f.Version != version || a.f.Refused < 0 || a.f.Refused > maxRefused || a.f.Key != nil && !a.f.Key.Valid() || a.f.Key == nil && len(a.f.Initial) == 0 && a.f.Refused != 0 ||
-			len(a.f.Initial) != 0 && (a.f.Key != nil || !validInitial(a.f.Initial)) {
+			len(a.f.Initial) != 0 && (a.f.Key != nil || !validInitial(a.f.Initial)) ||
+			len(a.f.Lockout) != 0 && (a.f.Key == nil || len(a.f.Lockout) != recoverykey.LockoutSealedSize) ||
+			len(a.f.FormerLockout) != 0 && (len(a.f.Lockout) == 0 || len(a.f.FormerLockout) != recoverykey.LockoutSealedSize) {
 			return bad(errors.New("administrator protection invalid or obsolete"))
 		}
 	}
@@ -305,78 +323,320 @@ func (a *Admin) RecoveryPublic() []byte {
 	return bytes.Clone(a.f.Key.Public)
 }
 func (a *Admin) RecoveryPrivate(code string) (hpke.PrivateKey, error) {
+	keys, err := a.RecoveryKeys(code)
+	return keys.Current(), err
+}
+
+// RecoveryKeys gives the recovery key of now and the former ones still
+// kept (recoverykey.Renew) to the administrator code, checked and counted
+// as any.
+func (a *Admin) RecoveryKeys(code string) (recoverykey.Keys, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.f.Key == nil && !a.blocked {
 		return nil, ErrNoRecovery
 	}
-	var key hpke.PrivateKey
-	err := a.attempt(code, func() error { var e error; key, e = a.f.Key.Private(code, a.sealer); return e })
+	var keys recoverykey.Keys
+	err := a.attempt(code, func() error { var e error; keys, e = a.f.Key.Keys(code, a.sealer); return e })
 	if err != nil {
 		return nil, err
 	}
 	log.Print("administrator: access to recovery key authorized")
-	return key, nil
+	return keys, nil
 }
 
-// SetCode is for initialization or removal on a computer without dependent
-// vaults. Production changes go through ChangeCode with the dependency check.
-func (a *Admin) SetCode(code string) error { return a.ChangeCode("", code, false) }
-func (a *Admin) ChangeCode(current, next string, hasVaults bool) error {
+// FormerPrints are the prints of the former recovery keys still kept.
+func (a *Admin) FormerPrints() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked || a.f.Key == nil {
+		return nil
+	}
+	return a.f.Key.FormerPrints()
+}
+
+// Forget drops the former recovery keys for which keep tells that nothing
+// is sealed any more; no code needed.
+func (a *Admin) Forget(keep func(print string) bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked || a.f.Key == nil {
+		return nil
+	}
+	k, changed := a.f.Key.Forget(keep)
+	if !changed {
+		return nil
+	}
+	before := a.f
+	a.f.Key = &k
+	if err := a.save(); err != nil {
+		a.f = before
+		return err
+	}
+	log.Print("administrator: former recovery key forgotten")
+	return nil
+}
+
+// NewLockout draws a new authorization of the lockout of the TPM and keeps
+// it sealed for the recovery key, durably, before the TPM is given it: a
+// cut in between leaves a value the TPM does not have, replaced at the
+// next one. No code: sealing needs only the public key.
+func (a *Admin) NewLockout() ([]byte, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked {
+		return nil, ErrUnavailable
+	}
+	if a.f.Key == nil {
+		return nil, ErrNoRecovery
+	}
+	auth := make([]byte, recoverykey.LockoutSize)
+	if _, err := rand.Read(auth); err != nil {
+		return nil, err
+	}
+	sealed, err := recoverykey.SealLockout(a.f.Key.Public, auth)
+	if err != nil {
+		clear(auth)
+		return nil, err
+	}
+	before := a.f
+	a.f.Lockout, a.f.FormerLockout = sealed, nil
+	if err := a.save(); err != nil {
+		// Either file may be durable: the TPM, not given this one, keeps
+		// none, and the next drawing replaces both.
+		a.f = before
+		clear(auth)
+		return nil, err
+	}
+	return auth, nil
+}
+
+// LockoutAuth gives the authorization of the lockout of the TPM to the
+// administrator code, checked and counted as any.
+func (a *Admin) LockoutAuth(code string) ([]byte, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.f.Key == nil && !a.blocked {
+		return nil, ErrNoRecovery
+	}
+	if len(a.f.Lockout) == 0 && !a.blocked {
+		return nil, ErrNoLockout
+	}
+	var key hpke.PrivateKey
+	if err := a.attempt(code, func() error { var e error; key, e = a.f.Key.Private(code, a.sealer); return e }); err != nil {
+		return nil, err
+	}
+	return a.lockoutWith(key)
+}
+
+// LockoutWith opens the authorization of the lockout of the TPM with the
+// recovery key, already given to the administrator code.
+func (a *Admin) LockoutWith(key hpke.PrivateKey) ([]byte, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked {
+		return nil, ErrUnavailable
+	}
+	if len(a.f.Lockout) == 0 {
+		return nil, ErrNoLockout
+	}
+	return a.lockoutWith(key)
+}
+
+// LockoutPending tells whether the TPM may still hold the authorization
+// of before the last change of the code.
+func (a *Admin) LockoutPending() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return !a.blocked && len(a.f.FormerLockout) != 0
+}
+
+// PendingLockout opens, with the recovery key of now, the authorization of
+// the lockout of before the last change of the code and the one of now.
+func (a *Admin) PendingLockout(key hpke.PrivateKey) (former, auth []byte, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked {
+		return nil, nil, ErrUnavailable
+	}
+	if len(a.f.FormerLockout) == 0 {
+		return nil, nil, ErrNoLockout
+	}
+	former, err = recoverykey.OpenLockout(key, a.f.FormerLockout)
+	if err != nil {
+		log.Printf("administrator protection: %v", err)
+		return nil, nil, ErrUnavailable
+	}
+	auth, err = a.lockoutWith(key)
+	if err != nil {
+		clear(former)
+		return nil, nil, err
+	}
+	return former, auth, nil
+}
+
+// LockoutSettled forgets the authorization of the lockout of before, once
+// the TPM no longer holds it.
+func (a *Admin) LockoutSettled() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.blocked {
 		return ErrUnavailable
 	}
+	if len(a.f.FormerLockout) == 0 {
+		return nil
+	}
+	before := a.f
+	a.f.FormerLockout = nil
+	if err := a.save(); err != nil {
+		a.f = before
+		return err
+	}
+	return nil
+}
+
+func (a *Admin) lockoutWith(key hpke.PrivateKey) ([]byte, error) {
+	auth, err := recoverykey.OpenLockout(key, a.f.Lockout)
+	if err != nil {
+		log.Printf("administrator protection: %v", err)
+		return nil, ErrUnavailable
+	}
+	return auth, nil
+}
+
+// SetCode is for initialization or removal on a computer without dependent
+// vaults. Production changes go through ChangeCode with the dependency check.
+func (a *Admin) SetCode(code string) error { return a.ChangeCode("", code, false) }
+
+// ChangeCode is Change keeping every former recovery key.
+func (a *Admin) ChangeCode(current, next string, hasVaults bool) error {
+	change, err := a.Change(current, next, hasVaults, nil)
+	clear(change.Former)
+	clear(change.Auth)
+	return err
+}
+
+// LockoutChange is what a change of the code did to the authorization of
+// the lockout of the TPM: Former, the one kept before, to be replaced in
+// the TPM by Auth, the one drawn; both nil when none was kept.
+type LockoutChange struct{ Former, Auth []byte }
+
+// Change sets, changes or removes the code. A change draws a new pair of
+// recovery (recoverykey.Renew), keeping the former keys for which keep
+// tells that something is sealed (nil: all), and a new authorization of
+// the lockout, written with the one it replaces, both sealed for the new
+// pair, in the same atomic write: the caller then gives the TPM the new
+// one (LockoutChange) and calls LockoutSettled once it took it.
+func (a *Admin) Change(current, next string, hasVaults bool, keep func(print string) bool) (LockoutChange, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked {
+		return LockoutChange{}, ErrUnavailable
+	}
 	if !a.state().Open {
-		return ErrNeedsOn
+		return LockoutChange{}, ErrNeedsOn
 	}
 	if next == "" && a.f.Key != nil && hasVaults {
-		return ErrRecoveryKept
+		return LockoutChange{}, ErrRecoveryKept
 	}
 	if next != "" {
 		if len(next) > MaxCode {
-			return ErrLong
+			return LockoutChange{}, ErrLong
 		}
 		if !utf8.ValidString(next) || utf8.RuneCountInString(next) < MinCode {
-			return ErrShort
+			return LockoutChange{}, ErrShort
 		}
 	}
+	// The TPM may still hold the authorization of before the last change:
+	// settled first, never one more left behind.
+	if next != "" && len(a.f.FormerLockout) != 0 {
+		return LockoutChange{}, ErrLockoutPending
+	}
 	var key *recoverykey.File
+	var change LockoutChange
+	var lockout, former []byte
 	if a.f.Key == nil {
 		if next == "" {
-			return nil
+			return LockoutChange{}, nil
 		}
 		k, err := recoverykey.Create(next, a.sealer)
 		if err != nil {
 			log.Printf("administrator protection creation: %v", err)
-			return ErrUnavailable
+			return LockoutChange{}, ErrUnavailable
 		}
 		key = &k
 	} else if next != "" {
+		kept := 0
+		for _, print := range append(a.f.Key.FormerPrints(), recoverykey.Print(a.f.Key.Public)) {
+			if keep == nil || keep(print) {
+				kept++
+			}
+		}
+		if kept > recoverykey.MaxFormer {
+			return LockoutChange{}, ErrTooManyFormer
+		}
 		var k recoverykey.File
-		err := a.attempt(current, func() error { var e error; k, e = a.f.Key.Rewrap(current, next, a.sealer); return e })
+		var keys recoverykey.Keys
+		err := a.attempt(current, func() error { var e error; k, keys, e = a.f.Key.Renew(current, next, a.sealer, keep); return e })
 		if err != nil {
-			return err
+			return LockoutChange{}, err
 		}
 		key = &k
+		// The authorization of the lockout follows the pair: a new one,
+		// written with the one the TPM holds until it takes the new one,
+		// both for the new pair alone.
+		if len(a.f.Lockout) != 0 {
+			if change, lockout, former, err = a.renewLockout(keys.Current(), k.Public); err != nil {
+				log.Printf("administrator protection: %v", err)
+				return LockoutChange{}, ErrUnavailable
+			}
+		}
 	}
 	before := a.f
-	a.f = file{Version: version, Key: key}
+	a.f = file{Version: version, Key: key, Lockout: lockout, FormerLockout: former}
 	if err := a.save(); err != nil {
 		// An error after rename can mean either state is durable. Close this
 		// instance until it is reopened; never overwrite the committed candidate.
 		a.f = before
 		a.blocked = true
 		a.until = time.Time{}
-		return ErrUnavailable
+		clear(change.Former)
+		clear(change.Auth)
+		return LockoutChange{}, ErrUnavailable
 	}
 	if key == nil {
 		a.until = time.Time{}
 	} else if before.Key == nil {
 		a.begin()
 	}
-	return nil
+	if key != nil && before.Key != nil {
+		log.Print("administrator: code changed, new recovery key")
+	}
+	return change, nil
+}
+
+// renewLockout opens the authorization of the lockout kept, with private,
+// the recovery key of before, draws a new one, and seals both for public,
+// that of the new pair.
+func (a *Admin) renewLockout(private hpke.PrivateKey, public []byte) (change LockoutChange, lockout, former []byte, err error) {
+	old, err := recoverykey.OpenLockout(private, a.f.Lockout)
+	if err != nil {
+		return LockoutChange{}, nil, nil, err
+	}
+	auth := make([]byte, recoverykey.LockoutSize)
+	if _, err := rand.Read(auth); err != nil {
+		clear(old)
+		return LockoutChange{}, nil, nil, err
+	}
+	if lockout, err = recoverykey.SealLockout(public, auth); err == nil {
+		former, err = recoverykey.SealLockout(public, old)
+	}
+	if err != nil {
+		clear(old)
+		clear(auth)
+		return LockoutChange{}, nil, nil, err
+	}
+	return LockoutChange{Former: old, Auth: auth}, lockout, former, nil
 }
 func (a *Admin) save() error {
 	b, err := json.Marshal(a.f)

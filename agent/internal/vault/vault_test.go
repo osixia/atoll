@@ -427,6 +427,53 @@ func TestRecoveryToken(t *testing.T) {
 	}
 }
 
+// The token is read without making anything: no directory of the vaults
+// nor of the space of a person whose vault is not there or not open.
+func TestRecoveryTokenReadsOnly(t *testing.T) {
+	v, _ := newFake(t)
+	ctx := context.Background()
+	token := func(person string) *vaultv1.Response {
+		t.Helper()
+		r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_TOKEN, Uid: testUID, Person: person})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := token("p2"); r.Outcome != vaultv1.Outcome_OUTCOME_MISSING {
+		t.Fatalf("without any vault: %v", r)
+	}
+	for _, dir := range []string{v.Images, v.Spaces} {
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s made by the token: %v", dir, err)
+		}
+	}
+	if r, err := v.Do(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Uid: testUID, Person: "p1", Secret: []byte("secret"), Recovery: []byte("RANDOM KEY"), Token: []byte("sealed")}); err != nil || r.Outcome != vaultv1.Outcome_OUTCOME_DONE {
+		t.Fatalf("create: %v %v", r, err)
+	}
+	do(t, v, vaultv1.Operation_OPERATION_CLOSE, "")
+	if err := os.Remove(v.space("p1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(v.Images, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if r := token("p1"); r.Outcome != vaultv1.Outcome_OUTCOME_DONE || string(r.Token) != "sealed" {
+		t.Fatalf("token of a closed vault: %v", r)
+	}
+	if r := token("p2"); r.Outcome != vaultv1.Outcome_OUTCOME_MISSING {
+		t.Fatalf("token of no vault: %v", r)
+	}
+	for _, person := range []string{"p1", "p2"} {
+		if _, err := os.Lstat(v.space(person)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("space of %s made by the token: %v", person, err)
+		}
+	}
+	if info, err := os.Stat(v.Images); err != nil || info.Mode().Perm() != 0o750 {
+		t.Fatalf("directory of the vaults changed by the token: %v %v", info, err)
+	}
+}
+
 // The recovery lock made again: the secret checked on its slots alone, the
 // recovery key replaced, the token too; the former recovery key no longer
 // opens.

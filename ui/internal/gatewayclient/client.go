@@ -20,8 +20,9 @@ import (
 type Client struct {
 	Path       string
 	OnInstance func(id string, connected bool)
-	// OnOffer receives the offers of the guest agents, already checked by the
-	// gateway. Optional.
+	// OnOffer receives the offers of the guest agents, checked by the
+	// gateway and to be checked again by the receiver (filesend), which
+	// does not trust the gateway (ARCHITECTURE.md 7.1). Optional.
 	OnOffer  func(*gatewayv1.SendOffer)
 	OnUpdate func(*gatewayv1.UpdateCapability)
 

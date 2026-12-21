@@ -1,16 +1,15 @@
 package backups
 
 import (
-	"os/exec"
-	"syscall"
+	"context"
+
+	"github.com/osixia/atoll/contracts/diskimage"
 )
 
-// The managed backup worker is killed when its vault-service parent exits.
-// Its disk tools must exit with it too, rather than keep a vault open after
-// the worker's lock and connection have gone away.
-func keepCommandWithParent(cmd *exec.Cmd) {
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
+// runConfined runs qemu-img with Landlock and seccomp (diskimage): it reads
+// the file at path alone, writes it only when edit, and opens no socket; it
+// is killed with the worker, never keeping a disk open after it.
+func runConfined(ctx context.Context, path string, edit bool, args ...string) (string, error) {
+	out, err := diskimage.Tools{}.ConfinedDisk(ctx, path, edit, args...)
+	return string(out), err
 }

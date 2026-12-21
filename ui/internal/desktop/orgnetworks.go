@@ -20,6 +20,8 @@ import (
 // OrgWiFiView is a Wi-Fi of the organisation, for the page, without its
 // password.
 type OrgWiFiView struct {
+	ID       string `json:"id"`
+	Imposed  bool   `json:"imposed"`
 	Key      string `json:"key"`
 	SSID     string `json:"ssid"`
 	Hidden   bool   `json:"hidden"`
@@ -30,8 +32,9 @@ type OrgWiFiView struct {
 
 // CableAccountView is how the cables of the organisation sign in.
 type CableAccountView struct {
-	Method string `json:"method"`
-	Domain string `json:"domain"`
+	Imposed bool   `json:"imposed"`
+	Method  string `json:"method"`
+	Domain  string `json:"domain"`
 }
 
 // OrgNetworks are the networks of the organisation the policy gives.
@@ -46,14 +49,14 @@ func (a *App) orgNetworks() OrgNetworks {
 	given := p.OrgWiFisNow()
 	for _, key := range slices.Sorted(maps.Keys(given)) {
 		s := given[key]
-		v := OrgWiFiView{Key: key, SSID: s.Value.SSID, Hidden: s.Value.Hidden, Security: s.Value.Security}
+		v := OrgWiFiView{ID: hex.EncodeToString([]byte(s.Value.SSID)), Imposed: s.Imposed, Key: key, SSID: s.Value.SSID, Hidden: s.Value.Hidden, Security: s.Value.Security}
 		if e := s.Value.Enterprise; e != nil {
 			v.Method, v.Domain = e.Method, e.Domain
 		}
 		r.WiFis = append(r.WiFis, v)
 	}
 	if c := p.CableAccountNow(); c != nil {
-		r.Cable = &CableAccountView{Method: c.Value.Method, Domain: c.Value.Domain}
+		r.Cable = &CableAccountView{Imposed: c.Imposed, Method: c.Value.Method, Domain: c.Value.Domain}
 	}
 	return r
 }
@@ -61,6 +64,7 @@ func (a *App) orgNetworks() OrgNetworks {
 // OrgWiFiInput is a Wi-Fi of the organisation as the administrator gives
 // it; an empty password on a personal network keeps the one osixia-atoll-agent has.
 type OrgWiFiInput struct {
+	Imposed  bool   `json:"imposed"`
 	SSID     string `json:"ssid"`
 	Hidden   bool   `json:"hidden"`
 	Security string `json:"security"`
@@ -73,7 +77,7 @@ var errNoAgent = errors.New("Le service Osixia Atoll ne répond pas.")
 
 // SetOrgWiFi changes the Wi-Fi of the organisation key, in the
 // administrator mode, from the network itself (« Modifier pour la
-// politique… »); it returns its key. Always imposed.
+// politique… »); it returns its key.
 func (p *API) SetOrgWiFi(key string, w OrgWiFiInput) (string, error) {
 	err := p.app.editPolicy(func(c *policy.Policy) error {
 		w.SSID = strings.TrimSpace(w.SSID)
@@ -92,19 +96,19 @@ func (p *API) SetOrgWiFi(key string, w OrgWiFiInput) (string, error) {
 		if c.WiFiNetworks == nil {
 			c.WiFiNetworks = map[string]policy.Setting[policy.OrgWiFi]{}
 		}
-		c.WiFiNetworks[key] = policy.Setting[policy.OrgWiFi]{Value: v, Imposed: true}
+		c.WiFiNetworks[key] = policy.Setting[policy.OrgWiFi]{Value: v, Imposed: w.Imposed}
 		return nil
 	})
 	return key, err
 }
 
 // SetCableAccount changes how the cables of the organisation sign in, in
-// the administrator mode, from the port (its « Modifier »); always imposed.
+// the administrator mode, from the port (its « Modifier »).
 func (p *API) SetCableAccount(account *CableAccountView) error {
 	return p.app.editPolicy(func(c *policy.Policy) error {
 		c.CableAccount = nil
 		if account != nil {
-			c.CableAccount = &policy.Setting[policy.EnterpriseAuth]{Value: policy.EnterpriseAuth{Method: account.Method, Domain: strings.TrimSpace(account.Domain)}, Imposed: true}
+			c.CableAccount = &policy.Setting[policy.EnterpriseAuth]{Value: policy.EnterpriseAuth{Method: account.Method, Domain: strings.TrimSpace(account.Domain)}, Imposed: account.Imposed}
 		}
 		return nil
 	})

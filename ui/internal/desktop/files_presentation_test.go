@@ -26,7 +26,7 @@ func TestFilePresentationDoesNotDelayReceiptOrKeepIsletsBusy(t *testing.T) {
 			g := &presentationGateway{}
 			a := &App{Files: &filesend.Coordinator{Gateway: g, Agent: presentationAgent{}, Shown: func(string) bool { return true }, Name: func(id string) string { return id }}}
 			a.Files.Changed = a.followFilePresentation
-			a.Files.Offer(&gatewayv1.SendOffer{InstanceId: "debian", OfferId: 1})
+			a.Files.Offer(&gatewayv1.SendOffer{InstanceId: "debian", OfferId: 1, Name: "facture.pdf", ItemCount: 1, FileCount: 1, TotalSize: 10})
 			if err := a.Files.Accept(context.Background(), "debian", "internet", nil); err != nil {
 				t.Fatal(err)
 			}
@@ -64,7 +64,7 @@ func TestFilePresentationDoesNotDelayReceiptOrKeepIsletsBusy(t *testing.T) {
 func TestResultStaysUntilClosed(t *testing.T) {
 	g := &presentationGateway{}
 	a := &App{Files: &filesend.Coordinator{Gateway: g, Agent: presentationAgent{}, Shown: func(string) bool { return true }, Name: func(id string) string { return id }}}
-	a.Files.Offer(&gatewayv1.SendOffer{InstanceId: "debian", OfferId: 1})
+	a.Files.Offer(&gatewayv1.SendOffer{InstanceId: "debian", OfferId: 1, Name: "facture.pdf", ItemCount: 1, FileCount: 1, TotalSize: 10})
 	if err := a.Files.Accept(context.Background(), "debian", "internet", nil); err != nil {
 		t.Fatal(err)
 	}

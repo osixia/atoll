@@ -83,8 +83,10 @@ type relay struct {
 
 type runningSend struct {
 	state *agentv1.FileSendState
-	kill  func()
-	ended time.Time
+	// totals the person accepted, which a new limit may refuse.
+	totals files.Totals
+	kill   func()
+	ended  time.Time
 }
 
 // fileSendingFile is the rules of the person in the folder of osixia-atoll-agent.
@@ -243,10 +245,12 @@ func (s *fileSends) recheck() {
 	s.stopRefused()
 }
 
-// stopRefused stops the sends the rules refuse now. Called with s.mu held.
+// stopRefused stops the sends the rules refuse now, or the limit of a send
+// (ARCHITECTURE.md 11.7). Called with s.mu held.
 func (s *fileSends) stopRefused() {
+	limit := s.limit()
 	for _, r := range s.sends {
-		if r.ended.IsZero() && s.refusal(r.state.Source, r.state.Destination) != nil {
+		if r.ended.IsZero() && (s.refusal(r.state.Source, r.state.Destination) != nil || r.totals.Check(limit) != nil) {
 			r.kill()
 			s.end(r, agentv1.FileSendState_OUTCOME_CANCELED, 0)
 		}
@@ -340,7 +344,7 @@ func (s *fileSends) send(fs *agentv1.FileSend) error {
 		return errors.New("L’envoi n’a pas pu commencer.")
 	}
 	r := &runningSend{state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
-		TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize}, kill: rl.kill}
+		TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize}, totals: totals, kill: rl.kill}
 	s.sends = append(s.sends, r)
 	go s.follow(r, rl)
 	return nil

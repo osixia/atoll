@@ -24,14 +24,15 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // the file with its own generated code or a chosen password,
 // or leaves it in clear once the person is told; the interface chooses the
 // key or the file, and asks a password only when the file has one. Each of
-// the export and the import has its lock, the rule of this computer.
+// the export and the import has its lock, the rule of this computer; either
+// closes the duplication of a person too (osixia-atoll-agent requires both).
 export function ExportSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const reserved = useReserved(state);
   const [open, setOpen] = useState(false);
   if (!state.admin?.available) return null;
   const forbidden = state.transfer?.exportAllowed === false;
   return <SettingsSection icon={<Upload/>} title="Exporter" action={<TransferLock state={state} rule="export" busy={busy} run={run}/>}
-    description={forbidden ? 'Interdit sur cet ordinateur.' : 'Pour reprendre ce poste sur un autre ordinateur, ou préparer un modèle pour une nouvelle personne.'}>
+    description={forbidden ? 'Interdit sur cet ordinateur, comme la duplication d’une personne.' : 'Pour reprendre ce poste sur un autre ordinateur, ou préparer un modèle pour une nouvelle personne.'}>
     <SettingsRow>
       <Button size="sm" disabled={busy || forbidden} onClick={() => reserved.guard(() => setOpen(true))}>Exporter sur une clé</Button>
     </SettingsRow>

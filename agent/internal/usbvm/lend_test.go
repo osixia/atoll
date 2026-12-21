@@ -1,6 +1,8 @@
 package usbvm
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,10 +28,14 @@ func lendManager(t *testing.T, mode *policy.Lend) *Manager {
 	vhciRoot = root
 	// The files of sysfs are there already: written with mode 0, a new one
 	// could not be read back.
-	if err := os.WriteFile(filepath.Join(root, "detach"), nil, 0o644); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"attach", "detach"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	lendDevice = func(uint32, string, LentNetwork) (int, []string, error) { return 3, nil, nil }
+	lendDevice = func(_ context.Context, _ uint32, _ string, _ lentIdentity, _ LentNetwork, attach func(int, uintptr, uint32, uint32) error) ([]string, error) {
+		return nil, attach(3, 0, 1, 1)
+	}
 	return &Manager{LendMode: func() policy.Lend { return *mode }}
 }
 
@@ -205,4 +211,190 @@ func TestLendIdentity(t *testing.T) {
 			t.Errorf("identity of serial %q: %q, want %q", serial, got, want)
 		}
 	}
+}
+
+func TestLendPreference(t *testing.T) {
+	files, err := personaldir.Open(t.TempDir(), os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	m := NewLendMemory(files)
+	p := policy.Policy{Lend: &policy.Setting[policy.Lend]{Value: policy.LendNever}}
+	if m.Mode(p) != policy.LendNever {
+		t.Fatal("default ignored")
+	}
+	if err := m.SetPreference(p, policy.LendAlways); err != nil {
+		t.Fatal(err)
+	}
+	m = NewLendMemory(files)
+	if m.Mode(p) != policy.LendAlways {
+		t.Fatal("preference lost")
+	}
+	if m.SetPreference(p, "invalid") == nil {
+		t.Fatal("accepted invalid preference")
+	}
+	p.Lend.Imposed = true
+	if m.Mode(p) != policy.LendNever || m.SetPreference(p, policy.LendAsk) == nil {
+		t.Fatal("local lock ignored")
+	}
+	p.Lend.Imposed = false
+	for _, lock := range []policy.Lock{policy.LockPerson, policy.LockAll} {
+		forced := policy.ResolvePolicy(p, &policy.MDMLayer[policy.Policy]{Document: p, Locks: map[string]policy.Lock{"lend": lock}})
+		if m.Mode(forced) != policy.LendNever || m.SetPreference(forced, policy.LendAsk) == nil {
+			t.Fatalf("ignored %s", lock)
+		}
+	}
+	if m.Mode(p) != policy.LendAlways {
+		t.Fatal("preference overwritten")
+	}
+	m.Reload(personaldir.Closed{})
+	if m.Mode(p) != policy.LendNever || m.SetPreference(p, policy.LendAlways) == nil {
+		t.Fatal("preference crossed spaces")
+	}
+}
+
+// A revocation does not wait for the VM, enumeration or the network card.
+// A delayed worker cannot attach after cancellation, even on a new attempt.
+func TestRevokePreparingLend(t *testing.T) {
+	for _, attached := range []bool{false, true} {
+		name := "before attach"
+		if attached {
+			name = "after attach"
+		}
+		t.Run(name, func(t *testing.T) {
+			mode := policy.LendAlways
+			m := lendManager(t, &mode)
+			ready := make(chan error, 1)
+			released := make(chan struct{})
+			done := make(chan error, 1)
+			lendDevice = func(ctx context.Context, _ uint32, _ string, _ lentIdentity, _ LentNetwork, attach func(int, uintptr, uint32, uint32) error) ([]string, error) {
+				var err error
+				if attached {
+					err = attach(3, 0, 1, 1)
+				}
+				ready <- err
+				<-released
+				if !attached {
+					err = attach(3, 0, 1, 1)
+				} else {
+					err = ctx.Err()
+				}
+				done <- err
+				return nil, err
+			}
+			m.set(true, []*usbvmv1.Device{dock()})
+			if err := <-ready; err != nil {
+				close(released)
+				t.Fatal(err)
+			}
+			mode = policy.LendNever
+			m.LendPolicyChanged()
+			detached, err := os.ReadFile(filepath.Join(vhciRoot, "detach"))
+			close(released)
+			if got := <-done; !errors.Is(got, context.Canceled) {
+				t.Fatalf("worker not cancelled: %v", got)
+			}
+			if err != nil || attached && string(detached) != "3" || !attached && len(detached) != 0 {
+				t.Fatalf("detach at revocation: %q, %v", detached, err)
+			}
+			lendState(t, m, LendRefused)
+		})
+	}
+}
+
+func TestCancelLendWaitingForVM(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := attachLent(ctx, r, vhciAttach)
+		done <- err
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("read: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waiting for VM despite cancellation")
+	}
+}
+
+func TestDockReplacedWithoutEmptyInventory(t *testing.T) {
+	mode := policy.LendAsk
+	m := lendManager(t, &mode)
+	files, err := personaldir.Open(t.TempDir(), os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	m.LendMemory = NewLendMemory(files)
+	first := dock()
+	first.Serial = "one"
+	m.set(true, []*usbvmv1.Device{first})
+	if err := m.Lend(first.BusId, true); err != nil {
+		t.Fatal(err)
+	}
+	lendState(t, m, LendLent)
+	second := dock()
+	second.Serial = "two"
+	m.set(true, []*usbvmv1.Device{second})
+	lendState(t, m, LendWaiting)
+	if got := read(filepath.Join(vhciRoot, "detach")); got != "3" {
+		t.Fatal("old dock not detached")
+	}
+	if err := m.Lend(second.BusId, true); err != nil {
+		t.Fatal(err)
+	}
+	lendState(t, m, LendLent)
+	if !m.LendMemory.Has(lendIdentity(second)) {
+		t.Fatal("wrong dock remembered")
+	}
+	third := dock()
+	third.Serial = second.Serial
+	third.ProductId++
+	m.set(true, []*usbvmv1.Device{third})
+	lendState(t, m, LendWaiting)
+}
+
+func TestLendRefusalOriginChanges(t *testing.T) {
+	mode := policy.LendNever
+	m := lendManager(t, &mode)
+	by := policy.SetByOrganization
+	m.LendSetBy = func() string { return by }
+	m.set(true, []*usbvmv1.Device{dock()})
+	for _, origin := range []string{policy.SetByOrganization, policy.SetByAdministrator, ""} {
+		by = origin
+		m.LendPolicyChanged()
+		got := m.Lendings()[dock().BusId]
+		if got.State != LendRefused || origin != "" && got.Reason != "désactivé "+origin || origin == "" && got.Reason != "désactivé dans les réglages des stations d’accueil" {
+			t.Fatal(got)
+		}
+	}
+}
+
+// The lending keeps the device the person or the policy decided on, its
+// vendor, product and serial number, for the computer to check it against
+// the device the VM attaches (lendable).
+func TestLendKeepsTheDeviceDecidedOn(t *testing.T) {
+	mode := policy.LendAlways
+	m := lendManager(t, &mode)
+	got := make(chan lentIdentity, 1)
+	lendDevice = func(_ context.Context, _ uint32, _ string, want lentIdentity, _ LentNetwork, attach func(int, uintptr, uint32, uint32) error) ([]string, error) {
+		got <- want
+		return nil, attach(3, 0, 1, 1)
+	}
+	d := dock()
+	d.Serial = "SN-0001"
+	m.set(true, []*usbvmv1.Device{d})
+	if want := (lentIdentity{0x17e9, 0x4307, "SN-0001"}); <-got != want {
+		t.Fatalf("lending decided for another device than %v", want)
+	}
+	lendState(t, m, LendLent)
 }

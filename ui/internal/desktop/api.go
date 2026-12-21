@@ -152,6 +152,13 @@ func (p *API) RetryTunnels() error {
 	return p.network(p.app.Settings.RetryTunnels())
 }
 
+func (p *API) SetPortalPages(enabled bool) error {
+	if p.app.Agent == nil {
+		return errors.New("Réglage indisponible.")
+	}
+	return p.network(p.app.Agent.SetPortalPages(p.app.ctx, enabled))
+}
+
 // SetPortalOpen opens or closes the page of a captive portal in its VM.
 func (p *API) SetPortalOpen(open bool) error {
 	if p.app.Portal != nil {

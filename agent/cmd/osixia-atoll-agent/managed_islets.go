@@ -1089,6 +1089,14 @@ func withManagedIslets(
 			if err == nil {
 				state, stateErr := readPilotIsletState(ctx, virsh)
 				err = stateErr
+				// Before any tool opens the disk: the files under it come
+				// from what the agent keeps, never from its header.
+				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+					if err := domain.pinDiskChain(ctx, request.Environment, owners); err != nil {
+						log.Printf("managed islet %s: disk chain before start: %.600q", request.Environment, err)
+						return &agentv1.Response{Error: diskChainRefusal(err)}
+					}
+				}
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 					_, err = domain.backup(ctx, request.Environment, "recover", "", 0)
 					coldPrepared = err == nil

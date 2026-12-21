@@ -36,7 +36,8 @@ func keptCatalog(t *testing.T, publisher string, key ed25519.PrivateKey) string 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, b := range map[string][]byte{catalog.File: raw, catalog.SignatureFile: catalog.Sign(raw, key), "debian.atoll": body} {
+	printIndex := sha256.Sum256(raw)
+	for name, b := range map[string][]byte{installmedia.KeptAvailability: append(printIndex[:], 1), catalog.File: raw, catalog.SignatureFile: catalog.Sign(raw, key), "debian.atoll": body} {
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -129,5 +130,83 @@ func TestRequiredFromComputer(t *testing.T) {
 	}
 	if read != 0 {
 		t.Fatalf("finding read %d files", read)
+	}
+}
+
+func TestComputerCatalogPartialMirror(t *testing.T) {
+	key := trustPublisher(t, "atelier")
+	dir := keptCatalog(t, "atelier", key)
+	raw, err := os.ReadFile(filepath.Join(dir, catalog.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c catalog.Catalog
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	c.Items[0].Tags = []string{"13"}
+	next := c.Items[0]
+	next.Tags = nil
+	next.Version = "2"
+	next.Parts = []catalog.Part{{Size: next.Size, SHA256: next.SHA256, URLs: []string{"next.atoll"}}}
+	c.Items = append(c.Items, next)
+	raw, err = json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	print := sha256.Sum256(raw)
+	for name, b := range map[string][]byte{catalog.File: raw, catalog.SignatureFile: catalog.Sign(raw, key), installmedia.KeptAvailability: append(print[:], 1, 0)} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := 0
+	a := &App{Islets: &islets.Store{Dir: t.TempDir()}, Catalogs: &catalogs.Catalogs{State: t.TempDir(), ReadKey: keptReader([]string{dir}, &read)}}
+	got, err := (&API{app: a}).CatalogIslets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range got.Catalogs {
+		if !g.Computer {
+			continue
+		}
+		if len(g.Islets) != 1 || !g.Islets[0].Download || len(g.Islets[0].Tags) != 1 || g.Islets[0].Tags[0].Download || read != 0 {
+			t.Fatal(g, read)
+		}
+		return
+	}
+	t.Fatal("partial mirror not listed")
+}
+
+func TestCatalogTransferMixedParents(t *testing.T) {
+	a := &App{Islets: &islets.Store{Dir: t.TempDir()}}
+	base := catalog.Item{ID: "base", Version: "1", Name: "Base", Architecture: "amd64", Size: 50, Disk: strings.Repeat("a", 64)}
+	child := catalog.Item{ID: "child", Version: "1", Name: "Child", Architecture: "amd64", Size: 10, From: &isletfile.Parent{Name: base.Name, Version: base.Version, SHA256: base.Disk}}
+	index := catalog.Catalog{Items: []catalog.Item{base, child}}
+	raw, err := json.Marshal(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	for _, tc := range []struct {
+		flags []byte
+		size  int64
+		ids   string
+	}{{[]byte{1, 1}, 60, ""}, {[]byte{1, 0}, 10, "child"}, {[]byte{0, 1}, 50, "base"}, {[]byte{0, 0}, 60, "basechild"}} {
+		reader := &catalogs.Catalogs{ReadKey: func(context.Context, string, string, uint64, uint32) ([]byte, error) {
+			return append(sum[:], tc.flags...), nil
+		}}
+		status, err := reader.Availability(t.Context(), catalogs.Source{Key: &catalogs.KeyDir{BusID: installmedia.KeptCatalogsBus, Dir: "0"}}, catalogs.Signed{Catalog: index, Raw: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		size, items := a.catalogTransfer(index, child, status)
+		ids := ""
+		for _, it := range items {
+			ids += it.ID
+		}
+		if size != tc.size || ids != tc.ids {
+			t.Fatalf("%v: %d bytes for %s", tc.flags, size, ids)
+		}
 	}
 }

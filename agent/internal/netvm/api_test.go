@@ -90,7 +90,7 @@ func TestJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := <-vm.configs
-	if len(config.Connections) != 1 || config.Connections[0].Password != "correct horse" || config.Connections[0].Security != netvmv1.Security_SECURITY_PERSONAL {
+	if len(config.Connections) != 1 || config.Connections[0].Password != "" || ValidateGiven(config) != nil || config.Connections[0].Security != netvmv1.Security_SECURITY_PERSONAL {
 		t.Fatalf("connection: %v", config)
 	}
 	c := <-vm.commands

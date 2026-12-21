@@ -19,12 +19,9 @@ import (
 //
 //   - Imposed, a network is joined as the policy says it, its password that
 //     of the policy; the person neither changes nor forgets it.
-//   - Proposed, it is added once, then the person's like any other: she may
-//     forget it, and a later password of the policy does not replace hers.
-//   - An enterprise network gives its method and the domain of its
-//     authentication server, never an account: the person gives hers on
-//     this computer, and osixia-atoll-agent keeps the method and domain of the
-//     policy whatever the interface sends.
+//   - A proposal follows policy changes until personalized or forgotten.
+//   - Enterprise credentials belong to the person and stay bound to the
+//     authentication method and server for which they were entered.
 //
 // The password of a personal network is the one secret of the policy, the
 // same for every computer: osixia-atoll-agent keeps it and never gives it back to
@@ -160,26 +157,23 @@ func validServerDomain(d string) bool {
 	return true
 }
 
-// OrgWiFisNow gives the Wi-Fi networks of the organisation, by their key,
-// always imposed (decided on 18 November 2026, ARCHITECTURE.md 8): a Wi-Fi
-// the organisation gives follows its policy, its password changed there
-// reaching every computer, and the person can still choose another network;
-// « proposed », copied once, did not follow. Imposed false in a policy file
-// counts for nothing.
+// OrgWiFisNow applies the document lock to each Wi-Fi.
 func (p Policy) OrgWiFisNow() map[string]Setting[OrgWiFi] {
 	if len(p.WiFiNetworks) == 0 {
 		return nil
 	}
 	r := make(map[string]Setting[OrgWiFi], len(p.WiFiNetworks))
 	for key, s := range p.WiFiNetworks {
-		r[key] = Setting[OrgWiFi]{Value: s.Value, Imposed: true}
+		s.Imposed = s.Imposed || p.Imposed || p.Locked["wifiNetworks"] != ""
+		r[key] = s
 	}
 	return r
 }
 
-// CableAccountNow gives the way the cables sign in, nil for none; always
-// imposed, as the Wi-Fi networks of the organisation.
-func (p Policy) CableAccountNow() *Setting[EnterpriseAuth] { return fold(p.CableAccount, true) }
+// CableAccountNow gives the default or required authentication server.
+func (p Policy) CableAccountNow() *Setting[EnterpriseAuth] {
+	return fold(p.CableAccount, p.Imposed || p.Locked["cableAccount"] != "")
+}
 
 // WithoutSecrets gives p without the passwords of its Wi-Fi networks, for
 // the interface, which sees a personal network without its password: kept

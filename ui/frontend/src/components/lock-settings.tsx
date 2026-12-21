@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, type LockDelayKey, type LockDelayName, type PublicPolicy, type State } from '@/bridge';
-import { setBy } from '@/lib/organization';
+import { lockedForAll, setBy } from '@/lib/organization';
 import { FixLock, settingRules } from '@/components/admin-rules';
 import { AdvancedSection } from '@/components/advanced-settings';
 import { SettingsRow } from '@/components/settings-group';
@@ -25,26 +25,32 @@ export function LockSettings({state, busy, run}: {state: State; busy: boolean; r
   const [place, setPlace] = useState<'usual' | 'public'>(lock?.public ? 'public' : 'usual');
   if (!lock?.delays?.length) return null;
   const admin = settingRules(state);
+  const imposed = !!lock.publicImposed || !!state.locked?.publicPlace;
+  const fixed = lockedForAll(state, 'publicPlace') || (!admin && imposed);
   const isPublic = place === 'public';
   // The lid only on a computer that has one, its switch found by osixia-atoll-agent.
   const names = lock.delays.map(d => d.name).filter(name => name !== 'lidLock' || !!lock.hasLid);
   return <AdvancedSection className="lg:col-span-2"
     description="Verrouillé, l’ordinateur garde vos îlots en pause. Sans retour de votre part, il les ferme et s’éteint.">
     <SettingsRow title="Lieu public" htmlFor="public-place"
-      description={lock.publicForced ? `Fixé ${setBy(state, 'publicPlace')}` : 'Des délais plus courts, quand d’autres personnes passent près de cet ordinateur.'}>
-      <Switch id="public-place" checked={!!lock.public} disabled={busy || !!lock.publicForced}
+      description={lock.publicForced ? `Fixé ${setBy(state, 'publicPlace')}` : lock.publicAutomatic ? 'Activé automatiquement.' : 'Des délais plus courts, quand d’autres personnes passent près de cet ordinateur.'}>
+      <Switch id="public-place" checked={!!lock.public} disabled={busy || !!lock.publicForced || !!lock.publicAutomatic}
         onCheckedChange={on => void run(() => api().SetPublicPlace(on))}/>
     </SettingsRow>
-    {admin && <SettingsRow title="Lieu public imposé" htmlFor="public-policy">
-      <Select value={lock.publicPolicy || 'never'} disabled={busy}
-        onValueChange={value => void run(() => api().SetPolicyPublicPlace(value === 'never' ? '' : value as PublicPolicy))}>
-        <SelectTrigger id="public-policy" className="w-56"><SelectValue/></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="never">Jamais</SelectItem>
-          <SelectItem value="offsite">Hors du réseau de l’organisation</SelectItem>
-          <SelectItem value="always">Toujours</SelectItem>
-        </SelectContent>
-      </Select>
+    {lock.publicMode && <SettingsRow title={admin ? 'Activation automatique par défaut' : 'Activation automatique'} htmlFor="public-policy"
+      description={fixed ? `Réglée ${setBy(state, 'publicPlace')}.` : 'Vous pouvez aussi activer le lieu public vous-même.'}>
+      <div className="flex items-center gap-1">
+        <FixLock state={state} setting="publicPlace" what="ce choix" imposed={imposed} busy={busy} run={run}/>
+        <Select value={admin ? lock.publicPolicy : lock.publicMode} disabled={busy || fixed}
+          onValueChange={value => void run(() => (admin ? api().SetPolicyPublicPlace : api().SetPublicMode)(value as PublicPolicy))}>
+          <SelectTrigger id="public-policy" className="w-56"><SelectValue/></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="never">Jamais</SelectItem>
+            <SelectItem value="offsite">Hors du réseau de l’organisation</SelectItem>
+            <SelectItem value="always">Toujours</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
     </SettingsRow>}
     <SettingsRow className="py-3.5">
       <ToggleGroup type="single" variant="outline" value={place} onValueChange={value => value && setPlace(value as 'usual' | 'public')}
@@ -79,15 +85,17 @@ function LockDelayRow({state, busy, run, name, isPublic, fix = false}: {state: S
   const delay = state.lock?.delays?.find(d => d.name === name);
   if (!delay?.choices?.length) return null;
   const admin = settingRules(state);
-  const [minutes, most, limited] = isPublic ? [delay.publicMinutes, delay.publicMost, delay.publicLimited] : [delay.minutes, delay.most, delay.limited];
+  const [personal, most, limited] = isPublic ? [delay.publicMinutes, delay.publicMost, delay.publicLimited] : [delay.minutes, delay.most, delay.limited];
+  const minutes = admin ? (isPublic ? delay.publicPolicyMinutes : delay.policyMinutes) : personal;
   const choices = delay.choices.includes(minutes) ? delay.choices : [...delay.choices, minutes].sort((a, b) => a - b);
   const id = `lock-delay-${name}${isPublic ? '-public' : ''}`;
   const key: LockDelayKey = isPublic ? `${name}Public` : name;
+  const fixed = admin && lockedForAll(state, key);
   return <SettingsRow title={lockDelayTitles[name]} htmlFor={id}
-    description={limited && !admin ? `${lockDelayLabel(name, most)} au plus, fixé ${setBy(state, key)}` : undefined}>
+    description={fixed ? `Réglé ${setBy(state, key)}.` : limited && !admin ? `${lockDelayLabel(name, most)} au plus, fixé ${setBy(state, key)}` : undefined}>
     <div className="flex items-center gap-1">
       {fix && <FixLock state={state} setting={key} what="ce délai" most imposed={limited} busy={busy} run={run}/>}
-      <Select value={String(minutes)} disabled={busy}
+      <Select value={String(minutes)} disabled={busy || fixed}
         onValueChange={value => void run(() => (admin ? api().SetPolicyLockDelay : api().SetLockDelay)(name, isPublic, Number(value)))}>
         <SelectTrigger id={id} className="w-44"><SelectValue/></SelectTrigger>
         <SelectContent>{choices.map(m => <SelectItem key={m} value={String(m)} disabled={!admin && limited && m > most}>{lockDelayLabel(name, m)}</SelectItem>)}</SelectContent>

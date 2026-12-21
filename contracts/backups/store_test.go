@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +24,12 @@ func tool(t *testing.T, name string, args ...string) string {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
 	}
 	return string(out)
+}
+
+// runCommand runs a tool as the hooks of a test do, unconfined.
+func runCommand(ctx context.Context, executable string, args ...string) (string, error) {
+	out, err := exec.CommandContext(ctx, executable, args...).Output()
+	return string(out), err
 }
 
 func testStore(t *testing.T) (*Store, string) {
@@ -236,6 +243,66 @@ func TestUsedFollowsThePoints(t *testing.T) {
 	}
 	if n := used(); n > 1<<20 {
 		t.Fatalf("without points, %d bytes used", n)
+	}
+}
+
+// The header of the disk is written by its islet: what it names is never
+// reached as a socket nor read as another file than a QCOW2 one; the
+// operations on the disk alone still work.
+func TestRewrittenParentIsNotFollowed(t *testing.T) {
+	dir, err := os.MkdirTemp("", "nbd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "s")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	reached := make(chan struct{}, 1)
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			reached <- struct{}{}
+			c.Close()
+		}
+	}()
+	for _, parent := range []string{
+		"nbd+unix:///x?socket=" + sock,
+		`json:{"driver":"qcow2","file":{"driver":"nbd","server":{"type":"unix","path":"` + sock + `"}}}`,
+		"/etc/shadow",
+		"firmware",
+	} {
+		t.Run(parent, func(t *testing.T) {
+			s, _ := testStore(t)
+			ctx := t.Context()
+			a, err := s.Create(ctx, "A")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parent == "firmware" {
+				parent = s.NVRAM
+			}
+			tool(t, "qemu-img", "rebase", "-u", "-f", "qcow2", "-F", "qcow2", "-b", parent, s.Disk)
+			if _, err := s.Create(ctx, "B"); err == nil {
+				t.Fatal("point created over a rewritten parent")
+			}
+			if err := s.Restore(ctx, a.ID); err == nil {
+				t.Fatal("restored over a rewritten parent")
+			}
+			if _, err := s.Used(ctx); err != nil {
+				t.Fatalf("used space of the disk alone: %v", err)
+			}
+			if points, err := s.List(); err != nil || len(points) != 1 {
+				t.Fatalf("points %v, %v", points, err)
+			}
+		})
+	}
+	select {
+	case <-reached:
+		t.Fatal("the socket named by the disk was reached")
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 

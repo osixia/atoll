@@ -140,7 +140,11 @@ func TestProbeWorkerKernel(t *testing.T) {
 	if _, _, _, err := ask(tunnel, nil); err != nil {
 		t.Fatalf("root probe fixture: %v", err)
 	}
-	if _, err := run(nft, masking, "-f", "/proc/self/fd/0"); err != nil {
+	table, err := masking("clear0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(nft, table, "-f", "/proc/self/fd/0"); err != nil {
 		t.Fatal(err)
 	}
 	p := &probeWorker{}

@@ -7,7 +7,7 @@ import { BackgroundPicture } from '@/components/background-picture';
 import { Brand } from '@/components/brand';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/dialog';
 import { OsixiaAtollLogo } from '@/components/osixia-atoll-logo';
-import { CodeKindCards, CodeKindChoice, KeyPlug, fadeIn, keyMinCode, useChangeFade, keyReady, keyWaitWords, useKeyCheck, type KeyCheck } from '@/components/code-kind-choice';
+import { CodeKindCards, CodeKindChoice, KeyPlug, fadeIn, keyUnavailable, keyMinCode, useChangeFade, keyReady, keyWaitWords, useKeyCheck, type KeyCheck } from '@/components/code-kind-choice';
 import { Hint } from '@/components/hint';
 import { AccessibilityPopover } from '@/components/accessibility-card';
 import { IconCard } from '@/components/icon-card';
@@ -92,6 +92,7 @@ export interface VaultView {
   // made where it is not offered (ARCHITECTURE.md 6.0.1).
   minKeyCode?: number;
   keyRequired?: boolean;
+  keyRequiredBy?: string;
   // The TPM waits after too many wrong codes, which the administrator
   // code ends.
   tpmWaiting?: boolean;
@@ -99,6 +100,13 @@ export interface VaultView {
   // Secure Boot not active under the product's keys (ARCHITECTURE.md
   // 6.0.1). Said before the code, at each start until it is bound.
   provisionalLock?: boolean;
+  // On our ISO after its installation, how far the renewal of the volume
+  // keys of the computer is, in percent, while it goes on (ARCHITECTURE.md
+  // 6.0.1).
+  diskKey?: number;
+  // That renewal failed several times in a row: said before the code, at
+  // each start until one ends (ARCHITECTURE.md 6.0.1).
+  diskKeyFailing?: boolean;
   // The name of the person, instead of « Bonjour », locked instead of
   // « Ordinateur verrouillé » (ARCHITECTURE.md 11.1.3): in a session added
   // to a Linux, that of its account; on our ISO, the one given to the
@@ -125,7 +133,7 @@ export interface VaultView {
 export type SetView = (v: VaultView) => void;
 // imposed: by the configuration of the computer, greyed here and refused by
 // osixia-atoll-agent; sound: the window plays the signature.
-interface StartAccessibility { screenReader: boolean; voiceSpeed: number; highContrast: boolean; sound: boolean; imposed: {screenReader: boolean; voiceSpeed: boolean; highContrast: boolean} }
+interface StartAccessibility { screenReader: boolean; voiceSpeed: number; highContrast: boolean; sound: boolean; by: Partial<Record<'screenReader' | 'voiceSpeed' | 'highContrast', string>>; imposed: {screenReader: boolean; voiceSpeed: boolean; highContrast: boolean} }
 
 type Wails = {
   Call: {ByName(name: string, ...args: unknown[]): Promise<unknown>};
@@ -319,7 +327,7 @@ function useStartAccessibility(view: VaultView | null, setView: SetView) {
 // the high contrast of the window, kept for the computer.
 function AccessibilityChoice({view, setView, hint, children}: {view: VaultView; setView: SetView; hint?: string; children: ReactElement}) {
   const {screenReader, voiceSpeed, highContrast, imposed} = view.accessibility;
-  return <AccessibilityPopover hint={hint} imposed={imposed} values={{screenReader, voiceSpeed, highContrast}} change={{
+  return <AccessibilityPopover hint={hint} imposed={imposed} by={view.accessibility.by} values={{screenReader, voiceSpeed, highContrast}} change={{
     highContrast: on => void call<VaultView>('SetHighContrast', on).then(setView),
     screenReader: on => void call<VaultView>('SetScreenReader', on).then(setView),
     voiceSpeed: value => void call<VaultView>('SetVoiceSpeed', value).then(setView),
@@ -1071,7 +1079,9 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
     </Actions>
   </form>;
 
-  const provisional = view.provisionalLock && <ProvisionalLock/>;
+  const provisional = view.provisionalLock ? <ProvisionalLock/>
+    : view.diskKeyFailing ? <DiskKeyFailing/>
+    : view.diskKey !== undefined && <DiskKeyRenewal percent={view.diskKey}/>;
 
   // At the next starts: « Bonjour », or the name of the person, then the
   // secret; locked, the same code, under the same name (ARCHITECTURE.md
@@ -1112,7 +1122,7 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
       <div className="grid gap-5 lg:col-span-2">
         {provisional}
         {!first && view.keyOffered && !view.keyRequired && <CodeKindChoice useKey={useKey} disabled={working} onChange={next => set({useKey: next, secret: '', again: ''})}/>}
-        {keyMissing ? <Alert className={startWarning}><TriangleAlert/><AlertDescription>L’administrateur demande une clé de sécurité, mais elle ne peut pas servir sur cet ordinateur. Demandez à l’administrateur.</AlertDescription></Alert>
+        {keyMissing ? <Alert className={startWarning}><TriangleAlert/><AlertDescription>{keyUnavailable(view.keyRequiredBy)}</AlertDescription></Alert>
           : plugged ? secretField : <KeyPlug check={keyCheck}/>}
         {!keyMissing && plugged && twice && <div className={cn('grid gap-2', arrive)}>
           <Label htmlFor={againField}>Encore une fois</Label>
@@ -1303,6 +1313,22 @@ function MoveHeading({view, title, alert, children}: {view: VaultView; title: st
 // its TPM opens it whatever starts (ARCHITECTURE.md 6.0.1).
 function ProvisionalLock() {
   return <Alert className={startWarning}><TriangleAlert/><AlertDescription>La protection du démarrage de cet ordinateur n’est pas active. Activez Secure Boot dans ses réglages de démarrage, puis redémarrez, ou demandez à l’administrateur.</AlertDescription></Alert>;
+}
+
+// DiskKeyFailing says that this computer keeps failing to renew the keys
+// of its disk (ARCHITECTURE.md 6.0.1): someone has to look at it.
+function DiskKeyFailing() {
+  return <Alert className={startWarning}><TriangleAlert/><AlertDescription>Cet ordinateur n’arrive pas à terminer la protection de son disque. Demandez à l’administrateur.</AlertDescription></Alert>;
+}
+
+// DiskKeyRenewal shows how far this computer is in renewing the keys of
+// its disk, after its installation: nothing to do, nothing to wait for.
+function DiskKeyRenewal({percent}: {percent: number}) {
+  return <div className="grid gap-2">
+    <p className="text-sm text-muted-foreground">Cet ordinateur termine la protection de son disque. Vous pouvez l’utiliser pendant ce temps.</p>
+    <Progress value={percent} aria-label="Protection du disque"/>
+    <p className="text-sm text-muted-foreground tabular-nums">{percent} %</p>
+  </div>;
 }
 
 export function DiscHeading({icon: Icon, waiting, title, alert, children}: {icon: LucideIcon; waiting?: boolean; title: string; alert?: boolean; children?: ReactNode}) {

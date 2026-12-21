@@ -7,18 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/osixia/atoll/agent/internal/bootchain"
 )
 
-// The strengthened chain (ARCHITECTURE.md 6.0.1): root and data in LUKS2,
-// a provisional lock sealed in the TPM with no PCR, the product's Secure
-// Boot keys enrolled in a firmware in Setup mode. At the first start,
-// osixia-atoll-agent binds the volumes to PCR 7 and wipes the provisional
-// lock (its diskseal.go). Without a TPM2 or a firmware in Setup mode, the
-// same system in clear, said before beginning.
+// The strengthened chain (ARCHITECTURE.md 6.0.1): root and data in LUKS2;
+// root with a provisional lock sealed in the TPM with no PCR, data with a
+// random key kept in root (dataKey), never a TPM lock; the product's
+// Secure Boot keys enrolled in a firmware in Setup mode. At the first
+// start, osixia-atoll-agent wipes the provisional lock, renews the volume
+// keys drawn here and the key of data, and binds root to the start (its
+// diskseal.go and disk_key.go). Without a TPM2 or a firmware in Setup
+// mode, the same system in clear, said before beginning.
 
 // Where the chain is read, apart for the tests.
 type chainPaths struct {
@@ -129,15 +134,81 @@ func startKey(dir string) (string, error) {
 }
 
 // killStartKey wipes the key slot of the start key, the first one, made by
-// systemd-repart: the TPM's lock stays alone.
+// systemd-repart: root's provisional lock, or data's key, stays alone.
 func killStartKey(ctx context.Context, node string) error {
 	return runCmd(ctx, "cryptsetup", "luksKillSlot", "--batch-mode", node, "0")
 }
 
-// provisionalLock seals in the TPM, bound to no PCR, a lock of the volume,
-// until the first start binds it to Secure Boot.
+// provisionalLock seals in the TPM, bound to no PCR, a lock of root,
+// until the first start wipes it and renews the volume key it opens.
 func provisionalLock(ctx context.Context, node, keyFile string) error {
 	return runCmd(ctx, "systemd-cryptenroll", "--unlock-key-file="+keyFile, "--tpm2-device=auto", "--tpm2-pcrs=", node)
+}
+
+// dataKey draws the key of data, 32 random bytes, and writes it in the
+// /etc of the deployment, in root (dataKeyFile), readable by root alone:
+// the crypttab opens data by it, after the initramfs, the TPM opening root
+// alone (ARCHITECTURE.md 6.0.1, « Liaison au TPM »).
+func dataKey(etc string) (string, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return "", err
+	}
+	file := filepath.Join(etc, strings.TrimPrefix(dataKeyFile, "/etc/"))
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(filepath.Dir(file), 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o400)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(key)
+	if serr := f.Sync(); err == nil {
+		err = serr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", err
+	}
+	return file, nil
+}
+
+// enrollDataKey adds the key of data to its header, by the start key: a
+// key slot of its own, by PBKDF2 at its lowest, since the key is random
+// and opens at each start. The start key wiped at the end, it stays alone.
+func enrollDataKey(ctx context.Context, node, keyFile, dataKeyFile string) error {
+	return runCmd(ctx, "cryptsetup", "luksAddKey", "--batch-mode", "--pbkdf=pbkdf2", "--pbkdf-force-iterations=1000",
+		"--key-file="+keyFile, node, dataKeyFile)
+}
+
+// noteStartKey notes in the header of data the digest of the volume key
+// drawn here, for the first start to renew it with the key of data
+// (disk_key.go of osixia-atoll-agent): root, which keeps that key, opens
+// from any start until then by its provisional lock.
+func noteStartKey(ctx context.Context, node string) error {
+	meta, err := outputBounded(ctx, bootchain.MaxHeader, "cryptsetup", "luksDump", "--dump-json-metadata", node)
+	if err != nil {
+		return err
+	}
+	h, err := bootchain.ParseHeader(meta)
+	if err != nil {
+		return err
+	}
+	if len(h.Digests) != 1 {
+		return fmt.Errorf("%d volume keys", len(h.Digests))
+	}
+	cmd := exec.CommandContext(ctx, "cryptsetup", "token", "import", "--json-file", "-", node)
+	cmd.Stdin = bytes.NewReader(bootchain.StartKeyJSON(h.Digests[0]))
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("cryptsetup token import: %w", err)
+	}
+	return nil
 }
 
 // openVolume opens an encrypted partition under name, by the key file, for

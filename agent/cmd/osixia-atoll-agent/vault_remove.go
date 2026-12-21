@@ -107,6 +107,11 @@ func (v *vaults) Remove(ctx context.Context, ticket string) error {
 	if err != nil {
 		return err
 	}
+	// A former key of the administrator only this vault was sealed for
+	// goes (ARCHITECTURE.md 12.10).
+	if v.recovery != nil {
+		v.recovery.forget(ctx)
+	}
 	if err := v.pins.Forget(a.person); err != nil {
 		return err
 	}

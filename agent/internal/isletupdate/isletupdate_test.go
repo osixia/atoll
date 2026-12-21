@@ -107,26 +107,53 @@ func TestOffered(t *testing.T) {
 	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
 	entry := envlist.Entry{ID: "islet-1", PublisherKey: hex.EncodeToString(public), Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "222222222222", Ephemeral: true}
 	raw, sig := signedCatalog(t, private, "osixia")
-	if v, err := Offered(entry, raw, sig, keys, "stable"); err != nil || v != "111111111111" {
+	if v, _, err := Offered(entry, raw, sig, keys, "stable"); err != nil || v != "111111111111" {
 		t.Fatalf("stable: %q %v", v, err)
 	}
-	if _, err := Offered(entry, raw, sig, keys, catalog.Latest); !errors.Is(err, ErrNotOffered) {
+	if _, _, err := Offered(entry, raw, sig, keys, catalog.Latest); !errors.Is(err, ErrNotOffered) {
 		t.Fatalf("latest, which it has: %v", err)
 	}
-	if _, err := Offered(entry, raw, sig, keys, "test"); !errors.Is(err, ErrNotOffered) {
+	if _, _, err := Offered(entry, raw, sig, keys, "test"); !errors.Is(err, ErrNotOffered) {
 		t.Fatalf("a tag absent: %v", err)
 	}
-	if _, err := Offered(entry, raw, catalog.Sign(raw, other), keys, "stable"); err == nil {
+	if _, _, err := Offered(entry, raw, catalog.Sign(raw, other), keys, "stable"); err == nil {
 		t.Fatal("a catalog signed by a key not admitted")
 	}
 	stranger, strangerSig := signedCatalog(t, private, "someone")
-	if _, err := Offered(entry, stranger, strangerSig, []isletfile.Key{{Publisher: "someone", Public: public}}, "stable"); !errors.Is(err, ErrUnverified) {
+	if _, _, err := Offered(entry, stranger, strangerSig, []isletfile.Key{{Publisher: "someone", Public: public}}, "stable"); !errors.Is(err, ErrUnverified) {
 		t.Fatalf("the catalog of another publisher: %v", err)
 	}
 	used := entry
 	used.Ephemeral = false
-	if _, err := Offered(used, raw, sig, keys, "stable"); !errors.Is(err, ErrNotInBaseState) {
+	if _, _, err := Offered(used, raw, sig, keys, "stable"); !errors.Is(err, ErrNotInBaseState) {
 		t.Fatalf("an islet used: %v", err)
+	}
+}
+
+// A catalog older than the one that gave the islet its version, still
+// signed, offers nothing, renewal included; the same one or a newer does,
+// and so does any while the islet has no date yet (ARCHITECTURE.md 12.9).
+func TestOfferedRefusesOlderCatalog(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
+	entry := envlist.Entry{ID: "islet-1", PublisherKey: hex.EncodeToString(public), Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "222222222222", Ephemeral: true}
+	raw, sig := signedCatalog(t, private, "osixia")
+	generated := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
+	if v, at, err := Offered(entry, raw, sig, keys, "stable"); err != nil || v != "111111111111" || !at.Equal(generated) {
+		t.Fatalf("no date yet: %q %v %v", v, at, err)
+	}
+	entry.CatalogGenerated = generated.Unix()
+	if v, _, err := Offered(entry, raw, sig, keys, "stable"); err != nil || v != "111111111111" {
+		t.Fatalf("the same catalog: %q %v", v, err)
+	}
+	entry.CatalogGenerated = generated.Unix() + 1
+	if _, _, err := Offered(entry, raw, sig, keys, "stable"); !errors.Is(err, ErrOlderCatalog) {
+		t.Fatalf("an older catalog: %v", err)
+	}
+	used := entry
+	used.Ephemeral = false
+	if _, _, err := OfferedRenewal(used, raw, sig, keys, "stable"); !errors.Is(err, ErrOlderCatalog) {
+		t.Fatalf("an older catalog for a renewal: %v", err)
 	}
 }
 
@@ -201,10 +228,10 @@ func TestOfferedIgnoresOtherArchitecture(t *testing.T) {
 	raw, _ = json.Marshal(c)
 	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
 	entry := envlist.Entry{ID: "islet-1", PublisherKey: hex.EncodeToString(public), Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "222222222222", Ephemeral: true}
-	if v, err := Offered(entry, raw, catalog.Sign(raw, key), keys, "stable"); err != nil || v != "111111111111" {
+	if v, _, err := Offered(entry, raw, catalog.Sign(raw, key), keys, "stable"); err != nil || v != "111111111111" {
 		t.Fatalf("stable: %q %v", v, err)
 	}
-	if _, err := Offered(entry, raw, catalog.Sign(raw, key), keys, catalog.Latest); !errors.Is(err, ErrNotOffered) {
+	if _, _, err := Offered(entry, raw, catalog.Sign(raw, key), keys, catalog.Latest); !errors.Is(err, ErrNotOffered) {
 		t.Fatalf("another architecture offered: %v", err)
 	}
 }

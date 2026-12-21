@@ -181,6 +181,13 @@ func ValidProbeText(s string) bool {
 	return len(s) <= 256 && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
+// ValidKernel tells a kernel release the VM may say in its hello, written
+// to the journal of osixia-atoll-agent: bounded, valid UTF-8, no control
+// character.
+func ValidKernel(s string) bool {
+	return len(s) <= 64 && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
 // validDomain tells whether d is a domain name of letters, digits and
 // hyphens, in labels of at most 63 bytes.
 func validDomain(d string) bool {

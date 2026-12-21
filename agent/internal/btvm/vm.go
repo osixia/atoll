@@ -503,7 +503,8 @@ func (m *Manager) result(r *btvmv1.Result) {
 // adapter.
 func (m *Manager) keep(k *btvmv1.Keys) {
 	m.mu.Lock()
-	// Never import new keys from a pairing crossing the lock.
+	// Never import new keys from a pairing crossing the lock. A key
+	// removed meanwhile still loses its keyboard approval.
 	if m.locked() {
 		if m.keys == nil || k.Address != m.keys.Address {
 			m.mu.Unlock()
@@ -520,6 +521,15 @@ func (m *Manager) keep(k *btvmv1.Keys) {
 	changed := m.keys == nil || !proto.Equal(m.keys, k)
 	if changed {
 		m.keys = k
+	}
+	// A keyboard no longer paired loses its answer: paired again, by
+	// itself or by another device that takes its address, it waits for the
+	// person again. A VM that says so wrongly only has a keyboard asked
+	// again.
+	for _, a := range m.answeredKeyboards() {
+		if !slices.ContainsFunc(k.Stored, func(s *btvmv1.Stored) bool { return s.Address == a }) {
+			changed = m.forgetKeyboard(a) || changed
+		}
 	}
 	kept := m.kept()
 	m.mu.Unlock()
@@ -556,6 +566,17 @@ func (m *Manager) Command(ctx context.Context, c *btvmv1.Command) (btvmv1.Error,
 	case e := <-w:
 		if startsBluetooth(c) && m.revoked(c.Id) {
 			return btvmv1.Error_ERROR_REJECTED, nil
+		}
+		if address, ok := c.Action.(*btvmv1.Command_Forget); ok && e == btvmv1.Error_ERROR_UNSPECIFIED {
+			m.mu.Lock()
+			forgotten := m.forgetKeyboard(address.Forget)
+			kept := m.kept()
+			m.mu.Unlock()
+			if forgotten {
+				if err := m.Store.save(kept); err != nil {
+					log.Printf("btvm: forget keyboard: %v", err)
+				}
+			}
 		}
 		return e, nil
 	case <-ctx.Done():

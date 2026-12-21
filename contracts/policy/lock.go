@@ -31,7 +31,7 @@ const (
 var LockDelays = []LockDelay{DelayLid, DelayIdle, DelayOff, DelayAwake}
 
 type lockDelaySpec struct {
-	choices        []int
+	choices       []int
 	usual, public int
 }
 
@@ -49,7 +49,9 @@ func (d LockDelay) Known() bool { _, ok := lockDelaySpecs[d]; return ok }
 func (d LockDelay) Choices() []int { return lockDelaySpecs[d].choices }
 
 // Valid tells minutes offered for d.
-func (d LockDelay) Valid(minutes int) bool { return slices.Contains(lockDelaySpecs[d].choices, minutes) }
+func (d LockDelay) Valid(minutes int) bool {
+	return slices.Contains(lockDelaySpecs[d].choices, minutes)
+}
 
 // Default is the value of d without policy nor choice, usual or for a
 // public place.
@@ -143,13 +145,28 @@ func ResolveLockDelay(d LockDelay, public bool, given *Setting[int], chosen int,
 // network proves the presence there; always. The person may always go
 // there by herself.
 const (
-	PublicNever   = ""
+	PublicNever   = "never"
 	PublicOffsite = "offsite"
 	PublicAlways  = "always"
 )
 
 // PublicPlaces are the values of PublicPlace, never first.
 var PublicPlaces = []string{PublicNever, PublicOffsite, PublicAlways}
+
+func (p Policy) PublicModeLocked() bool {
+	return Imposed(p.PublicPlace, p.Imposed) || p.Locked["publicPlace"] != ""
+}
+
+// PublicMode resolves the personal choice unless the policy imposes one.
+func (p Policy) PublicMode(choice string) string {
+	if !p.PublicModeLocked() && slices.Contains(PublicPlaces, choice) {
+		return choice
+	}
+	if p.PublicPlace != nil {
+		return p.PublicPlace.Value
+	}
+	return PublicNever
+}
 
 func (p Policy) validateLockOff() error {
 	for _, d := range LockDelays {
@@ -159,8 +176,8 @@ func (p Policy) validateLockOff() error {
 			}
 		}
 	}
-	if !slices.Contains(PublicPlaces, p.PublicPlace) {
-		return fmt.Errorf("lieu public invalide : %q", p.PublicPlace)
+	if p.PublicPlace != nil && !slices.Contains(PublicPlaces, p.PublicPlace.Value) {
+		return fmt.Errorf("lieu public invalide : %q", p.PublicPlace.Value)
 	}
 	return nil
 }

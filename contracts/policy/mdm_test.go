@@ -349,3 +349,46 @@ func TestCatalogTokenLocks(t *testing.T) {
 		t.Fatal("token accepted in policy")
 	}
 }
+
+func TestNetworkLocks(t *testing.T) {
+	for _, lock := range []Lock{"", LockPerson, LockAll} {
+		locks := map[string]Lock{}
+		if lock != "" {
+			locks["wifiNetworks"], locks["cableAccount"] = lock, lock
+		}
+		raw := signedMDM(t, MDMPerson, "p1", 1, locks, json.RawMessage(`{"wifiNetworks":{"bureau":{"value":{"ssid":"Bureau","security":"open"}}},"cableAccount":{"value":{"method":"peap","domain":"radius.example.org"}}}`))
+		doc, err := ReadMDM(raw, testAnchor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		layer := &MDMLayer[Policy]{Document: doc.Policy, Locks: doc.Locks}
+		effective := ResolvePolicy(Policy{}, layer)
+		if effective.OrgWiFisNow()["bureau"].Imposed != (lock != "") || effective.CableAccountNow().Imposed != (lock != "") {
+			t.Fatalf("lock %q ignored", lock)
+		}
+		if lock == "" {
+			continue
+		}
+		asked := effective
+		asked.WiFiNetworks = effective.OrgWiFisNow()
+		w := asked.WiFiNetworks["bureau"]
+		w.Imposed = false
+		asked.WiFiNetworks["bureau"] = w
+		asked.CableAccount = effective.CableAccountNow()
+		asked.CableAccount.Imposed = false
+		local, err := LocalizePolicy(Policy{}, asked, layer, Administer)
+		if lock == LockAll {
+			if !errors.Is(err, ErrLockedByOrganization) {
+				t.Fatalf("lifted a lock for everyone: %v", err)
+			}
+			continue
+		}
+		again := ResolvePolicy(local, layer)
+		if err != nil || again.OrgWiFisNow()["bureau"].Imposed || again.CableAccountNow().Imposed {
+			t.Fatalf("administrator could not lift: %v", err)
+		}
+		if !ResolvePolicy(Policy{}, layer).OrgWiFisNow()["bureau"].Imposed {
+			t.Fatal("modified MDM layer")
+		}
+	}
+}

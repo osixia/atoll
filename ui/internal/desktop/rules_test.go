@@ -421,3 +421,41 @@ func TestVaultRequirementIsPerPerson(t *testing.T) {
 		t.Fatal("vault still imposed")
 	}
 }
+
+func TestDelayPolicyLocks(t *testing.T) {
+	agent := &policyAgent{policy: []byte(`{}`)}
+	a := New("", "", "", false, &environments.Simulated{}, settings.PortalCheck{})
+	a.Preferences, a.Agent, a.Settings = preferences.Load(""), &agentclient.Client{IPC: agent}, newRadios()
+	api := &API{app: a}
+	for _, d := range policy.LockDelays {
+		for _, public := range []bool{false, true} {
+			key := d.Key(public)
+			check := func(want int, imposed bool) {
+				t.Helper()
+				p, err := policy.Parse(agent.policy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s := *p.LockDelaySetting(d, public)
+				if s == nil || s.Value != want || s.Imposed != imposed {
+					t.Fatalf("%s: got %+v, want %d imposed=%t", key, s, want, imposed)
+				}
+			}
+			if err := api.FixPolicySetting(key, true); err != nil {
+				t.Fatal(err)
+			}
+			check(d.Default(public), true)
+			minutes := d.Choices()[1]
+			if err := api.SetPolicyLockDelay(string(d), public, minutes); err != nil {
+				t.Fatal(err)
+			}
+			check(minutes, true)
+			for _, imposed := range []bool{false, true} {
+				if err := api.FixPolicySetting(key, imposed); err != nil {
+					t.Fatal(err)
+				}
+				check(minutes, imposed)
+			}
+		}
+	}
+}

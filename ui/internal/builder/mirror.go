@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -17,14 +16,14 @@ import (
 	"github.com/osixia/atoll/contracts/isletfile"
 )
 
-// Mirror copies the catalog published at address, and every file it
-// lists, into dir (ARCHITECTURE.md 12.9): a USB key for a computer without
+// Mirror copies the signed catalog and the files of the requested islets
+// (all by default) into dir (ARCHITECTURE.md 12.9): a key for a computer without
 // Internet, or the server of an organisation. The catalog must be signed by
 // one of keys, or by candidate, a key given for it; each part is checked
 // against its print before it is kept, and one already there and whole is
 // not downloaded again. The catalog is written as it was signed: each part
 // under the name it gives beside it, which Atoll reads on a key.
-func (s *Store) Mirror(ctx context.Context, address, dir string, keys []isletfile.Key, candidate []byte, log io.Writer) (catalog.Catalog, error) {
+func (s *Store) Mirror(ctx context.Context, address, dir string, keys []isletfile.Key, candidate []byte, log io.Writer, selectors ...string) (catalog.Catalog, error) {
 	base, err := CheckURL(address)
 	if err != nil {
 		return catalog.Catalog{}, err
@@ -50,12 +49,16 @@ func (s *Store) Mirror(ctx context.Context, address, dir string, keys []isletfil
 	if err != nil {
 		return catalog.Catalog{}, fmt.Errorf("Ce catalogue n’a pas la signature attendue : %w", err)
 	}
+	items, err := mirrorItems(c, selectors)
+	if err != nil {
+		return catalog.Catalog{}, err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return catalog.Catalog{}, err
 	}
-	for _, it := range c.Items {
+	for _, it := range items {
 		for i, p := range it.Parts {
-			name, ok := besideName(p)
+			name, ok := p.BesideName()
 			if !ok {
 				return catalog.Catalog{}, fmt.Errorf("%s : ce catalogue ne nomme pas ses fichiers à côté de lui, il ne se lit pas sur une clé.", it.ID)
 			}
@@ -83,12 +86,84 @@ func (s *Store) Mirror(ctx context.Context, address, dir string, keys []isletfil
 	if err := writePublicKey(dir, candidate); err != nil {
 		return catalog.Catalog{}, err
 	}
-	// The catalog last: on a key copied in the middle, nothing names a file
-	// that is not there.
+	// Publish the original bytes only after every requested part is ready.
 	if err := os.WriteFile(filepath.Join(dir, catalog.SignatureFile), sig, 0o644); err != nil {
 		return catalog.Catalog{}, err
 	}
 	return c, os.WriteFile(filepath.Join(dir, catalog.File), raw, 0o644)
+}
+
+// Resolve dependencies before touching the destination. Each index is
+// copied once, even when several selected islets use the same base.
+func mirrorItems(c catalog.Catalog, selectors []string) ([]catalog.Item, error) {
+	if len(selectors) == 0 {
+		return c.Items, nil
+	}
+	selected := make([]bool, len(c.Items))
+	seen := make(map[string]bool)
+	for _, selector := range selectors {
+		if seen[selector] {
+			continue
+		}
+		seen[selector] = true
+		id, tag, tagged := strings.Cut(selector, ":")
+		if tagged && !catalog.TagPattern.MatchString(tag) {
+			return nil, fmt.Errorf("Étiquette incorrecte pour %q. Utilisez ID ou ID:TAG.", selector)
+		}
+		found := false
+		// Tagged resolves latest in publication order for each architecture.
+		architectures := make(map[string]bool)
+		for i, it := range c.Items {
+			if it.ID != id {
+				continue
+			}
+			if !tagged {
+				selected[i], found = true, true
+				continue
+			}
+			if architectures[it.Architecture] {
+				continue
+			}
+			architectures[it.Architecture] = true
+			index := c.Tagged(it.Architecture, func(item catalog.Item) bool { return item.ID == id }, tag)
+			if index >= 0 {
+				selected[index], found = true, true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("Aucun îlot ne correspond à %q dans ce catalogue.", selector)
+		}
+	}
+	// Cache the parent index, including -1 for a base. Walk the whole
+	// chain for each root so a shared suffix still counts toward MaxChain.
+	parents := make(map[int]int)
+	for i, it := range c.Items {
+		if !selected[i] {
+			continue
+		}
+		for n, j := 0, i; j >= 0; n++ {
+			if n > isletfile.MaxChain {
+				return nil, fmt.Errorf("%s : les bases forment une boucle ou sont trop nombreuses.", it.ID)
+			}
+			parent, seen := parents[j]
+			if !seen {
+				item := c.Items[j]
+				parent = c.ParentIndex(item)
+				if parent < 0 && item.From != nil {
+					return nil, fmt.Errorf("%s : la base « %s » (version %s, %s) manque dans le catalogue.", item.ID, item.From.Name, item.From.Version, item.Architecture)
+				}
+				parents[j] = parent
+			}
+			j = parent
+		}
+	}
+	items := make([]catalog.Item, 0, len(parents))
+	for i, it := range c.Items {
+		if _, ok := parents[i]; ok {
+			items = append(items, it)
+		}
+	}
+	return items, nil
 }
 
 // mirrorClient and onAtoll are replaced in tests.
@@ -96,22 +171,6 @@ var (
 	mirrorClient = client
 	onAtoll      = func(ctx context.Context) bool { atoll, _, _ := Network(ctx); return atoll }
 )
-
-// besideName is the name a part has beside its catalog, its relative
-// address, a plain file name.
-func besideName(p catalog.Part) (string, bool) {
-	for _, u := range p.URLs {
-		ref, err := url.Parse(u)
-		if err != nil || ref.Scheme != "" || ref.Host != "" {
-			continue
-		}
-		name := path.Clean(ref.Path)
-		if name == path.Base(name) && name != "." && name != ".." && !strings.HasPrefix(name, ".") {
-			return name, true
-		}
-	}
-	return "", false
-}
 
 // whole tells that the file at path is the part p.
 func whole(path string, p catalog.Part) bool {

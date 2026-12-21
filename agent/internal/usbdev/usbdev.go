@@ -55,6 +55,13 @@ func Scan(sys string) ([]*usbvmv1.Device, error) {
 	return devices, nil
 }
 
+// Identity is what the device id under dir (a directory of
+// /sys/bus/usb/devices) declares of itself, read as Scan reads it: its
+// vendor, its product and its serial number, empty without one.
+func Identity(dir, id string) (vendor, product uint32, serial string) {
+	return hex(dir, id, "idVendor"), hex(dir, id, "idProduct"), text(dir, id, "serial")
+}
+
 // text reads a string a device declares about itself, as osixia-atoll-agent accepts
 // it: valid UTF-8, without control characters, of maxText bytes at most. A
 // device declaring anything else must not make the whole inventory

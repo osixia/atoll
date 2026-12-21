@@ -121,6 +121,18 @@ func (p *API) FixPolicySetting(name string, imposed bool) error {
 	if done, err := p.fixAccessibility(name, imposed); done {
 		return err
 	}
+	if name == "publicPlace" {
+		return p.app.editPolicy(func(c *policy.Policy) error {
+			c.PublicPlace = &policy.Setting[string]{Value: c.PublicMode(""), Imposed: imposed}
+			return nil
+		})
+	}
+	if name == "lend" {
+		return p.app.editPolicy(func(c *policy.Policy) error {
+			c.Lend = &policy.Setting[policy.Lend]{Value: policy.LendOf(c.Lend), Imposed: imposed}
+			return nil
+		})
+	}
 	if name == "defaultIslet" {
 		return p.fixDefaultIslet(imposed)
 	}
@@ -200,22 +212,10 @@ func (p *API) SetPolicyScreenOff(minutes int) error {
 	return p.app.Display.SetScreenOff(minutes)
 }
 
-// fixLockDelay imposes, or proposes again, the delay of the lock d, usual or
-// for a public place, at its value of now (ARCHITECTURE.md 11.1.3).
+// Changing the lock keeps the policy value, even with a shorter personal delay.
 func (p *API) fixLockDelay(d policy.LockDelay, public, imposed bool) error {
-	lock := p.app.Station.LockState()
-	for _, delay := range lock.Delays {
-		if delay.Name != string(d) {
-			continue
-		}
-		now := delay.Minutes
-		if public {
-			now = delay.PublicMinutes
-		}
-		return p.app.editPolicy(func(c *policy.Policy) error {
-			*c.LockDelaySetting(d, public) = &policy.Setting[int]{Value: now, Imposed: imposed}
-			return nil
-		})
-	}
-	return errors.New("Le verrouillage passe par l’agent de l’ordinateur.")
+	return p.app.editPolicy(func(c *policy.Policy) error {
+		*c.LockDelaySetting(d, public) = &policy.Setting[int]{Value: policyDelay(c, d, public), Imposed: imposed}
+		return nil
+	})
 }

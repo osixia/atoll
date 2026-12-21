@@ -23,8 +23,8 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-// The catalogues the installation kept with the organization file, copied
-// from the ISO without being checked, are those of the computer, as a
+// The catalogues staged from the ISO and USB keys belong to the computer.
+// Copying them grants no trust. They are served as a
 // catalogue key always plugged in and with no more trust (ARCHITECTURE.md
 // 6.0): the interface reads them as it reads a key's (readIslet), under
 // installmedia.KeptCatalogsBus, and checks their signatures and the files
@@ -69,8 +69,8 @@ type keptCatalogs struct {
 }
 
 type keptTrust struct {
-	keys   string
-	public bool
+	keys         string
+	availability []byte
 }
 
 // list gives the folders of the catalogues, "." for dir itself, in order.
@@ -82,7 +82,7 @@ func (k *keptCatalogs) list() ([]string, error) {
 	}
 	root, err := os.OpenRoot(k.dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		// Not installed from an organization's ISO with catalogues.
+		// No catalogues kept at installation.
 		return nil, err
 	}
 	if err != nil {
@@ -149,39 +149,56 @@ func (k *keptCatalogs) visible() ([]string, error) {
 	for _, f := range folders {
 		t, ok := k.public[f]
 		if !ok || t.keys != id {
-			t = keptTrust{keys: id, public: k.signedBy(f, keys)}
+			t = keptTrust{keys: id, availability: k.availability(f, keys)}
 			k.public[f] = t
 		}
-		if t.public {
+		if t.availability != nil {
 			out = append(out, f)
 		}
 	}
 	return out, nil
 }
 
-// signedBy tells whether the catalogue of folder is signed by one of keys.
-func (k *keptCatalogs) signedBy(folder string, keys []isletfile.Key) bool {
+// Report presence only for a trusted catalogue. No archive is opened.
+func (k *keptCatalogs) availability(folder string, keys []isletfile.Key) []byte {
 	if len(keys) == 0 {
-		return false
+		return nil
 	}
 	root, err := os.OpenRoot(filepath.Join(k.dir, folder))
 	if err != nil {
-		return false
+		return nil
 	}
 	defer root.Close()
 	raw, err := readRootBounded(root, catalog.File, catalog.MaxSize)
 	if err != nil {
-		return false
+		return nil
 	}
 	sig, err := readRootBounded(root, catalog.SignatureFile, 128)
 	if err != nil {
-		return false
+		return nil
 	}
-	if _, err := catalog.Parse(raw, sig, keys); err != nil {
+	c, err := catalog.Parse(raw, sig, keys)
+	if err != nil {
 		log.Printf("kept catalogs: %s not given: %v", folder, err)
-		return false
+		return nil
 	}
-	return true
+	print := sha256.Sum256(raw)
+	result := make([]byte, sha256.Size+len(c.Items))
+	copy(result, print[:])
+	for i, it := range c.Items {
+		for _, p := range it.Parts {
+			name, ok := p.BesideName()
+			if !ok || !partRead(name) {
+				continue
+			}
+			// A partial file or a read error must not trigger a download.
+			if _, err := root.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+				result[sha256.Size+i] = 1
+				break
+			}
+		}
+	}
+	return result
 }
 
 func readRootBounded(root *os.Root, name string, max int64) ([]byte, error) {
@@ -237,7 +254,7 @@ func (k *keptCatalogs) readPart(r *agentv1.Request) ([]byte, error) {
 	index, name, ok := strings.Cut(r.UsbFile.Path, "/")
 	n, err := strconv.Atoi(index)
 	if !ok || err != nil || strconv.Itoa(n) != index || n < 0 || n >= installmedia.MaxKeptCatalogs ||
-		name == "" || strings.Contains(name, "/") || name == "." || name == ".." || !partRead(name) {
+		name == "" || strings.Contains(name, "/") || name == "." || name == ".." || (name != installmedia.KeptAvailability && !partRead(name)) {
 		return nil, errKeptCatalog
 	}
 	folders, err := k.visible()
@@ -246,6 +263,16 @@ func (k *keptCatalogs) readPart(r *agentv1.Request) ([]byte, error) {
 	}
 	if n >= len(folders) {
 		return nil, fs.ErrNotExist
+	}
+	if name == installmedia.KeptAvailability {
+		k.mu.Lock()
+		data := k.public[folders[n]].availability
+		k.mu.Unlock()
+		if data == nil {
+			return nil, errKeptCatalog
+		}
+		start := min(uint64(len(data)), r.UsbOffset)
+		return slices.Clone(data[start:min(uint64(len(data)), start+uint64(r.UsbLength))]), nil
 	}
 	root, err := os.OpenRoot(filepath.Join(k.dir, folders[n]))
 	if err != nil {

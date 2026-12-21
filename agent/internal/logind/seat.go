@@ -76,12 +76,13 @@ func (s *Seat) activeSession() (dbus.ObjectPath, error) {
 	return session, nil
 }
 
-// Shows tells whether the process pid, of the account uid, is in the
-// session shown on the screen: not in one left in the background nor a
-// remote one. A process outside any session, as the programs a desktop
-// starts from the service manager of the account (a terminal under GNOME),
-// counts when the session on the screen is of its account.
-func (s *Seat) Shows(ctx context.Context, pid int32, uid uint32) (bool, error) {
+// Shows tells whether the process pid is in the session shown on the
+// screen: not in one left in the background nor a remote one. A process in
+// no session is refused (ARCHITECTURE.md 6.2), as a service of the service
+// manager of the account, which a remote connection of the same account
+// may start: the interface runs in the session, under labwc, as do the
+// tools of the development session.
+func (s *Seat) Shows(ctx context.Context, pid int32) (bool, error) {
 	if pid <= 0 {
 		return false, errors.New("invalid process")
 	}
@@ -91,18 +92,19 @@ func (s *Seat) Shows(ctx context.Context, pid int32, uid uint32) (bool, error) {
 	}
 	var session dbus.ObjectPath
 	err = s.conn.Object(service, path).CallWithContext(ctx, manager+".GetSessionByPID", 0, uint32(pid)).Store(&session)
-	if err == nil {
-		return session == active, nil
+	return inSession(active, session, err)
+}
+
+// inSession tells, from the answer of GetSessionByPID, session or err,
+// whether a process is in the session active.
+func inSession(active, session dbus.ObjectPath, err error) (bool, error) {
+	if noSession(err) {
+		return false, nil
 	}
-	if !noSession(err) {
+	if err != nil {
 		return false, err
 	}
-	var props map[string]dbus.Variant
-	if err := s.conn.Object(service, active).CallWithContext(ctx, properties+".GetAll", 0, sessionInterface).Store(&props); err != nil {
-		return false, err
-	}
-	shown, ok := Servable(props)
-	return ok && shown == uid, nil
+	return session == active, nil
 }
 
 // noSession tells whether err is logind saying a process is in no session.

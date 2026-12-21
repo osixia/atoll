@@ -95,6 +95,9 @@ type Prepared struct {
 	// former version aside.
 	Renew bool `json:"renew,omitempty"`
 	Keep  bool `json:"keep,omitempty"`
+	// Generated is the date, Unix seconds, of the signed catalog that
+	// offered the version, kept with the islet once it has it.
+	Generated int64 `json:"generated,omitempty"`
 }
 
 var ErrState = errors.New("Les informations des mises à jour ne peuvent pas être vérifiées. Contactez votre assistance.")
@@ -315,6 +318,8 @@ func (s *State) prepare(id string, p Prepared) error {
 		a.Transaction, b.Transaction = "", ""
 		a.Started, b.Started = false, false
 		a.Completed, b.Completed = false, false
+		// A newer catalog naming the same version prepares nothing new.
+		a.Generated, b.Generated = 0, 0
 		if a == b && len(old.Transaction) == 32 {
 			return nil
 		}
@@ -351,14 +356,18 @@ func (s *State) Prepared(id string) (Prepared, bool) {
 }
 
 // Plan remembers the first sighting even when a partial search omits an
-// islet. Only offers in this search can authorize a replacement.
-func (s *State) Plan(now time.Time, c policy.Computer, offers []Offer) (Plan, error) {
+// islet. Only offers in this search can authorize a replacement. The
+// islets of kept, whose offer was left out as not valid, keep what was
+// seen of them as it was: neither offered anew nor withdrawn.
+func (s *State) Plan(now time.Time, c policy.Computer, offers []Offer, kept ...string) (Plan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before := s.f
 	seen := make(map[string]Seen, len(before.Seen))
 	for id, old := range before.Seen {
-		old.Inactive = true
+		if !slices.Contains(kept, id) {
+			old.Inactive = true
+		}
 		seen[id] = old
 	}
 	for _, o := range offers {

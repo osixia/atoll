@@ -74,3 +74,22 @@ func TestNoSession(t *testing.T) {
 		t.Fatal("another error taken for no session")
 	}
 }
+
+// TestInSession: only a process of the session on the screen is served; one
+// in no session, as a service of the account started from a remote
+// connection, is refused like one of another session.
+func TestInSession(t *testing.T) {
+	const active = dbus.ObjectPath("/org/freedesktop/login1/session/_32")
+	if shown, err := inSession(active, active, nil); !shown || err != nil {
+		t.Fatalf("the session on the screen: %v %v", shown, err)
+	}
+	if shown, err := inSession(active, "/org/freedesktop/login1/session/_33", nil); shown || err != nil {
+		t.Fatalf("another session: %v %v", shown, err)
+	}
+	if shown, err := inSession(active, "", dbus.Error{Name: "org.freedesktop.login1.NoSessionForPID"}); shown || err != nil {
+		t.Fatalf("no session: %v %v", shown, err)
+	}
+	if shown, err := inSession(active, "", errors.New("bus lost")); shown || err == nil {
+		t.Fatalf("bus lost: %v %v", shown, err)
+	}
+}

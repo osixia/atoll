@@ -295,6 +295,7 @@ type Portal struct {
 	// Unavailable: this computer cannot show its page (no portal VM, or no
 	// firewall VM for it to go out through, ARCHITECTURE.md 9.4).
 	Unavailable bool `json:"unavailable"`
+	PagesOff    bool `json:"pagesOff,omitempty"`
 	// Refused: the policy keeps its page from opening; Unavailable too.
 	Refused bool `json:"refused,omitempty"`
 }

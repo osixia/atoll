@@ -7,6 +7,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // errReserved refuses a reserved function while the administrator mode is
@@ -30,6 +31,9 @@ func reserved(r *agentv1.Request) bool {
 		return true
 	// So does lending a device to the computer, at the request of the
 	// person (ARCHITECTURE.md 11.6.1); giving it back does not.
+	case agentv1.Action_ACTION_SET_LEND_PREFERENCE:
+		// Automatic lending must not bypass the administrator code for a loan.
+		return policy.Lend(r.Id) == policy.LendAlways
 	case agentv1.Action_ACTION_USB_LEND:
 		return true
 	// Who holds each function is the computer's (ARCHITECTURE.md 11.6.5):

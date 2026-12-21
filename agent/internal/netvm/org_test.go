@@ -25,32 +25,28 @@ func byName(c *netvmv1.Config, ssid string) *netvmv1.Connection {
 	return nil
 }
 
-// The store follows the policy: the imposed network as it says, in place
-// of the person's, the proposed one added once, the enterprise one with
-// its method and domain; an imposed network the policy leaves goes, its
-// password with it, a proposed one stays the person's.
 func TestOrganize(t *testing.T) {
 	c := &netvmv1.Config{Connections: []*netvmv1.Connection{
-		{Id: "aaaaaaaaaaaa", Ssid: []byte("Maison"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: "le sien", Wpa3: true},
+		{Id: "aaaaaaaaaaaa", Ssid: []byte("Maison"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: "le sien ici", Wpa3: true},
 		{Id: "bbbbbbbbbbbb", Ssid: []byte("Bureau"), Security: netvmv1.Security_SECURITY_ENTERPRISE,
 			Enterprise: &netvmv1.Enterprise{Method: netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP, Identity: "anne", Password: "secret", Domain: "faux.exemple.fr"}},
 	}, Wired: []*netvmv1.Wired{{Mac: "00:00:5e:00:53:10", Enterprise: &netvmv1.Enterprise{Method: netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP, Identity: "anne", Password: "secret", Domain: "faux.exemple.fr"}}}}
 	r := orgRules
-	r.Cable = &OrgCable{Method: netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS, Domain: "radius.exemple.fr"}
+	r.Cable = &OrgCable{Imposed: true, Method: netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS, Domain: "radius.exemple.fr"}
 	if !organize(c, r) {
 		t.Fatal("unchanged")
 	}
-	if n := byName(c, "Maison"); n.Id != "aaaaaaaaaaaa" || n.Password != "mot de passe" || !n.Organization || !n.Wpa3 {
+	if n := byName(c, "Maison"); n.Id != "aaaaaaaaaaaa" || n.Password != "le sien ici" || n.Organization || !n.Wpa3 {
 		t.Fatalf("imposed: %v", n)
 	}
-	if n := byName(c, "Gare"); n == nil || n.Organization || !slices.Contains(c.Proposed, "gare") {
+	if n := byName(c, "Gare"); n == nil || !n.Organization || len(c.Proposed) != 0 {
 		t.Fatalf("proposed: %v %v", n, c.Proposed)
 	}
-	if e := byName(c, "Bureau").Enterprise; e.Domain != "radius.exemple.fr" || e.Method != netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS || e.Identity != "anne" {
-		t.Fatalf("enterprise: %v", e)
+	if byName(c, "Bureau") != nil || len(c.Wired) != 0 {
+		t.Fatal("credentials rebound to a different server")
 	}
-	if e := c.Wired[0].Enterprise; e.Domain != "radius.exemple.fr" || e.Identity != "anne" {
-		t.Fatalf("cable: %v", e)
+	if n := byName((&Manager{Config: Config{Rules: r}}).given(c), "Maison"); n.Password != "mot de passe" {
+		t.Fatal("personal password used under lock")
 	}
 	if err := ValidateConfig(c); err != nil {
 		t.Fatal(err)
@@ -59,13 +55,14 @@ func TestOrganize(t *testing.T) {
 		t.Fatal("changed again")
 	}
 	// The person forgot the proposed network: it does not come back.
+	c.Proposed = []string{"gare"}
 	c.Connections = slices.DeleteFunc(c.Connections, func(n *netvmv1.Connection) bool { return string(n.Ssid) == "Gare" })
 	if organize(c, r) || byName(c, "Gare") != nil {
 		t.Fatal("forgotten network back")
 	}
 	// The policy no longer gives them.
 	organize(c, Rules{})
-	if byName(c, "Maison") != nil || byName(c, "Bureau") == nil || len(c.Proposed) != 0 {
+	if byName(c, "Maison") == nil || byName(c, "Bureau") != nil || len(c.Proposed) != 0 {
 		t.Fatalf("left: %v", c)
 	}
 }
@@ -121,9 +118,11 @@ func TestOrgNetworks(t *testing.T) {
 	if len(given.Proposed) != 0 || slices.ContainsFunc(given.Connections, func(n *netvmv1.Connection) bool { return n.Organization }) {
 		t.Fatalf("marks given: %v", given)
 	}
-	// The account of the person, with the method and the domain of the
-	// policy whatever the interface sent.
-	if err := m.Join(ctx, &agentv1.WifiLogin{Ssid: []byte("Bureau"), Enterprise: &agentv1.EnterpriseLogin{Identity: "anne", Password: "secret", Domain: "faux.exemple.fr"}}); err != nil {
+	// A stale form must not silently send credentials to a new server.
+	if err := m.Join(ctx, &agentv1.WifiLogin{Ssid: []byte("Bureau"), Enterprise: &agentv1.EnterpriseLogin{Identity: "anne", Password: "secret", Domain: "old.example.org"}}); err != errBadAccount {
+		t.Fatalf("stale login: %v", err)
+	}
+	if err := m.Join(ctx, &agentv1.WifiLogin{Ssid: []byte("Bureau"), Enterprise: &agentv1.EnterpriseLogin{Identity: "anne", Password: "secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	for c := range vm.configs {
@@ -182,18 +181,16 @@ func TestImposedThenProposed(t *testing.T) {
 	organize(c, proposed)
 	organize(c, imposed)
 	byName(c, "Maison").Address = address
-	if !organize(c, proposed) {
-		t.Fatal("unchanged")
-	}
-	if n := byName(c, "Maison"); n == nil || n.Organization || n.Password != "mot de passe" || n.Address.GetAddress() != "192.0.2.10/24" {
+	organize(c, proposed)
+	if n := byName(c, "Maison"); n == nil || !n.Organization || n.Password != "mot de passe" || n.Address.GetAddress() != "192.0.2.10/24" {
 		t.Fatalf("proposed again: %v", n)
 	}
 	if err := ValidateConfig(c); err != nil {
 		t.Fatal(err)
 	}
-	// No longer in the policy: the person's, kept.
+	// A policy password never becomes a personal password.
 	organize(c, Rules{})
-	if n := byName(c, "Maison"); n == nil || n.Password != "mot de passe" {
+	if n := byName(c, "Maison"); n != nil {
 		t.Fatalf("left: %v", n)
 	}
 }
@@ -236,5 +233,100 @@ func TestOrgRefusalSaysWho(t *testing.T) {
 	// Each by its own setting: only networkKinds locked.
 	if got := (Rules{OnlyOrgBy: policy.SetByOrganization}).orgRefusal(ErrOrgImposed); got != ErrOrgImposed {
 		t.Fatalf("wifiNetworks not locked: %v", got)
+	}
+}
+
+func TestProposedPasswordAndForget(t *testing.T) {
+	m := &Manager{Config: Config{Store: t.TempDir() + "/network.pb"}}
+	apply := func(password string, imposed bool) {
+		t.Helper()
+		if err := m.SetRules(t.Context(), Rules{OrgWiFis: []OrgWiFi{{Key: "bureau", SSID: []byte("Bureau"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: password, Imposed: imposed}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("premier exemple", false)
+	apply("second exemple", false)
+	saved := m.Snapshot().Saved
+	if len(saved) != 1 || saved[0].Imposed || byName(m.config, "Bureau").Password != "second exemple" {
+		t.Fatal("proposal not updated")
+	}
+	id := saved[0].Id
+	personal := &netvmv1.Connection{Ssid: []byte("Bureau"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: "choix personnel"}
+	if _, err := m.Save(personal, true); err != nil {
+		t.Fatal(err)
+	}
+	apply("autre exemple", true)
+	m.Revert(id)
+	if byName(m.config, "Bureau").Password != "autre exemple" {
+		t.Fatal("restored stale password")
+	}
+	apply("autre exemple", false)
+	if _, err := m.Save(personal, true); err != nil {
+		t.Fatal(err)
+	}
+	m.Confirm(id)
+	apply("nouvel exemple", false)
+	if byName(m.given(m.config), "Bureau").Password != personal.Password {
+		t.Fatal("lost personal password")
+	}
+	apply("mot obligatoire", true)
+	if byName(m.given(m.config), "Bureau").Password != "mot obligatoire" || m.Forget(id) != ErrOrgImposed {
+		t.Fatal("lock ignored")
+	}
+	apply("nouvel exemple", false)
+	if byName(m.given(m.config), "Bureau").Password != personal.Password {
+		t.Fatal("lost preference during lock")
+	}
+	if err := m.Forget(id); err != nil {
+		t.Fatal(err)
+	}
+	apply("encore un exemple", false)
+	if byName(m.config, "Bureau") != nil {
+		t.Fatal("forgotten network returned")
+	}
+	apply("mot obligatoire", true)
+	if byName(m.config, "Bureau") == nil {
+		t.Fatal("lock ignored after forget")
+	}
+	apply("dernier exemple", false)
+	if byName(m.config, "Bureau") != nil {
+		t.Fatal("forgotten network returned after lock")
+	}
+}
+
+func TestEnterpriseProposal(t *testing.T) {
+	const peap = netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP
+	const ttls = netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS
+	for _, custom := range []bool{false, true} {
+		for _, changeMethod := range []bool{false, true} {
+			server := "radius.example.org"
+			login := func() *netvmv1.Enterprise {
+				e := &netvmv1.Enterprise{Identity: "test", Password: "exemple", Method: peap, Domain: server}
+				if custom {
+					e.Domain = "personal.example.org"
+				}
+				return e
+			}
+			c := &netvmv1.Config{Connections: []*netvmv1.Connection{{Ssid: []byte("Bureau"), Security: netvmv1.Security_SECURITY_ENTERPRISE, Enterprise: login()}}, Wired: []*netvmv1.Wired{{Enterprise: login()}}}
+			r := Rules{OrgWiFis: []OrgWiFi{{SSID: []byte("Bureau"), Security: netvmv1.Security_SECURITY_ENTERPRISE, Method: peap, Domain: server}}, Cable: &OrgCable{Method: peap, Domain: server}}
+			organize(c, r)
+			if len(c.Wired) != 1 || len(c.Connections) != 1 {
+				t.Fatal("lost login")
+			}
+			if changeMethod {
+				r.OrgWiFis[0].Method, r.Cable.Method = ttls, ttls
+			} else {
+				r.OrgWiFis[0].Domain, r.Cable.Domain = "new.example.org", "new.example.org"
+			}
+			organize(c, r)
+			if (len(c.Wired) == 1) != custom || (len(c.Connections) == 1) != custom {
+				t.Fatal("wrong login retained after change")
+			}
+			r.OrgWiFis[0].Imposed, r.Cable.Imposed = true, true
+			organize(c, r)
+			if len(c.Wired) != 0 || len(c.Connections) != 0 {
+				t.Fatal("login redirected")
+			}
+		}
 	}
 }

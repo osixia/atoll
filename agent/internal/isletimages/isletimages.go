@@ -43,7 +43,11 @@ var ErrDisk = errors.New("Le disque de cet îlot ne correspond pas à son fichie
 var validPrint = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Has tells whether dir keeps the image of print.
-func Has(dir, print string) bool {
+func Has(dir, print string) bool { return HasOf(dir, print, uint32(os.Geteuid())) }
+
+// HasOf is Has for the images owner keeps, read from another account: the
+// worker of an islet, which runs as it, reads those osixia-atoll-agent keeps.
+func HasOf(dir, print string, owner uint32) bool {
 	if !validPrint.MatchString(print) {
 		return false
 	}
@@ -52,7 +56,7 @@ func Has(dir, print string) bool {
 		return false
 	}
 	st, ok := parent.Sys().(*syscall.Stat_t)
-	if !ok || st.Uid != uint32(os.Geteuid()) || parent.Mode().Perm()&0022 != 0 {
+	if !ok || st.Uid != owner || parent.Mode().Perm()&0022 != 0 {
 		return false
 	}
 	info, err := os.Lstat(filepath.Join(dir, print, diskFile))
@@ -60,7 +64,7 @@ func Has(dir, print string) bool {
 		return false
 	}
 	file, ok := info.Sys().(*syscall.Stat_t)
-	return ok && file.Uid == uint32(os.Geteuid()) && file.Nlink == 1
+	return ok && file.Uid == owner && file.Nlink == 1
 }
 
 // Keep copies the disk at path, of manifest m (manifest and signature its
@@ -74,7 +78,16 @@ func Keep(dir string, m isletfile.Manifest, manifest, signature []byte, path str
 	return KeepContext(context.Background(), dir, m, manifest, signature, path, owner, progress)
 }
 func KeepContext(ctx context.Context, dir string, m isletfile.Manifest, manifest, signature []byte, path string, owner int, progress func(done int64)) error {
-	return keepFile(ctx, dir, m.Disk.SHA256, m.Disk.Size, manifest, signature, nil, path, owner, progress)
+	return keepFile(ctx, dir, m.Disk.SHA256, m.Disk.Size, manifest, signature, nil, path, owner, progress, nil)
+}
+
+// KeepChecked is KeepContext whose copy is published only if check, run once
+// the copy is complete, still admits it: a trust withdrawn during a copy
+// never leaves the image kept. When the image is already kept, by this call
+// or another, check is still run, and its refusal returned, but the image,
+// not of this call, is left.
+func KeepChecked(ctx context.Context, dir string, m isletfile.Manifest, manifest, signature []byte, path string, owner int, progress func(done int64), check func() error) error {
+	return keepFile(ctx, dir, m.Disk.SHA256, m.Disk.Size, manifest, signature, nil, path, owner, progress, check)
 }
 
 // KeepFrozen keeps the frozen state of an islet, written by its account at
@@ -85,15 +98,18 @@ func KeepFrozen(ctx context.Context, dir, print string, size int64, manifest, si
 	if len(frozen) == 0 {
 		return ErrDisk
 	}
-	return keepFile(ctx, dir, print, size, manifest, signature, frozen, path, owner, nil)
+	return keepFile(ctx, dir, print, size, manifest, signature, frozen, path, owner, nil, nil)
 }
 
-func keepFile(ctx context.Context, dir, print string, size int64, manifest, signature, frozen []byte, path string, owner int, progress func(done int64)) error {
+func keepFile(ctx context.Context, dir, print string, size int64, manifest, signature, frozen []byte, path string, owner int, progress func(done int64), check func() error) error {
 	if !validPrint.MatchString(print) || size <= 0 || owner < 0 {
 		return ErrDisk
 	}
+	if check == nil {
+		check = func() error { return nil }
+	}
 	if Has(dir, print) {
-		return nil
+		return check()
 	}
 	src, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -139,10 +155,13 @@ func keepFile(ctx context.Context, dir, print string, size int64, manifest, sign
 	if err := os.Chmod(temporary, 0o755); err != nil {
 		return err
 	}
+	if err := check(); err != nil {
+		return err
+	}
 	if err := os.Rename(temporary, filepath.Join(dir, print)); err != nil {
 		// Kept meanwhile by another copy of the same print.
 		if Has(dir, print) {
-			return nil
+			return check()
 		}
 		return err
 	}
@@ -169,6 +188,9 @@ func copyHashed(src io.Reader, path string, size int64, print string, progress f
 	}
 	n, err := io.Copy(w, io.LimitReader(src, size+1))
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return context.Canceled
+		}
 		var errno syscall.Errno
 		if errors.As(err, &errno) && errno == syscall.ENOSPC {
 			return errors.New("Il n’y a plus assez de place sur cet ordinateur pour cet îlot.")

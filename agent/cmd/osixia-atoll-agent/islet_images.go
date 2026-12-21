@@ -109,18 +109,28 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 			if err != nil || len(chain) >= isletfile.MaxChain {
 				return isletimages.ErrChain
 			}
-			if err := isletimages.CheckRevocations(dir, s.images, m.From.SHA256, s.revocations()); err != nil {
-				return err
-			}
 		}
-		err := isletimages.KeepContext(ctx, target, m, manifest, signature, path, session, progress)
-		if err == nil {
+		// The signer of the image, of its proof and of every image under
+		// it: checked before the copy, and again once it is complete,
+		// before it is published, trust being withdrawn meanwhile.
+		revocation := func() error {
 			revoked := s.revocations()
 			if isletfile.RevokedID(isletfile.SignerID(signature), revoked) ||
 				proof != nil && isletfile.RevokedID(isletfile.SignerID(proof.Signature), revoked) {
 				return isletfile.ErrRevoked
 			}
-			err = isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, revoked)
+			if m.From != nil {
+				return isletimages.CheckRevocations(dir, s.images, m.From.SHA256, revoked)
+			}
+			return nil
+		}
+		if err := revocation(); err != nil {
+			return err
+		}
+		err := isletimages.KeepChecked(ctx, target, m, manifest, signature, path, session, progress, revocation)
+		if err == nil {
+			// Its own stored signature too, when it was already kept.
+			err = isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, s.revocations())
 		}
 		if err == nil && proof != nil {
 			err = isletimages.RegistryProof(target, m.Disk.SHA256, proof.Catalog, proof.Signature)
@@ -184,7 +194,9 @@ func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already 
 	if j, ok := k.jobs[jobKey]; ok {
 		state := &agentv1.IsletImageKeep{Sha256: print, Done: j.done, Total: j.total, Finished: j.finished}
 		if j.finished {
-			if j.err != nil {
+			if errors.Is(j.err, context.Canceled) {
+				state.Error = "La copie a été annulée."
+			} else if j.err != nil {
 				state.Error = j.err.Error()
 			}
 			delete(k.jobs, jobKey)
@@ -228,7 +240,9 @@ func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already 
 		k.mu.Lock()
 		j.finished, j.err = true, err
 		k.mu.Unlock()
-		if err != nil {
+		if errors.Is(err, context.Canceled) {
+			log.Printf("islets: image %s copy cancelled", print)
+		} else if err != nil {
 			log.Printf("islets: image %s not kept: %v", print, err)
 		}
 		changed()

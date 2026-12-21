@@ -86,7 +86,13 @@ coupé, son UKI d’installation n’étant signée par aucune clé de démarrag
 `secureboot/` à côté de `system.key`, ou `-secureboot`) : db signe
 systemd-boot et les UKI des emplacements, par `systemd-sbsign` qu’appelle
 ukify, et l’arbre porte les fichiers qui les enrôlent
-(`/usr/lib/osixia-atoll/secureboot/*.auth`).
+(`/usr/lib/osixia-atoll/secureboot/*.auth`). Il fait aussi, dans le même
+dossier, la clé d’essai de la politique du PCR 11 (`tpm2-pcr.key`, et sa
+partie publique `tpm2-pcr-public-key.pem`) : ukify signe avec elle les
+valeurs du PCR 11 de chaque UKI dans son initramfs (phase `enter-initrd`) et
+y met la clé publique, que l’arbre porte aussi pour `osixia-atoll-agent`
+(ARCHITECTURE.md 6.0.1, « Liaison au TPM »). Un dossier de clés fait avant
+la reçoit par `keygen -pcr -out DIR`.
 
 Pour des deltas petits, l’arbre est allégé avant son initramfs
 (`internal/system/slim.go`) : modules du noyau décompressés puis `depmod`,

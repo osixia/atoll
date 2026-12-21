@@ -76,13 +76,37 @@ func TestStartKey(t *testing.T) {
 	}
 }
 
+// The key of data: random, in the /etc of root, readable by root alone,
+// never written over.
+func TestDataKey(t *testing.T) {
+	etc := t.TempDir()
+	file, err := dataKey(etc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file != filepath.Join(etc, "cryptsetup-keys.d/osixia-atoll-data.key") {
+		t.Fatal(file)
+	}
+	b, _ := os.ReadFile(file)
+	st, _ := os.Stat(file)
+	dir, _ := os.Stat(filepath.Dir(file))
+	if len(b) != 32 || st.Mode().Perm() != 0o400 || dir.Mode().Perm() != 0o700 {
+		t.Fatalf("%d bytes, %v, %v", len(b), st.Mode(), dir.Mode())
+	}
+	if _, err := dataKey(etc); err == nil {
+		t.Fatal("key written over")
+	}
+}
+
 func TestDataCrypttab(t *testing.T) {
 	etc := t.TempDir()
 	if err := dataMountEncrypted(etc, "33333333-3333-4333-8333-333333333333"); err != nil {
 		t.Fatal(err)
 	}
 	tab, _ := os.ReadFile(filepath.Join(etc, "crypttab"))
-	if !strings.Contains(string(tab), "\nosixia-atoll-data /dev/disk/by-partuuid/33333333-3333-4333-8333-333333333333 none tpm2-device=auto,headless\n") {
+	// By its key in root, never by the TPM.
+	if !strings.Contains(string(tab), "\nosixia-atoll-data /dev/disk/by-partuuid/33333333-3333-4333-8333-333333333333 /etc/cryptsetup-keys.d/osixia-atoll-data.key headless\n") ||
+		strings.Contains(string(tab), "tpm2") {
 		t.Fatalf("%s", tab)
 	}
 	unit, _ := os.ReadFile(filepath.Join(etc, "systemd/system", dataUnit))

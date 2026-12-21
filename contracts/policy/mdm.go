@@ -27,8 +27,8 @@ import (
 // the document (LocalizePolicy, LocalizeComputer).
 //
 // A setting is a field of the document, by its JSON name: a map (islets,
-// Wi-Fi networks…) is one setting, locked whole, what it gives inside
-// imposed or proposed for the person as the MDM writes it.
+// Wi-Fi networks…) is one setting, locked whole, with Wi-Fi entries following the lock
+// of the list.
 
 // Lock is the level the MDM gives a setting, in its documents and in what
 // osixia-atoll-agent shows (Locked).
@@ -181,8 +181,7 @@ func ReadMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
 	case MDMPerson:
 		if c.Policy, err = Parse(d.Document); err == nil {
 			err = givenByMDM(reflect.ValueOf(c.Policy), c.Policy.Imposed, d.Locks)
-			// In the form the local documents are compared in: the Wi-Fi
-			// networks always imposed.
+			// Compare with the canonical form of local documents.
 			c.Policy = canonical(c.Policy).Normalized()
 		}
 	default:
@@ -228,6 +227,12 @@ func givenByMDM(doc reflect.Value, imposed bool, locks map[string]Lock) error {
 	for _, f := range documentFields(doc.Type()) {
 		v := doc.Field(f.index)
 		switch {
+		case f.key == "wifiNetworks":
+			for _, w := range v.Interface().(map[string]Setting[OrgWiFi]) {
+				if w.Imposed {
+					return fmt.Errorf("%s : les verrous disent ce qui est imposé", f.key)
+				}
+			}
 		case f.mark && !v.IsZero():
 			return fmt.Errorf("marque locale %s", f.key)
 		case f.setting && v.Interface().(settingValue).imposedMark():
@@ -433,6 +438,15 @@ func resolve(out, local, mdm reflect.Value, locks map[string]Lock, lifted []stri
 // strong tells a value of the administrator over a lock of the MDM for the
 // person: a setting imposed, or a rule given, which has no default.
 func strong(f documentField, v reflect.Value) bool {
+	// A lock covers the list as a whole. A mixed list needs an explicit lift.
+	if networks, ok := v.Interface().(map[string]Setting[OrgWiFi]); ok {
+		for _, w := range networks {
+			if !w.Imposed {
+				return false
+			}
+		}
+		return len(networks) > 0
+	}
 	if f.setting {
 		return v.Interface().(settingValue).imposedMark()
 	}
@@ -440,6 +454,14 @@ func strong(f documentField, v reflect.Value) bool {
 }
 
 func withImposed(f documentField, v reflect.Value, imposed bool) reflect.Value {
+	if networks, ok := v.Interface().(map[string]Setting[OrgWiFi]); ok && networks != nil {
+		out := make(map[string]Setting[OrgWiFi], len(networks))
+		for k, w := range networks {
+			w.Imposed = imposed
+			out[k] = w
+		}
+		return reflect.ValueOf(out)
+	}
 	if !f.setting || v.IsNil() {
 		return v
 	}

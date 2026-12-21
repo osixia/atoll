@@ -238,6 +238,12 @@ func (g *Gateway) serveInstance(ctx context.Context, id, path string) {
 		delete(g.pending, id)
 		g.mu.Unlock()
 	}()
+	// An islet kept away after a violation or a flood is connected again
+	// only once its cooldown is over (ARCHITECTURE.md 7.1).
+	if wait := g.blockedFor(id, time.Now()); wait > 0 {
+		time.AfterFunc(wait, g.wakeScan)
+		return
+	}
 	if err := g.takeGuest(id, 0, 0, time.Now()); err != nil {
 		g.again(path, nil)
 		return
@@ -255,6 +261,9 @@ func (g *Gateway) serveInstance(ctx context.Context, id, path string) {
 	in := &instance{id: id, conn: conn}
 	if err := g.handshake(in); err != nil {
 		log.Printf("instance %s: handshake: %v", id, err)
+		if isViolation(err) {
+			g.penalize(id, time.Now())
+		}
 		return
 	}
 	g.mu.Lock()
@@ -272,6 +281,9 @@ func (g *Gateway) serveInstance(ctx context.Context, id, path string) {
 	}
 	g.notifyUI(&gatewayv1.GatewayMessage{Message: &gatewayv1.GatewayMessage_InstanceConnected{InstanceConnected: &gatewayv1.InstanceConnected{InstanceId: id, Update: in.update}}})
 	err = g.readInstance(in)
+	if isViolation(err) {
+		g.penalize(id, time.Now())
+	}
 	g.mu.Lock()
 	// Let go for another account (serveUI), it was never told to it.
 	current := g.instances[id] == in
@@ -308,15 +320,15 @@ func (g *Gateway) handshake(in *instance) error {
 	}
 	hello := m.GetHello()
 	if hello == nil {
-		return errors.New("first message is not hello")
+		return violation{errors.New("first message is not hello")}
 	}
 	if hello.GetProtocolVersion() < MinProtocolVersion {
-		return fmt.Errorf("unsupported protocol version %d", hello.GetProtocolVersion())
+		return violation{fmt.Errorf("unsupported protocol version %d", hello.GetProtocolVersion())}
 	}
 	in.version = min(hello.GetProtocolVersion(), ProtocolVersion)
 	if hello.Update != nil {
 		if in.version < 6 || guestpackage.CheckCapability(hello.Update) != nil {
-			return errors.New("invalid update capability")
+			return violation{errors.New("invalid update capability")}
 		}
 		in.update = hello.Update
 	}
@@ -350,7 +362,7 @@ func (g *Gateway) readInstance(in *instance) error {
 		}
 		if capability := m.GetUpdate(); capability != nil {
 			if in.version < 6 || guestpackage.CheckCapability(capability) != nil {
-				return errors.New("invalid update capability")
+				return violation{errors.New("invalid update capability")}
 			}
 			if time.Since(in.lastUpdate) < time.Second {
 				continue
@@ -364,7 +376,7 @@ func (g *Gateway) readInstance(in *instance) error {
 		}
 		offer := m.GetSendOffer()
 		if offer == nil || in.version < filesVersion {
-			return errors.New("unexpected guest message")
+			return violation{errors.New("unexpected guest message")}
 		}
 		if err := g.offer(in, offer); err != nil {
 			return err
@@ -379,10 +391,10 @@ func (g *Gateway) readInstance(in *instance) error {
 // nothing was sent.
 func (g *Gateway) offer(in *instance, o *guestagentv1.SendOffer) error {
 	if o.GetOfferId() == 0 {
-		return errors.New("offer without identifier")
+		return violation{errors.New("offer without identifier")}
 	}
 	if err := files.CheckName(o.GetName()); err != nil {
-		return err
+		return violation{err}
 	}
 	_, err := files.CheckOffer(o, files.MaxTotalSize)
 	report := &gatewayv1.SendOffer{InstanceId: in.id, OfferId: o.GetOfferId(), Name: o.GetName(),

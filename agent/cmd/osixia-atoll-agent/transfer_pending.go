@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/policybundle"
@@ -39,6 +40,10 @@ type pendingTicket struct {
 	Nonce       []byte `json:"nonce"`
 	Wrapped     []byte `json:"wrapped"`
 	Recovery    []byte `json:"recovery,omitempty"`
+	// RecoveryKey is the print of the key of the administrator Recovery
+	// is sealed for: a former one is kept while data waits for it
+	// (ARCHITECTURE.md 12.10).
+	RecoveryKey string `json:"recoveryKey,omitempty"`
 	// Bound is the key, in its export, of a person sealed under her
 	// activation code, adopted as it is (transfer_activation.go): the
 	// envelope is bound to it until her code settles it.
@@ -107,7 +112,7 @@ func readPendingImport(dir string) (*pendingImport, error) {
 		return nil, err
 	}
 	var ticket pendingTicket
-	if json.Unmarshal(raw, &ticket) != nil || len(ticket.Fingerprint) != 32 || len(ticket.Nonce) != 12 || len(ticket.Wrapped) != secretcode.Length+16 || len(ticket.Recovery) > 8192 || ticket.Bound != "" && !validExportKey(ticket.Bound) {
+	if json.Unmarshal(raw, &ticket) != nil || len(ticket.Fingerprint) != 32 || len(ticket.Nonce) != 12 || len(ticket.Wrapped) != secretcode.Length+16 || len(ticket.Recovery) > 8192 || len(ticket.RecoveryKey) > 64 || ticket.RecoveryKey != "" && len(ticket.Recovery) == 0 || ticket.Bound != "" && !validExportKey(ticket.Bound) {
 		return nil, errors.New("Un import en attente est invalide.")
 	}
 	return &pendingImport{ticket: ticket}, nil
@@ -135,6 +140,7 @@ func (p *pendingImports) ticket(id, code, content string) (pendingTicket, error)
 	if p.recovery != nil {
 		if public := p.recovery.Public(); len(public) > 0 {
 			t.Recovery, err = recoverykey.Seal(public, []byte(content))
+			t.RecoveryKey = recoverykey.Print(public)
 		}
 	}
 	return t, err
@@ -328,6 +334,11 @@ func (p *pendingImports) Prepare(ctx context.Context, id, activation string, per
 // Apply publishes the complete decrypted tree inside the new vault, never in
 // an unprotected temporary space. The UI consumes the package as the account.
 func (p *pendingImports) Apply(ctx context.Context, id string) (err error) {
+	defer func() {
+		if err == nil {
+			p.forgetFormer(ctx)
+		}
+	}()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e := p.entries[id]
@@ -573,7 +584,7 @@ func (p *pendingImports) UnlockByAdministrator(id, code string) error {
 	if err != nil {
 		return err
 	}
-	content, err := recoverykey.Open(private, e.ticket.Recovery)
+	content, err := private.Open(e.ticket.Recovery)
 	if err != nil {
 		return err
 	}
@@ -593,7 +604,13 @@ func (p *pendingImports) UnlockByAdministrator(id, code string) error {
 	p.publish()
 	return nil
 }
-func (p *pendingImports) Rekey(id, administratorCode string) (string, error) {
+func (p *pendingImports) Rekey(id, administratorCode string) (_ string, err error) {
+	// Sealed for the key of now, the data no longer holds a former key.
+	defer func() {
+		if err == nil {
+			p.forgetFormer(context.Background())
+		}
+	}()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e := p.entries[id]
@@ -610,7 +627,7 @@ func (p *pendingImports) Rekey(id, administratorCode string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	content, err := recoverykey.Open(private, e.ticket.Recovery)
+	content, err := private.Open(e.ticket.Recovery)
 	if err != nil {
 		return "", err
 	}
@@ -634,7 +651,12 @@ func (p *pendingImports) Rekey(id, administratorCode string) (string, error) {
 	p.publish()
 	return code, nil
 }
-func (p *pendingImports) Discard(id string) error {
+func (p *pendingImports) Discard(ctx context.Context, id string) (err error) {
+	defer func() {
+		if err == nil {
+			p.forgetFormer(ctx)
+		}
+	}()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, err := os.Stat(filepath.Join(p.dir, id)); errors.Is(err, os.ErrNotExist) {
@@ -644,6 +666,24 @@ func (p *pendingImports) Discard(id string) error {
 	}
 	return p.commit(id)
 }
+
+// forgetFormer drops a former key of the administrator only the data no
+// longer waiting, or now sealed for the key of now, was sealed for
+// (ARCHITECTURE.md 12.10); without p.mu, which the reading of what is
+// still sealed takes. Not ended with the request or the import that
+// called it, which would leave every former key kept until the next
+// forgetting, but bounded.
+func (p *pendingImports) forgetFormer(ctx context.Context) {
+	if p.recovery == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetFormerTimeout)
+	defer cancel()
+	p.recovery.forget(ctx)
+}
+
+// forgetFormerTimeout bounds the reading of the tokens of the vaults.
+const forgetFormerTimeout = time.Minute
 
 func (p *pendingImports) Confirm(id string) {
 	p.mu.Lock()
@@ -716,6 +756,37 @@ func (p *pendingImports) commit(id string) error {
 		return err
 	}
 	return os.RemoveAll(completed)
+}
+
+// RecoveryPrints are the prints of the keys of the administrator the data
+// waiting, quarantined included, is sealed for; false when one is not
+// known or not read: every former key is then kept (adminRecovery.designated).
+func (p *pendingImports) RecoveryPrints() (map[string]bool, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	list, err := os.ReadDir(p.dir)
+	if err != nil {
+		return nil, false
+	}
+	prints := map[string]bool{}
+	for _, e := range list {
+		id := strings.TrimPrefix(e.Name(), ".orphan-")
+		if !e.IsDir() || !validPersonID(id) {
+			continue
+		}
+		entry, err := readPendingImport(filepath.Join(p.dir, e.Name()))
+		if err != nil {
+			return nil, false
+		}
+		switch {
+		case len(entry.ticket.Recovery) == 0:
+		case entry.ticket.RecoveryKey == "":
+			return nil, false
+		default:
+			prints[entry.ticket.RecoveryKey] = true
+		}
+	}
+	return prints, true
 }
 
 func (p *pendingImports) Any() bool {

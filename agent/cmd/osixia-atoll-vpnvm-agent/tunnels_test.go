@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osixia/atoll/agent/internal/vpnvm"
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
 )
 
@@ -34,20 +35,20 @@ func TestPartialConfigurationAcknowledgesFailure(t *testing.T) {
 func TestSameDNSInTwoTunnels(t *testing.T) {
 	a := &vpnvmv1.Tunnel{Id: "a", Sources: []string{"10.203.0.2"}, Dns: []string{"10.9.0.53"}, DnsSource: "10.203.254.16"}
 	b := &vpnvmv1.Tunnel{Id: "b", Sources: []string{"10.203.1.2"}, Dns: []string{"10.9.0.53"}, DnsSource: "10.203.254.17"}
-	ra, rb := tunnelRules(a), tunnelRules(b)
+	ra, rb := tunnelRules(a, "eth0"), tunnelRules(b, "eth0")
 	for _, r := range ra {
 		if slices.ContainsFunc(rb, func(o []string) bool { return slices.Equal(o, r) }) {
 			t.Fatalf("the same rule %v leads into both tunnels", r)
 		}
 	}
 	if !slices.ContainsFunc(ra, func(r []string) bool {
-		return slices.Equal(r, []string{"from", "10.203.254.16/32", "to", "10.9.0.53/32"})
+		return slices.Equal(r, []string{"iif", "eth0", "from", "10.203.254.16/32", "to", "10.9.0.53/32"})
 	}) {
 		t.Fatalf("rules of a: %v", ra)
 	}
 	// Without its address, no rule takes its DNS.
 	a.DnsSource = ""
-	for _, r := range tunnelRules(a) {
+	for _, r := range tunnelRules(a, "eth0") {
 		if slices.Contains(r, "to") {
 			t.Fatalf("a DNS rule without its address: %v", r)
 		}
@@ -100,4 +101,63 @@ func TestSourcesForgetTrackedConnections(t *testing.T) {
 	step(config(4, "10.203.0.2", "10.203.1.2", "10.203.2.2"), true, "rule del", "forget 10.203.1.2,10.203.2.2")
 	failing = false
 	step(config(5, "10.203.0.2", "10.203.1.2"), false, "forget 10.203.1.2,10.203.2.2", "rule add", "rule add")
+}
+
+// What leads into a tunnel comes from the clear link (the environments and
+// the DNS) or from the VM itself (its probe), never from another tunnel: a
+// server cannot send into its tunnel a packet with the source of an
+// environment of another tunnel and have it routed there.
+func TestTunnelRulesTakeTheirEntry(t *testing.T) {
+	tunnel := &vpnvmv1.Tunnel{Id: "0123456789ab", Sources: []string{"10.203.0.2"}, Dns: []string{"10.9.0.53"}, DnsSource: "10.203.254.16", Addresses: []string{"10.8.0.2/32"}, Probe: "https://intranet.example.org/"}
+	rules := tunnelRules(tunnel, "eth0")
+	want := [][]string{
+		{"iif", "eth0", "from", "10.203.0.2/32"},
+		{"iif", "eth0", "from", "10.203.254.16/32", "to", "10.9.0.53/32"},
+		{"iif", "lo", "from", "10.8.0.2/32"},
+	}
+	if !slices.EqualFunc(rules, want, slices.Equal) {
+		t.Fatalf("rules %q, want %q", rules, want)
+	}
+}
+
+// What enters by a tunnel, WireGuard or IKEv2 (both named by
+// vpnvm.Interface), leaves by the clear link only: a server cannot have
+// this VM carry a packet of its own to the encrypted side, unmasked, nor
+// into another tunnel. The replies to the environments and to the DNS of
+// the tunnels go out by the clear link; the probes, sent by the VM itself,
+// are not forwarded. A name of link that nft would not read as is is
+// refused.
+func TestForwardFromTunnelToClearOnly(t *testing.T) {
+	table, err := masking("eth0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forward []string
+	in := false
+	for _, line := range strings.Split(table, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "chain "):
+			in = line == "chain forward {"
+		case in:
+			forward = append(forward, line)
+		}
+	}
+	drop := `iifname "aw*" oifname != "eth0" drop`
+	if !slices.Contains(forward, drop) {
+		t.Fatalf("forward %q, want %q", forward, drop)
+	}
+	for _, line := range forward {
+		if strings.HasSuffix(line, " accept") {
+			t.Fatalf("forward accepts before the drop: %q", line)
+		}
+	}
+	if !strings.HasPrefix(vpnvm.Interface("0123456789ab"), "aw") {
+		t.Fatal("a tunnel is not matched by aw*")
+	}
+	for _, name := range []string{"", "aw0123456789ab", `eth0" accept`, "eth0 ", "abcdefghijklmnop"} {
+		if _, err := masking(name); err == nil {
+			t.Fatalf("clear link %q accepted", name)
+		}
+	}
 }

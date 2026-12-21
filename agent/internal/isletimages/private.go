@@ -120,6 +120,10 @@ func (p *Private) UseCommon(common, print string) error {
 // Linked tells whether dir, personal images, links to the common image of
 // print (UseCommon), kept there.
 func Linked(dir, common, print string) bool {
+	return linkedOf(dir, common, print, uint32(os.Geteuid()))
+}
+
+func linkedOf(dir, common, print string, owner uint32) bool {
 	if !validPrint.MatchString(print) {
 		return false
 	}
@@ -128,5 +132,5 @@ func Linked(dir, common, print string) bool {
 		return false
 	}
 	target, err := os.Readlink(filepath.Join(dir, print))
-	return err == nil && target == filepath.Join(common, print) && Has(common, print)
+	return err == nil && target == filepath.Join(common, print) && HasOf(common, print, owner)
 }

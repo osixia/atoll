@@ -65,7 +65,7 @@ export function PersonsSection({state, busy, run}: {state: State; busy: boolean;
     action={<Button size="sm" disabled={busy} onClick={() => reserved.guard(() => setAdding(true))}><UserPlus/>Ajouter une personne</Button>}>
     {persons.map(p => <SettingsRow key={p.id} title={personName(p)} description={p.open ? 'Ouverte en ce moment.' : p.admitted ? undefined : 'N’a pas encore commencé.'}>
       {!p.admitted && !p.open && <Button size="sm" variant="outline" disabled={busy} onClick={() => reserved.guard(() => {if(p.importPending){setAdministratorCode('');setRekey(p);}else newCode(p);})}>Code d’activation</Button>}
-      {state.transfer?.importAllowed !== false && (p.admitted || p.open) && <Button size="sm" variant="outline" disabled={busy} onClick={() => reserved.guard(() => setDuplicate(p))}><Copy/>Dupliquer</Button>}
+      {state.transfer?.importAllowed !== false && state.transfer?.exportAllowed !== false && (p.admitted || p.open) && <Button size="sm" variant="outline" disabled={busy} onClick={() => reserved.guard(() => setDuplicate(p))}><Copy/>Dupliquer</Button>}
       {!p.open && <Button size="sm" variant="ghost" disabled={busy || removing} onClick={() => reserved.guard(() => setDeleting(p))}>Supprimer</Button>}
       {p.open && <Badge variant="secondary">Session en cours</Badge>}
     </SettingsRow>)}

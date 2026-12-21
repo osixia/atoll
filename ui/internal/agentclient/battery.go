@@ -55,3 +55,23 @@ func (c *Client) StartOffAt() int64 {
 	}
 	return c.startOffAt
 }
+
+// DiskKey is how far the renewal of the volume keys of the computer is, in
+// percent, on our ISO after its installation (ARCHITECTURE.md 6.0.1); -1
+// without, and while the agent is away.
+func (c *Client) DiskKey() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.state.Available {
+		return -1
+	}
+	return c.diskKey
+}
+
+// DiskKeyFailing tells that the renewal of the volume keys failed several
+// times in a row (ARCHITECTURE.md 6.0.1); false while the agent is away.
+func (c *Client) DiskKeyFailing() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state.Available && c.diskKeyFailing
+}

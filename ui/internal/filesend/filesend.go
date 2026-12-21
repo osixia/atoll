@@ -120,13 +120,17 @@ func (c *Coordinator) changed() {
 	}
 }
 
-// Offer takes an offer of the gateway.
+// Offer takes an offer of the gateway, checked again against the contract
+// (ARCHITECTURE.md 7.1): an identifier and a name out of it refuse the offer;
+// totals out of it make it too large, whatever the gateway said.
 func (c *Coordinator) Offer(o *gatewayv1.SendOffer) {
 	id := o.GetInstanceId()
-	if !c.Shown(id) {
+	if !c.Shown(id) || o.GetOfferId() == 0 || files.CheckName(o.GetName()) != nil {
 		c.Gateway.CloseOffer(id, o.GetOfferId(), false)
 		return
 	}
+	totals := files.Totals{Items: o.GetItemCount(), Files: o.GetFileCount(), Folders: o.GetFolderCount(), Size: o.GetTotalSize()}
+	tooLarge := o.GetTooLarge() || totals.Check(files.MaxTotalSize) != nil
 	c.mu.Lock()
 	if c.offers == nil {
 		c.offers = map[string]*Offer{}
@@ -139,7 +143,7 @@ func (c *Coordinator) Offer(o *gatewayv1.SendOffer) {
 	}
 	c.stopOpening(id)
 	c.offers[id] = &Offer{Source: id, OfferID: o.GetOfferId(), Name: o.GetName(), Items: o.GetItemCount(),
-		Files: o.GetFileCount(), Folders: o.GetFolderCount(), Size: o.GetTotalSize(), Skipped: o.GetSkipped(), TooLarge: o.GetTooLarge()}
+		Files: o.GetFileCount(), Folders: o.GetFolderCount(), Size: o.GetTotalSize(), Skipped: o.GetSkipped(), TooLarge: tooLarge}
 	c.mu.Unlock()
 	c.changed()
 	if c.Asked != nil {

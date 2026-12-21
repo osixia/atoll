@@ -73,10 +73,10 @@ func TestKeepOrganization(t *testing.T) {
 	_, k, _ := ed25519.GenerateKey(rand.Reader)
 	org := orgFile(t, k, nil, time.Now())
 	sealedDir, data := t.TempDir(), t.TempDir()
-	if err := os.MkdirAll(filepath.Join(sealedDir, "catalogs/a"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(sealedDir, "export/a"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sealedDir, "catalogs/a/c"), []byte("c"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sealedDir, "export/a/c"), []byte("c"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := keepOrganization(data, org, sealedDir); err != nil {
@@ -86,18 +86,15 @@ func TestKeepOrganization(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dir, orgfile.Name)); err != nil || string(b) != string(org.Raw) {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "catalogs/a/c")); err != nil || string(b) != "c" {
+	if b, err := os.ReadFile(filepath.Join(dir, "export/a/c")); err != nil || string(b) != "c" {
 		t.Fatal(err)
 	}
 	if st, err := os.Stat(dir); err != nil || st.Mode().Perm() != 0o700 {
 		t.Fatal(st, err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "export")); err == nil {
-		t.Fatal("export made up")
-	}
 	// A link is never carried to the computer.
 	other := t.TempDir()
-	if err := os.Symlink("/etc/shadow", filepath.Join(sealedDir, "catalogs/link")); err != nil {
+	if err := os.Symlink("/etc/shadow", filepath.Join(sealedDir, "export/link")); err != nil {
 		t.Fatal(err)
 	}
 	if err := keepOrganization(other, org, sealedDir); err == nil {

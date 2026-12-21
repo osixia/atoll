@@ -333,9 +333,11 @@ func enrollmentFiles(enrollments []Enrollment) []treeFile {
 }
 
 // installSigningKey puts db's key and certificate where the build tree's
-// systemd-sbsign reads them.
+// systemd-sbsign reads them, and the key of the PCR 11 policy where its
+// ukify does (pcrpolicy.go).
 func installSigningKey(ctx context.Context, r *Runner, w Work, dir string) error {
-	for _, f := range [][3]string{{"db.key", inDBKey, "600"}, {"db.crt", inDBCert, "644"}} {
+	for _, f := range [][3]string{{"db.key", inDBKey, "600"}, {"db.crt", inDBCert, "644"},
+		{PCRKeyName, inPCRKey, "600"}, {PCRPublicName, inPCRPublic, "644"}} {
 		b, err := os.ReadFile(filepath.Join(dir, f[0]))
 		if err != nil {
 			return err

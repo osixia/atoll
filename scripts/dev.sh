@@ -31,6 +31,12 @@ command -v wlr-randr >/dev/null || { echo "wlr-randr is not installed (make deps
 for tool in kanshi swayidle wlopm wlsunset; do
 	command -v "$tool" >/dev/null || echo "Warning: $tool is not installed, the screen settings will be partly unavailable (make deps)." >&2
 done
+# osixia-atoll-agent refuses a program outside the logind session shown on
+# the screen (ARCHITECTURE.md 6.2), as a terminal of GNOME, which runs under
+# systemd --user: say it, the interface would only be refused.
+if ! grep -Eq '/session-[^/]+\.scope(/|$)' /proc/self/cgroup; then
+	echo "Warning: this terminal is outside a logind session (a GNOME terminal runs under systemd --user): osixia-atoll-agent will refuse the interface. Run it from a terminal of the Atoll development session." >&2
+fi
 
 run="${XDG_RUNTIME_DIR:?}/osixia-atoll-dev"
 mkdir -p "$run"

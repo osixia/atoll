@@ -423,6 +423,12 @@ func (p systemUpdatePolicy) prepareFromSource(ctx context.Context, src systemSou
 	if !valid() {
 		return empty, context.Canceled
 	}
+	// A new key of the PCR 11 policy: root bound to it before its UKI goes
+	// to the EFI partition, by a fixed unit with the rights it needs
+	// (root_lock.go).
+	if err = exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "osixia-atoll-root-lock.service").Run(); err != nil {
+		return empty, err
+	}
 	if err = exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "osixia-atoll-system-stage.service").Run(); err != nil {
 		return empty, err
 	}

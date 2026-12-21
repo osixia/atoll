@@ -81,7 +81,7 @@ func (m *Manager) AddLent(ctx context.Context, card, mac string) error {
 		log.Printf("netvm: %v", err)
 	}
 	if err := m.relayCard(ctx, l.Tap, l.Relay, forbid); err != nil {
-		m.RemoveLent(ctx, card)
+		m.RemoveLent(context.WithoutCancel(ctx), card)
 		return err
 	}
 	// While the VM runs: at its next start, its definition has it.

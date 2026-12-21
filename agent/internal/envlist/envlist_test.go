@@ -534,6 +534,30 @@ func TestAddKeepsTheSystem(t *testing.T) {
 	}
 }
 
+// The date of the catalog that offered an islet of a publisher is kept from
+// its addition, read back the same; an islet without a publisher has none.
+func TestAddKeepsTheCatalogDate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, _ := Open(path, []string{"debian"})
+	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", Version: "1", CatalogGenerated: 1800000000}, nil)
+	if err != nil || a.CatalogGenerated != 1800000000 {
+		t.Fatalf("islet %+v, %v", a, err)
+	}
+	if _, err := l.Add(Identity{Person: "p1", CatalogGenerated: 1800000000}, nil); err == nil {
+		t.Fatal("a catalog date without a publisher accepted")
+	}
+	again, _ := Open(path, []string{"debian"})
+	if i := slices.IndexFunc(again.Entries(), func(e Entry) bool { return e.ID == a.ID }); i < 0 || again.Entries()[i].CatalogGenerated != 1800000000 {
+		t.Fatalf("date not kept: %+v", again.Entries())
+	}
+	if err := again.CatalogSeen(a.ID, 1700000000); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(again.Entries(), func(e Entry) bool { return e.ID == a.ID }); again.Entries()[i].CatalogGenerated != 1800000000 {
+		t.Fatal("the date went down")
+	}
+}
+
 // TestEveryIsletHasAnInstance: an islet added without a name of the policy
 // receives one drawn at random, apart from those of its person; one written
 // without, before, receives it at the opening, and keeps it.

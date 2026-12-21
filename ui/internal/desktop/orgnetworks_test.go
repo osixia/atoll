@@ -30,7 +30,7 @@ func (s *secretAgent) Call(_ context.Context, r *agentv1.Request) (*agentv1.Resp
 	return &agentv1.Response{Policy: data, Computer: []byte(`{}`), Organization: []byte(`{}`)}, nil
 }
 
-// The administrator changes the Wi-Fi of the policy, always imposed; the
+// The administrator changes the Wi-Fi of the policy, proposed then imposed; the
 // page never holds its password, which stays through a change of another
 // rule. Taking it out of the policy is osixia-atoll-agent's (ACTION_RELEASE_NETWORK).
 func TestOrgWiFis(t *testing.T) {
@@ -52,14 +52,14 @@ func TestOrgWiFis(t *testing.T) {
 		t.Fatalf("password lost by another rule: %+v", agent.kept)
 	}
 	view := a.orgNetworks()
-	if len(view.WiFis) != 2 || view.WiFis[0].SSID != "Bureau 2e étage" || !a.policyImposed().OnlyOrgWiFi {
+	if len(view.WiFis) != 2 || view.WiFis[0].Imposed || view.WiFis[0].SSID != "Bureau 2e étage" || !a.policyImposed().OnlyOrgWiFi {
 		t.Fatalf("view: %+v", view)
 	}
 	if data, _ := json.Marshal(a.snapshot()); strings.Contains(string(data), "le mot de passe") {
 		t.Fatal("password in the state of the page")
 	}
 	// Changed without a new password: the one kept stays.
-	if _, err := api.SetOrgWiFi(key, OrgWiFiInput{SSID: "Bureau 2e étage", Security: policy.WiFiPersonal}); err != nil {
+	if _, err := api.SetOrgWiFi(key, OrgWiFiInput{Imposed: true, SSID: "Bureau 2e étage", Security: policy.WiFiPersonal}); err != nil {
 		t.Fatal(err)
 	}
 	if !agent.kept.WiFiNetworks[key].Imposed || agent.kept.WiFiNetworks[key].Value.Password != "le mot de passe" {

@@ -2,6 +2,12 @@
 
 package backups
 
-import "os/exec"
+import (
+	"context"
+	"errors"
+)
 
-func keepCommandWithParent(*exec.Cmd) {}
+// runConfined has no confinement here: disks are read on Linux only.
+func runConfined(context.Context, string, bool, ...string) (string, error) {
+	return "", errors.New("disk tools require Linux")
+}

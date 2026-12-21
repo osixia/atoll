@@ -339,18 +339,22 @@ func (v *vaults) stateLocked(ctx context.Context) *agentv1.VaultState {
 	v.refresh(ctx)
 	v.restore()
 	s := &agentv1.VaultState{Available: v.available}
-	s.Required, s.Offered = v.policy().VaultNow()
+	applied := v.policy()
+	s.Required, s.Offered = applied.VaultNow()
 	s.AdministratorRecovers = v.recovery != nil && v.recovery.Public() != nil
 	// A new code is a PIN where the TPM keeps it, a long code otherwise,
 	// each of the fewest characters of the policy; the interface is told
 	// the lengths alone, never what the code is made into.
-	pinMin, codeMin := v.policy().CodeRules()
+	pinMin, codeMin := applied.CodeRules()
 	s.MinSecret = int32(codeMin)
 	if v.pins.Has(v.person()) || v.pins.Available() {
 		s.MinSecret = int32(pinMin)
 	}
 	s.MinKeyCode = int32(pinMin)
-	s.KeyRequired = v.policy().SecurityKeyRequired()
+	s.KeyRequired = applied.SecurityKeyRequired()
+	if s.KeyRequired {
+		s.KeyRequiredBy = policy.SetBy(applied.Locked, "securityKey")
+	}
 	s.TpmWaiting = v.tpmWaiting
 	s.KeyOffered = v.keyOffered()
 	s.Key = v.keys.Has(v.person())
@@ -380,7 +384,7 @@ func (v *vaults) send(ctx context.Context, r *vaultv1.Request) error {
 		log.Print("vault: ", err)
 		// The work may go on in the service: asked again next time.
 		v.known = false
-		return errVaultFailed
+		return unanswered{errVaultFailed}
 	}
 	v.keep(response)
 	switch response.Outcome {
@@ -419,12 +423,14 @@ const (
 // the policy imposes leaves it alone, and no new code where it cannot serve
 // (ARCHITECTURE.md 6.0.1).
 func (v *vaults) newMode(useKey, pin bool) (codeMode, error) {
-	required := v.policy().SecurityKeyRequired()
+	applied := v.policy()
+	required := applied.SecurityKeyRequired()
+	by := policy.SetBy(applied.Locked, "securityKey")
 	switch {
 	case required && !v.keyOffered():
-		return modeLong, errKeyRequiredHere
+		return modeLong, policy.Refused(errKeyRequiredHere, by, keyRequiredHereText(by))
 	case required && !useKey:
-		return modeLong, errKeyRequired
+		return modeLong, policy.Refused(errKeyRequired, by, keyRequiredText(by))
 	case useKey && !v.keyOffered():
 		return modeLong, errKeyNotOffered
 	case useKey:
@@ -681,7 +687,7 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, secret string
 	if err != nil || r.Outcome != vaultv1.Outcome_OUTCOME_DONE || len(r.Token) == 0 {
 		return errors.New("L’administrateur ne peut pas récupérer cet espace : utilisez son code de secours.")
 	}
-	former, err := recoverykey.Open(private, r.Token)
+	former, err := private.Open(r.Token)
 	if err != nil {
 		return errVaultFailed
 	}
@@ -719,6 +725,10 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, secret string
 	if errors.Is(err, errVaultBusy) {
 		return errVaultOpen
 	}
+	if err == nil {
+		// Its token for the key of now: a former one may go.
+		v.recovery.forgetLocked(ctx)
+	}
 	return err
 }
 
@@ -753,6 +763,8 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	ctx, cancel := checking(ctx)
+	defer cancel()
 	v.dropChange()
 	v.removal = nil
 	v.restore()
@@ -767,18 +779,22 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	if err := v.recoverable(ctx, whileLocked); err != nil {
 		return "", err
 	}
+	try := v.attempt()
 	// Locked, the vault suspended is given its key back by the recovery
 	// code before anything else (vault_suspend.go): a wrong code is
 	// counted and gives nothing back; what fails after suspends it again.
 	if whileLocked && v.resumes() {
 		suspended, resumeErr := v.resumeBy(ctx, []byte(code), true)
 		if resumeErr != nil {
-			v.count(resumeErr)
+			v.settle(try, resumeErr)
 			if errors.Is(resumeErr, errVaultWrong) {
 				return "", errVaultWrongCode
 			}
 			return "", resumeErr
 		}
+		// The code gave the key back: it is right, whatever follows.
+		v.settle(try, nil)
+		try = nil
 		if suspended {
 			defer func() {
 				if err != nil {
@@ -789,15 +805,17 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	}
 	next, err := v.newCode()
 	if err != nil {
+		v.settle(try, err)
 		return "", errVaultFailed
 	}
 	given, finish, err := v.newSecret(ctx, secret, mode)
 	if err != nil {
+		v.settle(try, err)
 		return "", err
 	}
 	err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_RECOVER, Recovery: []byte(code), NewSecret: given, NewRecovery: []byte(next)})
 	finish(err)
-	v.count(err)
+	v.settle(try, err)
 	switch {
 	case errors.Is(err, errVaultWrong):
 		return "", errVaultWrongCode
@@ -809,23 +827,71 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	return next, nil
 }
 
-// count keeps the wrong secrets and codes, and how long the next try waits.
-func (v *vaults) count(err error) {
+// errVaultUnanswered marks a request the service may have run, its answer
+// lost: a check of a secret then stays counted (vaults.settle).
+var errVaultUnanswered = errors.New("vault: no answer")
+
+// unanswered is shown, said to the person, for a request without answer.
+type unanswered struct{ shown error }
+
+func (e unanswered) Error() string   { return e.shown.Error() }
+func (e unanswered) Unwrap() []error { return []error{e.shown, errVaultUnanswered} }
+
+// vaultCheckTime bounds a check of a secret once begun: it runs to its end
+// even when the client goes, for its outcome to be known (vaults.attempt).
+const vaultCheckTime = 2 * time.Minute
+
+// checking is the context of a check of a secret: ctx without its
+// cancellation, the client cutting the connection leaving the service to
+// answer, bounded by vaultCheckTime.
+func checking(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), vaultCheckTime)
+}
+
+// vaultTry is a try of a secret or a code counted before it is checked.
+type vaultTry struct {
+	person    string
+	refused   int
+	waitUntil time.Time
+}
+
+// attempt counts a try as wrong before the secret is checked, in memory and
+// in the tries kept (the counter of the TPM first), its wait included: a
+// check cut before its outcome, by the client or the service, stays
+// counted. settle ends it. With v.mu held.
+func (v *vaults) attempt() *vaultTry {
+	t := &vaultTry{person: v.person(), refused: v.refused, waitUntil: v.waitUntil}
+	v.refused = min(v.refused+1, maxRefused)
+	if v.refused >= vaultFreeTries {
+		v.waitUntil = v.now().Add(waitAfter(v.refused))
+	}
+	if v.tries != nil {
+		v.tries.Wrong(t.person)
+	}
+	return t
+}
+
+// settle ends the try t by the outcome of its check: right, the wrong
+// tries are forgotten; wrong, or not known (the service did not answer,
+// the check cut), it stays counted; otherwise, the secret not found wrong
+// (no key plugged, vault busy, a failure the service answered…), it is
+// given back. Settled already (nil), nothing. With v.mu held.
+func (v *vaults) settle(t *vaultTry, err error) {
+	if t == nil {
+		return
+	}
 	switch {
 	case err == nil:
 		v.refused, v.waitUntil = 0, time.Time{}
-	case errors.Is(err, errVaultWrong):
-		v.refused++
-		if v.refused >= vaultFreeTries {
-			v.waitUntil = v.now().Add(waitAfter(v.refused))
+		if v.tries != nil {
+			v.tries.Right(t.person)
 		}
-	}
-	if v.tries != nil {
-		switch {
-		case err == nil:
-			v.tries.Right(v.person())
-		case errors.Is(err, errVaultWrong):
-			v.tries.Wrong(v.person())
+	case errors.Is(err, errVaultWrong), errors.Is(err, errVaultUnanswered),
+		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+	default:
+		v.refused, v.waitUntil = t.refused, t.waitUntil
+		if v.tries != nil {
+			v.tries.GiveBack(t.person)
 		}
 	}
 }
@@ -834,34 +900,42 @@ func (v *vaults) count(err error) {
 func (v *vaults) Open(ctx context.Context, secret string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	ctx, cancel := checking(ctx)
+	defer cancel()
 	v.dropChange()
 	v.removal = nil
 	v.restore()
 	if v.waitUntil.After(v.now()) {
 		return errVaultWait
 	}
+	person := v.person()
+	// Counted before the check, settled by its outcome (attempt); a secret
+	// no vault could have is a wrong one, counted as such.
+	try := v.attempt()
 	if !utf8.ValidString(secret) || len(secret) > maxSecret {
+		v.settle(try, errVaultWrong)
 		return errVaultWrong
 	}
-	person := v.person()
-	if v.keys.Has(person) {
-		return v.openByKey(ctx, person, secret)
+	var err error
+	switch {
+	case v.keys.Has(person):
+		err = v.openByKey(ctx, person, secret)
+	case v.pins.Has(person):
+		err = v.openByPIN(ctx, person, secret)
+	default:
+		err = v.do(ctx, vaultv1.Operation_OPERATION_OPEN, secret)
+		if err == nil {
+			v.reseal(ctx, []byte(secret))
+		}
 	}
-	if v.pins.Has(person) {
-		return v.openByPIN(ctx, person, secret)
-	}
-	err := v.do(ctx, vaultv1.Operation_OPERATION_OPEN, secret)
-	v.count(err)
-	if err == nil {
-		v.reseal(ctx, []byte(secret))
-	}
+	v.settle(try, err)
 	return err
 }
 
 // openByPIN opens the vault of person by the keys her PIN unseals, hers
 // then that of a change interrupted, which becomes hers. A PIN the TPM
-// refuses is counted as a wrong secret; one it takes whose keys the vault
-// refuses is not hers to correct. With v.mu held.
+// refuses is a wrong secret; one it takes whose keys the vault refuses is
+// not hers to correct. The try is counted by the caller. With v.mu held.
 func (v *vaults) openByPIN(ctx context.Context, person, pin string) error {
 	keys, err := v.pins.Keys(person, pin)
 	v.tpmWaiting = errors.Is(err, errVaultTPMWait)
@@ -869,7 +943,6 @@ func (v *vaults) openByPIN(ctx context.Context, person, pin string) error {
 	// the code of before still opens it, and the key waiting is dropped.
 	if !v.pins.HasKey(person) && (err != nil || len(keys) == 0) && !errors.Is(err, errVaultTPMWait) {
 		err := v.do(ctx, vaultv1.Operation_OPERATION_OPEN, pin)
-		v.count(err)
 		if err == nil {
 			v.pins.Drop(person)
 			v.reseal(ctx, []byte(pin))
@@ -877,7 +950,6 @@ func (v *vaults) openByPIN(ctx context.Context, person, pin string) error {
 		return err
 	}
 	if err != nil {
-		v.count(err)
 		return err
 	}
 	defer func() {
@@ -893,7 +965,6 @@ func (v *vaults) openByPIN(ctx context.Context, person, pin string) error {
 					log.Printf("vault PIN: %v", err)
 				}
 			}
-			v.count(nil)
 			v.reseal(ctx, k.secret)
 			return nil
 		}
@@ -901,8 +972,7 @@ func (v *vaults) openByPIN(ctx context.Context, person, pin string) error {
 			return err
 		}
 	}
-	log.Printf("vault PIN: the keys of %s unsealed open nothing", person)
-	return errVaultTPM
+	return v.unsealedOpenNothing(person, len(keys))
 }
 
 // reseal makes the recovery lock of the vault just opened again when its
@@ -936,6 +1006,9 @@ func (v *vaults) reseal(ctx context.Context, secret []byte) {
 		return
 	}
 	log.Printf("vault: recovery lock made again for the key of the administrator")
+	// A former key of the administrator no vault is sealed for any more
+	// goes (ARCHITECTURE.md 12.10).
+	v.recovery.forget(ctx)
 }
 
 // Change replaces the secret of the open vault by secret, in the mode of
@@ -955,6 +1028,8 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	ctx, cancel := checking(ctx)
+	defer cancel()
 	v.dropChange()
 	v.removal = nil
 	v.restore()
@@ -962,10 +1037,12 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 		return errVaultWait
 	}
 	if !utf8.ValidString(current) || len(current) > maxSecret {
+		// Counted as a wrong one, as at the opening (attempt).
+		v.settle(v.attempt(), errVaultWrong)
 		return errVaultWrong
 	}
-	// A PIN, or the code of the same key: the keys sealed again, or the
-	// code of the key changed, the vault untouched, open as for a secret.
+	// A PIN, or the code of the same key: a new key of the vault sealed
+	// under the new PIN, or the code of the key changed, the vault open.
 	if hasPIN && mode == modePIN || hasKey && mode == modeKey {
 		v.refresh(ctx)
 		if !v.available {
@@ -974,27 +1051,30 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 		if v.state == nil || !v.state.Open {
 			return errVaultBusy
 		}
+		try := v.attempt()
 		if hasKey {
 			err = v.changeKeyPIN(ctx, person, current, secret)
 		} else {
-			err = v.pins.Change(person, current, secret)
+			err = v.changePIN(ctx, person, current, secret)
 		}
-		v.count(err)
+		v.settle(try, err)
 		return err
 	}
+	try := v.attempt()
 	given, err := v.currentSecret(ctx, person, current, hasPIN, hasKey)
 	if err != nil {
-		v.count(err)
+		v.settle(try, err)
 		return err
 	}
 	defer clear(given)
 	next, finish, err := v.newSecret(ctx, secret, mode)
 	if err != nil {
+		v.settle(try, err)
 		return err
 	}
 	err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CHANGE, Secret: given, NewSecret: next})
 	finish(err)
-	v.count(err)
+	v.settle(try, err)
 	return err
 }
 
@@ -1066,7 +1146,8 @@ func (v *vaults) changeKeyPIN(ctx context.Context, person, current, next string)
 }
 
 // ResetTPM ends the wait of the TPM by the administrator code, for the
-// person to try her PIN again.
+// person to try her PIN again: once the TPM lets that code be checked
+// (recovery_key.go).
 func (v *vaults) ResetTPM(code string) error {
 	if v.recovery == nil {
 		return errLockoutNone
@@ -1075,7 +1156,7 @@ func (v *vaults) ResetTPM(code string) error {
 	defer v.mu.Unlock()
 	v.recovery.mu.Lock()
 	defer v.recovery.mu.Unlock()
-	if err := v.recovery.lockout.reset(code); err != nil {
+	if err := v.recovery.endWait(code); err != nil {
 		return err
 	}
 	v.tpmWaiting = false
@@ -1189,6 +1270,9 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 // VM gives it no device (usbvm.Manager.IsletsLocked). Reading, removing an
 // islet, cancelling and the choices of the person still pass.
 var lockedActions = map[agentv1.Action]bool{
+	agentv1.Action_ACTION_SET_PORTAL_PAGES:       true,
+	agentv1.Action_ACTION_SET_PUBLIC_MODE:        true,
+	agentv1.Action_ACTION_SET_LEND_PREFERENCE:    true,
 	agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP:  true,
 	agentv1.Action_ACTION_CLEAN_ISLET_IMAGES:     true,
 	agentv1.Action_ACTION_SET_ISLET_SPEAKERS:     true,

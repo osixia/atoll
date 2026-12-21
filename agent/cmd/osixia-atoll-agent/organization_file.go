@@ -447,7 +447,7 @@ func useOrganizationFile(ctx context.Context, dir string, raw []byte, key keyFil
 	if !newComputer || t.store.Managed() {
 		return errNotNew
 	}
-	file, err := orgfile.Read(raw, now)
+	file, err := orgfile.Accept(raw, now)
 	if err != nil {
 		return errors.New("Ce fichier d’organisation n’est pas valide. Demandez-en un autre à votre organisation.")
 	}

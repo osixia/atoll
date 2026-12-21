@@ -63,3 +63,44 @@ func TestPersonalWiFi(t *testing.T) {
 		t.Fatal("Wi-Fi connections missing after reopening")
 	}
 }
+
+func TestForgottenProposalIsPersonal(t *testing.T) {
+	m := &Manager{Config: Config{Store: filepath.Join(t.TempDir(), "network.pb")}}
+	first := dirFiles{t.TempDir()}
+	second := dirFiles{t.TempDir()}
+	reload := func(files personaldir.Files) {
+		t.Helper()
+		if err := m.Reload(files); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reload(first)
+	apply := func(password string) {
+		t.Helper()
+		if err := m.SetRules(t.Context(), Rules{OrgWiFis: []OrgWiFi{{Key: "bureau", SSID: []byte("Bureau"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: password}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("premier exemple")
+	if err := m.Forget(byName(m.config, "Bureau").Id); err != nil {
+		t.Fatal(err)
+	}
+	reload(personaldir.Closed{})
+	apply("second exemple")
+	if len(m.config.Connections) != 0 {
+		t.Fatal("proposal active while closed")
+	}
+	reload(second)
+	if n := byName(m.config, "Bureau"); n == nil || n.Password != "second exemple" || !n.Organization {
+		t.Fatal("proposal missing for another person")
+	}
+	reload(first)
+	if len(m.config.Connections) != 0 {
+		t.Fatal("forgotten proposal returned")
+	}
+	apply("nouvel exemple")
+	reload(second)
+	if n := byName(m.config, "Bureau"); n == nil || n.Password != "nouvel exemple" {
+		t.Fatal("stale password on reopening")
+	}
+}

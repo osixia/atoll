@@ -168,3 +168,27 @@ func TestAdministratorCode(t *testing.T) {
 		t.Fatal("initial administrator code with an MDM accepted")
 	}
 }
+
+// A file dated past the clock and its margin is refused where it is taken
+// in, never where it is kept and read again.
+func TestAcceptDate(t *testing.T) {
+	public, private := key(t)
+	org := &enrollmentv1.Organization{SigningKey: public}
+	for _, c := range []struct {
+		signed time.Time
+		taken  bool
+	}{
+		{now, true}, {now.Add(MaxAhead), true}, {now.Add(MaxAhead + time.Second), false}, {now.AddDate(70, 0, 0), false},
+	} {
+		raw, err := Sign(org, private, nil, c.signed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Accept(raw, now); (err == nil) != c.taken {
+			t.Errorf("signed %v: %v", c.signed, err)
+		}
+		if _, err := Read(raw, now); err != nil {
+			t.Errorf("kept, signed %v: %v", c.signed, err)
+		}
+	}
+}

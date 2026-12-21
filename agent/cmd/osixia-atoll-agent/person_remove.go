@@ -203,6 +203,11 @@ func (d *personDeletion) clean(ctx context.Context, id string) error {
 	if response.Outcome != vaultv1.Outcome_OUTCOME_DONE {
 		return errVaultBusy
 	}
+	// Her vault and her data waiting gone, a former key of the
+	// administrator only they were sealed for goes (ARCHITECTURE.md 12.10).
+	if t.recovery != nil {
+		t.recovery.forget(ctx)
+	}
 	// On our ISO, the account of the person and its directory, home
 	// included (ARCHITECTURE.md 2.1); its number is never given again.
 	if uid := t.people.removedAccount(id); uid != 0 {

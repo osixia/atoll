@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/osixia/atoll/agent/internal/bootchain"
@@ -16,7 +17,8 @@ import (
 
 // The repair by the installation key (ARCHITECTURE.md 6.0.1,
 // « Récupération »): root and data have no code, the TPM alone opens
-// them. When it no longer does because the firmware lost the product's
+// root, and data opens by its key kept in root, so follows it. When the
+// TPM no longer opens root because the firmware lost the product's
 // keys, or Secure Boot was turned off, the installation key, started in
 // that state, finds the Osixia Atoll installed and tells whether PCR 7
 // can come back: the same TPM, and the same keys and dbx as when root was
@@ -46,7 +48,8 @@ func repairOf(h bootchain.Header, product, firmware bootchain.Keys, srk []byte, 
 		return noRepair, "never bound to Secure Boot"
 	case !h.SameTPM(srk):
 		return noRepair, "another TPM, or cleared"
-	case h.Chain.DBX != firmware.DBX:
+	case h.Chain.DBX != firmware.DBX && !slices.ContainsFunc(h.Next, func(n bootchain.NextLock) bool { return n.DBX == firmware.DBX }):
+		// A lock bound beforehand to the dbx the firmware has opens too.
 		return noRepair, "dbx changed"
 	case setupMode && product.SameKeys(*h.Chain):
 		return repairEnroll, ""
@@ -58,13 +61,22 @@ func repairOf(h bootchain.Header, product, firmware bootchain.Keys, srk []byte, 
 	return noRepair, "other Secure Boot keys"
 }
 
+// errSeveralRoots: more than one partition named as root, none taken.
+var errSeveralRoots = errors.New("several partitions named as root")
+
 // installedRoot is the partition of root of an Osixia Atoll on a disk of
-// this computer, by its name in the GPT, the key aside; none: "".
-func installedRoot(sysBlock, isoDisk string) string {
+// this computer, by its name in the GPT: the installation key, and any USB
+// key or disk that cannot be told one (keyStatus), aside, as for the choice
+// of the disk; none: "". Several are refused rather than one chosen.
+func installedRoot(sysBlock, isoDisk string) (string, error) {
 	entries, _ := os.ReadDir(sysBlock)
+	var found []string
 	for _, e := range entries {
 		disk := e.Name()
 		if disk == isoDisk || skipped(disk) {
+			continue
+		}
+		if key, known := keyStatus(filepath.Join(sysBlock, disk)); !known || key {
 			continue
 		}
 		for _, part := range volumes(sysBlock, disk) {
@@ -74,18 +86,28 @@ func installedRoot(sysBlock, isoDisk string) string {
 			}
 			for _, line := range strings.Split(string(uevent), "\n") {
 				if line == "PARTNAME="+rootLabel {
-					return "/dev/" + part
+					found = append(found, "/dev/"+part)
 				}
 			}
 		}
 	}
-	return ""
+	switch len(found) {
+	case 0:
+		return "", nil
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("%w: %s", errSeveralRoots, strings.Join(found, ", "))
 }
 
 // findRepair looks for an Osixia Atoll to repair here: its root, and what
 // can be done.
 func (c chainPaths) findRepair(ctx context.Context, sysBlock, isoDisk string) (string, repairKind, string) {
-	node := installedRoot(sysBlock, isoDisk)
+	node, err := installedRoot(sysBlock, isoDisk)
+	if err != nil {
+		say("no repair: %v", err)
+		return "", noRepair, ""
+	}
 	if node == "" {
 		return "", noRepair, ""
 	}

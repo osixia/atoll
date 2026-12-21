@@ -21,6 +21,13 @@ export function NetworkPage({state, busy, run}: {state: State; busy: boolean; ru
     <WiFiSection state={state} busy={busy} run={run}/>
     <div className="grid min-w-0 content-start gap-8">
       <EthernetSection state={state} busy={busy} run={run}/>
+      <SettingsSection title="Pages de connexion">
+        <SettingsRow htmlFor="portal-pages" title="Autoriser les pages de connexion des réseaux"
+          description={state.policyImposed?.portalPagesOff ? `Interdit ${setBy(state, 'portalPages')}.` : 'Certains réseaux, dans les hôtels ou les gares par exemple, demandent de remplir une page avant d’accéder à Internet.'}>
+          <Switch id="portal-pages" checked={!state.portal.pagesOff && !state.policyImposed?.portalPagesOff}
+            disabled={busy || !!state.policyImposed?.portalPagesOff} onCheckedChange={enabled => void run(() => api().SetPortalPages(enabled))}/>
+        </SettingsRow>
+      </SettingsSection>
       <HostInternetSection state={state} busy={busy} run={run}/>
       <PrivateNetworksSection state={state} busy={busy} run={run}/>
     </div>

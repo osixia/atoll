@@ -12,6 +12,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The docks lent without question (ARCHITECTURE.md 11.6.1, « Prêt d’un
@@ -35,9 +36,10 @@ type RememberedLend struct {
 // administrator mode (ARCHITECTURE.md 2.1); none before it opens. Files nil:
 // in memory only.
 type LendMemory struct {
-	files personaldir.Files
-	mu    sync.Mutex
-	kept  []RememberedLend
+	files      personaldir.Files
+	mu         sync.Mutex
+	kept       []RememberedLend
+	preference policy.Lend
 }
 
 // lendMemoryFile is the name of its file in the space.
@@ -45,7 +47,9 @@ const lendMemoryFile = "lends.json"
 
 // NewLendMemory reads the docks kept in files; missing or not valid, none.
 func NewLendMemory(files personaldir.Files) *LendMemory {
-	return &LendMemory{files: files, kept: readLends(files)}
+	m := &LendMemory{}
+	m.Reload(files)
+	return m
 }
 
 func readLends(files personaldir.Files) []RememberedLend {
@@ -74,7 +78,46 @@ func (m *LendMemory) Reload(files personaldir.Files) {
 	kept := readLends(files)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.files, m.kept = files, kept
+	m.files, m.kept, m.preference = files, kept, ""
+	if files != nil {
+		if raw, err := files.Read("lend-mode", 16); err == nil && policy.Lend(raw).Validate() == nil {
+			m.preference = policy.Lend(raw)
+		}
+	}
+}
+
+// Mode resolves the sealed personal choice only when the policy leaves it free.
+func (m *LendMemory) Mode(p policy.Policy) policy.Lend {
+	if m != nil && !policy.Imposed(p.Lend, p.Imposed) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.preference != "" {
+			return m.preference
+		}
+	}
+	return policy.LendOf(p.Lend)
+}
+
+func (m *LendMemory) SetPreference(p policy.Policy, mode policy.Lend) error {
+	if err := mode.Validate(); err != nil {
+		return errors.New("Ce choix n’est pas proposé.")
+	}
+	if policy.Imposed(p.Lend, p.Imposed) {
+		return fmt.Errorf("Ce réglage est fixé %s.", policy.SetBy(p.Locked, "lend"))
+	}
+	if m == nil {
+		return personaldir.ErrClosed
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.files == nil {
+		return personaldir.ErrClosed
+	}
+	if err := m.files.Write("lend-mode", []byte(mode)); err != nil {
+		return errors.New("Le choix pour les stations d’accueil n’a pas pu être enregistré.")
+	}
+	m.preference = mode
+	return nil
 }
 
 // lendIdentity is the identity a device declares, for the memory: its

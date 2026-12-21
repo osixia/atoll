@@ -100,7 +100,7 @@ func waitServedAccount(ctx context.Context, seat *logind.Seat) (servedAccount, e
 // screen tells whether a process is in the session shown on the screen
 // (logind.Seat).
 type screen interface {
-	Shows(ctx context.Context, pid int32, uid uint32) (bool, error)
+	Shows(ctx context.Context, pid int32) (bool, error)
 }
 
 // errNotOnScreen answers a session no longer on the screen; no one sees it.
@@ -115,11 +115,11 @@ const errNotOnScreen = "Cette session n’est plus à l’écran."
 func withScreen(s screen, account func() (uint32, bool), peer func(context.Context) (int32, bool), call func(context.Context, *agentv1.Request) *agentv1.Response) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, request *agentv1.Request) *agentv1.Response {
 		pid, ok := peer(ctx)
-		uid, bound := account()
+		_, bound := account()
 		if !ok || !bound {
 			return &agentv1.Response{Error: errNotOnScreen}
 		}
-		if shown, err := s.Shows(ctx, pid, uid); err != nil || !shown {
+		if shown, err := s.Shows(ctx, pid); err != nil || !shown {
 			return &agentv1.Response{Error: errNotOnScreen}
 		}
 		return call(ctx, request)

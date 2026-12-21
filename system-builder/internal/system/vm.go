@@ -233,6 +233,11 @@ func prepareInputs(in string, o BuildOptions) error {
 			}
 		}
 	}
+	for _, name := range []string{PCRKeyName, PCRPublicName} {
+		if err := copyFile(filepath.Join(o.SecureBoot, name), filepath.Join(in, SecureBootDir, name), 0o600); err != nil {
+			return err
+		}
+	}
 	job := guestJob{UpdateTrust: o.UpdateTrust, UpdateURL: o.UpdateURL, Version: o.Version, Packages: o.Packages, Mirror: o.Mirror, KernelArgs: o.KernelArgs, Development: o.Development, Refresh: o.Refresh, ISO: o.ISO}
 	for _, d := range o.Debs {
 		if !strings.HasSuffix(d, ".deb") {

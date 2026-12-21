@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +19,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
+	"github.com/osixia/atoll/agent/internal/recoverykey"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
@@ -323,7 +323,7 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 			return "", "", err
 		}
 	}
-	var private hpke.PrivateKey
+	var private recoverykey.Keys
 	needsData := false
 	if r.Transfer != nil {
 		for _, person := range r.Transfer.People {
@@ -498,7 +498,7 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 			for _, item := range prepared {
 				if !t.people.Known(item.Person) {
 					if t.pending != nil {
-						_ = t.pending.Discard(item.Person)
+						_ = t.pending.Discard(ctx, item.Person)
 					}
 					_ = t.store.Remove(item.Person)
 					if t.admitted != nil {

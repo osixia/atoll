@@ -135,8 +135,15 @@ type Manager struct {
 	// time.Now by default; for the tests.
 	bootStart, bootChanged time.Time
 	bootFixed              bool
-	now                    func() time.Time
-	newInput               func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error)
+	// appeared tells when each device of the VM came, by bus identifier,
+	// for the pointers near a keyboard that waits; settleStart,
+	// settleChanged and settled follow the inventory of each VM until it
+	// settles, as boot for the first (appear, input.go).
+	appeared                   map[string]appearance
+	settleStart, settleChanged time.Time
+	settled                    bool
+	now                        func() time.Time
+	newInput                   func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error)
 	// inputStream is the Input stream to the VM, where inputWrite serialises
 	// the lights sent back.
 	inputStream *os.File
@@ -144,9 +151,10 @@ type Manager struct {
 	// lendings are the devices that need lending to the computer, by bus
 	// identifier (lend.go). LendMode gives the policy, LendAsk when nil;
 	// CanLend tells why the computer cannot drive them, empty when it can.
-	lendings map[string]*lending
-	LendMode func() policy.Lend
-	CanLend  func() string
+	lendings  map[string]*lending
+	LendMode  func() policy.Lend
+	LendSetBy func() string
+	CanLend   func() string
 	// LendMemory keeps the docks lent without question, across the USB VMs
 	// (lendmemory.go); nil keeps none.
 	LendMemory *LendMemory
@@ -319,6 +327,8 @@ func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
 		// Invalidate the old VM before a new one can reuse its address.
 		// Keep the islets' listening sockets for QEMU to reconnect.
 		m.cid = 0
+		// The next VM finds its devices again: they did not come then.
+		m.settleStart, m.settled = time.Time{}, false
 		m.releaseAdapters()
 		m.syncNetwork(nil)
 	}
@@ -436,7 +446,7 @@ func (m *Manager) Agent() *agentv1.UsbVm {
 	// through Holder for every device. Every new reply still checks afresh;
 	// admission and connection authorization keep their own fresh checks.
 	m.prune()
-	state := &agentv1.UsbVm{Connected: m.connected, Fallback: m.fallback}
+	state := &agentv1.UsbVm{Connected: m.connected, Fallback: m.fallback, LendMode: string(m.lendMode())}
 	for _, r := range m.LendMemory.List() {
 		state.Remembered = append(state.Remembered, &agentv1.RememberedLend{Identity: r.Identity, Name: r.Name})
 	}

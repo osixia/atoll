@@ -11,6 +11,7 @@ import (
 	"time"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/audio"
 	"github.com/osixia/atoll/ui/internal/hostsettings"
 	"github.com/osixia/atoll/ui/internal/settings"
@@ -118,16 +119,51 @@ func (p *API) ForgetDock(identity string) error {
 	return p.app.Agent.ForgetLend(ctx, identity)
 }
 
-// rememberedDocks are the docks lent without question, plugged in or not.
-func (a *App) rememberedDocks() []RememberedDock {
+// Keep the administrator's default distinct from the person's choice.
+type DockSetting struct {
+	Mode    policy.Lend `json:"mode"`
+	Default policy.Lend `json:"default"`
+	Imposed bool        `json:"imposed"`
+}
+
+func (a *App) dockSettings() ([]RememberedDock, *DockSetting) {
 	docks := []RememberedDock{}
 	if a.Agent == nil {
-		return docks
+		return docks, nil
 	}
-	for _, r := range a.Agent.USBVM().GetRemembered() {
+	vm := a.Agent.USBVM()
+	for _, r := range vm.GetRemembered() {
 		docks = append(docks, RememberedDock{Identity: r.Identity, Name: r.Name})
 	}
-	return docks
+	mode := policy.Lend(vm.GetLendMode())
+	if mode.Validate() != nil {
+		return docks, nil
+	}
+	p := a.policy()
+	return docks, &DockSetting{Mode: mode, Default: policy.LendOf(p.Lend), Imposed: policy.Imposed(p.Lend, p.Imposed)}
+}
+
+func (p *API) SetDockMode(value string, administrator bool) error {
+	mode := policy.Lend(value)
+	if mode.Validate() != nil {
+		return errUnknownSetting
+	}
+	if administrator {
+		return p.app.editPolicy(func(c *policy.Policy) error {
+			c.Lend = &policy.Setting[policy.Lend]{Value: mode, Imposed: policy.Imposed(c.Lend, c.Imposed)}
+			return nil
+		})
+	}
+	if p.app.Agent == nil {
+		return errNoAgent
+	}
+	return withTimeout(func(ctx context.Context) error {
+		if err := p.app.Agent.SetLendPreference(ctx, mode); err != nil {
+			return err
+		}
+		p.app.publishAll()
+		return nil
+	})
 }
 
 // RetainedInput is a keyboard or a mouse the person retained

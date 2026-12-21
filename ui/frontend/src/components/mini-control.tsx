@@ -331,8 +331,8 @@ export function MiniControl({state, busy, run, onEditing}: {state: State; busy: 
       toggle={() => void run(() => api().SetAirplaneMode(!state.airplane))}/>,
     // « Lieu public » (ARCHITECTURE.md 11.1.3), after the airplane mode: the
     // shorter delays of the lock; on and greyed when the policy puts the person there.
-    !!state.lock?.delays?.length && <QuickSwitch key="public" on={!!state.lock.public} busy={busy || !!state.lock.publicForced}
-      icon={<Users/>} title="Lieu public" description={state.lock.publicForced ? 'Fixé ' + setBy(state, 'publicPlace') : state.lock.public ? 'Délais courts' : 'Désactivé'}
+    !!state.lock?.delays?.length && <QuickSwitch key="public" on={!!state.lock.public} busy={busy || !!state.lock.publicForced || !!state.lock.publicAutomatic}
+      icon={<Users/>} title="Lieu public" description={state.lock.publicForced ? 'Fixé ' + setBy(state, 'publicPlace') : state.lock.publicAutomatic ? 'Activé automatiquement' : state.lock.public ? 'Délais courts' : 'Désactivé'}
       toggle={() => void run(() => api().SetPublicPlace(!state.lock?.public))}/>,
     // « Rester allumé » (ARCHITECTURE.md 11.1.3): neither the screens turn
     // off nor the computer locks by inactivity, for the longest the policy

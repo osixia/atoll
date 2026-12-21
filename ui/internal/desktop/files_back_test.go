@@ -17,7 +17,7 @@ func TestFilesBackFollowsTheScreen(t *testing.T) {
 	ctx := context.Background()
 	m := &environments.Manager{Engine: &environments.Simulated{}}
 	a := &App{Environments: m, Files: &filesend.Coordinator{Gateway: &presentationGateway{}, Agent: presentationAgent{}, Shown: func(string) bool { return true }, Name: func(id string) string { return id }}}
-	a.Files.Offer(&gatewayv1.SendOffer{InstanceId: "debian", OfferId: 1})
+	a.Files.Offer(&gatewayv1.SendOffer{InstanceId: "debian", OfferId: 1, Name: "facture.pdf", ItemCount: 1, FileCount: 1, TotalSize: 10})
 	show := func(id string, outputs ...string) {
 		t.Helper()
 		if err := m.SetLayout(ctx, environments.Layout{id: outputs}); err != nil {

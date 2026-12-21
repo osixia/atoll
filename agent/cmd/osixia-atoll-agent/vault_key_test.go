@@ -288,3 +288,35 @@ func TestVaultKeyRequired(t *testing.T) {
 		t.Fatalf("the key imposed where it cannot serve: %v", err)
 	}
 }
+
+func TestVaultKeyRequiredBy(t *testing.T) {
+	v, _, _ := keyVaults(t)
+	mdm := &policy.MDMLayer[policy.Policy]{Document: policy.Policy{SecurityKey: &policy.Setting[bool]{Value: true}}, Locks: map[string]policy.Lock{}}
+	var local policy.Policy
+	v.policy = func() policy.Policy { return policy.ResolvePolicy(local, mdm) }
+	if s := v.State(context.Background()); s.KeyRequired || s.KeyRequiredBy != "" {
+		t.Fatal("a proposal became mandatory")
+	}
+	check := func(by string) {
+		t.Helper()
+		if s := v.State(context.Background()); !s.KeyRequired || s.KeyRequiredBy != by {
+			t.Fatalf("required=%v by=%q", s.KeyRequired, s.KeyRequiredBy)
+		}
+		for _, available := range []bool{true, false} {
+			v.keyBefore = func() bool { return available }
+			want := errKeyRequired
+			if !available {
+				want = errKeyRequiredHere
+			}
+			if _, err := v.newMode(false, false); !errors.Is(err, want) || !strings.Contains(err.Error(), by) {
+				t.Fatalf("expected refusal %q, got %v", by, err)
+			}
+		}
+	}
+	mdm.Locks["securityKey"] = policy.LockPerson
+	check(policy.SetByOrganization)
+	local.SecurityKey = &policy.Setting[bool]{Value: true, Imposed: true}
+	check(policy.SetByAdministrator)
+	mdm.Locks["securityKey"] = policy.LockAll
+	check(policy.SetByOrganization)
+}

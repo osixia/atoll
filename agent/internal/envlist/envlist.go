@@ -73,10 +73,15 @@ type Entry struct {
 	// Tag is the tag of its catalog the person chose for it to follow
 	// (ARCHITECTURE.md 12.9, « Étiquettes »), latest when empty; a tag of
 	// the policy goes first.
-	Tag       string `json:"tag,omitempty"`
-	Ephemeral bool   `json:"ephemeral,omitempty"`
-	Backups   bool   `json:"backups,omitempty"`
-	Fresh     bool   `json:"fresh,omitempty"`
+	Tag string `json:"tag,omitempty"`
+	// CatalogGenerated is the date, Unix seconds, of the newest signed
+	// catalog that gave the islet a version, at its addition or by an
+	// update (ARCHITECTURE.md 12.9): no update comes from an older one.
+	// Zero while none has: added from a file without a catalog.
+	CatalogGenerated int64 `json:"catalogGenerated,omitempty"`
+	Ephemeral        bool  `json:"ephemeral,omitempty"`
+	Backups          bool  `json:"backups,omitempty"`
+	Fresh            bool  `json:"fresh,omitempty"`
 	// A portable import can resume until the first start, but the disk
 	// may already contain the person's work.
 	Restored bool `json:"restored,omitempty"`
@@ -228,8 +233,12 @@ type Identity struct {
 	PublisherKey               string
 	Version                    string
 	// Tag, chosen by the person, of an islet of a publisher only.
-	Tag       string
-	Ephemeral bool
+	Tag string
+	// CatalogGenerated, of an islet of a publisher only: the date, Unix
+	// seconds, of the signed catalog that offered the version added, zero
+	// without one (ARCHITECTURE.md 12.9).
+	CatalogGenerated int64
+	Ephemeral        bool
 	// Backups is the manifest wish, including for unsigned islets.
 	Backups bool
 	// Image and Parent, of any islet, verified or not.
@@ -502,8 +511,8 @@ func (l *List) Add(identity Identity, known func(id string) bool) (Entry, error)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	e := Entry{Islet: true, Publisher: identity.Publisher, PublisherKey: identity.PublisherKey, PublisherIslet: identity.Islet, Instance: identity.Instance,
-		Version: identity.Version, Tag: identity.Tag, Ephemeral: identity.Ephemeral, Backups: identity.Backups, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person}
-	if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !e.validIdentity() || e.Person == "" || e.System != "" && e.System != "linux" && e.System != "windows" {
+		Version: identity.Version, Tag: identity.Tag, CatalogGenerated: max(identity.CatalogGenerated, 0), Ephemeral: identity.Ephemeral, Backups: identity.Backups, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person}
+	if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !e.validIdentity() || e.CatalogGenerated != 0 && e.Publisher == "" || e.Person == "" || e.System != "" && e.System != "linux" && e.System != "windows" {
 		return Entry{}, errors.New("invalid islet identity")
 	}
 	// An instance of the policy, once by person.
@@ -627,6 +636,28 @@ func (l *List) Updated(id, version string, ephemeral, backups bool, image, base 
 	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Backups = version, ephemeral, backups
 	l.entries[i].Image, l.entries[i].Parent = image, base
 	l.entries[i].Restored = false
+	if err := l.save(); err != nil {
+		l.entries[i] = before
+		return err
+	}
+	return nil
+}
+
+// CatalogSeen records that a signed catalog of date generated, Unix
+// seconds, gave the islet id its version: the date kept only grows, so
+// that no older catalog brings back an older version.
+func (l *List) CatalogSeen(id string, generated int64) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Publisher == "" {
+		return errors.New("unknown islet")
+	}
+	if generated <= l.entries[i].CatalogGenerated {
+		return nil
+	}
+	before := l.entries[i]
+	l.entries[i].CatalogGenerated = generated
 	if err := l.save(); err != nil {
 		l.entries[i] = before
 		return err

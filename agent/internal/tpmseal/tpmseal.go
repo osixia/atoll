@@ -159,7 +159,10 @@ type Lockout struct {
 	Protected bool
 	// Waiting: too many wrong values, the TPM refuses the objects it seals
 	// until its interval passes or the lockout ends the wait.
-	Waiting                      bool
+	Waiting bool
+	// Failures: the wrong values the TPM counts now, one less each
+	// Interval seconds.
+	Failures                     uint32
 	MaxTries, Interval, Recovery uint32
 }
 
@@ -200,7 +203,7 @@ func (t TPM) Lockout() (Lockout, error) {
 	for _, p := range []struct {
 		property tpm2.TPMPT
 		value    *uint32
-	}{{tpm2.TPMPTMaxAuthFail, &l.MaxTries}, {tpm2.TPMPTLockoutInterval, &l.Interval}, {tpm2.TPMPTLockoutRecovery, &l.Recovery}} {
+	}{{tpm2.TPMPTLockoutCounter, &l.Failures}, {tpm2.TPMPTMaxAuthFail, &l.MaxTries}, {tpm2.TPMPTLockoutInterval, &l.Interval}, {tpm2.TPMPTLockoutRecovery, &l.Recovery}} {
 		if *p.value, err = read(p.property); err != nil {
 			return Lockout{}, err
 		}
@@ -229,9 +232,9 @@ func (t TPM) ChangeLockout(old, auth []byte) error {
 	}
 	defer done()
 	// The TPM answers under the new authorization, which go-tpm does not
-	// check: old goes as a password, readable on the bus but worth nothing
-	// right after, and auth encrypted by a session salted by the storage
-	// key, there for that alone.
+	// check: old goes as a password, readable on the bus, and auth
+	// encrypted by a session salted by the storage key, there for that
+	// alone (ARCHITECTURE.md 12.10).
 	encrypt := tpm2.HMAC(tpm2.TPMAlgSHA256, 16, tpm2.AESEncryption(128, tpm2.EncryptIn), tpm2.Salted(s.handle, s.public))
 	_, err = tpm2.HierarchyChangeAuth{
 		AuthHandle: tpm2.AuthHandle{Handle: tpm2.TPMRHLockout, Auth: tpm2.PasswordAuth(old)},

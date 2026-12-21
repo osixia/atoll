@@ -56,3 +56,25 @@ for (const restricted of [false, true]) test('personal catalog approval, private
     assert.deepEqual(calls[calls.length - 1], ['publisher', restricted ? 'example' : '']);
   } finally { view.unmount(); delete window.go; }
 });
+
+test('a partial catalog shows which islets need a download', async () => {
+  const item = {source: 'computer-0', version: '1', system: 'linux', size: 1024, tags: []};
+  window.go = {desktop: {API: {
+    IsletSources: async () => ({catalog: 'un catalogue'}),
+    CatalogIslets: async () => ({available: true, catalogs: [{
+      source: item.source, computer: true, islets: [
+        {...item, id: 'internet', name: 'Internet', download: false},
+        {...item, id: 'bureau', name: 'Bureau', download: true},
+      ],
+    }]}),
+  } as unknown as ReturnType<typeof api>}};
+  const state = {admin: {available: true, protected: false}} as State;
+  const view = render(<TooltipProvider><AddIsletDialog prominent state={state}/></TooltipProvider>);
+  try {
+    await click('Ajouter');
+    await click('Depuis un catalogue');
+    const rows = [...document.querySelectorAll('[data-slot="item"]')].map(row => row.textContent ?? '');
+    assert.ok(rows.some(row => row.includes('Internet') && row.includes('à copier')));
+    assert.ok(rows.some(row => row.includes('Bureau') && row.includes('à télécharger')));
+  } finally { view.unmount(); delete window.go; }
+});

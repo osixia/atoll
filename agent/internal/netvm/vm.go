@@ -2,6 +2,9 @@ package netvm
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log"
@@ -217,6 +220,15 @@ type Manager struct {
 	// lent are the cards of the devices lent to the computer, relayed while
 	// they last (lent.go).
 	lent []LentCard
+	// markKey keys the marks given to the VM instead of the secrets
+	// (sent), drawn once per run of osixia-atoll-agent and never given.
+	markKey []byte
+	// inRange are the networks, by name, the latest state of the VM lists;
+	// plugged, the Ethernet cards it says a cable is in, by MAC address.
+	inRange map[string]bool
+	plugged map[string]bool
+	// secrets limits the secrets the VM gets (secret.go).
+	secrets secretBudget
 }
 
 func (m *Manager) sysctl(path, value string) error {
@@ -335,7 +347,7 @@ func (m *Manager) load() {
 		m.config = mergeConfig(m.config, nil)
 		m.config.Generation = 1
 	}
-	if organize(m.config, m.rules()) {
+	if m.personal != nil && organize(m.config, m.rules()) {
 		if err := m.store(m.config); err != nil {
 			log.Printf("netvm: store: %v", err)
 		}
@@ -385,7 +397,7 @@ func (m *Manager) change(edit func(c *netvmv1.Config) error) error {
 	if port == nil {
 		return nil
 	}
-	return m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.given(c)}})
+	return m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.sent(c)}})
 }
 
 // SetWiFi turns the Wi-Fi radio on or off.
@@ -420,12 +432,22 @@ func (m *Manager) SetEthernet(mac string, enabled bool) error {
 // name, and returns its identifier. Tried, the VM gets it at once, the store
 // only once the network accepts it (Confirm), or never (Revert).
 func (m *Manager) Save(n *netvmv1.Connection, tried bool) (string, error) {
+	return m.save(n, tried, nil)
+}
+
+func (m *Manager) save(n *netvmv1.Connection, tried bool, checked *Rules) (string, error) {
 	n = proto.Clone(n).(*netvmv1.Connection)
 	err := m.change(func(c *netvmv1.Config) error {
+		if checked != nil && !reflect.DeepEqual(*checked, m.rules()) {
+			return errRefused
+		}
 		for i, old := range c.Connections {
 			if string(old.Ssid) == string(n.Ssid) {
 				if tried {
 					m.try(old.Id, old)
+				}
+				if n.Address == nil {
+					n.Address = old.Address
 				}
 				// A network known to offer WPA3 keeps it.
 				n.Id, n.Wpa3 = old.Id, n.Wpa3 || old.Wpa3 && n.Security == netvmv1.Security_SECURITY_PERSONAL
@@ -491,6 +513,17 @@ func (m *Manager) Confirm(id string) {
 		return
 	}
 	delete(m.trying, id)
+	// A successful explicit rejoin accepts the proposal again.
+	for _, n := range m.config.Connections {
+		if n.Id != id || !n.Organization {
+			continue
+		}
+		if w := m.rules().orgWiFi(n.Ssid); w != nil && !w.Imposed && slices.Contains(m.config.Proposed, w.Key) {
+			m.config = proto.Clone(m.config).(*netvmv1.Config)
+			m.config.Proposed = slices.DeleteFunc(m.config.Proposed, func(k string) bool { return k == w.Key })
+		}
+		break
+	}
 	if err := m.store(m.kept(m.config)); err != nil {
 		log.Printf("netvm: store: %v", err)
 	}
@@ -499,13 +532,11 @@ func (m *Manager) Confirm(id string) {
 // Revert gives the connection id the network refused its former version
 // back, or forgets it, new: its password is never kept, nor tried again.
 func (m *Manager) Revert(id string) {
-	m.mu.Lock()
-	former, ok := m.trying[id]
-	m.mu.Unlock()
-	if !ok {
-		return
-	}
 	err := m.change(func(c *netvmv1.Config) error {
+		former, ok := m.trying[id]
+		if !ok {
+			return nil
+		}
 		delete(m.trying, id)
 		c.Connections = slices.DeleteFunc(c.Connections, func(n *netvmv1.Connection) bool { return n.Id == id })
 		if former != nil {
@@ -521,8 +552,18 @@ func (m *Manager) Revert(id string) {
 // Forget forgets a connection and its secrets; the VM leaves its network.
 func (m *Manager) Forget(id string) error {
 	return m.change(func(c *netvmv1.Config) error {
-		if slices.ContainsFunc(c.Connections, func(n *netvmv1.Connection) bool { return n.Id == id && n.Organization }) {
-			return m.rules().orgRefusal(ErrOrgImposed)
+		for _, n := range c.Connections {
+			if n.Id != id {
+				continue
+			}
+			if w := m.rules().orgWiFi(n.Ssid); w != nil && n.Enterprise == nil {
+				if w.Imposed {
+					return m.rules().orgRefusal(ErrOrgImposed)
+				}
+				if !slices.Contains(c.Proposed, w.Key) {
+					c.Proposed = append(c.Proposed, w.Key)
+				}
+			}
 		}
 		delete(m.trying, id)
 		before := len(c.Connections)
@@ -776,9 +817,11 @@ func (m *Manager) follow(ctx context.Context) error {
 	m.status = nil
 	m.mediumFloor = m.config.Generation
 	m.mediumCarry = false
+	m.inRange, m.plugged = nil, nil
+	m.secrets.started()
 	config := m.config
 	m.mu.Unlock()
-	if err := m.send(conn, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.given(config)}}); err != nil {
+	if err := m.send(conn, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.sent(config)}}); err != nil {
 		return err
 	}
 	for {
@@ -789,6 +832,18 @@ func (m *Manager) follow(ctx context.Context) error {
 		switch b := msg.Body.(type) {
 		case *netvmv1.VmMessage_Status:
 			m.mu.Lock()
+			// The networks it says in range, whatever the generation: those
+			// it may ask the secret of (secret.go).
+			m.inRange = map[string]bool{}
+			for _, n := range b.Status.GetWifi().GetNetworks() {
+				m.inRange[string(n.Ssid)] = true
+			}
+			m.plugged = map[string]bool{}
+			for _, e := range b.Status.Ethernet {
+				if e.Carrier {
+					m.plugged[e.Mac] = true
+				}
+			}
 			if b.Status.Generation != m.config.Generation {
 				future := b.Status.Generation > m.config.Generation
 				m.mu.Unlock()
@@ -827,6 +882,11 @@ func (m *Manager) follow(ctx context.Context) error {
 				delete(m.commands, b.Result.Command)
 			}
 			m.mu.Unlock()
+		case *netvmv1.VmMessage_SecretRequest:
+			answer := m.secret(b.SecretRequest, time.Now())
+			if err := m.send(conn, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Secret{Secret: answer}}); err != nil {
+				return err
+			}
 		default:
 			return errors.New("unexpected message")
 		}
@@ -895,11 +955,67 @@ func command(ctx context.Context, path string, args ...string) error {
 	return nil
 }
 
-// given is what the VM receives of the configuration c: without the open
-// networks when they are forbidden, the weak ones refused by the VM itself
-// when they are, the relayed cards and the network adapters on USB off when
-// they are forbidden, and the captive portal test of the policy. The store
-// keeps them all, for the day they are allowed. It takes m.mu.
+// sent is what the VM receives of the configuration c: given, each secret
+// replaced by its mark, which the VM gives back when it asks for it
+// (secret.go). It takes m.mu.
+func (m *Manager) sent(c *netvmv1.Config) *netvmv1.Config {
+	c = m.given(c)
+	for _, n := range c.Connections {
+		if n.Security == netvmv1.Security_SECURITY_OPEN {
+			continue
+		}
+		n.Secret = m.mark(n)
+		n.Password = ""
+		if n.Enterprise != nil {
+			n.Enterprise.Password = ""
+		}
+	}
+	for _, w := range c.Wired {
+		if w.Enterprise != nil {
+			w.Secret = m.markWired(w)
+			w.Enterprise.Password = ""
+		}
+	}
+	return c
+}
+
+// mark is the mark of the secret of n: keyed by markKey, which the VM never
+// gets, it changes with the secret and tells nothing of it.
+func (m *Manager) mark(n *netvmv1.Connection) []byte {
+	return m.markOf(n.Id, n.Password, n.GetEnterprise().GetIdentity(), n.GetEnterprise().GetPassword())
+}
+
+// markWired is the mark of the account of the card of w, as mark; apart
+// from those of the connections, whose identifiers are never a MAC address.
+func (m *Manager) markWired(w *netvmv1.Wired) []byte {
+	return m.markOf(wiredSecretID(w.Mac), "", w.GetEnterprise().GetIdentity(), w.GetEnterprise().GetPassword())
+}
+
+func (m *Manager) markOf(id string, parts ...string) []byte {
+	m.mu.Lock()
+	if m.markKey == nil {
+		m.markKey = make([]byte, 32)
+		if _, err := rand.Read(m.markKey); err != nil {
+			panic(err)
+		}
+	}
+	key := m.markKey
+	m.mu.Unlock()
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte(id))
+	for _, part := range parts {
+		h.Write([]byte{0})
+		h.Write([]byte(part))
+	}
+	return h.Sum(nil)[:MarkSize]
+}
+
+// given is what the VM may know of the configuration c, secrets included:
+// without the open networks when they are forbidden, the weak ones refused
+// by the VM itself when they are, the relayed cards and the network adapters
+// on USB off when they are forbidden, and the captive portal test of the
+// policy. The store keeps them all, for the day they are allowed. It takes
+// m.mu.
 func (m *Manager) given(c *netvmv1.Config) *netvmv1.Config {
 	r := m.rules()
 	c = proto.Clone(c).(*netvmv1.Config)
@@ -908,15 +1024,18 @@ func (m *Manager) given(c *netvmv1.Config) *netvmv1.Config {
 		c.WifiEnabled = false
 	}
 	c.PortalUrl, c.PortalAnswer = r.PortalURL, r.PortalAnswer
-	if r.ForbidOpen {
-		c.Connections = slices.DeleteFunc(c.Connections, func(n *netvmv1.Connection) bool { return n.Security == netvmv1.Security_SECURITY_OPEN })
-	}
-	c.Connections = slices.DeleteFunc(c.Connections, func(n *netvmv1.Connection) bool { return r.otherForbidden(n.Ssid) })
+	c.Connections = givenConnections(c.Connections, r)
 	// osixia-atoll-agent's own marks.
 	c.Proposed = nil
-	for _, n := range c.Connections {
-		n.Organization = false
-	}
+	c.Wired = slices.DeleteFunc(c.Wired, func(w *netvmv1.Wired) bool {
+		if a := r.Cable; a != nil && invalidLogin(w.Enterprise, a.Method, a.Domain, a.Imposed) {
+			w.Enterprise = nil
+		}
+		if w.Enterprise != nil {
+			w.Enterprise.FollowsPolicy = false
+		}
+		return w.Enterprise == nil && w.Address == nil
+	})
 	m.mu.Lock()
 	off := m.offCards(r)
 	m.cardsOff = off
@@ -932,6 +1051,38 @@ func (m *Manager) given(c *netvmv1.Config) *netvmv1.Config {
 	}
 	m.mu.Unlock()
 	return c
+}
+
+// givenConnections are the connections of list the VM may join under the
+// rules r, those of the organisation with its password, without
+// osixia-atoll-agent's own marks; list is changed.
+func givenConnections(list []*netvmv1.Connection, r Rules) []*netvmv1.Connection {
+	if r.ForbidOpen {
+		list = slices.DeleteFunc(list, func(n *netvmv1.Connection) bool { return n.Security == netvmv1.Security_SECURITY_OPEN })
+	}
+	list = slices.DeleteFunc(list, func(n *netvmv1.Connection) bool {
+		w := r.orgWiFi(n.Ssid)
+		if w == nil {
+			return r.OnlyOrg || n.Organization
+		}
+		if n.Security != w.Security {
+			return true
+		}
+		if n.Enterprise != nil {
+			return invalidLogin(n.Enterprise, w.Method, w.Domain, w.Imposed)
+		}
+		if w.Imposed || n.Organization {
+			n.Password, n.Hidden = w.Password, w.Hidden
+		}
+		return false
+	})
+	for _, n := range list {
+		n.Organization = false
+		if n.Enterprise != nil {
+			n.Enterprise.FollowsPolicy = false
+		}
+	}
+	return list
 }
 
 // offCards are the MAC addresses of the cards the VM reports that the
@@ -997,7 +1148,11 @@ func (m *Manager) SetRules(ctx context.Context, r Rules) error {
 	m.ruled.Store(&r)
 	m.load()
 	m.config = proto.Clone(m.config).(*netvmv1.Config)
-	if organize(m.config, r) {
+	if !reflect.DeepEqual(before.OrgWiFis, r.OrgWiFis) {
+		m.config = m.kept(m.config)
+		clear(m.trying)
+	}
+	if m.personal != nil && organize(m.config, r) {
 		if err := m.store(m.kept(m.config)); err != nil {
 			log.Printf("netvm: store: %v", err)
 		}
@@ -1018,7 +1173,7 @@ func (m *Manager) SetRules(ctx context.Context, r Rules) error {
 	}
 	var err error
 	if port != nil {
-		err = m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.given(c)}})
+		err = m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.sent(c)}})
 	}
 	if (before.ForbidRelayed || before.ForbidCable) != (r.ForbidRelayed || r.ForbidCable) && len(m.Config.Relayed) > 0 {
 		err = errors.Join(err, m.relayLinks(ctx))
@@ -1049,7 +1204,7 @@ func (m *Manager) keepCardsOff() {
 	if c == nil {
 		return
 	}
-	if err := m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.given(c)}}); err != nil {
+	if err := m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.sent(c)}}); err != nil {
 		log.Printf("netvm: card kept off: %v", err)
 	}
 }

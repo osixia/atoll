@@ -431,6 +431,9 @@ func (m *Manager) follow(ctx context.Context) error {
 	if hello.GetHello() == nil {
 		return errors.New("no hello")
 	}
+	if !vpnvm.ValidKernel(hello.GetHello().Kernel) {
+		return errors.New("hello: kernel release")
+	}
 	log.Printf("fwvm: agent started on kernel %s", hello.GetHello().Kernel)
 	if err := m.bind(ctx, conn); err != nil {
 		return err

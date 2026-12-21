@@ -3,8 +3,9 @@
 // firewall VM, masked toward the cards, then starts the
 // D-Bus bus of the VM, wpa_supplicant and NetworkManager, which manages the
 // cards and their connections. It gives NetworkManager the configuration
-// osixia-atoll-agent sends over the virtio-serial port netvm.Port, carries out its
-// commands, and reports the state of the cards and of the connection.
+// osixia-atoll-agent sends over the virtio-serial port netvm.Port, and the secret
+// of a network when it joins it (secrets.go), carries out its commands, and
+// reports the state of the cards and of the connection.
 package main
 
 import (
@@ -139,6 +140,10 @@ func main() {
 	}
 	m := newManager(conn)
 	m.pref64 = pref64
+	// Before any connection, whose secrets it gives.
+	if err := m.agent.register(); err != nil {
+		log.Fatalf("secret agent: %v", err)
+	}
 	go logDisconnects(m)
 	go logKernel()
 	hello := &netvmv1.VmMessage{Body: &netvmv1.VmMessage_Hello{Hello: &netvmv1.Hello{Kernel: kernel}}}
@@ -184,6 +189,8 @@ func serve(hello *netvmv1.VmMessage, m *manager) error {
 	if err := send(hello); err != nil {
 		return err
 	}
+	m.agent.attach(send, status)
+	defer m.agent.detach()
 	failed := make(chan error, 1)
 	go func() {
 		for {
@@ -194,7 +201,7 @@ func serve(hello *netvmv1.VmMessage, m *manager) error {
 			}
 			switch b := msg.Body.(type) {
 			case *netvmv1.HostMessage_Config:
-				if err := netvm.ValidateConfig(b.Config); err != nil {
+				if err := netvm.ValidateGiven(b.Config); err != nil {
 					// The former configuration stays: osixia-atoll-agent sees that
 					// this generation is not applied.
 					log.Printf("configuration %d: %v", b.Config.Generation, err)
@@ -205,6 +212,8 @@ func serve(hello *netvmv1.VmMessage, m *manager) error {
 					failed <- err
 					return
 				}
+			case *netvmv1.HostMessage_Secret:
+				m.agent.answer(b.Secret)
 			case *netvmv1.HostMessage_Command:
 				// A connection takes time: the other messages go on
 				// meanwhile.

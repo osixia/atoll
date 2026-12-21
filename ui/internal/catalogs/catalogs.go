@@ -83,6 +83,7 @@ var (
 // Source is where a catalog is: at the HTTPS address URL, or in the folder
 // Dir of this computer, its files beside it; Keys sign it.
 type Source struct {
+	supplement *supplement
 	// For the preinstalled publication on our ISO, request the current
 	// authorities only when starting a network read.
 	Publication func(context.Context) ([]byte, error)
@@ -502,13 +503,8 @@ func Expect(c catalog.Catalog, it catalog.Item) func(isletfile.Manifest, bool) e
 
 // ParentOf finds in c the islet it is a layer over (ARCHITECTURE.md 12.9).
 func ParentOf(c catalog.Catalog, it catalog.Item) (catalog.Item, bool) {
-	if it.From == nil {
-		return catalog.Item{}, false
-	}
-	for _, b := range c.Items {
-		if b.Architecture == it.Architecture && b.Disk == it.From.SHA256 && b.Name == it.From.Name && b.Version == it.From.Version {
-			return b, true
-		}
+	if i := c.ParentIndex(it); i >= 0 {
+		return c.Items[i], true
 	}
 	return catalog.Item{}, false
 }
@@ -525,6 +521,11 @@ func (c *Catalogs) Open(ctx context.Context, src Source, it catalog.Item, report
 // OpenPaced is Open, a download from a server kept under rate bytes per
 // second (fetch.Request.Rate), 0 for none: in the background.
 func (c *Catalogs) OpenPaced(ctx context.Context, src Source, it catalog.Item, rate int64, report func(done, total int64)) (file io.ReadCloser, done func(), err error) {
+	if src.supplement != nil {
+		if remote, ok := src.supplement.items[identity(it)]; ok {
+			src, it = src.supplement.source, remote
+		}
+	}
 	if src.Key != nil {
 		return c.openInKey(ctx, src, it)
 	}

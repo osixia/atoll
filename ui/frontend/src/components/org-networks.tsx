@@ -13,7 +13,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 // The Wi-Fi networks and the cable of the policy, changed in the
 // administrator mode from the network itself (« Modifier pour la
-// politique… »), always imposed (ARCHITECTURE.md 8): a network goes into the
+// politique… »), proposed or imposed (ARCHITECTURE.md 9.5): a network goes into the
 // policy and comes out of it from its own menu (Inclure dans la politique).
 // The password of a network never comes back here: osixia-atoll-agent keeps it.
 
@@ -50,7 +50,7 @@ function useSave(onClose: () => void) {
 
 export function WiFiDialog({wifi, busy, onClose}: {wifi: OrgWiFi; busy: boolean; onClose(): void}) {
   const id = useId();
-  const [form, setForm] = useState<OrgWiFiInput>({ssid: wifi.ssid, hidden: wifi.hidden, security: wifi.security, password: '',
+  const [form, setForm] = useState<OrgWiFiInput>({imposed: wifi.imposed, ssid: wifi.ssid, hidden: wifi.hidden, security: wifi.security, password: '',
     method: wifi.method ?? 'peap', domain: wifi.domain ?? ''});
   const edit = (change: Partial<OrgWiFiInput>) => setForm(current => ({...current, ...change}));
   const {pending, failure, save} = useSave(onClose);
@@ -63,7 +63,7 @@ export function WiFiDialog({wifi, busy, onClose}: {wifi: OrgWiFi; busy: boolean;
       <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void save(() => api().SetOrgWiFi(wifi.key, form)); }}>
         <DialogHeader>
           <DialogTitle>{wifi.ssid}</DialogTitle>
-          <DialogDescription>Dans les réglages de l’organisation : ses ordinateurs s’y connectent sans que personne n’ait à saisir son mot de passe.</DialogDescription>
+          <DialogDescription>Chaque personne reçoit les mises à jour de ce Wi-Fi tant qu’elle ne l’a pas modifié ou oublié.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="grid gap-1.5">
@@ -90,6 +90,9 @@ export function WiFiDialog({wifi, busy, onClose}: {wifi: OrgWiFi; busy: boolean;
           <SettingsRow className="px-0" title="Réseau masqué" description="Il ne diffuse pas son nom." htmlFor={`${id}-hidden`} whole>
             <Switch id={`${id}-hidden`} checked={form.hidden} onCheckedChange={hidden => edit({hidden})}/>
           </SettingsRow>
+          <SettingsRow className="px-0" title="Imposer ces réglages" description="Seul un administrateur pourra les modifier." htmlFor={`${id}-imposed`} whole>
+            <Switch id={`${id}-imposed`} checked={!!form.imposed} onCheckedChange={imposed => edit({imposed})}/>
+          </SettingsRow>
           {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         </div>
         <DialogFooter>
@@ -115,6 +118,9 @@ export function CableDialog({cable, busy, onClose}: {cable: CableAccount; busy: 
         </DialogHeader>
         <div className="grid gap-3">
           <ServerFields id={id} method={form.method} domain={form.domain} edit={edit}/>
+          <SettingsRow className="px-0" title="Imposer ces réglages" description="Seul un administrateur pourra les modifier." htmlFor={`${id}-imposed`} whole>
+            <Switch id={`${id}-imposed`} checked={!!form.imposed} onCheckedChange={imposed => edit({imposed})}/>
+          </SettingsRow>
           {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         </div>
         <DialogFooter>

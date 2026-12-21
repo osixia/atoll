@@ -63,8 +63,9 @@ type portalVM struct {
 	pending func() bool
 	check   func(context.Context)
 	// locked tells that the computer is locked: nothing opens.
-	locked  func() bool
-	refused func() bool
+	locked   func() bool
+	refused  func() bool
+	setPages func(context.Context, bool) error
 	// setBy is who keeps the page from opening (policy.SetBy of
 	// portalPages); nil: the administrator.
 	setBy    func() string
@@ -293,6 +294,9 @@ func (p *portalVM) refusal() error {
 	by := policy.SetByAdministrator
 	if p.setBy != nil {
 		by = p.setBy()
+		if by == "" {
+			return errors.New("Les pages de connexion sont désactivées dans vos réglages réseau.")
+		}
 	}
 	return lockedRefusal(errPortalForbidden, by, "La page de connexion est interdite")
 }
@@ -473,12 +477,23 @@ func withPortal(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				response.PortalProbe = p.probe.Load()
 			}
 			return response
-		case agentv1.Action_ACTION_PORTAL_STATE, agentv1.Action_ACTION_PORTAL_OPEN, agentv1.Action_ACTION_PORTAL_CLOSE, agentv1.Action_ACTION_PORTAL_CHECK:
+		case agentv1.Action_ACTION_SET_PORTAL_PAGES, agentv1.Action_ACTION_PORTAL_STATE, agentv1.Action_ACTION_PORTAL_OPEN, agentv1.Action_ACTION_PORTAL_CLOSE, agentv1.Action_ACTION_PORTAL_CHECK:
 		default:
 			return call(ctx, r)
 		}
 		if !admitted() {
 			return &agentv1.Response{Error: "Ouvrez d’abord votre session."}
+		}
+		if r.Action == agentv1.Action_ACTION_SET_PORTAL_PAGES {
+			if p.setPages == nil {
+				return &agentv1.Response{Error: "Réglage indisponible."}
+			}
+			err := p.setPages(ctx, r.Enabled)
+			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				response.Error = err.Error()
+			}
+			return response
 		}
 		if r.Action == agentv1.Action_ACTION_PORTAL_CLOSE {
 			p.close()

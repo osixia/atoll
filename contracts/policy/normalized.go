@@ -41,6 +41,7 @@ func (p Policy) Normalized() Policy {
 	n.ReducedUSBAudio = fold(p.ReducedUSBAudio, all)
 	n.AskDevices = fold(p.AskDevices, all)
 	n.ScreenOff = fold(p.ScreenOff, all)
+	n.PublicPlace = fold(p.PublicPlace, all)
 	n.LidLock, n.LidLockPublic = fold(p.LidLock, all), fold(p.LidLockPublic, all)
 	n.IdleLock, n.IdleLockPublic = fold(p.IdleLock, all), fold(p.IdleLockPublic, all)
 	n.LockOff, n.LockOffPublic = fold(p.LockOff, all), fold(p.LockOffPublic, all)

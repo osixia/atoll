@@ -64,14 +64,14 @@ export function LockScreen({state}: {state: State}) {
     required: false, wanted: false, retryAfter: 0, error: mine.error,
     keyboard: '', layouts: null,
     // Locked, the person's own accessibility applies, never the start's.
-    accessibility: {screenReader: false, voiceSpeed: 100, highContrast: false, sound: false, imposed: {screenReader: false, voiceSpeed: false, highContrast: false}},
+    accessibility: {screenReader: false, voiceSpeed: 100, highContrast: false, sound: false, by: {}, imposed: {screenReader: false, voiceSpeed: false, highContrast: false}},
     moving: false, done: 0, total: 0, openIslets: false,
     // In the window of the interface, over its own veil: no picture.
     background: 0,
     recoveryCode: mine.recoveryCode,
     forAdministrator: !!state.admin?.protected, administratorRecovers: !!state.vault?.administratorRecovers,
     minSecret: state.vault?.minSecret ?? 0, keyOffered: !!state.vault?.keyOffered, key: !!state.vault?.exists && !!state.vault?.key,
-    minKeyCode: state.vault?.minKeyCode ?? 0, keyRequired: !!state.vault?.keyRequired,
+    minKeyCode: state.vault?.minKeyCode ?? 0, keyRequired: !!state.vault?.keyRequired, keyRequiredBy: state.vault?.keyRequiredBy,
     // Their colour where the computer has several people, as at the start:
     // on our ISO, those of the other accounts of a Linux not counting.
     personName, person: state.personsAddable && (state.persons?.length ?? 0) > 1 ? state.persons?.find(p => p.open)?.id : undefined,

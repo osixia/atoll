@@ -42,8 +42,10 @@ var (
 	errNoCard     = errors.New("Prise réseau inconnue.")
 )
 
-// validateWired checks the settings of the Ethernet cards.
-func validateWired(list []*netvmv1.Wired) error {
+// validateWired checks the settings of the Ethernet cards; given, as the VM
+// receives them: the password of an account replaced by its mark
+// (Wired.secret).
+func validateWired(list []*netvmv1.Wired, given bool) error {
 	if len(list) > maxEthernet {
 		return errors.New("too many Ethernet settings")
 	}
@@ -58,7 +60,17 @@ func validateWired(list []*netvmv1.Wired) error {
 				return fmt.Errorf("Ethernet %s: %w", w.Mac, err)
 			}
 		}
-		if w.Enterprise != nil {
+		switch {
+		case given && w.Enterprise != nil:
+			if w.Enterprise.Password != "" || len(w.Secret) != MarkSize {
+				return fmt.Errorf("Ethernet %s: account password given", w.Mac)
+			}
+			if err := accountFields(w.Enterprise); err != nil {
+				return fmt.Errorf("Ethernet %s: %w", w.Mac, err)
+			}
+		case len(w.Secret) != 0:
+			return fmt.Errorf("Ethernet %s: mark of a secret", w.Mac)
+		case w.Enterprise != nil:
 			if err := account(w.Enterprise); err != nil {
 				return fmt.Errorf("Ethernet %s: %w", w.Mac, err)
 			}
@@ -222,10 +234,17 @@ func (m *Manager) ConfigureEthernet(mac string, w *agentv1.WiredSettings) error 
 		}
 	}
 	var login *netvmv1.Enterprise
+	cable := m.rules().Cable
 	if e := w.Enterprise; e != nil {
 		login = &netvmv1.Enterprise{Method: netvmv1.EnterpriseMethod(e.Method), Identity: strings.TrimSpace(e.Identity), Password: e.Password, Domain: strings.TrimSpace(e.Domain)}
-		if c := m.rules().Cable; c != nil {
-			orgLogin(login, c.Method, c.Domain)
+		if c := cable; c != nil {
+			if login.Domain == "" {
+				login.Method, login.Domain = c.Method, c.Domain
+			}
+			login.FollowsPolicy = login.Domain == c.Domain && login.Method == c.Method
+			if c.Imposed && !login.FollowsPolicy {
+				return errBadAccount
+			}
 		}
 		if account(login) != nil {
 			return errBadAccount
@@ -255,6 +274,9 @@ func (m *Manager) ConfigureEthernet(mac string, w *agentv1.WiredSettings) error 
 		}
 		switch {
 		case login != nil:
+			if m.rules().Cable != cable {
+				return errBadAccount
+			}
 			s.Enterprise = login
 		case w.ForgetLogin:
 			s.Enterprise = nil

@@ -56,12 +56,12 @@ export interface SavedNetwork { id: string; name: string; secured: boolean; impo
 // The Wi-Fi networks and the cable of the organisation the policy gives,
 // without any password; set in the administrator mode.
 export type OrgWiFiSecurity = 'open' | 'personal' | 'enterprise';
-export interface OrgWiFi { key: string; ssid: string; hidden: boolean; security: OrgWiFiSecurity; method?: EnterpriseMethod; domain?: string }
-export interface CableAccount { method: EnterpriseMethod; domain: string }
+export interface OrgWiFi { imposed?: boolean; id: string; key: string; ssid: string; hidden: boolean; security: OrgWiFiSecurity; method?: EnterpriseMethod; domain?: string }
+export interface CableAccount { imposed?: boolean; method: EnterpriseMethod; domain: string }
 export interface OrgNetworks { wifis: OrgWiFi[]; cable: CableAccount | null }
 export interface PolicyCatalog { publisher: string; name: string; url: string }
 // password: empty keeps the one osixia-atoll-agent has.
-export interface OrgWiFiInput { ssid: string; hidden: boolean; security: OrgWiFiSecurity; password: string; method: EnterpriseMethod; domain: string }
+export interface OrgWiFiInput { imposed?: boolean; ssid: string; hidden: boolean; security: OrgWiFiSecurity; password: string; method: EnterpriseMethod; domain: string }
 export interface EnterpriseServer { method: EnterpriseMethod; domain: string }
 // Security of an enterprise (802.1X) network, joined with an identity.
 export const enterprise = 'Entreprise';
@@ -121,13 +121,12 @@ export interface IsletFiles { available: boolean; files: IsletFile[]; unreadable
 export interface IsletPreview { emulated: boolean; name: string; description: string; version: string; system: string; verified: boolean; publisher: string; publisherName?: string; size: number; capacity: number }
 export interface IsletProgress { phase: 'downloading' | 'copying' | 'checking' | 'finishing'; done: number; total: number }
 // An islet a catalog proposes (ARCHITECTURE.md 12.9); size is what it downloads.
-export interface CatalogIslet { architecture: string; emulated: boolean; source: string; id: string; version: string; name: string; description: string; system: string; size: number; here: boolean; tags: CatalogTag[] }
+export interface CatalogIslet { architecture: string; emulated: boolean; source: string; id: string; version: string; name: string; description: string; system: string; size: number; here: boolean; download?: boolean; tags: CatalogTag[] }
 // A tag its publisher put on a version of an islet, for the person to choose
 // the one it follows (ARCHITECTURE.md 12.9, « Étiquettes »).
-export interface CatalogTag { tag: string; version: string; size: number; here: boolean }
+export interface CatalogTag { tag: string; version: string; size: number; here: boolean; download?: boolean }
 // A catalog and what it proposes, or why it could not be read; removable when
-// the person trusted it; computer, one of this computer, its islets copied
-// from it, not downloaded.
+// the person trusted it; computer, a possibly partial mirror on this computer.
 export interface CatalogGroup { source: string; name: string; url: string; removable: boolean; computer: boolean; failure: string; islets: CatalogIslet[] }
 export interface CatalogIslets { available: boolean; canTrust: boolean; catalogs: CatalogGroup[] }
 // A catalog read with the key the person gave, before they trust it.
@@ -150,7 +149,7 @@ export const active = (tunnel: Tunnel, environment: string) => tunnel.uses.some(
 // unavailable: this computer cannot show its page (no portal VM, or no
 // firewall VM for it to go out through).
 // refused: the administrator does not allow its page; unavailable too.
-export interface Portal { detected: boolean; open: boolean; network: string; unavailable?: boolean; refused?: boolean }
+export interface Portal { pagesOff?: boolean; detected: boolean; open: boolean; network: string; unavailable?: boolean; refused?: boolean }
 // Peripherals (ARCHITECTURE.md 10.4). USB and Bluetooth devices follow the
 // same rules: a present device goes to its remembered environment, else to the
 // active one, if the policy allows it there; otherwise it waits on the host.
@@ -213,6 +212,7 @@ export interface RememberedDock { identity: string; name: string }
 // A keyboard or a mouse the person retained (ARCHITECTURE.md 2.1): it lets
 // the start screen go with it; forgotten by everyone, the computer forgets it.
 export interface RetainedInput { id: string; name: string; bluetooth: boolean; keyboard: boolean }
+export type DockMode = 'never' | 'ask' | 'always';
 export type Lending = 'waiting' | 'preparing' | 'lent' | 'ignored' | 'refused' | 'failed';
 // Whether a present device waits on the host for the user's choice.
 // The question of a device is that of its keyboard only when it can go to
@@ -292,6 +292,7 @@ export interface Lock {
   phase: '' | 'paused' | 'locked' | 'off'; deadline: number; graceMinutes: number; offMinutes: number; setAside: boolean;
   idleMinutes?: number; stayAwakeUntil?: number; stayAwakeMinutes?: number;
   delays?: LockDelay[] | null; public?: boolean; publicChosen?: boolean; publicForced?: boolean; publicPolicy?: PublicPolicy;
+  publicMode?: PublicPolicy; publicAutomatic?: boolean; publicImposed?: boolean;
   // hasLid: the computer has a lid, found by osixia-atoll-agent.
   hasLid?: boolean;
 }
@@ -303,21 +304,22 @@ export type LockDelayKey = LockDelayName | `${LockDelayName}Public`;
 // the longest the policy lets the person choose when limited; choices, the
 // minutes offered.
 export interface LockDelay {
+  policyMinutes: number; publicPolicyMinutes: number;
   name: LockDelayName; minutes: number; most: number; limited: boolean;
   publicMinutes: number; publicMost: number; publicLimited: boolean; choices: number[] | null;
 }
 // When the policy puts the person in a public place: never, away from the
 // network of the organisation, always.
-export type PublicPolicy = '' | 'offsite' | 'always';
+export type PublicPolicy = 'never' | 'offsite' | 'always';
 // dialog: the question of turning off or locking the computer asked alone.
 export type View = 'mini' | 'full' | 'dialog';
 // What the compact view shows: the Wi-Fi, the network ports, the USB devices, the Bluetooth
 // devices, the power or the screens; the sound and the microphone are in the
 // Control centre (control).
-export type Device = 'camera' | 'wifi' | 'cable' | Bus | 'energy' | 'display' | 'environment' | 'connection' | 'files' | 'clipboard' | 'control' | 'attention' | 'shutdown' | 'protection' | 'admin' | 'updates' | 'about';
+export type Device = 'camera' | 'wifi' | 'cable' | Bus | 'energy' | 'display' | 'environment' | 'connection' | 'files' | 'clipboard' | 'control' | 'attention' | 'shutdown' | 'protection' | 'admin' | 'updates' | 'disk' | 'about';
 // The speakers or the microphone, in the sound page and the Control centre.
 export type AudioKind = 'output' | 'input';
-const devices: readonly Device[] = ['camera', 'wifi', 'cable', 'usb', 'bluetooth', 'energy', 'display', 'environment', 'connection', 'files', 'clipboard', 'control', 'attention', 'shutdown', 'protection', 'admin', 'updates', 'about'];
+const devices: readonly Device[] = ['camera', 'wifi', 'cable', 'usb', 'bluetooth', 'energy', 'display', 'environment', 'connection', 'files', 'clipboard', 'control', 'attention', 'shutdown', 'protection', 'admin', 'updates', 'disk', 'about'];
 // An offer of an islet to send files to another one, and its send once the
 // person chose the destination (ARCHITECTURE.md 11.7); outcome is empty while
 // it waits or runs.
@@ -485,7 +487,7 @@ export interface State {
   // keyOffered: a security key may protect it here; key: it opens by the
   // key of the person; administratorRecovers: the administrator code opens
   // it again, in place of a recovery code.
-  vault?: {available: boolean; exists: boolean; required: boolean; minSecret: number; keyOffered?: boolean; key?: boolean; administratorRecovers?: boolean; minKeyCode?: number; keyRequired?: boolean};
+  vault?: {available: boolean; exists: boolean; required: boolean; minSecret: number; keyOffered?: boolean; key?: boolean; administratorRecovers?: boolean; minKeyCode?: number; keyRequired?: boolean; keyRequiredBy?: string};
   // The people of the computer, osixia-atoll-agent's; personsAddable on our ISO,
   // where an administrator adds one (ARCHITECTURE.md 2.1).
   persons?: Person[] | null; personsAddable?: boolean;
@@ -573,10 +575,14 @@ export interface State {
   passthrough: boolean;
   // The docks lent without question, plugged in or not (ARCHITECTURE.md 11.6.1).
   rememberedDocks?: RememberedDock[];
+  dockSetting?: {mode: DockMode; default: DockMode; imposed: boolean};
   retainedInputs?: RetainedInput[];
   // Something runs less protected than chosen: the badge of the bars, in
   // the header too.
   reducedProtection?: boolean;
+  // How far the protection of the disk is, in percent, on our ISO after
+  // the installation, while it goes on (ARCHITECTURE.md 6.0.1).
+  diskKey?: number;
 }
 // stop: they stop cleanly; pause: they pause, in memory; standby: they pause,
 // their memory sent to the swap of the host.
@@ -660,7 +666,7 @@ interface API {
   FixIsletSetting(id: string, setting: IsletSetting, imposed: boolean): Promise<void>;
   SetPolicySetting(name: string, value: boolean): Promise<void>;
   FixPolicySetting(name: string, imposed: boolean): Promise<void>;
-  // The networks of the policy, always imposed, changed from the network
+  // The networks of the policy, proposed or imposed, changed from the network
   // itself in the administrator mode; its key returned.
   SetOrgWiFi(key: string, wifi: OrgWiFiInput): Promise<string>;
   SetCableAccount(account: CableAccount | null): Promise<void>;
@@ -719,6 +725,7 @@ interface API {
   SetLocalNetwork(id: string, on: boolean): Promise<void>;
   SetTunnelsOnly(id: string, on: boolean): Promise<void>;
   SetEnvironmentMedium(id: string, wifi: boolean, on: boolean): Promise<void>;
+  SetPortalPages(enabled: boolean): Promise<void>;
   SetPortalOpen(open: boolean): Promise<void>;
   CheckPortal(): Promise<void>;
   SetHighContrast(on: boolean): Promise<void>;
@@ -805,6 +812,7 @@ interface API {
   GiveDeviceBack(id: string): Promise<void>;
   IgnoreDevice(id: string): Promise<void>;
   AcceptKeyboard(id: string): Promise<void>;
+  SetDockMode(mode: DockMode, administrator: boolean): Promise<void>;
   // Lends a device only the computer can drive, such as a DisplayLink dock,
   // to it, or gives it back (ARCHITECTURE.md 11.6.1).
   LendDevice(id: string, remember: boolean): Promise<void>;
@@ -950,6 +958,7 @@ interface API {
   // The person goes to a public place, or leaves it; in the administrator
   // mode, when the policy puts her there.
   SetPublicPlace(on: boolean): Promise<void>;
+  SetPublicMode(place: PublicPolicy): Promise<void>;
   SetPolicyPublicPlace(place: PublicPolicy): Promise<void>;
   ScanBluetooth(): Promise<void>;
   PairBluetooth(id: string): Promise<void>;
@@ -1022,6 +1031,8 @@ export interface BarState {
   // Protection.
   updateNotice?: 'available' | 'reminder';
   reducedProtection?: boolean;
+  // The protection of the disk going on: its icon opens its view.
+  diskKey?: boolean;
   // How the waves of the bar and the veil show (Waves).
   wavesStill?: boolean; wavesHidden?: boolean;
   // The picture behind the waves of the veil, never the bar (backgroundPicture).

@@ -4,11 +4,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 func keyboard(layout string) *agentv1.InputSettings {
@@ -83,5 +85,38 @@ func TestAccessibilityKeptApart(t *testing.T) {
 		if Validate(&agentv1.InputSettings{Accessibility: &agentv1.StartAccessibility{VoiceSpeed: speed}}) == nil {
 			t.Errorf("speed %d accepted", speed)
 		}
+	}
+}
+
+func TestStartLockSources(t *testing.T) {
+	c := policy.Computer{
+		StartScreenReader: &policy.Setting[bool]{Value: true, Imposed: true},
+		StartVoiceSpeed:   &policy.Setting[int]{Value: 120, Imposed: true},
+		StartHighContrast: &policy.Setting[bool]{Value: true, Imposed: true},
+		Locked:            map[string]policy.Lock{"startScreenReader": policy.LockPerson, "startHighContrast": policy.LockAll},
+	}
+	now := Applied(nil, c)
+	if !slices.Equal(now.OrganizationImposed, []string{ScreenReader, HighContrast}) || len(now.Imposed) != 3 {
+		t.Fatal(now)
+	}
+	asked := &agentv1.StartAccessibility{ScreenReader: true, VoiceSpeed: 120, HighContrast: true, OrganizationImposed: []string{VoiceSpeed}}
+	if Validate(&agentv1.InputSettings{Accessibility: asked}) == nil {
+		t.Fatal("stored a response-only mark")
+	}
+	if next, err := Merge(nil, asked, c); err != nil || len(next.OrganizationImposed) != 0 {
+		t.Fatalf("kept a client mark: %v %v", next, err)
+	}
+	asked.VoiceSpeed = 100
+	if _, err := Merge(nil, asked, c); err != ErrImposed {
+		t.Fatalf("administrator: %v", err)
+	}
+	asked.VoiceSpeed = 120
+	asked.ScreenReader = false
+	if _, err := Merge(nil, asked, c); err != ErrImposedByOrganization {
+		t.Fatalf("organization: %v", err)
+	}
+	c.Locked = map[string]policy.Lock{"startVoiceSpeed": policy.LockAll}
+	if got := Applied(nil, c).OrganizationImposed; !slices.Equal(got, []string{VoiceSpeed}) {
+		t.Fatal(got)
 	}
 }

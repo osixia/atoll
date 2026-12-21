@@ -1373,10 +1373,15 @@ func (h *Host) PairBluetooth(id string) error {
 			if device.CallWithContext(ctx, bluezDevice+".Connect", 0).Err == nil && devicePaired(device) {
 				pairErr = nil
 			}
-			reason, _ = h.Pairing.EndHostPairing(ctx, address)
+			reason, endErr = h.Pairing.EndHostPairing(ctx, address)
 		}
 	}
-	if pairErr != nil && reason != "" {
+	// A lock can revoke the pairing even if BlueZ returned success.
+	// Without the agent's final approval never trust or connect it.
+	if endErr != nil {
+		return h.after(readBlueZ, endErr)
+	}
+	if reason != "" {
 		return h.after(readBlueZ, errors.New(reason))
 	}
 	if err := bluezError(pairErr); err != nil {

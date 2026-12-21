@@ -20,7 +20,7 @@ var lendPolicy atomic.Pointer[func() policy.Policy]
 
 func lendMode() policy.Lend {
 	if applied := lendPolicy.Load(); applied != nil {
-		return policy.LendOf((*applied)().Normalized().Lend)
+		return lendMemory.Load().Mode((*applied)())
 	}
 	return policy.LendAsk
 }
@@ -65,6 +65,15 @@ var lendMemory atomic.Pointer[usbvm.LendMemory]
 // can drive, the docks lent without question, and the network VM.
 func withLending(m *usbvm.Manager) *usbvm.Manager {
 	if m != nil {
+		m.LendSetBy = func() string {
+			if applied := lendPolicy.Load(); applied != nil {
+				p := (*applied)()
+				if policy.Imposed(p.Lend, p.Imposed) {
+					return policy.SetBy(p.Locked, "lend")
+				}
+			}
+			return ""
+		}
 		m.LendMode, m.CanLend, m.LentNetwork, m.LendMemory = lendMode, canLend, lentNetwork, lendMemory.Load()
 	}
 	return m

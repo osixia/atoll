@@ -15,6 +15,7 @@ import (
 	filerelayv1 "github.com/osixia/atoll/agent/internal/filerelayproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // fakeRelay stands for cmd/osixia-atoll-file-relay: the test writes its reports.
@@ -324,5 +325,37 @@ func TestConcurrentRealSystemdRelays(t *testing.T) {
 	a, b := credential(first), credential(second)
 	if a.Uid == b.Uid || a.Pid == b.Pid {
 		t.Fatal("two concurrent relays share an identity")
+	}
+}
+
+// A policy that lowers the size of a send stops those it no longer admits
+// (ARCHITECTURE.md 11.7), not only those of an islet it closes.
+func TestFileSendStoppedByLowerLimit(t *testing.T) {
+	s, relays := testSends(t)
+	maxBytes := uint64(1000)
+	s.applied = func() policy.Policy {
+		return policy.Policy{FileSending: &policy.Setting[policy.Sending]{Value: policy.Sending{Enabled: true, MaxBytes: maxBytes}}}
+	}
+	_ = s.setRules(&agentv1.FileSending{Enabled: true})
+	if err := s.send(offer("internet", "travail")); err != nil {
+		t.Fatal(err)
+	}
+	r := <-relays
+	s.recheck()
+	select {
+	case <-r.killed:
+		t.Fatal("send within the limit stopped")
+	default:
+	}
+	maxBytes = 50
+	s.recheck()
+	select {
+	case <-r.killed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("send kept over the new limit")
+	}
+	st := waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
+	if st.Outcome != agentv1.FileSendState_OUTCOME_CANCELED {
+		t.Fatalf("%v", st)
 	}
 }

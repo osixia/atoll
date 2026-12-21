@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -48,7 +49,10 @@ func (p pocket) say(ctx context.Context, text string) (sound, error) {
 	output := filepath.Join(dir, "speech.wav")
 	cmd := exec.CommandContext(ctx, filepath.Join(p.dir, "pocket-tts"), "generate", "--quiet", "--quantize",
 		"--config", filepath.Join(p.dir, "french.yaml"), "--voice", filepath.Join(p.dir, "estelle.safetensors"),
-		"--output-path", output, "--text="+numberWords(text))
+		"--output-path", output, "--text=-")
+	// By the standard input, never the arguments, which other accounts
+	// read in /proc: the text spoken is what the screen shows.
+	cmd.Stdin = strings.NewReader(numberWords(text))
 	cmd.Dir = p.dir
 	cmd.Env = []string{"HF_HUB_OFFLINE=1"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}

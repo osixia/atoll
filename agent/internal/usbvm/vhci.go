@@ -1,6 +1,7 @@
 package usbvm
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -18,7 +19,9 @@ import (
 // socket. Paths and commands are variables for the tests.
 var (
 	vhciRoot = "/sys/devices/platform/vhci_hcd.0"
-	modprobe = func() error { return exec.Command("/usr/sbin/modprobe", "vhci-hcd").Run() }
+	modprobe = func(ctx context.Context) error {
+		return exec.CommandContext(ctx, "/usr/sbin/modprobe", "vhci-hcd").Run()
+	}
 	// probeInterface asks the kernel to bind a driver to an interface.
 	probeInterface = func(name string) error {
 		return os.WriteFile("/sys/bus/usb/drivers_probe", []byte(name), 0)
@@ -39,9 +42,9 @@ const vhciFree = "004"
 // interface by default: osixia-atoll-agent authorizes those it serves, one by one.
 // The devices themselves wait for osixia-atoll-agent as every USB device of the
 // computer while the USB VM holds the controllers (authorized_default).
-func vhciPrepare() error {
+func vhciPrepare(ctx context.Context) error {
 	if _, err := os.Stat(vhciRoot); err != nil {
-		if err := modprobe(); err != nil {
+		if err := modprobe(ctx); err != nil {
 			return fmt.Errorf("vhci-hcd: %w", err)
 		}
 	}
@@ -138,7 +141,7 @@ func vhciDetachAll() error {
 
 // vhciDevice waits for the device of port on the computer and returns its
 // bus identifier there.
-func vhciDevice(port int) (string, error) {
+func vhciDevice(ctx context.Context, port int) (string, error) {
 	deadline := time.Now().Add(vhciWait)
 	for {
 		ports, err := vhciStatus()
@@ -157,21 +160,29 @@ func vhciDevice(port int) (string, error) {
 		if time.Now().After(deadline) {
 			return "", errors.New("vhci-hcd: the device did not appear")
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 
 // vhciAuthorize authorizes the device busID of the computer, then those of
-// its interfaces whose class serve says the computer serves; the others stay
-// unauthorized, no driver of the computer binding to them. It returns the
-// classes authorized.
+// its interfaces whose class and subclass serve says the computer serves;
+// the others stay unauthorized, no driver of the computer binding to them.
+// It returns the classes authorized.
 //
 // The kernel offers the interfaces to the drivers as soon as the device is
 // authorized, while they still are not, and does not offer them again when
 // they become so (Documentation/usb/authorization.rst): each one authorized
-// is offered once more (probeInterface), once all are, or its network card or sound card
-// would only appear by luck of timing.
-func vhciAuthorize(busID string, serve func(class uint8) bool) ([]uint8, error) {
+// that serve says to probe is offered once more (probeInterface), once all
+// are, or its network card or sound card would only appear by luck of
+// timing.
+func vhciAuthorize(ctx context.Context, busID string, serve func(class, subclass uint8) (authorize, probe bool)) ([]uint8, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	dir := filepath.Join(usbDevices, busID)
 	if err := os.WriteFile(filepath.Join(dir, "authorized"), []byte("1"), 0); err != nil {
 		return nil, err
@@ -181,28 +192,47 @@ func vhciAuthorize(busID string, serve func(class uint8) bool) ([]uint8, error) 
 		interfaces, _ := filepath.Glob(filepath.Join(dir, busID+":*"))
 		if len(interfaces) > 0 {
 			var served []uint8
-			var authorized []string
+			var offered []string
 			for _, i := range interfaces {
 				raw, err := os.ReadFile(filepath.Join(i, "bInterfaceClass"))
 				if err != nil {
 					continue
 				}
 				class, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 16, 8)
-				if err != nil || !serve(uint8(class)) {
+				if err != nil {
 					continue
+				}
+				raw, err = os.ReadFile(filepath.Join(i, "bInterfaceSubClass"))
+				if err != nil {
+					continue
+				}
+				subclass, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 16, 8)
+				if err != nil {
+					continue
+				}
+				authorize, probe := serve(uint8(class), uint8(subclass))
+				if !authorize {
+					continue
+				}
+				if err := ctx.Err(); err != nil {
+					return served, err
 				}
 				if err := os.WriteFile(filepath.Join(i, "authorized"), []byte("1"), 0); err != nil {
 					return served, err
 				}
-				authorized = append(authorized, filepath.Base(i))
+				if probe {
+					offered = append(offered, filepath.Base(i))
+				}
 				served = append(served, uint8(class))
 			}
 			// Offered once all are authorized: a driver takes several
 			// interfaces together (cdc_ncm its data one, snd-usb-audio
 			// its streams) and fails on one still unauthorized. A driver
-			// already bound, or none for the class (the video, served by
-			// DisplayLinkManager), is no failure.
-			for _, name := range authorized {
+			// already bound, or none for the class, is no failure.
+			for _, name := range offered {
+				if err := ctx.Err(); err != nil {
+					return served, err
+				}
 				_ = probeInterface(name)
 			}
 			return served, nil
@@ -210,7 +240,11 @@ func vhciAuthorize(busID string, serve func(class uint8) bool) ([]uint8, error) 
 		if time.Now().After(deadline) {
 			return nil, errors.New("vhci-hcd: no interface appeared")
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 
@@ -224,7 +258,7 @@ type vhciCard struct{ name, mac string }
 // handled it (udevNet, as NetworkManager waits for): the kernel names it
 // eth0 first, udev renames it (enx…) just after, and a card taken under its
 // first name could no longer be found to be relayed.
-func vhciCards(busID string, wait time.Duration) []vhciCard {
+func vhciCards(ctx context.Context, busID string, wait time.Duration) []vhciCard {
 	deadline := time.Now().Add(wait)
 	for {
 		paths, _ := filepath.Glob(filepath.Join(usbDevices, busID, busID+":*", "net", "*"))
@@ -248,16 +282,15 @@ func vhciCards(busID string, wait time.Duration) []vhciCard {
 		}
 		if !settled {
 			cards = nil
-			if time.Now().After(deadline) {
-				return nil
-			}
-			time.Sleep(100 * time.Millisecond)
-			continue
 		}
 		if len(cards) > 0 || time.Now().After(deadline) {
 			return cards
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 
