@@ -27,8 +27,7 @@ function still() { return matchMedia('(prefers-reduced-motion: reduce)').matches
 // come with Osixia Atoll (debian, internet…) are not islet-… panels:
 // isIsletPanel does not tell them.
 export function tabsOf(panel: Panel): string {
-  if (advancedPanels.includes(panel)) return 'advanced';
-  if (administrationPanels.includes(panel)) return 'administration';
+  if (advancedPanels.includes(panel) || administrationPanels.includes(panel)) return 'advanced';
   if (isIsletSettingsPanel(panel)) return isletOfSettings(panel);
   if (isIsletResourcesPanel(panel)) return isletOfResources(panel);
   return panel;

@@ -10,7 +10,7 @@ import (
 )
 
 // The accessibility of the window of the start, before a person is chosen
-// (ARCHITECTURE.md 10.8), on the page Administration › Ordinateur: the
+// (ARCHITECTURE.md 10.8), on the page Paramètres avancés › Ordinateur: the
 // screen reader, its speed and the high contrast, as on the window, each
 // imposed by its lock in the configuration of the computer; and whether the
 // window plays the signature. osixia-atoll-agent applies them and refuses to change

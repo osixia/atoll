@@ -89,7 +89,7 @@ export function FixLock({state, setting, what, imposed, own = false, most = fals
   return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} lock={mdmLock(state, ...settingKeys(setting))} change={on => void run(() => api().FixPolicySetting(setting, on))}/>;
 }
 
-// A setting of the window of the start (page Administration › Ordinateur):
+// A setting of the window of the start (Paramètres avancés › Ordinateur):
 // closed, imposed as it is now; open, chosen on the window again.
 const startKeys = {screenReader: 'startScreenReader', voiceSpeed: 'startVoiceSpeed', highContrast: 'startHighContrast'} as const;
 export function StartLock({state, setting, what, imposed, busy, run}: {state: State; setting: 'screenReader' | 'voiceSpeed' | 'highContrast'; what: string; imposed: boolean; busy: boolean; run: Run}) {
@@ -100,7 +100,7 @@ export function StartLock({state, setting, what, imposed, busy, run}: {state: St
 }
 
 
-// The export or the import of this computer (Administration › Personnes):
+// The export or the import of this computer (Paramètres avancés › Personnes):
 // closed, osixia-atoll-agent refuses it; the administrator changes it
 // whoever set it, the organization file or an import (ARCHITECTURE.md 8.2).
 export function TransferLock({state, rule, busy, run}: {state: State; rule: 'export' | 'import'; busy: boolean; run: Run}) {

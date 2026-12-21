@@ -21,7 +21,8 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // goes violet with its icon before it, the menu telling the minutes left
 // under a code; opened from any page, the page stays, its reserved
 // settings appearing in it. The bars keep their badge, a reminder
-// (osixia-atoll-bar); « Administration » in « Cet ordinateur » opens it too.
+// (osixia-atoll-bar); the administration, its tabs then shown in the
+// advanced settings.
 export function PersonMenu({state, busy, run, person}: {state: State; busy: boolean; run: Run; person: string}) {
   const id = useId();
   const [menu, setMenu] = useState(false);

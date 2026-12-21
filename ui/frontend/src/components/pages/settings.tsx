@@ -1,11 +1,8 @@
-import { useState } from 'react';
-import { ChevronRight, SlidersHorizontal, UserCog } from 'lucide-react';
-import { api, type Panel, type State } from '@/bridge';
-import { AdminUnlockDialog } from '@/components/admin';
+import { ChevronRight, SlidersHorizontal } from 'lucide-react';
+import type { Panel, State } from '@/bridge';
 import { PendingUpdates } from '@/components/pages/updates';
 import { SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
-import { administrationShown } from '@/lib/admin';
 import { pageIcons } from '@/components/page-icons';
 import { IconCard } from '@/components/icon-card';
 import { volumeIcon } from '@/lib/volume';
@@ -25,8 +22,9 @@ type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<
 
 // This computer: its updates first, what waits and their detail one click
 // away; then every setting of the computer, as the Control centre opens it;
-// what one sets once, the advanced settings, and the administration, by
-// discreet buttons beside their title. Each card carries large in its
+// what one sets once, the advanced settings, the administration among them
+// while the administrator mode is open, by a discreet button beside their
+// title. Each card carries large in its
 // background, bottom right, a little cut by its edge, lightly violet, the
 // icon of its page, which plays its cartoon (styles.css) when the card is
 // hovered or focused.
@@ -36,10 +34,8 @@ export function SettingsPage({state, busy, run, navigate}: {state: State; busy: 
       action={<Button variant="ghost" size="sm" onClick={() => navigate('updates')}>Voir le détail<ChevronRight/></Button>}>
       <PendingUpdates state={state} busy={busy} run={run}/>
     </SettingsSection>
-    <SettingsSection title="Réglages" bare action={<div className="flex gap-1">
-      <Button variant="ghost" size="sm" onClick={() => navigate('protection')}><SlidersHorizontal/>Paramètres avancés</Button>
-      <AdministrationButton state={state} run={run} navigate={navigate}/>
-    </div>}>
+    <SettingsSection title="Réglages" bare action={
+      <Button variant="ghost" size="sm" onClick={() => navigate('protection')}><SlidersHorizontal/>Paramètres avancés</Button>}>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {contents.map(([panel, description]) => {
           const Icon = panel === 'sound' ? volumeIcon(state.audio.volume, state.audio.muted) : pageIcons[panel];
@@ -51,25 +47,4 @@ export function SettingsPage({state, busy, run, navigate}: {state: State; busy: 
       </div>
     </SettingsSection>
   </div>;
-}
-
-// The administration, reserved: open, its page; else the administrator mode
-// opens at once without code, after the code with one, and its page then
-// (its badge in the header and the bars says it is open, and the compact
-// view of that badge leaves it). Through run, as every action: the state
-// read again at once.
-function AdministrationButton({state, run, navigate}: {state: State; run: Run; navigate(panel: Panel): void}) {
-  const [asking, setAsking] = useState(false);
-  const admin = state.admin;
-  if (!admin?.available && !administrationShown(state)) return null;
-  const open = () => {
-    if (administrationShown(state)) navigate('organization');
-    else if (admin.protected) setAsking(true);
-    else void run(() => api().ShowAdmin(true)).then(() => navigate('organization'));
-  };
-  return <>
-    <Button variant="ghost" size="sm" onClick={open}><UserCog/>Administration</Button>
-    {admin?.available && admin.protected && <AdminUnlockDialog admin={admin} open={asking} onOpenChange={setAsking} onUnlocked={() => { setAsking(false); void run(async () => {}).then(() => navigate('organization')); }}
-      description="Les réglages réservés à l’administrateur apparaissent dans chaque page."/>}
-  </>;
 }

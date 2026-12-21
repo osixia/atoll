@@ -258,7 +258,7 @@ func (t *policyTransfer) export(r *agentv1.Request) (string, string, error) {
 	return dir, code, err
 }
 
-// The errors of the two locks of Administration › Personnes.
+// The errors of the two locks of Paramètres avancés › Personnes.
 var (
 	errExportForbidden = errors.New("L’export est interdit par l’administrateur.")
 	errImportForbidden = errors.New("L’import est interdit par l’administrateur.")

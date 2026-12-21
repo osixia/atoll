@@ -7,6 +7,7 @@ import { DeviceItem, LendItem, lending, UseHereButton, useBorrowed } from '@/com
 import { api, isletName, type DockMode, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { LockSettings } from '@/components/lock-settings';
+import { BeforeOpeningSection, BlockedModulesSection } from '@/components/pages/administration';
 import { administrationShown } from '@/lib/admin';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
@@ -89,7 +90,10 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
   const {any} = notIsolated(state);
   // No title of its own, the tab says it: only what is not isolated, then
   // the space of the person, the delays of the lock in the advanced
-  // settings; a sentence when there is nothing to show.
+  // settings; a sentence when there is nothing to show. The administrator
+  // mode open, the protections of the computer after them: its own, who
+  // holds each function, the keyboards let in before a session, the
+  // forbidden modules.
   return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
     {(!list.length || (!any && !state.vault?.available)) && <p className="px-1 text-sm text-muted-foreground lg:col-span-2">Le service Osixia Atoll ne répond pas.</p>}
     {/* What the computer drives itself, with the basic protection: first,
@@ -104,7 +108,12 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
     <SpaceSection state={state} busy={busy} run={run}/>
     <DockSettings state={state} busy={busy} run={run}/>
     <LockSettings state={state} busy={busy} run={run}/>
-    {administrationShown(state) && state.firmware && <FirmwareSection firmware={state.firmware}/>}
+    {administrationShown(state) && <>
+      {state.firmware && <FirmwareSection firmware={state.firmware}/>}
+      <IsolationSections state={state} busy={busy} run={run} editable/>
+      <BeforeOpeningSection state={state} busy={busy} run={run}/>
+      <BlockedModulesSection state={state} busy={busy} run={run}/>
+    </>}
   </div>;
 }
 
@@ -211,8 +220,9 @@ function ReducedItem({group, rows, state, busy, run}: {group: typeof groups[numb
 }
 
 // The two groups, each with its functions under it: who holds them is the
-// computer's (ARCHITECTURE.md 11.6.5), changed in the administration with
-// its trial; the page Protection says only what is not isolated.
+// computer's (ARCHITECTURE.md 11.6.5), changed in the administrator mode
+// with its trial; out of it, the page Protection says only what is not
+// isolated.
 export function IsolationSections({state, busy, run, editable = false}: {state: State; busy: boolean; run: Run; editable?: boolean}) {
   const list = state.holdings ?? [];
   const trial = list.find(h => h.trialUntil > 0);

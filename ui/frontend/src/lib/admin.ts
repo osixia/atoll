@@ -14,7 +14,7 @@ export const adminMinutes = (until: number, now = Date.now()) => Math.max(1, Mat
 
 // Whether the administrator mode is open, so the administration reachable:
 // with a code, until its end; without one, once the person opened it
-// (Administration, menu « … »), the computer then having no code to ask.
+// (menu of the person), the computer then having no code to ask.
 // osixia-atoll-agent decides of every change.
 export const administrationShown = (state: State | null | undefined) =>
   !!state?.admin?.available && (state.admin.protected ? adminOpen(state.admin) : !!state.adminShown);

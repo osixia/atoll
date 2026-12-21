@@ -5,13 +5,12 @@ import { StartLock } from '@/components/admin-rules';
 import { lockedForAll, type SettingKey } from '@/lib/organization';
 import { SliderRow } from '@/components/keyboard-card';
 import { AdminCodeSection } from '@/components/admin';
-import { PageTabs, type PageTab } from '@/components/page-tabs';
+import type { PageTab } from '@/components/page-tabs';
 import { PersonsSection } from '@/components/persons';
 import { PolicyCatalogsSection } from '@/components/policy-catalogs';
 import { ExportSection, ImportSection } from '@/components/policy-transfer';
 import { ComputerNameSection, InventoryNumberSection, OrganizationSection, SaveLine } from '@/components/pages/appearance';
 import { daysLabel } from '@/components/pages/updates';
-import { IsolationSections } from '@/components/pages/protection';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,11 +26,13 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 const lockedDescription = (state: State, key: SettingKey, description?: string) =>
   lockedForAll(state, key) ? `${description ? `${description} ` : ''}Réglé par votre organisation.` : description;
 
-// The tabs of the administration, each its own panel.
+// The tabs of the administration, each its own panel, after those of the
+// advanced settings while the administrator mode is open: the most used
+// first, the persons, then the computer; what is set once after.
 export const administrationTabs: PageTab[] = [
-  {panel: 'organization', label: 'Organisation'},
-  {panel: 'computer', label: 'Ordinateur'},
   {panel: 'persons', label: 'Personnes'},
+  {panel: 'computer', label: 'Ordinateur'},
+  {panel: 'organization', label: 'Organisation'},
   {panel: 'transfer', label: 'Importer et exporter'},
   {panel: 'administration', label: 'Code administrateur'},
 ];
@@ -39,15 +40,16 @@ export const administrationTabs: PageTab[] = [
 // What belongs to the organisation and to this computer, never to one
 // person, and that only the administrator changes (ARCHITECTURE.md 2.1 and
 // 8.1); the persons, their import and export, and the code administrator
-// beside. Two columns, each stacking its sections.
-export function AdministrationPage({panel, state, busy, run, navigate}: {
-  panel: Panel; state: State; busy: boolean; run: Run; navigate(panel: Panel): void;
+// beside. Two columns, each stacking its sections. The content of its tab
+// in the advanced settings, which draw the tabs.
+export function AdministrationTab({panel, state, busy, run}: {
+  panel: Panel; state: State; busy: boolean; run: Run;
 }) {
   const columns = (left: React.ReactNode, right: React.ReactNode) => <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
     <div className="grid min-w-0 content-start gap-8">{left}</div>
     <div className="grid min-w-0 content-start gap-8">{right}</div>
   </div>;
-  return <PageTabs tabs={administrationTabs} panel={panel} navigate={navigate} label="Pages de l’administration">
+  return <>
     {panel === 'organization' && columns(<>
       <OrganizationSection state={state} busy={busy} run={run}/>
       <OrganizationBackgroundSection state={state} busy={busy} run={run}/>
@@ -64,14 +66,11 @@ export function AdministrationPage({panel, state, busy, run, navigate}: {
         <LimitRow state={state} busy={busy} run={run} name="backupHours" title="Entre deux sauvegardes automatiques"
           description="Délai minimum entre deux sauvegardes du même îlot à sa fermeture."/>
       </SettingsSection>
-      <BeforeOpeningSection state={state} busy={busy} run={run}/>
       <StartAccessibilitySection state={state} busy={busy} run={run}/>
     </>, <>
-      <IsolationSections state={state} busy={busy} run={run} editable/>
       <UpdateDelaysSection state={state} busy={busy} run={run}/>
       <BatterySection state={state} busy={busy} run={run}/>
       <MemorySection state={state} busy={busy} run={run}/>
-      <BlockedModulesSection state={state} busy={busy} run={run}/>
     </>)}
     {panel === 'persons' && <div className="grid max-w-3xl gap-8">
       <PersonsSection state={state} busy={busy} run={run}/>
@@ -82,7 +81,7 @@ export function AdministrationPage({panel, state, busy, run, navigate}: {
     {panel === 'administration' && <div className="grid max-w-3xl gap-8">
       <AdminCodeSection state={state} busy={busy} run={run}/>
     </div>}
-  </PageTabs>;
+  </>;
 }
 
 // Whom the person calls for help, shown by the page À propos and on the
@@ -121,8 +120,9 @@ function SupportSection({state, busy, run}: {state: State; busy: boolean; run: R
 }
 
 // The keyboards and mice let in before a session opens, to type one's
-// secret at the start (ARCHITECTURE.md 2.1).
-function BeforeOpeningSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+// secret at the start (ARCHITECTURE.md 2.1). In Protection, the
+// administrator mode open.
+export function BeforeOpeningSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const now = state.beforeOpening ?? {usb: true, bluetooth: true};
   return <SettingsSection icon={<Keyboard/>} title="Avant l’ouverture d’une session"
     description={lockedDescription(state, 'beforeOpening', 'Pour taper son code de déverrouillage au démarrage, avec un clavier déjà utilisé sur cet ordinateur.')}>
@@ -260,8 +260,9 @@ function MemorySection({state, busy, run}: {state: State; busy: boolean; run: Ru
 // The kernel modules forbidden on this computer, on our ISO only
 // (ARCHITECTURE.md 10, « Modules Linux »): osixia-atoll-agent writes them for
 // modprobe. Those still loaded, or part of the system, are read when the
-// list shows or changes, never polled.
-function BlockedModulesSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+// list shows or changes, never polled. In Protection, the administrator mode
+// open.
+export function BlockedModulesSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const names = state.blockedModules;
   const [name, setName] = useState('');
   const [escaped, setEscaped] = useState<{loaded: string[]; inside: string[]}>({loaded: [], inside: []});

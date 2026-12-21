@@ -5,7 +5,8 @@ import { beginMiniSwitch, enterMiniContent, fitMiniHeight, setMiniFrame } from '
 import { fadeInWindow, fadeOutWindow, pageMotion, playPageMotion, tabsOf } from './lib/page-motion';
 import { LifeBuoy } from 'lucide-react';
 import { isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onPointer, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
-import { pageTitle, titles } from './navigation';
+import { administrationPanels, pageTitle, titles } from './navigation';
+import { administrationShown } from './lib/admin';
 import { pageIcons } from './components/page-icons';
 import { replayLogo } from './components/osixia-atoll-logo';
 import { PageTrail, SiteHeader } from './components/site-header';
@@ -33,7 +34,6 @@ import { HomePage } from './components/pages/home';
 import { AdvancedPage } from './components/pages/advanced';
 import { KeyRequiredPrompt } from './components/pages/protection';
 import { UpdatesPage, UpdateSearch } from './components/pages/updates';
-import { AdministrationPage } from './components/pages/administration';
 import { SettingsPage } from './components/pages/settings';
 import { SoundPage } from './components/pages/sound';
 import { NetworkPage } from './components/pages/network';
@@ -400,9 +400,11 @@ export default function App() {
     navigate(next);
   }
   // The page of the devices, its advanced settings open and in view.
-  // The page of an islet that left has nothing to show.
+  // The page of an islet that left has nothing to show; a tab of the
+  // administration, the administrator mode closed, neither.
   useEffect(() => {
     if (state && panel === 'sharing' && state.environments.length < 2) setPanel('protection');
+    if (state && administrationPanels.includes(panel) && !administrationShown(state)) setPanel('protection');
     const islet = isIsletSettingsPanel(panel) ? isletOfSettings(panel) : isIsletResourcesPanel(panel) ? isletOfResources(panel) : panel;
     if (state && (isIsletPanel(islet) || isIsletSettingsPanel(panel) || isIsletResourcesPanel(panel)) && !state.environments.some(e => e.id === islet)) setPanel('home');
   }, [state, panel]);
@@ -476,8 +478,8 @@ export default function App() {
       case 'screen': page = <ScreenPage state={state} busy={busy} run={run}/>; break;
       case 'devices': page = <DevicesPage state={state} busy={busy} run={run} showRules={deviceRules}/>; break;
       case 'updates': page = <UpdatesPage state={state} busy={busy} run={run}/>; break;
-      case 'protection': case 'sharing': case 'appearance': page = <AdvancedPage panel={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;
-      case 'organization': case 'computer': case 'persons': case 'transfer': case 'administration': page = <AdministrationPage panel={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;
+      case 'protection': case 'sharing': case 'appearance':
+      case 'organization': case 'computer': case 'persons': case 'transfer': case 'administration': page = <AdvancedPage panel={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;
       case 'input': page = <InputPage state={state} busy={busy} run={run}/>; break;
       case 'about': page = state && <AboutPage state={state} busy={busy} run={run} navigate={navigate}/>; break;
       case 'windows': page = <EnvironmentPage id={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;

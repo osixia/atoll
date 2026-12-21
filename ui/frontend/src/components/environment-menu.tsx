@@ -83,7 +83,7 @@ export function EnvironmentMenu({environment: e, state, busy, run, openEverywher
 // time, choosing another replaces it; in the administrator mode, the
 // default of the computer. Imposed, nothing to do, so the menu shows no action
 // at all (a greyed « Ne plus ouvrir » read oddly): the star beside its name on home
-// says it, fixed, in its tooltip; its lock is in Administration.
+// says it, fixed, in its tooltip; its lock is in the advanced settings, Ordinateur.
 function StartupItem({environment: e, state, run}: {environment: EnvironmentStatus; state: State; run: Run}) {
   const chosen = state.defaultIslet === e.id;
   const set = () => void run(() => (settingRules(state) ? api().SetPolicyDefaultIslet : api().SetDefaultIslet)(chosen ? '' : e.id));
