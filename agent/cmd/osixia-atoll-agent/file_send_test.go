@@ -416,3 +416,81 @@ func TestFileSendStoppedByLowerLimit(t *testing.T) {
 		t.Fatalf("%v", st)
 	}
 }
+
+func fileName(size uint64, path ...string) *filerelayv1.Report {
+	return &filerelayv1.Report{Body: &filerelayv1.Report_FileName{FileName: &filerelayv1.FileName{Path: path, Size: size}}}
+}
+
+// The names of the files of each send enter the journal, each on its own
+// line, quoted; a relay that reports too many names, sizes beyond the
+// totals or a path the files contract refuses ends the send
+// (ARCHITECTURE.md 11.7).
+func TestFileSendAuditNames(t *testing.T) {
+	const start = "file-send source=\"internet\" destination=\"travail\" offer=3 items=1 files=2 folders=1 total_bytes=100 reported_bytes=0 outcome=STARTED\n"
+	run := func(t *testing.T, reports ...*filerelayv1.Report) (string, *agentv1.FileSendState) {
+		t.Helper()
+		s, relays := testSends(t)
+		var journal bytes.Buffer
+		s.audit = log.New(&journal, "", 0)
+		if err := s.setRules(&agentv1.FileSending{Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.send(offer("internet", "travail")); err != nil {
+			t.Fatal(err)
+		}
+		relay := <-relays
+		// The agent stops reading at a report it refuses.
+		for _, r := range reports {
+			if frame.Write(relay.reports, r, maxReport) != nil {
+				break
+			}
+		}
+		st := waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
+		return journal.String(), st
+	}
+	sent := &filerelayv1.Report{Body: &filerelayv1.Report_Result{Result: &filerelayv1.Result{Outcome: filerelayv1.Result_OUTCOME_SENT}}}
+	end := func(outcome, bytes string) string {
+		return "file-send source=\"internet\" destination=\"travail\" offer=3 items=1 files=2 folders=1 total_bytes=100 reported_bytes=" + bytes + " outcome=" + outcome + "\n"
+	}
+	line := func(size, path string) string {
+		return "file-send-file source=\"internet\" destination=\"travail\" offer=3 bytes=" + size + " path=" + path + "\n"
+	}
+
+	t.Run("names", func(t *testing.T) {
+		got, st := run(t, fileName(40, "Factures", "a.pdf"), fileName(60, "Factures", "« été » 2026.pdf"), sent)
+		want := start + line("40", `"Factures/a.pdf"`) + line("60", `"Factures/« été » 2026.pdf"`) + end("OUTCOME_SENT", "100")
+		if st.Outcome != agentv1.FileSendState_OUTCOME_SENT || got != want {
+			t.Fatalf("%v, %q", st.Outcome, got)
+		}
+	})
+	for name, report := range map[string]*filerelayv1.Report{
+		"line feed":       fileName(1, "Factures", "a.pdf\nfile-send source=\"perso\""),
+		"control":         fileName(1, "a\x1b[2Jb.pdf"),
+		"bidirectional":   fileName(1, "facture\u202efdp.exe"),
+		"separator":       fileName(1, "../../etc/passwd"),
+		"empty":           fileName(1),
+		"too deep":        fileName(1, strings.Split(strings.Repeat("a/", 40)+"b", "/")...),
+		"too long":        fileName(1, strings.Repeat("a", 300)),
+		"beyond the size": fileName(101, "a.pdf"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, st := run(t, report, sent)
+			if st.Outcome != agentv1.FileSendState_OUTCOME_SOURCE_FAILED || got != start+end("OUTCOME_SOURCE_FAILED", "0") {
+				t.Fatalf("%v, %q", st.Outcome, got)
+			}
+		})
+	}
+	t.Run("more than the files", func(t *testing.T) {
+		got, st := run(t, fileName(1, "a"), fileName(1, "b"), fileName(1, "c"), sent)
+		if want := start + line("1", `"a"`) + line("1", `"b"`) + end("OUTCOME_SOURCE_FAILED", "0"); st.Outcome != agentv1.FileSendState_OUTCOME_SOURCE_FAILED || got != want {
+			t.Fatalf("%v, %q", st.Outcome, got)
+		}
+	})
+	// Even a name the files contract accepts stays on its line, quoted.
+	t.Run("quoted", func(t *testing.T) {
+		got, _ := run(t, fileName(1, "a b=c d.txt"), sent)
+		if !strings.Contains(got, line("1", `"a b=c d.txt"`)) || strings.Count(got, "\n") != 3 {
+			t.Fatalf("%q", got)
+		}
+	})
+}

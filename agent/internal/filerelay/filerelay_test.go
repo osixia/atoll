@@ -3,6 +3,7 @@ package filerelay
 import (
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -127,15 +128,27 @@ var ready = &filesv1.GuestMessage{Message: &filesv1.GuestMessage_Ready{Ready: &f
 
 func run(t *testing.T, srcSteps []*filesv1.GuestMessage, answer *filesv1.GuestMessage, fail int) (*filerelayv1.Result, bool, []*filesv1.HostMessage, []*filerelayv1.Progress) {
 	t.Helper()
+	r, s, got, progress, _ := runNames(t, srcSteps, answer, fail)
+	return r, s, got, progress
+}
+
+func runNames(t *testing.T, srcSteps []*filesv1.GuestMessage, answer *filesv1.GuestMessage, fail int) (*filerelayv1.Result, bool, []*filesv1.HostMessage, []*filerelayv1.Progress, []*filerelayv1.FileName) {
+	t.Helper()
 	srcHost, srcGuest := pair(t)
 	dstHost, dstGuest := pair(t)
 	started := source(t, srcGuest, srcSteps...)
 	received := destination(t, dstGuest, answer, fail)
 	var mu sync.Mutex
 	var progress []*filerelayv1.Progress
-	r := Run(srcHost, dstHost, Send{OfferID: 7, SourceName: "Internet", Totals: totals}, func(p *filerelayv1.Progress) {
+	var fileNames []*filerelayv1.FileName
+	r := Run(srcHost, dstHost, Send{OfferID: 7, SourceName: "Internet", Totals: totals}, func(r *filerelayv1.Report) {
 		mu.Lock()
-		progress = append(progress, p)
+		if p := r.GetProgress(); p != nil {
+			progress = append(progress, p)
+		}
+		if n := r.GetFileName(); n != nil {
+			fileNames = append(fileNames, n)
+		}
 		mu.Unlock()
 	})
 	srcHost.Close()
@@ -145,7 +158,7 @@ func run(t *testing.T, srcSteps []*filesv1.GuestMessage, answer *filesv1.GuestMe
 	case s = <-started:
 	case <-time.After(5 * time.Second):
 	}
-	return r, s, <-received, progress
+	return r, s, <-received, progress, fileNames
 }
 
 func TestSent(t *testing.T) {
@@ -220,8 +233,24 @@ func TestSilentGuest(t *testing.T) {
 	helloTimeout = 200 * time.Millisecond
 	defer func() { helloTimeout = old }()
 	start := time.Now()
-	r := Run(srcHost, dstHost, Send{OfferID: 7, SourceName: "Internet", Totals: totals}, func(*filerelayv1.Progress) {})
+	r := Run(srcHost, dstHost, Send{OfferID: 7, SourceName: "Internet", Totals: totals}, func(*filerelayv1.Report) {})
 	if r.GetOutcome() != filerelayv1.Result_OUTCOME_SOURCE_FAILED || time.Since(start) > helloTimeout+5*time.Second {
 		t.Fatalf("%v after %v", r, time.Since(start))
+	}
+}
+
+// The names of the files always go to osixia-atoll-agent, never those of
+// folders, which their paths carry.
+func TestFileNames(t *testing.T) {
+	steps := []*filesv1.GuestMessage{folder, file, data, done}
+	r, _, _, _, names := runNames(t, steps, ready, 0)
+	if r.GetOutcome() != filerelayv1.Result_OUTCOME_SENT || len(names) != 1 ||
+		strings.Join(names[0].GetPath(), "/") != "Factures/a.pdf" || names[0].GetSize() != 5 {
+		t.Fatalf("names: %v %v", r, names)
+	}
+	// A path the stream refuses is never reported.
+	escape := &filesv1.GuestMessage{Message: &filesv1.GuestMessage_Entry{Entry: &filesv1.Entry{Path: []string{"a\nb"}, Kind: filesv1.Entry_KIND_FILE, Size: 5}}}
+	if r, _, _, _, names := runNames(t, []*filesv1.GuestMessage{escape}, ready, 0); r.GetOutcome() != filerelayv1.Result_OUTCOME_SOURCE_FAILED || len(names) != 0 {
+		t.Fatalf("refused path: %v %v", r, names)
 	}
 }

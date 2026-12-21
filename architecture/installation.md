@@ -117,7 +117,7 @@ Chaque personne dispose d’un espace personnel, chiffré dans son coffre. Hors 
 | Jetons des catalogues privés qu’elle ajoute | `catalogs/tokens.json`, gardé par `osixia-atoll-ui` | personne |
 | Disposition et taille d’affichage des écrans, mode nuit, extinction de l’écran | `displays.json`, gardé par `osixia-atoll-ui` | espace personnel. Une copie hors coffre sert au démarrage. En session ajoutée, elle reste dans `people/<compte>/`. Sur notre ISO, `osixia-atoll-agent` fournit la dernière copie de l’ordinateur à la fenêtre de démarrage et à la première session d’une personne. Celle-ci peut donc retrouver les réglages de la personne précédente. L’agent limite cette copie à 64 Kio sans en interpréter le contenu. L’interface la décode strictement. |
 
-Les réseaux de la politique sont rangés avec chaque personne : l’ouverture d’une personne ne touche pas aux réseaux d’une autre, et rien n’en est fait (clé, inscription) avant l’ouverture. Les journaux ne portent ni contenus ni noms de fichiers, hors ceux des envois quand la politique les demande (section [11.7](isolation.md#s11-7)) ; ils restent à l’ordinateur et, avec un MDM, le journal d’audit lui remonte aussi (section [13.2](administration.md#s13-2)).
+Les réseaux de la politique sont rangés avec chaque personne : l’ouverture d’une personne ne touche pas aux réseaux d’une autre, et rien n’en est fait (clé, inscription) avant l’ouverture. Les journaux ne portent ni contenus ni noms de fichiers, hors ceux des envois entre îlots (section [11.7](isolation.md#s11-7)) ; ils restent à l’ordinateur et, avec un MDM, le journal d’audit lui remonte aussi (section [13.2](administration.md#s13-2)).
 
 ### Le coffre
 

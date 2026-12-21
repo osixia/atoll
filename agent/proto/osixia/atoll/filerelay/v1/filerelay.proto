@@ -16,7 +16,19 @@ message Report {
   oneof body {
     Progress progress = 1;
     Result result = 2;
+    FileName file_name = 3;
   }
+}
+
+// FileName names a file of the send, for the journal of osixia-atoll-agent
+// (ARCHITECTURE.md 11.7), once per file, before its contents.
+// osixia-atoll-agent refuses more than the files announced, sizes beyond the
+// bytes announced, or a path the files contract refuses.
+message FileName {
+  // path lists the names from the chosen item down to the file, as the
+  // source sent them (osixia.atoll.files.v1 Entry).
+  repeated string path = 1;
+  uint64 size = 2;
 }
 
 // Progress tells what the destination received so far, at most a few times a

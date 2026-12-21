@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -32,8 +33,9 @@ import (
 const (
 	// relayRoot is the empty root of the relay, which holds only its program.
 	relayRoot = "/usr/libexec/osixia-atoll/file-relay-root"
-	// maxReport bounds a report of the relay (cmd/osixia-atoll-file-relay MaxReport).
-	maxReport = 256
+	// maxReport bounds a report of the relay (cmd/osixia-atoll-file-relay
+	// MaxReport): a FileName carries a whole path.
+	maxReport = files.MaxPathBytes + 1024
 	// keepEnded is how long an ended send stays in the state, for the bar.
 	keepEnded = 2 * time.Minute
 )
@@ -421,16 +423,28 @@ func (s *fileSends) reserveURL(ctx context.Context, env string) (*net.UnixConn, 
 }
 
 // follow reads the reports of a relay until its end. A report is bounded
-// and decoded strictly; one out of the totals is ignored.
+// and decoded strictly; a progress out of the totals is ignored. A name of
+// file beyond the totals, or out of the files contract, ends the send: the
+// relay broke its contract.
 func (s *fileSends) follow(r *runningSend, rl relay) {
 	defer rl.wait()
 	defer rl.reports.Close()
 	result := agentv1.FileSendState_OUTCOME_SOURCE_FAILED
 	var renamed uint32
+	names := sentNames{want: r.totals}
 	for {
 		var report filerelayv1.Report
 		if err := frame.Read(rl.reports, &report, maxReport, nil); err != nil {
 			break
+		}
+		if n := report.GetFileName(); n != nil {
+			path, err := names.check(n)
+			if err != nil {
+				log.Printf("file relay: %v", err)
+				break
+			}
+			s.logName(r, path, n.Size)
+			continue
 		}
 		if p := report.GetProgress(); p != nil {
 			s.mu.Lock()
@@ -472,6 +486,57 @@ func (s *fileSends) end(r *runningSend, o agentv1.FileSendState_Outcome, renamed
 func (s *fileSends) logSend(src, dst string, offer uint32, totals files.Totals, progress uint64, outcome string) {
 	s.audit.Printf("file-send source=%.128q destination=%.128q offer=%d items=%d files=%d folders=%d total_bytes=%d reported_bytes=%d outcome=%s",
 		src, dst, offer, totals.Items, totals.Files, totals.Folders, totals.Size, progress, outcome)
+}
+
+// logName writes the path of one file of a send, under the totals line of
+// its start: one line per file, so that each stays short and a long send
+// stays readable. The path comes from the source islet, through the relay:
+// checked by sentNames, quoted all the same, so that no character of it can
+// break the line or pass for another field.
+func (s *fileSends) logName(r *runningSend, path string, size uint64) {
+	s.audit.Printf("file-send-file source=%.128q destination=%.128q offer=%d bytes=%d path=%.*q",
+		r.state.Source, r.state.Destination, r.state.OfferId, size, maxLoggedPath, path)
+}
+
+// maxLoggedPath bounds a path in the journal, in characters: the names of
+// a path, MaxPathBytes together, and their separators.
+const maxLoggedPath = files.MaxPathBytes + files.MaxDepth
+
+// sentNames checks the names of files a relay reports: within the files
+// and bytes announced, each path one the files contract accepts.
+type sentNames struct {
+	want      files.Totals
+	files     uint32
+	size      uint64
+	pathBytes int
+}
+
+func (n *sentNames) check(f *filerelayv1.FileName) (string, error) {
+	if n.files++; n.files > n.want.Files {
+		return "", errors.New("more names of files than announced")
+	}
+	if f.Size > n.want.Size-n.size {
+		return "", errors.New("name of a file beyond the bytes announced")
+	}
+	n.size += f.Size
+	path := f.GetPath()
+	if len(path) == 0 || len(path) > files.MaxDepth {
+		return "", errors.New("name of a file of no or too many names")
+	}
+	bytes := 0
+	for _, name := range path {
+		if err := files.CheckName(name); err != nil {
+			return "", errors.New("name of a file refused")
+		}
+		bytes += len(name)
+	}
+	if bytes > files.MaxPathBytes {
+		return "", errors.New("name of a file too long")
+	}
+	if n.pathBytes += bytes; n.pathBytes > files.MaxTotalPathBytes {
+		return "", errors.New("names of files too long together")
+	}
+	return strings.Join(path, "/"), nil
 }
 
 func outcomeOf(o filerelayv1.Result_Outcome) agentv1.FileSendState_Outcome {

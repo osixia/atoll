@@ -60,8 +60,8 @@ func restrictRelay() error {
 	return vminit.RestrictProcess(uid)
 }
 
-// MaxReport bounds a report frame.
-const MaxReport = 256
+// MaxReport bounds a report frame: a FileName carries a whole path.
+const MaxReport = files.MaxPathBytes + 1024
 
 func main() {
 	log.SetFlags(0)
@@ -130,9 +130,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	result := filerelay.Run(src, dst, send, func(p *filerelayv1.Progress) {
-		write(&filerelayv1.Report{Body: &filerelayv1.Report_Progress{Progress: p}})
-	})
+	result := filerelay.Run(src, dst, send, write)
 	write(&filerelayv1.Report{Body: &filerelayv1.Report_Result{Result: result}})
 }
 

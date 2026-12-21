@@ -95,7 +95,7 @@ func (x Result_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Result_Outcome.Descriptor instead.
 func (Result_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP(), []int{2, 0}
+	return file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP(), []int{3, 0}
 }
 
 // Report is sent by the relay to osixia-atoll-agent.
@@ -105,6 +105,7 @@ type Report struct {
 	//
 	//	*Report_Progress
 	//	*Report_Result
+	//	*Report_FileName
 	Body          isReport_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -165,6 +166,15 @@ func (x *Report) GetResult() *Result {
 	return nil
 }
 
+func (x *Report) GetFileName() *FileName {
+	if x != nil {
+		if x, ok := x.Body.(*Report_FileName); ok {
+			return x.FileName
+		}
+	}
+	return nil
+}
+
 type isReport_Body interface {
 	isReport_Body()
 }
@@ -177,9 +187,73 @@ type Report_Result struct {
 	Result *Result `protobuf:"bytes,2,opt,name=result,proto3,oneof"`
 }
 
+type Report_FileName struct {
+	FileName *FileName `protobuf:"bytes,3,opt,name=file_name,json=fileName,proto3,oneof"`
+}
+
 func (*Report_Progress) isReport_Body() {}
 
 func (*Report_Result) isReport_Body() {}
+
+func (*Report_FileName) isReport_Body() {}
+
+// FileName names a file of the send, for the journal of osixia-atoll-agent
+// (ARCHITECTURE.md 11.7), once per file, before its contents.
+// osixia-atoll-agent refuses more than the files announced, sizes beyond the
+// bytes announced, or a path the files contract refuses.
+type FileName struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// path lists the names from the chosen item down to the file, as the
+	// source sent them (osixia.atoll.files.v1 Entry).
+	Path          []string `protobuf:"bytes,1,rep,name=path,proto3" json:"path,omitempty"`
+	Size          uint64   `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileName) Reset() {
+	*x = FileName{}
+	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileName) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileName) ProtoMessage() {}
+
+func (x *FileName) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileName.ProtoReflect.Descriptor instead.
+func (*FileName) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *FileName) GetPath() []string {
+	if x != nil {
+		return x.Path
+	}
+	return nil
+}
+
+func (x *FileName) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
 
 // Progress tells what the destination received so far, at most a few times a
 // second.
@@ -193,7 +267,7 @@ type Progress struct {
 
 func (x *Progress) Reset() {
 	*x = Progress{}
-	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[1]
+	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -205,7 +279,7 @@ func (x *Progress) String() string {
 func (*Progress) ProtoMessage() {}
 
 func (x *Progress) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[1]
+	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -218,7 +292,7 @@ func (x *Progress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Progress.ProtoReflect.Descriptor instead.
 func (*Progress) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP(), []int{1}
+	return file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Progress) GetEntries() uint32 {
@@ -247,7 +321,7 @@ type Result struct {
 
 func (x *Result) Reset() {
 	*x = Result{}
-	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[2]
+	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -259,7 +333,7 @@ func (x *Result) String() string {
 func (*Result) ProtoMessage() {}
 
 func (x *Result) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[2]
+	mi := &file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -272,7 +346,7 @@ func (x *Result) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Result.ProtoReflect.Descriptor instead.
 func (*Result) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP(), []int{2}
+	return file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Result) GetOutcome() Result_Outcome {
@@ -293,11 +367,15 @@ var File_osixia_atoll_filerelay_v1_filerelay_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_filerelay_v1_filerelay_proto_rawDesc = "" +
 	"\n" +
-	")osixia/atoll/filerelay/v1/filerelay.proto\x12\x19osixia.atoll.filerelay.v1\"\x90\x01\n" +
+	")osixia/atoll/filerelay/v1/filerelay.proto\x12\x19osixia.atoll.filerelay.v1\"\xd4\x01\n" +
 	"\x06Report\x12A\n" +
 	"\bprogress\x18\x01 \x01(\v2#.osixia.atoll.filerelay.v1.ProgressH\x00R\bprogress\x12;\n" +
-	"\x06result\x18\x02 \x01(\v2!.osixia.atoll.filerelay.v1.ResultH\x00R\x06resultB\x06\n" +
-	"\x04body\":\n" +
+	"\x06result\x18\x02 \x01(\v2!.osixia.atoll.filerelay.v1.ResultH\x00R\x06result\x12B\n" +
+	"\tfile_name\x18\x03 \x01(\v2#.osixia.atoll.filerelay.v1.FileNameH\x00R\bfileNameB\x06\n" +
+	"\x04body\"2\n" +
+	"\bFileName\x12\x12\n" +
+	"\x04path\x18\x01 \x03(\tR\x04path\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\x04R\x04size\":\n" +
 	"\bProgress\x12\x18\n" +
 	"\aentries\x18\x01 \x01(\rR\aentries\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\"\xaa\x02\n" +
@@ -326,22 +404,24 @@ func file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_filerelay_v1_filerelay_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_osixia_atoll_filerelay_v1_filerelay_proto_goTypes = []any{
 	(Result_Outcome)(0), // 0: osixia.atoll.filerelay.v1.Result.Outcome
 	(*Report)(nil),      // 1: osixia.atoll.filerelay.v1.Report
-	(*Progress)(nil),    // 2: osixia.atoll.filerelay.v1.Progress
-	(*Result)(nil),      // 3: osixia.atoll.filerelay.v1.Result
+	(*FileName)(nil),    // 2: osixia.atoll.filerelay.v1.FileName
+	(*Progress)(nil),    // 3: osixia.atoll.filerelay.v1.Progress
+	(*Result)(nil),      // 4: osixia.atoll.filerelay.v1.Result
 }
 var file_osixia_atoll_filerelay_v1_filerelay_proto_depIdxs = []int32{
-	2, // 0: osixia.atoll.filerelay.v1.Report.progress:type_name -> osixia.atoll.filerelay.v1.Progress
-	3, // 1: osixia.atoll.filerelay.v1.Report.result:type_name -> osixia.atoll.filerelay.v1.Result
-	0, // 2: osixia.atoll.filerelay.v1.Result.outcome:type_name -> osixia.atoll.filerelay.v1.Result.Outcome
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	3, // 0: osixia.atoll.filerelay.v1.Report.progress:type_name -> osixia.atoll.filerelay.v1.Progress
+	4, // 1: osixia.atoll.filerelay.v1.Report.result:type_name -> osixia.atoll.filerelay.v1.Result
+	2, // 2: osixia.atoll.filerelay.v1.Report.file_name:type_name -> osixia.atoll.filerelay.v1.FileName
+	0, // 3: osixia.atoll.filerelay.v1.Result.outcome:type_name -> osixia.atoll.filerelay.v1.Result.Outcome
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_filerelay_v1_filerelay_proto_init() }
@@ -352,6 +432,7 @@ func file_osixia_atoll_filerelay_v1_filerelay_proto_init() {
 	file_osixia_atoll_filerelay_v1_filerelay_proto_msgTypes[0].OneofWrappers = []any{
 		(*Report_Progress)(nil),
 		(*Report_Result)(nil),
+		(*Report_FileName)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -359,7 +440,7 @@ func file_osixia_atoll_filerelay_v1_filerelay_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_filerelay_v1_filerelay_proto_rawDesc), len(file_osixia_atoll_filerelay_v1_filerelay_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

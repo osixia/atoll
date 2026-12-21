@@ -52,8 +52,10 @@ type Send struct {
 type outcome = filerelayv1.Result_Outcome
 
 // Run passes the send and returns its result; report receives the
-// progress, never blocking for long.
-func Run(src, dst Port, s Send, report func(*filerelayv1.Progress)) *filerelayv1.Result {
+// progress and the name of each file before its contents, for the journal
+// of osixia-atoll-agent (ARCHITECTURE.md 11.7),
+// never blocking for long.
+func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.Result {
 	result := func(o outcome, renamed uint32) *filerelayv1.Result {
 		return &filerelayv1.Result{Outcome: o, Renamed: renamed}
 	}
@@ -138,8 +140,12 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Progress)) *filerelayv1
 		var out *filesv1.HostMessage
 		switch {
 		case m.GetEntry() != nil:
-			if _, err = stream.Entry(m.GetEntry()); err == nil {
+			var path []string
+			if path, err = stream.Entry(m.GetEntry()); err == nil {
 				out = &filesv1.HostMessage{Message: &filesv1.HostMessage_Entry{Entry: m.GetEntry()}}
+				if m.GetEntry().GetKind() == filesv1.Entry_KIND_FILE {
+					report(&filerelayv1.Report{Body: &filerelayv1.Report_FileName{FileName: &filerelayv1.FileName{Path: path, Size: m.GetEntry().GetSize()}}})
+				}
 			}
 		case m.GetData() != nil:
 			if err = stream.Data(m.GetData()); err == nil {
@@ -171,9 +177,9 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Progress)) *filerelayv1
 	}
 }
 
-func progress(s *files.Stream) *filerelayv1.Progress {
+func progress(s *files.Stream) *filerelayv1.Report {
 	sent := s.Sent()
-	return &filerelayv1.Progress{Entries: sent.Files + sent.Folders, Bytes: sent.Size}
+	return &filerelayv1.Report{Body: &filerelayv1.Report_Progress{Progress: &filerelayv1.Progress{Entries: sent.Files + sent.Folders, Bytes: sent.Size}}}
 }
 
 func waitResult(results <-chan *filesv1.Result, limit time.Duration) *filesv1.Result {

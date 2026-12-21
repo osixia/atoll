@@ -100,7 +100,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 3.18.2 À sens unique, par couple d’îlots | Poussé par la source ; séparation par archipels, exclusions par îlot pour l’envoi et la réception | Idem | écart à trancher / écart à trancher | 11.7 |
 | 3.18.3 Désignation dans l’îlot source | « Envoyer vers » | Idem | fait / fait | 11.7 |
 | 3.18.4 Acceptation dans un domaine support | Barre de l’hôte, décision de `osixia-atoll-agent`, dans le socle | Idem | partiel / partiel | 11.7 |
-| 3.18.5 Chaque envoi journalisé | Source, destination, nombres, tailles, issue, refus compris (`file_send.go`) ; noms selon la politique, pas codés ; ni empreinte, ni raison du refus ; journal local | Idem | partiel / partiel | 11.7 |
+| 3.18.5 Chaque envoi journalisé | Source, destination, nombres, tailles, issue, refus compris, chemin et taille de chaque fichier (`file_send.go`) ; ni empreinte, ni raison du refus ; journal local | Idem | partiel / partiel | 11.7 |
 | 3.18.6, 3.18.7 Analyse confinée, une instance par envoi | « Rendre sûr » dans une VM jetable ; relais sans droits | Idem | cible / cible | 11.7 |
 
 ### Recommandations non fonctionnelles (chapitre 4)
