@@ -415,21 +415,25 @@ func KernelCommandLine(slot, extra string) string {
 	// --hold-usb has kept the controllers of the USB VM from them
 	// (ARCHITECTURE.md 11.6.2). Same list as usbvm.HostDrivers.
 	// SysRq off from the kernel's start, before the initramfs
-	// (ARCHITECTURE.md 6.0.1); sysrqOff keeps it so once systemd applies
+	// (ARCHITECTURE.md 6.0.1); kernelSysctl keeps it so once systemd applies
 	// its own default. Lockdown in confidentiality mode, Secure Boot or
 	// not: root neither writes nor reads the kernel's memory
-	// (ARCHITECTURE.md 6.0.1, « Noyau verrouillé »).
+	// (ARCHITECTURE.md 6.0.1, « Noyau verrouillé »). No process attaches
+	// to another, root included (ARCHITECTURE.md 11.1, « Mémoire des
+	// îlots »).
 	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "androidboot.slot_suffix=_" + slot, "quiet",
-		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ","), "sysctl.kernel.sysrq=0", "lockdown=confidentiality"}
+		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ","), "sysctl.kernel.sysrq=0", "lockdown=confidentiality", "sysctl.kernel.yama.ptrace_scope=3"}
 	if extra = strings.TrimSpace(extra); extra != "" {
 		args = append(args, extra)
 	}
 	return strings.Join(args, " ")
 }
 
-// sysrqOff comes after systemd's 50-default.conf, which turns part of
-// SysRq on: no key combination acts on the kernel (ARCHITECTURE.md 6.0.1).
-var sysrqOff = treeFile{Path: "usr/lib/sysctl.d/90-osixia-atoll.conf", Content: "kernel.sysrq = 0\n"}
+// kernelSysctl comes after systemd's 50-default.conf, which turns part of
+// SysRq on: no key combination acts on the kernel (ARCHITECTURE.md 6.0.1);
+// Yama at 3, which nothing lowers until the next start: no process
+// attaches to another, root included (ARCHITECTURE.md 11.1).
+var kernelSysctl = treeFile{Path: "usr/lib/sysctl.d/90-osixia-atoll.conf", Content: "kernel.sysrq = 0\nkernel.yama.ptrace_scope = 3\n"}
 
 // HostUSBDrivers are the USB host drivers of the computer.
 var HostUSBDrivers = []string{"xhci_pci", "xhci_pci_renesas", "ehci_pci", "ohci_pci", "uhci_hcd"}
@@ -571,7 +575,7 @@ func treeFiles(public, osRelease string) []treeFile {
 		{Path: "etc/hosts", Content: "127.0.0.1\tlocalhost\n127.0.1.1\t" + OS + "\n::1\tlocalhost ip6-localhost ip6-loopback\n"},
 		{Path: "usr/lib/ostree/prepare-root.conf", Content: "[composefs]\nenabled = signed\nkeypath = /etc/ostree/initramfs-root-binding.key\n"},
 		{Path: "etc/ostree/initramfs-root-binding.key", Content: public + "\n"},
-		sysrqOff,
+		kernelSysctl,
 		// The GPT grow flag concerns the backing partition. The mounted
 		// root is a read-only composefs tree and cannot be grown.
 		{Path: "etc/systemd/system/systemd-growfs-root.service", Link: "/dev/null"},

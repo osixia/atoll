@@ -48,10 +48,10 @@ func TestOSRelease(t *testing.T) {
 }
 
 func TestKernelCommandLine(t *testing.T) {
-	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality" {
+	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3" {
 		t.Fatal(got)
 	}
-	if got := KernelCommandLine("a", " console=ttyS0 "); !strings.HasSuffix(got, ",uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality console=ttyS0") {
+	if got := KernelCommandLine("a", " console=ttyS0 "); !strings.HasSuffix(got, ",uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3 console=ttyS0") {
 		t.Fatal(got)
 	}
 }
@@ -259,8 +259,8 @@ func TestTrialTimeoutIsIndependent(t *testing.T) {
 // SysRq stays off once systemd has applied its defaults (ARCHITECTURE.md 6.0.1).
 func TestSysRqOff(t *testing.T) {
 	for _, f := range treeFiles("key", "") {
-		if f == sysrqOff {
-			if !strings.HasPrefix(f.Path, "usr/lib/sysctl.d/") || f.Path <= "usr/lib/sysctl.d/50-default.conf" || f.Content != "kernel.sysrq = 0\n" {
+		if f == kernelSysctl {
+			if !strings.HasPrefix(f.Path, "usr/lib/sysctl.d/") || f.Path <= "usr/lib/sysctl.d/50-default.conf" || f.Content != "kernel.sysrq = 0\nkernel.yama.ptrace_scope = 3\n" {
 				t.Fatalf("%+v", f)
 			}
 			return
