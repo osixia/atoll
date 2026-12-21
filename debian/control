@@ -14,7 +14,7 @@ Homepage: https://atoll.osixia.net
 
 Package: osixia-atoll-agent
 Architecture: amd64
-Depends: ${misc:Depends}, libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-system-arm, qemu-efi-aarch64, qemu-utils, ovmf, swtpm, swtpm-tools, cryptsetup-bin, e2fsprogs, nftables, iproute2, util-linux, libnss-systemd
+Depends: ${misc:Depends}, libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-system-arm, qemu-efi-aarch64, qemu-utils, ovmf, swtpm, swtpm-tools, apparmor, cryptsetup-bin, e2fsprogs, nftables, iproute2, util-linux, libnss-systemd
 Recommends: fido2-tools, osixia-atoll-guest-tools (>= ${osixia:Minimum})
 Description: Osixia Atoll, its privileged agent
  osixia-atoll-agent, which takes the security decisions of Osixia Atoll: people and
