@@ -48,10 +48,10 @@ func TestOSRelease(t *testing.T) {
 }
 
 func TestKernelCommandLine(t *testing.T) {
-	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd sysctl.kernel.sysrq=0" {
+	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality" {
 		t.Fatal(got)
 	}
-	if got := KernelCommandLine("a", " console=ttyS0 "); !strings.HasSuffix(got, ",uhci_hcd sysctl.kernel.sysrq=0 console=ttyS0") {
+	if got := KernelCommandLine("a", " console=ttyS0 "); !strings.HasSuffix(got, ",uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality console=ttyS0") {
 		t.Fatal(got)
 	}
 }

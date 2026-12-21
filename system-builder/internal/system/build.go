@@ -416,9 +416,11 @@ func KernelCommandLine(slot, extra string) string {
 	// (ARCHITECTURE.md 11.6.2). Same list as usbvm.HostDrivers.
 	// SysRq off from the kernel's start, before the initramfs
 	// (ARCHITECTURE.md 6.0.1); sysrqOff keeps it so once systemd applies
-	// its own default.
+	// its own default. Lockdown in confidentiality mode, Secure Boot or
+	// not: root neither writes nor reads the kernel's memory
+	// (ARCHITECTURE.md 6.0.1, « Noyau verrouillé »).
 	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "androidboot.slot_suffix=_" + slot, "quiet",
-		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ","), "sysctl.kernel.sysrq=0"}
+		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ","), "sysctl.kernel.sysrq=0", "lockdown=confidentiality"}
 	if extra = strings.TrimSpace(extra); extra != "" {
 		args = append(args, extra)
 	}

@@ -14,7 +14,7 @@ Une décision s’écrit dans ARCHITECTURE.md ; ce document n’y fait que renvo
 Un point par ligne, à discuter avec le responsable du projet ; la décision prise va dans ARCHITECTURE.md et la ligne sort d’ici.
 
 - Chiffrement authentifié (LUKS2 `--integrity`) : l’absence d’authentification est constatée (6.0.1), pas écrite comme risque accepté : PA-114 3.3.1 ; PA-054 R9.
-- Durcissement du noyau et du système de l’ISO : Lockdown, Yama et `ptrace_scope`, sysctl (BP-028 R9, R11 à R14), atténuations Spectre, `iommu=force`, IPv6 coupé au noyau, éditeur de systemd-boot ; liste de durcissement à écrire : PA-114 3.2.2, 3.4.1, 3.5.1, 3.5.4, 3.5.5, 3.5.6 ; BP-028 R5, R7 à R9, R11 à R14, R28, R33, R38 à R44, R56, R57 ; PA-054 R12, R14 ; PG-075 R35.
+- Durcissement du noyau et du système de l’ISO : Yama et `ptrace_scope`, sysctl (BP-028 R9, R11 à R14), atténuations Spectre, `iommu=force`, IPv6 coupé au noyau, éditeur de systemd-boot ; liste de durcissement à écrire : PA-114 3.4.1, 3.5.1, 3.5.4, 3.5.5, 3.5.6 ; BP-028 R5, R7 à R9, R11 à R14, R28, R33, R38 à R44, R56, R57 ; PA-054 R12, R14 ; PG-075 R35.
 - Verrou général des modules après le démarrage (`modules_disabled`, déjà posé dans les VM système par `vminit`), `osixia-atoll-agent` chargeant des modules à la demande ; signature des modules : PA-114 3.2.3 ; BP-028 R10.
 - Profils AppArmor de `osixia-atoll-agent` et `osixia-atoll-ui` : PA-114 3.5.3 ; BP-028 R37, R45.
 - Journal protégé, dans un domaine dédié ou signé : PA-114 3.11.1, 3.11.2 ; BP-028 R73, R76, R77.
@@ -44,7 +44,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 3.1.1 Démarrage intègre, sans retour arrière | Secure Boot aux clés du produit, UKI signée à ligne de commande figée, TPM lié au PCR 7 et à une politique signée du PCR 11 ; liste dbx livrée avec chaque version et écrite par `osixia-atoll-agent` pour refuser une ancienne UKI : codée, avec refus d’une liste qui révoque l’UKI démarrée | Démarrage du Linux de la personne | codé / hors périmètre | 6.0.1, 6.3 |
 | 3.1.2 Firmware non modifiable par l’utilisateur | Mot de passe du firmware gardé par qui l’administre, posé à la préparation par les organisations, recommandé ailleurs ; rien ne le vérifie | — | partiel / hors périmètre | 6.0.1, 11.1.3 |
 | 3.2.1 Exécutables inaltérables, même par root | `/usr` monté par composefs signé, chaque fichier vérifié par fs-verity ; `/etc` et `/var` restent modifiables | — | partiel / hors périmètre | 6.0.1, 13.3 |
-| 3.2.2 Noyau intègre en mémoire (Lockdown) | Rien d’écrit ; le noyau Debian passe peut-être de lui-même en Lockdown sous Secure Boot | — | écart à trancher / hors périmètre | — |
+| 3.2.2 Noyau intègre en mémoire (Lockdown) | `lockdown=confidentiality` dans la ligne de commande signée de chaque UKI, Secure Boot ou non | — | codé / hors périmètre | 6.0.1 |
 | 3.2.3 Code noyau signé | Signature des modules non écrite ; `blockedModules` interdit des modules sans en contrôler l’intégrité | — | écart à trancher / hors périmètre | 10, 11.6.1 |
 | 3.3.1 Toutes les données chiffrées et authentifiées | LUKS2 pour `root`, data et les coffres, swap chiffré à clé aléatoire, sans authentification (`vault.go`, `osixia-atoll-install/disk.go`) | Swap à l’administrateur du Linux | écart à trancher / écart à trancher | 6.0.1, 2.1 |
 | 3.3.2 ESP sans secret | Binaires signés et `loader.conf` ; une graine aléatoire de systemd-boot peut y être écrite | — | à vérifier / hors périmètre | 6.0.1 |
