@@ -75,10 +75,16 @@ Essai de mise à jour avec Secure Boot, système et données chiffrés, accès l
 | Essai chiffré | Événement mesuré depuis le démarrage du noyau de B | Temps |
 | --- | --- | ---: |
 | Agent disponible et confirmation possible | B confirmé, minuteur arrêté | 8,62 s |
-| Agent bloqué avant son signal de disponibilité | Redémarrage forcé | 120,59 s |
+| Agent bloqué avant son signal de disponibilité | Redémarrage forcé, journal détaillé en fin d’arrêt | 121,37 s |
 | Partition EFI en lecture seule pour la confirmation | Redémarrage forcé | 126,14 s |
 
-Dans les deux échecs, le temps comprend l’arrêt forcé après échéance du minuteur. La racine chiffrée est signalée encore occupée à l’arrêt. A redémarre ensuite avec les deux volumes ouverts et l’agent actif.
+Dans les deux échecs, le temps comprend l’arrêt forcé après échéance du minuteur. A redémarre avec les deux volumes ouverts et l’agent actif.
+
+Avec l’agent bloqué, le journal indique la fin des démontages à 121,16 s. Le système synchronise la racine chiffrée mais ne peut pas la détacher (trois tentatives entre 121,28 et 121,30 s). La racine composefs utilise encore les objets sous `/sysroot` et aucun `/run/initramfs/shutdown` n’est présent avant l’échéance. Sur une copie figée au redémarrage, avant toute écriture de A, les deux volumes ouverts en lecture seule sont propres et `e2fsck -fn` renvoie 0 pour chacun.
+
+## Vérification avant effacement à l’installation (18 décembre 2026)
+
+Sur le poste de développement, le contrôle préalable de l’installateur (`beforeWrite`) a pris **16,2 s** pour les 19 319 objets du dépôt extrait de l’ISO 2026.12.18. Un seul passage, avec la version d’OSTree du système Atoll, sur le disque local juste après extraction, cache non vidé. Le disque cible était simulé. Le temps de lecture sur une clé USB reste à mesurer.
 
 ## Lecture des objets OSTree dans une ISO de mise à jour (15 décembre 2026)
 

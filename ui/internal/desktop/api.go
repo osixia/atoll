@@ -247,19 +247,23 @@ func (p *API) shutdown(restart, force bool, version string) error {
 		defer cancel()
 		return p.app.Agent.SelectSystemUpdate(ctx, v)
 	}
+	failed := func(err error, message string) error {
+		if version != "" {
+			if resetErr := choose(""); resetErr != nil {
+				message += " La mise à jour pourrait démarrer au prochain redémarrage."
+				err = errors.Join(err, resetErr)
+			}
+		}
+		p.app.shutdownFailed(message)
+		return err
+	}
 	if version != "" {
 		if err := choose(version); err != nil {
-			_ = choose("")
-			p.app.leavingStopped(err)
-			return err
+			return failed(err, "Impossible de sélectionner cette mise à jour. Vérifiez les mises à jour avant de réessayer.")
 		}
 	}
 	if err := p.app.Station.Shutdown(restart); err != nil {
-		if version != "" {
-			err = errors.Join(err, choose(""))
-		}
-		p.app.leavingStopped(err)
-		return err
+		return failed(err, "Cet ordinateur reste allumé. Vérifiez si une fenêtre attend votre réponse, puis réessayez.")
 	}
 	return nil
 }

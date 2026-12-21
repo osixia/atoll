@@ -266,19 +266,8 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	w.progress(partDisk)
 	isoRepo := filepath.Join(media, installmedia.RepoDir)
-	if err := verifyRepository(ctx, m, isoRepo); err != nil {
-		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
-			"Une partie du système qu’elle porte ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
-	}
-	if err := sources.present(); err != nil {
-		return catalogStop(err)
-	}
-	if n := sources.size(); n > 0 && readInt(filepath.Join("/sys/block", target, "size"))*512 < minDisk()-minDataSize+n {
-		return stopped(installv1.StopKind_STOP_KIND_DISK, "Il manque de la place", "Les îlots de la clé USB ne tiennent pas sur le disque choisi. Préparez une clé avec moins d’îlots ou choisissez un disque plus grand.", fmt.Errorf("catalogue parts require %d bytes", n))
-	}
-	if !sameTarget("/sys/block", isoDisk, target, sequences[target], org != nil) {
-		return stopped(installv1.StopKind_STOP_KIND_DISK, "Les disques disponibles ont changé",
-			"Vérifiez les disques branchés, puis recommencez.", fmt.Errorf("installation target /dev/%s no longer eligible", target))
+	if err := beforeWrite(ctx, m, isoRepo, "/sys/block", isoDisk, target, sequences[target], org != nil, &sources); err != nil {
+		return err
 	}
 	if settings != nil && settings.Erase {
 		if err := eraseDisk(ctx, "/sys/block", target); err != nil {
@@ -565,6 +554,26 @@ func checkEmpty(ctx context.Context, disk string) error {
 	default:
 		return fmt.Errorf("%w: signature on /dev/%s", errNotEmpty, disk)
 	}
+}
+
+// Recheck the disk after verifying the installation media. Its name
+// may have been reused since the choice was made.
+func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock, isoDisk, target string, sequence int64, automatic bool, sources *catalogSources) error {
+	if err := verifyRepository(ctx, m, isoRepo); err != nil {
+		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
+			"Une partie du système qu’elle porte ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
+	}
+	if err := sources.present(); err != nil {
+		return catalogStop(err)
+	}
+	if n := sources.size(); n > 0 && readInt(filepath.Join(sysBlock, target, "size"))*512 < minDisk()-minDataSize+n {
+		return stopped(installv1.StopKind_STOP_KIND_DISK, "Il manque de la place", "Les îlots de la clé USB ne tiennent pas sur le disque choisi. Préparez une clé avec moins d’îlots ou choisissez un disque plus grand.", fmt.Errorf("catalogue parts require %d bytes", n))
+	}
+	if !sameTarget(sysBlock, isoDisk, target, sequence, automatic) {
+		return stopped(installv1.StopKind_STOP_KIND_DISK, "Les disques disponibles ont changé",
+			"Vérifiez les disques branchés, puis recommencez.", fmt.Errorf("installation target /dev/%s no longer eligible", target))
+	}
+	return nil
 }
 
 // verifyRepository checks the source before the target disk is written.

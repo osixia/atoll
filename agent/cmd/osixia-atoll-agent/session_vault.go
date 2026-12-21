@@ -106,6 +106,15 @@ func (s *sessionVault) ended(ctx context.Context) {
 // closeThen closes the islets, then the vault; a session that counts again
 // meanwhile stops it, the islets still on staying on.
 func (s *sessionVault) closeThen(ctx context.Context) {
+	// A session may have returned between the busy reply and this
+	// goroutine starting. Do not send a first shutdown in that gap.
+	s.mu.Lock()
+	if ctx.Err() != nil || s.known() {
+		s.closing = false
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
 	closing, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {

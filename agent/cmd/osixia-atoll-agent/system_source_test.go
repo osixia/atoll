@@ -159,11 +159,11 @@ func TestCheckSystemUpdateUnavailable(t *testing.T) {
 
 func TestSystemOperationCancellation(t *testing.T) {
 	var ops systemOperations
-	ctx, finish, ok := ops.begin(t.Context(), time.Hour)
+	ctx, finish, ok := ops.begin(t.Context(), time.Hour, false)
 	if !ok {
 		t.Fatal("first operation refused")
 	}
-	if _, _, ok := ops.begin(t.Context(), time.Hour); ok {
+	if _, _, ok := ops.begin(t.Context(), time.Hour, false); ok {
 		t.Fatal("overlapping operation")
 	}
 	ops.stop()
@@ -171,7 +171,7 @@ func TestSystemOperationCancellation(t *testing.T) {
 		t.Fatal("continued after closure")
 	}
 	finish()
-	_, end, ok := ops.begin(t.Context(), time.Hour)
+	_, end, ok := ops.begin(t.Context(), time.Hour, false)
 	if !ok {
 		t.Fatal("new operation refused")
 	}
@@ -236,7 +236,7 @@ func TestSystemKeyRefusedBeforeNetwork(t *testing.T) {
 func TestSystemProgress(t *testing.T) {
 	notices := 0
 	s := systemOperations{changed: func() { notices++ }}
-	_, end, ok := s.begin(t.Context(), time.Minute)
+	_, end, ok := s.begin(t.Context(), time.Minute, true)
 	if !ok {
 		t.Fatal("busy")
 	}

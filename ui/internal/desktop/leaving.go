@@ -14,9 +14,10 @@ import (
 // slow to close is said stuck before (environments.Status.Stuck), the
 // shutdown waiting on.
 type Leaving struct {
-	Update string `json:"update,omitempty"`
-	How    string `json:"how"`
-	Stuck  bool   `json:"stuck"`
+	Failure string `json:"failure,omitempty"`
+	Update  string `json:"update,omitempty"`
+	How     string `json:"how"`
+	Stuck   bool   `json:"stuck"`
 }
 
 // startLeaving shows the screen of the shutdown on the whole screen, over
@@ -26,6 +27,19 @@ func (a *App) startLeaving(how, update string) {
 	a.leaving = &Leaving{How: how, Update: update}
 	a.mu.Unlock()
 	a.show(ViewFull)
+	a.emit("environments:changed", nil)
+}
+
+// The window that initiated shutdown may already be hidden. Keep the
+// failure on the full screen until acknowledged, without a force action.
+func (a *App) shutdownFailed(message string) {
+	a.mu.Lock()
+	if a.leaving != nil {
+		a.leaving.Failure = message
+		a.leaving.Stuck = false
+		a.leaving.Update = ""
+	}
+	a.mu.Unlock()
 	a.emit("environments:changed", nil)
 }
 

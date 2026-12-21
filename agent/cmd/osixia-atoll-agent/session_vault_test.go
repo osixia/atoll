@@ -122,6 +122,18 @@ func TestSessionVaultClosesIslets(t *testing.T) {
 	}
 }
 
+func TestSessionReturnsBeforeIsletShutdown(t *testing.T) {
+	s := &sessionVault{
+		closing:     true,
+		known:       func() bool { return true },
+		closeIslets: func(context.Context) { t.Fatal("closed islets of a returning session") },
+	}
+	s.closeThen(t.Context())
+	if s.closing {
+		t.Fatal("next session cannot close its islets")
+	}
+}
+
 // waitExit tells a process ended within the delay, not one still running.
 func TestWaitExit(t *testing.T) {
 	cmd := exec.Command("sleep", "60")

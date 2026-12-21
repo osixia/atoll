@@ -15,6 +15,7 @@ export type LeavingHow = 'off' | 'restart' | 'session';
 export type ShutdownStep =
   | {kind: 'closing'; names: string[]}
   | {kind: 'stuck'; names: string[]}
+  | {kind: 'failed'; message: string}
   | {kind: 'ending'};
 
 // The title, from the choice to the end: what is under way.
@@ -42,7 +43,7 @@ function useWaitingStage(kind: ShutdownStep['kind']): number {
   const [stage, setStage] = useState(0);
   useEffect(() => { setStage(0); }, [kind]);
   useEffect(() => {
-    if (stage >= waitingAfter.length) return;
+    if (kind === 'failed' || stage >= waitingAfter.length) return;
     const t = setTimeout(() => setStage(stage + 1), waitingAfter[stage] - (stage ? waitingAfter[stage - 1] : 0));
     return () => clearTimeout(t);
   }, [stage, kind]);
@@ -70,7 +71,11 @@ export function ShutdownScreen({step, how, person, organization = null, framed =
   // In the disc above the title, what happens: turning while it
   // takes time (AGENTS.md), the warning of an islet that does not close.
   let icon: ReactNode = <Spinner className="size-10"/>, heading: string, text: string, force: ReactNode = null;
-  if (step.kind === 'closing') {
+  if (step.kind === 'failed') {
+    icon = <TriangleAlert className="size-10"/>;
+    heading = how === 'restart' ? 'Redémarrage impossible' : 'Extinction impossible';
+    text = step.message;
+  } else if (step.kind === 'closing') {
     // The end as the title from the start, what closes said by its name.
     heading = endings[how];
     text = waitingWords(step.names, stage);
@@ -88,7 +93,7 @@ export function ShutdownScreen({step, how, person, organization = null, framed =
   const fade = useChangeFade(text);
   // Cancelling only for an islet that does not close: back to it, to answer
   // what it may ask; the shutdown, confirmed already, is not asked again.
-  const cancellable = !!onCancel && step.kind === 'stuck';
+  const cancellable = !!onCancel && (step.kind === 'stuck' || step.kind === 'failed');
   return <div ref={own} tabIndex={-1} role="alertdialog" aria-modal="true" aria-label={heading} className="fixed inset-0 z-[60] outline-none">
     <StartFrame organization={organization} framed={framed} person={person} screen={screen}>
       <div role="status" aria-live="polite">
@@ -99,7 +104,9 @@ export function ShutdownScreen({step, how, person, organization = null, framed =
         <StartTitle disc={<StartDisc person={person}>{icon}</StartDisc>} title={heading}><p key={text} className={fade}>{text}</p></StartTitle>
         {/* On the right, as on the other screens of the start (Actions). */}
         {(force || cancellable) && <Actions>
-          {cancellable && <Button variant="ghost" size="lg" onClick={onCancel}>Annuler</Button>}
+          {cancellable && (step.kind === 'failed'
+            ? <Button size="lg" onClick={onCancel}>Fermer</Button>
+            : <Button variant="ghost" size="lg" onClick={onCancel}>Annuler</Button>)}
           {force}
         </Actions>}
       </div>
@@ -113,9 +120,10 @@ export function ShutdownScreen({step, how, person, organization = null, framed =
 // critical battery, which cannot be cancelled and asks nothing
 // (ARCHITECTURE.md 11.1.2): the islets still open are said closing.
 export function shutdownStep(state: State): {step: ShutdownStep; how: LeavingHow} | null {
-  const leaving = state.leaving;
-  const how = leaving?.how ?? 'off';
   const unattended = state.lock.phase === 'off' || !!state.batteryGuard?.turningOff;
+  const leaving = state.leaving?.failure && (unattended || state.lock.phase) ? undefined : state.leaving;
+  const how = leaving?.how ?? 'off';
+  if (leaving?.failure) return {how, step: {kind: 'failed', message: leaving.failure}};
   if (!leaving && !unattended) return null;
   const closing = state.environments.filter(e => leaving ? e.operation === 'closing' : e.state === 'running' || e.state === 'paused').map(e => e.name);
   // Slow to close, an islet is said stuck while the shutdown waits on: the

@@ -141,6 +141,7 @@ func onlineSystemSource(ctx context.Context, authorities []byte, pace *systemDow
 type systemOperations struct {
 	mu                  sync.Mutex
 	cancel              context.CancelFunc
+	transferring        bool
 	schedule            func(version string, prepared bool) error
 	ready               func(installmedia.Manifest) error
 	choose              func(string) error
@@ -157,7 +158,23 @@ func (s *systemOperations) stop() {
 	}
 }
 
-func (s *systemOperations) begin(parent context.Context, timeout time.Duration) (context.Context, func(), bool) {
+// Interrupt even a stalled network read. Once handed off, let the
+// isolated service finish its current step and check power before the next.
+func (s *systemOperations) stopTransfer() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.transferring && s.cancel != nil {
+		s.cancel()
+	}
+}
+
+func (s *systemOperations) endTransfer() {
+	s.mu.Lock()
+	s.transferring = false
+	s.mu.Unlock()
+}
+
+func (s *systemOperations) begin(parent context.Context, timeout time.Duration, transfer bool) (context.Context, func(), bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cancel != nil {
@@ -165,10 +182,12 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration) 
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	s.cancel = cancel
+	s.transferring = transfer
 	return ctx, func() {
 		cancel()
 		s.mu.Lock()
 		s.cancel = nil
+		s.transferring = false
 		s.readBytes, s.keyBytes = 0, 0
 		s.lastNotice = time.Time{}
 		s.mu.Unlock()
@@ -239,7 +258,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		} else if write {
 			timeout = agentipc.TransferRequestTime
 		}
-		op, end, ok := s.begin(parent, timeout)
+		op, end, ok := s.begin(parent, timeout, prepare || write)
 		if !ok {
 			return fail("Une mise à jour est déjà en cours.")
 		}
@@ -326,9 +345,17 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		if write {
 			m, err = p.writeSystemKey(op, usb, r.UsbDevice, src, resume, valid, done, s.written)
 		} else if prepare {
-			m, err = p.prepareFromSource(op, src, resume, valid, done, r.SystemUpdateVersion)
+			m, err = p.prepareFromSource(op, src, resume, valid, func() {
+				if done != nil {
+					done()
+				}
+				s.endTransfer()
+			}, r.SystemUpdateVersion)
 		} else {
 			m, err = p.checkSource(op, src)
+		}
+		if (prepare || write) && err != nil && low() {
+			return fail("La batterie est faible. Branchez cet ordinateur avant de réessayer.")
 		}
 		if systemResultWithheld(prepare && err == nil, valid, func() bool { return isletfile.Revoked(p.trusted, revoked()) }) {
 			return fail("La vérification a été interrompue.")

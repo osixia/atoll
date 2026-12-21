@@ -39,7 +39,9 @@ type batteryGuard struct {
 	// shutdown closes the islets and turns the computer off, nobody being
 	// there (unattendedOff.battery).
 	shutdown func()
-	energy   *energy
+	// Called once on entry into the low state, under mu.
+	onLow  func()
+	energy *energy
 
 	mu      sync.Mutex
 	reading upower.Reading
@@ -126,7 +128,16 @@ func (g *batteryGuard) decide() bool {
 		revision := g.revision
 		g.timer = g.after(batteryCountdown, func() { g.turnOff(revision) })
 	}
+	if !low && g.low && g.onLow != nil {
+		g.onLow()
+	}
 	return low != g.low || phase != g.phase
+}
+
+func (g *batteryGuard) isLow() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.low
 }
 
 // stop ends a countdown or a forced shutdown. The caller holds g.mu.

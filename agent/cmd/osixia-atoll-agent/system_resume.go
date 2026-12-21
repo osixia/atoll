@@ -130,6 +130,9 @@ func (r *systemResume) transfer(ctx context.Context, dir, name string, limit int
 		if err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		offset = start + n
 		if n == 0 || offset > limit {
 			os.Remove(part)

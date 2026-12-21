@@ -921,9 +921,10 @@ func main() {
 	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
+	battery.onLow = updates.stopTransfer
 	battery.energy = newEnergy(applied, stateChanges.bump)
 	go battery.energy.run(ctx)
-	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, func() bool { return battery.State().Low }, policies.ShownComputer)
+	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, battery.isLow, policies.ShownComputer)
 	call = withHostNetwork(call, vms.Network, hostNetwork)
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
 	// during an Osixia Atoll session (ARCHITECTURE.md 10.4); started once
@@ -1175,8 +1176,8 @@ func main() {
 	// functions back early).
 	isolation := func(move bool) {
 		p := policies.Computer()
-		apart, computer := p.ImposedFunctionsNow()
 		holding.SetLockedBy(policies.ComputerSetBy("isolation"))
+		apart, computer := p.ImposedFunctionsNow()
 		changed := false
 		// What it only proposes: when the person has not chosen.
 		defaults := p.IsolationDefaults()

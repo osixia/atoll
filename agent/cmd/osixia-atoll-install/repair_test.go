@@ -54,8 +54,15 @@ func TestRepairOf(t *testing.T) {
 
 func TestInstalledRoot(t *testing.T) {
 	sys := t.TempDir()
+	usb := filepath.Join(t.TempDir(), "usb1")
+	fakeDisk(t, usb, "sda", 64<<30, 0)
+	if err := os.Symlink(filepath.Join(usb, "sda"), filepath.Join(sys, "sda")); err != nil {
+		t.Fatal(err)
+	}
+	fakeDisk(t, sys, "vda", 64<<30, 0)
+	fakeDisk(t, sys, "sdb", 64<<30, 0)
 	for _, p := range []struct{ disk, part, name string }{
-		{"sda", "sda1", "ESP"}, {"vda", "vda1", "osixia-atoll-esp"}, {"vda", "vda2", rootLabel}, {"sdb", "sdb2", rootLabel},
+		{"sda", "sda1", rootLabel}, {"vda", "vda1", "osixia-atoll-esp"}, {"vda", "vda2", rootLabel}, {"sdb", "sdb2", rootLabel},
 		{"sdc", "sdc2", rootLabel}, {"sdd", "sdd2", rootLabel},
 	} {
 		dir := filepath.Join(sys, p.disk, p.part)

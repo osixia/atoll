@@ -179,6 +179,13 @@ func TestTrialAfterCloseAndCancelledOnShutdownError(t *testing.T) {
 	if err := api.ShutdownWithUpdate(true, true, "2"); !errors.Is(err, computer.shutdownErr) {
 		t.Fatal(err)
 	}
+	if l := app.leavingNow(); l == nil || l.Failure == "" || l.Update != "" || l.Stuck || l.How != "restart" {
+		t.Fatalf("failure not visible: %+v", l)
+	}
+	api.CancelShutdown()
+	if app.leavingNow() != nil || computer.shutdowns != 1 {
+		t.Fatal("acknowledging the failure retried shutdown")
+	}
 	if len(w.requests) != 2 || w.requests[0] != "2" || w.requests[1] != "" {
 		t.Fatalf("selection and cancellation: %q", w.requests)
 	}

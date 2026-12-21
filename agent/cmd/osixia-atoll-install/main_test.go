@@ -119,6 +119,31 @@ func installationArchive(t *testing.T) (installmedia.Manifest, string) {
 	return installmedia.Manifest{Ref: "atoll", Commit: strings.TrimSpace(string(out))}, repo
 }
 
+func TestBeforeWrite(t *testing.T) {
+	m, repo := installationArchive(t)
+	sys := t.TempDir()
+	fakeDisk(t, sys, "vda", 64<<30, 0)
+	check := func(sequence int64) error {
+		return beforeWrite(t.Context(), m, repo, sys, "", "vda", sequence, false, &catalogSources{})
+	}
+	if err := check(2); err == nil {
+		t.Fatal("confirmation reused for another disk")
+	}
+	if err := check(1); err != nil {
+		t.Fatal(err)
+	}
+	objects, err := filepath.Glob(filepath.Join(repo, "objects", "*", "*.filez"))
+	if err != nil || len(objects) != 1 {
+		t.Fatalf("repository objects: %v, %v", objects, err)
+	}
+	if err := os.Remove(objects[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(1); err == nil {
+		t.Fatal("repository missing an object was accepted")
+	}
+}
+
 func TestVerifyRepository(t *testing.T) {
 	m, repo := installationArchive(t)
 	if err := verifyRepository(t.Context(), m, repo); err != nil {

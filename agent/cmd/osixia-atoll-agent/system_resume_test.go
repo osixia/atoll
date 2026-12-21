@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/upower"
 )
 
 type interruptedSystemReader struct{}
@@ -205,4 +208,89 @@ func TestSystemResumeArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(dst, "fsck", "--quiet")
+}
+
+// A stalled download has no next chunk on which to recheck the battery.
+func TestLowBatteryStopsTransferAndResumes(t *testing.T) {
+	var ops systemOperations
+	battery, _, _ := testGuard(t)
+	battery.onLow = ops.stopTransfer
+	battery.Update(onBattery(60))
+	ctx, finish, ok := ops.begin(t.Context(), time.Minute, true)
+	if !ok {
+		t.Fatal("transfer unavailable")
+	}
+	const name = "uki/image"
+	const content = "abcdefghij"
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+	root := filepath.Join(t.TempDir(), "resume")
+	valid := func() bool { return !battery.isLow() }
+	r := &systemResume{root: root, valid: valid}
+	if err := r.start([]byte("manifest")); err != nil {
+		t.Fatal(err)
+	}
+	in, out := io.Pipe()
+	defer out.Close()
+	r.get = func(ctx context.Context, _ string, _, _ int64) (io.ReadCloser, int64, error) {
+		context.AfterFunc(ctx, func() { in.CloseWithError(context.Canceled) })
+		return in, 0, nil
+	}
+	dir := t.TempDir()
+	done := make(chan error, 1)
+	go func() { done <- r.transfer(ctx, dir, name, 16, hash) }()
+	if _, err := io.WriteString(out, content[:4]); err != nil {
+		t.Fatal(err)
+	}
+	battery.Update(onBattery(15))
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("published partial file")
+		}
+	case <-time.After(2 * time.Second):
+		finish()
+		t.Fatal("still waiting on the network")
+	}
+	finish()
+	if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+		t.Fatal("interrupted payload published")
+	}
+	battery.Update(upower.Reading{Measured: true, OnMains: true, Percentage: 15})
+	resumed := &systemResume{root: root, valid: valid, get: func(_ context.Context, _ string, _, offset int64) (io.ReadCloser, int64, error) {
+		if offset != 4 {
+			t.Fatalf("resumed at %d", offset)
+		}
+		return io.NopCloser(strings.NewReader(content[offset:])), offset, nil
+	}}
+	if err := resumed.start([]byte("manifest")); err != nil {
+		t.Fatal(err)
+	}
+	if err := resumed.transfer(t.Context(), dir, name, 16, hash); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != content {
+		t.Fatal("bad resumed content", err)
+	}
+}
+
+func TestLowBatteryLeavesSearchAndHandOffAlone(t *testing.T) {
+	for _, transfer := range []bool{false, true} {
+		var ops systemOperations
+		ctx, finish, ok := ops.begin(t.Context(), time.Minute, transfer)
+		if !ok {
+			t.Fatal("operation unavailable")
+		}
+		if transfer {
+			ops.endTransfer()
+		}
+		ops.stopTransfer()
+		if ctx.Err() != nil {
+			t.Fatal("interrupted a check or an isolated service")
+		}
+		ops.stop()
+		if ctx.Err() == nil {
+			t.Fatal("space closure ignored")
+		}
+		finish()
+	}
 }

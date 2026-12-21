@@ -447,7 +447,7 @@ export interface State {
   lock: Lock;
   // The shutdown, restart or end of session under way, on the whole screen
   // until the end (ShutdownOverlay); stuck: islets did not close.
-  leaving?: {update?: string; how: 'off' | 'restart' | 'session'; stuck: boolean};
+  leaving?: {failure?: string; update?: string; how: 'off' | 'restart' | 'session'; stuck: boolean};
   // Identifier of the environment shown on the screen whose bar opened the
   // view, empty without.
   environment: string;
