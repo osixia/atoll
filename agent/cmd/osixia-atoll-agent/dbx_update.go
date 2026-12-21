@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/osixia/atoll/agent/internal/bootchain"
+	"github.com/osixia/atoll/agent/internal/efivar"
 )
 
 // The dbx of a version (ARCHITECTURE.md 6.0.1, « Changement de dbx »,
@@ -72,7 +73,7 @@ func newDBXUpdate() dbxUpdate {
 	s := newDiskSeal()
 	return dbxUpdate{seal: s, boot: bootDir, written: dbxWrittenFile, confirmed: bootConfirmed,
 		write: func(payload []byte) error {
-			return writeEFIVariable(filepath.Join(s.efivars, "dbx-"+efiImageDB), dbxAttributes, payload)
+			return efivar.Write(filepath.Join(s.efivars, "dbx-"+efiImageDB), dbxAttributes, payload)
 		}}
 }
 
@@ -328,48 +329,6 @@ func decodeDBX(b []byte) ([]byte, error) {
 	}
 	return list, nil
 }
-
-// writeEFIVariable writes a variable of efivarfs, in one write of its
-// attributes and payload; efivarfs keeps its files immutable: the flag
-// cleared before, set again after.
-func writeEFIVariable(path string, attrs uint32, payload []byte) error {
-	immutable := false
-	if f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW, 0); err == nil {
-		flags, gerr := unix.IoctlGetUint32(int(f.Fd()), unix.FS_IOC_GETFLAGS)
-		if gerr == nil && flags&fsImmutable != 0 {
-			immutable = true
-			err = unix.IoctlSetPointerInt(int(f.Fd()), unix.FS_IOC_SETFLAGS, int(flags&^fsImmutable))
-		}
-		f.Close()
-		if err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|unix.O_NOFOLLOW, 0o644)
-	if err != nil {
-		return err
-	}
-	value := binary.LittleEndian.AppendUint32(nil, attrs)
-	value = append(value, payload...)
-	n, err := f.Write(value)
-	if err == nil && n != len(value) {
-		err = io.ErrShortWrite
-	}
-	if immutable {
-		if flags, gerr := unix.IoctlGetUint32(int(f.Fd()), unix.FS_IOC_GETFLAGS); gerr == nil {
-			_ = unix.IoctlSetPointerInt(int(f.Fd()), unix.FS_IOC_SETFLAGS, int(flags|fsImmutable))
-		}
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-
-// fsImmutable is the inode flag FS_IMMUTABLE_FL.
-const fsImmutable = 0x10
 
 // writeSynced writes path beside it, synchronized, then renamed over it.
 func writeSynced(path string, b []byte) error {

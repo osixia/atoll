@@ -339,22 +339,6 @@ func TestReadDBXFile(t *testing.T) {
 	}
 }
 
-// The variable is written in one write of its attributes then its
-// payload, created when absent (efivarfs replaces the whole variable at
-// each write: here, a longer payload over a shorter one).
-func TestWriteEFIVariable(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "dbx-"+efiImageDB)
-	for _, payload := range [][]byte{[]byte("first"), []byte("second, longer")} {
-		if err := writeEFIVariable(path, dbxAttributes, payload); err != nil {
-			t.Fatal(err)
-		}
-		b, _ := os.ReadFile(path)
-		if !bytes.Equal(b, append([]byte{0x27, 0, 0, 0}, payload...)) {
-			t.Fatalf("%q", b)
-		}
-	}
-}
-
 // The locks of root change in one process at a time: lockRoot waits for
 // the lock of the file another process holds.
 func TestLockRootAcrossProcesses(t *testing.T) {

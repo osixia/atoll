@@ -11,9 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/osixia/atoll/agent/internal/bootchain"
+	"github.com/osixia/atoll/agent/internal/efivar"
 )
 
 // The strengthened chain (ARCHITECTURE.md 6.0.1): root and data in LUKS2;
@@ -76,8 +75,7 @@ func (c chainPaths) enrollKeys() error {
 			return err
 		}
 		// Non-volatile, boot and runtime access, time-based authenticated.
-		value := append([]byte{0x27, 0, 0, 0}, payload...)
-		if err := writeEFIVar(filepath.Join(c.efivars, e.name+"-"+e.guid), value); err != nil {
+		if err := efivar.Write(filepath.Join(c.efivars, e.name+"-"+e.guid), 0x27, payload); err != nil {
 			return fmt.Errorf("Secure Boot %s: %w", e.name, err)
 		}
 	}
@@ -86,33 +84,6 @@ func (c chainPaths) enrollKeys() error {
 		return errors.New("Secure Boot keys written, but the firmware stays in Setup mode")
 	}
 	return nil
-}
-
-// writeEFIVar writes a variable of efivarfs, whose existing files are
-// immutable: the flag cleared first.
-func writeEFIVar(path string, value []byte) error {
-	if f, err := os.Open(path); err == nil {
-		var err error
-		if flags, gerr := unix.IoctlGetUint32(int(f.Fd()), unix.FS_IOC_GETFLAGS); gerr == nil && flags&fsImmutable != 0 {
-			err = unix.IoctlSetPointerInt(int(f.Fd()), unix.FS_IOC_SETFLAGS, int(flags&^fsImmutable))
-		}
-		f.Close()
-		if err != nil {
-			return err
-		}
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	n, err := f.Write(value)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil && n != len(value) {
-		err = errors.New("short write")
-	}
-	return err
 }
 
 // startKey draws the volumes' first key, 32 random bytes, in a file of the
@@ -230,6 +201,3 @@ func wipeFile(path string) {
 	}
 	_ = os.Remove(path)
 }
-
-// fsImmutable is the inode flag FS_IMMUTABLE_FL.
-const fsImmutable = 0x10
