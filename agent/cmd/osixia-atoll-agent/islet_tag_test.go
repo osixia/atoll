@@ -52,6 +52,16 @@ func TestIsletFollowsChosenTag(t *testing.T) {
 	if e, _ := s.entry(unknown); e.Tag != "" {
 		t.Fatalf("islet of an unknown one follows %q", e.Tag)
 	}
+	// Nor that of an islet of another person, whose tag it would tell.
+	s.person = func() string { return "p2" }
+	other, err := s.addLike(ctx, testManifest, signature, "", "", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := s.entry(other); e.Tag != "" {
+		t.Fatalf("islet of another person follows %q", e.Tag)
+	}
+	s.person = func() string { return "p1" }
 	// An islet of the policy follows its tag, whatever the person chose.
 	e.Instance = "travail"
 	p := policy.Policy{Islets: map[string]policy.Islet{"travail": {Image: e.Publisher + "/" + e.PublisherIslet, Tag: "stable"}}}

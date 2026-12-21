@@ -206,3 +206,27 @@ func TestRadioPolicy(t *testing.T) {
 	expect("off")
 	expect("registered")
 }
+
+func TestLockCancelsPendingPairing(t *testing.T) {
+	locked := false
+	a := &Agent{Enabled: func() bool { return true }, Locked: func() bool { return locked }}
+	const path dbus.ObjectPath = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01"
+	started(a, path)
+	h := handler{a}
+	if h.RequestAuthorization(path) != nil {
+		t.Fatal("expected approval before lock")
+	}
+	locked = true
+	if h.RequestAuthorization(path) == nil || h.AuthorizeService(path, "") == nil {
+		t.Fatal("approval during lock")
+	}
+	a.Revoke()
+	locked = false
+	if h.RequestAuthorization(path) == nil || h.AuthorizeService(path, "") == nil {
+		t.Fatal("approval restored after unlock")
+	}
+	started(a, path)
+	if h.RequestAuthorization(path) != nil {
+		t.Fatal("new pairing refused after unlock")
+	}
+}

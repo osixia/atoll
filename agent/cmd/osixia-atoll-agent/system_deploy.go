@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
@@ -82,16 +83,14 @@ func inboxSource(dir int) systemSource {
 	}
 }
 
+const systemPolicyDir = "/var/lib/osixia-atoll/agent/policy"
+
 func localSystemPolicy() (systemUpdatePolicy, error) {
-	const dir = "/var/lib/osixia-atoll/agent/policy"
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return systemUpdatePolicy{}, errors.New("missing local policy directory")
-	}
-	org, err := policy.LoadOrganization(dir + "/organization.json")
+	_, revoked, err := policystore.ReadSystem(systemPolicyDir)
 	if err != nil {
 		return systemUpdatePolicy{}, err
 	}
-	return installedUpdatePolicy("/usr", org.RevokedKeys)
+	return installedUpdatePolicy("/usr", revoked)
 }
 
 // prepareSystemUpdate runs only in the isolated unit, with no network
@@ -160,7 +159,7 @@ func prepareSystemUpdate(ctx context.Context) error {
 		return err
 	}
 
-	computer, err := policy.LoadComputer("/var/lib/osixia-atoll/agent/policy/computer.json")
+	computer, _, err := policystore.ReadSystem(systemPolicyDir)
 	if err != nil {
 		return err
 	}

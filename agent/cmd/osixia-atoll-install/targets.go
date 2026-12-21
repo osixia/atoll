@@ -57,7 +57,7 @@ func diskModel(path string) string {
 func diskWords(err error) string {
 	switch {
 	case errors.Is(err, errSeveralDisks):
-		return "Cet ordinateur a plusieurs disques, et votre organisation ne dit pas lequel prendre. Demandez-lui quoi faire."
+		return "L’installation automatique ne peut pas choisir entre ces disques, même si un seul est vide. Contactez votre organisation."
 	case errors.Is(err, errNoDisk) && strings.Contains(err.Error(), "too small"):
 		return fmt.Sprintf("Le disque de cet ordinateur est trop petit : il faut au moins %d Go.", minDisk()>>30)
 	}

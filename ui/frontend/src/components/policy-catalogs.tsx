@@ -1,6 +1,7 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Library, Plus } from 'lucide-react';
 import { api, type PolicyCatalog, type State } from '@/bridge';
+import { lockedForAll, setBy } from '@/lib/organization';
 import { useReserved } from '@/components/admin';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { PasswordInput } from '@/components/password-input';
@@ -25,17 +26,24 @@ export function PolicyCatalogsSection({state, busy, run}: {state: State; busy: b
   const [changing, setChanging] = useState<PolicyCatalog | null>(null);
   const me = (state.persons ?? []).find(p => p.open);
   const given = state.policyCatalogs ?? [];
+  const catalogsLocked = lockedForAll(state, 'catalogs');
+  const tokensLocked = lockedForAll(state, 'catalogTokens');
+  const canChange = !tokensLocked && !!me && given.some(c => c.publisher === changing?.publisher && c.url === changing.url);
+  useEffect(() => {
+    if (catalogsLocked || !me) setAdding(false);
+    if (!canChange) setChanging(null);
+  }, [catalogsLocked, canChange, me]);
   if (!me) return null;
   return <SettingsSection icon={<Library/>} title="Catalogues privés"
-    description={`Des îlots en plus pour ${me.name || 'la personne ouverte en ce moment'}, avec son propre jeton d’accès. Rien ne lui est demandé.`}
-    action={<Button size="sm" disabled={busy} onClick={() => reserved.guard(() => setAdding(true))}><Plus/>Ajouter un catalogue</Button>}>
+    description={`Des îlots en plus pour ${me.name || 'la personne ouverte en ce moment'}, avec son propre jeton d’accès. Rien ne lui est demandé.${catalogsLocked ? ' Catalogues fixés ' + setBy(state, 'catalogs') + '.' : ''}`}
+    action={<Button size="sm" disabled={busy || catalogsLocked} onClick={() => reserved.guard(() => setAdding(true))}><Plus/>Ajouter un catalogue</Button>}>
     {given.length === 0 && <SettingsRow description="Aucun pour le moment."/>}
-    {given.map(c => <SettingsRow key={c.publisher} title={<span className="break-words">{c.name}</span>} description="Jeton d’accès réglé">
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => reserved.guard(() => setChanging(c))}>Changer le jeton</Button>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => reserved.guard(() => void run(() => api().RemovePolicyCatalog(c.publisher)))}>Retirer</Button>
+    {given.map(c => <SettingsRow key={c.publisher} title={<span className="break-words">{c.name}</span>} description={tokensLocked ? `Jeton d’accès fixé ${setBy(state, 'catalogTokens')}.` : 'Jeton d’accès réglé'}>
+      <Button size="sm" variant="outline" disabled={busy || tokensLocked} onClick={() => reserved.guard(() => setChanging(c))}>Changer le jeton</Button>
+      <Button size="sm" variant="outline" disabled={busy || catalogsLocked} onClick={() => reserved.guard(() => void run(() => api().RemovePolicyCatalog(c.publisher)))}>Retirer</Button>
     </SettingsRow>)}
-    {adding && <AddPolicyCatalogDialog busy={busy} onClose={() => setAdding(false)}/>}
-    {changing && <PolicyCatalogTokenDialog catalog={changing} busy={busy} onClose={() => setChanging(null)}/>}
+    {adding && !catalogsLocked && <AddPolicyCatalogDialog busy={busy} onClose={() => setAdding(false)}/>}
+    {changing && canChange && <PolicyCatalogTokenDialog catalog={changing} busy={busy} onClose={() => setChanging(null)}/>}
     {reserved.dialog}
   </SettingsSection>;
 }

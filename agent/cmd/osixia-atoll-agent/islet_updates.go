@@ -24,10 +24,10 @@ import (
 // downloaded before it lets the interface replace the files.
 
 // maxIsletOffers bounds the offers of one request, maxIsletCatalogs the
-// catalogs that bring them.
+// catalogs that bring them (at most one per offer, still bounded by IPC).
 const (
 	maxIsletOffers   = 64
-	maxIsletCatalogs = 8
+	maxIsletCatalogs = maxIsletOffers
 )
 
 type isletUpdates struct {
@@ -160,7 +160,14 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 	var candidates []*agentv1.IsletUpdateCandidate
 	entries := map[string]envlist.Entry{}
 	p := s.policyNow()
+	var keys []isletfile.Key
+	if s.keys != nil {
+		keys = s.keys()
+	}
 	for _, e := range s.trusted.Entries() {
+		if len(isletupdate.PublisherKey(e, keys)) == 0 {
+			continue
+		}
 		switch {
 		case e.InBaseState():
 			candidates = append(candidates, &agentv1.IsletUpdateCandidate{Environment: e.ID, Publisher: e.Publisher, PublisherIslet: e.PublisherIslet, Version: e.Version, Tag: followedTag(p, e)})
@@ -177,7 +184,11 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 		}
 	}
 	if len(r.IsletUpdateOffers) == 0 {
-		return candidates, s.planOf(u.state.Current(u.clock(), s.computerNow())), nil
+		plan, err := u.state.Current(u.clock(), s.computerNow())
+		if err != nil {
+			return nil, nil, err
+		}
+		return candidates, s.planOf(plan), nil
 	}
 	if len(r.IsletUpdateOffers) > maxIsletOffers {
 		return nil, nil, errIsletOffer
@@ -431,7 +442,7 @@ func (u *isletUpdates) scheduleSystem(version string, prepared bool) error {
 	defer u.preparedMu.Unlock()
 	if prepared {
 		u.systemPrepared = version
-		if current := u.state.Current(u.clock(), policy.Computer{}).SystemOffer; current != version {
+		if current := u.state.SystemOffer(); current != version {
 			return nil
 		}
 	}

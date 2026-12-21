@@ -12,14 +12,13 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/contracts/installmedia"
-	"github.com/osixia/atoll/contracts/policy"
 	"golang.org/x/sys/unix"
 )
 
 const bootDir = "/efi/EFI/Linux"
 const updateHistory = "/var/lib/osixia-atoll/agent/islet-updates.json"
-const computerPolicy = "/var/lib/osixia-atoll/agent/policy/computer.json"
 
 func bootBase(version, slot string) string {
 	return strings.TrimSuffix(installmedia.UKIName(version, slot), ".efi")
@@ -138,7 +137,7 @@ func systemBootEntry(ctx context.Context, selecting bool) error {
 		if b.Version == "" || b.Failed {
 			return nil
 		}
-		c, err := policy.LoadComputer(computerPolicy)
+		c, _, err := policystore.ReadSystem(systemPolicyDir)
 		if err != nil {
 			return err
 		}

@@ -31,8 +31,7 @@ func TestOrganizationUpdatesWindowsAndBars(t *testing.T) {
 	}
 }
 
-// The name stays while the organisation gives its assistance or its
-// catalog.
+// The name stays while the organisation gives assistance or catalogs.
 func TestOrganizationKeepsItsName(t *testing.T) {
 	agent := &policyAgent{policy: []byte(`{}`), organization: []byte(`{"name":"MDM","support":{"phone":"01 02 03 04 05"}}`)}
 	a := New("", "", "", false, &environments.Simulated{}, settings.PortalCheck{})
@@ -42,5 +41,20 @@ func TestOrganizationKeepsItsName(t *testing.T) {
 	}
 	if err := NewAPI(a).SetOrganization("Atelier", ""); err != nil || a.organization().Support == nil {
 		t.Fatalf("assistance lost: %v %+v", err, a.organization())
+	}
+}
+
+func TestOrganizationKeepsPublicCatalogs(t *testing.T) {
+	agent := &policyAgent{policy: []byte(`{}`), organization: []byte(`{"name":"Atelier","publicCatalogs":[{"url":"https://catalog.example.org/v1/catalog.json","publisher":"atelier","key":"abababababababababababababababababababababababababababababababab"}]}`)}
+	a := New("", "", "", false, &environments.Simulated{}, settings.PortalCheck{})
+	a.Preferences, a.Agent = preferences.Load(""), &agentclient.Client{IPC: agent}
+	if err := NewAPI(a).SetOrganization("", ""); !errors.Is(err, errOrganizationKept) {
+		t.Fatalf("removed name while giving a public catalog: %v", err)
+	}
+	if err := NewAPI(a).SetOrganization("Exemple", ""); err != nil {
+		t.Fatal(err)
+	}
+	if kept := a.organizationNow().PublicCatalogs; len(kept) != 1 || kept[0].Publisher != "atelier" {
+		t.Fatal("public catalog lost on rename")
 	}
 }

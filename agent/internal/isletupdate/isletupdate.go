@@ -31,6 +31,21 @@ var (
 	ErrDisk           = errors.New("disk not the one of the manifest")
 )
 
+// PublisherKey returns the original signer's key only while still admitted.
+// A frozen reference has no publisher updates. An older reservation without
+// a pinned key cannot establish continuity of trust either.
+func PublisherKey(entry envlist.Entry, keys []isletfile.Key) []isletfile.Key {
+	if entry.Reference != "" || entry.PublisherKey == "" {
+		return nil
+	}
+	for i, k := range keys {
+		if k.Publisher == entry.Publisher && hex.EncodeToString(k.Public) == entry.PublisherKey {
+			return keys[i : i+1]
+		}
+	}
+	return nil
+}
+
 // Offered reads the catalog raw, signed sig, for the islet of entry: the
 // version tag names there. The catalog must be signed by one of keys for
 // the publisher of entry and name another version than that of entry.
@@ -47,6 +62,10 @@ func OfferedRenewal(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, 
 func offered(entry envlist.Entry, raw, sig []byte, keys []isletfile.Key, tag string, renew bool) (string, error) {
 	if !entry.InBaseState() && !(renew && entry.Used()) {
 		return "", ErrNotInBaseState
+	}
+	keys = PublisherKey(entry, keys)
+	if len(keys) == 0 {
+		return "", ErrUnverified
 	}
 	c, err := catalog.Parse(raw, sig, keys)
 	if err != nil {
@@ -80,7 +99,7 @@ func check(entry envlist.Entry, manifest, signature []byte, keys []isletfile.Key
 	if !entry.InBaseState() && !(renew && entry.Used()) {
 		return isletfile.Manifest{}, ErrNotInBaseState
 	}
-	m, verified, err := isletfile.VerifyManifest(manifest, signature, keys)
+	m, verified, err := isletfile.VerifyManifest(manifest, signature, PublisherKey(entry, keys))
 	if err != nil {
 		return isletfile.Manifest{}, err
 	}

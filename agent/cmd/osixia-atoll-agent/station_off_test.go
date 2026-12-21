@@ -28,6 +28,7 @@ func newOffRecorder(suspended bool) (*unattendedOff, *offRecorder) {
 		r.mu.Unlock()
 	}
 	o := &unattendedOff{
+		now:       func() time.Time { return time.Unix(100, 0) },
 		suspended: func(context.Context) bool { step("asked"); return suspended },
 		cut:       func(context.Context) error { step("cut"); return errors.New("one islet not cut") },
 		times: func(_ context.Context, most time.Duration) (map[string]time.Duration, time.Duration) {
@@ -38,7 +39,7 @@ func newOffRecorder(suspended bool) (*unattendedOff, *offRecorder) {
 			r.most = most
 			return map[string]time.Duration{"islet-00000001": t}, t
 		},
-		close:    func(context.Context, map[string]time.Duration) { step("close") },
+		close:    func(context.Context, map[string]time.Duration, func(time.Duration) time.Time) { step("close") },
 		powerOff: func() error { step("off"); r.done <- struct{}{}; return nil },
 		after: func(d time.Duration, f func()) stopper {
 			r.mu.Lock()
@@ -88,7 +89,7 @@ func TestUnattendedOff(t *testing.T) {
 	if got := r.wait(t); !slices.Equal(got, []string{"asked", "close", "off"}) {
 		t.Fatalf("not suspended: %v", got)
 	}
-	if r.net != cutTime+offMargin {
+	if r.net != 30*time.Second+offMargin {
 		t.Fatalf("net %v", r.net)
 	}
 	// The net turns off a computer still on.
@@ -212,5 +213,77 @@ func TestUnattendedOffSessionEnded(t *testing.T) {
 	defer r.mu.Unlock()
 	if len(r.steps) != 0 {
 		t.Fatalf("steps %v while stopping", r.steps)
+	}
+}
+
+func TestBatteryTakesOverShutdown(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		o, r := newOffRecorder(false)
+		ctx := context.Background()
+		const windows = 5 * time.Minute
+		o.times = func(context.Context, time.Duration) (map[string]time.Duration, time.Duration) {
+			return map[string]time.Duration{"islet-00000001": windows}, windows
+		}
+		o.reboot = func() error { t.Error("restarted despite emergency"); r.done <- struct{}{}; return nil }
+		start := o.now()
+		now := start
+		o.now = func() time.Time { return now }
+		o.close = func(_ context.Context, _ map[string]time.Duration, deadline func(time.Duration) time.Time) {
+			if deadline(windows) != start.Add(windows) || r.net != windows+offMargin {
+				t.Error("initial close deadline")
+			}
+			now = now.Add(time.Minute)
+			o.battery(ctx)
+			o.battery(ctx)
+			if deadline(windows) != start.Add(batteryCloseTime) || deadline(30*time.Second) != start.Add(30*time.Second) {
+				t.Error("emergency changed the start or extended a short deadline")
+			}
+			if r.net != batteryCloseTime+offMargin-time.Minute {
+				t.Errorf("remaining net %v", r.net)
+			}
+		}
+		if restart {
+			o.sessionEnded(ctx)
+		} else {
+			o.follow(ctx, &agentv1.StationLock{Phase: agentv1.StationLock_PHASE_OFF, Revision: 3})
+		}
+		if got := r.wait(t); !slices.Equal(got, []string{"asked", "off"}) {
+			t.Fatalf("shutdown %v", got)
+		}
+		r.netFire()
+		if got := r.wait(t); !slices.Equal(got, []string{"asked", "off", "off"}) {
+			t.Fatalf("fallback %v", got)
+		}
+	}
+}
+
+func TestBatteryDuringStateRead(t *testing.T) {
+	o, r := newOffRecorder(false)
+	ctx := context.Background()
+	o.times = func(context.Context, time.Duration) (map[string]time.Duration, time.Duration) {
+		o.battery(ctx)
+		return nil, 0
+	}
+	o.sessionEnded(ctx)
+	if got := r.wait(t); !slices.Equal(got, []string{"asked", "close", "off"}) || r.net != offMargin {
+		t.Fatalf("no open islet: %v, %v", got, r.net)
+	}
+}
+
+func TestBatteryKeepsEarlierNet(t *testing.T) {
+	o, r := newOffRecorder(false)
+	g, timers, _ := testGuard(t)
+	ctx := context.Background()
+	o.now = g.now
+	o.onNet = g.setForcedAt
+	g.shutdown = func() { o.battery(ctx) }
+	o.close = func(_ context.Context, _ map[string]time.Duration, _ func(time.Duration) time.Time) {
+		g.Update(onBattery(3))
+		(*timers)[0].fire()
+	}
+	o.follow(ctx, &agentv1.StationLock{Phase: agentv1.StationLock_PHASE_OFF, Revision: 3})
+	r.wait(t)
+	if r.net != 30*time.Second+offMargin || g.State().ForcedAt != g.now().Add(r.net).UnixMilli() {
+		t.Fatalf("net %v, battery %v", r.net, g.State())
 	}
 }

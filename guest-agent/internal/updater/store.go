@@ -187,8 +187,7 @@ func (s *Store) activate(st *updatev1.State, key ed25519.PublicKey) error {
 		return nil
 	}
 	if matching(s.Path(), st.Pending, key) {
-		started(st)
-		return s.save(st)
+		return s.started(st)
 	}
 	if !matching(filepath.Join(s.Base, "candidate"), st.Pending, key) {
 		// An incomplete/corrupt candidate is never activated. A still-valid
@@ -215,20 +214,24 @@ func (s *Store) activate(st *updatev1.State, key ed25519.PublicKey) error {
 	if err := syncDirectory(s.Base); err != nil {
 		return err
 	}
-	started(st)
-	return s.save(st)
+	return s.started(st)
 }
+
+const healthWindow = 30 * time.Second
 
 // started makes the pending version current. It awaits its proof of health
 // only when there is a predecessor to return to: the first one installed,
 // as in the base of an islet, has none, and waiting would only refuse the
 // next version, that of a layer built on the base (ARCHITECTURE.md 13.1).
-func started(st *updatev1.State) {
+func (s *Store) started(st *updatev1.State) error {
 	st.Current, st.Pending = st.Pending, nil
 	st.AwaitingHealth, st.HealthDeadlineUnix = st.Previous != nil, 0
 	if st.AwaitingHealth {
-		st.HealthDeadlineUnix = time.Now().Add(30 * time.Second).Unix()
+		if err := beginHealth(st); err != nil {
+			return err
+		}
 	}
+	return s.save(st)
 }
 
 // awaitingHealth says whether the current version still has to prove its
@@ -281,7 +284,10 @@ func (s *Store) Expire() time.Time {
 	if err != nil || !awaitingHealth(st) {
 		return time.Time{}
 	}
-	due := time.Unix(st.HealthDeadlineUnix, 0)
+	due, err := healthDeadline(st)
+	if err != nil {
+		return time.Time{}
+	}
 	if !time.Now().Before(due) {
 		_ = s.rollback(st, key)
 		return time.Time{}
@@ -374,7 +380,7 @@ func (s *Store) serve(c io.ReadWriter) error {
 		}
 		return reply(c, updatev1.Reply_STATUS_INSTALLED)
 	case first.GetRollback():
-		if time.Now().Unix() < st.HealthDeadlineUnix {
+		if due, err := healthDeadline(st); err != nil || time.Now().Before(due) {
 			return errRefused
 		}
 		if err := s.rollback(st, key); err != nil {
@@ -385,6 +391,11 @@ func (s *Store) serve(c io.ReadWriter) error {
 		m, err := guestpackage.Verify(st.Current, key)
 		if err != nil || !bytes.Equal(first.GetHealthy(), m.Sha256) || !matching(s.Path(), st.Current, key) {
 			return errRefused
+		}
+		if awaitingHealth(st) {
+			if due, err := healthDeadline(st); err != nil || !time.Now().Before(due) {
+				return errRefused
+			}
 		}
 		st.AwaitingHealth = false
 		st.Previous = nil

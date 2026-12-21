@@ -28,13 +28,13 @@ func (a *App) missingParents(c catalog.Catalog, it catalog.Item) (missing []cata
 // keepParents keeps, from the catalog of src, the images of the islets
 // under it this computer does not have yet, adding none of them as an
 // islet.
-func (a *App) keepParents(ctx context.Context, src catalogs.Source, c catalog.Catalog, it catalog.Item, report func(islets.Progress)) error {
+func (a *App) keepParents(ctx context.Context, src catalogs.Source, c catalog.Catalog, it catalog.Item, mode isletDownload, report func(islets.Progress)) error {
 	missing, ok := a.missingParents(c, it)
 	if !ok {
 		return islets.ErrNoParent{Parent: *it.From}
 	}
 	for _, parent := range missing {
-		if _, err := a.importFromCatalog(ctx, src, c, parent, islets.As{ParentOnly: true}, report); !errors.Is(err, islets.ErrParentKept) {
+		if _, err := a.importFromCatalog(ctx, src, c, parent, islets.As{ParentOnly: true}, mode, report); !errors.Is(err, islets.ErrParentKept) {
 			if err == nil {
 				err = errors.New("Cet îlot n’a pas pu être ajouté.")
 			}

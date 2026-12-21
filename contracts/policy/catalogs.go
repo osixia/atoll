@@ -21,7 +21,7 @@ import (
 // keeps it in her space, in her vault, set by the administrator, and gives
 // it to her session alone, for one catalog at a time, when she reads it.
 
-// MaxCatalogs bounds the private catalogs a policy gives.
+// MaxCatalogs bounds each list of public or private catalogs.
 const MaxCatalogs = 16
 
 // PrivateCatalog is a private catalog the policy gives, its publisher the
@@ -68,7 +68,7 @@ func (c PrivateCatalog) validate(publisher string) error {
 }
 
 // preinstalledPublisher tells a publisher this build holds, with a key or
-// not, that of development included: never one of a policy.
+// not, that of development included: no policy may supply its key.
 func preinstalledPublisher(publisher string) bool {
 	if publisher == distribution.Development.Publisher {
 		return true

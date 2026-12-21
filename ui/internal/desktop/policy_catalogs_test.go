@@ -139,3 +139,38 @@ func TestGivenCatalogSource(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicCatalogNeverUsesPersonalToken(t *testing.T) {
+	public := policy.OrganizationCatalog{URL: "https://catalog.example.org/v1/catalog.json", Publisher: "atelier", Key: strings.Repeat("cd", 32)}
+	for _, builtin := range []bool{false, true} {
+		source := &agentv1.TrustedCatalog{Url: public.URL, Publisher: public.Publisher, Key: public.PublicKey(), ServerPin: strings.Repeat("12", 32), Builtin: builtin}
+		agent := &publicationAgent{source: source}
+		a := &App{Agent: &agentclient.Client{IPC: agent}, Catalogs: &catalogs.Catalogs{State: t.TempDir()}}
+		if err := a.Agent.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !builtin {
+			a.setOrganization(policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{public}})
+		}
+		if err := a.Catalogs.SetPinnedToken(source.Url, source.ServerPin, source.Key, givenToken); err != nil {
+			t.Fatal(err)
+		}
+		if src, ok := a.catalogSource(catalogTrusted + source.Publisher); !ok || !src.Shared || src.Token != "" {
+			t.Fatal("public catalog read as personal")
+		}
+		if _, err := a.readPolicyCatalog("https://CATALOG.example.org:443/v1/catalog.json", source.Key, givenToken); err != errPolicyCatalogTaken {
+			t.Fatalf("public address not rejected before sending a token: %v", err)
+		}
+	}
+}
+
+func TestPublicCatalogSupersedesPrivateAddress(t *testing.T) {
+	a, agent := givenApp(t)
+	a.setOrganization(policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{{URL: givenURL, Publisher: "atelier", Key: strings.Repeat("cd", 32)}}})
+	if _, ok := a.catalogSource(catalogTrusted + "prive"); ok || agent.asked != 0 {
+		t.Fatal("stale private catalog still receives a token")
+	}
+	if err := NewAPI(a).SetPolicyCatalogToken("prive", givenToken); err != errPolicyCatalogTaken {
+		t.Fatal(err)
+	}
+}

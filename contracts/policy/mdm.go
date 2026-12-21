@@ -234,6 +234,9 @@ func givenByMDM(doc reflect.Value, imposed bool, locks map[string]Lock) error {
 			return fmt.Errorf("%s : les verrous disent ce qui est imposé", f.key)
 		}
 	}
+	if lock := locks[CatalogTokensLock]; lock != "" && (locks["catalogs"] == "" || lock == LockAll && locks["catalogs"] != LockAll) {
+		return errors.New("le verrou des jetons ne peut pas être plus strict que celui des catalogues")
+	}
 	return validateLocks(doc.Type(), locks)
 }
 
@@ -296,9 +299,13 @@ func settingKey(t reflect.Type, key string) bool {
 	return slices.ContainsFunc(documentFields(t), func(f documentField) bool { return f.key == key && !f.mark })
 }
 
+// CatalogTokensLock refers to the separate, per-person token store.
+// No token value belongs in a policy document or in its lifted fields.
+const CatalogTokensLock = "catalogTokens"
+
 func validateLocks(t reflect.Type, locks map[string]Lock) error {
 	for key, lock := range locks {
-		if !settingKey(t, key) {
+		if !(t == reflect.TypeFor[Policy]() && key == CatalogTokensLock) && !settingKey(t, key) {
 			return fmt.Errorf("verrou d’un réglage inconnu : %q", key)
 		}
 		if lock != LockAll && lock != LockPerson {
@@ -337,6 +344,12 @@ func ResolvePolicy(local Policy, m *MDMLayer[Policy]) Policy {
 	}
 	var out Policy
 	out.Locked = resolve(reflect.ValueOf(&out).Elem(), reflect.ValueOf(local.Normalized()), reflect.ValueOf(m.Document), m.Locks, local.Lifted)
+	if lock := m.Locks[CatalogTokensLock]; lock != "" {
+		if out.Locked == nil {
+			out.Locked = map[string]Lock{}
+		}
+		out.Locked[CatalogTokensLock] = lock
+	}
 	return out
 }
 

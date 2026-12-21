@@ -100,7 +100,7 @@ func (p systemUpdatePolicy) checkSource(ctx context.Context, src systemSource) (
 
 // The publication address comes only from the installed image. Never
 // accept a caller's URL, a local download path or a trust key.
-func onlineSystemSource(ctx context.Context, authorities []byte) (systemRange, func(), error) {
+func onlineSystemSource(ctx context.Context, authorities []byte, pace *systemDownloadPace) (systemRange, func(), error) {
 	f, err := os.Open("/usr/lib/osixia-atoll/system.url")
 	if err != nil {
 		return nil, nil, err
@@ -128,12 +128,12 @@ func onlineSystemSource(ctx context.Context, authorities []byte) (systemRange, f
 		closeSource()
 		return nil, nil, err
 	}
-	return func(ctx context.Context, name string, limit, offset int64) (io.ReadCloser, int64, error) {
+	return pace.wrap(func(ctx context.Context, name string, limit, offset int64) (io.ReadCloser, int64, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
 		}
 		return systemfetch.GetFrom(conn, base, name, limit, offset)
-	}, closeSource, nil
+	}), closeSource, nil
 }
 
 // A single operation owns the channel and the hand-off to systemd.
@@ -270,6 +270,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			return fail("Impossible de vérifier l’origine des mises à jour.")
 		}
 		var src systemSource
+		pace := newSystemDownloadPace(r, computer())
 		var get systemRange
 		var resume *systemResume
 		var done func()
@@ -282,7 +283,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			if _, err := systemfetch.Authorities(trust.Authorities, time.Now()); err != nil {
 				return fail("Pour continuer les mises à jour, utilisez une clé de mise à jour récente.")
 			}
-			get, done, err = onlineSystemSource(op, trust.Authorities)
+			get, done, err = onlineSystemSource(op, trust.Authorities, pace)
 			src = func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
 				f, _, err := get(ctx, name, limit, 0)
 				return f, err
@@ -314,7 +315,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		if usb == nil && !bytes.Equal(trust.Authorities, p.publication.authorities) {
 			// Retire connections authenticated under the previous CA set.
 			done()
-			get, done, err = onlineSystemSource(op, p.publication.authorities)
+			get, done, err = onlineSystemSource(op, p.publication.authorities, pace)
 			if err != nil {
 				return fail("Impossible d’accéder aux mises à jour.")
 			}

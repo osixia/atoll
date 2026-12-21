@@ -155,7 +155,7 @@ type Policy struct {
 	StayAwakePublic *Setting[int] `json:"stayAwakePublic,omitempty"`
 	// PublicPlace is when the delays of a public place apply whatever the
 	// person says: PublicNever, PublicOffsite or PublicAlways (lock.go).
-	PublicPlace string `json:"publicPlace,omitempty"`
+	PublicPlace     string         `json:"publicPlace,omitempty"`
 	ReducedUSBAudio *Setting[bool] `json:"reducedUsbAudio,omitempty"`
 	// AskDevices: a device plugged in or connected waits for the person's
 	// choice instead of going by itself to an islet (ARCHITECTURE.md 10.4).
@@ -207,9 +207,9 @@ type Organization struct {
 	// Support is whom the person calls for help, shown by the window
 	// Assistance; nil without.
 	Support *Support `json:"support,omitempty"`
-	// Catalog is the catalog of the organisation, the only one the computer
-	// then trusts (sources.go); nil without.
-	Catalog *OrganizationCatalog `json:"catalog,omitempty"`
+	// PublicCatalogs lists the public catalogs trusted on this computer
+	// when the organisation supplies them (sources.go).
+	PublicCatalogs []OrganizationCatalog `json:"publicCatalogs,omitempty"`
 	// RevokedKeys are publisher keys the organisation revoked, in
 	// hexadecimal, beside those of this build (contracts/distribution); it
 	// can add some, never trust again one this build revoked
@@ -266,7 +266,7 @@ func (s Support) Validate() error {
 const MaxLogo = 128 << 10
 
 // Validate checks the organisation: empty, or named, with its logo, its
-// assistance, its catalog and its keys revoked.
+// assistance, its public catalogs and its keys revoked.
 func (o Organization) Validate() error {
 	if err := validateLocks(reflect.TypeFor[Organization](), o.Locked); err != nil {
 		return err
@@ -279,7 +279,7 @@ func (o Organization) Validate() error {
 			return fmt.Errorf("fond d’écran invalide : sha256: et l’empreinte de l’image")
 		}
 	}
-	if o.Name == "" && o.Logo == "" && o.Support == nil && o.Catalog == nil {
+	if o.Name == "" && o.Logo == "" && o.Support == nil && len(o.PublicCatalogs) == 0 {
 		return nil
 	}
 	if name := strings.TrimSpace(o.Name); name == "" || name != o.Name || utf8.RuneCountInString(name) > 64 {
@@ -290,10 +290,8 @@ func (o Organization) Validate() error {
 			return err
 		}
 	}
-	if o.Catalog != nil {
-		if err := o.Catalog.Validate(); err != nil {
-			return err
-		}
+	if err := o.validatePublicCatalogs(); err != nil {
+		return err
 	}
 	return ValidateLogo(o.Logo)
 }

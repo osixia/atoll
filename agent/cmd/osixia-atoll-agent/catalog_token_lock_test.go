@@ -13,7 +13,8 @@ func TestCatalogTokenRefusedWhileLocked(t *testing.T) {
 	tokens := newGivenTokens()
 	tokens.Reload(memFiles{})
 	space := &personalSpace{dir: &personaldir.Dir{}}
-	served := servedCatalogs{person: func() string { return "p1" }, policy: givenPolicies(bytes.Repeat([]byte{5}, 32)), open: space.Open, tokens: tokens}
+	store := givenStore(t, bytes.Repeat([]byte{5}, 32))
+	served := servedCatalogs{person: func() string { return "p1" }, policy: store.Effective, store: store, open: space.Open, tokens: tokens}
 	if err := served.setToken(&agentv1.TrustedCatalog{Url: givenURL}, "invented-test-token"); err != nil {
 		t.Fatal(err)
 	}

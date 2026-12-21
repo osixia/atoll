@@ -183,7 +183,7 @@ function LimitRow({state, busy, run, name, title, description}: {
   return <SettingsRow title={title} htmlFor={name} description={lockedDescription(state, name, description)}>
     <Select value={String(limit.value)} disabled={busy || lockedForAll(state, name)} onValueChange={value => void run(() => api().SetComputerLimit(name, Number(value)))}>
       <SelectTrigger id={name} className="w-36"><SelectValue/></SelectTrigger>
-      <SelectContent>{limit.choices.map(value => <SelectItem key={value} value={String(value)}>{value} {unit}</SelectItem>)}</SelectContent>
+      <SelectContent>{limit.choices.map(value => <SelectItem key={value} value={String(value)}>{name === 'updateDownloadMiB' && value === 0 ? 'Sans limite' : `${value} ${unit}`}</SelectItem>)}</SelectContent>
     </Select>
   </SettingsRow>;
 }
@@ -207,7 +207,9 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
       'Si cet ordinateur ne démarre pas après une mise à jour, il revient à la version précédente après ce délai.',
       rules.bootMinutesChoices, value => `${value} minutes`)}
     <LimitRow state={state} busy={busy} run={run} name="updateDownloadMiB" title="Vitesse des téléchargements automatiques"
-      description="Maximum par fichier pour les mises à jour des îlots. Le changement s’applique au prochain fichier."/>
+      description={state.systemUpdate
+        ? 'Chaque téléchargement automatique du système ou d’un îlot dispose de cette vitesse. Les téléchargements en cours gardent leur réglage.'
+        : 'Maximum par fichier pour les îlots ajoutés ou mis à jour automatiquement. Le changement s’applique au prochain fichier.'}/>
     <LimitRow state={state} busy={busy} run={run} name="updateNoticeMinutes" title="Prévenir avant le téléchargement"
       description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
     {state.systemUpdate && <SettingsRow whole title="Autoriser la préparation de clés de mise à jour" htmlFor="prepare-update-key"

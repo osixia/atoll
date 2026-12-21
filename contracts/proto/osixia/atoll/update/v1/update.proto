@@ -63,4 +63,7 @@ message State {
   bool awaiting_health = 6;
   int64 health_deadline_unix = 7;
   bytes rejected_sha256 = 8;
+  // Linux uses elapsed time within one boot, independent of the session clock.
+  string health_boot_id = 9;
+  int64 health_deadline_monotonic_ns = 10;
 }

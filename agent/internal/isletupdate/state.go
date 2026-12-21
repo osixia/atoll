@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +38,7 @@ const day = 24 * time.Hour
 type Seen struct {
 	Version   string `json:"version"`
 	FirstUnix int64  `json:"firstUnix"`
+	Inactive  bool   `json:"inactive,omitempty"`
 }
 
 // stateFile is the state of osixia-atoll-agent, at the computer: what keeps an
@@ -51,8 +53,8 @@ type stateFile struct {
 	Rules         json.RawMessage `json:"rules,omitempty"`
 	DeferredUntil int64           `json:"deferredUntil,omitempty"`
 	DownloadAfter int64           `json:"downloadAfter,omitempty"`
-	// DownloadNow: the person asked to download the batch at once
-	// (« Télécharger maintenant »), until it is gone.
+	// DownloadNow stays set until the batch is gone, whether the person
+	// asked to download at once or the deadline was reached.
 	DownloadNow       bool            `json:"downloadNow,omitempty"`
 	PackagesFirstUnix int64           `json:"packagesFirstUnix,omitempty"`
 	System            *Seen           `json:"system,omitempty"`
@@ -177,11 +179,11 @@ func openState(path string, readonly bool) *State {
 	if !read.Boot.valid() {
 		return s
 	}
-	if read.System != nil && (!installmedia.ValidVersion(read.System.Version) || read.System.FirstUnix <= 0) {
+	if read.System != nil && (!installmedia.ValidVersion(read.System.Version) || read.System.Inactive || read.System.FirstUnix <= 0) {
 		return s
 	}
 	for env, seen := range read.Seen {
-		if !isletfile.ValidVersion(seen.Version) || len(env) > 64 {
+		if !isletfile.ValidVersion(seen.Version) || seen.FirstUnix <= 0 || len(env) > 64 {
 			return s
 		}
 	}
@@ -287,8 +289,16 @@ func (s *State) PrepareAutomaticRenewal(id string, p Prepared, now time.Time, c 
 	if s.loadErr != nil {
 		return s.loadErr
 	}
-	if !p.Renew || s.f.Seen[id].Version != p.Version || s.plan(now, c, s.f.Seen).Decision != Download {
-		return errors.New("La mise à jour automatique de cet îlot n’est pas prévue pour le moment.")
+	unavailable := errors.New("La mise à jour automatique de cet îlot n’est pas prévue pour le moment.")
+	if seen, ok := s.f.Seen[id]; !ok || !p.Renew || seen.Inactive || seen.Version != p.Version {
+		return unavailable
+	}
+	plan, err := s.decide(now, c, s.f, false)
+	if err != nil {
+		return err
+	}
+	if plan.Decision != Download {
+		return unavailable
 	}
 	return s.prepare(id, p)
 }
@@ -340,47 +350,72 @@ func (s *State) Prepared(id string) (Prepared, bool) {
 	return p, ok && s.loadErr == nil
 }
 
-// Plan records the offers, the first day each is seen, forgets the islets
-// no longer offered, and decides. The policy decides first when it imposes
-// the automatic downloads; else the person's choice; asked, a deferral
-// stands until its day.
+// Plan remembers the first sighting even when a partial search omits an
+// islet. Only offers in this search can authorize a replacement.
 func (s *State) Plan(now time.Time, c policy.Computer, offers []Offer) (Plan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.loadErr != nil {
-		return Plan{}, s.loadErr
+	before := s.f
+	seen := make(map[string]Seen, len(before.Seen))
+	for id, old := range before.Seen {
+		old.Inactive = true
+		seen[id] = old
 	}
-	seen := map[string]Seen{}
-	changed := false
 	for _, o := range offers {
-		if old, ok := s.f.Seen[o.Environment]; ok && old.Version == o.Version {
-			seen[o.Environment] = old
-			continue
+		if len(o.Environment) > 64 || !isletfile.ValidVersion(o.Version) || now.Unix() <= 0 {
+			return Plan{}, ErrState
 		}
-		seen[o.Environment] = Seen{Version: o.Version, FirstUnix: now.Unix()}
-		changed = true
+		v := before.Seen[o.Environment]
+		if v.Version != o.Version {
+			v = Seen{Version: o.Version, FirstUnix: now.Unix()}
+		}
+		v.Inactive = false
+		seen[o.Environment] = v
 	}
-	if len(seen) != len(s.f.Seen) {
-		changed = true
+	if len(seen) > 256 {
+		return Plan{}, ErrState
 	}
-	if len(seen) == 0 {
-		seen = nil
-	}
+	changed := !maps.Equal(before.Seen, seen)
 	if changed {
-		before, report, asked := s.f.Seen, s.f.DownloadAfter, s.f.DownloadNow
-		if s.f.System == nil && (len(seen) == 0 || len(before) == 0) {
+		if before.System == nil && (!activeOffers(seen) || !activeOffers(before.Seen)) {
 			s.f.DownloadAfter, s.f.DownloadNow = 0, false
 		}
 		s.f.Seen = seen
+	}
+	return s.decide(now, c, before, changed)
+}
+
+func activeOffers(seen map[string]Seen) bool {
+	for _, offer := range seen {
+		if !offer.Inactive {
+			return true
+		}
+	}
+	return false
+}
+
+// decide runs under the state lock. Record a reached deadline with any
+// change of offers before allowing a download, even after a clock rollback.
+func (s *State) decide(now time.Time, c policy.Computer, before stateFile, changed bool) (Plan, error) {
+	if s.loadErr != nil {
+		s.f = before
+		return Plan{}, s.loadErr
+	}
+	p := s.plan(now, c)
+	if p.Decision == Download && !s.f.DownloadNow {
+		s.f.DownloadNow = true
+		changed = true
+	}
+	if changed {
 		if err := s.save(); err != nil {
-			s.f.Seen, s.f.DownloadAfter, s.f.DownloadNow = before, report, asked
+			s.f = before
 			return Plan{}, err
 		}
 	}
-	return s.plan(now, c, seen), nil
+	return p, nil
 }
 
-func (s *State) plan(now time.Time, c policy.Computer, seen map[string]Seen) Plan {
+func (s *State) plan(now time.Time, c policy.Computer) Plan {
 	rules := c.Updates()
 	plan := Plan{Rules: rules}
 	var oldest time.Time
@@ -389,7 +424,10 @@ func (s *State) plan(now time.Time, c policy.Computer, seen map[string]Seen) Pla
 		plan.SystemOffer = offer.Version
 		systemFirst = time.Unix(offer.FirstUnix, 0)
 	}
-	for _, v := range seen {
+	for _, v := range s.f.Seen {
+		if v.Inactive {
+			continue
+		}
 		first := time.Unix(v.FirstUnix, 0)
 		if oldest.IsZero() || first.Before(oldest) {
 			oldest = first
@@ -445,11 +483,21 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-// Current gives the decision for the offers kept, changing nothing.
-func (s *State) Current(now time.Time, c policy.Computer) Plan {
+// SystemOffer reads the offered system version without deciding a download.
+func (s *State) SystemOffer() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.plan(now, c, s.f.Seen)
+	if s.f.System == nil {
+		return ""
+	}
+	return s.f.System.Version
+}
+
+// Current decides for the active offers, remembering a reached deadline.
+func (s *State) Current(now time.Time, c policy.Computer) (Plan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.decide(now, c, s.f, false)
 }
 
 // The searches of new versions (ARCHITECTURE.md 13.3, « Quand chercher »):
@@ -563,13 +611,17 @@ func (s *State) Defer(now time.Time, c policy.Computer) (time.Time, error) {
 	if s.loadErr != nil {
 		return time.Time{}, s.loadErr
 	}
-	if !s.plan(now, c, s.f.Seen).Deferrable {
+	plan, err := s.decide(now, c, s.f, false)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !plan.Deferrable {
 		return time.Time{}, ErrNotDeferrable
 	}
 	until := now.Add(time.Duration(c.Updates().DownloadDeferral) * day)
 	before := s.f.DownloadAfter
 	s.f.DownloadAfter = until.Unix()
-	until = s.plan(now, c, s.f.Seen).DeferredUntil
+	until = s.plan(now, c).DeferredUntil
 	s.f.DownloadAfter = until.Unix()
 	if err := s.save(); err != nil {
 		s.f.DownloadAfter = before
@@ -586,7 +638,7 @@ func (s *State) DownloadNow(now time.Time, c policy.Computer) error {
 	if s.loadErr != nil {
 		return s.loadErr
 	}
-	if s.plan(now, c, s.f.Seen).Decision == None || s.f.DownloadNow {
+	if s.plan(now, c).Decision == None || s.f.DownloadNow {
 		return nil
 	}
 	s.f.DownloadNow = true
@@ -757,7 +809,7 @@ func (s *State) SetSystem(now time.Time, version string) error {
 	if old.System == nil && version == "" || old.System != nil && old.System.Version == version {
 		return nil
 	}
-	if len(old.Seen) == 0 && (old.System == nil || version == "") {
+	if !activeOffers(old.Seen) && (old.System == nil || version == "") {
 		s.f.DownloadNow = false
 		s.f.DownloadAfter = 0
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/personaldir"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/transferstate"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -55,7 +56,7 @@ func withCatalogs(call func(context.Context, *agentv1.Request) *agentv1.Response
 				return c.URL == r.Catalog.Url || r.Action == agentv1.Action_ACTION_ADD_CATALOG && c.Publisher == r.Catalog.Publisher
 			}):
 				// One publisher, one catalog: that of the policy.
-				err = errGivenCatalog
+				err = lockedRefusal(errGivenCatalog, policy.SetBy(served.policy(served.person()).Locked, "catalogs"), "Ce catalogue est donné")
 			case r.Action == agentv1.Action_ACTION_ADD_CATALOG:
 				c := catalogtrust.Catalog{URL: r.Catalog.Url, Publisher: r.Catalog.Publisher, Name: r.Catalog.Name, Key: r.Catalog.Key, ServerPin: r.Catalog.ServerPin}
 				if c.Validate() != nil || c.ServerPin == "" || len(r.IsletCatalogs) != 1 || r.IsletCatalogs[0] == nil {
@@ -121,6 +122,7 @@ type servedCatalogs struct {
 	policy func(string) policy.Policy
 	open   func() bool
 	tokens *givenTokens
+	store  *policystore.Store
 }
 
 // setToken keeps token as the token of the private catalog c the policy of
@@ -130,21 +132,22 @@ func (s servedCatalogs) setToken(c *agentv1.TrustedCatalog, token string) error 
 	if c == nil {
 		return catalogtrust.ErrInvalid
 	}
-	if s.person == nil || s.policy == nil || s.open == nil || s.tokens == nil {
+	if s.person == nil || s.policy == nil || s.open == nil || s.tokens == nil || s.store == nil {
 		return errTokenSpaceClosed
 	}
 	person := s.person()
 	if person == "" || !s.open() {
 		return errTokenSpaceClosed
 	}
-	p := s.policy(person)
 	if token != "" && !policy.ValidCatalogToken(token) {
 		return errTokenInvalid
 	}
-	if token != "" && !p.GivesCatalog(c.Url) {
-		return errTokenNotGiven
-	}
-	if err := s.tokens.set(c.Url, token, p.GivesCatalog); err != nil {
+	if err := s.store.WithCatalogTokens(person, policy.Administer, func(p policy.Policy) error {
+		if token != "" && !p.GivesCatalog(c.Url) {
+			return errTokenNotGiven
+		}
+		return s.tokens.set(c.Url, token, p.GivesCatalog)
+	}); err != nil {
 		return err
 	}
 	if token == "" {
@@ -295,15 +298,25 @@ func (o *ownCatalogs) change(apply func(*catalogtrust.List) error) error {
 	return apply(l)
 }
 
-// trustedNow are the catalogs trusted under own, the catalogs of the
-// person, the organisation o and given, the private catalogs her policy
-// gives: the catalog of the organisation alone, when it gives one, else
-// those preinstalled; then given, of the organisation too; then those of
-// own, without the organisation's catalog (ARCHITECTURE.md 12.9).
+// A nonempty organization list replaces the defaults and personal catalogs,
+// even when no selected key is usable. Private grants still apply.
 func trustedNow(own catalogtrust.File, o policy.Organization, given []catalogtrust.Catalog) []catalogtrust.Catalog {
-	c := o.Catalog
-	if c != nil {
-		return catalogtrust.WithGiven([]catalogtrust.Catalog{{URL: c.URL, Publisher: c.Publisher, Name: o.Name, Key: c.PublicKey()}}, given, nil)
+	if len(o.PublicCatalogs) > 0 {
+		var fixed []catalogtrust.Catalog
+		for _, c := range o.PublicCatalogs {
+			name, url, builtin := o.Name, c.URL, false
+			if installed, ok := c.Preinstalled(); ok {
+				name, url, builtin = installed.Name, installed.URL, true
+			} else if len(o.PublicCatalogs) > 1 {
+				name = c.Publisher
+			}
+			key := c.PublicKey()
+			if len(key) != ed25519.PublicKeySize {
+				continue
+			}
+			fixed = append(fixed, catalogtrust.Catalog{URL: url, Publisher: c.Publisher, Name: name, Key: key, Builtin: builtin})
+		}
+		return catalogtrust.WithGiven(fixed, given, nil)
 	}
 	l, _ := catalogtrust.New(own, nil)
 	var builtin, added []catalogtrust.Catalog
@@ -317,7 +330,7 @@ func trustedNow(own catalogtrust.File, o policy.Organization, given []catalogtru
 	return catalogtrust.WithGiven(builtin, given, added)
 }
 
-// A preinstalled catalog or the organization's catalog can authorize a
+// A preinstalled catalog or any public organization catalog can authorize a
 // common reference. A publisher trusted only for files has no catalog.
 func commonCatalogKeys(o policy.Organization) []isletfile.Key {
 	var keys []isletfile.Key

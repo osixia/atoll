@@ -26,9 +26,21 @@ func TestIsletSources(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	p.app.setPolicy(policy.Policy{IsletFilesDisabled: true})
-	p.app.setOrganization(policy.Organization{Name: "Atelier", Catalog: &policy.OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: strings.Repeat("cd", 32)}})
+	p.app.setOrganization(policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: strings.Repeat("cd", 32)}}})
 	if got := p.IsletSources(); got != (IsletSources{Catalog: "Atelier", Managed: true, FilesDisabled: true}) {
 		t.Errorf("%+v", got)
+	}
+	org := p.app.organizationNow()
+	org.PublicCatalogs = append(org.PublicCatalogs, policy.OrganizationCatalog{Publisher: "osixia"})
+	p.app.setOrganization(org)
+	if got := p.IsletSources(); got != (IsletSources{Catalog: "vos catalogues", Managed: true, FilesDisabled: true}) {
+		t.Fatal(got)
+	}
+	if !organizationCatalogAt(org, "https://islets.atoll.osixia.net:443/v1/catalog.json") {
+		t.Fatal("preinstalled public catalog not recognized")
+	}
+	if len(p.app.trustedCatalogs()) != 0 {
+		t.Fatal("unconfirmed catalogs used without the agent")
 	}
 }
 

@@ -20,7 +20,7 @@ var computerLimits = map[string]struct {
 	"adminMinutes":        {15, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}, func(p *Computer) **Setting[int] { return &p.AdminMinutes }},
 	"portalMinutes":       {10, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, func(p *Computer) **Setting[int] { return &p.PortalMinutes }},
 	"backupHours":         {24, []int{1, 3, 6, 12, 24}, func(p *Computer) **Setting[int] { return &p.BackupHours }},
-	"updateDownloadMiB":   {2, []int{1, 2, 4, 8, 16, 32, 64}, func(p *Computer) **Setting[int] { return &p.UpdateDownloadMiB }},
+	"updateDownloadMiB":   {2, []int{1, 2, 4, 8, 16, 32, 64, 0}, func(p *Computer) **Setting[int] { return &p.UpdateDownloadMiB }},
 	"updateNoticeMinutes": {60, []int{5, 10, 15, 30, 45, 60}, func(p *Computer) **Setting[int] { return &p.UpdateNoticeMinutes }},
 }
 

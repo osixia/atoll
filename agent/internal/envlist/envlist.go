@@ -66,8 +66,10 @@ type Entry struct {
 	Islet          bool   `json:"islet,omitempty"`
 	Publisher      string `json:"publisher,omitempty"`
 	PublisherIslet string `json:"publisherIslet,omitempty"`
-	Instance       string `json:"instance,omitempty"`
-	Version        string `json:"version,omitempty"`
+	// PublisherKey pins the full public key that signed the initial manifest.
+	PublisherKey string `json:"publisherKey,omitempty"`
+	Instance     string `json:"instance,omitempty"`
+	Version      string `json:"version,omitempty"`
 	// Tag is the tag of its catalog the person chose for it to follow
 	// (ARCHITECTURE.md 12.9, « Étiquettes »), latest when empty; a tag of
 	// the policy goes first.
@@ -223,6 +225,7 @@ func (e Entry) Used() bool {
 // starts afresh at each opening, on a verified islet only.
 type Identity struct {
 	Publisher, Islet, Instance string
+	PublisherKey               string
 	Version                    string
 	// Tag, chosen by the person, of an islet of a publisher only.
 	Tag       string
@@ -498,7 +501,7 @@ func (l *List) Index(id string) (int, bool) {
 func (l *List) Add(identity Identity, known func(id string) bool) (Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e := Entry{Islet: true, Publisher: identity.Publisher, PublisherIslet: identity.Islet, Instance: identity.Instance,
+	e := Entry{Islet: true, Publisher: identity.Publisher, PublisherKey: identity.PublisherKey, PublisherIslet: identity.Islet, Instance: identity.Instance,
 		Version: identity.Version, Tag: identity.Tag, Ephemeral: identity.Ephemeral, Backups: identity.Backups, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person}
 	if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !e.validIdentity() || e.Person == "" || e.System != "" && e.System != "linux" && e.System != "windows" {
 		return Entry{}, errors.New("invalid islet identity")

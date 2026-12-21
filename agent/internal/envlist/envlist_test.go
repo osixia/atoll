@@ -224,7 +224,8 @@ func TestAddStopsAtTheBound(t *testing.T) {
 func TestIdentityKept(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "environments.json")
 	l, _ := Open(path, []string{"debian"})
-	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet"}, nil)
+	key := strings.Repeat("12", 32)
+	a, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "internet", PublisherKey: key}, nil)
 	if err != nil || a.Publisher != "osixia" || a.PublisherIslet != "internet" {
 		t.Fatalf("added %+v, %v", a, err)
 	}
@@ -237,7 +238,7 @@ func TestIdentityKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := again.Entries(); len(e) != 2 || e[1].Publisher != "osixia" || e[1].PublisherIslet != "internet" {
+	if e := again.Entries(); len(e) != 2 || e[1].Publisher != "osixia" || e[1].PublisherIslet != "internet" || e[1].PublisherKey != key {
 		t.Fatalf("read back %+v", e)
 	}
 	os.WriteFile(path, []byte(`{"version":1,"entries":[{"id":"debian","index":0,"publisher":"osixia","publisherIslet":"debian"}]}`), 0o600)

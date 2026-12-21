@@ -46,3 +46,35 @@ test('the access of a private catalog of the policy is written, never shown', as
     assert.deepEqual(calls[1], ['remove', 'prive']);
   } finally { view.unmount(); delete window.go; }
 });
+
+test('the organization can leave token renewal available on a locked catalog', () => {
+  const panel = (catalogs?: 'person' | 'all', catalogTokens?: 'person' | 'all') => {
+    const state = {
+      admin: {available: true, protected: true, open: true}, persons: [{id: 'p1', open: true}],
+      locked: {publicCatalogs: 'all', catalogs, catalogTokens},
+      policyCatalogs: [{publisher: 'prive', name: 'Privé', url: 'https://example.org/catalog.json'}],
+    } as unknown as State;
+    return <TooltipProvider><PolicyCatalogsSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
+  };
+  const view = render(panel());
+  try {
+    assert.equal(button('Ajouter un catalogue').disabled, false);
+    assert.equal(button('Retirer').disabled, false);
+    assert.equal(button('Changer le jeton').disabled, false);
+    view.rerender(panel('person', 'person'));
+    assert.equal(button('Retirer').disabled, false);
+    view.rerender(panel('all'));
+    assert.equal(button('Ajouter un catalogue').disabled, true);
+    assert.equal(button('Retirer').disabled, true);
+    assert.equal(button('Changer le jeton').disabled, false);
+    act(() => button('Changer le jeton').click());
+    assert.ok(document.querySelector('input[type="password"]'));
+    view.rerender(panel('all', 'all'));
+    assert.equal(document.querySelector('input[type="password"]'), null);
+    assert.equal(button('Changer le jeton').disabled, true);
+    assert.ok(document.body.textContent?.includes('Jeton d’accès fixé par votre organisation.'));
+    view.rerender(panel('all', 'person'));
+    assert.equal(button('Changer le jeton').disabled, false);
+    assert.equal(document.querySelector('input[type="password"]'), null);
+  } finally { view.unmount(); }
+});

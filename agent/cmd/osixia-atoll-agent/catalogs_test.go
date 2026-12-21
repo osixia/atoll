@@ -184,7 +184,7 @@ func TestCatalogsFollowTheOrganization(t *testing.T) {
 	over := &policy.Organization{}
 	own, _, _, organization := testCatalogs(t, over)
 	call := withCatalogs(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, own, func() bool { return true }, organization, servedCatalogs{})
-	atelier := policy.Organization{Name: "Atelier", Catalog: &policy.OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: hex.EncodeToString(bytes.Repeat([]byte{3}, 32))}}
+	atelier := policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: hex.EncodeToString(bytes.Repeat([]byte{3}, 32))}}}
 	ctx := context.Background()
 	key := bytes.Repeat([]byte{2}, 32)
 	c := &agentv1.TrustedCatalog{Url: "https://atoll.example.org/catalog.json", Publisher: "exemple", Name: "Exemple", ServerPin: strings.Repeat("a", 64), Key: key}
@@ -225,7 +225,7 @@ func TestOrganizationCatalogAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	org := bytes.Repeat([]byte{3}, 32)
-	o := policy.Organization{Name: "Atelier", Catalog: &policy.OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: hex.EncodeToString(org)}}
+	o := policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: hex.EncodeToString(org)}}}
 	call := withCatalogs(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, own, func() bool { return true }, func() policy.Organization { return o }, servedCatalogs{})
 	r := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 	if len(r.Catalogs) != 1 || r.Catalogs[0].Publisher != "atelier" || r.Catalogs[0].Name != "Atelier" || !bytes.Equal(r.Catalogs[0].Key, org) {
@@ -234,8 +234,44 @@ func TestOrganizationCatalogAlone(t *testing.T) {
 	if keys := trustedKeys(own.File(), o, nil); len(keys) != 1 || keys[0].Publisher != "atelier" {
 		t.Fatalf("keys %v", keys)
 	}
-	o.Catalog = nil
+	o.PublicCatalogs = nil
 	if keys := trustedKeys(own.File(), o, nil); len(keys) != len(distribution.Trusted())+1 || keys[len(keys)-1].Publisher != "exemple" {
 		t.Fatalf("keys of a computer of its own %v", keys)
+	}
+}
+
+func TestPublicCatalogsAndOfficialSelection(t *testing.T) {
+	saved := distribution.Catalogs
+	defer func() { distribution.Catalogs = saved }()
+	official := strings.Repeat("12", 32)
+	distribution.Catalogs = []distribution.Catalog{
+		{Name: "Osixia", Publisher: "osixia", URL: "https://islets.example.org/catalog.json", Key: official},
+		{Name: "Autre", Publisher: "autre", URL: "https://autre.example.org/catalog.json", Key: strings.Repeat("13", 32)},
+	}
+	o := policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{
+		{Publisher: "atelier", URL: "https://atelier.example.org/catalog.json", Key: strings.Repeat("14", 32)},
+		{Publisher: "osixia"},
+	}}
+	if err := o.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	own := catalogtrust.File{Removed: []string{"osixia"}}
+	given := givenCatalogs(givenPolicies(bytes.Repeat([]byte{5}, 32))("p1"))
+	list := trustedNow(own, o, given)
+	if len(list) != 3 || list[0].Publisher != "atelier" || list[1].Publisher != "osixia" || !list[1].Builtin || list[1].URL != distribution.Catalogs[0].URL || hex.EncodeToString(list[1].Key) != official || !list[2].Given {
+		t.Fatalf("catalogs %+v", list)
+	}
+	if keys := commonCatalogKeys(o); len(keys) != 2 {
+		t.Fatalf("public keys %+v", keys)
+	}
+	o.RevokedKeys = []string{official}
+	if keys := trustedKeys(own, o, given); len(keys) != 2 || keys[0].Publisher != "atelier" || keys[1].Publisher != "prive" {
+		t.Fatalf("revocation %+v", keys)
+	}
+	distribution.Catalogs[0].Key = ""
+	o.RevokedKeys = nil
+	o.PublicCatalogs = o.PublicCatalogs[1:]
+	if keys := commonCatalogKeys(o); len(keys) != 0 || o.CatalogsAddable() {
+		t.Fatal("missing official key restored default catalogs")
 	}
 }

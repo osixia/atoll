@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -313,4 +314,59 @@ func TestInputRequiresConfirmedBusRestriction(t *testing.T) {
 			t.Fatal("healthy bus blocked")
 		}
 	}
+}
+
+// A dock may reveal its keyboard only after several scans. A newly plugged
+// keyboard looks the same. Neither case extends the fallback window.
+func TestFallbackKeyboardWindow(t *testing.T) {
+	previous := pciDevices
+	pciDevices = fakeBus(t)
+	defer func() { pciDevices = previous }()
+	bus := filepath.Join(pciDevices, "0000:00:14.0", "usb1")
+	dock := filepath.Join(bus, "1-1")
+	keyboard := filepath.Join(dock, "1-1.2")
+	hidden := filepath.Join(pciDevices, "pending")
+	if err := os.Rename(keyboard, hidden); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Config: Config{Name: "usb", Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}},
+		Virsh: func(context.Context, []byte, ...string) ([]byte, error) { return nil, nil }}
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- m.fallBack(t.Context()) }()
+		synctest.Wait()
+		if !m.Fallback() || read(filepath.Join(dock, "1-1:1.0", "authorized")) != "1" {
+			t.Fatal("dock missing on first scan")
+		}
+		time.Sleep(14250 * time.Millisecond)
+		if err := os.Rename(hidden, keyboard); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(start); elapsed != 15*time.Second {
+			t.Fatalf("window lasted %v", elapsed)
+		}
+		if read(filepath.Join(keyboard, "1-1.2:1.0", "authorized")) != "1" {
+			t.Fatal("keyboard missed during fallback")
+		}
+		if read(filepath.Join(dock, "1-1.3", "1-1.3:1.0", "authorized")) != "0" {
+			t.Fatal("storage admitted")
+		}
+		late := filepath.Join(bus, "1-7", "1-7:1.0")
+		if err := os.MkdirAll(late, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range map[string]string{"bInterfaceClass": "03", "authorized": "0", "../authorized": "0"} {
+			if err := os.WriteFile(filepath.Join(late, name), []byte(value), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(time.Second)
+		if read(filepath.Join(late, "authorized")) != "0" {
+			t.Fatal("keyboard admitted after fallback")
+		}
+	})
 }

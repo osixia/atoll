@@ -5,6 +5,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/personaldir"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/transferstate"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -36,6 +40,18 @@ func givenPolicies(key []byte) func(string) policy.Policy {
 	}
 }
 
+func givenStore(t *testing.T, key []byte) *policystore.Store {
+	t.Helper()
+	store, err := policystore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Set("p1", givenPolicies(key)("p1")); err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
 // The private catalog the policy of the person served gives: trusted for
 // her alone, neither removed nor taken by her, its token kept in her space
 // and given to her session alone, her space open, and never in another
@@ -47,7 +63,8 @@ func TestGivenCatalogs(t *testing.T) {
 	space := memFiles{}
 	tokens := newGivenTokens()
 	tokens.Reload(space)
-	served := servedCatalogs{person: func() string { return person }, policy: givenPolicies(key), open: func() bool { return open }, tokens: tokens}
+	store := givenStore(t, key)
+	served := servedCatalogs{person: func() string { return person }, policy: store.Effective, store: store, open: func() bool { return open }, tokens: tokens}
 	call := withCatalogs(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, own, func() bool { return true }, organization, served)
 	ctx := context.Background()
 	set := func(address, token string) *agentv1.Response {
@@ -101,6 +118,18 @@ func TestGivenCatalogs(t *testing.T) {
 	if r := ask(givenURL); r.Error != "" || r.CatalogToken != "deploy:s3cret" {
 		t.Fatalf("token: %v", r)
 	}
+	// A second public catalog taking the same address must not receive
+	// a token, even with an explicit HTTPS port or a different host case.
+	public := policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{
+		{Publisher: "atelier", URL: "https://atelier.example.org/catalog.json", Key: strings.Repeat("12", 32)},
+		{Publisher: "outils", URL: "https://ISLETS.prive.example:443/v1/catalog.json", Key: strings.Repeat("13", 32)},
+	}}
+	if err := public.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := served.token(&agentv1.TrustedCatalog{Url: givenURL}, own.File(), public); err == nil || token != "" {
+		t.Fatal("private token available for public catalog")
+	}
 	// Taken away, it is no longer given.
 	if r := set(givenURL, ""); r.Error != "" || ask(givenURL).CatalogToken != "" {
 		t.Fatalf("taken away: %v", r)
@@ -148,7 +177,7 @@ func TestGivenCatalogs(t *testing.T) {
 func TestGivenCatalogsBesideOrganization(t *testing.T) {
 	own, _, _, _ := testCatalogs(t, nil)
 	org := bytes.Repeat([]byte{3}, 32)
-	o := policy.Organization{Name: "Atelier", Catalog: &policy.OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: hex.EncodeToString(org)}}
+	o := policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: hex.EncodeToString(org)}}}
 	given := givenCatalogs(givenPolicies(bytes.Repeat([]byte{5}, 32))("p1"))
 	list := trustedNow(own.File(), o, given)
 	if len(list) != 2 || list[0].Publisher != "atelier" || list[1].Publisher != "prive" || !list[1].Given {
@@ -158,7 +187,7 @@ func TestGivenCatalogsBesideOrganization(t *testing.T) {
 		t.Fatalf("unexpected common keys: %v", keys)
 	}
 	revoked := o
-	revoked.RevokedKeys = []string{o.Catalog.Key}
+	revoked.RevokedKeys = []string{o.PublicCatalogs[0].Key}
 	if len(commonCatalogKeys(revoked)) != 0 {
 		t.Fatal("revoked organization key authorizes common storage")
 	}
@@ -216,5 +245,123 @@ func TestKeptCatalogsGiven(t *testing.T) {
 	person = ""
 	if r := read("1/" + catalog.File); r.Error == "" {
 		t.Fatalf("nobody served reads the private one: %+v", r)
+	}
+}
+
+func TestGivenCatalogTokenMDM(t *testing.T) {
+	key := bytes.Repeat([]byte{5}, 32)
+	store := givenStore(t, key)
+	tokens := newGivenTokens()
+	space := memFiles{}
+	tokens.Reload(space)
+	served := servedCatalogs{store: store, policy: store.Effective, person: func() string { return "p1" }, open: func() bool { return true }, tokens: tokens}
+	c := &agentv1.TrustedCatalog{Url: givenURL}
+	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	document, err := json.Marshal(givenPolicies(key)("p1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, lock := range []policy.Lock{"", policy.LockPerson, policy.LockAll, ""} {
+		locks := map[string]policy.Lock{"catalogs": policy.LockAll}
+		if lock != "" {
+			locks[policy.CatalogTokensLock] = lock
+		}
+		raw, err := policy.SignMDM(policy.MDMDocument{Computer: anchor.Computer, Kind: policy.MDMPerson, Person: "p1", Revision: uint64(i + 1), Locks: locks, Document: document}, testMDMKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+			t.Fatal(err)
+		}
+		shown := store.ShownPolicy("p1")
+		if shown.Locked[policy.CatalogTokensLock] != lock || shown.Validate() != nil {
+			t.Fatalf("bad locks: %v", shown.Locked)
+		}
+		if _, err := store.Set("p1", policy.Policy{}); !errors.Is(err, policy.ErrLockedByOrganization) {
+			t.Fatalf("catalog removal: %v", err)
+		}
+		imported := false
+		if err := store.WithCatalogTokens("p1", policy.Import, func(policy.Policy) error { imported = true; return nil }); err != nil || imported != (lock == "") {
+			t.Fatalf("import under %q: %v, %v", lock, imported, err)
+		}
+		if lock == policy.LockAll {
+			for _, value := range []string{"deploy:replacement", ""} {
+				if err := served.setToken(c, value); !errors.Is(err, policy.ErrLockedByOrganization) {
+					t.Fatalf("token change: %v", err)
+				}
+				tokens.Reload(space)
+				if tokens.token(givenURL) != "deploy:original" {
+					t.Fatal("locked token changed")
+				}
+			}
+		} else {
+			if err := served.setToken(c, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := served.setToken(c, "deploy:original"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// A transfer may be staged before the MDM locks the tokens, then resumed.
+func TestGivenCatalogTokenRestore(t *testing.T) {
+	dir := t.TempDir()
+	sealer, err := personaldir.OpenSealer(filepath.Join(dir, "seal.key"), filepath.Join(dir, "seals.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "p1"
+	space := filepath.Join(dir, id)
+	if err := os.Mkdir(space, 0700); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := personaldir.Open(space, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+	kept := []byte(`{"` + givenURL + `":"deploy:kept"}`)
+	incoming := []byte(`{"` + givenURL + `":"deploy:incoming"}`)
+	if err := folder.Write(transferstate.GivenCatalogTokens, kept); err != nil {
+		t.Fatal(err)
+	}
+	store := givenStore(t, bytes.Repeat([]byte{5}, 32))
+	v := &vaults{uid: uint32(os.Getuid())}
+	v.open.Store(true)
+	tr := &policyTransfer{store: store, person: func() string { return id }, vaults: v, sealer: sealer, pending: &pendingImports{spaces: dir}}
+	doc, err := json.Marshal(store.Effective(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	for i, locked := range []bool{true, false} {
+		staged, err := json.Marshal(transferredState{Agent: transferstate.State{transferstate.GivenCatalogTokens: incoming}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sealer.Seal(folder, id).Write(transferStateFile, staged); err != nil {
+			t.Fatal(err)
+		}
+		locks := map[string]policy.Lock{"catalogs": policy.LockAll}
+		want := incoming
+		if locked {
+			locks[policy.CatalogTokensLock] = policy.LockAll
+			want = kept
+		}
+		raw, err := policy.SignMDM(policy.MDMDocument{Computer: anchor.Computer, Person: id, Kind: policy.MDMPerson, Revision: uint64(i + 1), Locks: locks, Document: doc}, testMDMKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.completePersonalState(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := folder.Read(transferstate.GivenCatalogTokens, 4096); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("restore locked=%t: wrong token or read error %v", locked, err)
+		}
 	}
 }

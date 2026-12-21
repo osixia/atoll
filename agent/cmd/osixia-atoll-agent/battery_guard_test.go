@@ -55,7 +55,7 @@ func TestBatteryWarningOnceUntilPlugged(t *testing.T) {
 	if !g.State().Low {
 		t.Fatal("warning lost above the threshold on battery")
 	}
-	g.Update(upower.Reading{Measured: true, Percentage: 16})
+	g.Update(upower.Reading{Measured: true, OnMains: true, Percentage: 16})
 	if g.State().Low {
 		t.Fatal("still low plugged in")
 	}
@@ -76,7 +76,7 @@ func TestBatteryEmergencyCancelledByPlugging(t *testing.T) {
 	if s.OffAt == 0 || len(*timers) != 1 || (*timers)[0].after != batteryCountdown {
 		t.Fatalf("no countdown at the threshold: %v", s)
 	}
-	g.Update(upower.Reading{Measured: true, Percentage: 5})
+	g.Update(upower.Reading{Measured: true, OnMains: true, Percentage: 5})
 	if s := g.State(); s.OffAt != 0 || s.TurningOff || !(*timers)[0].stopped {
 		t.Fatalf("countdown not cancelled plugged in: %v", s)
 	}
@@ -97,7 +97,7 @@ func TestBatteryEmergencyTurnsOffAfterCountdown(t *testing.T) {
 	if !s.TurningOff || s.ForcedAt == 0 || *offs != 1 {
 		t.Fatalf("not turning off at the end of the countdown: %v %d", s, *offs)
 	}
-	g.Update(upower.Reading{Measured: true, Percentage: 4})
+	g.Update(upower.Reading{Measured: true, OnMains: true, Percentage: 4})
 	if !g.State().TurningOff {
 		t.Fatal("a turning off under way stopped plugged in")
 	}
@@ -108,5 +108,43 @@ func TestBatteryActionCountsAsShutdown(t *testing.T) {
 	g.Update(upower.Reading{Measured: true, OnBattery: true, Percentage: 30, Action: true})
 	if g.State().OffAt == 0 {
 		t.Fatal("UPower's action level did not start the countdown")
+	}
+}
+
+func TestBatteryMeasurementLossKeepsDeadline(t *testing.T) {
+	g, timers, offs := testGuard(t)
+	g.Update(onBattery(15))
+	g.Update(upower.Reading{})
+	if !g.State().Low || len(*timers) != 0 {
+		t.Fatal("measurement loss cleared warning or started countdown")
+	}
+	g.Update(onBattery(3))
+	deadline := g.State().OffAt
+	start := g.now()
+	g.now = func() time.Time { return start.Add(40 * time.Second) }
+	for _, r := range []upower.Reading{{}, {OnBattery: true}, onBattery(3), {OnMains: true, Laptop: true}, {}} {
+		g.Update(r)
+		g.Recheck()
+		if s := g.State(); !s.Low || s.OffAt != deadline || s.OffAt-g.now().UnixMilli() != 20000 || len(*timers) != 1 || (*timers)[0].stopped {
+			t.Fatalf("deadline changed after %+v: %v", r, s)
+		}
+	}
+	(*timers)[0].fire()
+	if *offs != 1 || !g.State().TurningOff {
+		t.Fatal("lost emergency shutdown")
+	}
+}
+
+func TestBatteryMainsWithoutPercentage(t *testing.T) {
+	g, timers, offs := testGuard(t)
+	g.Update(upower.Reading{Laptop: true, Measured: true, OnBattery: true, Percentage: 3})
+	g.Update(upower.Reading{})
+	g.Update(upower.Reading{Laptop: true, OnMains: true})
+	if s := g.State(); s.Low || s.OffAt != 0 || len(*timers) != 1 || !(*timers)[0].stopped {
+		t.Fatalf("confirmed mains did not cancel: %v", s)
+	}
+	(*timers)[0].fire()
+	if *offs != 0 {
+		t.Fatal("cancelled timer shut down")
 	}
 }

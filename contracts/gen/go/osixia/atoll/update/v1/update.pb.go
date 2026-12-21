@@ -566,8 +566,11 @@ type State struct {
 	AwaitingHealth     bool                   `protobuf:"varint,6,opt,name=awaiting_health,json=awaitingHealth,proto3" json:"awaiting_health,omitempty"`
 	HealthDeadlineUnix int64                  `protobuf:"varint,7,opt,name=health_deadline_unix,json=healthDeadlineUnix,proto3" json:"health_deadline_unix,omitempty"`
 	RejectedSha256     []byte                 `protobuf:"bytes,8,opt,name=rejected_sha256,json=rejectedSha256,proto3" json:"rejected_sha256,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Linux uses elapsed time within one boot, independent of the session clock.
+	HealthBootId              string `protobuf:"bytes,9,opt,name=health_boot_id,json=healthBootId,proto3" json:"health_boot_id,omitempty"`
+	HealthDeadlineMonotonicNs int64  `protobuf:"varint,10,opt,name=health_deadline_monotonic_ns,json=healthDeadlineMonotonicNs,proto3" json:"health_deadline_monotonic_ns,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *State) Reset() {
@@ -656,6 +659,20 @@ func (x *State) GetRejectedSha256() []byte {
 	return nil
 }
 
+func (x *State) GetHealthBootId() string {
+	if x != nil {
+		return x.HealthBootId
+	}
+	return ""
+}
+
+func (x *State) GetHealthDeadlineMonotonicNs() int64 {
+	if x != nil {
+		return x.HealthDeadlineMonotonicNs
+	}
+	return 0
+}
+
 var File_osixia_atoll_update_v1_update_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_update_v1_update_proto_rawDesc = "" +
@@ -701,7 +718,7 @@ const file_osixia_atoll_update_v1_update_proto_rawDesc = "" +
 	"\x06sha256\x18\x04 \x01(\fR\x06sha256\x12)\n" +
 	"\x10updater_protocol\x18\x05 \x01(\rR\x0fupdaterProtocol\x124\n" +
 	"\x16previous_update_failed\x18\x06 \x01(\bR\x14previousUpdateFailed\x12%\n" +
-	"\x0ehealth_pending\x18\a \x01(\bR\rhealthPending\"\x8d\x03\n" +
+	"\x0ehealth_pending\x18\a \x01(\bR\rhealthPending\"\xf4\x03\n" +
 	"\x05State\x128\n" +
 	"\acurrent\x18\x01 \x01(\v2\x1e.osixia.atoll.update.v1.HeaderR\acurrent\x12:\n" +
 	"\bprevious\x18\x02 \x01(\v2\x1e.osixia.atoll.update.v1.HeaderR\bprevious\x128\n" +
@@ -710,7 +727,10 @@ const file_osixia_atoll_update_v1_update_proto_rawDesc = "" +
 	"\x0ehighest_sha256\x18\x05 \x01(\fR\rhighestSha256\x12'\n" +
 	"\x0fawaiting_health\x18\x06 \x01(\bR\x0eawaitingHealth\x120\n" +
 	"\x14health_deadline_unix\x18\a \x01(\x03R\x12healthDeadlineUnix\x12'\n" +
-	"\x0frejected_sha256\x18\b \x01(\fR\x0erejectedSha256BJZHgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1;updatev1b\x06proto3"
+	"\x0frejected_sha256\x18\b \x01(\fR\x0erejectedSha256\x12$\n" +
+	"\x0ehealth_boot_id\x18\t \x01(\tR\fhealthBootId\x12?\n" +
+	"\x1chealth_deadline_monotonic_ns\x18\n" +
+	" \x01(\x03R\x19healthDeadlineMonotonicNsBJZHgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1;updatev1b\x06proto3"
 
 var (
 	file_osixia_atoll_update_v1_update_proto_rawDescOnce sync.Once

@@ -8,6 +8,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"log"
@@ -127,11 +128,11 @@ func main() {
 	// The commands, one at a time, in their order, for the whole life of the
 	// VM; a result whose connection is gone is lost, osixia-atoll-agent gives up on
 	// it.
-	commands := make(chan *btvmv1.Command, 8)
+	commands := make(chan queuedCommand, 8)
 	results := make(chan *btvmv1.Result, 8)
 	go func() {
 		for c := range commands {
-			r := &btvmv1.Result{Id: c.Id, Error: b.command(c)}
+			r := &btvmv1.Result{Id: c.Id, Error: b.command(c.ctx, c.Command)}
 			select {
 			case results <- r:
 			default:
@@ -181,7 +182,7 @@ func hasOwner(bus *dbus.Conn, name string) bool {
 // of BlueZ and at least every heartbeat, the keys when they change and the
 // results of the commands, and takes the messages of osixia-atoll-agent, until the
 // port fails, for instance when osixia-atoll-agent goes away.
-func serve(hello *btvmv1.VmMessage, bus *dbus.Conn, b *blue, commands chan<- *btvmv1.Command, results <-chan *btvmv1.Result) error {
+func serve(hello *btvmv1.VmMessage, bus *dbus.Conn, b *blue, commands chan<- queuedCommand, results <-chan *btvmv1.Result) error {
 	port, err := vminit.OpenPort(btvm.Port)
 	if err != nil {
 		return err
@@ -193,6 +194,10 @@ func serve(hello *btvmv1.VmMessage, bus *dbus.Conn, b *blue, commands chan<- *bt
 	failed := make(chan error, 1)
 	answered := make(chan *btvmv1.Result, 4)
 	go func() {
+		// Invalidate queued commands as well as the active one, including
+		// when the connection to the agent is lost.
+		batch, cancel := context.WithCancel(context.Background())
+		defer func() { cancel(); b.revoke() }()
 		for {
 			var m btvmv1.HostMessage
 			if err := frame.Read(port, &m, btvm.MaxFrame, nil); err != nil {
@@ -203,6 +208,12 @@ func serve(hello *btvmv1.VmMessage, bus *dbus.Conn, b *blue, commands chan<- *bt
 			case *btvmv1.HostMessage_Setup:
 				b.apply(body.Setup)
 			case *btvmv1.HostMessage_Command:
+				if body.Command.GetRevoke() {
+					cancel()
+					b.revoke()
+					batch, cancel = context.WithCancel(context.Background())
+					continue
+				}
 				// The answer to a code to compare, at once: the pairing in the
 				// commands waits for it.
 				if c, ok := body.Command.Action.(*btvmv1.Command_Confirm); ok {
@@ -213,7 +224,7 @@ func serve(hello *btvmv1.VmMessage, bus *dbus.Conn, b *blue, commands chan<- *bt
 					continue
 				}
 				select {
-				case commands <- body.Command:
+				case commands <- queuedCommand{batch, body.Command}:
 				default:
 					// Too many at once: osixia-atoll-agent waits for no answer.
 					log.Print("command dropped")

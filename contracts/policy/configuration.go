@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/osixia/atoll/contracts/strictjson"
@@ -160,6 +161,18 @@ func ParseComputer(data []byte) (Computer, error) {
 	var p Computer
 	if err := decodeStrict(data, &p, "configuration de l’ordinateur"); err != nil {
 		return Computer{}, err
+	}
+	// Unlimited downloads require an explicit zero. A missing or null
+	// integer in a setting also decodes to zero with encoding/json.
+	if p.UpdateDownloadMiB != nil && p.UpdateDownloadMiB.Value == 0 {
+		var check struct {
+			Limit *struct {
+				Value *int `json:"value"`
+			} `json:"updateDownloadMiB"`
+		}
+		if err := json.Unmarshal(data, &check); err != nil || check.Limit == nil || check.Limit.Value == nil || *check.Limit.Value != 0 {
+			return Computer{}, errors.New("vitesse de téléchargement manquante")
+		}
 	}
 	if err := p.Validate(); err != nil {
 		return Computer{}, err

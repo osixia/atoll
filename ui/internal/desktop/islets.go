@@ -155,9 +155,13 @@ func (p *API) IsletSources() IsletSources {
 	} else if len(trusted) == 0 {
 		name = "un catalogue"
 	}
-	sources := IsletSources{Catalog: name, FilesDisabled: !p.app.policy().UnverifiedAccepted(p.app.organizationNow())}
-	if org := p.app.organizationNow(); !org.CatalogsAddable() {
-		sources.Catalog, sources.Managed = org.Name, true
+	org := p.app.organizationNow()
+	sources := IsletSources{Catalog: name, Managed: !org.CatalogsAddable(), FilesDisabled: !p.app.policy().UnverifiedAccepted(org)}
+	if sources.Managed {
+		sources.Catalog = "vos catalogues"
+		if len(org.PublicCatalogs) == 1 && len(trusted) <= 1 && (len(trusted) == 0 || !trusted[0].Given) {
+			sources.Catalog = org.Name
+		}
 	}
 	return sources
 }

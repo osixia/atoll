@@ -23,9 +23,11 @@ const (
 	typeBattery = 2
 	typeUPS     = 3
 
-	stateUnknown          = 0
+	stateCharging         = 1
 	stateDischarging      = 2
 	stateEmpty            = 3
+	stateFullyCharged     = 4
+	statePendingCharge    = 5
 	statePendingDischarge = 6
 
 	// warningAction is UPower's last level, when it would act itself.
@@ -41,6 +43,9 @@ type Reading struct {
 	Laptop   bool
 	// OnBattery: the reserve powers the computer.
 	OnBattery bool
+	// OnMains requires a known supply state, independently of Percentage.
+	// When the source is unknown both flags are false.
+	OnMains bool
 	// Percentage is the charge, rounded.
 	Percentage int
 	// Action: UPower says the reserve is about to give out.
@@ -191,6 +196,10 @@ func readDevice(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPath) (dev
 	if err := conn.Object(service, path).CallWithContext(ctx, propsIface+".GetAll", 0, deviceIface).Store(&props); err != nil {
 		return device{}, err
 	}
+	return decodeDevice(props), nil
+}
+
+func decodeDevice(props map[string]dbus.Variant) device {
 	var d device
 	get := func(name string, into any) {
 		if v, ok := props[name]; ok {
@@ -198,24 +207,35 @@ func readDevice(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPath) (dev
 		}
 	}
 	get("Type", &d.Type)
-	get("State", &d.State)
+	d.State, _ = props["State"].Value().(uint32)
 	get("WarningLevel", &d.WarningLevel)
 	get("IsPresent", &d.IsPresent)
-	get("Percentage", &d.Percentage)
-	return d, nil
+	// UPower specifies a double. Reject missing or mistyped values,
+	// including numeric values Variant.Store would silently convert.
+	if percent, ok := props["Percentage"].Value().(float64); ok {
+		d.Percentage = percent
+	} else {
+		d.Percentage = math.NaN()
+	}
+	return d
 }
 
 // reading turns what UPower says of a device into a reading: an unknown
 // state, or a charge out of bounds, is not measured.
 func reading(d device) Reading {
-	if d.State == stateUnknown || math.IsNaN(d.Percentage) || d.Percentage < 0 || d.Percentage > 100 {
+	r := Reading{Laptop: d.Type == typeBattery}
+	switch d.State {
+	case stateCharging, stateFullyCharged, statePendingCharge:
+		r.OnMains = true
+	case stateDischarging, stateEmpty, statePendingDischarge:
+		r.OnBattery = true
+	default:
 		return Reading{}
 	}
-	return Reading{
-		Measured:   true,
-		Laptop:     d.Type == typeBattery,
-		OnBattery:  d.State == stateDischarging || d.State == stateEmpty || d.State == statePendingDischarge,
-		Percentage: int(d.Percentage + 0.5),
-		Action:     d.WarningLevel >= warningAction,
+	if !math.IsNaN(d.Percentage) && d.Percentage >= 0 && d.Percentage <= 100 {
+		r.Measured = true
+		r.Percentage = int(d.Percentage + 0.5)
+		r.Action = d.WarningLevel >= warningAction
 	}
+	return r
 }

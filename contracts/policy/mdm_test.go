@@ -324,3 +324,28 @@ func TestLocalizeAfterJSON(t *testing.T) {
 		t.Fatalf("computer %+v %v", nextComputer, err)
 	}
 }
+
+func TestCatalogTokenLocks(t *testing.T) {
+	for _, c := range []struct {
+		catalogs, tokens Lock
+		valid            bool
+	}{
+		{"", "", true}, {LockAll, "", true}, {LockAll, LockAll, true}, {"", LockAll, false},
+		{LockPerson, LockAll, false}, {LockPerson, LockPerson, true}, {LockAll, LockPerson, true}, {"", LockPerson, false},
+	} {
+		locks := map[string]Lock{}
+		if c.catalogs != "" {
+			locks["catalogs"] = c.catalogs
+		}
+		if c.tokens != "" {
+			locks[CatalogTokensLock] = c.tokens
+		}
+		_, err := SignMDM(MDMDocument{Computer: testAnchor.Computer, Kind: MDMPerson, Person: "p1", Revision: 1, Locks: locks, Document: []byte(`{}`)}, testMDMKey)
+		if (err == nil) != c.valid {
+			t.Fatalf("locks %v: %v", locks, err)
+		}
+	}
+	if _, err := Parse([]byte(`{"catalogTokens":"invalid"}`)); err == nil {
+		t.Fatal("token accepted in policy")
+	}
+}

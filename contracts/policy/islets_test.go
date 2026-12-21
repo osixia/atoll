@@ -98,11 +98,10 @@ func TestIsletInstalled(t *testing.T) {
 }
 
 // A file without a trusted publisher is accepted unless the policy refuses
-// such files; never where the organisation gives its catalog, the only one
-// it trusts then.
+// such files; never where the organisation supplies public catalogs.
 func TestSourcesOfIslets(t *testing.T) {
 	key := strings.Repeat("ab", 32)
-	catalog := Organization{Name: "Atelier", Catalog: &OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: key}}
+	catalog := Organization{Name: "Atelier", PublicCatalogs: []OrganizationCatalog{{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: key}}}
 	// Enrollment alone leaves unverified imports and the creator available.
 	managed := ResolveOrganization(Organization{}, &Organization{Name: "Atelier"}, true)
 	if !(Policy{}).UnverifiedAccepted(managed) || (Policy{IsletFilesDisabled: true}).UnverifiedAccepted(managed) ||
@@ -113,10 +112,10 @@ func TestSourcesOfIslets(t *testing.T) {
 		t.Fatal("unverified")
 	}
 	for document, ok := range map[string]bool{
-		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/v1/catalog.json","publisher":"atelier","key":"` + key + `"}}`: true,
-		`{"name":"Atelier","catalog":{"url":"http://islets.atelier.example/catalog.json","publisher":"atelier","key":"` + key + `"}}`:     false,
-		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/catalog.json","publisher":"osixia","key":"` + key + `"}}`:     false,
-		`{"name":"Atelier","catalog":{"url":"https://islets.atelier.example/catalog.json","publisher":"atelier","key":"abcd"}}`:           false,
+		`{"name":"Atelier","publicCatalogs":[{"url":"https://islets.atelier.example/v1/catalog.json","publisher":"atelier","key":"` + key + `"}]}`: true,
+		`{"name":"Atelier","publicCatalogs":[{"url":"http://islets.atelier.example/catalog.json","publisher":"atelier","key":"` + key + `"}]}`:     false,
+		`{"name":"Atelier","publicCatalogs":[{"url":"https://islets.atelier.example/catalog.json","publisher":"osixia","key":"` + key + `"}]}`:     false,
+		`{"name":"Atelier","publicCatalogs":[{"url":"https://islets.atelier.example/catalog.json","publisher":"atelier","key":"abcd"}]}`:           false,
 	} {
 		if _, err := ParseOrganization([]byte(document)); (err == nil) != ok {
 			t.Errorf("%s: %v", document, err)

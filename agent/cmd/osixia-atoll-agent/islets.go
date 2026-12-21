@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"log"
 	"os"
@@ -125,7 +126,8 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	if s.keys != nil {
 		keys = s.keys()
 	}
-	m, verified, err := isletfile.VerifyManifest(manifest, signature, keys)
+	m, signer, err := isletfile.VerifyManifestKey(manifest, signature, keys)
+	verified := signer != nil
 	if err != nil {
 		log.Printf("islets: manifest refused: %v", err)
 		return "", errors.New("Ce fichier d’îlot n’est pas valide.")
@@ -157,9 +159,11 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 			return "", err
 		}
 	}
+	owner := s.person()
 	if verified && tag == "" && tagOf != "" {
+		// Only an islet of the person opened: that of another would tell its tag.
 		for _, e := range s.trusted.Entries() {
-			if e.ID == tagOf && e.Publisher == m.Publisher.ID && e.PublisherIslet == m.Publisher.Islet {
+			if e.ID == tagOf && e.Person == owner && e.Publisher == m.Publisher.ID && e.PublisherIslet == m.Publisher.Islet {
 				tag = e.Tag
 			}
 		}
@@ -176,9 +180,9 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	}
 	var identity envlist.Identity
 	if verified {
-		identity = envlist.Identity{Publisher: m.Publisher.ID, Islet: m.Publisher.Islet, Version: m.Version, Tag: tag, Ephemeral: m.Wishes.Ephemeral}
+		identity = envlist.Identity{Publisher: m.Publisher.ID, PublisherKey: hex.EncodeToString(signer.Public), Islet: m.Publisher.Islet, Version: m.Version, Tag: tag, Ephemeral: m.Wishes.Ephemeral}
 	}
-	identity.Image, identity.System, identity.Person = m.Disk.SHA256, m.System, s.person()
+	identity.Image, identity.System, identity.Person = m.Disk.SHA256, m.System, owner
 	identity.Architecture = m.Architecture
 	identity.Backups = m.Wishes.Backups
 	if m.From != nil {
@@ -520,7 +524,12 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				_, err = u.state.Searched(u.clock(), u.searchEnded(r.IsletUpdatesEnded), s.computerNow(), drawSearch)
 			}
 			if plan == nil {
-				plan = s.planOf(u.state.Current(u.clock(), s.computerNow()))
+				current, planErr := u.state.Current(u.clock(), s.computerNow())
+				if planErr == nil {
+					plan = s.planOf(current)
+				} else if err == nil {
+					err = planErr
+				}
 			}
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			response.IsletUpdateCandidates, response.IsletUpdatePlan = candidates, plan

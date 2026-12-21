@@ -217,8 +217,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	var target string
 	var settings *installv1.Choices
 	if org != nil {
-		// With an organization file, no question: its plan, the one empty
-		// disk until the plan has a schema.
+		// With an organization file and no plan, no question and no erase.
 		w.update(func(s *installv1.State) {
 			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil
 			s.Organization = organizationShown(org, sealedDir)
@@ -229,12 +228,8 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		return stopped(installv1.StopKind_STOP_KIND_DISK, "Pas de disque où installer", diskWords(err), err)
 	}
 	if org != nil {
-		if target, err = chooseDisk(found); err != nil {
-			return stopped(installv1.StopKind_STOP_KIND_DISK, "Pas de disque où installer", diskWords(err), err)
-		}
-		if err := checkEmpty(ctx, target); err != nil {
-			return stopped(installv1.StopKind_STOP_KIND_DISK, "Le disque n’est pas vide",
-				"Votre organisation prévoit d’installer sur un disque vide. Demandez-lui quoi faire.", err)
+		if target, err = automaticDisk(ctx, found, checkEmpty); err != nil {
+			return err
 		}
 	} else {
 		disks := offered(ctx, "/sys/block", found)
@@ -259,8 +254,8 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
 			"Une partie du système qu’elle porte ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
 	}
-	if !sameTarget("/sys/block", isoDisk, target, sequences[target]) {
-		return stopped(installv1.StopKind_STOP_KIND_DISK, "Le disque choisi n’est plus disponible",
+	if !sameTarget("/sys/block", isoDisk, target, sequences[target], org != nil) {
+		return stopped(installv1.StopKind_STOP_KIND_DISK, "Les disques disponibles ont changé",
 			"Vérifiez les disques branchés, puis recommencez.", fmt.Errorf("installation target /dev/%s no longer eligible", target))
 	}
 	if settings != nil && settings.Erase {
@@ -269,6 +264,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		}
 	}
 	if err := checkEmpty(ctx, target); err != nil {
+		if org != nil {
+			return automaticDiskStop(err)
+		}
 		return err
 	}
 	say("installing on /dev/%s", target)
@@ -444,26 +442,45 @@ func candidates(sysBlock, isoDisk string) (found []string, sequences map[string]
 var (
 	errNoDisk       = errors.New("no disk")
 	errSeveralDisks = errors.New("several disks")
+	errNotEmpty     = errors.New("disk is not empty")
 )
 
-// chooseDisk is the one disk to install, with an organization file. None
-// or several stops the installation: the disk is never the first one
-// found.
-func chooseDisk(found []string) (string, error) {
+// Without a plan, require a single eligible disk before checking its
+// contents. Never choose between disks by looking for an empty one.
+func automaticDisk(ctx context.Context, found []string, empty func(context.Context, string) error) (string, error) {
 	if len(found) == 0 {
-		return "", errNoDisk
+		return "", automaticDiskStop(errNoDisk)
 	}
 	if len(found) > 1 {
-		return "", fmt.Errorf("%w (%s): the plan of the organization file chooses, not defined yet", errSeveralDisks, strings.Join(found, ", "))
+		return "", automaticDiskStop(fmt.Errorf("%w (%s)", errSeveralDisks, strings.Join(found, ", ")))
+	}
+	if err := empty(ctx, found[0]); err != nil {
+		return "", automaticDiskStop(err)
 	}
 	return found[0], nil
 }
 
+func automaticDiskStop(err error) error {
+	const disk = installv1.StopKind_STOP_KIND_DISK
+	switch {
+	case errors.Is(err, errNotEmpty):
+		return stopped(disk, "Le disque n’est pas vide",
+			"L’installation automatique nécessite un disque vide. Rien n’a été effacé. Contactez votre organisation.", err)
+	case errors.Is(err, errSeveralDisks):
+		return stopped(disk, "Plusieurs disques disponibles", diskWords(err), err)
+	case errors.Is(err, errNoDisk):
+		return stopped(disk, "Pas de disque où installer", diskWords(err), err)
+	default:
+		return stopped(disk, "Impossible de vérifier que le disque est vide",
+			"Rien n’a été effacé. Faites vérifier le disque avant de recommencer.", err)
+	}
+}
+
 // A name can be reused while the person chooses or the archive is
 // checked. Only the kernel identifies the original disk, never the UI.
-func sameTarget(sysBlock, isoDisk, name string, sequence int64) bool {
+func sameTarget(sysBlock, isoDisk, name string, sequence int64, automatic bool) bool {
 	_, current, err := candidates(sysBlock, isoDisk)
-	return err == nil && sequence > 0 && current[name] == sequence &&
+	return err == nil && (!automatic || len(current) == 1) && sequence > 0 && current[name] == sequence &&
 		readInt(filepath.Join(sysBlock, name, "diskseq")) == sequence
 }
 
@@ -497,7 +514,7 @@ func checkEmpty(ctx context.Context, disk string) error {
 	}
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), disk) {
-			return fmt.Errorf("/dev/%s has partitions", disk)
+			return fmt.Errorf("%w: /dev/%s has partitions", errNotEmpty, disk)
 		}
 	}
 	cmd := exec.CommandContext(ctx, "blkid", "-p", "-o", "export", "/dev/"+disk)
@@ -509,7 +526,7 @@ func checkEmpty(ctx context.Context, disk string) error {
 	case err != nil:
 		return fmt.Errorf("blkid /dev/%s: %w", disk, err)
 	default:
-		return fmt.Errorf("/dev/%s is not empty", disk)
+		return fmt.Errorf("%w: signature on /dev/%s", errNotEmpty, disk)
 	}
 }
 

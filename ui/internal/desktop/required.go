@@ -300,10 +300,10 @@ func (a *App) addRequired(ctx context.Context, src catalogs.Source, c catalog.Ca
 		want.Done, want.Total = p.Done, p.Total
 		a.setRequiredOne(*want)
 	}
-	if err := a.keepParents(ctx, src, c, it, report); err != nil {
+	if err := a.keepParents(ctx, src, c, it, automaticDownload, report); err != nil {
 		return cancelled(err)
 	}
-	if _, err := a.importFromCatalog(ctx, src, c, it, want.as, report); err != nil {
+	if _, err := a.importFromCatalog(ctx, src, c, it, want.as, automaticDownload, report); err != nil {
 		return cancelled(err)
 	}
 	a.isletAdded()

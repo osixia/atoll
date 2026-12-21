@@ -24,29 +24,26 @@ func TestPlan(t *testing.T) {
 	if plan, err := s.Plan(day0, c, offers); err != nil || plan.Decision != Ask || !plan.Deferrable || !plan.DeferredUntil.Equal(day0.Add(time.Hour)) {
 		t.Fatalf("initial notice: %+v %v", plan, err)
 	}
-	if plan := s.Current(day0.Add(time.Hour), c); plan.Decision != Download {
-		t.Fatalf("automatic after notice: %+v", plan)
-	}
 
 	until, err := s.Defer(day0.Add(time.Minute), c)
 	if err != nil || !until.Equal(day0.Add(policy.DefaultUpdateDeferral*day+time.Minute)) {
 		t.Fatalf("deferred until %v, %v", until, err)
 	}
 	s = OpenState(path)
-	if plan := s.Current(day0.Add(day), c); plan.Decision != Deferred || plan.Deferrable || !plan.DeferredUntil.Equal(until) {
+	if plan := currentPlan(t, s, day0.Add(day), c); plan.Decision != Deferred || plan.Deferrable || !plan.DeferredUntil.Equal(until) {
 		t.Fatalf("shared deferral after restart: %+v", plan)
 	}
 	if _, err := s.Defer(day0.Add(day), c); !errors.Is(err, ErrNotDeferrable) {
 		t.Fatalf("the same batch was deferred twice: %v", err)
 	}
-	if plan := s.Current(until, c); plan.Decision != Download {
+	if plan := currentPlan(t, s, until, c); plan.Decision != Download {
 		t.Fatalf("automatic after deferral: %+v", plan)
 	}
 	noDeferral := policy.Computer{UpdateDownloadDeferral: &policy.Setting[int]{Value: 0}}
-	if plan := s.Current(day0.Add(day), noDeferral); plan.Decision != Download || plan.Deferrable {
+	if plan := currentPlan(t, s, day0.Add(day), noDeferral); plan.Decision != Download || plan.Deferrable {
 		t.Fatalf("a forbidden deferral survived: %+v", plan)
 	}
-	if plan := s.Current(day0.Add(policy.DefaultUpdateMaxAge*day), c); plan.Decision != Download || !plan.Overdue {
+	if plan := currentPlan(t, s, day0.Add(policy.DefaultUpdateMaxAge*day), c); plan.Decision != Download || !plan.Overdue {
 		t.Fatalf("deadline: %+v", plan)
 	}
 }
@@ -60,13 +57,13 @@ func TestDownloadNoticeUsesFirstOfferAndCurrentPolicy(t *testing.T) {
 	}
 	c := policy.Computer{UpdateNoticeMinutes: &policy.Setting[int]{Value: 5, Imposed: true}}
 	end := day0.Add(5 * time.Minute)
-	if plan := s.Current(end.Add(-time.Second), c); plan.Decision != Ask || !plan.DeferredUntil.Equal(end) {
+	if plan := currentPlan(t, s, end.Add(-time.Second), c); plan.Decision != Ask || !plan.DeferredUntil.Equal(end) {
 		t.Fatalf("shorter notice: %+v", plan)
 	}
 	if _, err := s.Defer(end, c); !errors.Is(err, ErrNotDeferrable) {
 		t.Fatalf("late deferral: %v", err)
 	}
-	if plan := s.Current(end, c); plan.Decision != Download {
+	if plan := currentPlan(t, s, end, c); plan.Decision != Download {
 		t.Fatalf("expired notice: %+v", plan)
 	}
 }
@@ -84,10 +81,10 @@ func TestShorterNoticeCapsExistingDeferral(t *testing.T) {
 	c.UpdateNoticeMinutes = &policy.Setting[int]{Value: 10}
 	end := day0.Add(policy.DefaultUpdateDeferral*day + 10*time.Minute)
 	s = OpenState(path)
-	if plan := s.Current(end.Add(-time.Second), c); plan.Decision != Deferred || !plan.DeferredUntil.Equal(end) {
+	if plan := currentPlan(t, s, end.Add(-time.Second), c); plan.Decision != Deferred || !plan.DeferredUntil.Equal(end) {
 		t.Fatalf("deferral after restart: %+v", plan)
 	}
-	if plan := s.Current(end, c); plan.Decision != Download {
+	if plan := currentPlan(t, s, end, c); plan.Decision != Download {
 		t.Fatalf("expired deferral: %+v", plan)
 	}
 }
@@ -106,7 +103,7 @@ func TestDeferralStopsAtDeadline(t *testing.T) {
 	if until, err := s.Defer(day0, c); err != nil || !until.Equal(deadline) {
 		t.Fatalf("report exceeded deadline: %v %v", until, err)
 	}
-	if plan := s.Current(deadline, c); plan.Decision != Download {
+	if plan := currentPlan(t, s, deadline, c); plan.Decision != Download {
 		t.Fatalf("deadline did not trigger download: %+v", plan)
 	}
 	if err := s.Updated("islet-1"); err != nil {
@@ -135,7 +132,7 @@ func TestStateUnreadable(t *testing.T) {
 func TestStateRules(t *testing.T) {
 	s := OpenState(filepath.Join(t.TempDir(), "updates.json"))
 	computer := policy.Computer{UpdateDownloadDeferral: &policy.Setting[int]{Value: 1}}
-	if r := s.Current(time.Now(), computer).Rules; r.DownloadDeferral != 1 || r.MaxAge != policy.DefaultUpdateMaxAge {
+	if r := currentPlan(t, s, time.Now(), computer).Rules; r.DownloadDeferral != 1 || r.MaxAge != policy.DefaultUpdateMaxAge {
 		t.Fatalf("of the computer: %+v", r)
 	}
 }
@@ -193,7 +190,7 @@ func TestPackagesOfBeforeDropped(t *testing.T) {
 	if err := s.Check(); err != nil {
 		t.Fatal(err)
 	}
-	if plan := s.Current(time.Unix(1800000000, 0).Add(time.Hour), policy.Computer{}); plan.Decision != None {
+	if plan := currentPlan(t, s, time.Unix(1800000000, 0).Add(time.Hour), policy.Computer{}); plan.Decision != None {
 		t.Fatalf("packages of before still decide: %+v", plan)
 	}
 }
@@ -213,7 +210,7 @@ func TestDownloadNow(t *testing.T) {
 	if err := s.DownloadNow(day0.Add(time.Minute), c); err != nil {
 		t.Fatal(err)
 	}
-	if plan := OpenState(path).Current(day0.Add(time.Minute), c); plan.Decision != Download || plan.Deferrable {
+	if plan := currentPlan(t, OpenState(path), day0.Add(time.Minute), c); plan.Decision != Download || plan.Deferrable {
 		t.Fatalf("still deferred: %+v", plan)
 	}
 	if _, err := s.Plan(day0.Add(time.Hour), c, nil); err != nil {
@@ -391,7 +388,7 @@ func TestSharedSystemDownloadSchedule(t *testing.T) {
 	if err := s.SetSystem(day0, "2026.12.3"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Current(day0, c); got.SystemOffer != "2026.12.3" || got.Decision != Ask || !got.DeferredUntil.Equal(day0.Add(time.Hour)) {
+	if got := currentPlan(t, s, day0, c); got.SystemOffer != "2026.12.3" || got.Decision != Ask || !got.DeferredUntil.Equal(day0.Add(time.Hour)) {
 		t.Fatal(got)
 	}
 	offers := []Offer{{Environment: "islet-1", Version: "2"}}
@@ -409,16 +406,134 @@ func TestSharedSystemDownloadSchedule(t *testing.T) {
 	if err = s.DownloadNow(day0, c); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Current(day0, c); got.Decision != Download {
+	if got := currentPlan(t, s, day0, c); got.Decision != Download {
 		t.Fatal(got)
 	}
 	if err = s.SetSystem(day0, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Current(day0, c); got.Decision != None {
+	if got := currentPlan(t, s, day0, c); got.Decision != None {
 		t.Fatal(got)
 	}
 	if got, err := s.Plan(day0, c, offers); err != nil || got.Decision != Ask {
 		t.Fatal(got, err)
+	}
+}
+
+func currentPlan(t *testing.T, s *State, now time.Time, c policy.Computer) Plan {
+	t.Helper()
+	plan, err := s.Current(now, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func TestDownloadDeadlineSurvivesClockRollback(t *testing.T) {
+	for _, kind := range []string{"notice", "deferral", "system"} {
+		t.Run(kind, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "updates.json")
+			s := OpenState(path)
+			c := policy.Computer{}
+			offers := []Offer{{Environment: "islet-1", Version: "2"}}
+			if kind == "system" {
+				if err := s.SetSystem(day0, "2026.12.3"); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := s.Plan(day0, c, offers); err != nil {
+				t.Fatal(err)
+			}
+			end := day0.Add(time.Hour)
+			if kind != "notice" {
+				until, err := s.Defer(day0, c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				end = until
+			}
+			if p := currentPlan(t, s, end, c); p.Decision != Download {
+				t.Fatal(p)
+			}
+			s = OpenState(path)
+			if p := currentPlan(t, s, day0, c); p.Decision != Download || p.Deferrable {
+				t.Fatal(p)
+			}
+			if _, err := s.Defer(day0, c); !errors.Is(err, ErrNotDeferrable) {
+				t.Fatalf("deferral after rollback: %v", err)
+			}
+		})
+	}
+}
+
+func TestPartialSearchKeepsOnlyDateOfMissingOffer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	c := policy.Computer{}
+	a := Offer{Environment: "islet-1", Version: "2"}
+	b := Offer{Environment: "islet-2", Version: "2"}
+	if _, err := s.Plan(day0, c, []Offer{a}); err != nil {
+		t.Fatal(err)
+	}
+	now := day0.Add(2 * time.Hour)
+	if p, err := s.Plan(now, c, []Offer{b}); err != nil || p.Decision != Ask || !p.DeferredUntil.Equal(now.Add(time.Hour)) {
+		t.Fatal(p, err)
+	}
+	s = OpenState(path)
+	if err := s.PrepareAutomaticRenewal(a.Environment, Prepared{From: "1", Version: "2", Renew: true}, now.Add(time.Hour), c); err == nil {
+		t.Fatal("missing offer authorized")
+	}
+	if p, err := s.Plan(now, c, []Offer{a, b}); err != nil || p.Decision != Download || s.f.Seen[a.Environment].FirstUnix != day0.Unix() {
+		t.Fatal(p, err)
+	}
+	if err := s.Updated(a.Environment); err != nil {
+		t.Fatal(err)
+	}
+	if s.Mentions(a.Environment) {
+		t.Fatal("applied offer retained")
+	}
+}
+
+func TestDownloadDeadlineMustBeSavedBeforeDownload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	c := policy.Computer{}
+	if _, err := s.Plan(day0, c, []Offer{{Environment: "islet-1", Version: "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	s.path = filepath.Join(path, "unwritable")
+	if p, err := s.Current(day0.Add(time.Hour), c); err == nil || p.Decision == Download || s.f.DownloadNow {
+		t.Fatal("download allowed without recording the deadline")
+	}
+	s.path = path
+	if p := currentPlan(t, s, day0.Add(time.Hour), c); p.Decision != Download {
+		t.Fatal("deadline not retried")
+	}
+	if p := currentPlan(t, OpenState(path), day0, c); p.Decision != Download {
+		t.Fatal("retried decision not durable")
+	}
+}
+
+// No UI timer observes the expiry while the session is down. Seeing the
+// same offer on return must not create another notice or deferral.
+func TestReturnAfterDownloadDeferral(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	s := OpenState(path)
+	c := policy.Computer{}
+	offers := []Offer{{Environment: "islet-1", Version: "2"}}
+	if _, err := s.Plan(day0, c, offers); err != nil {
+		t.Fatal(err)
+	}
+	until, err := s.Defer(day0, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	returned := until.Add(time.Hour)
+	s = OpenState(path)
+	p, err := s.Plan(returned, c, offers)
+	if err != nil || p.Decision != Download || p.Deferrable {
+		t.Fatalf("new delay on return: %+v, %v", p, err)
+	}
+	if _, err := s.Defer(returned, c); !errors.Is(err, ErrNotDeferrable) {
+		t.Fatalf("deferral renewed: %v", err)
 	}
 }

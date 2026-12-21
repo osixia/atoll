@@ -855,7 +855,9 @@ func main() {
 		return func(id string) *policy.Setting[policy.IsletDevices] { return of(id).DevicesNow() }
 	}
 	deviceRuleStore.islets = trusted.IDs
+	bluetoothLocked := func() bool { return station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED }
 	if bluetoothVM != nil {
+		bluetoothVM.Locked = bluetoothLocked
 		bluetoothVM.Refuse = bluetoothRefuse(deviceRuleStore, spaceOpen)
 	}
 	if err := prepareFilesPorts(clipboard.Sockets, served.uid); err != nil {
@@ -864,7 +866,7 @@ func main() {
 	// The private catalogs the policy of the person served gives her
 	// (catalogs.go), their tokens in her space, open.
 	givenCatalogTokens := newGivenTokens()
-	servedGiven := servedCatalogs{person: person, policy: policies.Effective, open: spaceOpen, tokens: givenCatalogTokens}
+	servedGiven := servedCatalogs{person: person, policy: policies.Effective, store: policies, open: spaceOpen, tokens: givenCatalogTokens}
 	// The import of the computer, for an organization file taken at the
 	// welcome screen; set below.
 	var organizationTransfers atomic.Pointer[policyTransfer]
@@ -878,7 +880,7 @@ func main() {
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
 	// during an Osixia Atoll session (ARCHITECTURE.md 10.4); started once
 	// who holds the Bluetooth is known, below.
-	hostBluetooth := &hostbt.Agent{Refuse: bluetoothRefuse(deviceRuleStore, spaceOpen)}
+	hostBluetooth := &hostbt.Agent{Locked: bluetoothLocked, Refuse: bluetoothRefuse(deviceRuleStore, spaceOpen)}
 	call = withHostBluetooth(call, hostBluetooth)
 	// The last layout of the screens, on our ISO (displays.go).
 	call = withDisplays(call, &displays{path: filepath.Join(filepath.Dir(*state), "displays.json")}, *installation == "iso")
@@ -1025,6 +1027,7 @@ func main() {
 	vms.bluetoothMoved = hostBluetooth.Wake
 	vms.onBluetooth = func(bt *btvm.Manager) {
 		if bt != nil {
+			bt.Locked = bluetoothLocked
 			bt.Refuse = bluetoothRefuse(deviceRuleStore, spaceOpen)
 			// And the devices of the person, their space open.
 			if space != nil {
@@ -1056,8 +1059,7 @@ func main() {
 	}
 	public.apply()
 	go adapters.Watch(ctx)
-	call = withBluetooth(call, vms.Bluetooth, deviceRuleStore.bluetoothRefusal,
-		func() bool { return station.State().Phase != agentv1.StationLock_PHASE_UNSPECIFIED })
+	call = withBluetooth(call, vms.Bluetooth, deviceRuleStore.bluetoothRefusal, bluetoothLocked)
 	call = withRetained(call, retainedInputs, person, spaceOpen, vms.Bluetooth)
 	// Who holds each function, the computer or its system VM (ARCHITECTURE.md
 	// 11.6.5): as osixia-atoll-agent started.
@@ -1595,21 +1597,21 @@ func main() {
 	// Nobody there, at the end of the lock and at a critical battery,
 	// osixia-atoll-agent closes the islets and turns the computer off without the
 	// interface (station_off.go).
-	turnOff := &unattendedOff{suspended: personVault.suspendedNow,
+	turnOff := &unattendedOff{suspended: personVault.suspendedNow, onNet: battery.setForcedAt,
 		cut: func(ctx context.Context) error { return managed.cutAll(ctx, station) },
 		times: func(ctx context.Context, most time.Duration) (map[string]time.Duration, time.Duration) {
 			return managed.closeTimes(ctx, trusted, person(), policies.Effective(person()), most)
 		},
-		close: func(ctx context.Context, times map[string]time.Duration) {
-			managed.closeUnattended(ctx, station, times)
+		close: func(ctx context.Context, times map[string]time.Duration, deadline func(time.Duration) time.Time) {
+			managed.closeUnattended(ctx, station, times, deadline)
 		},
 		powerOff: func() error { return powerOff(false) }, reboot: func() error { return powerOff(true) }, stopping: systemStopping}
 	sessionOver := func() { turnOff.sessionEnded(ctx) }
 	// In an added session, the islets still on when it ends close as
 	// nobody is there, then the vault (session_vault.go).
 	closeAtEnd := func(ctx context.Context) {
-		times, _ := managed.closeTimes(ctx, trusted, person(), policies.Effective(person()), 0)
-		managed.closeUnattended(ctx, station, times)
+		times := managed.closeLimits(trusted, person(), policies.Effective(person()), 0)
+		managed.closeUnattended(ctx, station, times, time.Now().Add)
 	}
 	sessionIsletsClose.Store(&closeAtEnd)
 	personSessionEnded.Store(&sessionOver)
@@ -1645,14 +1647,14 @@ func main() {
 	})
 	lockDone := func() {
 		if station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED {
-			managed.revokeSessionStreams("")
-			portal.close()
-			// Nothing searched for while locked (ARCHITECTURE.md 11.1.3).
+			hostBluetooth.Revoke()
 			if bt := vms.Bluetooth(); bt != nil {
-				if err := bluetoothAction(ctx, bt, &agentv1.Request{Action: agentv1.Action_ACTION_BLUETOOTH_SCAN}); err != nil {
-					log.Printf("bluetooth: search not stopped at the lock: %v", err)
+				if err := bt.Revoke(); err != nil {
+					log.Printf("bluetooth: pending commands not cancelled at the lock: %v", err)
 				}
 			}
+			managed.revokeSessionStreams("")
+			portal.close()
 		}
 
 		stateChanges.bump()

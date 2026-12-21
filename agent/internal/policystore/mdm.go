@@ -108,21 +108,27 @@ func (s *Store) mdmPath(kind, person string) string {
 // its anchor, nothing may be there. One that does not check refuses the
 // start: going on without it would lift what it locks, and it was
 // written only once checked.
-func (s *Store) loadMDM() error {
-	anchorData, err := readPrivate(filepath.Join(s.dir, mdmDir, mdmAnchorFile), policy.MaxSize)
+func (s *Store) loadMDM() error       { return s.readMDM(false) }
+func (s *Store) loadSystemMDM() error { return s.readMDM(true) }
+
+func (s *Store) readMDM(systemOnly bool) error {
+	dir := filepath.Join(s.dir, mdmDir)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errMDMInvalid
+	}
+	anchorData, err := readPrivate(filepath.Join(dir, mdmAnchorFile), policy.MaxSize)
 	if err != nil {
 		return fmt.Errorf("MDM: %w", err)
 	}
 	if anchorData == nil {
-		for _, kind := range []string{policy.MDMOrganization, policy.MDMComputer} {
-			if _, err := os.Lstat(s.mdmPath(kind, "")); err == nil {
-				return errMDMInvalid
-			}
-		}
-		if entries, _ := os.ReadDir(filepath.Join(s.dir, mdmDir, peopleDir)); len(entries) > 0 {
-			return errMDMInvalid
-		}
-		return nil
+		return errMDMInvalid
 	}
 	anchor, err := policy.ParseMDMAnchor(anchorData)
 	if err != nil {
@@ -150,8 +156,15 @@ func (s *Store) loadMDM() error {
 	if err := load(policy.MDMComputer, ""); err != nil {
 		return fmt.Errorf("MDM, ordinateur : %w", err)
 	}
-	entries, err := os.ReadDir(filepath.Join(s.dir, mdmDir, peopleDir))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if systemOnly {
+		return s.checkInventory(m, true)
+	}
+	people := filepath.Join(dir, peopleDir)
+	if info, err := os.Lstat(people); err != nil || !info.IsDir() {
+		return errMDMInvalid
+	}
+	entries, err := os.ReadDir(people)
+	if err != nil {
 		return err
 	}
 	if len(entries) > maxPeople {
@@ -172,8 +185,7 @@ func (s *Store) loadMDM() error {
 			return fmt.Errorf("MDM, personne %s : %w", person, err)
 		}
 	}
-	s.mdm = m
-	return nil
+	return s.checkInventory(m, false)
 }
 
 // readPrivate reads path, a regular file, without following a link, at
@@ -217,6 +229,7 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error)
 	if s.mdm != nil && (!bytes.Equal(s.mdm.anchor.Key, anchor.Key) || s.mdm.anchor.Computer != anchor.Computer) {
 		return false, errOtherMDM
 	}
+	anchor.Key = bytes.Clone(anchor.Key)
 	next := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
 	if s.mdm != nil {
 		*next = *s.mdm
@@ -245,7 +258,7 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error)
 				return false, errMDMOlder
 			}
 		}
-		d := &mdmDoc{raw: raw, checked: c}
+		d := &mdmDoc{raw: bytes.Clone(raw), checked: c}
 		next.set(d)
 		fresh = append(fresh, d)
 	}
@@ -269,37 +282,21 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error)
 			}
 		}
 	}
-	if s.mdm == nil {
-		data, err := marshalAnchor(anchor)
-		if err != nil {
-			return false, err
-		}
-		if err := os.MkdirAll(filepath.Join(s.dir, mdmDir, peopleDir), 0o700); err != nil {
-			return false, err
-		}
-		if err := writeBytes(filepath.Join(s.dir, mdmDir, mdmAnchorFile), data); err != nil {
-			return false, err
-		}
-		s.mdm = &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
-	}
-	if len(fresh) == 0 {
+	if s.mdm != nil && len(fresh) == 0 {
 		return false, nil
 	}
 	adminBefore := s.computerNow().AdminDurationMinutes()
-	for _, d := range fresh {
-		if err := writeBytes(s.mdmPath(d.checked.Kind, d.checked.Person), d.raw); err != nil {
-			// Those written are each whole and checked: kept, as the next
-			// start reads them.
-			return true, err
-		}
-		s.mdm.set(d)
+	committed, err := s.publishMDM(next)
+	if !committed {
+		return false, err
 	}
+	s.mdm = next
 	clear(s.revisions)
 	if after := s.computerNow().AdminDurationMinutes(); s.adminMinutes != nil && after != adminBefore {
 		s.adminMinutes(after)
 	}
 	s.pruneFiles()
-	return true, nil
+	return true, err
 }
 
 func marshalAnchor(a policy.MDMAnchor) ([]byte, error) {
@@ -403,4 +400,23 @@ func clearLocked(doc any) {
 	if f := reflect.ValueOf(doc).Elem().FieldByName("Locked"); f.IsValid() {
 		f.Set(reflect.Zero(f.Type()))
 	}
+}
+
+// WithCatalogTokens keeps the effective catalog list and its token lock
+// stable until the local write completes. An import skips locked values.
+func (s *Store) WithCatalogTokens(person string, mode policy.WriteMode, write func(policy.Policy) error) error {
+	if !validPerson(person) {
+		return errors.New("Personne inconnue.")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.personNow(person)
+	lock := p.Locked[policy.CatalogTokensLock]
+	if mode == policy.Import && lock != "" {
+		return nil
+	}
+	if lock == policy.LockAll {
+		return policy.ErrLockedByOrganization
+	}
+	return write(p)
 }

@@ -14,7 +14,7 @@ import (
 // The warning of a low battery and the emergency shutdown
 // (ARCHITECTURE.md 10.3): osixia-atoll-agent reads the battery itself and decides,
 // at the thresholds of the configuration of the computer; the interface
-// only shows, then closes the islets when the countdown ends.
+// only shows.
 
 // The countdown before turning off; osixia-atoll-agent then closes the islets and
 // turns the computer off itself (unattendedOff.battery).
@@ -46,6 +46,7 @@ type batteryGuard struct {
 	// low stays on from the warning until the computer is plugged in: the
 	// warning comes once, not at each move of the charge around it.
 	low      bool
+	laptop   bool // reserve that raised the warning or started the countdown
 	phase    batteryPhase
 	offAt    time.Time
 	forcedAt time.Time
@@ -97,9 +98,9 @@ func (g *batteryGuard) Recheck() {
 func (g *batteryGuard) decide() bool {
 	r, rules := g.reading, g.rules()
 	low, phase := g.low, g.phase
-	// Plugged in, or a charge unknown, never taken for an empty one: no
-	// warning, and a countdown stops; a turning off under way goes on.
-	if !r.Measured || !r.OnBattery {
+	// A laptop plugged into a UPS does not confirm that mains returned
+	// to the UPS if that device disappears.
+	if r.OnMains && r.Laptop == g.laptop {
 		g.low = false
 		if g.phase == batteryCounting {
 			log.Printf("battery: emergency shutdown cancelled")
@@ -107,12 +108,19 @@ func (g *batteryGuard) decide() bool {
 		}
 		return low != g.low || phase != g.phase
 	}
+	if !r.Measured || !r.OnBattery {
+		return false
+	}
 	if r.Percentage <= rules.Warning {
+		if !g.low {
+			g.laptop = r.Laptop
+		}
 		g.low = true
 	}
 	if g.phase == batteryFine && (r.Percentage <= rules.Shutdown || r.Action) {
 		log.Printf("battery: %d %%, emergency shutdown in %v", r.Percentage, batteryCountdown)
 		g.low = true
+		g.laptop = r.Laptop
 		g.phase = batteryCounting
 		g.offAt = g.now().Add(batteryCountdown)
 		revision := g.revision
@@ -149,6 +157,20 @@ func (g *batteryGuard) turnOff(revision uint64) {
 	g.changed()
 	if shutdown != nil {
 		shutdown()
+	}
+}
+
+// setForcedAt replaces the initial upper bound once the open islets
+// are known, or an earlier shutdown is taken over by the battery.
+func (g *batteryGuard) setForcedAt(at time.Time) {
+	g.mu.Lock()
+	changed := g.phase == batteryTurningOff && at.Before(g.forcedAt)
+	if changed {
+		g.forcedAt = at
+	}
+	g.mu.Unlock()
+	if changed {
+		g.changed()
 	}
 }
 

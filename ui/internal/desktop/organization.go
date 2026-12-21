@@ -32,11 +32,11 @@ func (a *App) organization() *policy.Organization {
 }
 
 // SetOrganization names the organisation of this computer, with its logo,
-// empty for none; its assistance and its catalog stay.
+// empty for none; its assistance and its public catalogs stay.
 func (p *API) SetOrganization(name, logo string) error {
 	name = strings.TrimSpace(name)
 	return p.app.editOrganization(func(o *policy.Organization) error {
-		if name == "" && (o.Support != nil || o.Catalog != nil) {
+		if name == "" && (o.Support != nil || len(o.PublicCatalogs) != 0) {
 			return errOrganizationKept
 		}
 		o.Name, o.Logo = name, logo
@@ -47,7 +47,7 @@ func (p *API) SetOrganization(name, logo string) error {
 	})
 }
 
-var errOrganizationKept = errors.New("L’organisation garde son nom tant qu’elle donne son assistance ou son catalogue.")
+var errOrganizationKept = errors.New("L’organisation garde son nom tant qu’elle donne son assistance ou des catalogues.")
 
 // publicName is the name of the computer, on its screens and for the
 // network and the Bluetooth devices around (ARCHITECTURE.md 8.4), empty for

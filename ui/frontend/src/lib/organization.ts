@@ -7,7 +7,7 @@ import type { State } from '@/bridge';
 export type SettingKey =
   // The policy of the person.
   | 'allowedDevices' | 'archipelagos' | 'askDevices' | 'automaticBackups' | 'automaticBackupsKept' | 'batteryPercentage' | 'bluetooth' | 'bluetoothKindsOff'
-  | 'cable' | 'cableAccount' | 'camera' | 'captivePortal' | 'catalogs' | 'certificateNotice' | 'clipboardSending' | 'codeMin' | 'defaultIslet' | 'deniedDevices'
+  | 'cable' | 'cableAccount' | 'camera' | 'captivePortal' | 'catalogs' | 'catalogTokens' | 'certificateNotice' | 'clipboardSending' | 'codeMin' | 'defaultIslet' | 'deniedDevices'
   | 'fileSending' | 'highContrast' | 'homeCards' | 'homeEnvironmentOrder' | 'homeGroupOrder' | 'idleLock' | 'idleLockPublic' | 'isletChanges' | 'isletCopies'
   | 'isletFilesDisabled' | 'islets' | 'keyboardLayout' | 'keyboardRepeat' | 'lend' | 'lidLock' | 'lidLockPublic' | 'lockOff' | 'lockOffPublic' | 'microphone'
   | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalPages' | 'optimizeOnBattery' | 'powerProfile' | 'publicPlace'
@@ -20,7 +20,7 @@ export type SettingKey =
   | 'startSound' | 'startVoiceSpeed' | 'updateBootMinutes' | 'updateCheckHours' | 'updateDownloadDeferral' | 'updateDownloadMiB' | 'updateInstallDeferral'
   | 'updateMaxAge' | 'updateNoticeMinutes' | 'usbFallbackOff'
   // The configuration of the organisation.
-  | 'name' | 'logo' | 'support' | 'catalog' | 'revokedKeys' | 'background' | 'backgroundFixed';
+  | 'name' | 'logo' | 'support' | 'publicCatalogs' | 'revokedKeys' | 'background' | 'backgroundFixed';
 
 // Who set what the person cannot change (AGENTS.md, « Verrouillage »):
 // « par votre organisation » when the MDM locks it, for her or for

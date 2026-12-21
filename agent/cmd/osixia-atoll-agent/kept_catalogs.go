@@ -33,7 +33,7 @@ import (
 // islets.
 //
 // The public ones are given to every person: those signed by the key of a
-// catalogue of the whole computer, the organisation's (its `catalog`) or,
+// catalogue of the whole computer, one of its `publicCatalogs` or,
 // without it, one preinstalled, not revoked. A private one, signed by the
 // key of a private catalogue the policy of the person served gives her
 // (ARCHITECTURE.md 12.9), is given to her alone; to the others it is

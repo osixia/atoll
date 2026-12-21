@@ -45,6 +45,21 @@ var (
 	errPolicyCatalogGone  = errors.New("Ce catalogue n’est plus dans les réglages de cette personne.")
 )
 
+// Check the organization document too: the list of trusted catalogs can
+// change separately, and excludes revoked keys and unpublished keys.
+func organizationCatalogAt(org policy.Organization, address string) bool {
+	for _, public := range org.PublicCatalogs {
+		url := public.URL
+		if built, ok := public.Preinstalled(); ok {
+			url = built.URL
+		}
+		if policy.SameCatalogAddress(url, address) {
+			return true
+		}
+	}
+	return false
+}
+
 // readPolicyCatalog reads the catalog at address with key and token, as
 // the administrator gave them: it opens with them, or the reason why not.
 func (a *App) readPolicyCatalog(address string, key ed25519.PublicKey, token string) (catalog.Catalog, error) {
@@ -53,6 +68,17 @@ func (a *App) readPolicyCatalog(address string, key ed25519.PublicKey, token str
 	}
 	if token == "" {
 		return catalog.Catalog{}, errPolicyCatalogToken
+	}
+	// Check the address before the first authenticated request, including
+	// when renewing a token after the list of public catalogs changed.
+	org := a.organizationNow()
+	if organizationCatalogAt(org, address) {
+		return catalog.Catalog{}, errPolicyCatalogTaken
+	}
+	for _, t := range a.trustedCatalogs() {
+		if !t.Given && (t.Builtin || !org.CatalogsAddable()) && policy.SameCatalogAddress(t.URL, address) {
+			return catalog.Catalog{}, errPolicyCatalogTaken
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), readCatalogWithin)
 	defer cancel()
@@ -64,6 +90,9 @@ func (a *App) readPolicyCatalog(address string, key ed25519.PublicKey, token str
 // read first with them, so that what is given opens. One of a publisher
 // already given is replaced.
 func (p *API) AddPolicyCatalog(address, key, token string) error {
+	if p.app.policy().Locked["catalogs"] == policy.LockAll {
+		return policy.ErrLockedByOrganization
+	}
 	address, err := catalogs.CatalogURL(address)
 	if err != nil {
 		return err
@@ -78,7 +107,7 @@ func (p *API) AddPolicyCatalog(address, key, token string) error {
 	}
 	// A catalog of the whole computer is not given again to one person.
 	for _, t := range p.app.trustedCatalogs() {
-		if !t.Given && (t.Builtin || !p.app.organizationNow().CatalogsAddable()) && (t.Publisher == c.Publisher || t.URL == address) {
+		if !t.Given && (t.Builtin || !p.app.organizationNow().CatalogsAddable()) && (t.Publisher == c.Publisher || policy.SameCatalogAddress(t.URL, address)) {
 			return errPolicyCatalogTaken
 		}
 	}
@@ -89,7 +118,7 @@ func (p *API) AddPolicyCatalog(address, key, token string) error {
 			q.Catalogs = map[string]policy.PrivateCatalog{}
 		}
 		for publisher, given := range q.Catalogs {
-			if given.URL == address && publisher != c.Publisher {
+			if policy.SameCatalogAddress(given.URL, address) && publisher != c.Publisher {
 				delete(q.Catalogs, publisher)
 			}
 		}
@@ -110,7 +139,11 @@ func (a *App) setPolicyCatalogToken(address, token string) error {
 // SetPolicyCatalogToken replaces the token of the person open to the
 // private catalog of publisher, read first with it.
 func (p *API) SetPolicyCatalogToken(publisher, token string) error {
-	given, ok := p.app.policy().Catalogs[publisher]
+	current := p.app.policy()
+	if current.Locked[policy.CatalogTokensLock] == policy.LockAll {
+		return policy.ErrLockedByOrganization
+	}
+	given, ok := current.Catalogs[publisher]
 	if !ok {
 		return errPolicyCatalogGone
 	}

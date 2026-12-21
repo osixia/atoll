@@ -180,6 +180,10 @@ func readDevice(conn *dbus.Conn, path dbus.ObjectPath) (device, error) {
 	if err := conn.Object(upowerName, path).Call(propertiesIface+".GetAll", 0, upowerDevice).Store(&props); err != nil {
 		return device{}, err
 	}
+	return decodeDevice(props), nil
+}
+
+func decodeDevice(props map[string]dbus.Variant) device {
 	var d device
 	get := func(name string, into any) {
 		if v, ok := props[name]; ok {
@@ -189,14 +193,20 @@ func readDevice(conn *dbus.Conn, path dbus.ObjectPath) (device, error) {
 	get("Type", &d.Type)
 	get("PowerSupply", &d.PowerSupply)
 	get("IsPresent", &d.IsPresent)
-	get("Percentage", &d.Percentage)
+	// UPower specifies a double. Reject missing or mistyped values,
+	// including numeric values Variant.Store would silently convert.
+	if percent, ok := props["Percentage"].Value().(float64); ok {
+		d.Percentage = percent
+	} else {
+		d.Percentage = math.NaN()
+	}
 	get("State", &d.State)
 	get("TimeToEmpty", &d.TimeToEmpty)
 	get("TimeToFull", &d.TimeToFull)
 	get("WarningLevel", &d.WarningLevel)
 	get("EnergyFull", &d.EnergyFull)
 	get("EnergyFullDesign", &d.EnergyFullDesign)
-	return d, nil
+	return d
 }
 
 func (s *Service) read(conn *dbus.Conn) (State, error) {
@@ -276,13 +286,17 @@ func validEnergy(value float64) bool {
 func battery(d device, ups bool, warning, threshold int) *Battery {
 	onMains := d.State != stateDischarging && d.State != stateEmpty && d.State != statePendingDischarge
 	b := &Battery{
-		Percentage: int(d.Percentage + 0.5),
 		// UPower reports an unknown state with a zero charge: never show
 		// that as an empty battery.
-		Measured: d.State != 0 || d.Percentage > 0,
+		Measured: d.Percentage >= 0 && d.Percentage <= 100 && (d.State != 0 || d.Percentage > 0),
 		Charging: d.State == stateCharging,
 		OnMains:  onMains,
 	}
+	if !b.Measured {
+		b.Status = "Charge inconnue"
+		return b
+	}
+	b.Percentage = int(d.Percentage + 0.5)
 	switch {
 	case b.Charging && d.TimeToFull > 0:
 		b.Minutes = int(d.TimeToFull / 60)
@@ -295,14 +309,12 @@ func battery(d device, ups bool, warning, threshold int) *Battery {
 	}
 	if !onMains {
 		if warning > 0 {
-			b.Low = b.Measured && b.Percentage <= warning
+			b.Low = b.Percentage <= warning
 		} else {
 			b.Low = d.WarningLevel >= warningLow
 		}
 	}
 	switch {
-	case !b.Measured:
-		b.Status = "Charge inconnue"
 	case b.Charging:
 		b.Status = "En charge"
 	case d.State == stateFullyCharged:

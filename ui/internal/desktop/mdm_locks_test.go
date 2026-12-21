@@ -18,12 +18,12 @@ func TestMDMLocksShown(t *testing.T) {
 		t.Fatalf("without an MDM: %v", locks)
 	}
 	a.takeDocuments(agentclient.Documents{
-		Policy:       policy.Policy{Locked: map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson}},
+		Policy:       policy.Policy{Locked: map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson, "catalogs": policy.LockPerson}},
 		Computer:     policy.Computer{Locked: map[string]policy.Lock{"export": policy.LockAll}},
-		Organization: policy.Organization{Locked: map[string]policy.Lock{"name": policy.LockAll}},
+		Organization: policy.Organization{Locked: map[string]policy.Lock{"name": policy.LockAll, "publicCatalogs": policy.LockAll}},
 	})
 	locks := a.mdmLocks()
-	want := map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson, "export": policy.LockAll, "name": policy.LockAll}
+	want := map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson, "export": policy.LockAll, "name": policy.LockAll, "publicCatalogs": policy.LockAll, "catalogs": policy.LockPerson}
 	if len(locks) != len(want) {
 		t.Fatalf("locks: %v", locks)
 	}

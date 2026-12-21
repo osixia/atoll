@@ -138,3 +138,21 @@ func TestLiveBatteryHealth(t *testing.T) {
 	}
 	t.Logf("battery retains %d%% of design capacity", *st.Battery.Health)
 }
+
+func TestDischargingPercentage(t *testing.T) {
+	props := map[string]dbus.Variant{
+		"Type":      dbus.MakeVariant(uint32(typeUPS)),
+		"IsPresent": dbus.MakeVariant(true),
+		"State":     dbus.MakeVariant(uint32(stateDischarging)),
+	}
+	for _, value := range []any{nil, "0", uint32(0), math.NaN(), -1.0, 101.0, 0.0} {
+		if value != nil {
+			props["Percentage"] = dbus.MakeVariant(value)
+		}
+		source, b := supply(device{}, []device{decodeDevice(props)}, 15, 5)
+		zero := value == 0.0
+		if source != SourceUPS || b == nil || b.Measured != zero || b.Low != zero || !zero && b.Status != "Charge inconnue" {
+			t.Errorf("%T %v: %s %+v", value, value, source, b)
+		}
+	}
+}

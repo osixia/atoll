@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -83,7 +84,7 @@ func TestChooseDisk(t *testing.T) {
 		if err != nil {
 			return "", err
 		}
-		return chooseDisk(found)
+		return automaticDisk(t.Context(), found, func(context.Context, string) error { return nil })
 	}
 	if got, err := choose(sys); err != nil || got != "vda" {
 		t.Fatal(got, err)
@@ -267,5 +268,68 @@ func TestDataMount(t *testing.T) {
 	}
 	if l, err := os.Readlink(filepath.Join(etc, "systemd/system/local-fs.target.wants", dataUnit)); err != nil || l != "../"+dataUnit {
 		t.Fatal(l, err)
+	}
+}
+
+func TestAutomaticDiskWithoutPlan(t *testing.T) {
+	unreadable := errors.New("cannot read disk")
+	for _, tc := range []struct {
+		name    string
+		disks   []string
+		want    string
+		refusal error
+	}{
+		{"none", nil, "", errNoDisk},
+		{"only empty", []string{"vda"}, "vda", nil},
+		{"only occupied", []string{"vdb"}, "", errNotEmpty},
+		{"only unreadable", []string{"vdc"}, "", unreadable},
+		{"empty first", []string{"vda", "vdb"}, "", errSeveralDisks},
+		{"empty last", []string{"vdb", "vda"}, "", errSeveralDisks},
+		{"both empty", []string{"vda", "vdd"}, "", errSeveralDisks},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checked := 0
+			got, err := automaticDisk(t.Context(), tc.disks, func(_ context.Context, name string) error {
+				checked++
+				switch name {
+				case "vdb":
+					return errNotEmpty
+				case "vdc":
+					return unreadable
+				}
+				return nil
+			})
+			if got != tc.want || !errors.Is(err, tc.refusal) {
+				t.Fatalf("got %q, %v; want %q, %v", got, err, tc.want, tc.refusal)
+			}
+			if len(tc.disks) == 1 && checked != 1 || len(tc.disks) != 1 && checked != 0 {
+				t.Fatalf("%d checks for %d disks", checked, len(tc.disks))
+			}
+			if err != nil {
+				var stop *stopError
+				if !errors.As(err, &stop) || stop.Written || stop.Text == "" {
+					t.Fatalf("expected a refusal before any write, got %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestSecondEligibleDiskAppearsBeforeWrite(t *testing.T) {
+	sys := t.TempDir()
+	fakeDisk(t, sys, "vda", 64<<30, 0)
+	_, sequences, err := candidates(sys, "sda")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameTarget(sys, "sda", "vda", sequences["vda"], true) {
+		t.Fatal("unique disk refused")
+	}
+	fakeDisk(t, sys, "vdb", 64<<30, 0)
+	if sameTarget(sys, "sda", "vda", sequences["vda"], true) {
+		t.Fatal("automatic installation with two eligible disks")
+	}
+	if !sameTarget(sys, "sda", "vda", sequences["vda"], false) {
+		t.Fatal("explicit choice of the same disk refused")
 	}
 }

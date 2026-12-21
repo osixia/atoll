@@ -25,6 +25,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/distribution"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // Max bounds the catalogs added beside those preinstalled.
@@ -204,18 +205,18 @@ func (l *List) conflict(c Catalog, list []Catalog) error {
 		return ErrOfficial
 	}
 	for _, b := range distribution.Catalogs {
-		if c.Publisher == b.Publisher || b.URL != "" && c.URL == b.URL {
+		if c.Publisher == b.Publisher || b.URL != "" && policy.SameCatalogAddress(c.URL, b.URL) {
 			return ErrOfficial
 		}
 	}
 	for _, b := range builtins() {
-		if c.Publisher == b.Publisher || b.URL != "" && c.URL == b.URL {
+		if c.Publisher == b.Publisher || b.URL != "" && policy.SameCatalogAddress(c.URL, b.URL) {
 			return ErrOfficial
 		}
 	}
 	for _, k := range list {
 		switch {
-		case k.URL == c.URL:
+		case policy.SameCatalogAddress(k.URL, c.URL):
 			return ErrKnown
 		case k.Publisher == c.Publisher:
 			return ErrPublisher
@@ -348,7 +349,7 @@ func (l *List) save(list []Catalog, removed []string) error {
 }
 
 // WithGiven gives the catalogs trusted for a person: fixed, those of the
-// whole computer (preinstalled, or that of the organisation); then given,
+// whole computer (preinstalled, or those of the organisation); then given,
 // the private catalogs her policy gives, also of the organisation; then
 // own, those she added (ARCHITECTURE.md 12.9). A catalog given that is not
 // valid, whose key is revoked, or that takes the publisher or the address
@@ -369,7 +370,7 @@ func WithGiven(fixed, given, own []Catalog) []Catalog {
 	}
 	out = append(out, kept...)
 	for _, c := range own {
-		if slices.ContainsFunc(kept, func(g Catalog) bool { return g.Publisher == c.Publisher || g.URL == c.URL }) {
+		if slices.ContainsFunc(kept, func(g Catalog) bool { return g.Publisher == c.Publisher || policy.SameCatalogAddress(g.URL, c.URL) }) {
 			continue
 		}
 		out = append(out, c)

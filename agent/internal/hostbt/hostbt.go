@@ -53,6 +53,7 @@ var (
 // whether the rules refuse a device by its address and icon.
 type Agent struct {
 	Enabled func() bool
+	Locked  func() bool
 	// Forbidden keeps all adapters off while Enabled. A lifted ban never
 	// turns a radio back on for the person.
 	Forbidden func() bool
@@ -61,6 +62,7 @@ type Agent struct {
 	mu         sync.Mutex
 	conn       *dbus.Conn
 	registered bool
+	revision   uint64
 	// pairing are the devices the person is pairing, by path, with the
 	// reason the agent rejected the pairing, and its end.
 	pairing map[dbus.ObjectPath]*pairing
@@ -195,7 +197,7 @@ func powerChanged(s *dbus.Signal) bool {
 // Outside the session, leave the adapters alone. While the policy
 // forbids Bluetooth, refuse pairings even before BlueZ turns it off.
 func (a *Agent) pairingPermission() error {
-	if a.Enabled == nil || !a.Enabled() {
+	if a.Enabled == nil || !a.Enabled() || a.Locked != nil && a.Locked() {
 		return errNotNow
 	}
 	if a.Forbidden != nil && a.Forbidden() {
@@ -281,6 +283,22 @@ func (a *Agent) withdraw(conn *dbus.Conn) {
 	log.Print("Bluetooth of the computer: pairing agent withdrawn")
 }
 
+// Revoke invalidates pending requests immediately, even across a quick
+// unlock. Keep the agent registered so other pairings remain refused.
+func (a *Agent) Revoke() {
+	a.init()
+	a.mu.Lock()
+	a.revision++
+	conn := a.conn
+	for path, w := range a.pairing {
+		delete(a.pairing, path)
+		if conn != nil && time.Now().Before(w.until) {
+			conn.Object(bluezName, path).Go(bluezDevice+".CancelPairing", dbus.FlagNoReplyExpected, nil)
+		}
+	}
+	a.mu.Unlock()
+}
+
 // Start tells that the person pairs the device address from Osixia Atoll:
 // refused while the agent does not serve, for a device BlueZ does not know,
 // or one the rules refuse, read from BlueZ itself.
@@ -293,7 +311,7 @@ func (a *Agent) Start(ctx context.Context, address string) error {
 		return err
 	}
 	a.mu.Lock()
-	conn, registered := a.conn, a.registered
+	conn, registered, revision := a.conn, a.registered, a.revision
 	a.mu.Unlock()
 	if conn == nil || !registered {
 		return errNotNow
@@ -310,7 +328,7 @@ func (a *Agent) Start(ctx context.Context, address string) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if conn != a.conn || !a.registered {
+	if conn != a.conn || !a.registered || revision != a.revision || a.Locked != nil && a.Locked() {
 		return errNotNow
 	}
 	for p, w := range a.pairing {
@@ -327,24 +345,24 @@ func (a *Agent) Start(ctx context.Context, address string) error {
 func (a *Agent) End(ctx context.Context, address string) string {
 	a.init()
 	if !addressForm.MatchString(address) {
-		return ""
+		return errNotNow.Error()
 	}
 	a.mu.Lock()
 	conn := a.conn
 	a.mu.Unlock()
 	if conn == nil {
-		return ""
+		return errNotNow.Error()
 	}
 	path, _, err := find(ctx, conn, address)
 	if err != nil {
-		return ""
+		return errNotNow.Error()
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w := a.pairing[path]
 	delete(a.pairing, path)
-	if w == nil {
-		return ""
+	if w == nil || !time.Now().Before(w.until) || a.Locked != nil && a.Locked() {
+		return errNotNow.Error()
 	}
 	return w.reason
 }

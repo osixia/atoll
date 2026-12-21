@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
 	"github.com/osixia/atoll/ui/internal/fetch"
@@ -114,13 +116,14 @@ type namedSource struct {
 // chosen; those kept with the organization file, as a key always plugged
 // in, before any download; those trusted, which
 // the agent keeps, those preinstalled with this build first, each removable.
-// A computer whose organisation gives its catalog has that one only, which
-// the agent gives, and cannot stop trusting it. The one waiting in
+// Managed computers use the public catalogs selected by their organization
+// alongside the private ones assigned to the person. The one waiting in
 // the folder is read by the keys trusted, whatever the policy says of the
 // files: signed, it is that of its publisher, the way an islet comes
 // without network.
 func (a *App) catalogSources() []namedSource {
-	managed := !a.organizationNow().CatalogsAddable()
+	org := a.organizationNow()
+	managed := !org.CatalogsAddable()
 	var sources []namedSource
 	if _, err := os.Lstat(filepath.Join(incomingDir(), catalog.File)); err == nil {
 		sources = append(sources, namedSource{id: catalogHere, name: "Sur cet ordinateur", Source: catalogs.Source{Dir: incomingDir(), Keys: a.trustedKeys()}})
@@ -153,8 +156,16 @@ func (a *App) catalogSources() []namedSource {
 		if a.onISO() && t.Builtin && !t.Given && t.Publisher == "osixia" && fetch.PublicationURL(t.URL) {
 			publication = a.Agent.IsletAuthorities
 		}
+		shared := !t.Given && (managed || t.Builtin)
+		var token string
+		if !shared {
+			if organizationCatalogAt(org, t.URL) {
+				continue
+			}
+			token = a.catalogToken(t)
+		}
 		sources = append(sources, namedSource{id: catalogTrusted + t.Publisher, name: settings.DisplayName(t.Name, t.Publisher), removable: a.Agent != nil && !managed && !t.Given,
-			Source: catalogs.Source{Shared: !t.Given && (managed || t.Builtin), Publication: publication, URL: t.URL, ServerPin: t.ServerPin, Keys: isletfile.Trusted([]isletfile.Key{{Publisher: t.Publisher, Public: t.Key}}, a.organizationNow().RevokedKeys), Token: a.catalogToken(t)}})
+			Source: catalogs.Source{Shared: shared, Publication: publication, URL: t.URL, ServerPin: t.ServerPin, Keys: isletfile.Trusted([]isletfile.Key{{Publisher: t.Publisher, Public: t.Key}}, a.organizationNow().RevokedKeys), Token: token}})
 	}
 	return sources
 }
@@ -164,6 +175,9 @@ func (a *App) catalogSources() []namedSource {
 // ones alone.
 func (a *App) trustedCatalogs() []agentclient.TrustedCatalog {
 	if a.Agent == nil {
+		if !a.organizationNow().CatalogsAddable() {
+			return nil
+		}
 		var list []agentclient.TrustedCatalog
 		for _, p := range catalogs.PreinstalledCatalogs() {
 			list = append(list, agentclient.TrustedCatalog{URL: p.URL, Publisher: p.Publisher, Name: p.Name, Key: p.Key, Builtin: true})
@@ -301,7 +315,7 @@ func (p *API) discover(address, pin, token string) (catalogs.Discovery, error) {
 		return catalogs.Discovery{}, err
 	}
 	for _, known := range p.app.trustedCatalogs() {
-		if known.URL == address {
+		if policy.SameCatalogAddress(known.URL, address) {
 			return catalogs.Discovery{}, errors.New("Ce catalogue a déjà été ajouté.")
 		}
 	}
@@ -484,10 +498,10 @@ func (p *API) AddCatalogIslet(source, id, version, tag string) (string, error) {
 			return "", cancelled(err)
 		}
 	}
-	if err := p.app.keepParents(ctx, src.Source, c, it, func(progress islets.Progress) { p.app.emit("islets:progress", progress) }); err != nil {
+	if err := p.app.keepParents(ctx, src.Source, c, it, manualDownload, func(progress islets.Progress) { p.app.emit("islets:progress", progress) }); err != nil {
 		return "", cancelled(err)
 	}
-	r, err := p.app.importFromCatalog(ctx, src.Source, c, it, islets.As{Tag: tag}, func(progress islets.Progress) { p.app.emit("islets:progress", progress) })
+	r, err := p.app.importFromCatalog(ctx, src.Source, c, it, islets.As{Tag: tag}, manualDownload, func(progress islets.Progress) { p.app.emit("islets:progress", progress) })
 	if err != nil {
 		return "", cancelled(err)
 	}
@@ -505,18 +519,39 @@ func cancelled(err error) error {
 	return err
 }
 
+// All layers of an islet follow the same choice. Read the computer's
+// current rate at each file, including when resuming an incomplete one.
+// OpenPaced applies it to network transfers only.
+type isletDownload bool
+
+const (
+	manualDownload    isletDownload = false
+	automaticDownload isletDownload = true
+)
+
+func (a *App) isletDownloadRate(mode isletDownload) int64 {
+	if mode == manualDownload {
+		return 0
+	}
+	return int64(a.computer().DownloadMiBPerSecond()) << 20
+}
+
+func (a *App) openCatalogItem(ctx context.Context, src catalogs.Source, it catalog.Item, mode isletDownload, report func(islets.Progress)) (io.ReadCloser, func(), error) {
+	return a.Catalogs.OpenPaced(ctx, src, it, a.isletDownloadRate(mode), func(have, total int64) {
+		report(islets.Progress{Phase: islets.PhaseDownloading, Done: have, Total: total})
+	})
+}
+
 // importFromCatalog gets the file of it and imports it as as, checked
 // against what c announced, its progress given to report; what was
 // downloaded goes once the import has read it.
-func (a *App) importFromCatalog(ctx context.Context, src catalogs.Source, c catalog.Catalog, it catalog.Item, as islets.As, report func(islets.Progress)) (islets.Record, error) {
+func (a *App) importFromCatalog(ctx context.Context, src catalogs.Source, c catalog.Catalog, it catalog.Item, as islets.As, mode isletDownload, report func(islets.Progress)) (islets.Record, error) {
 	signed, err := a.Catalogs.ReadSigned(ctx, src)
 	if err != nil {
 		return islets.Record{}, err
 	}
 	as.Catalog = &agentv1.SignedCatalog{Catalog: signed.Raw, Signature: signed.Signature}
-	file, done, err := a.Catalogs.Open(ctx, src, it, func(have, total int64) {
-		report(islets.Progress{Phase: islets.PhaseDownloading, Done: have, Total: total})
-	})
+	file, done, err := a.openCatalogItem(ctx, src, it, mode, report)
 	if err != nil {
 		return islets.Record{}, err
 	}
@@ -550,10 +585,10 @@ func (p *API) parentBeside(ctx context.Context, ref isletfile.Parent) error {
 			continue
 		}
 		report := func(progress islets.Progress) { p.app.emit("islets:progress", progress) }
-		if err := p.app.keepParents(ctx, src.Source, c, b, report); err != nil {
+		if err := p.app.keepParents(ctx, src.Source, c, b, manualDownload, report); err != nil {
 			return err
 		}
-		_, err := p.app.importFromCatalog(ctx, src.Source, c, b, islets.As{ParentOnly: true}, report)
+		_, err := p.app.importFromCatalog(ctx, src.Source, c, b, islets.As{ParentOnly: true}, manualDownload, report)
 		if errors.Is(err, islets.ErrParentKept) {
 			return nil
 		}

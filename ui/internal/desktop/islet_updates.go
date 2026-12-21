@@ -11,6 +11,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
 	"github.com/osixia/atoll/ui/internal/environments"
@@ -35,11 +36,6 @@ const (
 	// to close.
 	isletUpdatesRetry = 15 * time.Minute
 )
-
-// Each new background download takes the current limit in bytes per second.
-func (a *App) isletUpdateRate() int64 {
-	return int64(a.computer().DownloadMiBPerSecond()) << 20
-}
 
 // IsletUpdate is a new version for the page Mises à jour.
 type IsletUpdate struct {
@@ -317,7 +313,9 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 		var signed []agentclient.SignedCatalog
 		for _, f := range planned {
 			offers = append(offers, f.offer)
-			if !slices.ContainsFunc(signed, func(s agentclient.SignedCatalog) bool { return bytes.Equal(s.Catalog, f.signed.Catalog) }) {
+			if !slices.ContainsFunc(signed, func(s agentclient.SignedCatalog) bool {
+				return bytes.Equal(s.Catalog, f.signed.Catalog) && bytes.Equal(s.Signature, f.signed.Signature)
+			}) {
 				signed = append(signed, f.signed)
 			}
 		}
@@ -378,10 +376,13 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.IsletUpdateCandidate, mode searchSource) ([]found, bool) {
 	best := map[string]found{}
 	verified := map[string]bool{}
-	architectures := map[string]string{}
+	type installed struct{ arch, keyID string }
+	records := map[string]installed{}
 	if a.Islets != nil {
 		for _, record := range a.Islets.List() {
-			architectures[record.ID] = record.Arch()
+			if record.Verified && record.KeyID != "" {
+				records[record.ID] = installed{record.Arch(), record.KeyID}
+			}
 		}
 	}
 	for _, src := range a.catalogSources() {
@@ -400,8 +401,10 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			continue
 		}
 		c := s.Catalog
+		signer := isletfile.SignerID(s.Signature)
 		for _, k := range candidates {
-			if c.Publisher != k.Publisher {
+			record, ok := records[k.Environment]
+			if !ok || c.Publisher != k.Publisher || record.keyID != signer {
 				continue
 			}
 			if !s.Fallback {
@@ -411,11 +414,7 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			if tag == "" {
 				tag = catalog.Latest
 			}
-			architecture := "amd64"
-			if arch := architectures[k.Environment]; arch != "" {
-				architecture = arch
-			}
-			i := c.Tagged(architecture, func(it catalog.Item) bool { return it.Islet == k.PublisherIslet }, tag)
+			i := c.Tagged(record.arch, func(it catalog.Item) bool { return it.Islet == k.PublisherIslet }, tag)
 			if i < 0 || c.Items[i].Version == k.Version {
 				continue
 			}
@@ -457,12 +456,10 @@ func (a *App) updateIslet(ctx context.Context, f found) error {
 	a.setIsletDownloading(f.offer.Environment)
 	defer a.setIsletDownloading("")
 	report := func(p islets.Progress) { a.emit("islets:progress", p) }
-	if err := a.ensureUpdateParents(ctx, f, report); err != nil {
+	if err := a.ensureUpdateParents(ctx, f, automaticDownload, report); err != nil {
 		return err
 	}
-	file, done, err := a.Catalogs.OpenPaced(ctx, f.src, f.item, a.isletUpdateRate(), func(have, total int64) {
-		report(islets.Progress{Phase: islets.PhaseDownloading, Done: have, Total: total})
-	})
+	file, done, err := a.openCatalogItem(ctx, f.src, f.item, automaticDownload, report)
 	if err != nil {
 		return err
 	}
@@ -701,13 +698,11 @@ func (a *App) renewIslet(ctx context.Context, f found, keep bool) error {
 	a.setIsletDownloading(id)
 	defer a.setIsletDownloading("")
 	report := func(p islets.Progress) { a.emit("islets:progress", p) }
-	if err := a.ensureUpdateParents(ctx, f, report); err != nil {
+	if err := a.ensureUpdateParents(ctx, f, manualDownload, report); err != nil {
 		return err
 	}
 	err = a.Environments.StopThenChange(ctx, id, environments.OperationUpdating, func() error {
-		file, done, err := a.Catalogs.Open(ctx, f.src, f.item, func(have, total int64) {
-			report(islets.Progress{Phase: islets.PhaseDownloading, Done: have, Total: total})
-		})
+		file, done, err := a.openCatalogItem(ctx, f.src, f.item, manualDownload, report)
 		if err != nil {
 			return err
 		}
@@ -769,15 +764,13 @@ func (p *API) DropPreviousIslet(id string) error {
 // ensureUpdateParents downloads and keeps the islets the new version of f
 // stands on, when this computer has them not, the lowest first, adding
 // none of them as an islet (ARCHITECTURE.md 12.9).
-func (a *App) ensureUpdateParents(ctx context.Context, f found, report func(islets.Progress)) error {
+func (a *App) ensureUpdateParents(ctx context.Context, f found, mode isletDownload, report func(islets.Progress)) error {
 	missing, ok := a.missingParents(f.c, f.item)
 	if !ok {
 		return islets.ErrNoParent{Parent: *f.item.From}
 	}
 	for _, parent := range missing {
-		file, done, err := a.Catalogs.OpenPaced(ctx, f.src, parent, a.isletUpdateRate(), func(have, total int64) {
-			report(islets.Progress{Phase: islets.PhaseDownloading, Done: have, Total: total})
-		})
+		file, done, err := a.openCatalogItem(ctx, f.src, parent, mode, report)
 		if err != nil {
 			return err
 		}

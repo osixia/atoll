@@ -42,7 +42,7 @@ type unattendedOff struct {
 	// (0 for no bound), and the longest (managedIslets.closeTimes); close
 	// closes them (managedIslets.closeUnattended).
 	times func(ctx context.Context, most time.Duration) (map[string]time.Duration, time.Duration)
-	close func(context.Context, map[string]time.Duration)
+	close func(context.Context, map[string]time.Duration, func(time.Duration) time.Time)
 	// powerOff turns the computer off by logind; reboot restarts it.
 	powerOff func() error
 	reboot   func() error
@@ -50,12 +50,19 @@ type unattendedOff struct {
 	stopping func() bool
 	// after arms the net, time.AfterFunc when nil; moved by tests.
 	after func(time.Duration, func()) stopper
+	// onNet publishes the actual safety deadline to the battery guard.
+	onNet func(time.Time)
 
 	mu sync.Mutex
-	// done is the revision of the lock already ended so; running, a
-	// turning off under way, the only one.
-	done    uint64
-	running bool
+	// done is the revision of the lock already ended so; started, the
+	// start time of the only shutdown in progress.
+	done      uint64
+	started   time.Time
+	restart   bool
+	emergency bool
+	net       stopper
+	netAt     time.Time
+	now       func() time.Time
 }
 
 // follow ends the lock s, once, when it turns off.
@@ -82,7 +89,7 @@ func (o *unattendedOff) battery(ctx context.Context) {
 // startScreen turns the computer off at the start screen left alone: no
 // islet of a person is open then.
 func (o *unattendedOff) startScreen(ctx context.Context) {
-	o.start(ctx, batteryCloseTime, false)
+	o.start(ctx, 0, false)
 }
 
 // sessionEnded restarts the computer when the session of the person ends
@@ -97,37 +104,79 @@ func (o *unattendedOff) sessionEnded(ctx context.Context) {
 	o.start(ctx, 0, true)
 }
 
-// start runs one turning off at a time: a second one, the battery during
-// the end of a lock, joins the first.
+// A critical battery takes over the same shutdown. Keep the original
+// start time so an islet never gets extra time and never resume it twice.
 func (o *unattendedOff) start(ctx context.Context, most time.Duration, restart bool) {
 	o.mu.Lock()
-	if o.running {
-		o.mu.Unlock()
+	defer o.mu.Unlock()
+	if !o.started.IsZero() {
+		if most > 0 && !o.emergency {
+			o.emergency, o.restart = true, false
+			o.armLocked(batteryCloseTime)
+		}
 		return
 	}
-	o.running = true
-	o.mu.Unlock()
-	go o.run(ctx, most, restart)
+	if o.now == nil {
+		o.now = time.Now
+	}
+	o.started, o.restart, o.emergency = o.now(), restart, most > 0
+	go o.run(ctx, most)
 }
 
-func (o *unattendedOff) run(ctx context.Context, most time.Duration, restart bool) {
-	off := o.powerOff
-	if restart {
-		off = o.reboot
+// deadline is checked again at each close step, including after a long
+// libvirt call. The same cap applies to the safety timer.
+func (o *unattendedOff) deadline(limit time.Duration) time.Time {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.deadlineLocked(limit)
+}
+
+func (o *unattendedOff) deadlineLocked(limit time.Duration) time.Time {
+	if o.emergency {
+		limit = min(limit, batteryCloseTime)
 	}
-	times, longest := o.times(ctx, most)
-	// The net: still on past the longest time and the margin, the
-	// computer turns off whatever happens.
+	return o.started.Add(limit)
+}
+
+// armLocked only shortens the net, including if the battery took over
+// before the initial state of the islets was available.
+func (o *unattendedOff) armLocked(longest time.Duration) {
+	at := o.deadlineLocked(longest).Add(offMargin)
+	if o.emergency && o.onNet != nil {
+		// Also publish an earlier deadline inherited from a lock.
+		defer func() { o.onNet(o.netAt) }()
+	}
+	if o.net != nil && (!at.Before(o.netAt) || !o.net.Stop()) {
+		return
+	}
 	after := o.after
 	if after == nil {
 		after = func(d time.Duration, f func()) stopper { return time.AfterFunc(d, f) }
 	}
-	after(max(longest, cutTime)+offMargin, func() {
+	o.netAt = at
+	o.net = after(max(0, at.Sub(o.now())), func() {
 		log.Printf("lock: still on at the end of the turning off: turned off now")
-		if err := off(); err != nil {
-			log.Printf("lock: the computer not turned off: %v", err)
-		}
+		o.finish()
 	})
+}
+
+func (o *unattendedOff) finish() {
+	o.mu.Lock()
+	off := o.powerOff
+	if o.restart {
+		off = o.reboot
+	}
+	o.mu.Unlock()
+	if err := off(); err != nil {
+		log.Printf("lock: the computer not turned off: %v", err)
+	}
+}
+
+func (o *unattendedOff) run(ctx context.Context, most time.Duration) {
+	times, longest := o.times(ctx, most)
+	o.mu.Lock()
+	o.armLocked(longest)
+	o.mu.Unlock()
 	if o.suspended(ctx) {
 		log.Printf("lock: turning off, the vault suspended: the islets cut")
 		cut, cancel := context.WithTimeout(ctx, cutTime)
@@ -137,12 +186,10 @@ func (o *unattendedOff) run(ctx context.Context, most time.Duration, restart boo
 		cancel()
 	} else {
 		log.Printf("lock: turning off: the islets closed, each cut at the end of its time")
-		o.close(ctx, times)
+		o.close(ctx, times, o.deadline)
 	}
 	// The net stays armed: a turning off refused is tried again by it.
-	if err := off(); err != nil {
-		log.Printf("lock: the computer not turned off: %v", err)
-	}
+	o.finish()
 }
 
 // systemStopping tells whether the computer is already turning off or

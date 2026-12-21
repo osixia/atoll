@@ -147,6 +147,8 @@ message Command {
     // (Device.pairing_confirm): carried out at once, beside the commands in
     // order, the pairing waiting for it.
     Confirm confirm = 7;
+    // On lock: cancel pending pairings, connections and discovery at once.
+    bool revoke = 8;
   }
 }
 

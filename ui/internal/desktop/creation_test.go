@@ -20,7 +20,7 @@ func TestCreationCannotBypassImportPolicy(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 	app.setPolicy(policy.Policy{})
-	app.setOrganization(policy.Organization{Name: "Atelier", Catalog: &policy.OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: strings.Repeat("cd", 32)}})
+	app.setOrganization(policy.Organization{Name: "Atelier", PublicCatalogs: []policy.OrganizationCatalog{{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: "atelier", Key: strings.Repeat("cd", 32)}}})
 	if got := app.creationStatus(); got.CanImport || got.Reason == "" {
 		t.Fatalf("unsigned local creation accepted: %v", got)
 	}

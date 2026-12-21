@@ -76,8 +76,8 @@ func (m *Manager) Fallback() bool {
 }
 
 // fallBack gives the controllers back to the host, which drives the
-// keyboards, mice and hubs plugged in, and nothing else (ARCHITECTURE.md
-// 11.6.1): a computer is never left without keyboard. The VM is destroyed,
+// HID and hub interfaces detected during authorizeFor (ARCHITECTURE.md
+// 11.6.1). A new keyboard can appear during that time too. The VM is destroyed,
 // libvirt then gives the controllers back.
 func (m *Manager) fallBack(ctx context.Context) error {
 	m.detachAll()

@@ -31,7 +31,7 @@ func TestCheck(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(nil)
 	_, other, _ := ed25519.GenerateKey(nil)
 	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
-	entry := envlist.Entry{ID: "islet-1", Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "3f9a1c2b7d04", Ephemeral: true}
+	entry := envlist.Entry{ID: "islet-1", PublisherKey: hex.EncodeToString(public), Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "3f9a1c2b7d04", Ephemeral: true}
 	good := manifest("osixia", "internet", "7b2e4d6f8a10", zero, 1)
 	if m, err := Check(entry, good, isletfile.Sign(good, private), keys, "7b2e4d6f8a10"); err != nil || m.Version != "7b2e4d6f8a10" {
 		t.Fatalf("the version offered refused: %v", err)
@@ -61,6 +61,15 @@ func TestCheck(t *testing.T) {
 	}
 	if _, err := Check(entry, same, sameSig, keys, "3f9a1c2b7d04"); !errors.Is(err, ErrNotOffered) {
 		t.Errorf("the version it has: %v", err)
+	}
+	both := append(keys, isletfile.Key{Publisher: "osixia", Public: other.Public().(ed25519.PublicKey)})
+	if _, err := Check(entry, good, isletfile.Sign(good, other), both, "7b2e4d6f8a10"); !errors.Is(err, ErrUnverified) {
+		t.Errorf("manifest signed by another admitted key: %v", err)
+	}
+	legacy := entry
+	legacy.PublisherKey = ""
+	if _, err := Check(legacy, good, isletfile.Sign(good, private), keys, "7b2e4d6f8a10"); !errors.Is(err, ErrUnverified) {
+		t.Errorf("entry without an original key: %v", err)
 	}
 	// Signed by a key not admitted, or for another publisher: refused.
 	if _, err := Check(entry, good, isletfile.Sign(good, other), keys, "7b2e4d6f8a10"); err == nil {
@@ -96,7 +105,7 @@ func TestOffered(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(nil)
 	_, other, _ := ed25519.GenerateKey(nil)
 	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
-	entry := envlist.Entry{ID: "islet-1", Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "222222222222", Ephemeral: true}
+	entry := envlist.Entry{ID: "islet-1", PublisherKey: hex.EncodeToString(public), Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "222222222222", Ephemeral: true}
 	raw, sig := signedCatalog(t, private, "osixia")
 	if v, err := Offered(entry, raw, sig, keys, "stable"); err != nil || v != "111111111111" {
 		t.Fatalf("stable: %q %v", v, err)
@@ -111,7 +120,7 @@ func TestOffered(t *testing.T) {
 		t.Fatal("a catalog signed by a key not admitted")
 	}
 	stranger, strangerSig := signedCatalog(t, private, "someone")
-	if _, err := Offered(entry, stranger, strangerSig, []isletfile.Key{{Publisher: "someone", Public: public}}, "stable"); !errors.Is(err, ErrOtherIslet) {
+	if _, err := Offered(entry, stranger, strangerSig, []isletfile.Key{{Publisher: "someone", Public: public}}, "stable"); !errors.Is(err, ErrUnverified) {
 		t.Fatalf("the catalog of another publisher: %v", err)
 	}
 	used := entry
@@ -191,7 +200,7 @@ func TestOfferedIgnoresOtherArchitecture(t *testing.T) {
 	c.Items = append(c.Items, arm)
 	raw, _ = json.Marshal(c)
 	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
-	entry := envlist.Entry{ID: "islet-1", Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "222222222222", Ephemeral: true}
+	entry := envlist.Entry{ID: "islet-1", PublisherKey: hex.EncodeToString(public), Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "222222222222", Ephemeral: true}
 	if v, err := Offered(entry, raw, catalog.Sign(raw, key), keys, "stable"); err != nil || v != "111111111111" {
 		t.Fatalf("stable: %q %v", v, err)
 	}
@@ -203,7 +212,7 @@ func TestOfferedIgnoresOtherArchitecture(t *testing.T) {
 func TestARMUpdatesKeepArchitecture(t *testing.T) {
 	public, key, _ := ed25519.GenerateKey(nil)
 	keys := []isletfile.Key{{Publisher: "osixia", Public: public}}
-	entry := envlist.Entry{ID: "islet-1", Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "1", Ephemeral: true, Architecture: "arm64", System: "linux"}
+	entry := envlist.Entry{ID: "islet-1", PublisherKey: hex.EncodeToString(public), Islet: true, Publisher: "osixia", PublisherIslet: "internet", Version: "1", Ephemeral: true, Architecture: "arm64", System: "linux"}
 	native := manifest("osixia", "internet", "2", zero, 1)
 	if _, err := Check(entry, native, isletfile.Sign(native, key), keys, "2"); !errors.Is(err, ErrNotOffered) {
 		t.Fatalf("native substituted: %v", err)

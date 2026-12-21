@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -31,10 +32,29 @@ func TestComputerLimits(t *testing.T) {
 			}
 		}
 		for _, bad := range []string{"0", "-1", "1.5", "null", "9999"} {
+			if name == "updateDownloadMiB" && bad == "0" {
+				continue
+			}
 			doc := fmt.Sprintf(`{"%s":{"value":%s}}`, name, bad)
 			if _, err := ParseComputer([]byte(doc)); err == nil {
 				t.Fatalf("accepted %s", doc)
 			}
 		}
+	}
+}
+
+func TestUnlimitedDownloadRequiresExplicitZero(t *testing.T) {
+	if choices := (Computer{}).Limits()["updateDownloadMiB"].Choices; !slices.Equal(choices, []int{1, 2, 4, 8, 16, 32, 64, 0}) {
+		t.Fatalf("download choices: %v", choices)
+	}
+	if _, err := ParseComputer([]byte(`{"updateDownloadMiB":{}}`)); err == nil {
+		t.Fatal("missing value disabled the limit")
+	}
+	c, err := ParseComputer([]byte(`{"updateDownloadMiB":{"value":0}}`))
+	if err != nil || c.DownloadMiBPerSecond() != 0 {
+		t.Fatal("explicit unlimited", err)
+	}
+	if (Computer{}).DownloadMiBPerSecond() != 2 {
+		t.Fatal("default changed")
 	}
 }

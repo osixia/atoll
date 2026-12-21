@@ -41,7 +41,7 @@ func TestTargetMustStillBeTheSameDisk(t *testing.T) {
 	sys := t.TempDir()
 	fakeDisk(t, sys, "vda", 64<<30, 0)
 	_, sequences, err := candidates(sys, "sda")
-	if err != nil || !sameTarget(sys, "sda", "vda", sequences["vda"]) {
+	if err != nil || !sameTarget(sys, "sda", "vda", sequences["vda"], false) {
 		t.Fatal("original disk unavailable", err)
 	}
 	for _, attr := range []string{"removable", "ro", "diskseq"} {
@@ -49,7 +49,7 @@ func TestTargetMustStillBeTheSameDisk(t *testing.T) {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
-		if sameTarget(sys, "sda", "vda", sequences["vda"]) {
+		if sameTarget(sys, "sda", "vda", sequences["vda"], false) {
 			t.Fatalf("accepted missing %s", attr)
 		}
 		fakeDisk(t, sys, "vda", 64<<30, 0)
@@ -57,7 +57,7 @@ func TestTargetMustStillBeTheSameDisk(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sys, "vda", "diskseq"), []byte("2\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if sameTarget(sys, "sda", "vda", sequences["vda"]) {
+	if sameTarget(sys, "sda", "vda", sequences["vda"], false) {
 		t.Fatal("accepted a replacement under the original name")
 	}
 }

@@ -32,7 +32,7 @@ func signKept(t *testing.T, dir, publisher, name string, key ed25519.PrivateKey)
 // organizationOf gives the catalogue of publisher, of key, to the
 // organisation.
 func organizationOf(publisher string, key ed25519.PrivateKey) policy.Organization {
-	return policy.Organization{Catalog: &policy.OrganizationCatalog{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: publisher, Key: hex.EncodeToString(key.Public().(ed25519.PublicKey))}}
+	return policy.Organization{PublicCatalogs: []policy.OrganizationCatalog{{URL: "https://islets.atelier.example/v1/catalog.json", Publisher: publisher, Key: hex.EncodeToString(key.Public().(ed25519.PublicKey))}}}
 }
 
 func keptRead(path string, offset uint64, length uint32) *agentv1.Request {
@@ -202,5 +202,29 @@ func TestKeptCatalogsBounded(t *testing.T) {
 	folders, err := k.list()
 	if err != nil || len(folders) != installmedia.MaxKeptCatalogs || folders[0] != "a" {
 		t.Fatalf("%v %v", folders, err)
+	}
+}
+
+func TestKeptPublicCatalogsFollowOrganization(t *testing.T) {
+	dir := t.TempDir()
+	o := policy.Organization{Name: "Atelier"}
+	for _, publisher := range []string{"atelier", "outils"} {
+		pub, priv, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signKept(t, filepath.Join(dir, publisher), publisher, publisher, priv)
+		o.PublicCatalogs = append(o.PublicCatalogs, policy.OrganizationCatalog{Publisher: publisher, URL: "https://" + publisher + ".example.org/catalog.json", Key: hex.EncodeToString(pub)})
+	}
+	if err := o.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	k := &keptCatalogs{dir: dir, organization: func() policy.Organization { return o }}
+	if got, err := k.visible(); err != nil || len(got) != 2 {
+		t.Fatalf("catalogs %v: %v", got, err)
+	}
+	o.RevokedKeys = []string{o.PublicCatalogs[0].Key}
+	if got, err := k.visible(); err != nil || len(got) != 1 || got[0] != "outils" {
+		t.Fatalf("after revocation %v: %v", got, err)
 	}
 }

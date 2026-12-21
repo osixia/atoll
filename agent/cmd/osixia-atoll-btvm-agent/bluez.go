@@ -67,6 +67,8 @@ type blue struct {
 	answers map[dbus.ObjectPath]chan bool
 	setup   uint64
 	name    string
+	// Never send the keys of a pairing before its completion.
+	addingKey bool
 	// keysDirty asks to read the keys again: after a command, or when the
 	// paired devices change.
 	keysDirty bool
@@ -110,8 +112,10 @@ func (b *blue) notify() {
 type objects = map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 
 func (b *blue) objects() (objects, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	var o objects
-	err := b.bus.Object(bluezName, "/").Call(objectManager+".GetManagedObjects", 0).Store(&o)
+	err := b.bus.Object(bluezName, "/").CallWithContext(ctx, objectManager+".GetManagedObjects", 0).Store(&o)
 	return o, err
 }
 
@@ -231,6 +235,10 @@ func (b *blue) status() *btvmv1.Status {
 // keys reads the keys BlueZ keeps, nil when they need not be read again.
 func (b *blue) keys(address string) *btvmv1.Keys {
 	b.mu.Lock()
+	if b.addingKey {
+		b.mu.Unlock()
+		return nil
+	}
 	dirty := b.keysDirty
 	b.keysDirty = false
 	b.mu.Unlock()
@@ -302,15 +310,44 @@ func (b *blue) device(address string) (dbus.ObjectPath, dbus.ObjectPath, error) 
 
 var errUnknown = errors.New("unknown device")
 
+type queuedCommand struct {
+	ctx context.Context
+	*btvmv1.Command
+}
+
+// revoke bypasses the command queue. The cancelled operation cleans up
+// any partial pairing before the next command runs.
+func (b *blue) revoke() {
+	b.mu.Lock()
+	clear(b.pairing)
+	clear(b.codes)
+	for _, answer := range b.answers {
+		select {
+		case answer <- false:
+		default:
+		}
+	}
+	b.mu.Unlock()
+	b.notify()
+	if b.bus != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		b.discover(ctx, false)
+	}
+}
+
 // command carries out a command of osixia-atoll-agent.
-func (b *blue) command(c *btvmv1.Command) btvmv1.Error {
+func (b *blue) command(batch context.Context, c *btvmv1.Command) btvmv1.Error {
+	if batch.Err() != nil {
+		return btvmv1.Error_ERROR_REJECTED
+	}
 	defer func() {
 		b.mu.Lock()
 		b.keysDirty = true
 		b.mu.Unlock()
 		b.notify()
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	ctx, cancel := context.WithTimeout(batch, callTimeout)
 	defer cancel()
 	var address string
 	switch a := c.Action.(type) {
@@ -336,10 +373,43 @@ func (b *blue) command(c *btvmv1.Command) btvmv1.Error {
 	}
 	device := b.bus.Object(bluezName, path)
 	switch c.Action.(type) {
-	case *btvmv1.Command_Pair:
-		return b.pair(ctx, path, device)
-	case *btvmv1.Command_Connect:
-		return failure(device.CallWithContext(ctx, deviceIface+".Connect", 0).Err)
+	case *btvmv1.Command_Pair, *btvmv1.Command_Connect:
+		// Leave devices already admitted and connected alone. Only roll
+		// back a pairing that this command could have created.
+		var props map[string]dbus.Variant
+		if err := device.CallWithContext(ctx, properties+".GetAll", 0, deviceIface).Store(&props); err != nil {
+			return btvmv1.Error_ERROR_REJECTED
+		}
+		paired, known := props["Paired"].Value().(bool)
+		if !known {
+			return btvmv1.Error_ERROR_REJECTED
+		}
+		if paired && get[bool](props, "Connected") {
+			return btvmv1.Error_ERROR_UNSPECIFIED
+		}
+		b.mu.Lock()
+		b.addingKey = !paired
+		b.mu.Unlock()
+		defer func() { b.mu.Lock(); b.addingKey = false; b.mu.Unlock() }()
+		var result btvmv1.Error
+		if !paired && c.GetPair() != "" {
+			result = b.pair(ctx, path, device)
+		} else {
+			result = failure(device.CallWithContext(ctx, deviceIface+".Connect", 0).Err)
+		}
+		if batch.Err() != nil {
+			cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			defer stop()
+			if !paired {
+				device.CallWithContext(cleanup, deviceIface+".CancelPairing", 0)
+			}
+			device.CallWithContext(cleanup, deviceIface+".Disconnect", 0)
+			if !paired {
+				b.bus.Object(bluezName, adapterPath).CallWithContext(cleanup, adapterIface+".RemoveDevice", 0, path)
+			}
+			return btvmv1.Error_ERROR_REJECTED
+		}
+		return result
 	case *btvmv1.Command_Disconnect:
 		return failure(device.CallWithContext(ctx, deviceIface+".Disconnect", 0).Err)
 	default:
@@ -370,6 +440,9 @@ func (b *blue) discover(ctx context.Context, on bool) btvmv1.Error {
 		}
 		return btvmv1.Error_ERROR_UNSPECIFIED
 	}
+	if ctx.Err() != nil {
+		return btvmv1.Error_ERROR_REJECTED
+	}
 	if !get[bool](a, "Discovering") {
 		if e := failure(obj.CallWithContext(ctx, adapterIface+".StartDiscovery", 0).Err); e != btvmv1.Error_ERROR_UNSPECIFIED {
 			return e
@@ -387,12 +460,17 @@ func (b *blue) discover(ctx context.Context, on bool) btvmv1.Error {
 // counts once the device is paired.
 func (b *blue) pair(ctx context.Context, path dbus.ObjectPath, device dbus.BusObject) btvmv1.Error {
 	b.mu.Lock()
+	if ctx.Err() != nil {
+		b.mu.Unlock()
+		return btvmv1.Error_ERROR_REJECTED
+	}
 	b.pairing[path] = btvmv1.Error_ERROR_UNSPECIFIED
 	b.mu.Unlock()
 	err := device.CallWithContext(ctx, deviceIface+".Pair", 0).Err
-	if err != nil && dbusName(err) == "org.bluez.Error.AuthenticationFailed" && b.reason(path) == btvmv1.Error_ERROR_UNSPECIFIED {
+	if ctx.Err() == nil && err != nil && dbusName(err) == "org.bluez.Error.AuthenticationFailed" && b.reason(path) == btvmv1.Error_ERROR_UNSPECIFIED {
 		if device.CallWithContext(ctx, deviceIface+".Connect", 0).Err == nil {
-			if v, e := device.GetProperty(deviceIface + ".Paired"); e == nil && v.Value() == true {
+			var v dbus.Variant
+			if e := device.CallWithContext(ctx, properties+".Get", 0, deviceIface, "Paired").Store(&v); e == nil && v.Value() == true {
 				err = nil
 			}
 		}
@@ -406,13 +484,18 @@ func (b *blue) pair(ctx context.Context, path dbus.ObjectPath, device dbus.BusOb
 	if shown {
 		b.notify()
 	}
-	if err != nil && reason != btvmv1.Error_ERROR_UNSPECIFIED {
+	if ctx.Err() != nil {
+		return btvmv1.Error_ERROR_REJECTED
+	}
+	if reason != btvmv1.Error_ERROR_UNSPECIFIED {
 		return reason
 	}
 	if e := failure(err); e != btvmv1.Error_ERROR_UNSPECIFIED {
 		return e
 	}
-	_ = b.bus.Object(bluezName, path).Call(properties+".Set", 0, deviceIface, "Trusted", dbus.MakeVariant(true)).Err
+	if err := device.CallWithContext(ctx, properties+".Set", 0, deviceIface, "Trusted", dbus.MakeVariant(true)).Err; err != nil || ctx.Err() != nil {
+		return btvmv1.Error_ERROR_REJECTED
+	}
 	return failure(device.CallWithContext(ctx, deviceIface+".Connect", 0).Err)
 }
 
@@ -519,11 +602,15 @@ func (a *pairAgent) RequestConfirmation(device dbus.ObjectPath, passkey uint32) 
 	if !a.pairing(device) || passkey > 999999 {
 		return a.reject(device, btvmv1.Error_ERROR_NEEDS_CODE)
 	}
-	if a.audio(device) {
+	if a.audio(device) && a.pairing(device) {
 		return nil
 	}
 	answer := make(chan bool, 1)
 	a.b.mu.Lock()
+	if _, active := a.b.pairing[device]; !active {
+		a.b.mu.Unlock()
+		return dbus.NewError(rejected, []any{"cancelled"})
+	}
 	if a.b.answers == nil {
 		a.b.answers = map[dbus.ObjectPath]chan bool{}
 	}
@@ -541,7 +628,7 @@ func (a *pairAgent) RequestConfirmation(device dbus.ObjectPath, passkey uint32) 
 	defer timer.Stop()
 	select {
 	case same := <-answer:
-		if same {
+		if same && a.pairing(device) {
 			return nil
 		}
 	case <-timer.C:
@@ -649,6 +736,10 @@ var pinPattern = regexp.MustCompile(`^[0-9]{1,16}$`)
 // the state.
 func (a *pairAgent) show(device dbus.ObjectPath, c pairCode) {
 	a.b.mu.Lock()
+	if _, active := a.b.pairing[device]; !active {
+		a.b.mu.Unlock()
+		return
+	}
 	if a.b.codes == nil {
 		a.b.codes = map[dbus.ObjectPath]pairCode{}
 	}

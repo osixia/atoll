@@ -819,6 +819,7 @@ type Command struct {
 	//	*Command_Disconnect
 	//	*Command_Forget
 	//	*Command_Confirm
+	//	*Command_Revoke
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -922,6 +923,15 @@ func (x *Command) GetConfirm() *Confirm {
 	return nil
 }
 
+func (x *Command) GetRevoke() bool {
+	if x != nil {
+		if x, ok := x.Action.(*Command_Revoke); ok {
+			return x.Revoke
+		}
+	}
+	return false
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -956,6 +966,11 @@ type Command_Confirm struct {
 	Confirm *Confirm `protobuf:"bytes,7,opt,name=confirm,proto3,oneof"`
 }
 
+type Command_Revoke struct {
+	// On lock: cancel pending pairings, connections and discovery at once.
+	Revoke bool `protobuf:"varint,8,opt,name=revoke,proto3,oneof"`
+}
+
 func (*Command_Discover) isCommand_Action() {}
 
 func (*Command_Pair) isCommand_Action() {}
@@ -967,6 +982,8 @@ func (*Command_Disconnect) isCommand_Action() {}
 func (*Command_Forget) isCommand_Action() {}
 
 func (*Command_Confirm) isCommand_Action() {}
+
+func (*Command_Revoke) isCommand_Action() {}
 
 // Kept is what osixia-atoll-agent keeps across the starts of the VM, in a private
 // file of its own; never sent.
@@ -1196,7 +1213,7 @@ const file_osixia_atoll_btvm_v1_btvm_proto_rawDesc = "" +
 	"generation\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x124\n" +
 	"\x06stored\x18\x03 \x03(\v2\x1c.osixia.atoll.btvm.v1.StoredR\x06stored\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\"\xea\x01\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\x84\x02\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x1c\n" +
 	"\bdiscover\x18\x02 \x01(\bH\x00R\bdiscover\x12\x14\n" +
@@ -1206,7 +1223,8 @@ const file_osixia_atoll_btvm_v1_btvm_proto_rawDesc = "" +
 	"disconnect\x18\x05 \x01(\tH\x00R\n" +
 	"disconnect\x12\x18\n" +
 	"\x06forget\x18\x06 \x01(\tH\x00R\x06forget\x129\n" +
-	"\aconfirm\x18\a \x01(\v2\x1d.osixia.atoll.btvm.v1.ConfirmH\x00R\aconfirmB\b\n" +
+	"\aconfirm\x18\a \x01(\v2\x1d.osixia.atoll.btvm.v1.ConfirmH\x00R\aconfirm\x12\x18\n" +
+	"\x06revoke\x18\b \x01(\bH\x00R\x06revokeB\b\n" +
 	"\x06action\"7\n" +
 	"\aConfirm\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
@@ -1299,6 +1317,7 @@ func file_osixia_atoll_btvm_v1_btvm_proto_init() {
 		(*Command_Disconnect)(nil),
 		(*Command_Forget)(nil),
 		(*Command_Confirm)(nil),
+		(*Command_Revoke)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

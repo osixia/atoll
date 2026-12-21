@@ -180,6 +180,7 @@ func TestFailedStartupRestoresOnlyVerifiedPredecessorAndKeepsHighWaterMark(t *te
 		t.Fatal(e)
 	}
 	st.HealthDeadlineUnix = time.Now().Add(-time.Second).Unix()
+	st.HealthDeadlineMonotonicNs = 1
 	if e := f.store.save(st); e != nil {
 		t.Fatal(e)
 	}
@@ -284,6 +285,7 @@ func TestFirstVersionAwaitsNoHealthAndLetsTheNextOneIn(t *testing.T) {
 			t.Fatal(e)
 		}
 		st.HealthDeadlineUnix = time.Now().Add(-time.Second).Unix()
+		st.HealthDeadlineMonotonicNs = 1
 		if e := f.store.save(st); e != nil {
 			t.Fatal(e)
 		}

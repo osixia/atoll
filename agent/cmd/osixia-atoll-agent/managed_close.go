@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
@@ -60,11 +61,35 @@ func (m *managedIslets) imposedAllotment(id string, owners *envlist.List, p poli
 	return memoryMiB, cpus
 }
 
-// closeTimes are the times of every islet of the person, each at most most
-// (0 for no bound), and the longest of them.
+// Keep every islet in the close pass, including its companion cleanup,
+// but only count open islets for the net. One bounded read for all of
+// them; if libvirt fails, preserve the budget of every possible guest.
 func (m *managedIslets) closeTimes(ctx context.Context, owners *envlist.List, owner string, p policy.Policy, most time.Duration) (map[string]time.Duration, time.Duration) {
-	times := map[string]time.Duration{}
+	times := m.closeLimits(owners, owner, p, most)
+	if len(times) == 0 {
+		return times, 0
+	}
+	check, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := sysvm.Virsh(check, nil, "domstats", "--state", "--raw")
+	return times, longestOpen(times, string(out), err)
+}
+
+func longestOpen(times map[string]time.Duration, out string, err error) time.Duration {
+	states, seen := parseDomainStates(out)
 	var longest time.Duration
+	for id, limit := range times {
+		name := agentipc.EnvironmentDomain(id)
+		if err == nil && (!seen[name] || states[name] == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF) {
+			continue
+		}
+		longest = max(longest, limit)
+	}
+	return longest
+}
+
+func (m *managedIslets) closeLimits(owners *envlist.List, owner string, p policy.Policy, most time.Duration) map[string]time.Duration {
+	times := map[string]time.Duration{}
 	for id, d := range m.snapshot() {
 		if d.owner != owner {
 			continue
@@ -74,9 +99,8 @@ func (m *managedIslets) closeTimes(ctx context.Context, owners *envlist.List, ow
 			t = min(t, most)
 		}
 		times[id] = t
-		longest = max(longest, t)
 	}
-	return times, longest
+	return times
 }
 
 // closeUnattended closes the islets in times when nobody is there: each
@@ -84,7 +108,7 @@ func (m *managedIslets) closeTimes(ctx context.Context, owners *envlist.List, ow
 // end of its time. A paused islet is resumed to close, its screens staying
 // withdrawn; none ever starts. It returns once every one is off, or could
 // not be read.
-func (m *managedIslets) closeUnattended(ctx context.Context, station *stationLock, times map[string]time.Duration) {
+func (m *managedIslets) closeUnattended(ctx context.Context, station *stationLock, times map[string]time.Duration, deadline func(time.Duration) time.Time) {
 	var wg sync.WaitGroup
 	for id, d := range m.snapshot() {
 		limit, ok := times[id]
@@ -92,7 +116,7 @@ func (m *managedIslets) closeUnattended(ctx context.Context, station *stationLoc
 			continue
 		}
 		wg.Go(func() {
-			if err := m.closeOne(ctx, station, id, d, limit); err != nil {
+			if err := m.closeOne(ctx, station, id, d, func() time.Time { return deadline(limit) }); err != nil {
 				log.Printf("managed islet %s: not closed at the turning off: %v", id, err)
 			}
 		})
@@ -100,8 +124,7 @@ func (m *managedIslets) closeUnattended(ctx context.Context, station *stationLoc
 	wg.Wait()
 }
 
-func (m *managedIslets) closeOne(ctx context.Context, station *stationLock, id string, d *managedIslet, limit time.Duration) error {
-	cutAt := time.Now().Add(limit)
+func (m *managedIslets) closeOne(ctx context.Context, station *stationLock, id string, d *managedIslet, cutAt func() time.Time) error {
 	var asked time.Time
 	for {
 		off, err := m.closeStep(ctx, station, id, d, &asked, cutAt)
@@ -119,7 +142,7 @@ func (m *managedIslets) closeOne(ctx context.Context, station *stationLock, id s
 // closeStep reads the state of the islet and asks, or cuts, what is due;
 // it tells whether the islet is off. Under the operations of the islet and
 // the gate of the lock, as any change of an islet.
-func (m *managedIslets) closeStep(ctx context.Context, station *stationLock, id string, d *managedIslet, asked *time.Time, cutAt time.Time) (bool, error) {
+func (m *managedIslets) closeStep(ctx context.Context, station *stationLock, id string, d *managedIslet, asked *time.Time, cutAt func() time.Time) (bool, error) {
 	d.op.Lock()
 	defer d.op.Unlock()
 	check, cancel := context.WithTimeout(ctx, agentipc.RequestTime)
@@ -143,7 +166,7 @@ func (m *managedIslets) closeStep(ctx context.Context, station *stationLock, id 
 					log.Printf("managed islet %s: %v", id, err)
 				}
 			}
-		case !time.Now().Before(cutAt):
+		case !time.Now().Before(cutAt()):
 			log.Printf("managed islet %s: still on at the turning off, cut", id)
 			_, err = virsh(check, "destroy")
 		case time.Since(*asked) >= closeAsk:

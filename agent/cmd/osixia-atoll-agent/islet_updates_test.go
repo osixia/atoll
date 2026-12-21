@@ -491,7 +491,7 @@ func TestSystemOfferAndSearch(t *testing.T) {
 	if !u.searchEnded(true) || u.searchEnded(true) {
 		t.Fatal("search result must be consumed once")
 	}
-	if got := u.state.Current(u.clock(), policy.Computer{}); got.SystemOffer != "2026.12.2" {
+	if got := u.state.SystemOffer(); got != "2026.12.2" {
 		t.Fatal(got)
 	}
 	if err := u.scheduleSystem("2026.12.2", true); err != nil {
@@ -500,7 +500,66 @@ func TestSystemOfferAndSearch(t *testing.T) {
 	if u.searchEnded(true) {
 		t.Fatal("preparation counted as a search")
 	}
-	if got := u.state.Current(u.clock(), policy.Computer{}); got.SystemOffer != "" || u.systemPrepared != "2026.12.2" {
+	if got := u.state.SystemOffer(); got != "" || u.systemPrepared != "2026.12.2" {
 		t.Fatal(got)
+	}
+}
+
+func TestIsletUpdateSources(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	second, other, _ := ed25519.GenerateKey(nil)
+	s, _, _ := testIslets(t, true)
+	keys := []isletfile.Key{{Publisher: "osixia", Public: public}, {Publisher: "osixia", Public: second}}
+	s.keys = func() []isletfile.Key { return keys }
+	s.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(t.TempDir(), "updates.json"))}
+	id, err := s.add(t.Context(), testManifest, isletfile.Sign(testManifest, private), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := s.entry(id)
+	if entry.PublisherKey != hex.EncodeToString(public) {
+		t.Fatal("initial public key not kept")
+	}
+	r := &agentv1.Request{IsletUpdateOffers: []*agentv1.IsletUpdateOffer{{Environment: id, Version: "2", Size: 1}},
+		IsletCatalogs: signedCatalog(t, other, "2")}
+	if _, plan, err := s.isletUpdates(r); err == nil {
+		t.Fatalf("second trusted key of the publisher offered a replacement: %v, %v", plan, err)
+	}
+	// The catalog of the original signer is last, beyond the former limit of eight.
+	for i := 1; i < policy.MaxCatalogs-1; i++ {
+		r.IsletCatalogs = append(r.IsletCatalogs, signedCatalog(t, other, strconv.Itoa(i+2))...)
+	}
+	r.IsletCatalogs = append(r.IsletCatalogs, signedCatalog(t, private, "2")...)
+	if _, _, err := s.isletUpdates(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.offered(entry, make([]*agentv1.SignedCatalog, maxIsletCatalogs+1), policy.Policy{}, false); err != errIsletOffer {
+		t.Fatal("unbounded batch")
+	}
+	none := func() {
+		t.Helper()
+		// A state that never saw the offer: left out, it adds nothing.
+		s.updates.state = isletupdate.OpenState(filepath.Join(t.TempDir(), "updates.json"))
+		if candidates, _, err := s.isletUpdates(&agentv1.Request{}); err != nil || len(candidates) != 0 {
+			t.Fatalf("unexpected candidates %v, %v", candidates, err)
+		}
+		if _, plan, err := s.isletUpdates(r); err == nil {
+			t.Fatalf("ineligible offer accepted: %v, %v", plan, err)
+		}
+	}
+	keys = keys[1:]
+	none()
+	keys = []isletfile.Key{{Publisher: "osixia", Public: public}}
+	if err := s.trusted.SetReference(id, entry.Person, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	none()
+	if err := s.trusted.Opened([]string{id}); err != nil {
+		t.Fatal(err)
+	}
+	none()
+	entry, _ = s.entry(id)
+	if _, err := s.offered(entry, r.IsletCatalogs, policy.Policy{}, true); err == nil {
+		t.Fatal("explicit renewal of a frozen islet")
 	}
 }

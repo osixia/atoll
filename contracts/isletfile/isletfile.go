@@ -499,24 +499,32 @@ func Sign(manifest []byte, key ed25519.PrivateKey) []byte {
 // not speak for its publisher, is refused; signed by a key we do not know,
 // or not signed, it is unverified and names nobody, as Open gives it.
 func VerifyManifest(raw, signature []byte, keys []Key) (Manifest, bool, error) {
+	m, key, err := VerifyManifestKey(raw, signature, keys)
+	return m, key != nil, err
+}
+
+// VerifyManifestKey is VerifyManifest with the actual signing key, nil
+// for an unverified manifest. Only the public key in the trusted list
+// identifies the signer, not the short identifier in the signature.
+func VerifyManifestKey(raw, signature []byte, keys []Key) (Manifest, *Key, error) {
 	m, err := ParseManifest(raw)
 	if err != nil {
-		return Manifest{}, false, err
+		return Manifest{}, nil, err
 	}
 	var key *Key
 	if signature != nil {
 		if len(signature) != signatureSize {
-			return Manifest{}, false, invalid("%s: size %d", entrySignature, len(signature))
+			return Manifest{}, nil, invalid("%s: size %d", entrySignature, len(signature))
 		}
 		if key, err = verify(raw, signature, keys); err != nil {
-			return Manifest{}, false, err
+			return Manifest{}, nil, err
 		}
 	}
 	if key != nil && (m.Publisher == nil || m.Publisher.ID != key.Publisher) {
-		return Manifest{}, false, fmt.Errorf("%w: the key does not speak for this publisher", ErrBadSignature)
+		return Manifest{}, nil, fmt.Errorf("%w: the key does not speak for this publisher", ErrBadSignature)
 	}
 	if key == nil {
 		m.Publisher = nil
 	}
-	return m, key != nil, nil
+	return m, key, nil
 }

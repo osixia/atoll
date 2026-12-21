@@ -87,7 +87,7 @@ func TestTrialMaxAge(t *testing.T) {
 	if err := s.SetSystem(now.Add(8*day), "2"); err != nil {
 		t.Fatal(err)
 	}
-	if p := s.Current(now.Add(8*day), c); !p.Overdue || p.Deferrable {
+	if p := currentPlan(t, s, now.Add(8*day), c); !p.Overdue || p.Deferrable {
 		t.Fatal(p)
 	}
 	if err := s.Ready(now.Add(8*day), c, "2", strings.Repeat("a", 64), "b"); err != nil {

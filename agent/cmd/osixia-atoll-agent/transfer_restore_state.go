@@ -13,6 +13,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/transferstate"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 const transferStateFile = "portable-state.json"
@@ -126,6 +127,15 @@ func (t *policyTransfer) completePersonalState(ctx context.Context) error {
 	for name, data := range restored {
 		if name == "catalog-tokens.json" {
 			return transferstate.ErrInvalid
+		}
+		if name == transferstate.GivenCatalogTokens {
+			if t.store == nil {
+				return transferstate.ErrInvalid
+			}
+			if err := t.store.WithCatalogTokens(id, policy.Import, func(policy.Policy) error { return folder.Write(name, data) }); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := folder.Write(name, data); err != nil {
 			return err

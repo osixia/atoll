@@ -283,3 +283,61 @@ func TestMDMFilesAndRemoval(t *testing.T) {
 		t.Fatalf("after removal %+v", e)
 	}
 }
+
+func TestMDMIncompleteSet(t *testing.T) {
+	for _, path := range []string{computerFile, filepath.Join(peopleDir, "p1.json"), mdmInventory} {
+		t.Run(path, func(t *testing.T) {
+			_, dir := managedStore(t)
+			if err := os.Remove(filepath.Join(dir, mdmDir, path)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(dir); err == nil {
+				t.Fatal("missing document silently lifted its locks")
+			}
+			system := &Store{dir: dir}
+			if err := system.loadSystemMDM(); (err == nil) != (path == filepath.Join(peopleDir, "p1.json")) {
+				t.Fatalf("system documents: %v", err)
+			}
+		})
+	}
+}
+
+func TestMDMAtomicPublication(t *testing.T) {
+	s, dir := managedStore(t)
+	old, err := os.ReadFile(filepath.Join(dir, mdmDir, computerFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := signed(t, policy.MDMComputer, "", 2, nil, policy.Computer{})
+	if changed, err := s.InstallMDM(testAnchor, [][]byte{next}); !changed || err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(dir)
+	if err != nil || !again.Computer().ExportAllowed() || !again.Effective("p1").USB.Imposed {
+		t.Fatal("incomplete set", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, mdmDir, computerFile), old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir); err == nil {
+		t.Fatal("mixed revisions accepted")
+	}
+}
+
+func TestMDMFailedPublicationPreservesCurrentSet(t *testing.T) {
+	s, dir := managedStore(t)
+	// Fail during staging, after writing the computer but before publishing.
+	next := *s.mdm
+	next.computer = &mdmDoc{raw: []byte("{}")}
+	next.people = map[string]*mdmDoc{"../invalid": s.mdm.people["p1"]}
+	if published, err := s.publishMDM(&next); published || err == nil {
+		t.Fatal("published incomplete set")
+	}
+	again, err := Open(dir)
+	if err != nil || again.Computer().ExportAllowed() || !again.Effective("p1").USB.Imposed {
+		t.Fatal("lost active restrictions", err)
+	}
+	if staged, err := filepath.Glob(filepath.Join(dir, ".mdm-*")); err != nil || len(staged) != 0 {
+		t.Fatal("staging directory retained", err)
+	}
+}

@@ -44,3 +44,42 @@ func TestCodeRules(t *testing.T) {
 		t.Fatal("security key")
 	}
 }
+
+func TestCodeMinimumLocks(t *testing.T) {
+	mdm := &MDMLayer[Policy]{Document: Policy{PINMin: &Setting[int]{Value: 8}, CodeMin: &Setting[int]{Value: 16}}, Locks: map[string]Lock{}}
+	if pin, code := ResolvePolicy(Policy{}, mdm).CodeRules(); pin != 8 || code != 16 {
+		t.Fatalf("proposed minimums: %d %d", pin, code)
+	}
+	for _, key := range []string{"pinMin", "codeMin"} {
+		for _, lock := range []Lock{"", LockPerson, LockAll} {
+			mdm.Locks = map[string]Lock{}
+			if lock != "" {
+				mdm.Locks[key] = lock
+			}
+			asked := ResolvePolicy(Policy{}, mdm)
+			asked.Locked = nil
+			wantPin, wantCode := 8, 16
+			// The administrator selects Atoll's built-in minimum for one field.
+			if key == "pinMin" {
+				asked.PINMin = nil
+				wantPin = DefaultPINMin
+			} else {
+				asked.CodeMin = nil
+				wantCode = DefaultCodeMin
+			}
+			local, err := LocalizePolicy(Policy{}, asked, mdm, Administer)
+			if lock == LockAll {
+				if err != ErrLockedByOrganization {
+					t.Fatalf("%s: %v", key, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pin, code := ResolvePolicy(local, mdm).CodeRules(); pin != wantPin || code != wantCode {
+				t.Fatalf("%s %q: %d %d", key, lock, pin, code)
+			}
+		}
+	}
+}

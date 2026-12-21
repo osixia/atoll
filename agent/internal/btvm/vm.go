@@ -67,6 +67,7 @@ type Manager struct {
 	// disconnected, and it is not connected again when the VM starts. Set
 	// before Run.
 	Refuse func(address, icon string) bool
+	Locked func() bool
 	// Used, when set, is told, in its own goroutine, of a keyboard or a
 	// mouse paired that reaches the host for the first time since it
 	// connected: its address, its name, whether a keyboard; osixia-atoll-agent
@@ -112,11 +113,12 @@ type Manager struct {
 	failed bool
 	// conn is the port of the running VM, where Setup and commands go;
 	// write serialises them. generation is the last Setup sent.
-	conn       net.Conn
-	write      sync.Mutex
-	generation uint64
-	nextID     uint64
-	waiting    map[uint64]chan btvmv1.Error
+	conn           net.Conn
+	write          sync.Mutex
+	generation     uint64
+	nextID         uint64
+	revokedThrough uint64
+	waiting        map[uint64]chan btvmv1.Error
 	// audio holds the sockets of the sound, by AudioKey.
 	audio map[string]*audioRelay
 	// The keyboards and mice of the devices (input.go): their input devices
@@ -478,6 +480,11 @@ func (m *Manager) sendSetup() error {
 func (m *Manager) send(conn net.Conn, msg *btvmv1.HostMessage) error {
 	m.write.Lock()
 	defer m.write.Unlock()
+	// Serialize the last permission check with Revoke. This also covers
+	// reconnection requests generated inside the manager.
+	if c := msg.GetCommand(); c != nil && startsBluetooth(c) && m.revoked(c.Id) {
+		return errNotRunning
+	}
 	_ = conn.SetWriteDeadline(time.Now().Add(silence))
 	return frame.Write(conn, msg, MaxFrame)
 }
@@ -496,6 +503,20 @@ func (m *Manager) result(r *btvmv1.Result) {
 // adapter.
 func (m *Manager) keep(k *btvmv1.Keys) {
 	m.mu.Lock()
+	// Never import new keys from a pairing crossing the lock.
+	if m.locked() {
+		if m.keys == nil || k.Address != m.keys.Address {
+			m.mu.Unlock()
+			return
+		}
+		allowed := &btvmv1.Keys{Address: k.Address}
+		for _, old := range m.keys.Stored {
+			if slices.ContainsFunc(k.Stored, func(current *btvmv1.Stored) bool { return proto.Equal(old, current) }) {
+				allowed.Stored = append(allowed.Stored, old)
+			}
+		}
+		k = allowed
+	}
 	changed := m.keys == nil || !proto.Equal(m.keys, k)
 	if changed {
 		m.keys = k
@@ -533,6 +554,9 @@ func (m *Manager) Command(ctx context.Context, c *btvmv1.Command) (btvmv1.Error,
 	defer cancel()
 	select {
 	case e := <-w:
+		if startsBluetooth(c) && m.revoked(c.Id) {
+			return btvmv1.Error_ERROR_REJECTED, nil
+		}
 		return e, nil
 	case <-ctx.Done():
 		m.forget(c.Id)
