@@ -14,7 +14,7 @@ Homepage: https://atoll.osixia.net
 
 Package: osixia-atoll-agent
 Architecture: amd64
-Depends: ${misc:Depends}, libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-system-arm, qemu-efi-aarch64, qemu-utils, ovmf, swtpm, swtpm-tools, apparmor, cryptsetup-bin, e2fsprogs, nftables, iproute2, util-linux, libnss-systemd
+Depends: ${misc:Depends}, libvirt-daemon, libvirt-daemon-driver-qemu, libvirt-clients, qemu-system-x86, qemu-system-arm, qemu-system-modules-spice, qemu-system-modules-opengl, qemu-efi-aarch64, qemu-utils, ovmf, swtpm, swtpm-tools, apparmor, cryptsetup-bin, e2fsprogs, nftables, iproute2, util-linux, libnss-systemd
 Recommends: fido2-tools, osixia-atoll-guest-tools (>= ${osixia:Minimum})
 Description: Osixia Atoll, its privileged agent
  osixia-atoll-agent, which takes the security decisions of Osixia Atoll: people and
@@ -126,7 +126,7 @@ Description: Osixia Atoll, the islet builder
 
 Package: osixia-atoll-desktop
 Architecture: all
-Depends: ${misc:Depends}, osixia-atoll-recover (>= ${osixia:Minimum}), osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum})
+Depends: ${misc:Depends}, libvirt-daemon-system, osixia-atoll-recover (>= ${osixia:Minimum}), osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum})
 Description: Osixia Atoll, as a session added to this Linux
  Installs Osixia Atoll beside the desktop of this computer: its session at
  the login screen, its agent and its system VMs. The firewall VM runs
@@ -134,7 +134,8 @@ Description: Osixia Atoll, as a session added to this Linux
 
 Package: osixia-atoll-station
 Architecture: all
-Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum}), osixia-atoll-install (>= ${osixia:Minimum}), systemd-resolved, systemd-timesyncd, upower, power-profiles-daemon
+Depends: ${misc:Depends}, libvirt-daemon-config-network, libvirt-daemon-config-nwfilter, libvirt-daemon-driver-network, libvirt-daemon-driver-nodedev, libvirt-daemon-driver-nwfilter, libvirt-daemon-driver-storage, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-ui (>= ${osixia:Minimum}), osixia-atoll-viewer (>= ${osixia:Minimum}), osixia-atoll-guest-gateway (>= ${osixia:Minimum}), osixia-atoll-session (>= ${osixia:Minimum}), osixia-atoll-guest-tools (>= ${osixia:Minimum}), osixia-atoll-vm-usb (>= ${osixia:Minimum}), osixia-atoll-vm-net (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum}), osixia-atoll-vm-vpn (>= ${osixia:Minimum}), osixia-atoll-vm-bt (>= ${osixia:Minimum}), osixia-atoll-vm-portal (>= ${osixia:Minimum}), osixia-atoll-install (>= ${osixia:Minimum}), systemd-resolved, systemd-timesyncd, upower, power-profiles-daemon
+Conflicts: libvirt-daemon-driver-secret
 Description: Osixia Atoll, the system of its ISO
  What the system of Osixia Atoll's ISO is made of, with Debian
  (ARCHITECTURE.md 13.3).

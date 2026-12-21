@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,7 +31,7 @@ var basePackages = []string{
 	"fsverity",
 	// systemd-veritysetup, for the installation's initramfs (iso.go) and
 	// cryptsetup for the installer and the vaults.
-	"systemd-cryptsetup",
+	"systemd-cryptsetup", "systemd-tpm",
 	// What systemd loads to open root and data by the TPM (ARCHITECTURE.md
 	// 6.0.1), in the system and its initramfs (tpmLibraries).
 	"libtss2-esys-3.0.2-0t64", "libtss2-rc0t64", "libtss2-mu-4.0.1-0t64", "libtss2-tctildr0t64", "libtss2-tcti-device0t64",
@@ -199,6 +200,33 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 	return r.install(ctx, w, filepath.Join(InOut, "system.pub"), []byte(public+"\n"), 0o644)
 }
 
+func checkQEMUDisplay(ctx context.Context, tree string, output func(context.Context, string, ...string) (string, error)) error {
+	// Partial test builds can omit the agent and its dependencies.
+	if _, err := os.Stat(filepath.Join(tree, "usr/libexec/osixia-atoll/osixia-atoll-agent")); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, probe := range []struct{ flag, arg, name string }{
+		{"-spice", "help", "spice"},
+		{"-device", "virtio-vga-gl,help", "virtio-vga-gl"},
+	} {
+		out, err := output(ctx, tree, "qemu-system-x86_64", probe.flag, probe.arg)
+		// -spice help prints the options on stdout and exits with 1.
+		var exit *exec.ExitError
+		if err != nil && !(probe.flag == "-spice" && errors.As(err, &exit) && exit.ExitCode() == 1) {
+			return fmt.Errorf("checking QEMU %s in the system tree: %w", probe.name, err)
+		}
+		// QEMU can exit successfully even for an unknown device.
+		options, found := strings.CutPrefix(out, probe.name+" options:\n")
+		if !found || !strings.Contains(options, "=<") {
+			return fmt.Errorf("QEMU in the system tree did not list %s options", probe.name)
+		}
+	}
+	return nil
+}
+
 func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public string, enrollments []Enrollment, pcrPublic []byte) error {
 	b := w.Builder()
 	if err := r.RemoveAll(ctx, w.Host(InTree)); err != nil {
@@ -254,6 +282,12 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 		}
 	}
 	if err := checkModules(w.Host(modules)); err != nil {
+		return err
+	}
+	if err := checkLibvirtDrivers(w.Host(InTree)); err != nil {
+		return err
+	}
+	if err := checkQEMUDisplay(ctx, w.Host(InTree), r.commandOutput); err != nil {
 		return err
 	}
 	osRelease, err := os.ReadFile(filepath.Join(w.Host(InTree), "usr/lib/os-release"))
@@ -313,19 +347,27 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	}
 	// root encrypted, opened by the TPM: systemd-cryptsetup and the
 	// libraries it loads, which dracut does not follow (its tpm2-tss module
-	// wants tpm2-tools); systemd-pcrphase, which measures enter-initrd in
+	// wants tpm2-tools); systemd-pcrextend, which measures enter-initrd in
 	// PCR 11 before root is opened and leave-initrd when the initramfs
 	// ends, after which the TPM gives root's key no more (pcrpolicy.go).
 	// No code typed before root (ARCHITECTURE.md 6.0.1, « Récupération »):
 	// no password agent, the TPM's refusal said, then the computer off.
 	args := append([]string{"dracut", "--tmpdir", "/tmp", "--force", "--no-hostonly",
-		"--add", "ostree systemd-cryptsetup systemd-pcrphase shutdown", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
+		"--add", "ostree systemd-cryptsetup systemd-pcrextend shutdown", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
 		"--include", noCodeDir, "/", "--install", "cat sleep"}, initramfsTrim...)
 	for _, l := range tpm {
 		args = append(args, "--install", l)
 	}
-	args = append(args, "--kver", kver, filepath.Join("/usr/lib/modules", kver, "initramfs.img"))
+	initrd := filepath.Join("/usr/lib/modules", kver, "initramfs.img")
+	args = append(args, "--kver", kver, initrd)
 	if err := r.Chroot(ctx, w.Host(InTree), args...); err != nil {
+		return err
+	}
+	list, err := r.Output(ctx, w.Host(InTree), "3cpio", "--list", initrd)
+	if err != nil {
+		return err
+	}
+	if err := checkPCRPhaseFiles(list); err != nil {
 		return err
 	}
 	if o.ISO {
@@ -662,3 +704,19 @@ func (r *Runner) installFiles(ctx context.Context, w Work, in string, files []tr
 }
 
 var errNoBuild = errors.New("no system built in this work directory: run build first")
+
+// Check the assembled tree as well as the package conflict: a distribution
+// update could move the driver or its credential requirement to another package.
+func checkLibvirtDrivers(tree string) error {
+	for _, path := range []string{
+		"usr/lib/x86_64-linux-gnu/libvirt/connection-driver/libvirt_driver_secret.so",
+		"usr/lib/systemd/system/libvirtd.service.d/10-secret.conf",
+	} {
+		if _, err := os.Lstat(filepath.Join(tree, path)); err == nil {
+			return fmt.Errorf("unexpected libvirt secret driver file in system tree: %s", path)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}

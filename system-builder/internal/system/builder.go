@@ -20,7 +20,7 @@ const DefaultMirror = "http://deb.debian.org/debian"
 // Tools of the build tree: OSTree, the initramfs, the UKI and the disk.
 // ostree itself is replaced by the rebuild below.
 var builderPackages = []string{
-	"ostree", "composefs", "dracut", "systemd-ukify", "systemd-boot-efi",
+	"ostree", "composefs", "dracut", "systemd-ukify", "systemd-tpm", "systemd-boot-efi",
 	"systemd-repart", "e2fsprogs", "dosfstools", "mtools", "fsverity",
 	"kmod", "xz-utils", "binutils", "ca-certificates", "dpkg-dev",
 	"build-essential", "locales",

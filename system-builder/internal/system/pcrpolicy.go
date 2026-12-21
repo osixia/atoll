@@ -18,7 +18,7 @@ import (
 // The key of the PCR 11 policy (ARCHITECTURE.md 6.0.1, « Liaison au TPM »,
 // and 6.3): for each UKI, ukify signs with it the values PCR 11 takes in
 // the initramfs of that UKI (systemd-stub measures the UKI, then
-// systemd-pcrphase the phase enter-initrd), and puts the signature
+// systemd-pcrextend the phase enter-initrd), and puts the signature
 // (.pcrsig) and the public key (.pcrpkey) in the UKI. osixia-atoll-agent
 // binds root to PCR 7 and to this policy: the TPM gives root's key to a
 // UKI the key signed, in its initramfs alone. Kept like db: keygen makes a
@@ -165,4 +165,27 @@ func uniqueSection(f *pe.File, name string) ([]byte, error) {
 		return nil, fmt.Errorf("%s too large", name)
 	}
 	return io.ReadAll(io.LimitReader(found.Open(), int64(n)))
+}
+
+// dracut treats the files of the PCR module as optional. Check the
+// resulting archive before signing the UKIs, including the activation link.
+func checkPCRPhaseFiles(list string) error {
+	const unit = "usr/lib/systemd/system/systemd-pcrphase-initrd.service"
+	for _, path := range []string{
+		"usr/lib/systemd/systemd-pcrextend",
+		unit,
+		"usr/lib/systemd/system/initrd.target.wants/systemd-pcrphase-initrd.service",
+	} {
+		found := false
+		for line := range strings.SplitSeq(list, "\n") {
+			if strings.TrimPrefix(line, "./") == path {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("system initramfs missing %s", path)
+		}
+	}
+	return nil
 }

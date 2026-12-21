@@ -97,6 +97,15 @@ func (r *Runner) redact(line string) string {
 
 // Output runs a command as root inside tree and returns what it printed.
 func (r *Runner) Output(ctx context.Context, tree string, args ...string) (string, error) {
+	out, err := r.commandOutput(ctx, tree, args...)
+	if err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// commandOutput preserves stdout even when the command exits unsuccessfully.
+func (r *Runner) commandOutput(ctx context.Context, tree string, args ...string) (string, error) {
 	helper := []string{r.Self, ChrootHelper, tree, "/", "--"}
 	helper = append(helper, args...)
 	if !r.Root {
@@ -106,7 +115,7 @@ func (r *Runner) Output(ctx context.Context, tree string, args ...string) (strin
 	cmd.Stderr = r.Log
 	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", strings.Join(args, " "), err)
+		return string(out), fmt.Errorf("%s: %w", strings.Join(args, " "), err)
 	}
 	return string(out), nil
 }

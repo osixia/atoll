@@ -3,6 +3,7 @@ package system
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -63,5 +64,32 @@ func TestCheckUKIPolicyNotPE(t *testing.T) {
 	}
 	if err := checkUKIPolicy(path, nil); err == nil {
 		t.Fatal("not a PE accepted")
+	}
+}
+
+func TestPCRPhaseFiles(t *testing.T) {
+	paths := []string{
+		"usr/lib/systemd/systemd-pcrextend",
+		"usr/lib/systemd/system/systemd-pcrphase-initrd.service",
+		"usr/lib/systemd/system/initrd.target.wants/systemd-pcrphase-initrd.service",
+	}
+	list := strings.Join(paths, "\n") + "\n"
+	if err := checkPCRPhaseFiles(list); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		incomplete := strings.Replace(list, path, path+".bak", 1)
+		if err := checkPCRPhaseFiles(incomplete); err == nil || !strings.Contains(err.Error(), path) {
+			t.Errorf("missing %s: got %v", path, err)
+		}
+	}
+}
+
+func TestTPMPackages(t *testing.T) {
+	if !slices.Contains(builderPackages, "systemd-tpm") {
+		t.Error("ukify needs systemd-measure in the builder")
+	}
+	if !slices.Contains(basePackages, "systemd-tpm") {
+		t.Error("dracut needs systemd-pcrextend in the system tree")
 	}
 }
