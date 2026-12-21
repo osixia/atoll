@@ -44,7 +44,7 @@ packages=(
 	cryptsetup-bin e2fsprogs
 	# osixia-atoll-agent: a vault opened by a security key, the tools of libfido2
 	fido2-tools
-	# a Windows environment, in development: its TPM
+	# the virtual TPM of every islet (osixia-atoll-swtpm)
 	swtpm
 	# compressed initramfs of the system VMs
 	zstd

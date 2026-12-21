@@ -90,7 +90,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 3.13.6 Rôles conformes à PA-022 | Rien d’écrit | Idem | écart à trancher / écart à trancher | 12.10 |
 | 3.13.7 Authentification forte de l’administration | Code administrateur seul ; sans code administrateur, la session ouverte a les fonctions réservées (limite écrite) | Idem | écart à trancher / écart à trancher | 12.10 |
 | 3.14.1 Démarrage sécurisé de chaque îlot | Windows avec Secure Boot ; Linux sans ; menu UEFI non verrouillé ; non écrit | Idem | écart à trancher / écart à trancher | 11.1, `contracts/isletdomain/domain.go` |
-| 3.14.2, 3.14.3 vTPM par îlot, cloisonné | `swtpm` par îlot, sous l’identité de l’îlot, confiné par son profil ; codé pour Windows, pas pour Linux | Idem | partiel / partiel | 11.1, 11.2.2 |
+| 3.14.2, 3.14.3 vTPM par îlot, cloisonné | `swtpm` par îlot, Linux comme Windows (`tpm-tis` pour l’ARM64 émulé), sous l’identité de l’îlot, confiné par son profil | Idem | codé / codé | 11.1, 11.2.2 |
 | 3.15.1 Authentification avant tout accès aux îlots | Coffre obligatoire, ouvert par le code de déverrouillage | Ouverture de session Linux en plus | codé / codé | [2.1](architecture/installation.md#le-coffre), 6.0.1 |
 | 3.15.2 Authentification forte | Un facteur ; clé FIDO2 possible, imposable par la politique | Idem | partiel / partiel | 6.0.1 |
 | 3.16.1 Savoir avec quel îlot on interagit | Barre dessinée par l’hôte | Idem | fait / fait | 10.7 |

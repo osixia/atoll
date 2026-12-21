@@ -21,7 +21,7 @@ func TestManagedIsletNetworkRequiresItsFilteredTAP(t *testing.T) {
 	definition, err := (isletdomain.Domain{
 		ID: "islet-00000001", UID: 64001, GID: 109, TAP: "at-env4", MAC: "52:54:00:10:20:30", PrivateDisk: true,
 		GuestAgent: agentipc.ManagedGuestAgentSocket("islet-00000001"), Files: agentipc.ManagedFilesSocket("islet-00000001"),
-		MemoryMiB: 1024, CPUs: 1, Screens: 1,
+		TPMSocket: agentipc.ManagedTPMSocket("islet-00000001"), MemoryMiB: 1024, CPUs: 1, Screens: 1,
 	}).Definition("linux")
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +55,7 @@ func TestManagedNetworkChecksTheOriginalDiskOfALiveTransientIslet(t *testing.T) 
 	def, err := (isletdomain.Domain{
 		ID: id, UID: 64001, GID: 64001, TAP: "at-env4", MAC: "52:54:00:10:20:30",
 		Disk: path, PrivateDisk: true, Transient: true, MemoryMiB: 1024, CPUs: 1, Screens: 1,
+		TPMSocket: agentipc.ManagedTPMSocket(id),
 	}).Definition("linux")
 	if err != nil {
 		t.Fatal(err)

@@ -167,7 +167,8 @@ func testIsletLifecycle(t *testing.T, label, uid, gid, tpm string) {
 			t.Fatalf("state %q, expected %q", state, want)
 		}
 	}
-	if diskFormat == "qcow2" && uid == "64991" && !externalTPM {
+	// The model of a Linux islet, with its TPM (ARCHITECTURE.md 11.1).
+	if diskFormat == "qcow2" && uid == "64991" && externalTPM {
 		uidNo, uidErr := strconv.Atoi(uid)
 		gidNo, gidErr := strconv.Atoi(gid)
 		if uidErr != nil || gidErr != nil {
@@ -177,6 +178,7 @@ func testIsletLifecycle(t *testing.T, label, uid, gid, tpm string) {
 			ID: id, Name: "Îlot pilote", Disk: disk, NVRAM: vars, Console: console,
 			Network: devices.network, MAC: devices.mac, Cache: "none",
 			MemoryMiB: 1024, CPUs: 1, Screens: 1, UID: uidNo, GID: gidNo,
+			TPMSocket: agentipc.ManagedTPMSocket(id),
 		}
 		definition, err = domain.Definition("linux")
 		if err != nil {

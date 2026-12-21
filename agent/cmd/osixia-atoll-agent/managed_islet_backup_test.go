@@ -88,6 +88,7 @@ func TestTransientDiskStartsWithoutEnablingBackups(t *testing.T) {
 		ID: "islet-00000001", UID: 64001, GID: 64001, PrivateDisk: true, Transient: true,
 		Disk:      agentipc.IsletStorage + "/0123456789abcdef/islet-00000001/disk.qcow2",
 		NVRAM:     agentipc.IsletStorage + "/0123456789abcdef/islet-00000001/uefi-vars.fd",
+		TPMSocket: agentipc.ManagedTPMSocket("islet-00000001"),
 		MemoryMiB: 1024, CPUs: 1, Screens: 1,
 	}
 	raw, err := d.Definition("linux")

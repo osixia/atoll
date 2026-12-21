@@ -67,8 +67,9 @@ func backupDiskUse(action string) managedDiskUse {
 }
 
 // stoppedDefinition checks the islet is off (unless inspecting), its TPM
-// emulator stopped, publishes its storage and gives the files of its
-// definition, its boot variables its own account's.
+// emulator stopped and in its definition (withTPM), publishes its storage
+// and gives the files of its definition, its boot variables its own
+// account's.
 func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, use managedDiskUse) (*vaultv1.ManagedBackup, error) {
 	virsh, err := managedDomain(ctx, id, d.uuid)
 	if err != nil {
@@ -100,6 +101,11 @@ func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, use man
 	out, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
 	if err != nil {
 		return nil, err
+	}
+	if use != diskForInspection {
+		if out, err = d.withTPM(ctx, id, out, isletVirsh); err != nil {
+			return nil, err
+		}
 	}
 	backup, err := managedDiskDefinition(out, id, d.uuid, d.display.hypervisorUID, use)
 	if err != nil {

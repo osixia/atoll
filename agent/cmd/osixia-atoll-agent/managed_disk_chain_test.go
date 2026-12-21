@@ -125,6 +125,7 @@ func TestManagedIdentityAcceptsThePinnedChain(t *testing.T) {
 		def, err := (isletdomain.Domain{
 			ID: id, UID: 64001, GID: 64001, TAP: "at-env4", MAC: "52:54:00:10:20:30",
 			Disk: path, PrivateDisk: true, Transient: transient, MemoryMiB: 1024, CPUs: 1, Screens: 1,
+			TPMSocket: agentipc.ManagedTPMSocket(id),
 		}).Definition("linux")
 		if err != nil {
 			t.Fatal(err)

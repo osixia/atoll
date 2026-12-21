@@ -104,9 +104,9 @@ func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys 
 		GuestAgent: agentipc.ManagedGuestAgentSocket(entry.ID), Files: agentipc.ManagedFilesSocket(entry.ID),
 		UID: int(uid), GID: int(gid), PrivateDisk: true, Cache: "none", Transient: m.Wishes.Ephemeral,
 		MemoryMiB: min(m.Wishes.MemoryMiB, memoryMiB), CPUs: min(m.Wishes.CPUs, runtime.NumCPU()), Screens: m.Wishes.Screens,
-	}
-	if m.System == "windows" {
-		domain.TPMSocket = agentipc.ManagedTPMSocket(entry.ID)
+		// Linux and Windows alike (ARCHITECTURE.md 11.1): its swtpm, started
+		// under its identity at each cold start (managed_tpm.go).
+		TPMSocket: agentipc.ManagedTPMSocket(entry.ID),
 	}
 	// The account is in the render group (ARCHITECTURE.md 11.1), libvirt
 	// labelling only the copy of the node in the private /dev of the QEMU.

@@ -41,8 +41,11 @@ func (d Domain) Definition(system string) (string, error) {
 	if d.PrivateDisk && d.UID == 0 {
 		return "", fmt.Errorf("a private disk requires dedicated QEMU credentials")
 	}
-	if d.TPMSocket != "" && (system != "windows" || d.UID == 0 || d.TPMSocket != agentipc.ManagedTPMSocket(d.ID)) {
-		return "", fmt.Errorf("an external TPM requires a dedicated Windows islet")
+	// Every islet with its own identity has its virtual TPM, served by the
+	// swtpm osixia-atoll-agent starts under that identity (ARCHITECTURE.md
+	// 11.1, 11.2.2), never one libvirt would start itself.
+	if d.UID != 0 && d.TPMSocket != agentipc.ManagedTPMSocket(d.ID) || d.UID == 0 && d.TPMSocket != "" {
+		return "", fmt.Errorf("a dedicated islet requires its managed TPM")
 	}
 	if d.TAP != "" && (d.UID == 0 || d.Network != "" || d.MAC == "") {
 		return "", fmt.Errorf("a filtered TAP requires dedicated QEMU credentials and a MAC address")
@@ -78,12 +81,14 @@ func (d Domain) Definition(system string) (string, error) {
 	// and shares to cpu.weight.
 	data := struct {
 		Domain
-		DomainType      string
-		Extra           []int
-		HighMiB, MaxMiB int
-	}{Domain: d, DomainType: "kvm", HighMiB: d.MemoryMiB + GraphicsHighMiB, MaxMiB: d.MemoryMiB + GraphicsMaxMiB}
+		DomainType, TPMModel string
+		Extra                []int
+		HighMiB, MaxMiB      int
+	}{Domain: d, DomainType: "kvm", TPMModel: "tpm-crb", HighMiB: d.MemoryMiB + GraphicsHighMiB, MaxMiB: d.MemoryMiB + GraphicsMaxMiB}
 	if emulated {
-		data.DomainType = "qemu"
+		// The virt machine has no CRB interface: libvirt gives it the TIS
+		// one on its system bus (tpm-tis-device).
+		data.DomainType, data.TPMModel = "qemu", "tpm-tis"
 	}
 	for screen := 1; screen < d.Screens; screen++ {
 		data.Extra = append(data.Extra, screen)
@@ -180,6 +185,17 @@ const commonDevices = `    <disk type='file' device='disk'>
     <memballoon model='none'/>
 `
 
+// The virtual TPM of every islet (ARCHITECTURE.md 11.1, 11.2.2): the swtpm
+// osixia-atoll-agent starts under the islet's identity, its state beside the
+// disk; libvirt's own emulator only for a definition without that identity.
+var _ = template.Must(models.New("tpm").Parse(`{{if .TPMSocket}}    <tpm model='{{.TPMModel}}'>
+      <backend type='external'><source type='unix' mode='connect' path='{{x .TPMSocket}}'/></backend>
+    </tpm>
+{{else if .TPM}}    <tpm model='{{.TPMModel}}'>
+      <backend type='emulator' version='2.0'><source type='dir' path='{{x .TPM}}'/></backend>
+    </tpm>
+{{end}}`))
+
 var linuxModel = template.Must(models.New("linux").Parse(commonStart + `  <os firmware='efi'>
     <type arch='x86_64' machine='q35'>hvm</type>
     <firmware><feature enabled='no' name='secure-boot'/></firmware>
@@ -194,7 +210,7 @@ var linuxModel = template.Must(models.New("linux").Parse(commonStart + `  <os fi
   <on_reboot>restart</on_reboot>
   <devices>
 ` + commonDevices + `    <input type='keyboard' bus='virtio'/>
-    <graphics type='spice'>
+{{template "tpm" .}}    <graphics type='spice'>
       <listen type='socket'{{if .Display}} socket='{{x .Display}}'{{end}}/>
       <image compression='off'/>
       <streaming mode='off'/>
@@ -223,7 +239,7 @@ var armLinuxModel = template.Must(models.New("linux-arm64").Parse(commonStart + 
   <on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot>
   <devices>
 ` + commonDevices + `    <input type='keyboard' bus='virtio'/>
-    <graphics type='spice'>
+{{template "tpm" .}}    <graphics type='spice'>
       <listen type='socket'{{if .Display}} socket='{{x .Display}}'{{end}}/>
       <image compression='off'/><streaming mode='off'/>
       <clipboard copypaste='yes'/><filetransfer enable='no'/>
@@ -262,11 +278,7 @@ var windowsModel = template.Must(models.New("windows").Parse(commonStart + `  <o
   <on_reboot>restart</on_reboot>
   <devices>
 ` + commonDevices + `    <input type='keyboard' bus='usb'/>
-    <tpm model='tpm-crb'>
-      {{if .TPMSocket}}<backend type='external'><source type='unix' mode='connect' path='{{x .TPMSocket}}'/></backend>
-      {{else}}<backend type='emulator' version='2.0'><source type='dir' path='{{x .TPM}}'/></backend>{{end}}
-    </tpm>
-    <graphics type='spice'>
+{{template "tpm" .}}    <graphics type='spice'>
       <listen type='socket'{{if .Display}} socket='{{x .Display}}'{{end}}/>
       <image compression='off'/>
       <streaming mode='off'/>
@@ -323,4 +335,40 @@ func WithVirtualization(raw []byte, on bool) ([]byte, bool, error) {
 		raw = bytes.Replace(raw, []byte("</cpu>"), []byte("<feature policy='disable' name='vmx'/><feature policy='disable' name='svm'/></cpu>"), 1)
 	}
 	return raw, true, nil
+}
+
+// WithManagedTPM gives the definition raw of a stopped islet id, as libvirt
+// gives it, the virtual TPM Definition writes, when it has none: an islet
+// defined before every islet had its TPM starts with a new, empty one
+// (ARCHITECTURE.md 11.2.2). It tells whether it changed; a definition with
+// its TPM is left as it is, checked by whoever reads its state.
+func WithManagedTPM(raw []byte, id string) ([]byte, bool, error) {
+	var def struct {
+		OS struct {
+			Type struct {
+				Arch string `xml:"arch,attr"`
+			} `xml:"type"`
+		} `xml:"os"`
+		TPMs []struct{} `xml:"devices>tpm"`
+	}
+	if err := xml.Unmarshal(raw, &def); err != nil {
+		return nil, false, err
+	}
+	if len(def.TPMs) != 0 {
+		return raw, false, nil
+	}
+	if bytes.Count(raw, []byte("</devices>")) != 1 || bytes.Contains(raw, []byte("<tpm")) {
+		return nil, false, errors.New("unexpected devices in the islet definition")
+	}
+	model := "tpm-crb"
+	switch def.OS.Type.Arch {
+	case "x86_64":
+	case "aarch64":
+		model = "tpm-tis"
+	default:
+		return nil, false, errors.New("unexpected architecture in the islet definition")
+	}
+	device := "<tpm model='" + model + "'><backend type='external'><source type='unix' mode='connect' path='" +
+		Escape(agentipc.ManagedTPMSocket(id)) + "'/></backend></tpm>\n  </devices>"
+	return bytes.Replace(raw, []byte("</devices>"), []byte(device), 1), true, nil
 }

@@ -36,7 +36,7 @@ func unboundFixture(t *testing.T, dir string) (*envlist.List, envlist.Entry, str
 		ID: entry.ID, UUID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", UID: uid, GID: uid, TAP: vpn.Tap(entry.Index), MAC: "52:54:00:10:20:30",
 		Disk: filepath.Join(agentipc.IsletStorage, "alice", entry.ID, "disk.qcow2"), PrivateDisk: true,
 		GuestAgent: agentipc.ManagedGuestAgentSocket(entry.ID), Files: agentipc.ManagedFilesSocket(entry.ID),
-		MemoryMiB: 1024, CPUs: 1, Screens: 1,
+		TPMSocket: agentipc.ManagedTPMSocket(entry.ID), MemoryMiB: 1024, CPUs: 1, Screens: 1,
 	}).Definition("linux")
 	if err != nil {
 		t.Fatal(err)
