@@ -252,6 +252,6 @@ Les deux frontends emploient les composants natifs de shadcn/ui selon les [règl
 - [RFC 8628, section 3.3.1 : principe de validation depuis un autre appareil avec un QR code](https://www.rfc-editor.org/rfc/rfc8628.html#section-3.3.1), référence de parcours sans choix arrêté du protocole d’enrôlement.
 - [systemd-cryptsetup : déverrouillage des volumes et acquisition temporaire des secrets](https://github.com/systemd/systemd/blob/main/man/systemd-cryptsetup.xml).
 - [crypttab : configuration des volumes chiffrés](https://github.com/systemd/systemd/blob/main/man/crypttab.xml).
-- [RFC 2132, section [8.3](architecture/politiques.md#s8-3) : option DHCPv4 42 pour les serveurs NTP](https://www.rfc-editor.org/rfc/rfc2132.html#section-8.3).
+- [RFC 2132, section 8.3 : option DHCPv4 42 pour les serveurs NTP](https://www.rfc-editor.org/rfc/rfc2132.html#section-8.3).
 - [systemd-networkd : utilisation des serveurs NTP reçus par DHCP](https://github.com/systemd/systemd/blob/main/man/systemd.network.xml).
 - [systemd-timesyncd : synchronisation de l’horloge](https://github.com/systemd/systemd/blob/main/man/systemd-timesyncd.service.xml).
