@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -34,7 +36,8 @@ const (
 	// relayRoot is the empty root of the relay, which holds only its program.
 	relayRoot = "/usr/libexec/osixia-atoll/file-relay-root"
 	// maxReport bounds a report of the relay (cmd/osixia-atoll-file-relay
-	// MaxReport): a FileName carries a whole path.
+	// MaxReport): a FileName carries a whole path, its encoding at most
+	// MaxDepth names of 3 bytes of header each and a size (TestMaxReport).
 	maxReport = files.MaxPathBytes + 1024
 	// keepEnded is how long an ended send stays in the state, for the bar.
 	keepEnded = 2 * time.Minute
@@ -253,9 +256,16 @@ func (s *fileSends) recheck() {
 func (s *fileSends) stopRefused() {
 	limit := s.limit()
 	for _, r := range s.sends {
-		if r.ended.IsZero() && (s.refusal(r.state.Source, r.state.Destination) != nil || r.totals.Check(limit) != nil) {
+		if !r.ended.IsZero() {
+			continue
+		}
+		reason, _ := s.refusal(r.state.Source, r.state.Destination)
+		if reason == "" && r.totals.Check(limit) != nil {
+			reason = reasonTooLarge
+		}
+		if reason != "" {
 			r.kill()
-			s.end(r, agentv1.FileSendState_OUTCOME_CANCELED, 0)
+			s.endFor(r, agentv1.FileSendState_OUTCOME_CANCELED, 0, reason)
 		}
 	}
 }
@@ -283,23 +293,43 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(file.Name(), path)
 }
 
-// refusal says why the rules refuse a send from src to dst, nil if they
-// allow it. Called with s.mu held.
-func (s *fileSends) refusal(src, dst string) error {
+// Reasons of a refused or stopped send in the journal (ARCHITECTURE.md
+// 11.7): a closed list of stable words, never a text of an islet nor the
+// message shown to the person.
+const (
+	reasonInvalidTotals  = "invalid-totals"
+	reasonTooLarge       = "too-large"
+	reasonInvalidName    = "invalid-name"
+	reasonRulesClosed    = "rules-closed"
+	reasonUnknownIslet   = "unknown-islet"
+	reasonSourceClosed   = "source-closed"
+	reasonDestClosed     = "destination-closed"
+	reasonNotCohabiting  = "not-cohabiting"
+	reasonBusy           = "busy"
+	reasonUpdating       = "updating"
+	reasonNotOpen        = "not-open"
+	reasonPortUnverified = "port-unverified"
+	reasonRelayFailed    = "relay-failed"
+)
+
+// refusal says why the rules refuse a send from src to dst, for the
+// journal and for the person; empty and nil if they allow it. Called with
+// s.mu held.
+func (s *fileSends) refusal(src, dst string) (string, error) {
 	rules := s.effective()
 	switch {
 	case !rules.Enabled:
-		return errors.New("L’envoi de fichiers entre îlots est fermé sur cet ordinateur.")
+		return reasonRulesClosed, errors.New("L’envoi de fichiers entre îlots est fermé sur cet ordinateur.")
 	case !s.envs.contains(src) || !s.envs.contains(dst) || src == dst:
-		return errors.New("Îlot inconnu.")
+		return reasonUnknownIslet, errors.New("Îlot inconnu.")
 	case slices.Contains(rules.NoSend, src):
-		return errors.New("Cet îlot n’envoie pas de fichiers.")
+		return reasonSourceClosed, errors.New("Cet îlot n’envoie pas de fichiers.")
 	case slices.Contains(rules.NoReceive, dst):
-		return errors.New("Cet îlot ne reçoit pas de fichiers.")
+		return reasonDestClosed, errors.New("Cet îlot ne reçoit pas de fichiers.")
 	case s.cohabit != nil && !s.cohabit(src, dst):
-		return errSeparated
+		return reasonNotCohabiting, errSeparated
 	}
-	return nil
+	return "", nil
 }
 
 // send checks a send the person accepted, then starts its relay.
@@ -309,43 +339,55 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 	}
 	totals := files.Totals{Items: fs.ItemCount, Files: fs.FileCount, Folders: fs.FolderCount, Size: fs.TotalSize}
 	// Only known islet IDs belong in the journal. Never log the display
-	// name, guest paths or a free-form reason supplied by a peer.
+	// name, guest paths or a free-form reason supplied by a peer: the
+	// reason is one of the words above, set before each refusal.
+	var reason string
 	if s.envs.contains(fs.Source) && s.envs.contains(fs.Destination) {
 		defer func() {
 			if err != nil {
-				s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "NOT_STARTED")
+				s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "NOT_STARTED", reason)
 			}
 		}()
 	}
 	limit := s.limit()
 	if err := totals.Check(limit); err != nil {
+		reason = reasonInvalidTotals
+		if totals.Size > limit || totals.Size > files.MaxTotalSize {
+			reason = reasonTooLarge
+		}
 		return errors.New("Cet envoi est trop gros.")
 	}
 	if err := files.CheckName(fs.SourceName); err != nil {
+		reason = reasonInvalidName
 		return errors.New("Nom d’îlot invalide.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.refusal(fs.Source, fs.Destination); err != nil {
+	if why, err := s.refusal(fs.Source, fs.Destination); err != nil {
+		reason = why
 		return err
 	}
 	for _, r := range s.sends {
 		if r.ended.IsZero() && (r.state.Source == fs.Source || r.state.Destination == fs.Destination ||
 			r.state.Source == fs.Destination || r.state.Destination == fs.Source) {
+			reason = reasonBusy
 			return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi est déjà en cours avec cet îlot.")
 		}
 	}
 	if s.urlBusy[fs.Source] || s.urlBusy[fs.Destination] {
 		// Only the update of the guest service reserves the port so (reserveURL).
+		reason = reasonUpdating
 		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Le service de cet îlot se met à jour. Réessayez dans un instant.")
 	}
-	src, err := s.dial(fs.Source)
+	src, why, err := s.dial(fs.Source)
 	if err != nil {
+		reason = why
 		return err
 	}
-	dst, err := s.dial(fs.Destination)
+	dst, why, err := s.dial(fs.Destination)
 	if err != nil {
 		src.Close()
+		reason = why
 		return err
 	}
 	rl, err := s.start(src, dst, fs, limit)
@@ -353,32 +395,34 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 	dst.Close()
 	if err != nil {
 		log.Printf("file relay: %v", err)
+		reason = reasonRelayFailed
 		return errors.New("L’envoi n’a pas pu commencer.")
 	}
 	r := &runningSend{state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
 		TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize}, totals: totals, kill: rl.kill}
 	s.sends = append(s.sends, r)
-	s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "STARTED")
+	s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "STARTED", "")
 	go s.follow(r, rl)
 	return nil
 }
 
 // dial connects to the files port of env and checks that QEMU of the
-// session answers. Called with s.mu held.
-func (s *fileSends) dial(env string) (*net.UnixConn, error) {
+// session answers; refused, it says why for the journal. Called with s.mu
+// held.
+func (s *fileSends) dial(env string) (*net.UnixConn, string, error) {
 	path, peer := s.portOf(env)
 	if path == "" {
-		return nil, errors.New("Cet îlot n’est pas ouvert, ou ne sait pas encore recevoir de fichiers.")
+		return nil, reasonNotOpen, errors.New("Cet îlot n’est pas ouvert, ou ne sait pas encore recevoir de fichiers.")
 	}
 	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
-		return nil, errors.New("Cet îlot n’est pas ouvert, ou ne sait pas encore recevoir de fichiers.")
+		return nil, reasonNotOpen, errors.New("Cet îlot n’est pas ouvert, ou ne sait pas encore recevoir de fichiers.")
 	}
 	if uid, err := agentipc.PeerUID(c); err != nil || int(uid) != peer {
 		c.Close()
-		return nil, errors.New("Cet îlot ne peut pas recevoir de fichiers.")
+		return nil, reasonPortUnverified, errors.New("Cet îlot ne peut pas recevoir de fichiers.")
 	}
-	return c, nil
+	return c, "", nil
 }
 
 // reserveURL serializes use of the existing files port with file sends.
@@ -424,7 +468,9 @@ func (s *fileSends) reserveURL(ctx context.Context, env string) (*net.UnixConn, 
 
 // follow reads the reports of a relay until its end. A report is bounded
 // and decoded strictly; a progress out of the totals is ignored. A name of
-// file beyond the totals, or out of the files contract, ends the send: the
+// file beyond the totals, or out of the files contract, a hash without the
+// name of its file, a name before the hash of the file before, or a send
+// said sent without the hash of every file announced end the send: the
 // relay broke its contract.
 func (s *fileSends) follow(r *runningSend, rl relay) {
 	defer rl.wait()
@@ -432,18 +478,35 @@ func (s *fileSends) follow(r *runningSend, rl relay) {
 	result := agentv1.FileSendState_OUTCOME_SOURCE_FAILED
 	var renamed uint32
 	names := sentNames{want: r.totals}
+	// pending is the file named whose hash is due, at most one: its path,
+	// bounded by the files contract, is written with its hash.
+	var pending *pendingFile
 	for {
 		var report filerelayv1.Report
 		if err := frame.Read(rl.reports, &report, maxReport, nil); err != nil {
 			break
 		}
 		if n := report.GetFileName(); n != nil {
+			if pending != nil {
+				log.Printf("file relay: name of a file before the hash of the one before")
+				break
+			}
 			path, err := names.check(n)
 			if err != nil {
 				log.Printf("file relay: %v", err)
 				break
 			}
-			s.logName(r, path, n.Size)
+			pending = &pendingFile{path: path, size: n.Size}
+			continue
+		}
+		if h := report.GetFileHash(); h != nil {
+			if pending == nil || len(h.Sha256) != sha256.Size {
+				log.Printf("file relay: hash without its file, or not a SHA-256")
+				break
+			}
+			s.logFile(r, "file-send-file", pending.path, pending.size, hex.EncodeToString(h.Sha256))
+			pending = nil
+			names.hashed++
 			continue
 		}
 		if p := report.GetProgress(); p != nil {
@@ -456,10 +519,19 @@ func (s *fileSends) follow(r *runningSend, rl relay) {
 			continue
 		}
 		if res := report.GetResult(); res != nil {
+			if res.Outcome == filerelayv1.Result_OUTCOME_SENT && (pending != nil || !names.complete()) {
+				log.Printf("file relay: sent without the hash of every file")
+				break
+			}
 			result = outcomeOf(res.Outcome)
 			renamed = min(res.Renamed, r.state.TotalEntries)
 			break
 		}
+	}
+	// Interrupted in the middle of a file: its name, for the trace, on a
+	// line of its own kind, before the end of the send.
+	if pending != nil {
+		s.logFile(r, "file-send-file-interrupted", pending.path, pending.size, "")
 	}
 	rl.kill()
 	s.mu.Lock()
@@ -469,6 +541,12 @@ func (s *fileSends) follow(r *runningSend, rl relay) {
 
 // end records the outcome of a send, once. Called with s.mu held.
 func (s *fileSends) end(r *runningSend, o agentv1.FileSendState_Outcome, renamed uint32) {
+	s.endFor(r, o, renamed, "")
+}
+
+// endFor records the outcome of a send stopped for reason, one of the
+// words of refusal, empty for none. Called with s.mu held.
+func (s *fileSends) endFor(r *runningSend, o agentv1.FileSendState_Outcome, renamed uint32, reason string) {
 	if !r.ended.IsZero() {
 		return
 	}
@@ -478,24 +556,40 @@ func (s *fileSends) end(r *runningSend, o agentv1.FileSendState_Outcome, renamed
 	if o == agentv1.FileSendState_OUTCOME_SENT {
 		r.state.Entries, r.state.Bytes = r.state.TotalEntries, r.state.TotalSize
 	}
-	s.logSend(r.state.Source, r.state.Destination, r.state.OfferId, r.totals, r.state.Bytes, o.String())
+	s.logSend(r.state.Source, r.state.Destination, r.state.OfferId, r.totals, r.state.Bytes, o.String(), reason)
 }
 
 // The relay reports aggregate progress. On failure it is only the last
 // progress seen, not proof that any file was kept by the destination.
-func (s *fileSends) logSend(src, dst string, offer uint32, totals files.Totals, progress uint64, outcome string) {
-	s.audit.Printf("file-send source=%.128q destination=%.128q offer=%d items=%d files=%d folders=%d total_bytes=%d reported_bytes=%d outcome=%s",
-		src, dst, offer, totals.Items, totals.Files, totals.Folders, totals.Size, progress, outcome)
+// reason, one of the words of refusal, is written when not empty.
+func (s *fileSends) logSend(src, dst string, offer uint32, totals files.Totals, progress uint64, outcome, reason string) {
+	if reason != "" {
+		reason = " reason=" + reason
+	}
+	s.audit.Printf("file-send source=%.128q destination=%.128q offer=%d items=%d files=%d folders=%d total_bytes=%d reported_bytes=%d outcome=%s%s",
+		src, dst, offer, totals.Items, totals.Files, totals.Folders, totals.Size, progress, outcome, reason)
 }
 
-// logName writes the path of one file of a send, under the totals line of
-// its start: one line per file, so that each stays short and a long send
-// stays readable. The path comes from the source islet, through the relay:
-// checked by sentNames, quoted all the same, so that no character of it can
-// break the line or pass for another field.
-func (s *fileSends) logName(r *runningSend, path string, size uint64) {
-	s.audit.Printf("file-send-file source=%.128q destination=%.128q offer=%d bytes=%d path=%.*q",
-		r.state.Source, r.state.Destination, r.state.OfferId, size, maxLoggedPath, path)
+// pendingFile is a file the relay named, whose hash is due.
+type pendingFile struct {
+	path string
+	size uint64
+}
+
+// logFile writes one file of a send, under the totals line of its start:
+// one line per file, its path, size announced and SHA-256 together, so
+// that each stays short and a long send stays readable. A file passed
+// whole is a file-send-file line; one the send stopped in, without hash, a
+// file-send-file-interrupted line. The path comes from the source islet,
+// through the relay: checked by sentNames, quoted all the same, so that no
+// character of it can break the line or pass for another field; the hash
+// is hexadecimal of 32 bytes checked.
+func (s *fileSends) logFile(r *runningSend, kind, path string, size uint64, sum string) {
+	if sum != "" {
+		sum = " sha256=" + sum
+	}
+	s.audit.Printf("%s source=%.128q destination=%.128q offer=%d bytes=%d%s path=%.*q",
+		kind, r.state.Source, r.state.Destination, r.state.OfferId, size, sum, maxLoggedPath, path)
 }
 
 // maxLoggedPath bounds a path in the journal, in characters: the names of
@@ -509,6 +603,14 @@ type sentNames struct {
 	files     uint32
 	size      uint64
 	pathBytes int
+	// hashed counts the files whose hash followed.
+	hashed uint32
+}
+
+// complete tells whether every file announced was named and hashed, all
+// their bytes with them.
+func (n *sentNames) complete() bool {
+	return n.files == n.want.Files && n.hashed == n.want.Files && n.size == n.want.Size
 }
 
 func (n *sentNames) check(f *filerelayv1.FileName) (string, error) {

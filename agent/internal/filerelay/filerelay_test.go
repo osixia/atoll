@@ -1,6 +1,8 @@
 package filerelay
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net"
 	"os"
 	"strings"
@@ -134,21 +136,32 @@ func run(t *testing.T, srcSteps []*filesv1.GuestMessage, answer *filesv1.GuestMe
 
 func runNames(t *testing.T, srcSteps []*filesv1.GuestMessage, answer *filesv1.GuestMessage, fail int) (*filerelayv1.Result, bool, []*filesv1.HostMessage, []*filerelayv1.Progress, []*filerelayv1.FileName) {
 	t.Helper()
+	r, s, got, reports := runReports(t, totals, srcSteps, answer, fail)
+	var progress []*filerelayv1.Progress
+	var fileNames []*filerelayv1.FileName
+	for _, report := range reports {
+		if p := report.GetProgress(); p != nil {
+			progress = append(progress, p)
+		}
+		if n := report.GetFileName(); n != nil {
+			fileNames = append(fileNames, n)
+		}
+	}
+	return r, s, got, progress, fileNames
+}
+
+// runReports passes a send of want and returns every report, in order.
+func runReports(t *testing.T, want files.Totals, srcSteps []*filesv1.GuestMessage, answer *filesv1.GuestMessage, fail int) (*filerelayv1.Result, bool, []*filesv1.HostMessage, []*filerelayv1.Report) {
+	t.Helper()
 	srcHost, srcGuest := pair(t)
 	dstHost, dstGuest := pair(t)
 	started := source(t, srcGuest, srcSteps...)
 	received := destination(t, dstGuest, answer, fail)
 	var mu sync.Mutex
-	var progress []*filerelayv1.Progress
-	var fileNames []*filerelayv1.FileName
-	r := Run(srcHost, dstHost, Send{OfferID: 7, SourceName: "Internet", Totals: totals}, func(r *filerelayv1.Report) {
+	var reports []*filerelayv1.Report
+	r := Run(srcHost, dstHost, Send{OfferID: 7, SourceName: "Internet", Totals: want}, func(r *filerelayv1.Report) {
 		mu.Lock()
-		if p := r.GetProgress(); p != nil {
-			progress = append(progress, p)
-		}
-		if n := r.GetFileName(); n != nil {
-			fileNames = append(fileNames, n)
-		}
+		reports = append(reports, r)
 		mu.Unlock()
 	})
 	srcHost.Close()
@@ -158,7 +171,7 @@ func runNames(t *testing.T, srcSteps []*filesv1.GuestMessage, answer *filesv1.Gu
 	case s = <-started:
 	case <-time.After(5 * time.Second):
 	}
-	return r, s, <-received, progress, fileNames
+	return r, s, <-received, reports
 }
 
 func TestSent(t *testing.T) {
@@ -252,5 +265,70 @@ func TestFileNames(t *testing.T) {
 	escape := &filesv1.GuestMessage{Message: &filesv1.GuestMessage_Entry{Entry: &filesv1.Entry{Path: []string{"a\nb"}, Kind: filesv1.Entry_KIND_FILE, Size: 5}}}
 	if r, _, _, _, names := runNames(t, []*filesv1.GuestMessage{escape}, ready, 0); r.GetOutcome() != filerelayv1.Result_OUTCOME_SOURCE_FAILED || len(names) != 0 {
 		t.Fatalf("refused path: %v %v", r, names)
+	}
+}
+
+// Each file is followed by the SHA-256 of the bytes passed, once its last
+// byte reached the destination; an empty file has the hash of nothing; a
+// file the send stopped in has none.
+func TestFileHashes(t *testing.T) {
+	empty := &filesv1.GuestMessage{Message: &filesv1.GuestMessage_Entry{Entry: &filesv1.Entry{Path: []string{"vide.txt"}, Kind: filesv1.Entry_KIND_FILE}}}
+	big := &filesv1.GuestMessage{Message: &filesv1.GuestMessage_Entry{Entry: &filesv1.Entry{Path: []string{"b.bin"}, Kind: filesv1.Entry_KIND_FILE, Size: files.MaxChunk + 3}}}
+	chunk := func(b []byte) *filesv1.GuestMessage {
+		return &filesv1.GuestMessage{Message: &filesv1.GuestMessage_Data{Data: &filesv1.Data{Chunk: b}}}
+	}
+	content := make([]byte, files.MaxChunk+3)
+	for i := range content {
+		content[i] = byte(i * 7)
+	}
+	sum := sha256.Sum256(content)
+	steps := []*filesv1.GuestMessage{folder, file, data, empty, big, chunk(content[:files.MaxChunk]), chunk(content[files.MaxChunk:]), done}
+	want := files.Totals{Items: 3, Files: 3, Folders: 1, Size: 5 + files.MaxChunk + 3}
+	r, _, _, reports := runReports(t, want, steps, ready, 0)
+	if r.GetOutcome() != filerelayv1.Result_OUTCOME_SENT {
+		t.Fatalf("%v", r)
+	}
+	var got []string
+	for _, report := range reports {
+		switch {
+		case report.GetFileName() != nil:
+			got = append(got, strings.Join(report.GetFileName().GetPath(), "/"))
+		case report.GetFileHash() != nil:
+			got = append(got, hex.EncodeToString(report.GetFileHash().GetSha256()))
+		}
+	}
+	expected := []string{
+		"Factures/a.pdf", "5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5",
+		"vide.txt", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+		"b.bin", hex.EncodeToString(sum[:]),
+	}
+	if strings.Join(got, " ") != strings.Join(expected, " ") {
+		t.Fatalf("reports %v", got)
+	}
+	// Stopped in the middle of a file: its name, never a hash.
+	half := &filesv1.GuestMessage{Message: &filesv1.GuestMessage_Data{Data: &filesv1.Data{Chunk: []byte("12")}}}
+	r, _, _, reports = runReports(t, totals, []*filesv1.GuestMessage{folder, file, half, cancel}, ready, 0)
+	for _, report := range reports {
+		if report.GetFileHash() != nil {
+			t.Fatalf("hash of a file not passed whole: %v", reports)
+		}
+	}
+	if r.GetOutcome() != filerelayv1.Result_OUTCOME_SOURCE_CANCELED {
+		t.Fatalf("%v", r)
+	}
+}
+
+// BenchmarkSHA256 measures the hash of the relay on chunks of the files
+// port, 256 MiB in memory.
+func BenchmarkSHA256(b *testing.B) {
+	chunk := make([]byte, files.MaxChunk)
+	const total = 256 << 20
+	b.SetBytes(total)
+	for b.Loop() {
+		h := sha256.New()
+		for range total / files.MaxChunk {
+			h.Write(chunk)
+		}
+		h.Sum(nil)
 	}
 }

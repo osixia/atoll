@@ -54,7 +54,8 @@ func TestFileSendingBoundedByThePolicy(t *testing.T) {
 		t.Fatalf("hardened rules %v", r)
 	}
 	s.mu.Lock()
-	refused := s.refusal("internet", "travail") != nil
+	_, err = s.refusal("internet", "travail")
+	refused := err != nil
 	s.mu.Unlock()
 	if !refused || s.limit() != 1<<20 {
 		t.Fatalf("floor of the policy not applied: refused %v, limit %d", refused, s.limit())

@@ -9,8 +9,10 @@
 package filerelay
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"time"
 
@@ -52,9 +54,9 @@ type Send struct {
 type outcome = filerelayv1.Result_Outcome
 
 // Run passes the send and returns its result; report receives the
-// progress and the name of each file before its contents, for the journal
-// of osixia-atoll-agent (ARCHITECTURE.md 11.7),
-// never blocking for long.
+// progress, the name of each file before its contents and its SHA-256 once
+// its last byte passed, for the journal of osixia-atoll-agent
+// (ARCHITECTURE.md 11.7), never blocking for long.
 func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.Result {
 	result := func(o outcome, renamed uint32) *filerelayv1.Result {
 		return &filerelayv1.Result{Outcome: o, Renamed: renamed}
@@ -125,6 +127,10 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.R
 	}
 	stream := files.NewStream(s.Totals)
 	last := time.Now()
+	// sum hashes the file in passage, whose left bytes are still due: the
+	// chunks it sees are those written to the destination, never kept.
+	var sum hash.Hash
+	var left uint64
 	for {
 		select {
 		case r := <-results:
@@ -145,11 +151,15 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.R
 				out = &filesv1.HostMessage{Message: &filesv1.HostMessage_Entry{Entry: m.GetEntry()}}
 				if m.GetEntry().GetKind() == filesv1.Entry_KIND_FILE {
 					report(&filerelayv1.Report{Body: &filerelayv1.Report_FileName{FileName: &filerelayv1.FileName{Path: path, Size: m.GetEntry().GetSize()}}})
+					sum, left = sha256.New(), m.GetEntry().GetSize()
 				}
 			}
 		case m.GetData() != nil:
+			// The stream refuses a chunk beyond the file: sum is set.
 			if err = stream.Data(m.GetData()); err == nil {
 				out = &filesv1.HostMessage{Message: &filesv1.HostMessage_Data{Data: m.GetData()}}
+				sum.Write(m.GetData().GetChunk())
+				left -= uint64(len(m.GetData().GetChunk()))
 			}
 		case m.GetDone() != nil:
 			if err = stream.Done(); err == nil {
@@ -169,6 +179,10 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.R
 		}
 		if err := write(dst, out); err != nil {
 			return destination(filerelayv1.Result_OUTCOME_DESTINATION_FAILED)
+		}
+		if sum != nil && left == 0 {
+			report(&filerelayv1.Report{Body: &filerelayv1.Report_FileHash{FileHash: &filerelayv1.FileHash{Sha256: sum.Sum(nil)}}})
+			sum = nil
 		}
 		if now := time.Now(); now.Sub(last) >= progressEvery {
 			last = now

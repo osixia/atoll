@@ -18,7 +18,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 - Verrou général des modules après le démarrage (`modules_disabled`, déjà posé dans les VM système par `vminit`), `osixia-atoll-agent` chargeant des modules à la demande ; signature des modules : PA-114 3.2.3 ; BP-028 R10.
 - Profils AppArmor de `osixia-atoll-agent` et `osixia-atoll-ui` : PA-114 3.5.3 ; BP-028 R37, R45.
 - Journal protégé, dans un domaine dédié ou signé : PA-114 3.11.1, 3.11.2 ; BP-028 R73, R76, R77.
-- Journal des envois entre îlots : empreinte, raison du refus ; journal du texte copié et des liens : PA-114 3.11.3, 3.18.5.
+- Journal du texte copié et des liens : PA-114 3.11.3, 3.18.5.
 - Heure par NTS : PA-114 3.10.1.
 - Démarrage sécurisé des îlots Linux : PA-114 3.14.1.
 - Identité séparée de QEMU pour le PipeWire de l’îlot : PA-114 3.6.3.
@@ -100,7 +100,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 3.18.2 À sens unique, par couple d’îlots | Poussé par la source ; séparation par archipels, exclusions par îlot pour l’envoi et la réception | Idem | écart à trancher / écart à trancher | 11.7 |
 | 3.18.3 Désignation dans l’îlot source | « Envoyer vers » | Idem | fait / fait | 11.7 |
 | 3.18.4 Acceptation dans un domaine support | Barre de l’hôte, décision de `osixia-atoll-agent`, dans le socle | Idem | partiel / partiel | 11.7 |
-| 3.18.5 Chaque envoi journalisé | Source, destination, nombres, tailles, issue, refus compris, chemin et taille de chaque fichier (`file_send.go`) ; ni empreinte, ni raison du refus ; journal local | Idem | partiel / partiel | 11.7 |
+| 3.18.5 Chaque envoi journalisé | Source, destination, nombres, tailles, issue, refus compris avec leur raison, chemin, taille et empreinte SHA-256 de chaque fichier (`file_send.go`) ; journal local | Idem | partiel / partiel | 11.7 |
 | 3.18.6, 3.18.7 Analyse confinée, une instance par envoi | « Rendre sûr » dans une VM jetable ; relais sans droits | Idem | cible / cible | 11.7 |
 
 ### Recommandations non fonctionnelles (chapitre 4)

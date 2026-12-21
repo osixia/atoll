@@ -51,9 +51,9 @@ func TestArchipelagosDecideSends(t *testing.T) {
 	}
 	files.cohabit = s.cohabit
 	files.mu.Lock()
-	refused := files.refusal("travail", "perso")
+	reason, refused := files.refusal("travail", "perso")
 	files.mu.Unlock()
-	if refused != errSeparated {
+	if refused != errSeparated || reason != reasonNotCohabiting {
 		t.Fatalf("send between two archipelagos kept apart: %v", refused)
 	}
 }

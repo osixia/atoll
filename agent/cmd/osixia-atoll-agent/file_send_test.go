@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log"
 	"net"
@@ -18,6 +20,7 @@ import (
 	"github.com/osixia/atoll/contracts/frame"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
 )
 
 // fakeRelay stands for cmd/osixia-atoll-file-relay: the test writes its reports.
@@ -81,6 +84,20 @@ func (f *fakeRelay) report(t *testing.T, r *filerelayv1.Report) {
 	}
 }
 
+// passFiles reports the two files of offer, 100 bytes together, each
+// with its hash, as the relay does before a send it says sent.
+func (f *fakeRelay) passFiles(t *testing.T) {
+	t.Helper()
+	f.report(t, fileName(40, "a.txt"))
+	f.report(t, fileHash("a"))
+	f.report(t, fileName(60, "b.txt"))
+	f.report(t, fileHash("b"))
+}
+
+// relayedLines is what passFiles writes in the journal.
+const relayedLines = "file-send-file source=\"internet\" destination=\"travail\" offer=3 bytes=40 sha256=ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb path=\"a.txt\"\n" +
+	"file-send-file source=\"internet\" destination=\"travail\" offer=3 bytes=60 sha256=3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d path=\"b.txt\"\n"
+
 func waitState(t *testing.T, s *fileSends, ok func(*agentv1.FileSendState) bool) *agentv1.FileSendState {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -109,14 +126,14 @@ func TestFileSendAudit(t *testing.T) {
 			send.SourceName = "Nom privé"
 			const prefix = "file-send source=\"internet\" destination=\"travail\" offer=3 items=1 files=2 folders=1 total_bytes=100 reported_bytes="
 			if outcome == "NOT_STARTED" {
-				if err := s.send(send); err == nil || journal.String() != prefix+"0 outcome=NOT_STARTED\n" {
+				if err := s.send(send); err == nil || journal.String() != prefix+"0 outcome=NOT_STARTED reason=rules-closed\n" {
 					t.Fatalf("refusal: %v, %q", err, journal.String())
 				}
 				// Refused before the rules are read: logged too, never the name.
 				journal.Reset()
 				invalid := offer("internet", "travail")
 				invalid.SourceName = "..\nprivé"
-				if err := s.send(invalid); err == nil || journal.String() != prefix+"0 outcome=NOT_STARTED\n" {
+				if err := s.send(invalid); err == nil || journal.String() != prefix+"0 outcome=NOT_STARTED reason=invalid-name\n" {
 					t.Fatalf("invalid name: %v, %q", err, journal.String())
 				}
 				return
@@ -130,12 +147,15 @@ func TestFileSendAudit(t *testing.T) {
 			relay := <-relays
 			relay.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Progress{Progress: &filerelayv1.Progress{Entries: 1, Bytes: 40}}})
 			waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Bytes == 40 })
-			progress := "40"
+			progress, reason, fileLines := "40", "", ""
 			switch outcome {
 			case "OUTCOME_SENT":
 				progress = "100"
+				relay.passFiles(t)
+				fileLines = relayedLines
 				relay.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Result{Result: &filerelayv1.Result{Outcome: filerelayv1.Result_OUTCOME_SENT}}})
 			case "OUTCOME_CANCELED":
+				reason = " reason=rules-closed"
 				if err := s.setRules(&agentv1.FileSending{}); err != nil {
 					t.Fatal(err)
 				}
@@ -144,7 +164,7 @@ func TestFileSendAudit(t *testing.T) {
 			}
 			waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
 			s.cancel(send)
-			if got, want := journal.String(), prefix+"0 outcome=STARTED\n"+prefix+progress+" outcome="+outcome+"\n"; got != want {
+			if got, want := journal.String(), prefix+"0 outcome=STARTED\n"+fileLines+prefix+progress+" outcome="+outcome+reason+"\n"; got != want {
 				t.Fatalf("got %q, want %q", got, want)
 			}
 		})
@@ -213,6 +233,7 @@ func TestFileSendFollowsTheRelay(t *testing.T) {
 	waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Bytes == 40 })
 	// Beyond the totals: ignored.
 	r.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Progress{Progress: &filerelayv1.Progress{Entries: 1, Bytes: 4000}}})
+	r.passFiles(t)
 	r.report(t, &filerelayv1.Report{Body: &filerelayv1.Report_Result{Result: &filerelayv1.Result{Outcome: filerelayv1.Result_OUTCOME_SENT, Renamed: 1}}})
 	st := waitState(t, s, func(st *agentv1.FileSendState) bool { return st.Outcome != agentv1.FileSendState_OUTCOME_UNSPECIFIED })
 	if st.Outcome != agentv1.FileSendState_OUTCOME_SENT || st.Renamed != 1 || st.Bytes != 100 || st.Entries != 3 {
@@ -452,13 +473,14 @@ func TestFileSendAuditNames(t *testing.T) {
 	end := func(outcome, bytes string) string {
 		return "file-send source=\"internet\" destination=\"travail\" offer=3 items=1 files=2 folders=1 total_bytes=100 reported_bytes=" + bytes + " outcome=" + outcome + "\n"
 	}
-	line := func(size, path string) string {
-		return "file-send-file source=\"internet\" destination=\"travail\" offer=3 bytes=" + size + " path=" + path + "\n"
+	line := func(size, content, path string) string {
+		sum := sha256.Sum256([]byte(content))
+		return "file-send-file source=\"internet\" destination=\"travail\" offer=3 bytes=" + size + " sha256=" + hex.EncodeToString(sum[:]) + " path=" + path + "\n"
 	}
 
 	t.Run("names", func(t *testing.T) {
-		got, st := run(t, fileName(40, "Factures", "a.pdf"), fileName(60, "Factures", "« été » 2026.pdf"), sent)
-		want := start + line("40", `"Factures/a.pdf"`) + line("60", `"Factures/« été » 2026.pdf"`) + end("OUTCOME_SENT", "100")
+		got, st := run(t, fileName(40, "Factures", "a.pdf"), fileHash("a"), fileName(60, "Factures", "« été » 2026.pdf"), fileHash("b"), sent)
+		want := start + line("40", "a", `"Factures/a.pdf"`) + line("60", "b", `"Factures/« été » 2026.pdf"`) + end("OUTCOME_SENT", "100")
 		if st.Outcome != agentv1.FileSendState_OUTCOME_SENT || got != want {
 			t.Fatalf("%v, %q", st.Outcome, got)
 		}
@@ -481,16 +503,135 @@ func TestFileSendAuditNames(t *testing.T) {
 		})
 	}
 	t.Run("more than the files", func(t *testing.T) {
-		got, st := run(t, fileName(1, "a"), fileName(1, "b"), fileName(1, "c"), sent)
-		if want := start + line("1", `"a"`) + line("1", `"b"`) + end("OUTCOME_SOURCE_FAILED", "0"); st.Outcome != agentv1.FileSendState_OUTCOME_SOURCE_FAILED || got != want {
+		got, st := run(t, fileName(1, "a"), fileHash("a"), fileName(1, "b"), fileHash("b"), fileName(1, "c"), sent)
+		if want := start + line("1", "a", `"a"`) + line("1", "b", `"b"`) + end("OUTCOME_SOURCE_FAILED", "0"); st.Outcome != agentv1.FileSendState_OUTCOME_SOURCE_FAILED || got != want {
 			t.Fatalf("%v, %q", st.Outcome, got)
 		}
 	})
 	// Even a name the files contract accepts stays on its line, quoted.
 	t.Run("quoted", func(t *testing.T) {
-		got, _ := run(t, fileName(1, "a b=c d.txt"), sent)
-		if !strings.Contains(got, line("1", `"a b=c d.txt"`)) || strings.Count(got, "\n") != 3 {
+		got, _ := run(t, fileName(1, "a b=c d.txt"), fileHash("x"), sent)
+		if !strings.Contains(got, line("1", "x", `"a b=c d.txt"`)) || strings.Count(got, "\n") != 3 {
 			t.Fatalf("%q", got)
 		}
 	})
+
+	// A hash out of its place or not a SHA-256 ends the send as broken:
+	// never a hash written for a file it may not be of. A file named whose
+	// hash did not come is written as interrupted, without hash.
+	interrupted := func(size, path string) string {
+		return "file-send-file-interrupted source=\"internet\" destination=\"travail\" offer=3 bytes=" + size + " path=" + path + "\n"
+	}
+	hashOf := func(b []byte) *filerelayv1.Report {
+		return &filerelayv1.Report{Body: &filerelayv1.Report_FileHash{FileHash: &filerelayv1.FileHash{Sha256: b}}}
+	}
+	for name, c := range map[string]struct {
+		reports []*filerelayv1.Report
+		want    string
+	}{
+		"hash without a name": {[]*filerelayv1.Report{fileHash("a"), fileName(40, "a"), sent}, ""},
+		"hash twice":          {[]*filerelayv1.Report{fileName(40, "a"), fileHash("a"), fileHash("a"), sent}, line("40", "a", `"a"`)},
+		"hash before name":    {[]*filerelayv1.Report{fileName(40, "a"), fileHash("a"), fileHash("b"), fileName(60, "b"), sent}, line("40", "a", `"a"`)},
+		"name without hash":   {[]*filerelayv1.Report{fileName(40, "a"), fileName(60, "b"), fileHash("b"), sent}, interrupted("40", `"a"`)},
+		"short hash":          {[]*filerelayv1.Report{fileName(40, "a"), hashOf(make([]byte, 31)), sent}, interrupted("40", `"a"`)},
+		"long hash":           {[]*filerelayv1.Report{fileName(40, "a"), hashOf(make([]byte, 33)), sent}, interrupted("40", `"a"`)},
+		"empty hash":          {[]*filerelayv1.Report{fileName(40, "a"), hashOf(nil), sent}, interrupted("40", `"a"`)},
+		"sent without hash":   {[]*filerelayv1.Report{fileName(40, "a"), fileHash("a"), fileName(60, "b"), sent}, line("40", "a", `"a"`) + interrupted("60", `"b"`)},
+		"sent without a file": {[]*filerelayv1.Report{fileName(40, "a"), fileHash("a"), sent}, line("40", "a", `"a"`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, st := run(t, c.reports...)
+			if want := start + c.want + end("OUTCOME_SOURCE_FAILED", "0"); st.Outcome != agentv1.FileSendState_OUTCOME_SOURCE_FAILED || got != want {
+				t.Fatalf("%v, %q", st.Outcome, got)
+			}
+		})
+	}
+	// Stopped in the middle of a file by the source: its name, for the
+	// trace, before the end of the send.
+	t.Run("interrupted", func(t *testing.T) {
+		canceled := &filerelayv1.Report{Body: &filerelayv1.Report_Result{Result: &filerelayv1.Result{Outcome: filerelayv1.Result_OUTCOME_SOURCE_CANCELED}}}
+		got, st := run(t, fileName(40, "a"), fileHash("a"), fileName(60, "b"), canceled)
+		want := start + line("40", "a", `"a"`) + interrupted("60", `"b"`) + end("OUTCOME_SOURCE_CANCELED", "0")
+		if st.Outcome != agentv1.FileSendState_OUTCOME_SOURCE_CANCELED || got != want {
+			t.Fatalf("%v, %q", st.Outcome, got)
+		}
+	})
+}
+
+func fileHash(content string) *filerelayv1.Report {
+	sum := sha256.Sum256([]byte(content))
+	return &filerelayv1.Report{Body: &filerelayv1.Report_FileHash{FileHash: &filerelayv1.FileHash{Sha256: sum[:]}}}
+}
+
+// The longest FileName the files contract allows fits a report.
+func TestMaxReport(t *testing.T) {
+	path := make([]string, 32)
+	for i := range path {
+		path[i] = strings.Repeat("é", 64)[:128]
+	}
+	r := &filerelayv1.Report{Body: &filerelayv1.Report_FileName{FileName: &filerelayv1.FileName{Path: path, Size: 1<<64 - 1}}}
+	if n := proto.Size(r); n <= 4000 || n > maxReport {
+		t.Fatalf("FileName of %d bytes, report bounded to %d", n, maxReport)
+	}
+	if n := proto.Size(fileHash("")); n > maxReport {
+		t.Fatalf("FileHash of %d bytes", n)
+	}
+}
+
+// Each refusal of a send enters the journal with its reason, a word of a
+// closed list (ARCHITECTURE.md 11.7).
+func TestFileSendRefusalReasons(t *testing.T) {
+	const prefix = "file-send source=\"internet\" destination=\"travail\" offer=3 items="
+	for reason, c := range map[string]struct {
+		prepare func(*fileSends)
+		edit    func(*agentv1.FileSend)
+	}{
+		"rules-closed":   {func(s *fileSends) {}, nil},
+		"too-large":      {nil, func(fs *agentv1.FileSend) { fs.TotalSize = 5 << 30 }},
+		"invalid-totals": {nil, func(fs *agentv1.FileSend) { fs.ItemCount = 0 }},
+		"invalid-name":   {nil, func(fs *agentv1.FileSend) { fs.SourceName = "a/b" }},
+		"source-closed":  {func(s *fileSends) { _ = s.setRules(&agentv1.FileSending{Enabled: true, NoSend: []string{"internet"}}) }, nil},
+		"destination-closed": {func(s *fileSends) {
+			_ = s.setRules(&agentv1.FileSending{Enabled: true, NoReceive: []string{"travail"}})
+		}, nil},
+		"unknown-islet":  {nil, func(fs *agentv1.FileSend) { fs.Destination = "internet" }},
+		"not-cohabiting": {func(s *fileSends) { s.cohabit = func(a, b string) bool { return false } }, nil},
+		"busy": {func(s *fileSends) {
+			s.sends = append(s.sends, &runningSend{state: &agentv1.FileSendState{Source: "perso", Destination: "travail"}})
+		}, nil},
+		"updating":        {func(s *fileSends) { s.urlBusy = map[string]bool{"travail": true} }, nil},
+		"not-open":        {func(s *fileSends) { s.port = func(string) string { return "" } }, nil},
+		"port-unverified": {func(s *fileSends) { s.session++ }, nil},
+		"relay-failed": {func(s *fileSends) {
+			s.start = func(*net.UnixConn, *net.UnixConn, *agentv1.FileSend, uint64) (relay, error) { return relay{}, io.EOF }
+		}, nil},
+	} {
+		t.Run(reason, func(t *testing.T) {
+			s, _ := testSends(t)
+			var journal bytes.Buffer
+			s.audit = log.New(&journal, "", 0)
+			if reason != "rules-closed" {
+				_ = s.setRules(&agentv1.FileSending{Enabled: true})
+			}
+			if c.prepare != nil {
+				c.prepare(s)
+			}
+			fs := offer("internet", "travail")
+			if c.edit != nil {
+				c.edit(fs)
+			}
+			err := s.send(fs)
+			got := journal.String()
+			if reason == "unknown-islet" {
+				// A send to itself: both islets known, so logged.
+				if err == nil || !strings.HasSuffix(got, " outcome=NOT_STARTED reason=unknown-islet\n") {
+					t.Fatalf("%v, %q", err, got)
+				}
+				return
+			}
+			if err == nil || !strings.HasPrefix(got, prefix) || !strings.HasSuffix(got, " outcome=NOT_STARTED reason="+reason+"\n") || strings.Count(got, "\n") != 1 {
+				t.Fatalf("%v, %q", err, got)
+			}
+		})
+	}
 }

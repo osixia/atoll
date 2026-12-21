@@ -17,6 +17,7 @@ message Report {
     Progress progress = 1;
     Result result = 2;
     FileName file_name = 3;
+    FileHash file_hash = 4;
   }
 }
 
@@ -29,6 +30,16 @@ message FileName {
   // source sent them (osixia.atoll.files.v1 Entry).
   repeated string path = 1;
   uint64 size = 2;
+}
+
+// FileHash ends the file the FileName just before it named, once its last
+// byte passed to the destination, for the journal of osixia-atoll-agent
+// (ARCHITECTURE.md 11.7). Every FileName is followed by its FileHash before
+// the next FileName or a Result OUTCOME_SENT; osixia-atoll-agent ends the send
+// as broken otherwise.
+message FileHash {
+  // sha256 is the SHA-256 of the bytes the relay passed, exactly 32 bytes.
+  bytes sha256 = 1;
 }
 
 // Progress tells what the destination received so far, at most a few times a
