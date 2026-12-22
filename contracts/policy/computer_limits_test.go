@@ -7,7 +7,7 @@ import (
 )
 
 func TestComputerLimits(t *testing.T) {
-	defaults := map[string]int{"adminMinutes": 15, "portalMinutes": 10, "backupHours": 24, "updateDownloadMiB": 2, "updateNoticeMinutes": 60}
+	defaults := map[string]int{"adminMinutes": 15, "updateDownloadMiB": 2, "updateNoticeMinutes": 60}
 	var c Computer
 	if err := c.SetLimit("unknown", 1); err == nil {
 		t.Fatal("unknown limit accepted")

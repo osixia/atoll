@@ -138,7 +138,7 @@ func TestSystemOfferShownOnlyOnISO(t *testing.T) {
 	if got := a.systemUpdateShown(); !got.PrepareAllowed || got.Ready || got.Version != "2026.12.2" || a.updateNotice() != "available" {
 		t.Fatal(got)
 	}
-	a.setComputer(policy.Computer{PrepareUpdateKey: &policy.Setting[bool]{Imposed: true}})
+	a.setPolicy(policy.Policy{PrepareUpdateKey: &policy.Setting[bool]{Imposed: true}})
 	a.isletUpdates.shown.Plan = agentclient.IsletUpdatePlan{SystemPrepared: "2026.12.2"}
 	if got := a.systemUpdateShown(); got.PrepareAllowed || !got.Ready || got.Version != "2026.12.2" {
 		t.Fatal(got)

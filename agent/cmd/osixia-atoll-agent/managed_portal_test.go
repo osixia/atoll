@@ -30,7 +30,7 @@ func TestPortalSessionJournal(t *testing.T) {
 			journal.Reset()
 			var online, refused atomic.Bool
 			p := &portalVM{
-				open: true, computer: func() policy.Computer { return policy.Computer{} },
+				open: true, applied: func() policy.Policy { return policy.Policy{} },
 				detected: func() bool { return !online.Load() }, refused: refused.Load,
 				check: func(context.Context) {},
 				network: func() netvm.PortalNetwork {
@@ -174,7 +174,7 @@ func TestPortalClosesDuringCheck(t *testing.T) {
 	var detected atomic.Bool
 	detected.Store(true)
 	checking, done := make(chan struct{}), make(chan struct{})
-	p := &portalVM{computer: func() policy.Computer { return policy.Computer{} }, open: true, detected: detected.Load, refused: func() bool { return false }, check: func(ctx context.Context) {
+	p := &portalVM{applied: func() policy.Policy { return policy.Policy{} }, open: true, detected: detected.Load, refused: func() bool { return false }, check: func(ctx context.Context) {
 		close(checking)
 		<-ctx.Done()
 		close(done)
@@ -210,7 +210,7 @@ func TestPortalWaitsForNewConfiguration(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	var detected, pending atomic.Bool
-	p := &portalVM{computer: func() policy.Computer { return policy.Computer{} }, open: true, detected: detected.Load, pending: pending.Load, refused: func() bool { return false }, check: func(context.Context) {}}
+	p := &portalVM{applied: func() policy.Policy { return policy.Policy{} }, open: true, detected: detected.Load, pending: pending.Load, refused: func() bool { return false }, check: func(context.Context) {}}
 	pending.Store(true)
 	p.startWatch()
 	p.networkChanged()
@@ -229,8 +229,8 @@ func TestPortalWaitsForNewConfiguration(t *testing.T) {
 
 func TestPortalDeadlineFromOpening(t *testing.T) {
 	minutes := 4
-	p := &portalVM{computer: func() policy.Computer {
-		return policy.Computer{PortalMinutes: &policy.Setting[int]{Value: minutes, Imposed: true}}
+	p := &portalVM{applied: func() policy.Policy {
+		return policy.Policy{PortalMinutes: &policy.Setting[int]{Value: minutes, Imposed: true}}
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

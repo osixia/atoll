@@ -383,6 +383,9 @@ export interface State {
   // changed in the administrator mode only.
   updateRules?: UpdateRules;
   computerLimits?: Record<ComputerLimit, {value: number; choices: number[]}>;
+  // The bounded settings of the policy of the person open, changed in the
+  // administrator mode only.
+  personLimits?: Record<PersonLimit, {value: number; choices: number[]}>;
   // The battery as osixia-atoll-agent watches it, and the thresholds of the
   // computer (ARCHITECTURE.md 10.3).
   batteryGuard?: BatteryGuard;
@@ -657,6 +660,7 @@ interface API {
   // The rules of the computer, in the administrator mode (admin-rules).
   SetPolicyRule(rule: string, allowed: boolean): Promise<void>;
   SetPolicyCodeMin(kind: 'pin' | 'code', characters: number): Promise<void>;
+  SetPolicyLimit(name: PersonLimit, value: number): Promise<void>;
   // In the administrator mode, the rules and settings of one islet in the
   // policy: a use forbidden to it, a setting imposed as it
   // is now.
@@ -831,7 +835,6 @@ interface API {
   UseKeyCatalog(file: USBFile): Promise<void>;
   UseSystemUpdateKey(file: USBFile): Promise<void>;
   PrepareSystemUpdateKey(device: string): Promise<void>;
-  SetPrepareUpdateKey(allowed: boolean): Promise<void>;
   RenewIslet(id: string, keep: boolean): Promise<void>;
   SetIsletRenewal(id: string, imposed: boolean, backup: string, days: number): Promise<void>;
   SetIsletCloseTime(id: string, seconds: number): Promise<void>;
@@ -1261,7 +1264,8 @@ export interface Holding {
 }
 
 
-export type ComputerLimit = 'adminMinutes' | 'portalMinutes' | 'backupHours' | 'updateDownloadMiB' | 'updateNoticeMinutes';
+export type ComputerLimit = 'adminMinutes' | 'updateDownloadMiB' | 'updateNoticeMinutes';
+export type PersonLimit = 'portalMinutes' | 'backupHours';
 
 // The rules of the updates: how long their download and their installation
 // may be put off, the age past which nothing may be, and the hours between

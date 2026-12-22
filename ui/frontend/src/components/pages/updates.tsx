@@ -2,6 +2,7 @@ import { RefreshButton } from '@/components/refresh-button';
 import { transferStatus, UpdateKeys } from '@/components/updates-from-key';
 import { Archive, Boxes, HardDrive, Monitor, Clock, Check } from 'lucide-react';
 import { administrationShown } from '@/lib/admin';
+import { PolicyRules } from '@/components/admin-rules';
 import { RenewIsletButton } from '@/components/renew-islet-dialog';
 import { setBy } from '@/lib/organization';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -166,6 +167,9 @@ export function UpdatesPage({state, busy, run}: {state: State; busy: boolean; ru
   return <div className="grid gap-8">
     <PendingUpdates detail state={state} busy={busy} run={run}/>
     <UpdateKeys state={state} busy={busy} run={run}/>
+    {state.systemUpdate && <PolicyRules state={state} busy={busy} run={run} title="Clés de mise à jour" rules={[
+      {rule: 'prepareUpdateKey', title: 'Autoriser la préparation de clés de mise à jour', description: 'Pour que cette personne mette à jour d’autres ordinateurs sans Internet.', forbidden: !state.systemUpdate.prepareAllowed},
+    ]}/>}
     {administrationShown(state) && <IsletCleanup busy={busy} run={run}/>}
     {previous.length > 0 && <SettingsSection icon={<Archive/>} title="Anciennes versions gardées"
       description={`${previous.length === 1 ? '1 ancienne version' : `${previous.length} anciennes versions`} · ${size(previous.reduce((sum, p) => sum + p.size, 0))}. Supprimez celles dont vous n’avez plus besoin pour libérer de la place.`}>

@@ -81,3 +81,10 @@ func (a *App) refreshIsletPlan() {
 func (p *API) SetComputerLimit(name string, value int) error {
 	return p.app.editComputer(func(c *policy.Computer) error { return c.SetLimit(name, value) })
 }
+
+// SetPolicyLimit, in the administrator mode, changes a bounded setting of
+// the policy of the person open (portalMinutes, backupHours), imposed;
+// osixia-atoll-agent checks it again.
+func (p *API) SetPolicyLimit(name string, value int) error {
+	return p.app.editPolicy(func(c *policy.Policy) error { return c.SetLimit(name, value) })
+}

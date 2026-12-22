@@ -199,13 +199,12 @@ func mustOpen(t *testing.T, dir string) *Store {
 
 func TestAdministratorChangesThenLiftsImposed(t *testing.T) {
 	docs := map[string][2]string{
-		"bootMinutes":      {`{"updateBootMinutes":{"value":12,"imposed":true}}`, `{"updateBootMinutes":{"value":3,"imposed":true}}`},
-		"prepareUpdateKey": {`{"prepareUpdateKey":{"value":false,"imposed":true}}`, `{"prepareUpdateKey":{"value":true,"imposed":true}}`},
-		"allImposed":       {`{"imposed":true,"prepareUpdateKey":{"value":false}}`, `{"prepareUpdateKey":{"value":false}}`},
-		"inventoryNumber":  {`{"inventoryNumber":{"value":"A-1","imposed":true}}`, `{"inventoryNumber":{"value":"B-2","imposed":true}}`},
-		"isolation":        {`{"isolation":{"value":{"network":true},"imposed":true}}`, `{"isolation":{"value":{"network":false},"imposed":true}}`},
-		"export":           {`{"export":{"value":false,"imposed":true}}`, `{"export":{"value":true,"imposed":true}}`},
-		"import":           {`{"import":{"value":false,"imposed":true}}`, `{"import":{"value":true}}`},
+		"bootMinutes":     {`{"updateBootMinutes":{"value":12,"imposed":true}}`, `{"updateBootMinutes":{"value":3,"imposed":true}}`},
+		"allImposed":      {`{"imposed":true,"export":{"value":false}}`, `{"export":{"value":false}}`},
+		"inventoryNumber": {`{"inventoryNumber":{"value":"A-1","imposed":true}}`, `{"inventoryNumber":{"value":"B-2","imposed":true}}`},
+		"isolation":       {`{"isolation":{"value":{"network":true},"imposed":true}}`, `{"isolation":{"value":{"network":false},"imposed":true}}`},
+		"export":          {`{"export":{"value":false,"imposed":true}}`, `{"export":{"value":true,"imposed":true}}`},
+		"import":          {`{"import":{"value":false,"imposed":true}}`, `{"import":{"value":true}}`},
 	}
 	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleInstallDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
 		var before, after policy.Computer
@@ -290,5 +289,80 @@ func TestComputerSettingsForm(t *testing.T) {
 	}
 	if _, err := Open(dir); err == nil {
 		t.Fatal("a module out of bounds read")
+	}
+}
+
+// The delay of the portal page, the interval of the automatic backups and
+// the preparation of an update key left the configuration of the computer
+// for the policy of the person: a configuration written before still
+// starts, without them, and each person keeps her own.
+func TestPersonLimitsLeftTheComputer(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "computer.json"), []byte(`{"adminMinutes":{"value":5},"portalMinutes":{"value":2},"backupHours":{"value":1},"prepareUpdateKey":{"value":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := mustOpen(t, dir)
+	if c := s.Computer(); c.AdminDurationMinutes() != 5 || !reflect.DeepEqual(c, policy.Computer{AdminMinutes: &policy.Setting[int]{Value: 5}}) {
+		t.Fatalf("configuration of the computer: %+v", c)
+	}
+	if p := s.Effective("p1"); p.PortalDurationMinutes() != 10 || p.BackupIntervalHours() != 24 || !p.SystemKeyAllowed() {
+		t.Fatalf("an old setting of the computer reached a person: %+v", p)
+	}
+	var p1 policy.Policy
+	if err := p1.SetLimit("portalMinutes", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := p1.SetLimit("backupHours", 6); err != nil {
+		t.Fatal(err)
+	}
+	p1.PrepareUpdateKey = &policy.Setting[bool]{Value: false, Imposed: true}
+	if _, err := s.Set("p1", p1); err != nil {
+		t.Fatal(err)
+	}
+	s = mustOpen(t, dir)
+	if p := s.Effective("p1"); p.PortalDurationMinutes() != 3 || p.BackupIntervalHours() != 6 || p.SystemKeyAllowed() {
+		t.Fatalf("policy of p1 after a restart: %+v", p)
+	}
+	if p := s.Effective("p2"); p.PortalDurationMinutes() != 10 || p.BackupIntervalHours() != 24 || !p.SystemKeyAllowed() {
+		t.Fatalf("policy of p1 given to p2: %+v", p)
+	}
+	if _, err := s.Set("p1", policy.Policy{PortalMinutes: &policy.Setting[int]{Value: 11}}); err == nil {
+		t.Fatal("a delay out of its choices kept")
+	}
+}
+
+// Locked by the MDM for everyone, the administrator does not change them.
+func TestMDMLocksPersonLimits(t *testing.T) {
+	s, _ := managedStore(t)
+	if changed, err := s.InstallMDM(testAnchor, [][]byte{
+		signed(t, policy.MDMPerson, "p1", 2, map[string]policy.Lock{"portalMinutes": policy.LockAll, "prepareUpdateKey": policy.LockAll},
+			policy.Policy{PortalMinutes: &policy.Setting[int]{Value: 2}, PrepareUpdateKey: &policy.Setting[bool]{Value: false}}),
+	}); err != nil || !changed {
+		t.Fatalf("install: %v %v", changed, err)
+	}
+	p := s.Effective("p1")
+	if p.PortalDurationMinutes() != 2 || p.SystemKeyAllowed() || p.Locked["portalMinutes"] != policy.LockAll || p.Locked["prepareUpdateKey"] != policy.LockAll {
+		t.Fatalf("policy of p1: %+v", p)
+	}
+	mine, err := s.Get("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	longer := mine
+	longer.PortalMinutes = &policy.Setting[int]{Value: 10, Imposed: true}
+	if _, err := s.Set("p1", longer); err == nil {
+		t.Fatal("the administrator lengthened a delay the MDM locks for everyone")
+	}
+	allowed := mine
+	allowed.PrepareUpdateKey = nil
+	if _, err := s.Set("p1", allowed); err == nil {
+		t.Fatal("the administrator allowed a key the MDM forbids for everyone")
+	}
+	hours := mine
+	if err := hours.SetLimit("backupHours", 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Set("p1", hours); err != nil || s.Effective("p1").BackupIntervalHours() != 3 {
+		t.Fatalf("a setting the MDM leaves refused: %v", err)
 	}
 }

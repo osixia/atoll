@@ -111,7 +111,7 @@ func (a *App) closedByPerson(id string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
-		made, err := a.Environments.AutomaticBackup(ctx, id, b.Keep, time.Duration(a.computer().BackupIntervalHours())*time.Hour)
+		made, err := a.Environments.AutomaticBackup(ctx, id, b.Keep, time.Duration(a.policy().BackupIntervalHours())*time.Hour)
 		if err != nil {
 			log.Printf("backups: %s: automatic: %v", id, err)
 		}

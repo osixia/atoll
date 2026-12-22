@@ -15,7 +15,7 @@ func watchTrial(t *testing.T, run func(*testing.T, *portalVM)) {
 	t.Helper()
 	t.Setenv("PATH", t.TempDir())
 	synctest.Test(t, func(t *testing.T) {
-		p := &portalVM{open: true, computer: func() policy.Computer { return policy.Computer{} }, refused: func() bool { return false }, detected: func() bool { return true }, check: func(context.Context) {}}
+		p := &portalVM{open: true, applied: func() policy.Policy { return policy.Policy{} }, refused: func() bool { return false }, detected: func() bool { return true }, check: func(context.Context) {}}
 		defer func() {
 			if w := p.watch.Load(); w != nil {
 				w.cancel()
@@ -89,8 +89,8 @@ func TestNetworkTrialsPortalBusyProbe(t *testing.T) {
 func TestNetworkTrialsPortalReopenAfterExpiry(t *testing.T) {
 	watchTrial(t, func(t *testing.T, p *portalVM) {
 		minutes := 5
-		p.computer = func() policy.Computer {
-			return policy.Computer{PortalMinutes: &policy.Setting[int]{Value: minutes, Imposed: true}}
+		p.applied = func() policy.Policy {
+			return policy.Policy{PortalMinutes: &policy.Setting[int]{Value: minutes, Imposed: true}}
 		}
 		p.startWatch()
 		time.Sleep(time.Minute)

@@ -6,17 +6,17 @@ import type { State } from '@/bridge';
 // three documents naming theirs apart.
 export type SettingKey =
   // The policy of the person.
-  | 'allowedDevices' | 'archipelagos' | 'askDevices' | 'automaticBackups' | 'automaticBackupsKept' | 'batteryPercentage' | 'bluetooth' | 'bluetoothKindsOff'
+  | 'allowedDevices' | 'archipelagos' | 'askDevices' | 'automaticBackups' | 'automaticBackupsKept' | 'backupHours' | 'batteryPercentage' | 'bluetooth' | 'bluetoothKindsOff'
   | 'cable' | 'cableAccount' | 'camera' | 'captivePortal' | 'catalogs' | 'catalogTokens' | 'certificateNotice' | 'clipboardSending' | 'codeMin' | 'defaultIslet' | 'deniedDevices'
   | 'fileSending' | 'highContrast' | 'homeCards' | 'homeEnvironmentOrder' | 'homeGroupOrder' | 'idleLock' | 'idleLockPublic' | 'isletChanges' | 'isletCopies'
   | 'isletFilesDisabled' | 'islets' | 'keyboardLayout' | 'keyboardRepeat' | 'lend' | 'lidLock' | 'lidLockPublic' | 'lockOff' | 'lockOffPublic' | 'microphone'
-  | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalPages' | 'optimizeOnBattery' | 'powerProfile' | 'publicPlace'
-  | 'reducedUsbAudio' | 'screenOff' | 'screenReader' | 'screenReaderSpeed' | 'securityKey' | 'speakers' | 'startupSound' | 'stayAwake' | 'stayAwakePublic' | 'usb'
+  | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalMinutes' | 'portalPages' | 'optimizeOnBattery' | 'powerProfile' | 'publicPlace'
+  | 'prepareUpdateKey' | 'reducedUsbAudio' | 'screenOff' | 'screenReader' | 'screenReaderSpeed' | 'securityKey' | 'speakers' | 'startupSound' | 'stayAwake' | 'stayAwakePublic' | 'usb'
   | 'touchpadTapToClick' | 'touchpadDisableWhileTyping' | 'touchpadDisableWithMouse'
   | 'usbKindsOff' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
   // The configuration of the computer.
-  | 'adminMinutes' | 'backupHours' | 'batteryShutdown' | 'batteryWarning' | 'beforeOpening' | 'blockedModules' | 'export' | 'import' | 'inventoryNumber'
-  | 'isolation' | 'memoryReserve' | 'portalMinutes' | 'prepareUpdateKey' | 'publicName' | 'startHighContrast' | 'startScreenOff' | 'startScreenReader'
+  | 'adminMinutes' | 'batteryShutdown' | 'batteryWarning' | 'beforeOpening' | 'blockedModules' | 'export' | 'import' | 'inventoryNumber'
+  | 'isolation' | 'memoryReserve' | 'publicName' | 'startHighContrast' | 'startScreenOff' | 'startScreenReader'
   | 'startSound' | 'startVoiceSpeed' | 'updateBootMinutes' | 'updateCheckHours' | 'updateDownloadDeferral' | 'updateDownloadMiB' | 'updateInstallDeferral'
   | 'updateMaxAge' | 'updateNoticeMinutes' | 'usbFallbackOff'
   // The configuration of the organisation.

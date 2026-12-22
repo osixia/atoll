@@ -46,6 +46,14 @@ type Policy struct {
 	// imposed or proposed on its own (backups.go).
 	AutomaticBackups     *Setting[bool] `json:"automaticBackups,omitempty"`
 	AutomaticBackupsKept *Setting[int]  `json:"automaticBackupsKept,omitempty"`
+	// BackupHours are the fewest hours between two automatic backups of the
+	// same islet, PortalMinutes the longest the page of a captive portal
+	// stays open (person_limits.go).
+	BackupHours   *Setting[int] `json:"backupHours,omitempty"`
+	PortalMinutes *Setting[int] `json:"portalMinutes,omitempty"`
+	// PrepareUpdateKey lets the person copy the system on a key for other
+	// computers (ARCHITECTURE.md 13.3); absent, allowed.
+	PrepareUpdateKey *Setting[bool] `json:"prepareUpdateKey,omitempty"`
 	// FileSending and ClipboardSending are the rules of the sends of files
 	// and of copied text between islets (sending.go).
 	FileSending      *Setting[Sending] `json:"fileSending,omitempty"`
@@ -372,6 +380,9 @@ func (p Policy) Validate() error {
 		if err := ValidateBackupsKept(p.AutomaticBackupsKept.Value); err != nil {
 			return err
 		}
+	}
+	if err := p.validateLimits(); err != nil {
+		return err
 	}
 	if p.FileSending != nil {
 		if err := p.FileSending.Value.validateGiven(false); err != nil {

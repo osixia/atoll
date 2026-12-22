@@ -61,6 +61,13 @@ func withRule(p policy.Policy, rule string, allowed bool) (policy.Policy, error)
 		} else {
 			p.SecurityKey = &policy.Setting[bool]{Value: true, Imposed: true}
 		}
+	case "prepareUpdateKey":
+		// The person never chooses it: allowed is its absence.
+		if allowed {
+			p.PrepareUpdateKey = nil
+		} else {
+			p.PrepareUpdateKey = &policy.Setting[bool]{Value: false, Imposed: true}
+		}
 	case "wifi":
 		permission(&p.WiFi)
 	case "cable":

@@ -84,8 +84,8 @@ func TestPortalWindowTimeout(t *testing.T) {
 	if got := p.windowTimeout(); got != 10*time.Minute {
 		t.Fatalf("default window timeout: %v", got)
 	}
-	p.Computer = func() policy.Computer {
-		return policy.Computer{PortalMinutes: &policy.Setting[int]{Value: 2, Imposed: true}}
+	p.Policy = func() policy.Policy {
+		return policy.Policy{PortalMinutes: &policy.Setting[int]{Value: 2, Imposed: true}}
 	}
 	if got := p.windowTimeout(); got != 2*time.Minute {
 		t.Fatalf("configured window timeout: %v", got)

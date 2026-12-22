@@ -1,12 +1,13 @@
 import { useId, useState } from 'react';
 import { Lock, LockOpen } from 'lucide-react';
-import { api, type DevicePart, type InputOption, type LockDelayKey, type ProtectionGroup, type IsletRule, type IsletSetting, type State } from '@/bridge';
+import { api, type DevicePart, type InputOption, type LockDelayKey, type PersonLimit, type ProtectionGroup, type IsletRule, type IsletSetting, type State } from '@/bridge';
 import { administrationShown } from '@/lib/admin';
 import type { SettingKey } from '@/lib/organization';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Hint } from '@/components/hint';
 import { Button } from '@/components/ui/button';
 import { SettingsGroup, SettingsLabel, SettingsRow } from '@/components/settings-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Toggle } from '@/components/ui/toggle';
 
@@ -16,13 +17,13 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // belongs in the pages (ARCHITECTURE.md 8.2): what
 // the computer may use, never the state of the moment. osixia-atoll-agent alone
 // accepts them, in the administrator mode.
-export type PolicyRule = 'wifi' | 'cable' | 'bluetooth' | 'microphone' | 'speakers' | 'usb' | 'camera' | 'isletChanges' | 'isletCopies' | 'fileSending' | 'clipboardSending' | 'openWifi' | 'weakWifi' | 'otherWifi' | 'relayedCards' | 'portalPages' | 'vpnManage' | 'vpnAssign' | 'vpnConnect';
+export type PolicyRule = 'wifi' | 'cable' | 'bluetooth' | 'microphone' | 'speakers' | 'usb' | 'camera' | 'isletChanges' | 'isletCopies' | 'fileSending' | 'clipboardSending' | 'openWifi' | 'weakWifi' | 'otherWifi' | 'relayedCards' | 'portalPages' | 'vpnManage' | 'vpnAssign' | 'vpnConnect' | 'prepareUpdateKey';
 
 // The setting of the policy each rule writes (desktop/rules.go), for the
 // locks of the MDM.
 const ruleKeys: Record<PolicyRule, SettingKey> = {wifi: 'wifi', cable: 'cable', bluetooth: 'bluetooth', microphone: 'microphone', speakers: 'speakers', usb: 'usb', camera: 'camera',
   isletChanges: 'isletChanges', isletCopies: 'isletCopies', fileSending: 'fileSending', clipboardSending: 'clipboardSending',
-  openWifi: 'networkKinds', weakWifi: 'networkKinds', otherWifi: 'networkKinds', relayedCards: 'networkKinds', portalPages: 'portalPages', vpnManage: 'vpn', vpnAssign: 'vpn', vpnConnect: 'vpn'};
+  openWifi: 'networkKinds', weakWifi: 'networkKinds', otherWifi: 'networkKinds', relayedCards: 'networkKinds', portalPages: 'portalPages', vpnManage: 'vpn', vpnAssign: 'vpn', vpnConnect: 'vpn', prepareUpdateKey: 'prepareUpdateKey'};
 export const ruleKey = (rule: PolicyRule) => ruleKeys[rule];
 
 // The lock of the MDM over the settings keys, for the lock beside them in
@@ -201,13 +202,35 @@ function LockToggle({state, action, pressed, busy, lock, change}: {state: string
 export interface RuleRow { rule: PolicyRule; title: string; description: string; forbidden: boolean }
 
 // The rules of a section that have no switch of their own in the page,
-// under it, in the administrator mode only: each allowed, or not.
-export function PolicyRules({state, rules, busy, run, title = 'Règles de cet ordinateur'}: {state: State; rules: RuleRow[]; busy: boolean; run: Run; title?: string}) {
-  if (!settingRules(state) || !rules.length) return null;
+// under it, in the administrator mode only: each allowed, or not; children,
+// other rows of the same group after them.
+export function PolicyRules({state, rules, busy, run, title = 'Règles de cet ordinateur', children}: {state: State; rules: RuleRow[]; busy: boolean; run: Run; title?: string; children?: React.ReactNode}) {
+  if (!settingRules(state) || !rules.length && !children) return null;
   return <div className="grid gap-2">
     <SettingsLabel>{title}</SettingsLabel>
-    <SettingsGroup>{rules.map(r => <PolicyRuleRow key={r.rule} row={r} busy={busy} run={run} locked={mdmLock(state, ruleKey(r.rule)) === 'all'}/>)}</SettingsGroup>
+    <SettingsGroup>
+      {rules.map(r => <PolicyRuleRow key={r.rule} row={r} busy={busy} run={run} locked={mdmLock(state, ruleKey(r.rule)) === 'all'}/>)}
+      {children}
+    </SettingsGroup>
   </div>;
+}
+
+// A bounded setting of the policy of the person open (desktop/updates.go,
+// SetPolicyLimit), in the administrator mode only: the person never
+// chooses it; greyed, said so, when the MDM locks it for everyone.
+export function PolicyLimitRow({state, name, title, description, label, busy, run}: {
+  state: State; name: PersonLimit; title: string; description: string; label(value: number): string; busy: boolean; run: Run;
+}) {
+  const id = useId();
+  const limit = state.personLimits?.[name];
+  if (!settingRules(state) || !limit) return null;
+  const locked = mdmLock(state, name) === 'all';
+  return <SettingsRow title={title} htmlFor={id} description={locked ? `${description} Réglé par votre organisation.` : description}>
+    <Select value={String(limit.value)} disabled={busy || locked} onValueChange={value => void run(() => api().SetPolicyLimit(name, Number(value)))}>
+      <SelectTrigger id={id} className="w-36"><SelectValue/></SelectTrigger>
+      <SelectContent>{limit.choices.map(value => <SelectItem key={value} value={String(value)}>{label(value)}</SelectItem>)}</SelectContent>
+    </Select>
+  </SettingsRow>;
 }
 
 // locked: the MDM locks it for everyone, greyed, said so.

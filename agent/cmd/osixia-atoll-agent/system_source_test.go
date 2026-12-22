@@ -147,7 +147,7 @@ func TestCheckSystemUpdateUnavailable(t *testing.T) {
 		return &agentv1.Response{}
 	}
 	for _, iso := range []bool{false, true} {
-		call := (&systemOperations{}).wrap(t.Context(), snapshot, iso, func() bool { return !iso }, nil, nil, nil, nil)
+		call := (&systemOperations{}).wrap(t.Context(), snapshot, iso, func() bool { return !iso }, nil, nil, nil, nil, nil)
 		for _, action := range []agentv1.Action{agentv1.Action_ACTION_ISLET_AUTHORITIES, agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE, agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE, agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY} {
 			r := call(t.Context(), &agentv1.Request{Action: action, FileKind: agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE})
 			if r.Error == "" {
@@ -209,8 +209,8 @@ func TestSystemKeyRefusedBeforeNetwork(t *testing.T) {
 		}
 		return &agentv1.Response{}
 	}
-	rules := policy.Computer{PrepareUpdateKey: &policy.Setting[bool]{Value: false}}
-	call := (&systemOperations{}).wrap(t.Context(), snapshot, true, func() bool { return true }, nil, nil, nil, func() policy.Computer { return rules })
+	rules := policy.Policy{PrepareUpdateKey: &policy.Setting[bool]{Value: false}}
+	call := (&systemOperations{}).wrap(t.Context(), snapshot, true, func() bool { return true }, nil, nil, nil, func() policy.Computer { return policy.Computer{} }, func() policy.Policy { return rules })
 	r := &agentv1.Request{Action: agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY, UsbDevice: "1-2"}
 	if reply := call(t.Context(), r); !strings.Contains(reply.Error, "par l’administrateur") {
 		t.Fatal(reply)

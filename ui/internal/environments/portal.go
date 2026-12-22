@@ -36,9 +36,10 @@ func vmDir(id string) string {
 // the VM then stops, and the next opening restores the snapshot again: what
 // a session leaves goes away.
 type Portal struct {
-	// Computer bounds the lifetime of the window. The agent independently
+	// Policy, that of the person of the session, bounds the lifetime of
+	// the window (portalMinutes). The agent independently
 	// stops the VM and revokes its display, including on policy changes.
-	Computer func() policy.Computer
+	Policy func() policy.Policy
 	// OnClose follows the closing of the page, whatever closes it.
 	OnClose func()
 	// URL is the address the browser opens, that of the captive portal test
@@ -188,11 +189,11 @@ func (p *Portal) Forget() {
 }
 
 func (p *Portal) windowTimeout() time.Duration {
-	var computer policy.Computer
-	if p.Computer != nil {
-		computer = p.Computer()
+	var applied policy.Policy
+	if p.Policy != nil {
+		applied = p.Policy()
 	}
-	return time.Duration(computer.PortalDurationMinutes()) * time.Minute
+	return time.Duration(applied.PortalDurationMinutes()) * time.Minute
 }
 
 // Open shows the window of the page at once, titled title for the labwc

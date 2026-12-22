@@ -56,7 +56,7 @@ func (p *portalVM) limitOpening() {
 	if w == nil {
 		return
 	}
-	end := w.opened.Add(time.Duration(p.computer().PortalDurationMinutes()) * time.Minute)
+	end := w.opened.Add(time.Duration(p.applied().PortalDurationMinutes()) * time.Minute)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if p.watch.Load() != w {

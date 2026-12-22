@@ -30,7 +30,7 @@ import { IsletAllotmentSettings } from '@/components/islet-allotment';
 import { IsletShareCard } from '@/components/share-card';
 import { Hint } from '@/components/hint';
 import { Spinner } from '@/components/ui/spinner';
-import { IsletFixLock, IsletForbidLock, isletForbidden, isletImposed, settingRules } from '@/components/admin-rules';
+import { IsletFixLock, IsletForbidLock, isletForbidden, isletImposed, PolicyLimitRow, settingRules } from '@/components/admin-rules';
 
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
@@ -336,7 +336,7 @@ function BackupsCard({id, state, busy, run}: {id: string; state: State; busy: bo
 function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
   const e = state.environments.find(e => e.id === id);
   if (!e?.backupable || e.state === 'absent') return null;
-  const hours = state.computerLimits?.backupHours.value ?? 24;
+  const hours = state.personLimits?.backupHours.value ?? 24;
   const automatic = state.environmentBackups?.[id] ?? {enabled: true, keep: 5};
   // Each option imposed on its own, a lock beside each.
   const imposed = state.backupsImposed?.[id] ?? {enabled: false, keep: false};
@@ -355,6 +355,8 @@ function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State;
         <SelectContent>{[...new Set([3, 5, 7, 10, automatic.keep])].sort((a, b) => a - b).map(n => <SelectItem key={n} value={String(n)}>Les {n} dernières</SelectItem>)}</SelectContent>
       </Select>
     </SettingsRow>}
+    <PolicyLimitRow state={state} busy={busy} run={run} name="backupHours" title="Entre deux sauvegardes automatiques"
+      description="Délai minimum entre deux sauvegardes du même îlot à sa fermeture, pour tous les îlots de cette personne." label={value => `${value} h`}/>
   </SettingsSection>;
 }
 

@@ -781,7 +781,7 @@ func main() {
 	// Reserve before serving any session, even if USB is currently off.
 	firstAgent := claimFirstKeyboard(filepath.Dir(*socket))
 	// The captive portal VM, piloted here (ARCHITECTURE.md 9.4).
-	portal := &portalVM{computer: policies.Computer, sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget,
+	portal := &portalVM{applied: applied, sessionUID: served.uid32(), locked: locked, refused: service.PortalRefused, budget: managed.budget,
 		setBy: func() string {
 			if policies.Effective(person()).PortalPagesAllowed() {
 				return ""
@@ -937,7 +937,7 @@ func main() {
 	battery.onLow = updates.stopTransfer
 	battery.energy = newEnergy(applied, stateChanges.bump)
 	go battery.energy.run(ctx)
-	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, battery.isLow, policies.ShownComputer)
+	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, battery.isLow, policies.ShownComputer, applied)
 	call = withHostNetwork(call, vms.Network, hostNetwork)
 	// The pairing agent of BlueZ while the computer keeps its Bluetooth,
 	// during an Osixia Atoll session (ARCHITECTURE.md 10.4); started once

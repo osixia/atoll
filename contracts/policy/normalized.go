@@ -15,6 +15,7 @@ func (p Policy) Normalized() Policy {
 	n.HomeEnvironmentOrder = fold(p.HomeEnvironmentOrder, all)
 	n.AutomaticBackups = fold(p.AutomaticBackups, all)
 	n.AutomaticBackupsKept = fold(p.AutomaticBackupsKept, all)
+	n.BackupHours, n.PortalMinutes, n.PrepareUpdateKey = fold(p.BackupHours, all), fold(p.PortalMinutes, all), fold(p.PrepareUpdateKey, all)
 	n.FileSending = fold(p.FileSending, all)
 	n.ClipboardSending = fold(p.ClipboardSending, all)
 	n.USBKindsOff, n.BluetoothKindsOff = fold(p.USBKindsOff, all), fold(p.BluetoothKindsOff, all)

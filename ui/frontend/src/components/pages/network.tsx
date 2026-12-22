@@ -1,7 +1,7 @@
 import { EthernetPort, RotateCw, UserCog, Waypoints, Wifi } from 'lucide-react';
 import { api, type State } from '@/bridge';
 import { setBy } from '@/lib/organization';
-import { PolicyRules, ForbidLock, settingRules } from '@/components/admin-rules';
+import { PolicyLimitRow, PolicyRules, ForbidLock, settingRules } from '@/components/admin-rules';
 import { EthernetDevices, OtherWiFiButton, PortalNotice, secureSummary, toneText, WiFiNetworks, wifiSearching } from '@/components/network-control';
 import { RefreshButton } from '@/components/refresh-button';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/settings-group';
@@ -63,7 +63,10 @@ function AdminSection({state, busy, run}: {state: State; busy: boolean; run: Run
         {/* By Wi-Fi as by cable: a group of its own. */}
         <PolicyRules state={state} busy={busy} run={run} title="Pages de connexion" rules={[
           {rule: 'portalPages', title: 'Autoriser les pages de connexion des réseaux', description: 'Celles des hôtels ou des gares, à remplir avant d’avoir Internet.', forbidden: !!imposed?.portalPagesOff},
-        ]}/>
+        ]}>
+          {!imposed?.portalPagesOff && <PolicyLimitRow state={state} busy={busy} run={run} name="portalMinutes" title="Page de connexion au Wi-Fi"
+            description="Temps laissé à cette personne pour se connecter quand un réseau demande de remplir une page." label={value => `${value} min`}/>}
+        </PolicyRules>
         {vpn && <PolicyRules state={state} busy={busy} run={run} title="Réseaux privés" rules={[
           {rule: 'vpnAssign', title: 'Autoriser à choisir le réseau de chaque îlot', description: 'Ses réseaux privés, le Wi-Fi ou le câble, le réseau local.', forbidden: !!imposed?.vpnAssignOff},
           {rule: 'vpnConnect', title: 'Autoriser à connecter et couper les réseaux privés', description: 'Sinon, ils restent comme ils sont.', forbidden: !!imposed?.vpnConnectOff},

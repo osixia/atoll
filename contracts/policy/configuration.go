@@ -22,10 +22,9 @@ type Computer struct {
 	// Export and Import permit the administrator to write a folder on a USB
 	// key, and to take one in, its persons and their duplication on this
 	// computer included (ARCHITECTURE.md 8.6). Absent: allowed.
-	PrepareUpdateKey *Setting[bool]   `json:"prepareUpdateKey,omitempty"`
-	Export           *Setting[bool]   `json:"export,omitempty"`
-	Import           *Setting[bool]   `json:"import,omitempty"`
-	InventoryNumber  *Setting[string] `json:"inventoryNumber,omitempty"`
+	Export          *Setting[bool]   `json:"export,omitempty"`
+	Import          *Setting[bool]   `json:"import,omitempty"`
+	InventoryNumber *Setting[string] `json:"inventoryNumber,omitempty"`
 	// Imposed imposes every setting the configuration gives.
 	Imposed bool `json:"imposed,omitempty"`
 	// PublicName is the name of the computer, on its screens and for the
@@ -43,11 +42,11 @@ type Computer struct {
 	UpdateInstallDeferral  *Setting[int] `json:"updateInstallDeferral,omitempty"`
 	UpdateMaxAge           *Setting[int] `json:"updateMaxAge,omitempty"`
 	// UpdateCheckHours are the hours between two searches of the updates.
-	UpdateCheckHours    *Setting[int] `json:"updateCheckHours,omitempty"`
-	UpdateBootMinutes   *Setting[int] `json:"updateBootMinutes,omitempty"`
+	UpdateCheckHours  *Setting[int] `json:"updateCheckHours,omitempty"`
+	UpdateBootMinutes *Setting[int] `json:"updateBootMinutes,omitempty"`
+	// AdminMinutes, UpdateDownloadMiB and UpdateNoticeMinutes are bounded
+	// choices (computer_limits.go).
 	AdminMinutes        *Setting[int] `json:"adminMinutes,omitempty"`
-	PortalMinutes       *Setting[int] `json:"portalMinutes,omitempty"`
-	BackupHours         *Setting[int] `json:"backupHours,omitempty"`
 	UpdateDownloadMiB   *Setting[int] `json:"updateDownloadMiB,omitempty"`
 	UpdateNoticeMinutes *Setting[int] `json:"updateNoticeMinutes,omitempty"`
 	// BatteryWarning and BatteryShutdown are the charges, in percent, at
@@ -241,11 +240,6 @@ func readBounded(path string) ([]byte, error) {
 
 // ExportAllowed is checked by the agent before it writes a folder on a key.
 func (p Computer) ExportAllowed() bool { return p.Export == nil || p.Export.Value }
-
-// SystemKeyAllowed concerns copying a public release, never importing one.
-func (p Computer) SystemKeyAllowed() bool {
-	return p.PrepareUpdateKey == nil || p.PrepareUpdateKey.Value
-}
 
 // ImportAllowed is checked by the agent before it reads a folder, applies
 // anything of it, repairs an import or duplicates a person.

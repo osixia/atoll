@@ -197,3 +197,21 @@ test('cleanup is visible only in administration and needs confirmation of the cu
     assert.equal(button('Nettoyer…'), undefined);
   } finally { finish(0); view.unmount(); delete window.go; }
 });
+
+test('in the administrator mode, the preparation of keys is forbidden in the policy of the person', async () => {
+  const calls: [string, boolean][] = [];
+  window.go = {desktop: {API: {
+    SetPolicyRule: async (rule: string, allowed: boolean) => { calls.push([rule, allowed]); },
+    PreviewIsletCleanup: () => new Promise(() => {}),
+  } as unknown as ReturnType<typeof api>}};
+  const state = {...offer, admin: {available: true, protected: false}, adminShown: true} as unknown as State;
+  const view = render(<TooltipProvider><UpdatesPage state={state} busy={false} run={run}/></TooltipProvider>);
+  try {
+    assert.match(view.container.textContent ?? '', /Autoriser la préparation de clés de mise à jour/);
+    const switches = document.querySelectorAll<HTMLButtonElement>('[role=switch]');
+    assert.equal(switches.length, 1);
+    assert.ok(!switches[0].disabled);
+    await act(async () => switches[0].click());
+    assert.deepEqual(calls, [['prepareUpdateKey', false]]);
+  } finally { view.unmount(); delete window.go; }
+});

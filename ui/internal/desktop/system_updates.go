@@ -10,7 +10,6 @@ import (
 	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
 	"github.com/osixia/atoll/contracts/installmedia"
-	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
 	"github.com/osixia/atoll/ui/internal/hostsettings"
@@ -53,19 +52,8 @@ func (a *App) systemUpdateShown() *SystemUpdate {
 		out.Ready = true
 		out.Version = plan.SystemPrepared
 	}
-	c := a.computer()
-	out.PrepareAllowed = c.SystemKeyAllowed()
+	out.PrepareAllowed = a.policy().SystemKeyAllowed()
 	return &out
-}
-
-func (p *API) SetPrepareUpdateKey(allowed bool) error {
-	if !p.app.onISO() {
-		return errNoSystem
-	}
-	return p.app.editComputer(func(c *policy.Computer) error {
-		c.PrepareUpdateKey = &policy.Setting[bool]{Value: allowed}
-		return nil
-	})
 }
 
 func (a *App) systemOperation(check, write, usb bool, action func() error) error {
@@ -149,7 +137,7 @@ func (a *App) withUpdateKey(write bool, action func(context.Context) error) erro
 
 func (p *API) PrepareSystemUpdateKey(device string) error {
 	a := p.app
-	if !a.computer().SystemKeyAllowed() {
+	if !a.policy().SystemKeyAllowed() {
 		return errImposed
 	}
 	bus, ok := keyBusID(device)

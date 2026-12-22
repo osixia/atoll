@@ -196,7 +196,7 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration, 
 
 var errSystemChanged = errors.New("system version changed after confirmation")
 
-func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low func() bool, computer func() policy.Computer) func(context.Context, *agentv1.Request) *agentv1.Response {
+func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low func() bool, computer func() policy.Computer, applied func() policy.Policy) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		if r.Action == agentv1.Action_ACTION_ISLET_AUTHORITIES {
 			if iso && open() {
@@ -233,8 +233,10 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			}
 			return reply
 		}
+		// The person of the session asks for the key: her policy says
+		// whether she may prepare one (ARCHITECTURE.md 13.3).
 		if write {
-			rules := computer()
+			rules := applied()
 			if !rules.SystemKeyAllowed() {
 				return fail("La création d’une clé de mise à jour est interdite " + policy.SetBy(rules.Locked, "prepareUpdateKey") + ".")
 			}
@@ -279,7 +281,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		valid := func() bool {
 			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) &&
-				(!write || (computer().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low())
+				(!write || (applied().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low())
 		}
 		if !valid() {
 			return fail("La vérification a été interrompue.")

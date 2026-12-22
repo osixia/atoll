@@ -70,8 +70,11 @@ type portalVM struct {
 	setPages func(context.Context, bool) error
 	// setBy is who keeps the page from opening (policy.SetBy of
 	// portalPages); nil: the administrator.
-	setBy    func() string
-	computer func() policy.Computer
+	setBy func() string
+	// applied is the policy of the person of the session, whose delay
+	// bounds the page (portalMinutes); without a person, nothing opens
+	// (locked) and it is the default.
+	applied func() policy.Policy
 	// budget checks the memory before the page opens (ARCHITECTURE.md
 	// 11.1.1); none in tests.
 	budget *memoryBudget

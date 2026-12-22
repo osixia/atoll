@@ -120,18 +120,42 @@ func TestDesktopTrialReserveChangesIsletCeiling(t *testing.T) {
 
 func TestDesktopTrialComputerLimitsSurviveSuccessiveEdits(t *testing.T) {
 	a, api := trialDesktop(t)
-	for name, value := range map[string]int{"adminMinutes": 8, "portalMinutes": 6, "backupHours": 3, "updateDownloadMiB": 0, "updateNoticeMinutes": 15} {
+	for name, value := range map[string]int{"adminMinutes": 8, "updateDownloadMiB": 0, "updateNoticeMinutes": 15} {
 		if err := api.SetComputerLimit(name, value); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if err := api.SetComputerLimit("portalMinutes", 11); err == nil {
+	for name, value := range map[string]int{"portalMinutes": 6, "backupHours": 3} {
+		if err := api.SetPolicyLimit(name, value); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// A setting of the person is no longer one of the computer.
+		if err := api.SetComputerLimit(name, value); err == nil {
+			t.Fatalf("%s accepted for the computer", name)
+		}
+	}
+	if err := api.SetPolicyLimit("portalMinutes", 11); err == nil {
 		t.Fatal("invalid duration accepted")
 	}
+	if err := api.SetPolicyLimit("adminMinutes", 5); err == nil {
+		t.Fatal("a setting of the computer accepted in the policy of the person")
+	}
+	if err := api.SetPolicyRule("prepareUpdateKey", false); err != nil {
+		t.Fatal(err)
+	}
 	next := trialReopen(t, a)
-	c := next.computer()
-	if c.AdminDurationMinutes() != 8 || c.PortalDurationMinutes() != 6 || c.BackupIntervalHours() != 3 || c.DownloadNoticeMinutes() != 15 || next.isletDownloadRate(automaticDownload) != 0 {
-		t.Fatalf("reopened settings: %+v", c.Limits())
+	c, p := next.computer(), next.policy()
+	if c.AdminDurationMinutes() != 8 || c.DownloadNoticeMinutes() != 15 || next.isletDownloadRate(automaticDownload) != 0 {
+		t.Fatalf("reopened settings of the computer: %+v", c.Limits())
+	}
+	if p.PortalDurationMinutes() != 6 || p.BackupIntervalHours() != 3 || p.SystemKeyAllowed() {
+		t.Fatalf("reopened settings of the person: %+v", p.Limits())
+	}
+	if err := api.SetPolicyRule("prepareUpdateKey", true); err != nil {
+		t.Fatal(err)
+	}
+	if p := trialReopen(t, a).policy(); !p.SystemKeyAllowed() || p.PrepareUpdateKey != nil {
+		t.Fatalf("key allowed again: %+v", p.PrepareUpdateKey)
 	}
 }
 

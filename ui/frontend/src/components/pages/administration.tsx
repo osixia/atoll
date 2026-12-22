@@ -61,10 +61,6 @@ export function AdministrationTab({panel, state, busy, run}: {
       <SettingsSection icon={<Clock/>} title="Durées">
         <LimitRow state={state} busy={busy} run={run} name="adminMinutes" title="Mode administrateur"
           description="Après la saisie du code administrateur. Réduire cette durée peut fermer le mode en cours."/>
-        <LimitRow state={state} busy={busy} run={run} name="portalMinutes" title="Page de connexion au Wi-Fi"
-          description="Temps laissé pour se connecter quand un réseau demande de remplir une page."/>
-        <LimitRow state={state} busy={busy} run={run} name="backupHours" title="Entre deux sauvegardes automatiques"
-          description="Délai minimum entre deux sauvegardes du même îlot à sa fermeture."/>
       </SettingsSection>
       <StartAccessibilitySection state={state} busy={busy} run={run}/>
     </>, <>
@@ -179,7 +175,7 @@ function LimitRow({state, busy, run, name, title, description}: {
 }) {
   const limit = state.computerLimits?.[name];
   if (!limit) return null;
-  const unit = name === 'backupHours' ? 'h' : name === 'updateDownloadMiB' ? 'Mio/s' : 'min';
+  const unit = name === 'updateDownloadMiB' ? 'Mio/s' : 'min';
   return <SettingsRow title={title} htmlFor={name} description={lockedDescription(state, name, description)}>
     <Select value={String(limit.value)} disabled={busy || lockedForAll(state, name)} onValueChange={value => void run(() => api().SetComputerLimit(name, Number(value)))}>
       <SelectTrigger id={name} className="w-36"><SelectValue/></SelectTrigger>
@@ -212,11 +208,6 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
         : 'Maximum par fichier pour les îlots ajoutés ou mis à jour automatiquement. Le changement s’applique au prochain fichier.'}/>
     <LimitRow state={state} busy={busy} run={run} name="updateNoticeMinutes" title="Prévenir avant le téléchargement"
       description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
-    {state.systemUpdate && <SettingsRow whole title="Autoriser la préparation de clés de mise à jour" htmlFor="prepare-update-key"
-      description={lockedDescription(state, 'prepareUpdateKey', 'Pour mettre à jour d’autres ordinateurs sans Internet.')}>
-      <Switch id="prepare-update-key" checked={state.systemUpdate.prepareAllowed} disabled={busy || lockedForAll(state, 'prepareUpdateKey')}
-        onCheckedChange={on => void run(() => api().SetPrepareUpdateKey(on))}/>
-    </SettingsRow>}
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
     {state.systemUpdate && row('installDeferral', 'Reporter le démarrage de la nouvelle version', 'Pendant ce délai, vous pouvez encore éteindre ou redémarrer cet ordinateur en gardant la version actuelle.', rules.deferralChoices, daysLabel)}
     {row('maxAge', 'Au plus tard', state.systemUpdate ? 'Passé ce délai depuis la dernière mise à jour réussie d’Osixia Atoll, vous ne pouvez plus reporter la suivante.' : 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
