@@ -2,7 +2,10 @@ package enrollment
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"strings"
@@ -92,12 +95,12 @@ func TestInitialConfiguration(t *testing.T) {
 	// What the computer refuses, the MDM does not sign.
 	org := sha256.Sum256([]byte("organization file"))
 	now := time.Unix(1_800_000_000, 0)
-	_, signing, _ := ed25519.GenerateKey(nil)
+	signing, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	device, err := kem.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewRequest(org, signing, device.PublicKey(), now, now.Add(time.Hour))
+	request, err := NewRequest(org, signing, software, device.PublicKey(), now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

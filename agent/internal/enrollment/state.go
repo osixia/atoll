@@ -2,7 +2,7 @@ package enrollment
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
@@ -36,9 +36,16 @@ var (
 type Store struct {
 	mu   sync.Mutex
 	root *os.Root
+	tpm  DeviceKeys
 }
 
-func OpenStore(dir string) (*Store, error) {
+// OpenStore opens the store of a computer without a TPM: its signing key
+// is kept in software.
+func OpenStore(dir string) (*Store, error) { return OpenStoreWithTPM(dir, nil) }
+
+// OpenStoreWithTPM opens the store of a computer whose TPM, when not nil,
+// makes and holds its signing key (keys.go).
+func OpenStoreWithTPM(dir string, tpm DeviceKeys) (*Store, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -47,7 +54,7 @@ func OpenStore(dir string) (*Store, error) {
 		root.Close()
 		return nil, errState
 	}
-	return &Store{root: root}, nil
+	return &Store{root: root, tpm: tpm}, nil
 }
 
 func (s *Store) Close() error { return s.root.Close() }
@@ -69,22 +76,22 @@ func (s *Store) Start(organization []byte, now time.Time) ([]byte, error) {
 	if err == nil && !bytes.Equal(state.Organization, organization) && state.AppliedRevision == 0 && len(state.AcceptedResponse) == 0 {
 		err = os.ErrNotExist
 	}
+	// A key this computer no longer holds (TPM cleared or replaced, or gone)
+	// starts the enrollment again with new keys while no response is
+	// accepted, the way another organization file does.
+	var signer crypto.Signer
+	var keyErr error
+	if err == nil && bytes.Equal(state.Organization, organization) && state.AppliedRevision == 0 && len(state.AcceptedResponse) == 0 {
+		signer, keyErr = s.signer(state)
+		if errors.Is(keyErr, errKeyLost) {
+			err = os.ErrNotExist
+		}
+	}
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		_, signing, err := ed25519.GenerateKey(nil)
+		state, signer, err = s.newKeys(organization)
 		if err != nil {
 			return nil, err
-		}
-		encryption, err := kem.GenerateKey()
-		if err != nil {
-			return nil, err
-		}
-		raw, err := encryption.Bytes()
-		if err != nil {
-			return nil, err
-		}
-		state = &enrollmentv1.EnrollmentState{
-			Organization: organization, DeviceSigningPrivateKey: signing, DeviceEncryptionPrivateKey: raw,
 		}
 	case err != nil:
 		return nil, err
@@ -94,13 +101,17 @@ func (s *Store) Start(organization []byte, now time.Time) ([]byte, error) {
 		if _, err := contract.VerifyRequest(state.Request, fingerprint, now); err == nil {
 			return state.Request, s.sync()
 		}
+		// Expired: signed again by the same key, which the TPM must give.
+		if keyErr != nil {
+			return nil, keyErr
+		}
 	}
 
 	encryption, err := kem.NewPrivateKey(state.DeviceEncryptionPrivateKey)
 	if err != nil {
 		return nil, errState
 	}
-	state.Request, err = contract.NewRequest(fingerprint, state.DeviceSigningPrivateKey, encryption.PublicKey(), now, now.Add(contract.MaxValidity))
+	state.Request, err = contract.NewRequest(fingerprint, signer, state.DeviceSigningStorage, encryption.PublicKey(), now, now.Add(contract.MaxValidity))
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +322,7 @@ func (s *Store) read() (*enrollmentv1.EnrollmentState, error) {
 	defer clear(raw)
 	state := new(enrollmentv1.EnrollmentState)
 	if err != nil || len(raw) > maxState || !contract.Canonical(raw, state) ||
-		len(state.DeviceSigningPrivateKey) != ed25519.PrivateKeySize || len(state.Request) == 0 ||
+		!validKey(state) || len(state.Request) == 0 ||
 		len(state.DeviceEncryptionPrivateKey) == 0 || (len(state.AcceptedResponse) != 0) != (state.AcceptedUnix > 0) ||
 		state.AppliedRevision != 0 && (len(state.AcceptedResponse) != 0 || !contract.ValidInventory(state.InventoryId) || !policy.ValidMDMComputer(state.Computer)) ||
 		state.AppliedRevision == 0 && (state.InventoryId != "" || state.Computer != "") {

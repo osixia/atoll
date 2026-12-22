@@ -8,11 +8,16 @@ package enrollment
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/asn1"
 	"errors"
+	"math/big"
 	"strings"
 	"time"
 	"unicode"
@@ -49,17 +54,25 @@ var (
 )
 
 // NewRequest binds both public keys to this organization's exact bootstrap
-// file. The caller retains the signed request and both private keys locally.
-func NewRequest(organization [sha256.Size]byte, signing ed25519.PrivateKey, encryption hpke.PublicKey, now, expires time.Time) ([]byte, error) {
-	if len(signing) != ed25519.PrivateKeySize || encryption == nil || encryption.KEM() != kem {
+// file. signing is the ECDSA P-256 key of the device, kept as storage says:
+// in its TPM, or in software without one (ARCHITECTURE.md 6.1). The caller
+// retains the signed request and both private keys locally.
+func NewRequest(organization [sha256.Size]byte, signing crypto.Signer, storage enrollmentv1.DeviceKeyStorage, encryption hpke.PublicKey, now, expires time.Time) ([]byte, error) {
+	public, ok := signing.Public().(*ecdsa.PublicKey)
+	if !ok || public.Curve != elliptic.P256() || !validStorage(storage) || encryption == nil || encryption.KEM() != kem {
+		return nil, errArtifact
+	}
+	point, err := public.Bytes()
+	if err != nil {
 		return nil, errArtifact
 	}
 	req := &enrollmentv1.EnrollmentRequest{
 		OrganizationFingerprint: organization[:],
 		Nonce:                   make([]byte, sha256.Size),
-		DeviceSigningKey:        signing.Public().(ed25519.PublicKey),
+		DeviceSigningKey:        point,
 		DeviceEncryptionKey:     encryption.Bytes(),
 		ExpiresUnix:             expires.Unix(),
+		DeviceKeyStorage:        storage,
 	}
 	if !validUntil(req.ExpiresUnix, now) {
 		return nil, errArtifact
@@ -67,23 +80,89 @@ func NewRequest(organization [sha256.Size]byte, signing ed25519.PrivateKey, encr
 	if _, err := rand.Read(req.Nonce); err != nil {
 		return nil, err
 	}
-	return sign(req, signing, requestDomain)
+	payload, err := encoding.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	signature, err := signDevice(signing, public, message(requestDomain, payload))
+	if err != nil {
+		return nil, err
+	}
+	return encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Signature: signature})
 }
 
 // VerifyRequest checks the self-signature and organization binding. Approval
-// of the verified request is a separate MDM operation.
+// of the verified request is a separate MDM operation; it may refuse a key
+// the request says is kept in software.
 func VerifyRequest(raw []byte, organization [sha256.Size]byte, now time.Time) (*enrollmentv1.EnrollmentRequest, error) {
 	req := new(enrollmentv1.EnrollmentRequest)
 	envelope, err := decode(raw, MaxRequest, req)
-	if err != nil || len(req.DeviceSigningKey) != ed25519.PublicKeySize || len(req.Nonce) != sha256.Size ||
+	if err != nil || len(req.Nonce) != sha256.Size || !validStorage(req.DeviceKeyStorage) ||
 		!bytes.Equal(req.OrganizationFingerprint, organization[:]) || !validUntil(req.ExpiresUnix, now) {
 		return nil, errArtifact
 	}
+	device, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), req.DeviceSigningKey)
+	if err != nil {
+		return nil, errArtifact
+	}
 	if _, err := kem.NewPublicKey(req.DeviceEncryptionKey); err != nil ||
-		!ed25519.Verify(req.DeviceSigningKey, message(requestDomain, envelope.Payload), envelope.Signature) {
+		!verifyDevice(device, message(requestDomain, envelope.Payload), envelope.Signature) {
 		return nil, errArtifact
 	}
 	return req, nil
+}
+
+func validStorage(storage enrollmentv1.DeviceKeyStorage) bool {
+	return storage == enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM ||
+		storage == enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE
+}
+
+// deviceSignatureSize is r and s of ECDSA P-256, 32 bytes each: as long as
+// an Ed25519 signature, so one envelope bounds both.
+const deviceSignatureSize = 64
+
+var halfOrder = new(big.Int).Rsh(elliptic.P256().Params().N, 1)
+
+// signDevice signs the SHA-256 of msg with the device key, which the TPM
+// may hold, and gives r and s at a fixed length, s in the lower half of
+// the order: a relay cannot make another valid encoding of the same
+// request. The signature is checked before use, a TPM being able to fail.
+func signDevice(signing crypto.Signer, public *ecdsa.PublicKey, msg []byte) ([]byte, error) {
+	digest := sha256.Sum256(msg)
+	der, err := signing.Sign(rand.Reader, digest[:], crypto.SHA256)
+	if err != nil {
+		return nil, err
+	}
+	var sig struct{ R, S *big.Int }
+	if rest, err := asn1.Unmarshal(der, &sig); err != nil || len(rest) != 0 || sig.R == nil || sig.S == nil {
+		return nil, errArtifact
+	}
+	if sig.S.Cmp(halfOrder) > 0 {
+		sig.S.Sub(elliptic.P256().Params().N, sig.S)
+	}
+	if sig.R.Sign() <= 0 || sig.S.Sign() <= 0 || sig.R.BitLen() > 256 {
+		return nil, errArtifact
+	}
+	out := make([]byte, deviceSignatureSize)
+	sig.R.FillBytes(out[:32])
+	sig.S.FillBytes(out[32:])
+	if !verifyDevice(public, msg, out) {
+		return nil, errArtifact
+	}
+	return out, nil
+}
+
+func verifyDevice(public *ecdsa.PublicKey, msg, signature []byte) bool {
+	if len(signature) != deviceSignatureSize {
+		return false
+	}
+	r := new(big.Int).SetBytes(signature[:32])
+	s := new(big.Int).SetBytes(signature[32:])
+	if s.Cmp(halfOrder) > 0 {
+		return false
+	}
+	digest := sha256.Sum256(msg)
+	return ecdsa.Verify(public, digest[:], r, s)
 }
 
 // NewResponse is called only after approval and inventory allocation, with
@@ -108,7 +187,7 @@ func NewResponse(rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.
 	if err != nil {
 		return nil, err
 	}
-	return sign(&enrollmentv1.EnrollmentResponse{
+	return signMDM(&enrollmentv1.EnrollmentResponse{
 		RequestDigest: digest[:], Revision: revision, InventoryId: inventory,
 		ExpiresUnix: expires.Unix(), EncryptedConfiguration: sealed,
 	}, mdm, responseDomain)
@@ -156,7 +235,7 @@ func message(domain string, payload []byte) []byte {
 	return append([]byte(domain), payload...)
 }
 
-func sign(payload proto.Message, key ed25519.PrivateKey, domain string) ([]byte, error) {
+func signMDM(payload proto.Message, key ed25519.PrivateKey, domain string) ([]byte, error) {
 	raw, err := encoding.Marshal(payload)
 	if err != nil {
 		return nil, err

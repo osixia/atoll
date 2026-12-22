@@ -51,13 +51,26 @@ message Mdm {
   bytes tls_authority_der = 3;
 }
 
-// The device signs the deterministic encoding using its own Ed25519 key.
+// Where the signing key of the device is kept (ARCHITECTURE.md 6.1). Only
+// a declaration of the device, until an attestation by its TPM.
+enum DeviceKeyStorage {
+  DEVICE_KEY_STORAGE_UNSPECIFIED = 0;
+  // Born in the TPM, never out of it.
+  DEVICE_KEY_STORAGE_TPM = 1;
+  // Without a TPM: kept in a file that root alone reads.
+  DEVICE_KEY_STORAGE_SOFTWARE = 2;
+}
+
+// The device signs the deterministic encoding using its own ECDSA P-256
+// key, in its TPM or in software as device_key_storage says.
 message EnrollmentRequest {
   bytes organization_fingerprint = 1;
   bytes nonce = 2;
+  // The uncompressed SEC 1 point of the ECDSA P-256 key.
   bytes device_signing_key = 3;
   bytes device_encryption_key = 4;
   int64 expires_unix = 5;
+  DeviceKeyStorage device_key_storage = 6;
 }
 
 // The MDM signs the deterministic encoding. The request digest binds both
@@ -91,6 +104,8 @@ message InitialConfiguration {
 
 message SignedEnrollment {
   bytes payload = 1;
+  // A request: ECDSA P-256 over SHA-256, r and s on 32 bytes each, s in
+  // the lower half of the order. A response: Ed25519.
   bytes signature = 2;
 }
 
@@ -98,6 +113,8 @@ message SignedEnrollment {
 message EnrollmentState {
   bytes organization = 1;
   bytes request = 2;
+  // As device_signing_storage says: the scalar of the software key, or
+  // the private part of the TPM object, which only that TPM loads.
   bytes device_signing_private_key = 3;
   bytes device_encryption_private_key = 4;
   bytes accepted_response = 5;
@@ -107,4 +124,7 @@ message EnrollmentState {
   // Once applied, with the inventory identifier: the name the MDM knows
   // this computer by (InitialConfiguration.computer).
   string computer = 9;
+  DeviceKeyStorage device_signing_storage = 10;
+  // The public part of the TPM object; empty for a software key.
+  bytes device_signing_tpm_public = 11;
 }

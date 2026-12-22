@@ -20,6 +20,9 @@ import (
 // The kept organization file decides the enrollment: one that names an
 // MDM begins it, on an eligible computer only; one without abandons it.
 func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
+	former := enrollmentTPM
+	enrollmentTPM = ""
+	t.Cleanup(func() { enrollmentTPM = former })
 	now := time.Now()
 	public, key, err := ed25519.GenerateKey(nil)
 	if err != nil {

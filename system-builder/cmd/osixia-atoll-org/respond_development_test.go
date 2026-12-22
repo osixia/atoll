@@ -3,7 +3,9 @@
 package main
 
 import (
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -45,7 +47,7 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, signing, err := ed25519.GenerateKey(nil)
+	signing, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +55,7 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := enrollment.NewRequest(sha256.Sum256(org), signing, device.PublicKey(), now, now.Add(time.Hour))
+	request, err := enrollment.NewRequest(sha256.Sum256(org), signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, device.PublicKey(), now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/contracts/enrollment"
+	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -144,7 +145,12 @@ func respond(args []string) error {
 		return err
 	}
 	digest := sha256.Sum256(raw)
-	fmt.Printf("demande %x approuvée, inventaire %s, poste %s\n", digest, *inventory, *computer)
+	// What the computer declares, nothing attests it yet.
+	storage := "dans son TPM"
+	if request.DeviceKeyStorage == enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE {
+		storage = "logicielle, sans TPM"
+	}
+	fmt.Printf("demande %x approuvée, inventaire %s, poste %s, clé du poste %s selon lui\n", digest, *inventory, *computer, storage)
 	return nil
 }
 

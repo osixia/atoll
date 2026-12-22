@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
+	"github.com/osixia/atoll/agent/internal/tpmkey"
 	"github.com/osixia/atoll/contracts/orgfile"
 )
 
@@ -33,6 +34,24 @@ var offlineEnrollment atomic.Pointer[enrollment.Offline]
 
 const enrollmentDir = "enrollment"
 
+// enrollmentTPM is the TPM that holds the signing key of the computer
+// (ARCHITECTURE.md 6.1), on our ISO as in a session added to a Linux: the
+// key is an object of its own under the storage key of the owner, that
+// changes nothing in the TPM. Empty in tests.
+var enrollmentTPM = "/dev/tpmrm0"
+
+// deviceKeys is the TPM of the computer, nil without one: the key is then
+// kept in software, and the request says so.
+func deviceKeys() enrollment.DeviceKeys {
+	if enrollmentTPM == "" {
+		return nil
+	}
+	if _, err := os.Stat(enrollmentTPM); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return enrollment.TPMKeys{TPM: tpmkey.TPM{Path: enrollmentTPM}}
+}
+
 // openOfflineEnrollment opens the enrollment kept in agentDir, whose
 // responses installer applies, ends the application of a response a cut
 // interrupted, then follows the kept organization file in organizationDir
@@ -44,7 +63,7 @@ func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string
 		log.Printf("enrollment: %v", err)
 		return nil
 	}
-	store, err := enrollment.OpenStore(dir)
+	store, err := enrollment.OpenStoreWithTPM(dir, deviceKeys())
 	if err != nil {
 		log.Printf("enrollment: %v", err)
 		return nil

@@ -21,6 +21,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Where the signing key of the device is kept (ARCHITECTURE.md 6.1). Only
+// a declaration of the device, until an attestation by its TPM.
+type DeviceKeyStorage int32
+
+const (
+	DeviceKeyStorage_DEVICE_KEY_STORAGE_UNSPECIFIED DeviceKeyStorage = 0
+	// Born in the TPM, never out of it.
+	DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM DeviceKeyStorage = 1
+	// Without a TPM: kept in a file that root alone reads.
+	DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE DeviceKeyStorage = 2
+)
+
+// Enum value maps for DeviceKeyStorage.
+var (
+	DeviceKeyStorage_name = map[int32]string{
+		0: "DEVICE_KEY_STORAGE_UNSPECIFIED",
+		1: "DEVICE_KEY_STORAGE_TPM",
+		2: "DEVICE_KEY_STORAGE_SOFTWARE",
+	}
+	DeviceKeyStorage_value = map[string]int32{
+		"DEVICE_KEY_STORAGE_UNSPECIFIED": 0,
+		"DEVICE_KEY_STORAGE_TPM":         1,
+		"DEVICE_KEY_STORAGE_SOFTWARE":    2,
+	}
+)
+
+func (x DeviceKeyStorage) Enum() *DeviceKeyStorage {
+	p := new(DeviceKeyStorage)
+	*p = x
+	return p
+}
+
+func (x DeviceKeyStorage) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeviceKeyStorage) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes[0].Descriptor()
+}
+
+func (DeviceKeyStorage) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes[0]
+}
+
+func (x DeviceKeyStorage) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeviceKeyStorage.Descriptor instead.
+func (DeviceKeyStorage) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{0}
+}
+
 // The organization file (ARCHITECTURE.md 6.0, « Fichier d’organisation »):
 // accepted only by a new computer. Its signature is by the key it carries;
 // a change of key is also signed by the former one.
@@ -245,16 +298,19 @@ func (x *Mdm) GetTlsAuthorityDer() []byte {
 	return nil
 }
 
-// The device signs the deterministic encoding using its own Ed25519 key.
+// The device signs the deterministic encoding using its own ECDSA P-256
+// key, in its TPM or in software as device_key_storage says.
 type EnrollmentRequest struct {
 	state                   protoimpl.MessageState `protogen:"open.v1"`
 	OrganizationFingerprint []byte                 `protobuf:"bytes,1,opt,name=organization_fingerprint,json=organizationFingerprint,proto3" json:"organization_fingerprint,omitempty"`
 	Nonce                   []byte                 `protobuf:"bytes,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
-	DeviceSigningKey        []byte                 `protobuf:"bytes,3,opt,name=device_signing_key,json=deviceSigningKey,proto3" json:"device_signing_key,omitempty"`
-	DeviceEncryptionKey     []byte                 `protobuf:"bytes,4,opt,name=device_encryption_key,json=deviceEncryptionKey,proto3" json:"device_encryption_key,omitempty"`
-	ExpiresUnix             int64                  `protobuf:"varint,5,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// The uncompressed SEC 1 point of the ECDSA P-256 key.
+	DeviceSigningKey    []byte           `protobuf:"bytes,3,opt,name=device_signing_key,json=deviceSigningKey,proto3" json:"device_signing_key,omitempty"`
+	DeviceEncryptionKey []byte           `protobuf:"bytes,4,opt,name=device_encryption_key,json=deviceEncryptionKey,proto3" json:"device_encryption_key,omitempty"`
+	ExpiresUnix         int64            `protobuf:"varint,5,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
+	DeviceKeyStorage    DeviceKeyStorage `protobuf:"varint,6,opt,name=device_key_storage,json=deviceKeyStorage,proto3,enum=osixia.atoll.enrollment.v1.DeviceKeyStorage" json:"device_key_storage,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *EnrollmentRequest) Reset() {
@@ -320,6 +376,13 @@ func (x *EnrollmentRequest) GetExpiresUnix() int64 {
 		return x.ExpiresUnix
 	}
 	return 0
+}
+
+func (x *EnrollmentRequest) GetDeviceKeyStorage() DeviceKeyStorage {
+	if x != nil {
+		return x.DeviceKeyStorage
+	}
+	return DeviceKeyStorage_DEVICE_KEY_STORAGE_UNSPECIFIED
 }
 
 // The MDM signs the deterministic encoding. The request digest binds both
@@ -463,9 +526,11 @@ func (x *InitialConfiguration) GetDocuments() [][]byte {
 }
 
 type SignedEnrollment struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Payload       []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
-	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Payload []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
+	// A request: ECDSA P-256 over SHA-256, r and s on 32 bytes each, s in
+	// the lower half of the order. A response: Ed25519.
+	Signature     []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -516,20 +581,25 @@ func (x *SignedEnrollment) GetSignature() []byte {
 
 // Privileged local state. This message is never placed on the USB key.
 type EnrollmentState struct {
-	state                      protoimpl.MessageState `protogen:"open.v1"`
-	Organization               []byte                 `protobuf:"bytes,1,opt,name=organization,proto3" json:"organization,omitempty"`
-	Request                    []byte                 `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
-	DeviceSigningPrivateKey    []byte                 `protobuf:"bytes,3,opt,name=device_signing_private_key,json=deviceSigningPrivateKey,proto3" json:"device_signing_private_key,omitempty"`
-	DeviceEncryptionPrivateKey []byte                 `protobuf:"bytes,4,opt,name=device_encryption_private_key,json=deviceEncryptionPrivateKey,proto3" json:"device_encryption_private_key,omitempty"`
-	AcceptedResponse           []byte                 `protobuf:"bytes,5,opt,name=accepted_response,json=acceptedResponse,proto3" json:"accepted_response,omitempty"`
-	AcceptedUnix               int64                  `protobuf:"varint,6,opt,name=accepted_unix,json=acceptedUnix,proto3" json:"accepted_unix,omitempty"`
-	AppliedRevision            uint64                 `protobuf:"varint,7,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
-	InventoryId                string                 `protobuf:"bytes,8,opt,name=inventory_id,json=inventoryId,proto3" json:"inventory_id,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Organization []byte                 `protobuf:"bytes,1,opt,name=organization,proto3" json:"organization,omitempty"`
+	Request      []byte                 `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	// As device_signing_storage says: the scalar of the software key, or
+	// the private part of the TPM object, which only that TPM loads.
+	DeviceSigningPrivateKey    []byte `protobuf:"bytes,3,opt,name=device_signing_private_key,json=deviceSigningPrivateKey,proto3" json:"device_signing_private_key,omitempty"`
+	DeviceEncryptionPrivateKey []byte `protobuf:"bytes,4,opt,name=device_encryption_private_key,json=deviceEncryptionPrivateKey,proto3" json:"device_encryption_private_key,omitempty"`
+	AcceptedResponse           []byte `protobuf:"bytes,5,opt,name=accepted_response,json=acceptedResponse,proto3" json:"accepted_response,omitempty"`
+	AcceptedUnix               int64  `protobuf:"varint,6,opt,name=accepted_unix,json=acceptedUnix,proto3" json:"accepted_unix,omitempty"`
+	AppliedRevision            uint64 `protobuf:"varint,7,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
+	InventoryId                string `protobuf:"bytes,8,opt,name=inventory_id,json=inventoryId,proto3" json:"inventory_id,omitempty"`
 	// Once applied, with the inventory identifier: the name the MDM knows
 	// this computer by (InitialConfiguration.computer).
-	Computer      string `protobuf:"bytes,9,opt,name=computer,proto3" json:"computer,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Computer             string           `protobuf:"bytes,9,opt,name=computer,proto3" json:"computer,omitempty"`
+	DeviceSigningStorage DeviceKeyStorage `protobuf:"varint,10,opt,name=device_signing_storage,json=deviceSigningStorage,proto3,enum=osixia.atoll.enrollment.v1.DeviceKeyStorage" json:"device_signing_storage,omitempty"`
+	// The public part of the TPM object; empty for a software key.
+	DeviceSigningTpmPublic []byte `protobuf:"bytes,11,opt,name=device_signing_tpm_public,json=deviceSigningTpmPublic,proto3" json:"device_signing_tpm_public,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *EnrollmentState) Reset() {
@@ -625,6 +695,20 @@ func (x *EnrollmentState) GetComputer() string {
 	return ""
 }
 
+func (x *EnrollmentState) GetDeviceSigningStorage() DeviceKeyStorage {
+	if x != nil {
+		return x.DeviceSigningStorage
+	}
+	return DeviceKeyStorage_DEVICE_KEY_STORAGE_UNSPECIFIED
+}
+
+func (x *EnrollmentState) GetDeviceSigningTpmPublic() []byte {
+	if x != nil {
+		return x.DeviceSigningTpmPublic
+	}
+	return nil
+}
+
 var File_osixia_atoll_enrollment_v1_enrollment_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
@@ -646,13 +730,14 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\x03Mdm\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12%\n" +
 	"\x0eencryption_key\x18\x02 \x01(\fR\rencryptionKey\x12*\n" +
-	"\x11tls_authority_der\x18\x03 \x01(\fR\x0ftlsAuthorityDer\"\xe9\x01\n" +
+	"\x11tls_authority_der\x18\x03 \x01(\fR\x0ftlsAuthorityDer\"\xc5\x02\n" +
 	"\x11EnrollmentRequest\x129\n" +
 	"\x18organization_fingerprint\x18\x01 \x01(\fR\x17organizationFingerprint\x12\x14\n" +
 	"\x05nonce\x18\x02 \x01(\fR\x05nonce\x12,\n" +
 	"\x12device_signing_key\x18\x03 \x01(\fR\x10deviceSigningKey\x122\n" +
 	"\x15device_encryption_key\x18\x04 \x01(\fR\x13deviceEncryptionKey\x12!\n" +
-	"\fexpires_unix\x18\x05 \x01(\x03R\vexpiresUnix\"\xd6\x01\n" +
+	"\fexpires_unix\x18\x05 \x01(\x03R\vexpiresUnix\x12Z\n" +
+	"\x12device_key_storage\x18\x06 \x01(\x0e2,.osixia.atoll.enrollment.v1.DeviceKeyStorageR\x10deviceKeyStorage\"\xd6\x01\n" +
 	"\x12EnrollmentResponse\x12%\n" +
 	"\x0erequest_digest\x18\x01 \x01(\fR\rrequestDigest\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12!\n" +
@@ -664,7 +749,7 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\tdocuments\x18\x02 \x03(\fR\tdocumentsJ\x04\b\x03\x10\x04\"J\n" +
 	"\x10SignedEnrollment\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\"\x8b\x03\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"\xaa\x04\n" +
 	"\x0fEnrollmentState\x12\"\n" +
 	"\forganization\x18\x01 \x01(\fR\forganization\x12\x18\n" +
 	"\arequest\x18\x02 \x01(\fR\arequest\x12;\n" +
@@ -674,7 +759,14 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\raccepted_unix\x18\x06 \x01(\x03R\facceptedUnix\x12)\n" +
 	"\x10applied_revision\x18\a \x01(\x04R\x0fappliedRevision\x12!\n" +
 	"\finventory_id\x18\b \x01(\tR\vinventoryId\x12\x1a\n" +
-	"\bcomputer\x18\t \x01(\tR\bcomputerBRZPgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1b\x06proto3"
+	"\bcomputer\x18\t \x01(\tR\bcomputer\x12b\n" +
+	"\x16device_signing_storage\x18\n" +
+	" \x01(\x0e2,.osixia.atoll.enrollment.v1.DeviceKeyStorageR\x14deviceSigningStorage\x129\n" +
+	"\x19device_signing_tpm_public\x18\v \x01(\fR\x16deviceSigningTpmPublic*s\n" +
+	"\x10DeviceKeyStorage\x12\"\n" +
+	"\x1eDEVICE_KEY_STORAGE_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16DEVICE_KEY_STORAGE_TPM\x10\x01\x12\x1f\n" +
+	"\x1bDEVICE_KEY_STORAGE_SOFTWARE\x10\x02BRZPgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1b\x06proto3"
 
 var (
 	file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescOnce sync.Once
@@ -688,24 +780,28 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescData
 }
 
+var file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_osixia_atoll_enrollment_v1_enrollment_proto_goTypes = []any{
-	(*OrganizationFile)(nil),     // 0: osixia.atoll.enrollment.v1.OrganizationFile
-	(*Organization)(nil),         // 1: osixia.atoll.enrollment.v1.Organization
-	(*Mdm)(nil),                  // 2: osixia.atoll.enrollment.v1.Mdm
-	(*EnrollmentRequest)(nil),    // 3: osixia.atoll.enrollment.v1.EnrollmentRequest
-	(*EnrollmentResponse)(nil),   // 4: osixia.atoll.enrollment.v1.EnrollmentResponse
-	(*InitialConfiguration)(nil), // 5: osixia.atoll.enrollment.v1.InitialConfiguration
-	(*SignedEnrollment)(nil),     // 6: osixia.atoll.enrollment.v1.SignedEnrollment
-	(*EnrollmentState)(nil),      // 7: osixia.atoll.enrollment.v1.EnrollmentState
+	(DeviceKeyStorage)(0),        // 0: osixia.atoll.enrollment.v1.DeviceKeyStorage
+	(*OrganizationFile)(nil),     // 1: osixia.atoll.enrollment.v1.OrganizationFile
+	(*Organization)(nil),         // 2: osixia.atoll.enrollment.v1.Organization
+	(*Mdm)(nil),                  // 3: osixia.atoll.enrollment.v1.Mdm
+	(*EnrollmentRequest)(nil),    // 4: osixia.atoll.enrollment.v1.EnrollmentRequest
+	(*EnrollmentResponse)(nil),   // 5: osixia.atoll.enrollment.v1.EnrollmentResponse
+	(*InitialConfiguration)(nil), // 6: osixia.atoll.enrollment.v1.InitialConfiguration
+	(*SignedEnrollment)(nil),     // 7: osixia.atoll.enrollment.v1.SignedEnrollment
+	(*EnrollmentState)(nil),      // 8: osixia.atoll.enrollment.v1.EnrollmentState
 }
 var file_osixia_atoll_enrollment_v1_enrollment_proto_depIdxs = []int32{
-	2, // 0: osixia.atoll.enrollment.v1.Organization.mdm:type_name -> osixia.atoll.enrollment.v1.Mdm
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	3, // 0: osixia.atoll.enrollment.v1.Organization.mdm:type_name -> osixia.atoll.enrollment.v1.Mdm
+	0, // 1: osixia.atoll.enrollment.v1.EnrollmentRequest.device_key_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
+	0, // 2: osixia.atoll.enrollment.v1.EnrollmentState.device_signing_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_enrollment_v1_enrollment_proto_init() }
@@ -718,13 +814,14 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc), len(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_osixia_atoll_enrollment_v1_enrollment_proto_goTypes,
 		DependencyIndexes: file_osixia_atoll_enrollment_v1_enrollment_proto_depIdxs,
+		EnumInfos:         file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes,
 		MessageInfos:      file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes,
 	}.Build()
 	File_osixia_atoll_enrollment_v1_enrollment_proto = out.File
