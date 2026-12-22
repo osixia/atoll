@@ -74,6 +74,110 @@ func (DeviceKeyStorage) EnumDescriptor() ([]byte, []int) {
 	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{0}
 }
 
+// How Atoll is installed on a computer (ARCHITECTURE.md 11.6.5).
+type Installation int32
+
+const (
+	// Unknown.
+	Installation_INSTALLATION_UNSPECIFIED Installation = 0
+	// Our ISO.
+	Installation_INSTALLATION_ISO Installation = 1
+	// A session added to an existing Linux.
+	Installation_INSTALLATION_SESSION Installation = 2
+)
+
+// Enum value maps for Installation.
+var (
+	Installation_name = map[int32]string{
+		0: "INSTALLATION_UNSPECIFIED",
+		1: "INSTALLATION_ISO",
+		2: "INSTALLATION_SESSION",
+	}
+	Installation_value = map[string]int32{
+		"INSTALLATION_UNSPECIFIED": 0,
+		"INSTALLATION_ISO":         1,
+		"INSTALLATION_SESSION":     2,
+	}
+)
+
+func (x Installation) Enum() *Installation {
+	p := new(Installation)
+	*p = x
+	return p
+}
+
+func (x Installation) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Installation) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes[1].Descriptor()
+}
+
+func (Installation) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes[1]
+}
+
+func (x Installation) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Installation.Descriptor instead.
+func (Installation) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{1}
+}
+
+// What a computer says of one of its protections.
+type DeviceFact int32
+
+const (
+	// Unknown: it could not tell.
+	DeviceFact_DEVICE_FACT_UNSPECIFIED DeviceFact = 0
+	DeviceFact_DEVICE_FACT_YES         DeviceFact = 1
+	DeviceFact_DEVICE_FACT_NO          DeviceFact = 2
+)
+
+// Enum value maps for DeviceFact.
+var (
+	DeviceFact_name = map[int32]string{
+		0: "DEVICE_FACT_UNSPECIFIED",
+		1: "DEVICE_FACT_YES",
+		2: "DEVICE_FACT_NO",
+	}
+	DeviceFact_value = map[string]int32{
+		"DEVICE_FACT_UNSPECIFIED": 0,
+		"DEVICE_FACT_YES":         1,
+		"DEVICE_FACT_NO":          2,
+	}
+)
+
+func (x DeviceFact) Enum() *DeviceFact {
+	p := new(DeviceFact)
+	*p = x
+	return p
+}
+
+func (x DeviceFact) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeviceFact) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes[2].Descriptor()
+}
+
+func (DeviceFact) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes[2]
+}
+
+func (x DeviceFact) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeviceFact.Descriptor instead.
+func (DeviceFact) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{2}
+}
+
 // The organization file (ARCHITECTURE.md 6.0, « Fichier d’organisation »):
 // accepted only by a new computer. Its signature is by the key it carries;
 // a change of key is also signed by the former one.
@@ -309,8 +413,10 @@ type EnrollmentRequest struct {
 	DeviceEncryptionKey []byte           `protobuf:"bytes,4,opt,name=device_encryption_key,json=deviceEncryptionKey,proto3" json:"device_encryption_key,omitempty"`
 	ExpiresUnix         int64            `protobuf:"varint,5,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
 	DeviceKeyStorage    DeviceKeyStorage `protobuf:"varint,6,opt,name=device_key_storage,json=deviceKeyStorage,proto3,enum=osixia.atoll.enrollment.v1.DeviceKeyStorage" json:"device_key_storage,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// What the computer says of itself, signed with the rest.
+	Facts         *DeviceFacts `protobuf:"bytes,7,opt,name=facts,proto3" json:"facts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EnrollmentRequest) Reset() {
@@ -385,6 +491,126 @@ func (x *EnrollmentRequest) GetDeviceKeyStorage() DeviceKeyStorage {
 	return DeviceKeyStorage_DEVICE_KEY_STORAGE_UNSPECIFIED
 }
 
+func (x *EnrollmentRequest) GetFacts() *DeviceFacts {
+	if x != nil {
+		return x.Facts
+	}
+	return nil
+}
+
+// What a computer tells its MDM of itself at its enrollment
+// (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »): what its
+// agent knows, unknown otherwise, never guessed. Declarations of the
+// computer, to avoid mistakes of assignment, never a proof of what it is,
+// until its TPM attests them.
+type DeviceFacts struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The version of Atoll; empty, unknown. Printable, 64 bytes at most.
+	AtollVersion string       `protobuf:"bytes,1,opt,name=atoll_version,json=atollVersion,proto3" json:"atoll_version,omitempty"`
+	Installation Installation `protobuf:"varint,2,opt,name=installation,proto3,enum=osixia.atoll.enrollment.v1.Installation" json:"installation,omitempty"`
+	// The strengthened chain (ARCHITECTURE.md 2.1): on our ISO, root
+	// encrypted and Secure Boot active under the product's keys alone; never
+	// in an added session.
+	StrengthenedChain DeviceFact `protobuf:"varint,3,opt,name=strengthened_chain,json=strengthenedChain,proto3,enum=osixia.atoll.enrollment.v1.DeviceFact" json:"strengthened_chain,omitempty"`
+	// A TPM 2.0, the only one Atoll uses: an older one counts as none.
+	Tpm DeviceFact `protobuf:"varint,4,opt,name=tpm,proto3,enum=osixia.atoll.enrollment.v1.DeviceFact" json:"tpm,omitempty"`
+	// root and data encrypted, on our ISO; unknown in an added session.
+	DiskEncrypted DeviceFact `protobuf:"varint,5,opt,name=disk_encrypted,json=diskEncrypted,proto3,enum=osixia.atoll.enrollment.v1.DeviceFact" json:"disk_encrypted,omitempty"`
+	// As the firmware gives them (DMI/SMBIOS): untrusted, printable, 128
+	// bytes at most each; empty, unknown.
+	Manufacturer  string `protobuf:"bytes,6,opt,name=manufacturer,proto3" json:"manufacturer,omitempty"`
+	Model         string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
+	SerialNumber  string `protobuf:"bytes,8,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeviceFacts) Reset() {
+	*x = DeviceFacts{}
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeviceFacts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeviceFacts) ProtoMessage() {}
+
+func (x *DeviceFacts) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeviceFacts.ProtoReflect.Descriptor instead.
+func (*DeviceFacts) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *DeviceFacts) GetAtollVersion() string {
+	if x != nil {
+		return x.AtollVersion
+	}
+	return ""
+}
+
+func (x *DeviceFacts) GetInstallation() Installation {
+	if x != nil {
+		return x.Installation
+	}
+	return Installation_INSTALLATION_UNSPECIFIED
+}
+
+func (x *DeviceFacts) GetStrengthenedChain() DeviceFact {
+	if x != nil {
+		return x.StrengthenedChain
+	}
+	return DeviceFact_DEVICE_FACT_UNSPECIFIED
+}
+
+func (x *DeviceFacts) GetTpm() DeviceFact {
+	if x != nil {
+		return x.Tpm
+	}
+	return DeviceFact_DEVICE_FACT_UNSPECIFIED
+}
+
+func (x *DeviceFacts) GetDiskEncrypted() DeviceFact {
+	if x != nil {
+		return x.DiskEncrypted
+	}
+	return DeviceFact_DEVICE_FACT_UNSPECIFIED
+}
+
+func (x *DeviceFacts) GetManufacturer() string {
+	if x != nil {
+		return x.Manufacturer
+	}
+	return ""
+}
+
+func (x *DeviceFacts) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *DeviceFacts) GetSerialNumber() string {
+	if x != nil {
+		return x.SerialNumber
+	}
+	return ""
+}
+
 // The MDM signs the deterministic encoding. The request digest binds both
 // device keys, the organization and the random nonce in one field.
 type EnrollmentResponse struct {
@@ -400,7 +626,7 @@ type EnrollmentResponse struct {
 
 func (x *EnrollmentResponse) Reset() {
 	*x = EnrollmentResponse{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[4]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -412,7 +638,7 @@ func (x *EnrollmentResponse) String() string {
 func (*EnrollmentResponse) ProtoMessage() {}
 
 func (x *EnrollmentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[4]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -425,7 +651,7 @@ func (x *EnrollmentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollmentResponse.ProtoReflect.Descriptor instead.
 func (*EnrollmentResponse) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{4}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *EnrollmentResponse) GetRequestDigest() []byte {
@@ -487,7 +713,7 @@ type InitialConfiguration struct {
 
 func (x *InitialConfiguration) Reset() {
 	*x = InitialConfiguration{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -499,7 +725,7 @@ func (x *InitialConfiguration) String() string {
 func (*InitialConfiguration) ProtoMessage() {}
 
 func (x *InitialConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -512,7 +738,7 @@ func (x *InitialConfiguration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitialConfiguration.ProtoReflect.Descriptor instead.
 func (*InitialConfiguration) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{5}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *InitialConfiguration) GetComputer() string {
@@ -557,7 +783,7 @@ type EnrolledPerson struct {
 
 func (x *EnrolledPerson) Reset() {
 	*x = EnrolledPerson{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -569,7 +795,7 @@ func (x *EnrolledPerson) String() string {
 func (*EnrolledPerson) ProtoMessage() {}
 
 func (x *EnrolledPerson) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -582,7 +808,7 @@ func (x *EnrolledPerson) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrolledPerson.ProtoReflect.Descriptor instead.
 func (*EnrolledPerson) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *EnrolledPerson) GetId() string {
@@ -631,7 +857,7 @@ type SealedSecrets struct {
 
 func (x *SealedSecrets) Reset() {
 	*x = SealedSecrets{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -643,7 +869,7 @@ func (x *SealedSecrets) String() string {
 func (*SealedSecrets) ProtoMessage() {}
 
 func (x *SealedSecrets) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -656,7 +882,7 @@ func (x *SealedSecrets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SealedSecrets.ProtoReflect.Descriptor instead.
 func (*SealedSecrets) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{7}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SealedSecrets) GetManifest() []byte {
@@ -692,7 +918,7 @@ type SignedEnrollment struct {
 
 func (x *SignedEnrollment) Reset() {
 	*x = SignedEnrollment{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[8]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -704,7 +930,7 @@ func (x *SignedEnrollment) String() string {
 func (*SignedEnrollment) ProtoMessage() {}
 
 func (x *SignedEnrollment) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[8]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -717,7 +943,7 @@ func (x *SignedEnrollment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignedEnrollment.ProtoReflect.Descriptor instead.
 func (*SignedEnrollment) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{8}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SignedEnrollment) GetPayload() []byte {
@@ -759,7 +985,7 @@ type EnrollmentState struct {
 
 func (x *EnrollmentState) Reset() {
 	*x = EnrollmentState{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[9]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +997,7 @@ func (x *EnrollmentState) String() string {
 func (*EnrollmentState) ProtoMessage() {}
 
 func (x *EnrollmentState) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[9]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +1010,7 @@ func (x *EnrollmentState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollmentState.ProtoReflect.Descriptor instead.
 func (*EnrollmentState) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{9}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *EnrollmentState) GetOrganization() []byte {
@@ -885,14 +1111,24 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\x03Mdm\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12%\n" +
 	"\x0eencryption_key\x18\x02 \x01(\fR\rencryptionKey\x12*\n" +
-	"\x11tls_authority_der\x18\x03 \x01(\fR\x0ftlsAuthorityDer\"\xc5\x02\n" +
+	"\x11tls_authority_der\x18\x03 \x01(\fR\x0ftlsAuthorityDer\"\x84\x03\n" +
 	"\x11EnrollmentRequest\x129\n" +
 	"\x18organization_fingerprint\x18\x01 \x01(\fR\x17organizationFingerprint\x12\x14\n" +
 	"\x05nonce\x18\x02 \x01(\fR\x05nonce\x12,\n" +
 	"\x12device_signing_key\x18\x03 \x01(\fR\x10deviceSigningKey\x122\n" +
 	"\x15device_encryption_key\x18\x04 \x01(\fR\x13deviceEncryptionKey\x12!\n" +
 	"\fexpires_unix\x18\x05 \x01(\x03R\vexpiresUnix\x12Z\n" +
-	"\x12device_key_storage\x18\x06 \x01(\x0e2,.osixia.atoll.enrollment.v1.DeviceKeyStorageR\x10deviceKeyStorage\"\xd6\x01\n" +
+	"\x12device_key_storage\x18\x06 \x01(\x0e2,.osixia.atoll.enrollment.v1.DeviceKeyStorageR\x10deviceKeyStorage\x12=\n" +
+	"\x05facts\x18\a \x01(\v2'.osixia.atoll.enrollment.v1.DeviceFactsR\x05facts\"\xbf\x03\n" +
+	"\vDeviceFacts\x12#\n" +
+	"\ratoll_version\x18\x01 \x01(\tR\fatollVersion\x12L\n" +
+	"\finstallation\x18\x02 \x01(\x0e2(.osixia.atoll.enrollment.v1.InstallationR\finstallation\x12U\n" +
+	"\x12strengthened_chain\x18\x03 \x01(\x0e2&.osixia.atoll.enrollment.v1.DeviceFactR\x11strengthenedChain\x128\n" +
+	"\x03tpm\x18\x04 \x01(\x0e2&.osixia.atoll.enrollment.v1.DeviceFactR\x03tpm\x12M\n" +
+	"\x0edisk_encrypted\x18\x05 \x01(\x0e2&.osixia.atoll.enrollment.v1.DeviceFactR\rdiskEncrypted\x12\"\n" +
+	"\fmanufacturer\x18\x06 \x01(\tR\fmanufacturer\x12\x14\n" +
+	"\x05model\x18\a \x01(\tR\x05model\x12#\n" +
+	"\rserial_number\x18\b \x01(\tR\fserialNumber\"\xd6\x01\n" +
 	"\x12EnrollmentResponse\x12%\n" +
 	"\x0erequest_digest\x18\x01 \x01(\fR\rrequestDigest\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12!\n" +
@@ -931,7 +1167,16 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\x10DeviceKeyStorage\x12\"\n" +
 	"\x1eDEVICE_KEY_STORAGE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16DEVICE_KEY_STORAGE_TPM\x10\x01\x12\x1f\n" +
-	"\x1bDEVICE_KEY_STORAGE_SOFTWARE\x10\x02BRZPgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1b\x06proto3"
+	"\x1bDEVICE_KEY_STORAGE_SOFTWARE\x10\x02*\\\n" +
+	"\fInstallation\x12\x1c\n" +
+	"\x18INSTALLATION_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10INSTALLATION_ISO\x10\x01\x12\x18\n" +
+	"\x14INSTALLATION_SESSION\x10\x02*R\n" +
+	"\n" +
+	"DeviceFact\x12\x1b\n" +
+	"\x17DEVICE_FACT_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fDEVICE_FACT_YES\x10\x01\x12\x12\n" +
+	"\x0eDEVICE_FACT_NO\x10\x02BRZPgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1b\x06proto3"
 
 var (
 	file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescOnce sync.Once
@@ -945,32 +1190,40 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescData
 }
 
-var file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_osixia_atoll_enrollment_v1_enrollment_proto_goTypes = []any{
 	(DeviceKeyStorage)(0),        // 0: osixia.atoll.enrollment.v1.DeviceKeyStorage
-	(*OrganizationFile)(nil),     // 1: osixia.atoll.enrollment.v1.OrganizationFile
-	(*Organization)(nil),         // 2: osixia.atoll.enrollment.v1.Organization
-	(*Mdm)(nil),                  // 3: osixia.atoll.enrollment.v1.Mdm
-	(*EnrollmentRequest)(nil),    // 4: osixia.atoll.enrollment.v1.EnrollmentRequest
-	(*EnrollmentResponse)(nil),   // 5: osixia.atoll.enrollment.v1.EnrollmentResponse
-	(*InitialConfiguration)(nil), // 6: osixia.atoll.enrollment.v1.InitialConfiguration
-	(*EnrolledPerson)(nil),       // 7: osixia.atoll.enrollment.v1.EnrolledPerson
-	(*SealedSecrets)(nil),        // 8: osixia.atoll.enrollment.v1.SealedSecrets
-	(*SignedEnrollment)(nil),     // 9: osixia.atoll.enrollment.v1.SignedEnrollment
-	(*EnrollmentState)(nil),      // 10: osixia.atoll.enrollment.v1.EnrollmentState
+	(Installation)(0),            // 1: osixia.atoll.enrollment.v1.Installation
+	(DeviceFact)(0),              // 2: osixia.atoll.enrollment.v1.DeviceFact
+	(*OrganizationFile)(nil),     // 3: osixia.atoll.enrollment.v1.OrganizationFile
+	(*Organization)(nil),         // 4: osixia.atoll.enrollment.v1.Organization
+	(*Mdm)(nil),                  // 5: osixia.atoll.enrollment.v1.Mdm
+	(*EnrollmentRequest)(nil),    // 6: osixia.atoll.enrollment.v1.EnrollmentRequest
+	(*DeviceFacts)(nil),          // 7: osixia.atoll.enrollment.v1.DeviceFacts
+	(*EnrollmentResponse)(nil),   // 8: osixia.atoll.enrollment.v1.EnrollmentResponse
+	(*InitialConfiguration)(nil), // 9: osixia.atoll.enrollment.v1.InitialConfiguration
+	(*EnrolledPerson)(nil),       // 10: osixia.atoll.enrollment.v1.EnrolledPerson
+	(*SealedSecrets)(nil),        // 11: osixia.atoll.enrollment.v1.SealedSecrets
+	(*SignedEnrollment)(nil),     // 12: osixia.atoll.enrollment.v1.SignedEnrollment
+	(*EnrollmentState)(nil),      // 13: osixia.atoll.enrollment.v1.EnrollmentState
 }
 var file_osixia_atoll_enrollment_v1_enrollment_proto_depIdxs = []int32{
-	3, // 0: osixia.atoll.enrollment.v1.Organization.mdm:type_name -> osixia.atoll.enrollment.v1.Mdm
-	0, // 1: osixia.atoll.enrollment.v1.EnrollmentRequest.device_key_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
-	7, // 2: osixia.atoll.enrollment.v1.InitialConfiguration.people:type_name -> osixia.atoll.enrollment.v1.EnrolledPerson
-	8, // 3: osixia.atoll.enrollment.v1.EnrolledPerson.secrets:type_name -> osixia.atoll.enrollment.v1.SealedSecrets
-	0, // 4: osixia.atoll.enrollment.v1.EnrollmentState.device_signing_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	5,  // 0: osixia.atoll.enrollment.v1.Organization.mdm:type_name -> osixia.atoll.enrollment.v1.Mdm
+	0,  // 1: osixia.atoll.enrollment.v1.EnrollmentRequest.device_key_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
+	7,  // 2: osixia.atoll.enrollment.v1.EnrollmentRequest.facts:type_name -> osixia.atoll.enrollment.v1.DeviceFacts
+	1,  // 3: osixia.atoll.enrollment.v1.DeviceFacts.installation:type_name -> osixia.atoll.enrollment.v1.Installation
+	2,  // 4: osixia.atoll.enrollment.v1.DeviceFacts.strengthened_chain:type_name -> osixia.atoll.enrollment.v1.DeviceFact
+	2,  // 5: osixia.atoll.enrollment.v1.DeviceFacts.tpm:type_name -> osixia.atoll.enrollment.v1.DeviceFact
+	2,  // 6: osixia.atoll.enrollment.v1.DeviceFacts.disk_encrypted:type_name -> osixia.atoll.enrollment.v1.DeviceFact
+	10, // 7: osixia.atoll.enrollment.v1.InitialConfiguration.people:type_name -> osixia.atoll.enrollment.v1.EnrolledPerson
+	11, // 8: osixia.atoll.enrollment.v1.EnrolledPerson.secrets:type_name -> osixia.atoll.enrollment.v1.SealedSecrets
+	0,  // 9: osixia.atoll.enrollment.v1.EnrollmentState.device_signing_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_enrollment_v1_enrollment_proto_init() }
@@ -983,8 +1236,8 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc), len(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   10,
+			NumEnums:      3,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

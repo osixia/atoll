@@ -172,7 +172,41 @@ func respond(args []string) error {
 		storage = "logicielle, sans TPM"
 	}
 	fmt.Printf("demande %x (code %s) approuvée, inventaire %s, poste %s, clé du poste %s selon lui\n", digest, spacedCode(raw), *inventory, *computer, storage)
+	fmt.Print(describeFacts(request.Facts))
 	return nil
+}
+
+// describeFacts tells what a computer said of itself in its request,
+// checked printable and bounded by VerifyRequest: declarations, nothing
+// attests them yet.
+func describeFacts(f *enrollmentv1.DeviceFacts) string {
+	text := func(s string) string {
+		if s == "" {
+			return "inconnu"
+		}
+		return s
+	}
+	fact := func(v enrollmentv1.DeviceFact) string {
+		switch v {
+		case enrollmentv1.DeviceFact_DEVICE_FACT_YES:
+			return "oui"
+		case enrollmentv1.DeviceFact_DEVICE_FACT_NO:
+			return "non"
+		}
+		return "inconnu"
+	}
+	installation := "inconnu"
+	switch f.GetInstallation() {
+	case enrollmentv1.Installation_INSTALLATION_ISO:
+		installation = "notre ISO"
+	case enrollmentv1.Installation_INSTALLATION_SESSION:
+		installation = "session ajoutée"
+	}
+	return fmt.Sprintf("selon le poste, sans preuve :\n"+
+		"  version d’Atoll : %s\n  installation : %s\n  chaîne renforcée : %s\n  TPM 2.0 : %s\n  disque chiffré : %s\n"+
+		"  fabricant : %s\n  modèle : %s\n  numéro de série : %s\n",
+		text(f.GetAtollVersion()), installation, fact(f.GetStrengthenedChain()), fact(f.GetTpm()), fact(f.GetDiskEncrypted()),
+		text(f.GetManufacturer()), text(f.GetModel()), text(f.GetSerialNumber()))
 }
 
 // readBounded reads a file of at most max bytes.

@@ -55,11 +55,17 @@ var (
 
 // NewRequest binds both public keys to this organization's exact bootstrap
 // file. signing is the ECDSA P-256 key of the device, kept as storage says:
-// in its TPM, or in software without one (ARCHITECTURE.md 6.1). The caller
-// retains the signed request and both private keys locally.
-func NewRequest(organization [sha256.Size]byte, signing crypto.Signer, storage enrollmentv1.DeviceKeyStorage, encryption hpke.PublicKey, now, expires time.Time) ([]byte, error) {
+// in its TPM, or in software without one (ARCHITECTURE.md 6.1). facts is
+// what the computer says of itself, signed with the rest; nil, nothing
+// known. The caller retains the signed request and both private keys
+// locally.
+func NewRequest(organization [sha256.Size]byte, signing crypto.Signer, storage enrollmentv1.DeviceKeyStorage, encryption hpke.PublicKey, facts *enrollmentv1.DeviceFacts, now, expires time.Time) ([]byte, error) {
 	public, ok := signing.Public().(*ecdsa.PublicKey)
 	if !ok || public.Curve != elliptic.P256() || !validStorage(storage) || encryption == nil || encryption.KEM() != kem {
+		return nil, errArtifact
+	}
+	declared, ok := checkFacts(facts)
+	if !ok {
 		return nil, errArtifact
 	}
 	point, err := public.Bytes()
@@ -73,6 +79,7 @@ func NewRequest(organization [sha256.Size]byte, signing crypto.Signer, storage e
 		DeviceEncryptionKey:     encryption.Bytes(),
 		ExpiresUnix:             expires.Unix(),
 		DeviceKeyStorage:        storage,
+		Facts:                   declared,
 	}
 	if !validUntil(req.ExpiresUnix, now) {
 		return nil, errArtifact
@@ -88,16 +95,27 @@ func NewRequest(organization [sha256.Size]byte, signing crypto.Signer, storage e
 	if err != nil {
 		return nil, err
 	}
-	return encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Signature: signature})
+	raw, err := encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Signature: signature})
+	if err != nil {
+		return nil, err
+	}
+	// What its MDM would refuse is not written.
+	if len(raw) > MaxRequest {
+		return nil, errArtifact
+	}
+	return raw, nil
 }
 
-// VerifyRequest checks the self-signature and organization binding. Approval
-// of the verified request is a separate MDM operation; it may refuse a key
-// the request says is kept in software.
+// VerifyRequest checks the self-signature and organization binding, and
+// what the computer says of itself (facts): bounded, printable, known
+// values only, empty when it does not know. Approval of the verified
+// request is a separate MDM operation; it may refuse a key the request
+// says is kept in software, or a computer that says it has no
+// strengthened chain: declarations, never proofs.
 func VerifyRequest(raw []byte, organization [sha256.Size]byte, now time.Time) (*enrollmentv1.EnrollmentRequest, error) {
 	req := new(enrollmentv1.EnrollmentRequest)
 	envelope, err := decode(raw, MaxRequest, req)
-	if err != nil || len(req.Nonce) != sha256.Size || !validStorage(req.DeviceKeyStorage) ||
+	if err != nil || len(req.Nonce) != sha256.Size || !validStorage(req.DeviceKeyStorage) || !validFacts(req.Facts) ||
 		!bytes.Equal(req.OrganizationFingerprint, organization[:]) || !validUntil(req.ExpiresUnix, now) {
 		return nil, errArtifact
 	}

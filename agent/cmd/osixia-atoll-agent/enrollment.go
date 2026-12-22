@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
+	"github.com/osixia/atoll/agent/internal/firmware"
 	"github.com/osixia/atoll/agent/internal/tpmkey"
+	"github.com/osixia/atoll/contracts/buildinfo"
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
@@ -58,9 +60,10 @@ func deviceKeys() enrollment.DeviceKeys {
 // openOfflineEnrollment opens the enrollment kept in agentDir, whose
 // responses apply applies, ends the application of a response a cut
 // interrupted, then follows the kept organization file in organizationDir
-// when eligible: a new computer that no MDM manages. A failure is said and
-// leaves no enrollment.
-func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string, apply enrollment.Applier, eligible bool) *enrollment.Offline {
+// when eligible: a new computer that no MDM manages. iso: on our ISO, which
+// its requests say (deviceFacts). A failure is said and leaves no
+// enrollment.
+func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string, apply enrollment.Applier, eligible, iso bool) *enrollment.Offline {
 	dir := filepath.Join(agentDir, enrollmentDir)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		log.Printf("enrollment: %v", err)
@@ -73,6 +76,9 @@ func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string
 		log.Printf("enrollment: %v", err)
 		return nil
 	}
+	store.SetFacts(func() *enrollmentv1.DeviceFacts {
+		return deviceFacts(iso, newDiskSeal(), firmware.System, enrollment.DMIDir)
+	})
 	o, err := enrollment.NewOffline(store, apply, nil)
 	if err != nil {
 		store.Close()
@@ -86,6 +92,72 @@ func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string
 		log.Printf("enrollment: %v", err)
 	}
 	return o
+}
+
+// deviceFacts is what this computer says of itself in a request
+// (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »), read when
+// one is signed, from what the agent knows: its version; our ISO or an
+// added session; the strengthened chain and the disk encryption as the
+// sealing sees them (diskseal.go), on our ISO; the TPM 2.0 as the
+// firmware shows it (firmware.Read); the manufacturer, the model and the
+// serial number of the firmware (enrollment.DMI). What it cannot tell
+// stays unknown, never guessed. Declarations, never proofs: a computer
+// changed can say anything.
+func deviceFacts(iso bool, seal diskSeal, fw firmware.Paths, dmi string) *enrollmentv1.DeviceFacts {
+	f := &enrollmentv1.DeviceFacts{
+		Installation: enrollmentv1.Installation_INSTALLATION_SESSION,
+		Tpm:          tpmFact(firmware.Read(fw).TPM),
+		// In an added session, Atoll neither installs the chain of the
+		// start nor knows how the person's Linux keeps its disk.
+		StrengthenedChain: enrollmentv1.DeviceFact_DEVICE_FACT_NO,
+	}
+	if v := buildinfo.Version(); contract.ValidDeviceText(v, contract.MaxVersion) {
+		f.AtollVersion = v
+	}
+	if iso {
+		f.Installation = enrollmentv1.Installation_INSTALLATION_ISO
+		f.DiskEncrypted = diskEncrypted(seal)
+		f.StrengthenedChain = strengthenedChain(seal, f.DiskEncrypted)
+	}
+	f.Manufacturer, f.Model, f.SerialNumber = enrollment.DMI(dmi)
+	return f
+}
+
+// diskEncrypted: root and data each opened over one encrypted partition
+// (diskSeal.backing); either absent, not encrypted (the installation
+// without the strengthened chain leaves both in clear); unknown otherwise.
+func diskEncrypted(seal diskSeal) enrollmentv1.DeviceFact {
+	_, root := seal.backing(sealedVolumes[0])
+	_, data := seal.backing(dataVolume)
+	switch {
+	case errors.Is(root, fs.ErrNotExist) || errors.Is(data, fs.ErrNotExist):
+		return enrollmentv1.DeviceFact_DEVICE_FACT_NO
+	case root == nil && data == nil:
+		return enrollmentv1.DeviceFact_DEVICE_FACT_YES
+	}
+	return enrollmentv1.DeviceFact_DEVICE_FACT_UNSPECIFIED
+}
+
+// strengthenedChain: Secure Boot active under the product's keys alone,
+// as the sealing requires them (diskSeal.productKeysOnly), with the disk
+// encrypted.
+func strengthenedChain(seal diskSeal, disk enrollmentv1.DeviceFact) enrollmentv1.DeviceFact {
+	if ok, _ := seal.productKeysOnly(); !ok {
+		return enrollmentv1.DeviceFact_DEVICE_FACT_NO
+	}
+	return disk
+}
+
+// tpmFact: a TPM 2.0, the only one Atoll uses; an older one counts as
+// none.
+func tpmFact(s firmware.State) enrollmentv1.DeviceFact {
+	switch s {
+	case firmware.On:
+		return enrollmentv1.DeviceFact_DEVICE_FACT_YES
+	case firmware.Off, firmware.Absent:
+		return enrollmentv1.DeviceFact_DEVICE_FACT_NO
+	}
+	return enrollmentv1.DeviceFact_DEVICE_FACT_UNSPECIFIED
 }
 
 // followKeptOrganization begins or takes up the enrollment with the kept

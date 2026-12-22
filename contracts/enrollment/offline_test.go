@@ -38,14 +38,14 @@ func TestOfflineEnrollmentBindsRequestOrganizationAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewRequest(org, signing, software, device.PublicKey(), now, expiry)
+	request, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := VerifyRequest(append(bytes.Clone(request), 0x18, 1), org, now); err == nil {
 		t.Fatal("accepted an unknown protobuf field")
 	}
-	otherRequest, err := NewRequest(org, signing, software, device.PublicKey(), now, expiry)
+	otherRequest, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestRequestDeviceKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, storage := range []enrollmentv1.DeviceKeyStorage{enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, software} {
-		raw, err := NewRequest(org, signing, storage, device.PublicKey(), now, now.Add(time.Hour))
+		raw, err := NewRequest(org, signing, storage, device.PublicKey(), nil, now, now.Add(time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,25 +118,25 @@ func TestRequestDeviceKey(t *testing.T) {
 			t.Fatalf("storage %v: %v", req.GetDeviceKeyStorage(), err)
 		}
 	}
-	if _, err := NewRequest(org, signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_UNSPECIFIED, device.PublicKey(), now, now.Add(time.Hour)); err == nil {
+	if _, err := NewRequest(org, signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_UNSPECIFIED, device.PublicKey(), nil, now, now.Add(time.Hour)); err == nil {
 		t.Fatal("request without storage")
 	}
 	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewRequest(org, p384, software, device.PublicKey(), now, now.Add(time.Hour)); err == nil {
+	if _, err := NewRequest(org, p384, software, device.PublicKey(), nil, now, now.Add(time.Hour)); err == nil {
 		t.Fatal("request signed by a P-384 key")
 	}
 	_, ed, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewRequest(org, ed, software, device.PublicKey(), now, now.Add(time.Hour)); err == nil {
+	if _, err := NewRequest(org, ed, software, device.PublicKey(), nil, now, now.Add(time.Hour)); err == nil {
 		t.Fatal("request signed by an Ed25519 key")
 	}
 
-	raw, err := NewRequest(org, signing, software, device.PublicKey(), now, now.Add(time.Hour))
+	raw, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

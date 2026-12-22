@@ -418,7 +418,7 @@ func main() {
 	pending.vaultImages = vault.Images
 	// The offline enrollment by a key (enrollment.go), on a new computer
 	// whose kept organization file names an MDM.
-	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), enrolledPeople{policies, iso, people, admitted, pending}, people.New() && !policies.Managed()))
+	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), enrolledPeople{policies, iso, people, admitted, pending}, people.New() && !policies.Managed(), iso))
 	if err := pending.ReconcilePeople(people.Known); err != nil {
 		log.Fatal("imports: ", err)
 	}

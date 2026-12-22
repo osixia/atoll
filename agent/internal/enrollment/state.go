@@ -37,6 +37,25 @@ type Store struct {
 	mu   sync.Mutex
 	root *os.Root
 	tpm  DeviceKeys
+	// facts gives what the computer says of itself in a request signed
+	// anew (SetFacts); nil, nothing known.
+	facts func() *enrollmentv1.DeviceFacts
+}
+
+// SetFacts sets what gives the facts of the next requests: read only when
+// one is signed, a request still valid keeping those it has. Called
+// before the store is used.
+func (s *Store) SetFacts(facts func() *enrollmentv1.DeviceFacts) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.facts = facts
+}
+
+func (s *Store) deviceFacts() *enrollmentv1.DeviceFacts {
+	if s.facts == nil {
+		return nil
+	}
+	return s.facts()
 }
 
 // OpenStore opens the store of a computer without a TPM: its signing key
@@ -111,7 +130,7 @@ func (s *Store) Start(organization []byte, now time.Time) ([]byte, error) {
 	if err != nil {
 		return nil, errState
 	}
-	state.Request, err = contract.NewRequest(fingerprint, signer, state.DeviceSigningStorage, encryption.PublicKey(), now, now.Add(contract.MaxValidity))
+	state.Request, err = contract.NewRequest(fingerprint, signer, state.DeviceSigningStorage, encryption.PublicKey(), s.deviceFacts(), now, now.Add(contract.MaxValidity))
 	if err != nil {
 		return nil, err
 	}

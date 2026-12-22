@@ -63,10 +63,10 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	keep(withMDM)
-	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), false); o == nil || o.Enrolling() {
+	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), false, false); o == nil || o.Enrolling() {
 		t.Fatal("enrollment begun on a computer not eligible")
 	}
-	o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true)
+	o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true, false)
 	if o == nil || o.Phase() != enrollment.PhasePending {
 		t.Fatal("enrollment not begun by a file that names an MDM")
 	}

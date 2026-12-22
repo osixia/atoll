@@ -133,7 +133,7 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := enrollment.NewRequest(sha256.Sum256(org), signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, device.PublicKey(), now, now.Add(time.Hour))
+	request, err := enrollment.NewRequest(sha256.Sum256(org), signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, device.PublicKey(), nil, now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,5 +193,23 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	c, err := policy.ReadMDM(config.Documents[1], config.Anchor)
 	if err != nil || c.Kind != policy.MDMComputer || c.Computer.PublicName.Value != "Accueil" {
 		t.Fatalf("configuration of the computer: %v", err)
+	}
+}
+
+// What the computer says of itself is shown, unknown when it does not say.
+func TestDescribeFacts(t *testing.T) {
+	got := describeFacts(&enrollmentv1.DeviceFacts{
+		AtollVersion: "1.2.3", Installation: enrollmentv1.Installation_INSTALLATION_ISO,
+		StrengthenedChain: enrollmentv1.DeviceFact_DEVICE_FACT_YES, Tpm: enrollmentv1.DeviceFact_DEVICE_FACT_NO,
+		Manufacturer: "Fabricant Exemple", SerialNumber: "SN-0001",
+	})
+	for _, want := range []string{"sans preuve", "version d’Atoll : 1.2.3", "installation : notre ISO", "chaîne renforcée : oui",
+		"TPM 2.0 : non", "disque chiffré : inconnu", "fabricant : Fabricant Exemple", "modèle : inconnu", "numéro de série : SN-0001"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%q missing from:\n%s", want, got)
+		}
+	}
+	if got := describeFacts(nil); !strings.Contains(got, "installation : inconnu") || !strings.Contains(got, "numéro de série : inconnu") {
+		t.Fatalf("nothing known:\n%s", got)
 	}
 }

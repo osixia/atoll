@@ -71,6 +71,50 @@ message EnrollmentRequest {
   bytes device_encryption_key = 4;
   int64 expires_unix = 5;
   DeviceKeyStorage device_key_storage = 6;
+  // What the computer says of itself, signed with the rest.
+  DeviceFacts facts = 7;
+}
+
+// What a computer tells its MDM of itself at its enrollment
+// (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »): what its
+// agent knows, unknown otherwise, never guessed. Declarations of the
+// computer, to avoid mistakes of assignment, never a proof of what it is,
+// until its TPM attests them.
+message DeviceFacts {
+  // The version of Atoll; empty, unknown. Printable, 64 bytes at most.
+  string atoll_version = 1;
+  Installation installation = 2;
+  // The strengthened chain (ARCHITECTURE.md 2.1): on our ISO, root
+  // encrypted and Secure Boot active under the product's keys alone; never
+  // in an added session.
+  DeviceFact strengthened_chain = 3;
+  // A TPM 2.0, the only one Atoll uses: an older one counts as none.
+  DeviceFact tpm = 4;
+  // root and data encrypted, on our ISO; unknown in an added session.
+  DeviceFact disk_encrypted = 5;
+  // As the firmware gives them (DMI/SMBIOS): untrusted, printable, 128
+  // bytes at most each; empty, unknown.
+  string manufacturer = 6;
+  string model = 7;
+  string serial_number = 8;
+}
+
+// How Atoll is installed on a computer (ARCHITECTURE.md 11.6.5).
+enum Installation {
+  // Unknown.
+  INSTALLATION_UNSPECIFIED = 0;
+  // Our ISO.
+  INSTALLATION_ISO = 1;
+  // A session added to an existing Linux.
+  INSTALLATION_SESSION = 2;
+}
+
+// What a computer says of one of its protections.
+enum DeviceFact {
+  // Unknown: it could not tell.
+  DEVICE_FACT_UNSPECIFIED = 0;
+  DEVICE_FACT_YES = 1;
+  DEVICE_FACT_NO = 2;
 }
 
 // The MDM signs the deterministic encoding. The request digest binds both

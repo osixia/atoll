@@ -116,7 +116,7 @@ func (c *enrollingComputer) start() {
 	if c.pending, err = openPendingImports(c.pendingDir, os.Getuid(), nil); err != nil {
 		t.Fatal(err)
 	}
-	c.o = openOfflineEnrollment(context.Background(), c.agentDir, c.organizationDir, enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, c.people.New() && !c.policies.Managed())
+	c.o = openOfflineEnrollment(context.Background(), c.agentDir, c.organizationDir, enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, c.people.New() && !c.policies.Managed(), true)
 	if c.o == nil {
 		t.Fatal("enrollment not opened")
 	}

@@ -48,6 +48,7 @@ func request(args []string) error {
 		return errors.New(*requestFile + " : demande invalide, expirée ou pour un autre fichier d’organisation.")
 	}
 	fmt.Printf("code à comparer : %s\nvalable jusqu’au %s\n", spacedCode(raw), time.Unix(req.ExpiresUnix, 0).Format("02/01/2006 à 15:04"))
+	fmt.Print(describeFacts(req.Facts))
 	return nil
 }
 

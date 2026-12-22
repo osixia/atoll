@@ -39,7 +39,7 @@ func TestRequestShowsCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := enrollment.NewRequest(sha256.Sum256(org), device, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, encryption.PublicKey(), now, now.Add(time.Hour))
+	raw, err := enrollment.NewRequest(sha256.Sum256(org), device, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, encryption.PublicKey(), nil, now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

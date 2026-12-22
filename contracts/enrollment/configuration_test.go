@@ -102,7 +102,7 @@ func TestInitialConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewRequest(org, signing, software, device.PublicKey(), now, now.Add(time.Hour))
+	request, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
