@@ -58,7 +58,7 @@ func (v *vaults) AuthorizeChange(ctx context.Context, current string) (string, e
 	defer cancel()
 	v.dropChange()
 	v.restore()
-	if v.waitUntil.After(v.now()) {
+	if v.waitLeft() > 0 {
 		return "", errVaultWait
 	}
 	person := v.person()

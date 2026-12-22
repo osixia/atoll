@@ -50,7 +50,7 @@ func (v *vaults) CheckUnlock(ctx context.Context, code string) error {
 		return errVaultLocked
 	}
 	v.restore()
-	if v.waitUntil.After(v.now()) {
+	if v.waitLeft() > 0 {
 		return errVaultWait
 	}
 	// Counted before the check, settled by its outcome (attempt).

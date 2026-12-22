@@ -142,7 +142,12 @@ type vaults struct {
 	// empty before one is chosen.
 	person func() string
 	call   func(ctx context.Context, r *vaultv1.Request) (*vaultv1.Response, error)
-	now    func() time.Time
+	// now, the clock of the computer, only tells the interface when a wait
+	// ends; elapsed, the time since osixia-atoll-agent started that no
+	// change of that clock moves, measures it (ARCHITECTURE.md 6.0.1,
+	// « Essais »).
+	now     func() time.Time
+	elapsed func() time.Duration
 	// policy is the one that applies to the person.
 	policy func() policy.Policy
 
@@ -151,7 +156,8 @@ type vaults struct {
 	available bool
 	state     *vaultv1.Response
 	refused   int
-	waitUntil time.Time
+	// waitEnd is when, on elapsed, the next try may come; 0 for no wait.
+	waitEnd time.Duration
 	// tries keeps the wrong tries across the starts of osixia-atoll-agent, nil in
 	// memory alone; triesOf is the person they were read for.
 	tries   *triesStore
@@ -221,7 +227,9 @@ func (v *vaults) Locked() bool {
 }
 
 func newVaults(uid int, person func() string, applies func() policy.Policy) *vaults {
-	return &vaults{uid: uint32(uid), person: person, call: callVault, now: time.Now, policy: applies, newCode: newRecoveryCode}
+	started := time.Now()
+	return &vaults{uid: uint32(uid), person: person, call: callVault, now: time.Now,
+		elapsed: func() time.Duration { return time.Since(started) }, policy: applies, newCode: newRecoveryCode}
 }
 
 // callVault asks osixia-atoll-vault once.
@@ -287,7 +295,7 @@ func (v *vaults) Forget() {
 	defer v.mu.Unlock()
 	v.dropChange()
 	v.known, v.state, v.pending = false, nil, ""
-	v.refused, v.waitUntil, v.triesOf = 0, time.Time{}, ""
+	v.refused, v.waitEnd, v.triesOf = 0, 0, ""
 	v.open.Store(false)
 	v.last.Store(nil)
 }
@@ -303,8 +311,17 @@ func (v *vaults) restore() {
 	v.triesOf = person
 	v.refused = v.tries.Refused(person)
 	if v.refused >= vaultFreeTries {
-		v.waitUntil = v.now().Add(waitAfter(v.refused))
+		v.waitEnd = v.elapsed() + waitAfter(v.refused)
 	}
+}
+
+// waitLeft is how long the next try waits, 0 for none: measured on
+// elapsed, never on the clock of the computer. With v.mu held.
+func (v *vaults) waitLeft() time.Duration {
+	if v.waitEnd == 0 {
+		return 0
+	}
+	return max(v.waitEnd-v.elapsed(), 0)
 }
 
 // waitAfter is how long the next try waits after refused wrong ones.
@@ -353,8 +370,10 @@ func (v *vaults) stateLocked(ctx context.Context) *agentv1.VaultState {
 	if v.state != nil {
 		s.Exists, s.Open = v.state.Exists, v.state.Exists && v.state.Open
 	}
-	if v.waitUntil.After(v.now()) {
-		s.RetryAfter = v.waitUntil.Unix()
+	if left := v.waitLeft(); left > 0 {
+		// When it ends on the clock of the computer as it reads now,
+		// rounded up: the interface never offers a try still refused.
+		s.RetryAfter = v.now().Add(left + time.Second - 1).Unix()
 	}
 	return s
 }
@@ -762,7 +781,7 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	defer cancel()
 	v.dropChange()
 	v.restore()
-	if v.waitUntil.After(v.now()) {
+	if v.waitLeft() > 0 {
 		return "", errVaultWait
 	}
 	// Not a code at all: told, not counted, nothing tried.
@@ -844,9 +863,9 @@ func checking(ctx context.Context) (context.Context, context.CancelFunc) {
 
 // vaultTry is a try of a secret or a code counted before it is checked.
 type vaultTry struct {
-	person    string
-	refused   int
-	waitUntil time.Time
+	person  string
+	refused int
+	waitEnd time.Duration
 }
 
 // attempt counts a try as wrong before the secret is checked, in memory and
@@ -854,10 +873,10 @@ type vaultTry struct {
 // check cut before its outcome, by the client or the service, stays
 // counted. settle ends it. With v.mu held.
 func (v *vaults) attempt() *vaultTry {
-	t := &vaultTry{person: v.person(), refused: v.refused, waitUntil: v.waitUntil}
+	t := &vaultTry{person: v.person(), refused: v.refused, waitEnd: v.waitEnd}
 	v.refused = min(v.refused+1, maxRefused)
 	if v.refused >= vaultFreeTries {
-		v.waitUntil = v.now().Add(waitAfter(v.refused))
+		v.waitEnd = v.elapsed() + waitAfter(v.refused)
 	}
 	if v.tries != nil {
 		v.tries.Wrong(t.person)
@@ -876,14 +895,14 @@ func (v *vaults) settle(t *vaultTry, err error) {
 	}
 	switch {
 	case err == nil:
-		v.refused, v.waitUntil = 0, time.Time{}
+		v.refused, v.waitEnd = 0, 0
 		if v.tries != nil {
 			v.tries.Right(t.person)
 		}
 	case errors.Is(err, errVaultWrong), errors.Is(err, errVaultUnanswered),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	default:
-		v.refused, v.waitUntil = t.refused, t.waitUntil
+		v.refused, v.waitEnd = t.refused, t.waitEnd
 		if v.tries != nil {
 			v.tries.GiveBack(t.person)
 		}
@@ -898,7 +917,7 @@ func (v *vaults) Open(ctx context.Context, secret string) error {
 	defer cancel()
 	v.dropChange()
 	v.restore()
-	if v.waitUntil.After(v.now()) {
+	if v.waitLeft() > 0 {
 		return errVaultWait
 	}
 	person := v.person()
@@ -1025,7 +1044,7 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 	defer cancel()
 	v.dropChange()
 	v.restore()
-	if v.waitUntil.After(v.now()) {
+	if v.waitLeft() > 0 {
 		return errVaultWait
 	}
 	if !utf8.ValidString(current) || len(current) > maxSecret {

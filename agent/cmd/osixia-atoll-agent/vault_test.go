@@ -22,7 +22,11 @@ func testVaults(t *testing.T) (*vaults, *time.Time, *int) {
 	secret, recovery := "right secret", ""
 	drawn := 0
 	v := newVaults(1000, func() string { return "p1" }, testCodes)
+	start := now
 	v.now = func() time.Time { return now }
+	// Moving now moves the time elapsed too, as without a change of the
+	// clock of the computer.
+	v.elapsed = func() time.Duration { return now.Sub(start) }
 	v.newCode = func() (string, error) {
 		drawn++
 		return strings.Repeat(string(recoveryAlphabet[drawn]), recoveryLength), nil
@@ -113,6 +117,44 @@ func TestVaultTries(t *testing.T) {
 	*now = now.Add(time.Hour)
 	if err := v.Open(ctx, "right secret"); err != nil || v.refused != 0 {
 		t.Fatalf("right: %v %d", err, v.refused)
+	}
+}
+
+// The wait is measured on the time elapsed since osixia-atoll-agent
+// started: the clock of the computer put forward neither ends it nor
+// shortens it, and the interface is told now plus what is left.
+func TestVaultWaitIgnoresClock(t *testing.T) {
+	v, _, _ := testVaults(t)
+	ctx := context.Background()
+	if _, err := v.RecoveryCode(); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Create(ctx, "right secret", false); err != nil {
+		t.Fatal(err)
+	}
+	v.Close(ctx)
+	wall := time.Unix(1_800_000_000, 0)
+	var elapsed time.Duration
+	v.now = func() time.Time { return wall }
+	v.elapsed = func() time.Duration { return elapsed }
+	for range vaultFreeTries {
+		v.Open(ctx, "wrong")
+	}
+	elapsed += 10*time.Second + 300*time.Millisecond
+	wall = wall.Add(48 * time.Hour)
+	left := vaultFirstWait - 10*time.Second - 300*time.Millisecond
+	if got, want := v.State(ctx).RetryAfter, wall.Add(left).Unix()+1; got != want {
+		t.Fatalf("retry after %d, want %d (now plus what is left, rounded up)", got, want)
+	}
+	if err := v.Open(ctx, "right secret"); !errors.Is(err, errVaultWait) {
+		t.Fatalf("the clock put forward ends the wait: %v", err)
+	}
+	elapsed += left
+	if s := v.State(ctx); s.RetryAfter != 0 {
+		t.Fatalf("still waits once elapsed: %v", s)
+	}
+	if err := v.Open(ctx, "right secret"); err != nil {
+		t.Fatal(err)
 	}
 }
 

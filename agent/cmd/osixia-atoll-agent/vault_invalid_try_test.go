@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // A code no vault could have (not UTF-8, too long) is a wrong try, counted
@@ -30,7 +29,7 @@ func TestInvalidCodeCounted(t *testing.T) {
 			t.Fatalf("%s: %v, %d counted, %d kept", what, err, v.refused, openTries(path, nil).Refused("p1"))
 		}
 		// Forgotten for the next one, as after the right secret.
-		v.refused, v.waitUntil = 0, time.Time{}
+		v.refused, v.waitEnd = 0, 0
 		v.tries.Right("p1")
 	}
 	for _, code := range invalid {
