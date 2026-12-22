@@ -81,16 +81,21 @@ type Tools struct {
 	Credential *syscall.Credential
 	// Timeout bounds each run of a tool.
 	Timeout time.Duration
+	// Office, when set, converts the office documents.
+	Office *OfficeTools
 }
 
-// VMTools are those of the image (scripts/build-convertvm.sh).
-func VMTools(work string, uid uint32) Tools {
+// VMTools are those of the image (scripts/build-convertvm.sh), with
+// LibreOffice when its image is mounted (office).
+func VMTools(work string, uid uint32, office *OfficeTools) Tools {
 	return Tools{PDFInfo: "/usr/bin/pdfinfo", PDFToPPM: "/usr/bin/pdftoppm", Work: work,
-		Credential: &syscall.Credential{Uid: uid, Gid: uid, Groups: []uint32{}}, Timeout: 2 * time.Minute}
+		Credential: &syscall.Credential{Uid: uid, Gid: uid, Groups: []uint32{}}, Timeout: 2 * time.Minute, Office: office}
 }
 
-// Open opens the document of path, by what its first bytes say it is: a PDF,
-// or a PNG, JPEG or GIF image. Anything else is not converted.
+// Open opens the document of path, by what its content says it is: an
+// office document (officeFormat), told from the signature of its container
+// at its start, a PDF, or a PNG, JPEG or GIF image. Anything else is not
+// converted.
 func Open(ctx context.Context, path string, t Tools) (Document, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -101,6 +106,12 @@ func Open(ctx context.Context, path string, t Tools) (Document, error) {
 	head = head[:n]
 	f.Close()
 	switch {
+	case officeHead(head):
+		kind, err := officeFormat(path)
+		if err != nil {
+			return nil, err
+		}
+		return openOffice(ctx, path, kind, t)
 	case bytes.Contains(head, []byte("%PDF-")):
 		return openPDF(ctx, path, t)
 	case bytes.HasPrefix(head, []byte("\x89PNG\r\n\x1a\n")), bytes.HasPrefix(head, []byte("\xff\xd8\xff")),

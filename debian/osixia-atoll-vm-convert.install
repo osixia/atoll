@@ -2,3 +2,4 @@ bin/convertvm/vmlinuz usr/lib/osixia-atoll/vm/convertvm/
 bin/convertvm/initramfs.cpio usr/lib/osixia-atoll/vm/convertvm/
 bin/convertvm/SHA256SUMS usr/lib/osixia-atoll/vm/convertvm/
 bin/convertvm/VERSIONS usr/lib/osixia-atoll/vm/convertvm/
+bin/convertvm/office.erofs usr/lib/osixia-atoll/vm/convertvm/

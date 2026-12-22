@@ -18,8 +18,10 @@ SYSVM_PACKAGES=(
 	# Bluetooth VM
 	bluez bluez-alsa-utils libasound2-plugin-bluez
 	# conversion VM of the sends made safe: poppler opens the PDF, fontconfig
-	# and DejaVu stand for the fonts a PDF does not carry
+	# and DejaVu stand for the fonts a PDF does not carry; LibreOffice without
+	# interface turns the office documents into PDF
 	poppler-utils fontconfig-config fonts-dejavu-core
+	libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui
 	# the firmware of the network cards and Bluetooth adapters
 	firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek firmware-misc-nonfree
 )

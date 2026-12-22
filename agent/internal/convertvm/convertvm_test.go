@@ -20,11 +20,15 @@ import (
 	"github.com/osixia/atoll/contracts/frame"
 )
 
-// The VM has no disk, no network card and no display: only its kernel, its
-// initramfs and the port of osixia-atoll-agent.
+// The VM has no network card and no display: only its kernel, its
+// initramfs, the disk of LibreOffice, read-only, and the port of
+// osixia-atoll-agent.
 func TestDomainXML(t *testing.T) {
-	x := DomainXML(NamePrefix+"01", "/k", "/i")
-	for _, absent := range []string{"<disk", "<interface", "<graphics", "<video", "<filesystem", "<hostdev", "<console", "<sound", "<input", "<smartcard", "<redirdev"} {
+	x := DomainXML(NamePrefix+"01", "/k", "/i", "/o&")
+	if strings.Count(x, "<disk") != 1 || !strings.Contains(x, "<source file='/o&amp;'/>\n      <target dev='vda' bus='virtio'/>\n      <readonly/>") {
+		t.Errorf("disk of LibreOffice:\n%s", x)
+	}
+	for _, absent := range []string{"<interface", "<graphics", "<video", "<filesystem", "<hostdev", "<console", "<sound", "<input", "<smartcard", "<redirdev"} {
 		if strings.Contains(x, absent) {
 			t.Errorf("%s in the definition", absent)
 		}
@@ -72,6 +76,7 @@ func image(t *testing.T) string {
 		sums = append(sums, hex.EncodeToString(s[:])+"  "+name)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(strings.Join(sums, "\n")+"\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, OfficeImage), []byte("erofs"), 0o600)
 	return dir
 }
 
@@ -157,6 +162,18 @@ func TestStartFailedDestroysTheVM(t *testing.T) {
 			t.Fatal("started from a changed image", err)
 		}
 	})
+}
+
+// Without the disk of LibreOffice, the image is not there: a send to an
+// islet that imposes « Rendre sûr » is refused, never made as it is.
+func TestAvailableNeedsLibreOffice(t *testing.T) {
+	dir := image(t)
+	if err := os.Remove(filepath.Join(dir, OfficeImage)); err != nil {
+		t.Fatal(err)
+	}
+	if (&Manager{Dir: dir}).Available() {
+		t.Fatal("available without LibreOffice")
+	}
 }
 
 // At the start of osixia-atoll-agent, the conversion VMs left by a stop

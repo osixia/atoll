@@ -78,7 +78,8 @@ message Failed {
 
   enum Reason {
     REASON_UNSPECIFIED = 0;
-    // REASON_UNSUPPORTED: neither a PDF nor an image the VM opens.
+    // REASON_UNSUPPORTED: neither a PDF, an image nor an office document
+    // the VM opens, or an office document without LibreOffice.
     REASON_UNSUPPORTED = 1;
     // REASON_INVALID: damaged, protected by a password, or refused by its
     // reader.

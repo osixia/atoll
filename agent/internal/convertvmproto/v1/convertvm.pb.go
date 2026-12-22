@@ -41,7 +41,8 @@ type Failed_Reason int32
 
 const (
 	Failed_REASON_UNSPECIFIED Failed_Reason = 0
-	// REASON_UNSUPPORTED: neither a PDF nor an image the VM opens.
+	// REASON_UNSUPPORTED: neither a PDF, an image nor an office document
+	// the VM opens, or an office document without LibreOffice.
 	Failed_REASON_UNSUPPORTED Failed_Reason = 1
 	// REASON_INVALID: damaged, protected by a password, or refused by its
 	// reader.

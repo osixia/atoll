@@ -2,9 +2,11 @@
 // « Rendre sûr »), a disposable system VM that converts its documents into
 // pixels (cmd/osixia-atoll-convertvm-agent), and destroys it after.
 //
-// The VM has no network card, no display, no disk and no state: its kernel
-// and initramfs are read-only, checked against their manifest before each
-// start, and nothing of a conversion survives its destruction. Only
+// The VM has no network card, no display and no state: its kernel and
+// initramfs are read-only, checked against their manifest before each
+// start, and nothing of a conversion survives its destruction. Its one disk,
+// read-only, is the image of LibreOffice, checked block by block in the VM
+// by dm-verity against the root hash its initramfs holds. Only
 // osixia-atoll-agent starts it, for a send it allowed; the relay of the send
 // alone talks to it, through the socket of its virtio-serial port, which
 // osixia-atoll-agent opens and hands over.
@@ -41,7 +43,8 @@ const NamePrefix = "osixia-atoll-convert-"
 
 // MemoryMiB is the memory of the VM: the document, at most
 // files.MaxDocumentSize, kept in its memory, and the page being drawn, at
-// most 75 MB of pixels, twice (pdftoppm, then its file).
+// most 75 MB of pixels, twice (pdftoppm, then its file); or LibreOffice,
+// the document and the PDF it makes.
 const MemoryMiB = 640
 
 // BootTime bounds the start of the VM until its Hello.
@@ -65,6 +68,11 @@ func (m *Manager) virsh(ctx context.Context, stdin []byte, args ...string) ([]by
 
 func (m *Manager) kernel() string    { return filepath.Join(m.Dir, "vmlinuz") }
 func (m *Manager) initramfs() string { return filepath.Join(m.Dir, "initramfs.cpio") }
+func (m *Manager) office() string    { return filepath.Join(m.Dir, OfficeImage) }
+
+// OfficeImage is the file of the disk of LibreOffice, beside the kernel:
+// an EROFS and its dm-verity hash tree (scripts/build-convertvm.sh).
+const OfficeImage = "office.erofs"
 
 // Available tells whether the image is installed: without it, no send can
 // be made safe.
@@ -72,7 +80,7 @@ func (m *Manager) Available() bool {
 	if m == nil || m.Dir == "" {
 		return false
 	}
-	for _, f := range []string{m.kernel(), m.initramfs(), filepath.Join(m.Dir, sysvm.Manifest)} {
+	for _, f := range []string{m.kernel(), m.initramfs(), m.office(), filepath.Join(m.Dir, sysvm.Manifest)} {
 		if _, err := os.Stat(f); err != nil {
 			return false
 		}
@@ -81,10 +89,10 @@ func (m *Manager) Available() bool {
 }
 
 // DomainXML is the libvirt definition of a conversion VM: the kernel loaded
-// directly, no disk, no network card, no display, no memory balloon, the
-// port to the relay, whose socket libvirt places itself, the randomness of
-// the host. It is destroyed, never rebooted.
-func DomainXML(name, kernel, initramfs string) string {
+// directly, the disk of LibreOffice read-only, no network card, no display,
+// no memory balloon, the port to the relay, whose socket libvirt places
+// itself, the randomness of the host. It is destroyed, never rebooted.
+func DomainXML(name, kernel, initramfs, office string) string {
 	return fmt.Sprintf(`<domain type='kvm'>
   <name>%s</name>
   <memory unit='MiB'>%d</memory>
@@ -101,6 +109,12 @@ func DomainXML(name, kernel, initramfs string) string {
   <on_reboot>destroy</on_reboot>
   <on_crash>destroy</on_crash>
   <devices>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='raw'/>
+      <source file='%s'/>
+      <target dev='vda' bus='virtio'/>
+      <readonly/>
+    </disk>
     <controller type='virtio-serial'/>
     <channel type='unix'>
       <source mode='bind'/>
@@ -111,7 +125,7 @@ func DomainXML(name, kernel, initramfs string) string {
     <memballoon model='none'/>
   </devices>
 </domain>
-`, sysvm.Escape(name), MemoryMiB, sysvm.Escape(kernel), sysvm.Escape(initramfs), sysvm.KernelArgs, sysvm.ClockXML, convertrender.Port)
+`, sysvm.Escape(name), MemoryMiB, sysvm.Escape(kernel), sysvm.Escape(initramfs), sysvm.KernelArgs, sysvm.ClockXML, sysvm.Escape(office), convertrender.Port)
 }
 
 // VM is a running conversion VM: the connection to its port, welcomed.
@@ -138,7 +152,7 @@ func (m *Manager) Start(ctx context.Context) (_ *VM, err error) {
 			vm.Stop()
 		}
 	}()
-	if _, err := m.virsh(ctx, []byte(DomainXML(name, m.kernel(), m.initramfs())), "create", "/dev/stdin"); err != nil {
+	if _, err := m.virsh(ctx, []byte(DomainXML(name, m.kernel(), m.initramfs(), m.office())), "create", "/dev/stdin"); err != nil {
 		return nil, err
 	}
 	definition, err := m.virsh(ctx, nil, "dumpxml", name)

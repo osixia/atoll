@@ -7,8 +7,11 @@
 // nothing of it remains.
 //
 // The PDF tools of poppler-utils run under an account of their own, in a
-// folder of their own; the images are decoded by Go. A document that takes
-// the VM over can only send back pixels, which the relay bounds.
+// folder of their own; the images are decoded by Go. LibreOffice, on the
+// read-only disk of the VM, checked by dm-verity, turns the office
+// documents into PDF under the same account, in a root of its own
+// (office.go). A document that takes the VM over can only send back
+// pixels, which the relay bounds.
 package main
 
 import (
@@ -32,13 +35,20 @@ func main() {
 	if err := os.Chown(work, vminit.WorkerUID, vminit.WorkerUID); err != nil {
 		log.Fatalf("work: %v", err)
 	}
+	// Without LibreOffice, the PDF and the images are still converted.
+	var office *convertrender.OfficeTools
+	if root, err := mountOffice(work); err != nil {
+		log.Printf("office: %v", err)
+	} else {
+		office = convertrender.VMOffice(root)
+	}
 	port, err := vminit.OpenPort(convertrender.Port)
 	if err != nil {
 		log.Fatal(err)
 	}
 	// One relay, one send: once it closes or breaks the contract, the VM
 	// ends, and osixia-atoll-agent destroys it.
-	if err := convertrender.Serve(context.Background(), port, kernel, work, convertrender.VMTools(work, vminit.WorkerUID)); err != nil {
+	if err := convertrender.Serve(context.Background(), port, kernel, work, convertrender.VMTools(work, vminit.WorkerUID, office)); err != nil {
 		log.Fatal(err)
 	}
 	log.Fatal("relay closed")

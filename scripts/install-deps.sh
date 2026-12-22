@@ -40,7 +40,9 @@ packages=(
 	nftables iproute2
 	# the kernel tests of the VPN VM (scripts/tests/vm-workers.sh), from /usr
 	wireguard-tools
-	# osixia-atoll-agent: the vault of each person, an image LUKS2 with ext4
+	# osixia-atoll-agent: the vault of each person, an image LUKS2 with ext4;
+	# veritysetup also makes the hash tree of the disk of LibreOffice of the
+	# conversion VM (scripts/build-convertvm.sh)
 	cryptsetup-bin e2fsprogs
 	# osixia-atoll-agent: a vault opened by a security key, the tools of libfido2
 	fido2-tools
@@ -55,7 +57,8 @@ packages=(
 	# built without root in a user namespace
 	mmdebstrap uidmap debian-archive-keyring
 	# the ISO of an organization (osixia-atoll-org iso, ARCHITECTURE.md 6.0):
-	# its partition, its EFI partition and the ISO made again
+	# its partition, its EFI partition and the ISO made again; erofs-utils
+	# also makes the disk of LibreOffice of the conversion VM
 	xorriso erofs-utils mtools fdisk
 	# labwc
 	labwc wlr-randr kanshi swayidle wlopm wlsunset librsvg2-common
