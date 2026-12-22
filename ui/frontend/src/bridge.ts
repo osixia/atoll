@@ -108,7 +108,7 @@ export type PlaceInput = Omit<PlaceConfig, 'uses' | 'via' | 'learned' | 'policy'
 // A file of a key, which reaches the host through the USB system VM and the
 // agent only, never through the file chooser of the webview.
 export interface USBFile { busId: string; path: string; size: number; name: string; device: string }
-export type USBFileKind = 'logo' | 'wireguard' | 'wallpaper' | 'certificate' | 'policy' | 'updates';
+export type USBFileKind = 'logo' | 'wireguard' | 'wallpaper' | 'certificate' | 'policy' | 'organization' | 'updates';
 // What an import of the settings tells: the password it needs, the code of the administrator of the computer it comes from or one of the file, or what to say once done.
 export interface TransferActivation {person:string;name:string;code:string}
 export interface PolicyImport { activations?:TransferActivation[]; selection?: TransferSelection; needsPassword: boolean; generatedCode: boolean; message: string }
@@ -756,6 +756,9 @@ interface API {
   RemoveBackground(): Promise<void>;
   SetOrganization(name: string, logo: string): Promise<void>;
   SetOrganizationSupport(name: string, hours: string, phone: string, email: string): Promise<void>;
+  // A new organization file on a key, in the administrator mode: what
+  // changed, in the words of the person (ARCHITECTURE.md 6.0, « Autorités »).
+  ImportOrganizationFile(file: USBFile): Promise<string[] | null>;
   VerifySecret(current: string): Promise<string>;
   CancelSecretChange(ticket: string): Promise<void>;
   ChangeSecret(ticket: string, secret: string, useKey: boolean): Promise<void>;

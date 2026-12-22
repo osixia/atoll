@@ -139,9 +139,10 @@ func timeFor(action agentv1.Action) time.Duration {
 	case agentv1.Action_ACTION_PORTAL_OPEN:
 		return 6 * time.Minute
 	// An organization file taken at the start copies its export from the
-	// key and makes its people, as an import.
+	// key and makes its people, as an import; one imported in
+	// Administration copies its export too.
 	case agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_RESTORE_PERSON_DATA,
-		agentv1.Action_ACTION_USE_ORGANIZATION_FILE:
+		agentv1.Action_ACTION_USE_ORGANIZATION_FILE, agentv1.Action_ACTION_IMPORT_ORGANIZATION_FILE:
 		return TransferRequestTime
 	// The responses on the keys read, 1 MiB each at most, then the one of
 	// this computer checked and applied (enrollment by a key).

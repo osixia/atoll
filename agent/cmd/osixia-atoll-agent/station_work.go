@@ -40,7 +40,8 @@ func stationWorkAction(action agentv1.Action) bool {
 		agentv1.Action_ACTION_MANAGED_ISLET_SWITCH_VERSION, agentv1.Action_ACTION_MANAGED_ISLET_EXPORT_STAGE,
 		agentv1.Action_ACTION_MANAGED_ISLET_RESTORE, agentv1.Action_ACTION_MANAGED_ISLET_DISCARD_FROZEN,
 		agentv1.Action_ACTION_MANAGED_ISLET_RECLAIM,
-		agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT:
+		agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT,
+		agentv1.Action_ACTION_IMPORT_ORGANIZATION_FILE:
 		return true
 	}
 	return false

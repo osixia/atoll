@@ -9,6 +9,7 @@ import type { PageTab } from '@/components/page-tabs';
 import { PersonsSection } from '@/components/persons';
 import { PolicyCatalogsSection } from '@/components/policy-catalogs';
 import { ExportSection, ImportSection } from '@/components/policy-transfer';
+import { OrganizationFileSection } from '@/components/organization-file';
 import { ComputerNameSection, InventoryNumberSection, OrganizationSection, SaveLine } from '@/components/pages/appearance';
 import { daysLabel } from '@/components/pages/updates';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
@@ -54,7 +55,10 @@ export function AdministrationTab({panel, state, busy, run}: {
       <OrganizationSection state={state} busy={busy} run={run}/>
       <OrganizationBackgroundSection state={state} busy={busy} run={run}/>
     </>,
-      <SupportSection state={state} busy={busy} run={run}/>)}
+      <>
+        <SupportSection state={state} busy={busy} run={run}/>
+        <OrganizationFileSection state={state} busy={busy} run={run}/>
+      </>)}
     {panel === 'computer' && columns(<>
       <ComputerNameSection state={state} busy={busy} run={run}/>
       <InventoryNumberSection state={state} busy={busy} run={run}/>

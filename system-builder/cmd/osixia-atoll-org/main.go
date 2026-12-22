@@ -14,7 +14,7 @@
 //	osixia-atoll-org revoke -ca FICHIER -certificate FICHIER.crt... [-list FICHIER.crl] -out FICHIER.crl
 //	osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
 //	                      [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-//	                      [-export DOSSIER [-administrator-code FICHIER]] -out FICHIER
+//	                      [-export DOSSIER [-administrator-code FICHIER]] [-previous FICHIER] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
 package main
 
@@ -98,12 +98,18 @@ func usage() {
                                     aux postes, la clé de l’inscription hors ligne aussi
   osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
                         [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-                        [-export DOSSIER [-administrator-code FICHIER]] -out FICHIER
+                        [-export DOSSIER [-administrator-code FICHIER]] [-previous FICHIER] -out FICHIER
                                     écrit le fichier d’organisation, qui nomme ses CA (une, ou
                                     deux pour en changer), signé par la clé ; sans MDM, il désigne
                                     le dossier d’export, sans protection, qui l’accompagne, posé
                                     sur une clé à côté de lui sous le nom export, et
-                                    l’empreinte d’un code administrateur initial, lu dans FICHIER
+                                    l’empreinte d’un code administrateur initial, lu dans FICHIER ;
+                                    avec -previous, le fichier qu’ont les postes, il vérifie qu’ils
+                                    prendront celui-ci à sa place. Changer de CA se fait en deux
+                                    fichiers, donnés aux postes l’un après l’autre : le premier,
+                                    signé par une clé de l’ancienne, nomme les deux (-authority
+                                    deux fois) ; le second, signé par une clé que certifie la
+                                    nouvelle, ne nomme plus qu’elle
   osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
                                     fait l’ISO de l’organisation depuis celle d’Osixia, qui scelle
                                     son fichier, ses catalogues et son dossier d’export`)
@@ -166,10 +172,21 @@ func file(args []string) error {
 	authority := fs.String("mdm-tls-authority", "", "autorité du certificat TLS du MDM, PEM ou DER")
 	export := fs.String("export", "", "dossier d’export sans protection, fait par un administrateur, sans MDM")
 	adminCode := fs.String("administrator-code", "", "fichier qui contient le code administrateur initial, sans MDM : seule son empreinte va dans le fichier")
+	previous := fs.String("previous", "", "fichier d’organisation qu’ont les postes, que celui-ci doit pouvoir remplacer")
 	out := fs.String("out", "", "fichier d’organisation à écrire, "+orgfile.Name+" sur une clé")
 	fs.Parse(args)
 	if *keyFile == "" || *certificateFile == "" || len(authorities) == 0 || *out == "" || fs.NArg() != 0 {
 		usage()
+	}
+	var former *orgfile.File
+	if *previous != "" {
+		raw, err := os.ReadFile(*previous)
+		if err != nil {
+			return err
+		}
+		if former, err = orgfile.Read(raw, time.Time{}); err != nil {
+			return fmt.Errorf("%s : %w", *previous, err)
+		}
 	}
 	signer, err := readSigner(*keyFile, *certificateFile)
 	if err != nil {
@@ -221,11 +238,38 @@ func file(args []string) error {
 			return fmt.Errorf("Choisissez un code administrateur de %d caractères au moins : il se cherche hors ligne depuis son empreinte.", orgfile.MinAdministratorCode)
 		}
 	}
-	raw, err := orgfile.Sign(org, signer, time.Now())
+	now := time.Now()
+	raw, err := orgfile.Sign(org, signer, now)
 	if err != nil {
 		return fmt.Errorf("%w : vérifiez le MDM (origine HTTPS seule, clé de chiffrement, autorité TLS valide)", err)
 	}
+	if former != nil {
+		if err := follows(raw, former, now); err != nil {
+			return err
+		}
+	}
 	return os.WriteFile(*out, raw, 0o644)
+}
+
+// follows checks that the computers that keep former take raw in its place
+// (ARCHITECTURE.md 6.0, « Autorités »): signed by a key that a CA former
+// names certifies, now, and not older. A file that names a new CA alone,
+// signed under it, follows only a file that names it already: the first of
+// the two files of a change of CA.
+func follows(raw []byte, former *orgfile.File, now time.Time) error {
+	f, err := orgfile.Accept(raw, now)
+	if err != nil {
+		return err
+	}
+	switch err := f.Follows(former.Authorities, former.SignedUnix, orgca.At{Now: now}); {
+	case errors.Is(err, orgfile.ErrOtherOrganization):
+		return errors.New("Les postes refuseraient ce fichier : sa clé n’est certifiée par aucune CA que nomme -previous. Pour changer de CA, donnez-leur d’abord un fichier signé sous l’ancienne qui nomme les deux.")
+	case errors.Is(err, orgfile.ErrOlder):
+		return errors.New("Les postes refuseraient ce fichier : -previous est plus récent que lui.")
+	case err != nil:
+		return fmt.Errorf("Les postes refuseraient ce fichier : %w", err)
+	}
+	return nil
 }
 
 // iso makes the organization's ISO from Osixia's: it seals the

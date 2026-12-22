@@ -63,8 +63,13 @@ var errOtherExport = errors.New("Le dossier d’export de cet ordinateur n’est
 // record written last.
 func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, newComputer bool, now time.Time) (bool, error) {
 	cleanStagedExports(dir)
-	if !newComputer || t.store.Managed() {
+	if t.store.Managed() {
 		return false, nil
+	}
+	// No longer new: an import in Administration a cut stopped, ended
+	// (organization_update.go).
+	if !newComputer {
+		return applyOrganizationUpdate(ctx, dir, t)
 	}
 	raw, err := readKept(filepath.Join(dir, orgfile.Name))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -740,6 +745,40 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 			response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
 				response.Error = err.Error()
+			}
+			response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
+			return withExportCopy(response)
+		}
+		// A new file for a computer no longer new, in the administrator
+		// mode (reserved: withAdmin checks it before).
+		if r.Action == agentv1.Action_ACTION_IMPORT_ORGANIZATION_FILE {
+			mu.Lock()
+			var changes []string
+			err := errFileFromMDM
+			if policies == nil || !policies.Managed() {
+				side := keysSide(usbNow(), computer)
+				var raw []byte
+				if raw, err = read(side, r.UsbFile, agentv1.FileKind_FILE_KIND_ORGANIZATION_BOOTSTRAP); err == nil {
+					if t := transfer(); t == nil {
+						err = errors.New("Cet ordinateur n’est pas encore prêt. Réessayez dans un instant.")
+					} else {
+						newOne := newComputer()
+						changes, err = importOrganizationFile(ctx, dir, raw, usbKeys{side}, r.UsbFile, t, newOne, time.Now())
+						if err == nil && newOne {
+							if err := followKeptOrganization(offlineEnrollment.Load(), dir, true); err != nil {
+								log.Printf("enrollment: %v", err)
+							}
+						}
+					}
+				}
+			}
+			mu.Unlock()
+			response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				log.Printf("organization file imported: %v", err)
+				response.Error = err.Error()
+			} else {
+				response.OrganizationChanges = changes
 			}
 			response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
 			return withExportCopy(response)

@@ -34,6 +34,8 @@ var fileKinds = map[string]agentv1.FileKind{
 	"certificate": agentv1.FileKind_FILE_KIND_CERTIFICATE,
 	// An export of the settings of a computer.
 	"policy": agentv1.FileKind_FILE_KIND_POLICY,
+	// A new organization file, imported in Administration.
+	"organization": agentv1.FileKind_FILE_KIND_ORGANIZATION_BOOTSTRAP,
 	// What brings updates without network: a copy of the system updates of
 	// another computer, or a catalog of islets.
 	"updates": agentv1.FileKind_FILE_KIND_UPDATES,

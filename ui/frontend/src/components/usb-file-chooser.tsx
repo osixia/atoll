@@ -13,6 +13,7 @@ const wanted: Record<USBFileKind, string> = {
   wallpaper: 'une photo PNG ou JPEG',
   certificate: 'le certificat du serveur (.pem, .crt ou .cer)',
   policy: 'des réglages enregistrés par un autre ordinateur (osixia-atoll.policy)',
+  organization: 'le fichier de votre organisation (osixia-atoll.atollorg)',
   updates: 'des mises à jour',
 };
 

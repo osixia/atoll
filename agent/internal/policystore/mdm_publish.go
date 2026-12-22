@@ -22,6 +22,12 @@ func (m *mdmState) inventory(systemOnly bool) []byte {
 	for _, authority := range m.anchor.Authorities {
 		fmt.Fprintf(h, "authority %x\n", sha256.Sum256(authority))
 	}
+	for _, authority := range m.anchor.Retired {
+		fmt.Fprintf(h, "retired %x\n", sha256.Sum256(authority))
+	}
+	if m.fileRaw != nil {
+		fmt.Fprintf(h, "file %x\n", sha256.Sum256(m.fileRaw))
+	}
 	fmt.Fprintf(h, "computer %s\n", m.anchor.Computer)
 	if m.organization != nil {
 		fmt.Fprintf(h, "organization %x\n", sha256.Sum256(m.organization.raw))
@@ -82,6 +88,11 @@ func (s *Store) publishMDM(next *mdmState) (bool, error) {
 	}
 	if err = writeBytes(filepath.Join(stage, mdmAnchorFile), anchor); err != nil {
 		return false, err
+	}
+	if next.fileRaw != nil {
+		if err = writeBytes(filepath.Join(stage, mdmOrgFile), next.fileRaw); err != nil {
+			return false, err
+		}
 	}
 	for name, doc := range map[string]*mdmDoc{organizationFile: next.organization, computerFile: next.computer} {
 		if doc != nil {

@@ -577,6 +577,13 @@ const (
 	// the one of this computer by its signed content (Response.enrollment).
 	Action_ACTION_ENROLLMENT_WRITE_REQUEST Action = 192
 	Action_ACTION_ENROLLMENT_READ_RESPONSE Action = 193
+	// Reserved (administrator mode): a new organization file, usb_file on a
+	// key, for a computer without an MDM that keeps one (ARCHITECTURE.md 6.0,
+	// « Autorités »): taken only signed by a key that a CA of the file kept
+	// certifies, not older than it, with the export folder it designates
+	// beside it; its configuration of the organization applied as an import
+	// by the administrator. What changed in Response.organization_changes.
+	Action_ACTION_IMPORT_ORGANIZATION_FILE Action = 194
 )
 
 // Enum value maps for Action.
@@ -760,6 +767,7 @@ var (
 		191: "ACTION_SET_PORTAL_PAGES",
 		192: "ACTION_ENROLLMENT_WRITE_REQUEST",
 		193: "ACTION_ENROLLMENT_READ_RESPONSE",
+		194: "ACTION_IMPORT_ORGANIZATION_FILE",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -940,6 +948,7 @@ var (
 		"ACTION_SET_PORTAL_PAGES":             191,
 		"ACTION_ENROLLMENT_WRITE_REQUEST":     192,
 		"ACTION_ENROLLMENT_READ_RESPONSE":     193,
+		"ACTION_IMPORT_ORGANIZATION_FILE":     194,
 	}
 )
 
@@ -6412,8 +6421,11 @@ type Response struct {
 	// (ACTION_USE_ORGANIZATION_FILE): how far; none otherwise
 	// (ARCHITECTURE.md 6.0, « Fichier d’organisation »).
 	OrganizationExport *OrganizationExportCopy `protobuf:"bytes,116,opt,name=organization_export,json=organizationExport,proto3" json:"organization_export,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// ACTION_IMPORT_ORGANIZATION_FILE alone, once the file taken: what
+	// changed, each a sentence in the words of the person.
+	OrganizationChanges []string `protobuf:"bytes,117,rep,name=organization_changes,json=organizationChanges,proto3" json:"organization_changes,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Response) Reset() {
@@ -7247,6 +7259,13 @@ func (x *Response) GetOrganizationView() OrganizationView {
 func (x *Response) GetOrganizationExport() *OrganizationExportCopy {
 	if x != nil {
 		return x.OrganizationExport
+	}
+	return nil
+}
+
+func (x *Response) GetOrganizationChanges() []string {
+	if x != nil {
+		return x.OrganizationChanges
 	}
 	return nil
 }
@@ -11523,7 +11542,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xa52\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xd82\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -11653,7 +11672,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"enrollment\x127\n" +
 	"\x17distribution_undeclared\x18r \x01(\bR\x16distributionUndeclared\x12T\n" +
 	"\x11organization_view\x18s \x01(\x0e2'.osixia.atoll.agent.v1.OrganizationViewR\x10organizationView\x12^\n" +
-	"\x13organization_export\x18t \x01(\v2-.osixia.atoll.agent.v1.OrganizationExportCopyR\x12organizationExport\x1aB\n" +
+	"\x13organization_export\x18t \x01(\v2-.osixia.atoll.agent.v1.OrganizationExportCopyR\x12organizationExport\x121\n" +
+	"\x14organization_changes\x18u \x03(\tR\x13organizationChanges\x1aB\n" +
 	"\x14EnvironmentTapsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1am\n" +
@@ -12066,7 +12086,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xb7+\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\xdd+\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -12246,7 +12266,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x16ACTION_SET_PUBLIC_MODE\x10\xbe\x01\x12\x1c\n" +
 	"\x17ACTION_SET_PORTAL_PAGES\x10\xbf\x01\x12$\n" +
 	"\x1fACTION_ENROLLMENT_WRITE_REQUEST\x10\xc0\x01\x12$\n" +
-	"\x1fACTION_ENROLLMENT_READ_RESPONSE\x10\xc1\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
+	"\x1fACTION_ENROLLMENT_READ_RESPONSE\x10\xc1\x01\x12$\n" +
+	"\x1fACTION_IMPORT_ORGANIZATION_FILE\x10\xc2\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +

@@ -928,6 +928,13 @@ enum Action {
   // the one of this computer by its signed content (Response.enrollment).
   ACTION_ENROLLMENT_WRITE_REQUEST = 192;
   ACTION_ENROLLMENT_READ_RESPONSE = 193;
+  // Reserved (administrator mode): a new organization file, usb_file on a
+  // key, for a computer without an MDM that keeps one (ARCHITECTURE.md 6.0,
+  // « Autorités »): taken only signed by a key that a CA of the file kept
+  // certifies, not older than it, with the export folder it designates
+  // beside it; its configuration of the organization applied as an import
+  // by the administrator. What changed in Response.organization_changes.
+  ACTION_IMPORT_ORGANIZATION_FILE = 194;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1676,6 +1683,9 @@ message Response {
   // (ACTION_USE_ORGANIZATION_FILE): how far; none otherwise
   // (ARCHITECTURE.md 6.0, « Fichier d’organisation »).
   OrganizationExportCopy organization_export = 116;
+  // ACTION_IMPORT_ORGANIZATION_FILE alone, once the file taken: what
+  // changed, each a sentence in the words of the person.
+  repeated string organization_changes = 117;
 }
 
 // OrganizationExportCopy is how far the copy of an export folder is, in

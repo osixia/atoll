@@ -41,7 +41,14 @@ const (
 
 var (
 	ErrInvalid = errors.New("fichier d’organisation invalide")
-	encoding   = proto.MarshalOptions{Deterministic: true}
+	// ErrOtherOrganization refuses a file that takes the place of another
+	// on a computer that keeps one, signed by a key that none of the CAs
+	// it knows certifies (Follows).
+	ErrOtherOrganization = errors.New("Ce fichier ne vient pas de votre organisation.")
+	// ErrOlder refuses a file older, by its date of signature, than the one
+	// it would take the place of (Follows).
+	ErrOlder = errors.New("Ce fichier est plus ancien que celui de cet ordinateur.")
+	encoding = proto.MarshalOptions{Deterministic: true}
 )
 
 // KEM is the encryption of what a computer sends its MDM.
@@ -61,9 +68,10 @@ type File struct {
 // encodings, the CAs it names (contracts/orgca), its signature by the key
 // of the certificate it carries, which one of them certifies, their dates
 // and revocation aside, checked when it came; the MDM, if any, at now (its
-// TLS authority valid); the print of the export it designates, if any,
-// without an MDM. The export itself is checked against it where it is
-// kept.
+// TLS authority valid; now zero, its dates aside, for a file kept with the
+// documents of its MDM, read again at each start); the print of the export
+// it designates, if any, without an MDM. The export itself is checked
+// against it where it is kept.
 func Read(raw []byte, now time.Time) (*File, error) {
 	return read(raw, now, orgca.Kept)
 }
@@ -137,7 +145,7 @@ func checkMDM(m *enrollmentv1.Mdm, now time.Time) error {
 	}
 	ca, err := x509.ParseCertificate(m.TlsAuthorityDer)
 	if err != nil || !ca.BasicConstraintsValid || !ca.IsCA || ca.KeyUsage&x509.KeyUsageCertSign == 0 ||
-		now.Before(ca.NotBefore) || !now.Before(ca.NotAfter) {
+		!now.IsZero() && (now.Before(ca.NotBefore) || !now.Before(ca.NotAfter)) {
 		return ErrInvalid
 	}
 	return nil
@@ -150,6 +158,30 @@ func checkMDM(m *enrollmentv1.Mdm, now time.Time) error {
 // former, which names both, before one signed by a key of the new.
 func (f *File) Continues(prev *File) bool {
 	return f.SignedUnix >= prev.SignedUnix && orgca.Certifies(prev.Authorities, f.Certificate)
+}
+
+// Follows tells why f, taken in by Accept, may not take the place of the
+// file a computer keeps, signed at signed (Unix seconds), on a computer
+// that knows the CAs known, those of the file it keeps or, with an MDM, of
+// its anchor (ARCHITECTURE.md 6.0, « Autorités »): its key certified by one
+// of them, valid at at.Now and not revoked by at.Lists (ErrOtherOrganization
+// for a key no CA known certifies, orgca.ErrExpired or orgca.ErrRevoked
+// wrapped in ErrInvalid otherwise), and f not older than the file kept, by
+// its date of signature (ErrOlder). A new CA comes so in two files: one
+// signed under the former, which names both, then one signed under the
+// new; a file signed under the new alone, the first skipped, is refused as
+// of another organization.
+func (f *File) Follows(known [][]byte, signed int64, at orgca.At) error {
+	if _, err := orgca.Verify(f.Certificate, known, at); err != nil {
+		if errors.Is(err, orgca.ErrUnknownAuthority) {
+			return ErrOtherOrganization
+		}
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if f.SignedUnix < signed {
+		return ErrOlder
+	}
+	return nil
 }
 
 // Sign makes the file of org, dated now, signed by signer, which one of

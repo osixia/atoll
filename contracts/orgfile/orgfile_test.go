@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"errors"
 	"math/big"
 	"testing"
 	"time"
@@ -263,5 +264,76 @@ func TestAcceptDate(t *testing.T) {
 		if _, err := Read(raw, now); err != nil {
 			t.Errorf("kept, signed %v: %v", c.signed, err)
 		}
+	}
+}
+
+// A file for a computer that keeps one (ARCHITECTURE.md 6.0, « Autorités »):
+// signed under a CA it knows, valid now, not revoked, never older; a CA
+// changes in two files, the second refused without the first.
+func TestFollows(t *testing.T) {
+	ca, signer := authority(t)
+	accept := func(org *enrollmentv1.Organization, s orgca.Signer, at time.Time) *File {
+		t.Helper()
+		raw, err := Sign(org, s, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := Accept(raw, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	kept := accept(&enrollmentv1.Organization{Authorities: named(ca)}, signer, now.Add(-30*time.Minute))
+	at := orgca.At{Now: now}
+	// The same CA, another export (a logo changed), or a key replaced.
+	if err := accept(&enrollmentv1.Organization{Authorities: named(ca), ExportManifest: make([]byte, 32)}, signer, now).Follows(kept.Authorities, kept.SignedUnix, at); err != nil {
+		t.Fatal("same CA:", err)
+	}
+	replacement, err := ca.NewSigner("Organisation", now.Add(-time.Hour), now.AddDate(1, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accept(&enrollmentv1.Organization{Authorities: named(ca)}, replacement, now).Follows(kept.Authorities, kept.SignedUnix, at); err != nil {
+		t.Fatal("key replaced:", err)
+	}
+	// A CA changed in two files; the second alone refused.
+	next, nextSigner := authority(t)
+	both := accept(&enrollmentv1.Organization{Authorities: named(ca, next)}, signer, now)
+	only := accept(&enrollmentv1.Organization{Authorities: named(next)}, nextSigner, now)
+	if err := only.Follows(kept.Authorities, kept.SignedUnix, at); !errors.Is(err, ErrOtherOrganization) {
+		t.Fatal("second file without the first:", err)
+	}
+	if err := both.Follows(kept.Authorities, kept.SignedUnix, at); err != nil {
+		t.Fatal("first file:", err)
+	}
+	if err := only.Follows(both.Authorities, both.SignedUnix, at); err != nil {
+		t.Fatal("second file:", err)
+	}
+	// An unknown CA, an older file.
+	stranger, strangerSigner := authority(t)
+	if err := accept(&enrollmentv1.Organization{Authorities: named(stranger)}, strangerSigner, now).Follows(kept.Authorities, kept.SignedUnix, at); !errors.Is(err, ErrOtherOrganization) {
+		t.Fatal("unknown CA:", err)
+	}
+	older := accept(&enrollmentv1.Organization{Authorities: named(ca)}, signer, now.Add(-50*time.Minute))
+	if err := older.Follows(kept.Authorities, kept.SignedUnix, at); !errors.Is(err, ErrOlder) {
+		t.Fatal("older file:", err)
+	}
+	// A key revoked by the list kept.
+	serial, err := orgca.SerialNumber(replacement.Certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := ca.Revoke(big.NewInt(1), []*big.Int{serial}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, _, err := (*orgca.Lists)(nil).Merge(kept.Authorities, [][]byte{list})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked := accept(&enrollmentv1.Organization{Authorities: named(ca)}, replacement, now)
+	if err := revoked.Follows(kept.Authorities, kept.SignedUnix, orgca.At{Now: now, Lists: lists}); !errors.Is(err, orgca.ErrRevoked) || errors.Is(err, ErrOtherOrganization) {
+		t.Fatal("revoked key:", err)
 	}
 }

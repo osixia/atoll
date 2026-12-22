@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -25,7 +26,9 @@ import (
 // administrator, as they came, under mdm/ (anchor.json, organization.json,
 // computer.json, people/<person>.json), with the revocation lists of the
 // CAs of the organization (ARCHITECTURE.md 6.0, « Autorités »), one per CA,
-// the most recent, under revocation/<key of the CA>.crl. Each document is
+// the most recent, under revocation/<key of the CA>.crl, and the last
+// organization file that came with them, which names the CAs of the anchor
+// (osixia-atoll.atollorg; ReceiveMDM). Each document is
 // checked again at each start against the anchor kept with them, by its
 // chain alone, its dates and revocation checked when it came; the value in
 // force is computed by contracts/policy (Resolve…), here alone, and every
@@ -34,6 +37,7 @@ import (
 const (
 	mdmDir        = "mdm"
 	mdmAnchorFile = "anchor.json"
+	mdmOrgFile    = orgfile.Name
 	revocationDir = "revocation"
 	revocationExt = ".crl"
 )
@@ -43,6 +47,12 @@ var (
 	errMDMOlder   = errors.New("document du MDM refusé : pas plus récent que celui appliqué")
 	errMDMTwice   = errors.New("document du MDM refusé : donné deux fois")
 	errMDMInvalid = errors.New("documents du MDM invalides")
+	// errNotManaged refuses documents of the MDM received for a computer it
+	// does not manage yet: its enrollment ties it first (InstallMDM).
+	errNotManaged = errors.New("Cet ordinateur ne dépend d’aucun MDM.")
+	// errLeaveMDM refuses an organization file without an MDM on a computer
+	// one manages: leaving it takes a new installation (ARCHITECTURE.md 6.0).
+	errLeaveMDM = errors.New("Ce fichier d’organisation ne nomme pas de MDM : il faut réinstaller Atoll pour quitter celui de cet ordinateur.")
 )
 
 // mdmDoc is a document of the MDM checked, with its bytes as signed.
@@ -53,7 +63,11 @@ type mdmDoc struct {
 
 // mdmState is what the MDM gives this computer; nil without an MDM.
 type mdmState struct {
-	anchor       policy.MDMAnchor
+	anchor policy.MDMAnchor
+	// file is the last organization file that came with the documents,
+	// which names the CAs of anchor; nil, none since the enrollment.
+	file         *orgfile.File
+	fileRaw      []byte
 	organization *mdmDoc
 	computer     *mdmDoc
 	people       map[string]*mdmDoc
@@ -153,7 +167,7 @@ func (s *Store) readMDM(systemOnly bool) error {
 		if err != nil || raw == nil {
 			return err
 		}
-		c, err := policy.ReadMDM(raw, anchor, orgca.Kept)
+		c, err := policy.ReadKeptMDM(raw, anchor)
 		if err != nil {
 			return err
 		}
@@ -168,6 +182,9 @@ func (s *Store) readMDM(systemOnly bool) error {
 	}
 	if err := load(policy.MDMComputer, ""); err != nil {
 		return fmt.Errorf("MDM, ordinateur : %w", err)
+	}
+	if err := m.loadFile(filepath.Join(dir, mdmOrgFile)); err != nil {
+		return fmt.Errorf("MDM, fichier d’organisation : %w", err)
 	}
 	if systemOnly {
 		return s.checkInventory(m, true)
@@ -202,6 +219,25 @@ func (s *Store) readMDM(systemOnly bool) error {
 		return fmt.Errorf("MDM, listes de révocation : %w", err)
 	}
 	return s.checkInventory(m, false)
+}
+
+// loadFile reads the organization file kept with the documents, if any:
+// checked again by its chain alone, its dates and revocation checked when
+// it came, it names the CAs of the anchor.
+func (m *mdmState) loadFile(path string) error {
+	raw, err := readPrivate(path, orgfile.Max)
+	if err != nil || raw == nil {
+		return err
+	}
+	f, err := orgfile.Read(raw, time.Time{})
+	if err != nil {
+		return err
+	}
+	if f.Mdm == nil || !slices.EqualFunc(f.Authorities, m.anchor.Authorities, bytes.Equal) {
+		return errMDMInvalid
+	}
+	m.file, m.fileRaw = f, raw
+	return nil
 }
 
 // readLists reads the revocation lists kept, each of a CA of anchor, under
@@ -307,12 +343,136 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now ti
 	anchor.Authorities = slices.Clone(anchor.Authorities)
 	next := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
 	if s.mdm != nil {
-		*next = *s.mdm
-		next.people = make(map[string]*mdmDoc, len(s.mdm.people))
-		for k, v := range s.mdm.people {
-			next.people[k] = v
-		}
+		next = s.mdm.clone()
 	}
+	return s.installMDM(next, false, raws, lists, now)
+}
+
+func (m *mdmState) clone() *mdmState {
+	next := *m
+	next.anchor.Authorities = slices.Clone(m.anchor.Authorities)
+	next.anchor.Retired = slices.Clone(m.anchor.Retired)
+	next.people = make(map[string]*mdmDoc, len(m.people))
+	for k, v := range m.people {
+		next.people[k] = v
+	}
+	return &next
+}
+
+// MDMReceived is what came from the MDM of this computer at a
+// synchronisation (ReceiveMDM): its signed documents, the revocation lists
+// of the CAs of the organization, and, when it changed, its organization
+// file, by the same way.
+type MDMReceived struct {
+	// File is the organization file, nil without. Kept is the one the
+	// computer kept outside of the store (installmedia.OrganizationDataDir),
+	// the one its enrollment began with, nil without: no file comes older
+	// than it, by its date of signature, while the store keeps none.
+	File, Kept []byte
+	Documents  [][]byte
+	Lists      [][]byte
+	// Now is the clock of the computer.
+	Now time.Time
+}
+
+// MDMFileChange tells what a new organization file changed, nothing if
+// none came or the same again.
+type MDMFileChange struct {
+	// Replaced: a new file is kept.
+	Replaced bool
+	// Authorities: the CAs it names are not those of the former.
+	Authorities bool
+	// Origin: the address of the MDM changed; the MDM client follows the
+	// file kept (MDMFile).
+	Origin bool
+}
+
+// ReceiveMDM installs what the MDM of this computer gives at a
+// synchronisation, as InstallMDM, for the anchor kept, with, when one
+// comes, a new organization file (ARCHITECTURE.md 6.0, « Autorités »): an
+// enrolled computer takes it, without a new enrollment, only signed by a
+// key that a CA it knows already certifies, valid at r.Now and not revoked
+// by the lists kept, with those that came; never older, by its date of
+// signature, than the file kept (the store's, otherwise r.Kept); naming an
+// MDM still, leaving it taking a new installation. Its CAs become those of
+// the anchor; the lists of the CAs it no longer names go; a document kept,
+// signed under one of these, stays in force until another takes its place,
+// which its revision then does not hold back (Retired). Documents that
+// come with it are checked under its CAs: a CA changes in two files, the
+// first signed under the former naming both, the second signed under the
+// new naming it alone. Everything is checked before anything is written,
+// then written in one go (publishMDM): a cut leaves the former set whole
+// or the new one.
+func (s *Store) ReceiveMDM(r MDMReceived) (bool, MDMFileChange, error) {
+	if r.Now.IsZero() {
+		return false, MDMFileChange{}, errMDMInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mdm == nil {
+		return false, MDMFileChange{}, errNotManaged
+	}
+	next := s.mdm.clone()
+	var change MDMFileChange
+	if r.File != nil && !bytes.Equal(r.File, s.mdm.fileRaw) {
+		f, err := orgfile.Accept(r.File, r.Now)
+		if err != nil {
+			return false, change, err
+		}
+		// The file kept: the store's, otherwise the one the enrollment
+		// began with.
+		former := s.mdm.file
+		if former == nil && r.Kept != nil {
+			if former, err = orgfile.Read(r.Kept, time.Time{}); err != nil {
+				return false, change, err
+			}
+		}
+		signed := int64(0)
+		if former != nil {
+			signed = former.SignedUnix
+		}
+		// The lists the computer keeps, with those that came, of the CAs
+		// it knows now.
+		known, _, err := s.mdm.lists.Merge(s.mdm.anchor.Authorities, r.Lists)
+		if err != nil {
+			return false, change, fmt.Errorf("liste de révocation refusée : %w", err)
+		}
+		if err := f.Follows(s.mdm.anchor.Authorities, signed, orgca.At{Now: r.Now, Lists: known}); err != nil {
+			return false, change, err
+		}
+		if f.Mdm == nil {
+			return false, change, errLeaveMDM
+		}
+		change.Replaced = true
+		change.Authorities = !slices.EqualFunc(f.Authorities, s.mdm.anchor.Authorities, bytes.Equal)
+		change.Origin = former == nil || former.Mdm.GetOrigin() != f.Mdm.GetOrigin()
+		next.anchor.Authorities = slices.Clone(f.Authorities)
+		next.file, next.fileRaw = f, bytes.Clone(r.File)
+	}
+	changed, err := s.installMDM(next, change.Replaced, r.Documents, r.Lists, r.Now)
+	if !changed {
+		change = MDMFileChange{}
+	}
+	return changed, change, err
+}
+
+// MDMFile is the organization file kept with the documents of the MDM,
+// nil without: the last that came from it.
+func (s *Store) MDMFile() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mdm == nil {
+		return nil
+	}
+	return bytes.Clone(s.mdm.fileRaw)
+}
+
+// installMDM checks and publishes next, s.mdm with the documents raws and
+// the lists that came, at now; anchorChanged, its CAs or file are new. The
+// documents are checked under the CAs of next.anchor alone. The caller
+// holds s.mu.
+func (s *Store) installMDM(next *mdmState, anchorChanged bool, raws, lists [][]byte, now time.Time) (bool, error) {
+	anchor := next.anchor
 	merged, listsChanged, err := next.lists.Merge(anchor.Authorities, lists)
 	if err != nil {
 		return false, fmt.Errorf("liste de révocation refusée : %w", err)
@@ -335,7 +495,10 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now ti
 			if bytes.Equal(kept.raw, raw) {
 				continue
 			}
-			if c.Revision <= kept.checked.Revision && !merged.Revokes(anchor.Authorities, kept.checked.Certificate) {
+			// A document kept under a CA no longer named, or by a key
+			// revoked since, no longer holds back another by its revision.
+			if c.Revision <= kept.checked.Revision && orgca.Certifies(anchor.Authorities, kept.checked.Certificate) &&
+				!merged.Revokes(anchor.Authorities, kept.checked.Certificate) {
 				return false, errMDMOlder
 			}
 		}
@@ -345,6 +508,14 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now ti
 	}
 	if len(next.people) > maxPeople {
 		return false, errors.New("MDM: too many people")
+	}
+	// The CAs retired still in use: those of the documents kept, until
+	// another takes their place.
+	if s.mdm != nil {
+		if next.anchor.Retired, err = next.retired(s.mdm); err != nil {
+			return false, err
+		}
+		anchorChanged = anchorChanged || !slices.EqualFunc(next.anchor.Retired, s.mdm.anchor.Retired, bytes.Equal)
 	}
 	if err := s.missingFiles(policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Files()); err != nil {
 		return false, err
@@ -363,7 +534,7 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now ti
 			}
 		}
 	}
-	if s.mdm != nil && len(fresh) == 0 && !listsChanged {
+	if s.mdm != nil && len(fresh) == 0 && !listsChanged && !anchorChanged {
 		return false, nil
 	}
 	// A clearing left halfway completes first: next may relax a setting
@@ -435,6 +606,32 @@ func (s *Store) clearLockedForAll(m *mdmState) error {
 		log.Printf("policy: locked for everyone by the MDM, cleared from the policy of %s: %v", person, cleared)
 	}
 	return errors.Join(errs...)
+}
+
+// retired are the CAs of former, named or retired, that m no longer names
+// but that certify still a document m keeps: kept for it to be read again
+// at each start, until another takes its place.
+func (m *mdmState) retired(former *mdmState) ([][]byte, error) {
+	var kept [][]byte
+	for _, d := range append([]*mdmDoc{m.organization, m.computer}, slices.Collect(maps.Values(m.people))...) {
+		if d != nil {
+			kept = append(kept, d.checked.Certificate)
+		}
+	}
+	var out [][]byte
+	for _, ca := range append(slices.Clone(former.anchor.Authorities), former.anchor.Retired...) {
+		named := slices.ContainsFunc(m.anchor.Authorities, func(c []byte) bool { return bytes.Equal(c, ca) })
+		if named || slices.ContainsFunc(out, func(c []byte) bool { return bytes.Equal(c, ca) }) {
+			continue
+		}
+		if slices.ContainsFunc(kept, func(leaf []byte) bool { return orgca.Certifies([][]byte{ca}, leaf) }) {
+			out = append(out, ca)
+		}
+	}
+	if len(out) > orgca.MaxAuthorities {
+		return nil, errors.New("documents du MDM refusés : trop d’autorités retirées encore en usage")
+	}
+	return out, nil
 }
 
 func marshalAnchor(a policy.MDMAnchor) ([]byte, error) {

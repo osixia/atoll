@@ -47,6 +47,25 @@ func (p *API) SetOrganization(name, logo string) error {
 	})
 }
 
+// ImportOrganizationFile gives osixia-atoll-agent a new organization file
+// chosen on a key, in the administrator mode, which it checks and takes
+// with the export folder beside it, then the documents read again. It
+// gives what changed, in the words of the person.
+func (p *API) ImportOrganizationFile(file agentclient.USBFile) ([]string, error) {
+	if p.app.Agent == nil {
+		return nil, errors.New("Le service Osixia Atoll ne répond pas.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.TransferRequestTime)
+	defer cancel()
+	changes, err := p.app.Agent.ImportOrganizationFile(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	p.app.readDocumentsAgain(ctx)
+	p.app.publishAll()
+	return changes, nil
+}
+
 var errOrganizationKept = errors.New("L’organisation garde son nom tant qu’elle donne son assistance ou des catalogues.")
 
 // publicName is the name of the computer, on its screens and for the

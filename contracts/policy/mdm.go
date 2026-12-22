@@ -75,6 +75,12 @@ const mdmDomain = "osixia-atoll mdm document v1\x00"
 type MDMAnchor struct {
 	Authorities [][]byte `json:"authorities"`
 	Computer    string   `json:"computer"`
+	// Retired are CAs a new organization file no longer names, kept while
+	// a document kept was signed under one of them: it stays in force until
+	// another takes its place (ARCHITECTURE.md 6.0, « Autorités »), read
+	// again at each start by its chain alone (ReadKeptMDM), never a CA a
+	// document received is checked against.
+	Retired [][]byte `json:"retired,omitempty"`
 }
 
 var mdmComputer = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
@@ -88,6 +94,16 @@ func (a MDMAnchor) Validate() error {
 	if _, err := orgca.ParseAuthorities(a.Authorities); err != nil || !mdmComputer.MatchString(a.Computer) {
 		return errors.New("ancrage du MDM invalide")
 	}
+	if len(a.Retired) != 0 {
+		if _, err := orgca.ParseAuthorities(a.Retired); err != nil {
+			return errors.New("ancrage du MDM invalide")
+		}
+		for _, r := range a.Retired {
+			if slices.ContainsFunc(a.Authorities, func(c []byte) bool { return bytes.Equal(c, r) }) {
+				return errors.New("ancrage du MDM invalide")
+			}
+		}
+	}
 	return nil
 }
 
@@ -95,6 +111,21 @@ func (a MDMAnchor) Validate() error {
 // same order, for the same computer.
 func (a MDMAnchor) Same(b MDMAnchor) bool {
 	return a.Computer == b.Computer && slices.EqualFunc(a.Authorities, b.Authorities, bytes.Equal)
+}
+
+// ReadKeptMDM reads raw, a document kept since its receipt, by its chain
+// alone (orgca.Kept): under a CA anchor names, or under one it retired
+// since, the document then kept until another takes its place.
+func ReadKeptMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
+	c, err := ReadMDM(raw, anchor, orgca.Kept)
+	if err == nil || len(anchor.Retired) == 0 {
+		return c, err
+	}
+	retired := MDMAnchor{Authorities: anchor.Retired, Computer: anchor.Computer}
+	if c, again := ReadMDM(raw, retired, orgca.Kept); again == nil {
+		return c, nil
+	}
+	return CheckedMDM{}, err
 }
 
 // ParseMDMAnchor reads an anchor strictly.
