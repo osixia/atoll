@@ -44,8 +44,8 @@ const NamePrefix = "osixia-atoll-convert-"
 // MemoryMiB is the memory of the VM: the document, at most
 // files.MaxDocumentSize, kept in its memory, and the page being drawn, at
 // most 75 MB of pixels, twice (pdftoppm, then its file); or LibreOffice,
-// the document and the PDF it makes.
-const MemoryMiB = 640
+// the document and the PDF it makes, up to 560 MB for one full of photos.
+const MemoryMiB = 1024
 
 // BootTime bounds the start of the VM until its Hello.
 const BootTime = 30 * time.Second
