@@ -22,10 +22,12 @@ import (
 // start, or by an activation code drawn for them before. Until then,
 // osixia-atoll-agent serves none of their islets nor makes their vault, whatever
 // the interface asks. A computer without code of the administrator asks
-// nothing: anyone who turns it on first is its person, as on a new one.
-// The policy of an organisation will give the prints of the activation
-// codes of its people; for now they are drawn here, in the administrator
-// mode.
+// nothing of a person without an activation code: anyone who turns it on
+// first is its person, as on a new one. The activation codes are drawn
+// here, in the administrator mode, or given by their print: by an export
+// (transfer_activation.go) or by the MDM at the enrollment of the computer
+// (enrollment.go); one waited for is asked, code of the administrator or
+// not.
 
 var (
 	errAdmissionCode  = errors.New("Tapez votre code d’activation, ou le code administrateur.")
@@ -78,18 +80,32 @@ type admissions struct {
 	// admitted are the people let in, read without mu by the network
 	// bounds and the USB VM; written whole at each change.
 	admitted atomic.Pointer[map[string]bool]
+	// awaiting are the people not let in whose activation code is waited
+	// for, read as admitted: one given by the MDM is asked even on a
+	// computer without code of the administrator.
+	awaiting atomic.Pointer[map[string]bool]
 }
 
 // publish makes admitted what the file says; with a.mu held, or before a
 // is shared.
 func (a *admissions) publish() {
-	m := map[string]bool{}
+	m, w := map[string]bool{}, map[string]bool{}
 	for id, e := range a.f.People {
 		if e != nil && e.Admitted {
 			m[id] = true
+		} else if e != nil && len(e.Code) != 0 {
+			w[id] = true
 		}
 	}
 	a.admitted.Store(&m)
+	a.awaiting.Store(&w)
+}
+
+// awaitsCode tells whether person waits for her activation code, without
+// lock.
+func (a *admissions) awaitsCode(person string) bool {
+	m := a.awaiting.Load()
+	return person != "" && m != nil && (*m)[person]
 }
 
 // isAdmitted tells whether person was let in, without lock.
@@ -149,7 +165,7 @@ func (a *admissions) save() error {
 func (a *admissions) Required() bool {
 	// No one chosen yet: no one to serve.
 	person := a.person()
-	return person == "" || a.pendingNeeds != nil && a.pendingNeeds(person) || !a.isAdmitted(person) && a.protected()
+	return person == "" || a.pendingNeeds != nil && a.pendingNeeds(person) || !a.isAdmitted(person) && (a.protected() || a.awaitsCode(person))
 }
 
 // State is what the responses give.
@@ -158,7 +174,7 @@ func (a *admissions) State() *agentv1.Admission {
 	defer a.mu.Unlock()
 	pending := a.pendingExists != nil && a.pendingExists(a.person())
 	needs := a.pendingNeeds != nil && a.pendingNeeds(a.person())
-	s := &agentv1.Admission{Required: a.protected() || pending, Admitted: a.isAdmitted(a.person()) && !needs}
+	s := &agentv1.Admission{Required: a.protected() || pending || a.awaitsCode(a.person()), Admitted: a.isAdmitted(a.person()) && !needs}
 	if a.person() != "" {
 		s.CodePending = len(a.entry().Code) != 0
 	}
@@ -184,7 +200,7 @@ func (a *admissions) Admit(code string) error {
 	if e.Admitted && !needs {
 		return nil
 	}
-	if a.protected() || needs {
+	if a.protected() || needs || len(e.Code) != 0 {
 		if code == "" {
 			return errAdmissionCode
 		}

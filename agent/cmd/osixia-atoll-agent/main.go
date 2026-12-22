@@ -268,9 +268,6 @@ func main() {
 	} else if applied {
 		log.Print("organization file kept by the installation: its export applied")
 	}
-	// The offline enrollment by a key (enrollment.go), on a new computer
-	// whose kept organization file names an MDM.
-	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), policies, people.New() && !policies.Managed()))
 	transferJournal := filepath.Join(filepath.Dir(*state), "import-commit.json")
 	if err := recoverTransferCommit(transferJournal, policies, people.Known); err != nil {
 		log.Fatal("imports: ", err)
@@ -419,6 +416,9 @@ func main() {
 		log.Fatal(err)
 	}
 	pending.vaultImages = vault.Images
+	// The offline enrollment by a key (enrollment.go), on a new computer
+	// whose kept organization file names an MDM.
+	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), enrolledPeople{policies, iso, people, admitted, pending}, people.New() && !policies.Managed()))
 	if err := pending.ReconcilePeople(people.Known); err != nil {
 		log.Fatal("imports: ", err)
 	}

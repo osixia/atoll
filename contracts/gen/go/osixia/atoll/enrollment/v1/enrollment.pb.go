@@ -476,7 +476,11 @@ type InitialConfiguration struct {
 	// configuration of the organization, that of the computer, the policy
 	// of each person; each checked by the key of the organization file and
 	// for computer.
-	Documents     [][]byte `protobuf:"bytes,2,rep,name=documents,proto3" json:"documents,omitempty"`
+	Documents [][]byte `protobuf:"bytes,2,rep,name=documents,proto3" json:"documents,omitempty"`
+	// The people of the computer, each made ready for her first start
+	// (ARCHITECTURE.md 6.0.1): one per identifier, each with her policy
+	// among the documents.
+	People        []*EnrolledPerson `protobuf:"bytes,4,rep,name=people,proto3" json:"people,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -525,6 +529,157 @@ func (x *InitialConfiguration) GetDocuments() [][]byte {
 	return nil
 }
 
+func (x *InitialConfiguration) GetPeople() []*EnrolledPerson {
+	if x != nil {
+		return x.People
+	}
+	return nil
+}
+
+// A person of an initial configuration.
+type EnrolledPerson struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier the MDM gives her (^[a-z0-9]{1,32}$), that of her
+	// policy (policy.MDMDocument.person), which is also hers on the
+	// computer: her policy, her vault and her admission are named by it.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The name the start window shows, a label only.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The SHA-256 of her activation code as it is read (24 characters of
+	// its alphabet, contracts/enrollment.ActivationPrint), as an admission
+	// keeps it: never the code.
+	ActivationCode []byte `protobuf:"bytes,3,opt,name=activation_code,json=activationCode,proto3" json:"activation_code,omitempty"`
+	// Her secrets, sealed under her activation code; none, unset.
+	Secrets       *SealedSecrets `protobuf:"bytes,4,opt,name=secrets,proto3" json:"secrets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnrolledPerson) Reset() {
+	*x = EnrolledPerson{}
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnrolledPerson) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnrolledPerson) ProtoMessage() {}
+
+func (x *EnrolledPerson) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnrolledPerson.ProtoReflect.Descriptor instead.
+func (*EnrolledPerson) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *EnrolledPerson) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *EnrolledPerson) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *EnrolledPerson) GetActivationCode() []byte {
+	if x != nil {
+		return x.ActivationCode
+	}
+	return nil
+}
+
+func (x *EnrolledPerson) GetSecrets() *SealedSecrets {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
+// The secrets of a person (accesses to private networks, 802.1X accounts,
+// tokens of catalogs) in the format of an export made with an activation
+// code (ARCHITECTURE.md 8.6, « Exporter avec un code d’activation »): her
+// part, the manifest of an export (osixia-atoll.policy) of her alone,
+// without streams, sealed under a code of its own; that code sealed under
+// her activation code, bound to her identifier. Nothing of it opens
+// before she types her code.
+type SealedSecrets struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Manifest      []byte                 `protobuf:"bytes,1,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	Nonce         []byte                 `protobuf:"bytes,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Wrapped       []byte                 `protobuf:"bytes,3,opt,name=wrapped,proto3" json:"wrapped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SealedSecrets) Reset() {
+	*x = SealedSecrets{}
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SealedSecrets) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SealedSecrets) ProtoMessage() {}
+
+func (x *SealedSecrets) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SealedSecrets.ProtoReflect.Descriptor instead.
+func (*SealedSecrets) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SealedSecrets) GetManifest() []byte {
+	if x != nil {
+		return x.Manifest
+	}
+	return nil
+}
+
+func (x *SealedSecrets) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
+	}
+	return nil
+}
+
+func (x *SealedSecrets) GetWrapped() []byte {
+	if x != nil {
+		return x.Wrapped
+	}
+	return nil
+}
+
 type SignedEnrollment struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Payload []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
@@ -537,7 +692,7 @@ type SignedEnrollment struct {
 
 func (x *SignedEnrollment) Reset() {
 	*x = SignedEnrollment{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -549,7 +704,7 @@ func (x *SignedEnrollment) String() string {
 func (*SignedEnrollment) ProtoMessage() {}
 
 func (x *SignedEnrollment) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -562,7 +717,7 @@ func (x *SignedEnrollment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignedEnrollment.ProtoReflect.Descriptor instead.
 func (*SignedEnrollment) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SignedEnrollment) GetPayload() []byte {
@@ -604,7 +759,7 @@ type EnrollmentState struct {
 
 func (x *EnrollmentState) Reset() {
 	*x = EnrollmentState{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -616,7 +771,7 @@ func (x *EnrollmentState) String() string {
 func (*EnrollmentState) ProtoMessage() {}
 
 func (x *EnrollmentState) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -629,7 +784,7 @@ func (x *EnrollmentState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollmentState.ProtoReflect.Descriptor instead.
 func (*EnrollmentState) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{7}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *EnrollmentState) GetOrganization() []byte {
@@ -743,10 +898,20 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12!\n" +
 	"\finventory_id\x18\x03 \x01(\tR\vinventoryId\x12!\n" +
 	"\fexpires_unix\x18\x04 \x01(\x03R\vexpiresUnix\x127\n" +
-	"\x17encrypted_configuration\x18\x05 \x01(\fR\x16encryptedConfiguration\"V\n" +
+	"\x17encrypted_configuration\x18\x05 \x01(\fR\x16encryptedConfiguration\"\x9a\x01\n" +
 	"\x14InitialConfiguration\x12\x1a\n" +
 	"\bcomputer\x18\x01 \x01(\tR\bcomputer\x12\x1c\n" +
-	"\tdocuments\x18\x02 \x03(\fR\tdocumentsJ\x04\b\x03\x10\x04\"J\n" +
+	"\tdocuments\x18\x02 \x03(\fR\tdocuments\x12B\n" +
+	"\x06people\x18\x04 \x03(\v2*.osixia.atoll.enrollment.v1.EnrolledPersonR\x06peopleJ\x04\b\x03\x10\x04\"\xa2\x01\n" +
+	"\x0eEnrolledPerson\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12'\n" +
+	"\x0factivation_code\x18\x03 \x01(\fR\x0eactivationCode\x12C\n" +
+	"\asecrets\x18\x04 \x01(\v2).osixia.atoll.enrollment.v1.SealedSecretsR\asecrets\"[\n" +
+	"\rSealedSecrets\x12\x1a\n" +
+	"\bmanifest\x18\x01 \x01(\fR\bmanifest\x12\x14\n" +
+	"\x05nonce\x18\x02 \x01(\fR\x05nonce\x12\x18\n" +
+	"\awrapped\x18\x03 \x01(\fR\awrapped\"J\n" +
 	"\x10SignedEnrollment\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"\xaa\x04\n" +
@@ -781,7 +946,7 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_osixia_atoll_enrollment_v1_enrollment_proto_goTypes = []any{
 	(DeviceKeyStorage)(0),        // 0: osixia.atoll.enrollment.v1.DeviceKeyStorage
 	(*OrganizationFile)(nil),     // 1: osixia.atoll.enrollment.v1.OrganizationFile
@@ -790,18 +955,22 @@ var file_osixia_atoll_enrollment_v1_enrollment_proto_goTypes = []any{
 	(*EnrollmentRequest)(nil),    // 4: osixia.atoll.enrollment.v1.EnrollmentRequest
 	(*EnrollmentResponse)(nil),   // 5: osixia.atoll.enrollment.v1.EnrollmentResponse
 	(*InitialConfiguration)(nil), // 6: osixia.atoll.enrollment.v1.InitialConfiguration
-	(*SignedEnrollment)(nil),     // 7: osixia.atoll.enrollment.v1.SignedEnrollment
-	(*EnrollmentState)(nil),      // 8: osixia.atoll.enrollment.v1.EnrollmentState
+	(*EnrolledPerson)(nil),       // 7: osixia.atoll.enrollment.v1.EnrolledPerson
+	(*SealedSecrets)(nil),        // 8: osixia.atoll.enrollment.v1.SealedSecrets
+	(*SignedEnrollment)(nil),     // 9: osixia.atoll.enrollment.v1.SignedEnrollment
+	(*EnrollmentState)(nil),      // 10: osixia.atoll.enrollment.v1.EnrollmentState
 }
 var file_osixia_atoll_enrollment_v1_enrollment_proto_depIdxs = []int32{
 	3, // 0: osixia.atoll.enrollment.v1.Organization.mdm:type_name -> osixia.atoll.enrollment.v1.Mdm
 	0, // 1: osixia.atoll.enrollment.v1.EnrollmentRequest.device_key_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
-	0, // 2: osixia.atoll.enrollment.v1.EnrollmentState.device_signing_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	7, // 2: osixia.atoll.enrollment.v1.InitialConfiguration.people:type_name -> osixia.atoll.enrollment.v1.EnrolledPerson
+	8, // 3: osixia.atoll.enrollment.v1.EnrolledPerson.secrets:type_name -> osixia.atoll.enrollment.v1.SealedSecrets
+	0, // 4: osixia.atoll.enrollment.v1.EnrollmentState.device_signing_storage:type_name -> osixia.atoll.enrollment.v1.DeviceKeyStorage
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_enrollment_v1_enrollment_proto_init() }
@@ -815,7 +984,7 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc), len(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -272,6 +272,15 @@ type WaitingKeyboard struct {
 	Failures int    `json:"failures"`
 }
 
+// choosesPerson tells whether the start window asks « Qui êtes-vous ? »:
+// several people, none chosen for this start, and no enrollment under way.
+// Once a response is applied, its people take the place of the unnamed
+// person, none chosen; the computer stays « prêt » until it is turned off
+// (ARCHITECTURE.md 6.0), the window started again or not.
+func choosesPerson(response *agentv1.Response) bool {
+	return response != nil && response.Person == "" && len(response.Persons) > 1 && response.GetEnrollment() == nil
+}
+
 // waitingKeyboards are the keyboards of vm that wait.
 func waitingKeyboards(vm *agentv1.UsbVm) []WaitingKeyboard {
 	var out []WaitingKeyboard
@@ -999,7 +1008,7 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	// « Qui êtes-vous ? », in the start window of our ISO alone: several
 	// people, none chosen yet for this start; the window starts again once
 	// one is.
-	if start && response != nil && response.Person == "" && len(response.Persons) > 1 {
+	if start && choosesPerson(response) {
 		cancel()
 		who := VaultView{Mode: startWho, Accessibility: startAccessibility(response)}
 		for _, p := range response.Persons {

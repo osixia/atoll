@@ -75,6 +75,9 @@ type personEntry struct {
 	// decide anything.
 	Name     string `json:"name,omitempty"`
 	ImportID string `json:"importID,omitempty"`
+	// MDM: added by the MDM when the computer enrolled (AddEnrolled),
+	// under the identifier it gives her, that of her policy.
+	MDM bool `json:"mdm,omitempty"`
 	// UID is the number of their Linux account, on our ISO only
 	// (person_account.go).
 	UID int `json:"uid,omitempty"`
@@ -192,7 +195,8 @@ func openPersonsWith(path, ticketPath string, boot func() string, now func() tim
 		for _, e := range p.f.People {
 			if e == nil || !validImportID(e.ImportID) || !validPersonID(e.ID) || seen[e.ID] || !validSavedPersonName(e.Name) ||
 				e.UID != 0 && (e.UID < personUIDFirst || e.UID >= p.f.NextUID || uids[e.UID]) ||
-				e.LinuxAccount < 0 || e.LinuxAccount != 0 && (e.UID != 0 || linux[e.LinuxAccount]) {
+				e.LinuxAccount < 0 || e.LinuxAccount != 0 && (e.UID != 0 || linux[e.LinuxAccount]) ||
+				e.MDM && (e.Name == "" || e.ImportID != "" || e.LinuxAccount != 0) {
 				return nil, errors.New("persons: invalid file")
 			}
 			seen[e.ID], uids[e.UID], linux[e.LinuxAccount] = true, e.UID != 0, e.LinuxAccount != 0
@@ -571,8 +575,8 @@ func (p *persons) StartNext(id string) error {
 // accepts an organization file (ARCHITECTURE.md 6.0). The file starts with
 // one person, unnamed, until the end of their first start (Welcomed); one
 // added, imported or removed by the administrator came too. The people of
-// an organization file do not end it, nor their removal by another file,
-// until one of them ends her first start.
+// an organization file or of an enrollment do not end it, nor their
+// removal by another file, until one of them ends her first start.
 func (p *persons) New() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -589,7 +593,7 @@ func (p *persons) New() bool {
 		switch {
 		case e.ImportID == "" && e.Name == "":
 			defaults++
-		case !p.ofFile(e):
+		case !p.ofFile(e) && !e.MDM:
 			return false
 		}
 	}
@@ -652,6 +656,31 @@ func (p *persons) Default() string {
 		}
 	}
 	return ""
+}
+
+// AddEnrolled adds id, named name, a person the MDM gives at the
+// enrollment of the computer (enrollment.go), under its identifier, that of
+// her policy: by insert, as any person, her account given on our ISO. Added
+// again, she is not made twice.
+func (p *persons) AddEnrolled(id, name string) error {
+	name, ok := cleanName(name)
+	if !ok {
+		return errPersonName
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if e := p.find(id); e != nil && e.MDM {
+		return nil
+	}
+	return p.insert(&personEntry{ID: id, Name: name, MDM: true})
+}
+
+// Enrolled tells whether id is a person the MDM added (AddEnrolled).
+func (p *persons) Enrolled(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.find(id)
+	return e != nil && e.MDM
 }
 
 // AddDefault adds the unnamed person a computer starts with, once the

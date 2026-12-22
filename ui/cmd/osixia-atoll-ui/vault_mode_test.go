@@ -30,3 +30,19 @@ func TestFirstStartCannotSkipUnlockCode(t *testing.T) {
 		t.Fatal("empty code accepted")
 	}
 }
+
+// Once an enrollment response is applied, its people in place of the
+// unnamed person, none chosen, the window stays on « prêt ».
+func TestEnrollmentReadyBeforeWho(t *testing.T) {
+	people := []*agentv1.PersonEntry{{Id: "lucie", Name: "Lucie"}, {Id: "paul", Name: "Paul"}}
+	ready := &agentv1.Response{Persons: people, Enrollment: &agentv1.Enrollment{Step: agentv1.EnrollmentStep_ENROLLMENT_STEP_READY}}
+	if choosesPerson(ready) {
+		t.Fatal("« Qui êtes-vous ? » in place of the computer ready")
+	}
+	if e := enrollmentView(ready.GetEnrollment()); e == nil || e.Step != "ready" {
+		t.Fatalf("enrollment view: %+v", e)
+	}
+	if !choosesPerson(&agentv1.Response{Persons: people}) {
+		t.Fatal("« Qui êtes-vous ? » not asked")
+	}
+}

@@ -189,6 +189,58 @@ func (p *pendingImports) Adopt(ctx context.Context, id string, person policybund
 	return nil
 }
 
+// AdoptEnrolled makes the secrets the MDM gives id at the enrollment of the
+// computer (enrollment.go), sealed under her activation code whose print is
+// given, her data waiting, as Adopt makes the sealed part of a person of an
+// export: her manifest, without streams, and its envelope bound to id,
+// neither opened nor sealed again, until her code settles them. Their form
+// was checked with the response (contracts/enrollment), their content is
+// when her code opens them. Done before she is added, and again after a
+// cut: data already waiting for id are kept; a quarantined copy for id, an
+// application cut before she was added, is replaced.
+func (p *pendingImports) AdoptEnrolled(id string, print []byte, manifest, nonce, wrapped []byte) error {
+	ticket := pendingTicket{Fingerprint: slices.Clone(print), Nonce: slices.Clone(nonce), Wrapped: slices.Clone(wrapped), Bound: id}
+	if !validPersonID(id) || len(ticket.Fingerprint) != sha256.Size || len(ticket.Nonce) != 12 || len(ticket.Wrapped) != secretcode.Length+16 || len(manifest) == 0 || len(manifest) > policybundle.MaxFile {
+		return errors.New("Les données d’une personne de cette inscription ne sont pas valides.")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.entries[id] != nil {
+		return nil
+	}
+	orphan := filepath.Join(p.dir, ".orphan-"+id)
+	if _, err := os.Lstat(orphan); err == nil {
+		if err := os.RemoveAll(orphan); err != nil {
+			return err
+		}
+		p.quarantined.Add(-1)
+	}
+	prepared, err := os.MkdirTemp(p.dir, ".pending-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(prepared)
+	if err := writeAtomic(filepath.Join(prepared, policybundle.FileName), manifest); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(ticket)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(filepath.Join(prepared, "activation.json"), raw); err != nil {
+		return err
+	}
+	if err := os.Rename(prepared, filepath.Join(p.dir, id)); err != nil {
+		return err
+	}
+	if err := syncTransferDirectory(p.dir); err != nil {
+		return err
+	}
+	p.entries[id] = &pendingImport{ticket: ticket}
+	p.publish()
+	return nil
+}
+
 // copySealedStream copies the file of the key at name, of size bytes
 // exactly, to path.
 func copySealedStream(ctx context.Context, path string, usb keyFiles, bus, name string, size int64) error {

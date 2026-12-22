@@ -6,20 +6,26 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/osixia/atoll/contracts/enrollment"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 // respond plays the MDM of an offline enrollment for a trial (ARCHITECTURE.md
@@ -30,17 +36,24 @@ import (
 // agent keeps them (contracts/policy), without locks: the configuration of
 // the organization, that of the computer and the policy of each person,
 // each signed by the same key for the name given to the computer, with
-// the revision of the response. Only in a development build
+// the revision of the response. Each person has her name and her
+// activation code, whose print alone goes in the response, and, if given,
+// a trial folder of her secrets, sealed under that code
+// (enrollment.SealSecrets): the files osixia-atoll-agent keeps them in
+// (network-state.pb, wifi.pb, catalog-tokens.json,
+// given-catalog-tokens.json). Only in a development build
 // (-tags development):
 //
 //	go build -tags development -o bin/osixia-atoll-org ./system-builder/cmd/osixia-atoll-org
 //	osixia-atoll-org respond -key FICHIER -file osixia-atoll.atollorg -request X.atollreq
 //	                         -inventory ID -computer NOM -organization FICHIER.json
-//	                         -computer-configuration FICHIER.json [-person ID=FICHIER.json]...
+//	                         -computer-configuration FICHIER.json
+//	                         [-person ID=FICHIER.json -person-name ID=NOM -person-code ID=CODE
+//	                          [-person-secrets ID=DOSSIER]]...
 //	                         [-revision N] -out X.atollrsp
 func init() { developmentCommands["respond"] = respond }
 
-// people are the policies of persons given on the command line, by the
+// people are values given on the command line for persons, by the
 // identifier the MDM gives each.
 type people map[string]string
 
@@ -69,6 +82,10 @@ func respond(args []string) error {
 	computerConfiguration := fs.String("computer-configuration", "", "configuration de l’ordinateur (JSON)")
 	persons := people{}
 	fs.Var(persons, "person", "politique d’une personne, ID=FICHIER (JSON), répétable")
+	names, codes, secrets := people{}, people{}, people{}
+	fs.Var(names, "person-name", "nom d’une personne, ID=NOM, pour chaque -person")
+	fs.Var(codes, "person-code", "code d’activation d’une personne, ID=CODE, pour chaque -person")
+	fs.Var(secrets, "person-secrets", "dossier des secrets d’essai d’une personne, ID=DOSSIER, facultatif")
 	revision := fs.Uint64("revision", 1, "révision de la réponse et de ses documents")
 	out := fs.String("out", "", "réponse à écrire ("+enrollment.ResponseExtension+")")
 	fs.Parse(args)
@@ -133,7 +150,11 @@ func respond(args []string) error {
 		}
 		documents = append(documents, signed)
 	}
-	config, err := enrollment.NewConfiguration(*computer, documents, file.SigningKey)
+	enrolled, err := enrolledPeople(persons, names, codes, secrets)
+	if err != nil {
+		return err
+	}
+	config, err := enrollment.NewConfiguration(*computer, documents, file.SigningKey, enrolled...)
 	if err != nil {
 		return fmt.Errorf("configuration initiale : %w", err)
 	}
@@ -169,4 +190,182 @@ func readBounded(path string, max int) ([]byte, error) {
 		return nil, fmt.Errorf("%s est trop gros.", path)
 	}
 	return b, nil
+}
+
+// enrolledPeople are the people of the response: for each policy, her
+// name, the print of her activation code and her secrets, sealed under it.
+func enrolledPeople(policies, names, codes, secrets people) ([]*enrollmentv1.EnrolledPerson, error) {
+	for _, given := range []people{names, codes, secrets} {
+		for id := range given {
+			if _, ok := policies[id]; !ok {
+				return nil, fmt.Errorf("personne %s sans politique (-person)", id)
+			}
+		}
+	}
+	var enrolled []*enrollmentv1.EnrolledPerson
+	for _, id := range slices.Sorted(maps.Keys(policies)) {
+		print, ok := enrollment.ActivationPrint(codes[id])
+		if !ok {
+			return nil, fmt.Errorf("personne %s : code d’activation manquant ou invalide (-person-code, 24 caractères)", id)
+		}
+		p := &enrollmentv1.EnrolledPerson{Id: id, Name: names[id], ActivationCode: print[:]}
+		if dir := secrets[id]; dir != "" {
+			state, keys, err := readSecrets(dir)
+			if err != nil {
+				return nil, fmt.Errorf("personne %s : %w", id, err)
+			}
+			if p.Secrets, err = enrollment.SealSecrets(id, codes[id], state, keys); err != nil {
+				return nil, fmt.Errorf("personne %s : secrets : %w", id, err)
+			}
+		}
+		enrolled = append(enrolled, p)
+	}
+	return enrolled, nil
+}
+
+// maxSecrets bounds the files of a trial folder of secrets, as
+// osixia-atoll-agent bounds the settings of a person (transferstate).
+const maxSecrets = 512 << 10
+
+// readSecrets reads a trial folder of the secrets of a person: the files
+// osixia-atoll-agent keeps them in, no other, and the key of each secret
+// they hold, as it lists them (transferstate.State.Secrets): it checks the
+// content again when her code opens it.
+func readSecrets(dir string) (map[string][]byte, []string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	state, total := map[string][]byte{}, 0
+	var keys []string
+	for _, e := range entries {
+		name := e.Name()
+		raw, err := readBounded(filepath.Join(dir, name), maxSecrets)
+		if err != nil {
+			return nil, nil, err
+		}
+		if total += len(raw); total > maxSecrets {
+			return nil, nil, errors.New("secrets trop gros")
+		}
+		var found []string
+		switch name {
+		case "network-state.pb":
+			var stored agentv1.StoredState
+			if err := proto.Unmarshal(raw, &stored); err != nil {
+				return nil, nil, fmt.Errorf("%s illisible", name)
+			}
+			for _, v := range stored.Vpns {
+				found = append(found, "vpn:"+v.Id)
+			}
+		case "wifi.pb":
+			if found, err = wifiSecrets(raw); err != nil {
+				return nil, nil, fmt.Errorf("%s illisible", name)
+			}
+		case "catalog-tokens.json", "given-catalog-tokens.json":
+			var tokens map[string]string
+			if err := json.Unmarshal(raw, &tokens); err != nil {
+				return nil, nil, fmt.Errorf("%s illisible", name)
+			}
+			prefix := "catalog:"
+			if name == "given-catalog-tokens.json" {
+				prefix = "given-catalog:"
+			}
+			for address := range tokens {
+				sum := sha256.Sum256([]byte(address))
+				found = append(found, prefix+hex.EncodeToString(sum[:]))
+			}
+		default:
+			return nil, nil, fmt.Errorf("%s : fichier inconnu (network-state.pb, wifi.pb, catalog-tokens.json, given-catalog-tokens.json)", name)
+		}
+		state[name] = raw
+		keys = append(keys, found...)
+	}
+	if len(state) == 0 {
+		return nil, nil, errors.New("dossier de secrets vide")
+	}
+	return state, keys, nil
+}
+
+// wifiSecrets lists the secrets of wifi.pb, the configuration of the
+// network VM (agent/proto/osixia/atoll/netvm/v1, Config), read by its
+// fields, the agent's types being its own: each Wi-Fi of the person with a
+// password or an 802.1X account (connections, 3: id 1, password 4,
+// enterprise 5, organization 8), each cable with an 802.1X account (wired,
+// 8: mac 1, enterprise 3).
+func wifiSecrets(raw []byte) ([]string, error) {
+	var keys []string
+	err := fields(raw, func(n protowire.Number, v []byte, _ uint64) error {
+		switch n {
+		case 3:
+			var id string
+			var secret, organization bool
+			if err := fields(v, func(n protowire.Number, v []byte, x uint64) error {
+				switch n {
+				case 1:
+					id = string(v)
+				case 4:
+					secret = secret || len(v) != 0
+				case 5:
+					secret = true
+				case 8:
+					organization = x != 0
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if secret && !organization {
+				keys = append(keys, "personal-wifi:"+id)
+			}
+		case 8:
+			var mac string
+			var enterprise bool
+			if err := fields(v, func(n protowire.Number, v []byte, _ uint64) error {
+				switch n {
+				case 1:
+					mac = string(v)
+				case 3:
+					enterprise = true
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if enterprise {
+				keys = append(keys, "wired:"+mac)
+			}
+		}
+		return nil
+	})
+	return keys, err
+}
+
+// fields gives each field of the message raw to field: its bytes, or its
+// number for a varint.
+func fields(raw []byte, field func(protowire.Number, []byte, uint64) error) error {
+	for len(raw) > 0 {
+		n, kind, size := protowire.ConsumeTag(raw)
+		if size < 0 {
+			return protowire.ParseError(size)
+		}
+		raw = raw[size:]
+		var value []byte
+		var number uint64
+		switch kind {
+		case protowire.BytesType:
+			value, size = protowire.ConsumeBytes(raw)
+		case protowire.VarintType:
+			number, size = protowire.ConsumeVarint(raw)
+		default:
+			size = protowire.ConsumeFieldValue(n, kind, raw)
+		}
+		if size < 0 {
+			return protowire.ParseError(size)
+		}
+		raw = raw[size:]
+		if err := field(n, value, number); err != nil {
+			return err
+		}
+	}
+	return nil
 }

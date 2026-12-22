@@ -3,6 +3,7 @@ package enrollment
 import (
 	"crypto/ed25519"
 	"fmt"
+	"strings"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/policy"
@@ -10,7 +11,8 @@ import (
 
 // The initial configuration a response carries (ARCHITECTURE.md 6.0,
 // « Fichiers et vérifications »): the name the MDM knows the computer by
-// and its documents, as it signs them, for that name (policy.ReadMDM).
+// and its documents, as it signs them, for that name (policy.ReadMDM), and
+// the people of the computer, their secrets sealed (people.go).
 // Sealed for the computer by NewResponse, opened by OpenResponse, then
 // read here, strictly, its documents checked one by one before anything
 // of it is kept: the same file whether a key or the network brings it.
@@ -26,13 +28,15 @@ const MaxDocuments = 2 + 1024
 type Configuration struct {
 	Anchor    policy.MDMAnchor
 	Documents [][]byte
+	// People are the people of the computer (people.go).
+	People []Person
 }
 
 // NewConfiguration encodes the initial configuration of computer, for the
-// MDM to give NewResponse: documents signed by key, for computer, checked
-// as the computer will check them.
-func NewConfiguration(computer string, documents [][]byte, key ed25519.PublicKey) ([]byte, error) {
-	raw, err := encoding.Marshal(&enrollmentv1.InitialConfiguration{Computer: computer, Documents: documents})
+// MDM to give NewResponse: documents signed by key, for computer, and its
+// people, checked as the computer will check them.
+func NewConfiguration(computer string, documents [][]byte, key ed25519.PublicKey, people ...*enrollmentv1.EnrolledPerson) ([]byte, error) {
+	raw, err := encoding.Marshal(&enrollmentv1.InitialConfiguration{Computer: computer, Documents: documents, People: people})
 	if err != nil {
 		return nil, err
 	}
@@ -46,8 +50,8 @@ func NewConfiguration(computer string, documents [][]byte, key ed25519.PublicKey
 // response, strictly: bounded, in its canonical encoding, a valid name,
 // each document signed by key, the key of the organization file, for that
 // name, of a known kind, given once, the configurations of the
-// organization and of the computer both there. Its revisions are the
-// agent's to compare with what it keeps.
+// organization and of the computer both there; its people as readPeople
+// reads them. Its revisions are the agent's to compare with what it keeps.
 func ReadConfiguration(raw []byte, key ed25519.PublicKey) (*Configuration, error) {
 	c := new(enrollmentv1.InitialConfiguration)
 	if len(raw) == 0 || len(raw) > MaxConfiguration || !canonical(raw, c) || len(c.Documents) > MaxDocuments {
@@ -72,5 +76,15 @@ func ReadConfiguration(raw []byte, key ed25519.PublicKey) (*Configuration, error
 	if !seen[policy.MDMOrganization+"/"] || !seen[policy.MDMComputer+"/"] {
 		return nil, fmt.Errorf("%w: configuration of the organization or of the computer missing", errArtifact)
 	}
-	return &Configuration{Anchor: anchor, Documents: c.Documents}, nil
+	policies := map[string]bool{}
+	for id := range seen {
+		if person, ok := strings.CutPrefix(id, policy.MDMPerson+"/"); ok {
+			policies[person] = true
+		}
+	}
+	people, err := readPeople(c, policies)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errArtifact, err)
+	}
+	return &Configuration{Anchor: anchor, Documents: c.Documents, People: people}, nil
 }

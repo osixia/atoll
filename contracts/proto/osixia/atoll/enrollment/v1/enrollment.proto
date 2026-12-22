@@ -96,10 +96,42 @@ message InitialConfiguration {
   // of each person; each checked by the key of the organization file and
   // for computer.
   repeated bytes documents = 2;
-  // 3: the secrets of the organization, in the format of an export
-  // (ARCHITECTURE.md 8.6, « Les secrets »), their destination before any
-  // person exists to decide.
+  // 3: once the secrets of the organization, now those of each person
+  // (people).
   reserved 3;
+  // The people of the computer, each made ready for her first start
+  // (ARCHITECTURE.md 6.0.1): one per identifier, each with her policy
+  // among the documents.
+  repeated EnrolledPerson people = 4;
+}
+
+// A person of an initial configuration.
+message EnrolledPerson {
+  // The identifier the MDM gives her (^[a-z0-9]{1,32}$), that of her
+  // policy (policy.MDMDocument.person), which is also hers on the
+  // computer: her policy, her vault and her admission are named by it.
+  string id = 1;
+  // The name the start window shows, a label only.
+  string name = 2;
+  // The SHA-256 of her activation code as it is read (24 characters of
+  // its alphabet, contracts/enrollment.ActivationPrint), as an admission
+  // keeps it: never the code.
+  bytes activation_code = 3;
+  // Her secrets, sealed under her activation code; none, unset.
+  SealedSecrets secrets = 4;
+}
+
+// The secrets of a person (accesses to private networks, 802.1X accounts,
+// tokens of catalogs) in the format of an export made with an activation
+// code (ARCHITECTURE.md 8.6, « Exporter avec un code d’activation »): her
+// part, the manifest of an export (osixia-atoll.policy) of her alone,
+// without streams, sealed under a code of its own; that code sealed under
+// her activation code, bound to her identifier. Nothing of it opens
+// before she types her code.
+message SealedSecrets {
+  bytes manifest = 1;
+  bytes nonce = 2;
+  bytes wrapped = 3;
 }
 
 message SignedEnrollment {
