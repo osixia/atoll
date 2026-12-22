@@ -22,20 +22,23 @@ import (
 // while no response is accepted. While it is under way, nothing turns the
 // computer off (start_off.go).
 //
-// No applier yet: the content of the initial configuration a response
-// carries is not decided, so every response is refused before it is kept,
-// and nothing is ever left half applied.
+// A response, its initial configuration read and its documents checked
+// before it is kept, is applied by installing these documents in the
+// policy store, as the MDM's (enrollment.InstallDocuments): the computer is
+// then managed by the MDM of its organization file. The secrets of the
+// organization are not in it yet (contracts/enrollment).
 
 // offlineEnrollment is the enrollment of this computer, nil until opened.
 var offlineEnrollment atomic.Pointer[enrollment.Offline]
 
 const enrollmentDir = "enrollment"
 
-// openOfflineEnrollment opens the enrollment kept in agentDir, ends the
-// application of a response a cut interrupted, then follows the kept
-// organization file in organizationDir when eligible: a new computer that
-// no MDM manages. A failure is said and leaves no enrollment.
-func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string, eligible bool) *enrollment.Offline {
+// openOfflineEnrollment opens the enrollment kept in agentDir, whose
+// responses installer applies, ends the application of a response a cut
+// interrupted, then follows the kept organization file in organizationDir
+// when eligible: a new computer that no MDM manages. A failure is said and
+// leaves no enrollment.
+func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string, installer enrollment.Installer, eligible bool) *enrollment.Offline {
 	dir := filepath.Join(agentDir, enrollmentDir)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		log.Printf("enrollment: %v", err)
@@ -46,7 +49,7 @@ func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string
 		log.Printf("enrollment: %v", err)
 		return nil
 	}
-	o, err := enrollment.NewOffline(store, nil, nil)
+	o, err := enrollment.NewOffline(store, enrollment.InstallDocuments(installer), nil)
 	if err != nil {
 		store.Close()
 		log.Printf("enrollment: %v", err)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
 )
@@ -54,11 +55,15 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	policies, err := policystore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	keep(withMDM)
-	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, false); o == nil || o.Enrolling() {
+	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, policies, false); o == nil || o.Enrolling() {
 		t.Fatal("enrollment begun on a computer not eligible")
 	}
-	o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, true)
+	o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, policies, true)
 	if o == nil || o.Phase() != enrollment.PhasePending {
 		t.Fatal("enrollment not begun by a file that names an MDM")
 	}

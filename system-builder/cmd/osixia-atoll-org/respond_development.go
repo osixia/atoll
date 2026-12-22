@@ -10,23 +10,52 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/osixia/atoll/contracts/enrollment"
 	"github.com/osixia/atoll/contracts/orgfile"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // respond plays the MDM of an offline enrollment for a trial (ARCHITECTURE.md
 // 6.0, « Inscription hors ligne par clé USB »), the MDM not existing yet: it
 // approves a request written by a computer on a key and signs its response
 // with a TEST key, that of an organization file made with it for the trial.
-// Only in a development build (-tags development):
+// Its initial configuration is made of trial files, JSON documents as the
+// agent keeps them (contracts/policy), without locks: the configuration of
+// the organization, that of the computer and the policy of each person,
+// each signed by the same key for the name given to the computer, with
+// the revision of the response. Only in a development build
+// (-tags development):
 //
 //	go build -tags development -o bin/osixia-atoll-org ./system-builder/cmd/osixia-atoll-org
 //	osixia-atoll-org respond -key FICHIER -file osixia-atoll.atollorg -request X.atollreq
-//	                         -inventory ID -configuration FICHIER [-revision N] -out X.atollrsp
+//	                         -inventory ID -computer NOM -organization FICHIER.json
+//	                         -computer-configuration FICHIER.json [-person ID=FICHIER.json]...
+//	                         [-revision N] -out X.atollrsp
 func init() { developmentCommands["respond"] = respond }
+
+// people are the policies of persons given on the command line, by the
+// identifier the MDM gives each.
+type people map[string]string
+
+func (p people) String() string { return "" }
+
+func (p people) Set(value string) error {
+	id, path, ok := strings.Cut(value, "=")
+	if !ok || id == "" || path == "" {
+		return errors.New("ID=FICHIER attendu")
+	}
+	if _, dup := p[id]; dup {
+		return fmt.Errorf("personne %s donnée deux fois", id)
+	}
+	p[id] = path
+	return nil
+}
 
 func respond(args []string) error {
 	fs := flag.NewFlagSet("respond", flag.ExitOnError)
@@ -34,11 +63,16 @@ func respond(args []string) error {
 	orgFile := fs.String("file", "", "fichier d’organisation donné au poste, "+orgfile.Name)
 	requestFile := fs.String("request", "", "demande écrite par le poste sur la clé ("+enrollment.RequestExtension+")")
 	inventory := fs.String("inventory", "", "identifiant d’inventaire attribué au poste")
-	configuration := fs.String("configuration", "", "configuration initiale, chiffrée pour le poste")
-	revision := fs.Uint64("revision", 1, "révision de la configuration")
+	computer := fs.String("computer", "", "nom technique que le MDM donne au poste, auquel ses documents sont destinés")
+	organization := fs.String("organization", "", "configuration de l’organisation (JSON)")
+	computerConfiguration := fs.String("computer-configuration", "", "configuration de l’ordinateur (JSON)")
+	persons := people{}
+	fs.Var(persons, "person", "politique d’une personne, ID=FICHIER (JSON), répétable")
+	revision := fs.Uint64("revision", 1, "révision de la réponse et de ses documents")
 	out := fs.String("out", "", "réponse à écrire ("+enrollment.ResponseExtension+")")
 	fs.Parse(args)
-	if *keyFile == "" || *orgFile == "" || *requestFile == "" || *inventory == "" || *configuration == "" || *out == "" || fs.NArg() != 0 {
+	if *keyFile == "" || *orgFile == "" || *requestFile == "" || *inventory == "" || *computer == "" ||
+		*organization == "" || *computerConfiguration == "" || *out == "" || fs.NArg() != 0 {
 		fs.Usage()
 		os.Exit(2)
 	}
@@ -69,9 +103,38 @@ func respond(args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s : demande invalide, expirée ou pour un autre fichier d’organisation.", *requestFile)
 	}
-	config, err := readBounded(*configuration, enrollment.MaxConfiguration)
+	sign := func(kind, person, path string) ([]byte, error) {
+		document, err := readBounded(path, policy.MaxSize)
+		if err != nil {
+			return nil, err
+		}
+		signed, err := policy.SignMDM(policy.MDMDocument{Computer: *computer, Kind: kind, Person: person, Revision: *revision, Document: document}, key)
+		if err != nil {
+			return nil, fmt.Errorf("%s : %w", path, err)
+		}
+		return signed, nil
+	}
+	var documents [][]byte
+	for _, d := range []struct{ kind, person, path string }{
+		{policy.MDMOrganization, "", *organization},
+		{policy.MDMComputer, "", *computerConfiguration},
+	} {
+		signed, err := sign(d.kind, d.person, d.path)
+		if err != nil {
+			return err
+		}
+		documents = append(documents, signed)
+	}
+	for _, id := range slices.Sorted(maps.Keys(persons)) {
+		signed, err := sign(policy.MDMPerson, id, persons[id])
+		if err != nil {
+			return err
+		}
+		documents = append(documents, signed)
+	}
+	config, err := enrollment.NewConfiguration(*computer, documents, file.SigningKey)
 	if err != nil {
-		return err
+		return fmt.Errorf("configuration initiale : %w", err)
 	}
 	response, err := enrollment.NewResponse(raw, sha256.Sum256(org), key, *revision, *inventory, config, now, time.Unix(request.ExpiresUnix, 0))
 	if err != nil {
@@ -81,7 +144,7 @@ func respond(args []string) error {
 		return err
 	}
 	digest := sha256.Sum256(raw)
-	fmt.Printf("demande %x approuvée, inventaire %s\n", digest, *inventory)
+	fmt.Printf("demande %x approuvée, inventaire %s, poste %s\n", digest, *inventory, *computer)
 	return nil
 }
 

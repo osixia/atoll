@@ -16,6 +16,7 @@ import (
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
+	"github.com/osixia/atoll/contracts/policy"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 )
@@ -131,17 +132,16 @@ func (s *Store) Accept(raw []byte, now time.Time) error {
 		return errState
 	}
 	state.AcceptedResponse, state.AcceptedUnix = raw, now.Unix()
-	_, config, err := openAccepted(state)
-	clear(config)
-	if err != nil {
+	if _, _, err := openAccepted(state); err != nil {
 		return err
 	}
 	return s.write(state)
 }
 
-// Accepted opens the persisted response at the time it was accepted. A valid
-// response already accepted can finish applying after its transport expires.
-func (s *Store) Accepted() (*enrollmentv1.EnrollmentResponse, []byte, error) {
+// Accepted opens the persisted response at the time it was accepted, and
+// reads its initial configuration again. A valid response already accepted
+// can finish applying after its transport expires.
+func (s *Store) Accepted() (*enrollmentv1.EnrollmentResponse, *contract.Configuration, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, err := s.read()
@@ -153,7 +153,8 @@ func (s *Store) Accepted() (*enrollmentv1.EnrollmentResponse, []byte, error) {
 
 // MarkApplied is called only after the configuration has been applied and
 // synced. It discards the encrypted configuration and keeps the identity for
-// confirmation by the MDM.
+// confirmation by the MDM: the inventory identifier and the name the MDM
+// knows this computer by.
 func (s *Store) MarkApplied(digest [sha256.Size]byte, revision uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -168,12 +169,11 @@ func (s *Store) MarkApplied(digest [sha256.Size]byte, revision uint64) error {
 		return s.sync()
 	}
 	resp, config, err := openAccepted(state)
-	clear(config)
 	if err != nil || resp.Revision != revision {
 		return errState
 	}
 	state.AcceptedResponse, state.AcceptedUnix, state.AppliedRevision = nil, 0, revision
-	state.InventoryId = resp.InventoryId
+	state.InventoryId, state.Computer = resp.InventoryId, config.Anchor.Computer
 	return s.write(state)
 }
 
@@ -252,7 +252,10 @@ func (s *Store) Request() ([]byte, error) {
 	return state.Request, nil
 }
 
-func openAccepted(state *enrollmentv1.EnrollmentState) (*enrollmentv1.EnrollmentResponse, []byte, error) {
+// openAccepted opens the accepted response of state and reads its initial
+// configuration: its documents checked by the key of the organization
+// file, which signs the response too.
+func openAccepted(state *enrollmentv1.EnrollmentState) (*enrollmentv1.EnrollmentResponse, *contract.Configuration, error) {
 	if len(state.AcceptedResponse) == 0 || state.AcceptedUnix <= 0 || state.AppliedRevision != 0 {
 		return nil, nil, errState
 	}
@@ -265,7 +268,17 @@ func openAccepted(state *enrollmentv1.EnrollmentState) (*enrollmentv1.Enrollment
 	if err != nil {
 		return nil, nil, errState
 	}
-	return contract.OpenResponse(state.AcceptedResponse, state.Request, fingerprint, org.SigningKey, encryption, 0, now)
+	resp, raw, err := contract.OpenResponse(state.AcceptedResponse, state.Request, fingerprint, org.SigningKey, encryption, 0, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Its documents are copies: the plain configuration goes.
+	config, err := contract.ReadConfiguration(raw, org.SigningKey)
+	clear(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return resp, config, nil
 }
 
 func privateFile(info os.FileInfo, dir bool) bool {
@@ -300,8 +313,8 @@ func (s *Store) read() (*enrollmentv1.EnrollmentState, error) {
 	if err != nil || len(raw) > maxState || !contract.Canonical(raw, state) ||
 		len(state.DeviceSigningPrivateKey) != ed25519.PrivateKeySize || len(state.Request) == 0 ||
 		len(state.DeviceEncryptionPrivateKey) == 0 || (len(state.AcceptedResponse) != 0) != (state.AcceptedUnix > 0) ||
-		state.AppliedRevision != 0 && (len(state.AcceptedResponse) != 0 || !contract.ValidInventory(state.InventoryId)) ||
-		state.AppliedRevision == 0 && state.InventoryId != "" {
+		state.AppliedRevision != 0 && (len(state.AcceptedResponse) != 0 || !contract.ValidInventory(state.InventoryId) || !policy.ValidMDMComputer(state.Computer)) ||
+		state.AppliedRevision == 0 && (state.InventoryId != "" || state.Computer != "") {
 		return nil, errState
 	}
 	return state, nil

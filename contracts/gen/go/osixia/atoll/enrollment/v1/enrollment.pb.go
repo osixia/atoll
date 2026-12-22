@@ -400,6 +400,68 @@ func (x *EnrollmentResponse) GetEncryptedConfiguration() []byte {
 	return nil
 }
 
+// The initial configuration of a response (ARCHITECTURE.md 6.0, « Fichiers
+// et vérifications »), its deterministic encoding sealed for the computer
+// by HPKE to the encryption key of its request, the request's digest in
+// the context: the same by a key or by the network.
+type InitialConfiguration struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name the MDM knows this computer by, which its documents are for
+	// (policy.MDMAnchor.computer).
+	Computer string `protobuf:"bytes,1,opt,name=computer,proto3" json:"computer,omitempty"`
+	// The documents of the MDM as it signs them (policy.SignMDM): the
+	// configuration of the organization, that of the computer, the policy
+	// of each person; each checked by the key of the organization file and
+	// for computer.
+	Documents     [][]byte `protobuf:"bytes,2,rep,name=documents,proto3" json:"documents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InitialConfiguration) Reset() {
+	*x = InitialConfiguration{}
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InitialConfiguration) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InitialConfiguration) ProtoMessage() {}
+
+func (x *InitialConfiguration) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InitialConfiguration.ProtoReflect.Descriptor instead.
+func (*InitialConfiguration) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *InitialConfiguration) GetComputer() string {
+	if x != nil {
+		return x.Computer
+	}
+	return ""
+}
+
+func (x *InitialConfiguration) GetDocuments() [][]byte {
+	if x != nil {
+		return x.Documents
+	}
+	return nil
+}
+
 type SignedEnrollment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Payload       []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
@@ -410,7 +472,7 @@ type SignedEnrollment struct {
 
 func (x *SignedEnrollment) Reset() {
 	*x = SignedEnrollment{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -422,7 +484,7 @@ func (x *SignedEnrollment) String() string {
 func (*SignedEnrollment) ProtoMessage() {}
 
 func (x *SignedEnrollment) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[5]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -435,7 +497,7 @@ func (x *SignedEnrollment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignedEnrollment.ProtoReflect.Descriptor instead.
 func (*SignedEnrollment) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{5}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SignedEnrollment) GetPayload() []byte {
@@ -463,13 +525,16 @@ type EnrollmentState struct {
 	AcceptedUnix               int64                  `protobuf:"varint,6,opt,name=accepted_unix,json=acceptedUnix,proto3" json:"accepted_unix,omitempty"`
 	AppliedRevision            uint64                 `protobuf:"varint,7,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
 	InventoryId                string                 `protobuf:"bytes,8,opt,name=inventory_id,json=inventoryId,proto3" json:"inventory_id,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// Once applied, with the inventory identifier: the name the MDM knows
+	// this computer by (InitialConfiguration.computer).
+	Computer      string `protobuf:"bytes,9,opt,name=computer,proto3" json:"computer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EnrollmentState) Reset() {
 	*x = EnrollmentState{}
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +546,7 @@ func (x *EnrollmentState) String() string {
 func (*EnrollmentState) ProtoMessage() {}
 
 func (x *EnrollmentState) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[6]
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +559,7 @@ func (x *EnrollmentState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollmentState.ProtoReflect.Descriptor instead.
 func (*EnrollmentState) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *EnrollmentState) GetOrganization() []byte {
@@ -553,6 +618,13 @@ func (x *EnrollmentState) GetInventoryId() string {
 	return ""
 }
 
+func (x *EnrollmentState) GetComputer() string {
+	if x != nil {
+		return x.Computer
+	}
+	return ""
+}
+
 var File_osixia_atoll_enrollment_v1_enrollment_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
@@ -586,10 +658,13 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12!\n" +
 	"\finventory_id\x18\x03 \x01(\tR\vinventoryId\x12!\n" +
 	"\fexpires_unix\x18\x04 \x01(\x03R\vexpiresUnix\x127\n" +
-	"\x17encrypted_configuration\x18\x05 \x01(\fR\x16encryptedConfiguration\"J\n" +
+	"\x17encrypted_configuration\x18\x05 \x01(\fR\x16encryptedConfiguration\"V\n" +
+	"\x14InitialConfiguration\x12\x1a\n" +
+	"\bcomputer\x18\x01 \x01(\tR\bcomputer\x12\x1c\n" +
+	"\tdocuments\x18\x02 \x03(\fR\tdocumentsJ\x04\b\x03\x10\x04\"J\n" +
 	"\x10SignedEnrollment\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\"\xef\x02\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"\x8b\x03\n" +
 	"\x0fEnrollmentState\x12\"\n" +
 	"\forganization\x18\x01 \x01(\fR\forganization\x12\x18\n" +
 	"\arequest\x18\x02 \x01(\fR\arequest\x12;\n" +
@@ -598,7 +673,8 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\x11accepted_response\x18\x05 \x01(\fR\x10acceptedResponse\x12#\n" +
 	"\raccepted_unix\x18\x06 \x01(\x03R\facceptedUnix\x12)\n" +
 	"\x10applied_revision\x18\a \x01(\x04R\x0fappliedRevision\x12!\n" +
-	"\finventory_id\x18\b \x01(\tR\vinventoryIdBRZPgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1b\x06proto3"
+	"\finventory_id\x18\b \x01(\tR\vinventoryId\x12\x1a\n" +
+	"\bcomputer\x18\t \x01(\tR\bcomputerBRZPgithub.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1b\x06proto3"
 
 var (
 	file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescOnce sync.Once
@@ -612,15 +688,16 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescData
 }
 
-var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_osixia_atoll_enrollment_v1_enrollment_proto_goTypes = []any{
-	(*OrganizationFile)(nil),   // 0: osixia.atoll.enrollment.v1.OrganizationFile
-	(*Organization)(nil),       // 1: osixia.atoll.enrollment.v1.Organization
-	(*Mdm)(nil),                // 2: osixia.atoll.enrollment.v1.Mdm
-	(*EnrollmentRequest)(nil),  // 3: osixia.atoll.enrollment.v1.EnrollmentRequest
-	(*EnrollmentResponse)(nil), // 4: osixia.atoll.enrollment.v1.EnrollmentResponse
-	(*SignedEnrollment)(nil),   // 5: osixia.atoll.enrollment.v1.SignedEnrollment
-	(*EnrollmentState)(nil),    // 6: osixia.atoll.enrollment.v1.EnrollmentState
+	(*OrganizationFile)(nil),     // 0: osixia.atoll.enrollment.v1.OrganizationFile
+	(*Organization)(nil),         // 1: osixia.atoll.enrollment.v1.Organization
+	(*Mdm)(nil),                  // 2: osixia.atoll.enrollment.v1.Mdm
+	(*EnrollmentRequest)(nil),    // 3: osixia.atoll.enrollment.v1.EnrollmentRequest
+	(*EnrollmentResponse)(nil),   // 4: osixia.atoll.enrollment.v1.EnrollmentResponse
+	(*InitialConfiguration)(nil), // 5: osixia.atoll.enrollment.v1.InitialConfiguration
+	(*SignedEnrollment)(nil),     // 6: osixia.atoll.enrollment.v1.SignedEnrollment
+	(*EnrollmentState)(nil),      // 7: osixia.atoll.enrollment.v1.EnrollmentState
 }
 var file_osixia_atoll_enrollment_v1_enrollment_proto_depIdxs = []int32{
 	2, // 0: osixia.atoll.enrollment.v1.Organization.mdm:type_name -> osixia.atoll.enrollment.v1.Mdm
@@ -642,7 +719,7 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc), len(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

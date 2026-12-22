@@ -12,6 +12,7 @@ import (
 
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // Offline drives the offline enrollment of a new computer by a key
@@ -39,11 +40,34 @@ type Offline struct {
 	appliedNow atomic.Bool
 }
 
-// Applier applies the initial configuration of an accepted response. Apply
-// must be idempotent: after a cut, it is called again with the same
-// response, and ends what was begun without doing it twice.
+// Applier applies the initial configuration of an accepted response, read
+// and its documents checked (contract.ReadConfiguration). Apply must be
+// idempotent: after a cut, it is called again with the same response, and
+// ends what was begun without doing it twice.
 type Applier interface {
-	Apply(ctx context.Context, response *enrollmentv1.EnrollmentResponse, configuration []byte) error
+	Apply(ctx context.Context, response *enrollmentv1.EnrollmentResponse, configuration *contract.Configuration) error
+}
+
+// Installer installs the signed documents of the MDM for the MDM of anchor
+// (policystore.Store.InstallMDM): each checked again, none written unless
+// all are, the same documents again changing nothing.
+type Installer interface {
+	InstallMDM(anchor policy.MDMAnchor, documents [][]byte) (bool, error)
+}
+
+// InstallDocuments is the Applier of osixia-atoll-agent: the documents of
+// the initial configuration (the organization, the computer, the policy
+// of each person) installed by installer, as the MDM's, for the name it
+// knows this computer by and the key of the organization file. Installed
+// in one go, then the same again after a cut: nothing is left half
+// applied, nor applied twice.
+func InstallDocuments(installer Installer) Applier { return documentInstaller{installer} }
+
+type documentInstaller struct{ installer Installer }
+
+func (d documentInstaller) Apply(_ context.Context, _ *enrollmentv1.EnrollmentResponse, c *contract.Configuration) error {
+	_, err := d.installer.InstallMDM(c.Anchor, c.Documents)
+	return err
 }
 
 var (
@@ -208,7 +232,6 @@ func (o *Offline) Resume(ctx context.Context) error {
 // caller holds o.op.
 func (o *Offline) finish(ctx context.Context) error {
 	response, configuration, err := o.store.Accepted()
-	defer clear(configuration)
 	if err != nil {
 		return err
 	}

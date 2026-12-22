@@ -68,7 +68,7 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 	if err != nil || !bytes.Equal(request, again) {
 		t.Fatalf("pending request changed during restart: %v", err)
 	}
-	config := []byte("configuration after approval")
+	config := testOrganization{key: signing, file: organization}.config(t, "poste-12")
 	response, err := contract.NewResponse(request, sha256.Sum256(organization), signing, 1, "ATOLL-12", config, now, expiry)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 	}
 	store = open()
 	meta, got, err := store.Accepted()
-	if err != nil || !bytes.Equal(config, got) || meta.GetRevision() != 1 {
+	if err != nil || got.Anchor.Computer != "poste-12" || !bytes.Equal(got.Anchor.Key, public) || len(got.Documents) != 3 || meta.GetRevision() != 1 {
 		t.Fatalf("accepted configuration missing after restart: %v", err)
 	}
 	if err := store.Accept(response, expiry); err != nil {
@@ -101,7 +101,7 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 		t.Fatal("committed response was accepted again")
 	}
 	state, err := store.read()
-	if err != nil || state.InventoryId != "ATOLL-12" || state.AppliedRevision != 1 || len(state.AcceptedResponse) != 0 {
+	if err != nil || state.InventoryId != "ATOLL-12" || state.Computer != "poste-12" || state.AppliedRevision != 1 || len(state.AcceptedResponse) != 0 {
 		t.Fatalf("committed enrollment state is incomplete: %v", err)
 	}
 }

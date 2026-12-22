@@ -86,13 +86,18 @@ func VerifyRequest(raw []byte, organization [sha256.Size]byte, now time.Time) (*
 	return req, nil
 }
 
-// NewResponse is called only after approval and inventory allocation. The
-// caller persists this exact response to make delivery retries idempotent.
+// NewResponse is called only after approval and inventory allocation, with
+// config made by NewConfiguration. The caller persists this exact response
+// to make delivery retries idempotent.
 func NewResponse(rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.PrivateKey, revision uint64, inventory string, config []byte, now, expires time.Time) ([]byte, error) {
 	req, err := VerifyRequest(rawRequest, organization, now)
 	if err != nil || len(mdm) != ed25519.PrivateKeySize || len(config) == 0 || len(config) > MaxConfiguration ||
 		revision == 0 || !validInventory(inventory) || !validUntil(expires.Unix(), now) || expires.Unix() > req.ExpiresUnix {
 		return nil, errArtifact
+	}
+	// What the computer will refuse is not signed.
+	if _, err := ReadConfiguration(config, mdm.Public().(ed25519.PublicKey)); err != nil {
+		return nil, err
 	}
 	public, err := kem.NewPublicKey(req.DeviceEncryptionKey)
 	if err != nil {
@@ -110,7 +115,8 @@ func NewResponse(rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.
 }
 
 // OpenResponse verifies an MDM reply against the outstanding local request
-// and last applied revision before it decrypts the initial configuration.
+// and last applied revision before it decrypts the initial configuration,
+// which ReadConfiguration then reads.
 func OpenResponse(raw, rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.PublicKey, device hpke.PrivateKey, applied uint64, now time.Time) (*enrollmentv1.EnrollmentResponse, []byte, error) {
 	req, err := VerifyRequest(rawRequest, organization, now)
 	if err != nil || len(mdm) != ed25519.PublicKeySize || device == nil || device.KEM() != kem ||

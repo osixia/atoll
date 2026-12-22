@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"os"
@@ -17,6 +18,7 @@ import (
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // testOrganization is an organization with an MDM whose key, a test key,
@@ -53,9 +55,41 @@ func newTestOrganization(t *testing.T, now time.Time) testOrganization {
 	return testOrganization{key: key, file: file}
 }
 
-// respond is the MDM: it approves request and signs its response.
+// config is an initial configuration of the MDM of org for computer: the
+// configurations of the organization and of the computer, and the policy
+// of a person, signed by its key.
+func (org testOrganization) config(t *testing.T, computer string) []byte {
+	t.Helper()
+	sign := func(kind, person string, document any) []byte {
+		data, err := json.Marshal(document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := policy.SignMDM(policy.MDMDocument{Computer: computer, Kind: kind, Person: person, Revision: 1, Document: data}, org.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	off := &policy.Setting[policy.Permission]{Value: false}
+	config, err := contract.NewConfiguration(computer, [][]byte{
+		sign(policy.MDMOrganization, "", policy.Organization{}),
+		sign(policy.MDMComputer, "", policy.Computer{PublicName: &policy.Setting[string]{Value: "Accueil"}}),
+		sign(policy.MDMPerson, "p1", policy.Policy{USB: off}),
+	}, org.key.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
+}
+
+// respond is the MDM: it approves request and signs its response, with
+// config, or one for poste-01 when nil.
 func (org testOrganization) respond(t *testing.T, request []byte, inventory string, config []byte, now, expires time.Time) []byte {
 	t.Helper()
+	if config == nil {
+		config = org.config(t, "poste-01")
+	}
 	response, err := contract.NewResponse(request, sha256.Sum256(org.file), org.key, 1, inventory, config, now, expires)
 	if err != nil {
 		t.Fatal(err)
@@ -67,11 +101,11 @@ func (org testOrganization) respond(t *testing.T, request []byte, inventory stri
 // failing fails it, as a cut in its middle.
 type recordingApplier struct {
 	failing bool
-	applied [][]byte
+	applied []*contract.Configuration
 }
 
-func (a *recordingApplier) Apply(_ context.Context, response *enrollmentv1.EnrollmentResponse, config []byte) error {
-	a.applied = append(a.applied, bytes.Clone(config))
+func (a *recordingApplier) Apply(_ context.Context, response *enrollmentv1.EnrollmentResponse, config *contract.Configuration) error {
+	a.applied = append(a.applied, config)
 	if a.failing {
 		return errors.New("cut")
 	}
@@ -165,12 +199,11 @@ func TestOfflineEnrollmentByKey(t *testing.T) {
 		t.Fatalf("digest shown is not the request's: %v", err)
 	}
 
-	config := []byte("initial configuration")
-	response := org.respond(t, request, "ATOLL-7", config, now, now.Add(time.Hour))
+	response := org.respond(t, request, "ATOLL-7", org.config(t, "poste-07"), now, now.Add(time.Hour))
 	if err := o.Respond(context.Background(), response); err != nil {
 		t.Fatal(err)
 	}
-	if len(apply.applied) != 1 || !bytes.Equal(apply.applied[0], config) || done != 1 {
+	if len(apply.applied) != 1 || apply.applied[0].Anchor.Computer != "poste-07" || len(apply.applied[0].Documents) != 3 || done != 1 {
 		t.Fatalf("configuration applied %d times, done %d", len(apply.applied), done)
 	}
 	if o.Phase() != PhaseApplied || !o.Enrolling() {
@@ -225,17 +258,17 @@ func TestOfflineEnrollmentRefusesResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	valid := org.respond(t, request, "ATOLL-1", []byte("config"), now, now.Add(time.Hour))
+	valid := org.respond(t, request, "ATOLL-1", nil, now, now.Add(time.Hour))
 	altered := bytes.Clone(valid)
 	altered[len(altered)/2] ^= 1
 	oversize := make([]byte, contract.MaxResponse+1)
 	copy(oversize, valid)
 
 	cases := map[string][]byte{
-		"another computer": org.respond(t, anotherRequest, "ATOLL-2", []byte("config"), now, now.Add(time.Hour)),
+		"another computer": org.respond(t, anotherRequest, "ATOLL-2", nil, now, now.Add(time.Hour)),
 		"another organization": func() []byte {
 			other := newTestOrganization(t, now)
-			response, err := contract.NewResponse(request, sha256.Sum256(org.file), other.key, 1, "ATOLL-3", []byte("config"), now, now.Add(time.Hour))
+			response, err := contract.NewResponse(request, sha256.Sum256(org.file), other.key, 1, "ATOLL-3", other.config(t, "poste-01"), now, now.Add(time.Hour))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -322,10 +355,10 @@ func TestOfflineEnrollmentFollowsAnotherOrganizationFile(t *testing.T) {
 	if _, err := contract.VerifyRequest(request, sha256.Sum256(second.file), now); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.Respond(context.Background(), first.respond(t, former, "ATOLL-1", []byte("c"), now, now.Add(time.Hour))); err == nil {
+	if err := o.Respond(context.Background(), first.respond(t, former, "ATOLL-1", nil, now, now.Add(time.Hour))); err == nil {
 		t.Fatal("response to the former request accepted")
 	}
-	if err := o.Respond(context.Background(), second.respond(t, request, "ATOLL-1", []byte("c"), now, now.Add(time.Hour))); err != nil {
+	if err := o.Respond(context.Background(), second.respond(t, request, "ATOLL-1", nil, now, now.Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -346,7 +379,7 @@ func TestOfflineEnrollmentResumesApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := org.respond(t, request, "ATOLL-9", []byte("config"), now, now.Add(time.Hour))
+	response := org.respond(t, request, "ATOLL-9", nil, now, now.Add(time.Hour))
 	if err := o.Respond(context.Background(), response); err == nil {
 		t.Fatal("cut application reported done")
 	}
@@ -386,14 +419,14 @@ func TestOfflineEnrollmentSameResponseEndsApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, request, _ := o.RequestFile()
-	response := org.respond(t, request, "ATOLL-9", []byte("config"), now, now.Add(time.Hour))
+	response := org.respond(t, request, "ATOLL-9", nil, now, now.Add(time.Hour))
 	if err := o.Respond(context.Background(), response); err == nil {
 		t.Fatal("cut application reported done")
 	}
 	if _, _, err := o.RequestFile(); !errors.Is(err, ErrNoEnrollment) {
 		t.Fatal("request still offered once a response is accepted")
 	}
-	other := org.respond(t, request, "ATOLL-10", []byte("other"), now, now.Add(time.Hour))
+	other := org.respond(t, request, "ATOLL-10", org.config(t, "poste-10"), now, now.Add(time.Hour))
 	if err := o.Respond(context.Background(), other); !errors.Is(err, ErrResponse) {
 		t.Fatalf("another response replaced the accepted one: %v", err)
 	}
@@ -414,7 +447,7 @@ func TestOfflineEnrollmentWithoutApplierKeepsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, request, _ := o.RequestFile()
-	response := org.respond(t, request, "ATOLL-1", []byte("config"), now, now.Add(time.Hour))
+	response := org.respond(t, request, "ATOLL-1", nil, now, now.Add(time.Hour))
 	if err := o.Respond(context.Background(), response); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("response without applier: %v", err)
 	}
@@ -444,7 +477,7 @@ func TestOfflineEnrollmentAbandon(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, request, _ := o.RequestFile()
-	_ = o.Respond(context.Background(), org.respond(t, request, "ATOLL-1", []byte("c"), now, now.Add(time.Hour)))
+	_ = o.Respond(context.Background(), org.respond(t, request, "ATOLL-1", nil, now, now.Add(time.Hour)))
 	if err := o.Abandon(); err != nil || o.Phase() != PhaseAccepted {
 		t.Fatalf("accepted enrollment abandoned: %v", err)
 	}

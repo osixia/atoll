@@ -40,12 +40,12 @@ func TestOfflineEnrollmentBindsRequestOrganizationAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := []byte("initial configuration")
+	config := testConfiguration(t, mdmPrivate, "poste-01")
 	response, err := NewResponse(request, org, mdmPrivate, 3, "ATOLL-1", config, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(response, config) {
+	if bytes.Contains(response, config) || bytes.Contains(response, []byte("poste-01")) {
 		t.Fatal("configuration appeared in plaintext")
 	}
 	metadata, got, err := OpenResponse(response, request, org, mdmPublic, device, 2, now)

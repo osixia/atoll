@@ -70,6 +70,25 @@ message EnrollmentResponse {
   bytes encrypted_configuration = 5;
 }
 
+// The initial configuration of a response (ARCHITECTURE.md 6.0, « Fichiers
+// et vérifications »), its deterministic encoding sealed for the computer
+// by HPKE to the encryption key of its request, the request's digest in
+// the context: the same by a key or by the network.
+message InitialConfiguration {
+  // The name the MDM knows this computer by, which its documents are for
+  // (policy.MDMAnchor.computer).
+  string computer = 1;
+  // The documents of the MDM as it signs them (policy.SignMDM): the
+  // configuration of the organization, that of the computer, the policy
+  // of each person; each checked by the key of the organization file and
+  // for computer.
+  repeated bytes documents = 2;
+  // 3: the secrets of the organization, in the format of an export
+  // (ARCHITECTURE.md 8.6, « Les secrets »), their destination before any
+  // person exists to decide.
+  reserved 3;
+}
+
 message SignedEnrollment {
   bytes payload = 1;
   bytes signature = 2;
@@ -85,4 +104,7 @@ message EnrollmentState {
   int64 accepted_unix = 6;
   uint64 applied_revision = 7;
   string inventory_id = 8;
+  // Once applied, with the inventory identifier: the name the MDM knows
+  // this computer by (InitialConfiguration.computer).
+  string computer = 9;
 }

@@ -75,6 +75,10 @@ type MDMAnchor struct {
 
 var mdmComputer = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
+// ValidMDMComputer tells a name the MDM may know a computer by
+// (MDMAnchor.Computer).
+func ValidMDMComputer(name string) bool { return mdmComputer.MatchString(name) }
+
 // Validate checks the key and the name of the computer.
 func (a MDMAnchor) Validate() error {
 	if len(a.Key) != ed25519.PublicKeySize || !mdmComputer.MatchString(a.Computer) {

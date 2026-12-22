@@ -270,7 +270,7 @@ func main() {
 	}
 	// The offline enrollment by a key (enrollment.go), on a new computer
 	// whose kept organization file names an MDM.
-	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), people.New() && !policies.Managed()))
+	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), policies, people.New() && !policies.Managed()))
 	transferJournal := filepath.Join(filepath.Dir(*state), "import-commit.json")
 	if err := recoverTransferCommit(transferJournal, policies, people.Known); err != nil {
 		log.Fatal("imports: ", err)
