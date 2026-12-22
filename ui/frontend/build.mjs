@@ -52,7 +52,7 @@ async function licenseText(root, component) {
   const files = (await readdir(root)).filter(file => /^(licen[cs]e|copying|notice|copyright(?:notice)?)(\..*)?$/i.test(file)).sort();
   // This version declares MIT but omits the text from its npm archive.
   if (!files.length && component === 'react-remove-scroll-bar 2.3.8') {
-    const path = '../../bin/react-remove-scroll-bar-2.3.8.txt';
+    const path = 'licenses/react-remove-scroll-bar-2.3.8.txt';
     const text = await readFile(path, 'utf8');
     if (createHash('sha256').update(text).digest('hex') !== 'a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84') {
       throw new Error(`Unexpected license for ${component} in ${path}`);

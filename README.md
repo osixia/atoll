@@ -117,10 +117,10 @@ jointes dans le même dossier de documentation. Conserver le cache des modules
 et la chaîne Go de la compilation jusqu’à la fin de la construction.
 
 L’archive npm de `react-remove-scroll-bar` 2.3.8 déclare MIT sans inclure le
-texte. Pour préparer les paquets de publication, après `make frontend`, placer
-le fichier `LICENSE` du dépôt indiqué par son `package.json` dans
-`bin/react-remove-scroll-bar-2.3.8.txt`. [La construction](ui/frontend/build.mjs)
-contrôle son empreinte avant de l’inclure. Elle ne télécharge aucune licence.
+texte. Le fichier `LICENSE` du dépôt indiqué par son `package.json` est gardé
+dans [`ui/frontend/licenses/`](ui/frontend/licenses/react-remove-scroll-bar-2.3.8.txt) ;
+[la construction](ui/frontend/build.mjs) contrôle son empreinte avant de
+l’inclure. Elle ne télécharge aucune licence.
 
 | Paquet | Contenu | Construit |
 | --- | --- | --- |
