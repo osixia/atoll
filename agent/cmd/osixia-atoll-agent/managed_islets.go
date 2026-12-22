@@ -927,19 +927,12 @@ func withManagedIslets(
 			case agentv1.Action_ACTION_REVERT_ISLET:
 				// Back on the former version its renewal kept
 				// (ARCHITECTURE.md 12.9, « Îlot utilisé »), stopped.
-				if entry.Previous == nil {
-					if request.Id != "" && entry.Image == request.Id && entry.Version == request.IsletUpdateVersion {
-						return &agentv1.Response{}
-					}
-					return &agentv1.Response{Error: "Aucune ancienne version de cet îlot n’est gardée."}
+				refusal, done := revertCheck(policyNow(), entry, request.Id, request.IsletUpdateVersion, time.Now())
+				if refusal != nil {
+					return refusal
 				}
-				if entry.Previous.Image != request.Id || entry.Previous.Version != request.IsletUpdateVersion {
-					return &agentv1.Response{Error: "L’ancienne version ne correspond pas à celle demandée."}
-				}
-				// Past the days the policy keeps it, whatever the interface
-				// still shows; a return begun before them is finished.
-				if previousExpired(policyNow(), entry, time.Now()) {
-					return &agentv1.Response{Error: "L’ancienne version de cet îlot n’est plus gardée : elle ne peut plus être reprise."}
+				if done {
+					return &agentv1.Response{}
 				}
 				nonce, err := owners.BeginRevert(request.Environment)
 				if err != nil {
@@ -1865,6 +1858,38 @@ func previousExpired(p policy.Policy, entry envlist.Entry, now time.Time) bool {
 	}
 	_, _, _, days := p.RenewOf(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true))
 	return days > 0 && now.Unix() >= entry.Previous.KeptUnix+int64(days)*86400
+}
+
+// revertCheck tells whether the return of entry to its former version
+// (image, version) may go on, at now: done when it already ended, a refusal
+// otherwise, for good (ERROR_CODE_REVERT_REFUSED) unless the agent began it
+// (ARCHITECTURE.md 12.9, « Reprise du changement de version »).
+func revertCheck(p policy.Policy, entry envlist.Entry, image, version string, now time.Time) (*agentv1.Response, bool) {
+	if entry.Previous == nil {
+		if image != "" && entry.Image == image && entry.Version == version {
+			return nil, true
+		}
+		return revertRefused("Aucune ancienne version de cet îlot n’est gardée."), false
+	}
+	if entry.Previous.Image != image || entry.Previous.Version != version {
+		// A return begun stays to be resumed: never forgotten.
+		if entry.Previous.RevertID != "" {
+			return &agentv1.Response{Error: "L’ancienne version ne correspond pas à celle demandée."}, false
+		}
+		return revertRefused("L’ancienne version ne correspond pas à celle demandée."), false
+	}
+	// Past the days the policy keeps it, whatever the interface still
+	// shows; a return begun before them is finished.
+	if previousExpired(p, entry, now) {
+		return revertRefused("L’ancienne version de cet îlot n’est plus gardée : elle ne peut plus être reprise."), false
+	}
+	return nil, false
+}
+
+// revertRefused refuses for good a return the agent never began: the
+// interface forgets its intent rather than replay it (ARCHITECTURE.md 12.9).
+func revertRefused(message string) *agentv1.Response {
+	return &agentv1.Response{Error: message, ErrorCode: agentv1.ErrorCode_ERROR_CODE_REVERT_REFUSED}
 }
 
 // releaseImages removes the common images an islet left for another version

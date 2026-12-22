@@ -1364,6 +1364,10 @@ enum ErrorCode {
   // The catalogue of the updates of the guest service is not installed on
   // this computer.
   ERROR_CODE_CATALOGUE_MISSING = 2;
+  // The return to the former version is refused for good, never begun by
+  // the agent: none kept, another one, or past the days the policy keeps it
+  // (ARCHITECTURE.md 12.9). The interface forgets its intent of that return.
+  ERROR_CODE_REVERT_REFUSED = 3;
 }
 
 // ErrorField is the value of a form refused, which the interface shows the

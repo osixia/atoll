@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/strictjson"
@@ -259,6 +260,17 @@ func (s *Store) finishUpdate(ctx context.Context, id string) (bool, error) {
 			return false, errors.New("Le service doit reprendre le retour à l’ancienne version.")
 		}
 		err = s.RevertVersion(ctx, id, intent.Record.Version, intent.Record.Image)
+		// Refused for good by osixia-atoll-agent, which never began it:
+		// forgotten rather than replayed. Any other failure keeps it.
+		if agentipc.ErrorCodeOf(err) == agentv1.ErrorCode_ERROR_CODE_REVERT_REFUSED {
+			if forgetErr := os.Remove(path); forgetErr != nil && !errors.Is(forgetErr, os.ErrNotExist) {
+				return false, errors.Join(err, forgetErr)
+			}
+			if forgetErr := syncUpdateDir(dir); forgetErr != nil {
+				return false, errors.Join(err, forgetErr)
+			}
+			return false, err
+		}
 	default:
 		return false, errors.New("Changement de version inconnu.")
 	}

@@ -157,3 +157,41 @@ func TestRevertResumedPastKeptDays(t *testing.T) {
 		}
 	})
 }
+
+// A return the agent never began is refused for good, coded so that the
+// interface forgets its intent; one it began is never refused so.
+func TestRevertRefusedForGood(t *testing.T) {
+	p := policy.Policy{Islets: map[string]policy.Islet{"travail": {Image: "osixia/debian", PreviousDays: &policy.Setting[int]{Value: 2, Imposed: true}}}}
+	kept := time.Unix(1_000_000, 0)
+	old, current := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	entry := envlist.Entry{ID: "islet-00000001", Instance: "travail", Publisher: "osixia", PublisherIslet: "debian", Version: "2", Image: current,
+		Previous: &envlist.Previous{Version: "1", Image: old, KeptUnix: kept.Unix()}}
+	forGood := func(r *agentv1.Response) bool {
+		return r != nil && r.Error != "" && r.ErrorCode == agentv1.ErrorCode_ERROR_CODE_REVERT_REFUSED
+	}
+	if r, done := revertCheck(p, entry, old, "1", kept.Add(47*time.Hour)); r != nil || done {
+		t.Fatalf("return within its days refused: %v", r)
+	}
+	if r, _ := revertCheck(p, entry, old, "1", kept.Add(48*time.Hour)); !forGood(r) {
+		t.Fatalf("new return past the days: %v", r)
+	}
+	if r, _ := revertCheck(p, entry, current, "2", kept); !forGood(r) {
+		t.Fatalf("another version: %v", r)
+	}
+	none := entry
+	none.Previous = nil
+	if r, _ := revertCheck(p, none, old, "1", kept); !forGood(r) {
+		t.Fatalf("no former version: %v", r)
+	}
+	if r, done := revertCheck(p, none, current, "2", kept); r != nil || !done {
+		t.Fatalf("a return already ended: %v %v", r, done)
+	}
+	begun := entry
+	begun.Previous = &envlist.Previous{Version: "1", Image: old, KeptUnix: kept.Unix(), RevertID: "00"}
+	if r, done := revertCheck(p, begun, old, "1", kept.Add(48*time.Hour)); r != nil || done {
+		t.Fatalf("a return begun refused past the days: %v", r)
+	}
+	if r, _ := revertCheck(p, begun, current, "2", kept); r == nil || forGood(r) {
+		t.Fatalf("a return begun refused for good: %v", r)
+	}
+}

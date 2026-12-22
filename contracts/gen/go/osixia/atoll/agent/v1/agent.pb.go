@@ -1200,6 +1200,10 @@ const (
 	// The catalogue of the updates of the guest service is not installed on
 	// this computer.
 	ErrorCode_ERROR_CODE_CATALOGUE_MISSING ErrorCode = 2
+	// The return to the former version is refused for good, never begun by
+	// the agent: none kept, another one, or past the days the policy keeps it
+	// (ARCHITECTURE.md 12.9). The interface forgets its intent of that return.
+	ErrorCode_ERROR_CODE_REVERT_REFUSED ErrorCode = 3
 )
 
 // Enum value maps for ErrorCode.
@@ -1208,11 +1212,13 @@ var (
 		0: "ERROR_CODE_UNSPECIFIED",
 		1: "ERROR_CODE_BUSY",
 		2: "ERROR_CODE_CATALOGUE_MISSING",
+		3: "ERROR_CODE_REVERT_REFUSED",
 	}
 	ErrorCode_value = map[string]int32{
 		"ERROR_CODE_UNSPECIFIED":       0,
 		"ERROR_CODE_BUSY":              1,
 		"ERROR_CODE_CATALOGUE_MISSING": 2,
+		"ERROR_CODE_REVERT_REFUSED":    3,
 	}
 )
 
@@ -12204,11 +12210,12 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x05Reach\x12\x15\n" +
 	"\x11REACH_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REACH_OFFICE_DIRECT\x10\x01\x12\x15\n" +
-	"\x11REACH_OFFICE_ONLY\x10\x02*^\n" +
+	"\x11REACH_OFFICE_ONLY\x10\x02*}\n" +
 	"\tErrorCode\x12\x1a\n" +
 	"\x16ERROR_CODE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fERROR_CODE_BUSY\x10\x01\x12 \n" +
-	"\x1cERROR_CODE_CATALOGUE_MISSING\x10\x02*\xd4\x03\n" +
+	"\x1cERROR_CODE_CATALOGUE_MISSING\x10\x02\x12\x1d\n" +
+	"\x19ERROR_CODE_REVERT_REFUSED\x10\x03*\xd4\x03\n" +
 	"\n" +
 	"ErrorField\x12\x1b\n" +
 	"\x17ERROR_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +

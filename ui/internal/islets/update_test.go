@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 )
 
@@ -321,5 +323,50 @@ func TestRevertReplyLostBeforeRecord(t *testing.T) {
 	}
 	if exists(filepath.Join(s.Dir, r.ID, previousRecordFile)) {
 		t.Fatal("restored version still listed as previous")
+	}
+}
+
+// A return osixia-atoll-agent refuses for good, never begun, is forgotten
+// here rather than replayed forever; a passing failure (agent unreachable,
+// islet busy) keeps the intent, replayed later (ARCHITECTURE.md 12.9).
+func TestRevertIntentForgottenOnlyWhenRefusedForGood(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		err    error
+		forget bool
+	}{
+		{"refused for good", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_REVERT_REFUSED, "L’ancienne version de cet îlot n’est plus gardée : elle ne peut plus être reprise."), true},
+		{"agent unreachable", errors.New("Service Osixia Atoll indisponible."), false},
+		{"islet busy", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Le changement de version doit se terminer avant d’ouvrir ou de modifier cet îlot. Réessayez la mise à jour."), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, sign := signedStore(t)
+			ctx := context.Background()
+			r, err := s.Import(ctx, bytes.NewReader(file(t, version("1", testDisk), testDisk, sign)), nothing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			allow := func(context.Context, string, []byte, []byte, string) error { return nil }
+			if _, err = s.Renew(ctx, r.ID, bytes.NewReader(file(t, version("2", []byte("new disk")), []byte("new disk"), sign)), nil, allow, nothing, true); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			refuse := func(context.Context, string, string, string) error { calls++; return c.err }
+			if _, err = s.Revert(ctx, r.ID, refuse); err == nil || err.Error() != c.err.Error() {
+				t.Fatalf("refusal not returned: %v", err)
+			}
+			intent := filepath.Join(s.Dir, r.ID, versionIntentFile)
+			if exists(intent) == c.forget {
+				t.Fatalf("intent kept %v, want %v", exists(intent), !c.forget)
+			}
+			if current, _ := s.find(r.ID); current.Version != "2" {
+				t.Fatalf("record changed: %+v", current)
+			}
+			// Reconciled later: replayed only when kept.
+			_ = s.ReconcileUpdates(ctx)
+			if want := 1; c.forget && calls != want || !c.forget && calls != 2 {
+				t.Fatalf("calls %d", calls)
+			}
+		})
 	}
 }
