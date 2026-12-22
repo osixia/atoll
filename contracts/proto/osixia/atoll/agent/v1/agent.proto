@@ -1687,14 +1687,14 @@ message OrganizationExportCopy {
 // OrganizationView is what the MDM of the organisation is given of this
 // computer (ARCHITECTURE.md 7.3).
 enum OrganizationView {
+  reserved 2;
+  reserved "ORGANIZATION_VIEW_RESTRICTED";
   // No MDM: nothing.
   ORGANIZATION_VIEW_UNSPECIFIED = 0;
-  // Its state, the islets the policies impose and the audit journal,
-  // filtered.
+  // Its state, every islet of each person with its version, and the
+  // audit journal, the names of the files sent between islets and the
+  // serial numbers of the devices included.
   ORGANIZATION_VIEW_STANDARD = 1;
-  // Diffusion Restreinte: besides, every islet, the names of the files
-  // sent between islets and the serial numbers of the devices.
-  ORGANIZATION_VIEW_RESTRICTED = 2;
 }
 
 // DiskKeyRenewal is how far the renewal of the volume keys is, in percent
@@ -2195,9 +2195,9 @@ message AdminState {
   bool open = 2;
   int64 until = 3;
   int64 retry_after = 4;
-  // The organisation requires a code (Diffusion Restreinte) and none is
-  // set: the mode stays closed, every reserved function refused, until
-  // one is (ARCHITECTURE.md 7.3).
+  // The organisation requires a code and none is set: the mode stays
+  // closed, every reserved function refused, until one is. What requires
+  // it is still to be decided (ARCHITECTURE.md 1).
   bool code_required = 5;
 }
 

@@ -223,7 +223,9 @@ func main() {
 		log.Fatal(err)
 	}
 	policies.OnAdminMinutesChanged(administrator.SetDurationMinutes)
-	administrator.RequireCode(policies.RestrictedDistribution)
+	// What makes the organisation require an administrator code is still
+	// to be decided (ARCHITECTURE.md 1): none for now.
+	administrator.RequireCode(func() bool { return false })
 	// In an added session, a USB VM that keeps failing always gives the USB
 	// back to the computer (ARCHITECTURE.md 11.6.5): the setting holds on our
 	// ISO only.

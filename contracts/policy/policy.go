@@ -223,11 +223,6 @@ type Organization struct {
 	// keeps it for every person, none choosing hers.
 	Background      string `json:"background,omitempty"`
 	BackgroundFixed bool   `json:"backgroundFixed,omitempty"`
-	// RestrictedDistribution declares a use Diffusion Restreinte
-	// (ARCHITECTURE.md 1, 7.3): for the whole computer, no person lifts
-	// it; the computer then requires an administrator code and gives its
-	// MDM more (RestrictedDistributionOn). Absent: off.
-	RestrictedDistribution bool `json:"restrictedDistribution,omitempty"`
 	// Locked is shown by osixia-atoll-agent, with an MDM: every setting of
 	// the organisation is its own (mdm.go).
 	Locked map[string]Lock `json:"locked,omitempty"`

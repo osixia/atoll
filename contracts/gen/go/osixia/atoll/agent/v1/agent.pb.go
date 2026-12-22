@@ -1402,12 +1402,10 @@ type OrganizationView int32
 const (
 	// No MDM: nothing.
 	OrganizationView_ORGANIZATION_VIEW_UNSPECIFIED OrganizationView = 0
-	// Its state, the islets the policies impose and the audit journal,
-	// filtered.
+	// Its state, every islet of each person with its version, and the
+	// audit journal, the names of the files sent between islets and the
+	// serial numbers of the devices included.
 	OrganizationView_ORGANIZATION_VIEW_STANDARD OrganizationView = 1
-	// Diffusion Restreinte: besides, every islet, the names of the files
-	// sent between islets and the serial numbers of the devices.
-	OrganizationView_ORGANIZATION_VIEW_RESTRICTED OrganizationView = 2
 )
 
 // Enum value maps for OrganizationView.
@@ -1415,12 +1413,10 @@ var (
 	OrganizationView_name = map[int32]string{
 		0: "ORGANIZATION_VIEW_UNSPECIFIED",
 		1: "ORGANIZATION_VIEW_STANDARD",
-		2: "ORGANIZATION_VIEW_RESTRICTED",
 	}
 	OrganizationView_value = map[string]int32{
 		"ORGANIZATION_VIEW_UNSPECIFIED": 0,
 		"ORGANIZATION_VIEW_STANDARD":    1,
-		"ORGANIZATION_VIEW_RESTRICTED":  2,
 	}
 )
 
@@ -9349,9 +9345,9 @@ type AdminState struct {
 	Open       bool                   `protobuf:"varint,2,opt,name=open,proto3" json:"open,omitempty"`
 	Until      int64                  `protobuf:"varint,3,opt,name=until,proto3" json:"until,omitempty"`
 	RetryAfter int64                  `protobuf:"varint,4,opt,name=retry_after,json=retryAfter,proto3" json:"retry_after,omitempty"`
-	// The organisation requires a code (Diffusion Restreinte) and none is
-	// set: the mode stays closed, every reserved function refused, until
-	// one is (ARCHITECTURE.md 7.3).
+	// The organisation requires a code and none is set: the mode stays
+	// closed, every reserved function refused, until one is. What requires
+	// it is still to be decided (ARCHITECTURE.md 1).
 	CodeRequired  bool `protobuf:"varint,5,opt,name=code_required,json=codeRequired,proto3" json:"code_required,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -12300,11 +12296,10 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x0fHostWifiRefusal\x12!\n" +
 	"\x1dHOST_WIFI_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bHOST_WIFI_REFUSAL_FORBIDDEN\x10\x01\x12!\n" +
-	"\x1dHOST_WIFI_REFUSAL_UNSUPPORTED\x10\x02*w\n" +
+	"\x1dHOST_WIFI_REFUSAL_UNSUPPORTED\x10\x02*y\n" +
 	"\x10OrganizationView\x12!\n" +
 	"\x1dORGANIZATION_VIEW_UNSPECIFIED\x10\x00\x12\x1e\n" +
-	"\x1aORGANIZATION_VIEW_STANDARD\x10\x01\x12 \n" +
-	"\x1cORGANIZATION_VIEW_RESTRICTED\x10\x02*\xa3\x01\n" +
+	"\x1aORGANIZATION_VIEW_STANDARD\x10\x01\"\x04\b\x02\x10\x02*\x1cORGANIZATION_VIEW_RESTRICTED*\xa3\x01\n" +
 	"\x0eEnrollmentStep\x12\x1f\n" +
 	"\x1bENROLLMENT_STEP_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ENROLLMENT_STEP_WRITE\x10\x01\x12\x1c\n" +

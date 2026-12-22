@@ -31,7 +31,7 @@ export function useReserved(state: State) {
 }
 
 // What the organisation says when it requires an administrator code none
-// chose yet (ARCHITECTURE.md 7.3, « Diffusion Restreinte »).
+// chose yet; what requires it is still to be decided (ARCHITECTURE.md 1).
 export const codeRequiredText = 'Votre organisation demande un code administrateur : choisissez-le pour régler cet ordinateur.';
 
 // The choice of the administrator code the organisation requires, instead

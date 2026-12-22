@@ -18,7 +18,7 @@ type Documents struct {
 	Organization policy.Organization
 	// OrganizationSees is what the MDM of the organisation sees of this
 	// computer, for « À propos » (ARCHITECTURE.md 7.3): "" without an MDM,
-	// "state", or "restricted" in Diffusion Restreinte.
+	// "state" with one.
 	OrganizationSees string
 }
 
@@ -167,6 +167,5 @@ func (c *Client) CancelVaultChange(ctx context.Context, ticket string) error {
 // organizationSees names the views of agentv1.OrganizationView; one
 // unknown is none.
 var organizationSees = map[agentv1.OrganizationView]string{
-	agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD:   "state",
-	agentv1.OrganizationView_ORGANIZATION_VIEW_RESTRICTED: "restricted",
+	agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD: "state",
 }

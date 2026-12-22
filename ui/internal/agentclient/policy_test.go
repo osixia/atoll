@@ -79,7 +79,7 @@ func TestOrganizationSees(t *testing.T) {
 	for view, want := range map[agentv1.OrganizationView]string{
 		agentv1.OrganizationView_ORGANIZATION_VIEW_UNSPECIFIED: "",
 		agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD:    "state",
-		agentv1.OrganizationView_ORGANIZATION_VIEW_RESTRICTED:  "restricted",
+		2:  "",
 		99: "",
 	} {
 		c := &Client{IPC: &policyAgent{document: `{}`, computer: `{}`, view: view}}

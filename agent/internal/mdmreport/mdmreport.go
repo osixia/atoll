@@ -1,12 +1,10 @@
 // Package mdmreport builds what the computer gives its MDM
 // (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »): its state at
 // each exchange (State) and the events of its audit journal (Event), in the
-// closed types of contracts mdmreport/v1, filtered here, at the source,
-// before anything leaves: outside Diffusion Restreinte, the islets the
-// policies impose alone, the number and the size of the files sent between
-// islets without their names, a device without its serial number. Every
-// text checked against a closed pattern, or bounded, or left out; nothing
-// of « Jamais » has a field to enter by.
+// closed types of contracts mdmreport/v1: every islet of each person, the
+// names of the files sent between islets, the serial number of each
+// device. Every text checked against a closed pattern, or bounded, or left
+// out; nothing of « Jamais » has a field to enter by.
 package mdmreport
 
 import (
@@ -28,8 +26,8 @@ import (
 const (
 	MaxPeople = 64
 	MaxIslets = 256
-	// MaxNames and MaxNamesBytes bound the names of the files of one send,
-	// in Diffusion Restreinte; the others are counted (names_omitted).
+	// MaxNames and MaxNamesBytes bound the names of the files of one send;
+	// the others are counted (names_omitted).
 	MaxNames      = 1000
 	MaxNamesBytes = 64 << 10
 	// MaxSerial bounds a serial number, in characters: that of a USB
@@ -47,10 +45,8 @@ var (
 // Inputs are what osixia-atoll-agent knows of the computer, gathered for
 // State; whatever does not pass its pattern is left out.
 type Inputs struct {
-	// Restricted: the organisation declares a use Diffusion Restreinte.
-	Restricted bool
-	Atoll      string
-	System     string
+	Atoll  string
+	System string
 	// SystemImages is the version of the image of each system VM.
 	SystemImages map[mdmreportv1.SystemVm]string
 	Update       *Update
@@ -89,8 +85,7 @@ type Islet struct {
 	Imposed             bool
 }
 
-// State is « Son état », built from in: outside Diffusion Restreinte, of
-// the islets of each person, only those her policy imposes.
+// State is « Son état », built from in.
 func State(in Inputs) *mdmreportv1.DeviceState {
 	s := &mdmreportv1.DeviceState{
 		Versions:             &mdmreportv1.Versions{Atoll: checked(version, in.Atoll), System: checked(version, in.System)},
@@ -123,7 +118,7 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 		}
 		person := &mdmreportv1.Person{Id: p.ID, Started: p.Started, PolicyRevision: p.PolicyRevision}
 		for _, i := range p.Islets {
-			if (!i.Imposed && !in.Restricted) || !image.MatchString(i.Image) || len(person.Islets) == MaxIslets {
+			if !image.MatchString(i.Image) || len(person.Islets) == MaxIslets {
 				continue
 			}
 			islet := &mdmreportv1.Islet{Image: i.Image, Version: checkedFunc(isletfile.ValidVersion, i.Version), Imposed: i.Imposed}
@@ -215,10 +210,9 @@ var kinds = map[string]mdmreportv1.DeviceKind{
 	devices.KindOther:     mdmreportv1.DeviceKind_DEVICE_KIND_OTHER,
 }
 
-// Convert gives e as the MDM is given it, restricted telling whether the
-// organisation declares a use Diffusion Restreinte at the time of the
-// event; false for an event of no kind, or of a kind unknown.
-func Convert(e Event, restricted bool) (*mdmreportv1.AuditEvent, bool) {
+// Convert gives e as the MDM is given it; false for an event of no kind,
+// or of a kind unknown.
+func Convert(e Event) (*mdmreportv1.AuditEvent, bool) {
 	out := &mdmreportv1.AuditEvent{}
 	if !e.Time.IsZero() {
 		out.TimeUnix = e.Time.Unix()
@@ -243,13 +237,13 @@ func Convert(e Event, restricted bool) (*mdmreportv1.AuditEvent, bool) {
 		}
 		out.Event = &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: e.Admin}}
 	case e.FileSend != nil:
-		out.Event = &mdmreportv1.AuditEvent_FileSend{FileSend: fileSend(*e.FileSend, restricted)}
+		out.Event = &mdmreportv1.AuditEvent_FileSend{FileSend: fileSend(*e.FileSend)}
 	case e.Device != nil:
 		d := &mdmreportv1.DeviceDecision{Bus: buses[e.Device.Bus], Kind: kinds[e.Device.Kind], Decision: mdmreportv1.Decision_DECISION_REFUSED}
 		if e.Device.Used {
 			d.Decision = mdmreportv1.Decision_DECISION_USED
 		}
-		if restricted && validSerial(e.Device.Serial) {
+		if validSerial(e.Device.Serial) {
 			d.Serial = e.Device.Serial
 		}
 		out.Event = &mdmreportv1.AuditEvent_Device{Device: d}
@@ -266,11 +260,8 @@ func checkedFunc(valid func(string) bool, s string) string {
 	return ""
 }
 
-func fileSend(f FileSend, restricted bool) *mdmreportv1.FileSend {
+func fileSend(f FileSend) *mdmreportv1.FileSend {
 	out := &mdmreportv1.FileSend{Files: f.Files, Bytes: f.Bytes, Outcome: outcome(f)}
-	if !restricted {
-		return out
-	}
 	size := 0
 	for _, p := range f.Paths {
 		// The name alone, without the folders, which may tell more.
@@ -297,20 +288,6 @@ func outcome(f FileSend) mdmreportv1.SendOutcome {
 		return mdmreportv1.SendOutcome_SEND_OUTCOME_UNSPECIFIED
 	}
 	return mdmreportv1.SendOutcome_SEND_OUTCOME_FAILED
-}
-
-// Narrow takes out of e what Diffusion Restreinte alone gives: an event
-// kept to be sent, filtered when it happened, is narrowed again when the
-// organisation no longer declares it at the time of sending, so that
-// lifting it lets out no more names nor serial numbers.
-func Narrow(e *mdmreportv1.AuditEvent) {
-	if f := e.GetFileSend(); f != nil && len(f.Names) != 0 {
-		f.NamesOmitted += uint32(len(f.Names))
-		f.Names = nil
-	}
-	if d := e.GetDevice(); d != nil {
-		d.Serial = ""
-	}
 }
 
 // validSerial accepts a serial number of printable ASCII characters,

@@ -909,8 +909,7 @@ type Person struct {
 	Started bool `protobuf:"varint,2,opt,name=started,proto3" json:"started,omitempty"`
 	// The revision applied of her policy, 0 for none.
 	PolicyRevision uint64 `protobuf:"varint,3,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
-	// The islets her policy imposes; in Diffusion Restreinte, all hers,
-	// those she added included.
+	// All her islets, those she added included.
 	Islets        []*Islet `protobuf:"bytes,4,rep,name=islets,proto3" json:"islets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1275,15 +1274,15 @@ func (x *AdminOperation) GetKind() AdminKind {
 	return AdminKind_ADMIN_KIND_UNSPECIFIED
 }
 
-// FileSend is a send of files between islets: how many and how big;
-// in Diffusion Restreinte, the names of the files too.
+// FileSend is a send of files between islets: how many, how big and the
+// names of the files.
 type FileSend struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Files   uint32                 `protobuf:"varint,1,opt,name=files,proto3" json:"files,omitempty"`
 	Bytes   uint64                 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
 	Outcome SendOutcome            `protobuf:"varint,3,opt,name=outcome,proto3,enum=osixia.atoll.mdmreport.v1.SendOutcome" json:"outcome,omitempty"`
-	// Diffusion Restreinte only: the name of each file, without its folder,
-	// bounded (agent/internal/mdmreport).
+	// The name of each file, without its folder, bounded
+	// (agent/internal/mdmreport).
 	Names []string `protobuf:"bytes,4,rep,name=names,proto3" json:"names,omitempty"`
 	// The names left out by the bounds.
 	NamesOmitted  uint32 `protobuf:"varint,5,opt,name=names_omitted,json=namesOmitted,proto3" json:"names_omitted,omitempty"`
@@ -1363,8 +1362,7 @@ type DeviceDecision struct {
 	Bus      DeviceBus              `protobuf:"varint,1,opt,name=bus,proto3,enum=osixia.atoll.mdmreport.v1.DeviceBus" json:"bus,omitempty"`
 	Kind     DeviceKind             `protobuf:"varint,2,opt,name=kind,proto3,enum=osixia.atoll.mdmreport.v1.DeviceKind" json:"kind,omitempty"`
 	Decision Decision               `protobuf:"varint,3,opt,name=decision,proto3,enum=osixia.atoll.mdmreport.v1.Decision" json:"decision,omitempty"`
-	// Diffusion Restreinte only: its serial number, as it declares it,
-	// bounded.
+	// Its serial number, as it declares it, bounded.
 	Serial        string `protobuf:"bytes,4,opt,name=serial,proto3" json:"serial,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

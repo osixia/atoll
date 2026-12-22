@@ -88,7 +88,7 @@ func Open(dir string) (*Store, error) {
 	if s.computer, err = loadComputer(filepath.Join(dir, computerFile)); err != nil {
 		return nil, fmt.Errorf("configuration of the computer: %w", err)
 	}
-	if s.organization, err = policy.LoadOrganization(filepath.Join(dir, organizationFile)); err != nil {
+	if s.organization, err = loadOrganization(filepath.Join(dir, organizationFile)); err != nil {
 		return nil, fmt.Errorf("configuration of the organisation: %w", err)
 	}
 	if err := s.loadMDM(); err != nil {
@@ -178,6 +178,45 @@ func loadComputer(path string) (policy.Computer, error) {
 		log.Printf("policy: %s: settings that are not of the computer left out: %v", filepath.Base(path), dropped)
 	}
 	return c, err
+}
+
+// removedFromOrganization are the settings the configuration of the
+// organisation no longer has: read from a file written before, they are
+// left out, said, rather than refuse the start. Given again, from an
+// import or by the MDM, they are refused.
+var removedFromOrganization = []string{"restrictedDistribution"}
+
+// loadOrganization reads the configuration of the organisation strictly,
+// but for the settings it no longer has.
+func loadOrganization(path string) (policy.Organization, error) {
+	o, err := policy.LoadOrganization(path)
+	if err == nil {
+		return o, nil
+	}
+	data, readErr := os.ReadFile(path)
+	var fields map[string]json.RawMessage
+	if readErr != nil || len(data) > policy.MaxSize || json.Unmarshal(data, &fields) != nil {
+		return policy.Organization{}, err
+	}
+	var dropped []string
+	for _, key := range removedFromOrganization {
+		if _, ok := fields[key]; ok {
+			delete(fields, key)
+			dropped = append(dropped, key)
+		}
+	}
+	if len(dropped) == 0 {
+		return policy.Organization{}, err
+	}
+	data, marshalErr := json.Marshal(fields)
+	if marshalErr != nil {
+		return policy.Organization{}, err
+	}
+	o, err = policy.ParseOrganization(data)
+	if err == nil {
+		log.Printf("policy: %s: settings the organisation no longer has left out: %v", filepath.Base(path), dropped)
+	}
+	return o, err
 }
 
 // validPerson: an identifier of osixia-atoll-agent (persons.go), lowercase letters
@@ -413,18 +452,6 @@ func (s *Store) Organization() policy.Organization {
 	o := s.organizationNow()
 	o.Locked = nil
 	return o
-}
-
-// RestrictedDistribution tells whether the organisation in force declares
-// a use Diffusion Restreinte (ARCHITECTURE.md 7.3), as Organization would,
-// without copying it: read at each check of the administrator mode.
-func (s *Store) RestrictedDistribution() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if o := s.mdm.organizationDoc(); s.mdm != nil && o != nil {
-		return o.RestrictedDistribution
-	}
-	return s.organization.RestrictedDistribution
 }
 
 // SetOrganization replaces the configuration of the organisation by o,

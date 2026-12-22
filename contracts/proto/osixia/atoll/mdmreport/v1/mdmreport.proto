@@ -7,9 +7,9 @@ option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmre
 // What the computer gives its MDM at each exchange, nothing else
 // (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »), built by
 // osixia-atoll-agent (agent/internal/mdmreport). Closed types: no field
-// carries a text of an islet, of a person or of a network, except, in
-// Diffusion Restreinte only, the names of the files sent between islets
-// and the serial numbers of the devices, bounded. Never the contents of a
+// carries a text of an islet, of a person or of a network, except the
+// names of the files sent between islets and the serial numbers of the
+// devices, bounded. Never the contents of a
 // vault or of an islet, a password, a code or a key, a Wi-Fi network,
 // the position of the computer nor a site visited (« Jamais »).
 
@@ -86,8 +86,7 @@ message Person {
   bool started = 2;
   // The revision applied of her policy, 0 for none.
   uint64 policy_revision = 3;
-  // The islets her policy imposes; in Diffusion Restreinte, all hers,
-  // those she added included.
+  // All her islets, those she added included.
   repeated Islet islets = 4;
 }
 
@@ -150,14 +149,14 @@ enum AdminKind {
   ADMIN_KIND_VAULT_RECOVERED = 6;
 }
 
-// FileSend is a send of files between islets: how many and how big;
-// in Diffusion Restreinte, the names of the files too.
+// FileSend is a send of files between islets: how many, how big and the
+// names of the files.
 message FileSend {
   uint32 files = 1;
   uint64 bytes = 2;
   SendOutcome outcome = 3;
-  // Diffusion Restreinte only: the name of each file, without its folder,
-  // bounded (agent/internal/mdmreport).
+  // The name of each file, without its folder, bounded
+  // (agent/internal/mdmreport).
   repeated string names = 4;
   // The names left out by the bounds.
   uint32 names_omitted = 5;
@@ -177,8 +176,7 @@ message DeviceDecision {
   DeviceBus bus = 1;
   DeviceKind kind = 2;
   Decision decision = 3;
-  // Diffusion Restreinte only: its serial number, as it declares it,
-  // bounded.
+  // Its serial number, as it declares it, bounded.
   string serial = 4;
 }
 

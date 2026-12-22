@@ -51,7 +51,7 @@ func withPolicy(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			if err == nil {
 				response.Organization, err = json.Marshal(store.ShownOrganization())
 			}
-			response.OrganizationView = organizationView(store.Managed() || mdmBegun(offlineEnrollment.Load()), store.RestrictedDistribution())
+			response.OrganizationView = organizationView(store.Managed() || mdmBegun(offlineEnrollment.Load()))
 			if err != nil {
 				response.Error = err.Error()
 			}
@@ -420,14 +420,10 @@ func adoptNetwork(store *policystore.Store, person string, network func() *netvm
 
 // organizationView is what the organisation sees of this computer, for
 // « À propos » (ARCHITECTURE.md 7.3): nothing without an MDM, whether the
-// computer has one (managed) or an organization file names one; with one,
-// more in Diffusion Restreinte.
-func organizationView(managed, restricted bool) agentv1.OrganizationView {
-	switch {
-	case !managed:
+// computer has one (managed) or an organization file names one.
+func organizationView(managed bool) agentv1.OrganizationView {
+	if !managed {
 		return agentv1.OrganizationView_ORGANIZATION_VIEW_UNSPECIFIED
-	case restricted:
-		return agentv1.OrganizationView_ORGANIZATION_VIEW_RESTRICTED
 	}
 	return agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD
 }

@@ -5,12 +5,12 @@ import { act } from 'react';
 import { render } from '@/test/dom';
 import { api, type AdminState, type State } from '@/bridge';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { RestrictedDistributionSection } from '@/components/pages/administration';
 import { PersonMenu } from '@/components/person-menu';
 import { adminOpen, administrationShown } from '@/lib/admin';
 
+// The organisation requiring an administrator code (codeRequired), none
+// chosen: what requires it is still to be decided (ARCHITECTURE.md 1).
 const required = 'Votre organisation demande un code administrateur : choisissez-le pour régler cet ordinateur.';
-const warning = 'Il faudra choisir un code administrateur pour continuer à régler cet ordinateur.';
 const run = async (action: () => Promise<void>) => { await action(); };
 const text = () => document.body.textContent ?? '';
 const button = (label: string) => {
@@ -25,58 +25,9 @@ const toggle = () => {
 };
 const fake = (calls: unknown[][]) => {
   const record = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args]); };
-  window.go = {desktop: {API: {SetRestrictedDistribution: record('restricted'), ShowAdmin: record('show'), SetAdminCode: record('code')} as unknown as ReturnType<typeof api>}};
+  window.go = {desktop: {API: {ShowAdmin: record('show'), SetAdminCode: record('code')} as unknown as ReturnType<typeof api>}};
 };
 const admin = (extra: Partial<AdminState>): AdminState => ({available: true, protected: false, open: true, until: 0, retryAfter: 0, ...extra});
-
-test('without an administrator code, Diffusion Restreinte is activated once warned; Annuler leaves it off', async () => {
-  const calls: unknown[][] = [];
-  fake(calls);
-  const view = render(<TooltipProvider><RestrictedDistributionSection state={{admin: admin({}), organizationEditable: true} as State} busy={false} run={run}/></TooltipProvider>);
-  try {
-    assert.ok(text().includes('Diffusion Restreinte'));
-    assert.ok(text().includes('Exige un code administrateur. Votre organisation voit aussi tous les îlots, le nom des fichiers envoyés d’un îlot à l’autre et les périphériques branchés.'));
-    assert.equal(toggle().getAttribute('aria-checked'), 'false');
-    act(() => toggle().click());
-    assert.ok(text().includes(warning));
-    act(() => button('Annuler').click());
-    assert.deepEqual(calls, []);
-    act(() => toggle().click());
-    await act(async () => button('Activer').click());
-    assert.deepEqual(calls, [['restricted', true]]);
-  } finally {
-    view.unmount();
-    delete window.go;
-  }
-});
-
-test('with a code already chosen, it is activated without warning; lifting it asks nothing either', async () => {
-  const calls: unknown[][] = [];
-  fake(calls);
-  const page = (on: boolean) => <RestrictedDistributionSection state={{admin: admin({protected: true}), organizationEditable: true, restrictedDistribution: on} as State} busy={false} run={run}/>;
-  const view = render(page(false));
-  try {
-    await act(async () => toggle().click());
-    assert.ok(!text().includes(warning));
-    view.rerender(page(true));
-    assert.equal(toggle().getAttribute('aria-checked'), 'true');
-    await act(async () => toggle().click());
-    assert.deepEqual(calls, [['restricted', true], ['restricted', false]]);
-  } finally {
-    view.unmount();
-    delete window.go;
-  }
-});
-
-test('with an MDM, Diffusion Restreinte is locked, said set by the organisation', () => {
-  const view = render(<RestrictedDistributionSection state={{admin: admin({protected: true}), organizationEditable: true, restrictedDistribution: true, locked: {restrictedDistribution: 'all'}} as unknown as State} busy={false} run={run}/>);
-  try {
-    assert.ok(toggle().disabled);
-    assert.ok(text().includes('Réglé par votre organisation.'));
-  } finally {
-    view.unmount();
-  }
-});
 
 test('a code required and none chosen, the administrator mode is closed and its switch leads to choosing the code', async () => {
   const closed = admin({open: false, codeRequired: true});

@@ -1,8 +1,9 @@
 import { api, type AdminState, type State } from '@/bridge';
 
-// Whether the organisation requires an administrator code none chose yet
-// (ARCHITECTURE.md 7.3, « Diffusion Restreinte »): the mode stays closed,
-// osixia-atoll-agent refusing every reserved function, until one is chosen.
+// Whether the organisation requires an administrator code none chose yet,
+// what requires it being still to be decided (ARCHITECTURE.md 1): the mode
+// stays closed, osixia-atoll-agent refusing every reserved function, until
+// one is chosen.
 export const codeToChoose = (admin: AdminState | undefined) => !!admin?.available && !admin.protected && !!admin.codeRequired;
 
 // Whether the administrator mode is open now (ARCHITECTURE.md 12.10):

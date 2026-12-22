@@ -20,7 +20,7 @@ export type SettingKey =
   | 'startSound' | 'startVoiceSpeed' | 'updateBootMinutes' | 'updateCheckHours' | 'updateDownloadDeferral' | 'updateDownloadMiB' | 'updateInstallDeferral'
   | 'updateMaxAge' | 'updateNoticeMinutes' | 'usbFallbackOff'
   // The configuration of the organisation.
-  | 'name' | 'logo' | 'support' | 'publicCatalogs' | 'revokedKeys' | 'background' | 'backgroundFixed' | 'restrictedDistribution';
+  | 'name' | 'logo' | 'support' | 'publicCatalogs' | 'revokedKeys' | 'background' | 'backgroundFixed';
 
 // Who set what the person cannot change (AGENTS.md, « Verrouillage »):
 // « par votre organisation » when the MDM locks it, for her or for
