@@ -29,7 +29,8 @@ const toneText = (tone?: 'bad' | 'warn') => tone === 'bad' ? 'text-destructive' 
 
 // What goes wrong first, in one sentence, with what to do and, when it
 // helps, a button: the protection of the computer, then its network, its
-// private networks, its devices, its sound.
+// private networks, its devices, its sound, and last, a Linux whose version
+// this version of Atoll does not declare (ARCHITECTURE.md 13.3).
 interface Problem { tone: 'bad' | 'warn'; text: string; advice: string; action?: {label: string; run(): Promise<void>; free?: boolean}; more?: {label: string; run(): Promise<void>} }
 // Whom to turn to: the help desk of the organisation when it is known,
 // else the administrator of this computer.
@@ -74,7 +75,8 @@ function firstProblem(state: State, report: AboutReport | null): Problem | null 
     ?? broken(['vpnvm'])
     ?? (tunnels?.failed ? {tone: 'bad', text: 'Un réseau privé ne marche pas.', advice: tunnels.text.replace(/^Elle ne fonctionne pas\. /, ''), action: {label: 'Réessayer', run: () => api().RetryTunnels()}, more: seeNetwork} : null)
     ?? (usb?.state === 'fallback' ? {tone: 'warn', text: 'Les périphériques USB fonctionnent en mode de secours.', advice: `Seuls les claviers et les souris restent disponibles. ${restart}`} : null)
-    ?? broken(['usbvm', 'bluetooth', 'pipewire', 'upower']);
+    ?? broken(['usbvm', 'bluetooth', 'pipewire', 'upower'])
+    ?? (state.unsupportedLinux ? {tone: 'warn', text: 'Cette version de Linux n’est pas encore prise en charge par Atoll.', advice: 'Certaines fonctions peuvent ne pas marcher.'} : null);
 }
 
 // The report of the computer, read when the view opens and when it shows

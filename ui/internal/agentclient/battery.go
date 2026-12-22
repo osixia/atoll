@@ -75,3 +75,12 @@ func (c *Client) DiskKeyFailing() bool {
 	defer c.mu.Unlock()
 	return c.state.Available && c.diskKeyFailing
 }
+
+// DistributionUndeclared tells that, in an added session, the distribution
+// of the Linux is not one this version of Atoll declares (ARCHITECTURE.md
+// 13.3); false while the agent is away.
+func (c *Client) DistributionUndeclared() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state.Available && c.distributionUndeclared
+}

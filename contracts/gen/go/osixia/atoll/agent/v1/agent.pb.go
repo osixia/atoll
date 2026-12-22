@@ -6333,9 +6333,14 @@ type Response struct {
 	// On a new computer, in every response while an enrollment with an
 	// organization is under way: where it is, for the start window;
 	// none otherwise.
-	Enrollment    *Enrollment `protobuf:"bytes,113,opt,name=enrollment,proto3" json:"enrollment,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Enrollment *Enrollment `protobuf:"bytes,113,opt,name=enrollment,proto3" json:"enrollment,omitempty"`
+	// In an added session only, in every response: the distribution of the
+	// Linux, read once at the start of osixia-atoll-agent, is not one this
+	// version of Atoll declares (ARCHITECTURE.md 13.3, « Compatibilité avec
+	// l’OS »). A notice, which nothing is refused by.
+	DistributionUndeclared bool `protobuf:"varint,114,opt,name=distribution_undeclared,json=distributionUndeclared,proto3" json:"distribution_undeclared,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *Response) Reset() {
@@ -7150,6 +7155,13 @@ func (x *Response) GetEnrollment() *Enrollment {
 		return x.Enrollment
 	}
 	return nil
+}
+
+func (x *Response) GetDistributionUndeclared() bool {
+	if x != nil {
+		return x.DistributionUndeclared
+	}
+	return false
 }
 
 // DiskKeyRenewal is how far the renewal of the volume keys is, in percent
@@ -11303,7 +11315,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xb60\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xef0\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -11430,7 +11442,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x10disk_key_failing\x18p \x01(\bR\x0ediskKeyFailing\x12A\n" +
 	"\n" +
 	"enrollment\x18q \x01(\v2!.osixia.atoll.agent.v1.EnrollmentR\n" +
-	"enrollment\x1aB\n" +
+	"enrollment\x127\n" +
+	"\x17distribution_undeclared\x18r \x01(\bR\x16distributionUndeclared\x1aB\n" +
 	"\x14EnvironmentTapsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1am\n" +

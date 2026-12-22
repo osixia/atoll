@@ -504,6 +504,10 @@ export interface State {
   // processor (ARCHITECTURE.md 11.1.3), for the administrator; null before
   // it said them.
   firmware?: Firmware | null;
+  // In a session added to a Linux, this version of Atoll does not declare
+  // its distribution (ARCHITECTURE.md 13.3): said in the state of the
+  // computer, nothing refused.
+  unsupportedLinux?: boolean;
   // The automatic backups of each islet that may save itself, whether the
   // policy fixes them, and the date of its last backup, 0 for none.
   environmentBackups: Record<string, AutomaticBackups>; backupsImposed?: Record<string, {enabled: boolean; keep: boolean}>; lastBackups: Record<string, number>;

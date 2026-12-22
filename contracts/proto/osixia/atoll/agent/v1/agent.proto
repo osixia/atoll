@@ -1657,6 +1657,11 @@ message Response {
   // organization is under way: where it is, for the start window;
   // none otherwise.
   Enrollment enrollment = 113;
+  // In an added session only, in every response: the distribution of the
+  // Linux, read once at the start of osixia-atoll-agent, is not one this
+  // version of Atoll declares (ARCHITECTURE.md 13.3, « Compatibilité avec
+  // l’OS »). A notice, which nothing is refused by.
+  bool distribution_undeclared = 114;
 }
 
 // DiskKeyRenewal is how far the renewal of the volume keys is, in percent

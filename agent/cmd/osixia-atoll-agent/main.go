@@ -1437,6 +1437,7 @@ func main() {
 	call = withInput(call, inputs, mode == holders.ISO, input.SystemLayout, policies.ShownComputer)
 	// The protections of the firmware, read once, in every response.
 	call = withFirmware(call, firmware.Read(firmware.System))
+	call = withDistribution(call, iso)
 	// On our ISO, the TPM lock left provisional at this start.
 	call = withProvisionalLock(call, mode == holders.ISO, provisionalMark)
 	// On our ISO, how far the renewal of the volume keys is, while it goes

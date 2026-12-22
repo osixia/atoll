@@ -28,6 +28,12 @@ func (a *App) firmware() *agentclient.Firmware {
 	return a.Agent.Firmware()
 }
 
+// unsupportedLinux tells that osixia-atoll-agent found the distribution of
+// the Linux undeclared by this version (ARCHITECTURE.md 13.3).
+func (a *App) unsupportedLinux() bool {
+	return a.Agent != nil && a.Agent.DistributionUndeclared()
+}
+
 // TryGroup gives the functions of group (network, devices) to holder (vm or
 // computer), step after step; the USB devices are given back by
 // themselves unless ConfirmHolder within 30 s.

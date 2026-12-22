@@ -11,6 +11,15 @@ ifeq ($(VERSION),)
 $(error No version: see scripts/version.sh)
 endif
 
+# The versions of distribution the packages of this build are built for
+# (ARCHITECTURE.md 13.3), given to osixia-atoll-agent: id:release entries
+# separated by commas, the release a VERSION_CODENAME or a VERSION_ID of
+# /etc/os-release, such as DISTRIBUTIONS=debian:trixie. In an added session,
+# a Linux of another version says it is not supported yet. Empty (make dev,
+# tests): nothing is said.
+DISTRIBUTIONS ?=
+DISTRIBUTION_FLAG = $(if $(DISTRIBUTIONS), -X github.com/osixia/atoll/agent/internal/osrelease.declared=$(DISTRIBUTIONS))
+
 # Out of a release, the builds trust the publisher osixia-dev with the key of
 # this computer (scripts/dev-keys.sh, ARCHITECTURE.md 12.9), read when a
 # recipe runs, after dev-keys made it.
@@ -59,7 +68,7 @@ build: frontend $(DEV_KEYS)
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-guest-agent-arm64 ./guest-agent/cmd/osixia-atoll-guest-agent
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS) -H=windowsgui' -o bin/osixia-atoll-guest-agent.exe ./guest-agent/cmd/osixia-atoll-guest-agent
 	# Static: no library of the system (ARCHITECTURE.md 13.3).
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-agent ./agent/cmd/osixia-atoll-agent
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)$(DISTRIBUTION_FLAG)' -o bin/osixia-atoll-agent ./agent/cmd/osixia-atoll-agent
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-swtpm ./agent/cmd/osixia-atoll-swtpm
 	# Static too: started by systemd for osixia-atoll-agent, the vaults of the people
 	# (ARCHITECTURE.md 6.0.1).

@@ -216,6 +216,9 @@ type Client struct {
 	// without; diskKeyFailing, that renewal failed several times in a row.
 	diskKey        int
 	diskKeyFailing bool
+	// distributionUndeclared: in an added session, the distribution of the
+	// Linux is not one this version of Atoll declares, likewise.
+	distributionUndeclared bool
 	// isletInstances are the names the policy designates the islets of the
 	// person by, by identifier, as osixia-atoll-agent keeps them.
 	isletInstances map[string]string
@@ -411,6 +414,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		c.diskKey = int(d.Percent)
 	}
 	c.diskKeyFailing = response.DiskKeyFailing
+	c.distributionUndeclared = response.DistributionUndeclared
 	c.battery = nil
 	if response.Battery != nil {
 		c.battery = proto.Clone(response.Battery).(*agentv1.BatteryGuard)

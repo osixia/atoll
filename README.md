@@ -108,6 +108,14 @@ Avec `RELEASE=1`, chaque paquet contient son inventaire CycloneDX 1.6 dans
 en extrait une copie à côté du `.deb` dans `bin/deb/`. Les paquets de
 développement restent sans inventaire.
 
+`DISTRIBUTIONS=id:version,…` (par exemple `make RELEASE=1
+DISTRIBUTIONS=debian:trixie packages`) donne à `osixia-atoll-agent` les
+versions de distribution pour lesquelles les paquets sont construits : `id`
+et `version` sont l’`ID` et le `VERSION_CODENAME` ou le `VERSION_ID` de
+`/etc/os-release`. En session ajoutée, sur une autre version, « À propos »
+avertit qu’elle n’est pas encore prise en charge. Sans cette variable
+(`make dev`, tests), l’avis est désactivé.
+
 Le [générateur](system-builder/cmd/osixia-atoll-sbom) relève la version Debian,
 les empreintes des fichiers installés par `dh_install`, les modules des exécutables
 Go, les composants npm retenus par la construction de chaque fenêtre et les
