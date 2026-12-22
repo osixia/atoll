@@ -13,7 +13,9 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/ownchoices"
 	"github.com/osixia/atoll/agent/internal/personaldir"
+	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/strict"
 	"google.golang.org/protobuf/proto"
 )
@@ -100,7 +102,7 @@ func TestOwnChoicesClearedAtOpening(t *testing.T) {
 	journal := logged(t)
 	p, state := ownSpace(t)
 	store := &ownStore{own: map[string][]string{"p1": {"batteryPercentage", "camera", "fileSending", "idleLockPublic", "powerProfile", "publicPlace"}}}
-	p.clearOwn = ownChoicesClearer(store)
+	p.clearOwn = ownChoicesClearer(store, nil)
 	var reloaded bool
 	p.reload = []func(personaldir.Files){func(f personaldir.Files) {
 		var e agentv1.EnergyChoices
@@ -146,7 +148,7 @@ func TestOwnChoicesOnlyAtOpening(t *testing.T) {
 	for _, already := range []bool{true, false} {
 		p, state := ownSpace(t)
 		store := &ownStore{own: map[string][]string{"p1": {"batteryPercentage"}}}
-		p.clearOwn = ownChoicesClearer(store)
+		p.clearOwn = ownChoicesClearer(store, nil)
 		if already {
 			*state = &agentv1.VaultState{Available: true, Exists: true, Open: true}
 			p.follow(context.Background())
@@ -179,14 +181,14 @@ func TestOwnChoicesClearingResumed(t *testing.T) {
 	}
 	defer d.Close()
 	store := &ownStore{own: map[string][]string{"p1": {"batteryPercentage", "powerProfile"}}}
-	clearOwnChoices(store, "p1", where, os.Getuid(), failingFiles{d})
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), failingFiles{d})
 	if !slices.Equal(store.own["p1"], []string{"batteryPercentage", "powerProfile"}) {
 		t.Fatalf("list after the cut %v", store.own)
 	}
 	if data, _ := os.ReadFile(filepath.Join(where, ownchoices.PreferencesName)); string(data) != `{"chosen":["homeCards"],"homeCards":"sober"}` {
 		t.Fatalf("preferences %s", data)
 	}
-	clearOwnChoices(store, "p1", where, os.Getuid(), d)
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d)
 	var e agentv1.EnergyChoices
 	if len(store.own) != 0 || !readOwnKept(t, p, energyFile, &e) || e.Profile != "" {
 		t.Fatalf("not resumed %v %v", store.own, &e)
@@ -206,9 +208,111 @@ func TestOwnChoicesNone(t *testing.T) {
 	}
 	defer d.Close()
 	store := &ownStore{own: map[string][]string{"p2": {"batteryPercentage", "camera", "fileSending", "idleLock"}}}
-	clearOwnChoices(store, "p2", where, os.Getuid(), d)
+	clearOwnChoices(store, nil, "p2", where, os.Getuid(), d)
 	entries, _ := os.ReadDir(filepath.Join(where, personaldir.Name))
 	if len(store.own) != 0 || len(entries) != 0 || journal.Len() != 0 {
 		t.Fatalf("list %v, files %v, journal %q", store.own, entries, journal)
+	}
+}
+
+// The way of lending chosen, then locked for everyone, then free: at the
+// opening its choice goes, sealed so that the former file put back is
+// refused, and the policy proposes again; the docks kept, the rules of the
+// devices, always a floor the person only hardens, and the other choices
+// stay.
+func TestOwnLendChoiceCleared(t *testing.T) {
+	if !policy.PolicySettingKey("lend") {
+		t.Fatal("lend not a setting of the policy")
+	}
+	where := filepath.Join(t.TempDir(), "p1")
+	if err := os.MkdirAll(where, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d, err := personaldir.Open(where, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	root := t.TempDir()
+	sealer, err := personaldir.OpenSealer(filepath.Join(root, "seal.key"), filepath.Join(root, "seals.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := policy.Policy{Lend: &policy.Setting[policy.Lend]{Value: policy.LendNever}}
+	memory := usbvm.NewLendMemory(sealer.Seal(d, "p1"))
+	if err := memory.SetPreference(free, policy.LendAlways); err != nil {
+		t.Fatal(err)
+	}
+	if err := memory.Remember("abcd:1234:SERIAL01", "Station"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Write(deviceRulesFile, []byte("rules")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Write(fileSendingFile, []byte("sending")); err != nil {
+		t.Fatal(err)
+	}
+	agentDir := filepath.Join(where, personaldir.Name)
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(agentDir, name))
+		return string(data)
+	}
+	former, lends := read(usbvm.LendModeFile), read("lends.json")
+
+	keys := []string{"allowedDevices", "bluetoothKindsOff", "deniedDevices", "lend", "usbKindsOff"}
+	store := &ownStore{own: map[string][]string{"p1": keys}}
+	journal := logged(t)
+	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d)
+	if len(store.own) != 0 {
+		t.Fatalf("list kept %v", store.own)
+	}
+	memory.Reload(sealer.Seal(d, "p1"))
+	if got := memory.Mode(free); got != policy.LendNever {
+		t.Fatalf("choice back: %s", got)
+	}
+	if !memory.Has("abcd:1234:SERIAL01") || read("lends.json") != lends || read(deviceRulesFile) != "rules" || read(fileSendingFile) != "sending" {
+		t.Fatal("other choices touched")
+	}
+	if line := journal.String(); !strings.Contains(line, "p1") || !strings.Contains(line, "[lend]") || strings.Contains(line, string(policy.LendAlways)) {
+		t.Fatalf("journal %q", line)
+	}
+
+	// Again, nothing left to clear: nothing written, nothing said.
+	journal.Reset()
+	store.own["p1"] = []string{"lend"}
+	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d)
+	if len(store.own) != 0 || journal.Len() != 0 {
+		t.Fatalf("list %v, journal %q", store.own, journal)
+	}
+
+	// The former file put back by the person: refused, no choice.
+	if err := os.WriteFile(filepath.Join(agentDir, usbvm.LendModeFile), []byte(former), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	memory.Reload(sealer.Seal(d, "p1"))
+	if got := memory.Mode(free); got != policy.LendNever {
+		t.Fatalf("former choice put back: %s", got)
+	}
+}
+
+// Without the seal, the way of lending is not cleared, and the list stays
+// for the next opening.
+func TestOwnLendChoiceWithoutSealer(t *testing.T) {
+	where := filepath.Join(t.TempDir(), "p1")
+	if err := os.MkdirAll(where, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d, err := personaldir.Open(where, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.Write(usbvm.LendModeFile, []byte("sealed")); err != nil {
+		t.Fatal(err)
+	}
+	store := &ownStore{own: map[string][]string{"p1": {"lend"}}}
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d)
+	if !slices.Equal(store.own["p1"], []string{"lend"}) {
+		t.Fatalf("list %v", store.own)
 	}
 }

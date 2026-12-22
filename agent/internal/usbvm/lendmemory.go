@@ -45,6 +45,11 @@ type LendMemory struct {
 // lendMemoryFile is the name of its file in the space.
 const lendMemoryFile = "lends.json"
 
+// LendModeFile keeps, sealed, the way of lending the person chose for
+// herself, over what the policy proposes: one of the values of policy.Lend,
+// any other (empty) none.
+const LendModeFile = "lend-mode"
+
 // NewLendMemory reads the docks kept in files; missing or not valid, none.
 func NewLendMemory(files personaldir.Files) *LendMemory {
 	m := &LendMemory{}
@@ -80,7 +85,7 @@ func (m *LendMemory) Reload(files personaldir.Files) {
 	defer m.mu.Unlock()
 	m.files, m.kept, m.preference = files, kept, ""
 	if files != nil {
-		if raw, err := files.Read("lend-mode", 16); err == nil && policy.Lend(raw).Validate() == nil {
+		if raw, err := files.Read(LendModeFile, 16); err == nil && policy.Lend(raw).Validate() == nil {
 			m.preference = policy.Lend(raw)
 		}
 	}
@@ -113,7 +118,7 @@ func (m *LendMemory) SetPreference(p policy.Policy, mode policy.Lend) error {
 	if m.files == nil {
 		return personaldir.ErrClosed
 	}
-	if err := m.files.Write("lend-mode", []byte(mode)); err != nil {
+	if err := m.files.Write(LendModeFile, []byte(mode)); err != nil {
 		return errors.New("Le choix pour les stations d’accueil n’a pas pu être enregistré.")
 	}
 	m.preference = mode

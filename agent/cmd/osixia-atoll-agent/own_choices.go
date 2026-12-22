@@ -8,6 +8,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/ownchoices"
 	"github.com/osixia/atoll/agent/internal/personaldir"
+	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/strict"
@@ -34,8 +35,9 @@ type ownFiles interface {
 // keeps in its folder, files, before they are read. Each file is replaced
 // whole; the list is dropped only once all are, else done again, whole, at
 // the next opening: a cut leaves no choice back. It logs each setting
-// cleared and the person, never a value.
-func clearOwnChoices(store ownChoicesStore, person, space string, uid int, files ownFiles) {
+// cleared and the person, never a value. sealer seals the files the person
+// may not change alone.
+func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, space string, uid int, files ownFiles) {
 	keys := store.OwnChoicesToClear(person)
 	if len(keys) == 0 {
 		return
@@ -54,6 +56,11 @@ func clearOwnChoices(store ownChoicesStore, person, space string, uid int, files
 		}
 		cleared = append(cleared, c...)
 	}
+	if c, err := clearLendChoice(files, sealer, person, keys); err != nil {
+		errs = append(errs, err)
+	} else {
+		cleared = append(cleared, c...)
+	}
 	slices.Sort(cleared)
 	cleared = slices.Compact(cleared)
 	if len(cleared) > 0 {
@@ -70,8 +77,35 @@ func clearOwnChoices(store ownChoicesStore, person, space string, uid int, files
 
 // ownChoicesClearer clears the own choices of the space just opened by the
 // settings to clear store keeps (personalSpace.clearOwn).
-func ownChoicesClearer(store ownChoicesStore) func(person, space string, uid int, files ownFiles) {
-	return func(person, space string, uid int, files ownFiles) { clearOwnChoices(store, person, space, uid, files) }
+func ownChoicesClearer(store ownChoicesStore, sealer *personaldir.Sealer) func(person, space string, uid int, files ownFiles) {
+	return func(person, space string, uid int, files ownFiles) {
+		clearOwnChoices(store, sealer, person, space, uid, files)
+	}
+}
+
+// clearLendChoice clears the way of lending the person chose (lend), sealed
+// (usbvm.LendMemory): written again empty, which is no choice, rather than
+// removed, so that the former file put back is older and refused. The
+// docks she keeps lent without question (lends.json) stay: the policy
+// gives no setting of them, and a lock leaves them working.
+func clearLendChoice(files ownFiles, sealer *personaldir.Sealer, person string, keys []string) ([]string, error) {
+	if !slices.Contains(keys, "lend") {
+		return nil, nil
+	}
+	if _, err := files.Read(usbvm.LendModeFile, 1<<20); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if sealer == nil {
+		return nil, errors.New("lend choice: no sealer")
+	}
+	sealed := sealer.Seal(files, person)
+	if data, err := sealed.Read(usbvm.LendModeFile, 16); err == nil && len(data) == 0 {
+		return nil, nil
+	}
+	if err := sealed.Write(usbvm.LendModeFile, nil); err != nil {
+		return nil, err
+	}
+	return []string{"lend"}, nil
 }
 
 // agentOwnChoices clear the choices osixia-atoll-agent keeps of keys, each
