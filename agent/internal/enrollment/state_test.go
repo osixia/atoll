@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
 )
@@ -68,7 +69,7 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 		t.Fatalf("pending request changed during restart: %v", err)
 	}
 	config := []byte("configuration after approval")
-	response, err := NewResponse(request, sha256.Sum256(organization), signing, 1, "ATOLL-12", config, now, expiry)
+	response, err := contract.NewResponse(request, sha256.Sum256(organization), signing, 1, "ATOLL-12", config, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}

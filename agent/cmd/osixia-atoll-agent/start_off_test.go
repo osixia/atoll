@@ -108,3 +108,55 @@ func TestStartScreenBusyWithOrganizationFile(t *testing.T) {
 		t.Fatal("the wait not held while the file is applied", waitingDuring, waiting)
 	}
 }
+
+// During an enrollment nothing turns off: no wait after a key nor after
+// the organization file is read, a wait under way ended, and none at a
+// timer already due; the wait comes back once no enrollment holds.
+func TestStartScreenEnrollment(t *testing.T) {
+	open, enrolling := false, false
+	g, timers, offs := testStartGuard(&open)
+	g.enrolling = func() bool { return enrolling }
+	g.Activity(false)
+	(*timers)[0].fire()
+	if g.OffAt() == 0 {
+		t.Fatal("no last minute")
+	}
+	// Begun during the last minute.
+	enrolling = true
+	(*timers)[1].fire()
+	if *offs != 0 || g.OffAt() != 0 {
+		t.Fatal("turned off when an enrollment began")
+	}
+	g.Activity(false)
+	call := withStartScreenGuard(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, g)
+	call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_USE_ORGANIZATION_FILE})
+	call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_START_ACTIVITY})
+	g.Recheck()
+	for _, tm := range *timers {
+		if !tm.stopped {
+			tm.fire()
+		}
+	}
+	if len(*timers) != 2 || *offs != 0 || g.OffAt() != 0 {
+		t.Fatalf("waiting during an enrollment: %d timers", len(*timers))
+	}
+
+	// After a restart, still enrolling: nothing waits.
+	restarted, timers, offs := testStartGuard(&open)
+	restarted.enrolling = func() bool { return enrolling }
+	restarted.Activity(false)
+	if len(*timers) != 0 {
+		t.Fatal("waiting after a restart during an enrollment")
+	}
+	// The next start, the computer handed over.
+	enrolling = false
+	restarted.Activity(false)
+	if len(*timers) != 1 {
+		t.Fatal("wait not back once enrolled")
+	}
+	(*timers)[0].fire()
+	(*timers)[1].fire()
+	if *offs != 1 {
+		t.Fatal("not turned off once enrolled")
+	}
+}

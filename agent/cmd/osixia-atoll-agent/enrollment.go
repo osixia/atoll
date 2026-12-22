@@ -1,0 +1,91 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/enrollment"
+	"github.com/osixia/atoll/contracts/orgfile"
+)
+
+// The offline enrollment of a new computer by a key (ARCHITECTURE.md 6.0,
+// « Inscription hors ligne par clé USB »; enrollment.Offline), kept in its
+// own folder of the agent's. The organization file kept on a new computer
+// that no MDM manages begins it when it names an MDM, at each start and
+// once one brought on a key replaces it; one without an MDM abandons it
+// while no response is accepted. While it is under way, nothing turns the
+// computer off (start_off.go).
+//
+// No applier yet: the content of the initial configuration a response
+// carries is not decided, so every response is refused before it is kept,
+// and nothing is ever left half applied.
+
+// offlineEnrollment is the enrollment of this computer, nil until opened.
+var offlineEnrollment atomic.Pointer[enrollment.Offline]
+
+const enrollmentDir = "enrollment"
+
+// openOfflineEnrollment opens the enrollment kept in agentDir, ends the
+// application of a response a cut interrupted, then follows the kept
+// organization file in organizationDir when eligible: a new computer that
+// no MDM manages. A failure is said and leaves no enrollment.
+func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string, eligible bool) *enrollment.Offline {
+	dir := filepath.Join(agentDir, enrollmentDir)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		log.Printf("enrollment: %v", err)
+		return nil
+	}
+	store, err := enrollment.OpenStore(dir)
+	if err != nil {
+		log.Printf("enrollment: %v", err)
+		return nil
+	}
+	o, err := enrollment.NewOffline(store, nil, nil)
+	if err != nil {
+		store.Close()
+		log.Printf("enrollment: %v", err)
+		return nil
+	}
+	if err := o.Resume(ctx); err != nil {
+		log.Printf("enrollment: resuming the application: %v", err)
+	}
+	if err := followKeptOrganization(o, organizationDir, eligible); err != nil {
+		log.Printf("enrollment: %v", err)
+	}
+	return o
+}
+
+// followKeptOrganization begins or takes up the enrollment with the kept
+// organization file when it names an MDM, and abandons one with no
+// response accepted when it does not or is gone. Not eligible, or with a
+// response accepted, nothing changes.
+func followKeptOrganization(o *enrollment.Offline, organizationDir string, eligible bool) error {
+	if o == nil || !eligible {
+		return nil
+	}
+	switch o.Phase() {
+	case enrollment.PhaseAccepted, enrollment.PhaseApplied:
+		return nil
+	}
+	raw, err := readKept(filepath.Join(organizationDir, orgfile.Name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return o.Abandon()
+	}
+	if err != nil {
+		return err
+	}
+	file, err := orgfile.Read(raw, time.Now())
+	if err != nil {
+		return err
+	}
+	if file.Mdm == nil {
+		return o.Abandon()
+	}
+	return o.Begin(raw)
+}

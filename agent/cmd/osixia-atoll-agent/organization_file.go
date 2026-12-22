@@ -835,6 +835,13 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 			} else {
 				err = useOrganizationFile(ctx, dir, raw, usbKeys{side}, r.UsbFile, t, newComputer(), time.Now())
 			}
+			// Accepted only on a new computer that no MDM manages: the
+			// enrollment follows the file now kept (enrollment.go).
+			if err == nil {
+				if err := followKeptOrganization(offlineEnrollment.Load(), dir, true); err != nil {
+					log.Printf("enrollment: %v", err)
+				}
+			}
 		}
 		mu.Unlock()
 		response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})

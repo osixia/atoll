@@ -13,14 +13,21 @@ import (
 	"syscall"
 	"time"
 
+	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgfile"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 )
 
 const stateName = "enrollment.pb"
-const maxState = MaxOrganization + MaxRequest + MaxResponse + 4096
+const maxState = MaxOrganization + contract.MaxRequest + contract.MaxResponse + 4096
 
-var errState = errors.New("état d’inscription local invalide")
+var (
+	errState = errors.New("état d’inscription local invalide")
+	encoding = proto.MarshalOptions{Deterministic: true}
+	kem      = orgfile.KEM
+)
 
 // Store serializes one enrollment in a directory writable by osixia-atoll-agent
 // alone. The caller must additionally check that the computer has no people
@@ -44,8 +51,11 @@ func OpenStore(dir string) (*Store, error) {
 
 func (s *Store) Close() error { return s.root.Close() }
 
-// Start creates or retrieves the signed request. An expired request can be
-// replaced for the same organization only while no response has been accepted.
+// Start creates or retrieves the signed request. An expired request is
+// replaced while no response has been accepted. Another organization file,
+// before a response is accepted, starts the enrollment again with new keys
+// (ARCHITECTURE.md 6.0, « Un autre fichier d’organisation »): a response to
+// the former request no longer opens.
 func (s *Store) Start(organization []byte, now time.Time) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -55,6 +65,9 @@ func (s *Store) Start(organization []byte, now time.Time) ([]byte, error) {
 		return nil, err
 	}
 	state, err := s.read()
+	if err == nil && !bytes.Equal(state.Organization, organization) && state.AppliedRevision == 0 && len(state.AcceptedResponse) == 0 {
+		err = os.ErrNotExist
+	}
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		_, signing, err := ed25519.GenerateKey(nil)
@@ -77,7 +90,7 @@ func (s *Store) Start(organization []byte, now time.Time) ([]byte, error) {
 	case !bytes.Equal(state.Organization, organization) || state.AppliedRevision != 0 || len(state.AcceptedResponse) != 0:
 		return nil, errState
 	default:
-		if _, err := VerifyRequest(state.Request, fingerprint, now); err == nil {
+		if _, err := contract.VerifyRequest(state.Request, fingerprint, now); err == nil {
 			return state.Request, s.sync()
 		}
 	}
@@ -86,7 +99,7 @@ func (s *Store) Start(organization []byte, now time.Time) ([]byte, error) {
 	if err != nil {
 		return nil, errState
 	}
-	state.Request, err = NewRequest(fingerprint, state.DeviceSigningPrivateKey, encryption.PublicKey(), now, now.Add(maxValidity))
+	state.Request, err = contract.NewRequest(fingerprint, state.DeviceSigningPrivateKey, encryption.PublicKey(), now, now.Add(contract.MaxValidity))
 	if err != nil {
 		return nil, err
 	}
@@ -164,6 +177,81 @@ func (s *Store) MarkApplied(digest [sha256.Size]byte, revision uint64) error {
 	return s.write(state)
 }
 
+// Phase is where an enrollment is.
+type Phase int
+
+const (
+	// PhaseNone: no enrollment begun.
+	PhaseNone Phase = iota
+	// PhasePending: a request waits for its response.
+	PhasePending
+	// PhaseAccepted: a response is accepted, its configuration not yet
+	// applied.
+	PhaseAccepted
+	// PhaseApplied: the configuration is applied.
+	PhaseApplied
+)
+
+// Status tells the phase of the enrollment and the digest of its request,
+// which the computer shows for the operator to compare.
+func (s *Store) Status() (Phase, [sha256.Size]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, err := s.read()
+	if errors.Is(err, os.ErrNotExist) {
+		return PhaseNone, [sha256.Size]byte{}, nil
+	}
+	if err != nil {
+		return PhaseNone, [sha256.Size]byte{}, err
+	}
+	digest := sha256.Sum256(state.Request)
+	switch {
+	case state.AppliedRevision != 0:
+		return PhaseApplied, digest, nil
+	case len(state.AcceptedResponse) != 0:
+		return PhaseAccepted, digest, nil
+	}
+	return PhasePending, digest, nil
+}
+
+// Discard forgets an enrollment whose response is not accepted yet: the
+// organization file no longer names an MDM. One accepted or applied stays.
+func (s *Store) Discard() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, err := s.read()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state.AppliedRevision != 0 || len(state.AcceptedResponse) != 0 {
+		return errState
+	}
+	if err := s.root.Remove(stateName); err != nil {
+		return err
+	}
+	return s.sync()
+}
+
+// Request is the request waiting for its response, nil without one.
+func (s *Store) Request() ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, err := s.read()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if state.AppliedRevision != 0 || len(state.AcceptedResponse) != 0 {
+		return nil, nil
+	}
+	return state.Request, nil
+}
+
 func openAccepted(state *enrollmentv1.EnrollmentState) (*enrollmentv1.EnrollmentResponse, []byte, error) {
 	if len(state.AcceptedResponse) == 0 || state.AcceptedUnix <= 0 || state.AppliedRevision != 0 {
 		return nil, nil, errState
@@ -177,7 +265,7 @@ func openAccepted(state *enrollmentv1.EnrollmentState) (*enrollmentv1.Enrollment
 	if err != nil {
 		return nil, nil, errState
 	}
-	return OpenResponse(state.AcceptedResponse, state.Request, fingerprint, org.SigningKey, encryption, 0, now)
+	return contract.OpenResponse(state.AcceptedResponse, state.Request, fingerprint, org.SigningKey, encryption, 0, now)
 }
 
 func privateFile(info os.FileInfo, dir bool) bool {
@@ -209,10 +297,10 @@ func (s *Store) read() (*enrollmentv1.EnrollmentState, error) {
 	raw, err := io.ReadAll(io.LimitReader(f, maxState+1))
 	defer clear(raw)
 	state := new(enrollmentv1.EnrollmentState)
-	if err != nil || len(raw) > maxState || !canonical(raw, state) ||
+	if err != nil || len(raw) > maxState || !contract.Canonical(raw, state) ||
 		len(state.DeviceSigningPrivateKey) != ed25519.PrivateKeySize || len(state.Request) == 0 ||
 		len(state.DeviceEncryptionPrivateKey) == 0 || (len(state.AcceptedResponse) != 0) != (state.AcceptedUnix > 0) ||
-		state.AppliedRevision != 0 && (len(state.AcceptedResponse) != 0 || !validInventory(state.InventoryId)) ||
+		state.AppliedRevision != 0 && (len(state.AcceptedResponse) != 0 || !contract.ValidInventory(state.InventoryId)) ||
 		state.AppliedRevision == 0 && state.InventoryId != "" {
 		return nil, errState
 	}

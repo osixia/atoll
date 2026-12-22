@@ -1,165 +1,230 @@
-// Package enrollment implements the signed artifacts exchanged by an
-// unregistered computer and its MDM.
 package enrollment
 
 import (
-	"bytes"
-	"crypto/ed25519"
-	"crypto/hpke"
-	"crypto/rand"
+	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"strings"
+	"log"
+	"sync"
+	"sync/atomic"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
+	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
-	"github.com/osixia/atoll/contracts/orgfile"
-	"google.golang.org/protobuf/proto"
 )
 
-const (
-	OrganizationExtension = orgfile.Extension
-	RequestExtension      = ".atollreq"
-	ResponseExtension     = ".atollrsp"
-	MaxRequest            = 4 << 10
-	MaxConfiguration      = 1 << 20
-	MaxResponse           = MaxConfiguration + 4<<10
-	maxValidity           = 7 * 24 * time.Hour
-	requestDomain         = "osixia-atoll enrollment request v1\x00"
-	responseDomain        = "osixia-atoll enrollment response v1\x00"
-)
+// Offline drives the offline enrollment of a new computer by a key
+// (ARCHITECTURE.md 6.0, « Inscription hors ligne par clé USB », and 6.0.2):
+// the organization file read on a key begins it, the signed request is
+// written on a key, the response brought back is checked, kept, then
+// applied, again after a cut until it is done. Everything that comes from a
+// key is untrusted: bounded here, then decoded strictly and checked by the
+// contract (contracts/enrollment) before it is kept; a file is known by its
+// content alone, never by its name. The caller checks beforehand that the
+// computer is new and not enrolled.
+type Offline struct {
+	store *Store
+	// apply applies the initial configuration of a response; nil, no
+	// response is accepted.
+	apply Applier
+	// done follows the application, once.
+	done func()
+	now  func() time.Time
+
+	// op serializes the operations; phase and appliedNow are read without
+	// it, by the start screen left alone, while a response applies.
+	op         sync.Mutex
+	phase      atomic.Int32
+	appliedNow atomic.Bool
+}
+
+// Applier applies the initial configuration of an accepted response. Apply
+// must be idempotent: after a cut, it is called again with the same
+// response, and ends what was begun without doing it twice.
+type Applier interface {
+	Apply(ctx context.Context, response *enrollmentv1.EnrollmentResponse, configuration []byte) error
+}
 
 var (
-	errArtifact = errors.New("fichier d’inscription invalide")
-	encoding    = proto.MarshalOptions{Deterministic: true}
-	kem         = orgfile.KEM
-	kdf         = hpke.HKDFSHA256()
-	aead        = hpke.AES256GCM()
+	// ErrNoEnrollment: no request waits for a response.
+	ErrNoEnrollment = errors.New("Aucune inscription n’est en cours sur cet ordinateur.")
+	// ErrUnsupported: this computer cannot apply a response yet.
+	ErrUnsupported = errors.New("Cet ordinateur ne sait pas encore appliquer une réponse d’inscription.")
+	// ErrResponse refuses a response, without saying why: for another
+	// computer, used, expired, altered or not a response at all.
+	ErrResponse = errors.New("Ce fichier n’est pas une réponse d’inscription valable pour cet ordinateur.")
+	// ErrOrganization refuses an organization file for an enrollment.
+	ErrOrganization = errors.New("Ce fichier d’organisation ne permet pas d’inscrire cet ordinateur.")
 )
 
-// NewRequest binds both public keys to this organization's exact bootstrap
-// file. The caller retains the signed request and both private keys locally.
-func NewRequest(organization [sha256.Size]byte, signing ed25519.PrivateKey, encryption hpke.PublicKey, now, expires time.Time) ([]byte, error) {
-	if len(signing) != ed25519.PrivateKeySize || encryption == nil || encryption.KEM() != kem {
-		return nil, errArtifact
-	}
-	req := &enrollmentv1.EnrollmentRequest{
-		OrganizationFingerprint: organization[:],
-		Nonce:                   make([]byte, sha256.Size),
-		DeviceSigningKey:        signing.Public().(ed25519.PublicKey),
-		DeviceEncryptionKey:     encryption.Bytes(),
-		ExpiresUnix:             expires.Unix(),
-	}
-	if !validUntil(req.ExpiresUnix, now) {
-		return nil, errArtifact
-	}
-	if _, err := rand.Read(req.Nonce); err != nil {
-		return nil, err
-	}
-	return sign(req, signing, requestDomain)
-}
-
-// VerifyRequest checks the self-signature and organization binding. Approval
-// of the verified request is a separate MDM operation.
-func VerifyRequest(raw []byte, organization [sha256.Size]byte, now time.Time) (*enrollmentv1.EnrollmentRequest, error) {
-	req := new(enrollmentv1.EnrollmentRequest)
-	envelope, err := decode(raw, MaxRequest, req)
-	if err != nil || len(req.DeviceSigningKey) != ed25519.PublicKeySize || len(req.Nonce) != sha256.Size ||
-		!bytes.Equal(req.OrganizationFingerprint, organization[:]) || !validUntil(req.ExpiresUnix, now) {
-		return nil, errArtifact
-	}
-	if _, err := kem.NewPublicKey(req.DeviceEncryptionKey); err != nil ||
-		!ed25519.Verify(req.DeviceSigningKey, message(requestDomain, envelope.Payload), envelope.Signature) {
-		return nil, errArtifact
-	}
-	return req, nil
-}
-
-// NewResponse is called only after approval and inventory allocation. The
-// caller persists this exact response to make delivery retries idempotent.
-func NewResponse(rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.PrivateKey, revision uint64, inventory string, config []byte, now, expires time.Time) ([]byte, error) {
-	req, err := VerifyRequest(rawRequest, organization, now)
-	if err != nil || len(mdm) != ed25519.PrivateKeySize || len(config) == 0 || len(config) > MaxConfiguration ||
-		revision == 0 || !validInventory(inventory) || !validUntil(expires.Unix(), now) || expires.Unix() > req.ExpiresUnix {
-		return nil, errArtifact
-	}
-	public, err := kem.NewPublicKey(req.DeviceEncryptionKey)
+// NewOffline drives the enrollment kept in store. apply nil refuses every
+// response; done, which may be nil, follows the application.
+func NewOffline(store *Store, apply Applier, done func()) (*Offline, error) {
+	o := &Offline{store: store, apply: apply, done: done, now: time.Now}
+	phase, _, err := store.Status()
 	if err != nil {
 		return nil, err
 	}
-	digest := sha256.Sum256(rawRequest)
-	sealed, err := hpke.Seal(public, kdf, aead, message(responseDomain, digest[:]), config)
-	if err != nil {
-		return nil, err
-	}
-	return sign(&enrollmentv1.EnrollmentResponse{
-		RequestDigest: digest[:], Revision: revision, InventoryId: inventory,
-		ExpiresUnix: expires.Unix(), EncryptedConfiguration: sealed,
-	}, mdm, responseDomain)
+	o.phase.Store(int32(phase))
+	return o, nil
 }
 
-// OpenResponse verifies an MDM reply against the outstanding local request
-// and last applied revision before it decrypts the initial configuration.
-func OpenResponse(raw, rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.PublicKey, device hpke.PrivateKey, applied uint64, now time.Time) (*enrollmentv1.EnrollmentResponse, []byte, error) {
-	req, err := VerifyRequest(rawRequest, organization, now)
-	if err != nil || len(mdm) != ed25519.PublicKeySize || device == nil || device.KEM() != kem ||
-		!bytes.Equal(req.DeviceEncryptionKey, device.PublicKey().Bytes()) {
-		return nil, nil, errArtifact
-	}
-	resp := new(enrollmentv1.EnrollmentResponse)
-	envelope, err := decode(raw, MaxResponse, resp)
-	digest := sha256.Sum256(rawRequest)
-	if err != nil || !bytes.Equal(resp.RequestDigest, digest[:]) || resp.Revision <= applied ||
-		!validInventory(resp.InventoryId) || !validUntil(resp.ExpiresUnix, now) || resp.ExpiresUnix > req.ExpiresUnix ||
-		!ed25519.Verify(mdm, message(responseDomain, envelope.Payload), envelope.Signature) {
-		return nil, nil, errArtifact
-	}
-	config, err := hpke.Open(device, kdf, aead, message(responseDomain, digest[:]), resp.EncryptedConfiguration)
-	if err != nil || len(config) == 0 || len(config) > MaxConfiguration {
-		clear(config)
-		return nil, nil, errArtifact
-	}
-	return resp, config, nil
-}
+// Phase is where the enrollment is.
+func (o *Offline) Phase() Phase { return Phase(o.phase.Load()) }
 
-func validInventory(id string) bool {
-	return id != "" && len(id) <= 128 && utf8.ValidString(id) && !strings.ContainsFunc(id, unicode.IsControl)
-}
-
-func validUntil(expires int64, now time.Time) bool {
-	t := time.Unix(expires, 0)
-	return t.After(now) && !t.After(now.Add(maxValidity))
-}
-
-func message(domain string, payload []byte) []byte {
-	return append([]byte(domain), payload...)
-}
-
-func sign(payload proto.Message, key ed25519.PrivateKey, domain string) ([]byte, error) {
-	raw, err := encoding.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	return encoding.Marshal(&enrollmentv1.SignedEnrollment{
-		Payload: raw, Signature: ed25519.Sign(key, message(domain, raw)),
-	})
-}
-
-func decode(raw []byte, limit int, payload proto.Message) (*enrollmentv1.SignedEnrollment, error) {
-	envelope := new(enrollmentv1.SignedEnrollment)
-	if len(raw) > limit || !canonical(raw, envelope) || len(envelope.Signature) != ed25519.SignatureSize ||
-		!canonical(envelope.Payload, payload) {
-		return nil, errArtifact
-	}
-	return envelope, nil
-}
-
-func canonical(raw []byte, value proto.Message) bool {
-	if err := proto.Unmarshal(raw, value); err != nil || len(value.ProtoReflect().GetUnknown()) != 0 {
+// Enrolling tells whether an enrollment is under way: begun and not
+// applied, or applied since this start, the computer not handed over yet.
+// Nothing turns the computer off meanwhile (ARCHITECTURE.md 6.0.1,
+// « Écran laissé seul »).
+func (o *Offline) Enrolling() bool {
+	if o == nil {
 		return false
 	}
-	canonical, err := encoding.Marshal(value)
-	return err == nil && bytes.Equal(canonical, raw)
+	switch o.Phase() {
+	case PhasePending, PhaseAccepted:
+		return true
+	}
+	return o.appliedNow.Load()
+}
+
+// Begin begins the enrollment with organization, an organization file that
+// names an MDM, or takes it up again: the same request while it holds, a
+// new one once expired or for another file, as long as no response is
+// accepted.
+func (o *Offline) Begin(organization []byte) error {
+	o.op.Lock()
+	defer o.op.Unlock()
+	if len(organization) == 0 || len(organization) > MaxOrganization {
+		return ErrOrganization
+	}
+	if _, err := o.store.Start(organization, o.now()); err != nil {
+		if errors.Is(err, contract.ErrInvalid) {
+			return ErrOrganization
+		}
+		return err
+	}
+	o.phase.Store(int32(PhasePending))
+	return nil
+}
+
+// Abandon forgets an enrollment whose response is not accepted yet: the
+// organization file that began it was replaced by one without an MDM, or
+// is gone. Accepted or applied, it stays.
+func (o *Offline) Abandon() error {
+	o.op.Lock()
+	defer o.op.Unlock()
+	if o.Phase() != PhasePending {
+		return nil
+	}
+	if err := o.store.Discard(); err != nil {
+		return err
+	}
+	o.phase.Store(int32(PhaseNone))
+	return nil
+}
+
+// RequestFile is the request waiting for its response and the name to
+// write it under on a key: a help to tell requests apart there, never what
+// tells the computer.
+func (o *Offline) RequestFile() (string, []byte, error) {
+	o.op.Lock()
+	defer o.op.Unlock()
+	request, err := o.store.Request()
+	if err != nil {
+		return "", nil, err
+	}
+	if request == nil {
+		return "", nil, ErrNoEnrollment
+	}
+	digest := sha256.Sum256(request)
+	return "osixia-atoll-" + hex.EncodeToString(digest[:8]) + RequestExtension, request, nil
+}
+
+// WriteRequest writes the request on a key by write, which creates a new
+// file and gives its path (usbvm.Write.Write). A key taken out meanwhile
+// fails the writing and changes nothing: the same request is written again.
+func (o *Offline) WriteRequest(write func(name string, data []byte) (string, error)) (string, error) {
+	name, request, err := o.RequestFile()
+	if err != nil {
+		return "", err
+	}
+	return write(name, request)
+}
+
+// RequestDigest is the digest of the request waiting or accepted, which
+// the computer shows for the operator to compare with the console of the
+// MDM.
+func (o *Offline) RequestDigest() ([sha256.Size]byte, error) {
+	_, digest, err := o.store.Status()
+	return digest, err
+}
+
+// Respond checks raw, a response read on a key, against the request
+// waiting, keeps it, then applies it. The same response again, after a cut
+// during its application, ends it. A response for another computer or
+// request, one already applied, expired, altered or too large is refused
+// before anything is kept.
+func (o *Offline) Respond(ctx context.Context, raw []byte) error {
+	o.op.Lock()
+	defer o.op.Unlock()
+	if len(raw) == 0 || len(raw) > contract.MaxResponse {
+		return ErrResponse
+	}
+	switch o.Phase() {
+	case PhaseNone:
+		return ErrNoEnrollment
+	case PhaseApplied:
+		return ErrResponse
+	}
+	if o.apply == nil {
+		return ErrUnsupported
+	}
+	if err := o.store.Accept(raw, o.now()); err != nil {
+		log.Printf("enrollment: response refused: %v", err)
+		return ErrResponse
+	}
+	o.phase.Store(int32(PhaseAccepted))
+	return o.finish(ctx)
+}
+
+// Resume ends, at a start, the application of a response accepted before a
+// cut. Without one, it does nothing.
+func (o *Offline) Resume(ctx context.Context) error {
+	o.op.Lock()
+	defer o.op.Unlock()
+	if o.Phase() != PhaseAccepted {
+		return nil
+	}
+	if o.apply == nil {
+		return ErrUnsupported
+	}
+	return o.finish(ctx)
+}
+
+// finish applies the accepted response, then records it applied: the
+// response and its configuration are dropped, the inventory identifier
+// kept. Cut before the record, the next Resume applies it again. The
+// caller holds o.op.
+func (o *Offline) finish(ctx context.Context) error {
+	response, configuration, err := o.store.Accepted()
+	defer clear(configuration)
+	if err != nil {
+		return err
+	}
+	if err := o.apply.Apply(ctx, response, configuration); err != nil {
+		return err
+	}
+	var digest [sha256.Size]byte
+	copy(digest[:], response.RequestDigest)
+	if err := o.store.MarkApplied(digest, response.Revision); err != nil {
+		return err
+	}
+	o.appliedNow.Store(true)
+	o.phase.Store(int32(PhaseApplied))
+	log.Printf("enrollment: applied, revision %d", response.Revision)
+	if o.done != nil {
+		o.done()
+	}
+	return nil
 }

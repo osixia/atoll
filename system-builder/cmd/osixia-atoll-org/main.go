@@ -51,12 +51,20 @@ func main() {
 	case "iso":
 		err = iso(os.Args[2:])
 	default:
-		usage()
+		command, ok := developmentCommands[os.Args[1]]
+		if !ok {
+			usage()
+		}
+		err = command(os.Args[2:])
 	}
 	if err != nil {
 		log.Fatal(err)
 	}
 }
+
+// developmentCommands are the commands of a development build only
+// (-tags development), never of a published one.
+var developmentCommands = map[string]func([]string) error{}
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Utilisation :

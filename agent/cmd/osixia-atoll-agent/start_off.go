@@ -17,8 +17,12 @@ import (
 // the computer off itself, as nobody is there (unattendedOff). It waits
 // only once the start screen has spoken since the last session: a session
 // lost from sight (logind away, osixia-atoll-agent restarted) never turns a
-// computer in use off, the start screen being closed then. Accepted risk: an
-// interface that keeps saying it is used keeps the computer on.
+// computer in use off, the start screen being closed then. Nothing turns
+// off during an enrollment with an organization (enrolling): from its
+// beginning, while its response is awaited, after a restart, until the
+// computer is handed over, turned off; the wait comes back at the next
+// start. Accepted risk: an interface that keeps saying it is used keeps the
+// computer on.
 
 // startWarning is the last minute, told on the start screen.
 const startWarning = time.Minute
@@ -30,6 +34,9 @@ type startScreenGuard struct {
 	minutes func() int
 	// session tells whether an Osixia Atoll session is open (claimed).
 	session func() bool
+	// enrolling tells whether an enrollment with an organization is under
+	// way (enrollment.Offline.Enrolling); nil, none.
+	enrolling func() bool
 	changed func()
 	// shutdown turns the computer off, nobody being there
 	// (unattendedOff.startScreen).
@@ -53,11 +60,11 @@ func newStartScreenGuard(minutes func() int, session func() bool, changed func()
 // busy (the space moving into the vault, data taken in): the wait starts
 // again, or holds while busy.
 func (g *startScreenGuard) Activity(busy bool) {
-	open := g.session()
+	open, enrolling := g.session(), g.isEnrolling()
 	g.mu.Lock()
 	warned := g.warning
 	switch {
-	case open, busy:
+	case open, busy, enrolling:
 		g.stop()
 	default:
 		g.arm()
@@ -68,6 +75,9 @@ func (g *startScreenGuard) Activity(busy bool) {
 		g.changed()
 	}
 }
+
+// isEnrolling tells whether an enrollment holds the computer on.
+func (g *startScreenGuard) isEnrolling() bool { return g.enrolling != nil && g.enrolling() }
 
 // SessionOpened ends the wait: someone is in.
 func (g *startScreenGuard) SessionOpened() {
@@ -83,9 +93,13 @@ func (g *startScreenGuard) SessionOpened() {
 // Recheck starts a wait under way again, after a change of the
 // configuration.
 func (g *startScreenGuard) Recheck() {
+	enrolling := g.isEnrolling()
 	g.mu.Lock()
 	warned := g.warning
-	if g.waiting {
+	switch {
+	case enrolling:
+		g.stop()
+	case g.waiting:
 		g.arm()
 	}
 	g.mu.Unlock()
@@ -115,7 +129,7 @@ func (g *startScreenGuard) stop() {
 
 // warn starts the last minute.
 func (g *startScreenGuard) warn(revision uint64) {
-	open := g.session()
+	open := g.session() || g.isEnrolling()
 	g.mu.Lock()
 	if revision != g.revision || !g.waiting {
 		g.mu.Unlock()
@@ -135,10 +149,17 @@ func (g *startScreenGuard) warn(revision uint64) {
 
 // turnOff ends the last minute: osixia-atoll-agent turns the computer off.
 func (g *startScreenGuard) turnOff(revision uint64) {
-	open := g.session()
+	open, enrolling := g.session(), g.isEnrolling()
 	g.mu.Lock()
 	if revision != g.revision || !g.warning || open {
 		g.mu.Unlock()
+		return
+	}
+	if enrolling {
+		// Begun during the last minute: the wait ends, told.
+		g.stop()
+		g.mu.Unlock()
+		g.changed()
 		return
 	}
 	g.timer = nil

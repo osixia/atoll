@@ -1,0 +1,69 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"math/big"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/enrollment"
+	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgfile"
+)
+
+// The kept organization file decides the enrollment: one that names an
+// MDM begins it, on an eligible computer only; one without abandons it.
+func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
+	now := time.Now()
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encryption, err := orgfile.KEM.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withMDM, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, Mdm: &enrollmentv1.Mdm{
+		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
+	}}, key, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutMDM, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, SignedUnix: now.Unix() + 1}, key, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentDir, organizationDir := t.TempDir(), t.TempDir()
+	if err := os.Chmod(agentDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keep := func(raw []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(organizationDir, orgfile.Name), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(withMDM)
+	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, false); o == nil || o.Enrolling() {
+		t.Fatal("enrollment begun on a computer not eligible")
+	}
+	o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, true)
+	if o == nil || o.Phase() != enrollment.PhasePending {
+		t.Fatal("enrollment not begun by a file that names an MDM")
+	}
+	keep(withoutMDM)
+	if err := followKeptOrganization(o, organizationDir, true); err != nil || o.Enrolling() {
+		t.Fatalf("enrollment kept after a file without an MDM: %v", err)
+	}
+}
