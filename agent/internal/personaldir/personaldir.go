@@ -248,3 +248,20 @@ func OpenReadOnly(space string, uid int) (*Dir, error) {
 	}
 	return &Dir{f: os.NewFile(uintptr(fd), Name), uid: uid}, nil
 }
+
+// Remove removes the file name, the settings it kept going back to their
+// defaults; one missing is no error.
+func (d *Dir) Remove(name string) error {
+	if !validName(name) {
+		return errors.New("personaldir: invalid name")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.paused {
+		return ErrPaused
+	}
+	if err := unix.Unlinkat(int(d.f.Fd()), name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+		return err
+	}
+	return d.f.Sync()
+}

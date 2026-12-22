@@ -557,9 +557,17 @@ func (s *Store) installMDM(next *mdmState, anchorChanged bool, raws, lists [][]b
 	if err := s.clearLockedForAll(s.mdm); err != nil {
 		return false, err
 	}
+	// The own choices of the settings locked for everyone anew, to clear
+	// at the next opening of each vault: kept before the publication, the
+	// installation refused when they cannot be.
+	undoOwn, err := s.recordOwnChoices(next)
+	if err != nil {
+		return false, err
+	}
 	adminBefore := s.computerNow().AdminDurationMinutes()
 	committed, err := s.publishMDM(next)
 	if !committed {
+		undoOwn()
 		return false, err
 	}
 	s.mdm = next

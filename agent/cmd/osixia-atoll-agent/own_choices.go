@@ -1,0 +1,190 @@
+package main
+
+import (
+	"errors"
+	"io/fs"
+	"log"
+	"slices"
+
+	"github.com/osixia/atoll/agent/internal/ownchoices"
+	"github.com/osixia/atoll/agent/internal/personaldir"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/strict"
+	"google.golang.org/protobuf/proto"
+)
+
+// ownChoicesStore keeps, outside the vaults, the settings whose own choices
+// are to clear for each person (policystore own_choices.go).
+type ownChoicesStore interface {
+	OwnChoicesToClear(person string) []string
+	OwnChoicesCleared(person string, keys []string) error
+}
+
+// ownFiles is the folder of osixia-atoll-agent in the space just opened.
+type ownFiles interface {
+	personaldir.Files
+	Remove(name string) error
+}
+
+// clearOwnChoices clears the own choices of person, in her space at space
+// of the account uid just opened, of the settings the MDM locked for
+// everyone since it last opened (ARCHITECTURE.md 8.2, « Qui verrouille »):
+// those the interface keeps (ownchoices), then those osixia-atoll-agent
+// keeps in its folder, files, before they are read. Each file is replaced
+// whole; the list is dropped only once all are, else done again, whole, at
+// the next opening: a cut leaves no choice back. It logs each setting
+// cleared and the person, never a value.
+func clearOwnChoices(store ownChoicesStore, person, space string, uid int, files ownFiles) {
+	keys := store.OwnChoicesToClear(person)
+	if len(keys) == 0 {
+		return
+	}
+	var cleared []string
+	var errs []error
+	if c, err := ownchoices.Preferences(space, uid, keys); err != nil {
+		errs = append(errs, err)
+	} else {
+		cleared = append(cleared, c...)
+	}
+	for _, clear := range agentOwnChoices {
+		c, err := clear(files, keys)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		cleared = append(cleared, c...)
+	}
+	slices.Sort(cleared)
+	cleared = slices.Compact(cleared)
+	if len(cleared) > 0 {
+		log.Printf("own choices of %s, locked for everyone by the MDM, cleared: %v", person, cleared)
+	}
+	if err := errors.Join(errs...); err != nil {
+		log.Printf("own choices of %s locked for everyone by the MDM not all cleared, again at the next opening: %v", person, err)
+		return
+	}
+	if err := store.OwnChoicesCleared(person, keys); err != nil {
+		log.Printf("own choices of %s cleared, not noted: again at the next opening: %v", person, err)
+	}
+}
+
+// ownChoicesClearer clears the own choices of the space just opened by the
+// settings to clear store keeps (personalSpace.clearOwn).
+func ownChoicesClearer(store ownChoicesStore) func(person, space string, uid int, files ownFiles) {
+	return func(person, space string, uid int, files ownFiles) { clearOwnChoices(store, person, space, uid, files) }
+}
+
+// agentOwnChoices clear the choices osixia-atoll-agent keeps of keys, each
+// in its own file, and give the settings they had.
+var agentOwnChoices = []func(ownFiles, []string) ([]string, error){
+	clearEnergyChoices, clearDeviceAccessChoices, clearLockChoices,
+	removedWith(fileSendingFile, "fileSending"), removedWith(clipboardSendingFile, "clipboardSending"),
+}
+
+// editKept reads the message kept as name into m; missing, or not valid
+// (read as none by its store), nothing to clear. edit clears from m the
+// choices of keys and gives those it had; m is written again if any.
+func editKept(files ownFiles, name string, max int64, m proto.Message, keys []string, edit func([]string) []string) ([]string, error) {
+	data, err := files.Read(name, max)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if strict.Unmarshal(data, m) != nil {
+		return nil, nil
+	}
+	cleared := edit(keys)
+	if len(cleared) == 0 {
+		return nil, nil
+	}
+	if data, err = proto.Marshal(m); err != nil {
+		return nil, err
+	}
+	if err := files.Write(name, data); err != nil {
+		return nil, err
+	}
+	return cleared, nil
+}
+
+// clearEnergyChoices clears the profile of energy and the optimization on
+// battery the person chose.
+func clearEnergyChoices(files ownFiles, keys []string) ([]string, error) {
+	var c agentv1.EnergyChoices
+	return editKept(files, energyFile, 256, &c, keys, func(keys []string) (cleared []string) {
+		if slices.Contains(keys, "powerProfile") && c.Profile != "" {
+			c.Profile = ""
+			cleared = append(cleared, "powerProfile")
+		}
+		if slices.Contains(keys, "optimizeOnBattery") && c.OptimizeOnBattery != nil {
+			c.OptimizeOnBattery = nil
+			cleared = append(cleared, "optimizeOnBattery")
+		}
+		return cleared
+	})
+}
+
+// clearDeviceAccessChoices clears the switches of the USB devices, the
+// camera, the microphone and the speakers the person chose for the whole
+// computer.
+func clearDeviceAccessChoices(files ownFiles, keys []string) ([]string, error) {
+	var a agentv1.DeviceAccess
+	return editKept(files, deviceAccessFile, maxDeviceAccessBytes, &a, keys, func(keys []string) (cleared []string) {
+		for _, s := range []struct {
+			key              string
+			disabled, chosen *bool
+		}{
+			{"usb", &a.UsbDisabled, &a.UsbChosen},
+			{"camera", &a.CameraDisabled, &a.CameraChosen},
+			{"microphone", &a.MicrophoneDisabled, &a.MicrophoneChosen},
+			{"speakers", &a.SpeakersDisabled, &a.SpeakersChosen},
+		} {
+			if slices.Contains(keys, s.key) && (*s.disabled || *s.chosen) {
+				*s.disabled, *s.chosen = false, false
+				cleared = append(cleared, s.key)
+			}
+		}
+		return cleared
+	})
+}
+
+// clearLockChoices clears the delays of the lock and the way to go to a
+// public place the person chose.
+func clearLockChoices(files ownFiles, keys []string) ([]string, error) {
+	var c agentv1.LockChoices
+	return editKept(files, lockDelaysFile, 4<<10, &c, keys, func(keys []string) (cleared []string) {
+		c.Delays = slices.DeleteFunc(c.Delays, func(d *agentv1.LockChoices_Delay) bool {
+			key := policy.LockDelay(d.Name).Key(d.Public)
+			if slices.Contains(keys, key) {
+				if !slices.Contains(cleared, key) {
+					cleared = append(cleared, key)
+				}
+				return true
+			}
+			return false
+		})
+		if slices.Contains(keys, "publicPlace") && c.PublicMode != "" {
+			c.PublicMode = ""
+			cleared = append(cleared, "publicPlace")
+		}
+		return cleared
+	})
+}
+
+// removedWith removes the file name, all of it the choices of the person
+// for the setting key.
+func removedWith(name, key string) func(ownFiles, []string) ([]string, error) {
+	return func(files ownFiles, keys []string) ([]string, error) {
+		if !slices.Contains(keys, key) {
+			return nil, nil
+		}
+		if _, err := files.Read(name, 1<<20); errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		if err := files.Remove(name); err != nil {
+			return nil, err
+		}
+		return []string{key}, nil
+	}
+}

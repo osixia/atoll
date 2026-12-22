@@ -55,6 +55,9 @@ type Store struct {
 	checked  map[string]bool
 	// mdm is what the MDM gives, nil without (mdm.go).
 	mdm *mdmState
+	// own are, by person, the settings whose own choices are to clear at
+	// the next opening of their vault (own_choices.go).
+	own map[string][]string
 }
 
 // Open reads the policies of dir, created for root alone if missing. A file
@@ -93,6 +96,9 @@ func Open(dir string) (*Store, error) {
 	}
 	if err := s.loadMDM(); err != nil {
 		return nil, err
+	}
+	if s.own, err = loadOwnChoices(filepath.Join(dir, ownChoicesFile)); err != nil {
+		return nil, fmt.Errorf("own choices to clear: %w", err)
 	}
 	// Completes a clearing cut after the installation of the MDM's
 	// documents: inert until then, the MDM's value holding.

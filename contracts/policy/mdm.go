@@ -375,6 +375,10 @@ func settingKey(t reflect.Type, key string) bool {
 	return slices.ContainsFunc(documentFields(t), func(f documentField) bool { return f.key == key && !f.mark })
 }
 
+// PolicySettingKey tells a setting of the policy of a person, as a lock of
+// the MDM names it.
+func PolicySettingKey(key string) bool { return settingKey(reflect.TypeFor[Policy](), key) }
+
 // CatalogTokensLock refers to the separate, per-person token store.
 // No token value belongs in a policy document or in its lifted fields.
 const CatalogTokensLock = "catalogTokens"

@@ -33,6 +33,14 @@ type personalSpace struct {
 	dir        *personaldir.Dir
 	paused     bool
 	everOpened bool
+	// clearOwn clears the own choices of the person the MDM locked for
+	// everyone (own_choices.go) in the space just opened, before it is
+	// read; nil, nothing. armed tells that a request that opens the
+	// vault is under way: the space it brings is its opening, never one an
+	// earlier agent left open, whose interface may hold the choices in
+	// memory and write them back.
+	clearOwn func(person, space string, uid int, files ownFiles)
+	armed    bool
 }
 
 func newPersonalSpace(uid int, person func() string, state func(context.Context) *agentv1.VaultState) *personalSpace {
@@ -74,6 +82,15 @@ func (p *personalSpace) follow(ctx context.Context) {
 		} else {
 			next = d
 		}
+	}
+	p.mu.Lock()
+	armed := p.armed && next != nil
+	if armed {
+		p.armed = false
+	}
+	p.mu.Unlock()
+	if armed && p.clearOwn != nil {
+		p.clearOwn(filepath.Base(where), where, p.uid, next)
 	}
 	p.mu.Lock()
 	p.where, p.dir = where, next
@@ -122,10 +139,32 @@ func (p *personalSpace) Files() personaldir.Files {
 // made or closed changes it.
 func withPersonalSpace(call func(context.Context, *agentv1.Request) *agentv1.Response, p *personalSpace) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		// Armed for the time of the request alone: the space that comes
+		// with it, followed by it or meanwhile, is its opening.
+		opening := vaultOpening[r.GetAction()]
+		if opening {
+			p.mu.Lock()
+			p.armed = p.where == ""
+			p.mu.Unlock()
+		}
 		response := call(ctx, r)
 		p.follow(context.WithoutCancel(ctx))
+		if opening {
+			p.mu.Lock()
+			p.armed = false
+			p.mu.Unlock()
+		}
 		return response
 	}
+}
+
+// vaultOpening are the requests that open the vault of the person: its
+// space, followed after them, is new to the interface. A recovery while
+// the computer is locked leaves it open, already followed.
+var vaultOpening = map[agentv1.Action]bool{
+	agentv1.Action_ACTION_OPEN_VAULT:    true,
+	agentv1.Action_ACTION_CREATE_VAULT:  true,
+	agentv1.Action_ACTION_RECOVER_VAULT: true,
 }
 
 // reloadCurrent follows an explicit import into the already open space.
