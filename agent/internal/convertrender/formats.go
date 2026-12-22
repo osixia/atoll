@@ -21,9 +21,21 @@ const (
 	OfficeODT
 	OfficeODS
 	OfficeODP
+	OfficeOTT
+	OfficeOTS
+	OfficeOTP
 	OfficeDOCX
 	OfficeXLSX
 	OfficePPTX
+	OfficeDOCM
+	OfficeXLSM
+	OfficePPTM
+	OfficeDOTX
+	OfficeXLTX
+	OfficePOTX
+	OfficeDOTM
+	OfficeXLTM
+	OfficePOTM
 	OfficeDOC
 	OfficeXLS
 	OfficePPT
@@ -31,11 +43,17 @@ const (
 )
 
 // filter is the import filter of LibreOffice for the format: the document
-// is opened by this one alone, never by what LibreOffice would detect.
+// is opened by this one alone, never by what LibreOffice would detect. A
+// document or a template with macros opens as any other: the profile runs
+// no macro (profileSettings).
 func (o Office) filter() string {
 	return map[Office]string{
 		OfficeODT: "writer8", OfficeODS: "calc8", OfficeODP: "impress8",
+		OfficeOTT: "writer8_template", OfficeOTS: "calc8_template", OfficeOTP: "impress8_template",
 		OfficeDOCX: "MS Word 2007 XML", OfficeXLSX: "Calc MS Excel 2007 XML", OfficePPTX: "Impress MS PowerPoint 2007 XML",
+		OfficeDOCM: "MS Word 2007 XML VBA", OfficeXLSM: "Calc MS Excel 2007 VBA XML", OfficePPTM: "Impress MS PowerPoint 2007 XML VBA",
+		OfficeDOTX: "MS Word 2007 XML Template", OfficeXLTX: "Calc MS Excel 2007 XML Template", OfficePOTX: "Impress MS PowerPoint 2007 XML Template",
+		OfficeDOTM: "MS Word 2007 XML Template", OfficeXLTM: "Calc MS Excel 2007 XML Template", OfficePOTM: "Impress MS PowerPoint 2007 XML Template",
 		OfficeDOC: "MS Word 97", OfficeXLS: "MS Excel 97", OfficePPT: "MS PowerPoint 97",
 		OfficeRTF: "Rich Text Format",
 	}[o]
@@ -57,9 +75,10 @@ func officeHead(head []byte) bool {
 // officeFormat tells the format of the office document of path, strictly:
 // an OpenDocument whose first entry is its stored mimetype, an Office Open
 // XML whose [Content_Types].xml names exactly one main part, present, of a
-// document, a workbook or a presentation, an OLE compound file with the
+// document, a workbook or a presentation, or of their templates, with or
+// without macros, an OLE compound file with the
 // stream of a Word, Excel or PowerPoint document, or RTF. Anything else,
-// any zip, a template, a document with macros, is not converted.
+// any zip, is not converted.
 func officeFormat(path string) (Office, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -104,13 +123,8 @@ func openDocument(f io.ReaderAt) (Office, error) {
 		return notOffice, fail(reasonUnsupported, "mimetype of an OpenDocument")
 	}
 	body := header + len("mimetype")
-	switch string(h[body : body+int(size)]) {
-	case "application/vnd.oasis.opendocument.text":
-		return OfficeODT, nil
-	case "application/vnd.oasis.opendocument.spreadsheet":
-		return OfficeODS, nil
-	case "application/vnd.oasis.opendocument.presentation":
-		return OfficeODP, nil
+	if kind, ok := openDocumentTypes[string(h[body:body+int(size)])]; ok {
+		return kind, nil
 	}
 	return notOffice, fail(reasonUnsupported, "OpenDocument of another kind")
 }
@@ -118,13 +132,33 @@ func openDocument(f io.ReaderAt) (Office, error) {
 // maxContentTypes bounds [Content_Types].xml, read in memory.
 const maxContentTypes = 1 << 20
 
+// The mimetypes of the OpenDocument converted: texts, spreadsheets and
+// presentations, and their templates.
+var openDocumentTypes = map[string]Office{
+	"application/vnd.oasis.opendocument.text":                  OfficeODT,
+	"application/vnd.oasis.opendocument.spreadsheet":           OfficeODS,
+	"application/vnd.oasis.opendocument.presentation":          OfficeODP,
+	"application/vnd.oasis.opendocument.text-template":         OfficeOTT,
+	"application/vnd.oasis.opendocument.spreadsheet-template":  OfficeOTS,
+	"application/vnd.oasis.opendocument.presentation-template": OfficeOTP,
+}
+
 // The content types of the main part of the documents converted (ECMA-376,
-// part 1, 11.3.10, 12.3.23, 13.3.6); those of templates, of documents with
-// macros, are not among them.
+// part 1, 11.3.10, 12.3.23, 13.3.6; [MS-OFFMACRO2]): documents, workbooks
+// and presentations, with or without macros, and their templates.
 var mainParts = map[string]Office{
 	"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml":   OfficeDOCX,
 	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml":         OfficeXLSX,
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml": OfficePPTX,
+	"application/vnd.ms-word.document.macroEnabled.main+xml":                             OfficeDOCM,
+	"application/vnd.ms-excel.sheet.macroEnabled.main+xml":                               OfficeXLSM,
+	"application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml":                   OfficePPTM,
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml":   OfficeDOTX,
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml":      OfficeXLTX,
+	"application/vnd.openxmlformats-officedocument.presentationml.template.main+xml":     OfficePOTX,
+	"application/vnd.ms-word.template.macroEnabledTemplate.main+xml":                     OfficeDOTM,
+	"application/vnd.ms-excel.template.macroEnabled.main+xml":                            OfficeXLTM,
+	"application/vnd.ms-powerpoint.template.macroEnabled.main+xml":                       OfficePOTM,
 }
 
 func officeOpenXML(f io.ReaderAt, size int64) (Office, error) {

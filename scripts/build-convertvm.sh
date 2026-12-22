@@ -39,8 +39,12 @@ cp -r "$root/usr/share/fonts/truetype/dejavu" "$image/usr/share/fonts/truetype/"
 [[ -z "$(find "$image/usr/share/fonts" -type l)" ]] || { echo "Links among the fonts." >&2; exit 1; }
 
 # LibreOffice: the root it runs in, from the tree, its absolute links kept,
-# which lead inside it.
-office_packages=(libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui fonts-opensymbol)
+# which lead inside it. Its fonts, all those of the tree: DejaVu, OpenSymbol,
+# and Liberation (Arial, Times New Roman, Courier New), Carlito (Calibri)
+# and Caladea (Cambria), of the same widths as the fonts of Office, so that
+# a document keeps its pages.
+office_packages=(libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui fonts-opensymbol
+	fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea)
 sysvm_packages "${office_packages[@]}"
 office="$work/office"
 mkdir -p "$office"/{proc,dev,tmp,work,etc,usr/lib,usr/share,lib64}

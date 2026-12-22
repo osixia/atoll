@@ -138,6 +138,18 @@ func TestOfficeFormat(t *testing.T) {
 		"xls of 95": {cfb("Book"), OfficeXLS},
 		"ppt":       {cfb("PowerPoint Document", "Current User"), OfficePPT},
 		"rtf":       {[]byte(`{\rtf1\ansi Bonjour}`), OfficeRTF},
+		"ott":       {odf(t, "application/vnd.oasis.opendocument.text-template"), OfficeOTT},
+		"ots":       {odf(t, "application/vnd.oasis.opendocument.spreadsheet-template"), OfficeOTS},
+		"otp":       {odf(t, "application/vnd.oasis.opendocument.presentation-template"), OfficeOTP},
+		"docm":      {ooxml(t, "application/vnd.ms-word.document.macroEnabled.main+xml", "word/document.xml"), OfficeDOCM},
+		"xlsm":      {ooxml(t, "application/vnd.ms-excel.sheet.macroEnabled.main+xml", "xl/workbook.xml"), OfficeXLSM},
+		"pptm":      {ooxml(t, "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml", "ppt/presentation.xml"), OfficePPTM},
+		"dotx":      {ooxml(t, "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml", "word/document.xml"), OfficeDOTX},
+		"xltx":      {ooxml(t, "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml", "xl/workbook.xml"), OfficeXLTX},
+		"potx":      {ooxml(t, "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml", "ppt/presentation.xml"), OfficePOTX},
+		"dotm":      {ooxml(t, "application/vnd.ms-word.template.macroEnabledTemplate.main+xml", "word/document.xml"), OfficeDOTM},
+		"xltm":      {ooxml(t, "application/vnd.ms-excel.template.macroEnabled.main+xml", "xl/workbook.xml"), OfficeXLTM},
+		"potm":      {ooxml(t, "application/vnd.ms-powerpoint.template.macroEnabled.main+xml", "ppt/presentation.xml"), OfficePOTM},
 	} {
 		if got, err := recognized(t, c.b); got != c.want || err != nil {
 			t.Errorf("%s: %v %v", name, got, err)
@@ -147,8 +159,9 @@ func TestOfficeFormat(t *testing.T) {
 		"any zip":                 zipOf(t, entry{"photo.jpg", "x", false}, entry{"notes.txt", "y", false}),
 		"odg":                     odf(t, "application/vnd.oasis.opendocument.graphics"),
 		"mimetype compressed":     zipOf(t, entry{"mimetype", "application/vnd.oasis.opendocument.text", false}),
-		"docm":                    ooxml(t, "application/vnd.ms-word.document.macroEnabled.main+xml", "word/document.xml"),
-		"dotx":                    ooxml(t, "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml", "word/document.xml"),
+		"xlam add-in":             ooxml(t, "application/vnd.ms-excel.addin.macroEnabled.main+xml", "xl/workbook.xml"),
+		"ppsx slide show":         ooxml(t, "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml", "ppt/presentation.xml"),
+		"odt master":              odf(t, "application/vnd.oasis.opendocument.text-master"),
 		"main part missing":       zipOf(t, entry{"[Content_Types].xml", `<Types><Override PartName="/word/document.xml" ContentType="` + docx + `"/></Types>`, false}),
 		"two main parts":          zipOf(t, entry{"[Content_Types].xml", `<Types><Override PartName="/a.xml" ContentType="` + docx + `"/><Override PartName="/b.xml" ContentType="` + xlsx + `"/></Types>`, false}, entry{"a.xml", "", false}, entry{"b.xml", "", false}),
 		"content types not xml":   zipOf(t, entry{"[Content_Types].xml", "<Types><Override", false}),
@@ -316,6 +329,38 @@ func libreOffice(t *testing.T) *OfficeTools {
 	return &OfficeTools{Program: program, Timeout: 90 * time.Second}
 }
 
+// withMacroTemplate gives the template of b, an Office Open XML template,
+// its main part told as a template with macros.
+func withMacroTemplate(t *testing.T, b []byte) []byte {
+	t.Helper()
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []entry
+	for _, f := range z.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(r)
+		r.Close()
+		if f.Name == "[Content_Types].xml" {
+			s := string(body)
+			for from, to := range map[string]string{
+				"application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml": "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml":    "application/vnd.ms-excel.template.macroEnabled.main+xml",
+				"application/vnd.openxmlformats-officedocument.presentationml.template.main+xml":   "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
+			} {
+				s = strings.ReplaceAll(s, from, to)
+			}
+			body = []byte(s)
+		}
+		out = append(out, entry{f.Name, string(body), false})
+	}
+	return zipOf(t, out...)
+}
+
 // flatPresentation is a presentation of one slide, in the flat XML of
 // OpenDocument, which LibreOffice opens as a presentation.
 const flatPresentation = `<?xml version="1.0" encoding="UTF-8"?>
@@ -354,10 +399,24 @@ func TestOfficeWithLibreOffice(t *testing.T) {
 		{text, "odt", OfficeODT}, {text, "docx", OfficeDOCX}, {text, "doc", OfficeDOC}, {text, "rtf", OfficeRTF},
 		{table, "ods", OfficeODS}, {table, "xlsx", OfficeXLSX}, {table, "xls", OfficeXLS},
 		{slides, "pptx", OfficePPTX}, {slides, "ppt", OfficePPT}, {slides, "odp", OfficeODP},
+		{text, "docm:MS Word 2007 XML VBA", OfficeDOCM}, {table, "xlsm:Calc MS Excel 2007 VBA XML", OfficeXLSM},
+		{slides, "pptm:Impress MS PowerPoint 2007 XML VBA", OfficePPTM},
+		{text, "dotx:MS Word 2007 XML Template", OfficeDOTX}, {table, "xltx:Calc MS Excel 2007 XML Template", OfficeXLTX},
+		{slides, "potx:Impress MS PowerPoint 2007 XML Template", OfficePOTX},
+		{text, "ott:writer8_template", OfficeOTT}, {table, "ots:calc8_template", OfficeOTS}, {slides, "otp:impress8_template", OfficeOTP},
+		// LibreOffice writes no template with macros: one without, its
+		// main part told as with them.
+		{text, "dotx:MS Word 2007 XML Template", OfficeDOTM}, {table, "xltx:Calc MS Excel 2007 XML Template", OfficeXLTM},
+		{slides, "potx:Impress MS PowerPoint 2007 XML Template", OfficePOTM},
 	} {
-		t.Run(c.to, func(t *testing.T) {
+		// The name is that of the format told, and makes the folder of the
+		// profile, a URL: no « # » of a name given twice.
+		t.Run(strconv.Itoa(int(c.want)), func(t *testing.T) {
 			path := convert(t, c.from, c.to)
 			b, _ := os.ReadFile(path)
+			if c.want == OfficeDOTM || c.want == OfficeXLTM || c.want == OfficePOTM {
+				b = withMacroTemplate(t, b)
+			}
 			work := t.TempDir()
 			doc := filepath.Join(work, "document")
 			_ = os.WriteFile(doc, b, 0o600)

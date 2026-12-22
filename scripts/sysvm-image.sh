@@ -19,9 +19,11 @@ SYSVM_PACKAGES=(
 	bluez bluez-alsa-utils libasound2-plugin-bluez
 	# conversion VM of the sends made safe: poppler opens the PDF, fontconfig
 	# and DejaVu stand for the fonts a PDF does not carry; LibreOffice without
-	# interface turns the office documents into PDF
+	# interface turns the office documents into PDF, Liberation, Carlito and
+	# Caladea standing for the fonts of Office with the same widths
 	poppler-utils fontconfig-config fonts-dejavu-core
 	libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui
+	fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
 	# the firmware of the network cards and Bluetooth adapters
 	firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek firmware-misc-nonfree
 )
