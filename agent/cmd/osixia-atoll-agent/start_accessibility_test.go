@@ -45,6 +45,18 @@ func TestStartAccessibilityLockOriginsAfterReload(t *testing.T) {
 		if _, err = store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 			t.Fatal(err)
 		}
+		if i > 0 {
+			// Locked for everyone before, the administrator's value went
+			// (ARCHITECTURE.md 8.2): given again here, now free.
+			asked := store.Computer()
+			if asked.StartHighContrast != nil {
+				t.Fatalf("administrator's value back: %+v", asked.StartHighContrast)
+			}
+			asked.StartHighContrast = imposed
+			if _, err := store.SetComputer(asked); err != nil {
+				t.Fatal(err)
+			}
+		}
 		store, err = policystore.Open(dir)
 		if err != nil {
 			t.Fatal(err)

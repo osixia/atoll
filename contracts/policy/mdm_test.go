@@ -422,3 +422,29 @@ func TestNetworkLocks(t *testing.T) {
 		}
 	}
 }
+
+// Locked for everyone, what the administrator fixed or lifted goes; the
+// rest stays, the value in force the same.
+func TestWithoutLockedForAll(t *testing.T) {
+	on := &Setting[Permission]{Value: true, Imposed: true}
+	local := Policy{Camera: on, USB: on, WiFi: on, Lifted: []string{"bluetooth", "camera", "microphone"}}
+	locks := map[string]Lock{"camera": LockAll, "microphone": LockAll, "usb": LockPerson}
+	m := &MDMLayer[Policy]{Document: Policy{Camera: &Setting[Permission]{}, Microphone: &Setting[Permission]{}}, Locks: locks}
+	got, cleared := WithoutLockedForAll(local, locks)
+	if !slices.Equal(cleared, []string{"camera", "microphone"}) || got.Camera != nil || got.USB != on || got.WiFi != on || !slices.Equal(got.Lifted, []string{"bluetooth"}) {
+		t.Fatalf("cleared %v: %+v", cleared, got)
+	}
+	if local.Camera != on || len(local.Lifted) != 3 {
+		t.Fatal("the document given changed")
+	}
+	if !reflect.DeepEqual(ResolvePolicy(got, m), ResolvePolicy(local, m)) {
+		t.Fatal("value in force changed")
+	}
+	if again, cleared := WithoutLockedForAll(got, locks); cleared != nil || !reflect.DeepEqual(again, got) {
+		t.Fatalf("cleared twice: %v", cleared)
+	}
+	c, cleared := WithoutLockedForAll(Computer{Lifted: []string{"export"}}, map[string]Lock{"export": LockAll})
+	if !slices.Equal(cleared, []string{"export"}) || c.Lifted != nil {
+		t.Fatalf("computer %v %+v", cleared, c)
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -364,6 +366,11 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now ti
 	if s.mdm != nil && len(fresh) == 0 && !listsChanged {
 		return false, nil
 	}
+	// A clearing left halfway completes first: next may relax a setting
+	// whose former value of the administrator would come back.
+	if err := s.clearLockedForAll(s.mdm); err != nil {
+		return false, err
+	}
 	adminBefore := s.computerNow().AdminDurationMinutes()
 	committed, err := s.publishMDM(next)
 	if !committed {
@@ -371,11 +378,63 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now ti
 	}
 	s.mdm = next
 	clear(s.revisions)
+	// Done again at the next start or installation when cut or failed.
+	if clearErr := s.clearLockedForAll(next); clearErr != nil {
+		log.Printf("policy: clearing what the MDM locks for everyone: %v", clearErr)
+	}
 	if after := s.computerNow().AdminDurationMinutes(); s.adminMinutes != nil && after != adminBefore {
 		s.adminMinutes(after)
 	}
 	s.pruneFiles()
 	return true, err
+}
+
+// clearLockedForAll removes from the documents of the local administrator
+// what they fixed or lifted of the settings m locks for everyone
+// (ARCHITECTURE.md 8.2, « Qui verrouille »), file by file, each written
+// whole, the memory following each file written: relaxed later, such a
+// setting starts again from what the MDM gives. It changes nothing in
+// force, the MDM's value holding these settings; done again at each start
+// and before each installation, it completes a clearing a cut or a failed
+// write left halfway. It logs each setting cleared, never its value. The
+// caller holds s.mu.
+func (s *Store) clearLockedForAll(m *mdmState) error {
+	if m == nil {
+		return nil
+	}
+	var errs []error
+	if layer := m.computerLayer(); layer != nil {
+		if c, cleared := policy.WithoutLockedForAll(s.computer, layer.Locks); cleared != nil {
+			if err := write(filepath.Join(s.dir, computerFile), c, reflect.DeepEqual(c, policy.Computer{})); err != nil {
+				errs = append(errs, err)
+			} else {
+				s.computer = c
+				log.Printf("policy: locked for everyone by the MDM, cleared from the configuration of the computer: %v", cleared)
+			}
+		}
+	}
+	for _, person := range slices.Sorted(maps.Keys(s.people)) {
+		layer := m.personLayer(person)
+		if layer == nil {
+			continue
+		}
+		p, cleared := policy.WithoutLockedForAll(s.people[person], layer.Locks)
+		if cleared == nil {
+			continue
+		}
+		empty := reflect.DeepEqual(p, policy.Policy{})
+		if err := write(filepath.Join(s.dir, peopleDir, person+".json"), p, empty); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if empty {
+			delete(s.people, person)
+		} else {
+			s.people[person] = p
+		}
+		log.Printf("policy: locked for everyone by the MDM, cleared from the policy of %s: %v", person, cleared)
+	}
+	return errors.Join(errs...)
 }
 
 func marshalAnchor(a policy.MDMAnchor) ([]byte, error) {

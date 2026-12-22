@@ -94,6 +94,11 @@ func Open(dir string) (*Store, error) {
 	if err := s.loadMDM(); err != nil {
 		return nil, err
 	}
+	// Completes a clearing cut after the installation of the MDM's
+	// documents: inert until then, the MDM's value holding.
+	if err := s.clearLockedForAll(s.mdm); err != nil {
+		log.Printf("policy: clearing what the MDM locks for everyone: %v", err)
+	}
 	return s, nil
 }
 

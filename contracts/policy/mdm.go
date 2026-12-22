@@ -438,6 +438,39 @@ func ResolveOrganization(local Organization, m *Organization, managed bool) Orga
 	return out
 }
 
+// WithoutLockedForAll is doc, a document of the local administrator (the
+// policy of a person, the configuration of the computer), without what it
+// fixed or lifted of the settings locks holds for everyone
+// (ARCHITECTURE.md 8.2, « Qui verrouille »): relaxed later, such a setting
+// starts again from what the MDM gives. The value in force is the same
+// with or without them (resolve). It returns the settings cleared, sorted,
+// none when doc is unchanged.
+func WithoutLockedForAll[T Policy | Computer](doc T, locks map[string]Lock) (T, []string) {
+	v := reflect.ValueOf(&doc).Elem()
+	var cleared []string
+	for _, f := range documentFields(v.Type()) {
+		if !f.mark && locks[f.key] == LockAll && !v.Field(f.index).IsZero() {
+			v.Field(f.index).SetZero()
+			cleared = append(cleared, f.key)
+		}
+	}
+	lifted := v.FieldByName("Lifted")
+	var kept []string
+	for _, key := range lifted.Interface().([]string) {
+		if locks[key] != LockAll {
+			kept = append(kept, key)
+		} else if !slices.Contains(cleared, key) {
+			cleared = append(cleared, key)
+		}
+	}
+	if len(cleared) == 0 {
+		return doc, nil
+	}
+	lifted.Set(reflect.ValueOf(kept))
+	slices.Sort(cleared)
+	return doc, cleared
+}
+
 // resolve fills out, field by field, with the value in force
 // (ARCHITECTURE.md 8.2): the one the MDM locks for everyone; else the one
 // the administrator imposes (a setting imposed, or a rule given), or
