@@ -71,16 +71,21 @@ type mdmState struct {
 	organization *mdmDoc
 	computer     *mdmDoc
 	people       map[string]*mdmDoc
+	// copies are the documents of the MDM a person added here holds, by
+	// her identifier, copied from another person (mdm_copy.go): the
+	// document of that person, as signed, until the MDM gives her own.
+	copies map[string]*mdmDoc
 	// lists are the revocation lists kept; nil, none yet or not read (the
 	// documents of the system alone, loadSystemMDM).
 	lists *orgca.Lists
 }
 
 func (m *mdmState) personLayer(person string) *policy.MDMLayer[policy.Policy] {
-	if m == nil || m.people[person] == nil {
+	d := m.personDoc(person)
+	if d == nil {
 		return nil
 	}
-	c := m.people[person].checked
+	c := d.checked
 	return &policy.MDMLayer[policy.Policy]{Document: c.Policy, Locks: c.Locks}
 }
 
@@ -117,7 +122,10 @@ func (m *mdmState) set(d *mdmDoc) {
 	case policy.MDMComputer:
 		m.computer = d
 	default:
+		// Her own document takes the place of a copy she held, in the
+		// same set published.
 		m.people[d.checked.Person] = d
+		delete(m.copies, d.checked.Person)
 	}
 }
 
@@ -161,7 +169,7 @@ func (s *Store) readMDM(systemOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("MDM: %w", err)
 	}
-	m := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
+	m := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}, copies: map[string]*mdmDoc{}}
 	load := func(kind, person string) error {
 		raw, err := readPrivate(s.mdmPath(kind, person), policy.MaxMDMDocument)
 		if err != nil || raw == nil {
@@ -214,6 +222,9 @@ func (s *Store) readMDM(systemOnly bool) error {
 		if err := load(policy.MDMPerson, person); err != nil {
 			return fmt.Errorf("MDM, personne %s : %w", person, err)
 		}
+	}
+	if err := s.readCopies(m); err != nil {
+		return fmt.Errorf("MDM, copies : %w", err)
 	}
 	if m.lists, err = s.readLists(anchor); err != nil {
 		return fmt.Errorf("MDM, listes de révocation : %w", err)
@@ -341,7 +352,7 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now ti
 		return false, errOtherMDM
 	}
 	anchor.Authorities = slices.Clone(anchor.Authorities)
-	next := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
+	next := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}, copies: map[string]*mdmDoc{}}
 	if s.mdm != nil {
 		next = s.mdm.clone()
 	}
@@ -355,6 +366,10 @@ func (m *mdmState) clone() *mdmState {
 	next.people = make(map[string]*mdmDoc, len(m.people))
 	for k, v := range m.people {
 		next.people[k] = v
+	}
+	next.copies = maps.Clone(m.copies)
+	if next.copies == nil {
+		next.copies = map[string]*mdmDoc{}
 	}
 	return &next
 }
@@ -506,7 +521,7 @@ func (s *Store) installMDM(next *mdmState, anchorChanged bool, raws, lists [][]b
 		next.set(d)
 		fresh = append(fresh, d)
 	}
-	if len(next.people) > maxPeople {
+	if len(next.people)+len(next.copies) > maxPeople {
 		return false, errors.New("MDM: too many people")
 	}
 	// The CAs retired still in use: those of the documents kept, until
@@ -613,7 +628,8 @@ func (s *Store) clearLockedForAll(m *mdmState) error {
 // at each start, until another takes its place.
 func (m *mdmState) retired(former *mdmState) ([][]byte, error) {
 	var kept [][]byte
-	for _, d := range append([]*mdmDoc{m.organization, m.computer}, slices.Collect(maps.Values(m.people))...) {
+	docs := append([]*mdmDoc{m.organization, m.computer}, slices.Collect(maps.Values(m.people))...)
+	for _, d := range append(docs, slices.Collect(maps.Values(m.copies))...) {
 		if d != nil {
 			kept = append(kept, d.checked.Certificate)
 		}

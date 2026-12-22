@@ -271,6 +271,9 @@ func (s *Store) WithInitialImages(use func(map[string]bool)) {
 		for person := range s.mdm.people {
 			people[person] = policy.Policy{}
 		}
+		for person := range s.mdm.copies {
+			people[person] = policy.Policy{}
+		}
 	}
 	for person := range people {
 		for _, rule := range s.personNow(person).Islets {
@@ -363,7 +366,8 @@ func (s *Store) updatePerson(person string, next func(former policy.Policy, m *p
 }
 
 // Remove removes the policy of person, removed from this computer: that of
-// the administrator; what the MDM gives stays its own, until it says
+// the administrator, with the copy of the rules of the MDM she held
+// (mdm_copy.go); what the MDM gives her stays its own, until it says
 // otherwise.
 func (s *Store) Remove(person string) error {
 	if !validPerson(person) {
@@ -371,6 +375,11 @@ func (s *Store) Remove(person string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The copy of the rules of the MDM she held goes with her; her own
+	// document stays the MDM's.
+	if err := s.dropCopy(person); err != nil {
+		return err
+	}
 	if _, ok := s.people[person]; !ok {
 		return nil
 	}

@@ -79,7 +79,8 @@ message Protections {
   bool administrator_code = 5;
 }
 
-// Person is a person of the computer, by the identifier the MDM gave her.
+// Person is a person of the computer, by the identifier the MDM gave her,
+// or, local, the one the computer gave her.
 message Person {
   string id = 1;
   // She opened her space once at least.
@@ -88,6 +89,12 @@ message Person {
   uint64 policy_revision = 3;
   // All her islets, those she added included.
   repeated Islet islets = 4;
+  // Added on the computer (ARCHITECTURE.md 8.2, « Personne ajoutée sur
+  // place, avec un MDM »): the MDM gave her no document of her own yet.
+  bool local = 5;
+  // The person whose rules of the MDM she holds a copy of, as the MDM
+  // names her; empty without.
+  string copied_from = 6;
 }
 
 message Islet {

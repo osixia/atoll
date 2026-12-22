@@ -901,7 +901,8 @@ func (x *Protections) GetAdministratorCode() bool {
 	return false
 }
 
-// Person is a person of the computer, by the identifier the MDM gave her.
+// Person is a person of the computer, by the identifier the MDM gave her,
+// or, local, the one the computer gave her.
 type Person struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -910,7 +911,13 @@ type Person struct {
 	// The revision applied of her policy, 0 for none.
 	PolicyRevision uint64 `protobuf:"varint,3,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
 	// All her islets, those she added included.
-	Islets        []*Islet `protobuf:"bytes,4,rep,name=islets,proto3" json:"islets,omitempty"`
+	Islets []*Islet `protobuf:"bytes,4,rep,name=islets,proto3" json:"islets,omitempty"`
+	// Added on the computer (ARCHITECTURE.md 8.2, « Personne ajoutée sur
+	// place, avec un MDM »): the MDM gave her no document of her own yet.
+	Local bool `protobuf:"varint,5,opt,name=local,proto3" json:"local,omitempty"`
+	// The person whose rules of the MDM she holds a copy of, as the MDM
+	// names her; empty without.
+	CopiedFrom    string `protobuf:"bytes,6,opt,name=copied_from,json=copiedFrom,proto3" json:"copied_from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -971,6 +978,20 @@ func (x *Person) GetIslets() []*Islet {
 		return x.Islets
 	}
 	return nil
+}
+
+func (x *Person) GetLocal() bool {
+	if x != nil {
+		return x.Local
+	}
+	return false
+}
+
+func (x *Person) GetCopiedFrom() string {
+	if x != nil {
+		return x.CopiedFrom
+	}
+	return ""
 }
 
 type Islet struct {
@@ -1457,12 +1478,15 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x0ehardened_chain\x18\x02 \x01(\bR\rhardenedChain\x12%\n" +
 	"\x0edisk_encrypted\x18\x03 \x01(\bR\rdiskEncrypted\x12\x10\n" +
 	"\x03tpm\x18\x04 \x01(\bR\x03tpm\x12-\n" +
-	"\x12administrator_code\x18\x05 \x01(\bR\x11administratorCode\"\x95\x01\n" +
+	"\x12administrator_code\x18\x05 \x01(\bR\x11administratorCode\"\xcc\x01\n" +
 	"\x06Person\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\astarted\x18\x02 \x01(\bR\astarted\x12'\n" +
 	"\x0fpolicy_revision\x18\x03 \x01(\x04R\x0epolicyRevision\x128\n" +
-	"\x06islets\x18\x04 \x03(\v2 .osixia.atoll.mdmreport.v1.IsletR\x06islets\"c\n" +
+	"\x06islets\x18\x04 \x03(\v2 .osixia.atoll.mdmreport.v1.IsletR\x06islets\x12\x14\n" +
+	"\x05local\x18\x05 \x01(\bR\x05local\x12\x1f\n" +
+	"\vcopied_from\x18\x06 \x01(\tR\n" +
+	"copiedFrom\"c\n" +
 	"\x05Islet\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x18\n" +

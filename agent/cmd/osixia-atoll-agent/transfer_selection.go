@@ -19,7 +19,9 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-func (t *policyTransfer) archive(s *agentv1.TransferSelection, omitted *referenceOmissions) (policybundle.Archive, error) {
+// archive is what s exports; local, for a duplication on this computer
+// (person_duplicate.go).
+func (t *policyTransfer) archive(s *agentv1.TransferSelection, omitted *referenceOmissions, local bool) (policybundle.Archive, error) {
 	if s == nil {
 		return policybundle.Archive{}, errors.New("Choisissez ce que vous voulez exporter.")
 	}
@@ -62,8 +64,17 @@ func (t *policyTransfer) archive(s *agentv1.TransferSelection, omitted *referenc
 				}
 			}
 		}
+		// The document of the MDM that holds her, as signed, for a copy at
+		// the import (ARCHITECTURE.md 8.2, « Personne ajoutée sur place,
+		// avec un MDM »): with her policy alone; out of this computer, only
+		// when every secret of her policy is chosen, the signed bytes
+		// carrying them all.
+		var mdm []byte
+		if p.Policy && (local || len(policybundle.WithSecrets(v, p.Secrets).WiFiNetworks) == len(v.WiFiNetworks)) {
+			mdm = t.store.MDMDocument(p.Key)
+		}
 		v = policybundle.WithSecrets(v, p.Secrets)
-		person := policybundle.Person{Key: p.Key, Name: name, Policy: v, RequestedSecrets: slices.Clone(p.Secrets), RequestedCatalogs: p.Catalogs, Secrets: slices.DeleteFunc(slices.Clone(p.Secrets), func(key string) bool { return !policybundle.PolicySecret(key) }), Settings: p.Settings}
+		person := policybundle.Person{Key: p.Key, Name: name, Policy: v, MDM: mdm, RequestedSecrets: slices.Clone(p.Secrets), RequestedCatalogs: p.Catalogs, Secrets: slices.DeleteFunc(slices.Clone(p.Secrets), func(key string) bool { return !policybundle.PolicySecret(key) }), Settings: p.Settings}
 		if err := t.addBaseIslets(&person, p.Islets); err != nil {
 			return a, err
 		}
@@ -183,6 +194,7 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 						}
 					}
 					from.Policy = policy.Policy{Islets: islets}
+					from.MDM = nil
 				}
 				if p.Settings && !from.Settings || p.Catalogs && from.Catalogs == nil {
 					return errors.New("Choix indisponible dans cet export.")
@@ -350,7 +362,7 @@ func startAccessibilityProposed(c *policy.Computer, now *agentv1.StartAccessibil
 // durable. A failure before publication leaves at most inaccessible policies,
 // never a partly prepared person or an overwritten existing account.
 func (p *persons) Import(from []policybundle.Person, store interface {
-	ImportPerson(string, policy.Policy) (bool, error)
+	ImportPersonFrom(string, policy.Policy, []byte) (bool, error)
 }, operation string, beforePublish func([]string) error, prepare ...func(string, policybundle.Person) error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -376,7 +388,9 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 		if err != nil {
 			return err
 		}
-		if _, err := store.ImportPerson(id, person.Policy); err != nil {
+		// On a computer an MDM manages, she holds a copy of the rules of
+		// the MDM of the person copied, if it checks here.
+		if _, err := store.ImportPersonFrom(id, person.Policy, person.MDM); err != nil {
 			return fmt.Errorf("Les règles de %s n’ont pas pu être préparées : %w", person.Name, err)
 		}
 		if len(prepare) > 0 {

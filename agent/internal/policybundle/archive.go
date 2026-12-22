@@ -55,6 +55,10 @@ type Person struct {
 	// (ARCHITECTURE.md 8.6), stands for what is hers but her policy:
 	// sealed under her code, none of it in the manifest.
 	Activation *Activation `json:"activation,omitempty"`
+	// MDM is the document of the MDM that held her policy, as signed,
+	// untrusted: the computer that imports her copies it only if it
+	// checks there (policystore.ImportPersonFrom).
+	MDM []byte `json:"mdm,omitempty"`
 }
 
 // Activation is the part of a person sealed under her activation code, drawn
@@ -176,7 +180,7 @@ func (a Archive) validate(requireImages bool) error {
 			}
 			delete(expected, secret)
 		}
-		if len(p.Islets) > 64 {
+		if len(p.Islets) > 64 || len(p.MDM) > policy.MaxMDMDocument {
 			return invalid
 		}
 		// Sealed, nothing of hers but her policy in the manifest.
@@ -266,6 +270,7 @@ func parseArchive(raw []byte) (Archive, error) {
 			Islets       []string             `json:"islets,omitempty"`
 			Secrets      []string             `json:"secrets,omitempty"`
 			Activation   *Activation          `json:"activation,omitempty"`
+			MDM          []byte               `json:"mdm,omitempty"`
 		} `json:"people,omitempty"`
 	}
 	if err := decode(raw, &fields); err != nil {
@@ -291,7 +296,7 @@ func parseArchive(raw []byte) (Archive, error) {
 		if err != nil {
 			return a, err
 		}
-		person := Person{Key: p.Key, Name: p.Name, Policy: v, Islets: p.Islets, Secrets: p.Secrets, Agent: p.Agent, Files: p.Files, Settings: p.Settings, SourceIslets: p.SourceIslets, SourceLayers: p.SourceLayers, Activation: p.Activation}
+		person := Person{Key: p.Key, Name: p.Name, Policy: v, Islets: p.Islets, Secrets: p.Secrets, Agent: p.Agent, Files: p.Files, Settings: p.Settings, SourceIslets: p.SourceIslets, SourceLayers: p.SourceLayers, Activation: p.Activation, MDM: p.MDM}
 		if len(p.Catalogs) > 0 {
 			c, err := catalogtrust.Decode(p.Catalogs)
 			if err != nil {

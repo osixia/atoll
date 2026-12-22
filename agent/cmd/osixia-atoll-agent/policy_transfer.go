@@ -341,7 +341,7 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 			return "", "", err
 		}
 	}
-	a, err := t.archive(r.Transfer, omitted)
+	a, err := t.archive(r.Transfer, omitted, local)
 	if err != nil {
 		return "", "", err
 	}

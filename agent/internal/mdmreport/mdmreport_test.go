@@ -148,6 +148,7 @@ func TestNoFieldForNever(t *testing.T) {
 		"osixia.atoll.mdmreport.v1.Islet.image",
 		"osixia.atoll.mdmreport.v1.Islet.key",
 		"osixia.atoll.mdmreport.v1.Islet.version",
+		"osixia.atoll.mdmreport.v1.Person.copied_from",
 		"osixia.atoll.mdmreport.v1.Person.id",
 		"osixia.atoll.mdmreport.v1.PolicyChange.person",
 		"osixia.atoll.mdmreport.v1.SystemImage.version",
@@ -190,4 +191,28 @@ func noneOfNever(t *testing.T, m proto.Message) {
 			t.Errorf("%q given", n)
 		}
 	}
+}
+
+// A person added on the computer is said local, with the person whose
+// rules of the MDM she holds a copy of; a name that is not an identifier
+// is left out, and a person of the MDM copies nothing.
+func TestStateLocalPeople(t *testing.T) {
+	s := State(Inputs{People: []Person{
+		{ID: "p3", Local: true, CopiedFrom: "p1"},
+		{ID: "p4", Local: true},
+		{ID: "p5", Local: true, CopiedFrom: never[1]},
+		{ID: "p6", CopiedFrom: "p1"},
+	}})
+	if len(s.People) != 4 {
+		t.Fatalf("people: %v", s.People)
+	}
+	for i, want := range []struct {
+		local bool
+		from  string
+	}{{true, "p1"}, {true, ""}, {true, ""}, {false, ""}} {
+		if p := s.People[i]; p.Local != want.local || p.CopiedFrom != want.from {
+			t.Fatalf("%s: %v", p.Id, p)
+		}
+	}
+	noneOfNever(t, s)
 }

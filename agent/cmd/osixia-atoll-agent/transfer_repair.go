@@ -233,7 +233,7 @@ func (t *policyTransfer) repairPendingImport(id, administratorCode, activation s
 			return nil, errors.New("Une image nécessaire manque. Reprenez depuis la clé d’origine.")
 		}
 	}
-	if _, err := t.store.ImportPerson(id, person.Policy); err != nil {
+	if _, err := t.store.ImportPersonFrom(id, person.Policy, person.MDM); err != nil {
 		return nil, err
 	}
 	if err := t.admitted.SetActivation(id, code); err != nil {

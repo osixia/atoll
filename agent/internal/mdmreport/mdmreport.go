@@ -69,13 +69,17 @@ type Protections struct {
 	SecureBoot, HardenedChain, DiskEncrypted, TPM, AdministratorCode bool
 }
 
-// Person is a person of the computer, by the identifier the MDM gave her:
-// one it did not give is not reported.
+// Person is a person of the computer, by the identifier the MDM gave her,
+// or, Local, added on the computer, by the one the computer gave her
+// (policystore.Store.MDMOrigin); CopiedFrom, the person whose rules of the
+// MDM she holds a copy of, as the MDM names her.
 type Person struct {
 	ID             string
 	Started        bool
 	PolicyRevision uint64
 	Islets         []Islet
+	Local          bool
+	CopiedFrom     string
 }
 
 // Islet is an islet of a person: Key, its entry in the policy; Image, the
@@ -116,7 +120,10 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 		if !policy.ValidMDMPerson(p.ID) || len(s.People) == MaxPeople {
 			continue
 		}
-		person := &mdmreportv1.Person{Id: p.ID, Started: p.Started, PolicyRevision: p.PolicyRevision}
+		person := &mdmreportv1.Person{Id: p.ID, Started: p.Started, PolicyRevision: p.PolicyRevision, Local: p.Local}
+		if p.Local {
+			person.CopiedFrom = checkedFunc(policy.ValidMDMPerson, p.CopiedFrom)
+		}
 		for _, i := range p.Islets {
 			if !image.MatchString(i.Image) || len(person.Islets) == MaxIslets {
 				continue

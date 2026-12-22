@@ -43,6 +43,10 @@ func (m *mdmState) inventory(systemOnly bool) []byte {
 	for _, id := range slices.Sorted(maps.Keys(m.people)) {
 		fmt.Fprintf(h, "%s %x\n", id, sha256.Sum256(m.people[id].raw))
 	}
+	// The copies: none adds nothing, a set kept before them reads the same.
+	for _, id := range slices.Sorted(maps.Keys(m.copies)) {
+		fmt.Fprintf(h, "copy %s %x\n", id, sha256.Sum256(m.copies[id].raw))
+	}
 	// The lists: one removed would bring back an older one.
 	lists := m.lists.Raw()
 	for _, id := range slices.Sorted(maps.Keys(lists)) {
@@ -111,6 +115,23 @@ func (s *Store) publishMDM(next *mdmState) (bool, error) {
 	}
 	if err = syncDir(people); err != nil {
 		return false, err
+	}
+	if len(next.copies) != 0 {
+		copies := filepath.Join(stage, copiesDir)
+		if err = os.Mkdir(copies, 0700); err != nil {
+			return false, err
+		}
+		for id, doc := range next.copies {
+			if !validPerson(id) {
+				return false, errMDMInvalid
+			}
+			if err = writeBytes(filepath.Join(copies, id+".json"), doc.raw); err != nil {
+				return false, err
+			}
+		}
+		if err = syncDir(copies); err != nil {
+			return false, err
+		}
 	}
 	if lists := next.lists.Raw(); len(lists) != 0 {
 		revocation := filepath.Join(stage, revocationDir)
