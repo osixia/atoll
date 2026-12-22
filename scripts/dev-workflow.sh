@@ -109,7 +109,7 @@ make build
 sysvm_hold
 # A requested refresh is complete. Each image reuses this same tree.
 unset SYSVM_REFRESH
-for vm in usbvm vpnvm fwvm netvm btvm; do
+for vm in usbvm vpnvm fwvm netvm btvm convertvm; do
 	fingerprint=$(sysvm_fingerprint "$vm")
 	if sysvm_current "$vm" "$fingerprint"; then
 		echo "== $vm : déjà à jour"

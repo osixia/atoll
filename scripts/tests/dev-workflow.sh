@@ -23,7 +23,7 @@ export PATH="$fixture/commands:$PATH"
 export OSIXIA_ATOLL_DEV_GO=go
 unset DESTDIR
 printf 'package fixture\n' >src/agent.go
-for vm in usbvm vpnvm fwvm netvm btvm; do
+for vm in usbvm vpnvm fwvm netvm btvm convertvm; do
 	cat >"scripts/build-$vm.sh" <<EOF
 [[ -z \${SYSVM_REFRESH:-} && -n \${SYSVM_HELD:-} ]] || exit 1
 echo "build $vm" >>"\$TEST_CALLS"
@@ -121,17 +121,17 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -Eq -- "$1" "$TEST_CALLS" || fail "missing $1"; }
 lacks() { if grep -Eq -- "$1" "$TEST_CALLS"; then fail "unexpected $1"; fi; }
 
-# One refresh for all five images, then installation; the next use skips both.
+# One refresh for all six images, then installation; the next use skips both.
 SYSVM_REFRESH=1 bash scripts/dev-workflow.sh run >first.log 2>&1
 has '^refresh$'
-for vm in usbvm vpnvm fwvm netvm btvm; do has "build $vm"; done
+for vm in usbvm vpnvm fwvm netvm btvm convertvm; do has "build $vm"; done
 has 'packages osixia-atoll-agent'
 has 'packages .*osixia-atoll-recover'
 has 'sudo bash scripts/install-packages.sh --dev-hardware'
 touch installed
 : >"$TEST_CALLS"
 bash scripts/dev-workflow.sh run >repeat.log 2>&1
-lacks "build (usbvm|vpnvm|fwvm|netvm|btvm)"
+lacks "build (usbvm|vpnvm|fwvm|netvm|btvm|convertvm)"
 lacks sudo
 has ready
 
@@ -166,7 +166,7 @@ lacks "build (vpnvm|fwvm|netvm)"
 echo '// changed' >>src/agent.go
 : >"$TEST_CALLS"
 bash scripts/dev-workflow.sh run >changed.log 2>&1
-for vm in usbvm vpnvm fwvm netvm btvm; do has "build $vm"; done
+for vm in usbvm vpnvm fwvm netvm btvm convertvm; do has "build $vm"; done
 has nested
 
 # Failed builds and failed dependency discovery cannot reach installation.

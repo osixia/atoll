@@ -17,6 +17,9 @@ SYSVM_PACKAGES=(
 	wireguard-tools strongswan-charon strongswan-libcharon libstrongswan strongswan-swanctl libcharon-extra-plugins libcharon-extauth-plugins
 	# Bluetooth VM
 	bluez bluez-alsa-utils libasound2-plugin-bluez
+	# conversion VM of the sends made safe: poppler opens the PDF, fontconfig
+	# and DejaVu stand for the fonts a PDF does not carry
+	poppler-utils fontconfig-config fonts-dejavu-core
 	# the firmware of the network cards and Bluetooth adapters
 	firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek firmware-misc-nonfree
 )

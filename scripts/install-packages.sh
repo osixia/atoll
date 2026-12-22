@@ -75,7 +75,7 @@ fi
 # An image of a system VM older than the code of osixia-atoll-agent may not speak
 # its contract any more: its agent refuses what it does not know, and the
 # VM starts again in a loop (essai du 27 octobre 2026).
-for vm in usbvm vpnvm fwvm netvm btvm; do
+for vm in usbvm vpnvm fwvm netvm btvm convertvm; do
 	[[ -f bin/$vm/initramfs.cpio && -f bin/$vm/sources ]] || continue
 	if [[ ! -f bin/$vm/VERSIONS ]]; then
 		echo "The image bin/$vm has no versions: make dev builds it." >&2
