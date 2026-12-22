@@ -29,6 +29,10 @@ const base: VaultView = {mode: 'open', first: false, welcome: false, admission: 
   moving: false, done: 0, total: 0, background: 0, recoveryCode: '', persons: null, minSecret: 8,
   accessibility: {screenReader: false, voiceSpeed: 100, highContrast: false, sound: true, by: {}, imposed: {screenReader: false, voiceSpeed: false, highContrast: false}}};
 const firstStart: Partial<VaultView> = {mode: 'welcome', first: true, welcome: true, secret: true};
+// The enrollment of a new computer by a key at its step, the other file
+// offered while its response is awaited.
+const enrolling = (e: Partial<NonNullable<VaultView['enrollment']>>): Partial<VaultView> =>
+  ({mode: 'enroll', organizationFile: e.step === 'write' || e.step === 'response', enrollment: {step: 'write', code: 'K7QM4XHP', error: '', ...e}});
 const wrongSecret = 'Ce code n’ouvre pas votre espace.';
 const wrongCode = 'Ce code n’est pas le bon.';
 
@@ -121,6 +125,15 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'bienvenue-administrateur', label: 'Code de secours pour l’administrateur', view: () => ({...firstStart, forAdministrator: true})},
     {id: 'bienvenue-cle', label: 'Clé de sécurité proposée : le choix, puis le code', view: () => ({...firstStart, welcome: false, keyOffered: true})},
     {id: 'bienvenue-cle-impossible', label: 'Clé de sécurité exigée, impossible ici', view: () => ({mode: 'create', keyRequired: true})},
+  ]},
+  {group: 'Inscription par clé', items: [
+    {id: 'inscription-demande', label: 'Écrire la demande sur la clé', view: () => enrolling({step: 'write'})},
+    {id: 'inscription-sans-cle', label: 'Pas de clé de l’organisation', view: () => enrolling({step: 'write', error: 'Branchez la clé de votre organisation, celle qui porte son fichier, puis réessayez.'})},
+    {id: 'inscription-code', label: 'Clé à porter, code à comparer', view: () => enrolling({step: 'response'})},
+    {id: 'inscription-autre', label: 'Réponse pour un autre ordinateur', view: () => enrolling({step: 'response', error: 'Cette réponse est pour un autre ordinateur. Vérifiez le code avec votre service informatique.'})},
+    {id: 'inscription-expiree', label: 'Réponse expirée', view: () => enrolling({step: 'write', error: 'Cette réponse a expiré, refaites la demande. Cet ordinateur indique le 22/12/2026 à 10:42 : si ce n’est pas l’heure qu’il est, faites-la corriger par votre service informatique.'})},
+    {id: 'inscription-application', label: 'Application après une coupure', view: () => enrolling({step: 'applying'})},
+    {id: 'inscription-prete', label: 'Ordinateur prêt', view: () => enrolling({step: 'ready'})},
   ]},
   {group: 'Connexion', items: [
     {id: 'connexion-chargement', label: 'Chargement', render: () => <StartLoading/>},
@@ -234,6 +247,10 @@ export function previewCall(method: string, ...args: unknown[]): Promise<unknown
     // A key with a file, one taken: the window would start again.
     case 'OrganizationFiles': return later({files: [{busId: '1-1', path: '/osixia-atoll.atollorg', size: 512, name: 'osixia-atoll.atollorg', device: 'Clé USB'}], unreadable: []}, 600);
     case 'UseOrganizationFile': return later(view);
+    // The request written, the key read: a response for this computer, the
+    // computer ready.
+    case 'WriteEnrollmentRequest': return later(set({enrollment: {step: 'response', code: view.enrollment?.code ?? '', error: ''}}), 900);
+    case 'ReadEnrollmentResponse': return later(set({enrollment: {step: 'ready', code: view.enrollment?.code ?? '', error: ''}}), 2000);
     case 'ResetTPM': return later(set(String(args[0]) === '' ? {error: 'Ce n’est pas le code de l’administrateur.'} : {tpmWaiting: false, error: ''}));
     default: return later(view);
   }

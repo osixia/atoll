@@ -15,6 +15,7 @@ import { PasswordInput } from '@/components/password-input';
 import { PageLights, PageWaves } from '@/components/waves';
 import { PreviewPicker, previewCall, previewScreen } from '@/components/preview';
 import { KeyboardWaitingCorner, type WaitingKeyboard } from '@/components/keyboard-waiting';
+import { EnrollmentScreen, type Enrollment } from '@/components/enrollment-screen';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -52,7 +53,9 @@ export interface VaultView {
   places?: Record<string, ScreenPlace> | null;
   // locked: the computer locked, the code of unlocking to type again
   // (ARCHITECTURE.md 11.1.3).
-  mode: 'welcome' | 'open' | 'create' | 'restore' | 'recovered' | 'importNotice' | 'missing' | 'unavailable' | 'who' | 'locked' | 'opening';
+  // enroll: the enrollment of a new computer by a key, in place of its
+  // first start (enrollment-screen.tsx).
+  mode: 'welcome' | 'open' | 'create' | 'restore' | 'recovered' | 'importNotice' | 'missing' | 'unavailable' | 'who' | 'locked' | 'opening' | 'enroll';
   first: boolean; welcome: boolean; admission: boolean; admitted: boolean; secret: boolean;
   // The policy makes or gives the person islets: the welcome says they are
   // on the home.
@@ -60,6 +63,8 @@ export interface VaultView {
   organization: Organization | null;
   // A new computer on our ISO: the welcome offers « Utiliser un fichier d’organisation ».
   organizationFile?: boolean;
+  // The enrollment by a key under way, as osixia-atoll-agent says it.
+  enrollment?: Enrollment;
   retryAfter: number; error: string;
   keyboard: string; layouts: {id: string; name: string}[] | null;
   // The accessibility of the window, the computer's (ARCHITECTURE.md 10.8).
@@ -202,7 +207,7 @@ export function useScreenMotion(screen: string, order: readonly string[] = [], a
 const StartPlaces = createContext<{output?: string; places?: Record<string, ScreenPlace> | null}>({});
 
 // The screens before the space opens.
-const beforeOpening = ['welcome', 'who', 'open', 'create', 'missing', 'unavailable'];
+const beforeOpening = ['welcome', 'enroll', 'who', 'open', 'create', 'missing', 'unavailable'];
 
 function StartScreens() {
   const [view, setView] = useState<VaultView | null>(null);
@@ -230,6 +235,7 @@ function StartScreen({view, setView}: {view: VaultView | null; setView: SetView}
   // Done on our ISO: the session of the person opens, and takes its place.
   if (!view || view.mode === 'opening') return <StartLoading/>;
   if (view.mode === 'welcome' && !emergency) return <FirstStart view={view} setView={setView}/>;
+  if (view.mode === 'enroll' && view.enrollment && !emergency) return <EnrollmentScreen view={view} setView={setView} call={call} otherFile={view.organizationFile && <OrganizationFile disabled={false}/>}/>;
   return <Bare view={view} organization={view.organization} background={view.background} shutdown={!view.moving} setView={setView}>
     <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-auto px-10 pb-16">
       <div className="my-auto flex w-full flex-col items-center"><StartPanel ref={screen} className="max-w-4xl">

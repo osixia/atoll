@@ -63,6 +63,8 @@ func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string
 		log.Printf("enrollment: %v", err)
 		return nil
 	}
+	// The mark of the request written on a key (enrollment_key.go).
+	enrollmentScreen.setDir(dir)
 	store, err := enrollment.OpenStoreWithTPM(dir, deviceKeys())
 	if err != nil {
 		log.Printf("enrollment: %v", err)
@@ -91,6 +93,8 @@ func followKeptOrganization(o *enrollment.Offline, organizationDir string, eligi
 	if o == nil || !eligible {
 		return nil
 	}
+	// The step and the code shown may change.
+	defer enrollmentScreen.changed()
 	switch o.Phase() {
 	case enrollment.PhaseAccepted, enrollment.PhaseApplied:
 		return nil

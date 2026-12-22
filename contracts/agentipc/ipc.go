@@ -143,6 +143,10 @@ func timeFor(action agentv1.Action) time.Duration {
 	case agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_RESTORE_PERSON_DATA,
 		agentv1.Action_ACTION_USE_ORGANIZATION_FILE:
 		return TransferRequestTime
+	// The responses on the keys read, 1 MiB each at most, then the one of
+	// this computer checked and applied (enrollment by a key).
+	case agentv1.Action_ACTION_ENROLLMENT_WRITE_REQUEST, agentv1.Action_ACTION_ENROLLMENT_READ_RESPONSE:
+		return SlowRequestTime
 	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_AUTHORIZE_VAULT_CHANGE, agentv1.Action_ACTION_CREATE_VAULT, agentv1.Action_ACTION_OPEN_VAULT, agentv1.Action_ACTION_RECOVER_VAULT, agentv1.Action_ACTION_CLOSE_VAULT, agentv1.Action_ACTION_CHANGE_VAULT_SECRET, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT:
 		return SlowRequestTime
 	}

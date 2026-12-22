@@ -150,7 +150,7 @@ func respond(args []string) error {
 	if request.DeviceKeyStorage == enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE {
 		storage = "logicielle, sans TPM"
 	}
-	fmt.Printf("demande %x approuvée, inventaire %s, poste %s, clé du poste %s selon lui\n", digest, *inventory, *computer, storage)
+	fmt.Printf("demande %x (code %s) approuvée, inventaire %s, poste %s, clé du poste %s selon lui\n", digest, spacedCode(raw), *inventory, *computer, storage)
 	return nil
 }
 

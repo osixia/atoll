@@ -822,8 +822,27 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 		if keptCatalogsRead(r) {
 			return kept.read(r)
 		}
+		// The enrollment by a key of a new computer that no MDM manages
+		// (enrollment_key.go), and where it is, in every response.
+		if enrollmentAction(r.Action) {
+			// Not while another organization file is taken.
+			mu.Lock()
+			managed := policies != nil && policies.Managed()
+			err := enrollmentScreen.serve(ctx, r, keysSide(usbNow(), computer), offlineEnrollment.Load(), newComputer() && !managed, dir)
+			mu.Unlock()
+			response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				response.Error = err.Error()
+			}
+			response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
+			return response
+		}
 		if r.Action != agentv1.Action_ACTION_USE_ORGANIZATION_FILE {
-			return call(ctx, r)
+			response := call(ctx, r)
+			if response != nil {
+				response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
+			}
+			return response
 		}
 		mu.Lock()
 		side := keysSide(usbNow(), computer)
@@ -849,6 +868,7 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 			log.Printf("organization file: %v", err)
 			response.Error = err.Error()
 		}
+		response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
 		return response
 	}
 }

@@ -35,6 +35,8 @@ func TestStartActions(t *testing.T) {
 		{Action: agentv1.Action_ACTION_SET_INPUT, Input: &agentv1.InputSettings{Accessibility: &agentv1.StartAccessibility{}}},
 		{Action: agentv1.Action_ACTION_SET_INPUT, Input: &agentv1.InputSettings{Keyboard: &agentv1.KeyboardSettings{}}},
 		{Action: agentv1.Action_ACTION_POLICY_FILE, PolicyFile: background},
+		{Action: agentv1.Action_ACTION_ENROLLMENT_WRITE_REQUEST},
+		{Action: agentv1.Action_ACTION_ENROLLMENT_READ_RESPONSE},
 	} {
 		if response := start(ctx, r); response.Error != "" {
 			t.Fatalf("%v refused", r.Action)
@@ -122,6 +124,9 @@ func TestStartState(t *testing.T) {
 	}
 	if r := startState(&agentv1.Response{PolicyFileData: []byte("part"), PolicyFileSize: 9}); string(r.PolicyFileData) != "part" || r.PolicyFileSize != 9 {
 		t.Fatal("part of the background lost")
+	}
+	if r := startState(&agentv1.Response{Enrollment: &agentv1.Enrollment{Step: agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE, Code: "ABCD2345"}}); r.GetEnrollment().GetCode() != "ABCD2345" {
+		t.Fatal("enrollment lost")
 	}
 }
 

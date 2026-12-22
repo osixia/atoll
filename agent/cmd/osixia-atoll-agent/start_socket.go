@@ -26,7 +26,7 @@ import (
 // her security key checked, or « Code oublié »; her
 // first start (activation or administrator code, creation of her space or
 // its refusal, recovery code shown); that of a new computer (organization
-// file read on a key); the end of the wait of the TPM by the administrator
+// file read on a key, its enrollment by a key); the end of the wait of the TPM by the administrator
 // code; the start screen said in use; the accessibility of the start; read
 // the layout of the screens, and the background of the organization, the
 // only file of the policy it reads (startAllowed). Turning off and
@@ -57,6 +57,12 @@ var startActions = map[agentv1.Action]bool{
 	// accepted there, it serves only to open.
 	agentv1.Action_ACTION_USB_ACCEPT: true,
 	agentv1.Action_ACTION_USB_REFUSE: true,
+
+	// The enrollment by a key (enrollment_key.go), refused by
+	// osixia-atoll-agent but on a new computer whose request waits for its
+	// response.
+	agentv1.Action_ACTION_ENROLLMENT_WRITE_REQUEST: true,
+	agentv1.Action_ACTION_ENROLLMENT_READ_RESPONSE: true,
 }
 
 const (
@@ -107,7 +113,7 @@ func withStartActions(call func(context.Context, *agentv1.Request) *agentv1.Resp
 // (ARCHITECTURE.md 6.2): the people to choose, the vault, the admission and
 // the first start of the person chosen, the accessibility, the keyboard and
 // the layout of the screens, the battery and the turning off of the start screen left
-// alone, whether the network works, the organization (its name, logo,
+// alone, the enrollment by a key, whether the network works, the organization (its name, logo,
 // support and background shown from the start), whether the policy makes or
 // gives the person islets, the TPM lock left provisional, how far the renewal of the volume keys is, and what each action of the start gives back,
 // the background of the organization included; never the islets, the
@@ -148,6 +154,10 @@ func startState(full *agentv1.Response) *agentv1.Response {
 		// The part of the only file it may read (startAllowed).
 		PolicyFileData: full.PolicyFileData,
 		PolicyFileSize: full.PolicyFileSize,
+
+		// Where the enrollment by a key is: its step, its code and its
+		// last error, never the request nor a response.
+		Enrollment: full.Enrollment,
 	}
 	// Of the input of the computer, the accessibility and the keyboard the
 	// code is typed with, never the mouse.

@@ -919,6 +919,15 @@ enum Action {
   ACTION_SET_PUBLIC_MODE = 190;
   // Personal choice for captive portal pages (Request.enabled).
   ACTION_SET_PORTAL_PAGES = 191;
+  // The offline enrollment of a new computer by a key (ARCHITECTURE.md 6.0,
+  // « Inscription hors ligne par clé USB »), from the start window: only on
+  // a new computer that no MDM manages, while its request waits for its
+  // response. The interface designates neither key nor file: osixia-atoll-agent
+  // writes the request on the key that carries an organization file, trying
+  // each until one takes it, and reads the responses of the keys, telling
+  // the one of this computer by its signed content (Response.enrollment).
+  ACTION_ENROLLMENT_WRITE_REQUEST = 192;
+  ACTION_ENROLLMENT_READ_RESPONSE = 193;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1644,12 +1653,42 @@ message Response {
   // a row, until one ends: the start window says it (ARCHITECTURE.md
   // 6.0.1, « Premier démarrage »).
   bool disk_key_failing = 112;
+  // On a new computer, in every response while an enrollment with an
+  // organization is under way: where it is, for the start window;
+  // none otherwise.
+  Enrollment enrollment = 113;
 }
 
 // DiskKeyRenewal is how far the renewal of the volume keys is, in percent
 // of the bytes of root and data reencrypted.
 message DiskKeyRenewal {
   uint32 percent = 1;
+}
+
+// Where the offline enrollment of a new computer by a key is, as the start
+// window shows it (ARCHITECTURE.md 6.0): never the request, its keys nor a
+// response.
+message Enrollment {
+  EnrollmentStep step = 1;
+  // The code of the request to compare by the service of the organization:
+  // 8 characters of contracts/enrollment.CodeAlphabet, from the digest of
+  // the request (contracts/enrollment.Code). No secret.
+  string code = 2;
+  // The last writing or reading that failed, in everyday words, until the
+  // next one or a change of step.
+  string error = 3;
+}
+
+enum EnrollmentStep {
+  ENROLLMENT_STEP_UNSPECIFIED = 0;
+  // The request to write on the key of the organization.
+  ENROLLMENT_STEP_WRITE = 1;
+  // Written: its response awaited, on a key.
+  ENROLLMENT_STEP_RESPONSE = 2;
+  // A response accepted, its configuration being applied.
+  ENROLLMENT_STEP_APPLYING = 3;
+  // Applied at this start: the computer is ready to be handed over, off.
+  ENROLLMENT_STEP_READY = 4;
 }
 
 message IsletCleanup {

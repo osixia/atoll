@@ -55,6 +55,9 @@ const (
 	// « Qui êtes-vous ? », in the start window of our ISO: several people,
 	// none chosen for this start
 	startWho = "who"
+	// the enrollment of a new computer by a key, its steps led by
+	// osixia-atoll-agent (ARCHITECTURE.md 6.0)
+	startEnroll = "enroll"
 	// opened by the recovery code, the new one shown before going on
 	vaultRecovered    = "recovered"
 	vaultImportNotice = "importNotice"
@@ -102,6 +105,10 @@ type VaultView struct {
 	// « Utiliser un fichier d’organisation » (ARCHITECTURE.md 6.0);
 	// osixia-atoll-agent decides, refusing it once someone came.
 	OrganizationFile bool `json:"organizationFile"`
+	// Enrollment: the enrollment of a new computer by a key under way, as
+	// osixia-atoll-agent says it (Response.enrollment); the window shows it
+	// in place of the first start.
+	Enrollment *EnrollmentView `json:"enrollment,omitempty"`
 
 	RetryAfter int64  `json:"retryAfter"`
 	Error      string `json:"error"`
@@ -183,6 +190,76 @@ type VaultView struct {
 	// Keyboards are the keyboards that wait for an answer, their question
 	// shown over the screen (ARCHITECTURE.md 11.6.1).
 	Keyboards []WaitingKeyboard `json:"keyboards"`
+}
+
+// EnrollmentView is where the enrollment by a key is: its step (write,
+// response, applying, ready), the code of its request to compare, and its
+// last error, in everyday words.
+type EnrollmentView struct {
+	Step  string `json:"step"`
+	Code  string `json:"code"`
+	Error string `json:"error"`
+}
+
+// enrollmentSteps are the steps of the enrollment, as the page names them.
+var enrollmentSteps = map[agentv1.EnrollmentStep]string{
+	agentv1.EnrollmentStep_ENROLLMENT_STEP_WRITE:    "write",
+	agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE: "response",
+	agentv1.EnrollmentStep_ENROLLMENT_STEP_APPLYING: "applying",
+	agentv1.EnrollmentStep_ENROLLMENT_STEP_READY:    "ready",
+}
+
+// enrollmentView is e for the page; nil without an enrollment, or a step
+// this window does not know.
+func enrollmentView(e *agentv1.Enrollment) *EnrollmentView {
+	step, ok := enrollmentSteps[e.GetStep()]
+	if !ok {
+		return nil
+	}
+	return &EnrollmentView{Step: step, Code: e.GetCode(), Error: e.GetError()}
+}
+
+// WriteEnrollmentRequest has osixia-atoll-agent write the request of this
+// computer on the key of the organization, and ReadEnrollmentResponse read
+// its response on the keys, then check and apply it: the window designates
+// neither key nor file (ARCHITECTURE.md 6.0).
+func (v *VaultAPI) WriteEnrollmentRequest() VaultView {
+	return v.enrollment(agentv1.Action_ACTION_ENROLLMENT_WRITE_REQUEST)
+}
+
+func (v *VaultAPI) ReadEnrollmentResponse() VaultView {
+	return v.enrollment(agentv1.Action_ACTION_ENROLLMENT_READ_RESPONSE)
+}
+
+// enrollment asks action of osixia-atoll-agent, without holding the view:
+// reading the keys takes a while. The enrollment gone (another
+// organization file, abandoned), the window starts again.
+func (v *VaultAPI) enrollment(action agentv1.Action) VaultView {
+	v.mu.Lock()
+	enrolling := v.view.Mode == startEnroll
+	v.mu.Unlock()
+	if !enrolling {
+		return v.State()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.SlowRequestTime)
+	defer cancel()
+	response, failure := agentCall(ctx, &agentv1.Request{Action: action})
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if response == nil {
+		if v.view.Enrollment != nil {
+			e := *v.view.Enrollment
+			e.Error = failure
+			v.view.Enrollment = &e
+		}
+		return v.view
+	}
+	if e := enrollmentView(response.GetEnrollment()); e != nil {
+		v.view.Enrollment = e
+	} else {
+		go v.finish()
+	}
+	return v.view
 }
 
 // WaitingKeyboard is a keyboard that waits: its identifier, its code
@@ -1016,6 +1093,15 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	}
 	if view.First {
 		view.Mode = startWelcome
+	}
+	// The enrollment of a new computer by a key under way: its steps in
+	// place of the first start, nobody starting before it ends
+	// (ARCHITECTURE.md 6.0); another organization file still offered while
+	// its response is awaited.
+	if e := enrollmentView(response.GetEnrollment()); e != nil {
+		view.Mode, view.Enrollment = startEnroll, e
+		view.OrganizationFile = (e.Step == "write" || e.Step == "response") && !view.Admission && len(response.Persons) == 1 &&
+			response.GetInstallation() == agentv1.Installation_INSTALLATION_ISO
 	}
 	if view.Mode == "" && !start {
 		personal.Settle()
