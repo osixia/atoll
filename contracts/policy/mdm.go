@@ -117,12 +117,22 @@ func (a MDMAnchor) Same(b MDMAnchor) bool {
 // alone (orgca.Kept): under a CA anchor names, or under one it retired
 // since, the document then kept until another takes its place.
 func ReadKeptMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
-	c, err := ReadMDM(raw, anchor, orgca.Kept)
+	return readKept(raw, anchor, ReadMDM)
+}
+
+// ReadKeptCopiedMDM is ReadKeptMDM for a copy of the document of a person
+// (ReadCopiedMDM): of this computer or of another of the organization.
+func ReadKeptCopiedMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
+	return readKept(raw, anchor, ReadCopiedMDM)
+}
+
+func readKept(raw []byte, anchor MDMAnchor, read func([]byte, MDMAnchor, orgca.At) (CheckedMDM, error)) (CheckedMDM, error) {
+	c, err := read(raw, anchor, orgca.Kept)
 	if err == nil || len(anchor.Retired) == 0 {
 		return c, err
 	}
 	retired := MDMAnchor{Authorities: anchor.Retired, Computer: anchor.Computer}
-	if c, again := ReadMDM(raw, retired, orgca.Kept); again == nil {
+	if c, again := read(raw, retired, orgca.Kept); again == nil {
 		return c, nil
 	}
 	return CheckedMDM{}, err
@@ -163,7 +173,10 @@ type mdmEnvelope struct {
 // Organization, Computer and Policy given, by Kind.
 type CheckedMDM struct {
 	// Certificate is that of the key that signed it.
-	Certificate  []byte
+	Certificate []byte
+	// For is the computer it was signed for: anchor's, but for a copy
+	// (ReadCopiedMDM).
+	For          string
 	Kind         string
 	Person       string
 	Revision     uint64
@@ -191,12 +204,35 @@ func ReadMDM(raw []byte, anchor MDMAnchor, at orgca.At) (CheckedMDM, error) {
 	if err := anchor.Validate(); err != nil {
 		return CheckedMDM{}, err
 	}
-	return readMDM(raw, anchor.Computer, func(certificate []byte) (ed25519.PublicKey, error) {
+	return readMDM(raw, &anchor.Computer, func(certificate []byte) (ed25519.PublicKey, error) {
 		return orgca.Verify(certificate, anchor.Authorities, at)
 	})
 }
 
-func readMDM(raw []byte, computer string, verify func(certificate []byte) (ed25519.PublicKey, error)) (CheckedMDM, error) {
+// ReadCopiedMDM is ReadMDM for the document of a person a person added
+// here copies, an export from another computer carrying it
+// (ARCHITECTURE.md 8.2, « Personne ajoutée sur place, avec un MDM »): of
+// the kind of a person alone, its computer not compared, which
+// CheckedMDM.For tells. Signed under a CA of anchor, not revoked
+// (at), it binds this computer to nothing: the caller keeps it for that
+// person alone, never compares its revision to those of this computer
+// unless it is for this one, and lets the first document the MDM gives
+// her take its place.
+func ReadCopiedMDM(raw []byte, anchor MDMAnchor, at orgca.At) (CheckedMDM, error) {
+	if err := anchor.Validate(); err != nil {
+		return CheckedMDM{}, err
+	}
+	c, err := readMDM(raw, nil, func(certificate []byte) (ed25519.PublicKey, error) {
+		return orgca.Verify(certificate, anchor.Authorities, at)
+	})
+	if err == nil && c.Kind != MDMPerson {
+		return CheckedMDM{}, errors.New("document du MDM refusé : pas celui d’une personne")
+	}
+	return c, err
+}
+
+// readMDM checks raw for computer, any with nil.
+func readMDM(raw []byte, computer *string, verify func(certificate []byte) (ed25519.PublicKey, error)) (CheckedMDM, error) {
 	invalid := func(why string) (CheckedMDM, error) {
 		return CheckedMDM{}, fmt.Errorf("document du MDM refusé : %s", why)
 	}
@@ -218,13 +254,13 @@ func readMDM(raw []byte, computer string, verify func(certificate []byte) (ed255
 	if err := strictjson.Unmarshal(envelope.Payload, &d); err != nil {
 		return invalid("contenu illisible")
 	}
-	if d.Computer != computer {
+	if computer != nil && d.Computer != *computer {
 		return invalid("destiné à un autre ordinateur")
 	}
 	if d.Revision == 0 {
 		return invalid("sans révision")
 	}
-	c := CheckedMDM{Certificate: envelope.Certificate, Kind: d.Kind, Person: d.Person, Revision: d.Revision, Locks: d.Locks}
+	c := CheckedMDM{Certificate: envelope.Certificate, For: d.Computer, Kind: d.Kind, Person: d.Person, Revision: d.Revision, Locks: d.Locks}
 	if (d.Kind == MDMPerson) != (d.Person != "") || d.Person != "" && !mdmPerson.MatchString(d.Person) {
 		return invalid("personne invalide")
 	}
@@ -273,7 +309,7 @@ func SignMDM(d MDMDocument, signer orgca.Signer) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := readMDM(raw, d.Computer, func([]byte) (ed25519.PublicKey, error) {
+	if _, err := readMDM(raw, &d.Computer, func([]byte) (ed25519.PublicKey, error) {
 		return signer.Key.Public().(ed25519.PublicKey), nil
 	}); err != nil {
 		return nil, err

@@ -17,11 +17,12 @@ import (
 // manages, holds the rules of the MDM of the person copied
 // (ARCHITECTURE.md 8.2, « Personne ajoutée sur place, avec un MDM »): the
 // document of that person, kept as signed under mdm/copies/<person>.json,
-// checked as the others at each start (its signature, its chain, its
-// computer), its own field person naming the person copied. Valid there
-// alone, for a person who has no document of her own: the first the MDM
-// gives her takes its place in the same set published (mdmState.set). The
-// person copied removed, the copy stays.
+// checked as the others at each start (its signature, its chain), its own
+// fields naming the person copied and the computer it was signed for:
+// this one, or another of the organization for a person imported from it.
+// Valid there alone, for a person who has no document of her own: the
+// first the MDM gives her takes its place in the same set published
+// (mdmState.set). The person copied removed, the copy stays.
 
 const copiesDir = "copies"
 
@@ -68,7 +69,7 @@ func (s *Store) readCopies(m *mdmState) error {
 		if err != nil || raw == nil {
 			return errors.Join(errMDMInvalid, err)
 		}
-		c, err := policy.ReadKeptMDM(raw, m.anchor)
+		c, err := policy.ReadKeptCopiedMDM(raw, m.anchor)
 		if err != nil {
 			return fmt.Errorf("personne %s : %w", person, err)
 		}
@@ -105,7 +106,7 @@ func (s *Store) MDMOrigin(person string) (local bool, copiedFrom string) {
 	if s.mdm.people[person] != nil {
 		return false, ""
 	}
-	if d := s.mdm.copies[person]; d != nil {
+	if d := s.mdm.copies[person]; d != nil && d.checked.For == s.mdm.anchor.Computer {
 		return true, d.checked.Person
 	}
 	return true, ""
@@ -116,12 +117,14 @@ func (s *Store) MDMOrigin(person string) (local bool, copiedFrom string) {
 // other held, as signed, nil without: on a computer an MDM manages, she
 // holds a copy of it, then p is kept as the administrator's over it, what
 // the copy locks staying. raw is untrusted: it holds only if it checks
-// under the CAs of this computer, for this computer, not revoked by the
-// lists kept (its dates were checked when the MDM gave it), and is not
+// under the CAs of this computer, not revoked by the lists kept (its
+// dates were checked when the MDM gave it), for this computer or, carried
+// by an export, for another (ARCHITECTURE.md 8.2); for this one, not
 // older than the document this computer keeps of the same person, which
-// is copied in its place; otherwise she has only the rules of the
-// administrator, which p gives. She keeps a document of her own the MDM
-// gave her. It reports whether the copy held.
+// is copied in its place, a revision never compared from one computer to
+// another. Otherwise she has only the rules of the administrator, which p
+// gives. She keeps a document of her own the MDM gave her. It reports
+// whether the copy held.
 func (s *Store) ImportPersonFrom(person string, p policy.Policy, raw []byte) (copied bool, err error) {
 	if !validPerson(person) {
 		return false, errors.New("Personne inconnue.")
@@ -154,7 +157,7 @@ func (s *Store) copyMDM(person string, raw []byte) (bool, error) {
 		return false, nil
 	}
 	d := &mdmDoc{raw: bytes.Clone(raw), checked: c}
-	if kept := s.mdm.people[c.Person]; kept != nil && kept.checked.Revision >= c.Revision {
+	if kept := s.mdm.people[c.Person]; c.For == s.mdm.anchor.Computer && kept != nil && kept.checked.Revision >= c.Revision {
 		// Never older than what this computer applies to that person.
 		d = kept
 	}
@@ -178,12 +181,14 @@ func (s *Store) copyMDM(person string, raw []byte) (bool, error) {
 	return true, err
 }
 
-// readCopy checks raw, a document of the MDM given for a copy: under a CA
-// anchor names, not revoked by lists; or, as a document kept
+// readCopy checks raw, a document of the MDM given for a copy, for this
+// computer or another (policy.ReadCopiedMDM): under a CA anchor names, not
+// revoked by lists; or, for this computer alone, as a document kept
 // (policy.ReadKeptMDM), under a CA it retired that a document kept still
-// needs, whose lists went with it.
+// needs, whose lists went with it: one signed for another computer under
+// a CA retired is refused, its revocation unknown here.
 func readCopy(raw []byte, anchor policy.MDMAnchor, lists *orgca.Lists) (policy.CheckedMDM, error) {
-	c, err := policy.ReadMDM(raw, anchor, orgca.At{Lists: lists})
+	c, err := policy.ReadCopiedMDM(raw, anchor, orgca.At{Lists: lists})
 	if err == nil || len(anchor.Retired) == 0 {
 		return c, err
 	}

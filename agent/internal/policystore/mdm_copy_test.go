@@ -3,6 +3,7 @@ package policystore
 import (
 	"encoding/json"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"testing"
@@ -180,32 +181,98 @@ func TestMDMCopyAltered(t *testing.T) {
 	}
 }
 
-// A document of another organisation, or for another computer, gives no
-// rule of the MDM.
+// A document of another organisation gives no rule of the MDM; one for
+// another computer of the organisation, carried by an export, holds
+// (ARCHITECTURE.md 8.2): without the MDM, after a restart too, its
+// revision never compared to those of this computer, until the first
+// document the MDM gives the person takes its place.
 func TestMDMCopyOtherOrganization(t *testing.T) {
-	s, _ := managedStore(t)
+	s, dir := managedStore(t)
 	other := orgcatest.New()
-	document, _ := json.Marshal(policy.Policy{USB: off(false)})
+	document, _ := json.Marshal(policy.Policy{USB: off(false), Bluetooth: off(false)})
 	locks := map[string]policy.Lock{"usb": policy.LockAll}
 	foreign, err := policy.SignMDM(policy.MDMDocument{Computer: testAnchor.Computer, Kind: policy.MDMPerson, Person: "p9", Revision: 1, Locks: locks, Document: document}, other.Signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	elsewhere, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-02", Kind: policy.MDMPerson, Person: "p9", Revision: 1, Locks: locks, Document: document}, testMDMKey)
+	copied, err := s.ImportPersonFrom("p5", policy.Policy{Camera: off(true)}, foreign)
+	if err != nil || copied {
+		t.Fatalf("copy of another organisation: %v %v", copied, err)
+	}
+	if p := s.Effective("p5"); p.Locked != nil || p.Camera == nil || !p.Camera.Imposed {
+		t.Fatalf("rules: %+v", p)
+	}
+	// Signed for another computer, for the person p1 there, at a revision
+	// lower than this computer's own document of p1 would be.
+	installDocs(t, s, signed(t, policy.MDMPerson, "p1", 7, nil, policy.Policy{}))
+	elsewhere, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-02", Kind: policy.MDMPerson, Person: "p1", Revision: 1, Locks: locks, Document: document}, testMDMKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range [][]byte{foreign, elsewhere} {
-		copied, err := s.ImportPersonFrom("p5", policy.Policy{Camera: off(true)}, raw)
-		if err != nil || copied {
-			t.Fatalf("copy: %v %v", copied, err)
+	if copied, err := s.ImportPersonFrom("p6", policy.Policy{Camera: off(true)}, elsewhere); err != nil || !copied {
+		t.Fatalf("copy of another computer: %v %v", copied, err)
+	}
+	check := func(s *Store) {
+		t.Helper()
+		p := s.Effective("p6")
+		if p.Locked["usb"] != policy.LockAll || p.USB == nil || bool(p.USB.Value) || p.Camera == nil || !p.Camera.Imposed {
+			t.Fatalf("rules of the person imported: %+v", p)
 		}
-		if p := s.Effective("p5"); p.Locked != nil || p.Camera == nil || !p.Camera.Imposed {
-			t.Fatalf("rules: %+v", p)
+		// Another computer's person: none of this computer named.
+		if local, from := s.MDMOrigin("p6"); !local || from != "" {
+			t.Fatalf("origin: %v %q", local, from)
 		}
 	}
-	if local, from := s.MDMOrigin("p5"); !local || from != "" {
-		t.Fatalf("origin: %v %q", local, from)
+	check(s)
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatalf("start refused: %v", err)
+	}
+	check(again)
+	installDocs(t, again, signed(t, policy.MDMPerson, "p1", 7, nil, policy.Policy{}), signed(t, policy.MDMPerson, "p6", 1, nil, policy.Policy{WiFi: off(false)}))
+	if p := again.Effective("p6"); p.Locked != nil || p.USB != nil {
+		t.Fatalf("the copy still holds: %+v", p)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, mdmDir, copiesDir, "p6.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("copy kept: %v", err)
+	}
+}
+
+// A document carried by an export, signed by a key the lists of this
+// computer revoke, gives no rule of the MDM.
+func TestMDMCopyRevokedKey(t *testing.T) {
+	org := orgcatest.New()
+	anchor := policy.MDMAnchor{Authorities: org.Authorities(), Computer: "poste-01"}
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if _, err := s.InstallMDM(anchor, [][]byte{signedBy(t, org.Signer, policy.MDMOrganization, 1, policy.Organization{Name: "Orga"})}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	stolen := org.NewSigner()
+	document, _ := json.Marshal(policy.Policy{USB: off(false)})
+	raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-02", Kind: policy.MDMPerson, Person: "p1", Revision: 1, Locks: map[string]policy.Lock{"usb": policy.LockAll}, Document: document}, stolen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := orgca.SerialNumber(stolen.Certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := org.Authority.Revoke(big.NewInt(1), []*big.Int{serial}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.InstallMDM(anchor, nil, [][]byte{list}, now); err != nil || !changed {
+		t.Fatalf("list: %v %v", changed, err)
+	}
+	if copied, err := s.ImportPersonFrom("p2", policy.Policy{Camera: off(true)}, raw); err != nil || copied {
+		t.Fatalf("copy of a revoked key: %v %v", copied, err)
+	}
+	if p := s.Effective("p2"); p.Locked != nil || p.USB != nil || p.Camera == nil {
+		t.Fatalf("rules: %+v", p)
 	}
 }
 
