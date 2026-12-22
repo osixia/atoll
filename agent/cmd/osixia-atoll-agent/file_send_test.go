@@ -57,7 +57,7 @@ func testSends(t *testing.T) (*fileSends, chan *fakeRelay) {
 	}
 	s.port = func(env string) string { return filepath.Join(dir, env+".sock") }
 	relays := make(chan *fakeRelay, 4)
-	s.start = func(src, dst *net.UnixConn, fs *agentv1.FileSend, limit uint64) (relay, error) {
+	s.start = func(src, dst, _ *net.UnixConn, fs *agentv1.FileSend, limit uint64) (relay, error) {
 		r, w := io.Pipe()
 		f := &fakeRelay{reports: w, killed: make(chan struct{}), src: fs.Source}
 		var closed bool
@@ -603,7 +603,9 @@ func TestFileSendRefusalReasons(t *testing.T) {
 		"not-open":        {func(s *fileSends) { s.port = func(string) string { return "" } }, nil},
 		"port-unverified": {func(s *fileSends) { s.session++ }, nil},
 		"relay-failed": {func(s *fileSends) {
-			s.start = func(*net.UnixConn, *net.UnixConn, *agentv1.FileSend, uint64) (relay, error) { return relay{}, io.EOF }
+			s.start = func(*net.UnixConn, *net.UnixConn, *net.UnixConn, *agentv1.FileSend, uint64) (relay, error) {
+				return relay{}, io.EOF
+			}
 		}, nil},
 	} {
 		t.Run(reason, func(t *testing.T) {

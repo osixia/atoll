@@ -49,6 +49,11 @@ type Send struct {
 	OfferID    uint32
 	SourceName string
 	Totals     files.Totals
+	// Convert, for a send made safe (ARCHITECTURE.md 11.7, « Rendre sûr »),
+	// is the port of its conversion VM: each file of the source goes there,
+	// never to the destination, which receives only the pages the VM drew
+	// (safe.go).
+	Convert Port
 }
 
 type outcome = filerelayv1.Result_Outcome
@@ -73,7 +78,7 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.R
 
 	if err := write(dst, &filesv1.HostMessage{Message: &filesv1.HostMessage_Incoming{Incoming: &filesv1.Incoming{
 		SourceName: s.SourceName, ItemCount: s.Totals.Items, FileCount: s.Totals.Files,
-		FolderCount: s.Totals.Folders, TotalSize: s.Totals.Size}}}); err != nil {
+		FolderCount: s.Totals.Folders, TotalSize: s.Totals.Size, Converted: s.Convert != nil}}}); err != nil {
 		return result(filerelayv1.Result_OUTCOME_DESTINATION_FAILED, 0)
 	}
 	answer, err := read(dst, helloTimeout)
@@ -109,6 +114,10 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.R
 			return result(filerelayv1.Result_OUTCOME_DESTINATION_FAILED, 0)
 		}
 		if r.GetComplete() {
+			if src == filerelayv1.Result_OUTCOME_CONVERSION_FAILED {
+				// Canceled: nothing kept, whatever the destination says.
+				return result(src, 0)
+			}
 			return result(src, r.GetRenamed())
 		}
 		if src == filerelayv1.Result_OUTCOME_SENT {
@@ -124,6 +133,9 @@ func Run(src, dst Port, s Send, report func(*filerelayv1.Report)) *filerelayv1.R
 
 	if err := write(src, &filesv1.HostMessage{Message: &filesv1.HostMessage_Start{Start: &filesv1.Start{OfferId: s.OfferID}}}); err != nil {
 		return cancel(filerelayv1.Result_OUTCOME_SOURCE_FAILED)
+	}
+	if s.Convert != nil {
+		return runSafe(src, dst, s, report, results, destination, cancel)
 	}
 	stream := files.NewStream(s.Totals)
 	last := time.Now()

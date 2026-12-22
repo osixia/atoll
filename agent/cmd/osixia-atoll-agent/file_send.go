@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/osixia/atoll/agent/internal/convertvm"
 	filerelayv1 "github.com/osixia/atoll/agent/internal/filerelayproto/v1"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -72,10 +73,17 @@ type fileSends struct {
 	// managed islets have their files port where libvirt bound it, served
 	// by their own QEMU account.
 	managed *managedIslets
-	// start starts the relay of a send; replaced in the tests.
-	start func(src, dst *net.UnixConn, s *agentv1.FileSend, limit uint64) (relay, error)
-	audit *log.Logger
-	sends []*runningSend
+	// start starts the relay of a send, conv the port of its conversion
+	// VM for a send made safe, nil otherwise; replaced in the tests.
+	start func(src, dst, conv *net.UnixConn, s *agentv1.FileSend, limit uint64) (relay, error)
+	// convert starts the disposable conversion VM of a send made safe
+	// (ARCHITECTURE.md 11.7, « Rendre sûr ») and returns the connection to
+	// its port and what destroys it; convertible tells whether its image is
+	// there. Nil, no send can be made safe.
+	convert     func(ctx context.Context) (*net.UnixConn, func(), error)
+	convertible func() bool
+	audit       *log.Logger
+	sends       []*runningSend
 	// URL openings share the files port, exclusively with file sends.
 	urlBusy map[string]bool
 }
@@ -101,6 +109,26 @@ const fileSendingFile = "file-sending.pb"
 func openFileSends(files personaldir.Files, envs []string, session int) (*fileSends, error) {
 	s := &fileSends{files: files, envs: newEnvSet(envs), session: session, start: startRelay, audit: log.Default()}
 	s.rules, s.chosen = readSendingRules(files, fileSendingFile, nil)
+	m := &convertvm.Manager{Dir: convertvm.DefaultDir}
+	s.convertible = m.Available
+	s.convert = func(ctx context.Context) (*net.UnixConn, func(), error) {
+		vm, err := m.Start(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return vm.Conn, vm.Stop, nil
+	}
+	if m.Available() {
+		// A conversion VM left by an agent stopped in the middle of a send
+		// goes at once: its send is over.
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := m.Cleanup(ctx); err != nil {
+				log.Printf("convertvm: cleanup: %v", err)
+			}
+		}()
+	}
 	return s, nil
 }
 
@@ -198,7 +226,9 @@ func (s *fileSends) snapshot() (*agentv1.FileSending, []*agentv1.FileSendState) 
 	for i, r := range s.sends {
 		states[i] = proto.Clone(r.state).(*agentv1.FileSendState)
 	}
-	return proto.Clone(s.effective()).(*agentv1.FileSending), states
+	rules := proto.Clone(s.effective()).(*agentv1.FileSending)
+	rules.MakeSafeAvailable = s.convertible != nil && s.convertible()
+	return rules, states
 }
 
 // setRules saves new rules, then stops the sends they no longer allow.
@@ -217,6 +247,18 @@ func (s *fileSends) setRules(next *agentv1.FileSending) error {
 		}
 	}
 	next = proto.Clone(next).(*agentv1.FileSending)
+	// Said by osixia-atoll-agent, never kept.
+	next.MakeSafeAvailable = false
+	if len(next.MakeSafe) > s.envs.len() {
+		return errors.New("Îlot inconnu.")
+	}
+	for _, env := range next.MakeSafe {
+		if !s.envs.contains(env) {
+			return errors.New("Îlot inconnu.")
+		}
+	}
+	slices.Sort(next.MakeSafe)
+	next.MakeSafe = slices.Compact(next.MakeSafe)
 	slices.Sort(next.NoSend)
 	next.NoSend = slices.Compact(next.NoSend)
 	slices.Sort(next.NoReceive)
@@ -262,6 +304,11 @@ func (s *fileSends) stopRefused() {
 		reason, _ := s.refusal(r.state.Source, r.state.Destination)
 		if reason == "" && r.totals.Check(limit) != nil {
 			reason = reasonTooLarge
+		}
+		// A send that the rules now want made safe, and that is not, stops:
+		// its files would arrive as they are.
+		if reason == "" && !r.state.MakeSafe && slices.Contains(s.effective().MakeSafe, r.state.Destination) {
+			reason = reasonMustBeSafe
 		}
 		if reason != "" {
 			r.kill()
@@ -310,6 +357,11 @@ const (
 	reasonNotOpen        = "not-open"
 	reasonPortUnverified = "port-unverified"
 	reasonRelayFailed    = "relay-failed"
+	// A send made safe (ARCHITECTURE.md 11.7, « Rendre sûr »).
+	reasonSafeUnavailable = "make-safe-unavailable"
+	reasonSafeBusy        = "make-safe-busy"
+	reasonMustBeSafe      = "must-be-made-safe"
+	reasonConversionVM    = "conversion-vm-failed"
 )
 
 // refusal says why the rules refuse a send from src to dst, for the
@@ -374,6 +426,26 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 			return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi est déjà en cours avec cet îlot.")
 		}
 	}
+	// Made safe when the person asks, or always toward an islet the rules
+	// say so, whatever the interface asked (ARCHITECTURE.md 11.7).
+	imposed := slices.Contains(s.effective().MakeSafe, fs.Destination)
+	safe := fs.MakeSafe || imposed
+	if safe {
+		if s.convert == nil || s.convertible == nil || !s.convertible() {
+			reason = reasonSafeUnavailable
+			if imposed {
+				return errors.New("Cet îlot ne reçoit que des fichiers rendus sûrs, ce que cet ordinateur ne sait pas encore faire.")
+			}
+			return errors.New("Cet ordinateur ne sait pas encore rendre un envoi sûr.")
+		}
+		// One conversion VM at a time: each takes its memory.
+		for _, r := range s.sends {
+			if r.ended.IsZero() && r.state.MakeSafe {
+				reason = reasonSafeBusy
+				return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un autre envoi est en train d’être rendu sûr. Réessayez dans un moment.")
+			}
+		}
+	}
 	if s.urlBusy[fs.Source] || s.urlBusy[fs.Destination] {
 		// Only the update of the guest service reserves the port so (reserveURL).
 		reason = reasonUpdating
@@ -390,7 +462,16 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 		reason = why
 		return err
 	}
-	rl, err := s.start(src, dst, fs, limit)
+	if safe {
+		r := &runningSend{state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
+			TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize, MakeSafe: true}, totals: totals}
+		s.sends = append(s.sends, r)
+		s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "STARTED", "")
+		s.audit.Printf("file-send-made-safe source=%.128q destination=%.128q offer=%d imposed=%t", fs.Source, fs.Destination, fs.OfferId, imposed)
+		s.startSafe(r, src, dst, fs, limit)
+		return nil
+	}
+	rl, err := s.start(src, dst, nil, fs, limit)
 	src.Close()
 	dst.Close()
 	if err != nil {
@@ -404,6 +485,64 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 	s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "STARTED", "")
 	go s.follow(r, rl)
 	return nil
+}
+
+// startSafe starts a send made safe, already in s.sends: its conversion VM,
+// then its relay with the port of the VM, in the background, the VM taking
+// a few seconds to start. Whatever happens, ended, failed or stopped from
+// the bar, by a change of the rules or the end of the relay, the VM is
+// destroyed once the relay is over: it never outlives its send. Called with
+// s.mu held; src and dst are closed here.
+func (s *fileSends) startSafe(r *runningSend, src, dst *net.UnixConn, fs *agentv1.FileSend, limit uint64) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var mu sync.Mutex
+	var relayKill func()
+	r.kill = func() {
+		cancel()
+		mu.Lock()
+		defer mu.Unlock()
+		if relayKill != nil {
+			relayKill()
+		}
+	}
+	fs = proto.Clone(fs).(*agentv1.FileSend)
+	go func() {
+		defer cancel()
+		defer src.Close()
+		defer dst.Close()
+		failed := func(reason string, err error) {
+			log.Printf("file send made safe: %v", err)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.endFor(r, agentv1.FileSendState_OUTCOME_CONVERSION_FAILED, 0, reason)
+		}
+		conv, stop, err := s.convert(ctx)
+		if err != nil {
+			// Stopped meanwhile, the send already ended.
+			failed(reasonConversionVM, err)
+			return
+		}
+		defer stop()
+		if ctx.Err() != nil {
+			// Stopped while the VM started: the send already ended.
+			conv.Close()
+			return
+		}
+		rl, err := s.start(src, dst, conv, fs, limit)
+		conv.Close()
+		if err != nil {
+			failed(reasonRelayFailed, err)
+			return
+		}
+		mu.Lock()
+		relayKill = rl.kill
+		mu.Unlock()
+		if ctx.Err() != nil {
+			// Stopped while the VM started: the send already ended.
+			rl.kill()
+		}
+		s.follow(r, rl)
+	}()
 }
 
 // dial connects to the files port of env and checks that QEMU of the
@@ -514,6 +653,9 @@ func (s *fileSends) follow(r *runningSend, rl relay) {
 			if p.Entries <= r.state.TotalEntries && p.Bytes <= r.state.TotalSize {
 				r.state.Entries, r.state.Bytes = p.Entries, p.Bytes
 			}
+			if r.state.MakeSafe && p.Page <= p.Pages && p.Pages <= files.MaxPages {
+				r.state.Page, r.state.Pages = p.Page, p.Pages
+			}
 			s.mu.Unlock()
 			stateChanges.bump()
 			continue
@@ -525,6 +667,12 @@ func (s *fileSends) follow(r *runningSend, rl relay) {
 			}
 			result = outcomeOf(res.Outcome)
 			renamed = min(res.Renamed, r.state.TotalEntries)
+			if r.state.MakeSafe && result == agentv1.FileSendState_OUTCOME_SENT {
+				s.mu.Lock()
+				r.state.LeftOut = min(res.LeftOut, r.totals.Files)
+				s.mu.Unlock()
+				s.audit.Printf("file-send-made-safe-end source=%.128q destination=%.128q offer=%d left_out=%d", r.state.Source, r.state.Destination, r.state.OfferId, min(res.LeftOut, r.totals.Files))
+			}
 			break
 		}
 	}
@@ -653,6 +801,8 @@ func outcomeOf(o filerelayv1.Result_Outcome) agentv1.FileSendState_Outcome {
 		return agentv1.FileSendState_OUTCOME_SOURCE_CANCELED
 	case filerelayv1.Result_OUTCOME_DESTINATION_FAILED:
 		return agentv1.FileSendState_OUTCOME_DESTINATION_FAILED
+	case filerelayv1.Result_OUTCOME_CONVERSION_FAILED:
+		return agentv1.FileSendState_OUTCOME_CONVERSION_FAILED
 	}
 	return agentv1.FileSendState_OUTCOME_SOURCE_FAILED
 }
@@ -686,7 +836,7 @@ const (
 // privilege, its memory and tasks bounded; the two ports and the pipe of its
 // reports are its descriptors 3, 4 and 5 (ExtraFileDescriptors). The worker
 // cannot write guest contents into the host journal through stdout/stderr.
-func startRelay(src, dst *net.UnixConn, fs *agentv1.FileSend, limit uint64) (relay, error) {
+func startRelay(src, dst, conv *net.UnixConn, fs *agentv1.FileSend, limit uint64) (relay, error) {
 	srcFile, err := src.File()
 	if err != nil {
 		return relay{}, err
@@ -707,7 +857,18 @@ func startRelay(src, dst *net.UnixConn, fs *agentv1.FileSend, limit uint64) (rel
 		"--offer", u(uint64(fs.OfferId)), "--source", fs.SourceName,
 		"--items", u(uint64(fs.ItemCount)), "--files", u(uint64(fs.FileCount)), "--folders", u(uint64(fs.FolderCount)),
 		"--size", u(fs.TotalSize), "--limit", u(limit)}
-	kill, err := startRelayUnit(context.Background(), argv, []*os.File{srcFile, dstFile, w})
+	descriptors := []*os.File{srcFile, dstFile, w}
+	if conv != nil {
+		convFile, err := conv.File()
+		if err != nil {
+			reports.Close()
+			return relay{}, err
+		}
+		defer convFile.Close()
+		argv = append(argv, "--make-safe")
+		descriptors = append(descriptors, convFile)
+	}
+	kill, err := startRelayUnit(context.Background(), argv, descriptors)
 	if err != nil {
 		reports.Close()
 		return relay{}, err

@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { ClipboardCopy, ClipboardPaste, FileDown, FileUp, Globe, Share2 } from 'lucide-react';
+import { ClipboardCopy, ClipboardPaste, FileDown, FileUp, Globe, Share2, ShieldCheck } from 'lucide-react';
 import { api, type IsletRule, type State } from '@/bridge';
 import { IsletForbidLock, isletForbidden, settingRules } from '@/components/admin-rules';
 import { setBy } from '@/lib/organization';
@@ -65,6 +65,14 @@ export function IsletShareCard({id, state, busy, run}: {id: string; state: State
           label={`Envoyer des fichiers depuis ${name}`} checked={sendFiles} disabled={busy} onChange={next => void setFiles(next, receiveFiles)}/>
         <Permission {...rule} rule="receiveFiles" what="la réception de fichiers" icon={<FileDown/>} title="Recevoir des fichiers" description="Dans Téléchargements › Osixia Atoll."
           label={`Recevoir des fichiers dans ${name}`} checked={receiveFiles} disabled={busy} onChange={next => void setFiles(sendFiles, next)}/>
+        {/* « Rendre sûr » (ARCHITECTURE.md 11.7): chosen at each send, unless
+            receiving files as they are is forbidden to this islet; then
+            osixia-atoll-agent makes safe all it receives. Only a lock: the
+            person has nothing to set here. */}
+        {receiveFiles && (no('receiveAsIs') || settingRules(state)) && <SettingsRow icon={<ShieldCheck/>} title="Recevoir les fichiers tels quels"
+          description={no('receiveAsIs') ? `Interdit ${setBy(state, 'islets')} : tout ce qu’il reçoit est rendu sûr.` : 'Chacun choisit, à chaque envoi, de les rendre sûrs ou non.'}>
+          <IsletForbidLock state={state} id={id} rule="receiveAsIs" what="la réception des fichiers tels quels" busy={busy} run={run}/>
+        </SettingsRow>}
       </SettingsGroup>
     </section>}
     {shown && withText && <section className="grid gap-2" aria-label="Texte copié">

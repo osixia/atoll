@@ -2432,6 +2432,10 @@ message FileSend {
   // source_name is the name the destination stores the send under: that of
   // the source islet, as the interface shows it.
   string source_name = 8;
+  // make_safe: the person asked to make it safe (ARCHITECTURE.md 11.7,
+  // « Rendre sûr »); osixia-atoll-agent also makes safe every send to an
+  // islet its rules list in FileSending.make_safe.
+  bool make_safe = 9;
 }
 
 // FileSending holds the rules of the computer for the sends between islets:
@@ -2442,6 +2446,11 @@ message FileSending {
   repeated string no_receive = 3;
   // Clipboard rules only: explicit opt-in destinations for opening web links.
   repeated string open_urls = 4;
+  // Files rules only: the islets whose received files are always made safe.
+  repeated string make_safe = 5;
+  // Set by osixia-atoll-agent in its answers, never kept: making safe is
+  // possible on this computer (the image of the conversion VM is there).
+  bool make_safe_available = 6;
 }
 
 // FileSendState follows a send between islets.
@@ -2456,6 +2465,12 @@ message FileSendState {
   uint64 bytes = 7;
   Outcome outcome = 8;
   uint32 renamed = 9;
+  // A send made safe: the page being converted, of pages, and the files
+  // left out because they could not be converted.
+  bool make_safe = 10;
+  uint32 page = 11;
+  uint32 pages = 12;
+  uint32 left_out = 13;
 
   enum Outcome {
     // OUTCOME_UNSPECIFIED: still running.
@@ -2468,6 +2483,9 @@ message FileSendState {
     OUTCOME_DESTINATION_FAILED = 6;
     // OUTCOME_CANCELED: canceled from the bar, or by osixia-atoll-agent itself.
     OUTCOME_CANCELED = 7;
+    // OUTCOME_CONVERSION_FAILED: the send made safe stopped, its conversion
+    // having failed.
+    OUTCOME_CONVERSION_FAILED = 8;
   }
 }
 

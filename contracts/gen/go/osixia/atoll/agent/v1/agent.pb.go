@@ -2340,6 +2340,9 @@ const (
 	FileSendState_OUTCOME_DESTINATION_FAILED FileSendState_Outcome = 6
 	// OUTCOME_CANCELED: canceled from the bar, or by osixia-atoll-agent itself.
 	FileSendState_OUTCOME_CANCELED FileSendState_Outcome = 7
+	// OUTCOME_CONVERSION_FAILED: the send made safe stopped, its conversion
+	// having failed.
+	FileSendState_OUTCOME_CONVERSION_FAILED FileSendState_Outcome = 8
 )
 
 // Enum value maps for FileSendState_Outcome.
@@ -2353,6 +2356,7 @@ var (
 		5: "OUTCOME_SOURCE_FAILED",
 		6: "OUTCOME_DESTINATION_FAILED",
 		7: "OUTCOME_CANCELED",
+		8: "OUTCOME_CONVERSION_FAILED",
 	}
 	FileSendState_Outcome_value = map[string]int32{
 		"OUTCOME_UNSPECIFIED":        0,
@@ -2363,6 +2367,7 @@ var (
 		"OUTCOME_SOURCE_FAILED":      5,
 		"OUTCOME_DESTINATION_FAILED": 6,
 		"OUTCOME_CANCELED":           7,
+		"OUTCOME_CONVERSION_FAILED":  8,
 	}
 )
 
@@ -10375,7 +10380,11 @@ type FileSend struct {
 	TotalSize   uint64                 `protobuf:"varint,7,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
 	// source_name is the name the destination stores the send under: that of
 	// the source islet, as the interface shows it.
-	SourceName    string `protobuf:"bytes,8,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`
+	SourceName string `protobuf:"bytes,8,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`
+	// make_safe: the person asked to make it safe (ARCHITECTURE.md 11.7,
+	// « Rendre sûr »); osixia-atoll-agent also makes safe every send to an
+	// islet its rules list in FileSending.make_safe.
+	MakeSafe      bool `protobuf:"varint,9,opt,name=make_safe,json=makeSafe,proto3" json:"make_safe,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10466,6 +10475,13 @@ func (x *FileSend) GetSourceName() string {
 	return ""
 }
 
+func (x *FileSend) GetMakeSafe() bool {
+	if x != nil {
+		return x.MakeSafe
+	}
+	return false
+}
+
 // FileSending holds the rules of the computer for the sends between islets:
 // closed unless enabled; the islets listed send, or receive, nothing.
 type FileSending struct {
@@ -10474,9 +10490,14 @@ type FileSending struct {
 	NoSend    []string               `protobuf:"bytes,2,rep,name=no_send,json=noSend,proto3" json:"no_send,omitempty"`
 	NoReceive []string               `protobuf:"bytes,3,rep,name=no_receive,json=noReceive,proto3" json:"no_receive,omitempty"`
 	// Clipboard rules only: explicit opt-in destinations for opening web links.
-	OpenUrls      []string `protobuf:"bytes,4,rep,name=open_urls,json=openUrls,proto3" json:"open_urls,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OpenUrls []string `protobuf:"bytes,4,rep,name=open_urls,json=openUrls,proto3" json:"open_urls,omitempty"`
+	// Files rules only: the islets whose received files are always made safe.
+	MakeSafe []string `protobuf:"bytes,5,rep,name=make_safe,json=makeSafe,proto3" json:"make_safe,omitempty"`
+	// Set by osixia-atoll-agent in its answers, never kept: making safe is
+	// possible on this computer (the image of the conversion VM is there).
+	MakeSafeAvailable bool `protobuf:"varint,6,opt,name=make_safe_available,json=makeSafeAvailable,proto3" json:"make_safe_available,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *FileSending) Reset() {
@@ -10537,6 +10558,20 @@ func (x *FileSending) GetOpenUrls() []string {
 	return nil
 }
 
+func (x *FileSending) GetMakeSafe() []string {
+	if x != nil {
+		return x.MakeSafe
+	}
+	return nil
+}
+
+func (x *FileSending) GetMakeSafeAvailable() bool {
+	if x != nil {
+		return x.MakeSafeAvailable
+	}
+	return false
+}
+
 // FileSendState follows a send between islets.
 type FileSendState struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -10544,12 +10579,18 @@ type FileSendState struct {
 	Destination string                 `protobuf:"bytes,2,opt,name=destination,proto3" json:"destination,omitempty"`
 	OfferId     uint32                 `protobuf:"varint,3,opt,name=offer_id,json=offerId,proto3" json:"offer_id,omitempty"`
 	// Totals announced, and what the destination received so far.
-	TotalEntries  uint32                `protobuf:"varint,4,opt,name=total_entries,json=totalEntries,proto3" json:"total_entries,omitempty"`
-	TotalSize     uint64                `protobuf:"varint,5,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
-	Entries       uint32                `protobuf:"varint,6,opt,name=entries,proto3" json:"entries,omitempty"`
-	Bytes         uint64                `protobuf:"varint,7,opt,name=bytes,proto3" json:"bytes,omitempty"`
-	Outcome       FileSendState_Outcome `protobuf:"varint,8,opt,name=outcome,proto3,enum=osixia.atoll.agent.v1.FileSendState_Outcome" json:"outcome,omitempty"`
-	Renamed       uint32                `protobuf:"varint,9,opt,name=renamed,proto3" json:"renamed,omitempty"`
+	TotalEntries uint32                `protobuf:"varint,4,opt,name=total_entries,json=totalEntries,proto3" json:"total_entries,omitempty"`
+	TotalSize    uint64                `protobuf:"varint,5,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
+	Entries      uint32                `protobuf:"varint,6,opt,name=entries,proto3" json:"entries,omitempty"`
+	Bytes        uint64                `protobuf:"varint,7,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Outcome      FileSendState_Outcome `protobuf:"varint,8,opt,name=outcome,proto3,enum=osixia.atoll.agent.v1.FileSendState_Outcome" json:"outcome,omitempty"`
+	Renamed      uint32                `protobuf:"varint,9,opt,name=renamed,proto3" json:"renamed,omitempty"`
+	// A send made safe: the page being converted, of pages, and the files
+	// left out because they could not be converted.
+	MakeSafe      bool   `protobuf:"varint,10,opt,name=make_safe,json=makeSafe,proto3" json:"make_safe,omitempty"`
+	Page          uint32 `protobuf:"varint,11,opt,name=page,proto3" json:"page,omitempty"`
+	Pages         uint32 `protobuf:"varint,12,opt,name=pages,proto3" json:"pages,omitempty"`
+	LeftOut       uint32 `protobuf:"varint,13,opt,name=left_out,json=leftOut,proto3" json:"left_out,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10643,6 +10684,34 @@ func (x *FileSendState) GetOutcome() FileSendState_Outcome {
 func (x *FileSendState) GetRenamed() uint32 {
 	if x != nil {
 		return x.Renamed
+	}
+	return 0
+}
+
+func (x *FileSendState) GetMakeSafe() bool {
+	if x != nil {
+		return x.MakeSafe
+	}
+	return false
+}
+
+func (x *FileSendState) GetPage() uint32 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *FileSendState) GetPages() uint32 {
+	if x != nil {
+		return x.Pages
+	}
+	return 0
+}
+
+func (x *FileSendState) GetLeftOut() uint32 {
+	if x != nil {
+		return x.LeftOut
 	}
 	return 0
 }
@@ -11849,7 +11918,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x0fnetwork_allowed\x18\x03 \x01(\bR\x0enetworkAllowed\x12#\n" +
 	"\rwired_allowed\x18\x04 \x01(\bR\fwiredAllowed\x12!\n" +
 	"\fwifi_allowed\x18\x05 \x01(\bR\vwifiAllowed\x126\n" +
-	"\x17outside_tunnels_allowed\x18\x06 \x01(\bR\x15outsideTunnelsAllowed\"\x80\x02\n" +
+	"\x17outside_tunnels_allowed\x18\x06 \x01(\bR\x15outsideTunnelsAllowed\"\x9d\x02\n" +
 	"\bFileSend\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12\x19\n" +
@@ -11862,13 +11931,16 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"total_size\x18\a \x01(\x04R\ttotalSize\x12\x1f\n" +
 	"\vsource_name\x18\b \x01(\tR\n" +
-	"sourceName\"|\n" +
+	"sourceName\x12\x1b\n" +
+	"\tmake_safe\x18\t \x01(\bR\bmakeSafe\"\xc9\x01\n" +
 	"\vFileSending\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x17\n" +
 	"\ano_send\x18\x02 \x03(\tR\x06noSend\x12\x1d\n" +
 	"\n" +
 	"no_receive\x18\x03 \x03(\tR\tnoReceive\x12\x1b\n" +
-	"\topen_urls\x18\x04 \x03(\tR\bopenUrls\"\x93\x04\n" +
+	"\topen_urls\x18\x04 \x03(\tR\bopenUrls\x12\x1b\n" +
+	"\tmake_safe\x18\x05 \x03(\tR\bmakeSafe\x12.\n" +
+	"\x13make_safe_available\x18\x06 \x01(\bR\x11makeSafeAvailable\"\x94\x05\n" +
 	"\rFileSendState\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12\x19\n" +
@@ -11879,7 +11951,12 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\aentries\x18\x06 \x01(\rR\aentries\x12\x14\n" +
 	"\x05bytes\x18\a \x01(\x04R\x05bytes\x12F\n" +
 	"\aoutcome\x18\b \x01(\x0e2,.osixia.atoll.agent.v1.FileSendState.OutcomeR\aoutcome\x12\x18\n" +
-	"\arenamed\x18\t \x01(\rR\arenamed\"\xd6\x01\n" +
+	"\arenamed\x18\t \x01(\rR\arenamed\x12\x1b\n" +
+	"\tmake_safe\x18\n" +
+	" \x01(\bR\bmakeSafe\x12\x12\n" +
+	"\x04page\x18\v \x01(\rR\x04page\x12\x14\n" +
+	"\x05pages\x18\f \x01(\rR\x05pages\x12\x19\n" +
+	"\bleft_out\x18\r \x01(\rR\aleftOut\"\xf5\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fOUTCOME_SENT\x10\x01\x12\x14\n" +
@@ -11888,7 +11965,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x17OUTCOME_SOURCE_CANCELED\x10\x04\x12\x19\n" +
 	"\x15OUTCOME_SOURCE_FAILED\x10\x05\x12\x1e\n" +
 	"\x1aOUTCOME_DESTINATION_FAILED\x10\x06\x12\x14\n" +
-	"\x10OUTCOME_CANCELED\x10\a\"\xfb\x02\n" +
+	"\x10OUTCOME_CANCELED\x10\a\x12\x1d\n" +
+	"\x19OUTCOME_CONVERSION_FAILED\x10\b\"\xfb\x02\n" +
 	"\x11TransferSelection\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\"\n" +
 	"\forganization\x18\x02 \x01(\bR\forganization\x12\x1a\n" +

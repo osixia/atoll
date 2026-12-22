@@ -47,6 +47,9 @@ const (
 	// OUTCOME_DESTINATION_FAILED: the destination did not answer, refused or
 	// could not write.
 	Result_OUTCOME_DESTINATION_FAILED Result_Outcome = 6
+	// OUTCOME_CONVERSION_FAILED: the conversion VM did not answer or broke
+	// the contract.
+	Result_OUTCOME_CONVERSION_FAILED Result_Outcome = 7
 )
 
 // Enum value maps for Result_Outcome.
@@ -59,6 +62,7 @@ var (
 		4: "OUTCOME_SOURCE_CANCELED",
 		5: "OUTCOME_SOURCE_FAILED",
 		6: "OUTCOME_DESTINATION_FAILED",
+		7: "OUTCOME_CONVERSION_FAILED",
 	}
 	Result_Outcome_value = map[string]int32{
 		"OUTCOME_UNSPECIFIED":        0,
@@ -68,6 +72,7 @@ var (
 		"OUTCOME_SOURCE_CANCELED":    4,
 		"OUTCOME_SOURCE_FAILED":      5,
 		"OUTCOME_DESTINATION_FAILED": 6,
+		"OUTCOME_CONVERSION_FAILED":  7,
 	}
 )
 
@@ -324,9 +329,13 @@ func (x *FileHash) GetSha256() []byte {
 // Progress tells what the destination received so far, at most a few times a
 // second.
 type Progress struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       uint32                 `protobuf:"varint,1,opt,name=entries,proto3" json:"entries,omitempty"`
-	Bytes         uint64                 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Entries uint32                 `protobuf:"varint,1,opt,name=entries,proto3" json:"entries,omitempty"`
+	Bytes   uint64                 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	// For a send made safe: the page being converted, of pages, in the
+	// document being converted.
+	Page          uint32 `protobuf:"varint,3,opt,name=page,proto3" json:"page,omitempty"`
+	Pages         uint32 `protobuf:"varint,4,opt,name=pages,proto3" json:"pages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -375,12 +384,29 @@ func (x *Progress) GetBytes() uint64 {
 	return 0
 }
 
+func (x *Progress) GetPage() uint32 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *Progress) GetPages() uint32 {
+	if x != nil {
+		return x.Pages
+	}
+	return 0
+}
+
 // Result is the last report of the relay.
 type Result struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Outcome Result_Outcome         `protobuf:"varint,1,opt,name=outcome,proto3,enum=osixia.atoll.filerelay.v1.Result_Outcome" json:"outcome,omitempty"`
 	// renamed counts the entries the destination stored under another name.
-	Renamed       uint32 `protobuf:"varint,2,opt,name=renamed,proto3" json:"renamed,omitempty"`
+	Renamed uint32 `protobuf:"varint,2,opt,name=renamed,proto3" json:"renamed,omitempty"`
+	// left_out counts, for a send made safe, the files that could not be
+	// converted and did not go.
+	LeftOut       uint32 `protobuf:"varint,3,opt,name=left_out,json=leftOut,proto3" json:"left_out,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -429,6 +455,13 @@ func (x *Result) GetRenamed() uint32 {
 	return 0
 }
 
+func (x *Result) GetLeftOut() uint32 {
+	if x != nil {
+		return x.LeftOut
+	}
+	return 0
+}
+
 var File_osixia_atoll_filerelay_v1_filerelay_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_filerelay_v1_filerelay_proto_rawDesc = "" +
@@ -444,13 +477,16 @@ const file_osixia_atoll_filerelay_v1_filerelay_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x03(\tR\x04path\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x04R\x04size\"\"\n" +
 	"\bFileHash\x12\x16\n" +
-	"\x06sha256\x18\x01 \x01(\fR\x06sha256\":\n" +
+	"\x06sha256\x18\x01 \x01(\fR\x06sha256\"d\n" +
 	"\bProgress\x12\x18\n" +
 	"\aentries\x18\x01 \x01(\rR\aentries\x12\x14\n" +
-	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\"\xaa\x02\n" +
+	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\x12\x12\n" +
+	"\x04page\x18\x03 \x01(\rR\x04page\x12\x14\n" +
+	"\x05pages\x18\x04 \x01(\rR\x05pages\"\xe4\x02\n" +
 	"\x06Result\x12C\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2).osixia.atoll.filerelay.v1.Result.OutcomeR\aoutcome\x12\x18\n" +
-	"\arenamed\x18\x02 \x01(\rR\arenamed\"\xc0\x01\n" +
+	"\arenamed\x18\x02 \x01(\rR\arenamed\x12\x19\n" +
+	"\bleft_out\x18\x03 \x01(\rR\aleftOut\"\xdf\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fOUTCOME_SENT\x10\x01\x12\x14\n" +
@@ -458,7 +494,8 @@ const file_osixia_atoll_filerelay_v1_filerelay_proto_rawDesc = "" +
 	"\x18OUTCOME_DESTINATION_BUSY\x10\x03\x12\x1b\n" +
 	"\x17OUTCOME_SOURCE_CANCELED\x10\x04\x12\x19\n" +
 	"\x15OUTCOME_SOURCE_FAILED\x10\x05\x12\x1e\n" +
-	"\x1aOUTCOME_DESTINATION_FAILED\x10\x06BFZDgithub.com/osixia/atoll/agent/internal/filerelayproto/v1;filerelayv1b\x06proto3"
+	"\x1aOUTCOME_DESTINATION_FAILED\x10\x06\x12\x1d\n" +
+	"\x19OUTCOME_CONVERSION_FAILED\x10\aBFZDgithub.com/osixia/atoll/agent/internal/filerelayproto/v1;filerelayv1b\x06proto3"
 
 var (
 	file_osixia_atoll_filerelay_v1_filerelay_proto_rawDescOnce sync.Once

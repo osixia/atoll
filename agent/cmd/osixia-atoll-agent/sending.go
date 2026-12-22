@@ -15,16 +15,16 @@ import (
 var errImposedSending = errors.New("Ce réglage est imposé sur cet ordinateur : il ne peut être que durci.")
 
 func toSending(r *agentv1.FileSending) policy.Sending {
-	return policy.Sending{Enabled: r.GetEnabled(), NoSend: slices.Clone(r.GetNoSend()), NoReceive: slices.Clone(r.GetNoReceive()), OpenURLs: slices.Clone(r.GetOpenUrls())}
+	return policy.Sending{Enabled: r.GetEnabled(), NoSend: slices.Clone(r.GetNoSend()), NoReceive: slices.Clone(r.GetNoReceive()), OpenURLs: slices.Clone(r.GetOpenUrls()), MakeSafe: slices.Clone(r.GetMakeSafe())}
 }
 
 func fromSending(s policy.Sending) *agentv1.FileSending {
-	return sortedRules(&agentv1.FileSending{Enabled: s.Enabled, NoSend: slices.Clone(s.NoSend), NoReceive: slices.Clone(s.NoReceive), OpenUrls: slices.Clone(s.OpenURLs)})
+	return sortedRules(&agentv1.FileSending{Enabled: s.Enabled, NoSend: slices.Clone(s.NoSend), NoReceive: slices.Clone(s.NoReceive), OpenUrls: slices.Clone(s.OpenURLs), MakeSafe: slices.Clone(s.MakeSafe)})
 }
 
 // sortedRules sorts the lists of r, without repetition, in place.
 func sortedRules(r *agentv1.FileSending) *agentv1.FileSending {
-	for _, list := range []*[]string{&r.NoSend, &r.NoReceive, &r.OpenUrls} {
+	for _, list := range []*[]string{&r.NoSend, &r.NoReceive, &r.OpenUrls, &r.MakeSafe} {
 		slices.Sort(*list)
 		*list = slices.Compact(*list)
 	}
@@ -94,7 +94,8 @@ func givenSending(p policy.Policy, text bool, ids []string, isletOf func(id stri
 }
 
 // applyShare writes the share of the islet id in rule s: in a floor, only
-// what it closes; otherwise, what it closes or opens.
+// what it closes, or the files it makes safe; otherwise, what it closes or
+// opens.
 func applyShare(s *policy.Sending, id string, share policy.IsletSending, text, floor bool) {
 	set := func(list *[]string, in bool) {
 		*list = slices.DeleteFunc(*list, func(e string) bool { return e == id })
@@ -110,6 +111,9 @@ func applyShare(s *policy.Sending, id string, share policy.IsletSending, text, f
 	}
 	if text && (!share.OpenURLs || !floor) {
 		set(&s.OpenURLs, share.OpenURLs)
+	}
+	if !text && (share.MakeSafe || !floor) {
+		set(&s.MakeSafe, share.MakeSafe)
 	}
 }
 

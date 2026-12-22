@@ -1,0 +1,89 @@
+// Contract between the relay of a send made safe and the agent of the
+// disposable conversion VM, internal to osixia-atoll-agent (ARCHITECTURE.md
+// 11.7, « Rendre sûr »).
+//
+// Frames travel over the virtio-serial port net.osixia.atoll.convertvm, in
+// both directions: a 4-byte big-endian length, then the message. The VM opens
+// untrusted documents and is itself untrusted: the relay decodes strictly,
+// bounds every value (contracts/files: pages, width, height, bytes) and stops
+// the send at the first difference. The VM only ever sends pixels.
+//
+// VM:   Hello  →
+// Host: ← Document, Data… (exactly size bytes)
+// VM:   Pages (or Failed)  →  then per page: Page, Pixels… (exactly
+//       width × height × 3 bytes)  →  or Failed, ending the document
+// The host may send the next Document once the last page passed.
+syntax = "proto3";
+
+package osixia.atoll.convertvm.v1;
+
+option go_package = "github.com/osixia/atoll/agent/internal/convertvmproto/v1;convertvmv1";
+
+// VmMessage is sent by the agent of the conversion VM.
+message VmMessage {
+  oneof body {
+    Hello hello = 1;
+    Pages pages = 2;
+    Page page = 3;
+    Pixels pixels = 4;
+    Failed failed = 5;
+  }
+}
+
+// HostMessage is sent by the relay to the conversion VM.
+message HostMessage {
+  oneof body {
+    Document document = 1;
+    Data data = 2;
+  }
+}
+
+// Hello opens the port, once.
+message Hello {
+  // Kernel release the VM runs.
+  string kernel = 1;
+}
+
+// Document announces a document of size bytes, followed by its Data.
+message Document {
+  uint64 size = 1;
+}
+
+// Data carries a chunk of the document, never empty.
+message Data {
+  bytes chunk = 1;
+}
+
+// Pages tells how many pages follow, 1 to files.MaxPages.
+message Pages {
+  uint32 count = 1;
+}
+
+// Page starts a page: its pixels follow, in rows from the top, 3 bytes per
+// pixel (red, green, blue), without padding.
+message Page {
+  uint32 width = 1;
+  uint32 height = 2;
+}
+
+// Pixels carries a chunk of the current page, never empty.
+message Pixels {
+  bytes chunk = 1;
+}
+
+// Failed: the document is not converted. Sent instead of Pages, it leaves the
+// document out; after Pages, it ends the whole send.
+message Failed {
+  Reason reason = 1;
+
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // REASON_UNSUPPORTED: neither a PDF nor an image the VM opens.
+    REASON_UNSUPPORTED = 1;
+    // REASON_INVALID: damaged, protected by a password, or refused by its
+    // reader.
+    REASON_INVALID = 2;
+    // REASON_TOO_LARGE: more pages or pixels than the contract allows.
+    REASON_TOO_LARGE = 3;
+  }
+}

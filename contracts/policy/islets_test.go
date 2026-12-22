@@ -204,3 +204,27 @@ func TestIsletTag(t *testing.T) {
 		t.Fatalf("read: %v %q", err, p.TagOf(work))
 	}
 }
+
+// An islet may receive only files made safe (ARCHITECTURE.md 11.7, « Rendre
+// sûr »): in the share of its entry, for files only, which hardening keeps.
+func TestIsletMakeSafe(t *testing.T) {
+	p, err := Parse([]byte(`{"islets":{"travail":{"image":"osixia/debian","fileSending":{"value":{"send":true,"receive":true,"makeSafe":true},"imposed":true}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := p.IsletOf(Named{Key: "travail", Image: "osixia/debian"}).FileSending; s == nil || !s.Value.MakeSafe {
+		t.Fatalf("read %+v", s)
+	}
+	if _, err := Parse([]byte(`{"islets":{"travail":{"image":"osixia/debian","clipboardSending":{"value":{"send":true,"receive":true,"makeSafe":true}}}}}`)); err == nil {
+		t.Fatal("copied text made safe accepted")
+	}
+	if !(IsletSending{MakeSafe: true}).Harden(IsletSending{}).MakeSafe || (IsletSending{}).Within(IsletSending{MakeSafe: true}) {
+		t.Fatal("hardening drops the conversion")
+	}
+	if h := (Sending{MakeSafe: []string{"a"}}).Harden(Sending{MakeSafe: []string{"b"}}); len(h.MakeSafe) != 2 {
+		t.Fatalf("harden %v", h)
+	}
+	if (Sending{MakeSafe: []string{"a"}}).validateGiven(false) == nil || (Sending{MakeSafe: []string{"a"}}).validate(true) == nil {
+		t.Fatal("conversion named for the whole computer, or for text")
+	}
+}

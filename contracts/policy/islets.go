@@ -225,15 +225,18 @@ func (i Islet) DevicesNow() *Setting[IsletDevices] {
 }
 
 // IsletSending is whether an islet sends, receives, and, for copied text
-// only, opens the web links it receives.
+// only, opens the web links it receives; for files only, whether every
+// file it receives is made safe, whatever islet sends it (ARCHITECTURE.md
+// 11.7, « Rendre sûr »).
 type IsletSending struct {
 	Send     bool `json:"send"`
 	Receive  bool `json:"receive"`
 	OpenURLs bool `json:"openUrls,omitempty"`
+	MakeSafe bool `json:"makeSafe,omitempty"`
 }
 
 func (a IsletSending) Harden(b IsletSending) IsletSending {
-	return IsletSending{Send: a.Send && b.Send, Receive: a.Receive && b.Receive, OpenURLs: a.OpenURLs && b.OpenURLs}
+	return IsletSending{Send: a.Send && b.Send, Receive: a.Receive && b.Receive, OpenURLs: a.OpenURLs && b.OpenURLs, MakeSafe: a.MakeSafe || b.MakeSafe}
 }
 
 func (a IsletSending) Within(floor IsletSending) bool { return a.Harden(floor) == a }
@@ -348,6 +351,9 @@ func (p Policy) validateIslets() error {
 		}
 		if r.FileSending != nil && r.FileSending.Value.OpenURLs {
 			return fmt.Errorf("envoi de fichiers de %s invalide : pas de liens", key)
+		}
+		if r.ClipboardSending != nil && r.ClipboardSending.Value.MakeSafe {
+			return fmt.Errorf("envoi de texte de %s invalide : rien à rendre sûr", key)
 		}
 	}
 	return nil

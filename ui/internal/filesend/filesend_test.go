@@ -217,14 +217,14 @@ func TestRetryAfterAFailure(t *testing.T) {
 	if o := c.Offers()[0]; o.Outcome != DestinationFailed || !o.Retry || len(g.closed) != 0 || len(ended) != 1 || ended[0] {
 		t.Fatalf("%+v %v %v", o, g.closed, ended)
 	}
-	destination, err := c.Retry("internet", 1)
+	destination, _, err := c.Retry("internet", 1)
 	if err != nil || destination != "travail" {
 		t.Fatalf("%q %v", destination, err)
 	}
 	if o := c.Offers()[0]; o.Destination != "" || o.Outcome != "" || o.Retry || o.Bytes != 0 {
 		t.Fatalf("not reset: %+v", o)
 	}
-	if _, err := c.Retry("internet", 1); err == nil {
+	if _, _, err := c.Retry("internet", 1); err == nil {
 		t.Fatal("retried twice")
 	}
 	if err := c.Accept(context.Background(), "internet", destination, 1, nil); err != nil {
@@ -255,7 +255,7 @@ func TestCanceledIsNotRetried(t *testing.T) {
 	if o := c.Offers()[0]; o.Retry || len(g.closed) != 1 {
 		t.Fatalf("%+v %v", o, g.closed)
 	}
-	if _, err := c.Retry("internet", 1); err == nil {
+	if _, _, err := c.Retry("internet", 1); err == nil {
 		t.Fatal("retried")
 	}
 	c.Dismiss("internet")

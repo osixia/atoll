@@ -19,6 +19,9 @@ type Sending struct {
 	// OpenURLs, for copied text only, are the islets where a copied web
 	// link may open.
 	OpenURLs []string `json:"openUrls,omitempty"`
+	// MakeSafe, for files only, are the islets whose received files are
+	// always made safe (ARCHITECTURE.md 11.7, « Rendre sûr »).
+	MakeSafe []string `json:"makeSafe,omitempty"`
 	// MaxBytes, for files only, bounds a send; 0, the bound of Atoll
 	// (files.DefaultMaxTotalSize).
 	MaxBytes uint64 `json:"maxBytes,omitempty"`
@@ -29,7 +32,7 @@ const maxSendingIslets = 64
 
 // validate checks a rule of files (text false) or of copied text.
 func (s Sending) validate(text bool) error {
-	for _, list := range [][]string{s.NoSend, s.NoReceive, s.OpenURLs} {
+	for _, list := range [][]string{s.NoSend, s.NoReceive, s.OpenURLs, s.MakeSafe} {
 		if len(list) > maxSendingIslets {
 			return errors.New("règle d’envoi invalide : trop d’îlots")
 		}
@@ -44,6 +47,8 @@ func (s Sending) validate(text bool) error {
 		return errors.New("règle d’envoi de texte invalide : pas de taille")
 	case !text && len(s.OpenURLs) != 0:
 		return errors.New("règle d’envoi de fichiers invalide : pas de liens")
+	case text && len(s.MakeSafe) != 0:
+		return errors.New("règle d’envoi de texte invalide : rien à rendre sûr")
 	case s.MaxBytes > files.MaxTotalSize:
 		return errors.New("règle d’envoi de fichiers invalide : taille")
 	}
@@ -51,10 +56,10 @@ func (s Sending) validate(text bool) error {
 }
 
 // Harden is the stricter of a and b: open only if both are, the islets
-// left out by either, the links only where both let them open, the smaller
-// bound.
+// left out by either, the links only where both let them open, the files
+// made safe where either makes them, the smaller bound.
 func (a Sending) Harden(b Sending) Sending {
-	h := Sending{Enabled: a.Enabled && b.Enabled, NoSend: union(a.NoSend, b.NoSend), NoReceive: union(a.NoReceive, b.NoReceive)}
+	h := Sending{Enabled: a.Enabled && b.Enabled, NoSend: union(a.NoSend, b.NoSend), NoReceive: union(a.NoReceive, b.NoReceive), MakeSafe: union(a.MakeSafe, b.MakeSafe)}
 	for _, id := range a.OpenURLs {
 		if slices.Contains(b.OpenURLs, id) {
 			h.OpenURLs = append(h.OpenURLs, id)
@@ -92,7 +97,7 @@ func (s Sending) MaxFileBytes() uint64 {
 // (Islet.FileSending, Islet.ClipboardSending), named as every computer
 // knows it.
 func (s Sending) validateGiven(text bool) error {
-	if len(s.NoSend) != 0 || len(s.NoReceive) != 0 || len(s.OpenURLs) != 0 {
+	if len(s.NoSend) != 0 || len(s.NoReceive) != 0 || len(s.OpenURLs) != 0 || len(s.MakeSafe) != 0 {
 		return errors.New("règle d’envoi invalide : les îlots se règlent chacun dans leur entrée")
 	}
 	return s.validate(text)

@@ -26,6 +26,11 @@ type FileSending struct {
 	NoSend    []string `json:"noSend"`
 	NoReceive []string `json:"noReceive"`
 	OpenURLs  []string `json:"openURLs"`
+	// MakeSafe are the islets whose received files are always made safe
+	// (ARCHITECTURE.md 11.7, « Rendre sûr »); MakeSafeAvailable, whether
+	// this computer can make a send safe.
+	MakeSafe          []string `json:"makeSafe"`
+	MakeSafeAvailable bool     `json:"makeSafeAvailable"`
 }
 
 // wireFiles connects the offers of the islets to send files to another one:
@@ -173,7 +178,7 @@ func (a *App) fileOffers() []filesend.Offer {
 }
 
 func (a *App) fileSending() FileSending {
-	r := FileSending{NoSend: []string{}, NoReceive: []string{}}
+	r := FileSending{NoSend: []string{}, NoReceive: []string{}, MakeSafe: []string{}}
 	if a.Agent == nil {
 		return r
 	}
@@ -183,6 +188,7 @@ func (a *App) fileSending() FileSending {
 	}
 	r.Available, r.Enabled = true, rules.Enabled
 	r.NoSend, r.NoReceive = append(r.NoSend, rules.NoSend...), append(r.NoReceive, rules.NoReceive...)
+	r.MakeSafe, r.MakeSafeAvailable = append(r.MakeSafe, rules.MakeSafe...), rules.MakeSafeAvailable
 	return r
 }
 
@@ -258,7 +264,10 @@ const (
 	stateCheck   = 5 * time.Second
 )
 
-// SendFiles sends the offer of source to destination, as the person chose.
+// SendFiles sends the offer of source to destination, as the person chose,
+// made safe if she asked (makeSafe, ARCHITECTURE.md 11.7, « Rendre sûr »):
+// osixia-atoll-agent decides, and makes safe anyway what the rules of the
+// destination want.
 // A destination closed or paused opens first, without showing, when it may
 // stay open beside the source (Cohabit): of its archipelago, or of one that
 // stays open with it. Another one is refused: opening it would close or set
@@ -266,7 +275,7 @@ const (
 // background once the send ends. The send starts once the guest agent of the
 // destination is connected, to receive it; the bar says it opens meanwhile,
 // then asks to log in there.
-func (p *API) SendFiles(source, destination string, revision uint64) error {
+func (p *API) SendFiles(source, destination string, revision uint64, makeSafe bool) error {
 	a := p.app
 	if a.Files == nil {
 		return errNoFiles
@@ -296,7 +305,7 @@ func (p *API) SendFiles(source, destination string, revision uint64) error {
 		}
 		return a.waitGuestAgent(ctx, source, destination, hint)
 	}
-	err := a.Files.Accept(context.Background(), source, destination, revision, ready)
+	err := a.Files.AcceptSafe(context.Background(), source, destination, revision, makeSafe, ready)
 	if !running {
 		// Opened only for the send, it goes back to the background once
 		// the send ends, or at once if it did not start; unless the person
@@ -397,11 +406,11 @@ func (p *API) RetryFiles(source string, revision uint64) error {
 	if p.app.Files == nil {
 		return errNoFiles
 	}
-	destination, err := p.app.Files.Retry(source, revision)
+	destination, safe, err := p.app.Files.Retry(source, revision)
 	if err != nil {
 		return err
 	}
-	return p.SendFiles(source, destination, revision)
+	return p.SendFiles(source, destination, revision, safe)
 }
 
 // DeclineFiles is the « Annuler » of an offer, or « Arrêter l’envoi » while

@@ -47,6 +47,8 @@ const (
 	// write them.
 	SourceFailed      = "sourceFailed"
 	DestinationFailed = "destinationFailed"
+	// The send made safe stopped, its conversion having failed.
+	ConversionFailed = "conversionFailed"
 )
 
 // Offer is an offer of an islet, and its send once accepted.
@@ -83,6 +85,13 @@ type Offer struct {
 	// Retry: the send ended without arriving and may leave again, to the
 	// same destination; the islet keeps its offer open until then.
 	Retry bool `json:"retry"`
+	// MakeSafe: the send is made safe (ARCHITECTURE.md 11.7, « Rendre
+	// sûr »), as the person asked or osixia-atoll-agent imposed; Page of Pages
+	// is the page being converted, LeftOut the files that could not be.
+	MakeSafe bool   `json:"makeSafe"`
+	Page     uint32 `json:"page"`
+	Pages    uint32 `json:"pages"`
+	LeftOut  uint32 `json:"leftOut"`
 	// accepting: osixia-atoll-agent is being asked; Destination is set only once
 	// it agreed, so that its state is never read before.
 	accepting bool
@@ -204,6 +213,13 @@ const agentTimeout = 10 * time.Second
 // Opening meanwhile; declining the offer then ends the context of ready,
 // and Accept returns without error.
 func (c *Coordinator) Accept(ctx context.Context, source, destination string, revision uint64, ready func(context.Context) error) error {
+	return c.AcceptSafe(ctx, source, destination, revision, false, ready)
+}
+
+// AcceptSafe is Accept, the send made safe when the person asked
+// (makeSafe); osixia-atoll-agent also makes safe the sends to an islet whose
+// rules want it, whatever this says.
+func (c *Coordinator) AcceptSafe(ctx context.Context, source, destination string, revision uint64, makeSafe bool, ready func(context.Context) error) error {
 	c.mu.Lock()
 	o := c.offers[source]
 	switch {
@@ -247,7 +263,8 @@ func (c *Coordinator) Accept(ctx context.Context, source, destination string, re
 		}
 	}
 	send := &agentv1.FileSend{Source: source, Destination: destination, OfferId: o.OfferID, ItemCount: o.Items,
-		FileCount: o.Files, FolderCount: o.Folders, TotalSize: o.Size, SourceName: files.SafeName(FolderPrefix + c.Name(source))}
+		FileCount: o.Files, FolderCount: o.Folders, TotalSize: o.Size, SourceName: files.SafeName(FolderPrefix + c.Name(source)), MakeSafe: makeSafe}
+	o.MakeSafe = makeSafe
 	o.accepting = true
 	c.mu.Unlock()
 	actx, cancel := context.WithTimeout(ctx, agentTimeout)
@@ -384,28 +401,29 @@ func (c *Coordinator) Dismiss(source string) {
 // islet no longer holds), it may not.
 func retryable(outcome string) bool {
 	switch outcome {
-	case NoSpace, Busy, SourceFailed, DestinationFailed, Failed:
+	case NoSpace, Busy, SourceFailed, DestinationFailed, Failed, ConversionFailed:
 		return true
 	}
 	return false
 }
 
 // Retry puts an ended send kept for another try back before its choice and
-// returns its destination, for Accept: osixia-atoll-agent checks it again as any
-// send. The islet kept the offer open, which serves its files again.
-func (c *Coordinator) Retry(source string, revision uint64) (string, error) {
+// returns its destination, and whether it was asked made safe, for Accept:
+// osixia-atoll-agent checks it again as any send. The islet kept the offer
+// open, which serves its files again.
+func (c *Coordinator) Retry(source string, revision uint64) (string, bool, error) {
 	c.mu.Lock()
 	o := c.offers[source]
 	if o == nil || o.Revision != revision || !o.Retry {
 		c.mu.Unlock()
-		return "", errGone
+		return "", false, errGone
 	}
-	destination := o.Destination
+	destination, safe := o.Destination, o.MakeSafe
 	o.Destination, o.Outcome, o.Retry, o.Problem = "", "", false, ""
-	o.Entries, o.Bytes, o.Renamed = 0, 0, 0
+	o.Entries, o.Bytes, o.Renamed, o.Page, o.Pages, o.LeftOut = 0, 0, 0, 0, 0, 0
 	c.mu.Unlock()
 	c.changed()
-	return destination, nil
+	return destination, safe, nil
 }
 
 // Update follows the sends osixia-atoll-agent reports; an ended one closes its
@@ -440,6 +458,9 @@ func (c *Coordinator) Update(states []*agentv1.FileSendState) {
 			o.Outcome = Failed
 		} else {
 			o.Entries, o.Bytes, o.Renamed = st.Entries, st.Bytes, st.Renamed
+			// Made safe by osixia-atoll-agent too when the destination wants it.
+			o.MakeSafe = o.MakeSafe || st.MakeSafe
+			o.Page, o.Pages, o.LeftOut = st.Page, st.Pages, st.LeftOut
 			o.Outcome = outcome(st.Outcome)
 		}
 		if o.Outcome != "" {
@@ -482,6 +503,8 @@ func outcome(o agentv1.FileSendState_Outcome) string {
 		return SourceFailed
 	case agentv1.FileSendState_OUTCOME_DESTINATION_FAILED:
 		return DestinationFailed
+	case agentv1.FileSendState_OUTCOME_CONVERSION_FAILED:
+		return ConversionFailed
 	}
 	return Failed
 }

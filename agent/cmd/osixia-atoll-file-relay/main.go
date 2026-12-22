@@ -4,7 +4,9 @@
 // it allowed: in an empty root, under its own account, in new network, mount
 // and IPC namespaces, memory and tasks bounded, with the host ends of the two
 // files ports as descriptors 3 (source) and 4 (destination), and a pipe for
-// its reports as descriptor 5. Before reading
+// its reports as descriptor 5; with --make-safe, the port of the disposable
+// conversion VM of the send as descriptor 6 (ARCHITECTURE.md 11.7, « Rendre
+// sûr »). Before reading
 // any byte of a guest, it checks that identity, gives up any privilege and
 // restricts its system calls; then it passes the send and ends.
 // With --clipboard, descriptors 3 and 4 are the source and private control
@@ -77,6 +79,7 @@ func main() {
 	folders := flag.Uint("folders", 0, "folders")
 	size := flag.Uint64("size", 0, "bytes")
 	limit := flag.Uint64("limit", files.DefaultMaxTotalSize, "largest send the policy allows, in bytes")
+	makeSafe := flag.Bool("make-safe", false, "convert each file into pages through the conversion VM, descriptor 6")
 	flag.Parse()
 	if err := restrictRelay(); err != nil {
 		log.Fatalf("osixia-atoll-file-relay: %v", err)
@@ -124,6 +127,9 @@ func main() {
 	}
 	src, dst := port(3), port(4)
 	reports := os.NewFile(5, "reports")
+	if *makeSafe {
+		send.Convert = port(6)
+	}
 	write := func(r *filerelayv1.Report) {
 		if err := frame.Write(reports, r, MaxReport); err != nil {
 			// osixia-atoll-agent went away: nothing to pass to any more.

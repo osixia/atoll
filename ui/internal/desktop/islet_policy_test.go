@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/osixia/atoll/contracts/policy"
+
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/environments"
 	"github.com/osixia/atoll/ui/internal/preferences"
@@ -100,5 +102,24 @@ func TestIsletCloseTime(t *testing.T) {
 	}
 	if _, given := a.policy().Islets["debian"]; given {
 		t.Fatalf("entry kept: %s", agent.policy)
+	}
+}
+
+// Forbidding an islet to receive files as they are imposes that all it
+// receives be made safe (ARCHITECTURE.md 11.7, « Rendre sûr »); allowed
+// again, the share leaves the policy.
+func TestIsletReceiveAsIs(t *testing.T) {
+	var i policy.Islet
+	if err := withIsletRule(&i, "receiveAsIs", false); err != nil {
+		t.Fatal(err)
+	}
+	if s := i.FileSending; s == nil || !s.Imposed || !s.Value.MakeSafe || !s.Value.Send || !s.Value.Receive {
+		t.Fatalf("share %+v", s)
+	}
+	if !slices.Contains(isletForbidden(i), "receiveAsIs") {
+		t.Fatalf("forbidden %v", isletForbidden(i))
+	}
+	if err := withIsletRule(&i, "receiveAsIs", true); err != nil || i.FileSending != nil {
+		t.Fatalf("allowed again: %v %+v", err, i.FileSending)
 	}
 }

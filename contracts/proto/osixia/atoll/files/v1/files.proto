@@ -12,6 +12,11 @@
 // Source guest:      Hello  →  ← Welcome, Start  →  Entry, Data…, Done (or Cancel)
 // Destination guest: Hello  →  ← Welcome, Incoming  →  Ready (or Refuse)
 //                    ← Entry, Data…, Done (or Cancel)  →  Result
+//
+// A send made safe (Incoming.converted, ARCHITECTURE.md 11.7, « Rendre sûr »)
+// carries no file of the source: each document comes as an Entry of kind
+// KIND_PAGES, then for each page a Page and its pixels in Data; the
+// destination rebuilds a PDF of one image per page.
 syntax = "proto3";
 
 package osixia.atoll.files.v1;
@@ -51,7 +56,16 @@ message HostMessage {
     // Explicit user request, never an executable or shell command.
     OpenURL open_url = 8;
     osixia.atoll.update.v1.Request update = 9;
+    // To the destination of a send made safe.
+    Page page = 10;
   }
+}
+
+// Page starts a page of the current KIND_PAGES entry: Data messages follow,
+// width × height × 3 bytes exactly, rows from the top, red, green, blue.
+message Page {
+  uint32 width = 1;
+  uint32 height = 2;
 }
 
 // Optional operation on the existing port. Older guests reject it closed.
@@ -82,6 +96,10 @@ message Incoming {
   uint32 file_count = 3;
   uint32 folder_count = 4;
   uint64 total_size = 5;
+  // converted: a send made safe. The counts are then bounds (documents that
+  // could not be converted are left out), total_size the size of the
+  // originals, an estimate of the room needed.
+  bool converted = 6;
 }
 
 // Ready: the destination has the room and receives.
@@ -106,13 +124,15 @@ message Entry {
   // per element: never a separator inside a name.
   repeated string path = 1;
   Kind kind = 2;
-  // size is zero for a folder.
+  // size is zero for a folder; for KIND_PAGES, the number of its pages.
   uint64 size = 3;
 
   enum Kind {
     KIND_UNSPECIFIED = 0;
     KIND_FOLDER = 1;
     KIND_FILE = 2;
+    // KIND_PAGES: a document made safe, stored as a PDF.
+    KIND_PAGES = 3;
   }
 }
 

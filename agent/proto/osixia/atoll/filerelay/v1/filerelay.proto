@@ -47,6 +47,10 @@ message FileHash {
 message Progress {
   uint32 entries = 1;
   uint64 bytes = 2;
+  // For a send made safe: the page being converted, of pages, in the
+  // document being converted.
+  uint32 page = 3;
+  uint32 pages = 4;
 }
 
 // Result is the last report of the relay.
@@ -54,6 +58,9 @@ message Result {
   Outcome outcome = 1;
   // renamed counts the entries the destination stored under another name.
   uint32 renamed = 2;
+  // left_out counts, for a send made safe, the files that could not be
+  // converted and did not go.
+  uint32 left_out = 3;
 
   enum Outcome {
     OUTCOME_UNSPECIFIED = 0;
@@ -71,5 +78,8 @@ message Result {
     // OUTCOME_DESTINATION_FAILED: the destination did not answer, refused or
     // could not write.
     OUTCOME_DESTINATION_FAILED = 6;
+    // OUTCOME_CONVERSION_FAILED: the conversion VM did not answer or broke
+    // the contract.
+    OUTCOME_CONVERSION_FAILED = 7;
   }
 }

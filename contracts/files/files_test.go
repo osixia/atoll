@@ -282,3 +282,108 @@ func TestStreamStaysClosedAfterError(t *testing.T) {
 		t.Fatal("done accepted after an error")
 	}
 }
+
+// A send made safe carries only pages within the bounds of the contract,
+// each exactly its pixels; files counted in the announce may be left out.
+func TestConvertedStream(t *testing.T) {
+	want := Totals{Items: 2, Files: 2, Folders: 1, Size: 10}
+	folder := &filesv1.Entry{Path: []string{"F"}, Kind: filesv1.Entry_KIND_FOLDER}
+	doc := func(pages uint64) *filesv1.Entry {
+		return &filesv1.Entry{Path: []string{"F", "a.pdf"}, Kind: filesv1.Entry_KIND_PAGES, Size: pages}
+	}
+	s := NewConvertedStream(want)
+	if _, err := s.Entry(folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Entry(doc(2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NextPage(&filesv1.Page{Width: 2, Height: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if p, n := s.Page(); p != 1 || n != 2 {
+		t.Fatalf("page %d of %d", p, n)
+	}
+	if err := s.Data(&filesv1.Data{Chunk: make([]byte, 6)}); err != nil || s.FileDone() {
+		t.Fatalf("pixels: %v, done %v", err, s.FileDone())
+	}
+	if err := s.NextPage(&filesv1.Page{Width: 1, Height: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Data(&filesv1.Data{Chunk: make([]byte, 3)}); err != nil || !s.FileDone() {
+		t.Fatalf("pixels: %v, done %v", err, s.FileDone())
+	}
+	// One of the two files left out: the end is still conform.
+	if err := s.Done(); err != nil {
+		t.Fatal(err)
+	}
+
+	refused := map[string]func(*Stream) error{
+		"file": func(s *Stream) error {
+			_, err := s.Entry(&filesv1.Entry{Path: []string{"a"}, Kind: filesv1.Entry_KIND_FILE, Size: 1})
+			return err
+		},
+		"no page": func(s *Stream) error {
+			_, err := s.Entry(&filesv1.Entry{Path: []string{"a.pdf"}, Kind: filesv1.Entry_KIND_PAGES})
+			return err
+		},
+		"too many": func(s *Stream) error {
+			_, err := s.Entry(&filesv1.Entry{Path: []string{"a.pdf"}, Kind: filesv1.Entry_KIND_PAGES, Size: MaxPages + 1})
+			return err
+		},
+		"page alone": func(s *Stream) error { return s.NextPage(&filesv1.Page{Width: 1, Height: 1}) },
+		"wide": func(s *Stream) error {
+			s.Entry(doc(1))
+			return s.NextPage(&filesv1.Page{Width: MaxPageSide + 1, Height: 1})
+		},
+		"empty":  func(s *Stream) error { s.Entry(doc(1)); return s.NextPage(&filesv1.Page{Width: 0, Height: 1}) },
+		"pixels": func(s *Stream) error { s.Entry(doc(1)); return s.NextPage(&filesv1.Page{Width: 6000, Height: 6000}) },
+		"beyond": func(s *Stream) error {
+			s.Entry(doc(1))
+			s.NextPage(&filesv1.Page{Width: 1, Height: 1})
+			return s.Data(&filesv1.Data{Chunk: make([]byte, 4)})
+		},
+		"page too soon": func(s *Stream) error {
+			s.Entry(doc(2))
+			s.NextPage(&filesv1.Page{Width: 1, Height: 1})
+			return s.NextPage(&filesv1.Page{Width: 1, Height: 1})
+		},
+		"cut": func(s *Stream) error {
+			s.Entry(doc(2))
+			s.NextPage(&filesv1.Page{Width: 1, Height: 1})
+			s.Data(&filesv1.Data{Chunk: make([]byte, 3)})
+			return s.Done()
+		},
+		"entry in a document": func(s *Stream) error {
+			s.Entry(doc(1))
+			_, err := s.Entry(&filesv1.Entry{Path: []string{"b.pdf"}, Kind: filesv1.Entry_KIND_PAGES, Size: 1})
+			return err
+		},
+		"send too large": func(s *Stream) error {
+			s.Entry(doc(1))
+			s.got.Size = MaxConvertedSize - 2
+			return s.NextPage(&filesv1.Page{Width: 1, Height: 1})
+		},
+	}
+	for name, step := range refused {
+		s := NewConvertedStream(Totals{Items: 2, Files: 2, Folders: 1, Size: 10})
+		if _, err := s.Entry(folder); name != "file" && name != "no page" && name != "too many" && err != nil {
+			t.Fatal(err)
+		}
+		if err := step(s); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Pages outside a send made safe are refused.
+	if _, err := NewStream(want).Entry(&filesv1.Entry{Path: []string{"a.pdf"}, Kind: filesv1.Entry_KIND_PAGES, Size: 1}); err == nil {
+		t.Error("pages in an ordinary send")
+	}
+}
+
+func TestConvertedName(t *testing.T) {
+	for in, want := range map[string]string{"facture.docx": "facture.pdf", "a.pdf": "a.pdf", "photo": "photo.pdf", ".bashrc": ".bashrc.pdf", strings.Repeat("é", 200) + ".png": strings.Repeat("é", 125) + ".pdf"} {
+		if got := ConvertedName(in); got != want || CheckName(got) != nil {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

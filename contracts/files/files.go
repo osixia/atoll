@@ -45,6 +45,56 @@ const (
 	DefaultMaxTotalSize = 4 << 30
 )
 
+// Bounds of a send made safe (ARCHITECTURE.md 11.7, « Rendre sûr »), on the
+// model of Qubes OS and Dangerzone: the conversion VM sends only pixels,
+// which the relay and the destination check the same way.
+const (
+	// MaxDocumentSize bounds a document given to the conversion VM, which
+	// keeps it in its memory.
+	MaxDocumentSize = 128 << 20
+	// MaxPages bounds the pages of a document.
+	MaxPages = 1000
+	// MaxPageSide bounds the width and the height of a page, in pixels, as
+	// Qubes OS and Dangerzone do.
+	MaxPageSide = 10000
+	// MaxPagePixels bounds the pixels of a page: 25 million, an A4 page at
+	// 600 dpi, 75 MB of pixels.
+	MaxPagePixels = 25_000_000
+	// MaxConvertedSize bounds the pixels of a whole send.
+	MaxConvertedSize = 16 << 30
+	// PageDPI is the resolution the pages are drawn at, and the one the
+	// destination gives them back in the PDF.
+	PageDPI = 150
+)
+
+// CheckPage bounds the size of a page.
+func CheckPage(width, height uint32) error {
+	switch {
+	case width == 0 || height == 0 || width > MaxPageSide || height > MaxPageSide:
+		return invalid("page of %d × %d pixels", width, height)
+	case uint64(width)*uint64(height) > MaxPagePixels:
+		return invalid("page of %d pixels", uint64(width)*uint64(height))
+	}
+	return nil
+}
+
+// PageBytes is the size of the pixels of a page already checked.
+func PageBytes(width, height uint32) uint64 { return uint64(width) * uint64(height) * 3 }
+
+// ConvertedName is the name a document made safe is stored under: its own,
+// its extension replaced by .pdf, kept acceptable to CheckName.
+func ConvertedName(name string) string {
+	base := name
+	if i := strings.LastIndexByte(name, '.'); i > 0 {
+		base = name[:i]
+	}
+	base = strings.TrimRightFunc(truncate(base, MaxNameBytes-len(".pdf")), func(r rune) bool { return r == '.' || unicode.IsSpace(r) })
+	if base == "" {
+		base = "document"
+	}
+	return base + ".pdf"
+}
+
 // ErrInvalid wraps every refusal of this package.
 var ErrInvalid = errors.New("invalid send")
 
@@ -210,6 +260,15 @@ func CheckIncoming(in *filesv1.Incoming, max uint64) (Totals, error) {
 	return t, t.Check(max)
 }
 
+// NewConvertedStream follows a send made safe, announced with want, already
+// checked: entries of kind KIND_PAGES instead of files, each followed by its
+// pages; the files and items announced are bounds, a document that could
+// not be converted being left out, and want.Size, that of the originals, is
+// not that of the pixels, bounded by MaxConvertedSize.
+func NewConvertedStream(want Totals) *Stream {
+	return &Stream{want: want, seen: make(map[string]bool), converted: true}
+}
+
 // Stream follows the entries of a send and refuses the first one out of the
 // contract: a bad name or path, a parent not sent before as a folder, a path
 // sent twice, a chunk beyond its file, more than announced, or a Done before
@@ -218,8 +277,21 @@ type Stream struct {
 	want, got Totals
 	seen      map[string]bool // path → is a folder
 	pathBytes int
-	remaining uint64 // bytes still due for the current file
+	remaining uint64 // bytes still due for the current file or page
 	closed    bool
+	// converted: a send made safe (NewConvertedStream); pages are those
+	// still due for the current document, page the one being received.
+	converted   bool
+	pages, page uint64
+}
+
+// Page returns the page being received in the current document, from 1, and
+// how many it has; zero outside a document made safe.
+func (s *Stream) Page() (page, pages uint64) {
+	if !s.converted || s.page == 0 {
+		return 0, 0
+	}
+	return s.page, s.page + s.pages
 }
 
 // NewStream follows a send announced with want, already checked.
@@ -243,9 +315,10 @@ func (s *Stream) entry(e *filesv1.Entry) error {
 	if s.closed {
 		return invalid("entry after the end")
 	}
-	if s.remaining != 0 {
+	if s.remaining != 0 || s.pages != 0 {
 		return invalid("entry before the end of a file")
 	}
+	s.page = 0
 	path := e.GetPath()
 	if len(path) == 0 || len(path) > MaxDepth {
 		return invalid("path of %d names", len(path))
@@ -283,7 +356,22 @@ func (s *Stream) entry(e *filesv1.Entry) error {
 			return invalid("more folders than announced")
 		}
 		s.seen[key] = true
+	case filesv1.Entry_KIND_PAGES:
+		if !s.converted {
+			return invalid("pages outside a send made safe")
+		}
+		if s.got.Files++; s.got.Files > s.want.Files {
+			return invalid("more files than announced")
+		}
+		if e.GetSize() == 0 || e.GetSize() > MaxPages {
+			return invalid("document of %d pages", e.GetSize())
+		}
+		s.seen[key] = false
+		s.pages = e.GetSize()
 	case filesv1.Entry_KIND_FILE:
+		if s.converted {
+			return invalid("file in a send made safe")
+		}
 		if s.got.Files++; s.got.Files > s.want.Files {
 			return invalid("more files than announced")
 		}
@@ -298,7 +386,39 @@ func (s *Stream) entry(e *filesv1.Entry) error {
 	return nil
 }
 
-// Data checks a chunk of the current file.
+// NextPage checks the start of the next page of the current document made
+// safe; its pixels follow (Data).
+func (s *Stream) NextPage(p *filesv1.Page) error {
+	err := s.nextPage(p.GetWidth(), p.GetHeight())
+	if err != nil {
+		s.closed = true
+	}
+	return err
+}
+
+func (s *Stream) nextPage(width, height uint32) error {
+	switch {
+	case s.closed:
+		return invalid("page after the end")
+	case !s.converted || s.pages == 0:
+		return invalid("page outside a document")
+	case s.remaining != 0:
+		return invalid("page before the end of the one before")
+	}
+	if err := CheckPage(width, height); err != nil {
+		return err
+	}
+	n := PageBytes(width, height)
+	if n > MaxConvertedSize-s.got.Size {
+		return invalid("more pixels than a send made safe carries")
+	}
+	s.pages--
+	s.page++
+	s.remaining = n
+	return nil
+}
+
+// Data checks a chunk of the current file, or of the current page.
 func (s *Stream) Data(d *filesv1.Data) error {
 	n := uint64(len(d.GetChunk()))
 	switch {
@@ -324,10 +444,16 @@ func (s *Stream) Done() error {
 	switch {
 	case closed:
 		return invalid("end after the end")
-	case s.remaining != 0:
+	case s.remaining != 0 || s.pages != 0:
 		return invalid("end before the end of a file")
-	case s.got != s.want:
+	case s.converted && (s.got.Items > s.want.Items || s.got.Files > s.want.Files || s.got.Folders != s.want.Folders):
+		return invalid("sent %+v, announced %+v", s.got, s.want)
+	case !s.converted && s.got != s.want:
 		return invalid("sent %+v, announced %+v", s.got, s.want)
 	}
 	return nil
 }
+
+// FileDone tells whether the current file, or the current document made
+// safe, has received all its bytes, or all its pages.
+func (s *Stream) FileDone() bool { return s.remaining == 0 && s.pages == 0 }

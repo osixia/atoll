@@ -54,6 +54,9 @@ type reception struct {
 	current *os.File
 	left    uint64
 	renamed uint32
+	// pdf rebuilds the current document of a send made safe
+	// (ARCHITECTURE.md 11.7, « Rendre sûr »), in current.
+	pdf *pdfWriter
 }
 
 // prepare checks the announce and the room, and opens the folder of the
@@ -85,7 +88,12 @@ func (r *Receiver) prepare(dir string, in *filesv1.Incoming) (*reception, filesv
 		return nil, filesv1.Refuse_REASON_FAILED, err
 	}
 	removeParts(root)
-	return &reception{root: root, stream: files.NewStream(want), actual: map[string]string{}}, 0, nil
+	stream := files.NewStream(want)
+	if in.GetConverted() {
+		// Only pages, rebuilt here as PDF: never a file of the source.
+		stream = files.NewConvertedStream(want)
+	}
+	return &reception{root: root, stream: stream, actual: map[string]string{}}, 0, nil
 }
 
 // removeParts removes what a stopped send left.
@@ -112,6 +120,12 @@ func (rc *reception) entry(e *filesv1.Entry) error {
 		return err
 	}
 	folder := e.GetKind() == filesv1.Entry_KIND_FOLDER
+	pages := e.GetKind() == filesv1.Entry_KIND_PAGES
+	size := e.GetSize()
+	if pages {
+		// Written by the pages that follow, not by a count of bytes.
+		size = 0
+	}
 	var target string
 	if len(path) == 1 {
 		target = partPrefix + strconv.FormatUint(partCounter.Add(1), 10) + partSuffix
@@ -125,13 +139,16 @@ func (rc *reception) entry(e *filesv1.Entry) error {
 		if len(path) > 1 && i > 1 {
 			candidate = rc.actual[strings.Join(path[:len(path)-1], "/")] + "/" + numbered(path[len(path)-1], folder, i)
 		}
-		err = rc.create(candidate, folder, e.GetSize())
+		err = rc.create(candidate, folder, size, pages)
 		if err == nil {
 			if i > 1 {
 				rc.renamed++
 			}
 			rc.actual[strings.Join(path, "/")] = candidate
-			return nil
+			if pages {
+				rc.pdf, err = newPDFWriter(rc.current, int(e.GetSize()))
+			}
+			return err
 		}
 		if !errors.Is(err, fs.ErrExist) || len(path) == 1 || i >= maxRenames {
 			return err
@@ -139,7 +156,7 @@ func (rc *reception) entry(e *filesv1.Entry) error {
 	}
 }
 
-func (rc *reception) create(name string, folder bool, size uint64) error {
+func (rc *reception) create(name string, folder bool, size uint64, pages bool) error {
 	if folder {
 		return rc.root.Mkdir(name, 0o777)
 	}
@@ -154,15 +171,40 @@ func (rc *reception) create(name string, folder bool, size uint64) error {
 		return err
 	}
 	rc.current, rc.left = f, size
-	if size == 0 {
+	if size == 0 && !pages {
 		return rc.closeFile()
 	}
 	return nil
 }
 
+// page starts the next page of the current document made safe.
+func (rc *reception) page(p *filesv1.Page) error {
+	if err := rc.stream.NextPage(p); err != nil {
+		return err
+	}
+	if rc.pdf == nil {
+		return errors.New("page outside a document")
+	}
+	return rc.pdf.beginPage(p.GetWidth(), p.GetHeight())
+}
+
 func (rc *reception) data(d *filesv1.Data) error {
 	if err := rc.stream.Data(d); err != nil {
 		return err
+	}
+	if rc.pdf != nil {
+		if err := rc.pdf.pixels(d.GetChunk()); err != nil {
+			return err
+		}
+		if !rc.stream.FileDone() {
+			return nil
+		}
+		err := rc.pdf.finish()
+		rc.pdf = nil
+		if err != nil {
+			return err
+		}
+		return rc.closeFile()
 	}
 	if _, err := rc.current.Write(d.GetChunk()); err != nil {
 		return err

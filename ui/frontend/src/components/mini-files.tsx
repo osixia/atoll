@@ -1,5 +1,5 @@
-import { Fragment, type ReactNode } from 'react';
-import { File } from 'lucide-react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
+import { File, ShieldCheck } from 'lucide-react';
 import { api, type FileOffer, type State } from '@/bridge';
 import { EnvironmentIcon, IsletText } from '@/components/environment-label';
 import { ReleaseIcon } from '@/components/release';
@@ -7,10 +7,12 @@ import { Button } from '@/components/ui/button';
 import { MiniSection, MiniView } from '@/components/mini-view';
 import { SettingsGroup, SettingsLabel, SettingsRow } from '@/components/settings-group';
 import { Spinner } from '@/components/ui/spinner';
+import { Switch } from '@/components/ui/switch';
 import { FilesCrossing, FilesRoute, type RouteStep } from '@/components/files-crossing';
 import { IsletDestinations } from '@/components/islet-destinations';
 import { accent } from '@/lib/colors';
 import { cn } from '@/lib/utils';
+import { setBy } from '@/lib/organization';
 
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
@@ -44,13 +46,19 @@ function howMuch(o: FileOffer): string {
 // <islet> » is the name of a folder, not the islet.
 const arrivedFolder = (from: string) => `« Téléchargements › Osixia Atoll › Reçu de ${from} »`;
 
+// What « Rendre sûr » does, in everyday words (ARCHITECTURE.md 11.7).
+const makeSafeText = 'Le document est ouvert à part ; seules ses pages arrivent, sous forme d’images.';
+
 // The outcome of an ended send, in a sentence.
 function outcomeText(o: FileOffer, destination: string, from: string): string {
   switch (o.outcome) {
   case 'sent': {
     const renamed = o.renamed > 0 ? ' Un nom était déjà pris : un numéro a été ajouté.' : '';
-    return `Arrivé dans ${destination}, dans ${arrivedFolder(from)}.${renamed}`;
+    const images = o.makeSafe ? ' Ses pages sont arrivées sous forme d’images.' : '';
+    const leftOut = o.leftOut ? ` ${plural(o.leftOut, 'fichier n’a pas pu être rendu sûr : il n’est pas parti.', 'fichiers n’ont pas pu être rendus sûrs : ils ne sont pas partis.')}` : '';
+    return `Arrivé dans ${destination}, dans ${arrivedFolder(from)}.${images}${renamed}${leftOut}`;
   }
+  case 'conversionFailed': return `L’envoi n’a pas pu être rendu sûr. Rien n’a été gardé dans ${destination}. Réessayez.`;
   case 'noSpace': return `${destination} n’a pas assez de place pour le recevoir.`;
   case 'busy': return `${destination} reçoit déjà un autre envoi. Réessayez dans un moment.`;
   case 'sourceCanceled': return 'L’envoi s’est arrêté : un fichier a changé ou disparu pendant l’envoi. Rien n’a été gardé.';
@@ -68,6 +76,10 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
   const name = (id: string) => env(id)?.name ?? id;
   const source = name(offer.source);
   const rules = state.fileSending;
+  // « Rendre sûr », chosen before the destination; osixia-atoll-agent makes
+  // safe anyway what goes to an islet whose rules want it.
+  const [makeSafe, setMakeSafe] = useState(false);
+  const makeSafeId = useId();
   const destinations = state.environments.filter(e => e.id !== offer.source && !rules.noReceive.includes(e.id) && e.state !== 'absent');
   // Nothing can leave: the view only says why, and closing it declines.
   const decline = (label = 'Fermer') => <Button variant="ghost" disabled={busy} onClick={() => void run(() => api().DeclineFiles(offer.source, offer.revision))}>{label}</Button>;
@@ -104,6 +116,11 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
     <span className="font-semibold">{percent} %</span>
     {offer.size > 0 && <span className="text-muted-foreground">{formatSize(bytes)} sur {formatSize(offer.size)}</span>}
   </div>;
+  // A send made safe draws each page apart: which one, while it runs.
+  const converting = offer.makeSafe && <p className="px-1 text-center text-sm text-balance tabular-nums">
+    <Spinner className="mr-2 inline-block align-[-3px]"/>
+    {offer.pages ? `Rendu sûr : page ${offer.page} sur ${offer.pages}` : 'Ouverture à part du document…'}
+  </p>;
   // What is awaited, under its group: a spinner before the text.
   const awaiting = (text: string) => <p className="px-1 text-center text-sm text-balance"><Spinner className="mr-2 inline-block align-[-3px]"/><IsletText text={text} islets={state.environments}/></p>;
   const named = <span className="wrap-anywhere">{titleOf(offer)}</span>;
@@ -173,6 +190,7 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
     const percent = offer.size > 0 ? Math.round(100 * offer.bytes / offer.size) : total > 0 ? Math.round(100 * offer.entries / total) : 0;
     body = <>
       <SettingsGroup>{what}{route(offer.destination, percent / 100, 'sending', `Envoi vers ${name(offer.destination)}`, gone(percent, offer.bytes))}</SettingsGroup>
+      {converting}
       {buttons(<>{hide}{stop(() => api().CancelFiles(offer.source))}{back}</>)}
     </>;
   } else if (!rules.available) {
@@ -187,17 +205,31 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
     body = cannot(<>Aucun autre îlot ne peut recevoir {named}.</>);
   } else {
     // Closing this choice abandons the offer, as « Annuler » says; active
-    // sends keep their explicit cancellation control.
+    // sends keep their explicit cancellation control. « Rendre sûr » shows
+    // only where it can happen: this computer has its conversion, or the
+    // rules of a destination want it; imposed for every destination, it
+    // shows on and locked, with who decided.
+    const imposed = destinations.filter(e => rules.makeSafe?.includes(e.id));
+    const allImposed = imposed.length === destinations.length;
+    const safeRow = (rules.makeSafeAvailable || imposed.length > 0) && <SettingsGroup>
+      <SettingsRow icon={<ShieldCheck/>} title="Rendre sûr" htmlFor={makeSafeId} whole description={<>
+        {makeSafeText}
+        {imposed.length > 0 && <> {allImposed ? `Imposé ${setBy(state, 'islets')}.` : <IsletText text={`Toujours vers ${imposed.map(e => e.name).join(', ')}, ${setBy(state, 'islets')}.`} islets={state.environments}/>}</>}
+      </>}>
+        <Switch id={makeSafeId} aria-label="Rendre sûr" checked={makeSafe || allImposed} disabled={busy || allImposed || !rules.makeSafeAvailable} onCheckedChange={setMakeSafe}/>
+      </SettingsRow>
+    </SettingsGroup>;
     body = <>
       <SettingsGroup>
         {what}
         {offer.problem && <SettingsRow description={<span className="text-destructive">{offer.problem}</span>}/>}
         {offer.skipped > 0 && <SettingsRow description={`${plural(offer.skipped, 'élément ne partira pas', 'éléments ne partiront pas')} : raccourcis, liens ou fichiers illisibles.`}/>}
       </SettingsGroup>
+      {safeRow}
       <MiniSection title="Envoyer vers">
         <IsletDestinations state={state} source={{id: offer.source, name: source}} destinations={destinations} actions={e =>
           <Button size="sm" className="bg-brand text-white hover:bg-brand/90" aria-label={`Envoyer vers ${e.name}`} disabled={busy}
-            onClick={() => void run(() => api().SendFiles(offer.source, e.id, offer.revision), {free: true})}>Envoyer</Button>}/>
+            onClick={() => void run(() => api().SendFiles(offer.source, e.id, offer.revision, makeSafe), {free: true})}>Envoyer</Button>}/>
       </MiniSection>
       {buttons(decline('Annuler'))}
     </>;

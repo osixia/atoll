@@ -323,7 +323,7 @@ const devices: readonly Device[] = ['camera', 'wifi', 'cable', 'usb', 'bluetooth
 // An offer of an islet to send files to another one, and its send once the
 // person chose the destination (ARCHITECTURE.md 11.7); outcome is empty while
 // it waits or runs.
-export type FileOutcome = '' | 'sent' | 'noSpace' | 'busy' | 'sourceCanceled' | 'canceled' | 'sourceFailed' | 'destinationFailed' | 'failed';
+export type FileOutcome = '' | 'sent' | 'noSpace' | 'busy' | 'sourceCanceled' | 'canceled' | 'sourceFailed' | 'destinationFailed' | 'conversionFailed' | 'failed';
 export interface FileOffer {
   revision: number;
   source: string; offerId: number; name: string; items: number; files: number; folders: number; size: number;
@@ -334,10 +334,15 @@ export interface FileOffer {
   opening: string; waiting: boolean; problem: string; destination: string; entries: number; bytes: number; outcome: FileOutcome; renamed: number;
   // retry: ended without arriving, it may leave again to the same destination.
   retry?: boolean;
+  // makeSafe: made safe (ARCHITECTURE.md 11.7, « Rendre sûr »), page of
+  // pages being converted, leftOut the files that could not be.
+  makeSafe?: boolean; page?: number; pages?: number; leftOut?: number;
 }
 // The rule of the computer for these sends: closed unless enabled; the
 // islets listed send, or receive, nothing.
-export interface FileSending { available: boolean; enabled: boolean; noSend: string[]; noReceive: string[]; openURLs?: string[] }
+// makeSafe: the islets whose received files are always made safe;
+// makeSafeAvailable: this computer can make a send safe.
+export interface FileSending { available: boolean; enabled: boolean; noSend: string[]; noReceive: string[]; openURLs?: string[]; makeSafe?: string[]; makeSafeAvailable?: boolean }
 // The look of the cards of the home page: atoll, the islet moving under its sky; sober, a still icon of the state.
 export type HomeCards = 'atoll' | 'sober';
 // How the waves behind the interface show: still, they do not drift; hidden, not drawn.
@@ -347,7 +352,7 @@ export interface Waves { still: boolean; hidden: boolean }
 // What an islet may be forbidden, and its settings the policy may impose
 // (islet_policy.go). nameable: the policy can name it, so its rules can be
 // set; an islet whose publisher is not recognised cannot.
-export type IsletRule = 'microphone' | 'speakers' | 'network' | 'localNetwork' | 'internet' | 'wired' | 'wifi' | 'usb' | 'bluetooth' | 'camera' | 'sendFiles' | 'receiveFiles' | 'sendText' | 'receiveText' | 'openUrls' | 'multiScreen' | 'copies';
+export type IsletRule = 'microphone' | 'speakers' | 'network' | 'localNetwork' | 'internet' | 'wired' | 'wifi' | 'usb' | 'bluetooth' | 'camera' | 'sendFiles' | 'receiveFiles' | 'receiveAsIs' | 'sendText' | 'receiveText' | 'openUrls' | 'multiScreen' | 'copies';
 export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices' | 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization';
 // devices: each part of the rules of its devices the policy imposes, as it
 // gives it, absent the others, as devicePolicy for the whole computer.
@@ -913,7 +918,7 @@ interface API {
   SetIsletOpenURLs(id: string, enabled: boolean): Promise<void>;
   RetryGuestUpdate(id: string): Promise<void>;
   SetIsletFiles(id: string, send: boolean, receive: boolean): Promise<void>;
-  SendFiles(source: string, destination: string, revision: number): Promise<void>;
+  SendFiles(source: string, destination: string, revision: number, makeSafe: boolean): Promise<void>;
   DeclineFiles(source: string, revision: number): Promise<void>;
   CancelFiles(source: string): Promise<void>;
   DismissFiles(source: string): Promise<void>;

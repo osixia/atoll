@@ -169,6 +169,8 @@ func (rc *reception) run(port Port) error {
 			err = rc.entry(m.GetEntry())
 		case m.GetData() != nil:
 			err = rc.data(m.GetData())
+		case m.GetPage() != nil:
+			err = rc.page(m.GetPage())
 		case m.GetDone() != nil:
 			return rc.done()
 		case m.GetCancel() != nil:

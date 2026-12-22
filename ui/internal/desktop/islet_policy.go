@@ -111,6 +111,9 @@ func isletForbidden(i policy.Islet) []string {
 	if f := i.FileSending; f != nil && f.Imposed {
 		add("sendFiles", !f.Value.Send)
 		add("receiveFiles", !f.Value.Receive)
+		// Receiving files as they are forbidden: every file it receives is
+		// made safe (ARCHITECTURE.md 11.7, « Rendre sûr »).
+		add("receiveAsIs", f.Value.MakeSafe)
 	}
 	if t := i.ClipboardSending; t != nil && t.Imposed {
 		add("sendText", !t.Value.Send)
@@ -258,12 +261,15 @@ func withIsletRule(i *policy.Islet, rule string, allowed bool) error {
 		permission(&i.Camera)
 	case "multiScreen":
 		permission(&i.MultiScreen)
-	case "sendFiles", "receiveFiles":
+	case "sendFiles", "receiveFiles", "receiveAsIs":
 		floor(&i.FileSending, neutralFiles, func(v *policy.IsletSending) {
-			if rule == "sendFiles" {
+			switch rule {
+			case "sendFiles":
 				v.Send = allowed
-			} else {
+			case "receiveFiles":
 				v.Receive = allowed
+			default:
+				v.MakeSafe = !allowed
 			}
 		})
 	case "sendText", "receiveText", "openUrls":
