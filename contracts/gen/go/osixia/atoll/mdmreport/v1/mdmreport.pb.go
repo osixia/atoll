@@ -999,9 +999,13 @@ type Islet struct {
 	// The key of its entry in the policy, for an islet it imposes alone.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// The publisher and the name of its signed image (osixia/debian).
-	Image         string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
-	Version       string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
-	Imposed       bool   `protobuf:"varint,4,opt,name=imposed,proto3" json:"imposed,omitempty"`
+	Image   string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
+	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	Imposed bool   `protobuf:"varint,4,opt,name=imposed,proto3" json:"imposed,omitempty"`
+	// An islet without a verified image: given without its key nor its
+	// image, never with the name the person gave it, with its version if it
+	// has one.
+	Unverified    bool `protobuf:"varint,5,opt,name=unverified,proto3" json:"unverified,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1060,6 +1064,13 @@ func (x *Islet) GetVersion() string {
 func (x *Islet) GetImposed() bool {
 	if x != nil {
 		return x.Imposed
+	}
+	return false
+}
+
+func (x *Islet) GetUnverified() bool {
+	if x != nil {
+		return x.Unverified
 	}
 	return false
 }
@@ -1486,12 +1497,15 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x06islets\x18\x04 \x03(\v2 .osixia.atoll.mdmreport.v1.IsletR\x06islets\x12\x14\n" +
 	"\x05local\x18\x05 \x01(\bR\x05local\x12\x1f\n" +
 	"\vcopied_from\x18\x06 \x01(\tR\n" +
-	"copiedFrom\"c\n" +
+	"copiedFrom\"\x83\x01\n" +
 	"\x05Islet\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12\x18\n" +
-	"\aimposed\x18\x04 \x01(\bR\aimposed\"\xce\x02\n" +
+	"\aimposed\x18\x04 \x01(\bR\aimposed\x12\x1e\n" +
+	"\n" +
+	"unverified\x18\x05 \x01(\bR\n" +
+	"unverified\"\xce\x02\n" +
 	"\n" +
 	"AuditEvent\x12\x1b\n" +
 	"\ttime_unix\x18\x01 \x01(\x03R\btimeUnix\x12N\n" +

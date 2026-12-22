@@ -83,7 +83,8 @@ type Person struct {
 }
 
 // Islet is an islet of a person: Key, its entry in the policy; Image, the
-// publisher and the name of its signed image; Imposed, by the policy.
+// publisher and the name of its signed image, empty for an islet without
+// a verified image, given unverified; Imposed, by the policy.
 type Islet struct {
 	Key, Image, Version string
 	Imposed             bool
@@ -125,10 +126,18 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 			person.CopiedFrom = checkedFunc(policy.ValidMDMPerson, p.CopiedFrom)
 		}
 		for _, i := range p.Islets {
-			if !image.MatchString(i.Image) || len(person.Islets) == MaxIslets {
+			if len(person.Islets) == MaxIslets {
+				break
+			}
+			islet := &mdmreportv1.Islet{Version: checkedFunc(isletfile.ValidVersion, i.Version)}
+			if !image.MatchString(i.Image) {
+				// Without a verified image, its key and its name are
+				// those the person chose: neither is given.
+				islet.Unverified = true
+				person.Islets = append(person.Islets, islet)
 				continue
 			}
-			islet := &mdmreportv1.Islet{Image: i.Image, Version: checkedFunc(isletfile.ValidVersion, i.Version), Imposed: i.Imposed}
+			islet.Image, islet.Imposed = i.Image, i.Imposed
 			// The key of an islet the person added may be a name she
 			// chose: only that of the policy is given.
 			if i.Imposed {
@@ -137,12 +146,22 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 			person.Islets = append(person.Islets, islet)
 		}
 		slices.SortFunc(person.Islets, func(a, b *mdmreportv1.Islet) int {
-			return cmp.Or(cmp.Compare(a.Image, b.Image), cmp.Compare(a.Key, b.Key), cmp.Compare(a.Version, b.Version))
+			return cmp.Or(cmp.Compare(a.Image, b.Image), cmp.Compare(a.Key, b.Key), cmp.Compare(a.Version, b.Version), compareBool(a.Unverified, b.Unverified))
 		})
 		s.People = append(s.People, person)
 	}
 	slices.SortFunc(s.People, func(a, b *mdmreportv1.Person) int { return cmp.Compare(a.Id, b.Id) })
 	return s
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 func checked(pattern *regexp.Regexp, s string) string {

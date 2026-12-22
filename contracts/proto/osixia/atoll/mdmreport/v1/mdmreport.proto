@@ -104,6 +104,10 @@ message Islet {
   string image = 2;
   string version = 3;
   bool imposed = 4;
+  // An islet without a verified image: given without its key nor its
+  // image, never with the name the person gave it, with its version if it
+  // has one.
+  bool unverified = 5;
 }
 
 // AuditEvent is an event of the audit journal (ARCHITECTURE.md 13.2), as

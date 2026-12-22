@@ -117,8 +117,11 @@ func TestMDMState(t *testing.T) {
 	if len(s.People) != 3 {
 		t.Fatalf("people: %v", s.People)
 	}
-	if !managed.Started || managed.Local || managed.PolicyRevision != 1 || len(managed.Islets) != 1 ||
-		managed.Islets[0].Image != "osixia/windows" || managed.Islets[0].Key != "" || managed.Islets[0].Version != "11" || managed.Islets[0].Imposed {
+	// The islet without a verified image is given unverified, with its
+	// version, without the name the person gave it.
+	if !managed.Started || managed.Local || managed.PolicyRevision != 1 || len(managed.Islets) != 2 ||
+		!managed.Islets[0].Unverified || managed.Islets[0].Key != "" || managed.Islets[0].Image != "" || managed.Islets[0].Version != "1.0" ||
+		managed.Islets[1].Image != "osixia/windows" || managed.Islets[1].Key != "" || managed.Islets[1].Version != "11" || managed.Islets[1].Imposed || managed.Islets[1].Unverified {
 		t.Fatalf("person of the MDM: %v", managed)
 	}
 	if local.Started || !local.Local || local.PolicyRevision != 0 || local.CopiedFrom != "" || len(local.Islets) != 1 ||

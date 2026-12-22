@@ -119,7 +119,7 @@ func (s mdmStateSources) peopleOf() []mdmreport.Person {
 				continue
 			}
 			// An islet without a verified image has no name to give
-			// (mdmreport.State leaves it out).
+			// (mdmreport.State gives it unverified).
 			named := policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, true)
 			person.Islets = append(person.Islets, mdmreport.Islet{Key: e.Instance, Image: named.Image, Version: e.Version, Imposed: effective.Required(named)})
 		}

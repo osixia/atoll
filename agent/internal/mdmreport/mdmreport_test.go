@@ -38,7 +38,8 @@ func inputs() Inputs {
 	}
 }
 
-// Every islet, those added without their key. A person without an
+// Every islet, those added without their key, one without a verified
+// image given unverified. A person without an
 // identifier of the MDM, a version that does not read, a system VM
 // unknown: left out.
 func TestState(t *testing.T) {
@@ -56,8 +57,9 @@ func TestState(t *testing.T) {
 		t.Fatalf("people: %v", s.People)
 	}
 	got := s.People[1].Islets
-	if len(got) != 2 || got[0].Key != "travail" || got[0].Image != "osixia/debian" || got[0].Version != "13.2" || !got[0].Imposed ||
-		got[1].Image != "osixia/windows" || got[1].Key != "" || got[1].Version != "11" || got[1].Imposed {
+	if len(got) != 3 || !got[0].Unverified || got[0].Key != "" || got[0].Image != "" || got[0].Version != "" ||
+		got[1].Key != "travail" || got[1].Image != "osixia/debian" || got[1].Version != "13.2" || !got[1].Imposed || got[1].Unverified ||
+		got[2].Image != "osixia/windows" || got[2].Key != "" || got[2].Version != "11" || got[2].Imposed || got[2].Unverified {
 		t.Fatalf("islets: %v", got)
 	}
 	noneOfNever(t, s)
@@ -215,4 +217,36 @@ func TestStateLocalPeople(t *testing.T) {
 		}
 	}
 	noneOfNever(t, s)
+}
+
+// An islet without a verified image is given unverified, with its version
+// if it reads, never with the name the person gave it nor its key, even
+// imposed.
+func TestStateUnverifiedIslet(t *testing.T) {
+	s := State(Inputs{People: []Person{{ID: "p1", Islets: []Islet{
+		{Key: "photos-de-lucie", Version: "2.1"},
+		{Key: "compta-lucie", Image: "Compta de Lucie", Version: "1.0", Imposed: true},
+		{Key: "brouillon-lucie"},
+	}}}})
+	got := s.People[0].Islets
+	if len(got) != 3 {
+		t.Fatalf("islets: %v", got)
+	}
+	versions := []string{}
+	for _, i := range got {
+		if !i.Unverified || i.Key != "" || i.Image != "" || i.Imposed {
+			t.Fatalf("islet: %v", i)
+		}
+		versions = append(versions, i.Version)
+	}
+	if !slices.Equal(versions, []string{"", "1.0", "2.1"}) {
+		t.Fatalf("versions: %v", versions)
+	}
+	b, err := proto.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "lucie") || strings.Contains(string(b), "Lucie") {
+		t.Fatalf("a name of the person given: %q", b)
+	}
 }
