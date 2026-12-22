@@ -415,6 +415,18 @@ func (s *Store) Organization() policy.Organization {
 	return o
 }
 
+// RestrictedDistribution tells whether the organisation in force declares
+// a use Diffusion Restreinte (ARCHITECTURE.md 7.3), as Organization would,
+// without copying it: read at each check of the administrator mode.
+func (s *Store) RestrictedDistribution() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o := s.mdm.organizationDoc(); s.mdm != nil && o != nil {
+		return o.RestrictedDistribution
+	}
+	return s.organization.RestrictedDistribution
+}
+
 // SetOrganization replaces the configuration of the organisation by o,
 // already read strictly, preserving the keys already revoked.
 // It reports whether the configuration changed. With an MDM, the identity

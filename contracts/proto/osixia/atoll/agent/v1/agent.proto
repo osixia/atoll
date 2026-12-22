@@ -1662,6 +1662,24 @@ message Response {
   // version of Atoll declares (ARCHITECTURE.md 13.3, « Compatibilité avec
   // l’OS »). A notice, which nothing is refused by.
   bool distribution_undeclared = 114;
+  // ACTION_POLICY alone, with an MDM or an organization file that names
+  // one: what the organisation sees of this computer, for « À propos »
+  // (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »);
+  // unspecified otherwise.
+  OrganizationView organization_view = 115;
+}
+
+// OrganizationView is what the MDM of the organisation is given of this
+// computer (ARCHITECTURE.md 7.3).
+enum OrganizationView {
+  // No MDM: nothing.
+  ORGANIZATION_VIEW_UNSPECIFIED = 0;
+  // Its state, the islets the policies impose and the audit journal,
+  // filtered.
+  ORGANIZATION_VIEW_STANDARD = 1;
+  // Diffusion Restreinte: besides, every islet, the names of the files
+  // sent between islets and the serial numbers of the devices.
+  ORGANIZATION_VIEW_RESTRICTED = 2;
 }
 
 // DiskKeyRenewal is how far the renewal of the volume keys is, in percent
@@ -2162,6 +2180,10 @@ message AdminState {
   bool open = 2;
   int64 until = 3;
   int64 retry_after = 4;
+  // The organisation requires a code (Diffusion Restreinte) and none is
+  // set: the mode stays closed, every reserved function refused, until
+  // one is (ARCHITECTURE.md 7.3).
+  bool code_required = 5;
 }
 
 // DeviceAccess is what the computer gives no islet at all, the person's

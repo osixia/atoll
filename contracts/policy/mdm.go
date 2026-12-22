@@ -129,6 +129,10 @@ type CheckedMDM struct {
 
 var mdmPerson = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 
+// ValidMDMPerson tells an identifier the MDM may give a person
+// (MDMDocument.Person).
+func ValidMDMPerson(id string) bool { return mdmPerson.MatchString(id) }
+
 // ReadMDM checks raw, a document from the MDM, untrusted until then:
 // bounded, decoded strictly, signed by the key of anchor, for its
 // computer; then its document, strictly, as a local one, without the marks

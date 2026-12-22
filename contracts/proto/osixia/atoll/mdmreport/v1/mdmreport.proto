@@ -1,0 +1,213 @@
+syntax = "proto3";
+
+package osixia.atoll.mdmreport.v1;
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1;mdmreportv1";
+
+// What the computer gives its MDM at each exchange, nothing else
+// (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »), built by
+// osixia-atoll-agent (agent/internal/mdmreport). Closed types: no field
+// carries a text of an islet, of a person or of a network, except, in
+// Diffusion Restreinte only, the names of the files sent between islets
+// and the serial numbers of the devices, bounded. Never the contents of a
+// vault or of an islet, a password, a code or a key, a Wi-Fi network,
+// the position of the computer nor a site visited (« Jamais »).
+
+// DeviceState is « Son état ».
+message DeviceState {
+  Versions versions = 1;
+  // The update of the system, if any.
+  SystemUpdate update = 2;
+  // The revisions applied of the documents of the organisation and of the
+  // computer, 0 for none; that of each person is in Person.
+  uint64 organization_revision = 3;
+  uint64 computer_revision = 4;
+  Protections protections = 5;
+  repeated Person people = 6;
+  // The free space of the disk of the computer, in bytes.
+  uint64 free_disk_bytes = 7;
+  // When the computer last exchanged with its MDM, in seconds since 1970,
+  // 0 for never.
+  int64 last_exchange_unix = 8;
+}
+
+message Versions {
+  string atoll = 1;
+  string system = 2;
+  repeated SystemImage system_images = 3;
+}
+
+// SystemImage is the version of the image of a system VM.
+message SystemImage {
+  SystemVm vm = 1;
+  string version = 2;
+}
+
+enum SystemVm {
+  SYSTEM_VM_UNSPECIFIED = 0;
+  SYSTEM_VM_NETWORK = 1;
+  SYSTEM_VM_FIREWALL = 2;
+  SYSTEM_VM_VPN = 3;
+  SYSTEM_VM_USB = 4;
+  SYSTEM_VM_BLUETOOTH = 5;
+}
+
+message SystemUpdate {
+  UpdateStatus status = 1;
+  // The version it brings.
+  string version = 2;
+  // UPDATE_STATUS_DEFERRED: until when, in seconds since 1970.
+  int64 deferred_until_unix = 3;
+}
+
+enum UpdateStatus {
+  // None known: the computer is up to date.
+  UPDATE_STATUS_UNSPECIFIED = 0;
+  UPDATE_STATUS_AVAILABLE = 1;
+  UPDATE_STATUS_DOWNLOADED = 2;
+  // Waiting to be installed, at the next restart.
+  UPDATE_STATUS_PENDING = 3;
+  UPDATE_STATUS_DEFERRED = 4;
+  UPDATE_STATUS_FAILED = 5;
+}
+
+message Protections {
+  bool secure_boot = 1;
+  bool hardened_chain = 2;
+  bool disk_encrypted = 3;
+  bool tpm = 4;
+  bool administrator_code = 5;
+}
+
+// Person is a person of the computer, by the identifier the MDM gave her.
+message Person {
+  string id = 1;
+  // She opened her space once at least.
+  bool started = 2;
+  // The revision applied of her policy, 0 for none.
+  uint64 policy_revision = 3;
+  // The islets her policy imposes; in Diffusion Restreinte, all hers,
+  // those she added included.
+  repeated Islet islets = 4;
+}
+
+message Islet {
+  // The key of its entry in the policy, for an islet it imposes alone.
+  string key = 1;
+  // The publisher and the name of its signed image (osixia/debian).
+  string image = 2;
+  string version = 3;
+  bool imposed = 4;
+}
+
+// AuditEvent is an event of the audit journal (ARCHITECTURE.md 13.2), as
+// the MDM is given it.
+message AuditEvent {
+  int64 time_unix = 1;
+  oneof event {
+    PolicyChange policy_change = 2;
+    AdminOperation admin = 3;
+    FileSend file_send = 4;
+    DeviceDecision device = 5;
+  }
+}
+
+message PolicyChange {
+  DocumentKind document = 1;
+  // DOCUMENT_KIND_PERSON: the identifier the MDM gave the person, empty
+  // for a person it does not know.
+  string person = 2;
+  ChangedBy by = 3;
+}
+
+enum DocumentKind {
+  DOCUMENT_KIND_UNSPECIFIED = 0;
+  DOCUMENT_KIND_ORGANIZATION = 1;
+  DOCUMENT_KIND_COMPUTER = 2;
+  DOCUMENT_KIND_PERSON = 3;
+}
+
+enum ChangedBy {
+  CHANGED_BY_UNSPECIFIED = 0;
+  CHANGED_BY_MDM = 1;
+  CHANGED_BY_ADMINISTRATOR = 2;
+  CHANGED_BY_IMPORT = 3;
+  CHANGED_BY_PERSON = 4;
+}
+
+// AdminOperation is a sensitive operation of the administrator.
+message AdminOperation {
+  AdminKind kind = 1;
+}
+
+enum AdminKind {
+  ADMIN_KIND_UNSPECIFIED = 0;
+  ADMIN_KIND_MODE_OPENED = 1;
+  ADMIN_KIND_CODE_REFUSED = 2;
+  ADMIN_KIND_CODE_SET = 3;
+  ADMIN_KIND_CODE_CHANGED = 4;
+  ADMIN_KIND_CODE_REMOVED = 5;
+  ADMIN_KIND_VAULT_RECOVERED = 6;
+}
+
+// FileSend is a send of files between islets: how many and how big;
+// in Diffusion Restreinte, the names of the files too.
+message FileSend {
+  uint32 files = 1;
+  uint64 bytes = 2;
+  SendOutcome outcome = 3;
+  // Diffusion Restreinte only: the name of each file, without its folder,
+  // bounded (agent/internal/mdmreport).
+  repeated string names = 4;
+  // The names left out by the bounds.
+  uint32 names_omitted = 5;
+}
+
+enum SendOutcome {
+  SEND_OUTCOME_UNSPECIFIED = 0;
+  SEND_OUTCOME_SENT = 1;
+  SEND_OUTCOME_REFUSED = 2;
+  SEND_OUTCOME_FAILED = 3;
+  SEND_OUTCOME_CANCELLED = 4;
+}
+
+// DeviceDecision is a device plugged in or paired, and what the computer
+// decided.
+message DeviceDecision {
+  DeviceBus bus = 1;
+  DeviceKind kind = 2;
+  Decision decision = 3;
+  // Diffusion Restreinte only: its serial number, as it declares it,
+  // bounded.
+  string serial = 4;
+}
+
+enum DeviceBus {
+  DEVICE_BUS_UNSPECIFIED = 0;
+  DEVICE_BUS_USB = 1;
+  DEVICE_BUS_BLUETOOTH = 2;
+}
+
+// DeviceKind follows contracts/devices.
+enum DeviceKind {
+  DEVICE_KIND_UNSPECIFIED = 0;
+  DEVICE_KIND_STORAGE = 1;
+  DEVICE_KIND_SMARTCARD = 2;
+  DEVICE_KIND_PRINTER = 3;
+  DEVICE_KIND_KEYBOARD = 4;
+  DEVICE_KIND_MOUSE = 5;
+  DEVICE_KIND_NETWORK = 6;
+  DEVICE_KIND_AUDIO = 7;
+  DEVICE_KIND_CAMERA = 8;
+  DEVICE_KIND_PHONE = 9;
+  DEVICE_KIND_COMPUTER = 10;
+  DEVICE_KIND_ADAPTER = 11;
+  DEVICE_KIND_DOCK = 12;
+  DEVICE_KIND_OTHER = 13;
+}
+
+enum Decision {
+  DECISION_UNSPECIFIED = 0;
+  DECISION_USED = 1;
+  DECISION_REFUSED = 2;
+}

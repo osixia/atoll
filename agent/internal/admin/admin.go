@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -54,10 +55,16 @@ var (
 	// lockout of before the last change of the code; settled first.
 	ErrLockoutPending = errors.New("administrator: lockout authorization change pending")
 	ErrTooManyFormer  = errors.New("Des espaces n’ont pas été ouverts depuis plusieurs changements de ce code : ouvrez-les avant de le changer encore.")
+	// ErrCodeRequired refuses removing the code the organization requires
+	// (RequireCode).
+	ErrCodeRequired = errors.New("Votre organisation demande un code administrateur sur cet ordinateur : il peut changer, pas disparaître.")
 )
 
 type State struct {
-	Protected, Open   bool
+	Protected, Open bool
+	// CodeRequired: the organization requires a code (RequireCode) and
+	// none is set; the reserved functions stay closed until one is.
+	CodeRequired      bool
 	Until, RetryAfter time.Time
 }
 type file struct {
@@ -89,6 +96,9 @@ type Admin struct {
 	until, waitUntil time.Time
 	sealer           recoverykey.Sealer
 	blocked          bool
+	// require tells whether the organization requires a code
+	// (RequireCode); read outside mu, never under it.
+	require atomic.Pointer[func() bool]
 }
 
 // Open initializes an unprotected computer once. Missing or invalid state
@@ -159,7 +169,31 @@ func (a *Admin) state() State {
 	}
 	return s
 }
-func (a *Admin) State() State  { a.mu.Lock(); defer a.mu.Unlock(); return a.state() }
+func (a *Admin) State() State {
+	required := a.required()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.state()
+	// Without a code, a computer the organization requires one of is not
+	// open to all: closed until a code is set (ARCHITECTURE.md 1, 7.3).
+	if required && !s.Protected {
+		s.Open, s.CodeRequired = false, true
+	}
+	return s
+}
+
+// RequireCode makes required tell whether the organization requires an
+// administrator code, a use Diffusion Restreinte (ARCHITECTURE.md 7.3):
+// then, without one, no reserved function is allowed, and the code set
+// cannot be removed. required is called without the lock of a, so that
+// it may take its own (that of the policies).
+func (a *Admin) RequireCode(required func() bool) { a.require.Store(&required) }
+
+func (a *Admin) required() bool {
+	f := a.require.Load()
+	return f != nil && (*f)()
+}
+
 func (a *Admin) Allowed() bool { return a.State().Open }
 func (a *Admin) Lock()         { a.mu.Lock(); defer a.mu.Unlock(); a.until = time.Time{} }
 
@@ -528,6 +562,7 @@ type LockoutChange struct{ Former, Auth []byte }
 // pair, in the same atomic write: the caller then gives the TPM the new
 // one (LockoutChange) and calls LockoutSettled once it took it.
 func (a *Admin) Change(current, next string, hasVaults bool, keep func(print string) bool) (LockoutChange, error) {
+	required := a.required()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.blocked {
@@ -535,6 +570,9 @@ func (a *Admin) Change(current, next string, hasVaults bool, keep func(print str
 	}
 	if !a.state().Open {
 		return LockoutChange{}, ErrNeedsOn
+	}
+	if next == "" && a.f.Key != nil && required {
+		return LockoutChange{}, ErrCodeRequired
 	}
 	if next == "" && a.f.Key != nil && hasVaults {
 		return LockoutChange{}, ErrRecoveryKept

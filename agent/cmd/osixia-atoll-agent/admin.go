@@ -14,6 +14,10 @@ import (
 // closed (ARCHITECTURE.md 12.10).
 var errReserved = errors.New("Ouvrez d’abord le mode administrateur.")
 
+// errCodeRequired refuses it while the organisation requires a code and
+// none is set (admin.RequireCode, ARCHITECTURE.md 7.3).
+var errCodeRequired = errors.New("Votre organisation demande un code administrateur : choisissez-le d’abord, dans Administration.")
+
 // reserved tells whether r asks a reserved function: adding or removing an
 // islet, trusting a catalog or no longer, changing a policy, taking direct
 // Internet from the computer.
@@ -66,12 +70,16 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 		case r.Action == agentv1.Action_ACTION_SET_ADMIN_CODE:
 			response = snapshot(ctx, a.ChangeCode(r.AdminCurrentCode, r.AdminCode, true))
 		case reserved(r) && !a.Allowed():
-			response = snapshot(ctx, errReserved)
+			if a.State().CodeRequired {
+				response = snapshot(ctx, errCodeRequired)
+			} else {
+				response = snapshot(ctx, errReserved)
+			}
 		default:
 			response = call(ctx, r)
 		}
 		s := a.State()
-		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open}
+		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired}
 		if !s.Until.IsZero() {
 			response.Admin.Until = s.Until.Unix()
 		}

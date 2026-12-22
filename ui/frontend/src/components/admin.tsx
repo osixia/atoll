@@ -126,7 +126,9 @@ export function AdminCodeSection({state, busy, run}: {state: State; busy: boolea
   // or the buttons to choose, change or remove it.
   return <SettingsSection icon={<KeyRound/>} title="Code administrateur" description={admin.protected
       ? 'Ajouter, créer ou retirer un îlot demande ce code.'
-      : 'Sans code, vous êtes administrateur : tout le monde peut ajouter ou retirer un îlot sur cet ordinateur.'}>
+      : admin.codeRequired
+        ? 'Votre organisation demande un code administrateur : choisissez-le pour régler cet ordinateur.'
+        : 'Sans code, vous êtes administrateur : tout le monde peut ajouter ou retirer un îlot sur cet ordinateur.'}>
     {editing ? <SettingsRow className="flex-col items-stretch py-3.5">{editing === 'remove' ? removing : form}</SettingsRow>
       : <SettingsRow>
         <div className="flex flex-wrap gap-2">

@@ -16,6 +16,10 @@ type Documents struct {
 	Policy       policy.Policy
 	Computer     policy.Computer
 	Organization policy.Organization
+	// OrganizationSees is what the MDM of the organisation sees of this
+	// computer, for « À propos » (ARCHITECTURE.md 7.3): "" without an MDM,
+	// "state", or "restricted" in Diffusion Restreinte.
+	OrganizationSees string
 }
 
 // Policy is the policy that applies, as osixia-atoll-agent gave it, and whether it
@@ -79,6 +83,7 @@ func (c *Client) ReadDocuments(ctx context.Context) (Documents, error) {
 	if d.Organization, err = policy.ParseOrganization(response.Organization); err != nil {
 		return Documents{}, err
 	}
+	d.OrganizationSees = organizationSees[response.OrganizationView]
 	return d, nil
 }
 
@@ -157,4 +162,11 @@ func (c *Client) FinishVaultChange(ctx context.Context, ticket, secret string, u
 }
 func (c *Client) CancelVaultChange(ctx context.Context, ticket string) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_CANCEL_VAULT_CHANGE, VaultChangeTicket: ticket})
+}
+
+// organizationSees names the views of agentv1.OrganizationView; one
+// unknown is none.
+var organizationSees = map[agentv1.OrganizationView]string{
+	agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD:   "state",
+	agentv1.OrganizationView_ORGANIZATION_VIEW_RESTRICTED: "restricted",
 }

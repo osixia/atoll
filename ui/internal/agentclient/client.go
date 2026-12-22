@@ -1156,6 +1156,9 @@ type Admin struct {
 	Open       bool  `json:"open"`
 	Until      int64 `json:"until"`
 	RetryAfter int64 `json:"retryAfter"`
+	// CodeRequired: the organisation requires a code and none is set;
+	// every reserved function stays closed until one is.
+	CodeRequired bool `json:"codeRequired"`
 }
 
 // Vault describes the personal vault and the ways to open it.
@@ -1196,7 +1199,7 @@ func (c *Client) Admin() Admin {
 	if c.admin == nil || !c.state.Available {
 		return Admin{}
 	}
-	return Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000}
+	return Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000, CodeRequired: c.admin.CodeRequired}
 }
 
 // AdminUnlock opens the administrator mode with code; AdminLock ends it;

@@ -30,6 +30,7 @@ func TestCancelPolicyTransferDoesNotWaitForTheTransferConnection(t *testing.T) {
 type policyAgent struct {
 	revision, document, computer string
 	reads                        int
+	view                         agentv1.OrganizationView
 }
 
 func (p *policyAgent) Call(_ context.Context, r *agentv1.Request) (*agentv1.Response, error) {
@@ -37,6 +38,7 @@ func (p *policyAgent) Call(_ context.Context, r *agentv1.Request) (*agentv1.Resp
 	if r.Action == agentv1.Action_ACTION_POLICY {
 		p.reads++
 		response.Policy, response.Computer, response.Organization = []byte(p.document), []byte(p.computer), []byte(`{"name":"Atelier"}`)
+		response.OrganizationView = p.view
 	}
 	return response, nil
 }
@@ -68,5 +70,22 @@ func TestFollowPolicy(t *testing.T) {
 	run()
 	if p, _ := c.Policy(); p.KeyboardLayout == nil || p.KeyboardLayout.Value != "fr" {
 		t.Fatalf("invalid policy taken: %+v", p)
+	}
+}
+
+// What the organisation sees comes with the documents; a view unknown is
+// none.
+func TestOrganizationSees(t *testing.T) {
+	for view, want := range map[agentv1.OrganizationView]string{
+		agentv1.OrganizationView_ORGANIZATION_VIEW_UNSPECIFIED: "",
+		agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD:    "state",
+		agentv1.OrganizationView_ORGANIZATION_VIEW_RESTRICTED:  "restricted",
+		99: "",
+	} {
+		c := &Client{IPC: &policyAgent{document: `{}`, computer: `{}`, view: view}}
+		d, err := c.ReadDocuments(context.Background())
+		if err != nil || d.OrganizationSees != want {
+			t.Errorf("%v: %q %v", view, d.OrganizationSees, err)
+		}
 	}
 }

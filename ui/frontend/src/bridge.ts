@@ -473,6 +473,9 @@ export interface State {
   // Identity from the policy, or chosen locally on a standalone station.
   organization: Organization | null;
   organizationEditable: boolean;
+  // What the MDM of the organisation sees of this computer (ARCHITECTURE.md
+  // 7.3): absent without an MDM; 'restricted' in Diffusion Restreinte.
+  organizationSees?: 'state' | 'restricted';
   // The private catalogs the policy gives the person open, without their
   // access, which the interface never reads back.
   policyCatalogs?: PolicyCatalog[];
@@ -1245,7 +1248,9 @@ export function onInputLevel(callback: (level: number, active: boolean) => void)
 }
 
 // The administrator mode (State.admin).
-export interface AdminState { available: boolean; protected: boolean; open: boolean; until: number; retryAfter: number }
+// codeRequired: the organisation requires a code and none is set; every
+// reserved function stays refused until one is.
+export interface AdminState { available: boolean; protected: boolean; open: boolean; until: number; retryAfter: number; codeRequired?: boolean }
 
 // A function a system VM may hold instead of the computer (ARCHITECTURE.md
 // 11.6.5); changing: the change asked is applied, up to a minute; then

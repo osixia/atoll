@@ -4,6 +4,7 @@ import { MiniView } from '@/components/mini-view';
 import { Button } from '@/components/ui/button';
 import { ComputerFacts, Details, StateBanner, SupportCard, useReport } from '@/components/about';
 import { AboutQuestions } from '@/components/about-questions';
+import { OrganizationVisibility } from '@/components/organization-visibility';
 import { SettingsGroup, SettingsLabel, SettingsSection } from '@/components/settings-group';
 import { ShortcutsSection } from '@/components/shortcuts-card';
 
@@ -26,6 +27,7 @@ export function AboutPage({state, busy, run, navigate}: {state: State; busy: boo
         {state.organization?.support
           ? <SettingsSection icon={<Building2/>} title="Votre assistance" bare><SupportCard state={state}/>{facts}</SettingsSection>
           : <div className="grid min-w-0 content-start gap-3">{facts}</div>}
+        <OrganizationVisibility state={state}/>
         <ShortcutsSection/>
       </div>
       <AboutQuestions state={state} navigate={navigate}/>

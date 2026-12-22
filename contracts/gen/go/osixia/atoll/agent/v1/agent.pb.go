@@ -1389,6 +1389,62 @@ func (HostWifiRefusal) EnumDescriptor() ([]byte, []int) {
 	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
+// OrganizationView is what the MDM of the organisation is given of this
+// computer (ARCHITECTURE.md 7.3).
+type OrganizationView int32
+
+const (
+	// No MDM: nothing.
+	OrganizationView_ORGANIZATION_VIEW_UNSPECIFIED OrganizationView = 0
+	// Its state, the islets the policies impose and the audit journal,
+	// filtered.
+	OrganizationView_ORGANIZATION_VIEW_STANDARD OrganizationView = 1
+	// Diffusion Restreinte: besides, every islet, the names of the files
+	// sent between islets and the serial numbers of the devices.
+	OrganizationView_ORGANIZATION_VIEW_RESTRICTED OrganizationView = 2
+)
+
+// Enum value maps for OrganizationView.
+var (
+	OrganizationView_name = map[int32]string{
+		0: "ORGANIZATION_VIEW_UNSPECIFIED",
+		1: "ORGANIZATION_VIEW_STANDARD",
+		2: "ORGANIZATION_VIEW_RESTRICTED",
+	}
+	OrganizationView_value = map[string]int32{
+		"ORGANIZATION_VIEW_UNSPECIFIED": 0,
+		"ORGANIZATION_VIEW_STANDARD":    1,
+		"ORGANIZATION_VIEW_RESTRICTED":  2,
+	}
+)
+
+func (x OrganizationView) Enum() *OrganizationView {
+	p := new(OrganizationView)
+	*p = x
+	return p
+}
+
+func (x OrganizationView) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OrganizationView) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[8].Descriptor()
+}
+
+func (OrganizationView) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[8]
+}
+
+func (x OrganizationView) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OrganizationView.Descriptor instead.
+func (OrganizationView) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+}
+
 type EnrollmentStep int32
 
 const (
@@ -1432,11 +1488,11 @@ func (x EnrollmentStep) String() string {
 }
 
 func (EnrollmentStep) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[8].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[9].Descriptor()
 }
 
 func (EnrollmentStep) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[8]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[9]
 }
 
 func (x EnrollmentStep) Number() protoreflect.EnumNumber {
@@ -1445,7 +1501,7 @@ func (x EnrollmentStep) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EnrollmentStep.Descriptor instead.
 func (EnrollmentStep) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 // FirmwareProtection is one protection read.
@@ -1488,11 +1544,11 @@ func (x FirmwareProtection) String() string {
 }
 
 func (FirmwareProtection) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[9].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[10].Descriptor()
 }
 
 func (FirmwareProtection) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[9]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[10]
 }
 
 func (x FirmwareProtection) Number() protoreflect.EnumNumber {
@@ -1501,7 +1557,7 @@ func (x FirmwareProtection) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FirmwareProtection.Descriptor instead.
 func (FirmwareProtection) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 type PilotIsletState int32
@@ -1545,11 +1601,11 @@ func (x PilotIsletState) String() string {
 }
 
 func (PilotIsletState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[10].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[11].Descriptor()
 }
 
 func (PilotIsletState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[10]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[11]
 }
 
 func (x PilotIsletState) Number() protoreflect.EnumNumber {
@@ -1558,7 +1614,7 @@ func (x PilotIsletState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PilotIsletState.Descriptor instead.
 func (PilotIsletState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 // Installation is how Osixia Atoll is installed (ARCHITECTURE.md 2.1 and
@@ -1598,11 +1654,11 @@ func (x Installation) String() string {
 }
 
 func (Installation) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[11].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[12].Descriptor()
 }
 
 func (Installation) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[11]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[12]
 }
 
 func (x Installation) Number() protoreflect.EnumNumber {
@@ -1611,7 +1667,7 @@ func (x Installation) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Installation.Descriptor instead.
 func (Installation) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 // HeldFunction is what a system VM may hold instead of the computer. The
@@ -1656,11 +1712,11 @@ func (x HeldFunction) String() string {
 }
 
 func (HeldFunction) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[12].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[13].Descriptor()
 }
 
 func (HeldFunction) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[12]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[13]
 }
 
 func (x HeldFunction) Number() protoreflect.EnumNumber {
@@ -1669,7 +1725,7 @@ func (x HeldFunction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HeldFunction.Descriptor instead.
 func (HeldFunction) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 // A group of functions changed together by one switch of the page
@@ -1709,11 +1765,11 @@ func (x ProtectionGroup) String() string {
 }
 
 func (ProtectionGroup) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[13].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[14].Descriptor()
 }
 
 func (ProtectionGroup) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[13]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[14]
 }
 
 func (x ProtectionGroup) Number() protoreflect.EnumNumber {
@@ -1722,7 +1778,7 @@ func (x ProtectionGroup) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ProtectionGroup.Descriptor instead.
 func (ProtectionGroup) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 type Holder int32
@@ -1758,11 +1814,11 @@ func (x Holder) String() string {
 }
 
 func (Holder) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[14].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[15].Descriptor()
 }
 
 func (Holder) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[14]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[15]
 }
 
 func (x Holder) Number() protoreflect.EnumNumber {
@@ -1771,7 +1827,7 @@ func (x Holder) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Holder.Descriptor instead.
 func (Holder) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 // Why some USB sockets stay on the computer.
@@ -1814,11 +1870,11 @@ func (x UnprotectedReason) String() string {
 }
 
 func (UnprotectedReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[15].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[16].Descriptor()
 }
 
 func (UnprotectedReason) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[15]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[16]
 }
 
 func (x UnprotectedReason) Number() protoreflect.EnumNumber {
@@ -1827,7 +1883,7 @@ func (x UnprotectedReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UnprotectedReason.Descriptor instead.
 func (UnprotectedReason) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 type DiagnosticState int32
@@ -1875,11 +1931,11 @@ func (x DiagnosticState) String() string {
 }
 
 func (DiagnosticState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[16].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[17].Descriptor()
 }
 
 func (DiagnosticState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[16]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[17]
 }
 
 func (x DiagnosticState) Number() protoreflect.EnumNumber {
@@ -1888,7 +1944,7 @@ func (x DiagnosticState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DiagnosticState.Descriptor instead.
 func (DiagnosticState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 // LendState is where the lending of a device to the computer stands.
@@ -1943,11 +1999,11 @@ func (x LendState) String() string {
 }
 
 func (LendState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[17].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[18].Descriptor()
 }
 
 func (LendState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[17]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[18]
 }
 
 func (x LendState) Number() protoreflect.EnumNumber {
@@ -1956,7 +2012,7 @@ func (x LendState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use LendState.Descriptor instead.
 func (LendState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 // InputState is whether the keyboards and mice of a device reach the host:
@@ -1998,11 +2054,11 @@ func (x InputState) String() string {
 }
 
 func (InputState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[18].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[19].Descriptor()
 }
 
 func (InputState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[18]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[19]
 }
 
 func (x InputState) Number() protoreflect.EnumNumber {
@@ -2011,7 +2067,7 @@ func (x InputState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use InputState.Descriptor instead.
 func (InputState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 // FileKind is what a file taken from a storage device is for.
@@ -2085,11 +2141,11 @@ func (x FileKind) String() string {
 }
 
 func (FileKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[19].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[20].Descriptor()
 }
 
 func (FileKind) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[19]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[20]
 }
 
 func (x FileKind) Number() protoreflect.EnumNumber {
@@ -2098,7 +2154,7 @@ func (x FileKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileKind.Descriptor instead.
 func (FileKind) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 type IsletUpdatePlan_Decision int32
@@ -2144,11 +2200,11 @@ func (x IsletUpdatePlan_Decision) String() string {
 }
 
 func (IsletUpdatePlan_Decision) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[20].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[21].Descriptor()
 }
 
 func (IsletUpdatePlan_Decision) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[20]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[21]
 }
 
 func (x IsletUpdatePlan_Decision) Number() protoreflect.EnumNumber {
@@ -2202,11 +2258,11 @@ func (x StationLock_Phase) String() string {
 }
 
 func (StationLock_Phase) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[21].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[22].Descriptor()
 }
 
 func (StationLock_Phase) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[21]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[22]
 }
 
 func (x StationLock_Phase) Number() protoreflect.EnumNumber {
@@ -2255,11 +2311,11 @@ func (x SecurityKeyCheck_Plugged) String() string {
 }
 
 func (SecurityKeyCheck_Plugged) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[22].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[23].Descriptor()
 }
 
 func (SecurityKeyCheck_Plugged) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[22]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[23]
 }
 
 func (x SecurityKeyCheck_Plugged) Number() protoreflect.EnumNumber {
@@ -2321,11 +2377,11 @@ func (x FileSendState_Outcome) String() string {
 }
 
 func (FileSendState_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[23].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[24].Descriptor()
 }
 
 func (FileSendState_Outcome) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[23]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[24]
 }
 
 func (x FileSendState_Outcome) Number() protoreflect.EnumNumber {
@@ -6339,8 +6395,13 @@ type Response struct {
 	// version of Atoll declares (ARCHITECTURE.md 13.3, « Compatibilité avec
 	// l’OS »). A notice, which nothing is refused by.
 	DistributionUndeclared bool `protobuf:"varint,114,opt,name=distribution_undeclared,json=distributionUndeclared,proto3" json:"distribution_undeclared,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// ACTION_POLICY alone, with an MDM or an organization file that names
+	// one: what the organisation sees of this computer, for « À propos »
+	// (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »);
+	// unspecified otherwise.
+	OrganizationView OrganizationView `protobuf:"varint,115,opt,name=organization_view,json=organizationView,proto3,enum=osixia.atoll.agent.v1.OrganizationView" json:"organization_view,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Response) Reset() {
@@ -7162,6 +7223,13 @@ func (x *Response) GetDistributionUndeclared() bool {
 		return x.DistributionUndeclared
 	}
 	return false
+}
+
+func (x *Response) GetOrganizationView() OrganizationView {
+	if x != nil {
+		return x.OrganizationView
+	}
+	return OrganizationView_ORGANIZATION_VIEW_UNSPECIFIED
 }
 
 // DiskKeyRenewal is how far the renewal of the volume keys is, in percent
@@ -9207,11 +9275,15 @@ func (x *TrustedCatalog) GetServerPin() string {
 // and until when, and until when a try waits after too many refused, in
 // seconds since 1970.
 type AdminState struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Protected     bool                   `protobuf:"varint,1,opt,name=protected,proto3" json:"protected,omitempty"`
-	Open          bool                   `protobuf:"varint,2,opt,name=open,proto3" json:"open,omitempty"`
-	Until         int64                  `protobuf:"varint,3,opt,name=until,proto3" json:"until,omitempty"`
-	RetryAfter    int64                  `protobuf:"varint,4,opt,name=retry_after,json=retryAfter,proto3" json:"retry_after,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Protected  bool                   `protobuf:"varint,1,opt,name=protected,proto3" json:"protected,omitempty"`
+	Open       bool                   `protobuf:"varint,2,opt,name=open,proto3" json:"open,omitempty"`
+	Until      int64                  `protobuf:"varint,3,opt,name=until,proto3" json:"until,omitempty"`
+	RetryAfter int64                  `protobuf:"varint,4,opt,name=retry_after,json=retryAfter,proto3" json:"retry_after,omitempty"`
+	// The organisation requires a code (Diffusion Restreinte) and none is
+	// set: the mode stays closed, every reserved function refused, until
+	// one is (ARCHITECTURE.md 7.3).
+	CodeRequired  bool `protobuf:"varint,5,opt,name=code_required,json=codeRequired,proto3" json:"code_required,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9272,6 +9344,13 @@ func (x *AdminState) GetRetryAfter() int64 {
 		return x.RetryAfter
 	}
 	return 0
+}
+
+func (x *AdminState) GetCodeRequired() bool {
+	if x != nil {
+		return x.CodeRequired
+	}
+	return false
 }
 
 // DeviceAccess is what the computer gives no islet at all, the person's
@@ -11315,7 +11394,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xef0\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xc51\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -11443,7 +11522,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"enrollment\x18q \x01(\v2!.osixia.atoll.agent.v1.EnrollmentR\n" +
 	"enrollment\x127\n" +
-	"\x17distribution_undeclared\x18r \x01(\bR\x16distributionUndeclared\x1aB\n" +
+	"\x17distribution_undeclared\x18r \x01(\bR\x16distributionUndeclared\x12T\n" +
+	"\x11organization_view\x18s \x01(\x0e2'.osixia.atoll.agent.v1.OrganizationViewR\x10organizationView\x1aB\n" +
 	"\x14EnvironmentTapsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1am\n" +
@@ -11660,14 +11740,15 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\abuiltin\x18\x05 \x01(\bR\abuiltin\x12\x14\n" +
 	"\x05given\x18\x06 \x01(\bR\x05given\x12\x1d\n" +
 	"\n" +
-	"server_pin\x18\a \x01(\tR\tserverPin\"u\n" +
+	"server_pin\x18\a \x01(\tR\tserverPin\"\x9a\x01\n" +
 	"\n" +
 	"AdminState\x12\x1c\n" +
 	"\tprotected\x18\x01 \x01(\bR\tprotected\x12\x12\n" +
 	"\x04open\x18\x02 \x01(\bR\x04open\x12\x14\n" +
 	"\x05until\x18\x03 \x01(\x03R\x05until\x12\x1f\n" +
 	"\vretry_after\x18\x04 \x01(\x03R\n" +
-	"retryAfter\"\xba\x05\n" +
+	"retryAfter\x12#\n" +
+	"\rcode_required\x18\x05 \x01(\bR\fcodeRequired\"\xba\x05\n" +
 	"\fDeviceAccess\x12!\n" +
 	"\fusb_disabled\x18\x01 \x01(\bR\vusbDisabled\x12'\n" +
 	"\x0fcamera_disabled\x18\x02 \x01(\bR\x0ecameraDisabled\x12/\n" +
@@ -12073,7 +12154,11 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x0fHostWifiRefusal\x12!\n" +
 	"\x1dHOST_WIFI_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bHOST_WIFI_REFUSAL_FORBIDDEN\x10\x01\x12!\n" +
-	"\x1dHOST_WIFI_REFUSAL_UNSUPPORTED\x10\x02*\xa3\x01\n" +
+	"\x1dHOST_WIFI_REFUSAL_UNSUPPORTED\x10\x02*w\n" +
+	"\x10OrganizationView\x12!\n" +
+	"\x1dORGANIZATION_VIEW_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aORGANIZATION_VIEW_STANDARD\x10\x01\x12 \n" +
+	"\x1cORGANIZATION_VIEW_RESTRICTED\x10\x02*\xa3\x01\n" +
 	"\x0eEnrollmentStep\x12\x1f\n" +
 	"\x1bENROLLMENT_STEP_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ENROLLMENT_STEP_WRITE\x10\x01\x12\x1c\n" +
@@ -12161,7 +12246,7 @@ func file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_agent_v1_agent_proto_rawDescData
 }
 
-var file_osixia_atoll_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 24)
+var file_osixia_atoll_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 25)
 var file_osixia_atoll_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 80)
 var file_osixia_atoll_agent_v1_agent_proto_goTypes = []any{
 	(Action)(0),                   // 0: osixia.atoll.agent.v1.Action
@@ -12172,242 +12257,244 @@ var file_osixia_atoll_agent_v1_agent_proto_goTypes = []any{
 	(ErrorCode)(0),                // 5: osixia.atoll.agent.v1.ErrorCode
 	(ErrorField)(0),               // 6: osixia.atoll.agent.v1.ErrorField
 	(HostWifiRefusal)(0),          // 7: osixia.atoll.agent.v1.HostWifiRefusal
-	(EnrollmentStep)(0),           // 8: osixia.atoll.agent.v1.EnrollmentStep
-	(FirmwareProtection)(0),       // 9: osixia.atoll.agent.v1.FirmwareProtection
-	(PilotIsletState)(0),          // 10: osixia.atoll.agent.v1.PilotIsletState
-	(Installation)(0),             // 11: osixia.atoll.agent.v1.Installation
-	(HeldFunction)(0),             // 12: osixia.atoll.agent.v1.HeldFunction
-	(ProtectionGroup)(0),          // 13: osixia.atoll.agent.v1.ProtectionGroup
-	(Holder)(0),                   // 14: osixia.atoll.agent.v1.Holder
-	(UnprotectedReason)(0),        // 15: osixia.atoll.agent.v1.UnprotectedReason
-	(DiagnosticState)(0),          // 16: osixia.atoll.agent.v1.DiagnosticState
-	(LendState)(0),                // 17: osixia.atoll.agent.v1.LendState
-	(InputState)(0),               // 18: osixia.atoll.agent.v1.InputState
-	(FileKind)(0),                 // 19: osixia.atoll.agent.v1.FileKind
-	(IsletUpdatePlan_Decision)(0), // 20: osixia.atoll.agent.v1.IsletUpdatePlan.Decision
-	(StationLock_Phase)(0),        // 21: osixia.atoll.agent.v1.StationLock.Phase
-	(SecurityKeyCheck_Plugged)(0), // 22: osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
-	(FileSendState_Outcome)(0),    // 23: osixia.atoll.agent.v1.FileSendState.Outcome
-	(*Request)(nil),               // 24: osixia.atoll.agent.v1.Request
-	(*DeviceRules)(nil),           // 25: osixia.atoll.agent.v1.DeviceRules
-	(*DeviceRuleSet)(nil),         // 26: osixia.atoll.agent.v1.DeviceRuleSet
-	(*DeviceRef)(nil),             // 27: osixia.atoll.agent.v1.DeviceRef
-	(*Archipelagos)(nil),          // 28: osixia.atoll.agent.v1.Archipelagos
-	(*IsletDeviceRules)(nil),      // 29: osixia.atoll.agent.v1.IsletDeviceRules
-	(*InputSettings)(nil),         // 30: osixia.atoll.agent.v1.InputSettings
-	(*StartAccessibility)(nil),    // 31: osixia.atoll.agent.v1.StartAccessibility
-	(*KeyboardSettings)(nil),      // 32: osixia.atoll.agent.v1.KeyboardSettings
-	(*PointerSettings)(nil),       // 33: osixia.atoll.agent.v1.PointerSettings
-	(*IsletUpdateCandidate)(nil),  // 34: osixia.atoll.agent.v1.IsletUpdateCandidate
-	(*IsletPrevious)(nil),         // 35: osixia.atoll.agent.v1.IsletPrevious
-	(*SignedCatalog)(nil),         // 36: osixia.atoll.agent.v1.SignedCatalog
-	(*IsletUpdateOffer)(nil),      // 37: osixia.atoll.agent.v1.IsletUpdateOffer
-	(*IsletUpdatePlan)(nil),       // 38: osixia.atoll.agent.v1.IsletUpdatePlan
-	(*GuestUpdate)(nil),           // 39: osixia.atoll.agent.v1.GuestUpdate
-	(*ClipboardSend)(nil),         // 40: osixia.atoll.agent.v1.ClipboardSend
-	(*WifiLogin)(nil),             // 41: osixia.atoll.agent.v1.WifiLogin
-	(*EnterpriseLogin)(nil),       // 42: osixia.atoll.agent.v1.EnterpriseLogin
-	(*NetworkVm)(nil),             // 43: osixia.atoll.agent.v1.NetworkVm
-	(*WifiNetwork)(nil),           // 44: osixia.atoll.agent.v1.WifiNetwork
-	(*SavedWifi)(nil),             // 45: osixia.atoll.agent.v1.SavedWifi
-	(*EthernetCard)(nil),          // 46: osixia.atoll.agent.v1.EthernetCard
-	(*WiredAddress)(nil),          // 47: osixia.atoll.agent.v1.WiredAddress
-	(*WiredSettings)(nil),         // 48: osixia.atoll.agent.v1.WiredSettings
-	(*Vpn)(nil),                   // 49: osixia.atoll.agent.v1.Vpn
-	(*Ikev2)(nil),                 // 50: osixia.atoll.agent.v1.Ikev2
-	(*Place)(nil),                 // 51: osixia.atoll.agent.v1.Place
-	(*Use)(nil),                   // 52: osixia.atoll.agent.v1.Use
-	(*HostWifi)(nil),              // 53: osixia.atoll.agent.v1.HostWifi
-	(*Response)(nil),              // 54: osixia.atoll.agent.v1.Response
-	(*DiskKeyRenewal)(nil),        // 55: osixia.atoll.agent.v1.DiskKeyRenewal
-	(*Enrollment)(nil),            // 56: osixia.atoll.agent.v1.Enrollment
-	(*IsletCleanup)(nil),          // 57: osixia.atoll.agent.v1.IsletCleanup
-	(*FirmwareProtections)(nil),   // 58: osixia.atoll.agent.v1.FirmwareProtections
-	(*ManagedIsletResources)(nil), // 59: osixia.atoll.agent.v1.ManagedIsletResources
-	(*EnergyChoices)(nil),         // 60: osixia.atoll.agent.v1.EnergyChoices
-	(*BatteryGuard)(nil),          // 61: osixia.atoll.agent.v1.BatteryGuard
-	(*StationLock)(nil),           // 62: osixia.atoll.agent.v1.StationLock
-	(*LockDelay)(nil),             // 63: osixia.atoll.agent.v1.LockDelay
-	(*LockChoices)(nil),           // 64: osixia.atoll.agent.v1.LockChoices
-	(*SecurityKeyCheck)(nil),      // 65: osixia.atoll.agent.v1.SecurityKeyCheck
-	(*RetainedInput)(nil),         // 66: osixia.atoll.agent.v1.RetainedInput
-	(*PersonEntry)(nil),           // 67: osixia.atoll.agent.v1.PersonEntry
-	(*StartChoice)(nil),           // 68: osixia.atoll.agent.v1.StartChoice
-	(*Admission)(nil),             // 69: osixia.atoll.agent.v1.Admission
-	(*VaultState)(nil),            // 70: osixia.atoll.agent.v1.VaultState
-	(*IsletImageKeep)(nil),        // 71: osixia.atoll.agent.v1.IsletImageKeep
-	(*Holding)(nil),               // 72: osixia.atoll.agent.v1.Holding
-	(*BluetoothVm)(nil),           // 73: osixia.atoll.agent.v1.BluetoothVm
-	(*BluetoothDevice)(nil),       // 74: osixia.atoll.agent.v1.BluetoothDevice
-	(*TrustedCatalog)(nil),        // 75: osixia.atoll.agent.v1.TrustedCatalog
-	(*AdminState)(nil),            // 76: osixia.atoll.agent.v1.AdminState
-	(*DeviceAccess)(nil),          // 77: osixia.atoll.agent.v1.DeviceAccess
-	(*DiagnosticComponent)(nil),   // 78: osixia.atoll.agent.v1.DiagnosticComponent
-	(*DiagnosticTool)(nil),        // 79: osixia.atoll.agent.v1.DiagnosticTool
-	(*UsbVm)(nil),                 // 80: osixia.atoll.agent.v1.UsbVm
-	(*RememberedLend)(nil),        // 81: osixia.atoll.agent.v1.RememberedLend
-	(*UsbDevice)(nil),             // 82: osixia.atoll.agent.v1.UsbDevice
-	(*UsbFile)(nil),               // 83: osixia.atoll.agent.v1.UsbFile
-	(*UsbInterface)(nil),          // 84: osixia.atoll.agent.v1.UsbInterface
-	(*StoredState)(nil),           // 85: osixia.atoll.agent.v1.StoredState
-	(*IsletNetworkDefaults)(nil),  // 86: osixia.atoll.agent.v1.IsletNetworkDefaults
-	(*FileSend)(nil),              // 87: osixia.atoll.agent.v1.FileSend
-	(*FileSending)(nil),           // 88: osixia.atoll.agent.v1.FileSending
-	(*FileSendState)(nil),         // 89: osixia.atoll.agent.v1.FileSendState
-	(*TransferSelection)(nil),     // 90: osixia.atoll.agent.v1.TransferSelection
-	(*TransferPerson)(nil),        // 91: osixia.atoll.agent.v1.TransferPerson
-	(*TransferActivation)(nil),    // 92: osixia.atoll.agent.v1.TransferActivation
-	nil,                           // 93: osixia.atoll.agent.v1.DeviceRules.IsletsEntry
-	nil,                           // 94: osixia.atoll.agent.v1.Archipelagos.IsletsEntry
-	nil,                           // 95: osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
-	nil,                           // 96: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
-	nil,                           // 97: osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
-	nil,                           // 98: osixia.atoll.agent.v1.Response.IsletInstancesEntry
-	(*LockChoices_Delay)(nil),     // 99: osixia.atoll.agent.v1.LockChoices.Delay
-	nil,                           // 100: osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
-	nil,                           // 101: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
-	nil,                           // 102: osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
-	nil,                           // 103: osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
-	(*v1.Capability)(nil),         // 104: osixia.atoll.update.v1.Capability
+	(OrganizationView)(0),         // 8: osixia.atoll.agent.v1.OrganizationView
+	(EnrollmentStep)(0),           // 9: osixia.atoll.agent.v1.EnrollmentStep
+	(FirmwareProtection)(0),       // 10: osixia.atoll.agent.v1.FirmwareProtection
+	(PilotIsletState)(0),          // 11: osixia.atoll.agent.v1.PilotIsletState
+	(Installation)(0),             // 12: osixia.atoll.agent.v1.Installation
+	(HeldFunction)(0),             // 13: osixia.atoll.agent.v1.HeldFunction
+	(ProtectionGroup)(0),          // 14: osixia.atoll.agent.v1.ProtectionGroup
+	(Holder)(0),                   // 15: osixia.atoll.agent.v1.Holder
+	(UnprotectedReason)(0),        // 16: osixia.atoll.agent.v1.UnprotectedReason
+	(DiagnosticState)(0),          // 17: osixia.atoll.agent.v1.DiagnosticState
+	(LendState)(0),                // 18: osixia.atoll.agent.v1.LendState
+	(InputState)(0),               // 19: osixia.atoll.agent.v1.InputState
+	(FileKind)(0),                 // 20: osixia.atoll.agent.v1.FileKind
+	(IsletUpdatePlan_Decision)(0), // 21: osixia.atoll.agent.v1.IsletUpdatePlan.Decision
+	(StationLock_Phase)(0),        // 22: osixia.atoll.agent.v1.StationLock.Phase
+	(SecurityKeyCheck_Plugged)(0), // 23: osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
+	(FileSendState_Outcome)(0),    // 24: osixia.atoll.agent.v1.FileSendState.Outcome
+	(*Request)(nil),               // 25: osixia.atoll.agent.v1.Request
+	(*DeviceRules)(nil),           // 26: osixia.atoll.agent.v1.DeviceRules
+	(*DeviceRuleSet)(nil),         // 27: osixia.atoll.agent.v1.DeviceRuleSet
+	(*DeviceRef)(nil),             // 28: osixia.atoll.agent.v1.DeviceRef
+	(*Archipelagos)(nil),          // 29: osixia.atoll.agent.v1.Archipelagos
+	(*IsletDeviceRules)(nil),      // 30: osixia.atoll.agent.v1.IsletDeviceRules
+	(*InputSettings)(nil),         // 31: osixia.atoll.agent.v1.InputSettings
+	(*StartAccessibility)(nil),    // 32: osixia.atoll.agent.v1.StartAccessibility
+	(*KeyboardSettings)(nil),      // 33: osixia.atoll.agent.v1.KeyboardSettings
+	(*PointerSettings)(nil),       // 34: osixia.atoll.agent.v1.PointerSettings
+	(*IsletUpdateCandidate)(nil),  // 35: osixia.atoll.agent.v1.IsletUpdateCandidate
+	(*IsletPrevious)(nil),         // 36: osixia.atoll.agent.v1.IsletPrevious
+	(*SignedCatalog)(nil),         // 37: osixia.atoll.agent.v1.SignedCatalog
+	(*IsletUpdateOffer)(nil),      // 38: osixia.atoll.agent.v1.IsletUpdateOffer
+	(*IsletUpdatePlan)(nil),       // 39: osixia.atoll.agent.v1.IsletUpdatePlan
+	(*GuestUpdate)(nil),           // 40: osixia.atoll.agent.v1.GuestUpdate
+	(*ClipboardSend)(nil),         // 41: osixia.atoll.agent.v1.ClipboardSend
+	(*WifiLogin)(nil),             // 42: osixia.atoll.agent.v1.WifiLogin
+	(*EnterpriseLogin)(nil),       // 43: osixia.atoll.agent.v1.EnterpriseLogin
+	(*NetworkVm)(nil),             // 44: osixia.atoll.agent.v1.NetworkVm
+	(*WifiNetwork)(nil),           // 45: osixia.atoll.agent.v1.WifiNetwork
+	(*SavedWifi)(nil),             // 46: osixia.atoll.agent.v1.SavedWifi
+	(*EthernetCard)(nil),          // 47: osixia.atoll.agent.v1.EthernetCard
+	(*WiredAddress)(nil),          // 48: osixia.atoll.agent.v1.WiredAddress
+	(*WiredSettings)(nil),         // 49: osixia.atoll.agent.v1.WiredSettings
+	(*Vpn)(nil),                   // 50: osixia.atoll.agent.v1.Vpn
+	(*Ikev2)(nil),                 // 51: osixia.atoll.agent.v1.Ikev2
+	(*Place)(nil),                 // 52: osixia.atoll.agent.v1.Place
+	(*Use)(nil),                   // 53: osixia.atoll.agent.v1.Use
+	(*HostWifi)(nil),              // 54: osixia.atoll.agent.v1.HostWifi
+	(*Response)(nil),              // 55: osixia.atoll.agent.v1.Response
+	(*DiskKeyRenewal)(nil),        // 56: osixia.atoll.agent.v1.DiskKeyRenewal
+	(*Enrollment)(nil),            // 57: osixia.atoll.agent.v1.Enrollment
+	(*IsletCleanup)(nil),          // 58: osixia.atoll.agent.v1.IsletCleanup
+	(*FirmwareProtections)(nil),   // 59: osixia.atoll.agent.v1.FirmwareProtections
+	(*ManagedIsletResources)(nil), // 60: osixia.atoll.agent.v1.ManagedIsletResources
+	(*EnergyChoices)(nil),         // 61: osixia.atoll.agent.v1.EnergyChoices
+	(*BatteryGuard)(nil),          // 62: osixia.atoll.agent.v1.BatteryGuard
+	(*StationLock)(nil),           // 63: osixia.atoll.agent.v1.StationLock
+	(*LockDelay)(nil),             // 64: osixia.atoll.agent.v1.LockDelay
+	(*LockChoices)(nil),           // 65: osixia.atoll.agent.v1.LockChoices
+	(*SecurityKeyCheck)(nil),      // 66: osixia.atoll.agent.v1.SecurityKeyCheck
+	(*RetainedInput)(nil),         // 67: osixia.atoll.agent.v1.RetainedInput
+	(*PersonEntry)(nil),           // 68: osixia.atoll.agent.v1.PersonEntry
+	(*StartChoice)(nil),           // 69: osixia.atoll.agent.v1.StartChoice
+	(*Admission)(nil),             // 70: osixia.atoll.agent.v1.Admission
+	(*VaultState)(nil),            // 71: osixia.atoll.agent.v1.VaultState
+	(*IsletImageKeep)(nil),        // 72: osixia.atoll.agent.v1.IsletImageKeep
+	(*Holding)(nil),               // 73: osixia.atoll.agent.v1.Holding
+	(*BluetoothVm)(nil),           // 74: osixia.atoll.agent.v1.BluetoothVm
+	(*BluetoothDevice)(nil),       // 75: osixia.atoll.agent.v1.BluetoothDevice
+	(*TrustedCatalog)(nil),        // 76: osixia.atoll.agent.v1.TrustedCatalog
+	(*AdminState)(nil),            // 77: osixia.atoll.agent.v1.AdminState
+	(*DeviceAccess)(nil),          // 78: osixia.atoll.agent.v1.DeviceAccess
+	(*DiagnosticComponent)(nil),   // 79: osixia.atoll.agent.v1.DiagnosticComponent
+	(*DiagnosticTool)(nil),        // 80: osixia.atoll.agent.v1.DiagnosticTool
+	(*UsbVm)(nil),                 // 81: osixia.atoll.agent.v1.UsbVm
+	(*RememberedLend)(nil),        // 82: osixia.atoll.agent.v1.RememberedLend
+	(*UsbDevice)(nil),             // 83: osixia.atoll.agent.v1.UsbDevice
+	(*UsbFile)(nil),               // 84: osixia.atoll.agent.v1.UsbFile
+	(*UsbInterface)(nil),          // 85: osixia.atoll.agent.v1.UsbInterface
+	(*StoredState)(nil),           // 86: osixia.atoll.agent.v1.StoredState
+	(*IsletNetworkDefaults)(nil),  // 87: osixia.atoll.agent.v1.IsletNetworkDefaults
+	(*FileSend)(nil),              // 88: osixia.atoll.agent.v1.FileSend
+	(*FileSending)(nil),           // 89: osixia.atoll.agent.v1.FileSending
+	(*FileSendState)(nil),         // 90: osixia.atoll.agent.v1.FileSendState
+	(*TransferSelection)(nil),     // 91: osixia.atoll.agent.v1.TransferSelection
+	(*TransferPerson)(nil),        // 92: osixia.atoll.agent.v1.TransferPerson
+	(*TransferActivation)(nil),    // 93: osixia.atoll.agent.v1.TransferActivation
+	nil,                           // 94: osixia.atoll.agent.v1.DeviceRules.IsletsEntry
+	nil,                           // 95: osixia.atoll.agent.v1.Archipelagos.IsletsEntry
+	nil,                           // 96: osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
+	nil,                           // 97: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
+	nil,                           // 98: osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
+	nil,                           // 99: osixia.atoll.agent.v1.Response.IsletInstancesEntry
+	(*LockChoices_Delay)(nil),     // 100: osixia.atoll.agent.v1.LockChoices.Delay
+	nil,                           // 101: osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
+	nil,                           // 102: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
+	nil,                           // 103: osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
+	nil,                           // 104: osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
+	(*v1.Capability)(nil),         // 105: osixia.atoll.update.v1.Capability
 }
 var file_osixia_atoll_agent_v1_agent_proto_depIdxs = []int32{
 	0,   // 0: osixia.atoll.agent.v1.Request.action:type_name -> osixia.atoll.agent.v1.Action
-	49,  // 1: osixia.atoll.agent.v1.Request.vpn:type_name -> osixia.atoll.agent.v1.Vpn
-	52,  // 2: osixia.atoll.agent.v1.Request.uses:type_name -> osixia.atoll.agent.v1.Use
-	19,  // 3: osixia.atoll.agent.v1.Request.file_kind:type_name -> osixia.atoll.agent.v1.FileKind
-	83,  // 4: osixia.atoll.agent.v1.Request.usb_file:type_name -> osixia.atoll.agent.v1.UsbFile
-	41,  // 5: osixia.atoll.agent.v1.Request.wifi:type_name -> osixia.atoll.agent.v1.WifiLogin
-	51,  // 6: osixia.atoll.agent.v1.Request.place:type_name -> osixia.atoll.agent.v1.Place
-	48,  // 7: osixia.atoll.agent.v1.Request.wired:type_name -> osixia.atoll.agent.v1.WiredSettings
-	87,  // 8: osixia.atoll.agent.v1.Request.file_send:type_name -> osixia.atoll.agent.v1.FileSend
-	88,  // 9: osixia.atoll.agent.v1.Request.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	88,  // 10: osixia.atoll.agent.v1.Request.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	40,  // 11: osixia.atoll.agent.v1.Request.clipboard_send:type_name -> osixia.atoll.agent.v1.ClipboardSend
-	39,  // 12: osixia.atoll.agent.v1.Request.guest_update:type_name -> osixia.atoll.agent.v1.GuestUpdate
-	75,  // 13: osixia.atoll.agent.v1.Request.catalog:type_name -> osixia.atoll.agent.v1.TrustedCatalog
-	12,  // 14: osixia.atoll.agent.v1.Request.held_function:type_name -> osixia.atoll.agent.v1.HeldFunction
-	14,  // 15: osixia.atoll.agent.v1.Request.holder:type_name -> osixia.atoll.agent.v1.Holder
-	13,  // 16: osixia.atoll.agent.v1.Request.protection_group:type_name -> osixia.atoll.agent.v1.ProtectionGroup
-	30,  // 17: osixia.atoll.agent.v1.Request.input:type_name -> osixia.atoll.agent.v1.InputSettings
-	25,  // 18: osixia.atoll.agent.v1.Request.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
-	28,  // 19: osixia.atoll.agent.v1.Request.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
-	37,  // 20: osixia.atoll.agent.v1.Request.islet_update_offers:type_name -> osixia.atoll.agent.v1.IsletUpdateOffer
-	36,  // 21: osixia.atoll.agent.v1.Request.islet_catalogs:type_name -> osixia.atoll.agent.v1.SignedCatalog
-	65,  // 22: osixia.atoll.agent.v1.Request.security_key_seen:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
-	68,  // 23: osixia.atoll.agent.v1.Request.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
-	90,  // 24: osixia.atoll.agent.v1.Request.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
-	60,  // 25: osixia.atoll.agent.v1.Request.energy:type_name -> osixia.atoll.agent.v1.EnergyChoices
-	26,  // 26: osixia.atoll.agent.v1.DeviceRules.computer:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
-	93,  // 27: osixia.atoll.agent.v1.DeviceRules.islets:type_name -> osixia.atoll.agent.v1.DeviceRules.IsletsEntry
-	27,  // 28: osixia.atoll.agent.v1.DeviceRuleSet.allow:type_name -> osixia.atoll.agent.v1.DeviceRef
-	27,  // 29: osixia.atoll.agent.v1.DeviceRuleSet.deny:type_name -> osixia.atoll.agent.v1.DeviceRef
-	94,  // 30: osixia.atoll.agent.v1.Archipelagos.islets:type_name -> osixia.atoll.agent.v1.Archipelagos.IsletsEntry
-	26,  // 31: osixia.atoll.agent.v1.IsletDeviceRules.rules:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
-	32,  // 32: osixia.atoll.agent.v1.InputSettings.keyboard:type_name -> osixia.atoll.agent.v1.KeyboardSettings
-	33,  // 33: osixia.atoll.agent.v1.InputSettings.pointer:type_name -> osixia.atoll.agent.v1.PointerSettings
-	31,  // 34: osixia.atoll.agent.v1.InputSettings.accessibility:type_name -> osixia.atoll.agent.v1.StartAccessibility
-	20,  // 35: osixia.atoll.agent.v1.IsletUpdatePlan.decision:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan.Decision
-	104, // 36: osixia.atoll.agent.v1.GuestUpdate.capability:type_name -> osixia.atoll.update.v1.Capability
-	42,  // 37: osixia.atoll.agent.v1.WifiLogin.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
+	50,  // 1: osixia.atoll.agent.v1.Request.vpn:type_name -> osixia.atoll.agent.v1.Vpn
+	53,  // 2: osixia.atoll.agent.v1.Request.uses:type_name -> osixia.atoll.agent.v1.Use
+	20,  // 3: osixia.atoll.agent.v1.Request.file_kind:type_name -> osixia.atoll.agent.v1.FileKind
+	84,  // 4: osixia.atoll.agent.v1.Request.usb_file:type_name -> osixia.atoll.agent.v1.UsbFile
+	42,  // 5: osixia.atoll.agent.v1.Request.wifi:type_name -> osixia.atoll.agent.v1.WifiLogin
+	52,  // 6: osixia.atoll.agent.v1.Request.place:type_name -> osixia.atoll.agent.v1.Place
+	49,  // 7: osixia.atoll.agent.v1.Request.wired:type_name -> osixia.atoll.agent.v1.WiredSettings
+	88,  // 8: osixia.atoll.agent.v1.Request.file_send:type_name -> osixia.atoll.agent.v1.FileSend
+	89,  // 9: osixia.atoll.agent.v1.Request.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	89,  // 10: osixia.atoll.agent.v1.Request.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	41,  // 11: osixia.atoll.agent.v1.Request.clipboard_send:type_name -> osixia.atoll.agent.v1.ClipboardSend
+	40,  // 12: osixia.atoll.agent.v1.Request.guest_update:type_name -> osixia.atoll.agent.v1.GuestUpdate
+	76,  // 13: osixia.atoll.agent.v1.Request.catalog:type_name -> osixia.atoll.agent.v1.TrustedCatalog
+	13,  // 14: osixia.atoll.agent.v1.Request.held_function:type_name -> osixia.atoll.agent.v1.HeldFunction
+	15,  // 15: osixia.atoll.agent.v1.Request.holder:type_name -> osixia.atoll.agent.v1.Holder
+	14,  // 16: osixia.atoll.agent.v1.Request.protection_group:type_name -> osixia.atoll.agent.v1.ProtectionGroup
+	31,  // 17: osixia.atoll.agent.v1.Request.input:type_name -> osixia.atoll.agent.v1.InputSettings
+	26,  // 18: osixia.atoll.agent.v1.Request.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
+	29,  // 19: osixia.atoll.agent.v1.Request.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
+	38,  // 20: osixia.atoll.agent.v1.Request.islet_update_offers:type_name -> osixia.atoll.agent.v1.IsletUpdateOffer
+	37,  // 21: osixia.atoll.agent.v1.Request.islet_catalogs:type_name -> osixia.atoll.agent.v1.SignedCatalog
+	66,  // 22: osixia.atoll.agent.v1.Request.security_key_seen:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
+	69,  // 23: osixia.atoll.agent.v1.Request.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
+	91,  // 24: osixia.atoll.agent.v1.Request.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
+	61,  // 25: osixia.atoll.agent.v1.Request.energy:type_name -> osixia.atoll.agent.v1.EnergyChoices
+	27,  // 26: osixia.atoll.agent.v1.DeviceRules.computer:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
+	94,  // 27: osixia.atoll.agent.v1.DeviceRules.islets:type_name -> osixia.atoll.agent.v1.DeviceRules.IsletsEntry
+	28,  // 28: osixia.atoll.agent.v1.DeviceRuleSet.allow:type_name -> osixia.atoll.agent.v1.DeviceRef
+	28,  // 29: osixia.atoll.agent.v1.DeviceRuleSet.deny:type_name -> osixia.atoll.agent.v1.DeviceRef
+	95,  // 30: osixia.atoll.agent.v1.Archipelagos.islets:type_name -> osixia.atoll.agent.v1.Archipelagos.IsletsEntry
+	27,  // 31: osixia.atoll.agent.v1.IsletDeviceRules.rules:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
+	33,  // 32: osixia.atoll.agent.v1.InputSettings.keyboard:type_name -> osixia.atoll.agent.v1.KeyboardSettings
+	34,  // 33: osixia.atoll.agent.v1.InputSettings.pointer:type_name -> osixia.atoll.agent.v1.PointerSettings
+	32,  // 34: osixia.atoll.agent.v1.InputSettings.accessibility:type_name -> osixia.atoll.agent.v1.StartAccessibility
+	21,  // 35: osixia.atoll.agent.v1.IsletUpdatePlan.decision:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan.Decision
+	105, // 36: osixia.atoll.agent.v1.GuestUpdate.capability:type_name -> osixia.atoll.update.v1.Capability
+	43,  // 37: osixia.atoll.agent.v1.WifiLogin.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
 	1,   // 38: osixia.atoll.agent.v1.EnterpriseLogin.method:type_name -> osixia.atoll.agent.v1.EnterpriseMethod
-	44,  // 39: osixia.atoll.agent.v1.NetworkVm.networks:type_name -> osixia.atoll.agent.v1.WifiNetwork
-	45,  // 40: osixia.atoll.agent.v1.NetworkVm.saved:type_name -> osixia.atoll.agent.v1.SavedWifi
-	46,  // 41: osixia.atoll.agent.v1.NetworkVm.ethernet:type_name -> osixia.atoll.agent.v1.EthernetCard
+	45,  // 39: osixia.atoll.agent.v1.NetworkVm.networks:type_name -> osixia.atoll.agent.v1.WifiNetwork
+	46,  // 40: osixia.atoll.agent.v1.NetworkVm.saved:type_name -> osixia.atoll.agent.v1.SavedWifi
+	47,  // 41: osixia.atoll.agent.v1.NetworkVm.ethernet:type_name -> osixia.atoll.agent.v1.EthernetCard
 	3,   // 42: osixia.atoll.agent.v1.NetworkVm.connectivity:type_name -> osixia.atoll.agent.v1.Connectivity
 	2,   // 43: osixia.atoll.agent.v1.WifiNetwork.security:type_name -> osixia.atoll.agent.v1.WifiSecurity
-	47,  // 44: osixia.atoll.agent.v1.WifiNetwork.address:type_name -> osixia.atoll.agent.v1.WiredAddress
-	47,  // 45: osixia.atoll.agent.v1.EthernetCard.address:type_name -> osixia.atoll.agent.v1.WiredAddress
-	47,  // 46: osixia.atoll.agent.v1.WiredSettings.address:type_name -> osixia.atoll.agent.v1.WiredAddress
-	42,  // 47: osixia.atoll.agent.v1.WiredSettings.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
-	52,  // 48: osixia.atoll.agent.v1.Vpn.uses:type_name -> osixia.atoll.agent.v1.Use
+	48,  // 44: osixia.atoll.agent.v1.WifiNetwork.address:type_name -> osixia.atoll.agent.v1.WiredAddress
+	48,  // 45: osixia.atoll.agent.v1.EthernetCard.address:type_name -> osixia.atoll.agent.v1.WiredAddress
+	48,  // 46: osixia.atoll.agent.v1.WiredSettings.address:type_name -> osixia.atoll.agent.v1.WiredAddress
+	43,  // 47: osixia.atoll.agent.v1.WiredSettings.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
+	53,  // 48: osixia.atoll.agent.v1.Vpn.uses:type_name -> osixia.atoll.agent.v1.Use
 	4,   // 49: osixia.atoll.agent.v1.Vpn.reach:type_name -> osixia.atoll.agent.v1.Reach
-	50,  // 50: osixia.atoll.agent.v1.Vpn.ikev2:type_name -> osixia.atoll.agent.v1.Ikev2
-	52,  // 51: osixia.atoll.agent.v1.Place.uses:type_name -> osixia.atoll.agent.v1.Use
+	51,  // 50: osixia.atoll.agent.v1.Vpn.ikev2:type_name -> osixia.atoll.agent.v1.Ikev2
+	53,  // 51: osixia.atoll.agent.v1.Place.uses:type_name -> osixia.atoll.agent.v1.Use
 	7,   // 52: osixia.atoll.agent.v1.HostWifi.refusal:type_name -> osixia.atoll.agent.v1.HostWifiRefusal
-	49,  // 53: osixia.atoll.agent.v1.Response.vpns:type_name -> osixia.atoll.agent.v1.Vpn
-	95,  // 54: osixia.atoll.agent.v1.Response.environment_taps:type_name -> osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
-	80,  // 55: osixia.atoll.agent.v1.Response.usb_vm:type_name -> osixia.atoll.agent.v1.UsbVm
-	83,  // 56: osixia.atoll.agent.v1.Response.usb_files:type_name -> osixia.atoll.agent.v1.UsbFile
-	28,  // 57: osixia.atoll.agent.v1.Response.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
-	78,  // 58: osixia.atoll.agent.v1.Response.diagnostics:type_name -> osixia.atoll.agent.v1.DiagnosticComponent
-	43,  // 59: osixia.atoll.agent.v1.Response.network_vm:type_name -> osixia.atoll.agent.v1.NetworkVm
-	53,  // 60: osixia.atoll.agent.v1.Response.host_wifi:type_name -> osixia.atoll.agent.v1.HostWifi
-	77,  // 61: osixia.atoll.agent.v1.Response.device_access:type_name -> osixia.atoll.agent.v1.DeviceAccess
-	51,  // 62: osixia.atoll.agent.v1.Response.places:type_name -> osixia.atoll.agent.v1.Place
-	88,  // 63: osixia.atoll.agent.v1.Response.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	89,  // 64: osixia.atoll.agent.v1.Response.file_sends:type_name -> osixia.atoll.agent.v1.FileSendState
-	88,  // 65: osixia.atoll.agent.v1.Response.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	76,  // 66: osixia.atoll.agent.v1.Response.admin:type_name -> osixia.atoll.agent.v1.AdminState
-	75,  // 67: osixia.atoll.agent.v1.Response.catalogs:type_name -> osixia.atoll.agent.v1.TrustedCatalog
-	73,  // 68: osixia.atoll.agent.v1.Response.bluetooth_vm:type_name -> osixia.atoll.agent.v1.BluetoothVm
-	72,  // 69: osixia.atoll.agent.v1.Response.holdings:type_name -> osixia.atoll.agent.v1.Holding
-	30,  // 70: osixia.atoll.agent.v1.Response.input:type_name -> osixia.atoll.agent.v1.InputSettings
-	11,  // 71: osixia.atoll.agent.v1.Response.installation:type_name -> osixia.atoll.agent.v1.Installation
-	25,  // 72: osixia.atoll.agent.v1.Response.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
-	34,  // 73: osixia.atoll.agent.v1.Response.islet_update_candidates:type_name -> osixia.atoll.agent.v1.IsletUpdateCandidate
-	38,  // 74: osixia.atoll.agent.v1.Response.islet_update_plan:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan
-	71,  // 75: osixia.atoll.agent.v1.Response.islet_image_keep:type_name -> osixia.atoll.agent.v1.IsletImageKeep
-	70,  // 76: osixia.atoll.agent.v1.Response.vault:type_name -> osixia.atoll.agent.v1.VaultState
-	69,  // 77: osixia.atoll.agent.v1.Response.admission:type_name -> osixia.atoll.agent.v1.Admission
-	68,  // 78: osixia.atoll.agent.v1.Response.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
-	67,  // 79: osixia.atoll.agent.v1.Response.persons:type_name -> osixia.atoll.agent.v1.PersonEntry
-	66,  // 80: osixia.atoll.agent.v1.Response.retained_inputs:type_name -> osixia.atoll.agent.v1.RetainedInput
-	90,  // 81: osixia.atoll.agent.v1.Response.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
-	92,  // 82: osixia.atoll.agent.v1.Response.transfer_activations:type_name -> osixia.atoll.agent.v1.TransferActivation
-	65,  // 83: osixia.atoll.agent.v1.Response.security_key:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
-	62,  // 84: osixia.atoll.agent.v1.Response.station_lock:type_name -> osixia.atoll.agent.v1.StationLock
-	10,  // 85: osixia.atoll.agent.v1.Response.pilot_islet_state:type_name -> osixia.atoll.agent.v1.PilotIsletState
-	96,  // 86: osixia.atoll.agent.v1.Response.managed_islet_states:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
-	59,  // 87: osixia.atoll.agent.v1.Response.managed_islet_resources:type_name -> osixia.atoll.agent.v1.ManagedIsletResources
-	97,  // 88: osixia.atoll.agent.v1.Response.managed_islet_memory_kills:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
-	35,  // 89: osixia.atoll.agent.v1.Response.islet_previous:type_name -> osixia.atoll.agent.v1.IsletPrevious
-	61,  // 90: osixia.atoll.agent.v1.Response.battery:type_name -> osixia.atoll.agent.v1.BatteryGuard
+	50,  // 53: osixia.atoll.agent.v1.Response.vpns:type_name -> osixia.atoll.agent.v1.Vpn
+	96,  // 54: osixia.atoll.agent.v1.Response.environment_taps:type_name -> osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
+	81,  // 55: osixia.atoll.agent.v1.Response.usb_vm:type_name -> osixia.atoll.agent.v1.UsbVm
+	84,  // 56: osixia.atoll.agent.v1.Response.usb_files:type_name -> osixia.atoll.agent.v1.UsbFile
+	29,  // 57: osixia.atoll.agent.v1.Response.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
+	79,  // 58: osixia.atoll.agent.v1.Response.diagnostics:type_name -> osixia.atoll.agent.v1.DiagnosticComponent
+	44,  // 59: osixia.atoll.agent.v1.Response.network_vm:type_name -> osixia.atoll.agent.v1.NetworkVm
+	54,  // 60: osixia.atoll.agent.v1.Response.host_wifi:type_name -> osixia.atoll.agent.v1.HostWifi
+	78,  // 61: osixia.atoll.agent.v1.Response.device_access:type_name -> osixia.atoll.agent.v1.DeviceAccess
+	52,  // 62: osixia.atoll.agent.v1.Response.places:type_name -> osixia.atoll.agent.v1.Place
+	89,  // 63: osixia.atoll.agent.v1.Response.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	90,  // 64: osixia.atoll.agent.v1.Response.file_sends:type_name -> osixia.atoll.agent.v1.FileSendState
+	89,  // 65: osixia.atoll.agent.v1.Response.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	77,  // 66: osixia.atoll.agent.v1.Response.admin:type_name -> osixia.atoll.agent.v1.AdminState
+	76,  // 67: osixia.atoll.agent.v1.Response.catalogs:type_name -> osixia.atoll.agent.v1.TrustedCatalog
+	74,  // 68: osixia.atoll.agent.v1.Response.bluetooth_vm:type_name -> osixia.atoll.agent.v1.BluetoothVm
+	73,  // 69: osixia.atoll.agent.v1.Response.holdings:type_name -> osixia.atoll.agent.v1.Holding
+	31,  // 70: osixia.atoll.agent.v1.Response.input:type_name -> osixia.atoll.agent.v1.InputSettings
+	12,  // 71: osixia.atoll.agent.v1.Response.installation:type_name -> osixia.atoll.agent.v1.Installation
+	26,  // 72: osixia.atoll.agent.v1.Response.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
+	35,  // 73: osixia.atoll.agent.v1.Response.islet_update_candidates:type_name -> osixia.atoll.agent.v1.IsletUpdateCandidate
+	39,  // 74: osixia.atoll.agent.v1.Response.islet_update_plan:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan
+	72,  // 75: osixia.atoll.agent.v1.Response.islet_image_keep:type_name -> osixia.atoll.agent.v1.IsletImageKeep
+	71,  // 76: osixia.atoll.agent.v1.Response.vault:type_name -> osixia.atoll.agent.v1.VaultState
+	70,  // 77: osixia.atoll.agent.v1.Response.admission:type_name -> osixia.atoll.agent.v1.Admission
+	69,  // 78: osixia.atoll.agent.v1.Response.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
+	68,  // 79: osixia.atoll.agent.v1.Response.persons:type_name -> osixia.atoll.agent.v1.PersonEntry
+	67,  // 80: osixia.atoll.agent.v1.Response.retained_inputs:type_name -> osixia.atoll.agent.v1.RetainedInput
+	91,  // 81: osixia.atoll.agent.v1.Response.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
+	93,  // 82: osixia.atoll.agent.v1.Response.transfer_activations:type_name -> osixia.atoll.agent.v1.TransferActivation
+	66,  // 83: osixia.atoll.agent.v1.Response.security_key:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
+	63,  // 84: osixia.atoll.agent.v1.Response.station_lock:type_name -> osixia.atoll.agent.v1.StationLock
+	11,  // 85: osixia.atoll.agent.v1.Response.pilot_islet_state:type_name -> osixia.atoll.agent.v1.PilotIsletState
+	97,  // 86: osixia.atoll.agent.v1.Response.managed_islet_states:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
+	60,  // 87: osixia.atoll.agent.v1.Response.managed_islet_resources:type_name -> osixia.atoll.agent.v1.ManagedIsletResources
+	98,  // 88: osixia.atoll.agent.v1.Response.managed_islet_memory_kills:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
+	36,  // 89: osixia.atoll.agent.v1.Response.islet_previous:type_name -> osixia.atoll.agent.v1.IsletPrevious
+	62,  // 90: osixia.atoll.agent.v1.Response.battery:type_name -> osixia.atoll.agent.v1.BatteryGuard
 	5,   // 91: osixia.atoll.agent.v1.Response.error_code:type_name -> osixia.atoll.agent.v1.ErrorCode
 	6,   // 92: osixia.atoll.agent.v1.Response.error_field:type_name -> osixia.atoll.agent.v1.ErrorField
-	98,  // 93: osixia.atoll.agent.v1.Response.islet_instances:type_name -> osixia.atoll.agent.v1.Response.IsletInstancesEntry
-	58,  // 94: osixia.atoll.agent.v1.Response.firmware:type_name -> osixia.atoll.agent.v1.FirmwareProtections
-	57,  // 95: osixia.atoll.agent.v1.Response.islet_cleanup:type_name -> osixia.atoll.agent.v1.IsletCleanup
-	55,  // 96: osixia.atoll.agent.v1.Response.disk_key:type_name -> osixia.atoll.agent.v1.DiskKeyRenewal
-	56,  // 97: osixia.atoll.agent.v1.Response.enrollment:type_name -> osixia.atoll.agent.v1.Enrollment
-	8,   // 98: osixia.atoll.agent.v1.Enrollment.step:type_name -> osixia.atoll.agent.v1.EnrollmentStep
-	9,   // 99: osixia.atoll.agent.v1.FirmwareProtections.secure_boot:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	9,   // 100: osixia.atoll.agent.v1.FirmwareProtections.memory_erased:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	9,   // 101: osixia.atoll.agent.v1.FirmwareProtections.memory_encrypted:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	9,   // 102: osixia.atoll.agent.v1.FirmwareProtections.dma:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	9,   // 103: osixia.atoll.agent.v1.FirmwareProtections.tpm:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	21,  // 104: osixia.atoll.agent.v1.StationLock.phase:type_name -> osixia.atoll.agent.v1.StationLock.Phase
-	63,  // 105: osixia.atoll.agent.v1.StationLock.delays:type_name -> osixia.atoll.agent.v1.LockDelay
-	99,  // 106: osixia.atoll.agent.v1.LockChoices.delays:type_name -> osixia.atoll.agent.v1.LockChoices.Delay
-	22,  // 107: osixia.atoll.agent.v1.SecurityKeyCheck.plugged:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
-	12,  // 108: osixia.atoll.agent.v1.Holding.function:type_name -> osixia.atoll.agent.v1.HeldFunction
-	14,  // 109: osixia.atoll.agent.v1.Holding.holder:type_name -> osixia.atoll.agent.v1.Holder
-	14,  // 110: osixia.atoll.agent.v1.Holding.trial_from:type_name -> osixia.atoll.agent.v1.Holder
-	15,  // 111: osixia.atoll.agent.v1.Holding.unprotected_reason:type_name -> osixia.atoll.agent.v1.UnprotectedReason
-	74,  // 112: osixia.atoll.agent.v1.BluetoothVm.devices:type_name -> osixia.atoll.agent.v1.BluetoothDevice
-	18,  // 113: osixia.atoll.agent.v1.BluetoothDevice.input:type_name -> osixia.atoll.agent.v1.InputState
-	100, // 114: osixia.atoll.agent.v1.DeviceAccess.islet_speakers:type_name -> osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
-	16,  // 115: osixia.atoll.agent.v1.DiagnosticComponent.state:type_name -> osixia.atoll.agent.v1.DiagnosticState
-	79,  // 116: osixia.atoll.agent.v1.DiagnosticComponent.tools:type_name -> osixia.atoll.agent.v1.DiagnosticTool
-	82,  // 117: osixia.atoll.agent.v1.UsbVm.devices:type_name -> osixia.atoll.agent.v1.UsbDevice
-	81,  // 118: osixia.atoll.agent.v1.UsbVm.remembered:type_name -> osixia.atoll.agent.v1.RememberedLend
-	84,  // 119: osixia.atoll.agent.v1.UsbDevice.interfaces:type_name -> osixia.atoll.agent.v1.UsbInterface
-	18,  // 120: osixia.atoll.agent.v1.UsbDevice.input:type_name -> osixia.atoll.agent.v1.InputState
-	17,  // 121: osixia.atoll.agent.v1.UsbDevice.lend:type_name -> osixia.atoll.agent.v1.LendState
-	49,  // 122: osixia.atoll.agent.v1.StoredState.vpns:type_name -> osixia.atoll.agent.v1.Vpn
-	51,  // 123: osixia.atoll.agent.v1.StoredState.places:type_name -> osixia.atoll.agent.v1.Place
-	101, // 124: osixia.atoll.agent.v1.StoredState.chosen_defaults:type_name -> osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
-	23,  // 125: osixia.atoll.agent.v1.FileSendState.outcome:type_name -> osixia.atoll.agent.v1.FileSendState.Outcome
-	91,  // 126: osixia.atoll.agent.v1.TransferSelection.people:type_name -> osixia.atoll.agent.v1.TransferPerson
-	102, // 127: osixia.atoll.agent.v1.TransferPerson.islet_names:type_name -> osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
-	103, // 128: osixia.atoll.agent.v1.TransferPerson.secret_names:type_name -> osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
-	29,  // 129: osixia.atoll.agent.v1.DeviceRules.IsletsEntry.value:type_name -> osixia.atoll.agent.v1.IsletDeviceRules
-	10,  // 130: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry.value:type_name -> osixia.atoll.agent.v1.PilotIsletState
-	86,  // 131: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry.value:type_name -> osixia.atoll.agent.v1.IsletNetworkDefaults
-	132, // [132:132] is the sub-list for method output_type
-	132, // [132:132] is the sub-list for method input_type
-	132, // [132:132] is the sub-list for extension type_name
-	132, // [132:132] is the sub-list for extension extendee
-	0,   // [0:132] is the sub-list for field type_name
+	99,  // 93: osixia.atoll.agent.v1.Response.islet_instances:type_name -> osixia.atoll.agent.v1.Response.IsletInstancesEntry
+	59,  // 94: osixia.atoll.agent.v1.Response.firmware:type_name -> osixia.atoll.agent.v1.FirmwareProtections
+	58,  // 95: osixia.atoll.agent.v1.Response.islet_cleanup:type_name -> osixia.atoll.agent.v1.IsletCleanup
+	56,  // 96: osixia.atoll.agent.v1.Response.disk_key:type_name -> osixia.atoll.agent.v1.DiskKeyRenewal
+	57,  // 97: osixia.atoll.agent.v1.Response.enrollment:type_name -> osixia.atoll.agent.v1.Enrollment
+	8,   // 98: osixia.atoll.agent.v1.Response.organization_view:type_name -> osixia.atoll.agent.v1.OrganizationView
+	9,   // 99: osixia.atoll.agent.v1.Enrollment.step:type_name -> osixia.atoll.agent.v1.EnrollmentStep
+	10,  // 100: osixia.atoll.agent.v1.FirmwareProtections.secure_boot:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	10,  // 101: osixia.atoll.agent.v1.FirmwareProtections.memory_erased:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	10,  // 102: osixia.atoll.agent.v1.FirmwareProtections.memory_encrypted:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	10,  // 103: osixia.atoll.agent.v1.FirmwareProtections.dma:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	10,  // 104: osixia.atoll.agent.v1.FirmwareProtections.tpm:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	22,  // 105: osixia.atoll.agent.v1.StationLock.phase:type_name -> osixia.atoll.agent.v1.StationLock.Phase
+	64,  // 106: osixia.atoll.agent.v1.StationLock.delays:type_name -> osixia.atoll.agent.v1.LockDelay
+	100, // 107: osixia.atoll.agent.v1.LockChoices.delays:type_name -> osixia.atoll.agent.v1.LockChoices.Delay
+	23,  // 108: osixia.atoll.agent.v1.SecurityKeyCheck.plugged:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
+	13,  // 109: osixia.atoll.agent.v1.Holding.function:type_name -> osixia.atoll.agent.v1.HeldFunction
+	15,  // 110: osixia.atoll.agent.v1.Holding.holder:type_name -> osixia.atoll.agent.v1.Holder
+	15,  // 111: osixia.atoll.agent.v1.Holding.trial_from:type_name -> osixia.atoll.agent.v1.Holder
+	16,  // 112: osixia.atoll.agent.v1.Holding.unprotected_reason:type_name -> osixia.atoll.agent.v1.UnprotectedReason
+	75,  // 113: osixia.atoll.agent.v1.BluetoothVm.devices:type_name -> osixia.atoll.agent.v1.BluetoothDevice
+	19,  // 114: osixia.atoll.agent.v1.BluetoothDevice.input:type_name -> osixia.atoll.agent.v1.InputState
+	101, // 115: osixia.atoll.agent.v1.DeviceAccess.islet_speakers:type_name -> osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
+	17,  // 116: osixia.atoll.agent.v1.DiagnosticComponent.state:type_name -> osixia.atoll.agent.v1.DiagnosticState
+	80,  // 117: osixia.atoll.agent.v1.DiagnosticComponent.tools:type_name -> osixia.atoll.agent.v1.DiagnosticTool
+	83,  // 118: osixia.atoll.agent.v1.UsbVm.devices:type_name -> osixia.atoll.agent.v1.UsbDevice
+	82,  // 119: osixia.atoll.agent.v1.UsbVm.remembered:type_name -> osixia.atoll.agent.v1.RememberedLend
+	85,  // 120: osixia.atoll.agent.v1.UsbDevice.interfaces:type_name -> osixia.atoll.agent.v1.UsbInterface
+	19,  // 121: osixia.atoll.agent.v1.UsbDevice.input:type_name -> osixia.atoll.agent.v1.InputState
+	18,  // 122: osixia.atoll.agent.v1.UsbDevice.lend:type_name -> osixia.atoll.agent.v1.LendState
+	50,  // 123: osixia.atoll.agent.v1.StoredState.vpns:type_name -> osixia.atoll.agent.v1.Vpn
+	52,  // 124: osixia.atoll.agent.v1.StoredState.places:type_name -> osixia.atoll.agent.v1.Place
+	102, // 125: osixia.atoll.agent.v1.StoredState.chosen_defaults:type_name -> osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
+	24,  // 126: osixia.atoll.agent.v1.FileSendState.outcome:type_name -> osixia.atoll.agent.v1.FileSendState.Outcome
+	92,  // 127: osixia.atoll.agent.v1.TransferSelection.people:type_name -> osixia.atoll.agent.v1.TransferPerson
+	103, // 128: osixia.atoll.agent.v1.TransferPerson.islet_names:type_name -> osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
+	104, // 129: osixia.atoll.agent.v1.TransferPerson.secret_names:type_name -> osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
+	30,  // 130: osixia.atoll.agent.v1.DeviceRules.IsletsEntry.value:type_name -> osixia.atoll.agent.v1.IsletDeviceRules
+	11,  // 131: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry.value:type_name -> osixia.atoll.agent.v1.PilotIsletState
+	87,  // 132: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry.value:type_name -> osixia.atoll.agent.v1.IsletNetworkDefaults
+	133, // [133:133] is the sub-list for method output_type
+	133, // [133:133] is the sub-list for method input_type
+	133, // [133:133] is the sub-list for extension type_name
+	133, // [133:133] is the sub-list for extension extendee
+	0,   // [0:133] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_agent_v1_agent_proto_init() }
@@ -12421,7 +12508,7 @@ func file_osixia_atoll_agent_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_agent_v1_agent_proto_rawDesc), len(file_osixia_atoll_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      24,
+			NumEnums:      25,
 			NumMessages:   80,
 			NumExtensions: 0,
 			NumServices:   0,

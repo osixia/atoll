@@ -37,6 +37,14 @@ func (a *App) organizationNow() policy.Organization {
 	return a.documents.Organization
 }
 
+// organizationSees is what the MDM of the organisation sees of this
+// computer, as osixia-atoll-agent says it.
+func (a *App) organizationSees() string {
+	a.policyMu.Lock()
+	defer a.policyMu.Unlock()
+	return a.documents.OrganizationSees
+}
+
 // setDocuments takes d as osixia-atoll-agent gave them; it reports whether one
 // changed.
 func (a *App) setDocuments(d agentclient.Documents) bool {
