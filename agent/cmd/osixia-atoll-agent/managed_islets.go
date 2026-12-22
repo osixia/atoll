@@ -777,8 +777,7 @@ func withManagedIslets(
 							continue
 						}
 						d.op.Lock()
-						switching, reverting := domains.versionChangePending(owners, p.Environment)
-						if switching || reverting || domains.checkVersionChange != nil && domains.checkVersionChange() != nil {
+						if domains.versionChangeBusy(owners, p.Environment) {
 							d.op.Unlock()
 							kept = append(kept, p)
 							continue
@@ -938,7 +937,7 @@ func withManagedIslets(
 					return &agentv1.Response{Error: "L’ancienne version ne correspond pas à celle demandée."}
 				}
 				// Past the days the policy keeps it, whatever the interface
-				// still shows.
+				// still shows; a return begun before them is finished.
 				if previousExpired(policyNow(), entry, time.Now()) {
 					return &agentv1.Response{Error: "L’ancienne version de cet îlot n’est plus gardée : elle ne peut plus être reprise."}
 				}
@@ -1856,9 +1855,12 @@ func copyRefusal(p policy.Policy) string {
 }
 
 // previousExpired tells whether the former version entry keeps is past the
-// days the policy keeps it (previousDays), at now.
+// days the policy keeps it (previousDays), at now. A return begun on it
+// before then (its durable intent, RevertID) holds it until that return
+// ends, the days past meanwhile (ARCHITECTURE.md 12.9, « Reprise du
+// changement de version »): neither refused nor dropped half-way.
 func previousExpired(p policy.Policy, entry envlist.Entry, now time.Time) bool {
-	if entry.Previous == nil {
+	if entry.Previous == nil || entry.Previous.RevertID != "" {
 		return false
 	}
 	_, _, _, days := p.RenewOf(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true))
@@ -1902,6 +1904,14 @@ type versionChange struct {
 	Kind  string `json:"kind"`
 	Renew bool   `json:"renew,omitempty"`
 	Keep  bool   `json:"keep,omitempty"`
+}
+
+// versionChangeBusy tells whether a change of version of the islet id is
+// unfinished, or cannot be told: what it uses is then left alone, the
+// former version a return stands on first (ARCHITECTURE.md 12.9).
+func (m *managedIslets) versionChangeBusy(owners *envlist.List, id string) bool {
+	switching, reverting := m.versionChangePending(owners, id)
+	return switching || reverting || m.checkVersionChange != nil && m.checkVersionChange() != nil
 }
 
 func (m *managedIslets) versionChangePending(owners *envlist.List, id string) (bool, bool) {
