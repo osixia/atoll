@@ -2,6 +2,7 @@ import './wails';
 import { VaultPage } from './components/vault-page';
 import { InstallWindow } from './components/install-page';
 import { StartOff } from './components/start-off';
+import { PowerKeyDialog } from './components/power-key-dialog';
 import { mount } from './mount';
 import { hiddenPage } from './lib/page-visibility';
 import { restDecorations, unattendedRest } from './hooks/use-decorations';
@@ -21,8 +22,9 @@ if (internal?.setResizable) {
 // told, on every screen of the start (start-off.tsx); its last minute,
 // under their pane. Not the window of the installation of our ISO
 // (?install, cmd/osixia-atoll-ui install.go), which waits for its choices.
-if (new URLSearchParams(location.search).has('install')) mount(() => <InstallWindow/>);
-else mount(() => <><VaultPage/><StartOff/></>);
+// Both ask « Éteindre ? » at the power key (power-key-dialog.tsx).
+if (new URLSearchParams(location.search).has('install')) mount(() => <><InstallWindow/><PowerKeyDialog install/></>);
+else mount(() => <><VaultPage/><StartOff/><PowerKeyDialog/></>);
 // Nobody uses it yet: its waves rest after a while without a key nor the
 // mouse, as those of its veils on the other screens.
 restDecorations(unattendedRest);

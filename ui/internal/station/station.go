@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -134,9 +135,18 @@ func (Host) Shutdown(restart bool) error {
 
 // HoldPowerKey takes the power key from logind for as long as the returned
 // file stays open: logind no longer turns the computer off at once, and the
-// key reaches labwc, which asks the interface (osixia-atoll-ui --power-key). The
-// interface gone, the file closes and logind handles the key again.
+// key reaches labwc, which asks the window on the screen (osixia-atoll-ui
+// --power-key), the interface or, outside the session, the start window or
+// that of the installation (ARCHITECTURE.md 11.1.2, « Bouton
+// d’alimentation »). One for the process, taken at its first call: the
+// start window that goes on to the interface keeps it. The process gone,
+// crashed or killed, the file closes and logind handles the key again.
 func HoldPowerKey() (*os.File, error) {
+	powerKey.Lock()
+	defer powerKey.Unlock()
+	if powerKey.file != nil {
+		return powerKey.file, nil
+	}
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, err
@@ -148,5 +158,12 @@ func HoldPowerKey() (*os.File, error) {
 	if err := conn.Object(logindName, logindPath).CallWithContext(ctx, logindManager+".Inhibit", 0, "handle-power-key", "Osixia Atoll", "L’interface demande quoi faire.", "block").Store(&fd); err != nil {
 		return nil, err
 	}
-	return os.NewFile(uintptr(fd), "logind-power-key"), nil
+	powerKey.file = os.NewFile(uintptr(fd), "logind-power-key")
+	return powerKey.file, nil
+}
+
+// powerKey is the hold of the process (HoldPowerKey).
+var powerKey struct {
+	sync.Mutex
+	file *os.File
 }

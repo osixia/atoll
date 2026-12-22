@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"os/user"
 	"strconv"
 	"sync"
@@ -39,11 +40,16 @@ type window struct {
 	repairs chan bool
 	off     chan struct{}
 	offOnce sync.Once
+	// interrupt turns the computer off before the end, from the question
+	// of the power key (ARCHITECTURE.md 11.1.2, « Bouton d’alimentation »):
+	// systemd stops the installation, to do again.
+	interrupt func() error
 }
 
 func newWindow() *window {
 	return &window{state: &installv1.State{Generation: 1, Phase: installv1.Phase_PHASE_CHECKING},
-		changed: make(chan struct{}), chosen: make(chan *installv1.Choices, 1), repairs: make(chan bool, 1), off: make(chan struct{})}
+		changed: make(chan struct{}), chosen: make(chan *installv1.Choices, 1), repairs: make(chan bool, 1), off: make(chan struct{}),
+		interrupt: func() error { return exec.Command("/usr/bin/systemctl", "poweroff", "--no-block").Run() }}
 }
 
 // update changes the state and wakes the window.
@@ -134,7 +140,13 @@ func (w *window) call(ctx context.Context, r *installv1.Request) *installv1.Resp
 	case installv1.Action_ACTION_POWER_OFF:
 		st, _ := w.snapshot()
 		if st.Phase != installv1.Phase_PHASE_DONE && st.Phase != installv1.Phase_PHASE_REPAIR {
-			return w.refuse("L’installation n’est pas finie.")
+			// Before the end, at any step: the installation stops with the
+			// computer.
+			fmt.Fprintln(os.Stderr, "osixia-atoll-install: turned off from the window before the end")
+			if err := w.interrupt(); err != nil {
+				return w.refuse("L’ordinateur ne peut pas s’éteindre.")
+			}
+			return &installv1.Response{State: st}
 		}
 		w.offOnce.Do(func() { close(w.off) })
 		return &installv1.Response{State: st}

@@ -50,9 +50,12 @@ func TestCheckChoices(t *testing.T) {
 }
 
 // The window waits for a change, installs once in the questions alone,
-// turns the computer off only once it is done.
+// turns the computer off at once before the end (the power key), by
+// returning once it is done.
 func TestWindow(t *testing.T) {
 	w := newWindow()
+	interrupted := 0
+	w.interrupt = func() error { interrupted++; return nil }
 	ctx := context.Background()
 	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_INSTALL, Choices: &installv1.Choices{}}); r.Error == "" {
 		t.Fatal("choices taken while checking")
@@ -74,9 +77,19 @@ func TestWindow(t *testing.T) {
 	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_INSTALL, Choices: &installv1.Choices{Disk: "sdb"}}); r.Error == "" {
 		t.Fatal("refused choices taken")
 	}
-	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_POWER_OFF}); r.Error == "" {
-		t.Fatal("turned off before the end")
+	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_POWER_OFF}); r.Error != "" || interrupted != 1 {
+		t.Fatal("not turned off before the end", r.Error, interrupted)
 	}
+	select {
+	case <-w.off:
+		t.Fatal("ended as done")
+	default:
+	}
+	w.interrupt = func() error { return errors.New("refused") }
+	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_POWER_OFF}); r.Error == "" {
+		t.Fatal("turning off refused not said")
+	}
+	w.interrupt = func() error { interrupted++; return nil }
 	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_INSTALL, Choices: &installv1.Choices{Disk: "vda"}}); r.Error != "" || r.State.Phase != installv1.Phase_PHASE_INSTALLING {
 		t.Fatal(r)
 	}
@@ -91,8 +104,8 @@ func TestWindow(t *testing.T) {
 		t.Fatal(st)
 	}
 	w.update(func(s *installv1.State) { s.Phase = installv1.Phase_PHASE_DONE })
-	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_POWER_OFF}); r.Error != "" {
-		t.Fatal(r.Error)
+	if r := w.call(ctx, &installv1.Request{Action: installv1.Action_ACTION_POWER_OFF}); r.Error != "" || interrupted != 1 {
+		t.Fatal(r.Error, interrupted)
 	}
 	<-w.off
 }

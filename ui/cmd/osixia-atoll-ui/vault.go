@@ -399,6 +399,8 @@ type VaultAPI struct {
 	// access to the space of the person: it ends once the space is open,
 	// and her session takes back her data (ARCHITECTURE.md 6.0.1).
 	start bool
+	// power is the question of the power key (power_key.go).
+	power *powerQuestion
 }
 
 // agentChoices keeps the choice of the first start with osixia-atoll-agent, for the
@@ -965,6 +967,9 @@ func vaultMode(state *agentv1.VaultState) string {
 
 // prepareSpace only runs without an agent in standalone development.
 func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
+	// The power key, before anything shows: a press asks the window
+	// (power_key.go), never turns the computer off at once.
+	holdPowerKey(labwcConfig)
 	screens := startScreensOf{rc: labwcConfig, socket: barSocket}
 	view := VaultView{}
 	if start {
@@ -1239,9 +1244,11 @@ func showStart(pages fs.FS, api *VaultAPI) {
 	api.activity = make(chan bool, 1)
 	go api.followBattery(following)
 	go api.tellActivity(following)
+	api.power = newPowerQuestion(api.turnOffByKey, func(s PowerKeyState) { wapp.Event.Emit("power-key", s) })
+	api.power.allowed = api.notMoving
 	// The windows of the other screens end before the interface starts
 	// again in this process, which draws its own.
-	others, output, places := api.screens.start(following, api.view.Accessibility.HighContrast)
+	others, output, places := api.screens.start(following, api.view.Accessibility.HighContrast, api.power.Ask)
 	defer others()
 	api.mu.Lock()
 	api.view.Output, api.view.Places = output, places
@@ -1479,30 +1486,20 @@ func (v *VaultAPI) tellActivity(ctx context.Context) {
 // only that the start shows, and where. Nothing of the person, whose space
 // is not open; their clicks lead nowhere. The screens are read once: one
 // plugged in meanwhile has its veil once the interface starts (limit,
-// ARCHITECTURE.md 10.7).
+// ARCHITECTURE.md 10.7). The server serves, with one screen too, the
+// power key that labwc tells (osixia-atoll-ui --power-key).
 type startScreensOf struct{ rc, socket string }
 
 // start draws them until ctx ends; the returned function ends them and
 // waits for their processes. It gives the screen of the window of the start
-// and the places of the screens, for their lights.
-func (s startScreensOf) start(ctx context.Context, contrast bool) (func(), string, map[string]bar.Place) {
+// and the places of the screens, for their lights. power is told the power
+// key; it must not block.
+func (s startScreensOf) start(ctx context.Context, contrast bool, power func()) (func(), string, map[string]bar.Place) {
 	if s.rc == "" || s.socket == "" || !labwc.Running() {
 		return func() {}, "", nil
 	}
-	screens, err := bar.Screens(display.KeptPrimary())
-	if err != nil || len(screens) < 2 {
-		return func() {}, "", nil
-	}
-	primary := screens[0].Name
-	for _, sc := range screens {
-		if sc.Primary {
-			primary = sc.Name
-		}
-	}
 	ctx, cancel := context.WithCancel(ctx)
-	server := &bar.Server{Path: s.socket, OnOpen: func(string, string, string) {}}
-	places := bar.Places(screens)
-	server.Publish(bar.State{Start: true, OsixiaAtoll: primary, HighContrast: contrast, Shown: map[string]bar.Environment{}, Places: places})
+	server := &bar.Server{Path: s.socket, OnOpen: startTarget(power)}
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
@@ -1510,6 +1507,21 @@ func (s startScreensOf) start(ctx context.Context, contrast bool) (func(), strin
 			log.Printf("start: windows of the screens: %v", err)
 		}
 	}()
+	screens, err := bar.Screens(display.KeptPrimary())
+	if err != nil || len(screens) < 2 {
+		return func() {
+			cancel()
+			<-served
+		}, "", nil
+	}
+	primary := screens[0].Name
+	for _, sc := range screens {
+		if sc.Primary {
+			primary = sc.Name
+		}
+	}
+	places := bar.Places(screens)
+	server.Publish(bar.State{Start: true, OsixiaAtoll: primary, HighContrast: contrast, Shown: map[string]bar.Environment{}, Places: places})
 	launcher := &bar.Launcher{RC: s.rc, Socket: s.socket, Grouped: true}
 	if err := launcher.Start(ctx, screens, bar.Layout{}); err != nil {
 		log.Printf("start: windows of the screens: %v", err)
@@ -1519,4 +1531,15 @@ func (s startScreensOf) start(ctx context.Context, contrast bool) (func(), strin
 		launcher.Wait()
 		<-served
 	}, primary, places
+}
+
+// startTarget is what the start does of a request on the socket of its
+// bars: the power key tells power, without waiting; the clicks of the
+// veils lead nowhere.
+func startTarget(power func()) func(target, output, source string) {
+	return func(target, _, _ string) {
+		if target == "power" && power != nil {
+			go power()
+		}
+	}
 }

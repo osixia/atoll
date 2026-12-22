@@ -30,8 +30,9 @@ const (
 	Action_ACTION_STATE Action = 1
 	// Install with the choices; a disk that is not empty only with erase.
 	Action_ACTION_INSTALL Action = 2
-	// Turn the computer off, the installation done or stopped, or a repair
-	// offered.
+	// Turn the computer off: the installation done, or a repair offered; at
+	// any other step, from the question of the power key, the installation
+	// stopped with the computer, to do again.
 	Action_ACTION_POWER_OFF Action = 3
 	// PHASE_REPAIR: repair the Osixia Atoll found, without erasing.
 	Action_ACTION_REPAIR Action = 4

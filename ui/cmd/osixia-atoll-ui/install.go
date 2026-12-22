@@ -192,6 +192,8 @@ func (a *InstallAPI) follow(ctx context.Context) {
 // for this start only. The other screens have the veils of the start
 // (startScreensOf).
 func runInstall(pages fs.FS, labwcConfig, barSocket string) {
+	// The power key asks the window (power_key.go).
+	holdPowerKey(labwcConfig)
 	uiscale.Initialize()
 	api := &InstallAPI{view: InstallView{Phase: "unavailable"}}
 	start := &VaultAPI{view: VaultView{Accessibility: startAccessibility(nil)}, start: true,
@@ -208,10 +210,11 @@ func runInstall(pages fs.FS, labwcConfig, barSocket string) {
 	})
 	api.emit = func(v InstallView) { wapp.Event.Emit("install", v) }
 	start.emit = func(v VaultView) { wapp.Event.Emit("vault", v) }
+	start.power = newPowerQuestion(api.turnOffByKey, func(s PowerKeyState) { wapp.Event.Emit("power-key", s) })
 	following, stop := context.WithCancel(context.Background())
 	defer stop()
 	go api.follow(following)
-	others, output, places := start.screens.start(following, start.view.Accessibility.HighContrast)
+	others, output, places := start.screens.start(following, start.view.Accessibility.HighContrast, start.power.Ask)
 	defer others()
 	start.view.Output, start.view.Places = output, places
 	zoom := 1.0
