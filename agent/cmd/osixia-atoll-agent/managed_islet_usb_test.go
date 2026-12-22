@@ -1,8 +1,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/agentipc"
 )
 
 // A webcam takes the first port of the USB 2 controller left free, a hub
@@ -41,5 +45,73 @@ func TestUSBAlias(t *testing.T) {
 		if bus, ok := aliasBus(alias); ok {
 			t.Errorf("aliasBus(%q) = %q, accepted", alias, bus)
 		}
+	}
+}
+
+// fakeRelays stands for the USB VM: the device given, or not.
+type fakeRelays struct{ given map[string]string }
+
+func (f *fakeRelays) AttachToUID(busID, environment string, _ int) error {
+	f.given[busID] = environment
+	return nil
+}
+func (f *fakeRelays) Camera(string) bool  { return false }
+func (f *fakeRelays) Detach(busID string) { delete(f.given, busID) }
+
+// The lock that begins while libvirt gives the device to the islet takes it
+// back: nothing is given while locked (ARCHITECTURE.md 11.1.3).
+func TestAttachUSBTakenBackWhenLockedMeanwhile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("STATE", dir)
+	t.Setenv("NAME", agentipc.EnvironmentDomain("debian"))
+	t.Setenv("ALIAS", usbAlias("1-2"))
+	t.Setenv("SOCKET", agentipc.USBSocket("1-2"))
+	// attach-device is where the lock comes, when $STATE/lock-at-attach
+	// exists.
+	script := `#!/bin/bash
+case "$4" in
+domname) echo "$NAME" ;;
+dumpxml)
+	echo "<domain><devices>"
+	[ -e "$STATE/redirected" ] && echo "<redirdev bus='usb' type='unix'><source mode='connect' path='$SOCKET'/><alias name='$ALIAS'/></redirdev>"
+	echo "</devices></domain>" ;;
+attach-device)
+	touch "$STATE/redirected"
+	[ -e "$STATE/lock-at-attach" ] && touch "$STATE/locked"
+	true ;;
+detach-device-alias) [ "$6" = "$ALIAS" ] && rm "$STATE/redirected" ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "virsh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	exists := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
+	locked := func() bool { return exists("locked") }
+	d := &managedIslet{uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", display: &isletPilotDisplay{hypervisorUID: 60001}}
+	relays := &fakeRelays{given: map[string]string{}}
+
+	if err := os.WriteFile(filepath.Join(dir, "lock-at-attach"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.attachUSB(t.Context(), relays, "debian", "1-2", locked); err != errComputerLocked {
+		t.Fatalf("given while the lock began: %v", err)
+	}
+	if len(relays.given) != 0 || exists("redirected") {
+		t.Fatalf("device left to the islet: %v, redirected %v", relays.given, exists("redirected"))
+	}
+
+	// Without the lock, it stays given.
+	for _, f := range []string{"lock-at-attach", "locked"} {
+		if err := os.Remove(filepath.Join(dir, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.attachUSB(t.Context(), relays, "debian", "1-2", locked); err != nil {
+		t.Fatal(err)
+	}
+	if relays.given["1-2"] != "debian" || !exists("redirected") {
+		t.Fatalf("device not given: %v, redirected %v", relays.given, exists("redirected"))
 	}
 }

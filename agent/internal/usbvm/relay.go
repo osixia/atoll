@@ -76,6 +76,12 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 		log.Printf("usbvm: %s to %s: %v", busID, environment, err)
 		return errors.New("Démarrez d’abord cet îlot.")
 	}
+	// The lock may have begun while QEMU was looked for: nothing is given
+	// during it (ARCHITECTURE.md 11.1.3). The caller reads it again once
+	// the islet has the device.
+	if m.IsletsLocked != nil && m.IsletsLocked() {
+		return errors.New("Ouvrez d’abord votre espace avec votre code de déverrouillage.")
+	}
 	m.prune()
 	if r := m.relays[busID]; r != nil {
 		if r.environment != environment || r.uid != uid {

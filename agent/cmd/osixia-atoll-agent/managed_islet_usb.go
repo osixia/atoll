@@ -29,7 +29,25 @@ func aliasBus(alias string) (string, bool) {
 	return bus, ok && usbvm.ValidBusID(bus)
 }
 
-func (d *managedIslet) attachUSB(ctx context.Context, vm *usbvm.Manager, id, bus string) error {
+// usbRelays is what attachUSB and detachUSB use of the USB VM
+// (usbvm.Manager).
+type usbRelays interface {
+	AttachToUID(busID, environment string, uid int) error
+	Camera(busID string) bool
+	Detach(busID string)
+}
+
+// errComputerLocked refuses a device to an islet while locked, or whose
+// attribution the lock overtook.
+var errComputerLocked = errors.New("Cet ordinateur est verrouillé.")
+
+// attachUSB gives bus to the islet id. locked tells whether the lock has
+// begun, or the vault closed: the caller checked it before, but it may
+// begin while libvirt and the USB VM work. Read again once the redirection
+// is in place, it takes the device back, so that nothing is given while
+// locked (ARCHITECTURE.md 11.1.3); a lock that begins after that read finds
+// it given before.
+func (d *managedIslet) attachUSB(ctx context.Context, vm usbRelays, id, bus string, locked func() bool) error {
 	if !usbvm.ValidBusID(bus) {
 		return errors.New("Périphérique USB inconnu.")
 	}
@@ -45,8 +63,17 @@ func (d *managedIslet) attachUSB(ctx context.Context, vm *usbvm.Manager, id, bus
 	}
 	if err != nil {
 		vm.Detach(bus)
+		return err
 	}
-	return err
+	if locked() {
+		// The relay closed first, the islet gets no stream, even if its
+		// redirection cannot be taken out.
+		if err := d.detachUSB(ctx, vm, id, bus); err != nil {
+			log.Printf("managed islet: %s not taken back from %s at the lock: %v", bus, id, err)
+		}
+		return errComputerLocked
+	}
+	return nil
 }
 
 // managedUSB2Ports is the number of ports of the USB 2 controller of QEMU
@@ -112,7 +139,7 @@ func freeUSB2Port(definition []byte) string {
 	return ""
 }
 
-func (d *managedIslet) detachUSB(ctx context.Context, vm *usbvm.Manager, id, bus string) error {
+func (d *managedIslet) detachUSB(ctx context.Context, vm usbRelays, id, bus string) error {
 	vm.Detach(bus)
 	if !usbvm.ValidBusID(bus) {
 		return errors.New("Périphérique USB inconnu.")

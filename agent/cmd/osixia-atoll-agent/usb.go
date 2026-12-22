@@ -140,12 +140,16 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 				// take the stream of a device.
 				if domain := managed.registered(r.Environment); domain == nil || domain.owner != person() {
 					err = errors.New("Îlot inconnu.")
-				} else if station.State().Phase != agentv1.StationLock_PHASE_UNSPECIFIED {
-					err = errors.New("Cet ordinateur est verrouillé.")
+				} else if station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED {
+					err = errComputerLocked
 				} else if !domain.ready.Load() {
 					err = errors.New("Démarrez d’abord cet îlot.")
 				} else {
-					err = domain.attachUSB(ctx, usb, r.Environment, r.Id)
+					// Read again once given: the lock, the lid closed or
+					// the vault closed may come meanwhile.
+					err = domain.attachUSB(ctx, usb, r.Environment, r.Id, func() bool {
+						return station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED || usb.IsletsLocked != nil && usb.IsletsLocked()
+					})
 				}
 			case r.Action == agentv1.Action_ACTION_USB_DETACH:
 				// A device goes back to the USB VM only from an islet of the

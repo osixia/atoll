@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -216,4 +217,38 @@ func TestRuns(t *testing.T) {
 	if runs(cmd.Process.Pid, "osixia-atoll-ubuntu") || runs(os.Getpid(), "osixia-atoll-debian") {
 		t.Error("another VM or process is recognised")
 	}
+}
+
+// The lock that begins while QEMU is looked for, after the first check,
+// leaves the device in the USB VM: no relay, no socket (ARCHITECTURE.md
+// 11.1.3).
+func TestAttachRefusedWhenLockedMeanwhile(t *testing.T) {
+	dir := t.TempDir()
+	var locked atomic.Bool
+	m := &Manager{Config: Config{UID: os.Getuid(), Sockets: dir}, IsletsLocked: locked.Load}
+	// Looking for the QEMU of the islet is where the lock comes.
+	m.runs = func(pid int, domain string) bool {
+		if pid != os.Getpid() {
+			return false
+		}
+		locked.Store(true)
+		return true
+	}
+	m.set(true, []*usbvmv1.Device{key()})
+	if err := m.Attach("1-2", "debian"); err == nil {
+		t.Fatal("a device is given once the lock began")
+	}
+	if len(m.relays) != 0 {
+		t.Fatal("relay created during the lock")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "1-2.sock")); !os.IsNotExist(err) {
+		t.Fatalf("socket opened during the lock: %v", err)
+	}
+	// Unlocked, the same request passes.
+	m.runs = func(pid int, _ string) bool { return pid == os.Getpid() }
+	locked.Store(false)
+	if err := m.Attach("1-2", "debian"); err != nil {
+		t.Fatal(err)
+	}
+	m.Detach("1-2")
 }
