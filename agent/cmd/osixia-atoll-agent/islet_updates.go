@@ -11,6 +11,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -31,6 +32,9 @@ const (
 	// maxIgnoredOfferLogs bounds the lines an offer left out writes to the
 	// journal, per request.
 	maxIgnoredOfferLogs = 4
+	// maxStagedBytes bounds the catalogs kept between the requests of one
+	// search: sixteen full requests.
+	maxStagedBytes = 16 * agentipc.MaxSize
 )
 
 type isletUpdates struct {
@@ -40,6 +44,15 @@ type isletUpdates struct {
 	systemPrepared              string
 	systemRequired              bool
 	systemChecked               bool
+	// staged are the signed catalogs of a search that do not fit in one
+	// request with its offers (agentipc.MaxSize): the interface sends them
+	// first, without offers, then the offers with the last catalogs. Only
+	// the request of the offers decides, with all of them, verified then.
+	// It and any other ACTION_ISLET_UPDATES without catalogs drop them: a
+	// search cut in the middle changes nothing, and its catalogs do not
+	// mix with the next one. Guarded by islets.mu.
+	staged      []*agentv1.SignedCatalog
+	stagedBytes int
 	// session is the account of the session, whose files only are read.
 	session int
 	now     func() time.Time
@@ -152,11 +165,22 @@ func planResponse(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 }
 
 // islets answers ACTION_ISLET_UPDATES: the islets in their state of base;
-// with offers, what to do with them, each offer checked against them.
+// with offers, what to do with them, each offer checked against them and
+// the catalogs of the request, after those staged before; with catalogs
+// alone, it stages them for the request of the offers (isletUpdates.staged).
 func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandidate, *agentv1.IsletUpdatePlan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u := s.updates
+	catalogs := r.IsletCatalogs
+	if len(r.IsletUpdateOffers) == 0 && len(r.IsletCatalogs) > 0 {
+		if err := u.stage(r.IsletCatalogs); err != nil {
+			return nil, nil, err
+		}
+	} else {
+		catalogs = slices.Concat(u.staged, r.IsletCatalogs)
+		u.staged, u.stagedBytes = nil, 0
+	}
 	if err := u.state.Check(); err != nil {
 		return nil, nil, err
 	}
@@ -217,7 +241,7 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 		case slices.ContainsFunc(offers, func(x isletupdate.Offer) bool { return x.Environment == o.Environment }):
 			reason = errors.New("offered twice")
 		default:
-			version, _, err := s.offered(e, r.IsletCatalogs, p, e.Used())
+			version, _, err := s.offered(e, catalogs, p, e.Used())
 			if err == nil && version != o.Version {
 				err = errors.New("not the version its tag names")
 			}
@@ -241,6 +265,23 @@ func (s *islets) isletUpdates(r *agentv1.Request) ([]*agentv1.IsletUpdateCandida
 		return nil, nil, err
 	}
 	return candidates, s.planOf(plan), nil
+}
+
+// stage keeps the catalogs for the request of the offers, within
+// maxIsletCatalogs and maxStagedBytes; beyond, it drops all of them.
+func (u *isletUpdates) stage(catalogs []*agentv1.SignedCatalog) error {
+	size := u.stagedBytes
+	for _, c := range catalogs {
+		if c != nil {
+			size += len(c.Catalog) + len(c.Signature)
+		}
+	}
+	if len(u.staged)+len(catalogs) > maxIsletCatalogs || size > maxStagedBytes {
+		u.staged, u.stagedBytes = nil, 0
+		return errIsletOffer
+	}
+	u.staged, u.stagedBytes = append(u.staged, catalogs...), size
+	return nil
 }
 
 // followedTag is the tag the islet of e follows (ARCHITECTURE.md 12.9,

@@ -16,10 +16,12 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
 )
 
 // signedCatalog is the catalog of osixia, its internet at the versions
@@ -640,5 +642,120 @@ func TestIsletUpdateSources(t *testing.T) {
 	entry, _ = s.entry(id)
 	if _, _, err := s.offered(entry, r.IsletCatalogs, policy.Policy{}, true); err == nil {
 		t.Fatal("explicit renewal of a frozen islet")
+	}
+}
+
+// largeCatalog is the catalog of publisher, its islet at the versions 1 to
+// count, the last its latest.
+func largeCatalog(t *testing.T, key ed25519.PrivateKey, publisher, islet string, count int) *agentv1.SignedCatalog {
+	t.Helper()
+	sum := strings.Repeat("a", 64)
+	c := catalog.Catalog{Format: catalog.Format, Publisher: publisher, Name: publisher, Generated: time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)}
+	for i := 1; i <= count; i++ {
+		v := strconv.Itoa(i)
+		c.Items = append(c.Items, catalog.Item{ID: islet, Islet: islet, Name: islet, Version: v, System: "linux", Architecture: "amd64", Size: 1, SHA256: sum,
+			Parts: []catalog.Part{{Size: 1, SHA256: sum, URLs: []string{"https://example.org/" + islet + "/" + islet + "-" + v + ".atoll"}}}})
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &agentv1.SignedCatalog{Catalog: raw, Signature: catalog.Sign(raw, key)}
+}
+
+// Two catalogs of 450 versions do not fit together in one request: the
+// interface sends the first alone, staged, then the offers with the
+// second. The offers decide once, with both catalogs; a search cut before
+// its offers changes nothing, and its staged catalog does not count for
+// the next one.
+func TestIsletUpdatesStagedCatalogs(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	otherPublic, other, _ := ed25519.GenerateKey(nil)
+	s, _, _ := testIslets(t, true)
+	s.keys = func() []isletfile.Key {
+		return []isletfile.Key{{Publisher: "osixia", Public: public}, {Publisher: "example", Public: otherPublic}}
+	}
+	ctx := context.Background()
+	first, err := s.add(ctx, testManifest, isletfile.Sign(testManifest, private), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := []byte(strings.Replace(string(testManifest), `"publisher":{"id":"osixia","islet":"internet"}`, `"publisher":{"id":"example","islet":"debian"}`, 1))
+	second, err := s.add(ctx, manifest, isletfile.Sign(manifest, other), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := largeCatalog(t, private, "osixia", "internet", 450), largeCatalog(t, other, "example", "debian", 450)
+	offers := []*agentv1.IsletUpdateOffer{{Environment: first, Version: "450", Size: 1}, {Environment: second, Version: "450", Size: 1}}
+	size := func(catalogs ...*agentv1.SignedCatalog) int {
+		return proto.Size(&agentv1.Request{ProtocolVersion: agentipc.Version, Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: offers, IsletCatalogs: catalogs})
+	}
+	if size(a, b) <= agentipc.MaxSize || size(a) > agentipc.MaxSize || size(b) > agentipc.MaxSize {
+		t.Fatalf("sizes %d, %d, %d for %d", size(a, b), size(a), size(b), agentipc.MaxSize)
+	}
+	call := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
+	fresh := func() *isletupdate.State {
+		u := &isletUpdates{state: isletupdate.OpenState(filepath.Join(t.TempDir(), "islet-updates.json")), session: os.Getuid(),
+			now: func() time.Time { return time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC) }}
+		s.updates = u
+		return u.state
+	}
+	stage := func(c *agentv1.SignedCatalog) {
+		t.Helper()
+		r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletCatalogs: []*agentv1.SignedCatalog{c}})
+		if r.Error != "" || r.IsletUpdatePlan == nil || len(r.IsletUpdateCandidates) != 2 {
+			t.Fatalf("staged: %v, %s", r.IsletUpdatePlan, r.Error)
+		}
+	}
+	offer := func() *agentv1.Response {
+		t.Helper()
+		return call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletUpdateOffers: offers, IsletCatalogs: []*agentv1.SignedCatalog{b}})
+	}
+
+	state := fresh()
+	stage(a)
+	if state.Mentions(first) || state.Mentions(second) {
+		t.Fatal("a staged catalog decided")
+	}
+	if r := offer(); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_ASK {
+		t.Fatalf("plan %v, %s", r.IsletUpdatePlan, r.Error)
+	}
+	if !state.Mentions(first) || !state.Mentions(second) {
+		t.Fatal("an offer of the staged catalog left out")
+	}
+	// Taken by the offers, the staged catalog serves once.
+	state = fresh()
+	if r := offer(); r.Error != "" || state.Mentions(first) || !state.Mentions(second) {
+		t.Fatalf("a staged catalog served twice: %s", r.Error)
+	}
+
+	// A search cut after its staged catalog: the next one starts by a
+	// request without catalogs, which drops it.
+	state = fresh()
+	stage(a)
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES}); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {
+		t.Fatalf("plan %v, %s", r.IsletUpdatePlan, r.Error)
+	}
+	if state.Mentions(first) || state.Mentions(second) {
+		t.Fatal("a search cut decided")
+	}
+	if r := offer(); r.Error != "" || state.Mentions(first) || !state.Mentions(second) {
+		t.Fatalf("the catalog of a search cut counted: %s", r.Error)
+	}
+
+	// Staging is bounded, and beyond drops everything.
+	s.updates.staged, s.updates.stagedBytes = nil, 0
+	for range maxIsletCatalogs {
+		stage(signedCatalog(t, private, "1")[0])
+	}
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletCatalogs: []*agentv1.SignedCatalog{a}}); r.Error == "" || len(s.updates.staged) != 0 {
+		t.Fatalf("unbounded staging: %d", len(s.updates.staged))
+	}
+	big := &agentv1.SignedCatalog{Catalog: make([]byte, agentipc.MaxSize-1024)}
+	for range maxStagedBytes / len(big.Catalog) {
+		stage(big)
+	}
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletCatalogs: []*agentv1.SignedCatalog{big}}); r.Error == "" || s.updates.stagedBytes != 0 {
+		t.Fatalf("unbounded staged bytes: %d", s.updates.stagedBytes)
 	}
 }

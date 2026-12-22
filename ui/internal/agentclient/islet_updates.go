@@ -5,9 +5,11 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
 )
 
 // The new versions of the islets of a publisher in their state of base
@@ -110,15 +112,36 @@ func (c *Client) IsletUpdates(ctx context.Context, offers []IsletUpdateOffer) ([
 }
 
 // OfferIsletUpdates is IsletUpdates with the catalogs signed the offers
-// come from, which osixia-atoll-agent verifies.
+// come from, which osixia-atoll-agent verifies. Catalogs that do not fit
+// in one request with the offers (agentipc.MaxSize) go before, in requests
+// of their own, in their order: the agent keeps them for the request of
+// the offers, which alone decides (splitCatalogs). The requests follow one
+// another, no other action of the client between them.
 func (c *Client) OfferIsletUpdates(ctx context.Context, offers []IsletUpdateOffer, catalogs []SignedCatalog) ([]IsletUpdateCandidate, IsletUpdatePlan, error) {
-	req := &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletCatalogs: signedCatalogs(catalogs)}
+	req := &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES}
 	for _, o := range offers {
 		req.IsletUpdateOffers = append(req.IsletUpdateOffers, &agentv1.IsletUpdateOffer{Environment: o.Environment, Version: o.Version, Size: o.Size})
 	}
-	r, err := c.exchange(ctx, req)
+	// Catalogs without offers would be staged: they serve nothing.
+	if len(offers) > 0 {
+		req.IsletCatalogs = signedCatalogs(catalogs)
+	}
+	staged, err := splitCatalogs(req)
 	if err != nil {
 		return nil, IsletUpdatePlan{}, err
+	}
+	c.callMu.Lock()
+	defer c.callMu.Unlock()
+	var r *agentv1.Response
+	for i, next := range append(staged, req) {
+		previous := r
+		if r, err = c.request(ctx, next); err != nil {
+			return nil, IsletUpdatePlan{}, err
+		}
+		// Another agent forgot the catalogs staged with the former one.
+		if i > 0 && r.Instance != previous.Instance {
+			return nil, IsletUpdatePlan{}, errSearchRestarted
+		}
 	}
 	var previous []IsletPrevious
 	for _, k := range r.IsletPrevious {
@@ -144,6 +167,53 @@ func (c *Client) OfferIsletUpdates(ctx context.Context, offers []IsletUpdateOffe
 	}
 	p, err := plan(r)
 	return candidates, p, err
+}
+
+var (
+	errCatalogTooLarge = errors.New("Un catalogue est trop volumineux pour être vérifié.")
+	errSearchRestarted = errors.New("Le service Osixia Atoll a redémarré pendant la recherche des mises à jour.")
+)
+
+// splitCatalogs keeps in req, with its offers, as many of its last
+// catalogs as fit in a request, and gives the others, in their order, in
+// requests before it, each as full as it can be.
+func splitCatalogs(req *agentv1.Request) ([]*agentv1.Request, error) {
+	fits := func(r *agentv1.Request) bool {
+		r.ProtocolVersion = agentipc.Version
+		return proto.Size(r) <= agentipc.MaxSize
+	}
+	if fits(req) {
+		return nil, nil
+	}
+	all := req.IsletCatalogs
+	k := len(all)
+	for ; k > 0; k-- {
+		req.IsletCatalogs = all[k-1:]
+		if !fits(req) {
+			break
+		}
+	}
+	req.IsletCatalogs = all[k:]
+	if !fits(req) {
+		return nil, errCatalogTooLarge
+	}
+	var staged []*agentv1.Request
+	var last *agentv1.Request
+	for _, s := range all[:k] {
+		if last != nil {
+			last.IsletCatalogs = append(last.IsletCatalogs, s)
+			if fits(last) {
+				continue
+			}
+			last.IsletCatalogs = last.IsletCatalogs[:len(last.IsletCatalogs)-1]
+		}
+		last = &agentv1.Request{Action: agentv1.Action_ACTION_ISLET_UPDATES, IsletCatalogs: []*agentv1.SignedCatalog{s}}
+		if !fits(last) {
+			return nil, errCatalogTooLarge
+		}
+		staged = append(staged, last)
+	}
+	return staged, nil
 }
 
 // UpdateIslet asks osixia-atoll-agent whether the islet id may take the version of
