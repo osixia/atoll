@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -38,17 +39,25 @@ var (
 const admissionVersion = 1
 
 // admissionFile is kept by osixia-atoll-agent alone, reserved to root: who was let
-// in, the print of the activation code waiting for each person, and the
-// wrong activation codes. Keyed by the person (persons.go).
+// in and the print of the activation code waiting for each person. Keyed
+// by the person (persons.go). The wrong activation codes are kept beside
+// it, in activationTriesFile.
 type admissionFile struct {
 	Version int                        `json:"version"`
 	People  map[string]*admissionEntry `json:"people,omitempty"`
-	// Refused counts the wrong activation codes, WaitUntil when the next
-	// try may come (Unix seconds); those of the administrator code are its
-	// own (admin.Admin).
+	// Refused and WaitUntil, of a file written when it kept the wrong
+	// activation codes, are read for it to open, never trusted nor
+	// written again.
 	Refused   int   `json:"refused,omitempty"`
 	WaitUntil int64 `json:"waitUntil,omitempty"`
 }
+
+// activationTriesFile keeps the wrong activation codes of each person,
+// beside the admissions, as the wrong secrets are (tries.go, ARCHITECTURE.md
+// 6.0.1, « Essais »), without the counter of the TPM, which counts those of
+// the secrets alone. Those of the administrator code are its own
+// (admin.Admin).
+const activationTriesFile = "activation-tries.json"
 
 type admissionEntry struct {
 	Admitted bool `json:"admitted,omitempty"`
@@ -72,11 +81,21 @@ type admissions struct {
 	// administrator; checkAdmin checks one, counting its refusals.
 	protected  func() bool
 	checkAdmin func(code string) error
-	now        func() time.Time
-	newCode    func() (string, error)
+	// now, the clock of the computer, only tells the interface when a wait
+	// ends; elapsed, the time since osixia-atoll-agent started that no
+	// change of that clock moves, measures it.
+	now     func() time.Time
+	elapsed func() time.Duration
+	newCode func() (string, error)
 
 	mu sync.Mutex
 	f  admissionFile
+	// tries are the wrong activation codes of each person, kept;
+	// waits, read once for a person since osixia-atoll-agent started,
+	// when (on elapsed) her next try may come: a wait kept past a restart
+	// starts again whole, the clock of before never trusted to shorten it.
+	tries *triesStore
+	waits map[string]time.Duration
 	// admitted are the people let in, read without mu by the network
 	// bounds and the USB VM; written whole at each change.
 	admitted atomic.Pointer[map[string]bool]
@@ -116,7 +135,10 @@ func (a *admissions) isAdmitted(person string) bool {
 
 // openAdmissions reads the file at path, for person, the one open.
 func openAdmissions(path string, person func() string, protected func() bool, checkAdmin func(string) error) (*admissions, error) {
-	a := &admissions{path: path, person: person, protected: protected, checkAdmin: checkAdmin, now: time.Now, newCode: newRecoveryCode}
+	started := time.Now()
+	a := &admissions{path: path, person: person, protected: protected, checkAdmin: checkAdmin, now: time.Now,
+		elapsed: func() time.Duration { return time.Since(started) }, newCode: newRecoveryCode,
+		tries: openTries(filepath.Join(filepath.Dir(path), activationTriesFile), nil), waits: map[string]time.Duration{}}
 	data, err := readSmall(path, 64<<10)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -127,6 +149,7 @@ func openAdmissions(path string, person func() string, protected func() bool, ch
 		if err := strictjson.Unmarshal(data, &a.f); err != nil || a.f.Version != admissionVersion || a.f.Refused < 0 {
 			return nil, errors.New("admissions: invalid file")
 		}
+		a.f.Refused, a.f.WaitUntil = 0, 0
 		for _, e := range a.f.People {
 			if e == nil || len(e.Code) != 0 && len(e.Code) != sha256.Size {
 				return nil, errors.New("admissions: invalid file")
@@ -178,10 +201,45 @@ func (a *admissions) State() *agentv1.Admission {
 	if a.person() != "" {
 		s.CodePending = len(a.entry().Code) != 0
 	}
-	if a.f.WaitUntil != 0 && a.now().Before(time.Unix(a.f.WaitUntil, 0)) {
-		s.RetryAfter = a.f.WaitUntil
+	if left := a.waitLeft(a.person()); left > 0 {
+		// When it ends on the clock of the computer as it reads now,
+		// rounded up: the interface never offers a try still refused.
+		s.RetryAfter = a.now().Add(left + time.Second - 1).Unix()
 	}
 	return s
+}
+
+// waitLeft is how long the next activation code of person waits, 0 for
+// none: her wrong ones kept read once since osixia-atoll-agent started,
+// their wait starting then whole. With a.mu held.
+func (a *admissions) waitLeft(person string) time.Duration {
+	if person == "" {
+		return 0
+	}
+	until, ok := a.waits[person]
+	if !ok {
+		if refused := a.tries.Refused(person); refused >= vaultFreeTries {
+			until = a.elapsed() + waitAfter(refused)
+		}
+		a.waits[person] = until
+	}
+	return max(until-a.elapsed(), 0)
+}
+
+// wrongCode counts a wrong activation code of person, kept before her
+// wait is set. With a.mu held.
+func (a *admissions) wrongCode(person string) {
+	a.waitLeft(person)
+	a.tries.Wrong(person)
+	if refused := a.tries.Refused(person); refused >= vaultFreeTries {
+		a.waits[person] = a.elapsed() + waitAfter(refused)
+	}
+}
+
+// rightCode forgets the wrong activation codes of person. With a.mu held.
+func (a *admissions) rightCode(person string) {
+	a.tries.Right(person)
+	a.waits[person] = 0
 }
 
 // Admit lets the person in: without code when the computer asks none, else
@@ -205,7 +263,7 @@ func (a *admissions) Admit(code string) error {
 			return errAdmissionCode
 		}
 		if activation, ok := normalRecoveryCode(code); ok {
-			if a.f.WaitUntil != 0 && a.now().Before(time.Unix(a.f.WaitUntil, 0)) {
+			if a.waitLeft(a.person()) > 0 {
 				return errVaultWait
 			}
 			print := sha256.Sum256([]byte(activation))
@@ -218,15 +276,10 @@ func (a *admissions) Admit(code string) error {
 				bad = err != nil
 			}
 			if bad {
-				a.f.Refused++
-				if a.f.Refused >= vaultFreeTries {
-					wait := vaultFirstWait << min(a.f.Refused-vaultFreeTries, 10)
-					a.f.WaitUntil = a.now().Add(min(wait, vaultMaxWait)).Unix()
-				}
-				_ = a.save()
+				a.wrongCode(a.person())
 				return errAdmissionWrong
 			}
-			a.f.Refused, a.f.WaitUntil = 0, 0
+			a.rightCode(a.person())
 		} else if needs && a.pendingAdminUnlock != nil {
 			if err := a.pendingAdminUnlock(a.person(), code); err != nil {
 				return err
@@ -382,5 +435,7 @@ func (a *admissions) Forget(id string) error {
 		return err
 	}
 	a.publish()
-	return nil
+	// Her wrong activation codes with her: her ID is never used again.
+	delete(a.waits, id)
+	return a.tries.Forget(id)
 }

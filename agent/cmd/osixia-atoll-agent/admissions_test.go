@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -94,26 +95,160 @@ func TestAdmissionsFree(t *testing.T) {
 	}
 }
 
-// Too many wrong activation codes wait, as the secrets.
-func TestAdmissionsWait(t *testing.T) {
-	a, _, _ := testAdmissions(t)
-	now := time.Unix(1_800_000_000, 0)
-	a.now = func() time.Time { return now }
-	if _, err := a.NewCodeFor("p1"); err != nil {
-		t.Fatal(err)
-	}
-	wrong := strings.Repeat("6", recoveryLength)
-	for range vaultFreeTries {
-		if err := a.Admit(wrong); !errors.Is(err, errAdmissionWrong) {
+// clocks gives a the clock of the computer and the time since
+// osixia-atoll-agent started, both moved by the test.
+func clocks(a *admissions) (wall *time.Time, elapsed *time.Duration) {
+	wall, elapsed = new(time.Time), new(time.Duration)
+	*wall = time.Unix(1_800_000_000, 0)
+	a.now = func() time.Time { return *wall }
+	a.elapsed = func() time.Duration { return *elapsed }
+	return wall, elapsed
+}
+
+// wrongCodes types n wrong activation codes, each refused.
+func wrongCodes(t *testing.T, a *admissions, n int) {
+	t.Helper()
+	for range n {
+		if err := a.Admit(strings.Repeat("6", recoveryLength)); !errors.Is(err, errAdmissionWrong) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.Admit(strings.Repeat("7", recoveryLength)); !errors.Is(err, errVaultWait) {
+}
+
+// Too many wrong activation codes wait, as the secrets, a wait that
+// doubles up to vaultMaxWait; the state tells when it ends.
+func TestAdmissionsWait(t *testing.T) {
+	a, _, _ := testAdmissions(t)
+	wall, elapsed := clocks(a)
+	if _, err := a.NewCodeFor("p1"); err != nil {
+		t.Fatal(err)
+	}
+	wrongCodes(t, a, vaultFreeTries)
+	right := strings.Repeat("7", recoveryLength)
+	if err := a.Admit(right); !errors.Is(err, errVaultWait) {
 		t.Fatalf("no wait: %v", err)
 	}
-	now = now.Add(vaultFirstWait)
-	if err := a.Admit(strings.Repeat("7", recoveryLength)); err != nil {
+	if got := a.State().RetryAfter; got != wall.Add(vaultFirstWait).Unix() {
+		t.Fatalf("retry after %d", got)
+	}
+	for i, want := range []time.Duration{vaultFirstWait, 2 * vaultFirstWait, 4 * vaultFirstWait} {
+		*elapsed += want - time.Second
+		if err := a.Admit(right); !errors.Is(err, errVaultWait) {
+			t.Fatalf("%d: no wait: %v", i, err)
+		}
+		*elapsed += time.Second
+		if left := a.waitLeft("p1"); left != 0 {
+			t.Fatalf("%d: %v left", i, left)
+		}
+		wrongCodes(t, a, 1)
+		if left := a.waitLeft("p1"); left != 2*want {
+			t.Fatalf("%d: wait %v, not %v", i, left, 2*want)
+		}
+	}
+	// Bounded, however many.
+	for range 20 {
+		*elapsed += vaultMaxWait
+		wrongCodes(t, a, 1)
+	}
+	if left := a.waitLeft("p1"); left != vaultMaxWait {
+		t.Fatalf("wait %v past the bound", left)
+	}
+	// The right code, once waited, lets in and forgets the wrong ones.
+	*elapsed += vaultMaxWait
+	if err := a.Admit(right); err != nil {
 		t.Fatal(err)
+	}
+	if a.tries.Refused("p1") != 0 || a.waitLeft("p1") != 0 || a.State().RetryAfter != 0 {
+		t.Fatal("wrong codes kept after the right one")
+	}
+}
+
+// The clock of the computer moved forward shortens no wait, and the
+// interface is told its end on the clock as it reads then.
+func TestAdmissionsWaitClockMoved(t *testing.T) {
+	a, _, _ := testAdmissions(t)
+	wall, elapsed := clocks(a)
+	if _, err := a.NewCodeFor("p1"); err != nil {
+		t.Fatal(err)
+	}
+	wrongCodes(t, a, vaultFreeTries)
+	*wall = wall.Add(48 * time.Hour)
+	*elapsed += time.Second
+	if err := a.Admit(strings.Repeat("7", recoveryLength)); !errors.Is(err, errVaultWait) {
+		t.Fatalf("clock moved: %v", err)
+	}
+	if got, want := a.State().RetryAfter, wall.Add(vaultFirstWait-time.Second).Unix(); got != want {
+		t.Fatalf("retry after %d, not %d", got, want)
+	}
+}
+
+// A restart of osixia-atoll-agent starts the wait kept again whole, for
+// each person; a copy of the file put back while it runs takes nothing
+// away.
+func TestAdmissionsWaitRestart(t *testing.T) {
+	a, _, path := testAdmissions(t)
+	_, elapsed := clocks(a)
+	if _, err := a.NewCodeFor("p1"); err != nil {
+		t.Fatal(err)
+	}
+	triesPath := filepath.Join(filepath.Dir(path), activationTriesFile)
+	wrongCodes(t, a, vaultFreeTries)
+	older, err := os.ReadFile(triesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*elapsed += vaultFirstWait
+	wrongCodes(t, a, 1)
+	// An older copy put back while it runs.
+	if err := os.WriteFile(triesPath, older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Admit(strings.Repeat("7", recoveryLength)); !errors.Is(err, errVaultWait) {
+		t.Fatalf("copy put back: %v", err)
+	}
+	*elapsed += 2 * vaultFirstWait
+	wrongCodes(t, a, 1)
+	kept, err := os.ReadFile(triesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := openAdmissions(path, func() string { return "p1" }, func() bool { return true }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, elapsed = clocks(again)
+	*elapsed = time.Millisecond
+	if refused := again.tries.Refused("p1"); refused != vaultFreeTries+2 {
+		t.Fatalf("kept %d: %s", refused, kept)
+	}
+	if left := again.waitLeft("p1"); left != 4*vaultFirstWait {
+		t.Fatalf("restarted with %v left", left)
+	}
+	*elapsed += 4*vaultFirstWait - time.Second
+	if err := again.Admit(strings.Repeat("7", recoveryLength)); !errors.Is(err, errVaultWait) {
+		t.Fatalf("restart shortened the wait: %v", err)
+	}
+	// Another person waits nothing for her.
+	other, err := openAdmissions(path, func() string { return "p2" }, func() bool { return true }, nil)
+	if err != nil || other.waitLeft("p2") != 0 {
+		t.Fatalf("other person: %v", err)
+	}
+}
+
+// A file of wrong codes that cannot be read makes every person wait,
+// rather than start from none.
+func TestAdmissionsTriesUnread(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admissions.json")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), activationTriesFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := openAdmissions(path, func() string { return "p1" }, func() bool { return true }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.waitLeft("p1") <= 0 {
+		t.Fatal("no wait with the file unread")
 	}
 }
 

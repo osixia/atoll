@@ -150,13 +150,13 @@ func admitWith(t *testing.T, to *policyTransfer, chosen *string, id, code string
 		t.Fatal("let in without her code")
 	}
 	wrong, _ := secretcode.New()
-	if err := a.Admit(wrong); !errors.Is(err, errAdmissionWrong) || a.f.Refused != 1 || !to.pending.Sealed(id) {
-		t.Fatal("wrong code", err, a.f.Refused)
+	if err := a.Admit(wrong); !errors.Is(err, errAdmissionWrong) || a.tries.Refused(id) != 1 || !to.pending.Sealed(id) {
+		t.Fatal("wrong code", err, a.tries.Refused(id))
 	}
 	if err := a.Admit(code); err != nil {
 		t.Fatal(err)
 	}
-	if !a.isAdmitted(id) || a.Required() || to.pending.Sealed(id) || to.pending.NeedsCode(id) || a.f.Refused != 0 {
+	if !a.isAdmitted(id) || a.Required() || to.pending.Sealed(id) || to.pending.NeedsCode(id) || a.tries.Refused(id) != 0 {
 		t.Fatal("not let in by her code")
 	}
 }
