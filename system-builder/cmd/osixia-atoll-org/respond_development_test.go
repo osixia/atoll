@@ -89,6 +89,9 @@ func TestReadSecretsRefusals(t *testing.T) {
 			t.Errorf("%s: read", name)
 		}
 	}
+	if _, err := enrolledPeople(people{}, people{}, people{}, people{}); err == nil {
+		t.Error("response without anyone made")
+	}
 	if _, err := enrolledPeople(people{"p1": "p1.json"}, people{"p1": "Lucie"}, people{"p1": "ABCD"}, people{}); err == nil {
 		t.Error("invalid activation code taken")
 	}

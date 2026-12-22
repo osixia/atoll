@@ -195,6 +195,12 @@ func readBounded(path string, max int) ([]byte, error) {
 // enrolledPeople are the people of the response: for each policy, her
 // name, the print of her activation code and her secrets, sealed under it.
 func enrolledPeople(policies, names, codes, secrets people) ([]*enrollmentv1.EnrolledPerson, error) {
+	// A computer an organization enrolls is never taken by whoever starts
+	// it first (ARCHITECTURE.md 6.0): the computer refuses a response
+	// without anyone.
+	if len(policies) == 0 {
+		return nil, errors.New("aucune personne (-person) : le poste refuse une réponse sans personne")
+	}
 	for _, given := range []people{names, codes, secrets} {
 		for id := range given {
 			if _, ok := policies[id]; !ok {

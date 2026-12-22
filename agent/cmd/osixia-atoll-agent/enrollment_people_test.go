@@ -328,7 +328,9 @@ func TestEnrollmentMakesItsPeople(t *testing.T) {
 	}
 }
 
-// A response that does not hold is refused before anything is kept.
+// A response that does not hold is refused before anything is kept;
+// one without anyone too: the unnamed place of a new computer stays
+// without being taken by whoever starts it first.
 func TestEnrollmentRefusesItsPeople(t *testing.T) {
 	state, secrets := secretsOfLucie(t)
 	unreadable := enrolledPerson(t, "lucie", "Lucie", luciesCode, state, secrets)
@@ -340,6 +342,7 @@ func TestEnrollmentRefusesItsPeople(t *testing.T) {
 		"without policy":     {enrolledPerson(t, "anne", "Anne", luciesCode, nil, nil)},
 		"unreadable secrets": {unreadable},
 		"too large":          {tooLarge},
+		"without anyone":     nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newEnrollingComputer(t)

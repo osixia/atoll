@@ -163,7 +163,7 @@ func (e testEnrollment) respond(t *testing.T, request []byte) []byte {
 		sign(policy.MDMOrganization, "", policy.Organization{}),
 		sign(policy.MDMComputer, "", policy.Computer{}),
 		sign(policy.MDMPerson, "p1", policy.Policy{}),
-	}, e.key.Public().(ed25519.PublicKey))
+	}, e.key.Public().(ed25519.PublicKey), enrolledPerson(t, "p1", "Lucie", luciesCode, nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

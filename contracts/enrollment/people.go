@@ -260,8 +260,13 @@ func validPersonName(name string) bool {
 // readPeople reads the people of c strictly: bounded, each identifier
 // valid and given once, with her policy among the documents (policies, by
 // identifier), a name, the print of her activation code, and her secrets
-// well formed.
+// well formed. A configuration gives at least one person: a computer an
+// organization enrolls is never taken by whoever starts it first, without
+// an activation code (ARCHITECTURE.md 6.0).
 func readPeople(c *enrollmentv1.InitialConfiguration, policies map[string]bool) ([]Person, error) {
+	if len(c.People) == 0 {
+		return nil, errors.New("no person")
+	}
 	if len(c.People) > MaxPeople {
 		return nil, errors.New("too many people")
 	}

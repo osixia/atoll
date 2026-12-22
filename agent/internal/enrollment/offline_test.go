@@ -56,8 +56,8 @@ func newTestOrganization(t *testing.T, now time.Time) testOrganization {
 }
 
 // config is an initial configuration of the MDM of org for computer: the
-// configurations of the organization and of the computer, and the policy
-// of a person, signed by its key.
+// configurations of the organization and of the computer, and a person
+// with her policy, signed by its key.
 func (org testOrganization) config(t *testing.T, computer string) []byte {
 	t.Helper()
 	sign := func(kind, person string, document any) []byte {
@@ -76,11 +76,23 @@ func (org testOrganization) config(t *testing.T, computer string) []byte {
 		sign(policy.MDMOrganization, "", policy.Organization{}),
 		sign(policy.MDMComputer, "", policy.Computer{PublicName: &policy.Setting[string]{Value: "Accueil"}}),
 		sign(policy.MDMPerson, "p1", policy.Policy{USB: off}),
-	}, org.key.Public().(ed25519.PublicKey))
+	}, org.key.Public().(ed25519.PublicKey), testPerson(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return config
+}
+
+// testPerson is p1, the person of a test configuration, whose policy is
+// among its documents: a computer an organization enrolls is never taken
+// by whoever starts it first, so the MDM gives at least one.
+func testPerson(t *testing.T) *enrollmentv1.EnrolledPerson {
+	t.Helper()
+	print, ok := contract.ActivationPrint("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01")
+	if !ok {
+		t.Fatal("activation code not read")
+	}
+	return &enrollmentv1.EnrolledPerson{Id: "p1", Name: "Lucie", ActivationCode: print[:]}
 }
 
 // respond is the MDM: it approves request and signs its response, with

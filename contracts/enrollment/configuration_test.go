@@ -40,7 +40,7 @@ func testDocuments(t *testing.T, key ed25519.PrivateKey, computer string) [][]by
 
 func testConfiguration(t *testing.T, key ed25519.PrivateKey, computer string) []byte {
 	t.Helper()
-	raw, err := NewConfiguration(computer, testDocuments(t, key, computer), key.Public().(ed25519.PublicKey))
+	raw, err := NewConfiguration(computer, testDocuments(t, key, computer), key.Public().(ed25519.PublicKey), testPerson(t, "p1", false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,20 +69,22 @@ func TestInitialConfiguration(t *testing.T) {
 		}
 		return raw
 	}
+	people := []*enrollmentv1.EnrolledPerson{testPerson(t, "p1", false)}
 	big := make([][]byte, MaxDocuments+1)
 	for i := range big {
 		big[i] = []byte{1}
 	}
 	for name, raw := range map[string][]byte{
-		"another organization": encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: testDocuments(t, other, "poste-01")}),
-		"another computer":     encode(&enrollmentv1.InitialConfiguration{Computer: "poste-02", Documents: docs}),
-		"invalid name":         encode(&enrollmentv1.InitialConfiguration{Computer: "poste 01", Documents: docs}),
-		"twice":                encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: append(docs, docs[2])}),
-		"without computer":     encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: [][]byte{docs[0], docs[2]}}),
-		"without organization": encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: docs[1:]}),
-		"too many documents":   encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: big}),
+		"another organization": encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: testDocuments(t, other, "poste-01"), People: people}),
+		"another computer":     encode(&enrollmentv1.InitialConfiguration{Computer: "poste-02", Documents: docs, People: people}),
+		"invalid name":         encode(&enrollmentv1.InitialConfiguration{Computer: "poste 01", Documents: docs, People: people}),
+		"twice":                encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: append(docs, docs[2]), People: people}),
+		"without computer":     encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: [][]byte{docs[0], docs[2]}, People: people}),
+		"without organization": encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: docs[1:], People: people}),
+		"too many documents":   encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: big, People: people}),
 		"unknown field":        append(bytes.Clone(raw), 0x18, 1),
-		"oversize":             encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: append(docs, make([]byte, MaxConfiguration))}),
+		"without person":       encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: docs}),
+		"oversize":             encode(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: append(docs, make([]byte, MaxConfiguration)), People: people}),
 		"empty":                nil,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -109,6 +111,11 @@ func TestInitialConfiguration(t *testing.T) {
 	}
 	if _, err := NewResponse(request, org, other, 1, "ATOLL-1", raw, now, now.Add(time.Hour)); err == nil {
 		t.Fatal("signed documents of another organization")
+	}
+	// A computer an organization enrolls is never taken by whoever
+	// starts it first: no configuration without anyone.
+	if _, err := NewConfiguration("poste-01", docs, public); err == nil {
+		t.Fatal("configuration without anyone made")
 	}
 	if _, err := NewConfiguration(strings.Repeat("a", 129), nil, public); err == nil {
 		t.Fatal("name too long accepted")

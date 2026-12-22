@@ -195,13 +195,13 @@ func signedBy(t *testing.T, key ed25519.PrivateKey, computer, kind, person strin
 
 // A response signed by the MDM whose configuration does not hold is
 // refused before it is kept: a document for another organization or
-// another computer, a configuration too large.
+// another computer, a configuration too large or without anyone.
 func TestOfflineEnrollmentRefusesConfigurations(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	org, other := newTestOrganization(t, now), newTestOrganization(t, now)
 	e := newEnrolling(t, org, now)
 	configuration := func(documents ...[]byte) []byte {
-		raw, err := encoding.Marshal(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: documents})
+		raw, err := encoding.Marshal(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: documents, People: []*enrollmentv1.EnrolledPerson{testPerson(t)}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,6 +217,14 @@ func TestOfflineEnrollmentRefusesConfigurations(t *testing.T) {
 		"without the computer": configuration(organization),
 		"not a configuration":  []byte("configuration"),
 		"too large":            configuration(organization, computer, make([]byte, contract.MaxConfiguration)),
+		"without anyone": func() []byte {
+			raw, err := encoding.Marshal(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: [][]byte{organization, computer,
+				signedBy(t, org.key, "poste-01", policy.MDMPerson, "p1", policy.Policy{})}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw
+		}(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := e.o.Respond(context.Background(), forge(t, org, e.request, config, now.Add(time.Hour))); !errors.Is(err, ErrResponse) {
