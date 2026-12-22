@@ -1,0 +1,202 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/agent/internal/policystore"
+	"github.com/osixia/atoll/agent/internal/sysvm"
+	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
+	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
+)
+
+// systemImageFixture is the directory of an image of a system VM whose
+// versions file the manifest lists.
+func systemImageFixture(t *testing.T, version string) string {
+	dir := t.TempDir()
+	content := "osixia-atoll " + version + "\nlinux 7.0.0-38.38\n"
+	sum := sha256.Sum256([]byte(content))
+	os.WriteFile(filepath.Join(dir, sysvm.Versions), []byte(content), 0o600)
+	os.WriteFile(filepath.Join(dir, sysvm.Manifest), []byte(hex.EncodeToString(sum[:])+"  "+sysvm.Versions+"\n"), 0o600)
+	return dir
+}
+
+// testBootID is that of this start of the computer, as the kernel tells it.
+const testBootID = "0f3c2a1e-6b7d-4e8f-9a0b-1c2d3e4f5a6b"
+
+// mdmStateFixture: a computer an MDM manages, with a person of the MDM who
+// started, her islets one added by her and one unverified, and a person
+// added here, not started, with an islet her policy imposes; the texts of
+// « Jamais » slipped in the names.
+func mdmStateFixture(t *testing.T) (mdmStateSources, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := policystore.Open(filepath.Join(dir, "policy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	people, err := openPersonsWith(filepath.Join(dir, "persons.json"), filepath.Join(dir, "ticket"), func() string { return "boot" }, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	managedID, err := people.Add("Wifi Maison")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localID, err := people.Add("Contenu du coffre")
+	if err != nil {
+		t.Fatal(err)
+	}
+	people.mu.Lock()
+	people.find(managedID).Start = &startChoice{Welcomed: true}
+	people.mu.Unlock()
+	installPersonMDM(t, store, managedID)
+	if _, err := store.Set(localID, policy.Policy{Islets: map[string]policy.Islet{
+		"travail": {Image: "osixia/debian", Installed: &policy.Setting[bool]{Value: true, Imposed: true}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	islets := []envlist.Entry{
+		{ID: "windows", Index: 0},
+		{ID: "islet-a", Islet: true, Person: managedID, Publisher: "osixia", PublisherIslet: "windows", Instance: "mes-impots", Version: "11"},
+		{ID: "islet-b", Islet: true, Person: managedID, Instance: "photos-de-lucie", Version: "1.0"},
+		{ID: "islet-c", Islet: true, Person: localID, Publisher: "osixia", PublisherIslet: "debian", Instance: "travail", Version: "13.2"},
+	}
+	release := filepath.Join(dir, "os-release")
+	os.WriteFile(release, []byte("ID=osixia-atoll\nVERSION_ID=13\nIMAGE_VERSION=\"2026.12.1\"\n"), 0o644)
+	encrypted, _, _ := dataFixture(t, 1)
+	now := time.Unix(1790000000, 0)
+	return mdmStateSources{
+		iso: true, policies: store, people: people,
+		islets:    func() []envlist.Entry { return islets },
+		adminCode: func() bool { return true },
+		seal:      encrypted, firmware: factsFirmware(t, "2"), osRelease: release,
+		systemImages: map[mdmreportv1.SystemVm]string{
+			mdmreportv1.SystemVm_SYSTEM_VM_NETWORK: systemImageFixture(t, "2026.12.2"),
+			mdmreportv1.SystemVm_SYSTEM_VM_USB:     t.TempDir(),
+		},
+		bootID:       func() string { return testBootID },
+		disk:         dir,
+		lastExchange: func() time.Time { return now },
+		now:          func() time.Time { return now },
+	}, managedID, localID
+}
+
+// The state holds everything « Son état » names, assembled when asked:
+// versions, revisions, protections, every person and every islet she
+// has, the free space; nothing of « Jamais ».
+func TestMDMState(t *testing.T) {
+	sources, managedID, localID := mdmStateFixture(t)
+	s := sources.mdmState()
+	if s.Versions.System != "2026.12.1" || len(s.Versions.SystemImages) != 1 || s.Versions.SystemImages[0].Vm != mdmreportv1.SystemVm_SYSTEM_VM_NETWORK || s.Versions.SystemImages[0].Version != "2026.12.2" {
+		t.Fatalf("versions: %v", s.Versions)
+	}
+	if p := s.Protections; !p.AdministratorCode || !p.Tpm || !p.DiskEncrypted || !p.HardenedChain || p.SecureBoot {
+		t.Fatalf("protections: %v", p)
+	}
+	if s.ComputerRevision != 0 || s.OrganizationRevision != 0 || s.FreeDiskBytes == 0 || s.LastExchangeUnix != 1790000000 || s.Update != nil {
+		t.Fatalf("state: %v", s)
+	}
+	people := map[string]*mdmreportv1.Person{}
+	for _, p := range s.People {
+		people[p.Id] = p
+	}
+	managed, local := people[managedID], people[localID]
+	if managed == nil || local == nil {
+		t.Fatalf("people: %v", s.People)
+	}
+	// Three people: the one without a name the computer starts with.
+	if len(s.People) != 3 {
+		t.Fatalf("people: %v", s.People)
+	}
+	if !managed.Started || managed.Local || managed.PolicyRevision != 1 || len(managed.Islets) != 1 ||
+		managed.Islets[0].Image != "osixia/windows" || managed.Islets[0].Key != "" || managed.Islets[0].Version != "11" || managed.Islets[0].Imposed {
+		t.Fatalf("person of the MDM: %v", managed)
+	}
+	if local.Started || !local.Local || local.PolicyRevision != 0 || local.CopiedFrom != "" || len(local.Islets) != 1 ||
+		local.Islets[0].Key != "travail" || !local.Islets[0].Imposed || local.Islets[0].Version != "13.2" {
+		t.Fatalf("person added here: %v", local)
+	}
+	b, err := proto.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"Wifi Maison", "Contenu du coffre", "photos-de-lucie", "mes-impots", "motdepasse", "Maison"} {
+		if strings.Contains(string(b), n) {
+			t.Errorf("%q given", n)
+		}
+	}
+}
+
+// In an added session: neither the disk nor the chain of Atoll, nor its
+// updates.
+func TestMDMStateAddedSession(t *testing.T) {
+	sources, _, _ := mdmStateFixture(t)
+	sources.iso = false
+	s := sources.mdmState()
+	if s.Protections.DiskEncrypted || s.Protections.HardenedChain || s.Update != nil {
+		t.Fatalf("state: %v", s)
+	}
+}
+
+// The update of the system, as its state tells it: an offer, available;
+// ready, deferred until its deadline; asked for this start, pending; a
+// start on it that failed, failed.
+func TestMDMStateUpdate(t *testing.T) {
+	sources, _, _ := mdmStateFixture(t)
+	now := sources.now()
+	updates := isletupdate.OpenState(filepath.Join(t.TempDir(), "islet-updates.json"))
+	sources.updates = updates
+	if s := sources.mdmState(); s.Update != nil {
+		t.Fatalf("up to date: %v", s.Update)
+	}
+	if err := updates.SetSystem(now, "2027.1.1"); err != nil {
+		t.Fatal(err)
+	}
+	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE || u.Version != "2027.1.1" {
+		t.Fatalf("available: %v", u)
+	}
+	commit := strings.Repeat("ab", 32)
+	if err := updates.Installed(now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := updates.Ready(now, sources.policies.Computer(), "2027.1.1", commit, "b"); err != nil {
+		t.Fatal(err)
+	}
+	u := sources.mdmState().Update
+	if u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_DEFERRED || u.Version != "2027.1.1" || u.DeferredUntilUnix != updates.Boot().Until || u.DeferredUntilUnix <= now.Unix() {
+		t.Fatalf("deferred: %v", u)
+	}
+	if err := updates.ChooseBoot("2027.1.1", testBootID); err != nil {
+		t.Fatal(err)
+	}
+	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING || u.DeferredUntilUnix != 0 {
+		t.Fatalf("pending: %v", u)
+	}
+	if err := updates.BootResult(now, commit, false); err != nil {
+		t.Fatal(err)
+	}
+	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_FAILED || u.Version != "2027.1.1" {
+		t.Fatalf("failed: %v", u)
+	}
+}
+
+// The version of the system: that of our image, else the distribution's.
+func TestSystemVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "os-release")
+	os.WriteFile(path, []byte("ID=debian\nVERSION_ID=\"13\"\n"), 0o644)
+	if v := systemVersion(path); v != "13" {
+		t.Fatalf("distribution: %q", v)
+	}
+	if v := systemVersion(filepath.Join(t.TempDir(), "none")); v != "" {
+		t.Fatalf("none: %q", v)
+	}
+}
