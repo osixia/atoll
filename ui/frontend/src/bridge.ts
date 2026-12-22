@@ -476,6 +476,9 @@ export interface State {
   // What the MDM of the organisation sees of this computer (ARCHITECTURE.md
   // 7.3): absent without an MDM; 'restricted' in Diffusion Restreinte.
   organizationSees?: 'state' | 'restricted';
+  // The organisation in force declares a use Diffusion Restreinte
+  // (ARCHITECTURE.md 7.3), named or not.
+  restrictedDistribution?: boolean;
   // The private catalogs the policy gives the person open, without their
   // access, which the interface never reads back.
   policyCatalogs?: PolicyCatalog[];
@@ -751,6 +754,7 @@ interface API {
   RemoveBackground(): Promise<void>;
   SetOrganization(name: string, logo: string): Promise<void>;
   SetOrganizationSupport(name: string, hours: string, phone: string, email: string): Promise<void>;
+  SetRestrictedDistribution(on: boolean): Promise<void>;
   VerifySecret(current: string): Promise<string>;
   CancelSecretChange(ticket: string): Promise<void>;
   ChangeSecret(ticket: string, secret: string, useKey: boolean): Promise<void>;

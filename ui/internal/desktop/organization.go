@@ -47,6 +47,18 @@ func (p *API) SetOrganization(name, logo string) error {
 	})
 }
 
+// SetRestrictedDistribution declares, or no longer, a use Diffusion
+// Restreinte for this computer (ARCHITECTURE.md 7.3): without an MDM, a
+// setting of the organisation as the others. osixia-atoll-agent refuses it
+// under an MDM or with the administrator mode closed, and, declared without
+// an administrator code, closes the mode until one is chosen.
+func (p *API) SetRestrictedDistribution(on bool) error {
+	return p.app.editOrganization(func(o *policy.Organization) error {
+		o.RestrictedDistribution = on
+		return nil
+	})
+}
+
 var errOrganizationKept = errors.New("L’organisation garde son nom tant qu’elle donne son assistance ou des catalogues.")
 
 // publicName is the name of the computer, on its screens and for the

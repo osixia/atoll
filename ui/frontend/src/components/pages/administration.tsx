@@ -12,6 +12,7 @@ import { ExportSection, ImportSection } from '@/components/policy-transfer';
 import { ComputerNameSection, InventoryNumberSection, OrganizationSection, SaveLine } from '@/components/pages/appearance';
 import { daysLabel } from '@/components/pages/updates';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { USBFileChooser } from '@/components/usb-file-chooser';
@@ -54,7 +55,10 @@ export function AdministrationTab({panel, state, busy, run}: {
       <OrganizationSection state={state} busy={busy} run={run}/>
       <OrganizationBackgroundSection state={state} busy={busy} run={run}/>
     </>,
-      <SupportSection state={state} busy={busy} run={run}/>)}
+      <>
+        <SupportSection state={state} busy={busy} run={run}/>
+        <RestrictedDistributionSection state={state} busy={busy} run={run}/>
+      </>)}
     {panel === 'computer' && columns(<>
       <ComputerNameSection state={state} busy={busy} run={run}/>
       <InventoryNumberSection state={state} busy={busy} run={run}/>
@@ -77,6 +81,38 @@ export function AdministrationTab({panel, state, busy, run}: {
     {panel === 'administration' && <div className="grid max-w-3xl gap-8">
       <AdminCodeSection state={state} busy={busy} run={run}/>
     </div>}
+  </>;
+}
+
+// A use Diffusion Restreinte of this computer, declared by the organisation
+// (ARCHITECTURE.md 7.3): set here without an MDM, locked for everyone with
+// one. Declared without an administrator code, osixia-atoll-agent closes the
+// administrator mode until one is chosen: said before, in a confirmation.
+// Lifting it is reserved, as the rest of the organisation.
+export function RestrictedDistributionSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const [confirming, setConfirming] = useState(false);
+  const on = !!state.restrictedDistribution;
+  const set = (next: boolean) => void run(() => api().SetRestrictedDistribution(next));
+  return <>
+    <SettingsSection>
+      <SettingsRow title="Diffusion Restreinte" htmlFor="restricted-distribution" whole description={lockedDescription(state, 'restrictedDistribution',
+        'Exige un code administrateur. Votre organisation voit aussi tous les îlots, le nom des fichiers envoyés d’un îlot à l’autre et les périphériques branchés.')}>
+        <Switch id="restricted-distribution" checked={on} disabled={busy || !state.organizationEditable || lockedForAll(state, 'restrictedDistribution')}
+          onCheckedChange={next => { if (next && !state.admin?.protected) setConfirming(true); else set(next); }}/>
+      </SettingsRow>
+    </SettingsSection>
+    <Dialog open={confirming} onOpenChange={setConfirming}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Diffusion Restreinte</DialogTitle>
+          <DialogDescription>Il faudra choisir un code administrateur pour continuer à régler cet ordinateur.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setConfirming(false)}>Annuler</Button>
+          <Button disabled={busy} onClick={() => { setConfirming(false); set(true); }}>Activer</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </>;
 }
 

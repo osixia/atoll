@@ -50,6 +50,19 @@ func TestRestrictedRequiresTheCode(t *testing.T) {
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_COMPUTER, Computer: computer}); r.Error != "" {
 		t.Fatalf("reserved with the code: %q", r.Error)
 	}
+	// Lifting it is reserved, as the rest of the organisation: refused
+	// with the mode closed, done with it open.
+	call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_LOCK})
+	lifted, _ := json.Marshal(policy.Organization{})
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_ORGANIZATION, Organization: lifted}); r.Error != errReserved.Error() || !store.RestrictedDistribution() {
+		t.Fatalf("lifted with the mode closed: %q", r.Error)
+	}
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_UNLOCK, AdminCode: "une phrase assez longue"}); r.Error != "" {
+		t.Fatalf("unlock: %q", r.Error)
+	}
+	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_ORGANIZATION, Organization: lifted}); r.Error != "" || store.RestrictedDistribution() || r.Admin.CodeRequired {
+		t.Fatalf("not lifted with the mode open: %q %v", r.Error, r.Admin)
+	}
 }
 
 // With an MDM, « À propos » is told what it sees, more in Diffusion

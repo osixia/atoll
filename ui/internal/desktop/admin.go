@@ -71,7 +71,9 @@ func (p *API) ShowAdmin(on bool) error {
 }
 
 // adminShownNow tells whether the administrator mode without code is open:
-// a code set since closes it, the mode then being osixia-atoll-agent's.
+// a code set since closes it, the mode then being osixia-atoll-agent's; so
+// does a code the organisation requires, none chosen yet (CodeRequired).
 func (a *App) adminShownNow() bool {
-	return a.adminShown.Load() && !a.admin().Protected
+	s := a.admin()
+	return a.adminShown.Load() && !s.Protected && !s.CodeRequired
 }

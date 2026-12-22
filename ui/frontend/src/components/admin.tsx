@@ -8,22 +8,78 @@ import { Button } from '@/components/ui/button';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { adminMinutes, adminOpen } from '@/lib/admin';
+import { adminMinutes, adminOpen, codeToChoose } from '@/lib/admin';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
 // A reserved function: done at once while the mode is open, or after the
-// code asked when it matters, in a dialog; osixia-atoll-agent refuses it anyway
-// when the mode is closed.
+// code asked when it matters, in a dialog, or chosen when the organisation
+// requires one not chosen yet; osixia-atoll-agent refuses it anyway when the
+// mode is closed.
 export function useReserved(state: State) {
   const [pending, setPending] = useState<(() => void) | null>(null);
   const guard = (action: () => void) => {
     if (adminOpen(state.admin)) action();
     else setPending(() => action);
   };
-  const dialog = <AdminUnlockDialog admin={state.admin} open={!!pending} onOpenChange={open => { if (!open) setPending(null); }}
-    onUnlocked={() => { const action = pending; setPending(null); action?.(); }}/>;
+  const onOpenChange = (open: boolean) => { if (!open) setPending(null); };
+  const done = () => { const action = pending; setPending(null); action?.(); };
+  const dialog = codeToChoose(state.admin)
+    ? <ChooseAdminCodeDialog open={!!pending} onOpenChange={onOpenChange} onChosen={done}/>
+    : <AdminUnlockDialog admin={state.admin} open={!!pending} onOpenChange={onOpenChange} onUnlocked={done}/>;
   return {guard, dialog};
+}
+
+// What the organisation says when it requires an administrator code none
+// chose yet (ARCHITECTURE.md 7.3, « Diffusion Restreinte »).
+export const codeRequiredText = 'Votre organisation demande un code administrateur : choisissez-le pour régler cet ordinateur.';
+
+// The choice of the administrator code the organisation requires, instead
+// of entering the administrator mode without one, which osixia-atoll-agent
+// no longer opens: once chosen, it opens the mode with it. The code passes
+// once to osixia-atoll-agent, never kept here.
+export function ChooseAdminCodeDialog({open, onOpenChange, onChosen}: {open: boolean; onOpenChange(open: boolean): void; onChosen(): void}) {
+  const field = useId();
+  const [code, setCode] = useState('');
+  const [again, setAgain] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!open) { setCode(''); setAgain(''); setError(''); } }, [open]);
+  const short = [...code].length < 8;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || short || code !== again) return;
+    setBusy(true);
+    setError('');
+    api().SetAdminCode('', code).then(() => { setCode(''); setAgain(''); onChosen(); })
+      .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setBusy(false));
+  };
+  return <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent>
+      <form onSubmit={submit} className="grid gap-4">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><KeyRound className="size-5"/>Choisir un code administrateur</DialogTitle>
+          <DialogDescription>{codeRequiredText}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <Label htmlFor={`${field}-code`}>Nouveau code</Label>
+          <PasswordInput id={`${field}-code`} autoFocus autoComplete="new-password" value={code} disabled={busy} onChange={event => setCode(event.target.value)}/>
+          <p className="text-sm text-muted-foreground">8 caractères au moins. Une phrase se retient mieux.</p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`${field}-again`}>Le même, de nouveau</Label>
+          <PasswordInput id={`${field}-again`} autoComplete="new-password" value={again} disabled={busy} onChange={event => setAgain(event.target.value)}/>
+          {again && again !== code && <p className="text-sm text-destructive">Les deux codes ne sont pas les mêmes.</p>}
+        </div>
+        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Annuler</Button>
+          <Button type="submit" disabled={busy || short || code !== again}>{busy && <Spinner/>}Enregistrer</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }
 
 // The question of the code, before a reserved function: the code passes
@@ -127,7 +183,7 @@ export function AdminCodeSection({state, busy, run}: {state: State; busy: boolea
   return <SettingsSection icon={<KeyRound/>} title="Code administrateur" description={admin.protected
       ? 'Ajouter, créer ou retirer un îlot demande ce code.'
       : admin.codeRequired
-        ? 'Votre organisation demande un code administrateur : choisissez-le pour régler cet ordinateur.'
+        ? codeRequiredText
         : 'Sans code, vous êtes administrateur : tout le monde peut ajouter ou retirer un îlot sur cet ordinateur.'}>
     {editing ? <SettingsRow className="flex-col items-stretch py-3.5">{editing === 'remove' ? removing : form}</SettingsRow>
       : <SettingsRow>
