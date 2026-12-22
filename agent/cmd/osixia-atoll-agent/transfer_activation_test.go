@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -21,6 +19,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/portable"
 )
@@ -200,7 +199,7 @@ func TestKeptPeopleWithActivationCode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, signing, _ := ed25519.GenerateKey(rand.Reader)
+	signing := orgcatest.New()
 	manifest := sha256.Sum256(key[folder+"/"+policybundle.FileName])
 	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: manifest[:]}, signing, time.Now().Add(-time.Hour))
 	if applied, err := applyKeptOrganization(t.Context(), dir, tr, tr.people.New(), time.Now()); !applied || err != nil {

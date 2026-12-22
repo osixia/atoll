@@ -49,24 +49,27 @@ type Applier interface {
 }
 
 // Installer installs the signed documents of the MDM for the MDM of anchor
-// (policystore.Store.InstallMDM): each checked again, none written unless
-// all are, the same documents again changing nothing.
+// (policystore.Store.InstallMDM), with the revocation lists that came with
+// them, checked at now: each checked again, none written unless all are,
+// the same documents again changing nothing.
 type Installer interface {
-	InstallMDM(anchor policy.MDMAnchor, documents [][]byte) (bool, error)
+	InstallMDM(anchor policy.MDMAnchor, documents, lists [][]byte, now time.Time) (bool, error)
 }
 
 // InstallDocuments is the Applier of osixia-atoll-agent: the documents of
 // the initial configuration (the organization, the computer, the policy
 // of each person) installed by installer, as the MDM's, for the name it
-// knows this computer by and the key of the organization file. Installed
-// in one go, then the same again after a cut: nothing is left half
-// applied, nor applied twice.
+// knows this computer by and the CAs of the organization file, with the
+// revocation lists of the response, kept from then on, at the time the
+// response was accepted: a certificate that expires meanwhile does not
+// stop an application cut. Installed in one go, then the same again after
+// a cut: nothing is left half applied, nor applied twice.
 func InstallDocuments(installer Installer) Applier { return documentInstaller{installer} }
 
 type documentInstaller struct{ installer Installer }
 
 func (d documentInstaller) Apply(_ context.Context, _ *enrollmentv1.EnrollmentResponse, c *contract.Configuration) error {
-	_, err := d.installer.InstallMDM(c.Anchor, c.Documents)
+	_, err := d.installer.InstallMDM(c.Anchor, c.Documents, c.At.Lists.All(), c.At.Now)
 	return err
 }
 

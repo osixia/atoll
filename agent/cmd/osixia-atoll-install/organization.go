@@ -111,9 +111,9 @@ func isoPartition(uuid, isoDisk string) (string, error) {
 }
 
 // organizationFor is the organization file the installation follows: the
-// one beside the ISO replaces the sealed one only if signed by the key the
-// sealed one names, or by a new key itself signed by that one, and not
-// older; otherwise the installation stops before writing anything.
+// one beside the ISO replaces the sealed one only if signed by a key that a
+// CA the sealed one names certifies, and not older (orgfile.Continues);
+// otherwise the installation stops before writing anything.
 func organizationFor(sealed, beside *candidate) (*candidate, error) {
 	switch {
 	case beside == nil:

@@ -1,11 +1,19 @@
 // Command osixia-atoll-org is the tool of an organization that prepares its
-// computers (ARCHITECTURE.md 6.0, « Fichier d’organisation »), apart from
-// osixia-atoll-islet, that of the publishers of islets: it makes the
-// organization's key and writes its organization file, signed by it, with
-// or without an MDM, and makes its ISO, which seals it. It never runs on the computers it prepares.
+// computers (ARCHITECTURE.md 6.0, « Fichier d’organisation » and
+// « Autorités »), apart from osixia-atoll-islet, that of the publishers of
+// islets: it makes the organization's CA, kept offline in a file of its
+// own, and its signing key, which the CA certifies; it revokes a
+// certificate by a new revocation list of the CA; it writes the
+// organization file, naming its CAs and signed by the key, with or without
+// an MDM, and makes its ISO, which seals it. It never runs on the
+// computers it prepares.
 //
+//	osixia-atoll-org ca -name NOM [-years N] FICHIER
 //	osixia-atoll-org keygen FICHIER
-//	osixia-atoll-org file -key FICHIER [-former-key FICHIER] [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
+//	osixia-atoll-org certify -ca FICHIER -pub FICHIER.pub [-name NOM] [-days N] -out FICHIER.crt
+//	osixia-atoll-org revoke -ca FICHIER -certificate FICHIER.crt... [-list FICHIER.crl] -out FICHIER.crl
+//	osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
+//	                      [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
 //	                      [-export DOSSIER [-administrator-code FICHIER]] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
 package main
@@ -32,6 +40,7 @@ import (
 	"time"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/system-builder/internal/system"
 )
@@ -44,8 +53,14 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "ca":
+		err = newAuthority(os.Args[2:])
 	case "keygen":
 		err = keygen(os.Args[2:])
+	case "certify":
+		err = certify(os.Args[2:])
+	case "revoke":
+		err = revoke(os.Args[2:])
 	case "file":
 		err = file(os.Args[2:])
 	case "iso":
@@ -68,11 +83,24 @@ var developmentCommands = map[string]func([]string) error{}
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Utilisation :
-  osixia-atoll-org keygen FICHIER   crée la clé de l’organisation et sa partie publique (.pub)
-  osixia-atoll-org file -key FICHIER [-former-key FICHIER]
+  osixia-atoll-org ca -name NOM [-years N] FICHIER
+                                    crée l’autorité (CA) de l’organisation : FICHIER, sa clé, à
+                                    garder hors ligne, et FICHIER.crt, son certificat, que nomme
+                                    le fichier d’organisation
+  osixia-atoll-org keygen FICHIER   crée une clé de signature et sa partie publique (.pub) : celle
+                                    du MDM, ou celle de l’organisation sans MDM
+  osixia-atoll-org certify -ca FICHIER -pub FICHIER.pub [-name NOM] [-days N] -out FICHIER.crt
+                                    certifie une clé de signature par la CA, une nouvelle pour
+                                    remplacer une clé perdue ou volée, sans réinscrire les postes
+  osixia-atoll-org revoke -ca FICHIER -certificate FICHIER.crt... [-list FICHIER.crl] -out FICHIER.crl
+                                    écrit la liste de révocation de la CA, plus récente que -list,
+                                    dont elle reprend les certificats révoqués ; le MDM la donne
+                                    aux postes, la clé de l’inscription hors ligne aussi
+  osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
                         [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
                         [-export DOSSIER [-administrator-code FICHIER]] -out FICHIER
-                                    écrit le fichier d’organisation signé ; sans MDM, il désigne
+                                    écrit le fichier d’organisation, qui nomme ses CA (une, ou
+                                    deux pour en changer), signé par la clé ; sans MDM, il désigne
                                     le dossier d’export, sans protection, qui l’accompagne, posé
                                     sur une clé à côté de lui sous le nom export, et
                                     l’empreinte d’un code administrateur initial, lu dans FICHIER
@@ -82,11 +110,12 @@ func usage() {
 	os.Exit(2)
 }
 
-// keygen makes the organization's key, without an MDM: never the one that
-// signs its catalogues. With an MDM, the file is signed by the MDM's key.
-// As osixia-atoll-islet keygen does: the seed in hex, readable by the person
-// alone, its public part beside it (organization.key or organization gives
-// organization.pub), printed too.
+// keygen makes a signing key: that of the MDM, which signs the file, the
+// responses, the configurations and the policies; without an MDM, one of
+// the organization's, never the one that signs its catalogues. The CA
+// certifies it (certify). As osixia-atoll-islet keygen does: the seed in
+// hex, readable by the person alone, its public part beside it
+// (organization.key or organization gives organization.pub), printed too.
 func keygen(args []string) error {
 	if len(args) != 1 {
 		return errors.New("Donnez le fichier de la clé.")
@@ -128,8 +157,10 @@ func writeNew(path, text string, mode os.FileMode) error {
 
 func file(args []string) error {
 	fs := flag.NewFlagSet("file", flag.ExitOnError)
-	keyFile := fs.String("key", "", "clé de l’organisation (keygen), celle de son MDM s’il y en a un")
-	formerFile := fs.String("former-key", "", "ancienne clé, pour un changement de clé")
+	keyFile := fs.String("key", "", "clé de signature (keygen), celle du MDM s’il y en a un")
+	certificateFile := fs.String("certificate", "", "certificat de cette clé (certify)")
+	var authorities files
+	fs.Var(&authorities, "authority", "certificat d’une CA de l’organisation (ca), répétable pour en changer")
 	origin := fs.String("mdm-origin", "", "origine HTTPS du MDM")
 	encryption := fs.String("mdm-encryption-key", "", "clé publique de chiffrement du MDM, en base64")
 	authority := fs.String("mdm-tls-authority", "", "autorité du certificat TLS du MDM, PEM ou DER")
@@ -137,20 +168,24 @@ func file(args []string) error {
 	adminCode := fs.String("administrator-code", "", "fichier qui contient le code administrateur initial, sans MDM : seule son empreinte va dans le fichier")
 	out := fs.String("out", "", "fichier d’organisation à écrire, "+orgfile.Name+" sur une clé")
 	fs.Parse(args)
-	if *keyFile == "" || *out == "" || fs.NArg() != 0 {
+	if *keyFile == "" || *certificateFile == "" || len(authorities) == 0 || *out == "" || fs.NArg() != 0 {
 		usage()
 	}
-	key, err := readKey(*keyFile)
+	signer, err := readSigner(*keyFile, *certificateFile)
 	if err != nil {
 		return err
 	}
-	var former ed25519.PrivateKey
-	if *formerFile != "" {
-		if former, err = readKey(*formerFile); err != nil {
+	org := &enrollmentv1.Organization{}
+	for _, path := range authorities {
+		der, err := readCertificate(path)
+		if err != nil {
 			return err
 		}
+		org.Authorities = append(org.Authorities, der)
 	}
-	org := &enrollmentv1.Organization{SigningKey: key.Public().(ed25519.PublicKey)}
+	if _, err := orgca.Verify(signer.Certificate, org.Authorities, orgca.At{Now: time.Now()}); err != nil {
+		return fmt.Errorf("%s : %w (une CA de -authority doit la certifier, à l’heure de cet ordinateur)", *certificateFile, err)
+	}
 	switch {
 	case *origin != "" && *encryption != "" && *authority != "":
 		m := &enrollmentv1.Mdm{Origin: *origin}
@@ -186,7 +221,7 @@ func file(args []string) error {
 			return fmt.Errorf("Choisissez un code administrateur de %d caractères au moins : il se cherche hors ligne depuis son empreinte.", orgfile.MinAdministratorCode)
 		}
 	}
-	raw, err := orgfile.Sign(org, key, former, time.Now())
+	raw, err := orgfile.Sign(org, signer, time.Now())
 	if err != nil {
 		return fmt.Errorf("%w : vérifiez le MDM (origine HTTPS seule, clé de chiffrement, autorité TLS valide)", err)
 	}
@@ -210,7 +245,8 @@ func iso(args []string) error {
 	if err != nil {
 		return err
 	}
-	f, err := orgfile.Read(raw, time.Now())
+	// As the installation takes it in: its certificate valid now.
+	f, err := orgfile.Accept(raw, time.Now())
 	if err != nil {
 		return fmt.Errorf("%s : %w", *orgFile, err)
 	}
@@ -296,6 +332,29 @@ func readKey(path string) (ed25519.PrivateKey, error) {
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
+
+// readSigner reads a signing key (keygen) and its certificate (certify).
+func readSigner(keyFile, certificateFile string) (orgca.Signer, error) {
+	key, err := readKey(keyFile)
+	if err != nil {
+		return orgca.Signer{}, err
+	}
+	der, err := readCertificate(certificateFile)
+	if err != nil {
+		return orgca.Signer{}, err
+	}
+	s := orgca.Signer{Key: key, Certificate: der}
+	if s.Check() != nil {
+		return orgca.Signer{}, fmt.Errorf("%s n’est pas le certificat de la clé %s (certify).", certificateFile, keyFile)
+	}
+	return s, nil
+}
+
+// files are paths given by a repeated flag.
+type files []string
+
+func (f *files) String() string     { return strings.Join(*f, ",") }
+func (f *files) Set(v string) error { *f = append(*f, v); return nil }
 
 func readCertificate(path string) ([]byte, error) {
 	b, err := os.ReadFile(path)

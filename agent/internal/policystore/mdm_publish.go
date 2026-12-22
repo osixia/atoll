@@ -19,7 +19,10 @@ const mdmInventory = "inventory"
 // rollback counter. Boot tasks only need the first digest.
 func (m *mdmState) inventory(systemOnly bool) []byte {
 	h := sha256.New()
-	fmt.Fprintf(h, "%x %s\n", m.anchor.Key, m.anchor.Computer)
+	for _, authority := range m.anchor.Authorities {
+		fmt.Fprintf(h, "authority %x\n", sha256.Sum256(authority))
+	}
+	fmt.Fprintf(h, "computer %s\n", m.anchor.Computer)
 	if m.organization != nil {
 		fmt.Fprintf(h, "organization %x\n", sha256.Sum256(m.organization.raw))
 	}
@@ -33,6 +36,11 @@ func (m *mdmState) inventory(systemOnly bool) []byte {
 	h.Reset()
 	for _, id := range slices.Sorted(maps.Keys(m.people)) {
 		fmt.Fprintf(h, "%s %x\n", id, sha256.Sum256(m.people[id].raw))
+	}
+	// The lists: one removed would bring back an older one.
+	lists := m.lists.Raw()
+	for _, id := range slices.Sorted(maps.Keys(lists)) {
+		fmt.Fprintf(h, "revocation %s %x\n", id, sha256.Sum256(lists[id]))
 	}
 	return h.Sum(system)
 }
@@ -92,6 +100,20 @@ func (s *Store) publishMDM(next *mdmState) (bool, error) {
 	}
 	if err = syncDir(people); err != nil {
 		return false, err
+	}
+	if lists := next.lists.Raw(); len(lists) != 0 {
+		revocation := filepath.Join(stage, revocationDir)
+		if err = os.Mkdir(revocation, 0700); err != nil {
+			return false, err
+		}
+		for id, raw := range lists {
+			if err = writeBytes(filepath.Join(revocation, id+revocationExt), raw); err != nil {
+				return false, err
+			}
+		}
+		if err = syncDir(revocation); err != nil {
+			return false, err
+		}
 	}
 	if err = writeBytes(filepath.Join(stage, mdmInventory), next.inventory(false)); err != nil {
 		return false, err

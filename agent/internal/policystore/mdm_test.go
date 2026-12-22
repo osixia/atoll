@@ -1,24 +1,30 @@
 package policystore
 
 import (
-	"crypto/ed25519"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-// A key made for the tests alone, from a fixed seed: the MDM of the tests.
+// The CA of an organization and the key of its MDM, made for the tests
+// alone: the MDM of the tests.
 var (
-	testMDMKey = ed25519.NewKeyFromSeed([]byte(strings.Repeat("m", ed25519.SeedSize)))
-	testAnchor = policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	testOrg    = orgcatest.New()
+	testMDMKey = testOrg.Signer
+	testAnchor = policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 )
 
 func signed(t *testing.T, kind, person string, revision uint64, locks map[string]policy.Lock, document any) []byte {
@@ -52,7 +58,7 @@ func managedStore(t *testing.T) (*Store, string) {
 		signed(t, policy.MDMComputer, "", 1, map[string]policy.Lock{"export": policy.LockAll, "import": policy.LockPerson, "startScreenReader": policy.LockAll},
 			policy.Computer{Export: &policy.Setting[bool]{Value: false}, Import: &policy.Setting[bool]{Value: false}, StartScreenReader: &policy.Setting[bool]{Value: true}, BatteryWarning: &policy.Setting[int]{Value: 20}}),
 		signed(t, policy.MDMPerson, "p1", 1, map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson}, policy.Policy{USB: off(false), Camera: off(false), WiFi: off(false)}),
-	}); err != nil || !changed {
+	}, nil, time.Now()); err != nil || !changed {
 		t.Fatalf("install: %v %v", changed, err)
 	}
 	return s, dir
@@ -70,7 +76,7 @@ func TestMDMDownloadRate(t *testing.T) {
 		doc := signed(t, policy.MDMComputer, "", uint64(revision+1),
 			map[string]policy.Lock{"updateDownloadMiB": policy.LockAll},
 			policy.Computer{UpdateDownloadMiB: &policy.Setting[int]{Value: rate}})
-		if changed, err := s.InstallMDM(testAnchor, [][]byte{doc}); err != nil || !changed {
+		if changed, err := s.InstallMDM(testAnchor, [][]byte{doc}, nil, time.Now()); err != nil || !changed {
 			t.Fatalf("install rate %d: %v, %v", rate, changed, err)
 		}
 		s, err = Open(dir)
@@ -252,7 +258,7 @@ func TestMDMReapplied(t *testing.T) {
 func TestMDMInstallRefused(t *testing.T) {
 	s, _ := managedStore(t)
 	before := s.Computer()
-	other := ed25519.NewKeyFromSeed([]byte(strings.Repeat("o", ed25519.SeedSize)))
+	other := orgcatest.New()
 	unlocked := signed(t, policy.MDMComputer, "", 2, nil, policy.Computer{})
 	altered := []byte(strings.Replace(string(unlocked), `"signature":"`, `"signature":"AA`, 1))
 	for name, set := range map[string][][]byte{
@@ -262,21 +268,21 @@ func TestMDMInstallRefused(t *testing.T) {
 		"twice":         {unlocked, unlocked},
 		"one invalid":   {unlocked, signed(t, policy.MDMPerson, "p1", 1, nil, policy.Policy{})},
 	} {
-		if _, err := s.InstallMDM(testAnchor, set); err == nil {
+		if _, err := s.InstallMDM(testAnchor, set, nil, time.Now()); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := s.InstallMDM(policy.MDMAnchor{Key: other.Public().(ed25519.PublicKey), Computer: "poste-01"}, nil); err == nil {
+	if _, err := s.InstallMDM(policy.MDMAnchor{Authorities: other.Authorities(), Computer: "poste-01"}, nil, nil, time.Now()); err == nil {
 		t.Error("another MDM accepted")
 	}
 	if !reflect.DeepEqual(s.Computer(), before) {
 		t.Fatalf("a refused set applied %+v", s.Computer())
 	}
 	// The same bytes again change nothing; a newer document lifts.
-	if changed, err := s.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMPerson, "p1", 1, map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson}, policy.Policy{USB: off(false), Camera: off(false), WiFi: off(false)})}); err != nil || changed {
+	if changed, err := s.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMPerson, "p1", 1, map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson}, policy.Policy{USB: off(false), Camera: off(false), WiFi: off(false)})}, nil, time.Now()); err != nil || changed {
 		t.Fatalf("same document: %v %v", changed, err)
 	}
-	if changed, err := s.InstallMDM(testAnchor, [][]byte{unlocked}); err != nil || !changed || !s.Computer().ExportAllowed() {
+	if changed, err := s.InstallMDM(testAnchor, [][]byte{unlocked}, nil, time.Now()); err != nil || !changed || !s.Computer().ExportAllowed() {
 		t.Fatalf("newer document: %v %v", changed, err)
 	}
 }
@@ -289,13 +295,13 @@ func TestMDMFilesAndRemoval(t *testing.T) {
 	sum := sha256.Sum256(picture)
 	print := hex.EncodeToString(sum[:])
 	org := signed(t, policy.MDMOrganization, "", 1, nil, policy.Organization{Name: "Exemple", Background: policy.FileRef(print)})
-	if _, err := s.InstallMDM(testAnchor, [][]byte{org}); err == nil {
+	if _, err := s.InstallMDM(testAnchor, [][]byte{org}, nil, time.Now()); err == nil {
 		t.Fatal("a document without its file accepted")
 	}
 	if _, err := s.PutFile(print, 0, uint64(len(picture)), picture); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.InstallMDM(testAnchor, [][]byte{org}); err != nil || s.Organization().Name != "Exemple" {
+	if _, err := s.InstallMDM(testAnchor, [][]byte{org}, nil, time.Now()); err != nil || s.Organization().Name != "Exemple" {
 		t.Fatalf("organisation: %v %+v", err, s.Organization())
 	}
 	if _, err := s.SetComputer(s.Computer()); err != nil {
@@ -342,7 +348,7 @@ func TestMDMAtomicPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := signed(t, policy.MDMComputer, "", 2, nil, policy.Computer{})
-	if changed, err := s.InstallMDM(testAnchor, [][]byte{next}); !changed || err != nil {
+	if changed, err := s.InstallMDM(testAnchor, [][]byte{next}, nil, time.Now()); !changed || err != nil {
 		t.Fatal(err)
 	}
 	again, err := Open(dir)
@@ -372,5 +378,137 @@ func TestMDMFailedPublicationPreservesCurrentSet(t *testing.T) {
 	}
 	if staged, err := filepath.Glob(filepath.Join(dir, ".mdm-*")); err != nil || len(staged) != 0 {
 		t.Fatal("staging directory retained", err)
+	}
+}
+
+// The revocation lists of the CAs of the organization (ARCHITECTURE.md
+// 6.0, « Autorités »): kept with the documents, the most recent of each
+// CA, never an older one, that of another CA left out; a key revoked is
+// refused, its replacement, certified by the same CA, accepted without a
+// new enrollment; a document kept, signed by the revoked key, no longer
+// holds back the next by its revision.
+func TestMDMRevocationLists(t *testing.T) {
+	org := orgcatest.New()
+	anchor := policy.MDMAnchor{Authorities: org.Authorities(), Computer: "poste-01"}
+	sign := func(signer orgca.Signer, revision uint64, document policy.Computer) []byte {
+		t.Helper()
+		data, err := json.Marshal(document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMComputer, Revision: revision, Document: data}, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stolen := org.Signer
+	// The thief signs with the highest revision.
+	if _, err := s.InstallMDM(anchor, [][]byte{sign(stolen, ^uint64(0), policy.Computer{})}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	serial, err := orgca.SerialNumber(stolen.Certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	first, err := org.Authority.Revoke(big.NewInt(1), nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoking, err := org.Authority.Revoke(big.NewInt(2), []*big.Int{serial}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := orgcatest.New().Authority.Revoke(big.NewInt(7), nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A list alone, the older first, then a more recent one: each kept.
+	if changed, err := s.InstallMDM(anchor, nil, [][]byte{first, foreign}, now); err != nil || !changed {
+		t.Fatalf("first list: %v %v", changed, err)
+	}
+	replacement := org.NewSigner()
+	locked := policy.Computer{Export: &policy.Setting[bool]{Value: false}}
+	if changed, err := s.InstallMDM(anchor, [][]byte{sign(replacement, 1, locked)}, [][]byte{revoking}, now); err != nil || !changed {
+		t.Fatalf("new key with the list that revokes the former: %v %v", changed, err)
+	}
+	if s.Computer().ExportAllowed() {
+		t.Fatal("document of the new key not applied")
+	}
+	// The revoked key is refused from now on, even with the older list.
+	if _, err := s.InstallMDM(anchor, [][]byte{sign(stolen, 2, policy.Computer{})}, [][]byte{first}, now); err == nil {
+		t.Fatal("document of a revoked key accepted")
+	}
+	// Kept across a start, under the name of its CA.
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.InstallMDM(anchor, [][]byte{sign(stolen, 3, policy.Computer{})}, nil, now); err == nil {
+		t.Fatal("revoked key accepted after a start: the list was lost")
+	}
+	if changed, err := again.InstallMDM(anchor, nil, [][]byte{first}, now); err != nil || changed {
+		t.Fatalf("older list: %v %v", changed, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, mdmDir, revocationDir))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("lists kept: %v %d", err, len(entries))
+	}
+	kept, err := os.ReadFile(filepath.Join(dir, mdmDir, revocationDir, entries[0].Name()))
+	if err != nil || !bytes.Equal(kept, revoking) {
+		t.Fatal("not the most recent list kept", err)
+	}
+	// One removed brings back no older state: the set is refused.
+	if err := os.Remove(filepath.Join(dir, mdmDir, revocationDir, entries[0].Name())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir); err == nil {
+		t.Fatal("a list removed went unnoticed")
+	}
+	if err := os.WriteFile(filepath.Join(dir, mdmDir, revocationDir, entries[0].Name()), kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, mdmDir, revocationDir, entries[0].Name()), filepath.Join(dir, mdmDir, revocationDir, "00"+revocationExt)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir); err == nil {
+		t.Fatal("a list under another name accepted")
+	}
+}
+
+// A certificate expired by the clock of the computer is refused when a
+// document comes; the documents kept are read again at a start.
+func TestMDMExpiredCertificate(t *testing.T) {
+	org := orgcatest.New()
+	anchor := policy.MDMAnchor{Authorities: org.Authorities(), Computer: "poste-01"}
+	now := time.Now()
+	short, err := org.Authority.NewSigner("MDM", now.Add(-time.Hour), now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMComputer, Revision: 1, Document: []byte(`{}`)}, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InstallMDM(anchor, [][]byte{raw}, nil, now.Add(2*time.Minute)); err == nil {
+		t.Fatal("expired certificate accepted")
+	}
+	if _, err := s.InstallMDM(anchor, [][]byte{raw}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	// Its certificate expired since: the computer keeps what it applied.
+	if _, err := Open(dir); err != nil {
+		t.Fatalf("kept document refused at a start: %v", err)
 	}
 }

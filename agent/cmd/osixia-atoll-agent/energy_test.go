@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -79,12 +78,12 @@ func TestEnergyMDMLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 	raw, err := policy.SignMDM(policy.MDMDocument{Computer: anchor.Computer, Kind: policy.MDMPerson, Person: "p1", Revision: 1, Locks: map[string]policy.Lock{"optimizeOnBattery": policy.LockAll, "powerProfile": policy.LockPerson}, Document: []byte(`{"optimizeOnBattery":{"value":true},"powerProfile":{"value":"performance"}}`)}, testMDMKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+	if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	p := store.ShownPolicy("p1")

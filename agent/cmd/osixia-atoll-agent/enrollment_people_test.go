@@ -25,6 +25,7 @@ import (
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
@@ -45,7 +46,7 @@ const (
 type enrollingComputer struct {
 	t                                      *testing.T
 	now                                    time.Time
-	mdm                                    ed25519.PrivateKey
+	mdm                                    *orgcatest.Org
 	org                                    []byte
 	agentDir, organizationDir, policiesDir string
 	peopleDir, admissionsPath, pendingDir  string
@@ -63,6 +64,7 @@ func newEnrollingComputer(t *testing.T) *enrollingComputer {
 	enrollmentTPM = ""
 	t.Cleanup(func() { enrollmentTPM = former })
 	now := time.Now()
+	mdmOrg := orgcatest.New()
 	public, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -77,13 +79,13 @@ func newEnrollingComputer(t *testing.T) *enrollingComputer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	org, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, Mdm: &enrollmentv1.Mdm{
+	org, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: mdmOrg.Authorities(), Mdm: &enrollmentv1.Mdm{
 		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
-	}}, key, nil, now)
+	}}, mdmOrg.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &enrollingComputer{t: t, now: now, mdm: key, org: org, agentDir: t.TempDir(), organizationDir: t.TempDir(), policiesDir: t.TempDir(), peopleDir: t.TempDir()}
+	c := &enrollingComputer{t: t, now: now, mdm: mdmOrg, org: org, agentDir: t.TempDir(), organizationDir: t.TempDir(), policiesDir: t.TempDir(), peopleDir: t.TempDir()}
 	if err := os.Chmod(c.agentDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +143,7 @@ func (c *enrollingComputer) response(people ...*enrollmentv1.EnrolledPerson) []b
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: kind, Person: person, Revision: 1, Document: data}, c.mdm)
+		raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: kind, Person: person, Revision: 1, Document: data}, c.mdm.Signer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +159,7 @@ func (c *enrollingComputer) response(people ...*enrollmentv1.EnrolledPerson) []b
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := contract.NewResponse(request, sha256.Sum256(c.org), c.mdm, 1, "ATOLL-1", config, c.now, c.now.Add(time.Hour))
+	response, err := contract.NewResponse(request, sha256.Sum256(c.org), c.mdm.Signer, c.mdm.Authorities(), nil, 1, "ATOLL-1", config, c.now, c.now.Add(time.Hour))
 	if err == nil {
 		return response
 	}
@@ -184,7 +186,7 @@ func (c *enrollingComputer) response(people ...*enrollmentv1.EnrolledPerson) []b
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Signature: ed25519.Sign(c.mdm, append([]byte(domain), payload...))})
+	raw, err := encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Signature: ed25519.Sign(c.mdm.Signer.Key, append([]byte(domain), payload...)), Certificate: c.mdm.Signer.Certificate})
 	if err != nil {
 		t.Fatal(err)
 	}

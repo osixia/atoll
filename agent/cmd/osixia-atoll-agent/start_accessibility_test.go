@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/input"
 	"github.com/osixia/atoll/agent/internal/policystore"
@@ -24,7 +24,7 @@ func TestStartAccessibilityLockOriginsAfterReload(t *testing.T) {
 	if _, err := store.SetComputer(policy.Computer{StartScreenReader: imposed, StartHighContrast: imposed}); err != nil {
 		t.Fatal(err)
 	}
-	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 	path := filepath.Join(t.TempDir(), "input.json")
 	// Both settings are imposed locally. Each revision overrides just one.
 	for i, lock := range []struct{ field, key string }{
@@ -42,7 +42,7 @@ func TestStartAccessibilityLockOriginsAfterReload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+		if _, err = store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		store, err = policystore.Open(dir)

@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/strictjson"
 )
 
@@ -59,18 +61,20 @@ const (
 )
 
 // MaxMDMDocument bounds a signed document of the MDM: a document of
-// MaxSize, its marks, and the base64 of the envelope.
-const MaxMDMDocument = 320 << 10
+// MaxSize, its marks, the certificate of its key, and the base64 of the
+// envelope.
+const MaxMDMDocument = 320<<10 + 2*orgca.MaxCertificate
 
 const mdmDomain = "osixia-atoll mdm document v1\x00"
 
-// MDMAnchor is what a document of the MDM is checked by: the public key
-// the MDM signs with, and the computer it is for, as the MDM names it.
-// The MDM client gives it at the installation of the first documents; a
-// computer does not change of MDM (ARCHITECTURE.md 2.1).
+// MDMAnchor is what a document of the MDM is checked by: the CAs of the
+// organization file (contracts/orgca), which certify the key the MDM signs
+// with, and the computer it is for, as the MDM names it. The MDM client
+// gives it at the installation of the first documents; a computer does not
+// change of MDM (ARCHITECTURE.md 2.1).
 type MDMAnchor struct {
-	Key      []byte `json:"key"`
-	Computer string `json:"computer"`
+	Authorities [][]byte `json:"authorities"`
+	Computer    string   `json:"computer"`
 }
 
 var mdmComputer = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
@@ -81,10 +85,16 @@ func ValidMDMComputer(name string) bool { return mdmComputer.MatchString(name) }
 
 // Validate checks the key and the name of the computer.
 func (a MDMAnchor) Validate() error {
-	if len(a.Key) != ed25519.PublicKeySize || !mdmComputer.MatchString(a.Computer) {
+	if _, err := orgca.ParseAuthorities(a.Authorities); err != nil || !mdmComputer.MatchString(a.Computer) {
 		return errors.New("ancrage du MDM invalide")
 	}
 	return nil
+}
+
+// Same tells whether a and b are the same anchor: the same CAs, in the
+// same order, for the same computer.
+func (a MDMAnchor) Same(b MDMAnchor) bool {
+	return a.Computer == b.Computer && slices.EqualFunc(a.Authorities, b.Authorities, bytes.Equal)
 }
 
 // ParseMDMAnchor reads an anchor strictly.
@@ -109,15 +119,20 @@ type MDMDocument struct {
 	Document json.RawMessage `json:"document"`
 }
 
-// mdmEnvelope carries the signed bytes, as signed.
+// mdmEnvelope carries the signed bytes, as signed, and the certificate of
+// the key that signed them (contracts/orgca), outside the signature: a CA
+// of the organization certifies it.
 type mdmEnvelope struct {
-	Payload   []byte `json:"payload"`
-	Signature []byte `json:"signature"`
+	Payload     []byte `json:"payload"`
+	Signature   []byte `json:"signature"`
+	Certificate []byte `json:"certificate"`
 }
 
 // CheckedMDM is a document of the MDM checked by ReadMDM: one of
 // Organization, Computer and Policy given, by Kind.
 type CheckedMDM struct {
+	// Certificate is that of the key that signed it.
+	Certificate  []byte
 	Kind         string
 	Person       string
 	Revision     uint64
@@ -134,17 +149,25 @@ var mdmPerson = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 func ValidMDMPerson(id string) bool { return mdmPerson.MatchString(id) }
 
 // ReadMDM checks raw, a document from the MDM, untrusted until then:
-// bounded, decoded strictly, signed by the key of anchor, for its
-// computer; then its document, strictly, as a local one, without the marks
-// of the administrator nor an imposed mark, the locks saying it; the
-// locks naming settings of its kind. The revision is the caller's to
-// compare.
-func ReadMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
-	invalid := func(why string) (CheckedMDM, error) {
-		return CheckedMDM{}, fmt.Errorf("document du MDM refusé : %s", why)
-	}
+// bounded, decoded strictly, signed by the key of the certificate it
+// carries, which a CA of anchor certifies, checked at at (orgca.At: on
+// receipt, the clock of the computer and its revocation lists; orgca.Kept
+// for a document kept, read again), for its computer; then its document,
+// strictly, as a local one, without the marks of the administrator nor an
+// imposed mark, the locks saying it; the locks naming settings of its
+// kind. The revision is the caller's to compare.
+func ReadMDM(raw []byte, anchor MDMAnchor, at orgca.At) (CheckedMDM, error) {
 	if err := anchor.Validate(); err != nil {
 		return CheckedMDM{}, err
+	}
+	return readMDM(raw, anchor.Computer, func(certificate []byte) (ed25519.PublicKey, error) {
+		return orgca.Verify(certificate, anchor.Authorities, at)
+	})
+}
+
+func readMDM(raw []byte, computer string, verify func(certificate []byte) (ed25519.PublicKey, error)) (CheckedMDM, error) {
+	invalid := func(why string) (CheckedMDM, error) {
+		return CheckedMDM{}, fmt.Errorf("document du MDM refusé : %s", why)
 	}
 	if len(raw) > MaxMDMDocument {
 		return invalid("trop volumineux")
@@ -153,24 +176,27 @@ func ReadMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
 	if err := strictjson.Unmarshal(raw, &envelope); err != nil {
 		return invalid("illisible")
 	}
-	if !ed25519.Verify(ed25519.PublicKey(anchor.Key), mdmMessage(envelope.Payload), envelope.Signature) {
+	key, err := verify(envelope.Certificate)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	if !ed25519.Verify(key, mdmMessage(envelope.Payload), envelope.Signature) {
 		return invalid("signature invalide")
 	}
 	var d MDMDocument
 	if err := strictjson.Unmarshal(envelope.Payload, &d); err != nil {
 		return invalid("contenu illisible")
 	}
-	if d.Computer != anchor.Computer {
+	if d.Computer != computer {
 		return invalid("destiné à un autre ordinateur")
 	}
 	if d.Revision == 0 {
 		return invalid("sans révision")
 	}
-	c := CheckedMDM{Kind: d.Kind, Person: d.Person, Revision: d.Revision, Locks: d.Locks}
+	c := CheckedMDM{Certificate: envelope.Certificate, Kind: d.Kind, Person: d.Person, Revision: d.Revision, Locks: d.Locks}
 	if (d.Kind == MDMPerson) != (d.Person != "") || d.Person != "" && !mdmPerson.MatchString(d.Person) {
 		return invalid("personne invalide")
 	}
-	var err error
 	switch d.Kind {
 	case MDMOrganization:
 		// Its identity and its trust are the MDM's for everyone: no lock
@@ -201,22 +227,28 @@ func ReadMDM(raw []byte, anchor MDMAnchor) (CheckedMDM, error) {
 	return c, nil
 }
 
-// SignMDM signs d with key: for the tests, and for the MDM. The result is
-// checked by ReadMDM, against the public key of key.
-func SignMDM(d MDMDocument, key ed25519.PrivateKey) ([]byte, error) {
-	if len(key) != ed25519.PrivateKeySize {
+// SignMDM signs d with signer, the key of the MDM and its certificate:
+// for the tests, and for the MDM. The result is checked as ReadMDM reads
+// it, but for who certifies the key, which the computer checks.
+func SignMDM(d MDMDocument, signer orgca.Signer) ([]byte, error) {
+	if err := signer.Check(); err != nil {
 		return nil, errors.New("clé du MDM invalide")
 	}
 	payload, err := json.Marshal(d)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(mdmEnvelope{Payload: payload, Signature: ed25519.Sign(key, mdmMessage(payload))})
+	raw, err := json.Marshal(mdmEnvelope{Payload: payload, Signature: ed25519.Sign(signer.Key, mdmMessage(payload)), Certificate: signer.Certificate})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ReadMDM(raw, MDMAnchor{Key: key.Public().(ed25519.PublicKey), Computer: d.Computer}); err != nil {
+	if _, err := readMDM(raw, d.Computer, func([]byte) (ed25519.PublicKey, error) {
+		return signer.Key.Public().(ed25519.PublicKey), nil
+	}); err != nil {
 		return nil, err
+	}
+	if !mdmComputer.MatchString(d.Computer) {
+		return nil, errors.New("ancrage du MDM invalide")
 	}
 	return raw, nil
 }

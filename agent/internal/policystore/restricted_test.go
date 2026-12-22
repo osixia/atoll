@@ -2,6 +2,7 @@ package policystore
 
 import (
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -28,7 +29,7 @@ func TestRestrictedDistribution(t *testing.T) {
 	if _, err := m.SetOrganization(policy.Organization{RestrictedDistribution: true}); err == nil {
 		t.Fatal("set locally under an MDM")
 	}
-	if _, err := m.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMOrganization, "", 1, nil, policy.Organization{Name: "Exemple", RestrictedDistribution: true})}); err != nil {
+	if _, err := m.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMOrganization, "", 1, nil, policy.Organization{Name: "Exemple", RestrictedDistribution: true})}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if !m.RestrictedDistribution() || m.Organization().RestrictedDistribution != m.RestrictedDistribution() {
@@ -40,7 +41,7 @@ func TestRestrictedDistribution(t *testing.T) {
 	if _, err := m.SetOrganization(policy.Organization{Name: "Exemple"}); err != policy.ErrLockedByOrganization {
 		t.Fatalf("lifted locally: %v", err)
 	}
-	if _, err := m.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMOrganization, "", 2, nil, policy.Organization{Name: "Exemple"})}); err != nil {
+	if _, err := m.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMOrganization, "", 2, nil, policy.Organization{Name: "Exemple"})}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if m.RestrictedDistribution() {

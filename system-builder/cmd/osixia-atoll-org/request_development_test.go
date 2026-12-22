@@ -4,7 +4,6 @@ package main
 
 import (
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 )
 
@@ -23,11 +23,8 @@ import (
 // of the exact request, in two groups of four.
 func TestRequestShowsCode(t *testing.T) {
 	now := time.Now()
-	public, key, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	org, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public}, key, nil, now)
+	o := orgcatest.New()
+	org, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: o.Authorities()}, o.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,12 +8,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 )
 
-// testMDMKey is a key made for the tests alone, from a fixed seed.
-var testMDMKey = ed25519.NewKeyFromSeed([]byte(strings.Repeat("k", ed25519.SeedSize)))
+// testOrg is the CA of an organization made for the tests alone, and
+// testMDMKey the key of its MDM, which it certifies.
+var (
+	testOrg    = orgcatest.New()
+	testMDMKey = testOrg.Signer
+	testAnchor = MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
+)
 
-var testAnchor = MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+// received is when a document comes, by the clock of the computer.
+func received() orgca.At { return orgca.At{Now: time.Now()} }
 
 func signedMDM(t *testing.T, kind, person string, revision uint64, locks map[string]Lock, document any) []byte {
 	t.Helper()
@@ -34,7 +44,7 @@ func on(imposed bool) *Setting[Permission] {
 
 func TestReadMDM(t *testing.T) {
 	raw := signedMDM(t, MDMPerson, "p1", 3, map[string]Lock{"usb": LockAll, "camera": LockPerson}, Policy{USB: on(false), Camera: on(false)})
-	c, err := ReadMDM(raw, testAnchor)
+	c, err := ReadMDM(raw, testAnchor, received())
 	if err != nil || c.Kind != MDMPerson || c.Person != "p1" || c.Revision != 3 || c.Locks["usb"] != LockAll || c.Policy.USB == nil {
 		t.Fatalf("read: %+v %v", c, err)
 	}
@@ -44,15 +54,25 @@ func TestReadMDM(t *testing.T) {
 	}
 	tampered := envelope
 	tampered.Payload = []byte(strings.Replace(string(envelope.Payload), `"revision":3`, `"revision":4`, 1))
-	other := ed25519.NewKeyFromSeed([]byte(strings.Repeat("o", ed25519.SeedSize)))
+	other := orgcatest.New()
 	resign := func(d MDMDocument) []byte {
 		payload, _ := json.Marshal(d)
-		out, _ := json.Marshal(mdmEnvelope{Payload: payload, Signature: ed25519.Sign(testMDMKey, mdmMessage(payload))})
+		out, _ := json.Marshal(mdmEnvelope{Payload: payload, Signature: ed25519.Sign(testMDMKey.Key, mdmMessage(payload)), Certificate: testMDMKey.Certificate})
 		return out
 	}
+	// Signed by one key, carrying the certificate of another of the same
+	// CA.
+	swapped := envelope
+	swapped.Certificate = testOrg.NewSigner().Certificate
+	swappedRaw, _ := json.Marshal(swapped)
+	unsigned := envelope
+	unsigned.Certificate = nil
+	unsignedRaw, _ := json.Marshal(unsigned)
 	tamperedRaw, _ := json.Marshal(tampered)
 	for name, bad := range map[string][]byte{
 		"tampered":       tamperedRaw,
+		"swapped":        swappedRaw,
+		"no certificate": unsignedRaw,
 		"unknown field":  []byte(strings.Replace(string(raw), `{"payload"`, `{"extra":1,"payload"`, 1)),
 		"too large":      make([]byte, MaxMDMDocument+1),
 		"other computer": resign(MDMDocument{Computer: "poste-02", Kind: MDMComputer, Revision: 1, Document: []byte(`{}`)}),
@@ -68,12 +88,22 @@ func TestReadMDM(t *testing.T) {
 		"organization":   resign(MDMDocument{Computer: "poste-01", Kind: MDMOrganization, Revision: 1, Locks: map[string]Lock{"name": LockAll}, Document: []byte(`{"name":"Exemple"}`)}),
 		"invalid value":  resign(MDMDocument{Computer: "poste-01", Kind: MDMComputer, Revision: 1, Document: []byte(`{"batteryWarning":{"value":900}}`)}),
 	} {
-		if _, err := ReadMDM(bad, testAnchor); err == nil {
+		if _, err := ReadMDM(bad, testAnchor, received()); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := ReadMDM(raw, MDMAnchor{Key: other.Public().(ed25519.PublicKey), Computer: "poste-01"}); err == nil {
-		t.Error("another key accepted")
+	if _, err := ReadMDM(raw, MDMAnchor{Authorities: other.Authorities(), Computer: "poste-01"}, received()); err == nil {
+		t.Error("another CA accepted")
+	}
+	// Its certificate expired: refused on receipt, read again once kept.
+	if _, err := ReadMDM(raw, testAnchor, orgca.At{Now: time.Date(2101, 1, 1, 0, 0, 0, 0, time.UTC)}); err == nil {
+		t.Error("expired certificate accepted")
+	}
+	if _, err := ReadMDM(raw, testAnchor, orgca.Kept); err != nil {
+		t.Errorf("kept document refused: %v", err)
+	}
+	if _, err := SignMDM(MDMDocument{Computer: "poste-01", Kind: MDMComputer, Revision: 1, Document: []byte(`{}`)}, orgca.Signer{Key: testMDMKey.Key, Certificate: other.Signer.Certificate}); err == nil {
+		t.Error("signed with the certificate of another key")
 	}
 }
 
@@ -258,7 +288,7 @@ func TestNormalizedFoldsEverySetting(t *testing.T) {
 // unchanged: nothing refused.
 func TestLocalizeNested(t *testing.T) {
 	raw := signedMDM(t, MDMPerson, "p1", 1, map[string]Lock{"wifiNetworks": LockAll, "islets": LockAll}, json.RawMessage(`{"wifiNetworks":{"bureau":{"value":{"ssid":"Bureau","security":"open"}}},"islets":{"travail":{"image":"osixia/debian","usb":{"value":false}}}}`))
-	c, err := ReadMDM(raw, testAnchor)
+	c, err := ReadMDM(raw, testAnchor, received())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +317,7 @@ func TestLocalizeNested(t *testing.T) {
 func TestLocalizeAfterJSON(t *testing.T) {
 	raw := signedMDM(t, MDMPerson, "p1", 1, map[string]Lock{"islets": LockAll, "fileSending": LockPerson},
 		json.RawMessage(`{"islets":{},"fileSending":{"value":{"enabled":true,"noSend":[]}}}`))
-	c, err := ReadMDM(raw, testAnchor)
+	c, err := ReadMDM(raw, testAnchor, received())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +337,7 @@ func TestLocalizeAfterJSON(t *testing.T) {
 	}
 	raw = signedMDM(t, MDMComputer, "", 1, map[string]Lock{"blockedModules": LockAll, "inventoryNumber": LockPerson},
 		json.RawMessage(`{"blockedModules":{"value":[]},"inventoryNumber":{"value":"INV-1"}}`))
-	if c, err = ReadMDM(raw, testAnchor); err != nil {
+	if c, err = ReadMDM(raw, testAnchor, received()); err != nil {
 		t.Fatal(err)
 	}
 	mc := &MDMLayer[Computer]{Document: c.Computer, Locks: c.Locks}
@@ -357,7 +387,7 @@ func TestNetworkLocks(t *testing.T) {
 			locks["wifiNetworks"], locks["cableAccount"] = lock, lock
 		}
 		raw := signedMDM(t, MDMPerson, "p1", 1, locks, json.RawMessage(`{"wifiNetworks":{"bureau":{"value":{"ssid":"Bureau","security":"open"}}},"cableAccount":{"value":{"method":"peap","domain":"radius.example.org"}}}`))
-		doc, err := ReadMDM(raw, testAnchor)
+		doc, err := ReadMDM(raw, testAnchor, received())
 		if err != nil {
 			t.Fatal(err)
 		}

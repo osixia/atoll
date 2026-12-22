@@ -11,9 +11,34 @@ import (
 	"time"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
+	"google.golang.org/protobuf/proto"
 )
 
 var now = time.Unix(1_800_000_000, 0)
+
+// authority makes a CA valid around now, wide enough for the dates of the
+// tests, and a key it certifies.
+func authority(t *testing.T) (orgca.Authority, orgca.Signer) {
+	t.Helper()
+	a, err := orgca.NewAuthority("Organisation", now.AddDate(-1, 0, 0), now.AddDate(100, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := a.NewSigner("Organisation", now.Add(-time.Hour), now.AddDate(99, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, s
+}
+
+func named(a ...orgca.Authority) [][]byte {
+	var out [][]byte
+	for _, x := range a {
+		out = append(out, x.Certificate)
+	}
+	return out
+}
 
 func key(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
@@ -43,15 +68,15 @@ func mdm(t *testing.T) *enrollmentv1.Mdm {
 }
 
 func TestWithoutMDM(t *testing.T) {
-	public, private := key(t)
+	ca, signer := authority(t)
 	print := sha256.Sum256([]byte("manifest"))
-	org := &enrollmentv1.Organization{SigningKey: public, ExportManifest: print[:]}
-	raw, err := Sign(org, private, nil, now)
+	org := &enrollmentv1.Organization{Authorities: named(ca), ExportManifest: print[:]}
+	raw, err := Sign(org, signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f, err := Read(raw, now)
-	if err != nil || f.Mdm != nil || !bytes.Equal(f.ExportManifest, print[:]) || f.FormerSigningKey != nil {
+	if err != nil || f.Mdm != nil || !bytes.Equal(f.ExportManifest, print[:]) || !bytes.Equal(f.Certificate, signer.Certificate) {
 		t.Fatal(f, err)
 	}
 	for i := range raw {
@@ -61,25 +86,72 @@ func TestWithoutMDM(t *testing.T) {
 			t.Fatalf("byte %d altered, accepted", i)
 		}
 	}
-	_, otherPrivate := key(t)
-	if _, err := Sign(org, otherPrivate, nil, now); err == nil {
-		t.Fatal("signed by a key the file does not carry")
+	other, otherSigner := authority(t)
+	if _, err := Sign(org, otherSigner, now); err == nil {
+		t.Fatal("signed by a key no CA of the file certifies")
+	}
+	if _, err := Sign(&enrollmentv1.Organization{}, signer, now); err == nil {
+		t.Fatal("signed without a CA")
+	}
+	// Named with another, the CA still certifies its key.
+	if _, err := Sign(&enrollmentv1.Organization{Authorities: named(other, ca)}, signer, now); err != nil {
+		t.Fatal(err)
+	}
+	// The certificate of another key of the same CA does not carry the
+	// signature of this one.
+	envelope := new(enrollmentv1.OrganizationFile)
+	if err := proto.Unmarshal(raw, envelope); err != nil {
+		t.Fatal(err)
+	}
+	second, err := ca.NewSigner("Organisation", now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope.Certificate = second.Certificate
+	swapped, _ := encoding.Marshal(envelope)
+	if _, err := Read(swapped, now); err == nil {
+		t.Fatal("signature checked by another certificate accepted")
 	}
 	org.ExportManifest = print[:31]
-	if _, err := Sign(org, private, nil, now); err == nil {
+	if _, err := Sign(org, signer, now); err == nil {
 		t.Fatal("print of the export of another length accepted")
 	}
 	// The export is an administrator's, without an MDM only.
 	org.ExportManifest, org.Mdm = print[:], mdm(t)
-	if _, err := Sign(org, private, nil, now); err == nil {
+	if _, err := Sign(org, signer, now); err == nil {
 		t.Fatal("export with an MDM accepted")
 	}
 }
 
+// A file taken in is refused when the certificate of its key, or its CA,
+// is not valid by the clock of the computer; kept, it is read again.
+func TestAcceptCertificateDates(t *testing.T) {
+	ca, err := orgca.NewAuthority("Organisation", now.Add(-time.Hour), now.AddDate(1, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ca.NewSigner("Organisation", now.Add(-time.Minute), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := Sign(&enrollmentv1.Organization{Authorities: named(ca)}, signer, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Time{now.Add(2 * time.Hour), now.Add(-2 * time.Minute)} {
+		if _, err := Accept(raw, at); err == nil {
+			t.Errorf("taken in at %v, its certificate not valid", at)
+		}
+		if _, err := Read(raw, at); err != nil {
+			t.Errorf("kept, read at %v: %v", at, err)
+		}
+	}
+}
+
 func TestMDM(t *testing.T) {
-	public, private := key(t)
-	org := &enrollmentv1.Organization{SigningKey: public, Mdm: mdm(t)}
-	raw, err := Sign(org, private, nil, now)
+	ca, signer := authority(t)
+	org := &enrollmentv1.Organization{Authorities: named(ca), Mdm: mdm(t)}
+	raw, err := Sign(org, signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,18 +160,17 @@ func TestMDM(t *testing.T) {
 	}
 	for _, origin := range []string{"http://mdm.example.org", "https://name@mdm.example.org", "https://mdm.example.org/another", "https://mdm.example.org?other=1"} {
 		org.Mdm.Origin = origin
-		if _, err := Sign(org, private, nil, now); err == nil {
+		if _, err := Sign(org, signer, now); err == nil {
 			t.Errorf("accepted origin %q", origin)
 		}
 	}
 }
 
 func TestContinues(t *testing.T) {
-	oldPublic, oldPrivate := key(t)
-	newPublic, newPrivate := key(t)
-	read := func(org *enrollmentv1.Organization, k, former ed25519.PrivateKey) *File {
+	ca, signer := authority(t)
+	read := func(org *enrollmentv1.Organization, s orgca.Signer, at time.Time) *File {
 		t.Helper()
-		raw, err := Sign(org, k, former, now)
+		raw, err := Sign(org, s, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,30 +180,32 @@ func TestContinues(t *testing.T) {
 		}
 		return f
 	}
-	sealed := read(&enrollmentv1.Organization{SigningKey: oldPublic}, oldPrivate, nil)
-	same := read(&enrollmentv1.Organization{SigningKey: oldPublic, ExportManifest: make([]byte, 32)}, oldPrivate, nil)
-	rotated := read(&enrollmentv1.Organization{SigningKey: newPublic}, newPrivate, oldPrivate)
-	stranger := read(&enrollmentv1.Organization{SigningKey: newPublic}, newPrivate, nil)
-	if !same.Continues(sealed) || !rotated.Continues(sealed) || stranger.Continues(sealed) {
-		t.Fatal(same.Continues(sealed), rotated.Continues(sealed), stranger.Continues(sealed))
+	sealed := read(&enrollmentv1.Organization{Authorities: named(ca)}, signer, now)
+	same := read(&enrollmentv1.Organization{Authorities: named(ca), ExportManifest: make([]byte, 32)}, signer, now)
+	// A key replaced: a new one the same CA certifies.
+	replacement, err := ca.NewSigner("Organisation", now.Add(-time.Hour), now.AddDate(1, 0, 0))
+	if err != nil {
+		t.Fatal(err)
 	}
-	thirdPublic, thirdPrivate := key(t)
-	twice := read(&enrollmentv1.Organization{SigningKey: thirdPublic}, thirdPrivate, newPrivate)
-	if twice.Continues(sealed) {
-		t.Fatal("two changes of key accepted")
+	replaced := read(&enrollmentv1.Organization{Authorities: named(ca)}, replacement, now)
+	stranger, strangerSigner := authority(t)
+	foreign := read(&enrollmentv1.Organization{Authorities: named(stranger)}, strangerSigner, now)
+	// A file that names the CA of the sealed one besides its own is not
+	// enough: its key must be certified by a CA the sealed one names.
+	claims := read(&enrollmentv1.Organization{Authorities: named(stranger, ca)}, strangerSigner, now)
+	if !same.Continues(sealed) || !replaced.Continues(sealed) || foreign.Continues(sealed) || claims.Continues(sealed) {
+		t.Fatal(same.Continues(sealed), replaced.Continues(sealed), foreign.Continues(sealed), claims.Continues(sealed))
 	}
-	if _, err := Sign(&enrollmentv1.Organization{SigningKey: oldPublic}, oldPrivate, oldPrivate, now); err == nil {
-		t.Fatal("former key equal to the key accepted")
+	// A CA changed: first a file signed by a key of the former, naming
+	// both, then one signed by a key of the new, naming it alone.
+	next, nextSigner := authority(t)
+	both := read(&enrollmentv1.Organization{Authorities: named(ca, next)}, signer, now)
+	only := read(&enrollmentv1.Organization{Authorities: named(next)}, nextSigner, now)
+	if !both.Continues(sealed) || !only.Continues(both) || only.Continues(sealed) {
+		t.Fatal("change of CA", both.Continues(sealed), only.Continues(both), only.Continues(sealed))
 	}
 	// Never older: a file signed before does not take a later one's place.
-	raw, err := Sign(&enrollmentv1.Organization{SigningKey: oldPublic}, oldPrivate, nil, now.Add(-time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	older, err := Read(raw, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	older := read(&enrollmentv1.Organization{Authorities: named(ca)}, signer, now.Add(-time.Hour))
 	if older.Continues(sealed) || !sealed.Continues(older) {
 		t.Fatal("older file accepted")
 	}
@@ -150,9 +223,9 @@ func TestAdministratorCode(t *testing.T) {
 	if !AdministratorCodeMatches(print, code) || AdministratorCodeMatches(print, code+"x") || AdministratorCodeMatches(print[:47], code) {
 		t.Fatal("print does not tell its code alone")
 	}
-	public, private := key(t)
-	org := &enrollmentv1.Organization{SigningKey: public, AdministratorCode: print}
-	raw, err := Sign(org, private, nil, now)
+	ca, signer := authority(t)
+	org := &enrollmentv1.Organization{Authorities: named(ca), AdministratorCode: print}
+	raw, err := Sign(org, signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,11 +233,11 @@ func TestAdministratorCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	org.AdministratorCode = print[:40]
-	if _, err := Sign(org, private, nil, now); err == nil {
+	if _, err := Sign(org, signer, now); err == nil {
 		t.Fatal("print of another length accepted")
 	}
 	org.AdministratorCode, org.Mdm = print, mdm(t)
-	if _, err := Sign(org, private, nil, now); err == nil {
+	if _, err := Sign(org, signer, now); err == nil {
 		t.Fatal("initial administrator code with an MDM accepted")
 	}
 }
@@ -172,15 +245,15 @@ func TestAdministratorCode(t *testing.T) {
 // A file dated past the clock and its margin is refused where it is taken
 // in, never where it is kept and read again.
 func TestAcceptDate(t *testing.T) {
-	public, private := key(t)
-	org := &enrollmentv1.Organization{SigningKey: public}
+	ca, signer := authority(t)
+	org := &enrollmentv1.Organization{Authorities: named(ca)}
 	for _, c := range []struct {
 		signed time.Time
 		taken  bool
 	}{
 		{now, true}, {now.Add(MaxAhead), true}, {now.Add(MaxAhead + time.Second), false}, {now.AddDate(70, 0, 0), false},
 	} {
-		raw, err := Sign(org, private, nil, c.signed)
+		raw, err := Sign(org, signer, c.signed)
 		if err != nil {
 			t.Fatal(err)
 		}

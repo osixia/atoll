@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/envlist"
@@ -135,7 +136,7 @@ func TestDuplicatePersonExportForbidden(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+				anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 				data, err := json.Marshal(policy.Computer{Export: &policy.Setting[bool]{Value: false}})
 				if err != nil {
 					t.Fatal(err)
@@ -144,7 +145,7 @@ func TestDuplicatePersonExportForbidden(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := tr.store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+				if _, err := tr.store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -12,6 +12,9 @@ import (
 	"time"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
+	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -26,10 +29,8 @@ func TestOfflineEnrollmentBindsRequestOrganizationAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mdmPublic, mdmPrivate, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mdm := orgcatest.New()
+	mdmPublic := mdm.Authorities()
 	device, err := kem.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
@@ -49,47 +50,47 @@ func TestOfflineEnrollmentBindsRequestOrganizationAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := testConfiguration(t, mdmPrivate, "poste-01")
-	response, err := NewResponse(request, org, mdmPrivate, 3, "ATOLL-1", config, now, expiry)
+	config := testConfiguration(t, mdm, "poste-01")
+	response, err := NewResponse(request, org, mdm.Signer, mdmPublic, nil, 3, "ATOLL-1", config, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(response, config) || bytes.Contains(response, []byte("poste-01")) {
 		t.Fatal("configuration appeared in plaintext")
 	}
-	metadata, got, err := OpenResponse(response, request, org, mdmPublic, device, 2, now)
+	metadata, got, _, err := OpenResponse(response, request, org, mdmPublic, device, 2, now)
 	if err != nil || metadata.GetInventoryId() != "ATOLL-1" || !bytes.Equal(got, config) {
 		t.Fatalf("response did not open: %v", err)
 	}
 	t.Run("organization", func(t *testing.T) {
-		if _, _, err := OpenResponse(response, request, otherOrg, mdmPublic, device, 0, now); err == nil {
+		if _, _, _, err := OpenResponse(response, request, otherOrg, mdmPublic, device, 0, now); err == nil {
 			t.Fatal("opened a response for another organization")
 		}
 	})
 	t.Run("request", func(t *testing.T) {
-		if _, _, err := OpenResponse(response, otherRequest, org, mdmPublic, device, 0, now); err == nil {
+		if _, _, _, err := OpenResponse(response, otherRequest, org, mdmPublic, device, 0, now); err == nil {
 			t.Fatal("opened a response to another request")
 		}
 	})
 	t.Run("device", func(t *testing.T) {
-		if _, _, err := OpenResponse(response, request, org, mdmPublic, otherDevice, 0, now); err == nil {
+		if _, _, _, err := OpenResponse(response, request, org, mdmPublic, otherDevice, 0, now); err == nil {
 			t.Fatal("opened a response for another device")
 		}
 	})
 	t.Run("replay", func(t *testing.T) {
-		if _, _, err := OpenResponse(response, request, org, mdmPublic, device, 3, now); err == nil {
+		if _, _, _, err := OpenResponse(response, request, org, mdmPublic, device, 3, now); err == nil {
 			t.Fatal("opened an already applied revision")
 		}
 	})
 	t.Run("expiry", func(t *testing.T) {
-		if _, _, err := OpenResponse(response, request, org, mdmPublic, device, 0, expiry); err == nil {
+		if _, _, _, err := OpenResponse(response, request, org, mdmPublic, device, 0, expiry); err == nil {
 			t.Fatal("opened an expired response")
 		}
 	})
 	t.Run("integrity", func(t *testing.T) {
 		altered := bytes.Clone(response)
 		altered[len(altered)-1] ^= 1
-		if _, _, err := OpenResponse(altered, request, org, mdmPublic, device, 0, now); err == nil {
+		if _, _, _, err := OpenResponse(altered, request, org, mdmPublic, device, 0, now); err == nil {
 			t.Fatal("opened a modified response")
 		}
 	})
@@ -172,4 +173,120 @@ func TestRequestDeviceKey(t *testing.T) {
 			t.Fatal("accepted the other encoding of the signature")
 		}
 	})
+}
+
+// A response is signed by a key that a CA of the organization certifies,
+// valid by the clock of the computer and not revoked by the lists that
+// come with it, which the computer gets to keep; a key replaced by the
+// same CA needs no new organization file.
+func TestResponseCertificate(t *testing.T) {
+	now := testNow
+	expiry := now.Add(time.Hour)
+	org := sha256.Sum256([]byte("organization file"))
+	signing, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := kem.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mdm := orgcatest.New()
+	authorities := mdm.Authorities()
+	config := testConfiguration(t, mdm, "poste-01")
+	stolen := mdm.Signer
+	serial, err := orgca.SerialNumber(stolen.Certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoking, err := mdm.Authority.Revoke(big.NewInt(2), []*big.Int{serial}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older, err := mdm.Authority.Revoke(big.NewInt(1), nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := orgcatest.New().Authority.Revoke(big.NewInt(3), nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stolen key cannot sign with the list that revokes it.
+	if _, err := NewResponse(request, org, stolen, authorities, [][]byte{revoking}, 1, "ATOLL-1", config, now, expiry); err == nil {
+		t.Fatal("signed by a revoked key")
+	}
+	// Signed without it, the computer that gets the list refuses it.
+	unrevoked, err := NewResponse(request, org, stolen, authorities, nil, 1, "ATOLL-1", config, now, expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope := new(enrollmentv1.SignedEnrollment)
+	if err := proto.Unmarshal(unrevoked, envelope); err != nil {
+		t.Fatal(err)
+	}
+	envelope.RevocationLists = [][]byte{revoking}
+	withList, _ := encoding.Marshal(envelope)
+	if _, _, _, err := OpenResponse(withList, request, org, authorities, device, 0, now); err == nil {
+		t.Fatal("opened a response of a revoked key")
+	}
+	if err := CheckResponse(withList, request, org, authorities, now); err != ErrInvalid {
+		t.Fatalf("revoked key: %v", err)
+	}
+	// The new key of the same CA: the lists come with it, the older and
+	// that of another CA left out.
+	mdm.Signer = mdm.NewSigner()
+	config = testConfiguration(t, mdm, "poste-01")
+	response, err := NewResponse(request, org, mdm.Signer, authorities, [][]byte{revoking, older, foreign}, 1, "ATOLL-1", config, now, expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, got, lists, err := OpenResponse(response, request, org, authorities, device, 0, now)
+	if err != nil || len(lists) != 1 || !bytes.Equal(lists[0], revoking) {
+		t.Fatalf("response of the new key: %v, %d lists", err, len(lists))
+	}
+	// Its documents are checked against the same lists.
+	at := orgca.At{Now: now}
+	if at.Lists, _, err = (*orgca.Lists)(nil).Merge(authorities, lists); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadConfiguration(got, authorities, at); err != nil {
+		t.Fatalf("documents of the new key refused: %v", err)
+	}
+	// A document of the stolen key in it is refused.
+	stale := testDocument(t, &orgcatest.Org{Authority: mdm.Authority, Signer: stolen}, "poste-01", policy.MDMPerson, "p1", policy.Policy{})
+	c := new(enrollmentv1.InitialConfiguration)
+	if err := proto.Unmarshal(got, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Documents[2] = stale
+	raw, _ := encoding.Marshal(c)
+	if _, err := ReadConfiguration(raw, authorities, at); err == nil {
+		t.Fatal("document of a revoked key accepted")
+	}
+	// Its certificate expired by the clock of the computer.
+	short, err := mdm.Authority.NewSigner("MDM", now.Add(-time.Hour), now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiring, err := NewResponse(request, org, short, authorities, nil, 1, "ATOLL-1", config, now, expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := OpenResponse(expiring, request, org, authorities, device, 0, now.Add(2*time.Minute)); err == nil {
+		t.Fatal("opened a response of an expired key")
+	}
+	// A request carries no certificate.
+	reqEnvelope := new(enrollmentv1.SignedEnrollment)
+	if err := proto.Unmarshal(request, reqEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	reqEnvelope.Certificate = mdm.Signer.Certificate
+	withCertificate, _ := encoding.Marshal(reqEnvelope)
+	if _, err := VerifyRequest(withCertificate, org, now); err == nil {
+		t.Fatal("request with a certificate accepted")
+	}
 }

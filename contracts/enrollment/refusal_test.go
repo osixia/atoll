@@ -3,7 +3,6 @@ package enrollment
 import (
 	"bytes"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 )
 
 // A refusal tells its reason only once the MDM of the organization signed
@@ -25,14 +25,8 @@ func TestCheckResponseTellsSignedReasons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mdmPublic, mdmPrivate, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, otherMDM, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mdm, otherMDM := orgcatest.New(), orgcatest.New()
+	mdmPublic := mdm.Authorities()
 	device, err := kem.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
@@ -45,11 +39,11 @@ func TestCheckResponseTellsSignedReasons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := NewResponse(request, org, mdmPrivate, 1, "ATOLL-1", testConfiguration(t, mdmPrivate, "poste-01"), now, expiry)
+	response, err := NewResponse(request, org, mdm.Signer, mdmPublic, nil, 1, "ATOLL-1", testConfiguration(t, mdm, "poste-01"), now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreignUnsigned, err := NewResponse(otherRequest, org, otherMDM, 1, "ATOLL-2", testConfiguration(t, otherMDM, "poste-02"), now, expiry)
+	foreignUnsigned, err := NewResponse(otherRequest, org, otherMDM.Signer, otherMDM.Authorities(), nil, 1, "ATOLL-2", testConfiguration(t, otherMDM, "poste-02"), now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}

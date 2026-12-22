@@ -179,20 +179,19 @@ func (DeviceFact) EnumDescriptor() ([]byte, []int) {
 }
 
 // The organization file (ARCHITECTURE.md 6.0, « Fichier d’organisation »):
-// accepted only by a new computer. Its signature is by the key it carries;
-// a change of key is also signed by the former one.
+// accepted only by a new computer. Its signature is by a key that one of
+// the CAs it names certifies (« Autorités »).
 type OrganizationFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The deterministic encoding of an Organization.
 	Payload []byte `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
-	// Ed25519 by Organization.signing_key.
+	// Ed25519 by the key of certificate.
 	Signature []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
-	// Set together, for a change of key: the former key and its signature of
-	// the same payload.
-	FormerSigningKey []byte `protobuf:"bytes,3,opt,name=former_signing_key,json=formerSigningKey,proto3" json:"former_signing_key,omitempty"`
-	FormerSignature  []byte `protobuf:"bytes,4,opt,name=former_signature,json=formerSignature,proto3" json:"former_signature,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The X.509 certificate, DER, of the key that signed it, certified by
+	// one of Organization.authorities (contracts/orgca).
+	Certificate   []byte `protobuf:"bytes,5,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OrganizationFile) Reset() {
@@ -239,25 +238,15 @@ func (x *OrganizationFile) GetSignature() []byte {
 	return nil
 }
 
-func (x *OrganizationFile) GetFormerSigningKey() []byte {
+func (x *OrganizationFile) GetCertificate() []byte {
 	if x != nil {
-		return x.FormerSigningKey
-	}
-	return nil
-}
-
-func (x *OrganizationFile) GetFormerSignature() []byte {
-	if x != nil {
-		return x.FormerSignature
+		return x.Certificate
 	}
 	return nil
 }
 
 type Organization struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The organization's signing key: its MDM's, which also signs its
-	// responses, if it has one; otherwise a key of its own.
-	SigningKey []byte `protobuf:"bytes,1,opt,name=signing_key,json=signingKey,proto3" json:"signing_key,omitempty"`
 	// Without an MDM, no enrollment.
 	Mdm *Mdm `protobuf:"bytes,2,opt,name=mdm,proto3" json:"mdm,omitempty"`
 	// When it was signed: a file never takes the place of an older one's.
@@ -273,8 +262,15 @@ type Organization struct {
 	// code: recognised at its first use, then protected as any
 	// administrator code, the print forgotten.
 	AdministratorCode []byte `protobuf:"bytes,8,opt,name=administrator_code,json=administratorCode,proto3" json:"administrator_code,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The CAs of the organization (ARCHITECTURE.md 6.0, « Autorités »),
+	// X.509 certificates in DER, Ed25519, kept offline: one, or more while
+	// it changes of CA (contracts/orgca.MaxAuthorities). They certify the
+	// key of its MDM, which signs this file, the responses, the
+	// configurations and the policies; without an MDM, the key of
+	// osixia-atoll-org that signs this file.
+	Authorities   [][]byte `protobuf:"bytes,9,rep,name=authorities,proto3" json:"authorities,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Organization) Reset() {
@@ -307,13 +303,6 @@ func (*Organization) Descriptor() ([]byte, []int) {
 	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *Organization) GetSigningKey() []byte {
-	if x != nil {
-		return x.SigningKey
-	}
-	return nil
-}
-
 func (x *Organization) GetMdm() *Mdm {
 	if x != nil {
 		return x.Mdm
@@ -338,6 +327,13 @@ func (x *Organization) GetExportManifest() []byte {
 func (x *Organization) GetAdministratorCode() []byte {
 	if x != nil {
 		return x.AdministratorCode
+	}
+	return nil
+}
+
+func (x *Organization) GetAuthorities() [][]byte {
+	if x != nil {
+		return x.Authorities
 	}
 	return nil
 }
@@ -700,8 +696,8 @@ type InitialConfiguration struct {
 	Computer string `protobuf:"bytes,1,opt,name=computer,proto3" json:"computer,omitempty"`
 	// The documents of the MDM as it signs them (policy.SignMDM): the
 	// configuration of the organization, that of the computer, the policy
-	// of each person; each checked by the key of the organization file and
-	// for computer.
+	// of each person; each checked by its certificate, up to a CA the
+	// organization file names, and for computer.
 	Documents [][]byte `protobuf:"bytes,2,rep,name=documents,proto3" json:"documents,omitempty"`
 	// The people of the computer, each made ready for her first start
 	// (ARCHITECTURE.md 6.0.1): one per identifier, each with her policy
@@ -910,10 +906,19 @@ type SignedEnrollment struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Payload []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
 	// A request: ECDSA P-256 over SHA-256, r and s on 32 bytes each, s in
-	// the lower half of the order. A response: Ed25519.
-	Signature     []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// the lower half of the order. A response: Ed25519, by the key of
+	// certificate.
+	Signature []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	// A response only: the X.509 certificate, DER, of the key that signed
+	// it, certified by a CA the organization file names (contracts/orgca).
+	Certificate []byte `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// A response only: the revocation lists (CRL, DER) of the CAs of the
+	// organization, as its MDM gives them, which the computer keeps when
+	// more recent (ARCHITECTURE.md 6.0, « Autorités »). Outside the
+	// signature: each is signed by its CA.
+	RevocationLists [][]byte `protobuf:"bytes,4,rep,name=revocation_lists,json=revocationLists,proto3" json:"revocation_lists,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SignedEnrollment) Reset() {
@@ -956,6 +961,20 @@ func (x *SignedEnrollment) GetPayload() []byte {
 func (x *SignedEnrollment) GetSignature() []byte {
 	if x != nil {
 		return x.Signature
+	}
+	return nil
+}
+
+func (x *SignedEnrollment) GetCertificate() []byte {
+	if x != nil {
+		return x.Certificate
+	}
+	return nil
+}
+
+func (x *SignedEnrollment) GetRevocationLists() [][]byte {
+	if x != nil {
+		return x.RevocationLists
 	}
 	return nil
 }
@@ -1094,20 +1113,18 @@ var File_osixia_atoll_enrollment_v1_enrollment_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\n" +
-	"+osixia/atoll/enrollment/v1/enrollment.proto\x12\x1aosixia.atoll.enrollment.v1\"\xa3\x01\n" +
+	"+osixia/atoll/enrollment/v1/enrollment.proto\x12\x1aosixia.atoll.enrollment.v1\"\x9e\x01\n" +
 	"\x10OrganizationFile\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\x12,\n" +
-	"\x12former_signing_key\x18\x03 \x01(\fR\x10formerSigningKey\x12)\n" +
-	"\x10former_signature\x18\x04 \x01(\fR\x0fformerSignature\"\xa1\x02\n" +
-	"\fOrganization\x12\x1f\n" +
-	"\vsigning_key\x18\x01 \x01(\fR\n" +
-	"signingKey\x121\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\x12 \n" +
+	"\vcertificate\x18\x05 \x01(\fR\vcertificateJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x12former_signing_keyR\x10former_signature\"\xb5\x02\n" +
+	"\fOrganization\x121\n" +
 	"\x03mdm\x18\x02 \x01(\v2\x1f.osixia.atoll.enrollment.v1.MdmR\x03mdm\x12\x1f\n" +
 	"\vsigned_unix\x18\x06 \x01(\x03R\n" +
 	"signedUnix\x12'\n" +
 	"\x0fexport_manifest\x18\a \x01(\fR\x0eexportManifest\x12-\n" +
-	"\x12administrator_code\x18\b \x01(\fR\x11administratorCodeJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x1aorganization_configurationR\x16computer_configuration\"p\n" +
+	"\x12administrator_code\x18\b \x01(\fR\x11administratorCode\x12 \n" +
+	"\vauthorities\x18\t \x03(\fR\vauthoritiesJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vsigning_keyR\x1aorganization_configurationR\x16computer_configuration\"p\n" +
 	"\x03Mdm\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12%\n" +
 	"\x0eencryption_key\x18\x02 \x01(\fR\rencryptionKey\x12*\n" +
@@ -1147,10 +1164,12 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\rSealedSecrets\x12\x1a\n" +
 	"\bmanifest\x18\x01 \x01(\fR\bmanifest\x12\x14\n" +
 	"\x05nonce\x18\x02 \x01(\fR\x05nonce\x12\x18\n" +
-	"\awrapped\x18\x03 \x01(\fR\awrapped\"J\n" +
+	"\awrapped\x18\x03 \x01(\fR\awrapped\"\x97\x01\n" +
 	"\x10SignedEnrollment\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\"\xaa\x04\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\x12 \n" +
+	"\vcertificate\x18\x03 \x01(\fR\vcertificate\x12)\n" +
+	"\x10revocation_lists\x18\x04 \x03(\fR\x0frevocationLists\"\xaa\x04\n" +
 	"\x0fEnrollmentState\x12\"\n" +
 	"\forganization\x18\x01 \x01(\fR\forganization\x12\x18\n" +
 	"\arequest\x18\x02 \x01(\fR\arequest\x12;\n" +

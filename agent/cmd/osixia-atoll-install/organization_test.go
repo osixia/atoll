@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"os"
 	"path/filepath"
@@ -13,14 +11,17 @@ import (
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-func orgFile(t *testing.T, key, former ed25519.PrivateKey, signed time.Time) *candidate {
+// orgFile is a file naming authorities, signed by signer.
+func orgFile(t *testing.T, authorities [][]byte, signer orgca.Signer, signed time.Time) *candidate {
 	t.Helper()
-	org := &enrollmentv1.Organization{SigningKey: key.Public().(ed25519.PublicKey)}
-	raw, err := orgfile.Sign(org, key, former, signed)
+	org := &enrollmentv1.Organization{Authorities: authorities}
+	raw, err := orgfile.Sign(org, signer, signed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,22 +32,24 @@ func orgFile(t *testing.T, key, former ed25519.PrivateKey, signed time.Time) *ca
 	return &candidate{f, raw}
 }
 
+// A file beside an ISO that seals one replaces it only when signed by a
+// key that a CA the sealed one names certifies, and not older
+// (ARCHITECTURE.md 6.0, « Installation depuis notre ISO »).
 func TestOrganizationFor(t *testing.T) {
-	newKey := func() ed25519.PrivateKey {
-		_, k, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return k
-	}
-	a, b, c := newKey(), newKey(), newKey()
+	a, b, c := orgcatest.New(), orgcatest.New(), orgcatest.New()
 	now := time.Now()
-	sealed := orgFile(t, a, nil, now)
-	same := orgFile(t, a, nil, now)
-	rotated := orgFile(t, b, a, now)
-	other := orgFile(t, c, nil, now)
-	twice := orgFile(t, c, b, now)
-	older := orgFile(t, a, nil, now.Add(-time.Hour))
+	sealed := orgFile(t, a.Authorities(), a.Signer, now)
+	same := orgFile(t, a.Authorities(), a.Signer, now)
+	// A key replaced, certified by the same CA.
+	replaced := orgFile(t, a.Authorities(), a.NewSigner(), now)
+	// The CA changed: named beside the former, signed by a key of the
+	// former; then by a key of the new alone.
+	both := orgFile(t, [][]byte{a.Authority.Certificate, b.Authority.Certificate}, a.Signer, now)
+	onlyNew := orgFile(t, b.Authorities(), b.Signer, now)
+	other := orgFile(t, c.Authorities(), c.Signer, now)
+	// Naming the CA of the sealed one, its key certified by another.
+	claims := orgFile(t, [][]byte{c.Authority.Certificate, a.Authority.Certificate}, c.Signer, now)
+	older := orgFile(t, a.Authorities(), a.Signer, now.Add(-time.Hour))
 
 	for name, tc := range map[string]struct {
 		sealed, beside, want *candidate
@@ -55,14 +58,15 @@ func TestOrganizationFor(t *testing.T) {
 		"sealed alone": {sealed, nil, sealed},
 		"beside alone": {nil, other, other},
 		"same key":     {sealed, same, same},
-		"key changed":  {sealed, rotated, rotated},
+		"key replaced": {sealed, replaced, replaced},
+		"CA changing":  {sealed, both, both},
 	} {
 		got, err := organizationFor(tc.sealed, tc.beside)
 		if err != nil || got != tc.want {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	for name, beside := range map[string]*candidate{"other key": other, "two changes": twice, "older": older} {
+	for name, beside := range map[string]*candidate{"other CA": other, "claims the CA": claims, "new CA alone": onlyNew, "older": older} {
 		if _, err := organizationFor(sealed, beside); err == nil {
 			t.Fatalf("%s accepted", name)
 		}
@@ -70,8 +74,8 @@ func TestOrganizationFor(t *testing.T) {
 }
 
 func TestKeepOrganization(t *testing.T) {
-	_, k, _ := ed25519.GenerateKey(rand.Reader)
-	org := orgFile(t, k, nil, time.Now())
+	k := orgcatest.New()
+	org := orgFile(t, k.Authorities(), k.Signer, time.Now())
 	sealedDir, data := t.TempDir(), t.TempDir()
 	if err := os.MkdirAll(filepath.Join(sealedDir, "export/a"), 0o755); err != nil {
 		t.Fatal(err)
@@ -120,7 +124,7 @@ func TestVolumes(t *testing.T) {
 // The window shows the name of the organization of the export the file
 // designates, read only when it is that one.
 func TestOrganizationShown(t *testing.T) {
-	_, k, _ := ed25519.GenerateKey(rand.Reader)
+	k := orgcatest.New()
 	sealedDir := t.TempDir()
 	manifest, _, err := policybundle.SealArchive(policybundle.Archive{Purpose: "restore", Organization: &policy.Organization{Name: "Orga"}}, "", false)
 	if err != nil {
@@ -133,8 +137,8 @@ func TestOrganizationShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown := func(print []byte) string {
-		org := &enrollmentv1.Organization{SigningKey: k.Public().(ed25519.PublicKey), ExportManifest: print}
-		raw, err := orgfile.Sign(org, k, nil, time.Now())
+		org := &enrollmentv1.Organization{Authorities: k.Authorities(), ExportManifest: print}
+		raw, err := orgfile.Sign(org, k.Signer, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/enrollment"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 )
 
@@ -24,6 +25,7 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 	enrollmentTPM = ""
 	t.Cleanup(func() { enrollmentTPM = former })
 	now := time.Now()
+	mdmOrg := orgcatest.New()
 	public, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -38,13 +40,13 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withMDM, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, Mdm: &enrollmentv1.Mdm{
+	withMDM, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: mdmOrg.Authorities(), Mdm: &enrollmentv1.Mdm{
 		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
-	}}, key, nil, now)
+	}}, mdmOrg.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	withoutMDM, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, SignedUnix: now.Unix() + 1}, key, nil, now)
+	withoutMDM, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: mdmOrg.Authorities(), SignedUnix: now.Unix() + 1}, mdmOrg.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}

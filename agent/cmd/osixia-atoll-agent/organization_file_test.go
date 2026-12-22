@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -22,6 +20,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -62,10 +61,10 @@ func writeKeptExport(t *testing.T, dir, name string, people int, password string
 	return print[:]
 }
 
-func keptFile(t *testing.T, dir string, org *enrollmentv1.Organization, key ed25519.PrivateKey, at time.Time) {
+func keptFile(t *testing.T, dir string, org *enrollmentv1.Organization, key *orgcatest.Org, at time.Time) {
 	t.Helper()
-	org.SigningKey = key.Public().(ed25519.PublicKey)
-	raw, err := orgfile.Sign(org, key, nil, at)
+	org.Authorities = key.Authorities()
+	raw, err := orgfile.Sign(org, key.Signer, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +83,7 @@ func keptTransfer(t *testing.T, agent string) *policyTransfer {
 }
 
 func TestApplyKeptOrganization(t *testing.T) {
-	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	key := orgcatest.New()
 	agent := t.TempDir()
 	dir := keptOrganizationDir(agent)
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -181,7 +180,7 @@ func TestOrganizationFileRefusedAfterEnrollmentBeforeFirstPerson(t *testing.T) {
 	tr, store := computer(t, nil)
 	dir := t.TempDir()
 	ctx, now := t.Context(), time.Now()
-	before := signedFile(t, testMDMKey, nil, now.Add(-time.Hour))
+	before := signedFile(t, testOrg, nil, now.Add(-time.Hour))
 	path := filepath.Join(dir, orgfile.Name)
 	if err := os.WriteFile(path, before, 0o600); err != nil {
 		t.Fatal(err)
@@ -190,7 +189,7 @@ func TestOrganizationFileRefusedAfterEnrollmentBeforeFirstPerson(t *testing.T) {
 	if !tr.people.New() {
 		t.Fatal("expected a computer where nobody has started")
 	}
-	next := signedFile(t, testMDMKey, nil, now)
+	next := signedFile(t, testOrg, nil, now)
 	if err := useOrganizationFile(ctx, dir, next, nil, nil, tr, true, now); !errors.Is(err, errNotNew) {
 		t.Fatalf("replacement after enrollment: %v", err)
 	}
@@ -209,8 +208,7 @@ func TestOrganizationFileRefusedAfterEnrollmentBeforeFirstPerson(t *testing.T) {
 }
 
 func TestUseOrganizationFile(t *testing.T) {
-	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	key, other := orgcatest.New(), orgcatest.New()
 	agent := t.TempDir()
 	dir := keptOrganizationDir(agent)
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -220,9 +218,9 @@ func TestUseOrganizationFile(t *testing.T) {
 	policies := transfer.store
 	ctx := context.Background()
 	print := writeKeptExport(t, dir, "A", 0, "")
-	sign := func(k ed25519.PrivateKey, export []byte, at time.Time) []byte {
-		org := &enrollmentv1.Organization{SigningKey: k.Public().(ed25519.PublicKey), ExportManifest: export}
-		raw, err := orgfile.Sign(org, k, nil, at)
+	sign := func(k *orgcatest.Org, export []byte, at time.Time) []byte {
+		org := &enrollmentv1.Organization{Authorities: k.Authorities(), ExportManifest: export}
+		raw, err := orgfile.Sign(org, k.Signer, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -238,7 +236,15 @@ func TestUseOrganizationFile(t *testing.T) {
 	kept, _ := os.ReadFile(path)
 	elsewhere := sha256.Sum256([]byte("another export"))
 	for name, raw := range map[string][]byte{
-		"other key":      sign(other, nil, now),
+		"other CA": sign(other, nil, now),
+		// Naming the CA of the kept file, signed by a key of another.
+		"claims the CA": func() []byte {
+			raw, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: [][]byte{other.Authority.Certificate, key.Authority.Certificate}}, other.Signer, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw
+		}(),
 		"older":          sign(key, nil, now.Add(-2*time.Hour)),
 		"altered":        []byte("x"),
 		"another export": sign(key, elsewhere[:], now),
@@ -291,7 +297,7 @@ func writePeopleExport(t *testing.T, dir string, people ...policybundle.Person) 
 }
 
 func TestApplyKeptPeople(t *testing.T) {
-	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	key := orgcatest.New()
 	tr, store := computer(t, nil)
 	agent := t.TempDir()
 	dir := keptOrganizationDir(agent)
@@ -410,7 +416,7 @@ func TestApplyKeptPeople(t *testing.T) {
 // its first start; a file that replaces it without one, before any use,
 // takes it back; a code set stays.
 func TestKeptAdministratorCode(t *testing.T) {
-	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	key := orgcatest.New()
 	agent := t.TempDir()
 	dir := keptOrganizationDir(agent)
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -465,9 +471,9 @@ func fileComputer(t *testing.T) (*policyTransfer, *policystore.Store, string) {
 	return tr, store, dir
 }
 
-func signedFile(t *testing.T, key ed25519.PrivateKey, export []byte, at time.Time) []byte {
+func signedFile(t *testing.T, key *orgcatest.Org, export []byte, at time.Time) []byte {
 	t.Helper()
-	raw, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: key.Public().(ed25519.PublicKey), ExportManifest: export}, key, nil, at)
+	raw, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: key.Authorities(), ExportManifest: export}, key.Signer, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +492,7 @@ func peopleNames(p *persons) map[string]string {
 // the unnamed person, without a start again; refused once a person is
 // chosen; interrupted, the next start ends it.
 func TestUseOrganizationFilePeople(t *testing.T) {
-	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	key := orgcatest.New()
 	tr, store, dir := fileComputer(t)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -596,7 +602,7 @@ func hexOf(b []byte) string { return fmt.Sprintf("%x", b) }
 // the one the file designates and each of its files is whole, in place of
 // the kept one only then.
 func TestUseOrganizationFileExportBeside(t *testing.T) {
-	_, signer, _ := ed25519.GenerateKey(rand.Reader)
+	signer := orgcatest.New()
 	tr, store, dir := fileComputer(t)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

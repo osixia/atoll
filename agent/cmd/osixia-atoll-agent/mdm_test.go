@@ -2,23 +2,28 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/input"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-// A key made for the tests alone, from a fixed seed: the MDM of the tests.
-var testMDMKey = ed25519.NewKeyFromSeed([]byte(strings.Repeat("t", ed25519.SeedSize)))
+// testOrg is the CA of an organization made for the tests alone, and
+// testMDMKey the key of its MDM, which it certifies.
+var (
+	testOrg    = orgcatest.New()
+	testMDMKey = testOrg.Signer
+)
 
 // installTestMDM gives store the documents of an MDM signed by the key of
 // the tests: the computer locks the export and the screen reader of the
@@ -26,7 +31,7 @@ var testMDMKey = ed25519.NewKeyFromSeed([]byte(strings.Repeat("t", ed25519.SeedS
 // everyone and the camera for the person.
 func installTestMDM(t *testing.T, store *policystore.Store, person string) {
 	t.Helper()
-	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 	sign := func(kind, who string, locks map[string]policy.Lock, document any) []byte {
 		data, err := json.Marshal(document)
 		if err != nil {
@@ -43,7 +48,7 @@ func installTestMDM(t *testing.T, store *policystore.Store, person string) {
 		sign(policy.MDMComputer, "", map[string]policy.Lock{"export": policy.LockAll, "import": policy.LockPerson, "startScreenReader": policy.LockAll},
 			policy.Computer{Export: &policy.Setting[bool]{Value: false}, Import: &policy.Setting[bool]{Value: false}, StartScreenReader: &policy.Setting[bool]{Value: true}}),
 		sign(policy.MDMPerson, person, map[string]policy.Lock{"usb": policy.LockAll, "camera": policy.LockPerson}, policy.Policy{USB: off, Camera: off}),
-	}); err != nil {
+	}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -145,13 +150,13 @@ func TestMDMInitialImagesNotCopied(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+		anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 		raw, err := policy.SignMDM(policy.MDMDocument{Computer: anchor.Computer, Kind: policy.MDMPerson, Person: "p1", Revision: 1, Locks: map[string]policy.Lock{"islets": lock},
 			Document: []byte(`{"islets":{"travail":{"image":"osixia/debian","initialImage":"` + print + `"}}}`)}, testMDMKey)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+		if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		entries, err := envlist.Open(filepath.Join(dir, "environments.json"), nil)
@@ -178,13 +183,13 @@ func TestMDMReleaseRefusedFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 	raw, err := policy.SignMDM(policy.MDMDocument{Computer: anchor.Computer, Kind: policy.MDMPerson, Person: "1000", Revision: 1,
 		Locks: map[string]policy.Lock{"vpns": policy.LockAll, "wifiNetworks": policy.LockAll}, Document: []byte(`{}`)}, testMDMKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+	if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	vpns := &recordingVPNs{}

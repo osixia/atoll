@@ -9,23 +9,31 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The locks of the MDM (ARCHITECTURE.md 8.2, « Qui verrouille »): its last
 // signed documents, kept apart from the documents of the local
 // administrator, as they came, under mdm/ (anchor.json, organization.json,
-// computer.json, people/<person>.json). Each is checked again at each
-// start against the anchor kept with them; the value in force is computed
-// by contracts/policy (Resolve…), here alone, and every local write is
-// checked by it (Localize…).
+// computer.json, people/<person>.json), with the revocation lists of the
+// CAs of the organization (ARCHITECTURE.md 6.0, « Autorités »), one per CA,
+// the most recent, under revocation/<key of the CA>.crl. Each document is
+// checked again at each start against the anchor kept with them, by its
+// chain alone, its dates and revocation checked when it came; the value in
+// force is computed by contracts/policy (Resolve…), here alone, and every
+// local write is checked by it (Localize…).
 
 const (
 	mdmDir        = "mdm"
 	mdmAnchorFile = "anchor.json"
+	revocationDir = "revocation"
+	revocationExt = ".crl"
 )
 
 var (
@@ -47,6 +55,9 @@ type mdmState struct {
 	organization *mdmDoc
 	computer     *mdmDoc
 	people       map[string]*mdmDoc
+	// lists are the revocation lists kept; nil, none yet or not read (the
+	// documents of the system alone, loadSystemMDM).
+	lists *orgca.Lists
 }
 
 func (m *mdmState) personLayer(person string) *policy.MDMLayer[policy.Policy] {
@@ -140,7 +151,7 @@ func (s *Store) readMDM(systemOnly bool) error {
 		if err != nil || raw == nil {
 			return err
 		}
-		c, err := policy.ReadMDM(raw, anchor)
+		c, err := policy.ReadMDM(raw, anchor, orgca.Kept)
 		if err != nil {
 			return err
 		}
@@ -185,7 +196,59 @@ func (s *Store) readMDM(systemOnly bool) error {
 			return fmt.Errorf("MDM, personne %s : %w", person, err)
 		}
 	}
+	if m.lists, err = s.readLists(anchor); err != nil {
+		return fmt.Errorf("MDM, listes de révocation : %w", err)
+	}
 	return s.checkInventory(m, false)
+}
+
+// readLists reads the revocation lists kept, each of a CA of anchor, under
+// the name of its key: written only once checked, anything else there
+// refuses the start, as a document that does not check.
+func (s *Store) readLists(anchor policy.MDMAnchor) (*orgca.Lists, error) {
+	dir := filepath.Join(s.dir, mdmDir, revocationDir)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return orgca.ReadLists(anchor.Authorities, nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errMDMInvalid
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > orgca.MaxAuthorities {
+		return nil, errMDMInvalid
+	}
+	names := map[string]bool{}
+	var raws [][]byte
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), revocationExt)
+		if !ok || !e.Type().IsRegular() {
+			return nil, fmt.Errorf("%q inattendu", e.Name())
+		}
+		raw, err := readPrivate(filepath.Join(dir, e.Name()), orgca.MaxRevocationList)
+		if err != nil || raw == nil {
+			return nil, errors.Join(errMDMInvalid, err)
+		}
+		names[id] = true
+		raws = append(raws, raw)
+	}
+	lists, err := orgca.ReadLists(anchor.Authorities, raws)
+	if err != nil {
+		return nil, err
+	}
+	// Each under the name of its CA: one moved is refused.
+	for id := range lists.Raw() {
+		if !names[id] {
+			return nil, errMDMInvalid
+		}
+	}
+	return lists, nil
 }
 
 // readPrivate reads path, a regular file, without following a link, at
@@ -212,24 +275,34 @@ func readPrivate(path string, max int64) ([]byte, error) {
 	return data, nil
 }
 
-// InstallMDM installs documents of the MDM, signed, for the MDM of anchor:
-// at its first installation, which ties this computer to it, and at each
-// synchronisation; the internal API of the MDM client (and of the tests).
-// Every document is checked before anything is written: signature,
-// computer, schema, a revision higher than the one applied (the same
-// bytes again change nothing), its files kept, the documents in force
-// valid; one refused refuses them all, the last valid staying applied.
-// It reports whether something changed.
-func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error) {
+// InstallMDM installs documents of the MDM, signed, for the MDM of anchor,
+// with lists, the revocation lists that came with them, at now, the clock
+// of the computer (or, for an enrollment, the time its response was
+// accepted): at its first installation, which ties this computer to it,
+// and at each synchronisation; the internal API of the MDM client (and of
+// the tests). A list more recent than the one kept for its CA takes its
+// place, never an older one; one of another CA is left out. Every document
+// is checked before anything is written: its certificate, up to a CA of
+// anchor, valid at now and not revoked by the lists, its signature,
+// computer, schema, a revision higher than the one applied (the same bytes
+// again change nothing), its files kept, the documents in force valid; one
+// refused refuses them all, the last valid staying applied. A document
+// kept whose key the lists revoke since no longer holds back another by
+// its revision: a stolen key may have signed it with the highest. It
+// reports whether something changed.
+func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws, lists [][]byte, now time.Time) (bool, error) {
 	if err := anchor.Validate(); err != nil {
 		return false, err
 	}
+	if now.IsZero() {
+		return false, errMDMInvalid
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.mdm != nil && (!bytes.Equal(s.mdm.anchor.Key, anchor.Key) || s.mdm.anchor.Computer != anchor.Computer) {
+	if s.mdm != nil && !s.mdm.anchor.Same(anchor) {
 		return false, errOtherMDM
 	}
-	anchor.Key = bytes.Clone(anchor.Key)
+	anchor.Authorities = slices.Clone(anchor.Authorities)
 	next := &mdmState{anchor: anchor, people: map[string]*mdmDoc{}}
 	if s.mdm != nil {
 		*next = *s.mdm
@@ -238,10 +311,16 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error)
 			next.people[k] = v
 		}
 	}
+	merged, listsChanged, err := next.lists.Merge(anchor.Authorities, lists)
+	if err != nil {
+		return false, fmt.Errorf("liste de révocation refusée : %w", err)
+	}
+	next.lists = merged
+	at := orgca.At{Now: now, Lists: merged}
 	var fresh []*mdmDoc
 	seen := map[string]bool{}
 	for _, raw := range raws {
-		c, err := policy.ReadMDM(raw, anchor)
+		c, err := policy.ReadMDM(raw, anchor, at)
 		if err != nil {
 			return false, err
 		}
@@ -254,7 +333,7 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error)
 			if bytes.Equal(kept.raw, raw) {
 				continue
 			}
-			if c.Revision <= kept.checked.Revision {
+			if c.Revision <= kept.checked.Revision && !merged.Revokes(anchor.Authorities, kept.checked.Certificate) {
 				return false, errMDMOlder
 			}
 		}
@@ -282,7 +361,7 @@ func (s *Store) InstallMDM(anchor policy.MDMAnchor, raws [][]byte) (bool, error)
 			}
 		}
 	}
-	if s.mdm != nil && len(fresh) == 0 {
+	if s.mdm != nil && len(fresh) == 0 && !listsChanged {
 		return false, nil
 	}
 	adminBefore := s.computerNow().AdminDurationMinutes()

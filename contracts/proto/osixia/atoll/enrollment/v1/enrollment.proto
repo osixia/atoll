@@ -5,23 +5,26 @@ package osixia.atoll.enrollment.v1;
 option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1;enrollmentv1";
 
 // The organization file (ARCHITECTURE.md 6.0, « Fichier d’organisation »):
-// accepted only by a new computer. Its signature is by the key it carries;
-// a change of key is also signed by the former one.
+// accepted only by a new computer. Its signature is by a key that one of
+// the CAs it names certifies (« Autorités »).
 message OrganizationFile {
   // The deterministic encoding of an Organization.
   bytes payload = 1;
-  // Ed25519 by Organization.signing_key.
+  // Ed25519 by the key of certificate.
   bytes signature = 2;
-  // Set together, for a change of key: the former key and its signature of
-  // the same payload.
-  bytes former_signing_key = 3;
-  bytes former_signature = 4;
+  // 3, 4: once a change of key, signed by the former one; now a key the
+  // CA certifies.
+  reserved 3, 4;
+  reserved "former_signing_key", "former_signature";
+  // The X.509 certificate, DER, of the key that signed it, certified by
+  // one of Organization.authorities (contracts/orgca).
+  bytes certificate = 5;
 }
 
 message Organization {
-  // The organization's signing key: its MDM's, which also signs its
-  // responses, if it has one; otherwise a key of its own.
-  bytes signing_key = 1;
+  // 1: once the organization's signing key; now its CAs (authorities).
+  reserved 1;
+  reserved "signing_key";
   // Without an MDM, no enrollment.
   Mdm mdm = 2;
   // 3, 4: the configurations of the organization and of the computer,
@@ -43,6 +46,13 @@ message Organization {
   // code: recognised at its first use, then protected as any
   // administrator code, the print forgotten.
   bytes administrator_code = 8;
+  // The CAs of the organization (ARCHITECTURE.md 6.0, « Autorités »),
+  // X.509 certificates in DER, Ed25519, kept offline: one, or more while
+  // it changes of CA (contracts/orgca.MaxAuthorities). They certify the
+  // key of its MDM, which signs this file, the responses, the
+  // configurations and the policies; without an MDM, the key of
+  // osixia-atoll-org that signs this file.
+  repeated bytes authorities = 9;
 }
 
 message Mdm {
@@ -137,8 +147,8 @@ message InitialConfiguration {
   string computer = 1;
   // The documents of the MDM as it signs them (policy.SignMDM): the
   // configuration of the organization, that of the computer, the policy
-  // of each person; each checked by the key of the organization file and
-  // for computer.
+  // of each person; each checked by its certificate, up to a CA the
+  // organization file names, and for computer.
   repeated bytes documents = 2;
   // 3: once the secrets of the organization, now those of each person
   // (people).
@@ -181,8 +191,17 @@ message SealedSecrets {
 message SignedEnrollment {
   bytes payload = 1;
   // A request: ECDSA P-256 over SHA-256, r and s on 32 bytes each, s in
-  // the lower half of the order. A response: Ed25519.
+  // the lower half of the order. A response: Ed25519, by the key of
+  // certificate.
   bytes signature = 2;
+  // A response only: the X.509 certificate, DER, of the key that signed
+  // it, certified by a CA the organization file names (contracts/orgca).
+  bytes certificate = 3;
+  // A response only: the revocation lists (CRL, DER) of the CAs of the
+  // organization, as its MDM gives them, which the computer keeps when
+  // more recent (ARCHITECTURE.md 6.0, « Autorités »). Outside the
+  // signature: each is signed by its CA.
+  repeated bytes revocation_lists = 4;
 }
 
 // Privileged local state. This message is never placed on the USB key.

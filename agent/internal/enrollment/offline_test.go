@@ -17,6 +17,8 @@ import (
 
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -24,13 +26,17 @@ import (
 // testOrganization is an organization with an MDM whose key, a test key,
 // signs both its organization file and its responses.
 type testOrganization struct {
-	key  ed25519.PrivateKey
-	file []byte
+	// key is that of its MDM, which authorities, its CAs, certify.
+	key         orgca.Signer
+	authorities [][]byte
+	file        []byte
+	ca          orgca.Authority
 }
 
 func newTestOrganization(t *testing.T, now time.Time) testOrganization {
 	t.Helper()
-	public, key, err := ed25519.GenerateKey(nil)
+	org := orgcatest.New()
+	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,17 +48,17 @@ func newTestOrganization(t *testing.T, now time.Time) testOrganization {
 		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(30 * 24 * time.Hour),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, key)
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, Mdm: &enrollmentv1.Mdm{
+	file, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: org.Authorities(), Mdm: &enrollmentv1.Mdm{
 		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
-	}}, key, nil, now)
+	}}, org.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return testOrganization{key: key, file: file}
+	return testOrganization{key: org.Signer, authorities: org.Authorities(), file: file, ca: org.Authority}
 }
 
 // config is an initial configuration of the MDM of org for computer: the
@@ -76,7 +82,7 @@ func (org testOrganization) config(t *testing.T, computer string) []byte {
 		sign(policy.MDMOrganization, "", policy.Organization{}),
 		sign(policy.MDMComputer, "", policy.Computer{PublicName: &policy.Setting[string]{Value: "Accueil"}}),
 		sign(policy.MDMPerson, "p1", policy.Policy{USB: off}),
-	}, org.key.Public().(ed25519.PublicKey), testPerson(t))
+	}, org.authorities, time.Now(), testPerson(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +108,7 @@ func (org testOrganization) respond(t *testing.T, request []byte, inventory stri
 	if config == nil {
 		config = org.config(t, "poste-01")
 	}
-	response, err := contract.NewResponse(request, sha256.Sum256(org.file), org.key, 1, inventory, config, now, expires)
+	response, err := contract.NewResponse(request, sha256.Sum256(org.file), org.key, org.authorities, nil, 1, inventory, config, now, expires)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +286,7 @@ func TestOfflineEnrollmentRefusesResponses(t *testing.T) {
 		"another computer": org.respond(t, anotherRequest, "ATOLL-2", nil, now, now.Add(time.Hour)),
 		"another organization": func() []byte {
 			other := newTestOrganization(t, now)
-			response, err := contract.NewResponse(request, sha256.Sum256(org.file), other.key, 1, "ATOLL-3", other.config(t, "poste-01"), now, now.Add(time.Hour))
+			response, err := contract.NewResponse(request, sha256.Sum256(org.file), other.key, other.authorities, nil, 1, "ATOLL-3", other.config(t, "poste-01"), now, now.Add(time.Hour))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -318,11 +324,8 @@ func TestOfflineEnrollmentRefusesResponses(t *testing.T) {
 func TestOfflineEnrollmentRefusesOrganizationFiles(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	o := newTestOffline(t, storeDir(t), &recordingApplier{}, nil, now)
-	public, private, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	withoutMDM, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public}, private, nil, now)
+	own := orgcatest.New()
+	withoutMDM, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: own.Authorities()}, own.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}

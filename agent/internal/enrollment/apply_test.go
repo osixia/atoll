@@ -8,12 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"testing"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/policystore"
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
@@ -69,9 +71,9 @@ type cut struct {
 	after bool
 }
 
-func (c cut) InstallMDM(anchor policy.MDMAnchor, documents [][]byte) (bool, error) {
+func (c cut) InstallMDM(anchor policy.MDMAnchor, documents, lists [][]byte, now time.Time) (bool, error) {
 	if c.after {
-		if _, err := c.Installer.InstallMDM(anchor, documents); err != nil {
+		if _, err := c.Installer.InstallMDM(anchor, documents, lists, now); err != nil {
 			return false, err
 		}
 	}
@@ -136,7 +138,7 @@ func TestOfflineEnrollmentConfigurationOnlyForItsComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := contract.OpenResponse(response, first.request, sha256.Sum256(org.file), org.key.Public().(ed25519.PublicKey), other, 0, now); err == nil {
+	if _, _, _, err := contract.OpenResponse(response, first.request, sha256.Sum256(org.file), org.authorities, other, 0, now); err == nil {
 		t.Fatal("configuration opened by another computer")
 	}
 	if err := first.o.Respond(context.Background(), response); err != nil {
@@ -173,14 +175,14 @@ func forge(t *testing.T, org testOrganization, request, config []byte, expires t
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Signature: ed25519.Sign(org.key, append([]byte(domain), payload...))})
+	raw, err := encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Signature: ed25519.Sign(org.key.Key, append([]byte(domain), payload...)), Certificate: org.key.Certificate})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return raw
 }
 
-func signedBy(t *testing.T, key ed25519.PrivateKey, computer, kind, person string, document any) []byte {
+func signedBy(t *testing.T, key orgca.Signer, computer, kind, person string, document any) []byte {
 	t.Helper()
 	data, err := json.Marshal(document)
 	if err != nil {
@@ -278,5 +280,64 @@ func TestOfflineEnrollmentResumesInstallation(t *testing.T) {
 		}
 		e.open(t, nil, later)
 		installed(t, e.policies)
+	}
+}
+
+// The revocation lists that come with a response (ARCHITECTURE.md 6.0,
+// « Autorités »): a key they revoke signs no response the computer
+// accepts; those of the response kept with its documents, after a cut
+// too, so that the documents of the revoked key that follow are refused.
+func TestOfflineEnrollmentKeepsRevocationLists(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	org := newTestOrganization(t, now)
+	stolen := org.key
+	serial, err := orgca.SerialNumber(stolen.Certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoking, err := org.ca.Revoke(big.NewInt(1), []*big.Int{serial}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnrolling(t, org, now)
+	// The thief's response, the list beside it on the key: refused.
+	thief, err := contract.NewResponse(e.request, sha256.Sum256(org.file), stolen, org.authorities, nil, 1, "ATOLL-1", org.config(t, "poste-01"), now, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope := new(enrollmentv1.SignedEnrollment)
+	if err := proto.Unmarshal(thief, envelope); err != nil {
+		t.Fatal(err)
+	}
+	envelope.RevocationLists = [][]byte{revoking}
+	thief, _ = encoding.Marshal(envelope)
+	if err := e.o.Respond(context.Background(), thief); !errors.Is(err, ErrResponse) {
+		t.Fatalf("response of a revoked key: %v", err)
+	}
+	// The organization's, by its new key, the list with it, cut once
+	// installed: the next start ends it, the list kept.
+	org.key, err = org.ca.NewSigner("MDM", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), now.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := contract.NewResponse(e.request, sha256.Sum256(org.file), org.key, org.authorities, [][]byte{revoking}, 1, "ATOLL-1", org.config(t, "poste-01"), now, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.open(t, func(i Installer) Installer { return cut{Installer: i, after: true} }, now)
+	if err := e.o.Respond(context.Background(), response); err == nil {
+		t.Fatal("cut application reported done")
+	}
+	// Resumed later, the key that signed it expired: the time it was
+	// accepted holds.
+	e.open(t, nil, now.Add(48*time.Hour))
+	if err := e.o.Resume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	installed(t, e.policies)
+	stale := signedBy(t, stolen, "poste-01", policy.MDMComputer, "", policy.Computer{})
+	anchor := policy.MDMAnchor{Authorities: org.authorities, Computer: "poste-01"}
+	if _, err := e.policies.InstallMDM(anchor, [][]byte{stale}, nil, now); err == nil {
+		t.Fatal("the list of the response was not kept")
 	}
 }

@@ -1,12 +1,12 @@
 package enrollment
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"strings"
 	"testing"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -32,16 +32,14 @@ func testPerson(t *testing.T, id string, secrets bool) *enrollmentv1.EnrolledPer
 // The people of a configuration are read with it, strictly: each with her
 // policy, once, named, the print of her code and her secrets well formed.
 func TestConfigurationPeople(t *testing.T) {
-	public, key, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := orgcatest.New()
+	public := key.Authorities()
 	docs := testDocuments(t, key, "poste-01")
-	raw, err := NewConfiguration("poste-01", docs, public, testPerson(t, "p1", true))
+	raw, err := NewConfiguration("poste-01", docs, public, testNow, testPerson(t, "p1", true))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := ReadConfiguration(raw, public)
+	c, err := ReadConfiguration(raw, public, testAt)
 	if err != nil || len(c.People) != 1 || c.People[0].ID != "p1" || c.People[0].Name != "Lucie" || c.People[0].Secrets == nil {
 		t.Fatalf("people not read: %v", err)
 	}
@@ -88,10 +86,10 @@ func TestConfigurationPeople(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadConfiguration(raw, public); err == nil {
+		if _, err := ReadConfiguration(raw, public, testAt); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
-		if _, err := NewConfiguration("poste-01", docs, public, people...); err == nil {
+		if _, err := NewConfiguration("poste-01", docs, public, testNow, people...); err == nil {
 			t.Errorf("%s: made", name)
 		}
 	}

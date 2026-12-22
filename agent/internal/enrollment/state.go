@@ -15,6 +15,7 @@ import (
 
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"golang.org/x/sys/unix"
@@ -283,8 +284,10 @@ func (s *Store) Request() ([]byte, error) {
 }
 
 // openAccepted opens the accepted response of state and reads its initial
-// configuration: its documents checked by the key of the organization
-// file, which signs the response too.
+// configuration: the response and its documents checked by their
+// certificates, up to a CA of the organization file, at the time it was
+// accepted, against the revocation lists that came with it, which the
+// configuration carries for the agent to keep (Configuration.At).
 func openAccepted(state *enrollmentv1.EnrollmentState) (*enrollmentv1.EnrollmentResponse, *contract.Configuration, error) {
 	if len(state.AcceptedResponse) == 0 || state.AcceptedUnix <= 0 || state.AppliedRevision != 0 {
 		return nil, nil, errState
@@ -298,12 +301,17 @@ func openAccepted(state *enrollmentv1.EnrollmentState) (*enrollmentv1.Enrollment
 	if err != nil {
 		return nil, nil, errState
 	}
-	resp, raw, err := contract.OpenResponse(state.AcceptedResponse, state.Request, fingerprint, org.SigningKey, encryption, 0, now)
+	resp, raw, lists, err := contract.OpenResponse(state.AcceptedResponse, state.Request, fingerprint, org.Authorities, encryption, 0, now)
 	if err != nil {
 		return nil, nil, err
 	}
+	at := orgca.At{Now: now}
+	if at.Lists, _, err = (*orgca.Lists)(nil).Merge(org.Authorities, lists); err != nil {
+		clear(raw)
+		return nil, nil, err
+	}
 	// Its documents are copies: the plain configuration goes.
-	config, err := contract.ReadConfiguration(raw, org.SigningKey)
+	config, err := contract.ReadConfiguration(raw, org.Authorities, at)
 	clear(raw)
 	if err != nil {
 		return nil, nil, err

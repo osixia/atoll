@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -39,7 +40,7 @@ func TestReadSystem(t *testing.T) {
 	if _, err = s.InstallMDM(testAnchor, [][]byte{
 		signed(t, policy.MDMOrganization, "", 1, nil, policy.Organization{Name: "Exemple", RevokedKeys: []string{remote}}),
 		signed(t, policy.MDMComputer, "", 1, map[string]policy.Lock{"updateBootMinutes": policy.LockAll, "updateInstallDeferral": policy.LockPerson}, policy.Computer{UpdateBootMinutes: &policy.Setting[int]{Value: 12}, UpdateInstallDeferral: &policy.Setting[int]{Value: 0}}),
-	}); err != nil {
+	}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c, keys, err = ReadSystem(dir)

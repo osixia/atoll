@@ -3,8 +3,6 @@
 package main
 
 import (
-	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -22,6 +20,7 @@ import (
 	"github.com/osixia/atoll/contracts/enrollment"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -31,11 +30,13 @@ import (
 // respond plays the MDM of an offline enrollment for a trial (ARCHITECTURE.md
 // 6.0, « Inscription hors ligne par clé USB »), the MDM not existing yet: it
 // approves a request written by a computer on a key and signs its response
-// with a TEST key, that of an organization file made with it for the trial.
+// with a TEST key, which a CA of the organization file made for the trial
+// certifies, the revocation lists of its CAs given with it.
 // Its initial configuration is made of trial files, JSON documents as the
 // agent keeps them (contracts/policy), without locks: the configuration of
 // the organization, that of the computer and the policy of each person,
-// each signed by the same key for the name given to the computer, with
+// each signed by the same key, its certificate with them, for the name
+// given to the computer, with
 // the revision of the response. Each person has her name and her
 // activation code, whose print alone goes in the response, and, if given,
 // a trial folder of her secrets, sealed under that code
@@ -45,7 +46,8 @@ import (
 // (-tags development):
 //
 //	go build -tags development -o bin/osixia-atoll-org ./system-builder/cmd/osixia-atoll-org
-//	osixia-atoll-org respond -key FICHIER -file osixia-atoll.atollorg -request X.atollreq
+//	osixia-atoll-org respond -key FICHIER -certificate FICHIER.crt [-revocation-list FICHIER.crl]...
+//	                         -file osixia-atoll.atollorg -request X.atollreq
 //	                         -inventory ID -computer NOM -organization FICHIER.json
 //	                         -computer-configuration FICHIER.json
 //	                         [-person ID=FICHIER.json -person-name ID=NOM -person-code ID=CODE
@@ -73,7 +75,10 @@ func (p people) Set(value string) error {
 
 func respond(args []string) error {
 	fs := flag.NewFlagSet("respond", flag.ExitOnError)
-	keyFile := fs.String("key", "", "clé d’essai de l’organisation, celle qui a signé son fichier (keygen)")
+	keyFile := fs.String("key", "", "clé d’essai du MDM (keygen)")
+	certificateFile := fs.String("certificate", "", "certificat de cette clé, par une CA que nomme le fichier d’organisation (certify)")
+	var lists files
+	fs.Var(&lists, "revocation-list", "liste de révocation d’une CA de l’organisation (revoke), donnée avec la réponse, répétable")
 	orgFile := fs.String("file", "", "fichier d’organisation donné au poste, "+orgfile.Name)
 	requestFile := fs.String("request", "", "demande écrite par le poste sur la clé ("+enrollment.RequestExtension+")")
 	inventory := fs.String("inventory", "", "identifiant d’inventaire attribué au poste")
@@ -89,14 +94,22 @@ func respond(args []string) error {
 	revision := fs.Uint64("revision", 1, "révision de la réponse et de ses documents")
 	out := fs.String("out", "", "réponse à écrire ("+enrollment.ResponseExtension+")")
 	fs.Parse(args)
-	if *keyFile == "" || *orgFile == "" || *requestFile == "" || *inventory == "" || *computer == "" ||
+	if *keyFile == "" || *certificateFile == "" || *orgFile == "" || *requestFile == "" || *inventory == "" || *computer == "" ||
 		*organization == "" || *computerConfiguration == "" || *out == "" || fs.NArg() != 0 {
 		fs.Usage()
 		os.Exit(2)
 	}
-	key, err := readKey(*keyFile)
+	key, err := readSigner(*keyFile, *certificateFile)
 	if err != nil {
 		return err
+	}
+	var revocations [][]byte
+	for _, path := range lists {
+		der, err := readPEMOrDER(path, revocationBlock)
+		if err != nil {
+			return err
+		}
+		revocations = append(revocations, der)
 	}
 	now := time.Now()
 	org, err := readBounded(*orgFile, orgfile.Max)
@@ -110,8 +123,8 @@ func respond(args []string) error {
 	if file.Mdm == nil {
 		return errors.New("Ce fichier d’organisation ne nomme pas de MDM : il ne sert pas à une inscription.")
 	}
-	if !bytes.Equal(key.Public().(ed25519.PublicKey), file.SigningKey) {
-		return errors.New("Cette clé n’est pas celle qui a signé le fichier d’organisation.")
+	if !orgca.Certifies(file.Authorities, key.Certificate) {
+		return errors.New("Aucune CA que nomme le fichier d’organisation ne certifie cette clé.")
 	}
 	raw, err := readBounded(*requestFile, enrollment.MaxRequest)
 	if err != nil {
@@ -154,11 +167,11 @@ func respond(args []string) error {
 	if err != nil {
 		return err
 	}
-	config, err := enrollment.NewConfiguration(*computer, documents, file.SigningKey, enrolled...)
+	config, err := enrollment.NewConfiguration(*computer, documents, file.Authorities, now, enrolled...)
 	if err != nil {
 		return fmt.Errorf("configuration initiale : %w", err)
 	}
-	response, err := enrollment.NewResponse(raw, sha256.Sum256(org), key, *revision, *inventory, config, now, time.Unix(request.ExpiresUnix, 0))
+	response, err := enrollment.NewResponse(raw, sha256.Sum256(org), key, file.Authorities, revocations, *revision, *inventory, config, now, time.Unix(request.ExpiresUnix, 0))
 	if err != nil {
 		return err
 	}

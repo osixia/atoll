@@ -22,6 +22,7 @@ import (
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -92,7 +93,7 @@ func (k *testKeys) NewWrite(bus, dir string) (*usbvm.Write, error) {
 // testEnrollment is an organization whose file names an MDM, kept on a new
 // computer, its enrollment begun, and its test key that signs responses.
 type testEnrollment struct {
-	key      ed25519.PrivateKey
+	key      *orgcatest.Org
 	file     []byte
 	o        *enrollment.Offline
 	orgDir   string
@@ -106,6 +107,7 @@ func newTestEnrollment(t *testing.T) testEnrollment {
 	enrollmentTPM = ""
 	t.Cleanup(func() { enrollmentTPM = former })
 	now := time.Now()
+	mdmOrg := orgcatest.New()
 	public, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -120,9 +122,9 @@ func newTestEnrollment(t *testing.T) testEnrollment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, Mdm: &enrollmentv1.Mdm{
+	file, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: mdmOrg.Authorities(), Mdm: &enrollmentv1.Mdm{
 		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
-	}}, key, nil, now)
+	}}, mdmOrg.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +143,7 @@ func newTestEnrollment(t *testing.T) testEnrollment {
 	if o == nil || o.Phase() != enrollment.PhasePending {
 		t.Fatal("enrollment not begun")
 	}
-	return testEnrollment{key: key, file: file, o: o, orgDir: orgDir, enrolDir: filepath.Join(agentDir, enrollmentDir)}
+	return testEnrollment{key: mdmOrg, file: file, o: o, orgDir: orgDir, enrolDir: filepath.Join(agentDir, enrollmentDir)}
 }
 
 // respond is the MDM: the response to request, its configuration the
@@ -153,7 +155,7 @@ func (e testEnrollment) respond(t *testing.T, request []byte) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: kind, Person: person, Revision: 1, Document: data}, e.key)
+		raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: kind, Person: person, Revision: 1, Document: data}, e.key.Signer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -163,11 +165,11 @@ func (e testEnrollment) respond(t *testing.T, request []byte) []byte {
 		sign(policy.MDMOrganization, "", policy.Organization{}),
 		sign(policy.MDMComputer, "", policy.Computer{}),
 		sign(policy.MDMPerson, "p1", policy.Policy{}),
-	}, e.key.Public().(ed25519.PublicKey), enrolledPerson(t, "p1", "Lucie", luciesCode, nil, nil))
+	}, e.key.Authorities(), time.Now(), enrolledPerson(t, "p1", "Lucie", luciesCode, nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := contract.NewResponse(request, sha256.Sum256(e.file), e.key, 1, "ATOLL-1", config, time.Now(), time.Now().Add(time.Hour))
+	response, err := contract.NewResponse(request, sha256.Sum256(e.file), e.key.Signer, e.key.Authorities(), nil, 1, "ATOLL-1", config, time.Now(), time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

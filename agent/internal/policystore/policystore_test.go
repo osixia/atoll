@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -337,7 +338,7 @@ func TestMDMLocksPersonLimits(t *testing.T) {
 	if changed, err := s.InstallMDM(testAnchor, [][]byte{
 		signed(t, policy.MDMPerson, "p1", 2, map[string]policy.Lock{"portalMinutes": policy.LockAll, "prepareUpdateKey": policy.LockAll},
 			policy.Policy{PortalMinutes: &policy.Setting[int]{Value: 2}, PrepareUpdateKey: &policy.Setting[bool]{Value: false}}),
-	}); err != nil || !changed {
+	}, nil, time.Now()); err != nil || !changed {
 		t.Fatalf("install: %v %v", changed, err)
 	}
 	p := s.Effective("p1")

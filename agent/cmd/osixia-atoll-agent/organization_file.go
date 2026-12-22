@@ -40,8 +40,9 @@ import (
 // import by the administrator, without any question (ARCHITECTURE.md 6.0,
 // « Premier démarrage et inscription »): what it imposes is the
 // administrator's choice. Both are checked again, as anything read from
-// data: the file by its signature, the export by the print of its
-// manifest, which the signature covers.
+// data: the file by its signature and the chain of its certificate up to a
+// CA it names (orgfile.Read), the export by the print of its manifest,
+// which the signature covers.
 
 // keptOrganizationDir is the folder of the kept file, in the agent's.
 func keptOrganizationDir(agentDir string) string {
@@ -432,8 +433,8 @@ var errNoExport = errors.New("Les réglages qui vont avec ce fichier d’organis
 
 // useOrganizationFile puts raw, an organization file brought on a key at
 // at, in place of the kept one, on a new computer only, when it continues
-// it (orgfile.Continues: the same key, or a new one the former signed, and
-// not older), then applies it as at a start: its export
+// it (orgfile.Continues: signed by a key that a CA the kept one names
+// certifies, and not older), then applies it as at a start: its export
 // (applyKeptOrganization), kept or brought beside it (bringExport), then
 // its people in place of those of the file before or of the unnamed person
 // (applyKeptPeople, openKeptPeople), at once. The people change only at the

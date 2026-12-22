@@ -34,7 +34,7 @@ func (s *Store) check(raw []byte, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return contract.CheckResponse(raw, state.Request, fingerprint, org.SigningKey, now)
+	return contract.CheckResponse(raw, state.Request, fingerprint, org.Authorities, now)
 }
 
 // Code is the code of the request waiting or accepted, which the computer

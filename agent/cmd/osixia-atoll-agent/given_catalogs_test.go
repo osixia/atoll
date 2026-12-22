@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
 	"github.com/osixia/atoll/agent/internal/personaldir"
@@ -256,7 +257,7 @@ func TestGivenCatalogTokenMDM(t *testing.T) {
 	tokens.Reload(space)
 	served := servedCatalogs{store: store, policy: store.Effective, person: func() string { return "p1" }, open: func() bool { return true }, tokens: tokens}
 	c := &agentv1.TrustedCatalog{Url: givenURL}
-	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 	document, err := json.Marshal(givenPolicies(key)("p1"))
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +271,7 @@ func TestGivenCatalogTokenMDM(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+		if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		shown := store.ShownPolicy("p1")
@@ -335,7 +336,7 @@ func TestGivenCatalogTokenRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 	for i, locked := range []bool{true, false} {
 		staged, err := json.Marshal(transferredState{Agent: transferstate.State{transferstate.GivenCatalogTokens: incoming}})
 		if err != nil {
@@ -354,7 +355,7 @@ func TestGivenCatalogTokenRestore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+		if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if err := tr.completePersonalState(context.Background()); err != nil {

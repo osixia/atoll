@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"encoding/asn1"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"google.golang.org/protobuf/proto"
 )
@@ -34,7 +36,10 @@ const (
 	ResponseExtension     = ".atollrsp"
 	MaxRequest            = 4 << 10
 	MaxConfiguration      = 1 << 20
-	MaxResponse           = MaxConfiguration + 4<<10
+	// MaxResponse bounds a response: its configuration, the certificate of
+	// the key that signs it and the revocation lists of the CAs of the
+	// organization, one per CA.
+	MaxResponse = MaxConfiguration + 4<<10 + orgca.MaxCertificate + orgca.MaxAuthorities*orgca.MaxRevocationList
 	// MaxValidity bounds a request, and so its response.
 	MaxValidity    = 7 * 24 * time.Hour
 	requestDomain  = "osixia-atoll enrollment request v1\x00"
@@ -184,16 +189,26 @@ func verifyDevice(public *ecdsa.PublicKey, msg, signature []byte) bool {
 }
 
 // NewResponse is called only after approval and inventory allocation, with
-// config made by NewConfiguration. The caller persists this exact response
-// to make delivery retries idempotent.
-func NewResponse(rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.PrivateKey, revision uint64, inventory string, config []byte, now, expires time.Time) ([]byte, error) {
+// config made by NewConfiguration, signed by signer, the key of the MDM,
+// which one of authorities, the CAs of the organization file, certifies;
+// lists, the revocation lists of those CAs, go with it, for the computer
+// to keep. The caller persists this exact response to make delivery
+// retries idempotent.
+func NewResponse(rawRequest []byte, organization [sha256.Size]byte, signer orgca.Signer, authorities, lists [][]byte, revision uint64, inventory string, config []byte, now, expires time.Time) ([]byte, error) {
 	req, err := VerifyRequest(rawRequest, organization, now)
-	if err != nil || len(mdm) != ed25519.PrivateKeySize || len(config) == 0 || len(config) > MaxConfiguration ||
+	if err != nil || signer.Check() != nil || len(config) == 0 || len(config) > MaxConfiguration || len(lists) > orgca.MaxAuthorities ||
 		revision == 0 || !validInventory(inventory) || !validUntil(expires.Unix(), now) || expires.Unix() > req.ExpiresUnix {
 		return nil, errArtifact
 	}
 	// What the computer will refuse is not signed.
-	if _, err := ReadConfiguration(config, mdm.Public().(ed25519.PublicKey)); err != nil {
+	at, _, err := received(authorities, lists, now)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := orgca.Verify(signer.Certificate, authorities, at); err != nil {
+		return nil, err
+	}
+	if _, err := ReadConfiguration(config, authorities, at); err != nil {
 		return nil, err
 	}
 	public, err := kem.NewPublicKey(req.DeviceEncryptionKey)
@@ -205,35 +220,77 @@ func NewResponse(rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.
 	if err != nil {
 		return nil, err
 	}
-	return signMDM(&enrollmentv1.EnrollmentResponse{
+	payload, err := encoding.Marshal(&enrollmentv1.EnrollmentResponse{
 		RequestDigest: digest[:], Revision: revision, InventoryId: inventory,
 		ExpiresUnix: expires.Unix(), EncryptedConfiguration: sealed,
-	}, mdm, responseDomain)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return encoding.Marshal(&enrollmentv1.SignedEnrollment{
+		Payload: payload, Signature: ed25519.Sign(signer.Key, message(responseDomain, payload)),
+		Certificate: signer.Certificate, RevocationLists: lists,
+	})
+}
+
+// received is when, and against which lists, a response is checked at
+// now: the lists that come with it, malformed ones refusing it, those of
+// another CA or repeated left out. It gives them as kept.
+func received(authorities, lists [][]byte, now time.Time) (orgca.At, [][]byte, error) {
+	if len(lists) > orgca.MaxAuthorities {
+		return orgca.At{}, nil, errArtifact
+	}
+	merged, _, err := (*orgca.Lists)(nil).Merge(authorities, lists)
+	if err != nil {
+		return orgca.At{}, nil, fmt.Errorf("%w: %w", errArtifact, err)
+	}
+	return orgca.At{Now: now, Lists: merged}, merged.All(), nil
+}
+
+// verifyResponse checks the signature of a response by the key of the
+// certificate it carries, which one of authorities certifies, at now,
+// against the lists it brings: the lists, as the computer keeps them.
+func verifyResponse(envelope *enrollmentv1.SignedEnrollment, authorities [][]byte, now time.Time) ([][]byte, error) {
+	at, lists, err := received(authorities, envelope.RevocationLists, now)
+	if err != nil {
+		return nil, err
+	}
+	key, err := orgca.Verify(envelope.Certificate, authorities, at)
+	if err != nil || !ed25519.Verify(key, message(responseDomain, envelope.Payload), envelope.Signature) {
+		return nil, errArtifact
+	}
+	return lists, nil
 }
 
 // OpenResponse verifies an MDM reply against the outstanding local request
 // and last applied revision before it decrypts the initial configuration,
-// which ReadConfiguration then reads.
-func OpenResponse(raw, rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.PublicKey, device hpke.PrivateKey, applied uint64, now time.Time) (*enrollmentv1.EnrollmentResponse, []byte, error) {
+// which ReadConfiguration then reads: signed by a key that one of
+// authorities, the CAs of the organization file, certifies, valid at now
+// and not revoked by the lists that come with it, which it gives, for the
+// computer to keep and to check the documents of the configuration with.
+func OpenResponse(raw, rawRequest []byte, organization [sha256.Size]byte, authorities [][]byte, device hpke.PrivateKey, applied uint64, now time.Time) (*enrollmentv1.EnrollmentResponse, []byte, [][]byte, error) {
 	req, err := VerifyRequest(rawRequest, organization, now)
-	if err != nil || len(mdm) != ed25519.PublicKeySize || device == nil || device.KEM() != kem ||
+	if err != nil || device == nil || device.KEM() != kem ||
 		!bytes.Equal(req.DeviceEncryptionKey, device.PublicKey().Bytes()) {
-		return nil, nil, errArtifact
+		return nil, nil, nil, errArtifact
 	}
 	resp := new(enrollmentv1.EnrollmentResponse)
 	envelope, err := decode(raw, MaxResponse, resp)
 	digest := sha256.Sum256(rawRequest)
 	if err != nil || !bytes.Equal(resp.RequestDigest, digest[:]) || resp.Revision <= applied ||
-		!validInventory(resp.InventoryId) || !validUntil(resp.ExpiresUnix, now) || resp.ExpiresUnix > req.ExpiresUnix ||
-		!ed25519.Verify(mdm, message(responseDomain, envelope.Payload), envelope.Signature) {
-		return nil, nil, errArtifact
+		!validInventory(resp.InventoryId) || !validUntil(resp.ExpiresUnix, now) || resp.ExpiresUnix > req.ExpiresUnix {
+		return nil, nil, nil, errArtifact
+	}
+	lists, err := verifyResponse(envelope, authorities, now)
+	if err != nil {
+		return nil, nil, nil, errArtifact
 	}
 	config, err := hpke.Open(device, kdf, aead, message(responseDomain, digest[:]), resp.EncryptedConfiguration)
 	if err != nil || len(config) == 0 || len(config) > MaxConfiguration {
 		clear(config)
-		return nil, nil, errArtifact
+		return nil, nil, nil, errArtifact
 	}
-	return resp, config, nil
+	return resp, config, lists, nil
 }
 
 // ValidInventory tells whether id may be an inventory identifier: given by
@@ -253,20 +310,15 @@ func message(domain string, payload []byte) []byte {
 	return append([]byte(domain), payload...)
 }
 
-func signMDM(payload proto.Message, key ed25519.PrivateKey, domain string) ([]byte, error) {
-	raw, err := encoding.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	return encoding.Marshal(&enrollmentv1.SignedEnrollment{
-		Payload: raw, Signature: ed25519.Sign(key, message(domain, raw)),
-	})
-}
-
+// decode reads an envelope strictly: a request carries no certificate nor
+// list, a response its certificate, its lists bounded.
 func decode(raw []byte, limit int, payload proto.Message) (*enrollmentv1.SignedEnrollment, error) {
 	envelope := new(enrollmentv1.SignedEnrollment)
+	_, response := payload.(*enrollmentv1.EnrollmentResponse)
 	if len(raw) > limit || !canonical(raw, envelope) || len(envelope.Signature) != ed25519.SignatureSize ||
-		!canonical(envelope.Payload, payload) {
+		!canonical(envelope.Payload, payload) ||
+		response != (len(envelope.Certificate) != 0) || !response && len(envelope.RevocationLists) != 0 ||
+		len(envelope.RevocationLists) > orgca.MaxAuthorities {
 		return nil, errArtifact
 	}
 	return envelope, nil

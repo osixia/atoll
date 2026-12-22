@@ -2,7 +2,6 @@ package enrollment
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
 	"time"
@@ -27,13 +26,16 @@ var (
 
 // CheckResponse tells why OpenResponse would refuse raw for the request
 // rawRequest, without decrypting anything: ErrInvalid before the signature
-// of mdm holds, then ErrForeign, ErrExpired or ErrClock. nil does not
-// accept it: OpenResponse checks it again, whole, before use.
-func CheckResponse(raw, rawRequest []byte, organization [sha256.Size]byte, mdm ed25519.PublicKey, now time.Time) error {
+// of a key that one of authorities certifies holds (its certificate
+// expired or revoked included), then ErrForeign, ErrExpired or ErrClock.
+// nil does not accept it: OpenResponse checks it again, whole, before use.
+func CheckResponse(raw, rawRequest []byte, organization [sha256.Size]byte, authorities [][]byte, now time.Time) error {
 	resp := new(enrollmentv1.EnrollmentResponse)
 	envelope, err := decode(raw, MaxResponse, resp)
-	if err != nil || len(mdm) != ed25519.PublicKeySize ||
-		!ed25519.Verify(mdm, message(responseDomain, envelope.Payload), envelope.Signature) {
+	if err != nil {
+		return ErrInvalid
+	}
+	if _, err := verifyResponse(envelope, authorities, now); err != nil {
 		return ErrInvalid
 	}
 	// Signed by the MDM of the organization from here: its reason may be

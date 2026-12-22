@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/policystore"
@@ -78,13 +78,13 @@ func TestOrganizationView(t *testing.T) {
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_POLICY}); r.OrganizationView != agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD {
 		t.Fatalf("managed: %v", r.OrganizationView)
 	}
-	anchor := policy.MDMAnchor{Key: testMDMKey.Public().(ed25519.PublicKey), Computer: "poste-01"}
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
 	data, _ := json.Marshal(policy.Organization{Name: "Exemple", RestrictedDistribution: true})
 	raw, err := policy.SignMDM(policy.MDMDocument{Computer: anchor.Computer, Kind: policy.MDMOrganization, Revision: 1, Document: data}, testMDMKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.InstallMDM(anchor, [][]byte{raw}); err != nil {
+	if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_POLICY}); r.OrganizationView != agentv1.OrganizationView_ORGANIZATION_VIEW_RESTRICTED {

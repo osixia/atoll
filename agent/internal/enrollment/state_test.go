@@ -14,6 +14,7 @@ import (
 
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/orgfile"
 )
 
@@ -24,7 +25,8 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 	}
 	now := time.Unix(1_800_000_000, 0)
 	expiry := now.Add(time.Hour)
-	public, signing, err := ed25519.GenerateKey(nil)
+	org := orgcatest.New()
+	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,13 +38,13 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(2 * time.Hour),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, signing)
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	organization, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, Mdm: &enrollmentv1.Mdm{
+	organization, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: org.Authorities(), Mdm: &enrollmentv1.Mdm{
 		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
-	}}, signing, nil, now)
+	}}, org.Signer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +70,8 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 	if err != nil || !bytes.Equal(request, again) {
 		t.Fatalf("pending request changed during restart: %v", err)
 	}
-	config := testOrganization{key: signing, file: organization}.config(t, "poste-12")
-	response, err := contract.NewResponse(request, sha256.Sum256(organization), signing, 1, "ATOLL-12", config, now, expiry)
+	config := testOrganization{key: org.Signer, authorities: org.Authorities(), file: organization}.config(t, "poste-12")
+	response, err := contract.NewResponse(request, sha256.Sum256(organization), org.Signer, org.Authorities(), nil, 1, "ATOLL-12", config, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +86,7 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 	}
 	store = open()
 	meta, got, err := store.Accepted()
-	if err != nil || got.Anchor.Computer != "poste-12" || !bytes.Equal(got.Anchor.Key, public) || len(got.Documents) != 3 || meta.GetRevision() != 1 {
+	if err != nil || got.Anchor.Computer != "poste-12" || len(got.Anchor.Authorities) != 1 || !bytes.Equal(got.Anchor.Authorities[0], org.Authority.Certificate) || got.At.Now.Unix() != now.Unix() || len(got.Documents) != 3 || meta.GetRevision() != 1 {
 		t.Fatalf("accepted configuration missing after restart: %v", err)
 	}
 	if err := store.Accept(response, expiry); err != nil {

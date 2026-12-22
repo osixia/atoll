@@ -10,7 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
+	"encoding/base64"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -20,6 +20,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/enrollment"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -101,30 +102,66 @@ func TestReadSecretsRefusals(t *testing.T) {
 }
 
 // The response respond makes from trial files opens on the computer whose
-// request it answers, with every document for it.
+// request it answers, with every document for it and the revocation list
+// of the CA: made by the commands, the CA, the key of the MDM and its
+// certificate, the file and the list that revokes a former key.
 func TestRespondMakesACompleteResponse(t *testing.T) {
 	now := time.Now()
 	dir := t.TempDir()
-	public, key, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	at := func(name string) string { return filepath.Join(dir, name) }
 	encryption, err := orgfile.KEM.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(30 * 24 * time.Hour),
+	if err := newAuthority([]string{"-name", "Organisation d’essai", at("ca.key")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"mdm", "former"} {
+		if err := keygen([]string{at(name + ".key")}); err != nil {
+			t.Fatal(err)
+		}
+		if err := certify([]string{"-ca", at("ca.key"), "-pub", at(name + ".pub"), "-out", at(name + ".crt")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := revoke([]string{"-ca", at("ca.key"), "-certificate", at("former.crt"), "-out", at("1.crl")}); err != nil {
+		t.Fatal(err)
+	}
+	// The next list keeps the former revoked, at a higher number.
+	if err := revoke([]string{"-ca", at("ca.key"), "-list", at("1.crl"), "-out", at("2.crl")}); err != nil {
+		t.Fatal(err)
+	}
+	tls := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(30 * 24 * time.Hour),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
-	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, key)
+	tlsPublic, tlsKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	org, err := orgfile.Sign(&enrollmentv1.Organization{SigningKey: public, Mdm: &enrollmentv1.Mdm{
-		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
-	}}, key, nil, now)
+	der, err := x509.CreateCertificate(rand.Reader, tls, tls, tlsPublic, tlsKey)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(at("tls.der"), der, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := file([]string{"-key", at("mdm.key"), "-certificate", at("mdm.crt"), "-authority", at("ca.crt"),
+		"-mdm-origin", "https://mdm.example.org", "-mdm-encryption-key", base64.StdEncoding.EncodeToString(encryption.PublicKey().Bytes()),
+		"-mdm-tls-authority", at("tls.der"), "-out", at(orgfile.Name)}); err != nil {
+		t.Fatal(err)
+	}
+	// Signed by the revoked key, no file is written.
+	if err := file([]string{"-key", at("former.key"), "-certificate", at("mdm.crt"), "-authority", at("ca.crt"), "-out", at("x")}); err == nil {
+		t.Fatal("signed with the certificate of another key")
+	}
+	org, err := os.ReadFile(at(orgfile.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := orgfile.Accept(org, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorities := kept.Authorities
 	signing, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -152,8 +189,10 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	write("secrets/wifi.pb", testWifi(), 0o600)
 	out := filepath.Join(dir, "poste.atollrsp")
 	if err := respond([]string{
-		"-key", write("key", []byte(hex.EncodeToString(key.Seed())+"\n"), 0o600),
-		"-file", write(orgfile.Name, org, 0o644),
+		"-key", at("mdm.key"),
+		"-certificate", at("mdm.crt"),
+		"-revocation-list", at("2.crl"),
+		"-file", at(orgfile.Name),
 		"-request", write("poste.atollreq", request, 0o644),
 		"-inventory", "ATOLL-1",
 		"-computer", "poste-01",
@@ -174,11 +213,22 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, raw, err := enrollment.OpenResponse(response, request, sha256.Sum256(org), public, device, 0, now)
+	_, raw, lists, err := enrollment.OpenResponse(response, request, sha256.Sum256(org), authorities, device, 0, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := enrollment.ReadConfiguration(raw, public)
+	revocations, err := orgca.ReadLists(authorities, lists)
+	if err != nil || len(lists) != 1 {
+		t.Fatalf("revocation lists: %d, %v", len(lists), err)
+	}
+	formerCertificate, err := readCertificate(at("former.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !revocations.Revokes(authorities, formerCertificate) {
+		t.Fatal("the former key not revoked by the second list")
+	}
+	config, err := enrollment.ReadConfiguration(raw, authorities, orgca.At{Now: now, Lists: revocations})
 	if err != nil || config.Anchor.Computer != "poste-01" || len(config.Documents) != 4 {
 		t.Fatalf("configuration: %v", err)
 	}
@@ -190,7 +240,7 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	if bytes.Contains(raw, []byte("jeton-secret")) || bytes.Contains(raw, []byte("secret-8021x")) {
 		t.Fatal("secrets in clear")
 	}
-	c, err := policy.ReadMDM(config.Documents[1], config.Anchor)
+	c, err := policy.ReadMDM(config.Documents[1], config.Anchor, config.At)
 	if err != nil || c.Kind != policy.MDMComputer || c.Computer.PublicName.Value != "Accueil" {
 		t.Fatalf("configuration of the computer: %v", err)
 	}

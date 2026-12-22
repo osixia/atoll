@@ -1,7 +1,8 @@
 // Package orgfile reads, checks and signs the organization file
 // (ARCHITECTURE.md 6.0, « Fichier d’organisation »), with or without an MDM.
 // It comes from a USB key or an ISO: untrusted, decoded strictly, bounded,
-// its signature checked before anything else is read.
+// its signature checked before anything else is read, by a key that one of
+// the CAs it names certifies (contracts/orgca).
 package orgfile
 
 import (
@@ -13,11 +14,13 @@ import (
 	"crypto/subtle"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net/url"
 	"time"
 	"unicode/utf8"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"golang.org/x/crypto/argon2"
 	"google.golang.org/protobuf/proto"
 )
@@ -47,34 +50,41 @@ var KEM = hpke.MLKEM768X25519()
 // File is a checked organization file.
 type File struct {
 	*enrollmentv1.Organization
-	// FormerSigningKey is set for a change of key, its signature checked.
-	FormerSigningKey ed25519.PublicKey
+	// Certificate is that of the key that signed it, certified by one of
+	// its authorities.
+	Certificate []byte
 	// Fingerprint is the SHA-256 of the file as it came.
 	Fingerprint [sha256.Size]byte
 }
 
-// Read checks raw: canonical encodings, the signature by the key it
-// carries, and the former one's if any; the MDM, if any, at now (its TLS
-// authority valid); the print of the export it designates, if any, without
-// an MDM. The export itself is checked against it where it is kept.
+// Read checks raw, a file kept since it was taken in (Accept): canonical
+// encodings, the CAs it names (contracts/orgca), its signature by the key
+// of the certificate it carries, which one of them certifies, their dates
+// and revocation aside, checked when it came; the MDM, if any, at now (its
+// TLS authority valid); the print of the export it designates, if any,
+// without an MDM. The export itself is checked against it where it is
+// kept.
 func Read(raw []byte, now time.Time) (*File, error) {
+	return read(raw, now, orgca.Kept)
+}
+
+func read(raw []byte, now time.Time, at orgca.At) (*File, error) {
 	if len(raw) > Max {
 		return nil, ErrInvalid
 	}
 	envelope := new(enrollmentv1.OrganizationFile)
 	org := new(enrollmentv1.Organization)
-	if !canonical(raw, envelope) || !canonical(envelope.Payload, org) || len(org.SigningKey) != ed25519.PublicKeySize || org.SignedUnix <= 0 ||
-		!ed25519.Verify(org.SigningKey, message(envelope.Payload), envelope.Signature) {
+	if !canonical(raw, envelope) || !canonical(envelope.Payload, org) || org.SignedUnix <= 0 {
 		return nil, ErrInvalid
 	}
-	f := &File{Organization: org, Fingerprint: sha256.Sum256(raw)}
-	if len(envelope.FormerSigningKey) != 0 || len(envelope.FormerSignature) != 0 {
-		if len(envelope.FormerSigningKey) != ed25519.PublicKeySize || bytes.Equal(envelope.FormerSigningKey, org.SigningKey) ||
-			!ed25519.Verify(envelope.FormerSigningKey, message(envelope.Payload), envelope.FormerSignature) {
-			return nil, ErrInvalid
-		}
-		f.FormerSigningKey = envelope.FormerSigningKey
+	key, err := orgca.Verify(envelope.Certificate, org.Authorities, at)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
+	if !ed25519.Verify(key, message(envelope.Payload), envelope.Signature) {
+		return nil, ErrInvalid
+	}
+	f := &File{Organization: org, Certificate: envelope.Certificate, Fingerprint: sha256.Sum256(raw)}
 	if org.Mdm != nil {
 		if err := checkMDM(org.Mdm, now); err != nil {
 			return nil, err
@@ -97,12 +107,15 @@ func Read(raw []byte, now time.Time) (*File, error) {
 const MaxAhead = 24 * time.Hour
 
 // Accept is Read for a file taken in, at the installation, from a key or
-// for an enrollment: dated besides no later than now plus MaxAhead, since a
-// file dated far ahead would stop every file after it (Continues). A file
-// kept, read again, is not held to it, the clock of the computer possibly
-// moved back since.
+// for an enrollment: its certificate and its CA valid at now, by the clock
+// of the computer, never an exception (ARCHITECTURE.md 6.0, « Heure »);
+// dated besides no later than now plus MaxAhead, since a file dated far
+// ahead would stop every file after it (Continues). A file kept, read
+// again, is not held to them, the clock of the computer possibly moved
+// back since, and its certificate expiring after it was taken in. No
+// revocation list is known before the MDM gives one.
 func Accept(raw []byte, now time.Time) (*File, error) {
-	f, err := Read(raw, now)
+	f, err := read(raw, now, orgca.At{Now: now})
 	if err != nil {
 		return nil, err
 	}
@@ -132,18 +145,17 @@ func checkMDM(m *enrollmentv1.Mdm, now time.Time) error {
 
 // Continues tells whether f may take the place of prev, the file sealed in
 // an ISO or the one the installation left (ARCHITECTURE.md 6.0): signed by
-// its key, or by a new key that its key signed too, and not older. One
-// change of key only: after two, a new ISO.
+// a key that a CA prev names certifies, and not older. A key replaced, or
+// a CA, is so followed: a new CA comes in a file signed by a key of the
+// former, which names both, before one signed by a key of the new.
 func (f *File) Continues(prev *File) bool {
-	return f.SignedUnix >= prev.SignedUnix && (bytes.Equal(f.SigningKey, prev.SigningKey) ||
-		(f.FormerSigningKey != nil && bytes.Equal(f.FormerSigningKey, prev.SigningKey)))
+	return f.SignedUnix >= prev.SignedUnix && orgca.Certifies(prev.Authorities, f.Certificate)
 }
 
-// Sign makes the file of org, dated now, signed by key, which must be
-// org's, and by former for a change of key (nil otherwise). The result is
-// checked by Read.
-func Sign(org *enrollmentv1.Organization, key, former ed25519.PrivateKey, now time.Time) ([]byte, error) {
-	if len(key) != ed25519.PrivateKeySize || !bytes.Equal(key.Public().(ed25519.PublicKey), org.SigningKey) {
+// Sign makes the file of org, dated now, signed by signer, which one of
+// org's authorities certifies. The result is checked by Accept at now.
+func Sign(org *enrollmentv1.Organization, signer orgca.Signer, now time.Time) ([]byte, error) {
+	if signer.Check() != nil {
 		return nil, ErrInvalid
 	}
 	org.SignedUnix = now.Unix()
@@ -151,19 +163,13 @@ func Sign(org *enrollmentv1.Organization, key, former ed25519.PrivateKey, now ti
 	if err != nil {
 		return nil, err
 	}
-	envelope := &enrollmentv1.OrganizationFile{Payload: payload, Signature: ed25519.Sign(key, message(payload))}
-	if former != nil {
-		if len(former) != ed25519.PrivateKeySize {
-			return nil, ErrInvalid
-		}
-		envelope.FormerSigningKey = former.Public().(ed25519.PublicKey)
-		envelope.FormerSignature = ed25519.Sign(former, message(payload))
-	}
-	raw, err := encoding.Marshal(envelope)
+	raw, err := encoding.Marshal(&enrollmentv1.OrganizationFile{
+		Payload: payload, Signature: ed25519.Sign(signer.Key, message(payload)), Certificate: signer.Certificate,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := Read(raw, now); err != nil {
+	if _, err := Accept(raw, now); err != nil {
 		return nil, err
 	}
 	return raw, nil
