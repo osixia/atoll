@@ -1671,6 +1671,17 @@ message Response {
   // (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »);
   // unspecified otherwise.
   OrganizationView organization_view = 115;
+  // On a new computer, in every response while the export folder beside
+  // an organization file taken at the welcome screen is copied
+  // (ACTION_USE_ORGANIZATION_FILE): how far; none otherwise
+  // (ARCHITECTURE.md 6.0, « Fichier d’organisation »).
+  OrganizationExportCopy organization_export = 116;
+}
+
+// OrganizationExportCopy is how far the copy of an export folder is, in
+// percent of the bytes of its streams and sealed parts copied.
+message OrganizationExportCopy {
+  uint32 percent = 1;
 }
 
 // OrganizationView is what the MDM of the organisation is given of this

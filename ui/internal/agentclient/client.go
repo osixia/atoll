@@ -208,6 +208,9 @@ type Client struct {
 	// stationLock is the lock of the computer, as the last response said.
 	stationLock  *agentv1.StationLock
 	lockInstance uint64
+	// organizationExport is how far the copy of the export folder of an
+	// organization file is, as the last response said, -1 without.
+	organizationExport int
 	// battery is the battery as osixia-atoll-agent watches it, likewise.
 	battery *agentv1.BatteryGuard
 	// startOffAt is the last minute of the start screen left alone, likewise.
@@ -401,6 +404,10 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 			c.stationLock = proto.Clone(l).(*agentv1.StationLock)
 			c.lockInstance = response.Instance
 		}
+	}
+	c.organizationExport = -1
+	if e := response.OrganizationExport; e != nil && e.Percent <= 100 {
+		c.organizationExport = int(e.Percent)
 	}
 	c.isletInstances = map[string]string{}
 	for id, instance := range response.IsletInstances {

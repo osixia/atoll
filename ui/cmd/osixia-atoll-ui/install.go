@@ -35,7 +35,10 @@ type InstallView struct {
 	Organization *StartOrganization `json:"organization"`
 	FileKey      bool               `json:"fileKey"`
 	Percent      int                `json:"percent"`
-	Stopped      *InstallStop       `json:"stopped,omitempty"`
+	// ExportPercent: while the export folder of the organization file is
+	// copied, how far, in percent; nil otherwise.
+	ExportPercent *int         `json:"exportPercent,omitempty"`
+	Stopped       *InstallStop `json:"stopped,omitempty"`
 	// repair: Secure Boot only turned off, to turn on again; done: a
 	// repair, not an installation.
 	SecureBootOff bool `json:"secureBootOff,omitempty"`
@@ -74,6 +77,10 @@ func installView(s *installv1.State) InstallView {
 		SecureBootOff: s.GetSecureBootOff(), Repaired: s.GetRepaired()}
 	if v.Phase == "" {
 		v.Phase = "unavailable"
+	}
+	if s.ExportPercent != nil {
+		p := int(min(s.GetExportPercent(), 100))
+		v.ExportPercent = &p
 	}
 	for _, d := range s.GetDisks() {
 		v.Disks = append(v.Disks, InstallDisk{ID: d.Id, Size: d.Size, Model: d.Model, Empty: d.Empty})

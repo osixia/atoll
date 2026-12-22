@@ -73,6 +73,17 @@ func (w *window) progress(percent uint32) {
 	w.update(func(s *installv1.State) { s.Percent = percent })
 }
 
+// exportProgress tells how far the copy of the export folder of the
+// organization file is, in percent; -1, ended.
+func (w *window) exportProgress(percent int) {
+	w.update(func(s *installv1.State) {
+		s.ExportPercent = nil
+		if percent >= 0 {
+			s.ExportPercent = proto.Uint32(uint32(min(percent, 100)))
+		}
+	})
+}
+
 // stop shows why the installation stopped, and whether something was
 // written.
 func (w *window) stop(err error) {

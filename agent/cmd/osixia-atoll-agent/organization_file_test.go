@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -657,9 +658,14 @@ func TestUseOrganizationFileExportBeside(t *testing.T) {
 			refused(name+" "+filepath.Ext(p), altered, raw)
 		}
 	}
-	// Whole: taken, applied with its people.
-	if err := useOrganizationFile(ctx, dir, raw, key, at, tr, true, now); err != nil {
+	// Whole: taken, applied with its people, how far told while it is
+	// copied, and no more once done.
+	var seen []int
+	if err := useOrganizationFile(ctx, dir, raw, watchedKey{key, &seen}, at, tr, true, now); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Contains(seen, 0) || !slices.Contains(seen, 100) || organizationExport.get() != -1 {
+		t.Fatal("progress of the copy", seen, organizationExport.get())
 	}
 	if !bytes.Equal(keptExport(), print) || store.Organization().Name != "Orga" {
 		t.Fatal("export beside the file not taken", store.Organization())
@@ -678,6 +684,35 @@ func TestUseOrganizationFileExportBeside(t *testing.T) {
 	// Kept now: the same file again needs no key.
 	if err := useOrganizationFile(ctx, dir, raw, nil, nil, tr, true, now); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// watchedKey notes how far the copy is told at each read.
+type watchedKey struct {
+	fakeKey
+	seen *[]int
+}
+
+func (k watchedKey) ReadPart(bus, p string, offset uint64, length uint32) ([]byte, error) {
+	*k.seen = append(*k.seen, organizationExport.get())
+	return k.fakeKey.ReadPart(bus, p, offset, length)
+}
+
+// Every response tells how far the copy is while it goes on, a change of
+// the state each time it moves, and nothing after.
+func TestExportCopyInResponses(t *testing.T) {
+	before := stateChanges.revision
+	organizationExport.set(40)
+	defer organizationExport.set(-1)
+	if r := withExportCopy(&agentv1.Response{}); r.OrganizationExport.GetPercent() != 40 || stateChanges.revision == before {
+		t.Fatal("progress not told", r.OrganizationExport)
+	}
+	organizationExport.set(-1)
+	if r := withExportCopy(&agentv1.Response{}); r.OrganizationExport != nil {
+		t.Fatal("progress told once ended")
+	}
+	if withExportCopy(nil) != nil {
+		t.Fatal("a response made")
 	}
 }
 

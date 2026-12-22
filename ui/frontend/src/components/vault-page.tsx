@@ -63,6 +63,9 @@ export interface VaultView {
   organization: Organization | null;
   // A new computer on our ISO: the welcome offers « Utiliser un fichier d’organisation ».
   organizationFile?: boolean;
+  // While the settings beside the organisation file taken are copied, how
+  // far, from 0 to 100.
+  organizationExport?: number;
   // The enrollment by a key under way, as osixia-atoll-agent says it.
   enrollment?: Enrollment;
   retryAfter: number; error: string;
@@ -499,7 +502,7 @@ function FirstStart({view, setView}: {view: VaultView; setView: SetView}) {
   const icon = step === 'secret' && view.keyOffered && (view.keyRequired || choices.useKey) ? KeyRound : stepIcons[step];
   return <StepsWindow view={view} setView={setView} label="Premier démarrage" steps={steps.map(s => stepNames[s])} at={at} reached={reached} busy={finishing} go={go} screen={screen} icon={icon}
     below={<StartOffLine offAt={view.startOffAt} battery={view.battery}/>}>
-    {step === 'welcome' ? <Welcome organization={view.organization} organizationFile={!!view.organizationFile} islets={!!view.islets} last={last} busy={finishing} next={() => forward(choices)}/>
+    {step === 'welcome' ? <Welcome organization={view.organization} organizationFile={!!view.organizationFile} exportPercent={view.organizationExport} islets={!!view.islets} last={last} busy={finishing} next={() => forward(choices)}/>
       : step === 'admission' ? <Admission view={view} setView={setView} last={last} busy={finishing} back={back} next={() => forward(choices)}/>
       : step === 'protect' ? <Protect useKey={choices.useKey} setUseKey={useKey => setChoices(c => ({...c, useKey, secret: '', again: ''}))} last={last} busy={finishing} back={back} next={() => forward(choices)}/>
       : <Secret view={view} setView={setView} first={{choices, setChoices, last, busy: finishing, back, next: forward}}/>}
@@ -751,7 +754,7 @@ function managedWelcome(organization: Organization, islets: boolean): Point[] {
 
 // The welcome: its title, what Osixia Atoll lets the person do in three
 // cards, and one button.
-function Welcome({organization, organizationFile, islets, last, busy, next}: {organization: Organization | null; organizationFile: boolean; islets: boolean; last: boolean; busy: boolean; next: () => void}) {
+function Welcome({organization, organizationFile, exportPercent, islets, last, busy, next}: {organization: Organization | null; organizationFile: boolean; exportPercent?: number; islets: boolean; last: boolean; busy: boolean; next: () => void}) {
   const points = organization ? managedWelcome(organization, islets) : welcome;
   return <>
     <Heading title={<>Bienvenue,<br/>votre nouvel atoll vous attend.</>}>
@@ -762,7 +765,7 @@ function Welcome({organization, organizationFile, islets, last, busy, next}: {or
     <ul className="mt-12 grid gap-4 sm:grid-cols-3">
       {points.map(({icon, title, text}) => <li key={title}><IconCard gradient icon={icon} title={title}>{text}</IconCard></li>)}
     </ul>
-    <Actions aside={organizationFile && <OrganizationFile disabled={busy}/>}>
+    <Actions aside={organizationFile && <OrganizationFile disabled={busy} exportPercent={exportPercent}/>}>
       <Button autoFocus size="lg" className="px-8" disabled={busy} onClick={next}>{busy && <Spinner/>}{last ? 'Terminer' : 'Commencer'}</Button>
     </Actions>
   </>;
@@ -774,8 +777,10 @@ const fileKey = (f: USBFile) => `${f.busId}:${f.path}`;
 // key, read and checked by osixia-atoll-agent, which takes it in place of
 // the one of this computer, or says why not (ARCHITECTURE.md 6.0); taken,
 // the window starts again with what it sets. The keys are searched again
-// while it is open: a key plugged in shows its files without a click.
-function OrganizationFile({disabled}: {disabled: boolean}) {
+// while it is open: a key plugged in shows its files without a click. The
+// settings beside the file, copied from the key, say how far
+// (exportPercent).
+function OrganizationFile({disabled, exportPercent}: {disabled: boolean; exportPercent?: number}) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<USBFile[] | null>(null);
@@ -822,7 +827,12 @@ function OrganizationFile({disabled}: {disabled: boolean}) {
       {files !== null && files.length > 0 && <SettingsChoices aria-label="Fichiers trouvés sur les clés USB" disabled={busy} value={chosen} onValueChange={setChosen}>
         {files.map(f => <SettingsChoice key={fileKey(f)} id={`${id}-${fileKey(f)}`} value={fileKey(f)} title={<span className="break-all">{f.name}</span>}/>)}
       </SettingsChoices>}
-      {busy && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner/>Lecture du fichier…</p>}
+      {busy && (exportPercent === undefined
+        ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner/>Lecture du fichier…</p>
+        : <div className="grid gap-2">
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums"><Spinner/>Copie des réglages de votre organisation… {exportPercent} %</p>
+          <Progress value={exportPercent} aria-label="Copie des réglages de votre organisation"/>
+        </div>)}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <DialogFooter>
         <DialogClose asChild><Button variant="ghost" disabled={busy}>Annuler</Button></DialogClose>

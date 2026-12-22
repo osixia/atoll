@@ -191,6 +191,13 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		return stopped(installv1.StopKind_STOP_KIND_ORGANIZATION_FILE, "Ce fichier d’organisation ne convient pas",
 			"Le fichier de la clé USB n’est pas signé par l’organisation de cette clé d’installation. Retirez-le, ou utilisez la clé d’installation qui va avec, puis recommencez.", err)
 	}
+	// The export folder beside the file followed, checked before anything
+	// is written, copied at the end (keepOrganization).
+	export, err := exportOf(org)
+	if err != nil {
+		return exportStop(org.Sealed, err)
+	}
+	defer export.Close()
 	media := filepath.Join(work, "iso")
 	if err := mount(ctx, iso, media, "iso9660", "ro,nodev,nosuid,noexec"); err != nil {
 		return err
@@ -236,7 +243,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		// With an organization file and no plan, no question and no erase.
 		w.update(func(s *installv1.State) {
 			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil || len(sources.mounts) > 0
-			s.Organization = organizationShown(org, sealedDir)
+			s.Organization = organizationShown(org, org.Dir)
 		})
 	}
 	found, sequences, err := candidates("/sys/block", isoDisk)
@@ -367,7 +374,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		}
 	}
 	if org != nil {
-		if err := keepOrganization(data, org, sealedDir); err != nil {
+		if err := keepOrganization(ctx, data, org, export, w.exportProgress); err != nil {
 			return written(err)
 		}
 		say("organization file kept for the first start (%x)", org.Fingerprint[:8])

@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +13,9 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/policybundle"
+	"github.com/osixia/atoll/agent/internal/transferfiles"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgca/orgcatest"
@@ -29,7 +35,7 @@ func orgFile(t *testing.T, authorities [][]byte, signer orgca.Signer, signed tim
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &candidate{f, raw}
+	return &candidate{File: f, Raw: raw}
 }
 
 // A file beside an ISO that seals one replaces it only when signed by a
@@ -73,37 +79,232 @@ func TestOrganizationFor(t *testing.T) {
 	}
 }
 
+// exportFile is an organization file that designates the export of print,
+// read in dir.
+func exportFile(t *testing.T, k *orgcatest.Org, print []byte, dir string, sealed bool) *candidate {
+	t.Helper()
+	raw, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: k.Authorities(), ExportManifest: print}, k.Signer, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := orgfile.Read(raw, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &candidate{File: f, Raw: raw, Dir: dir, Sealed: sealed}
+}
+
+// writeExport writes in dir an export folder of the organization name:
+// its manifest, a file and the stream of a document of a person. It gives
+// the print of the manifest and the name of the stream.
+func writeExport(t *testing.T, dir, name string) ([]byte, string) {
+	t.Helper()
+	background := []byte("le fond de " + name)
+	bgSum := sha256.Sum256(background)
+	document := bytes.Repeat([]byte("lettre "), 200_000)
+	docSum := sha256.Sum256(document)
+	bg, doc := hex.EncodeToString(bgSum[:]), hex.EncodeToString(docSum[:])
+	a := policybundle.Archive{Purpose: "restore", Organization: &policy.Organization{Name: name, Background: policy.FileRef(bg)},
+		People: []policybundle.Person{{Key: "lucie", Name: "Lucie", Settings: true, Files: []transferfiles.File{{Path: "Documents/lettre.txt", Print: doc, Size: int64(len(document))}}}}}
+	manifest, bundle, err := policybundle.SealArchive(a, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := bundle.SealFile(bg, background)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stream bytes.Buffer
+	if err := bundle.SealStream(doc, int64(len(document)), bytes.NewReader(document), &stream); err != nil {
+		t.Fatal(err)
+	}
+	export := filepath.Join(dir, installmedia.OrganizationExportDir)
+	if err := os.MkdirAll(export, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for file, data := range map[string][]byte{orgfile.ExportManifest: manifest, bg + policybundle.FileExt: sealed, doc + ".stream": stream.Bytes()} {
+		if err := os.WriteFile(filepath.Join(export, file), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	print := sha256.Sum256(manifest)
+	return print[:], doc + ".stream"
+}
+
+// keptExport is the print of the manifest of the export kept in data.
+func keptExport(data string) []byte {
+	b, err := os.ReadFile(filepath.Join(data, installmedia.OrganizationDataDir, installmedia.OrganizationExportDir, orgfile.ExportManifest))
+	if err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(b)
+	return sum[:]
+}
+
+// The export folder kept is the one beside the file followed: that of the
+// ISO for the sealed file, that of its key for a file on a key; copied
+// whole, each file checked, its progress told by whole percents.
 func TestKeepOrganization(t *testing.T) {
 	k := orgcatest.New()
-	org := orgFile(t, k.Authorities(), k.Signer, time.Now())
-	sealedDir, data := t.TempDir(), t.TempDir()
-	if err := os.MkdirAll(filepath.Join(sealedDir, "export/a"), 0o755); err != nil {
+	ctx := context.Background()
+	sealedDir, keyDir := t.TempDir(), t.TempDir()
+	sealedPrint, _ := writeExport(t, sealedDir, "Orga")
+	keyPrint, _ := writeExport(t, keyDir, "Orga changée")
+	for name, org := range map[string]*candidate{
+		"sealed": exportFile(t, k, sealedPrint, sealedDir, true),
+		"key":    exportFile(t, k, keyPrint, keyDir, false),
+	} {
+		export, err := exportOf(org)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		data := t.TempDir()
+		var told []int
+		if err := keepOrganization(ctx, data, org, export, func(p int) { told = append(told, p) }); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		export.Close()
+		if !bytes.Equal(keptExport(data), org.ExportManifest) {
+			t.Fatalf("%s: not the folder beside the file", name)
+		}
+		dir := filepath.Join(data, installmedia.OrganizationDataDir)
+		if b, err := os.ReadFile(filepath.Join(dir, orgfile.Name)); err != nil || !bytes.Equal(b, org.Raw) {
+			t.Fatalf("%s: file not kept: %v", name, err)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+			t.Fatalf("%s: left %v", name, entries)
+		}
+		if st, err := os.Stat(dir); err != nil || st.Mode().Perm() != 0o700 {
+			t.Fatal(st, err)
+		}
+		// Told from 0 to 100, a whole percent each time at most, then
+		// ended.
+		if len(told) < 4 || told[0] != 0 || told[len(told)-2] != 100 || told[len(told)-1] != -1 || len(told) > 103 {
+			t.Fatalf("%s: progress %v", name, told)
+		}
+		for i := 1; i < len(told)-1; i++ {
+			if told[i] <= told[i-1] {
+				t.Fatalf("%s: progress %v", name, told)
+			}
+		}
+	}
+	// Without an export, the file alone.
+	data := t.TempDir()
+	org := exportFile(t, k, nil, keyDir, false)
+	if export, err := exportOf(org); err != nil || export != nil {
+		t.Fatal(export, err)
+	}
+	if err := keepOrganization(ctx, data, org, nil, func(int) { t.Fatal("progress without a copy") }); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sealedDir, "export/a/c"), []byte("c"), 0o644); err != nil {
+	if keptExport(data) != nil {
+		t.Fatal("an export kept")
+	}
+}
+
+// A folder that is not the one the file designates is refused before
+// anything is written, and says what to do.
+func TestExportRefused(t *testing.T) {
+	k := orgcatest.New()
+	keyDir := t.TempDir()
+	print, stream := writeExport(t, keyDir, "Orga")
+	other := sha256.Sum256([]byte("another export"))
+	refused := func(name string, org *candidate, want error, kind installv1.StopKind) {
+		t.Helper()
+		export, err := exportOf(org)
+		if err == nil {
+			export.Close()
+			t.Fatalf("%s: accepted", name)
+		}
+		if want != nil && !errors.Is(err, want) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var s *stopError
+		if !errors.As(exportStop(org.Sealed, err), &s) || s.Kind != kind || s.Text == "" {
+			t.Fatalf("%s: %v", name, s)
+		}
+	}
+	refused("no folder", exportFile(t, k, print, t.TempDir(), false), errExportMissing, installv1.StopKind_STOP_KIND_ORGANIZATION_FILE)
+	refused("no folder on the ISO", exportFile(t, k, print, t.TempDir(), true), errExportMissing, installv1.StopKind_STOP_KIND_KEY)
+	refused("another folder", exportFile(t, k, other[:], keyDir, false), errExportOther, installv1.StopKind_STOP_KIND_ORGANIZATION_FILE)
+	org := exportFile(t, k, print, keyDir, false)
+	path := filepath.Join(keyDir, installmedia.OrganizationExportDir, stream)
+	whole, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := keepOrganization(data, org, sealedDir); err != nil {
+	for name, change := range map[string]func() error{
+		"short":   func() error { return os.WriteFile(path, whole[:len(whole)-1], 0o644) },
+		"long":    func() error { return os.WriteFile(path, append(bytes.Clone(whole), 0), 0o644) },
+		"missing": func() error { return os.Remove(path) },
+		"link": func() error {
+			os.Remove(path)
+			return os.Symlink("/etc/shadow", path)
+		},
+	} {
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		refused(name, org, nil, installv1.StopKind_STOP_KIND_ORGANIZATION_FILE)
+		os.Remove(path)
+		if err := os.WriteFile(path, whole, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A file altered at its size, or a copy interrupted, leaves nothing kept:
+// neither the folder nor the file, nor the copy begun.
+func TestKeepOrganizationInterrupted(t *testing.T) {
+	k := orgcatest.New()
+	keyDir := t.TempDir()
+	print, stream := writeExport(t, keyDir, "Orga")
+	org := exportFile(t, k, print, keyDir, false)
+	nothingKept := func(name string, data string) {
+		t.Helper()
+		if entries, _ := os.ReadDir(filepath.Join(data, installmedia.OrganizationDataDir)); len(entries) != 0 {
+			t.Fatalf("%s: left %v", name, entries)
+		}
+	}
+	// Interrupted.
+	export, err := exportOf(org)
+	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(data, installmedia.OrganizationDataDir)
-	if b, err := os.ReadFile(filepath.Join(dir, orgfile.Name)); err != nil || string(b) != string(org.Raw) {
+	defer export.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	data := t.TempDir()
+	var last int
+	err = keepOrganization(ctx, data, org, export, func(p int) {
+		last = p
+		if p > 0 {
+			cancel()
+		}
+	})
+	if err == nil {
+		t.Fatal("interrupted, kept")
+	}
+	if last != -1 {
+		t.Fatal("progress not ended", last)
+	}
+	nothingKept("interrupted", data)
+	// Altered at its size, after the check.
+	path := filepath.Join(keyDir, installmedia.OrganizationExportDir, stream)
+	b, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "export/a/c")); err != nil || string(b) != "c" {
+	b[len(b)/2] ^= 1
+	if err := os.WriteFile(path, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := os.Stat(dir); err != nil || st.Mode().Perm() != 0o700 {
-		t.Fatal(st, err)
+	data = t.TempDir()
+	err = keepOrganization(context.Background(), data, org, export, func(int) {})
+	var s *stopError
+	if !errors.As(err, &s) || s.Kind != installv1.StopKind_STOP_KIND_ORGANIZATION_FILE {
+		t.Fatal("altered, kept", err)
 	}
-	// A link is never carried to the computer.
-	other := t.TempDir()
-	if err := os.Symlink("/etc/shadow", filepath.Join(sealedDir, "export/link")); err != nil {
-		t.Fatal(err)
-	}
-	if err := keepOrganization(other, org, sealedDir); err == nil {
-		t.Fatal("link copied")
-	}
+	nothingKept("altered", data)
 }
 
 func TestVolumes(t *testing.T) {
@@ -146,7 +347,7 @@ func TestOrganizationShown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return organizationShown(&candidate{f, raw}, sealedDir).Name
+		return organizationShown(&candidate{File: f, Raw: raw}, sealedDir).Name
 	}
 	print := sha256.Sum256(manifest)
 	other := sha256.Sum256([]byte("other"))

@@ -119,6 +119,10 @@ message State {
   bool secure_boot_off = 13;
   // PHASE_DONE: a repair, not an installation.
   bool repaired = 14;
+  // PHASE_INSTALLING: the export folder of the organization file being
+  // copied, how far, in percent of its bytes; none otherwise
+  // (ARCHITECTURE.md 6.0, « Fichier d’organisation »).
+  optional uint32 export_percent = 16;
 }
 
 message Response {

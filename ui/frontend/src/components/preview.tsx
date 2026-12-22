@@ -110,6 +110,7 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'installation-organisation', label: 'Fichier d’organisation, en cours', render: install({organization, phase: 'installing'})},
     {id: 'installation-organisation-fin', label: 'Fichier d’organisation, terminée', render: install({organization, phase: 'done'})},
     {id: 'installation-organisation-cle', label: 'Fichier sur une autre clé, en cours', render: install({organization, fileKey: true, phase: 'installing'})},
+    {id: 'installation-organisation-reglages', label: 'Fichier sur une autre clé, copie des réglages', render: install({organization, fileKey: true, phase: 'installing', percent: 75, exportPercent: 40})},
     {id: 'installation-organisation-cle-fin', label: 'Fichier sur une autre clé, terminée', render: install({organization, fileKey: true, phase: 'done'})},
     {id: 'installation-deux-fichiers', label: 'Arrêt : deux fichiers d’organisation', render: stopped('Deux fichiers d’organisation', 'Les clés USB branchées portent chacune un fichier d’organisation. Ne laissez que la clé du bon fichier, puis redémarrez sur la clé d’installation.', Usb)},
     {id: 'installation-fichier-refuse', label: 'Arrêt : fichier d’une autre organisation', render: stopped('Ce fichier d’organisation ne convient pas', 'Le fichier de la clé USB n’est pas signé par l’organisation de cette clé d’installation. Retirez-le, ou utilisez la clé d’installation qui va avec, puis recommencez.', FileWarning)},

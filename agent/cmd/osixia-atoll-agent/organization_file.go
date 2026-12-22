@@ -24,7 +24,6 @@ import (
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
-	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/strictjson"
@@ -608,101 +607,12 @@ func (t *policyTransfer) bringExport(ctx context.Context, dir string, key keyFil
 	return os.RemoveAll(former)
 }
 
-// exportPart is a file of an export folder, by name, as it is checked
-// while it is copied: whole files, read and checked by their print (file,
-// header); streams, of size bytes exactly, opened as the import opens them
-// (stream, the print and the size of what they hold); the sealed part of
-// a person, of size bytes exactly, which her code alone opens.
-type exportPart struct {
-	name, print  string
-	size, stored int64
-	kind         exportPartKind
-}
-
-type exportPartKind int
-
-const (
-	partFile exportPartKind = iota
-	partHeader
-	partStream
-	partSealed
-)
-
-// bound is the most the part takes.
-func (p exportPart) bound() int64 {
-	switch p.kind {
-	case partFile:
-		return policyFileMax
-	case partHeader:
-		return policybundle.MaxFile
-	}
-	return p.size
-}
-
-// exportParts are the files of the export of b but its manifest, as the
-// import reads them: those of its configurations (policy_transfer.go), the
-// disks of its islets and the data of each person (transfer_pending.go),
-// or the sealed part of one exported with an activation code
-// (transfer_activation.go). A name given twice, as a file of a person and
-// the disk of an islet, holds the same.
-func exportParts(b *policybundle.Bundle) ([]exportPart, error) {
-	parts := map[string]exportPart{}
-	add := func(p exportPart) error {
-		if !policy.ValidFilePrint(p.print) || p.kind >= partStream && p.size <= 0 {
-			return errors.New("export: a file not valid")
-		}
-		if q, ok := parts[p.name]; ok && q != p {
-			return errors.New("export: a file named twice")
-		}
-		parts[p.name] = p
-		return nil
-	}
-	stream := func(print string, stored int64) error {
-		return add(exportPart{name: print + ".stream", print: print, size: streamSize(b, stored), stored: stored, kind: partStream})
-	}
-	for _, print := range b.Files {
-		if err := add(exportPart{name: print + policybundle.FileExt, print: print, kind: partFile}); err != nil {
-			return nil, err
-		}
-	}
-	for _, im := range b.Archive.Images {
-		m, err := isletfile.ParseManifest(im.Manifest)
-		if err != nil {
-			return nil, err
-		}
-		if err := stream(m.Disk.SHA256, m.Disk.Size); err != nil {
-			return nil, err
-		}
-	}
-	for _, person := range b.Archive.People {
-		if v := person.Activation; v != nil {
-			if err := add(exportPart{name: v.Header + policybundle.PersonExt, print: v.Header, kind: partHeader}); err != nil {
-				return nil, err
-			}
-			for _, s := range v.Streams {
-				if err := add(exportPart{name: s.Name + policybundle.SealedExt, print: s.Name, size: s.Size, kind: partSealed}); err != nil {
-					return nil, err
-				}
-			}
-			continue
-		}
-		for _, f := range person.Files {
-			if err := stream(f.Print, f.StoredSize()); err != nil {
-				return nil, err
-			}
-		}
-	}
-	list := make([]exportPart, 0, len(parts))
-	for _, p := range parts {
-		list = append(list, p)
-	}
-	return list, nil
-}
-
 // copyExport copies the export folder beside the organization file at on
 // key into a new folder of dir, which it gives: its manifest, of the print
-// manifest, then the files it names, each checked (exportPart), refused
-// short, long, altered or missing; the place they take checked first.
+// manifest, then the files it names, each checked
+// (policybundle.Bundle.CopyPart), refused short, long, altered or missing;
+// the place they take checked first. How far it is, in every response
+// while it goes on (organizationExport).
 func copyExport(ctx context.Context, dir string, key keyFiles, at *agentv1.UsbFile, manifest []byte) (_ string, err error) {
 	bus, folder := at.BusId, path.Join(path.Dir(at.Path), installmedia.OrganizationExportDir)
 	data, err := readWhole(ctx, key, bus, folder+"/"+policybundle.FileName, policybundle.MaxFile)
@@ -716,13 +626,13 @@ func copyExport(ctx context.Context, dir string, key keyFiles, at *agentv1.UsbFi
 	if err != nil {
 		return "", err
 	}
-	parts, err := exportParts(b)
+	parts, err := b.Parts()
 	if err != nil {
 		return "", err
 	}
 	needed := int64(len(data))
 	for _, p := range parts {
-		needed += p.bound()
+		needed += p.Bound()
 	}
 	if err := checkTransferSpace(dir, needed); err != nil {
 		return "", err
@@ -736,15 +646,17 @@ func copyExport(ctx context.Context, dir string, key keyFiles, at *agentv1.UsbFi
 			os.RemoveAll(copied)
 		}
 	}()
+	progress := policybundle.NewProgress(policybundle.PartsSize(parts), organizationExport.set)
+	defer organizationExport.set(-1)
 	if err := writeAtomic(filepath.Join(copied, policybundle.FileName), data); err != nil {
 		return "", err
 	}
 	for _, p := range parts {
-		if err := copyExportPart(ctx, filepath.Join(copied, p.name), key, bus, folder+"/"+p.name, b, p); err != nil {
+		if err := copyExportPart(ctx, filepath.Join(copied, p.Name), key, bus, folder+"/"+p.Name, b, p, progress.Add); err != nil {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
-			return "", fmt.Errorf("%s: %w", p.name, err)
+			return "", fmt.Errorf("%s: %w", p.Name, err)
 		}
 	}
 	if err := syncTransferDirectory(copied); err != nil {
@@ -755,57 +667,51 @@ func copyExport(ctx context.Context, dir string, key keyFiles, at *agentv1.UsbFi
 
 // copyExportPart copies the file name of the key, p, to dest, checked as p
 // says; a stream streamed.
-func copyExportPart(ctx context.Context, dest string, key keyFiles, bus, name string, b *policybundle.Bundle, p exportPart) error {
-	var data []byte
-	if p.kind == partFile || p.kind == partHeader {
-		var err error
-		if data, err = readWhole(ctx, key, bus, name, int(p.bound())); err != nil {
-			return err
-		}
-		if p.kind == partFile {
-			if _, err := b.OpenFile(p.print, data); err != nil {
-				return err
-			}
-		} else if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != p.print {
-			return errors.New("not the one the export names")
-		}
-	}
+func copyExportPart(ctx context.Context, dest string, key keyFiles, bus, name string, b *policybundle.Bundle, p policybundle.Part, counted func(int64)) error {
 	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
-	if data != nil {
-		if _, err := out.Write(data); err != nil {
-			return err
-		}
-		return out.Sync()
-	}
-	counted := &countingWriter{w: out}
-	from := contextReader{ctx: ctx, r: &keyReader{usb: key, bus: bus, file: name, remaining: p.size + 1}}
-	if p.kind == partStream {
-		err = b.OpenStream(p.print, p.stored, io.TeeReader(from, counted), io.Discard)
-	} else {
-		_, err = io.Copy(counted, from)
-	}
-	if err != nil {
+	from := contextReader{ctx: ctx, r: &keyReader{usb: key, bus: bus, file: name, remaining: p.Bound() + 1}}
+	if err := b.CopyPart(p, from, out, counted); err != nil {
 		return err
-	}
-	if counted.n != p.size {
-		return fmt.Errorf("%d bytes, not those of the export", counted.n)
 	}
 	return out.Sync()
 }
 
-type countingWriter struct {
-	w io.Writer
-	n int64
+// exportCopy is how far the copy of an export folder beside an
+// organization file is, in percent, -1 without: one copy at a time
+// (withOrganizationFile), each change a change of the state.
+type exportCopy struct {
+	mu      sync.Mutex
+	percent int
 }
 
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += int64(n)
-	return n, err
+var organizationExport = exportCopy{percent: -1}
+
+func (e *exportCopy) set(p int) {
+	e.mu.Lock()
+	changed := e.percent != p
+	e.percent = p
+	e.mu.Unlock()
+	if changed {
+		stateChanges.bump()
+	}
+}
+
+func (e *exportCopy) get() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.percent
+}
+
+// withExportCopy tells, in response, how far the copy is while it goes on.
+func withExportCopy(response *agentv1.Response) *agentv1.Response {
+	if p := organizationExport.get(); response != nil && p >= 0 {
+		response.OrganizationExport = &agentv1.OrganizationExportCopy{Percent: uint32(p)}
+	}
+	return response
 }
 
 // withOrganizationFile serves ACTION_USE_ORGANIZATION_FILE: the file read
@@ -836,14 +742,14 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 				response.Error = err.Error()
 			}
 			response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
-			return response
+			return withExportCopy(response)
 		}
 		if r.Action != agentv1.Action_ACTION_USE_ORGANIZATION_FILE {
 			response := call(ctx, r)
 			if response != nil {
 				response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
 			}
-			return response
+			return withExportCopy(response)
 		}
 		mu.Lock()
 		side := keysSide(usbNow(), computer)

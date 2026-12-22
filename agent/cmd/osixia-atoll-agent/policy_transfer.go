@@ -557,7 +557,7 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 }
 
 // policyFileMax bounds a file of an export as it is on the key, sealed.
-const policyFileMax = 16<<20 + 64
+const policyFileMax = policybundle.MaxSealedFile
 
 func networks(n int) string {
 	if n == 1 {

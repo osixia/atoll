@@ -48,6 +48,9 @@ export interface InstallView {
   fileKey?: boolean;
   // How far the installation is, from 0 to 100; the preview plays it.
   percent?: number;
+  // While the export folder of the organisation file is copied, how far,
+  // from 0 to 100.
+  exportPercent?: number;
   // The preview only: the step shown first, the ones before it reached.
   start?: number;
 }
@@ -396,7 +399,8 @@ function InstallProgress({percent}: {percent: number}) {
 const keysWords = (fileKey?: boolean) => fileKey ? 'les clés USB' : 'la clé USB';
 
 // shown: how far the installer is; without, played, as in the preview.
-function Installing({percent: shown, onDone, organization, fileKey}: {percent?: number; onDone?: () => void; organization?: Organization | null; fileKey?: boolean}) {
+// exportPercent: the settings of the organisation being copied, how far.
+function Installing({percent: shown, exportPercent, onDone, organization, fileKey}: {percent?: number; exportPercent?: number; onDone?: () => void; organization?: Organization | null; fileKey?: boolean}) {
   const [played, setPercent] = useState(0);
   const percent = shown ?? played;
   useEffect(() => {
@@ -410,6 +414,7 @@ function Installing({percent: shown, onDone, organization, fileKey}: {percent?: 
   if (organization) return <div className="grid gap-10">
     <DiscHeading icon={HardDriveDownload} title="Préparation de cet ordinateur">Pour {organization.name}. Rien à faire : ne retirez pas {keysWords(fileKey)} avant la fin.</DiscHeading>
     <InstallProgress percent={percent}/>
+    {exportPercent !== undefined && <p role="status" className="text-center text-[15px] text-muted-foreground tabular-nums">Copie des réglages de votre organisation… {exportPercent} %</p>}
   </div>;
   return <div className="flex flex-1 flex-col">
     <Heading title="Installation en cours">Ne retirez pas {keysWords(fileKey)} avant la fin.</Heading>
@@ -471,7 +476,7 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
           </DiscHeading>
           : phase === 'done' ? <Done fileKey={install.fileKey} left={left} repaired={install.repaired || fixed} powerOff={live?.powerOff}/>
           : phase === 'repair' ? <Repair secureBootOff={install.secureBootOff} choose={live ? live.repair : async again => { if (again) { setFixed(true); setPhase('done'); } return ''; }} powerOff={live?.powerOff}/>
-          : <Installing percent={install.percent} organization={view.organization} fileKey={install.fileKey} onDone={() => setPhase('done')}/>}
+          : <Installing percent={install.percent} exportPercent={install.exportPercent} organization={view.organization} fileKey={install.fileKey} onDone={() => setPhase('done')}/>}
       </StartPanel>{phase === 'done' && <OffCountdown left={left}/>}</div>
     </main>
   </Bare>;

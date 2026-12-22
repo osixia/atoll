@@ -424,13 +424,7 @@ func captureBaseNames(tree *transferfiles.Tree, person *policybundle.Person) err
 	}
 	return nil
 }
-func streamSize(b *policybundle.Bundle, size int64) int64 {
-	overhead := int64(5)
-	if b.Protected {
-		overhead += 28
-	}
-	return size + ((size+policybundle.ChunkSize-1)/policybundle.ChunkSize+1)*overhead
-}
+func streamSize(b *policybundle.Bundle, size int64) int64 { return b.StreamSize(size) }
 
 // isDownload tells a download in progress of the interface, never exported:
 // it is fetched again on the computer that needs it.

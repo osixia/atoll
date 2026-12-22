@@ -105,6 +105,10 @@ type VaultView struct {
 	// « Utiliser un fichier d’organisation » (ARCHITECTURE.md 6.0);
 	// osixia-atoll-agent decides, refusing it once someone came.
 	OrganizationFile bool `json:"organizationFile"`
+	// OrganizationExport: while the export folder beside the organization
+	// file taken is copied, how far, in percent (followExport); nil
+	// otherwise.
+	OrganizationExport *int `json:"organizationExport,omitempty"`
 	// Enrollment: the enrollment of a new computer by a key under way, as
 	// osixia-atoll-agent says it (Response.enrollment); the window shows it
 	// in place of the first start.
@@ -704,20 +708,27 @@ func (v *VaultAPI) OrganizationFiles() (desktop.USBFiles, error) {
 // UseOrganizationFile gives f to osixia-atoll-agent, which takes it in
 // place of the organization file of this computer or refuses it; taken,
 // its people with it, the window starts again with what it sets.
+// The lock is not held during the call, for the view to tell how far the
+// copy of its export is meanwhile (followExport); osixia-atoll-agent takes
+// one file at a time.
 func (v *VaultAPI) UseOrganizationFile(f desktop.USBFile) (VaultView, error) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !v.view.OrganizationFile {
-		return v.view, errors.New("Cet ordinateur n’accepte plus de fichier d’organisation.")
+	allowed, view := v.view.OrganizationFile, v.view
+	v.mu.Unlock()
+	if !allowed {
+		return view, errors.New("Cet ordinateur n’accepte plus de fichier d’organisation.")
 	}
 	// Its export copied from the key and its people made, as an import.
 	ctx, cancel := context.WithTimeout(context.Background(), agentipc.TransferRequestTime)
 	defer cancel()
-	if _, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USE_ORGANIZATION_FILE, UsbFile: &agentv1.UsbFile{BusId: f.BusID, Path: f.Path, Size: f.Size}}); failure != "" {
-		return v.view, errors.New(failure)
+	stop := v.followExport(ctx)
+	_, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USE_ORGANIZATION_FILE, UsbFile: &agentv1.UsbFile{BusId: f.BusID, Path: f.Path, Size: f.Size}})
+	view = stop()
+	if failure != "" {
+		return view, errors.New(failure)
 	}
 	go v.finish()
-	return v.view, nil
+	return view, nil
 }
 
 // admit lets in the person of a computer that asks no code, once their

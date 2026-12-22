@@ -514,7 +514,11 @@ type State struct {
 	// here. Otherwise the firmware lost the keys, which the repair enrolls.
 	SecureBootOff bool `protobuf:"varint,13,opt,name=secure_boot_off,json=secureBootOff,proto3" json:"secure_boot_off,omitempty"`
 	// PHASE_DONE: a repair, not an installation.
-	Repaired      bool `protobuf:"varint,14,opt,name=repaired,proto3" json:"repaired,omitempty"`
+	Repaired bool `protobuf:"varint,14,opt,name=repaired,proto3" json:"repaired,omitempty"`
+	// PHASE_INSTALLING: the export folder of the organization file being
+	// copied, how far, in percent of its bytes; none otherwise
+	// (ARCHITECTURE.md 6.0, « Fichier d’organisation »).
+	ExportPercent *uint32 `protobuf:"varint,16,opt,name=export_percent,json=exportPercent,proto3,oneof" json:"export_percent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -640,6 +644,13 @@ func (x *State) GetRepaired() bool {
 	return false
 }
 
+func (x *State) GetExportPercent() uint32 {
+	if x != nil && x.ExportPercent != nil {
+		return *x.ExportPercent
+	}
+	return 0
+}
+
 type Response struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ProtocolVersion uint32                 `protobuf:"varint,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
@@ -726,7 +737,7 @@ const file_osixia_atoll_install_v1_install_proto_rawDesc = "" +
 	"\x05empty\x18\x04 \x01(\bR\x05empty\"6\n" +
 	"\fOrganization\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04logo\x18\x02 \x01(\tR\x04logo\"\x8a\x04\n" +
+	"\x04logo\x18\x02 \x01(\tR\x04logo\"\xc9\x04\n" +
 	"\x05State\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
@@ -744,7 +755,9 @@ const file_osixia_atoll_install_v1_install_proto_rawDesc = "" +
 	" \x01(\x0e2!.osixia.atoll.install.v1.StopKindR\bstopKind\x12\x18\n" +
 	"\awritten\x18\v \x01(\bR\awritten\x12&\n" +
 	"\x0fsecure_boot_off\x18\r \x01(\bR\rsecureBootOff\x12\x1a\n" +
-	"\brepaired\x18\x0e \x01(\bR\brepairedJ\x04\b\f\x10\r\"\x81\x01\n" +
+	"\brepaired\x18\x0e \x01(\bR\brepaired\x12*\n" +
+	"\x0eexport_percent\x18\x10 \x01(\rH\x00R\rexportPercent\x88\x01\x01B\x11\n" +
+	"\x0f_export_percentJ\x04\b\f\x10\r\"\x81\x01\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x124\n" +
 	"\x05state\x18\x02 \x01(\v2\x1e.osixia.atoll.install.v1.StateR\x05state\x12\x14\n" +
@@ -818,6 +831,7 @@ func file_osixia_atoll_install_v1_install_proto_init() {
 	if File_osixia_atoll_install_v1_install_proto != nil {
 		return
 	}
+	file_osixia_atoll_install_v1_install_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

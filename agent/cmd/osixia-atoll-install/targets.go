@@ -246,14 +246,14 @@ func applyChoices(etc, data string, c *installv1.Choices) error {
 }
 
 // organizationShown is what the window shows of the organization: its
-// name and logo, from the export the file designates, sealed with it in
-// sealedDir, read only when its manifest has the print the file's
-// signature covers (orgfile), and strictly (policybundle).
-func organizationShown(org *candidate, sealedDir string) *installv1.Organization {
-	if len(org.ExportManifest) == 0 || sealedDir == "" {
+// name and logo, from the export the file designates, beside it in dir,
+// read only when its manifest has the print the file's signature covers
+// (orgfile), and strictly (policybundle).
+func organizationShown(org *candidate, dir string) *installv1.Organization {
+	if len(org.ExportManifest) == 0 || dir == "" {
 		return &installv1.Organization{}
 	}
-	data, err := readBounded(filepath.Join(sealedDir, installmedia.OrganizationExportDir, orgfile.ExportManifest), orgfile.MaxExportManifest)
+	data, err := readBounded(filepath.Join(dir, installmedia.OrganizationExportDir, orgfile.ExportManifest), orgfile.MaxExportManifest)
 	if print := sha256.Sum256(data); err != nil || !bytes.Equal(print[:], org.ExportManifest) {
 		return &installv1.Organization{}
 	}
