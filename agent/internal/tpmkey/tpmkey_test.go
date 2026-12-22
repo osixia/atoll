@@ -114,3 +114,11 @@ func TestNoDevice(t *testing.T) {
 		t.Fatal("created without a TPM")
 	}
 }
+
+func TestOwnerProtected(t *testing.T) {
+	tpm := Emulator(t)
+	tpmkeytest.ProtectOwner(t, tpm)
+	if _, _, err := tpm.Create(); !errors.Is(err, ErrOwnerAuth) {
+		t.Fatalf("create under a protected owner: %v", err)
+	}
+}

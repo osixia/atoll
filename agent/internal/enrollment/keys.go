@@ -92,8 +92,10 @@ func (s *Store) signer(state *enrollmentv1.EnrollmentState) (crypto.Signer, erro
 }
 
 // newKeys makes the keys of a new enrollment: the signing key in the TPM
-// when the computer has one, a TPM that fails being an error to retry,
-// never a reason to fall back on software.
+// when the computer has one and its owner hierarchy is free, as on our ISO;
+// one the Linux of an added session protects by a value Atoll does not know
+// leaves a software key, said in the request. Any other failure of the TPM
+// is an error to retry, never a reason to fall back on software.
 func (s *Store) newKeys(organization []byte) (*enrollmentv1.EnrollmentState, crypto.Signer, error) {
 	var keys DeviceKeys = softwareKeys{}
 	storage := storageSoftware
@@ -101,6 +103,10 @@ func (s *Store) newKeys(organization []byte) (*enrollmentv1.EnrollmentState, cry
 		keys, storage = s.tpm, storageTPM
 	}
 	public, private, err := keys.Create()
+	if errors.Is(err, tpmkey.ErrOwnerAuth) {
+		keys, storage = softwareKeys{}, storageSoftware
+		public, private, err = keys.Create()
+	}
 	if err != nil {
 		return nil, nil, err
 	}

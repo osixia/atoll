@@ -142,3 +142,19 @@ func TestLostTPMKey(t *testing.T) {
 		t.Fatal("started again after a response was accepted")
 	}
 }
+
+// The Linux of an added session may protect the owner hierarchy: the key
+// is then made in software, and the request says so.
+func TestRequestSignedInSoftwareUnderProtectedOwner(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	org := newTestOrganization(t, now)
+	chip := tpmkeytest.Emulator(t)
+	tpmkeytest.ProtectOwner(t, chip)
+	request, err := openTestStore(t, storeDir(t), TPMKeys{TPM: chip}).Start(org.file, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req, err := contract.VerifyRequest(request, sha256.Sum256(org.file), now); err != nil || req.DeviceKeyStorage != storageSoftware {
+		t.Fatalf("request: %v %v", req.GetDeviceKeyStorage(), err)
+	}
+}

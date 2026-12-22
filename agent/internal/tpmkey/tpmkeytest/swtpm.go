@@ -12,8 +12,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-tpm/tpm2"
+	"github.com/google/go-tpm/tpm2/transport/linuxudstpm"
 	"github.com/osixia/atoll/agent/internal/tpmkey"
 )
+
+// ProtectOwner gives the owner hierarchy of the emulator an authorization
+// value, as the Linux of an added session may.
+func ProtectOwner(t testing.TB, tpm tpmkey.TPM) {
+	t.Helper()
+	chip, err := linuxudstpm.Open(tpm.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chip.Close()
+	if _, err := (tpm2.HierarchyChangeAuth{AuthHandle: tpm2.TPMRHOwner, NewAuth: tpm2.TPM2BAuth{Buffer: []byte("owner")}}).Execute(chip); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // Emulator starts swtpm with a fresh state, for the tests of this package
 // and of its callers. It never opens or clears this computer's TPM.

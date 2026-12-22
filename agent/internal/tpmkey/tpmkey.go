@@ -25,6 +25,12 @@ import (
 // this one before it was cleared. It does not come back.
 var ErrLost = errors.New("TPM key lost")
 
+// ErrOwnerAuth is a TPM whose owner hierarchy has an authorization value,
+// set by the Linux of an added session: Atoll does not know it and does not
+// ask for it. A failure of the owner authorization is not counted against
+// the dictionary attack lockout.
+var ErrOwnerAuth = errors.New("TPM owner hierarchy has an authorization value")
+
 // TPM is the TPM at Path, opened at each use: these are rare.
 type TPM struct {
 	Path       string
@@ -69,6 +75,10 @@ func (t TPM) open() (transport.TPM, tpm2.NamedHandle, func(), error) {
 		return nil, tpm2.NamedHandle{}, nil, err
 	}
 	r, err := tpm2.CreatePrimary{PrimaryHandle: tpm2.TPMRHOwner, InPublic: tpm2.New2B(tpm2.ECCSRKTemplate)}.Execute(tpm)
+	if errors.Is(err, tpm2.TPMRCBadAuth) || errors.Is(err, tpm2.TPMRCAuthFail) {
+		tpm.Close()
+		return nil, tpm2.NamedHandle{}, nil, ErrOwnerAuth
+	}
 	if err != nil {
 		tpm.Close()
 		return nil, tpm2.NamedHandle{}, nil, fmt.Errorf("storage key: %w", err)
