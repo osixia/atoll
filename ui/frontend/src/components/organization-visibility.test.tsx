@@ -15,7 +15,11 @@ test('without an MDM, nothing is said of what the organisation sees', () => {
 });
 
 test('with an MDM, the person reads all her organisation sees, and what it never does', () => {
-  const text = sees({organizationSees: 'state'});
+  // The journal, only with the secure journal on (ARCHITECTURE.md 13.2).
+  const without = sees({organizationSees: 'state'});
+  assert.ok(without.includes(organizationSeesWords.state));
+  assert.ok(!without.includes(organizationSeesWords.journal));
+  const text = sees({organizationSees: 'state', secureJournal: true});
   assert.ok(text.includes('Ce que voit votre organisation'));
   assert.ok(text.includes(organizationSeesWords.state));
   assert.ok(text.includes('tous vos îlots'));

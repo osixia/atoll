@@ -66,19 +66,6 @@ func TestWithVMReserved(t *testing.T) {
 	}
 }
 
-// The VM failed: the views of the devices say what still works.
-func TestUSBVMFallbackShown(t *testing.T) {
-	h := New()
-	h.USBVM = func() USBVM { return USBVM{Fallback: true} }
-	if s := h.Snapshot(); s.DevicesError == "" {
-		t.Fatal("fallback not shown")
-	}
-	h.USBVM = func() USBVM { return USBVM{} }
-	if s := h.Snapshot(); s.DevicesError != "" {
-		t.Fatalf("shown without fallback: %q", s.DevicesError)
-	}
-}
-
 // The agent decides what a device is, by more than what its functions tell.
 func TestWithVMNetworkAdapters(t *testing.T) {
 	items := withVM(nil, USBVM{Devices: []VMDevice{

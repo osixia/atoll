@@ -73,7 +73,10 @@ func (Report_Status) EnumDescriptor() ([]byte, []int) {
 	return file_osixia_atoll_clipboardrelay_v1_clipboardrelay_proto_rawDescGZIP(), []int{1, 0}
 }
 
-// Private SOCK_SEQPACKET control channel. Never contains clipboard bytes.
+// Private SOCK_SEQPACKET control channel. Never contains clipboard bytes:
+// a captured text gives only its size and SHA-256, a captured web address
+// only its host name, for the journal of osixia-atoll-agent (ARCHITECTURE.md
+// 11.7), which checks them as coming from an islet.
 // Deliver carries exactly one SCM_RIGHTS destination descriptor, supplied
 // only after osixia-atoll-agent rechecks its authorization. EOF cancels the relay.
 type Command struct {
@@ -121,8 +124,15 @@ func (x *Command) GetDeliver() bool {
 }
 
 type Report struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Report_Status          `protobuf:"varint,1,opt,name=status,proto3,enum=osixia.atoll.clipboardrelay.v1.Report_Status" json:"status,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status Report_Status          `protobuf:"varint,1,opt,name=status,proto3,enum=osixia.atoll.clipboardrelay.v1.Report_Status" json:"status,omitempty"`
+	// With STATUS_CAPTURED in the clipboard mode only: the size of the text
+	// and its SHA-256.
+	Size   uint32 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	Sha256 []byte `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// With STATUS_CAPTURED in the clipboard-url mode only: the host name of
+	// the address, in lower case, never its path, query, fragment or port.
+	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -164,15 +174,39 @@ func (x *Report) GetStatus() Report_Status {
 	return Report_STATUS_UNSPECIFIED
 }
 
+func (x *Report) GetSize() uint32 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *Report) GetSha256() []byte {
+	if x != nil {
+		return x.Sha256
+	}
+	return nil
+}
+
+func (x *Report) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
 var File_osixia_atoll_clipboardrelay_v1_clipboardrelay_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_clipboardrelay_v1_clipboardrelay_proto_rawDesc = "" +
 	"\n" +
 	"3osixia/atoll/clipboardrelay/v1/clipboardrelay.proto\x12\x1eosixia.atoll.clipboardrelay.v1\"#\n" +
 	"\aCommand\x12\x18\n" +
-	"\adeliver\x18\x01 \x01(\bR\adeliver\"\xaf\x01\n" +
+	"\adeliver\x18\x01 \x01(\bR\adeliver\"\xef\x01\n" +
 	"\x06Report\x12E\n" +
-	"\x06status\x18\x01 \x01(\x0e2-.osixia.atoll.clipboardrelay.v1.Report.StatusR\x06status\"^\n" +
+	"\x06status\x18\x01 \x01(\x0e2-.osixia.atoll.clipboardrelay.v1.Report.StatusR\x06status\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\rR\x04size\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\fR\x06sha256\x12\x12\n" +
+	"\x04host\x18\x04 \x01(\tR\x04host\"^\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fSTATUS_CAPTURED\x10\x01\x12\x14\n" +

@@ -26,5 +26,7 @@ func (p *API) About() about.Report {
 	if p.app.Gateway != nil {
 		c.Gateway = p.app.Gateway.Connected()
 	}
-	return c.Collect(ctx)
+	report := c.Collect(ctx)
+	p.app.latch(report)
+	return report
 }

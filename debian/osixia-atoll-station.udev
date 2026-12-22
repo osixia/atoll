@@ -1,0 +1,6 @@
+# On our ISO, the keyboards and mice of the USB sockets the computer keeps
+# reach the session only through osixia-atoll-agent, once admitted as those
+# of the USB VM (ARCHITECTURE.md 11.6.1, « Quels contrôleurs »): the
+# compositor leaves their own input devices alone, and reads the virtual
+# ones osixia-atoll-agent makes for them (uinput), which no USB device holds.
+ACTION!="remove", SUBSYSTEM=="input", SUBSYSTEMS=="usb", ENV{LIBINPUT_IGNORE_DEVICE}="1"

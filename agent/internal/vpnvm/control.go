@@ -122,7 +122,7 @@ func (m *Manager) bind(ctx context.Context, conn net.Conn) error {
 	}
 	defer unlock()
 	m.mu.Lock()
-	m.port = conn
+	m.port, m.down = conn, false
 	m.clearStateLocked()
 	m.notifyLocked()
 	config := m.config

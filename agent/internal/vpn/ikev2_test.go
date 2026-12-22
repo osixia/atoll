@@ -81,6 +81,10 @@ func TestIKEv2ConnectionOfThePerson(t *testing.T) {
 	if e, err := effective(s.state, nil, func(string) bool { return true }); err != nil || len(e) != 1 {
 		t.Fatalf("not in the tunnels: %v %v", e, err)
 	}
+	reopened, err := Open(s.path, s.environments, &fakeDriver{})
+	if err != nil || len(reopened.state.Vpns) != 1 || reopened.state.Vpns[0].Ikev2.GetPassword() != in.Ikev2.Password {
+		t.Fatalf("personal IKEv2 account lost after reopening: %v", err)
+	}
 	// Changed without certificate nor password: both kept.
 	r = s.Call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SAVE, Vpn: &agentv1.Vpn{Id: v.Id, Name: "Atelier", Place: v.Place, Endpoint: "vpn2.atelier.example:4500",
 		Ikev2: &agentv1.Ikev2{Identity: "marie2", ServerId: "serveur.atelier.example"}}, Place: &agentv1.Place{Id: v.Place, Name: "Atelier", AllowedIps: []string{"10.0.0.0/8"}}})

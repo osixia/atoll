@@ -587,7 +587,7 @@ func (l *stationLock) Recover(ctx context.Context, v *vaults, r *agentv1.Request
 	var code string
 	var err error
 	if r.AdminCurrentCode != "" {
-		err = v.recoverByAdministrator(ctx, r.AdminCurrentCode, r.VaultSecret, r.VaultUseKey, true)
+		err = v.recoverByAdministrator(ctx, r.AdminCurrentCode, adminKeyPIN(r), r.VaultSecret, r.VaultUseKey, true)
 	} else {
 		code, err = v.recover(ctx, r.VaultRecovery, r.VaultSecret, r.VaultUseKey, true)
 	}

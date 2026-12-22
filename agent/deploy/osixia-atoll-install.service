@@ -1,11 +1,13 @@
 # The installer of Osixia Atoll's ISO (ARCHITECTURE.md 6.0): only with
 # osixia-atoll.install on the command line, which only the installation UKI
-# has; on an installed computer, it never starts.
+# has; on an installed computer, it never starts. Done, it restarts the
+# computer on the installed system with the strengthened chain, turns it off
+# without (ARCHITECTURE.md 6.0, « Fin de l'installation »): the installer
+# asks it itself, which alone knows.
 [Unit]
 Description=Osixia Atoll: install the system on this computer
 ConditionKernelCommandLine=osixia-atoll.install
 After=local-fs.target systemd-udevd.service
-SuccessAction=poweroff
 
 [Service]
 Type=oneshot

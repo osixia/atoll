@@ -48,6 +48,11 @@ func managedStates(ctx context.Context, domains *managedIslets, owners *envlist.
 			}
 			continue
 		}
+		if state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF && d.boot.restarting.Load() {
+			// Started again by osixia-atoll-agent after a restart of its
+			// guest (relaunch): its window stays.
+			state = agentv1.PilotIsletState_PILOT_ISLET_STATE_RUNNING
+		}
 		states[id] = state
 		if state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF && station != nil && d.op.TryLock() {
 			d.stopCompanionsSeenOff(station)

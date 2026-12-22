@@ -298,3 +298,76 @@ func (d *managedIslet) applyVirtualization(ctx context.Context, on bool) error {
 	log.Printf("managed islet %s: its own VMs %s", d.uuid, map[bool]string{true: "allowed", false: "cut"}[on])
 	return nil
 }
+
+// secureBoot tells whether the Linux islet id starts under Secure Boot
+// (ARCHITECTURE.md 8.5, 11.1): what its policy imposes, for it or for every
+// islet, else the choice of the person the interface gives, else what it
+// proposes, else no; never what its image says.
+func (m *managedIslets) secureBoot(id string, owners *envlist.List, p policy.Policy, on, chosen bool) bool {
+	named := policy.Named{Key: id}
+	for _, e := range owners.Entries() {
+		if e.ID == id {
+			named = policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, e.Islet)
+			break
+		}
+	}
+	sb, _ := p.SecureBootOf(named, on, chosen)
+	return sb
+}
+
+// requestSecureBoot is the choice of the person the interface gives with
+// the start of an islet. The request has no field for it before make proto
+// (AVANCEMENT.md, « Démarrage vérifié des îlots Linux »): no choice, the
+// policy alone deciding meanwhile.
+func requestSecureBoot(*agentv1.Request) (on, chosen bool) { return false, false }
+
+// applySecureBoot gives the stopped islet id Secure Boot on or off, when it
+// is not already so (ARCHITECTURE.md 11.1, « Démarrage vérifié des îlots
+// Linux »). Its boot variables go first, under its own account: libvirt
+// makes them again from the template of the firmware it chooses, with the
+// keys or without, at its start; a definition under its new firmware never
+// keeps the former ones, and an interruption between the two is resumed at
+// the next start, the definition still the former one.
+func (d *managedIslet) applySecureBoot(ctx context.Context, id string, on bool) error {
+	raw, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
+	if err != nil {
+		return err
+	}
+	if _, changed, err := isletdomain.WithSecureBoot(raw, on); err != nil || !changed {
+		return err
+	}
+	if _, err := d.backup(ctx, id, "renew-nvram", "", 0); err != nil {
+		return err
+	}
+	// Read again: making its storage ready may have changed it (withTPM).
+	if raw, err = isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive"); err != nil {
+		return err
+	}
+	definition, changed, err := isletdomain.WithSecureBoot(raw, on)
+	if err != nil || !changed {
+		return err
+	}
+	if _, err := isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
+		return err
+	}
+	log.Printf("managed islet %s: Secure Boot %s, boot variables renewed", d.uuid, map[bool]string{true: "on", false: "off"}[on])
+	return nil
+}
+
+// forgetSecureBoot takes Secure Boot off the definition of the stopped
+// islet before boot variables of another time come back (the former
+// version its renewal kept): its next start under Secure Boot makes them
+// again from the template with the keys (applySecureBoot), never starting
+// on variables without them.
+func (d *managedIslet) forgetSecureBoot(ctx context.Context) error {
+	raw, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
+	if err != nil {
+		return err
+	}
+	definition, changed, err := isletdomain.WithSecureBoot(raw, false)
+	if err != nil || !changed {
+		return err
+	}
+	_, err = isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin")
+	return err
+}

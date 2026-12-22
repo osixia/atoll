@@ -191,6 +191,10 @@ type vaults struct {
 	// keysInIslets names the security keys an islet holds, which the
 	// screen offers to use here (keyReach.inIslets); nil for none.
 	keysInIslets func() []string
+	// keyElsewhere tells that a security key is plugged in where the USB VM
+	// does not reach it, with a channel closed once that may have changed
+	// (keyReach.elsewhere); nil for never.
+	keyElsewhere func() (bool, <-chan struct{})
 	// probed is what CheckKey last read of the key probedID, probeFailed
 	// when the key could not be taken, to take again; reading the key
 	// being read, readDone closed once it is. With probeMu, never held
@@ -385,6 +389,19 @@ func (v *vaults) do(ctx context.Context, operation vaultv1.Operation, secret str
 
 // send asks the service r for the account and keeps the state it answers.
 func (v *vaults) send(ctx context.Context, r *vaultv1.Request) error {
+	switch r.Operation {
+	case vaultv1.Operation_OPERATION_OPEN, vaultv1.Operation_OPERATION_CREATE, vaultv1.Operation_OPERATION_RECOVER, vaultv1.Operation_OPERATION_RESUME:
+		// The first start not over, no vault is made nor opened
+		// (tpm_held.go).
+		if tpmHeld {
+			return errTPMHeld
+		}
+		if v.admin != nil {
+			if err := v.admin.CheckGeneration(); err != nil {
+				return err
+			}
+		}
+	}
 	v.refresh(ctx)
 	if !v.available {
 		return errVaultAvailable
@@ -515,6 +532,11 @@ func (shortCode) Is(target error) bool { return target == errVaultShort }
 // answered err; the other modes are forgotten once it took it. With v.mu
 // held.
 func (v *vaults) newSecret(ctx context.Context, code string, mode codeMode) ([]byte, func(err error), error) {
+	// Nothing sealed by a TPM the first start may still clear
+	// (tpm_held.go).
+	if tpmHeld {
+		return nil, nil, errTPMHeld
+	}
 	person := v.person()
 	forget := func(pins, keys bool) {
 		if pins {
@@ -604,6 +626,10 @@ func (v *vaults) RecoveryCode() (string, error) {
 // code shown before; without one (osixia-atoll-agent started again meanwhile), a
 // new one is drawn for the person to note first.
 func (v *vaults) Create(ctx context.Context, secret string, useKey bool) error {
+	// No vault made while the first start is not over (tpm_held.go).
+	if tpmHeld {
+		return errTPMHeld
+	}
 	mode, err := v.newMode(useKey, v.pins.Available())
 	if err != nil {
 		return err
@@ -667,14 +693,14 @@ func sealedRecovery(public []byte) (key, token []byte, err error) {
 // code being the administrator code, its tries counted by the mode; the
 // person chooses secret, and a new recovery key, sealed again, replaces
 // the one used.
-func (v *vaults) RecoverByAdministrator(ctx context.Context, code, secret string, useKey bool) error {
-	return v.recoverByAdministrator(ctx, code, secret, useKey, false)
+func (v *vaults) RecoverByAdministrator(ctx context.Context, code, keyPIN, secret string, useKey bool) error {
+	return v.recoverByAdministrator(ctx, code, keyPIN, secret, useKey, false)
 }
 
 // recoverByAdministrator is RecoverByAdministrator; whileLocked: the
 // computer locked, the vault open is recovered as it stays (ARCHITECTURE.md
 // 11.1.3).
-func (v *vaults) recoverByAdministrator(ctx context.Context, code, secret string, useKey, whileLocked bool) (err error) {
+func (v *vaults) recoverByAdministrator(ctx context.Context, code, keyPIN, secret string, useKey, whileLocked bool) (err error) {
 	mode, err := v.newMode(useKey, v.pins.Available())
 	if err != nil {
 		return err
@@ -690,7 +716,9 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, secret string
 	v.dropChange()
 	v.recovery.mu.Lock()
 	defer v.recovery.mu.Unlock()
-	private, err := v.recovery.private(code)
+	// The key of the administrator too, when the computer requires one
+	// (ARCHITECTURE.md 12.10), under the lock of the vaults held.
+	private, err := v.recovery.privateProved(ctx, code, keyPIN, v.proveAdminKeyHeld)
 	if err != nil {
 		return err
 	}
@@ -1156,10 +1184,11 @@ func (v *vaults) changeKeyPIN(ctx context.Context, person, current, next string)
 	return nil
 }
 
-// ResetTPM ends the wait of the TPM by the administrator code, for the
-// person to try her PIN again: once the TPM lets that code be checked
-// (recovery_key.go).
-func (v *vaults) ResetTPM(code string) error {
+// ResetTPM ends the wait of the TPM by the administrator code, and the key
+// of the administrator under its code (keyPIN) when the computer requires
+// one, for the person to try her PIN again: once the TPM lets that code be
+// checked (recovery_key.go).
+func (v *vaults) ResetTPM(ctx context.Context, code, keyPIN string) error {
 	if v.recovery == nil {
 		return errLockoutNone
 	}
@@ -1167,7 +1196,7 @@ func (v *vaults) ResetTPM(code string) error {
 	defer v.mu.Unlock()
 	v.recovery.mu.Lock()
 	defer v.recovery.mu.Unlock()
-	if err := v.recovery.endWait(code); err != nil {
+	if err := v.recovery.endWait(ctx, code, keyPIN, v.proveAdminKeyHeld); err != nil {
 		return err
 	}
 	v.tpmWaiting = false
@@ -1217,7 +1246,7 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 		case agentv1.Action_ACTION_RECOVER_VAULT:
 			// By the administrator code, or by the recovery code.
 			if r.AdminCurrentCode != "" {
-				err = v.RecoverByAdministrator(ctx, r.AdminCurrentCode, r.VaultSecret, r.VaultUseKey)
+				err = v.RecoverByAdministrator(ctx, r.AdminCurrentCode, adminKeyPIN(r), r.VaultSecret, r.VaultUseKey)
 			} else {
 				code, err = v.Recover(ctx, r.VaultRecovery, r.VaultSecret, r.VaultUseKey)
 			}
@@ -1238,7 +1267,7 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 		case agentv1.Action_ACTION_CLOSE_VAULT:
 			err = v.Close(ctx)
 		case agentv1.Action_ACTION_RESET_TPM_LOCKOUT:
-			err = v.ResetTPM(r.AdminCode)
+			err = v.ResetTPM(ctx, r.AdminCode, adminKeyPIN(r))
 		default:
 			vaultAction = false
 		}

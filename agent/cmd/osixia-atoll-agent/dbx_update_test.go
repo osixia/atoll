@@ -124,8 +124,8 @@ func TestShippedDBXWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, want := measuredLog(list)
-	if fw.writes != 1 || len(f.signed()) != 2 || len(f.next) != 1 {
-		t.Fatalf("%d %+v %v", fw.writes, f.slots, f.next)
+	if fw.writes != 1 || len(f.signed()) != 2 || len(f.typed(bootchain.NextToken)) != 1 {
+		t.Fatalf("%d %+v %v", fw.writes, f.slots, f.typed(bootchain.NextToken))
 	}
 	for n, l := range f.signed() {
 		if n != 3 && l.pcr7 != ":sha256="+hex.EncodeToString(want) {
@@ -136,8 +136,8 @@ func TestShippedDBXWritten(t *testing.T) {
 		t.Fatalf("noted %q", b)
 	}
 	nextStart(t, u)
-	if _, ok := f.slots[3]; ok || len(f.signed()) != 1 || len(f.next) != 0 {
-		t.Fatalf("%+v %v", f.slots, f.next)
+	if _, ok := f.slots[3]; ok || len(f.signed()) != 1 || len(f.typed(bootchain.NextToken)) != 0 {
+		t.Fatalf("%+v %v", f.slots, f.typed(bootchain.NextToken))
 	}
 	if err := applyShippedDBX(context.Background(), u); err != nil || fw.writes != 1 {
 		t.Fatalf("%v, %d writes", err, fw.writes)
@@ -207,8 +207,8 @@ func TestShippedDBXRefusedThenTriedAgain(t *testing.T) {
 		if err := applyShippedDBX(context.Background(), u); err == nil {
 			t.Fatalf("%s: not refused", name)
 		}
-		if fw.writes != 0 || len(f.next) != 0 {
-			t.Fatalf("%s: %d writes %v", name, fw.writes, f.next)
+		if fw.writes != 0 || len(f.typed(bootchain.NextToken)) != 0 {
+			t.Fatalf("%s: %d writes %v", name, fw.writes, f.typed(bootchain.NextToken))
 		}
 		if _, err := os.Stat(u.written); !os.IsNotExist(err) {
 			t.Fatalf("%s: noted", name)
@@ -234,8 +234,8 @@ func TestShippedDBXRefusedByTheFirmware(t *testing.T) {
 		t.Fatalf("noted %q", b)
 	}
 	nextStart(t, u)
-	if _, ok := f.slots[3]; !ok || len(f.signed()) != 1 || len(f.next) != 0 {
-		t.Fatalf("%+v %v", f.slots, f.next)
+	if _, ok := f.slots[3]; !ok || len(f.signed()) != 1 || len(f.typed(bootchain.NextToken)) != 0 {
+		t.Fatalf("%+v %v", f.slots, f.typed(bootchain.NextToken))
 	}
 	fw.refuse = false
 	f.ran = nil
@@ -258,8 +258,8 @@ func TestShippedDBXKeptOtherwise(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextStart(t, u)
-	if _, ok := f.slots[3]; ok || len(f.signed()) != 1 || len(f.next) != 0 {
-		t.Fatalf("%+v %v", f.slots, f.next)
+	if _, ok := f.slots[3]; ok || len(f.signed()) != 1 || len(f.typed(bootchain.NextToken)) != 0 {
+		t.Fatalf("%+v %v", f.slots, f.typed(bootchain.NextToken))
 	}
 	if err := applyShippedDBX(context.Background(), u); err != nil || fw.writes != 1 {
 		t.Fatalf("%v, %d writes", err, fw.writes)
@@ -278,8 +278,8 @@ func TestShippedDBXPowerCut(t *testing.T) {
 		}
 		f.cut = ""
 		nextStart(t, u)
-		if _, ok := f.slots[3]; !ok || len(f.next) != 0 || fw.writes != 0 {
-			t.Fatalf("%s: %+v %v", cut, f.slots, f.next)
+		if _, ok := f.slots[3]; !ok || len(f.typed(bootchain.NextToken)) != 0 || fw.writes != 0 {
+			t.Fatalf("%s: %+v %v", cut, f.slots, f.typed(bootchain.NextToken))
 		}
 		if err := applyShippedDBX(context.Background(), u); err != nil || fw.writes != 1 {
 			t.Fatalf("%s: %v, %d writes", cut, err, fw.writes)

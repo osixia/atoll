@@ -19,7 +19,7 @@ var errUnknownRule = errors.New("Cette règle n’existe pas.")
 
 // SetPolicyRule allows or forbids rule on this computer: wifi, cable,
 // bluetooth; microphone, speakers, usb, camera; fileSending,
-// clipboardSending; isletChanges; openWifi, weakWifi, otherWifi, relayedCards; portalPages; vpnManage, vpnAssign,
+// clipboardSending; isletChanges; isletSecureBoot; openWifi, weakWifi, otherWifi, relayedCards; portalPages; vpnManage, vpnAssign,
 // vpnConnect.
 func (p *API) SetPolicyRule(rule string, allowed bool) error {
 	a := p.app
@@ -60,6 +60,14 @@ func withRule(p policy.Policy, rule string, allowed bool) (policy.Policy, error)
 			p.SecurityKey = nil
 		} else {
 			p.SecurityKey = &policy.Setting[bool]{Value: true, Imposed: true}
+		}
+	case "isletSecureBoot":
+		// Forbidding to start without it imposes Secure Boot on every
+		// Linux islet (ARCHITECTURE.md 11.1).
+		if allowed {
+			p.IsletSecureBoot = nil
+		} else {
+			p.IsletSecureBoot = &policy.Setting[bool]{Value: true, Imposed: true}
 		}
 	case "prepareUpdateKey":
 		// The person never chooses it: allowed is its absence.

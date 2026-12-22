@@ -1,8 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
-	"crypto/hpke"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/tpmseal"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 )
 
 // The key of the administrator that opens the recovery lock of the vaults
@@ -45,6 +47,10 @@ type adminRecovery struct {
 	// keys the data waiting is sealed for, false when one is not known.
 	token   func(ctx context.Context, person string) (print string, has bool, err error)
 	tickets func() (map[string]bool, bool)
+	// mdmKey is the encryption key of the MDM that manages the computer,
+	// nil without one: the administrator code then changes after each use
+	// (used, ARCHITECTURE.md 12.10).
+	mdmKey func() []byte
 }
 
 func newAdminRecovery(a *admin.Admin, vaults string) *adminRecovery {
@@ -158,56 +164,38 @@ func (k *adminRecovery) forgetLocked(ctx context.Context) {
 	}
 }
 
-// errLockoutPending refuses a change of the code while the TPM may still
-// hold the authorization of the lockout of the change before.
-var errLockoutPending = errors.New("Le code administrateur ne peut pas changer pour le moment. Réessayez dans une heure ; si cela continue, contactez l’assistance.")
-
-// settleLockout ends a change of the authorization of the lockout that a
-// cut or a refusal of the TPM left halfway, key being the recovery key of
-// now, given to the administrator code: the TPM asked to take the new one
-// in place of the one of before (tpmLockout.pass).
-func (k *adminRecovery) settleLockout(key hpke.PrivateKey) {
+// tidyLockout removes, at the start of osixia-atoll-agent, the indexes of
+// the authorization of the lockout that a cut left to a code gone
+// (tpmLockout.tidy): only when the administrator protection says which
+// code is set, or that none is.
+func (k *adminRecovery) tidyLockout() {
+	if k.lockout == nil || tpmHeld {
+		return
+	}
+	public := k.administrator.RecoveryPublic()
+	if public == nil && k.administrator.State().Protected {
+		return
+	}
 	k.lockoutMu.Lock()
 	defer k.lockoutMu.Unlock()
-	a := k.administrator
-	if !a.LockoutPending() {
-		return
+	// The index of a code drawn, while the MDM has not confirmed it.
+	var drawn []byte
+	if r, ok := k.administrator.Rotation(); ok {
+		drawn = r.Public
 	}
-	switch {
-	case k.lockout == nil:
-		// Not our ISO: the TPM is not ours to change.
-		if err := a.LockoutSettled(); err != nil {
-			log.Printf("TPM lockout: %v", err)
-		}
-		return
-	case !k.lockout.held():
-		// Given neither: a new one drawn, the pending one forgotten.
-		k.lockout.take(a)
-		return
-	}
-	former, auth, err := a.PendingLockout(key)
-	if err != nil {
-		log.Printf("TPM lockout: %v", err)
-		return
-	}
-	defer clear(former)
-	defer clear(auth)
-	if k.lockout.pass(former, auth) {
-		if err := a.LockoutSettled(); err != nil {
-			log.Printf("TPM lockout: %v", err)
-		}
-	}
+	k.lockout.tidy(public, drawn)
 }
 
 // setCode sets, changes or removes the administrator code (ARCHITECTURE.md
 // 12.10). A change draws a new pair of recovery, the former keys kept
-// while something is sealed for them (designated), and a new authorization
-// of the lockout, written before the TPM takes it in place of the one of
-// before. A removal empties the lockout first, the current code checked by
-// the administrator mechanism, which gives the authorization; what the
-// removal would refuse is refused before. A cut, or a refusal, in between
-// leaves the code with a lockout emptied, given a new authorization at
-// once or at its next check.
+// while something is sealed for them (designated), and brings the
+// authorization of the lockout under the new code, a new value written in
+// the TPM beside the one it holds before the file takes the new code, the
+// TPM then given the new value (tpmLockout.prepare and finish). A removal
+// empties the lockout first, the current code checked by the
+// administrator mechanism; what the removal would refuse is refused
+// before. A cut, or a refusal, in between leaves the code with a lockout
+// emptied, given a new authorization at once or at its next check.
 func (k *adminRecovery) setCode(current, next string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -215,19 +203,23 @@ func (k *adminRecovery) setCode(current, next string) error {
 	defer cancel()
 	hasVaults := k.vaultsExist() || k.preparing > 0 || k.pending != nil && k.pending()
 	a := k.administrator
-	if a.State().Protected && a.LockoutPending() {
-		if !a.State().Open {
-			return admin.ErrNeedsOn
+	// A code drawn waiting for the MDM goes, the code changing otherwise,
+	// the code of now checked first: its index frees the place of the
+	// new one. On a computer managed by an MDM, the code set is then used
+	// once (used below), and so drawn again.
+	if _, waiting := a.Rotation(); waiting {
+		if err := a.Check(current); err != nil {
+			return err
 		}
-		keys, err := a.RecoveryKeys(current)
+		k.lockoutMu.Lock()
+		err := k.dropRotation()
+		k.lockoutMu.Unlock()
 		if err != nil {
 			return err
 		}
-		k.settleLockout(keys.Current())
-		if a.LockoutPending() {
-			return errLockoutPending
-		}
 	}
+	// checked is the code checked, which may set the lockout again.
+	checked := ""
 	if next == "" && a.State().Protected && k.lockout.held() {
 		switch {
 		case !a.State().Open:
@@ -235,23 +227,15 @@ func (k *adminRecovery) setCode(current, next string) error {
 		case hasVaults:
 			return errRecoveryKept
 		}
-		auth, err := a.LockoutAuth(current)
-		switch {
-		case errors.Is(err, admin.ErrNoLockout):
-			// Held by an authorization this computer does not keep: left
-			// as it is, the code checked all the same.
-			log.Printf("TPM lockout: held, its authorization not kept")
-			if err := a.Check(current); err != nil {
-				return err
-			}
-		case err != nil:
+		if err := a.Check(current); err != nil {
 			return err
-		default:
-			err := k.lockout.remove(auth)
-			clear(auth)
-			if err != nil {
-				return err
-			}
+		}
+		checked = current
+		k.lockoutMu.Lock()
+		err := k.lockout.remove(a.RecoveryPublic(), current)
+		k.lockoutMu.Unlock()
+		if err != nil {
+			return err
 		}
 	}
 	var keep func(string) bool
@@ -259,45 +243,138 @@ func (k *adminRecovery) setCode(current, next string) error {
 		keep = k.designated(ctx)
 	}
 	k.lockoutMu.Lock()
-	change, err := a.Change(current, next, hasVaults, keep)
-	if err == nil && change.Auth != nil {
-		switch {
-		case k.lockout == nil:
-			if err := a.LockoutSettled(); err != nil {
-				log.Printf("TPM lockout: %v", err)
-			}
-		case k.lockout.held():
-			if k.lockout.pass(change.Former, change.Auth) {
-				if err := a.LockoutSettled(); err != nil {
-					log.Printf("TPM lockout: %v", err)
-				}
-			}
-		}
+	before := a.RecoveryPublic()
+	var move *lockoutMove
+	err := a.Change(current, next, hasVaults, keep, func(public []byte) error {
+		var err error
+		move, err = k.lockout.prepare(before, public, current, next)
+		return err
+	})
+	if err == nil {
+		k.lockout.finish(move, a.RecoveryPublic())
+		checked = next
 	}
-	clear(change.Former)
-	clear(change.Auth)
+	move.clear()
+	if checked != "" {
+		k.lockout.take(a.RecoveryPublic(), checked)
+	}
 	k.lockoutMu.Unlock()
-	if errors.Is(err, admin.ErrLockoutPending) {
-		err = errLockoutPending
+	if err == nil && next != "" {
+		k.used(next)
 	}
-	k.lockout.take(a)
 	return err
 }
 
+// dropRotation forgets the code drawn waiting for the MDM and its index of
+// the lockout, the code of now kept: with k.lockoutMu held.
+func (k *adminRecovery) dropRotation() error {
+	if err := k.administrator.DropRotation(); err != nil {
+		return err
+	}
+	k.lockout.tidy(k.administrator.RecoveryPublic())
+	return nil
+}
+
+// used follows a use of the administrator code, checked (ARCHITECTURE.md
+// 12.10, « Rotation du code sur un poste géré »): on a computer managed by
+// an MDM, a new code is drawn, sealed for the MDM, beside the code of now,
+// which keeps opening all until the MDM confirms it keeps the new one
+// (confirmCode); the authorization of the lockout of the TPM is copied
+// under it (tpmLockout.bring). A change waiting is kept, unless it was
+// sealed for another key of the MDM, or the computer is no longer
+// managed: dropped then, and drawn again with an MDM. Without an MDM,
+// nothing. A failure leaves the code of now alone, drawn again at the next
+// use. Taking k.lockoutMu: never with it held.
+func (k *adminRecovery) used(code string) {
+	k.lockoutMu.Lock()
+	defer k.lockoutMu.Unlock()
+	a := k.administrator
+	var key []byte
+	if k.mdmKey != nil {
+		key = k.mdmKey()
+	}
+	print := sha256.Sum256(key)
+	if r, waiting := a.Rotation(); waiting {
+		if key != nil && bytes.Equal(r.For, print[:]) {
+			return
+		}
+		if err := k.dropRotation(); err != nil {
+			log.Printf("administrator: code drawn not dropped: %v", err)
+			return
+		}
+	}
+	if key == nil || !a.State().Protected {
+		return
+	}
+	before := a.RecoveryPublic()
+	_, err := a.PrepareRotation(code, key, func(public []byte, next string) error {
+		return k.lockout.bring(before, public, code, next)
+	})
+	if err != nil {
+		log.Printf("administrator: no code drawn after the use: %v", err)
+	}
+}
+
+// confirmCode is the MDM confirming it keeps the code drawn of the change
+// id: that code takes the place of the one of before, which opens nothing
+// more, the index of the lockout of the code of before removed, the former
+// recovery keys no longer designated forgotten. False for a change not
+// waiting, nothing done. Called by the client of the MDM, from its answer
+// alone, never by the local API.
+func (k *adminRecovery) confirmCode(ctx context.Context, id []byte) (bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.lockoutMu.Lock()
+	done, err := k.administrator.ConfirmRotation(id)
+	if done {
+		k.lockout.tidy(k.administrator.RecoveryPublic())
+	}
+	k.lockoutMu.Unlock()
+	if done {
+		k.forgetLocked(ctx)
+	}
+	return done, err
+}
+
+// codeToSend is the code drawn waiting for the MDM, as its client sends
+// it at each exchange until the MDM confirms it; nil without.
+func (k *adminRecovery) codeToSend() *mdmreportv1.AdministratorCodeChange {
+	r, ok := k.administrator.Rotation()
+	if !ok {
+		return nil
+	}
+	return &mdmreportv1.AdministratorCodeChange{Id: r.ID, Sealed: r.Sealed}
+}
+
 // private gives the recovery keys to the administrator code, the one of
-// now first, then the former ones still kept; it ends a change of the
-// authorization of the lockout left halfway and clears the count of the
-// wrong values of the TPM with the authorization it opens. The TPM
-// waiting, the code is not checked, nor the wait ended, before it lets one
-// more value be tried.
+// now first, then the former ones still kept, and to a key of the
+// administrator when the computer requires one outside the mode
+// (admin.ProveKey, ARCHITECTURE.md 12.10): none of its callers carries the
+// code of the key, the key refusing then (privateProved). It clears the
+// count of the wrong values of the TPM with the authorization of its
+// lockout, read by the code. The TPM waiting, the code is not checked,
+// nor the wait ended, before it lets one more value be tried.
 func (k *adminRecovery) private(code string) (recoverykey.Keys, error) {
+	return k.privateProved(context.Background(), code, "", nil)
+}
+
+// privateProved is private, the key asked under its code (keyPIN) and a
+// touch by prove: nil for the prover of the administrator, which takes the
+// lock of the vaults, proveAdminKeyHeld for a caller that holds it.
+func (k *adminRecovery) privateProved(ctx context.Context, code, keyPIN string, prove admin.Prover) (recoverykey.Keys, error) {
 	keys, err := k.administrator.RecoveryKeys(code)
 	if err != nil {
 		return nil, err
 	}
-	k.settleLockout(keys.Current())
+	key, err := k.administrator.ProveKey(ctx, keyPIN, prove)
+	if err != nil {
+		return nil, err
+	}
+	k.administrator.Audit("admin-recovery-authorized", key)
+	defer k.used(code)
 	if k.lockout.counting() {
-		if auth, err := k.administrator.LockoutWith(keys.Current()); err != nil {
+		k.lockoutMu.Lock()
+		if auth, err := k.lockout.open(k.administrator.RecoveryPublic(), code); err != nil {
 			log.Printf("TPM lockout: %v", err)
 		} else {
 			if err := k.lockout.reset(auth); err != nil {
@@ -305,31 +382,79 @@ func (k *adminRecovery) private(code string) (recoverykey.Keys, error) {
 			}
 			clear(auth)
 		}
+		k.lockoutMu.Unlock()
 	}
 	return keys, nil
 }
 
+// forbidClear forbids the clear of the TPM by the authorization of its
+// lockout, read by the administrator code, when the TPM holds it and
+// does not forbid it yet: a ban that failed when the authorization was
+// set (tpmLockout.take). With k.mu held.
+func (k *adminRecovery) forbidClear(code string) {
+	if k.lockout == nil || !k.lockout.held() {
+		return
+	}
+	if forbidden, err := k.lockout.tpm.ClearForbidden(); err != nil || forbidden {
+		return
+	}
+	if err := k.administrator.Check(code); err != nil {
+		log.Printf("TPM lockout: %v", err)
+		return
+	}
+	k.lockoutMu.Lock()
+	defer k.lockoutMu.Unlock()
+	auth, err := k.lockout.open(k.administrator.RecoveryPublic(), code)
+	if err != nil {
+		// errLockoutNotKept: held by an authorization this computer does
+		// not keep, the ban left to it.
+		log.Printf("TPM lockout: %v", err)
+		return
+	}
+	defer clear(auth)
+	k.lockout.forbidClear(auth)
+}
+
 // endWait clears the count of the wrong values of the TPM, and so its
-// wait, by the administrator code (ARCHITECTURE.md 12.10). With k.mu held.
-func (k *adminRecovery) endWait(code string) error {
+// wait, by the administrator code, and a key of the administrator under
+// its code (keyPIN) and a touch, asked by prove, when the computer
+// requires one outside the mode (admin.ProveKey, ARCHITECTURE.md 12.10).
+// With k.mu held.
+func (k *adminRecovery) endWait(ctx context.Context, code, keyPIN string, prove admin.Prover) error {
 	if !k.lockout.held() {
 		return errLockoutNone
 	}
-	keys, err := k.administrator.RecoveryKeys(code)
+	if k.administrator.RecoveryPublic() == nil && !k.administrator.State().Protected {
+		return errNoRecovery
+	}
+	if err := k.administrator.Check(code); err != nil {
+		return err
+	}
+	key, err := k.administrator.ProveKey(ctx, keyPIN, prove)
 	if err != nil {
 		return err
 	}
-	k.settleLockout(keys.Current())
-	auth, err := k.administrator.LockoutWith(keys.Current())
-	if errors.Is(err, admin.ErrNoLockout) {
+	// After the lock of the lockout, released first.
+	defer k.used(code)
+	k.lockoutMu.Lock()
+	defer k.lockoutMu.Unlock()
+	auth, err := k.lockout.open(k.administrator.RecoveryPublic(), code)
+	switch {
+	case errors.Is(err, errLockoutNotKept):
 		log.Printf("TPM lockout: held, its authorization not kept")
 		return errLockoutNotReset
-	}
-	if err != nil {
-		return err
+	case errors.Is(err, tpmseal.ErrLockout):
+		return admin.ErrTPMWait
+	case err != nil:
+		log.Printf("TPM lockout: not read: %v", err)
+		return errLockoutNotReset
 	}
 	defer clear(auth)
-	return k.lockout.reset(auth)
+	if err := k.lockout.reset(auth); err != nil {
+		return err
+	}
+	k.administrator.Audit("admin-tpm-unlocked", key)
+	return nil
 }
 
 // withRecoveryKey sets the administrator code with its key of recovery
@@ -345,18 +470,27 @@ func withRecoveryKey(call func(context.Context, *agentv1.Request) *agentv1.Respo
 			response := call(ctx, r)
 			if response.GetError() == "" && k.administrator.State().Open && k.administrator.State().Protected {
 				k.mu.Lock()
-				k.lockout.take(k.administrator)
-				switch {
-				case k.lockout.counting():
-					if err := k.endWait(code); err != nil {
-						log.Printf("TPM lockout: %v", err)
-					}
-				case k.administrator.LockoutPending():
-					// A change of the authorization left halfway.
-					if keys, err := k.administrator.RecoveryKeys(code); err == nil {
-						k.settleLockout(keys.Current())
+				k.lockoutMu.Lock()
+				// A new value the TPM took: a code drawn waiting for the MDM
+				// no longer reads it, dropped, drawn again below.
+				if k.lockout.take(k.administrator.RecoveryPublic(), code) {
+					if err := k.dropRotation(); err != nil {
+						log.Printf("administrator: code drawn not dropped: %v", err)
 					}
 				}
+				k.lockoutMu.Unlock()
+				if k.lockout.counting() {
+					// The mode just opened, by the key when the computer
+					// requires one: never asked again here, under k.mu.
+					if err := k.endWait(ctx, code, "", refuseAdminKey); err != nil {
+						log.Printf("TPM lockout: %v", err)
+					}
+				}
+				// A ban of the clear that failed when the authorization was
+				// set (tpm_lockout.go).
+				k.forbidClear(code)
+				// The code used: drawn again with an MDM.
+				k.used(code)
 				k.mu.Unlock()
 			}
 			return response

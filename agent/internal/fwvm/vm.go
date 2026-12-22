@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -42,11 +41,9 @@ const (
 )
 
 // The VM sends its state at least every 2 s: silent for silence, it is
-// started again. A failed start is retried after retry.
-const (
-	silence = 15 * time.Second
-	retry   = 2 * time.Second
-)
+// started again, its starts spaced out while it keeps failing
+// (sysvm.Restarts).
+const silence = 15 * time.Second
 
 // Config describes the VM.
 type Config struct {
@@ -182,6 +179,9 @@ type Manager struct {
 	plan    *fwvmv1.Plan
 	applied uint64
 	failed  bool
+	// down: the VM stopped, or did not start; until its agent answers
+	// again (DiagnosticState).
+	down bool
 }
 
 func (m *Manager) sysctl(path, value string) error {
@@ -256,7 +256,7 @@ func (m *Manager) Links(ctx context.Context) (err error) {
 		taps = append(taps, pair[0])
 	}
 	for _, tap := range taps {
-		if err := m.sysctl(filepath.Join("/proc/sys/net/ipv6/conf", tap, "disable_ipv6"), "1"); err != nil {
+		if err := sysvm.DisableIPv6(tap, m.sysctl); err != nil {
 			return err
 		}
 	}
@@ -351,7 +351,9 @@ func (m *Manager) Run(ctx context.Context) {
 		defer cancel()
 		_, _ = m.Virsh(stop, nil, "destroy", m.Config.Name)
 	}()
+	var restarts sysvm.Restarts
 	for ctx.Err() == nil {
+		started := time.Now()
 		if err := m.start(ctx); err != nil {
 			if ctx.Err() == nil {
 				log.Printf("fwvm: start: %v", err)
@@ -361,6 +363,7 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		m.mu.Lock()
 		m.port, m.applied, m.failed = nil, 0, false
+		m.down = ctx.Err() == nil
 		m.notifyLocked()
 		m.mu.Unlock()
 		if err := m.isolate(); err != nil {
@@ -368,7 +371,7 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(retry):
+		case <-time.After(restarts.After(started)):
 		}
 	}
 }
@@ -500,7 +503,7 @@ func (m *Manager) AddLink(ctx context.Context, i int) error {
 	}
 	pair := [2]string{gate.Tap(i), tap}
 	for _, dev := range pair {
-		if err := m.sysctl(filepath.Join("/proc/sys/net/ipv6/conf", dev, "disable_ipv6"), "1"); err != nil {
+		if err := sysvm.DisableIPv6(dev, m.sysctl); err != nil {
 			return err
 		}
 		if err := m.command(ctx, "/usr/sbin/ip", "address", "flush", "dev", dev); err != nil {

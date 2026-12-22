@@ -1,0 +1,33 @@
+# Installed as /etc/apparmor.d/osixia-atoll-sound-relay by the package
+# osixia-atoll-agent: the profile of the relay of the sound of an islet, one
+# direction each, which osixia-atoll-agent starts under an account of its
+# own only while it allows that direction (managed_sound.go, ARCHITECTURE.md
+# 10.1). Attached by path to the relay, which checks its label before
+# reading anything. In complain mode until it is tried on our ISO: what it
+# would refuse is written in the journal, nothing is refused. The relay opens
+# no file: it gets the pipe of the islet and the connection of the session
+# from the agent, already open, and may only use them.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-sound-relay /usr/libexec/osixia-atoll/osixia-atoll-sound-relay flags=(complain) {
+  /usr/libexec/osixia-atoll/osixia-atoll-sound-relay rm,
+  owner @{PROC}/@{pid}/attr/apparmor/current r,
+  /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+  /dev/null rw,
+
+  # The two ends the agent passes, checked again by AppArmor at the start:
+  # the pipe of the speaker or of the microphone of an islet, and the
+  # connection of the session, which it may use but never open nor create.
+  /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/{speaker,microphone}.pcm rw,
+  unix (send, receive, getattr, getopt, setopt, shutdown) type=stream,
+
+  # systemd stops it.
+  signal (receive) set=(kill, term) peer=unconfined,
+
+  # Neither the session, nor home directories, nor the vaults, nor other
+  # islets, nor any socket of its own: what no rule above gives is noted now
+  # and refused once the profile is enforced.
+}

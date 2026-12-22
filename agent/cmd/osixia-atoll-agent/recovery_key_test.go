@@ -116,10 +116,10 @@ func TestRecoverByAdministrator(t *testing.T) {
 		t.Fatal(err)
 	}
 	former := token
-	if err := v.RecoverByAdministrator(ctx, "faux", "un nouveau secret", false); !errors.Is(err, admin.ErrWrong) {
+	if err := v.RecoverByAdministrator(ctx, "faux", "", "un nouveau secret", false); !errors.Is(err, admin.ErrWrong) {
 		t.Fatalf("a wrong code: %v", err)
 	}
-	if err := v.RecoverByAdministrator(ctx, "le code de l’atelier", "un nouveau secret", false); err != nil {
+	if err := v.RecoverByAdministrator(ctx, "le code de l’atelier", "", "un nouveau secret", false); err != nil {
 		t.Fatal(err)
 	}
 	if string(secret) != "un nouveau secret" || string(token) == string(former) || !open {
@@ -253,10 +253,10 @@ func TestFormerKeyWhileAVaultNeedsIt(t *testing.T) {
 			}
 			switch way {
 			case "recovery":
-				if err := v.RecoverByAdministrator(ctx, "le code de l’atelier", "un autre secret", false); !errors.Is(err, admin.ErrWrong) {
+				if err := v.RecoverByAdministrator(ctx, "le code de l’atelier", "", "un autre secret", false); !errors.Is(err, admin.ErrWrong) {
 					t.Fatalf("recovered by the code of before: %v", err)
 				}
-				if err := v.RecoverByAdministrator(ctx, "un code nouveau", "un autre secret", false); err != nil {
+				if err := v.RecoverByAdministrator(ctx, "un code nouveau", "", "un autre secret", false); err != nil {
 					t.Fatal(err)
 				}
 			case "opening":

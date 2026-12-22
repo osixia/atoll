@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"runtime"
+	"strings"
 	"text/template"
 
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -126,7 +127,11 @@ var models = template.New("").Funcs(template.FuncMap{"x": Escape})
 // the space of the person (ARCHITECTURE.md 2.1), not with libvirt.
 // The models follow those of scripts/vm.sh. An islet has no need of VMs of its
 // own, which would open it more of the KVM of the host: this is turned off. Its
-// card is not on any network yet (Define).
+// card is not on any network yet (Define). A restart the guest asks stops
+// it (on_reboot destroy): osixia-atoll-agent starts it again itself, after
+// checking its boot settings and without its USB devices until its Osixia
+// Atoll service answers (ARCHITECTURE.md 11.1, « Réglages de démarrage
+// vérifiés à chaque démarrage »).
 const commonStart = `<domain type='{{.DomainType}}'>
   <name>osixia-atoll-{{x .ID}}</name>
   {{if .UUID}}<uuid>{{x .UUID}}</uuid>{{end}}
@@ -207,7 +212,7 @@ var linuxModel = template.Must(models.New("linux").Parse(commonStart + `  <os fi
     <timer name='hpet' present='no'/>
   </clock>
   <on_poweroff>destroy</on_poweroff>
-  <on_reboot>restart</on_reboot>
+  <on_reboot>destroy</on_reboot>
   <devices>
 ` + commonDevices + `    <input type='keyboard' bus='virtio'/>
 {{template "tpm" .}}    <graphics type='spice'>
@@ -236,7 +241,7 @@ var armLinuxModel = template.Must(models.New("linux-arm64").Parse(commonStart + 
     <topology sockets='1' dies='1' cores='{{.CPUs}}' threads='1'/>
   </cpu>
   <clock offset='utc'/>
-  <on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot>
+  <on_poweroff>destroy</on_poweroff><on_reboot>destroy</on_reboot>
   <devices>
 ` + commonDevices + `    <input type='keyboard' bus='virtio'/>
 {{template "tpm" .}}    <graphics type='spice'>
@@ -275,7 +280,7 @@ var windowsModel = template.Must(models.New("windows").Parse(commonStart + `  <o
     <timer name='hypervclock' present='yes'/>
   </clock>
   <on_poweroff>destroy</on_poweroff>
-  <on_reboot>restart</on_reboot>
+  <on_reboot>destroy</on_reboot>
   <devices>
 ` + commonDevices + `    <input type='keyboard' bus='usb'/>
 {{template "tpm" .}}    <graphics type='spice'>
@@ -335,6 +340,114 @@ func WithVirtualization(raw []byte, on bool) ([]byte, bool, error) {
 		raw = bytes.Replace(raw, []byte("</cpu>"), []byte("<feature policy='disable' name='vmx'/><feature policy='disable' name='svm'/></cpu>"), 1)
 	}
 	return raw, true, nil
+}
+
+// The parts of the firmware of an islet as libvirt writes them back, the
+// firmware it chose at definition from its features: Secure Boot and its
+// keys, the code and the template of its variables, SMM.
+var (
+	firmwareFeatures = regexp.MustCompile(`(?s)<firmware>.*?</firmware>`)
+	firmwareLoader   = regexp.MustCompile(`(?s)\s*<loader\b[^>]*?(?:/>|>[^<]*</loader>)`)
+	firmwareNVRAM    = regexp.MustCompile(`<nvram\b[^>]*>`)
+	firmwareSMM      = regexp.MustCompile(`(?s)\s*<smm\b[^>]*?(?:/>|>.*?</smm>)`)
+)
+
+// WithSecureBoot gives the definition raw of a stopped Linux islet, as
+// libvirt gives it, Secure Boot on, with the Microsoft keys of the
+// distribution's variables model and SMM, as Windows, or off
+// (ARCHITECTURE.md 11.1, « Démarrage vérifié des îlots Linux »), and tells
+// whether it changed. Its code and the template of its variables are left
+// for libvirt to choose again from these features; the variables already
+// made stay, for the caller to renew from the new template. A Windows
+// islet keeps its Secure Boot, unchanged. An ARM64 islet in fallback mode
+// has it the same way, with the Microsoft keys of the distribution's ARM64
+// variables model and without SMM, which its machine does not have.
+func WithSecureBoot(raw []byte, on bool) ([]byte, bool, error) {
+	var def struct {
+		Type string `xml:"type,attr"`
+		OS   struct {
+			Firmware string `xml:"firmware,attr"`
+			Type     struct {
+				Arch string `xml:"arch,attr"`
+			} `xml:"type"`
+			Features []struct {
+				Enabled string `xml:"enabled,attr"`
+				Name    string `xml:"name,attr"`
+			} `xml:"firmware>feature"`
+			NVRAM []string `xml:"nvram"`
+		} `xml:"os"`
+		HyperV []struct{} `xml:"features>hyperv"`
+		SMM    []struct {
+			State string `xml:"state,attr"`
+		} `xml:"features>smm"`
+	}
+	if err := xml.Unmarshal(raw, &def); err != nil {
+		return nil, false, err
+	}
+	arm := def.OS.Type.Arch == "aarch64"
+	if def.OS.Firmware != "efi" || (def.OS.Type.Arch != "x86_64" && !arm) || len(def.OS.NVRAM) != 1 {
+		return nil, false, errors.New("unexpected firmware in the islet definition")
+	}
+	if len(def.HyperV) != 0 {
+		return raw, false, nil
+	}
+	keys, secure := false, false
+	for _, f := range def.OS.Features {
+		switch f.Name {
+		case "secure-boot":
+			secure = f.Enabled == "yes"
+		case "enrolled-keys":
+			keys = f.Enabled == "yes"
+		}
+	}
+	smm := len(def.SMM) == 1 && def.SMM[0].State == "on"
+	if secure == on && keys == on && (smm || arm || !on) {
+		return raw, false, nil
+	}
+	if len(firmwareFeatures.FindAll(raw, -1)) != 1 || len(firmwareNVRAM.FindAll(raw, -1)) != 1 ||
+		len(firmwareLoader.FindAll(raw, -1)) > 1 || bytes.Count(raw, []byte("<features>")) != 1 {
+		return nil, false, errors.New("unexpected firmware in the islet definition")
+	}
+	enabled := map[bool]string{true: "yes", false: "no"}[on]
+	raw = firmwareFeatures.ReplaceAll(raw, []byte("<firmware><feature enabled='"+enabled+"' name='enrolled-keys'/><feature enabled='"+enabled+"' name='secure-boot'/></firmware>"))
+	raw = firmwareLoader.ReplaceAll(raw, nil)
+	raw = firmwareNVRAM.ReplaceAll(raw, []byte("<nvram>"))
+	raw = firmwareSMM.ReplaceAll(raw, nil)
+	if on && !arm {
+		raw = bytes.Replace(raw, []byte("<features>"), []byte("<features><smm state='on'/>"), 1)
+	}
+	return raw, true, nil
+}
+
+// rebootRestart is the restart in place libvirt writes back for an islet
+// defined before its restarts stopped it.
+var rebootRestart = regexp.MustCompile(`<on_reboot>\s*restart\s*</on_reboot>`)
+
+// WithRebootStop gives the definition raw of a stopped islet, as libvirt
+// gives it, a restart asked by its guest stopping it, as Definition writes
+// it, and tells whether it changed: an islet defined before restarts in
+// place no more (ARCHITECTURE.md 11.1). Refused when the definition says
+// neither.
+func WithRebootStop(raw []byte) ([]byte, bool, error) {
+	var def struct {
+		OnReboot []string `xml:"on_reboot"`
+	}
+	if err := xml.Unmarshal(raw, &def); err != nil {
+		return nil, false, err
+	}
+	if len(def.OnReboot) != 1 {
+		return nil, false, errors.New("unexpected restart in the islet definition")
+	}
+	switch strings.TrimSpace(def.OnReboot[0]) {
+	case "destroy":
+		return raw, false, nil
+	case "restart":
+		if len(rebootRestart.FindAll(raw, -1)) != 1 {
+			return nil, false, errors.New("unexpected restart in the islet definition")
+		}
+		return rebootRestart.ReplaceAll(raw, []byte("<on_reboot>destroy</on_reboot>")), true, nil
+	}
+	return nil, false, errors.New("unexpected restart in the islet definition")
 }
 
 // WithManagedTPM gives the definition raw of a stopped islet id, as libvirt

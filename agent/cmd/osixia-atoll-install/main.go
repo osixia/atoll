@@ -68,34 +68,48 @@ const (
 )
 
 func main() {
-	if err := run(context.Background()); err != nil {
+	restart, err := run(context.Background())
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "osixia-atoll-install:", err)
+		os.Exit(1)
+	}
+	// Done, or turned off from the repair: the computer restarts on the
+	// installed system with the strengthened chain (bootentry.go), turns
+	// off otherwise (ARCHITECTURE.md 6.0, « Fin de l'installation »).
+	action := "poweroff"
+	if restart {
+		action = "reboot"
+	}
+	if err := exec.Command("systemctl", action).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "osixia-atoll-install:", action+":", err)
 		os.Exit(1)
 	}
 }
 
 func say(format string, a ...any) { fmt.Printf("osixia-atoll-install: "+format+"\n", a...) }
 
-func run(ctx context.Context) error {
+// run installs, or repairs, and tells whether the computer restarts
+// rather than turns off at the end.
+func run(ctx context.Context) (bool, error) {
 	cmdline, err := os.ReadFile("/proc/cmdline")
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !hasFlag(string(cmdline), installFlag) {
-		return errors.New("not started by the installation UKI: nothing done")
+		return false, errors.New("not started by the installation UKI: nothing done")
 	}
 	if os.Geteuid() != 0 {
-		return errors.New("must run as root")
+		return false, errors.New("must run as root")
 	}
 	w := newWindow()
 	closeWindow, served, err := w.serve()
 	if err != nil {
-		return fmt.Errorf("the window's socket: %w", err)
+		return false, fmt.Errorf("the window's socket: %w", err)
 	}
 	defer closeWindow()
 	if err := install(ctx, w, string(cmdline)); err != nil {
 		if errors.Is(err, errPowerOff) {
-			return nil
+			return false, nil
 		}
 		w.stop(err)
 		// The window says why; the person turns the computer off from it.
@@ -103,12 +117,17 @@ func run(ctx context.Context) error {
 			fmt.Fprintln(os.Stderr, "osixia-atoll-install:", err)
 			<-ctx.Done()
 		}
-		return err
+		return false, err
 	}
 	w.update(func(s *installv1.State) { s.Phase, s.Percent = installv1.Phase_PHASE_DONE, 100 })
-	say("done: the computer turns off, remove the key and start it again")
-	// The window counts down before the computer turns off, or turns it off
-	// at once; without a window, at once.
+	st, _ := w.snapshot()
+	if st.Restart {
+		say("done: the computer restarts on the installed system")
+	} else {
+		say("done: the computer turns off, remove the key and start it again")
+	}
+	// The window counts down before the computer restarts or turns off, or
+	// does it at once; without a window, at once.
 	if served {
 		wait := time.NewTimer(offAfter)
 		defer wait.Stop()
@@ -117,11 +136,11 @@ func run(ctx context.Context) error {
 		case <-wait.C:
 		}
 	}
-	return nil
+	return st.Restart, nil
 }
 
 // offAfter is a little longer than the countdown of the window
-// (install-page.tsx), which says it turns off.
+// (install-page.tsx), which says it restarts or turns off.
 const offAfter = 17 * time.Second
 
 // The parts of the installation, as the window shows them in turn.
@@ -274,7 +293,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	w.progress(partDisk)
 	isoRepo := filepath.Join(media, installmedia.RepoDir)
-	if err := beforeWrite(ctx, m, isoRepo, "/sys/block", isoDisk, target, sequences[target], org != nil, &sources); err != nil {
+	if err := beforeWrite(ctx, m, isoRepo, "/sys/block", isoDisk, target, sequences[target], org != nil, &sources, systemChain.checkTPM); err != nil {
 		return err
 	}
 	if settings != nil && settings.Erase {
@@ -291,9 +310,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	say("installing on /dev/%s", target)
 	// With the strengthened chain, root and data in LUKS2: first opened by
 	// a random start key, kept in the installation's memory only; then root
-	// by a provisional lock in the TPM until the first start binds it to
-	// Secure Boot, data by a random key kept in root (encrypt.go); the start
-	// key wiped at the end.
+	// by a provisional lock in the TPM until the first start clears it and
+	// binds root to the start by the key of root, kept in root, data by a
+	// random key kept in root (encrypt.go); the start key wiped at the end.
 	var parts map[string]part
 	var keyFile string
 	rootDev, dataDev := "", ""
@@ -350,10 +369,13 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		if err != nil {
 			return written(err)
 		}
-		if err := enrollDataKey(ctx, parts[dataLabel].Node, keyFile, key); err != nil {
+		if err := enrollKeyFile(ctx, parts[dataLabel].Node, keyFile, key); err != nil {
 			return written(err)
 		}
-		if err := noteStartKey(ctx, parts[dataLabel].Node); err != nil {
+		if key, err = rootKey(etc); err != nil {
+			return written(err)
+		}
+		if err := enrollKeyFile(ctx, parts[rootLabel].Node, keyFile, key); err != nil {
 			return written(err)
 		}
 	}
@@ -392,9 +414,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	syscall.Sync()
 	if strong {
-		// The start key goes: the TPM alone opens root, and root's key
-		// data, no code (ARCHITECTURE.md 6.0.1, « Récupération »). A
-		// failure leaves a random key that nobody has, lost with the
+		// The start key goes: the TPM alone opens root, and the keys kept
+		// in root, data, no code (ARCHITECTURE.md 6.0.1, « Récupération »).
+		// A failure leaves a random key that nobody has, lost with the
 		// installation's memory.
 		for _, l := range []string{rootLabel, dataLabel} {
 			if err := killStartKey(ctx, parts[l].Node); err != nil {
@@ -408,6 +430,14 @@ func install(ctx context.Context, w *window, cmdline string) error {
 			say("Secure Boot keys not enrolled: %v", err)
 		} else {
 			say("Secure Boot keys enrolled")
+		}
+		// Then a restart on the disk, for the first start to clear the TPM
+		// at once (ARCHITECTURE.md 6.0, « Fin de l'installation »); a boot
+		// entry not made, the computer turns off, as without the chain.
+		if err := systemChain.bootNext("/sys/class/block", parts["esp"]); err != nil {
+			say("no boot entry for the next start, the computer turns off: %v", err)
+		} else {
+			w.update(func(s *installv1.State) { s.Restart = true })
 		}
 	}
 	return nil
@@ -586,7 +616,7 @@ func checkSignatures(ctx context.Context, path string) error {
 
 // Recheck the disk after verifying the installation media. Its name
 // may have been reused since the choice was made.
-func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock, isoDisk, target string, sequence int64, automatic bool, sources *catalogSources) error {
+func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock, isoDisk, target string, sequence int64, automatic bool, sources *catalogSources, checkTPM func() error) error {
 	if err := verifyRepository(ctx, m, isoRepo); err != nil {
 		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
 			"Une partie du système qu’elle porte ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
@@ -596,6 +626,9 @@ func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock
 	}
 	if n := sources.size(); n > 0 && readInt(filepath.Join(sysBlock, target, "size"))*512 < minDisk()-minDataSize+n {
 		return stopped(installv1.StopKind_STOP_KIND_DISK, "Il manque de la place", "Les îlots de la clé USB ne tiennent pas sur le disque choisi. Préparez une clé avec moins d’îlots ou choisissez un disque plus grand.", fmt.Errorf("catalogue parts require %d bytes", n))
+	}
+	if err := checkTPM(); err != nil {
+		return err
 	}
 	if !sameTarget(sysBlock, isoDisk, target, sequence, automatic) {
 		return stopped(installv1.StopKind_STOP_KIND_DISK, "Les disques disponibles ont changé",

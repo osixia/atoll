@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { PersonStanding, Ban, BatteryWarning, Clock, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, Usb } from 'lucide-react';
-import { api, voiceSpeedLimits, type BatteryRule, type ComputerLimit, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
+import { PersonStanding, Ban, BatteryWarning, Clock, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, ScrollText, Unplug, Usb } from 'lucide-react';
+import { api, voiceSpeedLimits, type BatteryRule, type ComputerLimit, type HardwareKind, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
 import { StartLock } from '@/components/admin-rules';
 import { lockedForAll, type SettingKey } from '@/lib/organization';
 import { SliderRow } from '@/components/keyboard-card';
@@ -14,6 +14,7 @@ import { ComputerNameSection, InventoryNumberSection, OrganizationSection, SaveL
 import { daysLabel } from '@/components/pages/updates';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { USBFileChooser } from '@/components/usb-file-chooser';
 import { Label } from '@/components/ui/label';
@@ -71,6 +72,7 @@ export function AdministrationTab({panel, state, busy, run}: {
       <UpdateDelaysSection state={state} busy={busy} run={run}/>
       <BatterySection state={state} busy={busy} run={run}/>
       <MemorySection state={state} busy={busy} run={run}/>
+      <JournalSection state={state} busy={busy} run={run}/>
     </>)}
     {panel === 'persons' && <div className="grid max-w-3xl gap-8">
       <PersonsSection state={state} busy={busy} run={run}/>
@@ -188,7 +190,7 @@ function LimitRow({state, busy, run, name, title, description}: {
   </SettingsRow>;
 }
 
-const updateRuleKeys: Record<UpdateRule, SettingKey> = {checkHours: 'updateCheckHours', bootMinutes: 'updateBootMinutes', downloadDeferral: 'updateDownloadDeferral', installDeferral: 'updateInstallDeferral', maxAge: 'updateMaxAge'};
+const updateRuleKeys: Record<UpdateRule, SettingKey> = {checkHours: 'updateCheckHours', bootMinutes: 'updateBootMinutes', downloadDeferral: 'updateDownloadDeferral', maxAge: 'updateMaxAge'};
 
 // The rules of the updates of the islets of this computer, the same for
 // every person: when to search, and their delays (ARCHITECTURE.md 13.3).
@@ -213,7 +215,6 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
     <LimitRow state={state} busy={busy} run={run} name="updateNoticeMinutes" title="Prévenir avant le téléchargement"
       description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
-    {state.systemUpdate && row('installDeferral', 'Reporter le démarrage de la nouvelle version', 'Pendant ce délai, vous pouvez encore éteindre ou redémarrer cet ordinateur en gardant la version actuelle.', rules.deferralChoices, daysLabel)}
     {row('maxAge', 'Au plus tard', state.systemUpdate ? 'Passé ce délai depuis la dernière mise à jour réussie d’Osixia Atoll, vous ne pouvez plus reporter la suivante.' : 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
   </SettingsSection>;
 }
@@ -252,6 +253,42 @@ function MemorySection({state, busy, run}: {state: State; busy: boolean; run: Ru
   </SettingsSection>;
 }
 
+// The hardware this computer no longer uses, on our ISO only
+// (ARCHITECTURE.md 10, « Modules Linux »): osixia-atoll-agent forbids the
+// drivers of each kind checked. A kind whose driver is still loaded says
+// to restart, read when the list shows or changes, never polled.
+const hardwareLabels: Record<HardwareKind, string> = {
+  nfc: 'Paiement sans contact (NFC)', firewire: 'Port FireWire', modem: 'Modem 4G/5G intégré', sdCard: 'Lecteur de cartes mémoire (SD)',
+};
+
+export function HardwareOffSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const kinds = state.hardwareOff;
+  const [loaded, setLoaded] = useState<HardwareKind[]>([]);
+  const key = kinds?.join(' ');
+  useEffect(() => {
+    if (key === undefined) return;
+    let live = true;
+    void api().HardwareOffLoaded().then(l => { if (live) setLoaded(l ?? []); });
+    return () => { live = false; };
+  }, [key]);
+  if (!kinds) return null;
+  const locked = lockedForAll(state, 'hardwareOff');
+  return <SettingsSection icon={<Unplug/>} title="Matériel à couper"
+    description={lockedDescription(state, 'hardwareOff', 'Cet ordinateur ne s’en sert plus. Le lecteur de cartes mémoire de certains ordinateurs ne peut pas être coupé.')}>
+    <SettingsRow className="items-start py-3.5">
+      <div className="grid gap-2">
+        {(Object.keys(hardwareLabels) as HardwareKind[]).map(kind => {
+          const off = kinds.includes(kind);
+          return <div key={kind} className="flex items-center gap-2">
+            <Checkbox id={`hardware-${kind}`} checked={off} disabled={busy || locked} onCheckedChange={on => void run(() => api().SetHardwareOff(kind, on === true))}/>
+            <Label htmlFor={`hardware-${kind}`}>{hardwareLabels[kind]}{off && loaded.includes(kind) && ' · encore utilisé, redémarrez l’ordinateur'}</Label>
+          </div>;
+        })}
+      </div>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
 // The kernel modules forbidden on this computer, on our ISO only
 // (ARCHITECTURE.md 10, « Modules Linux »): osixia-atoll-agent writes them for
 // modprobe. Those still loaded, or part of the system, are read when the
@@ -260,12 +297,12 @@ function MemorySection({state, busy, run}: {state: State; busy: boolean; run: Ru
 export function BlockedModulesSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const names = state.blockedModules;
   const [name, setName] = useState('');
-  const [escaped, setEscaped] = useState<{loaded: string[]; inside: string[]}>({loaded: [], inside: []});
+  const [escaped, setEscaped] = useState<{loaded: string[]; inside: string[]; needed: string[]}>({loaded: [], inside: [], needed: []});
   const key = names?.join(' ');
   useEffect(() => {
     if (key === undefined) return;
     let live = true;
-    void api().BlockedModulesState().then(s => { if (live) setEscaped({loaded: s.loaded ?? [], inside: s.inside ?? []}); });
+    void api().BlockedModulesState().then(s => { if (live) setEscaped({loaded: s.loaded ?? [], inside: s.inside ?? [], needed: s.needed ?? []}); });
     return () => { live = false; };
   }, [key]);
   if (!names) return null;
@@ -273,7 +310,7 @@ export function BlockedModulesSection({state, busy, run}: {state: State; busy: b
   const locked = lockedForAll(state, 'blockedModules');
   return <SettingsSection icon={<Ban/>} title="Modules interdits" description="Des parties du système que cet ordinateur ne charge jamais, désignées par leur nom, par exemple usb_storage pour les clés USB.">
     {names.map(n => <SettingsRow key={n} title={<span className="font-mono">{n}</span>}
-      description={escaped.inside.includes(n) ? 'Fait partie du système : ne peut pas être interdit.' : escaped.loaded.includes(n) ? 'Encore utilisé : redémarrez l’ordinateur.' : undefined}>
+      description={escaped.needed.includes(n) ? 'Osixia Atoll a besoin de ce module.' : escaped.inside.includes(n) ? 'Fait partie du système : ne peut pas être interdit.' : escaped.loaded.includes(n) ? 'Encore utilisé : redémarrez l’ordinateur.' : undefined}>
       <Button variant="outline" size="sm" disabled={busy || locked} aria-label={`Ne plus interdire ${n}`} onClick={() => void run(() => api().RemoveBlockedModule(n))}>Retirer</Button>
     </SettingsRow>)}
     <SettingsRow title="Interdire un module" htmlFor="blocked-module" description={lockedDescription(state, 'blockedModules')}>
@@ -284,6 +321,36 @@ export function BlockedModulesSection({state, busy, run}: {state: State; busy: b
       </form>
     </SettingsRow>
   </SettingsSection>;
+}
+
+// The journal of this computer, on our ISO only (ARCHITECTURE.md 13.2): how
+// long it keeps an entry, and the secure journal (« Journal sécurisé »),
+// osixia-atoll-agent sealing the journal and, for an organisation that
+// manages the computer, keeping a copy for it.
+export function JournalSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  if (state.secureJournal === undefined || state.secureJournal === null) return null;
+  const retention = state.journalRetention;
+  return <SettingsSection icon={<ScrollText/>} title="Journal">
+    {retention && <SettingsRow title="Durée de conservation" htmlFor="journal-retention"
+      description={lockedDescription(state, 'journalRetention', 'Ce que cet ordinateur a noté de son fonctionnement s’efface après cette durée.')}>
+      <Select value={String(retention.days)} disabled={busy || lockedForAll(state, 'journalRetention')} onValueChange={value => void run(() => api().SetJournalRetention(Number(value)))}>
+        <SelectTrigger id="journal-retention" className="w-36"><SelectValue/></SelectTrigger>
+        <SelectContent>{retention.choices.map(days => <SelectItem key={days} value={String(days)}>{retentionWords(days)}</SelectItem>)}</SelectContent>
+      </Select>
+    </SettingsRow>}
+    <SettingsRow title="Sceller le journal de cet ordinateur" htmlFor="secure-journal" whole
+      description={lockedDescription(state, 'secureJournal', 'Une modification du journal se voit. Si une organisation gère cet ordinateur, elle en reçoit une copie.')}>
+      <Switch id="secure-journal" checked={state.secureJournal} disabled={busy || lockedForAll(state, 'secureJournal')}
+        onCheckedChange={next => void run(() => api().SetSecureJournal(next))}/>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
+// retentionWords says days in months or years, as the choices offered
+// (policy.JournalRetentionChoices) are.
+function retentionWords(days: number): string {
+  if (days % 365 === 0) return days === 365 ? '1 an' : `${days / 365} ans`;
+  return `${Math.round(days / 30)} mois`;
 }
 
 // The picture of the organisation, behind the waves and on the start

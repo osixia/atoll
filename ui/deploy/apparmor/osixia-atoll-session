@@ -1,0 +1,74 @@
+# Installed as /etc/apparmor.d/osixia-atoll-session by the package
+# osixia-atoll-session: the profile of the session of Osixia Atoll
+# (ARCHITECTURE.md 10, « Services »), in complain mode until it is tried on
+# our ISO: what it would refuse is written in the journal, nothing is
+# refused. Attached by path to the script of the session, which systemd on
+# our ISO and the login screen of an added session start; labwc, which it
+# starts, inherits it (ix), and so do the commands of its keys. A labwc
+# started otherwise, by the person on her own Linux, stays out of it.
+#
+# It gives the script its few programs and its run directory, labwc the
+# screens, the mice and keyboards logind hands it, its configuration, and
+# PipeWire for the keys of the volume; the interface goes to its own
+# profile (Px). Neither the files of the person, nor the sockets of Atoll,
+# nor Xwayland, nor another program.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-session /usr/libexec/osixia-atoll/osixia-atoll-session flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  #include <abstractions/fonts>
+  #include <abstractions/freedesktop.org>
+  #include <abstractions/wayland>
+  #include <abstractions/mesa>
+  #include <abstractions/dri-enumerate>
+  #include <abstractions/vulkan>
+  #include <abstractions/dbus-strict>
+
+  network unix,
+  network netlink dgram,
+  unix,
+
+  # The script, by its interpreter, and the programs it runs.
+  /usr/libexec/osixia-atoll/osixia-atoll-session r,
+  /usr/bin/env ix,
+  /usr/bin/bash ix,
+  /usr/bin/{readlink,dirname,mkdir,chmod,flock,rm,cp,cat,sleep} ix,
+  /usr/bin/labwc ix,
+  /usr/bin/wpctl ix,
+  /usr/libexec/osixia-atoll/osixia-atoll-ui Px,
+
+  # labwc: the screens and the input devices logind hands it, the seat.
+  dbus (send) bus=system peer=(name=org.freedesktop.DBus),
+  dbus (send) bus=system peer=(name=org.freedesktop.login1),
+  dbus (receive) bus=system,
+  /dev/dri/ r,
+  /dev/dri/{card,renderD}[0-9]* rw,
+  /run/udev/{,**} r,
+  /sys/{bus,class,dev,devices}/** r,
+  @{PROC}/@{pid}/{stat,status,cmdline,mountinfo} r,
+  owner @{PROC}/@{pid}/fd/ r,
+  # Its configuration, the keyboard layouts, the cursors and themes.
+  /usr/share/osixia-atoll/labwc/{,**} r,
+  /usr/share/X11/{,**} r,
+  /usr/share/{icons,themes,labwc}/{,**} r,
+  /etc/xdg/labwc/{,**} r,
+  # Its run directory, the socket of the compositor, PipeWire for wpctl.
+  owner @{run}/user/[0-9]*/ r,
+  owner @{run}/user/[0-9]*/osixia-atoll-dev/{,**} rwk,
+  owner @{run}/user/[0-9]*/wayland-[0-9]*{,.lock} rwk,
+  owner @{run}/user/[0-9]*/pipewire-0 rw,
+  owner /dev/shm/** rw,
+  owner /{,var/}tmp/** rw,
+
+  signal (receive) peer=unconfined,
+  signal (send, receive) peer=osixia-atoll-session,
+  signal (send, receive) peer=osixia-atoll-ui,
+
+  # Neither the files of the person, nor the sockets of Atoll, nor Xwayland,
+  # nor another program: what no rule above gives is noted now and refused
+  # once the profile is enforced.
+}

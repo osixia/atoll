@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -35,7 +34,6 @@ func (s *Sound) syncManagedStreams(wanted map[audioDirection]bool) (outputFailed
 		if !wanted[direction] {
 			_ = command.cmd.Process.Kill()
 			<-command.done
-			direction.discardQueued()
 			delete(s.streams, direction)
 		}
 	}
@@ -51,7 +49,6 @@ func (s *Sound) syncManagedStreams(wanted map[audioDirection]bool) (outputFailed
 				continue
 			}
 		}
-		direction.discardQueued()
 		process, err := direction.open(&usage{changed: s.usageChanged})
 		if err == nil {
 			s.streams[direction] = process
@@ -85,85 +82,56 @@ func (s *Sound) usageChanged() {
 	}
 }
 
-// Drop samples queued under the previous permission before linking a new
-// stream. Bound the read even when a guest continuously writes to its sink.
-func (d audioDirection) discardQueued() {
-	if !d.mic {
-		return
-	}
-	path := filepath.Join(filepath.Dir(agentipc.ManagedDisplaySocket(d.id)), "microphone.pcm")
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return
-	}
-	defer unix.Close(fd)
-	var stat unix.Stat_t
-	if unix.Fstat(fd, &stat) != nil || stat.Mode != unix.S_IFIFO|0660 || stat.Uid != uint32(os.Getuid()) {
-		return
-	}
-	capacity, err := unix.FcntlInt(uintptr(fd), unix.F_GETPIPE_SZ, 0)
-	if err != nil {
-		return
-	}
-	var buffer [4096]byte
-	for remaining := capacity; remaining > 0; {
-		n, err := unix.Read(fd, buffer[:min(len(buffer), remaining)])
-		if err != nil || n == 0 {
-			return
-		}
-		remaining -= n
-	}
-}
-
 // micRate is the bytes per second of the microphone of an islet: 48 kHz,
 // one channel of 16 bits.
 const micRate = 48000 * 2
 
+// relayStart bounds the wait for the relay osixia-atoll-agent starts for a
+// direction (ARCHITECTURE.md 10.1).
+const relayStart = 3 * time.Second
+
+// stream connects d to the relay osixia-atoll-agent starts for it, if it
+// allows it: the agent itself, by its socket, then the relay, by its ready
+// byte. For the microphone, it also gives how much may wait between this
+// process and the islet: the connection, then the pipe of the islet.
 func (d audioDirection) stream() (io.ReadWriteCloser, int, error) {
-	if !d.mic {
-		conn, err := net.DialTimeout("unix", agentipc.ManagedSpeakerSocket(d.id), time.Second)
-		if err != nil {
-			return nil, 0, err
-		}
-		uid, err := agentipc.PeerUID(conn)
+	path, want := agentipc.ManagedSpeakerSocket(d.id), agentipc.SpeakerReady
+	if d.mic {
+		path, want = agentipc.ManagedMicrophoneSocket(d.id), agentipc.MicrophoneReady
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		return nil, 0, err
+	}
+	unixConn := conn.(*net.UnixConn)
+	uid, err := agentipc.PeerUID(unixConn)
+	// A few tens of milliseconds of the microphone wait here, never more.
+	if err == nil && uid == 0 && (!d.mic || unixConn.SetWriteBuffer(4096) == nil) && conn.SetReadDeadline(time.Now().Add(relayStart)) == nil {
 		var ready [1]byte
-		if err == nil && uid == 0 && conn.SetReadDeadline(time.Now().Add(time.Second)) == nil {
-			if _, err = io.ReadFull(conn, ready[:]); err == nil && ready[0] == agentipc.SpeakerReady && conn.SetReadDeadline(time.Time{}) == nil {
+		if _, err = io.ReadFull(conn, ready[:]); err == nil && ready[0] == want && conn.SetReadDeadline(time.Time{}) == nil {
+			if !d.mic {
 				return conn, 0, nil
 			}
+			if raw, err := unixConn.SyscallConn(); err == nil {
+				buffered := 0
+				_ = raw.Control(func(fd uintptr) {
+					buffered, _ = unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_SNDBUF)
+				})
+				return conn, buffered + isletPipeSize, nil
+			}
 		}
-		conn.Close()
-		return nil, 0, errors.New("speaker relay unavailable")
 	}
-	name := "microphone.pcm"
-	path := filepath.Join(filepath.Dir(agentipc.ManagedDisplaySocket(d.id)), name)
-	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, 0, err
-	}
-	// Non-blocking, the pipe goes through the poller of Go: closing it ends
-	// a copy waiting on a silent islet.
-	pipe := os.NewFile(uintptr(fd), path)
-	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil {
-		pipe.Close()
-		return nil, 0, err
-	}
-	if st.Mode != unix.S_IFIFO|0660 || st.Uid != uint32(os.Getuid()) {
-		pipe.Close()
-		return nil, 0, errors.New("invalid managed audio FIFO")
-	}
-	capacity, err := unix.FcntlInt(uintptr(fd), unix.F_GETPIPE_SZ, 0)
-	if err != nil {
-		pipe.Close()
-		return nil, 0, err
-	}
-	return pipe, capacity, nil
+	conn.Close()
+	return nil, 0, errors.New("sound relay unavailable")
 }
 
-// open starts the relay of d: pw-cat in the session, and between it and the
-// pipe of the islet a copy that notes in u whether sound passes, without
-// keeping any. The copy stops with pw-cat, and pw-cat with the pipe.
+// isletPipeSize is what the pipe of the microphone of an islet holds, as
+// Linux makes it.
+const isletPipeSize = 64 << 10
+
+// open starts the side of d in the session: pw-cat, and between it and the
+// relay of the islet a copy that notes in u whether sound passes, without
+// keeping any. The copy stops with pw-cat, and pw-cat with the relay.
 func (d audioDirection) open(u *usage) (*audioProcess, error) {
 	mode, target, channels := "--playback", speaker.Prefix+d.id, 2
 	if d.mic {
@@ -240,7 +208,7 @@ func relaySpeakers(from io.Reader, to io.Writer, u *usage) {
 	}
 }
 
-// relayMicrophone copies the microphone from pw-cat into the pipe of the
+// relayMicrophone copies the microphone from pw-cat to the relay of the
 // islet, marking u while the islet takes it.
 func relayMicrophone(from io.Reader, to io.Writer, d *drain, u *usage) {
 	var buffer [4096]byte

@@ -1,0 +1,88 @@
+# Installed as /etc/apparmor.d/osixia-atoll-viewer by the package
+# osixia-atoll-viewer: the profile of the viewer, which decodes what the
+# QEMU of an islet sends, 3D images included (ARCHITECTURE.md 11.3,
+# « Visionneuse confinée »). Attached by path to the installed viewer,
+# which refuses to start without it, unless AppArmor is off in an added
+# session (confine.go); a program with a profile
+# of its own starts it with px. In complain mode until it is tried on our
+# ISO: what it would refuse is written in the journal, nothing is refused.
+#
+# It gives the viewer what it shows with: the connections osixia-atoll-agent
+# hands over and its clipboard socket, the compositor, the render node of
+# the graphics processor, and what GTK, fontconfig and Mesa read. Neither
+# the files of the person, nor the network, nor D-Bus, nor another program.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-viewer /usr/libexec/osixia-atoll/osixia-atoll-viewer flags=(complain) {
+  #include <abstractions/base>
+
+  /usr/libexec/osixia-atoll/osixia-atoll-viewer rm,
+  owner @{PROC}/@{pid}/attr/apparmor/current r,
+  owner @{PROC}/@{pid}/{cgroup,mountinfo,exe} r,
+  owner @{PROC}/@{pid}/task/@{tid}/comm rw,
+  @{sys}/fs/cgroup/{,**/}cpu.max r,
+  @{sys}/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+
+  # The connections to QEMU: the socket of osixia-atoll-agent that hands
+  # them over, for an islet and for the captive portal, and the socket of
+  # the browser of the islet builder, its own QEMU without libvirt.
+  /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/spice.sock rw,
+  /run/osixia-atoll/portal/spice.sock rw,
+  owner /run/user/[0-9]*/osixia-atoll-islet/.browser/spice.sock rw,
+  owner /tmp/osixia-atoll-islet/.browser/spice.sock rw,
+  # The text osixia-atoll-agent sends to or reads from the islet
+  # (ARCHITECTURE.md 11.7): a socket the viewer makes, joined by root.
+  /run/osixia-atoll/clipboard/ r,
+  owner /run/osixia-atoll/clipboard/islet-[a-z0-9]*.sock rw,
+  # Sockets of a path are given by the file rules: no rule binds or
+  # joins an abstract socket.
+  unix (create, listen, accept, send, receive, getattr, getopt, setopt, shutdown) type=stream,
+
+  # The waves of the banner of the captive portal, written by the interface.
+  owner /run/user/[0-9]*/osixia-atoll-vm/*/ r,
+  owner /run/user/[0-9]*/osixia-atoll-vm/*/* r,
+  # --screenshot, in development.
+  owner /tmp/osixia-atoll-viewer-*.png w,
+
+  # The compositor.
+  owner /run/user/[0-9]*/wayland-[0-9]* rw,
+
+  # The 3D: SPICE GL brings the images rendered for the islet (dmabuf),
+  # drawn with EGL on the render node; never the primary node.
+  /dev/dri/ r,
+  /dev/dri/renderD[0-9]* rw,
+  @{sys}/dev/char/226:[0-9]* r,
+  @{sys}/devices/@{pci_bus}/**/{device,vendor,subsystem_device,subsystem_vendor,revision,config,uevent,boot_vga} r,
+  @{sys}/devices/@{pci_bus}/**/drm/{,**} r,
+  @{sys}/devices/system/cpu/cpu[0-9]*/cpu_capacity r,
+  /etc/drirc r,
+  /usr/share/drirc.d/{,*.conf} r,
+  /usr/share/libdrm/*.ids r,
+  /etc/glvnd/egl_vendor.d/{,*.json} r,
+  /usr/share/glvnd/egl_vendor.d/{,*.json} r,
+  /usr/share/egl/egl_external_platform.d/{,*.json} r,
+
+  # GTK, its themes and icons, fonts, keyboard and locales, read-only.
+  /usr/share/gtk-3.0/{,**} r,
+  /etc/gtk-3.0/{,**} r,
+  /usr/share/themes/{,**} r,
+  /usr/share/icons/{,**} r,
+  /usr/share/mime/{,**} r,
+  /usr/share/glib-2.0/schemas/gschemas.compiled r,
+  /usr/share/X11/{xkb,locale}/{,**} r,
+  /usr/share/locale{,-langpack}/{,**} r,
+  /etc/fonts/{,**} r,
+  /usr/share/fonts{,-*}/{,**} r,
+  /usr/share/fontconfig/{,**} r,
+  /usr/local/share/fonts/{,**} r,
+  /var/cache/fontconfig/{,**} mr,
+
+  # Nothing else: neither D-Bus (the bus of the session is a socket of
+  # /run/user), nor home directories, the vaults or the other islets, nor
+  # sockets of the network, nor a program (ARCHITECTURE.md 11.3). What no
+  # rule above gives is noted now and refused once the profile is
+  # enforced.
+}

@@ -56,6 +56,11 @@ func (t *policyTransfer) sourceSpace(ctx context.Context, id string, key recover
 	if key == nil {
 		return exportSpace{}, nil, errors.New("Le code administrateur est nécessaire pour ouvrir les coffres à exporter.")
 	}
+	if t.vaults.admin != nil {
+		if err := t.vaults.admin.CheckGeneration(); err != nil {
+			return exportSpace{}, nil, err
+		}
+	}
 	token, err := t.vaults.call(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_TOKEN, Uid: uid, Person: id})
 	if err != nil || token == nil || token.Outcome != vaultv1.Outcome_OUTCOME_DONE || len(token.Token) == 0 {
 		return exportSpace{}, nil, errors.New("Ce coffre n’a pas d’accès de récupération pour l’administrateur.")

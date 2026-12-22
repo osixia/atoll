@@ -11,17 +11,13 @@ import (
 	"time"
 )
 
-// The VM is failing when it stops before stable, failures times in a row
-// (ARCHITECTURE.md 11.6.1).
-const (
-	stable         = time.Minute
-	failures       = 3
-	authorizeEvery = 500 * time.Millisecond
-)
+// authorizeEvery spaces the authorizations of the devices the computer
+// finds again.
+const authorizeEvery = 500 * time.Millisecond
 
-// authorizeFor is how long the fallback authorizes the keyboards and mice
-// the host finds, the hubs of a dock taking time to show theirs; a variable
-// for the tests.
+// authorizeFor is how long the host authorizes the devices it finds again
+// once given back its USB, the hubs of a dock taking time to show theirs; a
+// variable for the tests.
 var authorizeFor = 15 * time.Second
 
 // Paths of sysfs; variables for the tests.
@@ -36,10 +32,10 @@ var (
 // guard keeps the host from driving the USB devices of a controller the VM
 // stops holding: libvirt gives it back to the host whenever the VM stops,
 // and a key or a keyboard plugged in would then be driven by the host.
-// Devices are no longer authorized by default; the fallback alone
-// authorizes some. Without controllers given to the VM, in development
-// (ARCHITECTURE.md 11.6.5), the host drives its controllers and authorizes
-// its devices again.
+// Devices are no longer authorized by default; only the computer taking back
+// its USB in an added session authorizes them again. Without controllers
+// given to the VM, in development (ARCHITECTURE.md 11.6.5), the host drives
+// its controllers and authorizes its devices again.
 // Every authorization batch is serialized with a new capture. A stale task
 // cannot authorize even one interface after guard has completed.
 var admissionGeneration struct {
@@ -67,36 +63,6 @@ func (m *Manager) guard() error {
 	return nil
 }
 
-// Fallback tells whether the VM failed and the host took back its
-// controllers, for its keyboards and mice only.
-func (m *Manager) Fallback() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.fallback
-}
-
-// fallBack gives the controllers back to the host, which drives the
-// HID and hub interfaces detected during authorizeFor (ARCHITECTURE.md
-// 11.6.1). A new keyboard can appear during that time too. The VM is destroyed,
-// libvirt then gives the controllers back.
-func (m *Manager) fallBack(ctx context.Context) error {
-	m.detachAll()
-	if err := m.Stop(ctx); err != nil {
-		return err
-	}
-	log.Printf("usbvm: the VM failed %d times: the host takes back its keyboards and mice", failures)
-	ReleaseControllers()
-	m.mu.Lock()
-	m.fallback = true
-	m.mu.Unlock()
-	for end := time.Now().Add(authorizeFor); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(authorizeEvery) {
-		for _, c := range m.Config.Controllers {
-			authorizeInput(c)
-		}
-	}
-	return nil
-}
-
 // A device may expose more than a keyboard. Never authorize it until
 // the kernel confirms that its new interfaces will start disabled.
 func restrictBus(bus string) bool {
@@ -113,46 +79,6 @@ func restrictBus(bus string) bool {
 		return false
 	}
 	return true
-}
-
-// authorizeInput authorizes, on the buses of the controller c, the hubs and
-// the keyboards and mice: devices are authorized with their interfaces
-// unauthorized, then only their HID and hub interfaces.
-func authorizeInput(c Controller) {
-	buses, _ := filepath.Glob(filepath.Join(pciDevices, c.String(), "usb*"))
-	for _, bus := range buses {
-		if !restrictBus(bus) {
-			continue
-		}
-		_ = filepath.WalkDir(bus, func(path string, d os.DirEntry, err error) error {
-			if err != nil || path == bus {
-				return nil
-			}
-			// Devices and interfaces are directories; links and files are not
-			// skipped with SkipDir, which would skip their siblings.
-			if !d.IsDir() {
-				return nil
-			}
-			name := filepath.Base(path)
-			switch {
-			case ValidBusID(name):
-				if read(filepath.Join(path, "authorized")) == "0" {
-					write(filepath.Join(path, "authorized"), "1")
-				}
-			case strings.Contains(name, ":") && ValidBusID(strings.SplitN(name, ":", 2)[0]):
-				class := read(filepath.Join(path, "bInterfaceClass"))
-				if (class == "03" || class == "09") && read(filepath.Join(path, "authorized")) == "0" {
-					write(filepath.Join(path, "authorized"), "1")
-					write(driversProbe, name)
-				}
-				return filepath.SkipDir
-			default:
-				// Only the device tree: not drivers, power or ports.
-				return filepath.SkipDir
-			}
-			return nil
-		})
-	}
 }
 
 func read(path string) string {
@@ -282,8 +208,8 @@ func AuthorizeComputer() {
 // until the VM takes them again, some seconds later. Authorizing them all,
 // as AuthorizeComputer, gave the computer the keys, the network card of a
 // dock and the webcam meanwhile (18 novembre 2026); none, it was left without
-// keyboard, up to a minute in the ordinary session of the Linux. The
-// fallback rule (authorizeInput), on every controller.
+// keyboard, up to a minute in the ordinary session of the Linux. Only their
+// HID and hub interfaces, on every controller.
 func AuthorizeInputs() {
 	admissionGeneration.Lock()
 	admissionGeneration.epoch++
@@ -305,7 +231,8 @@ func AuthorizeInputs() {
 	}()
 }
 
-func authorizeInputs(usbDevices, driversProbe string) {
+// authorizeInputs tells whether it authorized anything.
+func authorizeInputs(usbDevices, driversProbe string) (changed bool) {
 	for range 2 {
 		entries, _ := os.ReadDir(usbDevices)
 		// The buses first: a device authorized while its bus still
@@ -330,14 +257,17 @@ func authorizeInputs(usbDevices, driversProbe string) {
 			switch {
 			case ValidBusID(name):
 				write(filepath.Join(path, "authorized"), "1")
+				changed = true
 			case strings.Contains(name, ":") && ValidBusID(strings.SplitN(name, ":", 2)[0]):
 				if class := read(filepath.Join(path, "bInterfaceClass")); class == "03" || class == "09" {
 					write(filepath.Join(path, "authorized"), "1")
 					write(driversProbe, name)
+					changed = true
 				}
 			}
 		}
 	}
+	return changed
 }
 
 func authorizeComputer(usbDevices, driversProbe string) {

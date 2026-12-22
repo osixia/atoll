@@ -63,7 +63,6 @@ func TestAgentStatesAndInvalidResponses(t *testing.T) {
 		want   string
 	}{
 		{"connected", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY}}, "ready"},
-		{"fallback", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FALLBACK}}, "fallback"},
 		{"missing", nil, "unknown"},
 		{"duplicate", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1}, {Id: "usbvm", State: 2}}, "unknown"},
 		{"unexpected", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1}, {Id: "guest-owned"}}, "unknown"},

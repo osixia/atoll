@@ -79,29 +79,34 @@ function VeilContent({output, snapshot, shown}: {output: string; snapshot: BarSn
   if (mark) return <main className="relative h-dvh">{backdrop}{waves}<ScreenNumber number={mark.number} label={mark.label || output}/></main>;
   return <main className="relative flex h-dvh items-center justify-center p-8">
     {backdrop}{waves}
-    {/* Translucent over the lights and the waves, as the pane of the
-        start (StartPanel), not blurred: the waves drifting behind it would
-        have it blurred again at each of their steps. */}
+    <OtherScreenMessage locked={bar?.locked} start={bar?.start} islet={bar?.shown?.[output]?.name}/>
+  </main>;
+}
+
+// Translucent over the lights and waves, as the pane of the start. Blurring
+// it would redo the blur at every step of the waves.
+export function OtherScreenMessage({locked, start, islet}: {locked?: boolean; start?: boolean; islet?: string}) {
+  return (
     <Card className="relative w-full max-w-sm rounded-[28px] border-foreground/12 bg-foreground/[0.06] shadow-2xl shadow-black/50">
       {/* Its rows as many as its lines: without a description, the empty
           second row of the header would leave the title high. */}
       <CardHeader className="grid-rows-none">
-        {bar?.locked ? <>
+        {locked ? <>
           <CardTitle>Cet ordinateur est verrouillé</CardTitle>
           <CardDescription>Déverrouillez-le sur l’autre écran.</CardDescription>
         </> : <>
           <CardTitle>Osixia Atoll est ouvert sur un autre écran</CardTitle>
-          {!bar?.start && <CardDescription>{bar?.shown?.[output] ? `Fermez-le pour retrouver ${bar.shown[output].name}.` : 'Fermez-le pour utiliser cet écran.'}</CardDescription>}
+          {!start && <CardDescription>{islet !== undefined ? `Fermez-le pour retrouver ${islet}.` : 'Fermez-le pour utiliser cet écran.'}</CardDescription>}
         </>}
       </CardHeader>
     </Card>
-  </main>;
+  );
 }
 
 // The warning before the lock by inactivity: a key or a click anywhere
 // takes it away, the compositor seeing it. The screen darkened, the words in
 // a pane as the message of the veil.
-function IdleWarning() {
+export function IdleWarning() {
   return <main className="flex h-dvh items-center justify-center bg-black/60 p-8">
     <p role="status" className="rounded-[28px] border border-foreground/12 bg-foreground/[0.06] px-10 py-8 text-center text-xl font-medium text-foreground shadow-2xl shadow-black/50">Cet ordinateur va se verrouiller.<span className="mt-2 block text-base font-normal text-muted-foreground">Touchez le clavier ou la souris pour continuer.</span></p>
   </main>;

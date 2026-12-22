@@ -17,6 +17,12 @@ ConditionKernelCommandLine=!osixia-atoll.install
 # The socket of the guest gateway made before, for the agent to give it to
 # the account it serves (ARCHITECTURE.md 7.1); none without its package.
 After=osixia-atoll-guest-gateway.socket
+# The exports of a vault left open closed before it by a unit of its own,
+# under its own profile (osixia-atoll-close-exports.service): Wants=, its
+# failure does not hold the agent; a oneshot inactive once over, each start
+# of the agent, a restart included, runs it again.
+Wants=osixia-atoll-close-exports.service
+After=osixia-atoll-close-exports.service
 # At the shutdown, stopped after every session and before libvirt and the
 # service of the vaults, to cut the islets left and close the vault of the
 # person, nothing of hers running (ARCHITECTURE.md 11.1.2,
@@ -55,6 +61,12 @@ RuntimeDirectoryPreserve=yes
 StateDirectory=osixia-atoll/agent
 StateDirectoryMode=0700
 NoNewPrivileges=yes
+# Its AppArmor profile, installed by the package (apparmor/osixia-atoll-agent,
+# ARCHITECTURE.md 10, « Services »), in complain mode until tried on our
+# ISO. Given to this unit alone, not to the tasks that run the same
+# program, each under its own. « - »: without AppArmor or without the
+# profile, the agent starts unconfined, as on a Linux whose AppArmor is off.
+AppArmorProfile=-osixia-atoll-agent
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -66,10 +78,23 @@ SystemCallArchitectures=native
 # (computer_files.go), the system deployments prepared by units of their own
 # (osixia-atoll-system-*.service); without CAP_SYS_ADMIN, none could be made.
 RestrictNamespaces=yes
+# Neither the agent nor what it runs itself (ostree, virsh, nmcli, ip, tc,
+# modprobe, qemu-img, fido2-token, journalctl…) names the computer, reads
+# the kernel's log (journalctl -k reads the journal) nor asks for real time;
+# PipeWire and swtpm run in units of their own (systemd-run). Not
+# RestrictSUIDSGID=, the shared disks being in setgid directories
+# (transfer_disks.go), nor ProtectControlGroups=, the memory of an islet
+# reclaimed through its cgroup (managed_reclaim.go), nor ProtectClock=,
+# which restricts the devices (KVM, VFIO, TPM).
+ProtectHostname=yes
+ProtectKernelLogs=yes
+RestrictRealtime=yes
 # What the bounding set above already refuses, refused before the kernel:
 # loading modules (modprobe of a module already loaded, as at the start by
-# modules-load.d, needs none), rebooting, swap and raw I/O.
-SystemCallFilter=~@module @raw-io @reboot @swap
+# modules-load.d, needs none), rebooting, swap and raw I/O; and what no
+# service needs: setting the clock, tracing another process, emulating an
+# old processor, obsolete calls.
+SystemCallFilter=~@module @raw-io @reboot @swap @clock @cpu-emulation @debug @obsolete
 SystemCallErrorNumber=EPERM
 ReadWritePaths=/run/osixia-atoll /var/lib/osixia-atoll/agent
 # The directories below are made at the start of the computer, before the
@@ -77,15 +102,15 @@ ReadWritePaths=/run/osixia-atoll /var/lib/osixia-atoll/agent
 # identities.
 ReadWritePaths=-/run/userdb
 # The directories of the people and the images of the islets.
-ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-vault --close-stale-exports
 # And where the vaults open, mounted after the start by osixia-atoll-vault
 # and seen here by propagation: osixia-atoll-agent keeps the settings of the person
 # in theirs (ARCHITECTURE.md 2.1), by descriptor, never following a link.
 ReadWritePaths=-/var/lib/osixia-atoll/people -/var/lib/osixia-atoll/images -/var/lib/osixia-atoll/spaces -/var/lib/osixia-atoll/portal
 # Two drop-in directories of the host, for NetworkManager and
-# systemd-timesyncd, and the Linux modules refused.
+# systemd-timesyncd, the Linux modules refused and the retention of the
+# journal (journal_retention.go).
 ReadWritePaths=-/run/NetworkManager/conf.d -/run/systemd/timesyncd.conf.d
-ReadWritePaths=-/etc/modprobe.d
+ReadWritePaths=-/etc/modprobe.d -/etc/systemd/journald.conf.d
 # Network isolation and forwarding sysctls are intentionally writable.
 
 [Install]

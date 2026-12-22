@@ -6,11 +6,14 @@ import { render } from '@/test/dom';
 import { api, type AdminState, type State } from '@/bridge';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { PersonMenu } from '@/components/person-menu';
+import { AdminCodeSection } from '@/components/admin';
 import { adminOpen, administrationShown } from '@/lib/admin';
 
-// The organisation requiring an administrator code (codeRequired), none
-// chosen: what requires it is still to be decided (ARCHITECTURE.md 1).
-const required = 'Votre organisation demande un code administrateur : choisissez-le pour régler cet ordinateur.';
+// The configuration of the computer requiring an administrator code
+// (adminCodeRequired, codeRequired), none chosen (ARCHITECTURE.md 12.10):
+// required by the administrator, or by the organisation when its MDM locks it.
+const required = 'Un code administrateur est exigé par l’administrateur : choisissez-le pour régler cet ordinateur.';
+const requiredByMDM = 'Un code administrateur est exigé par votre organisation : choisissez-le pour régler cet ordinateur.';
 const run = async (action: () => Promise<void>) => { await action(); };
 const text = () => document.body.textContent ?? '';
 const button = (label: string) => {
@@ -59,7 +62,7 @@ test('a code required and none chosen, the administrator mode is closed and its 
   }
 });
 
-test('the mode without code closing as the organisation requires a code, choosing it is asked at once', () => {
+test('the mode without code closing as a code is now required, choosing it is asked at once', () => {
   fake([]);
   const page = (a: AdminState, shown: boolean) => <TooltipProvider><PersonMenu state={{admin: a, adminShown: shown} as State} busy={false} run={run} person="Lucie"/></TooltipProvider>;
   const view = render(page(admin({}), true));
@@ -68,6 +71,41 @@ test('the mode without code closing as the organisation requires a code, choosin
     view.rerender(page(admin({open: false, codeRequired: true}), false));
     assert.ok(text().includes('Choisir un code administrateur'));
     assert.ok(text().includes(required));
+  } finally {
+    view.unmount();
+    delete window.go;
+  }
+});
+
+test('required by the MDM, the person menu says it is the organisation', () => {
+  fake([]);
+  const view = render(<TooltipProvider><PersonMenu state={{admin: admin({open: false, codeRequired: true}), locked: {adminCodeRequired: 'all'}} as unknown as State} busy={false} run={run} person="Lucie"/></TooltipProvider>);
+  try {
+    act(() => button('Lucie').click());
+    assert.ok(text().includes(requiredByMDM));
+  } finally {
+    view.unmount();
+    delete window.go;
+  }
+});
+
+test('the administration requires a code, or no longer; required, the code is not removed; locked by the MDM, it is said so', () => {
+  const calls: unknown[][] = [];
+  const record = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args]); };
+  window.go = {desktop: {API: {SetAdminCodeRequired: record('required')} as unknown as ReturnType<typeof api>}};
+  const section = (state: Partial<State>) => <TooltipProvider><AdminCodeSection state={state as State} busy={false} run={run}/></TooltipProvider>;
+  const view = render(section({admin: admin({protected: true})}));
+  try {
+    assert.ok(text().includes('Exiger un code administrateur'));
+    assert.ok(text().includes('Retirer le code'));
+    act(() => toggle().click());
+    assert.deepEqual(calls, [['required', true]]);
+    view.rerender(section({admin: admin({protected: true}), adminCodeRequired: true}));
+    assert.ok(!text().includes('Retirer le code'));
+    assert.equal(toggle().getAttribute('aria-checked'), 'true');
+    view.rerender(section({admin: admin({protected: true}), adminCodeRequired: true, locked: {adminCodeRequired: 'all'}}));
+    assert.ok(text().includes('Réglé par votre organisation.'));
+    assert.ok(toggle().disabled);
   } finally {
     view.unmount();
     delete window.go;

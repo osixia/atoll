@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import { Button } from './ui/button';
+import { Card } from './ui/card';
 import { hiddenPage } from '../lib/page-visibility';
 import { reportPageError } from '../wails';
 
@@ -60,11 +62,18 @@ export class PageGuard extends Component<{ children: ReactNode }, { failed: bool
     if (!this.state.failed) return this.props.children;
     // Nothing until loaded again.
     if (!this.state.kept) return null;
-    return (
-      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-4 text-center text-sm">
-        <p>Un problème est survenu.</p>
-        <Button onClick={() => { keepCrash(null); location.reload(); }}>Réessayer</Button>
-      </div>
-    );
+    return <PageFailure retry={() => { keepCrash(null); location.reload(); }}/>;
   }
+}
+
+// Keep this independent of the page that failed, including its background
+// and state. The same guard also runs in the 28px bar.
+export function PageFailure({retry}: {retry: () => void}) {
+  return <main className="flex h-dvh overflow-auto bg-black text-foreground bg-radial-[at_50%_0%] from-primary/25 to-transparent">
+    <Card role="alert" className="m-auto w-[calc(100%-2rem)] max-w-lg items-center gap-6 rounded-[28px] border-foreground/12 bg-foreground/[0.06] px-6 py-8 text-center shadow-2xl shadow-black/50 short-window:w-full short-window:flex-row short-window:justify-center short-window:gap-3 short-window:border-0 short-window:bg-transparent short-window:p-0">
+      <span aria-hidden className="osixia-gradient -mt-20 flex size-24 items-center justify-center rounded-full text-white shadow-lg ring-[6px] ring-black/60 [@media(max-height:359px)]:hidden"><TriangleAlert className="size-10"/></span>
+      <h1 className="text-3xl font-bold tracking-tight text-balance short-window:text-sm">Un problème est survenu.</h1>
+      <Button size="lg" className="px-8 short-window:h-6 short-window:px-3" onClick={retry}>Réessayer</Button>
+    </Card>
+  </main>;
 }

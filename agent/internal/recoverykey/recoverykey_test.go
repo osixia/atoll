@@ -93,39 +93,3 @@ func TestRecoveryKey(t *testing.T) {
 		}
 	}
 }
-
-// The authorization of the lockout opens only with the private key, and
-// a token of a vault never stands for it, nor it for a token.
-func TestLockoutSealed(t *testing.T) {
-	f, err := Create("une phrase assez longue", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := f.Private("une phrase assez longue", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	auth := bytes.Repeat([]byte{5}, LockoutSize)
-	sealed, err := SealLockout(f.Public, auth)
-	if err != nil || len(sealed) != LockoutSealedSize {
-		t.Fatalf("sealed: %d, %v", len(sealed), err)
-	}
-	if got, err := OpenLockout(private, sealed); err != nil || !bytes.Equal(got, auth) {
-		t.Fatalf("opened: %v", err)
-	}
-	if _, err := Open(private, sealed); err == nil {
-		t.Fatal("opened as a token of a vault")
-	}
-	token, err := Seal(f.Public, auth)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := OpenLockout(private, token); err == nil {
-		t.Fatal("a token of a vault opened as the lockout")
-	}
-	other, _ := Create("une autre phrase longue", nil)
-	otherPrivate, _ := other.Private("une autre phrase longue", nil)
-	if _, err := OpenLockout(otherPrivate, sealed); err == nil {
-		t.Fatal("opened by another key")
-	}
-}

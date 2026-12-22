@@ -81,9 +81,16 @@ func (s *Service) localNetwork() []string {
 }
 
 func (s *Service) tunnelsOnly() []string {
-	return s.withBound(s.state.TunnelsOnly, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
+	only := s.withBound(s.state.TunnelsOnly, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
 		return b.TunnelsOnly || b.Proposed.TunnelsOnly && !d.GetOutsideTunnelsAllowed()
 	})
+	// The computer with its own private network goes out by it alone
+	// (computer.go), whatever was chosen.
+	if kept, _ := s.computerKept(); kept && slices.Contains(s.environments, HostEnvironment) && !slices.Contains(only, HostEnvironment) {
+		only = append(only, HostEnvironment)
+		slices.Sort(only)
+	}
+	return only
 }
 
 // noNetwork are the islets whose network is cut, by the person or by the
@@ -135,6 +142,15 @@ func (s *Service) withBound(chosen []string, include func(Bound, *agentv1.IsletN
 	return out
 }
 
+// CaptureAllowed tells whether the environment env is given the microphone
+// now, as the responses say (CaptureAllowed): the relay of its microphone
+// runs only then (ARCHITECTURE.md 10.1).
+func (s *Service) CaptureAllowed(env string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.CaptureChoice && env != HostEnvironment && slices.Contains(s.captureAllowed(), env)
+}
+
 func (s *Service) captureAllowed() []string {
 	allowed := s.withBound(s.state.CaptureAllowed, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
 		return b.Proposed.Capture && s.choicesReadable && !d.GetCaptureDenied()
@@ -157,6 +173,10 @@ func (s *Service) PolicyChanged(ctx context.Context) error {
 		if err := s.save(); err != nil {
 			return err
 		}
+	}
+	// And that of the computer, its configuration (computer.go).
+	if err := s.derive(); err != nil {
+		log.Printf("network: private networks not derived again: %v", err)
 	}
 	if s.stopped {
 		return nil

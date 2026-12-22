@@ -48,9 +48,21 @@ func ManagedFilesSocket(id string) string {
 // portal VM, piloted by osixia-atoll-agent (ARCHITECTURE.md 9.4).
 const PortalDisplaySocket = "/run/osixia-atoll/portal/spice.sock"
 
-// ManagedSpeakerSocket carries one SpeakerReady byte then raw stereo PCM.
+// ManagedSpeakerSocket carries one SpeakerReady byte then raw stereo PCM,
+// from the relay osixia-atoll-agent starts while the islet may play
+// (ARCHITECTURE.md 10.1).
 func ManagedSpeakerSocket(id string) string {
 	return filepath.Join(filepath.Dir(ManagedDisplaySocket(id)), "speaker.sock")
 }
 
-const SpeakerReady byte = 1
+// ManagedMicrophoneSocket carries one MicrophoneReady byte to the session,
+// then raw mono PCM from it, to the relay osixia-atoll-agent starts while
+// the islet may take the microphone (ARCHITECTURE.md 10.1).
+func ManagedMicrophoneSocket(id string) string {
+	return filepath.Join(filepath.Dir(ManagedDisplaySocket(id)), "microphone.sock")
+}
+
+const (
+	SpeakerReady    byte = 1
+	MicrophoneReady byte = 2
+)

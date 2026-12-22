@@ -10,36 +10,6 @@ import (
 	"time"
 )
 
-func TestFallbackRequiresConfirmedStop(t *testing.T) {
-	active := true
-	destroyed := false
-	m := &Manager{Config: Config{Name: "usb"}, Virsh: func(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
-		if _, ok := ctx.Deadline(); !ok {
-			t.Error("libvirt call has no deadline")
-		}
-		switch args[0] {
-		case "list":
-			if active {
-				return []byte("usb\n"), nil
-			}
-			return nil, nil
-		case "destroy":
-			destroyed = true
-			return nil, errors.New("destroy refused")
-		default:
-			t.Fatalf("unexpected virsh call: %v", args)
-			return nil, nil
-		}
-	}}
-	if err := m.fallBack(t.Context()); err == nil || !destroyed || m.Fallback() {
-		t.Fatalf("fallback claimed while VM active: %v", err)
-	}
-	active = false
-	if err := m.Stop(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestOldReleaseCannotAuthorizeAfterNewGuard(t *testing.T) {
 	oldRoot, oldDef, oldProbe, oldFor := pciDevices, authorizedDefault, driversProbe, authorizeFor
 	t.Cleanup(func() {

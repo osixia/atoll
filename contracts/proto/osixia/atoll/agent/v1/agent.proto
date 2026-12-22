@@ -1445,7 +1445,10 @@ message Response {
   // The part of a file of the policy read (ACTION_POLICY_FILE), and its size.
   bytes policy_file_data = 53;
   uint64 policy_file_size = 54;
-  // Only returned for ACTION_DIAGNOSTICS, independently of VPN/USB data.
+  // ACTION_DIAGNOSTICS: every component, with versions, independently of
+  // VPN/USB data. Every other response: the system VMs only, their state
+  // and the fingerprint of their image, for the anomaly of the bars
+  // (ARCHITECTURE.md 10.7).
   repeated DiagnosticComponent diagnostics = 13;
   // The network system VM, absent while the host keeps its cards.
   NetworkVm network_vm = 14;
@@ -1633,9 +1636,10 @@ message Response {
   // ACTION_CATALOG_TOKEN: the token of the private catalog asked, never in
   // another response.
   string catalog_token = 100;
-  // On our ISO, the TPM lock of root and data still provisional, bound to no
-  // start: Secure Boot was not active under the product's keys alone at the
-  // last start (ARCHITECTURE.md 6.0.1). Said by the start window.
+  // On our ISO, the TPM lock of root still provisional, bound to no start:
+  // Secure Boot was not active under the product's keys alone at this
+  // start, or the first start failed (first_start_failed), ARCHITECTURE.md
+  // 6.0.1, « Premier démarrage ». Said by the start window.
   bool provisional_lock = 101;
   // What osixia-atoll-agent read, once at its start, of the protections the
   // firmware and the processor of this computer give (ARCHITECTURE.md
@@ -1656,14 +1660,13 @@ message Response {
   IsletCleanup islet_cleanup = 109;
   // BACKUP_LIST only. Save and restore recheck this permission independently.
   bool managed_backup_allowed = 110;
-  // On our ISO, in every response while the volume keys of root and data
-  // are renewed after the installation (ARCHITECTURE.md 6.0.1, « Premier
-  // démarrage »): how far; none otherwise. Said by the start window.
-  DiskKeyRenewal disk_key = 111;
-  // On our ISO, in every response once that renewal failed three times in
-  // a row, until one ends: the start window says it (ARCHITECTURE.md
-  // 6.0.1, « Premier démarrage »).
-  bool disk_key_failing = 112;
+  reserved 111;
+  // On our ISO, in every response while the provisional lock of root stays
+  // because the first start failed, before or after the clear of the TPM,
+  // rather than for Secure Boot: the start window says to ask the
+  // administrator (ARCHITECTURE.md 6.0.1, « Premier démarrage »). Set with
+  // provisional_lock.
+  bool first_start_failed = 112;
   // On a new computer, in every response while an enrollment with an
   // organization is under way: where it is, for the start window;
   // none otherwise.
@@ -1705,12 +1708,6 @@ enum OrganizationView {
   // audit journal, the names of the files sent between islets and the
   // serial numbers of the devices included.
   ORGANIZATION_VIEW_STANDARD = 1;
-}
-
-// DiskKeyRenewal is how far the renewal of the volume keys is, in percent
-// of the bytes of root and data reencrypted.
-message DiskKeyRenewal {
-  uint32 percent = 1;
 }
 
 // Where the offline enrollment of a new computer by a key is, as the start

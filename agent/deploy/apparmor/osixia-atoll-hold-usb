@@ -1,0 +1,53 @@
+# Installed as /etc/apparmor.d/osixia-atoll-hold-usb by the package
+# osixia-atoll-agent: the profile of osixia-atoll-agent --hold-usb, the USB
+# controllers of the USB VM kept from the computer at the start of our ISO
+# (osixia-atoll-hold-usb.service, ARCHITECTURE.md 11.6.1), in complain mode
+# until it is tried there. Named without a path: its unit alone gives it
+# (AppArmorProfile=).
+#
+# modprobe and udevadm inherit it (ix). It gives the hardware read, the
+# drivers of the controllers and the authorization of USB devices written,
+# the USB host drivers loaded; nothing of the state of Atoll.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-hold-usb flags=(complain) {
+  #include <abstractions/base>
+
+  capability sys_module,
+  capability dac_override,
+  network unix stream,
+  signal (receive) peer=unconfined,
+
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
+  /usr/{bin,sbin}/modprobe ix,
+  /usr/bin/kmod ix,
+  /usr/bin/udevadm ix,
+
+  # The modules and their configuration, for modprobe.
+  /usr/lib/modules/** r,
+  /usr/lib/modprobe.d/{,**} r,
+  /etc/modprobe.d/{,**} r,
+  # udevadm settle.
+  /run/udev/{,**} r,
+  /run/udev/control rw,
+  /etc/udev/udev.conf r,
+
+  # The hardware found, and what it writes there: the driver of a controller
+  # of the USB VM, the authorization of USB devices and of the keyboards and
+  # mice the computer keeps.
+  /sys/** r,
+  /sys/bus/pci/devices/*/driver_override w,
+  /sys/module/usbcore/parameters/authorized_default w,
+  /sys/devices/**/{authorized,interface_authorized_default} w,
+  /sys/bus/usb/drivers_probe w,
+  @{PROC}/@{pid}/mountinfo r,
+  @{PROC}/swaps r,
+  @{PROC}/cmdline r,
+
+  # Neither the key of root, nor the vaults, nor a shell, the « install »
+  # commands of an interdicted module included: what no rule above gives is
+  # noted now and refused once the profile is enforced.
+}

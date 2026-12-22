@@ -17,8 +17,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/devices"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -34,6 +36,9 @@ type relay struct {
 	// meter counts the images of a camera (ARCHITECTURE.md 10.7); nil for
 	// any other device.
 	meter *streamMeter
+	// kind and serial are those of the device, for the audit line of its
+	// taking back, once it may be gone.
+	kind, serial string
 }
 
 // AttachToUID gives the device busID of the VM to environment, an islet
@@ -45,7 +50,11 @@ type relay struct {
 func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Each refusal is written in the audit journal, with its reason, as the
+	// device given (ARCHITECTURE.md 13.2).
+	refuse := func(reason string) { m.audit(busID, environment, mdmjournal.DeviceRefused, reason) }
 	if m.IsletsLocked != nil && m.IsletsLocked() {
+		refuse(mdmjournal.ReasonLocked)
 		return errors.New("Ouvrez d’abord votre espace avec votre code de déverrouillage.")
 	}
 	if !slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID }) {
@@ -54,37 +63,45 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 	// The Bluetooth adapter stays with the host, which holds the radio and the
 	// pairings (ARCHITECTURE.md 10.4).
 	if slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && IsBluetoothAdapter(d) }) {
+		refuse(mdmjournal.ReasonReserved)
 		return errors.New("L’adaptateur Bluetooth reste à l’ordinateur.")
 	}
 	// A network adapter would go past the firewall VM and the tunnels.
 	if slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && IsNetworkAdapter(d) }) {
+		refuse(mdmjournal.ReasonReserved)
 		if slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && IsWiFiAdapter(d) }) {
 			return errors.New("Les clés Wi-Fi USB ne sont pas prises en charge sur cet ordinateur.")
 		}
 		return errors.New("Ce périphérique donne accès à un réseau : il ne peut pas être utilisé dans un îlot.")
 	}
 	if m.lent(busID) {
+		refuse(mdmjournal.ReasonBusy)
 		return errors.New("Ce périphérique est utilisé par cet ordinateur. Arrêtez d’abord de l’utiliser.")
 	}
 	if m.keyHeld == busID {
+		refuse(mdmjournal.ReasonReserved)
 		return errors.New("Cette clé de sécurité sert à ouvrir votre espace : réessayez dans un instant.")
 	}
 	if slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && hostAudio(d) }) {
+		refuse(mdmjournal.ReasonReserved)
 		return errors.New("Ce périphérique audio reste à l’ordinateur. Utilisez les réglages du son et du microphone de l’îlot.")
 	}
 	if err := m.qemu(environment, uid); err != nil {
 		log.Printf("usbvm: %s to %s: %v", busID, environment, err)
+		refuse(mdmjournal.ReasonIsletStopped)
 		return errors.New("Démarrez d’abord cet îlot.")
 	}
 	// The lock may have begun while QEMU was looked for: nothing is given
 	// during it (ARCHITECTURE.md 11.1.3). The caller reads it again once
 	// the islet has the device.
 	if m.IsletsLocked != nil && m.IsletsLocked() {
+		refuse(mdmjournal.ReasonLocked)
 		return errors.New("Ouvrez d’abord votre espace avec votre code de déverrouillage.")
 	}
 	m.prune()
 	if r := m.relays[busID]; r != nil {
 		if r.environment != environment || r.uid != uid {
+			refuse(mdmjournal.ReasonBusy)
 			return errors.New("Ce périphérique est utilisé dans un autre îlot. Retirez-le d’abord.")
 		}
 		return nil
@@ -92,9 +109,15 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 	l, err := m.listenAtUID(m.Config.Sockets, busID+".sock", uid)
 	if err != nil {
 		log.Printf("usbvm: %s to %s: %v", busID, environment, err)
+		refuse(mdmjournal.ReasonFailed)
 		return errors.New("Le passage du périphérique a échoué.")
 	}
 	r := &relay{environment: environment, uid: uid, listener: l}
+	for _, d := range m.devices {
+		if d.BusId == busID {
+			r.kind, r.serial = m.auditDevice(d)
+		}
+	}
 	if slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && videoDevice(d) }) {
 		r.meter = &streamMeter{changed: func() {
 			if m.Changed != nil {
@@ -109,6 +132,7 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 	m.relays[busID] = r
 	go m.accept(busID, r)
 	log.Printf("usbvm: %s attached to %s", busID, environment)
+	m.audit(busID, environment, mdmjournal.DeviceUsed, mdmjournal.ReasonPerson)
 	return nil
 }
 
@@ -179,15 +203,24 @@ func (m *Manager) Holder(busID string) string {
 }
 
 // Detach closes the socket of the device busID and its streams: the device
-// goes back to the VM.
-func (m *Manager) Detach(busID string) {
+// goes back to the VM, taken back by osixia-atoll-agent (its rules, its
+// access or its islet changed); DetachBecause for another reason.
+func (m *Manager) Detach(busID string) { m.DetachBecause(busID, mdmjournal.ReasonRevoked) }
+
+// DetachBecause is Detach for reason, one of mdmjournal, which the audit
+// journal tells.
+func (m *Manager) DetachBecause(busID, reason string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.detach(busID)
+	m.detachBecause(busID, reason)
 }
 
-// detach is Detach; the caller holds m.mu.
-func (m *Manager) detach(busID string) {
+// detach is Detach of a device unplugged, or that declares now a function
+// the computer keeps; the caller holds m.mu.
+func (m *Manager) detach(busID string) { m.detachBecause(busID, mdmjournal.ReasonUnplugged) }
+
+// detachBecause is DetachBecause; the caller holds m.mu.
+func (m *Manager) detachBecause(busID, reason string) {
 	r := m.relays[busID]
 	if r == nil {
 		return
@@ -195,6 +228,8 @@ func (m *Manager) detach(busID string) {
 	delete(m.relays, busID)
 	r.close()
 	log.Printf("usbvm: %s detached", busID)
+	mdmjournal.LogDevice(mdmjournal.DeviceDecision{Bus: devices.BusUSB, Kind: r.kind, Serial: r.serial, Target: r.environment,
+		Decision: mdmjournal.DeviceRemoved, Reason: reason})
 }
 
 func (r *relay) close() {
@@ -342,7 +377,7 @@ func (m *Manager) DetachIslets() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for busID := range m.relays {
-		m.detach(busID)
+		m.detachBecause(busID, mdmjournal.ReasonLocked)
 	}
 }
 
@@ -351,7 +386,7 @@ func (m *Manager) detachAll() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for busID := range m.relays {
-		m.detach(busID)
+		m.detachBecause(busID, mdmjournal.ReasonStopped)
 	}
 	for key, r := range m.audio {
 		r.close()
@@ -455,7 +490,7 @@ func (m *Manager) prune() {
 			running[r.environment] = alive
 		}
 		if !alive {
-			m.detach(busID)
+			m.detachBecause(busID, mdmjournal.ReasonIsletStopped)
 		}
 	}
 }

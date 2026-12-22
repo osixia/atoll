@@ -2,15 +2,16 @@ package netvm
 
 import agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 
-// DiagnosticState is the state of the VM for the assistance: in service
-// once it applied the latest configuration.
+// DiagnosticState is the state of the VM for the assistance and the bars
+// (ARCHITECTURE.md 10.7): in service once it applied the latest
+// configuration; a start or a restart under way is not a failure.
 func (m *Manager) DiagnosticState() agentv1.DiagnosticState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {
-	case m.port == nil:
+	case m.port == nil && m.down:
 		return agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE
-	case m.status == nil || m.config == nil || m.status.Generation != m.config.Generation:
+	case m.port == nil, m.status == nil || m.config == nil || m.status.Generation != m.config.Generation:
 		return agentv1.DiagnosticState_DIAGNOSTIC_STATE_STARTING
 	default:
 		return agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY

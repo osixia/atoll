@@ -59,7 +59,7 @@ func backupDiskUse(action string) managedDiskUse {
 	switch action {
 	case "list", "previous-size":
 		return diskForInspection
-	case "recover":
+	case "recover", "renew-nvram", "check-nvram":
 		return diskForStart
 	default:
 		return diskForChange

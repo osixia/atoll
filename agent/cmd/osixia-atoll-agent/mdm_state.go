@@ -37,8 +37,11 @@ type mdmStateSources struct {
 	// adminCode tells whether an administrator code is set
 	// (admin.State.Protected).
 	adminCode func() bool
-	seal      diskSeal
-	firmware  firmware.Paths
+	// adminCodeID is the change that gave it, nil for a code chosen on the
+	// computer (admin.CodeID); nil for none.
+	adminCodeID func() []byte
+	seal        diskSeal
+	firmware    firmware.Paths
 	// osRelease is the file the system describes itself in.
 	osRelease string
 	// systemImages are the directories of the images of the system VMs,
@@ -95,6 +98,9 @@ func (s mdmStateSources) inputs() mdmreport.Inputs {
 func (s mdmStateSources) protections() mdmreport.Protections {
 	fw := firmware.Read(s.firmware)
 	p := mdmreport.Protections{SecureBoot: fw.SecureBoot == firmware.On, TPM: fw.TPM == firmware.On, AdministratorCode: s.adminCode()}
+	if s.adminCodeID != nil {
+		p.AdministratorCodeID = s.adminCodeID()
+	}
 	if s.iso {
 		const yes = enrollmentv1.DeviceFact_DEVICE_FACT_YES
 		disk := diskEncrypted(s.seal)
@@ -145,10 +151,10 @@ func (p *persons) started() []personStarted {
 	return out
 }
 
-// update is the update of the system, on our ISO: one ready to install
-// that failed; due, or asked for this start, installed at the restart;
-// otherwise deferred until the restart installs it; an offer verified,
-// not ready yet, available; none, up to date.
+// update is the update of the system, on our ISO: one prepared that
+// failed; one prepared, installed at the next start, which always tries
+// it (ARCHITECTURE.md 13.3, « Prise d’effet »); an offer verified, not
+// ready yet, available; none, up to date.
 func (s mdmStateSources) update() *mdmreport.Update {
 	if s.updates == nil {
 		return nil
@@ -157,10 +163,8 @@ func (s mdmStateSources) update() *mdmreport.Update {
 	switch {
 	case b.Version != "" && b.Failed:
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_FAILED, Version: b.Version}
-	case b.Version != "" && b.Select(s.now(), s.policies.Computer(), s.bootID()):
+	case b.Trial():
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING, Version: b.Version}
-	case b.Version != "":
-		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_DEFERRED, Version: b.Version, DeferredUntil: time.Unix(b.Until, 0)}
 	}
 	if v := s.updates.SystemOffer(); v != "" {
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE, Version: v}

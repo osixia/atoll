@@ -1,0 +1,191 @@
+package admin
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+type testCounter struct {
+	n       uint64
+	readErr error
+	step    func() (uint64, error)
+}
+
+func (c *testCounter) Read() (uint64, error) { return c.n, c.readErr }
+func (c *testCounter) Increment() (uint64, error) {
+	if c.step != nil {
+		return c.step()
+	}
+	if c.n == 0 {
+		c.n = 27
+	}
+	c.n++
+	return c.n, nil
+}
+
+func TestAdminRollbackAfterEveryChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	c, s := &testCounter{}, &testTPM{}
+	open := func() *Admin {
+		t.Helper()
+		a, err := OpenCounted(path, c, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	a := open()
+	if !a.Allowed() || c.n < 28 {
+		t.Fatal("fresh installation")
+	}
+	read := func() []byte {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	replace := func(b []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rejected := func(a *Admin, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrRollback) || a.Allowed() || a.Unlock("premier code") != ErrUnavailable {
+			t.Fatalf("rollback allowed: %v", err)
+		}
+	}
+	previous := read()
+	const code = "premier code"
+	if err := a.SetCode(code); err != nil {
+		t.Fatal(err)
+	}
+	protected := read()
+	replace(previous)
+	rejected(OpenCounted(path, c, s))
+	replace(protected)
+	rejected(Open(path, s))
+	a = open()
+	if err := a.Unlock("faux"); err != ErrWrong {
+		t.Fatal(err)
+	}
+	charged := read()
+	replace(protected)
+	rejected(OpenCounted(path, c, s))
+	replace(charged)
+	a = open()
+	if a.f.Refused != 1 {
+		t.Fatal("charge lost")
+	}
+	if err := a.Unlock(code); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ChangeCode(code, "nouveau code", false); err != nil {
+		t.Fatal(err)
+	}
+	if open().Allowed() {
+		t.Fatal("open after restart")
+	}
+	replace(protected)
+	rejected(OpenCounted(path, c, s))
+	for _, name := range []string{path, path + ".initialized"} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rejected(OpenCounted(path, c, s))
+}
+
+func TestAdminCounterInterrupted(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		delta uint64
+	}{
+		{"before increment", 0}, {"lost response", 1}, {"unexpected value", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "admin.json")
+			c := &testCounter{}
+			a, err := OpenCounted(path, c, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := c.n
+			c.step = func() (uint64, error) {
+				c.n += tc.delta
+				if tc.delta == 2 {
+					return c.n, nil
+				}
+				return 0, os.ErrClosed
+			}
+			if a.SetInitial(make([]byte, initialSize)) == nil || a.Allowed() {
+				t.Fatal("authorization after error")
+			}
+			c.step = nil
+			a, err = OpenCounted(path, c, nil)
+			if tc.delta == 0 {
+				if err != nil || !a.Allowed() || c.n != old {
+					t.Fatalf("previous state lost: %v", err)
+				}
+			} else if !errors.Is(err, ErrRollback) || a.Allowed() {
+				t.Fatalf("old file accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestAdminCounterUnavailable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	for _, c := range []Counter{nil, &testCounter{readErr: os.ErrClosed}} {
+		a, err := OpenCounted(path, c, nil)
+		if err == nil || a.Allowed() {
+			t.Fatal("opened without counter")
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("created state")
+		}
+	}
+	if _, err := Open(path); err != nil {
+		t.Fatal(err)
+	}
+	a, err := OpenCounted(path, &testCounter{}, nil)
+	if !errors.Is(err, ErrRollback) || a.Allowed() {
+		t.Fatal("accepted unbound state")
+	}
+}
+
+// A temporary file carrying the next generation is never an authority,
+// even when an interruption leaves it behind and the counter matches it.
+func TestAdminCounterLostPublication(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "admin.json")
+	c := &testCounter{}
+	a, err := OpenCounted(path, c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.step = func() (uint64, error) {
+		files, err := filepath.Glob(filepath.Join(dir, ".admin-*"))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("temporary files %v: %v", files, err)
+		}
+		if err = os.Rename(files[0], filepath.Join(dir, ".admin-leftover")); err != nil {
+			t.Fatal(err)
+		}
+		c.n++
+		return c.n, nil
+	}
+	if a.SetInitial(make([]byte, initialSize)) == nil || a.Allowed() {
+		t.Fatal("failed publication left administration open")
+	}
+	c.step = nil
+	a, err = OpenCounted(path, c, nil)
+	if !errors.Is(err, ErrRollback) || a.Allowed() {
+		t.Fatalf("recovered a stale or unpublished state: %v", err)
+	}
+}

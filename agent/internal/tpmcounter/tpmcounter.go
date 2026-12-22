@@ -1,7 +1,7 @@
 // Package tpmcounter is a monotonic counter of the TPM (an NV index of type
 // counter, ARCHITECTURE.md 6.0.1): it only goes up, whatever is written on
 // the disk, so that an older copy of the disk put back cannot give back
-// what it counts. osixia-atoll-agent counts there the wrong tries of the secret.
+// what it counts. Vault tries and security state use independent indices.
 package tpmcounter
 
 import (
@@ -19,6 +19,9 @@ import (
 // Index is the NV index of the counter of osixia-atoll-agent, in the range of the
 // owner (0x01800000 to 0x01BFFFFF).
 const Index = 0x01800A70
+
+// SecurityIndex is reserved for security state, never for vault tries.
+const SecurityIndex = 0x01800A71
 
 // Counter is the counter of the TPM, safe for concurrent use.
 type Counter struct {

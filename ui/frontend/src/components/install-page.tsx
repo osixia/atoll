@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { Check, ChevronsUpDown, Clock, Cpu, FileWarning, Globe, HardDrive, HardDriveDownload, Keyboard, Languages, LockKeyholeOpen, Power, TriangleAlert, Usb, Wrench, type LucideIcon } from 'lucide-react';
+import { Check, ChevronsUpDown, Clock, Cpu, FileWarning, Globe, HardDrive, HardDriveDownload, Keyboard, Languages, LockKeyholeOpen, Power, RotateCw, TriangleAlert, Usb, Wrench, type LucideIcon } from 'lucide-react';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -39,9 +39,11 @@ export interface InstallView {
   // opens, to repair or install anew.
   phase: 'checking' | 'unavailable' | 'questions' | 'repair' | 'installing' | 'done' | 'stopped';
   // repair: Secure Boot only turned off, to turn on again in the firmware;
-  // done: a repair, not an installation.
+  // done: a repair, not an installation; done: the computer restarts on
+  // the installed system rather than turns off (the strongest protection).
   secureBootOff?: boolean;
   repaired?: boolean;
+  restart?: boolean;
   // written: something was already written on the disk.
   stopped?: {title: string; text: ReactNode; icon?: LucideIcon; written?: boolean};
   // fileKey: another key provides the organisation file or catalogues.
@@ -204,10 +206,11 @@ function Questions({view, setView, install, setInstall, live}: {view: VaultView;
   const screen = useScreenMotion(busy ? install.phase : step, steps, true);
   const disk = install.disks.find(d => d.id === choices.disk);
   const left = useOffCountdown(install.phase === 'done');
+  const restart = restarts(install, live);
   return <StepsWindow view={view} setView={setView} label="Installation" steps={steps.map(s => stepNames[s])} at={at} reached={reached} busy={busy} go={go} screen={screen}
-    icon={install.phase === 'done' ? Check : stepIcons[step]} below={install.phase === 'done' ? <OffCountdown left={left}/> : null}>
+    icon={install.phase === 'done' ? Check : stepIcons[step]} below={install.phase === 'done' ? <OffCountdown left={left} restart={restart}/> : null}>
     {install.phase === 'installing' ? <Installing percent={install.percent} fileKey={install.fileKey} onDone={() => setInstall({...install, phase: 'done'})}/>
-      : install.phase === 'done' ? <Done fileKey={install.fileKey} left={left} powerOff={live?.powerOff}/>
+      : install.phase === 'done' ? <Done fileKey={install.fileKey} left={left} restart={restart} powerOff={live?.powerOff}/>
       : step === 'language' ? <Language choices={choices} setChoices={setChoices} next={next}/>
       : step === 'region' ? <Region choices={choices} setChoices={setChoices} back={back} next={next}/>
       : step === 'disk' ? <DiskStep disks={install.disks} choices={choices} setChoices={setChoices} back={back} next={next}/>
@@ -322,7 +325,7 @@ function Summary({choices, disk, strong, back, edit, several, install}: {choices
     {icon: HardDrive, label: 'Disque', value: disk ? `${size(disk.size)}, ${disk.model}` : '', step: several ? 'disk' : undefined},
   ];
   return <div className="flex flex-1 flex-col">
-    <Heading title="Prêt à installer">Vérifiez vos choix. L’installation prend quelques minutes, puis l’ordinateur s’éteint.</Heading>
+    <Heading title="Prêt à installer">Vérifiez vos choix. L’installation prend quelques minutes, puis l’ordinateur {strong ? 'redémarre' : 's’éteint'}.</Heading>
     <dl className="mt-9 grid w-full gap-4 sm:grid-cols-2">
       {rows.map(r => <div key={r.label} className={cn(card, 'flex items-center gap-4')}>
         <CardIcon icon={r.icon}/>
@@ -422,16 +425,21 @@ function Installing({percent: shown, exportPercent, onDone, organization, fileKe
   </div>;
 }
 
-// The seconds left before the computer turns off, in one grey line under
-// the pane, centred, as the other countdowns of the start. Read once by the
-// screen reader, not each second.
+// The seconds left before the computer restarts or turns off, in one grey
+// line under the pane, centred, as the other countdowns of the start. Read
+// once by the screen reader, not each second.
 const offAfter = 15;
-function OffCountdown({left}: {left: number}) {
-  return <p className={cn('mt-6 flex items-center justify-center gap-2.5 text-[15px] text-muted-foreground tabular-nums', fadeIn)} aria-label={`L’ordinateur s’éteint dans ${offAfter} secondes.`}>
+function OffCountdown({left, restart}: {left: number; restart?: boolean}) {
+  const does = restart ? 'redémarre' : 's’éteint';
+  return <p className={cn('mt-6 flex items-center justify-center gap-2.5 text-[15px] text-muted-foreground tabular-nums', fadeIn)} aria-label={`L’ordinateur ${does} dans ${offAfter} secondes.`}>
     <Clock aria-hidden className="size-4 shrink-0"/>
-    {left > 0 ? `L’ordinateur s’éteint dans ${left} s.` : 'Extinction…'}
+    {left > 0 ? `L’ordinateur ${does} dans ${left} s.` : restart ? 'Redémarrage…' : 'Extinction…'}
   </p>;
 }
+
+// Whether the computer restarts at the end: as the installer says it, or,
+// in the preview, with the strongest protection.
+const restarts = (install: InstallView, live?: Live) => !install.repaired && (live ? !!install.restart : install.strong);
 
 // The seconds left once the installation is done, ticking from then on.
 function useOffCountdown(done: boolean) {
@@ -445,14 +453,19 @@ function useOffCountdown(done: boolean) {
 }
 
 // The end, the same card with an organisation or without: the keys to
-// take out, the computer turning off by itself, its seconds under the pane.
-// powerOff: asked of the installer, absent in the preview.
-function Done({fileKey, left, repaired, powerOff}: {fileKey?: boolean; left: number; repaired?: boolean; powerOff?: () => void}) {
+// take out, the computer turning off by itself, or restarting on Osixia
+// Atoll with the strongest protection, its seconds under the pane.
+// powerOff: asked of the installer, which restarts instead when it said
+// so; absent in the preview.
+function Done({fileKey, left, repaired, restart, powerOff}: {fileKey?: boolean; left: number; repaired?: boolean; restart?: boolean; powerOff?: () => void}) {
   return <div className="flex flex-1 flex-col">
     {repaired
       ? <Heading title="Osixia Atoll est réparé" icon={Check}>Retirez {keysWords(fileKey)}. L’ordinateur s’éteint ; rallumez-le : Osixia Atoll s’ouvre de nouveau, comme avant.</Heading>
+      : restart ? <Heading title="Osixia Atoll est installé" icon={Check}>L’ordinateur redémarre sur Osixia Atoll pour terminer sa protection. Vous pouvez retirer {keysWords(fileKey)}.</Heading>
       : <Heading title="Osixia Atoll est installé" icon={Check}>Retirez {keysWords(fileKey)}. L’ordinateur s’éteint ; rallumez-le pour commencer.</Heading>}
-    <Actions><Button size="lg" className="px-8" disabled={!left} onClick={powerOff}><Power/>Éteindre maintenant</Button></Actions>
+    <Actions>{restart
+      ? <Button size="lg" className="px-8" disabled={!left} onClick={powerOff}><RotateCw/>Redémarrer maintenant</Button>
+      : <Button size="lg" className="px-8" disabled={!left} onClick={powerOff}><Power/>Éteindre maintenant</Button>}</Actions>
   </div>;
 }
 
@@ -467,6 +480,7 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
   // From one phase to the next, the content moves as between the start screens.
   const screen = useScreenMotion(phase, [], true);
   const left = useOffCountdown(phase === 'done');
+  const restart = restarts({...install, repaired: install.repaired || fixed}, live);
   return <Bare view={view} organization={view.organization} shutdown={phase === 'stopped'} setView={setView}>
     <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-auto px-10 pb-16">
       <div className="my-auto flex w-full flex-col items-center"><StartPanel ref={screen} className="max-w-4xl">
@@ -474,10 +488,10 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
             <p>{install.stopped.text}</p>
             {!install.stopped.written && <p className="mt-3 text-base">Rien n’a été modifié sur cet ordinateur.</p>}
           </DiscHeading>
-          : phase === 'done' ? <Done fileKey={install.fileKey} left={left} repaired={install.repaired || fixed} powerOff={live?.powerOff}/>
+          : phase === 'done' ? <Done fileKey={install.fileKey} left={left} repaired={install.repaired || fixed} restart={restart} powerOff={live?.powerOff}/>
           : phase === 'repair' ? <Repair secureBootOff={install.secureBootOff} choose={live ? live.repair : async again => { if (again) { setFixed(true); setPhase('done'); } return ''; }} powerOff={live?.powerOff}/>
           : <Installing percent={install.percent} exportPercent={install.exportPercent} organization={view.organization} fileKey={install.fileKey} onDone={() => setPhase('done')}/>}
-      </StartPanel>{phase === 'done' && <OffCountdown left={left}/>}</div>
+      </StartPanel>{phase === 'done' && <OffCountdown left={left} restart={restart}/>}</div>
     </main>
   </Bare>;
 }

@@ -76,9 +76,21 @@ func TestBootImage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Use the same projection as the agent: the VM refuses configurations
+	// containing passwords. Fail here instead of waiting for a generation
+	// the VM can never apply.
+	manager := &Manager{}
+	sendConfig := func(c *netvmv1.Config) {
+		t.Helper()
+		given := manager.sent(c)
+		if err := ValidateGiven(given); err != nil {
+			t.Fatal(err)
+		}
+		send(&netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: given}})
+	}
 	first := config()
 	first.EthernetDisabled = nil
-	send(&netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: first}})
+	sendConfig(first)
 	for {
 		s := read().GetStatus()
 		if s == nil || s.Generation != 1 || len(s.Ethernet) != 1 || !s.Ethernet[0].Connected || s.Uplink == nil {
@@ -113,7 +125,7 @@ func TestBootImage(t *testing.T) {
 	// The card turned off leaves the network.
 	c := config()
 	c.Generation, c.EthernetDisabled = 2, []string{"52:54:00:12:34:56"}
-	send(&netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: c}})
+	sendConfig(c)
 	for {
 		s := read().GetStatus()
 		if s == nil || s.Generation != 2 || len(s.Ethernet) != 1 || s.Ethernet[0].Connected || s.Ethernet[0].Enabled {

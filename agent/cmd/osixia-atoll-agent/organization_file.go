@@ -66,6 +66,14 @@ func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, n
 	if t.store.Managed() {
 		return false, nil
 	}
+	// Its administrator code waits for the TPM (tpm_held.go): kept, the
+	// file is applied whole at a start after the first one is over.
+	if tpmHeld {
+		if _, err := os.Lstat(filepath.Join(dir, orgfile.Name)); err == nil {
+			return false, errTPMHeld
+		}
+		return false, nil
+	}
 	// No longer new: an import in Administration a cut stopped, ended
 	// (organization_update.go).
 	if !newComputer {
@@ -451,6 +459,11 @@ func useOrganizationFile(ctx context.Context, dir string, raw []byte, key keyFil
 	// request alone does not install an MDM anchor.
 	if !newComputer || t.store.Managed() {
 		return errNotNew
+	}
+	// Not kept while the TPM is held (tpm_held.go): brought again once the
+	// first start is over.
+	if tpmHeld {
+		return errTPMHeld
 	}
 	file, err := orgfile.Accept(raw, now)
 	if err != nil {

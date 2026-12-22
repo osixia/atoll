@@ -27,11 +27,9 @@ const (
 )
 
 // The VM sends the state of its tunnels at least every 2 s: silent for
-// silence, it is started again. A failed start is retried after retry.
-const (
-	silence = 15 * time.Second
-	retry   = 2 * time.Second
-)
+// silence, it is started again, its starts spaced out while it keeps
+// failing (sysvm.Restarts).
+const silence = 15 * time.Second
 
 // Linger is how long the VM keeps running once no tunnel needs it: an islet
 // closed then opened again does not wait for a new start (ARCHITECTURE.md
@@ -117,6 +115,9 @@ type Manager struct {
 	wake      chan struct{}
 	holdUntil time.Time
 	idle      bool
+	// down: the VM stopped, or did not start, while needed; until its
+	// agent answers again (DiagnosticState).
+	down bool
 	// port is the connection to the agent of the VM, nil while it is not
 	// connected; write serialises what is sent on it.
 	port    net.Conn
@@ -228,10 +229,12 @@ func (m *Manager) Run(ctx context.Context) {
 		m.Virsh = sysvm.Virsh
 	}
 	defer m.Virsh(context.WithoutCancel(ctx), nil, "destroy", m.Config.Name)
+	var restarts sysvm.Restarts
 	for ctx.Err() == nil {
 		if !m.awaitNeed(ctx) {
 			return
 		}
+		started := time.Now()
 		run, stop := context.WithCancel(ctx)
 		var watcher sync.WaitGroup
 		watcher.Go(func() { m.stopUnneeded(run, stop) })
@@ -248,14 +251,16 @@ func (m *Manager) Run(ctx context.Context) {
 		m.mu.Lock()
 		m.port, m.handshakes, m.failures, m.probes, m.keys, m.answers, m.addresses = nil, nil, nil, nil, nil, nil, nil
 		m.applied, m.failed = 0, false
+		m.down = !unneeded && ctx.Err() == nil
 		m.notifyLocked()
 		m.mu.Unlock()
 		if unneeded {
+			restarts.Reset()
 			continue
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(retry):
+		case <-time.After(restarts.After(started)):
 		}
 	}
 }
@@ -322,6 +327,9 @@ func (m *Manager) awaitNeed(ctx context.Context) bool {
 		defer m.mu.Unlock()
 		needed, _ := m.neededLocked(time.Now())
 		m.idle = stopped && !needed
+		if m.idle {
+			m.down = false
+		}
 		return needed
 	})
 }

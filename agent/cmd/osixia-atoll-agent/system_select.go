@@ -7,12 +7,12 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/isletupdate"
-	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"golang.org/x/sys/unix"
 )
@@ -121,8 +121,13 @@ func verifiedBootPlan(ctx context.Context, src systemSource) (slotPlan, error) {
 	return plan, nil
 }
 
-// Invoked in two isolated units. Neither can write OSTree, the firmware
-// variables, the boot loader configuration or the update history.
+// Invoked in two isolated units, one after the other once a version is
+// prepared, never at shutdown: the first copies the verified boot image
+// under a name systemd-boot ignores, the second, once the agent recorded
+// the version, publishes it for one trial at the next boot, however the
+// computer goes off (ARCHITECTURE.md 13.3, « Prise d’effet »). Neither can
+// write OSTree, the firmware variables, the boot loader configuration or
+// the update history.
 func systemBootEntry(ctx context.Context, selecting bool) error {
 	if err := checkBootService(); err != nil {
 		return err
@@ -134,15 +139,8 @@ func systemBootEntry(ctx context.Context, selecting bool) error {
 		if err != nil {
 			return err
 		}
-		if b.Version == "" || b.Failed {
-			return nil
-		}
-		c, _, err := policystore.ReadSystem(systemPolicyDir)
-		if err != nil {
-			return err
-		}
-		if !b.Select(time.Now(), c, bootID()) {
-			return nil
+		if !b.Trial() {
+			return errors.New("no version recorded for a trial")
 		}
 	}
 	var fs unix.Statfs_t
@@ -167,8 +165,14 @@ func systemBootEntry(ctx context.Context, selecting bool) error {
 		return err
 	}
 	if selecting {
-		if b.Commit != m.Commit || b.Version != m.Version || b.Slot != slot || entry != bootBase(m.Version, slot)+".pending" {
+		if b.Commit != m.Commit || b.Version != m.Version || b.Slot != slot {
 			return errors.New("trial differs from prepared version")
+		}
+		if entry == bootBase(m.Version, slot)+"+1.efi" {
+			return nil
+		}
+		if entry != bootBase(m.Version, slot)+".pending" {
+			return errors.New("prepared boot image missing")
 		}
 		return publishTrial(bootDir, uki)
 	}
@@ -253,19 +257,20 @@ func regularBootFile(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxSystemUKI
 }
 
-func (u *isletUpdates) chooseBoot(version string) error {
-	u.preparedMu.Lock()
-	defer u.preparedMu.Unlock()
-	b := u.state.Boot()
-	if version == "" {
-		if b.Requested == "" {
-			return nil
-		}
-		return u.state.ChooseBoot(b.Version, "")
+// trialPublished tells whether the prepared version b is published for its
+// trial at the next boot.
+func trialPublished(b isletupdate.Boot) bool {
+	return b.Trial() && regularBootFile(filepath.Join(bootDir, bootBase(b.Version, b.Slot)+"+1.efi"))
+}
+
+// publishPrepared starts the fixed unit that publishes the recorded version
+// for its trial, then checks it did.
+func (u *isletUpdates) publishPrepared(ctx context.Context) error {
+	if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "osixia-atoll-system-select.service").Run(); err != nil {
+		return err
 	}
-	id := bootID()
-	if id == "" || version != u.systemPrepared || version != b.Version || !regularBootFile(filepath.Join(bootDir, bootBase(version, b.Slot)+".pending")) {
-		return errors.New("system not prepared")
+	if !trialPublished(u.state.Boot()) {
+		return errors.New("trial not published")
 	}
-	return u.state.ChooseBoot(version, id)
+	return nil
 }

@@ -152,8 +152,6 @@ type State struct {
 	Abilities Abilities
 	// Locked: the policy imposes the VM.
 	Locked bool
-	// Fallen: its VM kept failing, the computer holds it again until Retry.
-	Fallen bool
 	// Trial of this function, nil without one.
 	Trial *Trial
 	// Failure tells why its last trial failed, empty otherwise.
@@ -184,7 +182,6 @@ type Holders struct {
 	defaults map[Function]Holder
 	// givenBack: osixia-atoll recover gave everything back (file.Back).
 	givenBack bool
-	fallen    map[Function]bool
 	// failure tells why the last trial of a function failed, for the
 	// person, until the next one.
 	failure     map[Function]string
@@ -242,7 +239,7 @@ func Open(path string, mode Mode, apply Applier, abilities func(Function) Abilit
 		}
 	}
 	h := &Holders{path: path, mode: mode, apply: apply, abilities: abilities, now: time.Now,
-		confirmed: map[Function]Holder{}, locked: map[Function]Holder{}, defaults: map[Function]Holder{}, fallen: map[Function]bool{}, failure: map[Function]string{}, pending: map[Function]bool{}, current: map[Function]Holder{}}
+		confirmed: map[Function]Holder{}, locked: map[Function]Holder{}, defaults: map[Function]Holder{}, failure: map[Function]string{}, pending: map[Function]bool{}, current: map[Function]Holder{}}
 	for _, f := range Functions {
 		h.current[f] = Computer
 		if c, ok := current[f]; ok && valid(c) {
@@ -405,9 +402,6 @@ func (h *Holders) wanted(f Function) Holder {
 	default:
 		w = Computer
 	}
-	if w == VM && h.fallen[f] {
-		w = Computer
-	}
 	// A VM whose needed VM is not wanted cannot run: the function waits on
 	// the computer.
 	if w == VM {
@@ -441,7 +435,7 @@ func (h *Holders) States() []State {
 				ab.VM, ab.WhyNotVM = false, "Elle passe par la protection "+protectionOf[n]+", impossible sur cet ordinateur."
 			}
 		}
-		s := State{Function: f, Holder: h.current[f], Abilities: ab, Locked: h.imposed(f) != "", Fallen: h.fallen[f], Failure: h.failure[f], Pending: h.pending[f]}
+		s := State{Function: f, Holder: h.current[f], Abilities: ab, Locked: h.imposed(f) != "", Failure: h.failure[f], Pending: h.pending[f]}
 		if t := h.trial; t != nil && t.Function == f {
 			trial := *t
 			s.Trial = &trial
@@ -885,26 +879,6 @@ func (h *Holders) SessionOpen() bool {
 	return h.sessionOpen
 }
 
-// Failed tells that the VM of f keeps failing: the computer holds f again,
-// if it can, until Retry, and the functions whose VM needs it with it.
-func (h *Holders) Failed(ctx context.Context, f Function) {
-	h.mu.Lock()
-	can := h.abilities(f).Computer && h.imposed(f) != VM
-	if can {
-		h.fallen[f] = true
-		if t := h.trial; t != nil && t.Function == f {
-			h.trial = nil
-			h.rest = nil
-			h.done = nil
-			clear(h.pending)
-		}
-	}
-	h.mu.Unlock()
-	if can {
-		h.Reconcile(ctx)
-	}
-}
-
 var ErrIncomplete = errors.New("Cet ordinateur n’a pas pu reprendre toutes les fonctions demandées. Réessayez.")
 
 // GiveBack gives every function the computer can hold back to it, and keeps
@@ -927,7 +901,6 @@ func (h *Holders) GiveBack(ctx context.Context) error {
 		h.confirmed, h.trial, h.done = confirmed, nil, nil
 		h.rest = nil
 		clear(h.pending)
-		clear(h.fallen)
 	}
 	h.mu.Unlock()
 	if err != nil {
@@ -942,14 +915,6 @@ func (h *Holders) GiveBack(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// Retry lets the VM of f hold it again after a failure.
-func (h *Holders) Retry(ctx context.Context, f Function) {
-	h.mu.Lock()
-	delete(h.fallen, f)
-	h.mu.Unlock()
-	h.Reconcile(ctx)
 }
 
 // Reconcile gives each function to who should hold it: first those going

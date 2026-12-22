@@ -188,7 +188,7 @@ echo "== Installation des paquets"
 apt-get install -y --allow-downgrades "${@/#/./}"
 
 if $dev_hardware; then
-	# Loaded at each start by the package of the USB VM; now too.
+	# Loaded at each start by the package of the added session; now too.
 	if [[ -f /usr/lib/modules-load.d/osixia-atoll-vhci.conf ]]; then
 		modprobe hci_vhci
 		modprobe vhci_hcd

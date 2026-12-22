@@ -663,3 +663,42 @@ func TestRevertTransactionSurvivesRestart(t *testing.T) {
 		t.Fatal("authorized a second revert without a previous version")
 	}
 }
+
+// The service of an islet seen once is kept across a reopening, recorded
+// only for its owner and its domain; an unwritten change is undone.
+func TestGuestServiceKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "environments.json")
+	l, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := l.Add(Identity{Person: "p1", Publisher: "osixia", Islet: "debian", Version: "1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	if err := l.BindDomain(e.ID, e.Person, uuid, 1001); err != nil {
+		t.Fatal(err)
+	}
+	if l.SetGuestService(e.ID, "p2", uuid, true) == nil || l.SetGuestService(e.ID, e.Person, "other", true) == nil {
+		t.Fatal("wrong owner or domain accepted")
+	}
+	l.path = filepath.Join(path, "unwritable")
+	if err := l.SetGuestService(e.ID, e.Person, uuid, true); err == nil || l.Entries()[0].GuestService {
+		t.Fatal("an unwritten service kept")
+	}
+	l.path = path
+	if err := l.SetGuestService(e.ID, e.Person, uuid, true); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Entries()[0].GuestService {
+		t.Fatal("service forgotten at reopening")
+	}
+	if err := again.SetGuestService(e.ID, e.Person, uuid, false); err != nil || again.Entries()[0].GuestService {
+		t.Fatal("service not forgotten")
+	}
+}

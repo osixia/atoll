@@ -36,10 +36,9 @@ type Computer struct {
 	// protection (false), imposed or proposed; a group absent stays free
 	// (protection.go).
 	Isolation *Setting[map[string]bool] `json:"isolation,omitempty"`
-	// UpdateDownloadDeferral, UpdateInstallDeferral and UpdateMaxAge are the
-	// rules of the updates, in days (updates.go).
+	// UpdateDownloadDeferral and UpdateMaxAge are the rules of the updates,
+	// in days (updates.go).
 	UpdateDownloadDeferral *Setting[int] `json:"updateDownloadDeferral,omitempty"`
-	UpdateInstallDeferral  *Setting[int] `json:"updateInstallDeferral,omitempty"`
 	UpdateMaxAge           *Setting[int] `json:"updateMaxAge,omitempty"`
 	// UpdateCheckHours are the hours between two searches of the updates.
 	UpdateCheckHours  *Setting[int] `json:"updateCheckHours,omitempty"`
@@ -49,6 +48,26 @@ type Computer struct {
 	AdminMinutes        *Setting[int] `json:"adminMinutes,omitempty"`
 	UpdateDownloadMiB   *Setting[int] `json:"updateDownloadMiB,omitempty"`
 	UpdateNoticeMinutes *Setting[int] `json:"updateNoticeMinutes,omitempty"`
+	// AdminCodeRequired makes this computer require an administrator code
+	// (ARCHITECTURE.md 12.10): without one, no reserved function until it
+	// is chosen, and once chosen it is not removed. Absent: not required.
+	AdminCodeRequired *Setting[bool] `json:"adminCodeRequired,omitempty"`
+	// AdminKeyRequired makes this computer require, beside the
+	// administrator code, a security key of the administrator to open the
+	// administrator mode (ARCHITECTURE.md 12.10); it requires the code
+	// with it. Absent: not required.
+	AdminKeyRequired *Setting[bool] `json:"adminKeyRequired,omitempty"`
+	// SecureJournal turns on the secure journal of this computer, on our
+	// ISO (ARCHITECTURE.md 13.2, « Journal sécurisé »): the journal sealed
+	// where it is, and a copy of its audit and of its failures to the MDM.
+	// Absent: off.
+	SecureJournal *Setting[bool] `json:"secureJournal,omitempty"`
+	// JournalRetention is the days the journal of the computer keeps an
+	// entry, on our ISO (journal_retention.go).
+	JournalRetention *Setting[int] `json:"journalRetention,omitempty"`
+	// ComputerVPN is the private network of the computer itself
+	// (computer_vpn.go): while given, the computer goes out by it alone.
+	ComputerVPN *Setting[ComputerVPN] `json:"computerVpn,omitempty"`
 	// BatteryWarning and BatteryShutdown are the charges, in percent, at
 	// which the battery is low and the computer turns off (battery.go).
 	BatteryWarning  *Setting[int] `json:"batteryWarning,omitempty"`
@@ -56,11 +75,6 @@ type Computer struct {
 	// BeforeOpening is what the computer lets in before a vault opens; nil,
 	// the keyboards and mice in USB and in Bluetooth.
 	BeforeOpening *Setting[BeforeOpening] `json:"beforeOpening,omitempty"`
-	// USBFallbackOff, true, keeps the USB controllers at the USB VM when it
-	// keeps failing, instead of giving them back to the computer for its
-	// keyboards and mice, at the risk of a desktop computer left without
-	// keyboard until it restarts (ARCHITECTURE.md 11.6.1, « Défaillance »).
-	USBFallbackOff *Setting[bool] `json:"usbFallbackOff,omitempty"`
 	// The accessibility of the window of the start, before a person is
 	// chosen (ARCHITECTURE.md 10.8): its screen reader, the speed of the
 	// voice and its high contrast, imposed or proposed over what was chosen
@@ -79,6 +93,9 @@ type Computer struct {
 	// BlockedModules are the kernel modules forbidden on this computer, on
 	// our ISO (modules.go); always applied, the person having no say.
 	BlockedModules *Setting[[]string] `json:"blockedModules,omitempty"`
+	// HardwareOff are the kinds of hardware cut on this computer, on our
+	// ISO, their drivers forbidden with BlockedModules (hardware.go).
+	HardwareOff *Setting[[]string] `json:"hardwareOff,omitempty"`
 	// Lifted and Locked are the marks of the locks of the MDM (mdm.go).
 	Lifted []string        `json:"lifted,omitempty"`
 	Locked map[string]Lock `json:"locked,omitempty"`
@@ -109,10 +126,6 @@ func (p Computer) BluetoothBeforeOpening() bool {
 	return p.BeforeOpening == nil || !p.BeforeOpening.Value.BluetoothOff
 }
 
-// USBFallback tells whether the computer takes back its USB controllers,
-// for its keyboards and mice, when the USB VM keeps failing.
-func (p Computer) USBFallback() bool { return p.USBFallbackOff == nil || !p.USBFallbackOff.Value }
-
 // Validate checks every value the configuration gives.
 func (p Computer) Validate() error {
 	if err := validateMarks(reflect.TypeFor[Computer](), p.Lifted, p.Locked); err != nil {
@@ -138,10 +151,19 @@ func (p Computer) Validate() error {
 	if err := p.validateStartOff(); err != nil {
 		return err
 	}
+	if err := p.validateJournalRetention(); err != nil {
+		return err
+	}
+	if err := p.validateComputerVPN(); err != nil {
+		return err
+	}
 	if err := p.validateMemoryReserve(); err != nil {
 		return err
 	}
 	if err := p.validateBlockedModules(); err != nil {
+		return err
+	}
+	if err := p.validateHardwareOff(); err != nil {
 		return err
 	}
 	if err := p.validateLimits(); err != nil {
@@ -236,6 +258,23 @@ func readBounded(path string) ([]byte, error) {
 	}
 	defer f.Close()
 	return io.ReadAll(io.LimitReader(f, MaxSize+1))
+}
+
+// AdminCodeRequiredOn tells whether this computer requires an administrator
+// code, by itself or with a security key (AdminKeyRequiredOn).
+func (p Computer) AdminCodeRequiredOn() bool {
+	return p.AdminCodeRequired != nil && p.AdminCodeRequired.Value || p.AdminKeyRequiredOn()
+}
+
+// AdminKeyRequiredOn tells whether this computer requires a security key
+// of the administrator beside the administrator code.
+func (p Computer) AdminKeyRequiredOn() bool {
+	return p.AdminKeyRequired != nil && p.AdminKeyRequired.Value
+}
+
+// SecureJournalOn tells whether this computer keeps the secure journal.
+func (p Computer) SecureJournalOn() bool {
+	return p.SecureJournal != nil && p.SecureJournal.Value
 }
 
 // ExportAllowed is checked by the agent before it writes a folder on a key.

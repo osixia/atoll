@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
 // fakeBus builds the sysfs tree of a controller: a dock hub with a keyboard
@@ -46,76 +49,48 @@ func fakeBus(t *testing.T) (root string) {
 	return root
 }
 
-func TestAuthorizeInput(t *testing.T) {
-	pciDevices = fakeBus(t)
-	_ = os.WriteFile(driversProbe, nil, 0644)
-	authorizeInput(Controller{Domain: "0000", Bus: "00", Slot: "14", Function: "0"})
-	if probed := read(driversProbe); probed != "1-1:1.0" && probed != "1-1.2:1.0" {
-		t.Errorf("interfaces authorized not probed: %q", probed)
-	}
-	bus := filepath.Join(pciDevices, "0000:00:14.0", "usb1")
-	for name, want := range map[string]string{
-		"interface_authorized_default":   "0",
-		"1-1/authorized":                 "1",
-		"1-1/1-1:1.0/authorized":         "1",
-		"1-1/1-1.2/authorized":           "1",
-		"1-1/1-1.2/1-1.2:1.0/authorized": "1",
-		"1-1/1-1.3/1-1.3:1.0/authorized": "0",
-		"1-6/1-6:1.0/authorized":         "0",
-	} {
-		if got := read(filepath.Join(bus, name)); got != want {
-			t.Errorf("%s: %s, want %s", name, got, want)
-		}
-	}
-}
-
-// A VM that keeps failing gives its controllers back to the host, which no
-// longer authorizes its USB devices by default.
-func TestFallback(t *testing.T) {
+// A VM that keeps failing starts again without end, on our ISO as in an
+// added session, its starts spaced out: the computer never takes back its
+// controllers by itself, nor authorizes a keyboard under them
+// (ARCHITECTURE.md 11.6.5, « VM qui échoue »).
+func TestFailingVMNeverFallsBack(t *testing.T) {
 	pciDevices = fakeBus(t)
 	authorizedDefault = filepath.Join(t.TempDir(), "authorized_default")
-	authorizeFor = 10 * time.Millisecond
-	t.Cleanup(func() {
-		authorizeFor = 15 * time.Second
-	})
+	keyboard := filepath.Join(pciDevices, "0000:00:14.0", "usb1", "1-1", "1-1.2", "1-1.2:1.0", "authorized")
 	_ = os.WriteFile(authorizedDefault, []byte("1"), 0644)
-	destroyed := 0
-	m := &Manager{Config: Config{Name: "usb", Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}},
-		Virsh: func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
-			switch args[0] {
-			case "destroy":
-				destroyed++
-			case "list":
-				if destroyed == 0 {
-					return []byte("usb\n"), nil
-				}
-			case "dumpxml":
-				return nil, errors.New("the VM stopped")
-			}
-			return nil, nil
-		}}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { m.Run(ctx); close(done) }()
-	for start := time.Now(); !m.Fallback(); time.Sleep(50 * time.Millisecond) {
-		if time.Since(start) > 3*failures*retry {
-			t.Fatal("no fallback")
+	synctest.Test(t, func(t *testing.T) {
+		var starts atomic.Int32
+		m := &Manager{Config: Config{Name: "usb", Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}},
+			Virsh:  func(context.Context, []byte, ...string) ([]byte, error) { return nil, errors.New("the VM stopped") },
+			Wanted: func() bool { starts.Add(1); return true }}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		go func() { m.Run(ctx); close(done) }()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("the VM stopped starting again")
+		default:
 		}
-	}
-	if got := read(authorizedDefault); got != "0" {
-		t.Errorf("authorized_default %s", got)
-	}
-	if got := read(filepath.Join(pciDevices, "0000:00:14.0", "usb1", "1-1", "1-1.2", "1-1.2:1.0", "authorized")); got != "1" {
-		t.Errorf("keyboard not authorized: %s", got)
-	}
-	if !m.Agent().Fallback {
-		t.Error("fallback not reported")
-	}
-	cancel()
-	<-done
-	if destroyed == 0 {
-		t.Error("VM never destroyed")
-	}
+		// Spaced up to a minute: some 60 starts in the hour, never one
+		// every 2 s.
+		if n := starts.Load(); n < 50 || n > 70 {
+			t.Fatalf("%d starts in an hour", n)
+		}
+		if got := read(authorizedDefault); got != "0" {
+			t.Errorf("authorized_default %s", got)
+		}
+		if got := read(keyboard); got != "0" {
+			t.Errorf("keyboard authorized by the host: %s", got)
+		}
+		if m.DiagnosticState() != agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE {
+			t.Errorf("state %v", m.DiagnosticState())
+		}
+		cancel()
+		<-done
+	})
 }
 
 // The tests never touch the sysfs of the station.
@@ -286,10 +261,6 @@ func TestInputRequiresConfirmedBusRestriction(t *testing.T) {
 			}
 			return os.WriteFile(path, data, perm)
 		}
-		authorizeInput(Controller{Domain: "0000", Bus: "00", Slot: "14", Function: "0"})
-		if read(filepath.Join(bus, "1-1/authorized")) != "0" {
-			t.Fatal("unrestricted device in controller fallback")
-		}
 		for _, name := range []string{"1-1", "1-1/1-1:1.0"} {
 			if err := os.Symlink(filepath.Join(bus, name), filepath.Join(root, filepath.Base(name))); err != nil {
 				t.Fatal(err)
@@ -314,59 +285,4 @@ func TestInputRequiresConfirmedBusRestriction(t *testing.T) {
 			t.Fatal("healthy bus blocked")
 		}
 	}
-}
-
-// A dock may reveal its keyboard only after several scans. A newly plugged
-// keyboard looks the same. Neither case extends the fallback window.
-func TestFallbackKeyboardWindow(t *testing.T) {
-	previous := pciDevices
-	pciDevices = fakeBus(t)
-	defer func() { pciDevices = previous }()
-	bus := filepath.Join(pciDevices, "0000:00:14.0", "usb1")
-	dock := filepath.Join(bus, "1-1")
-	keyboard := filepath.Join(dock, "1-1.2")
-	hidden := filepath.Join(pciDevices, "pending")
-	if err := os.Rename(keyboard, hidden); err != nil {
-		t.Fatal(err)
-	}
-	m := &Manager{Config: Config{Name: "usb", Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}},
-		Virsh: func(context.Context, []byte, ...string) ([]byte, error) { return nil, nil }}
-	synctest.Test(t, func(t *testing.T) {
-		start := time.Now()
-		done := make(chan error, 1)
-		go func() { done <- m.fallBack(t.Context()) }()
-		synctest.Wait()
-		if !m.Fallback() || read(filepath.Join(dock, "1-1:1.0", "authorized")) != "1" {
-			t.Fatal("dock missing on first scan")
-		}
-		time.Sleep(14250 * time.Millisecond)
-		if err := os.Rename(hidden, keyboard); err != nil {
-			t.Fatal(err)
-		}
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-		if elapsed := time.Since(start); elapsed != 15*time.Second {
-			t.Fatalf("window lasted %v", elapsed)
-		}
-		if read(filepath.Join(keyboard, "1-1.2:1.0", "authorized")) != "1" {
-			t.Fatal("keyboard missed during fallback")
-		}
-		if read(filepath.Join(dock, "1-1.3", "1-1.3:1.0", "authorized")) != "0" {
-			t.Fatal("storage admitted")
-		}
-		late := filepath.Join(bus, "1-7", "1-7:1.0")
-		if err := os.MkdirAll(late, 0755); err != nil {
-			t.Fatal(err)
-		}
-		for name, value := range map[string]string{"bInterfaceClass": "03", "authorized": "0", "../authorized": "0"} {
-			if err := os.WriteFile(filepath.Join(late, name), []byte(value), 0644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		time.Sleep(time.Second)
-		if read(filepath.Join(late, "authorized")) != "0" {
-			t.Fatal("keyboard admitted after fallback")
-		}
-	})
 }

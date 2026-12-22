@@ -31,8 +31,9 @@ func TestFromRadio(t *testing.T) {
 	if it.ID != "bt-AABBCCDDEE01" || it.Identity != "bluetooth:AA:BB:CC:DD:EE:01" || !it.Paired || !it.Connected || it.RSSI == nil || *it.RSSI != -55 {
 		t.Fatalf("%+v", it)
 	}
-	if off := fromRadio(&agentv1.BluetoothVm{Enabled: true, Failed: true}); off.Enabled {
-		t.Fatal("a failed VM shows on")
+	// A failing VM starts again by itself: the Bluetooth stays on.
+	if failing := fromRadio(&agentv1.BluetoothVm{Enabled: true, Failed: true}); !failing.Enabled {
+		t.Fatal("a failing VM shows off")
 	}
 	if none := fromRadio(&agentv1.BluetoothVm{Enabled: true, NoAdapter: true}); none.Present {
 		t.Fatal("no adapter shows a Bluetooth")

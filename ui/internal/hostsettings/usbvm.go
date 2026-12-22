@@ -50,9 +50,6 @@ type USBInterface struct{ Class, Subclass, Protocol int }
 type USBVM struct {
 	Devices  []VMDevice
 	Reserved []string
-	// Fallback tells that the VM failed: the host took back its controllers,
-	// for the keyboards and mice plugged in only.
-	Fallback bool
 }
 
 // withVM adds to the USB devices of the host those of the USB system VM,

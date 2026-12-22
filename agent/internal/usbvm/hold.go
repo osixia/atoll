@@ -48,8 +48,8 @@ func HoldControllers(given []string) error {
 
 // LoadHostDrivers loads the USB host drivers, by name, which the command
 // line forbids to load by alias only, then waits for the devices of the
-// controllers left to the computer to be found: osixia-atoll-agent, which
-// starts after, leaves those found unauthorized no longer (guard).
+// controllers left to the computer to be found, unauthorized
+// (DenyByDefault) until AuthorizeKeptInputs.
 // Run by osixia-atoll-agent --hold-usb, with the privileges the agent lacks.
 func LoadHostDrivers(ctx context.Context) error {
 	if err := exec.CommandContext(ctx, "/usr/sbin/modprobe", append([]string{"-a", "-q"}, HostDrivers...)...).Run(); err != nil {
@@ -61,7 +61,7 @@ func LoadHostDrivers(ctx context.Context) error {
 // ReleaseControllers gives the computer back the USB controllers marked for
 // the USB VM that no driver holds: libvirt clears its mark when it gives a
 // controller back, not HoldControllers' of a VM that never held it. For the
-// fallback, the computer taking back its USB, and osixia-atoll recover.
+// computer taking back its USB in an added session, and osixia-atoll recover.
 func ReleaseControllers() error {
 	entries, err := os.ReadDir(pciDevices)
 	if err != nil {

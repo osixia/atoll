@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osixia/atoll/ui/internal/about"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
 
@@ -181,6 +182,9 @@ type State struct {
 	// islets (updates.go).
 	UpdateRules    UpdateRules             `json:"updateRules"`
 	ComputerLimits map[string]policy.Limit `json:"computerLimits"`
+	// AdminCodeRequired: the configuration of the computer requires an
+	// administrator code (admin_code_required.go).
+	AdminCodeRequired bool `json:"adminCodeRequired"`
 	// PersonLimits are the bounded settings of the policy of the person
 	// open: the delay of the portal page and the interval of the automatic
 	// backups.
@@ -200,6 +204,15 @@ type State struct {
 	// BlockedModules are the kernel modules forbidden, nil out of our ISO
 	// (blocked_modules.go).
 	BlockedModules *[]string `json:"blockedModules"`
+	// HardwareOff are the kinds of hardware cut, nil out of our ISO
+	// (hardware_off.go).
+	HardwareOff *[]string `json:"hardwareOff"`
+	// SecureJournal is whether the secure journal is on, nil out of our
+	// ISO (secure_journal.go).
+	SecureJournal *bool `json:"secureJournal"`
+	// JournalRetention is the longest the journal keeps an entry, nil out
+	// of our ISO (journal_retention.go).
+	JournalRetention *JournalRetention `json:"journalRetention"`
 	// IsletUpdates are the new versions of the islets (islet_updates.go).
 	IsletUpdates IsletUpdates  `json:"isletUpdates"`
 	SystemUpdate *SystemUpdate `json:"systemUpdate,omitempty"`
@@ -316,9 +329,10 @@ type State struct {
 	// declare the distribution of the Linux (ARCHITECTURE.md 13.3), said in
 	// the state of the computer, « À propos ».
 	UnsupportedLinux bool `json:"unsupportedLinux,omitempty"`
-	// DiskKey is how far the protection of the disk is, in percent, on our
-	// ISO after the installation, while it goes on (ARCHITECTURE.md 6.0.1).
-	DiskKey *int `json:"diskKey,omitempty"`
+	// Problem is the first thing that goes wrong, which the banner of
+	// À propos says and, grave, the bars mark (problem.go); nil when all
+	// goes well.
+	Problem *about.Problem `json:"problem"`
 	// PublicName is the name of the computer, which the network and
 	// Bluetooth see, empty for the neutral one (organization.go).
 	PublicName string `json:"publicName"`
@@ -407,11 +421,6 @@ type State struct {
 	// BeforeOpening is what the computer lets in before a session opens:
 	// the keyboards and mice in USB and in Bluetooth.
 	BeforeOpening BeforeOpening `json:"beforeOpening"`
-	// USBFallback is whether the computer takes back its USB plugs, for its
-	// keyboards and mice, when their protection keeps failing; on our ISO
-	// only, nil elsewhere, where the computer always takes them back
-	// (ARCHITECTURE.md 11.6.1).
-	USBFallback *bool `json:"usbFallback"`
 	// StartAccessibility is that of the window of the start, nil before
 	// osixia-atoll-agent said it.
 	StartAccessibility *StartAccessibility `json:"startAccessibility"`
@@ -427,6 +436,13 @@ type State struct {
 	// environment may start its own VMs from its next start, within the
 	// policy (ARCHITECTURE.md 8.5).
 	EnvironmentVirtualization map[string]bool `json:"environmentVirtualization"`
+	// EnvironmentSecureBoot tells, by identifier, whether each Linux
+	// environment starts under Secure Boot from its next start, within the
+	// policy (ARCHITECTURE.md 8.5, 11.1).
+	EnvironmentSecureBoot map[string]bool `json:"environmentSecureBoot"`
+	// IsletSecureBootRequired tells that the policy starts every Linux
+	// islet under Secure Boot (isletSecureBoot).
+	IsletSecureBootRequired bool `json:"isletSecureBootRequired"`
 	// Passthrough is true when the USB and Bluetooth audio devices really go
 	// to the VMs.
 	Passthrough bool `json:"passthrough"`
@@ -535,6 +551,9 @@ type App struct {
 	device    Device
 	panel     string
 	instances map[string]bool
+	// latched are the elements of the computer only the report of À propos
+	// reads, as it last found them (problem.go).
+	latched atomic.Pointer[[]about.Component]
 	// guestAgentWaits wakes those waiting for the guest agent of an instance (waitGuestAgent).
 	guestAgentWaits map[string]chan struct{}
 	labwcConfig     string
@@ -624,6 +643,9 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 		instances: map[string]bool{}, labwcConfig: labwcConfig, placeholders: placeholders, usbAudioWake: make(chan struct{}, 1)}
 	a.Gateway = &gatewayclient.Client{Path: gatewayPath, OnInstance: a.instance}
 	a.Gateway.OnUpdate = a.guestUpdateCapability
+	// The guest gateway that goes or comes back: the anomaly of the bars
+	// and the banner of À propos follow it (problem.go).
+	a.Gateway.OnConnected = func(bool) { a.publishAll(); a.emit("network:changed", false) }
 	a.Bars = &bar.Server{Path: barSocket, OnOpen: a.openTarget}
 	environments.ReserveMiB = func() int { return a.computer().MemoryReserveGiB() * 1024 }
 	a.Environments = &environments.Manager{Engine: engine, KeepRunning: a.keepRunning, Group: a.environmentGroup, Release: func(group string) environments.Release { return environments.Release(a.groupRelease(group)) }, OnChange: func() {
@@ -720,6 +742,7 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 		// Each start gives the VM the memory and the processors of its page.
 		libvirt.Allot = a.allot
 		libvirt.Virtualization = a.Preferences.EnvironmentVirtualization
+		libvirt.SecureBoot = a.Preferences.EnvironmentSecureBoot
 		libvirt.ScreenPlaces = func() map[string]int {
 			screens, err := a.barScreens()
 			if err != nil {
@@ -2357,7 +2380,7 @@ func (a *App) barState() bar.State {
 		AdminShown:        a.adminShownNow(),
 		ReducedProtection: reducedProtection(snapshot.Devices, a.holdings()),
 		UpdateNotice:      a.updateNotice(),
-		DiskKey:           a.diskKey() >= 0,
+		Anomaly:           a.problem(snapshot).Grave(),
 		Link:              link(snapshot),
 		WavesStill:        a.Waves().Still || a.powerSaving(),
 		WavesHidden:       a.Waves().Hidden,
@@ -2369,8 +2392,7 @@ func (a *App) barState() bar.State {
 // reducedProtection tells that something runs less protected than chosen,
 // for the badge of the bars: a device lent to the computer (a docking
 // station), devices plugged where the computer keeps its USB sockets while
-// the USB VM holds the others, or a protection fallen back to the computer
-// after its VM kept failing. A protection the person chose basic, or the
+// the USB VM holds the others. A protection the person chose basic, or the
 // only one the computer allows, is none: the badge would never leave.
 func reducedProtection(devices []settings.Device, holdings []agentclient.Holding) bool {
 	for _, d := range devices {
@@ -2379,7 +2401,7 @@ func reducedProtection(devices []settings.Device, holdings []agentclient.Holding
 		}
 	}
 	for _, h := range holdings {
-		if h.Fallen || h.Function == "usb" && h.Holder == "vm" && len(h.UnprotectedKinds) > 0 {
+		if h.Function == "usb" && h.Holder == "vm" && len(h.UnprotectedKinds) > 0 {
 			return true
 		}
 	}
@@ -2541,7 +2563,7 @@ func (a *App) snapshot() State {
 	network := map[string]bool{}
 	multiScreen, maxScreens := map[string]bool{}, map[string]int{}
 	background := map[string]bool{}
-	virtualization := map[string]bool{}
+	virtualization, secureBoot := map[string]bool{}, map[string]bool{}
 	groups := map[string]string{}
 	releases, names := map[string]string{}, map[string]string{}
 	groupPolicies, groupImposed := a.groupPolicies()
@@ -2566,6 +2588,7 @@ func (a *App) snapshot() State {
 		multiScreen[e.ID] = a.multiScreen(e.ID)
 		background[e.ID] = a.keepRunning(e.ID)
 		virtualization[e.ID] = a.virtualization(e.ID)
+		secureBoot[e.ID] = a.secureBoot(e.ID)
 		maxScreens[e.ID] = e.Screens
 		groups[e.ID] = a.environmentGroup(e.ID)
 		rules[e.ID] = a.environmentRules(e.ID)
@@ -2596,9 +2619,9 @@ func (a *App) snapshot() State {
 		Networks: d.Networks, SavedNetworks: d.SavedNetworks, NetworkError: d.NetworkError, WiFiRadio: d.WiFiRadio,
 		Ethernet: d.Ethernet, EthernetError: d.EthernetError, Power: a.power(),
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
-		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), CopyRefused: a.copyRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BeforeOpening: a.beforeOpening(), USBFallback: a.usbFallback(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
+		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), CopyRefused: a.copyRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BeforeOpening: a.beforeOpening(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
-		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), IsletUpdates: a.isletUpdatesShown(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), DiskKey: a.diskKeyShown(), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
+		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), JournalRetention: a.journalRetention(), IsletUpdates: a.isletUpdatesShown(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 		Locked: a.mdmLocks(),
 	}
 }

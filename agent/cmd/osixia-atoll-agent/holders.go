@@ -212,7 +212,7 @@ func holdings(h *holders.Holders) []*agentv1.Holding {
 	var list []*agentv1.Holding
 	for _, s := range h.States() {
 		item := &agentv1.Holding{Function: functionNames[s.Function], Holder: holderValue(s.Holder), VmPossible: s.Abilities.VM,
-			ComputerPossible: s.Abilities.Computer, WhyNotVm: s.Abilities.WhyNotVM, Locked: s.Locked, Fallen: s.Fallen, Failure: s.Failure,
+			ComputerPossible: s.Abilities.Computer, WhyNotVm: s.Abilities.WhyNotVM, Locked: s.Locked, Failure: s.Failure,
 			UnprotectedKinds: s.Abilities.Unprotected, UnprotectedReason: unprotectedReason(s.Abilities.UnprotectedWhy)}
 		if t := s.Trial; t != nil && !t.Until.IsZero() {
 			item.TrialUntil, item.TrialFrom = t.Until.Unix(), holderValue(t.From)
@@ -278,19 +278,16 @@ func withHolders(call func(context.Context, *agentv1.Request) *agentv1.Response,
 					wake()
 				}()
 			}
-		case agentv1.Action_ACTION_HOLDER_CONFIRM, agentv1.Action_ACTION_HOLDER_REVERT, agentv1.Action_ACTION_HOLDER_RETRY:
+		case agentv1.Action_ACTION_HOLDER_CONFIRM, agentv1.Action_ACTION_HOLDER_REVERT:
 			f, ok := heldFunction(r.HeldFunction)
 			if !ok {
 				err = holders.ErrUnknown
 				break
 			}
-			switch r.Action {
-			case agentv1.Action_ACTION_HOLDER_CONFIRM:
+			if r.Action == agentv1.Action_ACTION_HOLDER_CONFIRM {
 				err = h.Confirm(f)
-			case agentv1.Action_ACTION_HOLDER_REVERT:
+			} else {
 				err = h.Revert(context.WithoutCancel(ctx), f)
-			default:
-				h.Retry(context.WithoutCancel(ctx), f)
 			}
 		case agentv1.Action_ACTION_HOLDER_GIVE_BACK:
 			err = h.GiveBack(context.WithoutCancel(ctx))

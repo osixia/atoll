@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestNativeGateExpiresAndErasesSamples(t *testing.T) {
+func TestNativeGateClosesAndErasesSamples(t *testing.T) {
 	if result := nativeGateSelfTest(); result != 0 {
 		t.Fatalf("native gate failed case %d", result)
 	}
@@ -64,7 +64,7 @@ func TestClosedSourceDeliversOnlySilence(t *testing.T) {
 			t.Fatal("closed gate delivered nonzero samples")
 		}
 	}
-	if err := source.Refresh(false, "", 0); err != nil {
+	if err := source.Refresh(false, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -87,13 +87,13 @@ func TestVoiceModuleLoadsOnlyWhileRequested(t *testing.T) {
 	if voice.VoiceLoaded() {
 		t.Fatal("module loaded before activation")
 	}
-	if err := voice.Refresh(true, "osixia-atoll-microphone-test-signal", time.Second, true); err != nil {
+	if err := voice.Refresh(true, "osixia-atoll-microphone-test-signal", true); err != nil {
 		t.Fatal(err)
 	}
 	if !voice.VoiceLoaded() {
 		t.Fatal("module not loaded on activation")
 	}
-	if err := voice.Refresh(false, "", 0); err != nil {
+	if err := voice.Refresh(false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if voice.VoiceLoaded() {
@@ -115,7 +115,7 @@ func TestUnavailableGraphRevokesActiveCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.Close()
-	if err := source.Refresh(true, Prefix+"test-health-signal", time.Second, true); err != nil {
+	if err := source.Refresh(true, Prefix+"test-health-signal", true); err != nil {
 		t.Fatal(err)
 	}
 	if !source.VoiceLoaded() {

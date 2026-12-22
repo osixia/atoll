@@ -208,6 +208,39 @@ func TestVirtualizationOf(t *testing.T) {
 	}
 }
 
+// TestSecureBootOf: off without a choice nor a rule, never lowered below
+// what the policy imposes for every islet; read from its JSON keys.
+func TestSecureBootOf(t *testing.T) {
+	n := Named{Key: "dev"}
+	read := func(raw string) Policy {
+		p, err := Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		p                       Policy
+		on, chosen, sb, imposed bool
+	}{
+		{Policy{}, false, false, false, false},
+		{Policy{}, true, true, true, false},
+		{read(`{"islets":{"dev":{"secureBoot":{"value":true}}}}`), false, false, true, false},
+		{read(`{"islets":{"dev":{"secureBoot":{"value":true}}}}`), false, true, false, false},
+		{read(`{"islets":{"dev":{"secureBoot":{"value":true,"imposed":true}}}}`), false, true, true, true},
+		{read(`{"isletSecureBoot":{"value":true}}`), false, false, true, false},
+		{read(`{"isletSecureBoot":{"value":true}}`), false, true, false, false},
+		{read(`{"isletSecureBoot":{"value":true,"imposed":true}}`), false, true, true, true},
+		{read(`{"isletSecureBoot":{"value":true,"imposed":true},"islets":{"dev":{"secureBoot":{"value":false,"imposed":true}}}}`), false, true, true, true},
+		{read(`{"isletSecureBoot":{"value":false,"imposed":true},"islets":{"dev":{"secureBoot":{"value":true}}}}`), true, true, false, true},
+		{read(`{"imposed":true,"isletSecureBoot":{"value":true}}`), false, true, true, true},
+	} {
+		if sb, imposed := tc.p.SecureBootOf(n, tc.on, tc.chosen); sb != tc.sb || imposed != tc.imposed {
+			t.Errorf("%+v: %v %v", tc, sb, imposed)
+		}
+	}
+}
+
 func TestConfigurationsRejectMalformedJSON(t *testing.T) {
 	parsers := []func([]byte) error{func(b []byte) error { _, err := Parse(b); return err }, func(b []byte) error { _, err := ParseComputer(b); return err }, func(b []byte) error { _, err := ParseOrganization(b); return err }}
 	for _, parse := range parsers {

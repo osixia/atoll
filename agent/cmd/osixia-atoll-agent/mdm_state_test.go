@@ -72,7 +72,7 @@ func mdmStateFixture(t *testing.T) (mdmStateSources, string, string) {
 	}
 	release := filepath.Join(dir, "os-release")
 	os.WriteFile(release, []byte("ID=osixia-atoll\nVERSION_ID=13\nIMAGE_VERSION=\"2026.12.1\"\n"), 0o644)
-	encrypted, _, _ := dataFixture(t, 1)
+	encrypted := withData(t, 1)
 	now := time.Unix(1790000000, 0)
 	return mdmStateSources{
 		iso: true, policies: store, people: people,
@@ -171,14 +171,8 @@ func TestMDMStateUpdate(t *testing.T) {
 	if err := updates.Installed(now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := updates.Ready(now, sources.policies.Computer(), "2027.1.1", commit, "b"); err != nil {
-		t.Fatal(err)
-	}
-	u := sources.mdmState().Update
-	if u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_DEFERRED || u.Version != "2027.1.1" || u.DeferredUntilUnix != updates.Boot().Until || u.DeferredUntilUnix <= now.Unix() {
-		t.Fatalf("deferred: %v", u)
-	}
-	if err := updates.ChooseBoot("2027.1.1", testBootID); err != nil {
+	// A prepared version is always tried at the next start: pending.
+	if err := updates.Ready("2027.1.1", commit, "b"); err != nil {
 		t.Fatal(err)
 	}
 	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING || u.DeferredUntilUnix != 0 {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/fido2"
 	"github.com/osixia/atoll/agent/internal/isletimages"
@@ -46,6 +45,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	"github.com/osixia/atoll/agent/internal/vault"
 	"github.com/osixia/atoll/agent/internal/vaultwork"
+	"github.com/osixia/atoll/agent/internal/vminput"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -54,6 +54,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/systemaudit"
 )
 
 func main() {
@@ -110,9 +111,8 @@ func main() {
 	installation := flag.String("installation", "session", "how Osixia Atoll is installed (ARCHITECTURE.md 11.6.5): session, added to an existing Linux, whose computer holds every function at first; or iso, our ISO, whose system VMs hold them")
 	resolve := flag.Bool("resolve-servers", false, "resolve server names on the private DNS socket and exit")
 	holdUSB := flag.Bool("hold-usb", false, "on our ISO, keep the USB controllers of the USB VM from the computer, then load its USB drivers for the others (ARCHITECTURE.md 11.6.2), then exit: run before the agent with full privileges")
-	sealOnly := flag.Bool("seal-disks", false, "on our ISO, bind root to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent with full privileges")
-	renewKeys := flag.Bool("renew-disk-keys", false, "on our ISO, renew the volume keys of root and data the installation drew (disk_key.go), then exit: run by osixia-atoll-disk-key.service with full privileges")
-	renewEnded := flag.Bool("renew-disk-keys-ended", false, "on our ISO, count a failure of the renewal of the volume keys that ended before counting itself, from SERVICE_RESULT (disk_key_failures.go), then exit: run by osixia-atoll-disk-key.service after it, with full privileges")
+	waitSoundOnly := flag.Bool("wait-sound", false, "on our ISO, wait at most 30 seconds for each sound controller to have its card, then exit: run before the lock of the modules (ARCHITECTURE.md 6.0.1)")
+	sealOnly := flag.Bool("seal-disks", false, "on our ISO, at the first start clear the TPM and seal root again, then bind root to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent by its own unit, osixia-atoll-seal-disks.service")
 	vaultSuspend := flag.Bool("vault-suspend", false, "development only, until tried on the computer: wipe the key of the vault from the memory while the computer is locked (luksSuspend), given back by the code of unlocking (ARCHITECTURE.md 11.1.3)")
 	managed := &managedIslets{}
 	// The memory budget of the islets and the portal (ARCHITECTURE.md
@@ -120,7 +120,7 @@ func main() {
 	managed.budget = &memoryBudget{standby: managed.standbyDomains}
 	flag.Parse()
 	if *resolve {
-		if os.Geteuid() == 0 || flag.NArg() != 0 || *holdUSB || *sealOnly || *renewKeys || *renewEnded {
+		if os.Geteuid() == 0 || flag.NArg() != 0 || *holdUSB || *sealOnly || *waitSoundOnly {
 			log.Fatal("invalid DNS service invocation")
 		}
 		if err := vpn.ServeServerDNS(); err != nil {
@@ -137,21 +137,17 @@ func main() {
 		}
 		return
 	}
+	if *waitSoundOnly {
+		if *installation == "iso" {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			waitForSound(ctx)
+			stop()
+		}
+		return
+	}
 	if *sealOnly {
 		if *installation == "iso" {
 			sealDisks(context.Background(), newDiskSeal())
-		}
-		return
-	}
-	if *renewKeys {
-		if *installation == "iso" {
-			renewDiskKeys(context.Background(), newDiskSeal())
-		}
-		return
-	}
-	if *renewEnded {
-		if *installation == "iso" {
-			newDiskSeal().noteServiceEnd(os.Getenv("SERVICE_RESULT"), os.Getenv("EXIT_CODE"), os.Getenv("EXIT_STATUS"))
 		}
 		return
 	}
@@ -160,6 +156,8 @@ func main() {
 	// once she is known (account_binding.go), none before: served stays
 	// empty until then, the sockets and folders of the account root's alone.
 	iso := *installation == "iso"
+	// The TPM held while the first start is not over (tpm_held.go).
+	tpmHeld = heldAtStart(iso, tpmReadyMark)
 	binding := &accountBinding{}
 	var served servedAccount
 	seat, err := logind.FollowSeat(context.Background())
@@ -212,7 +210,11 @@ func main() {
 		managed.validate(context.Background(), served.uid, trusted)
 	}
 	// The administrator mode of a standalone computer (ARCHITECTURE.md 12.10).
-	administrator, err := admin.Open(filepath.Join(filepath.Dir(*state), "admin.json"), theTPM())
+	counter := securityCounter
+	if tpmHeld {
+		counter = heldCounter
+	}
+	administrator, err := openAdministrator(filepath.Join(filepath.Dir(*state), "admin.json"), iso, theTPM(), counter)
 	if err != nil {
 		log.Printf("administrator protection closed: %v", err)
 	}
@@ -223,13 +225,9 @@ func main() {
 		log.Fatal(err)
 	}
 	policies.OnAdminMinutesChanged(administrator.SetDurationMinutes)
-	// What makes the organisation require an administrator code is still
-	// to be decided (ARCHITECTURE.md 1): none for now.
-	administrator.RequireCode(func() bool { return false })
-	// In an added session, a USB VM that keeps failing always gives the USB
-	// back to the computer (ARCHITECTURE.md 11.6.5): the setting holds on our
-	// ISO only.
-	usbFallback = func() bool { return *installation != "iso" || policies.Computer().USBFallback() }
+	// The configuration of the computer may require an administrator code
+	// (adminCodeRequired, ARCHITECTURE.md 12.10).
+	administrator.RequireCode(codeRequiredBy(policies))
 	reserveMiB = func() int { return policies.Computer().MemoryReserveGiB() * 1024 }
 	// The people of the computer (persons.go): the one open names their
 	// policy, their vault, their space and their admission.
@@ -372,9 +370,13 @@ func main() {
 	station.mu.Unlock()
 	// Its wrong tries, kept across the starts of osixia-atoll-agent, and counted by
 	// the TPM where there is one (tries.go); without, the file alone.
+	// None while the TPM is held (tpm_held.go): no vault opens then, and
+	// the file is left as it is.
 	var triesCounter monotonic
 	noCounter := false
-	if c, err := tpmcounter.Open("/dev/tpmrm0", tpmcounter.Index); err != nil {
+	if tpmHeld {
+		log.Printf("vault tries: without the counter of the TPM until the first start is over")
+	} else if c, err := tpmcounter.Open("/dev/tpmrm0", tpmcounter.Index); err != nil {
 		log.Printf("vault tries: without the counter of the TPM: %v", err)
 		noCounter = true
 	} else {
@@ -395,6 +397,10 @@ func main() {
 	// VM then runs before any space opens, where the computer lets it.
 	personVault.keys = openKeys(filepath.Join(filepath.Dir(*state), "vault-keys.json"))
 	personVault.fido = fido2.New()
+	// The configuration of the computer may require a security key of the
+	// administrator beside the code (adminKeyRequired, ARCHITECTURE.md
+	// 12.10), reached as that of a vault (admin_key.go).
+	administrator.RequireKey(keyRequiredBy(policies), personVault.proveAdminKey)
 	retainedWanted := usbWanted
 	// On a new computer, the USB VM runs for an organization file brought on
 	// a key too (ACTION_USE_ORGANIZATION_FILE), the one exception before an
@@ -406,6 +412,14 @@ func main() {
 	// On our ISO, the lockout of the TPM follows the administrator code
 	// (tpm_lockout.go): the vaults ask again whether a new code is a PIN.
 	recoveryKey.lockout = newTPMLockout(*installation == "iso", personVault.pins.Reset)
+	// The indexes of its authorization that a cut left to a code gone.
+	recoveryKey.tidyLockout()
+	// The actions under the administrator code name the person of the
+	// session in the audit (ARCHITECTURE.md 13.2); with an MDM, the code
+	// changes after each use (ARCHITECTURE.md 12.10).
+	administrator.Imputed(person)
+	imputation.Store(&administrator)
+	recoveryKey.mdmKey = func() []byte { return mdmEncryptionKey(policies) }
 	personVault.recovery, personVault.admin = recoveryKey, administrator
 	// And whether the person was let start on this computer (admissions.go):
 	// one who had started before this file existed was.
@@ -413,6 +427,14 @@ func main() {
 		func() bool { return administrator.State().Protected }, administrator.Check)
 	if err != nil {
 		log.Fatal(err)
+	}
+	// Letting a person in by the administrator code takes the key of the
+	// administrator too, when the computer requires one (ARCHITECTURE.md
+	// 12.10); the request does not carry the code of the key yet.
+	admitted.checkAdminKey = func() (string, error) { return administrator.ProveKey(context.Background(), "", nil) }
+	admitted.adminUsed = func(code, key string) {
+		administrator.Audit("admin-person-admitted", key)
+		recoveryKey.used(code)
 	}
 	pending, err := openPendingImports(filepath.Join(filepath.Dir(*state), "imports"), served.uid, recoveryKey)
 	if err != nil {
@@ -504,11 +526,30 @@ func main() {
 		log.Fatal("--installation must be session or iso")
 	}
 	// The kernel modules the administrator forbids (blocked_modules.go):
-	// on our ISO only, the Linux of an added session being the person's.
+	// on our ISO only, the Linux of an added session being the person's,
+	// never one of those our ISO loads before the lock.
 	var modules *blockedModules
+	var journal *secureJournal
+	var retention *journalRetention
 	if mode == holders.ISO {
-		modules = &blockedModules{path: blockedModulesPath, names: func() []string { return policies.Computer().Modules() }}
+		neededModules = func() (map[string]bool, error) { return readNeededModules(neededModulesPath) }
+		modules = &blockedModules{path: blockedModulesPath, names: func() []string { return policies.Computer().ForbiddenModules() }, needed: neededModules}
 		modules.apply()
+		// The secure journal, when the configuration of the computer turns
+		// it on (secure_journal.go): sealed, and copied for the MDM.
+		agentExe, _ := os.Executable()
+		journal = &secureJournal{on: func() bool { return policies.Computer().SecureJournalOn() }, managed: policies.Managed,
+			dir: filepath.Dir(*state), journal: journalDir, machineID: machineIDPath, agentExe: agentExe, run: systemRun,
+			auditMarker: systemaudit.Marker, start: startUnit}
+		go journal.apply(ctx)
+		defer journal.stop()
+		// The longest the journal keeps an entry (journal_retention.go).
+		retention = newJournalRetention(func() int { return policies.Computer().JournalDays() })
+		go retention.apply(ctx)
+		// The controllers the computer keeps: the keyboards and mice
+		// plugged in behind them alone, authorized as they come
+		// (ARCHITECTURE.md 11.6.1, « Quels contrôleurs »).
+		go usbvm.KeepInputsOnly(ctx)
 	}
 	// In an added session, a function confirmed to the computer starts
 	// without its VM, as osixia-atoll recover leaves them (ARCHITECTURE.md
@@ -674,6 +715,16 @@ func main() {
 	if err := service.ReconcileGiven(); err != nil {
 		log.Printf("network: private networks of the policy: %v", err)
 	}
+	// And the private network of the computer itself, from its
+	// configuration, with its key sealed by the TPM (computer_vpn.go),
+	// before any vault opens.
+	computerKey := &computerVPNKey{path: filepath.Join(filepath.Dir(*state), "computer-vpn.key"), tpm: theTPM(), held: tpmHeld}
+	service.Computer = func() *vpn.ComputerNet {
+		return computerNet(policies.Computer(), policies.ComputerSetBy("computerVpn"), computerKey)
+	}
+	if err := service.TakeComputer(); err != nil {
+		log.Printf("network: private network of the computer: %v", err)
+	}
 	if driver.Portal {
 		service.PortalTap = fwvm.PortalTap
 	}
@@ -713,7 +764,7 @@ func main() {
 	// firewall VM answers the DHCP and DNS of the environments.
 	vms := &stack{ctx: ctx, service: service, driver: driver, trusted: trusted,
 		netImage: *netImage, netStore: *netStore, rules: func() netvm.Rules { return netRules() }, bluetoothAllowed: bluetoothAllowed,
-		usbImage: *usbImage, usbDevices: *usbDevices, uid: served.uid, btImage: *btImage, btStore: *btStore}
+		usbImage: *usbImage, usbDevices: *usbDevices, uid: served.uid, btImage: *btImage, btStore: *btStore, iso: mode == holders.ISO}
 	if hostHasNM {
 		vms.hostMedium, vms.hostDiagnose, vms.hostMediaChoice = hostNetwork.Medium, hostNetwork.Diagnosis, true
 	}
@@ -745,6 +796,7 @@ func main() {
 		return holding.Holder(holders.USB)
 	}}
 	personVault.keyPresence, personVault.holdKey, personVault.keysInIslets = reach.presence, reach.hold, reach.inIslets
+	personVault.keyElsewhere = reach.elsewhere
 	// Reached before the opening (ARCHITECTURE.md 6.0.1): through a USB VM
 	// the computer lets run then, or, in a session added to a Linux, on the
 	// computer that holds the USB; on our ISO, the USB VM holds it before
@@ -838,7 +890,9 @@ func main() {
 	deviceAccess.islets = isletPolicies
 	deviceAccess.owns = func(id string) bool { return trusted.Owned(id, person()) }
 	deviceAccess.admitted = func() bool { return !locked() && station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED }
+	deviceAccess.captures = service.CaptureAllowed
 	managed.speakers = deviceAccess
+	go deviceAccess.followSound(ctx, stateChanges)
 	// The displays of the islets and of the portal, for the account: on our
 	// ISO, once it is bound.
 	var stopDisplays []func()
@@ -937,6 +991,14 @@ func main() {
 	// The import of the computer, for an organization file taken at the
 	// welcome screen; set below.
 	var organizationTransfers atomic.Pointer[policyTransfer]
+	// The system VMs that go down while wanted, and come back, written in
+	// the journal (secure_journal.go).
+	go watchSystemVMs(ctx, map[string]func() agentv1.DiagnosticState{
+		"usbvm": func() agentv1.DiagnosticState { return diagnosticState(vms.USB()) },
+		"vpnvm": func() agentv1.DiagnosticState { return diagnosticState(vms.Tunnel()) },
+		"fwvm":  func() agentv1.DiagnosticState { return diagnosticState(vms.Firewall()) },
+		"netvm": func() agentv1.DiagnosticState { return diagnosticState(vms.Network()) },
+	})
 	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
@@ -977,14 +1039,18 @@ func main() {
 	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
 	islet.updates.systemRequired = iso
 	if iso {
-		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys, policies.Computer())
-		updates.choose = islet.updates.chooseBoot
+		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys)
+		// Recorded, then published for its trial at the next boot,
+		// whatever the shutdown (ARCHITECTURE.md 13.3, « Prise d’effet »).
 		updates.ready = func(m installmedia.Manifest) error {
 			current, err := runningSystemSlot()
 			if err != nil {
 				return err
 			}
-			return islet.updates.state.Ready(time.Now(), policies.Computer(), m.Version, m.Commit, map[string]string{"a": "b", "b": "a"}[current])
+			if err = islet.updates.state.Ready(m.Version, m.Commit, map[string]string{"a": "b", "b": "a"}[current]); err != nil {
+				return err
+			}
+			return islet.updates.publishPrepared(ctx)
 		}
 	}
 	updates.schedule = islet.updates.scheduleSystem
@@ -1020,6 +1086,7 @@ func main() {
 	islet.managed = managed
 	// The lifecycle of the islets, followed by events for the interface.
 	go managed.watchLifecycle(ctx, person, stateChanges.bump)
+	go managed.watchGuestEvents(ctx, person, stateChanges.bump)
 	go managed.watchMemoryKills(ctx, person, stateChanges.bump)
 	islet.createManaged = func(ctx context.Context, e envlist.Entry, reference string) error {
 		if locked() || person() != e.Person {
@@ -1142,15 +1209,6 @@ func main() {
 		fixedHolders(networkVM != nil && networkVM.Config.USB, tunnelVM == nil), *usbControllers)
 	vms.cards = checks.cards
 	vms.controllers = checks.controllers
-	// A VM that keeps failing in an added session: the computer takes its
-	// function back whole, if it can (ARCHITECTURE.md 11.6.5).
-	vms.failed = func(f holders.Function) bool {
-		if mode != holders.Session || !checks.get(f).Computer {
-			return false
-		}
-		go holding.Failed(ctx, f)
-		return true
-	}
 	holding, err = holders.Open(filepath.Join(filepath.Dir(*state), "holders.json"), mode, vms, checks.get, started)
 	if err != nil {
 		log.Fatal("holders: ", err)
@@ -1441,16 +1499,12 @@ func main() {
 	// The protections of the firmware, read once, in every response.
 	call = withFirmware(call, firmware.Read(firmware.System))
 	call = withDistribution(call, iso)
+	// On our ISO, the lock of the modules not set: an anomaly of the bars.
+	call = withModulesLock(call, iso)
+	// In an added session, AppArmor off: an anomaly of the bars.
+	call = withAppArmorOff(call, iso)
 	// On our ISO, the TPM lock left provisional at this start.
 	call = withProvisionalLock(call, mode == holders.ISO, provisionalMark)
-	// On our ISO, how far the renewal of the volume keys is, while it goes
-	// on.
-	diskKey := newDiskKeyRenewal()
-	if mode == holders.ISO {
-		diskKey.failures = diskKeyFailures
-		go diskKey.follow(ctx, diskKeyDir, stateChanges)
-	}
-	call = withDiskKey(call, mode == holders.ISO, diskKey)
 	// The policies, read and changed, their revision in every response; that
 	// of the person is the one of the session account.
 	// The vault closed, or open again: the islets lose their
@@ -1494,15 +1548,16 @@ func main() {
 	policyChanged := func() {
 		deviceAccess.recheck(nil)
 		battery.energy.policyChanged()
-		if iso {
-			if err := islet.updates.state.LimitBoot(time.Now(), policies.Computer()); err != nil {
-				log.Print("cannot record activation deadline: ", err)
-			}
-		}
 		portal.limitOpening()
 		portal.networkChanged()
 		if modules != nil {
 			modules.apply()
+		}
+		if journal != nil {
+			go journal.apply(ctx)
+		}
+		if retention != nil {
+			go retention.apply(ctx)
 		}
 		if portal.refused() {
 			// Stop the page independently of the network policy update.
@@ -1673,6 +1728,9 @@ func main() {
 	call = withVault(call, personVault, vaultChanged)
 	call = withManagedIslets(call, managed, trusted, person, func() bool { return !locked() }, station, managedUSB,
 		func() policy.Policy { return policies.Effective(person()) }, islet.authorizeReset)
+	// A relaunch, a device given once the service of the islet answers,
+	// go through the same checks as a request (managed_boot.go).
+	managed.boots.Store(&isletBoots{replay: call, usbNow: vms.USB})
 	call = withPortal(call, portal, func() bool { return !locked() })
 	call = withStationLock(call, station, personVault)
 	// Nobody there, at the end of the lock and at a critical battery,
@@ -1867,11 +1925,26 @@ func main() {
 			}
 		}
 	}
+	// One exception of the first keyboard for both sides of the USB: the
+	// USB VM and, on our ISO, the sockets the computer keeps.
+	var firstSpent atomic.Bool
+	firstKeyboard := func() bool {
+		return !firstSpent.Swap(true) && !handover.started.Load() && space.beforeFirstOpening() &&
+			station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED && !lid.Keyboard()
+	}
 	if usb != nil && firstAgent {
-		usb.FirstKeyboard = func() bool {
-			return !handover.started.Load() && space.beforeFirstOpening() &&
-				station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED && !lid.Keyboard()
+		usb.FirstKeyboard = firstKeyboard
+	}
+	// On our ISO, the keyboards and mice of the sockets the computer keeps
+	// follow the admission of those of the USB VM (ARCHITECTURE.md 11.6.1,
+	// « Quels contrôleurs »).
+	if iso {
+		kept := keptUSB(vms.USB, vms.Bluetooth)
+		if firstAgent {
+			kept.FirstKeyboard = firstKeyboard
 		}
+		keptInputs.Store(kept)
+		go kept.RunKept(ctx, func(stream *os.File) { vminput.ServeExclusive(stream, usbvm.KeptDevice) })
 	}
 	// The state of the vault, read once now: a vault left open by an
 	// earlier osixia-atoll-agent serves its islets again without waiting for the
@@ -1902,7 +1975,6 @@ func main() {
 		vms.bt = start(ctx, bluetoothVM)
 	}
 	if usb != nil {
-		usb.GiveUp = func() bool { return vms.failed != nil && vms.failed(holders.USB) }
 		vms.usb = start(ctx, usb)
 	}
 	vms.publish()
@@ -1982,12 +2054,6 @@ func usbVM(dir, devices, controllers string, uid int) *usbvm.Manager {
 // (vaults.Locked); set by main before any is made.
 var isletsLocked = func() bool { return false }
 
-// usbFallback tells the USB VMs whether the computer takes back their
-// controllers, for its keyboards and mice, when they keep failing
-// (Computer.USBFallback), read at that moment; set by main before any is
-// made.
-var usbFallback = func() bool { return true }
-
 func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error) {
 	if dir == "" {
 		return nil, nil
@@ -2018,7 +2084,9 @@ func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error)
 		InputAllowed: usbInputAllowed,
 		BootAdmits:   func(identity string) bool { return usbBootAdmit(identity) },
 		LockAdmits:   func(identity string) bool { return usbLockAdmit(identity) },
-		FallsBack:    func() bool { return usbFallback() },
+		// A keyboard retained at the start on a socket the computer keeps
+		// takes the exception of the first keyboard away, as one of the VM.
+		OtherKeyboard: func() bool { return keptInputs.Load().RetainedAtStart() },
 		Config: usbvm.Config{
 			Sockets:      agentipc.USBSockets,
 			AudioSockets: agentipc.AudioSockets,

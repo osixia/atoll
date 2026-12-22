@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Check, ChevronDown, Mail, Phone, TriangleAlert, CircleAlert } from 'lucide-react';
 import { setBy } from '@/lib/organization';
 import { api, type AboutComponent, type AboutReport, type AboutStatus, type State } from '@/bridge';
-import { online, secureSummary } from '@/components/network-control';
+import { secureSummary } from '@/components/network-control';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
 import { Clock } from '@/components/clock';
 import { Button } from '@/components/ui/button';
@@ -21,62 +21,49 @@ const statuses: Record<AboutStatus, {label: string; tone?: 'bad' | 'warn'}> = {
   failed: {label: 'En échec', tone: 'bad'},
   unavailable: {label: 'Ne répond pas', tone: 'bad'},
   disabled: {label: 'Non utilisé'},
-  fallback: {label: 'Mode de secours', tone: 'warn'},
   unknown: {label: 'État indisponible', tone: 'warn'},
 };
 const statusOf = (c: AboutComponent) => statuses[c.state] ?? statuses.unknown;
 const toneText = (tone?: 'bad' | 'warn') => tone === 'bad' ? 'text-destructive' : tone === 'warn' ? 'text-warning' : 'text-muted-foreground';
 
 // What goes wrong first, in one sentence, with what to do and, when it
-// helps, a button: the protection of the computer, then its network, its
-// private networks, its devices, its sound, and last, a Linux whose version
-// this version of Atoll does not declare (ARCHITECTURE.md 13.3).
+// helps, a button. Which problem comes first, and whether it is grave, is
+// osixia-atoll-ui's (state.problem, about.FirstProblem), the same as the
+// anomaly of the bars (ARCHITECTURE.md 10.7): here only its words.
 interface Problem { tone: 'bad' | 'warn'; text: string; advice: string; action?: {label: string; run(): Promise<void>; free?: boolean}; more?: {label: string; run(): Promise<void>} }
 // Whom to turn to: the help desk of the organisation when it is known,
 // else the administrator of this computer.
 const helpWords = (state: State) => state.organization?.support ? 'contactez votre assistance' : 'demandez à l’administrateur';
-function firstProblem(state: State, report: AboutReport | null): Problem | null {
+function firstProblem(state: State): Problem | null {
+  const problem = state.problem;
+  if (!problem) return null;
   const help = helpWords(state);
-  const restart = `Redémarrez cet ordinateur. Si cela recommence, ${help}.`;
-  const broken = (ids: string[]) => {
-    for (const id of ids) {
-      const c = report?.components.find(c => c.id === id);
-      if (c && (c.state === 'failed' || c.state === 'unavailable')) return {tone: 'bad' as const, text: `${c.name} ${c.state === 'failed' ? 'ne fonctionne pas' : 'ne répond pas'}.`, advice: restart};
-    }
-    return null;
-  };
+  const tone = problem.bad ? 'bad' as const : 'warn' as const;
   const seeNetwork = {label: 'Voir le réseau', run: () => api().OpenMini('wifi')};
-  const usb = report?.components.find(c => c.id === 'usbvm');
-  const tunnels = secureSummary(state);
-  // A protection whose VM kept failing, the network, the USB or the
-  // Bluetooth, the only ones that may fall back: the computer took over,
-  // which works but protects less (ARCHITECTURE.md 11.6.5). The firewall and
-  // the VPN never do: without them, the islets have no network.
-  const fallen = state.holdings?.find(h => h.fallen);
-  // The VPN VM or the firewall VM without its image, which no restart
-  // brings: the islets run without network (ARCHITECTURE.md 11.6.5).
-  const missing: Problem | null = report?.components.some(c => (c.id === 'fwvm' || c.id === 'vpnvm') && c.state === 'unavailable' && !c.fingerprint)
-    ? {tone: 'bad', text: 'Le réseau des îlots n’est pas installé sur cet ordinateur.', advice: `${help[0].toUpperCase()}${help.slice(1)}.`} : null;
-  const stopped: Problem | null = fallen ? {tone: 'warn', text: 'Une protection s’est arrêtée.', advice: 'Cet ordinateur a repris le relais : tout fonctionne, mais moins protégé.',
-    action: {label: 'Réessayer', run: () => api().RetryHolder(fallen.function)}, more: {label: 'Voir la protection', run: () => api().Expand('protection')}} : null;
-  // The agent refuses every islet: a setting of this computer gives the
-  // account of the session too much on them (ARCHITECTURE.md 11.1); no
-  // restart changes it.
-  const islets: Problem | null = report?.components.some(c => c.id === 'islets' && c.state === 'failed')
-    ? {tone: 'bad', text: 'Les îlots ne peuvent pas s’ouvrir.', advice: `Un réglage de cet ordinateur les en empêche, par sécurité : ${help}.`} : null;
-  return broken(['osixia-atoll-agent'])
-    ?? islets
-    ?? missing
-    ?? broken(['fwvm', 'netvm', 'NetworkManager', 'osixia-atoll-guest-gateway'])
-    ?? stopped
-    ?? (state.airplane ? (state.policyImposed?.airplane ? {tone: 'warn', text: 'Le mode avion est activé.', advice: `Le Wi-Fi et le Bluetooth sont coupés ${setBy(state, ['wifi', 'bluetooth'])}.`}
-      : {tone: 'warn', text: 'Le mode avion est activé.', advice: 'Le Wi-Fi et le Bluetooth sont coupés.', action: {label: 'Désactiver', run: () => api().SetAirplaneMode(false)}}) : null)
-    ?? (!online(state) ? {tone: 'bad', text: 'Cet ordinateur n’a pas de réseau.', advice: 'Choisissez un Wi-Fi ou branchez un câble.', more: seeNetwork} : null)
-    ?? broken(['vpnvm'])
-    ?? (tunnels?.failed ? {tone: 'bad', text: 'Un réseau privé ne marche pas.', advice: tunnels.text.replace(/^Elle ne fonctionne pas\. /, ''), action: {label: 'Réessayer', run: () => api().RetryTunnels()}, more: seeNetwork} : null)
-    ?? (usb?.state === 'fallback' ? {tone: 'warn', text: 'Les périphériques USB fonctionnent en mode de secours.', advice: `Seuls les claviers et les souris restent disponibles. ${restart}`} : null)
-    ?? broken(['usbvm', 'bluetooth', 'pipewire', 'upower'])
-    ?? (state.unsupportedLinux ? {tone: 'warn', text: 'Cette version de Linux n’est pas encore prise en charge par Atoll.', advice: 'Certaines fonctions peuvent ne pas marcher.'} : null);
+  switch (problem.kind) {
+    case 'broken': return {tone, text: `${problem.name} ${problem.state === 'failed' ? 'ne fonctionne pas' : 'ne répond pas'}.`, advice: `Redémarrez cet ordinateur. Si cela recommence, ${help}.`};
+    // On our ISO, the lock of the modules not set (ARCHITECTURE.md 6.0.1):
+    // a restart sets it again.
+    case 'modules': return {tone, text: 'La protection de cet ordinateur est réduite.', advice: `Redémarrez cet ordinateur. Si cela recommence, ${help}.`};
+    // In an added session, AppArmor off on the Linux of the person
+    // (ARCHITECTURE.md 10): the islets open, less protected, until it is
+    // turned on again at the start of Linux.
+    case 'apparmor': return {tone, text: 'Une protection des îlots est coupée sur cet ordinateur.', advice: `Les îlots s’ouvrent, mais sont moins bien protégés. Réactivez AppArmor au démarrage de Linux, ou ${help}.`};
+    // The agent refuses every islet: a setting of this computer gives the
+    // account of the session too much on them (ARCHITECTURE.md 11.1); no
+    // restart changes it.
+    case 'islets': return {tone, text: 'Les îlots ne peuvent pas s’ouvrir.', advice: `Un réglage de cet ordinateur les en empêche, par sécurité : ${help}.`};
+    // The VPN VM or the firewall VM without its image, which no restart
+    // brings: the islets run without network (ARCHITECTURE.md 11.6.5).
+    case 'missing': return {tone, text: 'Le réseau des îlots n’est pas installé sur cet ordinateur.', advice: `${help[0].toUpperCase()}${help.slice(1)}.`};
+    case 'airplane': return state.policyImposed?.airplane
+      ? {tone, text: 'Le mode avion est activé.', advice: `Le Wi-Fi et le Bluetooth sont coupés ${setBy(state, ['wifi', 'bluetooth'])}.`}
+      : {tone, text: 'Le mode avion est activé.', advice: 'Le Wi-Fi et le Bluetooth sont coupés.', action: {label: 'Désactiver', run: () => api().SetAirplaneMode(false)}};
+    case 'offline': return {tone, text: 'Cet ordinateur n’a pas de réseau.', advice: 'Choisissez un Wi-Fi ou branchez un câble.', more: seeNetwork};
+    case 'tunnels': return {tone, text: 'Un réseau privé ne marche pas.', advice: (secureSummary(state)?.text ?? '').replace(/^Elle ne fonctionne pas\. /, ''), action: {label: 'Réessayer', run: () => api().RetryTunnels()}, more: seeNetwork};
+    case 'unsupported': return {tone, text: 'Cette version de Linux n’est pas encore prise en charge par Atoll.', advice: 'Certaines fonctions peuvent ne pas marcher.'};
+  }
+  return null;
 }
 
 // The report of the computer, read when the view opens and when it shows
@@ -107,7 +94,7 @@ export function useReport() {
 // Whether things go well, in one sentence, with what to do and its buttons;
 // across the page, tinted by how serious it is.
 export function StateBanner({state, report, failed, busy, run, compact = false}: {state: State; report: AboutReport | null; failed: boolean; busy: boolean; run: Run; compact?: boolean}) {
-  const problem = firstProblem(state, report);
+  const problem = firstProblem(state);
   const support = state.organization?.support;
   const tone = problem?.tone ?? (failed ? 'warn' : 'fine');
   if (!report && !failed) return <Skeleton className={cn('w-full rounded-2xl', compact ? 'h-18' : 'h-21')}/>;

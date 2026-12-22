@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -234,7 +235,13 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 	present := slices.Contains(addresses, address)
 	if !enabled {
 		if present {
-			return d.hostUSB(ctx, address, nil)
+			device, _ := hostUSBDevice(hostUSBRoot, address)
+			if err := d.hostUSB(ctx, address, nil); err != nil {
+				return err
+			}
+			if device != nil {
+				auditUSB(device, id, mdmjournal.DeviceRemoved, mdmjournal.ReasonPerson)
+			}
 		}
 		return nil
 	}
@@ -250,6 +257,11 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 		return err
 	}
 	if err := a.allows(device, id); err != nil {
+		reason := mdmjournal.ReasonAccessOff
+		if !a.access.refused(device) {
+			reason = rulesReason(device)
+		}
+		auditUSB(device, id, mdmjournal.DeviceRefused, reason)
 		return err
 	}
 	if present {
@@ -270,8 +282,10 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentipc.RequestTime)
 		defer cancel()
 		_ = d.hostUSB(cleanup, address, nil)
+		auditUSB(device, id, mdmjournal.DeviceRefused, mdmjournal.ReasonFailed)
 		return errors.New("Le périphérique USB a changé pendant son attribution.")
 	}
+	auditUSB(device, id, mdmjournal.DeviceUsed, mdmjournal.ReasonPerson)
 	return nil
 }
 
@@ -297,6 +311,8 @@ func (a managedUSBAccess) recheck(ctx context.Context, domains map[string]*manag
 				if err := d.hostUSB(check, address, nil); err != nil {
 					log.Printf("managed islet %s: USB removal: %v", id, err)
 					blocked = true
+				} else if device != nil {
+					auditUSB(device, id, mdmjournal.DeviceRemoved, mdmjournal.ReasonRevoked)
 				}
 			}
 		}

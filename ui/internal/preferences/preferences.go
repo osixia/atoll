@@ -101,6 +101,10 @@ type values struct {
 	// environment may start its own VMs, within the policy (ARCHITECTURE.md
 	// 8.5); an environment absent has no choice made.
 	EnvironmentVirtualization map[string]bool `json:"environmentVirtualization,omitempty"`
+	// EnvironmentSecureBoot tells, by identifier, whether each Linux
+	// environment starts under Secure Boot, within the policy
+	// (ARCHITECTURE.md 8.5, 11.1); an environment absent has no choice made.
+	EnvironmentSecureBoot map[string]bool `json:"environmentSecureBoot,omitempty"`
 	// EnvironmentGroups gives the archipelago of each environment, by
 	// identifier (policy.ValidArchipelago); an environment absent is in "1".
 	EnvironmentGroups map[string]string `json:"environmentArchipelagos,omitempty"`
@@ -264,6 +268,14 @@ func Load(path string) *Store {
 					s.values.EnvironmentVirtualization = map[string]bool{}
 				}
 				s.values.EnvironmentVirtualization[id] = on
+			}
+		}
+		for id, on := range v.EnvironmentSecureBoot {
+			if id != "" && len(id) <= 64 && len(s.values.EnvironmentSecureBoot) < 64 {
+				if s.values.EnvironmentSecureBoot == nil {
+					s.values.EnvironmentSecureBoot = map[string]bool{}
+				}
+				s.values.EnvironmentSecureBoot[id] = on
 			}
 		}
 		for id, b := range v.EnvironmentBackups {
@@ -538,6 +550,33 @@ func (s *Store) EnvironmentVirtualization(id string) (on, chosen bool) {
 	defer s.mu.Unlock()
 	on, chosen = s.values.EnvironmentVirtualization[id]
 	return on, chosen
+}
+
+// EnvironmentSecureBoot tells whether the person chose to start an
+// environment under Secure Boot, and whether she chose.
+func (s *Store) EnvironmentSecureBoot(id string) (on, chosen bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	on, chosen = s.values.EnvironmentSecureBoot[id]
+	return on, chosen
+}
+
+// SetEnvironmentSecureBoot changes and saves whether an environment starts
+// under Secure Boot; kept in memory even when it cannot be saved.
+func (s *Store) SetEnvironmentSecureBoot(id string, on bool) error {
+	if id == "" || len(id) > 64 {
+		return errors.New("Îlot inconnu.")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.values.EnvironmentSecureBoot == nil {
+		s.values.EnvironmentSecureBoot = map[string]bool{}
+	}
+	s.values.EnvironmentSecureBoot[id] = on
+	if err := s.save(); err != nil {
+		return errors.New("Le choix est fait mais n’a pas pu être enregistré.")
+	}
+	return nil
 }
 
 // SetEnvironmentVirtualization changes and saves whether an environment may
@@ -869,6 +908,7 @@ func (s *Store) Forget(id string) error {
 	delete(s.values.EnvironmentMultiScreen, id)
 	delete(s.values.EnvironmentBackground, id)
 	delete(s.values.EnvironmentVirtualization, id)
+	delete(s.values.EnvironmentSecureBoot, id)
 	delete(s.values.EnvironmentGroups, id)
 	maps.DeleteFunc(s.values.DeviceLast, func(_, env string) bool { return env == id })
 	s.values.Shown = slices.DeleteFunc(s.values.Shown, func(other string) bool { return other == id })

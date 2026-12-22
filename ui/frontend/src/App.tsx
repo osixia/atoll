@@ -14,7 +14,7 @@ import { MiniCable, MiniWiFi } from './components/mini-network';
 import { MiniBluetooth, MiniIsletDevices } from './components/mini-devices';
 import { MiniCamera } from './components/camera-control';
 import { MiniAttention } from './components/osixia-atoll-bar';
-import { MiniAdmin, MiniDiskKey, MiniProtection, MiniUpdates } from './components/mini-states';
+import { MiniAdmin, MiniProtection, MiniUpdates } from './components/mini-states';
 import { MiniEnergy } from './components/mini-energy';
 import { MiniDisplay } from './components/mini-display';
 import { groupName, groupOf } from './lib/environments';
@@ -212,8 +212,13 @@ export default function App() {
         if (keys || nextView === 'mini' && latestState.current?.screenReader) focusView(revision);
       });
     });
-    const offShutdown = onShutdownAsk(() => setShutdownAsked(true));
+    // Locked, the locked screen alone shows: the press asks nothing, and
+    // no question waits behind it to show, and count down, once unlocked.
+    const offShutdown = onShutdownAsk(() => { if (!latestState.current?.lock.phase) setShutdownAsked(true); });
     const offBlank = onBlank(async fade => {
+      // Hidden, the window drops the question of the power key: shown
+      // again, it does not count down out of sight.
+      setShutdownAsked(false);
       // Closed, the full window fades out first (lib/page-motion).
       const restore = fade ? await fadeOutWindow() : () => {};
       blankPage();
@@ -259,6 +264,9 @@ export default function App() {
   // connection when asked.
   const latestState = useRef(state);
   latestState.current = state;
+  // A lock drops the question of the power key asked before it.
+  const lockPhase = state?.lock.phase;
+  useEffect(() => { if (lockPhase) setShutdownAsked(false); }, [lockPhase]);
   useEffect(() => {
     if (!reader) return;
     return startScreenReader((text, interrupt) => void api().Speak(text, interrupt).catch(() => {}), document,
@@ -446,7 +454,6 @@ export default function App() {
     if (device === 'protection') return <MiniProtection state={state} busy={busy} run={run}/>;
     if (device === 'admin') return <MiniAdmin state={state} busy={busy} run={run}/>;
     if (device === 'updates') return <MiniUpdates state={state} busy={busy} run={run}/>;
-    if (device === 'disk') return <MiniDiskKey state={state}/>;
     if (device === 'about') return <MiniAbout state={state} busy={busy} run={run}/>;
     if (device === 'camera') return <MiniCamera state={state} busy={busy} run={run}/>;
     if (device === 'wifi') return <MiniWiFi state={state} busy={busy} run={run}/>;
@@ -508,7 +515,7 @@ export default function App() {
     <SiteHeader panel={panel} navigate={navigateFromSidebar} state={state} busy={busy} run={run}/>
     {/* The power key pressed while the window shows: the complete question
         here, once. */}
-    {shutdownAsked && <ShutdownDialog open mode="full" state={state} busy={busy} run={run} onOpenChange={open => { if (!open) setShutdownAsked(false); }}/>}
+    {shutdownAsked && <ShutdownDialog open mode="full" countdown state={state} busy={busy} run={run} onOpenChange={open => { if (!open) setShutdownAsked(false); }}/>}
       {/* The security key the policy imposes, asked once the space is
           open. */}
       {state && <KeyRequiredPrompt state={state} busy={busy} run={run}/>}

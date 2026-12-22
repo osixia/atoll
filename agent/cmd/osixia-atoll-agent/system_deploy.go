@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +19,6 @@ import (
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
-	"github.com/osixia/atoll/contracts/policy"
 	"golang.org/x/sys/unix"
 )
 
@@ -378,10 +378,11 @@ func (stage *systemStage) verifyDeployment(ctx context.Context, dir string) erro
 	return nil
 }
 
-// Restore the status for display after an agent restart. No boot entry
-// is selected here. Only a signed release with its matching inactive UKI
-// can be reported as prepared.
-func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string, computer policy.Computer) {
+// Restore the status for display after an agent restart. Only a signed
+// release with its matching inactive UKI can be reported as prepared; one
+// still waiting for its trial to be published, the computer having gone
+// off in between, is published now.
+func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
 	fd, err := unix.Open(systemUpdatePrepared, unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return
@@ -407,12 +408,26 @@ func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string, co
 		return
 	}
 	slot := map[string]string{"a": "b", "b": "a"}[current]
-	if bootFileMatches(filepath.Join(bootDir, bootBase(m.Version, slot)+".pending"), m.UKIs[slot].SHA256) != nil {
+	base := filepath.Join(bootDir, bootBase(m.Version, slot))
+	staged := bootFileMatches(base+".pending", m.UKIs[slot].SHA256) == nil
+	if !staged && bootFileMatches(base+"+1.efi", m.UKIs[slot].SHA256) != nil {
 		return
 	}
-	if u.state.Ready(u.clock(), computer, m.Version, m.Commit, slot) == nil {
-		_ = u.scheduleSystem(m.Version, true)
+	if u.state.Ready(m.Version, m.Commit, slot) != nil {
+		return
 	}
+	if !staged {
+		_ = u.scheduleSystem(m.Version, true)
+		return
+	}
+	// The unit waits for this agent to serve: never wait for it here.
+	go func() {
+		if err := u.publishPrepared(ctx); err != nil {
+			log.Printf("system update: prepared version not published for its trial: %v", err)
+			return
+		}
+		_ = u.scheduleSystem(m.Version, true)
+	}()
 }
 
 func preparedVersion(ctx context.Context, p systemUpdatePolicy, current string, files systemSource) string {

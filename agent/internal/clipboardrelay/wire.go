@@ -1,5 +1,7 @@
 // Package clipboardrelay passes one text through already-authorized sockets.
-// Its private control protocol contains only statuses and one destination FD.
+// Its private control protocol contains only statuses, what the journal keeps
+// of a capture (size and SHA-256 of a text, host name of an address), and one
+// destination FD.
 package clipboardrelay
 
 import (
@@ -13,7 +15,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const MaxControl = 32
+// MaxControl bounds a control packet: a report with a host name of
+// weburl.MaxHostBytes, or a SHA-256 and a size.
+const MaxControl = 320
 
 // Pair is created by the agent before confinement, with CLOEXEC. Only the
 // descriptor explicitly passed by systemd reaches the relay.
@@ -82,7 +86,17 @@ func receive(c *net.UnixConn, m proto.Message, wantFD bool) (*os.File, error) {
 }
 
 func Report(c *net.UnixConn, status relayv1.Report_Status) error {
-	b, err := proto.Marshal(&relayv1.Report{Status: status})
+	return report(c, &relayv1.Report{Status: status})
+}
+
+// Captured reports a capture with what the journal keeps of it: the size
+// and SHA-256 of a text, or the host name of an address, never both.
+func Captured(c *net.UnixConn, size uint32, sum []byte, host string) error {
+	return report(c, &relayv1.Report{Status: relayv1.Report_STATUS_CAPTURED, Size: size, Sha256: sum, Host: host})
+}
+
+func report(c *net.UnixConn, r *relayv1.Report) error {
+	b, err := proto.Marshal(r)
 	if err != nil {
 		return err
 	}
@@ -96,14 +110,22 @@ func Report(c *net.UnixConn, status relayv1.Report_Status) error {
 	return nil
 }
 func ReadReport(c *net.UnixConn, want relayv1.Report_Status) error {
+	_, err := ReadCaptured(c, want)
+	return err
+}
+
+// ReadCaptured reads a report of the status wanted and gives it whole. Its
+// size, SHA-256 and host come from a relay that read an islet: the caller
+// checks them before any use.
+func ReadCaptured(c *net.UnixConn, want relayv1.Report_Status) (*relayv1.Report, error) {
 	var report relayv1.Report
 	if _, err := receive(c, &report, false); err != nil {
-		return err
+		return nil, err
 	}
 	if report.Status != want {
-		return errors.New("relay did not complete operation")
+		return nil, errors.New("relay did not complete operation")
 	}
-	return nil
+	return &report, nil
 }
 func Deliver(c *net.UnixConn, destination *net.UnixConn) error {
 	f, err := destination.File()

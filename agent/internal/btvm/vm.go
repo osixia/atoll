@@ -32,15 +32,13 @@ import (
 const AdapterPort = 3241
 
 // The VM sends its state at least every 2 s: silent for silence, it is
-// started again after retry. Failing failures times, each within stable of
-// its start, it is left stopped: the Bluetooth stays off, and osixia-atoll-agent
-// says so (ARCHITECTURE.md 11.6.4). A command waits commandTime for its
-// result.
+// started again, without end, its starts spaced out while it keeps failing
+// (sysvm.Restarts); osixia-atoll-agent says it is failing until it answers
+// again (ARCHITECTURE.md 11.6.4). retry spaces the attempts to stop it. A
+// command waits commandTime for its result.
 const (
 	silence     = 15 * time.Second
 	retry       = 2 * time.Second
-	stable      = time.Minute
-	failures    = 5
 	commandTime = 70 * time.Second
 )
 
@@ -109,7 +107,8 @@ type Manager struct {
 	// cid is the vsock address of the running VM, 0 while it does not run.
 	cid    uint32
 	status *btvmv1.Status
-	// failed tells that the VM kept failing and was left stopped.
+	// failed tells that the VM stopped, fell silent or did not start, and
+	// has not answered since: it starts again.
 	failed bool
 	// conn is the port of the running VM, where Setup and commands go;
 	// write serialises them. generation is the last Setup sent.
@@ -161,7 +160,8 @@ func (m *Manager) load() {
 }
 
 // State is what osixia-atoll-agent tells of the Bluetooth: whether it is on, its
-// VM running and ready, left stopped after failing, and what BlueZ sees.
+// VM running and ready, failing until it answers again, and what BlueZ
+// sees.
 type State struct {
 	// Forbidden: the policy imposes the Bluetooth off; Enabled is then
 	// false, whatever the person chose.
@@ -176,7 +176,7 @@ func (m *Manager) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.load()
-	s := State{Enabled: m.enabled && !m.forbidden, Failed: m.failed, Forbidden: m.forbidden, Adapter: m.adapter}
+	s := State{Enabled: m.enabled && !m.forbidden, Failed: m.failed && m.enabled && !m.forbidden && m.adapter, Forbidden: m.forbidden, Adapter: m.adapter}
 	if m.status != nil {
 		s.Ready = m.status.Ready && m.status.Adapter
 		s.Status = proto.Clone(m.status).(*btvmv1.Status)
@@ -184,8 +184,7 @@ func (m *Manager) State() State {
 	return s
 }
 
-// SetEnabled turns the Bluetooth on or off: its VM starts or stops, and
-// another attempt follows a VM left stopped after failing.
+// SetEnabled turns the Bluetooth on or off: its VM starts or stops.
 func (m *Manager) SetEnabled(on bool) error {
 	m.mu.Lock()
 	m.load()
@@ -193,8 +192,8 @@ func (m *Manager) SetEnabled(on bool) error {
 		m.mu.Unlock()
 		return ErrForbidden
 	}
-	changed := m.enabled != on || m.failed
-	m.enabled, m.failed = on, false
+	changed := m.enabled != on
+	m.enabled = on
 	m.syncAdapterLocked()
 	if !on {
 		m.revokeLocked()
@@ -324,12 +323,13 @@ func (m *Manager) Run(ctx context.Context) {
 	wake := m.wake
 	m.mu.Unlock()
 	defer m.Virsh(context.WithoutCancel(ctx), nil, "destroy", m.Config.Name)
-	failed := 0
+	var restarts sysvm.Restarts
 	for sysvm.AwaitNeed(ctx, m.Virsh, m.Config.Name, wake, func(_ bool) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if !m.enabled || m.forbidden || !m.adapter || m.failed {
-			failed = 0
+		if !m.enabled || m.forbidden || !m.adapter {
+			restarts.Reset()
+			m.failed = false
 			return false
 		}
 		return true
@@ -355,22 +355,21 @@ func (m *Manager) Run(ctx context.Context) {
 			log.Print("btvm: Bluetooth turned off, or without adapter")
 			continue
 		}
-		if failed++; time.Since(started) >= stable {
-			failed = 0
-		}
-		if failed >= failures && ctx.Err() == nil {
-			log.Printf("btvm: failed %d times, Bluetooth left off", failed)
-			m.mu.Lock()
-			m.failed = true
-			m.mu.Unlock()
-			if m.Changed != nil {
-				m.Changed()
-			}
+		if ctx.Err() != nil {
 			continue
+		}
+		// Failing, said until it answers again; started again without end,
+		// as every system VM (ARCHITECTURE.md 11.6.5, « VM qui échoue »).
+		m.mu.Lock()
+		told := m.failed
+		m.failed = true
+		m.mu.Unlock()
+		if !told && m.Changed != nil {
+			m.Changed()
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(retry):
+		case <-time.After(restarts.After(started)):
 		}
 	}
 }
@@ -445,7 +444,8 @@ func (m *Manager) follow(ctx context.Context) error {
 			m.mu.Lock()
 			differs := m.status == nil || !proto.Equal(m.status, s)
 			changed := m.status == nil || m.status.Ready != s.Ready || m.status.Adapter != s.Adapter
-			m.cid, m.status = cid, s
+			differs = differs || m.failed
+			m.cid, m.status, m.failed = cid, s, false
 			m.syncAdapterLocked()
 			m.syncAudio(s)
 			m.followConnected(s)

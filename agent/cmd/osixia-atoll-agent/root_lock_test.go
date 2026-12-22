@@ -20,21 +20,35 @@ import (
 	"github.com/osixia/atoll/agent/internal/bootchain"
 )
 
-// fakeRoot is the LUKS2 header of root once its volume key is renewed: its
-// key slots, each a lock bound to PCR 7 alone ("bare"), a lock of the
-// signed policy (its PCR 7 value and public key) or a key file's content,
-// and the tokens of the locks bound beforehand.
+// fakeRoot is the LUKS2 header of root: its key slots, each a TPM lock,
+// provisional or of the signed policy (its PCR 7 value and public key),
+// sealed under a storage key of the TPM, or a key file's content; and its
+// tokens of ours.
 type fakeRoot struct {
-	slots map[int]rootSlot
-	next  map[int]string // token id: its JSON
-	cut   string
-	ran   []string
+	slots  map[int]rootSlot
+	tokens map[int]string // token id: its JSON
+	// srk: the storage key of the TPM now, "tpm" without.
+	srk func() string
+	cut string
+	ran []string
 }
 
 type rootSlot struct {
-	bare      bool
-	pcr7, key string // a lock of the signed policy
-	file      string // a key file's content
+	provisional bool
+	pcr7, key   string // a lock of the signed policy
+	srk         string // the storage key of the TPM a lock was sealed under
+	file        string // a key file's content
+}
+
+func newFakeRoot(slots map[int]rootSlot) *fakeRoot {
+	return &fakeRoot{slots: slots, tokens: map[int]string{}}
+}
+
+func (f *fakeRoot) storageKey() string {
+	if f.srk == nil {
+		return "tpm"
+	}
+	return f.srk()
 }
 
 func (f *fakeRoot) free() int {
@@ -51,17 +65,17 @@ func (f *fakeRoot) dump() []byte {
 	for n, s := range f.slots {
 		keyslots[fmt.Sprint(n)] = map[string]any{"type": "luks2"}
 		switch {
-		case s.bare:
-			tokens[fmt.Sprint(10+n)] = map[string]any{"type": "systemd-tpm2", "keyslots": []string{fmt.Sprint(n)}, "tpm2-pcrs": []int{7}}
+		case s.provisional:
+			tokens[fmt.Sprint(10+n)] = map[string]any{"type": "systemd-tpm2", "keyslots": []string{fmt.Sprint(n)}, "tpm2-pcrs": []int{}}
 		case s.key != "":
 			tokens[fmt.Sprint(10+n)] = map[string]any{"type": "systemd-tpm2", "keyslots": []string{fmt.Sprint(n)}, "tpm2-pcrs": []int{7},
 				"tpm2_pubkey_pcrs": []int{11}, "tpm2_pubkey": base64.StdEncoding.EncodeToString([]byte(s.key))}
 		}
 	}
-	for id, j := range f.next {
+	for id, j := range f.tokens {
 		tokens[fmt.Sprint(id)] = json.RawMessage(j)
 	}
-	b, _ := json.Marshal(map[string]any{"tokens": tokens, "keyslots": keyslots, "digests": map[string]any{"0": keyDigest("renewed")}})
+	b, _ := json.Marshal(map[string]any{"tokens": tokens, "keyslots": keyslots})
 	return b
 }
 
@@ -81,40 +95,32 @@ func (f *fakeRoot) run(_ context.Context, stdin []byte, name string, args ...str
 			return nil, nil
 		}
 		return nil, errors.New("no key")
-	case name == "cryptsetup" && args[0] == "luksAddKey":
-		if !strings.Contains(line, "--token-only") || !f.hasBare() {
-			return nil, errors.New("no lock opens")
-		}
-		f.slots[f.free()] = rootSlot{file: readKey(args[len(args)-1])}
 	case name == "cryptsetup" && args[0] == "token" && args[1] == "import":
-		if strings.Contains(string(stdin), bootchain.NextToken) {
-			f.next[f.freeToken()] = string(stdin)
-		}
+		f.tokens[f.freeToken()] = string(stdin)
 	case name == "cryptsetup" && args[0] == "token" && args[1] == "remove":
 		var id int
 		fmt.Sscanf(args[3], "%d", &id)
-		delete(f.next, id)
+		delete(f.tokens, id)
 	case name == "systemd-cryptenroll" && strings.HasPrefix(args[0], "--wipe-slot="):
 		var slot int
 		fmt.Sscanf(args[0], "--wipe-slot=%d", &slot)
 		delete(f.slots, slot)
 	case name == "systemd-cryptenroll":
-		// The system in its course opens the lock bound to PCR 7 alone, or
-		// the key of root; never a lock of the signed policy.
-		if file := flagValue(args, "--unlock-key-file"); file != "" {
-			if !f.opens(readKey(file)) {
-				return nil, errors.New("key file opens nothing")
-			}
-		} else if !f.hasBare() {
-			return nil, errors.New("no TPM lock opens in the system")
+		// The system in its course opens no TPM lock: the key of root
+		// alone adds one.
+		file := flagValue(args, "--unlock-key-file")
+		if file == "" || !f.opens(readKey(file)) {
+			return nil, errors.New("key file opens nothing")
 		}
 		pcrs := flagValue(args, "--tpm2-pcrs")
 		if public := flagValue(args, "--tpm2-public-key"); public != "" {
 			b, _ := os.ReadFile(public)
 			block, _ := pem.Decode(b)
-			f.slots[f.free()] = rootSlot{pcr7: strings.TrimPrefix(pcrs, "7"), key: string(block.Bytes)}
+			f.slots[f.free()] = rootSlot{pcr7: strings.TrimPrefix(pcrs, "7"), key: string(block.Bytes), srk: f.storageKey()}
+		} else if pcrs == "" {
+			f.slots[f.free()] = rootSlot{provisional: true, srk: f.storageKey()}
 		} else {
-			f.slots[f.free()] = rootSlot{bare: true}
+			return nil, errors.New("unexpected lock")
 		}
 	}
 	return nil, nil
@@ -122,19 +128,21 @@ func (f *fakeRoot) run(_ context.Context, stdin []byte, name string, args ...str
 
 func (f *fakeRoot) freeToken() int {
 	for n := 20; ; n++ {
-		if _, ok := f.next[n]; !ok {
+		if _, ok := f.tokens[n]; !ok {
 			return n
 		}
 	}
 }
 
-func (f *fakeRoot) hasBare() bool {
-	for _, s := range f.slots {
-		if s.bare {
-			return true
+// typed are the tokens of type kind.
+func (f *fakeRoot) typed(kind string) map[int]string {
+	out := map[int]string{}
+	for id, j := range f.tokens {
+		if strings.Contains(j, `"type":"`+kind+`"`) {
+			out[id] = j
 		}
 	}
-	return false
+	return out
 }
 
 func (f *fakeRoot) opens(key string) bool {
@@ -144,6 +152,28 @@ func (f *fakeRoot) opens(key string) bool {
 		}
 	}
 	return false
+}
+
+// tpmOpens tells whether a TPM lock of slots opens with the storage key
+// of the TPM now: root opens at the next start.
+func (f *fakeRoot) tpmOpens(slots map[int]rootSlot) bool {
+	for _, s := range slots {
+		if (s.provisional || s.key != "") && s.srk == f.storageKey() {
+			return true
+		}
+	}
+	return false
+}
+
+// provisional are the key slots of the provisional locks.
+func (f *fakeRoot) provisional() []int {
+	var out []int
+	for n, s := range f.slots {
+		if s.provisional {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // signed are the locks of the signed policy: PCR 7 ("" for its value at
@@ -203,8 +233,8 @@ func measuredLog(dbx []byte) ([]byte, []byte) {
 	return b.Bytes(), pcr[:]
 }
 
-// rootFixture: root renewed and bound to the signed UKI under the key of
-// the tree, with its key; dbx "old" measured at this start.
+// rootFixture: root bound to the signed UKI under the key of the tree,
+// with its key; dbx "old" measured at this start.
 func rootFixture(t *testing.T) (diskSeal, *fakeRoot) {
 	s, _ := sealFixture(t, 1, "db-list")
 	dir := t.TempDir()
@@ -216,8 +246,8 @@ func rootFixture(t *testing.T) (diskSeal, *fakeRoot) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeRoot{slots: map[int]rootSlot{3: {key: string(running)}, 5: {file: "root key"}}, next: map[int]string{}}
-	s.run = f.run
+	f := newFakeRoot(map[int]rootSlot{3: {key: string(running), srk: "tpm"}, 5: {file: "root key"}})
+	s.run, s.tpm = f.run, nil
 	return s, f
 }
 
@@ -234,39 +264,6 @@ func writeDBX(s diskSeal, dbx []byte) error {
 	return os.WriteFile(filepath.Join(s.efivars, "dbx-"+efiImageDB), append([]byte{0x27, 0, 0, 0}, dbx...), 0o644)
 }
 
-// The key of root is enrolled on the renewed volume key by the lock bound
-// to PCR 7 alone, before root is bound to the signed UKI and that lock
-// wiped; a key file left from before, which opens nothing, is drawn
-// again; a power cut before each step leaves a lock and ends at the next
-// start.
-func TestRootKeyAtTheFirstStart(t *testing.T) {
-	for _, cut := range []string{"", "cryptsetup luksAddKey", "systemd-cryptenroll --unlock-tpm2-device=auto", "systemd-cryptenroll --wipe-slot"} {
-		s, _ := sealFixture(t, 1, "db-list")
-		s.locks = rootLocks{key: filepath.Join(t.TempDir(), "keys", "osixia-atoll-root.key")}
-		os.MkdirAll(filepath.Dir(s.locks.key), 0o700)
-		os.WriteFile(s.locks.key, []byte("read before the renewal"), 0o400)
-		f := &fakeRoot{slots: map[int]rootSlot{2: {bare: true}}, next: map[int]string{}, cut: cut}
-		s.run = f.run
-		for start := 0; start < 2; start++ {
-			s.seal(context.Background(), "root", "/dev/vda2", true, "")
-			if len(f.slots) == 0 {
-				t.Fatalf("%s: no lock", cut)
-			}
-			f.cut = ""
-		}
-		key := readKey(s.locks.key)
-		if len(key) != 32 || !f.opens(key) || f.hasBare() || len(f.signed()) != 1 || len(f.slots) != 2 {
-			t.Fatalf("%s: %+v %q", cut, f.slots, f.ran)
-		}
-		if fi, _ := os.Stat(s.locks.key); fi.Mode().Perm() != 0o400 {
-			t.Fatalf("%s: %v", cut, fi.Mode())
-		}
-		if _, err := os.Stat(s.locks.key + ".new"); !os.IsNotExist(err) {
-			t.Fatalf("%s: new key file left", cut)
-		}
-	}
-}
-
 // A change of dbx: root bound beforehand by its key to the PCR 7 of the
 // next start, then dbx written; at the start with it, the old lock goes.
 func TestUpdateDBX(t *testing.T) {
@@ -275,7 +272,7 @@ func TestUpdateDBX(t *testing.T) {
 	written := false
 	err := updateDBX(context.Background(), s, []byte("new"), func(dbx []byte) error {
 		signed := f.signed()
-		if len(signed) != 2 || len(f.next) != 1 {
+		if len(signed) != 2 || len(f.typed(bootchain.NextToken)) != 1 {
 			t.Fatalf("written before the lock: %+v", f.slots)
 		}
 		written = true
@@ -299,8 +296,8 @@ func TestUpdateDBX(t *testing.T) {
 	if _, err := s.settleRootLocks(context.Background(), "/dev/vda2", h); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := f.slots[3]; ok || len(f.signed()) != 1 || len(f.next) != 0 || !f.opens("root key") {
-		t.Fatalf("%+v %v", f.slots, f.next)
+	if _, ok := f.slots[3]; ok || len(f.signed()) != 1 || len(f.typed(bootchain.NextToken)) != 0 || !f.opens("root key") {
+		t.Fatalf("%+v %v", f.slots, f.typed(bootchain.NextToken))
 	}
 }
 
@@ -320,7 +317,7 @@ func TestUpdateDBXRefused(t *testing.T) {
 			t.Fatalf("%s: written", name)
 			return nil
 		})
-		if err == nil || len(f.signed()) != 1 || len(f.next) != 0 {
+		if err == nil || len(f.signed()) != 1 || len(f.typed(bootchain.NextToken)) != 0 {
 			t.Fatalf("%s: %v %+v", name, err, f.slots)
 		}
 	}
@@ -334,8 +331,8 @@ func TestUpdateDBXKeptOtherwise(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, want := measuredLog([]byte("new, merged"))
-	if len(f.signed()) != 2 || len(f.next) != 1 {
-		t.Fatalf("%+v %v", f.slots, f.next)
+	if len(f.signed()) != 2 || len(f.typed(bootchain.NextToken)) != 1 {
+		t.Fatalf("%+v %v", f.slots, f.typed(bootchain.NextToken))
 	}
 	for n, l := range f.signed() {
 		if n != 3 && l.pcr7 != ":sha256="+hex.EncodeToString(want) {
@@ -357,8 +354,8 @@ func TestUpdateDBXNotWritten(t *testing.T) {
 		if _, err := s.settleRootLocks(context.Background(), "/dev/vda2", h); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := f.slots[3]; !ok || len(f.next) != 0 {
-			t.Fatalf("%s: %+v %v", cut, f.slots, f.next)
+		if _, ok := f.slots[3]; !ok || len(f.typed(bootchain.NextToken)) != 0 {
+			t.Fatalf("%s: %+v %v", cut, f.slots, f.typed(bootchain.NextToken))
 		}
 	}
 }
@@ -443,11 +440,11 @@ func TestPolicyKeyRotation(t *testing.T) {
 func TestRotationAndDBXOneAtATime(t *testing.T) {
 	s, f := rootFixture(t)
 	block, _ := pem.Decode(testPCRPublic(t))
-	f.next[20] = string(bootchain.NextJSON(bootchain.NextLock{Slot: 3, PCR7: bootchain.Digest(nil), DBX: bootchain.Digest(nil)}))
+	f.tokens[20] = string(bootchain.NextJSON(bootchain.NextLock{Slot: 3, PCR7: bootchain.Digest(nil), DBX: bootchain.Digest(nil)}))
 	if err := s.bindRootToPolicyKey(context.Background(), block.Bytes); err == nil {
 		t.Fatal("bound while dbx waits")
 	}
-	delete(f.next, 20)
+	delete(f.tokens, 20)
 	s.bindRootToPolicyKey(context.Background(), block.Bytes)
 	if err := updateDBX(context.Background(), s, []byte("new"), func([]byte) error { return nil }); err == nil {
 		t.Fatal("dbx while a key changes")

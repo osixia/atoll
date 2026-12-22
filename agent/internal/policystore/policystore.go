@@ -151,7 +151,7 @@ func loadPerson(path string) (policy.Policy, error) {
 }
 
 // computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "usbFallbackOff", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules"}
+var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "adminKeyRequired", "secureJournal", "journalRetention"}
 
 // loadComputer reads the configuration of the computer strictly; a file of
 // the policy of the computer there was before, under the same name, keeps

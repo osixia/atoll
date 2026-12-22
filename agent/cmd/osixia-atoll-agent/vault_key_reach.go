@@ -156,6 +156,21 @@ func (k *keyReach) presence() ([]string, <-chan struct{}) {
 	return nil, nil
 }
 
+// elsewhere tells whether a security key is plugged in where the USB VM,
+// holding the USB, does not reach it: on a socket the computer keeps, where
+// the computer drives its FIDO function, which no vault uses
+// (ARCHITECTURE.md 11.6.1, « Clé de sécurité »); with a channel closed at
+// the next change of the hidraw nodes of the computer, nil without their
+// events.
+func (k *keyReach) elsewhere() (bool, <-chan struct{}) {
+	if k.holder() == holders.Computer {
+		return false, nil
+	}
+	// Watched before reading: a plug in between closes it.
+	changed := k.computerChanged()
+	return slices.ContainsFunc(usbdev.HostFIDO(k.class), func(key usbdev.HostKey) bool { return hidrawNode.MatchString(key.Node) }), changed
+}
+
 // hold holds the one key plugged in for an operation: its hidraw node on
 // the computer, until release.
 func (k *keyReach) hold() (string, func(), error) {

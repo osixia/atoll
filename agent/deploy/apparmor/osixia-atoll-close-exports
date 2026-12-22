@@ -1,0 +1,60 @@
+# Installed as /etc/apparmor.d/osixia-atoll-close-exports by the package
+# osixia-atoll-agent: the profile of osixia-atoll-vault
+# --close-stale-exports, the exports of a vault left open closed before
+# osixia-atoll-agent at each of its starts, in both modes of installation
+# (osixia-atoll-close-exports.service, ARCHITECTURE.md 10, « Services »),
+# in complain mode until it is tried on our ISO. Named without a path: its
+# unit alone gives it (AppArmorProfile=).
+#
+# cryptsetup inherits it (ix). It gives the exports alone, unmounted, their
+# mappings closed, their directories and work images removed: neither the
+# vaults nor the spaces opened, no network, no TPM, neither the key of root
+# nor the disks of the computer.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-close-exports flags=(complain) {
+  #include <abstractions/base>
+
+  # The capability of its unit (CapabilityBoundingSet=): unmounting and the
+  # device mapper.
+  capability sys_admin,
+
+  network unix stream,
+  network netlink raw,
+  signal (receive) peer=unconfined,
+
+  /usr/libexec/osixia-atoll/osixia-atoll-vault mr,
+  /usr/{bin,sbin}/cryptsetup ix,
+
+  # The exports and their work, found in the directory of the vaults and in
+  # the runtime directory, then removed; the lock it shares with the
+  # service of the vaults.
+  /var/lib/osixia-atoll/ r,
+  /var/lib/osixia-atoll/vaults/ r,
+  /var/lib/osixia-atoll/vaults/.export-*/ w,
+  /var/lib/osixia-atoll/vaults/.export-work-*.luks w,
+  /run/osixia-atoll/ r,
+  /run/osixia-atoll/vault-export.lock rwk,
+  /run/osixia-atoll/export-work/ r,
+  /run/osixia-atoll/export-work/*/ w,
+  /run/cryptsetup/{,**} rwk,
+
+  # Their mappings, closed.
+  /dev/mapper/ r,
+  /dev/mapper/control rw,
+  /dev/mapper/osixia-atoll-export-* r,
+  /dev/dm-[0-9]* r,
+  /run/udev/{,**} r,
+  /sys/** r,
+  @{PROC}/@{pid}/{mountinfo,mounts} r,
+
+  umount /var/lib/osixia-atoll/vaults/.export-*/,
+  umount /run/osixia-atoll/export-work/*/,
+
+  # Neither the vaults, nor the spaces, nor the key of root, nor a shell:
+  # what no rule above gives is noted now and refused once the profile is
+  # enforced.
+}

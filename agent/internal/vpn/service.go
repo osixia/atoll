@@ -103,8 +103,12 @@ type Service struct {
 	// Given gives the private networks of the organisation the policy gives
 	// now, WireGuard by computer (given.go), read again by PolicyChanged;
 	// nil, none.
-	Given  func() []Given
-	bounds map[string]Bound
+	Given func() []Given
+	// Computer gives the private network of the computer its configuration
+	// gives now, with its key (computer.go), read at each derivation; nil,
+	// or giving nil, none.
+	Computer func() *ComputerNet
+	bounds   map[string]Bound
 	// PortalTap is where the captive portal VM plugs, behind the firewall VM,
 	// given to the interface as the tap of PortalEnvironment.
 	PortalTap string
@@ -257,7 +261,11 @@ func (s *Service) take(state *agentv1.StoredState) error {
 				return errors.New("invalid VPN identifier")
 			}
 			ids[v.Id], led[v.Place] = true, v.Place != ""
-			if err := prepareKeys(v); err != nil {
+			if v.Ikev2 != nil {
+				if err := checkStoredIKEv2(v, placeOf(s.state, v.Place)); err != nil {
+					return err
+				}
+			} else if err := prepareKeys(v); err != nil {
 				return err
 			}
 		}
@@ -312,16 +320,18 @@ func (s *Service) derive() error {
 	if err != nil {
 		return err
 	}
-	s.effective = effective
+	s.effective = s.withComputer(effective)
 	s.state.TunnelsOnly = slices.DeleteFunc(s.state.TunnelsOnly, func(e string) bool {
 		return e != HostEnvironment && len(ForEnvironment(s.effective, e)) == 0
 	})
 	return nil
 }
 
+// validID tells an identifier of a connection or of a private network of
+// the state: never that of the computer (ComputerVPNID).
 func validID(id string) bool {
 	b, err := hex.DecodeString(id)
-	return err == nil && len(b) == 6 && hex.EncodeToString(b) == id
+	return err == nil && len(b) == 6 && hex.EncodeToString(b) == id && id != ComputerVPNID
 }
 
 // save writes the private state atomically; no user-controlled file path enters here.
@@ -423,6 +433,11 @@ func (s *Service) snapshot() *agentv1.Response {
 			public.Link, public.Failure, public.Probe, public.Enabled, public.Idle = e.Link, e.Failure, e.Probe, e.Enabled, e.Idle
 		}
 		r.Vpns = append(r.Vpns, public)
+	}
+	// The connection of the computer, its public key and its state, never
+	// its private key (computer.go).
+	if c := s.computerPublic(); c != nil {
+		r.Vpns = append(r.Vpns, c)
 	}
 	for _, p := range s.state.Places {
 		public := proto.Clone(p).(*agentv1.Place)
@@ -538,7 +553,7 @@ func (s *Service) newID() (string, error) {
 			return "", err
 		}
 		id := hex.EncodeToString(b)
-		if placeOf(s.state, id) == nil && !slices.ContainsFunc(s.state.Vpns, func(v *agentv1.Vpn) bool { return v.Id == id }) {
+		if validID(id) && placeOf(s.state, id) == nil && !slices.ContainsFunc(s.state.Vpns, func(v *agentv1.Vpn) bool { return v.Id == id }) {
 			return id, nil
 		}
 	}
@@ -827,6 +842,9 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		if !r.Enabled && s.bound(r.Environment).TunnelsOnly {
 			return errImposed
+		}
+		if kept, setBy := s.computerKept(); kept && !r.Enabled && r.Environment == HostEnvironment {
+			return errComputerKept(setBy)
 		}
 		only := slices.DeleteFunc(slices.Clone(s.state.TunnelsOnly), func(e string) bool { return e == r.Environment })
 		if r.Enabled {

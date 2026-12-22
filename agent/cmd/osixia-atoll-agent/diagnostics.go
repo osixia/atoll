@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	"github.com/osixia/atoll/agent/internal/netvm"
@@ -18,23 +19,40 @@ import (
 // them, unavailable. The others are wanted while their function is theirs:
 // one the computer holds is disabled, not missing. The islets are failed
 // while the agent refuses them all (isletsRefused).
+//
+// Every other response carries the state of the system VMs, for the
+// anomaly of the bars (ARCHITECTURE.md 10.7): their identifier, their state
+// and the fingerprint of their image, read once; never their versions, nor
+// the islets, whose check reads the accounts of the computer.
 func withDiagnostics(call func(context.Context, *agentv1.Request) *agentv1.Response, usbNow func() *usbvm.Manager, vpnNow func() *vpnvm.Manager, fwNow func() *fwvm.Manager, netNow func() *netvm.Manager, usbWanted, netWanted, isletsRefused func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+	fingerprints := imageFingerprints{}
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
-		if r.Action != agentv1.Action_ACTION_DIAGNOSTICS {
-			return call(ctx, r)
+		full := r.Action == agentv1.Action_ACTION_DIAGNOSTICS
+		var response *agentv1.Response
+		if !full {
+			response = call(ctx, r)
+			if response == nil {
+				return response
+			}
 		}
 		usb, vpn, fw, network := usbNow(), vpnNow(), fwNow(), netNow()
 		usbRequested, netRequested := usbWanted(), netWanted()
-		components := []*agentv1.DiagnosticComponent{{Id: "osixia-atoll-agent", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY, Version: buildinfo.Version()}}
+		var components []*agentv1.DiagnosticComponent
+		if full {
+			components = append(components, &agentv1.DiagnosticComponent{Id: "osixia-atoll-agent", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY, Version: buildinfo.Version()})
+		}
 		add := func(id string, requested bool, state agentv1.DiagnosticState, kernel, initramfs string) {
-			if kernel == "" {
+			if kernel == "" || !requested {
 				state = agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED
 				if requested {
 					state = agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE
 				}
 			}
 			c := &agentv1.DiagnosticComponent{Id: id, State: state}
-			if kernel != "" {
+			if kernel != "" && !full {
+				c.Fingerprint = fingerprints.of(kernel, initramfs)
+			}
+			if kernel != "" && full {
 				c.Fingerprint = sysvm.ImageVersion(kernel, initramfs)
 				// An image without its versions, built before them, keeps
 				// its fingerprint only.
@@ -68,6 +86,10 @@ func withDiagnostics(call func(context.Context, *agentv1.Request) *agentv1.Respo
 			kernel, initramfs, state = network.Config.Kernel, network.Config.Initramfs, network.DiagnosticState()
 		}
 		add("netvm", netRequested, state, kernel, initramfs)
+		if !full {
+			response.Diagnostics = components
+			return response
+		}
 		islets := agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY
 		if isletsRefused() {
 			islets = agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED
@@ -75,6 +97,28 @@ func withDiagnostics(call func(context.Context, *agentv1.Request) *agentv1.Respo
 		components = append(components, &agentv1.DiagnosticComponent{Id: "islets", State: islets})
 		return &agentv1.Response{Diagnostics: components}
 	}
+}
+
+// imageFingerprints keeps the fingerprint of each image read, by the paths
+// of its kernel and initramfs: the paths of a system VM are fixed while
+// osixia-atoll-agent runs, and a response must not read a file.
+type imageFingerprints struct {
+	mu   sync.Mutex
+	read map[[2]string]string
+}
+
+func (f *imageFingerprints) of(kernel, initramfs string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := [2]string{kernel, initramfs}
+	if v, ok := f.read[key]; ok {
+		return v
+	}
+	if f.read == nil {
+		f.read = map[[2]string]string{}
+	}
+	f.read[key] = sysvm.ImageVersion(kernel, initramfs)
+	return f.read[key]
 }
 
 // libvirtRefused tells whether the account of the session can write to the

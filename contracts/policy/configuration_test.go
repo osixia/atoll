@@ -12,10 +12,10 @@ func TestParseComputer(t *testing.T) {
 	for data, ok := range map[string]bool{
 		`{}`: true,
 		`{"publicName":{"value":"PC-1","imposed":true},"beforeOpening":{"value":{"bluetoothOff":true}}}`: true,
-		`{"beforeOpening":{"bluetoothOff":true}}`:                                              false,
-		`{"keyboardLayout":{"value":"fr"}}`:                                                    false,
-		`{"publicName":{"value":" PC"}}`:                                                       false,
-		`{} {}`:                                                                                false,
+		`{"beforeOpening":{"bluetoothOff":true}}`:                                                        false,
+		`{"keyboardLayout":{"value":"fr"}}`:                                                              false,
+		`{"publicName":{"value":" PC"}}`:                                                                 false,
+		`{} {}`:                                                                                          false,
 	} {
 		if _, err := ParseComputer([]byte(data)); (err == nil) != ok {
 			t.Errorf("%s: %v", data, err)
@@ -28,39 +28,28 @@ func TestParseComputer(t *testing.T) {
 	if err != nil || c.USBBeforeOpening() || !c.BluetoothBeforeOpening() {
 		t.Fatalf("USB off: %+v, %v", c.BeforeOpening, err)
 	}
-	if !(Computer{}).USBFallback() {
-		t.Fatal("without configuration, the computer takes back its USB for its keyboards and mice")
-	}
-	if c, err := ParseComputer([]byte(`{"usbFallbackOff":{"value":true}}`)); err != nil || c.USBFallback() {
-		t.Fatalf("fallback off: %+v, %v", c, err)
-	}
-	if _, err := ParseComputer([]byte(`{"usbFallbackOff":true}`)); err == nil {
-		t.Fatal("a fallback in the former form read")
-	}
 }
 
-// What the computer lets in before the opening, its USB fallback and its
-// forbidden modules, imposed or by default as every setting: the MDM locks
+// What the computer lets in before the opening and its forbidden modules,
+// imposed or by default as every setting: the MDM locks
 // each at its three levels; the administrator imposes over a lock for the
 // person, changes and lifts what he imposed, never what is locked for
 // everyone.
 func TestComputerSettingsImposedOrDefault(t *testing.T) {
 	usbOff := &Setting[BeforeOpening]{Value: BeforeOpening{USBOff: true}}
-	fallbackOff := &Setting[bool]{Value: true}
 	modules := &Setting[[]string]{Value: []string{"usb_storage"}}
-	mdm := Computer{BeforeOpening: usbOff, USBFallbackOff: fallbackOff, BlockedModules: modules}
+	mdm := Computer{BeforeOpening: usbOff, BlockedModules: modules}
 	imposed := Computer{
 		BeforeOpening:  &Setting[BeforeOpening]{Value: BeforeOpening{}, Imposed: true},
-		USBFallbackOff: &Setting[bool]{Value: false, Imposed: true},
 		BlockedModules: &Setting[[]string]{Value: []string{"firewire_core"}, Imposed: true},
 	}
 	given := func(c Computer) bool {
-		return !c.USBBeforeOpening() && !c.USBFallback() && slices.Equal(c.Modules(), []string{"usb_storage"})
+		return !c.USBBeforeOpening() && slices.Equal(c.Modules(), []string{"usb_storage"})
 	}
 	administrators := func(c Computer) bool {
-		return c.USBBeforeOpening() && c.USBFallback() && slices.Equal(c.Modules(), []string{"firewire_core"})
+		return c.USBBeforeOpening() && slices.Equal(c.Modules(), []string{"firewire_core"})
 	}
-	keys := []string{"beforeOpening", "usbFallbackOff", "blockedModules"}
+	keys := []string{"beforeOpening", "blockedModules"}
 	locks := func(lock Lock) map[string]Lock {
 		m := map[string]Lock{}
 		for _, key := range keys {
@@ -79,22 +68,22 @@ func TestComputerSettingsImposedOrDefault(t *testing.T) {
 	// Locked for the person: the administrator's default gives way, what he
 	// imposes does not.
 	person := &MDMLayer[Computer]{Document: mdm, Locks: locks(LockPerson)}
-	byDefault := Computer{BeforeOpening: &Setting[BeforeOpening]{}, USBFallbackOff: &Setting[bool]{}, BlockedModules: &Setting[[]string]{Value: []string{"firewire_core"}}}
+	byDefault := Computer{BeforeOpening: &Setting[BeforeOpening]{}, BlockedModules: &Setting[[]string]{Value: []string{"firewire_core"}}}
 	if c := ResolveComputer(byDefault, person); !given(c) || !c.BeforeOpening.Imposed || c.Locked["blockedModules"] != LockPerson {
 		t.Fatalf("locked for the person, a default of the administrator: %+v", c)
 	}
 	shown := ResolveComputer(Computer{}, person)
 	asked := shown
-	asked.BeforeOpening, asked.USBFallbackOff, asked.BlockedModules = imposed.BeforeOpening, imposed.USBFallbackOff, imposed.BlockedModules
+	asked.BeforeOpening, asked.BlockedModules = imposed.BeforeOpening, imposed.BlockedModules
 	next, err := LocalizeComputer(Computer{}, asked, person, Administer)
 	if err != nil || !administrators(ResolveComputer(next, person)) {
 		t.Fatalf("locked for the person, imposed by the administrator: %+v %v", next, err)
 	}
 	// Given back by the administrator to the MDM's: his own left out.
 	asked = ResolveComputer(next, person)
-	asked.BeforeOpening, asked.USBFallbackOff, asked.BlockedModules = usbOff.withImposed(true).(*Setting[BeforeOpening]), fallbackOff.withImposed(true).(*Setting[bool]), modules.withImposed(true).(*Setting[[]string])
+	asked.BeforeOpening, asked.BlockedModules = usbOff.withImposed(true).(*Setting[BeforeOpening]), modules.withImposed(true).(*Setting[[]string])
 	back, err := LocalizeComputer(next, asked, person, Administer)
-	if err != nil || back.BeforeOpening != nil || back.USBFallbackOff != nil || back.BlockedModules != nil || !given(ResolveComputer(back, person)) {
+	if err != nil || back.BeforeOpening != nil || back.BlockedModules != nil || !given(ResolveComputer(back, person)) {
 		t.Fatalf("lifted: %+v %v", back, err)
 	}
 	// Locked for everyone: refused in the administrator mode, kept by an
@@ -109,8 +98,6 @@ func TestComputerSettingsImposedOrDefault(t *testing.T) {
 		switch key {
 		case "beforeOpening":
 			asked.BeforeOpening = imposed.BeforeOpening
-		case "usbFallbackOff":
-			asked.USBFallbackOff = imposed.USBFallbackOff
 		case "blockedModules":
 			asked.BlockedModules = imposed.BlockedModules
 		}
@@ -122,7 +109,7 @@ func TestComputerSettingsImposedOrDefault(t *testing.T) {
 		}
 	}
 	// A configuration imposing all at once imposes them too.
-	if n := (Computer{Imposed: true, BeforeOpening: usbOff, USBFallbackOff: fallbackOff, BlockedModules: modules}).Normalized(); !n.BeforeOpening.Imposed || !n.USBFallbackOff.Imposed || !n.BlockedModules.Imposed {
+	if n := (Computer{Imposed: true, BeforeOpening: usbOff, BlockedModules: modules}).Normalized(); !n.BeforeOpening.Imposed || !n.BlockedModules.Imposed {
 		t.Fatalf("all at once: %+v", n)
 	}
 	// Out of bounds, refused.

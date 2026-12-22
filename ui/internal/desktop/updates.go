@@ -50,7 +50,7 @@ func (p *API) SetComputerUpdateRule(rule string, value int) error {
 		if choices == nil || !slices.Contains(choices, value) {
 			return errUpdateRule
 		}
-		if (rule == policy.RuleBootMinutes || rule == policy.RuleInstallDeferral) && !a.onISO() {
+		if rule == policy.RuleBootMinutes && !a.onISO() {
 			return errUpdateRule
 		}
 		*setting = &policy.Setting[int]{Value: value}

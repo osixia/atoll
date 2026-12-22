@@ -1,0 +1,72 @@
+# Installed as /etc/apparmor.d/osixia-atoll-dbx by the package
+# osixia-atoll-agent: the profile of osixia-atoll-agent --update-dbx, the
+# writing of the dbx list of the version (osixia-atoll-dbx.service,
+# ARCHITECTURE.md 6.0.1, « Changement de dbx »), in complain mode until it
+# is tried on our ISO. Named without a path: its unit alone gives it
+# (AppArmorProfile=).
+#
+# With osixia-atoll-root-lock and osixia-atoll-seal-disks, the only
+# profiles of Atoll that give the key of root and the LUKS header of root:
+# to cryptsetup and systemd-cryptenroll, which inherit it (ix), to bind
+# root to the PCR 7 the list will give. Beside them, the dbx variable of the firmware alone, the
+# UKIs of the EFI partition read, and its own mark.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-dbx flags=(complain) {
+  #include <abstractions/base>
+
+  # The immutable flag of the variable; the device mapper and the memory
+  # cryptsetup locks.
+  capability linux_immutable,
+  capability sys_admin,
+  capability ipc_lock,
+  capability dac_override,
+
+  # No network (PrivateNetwork= of its unit).
+  network unix stream,
+  network netlink raw,
+  signal (receive) peer=unconfined,
+
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
+  /usr/lib/systemd/systemd-bless-boot ix,
+  /usr/{bin,sbin}/cryptsetup ix,
+  /usr/bin/systemd-cryptenroll ix,
+  /etc/tpm2-tss/{,**} r,
+
+  # The list and the keys of the product, the key of the policy of the PCR 11.
+  /usr/lib/osixia-atoll/secureboot/{,**} r,
+  # The variables of the firmware, and the writing of dbx alone.
+  /sys/firmware/efi/efivars/ r,
+  /sys/firmware/efi/efivars/* r,
+  /sys/firmware/efi/efivars/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f w,
+  # The measures of the TPM, root and its partition.
+  /sys/** r,
+  @{PROC}/cmdline r,
+  @{PROC}/@{pid}/{mountinfo,mounts} r,
+  /run/udev/{,**} r,
+  # The UKIs of the EFI partition, read; the confirmation of the start.
+  /efi/ r,
+  /efi/{EFI,loader}/{,**} r,
+  # Its mark, and the lock it shares with the lock of root.
+  /var/lib/osixia-atoll/agent/ r,
+  /var/lib/osixia-atoll/agent/dbx-written{,.new} rw,
+  /run/osixia-atoll-root.lock rwk,
+  /run/cryptsetup/{,**} rwk,
+
+  # The key of root and its LUKS header, for cryptsetup and
+  # systemd-cryptenroll; the TPM, for systemd-cryptenroll.
+  /etc/cryptsetup-keys.d/ r,
+  /etc/cryptsetup-keys.d/osixia-atoll-root.key r,
+  /dev/tpmrm0 rw,
+  /dev/mapper/ r,
+  /dev/mapper/{control,root} rw,
+  /dev/dm-[0-9]* r,
+  /dev/{sd[a-z]*,vd[a-z]*,nvme[0-9]*,mmcblk[0-9]*} rwk,
+
+  # Neither the vaults, nor the spaces, nor another variable, nor a shell:
+  # what no rule above gives is noted now and refused once the profile is
+  # enforced.
+}

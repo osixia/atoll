@@ -1,0 +1,143 @@
+package about
+
+// Problem is the first thing that goes wrong on the computer: what the
+// banner of the page À propos says, and, when Bad, the anomaly of the bars
+// (ARCHITECTURE.md 10.7). Both read it from FirstProblem only.
+type Problem struct {
+	// Kind is broken (an element in failure or that does not answer),
+	// modules (the lock of the modules not set, on our ISO), apparmor
+	// (AppArmor off, in an added session),
+	// islets (refused by osixia-atoll-agent), missing (the network of the
+	// islets not installed), airplane, offline, tunnels (a private network
+	// in failure) or unsupported (a Linux this version does not declare).
+	Kind string `json:"kind"`
+	// Of broken: the element, its name and its state, failed or
+	// unavailable.
+	Component string `json:"component,omitempty"`
+	Name      string `json:"name,omitempty"`
+	State     string `json:"state,omitempty"`
+	// Bad: a grave problem, not a mere state such as the airplane mode.
+	Bad bool `json:"bad"`
+}
+
+// Input is what FirstProblem reads: the elements of the computer with
+// their state (Component.ID, State, Fingerprint), as osixia-atoll-ui last
+// knew them, and the states of the computer.
+type Input struct {
+	Components    []Component
+	Airplane      bool
+	Online        bool
+	TunnelsFailed bool
+	Unsupported   bool
+}
+
+// Grave tells a grave problem, the anomaly of the bars; false without one.
+func (p *Problem) Grave() bool { return p != nil && p.Bad }
+
+// names are those of the elements the inventory does not list.
+var names = map[string]string{"btvm": "Bluetooth"}
+
+// FirstProblem orders the problems as the page says them: the grave ones
+// first, so that a mere state never hides one, the protection of the
+// computer, then its network, its private networks, its devices and its
+// sound; then the mere states, the airplane mode, no network, and last a Linux whose version this version of Atoll
+// does not declare (ARCHITECTURE.md 13.3). nil when all goes well.
+func FirstProblem(in Input) *Problem {
+	find := func(id string) *Component {
+		for i := range in.Components {
+			if in.Components[i].ID == id {
+				return &in.Components[i]
+			}
+		}
+		return nil
+	}
+	broken := func(ids ...string) *Problem {
+		for _, id := range ids {
+			c := find(id)
+			if c == nil || c.State != "failed" && c.State != "unavailable" {
+				continue
+			}
+			name := c.Name
+			if name == "" {
+				name = nameOf(id)
+			}
+			return &Problem{Kind: "broken", Component: id, Name: name, State: c.State, Bad: true}
+		}
+		return nil
+	}
+	if p := broken("osixia-atoll-agent"); p != nil {
+		return p
+	}
+	// On our ISO, the lock of the modules not set: any module may still be
+	// loaded until the restart (ARCHITECTURE.md 6.0.1).
+	if c := find("modules"); c != nil && c.State == "failed" {
+		return &Problem{Kind: "modules", Bad: true}
+	}
+	// In an added session, AppArmor off on the Linux of the person: the
+	// islets open, their programs without their profile (ARCHITECTURE.md
+	// 10, « Profils AppArmor d’Atoll »).
+	if c := find("apparmor"); c != nil && c.State == "failed" {
+		return &Problem{Kind: "apparmor", Bad: true}
+	}
+	// The agent refuses every islet: a setting of this computer gives the
+	// account of the session too much on them (ARCHITECTURE.md 11.1).
+	if c := find("islets"); c != nil && c.State == "failed" {
+		return &Problem{Kind: "islets", Bad: true}
+	}
+	// The VPN VM or the firewall VM without its image, which no restart
+	// brings: the islets run without network (ARCHITECTURE.md 11.6.5).
+	for _, id := range []string{"fwvm", "vpnvm"} {
+		if c := find(id); c != nil && c.State == "unavailable" && c.Fingerprint == "" {
+			return &Problem{Kind: "missing", Bad: true}
+		}
+	}
+	if p := broken("fwvm", "netvm", "NetworkManager", "osixia-atoll-guest-gateway"); p != nil {
+		return p
+	}
+	if p := broken("vpnvm"); p != nil {
+		return p
+	}
+	// A private network failing without network, or in airplane mode,
+	// follows from it: no problem of its own.
+	if !in.Airplane && in.Online && in.TunnelsFailed {
+		return &Problem{Kind: "tunnels", Bad: true}
+	}
+	if p := broken("usbvm", "btvm", "bluetooth", "pipewire", "upower"); p != nil {
+		return p
+	}
+	if in.Airplane {
+		return &Problem{Kind: "airplane"}
+	}
+	// No network, out of reach of any known one: a state, which the
+	// network icon of the bar shows already.
+	if !in.Online {
+		return &Problem{Kind: "offline"}
+	}
+	if in.Unsupported {
+		return &Problem{Kind: "unsupported"}
+	}
+	return nil
+}
+
+func nameOf(id string) string {
+	for _, c := range inventory() {
+		if c.ID == id {
+			return c.Name
+		}
+	}
+	return names[id]
+}
+
+// Latched are the elements only the report reads, without any event to
+// follow them (ARCHITECTURE.md 10.7, « Limite »): their state stays as the
+// last report found it.
+func Latched(r Report) []Component {
+	var out []Component
+	for _, c := range r.Components {
+		switch c.ID {
+		case "islets", "NetworkManager", "pipewire", "bluetooth", "upower":
+			out = append(out, Component{ID: c.ID, Name: c.Name, State: c.State})
+		}
+	}
+	return out
+}

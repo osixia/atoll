@@ -144,7 +144,6 @@ type systemOperations struct {
 	transferring        bool
 	schedule            func(version string, prepared bool) error
 	ready               func(installmedia.Manifest) error
-	choose              func(string) error
 	changed             func()
 	readBytes, keyBytes uint64
 	lastNotice          time.Time
@@ -212,8 +211,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		list := r.Action == agentv1.Action_ACTION_USB_FILES && r.FileKind == agentv1.FileKind_FILE_KIND_SYSTEM_UPDATE
 		prepare := r.Action == agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE
 		write := r.Action == agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY
-		selectBoot := r.Action == agentv1.Action_ACTION_SELECT_SYSTEM_UPDATE
-		if !list && !prepare && !write && !selectBoot && r.Action != agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE {
+		if !list && !prepare && !write && r.Action != agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE {
 			return call(ctx, r)
 		}
 		reply := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
@@ -226,12 +224,6 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		if prepare && !installmedia.ValidVersion(r.SystemUpdateVersion) {
 			return fail("Vérifiez la version avant de préparer la mise à jour.")
-		}
-		if selectBoot {
-			if s.choose == nil || s.choose(r.SystemUpdateVersion) != nil {
-				return fail("Cette mise à jour n’est plus prête. Vérifiez les mises à jour.")
-			}
-			return reply
 		}
 		// The person of the session asks for the key: her policy says
 		// whether she may prepare one (ARCHITECTURE.md 13.3).

@@ -297,34 +297,6 @@ func TestISOStartsWithTheVMsAndCannotGoBack(t *testing.T) {
 	if err := h.Try(ctx, Bluetooth, Computer); !errors.Is(err, ErrComputerCan) {
 		t.Fatalf("back to a computer without drivers: %v", err)
 	}
-	// A failing VM stays: the computer cannot hold it.
-	a.calls = nil
-	h.Failed(ctx, USB)
-	if len(a.calls) != 0 || holderOf(h, USB) != VM {
-		t.Fatalf("fallback without drivers: %v", a.calls)
-	}
-}
-
-func TestFailedVMFallsBackWithItsDependents(t *testing.T) {
-	h, a, _ := open(t, Session, nil)
-	ctx := context.Background()
-	h.SetSession(ctx, true)
-	for _, f := range []Function{USB, Bluetooth} {
-		if err := h.Try(ctx, f, VM); err != nil {
-			t.Fatal(err)
-		}
-		keep(t, h, f)
-	}
-	a.calls = nil
-	h.Failed(ctx, USB)
-	if !slices.Equal(a.calls, []step{{Bluetooth, Computer}, {USB, Computer}}) {
-		t.Fatalf("fallback: %v", a.calls)
-	}
-	a.calls = nil
-	h.Retry(ctx, USB)
-	if !slices.Equal(a.calls, []step{{USB, VM}, {Bluetooth, VM}}) {
-		t.Fatalf("retry: %v", a.calls)
-	}
 }
 
 func TestLockedByPolicy(t *testing.T) {

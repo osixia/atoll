@@ -12,6 +12,10 @@ StandardError=journal
 DynamicUser=yes
 UMask=0077
 NoNewPrivileges=yes
+# Its AppArmor profile (apparmor/osixia-atoll-dns, ARCHITECTURE.md 10,
+# « Services »), in complain mode until tried on our ISO. « - »: without
+# AppArmor or the profile, it runs unconfined, the computer still starts.
+AppArmorProfile=-osixia-atoll-dns
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6
 PrivateTmp=yes

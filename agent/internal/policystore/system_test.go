@@ -39,12 +39,12 @@ func TestReadSystem(t *testing.T) {
 	}
 	if _, err = s.InstallMDM(testAnchor, [][]byte{
 		signed(t, policy.MDMOrganization, "", 1, nil, policy.Organization{Name: "Exemple", RevokedKeys: []string{remote}}),
-		signed(t, policy.MDMComputer, "", 1, map[string]policy.Lock{"updateBootMinutes": policy.LockAll, "updateInstallDeferral": policy.LockPerson}, policy.Computer{UpdateBootMinutes: &policy.Setting[int]{Value: 12}, UpdateInstallDeferral: &policy.Setting[int]{Value: 0}}),
+		signed(t, policy.MDMComputer, "", 1, map[string]policy.Lock{"updateBootMinutes": policy.LockAll, "updateDownloadDeferral": policy.LockPerson}, policy.Computer{UpdateBootMinutes: &policy.Setting[int]{Value: 12}, UpdateDownloadDeferral: &policy.Setting[int]{Value: 0}}),
 	}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c, keys, err = ReadSystem(dir)
-	if err != nil || c.BootMinutes() != 12 || c.Updates().InstallDeferral != 0 || !slices.Equal(keys, s.Organization().RevokedKeys) || !slices.Contains(keys, local) || !slices.Contains(keys, remote) {
+	if err != nil || c.BootMinutes() != 12 || c.Updates().DownloadDeferral != 0 || !slices.Equal(keys, s.Organization().RevokedKeys) || !slices.Contains(keys, local) || !slices.Contains(keys, remote) {
 		t.Fatalf("effective settings: %v %v", c, err)
 	}
 	if err = os.WriteFile(s.mdmPath(policy.MDMOrganization, ""), []byte("{}"), 0600); err != nil {

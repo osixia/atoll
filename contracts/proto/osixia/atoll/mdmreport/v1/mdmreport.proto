@@ -6,12 +6,14 @@ option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmre
 
 // What the computer gives its MDM at each exchange, nothing else
 // (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »), built by
-// osixia-atoll-agent (agent/internal/mdmreport). Closed types: no field
+// osixia-atoll-agent: its state by agent/internal/mdmreport, the events of
+// its journal by agent/internal/mdmjournal. Closed types: no field
 // carries a text of an islet, of a person or of a network, except the
 // names of the files sent between islets and the serial numbers of the
-// devices, bounded. Never the contents of a
-// vault or of an islet, a password, a code or a key, a Wi-Fi network,
-// the position of the computer nor a site visited (« Jamais »).
+// devices, bounded. Never the contents of a vault or of an islet, a
+// password, a code or a key, but the administrator code drawn, sealed for
+// the MDM (AdministratorCodeChange), a Wi-Fi network, the position of the
+// computer nor a site visited (« Jamais »).
 
 // DeviceState is « Son état ».
 message DeviceState {
@@ -77,6 +79,32 @@ message Protections {
   bool disk_encrypted = 3;
   bool tpm = 4;
   bool administrator_code = 5;
+  // The change that gave the administrator code in force, drawn by the
+  // computer and confirmed by the MDM (AdministratorCodeChange.id); empty
+  // for a code chosen on the computer, which the MDM does not know
+  // (ARCHITECTURE.md 12.10, « Rotation du code sur un poste géré »).
+  bytes administrator_code_id = 6;
+}
+
+// AdministratorCodeChange is the administrator code the computer drew
+// after a use of the one in force, given at each exchange until the MDM
+// confirms it keeps it (AdministratorCodeReceived): the one in force
+// opens all until then, the new one alone after. Never in clear: sealed
+// for the encryption key of the MDM of the organization file
+// (contracts/orgfile.SealAdministratorCode, HPKE ML-KEM-768 and X25519,
+// bound to id). The MDM keeps it encrypted, gives it to the assistance
+// authorized alone and journals each reading.
+message AdministratorCodeChange {
+  // The change, 16 random bytes.
+  bytes id = 1;
+  bytes sealed = 2;
+}
+
+// AdministratorCodeReceived is the answer of the MDM once it durably keeps
+// the code of the change id; a confirmation of a change no longer waiting
+// changes nothing.
+message AdministratorCodeReceived {
+  bytes id = 1;
 }
 
 // Person is a person of the computer, by the identifier the MDM gave her,
@@ -110,8 +138,9 @@ message Islet {
   bool unverified = 5;
 }
 
-// AuditEvent is an event of the audit journal (ARCHITECTURE.md 13.2), as
-// the MDM is given it.
+// AuditEvent is an event of the journal (ARCHITECTURE.md 13.2, « Journal
+// sécurisé »), as the MDM is given it: the audit of osixia-atoll-agent and
+// the failures of the computer.
 message AuditEvent {
   int64 time_unix = 1;
   oneof event {
@@ -119,6 +148,10 @@ message AuditEvent {
     AdminOperation admin = 3;
     FileSend file_send = 4;
     DeviceDecision device = 5;
+    FileSent file_sent = 6;
+    ClipboardSend clipboard_send = 7;
+    Failure failure = 8;
+    SystemAudit system_audit = 9;
   }
 }
 
@@ -128,6 +161,11 @@ message PolicyChange {
   // for a person it does not know.
   string person = 2;
   ChangedBy by = 3;
+  // The person of the session, by her identifier, and the security key of
+  // the administrator that opened the mode, by its identifier, empty
+  // without (ARCHITECTURE.md 13.2, « Imputation »).
+  string session = 4;
+  string admin_key = 5;
 }
 
 enum DocumentKind {
@@ -148,6 +186,15 @@ enum ChangedBy {
 // AdminOperation is a sensitive operation of the administrator.
 message AdminOperation {
   AdminKind kind = 1;
+  // The person of the session, by her identifier, empty without; the
+  // security key of the administrator that served, by its identifier,
+  // empty when the computer requires none (ARCHITECTURE.md 13.2,
+  // « Imputation »).
+  string session = 2;
+  string admin_key = 3;
+  // ADMIN_KIND_KEY_REGISTERED and _REMOVED: the key registered or
+  // removed.
+  string target_key = 4;
 }
 
 enum AdminKind {
@@ -158,19 +205,43 @@ enum AdminKind {
   ADMIN_KIND_CODE_CHANGED = 4;
   ADMIN_KIND_CODE_REMOVED = 5;
   ADMIN_KIND_VAULT_RECOVERED = 6;
+  // The access to the recovery key authorized.
+  ADMIN_KIND_RECOVERY_AUTHORIZED = 7;
+  // The initial code of the organization file recognised.
+  ADMIN_KIND_INITIAL_CODE_USED = 8;
+  ADMIN_KIND_KEY_REGISTERED = 9;
+  ADMIN_KIND_KEY_REMOVED = 10;
+  // The wait of the TPM ended by the administrator code.
+  ADMIN_KIND_TPM_UNLOCKED = 11;
+  // A person let start by the administrator code.
+  ADMIN_KIND_PERSON_ADMITTED = 12;
+  // A new code drawn after a use, waiting for the MDM
+  // (AdministratorCodeChange); then in force, the MDM having confirmed it.
+  ADMIN_KIND_CODE_DRAWN = 13;
+  ADMIN_KIND_CODE_REPLACED = 14;
 }
 
-// FileSend is a send of files between islets: how many, how big and the
-// names of the files.
+// FileSend is a send of files between islets: how many, how big, and its
+// outcome; the name of each file comes in a FileSent of the same offer.
 message FileSend {
   uint32 files = 1;
   uint64 bytes = 2;
   SendOutcome outcome = 3;
-  // The name of each file, without its folder, bounded
-  // (agent/internal/mdmreport).
-  repeated string names = 4;
-  // The names left out by the bounds.
-  uint32 names_omitted = 5;
+  reserved 4, 5;
+  reserved "names", "names_omitted";
+  // The number of the send, that of its FileSent: osixia-atoll-agent counts
+  // them again from 1 at its start.
+  uint32 offer = 6;
+}
+
+// FileSent is a file of a send, as the relay reported it while it passed.
+message FileSent {
+  uint32 offer = 1;
+  // Its name, without its folder (contracts/files.CheckName).
+  string name = 2;
+  uint64 bytes = 3;
+  // The send stopped while it passed.
+  bool interrupted = 4;
 }
 
 enum SendOutcome {
@@ -179,6 +250,110 @@ enum SendOutcome {
   SEND_OUTCOME_REFUSED = 2;
   SEND_OUTCOME_FAILED = 3;
   SEND_OUTCOME_CANCELLED = 4;
+  // Accepted and under way, its end in a later FileSend.
+  SEND_OUTCOME_STARTED = 5;
+}
+
+// ClipboardSend is a copied text sent between islets, or a link opened from
+// one islet in another, without its content.
+message ClipboardSend {
+  ClipboardKind kind = 1;
+  // CLIPBOARD_KIND_TEXT: its size and its SHA-256, in hexadecimal.
+  uint64 bytes = 2;
+  string sha256 = 3;
+  // CLIPBOARD_KIND_LINK: the host name of the link alone (example.org),
+  // « invalid » for one missing or invalid.
+  string host = 4;
+  SendOutcome outcome = 5;
+}
+
+enum ClipboardKind {
+  CLIPBOARD_KIND_UNSPECIFIED = 0;
+  CLIPBOARD_KIND_TEXT = 1;
+  CLIPBOARD_KIND_LINK = 2;
+}
+
+// Failure is a failure of the computer, without the text of its message.
+message Failure {
+  FailureKind kind = 1;
+  // FAILURE_KIND_SYSTEM_VM_DOWN and _UP: the system VM.
+  SystemVm vm = 2;
+  // FAILURE_KIND_SERVICE_FAILED and _PROGRAM_CRASHED: a unit of Osixia
+  // Atoll or of a list of the system, « other » for any other.
+  string unit = 3;
+  // FAILURE_KIND_KERNEL_ERROR: its priority (0 to 3) and its subsystem.
+  uint32 priority = 4;
+  string subsystem = 5;
+}
+
+enum FailureKind {
+  FAILURE_KIND_UNSPECIFIED = 0;
+  FAILURE_KIND_SYSTEM_VM_DOWN = 1;
+  FAILURE_KIND_SYSTEM_VM_UP = 2;
+  FAILURE_KIND_SERVICE_FAILED = 3;
+  FAILURE_KIND_PROGRAM_CRASHED = 4;
+  FAILURE_KIND_KERNEL_ERROR = 5;
+}
+
+// SystemAudit is a record of the audit of the kernel by a rule of the
+// secure journal (contracts/systemaudit): never an argument of a command,
+// a content nor a path.
+message SystemAudit {
+  // The rule, by its key; for a change of the audit, that of the rule
+  // added or removed, if it is one of the list.
+  AuditRule rule = 1;
+  // A system call: its name, of a closed list, « other » for any other.
+  string syscall = 2;
+  // The call succeeded, or the change was accepted.
+  bool success = 3;
+  // The accounts of the process: real, effective, and that of the session
+  // it comes from (login_uid), 4294967295 for none.
+  uint32 uid = 4;
+  uint32 euid = 5;
+  uint32 login_uid = 6;
+  // Its program, under /usr alone, « other » for any other.
+  string program = 7;
+  // A change of the audit itself, AUDIT_CHANGE_UNSPECIFIED for a system
+  // call.
+  AuditChange change = 8;
+}
+
+enum AuditRule {
+  AUDIT_RULE_UNSPECIFIED = 0;
+  // The accounts and the authentication.
+  AUDIT_RULE_IDENTITY = 1;
+  // The configuration of Atoll, of systemd and of the modules.
+  AUDIT_RULE_SYSTEM_CONFIG = 2;
+  AUDIT_RULE_APPARMOR = 3;
+  // The keys of the disks, read or written.
+  AUDIT_RULE_DISK_KEYS = 4;
+  // The configuration of auditd.
+  AUDIT_RULE_AUDIT = 5;
+  // The time set by hand, the time zone.
+  AUDIT_RULE_TIME = 6;
+  // Any other change in /etc.
+  AUDIT_RULE_ETC = 7;
+  AUDIT_RULE_MODULES = 8;
+  AUDIT_RULE_PTRACE = 9;
+  // The ports and the segments of the processor (ioperm, iopl, modify_ldt).
+  AUDIT_RULE_LOW_LEVEL = 10;
+  // A program run as root from a session.
+  AUDIT_RULE_ROOT_EXEC = 11;
+  // A mount or an unmount as root from a session.
+  AUDIT_RULE_MOUNTS = 12;
+}
+
+enum AuditChange {
+  AUDIT_CHANGE_UNSPECIFIED = 0;
+  AUDIT_CHANGE_RULE_ADDED = 1;
+  AUDIT_CHANGE_RULE_REMOVED = 2;
+  // A rule changed with its watched file, moved or deleted.
+  AUDIT_CHANGE_RULE_UPDATED = 3;
+  AUDIT_CHANGE_ENABLED = 4;
+  AUDIT_CHANGE_DISABLED = 5;
+  // auditd connected or gone.
+  AUDIT_CHANGE_DAEMON = 6;
+  AUDIT_CHANGE_OTHER = 7;
 }
 
 // DeviceDecision is a device plugged in or paired, and what the computer
@@ -213,6 +388,8 @@ enum DeviceKind {
   DEVICE_KIND_ADAPTER = 11;
   DEVICE_KIND_DOCK = 12;
   DEVICE_KIND_OTHER = 13;
+  // Nothing it declares shows what it does.
+  DEVICE_KIND_UNKNOWN = 14;
 }
 
 enum Decision {

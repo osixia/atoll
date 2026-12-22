@@ -123,8 +123,9 @@ func TestBeforeWrite(t *testing.T) {
 	m, repo := installationArchive(t)
 	sys := t.TempDir()
 	fakeDisk(t, sys, "vda", 64<<30, 0)
+	checkTPM := func() error { return nil }
 	check := func(sequence int64) error {
-		return beforeWrite(t.Context(), m, repo, sys, "", "vda", sequence, false, &catalogSources{})
+		return beforeWrite(t.Context(), m, repo, sys, "", "vda", sequence, false, &catalogSources{}, checkTPM)
 	}
 	if err := check(2); err == nil {
 		t.Fatal("confirmation reused for another disk")
@@ -132,6 +133,11 @@ func TestBeforeWrite(t *testing.T) {
 	if err := check(1); err != nil {
 		t.Fatal(err)
 	}
+	checkTPM = func() error { return errTPMInUse }
+	if err := check(1); err != errTPMInUse {
+		t.Fatalf("TPM not checked: %v", err)
+	}
+	checkTPM = func() error { return nil }
 	objects, err := filepath.Glob(filepath.Join(repo, "objects", "*", "*.filez"))
 	if err != nil || len(objects) != 1 {
 		t.Fatalf("repository objects: %v, %v", objects, err)

@@ -373,6 +373,24 @@ func managedBackupDo(r *vaultv1.ManagedBackup) ([]byte, error) {
 			return nil, err
 		}
 		return nil, discardTransientFirmware(r)
+	case "renew-nvram":
+		// Its Secure Boot changed (ARCHITECTURE.md 11.1, « Démarrage
+		// vérifié des îlots Linux »): libvirt makes its boot variables
+		// again from the template of its new firmware at its next start.
+		if err := validFirmware(r); err != nil {
+			return nil, err
+		}
+		if r.Nvram == "" {
+			return nil, errors.New("invalid managed firmware paths")
+		}
+		if err := syscall.Unlink(r.Nvram); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		return nil, nil
+	case "check-nvram":
+		// Read under the account of the islet that wrote them
+		// (managed_boot_settings.go).
+		return checkBootSettings(r)
 	case "save":
 		if r.Count != 0 {
 			_, err := s.CreateAutomatic(ctx, int(r.Count))

@@ -1,0 +1,207 @@
+# Installed as /etc/apparmor.d/osixia-atoll-agent by the package
+# osixia-atoll-agent: the profile of the service osixia-atoll-agent
+# (ARCHITECTURE.md 10, « Services »), in complain mode until it is tried on
+# our ISO: what it would refuse is written in the journal, nothing is
+# refused. Named without a path: osixia-atoll-agent.service alone gives it
+# (AppArmorProfile=), never the tasks that run the same program, each
+# under its own (osixia-atoll-seal-disks, osixia-atoll-dbx,
+# osixia-atoll-root-lock, osixia-atoll-system-*, osixia-atoll-dns@,
+# osixia-atoll-hold-usb…): the first three alone touch the key of root and
+# the LUKS headers, and this profile gives neither.
+#
+# Every program the agent runs inherits this profile (ix): under
+# NoNewPrivileges=, AppArmor lets a confined process go neither to another
+# profile (Px, Cx) nor out of any (Ux). What it has done by libvirt,
+# systemd (systemctl, systemd-run), NetworkManager or the service of the
+# vaults runs in their domain, out of this profile.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-agent flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  #include <abstractions/openssl>
+  #include <abstractions/ssl_certs>
+
+  # The capabilities of its unit (CapabilityBoundingSet=), no other.
+  capability chown,
+  capability dac_override,
+  capability net_admin,
+  capability net_bind_service,
+  capability net_raw,
+
+  # Its local API, the islets' channels, the MDM and the private DNS of the
+  # islets (gate), the netlink of ip, tc and nft, the vsock of the
+  # Bluetooth VM.
+  network unix,
+  network inet stream,
+  network inet dgram,
+  network inet6 stream,
+  network inet6 dgram,
+  network netlink raw,
+  network netlink dgram,
+  network vsock stream,
+  # The peers of its sockets are many (the session, the guest gateway, QEMU,
+  # libvirt, systemd): bounded by the paths of the sockets below.
+  unix,
+  # logind, NetworkManager, UPower, BlueZ, localed and systemd.
+  dbus (send, receive) bus=system,
+  #include <abstractions/dbus-strict>
+
+  signal (receive) peer=unconfined,
+  signal (send, receive) peer=osixia-atoll-agent,
+  # The status and the cgroup of the QEMU of an islet (managed_reclaim.go,
+  # managed_resources.go) and the processes of the USB relay (usbvm).
+  ptrace (read) peer=libvirt-*,
+  ptrace (read) peer=osixia-atoll-swtpm,
+  ptrace (read) peer=unconfined,
+
+  # Itself and what Atoll installs, read-only.
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
+  /usr/libexec/osixia-atoll/file-relay-root/ r,
+  /usr/lib/osixia-atoll/** r,
+  /usr/share/osixia-atoll/** r,
+  /usr/lib/displaylink-driver/DisplayLinkManager r,
+  /usr/bin/qemu-system-aarch64 r,
+  /usr/share/AAVMF/** r,
+  /usr/share/OVMF/** r,
+
+  # The programs it runs (agent code and ARCHITECTURE.md 10): inherited.
+  /usr/{bin,sbin}/ip ix,
+  /usr/{bin,sbin}/tc ix,
+  /usr/{bin,sbin}/nft ix,
+  /usr/{bin,sbin}/modprobe ix,
+  /usr/bin/kmod ix,
+  /usr/bin/udevadm ix,
+  /usr/bin/virsh ix,
+  /usr/bin/nmcli ix,
+  /usr/bin/resolvectl ix,
+  /usr/bin/timedatectl ix,
+  /usr/bin/systemctl ix,
+  /usr/bin/systemd-run ix,
+  /usr/bin/systemd-analyze ix,
+  /usr/bin/journalctl ix,
+  /usr/bin/id ix,
+  /usr/bin/getent ix,
+  /usr/bin/qemu-img ix,
+  /usr/bin/fsverity ix,
+  /usr/bin/ostree ix,
+  /usr/bin/fido2-token ix,
+  /usr/bin/fido2-cred ix,
+  /usr/bin/fido2-assert ix,
+  /usr/lib/systemd/systemd-bless-boot ix,
+  # What these programs read: modules and their configuration, libvirt,
+  # the OSTree repository of the system and the journal.
+  /usr/lib/modules/** r,
+  /usr/lib/modprobe.d/{,**} r,
+  /etc/modprobe.d/{,**} r,
+  /etc/libvirt/{,**} r,
+  /usr/share/libvirt/** r,
+  /ostree/** r,
+  /sysroot/ostree/** r,
+  /var/log/journal/{,**} r,
+  /run/log/journal/{,**} r,
+  /etc/systemd/** r,
+  /usr/lib/systemd/** r,
+  /etc/udev/** r,
+  /usr/lib/udev/** r,
+  /run/udev/** r,
+
+  # The configuration of the computer it reads.
+  /etc/os-release r,
+  /usr/lib/os-release r,
+  /etc/machine-id r,
+  /etc/resolv.conf r,
+  /run/systemd/resolve/** r,
+  /etc/modules-load.d/osixia-atoll-iso.conf r,
+  /etc/NetworkManager/system-connections/{,**} r,
+  /run/NetworkManager/system-connections/{,**} r,
+  # And writes (ReadWritePaths= of its unit, ARCHITECTURE.md 9 and 10).
+  /etc/modprobe.d/osixia-atoll-blocked.conf rw,
+  /etc/modprobe.d/.osixia-atoll-blocked-* rw,
+  /etc/systemd/journald.conf.d/91-osixia-atoll-retention.conf rw,
+  /etc/systemd/journald.conf.d/.osixia-atoll-retention-* rw,
+  /run/NetworkManager/conf.d/{,**} rw,
+  /run/systemd/timesyncd.conf.d/{,**} rw,
+  /run/userdb/{,**} rw,
+
+  # Its state and its run directory; the directories of the people, the
+  # images of the islets, the spaces and the portal.
+  /run/osixia-atoll/{,**} rwlk,
+  /var/lib/osixia-atoll/ r,
+  /var/lib/osixia-atoll/agent/{,**} rwlk,
+  /var/lib/osixia-atoll/people/{,**} rwlk,
+  /var/lib/osixia-atoll/images/{,**} rwlk,
+  /var/lib/osixia-atoll/spaces/{,**} rwlk,
+  /var/lib/osixia-atoll/portal/{,**} rwlk,
+  # The vaults: their list and the size of an image (recovery_key.go,
+  # transfer_pending.go), never their content, opened by the service of the
+  # vaults; the space of an export, opened read-only by it.
+  /var/lib/osixia-atoll/vaults/ r,
+  /var/lib/osixia-atoll/vaults/*.luks r,
+  /var/lib/osixia-atoll/vaults/.export-*/{,**} r,
+
+  # The sockets it joins: the service of the vaults, the private DNS, the
+  # system fetch, libvirt and its channels, systemd's notification.
+  /run/osixia-atoll-vault.sock rw,
+  /run/osixia-atoll-dns.sock rw,
+  /run/osixia-atoll-system-fetch.sock rw,
+  /run/libvirt/{,**} rw,
+  /var/lib/libvirt/qemu/{,**} r,
+  /var/lib/libvirt/qemu/channel/** rw,
+  /var/log/libvirt/qemu/*.log r,
+  /run/systemd/notify w,
+
+  # The devices it uses itself: the TPM, the virtual keyboards and mice of
+  # the islets, the FIDO2 keys, the Bluetooth of the computer, the TAP
+  # links; the rest (KVM, VFIO, the disks) goes to libvirt or the service
+  # of the vaults.
+  /dev/tpmrm0 rw,
+  /dev/uinput rw,
+  /dev/uhid rw,
+  /dev/hidraw[0-9]* rw,
+  /dev/input/ r,
+  /dev/input/event[0-9]* rw,
+  /dev/rfkill rw,
+  /dev/vhci rw,
+  /dev/net/tun rw,
+  /dev/mapper/ r,
+  /dev/dri/ r,
+  /dev/dri/renderD[0-9]* r,
+
+  # The kernel's state it reads, and what it writes there: the USB
+  # controllers and devices held for the USB VM, the memory of an islet
+  # reclaimed, the network of the links, the lock of the modules.
+  /sys/** r,
+  /sys/bus/pci/devices/*/driver_override w,
+  /sys/bus/pci/drivers/*/{bind,unbind} w,
+  /sys/bus/pci/drivers_probe w,
+  /sys/bus/usb/drivers_probe w,
+  /sys/bus/usb/drivers/*/{bind,unbind} w,
+  /sys/devices/**/authorized w,
+  /sys/module/usbcore/parameters/authorized_default w,
+  /sys/fs/cgroup/**/memory.reclaim w,
+  @{PROC}/ r,
+  @{PROC}/[0-9]*/{status,cgroup,cmdline,stat} r,
+  @{PROC}/@{pid}/{mounts,mountinfo,fd/,fdinfo/*,stat,status} r,
+  @{PROC}/cmdline r,
+  @{PROC}/cpuinfo r,
+  @{PROC}/modules r,
+  @{PROC}/swaps r,
+  @{PROC}/1/mountinfo r,
+  @{PROC}/sys/** r,
+  @{PROC}/sys/kernel/modules_disabled w,
+  @{PROC}/sys/net/ipv4/ip_forward w,
+  @{PROC}/sys/net/ipv6/conf/*/disable_ipv6 w,
+
+  # Neither the key of root (/etc/cryptsetup-keys.d), nor the LUKS headers,
+  # nor cryptsetup, systemd-cryptenroll or a shell: what no rule above
+  # gives is noted now and refused once the profile is enforced. The key
+  # of root is refused already, complain mode applying deny rules: only
+  # the sealing of the disks, dbx and the root lock read it, each under its
+  # own profile, never under this one.
+  deny /etc/cryptsetup-keys.d/ r,
+  deny /etc/cryptsetup-keys.d/** rwklx,
+}

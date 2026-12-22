@@ -73,6 +73,11 @@ func (m *managedIslets) watchLifecycleOnce(ctx context.Context, person func() st
 			continue
 		}
 		if d := m.registered(id); d != nil && d.owner == person() {
+			if strings.Contains(scanner.Text()[len(match[0]):], "Stopped") {
+				// A restart of its guest is marked before the interface
+				// reads it stopped (managed_boot.go).
+				m.stopSeen(id)
+			}
 			m.lifecycleEvent(changed)
 		}
 	}
@@ -99,4 +104,3 @@ func (m *managedIslets) lifecycleEvents() uint64 {
 	}
 	return m.events.Load()
 }
-

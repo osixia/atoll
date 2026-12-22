@@ -207,7 +207,7 @@ func TestAdministratorChangesThenLiftsImposed(t *testing.T) {
 		"export":          {`{"export":{"value":false,"imposed":true}}`, `{"export":{"value":true,"imposed":true}}`},
 		"import":          {`{"import":{"value":false,"imposed":true}}`, `{"import":{"value":true}}`},
 	}
-	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleInstallDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
+	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
 		var before, after policy.Computer
 		setting, choices := before.UpdateRule(rule)
 		*setting = &policy.Setting[int]{Value: choices[0], Imposed: true}
@@ -265,21 +265,20 @@ func mustJSON(t *testing.T, c policy.Computer) string {
 	return string(raw)
 }
 
-// What the computer lets in before the opening, its USB fallback and its
-// forbidden modules: kept as imposed or by default; out of bounds,
-// refused, in a write as in the file read at the start.
+// What the computer lets in before the opening and its forbidden modules:
+// kept as imposed or by default; out of bounds, refused, in a write as in
+// the file read at the start.
 func TestComputerSettingsForm(t *testing.T) {
 	dir := t.TempDir()
 	s := mustOpen(t, dir)
 	c := policy.Computer{
 		BeforeOpening:  &policy.Setting[policy.BeforeOpening]{Value: policy.BeforeOpening{BluetoothOff: true}, Imposed: true},
-		USBFallbackOff: &policy.Setting[bool]{Value: true},
 		BlockedModules: &policy.Setting[[]string]{Value: []string{"usb_storage"}, Imposed: true},
 	}
 	if _, err := s.SetComputer(c); err != nil {
 		t.Fatal(err)
 	}
-	if got := mustOpen(t, dir).Computer(); got.BluetoothBeforeOpening() || got.USBFallback() || !slices.Equal(got.Modules(), []string{"usb_storage"}) || !got.BlockedModules.Imposed || got.USBFallbackOff.Imposed {
+	if got := mustOpen(t, dir).Computer(); got.BluetoothBeforeOpening() || !slices.Equal(got.Modules(), []string{"usb_storage"}) || !got.BlockedModules.Imposed {
 		t.Fatalf("after a restart %+v", got)
 	}
 	if _, err := s.SetComputer(policy.Computer{BlockedModules: &policy.Setting[[]string]{Value: []string{"usb\ninstall x /bin/sh"}, Imposed: true}}); err == nil {

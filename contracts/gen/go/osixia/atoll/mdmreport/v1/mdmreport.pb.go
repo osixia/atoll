@@ -256,27 +256,57 @@ const (
 	AdminKind_ADMIN_KIND_CODE_CHANGED    AdminKind = 4
 	AdminKind_ADMIN_KIND_CODE_REMOVED    AdminKind = 5
 	AdminKind_ADMIN_KIND_VAULT_RECOVERED AdminKind = 6
+	// The access to the recovery key authorized.
+	AdminKind_ADMIN_KIND_RECOVERY_AUTHORIZED AdminKind = 7
+	// The initial code of the organization file recognised.
+	AdminKind_ADMIN_KIND_INITIAL_CODE_USED AdminKind = 8
+	AdminKind_ADMIN_KIND_KEY_REGISTERED    AdminKind = 9
+	AdminKind_ADMIN_KIND_KEY_REMOVED       AdminKind = 10
+	// The wait of the TPM ended by the administrator code.
+	AdminKind_ADMIN_KIND_TPM_UNLOCKED AdminKind = 11
+	// A person let start by the administrator code.
+	AdminKind_ADMIN_KIND_PERSON_ADMITTED AdminKind = 12
+	// A new code drawn after a use, waiting for the MDM
+	// (AdministratorCodeChange); then in force, the MDM having confirmed it.
+	AdminKind_ADMIN_KIND_CODE_DRAWN    AdminKind = 13
+	AdminKind_ADMIN_KIND_CODE_REPLACED AdminKind = 14
 )
 
 // Enum value maps for AdminKind.
 var (
 	AdminKind_name = map[int32]string{
-		0: "ADMIN_KIND_UNSPECIFIED",
-		1: "ADMIN_KIND_MODE_OPENED",
-		2: "ADMIN_KIND_CODE_REFUSED",
-		3: "ADMIN_KIND_CODE_SET",
-		4: "ADMIN_KIND_CODE_CHANGED",
-		5: "ADMIN_KIND_CODE_REMOVED",
-		6: "ADMIN_KIND_VAULT_RECOVERED",
+		0:  "ADMIN_KIND_UNSPECIFIED",
+		1:  "ADMIN_KIND_MODE_OPENED",
+		2:  "ADMIN_KIND_CODE_REFUSED",
+		3:  "ADMIN_KIND_CODE_SET",
+		4:  "ADMIN_KIND_CODE_CHANGED",
+		5:  "ADMIN_KIND_CODE_REMOVED",
+		6:  "ADMIN_KIND_VAULT_RECOVERED",
+		7:  "ADMIN_KIND_RECOVERY_AUTHORIZED",
+		8:  "ADMIN_KIND_INITIAL_CODE_USED",
+		9:  "ADMIN_KIND_KEY_REGISTERED",
+		10: "ADMIN_KIND_KEY_REMOVED",
+		11: "ADMIN_KIND_TPM_UNLOCKED",
+		12: "ADMIN_KIND_PERSON_ADMITTED",
+		13: "ADMIN_KIND_CODE_DRAWN",
+		14: "ADMIN_KIND_CODE_REPLACED",
 	}
 	AdminKind_value = map[string]int32{
-		"ADMIN_KIND_UNSPECIFIED":     0,
-		"ADMIN_KIND_MODE_OPENED":     1,
-		"ADMIN_KIND_CODE_REFUSED":    2,
-		"ADMIN_KIND_CODE_SET":        3,
-		"ADMIN_KIND_CODE_CHANGED":    4,
-		"ADMIN_KIND_CODE_REMOVED":    5,
-		"ADMIN_KIND_VAULT_RECOVERED": 6,
+		"ADMIN_KIND_UNSPECIFIED":         0,
+		"ADMIN_KIND_MODE_OPENED":         1,
+		"ADMIN_KIND_CODE_REFUSED":        2,
+		"ADMIN_KIND_CODE_SET":            3,
+		"ADMIN_KIND_CODE_CHANGED":        4,
+		"ADMIN_KIND_CODE_REMOVED":        5,
+		"ADMIN_KIND_VAULT_RECOVERED":     6,
+		"ADMIN_KIND_RECOVERY_AUTHORIZED": 7,
+		"ADMIN_KIND_INITIAL_CODE_USED":   8,
+		"ADMIN_KIND_KEY_REGISTERED":      9,
+		"ADMIN_KIND_KEY_REMOVED":         10,
+		"ADMIN_KIND_TPM_UNLOCKED":        11,
+		"ADMIN_KIND_PERSON_ADMITTED":     12,
+		"ADMIN_KIND_CODE_DRAWN":          13,
+		"ADMIN_KIND_CODE_REPLACED":       14,
 	}
 )
 
@@ -315,6 +345,8 @@ const (
 	SendOutcome_SEND_OUTCOME_REFUSED     SendOutcome = 2
 	SendOutcome_SEND_OUTCOME_FAILED      SendOutcome = 3
 	SendOutcome_SEND_OUTCOME_CANCELLED   SendOutcome = 4
+	// Accepted and under way, its end in a later FileSend.
+	SendOutcome_SEND_OUTCOME_STARTED SendOutcome = 5
 )
 
 // Enum value maps for SendOutcome.
@@ -325,6 +357,7 @@ var (
 		2: "SEND_OUTCOME_REFUSED",
 		3: "SEND_OUTCOME_FAILED",
 		4: "SEND_OUTCOME_CANCELLED",
+		5: "SEND_OUTCOME_STARTED",
 	}
 	SendOutcome_value = map[string]int32{
 		"SEND_OUTCOME_UNSPECIFIED": 0,
@@ -332,6 +365,7 @@ var (
 		"SEND_OUTCOME_REFUSED":     2,
 		"SEND_OUTCOME_FAILED":      3,
 		"SEND_OUTCOME_CANCELLED":   4,
+		"SEND_OUTCOME_STARTED":     5,
 	}
 )
 
@@ -360,6 +394,267 @@ func (x SendOutcome) Number() protoreflect.EnumNumber {
 // Deprecated: Use SendOutcome.Descriptor instead.
 func (SendOutcome) EnumDescriptor() ([]byte, []int) {
 	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{5}
+}
+
+type ClipboardKind int32
+
+const (
+	ClipboardKind_CLIPBOARD_KIND_UNSPECIFIED ClipboardKind = 0
+	ClipboardKind_CLIPBOARD_KIND_TEXT        ClipboardKind = 1
+	ClipboardKind_CLIPBOARD_KIND_LINK        ClipboardKind = 2
+)
+
+// Enum value maps for ClipboardKind.
+var (
+	ClipboardKind_name = map[int32]string{
+		0: "CLIPBOARD_KIND_UNSPECIFIED",
+		1: "CLIPBOARD_KIND_TEXT",
+		2: "CLIPBOARD_KIND_LINK",
+	}
+	ClipboardKind_value = map[string]int32{
+		"CLIPBOARD_KIND_UNSPECIFIED": 0,
+		"CLIPBOARD_KIND_TEXT":        1,
+		"CLIPBOARD_KIND_LINK":        2,
+	}
+)
+
+func (x ClipboardKind) Enum() *ClipboardKind {
+	p := new(ClipboardKind)
+	*p = x
+	return p
+}
+
+func (x ClipboardKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ClipboardKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[6].Descriptor()
+}
+
+func (ClipboardKind) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[6]
+}
+
+func (x ClipboardKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ClipboardKind.Descriptor instead.
+func (ClipboardKind) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{6}
+}
+
+type FailureKind int32
+
+const (
+	FailureKind_FAILURE_KIND_UNSPECIFIED     FailureKind = 0
+	FailureKind_FAILURE_KIND_SYSTEM_VM_DOWN  FailureKind = 1
+	FailureKind_FAILURE_KIND_SYSTEM_VM_UP    FailureKind = 2
+	FailureKind_FAILURE_KIND_SERVICE_FAILED  FailureKind = 3
+	FailureKind_FAILURE_KIND_PROGRAM_CRASHED FailureKind = 4
+	FailureKind_FAILURE_KIND_KERNEL_ERROR    FailureKind = 5
+)
+
+// Enum value maps for FailureKind.
+var (
+	FailureKind_name = map[int32]string{
+		0: "FAILURE_KIND_UNSPECIFIED",
+		1: "FAILURE_KIND_SYSTEM_VM_DOWN",
+		2: "FAILURE_KIND_SYSTEM_VM_UP",
+		3: "FAILURE_KIND_SERVICE_FAILED",
+		4: "FAILURE_KIND_PROGRAM_CRASHED",
+		5: "FAILURE_KIND_KERNEL_ERROR",
+	}
+	FailureKind_value = map[string]int32{
+		"FAILURE_KIND_UNSPECIFIED":     0,
+		"FAILURE_KIND_SYSTEM_VM_DOWN":  1,
+		"FAILURE_KIND_SYSTEM_VM_UP":    2,
+		"FAILURE_KIND_SERVICE_FAILED":  3,
+		"FAILURE_KIND_PROGRAM_CRASHED": 4,
+		"FAILURE_KIND_KERNEL_ERROR":    5,
+	}
+)
+
+func (x FailureKind) Enum() *FailureKind {
+	p := new(FailureKind)
+	*p = x
+	return p
+}
+
+func (x FailureKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FailureKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[7].Descriptor()
+}
+
+func (FailureKind) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[7]
+}
+
+func (x FailureKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FailureKind.Descriptor instead.
+func (FailureKind) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{7}
+}
+
+type AuditRule int32
+
+const (
+	AuditRule_AUDIT_RULE_UNSPECIFIED AuditRule = 0
+	// The accounts and the authentication.
+	AuditRule_AUDIT_RULE_IDENTITY AuditRule = 1
+	// The configuration of Atoll, of systemd and of the modules.
+	AuditRule_AUDIT_RULE_SYSTEM_CONFIG AuditRule = 2
+	AuditRule_AUDIT_RULE_APPARMOR      AuditRule = 3
+	// The keys of the disks, read or written.
+	AuditRule_AUDIT_RULE_DISK_KEYS AuditRule = 4
+	// The configuration of auditd.
+	AuditRule_AUDIT_RULE_AUDIT AuditRule = 5
+	// The time set by hand, the time zone.
+	AuditRule_AUDIT_RULE_TIME AuditRule = 6
+	// Any other change in /etc.
+	AuditRule_AUDIT_RULE_ETC     AuditRule = 7
+	AuditRule_AUDIT_RULE_MODULES AuditRule = 8
+	AuditRule_AUDIT_RULE_PTRACE  AuditRule = 9
+	// The ports and the segments of the processor (ioperm, iopl, modify_ldt).
+	AuditRule_AUDIT_RULE_LOW_LEVEL AuditRule = 10
+	// A program run as root from a session.
+	AuditRule_AUDIT_RULE_ROOT_EXEC AuditRule = 11
+	// A mount or an unmount as root from a session.
+	AuditRule_AUDIT_RULE_MOUNTS AuditRule = 12
+)
+
+// Enum value maps for AuditRule.
+var (
+	AuditRule_name = map[int32]string{
+		0:  "AUDIT_RULE_UNSPECIFIED",
+		1:  "AUDIT_RULE_IDENTITY",
+		2:  "AUDIT_RULE_SYSTEM_CONFIG",
+		3:  "AUDIT_RULE_APPARMOR",
+		4:  "AUDIT_RULE_DISK_KEYS",
+		5:  "AUDIT_RULE_AUDIT",
+		6:  "AUDIT_RULE_TIME",
+		7:  "AUDIT_RULE_ETC",
+		8:  "AUDIT_RULE_MODULES",
+		9:  "AUDIT_RULE_PTRACE",
+		10: "AUDIT_RULE_LOW_LEVEL",
+		11: "AUDIT_RULE_ROOT_EXEC",
+		12: "AUDIT_RULE_MOUNTS",
+	}
+	AuditRule_value = map[string]int32{
+		"AUDIT_RULE_UNSPECIFIED":   0,
+		"AUDIT_RULE_IDENTITY":      1,
+		"AUDIT_RULE_SYSTEM_CONFIG": 2,
+		"AUDIT_RULE_APPARMOR":      3,
+		"AUDIT_RULE_DISK_KEYS":     4,
+		"AUDIT_RULE_AUDIT":         5,
+		"AUDIT_RULE_TIME":          6,
+		"AUDIT_RULE_ETC":           7,
+		"AUDIT_RULE_MODULES":       8,
+		"AUDIT_RULE_PTRACE":        9,
+		"AUDIT_RULE_LOW_LEVEL":     10,
+		"AUDIT_RULE_ROOT_EXEC":     11,
+		"AUDIT_RULE_MOUNTS":        12,
+	}
+)
+
+func (x AuditRule) Enum() *AuditRule {
+	p := new(AuditRule)
+	*p = x
+	return p
+}
+
+func (x AuditRule) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AuditRule) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[8].Descriptor()
+}
+
+func (AuditRule) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[8]
+}
+
+func (x AuditRule) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AuditRule.Descriptor instead.
+func (AuditRule) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{8}
+}
+
+type AuditChange int32
+
+const (
+	AuditChange_AUDIT_CHANGE_UNSPECIFIED  AuditChange = 0
+	AuditChange_AUDIT_CHANGE_RULE_ADDED   AuditChange = 1
+	AuditChange_AUDIT_CHANGE_RULE_REMOVED AuditChange = 2
+	// A rule changed with its watched file, moved or deleted.
+	AuditChange_AUDIT_CHANGE_RULE_UPDATED AuditChange = 3
+	AuditChange_AUDIT_CHANGE_ENABLED      AuditChange = 4
+	AuditChange_AUDIT_CHANGE_DISABLED     AuditChange = 5
+	// auditd connected or gone.
+	AuditChange_AUDIT_CHANGE_DAEMON AuditChange = 6
+	AuditChange_AUDIT_CHANGE_OTHER  AuditChange = 7
+)
+
+// Enum value maps for AuditChange.
+var (
+	AuditChange_name = map[int32]string{
+		0: "AUDIT_CHANGE_UNSPECIFIED",
+		1: "AUDIT_CHANGE_RULE_ADDED",
+		2: "AUDIT_CHANGE_RULE_REMOVED",
+		3: "AUDIT_CHANGE_RULE_UPDATED",
+		4: "AUDIT_CHANGE_ENABLED",
+		5: "AUDIT_CHANGE_DISABLED",
+		6: "AUDIT_CHANGE_DAEMON",
+		7: "AUDIT_CHANGE_OTHER",
+	}
+	AuditChange_value = map[string]int32{
+		"AUDIT_CHANGE_UNSPECIFIED":  0,
+		"AUDIT_CHANGE_RULE_ADDED":   1,
+		"AUDIT_CHANGE_RULE_REMOVED": 2,
+		"AUDIT_CHANGE_RULE_UPDATED": 3,
+		"AUDIT_CHANGE_ENABLED":      4,
+		"AUDIT_CHANGE_DISABLED":     5,
+		"AUDIT_CHANGE_DAEMON":       6,
+		"AUDIT_CHANGE_OTHER":        7,
+	}
+)
+
+func (x AuditChange) Enum() *AuditChange {
+	p := new(AuditChange)
+	*p = x
+	return p
+}
+
+func (x AuditChange) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AuditChange) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[9].Descriptor()
+}
+
+func (AuditChange) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[9]
+}
+
+func (x AuditChange) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AuditChange.Descriptor instead.
+func (AuditChange) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{9}
 }
 
 type DeviceBus int32
@@ -395,11 +690,11 @@ func (x DeviceBus) String() string {
 }
 
 func (DeviceBus) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[6].Descriptor()
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[10].Descriptor()
 }
 
 func (DeviceBus) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[6]
+	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[10]
 }
 
 func (x DeviceBus) Number() protoreflect.EnumNumber {
@@ -408,7 +703,7 @@ func (x DeviceBus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DeviceBus.Descriptor instead.
 func (DeviceBus) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{10}
 }
 
 // DeviceKind follows contracts/devices.
@@ -429,6 +724,8 @@ const (
 	DeviceKind_DEVICE_KIND_ADAPTER     DeviceKind = 11
 	DeviceKind_DEVICE_KIND_DOCK        DeviceKind = 12
 	DeviceKind_DEVICE_KIND_OTHER       DeviceKind = 13
+	// Nothing it declares shows what it does.
+	DeviceKind_DEVICE_KIND_UNKNOWN DeviceKind = 14
 )
 
 // Enum value maps for DeviceKind.
@@ -448,6 +745,7 @@ var (
 		11: "DEVICE_KIND_ADAPTER",
 		12: "DEVICE_KIND_DOCK",
 		13: "DEVICE_KIND_OTHER",
+		14: "DEVICE_KIND_UNKNOWN",
 	}
 	DeviceKind_value = map[string]int32{
 		"DEVICE_KIND_UNSPECIFIED": 0,
@@ -464,6 +762,7 @@ var (
 		"DEVICE_KIND_ADAPTER":     11,
 		"DEVICE_KIND_DOCK":        12,
 		"DEVICE_KIND_OTHER":       13,
+		"DEVICE_KIND_UNKNOWN":     14,
 	}
 )
 
@@ -478,11 +777,11 @@ func (x DeviceKind) String() string {
 }
 
 func (DeviceKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[7].Descriptor()
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[11].Descriptor()
 }
 
 func (DeviceKind) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[7]
+	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[11]
 }
 
 func (x DeviceKind) Number() protoreflect.EnumNumber {
@@ -491,7 +790,7 @@ func (x DeviceKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DeviceKind.Descriptor instead.
 func (DeviceKind) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{7}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{11}
 }
 
 type Decision int32
@@ -527,11 +826,11 @@ func (x Decision) String() string {
 }
 
 func (Decision) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[8].Descriptor()
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[12].Descriptor()
 }
 
 func (Decision) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[8]
+	return &file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes[12]
 }
 
 func (x Decision) Number() protoreflect.EnumNumber {
@@ -540,7 +839,7 @@ func (x Decision) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Decision.Descriptor instead.
 func (Decision) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{8}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{12}
 }
 
 // DeviceState is « Son état ».
@@ -832,8 +1131,13 @@ type Protections struct {
 	DiskEncrypted     bool                   `protobuf:"varint,3,opt,name=disk_encrypted,json=diskEncrypted,proto3" json:"disk_encrypted,omitempty"`
 	Tpm               bool                   `protobuf:"varint,4,opt,name=tpm,proto3" json:"tpm,omitempty"`
 	AdministratorCode bool                   `protobuf:"varint,5,opt,name=administrator_code,json=administratorCode,proto3" json:"administrator_code,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The change that gave the administrator code in force, drawn by the
+	// computer and confirmed by the MDM (AdministratorCodeChange.id); empty
+	// for a code chosen on the computer, which the MDM does not know
+	// (ARCHITECTURE.md 12.10, « Rotation du code sur un poste géré »).
+	AdministratorCodeId []byte `protobuf:"bytes,6,opt,name=administrator_code_id,json=administratorCodeId,proto3" json:"administrator_code_id,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Protections) Reset() {
@@ -901,6 +1205,121 @@ func (x *Protections) GetAdministratorCode() bool {
 	return false
 }
 
+func (x *Protections) GetAdministratorCodeId() []byte {
+	if x != nil {
+		return x.AdministratorCodeId
+	}
+	return nil
+}
+
+// AdministratorCodeChange is the administrator code the computer drew
+// after a use of the one in force, given at each exchange until the MDM
+// confirms it keeps it (AdministratorCodeReceived): the one in force
+// opens all until then, the new one alone after. Never in clear: sealed
+// for the encryption key of the MDM of the organization file
+// (contracts/orgfile.SealAdministratorCode, HPKE ML-KEM-768 and X25519,
+// bound to id). The MDM keeps it encrypted, gives it to the assistance
+// authorized alone and journals each reading.
+type AdministratorCodeChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The change, 16 random bytes.
+	Id            []byte `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Sealed        []byte `protobuf:"bytes,2,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdministratorCodeChange) Reset() {
+	*x = AdministratorCodeChange{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdministratorCodeChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdministratorCodeChange) ProtoMessage() {}
+
+func (x *AdministratorCodeChange) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdministratorCodeChange.ProtoReflect.Descriptor instead.
+func (*AdministratorCodeChange) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AdministratorCodeChange) GetId() []byte {
+	if x != nil {
+		return x.Id
+	}
+	return nil
+}
+
+func (x *AdministratorCodeChange) GetSealed() []byte {
+	if x != nil {
+		return x.Sealed
+	}
+	return nil
+}
+
+// AdministratorCodeReceived is the answer of the MDM once it durably keeps
+// the code of the change id; a confirmation of a change no longer waiting
+// changes nothing.
+type AdministratorCodeReceived struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdministratorCodeReceived) Reset() {
+	*x = AdministratorCodeReceived{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdministratorCodeReceived) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdministratorCodeReceived) ProtoMessage() {}
+
+func (x *AdministratorCodeReceived) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdministratorCodeReceived.ProtoReflect.Descriptor instead.
+func (*AdministratorCodeReceived) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AdministratorCodeReceived) GetId() []byte {
+	if x != nil {
+		return x.Id
+	}
+	return nil
+}
+
 // Person is a person of the computer, by the identifier the MDM gave her,
 // or, local, the one the computer gave her.
 type Person struct {
@@ -924,7 +1343,7 @@ type Person struct {
 
 func (x *Person) Reset() {
 	*x = Person{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[5]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -936,7 +1355,7 @@ func (x *Person) String() string {
 func (*Person) ProtoMessage() {}
 
 func (x *Person) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[5]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -949,7 +1368,7 @@ func (x *Person) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Person.ProtoReflect.Descriptor instead.
 func (*Person) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{5}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Person) GetId() string {
@@ -1012,7 +1431,7 @@ type Islet struct {
 
 func (x *Islet) Reset() {
 	*x = Islet{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[6]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1443,7 @@ func (x *Islet) String() string {
 func (*Islet) ProtoMessage() {}
 
 func (x *Islet) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[6]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1456,7 @@ func (x *Islet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Islet.ProtoReflect.Descriptor instead.
 func (*Islet) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Islet) GetKey() string {
@@ -1075,8 +1494,9 @@ func (x *Islet) GetUnverified() bool {
 	return false
 }
 
-// AuditEvent is an event of the audit journal (ARCHITECTURE.md 13.2), as
-// the MDM is given it.
+// AuditEvent is an event of the journal (ARCHITECTURE.md 13.2, « Journal
+// sécurisé »), as the MDM is given it: the audit of osixia-atoll-agent and
+// the failures of the computer.
 type AuditEvent struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	TimeUnix int64                  `protobuf:"varint,1,opt,name=time_unix,json=timeUnix,proto3" json:"time_unix,omitempty"`
@@ -1086,6 +1506,10 @@ type AuditEvent struct {
 	//	*AuditEvent_Admin
 	//	*AuditEvent_FileSend
 	//	*AuditEvent_Device
+	//	*AuditEvent_FileSent
+	//	*AuditEvent_ClipboardSend
+	//	*AuditEvent_Failure
+	//	*AuditEvent_SystemAudit
 	Event         isAuditEvent_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1093,7 +1517,7 @@ type AuditEvent struct {
 
 func (x *AuditEvent) Reset() {
 	*x = AuditEvent{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[7]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1105,7 +1529,7 @@ func (x *AuditEvent) String() string {
 func (*AuditEvent) ProtoMessage() {}
 
 func (x *AuditEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[7]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1118,7 +1542,7 @@ func (x *AuditEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditEvent.ProtoReflect.Descriptor instead.
 func (*AuditEvent) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{7}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AuditEvent) GetTimeUnix() int64 {
@@ -1171,6 +1595,42 @@ func (x *AuditEvent) GetDevice() *DeviceDecision {
 	return nil
 }
 
+func (x *AuditEvent) GetFileSent() *FileSent {
+	if x != nil {
+		if x, ok := x.Event.(*AuditEvent_FileSent); ok {
+			return x.FileSent
+		}
+	}
+	return nil
+}
+
+func (x *AuditEvent) GetClipboardSend() *ClipboardSend {
+	if x != nil {
+		if x, ok := x.Event.(*AuditEvent_ClipboardSend); ok {
+			return x.ClipboardSend
+		}
+	}
+	return nil
+}
+
+func (x *AuditEvent) GetFailure() *Failure {
+	if x != nil {
+		if x, ok := x.Event.(*AuditEvent_Failure); ok {
+			return x.Failure
+		}
+	}
+	return nil
+}
+
+func (x *AuditEvent) GetSystemAudit() *SystemAudit {
+	if x != nil {
+		if x, ok := x.Event.(*AuditEvent_SystemAudit); ok {
+			return x.SystemAudit
+		}
+	}
+	return nil
+}
+
 type isAuditEvent_Event interface {
 	isAuditEvent_Event()
 }
@@ -1191,6 +1651,22 @@ type AuditEvent_Device struct {
 	Device *DeviceDecision `protobuf:"bytes,5,opt,name=device,proto3,oneof"`
 }
 
+type AuditEvent_FileSent struct {
+	FileSent *FileSent `protobuf:"bytes,6,opt,name=file_sent,json=fileSent,proto3,oneof"`
+}
+
+type AuditEvent_ClipboardSend struct {
+	ClipboardSend *ClipboardSend `protobuf:"bytes,7,opt,name=clipboard_send,json=clipboardSend,proto3,oneof"`
+}
+
+type AuditEvent_Failure struct {
+	Failure *Failure `protobuf:"bytes,8,opt,name=failure,proto3,oneof"`
+}
+
+type AuditEvent_SystemAudit struct {
+	SystemAudit *SystemAudit `protobuf:"bytes,9,opt,name=system_audit,json=systemAudit,proto3,oneof"`
+}
+
 func (*AuditEvent_PolicyChange) isAuditEvent_Event() {}
 
 func (*AuditEvent_Admin) isAuditEvent_Event() {}
@@ -1199,20 +1675,33 @@ func (*AuditEvent_FileSend) isAuditEvent_Event() {}
 
 func (*AuditEvent_Device) isAuditEvent_Event() {}
 
+func (*AuditEvent_FileSent) isAuditEvent_Event() {}
+
+func (*AuditEvent_ClipboardSend) isAuditEvent_Event() {}
+
+func (*AuditEvent_Failure) isAuditEvent_Event() {}
+
+func (*AuditEvent_SystemAudit) isAuditEvent_Event() {}
+
 type PolicyChange struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Document DocumentKind           `protobuf:"varint,1,opt,name=document,proto3,enum=osixia.atoll.mdmreport.v1.DocumentKind" json:"document,omitempty"`
 	// DOCUMENT_KIND_PERSON: the identifier the MDM gave the person, empty
 	// for a person it does not know.
-	Person        string    `protobuf:"bytes,2,opt,name=person,proto3" json:"person,omitempty"`
-	By            ChangedBy `protobuf:"varint,3,opt,name=by,proto3,enum=osixia.atoll.mdmreport.v1.ChangedBy" json:"by,omitempty"`
+	Person string    `protobuf:"bytes,2,opt,name=person,proto3" json:"person,omitempty"`
+	By     ChangedBy `protobuf:"varint,3,opt,name=by,proto3,enum=osixia.atoll.mdmreport.v1.ChangedBy" json:"by,omitempty"`
+	// The person of the session, by her identifier, and the security key of
+	// the administrator that opened the mode, by its identifier, empty
+	// without (ARCHITECTURE.md 13.2, « Imputation »).
+	Session       string `protobuf:"bytes,4,opt,name=session,proto3" json:"session,omitempty"`
+	AdminKey      string `protobuf:"bytes,5,opt,name=admin_key,json=adminKey,proto3" json:"admin_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PolicyChange) Reset() {
 	*x = PolicyChange{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[8]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1224,7 +1713,7 @@ func (x *PolicyChange) String() string {
 func (*PolicyChange) ProtoMessage() {}
 
 func (x *PolicyChange) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[8]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1237,7 +1726,7 @@ func (x *PolicyChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolicyChange.ProtoReflect.Descriptor instead.
 func (*PolicyChange) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{8}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PolicyChange) GetDocument() DocumentKind {
@@ -1261,17 +1750,40 @@ func (x *PolicyChange) GetBy() ChangedBy {
 	return ChangedBy_CHANGED_BY_UNSPECIFIED
 }
 
+func (x *PolicyChange) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *PolicyChange) GetAdminKey() string {
+	if x != nil {
+		return x.AdminKey
+	}
+	return ""
+}
+
 // AdminOperation is a sensitive operation of the administrator.
 type AdminOperation struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          AdminKind              `protobuf:"varint,1,opt,name=kind,proto3,enum=osixia.atoll.mdmreport.v1.AdminKind" json:"kind,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  AdminKind              `protobuf:"varint,1,opt,name=kind,proto3,enum=osixia.atoll.mdmreport.v1.AdminKind" json:"kind,omitempty"`
+	// The person of the session, by her identifier, empty without; the
+	// security key of the administrator that served, by its identifier,
+	// empty when the computer requires none (ARCHITECTURE.md 13.2,
+	// « Imputation »).
+	Session  string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	AdminKey string `protobuf:"bytes,3,opt,name=admin_key,json=adminKey,proto3" json:"admin_key,omitempty"`
+	// ADMIN_KIND_KEY_REGISTERED and _REMOVED: the key registered or
+	// removed.
+	TargetKey     string `protobuf:"bytes,4,opt,name=target_key,json=targetKey,proto3" json:"target_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AdminOperation) Reset() {
 	*x = AdminOperation{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[9]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1283,7 +1795,7 @@ func (x *AdminOperation) String() string {
 func (*AdminOperation) ProtoMessage() {}
 
 func (x *AdminOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[9]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1296,7 +1808,7 @@ func (x *AdminOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminOperation.ProtoReflect.Descriptor instead.
 func (*AdminOperation) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{9}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AdminOperation) GetKind() AdminKind {
@@ -1306,25 +1818,44 @@ func (x *AdminOperation) GetKind() AdminKind {
 	return AdminKind_ADMIN_KIND_UNSPECIFIED
 }
 
-// FileSend is a send of files between islets: how many, how big and the
-// names of the files.
+func (x *AdminOperation) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *AdminOperation) GetAdminKey() string {
+	if x != nil {
+		return x.AdminKey
+	}
+	return ""
+}
+
+func (x *AdminOperation) GetTargetKey() string {
+	if x != nil {
+		return x.TargetKey
+	}
+	return ""
+}
+
+// FileSend is a send of files between islets: how many, how big, and its
+// outcome; the name of each file comes in a FileSent of the same offer.
 type FileSend struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Files   uint32                 `protobuf:"varint,1,opt,name=files,proto3" json:"files,omitempty"`
 	Bytes   uint64                 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
 	Outcome SendOutcome            `protobuf:"varint,3,opt,name=outcome,proto3,enum=osixia.atoll.mdmreport.v1.SendOutcome" json:"outcome,omitempty"`
-	// The name of each file, without its folder, bounded
-	// (agent/internal/mdmreport).
-	Names []string `protobuf:"bytes,4,rep,name=names,proto3" json:"names,omitempty"`
-	// The names left out by the bounds.
-	NamesOmitted  uint32 `protobuf:"varint,5,opt,name=names_omitted,json=namesOmitted,proto3" json:"names_omitted,omitempty"`
+	// The number of the send, that of its FileSent: osixia-atoll-agent counts
+	// them again from 1 at its start.
+	Offer         uint32 `protobuf:"varint,6,opt,name=offer,proto3" json:"offer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FileSend) Reset() {
 	*x = FileSend{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[10]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1336,7 +1867,7 @@ func (x *FileSend) String() string {
 func (*FileSend) ProtoMessage() {}
 
 func (x *FileSend) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[10]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1349,7 +1880,7 @@ func (x *FileSend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSend.ProtoReflect.Descriptor instead.
 func (*FileSend) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{10}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *FileSend) GetFiles() uint32 {
@@ -1373,18 +1904,356 @@ func (x *FileSend) GetOutcome() SendOutcome {
 	return SendOutcome_SEND_OUTCOME_UNSPECIFIED
 }
 
-func (x *FileSend) GetNames() []string {
+func (x *FileSend) GetOffer() uint32 {
 	if x != nil {
-		return x.Names
-	}
-	return nil
-}
-
-func (x *FileSend) GetNamesOmitted() uint32 {
-	if x != nil {
-		return x.NamesOmitted
+		return x.Offer
 	}
 	return 0
+}
+
+// FileSent is a file of a send, as the relay reported it while it passed.
+type FileSent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Offer uint32                 `protobuf:"varint,1,opt,name=offer,proto3" json:"offer,omitempty"`
+	// Its name, without its folder (contracts/files.CheckName).
+	Name  string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Bytes uint64 `protobuf:"varint,3,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	// The send stopped while it passed.
+	Interrupted   bool `protobuf:"varint,4,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileSent) Reset() {
+	*x = FileSent{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileSent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileSent) ProtoMessage() {}
+
+func (x *FileSent) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileSent.ProtoReflect.Descriptor instead.
+func (*FileSent) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *FileSent) GetOffer() uint32 {
+	if x != nil {
+		return x.Offer
+	}
+	return 0
+}
+
+func (x *FileSent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FileSent) GetBytes() uint64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *FileSent) GetInterrupted() bool {
+	if x != nil {
+		return x.Interrupted
+	}
+	return false
+}
+
+// ClipboardSend is a copied text sent between islets, or a link opened from
+// one islet in another, without its content.
+type ClipboardSend struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  ClipboardKind          `protobuf:"varint,1,opt,name=kind,proto3,enum=osixia.atoll.mdmreport.v1.ClipboardKind" json:"kind,omitempty"`
+	// CLIPBOARD_KIND_TEXT: its size and its SHA-256, in hexadecimal.
+	Bytes  uint64 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Sha256 string `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// CLIPBOARD_KIND_LINK: the host name of the link alone (example.org),
+	// « invalid » for one missing or invalid.
+	Host          string      `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
+	Outcome       SendOutcome `protobuf:"varint,5,opt,name=outcome,proto3,enum=osixia.atoll.mdmreport.v1.SendOutcome" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClipboardSend) Reset() {
+	*x = ClipboardSend{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClipboardSend) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClipboardSend) ProtoMessage() {}
+
+func (x *ClipboardSend) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClipboardSend.ProtoReflect.Descriptor instead.
+func (*ClipboardSend) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ClipboardSend) GetKind() ClipboardKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ClipboardKind_CLIPBOARD_KIND_UNSPECIFIED
+}
+
+func (x *ClipboardSend) GetBytes() uint64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *ClipboardSend) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *ClipboardSend) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ClipboardSend) GetOutcome() SendOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return SendOutcome_SEND_OUTCOME_UNSPECIFIED
+}
+
+// Failure is a failure of the computer, without the text of its message.
+type Failure struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  FailureKind            `protobuf:"varint,1,opt,name=kind,proto3,enum=osixia.atoll.mdmreport.v1.FailureKind" json:"kind,omitempty"`
+	// FAILURE_KIND_SYSTEM_VM_DOWN and _UP: the system VM.
+	Vm SystemVm `protobuf:"varint,2,opt,name=vm,proto3,enum=osixia.atoll.mdmreport.v1.SystemVm" json:"vm,omitempty"`
+	// FAILURE_KIND_SERVICE_FAILED and _PROGRAM_CRASHED: a unit of Osixia
+	// Atoll or of a list of the system, « other » for any other.
+	Unit string `protobuf:"bytes,3,opt,name=unit,proto3" json:"unit,omitempty"`
+	// FAILURE_KIND_KERNEL_ERROR: its priority (0 to 3) and its subsystem.
+	Priority      uint32 `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
+	Subsystem     string `protobuf:"bytes,5,opt,name=subsystem,proto3" json:"subsystem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Failure) Reset() {
+	*x = Failure{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Failure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Failure) ProtoMessage() {}
+
+func (x *Failure) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Failure.ProtoReflect.Descriptor instead.
+func (*Failure) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *Failure) GetKind() FailureKind {
+	if x != nil {
+		return x.Kind
+	}
+	return FailureKind_FAILURE_KIND_UNSPECIFIED
+}
+
+func (x *Failure) GetVm() SystemVm {
+	if x != nil {
+		return x.Vm
+	}
+	return SystemVm_SYSTEM_VM_UNSPECIFIED
+}
+
+func (x *Failure) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *Failure) GetPriority() uint32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
+func (x *Failure) GetSubsystem() string {
+	if x != nil {
+		return x.Subsystem
+	}
+	return ""
+}
+
+// SystemAudit is a record of the audit of the kernel by a rule of the
+// secure journal (contracts/systemaudit): never an argument of a command,
+// a content nor a path.
+type SystemAudit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The rule, by its key; for a change of the audit, that of the rule
+	// added or removed, if it is one of the list.
+	Rule AuditRule `protobuf:"varint,1,opt,name=rule,proto3,enum=osixia.atoll.mdmreport.v1.AuditRule" json:"rule,omitempty"`
+	// A system call: its name, of a closed list, « other » for any other.
+	Syscall string `protobuf:"bytes,2,opt,name=syscall,proto3" json:"syscall,omitempty"`
+	// The call succeeded, or the change was accepted.
+	Success bool `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
+	// The accounts of the process: real, effective, and that of the session
+	// it comes from (login_uid), 4294967295 for none.
+	Uid      uint32 `protobuf:"varint,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	Euid     uint32 `protobuf:"varint,5,opt,name=euid,proto3" json:"euid,omitempty"`
+	LoginUid uint32 `protobuf:"varint,6,opt,name=login_uid,json=loginUid,proto3" json:"login_uid,omitempty"`
+	// Its program, under /usr alone, « other » for any other.
+	Program string `protobuf:"bytes,7,opt,name=program,proto3" json:"program,omitempty"`
+	// A change of the audit itself, AUDIT_CHANGE_UNSPECIFIED for a system
+	// call.
+	Change        AuditChange `protobuf:"varint,8,opt,name=change,proto3,enum=osixia.atoll.mdmreport.v1.AuditChange" json:"change,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SystemAudit) Reset() {
+	*x = SystemAudit{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemAudit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemAudit) ProtoMessage() {}
+
+func (x *SystemAudit) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemAudit.ProtoReflect.Descriptor instead.
+func (*SystemAudit) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SystemAudit) GetRule() AuditRule {
+	if x != nil {
+		return x.Rule
+	}
+	return AuditRule_AUDIT_RULE_UNSPECIFIED
+}
+
+func (x *SystemAudit) GetSyscall() string {
+	if x != nil {
+		return x.Syscall
+	}
+	return ""
+}
+
+func (x *SystemAudit) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *SystemAudit) GetUid() uint32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *SystemAudit) GetEuid() uint32 {
+	if x != nil {
+		return x.Euid
+	}
+	return 0
+}
+
+func (x *SystemAudit) GetLoginUid() uint32 {
+	if x != nil {
+		return x.LoginUid
+	}
+	return 0
+}
+
+func (x *SystemAudit) GetProgram() string {
+	if x != nil {
+		return x.Program
+	}
+	return ""
+}
+
+func (x *SystemAudit) GetChange() AuditChange {
+	if x != nil {
+		return x.Change
+	}
+	return AuditChange_AUDIT_CHANGE_UNSPECIFIED
 }
 
 // DeviceDecision is a device plugged in or paired, and what the computer
@@ -1402,7 +2271,7 @@ type DeviceDecision struct {
 
 func (x *DeviceDecision) Reset() {
 	*x = DeviceDecision{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[11]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1414,7 +2283,7 @@ func (x *DeviceDecision) String() string {
 func (*DeviceDecision) ProtoMessage() {}
 
 func (x *DeviceDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[11]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1427,7 +2296,7 @@ func (x *DeviceDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceDecision.ProtoReflect.Descriptor instead.
 func (*DeviceDecision) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{11}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DeviceDecision) GetBus() DeviceBus {
@@ -1482,14 +2351,20 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\fSystemUpdate\x12?\n" +
 	"\x06status\x18\x01 \x01(\x0e2'.osixia.atoll.mdmreport.v1.UpdateStatusR\x06status\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12.\n" +
-	"\x13deferred_until_unix\x18\x03 \x01(\x03R\x11deferredUntilUnix\"\xbd\x01\n" +
+	"\x13deferred_until_unix\x18\x03 \x01(\x03R\x11deferredUntilUnix\"\xf1\x01\n" +
 	"\vProtections\x12\x1f\n" +
 	"\vsecure_boot\x18\x01 \x01(\bR\n" +
 	"secureBoot\x12%\n" +
 	"\x0ehardened_chain\x18\x02 \x01(\bR\rhardenedChain\x12%\n" +
 	"\x0edisk_encrypted\x18\x03 \x01(\bR\rdiskEncrypted\x12\x10\n" +
 	"\x03tpm\x18\x04 \x01(\bR\x03tpm\x12-\n" +
-	"\x12administrator_code\x18\x05 \x01(\bR\x11administratorCode\"\xcc\x01\n" +
+	"\x12administrator_code\x18\x05 \x01(\bR\x11administratorCode\x122\n" +
+	"\x15administrator_code_id\x18\x06 \x01(\fR\x13administratorCodeId\"A\n" +
+	"\x17AdministratorCodeChange\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\fR\x02id\x12\x16\n" +
+	"\x06sealed\x18\x02 \x01(\fR\x06sealed\"+\n" +
+	"\x19AdministratorCodeReceived\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\fR\x02id\"\xcc\x01\n" +
 	"\x06Person\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\astarted\x18\x02 \x01(\bR\astarted\x12'\n" +
@@ -1505,27 +2380,62 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\aimposed\x18\x04 \x01(\bR\aimposed\x12\x1e\n" +
 	"\n" +
 	"unverified\x18\x05 \x01(\bR\n" +
-	"unverified\"\xce\x02\n" +
+	"unverified\"\xf2\x04\n" +
 	"\n" +
 	"AuditEvent\x12\x1b\n" +
 	"\ttime_unix\x18\x01 \x01(\x03R\btimeUnix\x12N\n" +
 	"\rpolicy_change\x18\x02 \x01(\v2'.osixia.atoll.mdmreport.v1.PolicyChangeH\x00R\fpolicyChange\x12A\n" +
 	"\x05admin\x18\x03 \x01(\v2).osixia.atoll.mdmreport.v1.AdminOperationH\x00R\x05admin\x12B\n" +
 	"\tfile_send\x18\x04 \x01(\v2#.osixia.atoll.mdmreport.v1.FileSendH\x00R\bfileSend\x12C\n" +
-	"\x06device\x18\x05 \x01(\v2).osixia.atoll.mdmreport.v1.DeviceDecisionH\x00R\x06deviceB\a\n" +
-	"\x05event\"\xa1\x01\n" +
+	"\x06device\x18\x05 \x01(\v2).osixia.atoll.mdmreport.v1.DeviceDecisionH\x00R\x06device\x12B\n" +
+	"\tfile_sent\x18\x06 \x01(\v2#.osixia.atoll.mdmreport.v1.FileSentH\x00R\bfileSent\x12Q\n" +
+	"\x0eclipboard_send\x18\a \x01(\v2(.osixia.atoll.mdmreport.v1.ClipboardSendH\x00R\rclipboardSend\x12>\n" +
+	"\afailure\x18\b \x01(\v2\".osixia.atoll.mdmreport.v1.FailureH\x00R\afailure\x12K\n" +
+	"\fsystem_audit\x18\t \x01(\v2&.osixia.atoll.mdmreport.v1.SystemAuditH\x00R\vsystemAuditB\a\n" +
+	"\x05event\"\xd8\x01\n" +
 	"\fPolicyChange\x12C\n" +
 	"\bdocument\x18\x01 \x01(\x0e2'.osixia.atoll.mdmreport.v1.DocumentKindR\bdocument\x12\x16\n" +
 	"\x06person\x18\x02 \x01(\tR\x06person\x124\n" +
-	"\x02by\x18\x03 \x01(\x0e2$.osixia.atoll.mdmreport.v1.ChangedByR\x02by\"J\n" +
+	"\x02by\x18\x03 \x01(\x0e2$.osixia.atoll.mdmreport.v1.ChangedByR\x02by\x12\x18\n" +
+	"\asession\x18\x04 \x01(\tR\asession\x12\x1b\n" +
+	"\tadmin_key\x18\x05 \x01(\tR\badminKey\"\xa0\x01\n" +
 	"\x0eAdminOperation\x128\n" +
-	"\x04kind\x18\x01 \x01(\x0e2$.osixia.atoll.mdmreport.v1.AdminKindR\x04kind\"\xb3\x01\n" +
+	"\x04kind\x18\x01 \x01(\x0e2$.osixia.atoll.mdmreport.v1.AdminKindR\x04kind\x12\x18\n" +
+	"\asession\x18\x02 \x01(\tR\asession\x12\x1b\n" +
+	"\tadmin_key\x18\x03 \x01(\tR\badminKey\x12\x1d\n" +
+	"\n" +
+	"target_key\x18\x04 \x01(\tR\ttargetKey\"\xb0\x01\n" +
 	"\bFileSend\x12\x14\n" +
 	"\x05files\x18\x01 \x01(\rR\x05files\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\x12@\n" +
 	"\aoutcome\x18\x03 \x01(\x0e2&.osixia.atoll.mdmreport.v1.SendOutcomeR\aoutcome\x12\x14\n" +
-	"\x05names\x18\x04 \x03(\tR\x05names\x12#\n" +
-	"\rnames_omitted\x18\x05 \x01(\rR\fnamesOmitted\"\xdc\x01\n" +
+	"\x05offer\x18\x06 \x01(\rR\x05offerJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x05namesR\rnames_omitted\"l\n" +
+	"\bFileSent\x12\x14\n" +
+	"\x05offer\x18\x01 \x01(\rR\x05offer\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
+	"\x05bytes\x18\x03 \x01(\x04R\x05bytes\x12 \n" +
+	"\vinterrupted\x18\x04 \x01(\bR\vinterrupted\"\xd1\x01\n" +
+	"\rClipboardSend\x12<\n" +
+	"\x04kind\x18\x01 \x01(\x0e2(.osixia.atoll.mdmreport.v1.ClipboardKindR\x04kind\x12\x14\n" +
+	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x12\n" +
+	"\x04host\x18\x04 \x01(\tR\x04host\x12@\n" +
+	"\aoutcome\x18\x05 \x01(\x0e2&.osixia.atoll.mdmreport.v1.SendOutcomeR\aoutcome\"\xc8\x01\n" +
+	"\aFailure\x12:\n" +
+	"\x04kind\x18\x01 \x01(\x0e2&.osixia.atoll.mdmreport.v1.FailureKindR\x04kind\x123\n" +
+	"\x02vm\x18\x02 \x01(\x0e2#.osixia.atoll.mdmreport.v1.SystemVmR\x02vm\x12\x12\n" +
+	"\x04unit\x18\x03 \x01(\tR\x04unit\x12\x1a\n" +
+	"\bpriority\x18\x04 \x01(\rR\bpriority\x12\x1c\n" +
+	"\tsubsystem\x18\x05 \x01(\tR\tsubsystem\"\x98\x02\n" +
+	"\vSystemAudit\x128\n" +
+	"\x04rule\x18\x01 \x01(\x0e2$.osixia.atoll.mdmreport.v1.AuditRuleR\x04rule\x12\x18\n" +
+	"\asyscall\x18\x02 \x01(\tR\asyscall\x12\x18\n" +
+	"\asuccess\x18\x03 \x01(\bR\asuccess\x12\x10\n" +
+	"\x03uid\x18\x04 \x01(\rR\x03uid\x12\x12\n" +
+	"\x04euid\x18\x05 \x01(\rR\x04euid\x12\x1b\n" +
+	"\tlogin_uid\x18\x06 \x01(\rR\bloginUid\x12\x18\n" +
+	"\aprogram\x18\a \x01(\tR\aprogram\x12>\n" +
+	"\x06change\x18\b \x01(\x0e2&.osixia.atoll.mdmreport.v1.AuditChangeR\x06change\"\xdc\x01\n" +
 	"\x0eDeviceDecision\x126\n" +
 	"\x03bus\x18\x01 \x01(\x0e2$.osixia.atoll.mdmreport.v1.DeviceBusR\x03bus\x129\n" +
 	"\x04kind\x18\x02 \x01(\x0e2%.osixia.atoll.mdmreport.v1.DeviceKindR\x04kind\x12?\n" +
@@ -1555,7 +2465,7 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x0eCHANGED_BY_MDM\x10\x01\x12\x1c\n" +
 	"\x18CHANGED_BY_ADMINISTRATOR\x10\x02\x12\x15\n" +
 	"\x11CHANGED_BY_IMPORT\x10\x03\x12\x15\n" +
-	"\x11CHANGED_BY_PERSON\x10\x04*\xd3\x01\n" +
+	"\x11CHANGED_BY_PERSON\x10\x04*\xca\x03\n" +
 	"\tAdminKind\x12\x1a\n" +
 	"\x16ADMIN_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ADMIN_KIND_MODE_OPENED\x10\x01\x12\x1b\n" +
@@ -1563,17 +2473,62 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x13ADMIN_KIND_CODE_SET\x10\x03\x12\x1b\n" +
 	"\x17ADMIN_KIND_CODE_CHANGED\x10\x04\x12\x1b\n" +
 	"\x17ADMIN_KIND_CODE_REMOVED\x10\x05\x12\x1e\n" +
-	"\x1aADMIN_KIND_VAULT_RECOVERED\x10\x06*\x91\x01\n" +
+	"\x1aADMIN_KIND_VAULT_RECOVERED\x10\x06\x12\"\n" +
+	"\x1eADMIN_KIND_RECOVERY_AUTHORIZED\x10\a\x12 \n" +
+	"\x1cADMIN_KIND_INITIAL_CODE_USED\x10\b\x12\x1d\n" +
+	"\x19ADMIN_KIND_KEY_REGISTERED\x10\t\x12\x1a\n" +
+	"\x16ADMIN_KIND_KEY_REMOVED\x10\n" +
+	"\x12\x1b\n" +
+	"\x17ADMIN_KIND_TPM_UNLOCKED\x10\v\x12\x1e\n" +
+	"\x1aADMIN_KIND_PERSON_ADMITTED\x10\f\x12\x19\n" +
+	"\x15ADMIN_KIND_CODE_DRAWN\x10\r\x12\x1c\n" +
+	"\x18ADMIN_KIND_CODE_REPLACED\x10\x0e*\xab\x01\n" +
 	"\vSendOutcome\x12\x1c\n" +
 	"\x18SEND_OUTCOME_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11SEND_OUTCOME_SENT\x10\x01\x12\x18\n" +
 	"\x14SEND_OUTCOME_REFUSED\x10\x02\x12\x17\n" +
 	"\x13SEND_OUTCOME_FAILED\x10\x03\x12\x1a\n" +
-	"\x16SEND_OUTCOME_CANCELLED\x10\x04*U\n" +
+	"\x16SEND_OUTCOME_CANCELLED\x10\x04\x12\x18\n" +
+	"\x14SEND_OUTCOME_STARTED\x10\x05*a\n" +
+	"\rClipboardKind\x12\x1e\n" +
+	"\x1aCLIPBOARD_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13CLIPBOARD_KIND_TEXT\x10\x01\x12\x17\n" +
+	"\x13CLIPBOARD_KIND_LINK\x10\x02*\xcd\x01\n" +
+	"\vFailureKind\x12\x1c\n" +
+	"\x18FAILURE_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bFAILURE_KIND_SYSTEM_VM_DOWN\x10\x01\x12\x1d\n" +
+	"\x19FAILURE_KIND_SYSTEM_VM_UP\x10\x02\x12\x1f\n" +
+	"\x1bFAILURE_KIND_SERVICE_FAILED\x10\x03\x12 \n" +
+	"\x1cFAILURE_KIND_PROGRAM_CRASHED\x10\x04\x12\x1d\n" +
+	"\x19FAILURE_KIND_KERNEL_ERROR\x10\x05*\xca\x02\n" +
+	"\tAuditRule\x12\x1a\n" +
+	"\x16AUDIT_RULE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13AUDIT_RULE_IDENTITY\x10\x01\x12\x1c\n" +
+	"\x18AUDIT_RULE_SYSTEM_CONFIG\x10\x02\x12\x17\n" +
+	"\x13AUDIT_RULE_APPARMOR\x10\x03\x12\x18\n" +
+	"\x14AUDIT_RULE_DISK_KEYS\x10\x04\x12\x14\n" +
+	"\x10AUDIT_RULE_AUDIT\x10\x05\x12\x13\n" +
+	"\x0fAUDIT_RULE_TIME\x10\x06\x12\x12\n" +
+	"\x0eAUDIT_RULE_ETC\x10\a\x12\x16\n" +
+	"\x12AUDIT_RULE_MODULES\x10\b\x12\x15\n" +
+	"\x11AUDIT_RULE_PTRACE\x10\t\x12\x18\n" +
+	"\x14AUDIT_RULE_LOW_LEVEL\x10\n" +
+	"\x12\x18\n" +
+	"\x14AUDIT_RULE_ROOT_EXEC\x10\v\x12\x15\n" +
+	"\x11AUDIT_RULE_MOUNTS\x10\f*\xec\x01\n" +
+	"\vAuditChange\x12\x1c\n" +
+	"\x18AUDIT_CHANGE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17AUDIT_CHANGE_RULE_ADDED\x10\x01\x12\x1d\n" +
+	"\x19AUDIT_CHANGE_RULE_REMOVED\x10\x02\x12\x1d\n" +
+	"\x19AUDIT_CHANGE_RULE_UPDATED\x10\x03\x12\x18\n" +
+	"\x14AUDIT_CHANGE_ENABLED\x10\x04\x12\x19\n" +
+	"\x15AUDIT_CHANGE_DISABLED\x10\x05\x12\x17\n" +
+	"\x13AUDIT_CHANGE_DAEMON\x10\x06\x12\x16\n" +
+	"\x12AUDIT_CHANGE_OTHER\x10\a*U\n" +
 	"\tDeviceBus\x12\x1a\n" +
 	"\x16DEVICE_BUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eDEVICE_BUS_USB\x10\x01\x12\x18\n" +
-	"\x14DEVICE_BUS_BLUETOOTH\x10\x02*\xe6\x02\n" +
+	"\x14DEVICE_BUS_BLUETOOTH\x10\x02*\xff\x02\n" +
 	"\n" +
 	"DeviceKind\x12\x1b\n" +
 	"\x17DEVICE_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
@@ -1590,7 +2545,8 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x12\x17\n" +
 	"\x13DEVICE_KIND_ADAPTER\x10\v\x12\x14\n" +
 	"\x10DEVICE_KIND_DOCK\x10\f\x12\x15\n" +
-	"\x11DEVICE_KIND_OTHER\x10\r*M\n" +
+	"\x11DEVICE_KIND_OTHER\x10\r\x12\x17\n" +
+	"\x13DEVICE_KIND_UNKNOWN\x10\x0e*M\n" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rDECISION_USED\x10\x01\x12\x14\n" +
@@ -1608,56 +2564,76 @@ func file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescData
 }
 
-var file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
+var file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_osixia_atoll_mdmreport_v1_mdmreport_proto_goTypes = []any{
-	(SystemVm)(0),          // 0: osixia.atoll.mdmreport.v1.SystemVm
-	(UpdateStatus)(0),      // 1: osixia.atoll.mdmreport.v1.UpdateStatus
-	(DocumentKind)(0),      // 2: osixia.atoll.mdmreport.v1.DocumentKind
-	(ChangedBy)(0),         // 3: osixia.atoll.mdmreport.v1.ChangedBy
-	(AdminKind)(0),         // 4: osixia.atoll.mdmreport.v1.AdminKind
-	(SendOutcome)(0),       // 5: osixia.atoll.mdmreport.v1.SendOutcome
-	(DeviceBus)(0),         // 6: osixia.atoll.mdmreport.v1.DeviceBus
-	(DeviceKind)(0),        // 7: osixia.atoll.mdmreport.v1.DeviceKind
-	(Decision)(0),          // 8: osixia.atoll.mdmreport.v1.Decision
-	(*DeviceState)(nil),    // 9: osixia.atoll.mdmreport.v1.DeviceState
-	(*Versions)(nil),       // 10: osixia.atoll.mdmreport.v1.Versions
-	(*SystemImage)(nil),    // 11: osixia.atoll.mdmreport.v1.SystemImage
-	(*SystemUpdate)(nil),   // 12: osixia.atoll.mdmreport.v1.SystemUpdate
-	(*Protections)(nil),    // 13: osixia.atoll.mdmreport.v1.Protections
-	(*Person)(nil),         // 14: osixia.atoll.mdmreport.v1.Person
-	(*Islet)(nil),          // 15: osixia.atoll.mdmreport.v1.Islet
-	(*AuditEvent)(nil),     // 16: osixia.atoll.mdmreport.v1.AuditEvent
-	(*PolicyChange)(nil),   // 17: osixia.atoll.mdmreport.v1.PolicyChange
-	(*AdminOperation)(nil), // 18: osixia.atoll.mdmreport.v1.AdminOperation
-	(*FileSend)(nil),       // 19: osixia.atoll.mdmreport.v1.FileSend
-	(*DeviceDecision)(nil), // 20: osixia.atoll.mdmreport.v1.DeviceDecision
+	(SystemVm)(0),                     // 0: osixia.atoll.mdmreport.v1.SystemVm
+	(UpdateStatus)(0),                 // 1: osixia.atoll.mdmreport.v1.UpdateStatus
+	(DocumentKind)(0),                 // 2: osixia.atoll.mdmreport.v1.DocumentKind
+	(ChangedBy)(0),                    // 3: osixia.atoll.mdmreport.v1.ChangedBy
+	(AdminKind)(0),                    // 4: osixia.atoll.mdmreport.v1.AdminKind
+	(SendOutcome)(0),                  // 5: osixia.atoll.mdmreport.v1.SendOutcome
+	(ClipboardKind)(0),                // 6: osixia.atoll.mdmreport.v1.ClipboardKind
+	(FailureKind)(0),                  // 7: osixia.atoll.mdmreport.v1.FailureKind
+	(AuditRule)(0),                    // 8: osixia.atoll.mdmreport.v1.AuditRule
+	(AuditChange)(0),                  // 9: osixia.atoll.mdmreport.v1.AuditChange
+	(DeviceBus)(0),                    // 10: osixia.atoll.mdmreport.v1.DeviceBus
+	(DeviceKind)(0),                   // 11: osixia.atoll.mdmreport.v1.DeviceKind
+	(Decision)(0),                     // 12: osixia.atoll.mdmreport.v1.Decision
+	(*DeviceState)(nil),               // 13: osixia.atoll.mdmreport.v1.DeviceState
+	(*Versions)(nil),                  // 14: osixia.atoll.mdmreport.v1.Versions
+	(*SystemImage)(nil),               // 15: osixia.atoll.mdmreport.v1.SystemImage
+	(*SystemUpdate)(nil),              // 16: osixia.atoll.mdmreport.v1.SystemUpdate
+	(*Protections)(nil),               // 17: osixia.atoll.mdmreport.v1.Protections
+	(*AdministratorCodeChange)(nil),   // 18: osixia.atoll.mdmreport.v1.AdministratorCodeChange
+	(*AdministratorCodeReceived)(nil), // 19: osixia.atoll.mdmreport.v1.AdministratorCodeReceived
+	(*Person)(nil),                    // 20: osixia.atoll.mdmreport.v1.Person
+	(*Islet)(nil),                     // 21: osixia.atoll.mdmreport.v1.Islet
+	(*AuditEvent)(nil),                // 22: osixia.atoll.mdmreport.v1.AuditEvent
+	(*PolicyChange)(nil),              // 23: osixia.atoll.mdmreport.v1.PolicyChange
+	(*AdminOperation)(nil),            // 24: osixia.atoll.mdmreport.v1.AdminOperation
+	(*FileSend)(nil),                  // 25: osixia.atoll.mdmreport.v1.FileSend
+	(*FileSent)(nil),                  // 26: osixia.atoll.mdmreport.v1.FileSent
+	(*ClipboardSend)(nil),             // 27: osixia.atoll.mdmreport.v1.ClipboardSend
+	(*Failure)(nil),                   // 28: osixia.atoll.mdmreport.v1.Failure
+	(*SystemAudit)(nil),               // 29: osixia.atoll.mdmreport.v1.SystemAudit
+	(*DeviceDecision)(nil),            // 30: osixia.atoll.mdmreport.v1.DeviceDecision
 }
 var file_osixia_atoll_mdmreport_v1_mdmreport_proto_depIdxs = []int32{
-	10, // 0: osixia.atoll.mdmreport.v1.DeviceState.versions:type_name -> osixia.atoll.mdmreport.v1.Versions
-	12, // 1: osixia.atoll.mdmreport.v1.DeviceState.update:type_name -> osixia.atoll.mdmreport.v1.SystemUpdate
-	13, // 2: osixia.atoll.mdmreport.v1.DeviceState.protections:type_name -> osixia.atoll.mdmreport.v1.Protections
-	14, // 3: osixia.atoll.mdmreport.v1.DeviceState.people:type_name -> osixia.atoll.mdmreport.v1.Person
-	11, // 4: osixia.atoll.mdmreport.v1.Versions.system_images:type_name -> osixia.atoll.mdmreport.v1.SystemImage
+	14, // 0: osixia.atoll.mdmreport.v1.DeviceState.versions:type_name -> osixia.atoll.mdmreport.v1.Versions
+	16, // 1: osixia.atoll.mdmreport.v1.DeviceState.update:type_name -> osixia.atoll.mdmreport.v1.SystemUpdate
+	17, // 2: osixia.atoll.mdmreport.v1.DeviceState.protections:type_name -> osixia.atoll.mdmreport.v1.Protections
+	20, // 3: osixia.atoll.mdmreport.v1.DeviceState.people:type_name -> osixia.atoll.mdmreport.v1.Person
+	15, // 4: osixia.atoll.mdmreport.v1.Versions.system_images:type_name -> osixia.atoll.mdmreport.v1.SystemImage
 	0,  // 5: osixia.atoll.mdmreport.v1.SystemImage.vm:type_name -> osixia.atoll.mdmreport.v1.SystemVm
 	1,  // 6: osixia.atoll.mdmreport.v1.SystemUpdate.status:type_name -> osixia.atoll.mdmreport.v1.UpdateStatus
-	15, // 7: osixia.atoll.mdmreport.v1.Person.islets:type_name -> osixia.atoll.mdmreport.v1.Islet
-	17, // 8: osixia.atoll.mdmreport.v1.AuditEvent.policy_change:type_name -> osixia.atoll.mdmreport.v1.PolicyChange
-	18, // 9: osixia.atoll.mdmreport.v1.AuditEvent.admin:type_name -> osixia.atoll.mdmreport.v1.AdminOperation
-	19, // 10: osixia.atoll.mdmreport.v1.AuditEvent.file_send:type_name -> osixia.atoll.mdmreport.v1.FileSend
-	20, // 11: osixia.atoll.mdmreport.v1.AuditEvent.device:type_name -> osixia.atoll.mdmreport.v1.DeviceDecision
-	2,  // 12: osixia.atoll.mdmreport.v1.PolicyChange.document:type_name -> osixia.atoll.mdmreport.v1.DocumentKind
-	3,  // 13: osixia.atoll.mdmreport.v1.PolicyChange.by:type_name -> osixia.atoll.mdmreport.v1.ChangedBy
-	4,  // 14: osixia.atoll.mdmreport.v1.AdminOperation.kind:type_name -> osixia.atoll.mdmreport.v1.AdminKind
-	5,  // 15: osixia.atoll.mdmreport.v1.FileSend.outcome:type_name -> osixia.atoll.mdmreport.v1.SendOutcome
-	6,  // 16: osixia.atoll.mdmreport.v1.DeviceDecision.bus:type_name -> osixia.atoll.mdmreport.v1.DeviceBus
-	7,  // 17: osixia.atoll.mdmreport.v1.DeviceDecision.kind:type_name -> osixia.atoll.mdmreport.v1.DeviceKind
-	8,  // 18: osixia.atoll.mdmreport.v1.DeviceDecision.decision:type_name -> osixia.atoll.mdmreport.v1.Decision
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	21, // 7: osixia.atoll.mdmreport.v1.Person.islets:type_name -> osixia.atoll.mdmreport.v1.Islet
+	23, // 8: osixia.atoll.mdmreport.v1.AuditEvent.policy_change:type_name -> osixia.atoll.mdmreport.v1.PolicyChange
+	24, // 9: osixia.atoll.mdmreport.v1.AuditEvent.admin:type_name -> osixia.atoll.mdmreport.v1.AdminOperation
+	25, // 10: osixia.atoll.mdmreport.v1.AuditEvent.file_send:type_name -> osixia.atoll.mdmreport.v1.FileSend
+	30, // 11: osixia.atoll.mdmreport.v1.AuditEvent.device:type_name -> osixia.atoll.mdmreport.v1.DeviceDecision
+	26, // 12: osixia.atoll.mdmreport.v1.AuditEvent.file_sent:type_name -> osixia.atoll.mdmreport.v1.FileSent
+	27, // 13: osixia.atoll.mdmreport.v1.AuditEvent.clipboard_send:type_name -> osixia.atoll.mdmreport.v1.ClipboardSend
+	28, // 14: osixia.atoll.mdmreport.v1.AuditEvent.failure:type_name -> osixia.atoll.mdmreport.v1.Failure
+	29, // 15: osixia.atoll.mdmreport.v1.AuditEvent.system_audit:type_name -> osixia.atoll.mdmreport.v1.SystemAudit
+	2,  // 16: osixia.atoll.mdmreport.v1.PolicyChange.document:type_name -> osixia.atoll.mdmreport.v1.DocumentKind
+	3,  // 17: osixia.atoll.mdmreport.v1.PolicyChange.by:type_name -> osixia.atoll.mdmreport.v1.ChangedBy
+	4,  // 18: osixia.atoll.mdmreport.v1.AdminOperation.kind:type_name -> osixia.atoll.mdmreport.v1.AdminKind
+	5,  // 19: osixia.atoll.mdmreport.v1.FileSend.outcome:type_name -> osixia.atoll.mdmreport.v1.SendOutcome
+	6,  // 20: osixia.atoll.mdmreport.v1.ClipboardSend.kind:type_name -> osixia.atoll.mdmreport.v1.ClipboardKind
+	5,  // 21: osixia.atoll.mdmreport.v1.ClipboardSend.outcome:type_name -> osixia.atoll.mdmreport.v1.SendOutcome
+	7,  // 22: osixia.atoll.mdmreport.v1.Failure.kind:type_name -> osixia.atoll.mdmreport.v1.FailureKind
+	0,  // 23: osixia.atoll.mdmreport.v1.Failure.vm:type_name -> osixia.atoll.mdmreport.v1.SystemVm
+	8,  // 24: osixia.atoll.mdmreport.v1.SystemAudit.rule:type_name -> osixia.atoll.mdmreport.v1.AuditRule
+	9,  // 25: osixia.atoll.mdmreport.v1.SystemAudit.change:type_name -> osixia.atoll.mdmreport.v1.AuditChange
+	10, // 26: osixia.atoll.mdmreport.v1.DeviceDecision.bus:type_name -> osixia.atoll.mdmreport.v1.DeviceBus
+	11, // 27: osixia.atoll.mdmreport.v1.DeviceDecision.kind:type_name -> osixia.atoll.mdmreport.v1.DeviceKind
+	12, // 28: osixia.atoll.mdmreport.v1.DeviceDecision.decision:type_name -> osixia.atoll.mdmreport.v1.Decision
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_mdmreport_v1_mdmreport_proto_init() }
@@ -1665,19 +2641,23 @@ func file_osixia_atoll_mdmreport_v1_mdmreport_proto_init() {
 	if File_osixia_atoll_mdmreport_v1_mdmreport_proto != nil {
 		return
 	}
-	file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[7].OneofWrappers = []any{
+	file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[9].OneofWrappers = []any{
 		(*AuditEvent_PolicyChange)(nil),
 		(*AuditEvent_Admin)(nil),
 		(*AuditEvent_FileSend)(nil),
 		(*AuditEvent_Device)(nil),
+		(*AuditEvent_FileSent)(nil),
+		(*AuditEvent_ClipboardSend)(nil),
+		(*AuditEvent_Failure)(nil),
+		(*AuditEvent_SystemAudit)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc), len(file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc)),
-			NumEnums:      9,
-			NumMessages:   12,
+			NumEnums:      13,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -49,7 +49,9 @@ func TestParseHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !h.Sealed || h.Signed || len(h.Provisional) != 1 || h.Provisional[0] != 1 || h.Chain != nil {
+	// A lock bound to PCR 7 alone, or to PCR 7 and 11 by value, is none
+	// of ours.
+	if h.Sealed || h.Signed || len(h.Provisional) != 1 || h.Provisional[0] != 1 || h.Chain != nil {
 		t.Fatalf("%+v", h)
 	}
 	// PCR 7 and the signed policy of PCR 11: sealed and signed, its SRK
@@ -58,7 +60,7 @@ func TestParseHeader(t *testing.T) {
 		"0":{"type":"systemd-tpm2","keyslots":["1"],"tpm2-pcrs":[],"tpm2_pubkey_pcrs":[11],"tpm2_pubkey":"cHVi"},
 		"1":{"type":"systemd-tpm2","keyslots":["2"],"tpm2-pcrs":[7],"tpm2_pubkey_pcrs":[11],"tpm2_pubkey":"cHVi","tpm2_srk":"` + base64.StdEncoding.EncodeToString(kept) + `"},
 		"2":{"type":"systemd-tpm2","keyslots":["3"],"tpm2-pcrs":[7],"tpm2_pubkey_pcrs":[11]}}}`
-	if h, err := ParseHeader([]byte(signed)); err != nil || !h.Sealed || !h.Signed || len(h.Provisional) != 0 || !h.SameTPM(srk) {
+	if h, err = ParseHeader([]byte(signed)); err != nil || !h.Sealed || !h.Signed || len(h.Provisional) != 0 || !h.SameTPM(srk) {
 		t.Fatalf("%+v %v", h, err)
 	}
 	other := append([]byte(nil), srk...)
@@ -91,40 +93,30 @@ func TestParseHeader(t *testing.T) {
 	}
 }
 
-// The digest of the key the installation drew, noted in a token, tells
-// whether it is renewed: not while a reencryption goes on, nor while a
-// key of the header is still it.
-func TestStartKey(t *testing.T) {
-	old := KeyDigest{Salt: "c2FsdA==", Digest: "b2xk"}
-	renewed := KeyDigest{Salt: "c2FsdA==", Digest: "bmV3"}
-	header := func(reencrypting bool, digests ...KeyDigest) Header {
-		meta := map[string]any{"tokens": map[string]json.RawMessage{
-			"3": StartKeyJSON(old),
-			"1": json.RawMessage(`{"type":"systemd-tpm2","keyslots":["2"],"tpm2-pcrs":[7]}`),
-		}}
-		d := map[string]KeyDigest{}
-		for i, k := range digests {
-			d[strconv.Itoa(i)] = k
-		}
-		meta["digests"] = d
-		if reencrypting {
-			meta["config"] = map[string]any{"requirements": map[string]any{"mandatory": []string{"online-reencrypt-v2"}}}
-		}
-		b, _ := json.Marshal(meta)
-		h, err := ParseHeader(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return h
+// The note of the cleared TPM gives the key slot of the provisional lock
+// sealed after the clear; the provisional locks are read apart from the
+// one bound to PCR 7 alone, which is none of ours.
+func TestClearedNote(t *testing.T) {
+	meta, _ := json.Marshal(map[string]any{"tokens": map[string]json.RawMessage{
+		"0": json.RawMessage(`{"type":"systemd-tpm2","keyslots":["1"],"tpm2-pcrs":[]}`),
+		"1": json.RawMessage(`{"type":"systemd-tpm2","keyslots":["4"],"tpm2-pcrs":[]}`),
+		"2": json.RawMessage(`{"type":"systemd-tpm2","keyslots":["2"],"tpm2-pcrs":[7]}`),
+		"3": ClearedJSON(ClearedLock{Slot: 4}),
+	}})
+	h, err := ParseHeader(meta)
+	if err != nil {
+		t.Fatal(err)
 	}
-	h := header(false, old)
-	if h.Renewed() || len(h.StartKeyTokens) != 1 || h.StartKeyTokens[0] != 3 || len(h.Bare) != 1 || h.Bare[0] != 2 || h.BareTokens[0] != 1 || h.Signed {
+	if h.Cleared == nil || h.Cleared.Slot != 4 || len(h.ClearedTokens) != 1 || h.ClearedTokens[0] != 3 || strconv.Itoa(len(h.Provisional)) != "2" || h.Provisional[0] != 1 || h.Sealed || h.Signed {
 		t.Fatalf("%+v", h)
 	}
-	if header(true, old, renewed).Renewed() || header(true, renewed).Renewed() || !header(false, renewed).Renewed() {
-		t.Fatal("renewed")
-	}
-	if _, err := ParseHeader([]byte(`{"tokens":{"3":{"type":"osixia-atoll-start-key","keyslots":[],"salt":"","digest":"x"}}}`)); err == nil {
-		t.Fatal("empty digest read")
+	for _, bad := range []string{
+		`{"tokens":{"3":{"type":"osixia-atoll-tpm-cleared","keyslots":[]}}}`,
+		`{"tokens":{"3":{"type":"osixia-atoll-tpm-cleared","keyslots":[],"slot":32}}}`,
+		`{"tokens":{"3":{"type":"osixia-atoll-tpm-cleared","keyslots":[],"slot":1},"4":{"type":"osixia-atoll-tpm-cleared","keyslots":[],"slot":2}}}`,
+	} {
+		if _, err := ParseHeader([]byte(bad)); err == nil {
+			t.Fatalf("read: %s", bad)
+		}
 	}
 }

@@ -1,0 +1,69 @@
+# Installed as /etc/apparmor.d/osixia-atoll-seal-disks by the package
+# osixia-atoll-agent: the profile of osixia-atoll-agent --seal-disks, the
+# first start of the lock of root and its binding to Secure Boot, before
+# the agent at each of its starts on our ISO
+# (osixia-atoll-seal-disks.service, ARCHITECTURE.md 6.0.1, « Premier
+# démarrage »), in complain mode until it is tried there. Named without a
+# path: its unit alone gives it (AppArmorProfile=).
+#
+# With osixia-atoll-dbx and osixia-atoll-root-lock, the only profiles of
+# Atoll that give the key of root and the LUKS header of root: to
+# cryptsetup and systemd-cryptenroll, which inherit it (ix). Beside them,
+# the TPM it clears, the variables of the firmware and the UKIs of the EFI
+# partition read, and its two marks for the agent.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-seal-disks flags=(complain) {
+  #include <abstractions/base>
+
+  # The capabilities of its unit (CapabilityBoundingSet=): the device
+  # mapper and the memory cryptsetup locks; the TPM, owned by its group.
+  capability sys_admin,
+  capability ipc_lock,
+  capability dac_override,
+
+  # No network (RestrictAddressFamilies= of its unit).
+  network unix stream,
+  network netlink raw,
+  signal (receive) peer=unconfined,
+
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
+  /usr/{bin,sbin}/cryptsetup ix,
+  /usr/bin/systemd-cryptenroll ix,
+  /etc/tpm2-tss/{,**} r,
+
+  # The keys of the product and the key of the policy of the PCR 11.
+  /usr/lib/osixia-atoll/secureboot/{,**} r,
+  # The variables of the firmware, the measures of the TPM, root and its
+  # partition, read.
+  /sys/** r,
+  @{PROC}/cmdline r,
+  @{PROC}/@{pid}/{mountinfo,mounts} r,
+  /run/udev/{,**} r,
+  # The UKIs of the EFI partition, read.
+  /efi/ r,
+  /efi/EFI/{,**} r,
+  # Its marks for the agent (the lock left provisional, the TPM ready),
+  # the lock it shares with the lock of root and dbx.
+  /run/osixia-atoll/ r,
+  /run/osixia-atoll/{provisional-lock,tpm-ready} rw,
+  /run/osixia-atoll-root.lock rwk,
+  /run/cryptsetup/{,**} rwk,
+
+  # The key of root and its LUKS header, for cryptsetup and
+  # systemd-cryptenroll; the TPM, cleared and sealed to.
+  /etc/cryptsetup-keys.d/ r,
+  /etc/cryptsetup-keys.d/osixia-atoll-root.key r,
+  /dev/tpmrm0 rw,
+  /dev/mapper/ r,
+  /dev/mapper/{control,root} rw,
+  /dev/dm-[0-9]* r,
+  /dev/{sd[a-z]*,vd[a-z]*,nvme[0-9]*,mmcblk[0-9]*} rwk,
+
+  # Neither a variable of the firmware written, nor the state of Atoll,
+  # nor the vaults, nor a shell: what no rule above gives is noted now and
+  # refused once the profile is enforced.
+}

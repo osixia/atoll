@@ -1,1 +1,2 @@
 bin/osixia-atoll-ui usr/libexec/osixia-atoll/
+ui/deploy/apparmor/osixia-atoll-ui etc/apparmor.d/

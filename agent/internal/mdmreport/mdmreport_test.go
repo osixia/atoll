@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -65,98 +64,42 @@ func TestState(t *testing.T) {
 	noneOfNever(t, s)
 }
 
-func TestEvents(t *testing.T) {
-	at := time.Unix(1790000000, 0)
-	send := Event{Time: at, FileSend: &FileSend{Files: 3, Bytes: 4096, Outcome: agentv1.FileSendState_OUTCOME_SENT,
-		Paths: []string{"Documents/rapport.odt", "photo.jpg", "dossier/" + never[1] + "\x1b[2J"}}}
-	e, ok := Convert(send)
-	f := e.GetFileSend()
-	if !ok || e.TimeUnix != 1790000000 || f.Files != 3 || f.Bytes != 4096 || f.Outcome != mdmreportv1.SendOutcome_SEND_OUTCOME_SENT ||
-		!slices.Equal(f.Names, []string{"rapport.odt", "photo.jpg"}) || f.NamesOmitted != 1 {
-		t.Fatalf("send: %v", e)
-	}
-	noneOfNever(t, e)
-	if e, _ := Convert(Event{FileSend: &FileSend{Refused: true}}); e.GetFileSend().Outcome != mdmreportv1.SendOutcome_SEND_OUTCOME_REFUSED {
-		t.Fatalf("refused: %v", e)
-	}
-
-	device := Event{Time: at, Device: &Device{Bus: "usb", Kind: "storage", Used: true, Serial: "AB12CD34"}}
-	e, _ = Convert(device)
-	d := e.GetDevice()
-	if d.Bus != mdmreportv1.DeviceBus_DEVICE_BUS_USB || d.Kind != mdmreportv1.DeviceKind_DEVICE_KIND_STORAGE || d.Decision != mdmreportv1.Decision_DECISION_USED || d.Serial != "AB12CD34" {
-		t.Fatalf("device: %v", d)
-	}
-	e, _ = Convert(Event{Device: &Device{Bus: "usb", Kind: "unknown", Serial: never[1]}})
-	if d := e.GetDevice(); d.Serial != "" || d.Kind != mdmreportv1.DeviceKind_DEVICE_KIND_UNSPECIFIED || d.Decision != mdmreportv1.Decision_DECISION_REFUSED {
-		t.Fatalf("serial with a space, kind unknown: %v", d)
-	}
-	if e, _ := Convert(Event{Device: &Device{Bus: "usb", Kind: "storage", Serial: strings.Repeat("A", MaxSerial+1)}}); e.GetDevice().Serial != "" {
-		t.Fatal("serial too long")
-	}
-
-	e, ok = Convert(Event{Policy: &PolicyChange{Document: "person", Person: "p1", By: mdmreportv1.ChangedBy_CHANGED_BY_MDM}})
-	if !ok || e.GetPolicyChange().Person != "p1" || e.GetPolicyChange().Document != mdmreportv1.DocumentKind_DOCUMENT_KIND_PERSON {
-		t.Fatalf("policy: %v", e)
-	}
-	if e, _ := Convert(Event{Policy: &PolicyChange{Document: "person", Person: never[0]}}); e.GetPolicyChange().Person != "" {
-		t.Fatal("a person not of the MDM given")
-	}
-	if _, ok := Convert(Event{Policy: &PolicyChange{Document: "other"}}); ok {
-		t.Fatal("document unknown")
-	}
-	if e, ok := Convert(Event{Admin: mdmreportv1.AdminKind_ADMIN_KIND_CODE_REFUSED}); !ok || e.GetAdmin().Kind != mdmreportv1.AdminKind_ADMIN_KIND_CODE_REFUSED {
-		t.Fatal("admin")
-	}
-	if _, ok := Convert(Event{Admin: 99}); ok {
-		t.Fatal("admin kind unknown")
-	}
-	if _, ok := Convert(Event{}); ok {
-		t.Fatal("event of no kind")
-	}
-}
-
-// The names of one send are bounded in number and in bytes.
-func TestNamesBounded(t *testing.T) {
-	paths := make([]string, MaxNames+10)
-	for i := range paths {
-		paths[i] = "f.txt"
-	}
-	e, _ := Convert(Event{FileSend: &FileSend{Paths: paths}})
-	if f := e.GetFileSend(); len(f.Names) != MaxNames || f.NamesOmitted != 10 {
-		t.Fatalf("%d names, %d omitted", len(f.Names), f.NamesOmitted)
-	}
-	long := strings.Repeat("a", 250)
-	paths = make([]string, MaxNamesBytes/250+5)
-	for i := range paths {
-		paths[i] = long
-	}
-	e, _ = Convert(Event{FileSend: &FileSend{Paths: paths}})
-	size := 0
-	for _, n := range e.GetFileSend().Names {
-		size += len(n)
-	}
-	if size > MaxNamesBytes || e.GetFileSend().NamesOmitted == 0 {
-		t.Fatalf("%d bytes of names", size)
-	}
-}
-
 // The contract has no field for « Jamais »: no bytes, and the texts are
 // only those reviewed here, each checked by a pattern or bounded in
-// mdmreport.go. A new text field fails this test until reviewed.
+// mdmreport.go or in agent/internal/mdmjournal. A new text field fails this test until reviewed.
 func TestNoFieldForNever(t *testing.T) {
 	want := []string{
+		"osixia.atoll.mdmreport.v1.AdminOperation.admin_key",
+		"osixia.atoll.mdmreport.v1.AdminOperation.session",
+		"osixia.atoll.mdmreport.v1.AdminOperation.target_key",
+		"osixia.atoll.mdmreport.v1.ClipboardSend.host",
+		"osixia.atoll.mdmreport.v1.ClipboardSend.sha256",
 		"osixia.atoll.mdmreport.v1.DeviceDecision.serial",
-		"osixia.atoll.mdmreport.v1.FileSend.names",
+		"osixia.atoll.mdmreport.v1.Failure.subsystem",
+		"osixia.atoll.mdmreport.v1.Failure.unit",
+		"osixia.atoll.mdmreport.v1.FileSent.name",
 		"osixia.atoll.mdmreport.v1.Islet.image",
 		"osixia.atoll.mdmreport.v1.Islet.key",
 		"osixia.atoll.mdmreport.v1.Islet.version",
 		"osixia.atoll.mdmreport.v1.Person.copied_from",
 		"osixia.atoll.mdmreport.v1.Person.id",
+		"osixia.atoll.mdmreport.v1.PolicyChange.admin_key",
 		"osixia.atoll.mdmreport.v1.PolicyChange.person",
+		"osixia.atoll.mdmreport.v1.PolicyChange.session",
+		"osixia.atoll.mdmreport.v1.SystemAudit.program",
+		"osixia.atoll.mdmreport.v1.SystemAudit.syscall",
 		"osixia.atoll.mdmreport.v1.SystemImage.version",
 		"osixia.atoll.mdmreport.v1.SystemUpdate.version",
 		"osixia.atoll.mdmreport.v1.Versions.atoll",
 		"osixia.atoll.mdmreport.v1.Versions.system",
+	}
+	// The bytes: the administrator code drawn, sealed for the MDM alone
+	// (ARCHITECTURE.md 12.10), and the identifiers of its changes.
+	sealed := []string{
+		"osixia.atoll.mdmreport.v1.AdministratorCodeChange.id",
+		"osixia.atoll.mdmreport.v1.AdministratorCodeChange.sealed",
+		"osixia.atoll.mdmreport.v1.AdministratorCodeReceived.id",
+		"osixia.atoll.mdmreport.v1.Protections.administrator_code_id",
 	}
 	var texts []string
 	messages := mdmreportv1.File_osixia_atoll_mdmreport_v1_mdmreport_proto.Messages()
@@ -167,7 +110,11 @@ func TestNoFieldForNever(t *testing.T) {
 			switch f.Kind() {
 			case protoreflect.StringKind:
 				texts = append(texts, string(f.FullName()))
-			case protoreflect.BytesKind, protoreflect.GroupKind:
+			case protoreflect.BytesKind:
+				if !slices.Contains(sealed, string(f.FullName())) {
+					t.Errorf("%s: %v", f.FullName(), f.Kind())
+				}
+			case protoreflect.GroupKind:
 				t.Errorf("%s: %v", f.FullName(), f.Kind())
 			case protoreflect.MessageKind:
 				if f.Message().ParentFile() != messages.Get(i).ParentFile() {

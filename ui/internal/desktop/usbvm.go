@@ -26,7 +26,6 @@ func usbVM(vm *agentv1.UsbVm) hostsettings.USBVM {
 	if vm == nil {
 		return state
 	}
-	state.Fallback = vm.Fallback
 	for _, r := range vm.Reserved {
 		state.Reserved = append(state.Reserved, fmt.Sprintf("%04x:%04x", r>>16, r&0xffff))
 	}

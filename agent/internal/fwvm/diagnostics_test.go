@@ -10,8 +10,12 @@ import (
 
 func TestDiagnosticsWaitsForLatestAppliedPlan(t *testing.T) {
 	m := &Manager{}
+	if m.DiagnosticState() != agentv1.DiagnosticState_DIAGNOSTIC_STATE_STARTING {
+		t.Fatal("a VM not yet connected is not starting")
+	}
+	m.down = true
 	if m.DiagnosticState() != agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE {
-		t.Fatal("disconnected VM is ready")
+		t.Fatal("a VM down is not unavailable")
 	}
 	a, b := net.Pipe()
 	defer a.Close()

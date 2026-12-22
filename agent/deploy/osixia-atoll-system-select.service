@@ -1,20 +1,23 @@
 [Unit]
-Description=Select the next Osixia Atoll boot at shutdown
-RefuseManualStop=yes
-ConditionKernelCommandLine=ostree
-ConditionKernelCommandLine=!osixia-atoll.install
-ConditionPathIsMountPoint=/efi
+Description=Publish the prepared Osixia Atoll boot for its trial at the next boot
+AssertKernelCommandLine=ostree
+AssertKernelCommandLine=!osixia-atoll.install
+AssertPathIsMountPoint=/efi
 RequiresMountsFor=/efi /sysroot/ostree /var/lib/osixia-atoll
-Before=osixia-atoll-agent.service
+Requisite=osixia-atoll-agent.service
+Requires=osixia-atoll-boot-ok.service
+After=osixia-atoll-agent.service osixia-atoll-boot-ok.service systemd-bless-boot.service osixia-atoll-system-stage.service
 
 [Service]
 Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/bin/true
-ExecStop=/usr/libexec/osixia-atoll/osixia-atoll-agent --select-system-boot
-TimeoutStopSec=15s
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --select-system-boot
+TimeoutStartSec=2min
 UMask=0077
 NoNewPrivileges=yes
+# Its AppArmor profile (apparmor/osixia-atoll-system-boot, ARCHITECTURE.md 10,
+# « Services »), in complain mode until tried on our ISO. « - »: without
+# AppArmor or the profile, it runs unconfined, the computer still starts.
+AppArmorProfile=-osixia-atoll-system-boot
 CapabilityBoundingSet=
 PrivateNetwork=yes
 RestrictAddressFamilies=none
@@ -31,4 +34,4 @@ RestrictNamespaces=yes
 LockPersonality=yes
 ReadWritePaths=/efi/EFI/Linux
 TemporaryFileSystem=/var/lib/osixia-atoll:ro
-BindReadOnlyPaths=-/var/lib/osixia-atoll/agent/policy -/var/lib/osixia-atoll/agent/islet-updates.json
+BindReadOnlyPaths=/var/lib/osixia-atoll/agent/policy /var/lib/osixia-atoll/agent/islet-updates.json

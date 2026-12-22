@@ -375,7 +375,11 @@ static gboolean screens_pending;
 
 static gboolean send_screens(gpointer data) {
 	screens_pending = FALSE;
-	if (main_channel) {
+	// A display can already show the boot screen before the guest agent
+	// connects. Only repeat the configuration once it can receive it.
+	gboolean connected = FALSE;
+	if (main_channel) g_object_get(main_channel, "agent-connected", &connected, NULL);
+	if (connected) {
 		spice_main_channel_send_monitor_config(main_channel);
 	}
 	return G_SOURCE_REMOVE;
@@ -493,7 +497,7 @@ func main() {
 	width := flag.Int("width", 1280, "width of the captive portal window")
 	height := flag.Int("height", 840, "height of the captive portal window")
 	waves := flag.String("waves", "", "directory of the waves of the banner of the captive portal: banner.css and the images it names")
-	screenshot := flag.String("screenshot", "", "development: save the first screen of the VM in this PNG file a few seconds after it shows, then end")
+	screenshot := flag.String("screenshot", "", "development: save the first screen of the VM in this PNG file a few seconds after it shows, then end; under its AppArmor profile, only /tmp/osixia-atoll-viewer-*.png")
 	size := flag.Float64("zoom", 1, "size of the screen of the captive portal window, from 1 to 2: its banner and its frame take it")
 	flag.Parse()
 	portal := *banner != ""
@@ -502,6 +506,17 @@ func main() {
 	if flag.NArg() != 0 || (*uri == "") == (*handoffSocket == "") || *uri != "" && !strings.HasPrefix(*uri, "spice+unix://") || *handoffSocket != "" && !filepath.IsAbs(*handoffSocket) || *environment == "" || !validID(*id) || *screens < 1 || *screens > 16 ||
 		portal && (*title == "" || *screens != 1 || *width < 320 || *height < 240) || !(*size >= 1 && *size <= 2) {
 		log.Fatal("usage: osixia-atoll-viewer (--uri spice+unix://SOCKET | --handoff SOCKET) --id ID --environment NAME [--screens N] [--banner TEXT --title TITLE --width W --height H [--waves DIR]]")
+	}
+	// Confined before reading anything of the VM (confine.go). The window
+	// of a portal, and a screenshot, keep the programs of gdk-pixbuf.
+	if err := requireProfile(); err != nil {
+		log.Fatal(err)
+	}
+	if err := reduceEnvironment(); err != nil {
+		log.Fatal(err)
+	}
+	if err := confine(!portal && *screenshot == ""); err != nil {
+		log.Fatal(err)
 	}
 	places, err := parsePlaces(*screenX, *screens)
 	if err != nil {

@@ -2,7 +2,10 @@ syntax = "proto3";
 package osixia.atoll.clipboardrelay.v1;
 option go_package = "github.com/osixia/atoll/agent/internal/clipboardrelayproto/v1;clipboardrelayv1";
 
-// Private SOCK_SEQPACKET control channel. Never contains clipboard bytes.
+// Private SOCK_SEQPACKET control channel. Never contains clipboard bytes:
+// a captured text gives only its size and SHA-256, a captured web address
+// only its host name, for the journal of osixia-atoll-agent (ARCHITECTURE.md
+// 11.7), which checks them as coming from an islet.
 // Deliver carries exactly one SCM_RIGHTS destination descriptor, supplied
 // only after osixia-atoll-agent rechecks its authorization. EOF cancels the relay.
 message Command {
@@ -16,4 +19,11 @@ message Report {
     STATUS_FAILED = 3;
   }
   Status status = 1;
+  // With STATUS_CAPTURED in the clipboard mode only: the size of the text
+  // and its SHA-256.
+  uint32 size = 2;
+  bytes sha256 = 3;
+  // With STATUS_CAPTURED in the clipboard-url mode only: the host name of
+  // the address, in lower case, never its path, query, fragment or port.
+  string host = 4;
 }

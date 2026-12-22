@@ -9,12 +9,13 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
+	"github.com/osixia/atoll/agent/internal/personaldir"
+	"github.com/osixia/atoll/agent/internal/usbvm"
 	"github.com/osixia/atoll/contracts/devices"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/strict"
-	"github.com/osixia/atoll/agent/internal/personaldir"
-	"github.com/osixia/atoll/agent/internal/usbvm"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -27,7 +28,7 @@ const maxRuleIslets = 64
 type deviceRules struct {
 	changed func()
 
-	mu    sync.Mutex
+	mu sync.Mutex
 	// files is the folder of osixia-atoll-agent in the space of the person open
 	// (ARCHITECTURE.md 2.1), Closed before it opens.
 	files personaldir.Files
@@ -368,6 +369,7 @@ func enforceDeviceRules(call func(context.Context, *agentv1.Request) *agentv1.Re
 			for _, d := range usb.Agent().Devices {
 				if d.BusId == req.Id {
 					if reason := s.refusal(d, req.Environment); reason != "" {
+						auditUSB(d, req.Environment, mdmjournal.DeviceRefused, rulesReason(d))
 						err = errors.New("Ce périphérique n’est pas autorisé dans cet îlot : " + reason + ".")
 						req = &agentv1.Request{ProtocolVersion: req.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
 					}

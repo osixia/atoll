@@ -2,4 +2,3 @@ bin/usbvm/vmlinuz usr/lib/osixia-atoll/vm/usbvm/
 bin/usbvm/initramfs.cpio usr/lib/osixia-atoll/vm/usbvm/
 bin/usbvm/SHA256SUMS usr/lib/osixia-atoll/vm/usbvm/
 bin/usbvm/VERSIONS usr/lib/osixia-atoll/vm/usbvm/
-agent/deploy/osixia-atoll-vhci.conf usr/lib/modules-load.d/

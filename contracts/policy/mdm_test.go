@@ -217,12 +217,12 @@ func TestLocalizePolicy(t *testing.T) {
 
 func TestLocalizeComputer(t *testing.T) {
 	m := &MDMLayer[Computer]{
-		Document: Computer{Export: &Setting[bool]{Value: false}, USBFallbackOff: &Setting[bool]{Value: true}, BlockedModules: &Setting[[]string]{Value: []string{"usb_storage"}}},
+		Document: Computer{Export: &Setting[bool]{Value: false}, StartSound: &Setting[bool]{Value: false}, BlockedModules: &Setting[[]string]{Value: []string{"usb_storage"}}},
 		Locks:    map[string]Lock{"export": LockPerson, "blockedModules": LockAll},
 	}
 	former := Computer{}
 	shown := ResolveComputer(former, m)
-	if shown.ExportAllowed() || shown.USBFallback() || !reflect.DeepEqual(shown.Locked, map[string]Lock{"export": LockPerson, "blockedModules": LockAll}) {
+	if shown.ExportAllowed() || shown.StartSoundOn() || !reflect.DeepEqual(shown.Locked, map[string]Lock{"export": LockPerson, "blockedModules": LockAll}) {
 		t.Fatalf("in force %+v", shown)
 	}
 	asked := shown
@@ -232,12 +232,12 @@ func TestLocalizeComputer(t *testing.T) {
 	}
 	asked = shown
 	asked.Export = &Setting[bool]{Value: true}
-	asked.USBFallbackOff = &Setting[bool]{Value: false}
+	asked.StartSound = &Setting[bool]{Value: true}
 	next, err := LocalizeComputer(former, asked, m, Administer)
-	if err != nil || !slices.Equal(next.Lifted, []string{"export"}) || next.USBFallbackOff == nil || next.USBFallbackOff.Value {
+	if err != nil || !slices.Equal(next.Lifted, []string{"export"}) || next.StartSound == nil || !next.StartSound.Value {
 		t.Fatalf("lifted %+v %v", next, err)
 	}
-	if now := ResolveComputer(next, m); !now.ExportAllowed() || !now.USBFallback() || now.Locked["export"] != "" {
+	if now := ResolveComputer(next, m); !now.ExportAllowed() || !now.StartSoundOn() || now.Locked["export"] != "" {
 		t.Fatalf("after lifting %+v", now)
 	}
 	// The administrator imposing all at once: folded, each setting its own.

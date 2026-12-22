@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -34,7 +35,8 @@ func aliasBus(alias string) (string, bool) {
 type usbRelays interface {
 	AttachToUID(busID, environment string, uid int) error
 	Camera(busID string) bool
-	Detach(busID string)
+	// DetachBecause takes the device back for reason, of mdmjournal.
+	DetachBecause(busID, reason string)
 }
 
 // errComputerLocked refuses a device to an islet while locked, or whose
@@ -62,13 +64,13 @@ func (d *managedIslet) attachUSB(ctx context.Context, vm usbRelays, id, bus stri
 		err = d.redirectUSB(ctx, bus, vm.Camera(bus))
 	}
 	if err != nil {
-		vm.Detach(bus)
+		vm.DetachBecause(bus, mdmjournal.ReasonFailed)
 		return err
 	}
 	if locked() {
 		// The relay closed first, the islet gets no stream, even if its
 		// redirection cannot be taken out.
-		if err := d.detachUSB(ctx, vm, id, bus); err != nil {
+		if err := d.detachUSB(ctx, vm, id, bus, mdmjournal.ReasonLocked); err != nil {
 			log.Printf("managed islet: %s not taken back from %s at the lock: %v", bus, id, err)
 		}
 		return errComputerLocked
@@ -139,8 +141,8 @@ func freeUSB2Port(definition []byte) string {
 	return ""
 }
 
-func (d *managedIslet) detachUSB(ctx context.Context, vm usbRelays, id, bus string) error {
-	vm.Detach(bus)
+func (d *managedIslet) detachUSB(ctx context.Context, vm usbRelays, id, bus, reason string) error {
+	vm.DetachBecause(bus, reason)
 	if !usbvm.ValidBusID(bus) {
 		return errors.New("Périphérique USB inconnu.")
 	}

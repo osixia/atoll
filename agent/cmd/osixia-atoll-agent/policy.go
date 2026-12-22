@@ -136,7 +136,7 @@ func setPolicy(store *policystore.Store, person string, r *agentv1.Request) (boo
 	}
 	changed, err := store.Set(person, p)
 	if changed {
-		log.Printf("policy: %s changed", person)
+		log.Printf("policy-person-changed for=%s%s", person, imputed())
 	}
 	return changed, err
 }
@@ -149,9 +149,14 @@ func setComputer(store *policystore.Store, r *agentv1.Request) (bool, error) {
 			return false, err
 		}
 	}
+	// On our ISO, the administrator never forbids a module Atoll needs,
+	// named or a driver of the hardware cut (blocked_modules.go).
+	if err := refuseNeededModules(c.ForbiddenModules(), store.ShownComputer().ForbiddenModules()); err != nil {
+		return false, err
+	}
 	changed, err := store.SetComputer(c)
 	if changed {
-		log.Printf("policy: configuration of the computer changed")
+		log.Printf("policy-computer-changed%s", imputed())
 	}
 	return changed, err
 }
@@ -166,7 +171,7 @@ func setOrganization(store *policystore.Store, r *agentv1.Request) (bool, error)
 	}
 	changed, err := store.SetOrganization(o)
 	if changed {
-		log.Printf("policy: configuration of the organisation changed")
+		log.Printf("policy-organization-changed%s", imputed())
 	}
 	return changed, err
 }

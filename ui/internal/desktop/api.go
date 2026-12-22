@@ -219,51 +219,22 @@ func (p *API) network(err error) error {
 // restarts it (ARCHITECTURE.md 11.1.2). An environment that does not close
 // holds the shutdown back; force, which the interface asks first, stops
 // those at once.
+// A system update prepared takes effect at the next start whatever the
+// shutdown: nothing is chosen here (ARCHITECTURE.md 13.3, « Prise
+// d’effet »).
 func (p *API) Shutdown(restart, force bool) error {
-	return p.shutdown(restart, force, "")
-}
-
-func (p *API) ShutdownWithUpdate(restart, force bool, version string) error {
-	u := p.app.systemUpdateShown()
-	if u == nil || version == "" || version != u.Prepared {
-		return errNoSystem
-	}
-	return p.shutdown(restart, force, version)
-}
-
-func (p *API) shutdown(restart, force bool, version string) error {
 	how := "off"
 	if restart {
 		how = "restart"
 	}
-	p.app.startLeaving(how, version)
+	p.app.startLeaving(how)
 	if leaving, err := p.closeToLeave(force); err != nil || !leaving {
 		p.app.leavingStopped(err)
 		return stuckOnly(err)
 	}
-	// Do not arm a trial while a person can still cancel a stuck close.
-	choose := func(v string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return p.app.Agent.SelectSystemUpdate(ctx, v)
-	}
-	failed := func(err error, message string) error {
-		if version != "" {
-			if resetErr := choose(""); resetErr != nil {
-				message += " La mise à jour pourrait démarrer au prochain redémarrage."
-				err = errors.Join(err, resetErr)
-			}
-		}
-		p.app.shutdownFailed(message)
-		return err
-	}
-	if version != "" {
-		if err := choose(version); err != nil {
-			return failed(err, "Impossible de sélectionner cette mise à jour. Vérifiez les mises à jour avant de réessayer.")
-		}
-	}
 	if err := p.app.Station.Shutdown(restart); err != nil {
-		return failed(err, "Cet ordinateur reste allumé. Vérifiez si une fenêtre attend votre réponse, puis réessayez.")
+		p.app.shutdownFailed("Cet ordinateur reste allumé. Vérifiez si une fenêtre attend votre réponse, puis réessayez.")
+		return err
 	}
 	return nil
 }
@@ -277,7 +248,7 @@ func (p *API) Logout(force bool) error {
 	if p.app.onISO() {
 		return errors.New("Cet ordinateur s’éteint ou redémarre, sans fermer la session.")
 	}
-	p.app.startLeaving("session", "")
+	p.app.startLeaving("session")
 	if leaving, err := p.closeToLeave(force); err != nil || !leaving {
 		p.app.leavingStopped(err)
 		return stuckOnly(err)

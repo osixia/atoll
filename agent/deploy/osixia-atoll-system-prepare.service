@@ -16,6 +16,10 @@ Nice=15
 IOSchedulingClass=idle
 UMask=0077
 NoNewPrivileges=yes
+# Its AppArmor profile (apparmor/osixia-atoll-system-prepare, ARCHITECTURE.md 10,
+# « Services »), in complain mode until tried on our ISO. « - »: without
+# AppArmor or the profile, it runs unconfined, the computer still starts.
+AppArmorProfile=-osixia-atoll-system-prepare
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_LINUX_IMMUTABLE CAP_SYS_ADMIN
 PrivateNetwork=yes
 RestrictAddressFamilies=none

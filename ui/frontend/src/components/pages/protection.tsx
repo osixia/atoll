@@ -7,7 +7,7 @@ import { DeviceItem, LendItem, lending, UseHereButton, useBorrowed } from '@/com
 import { api, isletName, type DockMode, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { LockSettings } from '@/components/lock-settings';
-import { BeforeOpeningSection, BlockedModulesSection } from '@/components/pages/administration';
+import { BeforeOpeningSection, BlockedModulesSection, HardwareOffSection } from '@/components/pages/administration';
 import { administrationShown } from '@/lib/admin';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
@@ -77,7 +77,7 @@ function notIsolated(state: State) {
 export function NotIsolatedItems({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const {reduced, exceptions, remembered, apart} = notIsolated(state);
   return <>
-    {reduced.map(({group, rows}) => <ReducedItem key={group.group} group={group} rows={rows} state={state} busy={busy} run={run}/>)}
+    {reduced.map(({group, rows}) => <ReducedItem key={group.group} group={group} rows={rows} state={state}/>)}
     {exceptions.map(d => <LendItem key={d.id} device={d} state={state} busy={busy} run={run}/>)}
     {remembered.map(r => <RememberedDockItem key={r.identity} dock={r} busy={busy} run={run}/>)}
     {apart && <UnprotectedItem holding={apart}/>}
@@ -112,6 +112,7 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
       {state.firmware && <FirmwareSection firmware={state.firmware}/>}
       <IsolationSections state={state} busy={busy} run={run} editable/>
       <BeforeOpeningSection state={state} busy={busy} run={run}/>
+      <HardwareOffSection state={state} busy={busy} run={run}/>
       <BlockedModulesSection state={state} busy={busy} run={run}/>
     </>}
   </div>;
@@ -182,18 +183,16 @@ function FirmwareSection({firmware}: {firmware: Firmware}) {
 }
 
 // A group the computer holds, wholly or in part: what it lets through, and
-// why; a protection that stopped, its retry.
+// why.
 const reducedWords: Record<ProtectionGroup, {title: string; risk: string}> = {
   network: {title: 'Le réseau', risk: 'Ce qui vient du réseau peut atteindre cet ordinateur.'},
   devices: {title: 'Les périphériques', risk: 'Ce que vous branchez ou jumelez peut atteindre cet ordinateur.'},
 };
 
-function ReducedItem({group, rows, state, busy, run}: {group: typeof groups[number]; rows: Holding[]; state: State; busy: boolean; run: Run}) {
-  const [retrying, setRetrying] = useState(false);
+function ReducedItem({group, rows, state}: {group: typeof groups[number]; rows: Holding[]; state: State}) {
   const words = reducedWords[group.group];
   // The whole group, or the functions of it the computer holds.
   const title = rows.length === group.functions.length ? words.title : wordsList(rows.map(h => functions[h.function].title));
-  const fallen = rows.filter(h => h.fallen);
   const cannot = rows.find(h => !h.vmPossible);
   const imposed = state.isolation?.[group.group] !== undefined || lockedForAll(state, 'isolation');
   // The person who can change it is sent to the administration; the others
@@ -201,7 +200,6 @@ function ReducedItem({group, rows, state, busy, run}: {group: typeof groups[numb
   const settable = !imposed && (administrationShown(state) || (!!state.admin?.available && !state.admin.protected));
   let why: ReactNode;
   if (rows.some(h => h.changing || h.trialUntil > 0)) why = 'Changement en cours…';
-  else if (fallen.length) why = <span className="text-warning">La protection s’est arrêtée : cet ordinateur a repris le relais.</span>;
   else if (cannot) why = cannot.whyNotVM || 'Cet ordinateur ne permet pas de l’isoler.';
   else why = settable ? 'Se règle dans Administration.' : `Décidé ${setBy(state, 'isolation')}.`;
   return <Item variant="outline" size="sm" className="flex-wrap">
@@ -210,12 +208,6 @@ function ReducedItem({group, rows, state, busy, run}: {group: typeof groups[numb
       <ItemTitle>{title}</ItemTitle>
       <ItemDescription className="line-clamp-none text-pretty">{words.risk} {why}</ItemDescription>
     </ItemContent>
-    {fallen.length > 0 && <ItemActions>
-      <Button size="sm" disabled={busy || retrying} onClick={() => {
-        setRetrying(true);
-        void run(async () => { for (const h of fallen) await api().RetryHolder(h.function); }).finally(() => setRetrying(false));
-      }}>{retrying && <Spinner/>}Réessayer</Button>
-    </ItemActions>}
   </Item>;
 }
 
@@ -232,23 +224,12 @@ export function IsolationSections({state, busy, run, editable = false}: {state: 
       const rows = group.functions.map(f => list.find(h => h.function === f)).filter((h): h is Holding => !!h);
       return rows.length > 0 && <SettingsSection key={group.group} icon={group.icon} title={group.title}>
         <GroupRow group={group} rows={rows} state={state} busy={busy || changing} run={run} editable={editable}/>
-        {rows.map(h => <FunctionRow key={h.function} holding={h} busy={busy} run={run}/>)}
+        {rows.map(h => <FunctionRow key={h.function} holding={h}/>)}
         {group.always?.map(a => <SettingsRow key={a.title} icon={a.icon} title={a.title} description={a.description}/>)}
-        {editable && group.group === 'devices' && state.usbFallback != null && <FallbackRow state={state} busy={busy} run={run}/>}
       </SettingsSection>;
     })}
     {trial && <TrialDialog holding={trial} busy={busy} run={run}/>}
   </>;
-}
-
-// Whether the computer takes back its USB plugs for its keyboards and mice
-// when their protection keeps stopping (ARCHITECTURE.md 11.6.1,
-// « Défaillance »): a setting of the computer.
-function FallbackRow({state, busy, run}: {state: State; busy: boolean; run: Run}) {
-  return <SettingsRow title="Claviers et souris de secours" htmlFor="usb-fallback" whole
-    description={`Si cette protection s’arrête plusieurs fois, cet ordinateur reprend ses prises USB pour les claviers et souris seulement. Sans cela, un ordinateur sans clavier intégré peut rester sans clavier jusqu’au redémarrage.${lockedForAll(state, 'usbFallbackOff') ? ' Réglé par votre organisation.' : ''}`}>
-    <Switch id="usb-fallback" checked={state.usbFallback ?? true} disabled={busy || lockedForAll(state, 'usbFallbackOff')} onCheckedChange={on => void run(() => api().SetUSBFallback(on))}/>
-  </SettingsRow>;
 }
 
 // Asked « Plus tard » to the security key the policy imposes: until the
@@ -396,7 +377,7 @@ function GroupRow({group, rows, state, busy, run, editable}: {group: typeof grou
   const changing = moving || asked !== null;
   const toward: Holder = asked ?? (apart ? 'computer' : 'vm');
   const imposed = state.isolation?.[group.group] !== undefined || lockedForAll(state, 'isolation');
-  const canIsolate = rows.some(h => h.holder === 'computer' && h.vmPossible && !h.fallen);
+  const canIsolate = rows.some(h => h.holder === 'computer' && h.vmPossible);
   const canGiveBack = rows.filter(h => h.holder === 'vm').every(h => h.computerPossible && !h.locked);
   const canSwitch = !imposed && (apart ? canGiveBack : canIsolate);
   let description: ReactNode = apart ? group.vm : group.computer;
@@ -440,20 +421,12 @@ function GroupRow({group, rows, state, busy, run, editable}: {group: typeof grou
   </>;
 }
 
-// Where a function of a group is, and why it cannot be isolated; a VM that
-// kept failing, its retry.
-function FunctionRow({holding: h, busy, run}: {holding: Holding; busy: boolean; run: Run}) {
-  const [retrying, setRetrying] = useState(false);
+// Where a function of a group is, and why it cannot be isolated.
+function FunctionRow({holding: h}: {holding: Holding}) {
   const words = functions[h.function];
   let description: ReactNode = h.holder === 'vm' ? words.vm : h.whyNotVM ? `${words.computer} ${h.whyNotVM}` : words.computer;
-  let action: ReactNode = null;
-  if (h.changing || h.trialUntil > 0) {
-    description = 'Changement en cours…';
-  } else if (h.fallen) {
-    description = <span className="text-warning">La protection s’est arrêtée : cet ordinateur a repris le relais.</span>;
-    action = <Button size="sm" disabled={busy || retrying} onClick={() => { setRetrying(true); void run(() => api().RetryHolder(h.function)).finally(() => setRetrying(false)); }}>{retrying && <Spinner/>}Réessayer</Button>;
-  }
-  return <SettingsRow icon={words.icon} title={words.title} description={description}>{action}</SettingsRow>;
+  if (h.changing || h.trialUntil > 0) description = 'Changement en cours…';
+  return <SettingsRow icon={words.icon} title={words.title} description={description}/>;
 }
 
 // Kept only once the person says all works, with the keyboard or the mouse

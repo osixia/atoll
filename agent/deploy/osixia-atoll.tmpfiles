@@ -23,6 +23,8 @@ d /var/lib/osixia-atoll/spaces 0755 root root -
 # there despite its UMask: their services read them under their own accounts;
 d /run/NetworkManager/conf.d 0755 root root -
 d /run/systemd/timesyncd.conf.d 0755 root root -
-# the Linux modules refused (ARCHITECTURE.md 10), kept in /etc so that the
-# rule holds from the next start, before the agent.
+# the Linux modules refused (ARCHITECTURE.md 10), and the retention of the
+# journal (ARCHITECTURE.md 13.2), kept in /etc so that the rule holds from
+# the next start, before the agent; the agent writes them on our ISO alone.
 d /etc/modprobe.d 0755 root root -
+d /etc/systemd/journald.conf.d 0755 root root -

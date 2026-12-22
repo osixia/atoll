@@ -90,6 +90,17 @@ L’interface n’utilise que des composants [shadcn/ui](https://ui.shadcn.com)
 natifs, ajoutés sans modification avec `npx shadcn@4.21.1 add …` (seuls les
 imports de `cn` pointent vers `@/lib/utils`), et le thème shadcn par défaut.
 
+Pour vérifier le démarrage des cinq images système déjà construites dans
+`bin/`, depuis la racine du dépôt avec accès à KVM, lancer sous Bash
+la commande suivante. Elle ne confie aucun périphérique USB du poste aux VM.
+
+```bash
+env OSIXIA_ATOLL_USBVM_DEVICE= OSIXIA_ATOLL_USBVM_TEST=1 \
+    OSIXIA_ATOLL_NETVM_TEST=1 OSIXIA_ATOLL_FWVM_TEST=1 \
+    OSIXIA_ATOLL_VPNVM_TEST=1 OSIXIA_ATOLL_BTVM_TEST=1 \
+    go test -count=1 -run '^TestBootImage$' -v ./agent/internal/{netvm,btvm,fwvm,vpnvm,usbvm}
+```
+
 ## Commandes complémentaires
 
 - `osixia-atoll` liste les commandes disponibles. En session ajoutée, `osixia-atoll recover` rend les périphériques à l’ordinateur (ARCHITECTURE.md, section 13.4).
@@ -119,8 +130,13 @@ avertit qu’elle n’est pas encore prise en charge. Sans cette variable
 Le [générateur](system-builder/cmd/osixia-atoll-sbom) relève la version Debian,
 les empreintes des fichiers installés par `dh_install`, les modules des exécutables
 Go, les composants npm retenus par la construction de chaque fenêtre et les
-versions fournies avec les images des VM système. Une image sans fichier
-`VERSIONS` est identifiée par son empreinte seule. Les licences Go et npm sont
+versions fournies avec les images des VM système. Pour le portail, la construction
+relève les paquets Debian installés après la configuration de la VM et vérifie
+la présence de Cage et de Firefox ESR. Une ancienne image sans `VERSIONS` reste
+utilisable en développement. Avant une publication, la reconstruire dans un
+dossier `bin/portal` vide avec `scripts/vm.sh image portal`. Le paquet de publication
+exige un inventaire et vérifie les empreintes du disque et de cet inventaire.
+Les licences Go et npm sont
 jointes dans le même dossier de documentation. Conserver le cache des modules
 et la chaîne Go de la compilation jusqu’à la fin de la construction.
 
@@ -132,7 +148,7 @@ l’inclure. Elle ne télécharge aucune licence.
 
 | Paquet | Contenu | Construit |
 | --- | --- | --- |
-| `osixia-atoll-agent` | `osixia-atoll-agent`, `osixia-atoll-file-relay`, la commande commune `osixia-atoll`, unité systemd, comptes, règles | une fois (statique) |
+| `osixia-atoll-agent` | `osixia-atoll-agent`, `osixia-atoll-file-relay`, `osixia-atoll-sound-relay`, la commande commune `osixia-atoll`, unité systemd, comptes, règles | une fois (statique) |
 | `osixia-atoll-recover` | programme privilégié de récupération, règle polkit et entrée de menu, en session ajoutée uniquement (ARCHITECTURE.md, section 13.4) | une fois (statique) |
 | `osixia-atoll-guest-gateway` | passerelle des invités, son compte et son unité durcie | une fois (statique) |
 | `osixia-atoll-ui` | `osixia-atoll-ui` avec son frontend | par version de distribution |

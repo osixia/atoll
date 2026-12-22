@@ -23,7 +23,6 @@ func TestReducedProtection(t *testing.T) {
 		{"waiting", []settings.Device{{Connected: true, Lend: "waiting"}}, nil, false},
 		{"lent and gone", []settings.Device{{Lend: "lent"}}, nil, false},
 		{"sockets kept", nil, []agentclient.Holding{{Function: "usb", Holder: "vm", UnprotectedKinds: []string{"storage"}}}, true},
-		{"fallen", nil, []agentclient.Holding{{Function: "network", Holder: "computer", Fallen: true}}, true},
 	} {
 		if got := reducedProtection(c.devices, c.holdings); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)

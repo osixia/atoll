@@ -44,9 +44,57 @@ func TestDiagnosticsIsReadOnlyAndSeparate(t *testing.T) {
 	if i := refused.Diagnostics[5]; i.Id != "islets" || i.State != agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED {
 		t.Fatal("islets refused by the agent should be failed")
 	}
-	call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+	snapshot := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 	if calls != 1 {
 		t.Fatal("ordinary calls must still be delegated")
+	}
+	// Every other response carries the state of the system VMs, without
+	// the islets nor any version (ARCHITECTURE.md 10.7).
+	if len(snapshot.Vpns) != 1 || len(snapshot.Diagnostics) != 4 {
+		t.Fatalf("snapshot: %v", snapshot.Diagnostics)
+	}
+	for i, id := range []string{"usbvm", "vpnvm", "fwvm", "netvm"} {
+		if c := snapshot.Diagnostics[i]; c.Id != id || c.Version != "" || len(c.Tools) != 0 {
+			t.Fatalf("snapshot component %d: %v", i, c)
+		}
+	}
+}
+
+// The state of a system VM in the responses: one not wanted is disabled,
+// one starting is not down, and its image is read once.
+func TestHealthOfTheSystemVMs(t *testing.T) {
+	dir := t.TempDir()
+	manifest := strings.Repeat("a", 64) + "  vmlinuz\n" + strings.Repeat("b", 64) + "  initramfs.cpio\n"
+	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	usb := &usbvm.Manager{Config: usbvm.Config{Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio")}}
+	fw := &fwvm.Manager{Config: fwvm.Config{Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio")}}
+	wantedUSB := false
+	call := withDiagnostics(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} },
+		func() *usbvm.Manager { return usb }, noVPN, func() *fwvm.Manager { return fw }, noNetwork, func() bool { return wantedUSB }, no, no)
+	r := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+	if c := r.Diagnostics[0]; c.State != agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED {
+		t.Fatalf("USB VM not wanted: %v", c)
+	}
+	wantedUSB = true
+	r = call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+	if c := r.Diagnostics[0]; c.State != agentv1.DiagnosticState_DIAGNOSTIC_STATE_STARTING {
+		t.Fatalf("USB VM not yet connected: %v", c)
+	}
+	if c := r.Diagnostics[2]; c.Id != "fwvm" || c.State != agentv1.DiagnosticState_DIAGNOSTIC_STATE_STARTING || len(c.Fingerprint) != 64 {
+		t.Fatalf("firewall VM: %v", c)
+	}
+	if c := r.Diagnostics[1]; c.Id != "vpnvm" || c.State != agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE || c.Fingerprint != "" {
+		t.Fatalf("VPN VM without image: %v", c)
+	}
+	// Read once: the manifest gone, the fingerprint stays.
+	if err := os.Remove(filepath.Join(dir, "SHA256SUMS")); err != nil {
+		t.Fatal(err)
+	}
+	r = call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+	if len(r.Diagnostics[2].Fingerprint) != 64 {
+		t.Fatal("the image read again")
 	}
 }
 

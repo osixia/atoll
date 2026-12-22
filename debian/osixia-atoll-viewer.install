@@ -1,1 +1,2 @@
 bin/osixia-atoll-viewer usr/libexec/osixia-atoll/
+ui/deploy/apparmor/osixia-atoll-viewer etc/apparmor.d/

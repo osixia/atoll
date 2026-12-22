@@ -260,7 +260,7 @@ func (m *Manager) bind(ctx context.Context, conn net.Conn) error {
 	}
 	defer unlock()
 	m.mu.Lock()
-	m.port, m.applied, m.failed = conn, 0, false
+	m.port, m.applied, m.failed, m.down = conn, 0, false, false
 	plan := m.plan
 	m.notifyLocked()
 	m.mu.Unlock()

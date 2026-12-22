@@ -187,8 +187,6 @@ func diagnosticState(state agentv1.DiagnosticState) string {
 		return "unavailable"
 	case agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED:
 		return "disabled"
-	case agentv1.DiagnosticState_DIAGNOSTIC_STATE_FALLBACK:
-		return "fallback"
 	case agentv1.DiagnosticState_DIAGNOSTIC_STATE_STARTING:
 		return "starting"
 	case agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED:

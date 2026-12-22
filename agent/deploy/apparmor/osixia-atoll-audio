@@ -1,0 +1,51 @@
+# Installed as /etc/apparmor.d/osixia-atoll-audio by the package
+# osixia-atoll-agent: the profile of the sound server of an islet, PipeWire
+# and its WirePlumber, which osixia-atoll-agent starts under the identity of
+# the islet (managed_audio.go, ARCHITECTURE.md 10.1). Attached by path to the
+# Atoll launcher only, which checks its label before executing PipeWire;
+# PipeWire and WirePlumber inherit it. In complain mode until it is tried on
+# our ISO: what it would refuse is written in the journal, nothing is
+# refused. It gives the server its socket and run directory, its
+# configuration, the libraries and modules it loads, and the two pipes of
+# its speaker and microphone; nothing of the session, the vaults nor the
+# other islets.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-audio /usr/libexec/osixia-atoll/osixia-atoll-audio flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice-strict>
+
+  /usr/libexec/osixia-atoll/osixia-atoll-audio rm,
+  owner @{PROC}/@{pid}/attr/apparmor/current r,
+  /usr/bin/pipewire rmix,
+  /usr/bin/wireplumber rmix,
+  owner @{PROC}/@{pid}/task/@{tid}/comm rw,
+
+  # The configuration of PipeWire and WirePlumber, read-only; their modules,
+  # SPA plugins and Lua scripts come from /usr/lib and /usr/share (base).
+  /usr/share/pipewire/{,**} r,
+  /etc/pipewire/{,**} r,
+  /usr/share/wireplumber/{,**} r,
+  /etc/wireplumber/{,**} r,
+  /etc/xdg/wireplumber/{,**} r,
+  /etc/machine-id r,
+  /var/lib/dbus/machine-id r,
+  /sys/class/dmi/id/{bios_vendor,board_vendor,product_name,sys_vendor} r,
+
+  # The configuration osixia-atoll-agent writes for this islet, its run
+  # directory and socket, and the pipes of the speaker and the microphone.
+  /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/pipewire.conf r,
+  /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/{speaker,microphone}.pcm rw,
+  owner /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/audio/ rw,
+  owner /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/audio/** rwk,
+
+  # QEMU of the islet, confined by libvirt, joins the socket.
+  unix (send, receive, accept) type=stream peer=(label=libvirt-*),
+
+  # Neither D-Bus, nor the sockets of the session, nor home directories,
+  # nor the vaults: what no rule above gives is noted now and refused once
+  # the profile is enforced.
+}

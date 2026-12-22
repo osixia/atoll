@@ -1,6 +1,7 @@
 import { UserCog } from 'lucide-react';
 import { ArchipelagoLock, PolicyRuleRow, FixLock, settingRules } from '@/components/admin-rules';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { Switch } from '@/components/ui/switch';
 import { lockedForAll } from '@/lib/organization';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Play, Power, RotateCcw, TriangleAlert } from 'lucide-react';
@@ -207,6 +208,17 @@ function useLasting(on: boolean) {
   return lasting;
 }
 
+// Secure Boot for every Linux islet of the person (ARCHITECTURE.md 11.1,
+// « Démarrage vérifié des îlots Linux »): on, imposed; off, each islet's
+// own setting again.
+function IsletSecureBootRule({state, busy, run}: {state: State; busy: boolean; run: (action: () => Promise<void>) => Promise<void>}) {
+  const locked = lockedForAll(state, 'isletSecureBoot');
+  return <SettingsRow whole htmlFor="islet-secure-boot-required" title="Démarrage vérifié pour tous les îlots Linux"
+    description={`Chacun ne démarre alors que des systèmes signés par leur éditeur ; un autre système ne démarre plus. Sinon, chaque îlot a son propre réglage.${locked ? ' Réglé par votre organisation.' : ''}`}>
+    <Switch id="islet-secure-boot-required" checked={!!state.isletSecureBootRequired} disabled={busy || locked} onCheckedChange={on => void run(() => api().SetPolicyRule('isletSecureBoot', !on))}/>
+  </SettingsRow>;
+}
+
 // In the administrator mode, under the islets: what has no button of its own.
 function HomeAdministration({state, busy, run}: {state: State; busy: boolean; run: (action: () => Promise<void>) => Promise<void>}) {
   if (!settingRules(state)) return null;
@@ -215,6 +227,7 @@ function HomeAdministration({state, busy, run}: {state: State; busy: boolean; ru
   return <SettingsSection icon={<UserCog/>} title="Administration">
     {/* Forbidden, « Ajouter » is no longer shown, nor « Retirer » on an islet. */}
     <PolicyRuleRow row={{rule: 'isletChanges', title: 'Autoriser à ajouter et retirer des îlots', description: 'Sinon, « Ajouter » disparaît de l’accueil.', forbidden: !!state.isletChangesRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletChanges')}/>
+    <IsletSecureBootRule state={state} busy={busy} run={run}/>
     <PolicyRuleRow row={{rule: 'isletCopies', title: 'Autoriser les copies d’îlots', description: 'Sinon, « Faire une copie » disparaît du menu de chaque îlot.', forbidden: !!state.isletCopiesRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletCopies')}/>
     <SettingsRow title="Ordre des archipels" description="Leur ordre entre eux à l’accueil, tel qu’il est maintenant.">
       <FixLock state={state} setting="homeOrder" what="l’ordre des archipels" imposed={imposed} busy={busy} run={run}/>

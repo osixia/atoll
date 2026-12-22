@@ -25,6 +25,9 @@ type Client struct {
 	// does not trust the gateway (ARCHITECTURE.md 7.1). Optional.
 	OnOffer  func(*gatewayv1.SendOffer)
 	OnUpdate func(*gatewayv1.UpdateCapability)
+	// OnConnected is told when the connection to the gateway comes or
+	// goes, outside the lock (Connected). Optional.
+	OnConnected func(connected bool)
 
 	mu           sync.Mutex
 	conn         *net.UnixConn
@@ -164,6 +167,9 @@ func (c *Client) Run(ctx context.Context) {
 				c.write(conn, id, count)
 			}
 			c.mu.Unlock()
+			if c.OnConnected != nil {
+				c.OnConnected(true)
+			}
 			stop := context.AfterFunc(ctx, func() { conn.Close() })
 			c.receive(conn)
 			stop()
@@ -171,6 +177,9 @@ func (c *Client) Run(ctx context.Context) {
 			c.mu.Lock()
 			c.conn = nil
 			c.mu.Unlock()
+			if c.OnConnected != nil {
+				c.OnConnected(false)
+			}
 		}
 		select {
 		case <-ctx.Done():

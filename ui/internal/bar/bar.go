@@ -139,10 +139,10 @@ type State struct {
 	// chosen: its badge opens the page Protection.
 	ReducedProtection bool   `json:"reducedProtection,omitempty"`
 	UpdateNotice      string `json:"updateNotice,omitempty"`
-	// DiskKey tells, on our ISO, the protection of the disk going on after
-	// the installation (ARCHITECTURE.md 6.0.1): its icon opens its view,
-	// which says how far; the bar changes only when it comes and goes.
-	DiskKey bool `json:"diskKey,omitempty"`
+	// Anomaly tells a grave problem, the first one the page À propos says
+	// (about.FirstProblem): its badge opens that page, which says what it is
+	// (ARCHITECTURE.md 10.7).
+	Anomaly bool `json:"anomaly,omitempty"`
 	// WavesStill and WavesHidden tell how the waves of the bars and the veils
 	// show: still, or not at all.
 	WavesStill  bool `json:"wavesStill"`
@@ -242,7 +242,7 @@ func Places(screens []Screen) map[string]Place {
 // full interface, for whoever does without a mouse.
 var Targets = map[string]bool{
 	"atoll": true, "wifi": true, "cable": true, "usb": true, "bluetooth": true, "camera": true,
-	"energy": true, "display": true, "home": true, "environment": true, "connection": true, "power": true, "files": true, "clipboard": true, "control": true, "admin": true, "attention": true, "protection": true, "updates": true, "disk": true,
+	"energy": true, "display": true, "home": true, "environment": true, "connection": true, "power": true, "files": true, "clipboard": true, "control": true, "admin": true, "attention": true, "protection": true, "updates": true,
 }
 
 // request is a click of a bar, on the screen of that bar; for the files,

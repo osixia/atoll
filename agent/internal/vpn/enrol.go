@@ -20,7 +20,8 @@ import (
 
 // The enrolment of this computer in a private network of the organisation
 // by computer (ARCHITECTURE.md 9), the same for WireGuard and IKEv2:
-// osixia-atoll-agent makes the key of this computer, which goes to the VPN VM alone;
+// osixia-atoll-agent makes the key of this computer, used by the VPN VM alone
+// and copied only on explicit export (section 8.6);
 // its request, public, goes to the administrator, on a key
 // (OrgRequest) or read on the page; the answer of the organisation comes
 // back by ACTION_ENROL_ORG_VPN: the addresses of this computer in a tunnel
@@ -66,11 +67,11 @@ func newComputerKey() (key, request string, err error) {
 
 // computerKey reads the key of an IKEv2 connection by this computer.
 func computerKey(text string) (*ecdsa.PrivateKey, error) {
-	block, _ := pem.Decode([]byte(text))
-	if block == nil || block.Type != "PRIVATE KEY" {
+	der := storedPEM(text, "PRIVATE KEY")
+	if der == nil {
 		return nil, errors.New("key of this computer unreadable")
 	}
-	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	key, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
 		return nil, err
 	}

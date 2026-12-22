@@ -15,6 +15,33 @@ Scénarios :
 5. Révocation d’un accès micro ou réseau ;
 6. Démarrage : ordinateur, ouverture du coffre, VM système.
 
+## VM de conversion de « Rendre sûr » (22 décembre 2026)
+
+Portable de développement, QEMU/KVM lancé directement, sans libvirt, 1 processeur virtuel, 1 024 Mio, arguments noyau de production ; un ordre de grandeur, à refaire par `osixia-atoll-agent`. Initramfs : 55 Mio décompressé, 20,5 Mio compressé (noyau, poppler-utils, DejaVu). Disque de LibreOffice (EROFS lz4hc et arbre dm-verity, polices d’Office comprises) : 259 Mio, pour 467 Mio de fichiers.
+
+| Mesure | Valeur |
+|---|---:|
+| Démarrage jusqu’au programme de la VM, montage verity compris | 0,85 à 0,95 s (3,0 s machine chargée) |
+| PDF de 20 pages, pages envoyées comprises | 0,95 s |
+| Texte de 20 pages (odt, docx, doc, rtf) : en PDF, pages envoyées comprises | 0,6 à 3,9 s, 2 à 5,9 s |
+| Classeur (ods, xlsx, xls) | 0,6 à 1,2 s, 1,5 à 2,7 s |
+| Présentation de 20 diapositives (odp, pptx, ppt) | 0,4 à 0,5 s, 1,4 à 1,6 s |
+| Document de 20 photos 2400 × 1800 (66 Mo) | 16 s, 20 s ; délai dépassé (90 s) à 640 Mio, 22 s à 768 Mio |
+| Mémoire maximale de QEMU | mémoire de la VM + environ 90 Mo (1,12 Go), toute touchée dès le démarrage |
+
+Rien ne tourne au repos ; une VM par envoi, le temps de l’envoi.
+
+## Visionneuse sur deux écrans virtuels (22 décembre 2026)
+
+Portable de développement, Debian sous KVM (3 processeurs, 3 Gio, virtio sans 3D), labwc avec deux sorties virtuelles, rendu logiciel, connexion SPICE directe en session de développement. Deux séries de six ouvertures, chacune sur un démarrage à froid de Debian. La VM reste ouverte entre les passages. À chaque passage, deux fenêtres Wayland vérifiées, mesure de la visionneuse à 3 s, capture du premier écran à 5 s puis sortie normale. Mesure des autres processus une seconde après la sortie. RSS en Kio et nombre de descripteurs dans `/proc`.
+
+| Série | Visionneuse à la 6e ouverture | labwc après fermeture | QEMU après fermeture | Visionneuses restantes |
+|---|---:|---:|---:|---:|
+| Avant vérification de la connexion SPICE | 80 868 / 29 | 43 212 / 28 | 1 653 564 / 126 | 0 |
+| Avec vérification | 84 620 / 29 | 43 612 / 28 | 1 628 440 / 126 | 0 |
+
+Après correction, aux trois dernières ouvertures la visionneuse utilise 84 620 à 84 888 Kio et 29 descripteurs. Après chacune de ces fermetures, labwc garde 43 612 Kio et 28 descripteurs, QEMU 126 descripteurs. La mémoire de QEMU augmente encore de 14 828 Kio pendant ces trois passages. Le bureau invité finit de démarrer pendant l’essai. Ces séries courtes ne permettent pas de conclure sur une fuite à long terme. L’envoi prématuré de la disposition des écrans signalé par SPICE au premier passage de la première série ne se reproduit plus. GStreamer signale toujours une propriété `volume` absente sur ses entrées et sorties automatiques dans cette session isolée sans serveur audio.
+
 ## Services réseau isolés (21 décembre 2026)
 
 Sur le poste de développement, [essais noyau](scripts/tests/vm-workers.sh) dans deux conteneurs jetables sans réseau extérieur. Chaque mesure porte sur le processus de service après les premières réponses, hors processus de test et mémoire de la VM.

@@ -27,3 +27,33 @@ func FuzzCheck(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) { _ = Check(b) })
 }
+
+func TestHostKeepsOnlyTheHostName(t *testing.T) {
+	for s, want := range map[string]string{
+		"https://Example.ORG/secret?token=1#part": "example.org",
+		"http://localhost:8080/a":                 "localhost",
+		"https://[::1]:443/":                      "::1",
+		"https://192.0.2.1/x":                     "192.0.2.1",
+	} {
+		got, err := Host([]byte(s))
+		if err != nil || got != want {
+			t.Errorf("Host(%q) = %q, %v", s, got, err)
+		}
+		if CheckHost(got) != nil {
+			t.Errorf("CheckHost refused %q", got)
+		}
+	}
+	for _, s := range []string{"https://user:pass@example.org/", "https://example.org\n", "file:///a", "texte"} {
+		if h, err := Host([]byte(s)); err == nil || h != "" {
+			t.Errorf("Host(%q) = %q", s, h)
+		}
+	}
+}
+
+func TestCheckHostRefusesAnythingButAHostName(t *testing.T) {
+	for _, h := range []string{"", "example.org\n", "example.org/path", "user@example.org", "example.org:443", "exa mple.org", "éxample.org", "a\x1b[31m", "fe80::1%eth0", "-bad.example", strings.Repeat("a.", 127) + "ab", "[::1]"} {
+		if CheckHost(h) == nil {
+			t.Errorf("accepted %q", h)
+		}
+	}
+}

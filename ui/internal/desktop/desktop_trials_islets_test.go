@@ -91,6 +91,50 @@ func TestDesktopTrialWindowsVirtualizationChoiceAndLock(t *testing.T) {
 	}
 }
 
+// Secure Boot of a Linux islet: the choice of the person, locked by the
+// administrator, imposed for every islet by the rule; refused for Windows;
+// in the ARM64 fallback mode as the others.
+func TestDesktopTrialLinuxSecureBootChoiceAndLock(t *testing.T) {
+	a, api := trialIslets(t, islets.Record{ID: "debian", Instance: "bureau", System: "linux"}, islets.Record{ID: "windows", Instance: "travail", System: "windows"}, islets.Record{ID: "ubuntu", Instance: "essai", System: "linux", Architecture: "arm64"})
+	if err := api.SetEnvironmentSecureBoot("ubuntu", true); err != nil || !a.isletPolicies()["ubuntu"].Emulated || !a.secureBoot("ubuntu") {
+		t.Fatalf("fallback mode: %v", err)
+	}
+	if a.secureBoot("debian") || a.isletSecureBootRequired() {
+		t.Fatal("on before the first choice")
+	}
+	if err := api.SetEnvironmentSecureBoot("windows", false); err == nil {
+		t.Fatal("Windows accepted")
+	}
+	if !a.isletPolicies()["windows"].Windows || a.isletPolicies()["debian"].Windows {
+		t.Fatal("system of the islets")
+	}
+	if err := api.SetEnvironmentSecureBoot("debian", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.FixIsletSetting("debian", "secureBoot", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.SetEnvironmentSecureBoot("debian", false); err != errImposed {
+		t.Fatalf("changed despite the lock: %v", err)
+	}
+	if !a.secureBoot("debian") || !slices.Contains(a.isletPolicies()["debian"].Imposed, "secureBoot") {
+		t.Fatal("missing effective setting or lock")
+	}
+	if err := api.FixIsletSetting("debian", "secureBoot", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.SetEnvironmentSecureBoot("debian", false); err != nil {
+		t.Fatal(err)
+	}
+	next, err := withRule(a.policy(), "isletSecureBoot", false)
+	if err != nil || !next.IsletSecureBoot.Imposed || !next.IsletSecureBoot.Value {
+		t.Fatalf("rule: %+v %v", next.IsletSecureBoot, err)
+	}
+	if next, _ = withRule(next, "isletSecureBoot", true); next.IsletSecureBoot != nil {
+		t.Fatal("rule not lifted")
+	}
+}
+
 func TestDesktopTrialLocalWindowsInFixedArchipelago(t *testing.T) {
 	a, api := trialIslets(t, islets.Record{ID: "windows", Instance: "local-windows", System: "windows"})
 	group, err := api.CreateGroup("Travail", []string{"windows", "debian"})

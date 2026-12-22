@@ -55,8 +55,8 @@ func (f *fakeRelays) AttachToUID(busID, environment string, _ int) error {
 	f.given[busID] = environment
 	return nil
 }
-func (f *fakeRelays) Camera(string) bool  { return false }
-func (f *fakeRelays) Detach(busID string) { delete(f.given, busID) }
+func (f *fakeRelays) Camera(string) bool            { return false }
+func (f *fakeRelays) DetachBecause(busID, _ string) { delete(f.given, busID) }
 
 // The lock that begins while libvirt gives the device to the islet takes it
 // back: nothing is given while locked (ARCHITECTURE.md 11.1.3).

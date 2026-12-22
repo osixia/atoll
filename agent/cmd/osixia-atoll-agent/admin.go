@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"sync/atomic"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/admin"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -14,9 +18,9 @@ import (
 // closed (ARCHITECTURE.md 12.10).
 var errReserved = errors.New("Ouvrez d’abord le mode administrateur.")
 
-// errCodeRequired refuses it while the organisation requires a code and
-// none is set (admin.RequireCode, ARCHITECTURE.md 7.3).
-var errCodeRequired = errors.New("Votre organisation demande un code administrateur : choisissez-le d’abord, dans Administration.")
+// errCodeRequired refuses it while the computer requires a code and none
+// is set (admin.RequireCode, ARCHITECTURE.md 12.10).
+var errCodeRequired = errors.New("Un code administrateur est exigé sur cet ordinateur : choisissez-le d’abord.")
 
 // reserved tells whether r asks a reserved function: adding or removing an
 // islet, trusting a catalog or no longer, changing a policy, taking direct
@@ -64,18 +68,22 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 		var response *agentv1.Response
 		switch {
 		case r.Action == agentv1.Action_ACTION_ADMIN_UNLOCK:
-			response = snapshot(ctx, a.Unlock(r.AdminCode))
+			response = snapshot(ctx, a.UnlockContext(ctx, r.AdminCode, adminKeyPIN(r)))
 		case r.Action == agentv1.Action_ACTION_ADMIN_LOCK:
 			a.Lock()
 			response = snapshot(ctx, nil)
 		case r.Action == agentv1.Action_ACTION_SET_ADMIN_CODE:
 			response = snapshot(ctx, a.ChangeCode(r.AdminCurrentCode, r.AdminCode, true))
 		case reserved(r) && !a.Allowed():
-			if a.State().CodeRequired {
+			if s := a.State(); s.CodeRequired {
 				response = snapshot(ctx, errCodeRequired)
+			} else if s.KeyRequired {
+				response = snapshot(ctx, admin.ErrKeyMissing)
 			} else {
 				response = snapshot(ctx, errReserved)
 			}
+		case reserved(r) && a.CheckGeneration() != nil:
+			response = snapshot(ctx, admin.ErrUnavailable)
 		default:
 			response = call(ctx, r)
 		}
@@ -100,4 +108,43 @@ func byAdminCode(a *admin.Admin) func() bool {
 		s := a.State()
 		return s.Protected && s.Open
 	}
+}
+
+// codeRequiredBy tells whether the configuration of the computer in force,
+// that of the MDM included, requires an administrator code
+// (adminCodeRequired, ARCHITECTURE.md 12.10), for admin.RequireCode.
+func codeRequiredBy(policies *policystore.Store) func() bool {
+	return func() bool { return policies.Computer().AdminCodeRequiredOn() }
+}
+
+// mdmEncryptionKey is the encryption key of the MDM that manages the
+// computer, from the organization file kept with its documents; nil
+// without an MDM, or without that file.
+func mdmEncryptionKey(policies *policystore.Store) []byte {
+	if !policies.Managed() {
+		return nil
+	}
+	raw := policies.MDMFile()
+	if raw == nil {
+		return nil
+	}
+	// Checked when it came; read again by its chain alone.
+	file, err := orgfile.Read(raw, time.Time{})
+	if err != nil || file.Mdm == nil {
+		return nil
+	}
+	return file.Mdm.EncryptionKey
+}
+
+// imputation is the administrator mode whose imputation the audit lines
+// of a change of the rules carry (ARCHITECTURE.md 13.2): the person of the
+// session, the security key that opened the mode; nil before it is open.
+var imputation atomic.Pointer[*admin.Admin]
+
+// imputed gives those fields, nothing before the mode is known.
+func imputed() string {
+	if a := imputation.Load(); a != nil && *a != nil {
+		return (*a).Imputation("")
+	}
+	return ""
 }

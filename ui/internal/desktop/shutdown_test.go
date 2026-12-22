@@ -150,16 +150,17 @@ func TestStuckOnlyKeepsOtherErrors(t *testing.T) {
 	}
 }
 
-type trialIPC struct{ requests []string }
+type trialIPC struct{ requests []agentv1.Action }
 
 func (w *trialIPC) Call(_ context.Context, r *agentv1.Request) (*agentv1.Response, error) {
-	if r.Action == agentv1.Action_ACTION_SELECT_SYSTEM_UPDATE {
-		w.requests = append(w.requests, r.SystemUpdateVersion)
-	}
+	w.requests = append(w.requests, r.Action)
 	return &agentv1.Response{Instance: 1, Revision: 1, Installation: agentv1.Installation_INSTALLATION_ISO}, nil
 }
 
-func TestTrialAfterCloseAndCancelledOnShutdownError(t *testing.T) {
+// A prepared system update takes effect at the next start whatever the
+// shutdown: turning off asks the agent nothing about it, and a refused
+// shutdown stays visible (ARCHITECTURE.md 13.3, « Prise d’effet »).
+func TestShutdownWithPreparedUpdateChoosesNothing(t *testing.T) {
 	app, computer := shutdownApp(t, &stopProbe{stuck: "debian"}, "debian")
 	w := &trialIPC{}
 	app.Agent = &agentclient.Client{IPC: w}
@@ -168,25 +169,26 @@ func TestTrialAfterCloseAndCancelledOnShutdownError(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.isletUpdates.shown.Plan.SystemPrepared = "2"
+	w.requests = nil
 	api := NewAPI(app)
-	if err := api.ShutdownWithUpdate(true, false, "2"); err != nil {
+	if err := api.Shutdown(true, false); err != nil {
 		t.Fatal(err)
 	}
-	if l := app.leavingNow(); l == nil || !l.Stuck || l.Update != "2" || len(w.requests) != 0 || computer.shutdowns != 0 {
-		t.Fatalf("premature selection: %v, %v", l, w.requests)
+	if l := app.leavingNow(); l == nil || !l.Stuck || computer.shutdowns != 0 {
+		t.Fatalf("shutdown went on before the islets closed: %v", l)
 	}
 	computer.shutdownErr = errors.New("refused")
-	if err := api.ShutdownWithUpdate(true, true, "2"); !errors.Is(err, computer.shutdownErr) {
+	if err := api.Shutdown(true, true); !errors.Is(err, computer.shutdownErr) {
 		t.Fatal(err)
 	}
-	if l := app.leavingNow(); l == nil || l.Failure == "" || l.Update != "" || l.Stuck || l.How != "restart" {
+	if l := app.leavingNow(); l == nil || l.Failure == "" || l.Stuck || l.How != "restart" {
 		t.Fatalf("failure not visible: %+v", l)
 	}
 	api.CancelShutdown()
 	if app.leavingNow() != nil || computer.shutdowns != 1 {
 		t.Fatal("acknowledging the failure retried shutdown")
 	}
-	if len(w.requests) != 2 || w.requests[0] != "2" || w.requests[1] != "" {
-		t.Fatalf("selection and cancellation: %q", w.requests)
+	if len(w.requests) != 0 {
+		t.Fatalf("the shutdown asked the agent: %v", w.requests)
 	}
 }

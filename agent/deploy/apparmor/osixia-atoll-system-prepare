@@ -1,0 +1,68 @@
+# Installed as /etc/apparmor.d/osixia-atoll-system-prepare by the package
+# osixia-atoll-agent: the profile of osixia-atoll-agent --prepare-mounts and
+# of its new run --prepare-system-update, the deployment of a verified
+# version (osixia-atoll-system-prepare.service, ARCHITECTURE.md 13.3), in
+# complain mode until it is tried on our ISO. Named without a path: its unit
+# alone gives it (AppArmorProfile=).
+#
+# ostree, fsverity and systemd-analyze inherit it (ix). It gives the
+# repository and the deployments of the system, its boot directory, the
+# version downloaded and the policy, read; neither the key of root, nor the
+# EFI partition, nor the state of the people.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-system-prepare flags=(complain) {
+  #include <abstractions/base>
+
+  # The capabilities of its unit (CapabilityBoundingSet=), no other.
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability fsetid,
+  capability linux_immutable,
+  capability sys_admin,
+
+  # No network (RestrictAddressFamilies=none of its unit).
+  signal (receive) peer=unconfined,
+
+  # Itself, run again once its mounts are writable, and what it runs.
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mrix,
+  /usr/bin/ostree ix,
+  /usr/bin/fsverity ix,
+  /usr/bin/systemd-analyze ix,
+
+  # Its own namespace, where the repository and boot become writable.
+  mount options=(rw, rprivate) -> /,
+
+  # The running version and its policy, read; the version downloaded and
+  # the confirmation of the release of the other slot.
+  /usr/lib/os-release r,
+  /usr/lib/osixia-atoll/** r,
+  /usr/lib/ostree/{,**} r,
+  /usr/etc/ostree/{,**} r,
+  /etc/ r,
+  /etc/ostree/{,**} r,
+  /var/lib/osixia-atoll/ r,
+  /var/lib/osixia-atoll/agent/ r,
+  /var/lib/osixia-atoll/agent/policy/{,**} r,
+  /var/lib/osixia-atoll/agent/system-update/ r,
+  /var/lib/osixia-atoll/agent/system-update/incoming/{,**} r,
+  /run/osixia-atoll-system-release/{,confirmed} r,
+  @{PROC}/cmdline r,
+  @{PROC}/@{pid}/{mountinfo,mounts,status} r,
+  /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+
+  # The repository, the deployments and their boot entries.
+  /sysroot/ r,
+  /sysroot/ostree/{,**} rwlk,
+  /sysroot/boot/{,**} rwlk,
+  /run/ostree/{,**} rw,
+  owner /{,var/}tmp/** rw,
+
+  # Neither the key of root, nor the EFI partition, nor the vaults, nor a
+  # shell: what no rule above gives is noted now and refused once the
+  # profile is enforced.
+}

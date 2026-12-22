@@ -15,16 +15,15 @@ import (
 // shutdown waiting on.
 type Leaving struct {
 	Failure string `json:"failure,omitempty"`
-	Update  string `json:"update,omitempty"`
 	How     string `json:"how"`
 	Stuck   bool   `json:"stuck"`
 }
 
 // startLeaving shows the screen of the shutdown on the whole screen, over
 // the islets, before they close.
-func (a *App) startLeaving(how, update string) {
+func (a *App) startLeaving(how string) {
 	a.mu.Lock()
-	a.leaving = &Leaving{How: how, Update: update}
+	a.leaving = &Leaving{How: how}
 	a.mu.Unlock()
 	a.show(ViewFull)
 	a.emit("environments:changed", nil)
@@ -37,7 +36,6 @@ func (a *App) shutdownFailed(message string) {
 	if a.leaving != nil {
 		a.leaving.Failure = message
 		a.leaving.Stuck = false
-		a.leaving.Update = ""
 	}
 	a.mu.Unlock()
 	a.emit("environments:changed", nil)

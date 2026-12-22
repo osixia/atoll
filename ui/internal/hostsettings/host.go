@@ -756,9 +756,6 @@ func (h *Host) Snapshot() settings.Snapshot {
 	if btErr != "" {
 		s.DevicesError = btErr
 	}
-	if h.USBVM != nil && h.USBVM().Fallback {
-		s.DevicesError = "Les périphériques USB ne marchent plus normalement : seuls les claviers et souris branchés fonctionnent. Redémarrez l’ordinateur pour les retrouver."
-	}
 	return s
 }
 

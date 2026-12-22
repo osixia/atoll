@@ -7,6 +7,7 @@ import (
 	"log"
 	"math/big"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
@@ -100,6 +101,7 @@ func (m *Manager) typed(busID string, events []*usbvmv1.InputEvent) {
 		if subtle.ConstantTimeCompare(a.typed, []byte(code)) == 1 {
 			m.acceptNow(a)
 			log.Printf("usbvm: keyboard %s accepted by its code (to open or unlock only: %t)", busID, a.unlockOnly)
+			m.audit(busID, mdmjournal.TargetComputer, mdmjournal.DeviceUsed, mdmjournal.ReasonPerson)
 			return
 		}
 		a.failures++

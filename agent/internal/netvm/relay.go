@@ -111,7 +111,7 @@ func (m *Manager) relayCard(ctx context.Context, tap string, r Relay, forbid boo
 		}
 	}
 	for _, dev := range []string{r.Card, tap} {
-		if err := m.sysctl(filepath.Join("/proc/sys/net/ipv6/conf", dev, "disable_ipv6"), "1"); err != nil {
+		if err := sysvm.DisableIPv6(dev, m.sysctl); err != nil {
 			return err
 		}
 		if err := m.command(ctx, "/usr/sbin/ip", "address", "flush", "dev", dev); err != nil {

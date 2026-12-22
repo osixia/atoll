@@ -210,6 +210,30 @@ de montage sur les deux versions du système.
   chaud, monté par-dessus `/usr/libexec/osixia-atoll` par une unité `.mount`
   dans `/etc`.
 
+### Automatiser l’installation et deux démarrages
+
+Depuis la racine du dépôt, avec `bin/osixia-atoll-org` et l’ISO de
+développement construite ci-dessus, lancer la commande suivante.
+
+```bash
+bash scripts/tests/iso-uefi.sh "$W/w/out/iso/osixia-atoll-2026.12.0.iso"
+```
+
+Le script prépare un fichier d’organisation d’essai, installe hors réseau
+sur un disque virtuel neuf, puis démarre deux fois avec le même TPM et les
+mêmes variables UEFI. Il conserve les échecs du premier contrôle même si
+le deuxième réussit. La console de connexion série est désactivée pour
+cet essai afin de laisser la console de débogage seule sur `ttyS0`.
+Le dossier indiqué dans `bin/` contient le disque, les clés d’essai et les
+journaux. Garder ces fichiers locaux. La console série de développement
+donne accès à la VM sans authentification.
+
+Les [contrôles dans la VM](../scripts/tests/iso-boot.sh) portent notamment
+sur Secure Boot, les réglages du noyau, les volumes, le swap et le pilote
+audio de QEMU. L’absence de marqueur de renouvellement ne prouve pas à
+elle seule que les anciens en-têtes sont inutilisables. L’ouverture des
+îlots et le son restent à vérifier en session.
+
 ### Essayer le retour au système précédent
 
 Installer une première version en A. Préparer une version supérieure de la
@@ -226,15 +250,15 @@ systemctl start osixia-atoll-system-prepare.service &&
 ls -l /efi/EFI/Linux
 ```
 
-Le lancement direct des services contourne le suivi du transfert.
-Redémarrer l’agent dans la VM pour vérifier qu’il retrouve la version
-prête. Contrôler dans `/var/lib/osixia-atoll/agent/islet-updates.json`
-que la date limite ne recule pas après un nouvel arrêt ordinaire.
-Avant échéance, sans demande d’installation, A doit redémarrer et B
-rester en `.pending`. Avec un report réglé à zéro, éteindre la VM.
-À l’arrêt, conserver ensemble le disque, les variables UEFI et le TPM
-pour répéter les essais. Sur la partition EFI, B doit être en `+1.efi`
-et l’empreinte de `loader.conf` doit être inchangée.
+Le lancement direct des services contourne le suivi du transfert : B
+reste en `.pending`. Redémarrer l’agent dans la VM : il retrouve la
+version prête, l’enregistre dans
+`/var/lib/osixia-atoll/agent/islet-updates.json` et la publie aussitôt
+pour son essai (`osixia-atoll-system-select.service`). Sur la partition
+EFI, B doit être en `+1.efi` avant toute extinction, et l’empreinte de
+`loader.conf` doit être inchangée. Couper alors la VM sans l’éteindre :
+elle doit démarrer en B. Pour répéter les essais, conserver ensemble le
+disque, les variables UEFI et le TPM de la VM arrêtée.
 
 La préparation lit `updateBootMinutes` dans la configuration de l’ordinateur
 et écrit le délai dans le déploiement à essayer. Par exemple,

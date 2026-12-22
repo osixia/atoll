@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -287,6 +289,7 @@ func (m *Manager) Accept(busID string) error {
 	}
 	m.acceptNow(m.admissions[busID])
 	log.Printf("usbvm: keyboard %s accepted (to open or unlock only: %t)", busID, m.admissions[busID].unlockOnly)
+	m.audit(busID, mdmjournal.TargetComputer, mdmjournal.DeviceUsed, mdmjournal.ReasonPerson)
 	return nil
 }
 
@@ -303,6 +306,11 @@ func (m *Manager) Refuse(busID string) error {
 		return errors.New("Ce clavier n’attend plus votre accord.")
 	}
 	a := m.admissions[busID]
+	decision := mdmjournal.DeviceRefused
+	if a.accepted {
+		decision = mdmjournal.DeviceRemoved
+	}
+	m.audit(busID, mdmjournal.TargetComputer, decision, mdmjournal.ReasonPerson)
 	a.accepted, a.refused, a.unlockOnly, a.code, a.typed = false, true, false, "", nil
 	// Stopped, its keyboard leaves the session: no more keys, nor lights.
 	for _, in := range m.inputs {
@@ -370,6 +378,7 @@ func (m *Manager) admit(devices []*usbvmv1.Device) {
 			delete(m.admissions, busID)
 		}
 	}
+	m.retainedAtStart.Store(m.retainedPresent())
 	// The input stream can precede the inventory.
 	if m.FirstKeyboard != nil {
 		for _, d := range devices {
@@ -379,6 +388,25 @@ func (m *Manager) admit(devices []*usbvmv1.Device) {
 		}
 	}
 }
+
+// retainedPresent tells whether a device retained and present at the start
+// is here, and may serve. The caller holds m.mu.
+func (m *Manager) retainedPresent() bool {
+	if m.InputAllowed != nil && !m.InputAllowed(false) {
+		return false
+	}
+	for _, d := range m.devices {
+		if m.boot[d.BusId] == identity(d) && m.BootAdmits != nil && m.BootAdmits(identity(d)) && !m.forIslet(d.BusId) {
+			return true
+		}
+	}
+	return false
+}
+
+// RetainedAtStart tells, without waiting, whether a device retained and
+// present at the start is here, for the OtherKeyboard of the other side of
+// the USB.
+func (m *Manager) RetainedAtStart() bool { return m != nil && m.retainedAtStart.Load() }
 
 // considerFirstKeyboard runs when both streams identify a host keyboard.
 // Consume the exception even when the keyboard is already trusted. Neither
@@ -393,7 +421,7 @@ func (m *Manager) considerFirstKeyboard(busID string) {
 	}
 	allow := m.FirstKeyboard
 	m.FirstKeyboard = nil
-	if a.refused || !allow() || m.BluetoothVM != nil && m.BluetoothVM.KeyboardAvailable() {
+	if a.refused || !allow() || m.BluetoothVM != nil && m.BluetoothVM.KeyboardAvailable() || m.OtherKeyboard != nil && m.OtherKeyboard() {
 		return
 	}
 	// Only a usable retained keyboard can take precedence, even if its
@@ -430,6 +458,12 @@ func (m *Manager) readInput(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return m.readInputFrom(ctx, vm)
+}
+
+// readInputFrom reads the input messages of stream until it fails or ctx
+// ends: those of the VM, or of the sockets the computer keeps (RunKept).
+func (m *Manager) readInputFrom(ctx context.Context, vm *os.File) error {
 	defer vm.Close()
 	stop := context.AfterFunc(ctx, func() { vm.Close() })
 	defer stop()

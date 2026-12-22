@@ -36,8 +36,17 @@ type Libvirt struct {
 	// start its own VMs, and whether she made one; osixia-atoll-agent decides
 	// with the policy (ARCHITECTURE.md 8.5).
 	Virtualization func(id string) (on, chosen bool)
-	mu             sync.Mutex
-	viewers        map[string]context.CancelFunc
+	// SecureBoot gives the choice of the person to start a Linux
+	// environment under Secure Boot, and whether she made one;
+	// osixia-atoll-agent decides with the policy (ARCHITECTURE.md 8.5, 11.1).
+	// Not sent yet: the request has no field for it before make proto
+	// (AVANCEMENT.md, « Démarrage vérifié des îlots Linux »).
+	SecureBoot func(id string) (on, chosen bool)
+	mu         sync.Mutex
+	viewers    map[string]context.CancelFunc
+	// shown counts the Show and Hide of each islet: a viewer shown again
+	// after a restart of its guest (reshow) only while none came since.
+	shown map[string]uint64
 	// cpuSamples only advances when an environment page requests a measurement.
 	cpuSamples map[string]cpuSample
 	// lifecycle holds those who follow the islets (OnLifecycle).
@@ -136,6 +145,24 @@ func screenPlaces(screens []string, places map[string]int) string {
 }
 
 func (l *Libvirt) Show(ctx context.Context, e Environment, screens []string) error {
+	_, err := l.show(ctx, e, screens)
+	return err
+}
+
+// show is Show, and the count of the Show and Hide of the islet it is.
+func (l *Libvirt) show(ctx context.Context, e Environment, screens []string) (uint64, error) {
+	l.Hide(e.ID)
+	l.mu.Lock()
+	if l.shown == nil {
+		l.shown = map[string]uint64{}
+	}
+	l.shown[e.ID]++
+	generation := l.shown[e.ID]
+	l.mu.Unlock()
+	return generation, l.showViewer(ctx, e, screens, generation)
+}
+
+func (l *Libvirt) showViewer(ctx context.Context, e Environment, screens []string, generation uint64) error {
 	if len(screens) == 0 {
 		return fmt.Errorf("Choisissez d’abord sur quel écran afficher %s, dans sa page.", e.Name)
 	}
@@ -144,7 +171,6 @@ func (l *Libvirt) Show(ctx context.Context, e Environment, screens []string) err
 		log.Printf("environments: osixia-atoll-viewer: %v", err)
 		return errors.New("L’affichage ne fonctionne pas. Redémarrez l’ordinateur ; si cela recommence, contactez votre support.")
 	}
-	l.Hide(e.ID)
 	if _, err := l.managedCall(ctx, e.ID, agentv1.Action_ACTION_MANAGED_ISLET_DISPLAY); err != nil {
 		return err
 	}
@@ -173,6 +199,12 @@ func (l *Libvirt) Show(ctx context.Context, e Environment, screens []string) err
 		l.ScreensShown(vctx, e.ID, len(screens))
 	}
 	l.mu.Lock()
+	if l.shown[e.ID] != generation {
+		// Hidden or shown again meanwhile.
+		l.mu.Unlock()
+		cancel()
+		return nil
+	}
 	if l.viewers == nil {
 		l.viewers = map[string]context.CancelFunc{}
 	}
@@ -180,11 +212,52 @@ func (l *Libvirt) Show(ctx context.Context, e Environment, screens []string) err
 	l.mu.Unlock()
 	go func() {
 		defer cancel()
-		if err := cmd.Wait(); err != nil && vctx.Err() == nil {
+		err := cmd.Wait()
+		if vctx.Err() != nil {
+			return
+		}
+		if err != nil {
 			log.Printf("environments: viewer of %s: %v", e.ID, err)
 		}
+		// Ended by itself, its VM gone: a restart of its guest stops it,
+		// osixia-atoll-agent starts it again (ARCHITECTURE.md 11.1).
+		l.reshow(e, screens, generation)
 	}()
 	return nil
+}
+
+// reshowTries bounds how long reshow waits for the VM to run again, about
+// one second each.
+const reshowTries = 120
+
+// reshow shows again the islet whose viewer ended by itself, once it runs
+// again, on the same screens, as long as it was neither shown nor hidden
+// meanwhile; seen off, it stays hidden, as the Manager hides it.
+func (l *Libvirt) reshow(e Environment, screens []string, generation uint64) {
+	for range reshowTries {
+		time.Sleep(time.Second)
+		l.mu.Lock()
+		current := l.shown[e.ID] == generation
+		l.mu.Unlock()
+		if !current {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+		state, err := l.State(ctx, e.ID)
+		cancel()
+		if err == nil && state == StateOff {
+			return
+		}
+		if err != nil || state != StateRunning {
+			continue
+		}
+		ctx, cancel = context.WithTimeout(context.Background(), opTimeout)
+		err = l.showViewer(ctx, e, screens, generation)
+		cancel()
+		if err == nil {
+			return
+		}
+	}
 }
 
 // On a cold start the first request can precede the Windows session.
@@ -212,6 +285,9 @@ func (l *Libvirt) Hide(id string) {
 	l.mu.Lock()
 	cancel := l.viewers[id]
 	delete(l.viewers, id)
+	if l.shown != nil {
+		l.shown[id]++
+	}
 	l.mu.Unlock()
 	if cancel != nil {
 		cancel()

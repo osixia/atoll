@@ -139,3 +139,26 @@ func TestLocaleIn(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The key of root: random, beside that of data, readable by root alone,
+// never written over.
+func TestRootKey(t *testing.T) {
+	etc := t.TempDir()
+	data, _ := dataKey(etc)
+	file, err := rootKey(etc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file != filepath.Join(etc, "cryptsetup-keys.d/osixia-atoll-root.key") {
+		t.Fatal(file)
+	}
+	b, _ := os.ReadFile(file)
+	d, _ := os.ReadFile(data)
+	st, _ := os.Stat(file)
+	if len(b) != 32 || bytes.Equal(b, d) || st.Mode().Perm() != 0o400 {
+		t.Fatalf("%d bytes, %v", len(b), st.Mode())
+	}
+	if _, err := rootKey(etc); err == nil {
+		t.Fatal("key written over")
+	}
+}

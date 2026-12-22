@@ -58,7 +58,7 @@ func main() {
 // lock of its hub, which it holds while it tries a device that does not
 // answer, some 15 s per attempt. The heartbeat then carries on with the
 // previous inventory rather than falling silent, which would have
-// osixia-atoll-agent destroy the VM, again at each start, until its fallback.
+// osixia-atoll-agent destroy the VM, again at each start.
 type latest struct {
 	mu      sync.Mutex
 	devices *usbvmv1.Devices

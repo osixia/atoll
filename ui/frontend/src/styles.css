@@ -3,6 +3,7 @@
 @source "./";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant short-window (@media (max-height: 239px));
 
 /* shadcn/ui theme: neutral base with the "violet" accent of ui.shadcn.com/themes,
    refined for Osixia Atoll: Inter, one surface for the menu and the pages, and

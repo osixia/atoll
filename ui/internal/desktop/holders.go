@@ -51,11 +51,6 @@ func (p *API) RevertHolder(function string) error {
 	return p.adminCall(func(ctx context.Context) error { return p.app.Agent.RevertHolder(ctx, function) })
 }
 
-// RetryHolder lets the VM of function hold it again after its failures.
-func (p *API) RetryHolder(function string) error {
-	return p.adminCall(func(ctx context.Context) error { return p.app.Agent.RetryHolder(ctx, function) })
-}
-
 // followTrial shows the confirmation of a change that just began to wait
 // for it, wherever the person is: the page Protection opens if it does not
 // show (ARCHITECTURE.md 11.6.5), the question asked when it arises.

@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"fmt"
+	"log"
 	"net"
 	"slices"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	"github.com/osixia/atoll/contracts/clipboard"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/weburl"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -44,6 +47,8 @@ type clipboardStage struct {
 	worker              *clipboardWorker
 	destinationConn     *net.UnixConn
 	releaseDestination  func()
+	// trace is what the journal keeps of the capture (clipboardTrace).
+	trace string
 }
 type clipboardLease struct {
 	source      string
@@ -83,6 +88,7 @@ type clipboardSends struct {
 	startMode func(context.Context, *net.UnixConn, string) (*clipboardWorker, error)
 	// Only QEMU descriptors, never contents, pass through the privileged agent.
 	dialURL func(context.Context, string) (*net.UnixConn, func(), error)
+	audit   *log.Logger
 }
 
 // clipboardSendingFile is the rules of the person in the folder of
@@ -90,7 +96,7 @@ type clipboardSends struct {
 const clipboardSendingFile = "clipboard-sending.pb"
 
 func openClipboardSends(files personaldir.Files, envs *envSet, uid int) (*clipboardSends, error) {
-	s := &clipboardSends{envs: envs, uid: uid, leases: map[string]*clipboardLease{}, start: startClipboardRelay, startMode: startClipboardMode}
+	s := &clipboardSends{envs: envs, uid: uid, leases: map[string]*clipboardLease{}, start: startClipboardRelay, startMode: startClipboardMode, audit: log.Default()}
 	s.dial = s.dialViewer
 	s.files = files
 	s.rules, s.chosen = s.read(files)
@@ -143,13 +149,21 @@ func (s *clipboardSends) checkRules(r *agentv1.FileSending) error {
 }
 
 func (s *clipboardSends) allowedSend(r *agentv1.ClipboardSend) error {
-	if err := s.allowed(r.Source, r.Destination); err != nil {
-		return err
+	_, err := s.sendRefusal(r)
+	return err
+}
+
+// sendRefusal says why the rules refuse a send, for the journal (one of the
+// reasons of file_send.go) and for the person; empty and nil if they allow
+// it. Called with s.mu held.
+func (s *clipboardSends) sendRefusal(r *agentv1.ClipboardSend) (string, error) {
+	if why, err := s.refusal(r.Source, r.Destination); err != nil {
+		return why, err
 	}
 	if r.OpenUrl && (!slices.Contains(s.effective().OpenUrls, r.Destination) || s.dialURL == nil) {
-		return errors.New("Cette destination n’est pas autorisée à ouvrir des liens web.")
+		return reasonLinksClosed, errors.New("Cette destination n’est pas autorisée à ouvrir des liens web.")
 	}
-	return nil
+	return "", nil
 }
 
 // inspect sends back a single boolean. No URL, title, or clipboard excerpt
@@ -195,21 +209,95 @@ func (s *clipboardSends) inspect(ctx context.Context, r *agentv1.ClipboardSend) 
 	}
 	return valid, nil
 }
-func (s *clipboardSends) allowed(src, dst string) error {
+func (s *clipboardSends) refusal(src, dst string) (string, error) {
 	rules := s.effective()
 	if !rules.Enabled {
-		return errors.New("L’envoi de texte est désactivé sur cet ordinateur.")
+		return reasonRulesClosed, errors.New("L’envoi de texte est désactivé sur cet ordinateur.")
 	}
 	if src == dst || !s.envs.contains(src) || !s.envs.contains(dst) {
-		return errors.New("Destination inconnue.")
+		return reasonUnknownIslet, errors.New("Destination inconnue.")
 	}
-	if slices.Contains(rules.NoSend, src) || slices.Contains(rules.NoReceive, dst) {
-		return errors.New("L’envoi de texte n’est pas autorisé entre ces deux îlots.")
+	if slices.Contains(rules.NoSend, src) {
+		return reasonSourceClosed, errClipboardPair
+	}
+	if slices.Contains(rules.NoReceive, dst) {
+		return reasonDestClosed, errClipboardPair
 	}
 	if s.cohabit != nil && !s.cohabit(src, dst) {
-		return errSeparated
+		return reasonNotCohabiting, errSeparated
 	}
-	return nil
+	return "", nil
+}
+
+var errClipboardPair = errors.New("L’envoi de texte n’est pas autorisé entre ces deux îlots.")
+
+// Reasons of the journal proper to copied text and web links, beside those
+// of file_send.go: a closed list of stable words, never a text of an islet.
+const (
+	reasonLinksClosed       = "links-closed"
+	reasonInvalidContent    = "invalid-content"
+	reasonInvalidReport     = "invalid-report"
+	reasonSourceUnavailable = "source-unavailable"
+	reasonDestUnavailable   = "destination-unavailable"
+	reasonDestNotReady      = "destination-not-ready"
+	reasonExpired           = "expired"
+	reasonInterrupted       = "interrupted"
+	reasonDeliveryFailed    = "delivery-failed"
+	reasonDropped           = "dropped"
+	reasonReplaced          = "replaced"
+	reasonRevoked           = "revoked"
+)
+
+// Outcomes of a send of text or of a link in the journal.
+const (
+	clipboardSent       = "SENT"
+	clipboardNotStarted = "NOT_STARTED"
+	clipboardFailed     = "FAILED"
+	clipboardCanceled   = "CANCELED"
+)
+
+// clipboardTrace checks what the relay reports of a capture and gives what
+// the journal keeps of it (ARCHITECTURE.md 11.7): the size and SHA-256 of a
+// text, the host name alone of a link, never the contents. The report comes
+// from a relay that read an islet: a text without exactly a size within
+// the contract and a SHA-256, or a link without a valid host name alone,
+// is refused, the link traced "host=invalid".
+func clipboardTrace(openURL bool, r *relayv1.Report) (string, error) {
+	if openURL {
+		if r.Size != 0 || len(r.Sha256) != 0 || weburl.CheckHost(r.Host) != nil {
+			return clipboardInvalidHost, errors.New("invalid relay report")
+		}
+		// Letters, digits, dots, hyphens and colons only, quoted all the same.
+		return fmt.Sprintf("host=%.*q", weburl.MaxHostBytes, r.Host), nil
+	}
+	if r.Host != "" || r.Size == 0 || r.Size > clipboard.MaxText || len(r.Sha256) != 32 {
+		return "", errors.New("invalid relay report")
+	}
+	return fmt.Sprintf("bytes=%d sha256=%x", r.Size, r.Sha256), nil
+}
+
+// clipboardInvalidHost is the trace of a link whose host name is missing or
+// invalid: nothing of the address itself.
+const clipboardInvalidHost = "host=invalid"
+
+// logSend writes one send of text or of a link in the journal: source and
+// destination, known islet IDs; the kind; the trace of clipboardTrace, if
+// any; the outcome and, when not empty, the reason, one of the words above.
+func (s *clipboardSends) logSend(r *agentv1.ClipboardSend, trace, outcome, reason string) {
+	if !s.envs.contains(r.Source) || !s.envs.contains(r.Destination) {
+		return
+	}
+	kind := "text"
+	if r.OpenUrl {
+		kind = "link"
+	}
+	if trace != "" {
+		trace = " " + trace
+	}
+	if reason != "" {
+		reason = " reason=" + reason
+	}
+	s.audit.Printf("clipboard-send source=%.128q destination=%.128q kind=%s%s outcome=%s%s", r.Source, r.Destination, kind, trace, outcome, reason)
 }
 func (s *clipboardSends) forget() {
 	if s.stage != nil {
@@ -222,6 +310,15 @@ func (s *clipboardSends) forget() {
 		}
 		s.stage = nil
 	}
+}
+
+// cancelStage drops what was prepared, journaled with its reason. Called
+// with s.mu held.
+func (s *clipboardSends) cancelStage(reason string) {
+	if st := s.stage; st != nil {
+		s.logSend(&agentv1.ClipboardSend{Source: st.source, Destination: st.destination, OpenUrl: st.openURL}, st.trace, clipboardCanceled, reason)
+	}
+	s.forget()
 }
 func (s *clipboardSends) setRules(r *agentv1.FileSending) error {
 	if err := s.checkRules(r); err != nil {
@@ -266,7 +363,7 @@ func (s *clipboardSends) recheck() {
 		a.cancel()
 	}
 	if stage := s.stage; stage != nil && !s.cohabit(stage.source, stage.destination) {
-		s.forget()
+		s.cancelStage(reasonNotCohabiting)
 	}
 	for destination, lease := range s.leases {
 		if !s.cohabit(lease.source, destination) {
@@ -280,7 +377,7 @@ func (s *clipboardSends) recheck() {
 // was delivered: new rules apply from scratch. Called with s.mu held.
 func (s *clipboardSends) revoke() {
 	s.seen = proto.Clone(s.effective()).(*agentv1.FileSending)
-	s.forget()
+	s.cancelStage(reasonRevoked)
 	if s.active != nil {
 		s.active.cancel()
 	}
@@ -325,20 +422,30 @@ func (s *clipboardSends) dialViewer(ctx context.Context, id string) (*net.UnixCo
 		}
 	}
 }
-func (s *clipboardSends) prepare(ctx context.Context, r *agentv1.ClipboardSend) ([]byte, error) {
+func (s *clipboardSends) prepare(ctx context.Context, r *agentv1.ClipboardSend) (_ []byte, err error) {
 	if r == nil || len(r.Ticket) != 0 {
 		return nil, errors.New("Envoi inconnu.")
 	}
+	// A refusal is journaled with its reason (ARCHITECTURE.md 11.7), set
+	// before each one; a text read is journaled when sent or dropped.
+	reason, trace := reasonRelayFailed, ""
+	defer func() {
+		if err != nil {
+			s.logSend(r, trace, clipboardNotStarted, reason)
+		}
+	}()
 	s.mu.Lock()
-	if err := s.allowedSend(r); err != nil {
+	if why, err := s.sendRefusal(r); err != nil {
 		s.mu.Unlock()
+		reason = why
 		return nil, err
 	}
 	if s.active != nil {
 		s.mu.Unlock()
+		reason = reasonBusy
 		return nil, errors.New("Un envoi de texte est déjà en cours.")
 	}
-	s.forget()
+	s.cancelStage(reasonReplaced)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	s.active = &clipboardOperation{r.Source, r.Destination, cancel}
 	s.mu.Unlock()
@@ -346,6 +453,7 @@ func (s *clipboardSends) prepare(ctx context.Context, r *agentv1.ClipboardSend) 
 	defer func() { s.mu.Lock(); s.active = nil; s.mu.Unlock() }()
 	src, err := s.dial(ctx, r.Source)
 	if err != nil {
+		reason = reasonSourceUnavailable
 		return nil, errors.New("La fenêtre source n’est pas disponible.")
 	}
 	defer shutdownClipboard(src)
@@ -359,6 +467,7 @@ func (s *clipboardSends) prepare(ctx context.Context, r *agentv1.ClipboardSend) 
 	}
 	worker, err := start(ctx, src)
 	if err != nil {
+		reason = reasonRelayFailed
 		return nil, errors.New("Le relais sécurisé du texte n’a pas pu démarrer. Mettez à jour le service Atoll.")
 	}
 	keep := false
@@ -370,7 +479,19 @@ func (s *clipboardSends) prepare(ctx context.Context, r *agentv1.ClipboardSend) 
 	stop := context.AfterFunc(ctx, func() { worker.control.Close() })
 	defer stop()
 	_ = worker.control.SetReadDeadline(time.Now().Add(clipboard.Timeout))
-	if clipboardrelay.ReadReport(worker.control, relayv1.Report_STATUS_CAPTURED) != nil {
+	report, err := clipboardrelay.ReadCaptured(worker.control, relayv1.Report_STATUS_CAPTURED)
+	if err == nil {
+		trace, err = clipboardTrace(r.OpenUrl, report)
+		reason = reasonInvalidReport
+	} else if ctx.Err() != nil {
+		reason = reasonInterrupted
+	} else {
+		reason = reasonInvalidContent
+		if r.OpenUrl {
+			trace = clipboardInvalidHost
+		}
+	}
+	if err != nil {
 		if r.OpenUrl {
 			return nil, errors.New("Copiez uniquement une adresse http:// ou https:// complète (8 ko au plus), puis réessayez.")
 		}
@@ -379,21 +500,24 @@ func (s *clipboardSends) prepare(ctx context.Context, r *agentv1.ClipboardSend) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
+		reason = reasonInterrupted
 		return nil, errors.New("L’envoi de texte a été interrompu.")
 	}
-	if err := s.allowedSend(r); err != nil {
+	if why, err := s.sendRefusal(r); err != nil {
+		reason = why
 		return nil, err
 	}
 	ticket := make([]byte, 32)
 	if _, err := rand.Read(ticket); err != nil {
+		reason = reasonRelayFailed
 		return nil, errors.New("L’envoi n’a pas pu commencer.")
 	}
-	stage := &clipboardStage{source: r.Source, destination: r.Destination, openURL: r.OpenUrl, ticket: ticket, worker: worker, expires: time.Now().Add(clipboard.Lifetime)}
+	stage := &clipboardStage{source: r.Source, destination: r.Destination, openURL: r.OpenUrl, trace: trace, ticket: ticket, worker: worker, expires: time.Now().Add(clipboard.Lifetime)}
 	stage.timer = time.AfterFunc(clipboard.Lifetime, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.stage == stage {
-			s.forget()
+			s.cancelStage(reasonExpired)
 		}
 	})
 	s.stage = stage
@@ -441,18 +565,32 @@ func (s *clipboardSends) connectURL(ctx context.Context, r *agentv1.ClipboardSen
 	stage.destinationConn, stage.releaseDestination = c, release
 	return nil
 }
-func (s *clipboardSends) send(ctx context.Context, r *agentv1.ClipboardSend) error {
+func (s *clipboardSends) send(ctx context.Context, r *agentv1.ClipboardSend) (err error) {
 	s.mu.Lock()
 	if !s.matches(r) {
 		s.mu.Unlock()
 		return errors.New("Cet envoi a expiré. Copiez à nouveau le texte, puis réessayez.")
 	}
+	// From here the send is journaled once, refused or failed with its
+	// reason, set before each return, or sent (ARCHITECTURE.md 11.7). A
+	// refusal that keeps the text prepared is journaled when it ends.
+	trace, outcome, reason := s.stage.trace, clipboardNotStarted, ""
+	defer func() {
+		if err == nil {
+			outcome, reason = clipboardSent, ""
+		}
+		if reason != "" || err == nil {
+			s.logSend(r, trace, outcome, reason)
+		}
+	}()
 	if time.Now().After(s.stage.expires) {
+		reason = reasonExpired
 		s.forget()
 		s.mu.Unlock()
 		return errors.New("Cet envoi a expiré. Copiez à nouveau le texte, puis réessayez.")
 	}
-	if err := s.allowedSend(r); err != nil {
+	if why, err := s.sendRefusal(r); err != nil {
+		reason = why
 		s.forget()
 		s.mu.Unlock()
 		return err
@@ -467,6 +605,7 @@ func (s *clipboardSends) send(ctx context.Context, r *agentv1.ClipboardSend) err
 		s.mu.Unlock()
 		return errors.New("La destination n’est pas prête.")
 	}
+	outcome, reason = clipboardFailed, reasonInterrupted
 	s.stage.timer.Stop()
 	clear(s.stage.ticket)
 	s.stage = nil
@@ -489,13 +628,13 @@ func (s *clipboardSends) send(ctx context.Context, r *agentv1.ClipboardSend) err
 		}
 	}()
 	var dst *net.UnixConn
-	var err error
 	if r.OpenUrl {
 		dst = urlDestination
 	} else {
 		dst, err = s.dial(ctx, r.Destination)
 	}
 	if err != nil {
+		outcome, reason = clipboardNotStarted, reasonDestUnavailable
 		return errors.New("La destination n’est pas disponible.")
 	}
 	defer func() {
@@ -516,6 +655,7 @@ func (s *clipboardSends) send(ctx context.Context, r *agentv1.ClipboardSend) err
 	s.mu.Unlock()
 	err = clipboardrelay.Deliver(worker.control, dst)
 	if err != nil || clipboardrelay.ReadReport(worker.control, relayv1.Report_STATUS_DELIVERED) != nil {
+		reason = reasonDeliveryFailed
 		if r.OpenUrl {
 			return errors.New("Le lien n’a pas pu être ouvert. Connectez-vous dans la destination et vérifiez que son service Atoll est à jour.")
 		}
@@ -524,6 +664,9 @@ func (s *clipboardSends) send(ctx context.Context, r *agentv1.ClipboardSend) err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil || s.allowedSend(r) != nil {
+		// Delivered, then withdrawn: a text stops being offered, a link
+		// asked to open stays asked.
+		outcome, reason = clipboardSent, reasonRevoked
 		return errors.New("L’envoi de texte a été interrompu.")
 	}
 	if r.OpenUrl {
@@ -561,7 +704,7 @@ func (s *clipboardSends) drop(r *agentv1.ClipboardSend) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.matches(r) {
-		s.forget()
+		s.cancelStage(reasonDropped)
 	}
 }
 func withClipboardSends(call func(context.Context, *agentv1.Request) *agentv1.Response, s *clipboardSends) func(context.Context, *agentv1.Request) *agentv1.Response {

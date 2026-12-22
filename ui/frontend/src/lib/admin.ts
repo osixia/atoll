@@ -1,7 +1,7 @@
 import { api, type AdminState, type State } from '@/bridge';
 
-// Whether the organisation requires an administrator code none chose yet,
-// what requires it being still to be decided (ARCHITECTURE.md 1): the mode
+// Whether the configuration of the computer requires an administrator code
+// none chose yet (adminCodeRequired, ARCHITECTURE.md 12.10): the mode
 // stays closed, osixia-atoll-agent refusing every reserved function, until
 // one is chosen.
 export const codeToChoose = (admin: AdminState | undefined) => !!admin?.available && !admin.protected && !!admin.codeRequired;

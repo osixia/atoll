@@ -1,22 +1,17 @@
-// Package mdmreport builds what the computer gives its MDM
-// (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »): its state at
-// each exchange (State) and the events of its audit journal (Event), in the
-// closed types of contracts mdmreport/v1: every islet of each person, the
-// names of the files sent between islets, the serial number of each
-// device. Every text checked against a closed pattern, or bounded, or left
-// out; nothing of « Jamais » has a field to enter by.
+// Package mdmreport builds the state the computer gives its MDM at each
+// exchange (ARCHITECTURE.md 7.3, « Ce que l’ordinateur donne au MDM »), in
+// the closed types of contracts mdmreport/v1: every islet of each person.
+// Every text checked against a closed pattern, or bounded, or left out;
+// nothing of « Jamais » has a field to enter by. The events of the journal
+// are agent/internal/mdmjournal's.
 package mdmreport
 
 import (
 	"cmp"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/osixia/atoll/contracts/devices"
-	"github.com/osixia/atoll/contracts/files"
-	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
@@ -26,13 +21,6 @@ import (
 const (
 	MaxPeople = 64
 	MaxIslets = 256
-	// MaxNames and MaxNamesBytes bound the names of the files of one send;
-	// the others are counted (names_omitted).
-	MaxNames      = 1000
-	MaxNamesBytes = 64 << 10
-	// MaxSerial bounds a serial number, in characters: that of a USB
-	// string descriptor.
-	MaxSerial = 126
 )
 
 var (
@@ -67,6 +55,10 @@ type Update struct {
 
 type Protections struct {
 	SecureBoot, HardenedChain, DiskEncrypted, TPM, AdministratorCode bool
+	// AdministratorCodeID is the change that gave the administrator code
+	// in force, drawn by the computer and confirmed by the MDM; nil for a
+	// code chosen on the computer (admin.CodeID).
+	AdministratorCodeID []byte
 }
 
 // Person is a person of the computer, by the identifier the MDM gave her,
@@ -97,7 +89,8 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 		OrganizationRevision: in.OrganizationRevision,
 		ComputerRevision:     in.ComputerRevision,
 		Protections: &mdmreportv1.Protections{SecureBoot: in.Protections.SecureBoot, HardenedChain: in.Protections.HardenedChain,
-			DiskEncrypted: in.Protections.DiskEncrypted, Tpm: in.Protections.TPM, AdministratorCode: in.Protections.AdministratorCode},
+			DiskEncrypted: in.Protections.DiskEncrypted, Tpm: in.Protections.TPM, AdministratorCode: in.Protections.AdministratorCode,
+			AdministratorCodeId: in.Protections.AdministratorCodeID},
 		FreeDiskBytes: in.FreeDiskBytes,
 	}
 	if !in.LastExchange.IsZero() {
@@ -171,162 +164,9 @@ func checked(pattern *regexp.Regexp, s string) string {
 	return ""
 }
 
-// Event is an event of the audit journal (ARCHITECTURE.md 13.2), one of
-// its kinds given.
-type Event struct {
-	Time     time.Time
-	Policy   *PolicyChange
-	Admin    mdmreportv1.AdminKind
-	FileSend *FileSend
-	Device   *Device
-}
-
-// PolicyChange is a document changed: Document, policy.MDMOrganization,
-// MDMComputer or MDMPerson; Person, the identifier the MDM gave her.
-type PolicyChange struct {
-	Document string
-	Person   string
-	By       mdmreportv1.ChangedBy
-}
-
-// FileSend is a send between islets, as the journal of the sends keeps it
-// (file_send.go): refused before it started, or its outcome; Paths, the
-// paths the relay reported, from the source islet.
-type FileSend struct {
-	Files   uint32
-	Bytes   uint64
-	Refused bool
-	Outcome agentv1.FileSendState_Outcome
-	Paths   []string
-}
-
-// Device is a device plugged in or paired: its bus and its kind
-// (contracts/devices), whether the computer let it be used, and the serial
-// number it declares.
-type Device struct {
-	Bus, Kind string
-	Used      bool
-	Serial    string
-}
-
-var documents = map[string]mdmreportv1.DocumentKind{
-	policy.MDMOrganization: mdmreportv1.DocumentKind_DOCUMENT_KIND_ORGANIZATION,
-	policy.MDMComputer:     mdmreportv1.DocumentKind_DOCUMENT_KIND_COMPUTER,
-	policy.MDMPerson:       mdmreportv1.DocumentKind_DOCUMENT_KIND_PERSON,
-}
-
-var buses = map[string]mdmreportv1.DeviceBus{
-	devices.BusUSB:       mdmreportv1.DeviceBus_DEVICE_BUS_USB,
-	devices.BusBluetooth: mdmreportv1.DeviceBus_DEVICE_BUS_BLUETOOTH,
-}
-
-var kinds = map[string]mdmreportv1.DeviceKind{
-	devices.KindStorage:   mdmreportv1.DeviceKind_DEVICE_KIND_STORAGE,
-	devices.KindSmartcard: mdmreportv1.DeviceKind_DEVICE_KIND_SMARTCARD,
-	devices.KindPrinter:   mdmreportv1.DeviceKind_DEVICE_KIND_PRINTER,
-	devices.KindKeyboard:  mdmreportv1.DeviceKind_DEVICE_KIND_KEYBOARD,
-	devices.KindMouse:     mdmreportv1.DeviceKind_DEVICE_KIND_MOUSE,
-	devices.KindNetwork:   mdmreportv1.DeviceKind_DEVICE_KIND_NETWORK,
-	devices.KindAudio:     mdmreportv1.DeviceKind_DEVICE_KIND_AUDIO,
-	devices.KindCamera:    mdmreportv1.DeviceKind_DEVICE_KIND_CAMERA,
-	devices.KindPhone:     mdmreportv1.DeviceKind_DEVICE_KIND_PHONE,
-	devices.KindComputer:  mdmreportv1.DeviceKind_DEVICE_KIND_COMPUTER,
-	devices.KindAdapter:   mdmreportv1.DeviceKind_DEVICE_KIND_ADAPTER,
-	devices.KindDock:      mdmreportv1.DeviceKind_DEVICE_KIND_DOCK,
-	devices.KindOther:     mdmreportv1.DeviceKind_DEVICE_KIND_OTHER,
-}
-
-// Convert gives e as the MDM is given it; false for an event of no kind,
-// or of a kind unknown.
-func Convert(e Event) (*mdmreportv1.AuditEvent, bool) {
-	out := &mdmreportv1.AuditEvent{}
-	if !e.Time.IsZero() {
-		out.TimeUnix = e.Time.Unix()
-	}
-	switch {
-	case e.Policy != nil:
-		kind, known := documents[e.Policy.Document]
-		if !known {
-			return nil, false
-		}
-		change := &mdmreportv1.PolicyChange{Document: kind, By: e.Policy.By}
-		if _, known := mdmreportv1.ChangedBy_name[int32(e.Policy.By)]; !known {
-			change.By = mdmreportv1.ChangedBy_CHANGED_BY_UNSPECIFIED
-		}
-		if kind == mdmreportv1.DocumentKind_DOCUMENT_KIND_PERSON {
-			change.Person = checkedFunc(policy.ValidMDMPerson, e.Policy.Person)
-		}
-		out.Event = &mdmreportv1.AuditEvent_PolicyChange{PolicyChange: change}
-	case e.Admin != mdmreportv1.AdminKind_ADMIN_KIND_UNSPECIFIED:
-		if _, known := mdmreportv1.AdminKind_name[int32(e.Admin)]; !known {
-			return nil, false
-		}
-		out.Event = &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: e.Admin}}
-	case e.FileSend != nil:
-		out.Event = &mdmreportv1.AuditEvent_FileSend{FileSend: fileSend(*e.FileSend)}
-	case e.Device != nil:
-		d := &mdmreportv1.DeviceDecision{Bus: buses[e.Device.Bus], Kind: kinds[e.Device.Kind], Decision: mdmreportv1.Decision_DECISION_REFUSED}
-		if e.Device.Used {
-			d.Decision = mdmreportv1.Decision_DECISION_USED
-		}
-		if validSerial(e.Device.Serial) {
-			d.Serial = e.Device.Serial
-		}
-		out.Event = &mdmreportv1.AuditEvent_Device{Device: d}
-	default:
-		return nil, false
-	}
-	return out, true
-}
-
 func checkedFunc(valid func(string) bool, s string) string {
 	if valid(s) {
 		return s
 	}
 	return ""
-}
-
-func fileSend(f FileSend) *mdmreportv1.FileSend {
-	out := &mdmreportv1.FileSend{Files: f.Files, Bytes: f.Bytes, Outcome: outcome(f)}
-	size := 0
-	for _, p := range f.Paths {
-		// The name alone, without the folders, which may tell more.
-		name := p[strings.LastIndexByte(p, '/')+1:]
-		if files.CheckName(name) != nil || len(out.Names) == MaxNames || size+len(name) > MaxNamesBytes {
-			out.NamesOmitted++
-			continue
-		}
-		size += len(name)
-		out.Names = append(out.Names, name)
-	}
-	return out
-}
-
-func outcome(f FileSend) mdmreportv1.SendOutcome {
-	switch {
-	case f.Refused:
-		return mdmreportv1.SendOutcome_SEND_OUTCOME_REFUSED
-	case f.Outcome == agentv1.FileSendState_OUTCOME_SENT:
-		return mdmreportv1.SendOutcome_SEND_OUTCOME_SENT
-	case f.Outcome == agentv1.FileSendState_OUTCOME_SOURCE_CANCELED || f.Outcome == agentv1.FileSendState_OUTCOME_CANCELED:
-		return mdmreportv1.SendOutcome_SEND_OUTCOME_CANCELLED
-	case f.Outcome == agentv1.FileSendState_OUTCOME_UNSPECIFIED:
-		return mdmreportv1.SendOutcome_SEND_OUTCOME_UNSPECIFIED
-	}
-	return mdmreportv1.SendOutcome_SEND_OUTCOME_FAILED
-}
-
-// validSerial accepts a serial number of printable ASCII characters,
-// without space, MaxSerial at most: one the MDM can show without anything
-// of the device passing for something else.
-func validSerial(s string) bool {
-	if s == "" || len(s) > MaxSerial {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < 0x21 || s[i] > 0x7e {
-			return false
-		}
-	}
-	return true
 }

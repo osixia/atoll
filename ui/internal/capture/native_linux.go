@@ -10,7 +10,6 @@ package capture
 #include <spa/utils/result.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #define CAP_BYTES 32768
 struct atoll_capture {
@@ -24,16 +23,11 @@ struct atoll_capture {
  struct spa_hook source_listener, input_listener;
  unsigned char ring[CAP_BYTES];
  size_t used, read;
- uint64_t expires;
  int allowed, error, synced, pending;
  char *target;
 };
-static uint64_t cap_now(void) {
- struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
- return (uint64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
 static int cap_open(struct atoll_capture *c) {
- return c->allowed && !c->error && cap_now() < c->expires;
+ return c->allowed && !c->error;
 }
 static void cap_read(struct atoll_capture *c, void *dest, size_t size) {
  memset(dest, 0, size);
@@ -49,14 +43,14 @@ static void cap_read(struct atoll_capture *c, void *dest, size_t size) {
 }
 static int cap_selftest(void) {
  struct atoll_capture c = {0}; unsigned char out[64];
- memset(c.ring, 42, CAP_BYTES); c.used = CAP_BYTES; c.allowed = 1; c.expires = cap_now() + 1000;
+ memset(c.ring, 42, CAP_BYTES); c.used = CAP_BYTES; c.allowed = 1;
  cap_read(&c, out, sizeof(out));
  for (size_t i=0; i<sizeof(out); i++) if (out[i]!=42) return 1;
- c.expires = 0; cap_read(&c, out, sizeof(out));
+ c.allowed = 0; cap_read(&c, out, sizeof(out));
  for (size_t i=0; i<sizeof(out); i++) if (out[i]!=0) return 2;
  for (size_t i=0; i<CAP_BYTES; i++) if (c.ring[i]!=0) return 3;
  if (c.used || c.read) return 4;
- memset(c.ring, 42, CAP_BYTES); c.used = CAP_BYTES; c.allowed = 0; c.expires = cap_now()+1000;
+ memset(c.ring, 42, CAP_BYTES); c.used = CAP_BYTES; c.allowed = 1; c.error = -5;
  cap_read(&c,out,sizeof(out));
  for (size_t i=0;i<sizeof(out);i++) if(out[i]!=0) return 5;
  return c.used ? 6 : 0;
@@ -170,10 +164,9 @@ static struct atoll_capture *cap_new(const char *name) {
  return c;
 fail: cap_free(c); return NULL;
 }
-static int cap_set(struct atoll_capture *c, int allow, const char *target, int lease_ms, const char *voice_args, const char *voice_source) {
+static int cap_set(struct atoll_capture *c, int allow, const char *target, const char *voice_args, const char *voice_source) {
  int result = 0;
  pw_thread_loop_lock(c->loop);
- if (cap_now() >= c->expires) { memset(c->ring, 0, CAP_BYTES); c->used = c->read = 0; }
  c->allowed = 0;
  int want_voice = voice_args && *voice_args;
  if (c->error) result = c->error;
@@ -200,7 +193,7 @@ static int cap_set(struct atoll_capture *c, int allow, const char *target, int l
    result = cap_connect(c->input, PW_DIRECTION_INPUT, PW_STREAM_FLAG_AUTOCONNECT);
    if (result < 0) { pw_stream_destroy(c->input); c->input = NULL; goto done; }
   }
-  c->expires = cap_now() + SPA_MIN(lease_ms, 8000); c->allowed = 1;
+  c->allowed = 1;
  }
 done:
  pw_thread_loop_unlock(c->loop); return result;
@@ -216,14 +209,13 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"time"
 	"unsafe"
 )
 
 var initPipeWire sync.Once
 
-// Source always starts closed. Refresh grants a short lease from a current
-// agent decision. Revocation and shutdown synchronously erase queued samples.
+// Source always starts closed. Refresh opens it on a decision of the agent.
+// Revocation and shutdown synchronously erase queued samples.
 type Source struct {
 	mu   sync.Mutex
 	ptr  *C.struct_atoll_capture
@@ -244,8 +236,8 @@ func Open(name string) (*Source, error) {
 	return &Source{ptr: ptr, name: name}, nil
 }
 
-// Refresh opens the gate for lease at most, or closes it.
-func (s *Source) Refresh(allow bool, target string, lease time.Duration, voice ...bool) error {
+// Refresh opens the gate on target, or closes it.
+func (s *Source) Refresh(allow bool, target string, voice ...bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ptr == nil {
@@ -265,7 +257,7 @@ func (s *Source) Refresh(allow bool, target string, lease time.Duration, voice .
 	defer C.free(unsafe.Pointer(a))
 	v := C.CString(s.name + "-voice")
 	defer C.free(unsafe.Pointer(v))
-	if C.cap_set(s.ptr, on, t, C.int(lease.Milliseconds()), a, v) < 0 {
+	if C.cap_set(s.ptr, on, t, a, v) < 0 {
 		return errors.New("Le microphone n’a pas pu être connecté.")
 	}
 	return nil

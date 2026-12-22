@@ -107,6 +107,46 @@ function InPolicy({place, busy, run}: {place: PlaceConfig; busy: boolean; run: R
   </SettingsGroup>;
 }
 
+// « Utiliser aussi pour cet ordinateur » (ARCHITECTURE.md 9, « Réseau privé
+// de l’ordinateur »): the computer gets its own connection to the server
+// of this network, with its own key, never that of the person, made by
+// osixia-atoll-agent; the administrator registers its public key on the
+// server and gives back its address in the tunnel. Changed in the
+// administrator mode alone; given by the organisation, shown locked. Only
+// behind the firewall VM, where the computer goes out by its tunnels.
+function ForComputer({id, config, state, busy, run}: {id: string; config: VPNConfig; state: State; busy: boolean; run: Run}) {
+  const switchId = useId(), addressId = useId();
+  const reserved = useReserved(state);
+  const [address, setAddress] = useState('');
+  const vpn = state.vpn;
+  const own = vpn?.computer;
+  const here = !!own && own.endpoint === config.endpoint && own.peerKey === config.peerKey;
+  if (!vpn?.hostNetwork || !here && !settingRules(state)) return null;
+  const locked = !!state.locked?.computerVpn;
+  const disabled = busy || !settingRules(state) || locked;
+  const pending = here && !own.addresses.length;
+  const save = () => reserved.guard(() => void run(async () => { await api().SetComputerVPNAddress(address); setAddress(''); }));
+  return <div className="grid gap-3">
+    {reserved.dialog}
+    <SettingsGroup>
+      <SettingsRow title="Utiliser aussi pour cet ordinateur" htmlFor={switchId} whole
+        description={locked ? `Fixé ${setBy(state, 'computerVpn')}.` : 'Cet ordinateur ne sortira que par ce réseau, ses mises à jour comprises, avec sa propre clé.'}>
+        <Switch id={switchId} checked={here} disabled={disabled}
+          onCheckedChange={on => reserved.guard(() => void run(() => api().UseForComputer(id, on)))}/>
+      </SettingsRow>
+    </SettingsGroup>
+    {here && pending && <>
+      <p className="text-sm">Pour que cet ordinateur s’y connecte, donnez sa clé à l’administrateur du serveur, puis saisissez l’adresse qu’il vous indique. D’ici là, cet ordinateur n’a plus Internet.</p>
+      {own.publicKey && <code className="w-fit rounded-md bg-muted px-2 py-1 font-mono text-xs break-all select-all">{own.publicKey}</code>}
+      {!disabled && <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); save(); }}>
+        <div className="grid gap-1"><Label htmlFor={addressId}>Adresse de cet ordinateur</Label>
+          <Input id={addressId} className="w-48" placeholder="10.8.0.12/32" value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></div>
+        <Button type="submit" disabled={busy || !address.trim()}>Enregistrer</Button>
+      </form>}
+    </>}
+  </div>;
+}
+
 // A private network with its remote connection, or a connection alone: its
 // path, then who reaches it. Without path, it is given to nobody: nothing
 // would carry it.
@@ -127,6 +167,7 @@ function NetworkRow({place, config, state, busy, run}: {place?: PlaceConfig; con
     </>}>
     {place?.policy && <OrgNetwork place={place} state={state} busy={busy} run={run}/>}
     {place && (config || place.policy) && settingRules(state) && <InPolicy place={place} busy={busy} run={run}/>}
+    {config && !config.ikev2 && <ForComputer id={place?.id ?? config.id} config={config} state={state} busy={busy} run={run}/>}
     <p className="text-sm text-muted-foreground">{place?.policy ? '' : !place ? 'À distance, sans réseau privé.'
       : config && place.onSite ? 'À distance, et en direct sur place.'
       : config ? 'À distance.'
@@ -163,7 +204,7 @@ function UsageGroups({state, row}: {state: State; row(user: User, note?: string)
   const all = users(state);
   const host = all.find(u => u.host);
   return <>
-    {host && <SettingsGroup>{row(host, hostNote)}</SettingsGroup>}
+    {host && <SettingsGroup>{row(host, state.vpn?.computer ? `${hostNote} Sans effet : cet ordinateur passe par son propre réseau privé.` : hostNote)}</SettingsGroup>}
     <SettingsGroup>{all.filter(u => !u.host).map(u => row(u))}</SettingsGroup>
   </>;
 }
@@ -261,16 +302,22 @@ export function HostInternetSection({state, busy, run}: {state: State; busy: boo
   const routes = internetNetworks(state, hostEnvironment);
   const on = !vpn.tunnelsOnly?.includes(hostEnvironment);
   const set = (next: boolean) => void run(() => api().SetTunnelsOnly(hostEnvironment, !next));
-  const text = routes.length ? `Tout passe par ${[...new Set(routes.map(r => r.name))].join(' et ')}.`
+  // Its own private network, from its configuration: it goes out by it
+  // alone, whoever asks (ARCHITECTURE.md 9, « Réseau privé de l’ordinateur »).
+  const own = vpn.computer;
+  const text = own ? `Cet ordinateur ne sort que par ${own.name}, fixé ${setBy(state, 'computerVpn')}.${
+    !own.addresses.length ? ' Il attend son adresse dans ce réseau : d’ici là, seule l’heure passe.'
+    : own.link === 'failed' ? ` La connexion ne s’établit pas.${own.failure ? ` ${own.failure}` : ''}` : ''}`
+    : routes.length ? `Tout passe par ${[...new Set(routes.map(r => r.name))].join(' et ')}.`
     : on ? (some ? 'Cet ordinateur va directement sur Internet, en plus de ses réseaux privés.' : 'Cet ordinateur va directement sur Internet.')
     : some ? 'Cet ordinateur ne va sur Internet que par ses réseaux privés : sans eux, il n’a pas de réseau.'
     : 'Cet ordinateur n’a plus Internet : seule l’heure passe.';
   // A section of its own, its switch beside its title; what it means in a
   // row, and the question, when asked, in the row below.
   return <SettingsSection icon={<Globe/>} title="Internet en direct"
-    action={<Switch aria-label="Internet en direct pour cet ordinateur" checked={on && !routes.length} disabled={busy || asking || !vpn.canAssign || routes.length > 0}
+    action={<Switch aria-label="Internet en direct pour cet ordinateur" checked={!own && on && !routes.length} disabled={busy || asking || !vpn.canAssign || routes.length > 0 || !!own}
       onCheckedChange={next => next ? set(true) : reserved.guard(() => some ? set(false) : setAsking(true))}/>}>
-    <SettingsRow description={<>{text}{!vpn.canAssign && ` Fixé ${setBy(state, 'vpn')}.`}</>}/>
+    <SettingsRow description={<>{text}{!own && !vpn.canAssign && ` Fixé ${setBy(state, 'vpn')}.`}</>}/>
     {asking && <SettingsRow className="flex-col items-start" description={<span className="text-foreground">Cet ordinateur n’aura plus Internet : ses mises à jour et l’assistance à distance ne passeront plus. Couper quand même ?</span>}>
       <div className="flex gap-2">
         <Button size="sm" disabled={busy} onClick={() => { setAsking(false); set(false); }}>Confirmer</Button>

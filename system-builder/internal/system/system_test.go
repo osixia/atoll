@@ -47,12 +47,19 @@ func TestOSRelease(t *testing.T) {
 	}
 }
 
+const hardenedArgs = "intel_iommu=on iommu=force iommu.strict=1 efi=disable_early_pci_dma nosmt=force mitigations=auto pti=on " +
+	"init_on_alloc=1 init_on_free=1 slab_nomerge page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off ipv6.disable=1"
+
 func TestKernelCommandLine(t *testing.T) {
-	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3" {
+	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd usbcore.authorized_default=0 sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3 "+hardenedArgs {
 		t.Fatal(got)
 	}
-	if got := KernelCommandLine("a", " console=ttyS0 "); !strings.HasSuffix(got, ",uhci_hcd sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3 console=ttyS0") {
+	if got := KernelCommandLine("a", " console=ttyS0 "); !strings.HasSuffix(got, ",uhci_hcd usbcore.authorized_default=0 sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3 "+hardenedArgs+" console=ttyS0") {
 		t.Fatal(got)
+	}
+	// The computer has no IPv6 stack (ARCHITECTURE.md 6.0.1).
+	if !strings.Contains(" "+KernelCommandLine("a", "")+" ", " ipv6.disable=1 ") {
+		t.Fatal("IPv6 left in the computer's kernel")
 	}
 }
 
@@ -112,6 +119,9 @@ func TestTreeFilesHaveNoBuildHost(t *testing.T) {
 	}
 	if seen["usr/lib/osixia-atoll/system.ref"] != Ref+"\n" {
 		t.Fatal("missing installed update branch")
+	}
+	if _, ok := seen["usr/lib/osixia-atoll/iso"]; !ok {
+		t.Fatal("missing mark of our ISO")
 	}
 	if _, ok := seen["etc/resolv.conf"]; ok {
 		t.Fatal("resolv.conf written")
@@ -223,7 +233,7 @@ func TestSessionFiles(t *testing.T) {
 		t.Fatal("installation window waits for the agent or the installer")
 	}
 	session := seen["usr/lib/systemd/system/"+SessionUnit].Content
-	for _, line := range []string{"User=%i", "PAMName=osixia-atoll", "TTYPath=/dev/tty2", "XDG_SESSION_CLASS=user"} {
+	for _, line := range []string{"User=%i", "PAMName=osixia-atoll", "TTYPath=/dev/tty2", "XDG_SESSION_CLASS=user", "CapabilityBoundingSet=\n", "RestrictSUIDSGID=yes\n"} {
 		if !strings.Contains(session, line) {
 			t.Fatalf("session: %q missing", line)
 		}
@@ -256,15 +266,61 @@ func TestTrialTimeoutIsIndependent(t *testing.T) {
 	}
 }
 
-// SysRq stays off once systemd has applied its defaults (ARCHITECTURE.md 6.0.1).
-func TestSysRqOff(t *testing.T) {
+// The journal is kept across starts, in /var on root (ARCHITECTURE.md 13.2).
+func TestJournaldPersistent(t *testing.T) {
+	var found bool
 	for _, f := range treeFiles("key", "") {
-		if f == kernelSysctl {
-			if !strings.HasPrefix(f.Path, "usr/lib/sysctl.d/") || f.Path <= "usr/lib/sysctl.d/50-default.conf" || f.Content != "kernel.sysrq = 0\nkernel.yama.ptrace_scope = 3\n" {
-				t.Fatalf("%+v", f)
-			}
-			return
+		if f == journaldConf {
+			found = true
 		}
 	}
-	t.Fatal("SysRq not turned off in the tree")
+	if !found || !strings.HasPrefix(journaldConf.Path, "usr/lib/systemd/journald.conf.d/") || !strings.HasSuffix(journaldConf.Path, ".conf") {
+		t.Fatal(journaldConf.Path)
+	}
+	if !strings.HasPrefix(journaldConf.Content, "[Journal]\n") || !strings.Contains(journaldConf.Content, "\nStorage=persistent\n") || !strings.Contains(journaldConf.Content, "\nSeal=yes\n") || !strings.Contains(journaldConf.Content, "\nMaxFileSec=1week\n") {
+		t.Fatal(journaldConf.Content)
+	}
+}
+
+// SysRq stays off once systemd has applied its defaults (ARCHITECTURE.md
+// 6.0.1), with the settings of « Noyau durci ».
+func TestKernelSysctl(t *testing.T) {
+	var found bool
+	for _, f := range treeFiles("key", "") {
+		if f == kernelSysctl {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no sysctl in the tree")
+	}
+	if !strings.HasPrefix(kernelSysctl.Path, "usr/lib/sysctl.d/") || kernelSysctl.Path <= "usr/lib/sysctl.d/50-default.conf" {
+		t.Fatal(kernelSysctl.Path)
+	}
+	settings := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSuffix(kernelSysctl.Content, "\n"), "\n") {
+		key, value, ok := strings.Cut(line, " = ")
+		if !ok || settings[key] != "" {
+			t.Fatalf("line %q", line)
+		}
+		settings[key] = value
+	}
+	for key, want := range map[string]string{
+		"kernel.sysrq": "0", "kernel.yama.ptrace_scope": "3", "kernel.kptr_restrict": "2", "kernel.dmesg_restrict": "1",
+		"kernel.perf_event_paranoid": "3", "kernel.unprivileged_bpf_disabled": "1", "net.core.bpf_jit_harden": "2",
+		"kernel.kexec_load_disabled": "1", "fs.protected_fifos": "2", "fs.protected_regular": "2", "fs.suid_dumpable": "0",
+		"net.ipv4.conf.all.accept_redirects": "0", "net.ipv4.conf.all.send_redirects": "0", "net.ipv4.conf.*.rp_filter": "1",
+		"net.ipv4.tcp_syncookies": "1",
+	} {
+		if settings[key] != want {
+			t.Errorf("%s = %q, want %q", key, settings[key], want)
+		}
+	}
+	// Forwarding is osixia-atoll-agent's, for the way out of the firewall
+	// VM; user namespaces stay for WebKit's sandbox.
+	for key := range settings {
+		if strings.HasPrefix(key, "net.ipv4.ip_forward") || strings.Contains(key, "userns") || strings.Contains(key, "user_namespaces") || strings.HasPrefix(key, "net.ipv6.") {
+			t.Errorf("%s set", key)
+		}
+	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -72,8 +73,48 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 	if o == nil || o.Phase() != enrollment.PhasePending {
 		t.Fatal("enrollment not begun by a file that names an MDM")
 	}
+	// A failed copy and a restart while waiting must keep the same request
+	// and leave the start screen without a shutdown timer.
+	name, request, err := o.RequestFile()
+	if err != nil || len(request) == 0 {
+		t.Fatalf("no request: %v", err)
+	}
+	if _, err := o.WriteRequest(func(string, []byte) (string, error) {
+		return "", os.ErrClosed
+	}); err == nil {
+		t.Fatal("failed copy reported as successful")
+	}
+	o = openOfflineEnrollment(t.Context(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true, false)
+	if o == nil {
+		t.Fatal("enrollment lost on restart")
+	}
+	open := false
+	guard, timers, _ := testStartGuard(&open)
+	guard.enrolling = o.Enrolling
+	guard.Activity(false)
+	if len(*timers) != 0 {
+		t.Fatal("shutdown armed while waiting for the response")
+	}
+	media := t.TempDir()
+	path, err := o.WriteRequest(func(file string, data []byte) (string, error) {
+		if file != name || filepath.Base(file) != file {
+			t.Fatal("unexpected request filename")
+		}
+		path := filepath.Join(media, file)
+		return path, os.WriteFile(path, data, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, request) {
+		t.Fatalf("request changed on retry: %v", err)
+	}
 	keep(withoutMDM)
 	if err := followKeptOrganization(o, organizationDir, true); err != nil || o.Enrolling() {
 		t.Fatalf("enrollment kept after a file without an MDM: %v", err)
+	}
+	guard.Activity(false)
+	if len(*timers) != 1 {
+		t.Fatal("shutdown still suspended after abandoning enrollment")
 	}
 }

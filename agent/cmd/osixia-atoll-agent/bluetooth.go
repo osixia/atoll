@@ -6,6 +6,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/btvm"
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -24,10 +25,14 @@ func withBluetooth(call func(context.Context, *agentv1.Request) *agentv1.Respons
 		switch r.Action {
 		case agentv1.Action_ACTION_BLUETOOTH_SET_ENABLED, agentv1.Action_ACTION_BLUETOOTH_SCAN, agentv1.Action_ACTION_BLUETOOTH_PAIR,
 			agentv1.Action_ACTION_BLUETOOTH_CONNECT, agentv1.Action_ACTION_BLUETOOTH_FORGET, agentv1.Action_ACTION_BLUETOOTH_KEYBOARD, agentv1.Action_ACTION_BLUETOOTH_CONFIRM:
+			// Each decision on a device goes to the audit journal.
 			if locked() && !bluetoothStops(r) {
 				err = errBluetoothLocked
-			} else if err = refusedBluetooth(bt, r, refusal); err == nil {
-				err = bluetoothAction(ctx, bt, r)
+				auditBluetooth(bt, r, mdmjournal.DeviceRefused, mdmjournal.ReasonLocked)
+			} else if err = refusedBluetooth(bt, r, refusal); err != nil {
+				auditBluetooth(bt, r, mdmjournal.DeviceRefused, mdmjournal.ReasonRules)
+			} else if err = bluetoothAction(ctx, bt, r); err == nil {
+				auditBluetooth(bt, r, "", mdmjournal.ReasonPerson)
 			}
 			r = &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
 		}

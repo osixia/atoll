@@ -131,26 +131,23 @@ test('system transfers distinguish downloads, USB reads and acknowledged writes'
   } finally { view.unmount(); }
 });
 
-test('shutdown preserves a free choice until the activation deadline and always allows locking', async () => {
+test('shutdown with an update ready only says it takes effect at the next start', async () => {
   const calls: unknown[] = [];
   window.go = {desktop: {API: {
-    ShutdownWithUpdate: async (...args: unknown[]) => {calls.push(args);},
     Shutdown: async (...args: unknown[]) => {calls.push(args);},
   } as unknown as ReturnType<typeof api>}};
-  const page = (prepared?: string, installUntil = 0) => <TooltipProvider><ShutdownDialog open mode="full" onOpenChange={() => {}} busy={false} run={run}
-    state={{...offer, systemUpdate: {...offer.systemUpdate!, prepared, installUntil}}}/></TooltipProvider>;
+  const page = (prepared?: string) => <TooltipProvider><ShutdownDialog open mode="full" onOpenChange={() => {}} busy={false} run={run}
+    state={{...offer, systemUpdate: {...offer.systemUpdate!, prepared}}}/></TooltipProvider>;
   const choice = (title: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.startsWith(title));
   const view = render(page());
   try {
-    assert.equal(choice('Mettre à jour et éteindre'), undefined);
-    view.rerender(page('2', Date.now() + 60000));
-    await act(async () => choice('Éteindre')!.click());
-    await act(async () => choice('Mettre à jour et redémarrer')!.click());
-    assert.deepEqual(calls, [[false, false], [true, false, '2']]);
+    assert.doesNotMatch(document.body.textContent ?? '', /prochain démarrage/);
     view.rerender(page('2'));
-    assert.equal(choice('Éteindre'), undefined);
-    assert.equal(choice('Redémarrer'), undefined);
-    assert.ok(choice('Mettre à jour et éteindre'));
+    assert.match(document.body.textContent ?? '', /La nouvelle version sera utilisée au prochain démarrage\./);
+    assert.equal(choice('Mettre à jour'), undefined);
+    await act(async () => choice('Éteindre')!.click());
+    await act(async () => choice('Redémarrer')!.click());
+    assert.deepEqual(calls, [[false, false], [true, false]]);
     assert.ok(choice('Verrouiller'));
   } finally { view.unmount(); delete window.go; }
 });

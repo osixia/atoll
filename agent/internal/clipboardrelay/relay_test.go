@@ -2,6 +2,7 @@ package clipboardrelay
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"net"
 	"os"
@@ -198,12 +199,41 @@ func TestControlReceivesOnlyStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected, _ := proto.Marshal(&relayv1.Report{Status: relayv1.Report_STATUS_CAPTURED})
+	sum := sha256.Sum256(secret)
+	expected, _ := proto.Marshal(&relayv1.Report{Status: relayv1.Report_STATUS_CAPTURED, Size: uint32(len(secret)), Sha256: sum[:]})
 	if !bytes.Equal(data[:n], expected) || bytes.Contains(data[:n], secret) {
 		t.Fatal("control carried contents")
 	}
 	control.Close()
 	<-done
+}
+
+// An address gives the host name alone, an inspection nothing: never the
+// path, query, fragment, credentials or port.
+func TestCapturedAddressGivesOnlyItsHost(t *testing.T) {
+	for mode, want := range map[string]string{"clipboard-url": "example.org", "clipboard-inspect": ""} {
+		address := []byte("https://Example.org:8443/private/path?token=secret#frag")
+		control, done := runningMode(t, address, mode)
+		var data [MaxControl + 1]byte
+		n, err := control.Read(data[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r relayv1.Report
+		if err := proto.Unmarshal(data[:n], &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Status != relayv1.Report_STATUS_CAPTURED || r.Host != want || r.Size != 0 || len(r.Sha256) != 0 {
+			t.Fatalf("%s: report %v", mode, &r)
+		}
+		for _, part := range []string{"private", "token", "secret", "frag", "8443"} {
+			if bytes.Contains(data[:n], []byte(part)) {
+				t.Fatalf("%s: control carried %q", mode, part)
+			}
+		}
+		control.Close()
+		<-done
+	}
 }
 func TestInvalidTextNeverCaptured(t *testing.T) {
 	for _, text := range [][]byte{nil, []byte("bad\x00text"), []byte("\u202e"), {0xff}, bytes.Repeat([]byte{'x'}, clipboard.MaxText+1)} {
@@ -323,7 +353,7 @@ func TestControlRejectsUnknownFieldsAndStatuses(t *testing.T) {
 		report := &relayv1.Report{Status: relayv1.Report_Status(99)}
 		if unknown {
 			report.Status = relayv1.Report_STATUS_CAPTURED
-			report.ProtoReflect().SetUnknown([]byte{0x10, 1})
+			report.ProtoReflect().SetUnknown([]byte{0x78, 1}) // field 15, varint
 		}
 		b, _ := proto.Marshal(report)
 		_, _ = control.Write(b)

@@ -118,6 +118,10 @@ type Policy struct {
 	// each instance: imposed off, none may be copied, a frozen image escaping
 	// the updates of the organisation.
 	IsletCopies *Setting[Permission] `json:"isletCopies,omitempty"`
+	// IsletSecureBoot starts every Linux islet of the person under Secure
+	// Boot (Islet.SecureBoot, SecureBootOf): imposed on, no islet starts
+	// without it, whatever its own entry says.
+	IsletSecureBoot *Setting[bool] `json:"isletSecureBoot,omitempty"`
 	// BatteryPercentage, WavesHidden, WavesStill and HomeCards are the
 	// appearance of the
 	// interface (appearance.go). The theme and the night mode are the

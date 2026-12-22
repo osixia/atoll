@@ -27,6 +27,8 @@ import (
 // without a publisher it knows cannot be found by another computer.
 type IsletPolicy struct {
 	Emulated bool `json:"emulated,omitempty"`
+	// Windows: its system is Windows, always under Secure Boot.
+	Windows  bool `json:"windows,omitempty"`
 	Nameable bool `json:"nameable"`
 	// NameImposed: the policy gives its name, which the person may not change.
 	NameImposed bool     `json:"nameImposed"`
@@ -157,6 +159,7 @@ func isletImposed(i policy.Islet) []string {
 		{"allowedDevices", policy.Imposed(i.AllowedDevices, false)}, {"deniedDevices", policy.Imposed(i.DeniedDevices, false)},
 		{"backups", policy.Imposed(i.AutomaticBackups, false)}, {"backupsKept", policy.Imposed(i.AutomaticBackupsKept, false)}, {"color", policy.Imposed(i.Color, false)}, {"icon", policy.Imposed(i.Icon, false)}, {"background", policy.Imposed(i.Background, false)},
 		{"virtualization", policy.Imposed(i.Virtualization, false)},
+		{"secureBoot", policy.Imposed(i.SecureBoot, false)},
 	} {
 		if s.imposed {
 			out = append(out, s.name)
@@ -172,7 +175,11 @@ func (a *App) isletPolicies() map[string]IsletPolicy {
 	for _, e := range environments.List() {
 		n := a.isletKey(e.ID)
 		i := p.IsletOf(n)
-		out[e.ID] = IsletPolicy{Emulated: a.emulatedIslet(e.ID), Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), Imposed: isletImposed(i), Devices: isletDevicePolicy(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
+		imposed := isletImposed(i)
+		if _, all := p.SecureBootOf(policy.Named{}, false, false); all && !slices.Contains(imposed, "secureBoot") {
+			imposed = append(imposed, "secureBoot")
+		}
+		out[e.ID] = IsletPolicy{Emulated: a.emulatedIslet(e.ID), Windows: a.windowsIslet(e.ID), Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), Imposed: imposed, Devices: isletDevicePolicy(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
 	}
 	return out
 }
@@ -373,6 +380,43 @@ func (a *App) virtualization(id string) bool {
 	return allowed
 }
 
+// secureBoot tells whether the Linux islet id starts under Secure Boot from
+// its next start (ARCHITECTURE.md 8.5, 11.1): what its policy imposes, for
+// it or for every islet, else the choice of the person, else what it
+// proposes, else no. osixia-atoll-agent decides the same at the start.
+func (a *App) secureBoot(id string) bool {
+	on, chosen := a.Preferences.EnvironmentSecureBoot(id)
+	sb, _ := a.policy().SecureBootOf(a.isletKey(id), on, chosen)
+	return sb
+}
+
+// isletSecureBootRequired tells that the policy starts every Linux islet
+// under Secure Boot.
+func (a *App) isletSecureBootRequired() bool {
+	sb, imposed := a.policy().SecureBootOf(policy.Named{}, false, false)
+	return sb && imposed
+}
+
+// SetEnvironmentSecureBoot chooses whether the Linux islet id starts under
+// Secure Boot, from its next start, in fallback mode too. Refused when its
+// policy imposes it, and for Windows, always under it.
+func (p *API) SetEnvironmentSecureBoot(id string, on bool) error {
+	a := p.app
+	if _, ok := environments.Find(id); !ok {
+		return errNoIslet
+	}
+	if a.windowsIslet(id) {
+		return errors.New("Windows démarre toujours ainsi.")
+	}
+	choice, chosen := a.Preferences.EnvironmentSecureBoot(id)
+	if _, imposed := a.policy().SecureBootOf(a.isletKey(id), choice, chosen); imposed {
+		return errImposed
+	}
+	err := a.Preferences.SetEnvironmentSecureBoot(id, on)
+	a.publishAll()
+	return err
+}
+
 // SetEnvironmentVirtualization chooses whether the islet id may start its
 // own VMs, from its next start. Refused when its policy imposes it.
 func (p *API) SetEnvironmentVirtualization(id string, on bool) error {
@@ -464,6 +508,12 @@ func (p *API) FixIsletSetting(id, setting string, imposed bool) error {
 	case "virtualization":
 		allowed := a.virtualization(id)
 		set = func(i *policy.Islet) error { i.Virtualization = fixed(allowed, imposed); return nil }
+	case "secureBoot":
+		if a.windowsIslet(id) {
+			return errUnknownRule
+		}
+		on := a.secureBoot(id)
+		set = func(i *policy.Islet) error { i.SecureBoot = fixed(on, imposed); return nil }
 	case "color":
 		if imposed && e.Color == "" {
 			return errors.New("Choisissez d’abord une couleur.")
@@ -526,16 +576,7 @@ func (p *API) SetIsletRenewal(id string, imposed bool, backup string, days int) 
 // default by the system its islet file gives, as osixia-atoll-agent keeps it from
 // the manifest it verified, Linux when unknown.
 func (a *App) isletClose(id string, i policy.Islet) IsletClose {
-	windows := false
-	if a.Islets != nil {
-		for _, r := range a.Islets.List() {
-			if r.ID == id {
-				windows = r.System == "windows"
-				break
-			}
-		}
-	}
-	c := IsletClose{Default: int(policy.Policy{}.CloseTime(policy.Named{}, windows).Seconds())}
+	c := IsletClose{Default: int(policy.Policy{}.CloseTime(policy.Named{}, a.windowsIslet(id)).Seconds())}
 	if i.CloseSeconds != nil {
 		c.Seconds = i.CloseSeconds.Value
 	}
@@ -557,6 +598,18 @@ func (p *API) SetIsletCloseTime(id string, seconds int) error {
 		}
 		return nil
 	})
+}
+
+// windowsIslet tells whether the system of the islet id is Windows.
+func (a *App) windowsIslet(id string) bool {
+	if a.Islets != nil {
+		for _, r := range a.Islets.List() {
+			if r.ID == id {
+				return r.System == "windows"
+			}
+		}
+	}
+	return false
 }
 
 func (a *App) emulatedIslet(id string) bool {

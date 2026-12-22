@@ -137,6 +137,27 @@ type State struct {
 	Medium      string   `json:"medium"`
 	// PresenceChoice: a connection may work directly at the office.
 	PresenceChoice bool `json:"presenceChoice"`
+	// Computer is the private network of the computer itself, from its
+	// configuration (ARCHITECTURE.md 9, « Réseau privé de l’ordinateur »);
+	// nil without one.
+	Computer *ComputerNetwork `json:"computer,omitempty"`
+}
+
+// ComputerVPNID is the connection of the computer in the responses of
+// osixia-atoll-agent (agent/internal/vpn): its own, never one of the person.
+const ComputerVPNID = "000000000000"
+
+// ComputerNetwork is the private network of the computer: its server, the
+// public key of the computer to register there, its address in the tunnel,
+// empty while it waits, and its state.
+type ComputerNetwork struct {
+	Name      string   `json:"name"`
+	Endpoint  string   `json:"endpoint"`
+	PeerKey   string   `json:"peerKey"`
+	PublicKey string   `json:"publicKey"`
+	Addresses []string `json:"addresses"`
+	Link      string   `json:"link"`
+	Failure   string   `json:"failure"`
 }
 type Client struct {
 	IPC interface {
@@ -169,7 +190,10 @@ type Client struct {
 	// bluetoothVM is the Bluetooth of the Bluetooth system VM, nil while
 	// the host keeps BlueZ.
 	bluetoothVM *agentv1.BluetoothVm
-	portal      settings.PortalCheck
+	// health is the state of the system VMs of the last response
+	// (health.go).
+	health []Health
+	portal settings.PortalCheck
 	// portalRefused: the policy keeps the page of a captive portal from
 	// opening, osixia-atoll-agent closing the network of its VM.
 	portalRefused  bool
@@ -215,10 +239,6 @@ type Client struct {
 	battery *agentv1.BatteryGuard
 	// startOffAt is the last minute of the start screen left alone, likewise.
 	startOffAt int64
-	// diskKey is how far the renewal of the volume keys is, likewise, -1
-	// without; diskKeyFailing, that renewal failed several times in a row.
-	diskKey        int
-	diskKeyFailing bool
 	// enrollment is where the enrollment by a key is, likewise; nil
 	// without.
 	enrollment *agentv1.Enrollment
@@ -419,11 +439,6 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		}
 	}
 	c.startOffAt = response.StartOffAt
-	c.diskKey = -1
-	if d := response.DiskKey; d != nil && d.Percent <= 100 {
-		c.diskKey = int(d.Percent)
-	}
-	c.diskKeyFailing = response.DiskKeyFailing
 	c.enrollment = nil
 	if response.Enrollment != nil {
 		c.enrollment = proto.Clone(response.Enrollment).(*agentv1.Enrollment)
@@ -433,6 +448,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	if response.Battery != nil {
 		c.battery = proto.Clone(response.Battery).(*agentv1.BatteryGuard)
 	}
+	c.health = healthOf(response.Diagnostics)
 	c.holdings = c.holdings[:0:0]
 	for _, h := range response.Holdings {
 		c.holdings = append(c.holdings, proto.Clone(h).(*agentv1.Holding))
@@ -483,6 +499,14 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	names := map[string]string{}
 	for _, v := range response.Vpns {
 		own, tunnel := uses(v.Uses)
+		// That of the computer is its own: a state, never a connection of
+		// the person; its tunnel counts for the computer.
+		if v.Id == ComputerVPNID {
+			c.state.Computer = &ComputerNetwork{Name: v.Name, Endpoint: v.Endpoint, PeerKey: v.PeerKey, PublicKey: v.PublicKey,
+				Addresses: append([]string{}, v.Addresses...), Link: v.Link, Failure: v.Failure}
+			c.tunnels = append(c.tunnels, settings.Tunnel{ID: v.Id, Name: v.Name, Link: v.Link, Failure: v.Failure, Idle: v.Idle, Uses: tunnel})
+			continue
+		}
 		names[v.Id] = v.Name
 		c.state.Configs = append(c.state.Configs, Config{ID: v.Id, Name: v.Name, Addresses: v.Addresses, PublicKey: v.PublicKey, PeerKey: v.PeerKey, Endpoint: v.Endpoint, AllowedIPs: v.AllowedIps, DNS: v.Dns, DNSDomains: v.DnsDomains, Keepalive: v.Keepalive, Place: v.Place, Uses: own, IKEv2: ikev2Of(v)})
 		// A connection that leads to a private network is its path, not a
@@ -521,6 +545,7 @@ type observed struct {
 	access             *agentv1.DeviceAccess
 	rules              *agentv1.DeviceRules
 	holdings           []*agentv1.Holding
+	health             []Health
 	installation       agentv1.Installation
 	files, clipboard   *agentv1.FileSending
 	sends              []*agentv1.FileSendState
@@ -539,7 +564,7 @@ func (c *Client) observe() observed {
 		progress:      c.progress,
 		instance:      c.instance, revision: c.revision, state: c.state, tunnels: c.tunnels,
 		usb: c.usbVM, bluetooth: c.bluetoothVM, network: c.networkVM,
-		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, installation: c.installation,
+		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, health: c.health, installation: c.installation,
 		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
 		lock: c.stationLock, lockInstance: c.lockInstance, battery: c.battery, input: c.input,
 	}
@@ -553,7 +578,7 @@ func (o *observed) changes(next *observed, policyChanged bool) (notify, devices 
 		!proto.Equal(o.access, next.access) || !proto.Equal(o.rules, next.rules) ||
 		!slices.EqualFunc(o.holdings, next.holdings, func(a, b *agentv1.Holding) bool { return proto.Equal(a, b) })
 	notify = devices || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
-		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) ||
+		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) || !slices.Equal(o.health, next.health) ||
 		!proto.Equal(o.files, next.files) || !proto.Equal(o.clipboard, next.clipboard) ||
 		!slices.EqualFunc(o.sends, next.sends, func(a, b *agentv1.FileSendState) bool { return proto.Equal(a, b) })
 	return notify, devices
@@ -642,6 +667,11 @@ func (c *Client) Snapshot() (State, []settings.Tunnel) {
 	for i := range state.Places {
 		p := &state.Places[i]
 		p.AllowedIPs, p.DNS, p.DNSDomains, p.Uses = slices.Clone(p.AllowedIPs), slices.Clone(p.DNS), slices.Clone(p.DNSDomains), slices.Clone(p.Uses)
+	}
+	if state.Computer != nil {
+		computer := *state.Computer
+		computer.Addresses = slices.Clone(computer.Addresses)
+		state.Computer = &computer
 	}
 	tunnels := append([]settings.Tunnel{}, c.tunnels...)
 	for i := range tunnels {

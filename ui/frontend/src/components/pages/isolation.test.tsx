@@ -1,15 +1,14 @@
 import '@/test/dom';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act } from 'react';
 import { render } from '@/test/dom';
 import { ProtectionPage } from '@/components/pages/protection';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { api, type Holding, type State } from '@/bridge';
+import { type Holding, type State } from '@/bridge';
 
 const isolated: Holding[] = (['network', 'usb', 'bluetooth'] as const).map(f => ({
   function: f, holder: 'vm', vmPossible: true, computerPossible: true, whyNotVM: '',
-  locked: false, fallen: false, trialUntil: 0, trialFrom: '', changing: false, failure: '',
+  locked: false, trialUntil: 0, trialFrom: '', changing: false, failure: '',
 }));
 
 function page(changes: Partial<Record<Holding['function'], Partial<Holding>>>, extra = {}) {
@@ -41,18 +40,11 @@ test('protection explains only the functions handled by the computer', () => {
   } finally { view.unmount(); }
 });
 
-test('retry targets the stopped protection and disappears during the transition', async () => {
-  const calls: string[] = [];
-  window.go = {desktop: {API: {RetryHolder: async (name: string) => { calls.push(name); }} as unknown as ReturnType<typeof api>}};
+test('a function changing says so', () => {
   const local = {holder: 'computer'} as const;
-  const view = render(page({usb: local, bluetooth: {...local, fallen: true}}));
-  const retry = () => [...view.container.querySelectorAll('button')].find(b => b.textContent === 'Réessayer');
+  const view = render(page({usb: local, bluetooth: {...local, changing: true}}));
   try {
-    assert.match(view.container.textContent ?? '', /La protection s’est arrêtée/);
-    await act(async () => { retry()!.click(); });
-    assert.deepEqual(calls, ['bluetooth']);
-    view.rerender(page({usb: local, bluetooth: {...local, changing: true}}));
     assert.match(view.container.textContent ?? '', /Changement en cours…/);
-    assert.equal(retry(), undefined);
-  } finally { view.unmount(); delete window.go; }
+    assert.doesNotMatch(view.container.textContent ?? '', /Réessayer/);
+  } finally { view.unmount(); }
 });

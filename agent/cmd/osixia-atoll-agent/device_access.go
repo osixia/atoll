@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -31,7 +32,13 @@ type deviceAccess struct {
 	islets   func() func(string) policy.Islet
 	owns     func(string) bool
 	admitted func() bool
-	playing  map[string]*managedIslet
+	// captures tells whether an islet is given the microphone, within the
+	// policy (the network service keeps that choice).
+	captures func(string) bool
+	// playing and capturing are the islets whose sound relay may run.
+	playing, capturing map[string]*managedIslet
+	// startRelay starts a sound relay (startSoundRelay; tests replace it).
+	startRelay func(mode string, in, out *os.File) (func(), error)
 }
 
 // switchOff is a switch of the computer as it applies: imposed off by the
@@ -104,6 +111,10 @@ func (s *deviceAccess) reload(files personaldir.Files, usb deviceAccessUSB) {
 	for _, d := range s.playing {
 		d.speaker.closeStream()
 	}
+	for _, d := range s.capturing {
+		d.microphone.closeStream()
+	}
+	s.playing, s.capturing = nil, nil
 	s.files, s.state = files, state
 	s.revoke(usb)
 }
@@ -140,11 +151,7 @@ func (s *deviceAccess) recheck(usb deviceAccessUSB) {
 }
 
 func (s *deviceAccess) revoke(usb deviceAccessUSB) {
-	for id, d := range s.playing {
-		if !s.canPlay(id, d) {
-			d.speaker.closeStream()
-		}
-	}
+	s.revokeSound()
 	if usb == nil {
 		return
 	}
@@ -248,6 +255,7 @@ func enforceDeviceAccess(call func(context.Context, *agentv1.Request) *agentv1.R
 		if req.Action == agentv1.Action_ACTION_USB_ATTACH && usb != nil {
 			for _, d := range usb.Agent().Devices {
 				if d.BusId == req.Id && s.refused(d) {
+					auditUSB(d, req.Environment, mdmjournal.DeviceRefused, mdmjournal.ReasonAccessOff)
 					err = errors.New("L’accès à ce périphérique est désactivé sur cet ordinateur.")
 					req = &agentv1.Request{ProtocolVersion: req.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
 					break
@@ -255,10 +263,13 @@ func enforceDeviceAccess(call func(context.Context, *agentv1.Request) *agentv1.R
 			}
 		}
 		response := call(ctx, req)
+		// A microphone taken back (ACTION_SET_CAPTURE, its islet
+		// stopped…) is cut before the response.
+		s.revokeSound()
 		response.DeviceAccess = s.effective()
 		response.DeviceAccess.SpeakerRelay = s.speakerAvailable()
 		// The microphone of the computer off, no islet captures, whatever it
-		// was given: the gates of the interface open only on this list.
+		// was given: the interface asks for no relay outside this list.
 		if response.DeviceAccess.MicrophoneDisabled {
 			response.CaptureAllowed = nil
 		}

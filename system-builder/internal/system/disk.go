@@ -84,7 +84,7 @@ func Disk(ctx context.Context, r *Runner, w Work, o DiskOptions) error {
 		}
 	}
 	if err := r.installFiles(ctx, w, InDisk, []treeFile{
-		{Path: "esp/loader/loader.conf", Content: "timeout 0\n"},
+		{Path: "esp/loader/loader.conf", Content: installmedia.LoaderConf},
 		// systemd starts only a root that looks like a system; the command
 		// removes it once fs-verity is enabled.
 		{Path: "sysroot/etc/os-release", Content: "ID=osixia-atoll-system-postcopy\n"},

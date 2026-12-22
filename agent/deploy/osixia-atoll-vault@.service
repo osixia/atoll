@@ -21,7 +21,12 @@ UMask=0077
 # and libvirt. It needs the device mapper and the loop devices, and to
 # mount; nothing of the network.
 NoNewPrivileges=yes
-CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_MKNOD CAP_IPC_LOCK CAP_SETUID CAP_SETGID
+# Its AppArmor profile (apparmor/osixia-atoll-vault, ARCHITECTURE.md 10,
+# « Services »), in complain mode until tried on our ISO. « - »: without
+# AppArmor or the profile, it runs unconfined, the computer still starts.
+AppArmorProfile=-osixia-atoll-vault
+# CAP_KILL: it stops its workers, run under the identity of an islet.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_MKNOD CAP_IPC_LOCK CAP_SETUID CAP_SETGID CAP_KILL
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 LockPersonality=yes
 RestrictRealtime=yes

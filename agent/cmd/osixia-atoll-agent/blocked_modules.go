@@ -18,21 +18,121 @@ import (
 // administrator forbids (ARCHITECTURE.md 10, « Modules Linux »).
 const blockedModulesPath = "/etc/modprobe.d/osixia-atoll-blocked.conf"
 
+// neededModulesPath is the list of the modules our ISO loads before it locks
+// their loading (ARCHITECTURE.md 6.0.1, « Chargement des modules
+// verrouillé »), fixed when the system is built and signed with it: the
+// only place osixia-atoll-agent reads them from, never a setting.
+const neededModulesPath = "/etc/modules-load.d/osixia-atoll-iso.conf"
+
+// neededModules, set on our ISO only, reads the modules Atoll needs, by
+// ModuleKey: none of them is ever forbidden (ARCHITECTURE.md 10, « Modules
+// Linux »).
+var neededModules func() (map[string]bool, error)
+
+// readNeededModules reads the list at path strictly: a regular file, never
+// through a link, 64 KiB at most, one valid module name a line, comments
+// and blank lines aside; anything else refuses the whole list. Absent, the
+// list is empty: systemd-modules-load then loads none of them either (an
+// agent started with --installation=iso out of our ISO, in development).
+func readNeededModules(path string) (map[string]bool, error) {
+	data, err := readSmall(path, 64<<10)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("modules needed by Atoll: %s unreadable", path)
+	}
+	needed := map[string]bool{}
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' || line[0] == ';' {
+			continue
+		}
+		if !policy.ValidModuleName(line) {
+			return nil, fmt.Errorf("modules needed by Atoll: invalid line in %s", path)
+		}
+		needed[policy.ModuleKey(line)] = true
+	}
+	return needed, nil
+}
+
+// refuseNeededModules refuses, among names, a module Atoll needs that
+// before does not forbid already: what the administrator adds; one already
+// there, from the MDM or kept from before, is left to apply, which never
+// writes it.
+func refuseNeededModules(names, before []string) error {
+	if neededModules == nil {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, name := range before {
+		known[policy.ModuleKey(name)] = true
+	}
+	var added []string
+	for _, name := range names {
+		if !known[policy.ModuleKey(name)] {
+			added = append(added, name)
+		}
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	needed, err := neededModules()
+	if err != nil {
+		log.Printf("blocked modules: %v", err)
+		return errors.New("Impossible de vérifier les modules dont Osixia Atoll a besoin.")
+	}
+	for _, name := range added {
+		if needed[policy.ModuleKey(name)] {
+			return fmt.Errorf("Osixia Atoll a besoin du module %s.", name)
+		}
+	}
+	return nil
+}
+
+// withoutNeededModules is names without the modules Atoll needs, which it
+// gives apart.
+func withoutNeededModules(names []string, needed map[string]bool) (kept, skipped []string) {
+	for _, name := range names {
+		if needed[policy.ModuleKey(name)] {
+			skipped = append(skipped, name)
+		} else {
+			kept = append(kept, name)
+		}
+	}
+	return kept, skipped
+}
+
 // blockedModules writes the modules the configuration of the computer
-// forbids, on our ISO only: in an added session the Linux is the person's.
+// forbids, named or drivers of the hardware cut (policy.ForbiddenModules),
+// on our ISO only: in an added session the Linux is the person's.
 // apply runs at the start of osixia-atoll-agent and after every change of the
 // policies; one at a time, each writing the list of the moment, so the
-// last change wins.
+// last change wins. A module Atoll needs is never written, whatever the
+// configuration says: its function would fail at the next start.
 type blockedModules struct {
-	mu    sync.Mutex
-	path  string
-	names func() []string
+	mu     sync.Mutex
+	path   string
+	names  func() []string
+	needed func() (map[string]bool, error)
 }
 
 func (b *blockedModules) apply() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	names := b.names()
+	if b.needed != nil && len(names) > 0 {
+		// An unreadable list, a broken system, lifts no interdiction.
+		if needed, err := b.needed(); err != nil {
+			log.Printf("blocked modules: %v", err)
+		} else {
+			var skipped []string
+			names, skipped = withoutNeededModules(names, needed)
+			if len(skipped) > 0 {
+				log.Printf("blocked modules: needed by Atoll, not blocked: %s", strings.Join(skipped, ", "))
+			}
+		}
+	}
 	if err := writeBlockedModules(b.path, names); err != nil {
 		log.Printf("blocked modules: %v", err)
 		return

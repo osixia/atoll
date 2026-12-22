@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// A computer whose organization requires a code (Diffusion Restreinte) is
+// A computer that requires a code (adminCodeRequired) is
 // not open to all without one: closed, the code required, until a code is
 // set, which then cannot be removed; lifted, the requirement leaves the
 // computer as any. Turned on while the mode is open by the code, nothing

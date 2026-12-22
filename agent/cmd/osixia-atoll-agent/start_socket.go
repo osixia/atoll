@@ -149,8 +149,7 @@ func startState(full *agentv1.Response) *agentv1.Response {
 		Policy:            startPolicy(full.Policy),
 		IsletsProvided:    full.IsletsProvided,
 		ProvisionalLock:   full.ProvisionalLock,
-		DiskKey:           full.DiskKey,
-		DiskKeyFailing:    full.DiskKeyFailing,
+		FirstStartFailed:  full.FirstStartFailed,
 		// The part of the only file it may read (startAllowed).
 		PolicyFileData: full.PolicyFileData,
 		PolicyFileSize: full.PolicyFileSize,

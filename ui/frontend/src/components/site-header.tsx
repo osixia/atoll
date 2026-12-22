@@ -57,9 +57,11 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
       </TabsList>
     </Tabs>
     <div className="flex min-w-0 items-center justify-end gap-2">
-      {/* Two badges of the bars, as reminders, from the same rules and in
-          the same order, the reduced protection first, the risk before a mode
-          the person opened: each opens the page the badge of the bars opens. */}
+      {/* Badges of the bars, as reminders, from the same rules and in the
+          same order, the anomaly then the reduced protection, the risk before
+          a mode the person opened: each opens the page the badge of the bars
+          opens. */}
+      {state?.problem?.bad && <HeaderBadge label="Anomalie · voir quoi faire" icon={<TriangleAlert className="text-destructive"/>} onClick={() => navigate('about')}>Anomalie</HeaderBadge>}
       {state?.reducedProtection && <HeaderBadge label="Protection réduite · voir pourquoi" icon={<TriangleAlert className="text-amber-600 dark:text-amber-400"/>} onClick={() => navigate(administrationShown(state) ? 'computer' : 'protection')}>Protection réduite</HeaderBadge>}
       {state && <AccessibilityMenu state={state} busy={busy} run={run}/>}
       {state && <Separator orientation="vertical" className="data-[orientation=vertical]:h-5"/>}

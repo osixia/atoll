@@ -10,19 +10,19 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-func TestTrialDeadline(t *testing.T) {
+// A prepared version is always tried at the next boot, until its trial
+// fails; only a confirmed boot resets the installation clock.
+func TestTrial(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history")
 	if _, err := ReadBoot(path); err == nil {
 		t.Fatal("missing history accepted")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("shutdown created history")
+		t.Fatal("boot entry service created history")
 	}
 	now := time.Unix(1800000000, 0)
-	c := policy.Computer{}
 	a := strings.Repeat("a", 64)
 	b := strings.Repeat("b", 64)
-	id := strings.Repeat("1", 36)
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -30,44 +30,25 @@ func TestTrialDeadline(t *testing.T) {
 		}
 	}
 	s := OpenState(path)
+	if s.Ready("2", a, "b") == nil {
+		t.Fatal("prepared before installation")
+	}
 	check(s.Installed(now))
-	check(s.Ready(now.Add(day), c, "2", a, "b"))
-	if s.Boot().Select(now.Add(2*day), c, id) {
-		t.Fatal("early automatic activation")
+	if s.Boot().Trial() {
+		t.Fatal("trial without preparation")
 	}
-	if s.ChooseBoot("3", id) == nil {
-		t.Fatal("wrong version")
-	}
-	check(s.ChooseBoot("2", id))
+	check(s.Ready("2", a, "b"))
 	trial, err := ReadBoot(path)
 	check(err)
-	if !trial.Select(now.Add(2*day), c, id) || trial.Select(now.Add(2*day), c, "other") {
-		t.Fatal("choice not bound to this boot")
+	if !trial.Trial() || trial.Version != "2" || trial.Commit != a || trial.Slot != "b" {
+		t.Fatal("prepared version not tried at the next boot")
 	}
-	check(s.ChooseBoot("2", ""))
-	if s.Boot().Select(now.Add(2*day), c, id) {
-		t.Fatal("cancelled choice")
-	}
-	check(s.ChooseBoot("2", id))
-	check(s.Ready(now.Add(3*day), c, "3", b, "b"))
-	s = OpenState(path)
-	if s.Boot().Requested != "" || s.Boot().Until != now.Add(8*day).Unix() {
-		t.Fatal("replacement changed deadline or inherited authorization")
-	}
-	strict := policy.Computer{UpdateInstallDeferral: &policy.Setting[int]{Value: 3}}
-	check(s.LimitBoot(now.Add(3*day), strict))
-	if s.Boot().Select(now.Add(4*day-time.Second), c, id) || !s.Boot().Select(now.Add(4*day), c, id) {
-		t.Fatal("shortened deadline")
-	}
-	check(s.LimitBoot(now.Add(4*day), c))
-	if !OpenState(path).Boot().Select(now.Add(2*day), c, "") {
-		t.Fatal("clock rollback extended deferral")
-	}
+	check(s.Ready("3", b, "b"))
 	check(s.BootResult(now.Add(5*day), b, false))
-	if !s.Boot().Failed || s.Boot().Since != now.Unix() || s.Boot().Select(now.Add(10*day), c, id) {
+	if got := OpenState(path).Boot(); !got.Failed || got.Since != now.Unix() || got.Trial() {
 		t.Fatal("failed trial counted as success or retried")
 	}
-	check(s.Ready(now.Add(6*day), c, "4", a, "b"))
+	check(s.Ready("4", a, "b"))
 	if s.BootResult(now, b, true) == nil {
 		t.Fatal("stale confirmation")
 	}
@@ -90,10 +71,10 @@ func TestTrialMaxAge(t *testing.T) {
 	if p := currentPlan(t, s, now.Add(8*day), c); !p.Overdue || p.Deferrable {
 		t.Fatal(p)
 	}
-	if err := s.Ready(now.Add(8*day), c, "2", strings.Repeat("a", 64), "b"); err != nil {
+	if err := s.Ready("2", strings.Repeat("a", 64), "b"); err != nil {
 		t.Fatal(err)
 	}
-	if !s.Boot().Select(now.Add(8*day), c, "") {
-		t.Fatal("overdue version deferred")
+	if !s.Boot().Trial() {
+		t.Fatal("overdue version not tried")
 	}
 }

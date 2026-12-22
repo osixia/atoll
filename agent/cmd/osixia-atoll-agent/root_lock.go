@@ -26,11 +26,12 @@ import (
 // The key of root and the locks it adds (ARCHITECTURE.md 6.0.1, « Liaison
 // au TPM »). Once root is bound to the signed UKI, the TPM gives its key
 // to that UKI's initramfs alone: the system in its course can no longer
-// open a lock to add another. So, when its volume key is renewed at the
-// first start, root gets a key of its own, drawn then, kept in root beside
-// that of data (rootKeyFile), never used to open root at a start: by it,
-// osixia-atoll-agent adds the lock a change will need before the change
-// takes effect, and wipes the old one after.
+// open a lock to add another. So root has a key of its own, drawn and
+// enrolled by the installation, kept in root beside that of data
+// (rootKeyFile), never used to open root at a start: by it,
+// osixia-atoll-agent seals the locks of the first start (diskseal.go),
+// adds the lock a change will need before the change takes effect, and
+// wipes the old one after.
 //
 //   - A change of dbx (updateDBX): the value PCR 7 will have is foreseen
 //     from the log of the measurements of this start (bootchain.NextPCR7),
@@ -99,55 +100,29 @@ func (s diskSeal) lockRoot() (func(), error) {
 // of its own: no lock can be added from the system in its course.
 var errRootNotBound = errors.New("root not bound to the signed UKI with a key of its own")
 
-// ensureRootKey enrolls the key of root, by the lock bound to PCR 7 alone
-// that the system in its course opens, once the volume key is renewed: a
-// key file that opens no key slot is drawn again, never enrolled, for no
-// key read before the renewal to open the new volume key. Written and
-// synchronized beside the old file first, enrolled, then renamed over it:
-// a power cut leaves the lock bound to PCR 7 alone, which the next start
-// uses again.
-func (s diskSeal) ensureRootKey(ctx context.Context, dev string, h bootchain.Header) error {
-	if s.locks.key == "" {
-		return nil
+// keySlot is the one key slot of dev that the key file opens.
+func (s diskSeal) keySlot(ctx context.Context, dev, file string) (int, error) {
+	if file == "" {
+		return 0, errors.New("no key file")
 	}
-	if _, err := s.keySlot(ctx, dev, s.locks.key); err == nil {
-		return nil
+	h, err := s.header(ctx, dev)
+	if err != nil {
+		return 0, err
 	}
-	if len(h.BareTokens) != 1 {
-		return fmt.Errorf("key of root: %d locks bound to PCR %d alone", len(h.BareTokens), sealPCR)
-	}
-	next := s.locks.key + ".new"
-	if _, err := os.Lstat(next); err == nil {
-		if _, err := s.keySlot(ctx, dev, next); err != nil {
-			if err := os.Remove(next); err != nil {
-				return err
-			}
+	found := -1
+	for _, slot := range h.Keyslots {
+		if _, err := s.run(ctx, nil, "cryptsetup", "open", "--test-passphrase", "--key-file="+file, "--key-slot="+strconv.Itoa(slot), dev); err != nil {
+			continue
 		}
-	}
-	if _, err := os.Lstat(next); errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(filepath.Dir(next), 0o700); err != nil {
-			return err
+		if found >= 0 {
+			return 0, fmt.Errorf("%s opens several key slots", file)
 		}
-		if err := writeKeyFile(next); err != nil {
-			return err
-		}
-		if _, err := s.run(ctx, nil, "cryptsetup", "luksAddKey", "--batch-mode", "--token-only", "--token-id="+strconv.Itoa(h.BareTokens[0]),
-			"--pbkdf=pbkdf2", "--pbkdf-force-iterations=1000", dev, next); err != nil {
-			_ = os.Remove(next)
-			return err
-		}
-	} else if err != nil {
-		return err
+		found = slot
 	}
-	if err := os.Rename(next, s.locks.key); err != nil {
-		return err
+	if found < 0 {
+		return 0, fmt.Errorf("%s opens no key slot", file)
 	}
-	if d, err := os.Open(filepath.Dir(s.locks.key)); err == nil {
-		_ = d.Sync()
-		d.Close()
-	}
-	log.Printf("TPM lock of root: key of root enrolled")
-	return nil
+	return found, nil
 }
 
 // boundRoot is root when it is bound to the signed UKI and has its key:
@@ -161,7 +136,7 @@ func (s diskSeal) boundRoot(ctx context.Context) (string, bootchain.Header, erro
 	if err != nil {
 		return "", h, err
 	}
-	if s.locks.key == "" || !h.Signed || len(h.Bare) != 0 || len(h.Provisional) != 0 || len(h.StartKeys) != 0 || h.Reencrypting {
+	if s.locks.key == "" || !h.Signed || len(h.Provisional) != 0 || h.Cleared != nil {
 		return "", h, errRootNotBound
 	}
 	if _, err := s.keySlot(ctx, dev, s.locks.key); err != nil {

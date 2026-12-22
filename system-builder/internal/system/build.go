@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osixia/atoll/contracts/apparmor"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/systemfetch"
@@ -47,6 +48,15 @@ var basePackages = []string{
 	// its postinst adds systemd to the passwd and group lines of
 	// nsswitch.conf.
 	"libnss-systemd",
+	// The sound of the computers whose controller is Intel's DSP (SOF):
+	// its firmware, signed by Intel, which the kernel loads into the DSP,
+	// from non-free-firmware, and the configuration of its inputs and
+	// outputs for PipeWire. Without them, no card, and the wait for the
+	// sound before the modules are locked (modules.go) reaches its limit.
+	"firmware-sof-signed", "alsa-ucm-conf",
+	// The audit of the kernel of the secure journal, running while the
+	// option is on (audit.go, ARCHITECTURE.md 13.2).
+	"auditd",
 }
 
 // BuildOptions describe one version of the system.
@@ -266,7 +276,7 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 		"--hook-dir=/usr/share/mmdebstrap/hooks/file-mirror-automount",
 		"--keyring=" + w.Host(InKeyring),
 		"--include=" + strings.Join(include, ","), Suite, w.Host(InTree),
-		"deb " + o.Mirror + " " + Suite + " main"}); err != nil {
+		"deb " + o.Mirror + " " + Suite + " main non-free-firmware"}); err != nil {
 		return err
 	}
 	kver, err := kernelVersion(w)
@@ -293,6 +303,15 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	if err := checkModules(w.Host(modules)); err != nil {
 		return err
 	}
+	// The modules Atoll uses after the start, each in this kernel, loaded
+	// before their loading is locked (modules.go).
+	if err := checkBootModules(); err != nil {
+		return err
+	}
+	modulesLoad, err := bootModulesFile(w.Host(modules))
+	if err != nil {
+		return err
+	}
 	if err := checkLibvirtDrivers(w.Host(InTree)); err != nil {
 		return err
 	}
@@ -317,6 +336,7 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	if o.UpdateURL != "" {
 		files = append(files, treeFile{Path: "usr/lib/osixia-atoll/" + installmedia.TrustName, Content: string(o.UpdateTrust)}, treeFile{Path: "usr/lib/osixia-atoll/system.url", Content: o.UpdateURL + "\n"})
 	}
+	files = append(files, modulesLoad)
 	files = append(files, enrollmentFiles(enrollments)...)
 	files = append(files, treeFile{Path: PCRPublicInTree, Content: string(pcrPublic)})
 	if !o.Development {
@@ -337,6 +357,25 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 		}
 	}
 	if err := checkPAM(w.Host(InTree)); err != nil {
+		return err
+	}
+	// The setuid and setgid programs: the bit off those not needed, then
+	// none but the expected (setuid.go).
+	for _, s := range dropSetuidSteps(w.Host(InTree)) {
+		if err := r.Run(ctx, s...); err != nil {
+			return err
+		}
+	}
+	setuid, err := r.Output(ctx, w.Host(InTree), setuidListCommand...)
+	if err != nil {
+		return err
+	}
+	if err := checkSetuid(setuid); err != nil {
+		return err
+	}
+	// The rest of the hardening, then the checks of the tree's modes and
+	// of the units it enables (hardening.go).
+	if err := hardenTree(ctx, r, w.Host(InTree)); err != nil {
 		return err
 	}
 	if err := r.Chroot(ctx, w.Host(InTree), "test", "-x", "/usr/bin/3cpio"); err != nil {
@@ -464,27 +503,107 @@ func KernelCommandLine(slot, extra string) string {
 	// The USB host drivers never loaded by the kernel itself: from power-on,
 	// nothing plugged in is driven by the computer until osixia-atoll-agent
 	// --hold-usb has kept the controllers of the USB VM from them
-	// (ARCHITECTURE.md 11.6.2). Same list as usbvm.HostDrivers.
+	// (ARCHITECTURE.md 11.6.2). Same list as usbvm.HostDrivers. No USB
+	// device authorized by default, whatever controller adds it: on those
+	// the computer keeps, osixia-atoll-agent authorizes the keyboards and
+	// mice alone (ARCHITECTURE.md 11.6.1, « Quels contrôleurs »).
 	// SysRq off from the kernel's start, before the initramfs
 	// (ARCHITECTURE.md 6.0.1); kernelSysctl keeps it so once systemd applies
 	// its own default. Lockdown in confidentiality mode, Secure Boot or
 	// not: root neither writes nor reads the kernel's memory
 	// (ARCHITECTURE.md 6.0.1, « Noyau verrouillé »). No process attaches
 	// to another, root included (ARCHITECTURE.md 11.1, « Mémoire des
-	// îlots »).
+	// îlots »). Then hardenedKernel.
 	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "androidboot.slot_suffix=_" + slot, "quiet",
-		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ","), "sysctl.kernel.sysrq=0", "lockdown=confidentiality", "sysctl.kernel.yama.ptrace_scope=3"}
+		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ","), "usbcore.authorized_default=0", "sysctl.kernel.sysrq=0", "lockdown=confidentiality", "sysctl.kernel.yama.ptrace_scope=3"}
+	args = append(args, hardenedKernel...)
 	if extra = strings.TrimSpace(extra); extra != "" {
 		args = append(args, extra)
 	}
 	return strings.Join(args, " ")
 }
 
+// hardenedKernel hardens Debian's kernel by its command line, without
+// building another (ARCHITECTURE.md 6.0.1, « Noyau durci »): the IOMMU
+// forced and strict, the PCI bridges kept from memory before the kernel
+// takes it; no hyperthreading, which root cannot turn on again, so that
+// two environments never share a core; the kernel's mitigations, PTI
+// included; memory cleared when allocated and freed; slab caches never
+// merged, pages shuffled, the kernel stack offset random; neither vsyscall
+// nor debugfs; no IPv6 stack, the computer speaking IPv4 alone, the
+// network VM keeping its own (ARCHITECTURE.md 11.6.3).
+var hardenedKernel = []string{
+	"intel_iommu=on", "iommu=force", "iommu.strict=1", "efi=disable_early_pci_dma",
+	"nosmt=force", "mitigations=auto", "pti=on",
+	"init_on_alloc=1", "init_on_free=1", "slab_nomerge", "page_alloc.shuffle=1", "randomize_kstack_offset=on",
+	"vsyscall=none", "debugfs=off", "ipv6.disable=1",
+}
+
 // kernelSysctl comes after systemd's 50-default.conf, which turns part of
 // SysRq on: no key combination acts on the kernel (ARCHITECTURE.md 6.0.1);
 // Yama at 3, which nothing lowers until the next start: no process
-// attaches to another, root included (ARCHITECTURE.md 11.1).
-var kernelSysctl = treeFile{Path: "usr/lib/sysctl.d/90-osixia-atoll.conf", Content: "kernel.sysrq = 0\nkernel.yama.ptrace_scope = 3\n"}
+// attaches to another, root included (ARCHITECTURE.md 11.1). Then the
+// settings of ARCHITECTURE.md 6.0.1, « Noyau durci »: the kernel's
+// addresses, log, perf and BPF kept from programs without privileges, no
+// other kernel loaded, the files of shared directories protected, no core
+// dump of any program, setuid or not, written anywhere (the kernel hands
+// it to /bin/false); the IPv4 settings of an endpoint, except forwarding,
+// which osixia-atoll-agent turns on for the way out of the firewall VM
+// (ARCHITECTURE.md 11.6.3). rp_filter also by the glob, which
+// 50-default.conf sets to 2 for each link, the kernel taking the higher
+// of all and the link's. User namespaces stay: WebKit's sandbox needs them.
+var kernelSysctl = treeFile{Path: "usr/lib/sysctl.d/90-osixia-atoll.conf", Content: `kernel.sysrq = 0
+kernel.yama.ptrace_scope = 3
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+kernel.perf_event_paranoid = 3
+kernel.unprivileged_bpf_disabled = 1
+net.core.bpf_jit_harden = 2
+kernel.kexec_load_disabled = 1
+fs.protected_symlinks = 1
+fs.protected_hardlinks = 1
+fs.protected_fifos = 2
+fs.protected_regular = 2
+fs.suid_dumpable = 0
+kernel.core_pattern = |/bin/false
+net.ipv4.conf.all.accept_local = 0
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.default.secure_redirects = 0
+net.ipv4.conf.all.shared_media = 0
+net.ipv4.conf.default.shared_media = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.conf.all.arp_filter = 1
+net.ipv4.conf.all.arp_ignore = 2
+net.ipv4.conf.all.route_localnet = 0
+net.ipv4.conf.all.drop_gratuitous_arp = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.*.rp_filter = 1
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+net.ipv4.ip_local_port_range = 32768 65535
+net.ipv4.tcp_rfc1337 = 1
+net.ipv4.tcp_syncookies = 1
+`}
+
+// journaldConf keeps the journal of the computer across its starts, in
+// /var on root (ARCHITECTURE.md 13.2): OSTree does not deploy the /var of
+// the commit, and without /var/log/journal journald's default (auto) keeps
+// it in /run alone, lost at each start. Its size stays journald's default.
+// Seal=yes seals its files once osixia-atoll-agent has made the sealing
+// key, the secure journal on (ARCHITECTURE.md 13.2, « Journal sécurisé »);
+// without the key, nothing is sealed. MaxFileSec=1week starts a new file
+// each week at least: journald removes a file whole once its last entry
+// is older than the retention osixia-atoll-agent gives it (its own
+// drop-in in /etc), so an entry outlives it by a week at most.
+// Audit=keep: journald collects the records of the audit of the kernel
+// (audit.go) without ever turning it on itself, which would cost every
+// program its system calls with the secure journal off.
+var journaldConf = treeFile{Path: "usr/lib/systemd/journald.conf.d/90-osixia-atoll.conf", Content: "[Journal]\nStorage=persistent\nSeal=yes\nMaxFileSec=1week\nAudit=keep\n"}
 
 // HostUSBDrivers are the USB host drivers of the computer.
 var HostUSBDrivers = []string{"xhci_pci", "xhci_pci_renesas", "ehci_pci", "ohci_pci", "uhci_hcd"}
@@ -612,10 +731,22 @@ const powerBusPolicy = `<busconfig>
 // The read-only socket would otherwise expose the list of other people's VMs.
 const libvirtSocketPolicy = "[Socket]\nSocketUser=root\nSocketGroup=root\nSocketMode=0600\n"
 
+// sealDisksUnit seals the disks before osixia-atoll-agent; rootLocksLock is
+// the lock it shares with the other changes of the locks of root
+// (root_lock.go of the agent).
+const (
+	sealDisksUnit = "osixia-atoll-seal-disks.service"
+	rootLocksLock = "/run/osixia-atoll-root.lock"
+)
+
 func treeFiles(public, osRelease string) []treeFile {
 	return append([]treeFile{
 		{Path: "usr/lib/os-release", Content: osRelease},
 		{Path: "usr/lib/osixia-atoll/system.ref", Content: Ref + "\n"},
+		// Tells the programs of Atoll that check their AppArmor profile
+		// that they run on our ISO, where none starts without it
+		// (contracts/apparmor, ARCHITECTURE.md 10).
+		{Path: strings.TrimPrefix(apparmor.ISOMarker, "/"), Content: "Osixia Atoll\n"},
 		{Path: "usr/lib/systemd/system/libvirtd.socket.d/osixia-atoll.conf", Content: libvirtSocketPolicy},
 		{Path: "usr/lib/systemd/system/libvirtd-ro.socket.d/osixia-atoll.conf", Content: libvirtSocketPolicy},
 		// mmdebstrap copies the name and the name servers of the computer
@@ -627,6 +758,7 @@ func treeFiles(public, osRelease string) []treeFile {
 		{Path: "usr/lib/ostree/prepare-root.conf", Content: "[composefs]\nenabled = signed\nkeypath = /etc/ostree/initramfs-root-binding.key\n"},
 		{Path: "etc/ostree/initramfs-root-binding.key", Content: public + "\n"},
 		kernelSysctl,
+		journaldConf,
 		// The GPT grow flag concerns the backing partition. The mounted
 		// root is a read-only composefs tree and cannot be grown.
 		{Path: "etc/systemd/system/systemd-growfs-root.service", Link: "/dev/null"},
@@ -655,14 +787,45 @@ func treeFiles(public, osRelease string) []treeFile {
 		// and says when it serves (READY=1, notifyReady): there it waits for
 		// no session before, unlike in an added session, where the sessions
 		// wait for it (Before=systemd-user-sessions.service) and it stays
-		// Type=simple. Before it, with full privileges, which its sandbox
-		// does not give: root and data bound to Secure Boot once it is
-		// active under the product's keys (diskseal.go of the agent), its
-		// failure said in the journal without holding Atoll. Once its start
-		// is confirmed, the dbx of the version (osixia-atoll-dbx.service).
-		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket osixia-atoll-system-select.service osixia-atoll-dbx.service\nAfter=osixia-atoll-system-fetch.socket\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n" +
-			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n" +
-			"ExecStartPre=-+/usr/libexec/osixia-atoll/osixia-atoll-agent --hold-usb --installation=iso\n"},
+		// Type=simple. Before it, by a unit of its own (sealDisksUnit), and
+		// so before it writes anything in the TPM, the sealing of the disks.
+		// Once its start is confirmed, the dbx of the version
+		// (osixia-atoll-dbx.service). The USB controllers kept for the USB
+		// VM before, by a unit of its own, ahead of the lock of the modules
+		// (modulesLockFiles).
+		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket osixia-atoll-dbx.service " + sealDisksUnit + "\n" +
+			"After=osixia-atoll-system-fetch.socket " + sealDisksUnit + "\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n"},
+		// At the first start the TPM cleared and root sealed again by its
+		// key, then root bound to Secure Boot once it is active under the
+		// product's keys (diskseal.go of the agent, ARCHITECTURE.md 6.0.1,
+		// « Premier démarrage »). Wanted by osixia-atoll-agent, its failure
+		// said in the journal and by the start window without holding Atoll;
+		// a oneshot inactive once over, run again by each start of the
+		// agent, a restart included, which reads its marks. Never by hand,
+		// while the agent runs. With osixia-atoll-dbx and
+		// osixia-atoll-root-lock, the only unit and profile given the key of
+		// root, the LUKS header of root and the TPM (ARCHITECTURE.md 10,
+		// « Services »), its profile in complain mode until tried, « - »
+		// letting it run without. Root read-only but for its marks, the lock
+		// of the locks of root and those of cryptsetup; no network, by its
+		// address families: not PrivateNetwork=, which remounts /sys, where
+		// it reads the variables of the firmware and the measures.
+		{Path: "usr/lib/systemd/system/" + sealDisksUnit, Content: "[Unit]\n" +
+			"Description=Seal the disks of Osixia Atoll to the start\n" +
+			"RefuseManualStart=yes\n" +
+			"ConditionKernelCommandLine=!" + InstallFlag + "\n\n" +
+			"[Service]\nType=oneshot\nExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --seal-disks --installation=iso\n" +
+			"TimeoutStartSec=2min\nUMask=0077\nNoNewPrivileges=yes\nAppArmorProfile=-osixia-atoll-seal-disks\n" +
+			"CapabilityBoundingSet=CAP_SYS_ADMIN CAP_IPC_LOCK CAP_DAC_OVERRIDE\n" +
+			"ProtectSystem=strict\nReadWritePaths=/run/osixia-atoll " + rootLocksLock + " -/run/cryptsetup\n" +
+			"PrivateTmp=yes\nProtectHome=yes\nRestrictAddressFamilies=AF_UNIX\n" +
+			"ProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectControlGroups=yes\n" +
+			"RestrictRealtime=yes\nRestrictNamespaces=yes\nRestrictSUIDSGID=yes\nLockPersonality=yes\nSystemCallArchitectures=native\n" +
+			"SystemCallFilter=~@module @raw-io @reboot @swap @clock @cpu-emulation @debug @obsolete\nSystemCallErrorNumber=EPERM\n"},
+		// The lock of the locks of root (root_lock.go of the agent), made
+		// at the start of the computer for the sealing to write it, its
+		// root read-only.
+		{Path: "usr/lib/tmpfiles.d/osixia-atoll-root-lock.conf", Content: "f " + rootLocksLock + " 0600 root root -\n"},
 		// The new version is confirmed only once Atoll serves.
 		{Path: "usr/lib/systemd/system/osixia-atoll-boot-ok.service", Content: "[Unit]\n" +
 			"Description=Osixia Atoll is running\n" +
@@ -680,10 +843,7 @@ func treeFiles(public, osRelease string) []treeFile {
 			fmt.Sprintf("[Timer]\nOnBootSec=%dmin\nAccuracySec=1s\n", policy.DefaultUpdateBootMinutes)},
 		{Path: "usr/lib/systemd/system/osixia-atoll-boot-timeout.service", Content: "[Unit]\nDescription=Restart after an unconfirmed Osixia Atoll boot\nDefaultDependencies=no\nRefuseManualStart=yes\nSuccessAction=reboot-force\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n"},
 		{Path: "usr/lib/systemd/system.conf.d/osixia-atoll-watchdog.conf", Content: "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"},
-		// OSTree takes /boot; the EFI partition goes to /efi, where
-		// systemd-bless-boot confirms the entry.
-		{Path: "etc/fstab", Content: "/dev/disk/by-designator/esp /efi vfat umask=0077,nosuid,nodev,noexec,nofail 0 2\n"},
-	}, sessionFiles()...)
+	}, append(append(append(sessionFiles(), modulesLockFiles()...), auditFiles()...), hardenedFiles()...)...)
 }
 
 func (r *Runner) installFiles(ctx context.Context, w Work, in string, files []treeFile) error {

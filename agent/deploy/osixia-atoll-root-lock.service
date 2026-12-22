@@ -17,7 +17,26 @@ ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --bind-root-to-prepared-u
 TimeoutStartSec=2min
 UMask=0077
 NoNewPrivileges=yes
+# Its AppArmor profile (apparmor/osixia-atoll-root-lock, ARCHITECTURE.md 10,
+# « Services »), in complain mode until tried on our ISO. « - »: without
+# AppArmor or the profile, it runs unconfined, the computer still starts.
+AppArmorProfile=-osixia-atoll-root-lock
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 PrivateTmp=yes
 ProtectHome=yes
+# Neither it nor what it runs (cryptsetup, systemd-cryptenroll) names the
+# computer, reads the kernel's log, loads a module, writes a cgroup, asks
+# for real time, makes a namespace nor a setuid file. Not
+# ProtectKernelTunables= nor ProtectClock=: the TPM and root stay reachable.
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@module @raw-io @reboot @swap @clock @cpu-emulation @debug @obsolete
+SystemCallErrorNumber=EPERM

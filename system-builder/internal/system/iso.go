@@ -112,7 +112,6 @@ func makeInstallInitramfs(ctx context.Context, r *Runner, w Work, kver string) e
 var installMasked = []string{
 	"boot.mount", "boot.automount", "efi.mount", "efi.automount",
 	"systemd-boot-update.service", "systemd-boot-random-seed.service",
-	"e2scrub_reap.service",
 }
 
 // libvirtUnit tells a unit of libvirt: its daemons, their sockets, and the

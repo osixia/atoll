@@ -65,6 +65,19 @@ func sessionUnit(description, user, vt, class, program, unit string) string {
 		"UtmpIdentifier=tty" + vt + "\nUtmpMode=user\n" +
 		"Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=" + class + " XDG_SEAT=seat0 XDG_VTNR=" + vt + "\n" +
 		"WorkingDirectory=~\n" +
+		// Hardened without a namespace of its own, so that the space a
+		// vault mounts later is seen, nor a filter of the devices, which
+		// would take the screens: no capability, even by a setuid program
+		// (pam_systemd runs before); no setuid or setgid file made; no
+		// other personality nor 32-bit calls (ARCHITECTURE.md 10,
+		// « Services »). Not NoNewPrivileges=: AppArmor would then refuse
+		// the interface and the viewer their own profiles; nor
+		// RestrictNamespaces=, which WebKit's sandbox needs, nor
+		// MemoryDenyWriteExecute=, its JavaScript compiler. What it creates
+		// is its account's alone (BP-028 R36): nothing of another account,
+		// an islet's, the guest gateway's or the agent's, reads a file
+		// it makes, the agent reading as root.
+		"CapabilityBoundingSet=\nRestrictSUIDSGID=yes\nLockPersonality=yes\nSystemCallArchitectures=native\nUMask=0077\n" +
 		"ExecStart=" + program + "\n"
 }
 
@@ -89,7 +102,11 @@ func sessionFiles() []treeFile {
 		{Path: "usr/lib/systemd/system/graphical.target.wants/" + InstallWindowUnit, Link: "../" + InstallWindowUnit},
 		// Its account given by osixia-atoll-agent alone, a person's
 		// (30000 to 39999); started by root only.
-		{Path: "usr/lib/systemd/system/" + SessionUnit, Content: sessionService("Osixia Atoll session of the account %i", "%i", "2", "user", sessionProgram, "")},
+		// Its temporary files in its own runtime directory, never in the
+		// /tmp of every account (BP-028 R53): no namespace of its own
+		// (sessionUnit), so no /tmp of its own.
+		{Path: "usr/lib/systemd/system/" + SessionUnit, Content: sessionService("Osixia Atoll session of the account %i", "%i", "2", "user", sessionProgram, "") +
+			"Environment=TMPDIR=/run/user/%i\n"},
 		{Path: "etc/systemd/system/getty@tty1.service", Link: "/dev/null"},
 		{Path: "usr/lib/systemd/logind.conf.d/osixia-atoll.conf", Content: "[Login]\nNAutoVTs=0\nReserveVT=0\n"},
 	}

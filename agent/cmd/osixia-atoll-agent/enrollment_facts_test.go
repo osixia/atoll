@@ -41,12 +41,12 @@ const (
 // What a request says of the computer comes from what the agent knows,
 // unknown otherwise.
 func TestDeviceFacts(t *testing.T) {
-	encrypted, _, _ := dataFixture(t, 1)
-	offKeys, _, _ := dataFixture(t, 0)
+	encrypted := withData(t, 1)
+	offKeys := withData(t, 0)
 	rootOnly, _ := sealFixture(t, 1, "db-list")
 	inClear := diskSeal{mapper: filepath.Join(t.TempDir(), "mapper"), sysBlock: t.TempDir(), efivars: t.TempDir(), enroll: t.TempDir()}
 	// root over two devices: what is under it cannot be told.
-	odd, _, _ := dataFixture(t, 1)
+	odd := withData(t, 1)
 	os.MkdirAll(filepath.Join(odd.sysBlock, "dm-0/slaves/vdc1"), 0o755)
 
 	for _, c := range []struct {
@@ -83,4 +83,17 @@ func TestDeviceFacts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withData: the seal of sealFixture, and data opened over its own
+// encrypted partition, vdb1.
+func withData(t *testing.T, secureBoot byte) diskSeal {
+	s, _ := sealFixture(t, secureBoot, "db-list")
+	if err := os.MkdirAll(filepath.Join(s.sysBlock, "dm-1/slaves/vdb1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(s.sysBlock, "dm-1"), filepath.Join(s.mapper, dataVolume)); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

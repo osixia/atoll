@@ -162,7 +162,7 @@ func TestIdleRequiresConfirmedStop(t *testing.T) {
 		}}
 		go m.awaitNeed(ctx)
 		synctest.Wait()
-		if m.DiagnosticState() != agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE || calls.Load() != 3 {
+		if m.DiagnosticState() == agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED || calls.Load() != 3 {
 			t.Fatalf("unconfirmed stop: %v, %d calls", m.DiagnosticState(), calls.Load())
 		}
 		m.Hold(0)
@@ -170,7 +170,7 @@ func TestIdleRequiresConfirmedStop(t *testing.T) {
 		if calls.Load() != 3 {
 			t.Fatal("a wake without demand bypassed the retry delay")
 		}
-		time.Sleep(retry)
+		time.Sleep(2 * time.Second)
 		synctest.Wait()
 		if m.DiagnosticState() != agentv1.DiagnosticState_DIAGNOSTIC_STATE_DISABLED || calls.Load() != 4 {
 			t.Fatalf("stop after retry: %v, %d calls", m.DiagnosticState(), calls.Load())

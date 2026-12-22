@@ -113,6 +113,12 @@ type Entry struct {
 	// Previous is the former version a renewal kept aside (ARCHITECTURE.md
 	// 12.9, « Îlot utilisé »), nil without.
 	Previous *Previous `json:"previous,omitempty"`
+	// GuestService tells that the Osixia Atoll service of the islet
+	// answered once, seen by osixia-atoll-agent on its channel: from then
+	// on its USB devices wait for it at each start (ARCHITECTURE.md 11.1,
+	// « Réglages de démarrage vérifiés à chaque démarrage »). Only the
+	// administrator takes it off (SetGuestService), never the islet.
+	GuestService bool `json:"guestService,omitempty"`
 }
 
 // Previous is the former version of a renewed islet: what it was, and when it
@@ -588,6 +594,27 @@ func (l *List) Reset(id string) error {
 // binding under the list lock too: identifiers are reused after removal.
 func (l *List) SetManagedFresh(id, owner, uuid string, fresh bool) error {
 	return l.setManagedFresh(id, owner, uuid, fresh, false)
+}
+
+// SetGuestService records whether the Osixia Atoll service of the managed
+// islet id, of owner and of its domain uuid, answered once (Entry.GuestService).
+func (l *List) SetGuestService(id, owner, uuid string, on bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := l.find(id)
+	if i < 0 || !l.entries[i].Islet || l.entries[i].Person != owner || uuid == "" || l.entries[i].DomainUUID != uuid {
+		return errors.New("managed domain identity changed")
+	}
+	if l.entries[i].GuestService == on && !l.unsynced {
+		return nil
+	}
+	before := l.entries[i]
+	l.entries[i].GuestService = on
+	if err := l.save(); err != nil {
+		l.entries[i] = before
+		return err
+	}
+	return nil
 }
 
 // BeginManagedRestore protects the disk before the first write, including

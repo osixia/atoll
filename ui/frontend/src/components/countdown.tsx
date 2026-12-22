@@ -12,15 +12,15 @@ export function useCountdown(deadline: number) {
   return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 }
 
-// The seconds before a change goes back by itself, shown each second; a
-// screen reader hears them only every ten seconds, and the last five, not
-// to drown what the person is doing.
-export function Countdown({remaining}: {remaining: number}) {
-  const spoken = remaining > 0 && (remaining % 10 === 0 || remaining <= 5) ? `Retour automatique dans ${remaining} secondes.` : '';
+// The seconds before a change goes back by itself, or before what lead
+// says, shown each second; a screen reader hears them only every ten
+// seconds, and the last five, not to drown what the person is doing.
+export function Countdown({remaining, lead = 'Retour automatique dans', className = 'text-sm tabular-nums'}: {remaining: number; lead?: string; className?: string}) {
+  const spoken = remaining > 0 && (remaining % 10 === 0 || remaining <= 5) ? `${lead} ${remaining} secondes.` : '';
   const [said, setSaid] = useState('');
   useEffect(() => { if (spoken) setSaid(spoken); }, [spoken]);
   return <>
-    <p aria-hidden className="text-sm tabular-nums">Retour automatique dans {remaining} s.</p>
+    <p aria-hidden className={className}>{lead} {remaining} s.</p>
     <p role="status" className="sr-only">{said}</p>
   </>;
 }

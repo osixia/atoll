@@ -24,7 +24,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Token is the type of the token of Keys in the LUKS2 header of root.
@@ -144,30 +143,22 @@ type Header struct {
 	// its tokens.
 	Chain       *Keys
 	ChainTokens []int
-	// Sealed: a TPM lock bound to PCR 7, with or without the signed
-	// policy of PCR 11; Signed: one with it. SRK, the storage root key of
-	// its TPM, as systemd keeps it (tpm2_srk).
+	// Sealed and Signed: a TPM lock bound to PCR 7 and to the signed
+	// policy of PCR 11 (the two always go together, a lock bound to PCR 7
+	// alone being none of ours). SRK, the storage root key of its TPM, as
+	// systemd keeps it (tpm2_srk).
 	Sealed bool
 	Signed bool
 	SRK    []byte
 	// Provisional: the key slots of the TPM locks bound to no PCR and no
 	// policy.
 	Provisional []int
-	// Bare: the key slots of the TPM locks bound to PCR 7 alone, without
-	// the signed policy, BareTokens their tokens: that of root while its
-	// volume key is renewed (StartKey).
-	Bare       []int
-	BareTokens []int
-	// StartKeys: the digest of the volume key the installation drew, kept
-	// in a token until the first start has renewed it (ARCHITECTURE.md
-	// 6.0.1, « Premier démarrage »), one but for a power cut;
-	// StartKeyTokens, the ids of their tokens.
-	StartKeys      []KeyDigest
-	StartKeyTokens []int
-	// Digests: those of the volume keys the header has, two while it is
-	// reencrypted; Reencrypting: a reencryption begun and not finished.
-	Digests      []KeyDigest
-	Reencrypting bool
+	// Cleared: the note that the first start cleared the TPM (ClearedLock)
+	// and the key slot of the provisional lock it sealed then, nil without
+	// (ARCHITECTURE.md 6.0.1, « Premier démarrage »); ClearedTokens, the
+	// ids of its tokens, one but for a power cut.
+	Cleared       *ClearedLock
+	ClearedTokens []int
 	// Keyslots: the key slots of the header, those of the tokens with the
 	// others (the key of data, ARCHITECTURE.md 6.0.1).
 	Keyslots []int
@@ -227,44 +218,27 @@ func PublicKeyDER(b []byte) []byte {
 	return b
 }
 
-// StartKeyToken is the type of the token of Header.StartKey.
-const StartKeyToken = "osixia-atoll-start-key"
+// ClearedToken is the type of the token of a ClearedLock.
+const ClearedToken = "osixia-atoll-tpm-cleared"
 
-// KeyDigest is the digest LUKS2 keeps of a volume key, and its salt, in
-// base64 as the header has them: enough to tell one key from another,
-// nothing to find it.
-type KeyDigest struct {
-	Salt   string `json:"salt"`
-	Digest string `json:"digest"`
+// ClearedLock is the note the first start leaves in the header of root
+// when it cleared the TPM without Secure Boot active under the product's
+// keys alone (ARCHITECTURE.md 6.0.1, « Premier démarrage »): the TPM is
+// never cleared again, and Slot is the key slot of the provisional lock
+// sealed after the clear, the only one that opens; any other provisional
+// lock was sealed before and opens nothing.
+type ClearedLock struct {
+	Slot int `json:"slot"`
 }
 
-var base64Digest = regexp.MustCompile(`^[A-Za-z0-9+/]{1,128}={0,2}$`)
-
-// Renewed tells whether the volume key the installation drew is gone: a
-// token says which it was, no reencryption is going on and no key of the
-// header is it any more.
-func (h Header) Renewed() bool {
-	if len(h.StartKeys) == 0 || h.Reencrypting {
-		return false
-	}
-	for _, d := range h.Digests {
-		for _, k := range h.StartKeys {
-			if d == k {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// StartKeyJSON is the token of the digest of the volume key d, bound to no
-// key slot, for cryptsetup token import.
-func StartKeyJSON(d KeyDigest) []byte {
+// ClearedJSON is the token of l, bound to no key slot, for cryptsetup
+// token import.
+func ClearedJSON(l ClearedLock) []byte {
 	b, _ := json.Marshal(struct {
 		Type     string   `json:"type"`
 		Keyslots []string `json:"keyslots"`
-		KeyDigest
-	}{StartKeyToken, []string{}, d})
+		ClearedLock
+	}{ClearedToken, []string{}, l})
 	return b
 }
 
@@ -287,18 +261,11 @@ func ParseHeader(b []byte) (Header, error) {
 			PolicyKey  []byte `json:"tpm2_pubkey"`
 			SRK        []byte `json:"tpm2_srk"`
 			Keys
-			KeyDigest
-			// Of a NextLock (its dbx is Keys.DBX).
+			// Of a NextLock (its dbx is Keys.DBX) or a ClearedLock.
 			Slot *int   `json:"slot"`
 			PCR7 string `json:"pcr7"`
 		} `json:"tokens"`
-		Digests  map[string]KeyDigest       `json:"digests"`
 		Keyslots map[string]json.RawMessage `json:"keyslots"`
-		Config   struct {
-			Requirements struct {
-				Mandatory []string `json:"mandatory"`
-			} `json:"requirements"`
-		} `json:"config"`
 	}
 	if err := json.Unmarshal(b, &meta); err != nil {
 		return Header{}, fmt.Errorf("LUKS2 metadata: %w", err)
@@ -319,16 +286,19 @@ func ParseHeader(b []byte) (Header, error) {
 			}
 			keys := t.Keys
 			h.Chain = &keys
-		case StartKeyToken:
+		case ClearedToken:
 			n, err := strconv.Atoi(id)
 			if err != nil || n < 0 || n > 31 {
 				return Header{}, fmt.Errorf("token %q", id)
 			}
-			if !base64Digest.MatchString(t.Salt) || !base64Digest.MatchString(t.Digest) {
-				return Header{}, errors.New("start key token: not a digest")
+			if t.Slot == nil || *t.Slot < 0 || *t.Slot > 31 {
+				return Header{}, errors.New("cleared TPM token: not a key slot")
 			}
-			h.StartKeyTokens = append(h.StartKeyTokens, n)
-			h.StartKeys = append(h.StartKeys, t.KeyDigest)
+			if h.Cleared != nil && h.Cleared.Slot != *t.Slot {
+				return Header{}, errors.New("cleared TPM tokens: two key slots")
+			}
+			h.ClearedTokens = append(h.ClearedTokens, n)
+			h.Cleared = &ClearedLock{Slot: *t.Slot}
 		case NextToken:
 			n, err := strconv.Atoi(id)
 			if err != nil || n < 0 || n > 31 {
@@ -344,54 +314,28 @@ func ParseHeader(b []byte) (Header, error) {
 				continue
 			}
 			signed := len(t.PolicyPCRs) == 1 && t.PolicyPCRs[0] == PolicyPCR && len(t.PolicyKey) != 0
+			var slots []int
+			for _, k := range t.Keyslots {
+				n, err := strconv.Atoi(k)
+				if err != nil || n < 0 || n > 31 {
+					return Header{}, fmt.Errorf("key slot %q", k)
+				}
+				slots = append(slots, n)
+			}
 			switch {
 			case len(*t.PCRs) == 0 && len(t.PolicyPCRs) == 0 && len(t.PolicyKey) == 0:
-				for _, k := range t.Keyslots {
-					n, err := strconv.Atoi(k)
-					if err != nil || n < 0 || n > 31 {
-						return Header{}, fmt.Errorf("key slot %q", k)
-					}
-					h.Provisional = append(h.Provisional, n)
-				}
-			case len(*t.PCRs) == 1 && (*t.PCRs)[0] == SealPCR && (signed || len(t.PolicyPCRs) == 0 && len(t.PolicyKey) == 0):
-				if signed || !h.Signed {
-					h.SRK = t.SRK
-				}
-				h.Sealed, h.Signed = true, h.Signed || signed
-				if signed {
-					for _, k := range t.Keyslots {
-						slot, err := strconv.Atoi(k)
-						if err != nil || slot < 0 || slot > 31 {
-							return Header{}, fmt.Errorf("key slot %q", k)
-						}
-						h.SignedLocks = append(h.SignedLocks, SignedLock{Slot: slot, Key: PublicKeyDER(t.PolicyKey)})
-					}
-				}
-				if !signed {
-					n, err := strconv.Atoi(id)
-					if err != nil || n < 0 || n > 31 {
-						return Header{}, fmt.Errorf("token %q", id)
-					}
-					for _, k := range t.Keyslots {
-						slot, err := strconv.Atoi(k)
-						if err != nil || slot < 0 || slot > 31 {
-							return Header{}, fmt.Errorf("key slot %q", k)
-						}
-						h.Bare = append(h.Bare, slot)
-					}
-					h.BareTokens = append(h.BareTokens, n)
+				h.Provisional = append(h.Provisional, slots...)
+			case len(*t.PCRs) == 1 && (*t.PCRs)[0] == SealPCR && signed:
+				h.SRK = t.SRK
+				h.Sealed, h.Signed = true, true
+				for _, slot := range slots {
+					h.SignedLocks = append(h.SignedLocks, SignedLock{Slot: slot, Key: PublicKeyDER(t.PolicyKey)})
 				}
 			}
 		}
 	}
 	if len(h.ChainTokens) > 1 {
 		h.Chain = nil // several: none trusted, made again
-	}
-	if len(meta.Digests) > 32 {
-		return Header{}, errors.New("LUKS2 metadata: too many digests")
-	}
-	for _, d := range meta.Digests {
-		h.Digests = append(h.Digests, d)
 	}
 	if len(meta.Keyslots) > 32 {
 		return Header{}, errors.New("LUKS2 metadata: too many key slots")
@@ -404,11 +348,7 @@ func ParseHeader(b []byte) (Header, error) {
 		h.Keyslots = append(h.Keyslots, n)
 	}
 	slices.Sort(h.Keyslots)
-	for _, r := range meta.Config.Requirements.Mandatory {
-		if strings.HasPrefix(r, "online-reencrypt") {
-			h.Reencrypting = true
-		}
-	}
+	slices.Sort(h.Provisional)
 	return h, nil
 }
 

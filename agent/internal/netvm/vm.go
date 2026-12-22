@@ -34,11 +34,11 @@ import (
 const FirewallTap = "at-nvf"
 
 // The VM sends its state at least every 2 s: silent for silence, it is
-// started again. A failed start is retried after retry. A command waits for
-// its result commandTime at most, a connection to a network its 45 s.
+// started again, its starts spaced out while it keeps failing
+// (sysvm.Restarts). A command waits for its result commandTime at most, a
+// connection to a network its 45 s.
 const (
 	silence     = 15 * time.Second
-	retry       = 2 * time.Second
 	commandTime = 60 * time.Second
 )
 
@@ -176,6 +176,9 @@ type Manager struct {
 	// connected; write serialises what is sent on it.
 	port  net.Conn
 	write sysvm.Writer
+	// down: the VM stopped, or did not start; until its agent answers
+	// again (DiagnosticState).
+	down bool
 	// config is what the VM is given, its generation increased at each
 	// change; loaded whether the store was read.
 	config      *netvmv1.Config
@@ -267,7 +270,7 @@ func (m *Manager) Links(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := m.sysctl(filepath.Join("/proc/sys/net/ipv6/conf", FirewallTap, "disable_ipv6"), "1"); err != nil {
+	if err := sysvm.DisableIPv6(FirewallTap, m.sysctl); err != nil {
 		return err
 	}
 	if err := m.command(ctx, "/usr/sbin/ip", "link", "set", "dev", FirewallTap, "up"); err != nil {
@@ -696,7 +699,9 @@ func (m *Manager) Loop(ctx context.Context) {
 	// given to the VM after each start.
 	started := make(chan struct{}, 1)
 	go m.followCables(ctx, started)
+	var restarts sysvm.Restarts
 	for ctx.Err() == nil {
+		began := time.Now()
 		if err := m.start(ctx); err != nil {
 			if ctx.Err() == nil {
 				log.Printf("netvm: start: %v", err)
@@ -710,10 +715,16 @@ func (m *Manager) Loop(ctx context.Context) {
 				log.Printf("netvm: %v; starting again", err)
 			}
 		}
+		// Down before the change is told (disconnected).
+		if ctx.Err() == nil {
+			m.mu.Lock()
+			m.down = true
+			m.mu.Unlock()
+		}
 		m.disconnected()
 		select {
 		case <-ctx.Done():
-		case <-time.After(retry):
+		case <-time.After(restarts.After(began)):
 		}
 	}
 }
@@ -813,7 +824,7 @@ func (m *Manager) follow(ctx context.Context) error {
 	log.Printf("netvm: agent started on kernel %s", hello.GetHello().Kernel)
 	m.mu.Lock()
 	m.load()
-	m.port = conn
+	m.port, m.down = conn, false
 	m.status = nil
 	m.mediumFloor = m.config.Generation
 	m.mediumCarry = false

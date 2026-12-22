@@ -15,6 +15,9 @@ import (
 	"github.com/google/go-tpm/tpm2"
 	"github.com/google/go-tpm/tpm2/transport"
 	"github.com/google/go-tpm/tpm2/transport/linuxtpm"
+	"github.com/google/go-tpm/tpm2/transport/linuxudstpm"
+
+	"github.com/osixia/atoll/agent/internal/tpmclear"
 )
 
 // ErrAuth is a wrong authorization value.
@@ -28,6 +31,9 @@ type TPM struct {
 	Path       string
 	openDevice func(string) (transport.TPMCloser, error)
 }
+
+// AtSocket is a TPM served on a Unix socket: swtpm, for tests.
+func AtSocket(path string) TPM { return TPM{Path: path, openDevice: linuxudstpm.Open} }
 
 // srk is the storage key of the owner, made again at each use from its
 // template, the same each time: nothing kept in the TPM.
@@ -303,6 +309,38 @@ func (t TPM) LockoutReset(auth []byte) error {
 	return t.legacy(func(rw io.ReadWriter) error {
 		return legacy.DictionaryAttackLockReset(rw, legacy.AuthCommand{Session: legacy.HandlePasswordSession, Attributes: legacy.AttrContinueSession, Auth: auth})
 	})
+}
+
+// ClearForbidden tells whether the TPM refuses to be cleared.
+func (t TPM) ClearForbidden() (forbidden bool, err error) {
+	err = t.direct(func(tpm transport.TPM) error {
+		forbidden, err = tpmclear.Forbidden(tpm)
+		return err
+	})
+	return forbidden, err
+}
+
+// ForbidClear forbids the system to clear the TPM, authorized by the
+// lockout auth (ARCHITECTURE.md 12.10), sent by a password session as the
+// limit of the tries.
+func (t TPM) ForbidClear(auth []byte) error {
+	return t.direct(func(tpm transport.TPM) error {
+		return lockoutError(tpmclear.ForbidWith(tpm, auth))
+	})
+}
+
+// direct runs command on the TPM, without the storage key.
+func (t TPM) direct(command func(transport.TPM) error) error {
+	open := t.openDevice
+	if open == nil {
+		open = linuxtpm.Open
+	}
+	tpm, err := open(t.Path)
+	if err != nil {
+		return err
+	}
+	defer tpm.Close()
+	return command(tpm)
 }
 
 func (t TPM) legacy(command func(io.ReadWriter) error) error {

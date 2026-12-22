@@ -140,16 +140,6 @@ func (p *API) SetBeforeOpening(usb, bluetooth bool) error {
 	})
 }
 
-// SetUSBFallback, in the administrator mode, lets the computer take back
-// its USB plugs for its keyboards and mice when their protection keeps
-// failing, or not (ARCHITECTURE.md 11.6.1, « Défaillance »).
-func (p *API) SetUSBFallback(on bool) error {
-	return p.app.editComputer(func(c *policy.Computer) error {
-		c.USBFallbackOff = &policy.Setting[bool]{Value: !on, Imposed: true}
-		return nil
-	})
-}
-
 // SetOrganizationBackground gives the organisation the picture f of a key,
 // behind the waves and on the start screen.
 func (p *API) SetOrganizationBackground(f USBFile) error {

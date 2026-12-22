@@ -14,13 +14,19 @@ import (
 // BlockedModules are the kernel modules forbidden on this computer
 // (ARCHITECTURE.md 10, « Modules Linux »), on our ISO only, where
 // osixia-atoll-agent writes them for modprobe; and, read when the page asks, those
-// still loaded until the computer restarts and those part of the kernel,
-// which no rule blocks.
+// still loaded until the computer restarts, those part of the kernel,
+// which no rule blocks, and those Atoll needs, which osixia-atoll-agent
+// never blocks.
 type BlockedModules struct {
 	Names  []string `json:"names"`
 	Loaded []string `json:"loaded"`
 	Inside []string `json:"inside"`
+	Needed []string `json:"needed"`
 }
+
+// neededModulesPath is the list of the modules our ISO loads before it
+// locks their loading, in the signed system (ARCHITECTURE.md 6.0.1).
+const neededModulesPath = "/etc/modules-load.d/osixia-atoll-iso.conf"
 
 func (a *App) blockedModules() *[]string {
 	if !a.personsAddable() {
@@ -36,7 +42,7 @@ func (a *App) blockedModules() *[]string {
 // BlockedModulesState reads which forbidden modules still escape their
 // rule; only what the page shows, the rules being osixia-atoll-agent's.
 func (p *API) BlockedModulesState() BlockedModules {
-	state := BlockedModules{Names: []string{}, Loaded: []string{}, Inside: []string{}}
+	state := BlockedModules{Names: []string{}, Loaded: []string{}, Inside: []string{}, Needed: []string{}}
 	names := p.app.blockedModules()
 	if names == nil {
 		return state
@@ -45,8 +51,11 @@ func (p *API) BlockedModulesState() BlockedModules {
 	loaded := policy.LoadedModules(readBounded("/proc/modules"))
 	release := strings.TrimSpace(string(readBounded("/proc/sys/kernel/osrelease")))
 	inside := policy.BuiltinModules(readBounded(filepath.Join("/lib/modules", release, "modules.builtin")))
+	needed := neededModules(readBounded(neededModulesPath))
 	for _, name := range state.Names {
 		switch key := policy.ModuleKey(name); {
+		case needed[key]:
+			state.Needed = append(state.Needed, name)
 		case inside[key]:
 			state.Inside = append(state.Inside, name)
 		case loaded[key]:
@@ -54,6 +63,18 @@ func (p *API) BlockedModulesState() BlockedModules {
 		}
 	}
 	return state
+}
+
+// neededModules reads the names of the list of the modules Atoll needs,
+// by ModuleKey; only to show them, osixia-atoll-agent reading it strictly.
+func neededModules(list []byte) map[string]bool {
+	needed := map[string]bool{}
+	for line := range strings.Lines(string(list)) {
+		if name := strings.TrimSpace(line); policy.ValidModuleName(name) {
+			needed[policy.ModuleKey(name)] = true
+		}
+	}
+	return needed
 }
 
 var errModuleName = errors.New("Un nom de module ne contient que des minuscules sans accent, des chiffres, « - » et « _ », 64 au plus.")

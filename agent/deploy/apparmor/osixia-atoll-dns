@@ -1,0 +1,31 @@
+# Installed as /etc/apparmor.d/osixia-atoll-dns by the package
+# osixia-atoll-agent: the profile of osixia-atoll-agent --resolve-servers,
+# the lookup of the tunnel and time servers (osixia-atoll-dns@.service,
+# ARCHITECTURE.md 9.2), in complain mode until it is tried on our ISO. Named
+# without a path: its unit alone gives it (AppArmorProfile=).
+#
+# The request of osixia-atoll-agent on its connection, the resolver's
+# configuration and DNS; no file written, no program run.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-dns flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice-strict>
+
+  network unix stream,
+  unix (send, receive, getattr, getopt, shutdown) type=stream,
+  network inet dgram,
+  network inet stream,
+  signal (receive) peer=unconfined,
+
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
+  /etc/resolv.conf r,
+  /run/systemd/resolve/{resolv,stub-resolv}.conf r,
+  /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+
+  # Nothing of the state of Atoll, no program: what no rule above gives is
+  # noted now and refused once the profile is enforced.
+}

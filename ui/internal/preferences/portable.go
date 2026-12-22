@@ -23,6 +23,7 @@ func Portable(raw []byte, ids map[string]string) ([]byte, bool, error) {
 	v.EnvironmentMultiScreen = portableMap(v.EnvironmentMultiScreen, ids, &omitted)
 	v.EnvironmentBackground = portableMap(v.EnvironmentBackground, ids, &omitted)
 	v.EnvironmentVirtualization = portableMap(v.EnvironmentVirtualization, ids, &omitted)
+	v.EnvironmentSecureBoot = portableMap(v.EnvironmentSecureBoot, ids, &omitted)
 	v.EnvironmentGroups = portableMap(v.EnvironmentGroups, ids, &omitted)
 	var order []string
 	for _, id := range v.HomeOrder.Environments {

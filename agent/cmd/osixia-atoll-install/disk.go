@@ -290,5 +290,5 @@ func bootFiles(esp string, uki installmedia.UKI, source string) error {
 	if err := os.Rename(staged, dest); err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(esp, "loader/loader.conf"), []byte("timeout 0\n"))
+	return writeFile(filepath.Join(esp, "loader/loader.conf"), []byte(installmedia.LoaderConf))
 }

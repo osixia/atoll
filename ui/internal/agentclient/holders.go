@@ -25,8 +25,6 @@ type Holding struct {
 	WhyNotVM string `json:"whyNotVM"`
 	// Locked: the policy imposes the VM.
 	Locked bool `json:"locked"`
-	// Fallen: its VM kept failing, the computer holds it until Retry.
-	Fallen bool `json:"fallen"`
 	// TrialUntil, in milliseconds since 1970, 0 without a trial: the change
 	// goes back to TrialFrom unless confirmed by then.
 	TrialUntil int64  `json:"trialUntil"`
@@ -100,7 +98,7 @@ func (c *Client) Holdings() []Holding {
 		}
 		kinds, reason := unprotected(h)
 		list = append(list, Holding{Function: name, Holder: holder, VMPossible: h.VmPossible, ComputerPossible: h.ComputerPossible,
-			WhyNotVM: h.WhyNotVm, Locked: h.Locked, Fallen: h.Fallen, TrialUntil: h.TrialUntil * 1000, TrialFrom: holderName(h.TrialFrom), Changing: h.Changing, Failure: h.Failure,
+			WhyNotVM: h.WhyNotVm, Locked: h.Locked, TrialUntil: h.TrialUntil * 1000, TrialFrom: holderName(h.TrialFrom), Changing: h.Changing, Failure: h.Failure,
 			UnprotectedKinds: kinds, UnprotectedReason: reason})
 	}
 	return list
@@ -144,9 +142,8 @@ var groups = map[string]agentv1.ProtectionGroup{
 
 // TryGroup gives the functions of group (network, devices) to holder
 // (computer or vm), step after step, the USB kept only once ConfirmHolder
-// within 30 s; RevertHolder ends a trial at once; RetryHolder lets the VM
-// hold a function again after its failures; GiveBack gives everything back
-// to the computer and keeps it so.
+// within 30 s; RevertHolder ends a trial at once; GiveBack gives everything
+// back to the computer and keeps it so.
 func (c *Client) TryGroup(ctx context.Context, group, holder string) error {
 	h := agentv1.Holder_HOLDER_UNSPECIFIED
 	switch holder {
@@ -162,9 +159,6 @@ func (c *Client) ConfirmHolder(ctx context.Context, function string) error {
 }
 func (c *Client) RevertHolder(ctx context.Context, function string) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_HOLDER_REVERT, HeldFunction: heldFunction(function)})
-}
-func (c *Client) RetryHolder(ctx context.Context, function string) error {
-	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_HOLDER_RETRY, HeldFunction: heldFunction(function)})
 }
 func (c *Client) GiveBack(ctx context.Context) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_HOLDER_GIVE_BACK})

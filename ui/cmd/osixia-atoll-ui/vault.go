@@ -158,13 +158,10 @@ type VaultView struct {
 	// ProvisionalLock: on our ISO, the TPM lock of the computer still
 	// provisional, said before the code (ARCHITECTURE.md 6.0.1).
 	ProvisionalLock bool `json:"provisionalLock"`
-	// DiskKey: on our ISO, how far the renewal of the volume keys of the
-	// computer is, in percent, while it goes on, after the installation
-	// (ARCHITECTURE.md 6.0.1); nil otherwise.
-	DiskKey *int `json:"diskKey,omitempty"`
-	// DiskKeyFailing: that renewal failed several times in a row, said
-	// before the code at each start until one ends (ARCHITECTURE.md 6.0.1).
-	DiskKeyFailing bool `json:"diskKeyFailing,omitempty"`
+	// FirstStartFailed: that lock stays because the first start failed,
+	// said in place of Secure Boot (ARCHITECTURE.md 6.0.1, « Premier
+	// démarrage »).
+	FirstStartFailed bool `json:"firstStartFailed,omitempty"`
 	// Battery is the battery as osixia-atoll-agent watches it: during an emergency
 	// shutdown, the start shows « Batterie trop faible » in place of its
 	// screen (ARCHITECTURE.md 10.3). Nil until read.
@@ -1101,12 +1098,7 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	view.Secret = view.Mode == vaultCreate || view.Mode == vaultOpen
 	view.ImportPending = state.GetImportPending() || portableWaiting()
 	view.ProvisionalLock = response.GetProvisionalLock()
-	view.DiskKey = nil
-	if d := response.GetDiskKey(); d != nil && d.Percent <= 100 {
-		p := int(d.Percent)
-		view.DiskKey = &p
-	}
-	view.DiskKeyFailing = response.GetDiskKeyFailing()
+	view.FirstStartFailed = response.GetFirstStartFailed()
 	if o := organization; o.Name != "" {
 		view.Organization = &StartOrganization{Name: o.Name, Logo: o.Logo}
 		if o.Support != nil {
@@ -1328,7 +1320,6 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 	client := &agentclient.Client{}
 	var last *agentclient.BatteryGuard
 	var lastOff int64
-	lastDiskKey, lastFailing := -1, false
 	var lastKeyboards []WaitingKeyboard
 	var lastEnrollment *EnrollmentView
 	// fresh: the agent just reached, at the start or back: the start
@@ -1348,19 +1339,14 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 			fresh = false
 			v.wakeActivity(true)
 		}
-		battery, off, keyboards, diskKey, failing := client.Battery(), client.StartOffAt(), waitingKeyboards(client.USBVM()), client.DiskKey(), client.DiskKeyFailing()
+		battery, off, keyboards := client.Battery(), client.StartOffAt(), waitingKeyboards(client.USBVM())
 		enrollment := enrollmentView(client.Enrollment())
-		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) && lastDiskKey == diskKey && lastFailing == failing && sameEnrollment(lastEnrollment, enrollment) {
+		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) && sameEnrollment(lastEnrollment, enrollment) {
 			continue
 		}
-		last, lastOff, lastKeyboards, lastDiskKey, lastFailing, lastEnrollment = &battery, off, keyboards, diskKey, failing, enrollment
+		last, lastOff, lastKeyboards, lastEnrollment = &battery, off, keyboards, enrollment
 		v.mu.Lock()
 		v.view.Battery, v.view.StartOffAt, v.view.Keyboards = &battery, off, keyboards
-		v.view.DiskKey = nil
-		if diskKey >= 0 {
-			v.view.DiskKey = &diskKey
-		}
-		v.view.DiskKeyFailing = failing
 		// The enrollment, its response read from a key just plugged in;
 		// once it ends or goes, the actions of the window start it again.
 		if enrollment != nil && v.view.Mode == startEnroll {

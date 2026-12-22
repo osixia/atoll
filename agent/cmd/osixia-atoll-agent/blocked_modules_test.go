@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 func TestWriteBlockedModules(t *testing.T) {
@@ -78,5 +80,103 @@ func TestBlockedModulesState(t *testing.T) {
 	loaded, inside := blockedModulesState([]string{"usb-storage", "firewire_core", "bluetooth"}, proc, builtin)
 	if !slices.Equal(loaded, []string{"usb-storage"}) || !slices.Equal(inside, []string{"firewire_core"}) {
 		t.Fatalf("loaded %v, built in %v", loaded, inside)
+	}
+}
+
+func TestReadNeededModules(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "osixia-atoll-iso.conf")
+	if err := os.WriteFile(path, []byte("# Osixia Atoll\nkvm_intel\n\n  dm-crypt  \n; old style\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	needed, err := readNeededModules(path)
+	if err != nil || len(needed) != 2 || !needed["kvm_intel"] || !needed["dm_crypt"] {
+		t.Fatalf("needed = %v, %v", needed, err)
+	}
+	for _, bad := range []string{"kvm intel\n", "KVM\n", "kvm\x00\n"} {
+		if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readNeededModules(path); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+	if err := os.WriteFile(path, make([]byte, 64<<10+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readNeededModules(path); err == nil {
+		t.Fatal("a list too long accepted")
+	}
+	if needed, err := readNeededModules(filepath.Join(dir, "absent.conf")); err != nil || len(needed) != 0 {
+		t.Fatalf("absent list = %v, %v", needed, err)
+	}
+	link := filepath.Join(dir, "link.conf")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readNeededModules(link); err == nil {
+		t.Fatal("a link followed")
+	}
+}
+
+func TestRefuseNeededModules(t *testing.T) {
+	defer func(f func() (map[string]bool, error)) { neededModules = f }(neededModules)
+	neededModules = nil
+	if err := refuseNeededModules([]string{"kvm_intel"}, nil); err != nil {
+		t.Fatalf("out of our ISO: %v", err)
+	}
+	neededModules = func() (map[string]bool, error) { return map[string]bool{"kvm_intel": true, "dm_crypt": true}, nil }
+	if err := refuseNeededModules([]string{"usb_storage", "kvm-intel"}, []string{"usb_storage"}); err == nil || err.Error() != "Osixia Atoll a besoin du module kvm-intel." {
+		t.Fatalf("added needed module: %v", err)
+	}
+	// Already there (the MDM, or kept from before): not refused here, never
+	// written by apply.
+	if err := refuseNeededModules([]string{"dm_crypt", "usb_storage"}, []string{"dm-crypt"}); err != nil {
+		t.Fatalf("kept: %v", err)
+	}
+	neededModules = func() (map[string]bool, error) { return nil, os.ErrNotExist }
+	if err := refuseNeededModules([]string{"usb_storage"}, nil); err == nil {
+		t.Fatal("added without the list")
+	}
+	if err := refuseNeededModules(nil, []string{"usb_storage"}); err != nil {
+		t.Fatalf("removed without the list: %v", err)
+	}
+}
+
+func TestBlockedModulesSkipsNeeded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "osixia-atoll-blocked.conf")
+	needed := func() (map[string]bool, error) { return map[string]bool{"kvm_intel": true}, nil }
+	b := &blockedModules{path: path, names: func() []string { return []string{"kvm-intel", "usb_storage"} }, needed: needed}
+	b.apply()
+	got, err := os.ReadFile(path)
+	if err != nil || !slices.Equal(got, blockedModulesRules([]string{"usb_storage"})) {
+		t.Fatalf("rules = %q, %v", got, err)
+	}
+	b.needed = func() (map[string]bool, error) { return nil, os.ErrNotExist }
+	b.apply()
+	if got, err := os.ReadFile(path); err != nil || !slices.Equal(got, blockedModulesRules([]string{"kvm-intel", "usb_storage"})) {
+		t.Fatalf("without the list, rules = %q, %v", got, err)
+	}
+}
+
+// The hardware cut forbids its drivers beside the modules named, a module
+// Atoll needs left out whatever names it.
+func TestBlockedModulesHardwareOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "osixia-atoll-blocked.conf")
+	c := policy.Computer{
+		BlockedModules: &policy.Setting[[]string]{Value: []string{"usb_storage"}},
+		HardwareOff:    &policy.Setting[[]string]{Value: []string{policy.HardwareFireWire}},
+	}
+	needed := func() (map[string]bool, error) { return map[string]bool{"firewire_sbp2": true}, nil }
+	b := &blockedModules{path: path, names: c.ForbiddenModules, needed: needed}
+	b.apply()
+	want := blockedModulesRules([]string{"usb_storage", "firewire_core", "firewire_ohci", "firewire_net", "nosy"})
+	if got, err := os.ReadFile(path); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("rules = %q, %v", got, err)
+	}
+	defer func(f func() (map[string]bool, error)) { neededModules = f }(neededModules)
+	neededModules = needed
+	if err := refuseNeededModules(c.ForbiddenModules(), nil); err == nil || err.Error() != "Osixia Atoll a besoin du module firewire_sbp2." {
+		t.Fatalf("hardware with a needed driver: %v", err)
 	}
 }

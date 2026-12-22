@@ -71,7 +71,7 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
     {!updates?.error && !system?.error && !total && !used.length && !system?.ready && !system?.failed && !downloading && <SettingsRow icon={checking ? <Spinner/> : undefined}
       description={checking ? 'Recherche des mises à jour…' : updates?.checked || system?.checkedAt ? 'Aucune mise à jour trouvée.' : 'Vérification en attente.'}/>}
     {system?.failed && <SettingsRow title="Retour à la version précédente" description={`Osixia Atoll n’a pas pu démarrer avec la version ${system.failed}. Vous pouvez continuer à utiliser cet ordinateur.`}/>}
-    {(system?.ready || system?.prepared) && <SettingsRow icon={<Check/>} title="Mise à jour d’Osixia Atoll prête" description={`Version ${system.prepared || system.version}`}/>}
+    {(system?.ready || system?.prepared) && <SettingsRow icon={<Check/>} title="Mise à jour d’Osixia Atoll prête" description={`Version ${system.prepared || system.version}, utilisée au prochain démarrage.`}/>}
     {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
     {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}
     {!detail && !!total && !downloading && <SettingsRow icon={offered ? <Monitor/> : <Boxes/>}

@@ -8,8 +8,6 @@ import (
 	"os"
 	"slices"
 	"sync"
-	"time"
-
 )
 
 //go:embed 90-osixia-atoll-capture.conf
@@ -32,28 +30,23 @@ type Manager struct {
 	// Decide goes through the authenticated host agent and updates UI state.
 	Decide func(context.Context, string, bool) error
 
-	// The last decision of the agent, given by Decided, and when it came:
-	// it opens the gates for Lease at most (dmu, apart from mu: Decided is
-	// called from the client of the agent, even while mu is held).
+	// The last decision of the agent, given by Decided (dmu, apart from mu:
+	// Decided is called from the client of the agent, even while mu is
+	// held). The agent applies it itself: it starts the relay of the
+	// microphone of an islet only while it allows it, and stops it to take
+	// it back (ARCHITECTURE.md 10.1); these gates only follow it.
 	dmu      sync.Mutex
 	choice   bool
 	allowed  []string
-	decidedAt time.Time
 	wake     chan struct{}
 	wakeOnce sync.Once
 }
-
-// Lease is how long a decision of the agent keeps a gate open without
-// another: the agent answers at least every 5 s (osixia-atoll-agent watch.go), a
-// revocation at once; only an interface stalled, the agent still there,
-// keeps it open so long (ARCHITECTURE.md 10.1, risque accepté).
-const Lease = 8 * time.Second
 
 // Decided receives a decision of the agent, which every response of the
 // agent carries; none (the agent gone) closes the gates. It never blocks.
 func (m *Manager) Decided(choice bool, allowed []string) {
 	m.dmu.Lock()
-	m.choice, m.allowed, m.decidedAt = choice, allowed, time.Now()
+	m.choice, m.allowed = choice, allowed
 	m.dmu.Unlock()
 	m.Wake()
 }
@@ -105,7 +98,7 @@ func (m *Manager) Targets(targets map[string]string) {
 	defer m.mu.Unlock()
 	for id, s := range m.sources {
 		if m.targets[id] != targets[id] {
-			_ = s.Refresh(false, "", 0)
+			_ = s.Refresh(false, "")
 		}
 	}
 	m.targets = targets
@@ -118,7 +111,7 @@ func (m *Manager) SetAllowed(ctx context.Context, id string, allow bool) error {
 	defer m.mu.Unlock()
 	if !allow {
 		if s := m.sources[id]; s != nil {
-			_ = s.Refresh(false, "", 0)
+			_ = s.Refresh(false, "")
 		}
 	}
 	if m.Decide == nil {
@@ -128,16 +121,15 @@ func (m *Manager) SetAllowed(ctx context.Context, id string, allow bool) error {
 }
 
 // opens tells whether a gate opens: the agent decides the choice, names
-// the islet, its decision is within its lease, and a microphone is there.
-func opens(choice bool, allowed []string, left time.Duration, id, target string) bool {
-	return choice && left > 0 && slices.Contains(allowed, id) && target != ""
+// the islet, and a microphone is there.
+func opens(choice bool, allowed []string, id, target string) bool {
+	return choice && slices.Contains(allowed, id) && target != ""
 }
 
 // Run applies each decision of the agent as it comes (Decided), and each
-// change of the targets, until ctx ends; nothing in between. A native
-// lease closes a gate Lease after the last decision: a dead agent closes
-// it at once (Decided without decision), a stalled interface at the end of
-// the lease, a vanished interface with its sources.
+// change of the targets, until ctx ends; nothing in between. A dead agent
+// closes the gates at once (Decided without decision), a vanished
+// interface with its sources.
 func (m *Manager) Run(ctx context.Context) {
 	defer m.Close()
 	wake := m.changes()
@@ -158,13 +150,13 @@ func (m *Manager) refresh() {
 		return
 	}
 	m.dmu.Lock()
-	choice, allowed, left := m.choice, m.allowed, Lease-time.Since(m.decidedAt)
+	choice, allowed := m.choice, m.allowed
 	m.dmu.Unlock()
 	// Without a usable graph every gate stays closed.
 	ready := m.Available == nil || m.Available()
 	for id, source := range m.sources {
-		allow := ready && opens(choice, allowed, left, id, m.targets[id])
-		if err := source.Refresh(allow, m.targets[id], left, m.voice); err != nil {
+		allow := ready && opens(choice, allowed, id, m.targets[id])
+		if err := source.Refresh(allow, m.targets[id], m.voice); err != nil {
 			m.lastError = err.Error()
 			m.voice = false
 			source.Close()
@@ -181,7 +173,7 @@ func (m *Manager) SetVoice(on bool) error {
 	defer m.mu.Unlock()
 	// Unload the treatment synchronously when disabled, before returning.
 	for _, source := range m.sources {
-		if err := source.Refresh(false, "", 0); err != nil && on {
+		if err := source.Refresh(false, ""); err != nil && on {
 			m.voice = false
 			return err
 		}

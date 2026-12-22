@@ -49,7 +49,9 @@ type managedIslet struct {
 	hostUSBBlocked  atomic.Bool
 	listener        *net.UnixListener
 	speakerListener *net.UnixListener
-	speaker         speakerOutput
+	micListener     *net.UnixListener
+	speaker         soundRelay
+	microphone      soundRelay
 	op              sync.Mutex
 	// ready: tap, mac and display are checked and stay as they are.
 	ready        atomic.Bool
@@ -61,6 +63,8 @@ type managedIslet struct {
 	// restarts: the islet then counts whole.
 	standby atomic.Bool
 	tried   time.Time // guarded by op
+	// boot is what is followed of its current boot (managed_boot.go).
+	boot isletBoot
 }
 
 // managedIslets keeps every registered islet. One that fails its checks
@@ -116,6 +120,9 @@ type managedIslets struct {
 	// restoreSealer reads the prints of the islets of the current import,
 	// sealed in the space of the person (restore).
 	restoreSealer *personaldir.Sealer
+	// boots relaunches the islets their guest restarts and gives their
+	// USB devices once their service answers (managed_boot.go).
+	boots atomic.Pointer[isletBoots]
 }
 
 // standbyDomains gives the domains of the islets in standby.
@@ -633,11 +640,17 @@ func (m *managedIslets) listen(gid int, person func() string, admitted func() bo
 			if err != nil {
 				log.Printf("managed islet %s: speakers: %v", id, err)
 			}
+			d.micListener, err = m.speakers.listenMicrophone(id, d, gid)
+			if err != nil {
+				log.Printf("managed islet %s: microphone: %v", id, err)
+			}
 		}
 		m.mu.Lock()
 		m.listeners = append(m.listeners, listener)
-		if d.speakerListener != nil {
-			m.listeners = append(m.listeners, d.speakerListener)
+		for _, l := range []*net.UnixListener{d.speakerListener, d.micListener} {
+			if l != nil {
+				m.listeners = append(m.listeners, l)
+			}
 		}
 		m.mu.Unlock()
 		return nil
@@ -658,7 +671,7 @@ func (m *managedIslets) listen(gid int, person func() string, admitted func() bo
 		m.listeners = nil
 		m.mu.Unlock()
 		for _, d := range m.snapshot() {
-			d.speaker.stop()
+			d.stopSound()
 		}
 		m.revokeSessionStreams("")
 	}
@@ -714,7 +727,7 @@ func listenManagedSocket(path string, gid int) (*net.UnixListener, error) {
 func (m *managedIslets) revokeSessionStreams(keepOwner string) {
 	for _, domain := range m.snapshot() {
 		if domain.owner != keepOwner {
-			domain.speaker.closeStream()
+			domain.closeSound()
 			domain.display.setEnabled(false)
 		}
 	}
@@ -934,6 +947,10 @@ func withManagedIslets(
 				if done {
 					return &agentv1.Response{}
 				}
+				if err := domain.forgetSecureBoot(ctx); err != nil {
+					log.Printf("managed islet %s: revert: Secure Boot: %v", request.Environment, err)
+					return &agentv1.Response{Error: "Cet îlot n’a pas pu revenir à son ancienne version. Réessayez."}
+				}
 				nonce, err := owners.BeginRevert(request.Environment)
 				if err != nil {
 					return &agentv1.Response{Error: err.Error()}
@@ -1064,7 +1081,18 @@ func withManagedIslets(
 				result.Error = err.Error()
 				return result
 			}
+			if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_HOST_USB {
+				if !request.Enabled {
+					domains.usbTaken(usbKey(request))
+				} else if domains.usbWaits(ctx, request.Environment, domain, request) {
+					// Given once its service answers (managed_boot.go).
+					return result
+				}
+			}
 			response := hostUSB.call(ctx, domain, request)
+			if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_HOST_USB && request.Enabled && response.GetError() == "" {
+				domains.usbGiven(domain, request)
+			}
 			if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_HOST_USB && !request.Enabled && response.GetError() == "" {
 				hostUSB.recheck(ctx, map[string]*managedIslet{request.Environment: domain}, current)
 			}
@@ -1104,6 +1132,27 @@ func withManagedIslets(
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 					on := domains.virtualization(request.Environment, owners, policyNow(), request.ManagedVirtualization, request.ManagedVirtualizationChosen)
 					err = domain.applyVirtualization(ctx, on)
+				}
+				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+					chosenOn, chosen := requestSecureBoot(request)
+					on := domains.secureBoot(request.Environment, owners, policyNow(), chosenOn, chosen)
+					err = domain.applySecureBoot(ctx, request.Environment, on)
+				}
+				// Each start, a relaunch after a restart of its guest
+				// included, checks its boot settings and begins without its
+				// USB devices (managed_boot.go).
+				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+					err = domain.applyRebootStop(ctx)
+				}
+				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF &&
+					domains.secureBootImposed(request.Environment, owners, policyNow()) {
+					if err := domain.checkBootSettings(ctx, request.Environment); err != nil {
+						log.Printf("managed islet %s: boot settings: %.600q", request.Environment, err)
+						return &agentv1.Response{Error: "Impossible de préparer cet îlot pour le démarrage. Réessayez."}
+					}
+				}
+				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+					domain.coldStart(ctx, request)
 				}
 			}
 			if err != nil {
@@ -1223,8 +1272,17 @@ func withManagedIslets(
 						return nil, errors.New("Cet îlot n’a pas pu démarrer. Réessayez.")
 					}
 					closing := request.Action == agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN || request.Action == agentv1.Action_ACTION_MANAGED_ISLET_KILL
+					if closing {
+						// Closed by the person: not started again.
+						domain.boot.restarting.Store(false)
+					}
 					action, cut := closingAction(request.Action, phase, func() bool { return domains.vaultSuspended(ctx) })
 					result.PilotIsletState, err = managedLifecycle(ctx, action, phase, run)
+					if err == nil && request.Action == agentv1.Action_ACTION_MANAGED_ISLET_STATE && domain.boot.restarting.Load() &&
+						result.PilotIsletState == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+						// Started again by osixia-atoll-agent (relaunch).
+						result.PilotIsletState = agentv1.PilotIsletState_PILOT_ISLET_STATE_RUNNING
+					}
 					// Also an islet turned off from inside, seen by a state
 					// request; locked, at the next state read unlocked, but
 					// for the closing of the islets at the end of the lock.
@@ -1595,13 +1653,13 @@ func (m *managedIslets) unregister(id string, d *managedIslet) {
 		return
 	}
 	d.ready.Store(false)
-	d.speaker.stop()
+	d.stopSound()
 	if d.display != nil {
 		d.display.setEnabled(false)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, listener := range []*net.UnixListener{d.listener, d.speakerListener} {
+	for _, listener := range []*net.UnixListener{d.listener, d.speakerListener, d.micListener} {
 		if listener == nil {
 			continue
 		}

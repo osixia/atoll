@@ -22,7 +22,7 @@ func TestIsletIDLengths(t *testing.T) {
 	if !ValidIsletID(id) || len(id) != len(IsletIDPrefix)+IsletIDLength {
 		t.Fatal(id)
 	}
-	for _, path := range []string{ManagedDisplaySocket(id), ManagedTPMSocket(id), ManagedGuestAgentSocket(id), ManagedFilesSocket(id),
+	for _, path := range []string{ManagedDisplaySocket(id), ManagedTPMSocket(id), ManagedGuestAgentSocket(id), ManagedFilesSocket(id), ManagedSpeakerSocket(id), ManagedMicrophoneSocket(id),
 		ManagedAudioRuntime(id) + "/pipewire-0", ManagedAudioRuntime(id) + "/pipewire-0-manager"} {
 		if len(path) >= 108 {
 			t.Errorf("%s: %d bytes", path, len(path))

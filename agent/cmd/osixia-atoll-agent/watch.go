@@ -11,9 +11,8 @@ import (
 )
 
 // watchLimit is how long ACTION_WATCH waits without a change: the
-// interface learns then that the agent is still there, which renews the
-// leases of the microphone (osixia-atoll-ui capture), within a lease of
-// capture.Lease. maxWatchers bounds the watches waiting at once.
+// interface learns then that the agent is still there. maxWatchers bounds
+// the watches waiting at once.
 const (
 	watchLimit  = 5 * time.Second
 	maxWatchers = 8

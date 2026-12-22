@@ -21,7 +21,9 @@ func checkIsletExecution(system, architecture string) error {
 	if !isletarch.Emulated(runtime.GOARCH, architecture) {
 		return nil
 	}
-	for _, path := range []string{"/usr/bin/qemu-system-aarch64", "/usr/share/AAVMF/AAVMF_CODE.fd", "/usr/share/AAVMF/AAVMF_VARS.fd"} {
+	// The firmware with its Secure Boot too (ARCHITECTURE.md 11.1), which
+	// libvirt chooses under « Démarrage vérifié ».
+	for _, path := range []string{"/usr/bin/qemu-system-aarch64", "/usr/share/AAVMF/AAVMF_CODE.fd", "/usr/share/AAVMF/AAVMF_VARS.fd", "/usr/share/AAVMF/AAVMF_CODE.ms.fd", "/usr/share/AAVMF/AAVMF_VARS.ms.fd"} {
 		st, err := os.Stat(path)
 		if err != nil {
 			return errors.New("Le mode de dépannage n’est pas installé sur cet ordinateur.")

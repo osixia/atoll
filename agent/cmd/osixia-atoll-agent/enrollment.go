@@ -54,7 +54,12 @@ func deviceKeys() enrollment.DeviceKeys {
 	if _, err := os.Stat(enrollmentTPM); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return enrollment.TPMKeys{TPM: tpmkey.TPM{Path: enrollmentTPM}}
+	keys := enrollment.TPMKeys{TPM: tpmkey.TPM{Path: enrollmentTPM}}
+	if tpmHeld {
+		// Not made in a TPM the first start may still clear (tpm_held.go).
+		return heldKeys{keys}
+	}
+	return keys
 }
 
 // openOfflineEnrollment opens the enrollment kept in agentDir, whose
@@ -126,6 +131,10 @@ func deviceFacts(iso bool, seal diskSeal, fw firmware.Paths, dmi string) *enroll
 // diskEncrypted: root and data each opened over one encrypted partition
 // (diskSeal.backing); either absent, not encrypted (the installation
 // without the strengthened chain leaves both in clear); unknown otherwise.
+// dataVolume is the name under which the crypttab opens data, by its key
+// kept in root (ARCHITECTURE.md 6.0.1, « Liaison au TPM »).
+const dataVolume = "osixia-atoll-data"
+
 func diskEncrypted(seal diskSeal) enrollmentv1.DeviceFact {
 	_, root := seal.backing(sealedVolumes[0])
 	_, data := seal.backing(dataVolume)

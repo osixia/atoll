@@ -78,9 +78,12 @@ type stack struct {
 	// btComputer: the computer held the Bluetooth in this session, given
 	// back by bluetoothToComputer: the person may have turned it on or off
 	// there, which the Bluetooth VM takes on.
-	btComputer  bool
+	btComputer bool
+	// iso: our ISO, whose computer never holds the Bluetooth and loads no
+	// module once started (ARCHITECTURE.md 6.0.1, « Noyau durci »): no
+	// hci_vhci there.
+	iso         bool
 	controllers func() []string
-	failed      func(holders.Function) bool
 	onBluetooth func(*btvm.Manager)
 	// Wake the host watchers only after the new holders are visible.
 	networkMoved, bluetoothMoved func()
@@ -431,8 +434,9 @@ func (s *stack) usbToVM(ctx context.Context) error {
 		return errors.New("Aucun contrôleur USB de cet ordinateur ne peut lui être confié.")
 	}
 	// The Bluetooth of the computer keeps its adapter through the VM.
-	vhci(ctx)
-	m.GiveUp = func() bool { return s.failed != nil && s.failed(holders.USB) }
+	if !s.iso {
+		vhci(ctx)
+	}
 	r := start(s.ctx, m)
 	if err := wait(ctx, func() bool { return m.DiagnosticState() == agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY }); err != nil {
 		s.usb = r

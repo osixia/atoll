@@ -15,7 +15,9 @@ import (
 // may have, in PipeWire, not by muting its streams: its sound goes to a sink
 // of its own, present only while it may play (package speaker); its
 // microphone comes from a gate fed only while osixia-atoll-agent allows it (package
-// capture). The guest volume commands neither. A Bluetooth speaker or headset
+// capture). Between them and the islet pass the relays osixia-atoll-agent
+// starts only while it allows each direction, and stops to cut it
+// (managed_audio.go). The guest volume commands neither. A Bluetooth speaker or headset
 // is a device of the computer as any other (ARCHITECTURE.md 10.1, 10.4).
 type Sound struct {
 	// Graph returns the immutable state of the shared persistent audio monitor.

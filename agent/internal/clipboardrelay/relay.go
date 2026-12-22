@@ -1,6 +1,7 @@
 package clipboardrelay
 
 import (
+	"crypto/sha256"
 	"errors"
 	"net"
 	"time"
@@ -51,14 +52,30 @@ func run(source, control *net.UnixConn, mode string) error {
 	if !contents.Ok {
 		return errRefused
 	}
-	if err := clipboard.Check(contents.Text); err != nil {
+	err := clipboard.Check(contents.Text)
+	if err != nil {
 		return err
 	}
-	if mode != "clipboard" && weburl.Check(contents.Text) != nil {
-		return errRefused
+	// What the journal keeps (ARCHITECTURE.md 11.7): the size and SHA-256 of
+	// a text, the host name alone of an address, nothing for an inspection.
+	var size uint32
+	var sum []byte
+	var host string
+	switch mode {
+	case "clipboard":
+		h := sha256.Sum256(contents.Text)
+		size, sum = uint32(len(contents.Text)), h[:]
+	case "clipboard-url":
+		if host, err = weburl.Host(contents.Text); err != nil {
+			return errRefused
+		}
+	default:
+		if weburl.Check(contents.Text) != nil {
+			return errRefused
+		}
 	}
 	_ = control.SetWriteDeadline(time.Now().Add(clipboard.Timeout))
-	if err := Report(control, relayv1.Report_STATUS_CAPTURED); err != nil {
+	if err := Captured(control, size, sum, host); err != nil {
 		return err
 	}
 	if mode == "clipboard-inspect" {

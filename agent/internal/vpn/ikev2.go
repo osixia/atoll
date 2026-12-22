@@ -90,3 +90,61 @@ func prepareIKEv2(v, old *agentv1.Vpn) error {
 	i.Ca = ca
 	return nil
 }
+
+// checkStoredIKEv2 checks credentials from disk or an export, including
+// pending enrolments that effective() leaves out of the running tunnels.
+// No WireGuard fields may be silently dropped on import.
+func checkStoredIKEv2(v *agentv1.Vpn, place *agentv1.Place) error {
+	i := v.Ikev2
+	invalid := errors.New("La configuration IKEv2 de cette connexion est invalide.")
+	if v.PrivateKey != "" || v.PublicKey != "" || v.PeerKey != "" || v.PresharedKey != "" || len(v.Addresses) != 0 || !policy.ValidIKEv2ID(i.ServerId) {
+		return invalid
+	}
+	ca, err := CanonicalCA([]byte(i.Ca))
+	if err != nil {
+		return err
+	}
+	i.Ca = ca
+	if v.Policy != "" && (place == nil || place.Policy != v.Policy) {
+		return invalid
+	}
+	if !i.Computer {
+		if i.PrivateKey != "" || i.Certificate != "" || strings.ContainsRune(i.Password, 0) || (i.Identity == "") != (i.Password == "") {
+			return invalid
+		}
+		// A policy connection can still be waiting for the person's account.
+		// Validate checks active accounts and the rest of the tunnel.
+		return nil
+	}
+	if v.Policy == "" || i.Identity != "" || i.Password != "" {
+		return invalid
+	}
+	key, err := computerKey(i.PrivateKey)
+	if err != nil {
+		return invalid
+	}
+	request, err := x509.ParseCertificateRequest(storedPEM(place.PolicyCertificateRequest, "CERTIFICATE REQUEST"))
+	if err != nil || !key.PublicKey.Equal(request.PublicKey) || request.CheckSignature() != nil {
+		return invalid
+	}
+	// Keep expired certificates for the renewal notice. Validity at enrolment
+	// is checked by computerCertificate.
+	if i.Certificate != "" {
+		cert, err := x509.ParseCertificate(storedPEM(i.Certificate, "CERTIFICATE"))
+		if err != nil || !key.PublicKey.Equal(cert.PublicKey) {
+			return invalid
+		}
+	}
+	return nil
+}
+
+func storedPEM(text, kind string) []byte {
+	if len(text) > MaxCA {
+		return nil
+	}
+	b, rest := pem.Decode([]byte(text))
+	if b == nil || b.Type != kind || len(rest) != 0 || len(b.Headers) != 0 || string(pem.EncodeToMemory(b)) != text {
+		return nil
+	}
+	return b.Bytes
+}

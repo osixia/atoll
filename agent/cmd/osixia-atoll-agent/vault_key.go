@@ -66,6 +66,9 @@ var (
 	errKeyUnsupported = errors.New("Cette clé de sécurité ne peut pas protéger votre espace.")
 	errKeyPINForm     = errors.New("Le code de votre clé de sécurité a de 4 à 63 caractères.")
 	errKeyNotOffered  = errors.New("Les clés de sécurité ne peuvent pas servir sur cet ordinateur.")
+	// The words of the devices of the sockets the computer keeps
+	// (protection.tsx, UnprotectedItem).
+	errKeyElsewhere = errors.New("Votre clé de sécurité est branchée sur une prise que cet ordinateur ne permet pas de protéger. Branchez-la sur une autre prise.")
 	// The policy imposes the security key (ARCHITECTURE.md 6.0.1).
 	errKeyRequired     = errors.New(keyRequiredText(policy.SetByAdministrator))
 	errKeyRequiredHere = errors.New(keyRequiredHereText(policy.SetByAdministrator))
@@ -433,12 +436,23 @@ func (v *vaults) CheckKey(ctx context.Context, seen *agentv1.SecurityKeyCheck) (
 		if v.keysInIslets != nil {
 			check.InIslets = v.keysInIslets()
 		}
+		// A key on a socket the computer keeps is not used: said, so that
+		// the person plugs it in elsewhere (ARCHITECTURE.md 11.6.1, « Clé
+		// de sécurité »).
+		var elsewhereChanged <-chan struct{}
+		if v.keyElsewhere != nil {
+			var elsewhere bool
+			if elsewhere, elsewhereChanged = v.keyElsewhere(); elsewhere && check.Plugged == agentv1.SecurityKeyCheck_PLUGGED_NONE {
+				check.Error = errKeyElsewhere.Error()
+			}
+		}
 		if !proto.Equal(check, seen) {
 			return check, nil
 		}
 		select {
 		case <-changed:
 		case <-read:
+		case <-elsewhereChanged:
 		case <-ctx.Done():
 			return check, nil
 		}

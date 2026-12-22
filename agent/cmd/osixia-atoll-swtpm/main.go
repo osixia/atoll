@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+
+	"github.com/osixia/atoll/contracts/apparmor"
 )
 
 func confined(label string) bool {
@@ -16,8 +18,11 @@ func confined(label string) bool {
 func main() {
 	// Refuse a missing, permissive or stacked profile before opening any
 	// state. AppArmor's ix rule keeps this profile across the exec.
+	// Without its profile only in an added session whose Linux has
+	// AppArmor off (apparmor.Waived), never on our ISO.
 	label, err := os.ReadFile("/proc/self/attr/apparmor/current")
-	if err != nil || !confined(string(label)) || os.Geteuid() == 0 {
+	profiled := err == nil && confined(string(label)) || apparmor.Waived()
+	if !profiled || os.Geteuid() == 0 {
 		fmt.Fprintln(os.Stderr, "swtpm: expected the islet account and the enforced Atoll profile")
 		os.Exit(1)
 	}

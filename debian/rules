@@ -10,12 +10,28 @@
 # all, dh_auto_clean must never run make clean, which empties bin/.
 override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_install override_dh_auto_clean override_dh_autoreconf override_dh_update_autotools_config:
 
-# The AppArmor profile of swtpm, which osixia-atoll-agent gives to the TPM
-# of each islet: loaded at the installation by the script dh_apparmor
-# writes, when AppArmor is on; AppArmor loads it itself at the next starts.
+# The AppArmor profiles of swtpm, PipeWire and the sound relay, which
+# osixia-atoll-agent gives to the TPM and the sound of each islet, and of osixia-atoll-agent
+# itself, given by its unit, and of the viewer, attached to its path; of
+# the service of the vaults and the tasks of the system, given by their
+# units, and of the interface and the session, attached to their paths:
+# loaded at the installation by the script dh_apparmor writes, when
+# AppArmor is on; AppArmor loads them itself at the next starts.
 override_dh_install:
 	dh_install
+	# Old development images can still run. Releases require the inventory.
+	dir=debian/osixia-atoll-vm-portal/usr/lib/osixia-atoll/vm/portal; \
+	if test -d "$$dir" && { test "$(RELEASE)" = 1 || test -f bin/portal/VERSIONS; }; then \
+		install -m 0644 bin/portal/VERSIONS "$$dir/" && bash scripts/portal-versions.sh check "$$dir"; \
+	fi
 	dh_apparmor --profile-name=osixia-atoll-swtpm -posixia-atoll-agent
+	dh_apparmor --profile-name=osixia-atoll-audio -posixia-atoll-agent
+	dh_apparmor --profile-name=osixia-atoll-sound-relay -posixia-atoll-agent
+	dh_apparmor --profile-name=osixia-atoll-agent -posixia-atoll-agent
+	dh_apparmor --profile-name=osixia-atoll-viewer -posixia-atoll-viewer
+	for p in vault close-exports seal-disks dbx root-lock system-prepare system-boot dns hold-usb modules-lock; do dh_apparmor --profile-name=osixia-atoll-$$p -posixia-atoll-agent || exit 1; done
+	dh_apparmor --profile-name=osixia-atoll-ui -posixia-atoll-ui
+	dh_apparmor --profile-name=osixia-atoll-session -posixia-atoll-session
 ifeq ($(RELEASE),1)
 	go run ./system-builder/cmd/osixia-atoll-sbom "$$(dpkg-parsechangelog -SVersion)" $$(dh_listpackages)
 endif

@@ -36,8 +36,9 @@ type Radio interface {
 // device, up to a minute.
 const radioTime = 75 * time.Second
 
-// radioFailed tells a Bluetooth whose VM keeps failing.
-const radioFailed = "Le Bluetooth ne démarre pas. Désactivez-le puis réactivez-le ; si cela recommence, redémarrez l’ordinateur."
+// radioFailed tells a Bluetooth whose VM does not answer: it starts again
+// by itself (ARCHITECTURE.md 11.6.5, « VM qui échoue »).
+const radioFailed = "Le Bluetooth ne répond pas : nouvel essai en cours. Si cela dure, redémarrez l’ordinateur."
 
 // radio returns the Bluetooth of the VM, nil while the host keeps BlueZ.
 func (h *Host) radio() *agentv1.BluetoothVm {
@@ -68,7 +69,7 @@ func (h *Host) btNow() (bluetooth, string) {
 func fromRadio(vm *agentv1.BluetoothVm) bluetooth {
 	b := bluetooth{paths: map[string]dbus.ObjectPath{}}
 	b.Present = !vm.NoAdapter
-	b.Enabled = vm.Enabled && !vm.Failed
+	b.Enabled = vm.Enabled
 	b.Discovering = vm.Discovering
 	for _, d := range vm.Devices {
 		name := d.Name

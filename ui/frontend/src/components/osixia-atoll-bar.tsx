@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Battery as BatteryIcon, Bluetooth, Camera, Clipboard, ClipboardCopy, ClipboardPaste, HardDrive, Plane, Power, TriangleAlert, UserCog, CameraOff, ChevronDown, Download, EthernetPort, FileUp, Globe, Mic, MicOff, Usb, VolumeX, Wifi, WifiHigh, WifiLow, WifiOff, WifiZero, Zap } from 'lucide-react';
+import { Battery as BatteryIcon, Bluetooth, Camera, Clipboard, ClipboardCopy, ClipboardPaste, Plane, Power, TriangleAlert, UserCog, CameraOff, ChevronDown, Download, EthernetPort, FileUp, Globe, Mic, MicOff, Usb, VolumeX, Wifi, WifiHigh, WifiLow, WifiOff, WifiZero, Zap } from 'lucide-react';
 import { OsixiaAtollLogo } from '@/components/osixia-atoll-logo';
 import { api, barApi, onBar, onBarWake, type State, type BarEnvironment, type BarIndicators, type BarInfo, type BarLink, type BarSnapshot, type BarState, type BarTarget } from '@/bridge';
 import { TunnelShield, type ShieldState } from '@/components/network-control';
@@ -369,13 +369,13 @@ function statusItems(indicators: BarIndicators, state: BarState): ReactNode[] {
     ? [<Label key="attention" label={`${waiting.length} choses en attente`} target="attention" trailing={<ChevronDown className={chevron}/>}>{waiting.length} choses en attente</Label>]
     : waiting;
   const states = [
-    // A reduced protection first: a risk, before a mode the person opened.
+    // A grave problem, whatever it is, in one word: À propos, which it
+    // opens, says what it is and what to do (ARCHITECTURE.md 10.7).
+    state.anomaly && <Indicator key="anomaly" label="Anomalie · voir quoi faire" target="about"><TriangleAlert className="size-4 text-destructive"/><span className="whitespace-nowrap">Anomalie</span></Indicator>,
+    // A reduced protection next: a risk, before a mode the person opened.
     state.reducedProtection && <Indicator key="protection" label="Protection réduite · voir pourquoi" target="protection" className="px-1 has-[>svg]:px-1"><TriangleAlert className="size-4 text-amber-600 dark:text-amber-400"/></Indicator>,
     (!!state.adminUntil || state.adminShown) && <AdminIndicator key="admin" until={state.adminUntil ?? 0}/>,
     state.updateNotice === 'available' && <Indicator key="updates" label="Mises à jour disponibles" target="updates" className="px-1 has-[>svg]:px-1"><Download className="size-4"/></Indicator>,
-    // The protection of the disk after the installation, going on: its
-    // view says how far, the bar only that it goes on.
-    state.diskKey && <Indicator key="disk" label="Protection du disque en cours" target="disk" className="px-1 has-[>svg]:px-1"><HardDrive className="size-4"/></Indicator>,
   ].filter(Boolean);
   const actions = [
     // Each send of files has its own icon, alongside copied text, in every

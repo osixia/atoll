@@ -301,6 +301,9 @@ $compositor_packages
   - util-linux-extra
 $packages
 write_files:
+  - path: /run/portal-versions.sh
+    content: |
+$(sed 's/^/      /' scripts/portal-versions.sh)
   - path: /usr/local/bin/osixia-atoll-browser
     permissions: '0755'
     content: |
@@ -594,6 +597,7 @@ $guest_commands
   - systemctl set-default graphical.target
   - update-grub
   - touch /etc/cloud/cloud-init.disabled
+  - bash /run/portal-versions.sh emit >/dev/ttyS0
 power_state:
   mode: poweroff
   condition: true
@@ -649,11 +653,16 @@ image() {
 	# make dev to install.
 	if [ "$name" = portal ]; then
 		mkdir -p bin/portal
+		bash scripts/portal-versions.sh read "$data/$name-console.log" bin/portal/VERSIONS.part || {
+			echo "Missing or invalid portal package inventory in the build console." >&2
+			exit 1
+		}
 		# Keep the immutable portal small enough for a cold read through composefs.
 		qemu-img convert -q -c -f qcow2 -O qcow2 "$data/$name.qcow2" bin/portal/portal.qcow2.part
 		qemu-img compare -q -f qcow2 -F qcow2 "$data/$name.qcow2" bin/portal/portal.qcow2.part
+		mv bin/portal/VERSIONS.part bin/portal/VERSIONS
 		mv bin/portal/portal.qcow2.part bin/portal/portal.qcow2
-		(cd bin/portal && sha256sum portal.qcow2 >SHA256SUMS)
+		(cd bin/portal && sha256sum portal.qcow2 VERSIONS >SHA256SUMS)
 		drop_building
 		rm -f "$data/$name.qcow2" "$data/$name-seed.iso"
 		echo "The portal image is in bin/portal: make dev installs it for osixia-atoll-agent."

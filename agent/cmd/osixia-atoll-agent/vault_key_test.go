@@ -320,3 +320,33 @@ func TestVaultKeyRequiredBy(t *testing.T) {
 	mdm.Locks["securityKey"] = policy.LockAll
 	check(policy.SetByOrganization)
 }
+
+// TestVaultKeyElsewhere: a key on a socket the computer keeps is not used,
+// and the screen says to plug it in elsewhere, as soon as it is plugged in.
+func TestVaultKeyElsewhere(t *testing.T) {
+	v, _, _ := keyVaults(t)
+	ctx := context.Background()
+	v.keyPresence = func() ([]string, <-chan struct{}) { return nil, nil }
+	var mu sync.Mutex
+	elsewhere, changed := false, make(chan struct{})
+	v.keyElsewhere = func() (bool, <-chan struct{}) {
+		mu.Lock()
+		defer mu.Unlock()
+		return elsewhere, changed
+	}
+	check, err := v.CheckKey(ctx, nil)
+	if err != nil || check.Plugged != agentv1.SecurityKeyCheck_PLUGGED_NONE || check.Error != "" {
+		t.Fatalf("none: %v %v", check, err)
+	}
+	go func() {
+		mu.Lock()
+		defer mu.Unlock()
+		elsewhere = true
+		close(changed)
+		changed = make(chan struct{})
+	}()
+	check, err = v.CheckKey(ctx, check)
+	if err != nil || check.Plugged != agentv1.SecurityKeyCheck_PLUGGED_NONE || check.Error != errKeyElsewhere.Error() {
+		t.Fatalf("elsewhere: %v %v", check, err)
+	}
+}

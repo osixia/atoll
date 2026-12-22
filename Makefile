@@ -70,6 +70,9 @@ build: frontend $(DEV_KEYS)
 	# Static: no library of the system (ARCHITECTURE.md 13.3).
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)$(DISTRIBUTION_FLAG)' -o bin/osixia-atoll-agent ./agent/cmd/osixia-atoll-agent
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-swtpm ./agent/cmd/osixia-atoll-swtpm
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-audio ./agent/cmd/osixia-atoll-audio
+	# Static: its confinement holds for each of its threads (ARCHITECTURE.md 10.1).
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-sound-relay ./agent/cmd/osixia-atoll-sound-relay
 	# Static too: started by systemd for osixia-atoll-agent, the vaults of the people
 	# (ARCHITECTURE.md 6.0.1).
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-vault ./agent/cmd/osixia-atoll-vault
@@ -133,6 +136,16 @@ release:
 test: check-project-deps check-gateway-deps check-fetch-deps $(FRONTEND)/node_modules/.package-lock.json
 	bash scripts/tests/dev-workflow.sh
 	bash scripts/tests/display-layout.sh
+	bash scripts/tests/portal-versions.sh
+	@# The syntax of the AppArmor profiles of Atoll, against the abstractions of
+	@# this computer, without loading them; skipped without apparmor_parser.
+	@parser=$$(command -v apparmor_parser || echo /usr/sbin/apparmor_parser); \
+	if test -x "$$parser"; then \
+		for profile in agent/deploy/apparmor/osixia-atoll-* ui/deploy/apparmor/osixia-atoll-ui ui/deploy/apparmor/osixia-atoll-session; do "$$parser" -Q -K "$$profile" || exit 1; done; \
+	else echo "apparmor_parser absent: AppArmor profiles not checked"; fi
+	@# The profile of the viewer, in its project.
+	@parser=$$(command -v apparmor_parser || echo /usr/sbin/apparmor_parser); \
+	! test -x "$$parser" || "$$parser" -Q -K ui/deploy/apparmor/osixia-atoll-viewer
 	cd $(FRONTEND) && npm run typecheck
 	cd $(FRONTEND) && npm test
 	$(GO) vet ./contracts/... ./ui/... ./agent/... ./guest-agent/... ./system-builder/...

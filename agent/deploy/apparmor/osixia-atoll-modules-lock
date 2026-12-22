@@ -1,0 +1,38 @@
+# Installed as /etc/apparmor.d/osixia-atoll-modules-lock by the package
+# osixia-atoll-agent: the profile of the lock of the loading of modules at
+# the start of our ISO (osixia-atoll-modules-lock.service, ARCHITECTURE.md
+# 6.0.1, « Noyau durci »), in complain mode until it is tried there. Named
+# without a path: its unit alone gives it (AppArmorProfile=), to each of its
+# three steps: udevadm settle, osixia-atoll-agent --wait-sound, and
+# systemd-sysctl, which locks.
+#
+# The hardware and its events read, the lock written; nothing else.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-modules-lock flags=(complain) {
+  #include <abstractions/base>
+
+  # The lock of the modules.
+  capability sys_module,
+  network unix stream,
+  network netlink dgram,
+  signal (receive) peer=unconfined,
+
+  /usr/bin/udevadm mr,
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
+  /usr/lib/systemd/systemd-sysctl mr,
+
+  /run/udev/{,**} r,
+  /run/udev/control rw,
+  /etc/udev/udev.conf r,
+  /sys/** r,
+  @{PROC}/cmdline r,
+  /usr/lib/osixia-atoll/modules-lock.conf r,
+  @{PROC}/sys/kernel/modules_disabled rw,
+
+  # Neither the key of root, nor the state of Atoll, nor a program: what no
+  # rule above gives is noted now and refused once the profile is enforced.
+}

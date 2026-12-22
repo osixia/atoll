@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -119,5 +120,34 @@ func TestVirtualizationOfIslet(t *testing.T) {
 	cut := policy.Policy{Islets: map[string]policy.Islet{"dev": {Image: "osixia/windows", Virtualization: &policy.Setting[bool]{Value: false, Imposed: true}}}}
 	if m.virtualization(entry.ID, owners, cut, true, true) {
 		t.Fatal("allowed against the policy")
+	}
+}
+
+// Secure Boot of an islet is the person's choice unless its policy imposes
+// it, for it or for all, whatever the interface asks (ARCHITECTURE.md 8.5,
+// 11.1).
+func TestSecureBootOfIslet(t *testing.T) {
+	owners, err := envlist.Open(filepath.Join(t.TempDir(), "environments.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := owners.Add(envlist.Identity{Person: "alice", Publisher: "osixia", Islet: "debian", Instance: "dev", Version: "1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &managedIslets{}
+	if m.secureBoot(entry.ID, owners, policy.Policy{}, false, false) {
+		t.Fatal("on without a choice")
+	}
+	if !m.secureBoot(entry.ID, owners, policy.Policy{}, true, true) {
+		t.Fatal("the choice of the person not followed")
+	}
+	all := policy.Policy{IsletSecureBoot: &policy.Setting[bool]{Value: true, Imposed: true},
+		Islets: map[string]policy.Islet{"dev": {Image: "osixia/debian", SecureBoot: &policy.Setting[bool]{Value: false, Imposed: true}}}}
+	if !m.secureBoot(entry.ID, owners, all, false, true) {
+		t.Fatal("off against the policy for every islet")
+	}
+	if on, chosen := requestSecureBoot(&agentv1.Request{}); on || chosen {
+		t.Fatal("a choice without its field")
 	}
 }

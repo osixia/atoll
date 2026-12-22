@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
@@ -130,6 +131,9 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 		case agentv1.Action_ACTION_USB_ATTACH, agentv1.Action_ACTION_USB_DETACH,
 			agentv1.Action_ACTION_USB_ACCEPT, agentv1.Action_ACTION_USB_REFUSE, agentv1.Action_ACTION_USB_LEND, agentv1.Action_ACTION_USB_UNLEND, agentv1.Action_ACTION_USB_LEND_FORGET:
 			switch {
+			// A device of the sockets the computer keeps (kept_usb.go).
+			case keptDevice(r.Id):
+				err = answerKept(r)
 			case usb == nil:
 				err = errors.New("Les clés et périphériques USB ne sont pas disponibles sur cet ordinateur.")
 			case r.Action == agentv1.Action_ACTION_USB_ATTACH && !trusted(r.Environment):
@@ -141,17 +145,25 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 				if domain := managed.registered(r.Environment); domain == nil || domain.owner != person() {
 					err = errors.New("Îlot inconnu.")
 				} else if station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED {
+					auditUSBAt(usb, r.Id, r.Environment, mdmjournal.DeviceRefused, mdmjournal.ReasonLocked)
 					err = errComputerLocked
 				} else if !domain.ready.Load() {
+					auditUSBAt(usb, r.Id, r.Environment, mdmjournal.DeviceRefused, mdmjournal.ReasonIsletStopped)
 					err = errors.New("Démarrez d’abord cet îlot.")
-				} else {
+				} else if !managed.usbWaits(ctx, r.Environment, domain, r) {
 					// Read again once given: the lock, the lid closed or
-					// the vault closed may come meanwhile.
+					// the vault closed may come meanwhile. One that waits
+					// for the service of the islet is given once it
+					// answers (managed_boot.go).
 					err = domain.attachUSB(ctx, usb, r.Environment, r.Id, func() bool {
 						return station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED || usb.IsletsLocked != nil && usb.IsletsLocked()
 					})
+					if err == nil {
+						managed.usbGiven(domain, r)
+					}
 				}
 			case r.Action == agentv1.Action_ACTION_USB_DETACH:
+				managed.usbTaken(usbKey(r))
 				// A device goes back to the USB VM only from an islet of the
 				// person opened; an islet not checked yet has no definition to
 				// change.
@@ -159,9 +171,9 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 					if domain := managed.registered(holder); domain == nil || domain.owner != person() {
 						err = errors.New("Périphérique USB inconnu.")
 					} else if domain.ready.Load() {
-						err = domain.detachUSB(ctx, usb, holder, r.Id)
+						err = domain.detachUSB(ctx, usb, holder, r.Id, mdmjournal.ReasonPerson)
 					} else {
-						usb.Detach(r.Id)
+						usb.DetachBecause(r.Id, mdmjournal.ReasonPerson)
 					}
 				}
 			case r.Action == agentv1.Action_ACTION_USB_ACCEPT:
@@ -229,6 +241,9 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 		response := call(ctx, r)
 		if usb != nil {
 			response.UsbVm = usb.Agent()
+		}
+		if kept := keptInputs.Load(); kept != nil {
+			response.UsbVm = usbvm.WithKept(response.UsbVm, kept.Agent())
 		}
 		response.UsbFiles, response.UsbUnreadable, response.UsbLogo = files, unreadable, logo
 		if err != nil {

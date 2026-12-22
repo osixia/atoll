@@ -87,7 +87,20 @@ type Identify func(target string, node string) (string, bool)
 // Serve announces the keyboards and mice of the devices of the VM on stream,
 // then sends their events, until a write fails or another stream replaces
 // it.
-func Serve(stream *os.File, identify Identify) {
+func Serve(stream *os.File, identify Identify) { serve(stream, identify, false) }
+
+// ServeExclusive is Serve, each input device held from every other reader
+// of the kernel (EVIOCGRAB): the console, the magic keys, the compositor.
+// osixia-atoll-agent reads so the keyboards and mice of the USB sockets the
+// computer keeps on our ISO, which reach the session only once admitted
+// (ARCHITECTURE.md 11.6.1). One it cannot hold is neither announced nor
+// read.
+func ServeExclusive(stream *os.File, identify Identify) { serve(stream, identify, true) }
+
+// eviocgrab is EVIOCGRAB, _IOW('E', 0x90, int).
+const eviocgrab = 0x40044590
+
+func serve(stream *os.File, identify Identify, exclusive bool) {
 	done := make(chan struct{})
 	stop := sync.OnceFunc(func() { close(done); stream.Close() })
 	input.Lock()
@@ -155,6 +168,13 @@ func Serve(stream *os.File, identify Identify) {
 			if err != nil {
 				log.Printf("input: %s: %v", node, err)
 				continue
+			}
+			if exclusive {
+				if _, _, errno := unix.Syscall(unix.SYS_IOCTL, f.Fd(), eviocgrab, 1); errno != 0 {
+					log.Printf("input: %s: not held: %v", node, errno)
+					f.Close()
+					continue
+				}
 			}
 			device := &usbvmv1.InputDevice{Id: id, BusId: busID, Kind: kind}
 			if kind == usbvmv1.InputKind_INPUT_KIND_TOUCH {

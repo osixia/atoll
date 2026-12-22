@@ -1,5 +1,5 @@
 import { Bluetooth, Cable, Camera, Copy, CopyPlus, ClipboardCopy, ClockArrowDown, FileUp, Check, ChevronRight, History, EthernetPort, Mic, Monitor, Network, Palette, Printer, RotateCcw, Settings, Star, Usb, Volume2, Wifi, X, Cpu, ChartColumn, RefreshCw, Trash2, UserCog, type LucideIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, isletSettings, type DeviceRules, type Panel, type ScreenMark, type State } from '@/bridge';
 import { DeviceLists, KindChecks, rulesOf } from '@/components/device-rules';
 import { Button } from '@/components/ui/button';
@@ -435,11 +435,58 @@ function IsletVirtualization({id, state, busy, run}: {id: string; state: State; 
   </SettingsGroup>;
 }
 
-// The advanced settings, folded: accepted devices.
+// The advanced settings, folded: accepted devices, the start under Secure
+// Boot of a Linux islet.
 function IsletAdvanced({id, state, busy, run, openDeviceRules}: {id: string; state: State; busy: boolean; run: Run; openDeviceRules(): void}) {
   return <AdvancedSection className="lg:col-span-2">
     <div className="border-t px-4 py-4"><DeviceSettings id={id} state={state} busy={busy} run={run} openDeviceRules={openDeviceRules}/></div>
+    <IsletSecureBoot id={id} state={state} busy={busy} run={run}/>
   </AdvancedSection>;
+}
+
+// Who imposes the Secure Boot of the islet id: the policy for every islet,
+// or for it.
+const secureBootSetBy = (state: State, id: string) =>
+  setBy(state, state.isletSecureBootRequired || !state.isletPolicies?.[id]?.imposed.includes('secureBoot') ? 'isletSecureBoot' : 'islets');
+
+// Whether a Linux islet starts under Secure Boot, with the keys Windows has
+// (ARCHITECTURE.md 11.1, « Démarrage vérifié des îlots Linux »): the choice
+// of the person unless the policy imposes it; at its next start, which
+// makes its boot settings again. Windows always starts so; the fallback
+// mode as the others.
+function IsletSecureBoot({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  if (state.isletPolicies?.[id]?.windows) return null;
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  const imposed = isletImposed(state, id, 'secureBoot');
+  return <div className="border-t px-4 py-4"><SettingsRow title="Démarrage vérifié" htmlFor={`${id}-secure-boot`} whole
+    description={imposed ? `Fixé ${secureBootSetBy(state, id)}.`
+      : `${name} ne démarre alors que des systèmes signés par leur éditeur, comme Debian, Ubuntu ou Fedora ; un autre système ne démarre plus. S’applique à son prochain démarrage, qui refait ses réglages de démarrage.`}>
+    {!state.isletSecureBootRequired && <IsletFixLock state={state} id={id} setting="secureBoot" what="ce choix" busy={busy} run={run}/>}
+    <Switch id={`${id}-secure-boot`} checked={!!state.environmentSecureBoot?.[id]} disabled={busy || imposed} onCheckedChange={on => void run(() => api().SetEnvironmentSecureBoot(id, on))}/>
+  </SettingsRow></div>;
+}
+
+// A Linux islet under Secure Boot open for a while, its Osixia Atoll
+// service still silent: its system may be one its publisher did not sign,
+// which the firmware refuses (ARCHITECTURE.md 11.1). This computer cannot
+// tell it from a slow start or an islet without that service, nor read
+// the screen of the islet: it says what the person may see there and what
+// to do.
+function SecureBootNotice({id, state}: {id: string; state: State}) {
+  const e = state.environments.find(e => e.id === id);
+  const waiting = e?.state === 'running' && !!state.environmentSecureBoot?.[id] && !state.isletPolicies?.[id]?.windows && state.guestServices?.[id] === undefined;
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    if (!waiting) { setLong(false); return; }
+    const timer = setTimeout(() => setLong(true), 90_000);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  if (!waiting || !long || !e) return null;
+  const imposed = isletImposed(state, id, 'secureBoot');
+  return <p className="px-1 text-sm text-muted-foreground lg:col-span-2" role="status">
+    {`Si ${e.name} reste sur un écran noir ou sur un menu en anglais au lieu de démarrer, son système n’est peut-être pas signé par son éditeur : il ne démarre pas avec le démarrage vérifié. `}
+    {imposed ? `Ce réglage est fixé ${secureBootSetBy(state, id)} : demandez-lui un autre système.` : 'Coupez « Démarrage vérifié » dans ses réglages avancés, puis rouvrez-le.'}
+  </p>;
 }
 
 // Under the title of its page, below what it holds of the computer and in
@@ -510,6 +557,7 @@ export function EnvironmentPage({id, state, busy, run, navigate}: {id: string; s
       <ColorCard id={id} state={state} busy={busy} run={run}/>
     </div>
     {e?.state === 'running' && <GuestServiceText version={state.guestServices?.[id]}/>}
+    <SecureBootNotice id={id} state={state}/>
     <IsletAdministration id={id} state={state} busy={busy} run={run}/>
   </div>;
 }

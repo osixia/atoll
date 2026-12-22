@@ -1,0 +1,111 @@
+# Installed as /etc/apparmor.d/osixia-atoll-vault by the package
+# osixia-atoll-agent: the profile of the service of the vaults,
+# osixia-atoll-vault (ARCHITECTURE.md 10, « Services »), in complain mode
+# until it is tried on our ISO. Named without a path: its unit alone gives it
+# (osixia-atoll-vault@.service, AppArmorProfile=), never
+# --close-stale-exports, run before the agent under its own
+# (osixia-atoll-close-exports).
+#
+# What it runs inherits it (ix): cryptsetup and mke2fs, its own workers
+# under the identity of an islet, and qemu-img behind its inspector.
+# It gives the vaults of the people, their spaces and what the service
+# mounts from them, the USB keys read by the computer, and nothing else: no
+# network, no TPM, neither the key of root nor the disks of the computer.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-vault flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice-strict>
+
+  # The capabilities of its unit (CapabilityBoundingSet=), no other.
+  capability sys_admin,
+  capability dac_override,
+  capability chown,
+  capability fowner,
+  capability mknod,
+  capability ipc_lock,
+  capability setuid,
+  capability setgid,
+  capability kill,
+
+  # The request of osixia-atoll-agent, on the connection systemd accepted;
+  # the device mapper's events. No network.
+  network unix stream,
+  network netlink raw,
+  network netlink dgram,
+  unix (send, receive, getattr, getopt, shutdown) type=stream,
+  signal (receive) peer=unconfined,
+  signal (send, receive) peer=osixia-atoll-vault,
+
+  # Itself (its workers and its inspector are new runs of it), and the
+  # programs it runs.
+  /usr/libexec/osixia-atoll/osixia-atoll-vault mrix,
+  /usr/{bin,sbin}/cryptsetup ix,
+  /usr/{bin,sbin}/{mke2fs,mkfs.ext4} ix,
+  /usr/bin/qemu-img ix,
+  /usr/share/qemu/** r,
+  # The templates of the boot variables, which those of an islet under
+  # imposed Secure Boot are compared with at each start (check-nvram).
+  /usr/share/{OVMF,AAVMF}/*VARS*.fd r,
+  /etc/mke2fs.conf r,
+  /run/userdb/ r,
+  /run/userdb/*.user r,
+
+  # The vaults, their exports and the work images of an export.
+  /var/lib/osixia-atoll/ r,
+  /var/lib/osixia-atoll/vaults/ rw,
+  /var/lib/osixia-atoll/vaults/*.luks{,.new} rwk,
+  /var/lib/osixia-atoll/vaults/.export-work-*.luks rwk,
+  /var/lib/osixia-atoll/vaults/.export-*/{,**} r,
+  # The spaces, once open; the directories of the people it erases; the
+  # images of the islets, read.
+  /var/lib/osixia-atoll/spaces/{,**} rwlk,
+  /var/lib/osixia-atoll/people/{,**} rw,
+  /var/lib/osixia-atoll/images/{,**} r,
+  # Its locks, the work of an export, the storage and the references of the
+  # islets it publishes, the USB keys it mounts.
+  /run/osixia-atoll/ r,
+  /run/osixia-atoll/{vault-export,key-files,managed-backup-[0-9]*,vault-work-*}.lock rwk,
+  /run/osixia-atoll/key-files/{,**} rw,
+  /run/osixia-atoll/export-work/{,**} rwlk,
+  /run/osixia-atoll/islet-storage/{,**} rwlk,
+  /run/osixia-atoll/islet-references/{,**} r,
+  /run/osixia-atoll/islet-references/{,*/} w,
+  /run/cryptsetup/{,**} rwk,
+
+  # The device mapper and the loop devices of its images, the USB keys.
+  /dev/mapper/ r,
+  /dev/mapper/control rw,
+  /dev/mapper/osixia-atoll-* rw,
+  /dev/dm-[0-9]* rw,
+  /dev/loop-control rw,
+  /dev/loop[0-9]* rw,
+  /dev/sd[a-z]*[0-9]* r,
+  /run/udev/{,**} r,
+  /sys/** r,
+  @{PROC}/@{pid}/{mountinfo,mounts,exe,fd/} r,
+  @{PROC}/1/mountinfo r,
+  @{PROC}/swaps r,
+  @{PROC}/sys/vm/drop_caches w,
+
+  # The space of a vault, an export, the work of an export, from their
+  # mappings; the storage and the references of the islets bound from a
+  # space; the USB keys, in its own namespace.
+  mount fstype=ext4 /dev/dm-[0-9]* -> /var/lib/osixia-atoll/spaces/*/,
+  mount fstype=ext4 /dev/dm-[0-9]* -> /var/lib/osixia-atoll/vaults/.export-*/,
+  mount fstype=ext4 /dev/dm-[0-9]* -> /run/osixia-atoll/export-work/*/,
+  mount options=(rw, bind) /var/lib/osixia-atoll/spaces/** -> /run/osixia-atoll/islet-{storage,references}/**,
+  mount options=(move) -> /run/osixia-atoll/islet-{storage,references}/**,
+  mount options=(rw, rprivate) -> /,
+  mount fstype=(vfat, exfat, ntfs3, ntfs, ext4, iso9660) /dev/sd[a-z]*[0-9]* -> /run/osixia-atoll/key-files/*/,
+  umount /var/lib/osixia-atoll/spaces/*/,
+  umount /var/lib/osixia-atoll/vaults/.export-*/,
+  umount /run/osixia-atoll/{export-work,key-files,islet-storage,islet-references}/**,
+
+  # Neither the key of root (/etc/cryptsetup-keys.d), nor the disks of the
+  # computer, nor the TPM, nor a shell: what no rule above gives is noted
+  # now and refused once the profile is enforced.
+}

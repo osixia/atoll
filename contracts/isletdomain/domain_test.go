@@ -225,6 +225,105 @@ func TestWithVirtualization(t *testing.T) {
 	}
 }
 
+// Secure Boot of a Linux islet follows the choice, on a definition as
+// libvirt gives it back: its code and the template of its variables left
+// for libvirt to choose again, SMM with it; Windows keeps its own, the
+// ARM64 fallback mode has it without SMM.
+func TestWithSecureBoot(t *testing.T) {
+	libvirt := `<domain type='kvm'>
+  <os firmware='efi'>
+    <type arch='x86_64' machine='pc-q35-10.2'>hvm</type>
+    <firmware>
+      <feature enabled='no' name='enrolled-keys'/>
+      <feature enabled='no' name='secure-boot'/>
+    </firmware>
+    <loader readonly='yes' type='pflash' format='raw'>/usr/share/OVMF/OVMF_CODE_4M.fd</loader>
+    <nvram template='/usr/share/OVMF/OVMF_VARS_4M.fd' templateFormat='raw' format='raw'>/data/islet-1/uefi-vars.fd</nvram>
+    <boot dev='hd'/>
+  </os>
+  <features>
+    <acpi/>
+    <apic/>
+  </features>
+</domain>`
+	if _, changed, err := WithSecureBoot([]byte(libvirt), false); err != nil || changed {
+		t.Fatalf("off again: %v %v", changed, err)
+	}
+	on, changed, err := WithSecureBoot([]byte(libvirt), true)
+	if err != nil || !changed {
+		t.Fatalf("on: %v %v", changed, err)
+	}
+	for _, want := range []string{"<feature enabled='yes' name='enrolled-keys'/>", "<feature enabled='yes' name='secure-boot'/>", "<smm state='on'/>", "<nvram>/data/islet-1/uefi-vars.fd</nvram>", "<boot dev='hd'/>"} {
+		if !bytes.Contains(on, []byte(want)) {
+			t.Errorf("on: no %q in\n%s", want, on)
+		}
+	}
+	if bytes.Contains(on, []byte("<loader")) || bytes.Contains(on, []byte("OVMF_VARS")) {
+		t.Errorf("on keeps the former firmware:\n%s", on)
+	}
+	// As libvirt gives it back once it chose the firmware again.
+	resolved := bytes.Replace(on, []byte("<nvram>"), []byte("<loader readonly='yes' secure='yes' type='pflash' format='raw'>/usr/share/OVMF/OVMF_CODE_4M.ms.fd</loader>\n    <nvram template='/usr/share/OVMF/OVMF_VARS_4M.ms.fd' templateFormat='raw' format='raw'>"), 1)
+	if _, changed, err := WithSecureBoot(resolved, true); err != nil || changed {
+		t.Fatalf("on again: %v %v", changed, err)
+	}
+	off, changed, err := WithSecureBoot(resolved, false)
+	if err != nil || !changed || bytes.Contains(off, []byte("<smm")) || bytes.Contains(off, []byte("<loader")) || bytes.Contains(off, []byte("enabled='yes'")) {
+		t.Fatalf("off: %s %v %v", off, changed, err)
+	}
+	// Without its keys, or without SMM, it is not on.
+	for _, half := range []string{
+		strings.Replace(string(resolved), "<feature enabled='yes' name='enrolled-keys'/>", "<feature enabled='no' name='enrolled-keys'/>", 1),
+		strings.Replace(string(resolved), "<smm state='on'/>", "", 1),
+	} {
+		if _, changed, err := WithSecureBoot([]byte(half), true); err != nil || !changed {
+			t.Fatalf("half on: %v %v", changed, err)
+		}
+	}
+	d := Domain{ID: "islet-1", Name: "a", UID: 64991, GID: 109, Disk: "/data/islet-1/disk.qcow2", NVRAM: "/data/islet-1/uefi-vars.fd", TPMSocket: agentipc.ManagedTPMSocket("islet-1"), Cache: "none", CPUs: 2, MemoryMiB: 4096, Screens: 1}
+	windows, err := d.Definition("windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{true, false} {
+		if _, changed, err := WithSecureBoot([]byte(windows), on); err != nil || changed {
+			t.Fatalf("Windows %v: %v %v", on, changed, err)
+		}
+	}
+	linux, err := d.Definition("linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, changed, err := WithSecureBoot([]byte(linux), true); err != nil || !changed {
+		t.Fatalf("Linux model: %v %v", changed, err)
+	}
+	for _, bad := range []string{"<domain><os><type arch='x86_64'/></os></domain>", strings.Replace(libvirt, "<features>", "<features></features><features>", 1)} {
+		if _, _, err := WithSecureBoot([]byte(bad), true); err == nil {
+			t.Fatalf("unexpected firmware accepted: %s", bad)
+		}
+	}
+	d.Architecture = "arm64"
+	arm, err := d.Definition("linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, changed, err := WithSecureBoot([]byte(arm), false); err != nil || changed {
+		t.Fatalf("fallback off: %v %v", changed, err)
+	}
+	armOn, changed, err := WithSecureBoot([]byte(arm), true)
+	if err != nil || !changed || bytes.Contains(armOn, []byte("<smm")) || !bytes.Contains(armOn, []byte("<feature enabled='yes' name='enrolled-keys'/><feature enabled='yes' name='secure-boot'/>")) {
+		t.Fatalf("fallback on: %s %v %v", armOn, changed, err)
+	}
+	// As libvirt gives it back with the ARM64 firmware it chose, no SMM.
+	armResolved := bytes.Replace(armOn, []byte("<nvram>"), []byte("<loader readonly='yes' type='pflash' format='raw'>/usr/share/AAVMF/AAVMF_CODE.ms.fd</loader>\n    <nvram template='/usr/share/AAVMF/AAVMF_VARS.ms.fd' templateFormat='raw' format='raw'>"), 1)
+	if _, changed, err := WithSecureBoot(armResolved, true); err != nil || changed {
+		t.Fatalf("fallback on again: %v %v", changed, err)
+	}
+	armOff, changed, err := WithSecureBoot(armResolved, false)
+	if err != nil || !changed || bytes.Contains(armOff, []byte("<loader")) || bytes.Contains(armOff, []byte("enabled='yes'")) {
+		t.Fatalf("fallback off again: %s %v %v", armOff, changed, err)
+	}
+}
+
 // The fallback keeps the same isolated devices and private identities. Neither
 // a requested accelerator nor nested virtualization may escape that model.
 func TestARMFallbackModel(t *testing.T) {
@@ -270,6 +369,38 @@ func TestARMFallbackModel(t *testing.T) {
 		}
 		if out, err := exec.Command(tool, p, "domain").CombinedOutput(); err != nil {
 			t.Fatalf("schema: %v: %s", err, out)
+		}
+	}
+}
+
+// A restart the guest asks stops every islet, osixia-atoll-agent starting
+// it again (ARCHITECTURE.md 11.1); one defined before is changed once.
+func TestWithRebootStop(t *testing.T) {
+	d := Domain{ID: "islet-1", Name: "a", UID: 64991, GID: 109, Disk: "/data/islet-1/disk.qcow2", NVRAM: "/data/islet-1/uefi-vars.fd", TPMSocket: agentipc.ManagedTPMSocket("islet-1"), Cache: "none", CPUs: 2, MemoryMiB: 4096, Screens: 1}
+	for _, system := range []string{"linux", "windows"} {
+		raw, err := d.Definition(system)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(raw, "<on_reboot>destroy</on_reboot>") || strings.Contains(raw, "restart") {
+			t.Fatalf("%s: a restart of the guest does not stop it", system)
+		}
+		if _, changed, err := WithRebootStop([]byte(raw)); err != nil || changed {
+			t.Fatalf("%s: %v %v", system, changed, err)
+		}
+		before := strings.Replace(raw, "<on_reboot>destroy</on_reboot>", "<on_reboot>restart</on_reboot>", 1)
+		after, changed, err := WithRebootStop([]byte(before))
+		if err != nil || !changed || string(after) != raw {
+			t.Fatalf("%s: former definition: %v %v", system, changed, err)
+		}
+	}
+	for _, bad := range []string{
+		"<domain><on_reboot>preserve</on_reboot></domain>",
+		"<domain></domain>",
+		"<domain><on_reboot>restart</on_reboot><on_reboot>restart</on_reboot></domain>",
+	} {
+		if _, _, err := WithRebootStop([]byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
 		}
 	}
 }

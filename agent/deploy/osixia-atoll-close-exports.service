@@ -1,0 +1,41 @@
+[Unit]
+Description=Close the exports of a vault left open
+# Wanted by osixia-atoll-agent and run before it at each of its starts, a
+# restart included, in both modes of installation: the exports a stopped
+# agent left mounted or mapped, and their work, closed and removed under
+# the lock of the exports (osixia-atoll-vault --close-stale-exports). Its
+# failure is said in the journal and does not hold the agent; an export
+# left open then refuses that of another person. Never started by hand,
+# while the agent may export. Its images are on data, which the agent waits for too.
+RefuseManualStart=yes
+RequiresMountsFor=/var/lib/osixia-atoll
+# Nor on the system of the installation of our ISO, where the agent does
+# not run (osixia-atoll-agent.service).
+ConditionKernelCommandLine=!osixia-atoll.install
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-vault --close-stale-exports
+# Above its own limit of 2 minutes.
+TimeoutStartSec=3min
+UMask=0077
+NoNewPrivileges=yes
+# Its AppArmor profile (apparmor/osixia-atoll-close-exports,
+# ARCHITECTURE.md 10, « Services »), in complain mode until tried on our
+# ISO. « - »: without AppArmor or the profile, it runs unconfined, the
+# computer still starts.
+AppArmorProfile=-osixia-atoll-close-exports
+# Unmounting and the device mapper, nothing else. No namespace of the mounts,
+# nor what makes one (ProtectSystem=, ReadWritePaths=, PrivateTmp=,
+# PrivateNetwork=, ProtectKernel*=): an unmount there would not reach the
+# computer's, where the service of the vaults mounted the export. The files
+# it removes are bounded by its AppArmor profile alone.
+CapabilityBoundingSet=CAP_SYS_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@module @raw-io @reboot @swap @clock @cpu-emulation @debug @obsolete
+SystemCallErrorNumber=EPERM

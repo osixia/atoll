@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -18,7 +19,8 @@ import (
 )
 
 // The VM sends its inventory at least every 5 s: silent for silence, it is
-// started again. A failed start is retried after retry.
+// started again, its starts spaced out while it keeps failing
+// (sysvm.Restarts).
 const (
 	silence = 15 * time.Second
 	// startup is how long the VM has to say hello: its agent loads the
@@ -27,7 +29,6 @@ const (
 	// 15 s per attempt: 20 s measured with a USB-C dock (16 novembre 2026),
 	// twice that allowed. Its heartbeat then comes within silence.
 	startup = 40 * time.Second
-	retry   = 2 * time.Second
 )
 
 // Manager keeps the VM running from its image and holds the inventory it
@@ -39,12 +40,6 @@ type Manager struct {
 	// Changed tells that what Agent gives changed: a device, the VM, a key
 	// of a code typed. Called with the lock held; it must not take it.
 	Changed func()
-	// FallsBack tells, when the VM keeps failing, whether the host takes back
-	// its controllers, for its keyboards and mice; nil, it does. Otherwise
-	// they stay at the VM, which starts again, at the risk of a desktop
-	// computer left without keyboard until it restarts (ARCHITECTURE.md
-	// 11.6.1, « Défaillance »).
-	FallsBack func() bool
 	// Virsh drives libvirt; sysvm.Virsh by default.
 	Virsh func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
 
@@ -52,10 +47,10 @@ type Manager struct {
 	// leastMemory is the least memory the running VM had left, in KiB.
 	leastMemory uint64
 	connected   bool
-	// fallback tells that the VM failed and the host took back its
-	// controllers, for its keyboards and mice.
-	fallback bool
-	devices  []*usbvmv1.Device
+	// down: the VM stopped, or did not start, while wanted; until its
+	// agent answers again (DiagnosticState).
+	down    bool
+	devices []*usbvmv1.Device
 	// cid is the vsock address of the running VM, 0 before it starts.
 	cid uint32
 	// relays holds the devices given to the environments, by bus identifier.
@@ -100,6 +95,17 @@ type Manager struct {
 	// FirstKeyboard permits one exception before the first opening when
 	// there is no built-in keyboard. Consumed under mu on the first keyboard.
 	FirstKeyboard func() bool
+	// OtherKeyboard, when set, tells that a keyboard elsewhere already
+	// serves, which takes the exception of FirstKeyboard away: one of the
+	// other side of the USB (RetainedAtStart), or one of Bluetooth. Read
+	// with m.mu held: it must not take it, nor wait.
+	OtherKeyboard func() bool
+	// retainedAtStart tells, for OtherKeyboard, that a device retained and
+	// present at the start is here (admit).
+	retainedAtStart atomic.Bool
+	// kept: the devices are those of the USB sockets the computer keeps on
+	// our ISO, not of a VM (RunKept): their keyboards and mice alone.
+	kept bool
 	// LockAdmits, when set, tells whether a keyboard plugged in later passes
 	// at once: while the computer is locked, one the person retained
 	// (ARCHITECTURE.md 11.1.3). Read with m.mu held: it must not take it,
@@ -112,10 +118,6 @@ type Manager struct {
 	// 11.6.1).
 	// Read with m.mu held: it must not take it, nor wait.
 	IsletsLocked func() bool
-	// GiveUp, when set, is asked once the VM keeps failing: true, it stops
-	// instead of the fallback to the keyboards and mice, the computer taking
-	// back the whole USB (Release).
-	GiveUp func() bool
 	// adapters holds the Bluetooth adapters of the VM held for the host, by
 	// bus identifier (bluetooth.go).
 	adapters map[string]context.CancelFunc
@@ -209,11 +211,13 @@ func (m *Manager) Run(ctx context.Context) {
 		log.Printf("usbvm: %v: not started", err)
 		return
 	}
-	failed := 0
+	var restarts sysvm.Restarts
 	wanted := m.wantedCh()
 	for ctx.Err() == nil {
 		if m.Wanted != nil && !m.Wanted() {
+			m.setDown(false)
 			m.keepAway(ctx)
+			restarts.Reset()
 			select {
 			case <-ctx.Done():
 			case <-wanted:
@@ -229,29 +233,15 @@ func (m *Manager) Run(ctx context.Context) {
 			log.Printf("usbvm: %v; starting again", err)
 		}
 		m.set(false, nil)
-		// A VM that keeps failing gives its controllers back to the host,
-		// for its keyboards and mice (fallback.go).
-		if failed++; time.Since(started) >= stable {
-			failed = 0
-		}
-		if failed >= failures && len(m.Config.Controllers) > 0 && (m.FallsBack == nil || m.FallsBack()) && ctx.Err() == nil {
-			// In an added session, the computer takes back the whole USB
-			// (ARCHITECTURE.md 11.6.5): whoever stops this VM then calls
-			// Release.
-			if m.GiveUp != nil && m.GiveUp() {
-				log.Printf("usbvm: the VM failed %d times: the computer takes back the USB", failures)
-				return
-			}
-			if err := m.fallBack(ctx); err != nil {
-				log.Printf("usbvm: fallback refused: %v", err)
-			} else {
-				<-ctx.Done()
-				return
-			}
-		}
+		m.setDown(ctx.Err() == nil)
+		// A VM that keeps failing starts again, without end, its
+		// controllers never given back to the computer by themselves, on our
+		// ISO as in an added session: a device cannot make it fail to reach
+		// the drivers of the computer (ARCHITECTURE.md 11.6.5, « VM qui
+		// échoue »).
 		select {
 		case <-ctx.Done():
-		case <-time.After(retry):
+		case <-time.After(restarts.After(started)):
 		}
 	}
 }
@@ -323,6 +313,9 @@ func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
 		}
 	}
 	m.connected, m.devices = connected, devices
+	if connected {
+		m.down = false
+	}
 	if !connected {
 		// Invalidate the old VM before a new one can reuse its address.
 		// Keep the islets' listening sockets for QEMU to reconnect.
@@ -333,6 +326,14 @@ func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
 		m.syncNetwork(nil)
 	}
 	m.noteKeys()
+	// The sockets the computer keeps serve keyboards and mice alone: no
+	// lending, network, Bluetooth nor sound there.
+	if m.kept {
+		if connected {
+			m.admit(devices)
+		}
+		return
+	}
 	m.syncLends(connected, devices)
 	if connected {
 		m.admit(devices)
@@ -446,7 +447,7 @@ func (m *Manager) Agent() *agentv1.UsbVm {
 	// through Holder for every device. Every new reply still checks afresh;
 	// admission and connection authorization keep their own fresh checks.
 	m.prune()
-	state := &agentv1.UsbVm{Connected: m.connected, Fallback: m.fallback, LendMode: string(m.lendMode())}
+	state := &agentv1.UsbVm{Connected: m.connected, LendMode: string(m.lendMode())}
 	for _, r := range m.LendMemory.List() {
 		state.Remembered = append(state.Remembered, &agentv1.RememberedLend{Identity: r.Identity, Name: r.Name})
 	}

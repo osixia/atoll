@@ -98,3 +98,16 @@ func TestVerifySystemManifest(t *testing.T) {
 		})
 	}
 }
+
+// systemd-boot keeps the last value of a key: the editor stays off only if
+// nothing after it turns it on again, and no menu waits for a key.
+func TestLoaderConfHasNoEditor(t *testing.T) {
+	settings := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(LoaderConf), "\n") {
+		key, value, _ := strings.Cut(line, " ")
+		settings[key] = value
+	}
+	if settings["editor"] != "no" || settings["timeout"] != "0" || len(settings) != 2 {
+		t.Fatalf("loader.conf: %q", LoaderConf)
+	}
+}

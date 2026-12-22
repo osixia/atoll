@@ -1,0 +1,209 @@
+# Installed as /etc/apparmor.d/osixia-atoll-ui by the package osixia-atoll-ui:
+# the profile of the interface (ARCHITECTURE.md 10, « Services »), in
+# complain mode until it is tried on our ISO: what it would refuse is written
+# in the journal, nothing is refused. Attached by path to the installed
+# interface, which the session starts (osixia-atoll-session, under its own
+# profile); a copy elsewhere, as in development, runs without it, and so
+# does the interface without AppArmor.
+#
+# It gives the interface what it serves the person with: the sockets of
+# osixia-atoll-agent, of the guest gateway, of the sound of the islets and
+# of the installer; the files of the person, her space and the images of
+# the islets read; the compositor, PipeWire, the system services it asks
+# over D-Bus; the programs it runs. The viewer goes to its own profile (Px);
+# WebKit's processes to a child profile, the only one given namespaces;
+# swayidle to another, the only one given a shell, for its commands.
+# Neither the vaults, nor the state of osixia-atoll-agent, nor another
+# program.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-ui /usr/libexec/osixia-atoll/osixia-atoll-ui flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  #include <abstractions/fonts>
+  #include <abstractions/freedesktop.org>
+  #include <abstractions/wayland>
+  #include <abstractions/mesa>
+  #include <abstractions/dri-enumerate>
+  #include <abstractions/vulkan>
+  #include <abstractions/dbus-strict>
+  #include <abstractions/dbus-session-strict>
+
+  # The sockets below, the compositor, PipeWire and D-Bus; the screens and
+  # the backlight followed by the kernel's events; the check of a captive
+  # portal, the only connection it opens itself (ARCHITECTURE.md 9.4).
+  network unix,
+  network netlink dgram,
+  network inet stream,
+  network inet dgram,
+  unix,
+
+  # Itself (its bars, veils and windows, its new run after the start, the
+  # launcher of qemu-img), and what it runs.
+  /usr/libexec/osixia-atoll/osixia-atoll-ui mrix,
+  /usr/bin/qemu-img ix,
+  /usr/libexec/osixia-atoll/osixia-atoll-viewer Px,
+  /usr/libexec/osixia-atoll/osixia-atoll-fetch Pix,
+  /usr/bin/osixia-atoll-islet Pix,
+  /usr/bin/{wpctl,pw-dump,pw-play,pw-record,pw-cat,pipewire,wireplumber} ix,
+  /usr/bin/{systemctl,dpkg-query} ix,
+  /usr/bin/{wlr-randr,kanshi,wlopm,wlsunset} ix,
+  /usr/bin/swayidle Cx -> swayidle,
+  /usr/bin/bwrap Cx -> webkit,
+  /usr/lib/@{multiarch}/webkitgtk-6.0/WebKit*Process Cx -> webkit,
+  /usr/local/libexec/osixia-atoll/pocket-tts/ r,
+  /usr/local/libexec/osixia-atoll/pocket-tts/** mr,
+  /usr/local/libexec/osixia-atoll/pocket-tts/pocket-tts ix,
+  # What these programs read: PipeWire, WirePlumber and the packages.
+  /usr/share/pipewire/{,**} r,
+  /etc/pipewire/{,**} r,
+  /usr/share/wireplumber/{,**} r,
+  /etc/wireplumber/{,**} r,
+  /var/lib/dpkg/{,**} r,
+  /etc/systemd/** r,
+  /usr/lib/systemd/** r,
+
+  # The signals of the session: labwc, the script that starts it, its
+  # children.
+  signal (receive) peer=unconfined,
+  signal (send, receive) peer=osixia-atoll-session,
+  signal (send, receive) peer=osixia-atoll-ui,
+  signal (send) peer=osixia-atoll-ui//*,
+  signal (send) peer=osixia-atoll-viewer,
+
+  # The system services it asks, by name: logind (brightness, power key,
+  # shutdown), UPower and its profiles, the keyboard of the computer,
+  # NetworkManager (with its secrets agent), BlueZ, systemd.
+  dbus (send) bus=system peer=(name=org.freedesktop.DBus),
+  dbus (send) bus=system peer=(name=org.freedesktop.login1),
+  dbus (send) bus=system peer=(name=org.freedesktop.UPower),
+  dbus (send) bus=system peer=(name=org.freedesktop.UPower.PowerProfiles),
+  dbus (send) bus=system peer=(name=org.freedesktop.locale1),
+  dbus (send) bus=system peer=(name=org.freedesktop.NetworkManager),
+  dbus (send) bus=system peer=(name=org.freedesktop.systemd1),
+  dbus (send) bus=system peer=(name=net.hadess.PowerProfiles),
+  dbus (send) bus=system peer=(name=org.bluez),
+  dbus (receive) bus=system,
+  dbus (bind) bus=session name=net.osixia.atoll.**,
+  dbus (send, receive) bus=session,
+
+  # The sockets of Atoll it joins: osixia-atoll-agent (and its start
+  # window), the guest gateway, the speaker and the microphone of an islet,
+  # the sound of the USB VM, the installer.
+  /run/osixia-atoll/ r,
+  /run/osixia-atoll/{agent,start,guest-gateway}.sock rw,
+  /run/osixia-atoll/managed-islets/islet-[a-z0-9]*/{speaker.sock,microphone.pcm} rw,
+  /run/osixia-atoll/audio/*.sock rw,
+  /run/osixia-atoll-install-window/install.sock rw,
+  /usr/lib/systemd/system/osixia-atoll-agent.service r,
+  /usr/libexec/osixia-atoll/osixia-atoll-agent r,
+
+  # The files of the person: her directory and her home on our ISO, her
+  # space once her vault is open, the images of the islets, read.
+  /var/lib/osixia-atoll/ r,
+  /var/lib/osixia-atoll/{people,spaces,images}/ r,
+  owner /var/lib/osixia-atoll/people/[0-9]*/{,**} rwkl,
+  owner /var/lib/osixia-atoll/spaces/*/{,**} rwkl,
+  /var/lib/osixia-atoll/images/{,**} r,
+  owner @{HOME}/ r,
+  owner @{HOME}/.{cache,config,local}/{,**} rwk,
+  owner /run/osixia-atoll/start/{,**} rwk,
+  # Its run directory and the session's: compositor, PipeWire, D-Bus, the
+  # copy of the configuration of labwc, its bar, the private sound servers
+  # of the USB VM, its temporary files.
+  owner @{run}/user/[0-9]*/ r,
+  owner @{run}/user/[0-9]*/** rwkl,
+  owner /dev/shm/** rw,
+  owner /{,var/}tmp/** rw,
+
+  # What it reads of the computer: screens, backlight, mice and keyboards,
+  # network cards, USB devices, modules; the Bluetooth radio it turns on.
+  /usr/share/pipewire/client.conf.d/90-osixia-atoll-capture.conf r,
+  /etc/localtime r,
+  /etc/modules-load.d/osixia-atoll-iso.conf r,
+  /usr/lib/modules/*/modules.builtin r,
+  /run/udev/{,**} r,
+  /sys/{bus,class,dev,devices}/** r,
+  /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+  /sys/fs/cgroup/{,**} r,
+  @{PROC}/ r,
+  @{PROC}/[0-9]*/{cmdline,comm,stat} r,
+  owner @{PROC}/@{pid}/** r,
+  owner @{PROC}/@{pid}/task/@{tid}/comm rw,
+  @{PROC}/modules r,
+  @{PROC}/sys/kernel/osrelease r,
+  /dev/rfkill w,
+
+  # The processes of WebKitGTK, under bwrap: namespaces, mounts and the
+  # descriptors of the interface, in this profile alone.
+  profile webkit flags=(complain) {
+    #include <abstractions/base>
+    #include <abstractions/nameservice>
+    #include <abstractions/fonts>
+    #include <abstractions/freedesktop.org>
+    #include <abstractions/wayland>
+    #include <abstractions/mesa>
+    #include <abstractions/dri-enumerate>
+    #include <abstractions/vulkan>
+    #include <abstractions/dbus-session-strict>
+
+    userns,
+    capability sys_admin,
+    capability sys_chroot,
+    capability setpcap,
+    capability setuid,
+    capability setgid,
+    capability net_admin,
+    mount,
+    umount,
+    pivot_root,
+    network unix,
+    network netlink dgram,
+    unix,
+    signal (receive) peer=osixia-atoll-ui,
+    signal (send, receive) peer=osixia-atoll-ui//webkit,
+    dbus (send, receive) bus=session,
+
+    /usr/bin/bwrap mrix,
+    /usr/bin/xdg-dbus-proxy ix,
+    /usr/lib/@{multiarch}/webkitgtk-6.0/{,**} mrix,
+    /usr/share/webkitgtk-6.0/{,**} r,
+    /usr/share/{glib-2.0,icons,mime}/{,**} r,
+    owner @{HOME}/.{cache,local/share}/{,**} rwk,
+    owner @{run}/user/[0-9]*/ r,
+    owner @{run}/user/[0-9]*/** rwk,
+    owner /dev/shm/** rw,
+    owner /{,var/}tmp/** rw,
+    /newroot/{,**} rw,
+    /oldroot/{,**} r,
+    /run/udev/{,**} r,
+    /sys/{bus,class,dev,devices,fs/cgroup}/** r,
+    @{PROC}/ r,
+    @{PROC}/[0-9]*/{cmdline,stat,status} r,
+    owner @{PROC}/@{pid}/** rw,
+    @{PROC}/sys/** r,
+  }
+
+  # swayidle, which runs its commands by sh: turning the screens off and on
+  # (wlopm), and its words to the interface (echo).
+  profile swayidle flags=(complain) {
+    #include <abstractions/base>
+    #include <abstractions/wayland>
+
+    network unix stream,
+    unix (connect, send, receive) type=stream,
+    signal (receive) peer=osixia-atoll-ui,
+
+    /usr/bin/swayidle mr,
+    /usr/bin/{dash,sh} ix,
+    /usr/bin/wlopm ix,
+    owner @{run}/user/[0-9]*/ r,
+  }
+
+  # Neither the vaults, nor the state of osixia-atoll-agent, nor the key of
+  # root, nor a shell outside swayidle: what no rule above gives is noted
+  # now and refused once the profile is enforced.
+}

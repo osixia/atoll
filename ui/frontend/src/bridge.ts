@@ -140,7 +140,11 @@ export interface USBFiles { files: USBFile[]; unreadable: string[] }
 export interface VPNInput extends Omit<VPNConfig, 'uses'> { privateKey: string; presharedKey: string; usbFile: USBFile | null; newPlace?: string; network?: PlaceInput; ikev2Password?: string }
 // hostNetwork: the computer itself may use the connections, as the environment hostEnvironment.
 // mediaChoice: an environment may be kept from the network while the computer is connected by cable (noWired) or by Wi-Fi (noWifi); medium is how it is connected.
-export interface VPNState { available: boolean; error: string; canManage: boolean; canAssign: boolean; canConnect: boolean; configs: VPNConfig[]; places?: PlaceConfig[]; localNetwork?: string[]; tunnelsOnly?: string[]; hostNetwork?: boolean; mediaChoice?: boolean; noWired?: string[]; noWifi?: string[]; medium?: '' | 'wired' | 'wifi'; presenceChoice?: boolean }
+export interface VPNState { available: boolean; error: string; canManage: boolean; canAssign: boolean; canConnect: boolean; configs: VPNConfig[]; places?: PlaceConfig[]; localNetwork?: string[]; tunnelsOnly?: string[]; hostNetwork?: boolean; mediaChoice?: boolean; noWired?: string[]; noWifi?: string[]; medium?: '' | 'wired' | 'wifi'; presenceChoice?: boolean; computer?: ComputerNetwork }
+// The private network of the computer itself, from its configuration: the
+// public key of the computer to register on its server, its address in the
+// tunnel, empty while it waits, and its state.
+export interface ComputerNetwork { name: string; endpoint: string; peerKey: string; publicKey: string; addresses: string[]; link: string; failure: string }
 export const hostEnvironment = '_host';
 // Whether an environment cannot turn the tunnel off; without environment, whether any cannot.
 export const requires = (tunnel: Tunnel, environment = '') => tunnel.uses.some(u => u.required && (!environment || u.environment === environment));
@@ -316,10 +320,10 @@ export type View = 'mini' | 'full' | 'dialog';
 // What the compact view shows: the Wi-Fi, the network ports, the USB devices, the Bluetooth
 // devices, the power or the screens; the sound and the microphone are in the
 // Control centre (control).
-export type Device = 'camera' | 'wifi' | 'cable' | Bus | 'energy' | 'display' | 'environment' | 'connection' | 'files' | 'clipboard' | 'control' | 'attention' | 'shutdown' | 'protection' | 'admin' | 'updates' | 'disk' | 'about';
+export type Device = 'camera' | 'wifi' | 'cable' | Bus | 'energy' | 'display' | 'environment' | 'connection' | 'files' | 'clipboard' | 'control' | 'attention' | 'shutdown' | 'protection' | 'admin' | 'updates' | 'about';
 // The speakers or the microphone, in the sound page and the Control centre.
 export type AudioKind = 'output' | 'input';
-const devices: readonly Device[] = ['camera', 'wifi', 'cable', 'usb', 'bluetooth', 'energy', 'display', 'environment', 'connection', 'files', 'clipboard', 'control', 'attention', 'shutdown', 'protection', 'admin', 'updates', 'disk', 'about'];
+const devices: readonly Device[] = ['camera', 'wifi', 'cable', 'usb', 'bluetooth', 'energy', 'display', 'environment', 'connection', 'files', 'clipboard', 'control', 'attention', 'shutdown', 'protection', 'admin', 'updates', 'about'];
 // An offer of an islet to send files to another one, and its send once the
 // person chose the destination (ARCHITECTURE.md 11.7); outcome is empty while
 // it waits or runs.
@@ -353,14 +357,14 @@ export interface Waves { still: boolean; hidden: boolean }
 // (islet_policy.go). nameable: the policy can name it, so its rules can be
 // set; an islet whose publisher is not recognised cannot.
 export type IsletRule = 'microphone' | 'speakers' | 'network' | 'localNetwork' | 'internet' | 'wired' | 'wifi' | 'usb' | 'bluetooth' | 'camera' | 'sendFiles' | 'receiveFiles' | 'receiveAsIs' | 'sendText' | 'receiveText' | 'openUrls' | 'multiScreen' | 'copies';
-export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices' | 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization';
+export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices' | 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization' | 'secureBoot';
 // devices: each part of the rules of its devices the policy imposes, as it
 // gives it, absent the others, as devicePolicy for the whole computer.
 // renewal: what the policy says of the new versions of the islet worked in
 // (backup "yes" or "no" imposed, "" the person's; days 0 without limit).
 // close: the time it is given to close, seconds of its entry (0 without)
 // and default, by its system.
-export interface IsletPolicy { emulated?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
+export interface IsletPolicy { emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
 export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean }
 
 export interface RequiredIslet {
@@ -388,6 +392,15 @@ export interface State {
   // changed in the administrator mode only.
   updateRules?: UpdateRules;
   computerLimits?: Record<ComputerLimit, {value: number; choices: number[]}>;
+  // The configuration of the computer requires an administrator code
+  // (ARCHITECTURE.md 12.10).
+  adminCodeRequired?: boolean;
+  // The secure journal of the computer is on (ARCHITECTURE.md 13.2,
+  // « Journal sécurisé »); absent out of our ISO.
+  secureJournal?: boolean;
+  // The longest the journal of the computer keeps an entry, in days, and
+  // the choices offered (ARCHITECTURE.md 13.2); absent out of our ISO.
+  journalRetention?: {days: number; choices: number[]} | null;
   // The bounded settings of the policy of the person open, changed in the
   // administrator mode only.
   personLimits?: Record<PersonLimit, {value: number; choices: number[]}>;
@@ -407,6 +420,9 @@ export interface State {
   // The kernel modules forbidden on this computer; null out of our ISO
   // (ARCHITECTURE.md 10, « Modules Linux »).
   blockedModules?: string[] | null;
+  // The kinds of hardware cut, their drivers forbidden; null out of our ISO
+  // (ARCHITECTURE.md 10, « Modules Linux »).
+  hardwareOff?: HardwareKind[] | null;
   // The new versions of the islets in their state of base.
   isletUpdates?: IsletUpdates;
   systemUpdate?: SystemUpdate;
@@ -456,7 +472,7 @@ export interface State {
   lock: Lock;
   // The shutdown, restart or end of session under way, on the whole screen
   // until the end (ShutdownOverlay); stuck: islets did not close.
-  leaving?: {failure?: string; update?: string; how: 'off' | 'restart' | 'session'; stuck: boolean};
+  leaving?: {failure?: string; how: 'off' | 'restart' | 'session'; stuck: boolean};
   // Identifier of the environment shown on the screen whose bar opened the
   // view, empty without.
   environment: string;
@@ -516,6 +532,10 @@ export interface State {
   // its distribution (ARCHITECTURE.md 13.3): said in the state of the
   // computer, nothing refused.
   unsupportedLinux?: boolean;
+  // The first thing that goes wrong, which the banner of À propos says and,
+  // grave (bad), the bars mark as an anomaly (ARCHITECTURE.md 10.7); null
+  // when all goes well.
+  problem?: AboutProblem | null;
   // The automatic backups of each islet that may save itself, whether the
   // policy fixes them, and the date of its last backup, 0 for none.
   environmentBackups: Record<string, AutomaticBackups>; backupsImposed?: Record<string, {enabled: boolean; keep: boolean}>; lastBackups: Record<string, number>;
@@ -570,7 +590,7 @@ export interface State {
   groupImposed?: string[];
   // Rules that harden the device policy, for every environment and for each
   // one by identifier; hardenedKinds are the kinds they can turn off.
-  stationRules: DeviceRules; devicePolicy?: DevicePolicy; isolation?: Partial<Record<ProtectionGroup, boolean>> | null; beforeOpening?: {usb: boolean; bluetooth: boolean}; usbFallback?: boolean | null; startAccessibility?: StartAccessibility | null; organizationBackground?: {given: boolean; own: boolean; version: number; mine: boolean}; environmentRules: Record<string, DeviceRules>; hardenedKinds: string[];
+  stationRules: DeviceRules; devicePolicy?: DevicePolicy; isolation?: Partial<Record<ProtectionGroup, boolean>> | null; beforeOpening?: {usb: boolean; bluetooth: boolean}; startAccessibility?: StartAccessibility | null; organizationBackground?: {given: boolean; own: boolean; version: number; mine: boolean}; environmentRules: Record<string, DeviceRules>; hardenedKinds: string[];
   // What the computer gives no islet at all, kept by osixia-atoll-agent
   // whoever holds the USB, the USB VM or the computer.
   deviceAccess: {available: boolean; usbEnabled: boolean; cameraEnabled: boolean; microphoneEnabled: boolean; speakersEnabled: boolean; microphoneImposed?: boolean; speakersImposed?: boolean; usbImposed?: boolean; cameraImposed?: boolean};
@@ -586,6 +606,11 @@ export interface State {
   // Whether each islet may start its own VMs from its next start
   // (ARCHITECTURE.md 8.5).
   environmentVirtualization: Record<string, boolean>;
+  // Whether each Linux islet starts under Secure Boot from its next start
+  // (ARCHITECTURE.md 8.5, 11.1).
+  environmentSecureBoot?: Record<string, boolean>;
+  // The policy starts every Linux islet under Secure Boot (isletSecureBoot).
+  isletSecureBootRequired?: boolean;
   // Whether the USB and Bluetooth audio devices really go to the VMs.
   passthrough: boolean;
   // The docks lent without question, plugged in or not (ARCHITECTURE.md 11.6.1).
@@ -595,9 +620,6 @@ export interface State {
   // Something runs less protected than chosen: the badge of the bars, in
   // the header too.
   reducedProtection?: boolean;
-  // How far the protection of the disk is, in percent, on our ISO after
-  // the installation, while it goes on (ARCHITECTURE.md 6.0.1).
-  diskKey?: number;
 }
 // stop: they stop cleanly; pause: they pause, in memory; standby: they pause,
 // their memory sent to the swap of the host.
@@ -628,7 +650,7 @@ export interface EnvironmentResources { diskBytes: number | null; sharedBaseByte
 // have without a choice of the person, the bounds of this computer, and
 // what the organisation imposes.
 export interface IsletAllotment { memoryMiB: number; cpus: number; defaultMemoryMiB: number; defaultCPUs: number; minMemoryMiB: number; maxMemoryMiB: number; maxCPUs: number; memoryImposed: boolean; cpusImposed: boolean }
-export type AboutStatus = 'ready' | 'off' | 'starting' | 'stopping' | 'failed' | 'unavailable' | 'disabled' | 'fallback' | 'unknown';
+export type AboutStatus = 'ready' | 'off' | 'starting' | 'stopping' | 'failed' | 'unavailable' | 'disabled' | 'unknown';
 export interface AboutComponent {
   id: string; name: string; description: string; kind: 'service' | 'machine';
   state: AboutStatus; version: string; versionKind: 'running' | 'installed' | 'image';
@@ -636,6 +658,14 @@ export interface AboutComponent {
   fingerprint?: string; tools?: {name: string; version: string}[];
 }
 export interface AboutReport { checkedAt: number; components: AboutComponent[] }
+// The first problem of the computer (about.Problem): its kind; of broken,
+// the element, its name and whether failed or unavailable; bad, whether
+// grave.
+export interface AboutProblem {
+  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'unsupported';
+  component?: string; name?: string; state?: 'failed' | 'unavailable';
+  bad: boolean;
+}
 export interface HomeOrder { archipelagos: string[]; environments: string[] }
 // Whether an environment gets the output audio of the host, to the speakers,
 // and its input audio, from the microphone.
@@ -722,10 +752,18 @@ interface API {
   // Gives the private network of the organisation key the address of this
   // computer in its tunnel; reserved to the administrator mode.
   EnrolOrgVPN(key: string, address: string, certificate: USBFile | null): Promise<void>;
+  // The private network of the computer itself, in the administrator mode:
+  // on the server of the private network or connection id, or no longer;
+  // then the address of the computer in its tunnel.
+  UseForComputer(id: string, on: boolean): Promise<void>;
+  SetComputerVPNAddress(address: string): Promise<void>;
   SaveOrgVPNRequest(key: string, device: string): Promise<string>;
   ReadExportOptions(administratorCode:string,people:string[]): Promise<TransferSelection>;
   DuplicatePerson(source: string, selection: TransferSelection, administratorCode: string, closeIslets: boolean): Promise<PolicyImport>;
   SetTransferRule(rule: 'export' | 'import', allowed: boolean): Promise<void>;
+  SetAdminCodeRequired(required: boolean): Promise<void>;
+  SetSecureJournal(on: boolean): Promise<void>;
+  SetJournalRetention(days: number): Promise<void>;
   SetInventoryNumber(number: string): Promise<void>;
   ExportPolicy(device: string, password: string, unprotected: boolean, selection: TransferSelection, administratorCode: string, closeIslets: boolean): Promise<PolicyExport>;
   CancelPolicyTransfer(): Promise<void>;
@@ -765,7 +803,6 @@ interface API {
   // Once it differs from seen, or after a few seconds (ACTION_CHECK_SECURITY_KEY).
   CheckSecurityKey(seen: KeyCheck): Promise<KeyCheck>;
   SetBeforeOpening(usb: boolean, bluetooth: boolean): Promise<void>;
-  SetUSBFallback(on: boolean): Promise<void>;
   // The accessibility of the window of the start (ARCHITECTURE.md 10.8):
   // as on the window; imposed or not, in the administrator mode; the
   // signature played or not.
@@ -781,15 +818,16 @@ interface API {
   SetComputerBatteryRule(rule: BatteryRule, percent: number): Promise<void>;
   SetComputerStartOff(minutes: number): Promise<void>;
   SetComputerMemoryReserve(gib: number): Promise<void>;
-  BlockedModulesState(): Promise<{names: string[]; loaded: string[] | null; inside: string[] | null}>;
+  BlockedModulesState(): Promise<{names: string[]; loaded: string[] | null; inside: string[] | null; needed: string[] | null}>;
   AddBlockedModule(name: string): Promise<void>;
   RemoveBlockedModule(name: string): Promise<void>;
+  HardwareOffLoaded(): Promise<HardwareKind[] | null>;
+  SetHardwareOff(kind: HardwareKind, off: boolean): Promise<void>;
   SetPublicName(name: string): Promise<void>;
   AdminUnlock(code: string): Promise<void>;
   TryGroup(group: ProtectionGroup, holder: Holder): Promise<void>;
   ConfirmHolder(fn: HeldFunction): Promise<void>;
   RevertHolder(fn: HeldFunction): Promise<void>;
-  RetryHolder(fn: HeldFunction): Promise<void>;
   AdminLock(): Promise<void>;
   SetAdminCode(current: string, code: string): Promise<void>;
   AddPerson(name: string): Promise<string>;
@@ -888,6 +926,7 @@ interface API {
   SetEnvironmentMultiScreen(id: string, on: boolean): Promise<void>;
   SetEnvironmentBackground(id: string, on: boolean): Promise<void>;
   SetEnvironmentVirtualization(id: string, on: boolean): Promise<void>;
+  SetEnvironmentSecureBoot(id: string, on: boolean): Promise<void>;
   // Chooses the archipelago of an environment.
   SetEnvironmentGroup(id: string, group: string): Promise<void>;
   CreateGroup(name: string, ids: string[]): Promise<string>;
@@ -951,7 +990,6 @@ interface API {
   SetScreenOff(minutes: number): Promise<void>;
   SetNightLight(nightLight: NightLight): Promise<void>;
   Shutdown(restart: boolean, force: boolean): Promise<void>;
-  ShutdownWithUpdate(restart: boolean, force: boolean, version: string): Promise<void>;
   Logout(force: boolean): Promise<void>;
   CancelShutdown(): Promise<void>;
   Lock(): Promise<void>;
@@ -1046,8 +1084,9 @@ export interface BarState {
   // Protection.
   updateNotice?: 'available' | 'reminder';
   reducedProtection?: boolean;
-  // The protection of the disk going on: its icon opens its view.
-  diskKey?: boolean;
+  // A grave problem, the first one À propos says (State.problem): its
+  // badge opens that page (ARCHITECTURE.md 10.7).
+  anomaly?: boolean;
   // How the waves of the bar and the veil show (Waves).
   wavesStill?: boolean; wavesHidden?: boolean;
   // The picture behind the waves of the veil, never the bar (backgroundPicture).
@@ -1274,7 +1313,7 @@ export interface Firmware { secureBoot: FirmwareState; memoryErased: FirmwareSta
 
 export interface Holding {
   function: HeldFunction; holder: Holder; vmPossible: boolean; computerPossible: boolean; whyNotVM: string;
-  locked: boolean; fallen: boolean; trialUntil: number; trialFrom: Holder | ''; changing: boolean; failure: string;
+  locked: boolean; trialUntil: number; trialFrom: Holder | ''; changing: boolean; failure: string;
   // The USB alone: the kinds of the devices plugged where the computer keeps
   // its sockets while the USB VM holds the others, and why.
   unprotectedKinds?: string[]; unprotectedReason?: 'disk' | 'hardware' | 'check' | '';
@@ -1282,12 +1321,13 @@ export interface Holding {
 
 
 export type ComputerLimit = 'adminMinutes' | 'updateDownloadMiB' | 'updateNoticeMinutes';
+// The kinds of hardware the configuration of the computer cuts (policy.HardwareKinds).
+export type HardwareKind = 'nfc' | 'firewire' | 'modem' | 'sdCard';
 export type PersonLimit = 'portalMinutes' | 'backupHours';
 
-// The rules of the updates: how long their download and their installation
-// may be put off, the age past which nothing may be, and the hours between
-// two searches.
-export type UpdateRule = 'downloadDeferral' | 'installDeferral' | 'maxAge' | 'checkHours' | 'bootMinutes';
+// The rules of the updates: how long their download may be put off, the
+// age past which nothing may be, and the hours between two searches.
+export type UpdateRule = 'downloadDeferral' | 'maxAge' | 'checkHours' | 'bootMinutes';
 // The battery as osixia-atoll-agent watches it (ARCHITECTURE.md 10.3): the
 // thresholds in percent; low, from the warning until plugged in; offAt, the
 // end of the countdown of the emergency shutdown (Unix ms, 0 without);
@@ -1299,7 +1339,6 @@ export type BatteryRule = 'batteryWarning' | 'batteryShutdown';
 export interface BatteryRules { warning: number; shutdown: number; warningChoices: number[]; shutdownChoices: number[] }
 export interface SystemUpdate {
   prepared?: string;
-  installUntil?: number;
   failed?: string;
   readBytes?: number;
   keyBytes?: number;

@@ -14,6 +14,10 @@ ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --stage-system-boot
 TimeoutStartSec=2min
 UMask=0077
 NoNewPrivileges=yes
+# Its AppArmor profile (apparmor/osixia-atoll-system-boot, ARCHITECTURE.md 10,
+# « Services »), in complain mode until tried on our ISO. « - »: without
+# AppArmor or the profile, it runs unconfined, the computer still starts.
+AppArmorProfile=-osixia-atoll-system-boot
 CapabilityBoundingSet=
 PrivateNetwork=yes
 RestrictAddressFamilies=none

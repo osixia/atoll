@@ -63,6 +63,14 @@ func UKIName(version, slot string) string {
 	return fmt.Sprintf("osixia-atoll-%s-%s.efi", version, slot)
 }
 
+// LoaderConf is systemd-boot's loader.conf on the EFI partition
+// (ARCHITECTURE.md 6.0.1, « Chaîne renforcée »): no menu, the default
+// UKI at once, and no editor of the command line, which without Secure
+// Boot would let whoever holds the keyboard change the kernel's options
+// (BP-028 R5); under Secure Boot, systemd-stub ignores a command line
+// given to a signed UKI that has its own.
+const LoaderConf = "timeout 0\neditor no\n"
+
 // ValidVersion reports whether a system IMAGE_VERSION can be used in a file name.
 func ValidVersion(version string) bool { return versionPattern.MatchString(version) }
 

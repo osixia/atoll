@@ -43,17 +43,6 @@ func (a *App) canLogout() bool {
 	return (os.Getenv("OSIXIA_ATOLL_SESSION") != "" || devSession()) && !a.onISO()
 }
 
-// usbFallback is the setting of the computer that keeps the keyboards and
-// mice of rescue, shown on our ISO only (ARCHITECTURE.md 11.6.1): in an
-// added session, the computer always takes the USB back.
-func (a *App) usbFallback() *bool {
-	if !a.personsAddable() {
-		return nil
-	}
-	on := a.computer().USBFallback()
-	return &on
-}
-
 // AddPerson adds a person named name, with no policy, in the administrator
 // mode: the rules of another are copied by duplicating her; their
 // identifier.

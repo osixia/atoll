@@ -40,9 +40,11 @@ type InstallView struct {
 	ExportPercent *int         `json:"exportPercent,omitempty"`
 	Stopped       *InstallStop `json:"stopped,omitempty"`
 	// repair: Secure Boot only turned off, to turn on again; done: a
-	// repair, not an installation.
+	// repair, not an installation; done: the computer restarts rather
+	// than turns off.
 	SecureBootOff bool `json:"secureBootOff,omitempty"`
 	Repaired      bool `json:"repaired,omitempty"`
+	Restart       bool `json:"restart,omitempty"`
 }
 
 type InstallDisk struct {
@@ -74,7 +76,7 @@ var stopKinds = map[installv1.StopKind]string{
 
 func installView(s *installv1.State) InstallView {
 	v := InstallView{Phase: installPhases[s.GetPhase()], Strong: s.GetStrong(), FileKey: s.GetFileKey(), Percent: int(min(s.GetPercent(), 100)),
-		SecureBootOff: s.GetSecureBootOff(), Repaired: s.GetRepaired()}
+		SecureBootOff: s.GetSecureBootOff(), Repaired: s.GetRepaired(), Restart: s.GetRestart()}
 	if v.Phase == "" {
 		v.Phase = "unavailable"
 	}

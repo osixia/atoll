@@ -102,16 +102,11 @@ export interface VaultView {
   // code ends.
   tpmWaiting?: boolean;
   // On our ISO, the lock of the computer by its TPM still provisional:
-  // Secure Boot not active under the product's keys (ARCHITECTURE.md
-  // 6.0.1). Said before the code, at each start until it is bound.
+  // Secure Boot not active under the product's keys, or the first start
+  // failed (firstStartFailed), ARCHITECTURE.md 6.0.1. Said before the
+  // code, at each start until it is bound.
   provisionalLock?: boolean;
-  // On our ISO after its installation, how far the renewal of the volume
-  // keys of the computer is, in percent, while it goes on (ARCHITECTURE.md
-  // 6.0.1).
-  diskKey?: number;
-  // That renewal failed several times in a row: said before the code, at
-  // each start until one ends (ARCHITECTURE.md 6.0.1).
-  diskKeyFailing?: boolean;
+  firstStartFailed?: boolean;
   // The name of the person, instead of « Bonjour », locked instead of
   // « Ordinateur verrouillé » (ARCHITECTURE.md 11.1.3): in a session added
   // to a Linux, that of its account; on our ISO, the one given to the
@@ -1062,9 +1057,7 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
     </Actions>
   </form>;
 
-  const provisional = view.provisionalLock ? <ProvisionalLock/>
-    : view.diskKeyFailing ? <DiskKeyFailing/>
-    : view.diskKey !== undefined && <DiskKeyRenewal percent={view.diskKey}/>;
+  const provisional = view.provisionalLock && (view.firstStartFailed ? <FirstStartFailed/> : <ProvisionalLock/>);
 
   // At the next starts: « Bonjour », or the name of the person, then the
   // secret; locked, the same code, under the same name (ARCHITECTURE.md
@@ -1254,20 +1247,11 @@ function ProvisionalLock() {
   return <Alert className={startWarning}><TriangleAlert/><AlertDescription>La protection du démarrage de cet ordinateur n’est pas active. Activez Secure Boot dans ses réglages de démarrage, puis redémarrez, ou demandez à l’administrateur.</AlertDescription></Alert>;
 }
 
-// DiskKeyFailing says that this computer keeps failing to renew the keys
-// of its disk (ARCHITECTURE.md 6.0.1): someone has to look at it.
-function DiskKeyFailing() {
+// FirstStartFailed says that the first start of this computer could not
+// finish the protection of its disk (ARCHITECTURE.md 6.0.1): someone has
+// to look at it.
+function FirstStartFailed() {
   return <Alert className={startWarning}><TriangleAlert/><AlertDescription>Cet ordinateur n’arrive pas à terminer la protection de son disque. Demandez à l’administrateur.</AlertDescription></Alert>;
-}
-
-// DiskKeyRenewal shows how far this computer is in renewing the keys of
-// its disk, after its installation: nothing to do, nothing to wait for.
-function DiskKeyRenewal({percent}: {percent: number}) {
-  return <div className="grid gap-2">
-    <p className="text-sm text-muted-foreground">Cet ordinateur termine la protection de son disque. Vous pouvez l’utiliser pendant ce temps.</p>
-    <Progress value={percent} aria-label="Protection du disque"/>
-    <p className="text-sm text-muted-foreground tabular-nums">{percent} %</p>
-  </div>;
 }
 
 export function DiscHeading({icon: Icon, waiting, title, alert, children}: {icon: LucideIcon; waiting?: boolean; title: string; alert?: boolean; children?: ReactNode}) {

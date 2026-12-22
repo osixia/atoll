@@ -10,6 +10,8 @@ import { ShutdownScreen, type LeavingHow, type ShutdownStep } from '@/components
 import { InstallScreen, type Disk, type InstallView } from '@/components/install-page';
 import { KeyboardWaitingCorner, type WaitingKeyboard } from '@/components/keyboard-waiting';
 import { Brand } from '@/components/brand';
+import { IdleWarning, OtherScreenMessage, ScreenNumber } from '@/components/veil';
+import { PageFailure } from '@/components/page-guard';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
@@ -56,6 +58,10 @@ const keyboardOverLock = (k?: Partial<WaitingKeyboard>) => () => <>
   <LockedStart view={{...view, mode: 'locked', secret: true, lockDeadline: Date.now() + 42 * 60_000}} setView={() => {}} calls={startCall} framed/>
   <KeyboardWaitingCorner keyboards={waitingKeyboard(k)} unlock answer={noAnswer}/>
 </>;
+
+const otherScreen = (message: ReactNode) => () => <Veil>
+  <main className="relative flex flex-1 items-center justify-center p-8">{message}</main>
+</Veil>;
 
 // The full window, drawn roughly behind the card: its header (the tabs,
 // « Accessibilité », « Fermer ») and the cards of « Mes îlots » as shapes.
@@ -155,8 +161,7 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'connexion-administrateur', label: 'Code oublié, l’administrateur récupère', view: () => ({administratorRecovers: true})},
     {id: 'connexion-tpm', label: 'Trop d’essais sur l’ordinateur', view: () => ({error: 'Trop d’essais sur cet ordinateur : réessayez dans quelques minutes.', tpmWaiting: true})},
     {id: 'connexion-provisoire', label: 'Protection du démarrage pas active', view: () => ({provisionalLock: true})},
-    {id: 'connexion-disque', label: 'Protection du disque en cours', view: () => ({diskKey: 42})},
-    {id: 'connexion-disque-echec', label: 'Protection du disque en échec', view: () => ({diskKeyFailing: true})},
+    {id: 'connexion-disque-echec', label: 'Protection du disque en échec', view: () => ({provisionalLock: true, firstStartFailed: true})},
     {id: 'qui', label: 'Qui êtes-vous ?', view: () => ({mode: 'who', persons: [{id: '5f0c1a2b3d4e6f70', name: 'Camille'}, {id: '81a2b3c4d5e6f708', name: 'Léo'}, {id: 'c3d4e5f60718293a', name: 'Inès'}]})},
     {id: 'nouveau-code', label: 'Nouveau code de secours', view: () => ({mode: 'recovered', recoveryCode: fakeCode})},
   ]},
@@ -175,6 +180,10 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'verrou-batterie', label: 'Batterie presque vide', view: () => ({mode: 'locked', lockDeadline: Date.now() + 42 * 60_000, battery: {warning: 15, shutdown: 5, low: true, offAt: Date.now() + 45_000, turningOff: false, forcedAt: 0}})},
     {id: 'verrou-extinction', label: 'Extinction pour la batterie', view: () => ({mode: 'locked', lockDeadline: Date.now() + 42 * 60_000, battery: {warning: 15, shutdown: 5, low: true, offAt: 0, turningOff: true, forcedAt: Date.now() + 120_000}})},
     {id: 'verrou-pause', label: 'Ordinateur en pause, capot fermé', render: () => <LockedStart view={{...view, mode: 'locked'}} setView={() => {}} calls={startCall} framed><PausedNotice/></LockedStart>},
+
+    {id: 'verrou-inactivite', label: 'Avant le verrouillage automatique', render: () => <>
+      <FullWindowDecor/><div className="fixed inset-0 z-50"><IdleWarning/></div>
+    </>},
   ]},
   {group: 'Extinction', items: [
     {id: 'extinction-fermeture', label: 'Fermeture des îlots', render: shutdown({kind: 'closing', names: ['Travail', 'Windows']})},
@@ -193,6 +202,19 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'clavier-verrou-saisie', label: 'Écran verrouillé, quatre chiffres tapés', render: keyboardOverLock({typed: '4829'})},
     {id: 'clavier-demarrage', label: 'Démarrage, code à taper', view: () => ({keyboards: waitingKeyboard()})},
     {id: 'clavier-demarrage-personnes', label: 'Démarrage, qui êtes-vous ?', view: () => ({mode: 'who', persons: [{id: '5f0c1a2b3d4e6f70', name: 'Camille'}, {id: '81a2b3c4d5e6f708', name: 'Léo'}], keyboards: waitingKeyboard()})},
+  ]},
+  {group: 'Autre écran', items: [
+    {id: 'autre-demarrage', label: 'Au démarrage', render: otherScreen(<OtherScreenMessage start/>)},
+    {id: 'autre-libre', label: 'Écran libre', render: otherScreen(<OtherScreenMessage/>)},
+    {id: 'autre-ilot', label: 'Îlot ouvert', render: otherScreen(<OtherScreenMessage islet="Internet"/>)},
+    {id: 'autre-verrou', label: 'Ordinateur verrouillé', render: otherScreen(<OtherScreenMessage locked/>)},
+  ]},
+  {group: 'Affichage', items: [
+    {id: 'erreur-affichage', label: 'Un problème est survenu', render: () => <PageFailure retry={() => location.reload()}/>},
+    {id: 'numero-principal', label: 'Numéro sur la grande fenêtre', render: () => <>
+      <FullWindowDecor/><ScreenNumber dim number={1} label="Écran intégré"/>
+    </>},
+    {id: 'numero-autre', label: 'Numéro sur l’autre écran', render: () => <Veil><ScreenNumber number={2} label="Écran externe"/></Veil>},
   ]},
 ];
 const all = screens.flatMap(s => s.items);

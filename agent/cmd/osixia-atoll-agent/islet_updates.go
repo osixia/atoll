@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 	"math/rand/v2"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -131,19 +130,12 @@ func (s *islets) planOf(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 	if s.updates.systemRequired {
 		u := s.updates
 		u.observeTrial()
-		now := u.clock()
-		computer := s.computerNow()
-		err := u.state.LimitBoot(now, computer)
 		b := u.state.Boot()
 		if b.Failed {
 			out.SystemFailed = b.Version
 			out.SystemPrepared = ""
-		} else if out.SystemPrepared != "" {
-			if b.Version != out.SystemPrepared || !regularBootFile(filepath.Join(bootDir, bootBase(b.Version, b.Slot)+".pending")) {
-				out.SystemPrepared = ""
-			} else if err == nil && !b.Due(now, computer) {
-				out.SystemInstallUntilUnix = b.Until
-			}
+		} else if out.SystemPrepared != "" && (b.Version != out.SystemPrepared || !trialPublished(b)) {
+			out.SystemPrepared = ""
 		}
 	}
 	s.updates.preparedMu.Unlock()
@@ -157,7 +149,7 @@ func planResponse(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 		isletupdate.Ask: agentv1.IsletUpdatePlan_DECISION_ASK, isletupdate.Deferred: agentv1.IsletUpdatePlan_DECISION_DEFERRED,
 	}[p.Decision]
 	out := &agentv1.IsletUpdatePlan{SystemOffer: p.SystemOffer, Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
-		DownloadDeferral: uint32(p.Rules.DownloadDeferral), InstallDeferral: uint32(p.Rules.InstallDeferral), MaxAge: uint32(p.Rules.MaxAge), CheckHours: uint32(p.Rules.CheckHours)}
+		DownloadDeferral: uint32(p.Rules.DownloadDeferral), MaxAge: uint32(p.Rules.MaxAge), CheckHours: uint32(p.Rules.CheckHours)}
 	if !p.DeferredUntil.IsZero() {
 		out.DeferredUntilUnix = p.DeferredUntil.Unix()
 	}
@@ -525,7 +517,7 @@ func (u *isletUpdates) scheduleSystem(version string, prepared bool) error {
 		}
 	}
 	b := u.state.Boot()
-	if !prepared && b.Version != "" && b.Version == u.systemPrepared && !regularBootFile(filepath.Join(bootDir, bootBase(b.Version, b.Slot)+".pending")) {
+	if !prepared && b.Version != "" && b.Version == u.systemPrepared && !trialPublished(b) {
 		u.systemPrepared = ""
 	}
 	if version == u.systemPrepared || b.Failed && version == b.Version {

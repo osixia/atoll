@@ -38,7 +38,7 @@ func stopUnits(units ...string) error {
 }
 
 func (d *managedIslet) stopAudio() {
-	d.speaker.stop()
+	d.stopSound()
 	if stopUnits(audioUnit(d.uuid)) == nil {
 		d.companions = false
 	}
@@ -47,7 +47,7 @@ func (d *managedIslet) stopAudio() {
 // stopCompanions stops the audio server and the TPM emulator of an islet
 // that is off, including those left by an agent that restarted meanwhile.
 func (d *managedIslet) stopCompanions() error {
-	d.speaker.stop()
+	d.stopSound()
 	if err := stopUnits(audioUnit(d.uuid), tpmUnit(d.uuid)); err != nil {
 		return err
 	}
@@ -55,8 +55,31 @@ func (d *managedIslet) stopCompanions() error {
 	return nil
 }
 
+// audioHardening narrows the sound server of an islet, which reads what its
+// QEMU sends and shares its identity (PA-114 3.6.3, ARCHITECTURE.md 10.1):
+// no device, network, namespace, capability nor realtime, only the system
+// calls of a service. A refused call fails rather than kills, so as not to cut the
+// sound of the islet. Its WirePlumber, started by PipeWire, inherits it all,
+// and the AppArmor profile of audioLauncher.
+var audioHardening = []string{
+	"-p", "NoNewPrivileges=yes", "-p", "CapabilityBoundingSet=",
+	"-p", "PrivateDevices=yes", "-p", "PrivateTmp=yes", "-p", "PrivateNetwork=yes",
+	"-p", "RestrictAddressFamilies=AF_UNIX", "-p", "RestrictNamespaces=yes",
+	"-p", "RestrictRealtime=yes", "-p", "RestrictSUIDSGID=yes", "-p", "LockPersonality=yes",
+	"-p", "MemoryDenyWriteExecute=yes", "-p", "ProtectKernelTunables=yes",
+	"-p", "ProtectKernelModules=yes", "-p", "ProtectKernelLogs=yes",
+	"-p", "ProtectControlGroups=yes", "-p", "ProtectClock=yes", "-p", "ProtectHostname=yes",
+	"-p", "SystemCallArchitectures=native", "-p", "SystemCallFilter=@system-service",
+	"-p", "SystemCallErrorNumber=EPERM",
+}
+
+// audioLauncher checks the AppArmor profile of Atoll attached to it
+// (agent/deploy/apparmor/osixia-atoll-audio), then execs PipeWire in the
+// same process, under the islet's account.
+const audioLauncher = "/usr/libexec/osixia-atoll/osixia-atoll-audio"
+
 func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) error {
-	d.speaker.stop()
+	d.stopSound()
 	dir := agentipc.ManagedAudioRuntime(id)
 	parent := filepath.Dir(dir)
 	expected, err := managedIsletGroup(int(d.display.hypervisorUID))
@@ -88,11 +111,9 @@ func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) er
 		if err := os.Chmod(path, 0660); err != nil {
 			return err
 		}
-		owner := 0
-		if name == "microphone.pcm" {
-			owner = int(d.display.sessionUID)
-		}
-		if err := os.Chown(path, owner, int(gid)); err != nil {
+		// Root's and the islet's only: the session reaches neither, only
+		// the relays the agent starts (managed_sound.go).
+		if err := os.Chown(path, 0, int(gid)); err != nil {
 			return err
 		}
 	}
@@ -112,15 +133,16 @@ func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) er
 	if err := os.Rename(file.Name(), path); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--service-type=exec",
+	args := []string{"--quiet", "--collect", "--service-type=exec",
 		// Not bound to the agent: a restart of the agent must not cut the
 		// sound of a running islet. It stops once the islet is seen off.
-		"--unit="+audioUnit(d.uuid), "--uid="+strconv.FormatUint(uint64(d.display.hypervisorUID), 10),
-		"--gid="+strconv.FormatUint(uint64(gid), 10),
-		"-p", "RuntimeDirectory="+strings.TrimPrefix(dir, "/run/"), "-p", "RuntimeDirectoryMode=0700",
-		"-p", "UMask=0077", "-p", "PrivateDevices=yes", "-p", "ProtectHome=yes", "-p", "ProtectSystem=strict", "-p", "ReadWritePaths="+filepath.Join(parent, "speaker.pcm")+" "+filepath.Join(parent, "microphone.pcm"),
-		"-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX", "--setenv=XDG_RUNTIME_DIR="+dir,
-		"/usr/bin/pipewire", "-c", path)
+		"--unit=" + audioUnit(d.uuid), "--uid=" + strconv.FormatUint(uint64(d.display.hypervisorUID), 10),
+		"--gid=" + strconv.FormatUint(uint64(gid), 10),
+		"-p", "RuntimeDirectory=" + strings.TrimPrefix(dir, "/run/"), "-p", "RuntimeDirectoryMode=0700",
+		"-p", "UMask=0077", "-p", "ProtectHome=yes", "-p", "ProtectSystem=strict", "-p", "ReadWritePaths=" + filepath.Join(parent, "speaker.pcm") + " " + filepath.Join(parent, "microphone.pcm")}
+	args = append(args, audioHardening...)
+	args = append(args, "--setenv=XDG_RUNTIME_DIR="+dir, audioLauncher, "-c", path)
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("pipewire: %w: %.300s", err, out)
 	}
@@ -134,7 +156,7 @@ func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) er
 		if err == nil {
 			stat, ok := info.Sys().(*syscall.Stat_t)
 			if ok && stat.Uid == d.display.hypervisorUID && stat.Gid == gid && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0600 {
-				d.speaker.start()
+				d.startSound()
 				return nil
 			}
 			d.stopAudio()

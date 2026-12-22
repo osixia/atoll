@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/usbdev"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
@@ -59,6 +60,9 @@ type lending struct {
 	cancel          context.CancelFunc
 	cards           []string
 	net             LentNetwork
+	// why is the reason of the lending under way, for the audit journal
+	// once lent (auditLend).
+	why string
 }
 
 // lendAnswer bounds the wait for the answer of the VM to Lend.
@@ -193,6 +197,11 @@ func (m *Manager) syncLends(connected bool, devices []*usbvmv1.Device) {
 		if !connected || !slices.ContainsFunc(devices, func(d *usbvmv1.Device) bool {
 			return d.BusId == busID && d.VendorId == l.vendor && d.ProductId == l.product && d.Serial == l.serial
 		}) {
+			reason := mdmjournal.ReasonUnplugged
+			if !connected {
+				reason = mdmjournal.ReasonStopped
+			}
+			auditLendEnd(l, reason)
 			m.endLending(busID, l)
 			delete(m.lendings, busID)
 		}
@@ -220,9 +229,11 @@ func (m *Manager) syncLends(connected bool, devices []*usbvmv1.Device) {
 func (m *Manager) decideLending(busID string, l *lending) {
 	if why := m.lendRefusal(); why != "" {
 		l.Lending = Lending{State: LendRefused, Reason: why}
+		auditLend(l, mdmjournal.DeviceRefused, mdmjournal.ReasonRules)
 		return
 	}
 	if m.lendMode() == policy.LendAlways || m.LendMemory.Has(l.identity) {
+		l.why = mdmjournal.ReasonAutomatic
 		m.startLending(busID, l)
 		return
 	}
@@ -240,6 +251,11 @@ func (m *Manager) LendPolicyChanged() {
 		before := l.Lending
 		switch {
 		case m.lendRefusal() != "":
+			if l.State == LendLent {
+				auditLendEnd(l, mdmjournal.ReasonRules)
+			} else if l.State != LendRefused {
+				auditLend(l, mdmjournal.DeviceRefused, mdmjournal.ReasonRules)
+			}
 			if l.State != LendRefused {
 				m.endLending(busID, l)
 			}
@@ -265,12 +281,14 @@ func (m *Manager) Lend(busID string, remember bool) error {
 		return errors.New("Ce périphérique n’est plus branché.")
 	}
 	if why := m.lendRefusal(); why != "" {
+		auditLend(l, mdmjournal.DeviceRefused, mdmjournal.ReasonRules)
 		return fmt.Errorf("Ce périphérique ne peut pas être utilisé : %s.", why)
 	}
 	switch l.State {
 	case LendPreparing, LendLent:
 		return nil
 	case LendRefused:
+		auditLend(l, mdmjournal.DeviceRefused, mdmjournal.ReasonRules)
 		return fmt.Errorf("Ce périphérique ne peut pas être utilisé : %s.", l.Reason)
 	}
 	if remember {
@@ -281,6 +299,7 @@ func (m *Manager) Lend(busID string, remember bool) error {
 			return err
 		}
 	}
+	l.why = mdmjournal.ReasonPerson
 	m.startLending(busID, l)
 	if m.Changed != nil {
 		m.Changed()
@@ -296,6 +315,12 @@ func (m *Manager) Unlend(busID string) error {
 	l := m.lendings[busID]
 	if l == nil {
 		return errors.New("Ce périphérique n’est plus branché.")
+	}
+	switch l.State {
+	case LendLent:
+		auditLendEnd(l, mdmjournal.ReasonPerson)
+	case LendWaiting:
+		auditLend(l, mdmjournal.DeviceRefused, mdmjournal.ReasonPerson)
 	}
 	m.endLending(busID, l)
 	if l.State != LendRefused {
@@ -382,9 +407,11 @@ func (m *Manager) startLending(busID string, l *lending) {
 			m.endLending(busID, l)
 			log.Printf("usbvm: %s not lent to the computer: %v", busID, err)
 			l.Lending = Lending{State: LendFailed, Reason: "La préparation n’a pas abouti."}
+			auditLend(l, mdmjournal.DeviceRefused, mdmjournal.ReasonFailed)
 		} else {
 			log.Printf("usbvm: %s lent to the computer on port %d of vhci_hcd", busID, l.port)
 			l.Lending = Lending{State: LendLent}
+			auditLend(l, mdmjournal.DeviceUsed, l.why)
 		}
 		if m.Changed != nil {
 			m.Changed()
@@ -424,6 +451,7 @@ func (m *Manager) endLendings() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for busID, l := range m.lendings {
+		auditLendEnd(l, mdmjournal.ReasonStopped)
 		m.endLending(busID, l)
 		delete(m.lendings, busID)
 	}

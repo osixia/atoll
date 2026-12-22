@@ -81,6 +81,14 @@ type admissions struct {
 	// administrator; checkAdmin checks one, counting its refusals.
 	protected  func() bool
 	checkAdmin func(code string) error
+	// checkAdminKey asks, after the administrator code, the key of the
+	// administrator when the computer requires one (admin.ProveKey,
+	// ARCHITECTURE.md 12.10), and gives its identifier, empty without;
+	// nil asks none. adminUsed is told the code and that key once a
+	// person is let in by them: the audit, and the code drawn again with
+	// an MDM (adminRecovery.used); nil for nothing.
+	checkAdminKey func() (string, error)
+	adminUsed     func(code, key string)
 	// now, the clock of the computer, only tells the interface when a wait
 	// ends; elapsed, the time since osixia-atoll-agent started that no
 	// change of that clock moves, measures it.
@@ -258,6 +266,9 @@ func (a *admissions) Admit(code string) error {
 	if e.Admitted && !needs {
 		return nil
 	}
+	// byAdmin: let in by the administrator code, adminKey the key of the
+	// administrator that served.
+	byAdmin, adminKey := false, ""
 	if a.protected() || needs || len(e.Code) != 0 {
 		if code == "" {
 			return errAdmissionCode
@@ -286,6 +297,13 @@ func (a *admissions) Admit(code string) error {
 			}
 		} else if err := a.checkAdmin(code); err != nil {
 			return errAdmissionWrong
+		} else {
+			byAdmin = true
+			if a.checkAdminKey != nil {
+				if adminKey, err = a.checkAdminKey(); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	e.Admitted = true
@@ -302,6 +320,9 @@ func (a *admissions) Admit(code string) error {
 	a.publish()
 	if needs && a.pendingConfirm != nil {
 		a.pendingConfirm(a.person())
+	}
+	if byAdmin && a.adminUsed != nil {
+		a.adminUsed(code, adminKey)
 	}
 	return nil
 }
