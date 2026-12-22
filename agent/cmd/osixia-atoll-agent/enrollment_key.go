@@ -73,6 +73,11 @@ type enrollmentKeys struct {
 	revision, shownAt uint64
 	shownPhase        enrollment.Phase
 	shown             *agentv1.Enrollment
+	// reading: a response found on a key is being read, checked and
+	// applied.
+	reading bool
+	// following: the keys plugged in are followed (followKeys).
+	following bool
 }
 
 var enrollmentScreen enrollmentKeys
@@ -124,11 +129,20 @@ func (k *enrollmentKeys) view(o *enrollment.Offline, newComputer func() bool) *a
 		}
 		k.shown, k.shownAt, k.shownPhase = shown, k.revision, phase
 	}
-	out := &agentv1.Enrollment{Step: k.shown.Step, Code: k.shown.Code}
+	out := &agentv1.Enrollment{Step: k.shown.Step, Code: k.shown.Code, Reading: k.reading}
 	if k.failedAt == out.Step {
 		out.Error = k.failure
 	}
 	return out
+}
+
+// setReading tells the start window that a response is being read, or
+// no longer.
+func (k *enrollmentKeys) setReading(on bool) {
+	k.mu.Lock()
+	k.reading = on
+	k.mu.Unlock()
+	stateChanges.bump()
 }
 
 // written tells whether the request of digest was written on a key. The
@@ -203,7 +217,26 @@ func (k *enrollmentKeys) serve(ctx context.Context, r *agentv1.Request, side sto
 		k.fail(agentv1.EnrollmentStep_ENROLLMENT_STEP_WRITE, err)
 		return err
 	}
-	err := k.readResponse(ctx, side, o)
+	_, err := k.read(ctx, side, o, false)
+	return err
+}
+
+// read reads the response of o on the keys of side, applies it, and keeps
+// the failure for the screen. auto: for a key just plugged in, which may
+// carry anything; without a response on the keys, or with the keys not
+// listed, nothing is kept nor said. found: a response was on the keys,
+// for this computer or not. The caller holds k.op.
+func (k *enrollmentKeys) read(ctx context.Context, side storageFiles, o *enrollment.Offline, auto bool) (found bool, err error) {
+	err = k.readResponse(ctx, side, o, func() {
+		found = true
+		k.setReading(true)
+	})
+	if found {
+		defer k.setReading(false)
+	}
+	if auto && !found {
+		return false, nil
+	}
 	at := agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE
 	if errors.Is(err, contract.ErrExpired) {
 		// A new request to write, its step telling it.
@@ -215,7 +248,7 @@ func (k *enrollmentKeys) serve(ctx context.Context, r *agentv1.Request, side sto
 	}
 	k.fail(at, err)
 	k.changed()
-	return err
+	return found, err
 }
 
 // writeRequest writes the request of o on a key that carries an
@@ -261,8 +294,9 @@ func (k *enrollmentKeys) writeRequest(side storageFiles, o *enrollment.Offline) 
 
 // readResponse reads the responses of the keys and applies the one of this
 // computer. Those of other computers are passed over; none for it, the
-// most telling refusal is said.
-func (k *enrollmentKeys) readResponse(ctx context.Context, side storageFiles, o *enrollment.Offline) error {
+// most telling refusal is said. found is called once responses are listed,
+// before they are read.
+func (k *enrollmentKeys) readResponse(ctx context.Context, side storageFiles, o *enrollment.Offline, found func()) error {
 	if side == nil {
 		return errNoKeys
 	}
@@ -274,6 +308,7 @@ func (k *enrollmentKeys) readResponse(ctx context.Context, side storageFiles, o 
 	if len(files) == 0 {
 		return errEnrollmentNone
 	}
+	found()
 	var refusal error
 	for _, f := range files[:min(len(files), maxResponsesRead)] {
 		// By parts: a response is larger than a file read whole.

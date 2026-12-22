@@ -730,6 +730,14 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 	if policies != nil {
 		kept.organization = policies.Organization
 	}
+	// While its response is awaited, the keys plugged in are read
+	// (enrollment_follow.go), under the same lock as the actions.
+	eligible := func() bool { return newComputer() && (policies == nil || !policies.Managed()) }
+	followKeys := func(e *agentv1.Enrollment) {
+		if e.GetStep() == agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE {
+			enrollmentScreen.followKeys(&mu, usbNow, computer, eligible)
+		}
+	}
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		if keptCatalogsRead(r) {
 			return kept.read(r)
@@ -747,6 +755,7 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 				response.Error = err.Error()
 			}
 			response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
+			followKeys(response.Enrollment)
 			return withExportCopy(response)
 		}
 		// A new file for a computer no longer new, in the administrator
@@ -787,6 +796,7 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 			response := call(ctx, r)
 			if response != nil {
 				response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
+				followKeys(response.Enrollment)
 			}
 			return withExportCopy(response)
 		}

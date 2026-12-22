@@ -17,11 +17,17 @@ const accessibility = {screenReader: false, voiceSpeed: 1, highContrast: false, 
 const viewAt = (enrollment: Enrollment) => ({mode: 'enroll', enrollment, organization: null, background: 0, accessibility} as unknown as VaultView);
 
 // The screen with the calls given, as the start window: each answers the
-// next view.
+// next view; watched, the views the agent tells by itself.
+let watched: (view: VaultView) => void = () => {};
 function Screen({first, call}: {first: VaultView; call: StartCall}) {
   const [view, setView] = useState(first);
+  watched = setView;
   return <TooltipProvider><EnrollmentScreen view={view} setView={setView} call={call}/></TooltipProvider>;
 }
+const watch = async (enrollment: Enrollment) => {
+  await act(async () => { watched(viewAt(enrollment)); });
+  await act(tick);
+};
 
 const button = (name: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === name);
 const click = async (name: string) => {
@@ -31,15 +37,13 @@ const click = async (name: string) => {
   await act(tick);
 };
 const text = () => document.body.textContent ?? '';
+const alert = () => document.querySelector('[role="alert"]')?.textContent;
+const awaited = (more: Partial<Enrollment> = {}): Enrollment => ({step: 'response', code: 'K7QM4XHP', error: '', reading: false, ...more});
 
-test('the request written, the code to compare, then the response read: the computer is ready', async () => {
+test('the request written, the code to compare, then the response read from the key plugged in: the computer is ready', async () => {
   const asked: string[] = [];
-  const answers: Record<string, Enrollment> = {
-    WriteEnrollmentRequest: {step: 'response', code: 'K7QM4XHP', error: ''},
-    ReadEnrollmentResponse: {step: 'ready', code: 'K7QM4XHP', error: ''},
-  };
-  const call = (async (method: string) => { asked.push(method); return viewAt(answers[method]); }) as StartCall;
-  const view = render(<Screen first={viewAt({step: 'write', code: 'K7QM4XHP', error: ''})} call={call}/>);
+  const call = (async (method: string) => { asked.push(method); return viewAt(awaited()); }) as StartCall;
+  const view = render(<Screen first={viewAt(awaited({step: 'write'}))} call={call}/>);
   try {
     assert.ok(text().includes('Branchez la clé de votre organisation'));
     assert.ok(!text().includes('K7QM 4XHP'), 'the code before the request is written');
@@ -48,36 +52,56 @@ test('the request written, the code to compare, then the response read: the comp
     assert.ok(text().includes('K7QM 4XHP'));
     await click('J’ai la réponse');
     assert.ok(text().includes('Rebranchez la clé avec la réponse'));
-    await click('Lire la réponse');
+    assert.ok(!button('Lire la réponse') && !button('Réessayer'), 'a reading to ask');
+    await watch(awaited({reading: true}));
+    assert.ok(text().includes('Lecture et vérification de la réponse…'));
+    assert.ok(button('Retour')?.disabled);
+    await watch(awaited({step: 'ready'}));
     assert.ok(text().includes('Cet ordinateur est prêt'));
     assert.ok(button('Éteindre'));
-    assert.deepEqual(asked, ['WriteEnrollmentRequest', 'ReadEnrollmentResponse']);
+    assert.deepEqual(asked, ['WriteEnrollmentRequest']);
   } finally { view.unmount(); }
 });
 
-test('a response refused is said where it was read, the key still to bring', async () => {
+test('a key read while the code is shown: its reading, then its refusal, shown where the response is brought back', async () => {
   const refused = 'Cette réponse est pour un autre ordinateur. Vérifiez le code avec votre service informatique.';
-  const call = (async () => viewAt({step: 'response', code: 'K7QM4XHP', error: refused})) as StartCall;
-  const view = render(<Screen first={viewAt({step: 'response', code: 'K7QM4XHP', error: ''})} call={call}/>);
+  const call = (async () => viewAt(awaited({error: refused}))) as StartCall;
+  const view = render(<Screen first={viewAt(awaited())} call={call}/>);
   try {
-    await click('J’ai la réponse');
-    await click('Lire la réponse');
-    assert.equal(document.querySelector('[role="alert"]')?.textContent, refused);
+    assert.ok(text().includes('K7QM 4XHP'));
+    await watch(awaited({reading: true}));
+    assert.ok(text().includes('Rebranchez la clé avec la réponse'));
+    assert.ok(text().includes('Lecture et vérification de la réponse…'));
+    assert.ok(!button('Réessayer'), 'retried while read');
+    await watch(awaited({error: refused}));
+    assert.equal(alert(), refused);
     assert.ok(text().includes('Rebranchez la clé avec la réponse'));
     await click('Retour');
     assert.ok(text().includes('K7QM 4XHP'), 'the code to compare again');
   } finally { view.unmount(); }
 });
 
+test('a reading that failed is tried again by its button alone', async () => {
+  const removed = 'Clé retirée trop tôt, rebranchez-la.';
+  const asked: string[] = [];
+  const call = (async (method: string) => { asked.push(method); return viewAt(awaited({step: 'ready'})); }) as StartCall;
+  const view = render(<Screen first={viewAt(awaited({error: removed}))} call={call}/>);
+  try {
+    assert.equal(alert(), removed);
+    await click('Réessayer');
+    assert.ok(text().includes('Cet ordinateur est prêt'));
+    assert.deepEqual(asked, ['ReadEnrollmentResponse']);
+  } finally { view.unmount(); }
+});
+
 test('an expired response takes the screen back to writing the request', async () => {
   const expired = 'Cette réponse a expiré, refaites la demande.';
-  const call = (async () => viewAt({step: 'write', code: 'K7QM4XHP', error: expired})) as StartCall;
-  const view = render(<Screen first={viewAt({step: 'response', code: 'K7QM4XHP', error: ''})} call={call}/>);
+  const view = render(<Screen first={viewAt(awaited())} call={(async () => viewAt(awaited())) as StartCall}/>);
   try {
     await click('J’ai la réponse');
-    await click('Lire la réponse');
+    await watch(awaited({step: 'write', error: expired}));
     assert.ok(text().includes('Branchez la clé de votre organisation'));
-    assert.equal(document.querySelector('[role="alert"]')?.textContent, expired);
+    assert.equal(alert(), expired);
   } finally { view.unmount(); }
 });
 

@@ -219,6 +219,9 @@ type Client struct {
 	// without; diskKeyFailing, that renewal failed several times in a row.
 	diskKey        int
 	diskKeyFailing bool
+	// enrollment is where the enrollment by a key is, likewise; nil
+	// without.
+	enrollment *agentv1.Enrollment
 	// distributionUndeclared: in an added session, the distribution of the
 	// Linux is not one this version of Atoll declares, likewise.
 	distributionUndeclared bool
@@ -421,6 +424,10 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		c.diskKey = int(d.Percent)
 	}
 	c.diskKeyFailing = response.DiskKeyFailing
+	c.enrollment = nil
+	if response.Enrollment != nil {
+		c.enrollment = proto.Clone(response.Enrollment).(*agentv1.Enrollment)
+	}
 	c.distributionUndeclared = response.DistributionUndeclared
 	c.battery = nil
 	if response.Battery != nil {
@@ -652,6 +659,19 @@ func (c *Client) USBVM() *agentv1.UsbVm {
 		return nil
 	}
 	return proto.Clone(c.usbVM).(*agentv1.UsbVm)
+}
+
+// Enrollment is where the enrollment by a key of a new computer is, as
+// the last response said (ARCHITECTURE.md 6.0): a key read without the
+// start window asking changes it. A copy; nil without, and while the agent
+// is away.
+func (c *Client) Enrollment() *agentv1.Enrollment {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.state.Available || c.enrollment == nil {
+		return nil
+	}
+	return proto.Clone(c.enrollment).(*agentv1.Enrollment)
 }
 
 func (c *Client) SetPortalPages(ctx context.Context, enabled bool) error {

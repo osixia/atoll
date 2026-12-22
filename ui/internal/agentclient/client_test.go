@@ -182,3 +182,37 @@ func TestIsletCleanupConfirmation(t *testing.T) {
 		t.Fatal(result, err)
 	}
 }
+
+// The enrollment comes with each response, a watch included: a copy, gone
+// once the agent is away or says none.
+func TestEnrollmentFollowsResponses(t *testing.T) {
+	c, ipc := clientFixture()
+	ipc.response.Enrollment = &agentv1.Enrollment{Step: agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE, Code: "K7QM4XHP", Reading: true}
+	if err := c.call(context.Background(), &agentv1.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	e := c.Enrollment()
+	if e.GetCode() != "K7QM4XHP" || !e.GetReading() {
+		t.Fatalf("enrollment %v", e)
+	}
+	e.Code = "changed"
+	if c.Enrollment().GetCode() != "K7QM4XHP" {
+		t.Fatal("a caller changed the client's enrollment")
+	}
+	ipc.response.Enrollment = nil
+	if err := c.call(context.Background(), &agentv1.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	if c.Enrollment() != nil {
+		t.Fatal("an enrollment kept once the agent says none")
+	}
+	ipc.response.Enrollment = &agentv1.Enrollment{Step: agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE}
+	if err := c.call(context.Background(), &agentv1.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	ipc.response, ipc.err = nil, errors.New("indisponible")
+	_ = c.call(context.Background(), &agentv1.Request{})
+	if c.Enrollment() != nil {
+		t.Fatal("an enrollment shown while the agent is away")
+	}
+}

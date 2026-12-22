@@ -7374,7 +7374,10 @@ type Enrollment struct {
 	Code string `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
 	// The last writing or reading that failed, in everyday words, until the
 	// next one or a change of step.
-	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	// A response found on a key is being read, checked and applied: from a
+	// key just plugged in, or asked again by the start window.
+	Reading       bool `protobuf:"varint,4,opt,name=reading,proto3" json:"reading,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7428,6 +7431,13 @@ func (x *Enrollment) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *Enrollment) GetReading() bool {
+	if x != nil {
+		return x.Reading
+	}
+	return false
 }
 
 type IsletCleanup struct {
@@ -11689,12 +11699,13 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x16OrganizationExportCopy\x12\x18\n" +
 	"\apercent\x18\x01 \x01(\rR\apercent\"*\n" +
 	"\x0eDiskKeyRenewal\x12\x18\n" +
-	"\apercent\x18\x01 \x01(\rR\apercent\"q\n" +
+	"\apercent\x18\x01 \x01(\rR\apercent\"\x8b\x01\n" +
 	"\n" +
 	"Enrollment\x129\n" +
 	"\x04step\x18\x01 \x01(\x0e2%.osixia.atoll.agent.v1.EnrollmentStepR\x04step\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"C\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x12\x18\n" +
+	"\areading\x18\x04 \x01(\bR\areading\"C\n" +
 	"\fIsletCleanup\x12\x1d\n" +
 	"\n" +
 	"disk_bytes\x18\x01 \x01(\x04R\tdiskBytes\x12\x14\n" +

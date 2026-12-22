@@ -203,6 +203,9 @@ type EnrollmentView struct {
 	Step  string `json:"step"`
 	Code  string `json:"code"`
 	Error string `json:"error"`
+	// Reading: a response found on a key is being read, checked and
+	// applied, the key just plugged in or the reading asked again.
+	Reading bool `json:"reading"`
 }
 
 // enrollmentSteps are the steps of the enrollment, as the page names them.
@@ -213,6 +216,11 @@ var enrollmentSteps = map[agentv1.EnrollmentStep]string{
 	agentv1.EnrollmentStep_ENROLLMENT_STEP_READY:    "ready",
 }
 
+// sameEnrollment tells two views of the enrollment alike.
+func sameEnrollment(a, b *EnrollmentView) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
 // enrollmentView is e for the page; nil without an enrollment, or a step
 // this window does not know.
 func enrollmentView(e *agentv1.Enrollment) *EnrollmentView {
@@ -220,7 +228,7 @@ func enrollmentView(e *agentv1.Enrollment) *EnrollmentView {
 	if !ok {
 		return nil
 	}
-	return &EnrollmentView{Step: step, Code: e.GetCode(), Error: e.GetError()}
+	return &EnrollmentView{Step: step, Code: e.GetCode(), Error: e.GetError(), Reading: e.GetReading()}
 }
 
 // WriteEnrollmentRequest has osixia-atoll-agent write the request of this
@@ -1313,7 +1321,8 @@ func showStart(pages fs.FS, api *VaultAPI) {
 }
 
 // followBattery keeps in the view the battery as osixia-atoll-agent watches it,
-// and the keyboards that wait, from its changes (ACTION_WATCH), not polled;
+// the keyboards that wait and the enrollment by a key, from its changes
+// (ACTION_WATCH), not polled;
 // the agent away, tried again after a pause, both kept as last said.
 func (v *VaultAPI) followBattery(ctx context.Context) {
 	client := &agentclient.Client{}
@@ -1321,6 +1330,7 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 	var lastOff int64
 	lastDiskKey, lastFailing := -1, false
 	var lastKeyboards []WaitingKeyboard
+	var lastEnrollment *EnrollmentView
 	// fresh: the agent just reached, at the start or back: the start
 	// screen tells it is there, for osixia-atoll-agent to wait again.
 	fresh := true
@@ -1339,10 +1349,11 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 			v.wakeActivity(true)
 		}
 		battery, off, keyboards, diskKey, failing := client.Battery(), client.StartOffAt(), waitingKeyboards(client.USBVM()), client.DiskKey(), client.DiskKeyFailing()
-		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) && lastDiskKey == diskKey && lastFailing == failing {
+		enrollment := enrollmentView(client.Enrollment())
+		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) && lastDiskKey == diskKey && lastFailing == failing && sameEnrollment(lastEnrollment, enrollment) {
 			continue
 		}
-		last, lastOff, lastKeyboards, lastDiskKey, lastFailing = &battery, off, keyboards, diskKey, failing
+		last, lastOff, lastKeyboards, lastDiskKey, lastFailing, lastEnrollment = &battery, off, keyboards, diskKey, failing, enrollment
 		v.mu.Lock()
 		v.view.Battery, v.view.StartOffAt, v.view.Keyboards = &battery, off, keyboards
 		v.view.DiskKey = nil
@@ -1350,6 +1361,11 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 			v.view.DiskKey = &diskKey
 		}
 		v.view.DiskKeyFailing = failing
+		// The enrollment, its response read from a key just plugged in;
+		// once it ends or goes, the actions of the window start it again.
+		if enrollment != nil && v.view.Mode == startEnroll {
+			v.view.Enrollment = enrollment
+		}
 		view := v.view
 		v.mu.Unlock()
 		if v.emit != nil {

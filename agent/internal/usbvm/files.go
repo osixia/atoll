@@ -360,6 +360,31 @@ func (w *Write) WriteReader(name string, source io.Reader, size int64) (string, 
 	return writtenPath, nil
 }
 
+// StorageKeys names the keys the VM reads, mass storage that no environment
+// holds, each name new once the devices change, and gives a channel closed
+// then: the arrival of a key, without reading it (SecurityKeys likewise).
+func (m *Manager) StorageKeys() ([]string, <-chan struct{}) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []string
+	for _, d := range m.devices {
+		if m.connected && massStorage(d) && !m.lent(d.BusId) && m.relays[d.BusId] == nil {
+			ids = append(ids, fmt.Sprintf("usbvm:%s:%d", d.BusId, m.devicesGen))
+		}
+	}
+	if m.devicesChanged == nil {
+		m.devicesChanged = make(chan struct{})
+	}
+	return ids, m.devicesChanged
+}
+
+// massStorage tells a device that declares mass storage, as a key.
+func massStorage(d *usbvmv1.Device) bool {
+	return d.DeviceClass == 0x08 || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool {
+		return i.GetClass() == 0x08
+	})
+}
+
 // CanWriteUpdate is a preflight check, not an identity: the VM must keep
 // the same partition mounted and check its disk sequence through publication.
 func (m *Manager) CanWriteUpdate(bus string) bool {
@@ -374,9 +399,7 @@ func (m *Manager) canWriteUpdate(bus string) bool {
 	}
 	for _, d := range m.devices {
 		if d.BusId == bus {
-			return d.DeviceClass == 0x08 || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool {
-				return i.GetClass() == 0x08
-			})
+			return massStorage(d)
 		}
 	}
 	return false

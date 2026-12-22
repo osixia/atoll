@@ -7,7 +7,8 @@ import (
 )
 
 // The page knows the steps of the enrollment by their names; none, or one
-// it does not know, shows no enrollment.
+// it does not know, shows no enrollment. A reading under way is told, and
+// changes the view the watch follows.
 func TestEnrollmentView(t *testing.T) {
 	if enrollmentView(nil) != nil || enrollmentView(&agentv1.Enrollment{}) != nil || enrollmentView(&agentv1.Enrollment{Step: 99}) != nil {
 		t.Fatal("an enrollment shown without a known step")
@@ -15,6 +16,9 @@ func TestEnrollmentView(t *testing.T) {
 	e := enrollmentView(&agentv1.Enrollment{Step: agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE, Code: "K7QM4XHP", Error: "Clé retirée trop tôt, rebranchez-la."})
 	if e == nil || e.Step != "response" || e.Code != "K7QM4XHP" || e.Error != "Clé retirée trop tôt, rebranchez-la." {
 		t.Fatalf("view %+v", e)
+	}
+	if r := enrollmentView(&agentv1.Enrollment{Step: agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE, Reading: true}); r == nil || !r.Reading || sameEnrollment(r, e) || !sameEnrollment(r, &EnrollmentView{Step: "response", Reading: true}) || !sameEnrollment(nil, nil) || sameEnrollment(r, nil) {
+		t.Fatalf("reading %+v", r)
 	}
 	for step := range agentv1.EnrollmentStep_name {
 		if step != 0 && enrollmentView(&agentv1.Enrollment{Step: agentv1.EnrollmentStep(step)}) == nil {

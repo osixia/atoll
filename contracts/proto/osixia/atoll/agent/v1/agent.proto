@@ -1725,6 +1725,9 @@ message Enrollment {
   // The last writing or reading that failed, in everyday words, until the
   // next one or a change of step.
   string error = 3;
+  // A response found on a key is being read, checked and applied: from a
+  // key just plugged in, or asked again by the start window.
+  bool reading = 4;
 }
 
 enum EnrollmentStep {

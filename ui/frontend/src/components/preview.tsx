@@ -32,7 +32,7 @@ const firstStart: Partial<VaultView> = {mode: 'welcome', first: true, welcome: t
 // The enrollment of a new computer by a key at its step, the other file
 // offered while its response is awaited.
 const enrolling = (e: Partial<NonNullable<VaultView['enrollment']>>): Partial<VaultView> =>
-  ({mode: 'enroll', organizationFile: e.step === 'write' || e.step === 'response', enrollment: {step: 'write', code: 'K7QM4XHP', error: '', ...e}});
+  ({mode: 'enroll', organizationFile: e.step === 'write' || e.step === 'response', enrollment: {step: 'write', code: 'K7QM4XHP', error: '', reading: false, ...e}});
 const wrongSecret = 'Ce code n’ouvre pas votre espace.';
 const wrongCode = 'Ce code n’est pas le bon.';
 
@@ -131,6 +131,7 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'inscription-demande', label: 'Écrire la demande sur la clé', view: () => enrolling({step: 'write'})},
     {id: 'inscription-sans-cle', label: 'Pas de clé de l’organisation', view: () => enrolling({step: 'write', error: 'Branchez la clé de votre organisation, celle qui porte son fichier, puis réessayez.'})},
     {id: 'inscription-code', label: 'Clé à porter, code à comparer', view: () => enrolling({step: 'response'})},
+    {id: 'inscription-lecture', label: 'Clé avec la réponse branchée', view: () => enrolling({step: 'response', reading: true})},
     {id: 'inscription-autre', label: 'Réponse pour un autre ordinateur', view: () => enrolling({step: 'response', error: 'Cette réponse est pour un autre ordinateur. Vérifiez le code avec votre service informatique.'})},
     {id: 'inscription-expiree', label: 'Réponse expirée', view: () => enrolling({step: 'write', error: 'Cette réponse a expiré, refaites la demande. Cet ordinateur indique le 22/12/2026 à 10:42 : si ce n’est pas l’heure qu’il est, faites-la corriger par votre service informatique.'})},
     {id: 'inscription-application', label: 'Application après une coupure', view: () => enrolling({step: 'applying'})},
@@ -250,8 +251,8 @@ export function previewCall(method: string, ...args: unknown[]): Promise<unknown
     case 'UseOrganizationFile': return later(view);
     // The request written, the key read: a response for this computer, the
     // computer ready.
-    case 'WriteEnrollmentRequest': return later(set({enrollment: {step: 'response', code: view.enrollment?.code ?? '', error: ''}}), 900);
-    case 'ReadEnrollmentResponse': return later(set({enrollment: {step: 'ready', code: view.enrollment?.code ?? '', error: ''}}), 2000);
+    case 'WriteEnrollmentRequest': return later(set({enrollment: {step: 'response', code: view.enrollment?.code ?? '', error: '', reading: false}}), 900);
+    case 'ReadEnrollmentResponse': return later(set({enrollment: {step: 'ready', code: view.enrollment?.code ?? '', error: '', reading: false}}), 2000);
     case 'ResetTPM': return later(set(String(args[0]) === '' ? {error: 'Ce n’est pas le code de l’administrateur.'} : {tpmWaiting: false, error: ''}));
     default: return later(view);
   }
