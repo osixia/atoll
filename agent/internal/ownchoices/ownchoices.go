@@ -38,7 +38,10 @@ const chosenField = "chosen"
 // preferences that keep the person's value of it; a setting chosen whose
 // value is kept elsewhere (the keyboard, the mouse, the sound, the screen)
 // has its mark alone, which cleared lets the policy set it again. The home
-// order keeps both of its settings in one field (homeOrderParts).
+// order keeps both of its settings in one field (homeOrderParts). The
+// automatic backups of the islets keep both of their parts in one choice
+// for each islet, which goes whole when either part is locked: the MDM
+// locks for the whole computer, so the choices of every islet go.
 var preferenceFields = map[string][]string{
 	"batteryPercentage": {"batteryPercentage"},
 	"wavesHidden":       {"wavesHidden"},
@@ -50,6 +53,9 @@ var preferenceFields = map[string][]string{
 	"highContrast":      {"highContrast"},
 	"startupSound":      {"startupSoundOff"},
 	"defaultIslet":      {"defaultIslet"},
+	// Both parts are in one choice per islet: either locked clears it all.
+	"automaticBackups":     {"environmentBackups"},
+	"automaticBackupsKept": {"environmentBackups"},
 }
 
 // homeOrderParts gives the part of the home order each of its settings

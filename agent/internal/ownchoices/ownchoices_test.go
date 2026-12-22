@@ -134,3 +134,27 @@ func TestPreferencesRefused(t *testing.T) {
 		t.Fatal("target changed")
 	}
 }
+
+// The automatic backups of the islets, one choice for both parts: locked
+// for everyone on either part, the choice of every islet goes whole; the
+// other settings stay.
+func TestPreferencesBackupsCleared(t *testing.T) {
+	const backups = `{"chosen":["homeCards"],"homeCards":"sober","environmentBackups":{"a":{"enabled":false,"keep":3},"b":{"enabled":true,"keep":12}},"environmentColors":{"a":"#112233"}}`
+	for _, key := range []string{"automaticBackups", "automaticBackupsKept"} {
+		dir := space(t, backups)
+		cleared, err := Preferences(dir, os.Getuid(), []string{key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(cleared, []string{key}) {
+			t.Fatalf("%s: cleared %v", key, cleared)
+		}
+		doc := read(t, dir)
+		if _, ok := doc["environmentBackups"]; ok {
+			t.Fatalf("%s: backups kept %v", key, doc)
+		}
+		if !reflect.DeepEqual(doc["chosen"], []any{"homeCards"}) || doc["homeCards"] != "sober" || !reflect.DeepEqual(doc["environmentColors"], map[string]any{"a": "#112233"}) {
+			t.Fatalf("%s: other choices touched %v", key, doc)
+		}
+	}
+}

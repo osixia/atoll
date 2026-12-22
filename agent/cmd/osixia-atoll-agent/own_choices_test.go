@@ -215,11 +215,10 @@ func TestOwnChoicesNone(t *testing.T) {
 	}
 }
 
-// The way of lending chosen, then locked for everyone, then free: at the
-// opening its choice goes, sealed so that the former file put back is
-// refused, and the policy proposes again; the docks kept, the rules of the
-// devices, always a floor the person only hardens, and the other choices
-// stay.
+// The way of lending chosen and docks kept, then locked for everyone, then
+// free: at the opening both go, sealed so that the former files put back
+// are refused, and the policy proposes again; the rules of the devices,
+// always a floor the person only hardens, and the other choices stay.
 func TestOwnLendChoiceCleared(t *testing.T) {
 	if !policy.PolicySettingKey("lend") {
 		t.Fatal("lend not a setting of the policy")
@@ -257,7 +256,7 @@ func TestOwnLendChoiceCleared(t *testing.T) {
 		data, _ := os.ReadFile(filepath.Join(agentDir, name))
 		return string(data)
 	}
-	former, lends := read(usbvm.LendModeFile), read("lends.json")
+	former, formerLends := read(usbvm.LendModeFile), read(usbvm.LendsFile)
 
 	keys := []string{"allowedDevices", "bluetoothKindsOff", "deniedDevices", "lend", "usbKindsOff"}
 	store := &ownStore{own: map[string][]string{"p1": keys}}
@@ -270,7 +269,10 @@ func TestOwnLendChoiceCleared(t *testing.T) {
 	if got := memory.Mode(free); got != policy.LendNever {
 		t.Fatalf("choice back: %s", got)
 	}
-	if !memory.Has("abcd:1234:SERIAL01") || read("lends.json") != lends || read(deviceRulesFile) != "rules" || read(fileSendingFile) != "sending" {
+	if memory.Has("abcd:1234:SERIAL01") || len(memory.List()) != 0 {
+		t.Fatalf("docks kept: %v", memory.List())
+	}
+	if read(deviceRulesFile) != "rules" || read(fileSendingFile) != "sending" {
 		t.Fatal("other choices touched")
 	}
 	if line := journal.String(); !strings.Contains(line, "p1") || !strings.Contains(line, "[lend]") || strings.Contains(line, string(policy.LendAlways)) {
@@ -285,13 +287,19 @@ func TestOwnLendChoiceCleared(t *testing.T) {
 		t.Fatalf("list %v, journal %q", store.own, journal)
 	}
 
-	// The former file put back by the person: refused, no choice.
+	// The former files put back by the person: refused, no choice.
 	if err := os.WriteFile(filepath.Join(agentDir, usbvm.LendModeFile), []byte(former), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentDir, usbvm.LendsFile), []byte(formerLends), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	memory.Reload(sealer.Seal(d, "p1"))
 	if got := memory.Mode(free); got != policy.LendNever {
 		t.Fatalf("former choice put back: %s", got)
+	}
+	if memory.Has("abcd:1234:SERIAL01") {
+		t.Fatal("former docks put back")
 	}
 }
 

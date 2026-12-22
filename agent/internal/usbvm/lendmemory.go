@@ -42,8 +42,8 @@ type LendMemory struct {
 	preference policy.Lend
 }
 
-// lendMemoryFile is the name of its file in the space.
-const lendMemoryFile = "lends.json"
+// LendsFile keeps, sealed, the docks lent without question, a JSON list.
+const LendsFile = "lends.json"
 
 // LendModeFile keeps, sealed, the way of lending the person chose for
 // herself, over what the policy proposes: one of the values of policy.Lend,
@@ -61,7 +61,7 @@ func readLends(files personaldir.Files) []RememberedLend {
 	if files == nil {
 		return nil
 	}
-	data, err := files.Read(lendMemoryFile, 64<<10)
+	data, err := files.Read(LendsFile, 64<<10)
 	if err != nil {
 		return nil
 	}
@@ -230,7 +230,7 @@ func (m *LendMemory) save(kept []RememberedLend) error {
 		if err != nil {
 			return err
 		}
-		if err := m.files.Write(lendMemoryFile, data); errors.Is(err, personaldir.ErrClosed) {
+		if err := m.files.Write(LendsFile, data); errors.Is(err, personaldir.ErrClosed) {
 			return err
 		} else if err != nil {
 			return errors.New("La station d’accueil n’a pas pu être retenue.")

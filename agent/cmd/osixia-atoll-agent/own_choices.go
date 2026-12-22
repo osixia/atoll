@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"log"
@@ -56,11 +57,11 @@ func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, 
 		}
 		cleared = append(cleared, c...)
 	}
-	if c, err := clearLendChoice(files, sealer, person, keys); err != nil {
+	c, err := clearLendChoice(files, sealer, person, keys)
+	if err != nil {
 		errs = append(errs, err)
-	} else {
-		cleared = append(cleared, c...)
 	}
+	cleared = append(cleared, c...)
 	slices.Sort(cleared)
 	cleared = slices.Compact(cleared)
 	if len(cleared) > 0 {
@@ -83,29 +84,49 @@ func ownChoicesClearer(store ownChoicesStore, sealer *personaldir.Sealer) func(p
 	}
 }
 
-// clearLendChoice clears the way of lending the person chose (lend), sealed
-// (usbvm.LendMemory): written again empty, which is no choice, rather than
-// removed, so that the former file put back is older and refused. The
-// docks she keeps lent without question (lends.json) stay: the policy
-// gives no setting of them, and a lock leaves them working.
+// lendChoiceFiles are the files of the person's own choices of lending
+// (usbvm.LendMemory), each with what it holds once cleared: the way of
+// lending she chose, and the docks she keeps lent without question.
+var lendChoiceFiles = []struct {
+	name  string
+	empty []byte
+}{
+	{usbvm.LendModeFile, []byte{}},
+	{usbvm.LendsFile, []byte("[]")},
+}
+
+// clearLendChoice clears the own choices of the person under the setting
+// of lending (lend), sealed: each file written again empty, which is no
+// choice, rather than removed, so that the former file put back is older
+// and refused.
 func clearLendChoice(files ownFiles, sealer *personaldir.Sealer, person string, keys []string) ([]string, error) {
 	if !slices.Contains(keys, "lend") {
 		return nil, nil
 	}
-	if _, err := files.Read(usbvm.LendModeFile, 1<<20); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+	cleared := false
+	var errs []error
+	for _, f := range lendChoiceFiles {
+		if _, err := files.Read(f.name, 1<<20); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if sealer == nil {
+			errs = append(errs, errors.New("lend choice: no sealer"))
+			continue
+		}
+		sealed := sealer.Seal(files, person)
+		if data, err := sealed.Read(f.name, 16); err == nil && bytes.Equal(data, f.empty) {
+			continue
+		}
+		if err := sealed.Write(f.name, f.empty); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		cleared = true
 	}
-	if sealer == nil {
-		return nil, errors.New("lend choice: no sealer")
+	if cleared {
+		return []string{"lend"}, errors.Join(errs...)
 	}
-	sealed := sealer.Seal(files, person)
-	if data, err := sealed.Read(usbvm.LendModeFile, 16); err == nil && len(data) == 0 {
-		return nil, nil
-	}
-	if err := sealed.Write(usbvm.LendModeFile, nil); err != nil {
-		return nil, err
-	}
-	return []string{"lend"}, nil
+	return nil, errors.Join(errs...)
 }
 
 // agentOwnChoices clear the choices osixia-atoll-agent keeps of keys, each
