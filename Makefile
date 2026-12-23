@@ -137,6 +137,7 @@ test: check-project-deps check-gateway-deps check-fetch-deps $(FRONTEND)/node_mo
 	bash scripts/tests/dev-workflow.sh
 	bash scripts/tests/display-layout.sh
 	bash scripts/tests/portal-versions.sh
+	bash scripts/tests/sysvm-versions.sh
 	@# The syntax of the AppArmor profiles of Atoll, against the abstractions of
 	@# this computer, without loading them; skipped without apparmor_parser.
 	@parser=$$(command -v apparmor_parser || echo /usr/sbin/apparmor_parser); \

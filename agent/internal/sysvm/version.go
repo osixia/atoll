@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,7 +30,7 @@ func ImageVersion(kernel, initramfs string) string {
 
 // Versions is the file, beside the image, of what it is made of
 // (scripts/sysvm-image.sh): a line "osixia-atoll version", then one line
-// "package version" per package it holds.
+// "package:architecture version" per package it holds.
 const Versions = "VERSIONS"
 
 // Tool is a package an image holds, with its version.
@@ -39,8 +40,8 @@ type Tool struct {
 
 // Bounds of the versions file.
 const (
-	maxVersionsSize = 4096
-	maxTools        = 64
+	maxVersionsSize = 32 << 10
+	maxTools        = 512
 )
 
 // The names and versions of Debian packages, and of the product.
@@ -63,7 +64,12 @@ func ReadVersions(kernel string) (string, []Tool, error) {
 	if !ok {
 		return "", nil, errors.New("versions not in the manifest")
 	}
-	b, err := os.ReadFile(filepath.Join(dir, Versions))
+	f, err := os.Open(filepath.Join(dir, Versions))
+	if err != nil {
+		return "", nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxVersionsSize+1))
 	if err != nil {
 		return "", nil, err
 	}
@@ -86,6 +92,13 @@ func parseVersions(b []byte) (string, []Tool, error) {
 	seen := map[string]bool{}
 	for i, line := range lines {
 		name, v, ok := strings.Cut(line, " ")
+		if i > 0 {
+			var arch string
+			name, arch, _ = strings.Cut(name, ":")
+			if arch != "amd64" && arch != "all" {
+				return "", nil, fmt.Errorf("versions: invalid architecture on line %d", i+1)
+			}
+		}
 		if !ok || !toolName.MatchString(name) || !toolVersion.MatchString(v) || seen[name] {
 			return "", nil, fmt.Errorf("versions: invalid line %d", i+1)
 		}

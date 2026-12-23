@@ -27,10 +27,17 @@ plugins=("$work/tools"/usr/lib/x86_64-linux-gnu/NetworkManager/*/libnm-device-pl
 sysvm_tools /usr/sbin/NetworkManager /usr/sbin/wpa_supplicant /usr/bin/dbus-daemon /usr/sbin/ip /usr/sbin/nft /usr/sbin/tayga /usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so "${plugins[@]#"$work/tools"}"
 # The certificate authorities that check the authentication server of an
 # enterprise network, and the radio rules of each country.
-install -D -m 0644 "$root/etc/ssl/certs/ca-certificates.crt" "$image/etc/ssl/certs/ca-certificates.crt"
+# The bundle is generated, not owned. Recreate it from the packaged
+# certificates and check it against the one installed by Debian.
+mkdir -p "$image/etc/ssl/certs"
+mapfile -t certificates < <(sed -n 's|^mozilla/|/usr/share/ca-certificates/mozilla/|p' "$root/etc/ca-certificates.conf")
+((${#certificates[@]}))
+sysvm_tree_files "${certificates[@]}"
+cat "${certificates[@]/#/$root}" >"$image/etc/ssl/certs/ca-certificates.crt"
+cmp "$image/etc/ssl/certs/ca-certificates.crt" "$root/etc/ssl/certs/ca-certificates.crt"
 mkdir -p "$image/lib/firmware"
 for f in regulatory.db regulatory.db.p7s; do
-	install -m 0644 "$root$(sysvm_resolve "/lib/firmware/$f")" "$image/lib/firmware/$f"
+	sysvm_install 0644 "/lib/firmware/$f" "$image/lib/firmware/$f"
 done
 
 # firmware_copy PATTERN... copies firmware files, followed through their
@@ -77,11 +84,9 @@ firmware_copy rtw88 rtw89 \
 	ath10k/QCA6174 ath11k/WCN6855
 # Those of the Ethernet cards and USB adapters of Realtek and of Broadcom.
 firmware_copy rtl_nic tigon
-# The packages of the tree the certificates, the radio rules and the
-# firmware come from.
-mapfile -t firmware < <(cd "$image/lib/firmware" && find . -type f | sed "s|^\.|/lib/firmware|")
-sysvm_tree_files /usr/sbin/update-ca-certificates "${firmware[@]}"
-
+(cd "$image/lib/firmware" && find . -type f ! -name regulatory.db ! -name regulatory.db.p7s -printf '/lib/firmware/%P\0') >"$work/firmware"
+mapfile -d '' -t firmware <"$work/firmware"
+sysvm_tree_files "${firmware[@]}"
 # The packed initramfs and its contents coexist at boot. Keep the firmware
 # compressed until the kernel requests an individual file for a card.
 grep -qx 'CONFIG_FW_LOADER_COMPRESS_ZSTD=y' "$base/lib/modules/$release/config" ||

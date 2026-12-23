@@ -40,7 +40,7 @@ func TestImageVersionIncludesKernelAndInitramfs(t *testing.T) {
 func TestReadVersionsOnlyWhatTheManifestLists(t *testing.T) {
 	dir := t.TempDir()
 	kernel := filepath.Join(dir, "vmlinuz")
-	versions := "osixia-atoll 0.1.0-dev+483a70f062f6.modified\nlinux 7.0.0-38.38\nwpasupplicant 2:2.11-0ubuntu5\n"
+	versions := "osixia-atoll 0.1.0-dev+483a70f062f6.modified\nlinux:amd64 7.0.0-38.38\nwpasupplicant:amd64 2:2.11-0ubuntu5\n"
 	write := func(content string, listed bool) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, Versions), []byte(content), 0600); err != nil {
@@ -73,9 +73,9 @@ func TestReadVersionsOnlyWhatTheManifestLists(t *testing.T) {
 	}
 	for name, content := range map[string]string{
 		"no product":      "linux 7.0.0\n",
-		"twice":           "osixia-atoll 0.1.0\nlinux 1\nlinux 2\n",
-		"space":           "osixia-atoll 0.1.0\nlinux 7.0 rc\n",
-		"control":         "osixia-atoll 0.1.0\nlinux 7.0\x1b[31m\n",
+		"twice":           "osixia-atoll 0.1.0\nlinux:amd64 1\nlinux:amd64 2\n",
+		"space":           "osixia-atoll 0.1.0\nlinux:amd64 7.0 rc\n",
+		"control":         "osixia-atoll 0.1.0\nlinux:amd64 7.0\x1b[31m\n",
 		"upper-case name": "osixia-atoll 0.1.0\nLinux 7.0\n",
 		"empty":           "",
 	} {

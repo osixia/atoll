@@ -117,7 +117,9 @@ Le fichier [debian/control](debian/control) décrit les dépendances des paquets
 Avec `RELEASE=1`, chaque paquet contient son inventaire CycloneDX 1.6 dans
 `/usr/share/doc/<paquet>/sbom.cdx.json`. [La construction](scripts/packages.sh)
 en extrait une copie à côté du `.deb` dans `bin/deb/`. Les paquets de
-développement restent sans inventaire.
+développement restent sans inventaire. Pour notre ISO, le constructeur
+réunit ces inventaires avec les paquets Debian installés dans une
+[SBOM du système](system-builder/README.md#inventaire-du-système) par version.
 
 `DISTRIBUTIONS=id:version,…` (par exemple `make RELEASE=1
 DISTRIBUTIONS=debian:trixie packages`) donne à `osixia-atoll-agent` les
@@ -132,9 +134,11 @@ les empreintes des fichiers installés par `dh_install`, les modules des exécut
 Go, les composants npm retenus par la construction de chaque fenêtre et les
 versions fournies avec les images des VM système. Pour le portail, la construction
 relève les paquets Debian installés après la configuration de la VM et vérifie
-la présence de Cage et de Firefox ESR. Une ancienne image sans `VERSIONS` reste
-utilisable en développement. Avant une publication, la reconstruire dans un
-dossier `bin/portal` vide avec `scripts/vm.sh image portal`. Le paquet de publication
+la présence de Cage et de Firefox ESR. Reconstruire les images dont le fichier
+`VERSIONS` ne précise pas l’architecture des paquets (`paquet:architecture version`).
+Pour le portail, lancer `scripts/vm.sh image portal` avec un dossier `bin/portal`
+vide. Une image du portail sans `VERSIONS` reste utilisable en développement.
+Le paquet de publication
 exige un inventaire et vérifie les empreintes du disque et de cet inventaire.
 Les licences Go et npm sont
 jointes dans le même dossier de documentation. Conserver le cache des modules

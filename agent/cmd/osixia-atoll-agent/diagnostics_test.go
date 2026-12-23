@@ -101,7 +101,7 @@ func TestHealthOfTheSystemVMs(t *testing.T) {
 // A system VM reports the versions beside its installed image.
 func TestDiagnosticsReportsTheVersionsOfAnImage(t *testing.T) {
 	dir := t.TempDir()
-	versions := []byte("osixia-atoll 0.1.0-dev+483a70f062f6\nnftables 1.1.5-1\n")
+	versions := []byte("osixia-atoll 0.1.0-dev+483a70f062f6\nnftables:amd64 1.1.5-1\n")
 	sum := sha256.Sum256(versions)
 	manifest := strings.Repeat("a", 64) + "  vmlinuz\n" + strings.Repeat("b", 64) + "  initramfs.cpio\n" + hex.EncodeToString(sum[:]) + "  VERSIONS\n"
 	for name, content := range map[string][]byte{"VERSIONS": versions, "SHA256SUMS": []byte(manifest)} {

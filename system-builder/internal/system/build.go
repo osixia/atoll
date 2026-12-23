@@ -16,6 +16,7 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/systemfetch"
 	"github.com/osixia/atoll/contracts/updatetrust"
+	"github.com/osixia/atoll/system-builder/internal/sbom"
 )
 
 // OS is the OSTree name of the system (its stateroot).
@@ -58,6 +59,9 @@ var basePackages = []string{
 	// option is on (audit.go, ARCHITECTURE.md 13.2).
 	"auditd",
 }
+
+// The authoritative inventory travels inside the signed OSTree deployment.
+const systemInventory = "usr/share/osixia-atoll/sbom.cdx.json"
 
 // BuildOptions describe one version of the system.
 type BuildOptions struct {
@@ -207,6 +211,12 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 			return err
 		}
 	}
+	// Export the same bytes for organisations that collect the version's
+	// inventory without booting it. Only the copy in the commit is signed.
+	if err := r.Run(ctx, "install", "-m", "0644", w.Host(filepath.Join(InTree, systemInventory)),
+		w.Host(filepath.Join(InOut, "osixia-atoll-"+o.Version+".cdx.json"))); err != nil {
+		return err
+	}
 	return r.install(ctx, w, filepath.Join(InOut, "system.pub"), []byte(public+"\n"), 0o644)
 }
 
@@ -279,6 +289,15 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 		"deb " + o.Mirror + " " + Suite + " main non-free-firmware"}); err != nil {
 		return err
 	}
+	// Read package inventories now: slimSteps removes the documentation.
+	listing, err := r.Output(ctx, b, "dpkg-query", "--admindir="+InTree+"/var/lib/dpkg", "-W", "-f="+sbom.QueryFormat)
+	if err != nil {
+		return err
+	}
+	inventory, err := sbom.System(w.Host(InTree), o.Version, listing, o.Development)
+	if err != nil {
+		return fmt.Errorf("system inventory: %w", err)
+	}
 	kver, err := kernelVersion(w)
 	if err != nil {
 		return err
@@ -336,7 +355,7 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	if o.UpdateURL != "" {
 		files = append(files, treeFile{Path: "usr/lib/osixia-atoll/" + installmedia.TrustName, Content: string(o.UpdateTrust)}, treeFile{Path: "usr/lib/osixia-atoll/system.url", Content: o.UpdateURL + "\n"})
 	}
-	files = append(files, modulesLoad)
+	files = append(files, modulesLoad, treeFile{Path: systemInventory, Content: string(inventory)})
 	files = append(files, enrollmentFiles(enrollments)...)
 	files = append(files, treeFile{Path: PCRPublicInTree, Content: string(pcrPublic)})
 	if !o.Development {

@@ -22,7 +22,7 @@ import (
 // versions file the manifest lists.
 func systemImageFixture(t *testing.T, version string) string {
 	dir := t.TempDir()
-	content := "osixia-atoll " + version + "\nlinux 7.0.0-38.38\n"
+	content := "osixia-atoll " + version + "\nlinux:amd64 7.0.0-38.38\n"
 	sum := sha256.Sum256([]byte(content))
 	os.WriteFile(filepath.Join(dir, sysvm.Versions), []byte(content), 0o600)
 	os.WriteFile(filepath.Join(dir, sysvm.Manifest), []byte(hex.EncodeToString(sum[:])+"  "+sysvm.Versions+"\n"), 0o600)

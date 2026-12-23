@@ -31,6 +31,38 @@ sans mot de passe. `build -vm` construit dans une VM forky, comme la CI :
 sortent dans `out/repo` et `out/uki` du dossier de travail, dont le disque de
 travail de la VM garde l’arbre de construction et le dépôt d’une fois sur l’autre.
 
+### Inventaire du système
+
+Chaque construction produit `osixia-atoll-<version>.cdx.json` à côté des UKI.
+Le fichier CycloneDX 1.6 contient les paquets du système (groupe `deb`),
+leur architecture, le nom et la version du paquet source, et les composants
+issus des inventaires Atoll. En dehors de `-development`, utiliser des
+paquets Atoll construits avec `RELEASE=1`. Une SBOM manquante arrête la
+construction. En développement, la propriété `osixia:inventory` vaut
+`missing` sur les paquets concernés.
+
+Le champ `purl` suit [ECMA-427](https://ecma-international.org/publications-and-standards/standards/ecma-427/).
+Les paquets du système et des VM utilisent `pkg:deb`, avec `arch` et `distro`
+(`trixie` pour le portail, `forky` ailleurs). Les paquets Atoll et les binaires
+issus de la reconstruction d’OSTree portent `pkg:deb/osixia/`. Les modules Go
+utilisent `pkg:golang`, les composants npm `pkg:npm` et la version d’Atoll
+dans les initramfs `pkg:generic/osixia/osixia-atoll`.
+
+Pour une organisation, la référence est le fichier inclus dans le déploiement
+signé (§13.3). Après vérification du dépôt et du commit attendu avec la clé du
+système déjà approuvée, on peut extraire l’inventaire sans démarrer le poste.
+Avec `build -vm`, placer dans `WORK` le dossier de travail, dans `COMMIT`
+l’empreinte vérifiée de la version et dans `VERSION` son numéro.
+
+```sh
+ostree cat --repo="$WORK/out/repo" "$COMMIT" /usr/share/osixia-atoll/sbom.cdx.json > inventaire.cdx.json &&
+  cmp inventaire.cdx.json "$WORK/out/uki/osixia-atoll-$VERSION.cdx.json"
+```
+
+La copie à côté des UKI ne fait pas partie de la signature de `manifest.json`.
+
+### Publication
+
 Chaque construction écrit aussi `manifest.json` et `manifest.sig` à côté des
 UKI. La signature Ed25519 brute de 64 octets couvre le JSON exact, saut de
 ligne final compris. Publier ces deux fichiers ensemble avec les UKI de la

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"debug/buildinfo"
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -16,31 +15,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
-)
 
-type digest struct {
-	Algorithm string `json:"alg"`
-	Content   string `json:"content"`
-}
-type component struct {
-	Type    string   `json:"type"`
-	Group   string   `json:"group,omitempty"`
-	Name    string   `json:"name"`
-	Version string   `json:"version,omitempty"`
-	Hashes  []digest `json:"hashes,omitempty"`
-}
-type metadata struct {
-	Component component `json:"component"`
-}
-type bom struct {
-	Format     string      `json:"bomFormat"`
-	Spec       string      `json:"specVersion"`
-	Version    int         `json:"version"`
-	Metadata   metadata    `json:"metadata"`
-	Components []component `json:"components"`
-}
+	"github.com/osixia/atoll/system-builder/internal/sbom"
+)
 
 type inventory struct {
 	libraries map[[3]string]bool
@@ -64,14 +42,24 @@ func (i *inventory) versions(group string, data []byte) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return fmt.Errorf("empty %s inventory", group)
 	}
+	seen := map[string]bool{}
 	for scanner.Scan() {
 		parts := strings.Fields(scanner.Text())
 		if len(parts) != 2 {
 			return fmt.Errorf("invalid %s inventory entry", group)
 		}
+		if group == "vm" {
+			if seen[parts[0]] {
+				return fmt.Errorf("duplicate VM package %q", parts[0])
+			}
+			seen[parts[0]] = true
+		}
 		if err := i.add(group, parts[0], parts[1]); err != nil {
 			return err
 		}
+	}
+	if group == "vm" && len(seen) == 1 && seen["osixia-atoll"] {
+		return fmt.Errorf("VM inventory has no packages")
 	}
 	return scanner.Err()
 }
@@ -174,17 +162,17 @@ func (i *inventory) frontend(path, dir, doc string) error {
 	return nil
 }
 
-func fileComponent(path, name string) (component, error) {
+func fileComponent(path, name string) (sbom.Component, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return component{}, err
+		return sbom.Component{}, err
 	}
 	defer f.Close()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return component{}, err
+		return sbom.Component{}, err
 	}
-	return component{Type: "file", Name: name, Hashes: []digest{{"SHA-256", fmt.Sprintf("%x", h.Sum(nil))}}}, nil
+	return sbom.Component{Type: "file", Name: name, Hashes: []sbom.Digest{{Algorithm: "SHA-256", Content: fmt.Sprintf("%x", h.Sum(nil))}}}, nil
 }
 
 func generate(root, pkg, version string) error {
@@ -192,7 +180,7 @@ func generate(root, pkg, version string) error {
 	if err := os.MkdirAll(doc, 0755); err != nil {
 		return err
 	}
-	b := bom{Format: "CycloneDX", Spec: "1.6", Version: 1, Metadata: metadata{component{Type: "application", Name: pkg, Version: version}}, Components: []component{}}
+	b := sbom.New("application", pkg, version)
 	i := inventory{libraries: make(map[[3]string]bool), modules: make(map[string]string)}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -253,22 +241,17 @@ func generate(root, pkg, version string) error {
 		}
 	}
 	for key := range i.libraries {
-		b.Components = append(b.Components, component{Type: "library", Group: key[0], Name: key[1], Version: key[2]})
+		component, err := sbom.Library(pkg, key[0], key[1], key[2])
+		if err != nil {
+			return err
+		}
+		b.Components = append(b.Components, component)
 	}
-	slices.SortFunc(b.Components, func(a, b component) int {
-		if a.Group != b.Group {
-			return strings.Compare(a.Group, b.Group)
-		}
-		if a.Name != b.Name {
-			return strings.Compare(a.Name, b.Name)
-		}
-		return strings.Compare(a.Version, b.Version)
-	})
-	data, err := json.MarshalIndent(b, "", "  ")
+	data, err := b.Marshal()
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(doc, "sbom.cdx.json"), append(data, '\n'), 0644)
+	return os.WriteFile(filepath.Join(doc, "sbom.cdx.json"), data, 0644)
 }
 
 func main() {

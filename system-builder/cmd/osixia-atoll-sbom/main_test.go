@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"testing"
+
+	"github.com/osixia/atoll/system-builder/internal/sbom"
 )
 
 func TestLinkedModules(t *testing.T) {
@@ -46,7 +48,7 @@ func TestPackageInventory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("VERSIONS", "linux 1.0\nservice 2.0\n")
+	write("VERSIONS", "linux:amd64 1.0\nservice:all 2.0\n")
 	write("vmlinuz", "abc")
 	if err := os.Symlink("/missing", filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
@@ -65,7 +67,7 @@ func TestPackageInventory(t *testing.T) {
 		}
 		first = data
 	}
-	var b bom
+	var b sbom.Document
 	if err := json.Unmarshal(first, &b); err != nil {
 		t.Fatal(err)
 	}
@@ -79,9 +81,21 @@ func TestPackageInventory(t *testing.T) {
 	if b.Components[2].Name != "linux" || b.Components[3].Version != "2.0" {
 		t.Fatalf("%+v", b.Components)
 	}
-	write("VERSIONS", "linux\n")
-	if err := generate(root, pkg, "1.2.3"); err == nil {
-		t.Fatal("accepted missing version")
+	listing := "installed\t" + pkg + "\t1.2.3\tamd64\tosixia-atoll\t1.2.3\n"
+	system, err := sbom.System(root, "2026.1", listing, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var merged sbom.Document
+	if err := json.Unmarshal(system, &merged); err != nil || len(merged.Components) != 5 ||
+		merged.Components[2].Hashes[0] != file.Hashes[0] || merged.Components[3].Name != "linux" {
+		t.Fatalf("package did not survive aggregation: %v %+v", err, merged)
+	}
+	for _, bad := range []string{"linux\n", "linux 1\n", "osixia-atoll 1\n", "linux:amd64 1\nlinux:amd64 2\n"} {
+		write("VERSIONS", bad)
+		if err := generate(root, pkg, "1.2.3"); err == nil {
+			t.Fatalf("accepted invalid VM inventory %q", bad)
+		}
 	}
 }
 

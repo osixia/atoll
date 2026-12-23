@@ -13,6 +13,8 @@
 
 ## Installation depuis l’ISO
 
+- **Inventaire du système** ([§13.3](architecture/mises-a-jour.md#s13-3)). Vérifier sur deux versions de publication construites en VM la concordance avec les paquets et la copie distribuée, puis le retour arrière ([§15](architecture/validation.md#s15)).
+
 - **Heure authentifiée** ([§11.6.3](architecture/reseau.md#s11-6-3)). Sur l’ISO reconstruite, vérifier le démarrage du seul client Chrony d’Atoll, ses droits et la synchronisation NTS réelle, puis les essais du [§15](architecture/validation.md#s15) avec et sans VPN. Mesurer au repos et lors du changement de réseau les réveils, la mémoire et le trafic. Vérifier aussi la conservation de l’heure après extinction.
 
 **À reprendre en priorité sur une installation neuve.** Refaire sans intervention manuelle le parcours jusqu’au bureau d’un Debian créé sans 3D, puis essayer le son et le micro.

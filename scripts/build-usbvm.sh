@@ -31,15 +31,15 @@ sysvm_begin bin/usbvm ./agent/cmd/osixia-atoll-usbvm-agent
 sysvm_packages usbredirect alsa-utils
 sysvm_tools /usr/bin/usbredirect /usr/bin/aplay
 ln -s aplay "$image/usr/bin/arecord"
-install -D -m 0644 "$root/usr/share/alsa/alsa.conf" "$image/usr/share/alsa/alsa.conf"
-cp -r "$root/usr/share/alsa/cards" "$root/usr/share/alsa/pcm" "$image/usr/share/alsa/"
+sysvm_install 0644 "/usr/share/alsa/alsa.conf" "$image/usr/share/alsa/alsa.conf"
+for dir in cards pcm; do sysvm_directory "/usr/share/alsa/$dir" "$image/usr/share/alsa/"; done
 # The firmware of the Bluetooth adapters, those of the tree, as Intel
 # does not declare its own in its module.
 mkdir -p "$image/lib/firmware"
 (cd "$root/lib/firmware" && shopt -s nullglob && cp -rL --parents intel/ibt-* rtl_bt/* mediatek/BT_RAM_CODE_* mediatek/mt7*/BT_RAM_CODE_* qca/rampatch_usb_* qca/nvm_usb_* "$image/lib/firmware/")
-# The packages of the tree the configuration of ALSA and the firmware
-# come from.
-sysvm_tree_files /usr/share/alsa/alsa.conf $(cd "$image/lib/firmware" && find . -type f | sed "s|^\.|/lib/firmware|")
+(cd "$image/lib/firmware" && find . -type f -printf '/lib/firmware/%P\0') >"$work/firmware"
+mapfile -d '' -t firmware <"$work/firmware"
+sysvm_tree_files "${firmware[@]}"
 # The NTFS driver: ntfs3, or ntfs from Linux 7.3 (usbfiles tries both).
 ntfs=ntfs3
 modinfo -b "$base" -k "$release" ntfs3 >/dev/null 2>&1 || ntfs=ntfs

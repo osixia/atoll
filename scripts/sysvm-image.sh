@@ -164,7 +164,8 @@ sysvm_begin() {
 	version="$(bash scripts/version.sh)"
 	versions="$work/VERSIONS"
 	echo "osixia-atoll $version" >"$versions"
-	echo "linux $(dpkg-deb -f "${kernel[0]}" Version)" >>"$versions"
+	: >"$work/taken"
+	: >"$work/kernel-taken"
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/osixia/atoll/contracts/buildinfo.version=$version" -o "$image/init" "$2"
 	# An empty root for unprivileged parsers, with the same static program.
 	# cpio records the hard link once; no second executable in memory.
@@ -190,26 +191,75 @@ sysvm_resolve() {
 	return 1
 }
 
-# sysvm_packages PACKAGE... records the packages of the tree a VM takes
-# its tools from, each with its version.
+# The named packages are prerequisites. VERSIONS comes from the files
+# actually taken, including dependencies outside this list.
 sysvm_packages() {
-	local p version
+	local p
 	for p in "$@"; do
-		version=$(dpkg-query --admindir="$root/var/lib/dpkg" -W -f '${db:Status-Abbrev}${Version}' "$p" 2>/dev/null) || true
-		[[ "$version" == "ii "* ]] || { echo "$p is not in the tree: add it to SYSVM_PACKAGES (scripts/sysvm-image.sh)." >&2; exit 1; }
-		echo "$p ${version#ii }" >>"$versions"
+		[[ $(dpkg-query --admindir="$root/var/lib/dpkg" -W -f '${db:Status-Status}' "$p") == installed ]] ||
+			{ echo "Missing package in the VM tree: $p" >&2; exit 1; }
 	done
 }
 
-# sysvm_tree_files PATH... records the packages of the tree that files
-# copied from it into the image, such as firmware, belong to.
+# dpkg's lists have one path per line. Reject ambiguous paths before
+# converting the NUL-delimited input to that format.
+sysvm_record() {
+	awk -v RS='\0' '/\n/ || /^\.\.(\/|$)/ { print "Invalid VM file: " $0 >"/dev/stderr"; exit 1 }
+		{ print "/" $0 }' >>"$work/taken"
+}
+
+# Record the actual bytes copied through a link (including merged /usr).
 sysvm_tree_files() {
-	local p
-	printf '%s\n' "$@" | awk 'NR == FNR { want[$0] = 1; want["/usr" $0] = 1; next }
-		($0 in want) { f = FILENAME; sub(/.*\//, "", f); sub(/\.list$/, "", f); sub(/:.*/, "", f); print f }' - "$root"/var/lib/dpkg/info/*.list |
-		sort -u | while read -r p; do
-			echo "$p $(dpkg-query --admindir="$root/var/lib/dpkg" -W -f '${Version}' "$p")" >>"$versions"
-		done
+	(($#)) || return 0
+	realpath -ze --relative-to="$root" -- "${@/#/$root}" | sysvm_record
+}
+
+sysvm_install() {
+	local src
+	src=$(sysvm_resolve "$2")
+	sysvm_tree_files "$src"
+	install -D -m "$1" "$root$src" "$3"
+}
+
+# A directory copied with its links preserved: the links themselves
+# belong to a package, their targets need not be present in this image.
+sysvm_directory() {
+	(cd "$root" && find "${1#/}" ! -type d -print0) | sysvm_record || return 1
+	cp -a "$root$1" "$2"
+}
+
+# Join all paths at once with dpkg's file lists, including configuration
+# registered by ucf. Kernel packages are unpacked apart, not installed.
+sysvm_inventory() {
+	local deb pkg
+	dpkg-query --admindir="$root/var/lib/dpkg" -W -f '${db:Status-Status} ${binary:Package} ${Package}:${Architecture} ${Version}\n' |
+		awk '$1=="installed" { print $2, $3, $4 }' >"$work/packages"
+	: >"$work/kernel-files"
+	for deb in "$root"/kernel/*.deb; do
+		pkg=$(dpkg-deb -W --showformat='${Package}:${Architecture} ${Version}' "$deb")
+		# Use the paths only, not the digests.
+		dpkg-deb --ctrl-tarfile "$deb" | tar -xO ./md5sums |
+			awk -v pkg="$pkg" '{print pkg, substr($0,35)}' >>"$work/kernel-files"
+	done
+	awk '
+		FILENAME==ARGV[1] { kernel[$0]=1; next }
+		FILENAME==ARGV[2] { if ($3 in kernel) {print $1, $2; delete kernel[$3]} ; next }
+		FILENAME==ARGV[3] { want[$0]=1; next }
+		FILENAME==ARGV[4] { versions[$1]=$2 " " $3; next }
+		FILENAME==ARGV[5] { if ($2 in want) owner[$2]=$1; next }
+		($0 in want) {
+			p=FILENAME; sub(/.*\//, "", p); sub(/\.list$/, "", p)
+			owner[$0]=p
+		}
+		END {
+			for (f in kernel) {print "Unowned kernel file: " f >"/dev/stderr"; bad=1}
+			for (f in want) {
+				if (!(owner[f] in versions)) {print "Unowned VM file: " f >"/dev/stderr"; bad=1}
+				else print versions[owner[f]]
+			}
+			exit bad
+		}' "$work/kernel-taken" "$work/kernel-files" "$work/taken" "$work/packages" "$root/var/lib/ucf/registry" "$root"/var/lib/dpkg/info/*.list |
+		LC_ALL=C sort -u >>"$versions"
 }
 
 # sysvm_libs [DIR...] -- FILE... lists the libraries the files load, found
@@ -238,14 +288,14 @@ sysvm_libs() {
 sysvm_tools() {
 	local tool lib
 	for tool in "$@"; do
-		install -D -m 0755 "$root$tool" "$image$tool"
+		sysvm_install 0755 "$tool" "$image$tool"
 	done
 	{
 		echo /lib64/ld-linux-x86-64.so.2
 		sysvm_libs -- "${@/#/$root}" || exit 1
 	} | sort -u | while read -r lib; do
 		# Executable, as in the tree: the kernel runs the loader of the tools.
-		install -D -m 0755 "$root$(sysvm_resolve "$lib")" "$image$lib"
+		sysvm_install 0755 "$lib" "$image$lib"
 	done
 }
 
@@ -256,14 +306,14 @@ sysvm_tools() {
 # that loads those plugins and nothing else.
 sysvm_ipsec() {
 	local ipsec=/usr/lib/ipsec lib p
-	install -D -m 0755 "$work/tools$ipsec/charon" "$image$ipsec/charon"
-	install -D -m 0755 "$work/tools/usr/sbin/swanctl" "$image/usr/sbin/swanctl"
+	sysvm_install 0755 "$ipsec/charon" "$image$ipsec/charon"
+	sysvm_install 0755 "/usr/sbin/swanctl" "$image/usr/sbin/swanctl"
 	for lib in "$work/tools$ipsec"/lib*.so.0.0.0; do
-		install -D -m 0755 "$lib" "$image$ipsec/$(basename "$lib")"
+		sysvm_install 0755 "${lib#"$work/tools"}" "$image$ipsec/$(basename "$lib")"
 		ln -sf "$(basename "$lib")" "$image$ipsec/$(basename "$lib" .0.0)"
 	done
 	for p in "$@"; do
-		install -D -m 0755 "$work/tools$ipsec/plugins/libstrongswan-$p.so" "$image$ipsec/plugins/libstrongswan-$p.so"
+		sysvm_install 0755 "$ipsec/plugins/libstrongswan-$p.so" "$image$ipsec/plugins/libstrongswan-$p.so"
 	done
 	{
 		echo /lib64/ld-linux-x86-64.so.2
@@ -272,14 +322,14 @@ sysvm_ipsec() {
 		sysvm_libs "$ipsec" -- "$root$ipsec/charon" "$root/usr/sbin/swanctl" "$root$ipsec"/lib*.so.0.0.0 "${plugins[@]}" || exit 1
 	} | sort -u | while read -r lib; do
 		[[ $lib == "$ipsec"/* ]] && continue
-		install -D -m 0755 "$root$(sysvm_resolve "$lib")" "$image$lib"
+		sysvm_install 0755 "$lib" "$image$lib"
 	done
 	# glibc loads libgcc_s itself to cancel a thread, which strongSwan does:
 	# the loader does not list it, and without it swanctl and charon abort
 	# (found by a tunnel between two containers, 17 November 2026).
 	lib="$root/usr/lib/x86_64-linux-gnu/libgcc_s.so.1"
 	[[ -f "$lib" ]] || { echo "Missing libgcc_s.so.1 in the tree." >&2; exit 1; }
-	install -D -m 0755 "$(readlink -f "$lib")" "$image/usr/lib/x86_64-linux-gnu/libgcc_s.so.1"
+	sysvm_install 0755 "${lib#"$root"}" "$image/usr/lib/x86_64-linux-gnu/libgcc_s.so.1"
 	mkdir -p "$image/etc/swanctl"
 	# MD4, which EAP-MSCHAPv2 hashes the password with, is in the legacy
 	# provider of OpenSSL alone (openssl-provider-legacy). charon logs to its
@@ -302,6 +352,7 @@ sysvm_modules() {
 	done | awk '$1 == "insmod" { print $2 }' | while read -r path; do
 		name="$(basename "$path")"
 		grep -qx "$name" "$image/lib/modules/load" && continue
+		realpath -e --relative-to="$work/root" "$path" >>"$work/kernel-taken"
 		cp "$path" "$image/lib/modules/$name"
 		echo "$name" >>"$image/lib/modules/load"
 	done
@@ -315,6 +366,7 @@ sysvm_card() {
 	for m in "$@"; do
 		while read -r path; do
 			name="$(basename "$path")"
+			realpath -e --relative-to="$work/root" "$path" >>"$work/kernel-taken"
 			cp "$path" "$image/lib/modules/$name"
 			line+=" $name"
 		done < <(modprobe -C /dev/null -d "$base" -S "$release" --show-depends "$m" | awk '$1 == "insmod" { print $2 }')
@@ -333,6 +385,8 @@ sysvm_card() {
 sysvm_finish() {
 	local vmlinuz="$work/root/boot/vmlinuz-$release"
 	[[ -f "$vmlinuz" ]] || vmlinuz="$work/root/usr/lib/modules/$release/vmlinuz"
+	realpath -e --relative-to="$work/root" "$vmlinuz" >>"$work/kernel-taken"
+	sysvm_inventory
 	install -m 0644 "$vmlinuz" "$out/vmlinuz"
 	if [[ -n "${SYSVM_LOG_MODULES:-}" ]]; then : >"$image/lib/modules/log-requests"; fi
 	(cd "$image" && find . -mindepth 1 | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) |

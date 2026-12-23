@@ -30,12 +30,12 @@ sysvm_tools /usr/bin/pdfinfo /usr/bin/pdftoppm
 # The configuration of fontconfig, its links followed in the tree (they are
 # absolute, sysvm_resolve), and the fonts it finds: DejaVu stands for the
 # fonts a PDF names without carrying them.
-install -D -m 0644 "$root/etc/fonts/fonts.conf" "$image/etc/fonts/fonts.conf"
+sysvm_install 0644 "/etc/fonts/fonts.conf" "$image/etc/fonts/fonts.conf"
 mkdir -p "$image/etc/fonts/conf.d" "$image/usr/share/fonts/truetype"
 for conf in "$root"/etc/fonts/conf.d/*.conf; do
-	install -m 0644 "$root$(sysvm_resolve "/etc/fonts/conf.d/$(basename "$conf")")" "$image/etc/fonts/conf.d/"
+	sysvm_install 0644 "${conf#"$root"}" "$image/etc/fonts/conf.d/"
 done
-cp -r "$root/usr/share/fonts/truetype/dejavu" "$image/usr/share/fonts/truetype/"
+sysvm_directory /usr/share/fonts/truetype/dejavu "$image/usr/share/fonts/truetype/"
 [[ -z "$(find "$image/usr/share/fonts" -type l)" ]] || { echo "Links among the fonts." >&2; exit 1; }
 
 # LibreOffice: the root it runs in, from the tree, its absolute links kept,
@@ -51,19 +51,19 @@ mkdir -p "$office"/{proc,dev,tmp,work,etc,usr/lib,usr/share,lib64}
 for dir in usr/lib/libreoffice usr/share/libreoffice etc/libreoffice usr/share/liblangtag usr/share/libnumbertext usr/share/libexttextcat usr/share/fonts; do
 	[[ -d "$root/$dir" ]] || { echo "Missing /$dir in the tree." >&2; exit 1; }
 	mkdir -p "$office/$(dirname "$dir")"
-	cp -a "$root/$dir" "$office/$(dirname "$dir")/"
+	sysvm_directory "/$dir" "$office/$(dirname "$dir")/"
 done
-install -D -m 0644 "$root/etc/fonts/fonts.conf" "$office/etc/fonts/fonts.conf"
+sysvm_install 0644 "/etc/fonts/fonts.conf" "$office/etc/fonts/fonts.conf"
 mkdir -p "$office/etc/fonts/conf.d"
 for conf in "$root"/etc/fonts/conf.d/*.conf; do
-	install -m 0644 "$root$(sysvm_resolve "/etc/fonts/conf.d/$(basename "$conf")")" "$office/etc/fonts/conf.d/"
+	sysvm_install 0644 "${conf#"$root"}" "$office/etc/fonts/conf.d/"
 done
 # The libraries of its programs and modules, from the tree, and the loader;
 # with the modules of NSS that LibreOffice loads by their names alone, for
 # its hashes (without them, no PDF is written), and their signatures.
 nss=/usr/lib/x86_64-linux-gnu
 for lib in libsoftokn3 libfreebl3 libfreeblpriv3; do
-	install -D -m 0644 "$root$nss/$lib.chk" "$office$nss/$lib.chk"
+	sysvm_install 0644 "$nss/$lib.chk" "$office$nss/$lib.chk"
 done
 mapfile -t office_elf < <(find "$root/usr/lib/libreoffice/program" -type f -exec sh -c 'for f; do [ "$(head -c 4 "$f")" = "$(printf "\177ELF")" ] && echo "$f"; done' sh {} +)
 {
@@ -72,7 +72,7 @@ mapfile -t office_elf < <(find "$root/usr/lib/libreoffice/program" -type f -exec
 	sysvm_libs /usr/lib/libreoffice/program -- "${office_elf[@]}" "$root$nss/libsoftokn3.so" "$root$nss/libfreebl3.so" "$root$nss/libfreeblpriv3.so" || exit 1
 } | sort -u | while read -r lib; do
 	[[ $lib == /usr/lib/libreoffice/* ]] && continue
-	install -D -m 0755 "$root$(sysvm_resolve "$lib")" "$office$lib"
+	sysvm_install 0755 "$lib" "$office$lib"
 done
 # Its account, that of the tools (vminit.WorkerUID).
 printf 'root:x:0:0::/:/nonexistent\noffice:x:64001:64001::/work:/nonexistent\n' >"$office/etc/passwd"
