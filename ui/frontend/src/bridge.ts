@@ -357,14 +357,14 @@ export interface Waves { still: boolean; hidden: boolean }
 // (islet_policy.go). nameable: the policy can name it, so its rules can be
 // set; an islet whose publisher is not recognised cannot.
 export type IsletRule = 'microphone' | 'speakers' | 'network' | 'localNetwork' | 'internet' | 'wired' | 'wifi' | 'usb' | 'bluetooth' | 'camera' | 'sendFiles' | 'receiveFiles' | 'receiveAsIs' | 'sendText' | 'receiveText' | 'openUrls' | 'multiScreen' | 'copies';
-export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices' | 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization' | 'secureBoot';
+export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices' | 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization' | 'secureBoot' | 'graphics3d';
 // devices: each part of the rules of its devices the policy imposes, as it
 // gives it, absent the others, as devicePolicy for the whole computer.
 // renewal: what the policy says of the new versions of the islet worked in
 // (backup "yes" or "no" imposed, "" the person's; days 0 without limit).
 // close: the time it is given to close, seconds of its entry (0 without)
 // and default, by its system.
-export interface IsletPolicy { emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
+export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
 export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean }
 
 export interface RequiredIslet {
@@ -400,6 +400,7 @@ export interface State {
   secureJournal?: boolean;
   // The longest the journal of the computer keeps an entry, in days, and
   // the choices offered (ARCHITECTURE.md 13.2); absent out of our ISO.
+  timeServers?: {names: string[]; defaults: string[]; imposed: boolean};
   journalRetention?: {days: number; choices: number[]} | null;
   // The bounded settings of the policy of the person open, changed in the
   // administrator mode only.
@@ -611,6 +612,7 @@ export interface State {
   environmentSecureBoot?: Record<string, boolean>;
   // The policy starts every Linux islet under Secure Boot (isletSecureBoot).
   isletSecureBootRequired?: boolean;
+  isletGraphics3d?: '' | 'on' | 'off';
   // Whether the USB and Bluetooth audio devices really go to the VMs.
   passthrough: boolean;
   // The docks lent without question, plugged in or not (ARCHITECTURE.md 11.6.1).
@@ -763,6 +765,7 @@ interface API {
   SetTransferRule(rule: 'export' | 'import', allowed: boolean): Promise<void>;
   SetAdminCodeRequired(required: boolean): Promise<void>;
   SetSecureJournal(on: boolean): Promise<void>;
+  SetTimeServers(names: string[], imposed: boolean, administrator: boolean): Promise<void>;
   SetJournalRetention(days: number): Promise<void>;
   SetInventoryNumber(number: string): Promise<void>;
   ExportPolicy(device: string, password: string, unprotected: boolean, selection: TransferSelection, administratorCode: string, closeIslets: boolean): Promise<PolicyExport>;
@@ -926,6 +929,8 @@ interface API {
   SetEnvironmentMultiScreen(id: string, on: boolean): Promise<void>;
   SetEnvironmentBackground(id: string, on: boolean): Promise<void>;
   SetEnvironmentVirtualization(id: string, on: boolean): Promise<void>;
+  SetEnvironmentGraphics3D(id: string, on: boolean): Promise<void>;
+  SetIsletGraphics3D(choice: string): Promise<void>;
   SetEnvironmentSecureBoot(id: string, on: boolean): Promise<void>;
   // Chooses the archipelago of an environment.
   SetEnvironmentGroup(id: string, group: string): Promise<void>;

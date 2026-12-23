@@ -1,3 +1,4 @@
+import { TimeServersSection } from '@/components/pages/time-servers';
 import { FixLock, settingRules } from '@/components/admin-rules';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { lockedForAll, setBy } from '@/lib/organization';
@@ -108,6 +109,7 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
     <SpaceSection state={state} busy={busy} run={run}/>
     <DockSettings state={state} busy={busy} run={run}/>
     <LockSettings state={state} busy={busy} run={run}/>
+    <TimeServersSection state={state} busy={busy} run={run}/>
     {administrationShown(state) && <>
       {state.firmware && <FirmwareSection firmware={state.firmware}/>}
       <IsolationSections state={state} busy={busy} run={run} editable/>

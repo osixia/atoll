@@ -118,6 +118,8 @@ type Policy struct {
 	// each instance: imposed off, none may be copied, a frozen image escaping
 	// the updates of the organisation.
 	IsletCopies *Setting[Permission] `json:"isletCopies,omitempty"`
+	// IsletGraphics3D applies to all Linux AMD64 islets (Graphics3DOf).
+	IsletGraphics3D *Setting[bool] `json:"isletGraphics3d,omitempty"`
 	// IsletSecureBoot starts every Linux islet of the person under Secure
 	// Boot (Islet.SecureBoot, SecureBootOf): imposed on, no islet starts
 	// without it, whatever its own entry says.

@@ -169,3 +169,8 @@ func (c *Client) CancelVaultChange(ctx context.Context, ticket string) error {
 var organizationSees = map[agentv1.OrganizationView]string{
 	agentv1.OrganizationView_ORGANIZATION_VIEW_STANDARD: "state",
 }
+
+// SetTimeServers changes only the unlocked list, even outside administrator mode.
+func (c *Client) SetTimeServers(ctx context.Context, names []string) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_TIME_SERVERS, TimeServers: names})
+}

@@ -14,10 +14,10 @@ import (
 	"github.com/osixia/atoll/agent/internal/gate"
 )
 
-// The time of the computer behind the firewall VM (ARCHITECTURE.md
+// In an added session only, the time of the computer behind the firewall VM (ARCHITECTURE.md
 // 11.6.3): the servers the network gives by DHCP, otherwise those of the
-// system (the fallback servers of systemd-timesyncd), until the MDM gives
-// its own. osixia-atoll-agent resolves their names outside the tunnels, then gives
+// system (the fallback servers of systemd-timesyncd). The agent resolves the names outside
+// the tunnels and gives
 // the same addresses to the firewall VM, which opens them by UDP 123 only,
 // and to systemd-timesyncd, which asks those alone.
 
@@ -34,6 +34,7 @@ const (
 
 // clock are the time servers of the computer.
 type clock struct {
+	nts ntsState
 	// fallback are the servers of the system, read once.
 	fallback []string
 	// names are resolved outside the tunnels, into addresses, the only

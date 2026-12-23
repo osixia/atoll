@@ -81,6 +81,14 @@ func Validate(p *fwvmv1.Plan) error {
 				return fmt.Errorf("environment %d: internal destination %q", e.Index, s)
 			}
 		}
+		if len(e.Nts) > 4 || len(e.Nts) > 0 && e.Index != HostIndex {
+			return errors.New("invalid time server list")
+		}
+		for i, s := range e.Nts {
+			if a, err := netip.ParseAddr(s); err != nil || !a.Is4() || !a.IsGlobalUnicast() || slices.Contains(e.Nts[:i], s) {
+				return errors.New("invalid time server")
+			}
+		}
 		for _, s := range e.Probes {
 			if a, err := netip.ParseAddrPort(s); err != nil || a.Port() == 0 || !Private(netip.PrefixFrom(a.Addr(), 32)) {
 				return fmt.Errorf("environment %d: probe %q", e.Index, s)
@@ -203,6 +211,9 @@ func Widens(former, next *fwvmv1.Plan) bool {
 }
 
 func widensEnvironment(f, n *fwvmv1.Environment) bool {
+	if !allIn(f.Nts, n.Nts) {
+		return false
+	}
 	if f.Closed {
 		// Nothing passed but its exceptions, which stay.
 		return allIn(f.Direct, n.Direct) && allIn(f.Probes, n.Probes) && sameRoutes(f.Dns, n.Dns, true)

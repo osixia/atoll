@@ -53,9 +53,9 @@ func (d *managedIslet) withTPM(ctx context.Context, id string, raw []byte, virsh
 
 // Only a cold start needs a new swtpm. Its persistent state is inside the
 // published vault and its socket directory lives only as long as the unit.
-func (d *managedIslet) startCompanions(ctx context.Context, id string) (stopAll func(), resultErr error) {
+func (d *managedIslet) startCompanions(ctx context.Context, id, node string) (stopAll func(), resultErr error) {
 	if uid := int(d.display.hypervisorUID); runtimeIsletUID(uid) {
-		if err := prepareIsletIdentity(ctx, uid); err != nil {
+		if err := prepareIsletIdentity(ctx, uid, node != ""); err != nil {
 			return nil, err
 		}
 	}
@@ -66,6 +66,22 @@ func (d *managedIslet) startCompanions(ctx context.Context, id string) (stopAll 
 	raw, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
 	if err != nil {
 		return nil, err
+	}
+	definition, changed, err := isletdomain.WithGraphics3D(raw, node)
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		if _, err := sysvm.Virsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
+			return nil, err
+		}
+		raw, err = sysvm.Virsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
+		if err != nil {
+			return nil, err
+		}
+		if _, changed, err := isletdomain.WithGraphics3D(raw, node); err != nil || changed {
+			return nil, errors.New("libvirt did not keep the graphics of the islet")
+		}
 	}
 	b, err := managedDiskDefinition(raw, id, d.uuid, d.display.hypervisorUID, diskForStart)
 	if err != nil {

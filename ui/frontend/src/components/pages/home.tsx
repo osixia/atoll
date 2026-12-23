@@ -1,6 +1,7 @@
 import { UserCog } from 'lucide-react';
 import { ArchipelagoLock, PolicyRuleRow, FixLock, settingRules } from '@/components/admin-rules';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { lockedForAll } from '@/lib/organization';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -222,12 +223,24 @@ function IsletSecureBootRule({state, busy, run}: {state: State; busy: boolean; r
 // In the administrator mode, under the islets: what has no button of its own.
 function HomeAdministration({state, busy, run}: {state: State; busy: boolean; run: (action: () => Promise<void>) => Promise<void>}) {
   if (!settingRules(state)) return null;
+  const graphicsLocked = lockedForAll(state, 'isletGraphics3d');
   const imposed = !!state.homeOrderImposed?.groups;
   const atStart = state.environments.find(e => e.id === state.defaultIslet);
   return <SettingsSection icon={<UserCog/>} title="Administration">
     {/* Forbidden, « Ajouter » is no longer shown, nor « Retirer » on an islet. */}
     <PolicyRuleRow row={{rule: 'isletChanges', title: 'Autoriser à ajouter et retirer des îlots', description: 'Sinon, « Ajouter » disparaît de l’accueil.', forbidden: !!state.isletChangesRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletChanges')}/>
     <IsletSecureBootRule state={state} busy={busy} run={run}/>
+    <SettingsRow title="Accélération 3D des îlots Linux" htmlFor="islet-graphics-3d"
+      description={`Le réglage s’applique après fermeture et réouverture. Si la 3D est interdite pour un îlot, elle le reste.${graphicsLocked ? ' Réglage fixé par votre organisation.' : ''}`}>
+      <Select value={state.isletGraphics3d || 'choice'} disabled={busy || graphicsLocked} onValueChange={choice => void run(() => api().SetIsletGraphics3D(choice))}>
+        <SelectTrigger id="islet-graphics-3d" className="w-56"><SelectValue/></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="choice">Au choix par îlot</SelectItem>
+          <SelectItem value="on">Activée pour tous</SelectItem>
+          <SelectItem value="off">Désactivée pour tous</SelectItem>
+        </SelectContent>
+      </Select>
+    </SettingsRow>
     <PolicyRuleRow row={{rule: 'isletCopies', title: 'Autoriser les copies d’îlots', description: 'Sinon, « Faire une copie » disparaît du menu de chaque îlot.', forbidden: !!state.isletCopiesRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletCopies')}/>
     <SettingsRow title="Ordre des archipels" description="Leur ordre entre eux à l’accueil, tel qu’il est maintenant.">
       <FixLock state={state} setting="homeOrder" what="l’ordre des archipels" imposed={imposed} busy={busy} run={run}/>

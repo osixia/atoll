@@ -666,7 +666,9 @@ func main() {
 	// firewall VM, with the network VM; otherwise, the time servers it
 	// opened go.
 	users := append(slices.Clone(envs), vpn.HostEnvironment)
-	if !driver.NetworkVM {
+	if iso {
+		driver.TimeServers = func() []string { return policies.Computer().TimeServerNames() }
+	} else if !driver.NetworkVM {
 		vpn.ForgetTimeServers(ctx)
 	}
 	if networkVM != nil {

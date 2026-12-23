@@ -242,3 +242,50 @@ func TestDesktopTrialUnpluggedBackgroundAtLock(t *testing.T) {
 		t.Fatal("after unlock the hidden islet took the remaining screen")
 	}
 }
+
+func TestDesktopTrialGraphics3D(t *testing.T) {
+	a, api := trialIslets(t, islets.Record{ID: "debian", Instance: "bureau", System: "linux", Architecture: "amd64"}, islets.Record{ID: "windows", Instance: "travail", System: "windows"}, islets.Record{ID: "ubuntu", Instance: "essai", System: "linux", Architecture: "arm64"})
+	state := a.isletPolicies()
+	if g := state["debian"].Graphics3D; g == nil || !*g || a.isletGraphics3D() != "" {
+		t.Fatal("expected 3D enabled by default")
+	}
+	for _, id := range []string{"windows", "ubuntu"} {
+		if state[id].Graphics3D != nil || api.SetEnvironmentGraphics3D(id, true) == nil || api.FixIsletSetting(id, "graphics3d", true) == nil {
+			t.Fatalf("unsupported islet %s accepted 3D", id)
+		}
+	}
+	if err := api.SetEnvironmentGraphics3D("debian", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.FixIsletSetting("debian", "graphics3d", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.SetIsletGraphics3D("on"); err != nil {
+		t.Fatal(err)
+	}
+	locked := a.isletPolicies()["debian"]
+	if *locked.Graphics3D || !slices.Contains(locked.Imposed, "graphics3d") || a.isletGraphics3D() != "on" {
+		t.Fatalf("expected individual prohibition: %+v", locked)
+	}
+	if err := api.FixIsletSetting("debian", "graphics3d", false); err != nil {
+		t.Fatal(err)
+	}
+	if !*a.isletPolicies()["debian"].Graphics3D {
+		t.Fatal("global requirement not restored")
+	}
+	if err := api.SetIsletGraphics3D("off"); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.SetEnvironmentGraphics3D("debian", true); err != errImposed || a.isletGraphics3D() != "off" || *a.isletPolicies()["debian"].Graphics3D {
+		t.Fatalf("global prohibition: %v", err)
+	}
+	if err := api.SetIsletGraphics3D("choice"); err != nil {
+		t.Fatal(err)
+	}
+	if *a.isletPolicies()["debian"].Graphics3D || a.isletGraphics3D() != "" {
+		t.Fatal("personal choice lost")
+	}
+	if err := api.SetIsletGraphics3D("invalid"); err == nil {
+		t.Fatal("accepted invalid global rule")
+	}
+}

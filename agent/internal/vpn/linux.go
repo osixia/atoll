@@ -97,6 +97,8 @@ type Linux struct {
 	// Wake asks the service for a refresh, when a presence on the network of
 	// an organisation is proved or lost.
 	Wake func()
+	// TimeServers supplies the current NTS policy only on our ISO.
+	TimeServers func() []string
 	// clock are the time servers of the computer (clock.go).
 	clock clock
 	// Portal puts the captive portal VM behind the firewall
@@ -396,7 +398,11 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 	}
 	// No longer behind the firewall VM, the computer asks the time of its
 	// own servers again.
-	if !l.NetworkVM && l.clock.given != "" {
+	if l.TimeServers != nil {
+		if err := l.selectTimeServers(ctx); err != nil {
+			return err
+		}
+	} else if !l.NetworkVM && l.clock.given != "" {
 		forgetTimeServers(ctx, l.run)
 		l.clock = clock{fallback: l.clock.fallback}
 	}
@@ -674,6 +680,9 @@ func retryDelay(tries int) time.Duration {
 // another network: each tries again at the next refresh, its delay growing
 // from the start again, and is connecting again.
 func (l *Linux) Retry() {
+	if l.TimeServers != nil {
+		l.clock.at = time.Time{}
+	}
 	for id := range l.lastTry {
 		l.lastTry[id] = time.Time{}
 	}
@@ -716,7 +725,11 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 		l.closedTunnels(vpns)
 		return l.nftKept(ctx, l.Rules(vpns))
 	}
-	if l.NetworkVM && l.Upstream != nil {
+	if l.TimeServers != nil {
+		if err := l.resolveTime(ctx, dns); err != nil {
+			return err
+		}
+	} else if l.NetworkVM && l.Upstream != nil {
 		l.tick(ctx, dns)
 	}
 	l.followPresence(vpns)
@@ -847,6 +860,9 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 		l.needsApply = true
 		return err
 	}
+	if l.TimeServers != nil && vpns != nil {
+		l.startTime(ctx)
+	}
 	return nil
 }
 
@@ -854,7 +870,11 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 // environment is the firewall VM's (package gate), the host only routing
 // its uplink and, behind it, keeping its own traffic to its link.
 func (l *Linux) Rules(vpns []*agentv1.Vpn) string {
-	return uplinkRules(vpns != nil, l.NetworkVM, l.ExtraLinks)
+	rules := uplinkRules(vpns != nil, l.NetworkVM, l.ExtraLinks)
+	if l.TimeServers != nil {
+		rules += l.timeRules(vpns != nil)
+	}
+	return rules
 }
 
 // EnableForwarding is explicit agent startup setup, not a UI operation.

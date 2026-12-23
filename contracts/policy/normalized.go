@@ -30,6 +30,7 @@ func (p Policy) Normalized() Policy {
 	n.WiFiNetworks, n.CableAccount = p.OrgWiFisNow(), fold(p.CableAccount, all)
 	n.WiFi, n.Cable, n.Bluetooth = fold(p.WiFi, all), fold(p.Cable, all), fold(p.Bluetooth, all)
 	n.IsletCopies = fold(p.IsletCopies, all)
+	n.IsletGraphics3D = fold(p.IsletGraphics3D, all)
 	n.IsletSecureBoot = fold(p.IsletSecureBoot, all)
 	n.IsletChanges = fold(p.IsletChanges, all)
 	n.BatteryPercentage, n.WavesHidden, n.WavesStill, n.HomeCards = fold(p.BatteryPercentage, all), fold(p.WavesHidden, all), fold(p.WavesStill, all), fold(p.HomeCards, all)

@@ -402,7 +402,9 @@ type Environment struct {
 	// Probes: addresses and ports, TCP, it reaches outside its tunnels even
 	// when required or closed, the pages that prove the computer is on the
 	// network of an organisation; for the computer only.
-	Probes        []string `protobuf:"bytes,12,rep,name=probes,proto3" json:"probes,omitempty"`
+	Probes []string `protobuf:"bytes,12,rep,name=probes,proto3" json:"probes,omitempty"`
+	// IPv4 addresses of the computer's NTS servers. Only TCP 4460 and UDP 123.
+	Nts           []string `protobuf:"bytes,13,rep,name=nts,proto3" json:"nts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -517,6 +519,13 @@ func (x *Environment) GetInternal() []string {
 func (x *Environment) GetProbes() []string {
 	if x != nil {
 		return x.Probes
+	}
+	return nil
+}
+
+func (x *Environment) GetNts() []string {
+	if x != nil {
+		return x.Nts
 	}
 	return nil
 }
@@ -641,7 +650,7 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	"\x06closed\x18\x02 \x01(\bR\x06closed\x12E\n" +
 	"\fenvironments\x18\x03 \x03(\v2!.osixia.atoll.fwvm.v1.EnvironmentR\fenvironments\x12\x18\n" +
 	"\aservers\x18\x04 \x03(\tR\aservers\x12\x1c\n" +
-	"\tresolvers\x18\x05 \x03(\tR\tresolvers\"\xc6\x02\n" +
+	"\tresolvers\x18\x05 \x03(\tR\tresolvers\"\xd8\x02\n" +
 	"\vEnvironment\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x16\n" +
 	"\x06closed\x18\x02 \x01(\bR\x06closed\x12\x1a\n" +
@@ -656,7 +665,8 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"webNetwork\x12\x1a\n" +
 	"\binternal\x18\v \x03(\tR\binternal\x12\x16\n" +
-	"\x06probes\x18\f \x03(\tR\x06probes\"\x9a\x01\n" +
+	"\x06probes\x18\f \x03(\tR\x06probes\x12\x10\n" +
+	"\x03nts\x18\r \x03(\tR\x03nts\"\x9a\x01\n" +
 	"\bDnsRoute\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x12\n" +

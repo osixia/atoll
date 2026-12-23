@@ -124,7 +124,7 @@ func checkAccountNSS(ctx context.Context, database, key, name, number, home stri
 	return nil
 }
 
-func prepareIsletIdentity(ctx context.Context, uid int) error {
+func prepareIsletIdentity(ctx context.Context, uid int, render bool) error {
 	if !runtimeIsletUID(uid) {
 		return errors.New("invalid runtime islet UID")
 	}
@@ -151,10 +151,9 @@ func prepareIsletIdentity(ctx context.Context, uid int) error {
 			return err
 		}
 	}
-	for _, groupName := range []string{name, "kvm", "render", agentipc.IsletsGroup} {
-		if err := identityRecord(root, name+":"+groupName+".membership", "{}\n"); err != nil {
-			return err
-		}
+	groups, err := publishIsletGroups(root, name, render)
+	if err != nil {
+		return err
 	}
 	if err := checkIdentityNSS(ctx, "passwd", number, name, number, true); err != nil {
 		return err
@@ -168,11 +167,8 @@ func prepareIsletIdentity(ctx context.Context, uid int) error {
 	}
 	actual := strings.Fields(string(out))
 	expected := []string{number}
-	for _, groupName := range []string{"kvm", "render", agentipc.IsletsGroup} {
+	for _, groupName := range groups {
 		group, err := user.LookupGroup(groupName)
-		if groupName == "render" && errors.Is(err, user.UnknownGroupError(groupName)) && !renderNodePresent() {
-			continue
-		}
 		if err != nil || !slices.Contains(actual, group.Gid) {
 			return fmt.Errorf("runtime islet identity does not have group %s", groupName)
 		}
@@ -184,6 +180,23 @@ func prepareIsletIdentity(ctx context.Context, uid int) error {
 		}
 	}
 	return nil
+}
+
+// Remove the previous grant before checking the actual groups through NSS.
+// A failure to revoke prevents the next start.
+func publishIsletGroups(root *os.Root, name string, render bool) ([]string, error) {
+	groups := []string{"kvm", agentipc.IsletsGroup}
+	if render {
+		groups = append(groups, "render")
+	} else if err := root.Remove(name + ":render.membership"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, groupName := range append(groups, name) {
+		if err := identityRecord(root, name+":"+groupName+".membership", "{}\n"); err != nil {
+			return nil, err
+		}
+	}
+	return groups, nil
 }
 
 func renderNodePresent() bool {

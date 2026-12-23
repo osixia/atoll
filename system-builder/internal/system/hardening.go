@@ -52,7 +52,7 @@ const varOptionsUnit = "osixia-atoll-var-options.service"
 // runs (ARCHITECTURE.md 13.3), its timers fetching lists for nothing; the
 // checks of ext4 under LVM, of which there is none; Ctrl+Alt+Del, which
 // would restart the computer from a console.
-var maskedUnits = []string{"apt-daily.timer", "apt-daily-upgrade.timer", "e2scrub_all.timer", "e2scrub_reap.service", "ctrl-alt-del.target"}
+var maskedUnits = []string{"chrony.service", "apt-daily.timer", "apt-daily-upgrade.timer", "e2scrub_all.timer", "e2scrub_reap.service", "ctrl-alt-del.target"}
 
 // rebootBusPolicy keeps for root the methods of logind that choose the next
 // start: the session, an active one, could otherwise start the previous
@@ -77,6 +77,8 @@ const rebootBusPolicy = `<busconfig>
 func hardenedFiles() []treeFile {
 	files := []treeFile{
 		{Path: "etc/fstab", Content: fstab},
+		{Path: "usr/lib/systemd/system/osixia-atoll-time.service", Content: timeService},
+		{Path: "usr/lib/osixia-atoll/time-nsswitch.conf", Content: "passwd: files\ngroup: files\nhosts: files\n"},
 		{Path: "usr/lib/sysusers.d/" + procGroup + ".conf", Content: fmt.Sprintf("g %s %d\n", procGroup, procGroupGID)},
 		{Path: "usr/lib/systemd/system/" + varOptionsUnit, Content: "[Unit]\n" +
 			"Description=Mount /var without devices, setuid programs nor programs\n" +
@@ -202,8 +204,7 @@ var enabledUnitsKept = map[string]string{
 	"dbus-org.freedesktop.resolve1.service":                "systemd-resolved",
 	"sockets.target.wants/systemd-resolved-varlink.socket": "systemd-resolved",
 	"sockets.target.wants/systemd-resolved-monitor.socket": "systemd-resolved",
-	"sysinit.target.wants/systemd-timesyncd.service":       "systemd-timesyncd",
-	"dbus-org.freedesktop.timesync1.service":               "systemd-timesyncd",
+	"chronyd.service": "chrony", // alias of the masked distribution service
 	// The battery and the energy profiles the bar shows.
 	"graphical.target.wants/upower.service":                "upower",
 	"graphical.target.wants/power-profiles-daemon.service": "power-profiles-daemon",

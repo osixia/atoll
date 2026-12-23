@@ -151,7 +151,7 @@ func loadPerson(path string) (policy.Policy, error) {
 }
 
 // computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "adminKeyRequired", "secureJournal", "journalRetention"}
+var computerKeys = []string{"imposed", "timeServers", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "adminKeyRequired", "secureJournal", "journalRetention"}
 
 // loadComputer reads the configuration of the computer strictly; a file of
 // the policy of the computer there was before, under the same name, keeps
@@ -439,6 +439,30 @@ func (s *Store) setComputer(p policy.Computer, mode policy.WriteMode) (bool, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setComputerLocked(p, mode)
+}
+
+// SetTimeServers is the only computer setting this request may change.
+// The check and the write share the lock with local and MDM policy edits.
+func (s *Store) SetTimeServers(names []string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.computerNow()
+	if c.TimeServersImposed() {
+		return false, policy.Refused(errors.New("Serveurs d’heure fixés par l’administrateur."), policy.SetBy(c.Locked, "timeServers"), "Serveurs d’heure fixés par votre organisation.")
+	}
+	c = c.Normalized()
+	c.TimeServers = nil
+	if len(names) > 0 {
+		if err := policy.ValidateTimeServers(names); err != nil {
+			return false, err
+		}
+		c.TimeServers = &policy.Setting[[]string]{Value: slices.Clone(names)}
+	}
+	return s.setComputerLocked(c, policy.Administer)
+}
+
+func (s *Store) setComputerLocked(p policy.Computer, mode policy.WriteMode) (bool, error) {
 	p, err := policy.LocalizeComputer(s.computer, p, s.mdm.computerLayer(), mode)
 	if err != nil {
 		return false, err

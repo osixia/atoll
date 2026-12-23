@@ -148,3 +148,19 @@ func TestEnabledUnits(t *testing.T) {
 		}
 	}
 }
+
+func TestTimeService(t *testing.T) {
+	files := hardenedTree(t)
+	if files["etc/systemd/system/chrony.service"].Link != "/dev/null" {
+		t.Fatal("distribution time sources still enabled")
+	}
+	unit := files["usr/lib/systemd/system/osixia-atoll-time.service"].Content
+	for _, line := range []string{"User=_chrony", "CapabilityBoundingSet=CAP_SYS_TIME", "/usr/sbin/chronyd -U -n -4", "/run/osixia-atoll/time/hosts:/etc/hosts", "/run/osixia-atoll/time/chrony.conf:/etc/chrony/chrony.conf", "time-nsswitch.conf:/etc/nsswitch.conf"} {
+		if !strings.Contains(unit, line) {
+			t.Fatal(line)
+		}
+	}
+	if !strings.Contains(files["usr/lib/osixia-atoll/time-nsswitch.conf"].Content, "hosts: files\n") {
+		t.Fatal("second DNS lookup possible")
+	}
+}

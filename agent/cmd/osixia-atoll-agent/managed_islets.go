@@ -371,7 +371,7 @@ func (m *managedIslets) prepare(ctx context.Context, id string, d *managedIslet)
 		if uid != isletUIDBase+index {
 			return errors.New("the islet UID does not match its reservation")
 		}
-		if err := prepareIsletIdentity(ctx, uid); err != nil {
+		if err := prepareIsletIdentity(ctx, uid, false); err != nil {
 			return err
 		}
 	}
@@ -1249,7 +1249,8 @@ func withManagedIslets(
 						if !coldPrepared {
 							return nil, errors.New("Cet îlot vient de s’éteindre. Réessayez.")
 						}
-						stop, err := domain.startCompanions(ctx, request.Environment)
+						node := managedRenderNodeFor(owners.Entries(), request, policyNow(), renderNodePresent())
+						stop, err := domain.startCompanions(ctx, request.Environment, node)
 						if err != nil {
 							log.Printf("managed islet %s: start companions: %.600q", request.Environment, err)
 							return nil, errors.New("Impossible de préparer cet îlot pour le démarrage. Réessayez.")

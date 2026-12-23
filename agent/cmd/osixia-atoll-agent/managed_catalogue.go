@@ -108,11 +108,7 @@ func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys 
 		// under its identity at each cold start (managed_tpm.go).
 		TPMSocket: agentipc.ManagedTPMSocket(entry.ID),
 	}
-	// The account is in the render group (ARCHITECTURE.md 11.1), libvirt
-	// labelling only the copy of the node in the private /dev of the QEMU.
-	if managedRender3D(m, renderNodePresent()) {
-		domain.Render3D, domain.Render = true, managedRenderNode
-	}
+	// Start in 2D. Only the agent at cold start can grant GPU access.
 	definition, err := domain.Definition(m.System)
 	if err != nil {
 		return "", err
@@ -128,7 +124,7 @@ func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys 
 		}
 		return nil
 	}
-	if err := prepareIsletIdentity(ctx, int(uid)); err != nil {
+	if err := prepareIsletIdentity(ctx, int(uid), false); err != nil {
 		return "", err
 	}
 	if err := ask(ctx, vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE, nil); err != nil {
@@ -183,13 +179,6 @@ func defineManagedCatalogueIslet(ctx context.Context, entry envlist.Entry, keys 
 	}
 	retain = true
 	return domainUUID, nil
-}
-
-// managedRender3D tells whether an islet gets 3D: only a Linux one whose
-// verified manifest wishes it (ARCHITECTURE.md 11.3), on a computer with a
-// render node, without which its QEMU could not start.
-func managedRender3D(m isletfile.Manifest, renderNode bool) bool {
-	return m.Wishes.Graphics3D && m.System == "linux" && m.Architecture == "amd64" && renderNode
 }
 
 // Check at reservation completion and again immediately before definition:

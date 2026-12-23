@@ -584,6 +584,8 @@ const (
 	// beside it; its configuration of the organization applied as an import
 	// by the administrator. What changed in Response.organization_changes.
 	Action_ACTION_IMPORT_ORGANIZATION_FILE Action = 194
+	// Change only the unlocked time sources. Locks require ACTION_SET_COMPUTER.
+	Action_ACTION_SET_TIME_SERVERS Action = 212
 )
 
 // Enum value maps for Action.
@@ -768,6 +770,7 @@ var (
 		192: "ACTION_ENROLLMENT_WRITE_REQUEST",
 		193: "ACTION_ENROLLMENT_READ_RESPONSE",
 		194: "ACTION_IMPORT_ORGANIZATION_FILE",
+		212: "ACTION_SET_TIME_SERVERS",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -949,6 +952,7 @@ var (
 		"ACTION_ENROLLMENT_WRITE_REQUEST":     192,
 		"ACTION_ENROLLMENT_READ_RESPONSE":     193,
 		"ACTION_IMPORT_ORGANIZATION_FILE":     194,
+		"ACTION_SET_TIME_SERVERS":             212,
 	}
 )
 
@@ -2638,8 +2642,12 @@ type Request struct {
 	ConfirmIsletReset bool `protobuf:"varint,136,opt,name=confirm_islet_reset,json=confirmIsletReset,proto3" json:"confirm_islet_reset,omitempty"`
 	// Confirmation of the exact set of unused common images previously offered.
 	IsletCleanupToken string `protobuf:"bytes,137,opt,name=islet_cleanup_token,json=isletCleanupToken,proto3" json:"islet_cleanup_token,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// ACTION_SET_TIME_SERVERS: the entire list, empty for the product defaults.
+	TimeServers []string `protobuf:"bytes,152,rep,name=time_servers,json=timeServers,proto3" json:"time_servers,omitempty"`
+	// ACTION_MANAGED_ISLET_START: personal choice for Linux AMD64, subject to policy.
+	Graphics_3D   *bool `protobuf:"varint,151,opt,name=graphics_3d,json=graphics3d,proto3,oneof" json:"graphics_3d,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -3328,6 +3336,20 @@ func (x *Request) GetIsletCleanupToken() string {
 		return x.IsletCleanupToken
 	}
 	return ""
+}
+
+func (x *Request) GetTimeServers() []string {
+	if x != nil {
+		return x.TimeServers
+	}
+	return nil
+}
+
+func (x *Request) GetGraphics_3D() bool {
+	if x != nil && x.Graphics_3D != nil {
+		return *x.Graphics_3D
+	}
+	return false
 }
 
 // DeviceRules are the rules of the person for the devices (ARCHITECTURE.md
@@ -11122,7 +11144,7 @@ var File_osixia_atoll_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xec#\n" +
+	"!osixia/atoll/agent/v1/agent.proto\x12\x15osixia.atoll.agent.v1\x1a#osixia/atoll/update/v1/update.proto\"\xc7$\n" +
 	"\aRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x125\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1d.osixia.atoll.agent.v1.ActionR\x06action\x12,\n" +
@@ -11229,7 +11251,11 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x15system_update_version\x18\x86\x01 \x01(\tR\x13systemUpdateVersion\x12=\n" +
 	"\x06energy\x18\x87\x01 \x01(\v2$.osixia.atoll.agent.v1.EnergyChoicesR\x06energy\x12/\n" +
 	"\x13confirm_islet_reset\x18\x88\x01 \x01(\bR\x11confirmIsletReset\x12/\n" +
-	"\x13islet_cleanup_token\x18\x89\x01 \x01(\tR\x11isletCleanupTokenJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YJ\x06\b\x84\x01\x10\x85\x01J\x06\b\x85\x01\x10\x86\x01R\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restartR\x0fsystem_manifestR\x10system_signature\"\xfb\x01\n" +
+	"\x13islet_cleanup_token\x18\x89\x01 \x01(\tR\x11isletCleanupToken\x12\"\n" +
+	"\ftime_servers\x18\x98\x01 \x03(\tR\vtimeServers\x12%\n" +
+	"\vgraphics_3d\x18\x97\x01 \x01(\bH\x00R\n" +
+	"graphics3d\x88\x01\x01B\x0e\n" +
+	"\f_graphics_3dJ\x04\b\x19\x10\x1aJ\x04\b\x1d\x10\x1eJ\x04\b/\x100J\x04\b8\x109J\x04\b9\x10:J\x04\bM\x10NJ\x04\bQ\x10RJ\x04\bR\x10SJ\x04\bX\x10YJ\x06\b\x84\x01\x10\x85\x01J\x06\b\x85\x01\x10\x86\x01R\vpublic_nameR\fpolicy_levelR\x0epolicy_imposedR\vupdate_ruleR\vupdate_daysR\x14lock_install_updatesR\x19package_updates_availableR\x15system_update_restartR\x0fsystem_manifestR\x10system_signature\"\xfb\x01\n" +
 	"\vDeviceRules\x12@\n" +
 	"\bcomputer\x18\x01 \x01(\v2$.osixia.atoll.agent.v1.DeviceRuleSetR\bcomputer\x12F\n" +
 	"\x06islets\x18\x02 \x03(\v2..osixia.atoll.agent.v1.DeviceRules.IsletsEntryR\x06islets\x1ab\n" +
@@ -12043,7 +12069,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xdd+\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\xfb+\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -12224,7 +12250,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x17ACTION_SET_PORTAL_PAGES\x10\xbf\x01\x12$\n" +
 	"\x1fACTION_ENROLLMENT_WRITE_REQUEST\x10\xc0\x01\x12$\n" +
 	"\x1fACTION_ENROLLMENT_READ_RESPONSE\x10\xc1\x01\x12$\n" +
-	"\x1fACTION_IMPORT_ORGANIZATION_FILE\x10\xc2\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
+	"\x1fACTION_IMPORT_ORGANIZATION_FILE\x10\xc2\x01\x12\x1c\n" +
+	"\x17ACTION_SET_TIME_SERVERS\x10\xd4\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +
@@ -12621,6 +12648,7 @@ func file_osixia_atoll_agent_v1_agent_proto_init() {
 	if File_osixia_atoll_agent_v1_agent_proto != nil {
 		return
 	}
+	file_osixia_atoll_agent_v1_agent_proto_msgTypes[0].OneofWrappers = []any{}
 	file_osixia_atoll_agent_v1_agent_proto_msgTypes[36].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

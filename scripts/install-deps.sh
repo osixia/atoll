@@ -52,6 +52,9 @@ packages=(
 	zstd
 	# the Debian packages of Osixia Atoll (scripts/packages.sh, ARCHITECTURE.md 13.3)
 	debhelper dpkg-dev dh-apparmor
+	# chrony is installed only inside the ISO (osixia-atoll-station in
+	# debian/control). Installing it here would replace the developer's
+	# time service.
 	# the system of our ISO (osixia-atoll-system, ARCHITECTURE.md 13.3): its
 	# Debian trees, and that of the images of the system VMs (scripts/sysvm-image.sh),
 	# built without root in a user namespace

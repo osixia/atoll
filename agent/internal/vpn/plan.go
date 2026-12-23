@@ -149,8 +149,7 @@ func (l *Linux) all() []string {
 // it requires one that is down: the names of the servers of the tunnels,
 // which it resolves for the VPN VM, and the time, without which the
 // certificates fail and the servers refuse the handshake (ARCHITECTURE.md
-// 11.6.3). A network that lies to them gets a tunnel that does not open or
-// a wrong time: a failure, not a leak.
+// 11.6.3). On the ISO chrony authenticates time even outside the tunnels.
 func (l *Linux) exceptions(e *fwvmv1.Environment, vpns []*agentv1.Vpn) {
 	names := map[string]bool{}
 	for _, v := range vpns {
@@ -171,7 +170,11 @@ func (l *Linux) exceptions(e *fwvmv1.Environment, vpns []*agentv1.Vpn) {
 	// First, before the routes of the tunnels.
 	e.Dns = append(direct, e.Dns...)
 	for _, a := range l.clock.addresses {
-		e.Direct = append(e.Direct, netip.AddrPortFrom(a, 123).String())
+		if l.TimeServers != nil {
+			e.Nts = append(e.Nts, a.String())
+		} else {
+			e.Direct = append(e.Direct, netip.AddrPortFrom(a, 123).String())
+		}
 	}
 	// At the office only, the DNS of the connections whose page has a name,
 	// which osixia-atoll-agent asks directly to follow a server moved.

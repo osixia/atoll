@@ -42,6 +42,8 @@ type Libvirt struct {
 	// Not sent yet: the request has no field for it before make proto
 	// (AVANCEMENT.md, « Démarrage vérifié des îlots Linux »).
 	SecureBoot func(id string) (on, chosen bool)
+	// Graphics3D gives only the personal choice. The agent applies the policy.
+	Graphics3D func(id string) (on, chosen bool)
 	mu         sync.Mutex
 	viewers    map[string]context.CancelFunc
 	// shown counts the Show and Hide of each islet: a viewer shown again
@@ -61,6 +63,11 @@ func (l *Libvirt) State(ctx context.Context, id string) (State, error) {
 
 // Start starts the VM, or resumes it; osixia-atoll-agent decides how.
 func (l *Libvirt) Start(ctx context.Context, id string) error {
+	_, err := (agentipc.Client{}).Call(ctx, l.startRequest(id))
+	return err
+}
+
+func (l *Libvirt) startRequest(id string) *agentv1.Request {
 	// Its resources go with the request; osixia-atoll-agent bounds them and
 	// writes them while it is off.
 	request := &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_START, Environment: id}
@@ -71,8 +78,12 @@ func (l *Libvirt) Start(ctx context.Context, id string) error {
 	if l.Virtualization != nil {
 		request.ManagedVirtualization, request.ManagedVirtualizationChosen = l.Virtualization(id)
 	}
-	_, err := (agentipc.Client{}).Call(ctx, request)
-	return err
+	if l.Graphics3D != nil {
+		if on, chosen := l.Graphics3D(id); chosen {
+			request.Graphics_3D = &on
+		}
+	}
+	return request
 }
 
 // Reclaim has osixia-atoll-agent send the memory of the paused VM to the swap of

@@ -74,7 +74,7 @@ var (
 // fail; any other is « other ».
 var systemUnits = map[string]bool{
 	"systemd-journald.service": true, "systemd-logind.service": true, "systemd-udevd.service": true,
-	"systemd-timesyncd.service": true, "systemd-networkd.service": true, "systemd-resolved.service": true,
+	"osixia-atoll-time.service": true, "systemd-timesyncd.service": true, "systemd-networkd.service": true, "systemd-resolved.service": true,
 	"NetworkManager.service": true, "bluetooth.service": true, "libvirtd.service": true,
 	"virtqemud.service": true, "virtlogd.service": true, "dbus.service": true, "polkit.service": true,
 	"upower.service": true, "power-profiles-daemon.service": true, "systemd-tmpfiles-setup.service": true,

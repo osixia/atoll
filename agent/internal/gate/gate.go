@@ -103,7 +103,7 @@ func (g *Gate) SameRouting(former, next *fwvmv1.Plan) bool {
 			continue
 		}
 		if f.Required != n.Required || !slices.Equal(prefixes(f), prefixes(n)) ||
-			!slices.Equal(f.Internal, n.Internal) || !slices.Equal(f.Direct, n.Direct) || !slices.Equal(f.Probes, n.Probes) {
+			!slices.Equal(f.Internal, n.Internal) || !slices.Equal(f.Direct, n.Direct) || !slices.Equal(f.Probes, n.Probes) || !slices.Equal(f.Nts, n.Nts) {
 			return false
 		}
 	}
@@ -159,6 +159,9 @@ func (g *Gate) Route(ctx context.Context, plan *fwvmv1.Plan) error {
 		// even when required (the time servers, the pages of presence), go
 		// by the default routing, toward the network; the rules open them.
 		internal := slices.Clone(e.Internal)
+		for _, addr := range e.Nts {
+			internal = append(internal, addr+"/32")
+		}
 		for _, d := range append(slices.Clone(e.Direct), e.Probes...) {
 			if a, err := netip.ParseAddrPort(d); err == nil {
 				internal = append(internal, netip.PrefixFrom(a.Addr(), 32).String())
@@ -232,6 +235,13 @@ func (g *Gate) Rules(plan *fwvmv1.Plan) string {
 		// What it reaches outside its tunnels even when required or closed,
 		// such as the time servers of the computer: those alone, by UDP.
 		if !closed && e != nil && g.Uplink != "" {
+			// NTS key establishment and authenticated time for the computer.
+			for _, addr := range e.Nts {
+				rule("forward iifname %q oifname %q ip daddr %s tcp dport 4460 accept", tap, g.Uplink, addr)
+				rule("forward iifname %q oifname %q ip saddr %s ip daddr %s tcp sport 4460 ct state established accept", g.Uplink, tap, addr, guest)
+				rule("forward iifname %q oifname %q ip daddr %s udp dport 123 accept", tap, g.Uplink, addr)
+				rule("forward iifname %q oifname %q ip saddr %s ip daddr %s udp sport 123 ct state established accept", g.Uplink, tap, addr, guest)
+			}
 			for _, d := range e.Direct {
 				if a, err := netip.ParseAddrPort(d); err == nil {
 					rule("forward iifname %q oifname %q ip daddr %s udp dport %d accept", tap, g.Uplink, a.Addr(), a.Port())

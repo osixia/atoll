@@ -256,6 +256,10 @@ message Request {
   bool confirm_islet_reset = 136;
   // Confirmation of the exact set of unused common images previously offered.
   string islet_cleanup_token = 137;
+  // ACTION_SET_TIME_SERVERS: the entire list, empty for the product defaults.
+  repeated string time_servers = 152;
+  // ACTION_MANAGED_ISLET_START: personal choice for Linux AMD64, subject to policy.
+  optional bool graphics_3d = 151;
   reserved 132, 133;
   reserved "system_manifest", "system_signature";
 }
@@ -935,6 +939,8 @@ enum Action {
   // beside it; its configuration of the organization applied as an import
   // by the administrator. What changed in Response.organization_changes.
   ACTION_IMPORT_ORGANIZATION_FILE = 194;
+  // Change only the unlocked time sources. Locks require ACTION_SET_COMPUTER.
+  ACTION_SET_TIME_SERVERS = 212;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.

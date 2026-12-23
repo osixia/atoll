@@ -254,3 +254,28 @@ func TestConfigurationsRejectMalformedJSON(t *testing.T) {
 		t.Fatal("repeated policy key accepted")
 	}
 }
+
+func TestGraphics3DOf(t *testing.T) {
+	for _, tc := range []struct {
+		raw                       string
+		on, chosen, want, imposed bool
+	}{
+		{`{}`, false, false, true, false},
+		{`{}`, false, true, false, false},
+		{`{"isletGraphics3d":{"value":false}}`, false, false, false, false},
+		{`{"isletGraphics3d":{"value":false}}`, true, true, true, false},
+		{`{"isletGraphics3d":{"value":false},"islets":{"dev":{"graphics3d":{"value":true}}}}`, false, false, true, false},
+		{`{"isletGraphics3d":{"value":false,"imposed":true},"islets":{"dev":{"graphics3d":{"value":true,"imposed":true}}}}`, true, true, false, true},
+		{`{"isletGraphics3d":{"value":true,"imposed":true},"islets":{"dev":{"graphics3d":{"value":false,"imposed":true}}}}`, true, true, false, true},
+		{`{"imposed":true,"isletGraphics3d":{"value":false}}`, true, true, false, true},
+		{`{"isletGraphics3d":{"value":true,"imposed":true}}`, false, true, true, true},
+	} {
+		p, err := Parse([]byte(tc.raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, locked := p.Graphics3DOf(Named{Key: "dev"}, tc.on, tc.chosen); got != tc.want || locked != tc.imposed {
+			t.Errorf("%+v: %v %v", tc, got, locked)
+		}
+	}
+}

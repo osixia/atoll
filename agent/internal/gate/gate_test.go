@@ -224,3 +224,22 @@ func TestInternal(t *testing.T) {
 		t.Errorf("names at the office: %v", u)
 	}
 }
+
+func TestTimeRules(t *testing.T) {
+	g := &Gate{Links: Indices(3), Uplink: "at-fwu"}
+	before, after := plan(), plan()
+	after.Environments[2].Nts = []string{"192.0.2.15"}
+	if g.SameRouting(before, after) {
+		t.Fatal("route change ignored")
+	}
+	rules := g.Rules(after)
+	for _, port := range []string{"tcp dport 4460", "udp dport 123"} {
+		if !strings.Contains(rules, `iifname "at-env2" oifname "at-fwu" ip daddr 192.0.2.15 `+port+" accept") {
+			t.Fatal(rules)
+		}
+	}
+	after.Closed = true
+	if strings.Contains(g.Rules(after), "192.0.2.15") {
+		t.Fatal("time allowed when the plan is closed")
+	}
+}

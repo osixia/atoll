@@ -101,6 +101,7 @@ type values struct {
 	// environment may start its own VMs, within the policy (ARCHITECTURE.md
 	// 8.5); an environment absent has no choice made.
 	EnvironmentVirtualization map[string]bool `json:"environmentVirtualization,omitempty"`
+	EnvironmentGraphics3D     map[string]bool `json:"environmentGraphics3d,omitempty"`
 	// EnvironmentSecureBoot tells, by identifier, whether each Linux
 	// environment starts under Secure Boot, within the policy
 	// (ARCHITECTURE.md 8.5, 11.1); an environment absent has no choice made.
@@ -276,6 +277,14 @@ func Load(path string) *Store {
 					s.values.EnvironmentSecureBoot = map[string]bool{}
 				}
 				s.values.EnvironmentSecureBoot[id] = on
+			}
+		}
+		for id, on := range v.EnvironmentGraphics3D {
+			if id != "" && len(id) <= 64 && len(s.values.EnvironmentGraphics3D) < 64 {
+				if s.values.EnvironmentGraphics3D == nil {
+					s.values.EnvironmentGraphics3D = map[string]bool{}
+				}
+				s.values.EnvironmentGraphics3D[id] = on
 			}
 		}
 		for id, b := range v.EnvironmentBackups {
@@ -573,6 +582,33 @@ func (s *Store) SetEnvironmentSecureBoot(id string, on bool) error {
 		s.values.EnvironmentSecureBoot = map[string]bool{}
 	}
 	s.values.EnvironmentSecureBoot[id] = on
+	if err := s.save(); err != nil {
+		return errors.New("Le choix est fait mais n’a pas pu être enregistré.")
+	}
+	return nil
+}
+
+// EnvironmentGraphics3D tells whether the person chose to start an
+// environment with 3D acceleration, and whether she chose.
+func (s *Store) EnvironmentGraphics3D(id string) (on, chosen bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	on, chosen = s.values.EnvironmentGraphics3D[id]
+	return on, chosen
+}
+
+// SetEnvironmentGraphics3D changes and saves whether an environment starts
+// with 3D acceleration; kept in memory even when it cannot be saved.
+func (s *Store) SetEnvironmentGraphics3D(id string, on bool) error {
+	if id == "" || len(id) > 64 {
+		return errors.New("Îlot inconnu.")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.values.EnvironmentGraphics3D == nil {
+		s.values.EnvironmentGraphics3D = map[string]bool{}
+	}
+	s.values.EnvironmentGraphics3D[id] = on
 	if err := s.save(); err != nil {
 		return errors.New("Le choix est fait mais n’a pas pu être enregistré.")
 	}
@@ -909,6 +945,7 @@ func (s *Store) Forget(id string) error {
 	delete(s.values.EnvironmentBackground, id)
 	delete(s.values.EnvironmentVirtualization, id)
 	delete(s.values.EnvironmentSecureBoot, id)
+	delete(s.values.EnvironmentGraphics3D, id)
 	delete(s.values.EnvironmentGroups, id)
 	maps.DeleteFunc(s.values.DeviceLast, func(_, env string) bool { return env == id })
 	s.values.Shown = slices.DeleteFunc(s.values.Shown, func(other string) bool { return other == id })

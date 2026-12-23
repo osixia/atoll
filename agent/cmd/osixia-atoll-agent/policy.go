@@ -64,6 +64,18 @@ func withPolicy(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			if err != nil {
 				response.Error = err.Error()
 			}
+		case agentv1.Action_ACTION_SET_TIME_SERVERS:
+			done, err := store.SetTimeServers(r.TimeServers)
+			if done {
+				log.Printf("policy-computer-changed%s", imputed())
+				if changed != nil {
+					changed()
+				}
+			}
+			response = &agentv1.Response{}
+			if err != nil {
+				response.Error = err.Error()
+			}
 		case agentv1.Action_ACTION_SET_COMPUTER:
 			done, err := setComputer(store, r)
 			if done && changed != nil {

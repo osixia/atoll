@@ -62,6 +62,8 @@ type Computer struct {
 	// where it is, and a copy of its audit and of its failures to the MDM.
 	// Absent: off.
 	SecureJournal *Setting[bool] `json:"secureJournal,omitempty"`
+	// TimeServers is one setting for the whole computer, including its lock.
+	TimeServers *Setting[[]string] `json:"timeServers,omitempty"`
 	// JournalRetention is the days the journal of the computer keeps an
 	// entry, on our ISO (journal_retention.go).
 	JournalRetention *Setting[int] `json:"journalRetention,omitempty"`
@@ -150,6 +152,11 @@ func (p Computer) Validate() error {
 	}
 	if err := p.validateStartOff(); err != nil {
 		return err
+	}
+	if p.TimeServers != nil {
+		if err := ValidateTimeServers(p.TimeServers.Value); err != nil {
+			return err
+		}
 	}
 	if err := p.validateJournalRetention(); err != nil {
 		return err

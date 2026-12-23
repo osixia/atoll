@@ -435,13 +435,26 @@ function IsletVirtualization({id, state, busy, run}: {id: string; state: State; 
   </SettingsGroup>;
 }
 
-// The advanced settings, folded: accepted devices, the start under Secure
-// Boot of a Linux islet.
+// The advanced settings, folded: devices, 3D acceleration and Secure Boot.
 function IsletAdvanced({id, state, busy, run, openDeviceRules}: {id: string; state: State; busy: boolean; run: Run; openDeviceRules(): void}) {
   return <AdvancedSection className="lg:col-span-2">
     <div className="border-t px-4 py-4"><DeviceSettings id={id} state={state} busy={busy} run={run} openDeviceRules={openDeviceRules}/></div>
+    <IsletGraphics3D id={id} state={state} busy={busy} run={run}/>
     <IsletSecureBoot id={id} state={state} busy={busy} run={run}/>
   </AdvancedSection>;
+}
+
+export function IsletGraphics3D({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const on = state.isletPolicies?.[id]?.graphics3d;
+  if (on === undefined) return null;
+  const global = state.isletGraphics3d === 'off' || (state.isletGraphics3d === 'on' && on);
+  const imposed = global || isletImposed(state, id, 'graphics3d');
+  const name = state.environments.find(e => e.id === id)?.name ?? id;
+  return <div className="border-t px-4 py-4"><SettingsRow title="Accélération 3D" htmlFor={`${id}-graphics-3d`} whole
+    description={`${imposed ? `Réglage fixé ${setBy(state, global ? 'isletGraphics3d' : 'islets')}.` : 'Peut rendre l’affichage plus fluide si cet ordinateur le permet.'} Le changement prend effet à la prochaine ouverture de ${name} après sa fermeture.`}>
+    {!global && <IsletFixLock state={state} id={id} setting="graphics3d" what="ce choix" busy={busy} run={run}/>}
+    <Switch id={`${id}-graphics-3d`} checked={on} disabled={busy || imposed} onCheckedChange={next => void run(() => api().SetEnvironmentGraphics3D(id, next))}/>
+  </SettingsRow></div>;
 }
 
 // Who imposes the Secure Boot of the islet id: the policy for every islet,

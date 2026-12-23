@@ -300,3 +300,31 @@ func TestStartupSoundOnByDefaultAndKept(t *testing.T) {
 		t.Fatal("its silence was not kept")
 	}
 }
+
+func TestGraphics3DChoice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	s := Load(path)
+	if _, chosen := s.EnvironmentGraphics3D("a"); chosen {
+		t.Fatal("unexpected choice")
+	}
+	if err := s.SetEnvironmentGraphics3D("a", false); err != nil {
+		t.Fatal(err)
+	}
+	if on, chosen := Load(path).EnvironmentGraphics3D("a"); on || !chosen {
+		t.Fatal("lost explicit refusal")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	portable, omitted, err := Portable(raw, map[string]string{"a": "b"})
+	if err != nil || omitted || !strings.Contains(string(portable), `"environmentGraphics3d":{"b":false}`) {
+		t.Fatalf("portable: %s (%v, %v)", portable, omitted, err)
+	}
+	if err := s.Forget("a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, chosen := Load(path).EnvironmentGraphics3D("a"); chosen {
+		t.Fatal("choice retained after removal")
+	}
+}

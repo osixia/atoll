@@ -94,6 +94,8 @@ message Environment {
   // when required or closed, the pages that prove the computer is on the
   // network of an organisation; for the computer only.
   repeated string probes = 12;
+  // IPv4 addresses of the computer's NTS servers. Only TCP 4460 and UDP 123.
+  repeated string nts = 13;
 }
 
 // DnsRoute sends the names of domain, "." for all, to server, a DNS of a

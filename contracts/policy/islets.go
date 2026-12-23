@@ -111,6 +111,7 @@ type Islet struct {
 	// Linux), at the risk of ARCHITECTURE.md 11.1: the choice of the person
 	// unless imposed, off without.
 	Virtualization *Setting[bool] `json:"nestedVirtualization,omitempty"`
+	Graphics3D     *Setting[bool] `json:"graphics3d,omitempty"`
 	// SecureBoot, true, starts a Linux islet under Secure Boot with the
 	// Microsoft keys of the distribution's variables model, as Windows
 	// (ARCHITECTURE.md 11.1, « Démarrage vérifié des îlots Linux »): the
@@ -149,6 +150,23 @@ func (p Policy) CloseTime(n Named, windows bool) time.Duration {
 // else no; and whether the policy imposes it.
 func (p Policy) VirtualizationOf(n Named, on, chosen bool) (allowed, imposed bool) {
 	return settingOf(p.IsletOf(n).Virtualization, on, chosen)
+}
+
+// Graphics3DOf resolves the Linux AMD64 choice before the hardware check.
+// A mandatory denial at either level always wins (section 8.5).
+func (p Policy) Graphics3DOf(n Named, on, chosen bool) (bool, bool) {
+	all := fold(p.IsletGraphics3D, p.Imposed)
+	if all != nil && all.Imposed && !all.Value {
+		return false, true
+	}
+	r := p.IsletOf(n).Graphics3D
+	if r == nil || !r.Imposed && all != nil && all.Imposed {
+		r = all
+	}
+	if r == nil && !chosen {
+		return true, false
+	}
+	return settingOf(r, on, chosen)
 }
 
 // SecureBootOf tells whether the Linux islet n starts under Secure Boot,
@@ -403,7 +421,7 @@ func (r Islet) normalized(all bool) Islet {
 	return Islet{Image: r.Image, Tag: r.Tag, InitialImage: r.InitialImage, InitialName: r.InitialName, InitialTag: r.InitialTag, Name: fold(r.Name, all), Installed: fold(r.Installed, all), MemoryMiB: fold(r.MemoryMiB, all), CPUs: fold(r.CPUs, all), Microphone: fold(r.Microphone, all), Speakers: fold(r.Speakers, all), USB: fold(r.USB, all), Bluetooth: fold(r.Bluetooth, all), Camera: fold(r.Camera, all),
 		USBKindsOff: fold(r.USBKindsOff, all), BluetoothKindsOff: fold(r.BluetoothKindsOff, all), AllowedDevices: fold(r.AllowedDevices, all), DeniedDevices: fold(r.DeniedDevices, all),
 		FileSending: fold(r.FileSending, all), ClipboardSending: fold(r.ClipboardSending, all), Network: fold(r.Network, all), Copies: fold(r.Copies, all), MultiScreen: fold(r.MultiScreen, all), Color: fold(r.Color, all), Icon: fold(r.Icon, all), AutomaticBackups: fold(r.AutomaticBackups, all), AutomaticBackupsKept: fold(r.AutomaticBackupsKept, all),
-		Renew: fold(r.Renew, all), RenewBackup: fold(r.RenewBackup, all), PreviousDays: fold(r.PreviousDays, all), CloseSeconds: fold(r.CloseSeconds, all), Background: fold(r.Background, all), Virtualization: fold(r.Virtualization, all), SecureBoot: fold(r.SecureBoot, all)}
+		Renew: fold(r.Renew, all), RenewBackup: fold(r.RenewBackup, all), PreviousDays: fold(r.PreviousDays, all), CloseSeconds: fold(r.CloseSeconds, all), Background: fold(r.Background, all), Virtualization: fold(r.Virtualization, all), SecureBoot: fold(r.SecureBoot, all), Graphics3D: fold(r.Graphics3D, all)}
 }
 
 // FirstName is the display name to use when creating an imported instance.

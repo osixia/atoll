@@ -371,3 +371,25 @@ func (d *managedIslet) forgetSecureBoot(ctx context.Context) error {
 	_, err = isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin")
 	return err
 }
+
+// managedRenderNodeFor resolves the request against the registered system,
+// architecture and current policy. No caller supplies a device path.
+func managedRenderNodeFor(entries []envlist.Entry, request *agentv1.Request, p policy.Policy, present bool) string {
+	if !present {
+		return ""
+	}
+	for _, e := range entries {
+		if e.ID != request.Environment {
+			continue
+		}
+		if e.System != "linux" || e.Arch() != "amd64" {
+			return ""
+		}
+		n := policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, e.Islet)
+		if on, _ := p.Graphics3DOf(n, request.GetGraphics_3D(), request.Graphics_3D != nil); on {
+			return managedRenderNode
+		}
+		break
+	}
+	return ""
+}

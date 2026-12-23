@@ -26,7 +26,9 @@ import (
 // page. Nameable, the policy can name it, so its rules can be set; an islet
 // without a publisher it knows cannot be found by another computer.
 type IsletPolicy struct {
-	Emulated bool `json:"emulated,omitempty"`
+	// Graphics3D is the setting for the next cold start, absent when unsupported.
+	Graphics3D *bool `json:"graphics3d,omitempty"`
+	Emulated   bool  `json:"emulated,omitempty"`
 	// Windows: its system is Windows, always under Secure Boot.
 	Windows  bool `json:"windows,omitempty"`
 	Nameable bool `json:"nameable"`
@@ -160,6 +162,7 @@ func isletImposed(i policy.Islet) []string {
 		{"backups", policy.Imposed(i.AutomaticBackups, false)}, {"backupsKept", policy.Imposed(i.AutomaticBackupsKept, false)}, {"color", policy.Imposed(i.Color, false)}, {"icon", policy.Imposed(i.Icon, false)}, {"background", policy.Imposed(i.Background, false)},
 		{"virtualization", policy.Imposed(i.Virtualization, false)},
 		{"secureBoot", policy.Imposed(i.SecureBoot, false)},
+		{"graphics3d", policy.Imposed(i.Graphics3D, false)},
 	} {
 		if s.imposed {
 			out = append(out, s.name)
@@ -179,7 +182,14 @@ func (a *App) isletPolicies() map[string]IsletPolicy {
 		if _, all := p.SecureBootOf(policy.Named{}, false, false); all && !slices.Contains(imposed, "secureBoot") {
 			imposed = append(imposed, "secureBoot")
 		}
-		out[e.ID] = IsletPolicy{Emulated: a.emulatedIslet(e.ID), Windows: a.windowsIslet(e.ID), Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), Imposed: imposed, Devices: isletDevicePolicy(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
+		system, arch := a.isletSystem(e.ID)
+		var graphics *bool
+		if system == "linux" && arch == "amd64" {
+			on, chosen := a.Preferences.EnvironmentGraphics3D(e.ID)
+			next, _ := p.Graphics3DOf(n, on, chosen)
+			graphics = &next
+		}
+		out[e.ID] = IsletPolicy{Graphics3D: graphics, Emulated: arch == "arm64", Windows: system == "windows", Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), Imposed: imposed, Devices: isletDevicePolicy(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
 	}
 	return out
 }
@@ -417,6 +427,50 @@ func (p *API) SetEnvironmentSecureBoot(id string, on bool) error {
 	return err
 }
 
+// A policy proposal leaves the setting to the person.
+func (a *App) isletGraphics3D() string {
+	on, imposed := a.policy().Graphics3DOf(policy.Named{}, false, false)
+	if !imposed {
+		return ""
+	}
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+// SetIsletGraphics3D fixes or releases the global setting in administrator mode.
+func (p *API) SetIsletGraphics3D(choice string) error {
+	return p.app.editPolicy(func(c *policy.Policy) error {
+		switch choice {
+		case "choice":
+			c.IsletGraphics3D = nil
+		case "on", "off":
+			c.IsletGraphics3D = fixed(choice == "on", true)
+		default:
+			return errUnknownRule
+		}
+		return nil
+	})
+}
+
+// SetEnvironmentGraphics3D remembers the personal choice for the next cold start.
+func (p *API) SetEnvironmentGraphics3D(id string, on bool) error {
+	a := p.app
+	if _, ok := environments.Find(id); !ok {
+		return errNoIslet
+	}
+	if system, arch := a.isletSystem(id); system != "linux" || arch != "amd64" {
+		return errUnknownRule
+	}
+	if _, imposed := a.policy().Graphics3DOf(a.isletKey(id), on, true); imposed {
+		return errImposed
+	}
+	err := a.Preferences.SetEnvironmentGraphics3D(id, on)
+	a.publishAll()
+	return err
+}
+
 // SetEnvironmentVirtualization chooses whether the islet id may start its
 // own VMs, from its next start. Refused when its policy imposes it.
 func (p *API) SetEnvironmentVirtualization(id string, on bool) error {
@@ -508,6 +562,13 @@ func (p *API) FixIsletSetting(id, setting string, imposed bool) error {
 	case "virtualization":
 		allowed := a.virtualization(id)
 		set = func(i *policy.Islet) error { i.Virtualization = fixed(allowed, imposed); return nil }
+	case "graphics3d":
+		if system, arch := a.isletSystem(id); system != "linux" || arch != "amd64" {
+			return errUnknownRule
+		}
+		on, chosen := a.Preferences.EnvironmentGraphics3D(id)
+		next, _ := a.policy().Graphics3DOf(a.isletKey(id), on, chosen)
+		set = func(i *policy.Islet) error { i.Graphics3D = fixed(next, imposed); return nil }
 	case "secureBoot":
 		if a.windowsIslet(id) {
 			return errUnknownRule
@@ -600,25 +661,23 @@ func (p *API) SetIsletCloseTime(id string, seconds int) error {
 	})
 }
 
-// windowsIslet tells whether the system of the islet id is Windows.
-func (a *App) windowsIslet(id string) bool {
+func (a *App) isletSystem(id string) (system, arch string) {
 	if a.Islets != nil {
 		for _, r := range a.Islets.List() {
 			if r.ID == id {
-				return r.System == "windows"
+				return r.System, r.Arch()
 			}
 		}
 	}
-	return false
+	return "", ""
+}
+
+func (a *App) windowsIslet(id string) bool {
+	system, _ := a.isletSystem(id)
+	return system == "windows"
 }
 
 func (a *App) emulatedIslet(id string) bool {
-	if a.Islets != nil {
-		for _, r := range a.Islets.List() {
-			if r.ID == id {
-				return r.Arch() == "arm64"
-			}
-		}
-	}
-	return false
+	_, arch := a.isletSystem(id)
+	return arch == "arm64"
 }
