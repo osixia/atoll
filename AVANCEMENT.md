@@ -343,6 +343,8 @@ Après une modification de l’agent, déployer les composants correspondants en
 
 ### Gestion des îlots et ressources
 
+- **Ressources choisies** — Vérifier après rechargement de l’interface et arrêt complet de Windows que le prochain démarrage conserve six processeurs et 8 Gio. Vérifier aussi le retour aux valeurs par défaut.
+
 - Vérifier à qui libvirt rend les variables de démarrage d’un îlot éteint (`osixia-atoll-agent` les rend à son compte avant chaque opération), les sockets des canaux liées par libvirt dans un dossier de root, la 3D par la copie du périphérique dans le `/dev` privé de QEMU, duplication, nouvelle version, export et import d’un îlot géré, fermeture et réouverture du coffre avec des îlots gérés, retrait d’une personne, image personnelle publiée lisible par le seul groupe `osixia-atoll-islets`. Pour le dossier et le profil AppArmor de chaque îlot, voir [Installation depuis l’ISO](#installation-depuis-liso).
 
 - **Sauvegardes, restauration et réinitialisation** ([§11.2.5](architecture/isolation.md#s11-2-5)). Sur un îlot ouvert sans `backups`, vérifier que la sauvegarde, la restauration et la réinitialisation sont refusées sans fermer l’îlot, même si l’interface les propose encore. Vérifier que le retrait reste possible. Comparer sur disque les données et les points avant et après chaque refus, y compris pour la sauvegarde automatique. Refaire avec un îlot autorisé sur un poste de test. Essayer un fichier signé, un fichier sans signature, une copie figée et un import. Vérifier le changement du droit à la mise à jour et au retour à l’ancienne version.
