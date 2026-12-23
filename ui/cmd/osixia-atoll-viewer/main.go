@@ -226,6 +226,126 @@ static gboolean save_screenshot(gpointer data) {
 	return G_SOURCE_REMOVE;
 }
 
+// Development measurements only. Bound output even if a guest changes
+// surfaces repeatedly. Never record positions, pixels or individual events.
+int trace_display;
+static int reports;
+static int requested_width[16], requested_height[16];
+
+static void trace_main(SpiceMainChannel *channel, gpointer data) {
+	if (reports >= 64) return;
+	gint mode = 0;
+	gboolean ready = FALSE;
+	g_object_get(channel, "mouse-mode", &mode, "agent-connected", &ready, NULL);
+	g_printerr("viewer-check agent=%d mouse=%s\n", ready,
+		mode == SPICE_MOUSE_MODE_CLIENT ? "client" : mode == SPICE_MOUSE_MODE_SERVER ? "server" : "unknown");
+	reports++;
+}
+
+static void trace_surface(SpiceDisplayChannel *channel, gint format, gint width, gint height,
+		gint stride, gint shmid, gpointer pixels, gpointer data) {
+	if (reports >= 64) return;
+	g_printerr("viewer-check screen=%d surface=%dx%d\n", GPOINTER_TO_INT(data), width, height);
+	reports++;
+}
+
+// A SPICE update is a rectangle, not a video frame. Count GTK draws
+// following at least one update separately from unrelated redraws.
+// Neither counts physical presentations. No timer or pixel access.
+typedef struct {
+	gint64 start, last, longest;
+	guint updates, draws, changed, gaps;
+	gint64 last_large;
+	guint large, megapixel, fast, slow;
+	guint64 pixels, large_pixels;
+	gboolean pending;
+} Cadence;
+static Cadence cadence[16];
+static int cadence_reports;
+
+static void trace_cadence(int screen, gboolean draw) {
+	if (cadence_reports >= 120) return;
+	Cadence *c = &cadence[screen];
+	gint64 now = g_get_monotonic_time();
+	if (!c->start) c->start = now;
+	if (draw) {
+		c->draws++;
+		if (c->pending) {
+			c->changed++;
+			c->pending = FALSE;
+			if (c->last) {
+				gint64 gap = now - c->last;
+				c->longest = MAX(c->longest, gap);
+				// Two frame periods at 24 fps.
+				if (gap >= 83334) c->gaps++;
+			}
+			c->last = now;
+		}
+	} else {
+		c->updates++;
+		c->pending = TRUE;
+	}
+	if (now - c->start < 5 * G_USEC_PER_SEC) return;
+	g_printerr("viewer-check cadence screen=%d ms=%lld updates=%u draws=%u changed=%u gaps=%u max_us=%lld large=%u megapixel=%u fast=%u slow=%u pixels=%" G_GUINT64_FORMAT " large_pixels=%" G_GUINT64_FORMAT "\n",
+		screen, (long long)((now - c->start) / 1000), c->updates, c->draws,
+		c->changed, c->gaps, (long long)c->longest, c->large, c->megapixel, c->fast, c->slow,
+		c->pixels, c->large_pixels);
+	cadence_reports++;
+	*c = (Cadence){.start = now, .last = c->last, .last_large = c->last_large, .pending = c->pending};
+}
+
+static void trace_update(SpiceDisplayChannel *channel, gint x, gint y, gint w, gint h, gpointer data) {
+	if (cadence_reports >= 120) return;
+	int screen = GPOINTER_TO_INT(data);
+	Cadence *c = &cadence[screen];
+	// Size is a proxy only: the guest may split or combine rectangles.
+	// Keep aggregate counts only, never positions or pixels.
+	if (w <= 0 || h <= 0) return;
+	// Count overlapping regions each time. This is not a wire byte count.
+	guint64 area = (guint64)w * h;
+	c->pixels += MIN(area, G_MAXUINT64 - c->pixels);
+	if (area >= 100000) {
+		c->large_pixels += MIN(area, G_MAXUINT64 - c->large_pixels);
+		gint64 now = g_get_monotonic_time();
+		if (c->last_large) {
+			gint64 gap = now - c->last_large;
+			if (gap < 20000) c->fast++;
+			if (gap >= 62500) c->slow++;
+		}
+		c->last_large = now;
+		c->large++;
+		if (area >= 1000000) c->megapixel++;
+	}
+	trace_cadence(screen, FALSE);
+}
+
+static gboolean trace_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+	trace_cadence(GPOINTER_TO_INT(data), TRUE);
+	return FALSE;
+}
+
+// Time only GTK dispatch through event-after, not the guest or scanout.
+static gint64 motion_start, motion_total, motion_max;
+static int motions;
+static gboolean trace_event(GtkWidget *widget, GdkEvent *event, gpointer data) {
+	if (event->type == GDK_MOTION_NOTIFY && motions < 1024)
+		motion_start = g_get_monotonic_time();
+	return FALSE;
+}
+
+static void trace_after(GtkWidget *widget, GdkEvent *event, gpointer data) {
+	if (event->type != GDK_MOTION_NOTIFY || !motion_start) return;
+	gint64 elapsed = g_get_monotonic_time() - motion_start;
+	motion_start = 0;
+	motion_total += elapsed;
+	motion_max = MAX(motion_max, elapsed);
+	if (++motions % 128 == 0) {
+		g_printerr("viewer-check GTK motion n=128 mean_us=%lld max_us=%lld\n",
+			(long long)(motion_total / 128), (long long)motion_max);
+		motion_total = motion_max = 0;
+	}
+}
+
 // guest_size gives the guest the size of a screen and its place: spice-gtk itself
 // would say place 0 for all, and the guest would order them by number whatever
 // their order on the host. spice-gtk then sets them side by side, without gaps.
@@ -237,12 +357,19 @@ static gboolean save_screenshot(gpointer data) {
 static void guest_size(GtkWidget *widget, GtkAllocation *allocation, gpointer data) {
 	int screen = GPOINTER_TO_INT(data);
 	if (main_channel) {
+		if (trace_display && reports < 64 && (requested_width[screen] != allocation->width ||
+				requested_height[screen] != allocation->height)) {
+			requested_width[screen] = allocation->width;
+			requested_height[screen] = allocation->height;
+			g_printerr("viewer-check screen=%d requested=%dx%d\n", screen, allocation->width, allocation->height);
+			reports++;
+		}
 		spice_main_channel_update_display(main_channel, screen, screen_x[screen], 0, allocation->width, allocation->height, TRUE);
 	}
 }
 
 // screen_window shows one screen of the guest, which follows its size. QEMU
-// gives each screen of a virtio-gpu, and each QXL card of Windows, its own
+// gives each screen of a virtio-gpu, and each video card of Windows, its own
 // display channel. The screen of the captive portal takes the place of its
 // waiting message.
 static void screen_window(SpiceSession *session, int screen) {
@@ -268,6 +395,11 @@ static void screen_window(SpiceSession *session, int screen) {
 	gtk_style_context_add_class(gtk_widget_get_style_context(window), "osixia-atoll-vm");
 	gtk_window_set_default_size(GTK_WINDOW(window), 1280, 720);
 	g_object_set(display, "resize-guest", FALSE, "scaling", TRUE, "grab-mouse", FALSE, NULL);
+	if (trace_display) {
+		g_signal_connect(display, "draw", G_CALLBACK(trace_draw), GINT_TO_POINTER(screen));
+		g_signal_connect(display, "event", G_CALLBACK(trace_event), NULL);
+		g_signal_connect(display, "event-after", G_CALLBACK(trace_after), NULL);
+	}
 	g_signal_connect(display, "size-allocate", G_CALLBACK(guest_size), GINT_TO_POINTER(screen));
 	if (main_channel) {
 		spice_main_channel_update_display_enabled(main_channel, screen, TRUE, TRUE);
@@ -404,8 +536,16 @@ static void channel_new(SpiceSession *session, SpiceChannel *channel, gpointer d
 	if (SPICE_IS_MAIN_CHANNEL(channel)) {
 		g_signal_connect(channel, "channel-event", G_CALLBACK(channel_event), NULL);
 		main_channel = SPICE_MAIN_CHANNEL(channel);
-        if (!banner) atoll_clipboard_setup(main_channel);
-	} else if (SPICE_IS_DISPLAY_CHANNEL(channel) && id < screens) {
+		if (trace_display) {
+			g_signal_connect(channel, "main-mouse-update", G_CALLBACK(trace_main), NULL);
+			g_signal_connect(channel, "main-agent-update", G_CALLBACK(trace_main), NULL);
+		}
+		if (!banner) atoll_clipboard_setup(main_channel);
+	} else if (SPICE_IS_DISPLAY_CHANNEL(channel) && id >= 0 && id < screens) {
+		if (trace_display) {
+			g_signal_connect(channel, "display-invalidate", G_CALLBACK(trace_update), GINT_TO_POINTER(id));
+			g_signal_connect(channel, "display-primary-create", G_CALLBACK(trace_surface), GINT_TO_POINTER(id));
+		}
 		screen_window(session, id);
 		if (screens > 1) {
 			g_signal_connect(channel, "display-mark", G_CALLBACK(screen_marked), NULL);
@@ -484,6 +624,9 @@ import (
 	"unsafe"
 )
 
+// Set only for a diagnostic build with -ldflags "-X main.displayDiagnostics=1".
+var displayDiagnostics string
+
 func main() {
 	uri := flag.String("uri", "", "spice+unix:// socket of the VM")
 	handoffSocket := flag.String("handoff", "", "socket of osixia-atoll-agent that hands over each SPICE channel of the VM, instead of --uri")
@@ -527,6 +670,9 @@ func main() {
 	}
 	cURI, cHandoff, cID, cEnvironment := C.CString(*uri), C.CString(*handoffSocket), C.CString(*id), C.CString(*environment)
 	if !portal {
+		if displayDiagnostics == "1" {
+			C.trace_display = 1
+		}
 		if *notifyScreens && *screens > 1 {
 			go func() {
 				<-spiceAgentReady
