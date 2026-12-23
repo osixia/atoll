@@ -505,6 +505,8 @@ Après une modification de l’agent, déployer les composants correspondants en
 
 ## Hors de ce dépôt
 
+- **Pilote QXL Windows** — [Reprendre les essais sur Intel](laboratoire/qxl/README.md), puis compléter le brouillon de contribution avec les résultats et les limites observées.
+
 ### Publications et clés de production
 
 - **Système et mises à jour.** Préparer les clés hors ligne, signer et republier les métadonnées TUF avant échéance, organiser le renouvellement quinquennal des autorités et configurer les relais de publication (13.3). Publier le manifeste signé, la confiance, les UKI et le dépôt, configurer la CI avec l’adresse et la confiance initiale. Vérifier en VM puis sur machine le chevauchement et la récupération après expiration par les deux formes de clé.

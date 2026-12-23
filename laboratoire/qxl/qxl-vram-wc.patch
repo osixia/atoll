@@ -1,0 +1,42 @@
+diff --git a/qxldod/QxlDod.cpp b/qxldod/QxlDod.cpp
+index 25b9af6..3af90ca 100755
+--- a/qxldod/QxlDod.cpp
++++ b/qxldod/QxlDod.cpp
+@@ -3469,2 +3469,4 @@ NTSTATUS QxlDevice::HWInit(PCM_RESOURCE_LIST pResList, DXGK_DISPLAY_INFORMATION*
+                                  pResDescriptor->u.Memory.Length));
++                    // Only request write combining for the VRAM aperture.
++                    const BOOLEAN tryWC = pci_range == QXL_VRAM_RANGE_INDEX;
+                     Status = pDxgkInterface->DxgkCbMapMemory(pDxgkInterface->DeviceHandle,
+@@ -3474,5 +3476,11 @@ NTSTATUS QxlDevice::HWInit(PCM_RESOURCE_LIST pResList, DXGK_DISPLAY_INFORMATION*
+                                  FALSE, /* IN BOOLEAN MapToUserMode */
+-                                 MmNonCached, /* IN MEMORY_CACHING_TYPE CacheType */
++                                 tryWC ? MmWriteCombined : MmNonCached, /* IN MEMORY_CACHING_TYPE CacheType */
+                                  &MemBase /*OUT PVOID *VirtualAddress*/
+                                  );
++                    if (tryWC && Status != STATUS_SUCCESS) {
++                        MemBase = NULL;
++                        Status = pDxgkInterface->DxgkCbMapMemory(
++                            pDxgkInterface->DeviceHandle, pResDescriptor->u.Memory.Start,
++                            MemLength, FALSE, FALSE, MmNonCached, &MemBase);
++                    }
+                     if (Status == STATUS_SUCCESS)
+@@ -3509,3 +3517,6 @@ NTSTATUS QxlDevice::HWInit(PCM_RESOURCE_LIST pResList, DXGK_DISPLAY_INFORMATION*
+                     {
+-                          DbgPrint(TRACE_LEVEL_ERROR, ("DxgkCbMapMemory (CmResourceTypeMemory) failed with status 0x%X\n", Status));
++                        DbgPrint(TRACE_LEVEL_ERROR, ("DxgkCbMapMemory (CmResourceTypeMemory) failed with status 0x%X\n", Status));
++                        // Do not mistake the next resource for the one that failed.
++                        UnmapMemory();
++                        return Status;
+                     }
+@@ -5064,2 +5075,3 @@ VOID QxlDevice::PushCmd()
+     DbgPrint(TRACE_LEVEL_VERBOSE, ("---> %s\n", __FUNCTION__));
++    KeMemoryBarrier(); // Drain WC stores before publishing the entry.
+     SPICE_RING_PUSH(m_CommandRing, notify);
+@@ -5099,2 +5111,3 @@ VOID QxlDevice::PushCursor(VOID)
+     DbgPrint(TRACE_LEVEL_VERBOSE, ("---> %s\n", __FUNCTION__));
++    KeMemoryBarrier(); // Drain WC stores before publishing the entry.
+     SPICE_RING_PUSH(m_CursorRing, notify);
+@@ -5457,2 +5470,3 @@ void QxlDevice::PostToWorkerThread(QxlPresentOperation *operation)
+     *SPICE_RING_PROD_ITEM(m_PresentRing) = operation;
++    KeMemoryBarrier(); // Drain WC stores before publishing the entry.
+     SPICE_RING_PUSH(m_PresentRing, notify);
