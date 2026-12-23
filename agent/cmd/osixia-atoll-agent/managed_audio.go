@@ -169,7 +169,7 @@ func (d *managedIslet) startAudio(ctx context.Context, id string, gid uint32) er
 		select {
 		case <-wait.Done():
 			d.stopAudio()
-			return wait.Err()
+			return fmt.Errorf("waiting for private PipeWire socket: %w", wait.Err())
 		case <-tick.C:
 		}
 	}
