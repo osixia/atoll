@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestBootImage(t *testing.T) {
 	// The link to the firewall VM reaches nothing; the card,
 	// unrestricted for QEMU to give it a router, gets its address from QEMU
 	// as from a box.
-	qemu := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-m", "256", "-nodefaults", "-no-user-config",
+	qemu := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-m", strconv.Itoa(sysvm.NetworkMemoryMiB), "-nodefaults", "-no-user-config",
 		"-display", "none", "-no-reboot", "-kernel", filepath.Join(image, "vmlinuz"), "-initrd", filepath.Join(image, "initramfs.cpio"),
 		"-append", sysvm.NetworkKernelArgs, "-serial", "file:"+filepath.Join(dir, "console.log"), "-device", "virtio-rng-pci",
 		"-netdev", "user,id=firewall,restrict=on", "-device", "virtio-net-pci,netdev=firewall,mac="+FirewallMAC,

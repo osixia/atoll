@@ -285,6 +285,35 @@ Sur le portable de développement, ISO de développement du 21 décembre 2026 da
 
 La VM de libvirt réserve 60 ports. L’agent attend 15 s à partir de la lecture du premier message, après connexion au canal. Le banc compte aussi le lancement du processus et utilise des cartes sans liaison. Ces durées expliquent pourquoi le démarrage mérite un contrôle séparé du suivi en fonctionnement. Elles ne mesurent ni un démarrage sur matériel physique ni le délai de coupure du réseau.
 
+## Mémoire au démarrage du pare-feu avec Linux 7.3.9
+
+Sur le portable de développement, une copie isolée de `bin/fwvm` sous KVM, un processeur virtuel, 60 ports racine PCIe et six cartes sans liaison. Un essai par taille, limité à dix secondes, sans envoi de règles. La mémoire disponible est celle que le premier programme relève au démarrage, avant la configuration des liens.
+
+| Mémoire attribuée | Mémoire disponible (Kio) | Résultat |
+|---|---:|---|
+| 128 Mio | 14 096 | Le noyau tue `ip` faute de mémoire, puis la VM s’arrête avant le premier message. |
+| 160 Mio | 41 528 | 43 octets reçus sur le canal de contrôle. |
+| 192 Mio | 69 700 | 43 octets reçus sur le canal de contrôle. |
+| 256 Mio | 127 580 | 37 octets reçus en neuf secondes. Le test séparé `TestBootImage` confirme l’application des règles. |
+
+Ces essais ne mesurent ni le pic pendant l’application des règles ni la consommation en charge.
+
+## Mémoire disponible dans les autres VM système avec Linux 7.3.9
+
+Sous KVM, un processeur virtuel, sans périphérique physique, un démarrage par configuration. Le relevé de `MemAvailable` au lancement du programme initial ne donne pas le minimum sous charge.
+
+| VM | Mémoire attribuée | Mémoire disponible (Kio) |
+|---|---:|---:|
+| USB | 256 Mio | 71 464 |
+| USB | 512 Mio | 310 096 |
+| Bluetooth | 256 Mio | 107 820 |
+| VPN | 256 Mio | 122 684 |
+| Réseau | 256 Mio | Épuisement pendant le déballage de l’archive, avant le relevé. Même échec dans `TestBootImage`. |
+| Réseau | 320 Mio | 147 036 |
+| Réseau | 512 Mio | 320 208 |
+
+Avec 512 Mio, le test KVM `TestBootImage` de la VM réseau reçoit le premier message après 1,887 s, constate la connexion Ethernet simulée après 2,251 s et sa désactivation après 2,314 s.
+
 ## VM système au repos (scénario 1)
 
 - **Au démarrage, sans îlot ni réseau privé** (22 novembre 2026, portable) : seules la VM pare-feu (226 Mio résidents) et la VM réseau (371 Mio) tournent ; la VM VPN ne démarre qu’avec un réseau privé.

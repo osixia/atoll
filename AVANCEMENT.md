@@ -429,6 +429,8 @@ Après une modification de l’agent, déployer les composants correspondants en
 
 ### Réseaux, portail et VPN
 
+- **Mémoire des VM système** — Mesurer le minimum disponible avec des cartes physiques, des transferts USB simultanés sur une station d’accueil, du son Bluetooth et un VPN actif. Tester le démarrage du pare-feu avec les périphériques du poste et l’application des règles en charge.
+
 - **Carte Wi-Fi rendue à l’ordinateur.** Reproduire la coupure de 105 s observée avec NetworkManager au retour immédiat de la carte depuis la VM réseau. Suivre `rfkill event` et `/sys/class/rfkill/*/hard`.
 - **Wi-Fi et câble de l’organisation** ([§8.2](architecture/politiques.md#s8-2) et [§9.5](architecture/reseau.md#s9-5)). Avec l’agent et l’interface à jour, essayer une proposition, un verrou pour la personne puis pour tous et leur levée. Avec deux comptes, changer le mot de passe proposé, vérifier le suivi après redémarrage, la conservation d’un choix personnel et l’oubli. Vérifier la gestion hors de portée en mode administrateur. En Wi-Fi et par câble, changer le domaine puis la méthode et vérifier qu’aucun identifiant enregistré n’est réutilisé sans nouvelle saisie.
 - **Réseau IPv6 seul** ([§11.6.3](architecture/reseau.md#s11-6-3)). Après déploiement de la VM réseau et de l’agent, essayer un partage de connexion de téléphone et un réseau avec une IPv4 locale sans sortie. Vérifier la navigation depuis un îlot, la détection du préfixe par le routeur puis par DNS, le retour à l’IPv4, la priorité du portail et le message sans NAT64. La console de la VM (`/var/log/libvirt/qemu/osixia-atoll-network-console.log`) indique si la traduction démarre. Mesurer le coût de `tayga` (PERFORMANCE.md).
