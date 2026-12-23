@@ -79,6 +79,12 @@ test('the journal in failure lets work go on and asks for a restart', () => {
   assert.ok(text.includes('Vous pouvez continuer à travailler. Dès que possible, redémarrez-le. Si cela recommence, demandez à l’administrateur.'));
 });
 
+test('a damaged part of the disk says what to save and whom to ask', () => {
+  const text = banner(state({kind: 'disk', bad: true}));
+  assert.ok(text.includes('Une partie du disque de cet ordinateur est abîmée ou a été modifiée.'));
+  assert.ok(text.includes('Copiez votre travail important ailleurs, puis demandez à l’administrateur.'));
+});
+
 test('AppArmor off says the islets less protected and how to turn it on', () => {
   const text = banner(state({kind: 'apparmor', bad: true}));
   assert.ok(text.includes('Une protection des îlots est coupée sur cet ordinateur.'));

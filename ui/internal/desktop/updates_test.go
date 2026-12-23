@@ -125,6 +125,32 @@ func TestTrialBootMinutesShownOnlyOnISO(t *testing.T) {
 	}
 }
 
+// The delay to restart, on our ISO alone, and what the bar says of it.
+func TestRestartDelay(t *testing.T) {
+	install := &agentv1.SystemInstall{UntilUnix: 1_800_000_000}
+	w := &searchWatch{response: &agentv1.Response{Instance: 1, Revision: 1, Installation: agentv1.Installation_INSTALLATION_ISO, SystemInstall: install}}
+	a := &App{Agent: &agentclient.Client{IPC: w}, Preferences: preferences.Load("")}
+	if len(a.updateRules().InstallDaysChoices) != 0 || a.updateNotice() != "" {
+		t.Fatal("a delay without ISO")
+	}
+	for _, step := range []struct {
+		soon, blocked bool
+		notice        string
+	}{{false, false, "ready"}, {true, false, "restart"}, {true, true, "restart-needed"}} {
+		install.Soon, install.Blocked = step.soon, step.blocked
+		if err := a.Agent.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if s := a.systemUpdateShown(); s.Until != 1_800_000_000_000 || s.Blocked != step.blocked || a.updateNotice() != step.notice {
+			t.Fatalf("%+v: %+v, %q", step, s, a.updateNotice())
+		}
+	}
+	a.setComputer(policy.Computer{UpdateInstallDays: &policy.Setting[int]{Value: 7}})
+	if r := a.updateRules(); r.InstallDays != 7 || len(r.InstallDaysChoices) != len(policy.UpdateInstallDaysChoices) {
+		t.Fatal(r)
+	}
+}
+
 func TestSystemOfferShownOnlyOnISO(t *testing.T) {
 	w := &searchWatch{response: &agentv1.Response{Instance: 1, Revision: 1, Installation: agentv1.Installation_INSTALLATION_ISO}}
 	a := &App{Agent: &agentclient.Client{IPC: w}, Preferences: preferences.Load("")}

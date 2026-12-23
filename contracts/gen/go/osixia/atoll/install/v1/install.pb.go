@@ -525,8 +525,15 @@ type State struct {
 	// copied, how far, in percent of its bytes; none otherwise
 	// (ARCHITECTURE.md 6.0, « Fichier d’organisation »).
 	ExportPercent *uint32 `protobuf:"varint,16,opt,name=export_percent,json=exportPercent,proto3,oneof" json:"export_percent,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// PHASE_INSTALLING: the authentication of the disk being prepared, asked
+	// by the organization file, how far, in percent of the disk; none
+	// otherwise (ARCHITECTURE.md 6.0.1, « Chiffrement authentifié »).
+	ProtectPercent *uint32 `protobuf:"varint,17,opt,name=protect_percent,json=protectPercent,proto3,oneof" json:"protect_percent,omitempty"`
+	// With protect_percent, the minutes left at the pace so far, at least 1;
+	// 0 while unknown.
+	ProtectMinutes uint32 `protobuf:"varint,18,opt,name=protect_minutes,json=protectMinutes,proto3" json:"protect_minutes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *State) Reset() {
@@ -664,6 +671,20 @@ func (x *State) GetExportPercent() uint32 {
 	return 0
 }
 
+func (x *State) GetProtectPercent() uint32 {
+	if x != nil && x.ProtectPercent != nil {
+		return *x.ProtectPercent
+	}
+	return 0
+}
+
+func (x *State) GetProtectMinutes() uint32 {
+	if x != nil {
+		return x.ProtectMinutes
+	}
+	return 0
+}
+
 type Response struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ProtocolVersion uint32                 `protobuf:"varint,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
@@ -750,7 +771,7 @@ const file_osixia_atoll_install_v1_install_proto_rawDesc = "" +
 	"\x05empty\x18\x04 \x01(\bR\x05empty\"6\n" +
 	"\fOrganization\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04logo\x18\x02 \x01(\tR\x04logo\"\xe3\x04\n" +
+	"\x04logo\x18\x02 \x01(\tR\x04logo\"\xce\x05\n" +
 	"\x05State\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
@@ -770,8 +791,11 @@ const file_osixia_atoll_install_v1_install_proto_rawDesc = "" +
 	"\x0fsecure_boot_off\x18\r \x01(\bR\rsecureBootOff\x12\x1a\n" +
 	"\brepaired\x18\x0e \x01(\bR\brepaired\x12\x18\n" +
 	"\arestart\x18\x0f \x01(\bR\arestart\x12*\n" +
-	"\x0eexport_percent\x18\x10 \x01(\rH\x00R\rexportPercent\x88\x01\x01B\x11\n" +
-	"\x0f_export_percentJ\x04\b\f\x10\r\"\x81\x01\n" +
+	"\x0eexport_percent\x18\x10 \x01(\rH\x00R\rexportPercent\x88\x01\x01\x12,\n" +
+	"\x0fprotect_percent\x18\x11 \x01(\rH\x01R\x0eprotectPercent\x88\x01\x01\x12'\n" +
+	"\x0fprotect_minutes\x18\x12 \x01(\rR\x0eprotectMinutesB\x11\n" +
+	"\x0f_export_percentB\x12\n" +
+	"\x10_protect_percentJ\x04\b\f\x10\r\"\x81\x01\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x124\n" +
 	"\x05state\x18\x02 \x01(\v2\x1e.osixia.atoll.install.v1.StateR\x05state\x12\x14\n" +

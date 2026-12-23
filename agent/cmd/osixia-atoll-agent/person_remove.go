@@ -203,6 +203,8 @@ func (d *personDeletion) clean(ctx context.Context, id string) error {
 	if response.Outcome != vaultv1.Outcome_OUTCOME_DONE {
 		return errVaultBusy
 	}
+	// Left open by a power cut, never opened since: its closing is told.
+	t.vaults.marks.follow(id, false, "")
 	// Her vault and her data waiting gone, a former key of the
 	// administrator only they were sealed for goes (ARCHITECTURE.md 12.10).
 	if t.recovery != nil {

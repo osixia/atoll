@@ -167,13 +167,16 @@ const firmwareRows: {key: keyof Firmware; title: string; description: string; of
     off: 'Se règle dans les réglages de démarrage de cet ordinateur.', absent: 'Cet ordinateur ne le permet pas.'},
   {key: 'tpm', title: 'Puce de sécurité', description: 'Garde les clés qui protègent les données de cet ordinateur.',
     off: 'Trop ancienne pour servir.', absent: 'Cet ordinateur n’en a pas.'},
+  // Shown only when it is there or asked.
+  {key: 'authenticatedDisk', title: 'Disque protégé contre les modifications', description: 'Ce qui a été modifié ou abîmé sur le disque n’est jamais lu.',
+    off: 'Votre organisation le demande, mais seule une nouvelle installation peut l’ajouter.', absent: ''},
 ];
 
 const firmwareValue: Record<FirmwareState, string> = {on: 'Oui', off: 'Non', absent: 'Non', unknown: 'Inconnu'};
 
-function FirmwareSection({firmware}: {firmware: Firmware}) {
+export function FirmwareSection({firmware}: {firmware: Firmware}) {
   return <SettingsSection icon={<Cpu/>} title="Protections de cet ordinateur" description="Assurées par cet ordinateur lui-même, contre qui l’aurait en main.">
-    {firmwareRows.map(row => {
+    {firmwareRows.filter(row => row.key !== 'authenticatedDisk' || ['on', 'off'].includes(firmware.authenticatedDisk)).map(row => {
       const value = firmware[row.key];
       const more = value === 'off' ? row.off : value === 'absent' ? row.absent : '';
       return <SettingsRow key={row.key} title={row.title} description={more ? `${row.description} ${more}` : row.description}>
@@ -526,7 +529,7 @@ function CutDialog({cut: {devices, microphone, copy}, islets, onCancel, onGo}: {
 
 // KeysInIslets are the security keys an islet holds, to use here: given
 // back when the window closes (ARCHITECTURE.md 11.6.1).
-export function KeysInIslets({state, ids, busy, run, onUsed}: {state: State; ids: string[]; busy: boolean; run: Run; onUsed(id: string): void}) {
+function KeysInIslets({state, ids, busy, run, onUsed}: {state: State; ids: string[]; busy: boolean; run: Run; onUsed(id: string): void}) {
   const keys = state.devices.filter(d => ids.includes(d.id) && d.attached);
   if (keys.length === 0) return null;
   return <ItemGroup className="gap-2">{keys.map(d => <DeviceItem key={d.id} device={d} colors={state.environmentColors} islets={state.environments}>

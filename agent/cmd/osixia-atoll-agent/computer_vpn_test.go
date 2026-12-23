@@ -440,10 +440,10 @@ func TestInstalledCertificateUnderImposedNetwork(t *testing.T) {
 	used := func(when string, want time.Time) {
 		t.Helper()
 		r := service.Snapshot()
-		if len(r.Vpns) != 1 || !slices.Contains(r.TunnelsOnly, vpn.HostEnvironment) {
+		if r.ComputerVpn == nil || len(r.Vpns) != 0 || !slices.Contains(r.TunnelsOnly, vpn.HostEnvironment) {
 			t.Fatalf("%s: the computer is not kept: %v", when, r)
 		}
-		if got := r.Vpns[0].Ikev2.CertificateUntil; want.IsZero() && got != 0 || !want.IsZero() && got != want.Unix() {
+		if got := r.ComputerVpn.Ikev2.CertificateUntil; want.IsZero() && got != 0 || !want.IsZero() && got != want.Unix() {
 			t.Fatalf("%s: until %d, want %v", when, got, want)
 		}
 	}

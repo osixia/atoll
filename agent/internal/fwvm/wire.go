@@ -54,7 +54,7 @@ const (
 
 // Validate checks a plan of the firewall: IPv4 only, the VM having no IPv6.
 func Validate(p *fwvmv1.Plan) error {
-	if len(p.Environments) > MaxEnvironments || len(p.Servers) > maxServers || len(p.Resolvers) > maxResolvers {
+	if len(p.Environments) > MaxEnvironments || len(p.TunnelServers) > maxServers || len(p.Resolvers) > maxResolvers {
 		return errors.New("plan too large")
 	}
 	seen := map[uint32]bool{}
@@ -123,7 +123,7 @@ func Validate(p *fwvmv1.Plan) error {
 	}
 	// The address of a tunnel of IKEv2 reaches one server only, its own.
 	reached := map[string]netip.Addr{}
-	for _, s := range p.Servers {
+	for _, s := range p.TunnelServers {
 		server, err := netip.ParseAddrPort(s.Endpoint)
 		if err != nil || !server.Addr().Is4() || server.Port() == 0 {
 			return fmt.Errorf("server %q", s.Endpoint)
@@ -263,8 +263,8 @@ func sameRoutes(former, next []*fwvmv1.DnsRoute, closed bool) bool {
 
 // servers are the servers of p, each with the address it is reached from.
 func servers(p *fwvmv1.Plan) []string {
-	out := make([]string, 0, len(p.Servers))
-	for _, s := range p.Servers {
+	out := make([]string, 0, len(p.TunnelServers))
+	for _, s := range p.TunnelServers {
 		out = append(out, s.Source+" "+s.Endpoint)
 	}
 	return out

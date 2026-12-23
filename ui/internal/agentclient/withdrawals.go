@@ -12,7 +12,7 @@ import (
 // maxWithdrawals bounds what is read of the islets the policy has erased.
 const maxWithdrawals = 192
 
-// IsletWithdrawal is an islet the policy no longer imposes and has erased
+// IsletWithdrawal is an islet the policy refuses or no longer imposes and has erased
 // (ARCHITECTURE.md 8.5): Organization, lifted by the MDM, otherwise by the
 // administrator; Removed, once erased, otherwise under way.
 type IsletWithdrawal struct {

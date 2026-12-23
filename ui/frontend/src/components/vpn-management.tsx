@@ -115,7 +115,7 @@ const ownNetwork = (own: ComputerNetwork, config: VPNConfig) => own.endpoint ===
   && (config.ikev2 ? own.certificate?.serverId === config.ikev2.serverId : !own.certificate && own.peerKey === config.peerKey);
 
 // What the private network of the computer waits for before it connects.
-const computerWaits = ({certificate, addresses}: ComputerNetwork): '' | 'address' | 'certificate' | 'renewal' =>
+export const computerWaits = ({certificate, addresses}: ComputerNetwork): '' | 'address' | 'certificate' | 'renewal' =>
   !certificate ? (addresses.length ? '' : 'address') : !certificate.until ? 'certificate' : certificate.until * 1000 <= Date.now() ? 'renewal' : '';
 
 // « Utiliser aussi pour cet ordinateur » (ARCHITECTURE.md 9, « Réseau privé
@@ -370,12 +370,15 @@ export function allInternet(state: State, id: string): boolean {
   return internetNetworks(state, id).length > 0;
 }
 
-// Assigned networks that carry the whole Internet, named in its card.
+// Assigned networks that carry the whole Internet, named in its card; that
+// of the computer itself among them, on it.
 export function internetNetworks(state: State, id: string) {
   const vpn = state.vpn;
   const uses = (u: TunnelUse[] | undefined) => !!u?.some(use => use.environment === id);
   if (!vpn) return [];
-  return [...(vpn.places ?? []).filter(p => p.allowedIPs.includes(everything) && uses(p.uses)),
+  const computer = id === hostEnvironment ? vpn.computer : undefined;
+  return [...(computer?.allowedIPs.includes(everything) ? [computer] : []),
+    ...(vpn.places ?? []).filter(p => p.allowedIPs.includes(everything) && uses(p.uses)),
     ...(vpn.configs ?? []).filter(c => !c.place && c.allowedIPs.includes(everything) && uses(c.uses))];
 }
 

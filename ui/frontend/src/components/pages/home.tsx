@@ -26,6 +26,7 @@ import { canMoveEnvironment, CohabitationButton, EnvironmentMoveMenu, GroupName,
 import { inOrder } from '@/lib/home-order';
 import { Spinner } from '@/components/ui/spinner';
 import { CardDecor, cardSurface, skyOf } from '@/components/card-decor';
+import { RestartNotice } from '@/components/restart-update';
 import { RequiredIslets } from '@/components/required-islets';
 import { WithdrawnIslets } from '@/components/withdrawn-islets';
 
@@ -76,6 +77,7 @@ export function HomePage({state, busy, run, navigate}: {state: State; busy: bool
     ? <div className={cn('grid content-start gap-6', hidden && 'hidden')}><WithdrawnIslets state={state} busy={busy} run={run}/><FirstIslet state={state}/></div>
     : <FirstIslet state={state}/>;
   return <div className={cn('grid content-start gap-6', hidden && 'hidden')}>
+    <RestartNotice state={state} busy={busy} run={run}/>
     <WithdrawnIslets state={state} busy={busy} run={run}/>
     <RequiredIslets state={state}/>
     {saving && <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-3.5"/>Enregistrement…</span>}

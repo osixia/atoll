@@ -37,8 +37,13 @@ type InstallView struct {
 	Percent      int                `json:"percent"`
 	// ExportPercent: while the export folder of the organization file is
 	// copied, how far, in percent; nil otherwise.
-	ExportPercent *int         `json:"exportPercent,omitempty"`
-	Stopped       *InstallStop `json:"stopped,omitempty"`
+	ExportPercent *int `json:"exportPercent,omitempty"`
+	// ProtectPercent: while the authenticated disk is prepared, how far,
+	// in percent; nil otherwise. ProtectMinutes: the minutes left, 0
+	// unknown.
+	ProtectPercent *int         `json:"protectPercent,omitempty"`
+	ProtectMinutes int          `json:"protectMinutes,omitempty"`
+	Stopped        *InstallStop `json:"stopped,omitempty"`
 	// repair: Secure Boot only turned off, to turn on again; done: a
 	// repair, not an installation; done: the computer restarts rather
 	// than turns off.
@@ -83,6 +88,10 @@ func installView(s *installv1.State) InstallView {
 	if s.ExportPercent != nil {
 		p := int(min(s.GetExportPercent(), 100))
 		v.ExportPercent = &p
+	}
+	if s.ProtectPercent != nil {
+		p := int(min(s.GetProtectPercent(), 100))
+		v.ProtectPercent, v.ProtectMinutes = &p, int(min(s.GetProtectMinutes(), 24*60))
 	}
 	for _, d := range s.GetDisks() {
 		v.Disks = append(v.Disks, InstallDisk{ID: d.Id, Size: d.Size, Model: d.Model, Empty: d.Empty})

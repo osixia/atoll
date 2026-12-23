@@ -95,7 +95,7 @@ func (e *computerErase) ask(ctx context.Context, code string) error {
 	if e.under {
 		return errEraseUnder
 	}
-	e.admin.Audit("computer-erase", "")
+	e.admin.Audit("computer-erase")
 	// Not the request's: given up by the interface, it would leave the
 	// plan written and the computer on.
 	prepare, cancel := context.WithTimeout(context.WithoutCancel(ctx), eraseTime)

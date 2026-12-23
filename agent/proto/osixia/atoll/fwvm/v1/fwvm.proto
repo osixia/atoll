@@ -56,11 +56,12 @@ message Plan {
   bool closed = 2;
   repeated Environment environments = 3;
   reserved 4;
+  reserved "servers";
   // The resolvers asked for the names outside the tunnels.
   repeated string resolvers = 5;
   // The servers of the tunnels, the only destinations of the encrypted side
   // of the VPN VM.
-  repeated Server servers = 6;
+  repeated Server tunnel_servers = 6;
 }
 
 // Server is where the VPN VM sends the encrypted packets of a tunnel.

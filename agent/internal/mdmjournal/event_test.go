@@ -19,12 +19,12 @@ func TestEvent(t *testing.T) {
 	}{
 		{Record{Time: 1_800_000_000_123_456, Kind: "policy-person-changed"},
 			&mdmreportv1.AuditEvent{TimeUnix: 1_800_000_000, Event: &mdmreportv1.AuditEvent_PolicyChange{PolicyChange: &mdmreportv1.PolicyChange{Document: mdmreportv1.DocumentKind_DOCUMENT_KIND_PERSON}}}},
-		{Record{Kind: "admin-key-registered"},
-			&mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: mdmreportv1.AdminKind_ADMIN_KIND_KEY_REGISTERED}}}},
+		{Record{Kind: "admin-mode-opened"},
+			&mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: mdmreportv1.AdminKind_ADMIN_KIND_MODE_OPENED}}}},
 		// Read back from the queue, the imputation is checked again.
-		{Record{Kind: "admin-tpm-unlocked", Fields: map[string]string{"session": "p1", "key": "0123456789abcdef"}},
-			&mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: mdmreportv1.AdminKind_ADMIN_KIND_TPM_UNLOCKED, Session: "p1", AdminKey: "0123456789abcdef"}}}},
-		{Record{Kind: "policy-computer-changed", Fields: map[string]string{"session": "Lucie", "key": "0123"}},
+		{Record{Kind: "admin-tpm-unlocked", Fields: map[string]string{"session": "p1"}},
+			&mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: mdmreportv1.AdminKind_ADMIN_KIND_TPM_UNLOCKED, Session: "p1"}}}},
+		{Record{Kind: "policy-computer-changed", Fields: map[string]string{"session": "Lucie"}},
 			&mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_PolicyChange{PolicyChange: &mdmreportv1.PolicyChange{Document: mdmreportv1.DocumentKind_DOCUMENT_KIND_COMPUTER}}}},
 		{Record{Kind: "file-send", Fields: map[string]string{"source": "travail", "destination": "internet", "offer": "3", "files": "2", "total_bytes": "10", "reported_bytes": "4", "outcome": "OUTCOME_SOURCE_CANCELED"}},
 			&mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_FileSend{FileSend: &mdmreportv1.FileSend{Offer: 3, Files: 2, Bytes: 10, Outcome: mdmreportv1.SendOutcome_SEND_OUTCOME_CANCELLED}}}},

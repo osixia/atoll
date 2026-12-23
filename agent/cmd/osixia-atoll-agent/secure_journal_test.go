@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/mdmjournal"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/systemaudit"
 )
 
@@ -59,14 +61,14 @@ func TestSecureJournalAdministrator(t *testing.T) {
 		t.Fatalf("sealed: %v", *units)
 	}
 	// Without an MDM, the administrator alone takes it, once.
-	if _, ok := j.takeKey(true); ok {
+	if _, ok := j.takeKey(context.Background(), true); ok {
 		t.Fatal("given to an MDM that does not manage the computer")
 	}
-	key, ok := j.takeKey(false)
+	key, ok := j.takeKey(context.Background(), false)
 	if !ok || key != testVerificationKey {
 		t.Fatalf("%q %v", key, ok)
 	}
-	if _, ok := j.takeKey(false); ok {
+	if _, ok := j.takeKey(context.Background(), false); ok {
 		t.Fatal("given twice")
 	}
 	// Given, a new start keeps the sealing.
@@ -136,10 +138,10 @@ func TestSecureJournalMDM(t *testing.T) {
 	if j.copying == nil {
 		t.Fatal("copy not started")
 	}
-	if _, ok := j.takeKey(false); ok {
+	if _, ok := j.takeKey(context.Background(), false); ok {
 		t.Fatal("given to the administrator of a managed computer")
 	}
-	if key, ok := j.takeKey(true); !ok || key != testVerificationKey {
+	if key, ok := j.takeKey(context.Background(), true); !ok || key != testVerificationKey {
 		t.Fatal("not given to the MDM")
 	}
 	queue := filepath.Join(j.dir, mdmJournalFile)
@@ -193,4 +195,74 @@ func TestSecureJournalAudit(t *testing.T) {
 func fileThere(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
+}
+
+// The administrator asks the key of their computer: refused with their mode
+// closed, locked, or with an MDM; given once, in that response alone.
+func TestTakeJournalKey(t *testing.T) {
+	j, on, managed, _ := fakeJournal(t)
+	told := 0
+	j.changed = func() { told++ }
+	a, err := admin.Open(filepath.Join(t.TempDir(), "admin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newStationLock(nil, nil, nil)
+	l.after = (&fakeTimers{}).after
+	call := withStationLock(withAdmin(withSecureJournal(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, j), a), l, changeVault(t))
+	ctx := context.Background()
+	take := func() *agentv1.Response {
+		t.Helper()
+		r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_TAKE_JOURNAL_KEY})
+		if (r.JournalKey == "") == (r.Error == "") {
+			t.Fatalf("neither a key nor an error, or both: %v", r)
+		}
+		return r
+	}
+	waiting := func() bool {
+		t.Helper()
+		r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+		if r.JournalKey != "" {
+			t.Fatal("the key in another response")
+		}
+		return r.JournalKeyWaiting
+	}
+	if r := take(); r.Error != errNoJournalKey.Error() || waiting() {
+		t.Fatalf("off: %v", r)
+	}
+	*on = true
+	j.apply(ctx)
+	if !waiting() || told != 1 {
+		t.Fatalf("not said waiting, told %d", told)
+	}
+	*managed = true
+	if r := take(); r.Error != errNoJournalKey.Error() || waiting() {
+		t.Fatalf("with an MDM: %v", r)
+	}
+	*managed = false
+	call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_ADMIN_CODE, AdminCode: "une phrase assez longue"})
+	call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_LOCK})
+	if r := take(); r.Error != errReserved.Error() {
+		t.Fatalf("mode closed: %v", r)
+	}
+	call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_UNLOCK, AdminCode: "une phrase assez longue"})
+	l.Lock()
+	if r := take(); r.Error != errStationLocked.Error() {
+		t.Fatalf("locked: %v", r)
+	}
+	if err := l.Unlock(ctx, changeVault(t), "right secret"); err != nil {
+		t.Fatal(err)
+	}
+	// Asked by an interface that left: kept.
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	if r := call(gone, &agentv1.Request{Action: agentv1.Action_ACTION_TAKE_JOURNAL_KEY}); r.JournalKey != "" || !waiting() {
+		t.Fatalf("given to nobody: %v", r)
+	}
+	if r := take(); r.JournalKey != testVerificationKey || r.JournalKeyWaiting || waiting() || told != 2 {
+		t.Fatalf("not given: %v, told %d", r.Error, told)
+	}
+	if r := take(); r.Error != errNoJournalKey.Error() {
+		t.Fatalf("given twice: %v", r)
+	}
 }

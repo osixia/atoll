@@ -63,9 +63,11 @@ type unattendedOff struct {
 	restart   bool
 	emergency bool
 	erasing   bool
-	net       stopper
-	netAt     time.Time
-	now       func() time.Time
+	// why is what turns the computer off, for the closing of the vault.
+	why   closeReason
+	net   stopper
+	netAt time.Time
+	now   func() time.Time
 }
 
 // follow ends the lock s, once, when it turns off.
@@ -80,13 +82,13 @@ func (o *unattendedOff) follow(ctx context.Context, s *agentv1.StationLock) {
 	}
 	o.done = s.Revision
 	o.mu.Unlock()
-	o.start(ctx, 0, false)
+	o.start(ctx, 0, false, closeLockDelay)
 }
 
 // battery turns the computer off at a critical battery, each islet given
 // batteryCloseTime at most.
 func (o *unattendedOff) battery(ctx context.Context) {
-	o.start(ctx, batteryCloseTime, false)
+	o.start(ctx, batteryCloseTime, false, closeBattery)
 }
 
 // erase turns the computer off for its erasing (erase.go): the islets are
@@ -96,13 +98,13 @@ func (o *unattendedOff) erase(ctx context.Context) {
 	o.mu.Lock()
 	o.erasing, o.restart = true, false
 	o.mu.Unlock()
-	o.start(ctx, 0, false)
+	o.start(ctx, 0, false, closeShutdown)
 }
 
 // startScreen turns the computer off at the start screen left alone: no
 // islet of a person is open then.
 func (o *unattendedOff) startScreen(ctx context.Context) {
-	o.start(ctx, 0, false)
+	o.start(ctx, 0, false, closeShutdown)
 }
 
 // sessionEnded restarts the computer when the session of the person ends
@@ -114,17 +116,17 @@ func (o *unattendedOff) sessionEnded(ctx context.Context) {
 		return
 	}
 	log.Printf("the session of the person ended: the computer restarts")
-	o.start(ctx, 0, true)
+	o.start(ctx, 0, true, closeSessionEnd)
 }
 
 // A critical battery takes over the same shutdown. Keep the original
 // start time so an islet never gets extra time and never resume it twice.
-func (o *unattendedOff) start(ctx context.Context, most time.Duration, restart bool) {
+func (o *unattendedOff) start(ctx context.Context, most time.Duration, restart bool, why closeReason) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.started.IsZero() {
 		if most > 0 && !o.emergency {
-			o.emergency, o.restart = true, false
+			o.emergency, o.restart, o.why = true, false, closeBattery
 			o.armLocked(batteryCloseTime)
 		}
 		return
@@ -132,8 +134,18 @@ func (o *unattendedOff) start(ctx context.Context, most time.Duration, restart b
 	if o.now == nil {
 		o.now = time.Now
 	}
-	o.started, o.restart, o.emergency = o.now(), restart, most > 0
+	o.started, o.restart, o.emergency, o.why = o.now(), restart, most > 0, why
 	go o.run(ctx, most)
+}
+
+// reason is why the computer turns off: turned off by nobody here, closeShutdown.
+func (o *unattendedOff) reason() closeReason {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.why == "" {
+		return closeShutdown
+	}
+	return o.why
 }
 
 // deadline is checked again at each close step, including after a long

@@ -70,12 +70,11 @@ func TestSelectAudit(t *testing.T) {
 		{`file-send source="Wifi Maison" destination="internet" offer=x outcome=OUTCOME_SENT`,
 			"file-send", map[string]string{"destination": "internet", "outcome": "OUTCOME_SENT"}},
 		{`system-vm vm=usbvm state=down`, "system-vm", map[string]string{"vm": "usbvm", "state": "down"}},
-		{`policy-computer-changed session=p1 key=0123456789abcdef`, "policy-computer-changed", map[string]string{"session": "p1", "key": "0123456789abcdef"}},
+		{`policy-computer-changed session=p1`, "policy-computer-changed", map[string]string{"session": "p1"}},
 		// The person changed is left out, a session out of its pattern too.
 		{`policy-person-changed for=p2 session="Lucie Martin"`, "policy-person-changed", nil},
-		{`admin-mode-opened session=p1 key=0123456789abcdef`, "admin-mode-opened", map[string]string{"session": "p1", "key": "0123456789abcdef"}},
+		{`admin-mode-opened session=p1`, "admin-mode-opened", map[string]string{"session": "p1"}},
 		{`admin-recovery-authorized`, "admin-recovery-authorized", nil},
-		{`admin-key-registered target=fedcba9876543210 session=p1 key=MotDePasse`, "admin-key-registered", map[string]string{"target": "fedcba9876543210", "session": "p1"}},
 		{`admin-code-drawn`, "admin-code-drawn", nil},
 	} {
 		r, cursor, ok := Select(entry(t, map[string]any{"MESSAGE": c.message}), exe)

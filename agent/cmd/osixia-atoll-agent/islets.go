@@ -35,6 +35,9 @@ type islets struct {
 	// checkUnmade refuses unless the islet recorded has neither VM nor
 	// disk (managedIslets.checkUnmade); nil, none is taken up.
 	checkUnmade func(context.Context, envlist.Entry) error
+	// managedByMDM tells whether an MDM manages the computer: it is then
+	// told of the islets the policy had erased; nil, none.
+	managedByMDM func() bool
 	// managed are the islets piloted in the libvirt of the system, whose
 	// files are their own accounts' (transfers read them there).
 	managed      *managedIslets
@@ -53,6 +56,7 @@ type islets struct {
 	// applied is the policy that applies, nil without: an islet it requires
 	// is not removed, one it refuses not added.
 	applied        func() policy.Policy
+	withPresence   func(string, func(policy.Policy) error) error
 	consumeInitial func([]string) error
 	// computer is the configuration of the computer, nil without: the
 	// rules of the updates.
@@ -289,9 +293,8 @@ func (s *islets) retake(ctx context.Context, e envlist.Entry, identity envlist.I
 
 // admission is by what an islet may be made here: system, the policy has
 // the system make it, whatever the administrator mode and isletChanges;
-// imposed, because it imposes the islet, not to make one again from an
-// export, which may hold the work of an islet the person had added: only
-// what the policy alone brings leaves with it (withdrawals.go).
+// imposed, because it imposes the islet, one made again from an export
+// included: it leaves with the policy (withdrawals.go).
 type admission struct{ system, imposed bool }
 
 // admit tells whether the islet of identity may be made here for instance,
@@ -311,7 +314,7 @@ func (s *islets) admit(instance string, identity envlist.Identity, manifest, sig
 		if verified {
 			named := policy.Named{Key: instance, Image: identity.Publisher + "/" + identity.Islet}
 			required, initial := p.Required(named), p.Initial(named, identity.Image)
-			a = admission{system: required || initial, imposed: required && !initial}
+			a = admission{system: required || initial, imposed: required}
 		} else {
 			unverifiedInitial = !p.IsletChangesRefused() && p.Initial(policy.Named{Key: instance}, identity.Image) &&
 				s.keptUnverified(identity.Image, manifest, signature)

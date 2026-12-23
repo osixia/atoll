@@ -23,6 +23,7 @@ func TestFirstProblem(t *testing.T) {
 		{"modules not locked", with(fine, Component{ID: "modules", State: "failed"}, Component{ID: "islets", State: "failed"}), "modules", "", true},
 		{"AppArmor off", with(fine, Component{ID: "apparmor", State: "failed"}, Component{ID: "islets", State: "failed"}), "apparmor", "", true},
 		{"journal in failure", with(fine, Component{ID: "journal", State: "failed"}), "journal", "", true},
+		{"a sector refused before the journal", with(fine, Component{ID: "journal", State: "failed"}, Component{ID: "disk", State: "failed"}), "disk", "", true},
 		{"islets before the journal", with(fine, Component{ID: "journal", State: "failed"}, Component{ID: "islets", State: "failed"}), "islets", "", true},
 		{"AppArmor off in airplane mode", with(Input{Airplane: true}, Component{ID: "apparmor", State: "failed"}), "apparmor", "", true},
 		{"agent before AppArmor", with(fine, Component{ID: "apparmor", State: "failed"}, Component{ID: "osixia-atoll-agent", State: "unavailable"}), "broken", "osixia-atoll-agent", true},

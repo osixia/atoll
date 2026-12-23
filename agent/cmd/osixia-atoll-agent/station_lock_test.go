@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -233,5 +234,51 @@ func TestStationLockTurnOffNow(t *testing.T) {
 	timers.fire()
 	if r := turnOff(); r.Error != "" || r.StationLock.Phase != agentv1.StationLock_PHASE_OFF || r.StationLock.Revision != l.State().Revision {
 		t.Fatalf("asked again while turning off: %v", r)
+	}
+}
+
+// TestStationLockTurnOffUnanswered: the question of the power key left
+// unanswered turns the computer off as the end of a lock does, the
+// administrator mode closed, once; refused locked and the lid closed.
+func TestStationLockTurnOffUnanswered(t *testing.T) {
+	told, admin := 0, 0
+	l := newStationLock(func() { told++ }, func() { admin++ }, nil)
+	l.after = (&fakeTimers{}).after
+	l.lockFile = filepath.Join(t.TempDir(), "locked")
+	v := changeVault(t)
+	call := withStationLock(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, l, v)
+	turnOff := func() *agentv1.Response {
+		return call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_TURN_OFF_UNANSWERED})
+	}
+	l.Lock()
+	if r := turnOff(); r.Error != errStationLocked.Error() || r.StationLock.Phase != agentv1.StationLock_PHASE_LOCKED {
+		t.Fatalf("locked: %v", r)
+	}
+	if err := l.Unlock(context.Background(), v, "right secret"); err != nil {
+		t.Fatal(err)
+	}
+	l.Lid(true)
+	if r := turnOff(); r.Error != errStationLocked.Error() || r.StationLock.Phase != agentv1.StationLock_PHASE_PAUSED {
+		t.Fatalf("the lid closed: %v", r)
+	}
+	l.Lid(false)
+	told, admin = 0, 0
+	r := turnOff()
+	if r.Error != "" || r.StationLock.Phase != agentv1.StationLock_PHASE_OFF || told != 1 || admin != 1 {
+		t.Fatalf("unanswered: %v, told %d, administrator mode closed %d", r, told, admin)
+	}
+	revision := r.StationLock.Revision
+	if r := turnOff(); r.Error != "" || r.StationLock.Revision != revision || told != 1 {
+		t.Fatalf("asked again: %v, told %d", r, told)
+	}
+	if err := l.Unlock(context.Background(), v, "right secret"); !errors.Is(err, errTurningOff) {
+		t.Fatalf("came back while turning off: %v", err)
+	}
+	// An agent started again meanwhile goes on turning off.
+	again := newStationLock(nil, nil, nil)
+	again.after = l.after
+	again.restoreLock(l.lockFile)
+	if again.phaseNow() != agentv1.StationLock_PHASE_OFF {
+		t.Fatalf("after a restart of the agent: %v", again.phaseNow())
 	}
 }

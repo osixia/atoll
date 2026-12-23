@@ -57,6 +57,9 @@ export interface VaultView {
   // first start (enrollment-screen.tsx).
   mode: 'welcome' | 'open' | 'create' | 'restore' | 'recovered' | 'importNotice' | 'missing' | 'unavailable' | 'who' | 'locked' | 'opening' | 'enroll';
   first: boolean; welcome: boolean; admission: boolean; admitted: boolean; secret: boolean;
+  // The organisation allows no administration here: the activation code
+  // alone lets the person in.
+  adminClosed?: boolean;
   // The policy makes or gives the person islets: the welcome says they are
   // on the home.
   islets?: boolean;
@@ -101,10 +104,6 @@ export interface VaultView {
   // The TPM waits after too many wrong codes, which the administrator
   // code ends.
   tpmWaiting?: boolean;
-  // After the right administrator code, their security key waited for
-  // (ARCHITECTURE.md 12.10): what reads it restarts, it can be read, it
-  // cannot for now; person: hers to plug in in its place. Empty: none.
-  adminKey?: '' | 'starting' | 'ready' | 'failed' | 'person';
   // On our ISO, the lock of the computer by its TPM still provisional:
   // Secure Boot not active under the product's keys, or the first start
   // failed (firstStartFailed), ARCHITECTURE.md 6.0.1. Said before the
@@ -555,37 +554,24 @@ function Admission({view, setView, last, busy, back, next}: {view: VaultView; se
   const [code, setCode] = useState('');
   const [checking, setChecking] = useState(false);
   const waiting = view.retryAfter * 1000 > Date.now();
-  // Their code right, the security key of the administrator asked too.
-  const [askingKey, setAskingKey] = useState(false);
-  const turn = useRef(0);
-  const admit = (keyCode: string) => {
-    const mine = ++turn.current;
-    setChecking(true);
-    void call<VaultView>('Admit', code, keyCode).then(answer => {
-      if (mine !== turn.current) return;
-      setChecking(false); setView(answer);
-      setAskingKey(!!answer.adminKey);
-      if (!answer.adminKey) setCode('');
-      if (answer.admitted) next();
-    });
-  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (view.admitted) { next(); return; }
-    if (code.trim()) admit('');
+    if (!code.trim()) return;
+    setChecking(true);
+    void call<VaultView>('Admit', code).then(answer => {
+      setChecking(false); setView(answer); setCode('');
+      if (answer.admitted) next();
+    });
   };
-  if (askingKey) return <AdminKeyStep view={view} steps busy={checking} submit={admit} cancel={() => {
-    turn.current++;
-    setChecking(false); setAskingKey(false); setCode('');
-    void call<VaultView>('CancelAdminKey').then(setView);
-  }}/>;
   return <form className="flex flex-1 flex-col" onSubmit={submit}>
     <Heading title="Code d’activation">{view.admitted
       ? 'Code d’activation accepté.'
+      : view.adminClosed ? 'Tapez le code d’activation qu’on vous a remis.'
       : 'Tapez le code d’activation qu’on vous a remis. L’administrateur peut aussi taper le code administrateur à la place.'}</Heading>
     {!view.admitted && <div className={cn('mt-9 grid items-start gap-8', view.organization && 'lg:grid-cols-3')}>
       <div className={cn('grid gap-2', view.organization && 'lg:col-span-2')}>
-        <Label htmlFor={field}>Code d’activation ou code administrateur</Label>
+        <Label htmlFor={field}>{view.adminClosed ? 'Code d’activation' : 'Code d’activation ou code administrateur'}</Label>
         <PasswordInput id={field} autoFocus autoComplete="off" value={code} disabled={checking || busy} onChange={event => setCode(event.target.value)}
           className="h-14 text-xl md:text-xl" aria-invalid={!!view.error}/>
         {waiting ? <p className="text-sm text-destructive" role="alert">Trop d’essais : réessayez à {new Date(view.retryAfter * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}.</p>
@@ -599,63 +585,6 @@ function Admission({view, setView, last, busy, back, next}: {view: VaultView; se
       <Button type="submit" size="lg" className="px-8" disabled={checking || busy || waiting || !view.admitted && !code.trim()}>
         {(checking || busy) && <Spinner/>}{last && view.admitted ? 'Terminer' : 'Continuer'}
       </Button>
-    </Actions>
-  </form>;
-}
-
-// What the wait for the security key of the administrator says: what the
-// computer does, then what to plug in, type and touch. instead: the key of
-// the person, plugged in until then, gives it its place.
-function adminKeyWords(view: VaultView, check: KeyCheck | null, busy: boolean, instead: boolean): string {
-  if (view.adminKey === 'person') return 'Retirez la clé de l’administrateur, puis branchez celle de la personne. Touchez-la chaque fois qu’elle clignote.';
-  if (busy) return 'Touchez la clé de sécurité de l’administrateur quand elle clignote.';
-  switch (view.adminKey) {
-    case 'starting': return 'Code administrateur accepté. La lecture de la clé de sécurité redémarre, patientez…';
-    case 'failed': return 'La clé de sécurité ne peut pas être lue pour le moment, l’ordinateur réessaie. Si cela dure, redémarrez-le.';
-    case 'ready': break;
-    default: return 'Trop de temps a passé : tapez de nouveau le code administrateur.';
-  }
-  if (!check) return '\u00a0';
-  if (check.error) return check.error;
-  if (check.reading) return 'Lecture de la clé de sécurité…';
-  if (check.plugged === 'several') return 'Plusieurs clés de sécurité sont branchées : laissez seulement celle de l’administrateur.';
-  if (check.plugged !== 'one') return view.mode === 'locked' && check.inIslets?.length
-    ? 'Branchez la clé de sécurité de l’administrateur. Si elle est déjà branchée, retirez-la et rebranchez-la.' : 'Branchez la clé de sécurité de l’administrateur.';
-  return instead ? 'Branchez la clé de sécurité de l’administrateur à la place de celle de la personne, puis tapez son code.'
-    : 'Tapez le code de la clé de sécurité de l’administrateur.';
-}
-
-// The security key of the administrator, asked after their right code where
-// this computer requires it (ARCHITECTURE.md 12.10): the key plugged in,
-// its code, then a touch; before, a wait if what reads it restarts.
-// osixia-atoll-agent keeps the wait and ends it, given up or too long. steps:
-// within the first start, under the disc of its step.
-function AdminKeyStep({ref, view, steps, busy, instead = false, submit, cancel}: {ref?: (node: HTMLElement | null) => void; view: VaultView; steps?: boolean; busy: boolean; instead?: boolean; submit: (keyCode: string) => void; cancel: () => void}) {
-  const call = useCall();
-  const field = useId();
-  const [keyCode, setKeyCode] = useState('');
-  const checkKey = useCallback((seen: KeyCheck) => call<KeyCheck>('CheckKey', seen), [call]);
-  const check = useKeyCheck(view.adminKey === 'ready' && !busy, checkKey);
-  const line = adminKeyWords(view, check, busy, instead);
-  const working = busy || view.adminKey === 'starting' || view.adminKey === 'failed' || view.adminKey === 'ready' && !!check?.reading;
-  const typing = view.adminKey === 'ready' && !busy && keyReady(check);
-  const title = 'Clé de sécurité de l’administrateur';
-  const said = <span role="status">{line}</span>;
-  return <form ref={ref} className="flex min-h-full flex-1 flex-col" onSubmit={event => {
-    event.preventDefault();
-    if (typing && keyCode) { submit(keyCode); setKeyCode(''); }
-  }}>
-    {steps ? <Heading title={title}>{said}</Heading> : <PersonHeading view={view} title={title} icon={KeyRound} waiting={working} live line={line}/>}
-    <div className="mt-9 grid min-h-24 content-start gap-2">
-      {typing ? <>
-        <Label htmlFor={field}>Code de la clé de sécurité</Label>
-        <PasswordInput id={field} autoFocus autoComplete="off" value={keyCode} onChange={event => setKeyCode(event.target.value)}/>
-      </> : steps && working && <Spinner className="mx-auto size-8"/>}
-      {view.error && !busy && <p className="text-sm text-destructive" role="alert">{view.error}</p>}
-    </div>
-    <Actions>
-      <Button type="button" variant="ghost" size="lg" onClick={cancel}>Annuler</Button>
-      {typing && <Button type="submit" size="lg" className={cn('px-8', fadeIn)} disabled={!keyCode}>Continuer</Button>}
     </Actions>
   </form>;
 }
@@ -935,7 +864,7 @@ function KeyboardChoice({view, setView, disabled}: {view: VaultView; setView: Se
 
 // The secret: typed to open the vault, or chosen for a new one, at once
 // outside the first start, at its end within it.
-const secretScreens = ['open', 'tpm', 'code', 'create', 'noting', 'key'] as const;
+const secretScreens = ['open', 'tpm', 'code', 'create', 'noting'] as const;
 
 function Secret({view, setView, first}: {view: VaultView; setView: SetView; first?: FirstSecret}) {
   const call = useCall();
@@ -949,9 +878,6 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
   // wrong codes.
   const [forgot, setForgot] = useState<'code' | 'secret' | 'tpm' | null>(null);
   const [code, setCode] = useState('');
-  // What the administrator does, their security key asked after their code.
-  const [askingKey, setAskingKey] = useState<'RecoverByAdministrator' | 'ResetTPM' | null>(null);
-  const turn = useRef(0);
   // Recovering by the administrator code rather than a recovery code, where
   // the administrator recovers the vaults; a vault made before still opens
   // by its recovery code.
@@ -981,7 +907,7 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
   // The key followed until one alone is plugged in, its code then asked,
   // or one to choose for it, typed twice.
   const checkKey = useCallback((seen: KeyCheck) => call<KeyCheck>('CheckKey', seen), [call]);
-  const keyCheck = useKeyCheck(useKey && !askingKey, checkKey);
+  const keyCheck = useKeyCheck(useKey, checkKey);
   const plugged = !useKey || keyReady(keyCheck);
   // The field of the code of a key, and its button, fade in once the key is
   // read after a wait, as the line that says it; at once when there from
@@ -1016,31 +942,21 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
       }
     });
   };
-  // What the administrator code allows here: first by the code alone, then,
-  // where the computer requires their key, again with the code of that key.
-  const administrator = (method: 'RecoverByAdministrator' | 'ResetTPM', keyCode = '') => {
-    const mine = ++turn.current;
+  // The wait of the TPM ended by the administrator code.
+  const resetTPM = () => {
     setBusy(true);
-    void call<VaultView>(method, ...(method === 'ResetTPM' ? [code] : [code, secret, useKey]), keyCode).then(next => {
-      if (mine !== turn.current) return;
+    void call<VaultView>('ResetTPM', code).then(next => {
       setView(next);
       setNow(Date.now());
-      if (next.adminKey) { setBusy(false); setAskingKey(method); return; }
-      if (next.error) endKey(method);
-      else if (method === 'ResetTPM') { setBusy(false); setAskingKey(null); setForgot(null); setCode(''); }
+      setBusy(false);
+      setCode('');
+      if (!next.error) setForgot(null);
     });
-  };
-  // Back to the administrator code.
-  const endKey = (method: 'RecoverByAdministrator' | 'ResetTPM') => {
-    setBusy(false); setAskingKey(null); setCode('');
-    if (method === 'ResetTPM') return;
-    setOwn(o => ({...o, secret: '', again: ''}));
-    setForgot('code');
   };
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (!ready) return;
-    if (forgot === 'secret') { if (byAdministrator) administrator('RecoverByAdministrator'); else send('Recover', code, secret, useKey); return; }
+    if (forgot === 'secret') { send(byAdministrator ? 'RecoverByAdministrator' : 'Recover', code, secret, useKey); return; }
     // A new vault: its recovery code first, to note; none where the
     // administrator recovers the vaults.
     if (creating && !noting && !view.administratorRecovers) { setNoting(true); return; }
@@ -1073,7 +989,7 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
       onChange={event => set({secret: event.target.value})}/>
   </div>;
   // Its screens in the order they follow, each from the one before.
-  const screen = useScreenMotion(askingKey ? 'key' : noting && secret ? 'noting' : forgot === 'tpm' ? 'tpm' : forgot === 'code' ? 'code' : creating ? 'create' : 'open', secretScreens);
+  const screen = useScreenMotion(noting && secret ? 'noting' : forgot === 'tpm' ? 'tpm' : forgot === 'code' ? 'code' : creating ? 'create' : 'open', secretScreens);
   // The recovery code of the new vault, before going on.
   if (noting && secret) return <RecoveryCode ref={screen} view={view} setView={setView} title={view.forAdministrator ? 'Le code de secours, pour l’administrateur' : 'Votre code de secours'}
     text={view.forAdministrator
@@ -1082,16 +998,9 @@ function Secret({view, setView, first}: {view: VaultView; setView: SetView; firs
     back={() => setNoting(false)} busy={working} last={first ? first.last : true} disc={!first}
     next={() => first ? first.next(first.choices) : send('Create', secret, useKey)}/>;
 
-  if (askingKey) return <AdminKeyStep ref={screen} view={view} busy={busy} instead={askingKey === 'RecoverByAdministrator' && useKey}
-    submit={keyCode => administrator(askingKey, keyCode)} cancel={() => {
-      turn.current++;
-      endKey(askingKey);
-      void call<VaultView>('CancelAdminKey').then(setView);
-    }}/>;
-
   // Too many wrong codes on this computer: the administrator types theirs
   // here, then the person tries hers again.
-  if (forgot === 'tpm') return <form ref={screen} className="flex flex-col" onSubmit={event => { event.preventDefault(); if (code) administrator('ResetTPM'); }}>
+  if (forgot === 'tpm') return <form ref={screen} className="flex flex-col" onSubmit={event => { event.preventDefault(); if (code) resetTPM(); }}>
     <PersonHeading view={view} title="Débloquer cet ordinateur" icon={UserCog} line="Trop de codes faux ont été essayés sur cet ordinateur. Le code administrateur le débloque, puis vous pourrez réessayer votre code de déverrouillage."/>
     <div className={cn('mt-9 grid items-start gap-8', view.organization && 'lg:grid-cols-3')}>
       <div className={cn('grid gap-2', view.organization && 'lg:col-span-2')}>

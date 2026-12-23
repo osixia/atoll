@@ -120,6 +120,7 @@ func (v *vaults) keep(response *vaultv1.Response) {
 	v.state = response
 	v.open.Store(response.Exists && response.Open)
 	v.suspended.Store(response.Suspended)
+	v.follow(response)
 	if response.Suspended && v.foundSuspended != nil {
 		// Apart: what follows the lock reads the vault.
 		go v.foundSuspended()

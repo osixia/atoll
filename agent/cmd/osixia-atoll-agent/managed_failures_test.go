@@ -666,3 +666,32 @@ func TestUSBWaitsForTheVM(t *testing.T) {
 		t.Fatal("not given once the VM is back")
 	}
 }
+
+// Started again after its restart, an islet keeps the Secure Boot of its
+// last start: the choice the interface gave with it, or what its definition
+// says when the agent restarted since and forgot it.
+func TestRelaunchKeepsSecureBoot(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		f := newFailingIslets(t)
+		id, d := f.ids[0], f.islets[0]
+		raw, err := os.ReadFile(filepath.Join(f.dir, d.uuid+".xml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw, _, err = isletdomain.WithSecureBoot(raw, on); err != nil {
+			t.Fatal(err)
+		}
+		f.write(d.uuid+".xml", string(raw))
+		f.write(d.uuid+".state", "5")
+		var got *agentv1.Request
+		f.replay = func(r *agentv1.Request) *agentv1.Response { got = r; return &agentv1.Response{} }
+		relaunch := func() { f.m.relaunch(id, d, func() string { return "alice" }, func() {}) }
+		if relaunch(); got == nil || got.ManagedSecureBoot != on || !got.ManagedSecureBootChosen {
+			t.Fatalf("agent restarted, Secure Boot %v: %v", on, got)
+		}
+		d.coldStart(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_START, Environment: id, ManagedSecureBoot: !on, ManagedSecureBootChosen: true})
+		if relaunch(); got.ManagedSecureBoot == on || !got.ManagedSecureBootChosen {
+			t.Fatalf("the choice of the last start lost: %v", got)
+		}
+	}
+}

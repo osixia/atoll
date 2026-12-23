@@ -579,3 +579,30 @@ func TestFormerRecoveryKeys(t *testing.T) {
 		t.Fatalf("reopened: %v", err)
 	}
 }
+
+// A file of an earlier version, with the security keys of the
+// administrator, still opens; they are gone at its next write.
+func TestFormerKeysLeftOut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	a, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ChangeCode("", "un code assez long", false); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	data = append(bytes.TrimSuffix(bytes.TrimSpace(data), []byte("}")), []byte(`,"keys":[{"credential":"YQ==","public":"YQ==","added":1}]}`)...)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Unlock("un code assez long"); err != nil || !a.Allowed() {
+		t.Fatalf("not opened by the code: %v", err)
+	}
+	if data, _ = os.ReadFile(path); bytes.Contains(data, []byte(`"keys"`)) {
+		t.Fatal("the keys kept")
+	}
+}

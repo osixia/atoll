@@ -91,9 +91,12 @@ func codeGroups(code string) string {
 
 // CodeQR draws, on demand, the QR code of a code the computer has just
 // given (an export code, an activation code after an import): the code
-// alone, by groups, of the 32 letters and digits these codes use, nothing
-// else drawn.
+// alone, by groups, of the 32 letters and digits these codes use, or the
+// verification key of the secure journal as it is; nothing else drawn.
 func (p *API) CodeQR(code string) (qrcode.Code, error) {
+	if journalKey.MatchString(code) {
+		return qrcode.Draw(code)
+	}
 	code = strings.ToUpper(strings.ReplaceAll(code, "-", ""))
 	if code == "" || len(code) > 64 || strings.Trim(code, "0123456789ABCDEFGHJKMNPQRSTVWXYZ") != "" {
 		return qrcode.Code{}, errors.New("Ce code ne peut pas s’afficher en QR code.")

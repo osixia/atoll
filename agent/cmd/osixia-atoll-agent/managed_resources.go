@@ -315,12 +315,6 @@ func (m *managedIslets) secureBoot(id string, owners *envlist.List, p policy.Pol
 	return sb
 }
 
-// requestSecureBoot is the choice of the person the interface gives with
-// the start of an islet. The request has no field for it before make proto
-// (AVANCEMENT.md, « Démarrage vérifié des îlots Linux »): no choice, the
-// policy alone deciding meanwhile.
-func requestSecureBoot(*agentv1.Request) (on, chosen bool) { return false, false }
-
 // applySecureBoot gives the stopped islet id Secure Boot on or off, when it
 // is not already so (ARCHITECTURE.md 11.1, « Démarrage vérifié des îlots
 // Linux »). Its boot variables go first, under its own account: libvirt

@@ -8,11 +8,13 @@ import (
 )
 
 // PresenceChange is a policy about to be written for Person that no longer
-// imposes islets the one in force, Former, imposes (Lifted, their keys).
+// imposes islets the one in force, Former, imposes (Lifted, their keys), or
+// refuses islets it did not (Forbidden).
 type PresenceChange struct {
 	Person       string
 	Former, Next policy.Policy
 	Lifted       []string
+	Forbidden    []policy.Named
 	// Organization: it comes from the MDM, otherwise from the
 	// administrator, who confirmed (Confirmed) that the islets it withdraws
 	// are erased.
@@ -32,14 +34,25 @@ func (s *Store) OnPresenceLifted(record func(PresenceChange) (undo func(), err e
 	s.presence = record
 }
 
+// WithPresence serializes a withdrawal check with OnPresenceLifted and
+// publication of the policy. check may read and clear the withdrawal mark,
+// but must not call the store, close an islet or erase its files.
+func (s *Store) WithPresence(person string, check func(policy.Policy) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return check(s.personNow(person))
+}
+
 // presenceLifted tells record that next takes the place of former for
-// person, when it lifts something. The caller holds s.mu.
+// person, when it lifts or refuses something. No refusal of the
+// administrator comes back from under the MDM: a lock for everyone clears it
+// (clearLockedForAll), and without one it holds. The caller holds s.mu.
 func (s *Store) presenceLifted(person string, former, next policy.Policy, organization, confirmed bool) (func(), error) {
-	lifted := policy.LiftedIslets(former, next)
-	if s.presence == nil || len(lifted) == 0 {
+	lifted, forbidden := policy.LiftedIslets(former, next), policy.ForbiddenIslets(former, next)
+	if s.presence == nil || len(lifted) == 0 && len(forbidden) == 0 {
 		return func() {}, nil
 	}
-	return s.presence(PresenceChange{Person: person, Former: former, Next: next, Lifted: lifted, Organization: organization, Confirmed: confirmed})
+	return s.presence(PresenceChange{Person: person, Former: former, Next: next, Lifted: lifted, Forbidden: forbidden, Organization: organization, Confirmed: confirmed})
 }
 
 // presenceLiftedByMDM is presenceLifted for every person, next taking the

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 )
@@ -29,7 +28,7 @@ func TestForeignLockoutAfterReinstallation(t *testing.T) {
 	if err := next.administrator.Unlock("second test code"); err != nil {
 		t.Fatal(err)
 	}
-	if err := next.endWait(context.Background(), "second test code", "", nil); err != errLockoutNotReset {
+	if err := next.endWait("second test code"); err != errLockoutNotReset {
 		t.Fatalf("foreign authorization used: %v", err)
 	}
 	if chip.calls != oldCalls || chip.wrong != 0 {

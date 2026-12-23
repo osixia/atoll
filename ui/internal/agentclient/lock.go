@@ -132,6 +132,13 @@ func (c *Client) TurnOffLocked(ctx context.Context) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_TURN_OFF_LOCKED})
 }
 
+// TurnOffUnanswered turns the computer off, the question of the power key
+// left unanswered: osixia-atoll-agent closes the islets itself, then turns
+// off.
+func (c *Client) TurnOffUnanswered(ctx context.Context) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_TURN_OFF_UNANSWERED})
+}
+
 // Unlock ends the lock by the code of unlocking of the person, which
 // osixia-atoll-agent checks and counts; never kept here.
 func (c *Client) Unlock(ctx context.Context, code string) error {
@@ -142,14 +149,10 @@ func (c *Client) Unlock(ctx context.Context, code string) error {
 // of the administrator who keeps it, adminCode; the vault stays open, its
 // code of unlocking replaced by secret (ARCHITECTURE.md 11.1.3). osixia-atoll-agent
 // checks and counts them, never kept here; the new recovery code, given
-// once, empty when the administrator recovers. adminKeyCode and needed: as
-// for AdminUnlock.
-func (c *Client) Recover(ctx context.Context, recovery, adminCode, adminKeyCode, secret string, useKey bool) (code string, needed bool, err error) {
+// once, empty when the administrator recovers.
+func (c *Client) Recover(ctx context.Context, recovery, adminCode, secret string, useKey bool) (string, error) {
 	// The codes changed, the lock may have ended otherwise: the new code
 	// comes with the error all the same.
-	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RECOVER_VAULT, VaultRecovery: recovery, AdminCurrentCode: adminCode, AdminKeyCode: adminKeyCode, VaultSecret: secret, VaultUseKey: useKey})
-	if response == nil {
-		return "", false, err
-	}
-	return response.VaultRecoveryCode, err != nil && response.AdminKeyNeeded, err
+	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RECOVER_VAULT, VaultRecovery: recovery, AdminCurrentCode: adminCode, VaultSecret: secret, VaultUseKey: useKey})
+	return response.GetVaultRecoveryCode(), err
 }

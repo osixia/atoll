@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -17,7 +18,15 @@ import (
 const (
 	MaxRecords   = 4096
 	maxFileBytes = 4 << 20
+	// maxOfKind bounds the records waiting of each kind of repeated: a
+	// tunnel that comes and goes for days, codes tried again and again,
+	// never push out the rest.
+	maxOfKind = 512
 )
+
+// repeated are the kinds a failure in a loop repeats, grouped by the
+// minute only (LogRepeated).
+var repeated = map[string]bool{"vault-code": true, "activation-code": true, "admin-code-refused": true, "tunnel": true, "update-failed": true, "update-done": true}
 
 // queueFile is the queue as it is kept: the cursor of the last entry of
 // journald read, the records waiting for the MDM, and how many were
@@ -98,12 +107,35 @@ func (q *Queue) Read(r *Record, cursor string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.state.Cursor, q.dirty = cursor, true
+	// Make room within the kind first. At both limits this already
+	// frees a slot, preserving the oldest unrelated event.
+	if repeated[r.Kind] {
+		q.makeRoomForKind(r.Kind)
+	}
 	if len(q.state.Records) >= q.max {
 		n := len(q.state.Records) - q.max + 1
 		q.state.Records = append(q.state.Records[:0], q.state.Records[n:]...)
 		q.state.Dropped += uint64(n)
 	}
 	q.state.Records = append(q.state.Records, *r)
+}
+
+// makeRoomForKind drops the oldest record of kind at its limit.
+// Called with q.mu held, before appending the new record.
+func (q *Queue) makeRoomForKind(kind string) {
+	oldest, count := -1, 0
+	for i := range q.state.Records {
+		if q.state.Records[i].Kind == kind {
+			if oldest < 0 {
+				oldest = i
+			}
+			count++
+		}
+	}
+	if count >= maxOfKind {
+		q.state.Records = slices.Delete(q.state.Records, oldest, oldest+1)
+		q.state.Dropped++
+	}
 }
 
 // Waiting gives the records waiting, the oldest first, and how many were

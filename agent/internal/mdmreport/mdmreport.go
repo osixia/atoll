@@ -12,6 +12,8 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/reflect/protoreflect"
+
 	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
@@ -51,6 +53,9 @@ type Inputs struct {
 	// Journal is the outage of the journal under way, or the last one since
 	// the start of osixia-atoll-agent; nil without.
 	Journal *JournalOutage
+	// DiskDamaged: an authenticated disk refused a sector since the start
+	// of the computer.
+	DiskDamaged bool
 }
 
 // JournalOutage is an outage of the journal: Until zero while it lasts;
@@ -64,6 +69,10 @@ type Update struct {
 	Status        mdmreportv1.UpdateStatus
 	Version       string
 	DeferredUntil time.Time
+	// Pending: since when it is ready, the end of the delay to restart, zero
+	// without one, and whether it is past, no islet opening.
+	Ready, RestartUntil time.Time
+	Blocked             bool
 }
 
 type Protections struct {
@@ -72,6 +81,9 @@ type Protections struct {
 	// in force, drawn by the computer and confirmed by the MDM; nil for a
 	// code chosen on the computer (admin.CodeID).
 	AdministratorCodeID []byte
+	// DiskAuthenticated: root and data authenticated besides encrypted;
+	// DiskAuthenticationAsked: the organization file asks for it.
+	DiskAuthenticated, DiskAuthenticationAsked bool
 }
 
 // Person is a person of the computer, by the identifier the MDM gave her,
@@ -85,14 +97,30 @@ type Person struct {
 	Islets         []Islet
 	Local          bool
 	CopiedFrom     string
+	Erased         []Erased
 }
 
 // Islet is an islet of a person: Key, its entry in the policy; Image, the
 // publisher and the name of its signed image, empty for an islet without
-// a verified image, given unverified; Imposed, by the policy.
+// a verified image, given unverified; Imposed, by the policy; Withdrawal,
+// by the policy, not erased yet, nil without.
 type Islet struct {
 	Key, Image, Version string
 	Imposed             bool
+	Withdrawal          *Withdrawal
+}
+
+// Withdrawal is why the policy withdraws an islet, and what that waits for.
+type Withdrawal struct {
+	Reason mdmreportv1.WithdrawalReason
+	Waits  mdmreportv1.WithdrawalWait
+}
+
+// Erased is an islet the policy had erased, named as an Islet.
+type Erased struct {
+	Key, Image, Version string
+	Reason              mdmreportv1.WithdrawalReason
+	At                  time.Time
 }
 
 // State is « Son état », built from in.
@@ -103,8 +131,10 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 		ComputerRevision:     in.ComputerRevision,
 		Protections: &mdmreportv1.Protections{SecureBoot: in.Protections.SecureBoot, HardenedChain: in.Protections.HardenedChain,
 			DiskEncrypted: in.Protections.DiskEncrypted, Tpm: in.Protections.TPM, AdministratorCode: in.Protections.AdministratorCode,
-			AdministratorCodeId: in.Protections.AdministratorCodeID},
+			AdministratorCodeId: in.Protections.AdministratorCodeID,
+			DiskAuthenticated:   in.Protections.DiskAuthenticated, DiskAuthenticationAsked: in.Protections.DiskAuthenticationAsked},
 		FreeDiskBytes: in.FreeDiskBytes,
+		DiskDamaged:   in.DiskDamaged,
 	}
 	s.LastExchangeUnix = unix(in.LastExchange)
 	s.SystemUpdatedUnix, s.SystemOutdatedSinceUnix, s.UpdatesSearchedUnix = unix(in.SystemUpdated), unix(in.SystemOutdated), unix(in.UpdatesSearched)
@@ -126,6 +156,9 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 			if u.Status == mdmreportv1.UpdateStatus_UPDATE_STATUS_DEFERRED && !u.DeferredUntil.IsZero() {
 				s.Update.DeferredUntilUnix = u.DeferredUntil.Unix()
 			}
+			if u.Status == mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING {
+				s.Update.ReadySinceUnix, s.Update.RestartUntilUnix, s.Update.OpeningsBlocked = unix(u.Ready), unix(u.RestartUntil), u.Blocked
+			}
 		}
 	}
 	for _, p := range in.People {
@@ -141,6 +174,9 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 				break
 			}
 			islet := &mdmreportv1.Islet{Version: checkedFunc(isletfile.ValidVersion, i.Version)}
+			if w := i.Withdrawal; w != nil {
+				islet.Withdrawal = &mdmreportv1.IsletWithdrawal{Reason: known(w.Reason), Waits: known(w.Waits)}
+			}
 			if !image.MatchString(i.Image) {
 				// Without a verified image, its key and its name are
 				// those the person chose: neither is given.
@@ -151,7 +187,7 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 			islet.Image, islet.Imposed = i.Image, i.Imposed
 			// The key of an islet the person added may be a name she
 			// chose: only that of the policy is given.
-			if i.Imposed {
+			if i.Imposed || i.Withdrawal != nil {
 				islet.Key = checked(policy.InstanceKey, i.Key)
 			}
 			person.Islets = append(person.Islets, islet)
@@ -159,10 +195,31 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 		slices.SortFunc(person.Islets, func(a, b *mdmreportv1.Islet) int {
 			return cmp.Or(cmp.Compare(a.Image, b.Image), cmp.Compare(a.Key, b.Key), cmp.Compare(a.Version, b.Version), compareBool(a.Unverified, b.Unverified))
 		})
+		for _, i := range p.Erased {
+			if len(person.ErasedIslets) == MaxIslets {
+				break
+			}
+			erased := &mdmreportv1.ErasedIslet{Version: checkedFunc(isletfile.ValidVersion, i.Version), Reason: known(i.Reason), ErasedUnix: unix(i.At)}
+			if image.MatchString(i.Image) {
+				erased.Image, erased.Key = i.Image, checked(policy.InstanceKey, i.Key)
+			} else {
+				erased.Unverified = true
+			}
+			person.ErasedIslets = append(person.ErasedIslets, erased)
+		}
 		s.People = append(s.People, person)
 	}
 	slices.SortFunc(s.People, func(a, b *mdmreportv1.Person) int { return cmp.Compare(a.Id, b.Id) })
 	return s
+}
+
+// known is v when its enumeration has it, else unspecified.
+func known[E protoreflect.Enum](v E) E {
+	if v.Descriptor().Values().ByNumber(v.Number()) == nil {
+		var none E
+		return none
+	}
+	return v
 }
 
 // unix is t in seconds since 1970, 0 for the zero time.

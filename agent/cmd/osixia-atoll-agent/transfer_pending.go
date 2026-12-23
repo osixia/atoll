@@ -574,9 +574,8 @@ func checkTransferFree(space unix.Statfs_t, needed int64) error {
 }
 
 // UnlockByAdministrator opens the data waiting for the person id by the
-// administrator code, and their key under its code (keyPIN) when the
-// computer requires one, asked without p.mu.
-func (p *pendingImports) UnlockByAdministrator(ctx context.Context, id, code, keyPIN string) error {
+// administrator code.
+func (p *pendingImports) UnlockByAdministrator(id, code string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e := p.entries[id]
@@ -586,14 +585,9 @@ func (p *pendingImports) UnlockByAdministrator(ctx context.Context, id, code, ke
 	if p.recovery == nil || len(e.ticket.Recovery) == 0 {
 		return errors.New("Utilisez le code d’activation remis pour ces données.")
 	}
-	p.mu.Unlock()
-	private, err := p.recovery.privateProved(ctx, code, keyPIN, nil)
-	p.mu.Lock()
+	private, err := p.recovery.private(code)
 	if err != nil {
 		return err
-	}
-	if p.entries[id] != e {
-		return errPersonUnknown
 	}
 	content, err := private.Open(e.ticket.Recovery)
 	if err != nil {

@@ -61,3 +61,45 @@ test('the retention of the journal shows its choices, and locked by the MDM, it 
     view.unmount();
   }
 });
+
+// Without an MDM, the verification key shows once: by itself after the
+// journal is sealed here, by its button otherwise; noted before it closes.
+test('the verification key shows once the journal is sealed, or when asked, and is noted', async () => {
+  const taken: string[] = [];
+  const key = '0a1b2c-3d4e5f-60718a-9bacbd/1c8e2f0-35a4e900';
+  window.go = {desktop: {API: {
+    SetSecureJournal: async () => {},
+    TakeJournalKey: async () => { taken.push(key); return key; },
+  } as unknown as ReturnType<typeof api>}};
+  const section = (state: Partial<State>, busy = false) => <TooltipProvider><JournalSection state={state as State} busy={busy} run={run}/></TooltipProvider>;
+  const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === name);
+  let view = render(section({secureJournal: false}));
+  try {
+    await act(async () => toggle().click());
+    assert.deepEqual(taken, []);
+    // The agent made the key while the interface still works.
+    await act(async () => view.rerender(section({secureJournal: true, journalKeyWaiting: true}, true)));
+    assert.deepEqual(taken, []);
+    await act(async () => view.rerender(section({secureJournal: true, journalKeyWaiting: true})));
+    assert.equal(taken.length, 1);
+    await act(async () => view.rerender(section({secureJournal: true, journalKeyWaiting: false})));
+    assert.ok(document.querySelector(`[aria-label="Clé de vérification : ${key.replace(/[-/]/g, '$& ')}"]`));
+    assert.ok(text().includes('Notez cette clé : elle ne s’affichera plus.'));
+    assert.ok(button('Terminé')!.disabled);
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
+    await act(async () => button('Terminé')!.click());
+    assert.ok(!text().includes('3d4e5f'));
+    assert.equal(taken.length, 1);
+    view.unmount();
+    // Turned on elsewhere: never by itself.
+    view = render(section({secureJournal: true, journalKeyWaiting: true}));
+    await act(async () => {});
+    assert.equal(taken.length, 1);
+    await act(async () => button('Afficher la clé')!.click());
+    assert.equal(taken.length, 2);
+    assert.ok(text().includes('3d4e5f-'));
+  } finally {
+    view.unmount();
+    delete window.go;
+  }
+});

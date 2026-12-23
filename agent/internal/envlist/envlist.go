@@ -119,9 +119,10 @@ type Entry struct {
 	// « Réglages de démarrage vérifiés à chaque démarrage »). Only the
 	// administrator takes it off (SetGuestService), never the islet.
 	GuestService bool `json:"guestService,omitempty"`
-	// Imposed tells that the islet came because the policy imposed it, never
-	// one its person added, even imposed since; Withdraw, that a policy no
-	// longer imposes it and has it erased, by whom (withdrawals.go).
+	// Imposed tells that the policy imposed the islet when it was made, by
+	// the system or again from an export, never one its person had added,
+	// even imposed since; Withdraw, that a policy refuses it, or no longer
+	// imposes it, and has it erased, by whom (withdrawals.go).
 	Imposed  bool   `json:"imposed,omitempty"`
 	Withdraw string `json:"withdraw,omitempty"`
 }
@@ -304,6 +305,8 @@ type List struct {
 	entries []Entry
 	// withdrawn are the islets the policy had erased (withdrawals.go).
 	withdrawn []Withdrawn
+	// erased are those the MDM is still to be told of (withdrawals.go).
+	erased []Erased
 	// A rename followed by a failed directory sync can leave a reset on
 	// disk but rolled back in memory. Persist again before the next start.
 	unsynced bool
@@ -314,6 +317,8 @@ type file struct {
 	Entries []Entry `json:"entries"`
 	// Withdrawn are the islets erased by the policy, their people not told yet.
 	Withdrawn []Withdrawn `json:"withdrawn,omitempty"`
+	// Erased are those the MDM is not told of yet.
+	Erased []Erased `json:"erased,omitempty"`
 }
 
 const version = 1
@@ -346,9 +351,9 @@ func Open(path string, base []string) (*List, error) {
 		if f.Version != version {
 			return nil, errors.New("environment list: unknown version")
 		}
-		l.entries, l.withdrawn = f.Entries, f.Withdrawn
+		l.entries, l.withdrawn, l.erased = f.Entries, f.Withdrawn, f.Erased
 	}
-	if err := checkWithdrawn(l.entries, l.withdrawn); err != nil {
+	if err := checkWithdrawn(l.entries, l.withdrawn, l.erased); err != nil {
 		return nil, err
 	}
 	if err := check(l.entries); err != nil {
@@ -791,7 +796,7 @@ func (l *List) Remove(id string) error {
 
 // save writes the list atomically, readable by root alone.
 func (l *List) save() error {
-	b, err := json.Marshal(file{Version: version, Entries: l.entries, Withdrawn: l.withdrawn})
+	b, err := json.Marshal(file{Version: version, Entries: l.entries, Withdrawn: l.withdrawn, Erased: l.erased})
 	if err != nil {
 		return err
 	}

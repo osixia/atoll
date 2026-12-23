@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -57,7 +58,11 @@ type secureJournal struct {
 	start       func(ctx context.Context, unit string) error
 	// key is the verification key not given yet, in memory alone: lost by
 	// a restart, the next start seals with a new one.
-	key     string
+	key string
+	// waiting tells, without mu, that key is there: apply can hold mu
+	// long, and every response says it. changed tells the interface.
+	waiting atomic.Bool
+	changed func()
 	copying context.CancelFunc
 	copied  chan struct{}
 }
@@ -184,7 +189,7 @@ func (j *secureJournal) seal(ctx context.Context, on bool) error {
 	_, statErr := os.Lstat(path)
 	exists := statErr == nil
 	if !on {
-		j.key = ""
+		j.hold("")
 		if exists {
 			if _, err := j.run(ctx, "osixia-atoll-journal-unseal", "/usr/bin/rm", "--force", "--", path); err != nil {
 				return fmt.Errorf("sealing key not removed: %w", err)
@@ -209,7 +214,7 @@ func (j *secureJournal) seal(ctx context.Context, on bool) error {
 	if err != nil || !verificationKey.MatchString(key) {
 		return errors.New("journal not sealed: journalctl --setup-keys failed")
 	}
-	j.key = key
+	j.hold(key)
 	// The file open goes on unsealed; the next ones are sealed.
 	j.rotate(ctx)
 	log.Print("secure journal: sealed, verification key to give")
@@ -222,13 +227,57 @@ func (j *secureJournal) rotate(ctx context.Context) {
 	}
 }
 
+// hold keeps key to give, none when empty. The caller holds mu.
+func (j *secureJournal) hold(key string) {
+	j.key = key
+	if j.waiting.Swap(key != "") != (key != "") && j.changed != nil {
+		j.changed()
+	}
+}
+
+// keyWaiting tells whether a key waits for the administrator: on, without
+// an MDM.
+func (j *secureJournal) keyWaiting() bool {
+	return j != nil && j.waiting.Load() && !j.managed() && j.on()
+}
+
+var errNoJournalKey = errors.New("Cette clé ne peut pas s’afficher : elle ne s’affiche qu’une fois.")
+
+// withSecureJournal gives the administrator the verification key,
+// ACTION_TAKE_JOURNAL_KEY, in the administrator mode (withAdmin), the
+// computer unlocked (lockedActions); in its response alone. Every response
+// tells whether it waits. j is nil out of our ISO.
+func withSecureJournal(call func(context.Context, *agentv1.Request) *agentv1.Response, j *secureJournal) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		if r.Action != agentv1.Action_ACTION_TAKE_JOURNAL_KEY {
+			response := call(ctx, r)
+			response.JournalKeyWaiting = j.keyWaiting()
+			return response
+		}
+		response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
+		key, ok := "", false
+		if j.keyWaiting() {
+			key, ok = j.takeKey(ctx, false)
+		}
+		if ok {
+			response.JournalKey = key
+			log.Printf("secure-journal-key-shown%s", imputed())
+		} else {
+			response.Error = errNoJournalKey.Error()
+		}
+		response.JournalKeyWaiting = j.keyWaiting()
+		return response
+	}
+}
+
 // takeKey gives the verification key once, to the MDM (forMDM) on a
 // computer it manages, to the administrator on another; noted given
-// durably before, so it never leaves twice nor stays after.
-func (j *secureJournal) takeKey(forMDM bool) (string, bool) {
+// durably before, so it never leaves twice nor stays after. Kept when who
+// asked it left meanwhile (ctx), waiting for mu.
+func (j *secureJournal) takeKey(ctx context.Context, forMDM bool) (string, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.key == "" || forMDM != j.managed() || !j.on() {
+	if ctx.Err() != nil || j.key == "" || forMDM != j.managed() || !j.on() {
 		return "", false
 	}
 	if err := j.setKeyGiven(true); err != nil {
@@ -236,7 +285,7 @@ func (j *secureJournal) takeKey(forMDM bool) (string, bool) {
 		return "", false
 	}
 	key := j.key
-	j.key = ""
+	j.hold("")
 	log.Print("secure journal: verification key given")
 	return key, true
 }

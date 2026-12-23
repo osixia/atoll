@@ -73,6 +73,30 @@ func auditSystemUpdate(step, version, reason string) {
 	mdmjournal.LogRepeated(line + " reason=" + reason)
 }
 
+// auditUpdateDone writes that an update took effect: the system once its
+// start is confirmed (observeTrial), an islet once its new version is
+// recorded, its service (what "guest-service") once the islet said so.
+func auditUpdateDone(what, id, version string) {
+	line := "update-done what=" + what
+	if mdmjournal.ValidIslet(id) {
+		line += " islet=" + id
+	}
+	if mdmjournal.ValidVersion(version) {
+		line += " version=" + version
+	}
+	mdmjournal.LogRepeated(line)
+}
+
+// auditRestartNeeded writes that an islet was not opened, the delay to
+// restart for the update of the system to version being past.
+func auditRestartNeeded(version string) {
+	line := "islet-refused reason=restart-needed"
+	if installmedia.ValidVersion(version) {
+		line += " version=" + version
+	}
+	mdmjournal.LogRepeated(line)
+}
+
 // systemUpdateReason is the word of the error of a preparation.
 func systemUpdateReason(err error) string {
 	switch {

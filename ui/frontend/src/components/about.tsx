@@ -88,6 +88,9 @@ function firstProblem(state: State): Problem | null {
     case 'storage-low': return {tone, text: `Il reste peu de place ${problem.ownSpace ? 'dans votre espace' : 'sur cet ordinateur'} : ${size(problem.free ?? 0)}.`, advice: `Supprimez des sauvegardes, d’anciennes versions ou des fichiers dans vos îlots. Si cela ne suffit pas, ${help}.`, more: freeRoom(state)};
     case 'storage-full': return {tone, text: `Il ne reste presque plus de place ${problem.ownSpace ? 'dans votre espace' : 'sur cet ordinateur'} : ${size(problem.free ?? 0)}.`,
       advice: `${state.storagePaused?.length ? 'Vos îlots sont en pause pour protéger votre travail. ' : ''}Supprimez des sauvegardes ou d’anciennes versions, ou ouvrez un îlot à la fois pour y supprimer des fichiers. Si cela ne suffit pas, ${help}.`, more: freeRoom(state)};
+    // An authenticated disk refused a sector, damaged or changed
+    // (ARCHITECTURE.md 6.0.1): a file may no longer open.
+    case 'disk': return {tone, text: 'Une partie du disque de cet ordinateur est abîmée ou a été modifiée.', advice: `Des fichiers peuvent ne plus s’ouvrir. Copiez votre travail important ailleurs, puis ${help}.`};
     // The journal of the computer no longer written (ARCHITECTURE.md
     // 13.2): nothing is refused.
     case 'journal': return {tone, text: 'Cet ordinateur ne garde plus la trace de ce qui s’y passe.', advice: `Vous pouvez continuer à travailler. Dès que possible, redémarrez-le. Si cela recommence, ${help}.`};

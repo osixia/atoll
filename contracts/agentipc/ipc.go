@@ -148,9 +148,7 @@ func timeFor(action agentv1.Action) time.Duration {
 	// this computer checked and applied (enrollment by a key).
 	case agentv1.Action_ACTION_ENROLLMENT_WRITE_REQUEST, agentv1.Action_ACTION_ENROLLMENT_READ_RESPONSE:
 		return SlowRequestTime
-	// Those by the administrator code may wait for the touch of a key too.
-	case agentv1.Action_ACTION_ADMIT, agentv1.Action_ACTION_RESET_TPM_LOCKOUT, agentv1.Action_ACTION_ADMIN_UNLOCK, agentv1.Action_ACTION_ADD_ADMIN_KEY,
-		agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_AUTHORIZE_VAULT_CHANGE, agentv1.Action_ACTION_CREATE_VAULT, agentv1.Action_ACTION_OPEN_VAULT, agentv1.Action_ACTION_RECOVER_VAULT, agentv1.Action_ACTION_CLOSE_VAULT, agentv1.Action_ACTION_CHANGE_VAULT_SECRET, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT:
+	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_AUTHORIZE_VAULT_CHANGE, agentv1.Action_ACTION_CREATE_VAULT, agentv1.Action_ACTION_OPEN_VAULT, agentv1.Action_ACTION_RECOVER_VAULT, agentv1.Action_ACTION_CLOSE_VAULT, agentv1.Action_ACTION_CHANGE_VAULT_SECRET, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT:
 		return SlowRequestTime
 	}
 	return RequestTime

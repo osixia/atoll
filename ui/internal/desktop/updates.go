@@ -26,6 +26,10 @@ type UpdateRules struct {
 	CheckHoursChoices  []int `json:"checkHoursChoices"`
 	BootMinutes        int   `json:"bootMinutes"`
 	BootMinutesChoices []int `json:"bootMinutesChoices,omitempty"`
+	// InstallDays are the days to restart in once an update of the system is
+	// ready, 0 for never; on our ISO alone, as BootMinutes.
+	InstallDays        int   `json:"installDays"`
+	InstallDaysChoices []int `json:"installDaysChoices,omitempty"`
 }
 
 // updateRules gives the rules of the computer, the same for every person.
@@ -35,6 +39,8 @@ func (a *App) updateRules() UpdateRules {
 	if a.onISO() {
 		rules.BootMinutes = c.BootMinutes()
 		rules.BootMinutesChoices = policy.UpdateBootMinutesChoices
+		rules.InstallDays = c.InstallDays()
+		rules.InstallDaysChoices = policy.UpdateInstallDaysChoices
 	}
 	return rules
 }
@@ -50,7 +56,7 @@ func (p *API) SetComputerUpdateRule(rule string, value int) error {
 		if choices == nil || !slices.Contains(choices, value) {
 			return errUpdateRule
 		}
-		if rule == policy.RuleBootMinutes && !a.onISO() {
+		if isoRule(rule) && !a.onISO() {
 			return errUpdateRule
 		}
 		*setting = &policy.Setting[int]{Value: value}
@@ -58,10 +64,16 @@ func (p *API) SetComputerUpdateRule(rule string, value int) error {
 	}); err != nil {
 		return err
 	}
-	if rule != policy.RuleBootMinutes {
+	if !isoRule(rule) {
 		a.refreshIsletPlan()
 	}
 	return nil
+}
+
+// isoRule tells a rule of the system of our ISO alone, without effect on the
+// plan of the downloads.
+func isoRule(rule string) bool {
+	return rule == policy.RuleBootMinutes || rule == policy.RuleInstallDays
 }
 
 // refreshIsletPlan reads the decision of osixia-atoll-agent again, after a change of

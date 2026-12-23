@@ -8,6 +8,7 @@ import { ReleaseIcon } from '@/components/release';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
+import { RestartDialog } from '@/components/restart-update';
 import { Hint } from '@/components/hint';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -31,6 +32,7 @@ export function useOpenEnvironment(e: EnvironmentStatus, state: State, run: Run)
   // The screen of the confirmation, empty for the default one.
   const [target, setTarget] = useState<string | string[] | null>(null);
   const [starting, setStarting] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const opening = starting || e.operation === 'opening';
   const sentences = (output: string | string[]) => output ? screenSentences(state, e.id, output) : hereSentences(state, e.id);
   const mine = e.shown ? state.environmentScreens[e.id] ?? [] : [];
@@ -41,13 +43,17 @@ export function useOpenEnvironment(e: EnvironmentStatus, state: State, run: Run)
     await run(() => Array.isArray(output) ? api().UseEnvironmentEverywhere(e.id) : output ? api().UseEnvironmentOn(e.id, output) : api().UseEnvironmentHere(e.id), {free: true});
     setStarting(false);
   };
-  const open = (output = '') => sentences(output).lost ? setTarget(output) : void use(output);
+  // osixia-atoll-agent refuses it (ARCHITECTURE.md 13.3, « Délai pour
+  // redémarrer »): the restart is offered rather than its refusal shown.
+  const refused = e.state === 'off' && !!state.systemUpdate?.restartNeeded;
+  const open = (output = '') => refused ? setRestarting(true) : sentences(output).lost ? setTarget(output) : void use(output);
   const openEverywhere = () => {
     const outputs = allScreens(state, e);
-    if (sentences(outputs).lost) setTarget(outputs);
+    if (refused) setRestarting(true);
+    else if (sentences(outputs).lost) setTarget(outputs);
     else void use(outputs);
   };
-  const dialog = <Dialog open={target !== null} onOpenChange={value => !value && setTarget(null)}>
+  const dialog = restarting ? <RestartDialog open onOpenChange={setRestarting} state={state} run={run} needed/> : <Dialog open={target !== null} onOpenChange={value => !value && setTarget(null)}>
     <DialogContent style={accent(e.color)}>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><TriangleAlert className="size-5"/>Ouvrir {e.name} ?</DialogTitle>

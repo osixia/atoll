@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/go-tpm/tpm2/transport"
@@ -513,18 +514,50 @@ func (s diskSeal) keepChain(ctx context.Context, dev string, h bootchain.Header)
 // one device under its device mapper, never found by a label a plugged
 // disk could carry.
 func (s diskSeal) backing(name string) (string, error) {
+	dev, _, err := s.under(name)
+	return dev, err
+}
+
+// under is backing, and whether the volume is opened over an integrity
+// device (authenticated_disk.go), its partition under that one.
+func (s diskSeal) under(name string) (dev string, integrity bool, err error) {
 	target, err := filepath.EvalSymlinks(filepath.Join(s.mapper, name))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	slaves, err := os.ReadDir(filepath.Join(s.sysBlock, filepath.Base(target), "slaves"))
+	below, err := s.slave(name, filepath.Base(target))
+	if err != nil {
+		return "", false, err
+	}
+	if !strings.HasPrefix(below, "dm-") {
+		return "/dev/" + below, false, nil
+	}
+	mapped, err := os.ReadFile(filepath.Join(s.sysBlock, below, "dm/name"))
+	if err != nil {
+		return "", false, err
+	}
+	if strings.TrimSpace(string(mapped)) != integrityName(name) {
+		return "", false, fmt.Errorf("%s: over another volume", name)
+	}
+	if below, err = s.slave(name, below); err != nil {
+		return "", false, err
+	}
+	if strings.HasPrefix(below, "dm-") {
+		return "", false, fmt.Errorf("%s: over another volume", name)
+	}
+	return "/dev/" + below, true, nil
+}
+
+// slave is the one device under block, of the volume name.
+func (s diskSeal) slave(name, block string) (string, error) {
+	slaves, err := os.ReadDir(filepath.Join(s.sysBlock, block, "slaves"))
 	if err != nil {
 		return "", err
 	}
 	if len(slaves) != 1 {
 		return "", fmt.Errorf("%s: %d devices under it", name, len(slaves))
 	}
-	return "/dev/" + slaves[0].Name(), nil
+	return slaves[0].Name(), nil
 }
 
 // header reads the tokens of a LUKS2 header.

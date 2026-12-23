@@ -46,6 +46,8 @@ type stack struct {
 	service *vpn.Service
 	driver  *vpn.Linux
 	trusted *envlist.List
+	// clockSet is told that the clock of the computer was set; nil, nobody.
+	clockSet func()
 	// fw is the firewall VM, nil without its image; firewall, while it runs.
 	fw *fwvm.Manager
 	// The network VM (ARCHITECTURE.md 11.6.5): its image and settings, the

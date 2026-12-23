@@ -33,7 +33,7 @@ func follow(s *Store) (told *[]PresenceChange, undone *int, refuse *error) {
 }
 
 // Only a policy that no longer imposes an islet tells it: not another image
-// or name under the same key, a refusal, a setting beside, the same policy
+// or name under the same key, a setting beside, the same policy
 // again, a person removed nor a restart.
 func TestPresenceLifted(t *testing.T) {
 	dir := t.TempDir()
@@ -57,9 +57,6 @@ func TestPresenceLifted(t *testing.T) {
 	renamed.Islets["travail"] = entry
 	set(renamed)
 	set(renamed)
-	refused := imposing(both)
-	refused.Islets["travail"] = policy.Islet{Image: "osixia/debian", Installed: &policy.Setting[bool]{Value: false, Imposed: true}}
-	set(refused)
 	set(imposing(both))
 	if _, err := s.UpdateLocal("p1", func(p *policy.Policy) bool { p.IsletFilesDisabled = true; return true }); err != nil {
 		t.Fatal(err)
@@ -147,4 +144,102 @@ func TestPresenceLiftedByMDM(t *testing.T) {
 	if len(*told) != 1 || (*told)[0].Person != "p2" || !(*told)[0].Organization || !(*told)[0].Confirmed || !(*told)[0].Next.IsletChangesRefused() || *undone != 0 {
 		t.Fatalf("told %+v", *told)
 	}
+}
+
+func forbidding(key, image string) policy.Policy {
+	return policy.Policy{Islets: map[string]policy.Islet{key: {Image: image, Installed: &policy.Setting[bool]{Value: false, Imposed: true}}}}
+}
+
+// A policy that now refuses an islet tells it once, with its image: not one
+// that proposes it off, closes additions, nor a restart.
+func TestPresenceForbidden(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told, _, _ := follow(s)
+	proposed := policy.Policy{Islets: map[string]policy.Islet{"travail": {Image: "osixia/debian", Installed: &policy.Setting[bool]{Value: false}}}}
+	for _, p := range []policy.Policy{proposed, {IsletChanges: off(false)}} {
+		if _, err := s.Set("p1", p); err != nil || len(*told) != 0 {
+			t.Fatalf("%v, told %+v", err, *told)
+		}
+	}
+	forbidden := forbidding("travail", "osixia/debian")
+	if _, err := s.Set("p1", forbidden); err != nil || len(*told) != 1 ||
+		!slices.Equal((*told)[0].Forbidden, []policy.Named{{Key: "travail", Image: "osixia/debian"}}) || len((*told)[0].Lifted) != 0 {
+		t.Fatalf("%v, told %+v", err, *told)
+	}
+	forbidden.IsletFilesDisabled = true
+	if _, err := s.Set("p1", forbidden); err != nil || len(*told) != 1 {
+		t.Fatalf("told again: %v, %+v", err, *told)
+	}
+	if s, err = Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	if told, _, _ = follow(s); len(*told) != 0 {
+		t.Fatal("a restart told")
+	}
+}
+
+// The MDM refuses one it imposed: told once, by the organization.
+func TestPresenceForbiddenByMDM(t *testing.T) {
+	s, _ := managedStore(t)
+	if _, err := s.Set("p2", forbidding("web", "osixia/internet")); err != nil {
+		t.Fatal(err)
+	}
+	islets := map[string]policy.Lock{"islets": policy.LockAll}
+	install := func(revision uint64, locks map[string]policy.Lock, p policy.Policy) []PresenceChange {
+		t.Helper()
+		told, _, _ := follow(s)
+		if _, err := s.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMPerson, "p2", revision, locks, p)}, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return *told
+	}
+	install(20, islets, imposing(map[string]string{"web": "osixia/internet"}))
+	if told := install(21, islets, forbidding("web", "osixia/internet")); len(told) != 1 || len(told[0].Forbidden) != 1 || !told[0].Organization {
+		t.Fatalf("told %+v", told)
+	}
+}
+
+// A refusal of the administrator never comes back once the MDM locked the
+// islets for everyone: cleared then, it withdraws nothing when the MDM
+// gives up its rule, and the islet is only no longer imposed.
+func TestPresenceForbiddenCleared(t *testing.T) {
+	s, _ := managedStore(t)
+	if _, err := s.Set("p2", forbidding("web", "osixia/internet")); err != nil {
+		t.Fatal(err)
+	}
+	install := func(revision uint64, locks map[string]policy.Lock, p policy.Policy) {
+		t.Helper()
+		if _, err := s.InstallMDM(testAnchor, [][]byte{signed(t, policy.MDMPerson, "p2", revision, locks, p)}, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install(20, map[string]policy.Lock{"islets": policy.LockAll}, imposing(map[string]string{"web": "osixia/internet"}))
+	told, _, _ := follow(s)
+	install(21, nil, policy.Policy{})
+	if len(*told) != 1 || len((*told)[0].Lifted) != 1 || len((*told)[0].Forbidden) != 0 {
+		t.Fatalf("told %+v", *told)
+	}
+}
+
+func TestWithPresenceHoldsPolicyLock(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("mark not saved")
+	err = s.WithPresence("p1", func(policy.Policy) error {
+		if s.mu.TryLock() {
+			s.mu.Unlock()
+			t.Fatal("a policy could change while settling a withdrawal")
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) || !s.mu.TryLock() {
+		t.Fatalf("failed check lost its error or kept the lock: %v", err)
+	}
+	s.mu.Unlock()
 }

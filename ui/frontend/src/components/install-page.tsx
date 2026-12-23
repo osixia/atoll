@@ -53,6 +53,10 @@ export interface InstallView {
   // While the export folder of the organisation file is copied, how far,
   // from 0 to 100.
   exportPercent?: number;
+  // While the disk the organisation wants protected is prepared, how far,
+  // from 0 to 100, and the minutes left, 0 or none while unknown.
+  protectPercent?: number;
+  protectMinutes?: number;
   // The preview only: the step shown first, the ones before it reached.
   start?: number;
 }
@@ -401,9 +405,19 @@ function InstallProgress({percent}: {percent: number}) {
 // The key or the keys of the installation, as many as there are.
 const keysWords = (fileKey?: boolean) => fileKey ? 'les clés USB' : 'la clé USB';
 
+// minutesWords says about how long is left, rounded to 5 minutes past 10.
+export function minutesWords(minutes: number): string {
+  if (minutes <= 1) return 'une minute environ';
+  const rounded = minutes > 10 ? Math.ceil(minutes / 5) * 5 : minutes;
+  if (rounded < 60) return `${rounded} minutes environ`;
+  const hours = Math.floor(rounded / 60), rest = rounded % 60;
+  return `${hours} heure${hours > 1 ? 's' : ''}${rest ? ` ${rest}` : ''} environ`;
+}
+
 // shown: how far the installer is; without, played, as in the preview.
 // exportPercent: the settings of the organisation being copied, how far.
-function Installing({percent: shown, exportPercent, onDone, organization, fileKey}: {percent?: number; exportPercent?: number; onDone?: () => void; organization?: Organization | null; fileKey?: boolean}) {
+// protectPercent, protectMinutes: the protected disk being prepared, long.
+function Installing({percent: shown, exportPercent, protectPercent, protectMinutes, onDone, organization, fileKey}: {percent?: number; exportPercent?: number; protectPercent?: number; protectMinutes?: number; onDone?: () => void; organization?: Organization | null; fileKey?: boolean}) {
   const [played, setPercent] = useState(0);
   const percent = shown ?? played;
   useEffect(() => {
@@ -417,6 +431,10 @@ function Installing({percent: shown, exportPercent, onDone, organization, fileKe
   if (organization) return <div className="grid gap-10">
     <DiscHeading icon={HardDriveDownload} title="Préparation de cet ordinateur">Pour {organization.name}. Rien à faire : ne retirez pas {keysWords(fileKey)} avant la fin.</DiscHeading>
     <InstallProgress percent={percent}/>
+    {protectPercent !== undefined && <div className="grid gap-1 text-center text-[15px] text-muted-foreground tabular-nums">
+      <p role="status">Protection du disque… {protectPercent} %{protectMinutes ? `, encore ${minutesWords(protectMinutes)}` : ''}</p>
+      <p>Votre organisation demande un disque protégé. Plus le disque est grand, plus cette étape est longue.</p>
+    </div>}
     {exportPercent !== undefined && <p role="status" className="text-center text-[15px] text-muted-foreground tabular-nums">Copie des réglages de votre organisation… {exportPercent} %</p>}
   </div>;
   return <div className="flex flex-1 flex-col">
@@ -490,7 +508,7 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
           </DiscHeading>
           : phase === 'done' ? <Done fileKey={install.fileKey} left={left} repaired={install.repaired || fixed} restart={restart} powerOff={live?.powerOff}/>
           : phase === 'repair' ? <Repair secureBootOff={install.secureBootOff} choose={live ? live.repair : async again => { if (again) { setFixed(true); setPhase('done'); } return ''; }} powerOff={live?.powerOff}/>
-          : <Installing percent={install.percent} exportPercent={install.exportPercent} organization={view.organization} fileKey={install.fileKey} onDone={() => setPhase('done')}/>}
+          : <Installing percent={install.percent} exportPercent={install.exportPercent} protectPercent={install.protectPercent} protectMinutes={install.protectMinutes} organization={view.organization} fileKey={install.fileKey} onDone={() => setPhase('done')}/>}
       </StartPanel>{phase === 'done' && <OffCountdown left={left} restart={restart}/>}</div>
     </main>
   </Bare>;

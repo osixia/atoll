@@ -76,9 +76,10 @@ function ShutdownContent({open, mode, state, busy, run, countdown, onClose, ...p
 // computer goes off: nothing to choose, « Éteindre » only says it
 // (ARCHITECTURE.md 13.3, « Prise d’effet »).
 //
-// Asked by the power key (countdown), the question unanswered turns the
-// computer off as « Éteindre » does, for a computer whose keyboard and mouse no longer work
-// (ARCHITECTURE.md 11.1.2, « Bouton d’alimentation »). It counts only while
+// Asked by the power key (countdown), the question unanswered has
+// osixia-atoll-agent turn the computer off as when nobody is there, an islet
+// that does not close cut, for a computer whose keyboard and mouse no longer
+// work (ARCHITECTURE.md 11.1.2, « Bouton d’alimentation »). It counts only while
 // it shows and waits: not hidden, locked, turning off, during the countdown
 // of the battery (one deadline on the screen) nor while an action runs; any
 // choice, or closing it, stops it.
@@ -95,7 +96,7 @@ function ShutdownChoices({mode, state, busy, run, countdown = false, onClose}: {
   const [answered, setAnswered] = useState(false);
   const battery = state?.batteryGuard;
   const waiting = countdown && mode === 'full' && !answered && !busy && !!state && !state.lock?.phase && !state.leaving && !battery?.offAt && !battery?.turningOff;
-  const left = useUnansweredOff(waiting, () => { setAnswered(true); leave('off'); });
+  const left = useUnansweredOff(waiting, () => { setAnswered(true); void run(() => api().TurnOffUnanswered()); });
   const choose = (how: 'off' | 'restart' | 'session') => { setAnswered(true); leave(how); };
   const cancel = onClose;
   const lock = () => { setAnswered(true); void run(async () => {

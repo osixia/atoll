@@ -43,6 +43,10 @@ message DeviceState {
   int64 system_updated_unix = 10;
   int64 system_outdated_since_unix = 11;
   int64 updates_searched_unix = 12;
+  // An authenticated disk gave back a sector damaged or changed since the
+  // start of the computer (ARCHITECTURE.md 6.0.1, « Chiffrement
+  // authentifié »).
+  bool disk_damaged = 13;
 }
 
 message JournalOutage {
@@ -80,6 +84,13 @@ message SystemUpdate {
   string version = 2;
   // UPDATE_STATUS_DEFERRED: until when, in seconds since 1970.
   int64 deferred_until_unix = 3;
+  // UPDATE_STATUS_PENDING: since when it is ready, in seconds since 1970.
+  int64 ready_since_unix = 4;
+  // UPDATE_STATUS_PENDING, while the configuration of the computer gives a
+  // delay to restart (updateInstallDays): when it ends, in seconds since
+  // 1970, and whether, past, no islet opens until the restart.
+  int64 restart_until_unix = 5;
+  bool openings_blocked = 6;
 }
 
 enum UpdateStatus {
@@ -104,6 +115,11 @@ message Protections {
   // for a code chosen on the computer, which the MDM does not know
   // (ARCHITECTURE.md 12.10, « Rotation du code sur un poste géré »).
   bytes administrator_code_id = 6;
+  // root and data both authenticated besides encrypted, and whether the
+  // organization file asks for it (ARCHITECTURE.md 6.0.1, « Chiffrement
+  // authentifié »): asked and not so, only a new installation gives it.
+  bool disk_authenticated = 7;
+  bool disk_authentication_asked = 8;
 }
 
 // AdministratorCodeChange is the administrator code the computer drew
@@ -143,10 +159,15 @@ message Person {
   // The person whose rules of the MDM she holds a copy of, as the MDM
   // names her; empty without.
   string copied_from = 6;
+  // Her islets a policy had erased (ARCHITECTURE.md 8.5, « Présence
+  // levée »), the last time for each, until an exchange took them, the
+  // oldest left out beyond a number.
+  repeated ErasedIslet erased_islets = 7;
 }
 
 message Islet {
-  // The key of its entry in the policy, for an islet it imposes alone.
+  // The key of its entry in the policy, for an islet it imposes or
+  // withdraws alone.
   string key = 1;
   // The publisher and the name of its signed image (osixia/debian).
   string image = 2;
@@ -156,6 +177,46 @@ message Islet {
   // image, never with the name the person gave it, with its version if it
   // has one.
   bool unverified = 5;
+  // The policy withdraws it, not erased yet: it no longer opens. Absent
+  // without.
+  IsletWithdrawal withdrawal = 6;
+}
+
+// IsletWithdrawal is a withdrawal under way.
+message IsletWithdrawal {
+  WithdrawalReason reason = 1;
+  WithdrawalWait waits = 2;
+}
+
+enum WithdrawalReason {
+  WITHDRAWAL_REASON_UNSPECIFIED = 0;
+  // No longer imposed, its person having only the islets imposed.
+  WITHDRAWAL_REASON_NO_LONGER_IMPOSED = 1;
+  WITHDRAWAL_REASON_FORBIDDEN = 2;
+}
+
+// WithdrawalWait is what a withdrawal waits for.
+enum WithdrawalWait {
+  // Nothing: it is under way.
+  WITHDRAWAL_WAIT_UNSPECIFIED = 0;
+  // The space of the person open, and the computer unlocked.
+  WITHDRAWAL_WAIT_SPACE = 1;
+  // The islet to close.
+  WITHDRAWAL_WAIT_CLOSING = 2;
+  // The next try, the last one having failed.
+  WITHDRAWAL_WAIT_RETRY = 3;
+}
+
+// ErasedIslet is an islet the policy had erased, with its files, for good.
+message ErasedIslet {
+  // As in Islet.
+  string key = 1;
+  string image = 2;
+  string version = 3;
+  bool unverified = 4;
+  WithdrawalReason reason = 5;
+  // In seconds since 1970.
+  int64 erased_unix = 6;
 }
 
 // AuditEvent is an event of the journal (ARCHITECTURE.md 13.2, « Journal
@@ -172,7 +233,178 @@ message AuditEvent {
     ClipboardSend clipboard_send = 7;
     Failure failure = 8;
     SystemAudit system_audit = 9;
+    CodeTry code_try = 10;
+    VaultChange vault_change = 11;
+    TunnelChange tunnel_change = 12;
+    UpdateResult update_result = 13;
   }
+}
+
+// CodeTry is a try of a code: never what was typed, nor its length.
+message CodeTry {
+  // The person of the session, by her identifier, empty without.
+  string session = 1;
+  CodeUse use = 2;
+  CodeCheck check = 3;
+  CodeOutcome outcome = 4;
+  // How many times the same came again since the event before it, grouped
+  // by the minute; 0 for an event given at once.
+  uint32 repeats = 5;
+}
+
+enum CodeUse {
+  CODE_USE_UNSPECIFIED = 0;
+  // The vault opened, the computer unlocked, the code changed, the vault
+  // recovered.
+  CODE_USE_OPEN = 1;
+  CODE_USE_UNLOCK = 2;
+  CODE_USE_CHANGE = 3;
+  CODE_USE_RECOVER = 4;
+  // The activation code of a person.
+  CODE_USE_ACTIVATION = 5;
+  // The administrator code, its refusals alone: what it did is an
+  // AdminOperation.
+  CODE_USE_ADMINISTRATOR = 6;
+}
+
+// CodeCheck is what checked the code.
+enum CodeCheck {
+  CODE_CHECK_UNSPECIFIED = 0;
+  CODE_CHECK_VAULT = 1;
+  CODE_CHECK_TPM = 2;
+  CODE_CHECK_SECURITY_KEY = 3;
+  CODE_CHECK_RECOVERY_CODE = 4;
+  // The recovery key of the administrator.
+  CODE_CHECK_ADMINISTRATOR = 5;
+}
+
+enum CodeOutcome {
+  CODE_OUTCOME_UNSPECIFIED = 0;
+  CODE_OUTCOME_RIGHT = 1;
+  CODE_OUTCOME_WRONG = 2;
+  // Refused by the wait after wrong tries, that of Atoll or of the TPM.
+  CODE_OUTCOME_WAIT = 3;
+  CODE_OUTCOME_TPM_WAIT = 4;
+  // The check cut before its answer.
+  CODE_OUTCOME_UNKNOWN = 5;
+  // Nothing was checked.
+  CODE_OUTCOME_NOT_CHECKED = 6;
+}
+
+// VaultChange is the vault of a person made or closed; its opening is a
+// CodeTry right, CODE_USE_OPEN or CODE_USE_RECOVER.
+message VaultChange {
+  string session = 1;
+  VaultState state = 2;
+  // VAULT_STATE_CLOSED: why.
+  VaultClosing closing = 3;
+}
+
+enum VaultState {
+  VAULT_STATE_UNSPECIFIED = 0;
+  // Made, and open.
+  VAULT_STATE_CREATED = 1;
+  VAULT_STATE_CLOSED = 2;
+}
+
+enum VaultClosing {
+  VAULT_CLOSING_UNSPECIFIED = 0;
+  VAULT_CLOSING_ASKED = 1;
+  VAULT_CLOSING_SESSION_END = 2;
+  VAULT_CLOSING_SHUTDOWN = 3;
+  // Turned off, locked for too long.
+  VAULT_CLOSING_LOCK_DELAY = 4;
+  VAULT_CLOSING_BATTERY = 5;
+  // Found closed at a later start: a power cut, a crash. The time of the
+  // event is that of the finding.
+  VAULT_CLOSING_UNKNOWN = 6;
+}
+
+// TunnelChange is the tunnel of a private network up, down or failed:
+// never its name, its server nor who uses it.
+message TunnelChange {
+  // Drawn at random, 000000000000 for the private network of the computer.
+  string id = 1;
+  TunnelState state = 2;
+  // TUNNEL_STATE_FAILED: why.
+  TunnelFailure failure = 3;
+  uint32 repeats = 4;
+}
+
+enum TunnelState {
+  TUNNEL_STATE_UNSPECIFIED = 0;
+  TUNNEL_STATE_UP = 1;
+  // The office reached without the tunnel.
+  TUNNEL_STATE_DIRECT = 2;
+  TUNNEL_STATE_LOST = 3;
+  // No longer used.
+  TUNNEL_STATE_ENDED = 4;
+  TUNNEL_STATE_FAILED = 5;
+}
+
+enum TunnelFailure {
+  TUNNEL_FAILURE_UNSPECIFIED = 0;
+  // Any other, that of the network of the computer.
+  TUNNEL_FAILURE_NETWORK = 1;
+  TUNNEL_FAILURE_UNAVAILABLE = 2;
+  TUNNEL_FAILURE_NOT_PREPARED = 3;
+  TUNNEL_FAILURE_REFUSED = 4;
+  TUNNEL_FAILURE_SERVER_UNTRUSTED = 5;
+  TUNNEL_FAILURE_ALGORITHMS_REFUSED = 6;
+  TUNNEL_FAILURE_NAME_NOT_FOUND = 7;
+  TUNNEL_FAILURE_NO_ANSWER = 8;
+}
+
+// UpdateResult is an update that took effect or failed.
+message UpdateResult {
+  UpdateTarget target = 1;
+  // Of the system or of an islet, when known.
+  string version = 2;
+  // The islet, by its identifier.
+  string islet = 3;
+  // In effect; otherwise failed, at step for failure.
+  bool done = 4;
+  UpdateStep step = 5;
+  UpdateFailure failure = 6;
+  uint32 repeats = 7;
+}
+
+enum UpdateTarget {
+  UPDATE_TARGET_UNSPECIFIED = 0;
+  UPDATE_TARGET_SYSTEM = 1;
+  UPDATE_TARGET_ISLET = 2;
+  // The service of Atoll in an islet.
+  UPDATE_TARGET_GUEST_SERVICE = 3;
+}
+
+enum UpdateStep {
+  UPDATE_STEP_UNSPECIFIED = 0;
+  UPDATE_STEP_PREPARE = 1;
+  UPDATE_STEP_PUBLISH = 2;
+  UPDATE_STEP_TRIAL = 3;
+  UPDATE_STEP_SWITCH = 4;
+  UPDATE_STEP_COMMIT = 5;
+  UPDATE_STEP_INSTALL = 6;
+}
+
+enum UpdateFailure {
+  UPDATE_FAILURE_UNSPECIFIED = 0;
+  UPDATE_FAILURE_OTHER = 1;
+  UPDATE_FAILURE_ORIGIN = 2;
+  UPDATE_FAILURE_INTERRUPTED = 3;
+  UPDATE_FAILURE_BATTERY = 4;
+  UPDATE_FAILURE_SOURCE = 5;
+  UPDATE_FAILURE_NOT_RECORDED = 6;
+  UPDATE_FAILURE_CHANGED = 7;
+  UPDATE_FAILURE_CURRENT = 8;
+  UPDATE_FAILURE_OLDER = 9;
+  // The start of the version tried failed.
+  UPDATE_FAILURE_NOT_STARTED = 10;
+  UPDATE_FAILURE_RUNNING = 11;
+  UPDATE_FAILURE_USED = 12;
+  UPDATE_FAILURE_OFFER = 13;
+  UPDATE_FAILURE_DISK = 14;
+  UPDATE_FAILURE_REFUSED = 15;
 }
 
 message PolicyChange {
@@ -181,11 +413,11 @@ message PolicyChange {
   // for a person it does not know.
   string person = 2;
   ChangedBy by = 3;
-  // The person of the session, by her identifier, and the security key of
-  // the administrator that opened the mode, by its identifier, empty
-  // without (ARCHITECTURE.md 13.2, « Imputation »).
+  // The person of the session, by her identifier, empty without
+  // (ARCHITECTURE.md 13.2, « Imputation »).
   string session = 4;
-  string admin_key = 5;
+  reserved 5;
+  reserved "admin_key";
 }
 
 enum DocumentKind {
@@ -206,15 +438,11 @@ enum ChangedBy {
 // AdminOperation is a sensitive operation of the administrator.
 message AdminOperation {
   AdminKind kind = 1;
-  // The person of the session, by her identifier, empty without; the
-  // security key of the administrator that served, by its identifier,
-  // empty when the computer requires none (ARCHITECTURE.md 13.2,
-  // « Imputation »).
+  // The person of the session, by her identifier, empty without
+  // (ARCHITECTURE.md 13.2, « Imputation »).
   string session = 2;
-  string admin_key = 3;
-  // ADMIN_KIND_KEY_REGISTERED and _REMOVED: the key registered or
-  // removed.
-  string target_key = 4;
+  reserved 3, 4;
+  reserved "admin_key", "target_key";
 }
 
 enum AdminKind {
@@ -229,8 +457,9 @@ enum AdminKind {
   ADMIN_KIND_RECOVERY_AUTHORIZED = 7;
   // The initial code of the organization file recognised.
   ADMIN_KIND_INITIAL_CODE_USED = 8;
-  ADMIN_KIND_KEY_REGISTERED = 9;
-  ADMIN_KIND_KEY_REMOVED = 10;
+  // The administrator has no security key any more: never sent.
+  ADMIN_KIND_KEY_REGISTERED = 9 [deprecated = true];
+  ADMIN_KIND_KEY_REMOVED = 10 [deprecated = true];
   // The wait of the TPM ended by the administrator code.
   ADMIN_KIND_TPM_UNLOCKED = 11;
   // A person let start by the administrator code.

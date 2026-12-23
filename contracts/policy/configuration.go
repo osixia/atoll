@@ -40,6 +40,9 @@ type Computer struct {
 	// in days (updates.go).
 	UpdateDownloadDeferral *Setting[int] `json:"updateDownloadDeferral,omitempty"`
 	UpdateMaxAge           *Setting[int] `json:"updateMaxAge,omitempty"`
+	// UpdateInstallDays are the days to restart in once an update of the
+	// system is ready, past which no islet opens; 0 or absent, never.
+	UpdateInstallDays *Setting[int] `json:"updateInstallDays,omitempty"`
 	// UpdateCheckHours are the hours between two searches of the updates.
 	UpdateCheckHours  *Setting[int] `json:"updateCheckHours,omitempty"`
 	UpdateBootMinutes *Setting[int] `json:"updateBootMinutes,omitempty"`
@@ -52,11 +55,12 @@ type Computer struct {
 	// (ARCHITECTURE.md 12.10): without one, no reserved function until it
 	// is chosen, and once chosen it is not removed. Absent: not required.
 	AdminCodeRequired *Setting[bool] `json:"adminCodeRequired,omitempty"`
-	// AdminKeyRequired makes this computer require, beside the
-	// administrator code, a security key of the administrator to open the
-	// administrator mode (ARCHITECTURE.md 12.10); it requires the code
-	// with it. Absent: not required.
-	AdminKeyRequired *Setting[bool] `json:"adminKeyRequired,omitempty"`
+	// LocalAdministration false allows no administration on this computer
+	// (ARCHITECTURE.md 12.10): the administrator mode does not open there.
+	// Only the signed document of the MDM gives it, locked for everyone
+	// (LocalizeComputer), so that the MDM can always allow it again. Absent:
+	// allowed.
+	LocalAdministration *Setting[bool] `json:"localAdministration,omitempty"`
 	// SecureJournal turns on the secure journal of this computer, on our
 	// ISO (ARCHITECTURE.md 13.2, « Journal sécurisé »): the journal sealed
 	// where it is, and a copy of its audit and of its failures to the MDM.
@@ -254,15 +258,16 @@ func readBounded(path string) ([]byte, error) {
 }
 
 // AdminCodeRequiredOn tells whether this computer requires an administrator
-// code, by itself or with a security key (AdminKeyRequiredOn).
+// code.
 func (p Computer) AdminCodeRequiredOn() bool {
-	return p.AdminCodeRequired != nil && p.AdminCodeRequired.Value || p.AdminKeyRequiredOn()
+	return p.AdminCodeRequired != nil && p.AdminCodeRequired.Value
 }
 
-// AdminKeyRequiredOn tells whether this computer requires a security key
-// of the administrator beside the administrator code.
-func (p Computer) AdminKeyRequiredOn() bool {
-	return p.AdminKeyRequired != nil && p.AdminKeyRequired.Value
+// LocalAdministrationClosed tells whether the MDM allows no administration
+// on this computer: only for the configuration in force, with its Locked
+// (ResolveComputer), a value the MDM did not lock counting for nothing.
+func (p Computer) LocalAdministrationClosed() bool {
+	return p.LocalAdministration != nil && !p.LocalAdministration.Value && p.Locked[localAdministration] == LockAll
 }
 
 // SecureJournalOn tells whether this computer keeps the secure journal.

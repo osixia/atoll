@@ -26,12 +26,12 @@ func TestCloseVaultAtShutdown(t *testing.T) {
 	stopped := make(chan os.Signal, 1)
 	stopped <- syscall.SIGTERM
 	cuts := 0
-	closeVaultAtShutdown(stopped, v, func(context.Context) error { cuts++; return nil })
+	closeVaultAtShutdown(stopped, v, closeShutdown, func(context.Context) error { cuts++; return nil })
 	if v.open.Load() || cuts != 1 {
 		t.Fatalf("open %v, cuts %d", v.open.Load(), cuts)
 	}
 	stopped <- syscall.SIGTERM
-	closeVaultAtShutdown(stopped, v, func(context.Context) error { cuts++; return nil })
+	closeVaultAtShutdown(stopped, v, closeShutdown, func(context.Context) error { cuts++; return nil })
 	if cuts != 1 {
 		t.Fatal("islets cut without a vault open")
 	}
@@ -72,7 +72,7 @@ func TestShutdownWithOpenIslet(t *testing.T) {
 		m.registered(id).ready.Store(true)
 		stopped := make(chan os.Signal, 1)
 		stopped <- syscall.SIGTERM
-		closeVaultAtShutdown(stopped, v, func(ctx context.Context) error { return m.cutEvery(ctx, newStationLock(nil, nil, nil)) })
+		closeVaultAtShutdown(stopped, v, closeShutdown, func(ctx context.Context) error { return m.cutEvery(ctx, newStationLock(nil, nil, nil)) })
 		if running != suspended || layer.isSuspended() != suspended || v.open.Load() != suspended || layer.asked(vaultv1.Operation_OPERATION_RESUME) || layer.asked(vaultv1.Operation_OPERATION_CLOSE) == suspended {
 			t.Fatalf("suspended %v, running %v, open %v, operations %v", suspended, running, v.open.Load(), layer.ops)
 		}

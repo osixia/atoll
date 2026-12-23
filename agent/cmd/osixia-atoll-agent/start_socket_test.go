@@ -91,6 +91,7 @@ func TestStartState(t *testing.T) {
 		Persons:        []*agentv1.PersonEntry{{Id: "a", Name: "Ana"}},
 		Places:         []*agentv1.Place{{Id: "p"}},
 		Vpns:           []*agentv1.Vpn{{Id: "v"}},
+		ComputerVpn:    &agentv1.Vpn{Name: "Siège"},
 		Archipelagos:   &agentv1.Archipelagos{},
 		ManagedHostUsb: []string{"1:2"},
 		Computer:       []byte(`{"publicName":"x"}`),
@@ -107,7 +108,7 @@ func TestStartState(t *testing.T) {
 	if r.Vault == nil || len(r.Persons) != 1 || string(r.Organization) != `{"name":"Osixia"}` || !r.NetworkVm.GetConnected() {
 		t.Fatalf("start state lost: %v", r)
 	}
-	if len(r.Places) != 0 || len(r.Vpns) != 0 || r.Archipelagos != nil || len(r.ManagedHostUsb) != 0 || len(r.Computer) != 0 {
+	if len(r.Places) != 0 || len(r.Vpns) != 0 || r.ComputerVpn != nil || r.Archipelagos != nil || len(r.ManagedHostUsb) != 0 || len(r.Computer) != 0 {
 		t.Fatalf("more than the start: %v", r)
 	}
 	if r.Input.GetKeyboard().GetLayout() != "fr" || r.Input.GetPointer() != nil || r.Input.GetAccessibility() == nil {

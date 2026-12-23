@@ -33,6 +33,9 @@ import (
 var (
 	errAdmissionCode  = errors.New("Tapez votre code d’activation, ou le code administrateur.")
 	errAdmissionWrong = errors.New("Ce n’est ni le code d’activation ni le code administrateur.")
+	// errAdmissionClosed refuses the administrator code while the
+	// organisation allows no administration here (adminClosed).
+	errAdmissionClosed = errors.New("Tapez votre code d’activation : l’administration de cet ordinateur est fermée par votre organisation.")
 )
 
 // admissionVersion is that of the file; a file of another is refused.
@@ -72,7 +75,7 @@ type admissions struct {
 	pendingRelock      func(string)
 	pendingNeeds       func(string) bool
 	pendingUnlock      func(string, string) error
-	pendingAdminUnlock func(ctx context.Context, person, code, keyPIN string) error
+	pendingAdminUnlock func(person, code string) error
 	pendingCode        func(string, string) (string, error)
 	path               string
 	// person is the one of this start, empty before one is chosen.
@@ -81,15 +84,14 @@ type admissions struct {
 	// administrator; checkAdmin checks one, counting its refusals.
 	protected  func() bool
 	checkAdmin func(code string) error
-	// checkAdminKey asks, after the administrator code, the key of the
-	// administrator under its code (pin) when the computer requires one
-	// (admin.ProveKey, ARCHITECTURE.md 12.10), and gives its identifier,
-	// empty without; called without mu, a touch taking up to a minute;
-	// nil asks none. adminUsed is told the code and that key once a
-	// person is let in by them: the audit, and the code drawn again with
-	// an MDM (adminRecovery.used); nil for nothing.
-	checkAdminKey func(ctx context.Context, pin string) (string, error)
-	adminUsed     func(code, key string)
+	// adminClosed tells whether the organisation allows no administration
+	// here (admin.Closed): the activation code alone lets a person in
+	// (ARCHITECTURE.md 12.10); nil never.
+	adminClosed func() bool
+	// adminUsed is told the code of the administrator once a person is let
+	// in by it: the audit, and the code drawn again with an MDM
+	// (adminRecovery.used); nil for nothing.
+	adminUsed func(code string)
 	// now, the clock of the computer, only tells the interface when a wait
 	// ends; elapsed, the time since osixia-atoll-agent started that no
 	// change of that clock moves, measures it.
@@ -257,12 +259,6 @@ func (a *admissions) rightCode(person string) {
 // counted as the wrong secrets; any other as the administrator code, which
 // counts its own.
 func (a *admissions) Admit(code string) error {
-	return a.AdmitWithKey(context.Background(), code, "")
-}
-
-// AdmitWithKey is Admit, keyPIN the code of the key of the administrator
-// that goes with their code, when the computer requires one.
-func (a *admissions) AdmitWithKey(ctx context.Context, code, keyPIN string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	person := a.person()
@@ -270,28 +266,12 @@ func (a *admissions) AdmitWithKey(ctx context.Context, code, keyPIN string) erro
 		return errPersonUnknown
 	}
 	e := a.entry()
-	// The key asked without mu, the state served meanwhile: what the person
-	// waited for is read again after.
-	unlocked := func(ask func() error) error {
-		a.mu.Unlock()
-		err := ask()
-		a.mu.Lock()
-		if err != nil {
-			return err
-		}
-		if a.person() != person {
-			return errPersonUnknown
-		}
-		e = a.entry()
-		return nil
-	}
 	needs := a.pendingNeeds != nil && a.pendingNeeds(a.person())
 	if e.Admitted && !needs {
 		return nil
 	}
-	// byAdmin: let in by the administrator code, adminKey the key of the
-	// administrator that served.
-	byAdmin, adminKey := false, ""
+	// byAdmin: let in by the administrator code.
+	byAdmin := false
 	if a.protected() || needs || len(e.Code) != 0 {
 		if code == "" {
 			return errAdmissionCode
@@ -318,23 +298,16 @@ func (a *admissions) AdmitWithKey(ctx context.Context, code, keyPIN string) erro
 			}
 			a.rightCode(a.person())
 			auditCode("activation-code", a.person(), "", nil)
+		} else if a.adminClosed != nil && a.adminClosed() {
+			return errAdmissionClosed
 		} else if needs && a.pendingAdminUnlock != nil {
-			if err := unlocked(func() error { return a.pendingAdminUnlock(ctx, person, code, keyPIN) }); err != nil {
+			if err := a.pendingAdminUnlock(person, code); err != nil {
 				return err
 			}
 		} else if err := a.checkAdmin(code); err != nil {
 			return errAdmissionWrong
 		} else {
 			byAdmin = true
-			if a.checkAdminKey != nil {
-				if err := unlocked(func() (err error) { adminKey, err = a.checkAdminKey(ctx, keyPIN); return err }); err != nil {
-					return err
-				}
-				// Data to take back came meanwhile: they have their own code.
-				if a.pendingNeeds != nil && a.pendingNeeds(person) {
-					return errAdmissionCode
-				}
-			}
 		}
 	}
 	e.Admitted = true
@@ -353,7 +326,7 @@ func (a *admissions) AdmitWithKey(ctx context.Context, code, keyPIN string) erro
 		a.pendingConfirm(a.person())
 	}
 	if byAdmin && a.adminUsed != nil {
-		a.adminUsed(code, adminKey)
+		a.adminUsed(code)
 	}
 	return nil
 }
@@ -448,13 +421,13 @@ func withAdmissions(call func(context.Context, *agentv1.Request) *agentv1.Respon
 		var err error
 		switch r.Action {
 		case agentv1.Action_ACTION_ADMIT:
-			err = a.AdmitWithKey(ctx, r.AdmissionCode, adminKeyPIN(r))
+			err = a.Admit(r.AdmissionCode)
 			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 		case agentv1.Action_ACTION_NEW_ACTIVATION_CODE:
 			var code string
 			switch {
 			case !allowed():
-				err = errReserved
+				err = refusedReserved()
 			case a.pendingExists != nil && a.pendingExists(r.PersonId) && a.pendingCode != nil:
 				code, err = a.pendingCode(r.PersonId, r.AdminCode)
 				if err == nil {

@@ -84,12 +84,14 @@ func TestState(t *testing.T) {
 // mdmreport.go or in agent/internal/mdmjournal. A new text field fails this test until reviewed.
 func TestNoFieldForNever(t *testing.T) {
 	want := []string{
-		"osixia.atoll.mdmreport.v1.AdminOperation.admin_key",
 		"osixia.atoll.mdmreport.v1.AdminOperation.session",
-		"osixia.atoll.mdmreport.v1.AdminOperation.target_key",
 		"osixia.atoll.mdmreport.v1.ClipboardSend.host",
 		"osixia.atoll.mdmreport.v1.ClipboardSend.sha256",
+		"osixia.atoll.mdmreport.v1.CodeTry.session",
 		"osixia.atoll.mdmreport.v1.DeviceDecision.serial",
+		"osixia.atoll.mdmreport.v1.ErasedIslet.image",
+		"osixia.atoll.mdmreport.v1.ErasedIslet.key",
+		"osixia.atoll.mdmreport.v1.ErasedIslet.version",
 		"osixia.atoll.mdmreport.v1.Failure.subsystem",
 		"osixia.atoll.mdmreport.v1.Failure.unit",
 		"osixia.atoll.mdmreport.v1.FileSent.name",
@@ -98,13 +100,16 @@ func TestNoFieldForNever(t *testing.T) {
 		"osixia.atoll.mdmreport.v1.Islet.version",
 		"osixia.atoll.mdmreport.v1.Person.copied_from",
 		"osixia.atoll.mdmreport.v1.Person.id",
-		"osixia.atoll.mdmreport.v1.PolicyChange.admin_key",
 		"osixia.atoll.mdmreport.v1.PolicyChange.person",
 		"osixia.atoll.mdmreport.v1.PolicyChange.session",
 		"osixia.atoll.mdmreport.v1.SystemAudit.program",
 		"osixia.atoll.mdmreport.v1.SystemAudit.syscall",
 		"osixia.atoll.mdmreport.v1.SystemImage.version",
 		"osixia.atoll.mdmreport.v1.SystemUpdate.version",
+		"osixia.atoll.mdmreport.v1.TunnelChange.id",
+		"osixia.atoll.mdmreport.v1.UpdateResult.islet",
+		"osixia.atoll.mdmreport.v1.UpdateResult.version",
+		"osixia.atoll.mdmreport.v1.VaultChange.session",
 		"osixia.atoll.mdmreport.v1.Versions.atoll",
 		"osixia.atoll.mdmreport.v1.Versions.system",
 	}
@@ -210,5 +215,32 @@ func TestStateUnverifiedIslet(t *testing.T) {
 	}
 	if strings.Contains(string(b), "lucie") || strings.Contains(string(b), "Lucie") {
 		t.Fatalf("a name of the person given: %q", b)
+	}
+}
+
+// A withdrawal is given with its reason and what it waits for, and an islet
+// erased apart: by the key of the policy and the verified image, never by
+// a name of the person; a value out of the enumeration is not given.
+func TestStateWithdrawals(t *testing.T) {
+	const forbidden, retry = mdmreportv1.WithdrawalReason_WITHDRAWAL_REASON_FORBIDDEN, mdmreportv1.WithdrawalWait_WITHDRAWAL_WAIT_RETRY
+	s := State(Inputs{People: []Person{{ID: "p1",
+		Islets: []Islet{
+			{Key: "travail", Image: "osixia/debian", Version: "13", Withdrawal: &Withdrawal{Reason: forbidden, Waits: retry}},
+			{Key: "photos-de-lucie", Withdrawal: &Withdrawal{Reason: 77, Waits: 77}},
+		},
+		Erased: []Erased{
+			{Key: "web", Image: "osixia/internet", Version: "2", Reason: forbidden, At: time.Unix(1790000000, 0)},
+			{Key: "compta-lucie", Image: "Compta de Lucie", Reason: forbidden, At: time.Unix(1790000000, 0)},
+		}}}})
+	p := s.People[0]
+	if u := p.Islets[0]; !u.Unverified || u.Key != "" || u.Withdrawal == nil || u.Withdrawal.Reason != 0 || u.Withdrawal.Waits != 0 {
+		t.Fatalf("unverified: %v", u)
+	}
+	if i := p.Islets[1]; i.Key != "travail" || i.Imposed || i.Withdrawal.GetReason() != forbidden || i.Withdrawal.GetWaits() != retry {
+		t.Fatalf("withdrawn: %v", i)
+	}
+	if e := p.ErasedIslets; len(e) != 2 || e[0].Key != "web" || e[0].Image != "osixia/internet" || e[0].Version != "2" || e[0].Reason != forbidden || e[0].ErasedUnix != 1790000000 ||
+		!e[1].Unverified || e[1].Key != "" || e[1].Image != "" {
+		t.Fatalf("erased: %v", e)
 	}
 }

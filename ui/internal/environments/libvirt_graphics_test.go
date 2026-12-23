@@ -13,3 +13,12 @@ func TestGraphics3DStartChoice(t *testing.T) {
 		}
 	}
 }
+
+func TestSecureBootStartChoice(t *testing.T) {
+	l := &Libvirt{SecureBoot: func(id string) (bool, bool) { return id == "enabled", id != "unset" }}
+	for _, id := range []string{"enabled", "disabled", "unset"} {
+		if r := l.startRequest(id); r.ManagedSecureBoot != (id == "enabled") || r.ManagedSecureBootChosen != (id != "unset") {
+			t.Fatalf("choice for %s: %v, chosen %v", id, r.ManagedSecureBoot, r.ManagedSecureBootChosen)
+		}
+	}
+}

@@ -672,7 +672,8 @@ func (m *managedIslets) relaunch(id string, d *managedIslet, person func() strin
 	defer cancel()
 	// Only an islet whose restarts stop it: one defined before restarts in
 	// place until its next start (applyRebootStop).
-	if raw, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive"); err != nil || !rebootStops(raw) {
+	raw, err := isletVirsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
+	if err != nil || !rebootStops(raw) {
 		d.boot.restarting.Store(false)
 		return
 	}
@@ -714,8 +715,12 @@ func (m *managedIslets) relaunch(id string, d *managedIslet, person func() strin
 	start := d.boot.start.Load()
 	if start == nil {
 		// The agent restarted since its start: the settings of the
-		// policy and those it keeps.
+		// policy and those it keeps. Its Secure Boot too, as it last
+		// started: turned off here, it would lose its boot variables.
 		start = &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_START, Environment: id}
+		if _, changed, err := isletdomain.WithSecureBoot(raw, true); err == nil {
+			start.ManagedSecureBoot, start.ManagedSecureBootChosen = !changed, true
+		}
 	}
 	response := boots.replay(context.WithValue(ctx, relaunchKey{}, true), start)
 	d.boot.restarting.Store(false)

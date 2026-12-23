@@ -39,8 +39,8 @@ func TestComputerNetwork(t *testing.T) {
 		t.Fatalf("waiting: effective %v, tunnels only %v", s.effective, d.only)
 	}
 	r := s.Snapshot()
-	if i := slices.IndexFunc(r.Vpns, func(v *agentv1.Vpn) bool { return v.Id == ComputerVPNID }); i < 0 || r.Vpns[i].PublicKey != "" || r.Vpns[i].Link != "off" {
-		t.Fatalf("waiting connection in the response: %v", r.Vpns)
+	if c := r.ComputerVpn; c == nil || c.PublicKey != "" || c.Link != "off" || len(r.Vpns) != 0 {
+		t.Fatalf("waiting connection in the response: %v", r)
 	}
 
 	net.PrivateKey, net.Addresses = testKey(1), []string{"10.8.0.12/32"}
@@ -52,8 +52,7 @@ func TestComputerNetwork(t *testing.T) {
 		t.Fatalf("connection of the computer %v", e)
 	}
 	r = s.Snapshot()
-	i := slices.IndexFunc(r.Vpns, func(v *agentv1.Vpn) bool { return v.Id == ComputerVPNID })
-	if i < 0 || r.Vpns[i].PrivateKey != "" || r.Vpns[i].PublicKey == "" || !slices.Contains(r.TunnelsOnly, HostEnvironment) {
+	if c := r.ComputerVpn; c == nil || c.Id != "" || c.PrivateKey != "" || c.PublicKey == "" || len(r.Vpns) != 0 || !slices.Contains(r.TunnelsOnly, HostEnvironment) {
 		t.Fatalf("response %v", r)
 	}
 
@@ -130,14 +129,14 @@ func TestComputerNetworkIKEv2(t *testing.T) {
 	public := func() *agentv1.Vpn {
 		t.Helper()
 		r := s.Snapshot()
-		i := slices.IndexFunc(r.Vpns, func(v *agentv1.Vpn) bool { return v.Id == ComputerVPNID })
-		if i < 0 || r.Vpns[i].Ikev2.GetPrivateKey() != "" || strings.Contains(r.String(), "PRIVATE KEY") {
-			t.Fatalf("response %v", r.Vpns)
+		c := r.ComputerVpn
+		if c == nil || c.Ikev2.GetPrivateKey() != "" || strings.Contains(r.String(), "PRIVATE KEY") {
+			t.Fatalf("response %v", r)
 		}
-		if got := r.Vpns[i].Ikev2.GetAlgorithms().GetSignatures(); !slices.Equal(got, ike.Algorithms.Signatures) {
+		if got := c.Ikev2.GetAlgorithms().GetSignatures(); !slices.Equal(got, ike.Algorithms.Signatures) {
 			t.Fatalf("algorithms not told: %v", got)
 		}
-		return r.Vpns[i]
+		return c
 	}
 	now := time.Now()
 	until := now.Add(24 * time.Hour).Truncate(time.Second)

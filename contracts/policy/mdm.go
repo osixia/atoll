@@ -277,6 +277,9 @@ func readMDM(raw []byte, computer *string, verify func(certificate []byte) (ed25
 	case MDMComputer:
 		if c.Computer, err = ParseComputer(d.Document); err == nil {
 			err = givenByMDM(reflect.ValueOf(c.Computer), c.Computer.Imposed, d.Locks)
+			if err == nil && c.Computer.LocalAdministration != nil && d.Locks[localAdministration] != LockAll {
+				err = errors.New("localAdministration se verrouille pour tous")
+			}
 			c.Computer = canonical(c.Computer)
 		}
 	case MDMPerson:
@@ -643,9 +646,28 @@ func LocalizePolicy(former, asked Policy, m *MDMLayer[Policy], mode WriteMode) (
 	return next, err
 }
 
+// localAdministration is the setting the MDM alone gives
+// (Computer.LocalAdministration), by its JSON name.
+const localAdministration = "localAdministration"
+
+// ErrOnlyByMDM refuses a local write of that setting.
+var ErrOnlyByMDM = errors.New("Seul le MDM de votre organisation peut fermer l’administration de cet ordinateur.")
+
 // LocalizeComputer is LocalizePolicy for the configuration of the
-// computer.
+// computer. The setting the MDM alone gives never becomes the
+// administrator's: refused, or left out of an import.
 func LocalizeComputer(former, asked Computer, m *MDMLayer[Computer], mode WriteMode) (Computer, error) {
+	next, err := localizeComputer(former, asked, m, mode)
+	if err == nil && next.LocalAdministration != nil {
+		if mode == Administer {
+			return Computer{}, ErrOnlyByMDM
+		}
+		next.LocalAdministration = nil
+	}
+	return next, err
+}
+
+func localizeComputer(former, asked Computer, m *MDMLayer[Computer], mode WriteMode) (Computer, error) {
 	asked.Locked = nil
 	if m == nil {
 		asked.Lifted = nil

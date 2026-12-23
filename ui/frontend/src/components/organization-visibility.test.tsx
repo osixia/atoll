@@ -19,12 +19,15 @@ test('with an MDM, the person reads all her organisation sees, and what it never
   const without = sees({organizationSees: 'state'});
   assert.ok(without.includes(organizationSeesWords.state));
   assert.ok(!without.includes(organizationSeesWords.journal));
+  assert.ok(!without.includes(organizationSeesWords.security));
   const text = sees({organizationSees: 'state', secureJournal: true});
   assert.ok(text.includes('Ce que voit votre organisation'));
   assert.ok(text.includes(organizationSeesWords.state));
   assert.ok(text.includes('tous vos îlots'));
   assert.ok(text.includes(organizationSeesWords.journal));
   assert.ok(text.includes('le nom des fichiers'));
+  assert.ok(text.includes(organizationSeesWords.security));
+  for (const word of ['votre espace', 'un code tapé', 'un réseau privé', 'une mise à jour']) assert.ok(text.includes(word));
   assert.ok(text.includes(organizationSeesWords.never));
   assert.ok(!text.includes('Diffusion Restreinte'));
 });

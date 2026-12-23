@@ -565,7 +565,28 @@ func (a *App) isletUpdatesShown() IsletUpdates {
 	return out
 }
 
+// updateNotice is what the bar says of the updates. A restart asked for a
+// version ready comes first: "ready", then "restart" the last day and
+// "restart-needed" once no islet opens.
 func (a *App) updateNotice() string {
+	if system := a.systemUpdateShown(); system != nil && system.Until > 0 {
+		switch {
+		case system.Blocked:
+			return "restart-needed"
+		case system.Soon:
+			return "restart"
+		}
+	}
+	if notice := a.downloadNotice(); notice != "" {
+		return notice
+	}
+	if system := a.systemUpdateShown(); system != nil && system.Until > 0 {
+		return "ready"
+	}
+	return ""
+}
+
+func (a *App) downloadNotice() string {
 	updates := a.isletUpdatesShown()
 	if len(updates.Updates) == 0 && updates.Plan.SystemOffer == "" {
 		return ""

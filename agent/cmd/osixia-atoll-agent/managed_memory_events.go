@@ -48,10 +48,12 @@ func managedOOM(line string) (string, uint32, bool) {
 	return strings.ReplaceAll(match[1], `\x2d`, "-"), uint32(n), true
 }
 
-// One kernel journal subscription serves every managed islet without polling.
-func (m *managedIslets) watchMemoryKills(ctx context.Context, person func() string, changed func()) {
+// One kernel journal subscription serves every managed islet without
+// polling, and refused, not nil on an authenticated disk alone, called at
+// each sector the kernel refuses (authenticated_disk.go).
+func (m *managedIslets) watchMemoryKills(ctx context.Context, person func() string, changed, refused func()) {
 	for ctx.Err() == nil {
-		if err := m.followMemoryKills(ctx, person, changed); ctx.Err() == nil {
+		if err := m.followMemoryKills(ctx, person, changed, refused); ctx.Err() == nil {
 			log.Printf("managed islets: kernel memory events unavailable: %v", err)
 		}
 		select {
@@ -61,11 +63,15 @@ func (m *managedIslets) watchMemoryKills(ctx context.Context, person func() stri
 	}
 }
 
-func (m *managedIslets) followMemoryKills(ctx context.Context, person func() string, changed func()) error {
+func (m *managedIslets) followMemoryKills(ctx context.Context, person func() string, changed, refused func()) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	grep := "^" + managedOOMPrefix
+	if refused != nil {
+		grep += "|" + diskRefused
+	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/journalctl", "-k", "-b", "-f", "-n", "0", "-o", "cat",
-		"--no-pager", "--grep=^"+managedOOMPrefix, "SYSLOG_FACILITY=0")
+		"--no-pager", "--grep="+grep, "SYSLOG_FACILITY=0")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -73,9 +79,17 @@ func (m *managedIslets) followMemoryKills(ctx context.Context, person func() str
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	// Those before it follows: at the start, or while it was down.
+	if refused != nil && diskRefusedBefore(ctx) {
+		refused()
+	}
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 0, 512), 4096)
 	for scanner.Scan() {
+		if refused != nil && strings.Contains(scanner.Text(), diskRefused) {
+			refused()
+			continue
+		}
 		id, uid, ok := managedOOM(scanner.Text())
 		if !ok {
 			continue

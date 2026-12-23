@@ -187,23 +187,22 @@ func TestCanonical(t *testing.T) {
 	}
 }
 
-// The audit names the person of the session and the key that served, each
-// checked, nothing without.
+// The audit names the person of the session, checked, nothing without.
 func TestImputation(t *testing.T) {
 	a, err := Open(filepath.Join(t.TempDir(), "admin.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := a.Imputation("0123456789abcdef"); got != " key=0123456789abcdef" {
+	if got := a.Imputation(); got != "" {
 		t.Fatalf("without session: %q", got)
 	}
 	person := "lucie"
 	a.Imputed(func() string { return person })
-	if got := a.Imputation(""); got != " session=lucie" {
-		t.Fatalf("without key: %q", got)
+	if got := a.Imputation(); got != " session=lucie" {
+		t.Fatalf("with a session: %q", got)
 	}
 	person = "Lucie Martin"
-	if got := a.Imputation("not a key"); got != "" {
-		t.Fatalf("out of the patterns: %q", got)
+	if got := a.Imputation(); got != "" {
+		t.Fatalf("out of the pattern: %q", got)
 	}
 }

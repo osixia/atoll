@@ -417,6 +417,10 @@ func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
 		return
 	}
 	if !staged {
+		// Published just before a cut, before it was kept.
+		if u.state.Boot().ReadyUnix == 0 {
+			u.trialReady()
+		}
 		_ = u.scheduleSystem(m.Version, true)
 		return
 	}

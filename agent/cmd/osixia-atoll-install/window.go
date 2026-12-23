@@ -84,6 +84,17 @@ func (w *window) exportProgress(percent int) {
 	})
 }
 
+// protectProgress tells how far the preparation of the authenticated disk
+// is, in percent, and the minutes left, 0 unknown; -1, ended.
+func (w *window) protectProgress(percent int, minutes uint32) {
+	w.update(func(s *installv1.State) {
+		s.ProtectPercent, s.ProtectMinutes = nil, 0
+		if percent >= 0 {
+			s.ProtectPercent, s.ProtectMinutes = proto.Uint32(uint32(min(percent, 100))), minutes
+		}
+	})
+}
+
 // stop shows why the installation stopped, and whether something was
 // written.
 func (w *window) stop(err error) {

@@ -416,7 +416,7 @@ const (
 // anything. A key that could not be taken is taken again once per call,
 // not within it, so that a failure answered at once does not loop.
 func (v *vaults) CheckKey(ctx context.Context, seen *agentv1.SecurityKeyCheck) (*agentv1.SecurityKeyCheck, error) {
-	if !v.keyOffered() && !v.adminKeyOffered() || v.keyPresence == nil {
+	if !v.keyOffered() || v.keyPresence == nil {
 		return nil, errKeyNotOffered
 	}
 	ctx, cancel := context.WithTimeout(ctx, keyCheckWait)

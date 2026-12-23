@@ -306,10 +306,10 @@ func TestVaultSuspendRecoverByAdministrator(t *testing.T) {
 	l := withSuspension(v)
 	l.recovery = string(recovery)
 	v.Suspend(ctx)
-	if err := v.recoverByAdministrator(ctx, "faux", "", "un nouveau secret", false, true); !errors.Is(err, admin.ErrWrong) || !l.isSuspended() {
+	if err := v.recoverByAdministrator(ctx, "faux", "un nouveau secret", false, true); !errors.Is(err, admin.ErrWrong) || !l.isSuspended() {
 		t.Fatalf("a wrong code: %v", err)
 	}
-	if err := v.recoverByAdministrator(ctx, "le code de l’atelier", "", "un nouveau secret", false, true); err != nil || l.isSuspended() {
+	if err := v.recoverByAdministrator(ctx, "le code de l’atelier", "un nouveau secret", false, true); err != nil || l.isSuspended() {
 		t.Fatalf("recover: %v", err)
 	}
 	if i, j := slices.Index(l.ops, vaultv1.Operation_OPERATION_RESUME), slices.Index(l.ops, vaultv1.Operation_OPERATION_RECOVER); i < 0 || j < i {

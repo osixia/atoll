@@ -197,6 +197,9 @@ func (k *adminRecovery) tidyLockout() {
 // before. A cut, or a refusal, in between leaves the code with a lockout
 // emptied, given a new authorization at once or at its next check.
 func (k *adminRecovery) setCode(current, next string) error {
+	if k.administrator.Closed() {
+		return admin.ErrClosed
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -347,30 +350,29 @@ func (k *adminRecovery) codeToSend() *mdmreportv1.AdministratorCodeChange {
 }
 
 // private gives the recovery keys to the administrator code, the one of
-// now first, then the former ones still kept, and to a key of the
-// administrator when the computer requires one outside the mode
-// (admin.ProveKey, ARCHITECTURE.md 12.10): none of its callers carries the
-// code of the key, the key refusing then (privateProved). It clears the
-// count of the wrong values of the TPM with the authorization of its
-// lockout, read by the code. The TPM waiting, the code is not checked,
-// nor the wait ended, before it lets one more value be tried.
+// now first, then the former ones still kept, for the data of another
+// person exported or taken back: refused while the organisation allows no
+// administration here (admin.CloseWhen).
 func (k *adminRecovery) private(code string) (recoverykey.Keys, error) {
-	return k.privateProved(context.Background(), code, "", nil)
+	if k.administrator.Closed() {
+		return nil, admin.ErrClosed
+	}
+	return k.recovering(code)
 }
 
-// privateProved is private, the key asked under its code (keyPIN) and a
-// touch by prove: nil for the prover of the administrator, which takes the
-// lock of the vaults, proveAdminKeyHeld for a caller that holds it.
-func (k *adminRecovery) privateProved(ctx context.Context, code, keyPIN string, prove admin.Prover) (recoverykey.Keys, error) {
+// recovering is private for the recovery of the vault of a person who
+// forgot their code, and for it alone: allowed with the administration
+// closed too, for the person to be helped at a distance (ARCHITECTURE.md
+// 12.10). It clears the count of the wrong values of the TPM with the
+// authorization of its lockout, read by the code. The TPM waiting, the
+// code is not checked, nor the wait ended, before it lets one more value
+// be tried.
+func (k *adminRecovery) recovering(code string) (recoverykey.Keys, error) {
 	keys, err := k.administrator.RecoveryKeys(code)
 	if err != nil {
 		return nil, err
 	}
-	key, err := k.administrator.ProveKey(ctx, keyPIN, prove)
-	if err != nil {
-		return nil, err
-	}
-	k.administrator.Audit("admin-recovery-authorized", key)
+	k.administrator.Audit("admin-recovery-authorized")
 	defer k.used(code)
 	if k.lockout.counting() {
 		k.lockoutMu.Lock()
@@ -416,11 +418,9 @@ func (k *adminRecovery) forbidClear(code string) {
 }
 
 // endWait clears the count of the wrong values of the TPM, and so its
-// wait, by the administrator code, and a key of the administrator under
-// its code (keyPIN) and a touch, asked by prove, when the computer
-// requires one outside the mode (admin.ProveKey, ARCHITECTURE.md 12.10).
-// With k.mu held.
-func (k *adminRecovery) endWait(ctx context.Context, code, keyPIN string, prove admin.Prover) error {
+// wait, by the administrator code (ARCHITECTURE.md 12.10): with the
+// administration closed too, for a person to be helped. With k.mu held.
+func (k *adminRecovery) endWait(code string) error {
 	if !k.lockout.held() {
 		return errLockoutNone
 	}
@@ -428,10 +428,6 @@ func (k *adminRecovery) endWait(ctx context.Context, code, keyPIN string, prove 
 		return errNoRecovery
 	}
 	if err := k.administrator.Check(code); err != nil {
-		return err
-	}
-	key, err := k.administrator.ProveKey(ctx, keyPIN, prove)
-	if err != nil {
 		return err
 	}
 	// After the lock of the lockout, released first.
@@ -453,7 +449,7 @@ func (k *adminRecovery) endWait(ctx context.Context, code, keyPIN string, prove 
 	if err := k.lockout.reset(auth); err != nil {
 		return err
 	}
-	k.administrator.Audit("admin-tpm-unlocked", key)
+	k.administrator.Audit("admin-tpm-unlocked")
 	return nil
 }
 
@@ -480,9 +476,7 @@ func withRecoveryKey(call func(context.Context, *agentv1.Request) *agentv1.Respo
 				}
 				k.lockoutMu.Unlock()
 				if k.lockout.counting() {
-					// The mode just opened, by the key when the computer
-					// requires one: never asked again here, under k.mu.
-					if err := k.endWait(ctx, code, "", refuseAdminKey); err != nil {
+					if err := k.endWait(code); err != nil {
 						log.Printf("TPM lockout: %v", err)
 					}
 				}

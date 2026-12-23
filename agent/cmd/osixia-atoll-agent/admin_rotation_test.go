@@ -36,7 +36,7 @@ func TestCodeDrawnAfterUse(t *testing.T) {
 	}
 	value := bytes.Clone(tpm.auth)
 	managed = mdmKey
-	if err := k.endWait(context.Background(), "first code", "", nil); err != nil {
+	if err := k.endWait("first code"); err != nil {
 		t.Fatal(err)
 	}
 	r, ok := k.administrator.Rotation()

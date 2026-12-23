@@ -110,7 +110,7 @@ func TestTunnelsInTheVM(t *testing.T) {
 		t.Fatal("debian may reach the tunnels of ubuntu")
 	}
 	// Closed, the plan lets the VM reach no server.
-	if blocked := l.Plan(nil); !blocked.Closed || len(blocked.Servers) != 0 {
+	if blocked := l.Plan(nil); !blocked.Closed || len(blocked.TunnelServers) != 0 {
 		t.Fatal("the closed plan lets the VM reach its servers")
 	}
 }
@@ -268,7 +268,7 @@ func TestIKEv2InTheVM(t *testing.T) {
 // serversOf are the servers of p, each after the address it is reached from.
 func serversOf(p *fwvmv1.Plan) []string {
 	var out []string
-	for _, s := range p.Servers {
+	for _, s := range p.TunnelServers {
 		out = append(out, s.Source+" "+s.Endpoint)
 	}
 	return out

@@ -14,6 +14,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -42,7 +43,8 @@ func newWithdrawnComputer(t *testing.T) *withdrawnComputer {
 	s.keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
 	s.applied = func() policy.Policy { return policies.Effective(s.person()) }
 	s.allowed = func() bool { return !s.applied().IsletChangesRefused() }
-	c.trusted, c.person, c.policy = s.trusted, func() string { return s.person() }, policies.Effective
+	s.withPresence = policies.WithPresence
+	c.trusted, c.person, c.confirm = s.trusted, func() string { return s.person() }, s.confirmWithdrawal
 	c.open = func() bool { return c.isOpen }
 	c.work = newStationLock(nil, nil, nil).beginWork
 	c.changed = func() {}
@@ -130,19 +132,23 @@ func TestIsletWithdrawn(t *testing.T) {
 
 // Nothing is erased, whatever the policy that comes.
 func TestIsletNotWithdrawn(t *testing.T) {
-	refused := imposed(true, "travail")
-	refused.Islets["travail"] = policy.Islet{Image: "osixia/internet", Installed: &policy.Setting[bool]{Value: false, Imposed: true}}
+	refused := imposed(false, "travail")
+	refused.Islets["travail"] = policy.Islet{Image: "osixia/debian", Installed: &policy.Setting[bool]{Value: false, Imposed: true}}
+	unwanted := imposed(false)
+	unwanted.Islets["travail"] = policy.Islet{Image: "osixia/internet", Installed: &policy.Setting[bool]{Value: false}}
 	image := imposed(true, "travail")
 	image.Islets["travail"] = policy.Islet{Image: "osixia/debian", Tag: "13", Installed: &policy.Setting[bool]{Value: true, Imposed: true}, Name: &policy.Setting[string]{Value: "Bureau"}}
 	for name, changes := range map[string][]policy.Policy{
 		"she may add and remove islets":           {imposed(false)},
 		"closed once it is hers":                  {imposed(false), imposed(true)},
 		"another image and name for the same key": {image},
-		"refused":                          {refused},
-		"the same again":                   {imposed(true, "travail")},
-		"another imposed, then not":        {imposed(true, "travail", "web"), imposed(true, "travail")},
-		"no longer imposed, then so again": {imposed(true), imposed(true, "travail")},
-		"no longer imposed, then opened":   {imposed(true), imposed(false)},
+		"another image refused":                   {refused},
+		"proposed off":                            {unwanted},
+		"refused, then no longer":                 {forbidding(true), imposed(true, "travail")},
+		"the same again":                          {imposed(true, "travail")},
+		"another imposed, then not":               {imposed(true, "travail", "web"), imposed(true, "travail")},
+		"no longer imposed, then so again":        {imposed(true), imposed(true, "travail")},
+		"no longer imposed, then opened":          {imposed(true), imposed(false)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newWithdrawnComputer(t)
@@ -173,23 +179,169 @@ func TestAddedIsletNeverWithdrawn(t *testing.T) {
 	}
 }
 
-// One made again from an export may hold the work of the person: imposed
-// too, it is not taken for one the policy alone brought.
-func TestRestoredIsletNeverWithdrawn(t *testing.T) {
+func forbidding(closed bool) policy.Policy {
+	p := imposed(closed, "travail")
+	p.Islets["travail"].Installed.Value = false
+	return p
+}
+
+// One the policy now refuses leaves with its files, additions open too:
+// brought by the policy, or added by its person, named since. Another of
+// hers and that of another person stay; hers for good, it is not told as
+// one the policy brought.
+func TestIsletForbidden(t *testing.T) {
 	c := newWithdrawnComputer(t)
-	m, err := isletfile.ParseManifest(testManifest)
-	if err != nil {
-		t.Fatal(err)
+	ctx := context.Background()
+	c.set(t, imposed(false, "travail"))
+	brought, own, other := c.add(t, "travail", 64001), c.add(t, "", 64002), c.add(t, "", 64003)
+	c.islets.person = func() string { return "p2" }
+	c.set(t, imposed(false, "travail"))
+	theirs := c.add(t, "travail", 64004)
+	c.islets.person = func() string { return "p1" }
+	next := forbidding(false)
+	next.Islets[c.trusted.Instances("p1")[own]] = policy.Islet{Image: "osixia/internet", Installed: &policy.Setting[bool]{Value: false, Imposed: true}}
+	if _, err := c.policies.Set("p1", next); !errors.Is(err, errWithdrawalUnconfirmed) || c.trusted.Withdrawing(own) {
+		t.Fatalf("not confirmed: %v", err)
 	}
-	p := imposed(true, "travail")
-	entry := p.Islets["travail"]
-	entry.InitialImage = m.Disk.SHA256
-	p.Islets["travail"] = entry
-	c.set(t, p)
-	id := c.add(t, "travail", 64001)
+	c.set(t, next)
+	if !c.trusted.Withdrawing(brought) || !c.trusted.Withdrawing(own) || c.trusted.Withdrawing(other) || c.trusted.Withdrawing(theirs) {
+		t.Fatal("not those refused")
+	}
+	if list, by := withdrawalsOf(c.trusted, "p1"); len(list) != 2 || !slices.Equal(by, []string{brought}) {
+		t.Fatalf("told %v, by the policy %v", list, by)
+	}
+	if !c.pass(ctx) || c.here(brought) || c.here(own) || !c.here(other) || !c.here(theirs) {
+		t.Fatalf("done %v", c.done)
+	}
+	if list, _ := withdrawalsOf(c.trusted, "p1"); len(list) != 2 || !list[0].Removed || list[0].Organization {
+		t.Fatalf("told %v", list)
+	}
+}
+
+// Refused, then no longer before it is erased: one its person added stays
+// hers, never one the policy brought.
+func TestForbiddenThenAllowed(t *testing.T) {
+	c := newWithdrawnComputer(t)
+	own := c.add(t, "", 64001)
+	key := c.trusted.Instances("p1")[own]
+	refused := imposed(false)
+	refused.Islets[key] = policy.Islet{Image: "osixia/internet", Installed: &policy.Setting[bool]{Value: false, Imposed: true}}
+	c.set(t, refused)
+	c.set(t, imposed(true, key))
+	if e, _ := c.islets.entry(own); !c.pass(context.Background()) || !c.here(own) || c.trusted.Withdrawing(own) || e.Imposed {
+		t.Fatalf("done %v", c.done)
+	}
 	c.set(t, imposed(true))
-	if !c.pass(context.Background()) || !c.here(id) || c.trusted.Withdrawing(id) {
-		t.Fatal("an islet made again from an export withdrawn")
+	if !c.pass(context.Background()) || !c.here(own) {
+		t.Fatal("an islet of the person withdrawn as one of the policy")
+	}
+}
+
+// A fresh refusal as soon as the check releases the policy must survive
+// both checks, before closing and just before removing the files.
+func TestNewWithdrawalDuringConfirmation(t *testing.T) {
+	for _, stage := range []string{"close", "erase"} {
+		t.Run(stage, func(t *testing.T) {
+			c := newWithdrawnComputer(t)
+			id := c.add(t, "", 64001)
+			key := c.trusted.Instances("p1")[id]
+			refused := imposed(false)
+			refused.Islets[key] = policy.Islet{Image: "osixia/internet", Installed: &policy.Setting[bool]{Value: false, Imposed: true}}
+			c.set(t, refused)
+			c.set(t, imposed(true, key))
+			c.islets.withPresence = func(person string, check func(policy.Policy) error) error {
+				err := c.policies.WithPresence(person, check)
+				if c.trusted.Withdrawing(id) {
+					t.Fatal("the old mark escaped the policy lock")
+				}
+				c.islets.withPresence = c.policies.WithPresence
+				c.set(t, refused)
+				return err
+			}
+			ctx := context.Background()
+			if stage == "close" {
+				if !c.pass(ctx) {
+					t.Fatal("check failed")
+				}
+			} else if err := c.islets.removeWithdrawn(ctx, id); !errors.Is(err, errWithdrawalOff) {
+				t.Fatal(err)
+			}
+			if !c.here(id) || !c.trusted.Withdrawing(id) || len(c.done) != 0 {
+				t.Fatalf("new withdrawal lost or stale action taken: %v", c.done)
+			}
+			if !c.pass(ctx) || c.here(id) {
+				t.Fatal("forbidden islet retained")
+			}
+		})
+	}
+}
+
+// What the MDM is told: what a withdrawal waits for, a failure, then the
+// erasure, once done alone, until an exchange took it; nothing kept without
+// an MDM.
+func TestWithdrawalForTheMDM(t *testing.T) {
+	const unspecified, space, closing, retry = mdmreportv1.WithdrawalWait_WITHDRAWAL_WAIT_UNSPECIFIED, mdmreportv1.WithdrawalWait_WITHDRAWAL_WAIT_SPACE,
+		mdmreportv1.WithdrawalWait_WITHDRAWAL_WAIT_CLOSING, mdmreportv1.WithdrawalWait_WITHDRAWAL_WAIT_RETRY
+	for _, managed := range []bool{true, false} {
+		c := newWithdrawnComputer(t)
+		c.islets.managedByMDM = func() bool { return managed }
+		c.set(t, imposed(true, "travail"))
+		id := c.add(t, "travail", 64001)
+		c.set(t, forbidding(true))
+		c.isOpen = false
+		c.pass(context.Background())
+		if got := c.waitsFor(id, "p1"); got != space {
+			t.Fatalf("space closed: %v", got)
+		}
+		c.isOpen = true
+		var during mdmreportv1.WithdrawalWait
+		c.close = func(context.Context, string) error { during = c.waitsFor(id, "p1"); return nil }
+		c.fail = errors.New("libvirt unavailable")
+		if c.pass(context.Background()) || during != closing || c.waitsFor(id, "p1") != retry || len(c.trusted.Erased()) != 0 {
+			t.Fatalf("closing %v, failed %v, erased %v", during, c.waitsFor(id, "p1"), c.trusted.Erased())
+		}
+		c.fail = nil
+		if !c.pass(context.Background()) || c.waitsFor(id, "p1") != unspecified {
+			t.Fatalf("done: %v", c.waitsFor(id, "p1"))
+		}
+		erased := c.trusted.Erased()
+		if !managed {
+			if len(erased) != 0 {
+				t.Fatalf("kept without an MDM: %v", erased)
+			}
+			continue
+		}
+		if len(erased) != 1 || erased[0].Instance != "travail" || erased[0].Publisher != "osixia" || !erased[0].Forbidden || erased[0].ErasedUnix == 0 {
+			t.Fatalf("erased %+v", erased)
+		}
+		if err := c.trusted.ErasedGiven(erased); err != nil || len(c.trusted.Erased()) != 0 {
+			t.Fatalf("given: %v, %v", err, c.trusted.Erased())
+		}
+	}
+}
+
+// One made again from an export while the policy imposes it leaves as the
+// others; made again once it no longer does, it is its person's.
+func TestRestoredIsletWithdrawn(t *testing.T) {
+	for _, required := range []bool{true, false} {
+		c := newWithdrawnComputer(t)
+		m, err := isletfile.ParseManifest(testManifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := imposed(true, "travail")
+		entry := p.Islets["travail"]
+		entry.InitialImage = m.Disk.SHA256
+		if !required {
+			entry.Installed = nil
+		}
+		p.Islets["travail"] = entry
+		c.set(t, p)
+		id := c.add(t, "travail", 64001)
+		c.set(t, imposed(true))
+		if !c.pass(context.Background()) || c.here(id) == required {
+			t.Fatalf("imposed %v: here %v", required, c.here(id))
+		}
 	}
 }
 

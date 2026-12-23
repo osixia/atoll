@@ -24,6 +24,18 @@ var UpdateMaxAgeChoices = []int{7, 14, 30, 60, 90}
 // chercher »).
 var UpdateCheckHoursChoices = []int{1, 3, 6, 12, 24}
 
+// UpdateInstallDaysChoices are the days to restart in once an update of the
+// system is ready, past which no islet opens until then (ARCHITECTURE.md
+// 13.3, « Délai pour redémarrer »); 0, without a setting too: never.
+var UpdateInstallDaysChoices = []int{0, 1, 3, 7, 14, 30}
+
+func (p Computer) InstallDays() int {
+	if s := p.UpdateInstallDays; s != nil && slices.Contains(UpdateInstallDaysChoices, s.Value) {
+		return s.Value
+	}
+	return 0
+}
+
 // A trial boot must always have a finite deadline.
 var UpdateBootMinutesChoices = []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
 
@@ -72,6 +84,7 @@ const (
 	RuleMaxAge           = "maxAge"
 	RuleCheckHours       = "checkHours"
 	RuleBootMinutes      = "bootMinutes"
+	RuleInstallDays      = "installDays"
 )
 
 // UpdateRule gives the setting of the rule name in p, and its choices; nil
@@ -82,6 +95,8 @@ func (p *Computer) UpdateRule(name string) (**Setting[int], []int) {
 		return &p.UpdateDownloadDeferral, UpdateDeferralChoices
 	case RuleMaxAge:
 		return &p.UpdateMaxAge, UpdateMaxAgeChoices
+	case RuleInstallDays:
+		return &p.UpdateInstallDays, UpdateInstallDaysChoices
 	case RuleBootMinutes:
 		return &p.UpdateBootMinutes, UpdateBootMinutesChoices
 	case RuleCheckHours:
@@ -96,6 +111,9 @@ func (p Computer) validateUpdates() error {
 	}
 	if s := p.UpdateMaxAge; s != nil && !slices.Contains(UpdateMaxAgeChoices, s.Value) {
 		return fmt.Errorf("délai maximal des mises à jour invalide : %d jours", s.Value)
+	}
+	if s := p.UpdateInstallDays; s != nil && !slices.Contains(UpdateInstallDaysChoices, s.Value) {
+		return fmt.Errorf("délai pour redémarrer après une mise à jour invalide : %d jours", s.Value)
 	}
 	if s := p.UpdateBootMinutes; s != nil && !slices.Contains(UpdateBootMinutesChoices, s.Value) {
 		return fmt.Errorf("délai de retour à la version précédente invalide (%d minutes)", s.Value)

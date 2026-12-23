@@ -24,6 +24,9 @@ func (s *stack) followClock(ctx context.Context) {
 		return
 	}
 	for range changed {
+		if s.clockSet != nil {
+			s.clockSet()
+		}
 		giveClock(ctx, map[string]clocked{
 			"network": s.Network(), "firewall": s.Firewall(), "VPN": s.Tunnel(), "USB": s.USB(), "Bluetooth": s.Bluetooth(),
 		})

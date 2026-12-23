@@ -115,12 +115,12 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 			if t.Kind == vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 {
 				source = t.LocalAddress
 			}
-			p.Servers = append(p.Servers, &fwvmv1.Server{Endpoint: t.Endpoint, Source: source})
+			p.TunnelServers = append(p.TunnelServers, &fwvmv1.Server{Endpoint: t.Endpoint, Source: source})
 			// IKEv2 begins on the port of the server, then goes on in UDP
 			// on 4500, NAT-T being forced (osixia-atoll-vpnvm-agent ikev2.go): that
 			// port of the same server too, nothing more.
 			if server, err := netip.ParseAddrPort(t.Endpoint); err == nil && t.Kind == vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 && server.Port() != natT {
-				p.Servers = append(p.Servers, &fwvmv1.Server{Endpoint: netip.AddrPortFrom(server.Addr(), natT).String(), Source: source})
+				p.TunnelServers = append(p.TunnelServers, &fwvmv1.Server{Endpoint: netip.AddrPortFrom(server.Addr(), natT).String(), Source: source})
 			}
 		}
 	}

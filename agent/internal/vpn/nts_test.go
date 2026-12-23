@@ -2,12 +2,14 @@ package vpn
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
@@ -99,6 +101,150 @@ func TestNTSOutsideTunnels(t *testing.T) {
 	if strings.Contains(l.Rules(nil), a) {
 		t.Fatal("closed plan allowed time")
 	}
+}
+
+// ntsBench follows the addresses given to chrony and to the firewall VM, and
+// the commands of its service, as the answers of the DNS change.
+type ntsBench struct {
+	t        *testing.T
+	l        *Linux
+	fw       *fakeFirewall
+	names    []string
+	answers  map[string][]string // none: the lookup fails
+	lookups  int
+	commands []string
+}
+
+func newNTSBench(t *testing.T, answers map[string][]string, names ...string) *ntsBench {
+	old := timeDir
+	timeDir = filepath.Join(t.TempDir(), "time")
+	t.Cleanup(func() { timeDir = old })
+	b := &ntsBench{t: t, fw: &fakeFirewall{}, names: names, answers: answers}
+	b.l = &Linux{NetworkVM: true, VM: &fakeVM{}, Firewall: b.fw, TimeServers: func() []string { return b.names },
+		Run: func(_ context.Context, path, _ string, args ...string) (string, error) {
+			if filepath.Base(path) == "systemctl" {
+				b.commands = append(b.commands, args[len(args)-2])
+			}
+			return "", nil
+		},
+		Resolve: func(_ context.Context, name string) ([]netip.Addr, error) {
+			b.lookups++
+			var out []netip.Addr
+			for _, a := range b.answers[name] {
+				out = append(out, netip.MustParseAddr(a))
+			}
+			if out == nil {
+				return nil, errors.New("no DNS answer")
+			}
+			return out, nil
+		}}
+	b.apply()
+	return b
+}
+
+func (b *ntsBench) apply() {
+	b.t.Helper()
+	if err := b.l.Apply(context.Background(), []*agentv1.Vpn{}); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// after refreshes once the last resolution is d old, and gives the lookups made.
+func (b *ntsBench) after(d time.Duration) int {
+	b.t.Helper()
+	b.l.clock.at = time.Now().Add(-d)
+	n := b.lookups
+	if err := b.l.Refresh(context.Background(), []*agentv1.Vpn{}); err != nil {
+		b.t.Fatal(err)
+	}
+	return b.lookups - n
+}
+
+// check wants these lines in the hosts file of chrony, the same addresses in
+// the firewall VM and the host's rules, and chrony started this many times.
+func (b *ntsBench) check(starts int, hosts ...string) {
+	b.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(timeDir, "hosts"))
+	if err != nil || string(raw) != strings.Join(hosts, "\n")+"\n" {
+		b.t.Fatalf("hosts %q, %v, want %q", raw, err, hosts)
+	}
+	var want []string
+	rules := b.l.Rules([]*agentv1.Vpn{})
+	for _, h := range hosts {
+		a, _, _ := strings.Cut(h, " ")
+		want = append(want, a)
+		if !strings.Contains(rules, "ip daddr "+a+" tcp dport 4460") {
+			b.t.Fatal(rules)
+		}
+	}
+	plan := b.fw.plans[len(b.fw.plans)-1]
+	if got := plan.Environments[0].Nts; !slices.Equal(got, want) || strings.Count(rules, "tcp dport 4460 meta") != len(want) {
+		b.t.Fatalf("firewall %v, want %v\n%s", got, want, rules)
+	}
+	n := 0
+	for _, c := range b.commands {
+		if c == "restart" {
+			n++
+		}
+	}
+	if n != starts || b.commands[len(b.commands)-1] != "restart" {
+		b.t.Fatalf("commands %v, want %d starts", b.commands, starts)
+	}
+}
+
+func TestNTSKeepsAddressWhateverTheOrder(t *testing.T) {
+	b := newNTSBench(t, map[string][]string{"a.example.org": {"192.0.2.1", "192.0.2.2", "192.0.2.3"}}, "a.example.org")
+	for range 4 {
+		a := b.answers["a.example.org"]
+		b.answers["a.example.org"] = append(slices.Clone(a[1:]), a[0])
+		if b.after(resolveTime) != 1 {
+			t.Fatal("not resolved again")
+		}
+		b.check(1, "192.0.2.1 a.example.org")
+	}
+}
+
+func TestNTSKeepsAddressWhenLookupFails(t *testing.T) {
+	b := newNTSBench(t, map[string][]string{"a.example.org": {"192.0.2.1"}, "b.example.org": {"192.0.2.2"}}, "a.example.org", "b.example.org")
+	both := []string{"192.0.2.1 a.example.org", "192.0.2.2 b.example.org"}
+	b.answers = map[string][]string{"b.example.org": {"192.0.2.2"}}
+	b.after(resolveTime)
+	b.check(1, both...)
+	b.answers = nil
+	b.after(resolveTime)
+	b.check(1, both...)
+	// Another list forgets them at once, even without an answer.
+	b.names = []string{"c.example.org", "a.example.org"}
+	b.apply()
+	if len(b.l.clock.addresses) != 0 || b.commands[len(b.commands)-1] != "stop" || strings.Contains(b.l.Rules([]*agentv1.Vpn{}), "192.0.2.") {
+		t.Fatal(b.l.clock.addresses, b.commands)
+	}
+}
+
+func TestNTSFollowsServerMoved(t *testing.T) {
+	b := newNTSBench(t, map[string][]string{"a.example.org": {"192.0.2.1"}, "b.example.org": {"192.0.2.2"}}, "a.example.org", "b.example.org")
+	// The address b keeps is not taken by a, resolved first.
+	b.answers["a.example.org"] = []string{"192.0.2.2", "192.0.2.3"}
+	b.after(resolveTime)
+	b.check(2, "192.0.2.3 a.example.org", "192.0.2.2 b.example.org")
+}
+
+func TestNTSResolvesLessOnceAServerIsKnown(t *testing.T) {
+	b := newNTSBench(t, nil, "a.example.org", "b.example.org")
+	if b.after(retryTime-time.Second) != 0 || b.after(retryTime) != 2 {
+		t.Fatal("no address: want a try every 30 s")
+	}
+	b.answers = map[string][]string{"a.example.org": {"192.0.2.1"}}
+	b.after(retryTime)
+	b.check(1, "192.0.2.1 a.example.org")
+	if n := b.after(retryTime); n != 0 {
+		t.Fatalf("%d lookups after 30 s with a server known", n)
+	}
+	b.answers["b.example.org"] = []string{"192.0.2.2"}
+	if b.after(resolveTime) != 2 {
+		t.Fatal("missing name not resolved again")
+	}
+	b.check(2, "192.0.2.1 a.example.org", "192.0.2.2 b.example.org")
 }
 
 func TestNTSFirewallValidation(t *testing.T) {

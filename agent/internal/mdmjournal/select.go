@@ -60,10 +60,12 @@ var (
 	sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	boolean   = regexp.MustCompile(`^(true|false)$`)
 	subsystem = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-	// personID is a person by her identifier, adminKey a security key of
-	// the administrator by its (admin.SecurityKey.ID).
+	// personID is a person by her identifier.
 	personID = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
-	adminKey = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	// tunnelID is a private network by its identifier, drawn at random
+	// (vpnvm.ValidID); version that of the system or of an islet.
+	tunnelID = regexp.MustCompile(`^[0-9a-f]{12}$`)
+	version  = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+~-]{0,63}$`)
 	// unitName is a unit of Osixia Atoll, its instance a word.
 	unitName = regexp.MustCompile(`^osixia-atoll-[a-z0-9-]{1,48}(@[A-Za-z0-9_-]{1,32})?\.(service|socket|mount|timer)$`)
 	// goLogPrefix is the date and time the log package of Go writes first.
@@ -100,8 +102,7 @@ var auditLine = map[string]map[string]*regexp.Regexp{
 	"device":                     {"bus": deviceBus, "kind": deviceKind, "serial": serial, "decision": deviceDecision},
 	// The actions under the administrator code and the changes of the
 	// rules, imputed (ARCHITECTURE.md 13.2, « Imputation »): the person
-	// of the session by her identifier, the security key of the
-	// administrator that served by its identifier (admin.Imputation).
+	// of the session by her identifier (admin.Imputation).
 	"policy-computer-changed":     imputed,
 	"policy-organization-changed": imputed,
 	"policy-person-changed":       imputed,
@@ -113,18 +114,32 @@ var auditLine = map[string]map[string]*regexp.Regexp{
 	"admin-initial-code-used":     imputed,
 	"admin-tpm-unlocked":          imputed,
 	"admin-person-admitted":       imputed,
-	"admin-key-registered":        {"session": personID, "key": adminKey, "target": adminKey},
-	"admin-key-removed":           {"session": personID, "key": adminKey, "target": adminKey},
 	"admin-code-drawn":            {},
 	"admin-code-replaced":         {},
+	// The tries of the codes, the vaults, the tunnels and the updates
+	// (ARCHITECTURE.md 13.2, « Codes, espaces, réseaux privés et mises à
+	// jour »), their words checked against closed lists by Event.
+	"vault-code":         {"session": personID, "use": word, "by": word, "outcome": word, "repeated": number},
+	"activation-code":    {"session": personID, "outcome": word, "repeated": number},
+	"admin-code-refused": {"session": personID, "reason": word, "repeated": number},
+	"vault-created":      {"session": personID},
+	"vault-closed":       {"session": personID, "reason": word},
+	"tunnel":             {"id": tunnelID, "state": word, "reason": word, "repeated": number},
+	"update-failed":      {"what": word, "step": word, "version": version, "islet": isletID, "reason": word, "repeated": number},
+	"update-done":        {"what": word, "version": version, "islet": isletID, "repeated": number},
 }
 
+// ValidVersion tells whether v may be written in an audit line as the
+// version of an update.
+func ValidVersion(v string) bool { return version.MatchString(v) }
+
 // imputed are the fields of a line imputed.
-var imputed = map[string]*regexp.Regexp{"session": personID, "key": adminKey}
+var imputed = map[string]*regexp.Regexp{"session": personID}
 
 // auditRequired is the field without which a line of a kind is left out:
 // a device taken back is not told (ARCHITECTURE.md 7.3).
-var auditRequired = map[string]string{"device": "decision"}
+var auditRequired = map[string]string{"device": "decision", "vault-code": "outcome", "activation-code": "outcome",
+	"admin-code-refused": "reason", "tunnel": "state", "update-failed": "what", "update-done": "what"}
 
 // Select gives the record of entry, a JSON object as journalctl --output
 // json writes it, and the cursor of the entry; false when no kind of the

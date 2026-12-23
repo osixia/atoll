@@ -39,8 +39,6 @@ type Libvirt struct {
 	// SecureBoot gives the choice of the person to start a Linux
 	// environment under Secure Boot, and whether she made one;
 	// osixia-atoll-agent decides with the policy (ARCHITECTURE.md 8.5, 11.1).
-	// Not sent yet: the request has no field for it before make proto
-	// (AVANCEMENT.md, « Démarrage vérifié des îlots Linux »).
 	SecureBoot func(id string) (on, chosen bool)
 	// Graphics3D gives only the personal choice. The agent applies the policy.
 	Graphics3D func(id string) (on, chosen bool)
@@ -77,6 +75,9 @@ func (l *Libvirt) startRequest(id string) *agentv1.Request {
 	}
 	if l.Virtualization != nil {
 		request.ManagedVirtualization, request.ManagedVirtualizationChosen = l.Virtualization(id)
+	}
+	if l.SecureBoot != nil {
+		request.ManagedSecureBoot, request.ManagedSecureBootChosen = l.SecureBoot(id)
 	}
 	if l.Graphics3D != nil {
 		if on, chosen := l.Graphics3D(id); chosen {

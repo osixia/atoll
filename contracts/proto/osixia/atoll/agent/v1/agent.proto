@@ -88,13 +88,8 @@ message Request {
   // the recovery needs; ACTION_RECOVER_VAULT: the code of the
   // administrator, in place of a recovery code. Never kept nor given back.
   string admin_current_code = 69;
-  // ACTION_RECOVER_VAULT by the administrator code, ACTION_RESET_TPM_LOCKOUT
-  // and ACTION_ADMIT by that code, when the computer requires a security key
-  // of the administrator (ARCHITECTURE.md 12.10): the code of that key, sent
-  // again with the administrator code once AdminState.key_wait says a key can
-  // be read; empty the first time. ACTION_ADMIN_UNLOCK and ACTION_ADD_ADMIN_KEY
-  // too, sent again once Response.admin_key_needed. Never kept nor given back.
-  string admin_key_code = 138;
+  reserved 138;
+  reserved "admin_key_code";
   // The rules of the person for the devices (ACTION_SET_DEVICE_RULES).
   DeviceRules device_rules = 31;
   // The manifest of the islet to add (ACTION_ADD_ISLET) and its signature,
@@ -220,6 +215,13 @@ message Request {
   // imposes otherwise (ARCHITECTURE.md 8.5, 11.1).
   bool managed_virtualization = 127;
   bool managed_virtualization_chosen = 128;
+  // ACTION_MANAGED_ISLET_START: the choice of the person to start a Linux
+  // islet under Secure Boot, managed_secure_boot_chosen once she made one;
+  // osixia-atoll-agent reads the policy itself, which wins, and applies it
+  // while the islet is off (ARCHITECTURE.md 8.5, 11.1). Windows, always
+  // under it, ignores them.
+  bool managed_secure_boot = 180;
+  bool managed_secure_boot_chosen = 181;
   // ACTION_UPDATE_ISLET on an islet worked in: its renewal, requested or
   // imposed (ARCHITECTURE.md 12.9, « Îlot utilisé »); islet_renew_keep keeps
   // its former version aside. Refused without islet_renew on such an islet.
@@ -266,7 +268,7 @@ message Request {
   // ACTION_HOLD_ROOM.
   RoomHold room_hold = 200;
   // ACTION_SET_POLICY: the administrator confirmed that the islets the
-  // policy no longer imposes are erased with their files; refused without,
+  // policy refuses or no longer imposes are erased with their files; refused without,
   // when it erases some.
   bool confirm_islet_withdrawal = 150;
   // ACTION_SET_TIME_SERVERS: the entire list, empty for the product defaults.
@@ -758,7 +760,7 @@ enum Action {
   // (Response.security_key): answered once it differs from
   // Request.security_key_seen, or after 15 seconds; whether one key alone
   // is plugged in, then whether it has a code, read from it without a
-  // touch. Only when VaultState.key_offered, or AdminState.key_wait.
+  // touch. Only when VaultState.key_offered.
   ACTION_CHECK_SECURITY_KEY = 115;
   // Checks the current access, without changing it; gives a two-minute ticket.
   ACTION_AUTHORIZE_VAULT_CHANGE = 116;
@@ -924,8 +926,9 @@ enum Action {
   ACTION_PREPARE_SYSTEM_UPDATE = 181;
   // Write a complete release to usb_device through the USB VM.
   ACTION_WRITE_SYSTEM_UPDATE_KEY = 182;
-  // Select this prepared release for the imminent shutdown, or clear the request.
-  ACTION_SELECT_SYSTEM_UPDATE = 183;
+  // No longer used: a prepared release takes effect at the next start by
+  // itself (ARCHITECTURE.md 13.3).
+  ACTION_SELECT_SYSTEM_UPDATE = 183 [deprecated = true];
   // Current public HTTPS authorities for the Osixia islet publication only.
   ACTION_ISLET_AUTHORITIES = 184;
   ACTION_SET_ENERGY = 185;
@@ -978,24 +981,24 @@ enum Action {
   // « Effacer cet ordinateur »), then turns it off; admin_code is asked
   // again where there is one. Accepted, nothing stops it any more.
   ACTION_ERASE_COMPUTER = 220;
-  // Gives up the wait for a security key of the administrator before the
-  // opening (AdminState.key_wait): a proof under way stops
-  // (ARCHITECTURE.md 12.10).
-  // A proof or a registration of a key under way in the session stops too.
-  ACTION_CANCEL_ADMIN_KEY = 197;
-  // Registers the security key plugged in for the administrator, under its
-  // code admin_key_code, given to it when it has none, and a touch
-  // (ARCHITECTURE.md 12.10): in the administrator mode, or by admin_code
-  // while AdminState.key_required, which opens the mode.
-  ACTION_ADD_ADMIN_KEY = 210;
-  // Forgets the key id (AdminSecurityKey.id), in the administrator mode;
-  // never the last one while AdminState.key_asked.
-  ACTION_REMOVE_ADMIN_KEY = 211;
+  reserved 197, 210, 211;
+  reserved "ACTION_CANCEL_ADMIN_KEY", "ACTION_ADD_ADMIN_KEY", "ACTION_REMOVE_ADMIN_KEY";
   // The person has seen that the islet environment, erased by the policy,
   // is gone (Response.islet_withdrawals): no longer said.
   ACTION_ISLET_WITHDRAWAL_SEEN = 205;
   // Change only the unlocked time sources. Locks require ACTION_SET_COMPUTER.
   ACTION_SET_TIME_SERVERS = 212;
+  // Turns the computer off, the question of the power key left unanswered
+  // (ARCHITECTURE.md 11.1.2, « Bouton d’alimentation »): osixia-atoll-agent
+  // closes the islets itself, cut at the end of their time, then turns off,
+  // as at the end of the lock, without return. Refused while locked, which
+  // has ACTION_TURN_OFF_LOCKED.
+  ACTION_TURN_OFF_UNANSWERED = 230;
+  // Reserved (administrator mode), the computer unlocked: the verification
+  // key of the secure journal of a computer without an MDM
+  // (ARCHITECTURE.md 13.2, « Journal sécurisé »), in Response.journal_key,
+  // once: refused afterwards, and without a key to give.
+  ACTION_TAKE_JOURNAL_KEY = 231;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1047,6 +1050,18 @@ message IsletUpdateOffer {
 }
 
 // IsletUpdatePlan is the decision of osixia-atoll-agent for the offers.
+// SystemInstall is the delay to restart in for an update of the system
+// ready, decided by osixia-atoll-agent (ARCHITECTURE.md 13.3, « Délai pour
+// redémarrer »).
+message SystemInstall {
+  // When the delay ends.
+  int64 until_unix = 1;
+  // The last day before it, and after it.
+  bool soon = 2;
+  // Past: no islet that is off opens until the computer restarts.
+  bool blocked = 3;
+}
+
 message IsletUpdatePlan {
   enum Decision {
     DECISION_UNSPECIFIED = 0;
@@ -1071,7 +1086,6 @@ message IsletUpdatePlan {
   // The rules in force, in days: those the policy locks, else the person's,
   // else those it proposes, else the defaults.
   uint32 download_deferral = 7;
-  uint32 install_deferral = 8;
   uint32 max_age = 9;
   // The hours between two searches of the updates (ARCHITECTURE.md 13.3).
   uint32 check_hours = 10;
@@ -1080,8 +1094,10 @@ message IsletUpdatePlan {
   // Only versions already checked by the agent. Neither field authorizes a boot.
   string system_offer = 12;
   string system_prepared = 13;
-  int64 system_install_until_unix = 14;
   string system_failed = 15;
+  // The delays before the installation of a system update, no longer waited for.
+  reserved 8, 14;
+  reserved "install_deferral", "system_install_until_unix";
 }
 
 message GuestUpdate {
@@ -1796,19 +1812,30 @@ message Response {
   // when there is something to say of it (ARCHITECTURE.md 11.2.3); none
   // otherwise.
   StorageRoom storage_room = 140;
-  // With an error: the administrator code was right where it was asked, and
-  // the security key of the administrator is what is missing or failed, to
-  // ask again with Request.admin_key_code.
-  bool admin_key_needed = 160;
+  // The update of the system ready, while the configuration of the computer
+  // gives a delay to restart; absent, nothing asks for a restart.
+  SystemInstall system_install = 171;
   // On our ISO, how this computer would be erased (ACTION_ERASE_COMPUTER).
   ComputerErase computer_erase = 170;
-  // The islets of the person that the policy brought, no longer imposes and
-  // has erased (ARCHITECTURE.md 8.5), under way or done.
+  reserved 160;
+  reserved "admin_key_needed";
+  // The islets of the person that the policy refuses, or brought and no
+  // longer imposes, and has erased (ARCHITECTURE.md 8.5), under way or done.
   repeated IsletWithdrawal islet_withdrawals = 150;
   // Those of the person that the policy brought, by their identifiers: no
   // longer imposed while islets may not be added or removed, they are
   // erased (Request.confirm_islet_withdrawal).
   repeated string islets_by_policy = 151;
+  // ACTION_TAKE_JOURNAL_KEY alone: the verification key of the secure
+  // journal, to show and forget.
+  string journal_key = 180;
+  // In every response: that key waits to be given to the administrator.
+  bool journal_key_waiting = 181;
+  // The private network of the computer itself (ARCHITECTURE.md 9, « Réseau
+  // privé de l’ordinateur »), absent without one: its settings, its public
+  // key or the request of its certificate, never its private key, and its
+  // state. Never among vpns, the connections of the person; its id empty.
+  Vpn computer_vpn = 182;
 }
 
 // ComputerErase is the erasing of this computer.
@@ -1867,7 +1894,7 @@ message IsletUsbFailure {
 }
 
 // IsletWithdrawal is an islet the policy has erased: environment, its
-// identifier; organization, lifted by the MDM rather than by the
+// identifier; organization, by the MDM rather than by the
 // administrator; removed, once erased, said until the person has seen it
 // (ACTION_ISLET_WITHDRAWAL_SEEN), otherwise under way, never opening again.
 message IsletWithdrawal {
@@ -1944,6 +1971,11 @@ message FirmwareProtections {
   FirmwareProtection dma = 4;
   // A TPM 2.0.
   FirmwareProtection tpm = 5;
+  // On our ISO, root and data authenticated besides encrypted
+  // (ARCHITECTURE.md 6.0.1, « Chiffrement authentifié »): on; off, asked
+  // by the organization file and only given by a new installation; absent,
+  // neither.
+  FirmwareProtection authenticated_disk = 6;
 }
 
 // FirmwareProtection is one protection read.
@@ -2392,47 +2424,15 @@ message AdminState {
   int64 until = 3;
   int64 retry_after = 4;
   // The organisation requires a code and none is set: the mode stays
-  // closed, every reserved function refused, until one is. What requires
-  // it is still to be decided (ARCHITECTURE.md 1).
+  // closed, every reserved function refused, until one is. The configuration
+  // of the computer requires it (adminCodeRequired, ARCHITECTURE.md 12.10).
   bool code_required = 5;
-  // Before the opening of a vault, the administrator code of
-  // ACTION_RECOVER_VAULT, ACTION_RESET_TPM_LOCKOUT or ACTION_ADMIT was right
-  // and a security key of the administrator is waited for.
-  AdminKeyWait key_wait = 6;
-  // The configuration of the computer requires a security key of the
-  // administrator beside the code (adminKeyRequired); key_required: and
-  // none is registered, the mode closed until one is.
-  bool key_asked = 7;
-  bool key_required = 8;
-  repeated AdminSecurityKey keys = 9;
-  // A security key can be read here in the session.
-  bool key_offered = 10;
-}
-
-// AdminSecurityKey is a security key of the administrator, without what
-// checks it.
-message AdminSecurityKey {
-  string id = 1;
-  // When it was registered, in seconds since 1970.
-  int64 added = 2;
-  // It opened the administrator mode still open.
-  bool opened = 3;
-}
-
-// AdminKeyWait is where the wait for a security key of the administrator is,
-// before the opening (ARCHITECTURE.md 12.10).
-enum AdminKeyWait {
-  // None waited for: never asked, done, given up or too late.
-  ADMIN_KEY_WAIT_UNSPECIFIED = 0;
-  // The USB VM, which reads it, starts, or starts again.
-  ADMIN_KEY_WAIT_STARTING = 1;
-  // A key can be read: ACTION_CHECK_SECURITY_KEY follows it.
-  ADMIN_KEY_WAIT_READY = 2;
-  // The USB VM does not start, tried again meanwhile.
-  ADMIN_KEY_WAIT_FAILED = 3;
-  // The key of the administrator proved: to unplug, that of the person,
-  // which will protect the vault recovered, to plug in instead.
-  ADMIN_KEY_WAIT_PERSON = 4;
+  reserved 6 to 10;
+  reserved "key_wait", "key_asked", "key_required", "keys", "key_offered";
+  // The organisation allows no administration on this computer
+  // (localAdministration of its MDM, ARCHITECTURE.md 12.10): the mode does
+  // not open, the code only helping a person who forgot theirs.
+  bool closed = 11;
 }
 
 // DeviceAccess is what the computer gives no islet at all, the person's

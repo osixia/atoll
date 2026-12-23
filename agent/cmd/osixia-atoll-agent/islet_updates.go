@@ -494,6 +494,7 @@ func (s *islets) commitIsletUpdate(id, version string) error {
 	if err := u.state.Updated(id); err != nil {
 		return err
 	}
+	auditUpdateDone("islet", id, version)
 	// The former image of the islet, and the former version a renewal
 	// replaced, unless another islet stands on them (ARCHITECTURE.md
 	// 11.2.1): kept as the former version, it still stands.

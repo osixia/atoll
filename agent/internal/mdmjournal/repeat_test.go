@@ -3,10 +3,13 @@ package mdmjournal
 import (
 	"bytes"
 	"log"
-	"strings"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // journalOf captures what the log package writes until the test ends.
@@ -65,18 +68,112 @@ func TestFlushRepeated(t *testing.T) {
 	}
 }
 
-// The tries of the codes, the tunnels and the updates that failed stay on
-// the computer: the MDM is not given them (ARCHITECTURE.md 7.3).
-func TestLocalAuditStays(t *testing.T) {
-	for _, line := range []string{
-		"vault-code session=p1 use=open by=pin outcome=wrong",
-		"activation-code session=p1 outcome=wrong",
-		"admin-code-refused session=p1 reason=wrong",
-		"tunnel id=0123456789ab state=up",
-		"update-failed what=system step=trial version=2 reason=not-started",
+// The codes, the vaults, the tunnels and the updates are given to the MDM
+// by closed words and identifiers alone (ARCHITECTURE.md 7.3): anything
+// else on the line stays out.
+func TestSecurityAuditGiven(t *testing.T) {
+	try := func(c *mdmreportv1.CodeTry) *mdmreportv1.AuditEvent {
+		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_CodeTry{CodeTry: c}}
+	}
+	vault := func(c *mdmreportv1.VaultChange) *mdmreportv1.AuditEvent {
+		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_VaultChange{VaultChange: c}}
+	}
+	tunnel := func(c *mdmreportv1.TunnelChange) *mdmreportv1.AuditEvent {
+		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_TunnelChange{TunnelChange: c}}
+	}
+	update := func(c *mdmreportv1.UpdateResult) *mdmreportv1.AuditEvent {
+		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_UpdateResult{UpdateResult: c}}
+	}
+	for line, want := range map[string]*mdmreportv1.AuditEvent{
+		"vault-code session=p1 use=open by=pin outcome=wrong": try(&mdmreportv1.CodeTry{Session: "p1", Use: mdmreportv1.CodeUse_CODE_USE_OPEN,
+			Check: mdmreportv1.CodeCheck_CODE_CHECK_TPM, Outcome: mdmreportv1.CodeOutcome_CODE_OUTCOME_WRONG}),
+		// What was typed, were it ever on the line, has no field.
+		"vault-code session=p1 typed=1234 length=4 use=unlock by=key outcome=wait repeated=12": try(&mdmreportv1.CodeTry{Session: "p1", Use: mdmreportv1.CodeUse_CODE_USE_UNLOCK,
+			Check: mdmreportv1.CodeCheck_CODE_CHECK_SECURITY_KEY, Outcome: mdmreportv1.CodeOutcome_CODE_OUTCOME_WAIT, Repeats: 12}),
+		"activation-code session=p1 outcome=right": try(&mdmreportv1.CodeTry{Session: "p1", Use: mdmreportv1.CodeUse_CODE_USE_ACTIVATION, Outcome: mdmreportv1.CodeOutcome_CODE_OUTCOME_RIGHT}),
+		"admin-code-refused session=p1 reason=tpm-wait": try(&mdmreportv1.CodeTry{Session: "p1", Use: mdmreportv1.CodeUse_CODE_USE_ADMINISTRATOR,
+			Outcome: mdmreportv1.CodeOutcome_CODE_OUTCOME_TPM_WAIT}),
+		"vault-created session=p1":               vault(&mdmreportv1.VaultChange{Session: "p1", State: mdmreportv1.VaultState_VAULT_STATE_CREATED}),
+		"vault-closed session=p1 reason=battery": vault(&mdmreportv1.VaultChange{Session: "p1", State: mdmreportv1.VaultState_VAULT_STATE_CLOSED, Closing: mdmreportv1.VaultClosing_VAULT_CLOSING_BATTERY}),
+		"tunnel id=0123456789ab state=up":        tunnel(&mdmreportv1.TunnelChange{Id: "0123456789ab", State: mdmreportv1.TunnelState_TUNNEL_STATE_UP}),
+		"tunnel id=0123456789ab name=Maison server=vpn.example.org state=down reason=lost repeated=3": tunnel(&mdmreportv1.TunnelChange{Id: "0123456789ab",
+			State: mdmreportv1.TunnelState_TUNNEL_STATE_LOST, Repeats: 3}),
+		"tunnel id=vpn.example.org state=failed reason=no-answer": tunnel(&mdmreportv1.TunnelChange{State: mdmreportv1.TunnelState_TUNNEL_STATE_FAILED,
+			Failure: mdmreportv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER}),
+		"update-failed what=system step=trial version=2.1 reason=not-started": update(&mdmreportv1.UpdateResult{Target: mdmreportv1.UpdateTarget_UPDATE_TARGET_SYSTEM, Version: "2.1",
+			Step: mdmreportv1.UpdateStep_UPDATE_STEP_TRIAL, Failure: mdmreportv1.UpdateFailure_UPDATE_FAILURE_NOT_STARTED}),
+		"update-done what=islet islet=travail version=3": update(&mdmreportv1.UpdateResult{Target: mdmreportv1.UpdateTarget_UPDATE_TARGET_ISLET, Islet: "travail", Version: "3", Done: true}),
 	} {
-		if r, _, ok := Select(entry(t, map[string]any{"MESSAGE": line}), exe); ok {
-			t.Errorf("%s: given %+v", strings.Fields(line)[0], r)
+		r, _, ok := Select(entry(t, map[string]any{"MESSAGE": line}), exe)
+		if !ok {
+			t.Errorf("%s: not kept", line)
+			continue
 		}
+		got, ok := Event(r)
+		if got != nil {
+			got.TimeUnix = 0
+		}
+		if !ok || !proto.Equal(got, want) {
+			t.Errorf("%s: %v %v", line, ok, got)
+		}
+	}
+	// Without what it tells, or with a word of no list, not given.
+	for _, line := range []string{"vault-code session=p1 use=open", "tunnel id=0123456789ab", "update-failed step=trial", "journal state=restored"} {
+		if r, _, ok := Select(entry(t, map[string]any{"MESSAGE": line}), exe); ok {
+			t.Errorf("%s: kept %+v", line, r)
+		}
+	}
+	for _, r := range []Record{
+		{Kind: "vault-code", Fields: map[string]string{"outcome": "Maison"}},
+		{Kind: "tunnel", Fields: map[string]string{"state": "Maison"}},
+		{Kind: "update-done", Fields: map[string]string{"what": "Maison"}},
+	} {
+		if e, ok := Event(r); ok {
+			t.Errorf("%+v: given %v", r, e)
+		}
+	}
+}
+
+// A failure in a loop drops its own oldest records, counted, never those
+// of the others.
+func TestQueueBoundsRepeatedKinds(t *testing.T) {
+	q := NewQueue(filepath.Join(t.TempDir(), "mdm-journal.json"), 0)
+	q.Read(&Record{Time: 1, Kind: "admin-mode-opened"}, "s=a;i=1")
+	for i := range int64(MaxRecords) {
+		q.Read(&Record{Time: 2 + i, Kind: "tunnel"}, "s=a;i=2")
+	}
+	q.Read(&Record{Time: 9000, Kind: "vault-code"}, "s=a;i=3")
+	records, dropped := q.Waiting()
+	if len(records) != maxOfKind+2 || dropped != MaxRecords-maxOfKind {
+		t.Fatalf("%d records, %d dropped", len(records), dropped)
+	}
+	if records[0].Kind != "admin-mode-opened" || records[1].Time != 2+MaxRecords-maxOfKind || records[len(records)-1].Kind != "vault-code" {
+		t.Fatalf("%+v %+v", records[:2], records[len(records)-1])
+	}
+}
+
+func TestQueueFullAtKindLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mdm-journal.json")
+	q := NewQueue(path, 0)
+	const other = MaxRecords - maxOfKind
+	for i := range int64(other) {
+		q.Read(&Record{Time: i + 1, Kind: "vault-created"}, "s=a;i=1")
+	}
+	for i := range int64(maxOfKind + 1) {
+		q.Read(&Record{Time: other + i + 1, Kind: "tunnel"}, "s=a;i=2")
+	}
+	if err := q.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := OpenQueue(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, dropped := saved.Waiting()
+	if len(records) != MaxRecords || dropped != 1 || saved.Cursor() != "s=a;i=2" {
+		t.Fatalf("%d records, %d dropped, cursor %q", len(records), dropped, saved.Cursor())
+	}
+	if records[0].Time != 1 || records[other-1].Time != other || records[other].Time != other+2 || records[MaxRecords-1].Time != MaxRecords+1 {
+		t.Fatal("only the oldest tunnel event should have been dropped")
 	}
 }

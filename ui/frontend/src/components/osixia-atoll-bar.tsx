@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Battery as BatteryIcon, Bluetooth, Camera, Clipboard, ClipboardCopy, ClipboardPaste, Plane, Power, TriangleAlert, UserCog, CameraOff, ChevronDown, Download, EthernetPort, FileUp, Globe, Mic, MicOff, Usb, VolumeX, Wifi, WifiHigh, WifiLow, WifiOff, WifiZero, Zap } from 'lucide-react';
+import { Battery as BatteryIcon, Bluetooth, Camera, Clipboard, ClipboardCopy, ClipboardPaste, Plane, Power, RotateCcw, TriangleAlert, UserCog, CameraOff, ChevronDown, Download, EthernetPort, FileUp, Globe, Mic, MicOff, Usb, VolumeX, Wifi, WifiHigh, WifiLow, WifiOff, WifiZero, Zap } from 'lucide-react';
 import { OsixiaAtollLogo } from '@/components/osixia-atoll-logo';
 import { api, barApi, onBar, onBarWake, type State, type BarEnvironment, type BarIndicators, type BarInfo, type BarLink, type BarSnapshot, type BarState, type BarTarget } from '@/bridge';
 import { TunnelShield, type ShieldState } from '@/components/network-control';
@@ -212,6 +212,10 @@ function signInLabel(kind: 'cable' | 'wifi') {
   return <Label key="portal" label="Se connecter au réseau" target={kind} icon={kind === 'cable' ? <EthernetPort className={smallIcon}/> : <Wifi className={smallIcon}/>}>Se connecter au réseau</Label>;
 }
 const reminderLabel = <Label key="updates" label="Mises à jour bientôt" target="updates" icon={<Download className={smallIcon}/>}>Mises à jour bientôt</Label>;
+// The restart an update ready asks for, the last day then past its delay.
+const restartLabel = (needed: boolean) => needed
+  ? <Label key="restart" label="Redémarrage nécessaire · une mise à jour attend" target="updates" icon={<RotateCcw className={smallIcon}/>}>Redémarrage nécessaire</Label>
+  : <Label key="restart" label="Redémarrer bientôt · une mise à jour est prête" target="updates" icon={<RotateCcw className={smallIcon}/>}>Redémarrer bientôt</Label>;
 
 // The shared list of what waits, from the state of the full interface, as
 // the bar draws it (statusItems), its reminder as osixia-atoll-ui
@@ -221,7 +225,7 @@ function waitingItems(state: State) {
   const signIn = state.portal?.detected && (cable || state.networks?.some(n => n.active)) || state.barIndicators?.network === 'action-required';
   const updates = state.isletUpdates;
   const reminder = !!updates?.reminder && (updates.updates.length > 0 || (!!state.systemUpdate?.version && !state.systemUpdate.ready));
-  return [...(state.barIndicators ? labels(state.barIndicators) : []), signIn && signInLabel(cable ? 'cable' : 'wifi'), reminder && reminderLabel].filter(item => !!item);
+  return [...(state.barIndicators ? labels(state.barIndicators) : []), signIn && signInLabel(cable ? 'cable' : 'wifi'), state.systemUpdate?.restartSoon ? restartLabel(!!state.systemUpdate.restartNeeded) : reminder && reminderLabel].filter(item => !!item);
 }
 
 // What waits for the person, several at once: one line each, which opens its
@@ -363,6 +367,7 @@ function statusItems(indicators: BarIndicators, state: BarState): ReactNode[] {
     ...labels(indicators),
     (link.portal || indicators.network === 'action-required') && signInLabel(link.kind === 'ethernet' ? 'cable' : 'wifi'),
     state.updateNotice === 'reminder' && reminderLabel,
+    (state.updateNotice === 'restart' || state.updateNotice === 'restart-needed') && restartLabel(state.updateNotice === 'restart-needed'),
   ].filter(item => !!item);
   // Several at once, one label, which opens their list (MiniAttention).
   const badges = waiting.length > 1
@@ -376,6 +381,7 @@ function statusItems(indicators: BarIndicators, state: BarState): ReactNode[] {
     state.reducedProtection && <Indicator key="protection" label="Protection réduite · voir pourquoi" target="protection" className="px-1 has-[>svg]:px-1"><TriangleAlert className="size-4 text-amber-600 dark:text-amber-400"/></Indicator>,
     (!!state.adminUntil || state.adminShown) && <AdminIndicator key="admin" until={state.adminUntil ?? 0}/>,
     state.updateNotice === 'available' && <Indicator key="updates" label="Mises à jour disponibles" target="updates" className="px-1 has-[>svg]:px-1"><Download className="size-4"/></Indicator>,
+    state.updateNotice === 'ready' && <Indicator key="updates" label="Mise à jour prête · redémarrez pour l’installer" target="updates" className="px-1 has-[>svg]:px-1"><RotateCcw className="size-4"/></Indicator>,
   ].filter(Boolean);
   const actions = [
     // Each send of files has its own icon, alongside copied text, in every

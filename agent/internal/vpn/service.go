@@ -469,9 +469,7 @@ func (s *Service) snapshot() *agentv1.Response {
 	}
 	// The connection of the computer, its public key and its state, never
 	// its private key (computer.go).
-	if c := s.computerPublic(); c != nil {
-		r.Vpns = append(r.Vpns, c)
-	}
+	r.ComputerVpn = s.computerPublic()
 	for _, p := range s.state.Places {
 		public := proto.Clone(p).(*agentv1.Place)
 		public.Link = ""

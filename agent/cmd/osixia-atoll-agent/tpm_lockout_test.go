@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"errors"
 	"os"
@@ -299,7 +298,7 @@ func TestLockoutKeptWithOldFile(t *testing.T) {
 	k, _ = lockoutAdmin(t, dir, tpm)
 	k.tidyLockout()
 	tpm.waiting, tpm.failures = true, 10
-	if err := k.endWait(context.Background(), "the code!", "", nil); err != nil || tpm.waiting || tpm.wrong != 0 {
+	if err := k.endWait("the code!"); err != nil || tpm.waiting || tpm.wrong != 0 {
 		t.Fatalf("not ended with the file of before: %v", err)
 	}
 }
@@ -314,22 +313,22 @@ func TestLockoutOpensAfterCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	tpm.waiting = true
-	if err := k.endWait(context.Background(), "not the code", "", nil); !errors.Is(err, admin.ErrWrong) || tpm.indexWrong != 0 {
+	if err := k.endWait("not the code"); !errors.Is(err, admin.ErrWrong) || tpm.indexWrong != 0 {
 		t.Fatalf("read by a wrong code: %v", err)
 	}
 	sealer.waiting = true
-	if err := k.endWait(context.Background(), "the code!", "", nil); !errors.Is(err, admin.ErrTPMWait) || !tpm.waiting || tpm.wrong != 0 {
+	if err := k.endWait("the code!"); !errors.Is(err, admin.ErrTPMWait) || !tpm.waiting || tpm.wrong != 0 {
 		t.Fatalf("ended while the code could not be checked: %v", err)
 	}
 	// The code checked, the index refused all the same, as the TPM waits
 	// again: said as a wait.
 	sealer.waiting, tpm.locked = false, true
-	if err := k.endWait(context.Background(), "the code!", "", nil); !errors.Is(err, admin.ErrTPMWait) || !tpm.waiting || tpm.wrong != 0 {
+	if err := k.endWait("the code!"); !errors.Is(err, admin.ErrTPMWait) || !tpm.waiting || tpm.wrong != 0 {
 		t.Fatalf("ended while the index waits: %v", err)
 	}
 	// One more value let: the code checked, the count cleared.
 	tpm.locked = false
-	if err := k.endWait(context.Background(), "the code!", "", nil); err != nil || tpm.waiting || tpm.wrong != 0 || tpm.indexWrong != 0 {
+	if err := k.endWait("the code!"); err != nil || tpm.waiting || tpm.wrong != 0 || tpm.indexWrong != 0 {
 		t.Fatalf("not ended: %v", err)
 	}
 }
@@ -417,7 +416,7 @@ func TestLockoutTaken(t *testing.T) {
 func TestLockoutReset(t *testing.T) {
 	tpm := &fakeLockout{}
 	k, _ := lockoutAdmin(t, t.TempDir(), tpm)
-	if err := k.endWait(context.Background(), "a code", "", nil); !errors.Is(err, errLockoutNone) {
+	if err := k.endWait("a code"); !errors.Is(err, errLockoutNone) {
 		t.Fatalf("nothing held: %v", err)
 	}
 	if err := k.setCode("", "the code!"); err != nil {
@@ -426,10 +425,10 @@ func TestLockoutReset(t *testing.T) {
 	tpm.waiting, tpm.failures = true, 10
 	// A wrong code is refused by the administrator mechanism, before the
 	// TPM, whose lockout it would block.
-	if err := k.endWait(context.Background(), "not the code", "", nil); !errors.Is(err, admin.ErrWrong) || !tpm.waiting || tpm.wrong != 0 || tpm.indexWrong != 0 {
+	if err := k.endWait("not the code"); !errors.Is(err, admin.ErrWrong) || !tpm.waiting || tpm.wrong != 0 || tpm.indexWrong != 0 {
 		t.Fatalf("wrong code: %v", err)
 	}
-	if err := k.endWait(context.Background(), "the code!", "", nil); err != nil || tpm.waiting || tpm.failures != 0 {
+	if err := k.endWait("the code!"); err != nil || tpm.waiting || tpm.failures != 0 {
 		t.Fatalf("right code: %v", err)
 	}
 	// The recovery key given to the code clears the count as well.
@@ -439,12 +438,12 @@ func TestLockoutReset(t *testing.T) {
 	}
 	// A TPM that does not have the value kept: refused, said apart.
 	tpm.auth, tpm.waiting = bytes.Repeat([]byte{7}, 32), true
-	if err := k.endWait(context.Background(), "the code!", "", nil); !errors.Is(err, errLockoutNotReset) || !tpm.waiting {
+	if err := k.endWait("the code!"); !errors.Is(err, errLockoutNotReset) || !tpm.waiting {
 		t.Fatalf("another value: %v", err)
 	}
 	// No index for this administrator: refused, said apart.
 	tpm.indexes = nil
-	if err := k.endWait(context.Background(), "the code!", "", nil); !errors.Is(err, errLockoutNotReset) || !tpm.waiting {
+	if err := k.endWait("the code!"); !errors.Is(err, errLockoutNotReset) || !tpm.waiting {
 		t.Fatalf("no index: %v", err)
 	}
 }

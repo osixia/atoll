@@ -364,7 +364,10 @@ func (u *guestUpdates) run(ctx context.Context, r *agentv1.GuestUpdate) (err err
 		return errors.New("La mise à jour du service n’a pas pu aboutir.")
 	}
 	switch reply.Status {
-	case updatev1.Reply_STATUS_INSTALLED, updatev1.Reply_STATUS_UNCHANGED:
+	case updatev1.Reply_STATUS_INSTALLED:
+		auditUpdateDone("guest-service", r.Destination, "")
+		return nil
+	case updatev1.Reply_STATUS_UNCHANGED:
 		return nil
 	case updatev1.Reply_STATUS_BUSY:
 		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi de fichiers est en attente. La mise à jour reprendra ensuite.")

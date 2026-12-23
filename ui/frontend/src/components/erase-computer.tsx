@@ -1,8 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Eraser } from 'lucide-react';
 import { api, type State } from '@/bridge';
-import { useReserved } from '@/components/admin';
-import { adminWaiting } from '@/components/admin-key';
+import { adminWaiting, useReserved } from '@/components/admin';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { PasswordInput } from '@/components/password-input';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';

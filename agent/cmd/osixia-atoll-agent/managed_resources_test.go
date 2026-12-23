@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
-	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -147,7 +146,12 @@ func TestSecureBootOfIslet(t *testing.T) {
 	if !m.secureBoot(entry.ID, owners, all, false, true) {
 		t.Fatal("off against the policy for every islet")
 	}
-	if on, chosen := requestSecureBoot(&agentv1.Request{}); on || chosen {
-		t.Fatal("a choice without its field")
+	imposedOff := policy.Policy{Islets: map[string]policy.Islet{"dev": {Image: "osixia/debian", SecureBoot: &policy.Setting[bool]{Value: false, Imposed: true}}}}
+	if m.secureBoot(entry.ID, owners, imposedOff, true, true) {
+		t.Fatal("on against the policy of the islet")
+	}
+	proposed := policy.Policy{IsletSecureBoot: &policy.Setting[bool]{Value: true}}
+	if !m.secureBoot(entry.ID, owners, proposed, false, false) || m.secureBoot(entry.ID, owners, proposed, false, true) {
+		t.Fatal("a proposal must hold only without a choice")
 	}
 }

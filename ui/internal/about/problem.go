@@ -149,6 +149,11 @@ func FirstProblem(in Input) *Problem {
 	if in.Storage.Level == "full" {
 		return storage("storage-full")
 	}
+	// The authenticated disk refused a sector, damaged or changed
+	// (ARCHITECTURE.md 6.0.1): before the journal, which it may stop.
+	if c := find("disk"); c != nil && c.State == "failed" {
+		return &Problem{Kind: "disk", Bad: true}
+	}
 	// The journal no longer keeps anything (ARCHITECTURE.md 13.2): after a
 	// disk without room, which may cause it.
 	if c := find("journal"); c != nil && c.State == "failed" {

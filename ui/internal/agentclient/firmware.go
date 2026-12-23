@@ -12,6 +12,10 @@ type Firmware struct {
 	MemoryEncrypted string `json:"memoryEncrypted"`
 	DMA             string `json:"dma"`
 	TPM             string `json:"tpm"`
+	// AuthenticatedDisk is "off" when the organization asks for it on a
+	// computer installed without, "absent" when neither (ARCHITECTURE.md
+	// 6.0.1, « Chiffrement authentifié »).
+	AuthenticatedDisk string `json:"authenticatedDisk"`
 }
 
 func firmwareState(p agentv1.FirmwareProtection) string {
@@ -36,5 +40,6 @@ func (c *Client) Firmware() *Firmware {
 		return nil
 	}
 	return &Firmware{SecureBoot: firmwareState(f.SecureBoot), MemoryErased: firmwareState(f.MemoryErased),
-		MemoryEncrypted: firmwareState(f.MemoryEncrypted), DMA: firmwareState(f.Dma), TPM: firmwareState(f.Tpm)}
+		MemoryEncrypted: firmwareState(f.MemoryEncrypted), DMA: firmwareState(f.Dma), TPM: firmwareState(f.Tpm),
+		AuthenticatedDisk: firmwareState(f.AuthenticatedDisk)}
 }

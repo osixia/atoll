@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -250,7 +251,9 @@ func (u *isletUpdates) observeTrial() {
 	if err != nil || !os.SameFile(live, installed) {
 		return
 	}
-	_ = u.state.BootResult(u.clock(), b.Commit, true)
+	if u.state.BootResult(u.clock(), b.Commit, true) == nil {
+		auditUpdateDone("system", "", b.Version)
+	}
 }
 
 func regularBootFile(path string) bool {
@@ -273,5 +276,14 @@ func (u *isletUpdates) publishPrepared(ctx context.Context) error {
 	if !trialPublished(u.state.Boot()) {
 		return errors.New("trial not published")
 	}
+	u.trialReady()
 	return nil
+}
+
+// trialReady keeps since when the published version waits for a restart. Not
+// kept, that version only never stops an islet from opening.
+func (u *isletUpdates) trialReady() {
+	if err := u.state.Published(u.clock(), currentBoot()); err != nil {
+		log.Printf("system update: when the version was ready is not kept: %v", err)
+	}
 }

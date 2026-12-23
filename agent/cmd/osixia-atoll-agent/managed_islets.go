@@ -127,6 +127,9 @@ type managedIslets struct {
 	// room follows the room left on the computer, and pauses the islets
 	// before there is none (storage_room.go); nil in tests.
 	room *storageRoom
+	// install is the delay to restart in for an update of the system ready
+	// (system_install.go); nil in an added session.
+	install *systemInstall
 }
 
 // standbyDomains gives the domains of the islets in standby.
@@ -789,6 +792,7 @@ func withManagedIslets(
 					response.AnsweringIslets, response.SilentIslets = domains.answers(person())
 					response.NetworklessIslets, response.IsletUsbFailures = domains.failures(person())
 					response.StorageRoom = domains.room.State()
+					response.SystemInstall = domains.install.State()
 				}
 				// The room the former versions kept by renewals take,
 				// read by each islet's own account.
@@ -1130,6 +1134,14 @@ func withManagedIslets(
 			if err == nil {
 				state, stateErr := readPilotIsletState(ctx, virsh)
 				err = stateErr
+				// Only an islet that is off: one paused keeps in memory the
+				// work of the person, and one that starts again after a
+				// restart of its guest was open.
+				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF && ctx.Value(relaunchKey{}) == nil {
+					if err := domains.install.refuses(); err != nil {
+						return &agentv1.Response{Error: err.Error()}
+					}
+				}
 				// Before any tool opens the disk: the files under it come
 				// from what the agent keeps, never from its header.
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
@@ -1155,8 +1167,7 @@ func withManagedIslets(
 					err = domain.applyVirtualization(ctx, on)
 				}
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
-					chosenOn, chosen := requestSecureBoot(request)
-					on := domains.secureBoot(request.Environment, owners, policyNow(), chosenOn, chosen)
+					on := domains.secureBoot(request.Environment, owners, policyNow(), request.ManagedSecureBoot, request.ManagedSecureBootChosen)
 					err = domain.applySecureBoot(ctx, request.Environment, on)
 				}
 				// Each start, a relaunch after a restart of its guest

@@ -129,6 +129,13 @@ message State {
   // copied, how far, in percent of its bytes; none otherwise
   // (ARCHITECTURE.md 6.0, « Fichier d’organisation »).
   optional uint32 export_percent = 16;
+  // PHASE_INSTALLING: the authentication of the disk being prepared, asked
+  // by the organization file, how far, in percent of the disk; none
+  // otherwise (ARCHITECTURE.md 6.0.1, « Chiffrement authentifié »).
+  optional uint32 protect_percent = 17;
+  // With protect_percent, the minutes left at the pace so far, at least 1;
+  // 0 while unknown.
+  uint32 protect_minutes = 18;
 }
 
 message Response {

@@ -3,6 +3,8 @@ package vpn
 import (
 	"bytes"
 	"log"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,6 +80,16 @@ func TestTunnelAudit(t *testing.T) {
 	for _, secret := range []string{v.Name, v.Endpoint, v.PrivateKey, v.PeerKey, "Maison"} {
 		if strings.Contains(out.String(), secret) {
 			t.Fatalf("%q written", secret)
+		}
+	}
+}
+
+// Every reason of a tunnel down is of the list the MDM is given.
+func TestTunnelReasonsGiven(t *testing.T) {
+	for _, reason := range append(slices.Collect(maps.Values(failureWords)), "network") {
+		e, ok := mdmjournal.Event(mdmjournal.Record{Kind: "tunnel", Fields: map[string]string{"state": "failed", "reason": reason}})
+		if !ok || e.GetTunnelChange().Failure == 0 {
+			t.Errorf("%s: %v", reason, e)
 		}
 	}
 }

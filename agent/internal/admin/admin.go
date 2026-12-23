@@ -5,7 +5,6 @@ package admin
 
 import (
 	"bytes"
-	"context"
 	"crypto/hpke"
 	"encoding/json"
 	"errors"
@@ -56,6 +55,9 @@ var (
 	// ErrCodeRequired refuses removing the code the computer requires
 	// (RequireCode).
 	ErrCodeRequired = errors.New("Un code administrateur est exigé sur cet ordinateur : il peut changer, pas disparaître.")
+	// ErrClosed refuses the mode, and all that is reserved to it, while
+	// the organisation allows no administration here (CloseWhen).
+	ErrClosed = errors.New("L’administration de cet ordinateur est fermée par votre organisation.")
 )
 
 type State struct {
@@ -63,12 +65,11 @@ type State struct {
 	// CodeRequired: the computer requires a code (RequireCode) and
 	// none is set; the reserved functions stay closed until one is.
 	CodeRequired bool
-	// KeyAsked: the computer requires a security key of the administrator
-	// beside the code (RequireKey); KeyRequired: and none is registered,
-	// the reserved functions closed until one is (keys.go).
-	KeyAsked, KeyRequired bool
-	Keys                  []KeyInfo
-	Until, RetryAfter     time.Time
+	// Closed: the organisation allows no administration on this computer
+	// (CloseWhen): the mode does not open, the code only helping a person
+	// who forgot theirs.
+	Closed            bool
+	Until, RetryAfter time.Time
 }
 type file struct {
 	Version    int               `json:"version"`
@@ -86,9 +87,9 @@ type file struct {
 	// opens, never used, gone at its next write.
 	LegacyLockout       json.RawMessage `json:"lockout,omitempty"`
 	LegacyFormerLockout json.RawMessage `json:"formerLockout,omitempty"`
-	// Keys are the security keys of the administrator (keys.go), with the
-	// code alone.
-	Keys []SecurityKey `json:"keys,omitempty"`
+	// LegacyKeys are the security keys of the administrator an earlier
+	// version kept, no longer asked: read and gone as LegacyLockout.
+	LegacyKeys json.RawMessage `json:"keys,omitempty"`
 	// Pending is the change of the code waiting for the MDM, CodeID the
 	// identifier of the one that gave the code of now (rotation.go).
 	Pending *pendingCode `json:"pending,omitempty"`
@@ -110,15 +111,12 @@ type Admin struct {
 	// require tells whether the computer requires a code
 	// (RequireCode); read outside mu, never under it.
 	require atomic.Pointer[func() bool]
-	// requireKey tells whether the computer requires a security key, read
-	// as require; prove checks it (keys.go).
-	requireKey atomic.Pointer[func() bool]
-	prove      Prover
+	// closed tells whether the organisation allows no administration here
+	// (CloseWhen), read as require.
+	closed atomic.Pointer[func() bool]
 	// session names the person of the session in the audit lines
-	// (Imputed); openKey is the security key that opened the mode, empty
-	// without (keys.go).
+	// (Imputed).
 	session atomic.Pointer[func() string]
-	openKey string
 }
 
 // Open initializes an unprotected computer once. Missing or invalid state
@@ -256,12 +254,11 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 		var tail any
 		if d.Decode(&a.f) != nil || d.Decode(&tail) != io.EOF || a.f.Version != version || a.f.Refused < 0 || a.f.Refused > maxRefused || a.f.Key != nil && !a.f.Key.Valid() || a.f.Key == nil && len(a.f.Initial) == 0 && a.f.Refused != 0 ||
 			len(a.f.Initial) != 0 && (a.f.Key != nil || !validInitial(a.f.Initial)) ||
-			len(a.f.Keys) != 0 && (a.f.Key == nil || !validKeys(a.f.Keys)) ||
 			a.f.Pending != nil && (a.f.Key == nil || !a.f.Pending.valid() || a.f.Key.Kind != a.f.Pending.Key.Kind) ||
 			len(a.f.CodeID) != 0 && (a.f.Key == nil || len(a.f.CodeID) != orgfile.AdministratorCodeID) {
 			return bad(errors.New("administrator protection invalid or obsolete"))
 		}
-		a.f.LegacyLockout, a.f.LegacyFormerLockout = nil, nil
+		a.f.LegacyLockout, a.f.LegacyFormerLockout, a.f.LegacyKeys = nil, nil, nil
 	}
 	if c == nil && a.f.Generation != 0 {
 		a.counted = true
@@ -326,22 +323,23 @@ func (a *Admin) CheckGeneration() error {
 }
 
 func (a *Admin) State() State {
-	required, keyRequired := a.required(), a.keyRequired()
+	required, closed := a.required(), a.Closed()
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if closed {
+		// Allowed again, the mode does not come back open.
+		a.until = time.Time{}
+	}
 	s := a.state()
+	if closed {
+		s.Open, s.Closed = false, true
+		return s
+	}
 	// Without a code, a computer that requires one is not
 	// open to all: closed until a code is set (ARCHITECTURE.md 12.10).
-	if (required || keyRequired) && !s.Protected {
+	if required && !s.Protected {
 		s.Open, s.CodeRequired = false, true
 	}
-	// Nor without a key, when it requires one: closed until one is
-	// registered (keys.go).
-	s.KeyAsked = keyRequired
-	if keyRequired && s.Protected && len(a.f.Keys) == 0 {
-		s.Open, s.KeyRequired, s.Until = false, true, time.Time{}
-	}
-	s.Keys = a.keyInfos()
 	return s
 }
 
@@ -357,8 +355,21 @@ func (a *Admin) required() bool {
 	return f != nil && (*f)()
 }
 
+// CloseWhen makes closed tell whether the organisation allows no
+// administration on this computer (localAdministration of its MDM,
+// ARCHITECTURE.md 12.10): the mode then stays closed, one open ends, and
+// the code is neither set, changed nor removed here. closed is called
+// without the lock of a, as for RequireCode.
+func (a *Admin) CloseWhen(closed func() bool) { a.closed.Store(&closed) }
+
+// Closed tells it now.
+func (a *Admin) Closed() bool {
+	f := a.closed.Load()
+	return f != nil && (*f)()
+}
+
 func (a *Admin) Allowed() bool { return a.State().Open }
-func (a *Admin) Lock()         { a.mu.Lock(); defer a.mu.Unlock(); a.until = time.Time{}; a.openKey = "" }
+func (a *Admin) Lock()         { a.mu.Lock(); defer a.mu.Unlock(); a.until = time.Time{} }
 
 // SetDurationMinutes applies a shorter limit from the original opening.
 // Only a fresh authorization can extend the deadline.
@@ -374,7 +385,6 @@ func (a *Admin) SetDurationMinutes(minutes int) {
 func (a *Admin) begin() {
 	a.opened = a.now()
 	a.until = a.opened.Add(a.duration)
-	a.openKey = ""
 }
 
 // attempt persists a charge BEFORE checking the code, so a killed process
@@ -387,7 +397,7 @@ func (a *Admin) attempt(code string, check func() error) error {
 		return ErrWrong
 	}
 	if a.now().Before(a.waitUntil) {
-		mdmjournal.LogRepeated("admin-code-refused" + a.imputation("") + " reason=wait")
+		mdmjournal.LogRepeated("admin-code-refused" + a.imputation() + " reason=wait")
 		return ErrWait
 	}
 	a.f.Refused = min(a.f.Refused+1, maxRefused)
@@ -409,10 +419,10 @@ func (a *Admin) attempt(code string, check func() error) error {
 		switch {
 		case errors.Is(err, recoverykey.ErrWrongCode):
 			// Each one written: the wait between two bounds them.
-			log.Print("admin-code-refused" + a.imputation("") + " reason=wrong")
+			log.Print("admin-code-refused" + a.imputation() + " reason=wrong")
 			return ErrWrong
 		case errors.Is(err, tpmseal.ErrLockout):
-			mdmjournal.LogRepeated("admin-code-refused" + a.imputation("") + " reason=tpm-wait")
+			mdmjournal.LogRepeated("admin-code-refused" + a.imputation() + " reason=tpm-wait")
 			return ErrTPMWait
 		default:
 			log.Printf("administrator protection: %v", err)
@@ -429,15 +439,12 @@ func (a *Admin) attempt(code string, check func() error) error {
 	}
 	return nil
 }
-func (a *Admin) Unlock(code string) error {
-	return a.UnlockContext(context.Background(), code, "")
-}
 
-// UnlockContext opens the mode by code, then by a security key of the
-// administrator, under its code (keyPIN) and a touch, when the computer
-// requires one (keys.go).
-func (a *Admin) UnlockContext(ctx context.Context, code, keyPIN string) error {
-	keyRequired := a.keyRequired()
+// Unlock opens the mode by code.
+func (a *Admin) Unlock(code string) error {
+	if a.Closed() {
+		return ErrClosed
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.blocked {
@@ -446,14 +453,11 @@ func (a *Admin) UnlockContext(ctx context.Context, code, keyPIN string) error {
 	if a.f.Key == nil && len(a.f.Initial) == 0 {
 		return nil
 	}
-	if keyRequired {
-		return a.unlockWithKey(ctx, code, keyPIN)
-	}
 	if err := a.verify(code); err != nil {
 		return err
 	}
 	a.begin()
-	a.audit("admin-mode-opened", "")
+	a.audit("admin-mode-opened")
 	return nil
 }
 func (a *Admin) Check(code string) error {
@@ -486,14 +490,14 @@ func (a *Admin) verify(code string) error {
 		return ErrUnavailable
 	}
 	before := a.f
-	a.f = file{Version: version, Key: &k, Keys: before.Keys}
+	a.f = file{Version: version, Key: &k}
 	if err := a.save(); err != nil {
 		a.f = before
 		a.blocked = true
 		a.until = time.Time{}
 		return ErrUnavailable
 	}
-	a.audit("admin-initial-code-used", "")
+	a.audit("admin-initial-code-used")
 	return nil
 }
 
@@ -556,8 +560,7 @@ func (a *Admin) RecoveryKeys(code string) (recoverykey.Keys, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Its audit line, with the key of the administrator asked after it,
-	// is the caller's (Audit).
+	// Its audit line is the caller's (Audit).
 	return keys, nil
 }
 
@@ -610,7 +613,10 @@ func (a *Admin) ChangeCode(current, next string, hasVaults bool) error {
 // returned. It brings the authorization of the lockout of the TPM under
 // the new code (ARCHITECTURE.md 12.10).
 func (a *Admin) Change(current, next string, hasVaults bool, keep func(print string) bool, move func(public []byte) error) error {
-	required := a.required() || a.keyRequired()
+	if a.Closed() {
+		return ErrClosed
+	}
+	required := a.required()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.blocked {
@@ -668,14 +674,9 @@ func (a *Admin) Change(current, next string, hasVaults bool, keep func(print str
 		}
 	}
 	before := a.f
-	// The keys of the administrator go with the code, gone with it; a
-	// change waiting for the MDM goes, the code changed otherwise
+	// A change waiting for the MDM goes, the code changed otherwise
 	// (rotation.go), and the code chosen here has no identifier.
-	var keys []SecurityKey
-	if key != nil {
-		keys = before.Keys
-	}
-	a.f = file{Version: version, Key: key, Keys: keys}
+	a.f = file{Version: version, Key: key}
 	if err := a.save(); err != nil {
 		// An error after rename can mean either state is durable. Close this
 		// instance until it is reopened; never overwrite the committed candidate.
@@ -691,11 +692,11 @@ func (a *Admin) Change(current, next string, hasVaults bool, keep func(print str
 	}
 	switch {
 	case key != nil && before.Key != nil:
-		a.audit("admin-code-changed", "")
+		a.audit("admin-code-changed")
 	case key != nil:
-		a.audit("admin-code-set", "")
+		a.audit("admin-code-set")
 	case before.Key != nil:
-		a.audit("admin-code-removed", "")
+		a.audit("admin-code-removed")
 	}
 	return nil
 }

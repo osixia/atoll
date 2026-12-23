@@ -150,7 +150,8 @@ export interface VPNState { available: boolean; error: string; canManage: boolea
 // instead of a key and an address: the identity of its server, the request of
 // this computer to give the administrator, empty while its key waits, and
 // until when its certificate holds, in Unix seconds, 0 while it waits for it.
-export interface ComputerNetwork { name: string; endpoint: string; peerKey: string; publicKey: string; addresses: string[]; link: string; failure: string;
+// id, that of its tunnel (State.tunnels); allowedIPs, its destinations.
+export interface ComputerNetwork { id: string; allowedIPs: string[]; name: string; endpoint: string; peerKey: string; publicKey: string; addresses: string[]; link: string; failure: string;
   certificate?: {serverId: string; request: string; until: number; algorithms?: IKEAlgorithms} }
 export const hostEnvironment = '_host';
 // Whether an environment cannot turn the tunnel off; without environment, whether any cannot.
@@ -381,7 +382,7 @@ export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows
 // erased: the islets, by identifier, erased with their files when it is
 // opened again (desktop/withdrawn.go).
 export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean; erased?: string[] }
-// An islet the policy no longer imposes and has erased, under way or done;
+// An islet the policy refuses or no longer imposes and has erased, under way or done;
 // lifted by the MDM (organization), otherwise by the administrator. Its name
 // is empty once unknown.
 export interface WithdrawnIslet { id: string; name: string; organization: boolean; removed: boolean }
@@ -414,11 +415,11 @@ export interface State {
   // The configuration of the computer requires an administrator code
   // (ARCHITECTURE.md 12.10).
   adminCodeRequired?: boolean;
-  // And their security key.
-  adminKeyRequired?: boolean;
   // The secure journal of the computer is on (ARCHITECTURE.md 13.2,
   // « Journal sécurisé »); absent out of our ISO.
   secureJournal?: boolean;
+  // Its verification key waits to be shown to the administrator, once.
+  journalKeyWaiting?: boolean;
   // The longest the journal of the computer keeps an entry, in days, and
   // the choices offered (ARCHITECTURE.md 13.2); absent out of our ISO.
   timeServers?: {names: string[]; defaults: string[]; imposed: boolean};
@@ -705,7 +706,7 @@ export interface AboutReport { checkedAt: number; components: AboutComponent[] }
 // identifier and its name, and that of the device it did not get; bad,
 // whether grave.
 export interface AboutProblem {
-  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'islet' | 'islet-network' | 'islet-device' | 'journal' | 'storage-full' | 'storage-low' | 'storage-unread' | 'unsupported';
+  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'islet' | 'islet-network' | 'islet-device' | 'journal' | 'disk' | 'storage-full' | 'storage-low' | 'storage-unread' | 'unsupported';
   component?: string; name?: string; state?: 'failed' | 'unavailable';
   device?: string;
   // Of storage-low and storage-full: the bytes left, and whether the space
@@ -818,8 +819,9 @@ interface API {
   DuplicatePerson(source: string, selection: TransferSelection, administratorCode: string, closeIslets: boolean): Promise<PolicyImport>;
   SetTransferRule(rule: 'export' | 'import', allowed: boolean): Promise<void>;
   SetAdminCodeRequired(required: boolean): Promise<void>;
-  SetAdminKeyRequired(required: boolean): Promise<void>;
   SetSecureJournal(on: boolean): Promise<void>;
+  // The verification key of the secure journal, given once.
+  TakeJournalKey(): Promise<string>;
   SetTimeServers(names: string[], imposed: boolean, administrator: boolean): Promise<void>;
   SetJournalRetention(days: number): Promise<void>;
   SetInventoryNumber(number: string): Promise<void>;
@@ -882,12 +884,7 @@ interface API {
   HardwareOffLoaded(): Promise<HardwareKind[] | null>;
   SetHardwareOff(kind: HardwareKind, off: boolean): Promise<void>;
   SetPublicName(name: string): Promise<void>;
-  // keyCode: the code of the security key of the administrator, empty until
-  // the answer asks it.
-  AdminUnlock(code: string, keyCode: string): Promise<AdminKeyAnswer>;
-  AddAdminKey(code: string, keyCode: string): Promise<AdminKeyAnswer>;
-  RemoveAdminKey(id: string): Promise<void>;
-  CancelAdminKey(): Promise<void>;
+  AdminUnlock(code: string): Promise<void>;
   TryGroup(group: ProtectionGroup, holder: Holder): Promise<void>;
   ConfirmHolder(fn: HeldFunction): Promise<void>;
   RevertHolder(fn: HeldFunction): Promise<void>;
@@ -1072,10 +1069,13 @@ interface API {
   // Ends the lock by the recovery code, or the code of the administrator who
   // keeps it, the code of unlocking replaced by secret; the new recovery
   // code, empty when the administrator recovers.
-  RecoverLocked(recovery: string, adminCode: string, adminKeyCode: string, secret: string, useKey: boolean): Promise<{code: string} & AdminKeyAnswer>;
+  RecoverLocked(recovery: string, adminCode: string, secret: string, useKey: boolean): Promise<string>;
   // Turns the computer off from the locked screen, without code: osixia-atoll-agent
   // closes the islets, then turns off.
   TurnOffLocked(): Promise<void>;
+  // The question of the power key left unanswered: osixia-atoll-agent closes
+  // the islets, cut if they do not, then turns the computer off.
+  TurnOffUnanswered(): Promise<void>;
   // A delay of the lock, usual or for a public place: the person's choice,
   // within their policy; in the administrator mode, the policy's.
   SetLockDelay(name: LockDelayName, isPublic: boolean, minutes: number): Promise<void>;
@@ -1155,7 +1155,7 @@ export interface BarState {
   adminShown?: boolean;
   // Something runs less protected than chosen: its badge opens the page
   // Protection.
-  updateNotice?: 'available' | 'reminder';
+  updateNotice?: 'available' | 'reminder' | 'ready' | 'restart' | 'restart-needed';
   reducedProtection?: boolean;
   // A grave problem, the first one À propos says (State.problem): its
   // badge opens that page (ARCHITECTURE.md 10.7).
@@ -1370,20 +1370,11 @@ export function onInputLevel(callback: (level: number, active: boolean) => void)
 // The administrator mode (State.admin).
 // codeRequired: the organisation requires a code and none is set; every
 // reserved function stays refused until one is.
-// keyAsked: the computer requires a security key of the administrator beside
-// the code; keyRequired: and none is registered, the mode closed until one
-// is; keyOffered: one can be read here; personKey: the recovery of the
-// computer locked waits for the key of the person in its place.
+// closed: the organisation allows no administration on this computer.
 export interface AdminState {
   available: boolean; protected: boolean; open: boolean; until: number; retryAfter: number; codeRequired?: boolean;
-  keyAsked?: boolean; keyRequired?: boolean; keyOffered?: boolean; personKey?: boolean; keys?: AdminKey[] | null;
+  closed?: boolean;
 }
-// A security key of the administrator: when it was registered, and whether
-// it opened the administrator mode still open.
-export interface AdminKey { id: string; added: number; opened: boolean }
-// keyNeeded: the administrator code was right, the security key is asked;
-// error: what failed of it.
-export interface AdminKeyAnswer { keyNeeded: boolean; error: string }
 
 // A function a system VM may hold instead of the computer (ARCHITECTURE.md
 // 11.6.5); changing: the change asked is applied, up to a minute; then
@@ -1395,7 +1386,10 @@ export type Holder = 'computer' | 'vm';
 // One protection of the firmware: active, there but off, absent from this
 // computer, or unknown when it could not be read.
 export type FirmwareState = 'on' | 'off' | 'absent' | 'unknown';
-export interface Firmware { secureBoot: FirmwareState; memoryErased: FirmwareState; memoryEncrypted: FirmwareState; dma: FirmwareState; tpm: FirmwareState }
+export interface Firmware { secureBoot: FirmwareState; memoryErased: FirmwareState; memoryEncrypted: FirmwareState; dma: FirmwareState; tpm: FirmwareState;
+  // The authenticated disk of our ISO: off, asked by the organisation and
+  // given by a new installation alone; absent, neither.
+  authenticatedDisk: FirmwareState }
 
 export interface Holding {
   function: HeldFunction; holder: Holder; vmPossible: boolean; computerPossible: boolean; whyNotVM: string;
@@ -1413,7 +1407,7 @@ export type PersonLimit = 'portalMinutes' | 'backupHours';
 
 // The rules of the updates: how long their download may be put off, the
 // age past which nothing may be, and the hours between two searches.
-export type UpdateRule = 'downloadDeferral' | 'maxAge' | 'checkHours' | 'bootMinutes';
+export type UpdateRule = 'downloadDeferral' | 'maxAge' | 'checkHours' | 'bootMinutes' | 'installDays';
 // The battery as osixia-atoll-agent watches it (ARCHITECTURE.md 10.3): the
 // thresholds in percent; low, from the warning until plugged in; offAt, the
 // end of the countdown of the emergency shutdown (Unix ms, 0 without);
@@ -1425,6 +1419,12 @@ export type BatteryRule = 'batteryWarning' | 'batteryShutdown';
 export interface BatteryRules { warning: number; shutdown: number; warningChoices: number[]; shutdownChoices: number[] }
 export interface SystemUpdate {
   prepared?: string;
+  // The delay to restart in for the version ready (Unix ms), its last day
+  // (restartSoon), and past it, no islet opening until then (restartNeeded),
+  // as osixia-atoll-agent decides.
+  restartUntil?: number;
+  restartSoon?: boolean;
+  restartNeeded?: boolean;
   failed?: string;
   readBytes?: number;
   keyBytes?: number;
@@ -1443,6 +1443,7 @@ export interface UpdateRules extends Record<UpdateRule, number> {
   maxAgeChoices: number[];
   checkHoursChoices: number[];
   bootMinutesChoices?: number[];
+  installDaysChoices?: number[];
 }
 
 // The new versions of the islets in their state of base: what osixia-atoll-agent

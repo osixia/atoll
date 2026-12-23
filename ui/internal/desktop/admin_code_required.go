@@ -12,13 +12,3 @@ func (p *API) SetAdminCodeRequired(required bool) error {
 		return nil
 	})
 }
-
-// SetAdminKeyRequired makes this computer require a security key of the
-// administrator beside the code, or no longer, likewise. Required while none
-// is registered, the mode closes until one is: the page registers one first.
-func (p *API) SetAdminKeyRequired(required bool) error {
-	return p.app.editComputer(func(c *policy.Computer) error {
-		c.AdminKeyRequired = &policy.Setting[bool]{Value: required}
-		return nil
-	})
-}

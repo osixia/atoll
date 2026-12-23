@@ -24,7 +24,7 @@ type part struct {
 // partition makes the default partitioning on an empty disk and returns
 // each partition by its label ("esp" for the EFI one).
 func partition(ctx context.Context, disk string) (map[string]part, error) {
-	return repart(ctx, disk, "")
+	return repart(ctx, disk, "", false)
 }
 
 // partitionEncrypted is partition with root and data in LUKS2, opened by
@@ -33,10 +33,12 @@ func partitionEncrypted(ctx context.Context, disk, keyFile string) (map[string]p
 	if keyFile == "" {
 		return nil, errors.New("no key file")
 	}
-	return repart(ctx, disk, keyFile)
+	return repart(ctx, disk, keyFile, false)
 }
 
-func repart(ctx context.Context, disk, keyFile string) (map[string]part, error) {
+// repart makes the partitions; bare, root and data left without a
+// format, for partitionAuthenticated.
+func repart(ctx context.Context, disk, keyFile string, bare bool) (map[string]part, error) {
 	defs := filepath.Join(work, "repart.d")
 	if err := os.MkdirAll(defs, 0o700); err != nil {
 		return nil, err
@@ -54,6 +56,11 @@ func repart(ctx context.Context, disk, keyFile string) (map[string]part, error) 
 	if keyFile != "" {
 		for _, name := range []string{"20-root.conf", "30-data.conf"} {
 			files[name] += "Encrypt=key-file\n"
+		}
+	}
+	if bare {
+		for _, name := range []string{"20-root.conf", "30-data.conf"} {
+			files[name] = strings.Replace(files[name], "Format=ext4\n", "", 1)
 		}
 	}
 	for name, content := range files {
@@ -250,6 +257,25 @@ func writeDataMount(etc, unit string) error {
 		return err
 	}
 	return os.Symlink("../"+dataUnit, filepath.Join(wants, dataUnit))
+}
+
+// checkDisksUnit checks, in the signed tree, that root and data are open
+// with their integrity and its journal (osixia-atoll-agent --check-disks,
+// system-builder).
+const checkDisksUnit = "osixia-atoll-check-disks.service"
+
+// dataMountAuthenticated is dataMountEncrypted for an authenticated disk:
+// data mounts only once checkDisksUnit found root and data so. The mount,
+// in the /etc of root, itself authenticated, is what holds the computer to
+// it (ARCHITECTURE.md 6.0.1, « Chiffrement authentifié »).
+func dataMountAuthenticated(etc, uuid string) error {
+	if err := dataMountEncrypted(etc, uuid); err != nil {
+		return err
+	}
+	unit := dataMountUnit("/dev/mapper/" + dataVolume)
+	const before = "Before=local-fs.target\n"
+	return writeFile(filepath.Join(etc, "systemd/system", dataUnit),
+		[]byte(strings.Replace(unit, before, before+"Requires="+checkDisksUnit+"\nAfter="+checkDisksUnit+"\n", 1)))
 }
 
 func dataMountUnit(what string) string {

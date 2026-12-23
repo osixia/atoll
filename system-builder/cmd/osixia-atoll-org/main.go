@@ -14,7 +14,8 @@
 //	osixia-atoll-org revoke -ca FICHIER -certificate FICHIER.crt... [-list FICHIER.crl] -out FICHIER.crl
 //	osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
 //	                      [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-//	                      [-export DOSSIER [-administrator-code FICHIER]] [-previous FICHIER] -out FICHIER
+//	                      [-export DOSSIER [-administrator-code FICHIER]] [-authenticated-disk]
+//	                      [-previous FICHIER] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
 package main
 
@@ -98,12 +99,17 @@ func usage() {
                                     aux postes, la clé de l’inscription hors ligne aussi
   osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
                         [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
-                        [-export DOSSIER [-administrator-code FICHIER]] [-previous FICHIER] -out FICHIER
+                        [-export DOSSIER [-administrator-code FICHIER]] [-authenticated-disk]
+                        [-previous FICHIER] -out FICHIER
                                     écrit le fichier d’organisation, qui nomme ses CA (une, ou
                                     deux pour en changer), signé par la clé ; sans MDM, il désigne
                                     le dossier d’export, sans protection, qui l’accompagne, posé
                                     sur une clé à côté de lui sous le nom export, et
                                     l’empreinte d’un code administrateur initial, lu dans FICHIER ;
+                                    avec -authenticated-disk, avec ou sans MDM, il demande un disque
+                                    qui refuse de lire ce qui a été modifié ou abîmé : seulement à
+                                    l’installation, plus longue, et sur un ordinateur qui permet la
+                                    protection la plus forte, sinon elle s’arrête sans rien écrire ;
                                     avec -previous, le fichier qu’ont les postes, il vérifie qu’ils
                                     prendront celui-ci à sa place. Changer de CA se fait en deux
                                     fichiers, donnés aux postes l’un après l’autre : le premier,
@@ -172,6 +178,7 @@ func file(args []string) error {
 	authority := fs.String("mdm-tls-authority", "", "autorité du certificat TLS du MDM, PEM ou DER")
 	export := fs.String("export", "", "dossier d’export sans protection, fait par un administrateur, sans MDM")
 	adminCode := fs.String("administrator-code", "", "fichier qui contient le code administrateur initial, sans MDM : seule son empreinte va dans le fichier")
+	authenticatedDisk := fs.Bool("authenticated-disk", false, "demande un disque authentifié à l’installation, avec ou sans MDM")
 	previous := fs.String("previous", "", "fichier d’organisation qu’ont les postes, que celui-ci doit pouvoir remplacer")
 	out := fs.String("out", "", "fichier d’organisation à écrire, "+orgfile.Name+" sur une clé")
 	fs.Parse(args)
@@ -192,7 +199,7 @@ func file(args []string) error {
 	if err != nil {
 		return err
 	}
-	org := &enrollmentv1.Organization{}
+	org := &enrollmentv1.Organization{AuthenticatedDisk: *authenticatedDisk}
 	for _, path := range authorities {
 		der, err := readCertificate(path)
 		if err != nil {

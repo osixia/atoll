@@ -30,8 +30,8 @@ import (
 // exceptions aside (Plan); nobody gives it another one, and its uses in the
 // space of a person are erased (dropComputerUses).
 
-// ComputerVPNID is the effective connection of the computer, in the
-// responses too, an identifier as the VPN VM takes them that no connection
+// ComputerVPNID is the effective connection of the computer, and what the
+// requests about its certificate name, an identifier as the VPN VM takes them that no connection
 // of a person has (validID, newID).
 const ComputerVPNID = "000000000000"
 
@@ -378,7 +378,7 @@ func (s *Service) ComputerKeyChanged(ctx context.Context) error {
 }
 
 // computerPublic is the connection of the computer as the responses give
-// it, its public key, or the request of its certificate and until when that
+// it apart (Response.computer_vpn), its public key, or the request of its certificate and until when that
 // one holds, and its state, nil without one: while it waits, its link is
 // off, its addresses empty and its certificate missing or out of date.
 func (s *Service) computerPublic() *agentv1.Vpn {
@@ -386,7 +386,7 @@ func (s *Service) computerPublic() *agentv1.Vpn {
 	if c == nil {
 		return nil
 	}
-	public := &agentv1.Vpn{Id: ComputerVPNID, Name: c.Name, Addresses: slices.Clone(c.Addresses), PeerKey: c.ServerKey,
+	public := &agentv1.Vpn{Name: c.Name, Addresses: slices.Clone(c.Addresses), PeerKey: c.ServerKey,
 		Endpoint: c.Endpoint, AllowedIps: slices.Clone(c.AllowedIPs), Dns: slices.Clone(c.DNS), DnsDomains: slices.Clone(c.DNSDomains),
 		Keepalive: c.Keepalive, Uses: []*agentv1.Use{{Environment: HostEnvironment, Required: true}}, Link: "off"}
 	if i := c.IKEv2; i != nil {

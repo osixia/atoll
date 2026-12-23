@@ -482,16 +482,28 @@ func (p Policy) RequiresKey(key string) bool {
 }
 
 // LiftedIslets are the instances former imposes and next no longer does, in
-// the order of their names. One next refuses is not among them: it no
-// longer starts, its files kept (ARCHITECTURE.md 11.2.4).
+// the order of their names, those it now refuses included.
 func LiftedIslets(former, next Policy) []string {
 	var keys []string
 	for _, n := range former.RequiredIslets() {
-		if !next.RequiresKey(n.Key) && !next.Refused(Named{Key: n.Key, Image: next.Islets[n.Key].Image}) {
+		if !next.RequiresKey(n.Key) {
 			keys = append(keys, n.Key)
 		}
 	}
 	return keys
+}
+
+// ForbiddenIslets are the instances next refuses, each by its name and its
+// image, and former did not, in the order of their names: their presence
+// imposed off, and nothing else (ARCHITECTURE.md 8.5, « Présence levée »).
+func ForbiddenIslets(former, next Policy) []Named {
+	var named []Named
+	for _, key := range slices.Sorted(maps.Keys(next.Islets)) {
+		if n := (Named{Key: key, Image: next.Islets[key].Image}); n.Image != "" && next.Refused(n) && !former.Refused(n) {
+			named = append(named, n)
+		}
+	}
+	return named
 }
 
 // TagOf is the tag the islet n follows, catalog.Latest when the policy

@@ -153,7 +153,7 @@ func loadPerson(path string) (policy.Policy, error) {
 }
 
 // computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "bluetoothBeforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "adminKeyRequired", "secureJournal", "journalRetention", "timeServers"}
+var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateInstallDays", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "bluetoothBeforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "secureJournal", "journalRetention", "timeServers"}
 
 // loadComputer reads the configuration of the computer strictly; a file
 // written before keeps the settings the computer still has alone, the others
@@ -302,7 +302,7 @@ func (s *Store) Set(person string, p policy.Policy) (bool, error) {
 }
 
 // SetConfirmed is Set, the administrator having confirmed that the islets
-// p no longer imposes are erased, when it withdraws some (presence.go).
+// p no longer imposes, or refuses, are erased, when it withdraws some (presence.go).
 func (s *Store) SetConfirmed(person string, p policy.Policy) (bool, error) {
 	return s.setPerson(person, p, policy.Administer, true)
 }
@@ -419,6 +419,15 @@ func (s *Store) Computer() policy.Computer {
 	c := s.computerNow()
 	c.Locked = nil
 	return c
+}
+
+// AdministrationClosed tells whether the MDM allows no administration on
+// this computer (policy.Computer.LocalAdministration): from its signed
+// document alone.
+func (s *Store) AdministrationClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.computerNow().LocalAdministrationClosed()
 }
 
 // OnAdminMinutesChanged applies the persisted limit at startup and each

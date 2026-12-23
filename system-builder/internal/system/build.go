@@ -417,10 +417,12 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	// wants tpm2-tools); systemd-pcrextend, which measures enter-initrd in
 	// PCR 11 before root is opened and leave-initrd when the initramfs
 	// ends, after which the TPM gives root's key no more (pcrpolicy.go).
+	// The drivers of the TPM, and those of an authenticated root
+	// (rootDrivers).
 	// No code typed before root (ARCHITECTURE.md 6.0.1, « Récupération »):
 	// no password agent, the TPM's refusal said, then the computer off.
 	args := append([]string{"dracut", "--tmpdir", "/tmp", "--force", "--no-hostonly",
-		"--add", "ostree systemd-cryptsetup systemd-pcrextend shutdown", "--add-drivers", "tpm_tis tpm_crb", "--include", drop, drop,
+		"--add", "ostree systemd-cryptsetup systemd-pcrextend shutdown", "--add-drivers", rootDrivers, "--include", drop, drop,
 		"--include", noCodeDir, "/", "--install", "cat sleep"}, initramfsTrim...)
 	for _, l := range tpm {
 		args = append(args, "--install", l)
@@ -432,6 +434,13 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	}
 	list, err := r.Output(ctx, w.Host(InTree), "3cpio", "--list", initrd)
 	if err != nil {
+		return err
+	}
+	builtin, err := os.ReadFile(filepath.Join(w.Host(modules), "modules.builtin"))
+	if err != nil {
+		return err
+	}
+	if err := checkRootDrivers(list, builtin); err != nil {
 		return err
 	}
 	if err := checkPCRPhaseFiles(list); err != nil {
@@ -754,8 +763,11 @@ const libvirtSocketPolicy = "[Socket]\nSocketUser=root\nSocketGroup=root\nSocket
 // the lock it shares with the other changes of the locks of root
 // (root_lock.go of the agent).
 const (
-	sealDisksUnit = "osixia-atoll-seal-disks.service"
-	rootLocksLock = "/run/osixia-atoll-root.lock"
+	// checkDisksUnit is required by the mount of data on a computer
+	// installed with an authenticated disk (osixia-atoll-install, disk.go).
+	checkDisksUnit = "osixia-atoll-check-disks.service"
+	sealDisksUnit  = "osixia-atoll-seal-disks.service"
+	rootLocksLock  = "/run/osixia-atoll-root.lock"
 )
 
 func treeFiles(public, osRelease string) []treeFile {
@@ -838,6 +850,26 @@ func treeFiles(public, osRelease string) []treeFile {
 			"CapabilityBoundingSet=CAP_SYS_ADMIN CAP_IPC_LOCK CAP_DAC_OVERRIDE\n" +
 			"ProtectSystem=strict\nReadWritePaths=/run/osixia-atoll " + rootLocksLock + " -/run/cryptsetup\n" +
 			"PrivateTmp=yes\nProtectHome=yes\nRestrictAddressFamilies=AF_UNIX\n" +
+			"ProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectControlGroups=yes\n" +
+			"RestrictRealtime=yes\nRestrictNamespaces=yes\nRestrictSUIDSGID=yes\nLockPersonality=yes\nSystemCallArchitectures=native\n" +
+			"SystemCallFilter=~@module @raw-io @reboot @swap @clock @cpu-emulation @debug @obsolete\nSystemCallErrorNumber=EPERM\n"},
+		// On a computer installed with an authenticated disk alone, whose
+		// mount of data requires it, in the /etc of root: root and data open
+		// with their integrity and its journal, or data does not mount and
+		// Atoll does not start (authenticated_disk.go of the agent, ARCHITECTURE.md
+		// 6.0.1, « Chiffrement authentifié »). Before local-fs.target, so
+		// before AppArmor loads any profile: none here, held by its unit
+		// alone. It only reads the tables of the device mapper.
+		{Path: "usr/lib/systemd/system/" + checkDisksUnit, Content: "[Unit]\n" +
+			"Description=Check that the disks of Osixia Atoll are authenticated\n" +
+			"DefaultDependencies=no\nRefuseManualStart=yes\n" +
+			"After=systemd-cryptsetup@osixia\\x2datoll\\x2ddata.service\n" +
+			"Before=local-fs.target shutdown.target\nConflicts=shutdown.target\n" +
+			"ConditionKernelCommandLine=!" + InstallFlag + "\n\n" +
+			"[Service]\nType=oneshot\nRemainAfterExit=yes\n" +
+			"ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --check-disks --installation=iso\n" +
+			"TimeoutStartSec=1min\nUMask=0077\nNoNewPrivileges=yes\nCapabilityBoundingSet=CAP_SYS_ADMIN\n" +
+			"ProtectSystem=strict\nProtectHome=yes\nRestrictAddressFamilies=AF_UNIX\n" +
 			"ProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectControlGroups=yes\n" +
 			"RestrictRealtime=yes\nRestrictNamespaces=yes\nRestrictSUIDSGID=yes\nLockPersonality=yes\nSystemCallArchitectures=native\n" +
 			"SystemCallFilter=~@module @raw-io @reboot @swap @clock @cpu-emulation @debug @obsolete\nSystemCallErrorNumber=EPERM\n"},

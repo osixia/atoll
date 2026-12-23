@@ -256,6 +256,12 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if !strong {
 		say("without the strengthened chain (%s): root and data in clear", weaker)
 	}
+	// again: the disk holds only an installation cut before its end.
+	again := false
+	authenticated := org != nil && org.AuthenticatedDisk
+	if err := authenticationPossible(authenticated, strong, weaker); err != nil {
+		return err
+	}
 	var target string
 	var settings *installv1.Choices
 	if org != nil {
@@ -270,7 +276,14 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		return stopped(installv1.StopKind_STOP_KIND_DISK, "Pas de disque où installer", diskWords(err), err)
 	}
 	if org != nil {
-		if target, err = automaticDisk(ctx, found, checkEmpty); err != nil {
+		if target, err = automaticDisk(ctx, found, func(ctx context.Context, disk string) error {
+			err := checkEmpty(ctx, disk)
+			if errors.Is(err, errNotEmpty) && unfinished(ctx, "/sys/block", disk) {
+				again = true
+				return nil
+			}
+			return err
+		}); err != nil {
 			return err
 		}
 	} else {
@@ -296,7 +309,10 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if err := beforeWrite(ctx, m, isoRepo, "/sys/block", isoDisk, target, sequences[target], org != nil, &sources, systemChain.checkTPM); err != nil {
 		return err
 	}
-	if settings != nil && settings.Erase {
+	if again {
+		say("/dev/%s holds an installation not finished: begun again", target)
+	}
+	if again || settings != nil && settings.Erase {
 		if err := eraseDisk(ctx, "/sys/block", target); err != nil {
 			return err
 		}
@@ -321,7 +337,13 @@ func install(ctx context.Context, w *window, cmdline string) error {
 			return err
 		}
 		defer wipeFile(keyFile)
-		if parts, err = partitionEncrypted(ctx, "/dev/"+target, keyFile); err != nil {
+		if authenticated {
+			say("root and data authenticated, as the organization file asks: every sector written once")
+			parts, err = partitionAuthenticated(ctx, "/dev/"+target, keyFile, w.protectProgress)
+		} else {
+			parts, err = partitionEncrypted(ctx, "/dev/"+target, keyFile)
+		}
+		if err != nil {
 			return written(err)
 		}
 		if err := provisionalLock(ctx, parts[rootLabel].Node, keyFile); err != nil {
@@ -336,6 +358,13 @@ func install(ctx context.Context, w *window, cmdline string) error {
 			return written(err)
 		}
 		defer closeData()
+		if authenticated {
+			for _, dev := range []string{rootDev, dataDev} {
+				if err := runCmd(ctx, "mkfs.ext4", "-q", "-O", "verity", dev); err != nil {
+					return written(err)
+				}
+			}
+		}
 	} else {
 		if parts, err = partition(ctx, "/dev/"+target); err != nil {
 			return written(err)
@@ -360,6 +389,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	mountData := dataMount
 	if strong {
 		mountData = dataMountEncrypted
+	}
+	if authenticated {
+		mountData = dataMountAuthenticated
 	}
 	if err := mountData(etc, parts[dataLabel].UUID); err != nil {
 		return written(err)
@@ -421,6 +453,11 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		for _, l := range []string{rootLabel, dataLabel} {
 			if err := killStartKey(ctx, parts[l].Node); err != nil {
 				say("start key of %s not wiped: %v", l, err)
+			}
+		}
+		if authenticated {
+			if err := finished(ctx, parts[rootLabel].Node); err != nil {
+				return written(err)
 			}
 		}
 		// The product's keys last, once the disk is ready: the firmware

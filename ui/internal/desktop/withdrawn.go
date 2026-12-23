@@ -14,13 +14,13 @@ import (
 	"github.com/osixia/atoll/ui/internal/islets"
 )
 
-// The islets the policy brought, no longer imposes and has erased
+// The islets the policy refuses, or brought and no longer imposes, and has erased
 // (ARCHITECTURE.md 8.5): osixia-atoll-agent decides it, closes them and
 // erases them; the interface forgets what it kept of them and tells the
 // person, until they have seen it.
 
 // WithdrawnIslet is one of them: Name, empty once unknown; Organization,
-// lifted by the MDM, otherwise by the administrator; Removed, once erased.
+// by the MDM, otherwise by the administrator; Removed, once erased.
 type WithdrawnIslet struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`

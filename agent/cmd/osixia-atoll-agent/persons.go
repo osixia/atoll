@@ -969,7 +969,7 @@ func withPersons(call func(context.Context, *agentv1.Request) *agentv1.Response,
 		case agentv1.Action_ACTION_ADD_PERSON:
 			switch {
 			case !act.allowed():
-				err = errReserved
+				err = refusedReserved()
 			case !act.iso:
 				err = errOnePerson
 			// A person added starts with no policy: the rules of another
@@ -984,7 +984,7 @@ func withPersons(call func(context.Context, *agentv1.Request) *agentv1.Response,
 			// of the Linux, never renamed here (ARCHITECTURE.md 2.1).
 			switch {
 			case !act.allowed():
-				err = errReserved
+				err = refusedReserved()
 			case !act.iso:
 				err = errAccountName
 			default:
@@ -993,7 +993,7 @@ func withPersons(call func(context.Context, *agentv1.Request) *agentv1.Response,
 		case agentv1.Action_ACTION_REMOVE_PERSON:
 			switch {
 			case act.allowed == nil || !act.allowed():
-				err = errReserved
+				err = refusedReserved()
 			// In an added session, the person of the account on the
 			// screen is that of this session, never removed by it; those
 			// of the other accounts are, by the administrator alone
@@ -1010,7 +1010,7 @@ func withPersons(call func(context.Context, *agentv1.Request) *agentv1.Response,
 		case agentv1.Action_ACTION_START_PERSON:
 			switch {
 			case !act.allowed():
-				err = errReserved
+				err = refusedReserved()
 			case !act.iso:
 				err = errOnePerson
 			default:

@@ -18,6 +18,7 @@ import (
 
 type SystemUpdate struct {
 	agentclient.SystemProgress
+	agentclient.SystemRestart
 	Prepared       string `json:"prepared,omitempty"`
 	Failed         string `json:"failed,omitempty"`
 	CheckedAt      int64  `json:"checkedAt"`
@@ -50,6 +51,9 @@ func (a *App) systemUpdateShown() *SystemUpdate {
 	if out.Version == "" && plan.SystemPrepared != "" {
 		out.Ready = true
 		out.Version = plan.SystemPrepared
+	}
+	if a.Agent != nil {
+		out.SystemRestart = a.Agent.SystemRestart()
 	}
 	out.PrepareAllowed = a.policy().SystemKeyAllowed()
 	return &out

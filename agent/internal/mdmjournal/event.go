@@ -34,8 +34,6 @@ var adminKinds = map[string]mdmreportv1.AdminKind{
 	"admin-code-changed":        mdmreportv1.AdminKind_ADMIN_KIND_CODE_CHANGED,
 	"admin-recovery-authorized": mdmreportv1.AdminKind_ADMIN_KIND_RECOVERY_AUTHORIZED,
 	"admin-initial-code-used":   mdmreportv1.AdminKind_ADMIN_KIND_INITIAL_CODE_USED,
-	"admin-key-registered":      mdmreportv1.AdminKind_ADMIN_KIND_KEY_REGISTERED,
-	"admin-key-removed":         mdmreportv1.AdminKind_ADMIN_KIND_KEY_REMOVED,
 	"admin-code-set":            mdmreportv1.AdminKind_ADMIN_KIND_CODE_SET,
 	"admin-code-removed":        mdmreportv1.AdminKind_ADMIN_KIND_CODE_REMOVED,
 	"admin-tpm-unlocked":        mdmreportv1.AdminKind_ADMIN_KIND_TPM_UNLOCKED,
@@ -102,13 +100,15 @@ func Event(r Record) (*mdmreportv1.AuditEvent, bool) {
 		return ""
 	}
 	if document, ok := policyDocuments[r.Kind]; ok {
-		e.Event = &mdmreportv1.AuditEvent_PolicyChange{PolicyChange: &mdmreportv1.PolicyChange{Document: document,
-			Session: checked("session", personID), AdminKey: checked("key", adminKey)}}
+		e.Event = &mdmreportv1.AuditEvent_PolicyChange{PolicyChange: &mdmreportv1.PolicyChange{Document: document, Session: checked("session", personID)}}
 		return e, true
 	}
 	if kind, ok := adminKinds[r.Kind]; ok {
 		e.Event = &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: kind,
-			Session: checked("session", personID), AdminKey: checked("key", adminKey), TargetKey: checked("target", adminKey)}}
+			Session: checked("session", personID)}}
+		return e, true
+	}
+	if securityEvent(e, r, checked) {
 		return e, true
 	}
 	switch r.Kind {

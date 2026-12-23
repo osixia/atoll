@@ -18,6 +18,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/contracts/buildinfo"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/policy"
@@ -35,6 +36,12 @@ type mdmStateSources struct {
 	// islets are the trusted environments (envlist.List.Entries): the
 	// islets of every person, those she added included.
 	islets func() []envlist.Entry
+	// waits is what the withdrawal of an islet of a person waits for
+	// (withdrawals.waitsFor); nil, unknown.
+	waits func(id, person string) mdmreportv1.WithdrawalWait
+	// erased are the islets a policy had erased, until an exchange took
+	// them (envlist.List.Erased, ErasedGiven); nil, none.
+	erased func() []envlist.Erased
 	// adminCode tells whether an administrator code is set
 	// (admin.State.Protected).
 	adminCode func() bool
@@ -51,6 +58,9 @@ type mdmStateSources struct {
 	// updates is the state of the updates, on our ISO; nil in an added
 	// session, whose distribution updates itself.
 	updates *isletupdate.State
+	// install is the delay to restart in for the update ready
+	// (systemInstall.State); nil, or giving nil, none.
+	install func() *agentv1.SystemInstall
 	bootID  func() string
 	// disk is a folder of the disk whose free space is given: that of the
 	// vaults and of the islets.
@@ -61,7 +71,10 @@ type mdmStateSources struct {
 	// journal is the outage of the journal under way, or the last one
 	// (journalout.Writer.Last); nil, or giving nil, none.
 	journal func() *journalout.Outage
-	now     func() time.Time
+	// authenticated is the authenticated disk; nil, none
+	// (authenticated_disk.go).
+	authenticated *diskState
+	now           func() time.Time
 }
 
 // mdmState is the state given to the MDM, assembled now.
@@ -98,6 +111,10 @@ func (s mdmStateSources) inputs() mdmreport.Inputs {
 	if s.journal != nil {
 		in.Journal = journalOutage(s.journal())
 	}
+	if d := s.authenticated; d != nil {
+		in.Protections.DiskAuthenticated, in.Protections.DiskAuthenticationAsked = d.authenticated, d.asked.Load()
+		in.DiskDamaged = d.damaged.Load()
+	}
 	return in
 }
 
@@ -126,6 +143,10 @@ func (s mdmStateSources) protections() mdmreport.Protections {
 // knows of her (policystore.Store.MDMOrigin) and her islets.
 func (s mdmStateSources) peopleOf() []mdmreport.Person {
 	islets := s.islets()
+	var erased []envlist.Erased
+	if s.erased != nil {
+		erased = s.erased()
+	}
 	var out []mdmreport.Person
 	for _, p := range s.people.started() {
 		person := mdmreport.Person{ID: p.id, Started: p.started, PolicyRevision: s.policies.MDMRevision(policy.MDMPerson, p.id)}
@@ -138,11 +159,33 @@ func (s mdmStateSources) peopleOf() []mdmreport.Person {
 			// An islet without a verified image has no name to give
 			// (mdmreport.State gives it unverified).
 			named := policy.NamedIslet(e.ID, e.Instance, e.Publisher, e.PublisherIslet, true)
-			person.Islets = append(person.Islets, mdmreport.Islet{Key: e.Instance, Image: named.Image, Version: e.Version, Imposed: effective.Required(named)})
+			islet := mdmreport.Islet{Key: e.Instance, Image: named.Image, Version: e.Version, Imposed: effective.Required(named)}
+			if e.Withdraw != "" {
+				islet.Withdrawal = &mdmreport.Withdrawal{Reason: withdrawalReason(effective.Refused(named))}
+				if s.waits != nil {
+					islet.Withdrawal.Waits = s.waits(e.ID, e.Person)
+				}
+			}
+			person.Islets = append(person.Islets, islet)
+		}
+		for _, x := range erased {
+			if x.Person != p.id {
+				continue
+			}
+			named := policy.NamedIslet("", x.Instance, x.Publisher, x.PublisherIslet, true)
+			person.Erased = append(person.Erased, mdmreport.Erased{Key: x.Instance, Image: named.Image, Version: x.Version,
+				Reason: withdrawalReason(x.Forbidden), At: time.Unix(x.ErasedUnix, 0)})
 		}
 		out = append(out, person)
 	}
 	return out
+}
+
+func withdrawalReason(forbidden bool) mdmreportv1.WithdrawalReason {
+	if forbidden {
+		return mdmreportv1.WithdrawalReason_WITHDRAWAL_REASON_FORBIDDEN
+	}
+	return mdmreportv1.WithdrawalReason_WITHDRAWAL_REASON_NO_LONGER_IMPOSED
 }
 
 type personStarted struct {
@@ -175,7 +218,16 @@ func (s mdmStateSources) update() *mdmreport.Update {
 	case b.Version != "" && b.Failed:
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_FAILED, Version: b.Version}
 	case b.Trial():
-		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING, Version: b.Version}
+		u := &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING, Version: b.Version}
+		if b.ReadyUnix > 0 {
+			u.Ready = time.Unix(b.ReadyUnix, 0)
+		}
+		if s.install != nil {
+			if i := s.install(); i != nil {
+				u.RestartUntil, u.Blocked = time.Unix(i.UntilUnix, 0), i.Blocked
+			}
+		}
+		return u
 	}
 	if v := s.updates.SystemOffer(); v != "" {
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE, Version: v}

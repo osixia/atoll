@@ -297,8 +297,8 @@ func TestOfficeDirect(t *testing.T) {
 	}
 	present.Store(true)
 	waitPresence(t, l, vpns)
-	if v.Link != "internal" || len(vm.config.GetTunnels()) != 0 || len(fw.plans[len(fw.plans)-1].Servers) != 0 {
-		t.Fatalf("at the office: link %s, tunnels %v, servers %v", v.Link, vm.config.GetTunnels(), fw.plans[len(fw.plans)-1].Servers)
+	if v.Link != "internal" || len(vm.config.GetTunnels()) != 0 || len(fw.plans[len(fw.plans)-1].TunnelServers) != 0 {
+		t.Fatalf("at the office: link %s, tunnels %v, servers %v", v.Link, vm.config.GetTunnels(), fw.plans[len(fw.plans)-1].TunnelServers)
 	}
 	if !slices.Equal(fw.plans[len(fw.plans)-1].Environments[0].Internal, []string{"10.9.0.0/24"}) {
 		t.Fatalf("destinations at the office %v", fw.plans[len(fw.plans)-1].Environments[0])

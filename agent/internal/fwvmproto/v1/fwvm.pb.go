@@ -315,7 +315,7 @@ type Plan struct {
 	Resolvers []string `protobuf:"bytes,5,rep,name=resolvers,proto3" json:"resolvers,omitempty"`
 	// The servers of the tunnels, the only destinations of the encrypted side
 	// of the VPN VM.
-	Servers       []*Server `protobuf:"bytes,6,rep,name=servers,proto3" json:"servers,omitempty"`
+	TunnelServers []*Server `protobuf:"bytes,6,rep,name=tunnel_servers,json=tunnelServers,proto3" json:"tunnel_servers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -378,9 +378,9 @@ func (x *Plan) GetResolvers() []string {
 	return nil
 }
 
-func (x *Plan) GetServers() []*Server {
+func (x *Plan) GetTunnelServers() []*Server {
 	if x != nil {
-		return x.Servers
+		return x.TunnelServers
 	}
 	return nil
 }
@@ -718,15 +718,15 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	"\vHostMessage\x120\n" +
 	"\x04plan\x18\x01 \x01(\v2\x1a.osixia.atoll.fwvm.v1.PlanH\x00R\x04plan\x12\x16\n" +
 	"\x05clock\x18\x02 \x01(\x03H\x00R\x05clockB\x06\n" +
-	"\x04body\"\xe1\x01\n" +
+	"\x04body\"\xf7\x01\n" +
 	"\x04Plan\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
 	"generation\x12\x16\n" +
 	"\x06closed\x18\x02 \x01(\bR\x06closed\x12E\n" +
 	"\fenvironments\x18\x03 \x03(\v2!.osixia.atoll.fwvm.v1.EnvironmentR\fenvironments\x12\x1c\n" +
-	"\tresolvers\x18\x05 \x03(\tR\tresolvers\x126\n" +
-	"\aservers\x18\x06 \x03(\v2\x1c.osixia.atoll.fwvm.v1.ServerR\aserversJ\x04\b\x04\x10\x05\"<\n" +
+	"\tresolvers\x18\x05 \x03(\tR\tresolvers\x12C\n" +
+	"\x0etunnel_servers\x18\x06 \x03(\v2\x1c.osixia.atoll.fwvm.v1.ServerR\rtunnelServersJ\x04\b\x04\x10\x05R\aservers\"<\n" +
 	"\x06Server\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\"\xd8\x02\n" +
@@ -782,7 +782,7 @@ var file_osixia_atoll_fwvm_v1_fwvm_proto_depIdxs = []int32{
 	2, // 1: osixia.atoll.fwvm.v1.VmMessage.status:type_name -> osixia.atoll.fwvm.v1.Status
 	4, // 2: osixia.atoll.fwvm.v1.HostMessage.plan:type_name -> osixia.atoll.fwvm.v1.Plan
 	6, // 3: osixia.atoll.fwvm.v1.Plan.environments:type_name -> osixia.atoll.fwvm.v1.Environment
-	5, // 4: osixia.atoll.fwvm.v1.Plan.servers:type_name -> osixia.atoll.fwvm.v1.Server
+	5, // 4: osixia.atoll.fwvm.v1.Plan.tunnel_servers:type_name -> osixia.atoll.fwvm.v1.Server
 	7, // 5: osixia.atoll.fwvm.v1.Environment.dns:type_name -> osixia.atoll.fwvm.v1.DnsRoute
 	6, // [6:6] is the sub-list for method output_type
 	6, // [6:6] is the sub-list for method input_type

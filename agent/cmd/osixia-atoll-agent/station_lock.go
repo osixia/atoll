@@ -543,6 +543,33 @@ func (l *stationLock) TurnOffNow() error {
 	return nil
 }
 
+// TurnOffUnanswered turns the computer off as at the end of a lock, the
+// question of the power key left unanswered (ARCHITECTURE.md 11.1.2,
+// « Bouton d’alimentation »): nobody is there, the administrator mode
+// closes and osixia-atoll-agent does the rest (unattendedOff), once however
+// often it is asked. Refused locked, or the lid closed: the question does
+// not show then.
+func (l *stationLock) TurnOffUnanswered() error {
+	l.mu.Lock()
+	switch l.phase {
+	case agentv1.StationLock_PHASE_OFF:
+		l.mu.Unlock()
+		return nil
+	case agentv1.StationLock_PHASE_UNSPECIFIED:
+	default:
+		l.mu.Unlock()
+		return errStationLocked
+	}
+	log.Printf("lock: turned off, the power key unanswered")
+	l.set(agentv1.StationLock_PHASE_OFF)
+	l.mu.Unlock()
+	if l.adminLock != nil {
+		l.adminLock()
+	}
+	l.tell()
+	return nil
+}
+
 var (
 	errNotLocked     = errors.New("Cet ordinateur n’est pas verrouillé.")
 	errTurningOff    = errors.New("L’ordinateur s’éteint : vous retrouverez tout au rallumage.")
@@ -587,7 +614,7 @@ func (l *stationLock) Recover(ctx context.Context, v *vaults, r *agentv1.Request
 	var code string
 	var err error
 	if r.AdminCurrentCode != "" {
-		err = v.recoverByAdministrator(ctx, r.AdminCurrentCode, adminKeyPIN(r), r.VaultSecret, r.VaultUseKey, true)
+		err = v.recoverByAdministrator(ctx, r.AdminCurrentCode, r.VaultSecret, r.VaultUseKey, true)
 	} else {
 		code, err = v.recover(ctx, r.VaultRecovery, r.VaultSecret, r.VaultUseKey, true)
 	}
@@ -704,6 +731,8 @@ func withStationLock(call func(context.Context, *agentv1.Request) *agentv1.Respo
 			err = l.StayAwake(r.StayAwake)
 		case agentv1.Action_ACTION_TURN_OFF_LOCKED:
 			err = l.TurnOffNow()
+		case agentv1.Action_ACTION_TURN_OFF_UNANSWERED:
+			err = l.TurnOffUnanswered()
 		case agentv1.Action_ACTION_UNLOCK:
 			err = l.Unlock(ctx, v, r.VaultSecret)
 			r.VaultSecret = ""
@@ -713,7 +742,7 @@ func withStationLock(call func(context.Context, *agentv1.Request) *agentv1.Respo
 			err = l.spaceReleased(r.SpaceReleasedLock)
 		case agentv1.Action_ACTION_RECOVER_VAULT:
 			recovery, err = l.Recover(ctx, v, r)
-			r.VaultSecret, r.VaultRecovery, r.AdminCurrentCode, r.AdminKeyCode = "", "", "", ""
+			r.VaultSecret, r.VaultRecovery, r.AdminCurrentCode = "", "", ""
 		default:
 			if stationWorkAction(r.Action) {
 				var end func()

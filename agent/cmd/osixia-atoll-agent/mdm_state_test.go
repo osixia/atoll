@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +69,7 @@ func mdmStateFixture(t *testing.T) (mdmStateSources, string, string) {
 		{ID: "windows", Index: 0},
 		{ID: "islet-a", Islet: true, Person: managedID, Publisher: "osixia", PublisherIslet: "windows", Instance: "mes-impots", Version: "11"},
 		{ID: "islet-b", Islet: true, Person: managedID, Instance: "photos-de-lucie", Version: "1.0"},
-		{ID: "islet-c", Islet: true, Person: localID, Publisher: "osixia", PublisherIslet: "debian", Instance: "travail", Version: "13.2"},
+		{ID: "islet-c", Islet: true, Person: localID, Publisher: "osixia", PublisherIslet: "debian", Instance: "travail", Version: "13.2", Withdraw: envlist.ByAdministrator},
 	}
 	release := filepath.Join(dir, "os-release")
 	os.WriteFile(release, []byte("ID=osixia-atoll\nVERSION_ID=13\nIMAGE_VERSION=\"2026.12.1\"\n"), 0o644)
@@ -76,7 +77,13 @@ func mdmStateFixture(t *testing.T) (mdmStateSources, string, string) {
 	now := time.Unix(1790000000, 0)
 	return mdmStateSources{
 		iso: true, policies: store, people: people,
-		islets:    func() []envlist.Entry { return islets },
+		islets: func() []envlist.Entry { return islets },
+		waits: func(id, person string) mdmreportv1.WithdrawalWait {
+			return mdmreportv1.WithdrawalWait_WITHDRAWAL_WAIT_SPACE
+		},
+		erased: func() []envlist.Erased {
+			return []envlist.Erased{{Person: localID, Instance: "web", Publisher: "osixia", PublisherIslet: "internet", Version: "3", Forbidden: true, ErasedUnix: 1790000001}}
+		},
 		adminCode: func() bool { return true },
 		seal:      encrypted, firmware: factsFirmware(t, "2"), osRelease: release,
 		systemImages: map[mdmreportv1.SystemVm]string{
@@ -128,6 +135,12 @@ func TestMDMState(t *testing.T) {
 		local.Islets[0].Key != "travail" || !local.Islets[0].Imposed || local.Islets[0].Version != "13.2" {
 		t.Fatalf("person added here: %v", local)
 	}
+	if w := local.Islets[0].Withdrawal; w.GetReason() != mdmreportv1.WithdrawalReason_WITHDRAWAL_REASON_NO_LONGER_IMPOSED || w.GetWaits() != mdmreportv1.WithdrawalWait_WITHDRAWAL_WAIT_SPACE || managed.Islets[1].Withdrawal != nil {
+		t.Fatalf("withdrawals: %v, %v", w, managed.Islets)
+	}
+	if e := local.ErasedIslets; len(managed.ErasedIslets) != 0 || len(e) != 1 || e[0].Key != "web" || e[0].Image != "osixia/internet" || e[0].Reason != mdmreportv1.WithdrawalReason_WITHDRAWAL_REASON_FORBIDDEN || e[0].ErasedUnix != 1790000001 {
+		t.Fatalf("erased: %v", e)
+	}
 	b, err := proto.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -177,6 +190,19 @@ func TestMDMStateUpdate(t *testing.T) {
 	}
 	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING || u.DeferredUntilUnix != 0 {
 		t.Fatalf("pending: %v", u)
+	}
+	// Since when it is ready, and the delay to restart when there is one.
+	if err := updates.Published(now, testBootID); err != nil {
+		t.Fatal(err)
+	}
+	if u := sources.mdmState().Update; u.ReadySinceUnix != now.Unix() || u.RestartUntilUnix != 0 || u.OpeningsBlocked {
+		t.Fatalf("ready: %v", u)
+	}
+	sources.install = func() *agentv1.SystemInstall {
+		return &agentv1.SystemInstall{UntilUnix: now.Unix() + 60, Soon: true, Blocked: true}
+	}
+	if u := sources.mdmState().Update; u.RestartUntilUnix != now.Unix()+60 || !u.OpeningsBlocked {
+		t.Fatalf("restart asked: %v", u)
 	}
 	if err := updates.BootResult(now, commit, false); err != nil {
 		t.Fatal(err)

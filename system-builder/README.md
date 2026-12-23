@@ -377,3 +377,7 @@ manifeste, et l’ISO le scelle avec lui. Un fichier fait avec
 `-administrator-code FICHIER` (réservé au compte, première ligne) y met
 l’empreinte d’un code administrateur initial, de 16 caractères au moins,
 reconnu au premier usage sur chaque ordinateur : le changer après la remise.
+`-authenticated-disk` demande le disque authentifié (ARCHITECTURE.md 6.0.1,
+« Chiffrement authentifié ») : l’installation, bien plus longue, écrit tout le
+disque et s’arrête sur un ordinateur sans la chaîne renforcée. Donnée après
+l’installation, l’option ne change pas le disque.

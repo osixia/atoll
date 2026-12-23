@@ -53,6 +53,11 @@ message Organization {
   // configurations and the policies; without an MDM, the key of
   // osixia-atoll-org that signs this file.
   repeated bytes authorities = 9;
+  // With an MDM or without, root and data authenticated besides encrypted
+  // (ARCHITECTURE.md 6.0.1, « Chiffrement authentifié »): read by the
+  // installation, before it writes anything, and by it alone; a file taken
+  // later changes nothing on the disk, and osixia-atoll-agent says so.
+  bool authenticated_disk = 10;
 }
 
 message Mdm {

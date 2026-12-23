@@ -3,13 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
+import { MiniConnection } from '@/components/mini-connection';
 import { HostInternetSection, UsersStep, VPNManagement } from '@/components/vpn-management';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ComputerNetwork, PlaceConfig, State } from '@/bridge';
 
 const request = '-----BEGIN CERTIFICATE REQUEST-----\nAA==\n-----END CERTIFICATE REQUEST-----\n';
 const own = (until: number, asked = request): ComputerNetwork => ({
-  name: 'Siège', endpoint: 'vpn.example.org:500', peerKey: '', publicKey: '', addresses: [], link: 'off', failure: '',
+  id: '000000000000', allowedIPs: ['0.0.0.0/0'], name: 'Siège', endpoint: 'vpn.example.org:500', peerKey: '', publicKey: '', addresses: [], link: 'off', failure: '',
   certificate: {serverId: 'vpn.example.org', request: asked, until},
 });
 // The person uses the same server by account.
@@ -58,7 +59,7 @@ test('the network a configuration gives the computer alone is enrolled beside it
   } finally { view.unmount(); }
 });
 
-const wireguard = (addresses: string[]): ComputerNetwork => ({name: 'Siège', endpoint: 'vpn.example.org:51820', peerKey: 'server', publicKey: 'computer-key', addresses, link: 'on', failure: ''});
+const wireguard = (addresses: string[]): ComputerNetwork => ({id: '000000000000', allowedIPs: ['0.0.0.0/0'], name: 'Siège', endpoint: 'vpn.example.org:51820', peerKey: 'server', publicKey: 'computer-key', addresses, link: 'on', failure: ''});
 const button = (label: string) => [...document.querySelectorAll('button')].filter(b => b.textContent === label);
 const text = () => document.body.textContent ?? '';
 
@@ -176,4 +177,33 @@ test('the person gives the algorithms of their own network', async () => {
     await act(async () => { document.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true})); });
     assert.deepEqual(saved?.ikev2?.algorithms, {ike: ['aes256gcm16-prfsha256-ecp256', 'aes256-sha256-ecp384'], esp: ['aes256gcm16'], signatures: []});
   } finally { view.unmount(); (window as {go?: unknown}).go = before; }
+});
+
+// On a screen without islet, the compact view of the network tells the
+// state of the private network of the computer (ARCHITECTURE.md 9).
+test('the compact view of the network says when the network of the computer does not come up', () => {
+  const panel = (computer: ComputerNetwork, link = computer.link) => {
+    const s = state({...computer, link}, false);
+    return <TooltipProvider><MiniConnection busy={false} run={run} state={{...s, vpn: {...s.vpn, tunnelsOnly: ['_host']}, environment: '', environmentNetwork: {}, portal: {}, internet: 'full', ethernet: [], networks: [], wifiRadio: {},
+      tunnels: [{id: computer.id, name: computer.name, link, failure: '', idle: false, uses: [{environment: '_host', required: true, on: false}]}]} as unknown as State}/></TooltipProvider>;
+  };
+  const wire = wireguard(['10.8.0.12/32']);
+  const view = render(panel(wire));
+  try {
+    assert.ok(text().includes('Accessible par Siège') && !text().includes('Cet ordinateur n’a'));
+    // Its Internet is not to be turned on beside it.
+    assert.ok(!document.querySelector('[aria-label="Internet pour Cet ordinateur"]'));
+    view.rerender(panel(wire, 'failed'));
+    assert.ok(text().includes('Cet ordinateur n’a plus de réseau') && text().includes('L’accès à distance de Siège ne fonctionne pas.') && text().includes('Inaccessible par Siège'));
+    assert.equal(button('Réessayer').length, 1);
+    // Without its address or its certificate, trying again is of no use.
+    for (const waiting of [{...wireguard([]), link: 'off'}, own(0), own(inDays(-1))]) {
+      view.rerender(panel(waiting));
+      assert.ok(text().includes('Cet ordinateur n’a pas de réseau') && text().includes('La page Réseau dit ce qu’il attend.') && text().includes('En attente de Siège'));
+      assert.equal(button('Réessayer').length, 0);
+    }
+    // Leading to some addresses only: no Internet, and none to turn on.
+    view.rerender(panel({...wire, allowedIPs: ['10.0.0.0/8']}));
+    assert.ok(!text().includes('Accessible par') && !document.querySelector('[aria-label="Internet pour Cet ordinateur"]'));
+  } finally { view.unmount(); }
 });

@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { PersonStanding, Ban, BatteryWarning, Clock, Image, Keyboard, LifeBuoy, MemoryStick, RefreshCw, ScrollText, Unplug, Usb } from 'lucide-react';
 import { api, voiceSpeedLimits, type BatteryRule, type ComputerLimit, type HardwareKind, type Panel, type State, type UpdateRule, type USBFile } from '@/bridge';
 import { StartLock } from '@/components/admin-rules';
 import { lockedForAll, type SettingKey } from '@/lib/organization';
 import { SliderRow } from '@/components/keyboard-card';
 import { AdminCodeSection, useReserved } from '@/components/admin';
-import { AdminKeySection } from '@/components/admin-key';
+import { CodeShown } from '@/components/code-shown';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import type { PageTab } from '@/components/page-tabs';
 import { PersonsSection } from '@/components/persons';
 import { PolicyCatalogsSection } from '@/components/policy-catalogs';
@@ -53,7 +54,6 @@ export function AdministrationTab({panel, state, busy, run}: {
     <div className="grid min-w-0 content-start gap-8">{left}</div>
     <div className="grid min-w-0 content-start gap-8">{right}</div>
   </div>;
-  const reserved = useReserved(state);
   return <>
     {panel === 'organization' && columns(<>
       <OrganizationSection state={state} busy={busy} run={run}/>
@@ -86,8 +86,6 @@ export function AdministrationTab({panel, state, busy, run}: {
     {panel === 'transfer' && columns(<ImportSection state={state} busy={busy} run={run}/>, <ExportSection state={state} busy={busy} run={run}/>)}
     {panel === 'administration' && <div className="grid max-w-3xl gap-8">
       <AdminCodeSection state={state} busy={busy} run={run}/>
-      <AdminKeySection state={state} busy={busy} run={run} guard={reserved.guard}/>
-      {reserved.dialog}
     </div>}
   </>;
 }
@@ -192,7 +190,7 @@ function LimitRow({state, busy, run, name, title, description}: {
   </SettingsRow>;
 }
 
-const updateRuleKeys: Record<UpdateRule, SettingKey> = {checkHours: 'updateCheckHours', bootMinutes: 'updateBootMinutes', downloadDeferral: 'updateDownloadDeferral', maxAge: 'updateMaxAge'};
+const updateRuleKeys: Record<UpdateRule, SettingKey> = {checkHours: 'updateCheckHours', bootMinutes: 'updateBootMinutes', downloadDeferral: 'updateDownloadDeferral', maxAge: 'updateMaxAge', installDays: 'updateInstallDays'};
 
 // The rules of the updates of the islets of this computer, the same for
 // every person: when to search, and their delays (ARCHITECTURE.md 13.3).
@@ -218,6 +216,9 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
       description="Temps laissé pour reporter les mises à jour des îlots, quand le report est autorisé."/>
     {row('downloadDeferral', 'Reporter le téléchargement', 'Utile sur une connexion lente ou payante.', rules.deferralChoices, daysLabel)}
     {row('maxAge', 'Au plus tard', state.systemUpdate ? 'Passé ce délai depuis la dernière mise à jour réussie d’Osixia Atoll, vous ne pouvez plus reporter la suivante.' : 'Après ce délai, les mises à jour disponibles se téléchargent automatiquement.', rules.maxAgeChoices, daysLabel)}
+    {rules.installDaysChoices && row('installDays', 'Obliger à redémarrer',
+      'Une fois une mise à jour d’Osixia Atoll prête, passé ce délai, aucun îlot ne s’ouvre tant que cet ordinateur n’a pas redémarré. Les îlots ouverts le restent.',
+      rules.installDaysChoices, value => value === 0 ? 'Jamais' : `Après ${daysLabel(value)}`)}
   </SettingsSection>;
 }
 
@@ -330,6 +331,12 @@ export function BlockedModulesSection({state, busy, run}: {state: State; busy: b
 // osixia-atoll-agent sealing the journal and, for an organisation that
 // manages the computer, keeping a copy for it.
 export function JournalSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const [journalKey, setJournalKey] = useState('');
+  // Turned on here: its key shows as soon as osixia-atoll-agent has made it,
+  // a moment later. Otherwise (an import, a restart before), when asked.
+  const [asked, setAsked] = useState(false);
+  const show = () => { setAsked(false); void run(async () => setJournalKey(await api().TakeJournalKey())); };
+  useEffect(() => { if (asked && state.journalKeyWaiting && !busy) show(); }, [asked, state.journalKeyWaiting, busy]);
   if (state.secureJournal === undefined || state.secureJournal === null) return null;
   const retention = state.journalRetention;
   return <SettingsSection icon={<ScrollText/>} title="Journal">
@@ -343,9 +350,38 @@ export function JournalSection({state, busy, run}: {state: State; busy: boolean;
     <SettingsRow title="Sceller le journal de cet ordinateur" htmlFor="secure-journal" whole
       description={lockedDescription(state, 'secureJournal', 'Une modification du journal se voit. Si une organisation gère cet ordinateur, elle en reçoit une copie.')}>
       <Switch id="secure-journal" checked={state.secureJournal} disabled={busy || lockedForAll(state, 'secureJournal')}
-        onCheckedChange={next => void run(() => api().SetSecureJournal(next))}/>
+        onCheckedChange={next => { setAsked(next); void run(() => api().SetSecureJournal(next)); }}/>
     </SettingsRow>
+    {state.journalKeyWaiting && <SettingsRow title="Clé de vérification du journal" description="Elle sert à vérifier que le journal n’a pas été modifié. Elle ne s’affiche qu’une fois.">
+      <Button size="sm" disabled={busy} onClick={show}>Afficher la clé</Button>
+    </SettingsRow>}
+    <JournalKeyDialog code={journalKey} onClose={() => setJournalKey('')}/>
   </SettingsSection>;
+}
+
+// The verification key of the secure journal, shown once, noted as a
+// recovery code: never closed by a click beside it.
+function JournalKeyDialog({code, onClose}: {code: string; onClose(): void}) {
+  const [noted, setNoted] = useState(false);
+  const id = useId();
+  useEffect(() => setNoted(false), [code]);
+  const stay = (event: Event) => event.preventDefault();
+  return <Dialog open={!!code} onOpenChange={next => { if (!next) onClose(); }}>
+    <DialogContent onInteractOutside={stay} onEscapeKeyDown={stay}>
+      <DialogHeader>
+        <DialogTitle>Clé de vérification du journal</DialogTitle>
+        <DialogDescription>Notez cette clé : elle ne s’affichera plus. Elle sert à vérifier que le journal de cet ordinateur n’a pas été modifié.</DialogDescription>
+      </DialogHeader>
+      {code && <CodeShown code={code} label="Clé de vérification" exact/>}
+      <div className="flex items-center gap-3">
+        <Checkbox id={id} checked={noted} onCheckedChange={value => setNoted(value === true)}/>
+        <Label htmlFor={id} className="font-normal">J’ai noté cette clé et je la range loin de cet ordinateur</Label>
+      </div>
+      <DialogFooter>
+        <Button disabled={!noted} onClick={onClose}>Terminé</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
 }
 
 // retentionWords says days in months or years, as the choices offered

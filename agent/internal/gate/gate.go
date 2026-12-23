@@ -316,7 +316,7 @@ func (g *Gate) Rules(plan *fwvmv1.Plan) string {
 		}
 		rule("input iifname %q ct state established,related accept", clear)
 		var sources []string
-		for _, s := range plan.Servers {
+		for _, s := range plan.TunnelServers {
 			server, err1 := netip.ParseAddrPort(s.Endpoint)
 			source, err2 := netip.ParseAddr(s.Source)
 			if err1 != nil || err2 != nil {

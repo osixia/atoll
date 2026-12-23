@@ -1,3 +1,4 @@
+import { RestartNotice } from '@/components/restart-update';
 import { useState } from 'react';
 import { Check, Plus, TriangleAlert } from 'lucide-react';
 import { api, type EnvironmentStatus, type State } from '@/bridge';
@@ -58,6 +59,7 @@ export function MiniEnvironments({state, busy, run}: {state: State; busy: boolea
   // No arrows: the full window opens from « Osixia Atoll », in the middle of
   // the bar.
   return <MiniView title={title}>
+    <RestartNotice state={state} busy={busy} run={run}/>
     {/* Before the first islet, the same invitation as home; adding opens
         the full window there with its dialog, too large for this view. */}
     {state.environments.length === 0 ? <FirstIslet state={state}

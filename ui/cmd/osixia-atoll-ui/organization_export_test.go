@@ -19,6 +19,12 @@ func TestOrganizationExportShown(t *testing.T) {
 	if v := installView(&installv1.State{Phase: installv1.Phase_PHASE_INSTALLING}); v.ExportPercent != nil {
 		t.Fatal("installation: shown without a copy")
 	}
+	if v := installView(&installv1.State{Phase: installv1.Phase_PHASE_INSTALLING, ProtectPercent: proto.Uint32(0), ProtectMinutes: 23}); v.ProtectPercent == nil || *v.ProtectPercent != 0 || v.ProtectMinutes != 23 {
+		t.Fatal("installation: protected disk not shown")
+	}
+	if v := installView(&installv1.State{Phase: installv1.Phase_PHASE_INSTALLING}); v.ProtectPercent != nil {
+		t.Fatal("installation: protected disk shown without one")
+	}
 	var emitted []VaultView
 	v := &VaultAPI{emit: func(view VaultView) { emitted = append(emitted, view) }}
 	v.setOrganizationExport(40)

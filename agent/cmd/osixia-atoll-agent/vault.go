@@ -181,11 +181,6 @@ type vaults struct {
 	keys    *keyStore
 	fido    fido2.Tool
 	holdKey func() (path string, release func(), err error)
-	// keyStart is the wait for a key of the administrator before the
-	// opening (admin_key_start.go); nil without.
-	keyStart *adminKeyStart
-	// keyGestures are the gestures that ask that key (admin_key_session.go).
-	keyGestures adminKeyGestures
 	// keyDown tells whether what reads the keys does not run (keyReach.down).
 	keyDown func() bool
 	// keyPresence names the keys plugged in, each name new at each plug,
@@ -224,6 +219,11 @@ type vaults struct {
 	suspendOn      bool
 	suspended      atomic.Bool
 	foundSuspended func()
+	// marks tells the closings nobody wrote (vault_audit.go), nil without;
+	// closingFor is why the vault is being closed, empty otherwise, with
+	// v.mu held.
+	marks      *vaultMarks
+	closingFor closeReason
 }
 
 // Locked tells whether the vault is not open:
@@ -659,6 +659,9 @@ func (v *vaults) Create(ctx context.Context, secret string, useKey bool) error {
 			}
 			err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CREATE, Secret: given, Recovery: key, Token: token, TokenKey: recoverykey.Print(public)})
 			finish(err)
+			if err == nil {
+				v.auditCreated()
+			}
 			return err
 		}
 	}
@@ -676,6 +679,7 @@ func (v *vaults) Create(ctx context.Context, secret string, useKey bool) error {
 	finish(err)
 	if err == nil {
 		v.pending = ""
+		v.auditCreated()
 	}
 	return err
 }
@@ -696,14 +700,14 @@ func sealedRecovery(public []byte) (key, token []byte, err error) {
 // code being the administrator code, its tries counted by the mode; the
 // person chooses secret, and a new recovery key, sealed again, replaces
 // the one used.
-func (v *vaults) RecoverByAdministrator(ctx context.Context, code, keyPIN, secret string, useKey bool) error {
-	return v.recoverByAdministrator(ctx, code, keyPIN, secret, useKey, false)
+func (v *vaults) RecoverByAdministrator(ctx context.Context, code, secret string, useKey bool) error {
+	return v.recoverByAdministrator(ctx, code, secret, useKey, false)
 }
 
 // recoverByAdministrator is RecoverByAdministrator; whileLocked: the
 // computer locked, the vault open is recovered as it stays (ARCHITECTURE.md
 // 11.1.3).
-func (v *vaults) recoverByAdministrator(ctx context.Context, code, keyPIN, secret string, useKey, whileLocked bool) (err error) {
+func (v *vaults) recoverByAdministrator(ctx context.Context, code, secret string, useKey, whileLocked bool) (err error) {
 	mode, err := v.newMode(useKey, v.pins.Available())
 	if err != nil {
 		return err
@@ -719,14 +723,7 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, keyPIN, secre
 	v.dropChange()
 	v.recovery.mu.Lock()
 	defer v.recovery.mu.Unlock()
-	// The key of the administrator too, when the computer requires one
-	// (ARCHITECTURE.md 12.10), under the lock of the vaults held.
-	adminKey := false
-	private, err := v.recovery.privateProved(ctx, code, keyPIN, func(ctx context.Context, pin string, keys []admin.SecurityKey) (string, error) {
-		id, err := v.proveAdminKeyHeld(ctx, pin, keys)
-		adminKey = err == nil
-		return id, err
-	})
+	private, err := v.recovery.recovering(code)
 	if err != nil {
 		return err
 	}
@@ -742,13 +739,6 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, keyPIN, secre
 		return errVaultFailed
 	}
 	defer clear(former)
-	// One key plugged in at a time: that of the administrator just served,
-	// that of the person comes in its place.
-	if adminKey && mode == modeKey {
-		if err := v.waitPersonKey(ctx); err != nil {
-			return err
-		}
-	}
 	// Locked, the vault suspended is given its key back by the recovery
 	// key before anything else (vault_suspend.go); what fails after
 	// suspends it again.
@@ -783,6 +773,8 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, keyPIN, secre
 		return errVaultOpen
 	}
 	if err == nil {
+		// Without a try of a code of the person: its opening is written here.
+		auditCode("vault-code", v.person(), " use="+string(useRecover)+" by=administrator", nil)
 		// Its token for the key of now: a former one may go.
 		v.recovery.forgetLocked(ctx)
 	}
@@ -1227,11 +1219,10 @@ func (v *vaults) changeKeyPIN(ctx context.Context, person, current, next string)
 	return nil
 }
 
-// ResetTPM ends the wait of the TPM by the administrator code, and the key
-// of the administrator under its code (keyPIN) when the computer requires
-// one, for the person to try her PIN again: once the TPM lets that code be
-// checked (recovery_key.go).
-func (v *vaults) ResetTPM(ctx context.Context, code, keyPIN string) error {
+// ResetTPM ends the wait of the TPM by the administrator code, for the
+// person to try her PIN again: once the TPM lets that code be checked
+// (recovery_key.go).
+func (v *vaults) ResetTPM(code string) error {
 	if v.recovery == nil {
 		return errLockoutNone
 	}
@@ -1239,15 +1230,18 @@ func (v *vaults) ResetTPM(ctx context.Context, code, keyPIN string) error {
 	defer v.mu.Unlock()
 	v.recovery.mu.Lock()
 	defer v.recovery.mu.Unlock()
-	if err := v.recovery.endWait(ctx, code, keyPIN, v.proveAdminKeyHeld); err != nil {
+	if err := v.recovery.endWait(code); err != nil {
 		return err
 	}
 	v.tpmWaiting = false
 	return nil
 }
 
-// Close releases the personal space before closing the vault.
-func (v *vaults) Close(ctx context.Context) error {
+// Close closes the vault, asked by the person.
+func (v *vaults) Close(ctx context.Context) error { return v.closeFor(ctx, closeAsked) }
+
+// closeFor releases the personal space, then closes the vault for why.
+func (v *vaults) closeFor(ctx context.Context, why closeReason) error {
 	if v.releaseSpace != nil {
 		defer v.releaseSpace(ctx)()
 	}
@@ -1261,6 +1255,8 @@ func (v *vaults) Close(ctx context.Context) error {
 		}
 	}
 	v.dropChange()
+	v.closingFor = why
+	defer func() { v.closingFor = "" }()
 	return v.do(ctx, vaultv1.Operation_OPERATION_CLOSE, "")
 }
 
@@ -1289,7 +1285,7 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 		case agentv1.Action_ACTION_RECOVER_VAULT:
 			// By the administrator code, or by the recovery code.
 			if r.AdminCurrentCode != "" {
-				err = v.RecoverByAdministrator(ctx, r.AdminCurrentCode, adminKeyPIN(r), r.VaultSecret, r.VaultUseKey)
+				err = v.RecoverByAdministrator(ctx, r.AdminCurrentCode, r.VaultSecret, r.VaultUseKey)
 			} else {
 				code, err = v.Recover(ctx, r.VaultRecovery, r.VaultSecret, r.VaultUseKey)
 			}
@@ -1310,7 +1306,7 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 		case agentv1.Action_ACTION_CLOSE_VAULT:
 			err = v.Close(ctx)
 		case agentv1.Action_ACTION_RESET_TPM_LOCKOUT:
-			err = v.ResetTPM(ctx, r.AdminCode, adminKeyPIN(r))
+			err = v.ResetTPM(r.AdminCode)
 		default:
 			vaultAction = false
 		}
@@ -1350,6 +1346,7 @@ var lockedActions = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP:  true,
 	agentv1.Action_ACTION_CLEAN_ISLET_IMAGES:     true,
 	agentv1.Action_ACTION_FORGET_GUEST_SERVICE:   true,
+	agentv1.Action_ACTION_TAKE_JOURNAL_KEY:       true,
 	agentv1.Action_ACTION_SET_ISLET_SPEAKERS:     true,
 	agentv1.Action_ACTION_SET_ENERGY:             true,
 	agentv1.Action_ACTION_CATALOG_TOKEN:          true,

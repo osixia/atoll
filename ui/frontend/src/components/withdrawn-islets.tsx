@@ -5,7 +5,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, 
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
-// The islets the policy no longer imposes and has erased (desktop/withdrawn.go):
+// The islets the policy refuses or no longer imposes and has erased (desktop/withdrawn.go):
 // nothing is asked, the home says it while it lasts, then until it is seen.
 export function WithdrawnIslets({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const list = state.withdrawnIslets ?? [];

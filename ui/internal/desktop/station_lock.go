@@ -253,19 +253,32 @@ func (p *API) TurnOffLocked() error {
 	return err
 }
 
+// TurnOffUnanswered turns the computer off, the question of the power key
+// left unanswered (ARCHITECTURE.md 11.1.2): osixia-atoll-agent does it all, an
+// islet that does not close cut without asking, nobody being there.
+func (p *API) TurnOffUnanswered() error {
+	if p.app.Agent == nil {
+		return errors.New("L’extinction passe par l’agent de l’ordinateur.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.RequestTime)
+	defer cancel()
+	err := p.app.Agent.TurnOffUnanswered(ctx)
+	p.app.publishAll()
+	return err
+}
+
 // RecoverLocked ends the lock by the recovery code, or the code of the
 // administrator who keeps it, adminCode, and replaces the code of unlocking
 // by secret, the islets kept (ARCHITECTURE.md 11.1.3); osixia-atoll-agent checks
 // and counts them. The new recovery code, to note once, empty when the
-// administrator recovers. adminKeyCode is the code of the security key of the
-// administrator, once the answer asks it (AdminUnlock).
-func (p *API) RecoverLocked(recovery, adminCode, adminKeyCode, secret string, useKey bool) (LockedRecovery, error) {
+// administrator recovers.
+func (p *API) RecoverLocked(recovery, adminCode, secret string, useKey bool) (string, error) {
 	if p.app.Agent == nil {
-		return LockedRecovery{}, errors.New("Le verrouillage passe par l’agent de l’ordinateur.")
+		return "", errors.New("Le verrouillage passe par l’agent de l’ordinateur.")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentipc.SlowRequestTime)
 	defer cancel()
-	code, needed, err := p.app.Agent.Recover(ctx, recovery, adminCode, adminKeyCode, secret, useKey)
+	code, err := p.app.Agent.Recover(ctx, recovery, adminCode, secret, useKey)
 	p.app.publishAll()
 	// The codes changed even if the lock ended otherwise: the new recovery
 	// code is shown all the same, the only time it can be.
@@ -273,17 +286,9 @@ func (p *API) RecoverLocked(recovery, adminCode, adminKeyCode, secret string, us
 		if err != nil {
 			log.Printf("lock: recovered, %v", err)
 		}
-		return LockedRecovery{Code: code}, nil
+		return code, nil
 	}
-	answer, err := adminKeyAnswer(adminKeyCode, needed, err)
-	return LockedRecovery{AdminKeyAnswer: answer}, err
-}
-
-// LockedRecovery is the answer of RecoverLocked: the new recovery code, or
-// the security key of the administrator asked.
-type LockedRecovery struct {
-	Code string `json:"code"`
-	AdminKeyAnswer
+	return "", err
 }
 
 // SetLockDelay keeps the minutes the person chooses for the delay of the

@@ -8,7 +8,7 @@ import { IsletText } from '@/components/environment-label';
 import { Button } from '@/components/ui/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Switch } from '@/components/ui/switch';
-import { allInternet, internetNetworks } from '@/components/vpn-management';
+import { allInternet, computerWaits, internetNetworks } from '@/components/vpn-management';
 import { cn } from '@/lib/utils';
 import { accent } from '@/lib/colors';
 import { Hint } from '@/components/hint';
@@ -51,6 +51,10 @@ export function MiniConnection({state, busy, run}: {state: State; busy: boolean;
   const failingText = failing.length > 1
     ? `Les accès à distance de ${failing.slice(0, -1).join(', ')} et ${failing[failing.length - 1]} ne fonctionnent pas.`
     : `L’accès à distance de ${failing[0]} ne fonctionne pas.`;
+  // The computer's own private network, not enrolled yet or no longer:
+  // trying again changes nothing, the page Réseau says what it waits for.
+  const computer = host ? vpn?.computer : undefined;
+  const waits = !!computer && !!computerWaits(computer) && !state.portal.detected;
   // Only a block of the whole network belongs under the islet's name;
   // Internet access and its route are described in the Internet card.
   const wifi = vpn?.medium === 'wifi';
@@ -63,10 +67,14 @@ export function MiniConnection({state, busy, run}: {state: State; busy: boolean;
     {/* What asks for something first: the captive portal, a lost network. */}
     {!off && <PortalNotice state={state} busy={busy} run={run} compact/>}
     {retry && <SettingsGroup>
-      <SettingsRow title={<span className="text-destructive">{name} n’a plus de réseau</span>}
+      <SettingsRow title={<span className="text-destructive">{subject} n’a plus de réseau</span>}
         description={<IsletText text={`${failingText} Une nouvelle tentative a lieu toute seule.`} islets={state.environments}/>}>
         <Button size="sm" disabled={busy} onClick={() => void run(() => api().RetryTunnels())}><RotateCw/>Réessayer</Button>
       </SettingsRow>
+    </SettingsGroup>}
+    {waits && <SettingsGroup>
+      <SettingsRow title={<span className="text-destructive">Cet ordinateur n’a pas de réseau</span>}
+        description={`L’accès à distance de ${computer.name} n’est pas prêt. La page Réseau dit ce qu’il attend.`}/>
     </SettingsGroup>}
     {/* Why it has no network, when it has none. */}
     {detail && <SettingsGroup><SettingsRow description={<IsletText text={detail} islets={state.environments}/>}/></SettingsGroup>}
@@ -117,8 +125,9 @@ export function InternetItem({id, subject, private: some, kept, cut = true, fram
   // Without private networks, an islet has its network to cut, where its
   // page does not cut it already (cut), and the computer its direct
   // Internet, behind the firewall VM (hostNetwork).
-  const hostChoice = host && !!state.vpn?.available && !!state.vpn.hostNetwork;
-  const switchable = !through && !kept && (some || cut && !host || hostChoice);
+  // Kept within its own private network, the computer has no choice.
+  const hostChoice = host && !!state.vpn?.available && !!state.vpn.hostNetwork && !state.vpn.computer;
+  const switchable = !through && !kept && !(host && state.vpn?.computer) && (some || cut && !host || hostChoice);
   // Cutting the computer off without a private network asks first.
   const [asking, setAsking] = useState(false);
   // Taking direct Internet from the computer is reserved: the code first.

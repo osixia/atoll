@@ -26,8 +26,8 @@ const stopAfterAnnounce = 5 * time.Minute
 const closeAtShutdownTime = time.Minute
 
 // closeVaultAtShutdown waits for stopped, the stop of the service, then
-// closes the vault v, the islets cut by cut first.
-func closeVaultAtShutdown(stopped <-chan os.Signal, v *vaults, cut func(context.Context) error) {
+// closes the vault v for why, the islets cut by cut first.
+func closeVaultAtShutdown(stopped <-chan os.Signal, v *vaults, why closeReason, cut func(context.Context) error) {
 	select {
 	case <-stopped:
 	case <-time.After(stopAfterAnnounce):
@@ -41,12 +41,14 @@ func closeVaultAtShutdown(stopped <-chan os.Signal, v *vaults, cut func(context.
 	}
 	if v.suspendedNow(ctx) {
 		log.Print("shutdown: the vault suspended stays as it is")
+		// Its key already out of the memory, the computer turning off: closed.
+		v.marks.follow(v.person(), false, why)
 		return
 	}
 	if err := cut(ctx); err != nil {
 		log.Printf("shutdown: islets not cut: %v", err)
 	}
-	if err := v.Close(ctx); err != nil {
+	if err := v.closeFor(ctx, why); err != nil {
 		log.Printf("shutdown: the vault not closed, systemd unmounts it: %v", err)
 		return
 	}

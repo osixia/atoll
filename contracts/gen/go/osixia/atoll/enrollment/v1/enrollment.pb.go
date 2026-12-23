@@ -268,9 +268,14 @@ type Organization struct {
 	// key of its MDM, which signs this file, the responses, the
 	// configurations and the policies; without an MDM, the key of
 	// osixia-atoll-org that signs this file.
-	Authorities   [][]byte `protobuf:"bytes,9,rep,name=authorities,proto3" json:"authorities,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Authorities [][]byte `protobuf:"bytes,9,rep,name=authorities,proto3" json:"authorities,omitempty"`
+	// With an MDM or without, root and data authenticated besides encrypted
+	// (ARCHITECTURE.md 6.0.1, « Chiffrement authentifié »): read by the
+	// installation, before it writes anything, and by it alone; a file taken
+	// later changes nothing on the disk, and osixia-atoll-agent says so.
+	AuthenticatedDisk bool `protobuf:"varint,10,opt,name=authenticated_disk,json=authenticatedDisk,proto3" json:"authenticated_disk,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Organization) Reset() {
@@ -336,6 +341,13 @@ func (x *Organization) GetAuthorities() [][]byte {
 		return x.Authorities
 	}
 	return nil
+}
+
+func (x *Organization) GetAuthenticatedDisk() bool {
+	if x != nil {
+		return x.AuthenticatedDisk
+	}
+	return false
 }
 
 type Mdm struct {
@@ -1117,14 +1129,16 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\x10OrganizationFile\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\x12 \n" +
-	"\vcertificate\x18\x05 \x01(\fR\vcertificateJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x12former_signing_keyR\x10former_signature\"\xb5\x02\n" +
+	"\vcertificate\x18\x05 \x01(\fR\vcertificateJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x12former_signing_keyR\x10former_signature\"\xe4\x02\n" +
 	"\fOrganization\x121\n" +
 	"\x03mdm\x18\x02 \x01(\v2\x1f.osixia.atoll.enrollment.v1.MdmR\x03mdm\x12\x1f\n" +
 	"\vsigned_unix\x18\x06 \x01(\x03R\n" +
 	"signedUnix\x12'\n" +
 	"\x0fexport_manifest\x18\a \x01(\fR\x0eexportManifest\x12-\n" +
 	"\x12administrator_code\x18\b \x01(\fR\x11administratorCode\x12 \n" +
-	"\vauthorities\x18\t \x03(\fR\vauthoritiesJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vsigning_keyR\x1aorganization_configurationR\x16computer_configuration\"p\n" +
+	"\vauthorities\x18\t \x03(\fR\vauthorities\x12-\n" +
+	"\x12authenticated_disk\x18\n" +
+	" \x01(\bR\x11authenticatedDiskJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vsigning_keyR\x1aorganization_configurationR\x16computer_configuration\"p\n" +
 	"\x03Mdm\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12%\n" +
 	"\x0eencryption_key\x18\x02 \x01(\fR\rencryptionKey\x12*\n" +

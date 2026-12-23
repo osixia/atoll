@@ -16,7 +16,7 @@ import (
 )
 
 func testPlan() *fwvmv1.Plan {
-	return &fwvmv1.Plan{Generation: 1, Servers: []*fwvmv1.Server{{Endpoint: "198.51.100.7:51820", Source: "10.203.255.2"}}, Resolvers: []string{"192.0.2.53"},
+	return &fwvmv1.Plan{Generation: 1, TunnelServers: []*fwvmv1.Server{{Endpoint: "198.51.100.7:51820", Source: "10.203.255.2"}}, Resolvers: []string{"192.0.2.53"},
 		Environments: []*fwvmv1.Environment{
 			{Index: 0},
 			{Index: 1, Open: []string{"10.9.0.0/24"}, Dns: []*fwvmv1.DnsRoute{{Domain: "example.org", Server: "10.9.0.1", Source: "10.203.254.16"}}},
@@ -34,12 +34,12 @@ func TestValidate(t *testing.T) {
 		"option in prefix":     func(p *fwvmv1.Plan) { p.Environments[1].Open = []string{"10.9.0.0/24 accept"} },
 		"domain":               func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Domain = "a;b" },
 		"IPv6 DNS":             func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Server = "fd00::1" },
-		"server name":          func(p *fwvmv1.Plan) { p.Servers[0].Endpoint = "vpn.example.org:51820" },
-		"server source":        func(p *fwvmv1.Plan) { p.Servers[0].Source = "10.203.0.2" },
-		"no source":            func(p *fwvmv1.Plan) { p.Servers[0].Source = "" },
-		"source not canonical": func(p *fwvmv1.Plan) { p.Servers[0].Source = "::ffff:10.203.255.16" },
+		"server name":          func(p *fwvmv1.Plan) { p.TunnelServers[0].Endpoint = "vpn.example.org:51820" },
+		"server source":        func(p *fwvmv1.Plan) { p.TunnelServers[0].Source = "10.203.0.2" },
+		"no source":            func(p *fwvmv1.Plan) { p.TunnelServers[0].Source = "" },
+		"source not canonical": func(p *fwvmv1.Plan) { p.TunnelServers[0].Source = "::ffff:10.203.255.16" },
 		"one source for two servers": func(p *fwvmv1.Plan) {
-			p.Servers = []*fwvmv1.Server{{Endpoint: "198.51.100.7:500", Source: "10.203.255.16"}, {Endpoint: "198.51.100.8:500", Source: "10.203.255.16"}}
+			p.TunnelServers = []*fwvmv1.Server{{Endpoint: "198.51.100.7:500", Source: "10.203.255.16"}, {Endpoint: "198.51.100.8:500", Source: "10.203.255.16"}}
 		},
 		"resolver": func(p *fwvmv1.Plan) { p.Resolvers = []string{"192.0.2.53:53"} },
 	} {

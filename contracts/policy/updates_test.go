@@ -28,6 +28,22 @@ func TestUpdates(t *testing.T) {
 // The choice of downloading automatically: imposed, the policy's; else the
 // person's once chosen; else the proposal; else automatically.
 
+// The delay to restart: none without a setting, only the choices offered.
+func TestUpdateInstallDays(t *testing.T) {
+	if (Computer{}).InstallDays() != 0 {
+		t.Fatal("a delay without a setting")
+	}
+	for raw, want := range map[string]int{`0`: 0, `1`: 1, `30`: 30, `2`: -1, `-1`: -1, `31`: -1, `1.5`: -1, `"7"`: -1} {
+		p, err := ParseComputer([]byte(`{"updateInstallDays":{"value":` + raw + `}}`))
+		if (err == nil) != (want >= 0) || err == nil && p.InstallDays() != want {
+			t.Errorf("%s: %d, %v", raw, p.InstallDays(), err)
+		}
+	}
+	if _, err := Parse([]byte(`{"updateInstallDays":{"value":7}}`)); err == nil {
+		t.Fatal("a rule of the computer in the policy of a person")
+	}
+}
+
 func TestUpdateBootMinutes(t *testing.T) {
 	var p Computer
 	if p.BootMinutes() != 5 {

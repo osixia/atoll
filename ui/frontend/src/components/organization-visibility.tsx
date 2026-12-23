@@ -7,8 +7,9 @@ import { SettingsSection } from '@/components/settings-group';
 // organization file that names one; nothing without one. The journal only
 // with the secure journal of the computer on (ARCHITECTURE.md 13.2).
 export const organizationSeesWords = {
-  state: 'Votre organisation voit l’état de cet ordinateur et tous vos îlots.',
+  state: 'Votre organisation voit l’état de cet ordinateur et tous vos îlots, y compris ceux que ses règles ou celles de l’administrateur font retirer.',
   journal: 'Elle voit aussi les actions importantes, le nom des fichiers envoyés d’un îlot à l’autre, le site des liens ouverts d’un îlot dans un autre et les périphériques branchés.',
+  security: 'Elle voit enfin quand vous ouvrez et fermez votre espace, si un code tapé est juste ou faux, quand un réseau privé se connecte ou se coupe et si une mise à jour a réussi.',
   never: 'Elle ne voit ni vos documents, ni vos codes, ni les sites que vous visitez.',
 };
 
@@ -17,7 +18,10 @@ export function OrganizationVisibility({state}: {state: State}) {
   return <SettingsSection icon={<Eye/>} title="Ce que voit votre organisation" bare>
     <div className="grid gap-2 rounded-2xl bg-foreground/[0.045] p-4 text-sm">
       <p>{organizationSeesWords.state}</p>
-      {state.secureJournal && <p>{organizationSeesWords.journal}</p>}
+      {state.secureJournal && <>
+        <p>{organizationSeesWords.journal}</p>
+        <p>{organizationSeesWords.security}</p>
+      </>}
       <p>{organizationSeesWords.never}</p>
     </div>
   </SettingsSection>;

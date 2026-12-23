@@ -207,7 +207,7 @@ func TestAdministratorChangesThenLiftsImposed(t *testing.T) {
 		"export":          {`{"export":{"value":false,"imposed":true}}`, `{"export":{"value":true,"imposed":true}}`},
 		"import":          {`{"import":{"value":false,"imposed":true}}`, `{"import":{"value":true}}`},
 	}
-	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes} {
+	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes, policy.RuleInstallDays} {
 		var before, after policy.Computer
 		setting, choices := before.UpdateRule(rule)
 		*setting = &policy.Setting[int]{Value: choices[0], Imposed: true}

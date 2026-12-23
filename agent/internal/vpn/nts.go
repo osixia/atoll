@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -20,6 +21,8 @@ const timeUnit = "osixia-atoll-time.service"
 var timeDir = "/run/osixia-atoll/time"
 
 type ntsState struct {
+	// chosen is the address in use for each name.
+	chosen      map[string]netip.Addr
 	hosts, conf string
 	started     bool
 	retry       time.Time
@@ -44,11 +47,13 @@ func (l *Linux) selectTimeServers(ctx context.Context) error {
 
 // Resolve once for both the firewall and chrony's private hosts file.
 // Keep the original names for certificate verification. Never turn a
-// failed lookup into a different source or a plain NTP request.
+// failed lookup into a different source or a plain NTP request. Chrony only
+// restarts when an address really changes: a name keeps its address while the
+// DNS still gives it, whatever the order, and when its lookup fails.
 func (l *Linux) resolveTime(ctx context.Context, dns *serverDNS) error {
 	c := &l.clock
 	wait := resolveTime
-	if len(c.addresses) < len(c.names) {
+	if len(c.addresses) == 0 {
 		wait = retryTime
 	}
 	if time.Since(c.at) < wait {
@@ -58,23 +63,42 @@ func (l *Linux) resolveTime(ctx context.Context, dns *serverDNS) error {
 	// not hold the network service lock for four full timeouts.
 	lookupCtx, cancel := context.WithTimeout(ctx, dnsTime)
 	defer cancel()
+	chosen := map[string]netip.Addr{}
+	moved := map[string][]netip.Addr{}
+	for _, name := range c.names {
+		var usable []netip.Addr
+		// A failed lookup finds nothing.
+		found, _ := dns.lookup(lookupCtx, name)
+		for _, a := range found {
+			if a = a.Unmap(); a.Is4() && a.IsGlobalUnicast() {
+				usable = append(usable, a)
+			}
+		}
+		if old, ok := c.nts.chosen[name]; ok && (len(usable) == 0 || slices.Contains(usable, old)) {
+			chosen[name] = old
+		} else {
+			moved[name] = usable
+		}
+	}
+	// New addresses come after those kept, which they must not take.
+	used := slices.Collect(maps.Values(chosen))
+	for _, name := range c.names {
+		for _, a := range moved[name] {
+			if !slices.Contains(used, a) {
+				chosen[name] = a
+				used = append(used, a)
+				break
+			}
+		}
+	}
 	var addresses []netip.Addr
 	var hosts, conf strings.Builder
 	conf.WriteString("port 0\ncmdport 0\nrtcsync\nmakestep 1 3\ndriftfile /var/lib/chrony/chrony.drift\n")
 	for _, name := range c.names {
-		found, err := dns.lookup(lookupCtx, name)
-		if err != nil {
-			continue
-		}
-		for _, a := range found {
-			a = a.Unmap()
-			if !a.Is4() || !a.IsGlobalUnicast() || slices.Contains(addresses, a) {
-				continue
-			}
+		if a, ok := chosen[name]; ok {
 			addresses = append(addresses, a)
 			fmt.Fprintf(&hosts, "%s %s\n", a, name)
 			fmt.Fprintf(&conf, "server %s nts iburst\n", name)
-			break
 		}
 	}
 	if !slices.Equal(c.names, l.TimeServers()) {
@@ -87,7 +111,7 @@ func (l *Linux) resolveTime(ctx context.Context, dns *serverDNS) error {
 			}
 		}
 		c.addresses = addresses
-		c.nts = ntsState{hosts: hosts.String(), conf: conf.String()}
+		c.nts = ntsState{chosen: chosen, hosts: hosts.String(), conf: conf.String()}
 	}
 	c.at = time.Now()
 	return nil

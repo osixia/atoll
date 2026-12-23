@@ -27,7 +27,8 @@ var errCodeRequired = errors.New("Un code administrateur est exigé sur cet ordi
 // Internet from the computer.
 func reserved(r *agentv1.Request) bool {
 	switch r.Action {
-	case agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP, agentv1.Action_ACTION_CLEAN_ISLET_IMAGES, agentv1.Action_ACTION_FORGET_GUEST_SERVICE:
+	case agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP, agentv1.Action_ACTION_CLEAN_ISLET_IMAGES, agentv1.Action_ACTION_FORGET_GUEST_SERVICE,
+		agentv1.Action_ACTION_TAKE_JOURNAL_KEY:
 		return true
 	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_COMPLETE_ISLET_RESET, agentv1.Action_ACTION_ADD_ISLET, agentv1.Action_ACTION_REMOVE_ISLET, agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_ADD_CATALOG, agentv1.Action_ACTION_REMOVE_CATALOG, agentv1.Action_ACTION_SET_CATALOG_TOKEN, agentv1.Action_ACTION_SET_POLICY, agentv1.Action_ACTION_SET_COMPUTER, agentv1.Action_ACTION_SET_ORGANIZATION, agentv1.Action_ACTION_PUT_POLICY_FILE, agentv1.Action_ACTION_ENROL_ORG_VPN, agentv1.Action_ACTION_SAVE_ORG_VPN_REQUEST, agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY, agentv1.Action_ACTION_ADOPT_NETWORK, agentv1.Action_ACTION_RELEASE_NETWORK, agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_CANCEL_POLICY_TRANSFER, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT,
 		agentv1.Action_ACTION_IMPORT_ORGANIZATION_FILE, agentv1.Action_ACTION_ERASE_COMPUTER:
@@ -53,6 +54,15 @@ func reserved(r *agentv1.Request) bool {
 	return false
 }
 
+// refusedReserved is errReserved, or why the mode cannot open while the
+// organisation allows no administration here (admin.CloseWhen).
+func refusedReserved() error {
+	if a := imputation.Load(); a != nil && *a != nil && (*a).Closed() {
+		return admin.ErrClosed
+	}
+	return errReserved
+}
+
 // bySystem tells whether r may be asked by the system for the policy, with
 // the administrator mode closed: an islet added under an instance name. The
 // agent decides on it then, and admits only the instance the policy has the
@@ -76,7 +86,7 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 		var response *agentv1.Response
 		switch {
 		case r.Action == agentv1.Action_ACTION_ADMIN_UNLOCK:
-			response = snapshot(ctx, a.UnlockContext(ctx, r.AdminCode, adminKeyPIN(r)))
+			response = snapshot(ctx, a.Unlock(r.AdminCode))
 		case r.Action == agentv1.Action_ACTION_ADMIN_LOCK:
 			a.Lock()
 			response = snapshot(ctx, nil)
@@ -87,8 +97,8 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 		case reserved(r) && !a.Allowed():
 			if s := a.State(); s.CodeRequired {
 				response = snapshot(ctx, errCodeRequired)
-			} else if s.KeyRequired {
-				response = snapshot(ctx, admin.ErrKeyMissing)
+			} else if s.Closed {
+				response = snapshot(ctx, admin.ErrClosed)
 			} else {
 				response = snapshot(ctx, errReserved)
 			}
@@ -98,10 +108,7 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 			response = call(ctx, r)
 		}
 		s := a.State()
-		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired, KeyAsked: s.KeyAsked, KeyRequired: s.KeyRequired}
-		for _, k := range s.Keys {
-			response.Admin.Keys = append(response.Admin.Keys, &agentv1.AdminSecurityKey{Id: k.ID, Added: k.Added.Unix(), Opened: k.Opened})
-		}
+		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired, Closed: s.Closed}
 		if !s.Until.IsZero() {
 			response.Admin.Until = s.Until.Unix()
 		}
@@ -151,13 +158,13 @@ func mdmEncryptionKey(policies *policystore.Store) []byte {
 
 // imputation is the administrator mode whose imputation the audit lines
 // of a change of the rules carry (ARCHITECTURE.md 13.2): the person of the
-// session, the security key that opened the mode; nil before it is open.
+// session; nil before it is open.
 var imputation atomic.Pointer[*admin.Admin]
 
-// imputed gives those fields, nothing before the mode is known.
+// imputed gives that field, nothing before the mode is known.
 func imputed() string {
 	if a := imputation.Load(); a != nil && *a != nil {
-		return (*a).Imputation("")
+		return (*a).Imputation()
 	}
 	return ""
 }

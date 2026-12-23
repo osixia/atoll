@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
-import { ChangeSecret, DockSettings, KeyRequiredPrompt, SpaceSection } from '@/components/pages/protection';
+import { ChangeSecret, DockSettings, FirmwareSection, KeyRequiredPrompt, SpaceSection } from '@/components/pages/protection';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { api, type State } from '@/bridge';
+import { api, type Firmware, type State } from '@/bridge';
 
 test('changing access asks for the current access before offering new access', () => {
  window.go={desktop:{API:{} as ReturnType<typeof api>}};
@@ -118,5 +118,22 @@ test('registration names the authority that requires the key', () => {
     assert.ok(document.body.textContent?.includes('exigée par votre organisation'));
     view.rerender(panel('par l’administrateur'));
     assert.ok(document.body.textContent?.includes('exigée par l’administrateur'));
+  } finally { view.unmount(); }
+});
+
+// The protected disk shows only when it is there or asked: asked and not
+// there, never believed in place, with what gives it.
+test('the protected disk asked after the installation is said missing', () => {
+  const on = {secureBoot: 'on', memoryErased: 'on', memoryEncrypted: 'on', dma: 'on', tpm: 'on'} as const;
+  const section = (authenticatedDisk: Firmware['authenticatedDisk']) => <TooltipProvider><FirmwareSection firmware={{...on, authenticatedDisk}}/></TooltipProvider>;
+  const title = 'Disque protégé contre les modifications', missing = 'seule une nouvelle installation peut l’ajouter';
+  const view = render(section('absent'));
+  const text = () => document.body.textContent ?? '';
+  try {
+    assert.ok(!text().includes(title));
+    view.rerender(section('off'));
+    assert.ok(text().includes(title) && text().includes(missing) && text().includes('Non'));
+    view.rerender(section('on'));
+    assert.ok(text().includes(title) && !text().includes(missing) && !text().includes('Non'));
   } finally { view.unmount(); }
 });
