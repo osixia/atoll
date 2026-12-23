@@ -97,7 +97,6 @@ func runScreenWindows(pages fs.FS, output, socket string, width, height, barHeig
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "net.osixia.atoll.screen." + output, OnSecondInstanceLaunch: func(application.SecondInstanceData) {}},
 	})
 	transparentWindows()
-	barShown := make(chan struct{})
 	for _, mode := range []desktop.BarMode{desktop.ModeBar, desktop.ModeVeil, desktop.ModeBackdrop} {
 		info := desktop.BarInfo{Mode: mode, Output: output}
 		h := height
@@ -123,18 +122,7 @@ func runScreenWindows(pages fs.FS, output, socket string, width, height, barHeig
 			w.SetZoom(zoom)
 			backend.DomReady(app.Context())
 			startup.Do(func() {
-				if mode != desktop.ModeBar {
-					select {
-					case <-barShown:
-					case <-app.Context().Done():
-						return
-					}
-				}
 				backend.Startup(app.Context())
-				if mode == desktop.ModeBar {
-					w.Show()
-					close(barShown)
-				}
 			})
 		})
 	}

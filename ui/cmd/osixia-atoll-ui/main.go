@@ -298,6 +298,7 @@ func barWindowOptions(info desktop.BarInfo, width, height int, level float64) (s
 	}
 	switch info.Mode {
 	case desktop.ModeBar:
+		opts.Hidden = true // Wait for the first state before showing the bar.
 		// A bar must span its assigned output, including when it is wider
 		// than the output GTK initially uses to map the window.
 		opts.MinWidth = width

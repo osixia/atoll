@@ -186,9 +186,10 @@ func (b *BarApp) changed(state *bar.State) {
 		}
 		return
 	}
-	// No bar at the start: nothing to show in it before the interface.
+	// A late bar can map above the veil. Keep it hidden on every output
+	// while the full interface or a standalone dialog owns the screens.
 	if state != nil && b.Info.Mode == ModeBar {
-		b.setVisible(!state.Start)
+		b.setVisible(!state.Start && state.OsixiaAtoll == "")
 	}
 	if state != nil && b.Info.Mode == ModePlaceholder {
 		// It only shows on a screen with an environment, above the backdrop,

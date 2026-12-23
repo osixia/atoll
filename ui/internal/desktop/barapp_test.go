@@ -136,3 +136,21 @@ func TestStartShowsOnlyTheOtherVeils(t *testing.T) {
 		w.mu.Unlock()
 	}
 }
+
+func TestBarWaitsForFullInterfaceToClose(t *testing.T) {
+	for _, output := range []string{"eDP-1", "HDMI-A-1"} {
+		w := &visibilityWindow{}
+		b := &BarApp{Info: BarInfo{Mode: ModeBar, Output: output}, Window: w, ctx: context.Background()}
+		full := &bar.State{OsixiaAtoll: "eDP-1"}
+		b.changed(full)
+		if w.shows != 0 || w.hides != 1 {
+			t.Fatalf("%s: bar visible at launch", output)
+		}
+		b.changed(&bar.State{})
+		b.changed(full)
+		b.changed(&bar.State{})
+		if w.shows != 2 || w.hides != 2 {
+			t.Fatalf("%s: shows=%d hides=%d", output, w.shows, w.hides)
+		}
+	}
+}
