@@ -36,10 +36,6 @@ const silence = 15 * time.Second
 // 11.6.3, started on demand).
 const Linger = 2 * time.Minute
 
-// MemoryMiB leaves room for the kernel to unpack the image with strongSwan.
-// The boot test exercises the same allocation as the service.
-const MemoryMiB = 192
-
 // Config describes the VM.
 type Config struct {
 	// Name of the libvirt domain.

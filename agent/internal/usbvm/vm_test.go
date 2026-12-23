@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -35,7 +36,7 @@ func TestParseDevices(t *testing.T) {
 }
 
 func TestDomainXML(t *testing.T) {
-	definition := DomainXML(Config{Name: "osixia-atoll-usb", Kernel: "/img/vmlinuz", Initramfs: "/img/a&b.cpio", Console: "/log/c.log", MemoryMiB: 256, Devices: []Device{{0x0781, 0x5567}}, Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}})
+	definition := DomainXML(Config{Name: "osixia-atoll-usb", Kernel: "/img/vmlinuz", Initramfs: "/img/a&b.cpio", Console: "/log/c.log", MemoryMiB: sysvm.USBMemoryMiB, Devices: []Device{{0x0781, 0x5567}}, Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}})
 	var d struct{}
 	if err := xml.Unmarshal([]byte(definition), &d); err != nil {
 		t.Fatalf("%v\n%s", err, definition)
@@ -124,7 +125,7 @@ func TestBootImage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	start := time.Now()
-	qemu := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-m", "256", "-nodefaults", "-no-user-config",
+	qemu := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-m", strconv.Itoa(sysvm.USBMemoryMiB), "-nodefaults", "-no-user-config",
 		"-display", "none", "-no-reboot", "-kernel", filepath.Join(image, "vmlinuz"), "-initrd", filepath.Join(image, "initramfs.cpio"),
 		"-append", sysvm.KernelArgs, "-serial", "file:"+filepath.Join(dir, "console.log"),
 		"-device", "qemu-xhci", "-device", "virtio-serial-pci",
@@ -201,7 +202,7 @@ func TestLibvirt(t *testing.T) {
 	}
 	name := "osixia-atoll-usb-test"
 	m := &Manager{Passes: allPass, Config: Config{Name: name, Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio"),
-		Console: "/var/log/libvirt/qemu/" + name + "-console.log", MemoryMiB: 256}}
+		Console: "/var/log/libvirt/qemu/" + name + "-console.log", MemoryMiB: sysvm.USBMemoryMiB}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()

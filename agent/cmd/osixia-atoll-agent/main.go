@@ -2195,7 +2195,7 @@ func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error)
 			Kernel:       filepath.Join(dir, "vmlinuz"),
 			Initramfs:    filepath.Join(dir, "initramfs.cpio"),
 			Console:      "/var/log/libvirt/qemu/osixia-atoll-usb-console.log",
-			MemoryMiB:    256,
+			MemoryMiB:    sysvm.USBMemoryMiB,
 			Devices:      list,
 			Controllers:  pci,
 		}}), nil
@@ -2222,7 +2222,7 @@ func btVM(dir, store string, uid int) *btvm.Manager {
 			Kernel:       filepath.Join(dir, "vmlinuz"),
 			Initramfs:    filepath.Join(dir, "initramfs.cpio"),
 			Console:      "/var/log/libvirt/qemu/osixia-atoll-bluetooth-console.log",
-			MemoryMiB:    256,
+			MemoryMiB:    sysvm.MemoryMiB,
 			AudioSockets: agentipc.AudioSockets,
 			UID:          uid,
 		}}
@@ -2245,7 +2245,7 @@ func vpnVM(dir string) *vpnvm.Manager {
 		Kernel:    filepath.Join(dir, "vmlinuz"),
 		Initramfs: filepath.Join(dir, "initramfs.cpio"),
 		Console:   "/var/log/libvirt/qemu/osixia-atoll-vpn-console.log",
-		MemoryMiB: vpnvm.MemoryMiB,
+		MemoryMiB: sysvm.MemoryMiB,
 	}}
 }
 
@@ -2267,7 +2267,7 @@ func fwVM(dir string, environments []int) *fwvm.Manager {
 		Kernel:       filepath.Join(dir, "vmlinuz"),
 		Initramfs:    filepath.Join(dir, "initramfs.cpio"),
 		Console:      "/var/log/libvirt/qemu/osixia-atoll-firewall-console.log",
-		MemoryMiB:    128,
+		MemoryMiB:    sysvm.MemoryMiB,
 		Environments: environments,
 	}}
 }
@@ -2321,7 +2321,7 @@ func newNetVM(dir, cards, relay, store string, rules netvm.Rules) (*netvm.Manage
 		Kernel:    filepath.Join(dir, "vmlinuz"),
 		Initramfs: filepath.Join(dir, "initramfs.cpio"),
 		Console:   "/var/log/libvirt/qemu/osixia-atoll-network-console.log",
-		MemoryMiB: 256,
+		MemoryMiB: sysvm.NetworkMemoryMiB,
 		Cards:     pci,
 		Store:     store,
 		Relayed:   relayed,

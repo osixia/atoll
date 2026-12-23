@@ -27,9 +27,7 @@ func (s *Store) EnvironmentResources(id string) Resources {
 	return s.values.EnvironmentResources[id]
 }
 
-// SetEnvironmentResources changes and saves the resources chosen for an
-// environment; the change is kept in memory even when it cannot be saved.
-func (s *Store) SetEnvironmentResources(id string, r Resources) error {
+func (r Resources) validate(id string) error {
 	if id == "" || len(id) > 64 {
 		return errors.New("Îlot inconnu.")
 	}
@@ -42,6 +40,15 @@ func (s *Store) SetEnvironmentResources(id string, r Resources) error {
 		if v < 0 || v > MaxCPUs {
 			return errors.New("Nombre de processeurs invalide.")
 		}
+	}
+	return nil
+}
+
+// SetEnvironmentResources changes and saves the resources chosen for an
+// environment; the change is kept in memory even when it cannot be saved.
+func (s *Store) SetEnvironmentResources(id string, r Resources) error {
+	if err := r.validate(id); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -295,6 +295,14 @@ func Load(path string) *Store {
 				s.values.EnvironmentBackups[id] = b
 			}
 		}
+		for id, r := range v.EnvironmentResources {
+			if r != (Resources{}) && r.validate(id) == nil && len(s.values.EnvironmentResources) < 64 {
+				if s.values.EnvironmentResources == nil {
+					s.values.EnvironmentResources = map[string]Resources{}
+				}
+				s.values.EnvironmentResources[id] = r
+			}
+		}
 		for id, a := range v.EnvironmentAudio {
 			if id != "" && len(id) <= 64 && len(s.values.EnvironmentAudio) < 16 {
 				if s.values.EnvironmentAudio == nil {

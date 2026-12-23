@@ -3,6 +3,15 @@
 // directly, hardened by its arguments.
 package sysvm
 
+// MemoryMiB is the default RAM of headless system VMs.
+const MemoryMiB = 256
+
+// NetworkMemoryMiB covers the peak while unpacking drivers and firmware.
+const NetworkMemoryMiB = 512
+
+// USBMemoryMiB leaves room for device drivers and transfers.
+const USBMemoryMiB = 512
+
 // hardened harden the kernel of the distribution the system VMs run,
 // without building another (ARCHITECTURE.md 11.6.1): no unsigned module, nor
 // access to the memory of the kernel; memory cleared when freed.

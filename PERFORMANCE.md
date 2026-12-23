@@ -304,6 +304,189 @@ Sans îlot, 201 changements de contexte/s pour l’interface en comptant les fil
 
 Après un rechargement de l’interface, toujours sans QEMU, un relevé de 15 s par fil a trouvé environ 11 changements de contexte/s dans le processus principal, puis un relevé de 30 s en a trouvé 249/s dans le principal, 528/s dans le processus des fenêtres d’écran et 385/s dans le moteur WebKit le plus actif. La visibilité des fenêtres et l’activité de l’utilisateur n’ont pas été contrôlées. La PSS de l’interface en fin de second relevé était de 528 Mio, dont 346 Mio dans les quatre moteurs de rendu. À reproduire avec fenêtre masquée, puis accueil affiché, sans interaction, pour attribuer les écarts.
 
+## Windows 11 sur Ryzen 7 PRO 4750U
+
+Sur secteur, profil Équilibré, KVM, QXL, 6 processeurs virtuels et 8 Gio. Dix intervalles de 3 s à partir de 1 min 55 s après le lancement de QEMU. Les fils des processeurs virtuels occupent en moyenne 373 % d’un cœur, soit 62 % des six. À chaque intervalle, un seul dépasse 80 % (83 à 89 %). Le fil SPICE de QEMU occupe 8 à 9 % d’un cœur. La visionneuse n’a pas été mesurée séparément. En fin de relevé, 3,9 Gio disponibles sur l’hôte et pression mémoire nulle sur les dix dernières secondes. Lecture d’une vidéo HD dans VLC, définition exacte, codec et cadence non relevés. Pas de comparaison à charge identique sur Intel ou avec dix processeurs.
+
+Avec `streaming-video=filter` confirmé dans QEMU, sur secteur en profil Équilibré, le bureau semble plus réactif et les scènes en mouvement moins fluides. Windows tourne alors avec 4 processeurs et 6 Gio. Le même constat est rapporté avec 6 processeurs et 8 Gio, configuration confirmée dans QEMU. Le relevé de charge ne couvre pas un passage identifié de la vidéo.
+
+Avec deux cartes virtio-gpu, `streaming-video=off`, 6 processeurs et 8 Gio, sur 12 intervalles de 3 s dans les deux premières minutes de fonctionnement, les processeurs virtuels occupent en moyenne 255 % d’un cœur, avec un pic à 585 % sur 3 s. Le fil SPICE occupe en moyenne 1,8 % et la visionneuse 6,1 % d’un cœur. L’activité dans Windows pendant le relevé reste inconnue, ce qui empêche de comparer ces chiffres à la lecture HD sous QXL.
+
+Pendant la lecture HD dans VLC, profil Équilibré, KVM, deux cartes virtio 2D à une sortie chacune, `streaming-video=off`, 6 processeurs et 8 Gio confirmés dans QEMU. Sur 12 intervalles de 3 s, en pourcentage d’un cœur, les six processeurs virtuels occupent ensemble 232,3 % en moyenne (216,1 à 245,3 %), les fils SPICE 9,4 %, les autres fils de QEMU 27,1 % et la visionneuse 45,7 %. Le passage exact et les images perdues ne sont pas relevés. La comparaison avec QXL reste indicative. La vidéo paraît plus fluide, mais le pointeur suit avec un retard visible même sur le bureau avec VLC en pause. Le bureau Windows ne remplit pas tout l’écran.
+
+Au rechargement sur un seul écran de 1920 × 1080 à l’échelle 1, la visionneuse demande d’abord 1280 × 720, puis 1920 × 1045 sous la barre. SPICE signale son agent connecté et la souris en mode client. La surface reçue reste à 1280 × 800 pendant les premières secondes. À proportions conservées, elle occupe 1672 × 1045, soit 124 pixels libres de chaque côté. Windows envoie ensuite 1920 × 1080. La définition pendant la lecture avant rechargement reste inconnue. Sur 1 024 mouvements, le traitement dans GTK prend en moyenne environ 25 µs et au maximum 98 µs. Cette mesure exclut l’attente avant traitement, le trajet dans Windows et l’affichage du résultat.
+
+Lecture HD dans VLC à 1920 × 1080 confirmé avant et après le relevé, mêmes cartes virtio, profil Équilibré, 6 processeurs, 8 Gio et `streaming-video=off`. Sur 12 intervalles de 3 s, les processeurs virtuels occupent en moyenne 355 % d’un cœur, les fils SPICE 29,3 %, les autres fils de QEMU 38,9 % et la visionneuse 76,6 %. La vidéo est saccadée et le pointeur en retard. Le nombre d’images perdues et le délai de bout en bout restent inconnus.
+
+Avec deux cartes QXL et `streaming-video=filter` confirmés dans QEMU, six processeurs et 8 Gio, la personne indique une définition de 1920 × 1045 sous la barre Atoll et ne perçoit plus de retard du pointeur. Le délai de bout en bout n’a pas été mesuré. Pendant la lecture signalée en profil Équilibré, sur douze intervalles de 3 s, les processeurs virtuels occupent en moyenne 362,8 % d’un cœur (339,2 à 440,2 %), les fils SPICE 8,3 %, la visionneuse 13,2 % et les autres fils de QEMU 19,9 %. La vidéo est jugée très saccadée. Le nombre d’images perdues reste inconnu.
+
+Avec QXL et `streaming-video=off`, même passage à 1920 × 1045, profil Équilibré, six processeurs et 8 Gio. Sur douze intervalles de 3 s, les processeurs virtuels occupent en moyenne 367,7 % d’un cœur (343 à 398,5 %), les fils SPICE 9,2 %, la visionneuse 25,2 % et les autres fils de QEMU 21,6 %. La charge totale passe de 404,3 % à 423,8 % (+4,8 %). La vidéo paraît un peu plus fluide et la souris reste réactive. Les images perdues ne sont pas comptées.
+
+Pendant la suite de la lecture, sur douze autres intervalles de 3 s, le processeur virtuel 0 occupe en moyenne 87 % d’un cœur (81,3 à 91,3 %). Il atteint 90 % sur deux intervalles. Les processeurs 1 à 5 occupent respectivement 53,8 %, 52,2 %, 53 %, 50,8 % et 54,1 % en moyenne. Ces intervalles ne permettent pas d’exclure des pics plus courts.
+
+Sur 120 intervalles supplémentaires d’environ 250 ms avec `schedutil`, le processeur virtuel 0 occupe en moyenne 84,5 % d’un cœur et atteint environ 99 % sur un intervalle. Les cinq autres occupent de 51,2 à 56,9 % en moyenne. Le temps d’attente dans la file de l’ordonnanceur Linux reste inférieur à 0,1 % du temps écoulé pour chacun. Ce relevé ne distingue pas les tâches exécutées dans Windows.
+
+Sur secteur avec `acpi-cpufreq`, le profil Équilibré reste sélectionné. En passant les 16 processeurs logiques de `schedutil` à `performance` pendant 36 s, les processeurs virtuels occupent en moyenne 365,5 % d’un cœur, SPICE 8,4 %, la visionneuse 24,0 % et les autres fils de QEMU 18,1 %. Total de 416 % contre 423,8 % avec `schedutil` sur un autre passage. La vidéo paraît un peu plus fluide avec `performance`. Ces relevés ne mesurent ni la cadence des images ni la consommation électrique.
+
+Dans VLC pour Windows, sur une vidéo H.264 de 1920 × 1080 à 24 images par seconde, la personne relève environ 17 350 éléments décodés, 8 500 images affichées et 2 perdues. La durée du relevé est inconnue. Ces compteurs ne mesurent pas la présentation sur l’écran du poste.
+
+Pendant la lecture signalée de cette vidéo, avec quatre processeurs, QXL, SPICE en mode `off` et une surface de 1920 × 1045, six intervalles totalisent 30,126 s. La visionneuse reçoit 445 notifications de mise à jour de rectangle SPICE et observe 446 dessins GTK dont 445 après une mise à jour (14,8 par seconde). Entre dessins après mise à jour, 31 écarts atteignent au moins deux périodes de la vidéo (83,34 ms), avec un maximum de 222 ms. Une notification ne représente pas nécessairement une image entière. Le signal de dessin précède la présentation physique. Les compteurs VLC n’ont pas été relevés simultanément.
+
+Sur un second relevé, la trace QEMU `qxl_ring_command_get` activée environ 30 s donne 451 occurrences dans la fin du journal, toutes sur la carte 0 en mode natif. Le journal ne donne pas les bornes temporelles des lignes. Les six derniers intervalles de la visionneuse au terme du test donnent 447 notifications SPICE et 447 dessins après mise à jour en 30,159 s. Les fenêtres ne sont pas synchronisées. La cadence voisine de 15 par seconde est déjà observable au retrait des commandes QXL, toutes catégories confondues. Ces compteurs ne distinguent pas le rythme de production dans Windows d’une attente lors du traitement des commandes.
+
+En petite fenêtre, la personne perçoit peu de changement. Neuf intervalles consécutifs après le redimensionnement donnent chacun 131 à 136 notifications SPICE en environ cinq secondes. Le nombre de notifications seul ne permet pas de déduire le nombre d’images vidéo distinctes.
+Sur cinq intervalles après rechargement, 601 mises à jour de 100 000 pixels ou plus en 25,062 s (24,0 par seconde), aucune de 1 000 000 de pixels ou plus. Entre deux grandes mises à jour, 66 écarts sont inférieurs à 20 ms et 63 atteignent au moins 62,5 ms. La période nominale à 24 images par seconde est de 41,7 ms. La taille des rectangles ne permet pas de reconnaître le contenu ni de dénombrer les images distinctes.
+En plein écran, après le premier intervalle de transition entièrement au-dessus du million de pixels, six intervalles totalisent 30,199 s. Les 448 notifications SPICE portent toutes sur au moins un million de pixels (14,8 par seconde), avec 448 dessins GTK après mise à jour. Entre grandes mises à jour, un seul écart est inférieur à 20 ms et 325 atteignent au moins 62,5 ms (73 % contre 10 % en petite fenêtre). La comparaison ne distingue pas la taille des zones du mode plein écran de VLC.
+En fenêtre agrandie avec les commandes de VLC visibles, six intervalles totalisent 30,130 s. Sur 644 notifications SPICE, 562 portent sur au moins 100 000 pixels et toutes ces grandes mises à jour atteignent un million de pixels (18,7 par seconde). Entre grandes mises à jour, 117 écarts atteignent 62,5 ms (21 %). Le seuil d’un million ne donne pas la surface exacte. La scène et les dimensions de la vidéo ne sont pas contrôlées.
+
+Avec QXL et `streaming-video=all` confirmés dans QEMU, quatre processeurs et 8 Gio, la vidéo paraît moins fluide. Sur douze intervalles de 3 s, les processeurs virtuels occupent 323,9 % d’un cœur en moyenne, les fils SPICE 9,5 %, la visionneuse 14,5 % et les autres fils de QEMU 21,8 %, soit 369,7 % au total. La cadence des images n’a pas été mesurée pendant ce relevé.
+
+Avec quatre processeurs, la visionneuse additionne la surface des rectangles signalés par SPICE, recouvrements compris. Les trois passages se suivent sans synchronisation des scènes. Les intervalles de redimensionnement sont exclus. Les grandes mises à jour couvrent au moins 100 000 pixels chacune.
+
+| VLC | Durée (s) | Grandes mises à jour | Par seconde | Millions de pixels/s (grandes zones) | Millions de pixels/s (total) | Écarts ≥ 62,5 ms entre grandes mises à jour |
+|---|---:|---:|---:|---:|---:|---:|
+| Petite fenêtre | 165,611 | 3 972 | 23,98 | 6,72 | 6,76 | 10,9 % |
+| Plein écran | 100,477 | 1 503 | 14,96 | 29,03 | 29,03 | 67,6 % |
+| Fenêtre agrandie | 45,200 | 855 | 18,92 | 27,27 | 27,39 | 19,4 % |
+
+Entre fenêtre agrandie et plein écran, la surface moyenne des grands rectangles passe de 1,44 à 1,94 million de pixels. La surface cumulée par seconde augmente peu. Ces mesures suggèrent une limite de débit sans en identifier la cause. Elles ne mesurent ni les octets transmis ni les images distinctes.
+
+Avec le lecteur Windows sur la même vidéo, quatre processeurs, 8 Gio, QXL et SPICE en mode `off`, la charge totale de QEMU et de la visionneuse est mesurée sur 36 s et la surface sur les sept derniers intervalles voisins de 5 s. En fenêtre, 645 grandes mises à jour en 35,164 s (18,34/s, 20,5 millions de pixels/s), dont 125 précédées d’un écart d’au moins 62,5 ms. Charge totale de 236,4 % d’un cœur. En plein écran, 402 grandes mises à jour en 35,180 s (11,43/s, 22,9 millions de pixels/s), dont 401 précédées d’un tel écart. Charge totale de 263,8 %. Les grands rectangles couvrent alors toute la surface de 1920 × 1045. Les scènes ne sont pas synchronisées avec les essais VLC.
+
+Sur le même fichier relancé en plein écran avec VLC, les sept intervalles totalisent 523 grandes mises à jour en 35,351 s (14,79/s et 28,7 millions de pixels/s), dont 357 précédées d’un écart d’au moins 62,5 ms. Charge totale de 373,3 % sur 36 s. Les rectangles de 1,94 million de pixels et le passage lu diffèrent de ceux du lecteur Windows.
+
+En demandant à une nouvelle instance de VLC la sortie GDI (`--vout=wingdi`), 492 grandes mises à jour en 35,243 s (13,96/s et 27,1 millions de pixels/s), dont 421 précédées d’un écart d’au moins 62,5 ms. Charge totale de 309 % sur 36 s. Le module réellement utilisé et la pause de la première instance ne sont pas confirmés. Ces essais ne permettent pas d’attribuer l’écart au seul choix du lecteur ou du module.
+
+Sur le portable AMD, QEMU 10.0.13, QXL natif, quatre processeurs, 8 Gio, SPICE en mode `off`, VLC avec GDI demandé en plein écran. Seule la VRAM de la carte principale change. La seconde conserve 64 Mio, chaque carte garde 64 Mio de RAM dont 16 Mio pour VGA. Traces de la carte principale sur six intervalles de 5 s. Les publications regroupent plusieurs ressources. Les compteurs de la visionneuse couvrent sept intervalles voisins de 5 s distincts de la trace.
+
+| VRAM principale | Commandes QXL | Demandes de libération transmises à SPICE | Publications de ressources libérées | Grandes mises à jour/s | Écarts ≥ 62,5 ms | Mémoire résidente de QEMU |
+|---|---:|---:|---:|---:|---:|---:|
+| 64 Mio | 437 | 36 | 36 | 13,96 | 421/492 | 8 794 848 Kio après 1 766 s |
+| 256 Mio | 422 | 0 | 13 | 14,04 | 434/496 | 8 802 368 Kio après 222 s |
+
+Les événements sont `qxl_ring_command_get`, `qxl_spice_oom` et `qxl_ring_res_push_rest`. Les demandes disparaissent sur ce relevé sans amélioration sensible de cadence. À 256 Mio, 496 grandes mises à jour en 35,327 s, 27,3 millions de pixels/s et une charge totale de 237,9 % d’un cœur sur 36 s. Les scènes, l’activité des autres lecteurs et la durée depuis le démarrage diffèrent. On ne peut attribuer les écarts de charge ou de mémoire résidente à la seule VRAM.
+
+Répartition de la charge à 256 Mio sur le même poste, avec la sortie GDI demandée à VLC. Pour chaque fil de calcul virtuel, le temps invité de Linux est soustrait du temps utilisateur avant de compter la part de QEMU. Sur cinq intervalles de 5 s en plein écran, Windows occupe 141,4 % d’un cœur, le reste des fils des processeurs virtuels 16,0 %, SPICE 8,0 %, les autres fils de QEMU 21,0 % et la visionneuse 23,1 %. Sur les cinq intervalles voisins de la visionneuse, 360 grandes mises à jour en 25,157 s, soit 14,31/s et 27,8 millions de pixels/s. Le temps de Windows comprend le décodage, le rendu et les autres activités. La surface signalée ne donne pas le volume des copies mémoire.
+
+Après fermeture des lecteurs et lancement de VLC en plein écran sans imposer de sortie vidéo, quatre processeurs, 8 Gio, QXL à 256 Mio sur la carte principale et SPICE en mode `off`. Sur 35,197 s, 526 grandes mises à jour et 526 dessins GTK après mise à jour (14,94/s et 29,0 millions de pixels/s). Entre grandes mises à jour, 369 écarts atteignent 62,5 ms. Sur 36 s, la charge des processeurs virtuels est de 320,0 % d’un cœur, celle des fils SPICE de 8,8 %, des autres fils de QEMU de 19,4 % et de la visionneuse de 24,8 %. Le relevé ponctuel Windows qui suit (`Win32_PerfFormattedData_PerfProc_Process.PercentProcessorTime`) indique une seule instance de VLC à 217 %, `System` à 64 % et `dwm` à 5 %. Ce point ne suffit pas à séparer décodage, rendu et travail du pilote. Les anciens essais de réduction avec plusieurs lecteurs ouverts ne permettent pas cette comparaison.
+
+En fenêtre agrandie, sur quinze intervalles de 1 s, aucun fil de QEMU ni de la visionneuse ne dépasse 79 % d’un cœur. Le processeur virtuel le plus chargé occupe 72,5 % en moyenne, le fil principal de la visionneuse 23,4 %, celui de QEMU 16,9 % et le fil SPICE 7,7 %. Les trois derniers intervalles de la visionneuse donnent environ 27 millions de pixels/s. Des attentes ou des pics plus courts restent possibles.
+
+Avec quatre processeurs virtuels, 8 Gio, QXL et `streaming-video=off`, profil Équilibré, la lecture semble un peu plus fluide qu’avec six. Deux relevés de douze intervalles de 3 s, en pourcentage d’un cœur. Le second fixe temporairement chaque processeur virtuel sur un cœur physique distinct du même groupe de cache L3.
+
+| Placement | Processeurs virtuels | SPICE | Visionneuse | Autres fils QEMU | Total |
+|---|---:|---:|---:|---:|---:|
+| Libre | 337,8 | 8,8 | 24,8 | 23,0 | 394,4 |
+| Quatre cœurs du même groupe | 321,5 | 7,7 | 22,1 | 19,2 | 370,4 |
+
+Aucune différence de fluidité perceptible entre les deux placements. Les totaux sont calculés avant arrondi. Le pic sur 3 s des processeurs virtuels passe de 382,4 à 333,1 %. Les scènes ne sont pas synchronisées et la définition n’a pas été relevée de nouveau. Cet essai ne sépare pas les effets du cache, du placement fixe et de la charge de la vidéo.
+
+### Trixie et Forky en plein écran sur le même portable AMD
+
+Windows 11, VLC, écran de 1 920 × 1 045, quatre processeurs virtuels, 8 Gio, QXL et SPICE en mode `off`. Pour comparer à surface égale, la référence Trixie est le relevé VLC de 35,197 s, distinct du passage ETW. Sous Forky, les sept premiers intervalles complets après le passage en plein écran donnent chacun une surface moyenne de 1 940 565 pixels par grande mise à jour.
+
+| Système hôte | Durée | Grandes mises à jour | Par seconde | Écarts ≥ 62,5 ms |
+|---|---:|---:|---:|---:|
+| Trixie, Linux 6.12.117, QEMU 10.0.13 | 35,197 s | 526 | 14,94 | 369 |
+| Forky, Linux 7.3.9, QEMU 11.1.4 | 35,319 s | 500 | 14,16 | 367 |
+
+Sous Forky, sur quatre intervalles voisins de 5 s, les fils des processeurs virtuels de QEMU occupent en moyenne 385,8 % d’un cœur, SPICE 8,4 %, la visionneuse 22,9 % et les autres fils de QEMU 18,5 %. Le dernier intervalle atteint 397,1 % pour les quatre processeurs virtuels. Aucun gain perçu. Les scènes ne sont pas synchronisées et l’activité de fond de Windows après le démarrage n’est pas isolée. Ce relevé ne suffit pas à conclure à une régression. Les mises à jour ne dénombrent pas les images vidéo distinctes.
+
+### Copie en mémoire vidéo QXL sur le même processeur
+
+Essai isolé sous Linux invité avec QEMU 10.0.13, KVM, un processeur virtuel et 384 Mio, sans disque, réseau ni SPICE. La carte de test expose aussi sa mémoire vidéo par une région PCI 64 bits de 512 Mio (BAR 4). Les mêmes 8 premiers Mio sont mappés successivement sans cache (UC−) et avec regroupement des écritures (WC), types vérifiés dans la table PAT de l’invité. Copie ligne par ligne de 1 045 lignes à quatre octets par pixel. Après échauffement, médiane de trois séries de six copies, en ms par image.
+
+| Accès et méthode | 1 857 px | 1 856 px | Retour à 1 857 px |
+|---|---:|---:|---:|
+| UC−, blocs de 16 octets (`MOVUPS`) | 78,53 | 52,73 | 79,23 |
+| UC−, `copy` de Go par ligne | 23,33 | 23,08 | 22,99 |
+| WC, blocs de 16 octets | 2,43 | 1,32 | 1,49 |
+| WC, `copy` de Go par ligne | 1,42 | 2,26 | 2,12 |
+
+À 24 images/s, une image dure 41,67 ms. Seule la copie par blocs de 16 octets en UC− dépasse cette durée ici. Retirer un pixel par ligne rend sa longueur multiple de 64 octets. L’effet dépend de la routine de copie. Cet essai ne mesure ni les instructions ni le type de mémoire effectivement utilisés par le pilote Windows.
+
+Dans Windows, VLC en plein écran pendant une lecture continue, quatre processeurs, QXL à 256 Mio, SPICE en mode `off`. Pour chaque définition, les trois premiers intervalles complets après exclusion de celui de la transition donnent les résultats suivants.
+
+| Écran Windows | Rectangle reçu | Grandes mises à jour | Durée | Mises à jour/s |
+|---|---|---:|---:|---:|
+| 1 920 × 1 045 | 1 857 × 1 045 | 223 | 15,106 s | 14,76 |
+| 1 920 × 1 044 | 1 856 × 1 044 | 226 | 15,053 s | 15,01 |
+| 1 920 × 1 045 | 1 857 × 1 045 | 224 | 15,068 s | 14,87 |
+
+Le gain du test isolé ne se reproduit pas en changeant la largeur du rectangle reçu. Les scènes diffèrent et le pas des lignes en mémoire dans Windows reste inconnu.
+
+Autre essai isolé sur la région PCI 32 bits de la carte de test (BAR 1). Le modèle reprend le parcours de bas en haut, la limite de 64 Kio par bloc et la mise à jour de la taille du bloc à chaque ligne de `QxlDevice::PutBytesAlign`. La source a un pas de 7 680 octets. Les blocs sont préalloués tous les 64 Kio, sans les coûts d’allocation ni de publication du pilote. Deux décalages de départ sont simulés. Médianes en ms par image de 1 045 lignes, trois séries de six copies.
+
+| Largeur | Décalage dans le bloc | Blocs de 16 octets | `copy` par ligne |
+|---|---:|---:|---:|
+| 1 857 px | 20 octets | 62,15 | 22,02 |
+| 1 857 px | 32 octets | 63,31 | 21,34 |
+| 1 856 px | 20 octets | 70,81 | 21,39 |
+| 1 856 px | 32 octets | 44,87 | 20,69 |
+
+Une longueur de ligne multiple de 64 octets ne garantit donc pas un gain, même dans ce modèle. La proximité de certaines durées avec les 66,7 ms correspondant à 15 mises à jour/s ne permet pas d’attribuer cette cadence à la copie dans Windows.
+
+Les deux contrôleurs QXL déclarent la version `10.0.0.21000` dans `Win32_VideoController`. La fréquence renvoyée est vide ou vaut 1, sans indication exploitable. La lecture de `EnableVSync` sous `Services\QxlDod\Parameters` ne renvoie aucune valeur, sans distinction entre absence et erreur de lecture.
+
+Dans [l’archive SPICE 0.21](https://www.spice-space.org/download/windows/qxl-wddm-dod/qxl-wddm-dod-0.21/spice-qxl-wddm-dod-0.21-no-MSIs.zip), le fichier INF amd64 annonce la même version. Le symbole `PutBytesAlign` du PDB commence à l’adresse relative 0x133c8. L’appel à 0x13558 rejoint la routine de copie à 0x4ac0. Pour une ligne de 7 428 octets entre zones disjointes, elle aligne la destination puis écrit par paires de 16 octets (`MOVDQA`). L’identité binaire avec le pilote installé reste à vérifier.
+
+En simulant cet alignement sur BAR 1 avec un décalage initial de 20 octets, les médianes pour 1 857, 1 856 puis 1 857 pixels sont de 49,41, 47,77 et 47,89 ms par image en écriture croissante et de 49,26, 47,26 et 47,25 ms en écriture décroissante. Le code Go émet des `MOVUPS` à des adresses alignées dans la boucle centrale. Il reproduit la taille et le sens des écritures sans reproduire exactement les instructions du pilote. Ces durées dépassent le budget de 41,67 ms dans ce modèle, sans mesurer la durée réelle dans Windows.
+
+### Regroupement des écritures avec la routine QXL 0.21 sous Forky
+
+Sur le même processeur, QEMU 11.1.4 et Linux 7.3.9, essai dans un invité Linux isolé sans disque ni réseau, un processeur virtuel, 384 Mio. La routine `PutBytesAlign` des [sources SPICE 0.21](https://www.spice-space.org/download/windows/qxl-wddm-dod/qxl-wddm-dod-0.21/spice-qxl-wddm-dod-0.21-0-sources.zip) est compilée séparément. Le banc remplace l’allocateur par des blocs réservés à l’avance et simule la copie Windows par des écritures alignées de 16 octets. Lignes parcourues de bas en haut, 1 857 × 1 045, pas source de 7 680 octets, barrière mémoire après chaque image. Pour chaque mode, 21 images chronométrées entre deux images de contrôle dont tous les pixels ont été comparés à la source.
+
+| Région QXL et type PAT observé dans l’invité | Médiane par image |
+|---|---:|
+| BAR 1, UC− | 56,530 ms |
+| BAR 4, UC− | 56,218 ms |
+| BAR 4, WC | 1,654 ms |
+| BAR 4, retour UC− | 56,252 ms |
+| BAR 1, retour UC− | 56,278 ms |
+
+Le rapport de 34 sur BAR 4 concerne la copie isolée. Cette région 64 bits de 512 Mio est ajoutée pour l’essai. Linux ne propose pas de fichier `resource1_wc` pour la région 32 bits utilisée par le pilote Windows. Le banc ne vérifie ni le type de cache obtenu sur cette région sous Windows, ni la publication concurrente des commandes, ni la cadence dans VLC.
+
+### Temps de préparation mesuré dans Windows par ETW
+
+VLC, vidéo à 24 images/s, écran de 1 920 × 1 045, QXL 10.0.0.21000. Trois intervalles consécutifs de la visionneuse donnent 224 grandes mises à jour en 15,086 s (14,85/s) et 224 dessins après mise à jour. La surface moyenne est identique dans chacun des trois intervalles, 1 851 429 pixels. Elle diffère des 1 940 565 pixels des essais précédents.
+
+Trace limitée au fournisseur QXL, indicateur 1, niveau 4, horloge système, durée demandée de 15 s, console réduite pour ne pas recouvrir la vidéo. D’après les symboles de la version 0.21, l’événement 257 précède la préparation du rectangle modifié et le 298 suit la construction réussie de la commande de dessin. Appariement chronologique sur le même fil, pour les rectangles de 1 851 429 pixels. Sur 228 débuts en 15,092 s, 227 paires exploitables. Les intervalles de la visionneuse et de la trace ne sont pas synchronisés.
+
+| Mesure | Durée |
+|---|---:|
+| Entre deux débuts en moyenne | 66,48 ms |
+| Préparation minimale | 44,40 ms |
+| Préparation médiane | 49,29 ms |
+| Préparation moyenne | 50,10 ms |
+| 90ᵉ percentile | 54,32 ms |
+| Préparation maximale | 71,03 ms |
+
+La préparation représente environ 75 % de l’intervalle moyen entre deux débuts. Même le minimum dépasse les 41,67 ms disponibles à 24 images/s. La différence des moyennes (16,38 ms) ne localise pas le temps restant. La mesure inclut les allocations, les copies et les éventuelles attentes ou interruptions pendant la préparation. Elle ne permet pas de séparer leurs coûts ni de conclure à une limite fixe à 15 images/s. Le coût de la trace elle-même n’est pas isolé.
+
+### QXL amont et regroupement des écritures sous Windows 11 sur AMD
+
+Trois copies du même disque de test hors réseau, 4 processeurs, 8 Gio, deux cartes QXL, un écran actif de 1 920 × 1 080, sans visionneuse SPICE. Même révision amont `459536ecb9b2df9656277b9bbd8b155b04b6ed01`, même EWDK, Win10Release x64, signature de test et version 10.0.0.21002. Contrôle de version sur les deux cartes et comparaison de l’empreinte du pilote installé avec celle du binaire produit. Le témoin conserve les barrières mémoire et le traitement des erreurs du correctif. Seule la demande de regroupement des écritures en VRAM change entre le témoin et le candidat.
+
+Trois séries successives de 360 dessins GDI de 1 857 × 1 045 à 24 Hz par variante. Paires ETW 257 et 298 associées par fil et dimensions. Cadence entre le premier et le dernier début de préparation retenus.
+
+| Variante | Paires par série | Débuts/s par série | Durée moyenne par série (ms) |
+|---|---|---|---|
+| Amont | 198 / 190 / 187 | 13,19 / 12,68 / 12,47 | 62,701 / 66,961 / 67,794 |
+| Témoin sans regroupement | 191 / 198 / 192 | 12,74 / 13,23 / 12,86 | 65,735 / 63,790 / 65,777 |
+| Regroupement demandé | 229 / 360 / 360 | 15,25 / 24,02 / 24,03 | 3,096 / 3,572 / 3,517 |
+
+La médiane des trois moyennes passe de 65,735 à 3,517 ms entre témoin et candidat (facteur 18,7). La première série du candidat ne donne que 229 paires aux dimensions attendues malgré 360 appels réussis. Une capture QEMU par variante correspond exactement à l’un des huit motifs sur les 1 940 565 pixels. Ce contrôle ponctuel ne couvre ni les transitions ni le pointeur.
+
+VLC 3.0.24 en plein écran, H.264 1 920 × 1 080 à 24 images/s. Trace demandée pendant 15 s, 19 s après le lancement de VLC. Rectangles d’au moins 1 880 × 1 040. L’arrêt de la trace peut allonger la fenêtre, le passage exact dépend du délai d’ouverture. Les premiers essais amont et témoin sans paire exploitable ont été rejoués.
+
+| Variante | Paires | Débuts/s | Moyenne (ms) | Médiane (ms) | 90ᵉ percentile (ms) |
+|---|---:|---:|---:|---:|---:|
+| Amont | 228 | 13,91 | 56,119 | 55,008 | 62,101 |
+| Témoin sans regroupement | 219 | 14,48 | 54,279 | 53,279 | 59,313 |
+| Regroupement demandé | 360 | 23,76 | 3,567 | 2,403 | 3,502 |
+
+Ordre des essais fixe (candidat, témoin, amont). Le candidat a redémarré après l’interruption du processus de test, les autres pilotes ont été mesurés après installation. Ces résultats mesurent la préparation dans le pilote sur AMD. Le type de cache effectif et le nombre d’images distinctes affichées par la visionneuse restent inconnus.
+
 ## Vidéo plein écran dans Windows (8 décembre 2026, i5-8265U)
 
 Windows 11 (QXL, sans 3D, 4 processeurs, 8 Gio), connexion SPICE remise à la visionneuse, une vidéo plein écran dans Edge (format et définition non relevés). CPU par fil sur 15 s, en pourcentage d’un cœur : les 4 processeurs virtuels de 79 à 83 % chacun (325 % en tout), le fil SPICE de QEMU 4,5 %, son fil principal 3,9 %, la visionneuse 17 %, `osixia-atoll-agent` sous 0,5 %. **Le décodage et le dessin dans Windows dominent**, l’affichage coûte environ 26 % ; l’invité est presque saturé.
@@ -330,6 +513,35 @@ Sur le portable de développement, ISO de développement du 21 décembre 2026 da
 | 60 | 15,7 s | 15,5 s | 21,2 s |
 
 La VM de libvirt réserve 60 ports. L’agent attend 15 s à partir de la lecture du premier message, après connexion au canal. Le banc compte aussi le lancement du processus et utilise des cartes sans liaison. Ces durées expliquent pourquoi le démarrage mérite un contrôle séparé du suivi en fonctionnement. Elles ne mesurent ni un démarrage sur matériel physique ni le délai de coupure du réseau.
+
+## Mémoire au démarrage du pare-feu avec Linux 7.3.9
+
+Sur le portable de développement, une copie isolée de `bin/fwvm` sous KVM, un processeur virtuel, 60 ports racine PCIe et six cartes sans liaison. Un essai par taille, limité à dix secondes, sans envoi de règles. La mémoire disponible est celle que le premier programme relève au démarrage, avant la configuration des liens.
+
+| Mémoire attribuée | Mémoire disponible (Kio) | Résultat |
+|---|---:|---|
+| 128 Mio | 14 096 | Le noyau tue `ip` faute de mémoire, puis la VM s’arrête avant le premier message. |
+| 160 Mio | 41 528 | 43 octets reçus sur le canal de contrôle. |
+| 192 Mio | 69 700 | 43 octets reçus sur le canal de contrôle. |
+| 256 Mio | 127 580 | 37 octets reçus en neuf secondes. Le test séparé `TestBootImage` confirme l’application des règles. |
+
+Ces essais ne mesurent ni le pic pendant l’application des règles ni la consommation en charge.
+
+## Mémoire disponible dans les autres VM système avec Linux 7.3.9
+
+Sous KVM, un processeur virtuel, sans périphérique physique, un démarrage par configuration. Le relevé de `MemAvailable` au lancement du programme initial ne donne pas le minimum sous charge.
+
+| VM | Mémoire attribuée | Mémoire disponible (Kio) |
+|---|---:|---:|
+| USB | 256 Mio | 71 464 |
+| USB | 512 Mio | 310 096 |
+| Bluetooth | 256 Mio | 107 820 |
+| VPN | 256 Mio | 122 684 |
+| Réseau | 256 Mio | Épuisement pendant le déballage de l’archive, avant le relevé. Même échec dans `TestBootImage`. |
+| Réseau | 320 Mio | 147 036 |
+| Réseau | 512 Mio | 320 208 |
+
+Avec 512 Mio, le test KVM `TestBootImage` de la VM réseau reçoit le premier message après 1,887 s, constate la connexion Ethernet simulée après 2,251 s et sa désactivation après 2,314 s.
 
 ## VM système au repos (scénario 1)
 

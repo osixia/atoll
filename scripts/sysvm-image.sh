@@ -128,6 +128,8 @@ EOS
 # end of the build (sysvm_hold), unpacks its kernel and modules, and starts
 # the image in $image with AGENT, a Go package, as its init.
 sysvm_begin() {
+	# Debian user sessions may omit the directory of depmod and modprobe.
+	PATH="$PATH:/usr/sbin"
 	out=$1
 	for tool in depmod modprobe cpio zstd go; do
 		command -v "$tool" >/dev/null || { echo "Missing $tool." >&2; exit 1; }

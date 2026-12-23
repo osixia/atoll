@@ -190,7 +190,7 @@ func startTPM(ctx context.Context, b *vaultv1.ManagedBackup, unit, socket string
 		select {
 		case <-wait.Done():
 			stop()
-			return nil, wait.Err()
+			return nil, fmt.Errorf("waiting for swtpm control socket: %w", wait.Err())
 		case <-tick.C:
 		}
 	}

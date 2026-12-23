@@ -15,6 +15,9 @@ func TestBarWidthCannotShrinkOnLargerSecondaryScreen(t *testing.T) {
 		{Name: "DP-2", X: 1920, Width: 3440, Height: 1440, Scale: 1.25},
 	} {
 		_, _, opts := barWindowOptions(desktop.BarInfo{Mode: desktop.ModeBar, Output: screen.Name}, screen.Width, bar.BarHeight(screen), screen.Zoom())
+		if !opts.Hidden {
+			t.Fatal("bar visible before the first state")
+		}
 		if opts.Width != screen.Width || opts.MinWidth != screen.Width || opts.MaxWidth != screen.Width {
 			t.Fatalf("%s: bar width = %d, limits = %d..%d; want %d", screen.Name, opts.Width, opts.MinWidth, opts.MaxWidth, screen.Width)
 		}

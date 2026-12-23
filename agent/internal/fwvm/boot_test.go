@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestBootImage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	start := time.Now()
-	args := []string{"-machine", "q35,accel=kvm,hpet=off", "-m", "128", "-nodefaults", "-no-user-config",
+	args := []string{"-machine", "q35,accel=kvm,hpet=off", "-m", strconv.Itoa(sysvm.MemoryMiB), "-nodefaults", "-no-user-config",
 		"-display", "none", "-no-reboot", "-kernel", filepath.Join(image, "vmlinuz"), "-initrd", filepath.Join(image, "initramfs.cpio"),
 		"-append", sysvm.KernelArgs, "-serial", "file:" + filepath.Join(dir, "console.log"),
 		"-device", "virtio-serial-pci",
