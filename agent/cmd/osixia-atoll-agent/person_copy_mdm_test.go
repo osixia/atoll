@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/policystore"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -28,6 +30,55 @@ func installPersonMDM(t *testing.T, store *policystore.Store, person string) {
 	}
 	if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Adding a person locally is independent of import and export. Until the
+// MDM sends her own document, only the shared settings apply (section 8.2).
+func TestAddPersonWithoutPolicyOnManagedComputer(t *testing.T) {
+	tr, store := computer(t, nil)
+	first := tr.person()
+	installTestMDM(t, store, first)
+	anchor := policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}
+	raw, err := policy.SignMDM(policy.MDMDocument{
+		Computer: anchor.Computer, Kind: policy.MDMOrganization, Revision: 1,
+		Document: json.RawMessage(`{"name":"Osixia"}`),
+	}, testMDMKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.InstallMDM(anchor, [][]byte{raw}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	call := withPersons(func(context.Context, *agentv1.Request) *agentv1.Response {
+		return &agentv1.Response{}
+	}, tr.people, personsActions{iso: true, allowed: func() bool { return true }})
+	r := call(t.Context(), &agentv1.Request{Action: agentv1.Action_ACTION_ADD_PERSON, PersonName: "Lucie"})
+	id := r.PersonAdded
+	if r.Error != "" || id == "" || id == first || !tr.people.Known(id) {
+		t.Fatalf("add person: %v", r)
+	}
+	checkShared := func() {
+		t.Helper()
+		if store.Computer().ExportAllowed() || store.ComputerSetBy("export") != policy.SetByOrganization || store.Organization().Name != "Osixia" {
+			t.Fatal("computer or organization settings lost")
+		}
+	}
+	checkShared()
+	if p := store.Effective(id); p.USB != nil || p.Camera != nil || len(p.Locked) != 0 {
+		t.Fatal("inherited the first person's policy")
+	}
+	if local, from := store.MDMOrigin(id); !local || from != "" || store.MDMRevision(policy.MDMPerson, id) != 0 {
+		t.Fatalf("unexpected origin before the first document: %v %q", local, from)
+	}
+
+	installPersonMDM(t, store, id)
+	checkShared()
+	if local, from := store.MDMOrigin(id); local || from != "" || store.MDMRevision(policy.MDMPerson, id) != 1 {
+		t.Fatalf("unexpected origin after the first document: %v %q", local, from)
+	}
+	if p := store.Effective(id); p.USB == nil || p.USB.Value || p.Locked["usb"] != policy.LockAll || p.Camera != nil || len(p.WiFiNetworks) != 1 {
+		t.Fatal("first individual document not applied")
 	}
 }
 
