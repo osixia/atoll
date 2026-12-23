@@ -13,6 +13,8 @@ import (
 	"github.com/osixia/atoll/agent/internal/uevent"
 	"github.com/osixia/atoll/agent/internal/usbdev"
 	"github.com/osixia/atoll/agent/internal/usbvm"
+	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
 // The security key of a vault is reached on the side that holds the USB
@@ -96,7 +98,7 @@ func (k *keyReach) inIslets() []string {
 		case k.busNumber(name) != number:
 			delete(k.noted, name)
 		case !reached[name]:
-			ids = append(ids, "usb-"+name)
+			ids = append(ids, "usb-"+agentipc.USBRef(name, agentipc.HostUSBMark(k.usbDevices, name)))
 		}
 	}
 	slices.Sort(ids)
@@ -169,6 +171,16 @@ func (k *keyReach) elsewhere() (bool, <-chan struct{}) {
 	// Watched before reading: a plug in between closes it.
 	changed := k.computerChanged()
 	return slices.ContainsFunc(usbdev.HostFIDO(k.class), func(key usbdev.HostKey) bool { return hidrawNode.MatchString(key.Node) }), changed
+}
+
+// down tells whether what reads the keys does not run: the USB VM, holding
+// the USB, that does not start.
+func (k *keyReach) down() bool {
+	if k.holder() == holders.Computer {
+		return false
+	}
+	usb := k.usb()
+	return usb == nil || usb.DiagnosticState() == agentv1.DiagnosticState_DIAGNOSTIC_STATE_UNAVAILABLE
 }
 
 // hold holds the one key plugged in for an operation: its hidraw node on

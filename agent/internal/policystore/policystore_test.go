@@ -272,13 +272,13 @@ func TestComputerSettingsForm(t *testing.T) {
 	dir := t.TempDir()
 	s := mustOpen(t, dir)
 	c := policy.Computer{
-		BeforeOpening:  &policy.Setting[policy.BeforeOpening]{Value: policy.BeforeOpening{BluetoothOff: true}, Imposed: true},
-		BlockedModules: &policy.Setting[[]string]{Value: []string{"usb_storage"}, Imposed: true},
+		BluetoothBeforeOpening: &policy.Setting[bool]{Value: false, Imposed: true},
+		BlockedModules:         &policy.Setting[[]string]{Value: []string{"usb_storage"}, Imposed: true},
 	}
 	if _, err := s.SetComputer(c); err != nil {
 		t.Fatal(err)
 	}
-	if got := mustOpen(t, dir).Computer(); got.BluetoothBeforeOpening() || !slices.Equal(got.Modules(), []string{"usb_storage"}) || !got.BlockedModules.Imposed {
+	if got := mustOpen(t, dir).Computer(); got.BluetoothBeforeOpeningOn() || !slices.Equal(got.Modules(), []string{"usb_storage"}) || !got.BlockedModules.Imposed {
 		t.Fatalf("after a restart %+v", got)
 	}
 	if _, err := s.SetComputer(policy.Computer{BlockedModules: &policy.Setting[[]string]{Value: []string{"usb\ninstall x /bin/sh"}, Imposed: true}}); err == nil {
@@ -289,6 +289,22 @@ func TestComputerSettingsForm(t *testing.T) {
 	}
 	if _, err := Open(dir); err == nil {
 		t.Fatal("a module out of bounds read")
+	}
+}
+
+// A configuration that still forbids the USB before the opening starts, and
+// serves the update services, without it, its other settings kept.
+func TestUSBBeforeOpeningLeftTheComputer(t *testing.T) {
+	dir := t.TempDir()
+	mustOpen(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "computer.json"), []byte(`{"beforeOpening":{"value":{"usbOff":true},"imposed":true},"blockedModules":{"value":["usb_storage"],"imposed":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustOpen(t, dir).Computer(); !got.BluetoothBeforeOpeningOn() || !slices.Equal(got.Modules(), []string{"usb_storage"}) {
+		t.Fatalf("at the start: %+v", got)
+	}
+	if got, _, err := ReadSystem(dir); err != nil || !slices.Equal(got.Modules(), []string{"usb_storage"}) {
+		t.Fatalf("by the update services: %+v, %v", got, err)
 	}
 }
 

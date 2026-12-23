@@ -117,7 +117,7 @@ func summary(a policybundle.Archive) *agentv1.TransferSelection {
 	return s
 }
 
-func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archive, s *agentv1.TransferSelection, omitted *referenceOmissions, prepare ...func(string, policybundle.Person) error) error {
+func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archive, s *agentv1.TransferSelection, omitted *referenceOmissions, prepare ...func(context.Context, string, policybundle.Person) error) error {
 	if s == nil || !s.Apply {
 		return errors.New("Choisissez les éléments à importer.")
 	}
@@ -168,6 +168,12 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 			return errors.New("Cet ordinateur appartient déjà à une organisation : ses réglages ne sont pas remplacés par un export.")
 		}
 		o = a.Organization
+	}
+	// This computer has its own private network, that of the import included:
+	// nobody gives it another one (ARCHITECTURE.md 9).
+	ownNetwork := oldComputer.ComputerVPNNow() != nil
+	if c != nil {
+		ownNetwork = c.ComputerVPNNow() != nil
 	}
 	selected := []policybundle.Person{}
 	seen := map[string]bool{}
@@ -233,6 +239,16 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 					return stateErr
 				}
 				omitted.personal = omitted.personal || skipped
+				var dropped bool
+				if ownNetwork {
+					from.Agent, dropped, stateErr = from.Agent.WithoutComputerUses()
+				} else {
+					from.Agent, dropped, stateErr = from.Agent.WithoutFormerComputerUses(t.mark())
+				}
+				if stateErr != nil {
+					return stateErr
+				}
+				omitted.computer = omitted.computer || dropped
 				for _, secret := range p.Secrets {
 					if !slices.Contains(from.Secrets, secret) {
 						return errors.New("Secret inconnu dans cet export.")
@@ -310,7 +326,24 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 	}
 	var err error
 	if len(selected) > 0 {
-		err = t.people.Import(selected, t.store, s.OperationId, publishDocuments, prepare...)
+		// The data of all the people chosen, held before any is written.
+		var needed uint64
+		for _, person := range selected {
+			n, err := pendingRoom(person, a.Images)
+			if err != nil {
+				return err
+			}
+			needed += n
+		}
+		held, hold, refused := computerRoom.take(ctx, computerRoom.common(needed)...)
+		if refused != nil {
+			return refused
+		}
+		var each []func(string, policybundle.Person) error
+		for _, p := range prepare {
+			each = append(each, func(id string, person policybundle.Person) error { return p(held, id, person) })
+		}
+		err = hold.end(t.people.Import(selected, t.store, s.OperationId, publishDocuments, each...))
 	} else {
 		err = publishDocuments(nil)
 	}
@@ -470,7 +503,7 @@ func consumeInitialSettings(store *policystore.Store, entries *envlist.List, per
 }
 
 type referenceOmissions struct {
-	archipelago, startup, home, personal bool
+	archipelago, startup, home, personal, computer bool
 }
 
 func (o referenceOmissions) message() string {
@@ -486,6 +519,9 @@ func (o referenceOmissions) message() string {
 	}
 	if o.personal {
 		details = append(details, "Les réglages personnels qui concernaient des îlots non sélectionnés ont été laissés de côté.")
+	}
+	if o.computer {
+		details = append(details, "Cet ordinateur a, ou a eu, son propre réseau privé : ceux que des personnes choisies lui donnaient ne lui sont plus attribués.")
 	}
 	return strings.Join(details, " ")
 }

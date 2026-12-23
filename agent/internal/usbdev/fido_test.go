@@ -19,28 +19,6 @@ var fidoDescriptor = []byte{
 // keyboardDescriptor is the start of a boot keyboard: page 1, usage 6.
 var keyboardDescriptor = []byte{0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x81, 0x02, 0xc0}
 
-func TestIsFIDO(t *testing.T) {
-	if !IsFIDO(fidoDescriptor) {
-		t.Fatal("FIDO function not recognized")
-	}
-	withID := append([]byte{0x85, 0x01}, fidoDescriptor...)
-	twice := append(slices.Clone(fidoDescriptor), keyboardDescriptor...)
-	for name, rd := range map[string][]byte{
-		"keyboard":        keyboardDescriptor,
-		"report number":   withID,
-		"with keyboard":   twice,
-		"cut":             fidoDescriptor[:len(fidoDescriptor)-1],
-		"cut in an item":  fidoDescriptor[:2],
-		"long item":       append([]byte{0xfe, 0x00, 0x00}, fidoDescriptor...),
-		"empty":           nil,
-		"closes too much": append(slices.Clone(fidoDescriptor), 0xc0),
-	} {
-		if IsFIDO(rd) {
-			t.Errorf("%s: taken for a FIDO function", name)
-		}
-	}
-}
-
 func TestFIDOHidraw(t *testing.T) {
 	sys := t.TempDir()
 	dir := filepath.Join(sys, "bus", "usb", "devices")

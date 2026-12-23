@@ -14,7 +14,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-audio /usr/libexec/osixia-atoll/osixia-atoll-audio flags=(complain) {
+profile osixia-atoll-audio /usr/libexec/osixia-atoll/osixia-atoll-audio flags=(complain, attach_disconnected) {
   #include <abstractions/base>
   #include <abstractions/nameservice-strict>
 

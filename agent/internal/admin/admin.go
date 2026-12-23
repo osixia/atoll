@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/tpmseal"
 	"github.com/osixia/atoll/contracts/orgfile"
@@ -386,6 +387,7 @@ func (a *Admin) attempt(code string, check func() error) error {
 		return ErrWrong
 	}
 	if a.now().Before(a.waitUntil) {
+		mdmjournal.LogRepeated("admin-code-refused" + a.imputation("") + " reason=wait")
 		return ErrWait
 	}
 	a.f.Refused = min(a.f.Refused+1, maxRefused)
@@ -406,8 +408,11 @@ func (a *Admin) attempt(code string, check func() error) error {
 	if err != nil {
 		switch {
 		case errors.Is(err, recoverykey.ErrWrongCode):
+			// Each one written: the wait between two bounds them.
+			log.Print("admin-code-refused" + a.imputation("") + " reason=wrong")
 			return ErrWrong
 		case errors.Is(err, tpmseal.ErrLockout):
+			mdmjournal.LogRepeated("admin-code-refused" + a.imputation("") + " reason=tpm-wait")
 			return ErrTPMWait
 		default:
 			log.Printf("administrator protection: %v", err)

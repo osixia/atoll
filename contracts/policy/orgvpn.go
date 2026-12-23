@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/osixia/atoll/contracts/ikealgo"
 )
 
 // The private networks of the organisation (ARCHITECTURE.md 9, 12.11):
@@ -50,6 +52,9 @@ type OrgVPN struct {
 	// certificate of the authority that signs its own, in PEM.
 	ServerID string `json:"serverId,omitempty"`
 	CA       string `json:"ca,omitempty"`
+	// Algorithms are, for IKEv2, those it keeps to, without any other; nil,
+	// strongSwan proposes its own.
+	Algorithms *ikealgo.Algorithms `json:"algorithms,omitempty"`
 	// AllowedIPs are its destinations, DNS and DNSDomains its names.
 	AllowedIPs []string `json:"allowedIps"`
 	DNS        []string `json:"dns,omitempty"`
@@ -98,9 +103,21 @@ func (v OrgVPN) validate() error {
 		if b, err := base64.StdEncoding.DecodeString(v.ServerKey); err != nil || len(b) != 32 || !slices.ContainsFunc(b, func(c byte) bool { return c != 0 }) {
 			return fmt.Errorf("clé du serveur WireGuard invalide")
 		}
+		if v.Algorithms != nil {
+			return fmt.Errorf("les algorithmes ne se choisissent que pour ikev2")
+		}
 	case v.Type == VPNIKEv2 && (v.Auth == AuthComputer || v.Auth == AuthPerson):
 		if !ValidIKEv2ID(v.ServerID) || len(v.CA) > 16<<10 || !pemCert.MatchString(v.CA) {
 			return fmt.Errorf("identité du serveur IKEv2 ou autorité invalide")
+		}
+		// Given empty, they would pass for a limit.
+		if v.Algorithms != nil && v.Algorithms.Empty() {
+			return fmt.Errorf("algorithmes vides : retirez-les pour garder ceux par défaut")
+		}
+		if v.Algorithms != nil {
+			if err := v.Algorithms.Check(); err != nil {
+				return err
+			}
 		}
 	default:
 		return fmt.Errorf("type %q ou authentification %q inconnus : wireguard par computer, ikev2 par computer ou person", v.Type, v.Auth)

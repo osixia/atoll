@@ -6,11 +6,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/ikealgo"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -88,6 +90,51 @@ func prepareIKEv2(v, old *agentv1.Vpn) error {
 		return err
 	}
 	i.Ca = ca
+	return prepareAlgorithms(i)
+}
+
+// algorithmsOf gives the algorithms a connection keeps to, as the contract
+// carries them, nil without any.
+func algorithmsOf(a *ikealgo.Algorithms) *agentv1.IkeAlgorithms {
+	if a == nil || a.Empty() {
+		return nil
+	}
+	return &agentv1.IkeAlgorithms{Ike: slices.Clone(a.IKE), Esp: slices.Clone(a.ESP), Signatures: slices.Clone(a.Signatures)}
+}
+
+// policyAlgorithms is the reverse, for the policy.
+func policyAlgorithms(a *agentv1.IkeAlgorithms) *ikealgo.Algorithms {
+	p := ikealgo.Algorithms{IKE: slices.Clone(a.GetIke()), ESP: slices.Clone(a.GetEsp()), Signatures: slices.Clone(a.GetSignatures())}
+	if p.Empty() {
+		return nil
+	}
+	return &p
+}
+
+// prepareAlgorithms checks the algorithms the person typed in, none being
+// those of strongSwan, each error under its value.
+func prepareAlgorithms(i *agentv1.Ikev2) error {
+	a := policyAlgorithms(i.Algorithms)
+	i.Algorithms = algorithmsOf(a)
+	if a == nil {
+		return nil
+	}
+	if err := ikealgo.CheckIKE(a.IKE); err != nil {
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_IKE_ALGORITHMS, err.Error())
+	}
+	if err := ikealgo.CheckESP(a.ESP); err != nil {
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ESP_ALGORITHMS, err.Error())
+	}
+	if err := ikealgo.CheckSignatures(a.Signatures); err != nil {
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_SIGNATURES, err.Error())
+	}
+	if err := a.Check(); err != nil {
+		field := agentv1.ErrorField_ERROR_FIELD_IKE_ALGORITHMS
+		if len(a.ESP) == 0 {
+			field = agentv1.ErrorField_ERROR_FIELD_ESP_ALGORITHMS
+		}
+		return agentipc.FieldError(field, err.Error())
+	}
 	return nil
 }
 
@@ -105,6 +152,9 @@ func checkStoredIKEv2(v *agentv1.Vpn, place *agentv1.Place) error {
 		return err
 	}
 	i.Ca = ca
+	if prepareAlgorithms(i) != nil {
+		return invalid
+	}
 	if v.Policy != "" && (place == nil || place.Policy != v.Policy) {
 		return invalid
 	}

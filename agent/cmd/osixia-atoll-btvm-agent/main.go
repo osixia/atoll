@@ -207,6 +207,8 @@ func serve(hello *btvmv1.VmMessage, bus *dbus.Conn, b *blue, commands chan<- que
 			switch body := m.Body.(type) {
 			case *btvmv1.HostMessage_Setup:
 				b.apply(body.Setup)
+			case *btvmv1.HostMessage_Clock:
+				vminit.SetClock(body.Clock)
 			case *btvmv1.HostMessage_Command:
 				if body.Command.GetRevoke() {
 					cancel()
@@ -294,12 +296,12 @@ func write(path, content string) error {
 // stops, the VM ends and osixia-atoll-agent starts it again.
 func start(path string, args ...string) {
 	cmd := exec.Command(path, args...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	cmd.Stdout, cmd.Stderr = vminit.Console(), vminit.Console()
 	if err := cmd.Start(); err != nil {
 		log.Fatalf("%s: %v", path, err)
 	}
 	go func() {
 		err := cmd.Wait()
-		log.Fatalf("%s stopped: %v", path, err)
+		vminit.Stopped(path, err)
 	}()
 }

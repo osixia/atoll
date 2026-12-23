@@ -30,6 +30,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/secretcode"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
 	"github.com/osixia/atoll/contracts/agentipc"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/portable"
 	"golang.org/x/sys/unix"
@@ -212,20 +213,57 @@ func (p *pendingImports) Unlock(id, typed string) error {
 	return nil
 }
 
-// Prepare re-encrypts directly from the USB stream. No plaintext is left on
-// disk while the new person has not made their own vault.
-func (p *pendingImports) Prepare(ctx context.Context, id, activation string, person policybundle.Person, images []policybundle.Image, source *policybundle.Bundle, usb keyFiles, bus, folder string) (err error) {
-	images, err = personalImportImages(person, images)
+// pendingStreams are the images and the files Prepare keeps for person.
+func pendingStreams(person policybundle.Person, images []policybundle.Image) ([]policybundle.Image, []portable.File, error) {
+	images, err := personalImportImages(person, images)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	streams := slices.Clone(person.Files)
 	for _, im := range images {
 		m, err := isletfile.ParseManifest(im.Manifest)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		streams = append(streams, portable.File{Print: m.Disk.SHA256, Size: m.Disk.Size})
+	}
+	return images, streams, nil
+}
+
+// pendingRoom is what Prepare, or Adopt, writes for person.
+func pendingRoom(person policybundle.Person, images []policybundle.Image) (uint64, error) {
+	var needed uint64
+	if person.Activation != nil {
+		for _, s := range person.Activation.Streams {
+			needed += uint64(max(s.Size, 0))
+		}
+		return needed, nil
+	}
+	_, streams, err := pendingStreams(person, images)
+	return streamsRoom(streams), err
+}
+
+// streamsRoom is what files take once sealed, each once.
+func streamsRoom(files []portable.File) uint64 {
+	var needed uint64
+	sized := map[string]bool{}
+	protected := &policybundle.Bundle{Protected: true}
+	for _, file := range files {
+		if !sized[file.Print] {
+			sized[file.Print] = true
+			needed += uint64(max(streamSize(protected, file.StoredSize()), 0))
+		}
+	}
+	return needed
+}
+
+// Prepare re-encrypts directly from the USB stream. No plaintext is left on
+// disk while the new person has not made their own vault. The import holds
+// the room of all its people before (applyArchive).
+func (p *pendingImports) Prepare(ctx context.Context, id, activation string, person policybundle.Person, images []policybundle.Image, source *policybundle.Bundle, usb keyFiles, bus, folder string) (err error) {
+	images, streams, err := pendingStreams(person, images)
+	if err != nil {
+		return err
 	}
 	if len(streams) == 0 && len(person.Agent) == 0 && person.Catalogs == nil {
 		return nil
@@ -239,18 +277,6 @@ func (p *pendingImports) Prepare(ctx context.Context, id, activation string, per
 			err = errors.New("Il manque de la place sur cet ordinateur. Libérez de la place, puis relancez l’import.")
 		}
 	}()
-	var needed int64
-	sized := map[string]bool{}
-	protected := &policybundle.Bundle{Protected: true}
-	for _, file := range streams {
-		if !sized[file.Print] {
-			sized[file.Print] = true
-			needed += streamSize(protected, file.StoredSize())
-		}
-	}
-	if err := checkTransferSpace(p.dir, needed); err != nil {
-		return err
-	}
 	content, err := secretcode.New()
 	if err != nil {
 		return err
@@ -360,6 +386,10 @@ func (p *pendingImports) Apply(ctx context.Context, id string) (err error) {
 		return p.commit(id)
 	}
 	defer func() {
+		if room := roomError(err); room != nil {
+			err = agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_NO_ROOM, room.Error()+" Les données en attente sont conservées.")
+			return
+		}
 		if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
 			err = errors.New("Il manque de la place dans votre espace. Les données en attente sont conservées. Libérez de la place, puis reprenez l’import.")
 		}
@@ -376,19 +406,18 @@ func (p *pendingImports) Apply(ctx context.Context, id string) (err error) {
 		}
 		needed += m.Disk.Size
 	}
-	if err := checkTransferSpace(space, needed+copies); err != nil {
+	// In the vault, the package stays while an islet is made of it: its
+	// files staged, then its disk. On data, the ciphertext still waiting
+	// goes before these copies.
+	needs := []roomNeed{{dir: space, bytes: uint64(max(needed+2*copies, 0)), own: true}}
+	for _, n := range computerRoom.common(uint64(max(needed, 2*copies, 0))) {
+		needs = append(needs, n)
+	}
+	ctx, hold, err := computerRoom.take(ctx, needs...)
+	if err != nil {
 		return err
 	}
-	if p.vaultImages != "" {
-		// The ciphertext is still pending while the verified package is
-		// staged. Later copies can reuse blocks freed by its removal.
-		if err := checkTransferBackingSpace(filepath.Join(p.vaultImages, id+".luks"), needed); err != nil {
-			if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
-				return errors.New("Il manque de la place sur le disque qui contient votre espace. Vos données sont conservées. Libérez de la place, puis reprenez l’import.")
-			}
-			return err
-		}
-	}
+	defer func() { err = hold.end(err) }()
 	if err := p.applyPersonalImages(ctx, id, space, e.opened); err != nil {
 		return err
 	}
@@ -519,32 +548,6 @@ func (p *pendingImports) Apply(ctx context.Context, id string) (err error) {
 	return p.commit(id)
 }
 
-// A sparse LUKS backing file can have allocated but reusable blocks.
-// Counting all of them is an upper bound on reuse, so only reject a
-// transfer that cannot fit even with that allowance.
-func checkTransferBackingSpace(path string, needed int64) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	var file unix.Stat_t
-	if err := unix.Fstat(int(f.Fd()), &file); err != nil {
-		return err
-	}
-	if file.Mode&unix.S_IFMT != unix.S_IFREG || file.Uid != uint32(os.Geteuid()) || file.Nlink != 1 || file.Blocks < 0 {
-		return transferfiles.ErrInvalid
-	}
-	if needed <= 0 || file.Blocks >= (needed-1)/512+1 {
-		return nil
-	}
-	var space unix.Statfs_t
-	if err := unix.Fstatfs(int(f.Fd()), &space); err != nil {
-		return err
-	}
-	return checkTransferFree(space, needed-file.Blocks*512)
-}
-
 // checkTransferSpace rejects transfers whose payload alone cannot fit.
 // Concurrent writes, allocation overhead and a sparse vault's backing
 // filesystem can still produce ENOSPC during the actual copy.
@@ -570,7 +573,10 @@ func checkTransferFree(space unix.Statfs_t, needed int64) error {
 	return nil
 }
 
-func (p *pendingImports) UnlockByAdministrator(id, code string) error {
+// UnlockByAdministrator opens the data waiting for the person id by the
+// administrator code, and their key under its code (keyPIN) when the
+// computer requires one, asked without p.mu.
+func (p *pendingImports) UnlockByAdministrator(ctx context.Context, id, code, keyPIN string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e := p.entries[id]
@@ -580,9 +586,14 @@ func (p *pendingImports) UnlockByAdministrator(id, code string) error {
 	if p.recovery == nil || len(e.ticket.Recovery) == 0 {
 		return errors.New("Utilisez le code d’activation remis pour ces données.")
 	}
-	private, err := p.recovery.private(code)
+	p.mu.Unlock()
+	private, err := p.recovery.privateProved(ctx, code, keyPIN, nil)
+	p.mu.Lock()
 	if err != nil {
 		return err
+	}
+	if p.entries[id] != e {
+		return errPersonUnknown
 	}
 	content, err := private.Open(e.ticket.Recovery)
 	if err != nil {

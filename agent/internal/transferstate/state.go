@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -464,3 +465,57 @@ func (s State) ReidentifyNetworks(person string) (State, error) {
 	}
 	return out, nil
 }
+
+// WithoutComputerUses gives s without the uses of private networks by the
+// computer itself, and whether it had any: the computer that receives it
+// has its own private network (ARCHITECTURE.md 9).
+func (s State) WithoutComputerUses() (State, bool, error) { return s.withoutComputerUses("", true) }
+
+// WithoutFormerComputerUses is WithoutComputerUses for the uses of before
+// the last own private network of the computer, whose mark is mark
+// (vpn.Service.ComputerMark); empty, it never had any and s stays whole.
+func (s State) WithoutFormerComputerUses(mark string) (State, bool, error) {
+	if mark == "" {
+		return s, false, nil
+	}
+	return s.withoutComputerUses(mark, false)
+}
+
+func (s State) withoutComputerUses(mark string, all bool) (State, bool, error) {
+	raw, ok := s[networkState]
+	if !ok {
+		return s, false, nil
+	}
+	m, err := Decode(networkState, raw)
+	if err != nil {
+		return nil, false, err
+	}
+	state, ok := m.(*agentv1.StoredState)
+	if !ok {
+		return nil, false, ErrInvalid
+	}
+	if !all && state.ComputerMark == mark {
+		return s, false, nil
+	}
+	had := false
+	drop := func(uses []*agentv1.Use) []*agentv1.Use {
+		n := len(uses)
+		uses = slices.DeleteFunc(uses, func(u *agentv1.Use) bool { return u.GetEnvironment() == "_host" })
+		had = had || len(uses) != n
+		return uses
+	}
+	for _, v := range state.Vpns {
+		v.Uses = drop(v.Uses)
+	}
+	for _, p := range state.Places {
+		p.Uses = drop(p.Uses)
+	}
+	if !had {
+		return s, false, nil
+	}
+	out := maps.Clone(s)
+	out[networkState], err = proto.Marshal(state)
+	return out, true, err
+}
+
+const networkState = "network-state.pb"

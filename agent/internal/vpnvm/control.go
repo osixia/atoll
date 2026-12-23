@@ -127,10 +127,26 @@ func (m *Manager) bind(ctx context.Context, conn net.Conn) error {
 	m.notifyLocked()
 	config := m.config
 	m.mu.Unlock()
+	if err := m.GiveClock(ctx); err != nil {
+		return err
+	}
 	if config != nil {
 		return m.send(ctx, conn, config)
 	}
 	return nil
+}
+
+// GiveClock gives the VM the time of the computer; nothing while it is not
+// connected: bind does, first.
+func (m *Manager) GiveClock(ctx context.Context) error {
+	m.mu.Lock()
+	port := m.port
+	m.mu.Unlock()
+	now, ok := sysvm.Clock()
+	if port == nil || !ok {
+		return nil
+	}
+	return m.write.Write(ctx, port, &vpnvmv1.HostMessage{Body: &vpnvmv1.HostMessage_Clock{Clock: now}}, MaxFrame)
 }
 
 func (m *Manager) record(conn net.Conn, s *vpnvmv1.Status) error {

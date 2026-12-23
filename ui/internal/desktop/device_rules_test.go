@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -49,5 +50,14 @@ func TestDeviceRulesNeedTheAgent(t *testing.T) {
 	a := &App{Preferences: preferences.Load(""), Settings: newRadios()}
 	if err := a.setRules("", settings.Rules{}); err == nil {
 		t.Fatal("rules changed without the agent")
+	}
+}
+
+// The kind a rule keeps goes to osixia-atoll-agent and comes back.
+func TestDeviceRulesKeepTheKind(t *testing.T) {
+	r := settings.Rules{Off: []string{}, Allow: []settings.DeviceRef{{Bus: "usb", Identity: "usb:1234:5678:A1", Name: "Bleue", Kind: settings.KindSecurityKey}},
+		Deny: []settings.DeviceRef{{Bus: "usb", Identity: "usb:1234:5679:", Name: "Ancienne"}}}
+	if got := rulesOf(ruleSetOf(r)); !reflect.DeepEqual(got, r) {
+		t.Fatalf("got %+v, want %+v", got, r)
 	}
 }

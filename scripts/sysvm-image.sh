@@ -285,7 +285,7 @@ sysvm_ipsec() {
 	# provider of OpenSSL alone (openssl-provider-legacy). charon logs to its
 	# standard error, which osixia-atoll-vpnvm-agent passes on unread: the VM has no
 	# syslog; osixia-atoll-vpnvm-agent reads why a tunnel fails from error-notify, on its
-	# default socket, /var/run/charon.enfy.
+	# default socket, /run/strongswan/charon.enfy.
 	# swanctl reads its own list of plugins, keys and certificates alone.
 	# osixia-atoll-vpnvm-agent routes each tunnel and puts on it the address the server
 	# gives: charon installs neither routes nor that address.

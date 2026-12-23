@@ -564,9 +564,16 @@ func (s *Store) installMDM(next *mdmState, anchorChanged bool, raws, lists [][]b
 	if err != nil {
 		return false, err
 	}
+	// So for the islets it no longer imposes.
+	undoPresence, err := s.presenceLiftedByMDM(next)
+	if err != nil {
+		undoOwn()
+		return false, err
+	}
 	adminBefore := s.computerNow().AdminDurationMinutes()
 	committed, err := s.publishMDM(next)
 	if !committed {
+		undoPresence()
 		undoOwn()
 		return false, err
 	}

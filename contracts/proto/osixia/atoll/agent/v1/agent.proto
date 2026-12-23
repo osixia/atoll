@@ -88,6 +88,13 @@ message Request {
   // the recovery needs; ACTION_RECOVER_VAULT: the code of the
   // administrator, in place of a recovery code. Never kept nor given back.
   string admin_current_code = 69;
+  // ACTION_RECOVER_VAULT by the administrator code, ACTION_RESET_TPM_LOCKOUT
+  // and ACTION_ADMIT by that code, when the computer requires a security key
+  // of the administrator (ARCHITECTURE.md 12.10): the code of that key, sent
+  // again with the administrator code once AdminState.key_wait says a key can
+  // be read; empty the first time. ACTION_ADMIN_UNLOCK and ACTION_ADD_ADMIN_KEY
+  // too, sent again once Response.admin_key_needed. Never kept nor given back.
+  string admin_key_code = 138;
   // The rules of the person for the devices (ACTION_SET_DEVICE_RULES).
   DeviceRules device_rules = 31;
   // The manifest of the islet to add (ACTION_ADD_ISLET) and its signature,
@@ -256,6 +263,12 @@ message Request {
   bool confirm_islet_reset = 136;
   // Confirmation of the exact set of unused common images previously offered.
   string islet_cleanup_token = 137;
+  // ACTION_HOLD_ROOM.
+  RoomHold room_hold = 200;
+  // ACTION_SET_POLICY: the administrator confirmed that the islets the
+  // policy no longer imposes are erased with their files; refused without,
+  // when it erases some.
+  bool confirm_islet_withdrawal = 150;
   // ACTION_SET_TIME_SERVERS: the entire list, empty for the product defaults.
   repeated string time_servers = 152;
   // ACTION_MANAGED_ISLET_START: personal choice for Linux AMD64, subject to policy.
@@ -283,11 +296,13 @@ message DeviceRuleSet {
 
 // DeviceRef designates a device by the identity it declares
 // ("usb:vendor:product:serial", "bluetooth:address", ending with ":" for a
-// whole model); its name is only shown.
+// whole model); its name is only shown, as its kind, the one it was shown as
+// when the rule was made (contracts/devices, ShownKinds), empty when not known.
 message DeviceRef {
   string bus = 1;
   string identity = 2;
   string name = 3;
+  string kind = 4;
 }
 
 // Archipelagos are the archipelagos of the islets (ARCHITECTURE.md 10.2,
@@ -589,7 +604,9 @@ enum Action {
   // Writes the request of this computer for the private network of the
   // organisation Request.id on the key Request.usb_device, for its
   // administrator: public, the key of this computer never leaves it. In the
-  // administrator mode, as ACTION_ENROL_ORG_VPN.
+  // administrator mode, as ACTION_ENROL_ORG_VPN. For both, Request.id
+  // 000000000000 is the private network of the computer itself, of IKEv2:
+  // its certificate then goes into the configuration of the computer.
   ACTION_SAVE_ORG_VPN_REQUEST = 80;
   // Adds to the policy of the computer, always imposed (ARCHITECTURE.md 8),
   // a network as this computer has it, which becomes there the policy's as
@@ -741,7 +758,7 @@ enum Action {
   // (Response.security_key): answered once it differs from
   // Request.security_key_seen, or after 15 seconds; whether one key alone
   // is plugged in, then whether it has a code, read from it without a
-  // touch. Only when VaultState.key_offered.
+  // touch. Only when VaultState.key_offered, or AdminState.key_wait.
   ACTION_CHECK_SECURITY_KEY = 115;
   // Checks the current access, without changing it; gives a two-minute ticket.
   ACTION_AUTHORIZE_VAULT_CHANGE = 116;
@@ -939,6 +956,39 @@ enum Action {
   // beside it; its configuration of the organization applied as an import
   // by the administrator. What changed in Response.organization_changes.
   ACTION_IMPORT_ORGANIZATION_FILE = 194;
+  // Reserved (administrator mode): makes the computer forget that the system
+  // of the islet environment answers (ARCHITECTURE.md 11.1): open, it gets
+  // its network and its USB devices at once, then from its start, until it
+  // answers again.
+  ACTION_FORGET_GUEST_SERVICE = 195;
+  // Reserved (administrator mode), the computer unlocked: a new key of this
+  // computer for its own private network (computerVpn), in place of the
+  // former (ARCHITECTURE.md 9, « Réseau privé de l’ordinateur »), of either
+  // type, one its organisation imposes too. The network stays given and the
+  // computer kept within it; of IKEv2, it then waits for a certificate of
+  // the new key.
+  ACTION_CHANGE_COMPUTER_VPN_KEY = 196;
+  // Holds the room of an operation the interface writes itself in the space
+  // of the person (room_hold), refused (ERROR_CODE_NO_ROOM) when it would
+  // leave too little (ARCHITECTURE.md 11.2.3); asked again with what is left
+  // while it goes on, with nothing left at its end.
+  ACTION_HOLD_ROOM = 200;
+  // Gives up the wait for a security key of the administrator before the
+  // opening (AdminState.key_wait): a proof under way stops
+  // (ARCHITECTURE.md 12.10).
+  // A proof or a registration of a key under way in the session stops too.
+  ACTION_CANCEL_ADMIN_KEY = 197;
+  // Registers the security key plugged in for the administrator, under its
+  // code admin_key_code, given to it when it has none, and a touch
+  // (ARCHITECTURE.md 12.10): in the administrator mode, or by admin_code
+  // while AdminState.key_required, which opens the mode.
+  ACTION_ADD_ADMIN_KEY = 210;
+  // Forgets the key id (AdminSecurityKey.id), in the administrator mode;
+  // never the last one while AdminState.key_asked.
+  ACTION_REMOVE_ADMIN_KEY = 211;
+  // The person has seen that the islet environment, erased by the policy,
+  // is gone (Response.islet_withdrawals): no longer said.
+  ACTION_ISLET_WITHDRAWAL_SEEN = 205;
   // Change only the unlocked time sources. Locks require ACTION_SET_COMPUTER.
   ACTION_SET_TIME_SERVERS = 212;
 }
@@ -1290,6 +1340,25 @@ message Ikev2 {
   bool computer = 5;
   string private_key = 6;
   string certificate = 7;
+  // Of the private network of the computer itself, in the responses alone:
+  // the request of a certificate for its key, PEM, public, empty while the
+  // key waits; and until when its certificate holds, in Unix seconds, past
+  // once expired, 0 without one that bears its key.
+  string certificate_request = 8;
+  int64 certificate_until = 9;
+  // The algorithms it keeps to, none for those of strongSwan
+  // (contracts/ikealgo); those of a network of the organisation follow the
+  // policy.
+  IkeAlgorithms algorithms = 10;
+}
+
+// IkeAlgorithms are the algorithms of a connection of IKEv2, in the closed
+// list of contracts/ikealgo: of its negotiation and of its traffic, both or
+// neither, and of the signatures of its server.
+message IkeAlgorithms {
+  repeated string ike = 1;
+  repeated string esp = 2;
+  repeated string signatures = 3;
 }
 
 // Place is a private network (ARCHITECTURE.md 9, « Réseaux privés et accès
@@ -1381,6 +1450,13 @@ enum ErrorCode {
   // the agent: none kept, another one, or past the days the policy keeps it
   // (ARCHITECTURE.md 12.9). The interface forgets its intent of that return.
   ERROR_CODE_REVERT_REFUSED = 3;
+  // The update mechanism of the islet is of another version than the
+  // packages of this computer: nothing is sent, no try counts, and asking
+  // again changes nothing (ARCHITECTURE.md 13.1).
+  ERROR_CODE_UPDATER_INCOMPATIBLE = 4;
+  // The operation would leave too little room, or was stopped as the room
+  // went (ARCHITECTURE.md 11.2.3): the message says what is missing.
+  ERROR_CODE_NO_ROOM = 5;
 }
 
 // ErrorField is the value of a form refused, which the interface shows the
@@ -1405,6 +1481,10 @@ enum ErrorField {
   ERROR_FIELD_ADDRESS = 14;
   ERROR_FIELD_MASK = 15;
   ERROR_FIELD_GATEWAY = 16;
+  // The algorithms of a connection of IKEv2.
+  ERROR_FIELD_IKE_ALGORITHMS = 17;
+  ERROR_FIELD_ESP_ALGORITHMS = 18;
+  ERROR_FIELD_SIGNATURES = 19;
 }
 
 // Response contains public configuration and connection states only.
@@ -1695,6 +1775,89 @@ message Response {
   // ACTION_IMPORT_ORGANIZATION_FILE alone, once the file taken: what
   // changed, each a sentence in the words of the person.
   repeated string organization_changes = 117;
+  // In every response, of the islets of the open person (ARCHITECTURE.md
+  // 11.1): those whose system answered once, whose network and USB devices
+  // wait for it at each start; and, among them, those running for 90 seconds
+  // that did not answer during this start, without either.
+  repeated string answering_islets = 118;
+  repeated string silent_islets = 119;
+  // In every response, of the open islets of the open person (ARCHITECTURE.md
+  // 11.1): those whose network could not be plugged, tried again every
+  // minute; and the USB devices that waited for an islet and could not be
+  // given to it.
+  repeated string networkless_islets = 130;
+  repeated IsletUsbFailure islet_usb_failures = 131;
+  // In every response, once a space is open: the room left on the computer
+  // when there is something to say of it (ARCHITECTURE.md 11.2.3); none
+  // otherwise.
+  StorageRoom storage_room = 140;
+  // With an error: the administrator code was right where it was asked, and
+  // the security key of the administrator is what is missing or failed, to
+  // ask again with Request.admin_key_code.
+  bool admin_key_needed = 160;
+  // The islets of the person that the policy brought, no longer imposes and
+  // has erased (ARCHITECTURE.md 8.5), under way or done.
+  repeated IsletWithdrawal islet_withdrawals = 150;
+  // Those of the person that the policy brought, by their identifiers: no
+  // longer imposed while islets may not be added or removed, they are
+  // erased (Request.confirm_islet_withdrawal).
+  repeated string islets_by_policy = 151;
+}
+
+// RoomHold is the room an operation of the interface needs, the most it
+// takes at once.
+message RoomHold {
+  // 64 hexadecimal digits, drawn for the operation.
+  string id = 1;
+  // Written in the space of the person, then out of it.
+  uint64 own_bytes = 2;
+  uint64 common_bytes = 3;
+  // An automatic update: refused, StorageRoom.update_waits tells when to
+  // try again.
+  bool update = 4;
+}
+
+// StorageRoom is the room left for the islets of the open person: that of
+// the computer or that of her own space, each against its own size, the one
+// that lacks the most; never what takes it nor whose it is.
+message StorageRoom {
+  enum Level {
+    LEVEL_UNSPECIFIED = 0;
+    // Little room left: told, nothing stopped.
+    LEVEL_LOW = 1;
+    // Almost none: the islets are paused, opened one at a time.
+    LEVEL_FULL = 2;
+  }
+  Level level = 1;
+  // Rounded down, with a level only.
+  uint64 free_bytes = 2;
+  // It is her own space that lacks room, not the computer.
+  bool own_space = 3;
+  // The room could not be read: nothing is paused for it.
+  bool unreadable = 4;
+  // The islets paused for want of room and not opened since.
+  repeated string paused_islets = 5;
+  // An update refused for want of room waits: no longer, one fits.
+  bool update_waits = 6;
+}
+
+// IsletUsbFailure is a USB device still plugged that an islet waited for and
+// did not get. bus_id is that of the device in the USB VM or, of_computer,
+// on the computer.
+message IsletUsbFailure {
+  string islet = 1;
+  string bus_id = 2;
+  bool of_computer = 3;
+}
+
+// IsletWithdrawal is an islet the policy has erased: environment, its
+// identifier; organization, lifted by the MDM rather than by the
+// administrator; removed, once erased, said until the person has seen it
+// (ACTION_ISLET_WITHDRAWAL_SEEN), otherwise under way, never opening again.
+message IsletWithdrawal {
+  string environment = 1;
+  bool organization = 2;
+  bool removed = 3;
 }
 
 // OrganizationExportCopy is how far the copy of an export folder is, in
@@ -2051,6 +2214,7 @@ message IsletImageKeep {
   int64 total = 3;
   bool finished = 4;
   string error = 5;
+  ErrorCode error_code = 6;
 }
 
 // Installation is how Osixia Atoll is installed (ARCHITECTURE.md 2.1 and
@@ -2215,6 +2379,44 @@ message AdminState {
   // closed, every reserved function refused, until one is. What requires
   // it is still to be decided (ARCHITECTURE.md 1).
   bool code_required = 5;
+  // Before the opening of a vault, the administrator code of
+  // ACTION_RECOVER_VAULT, ACTION_RESET_TPM_LOCKOUT or ACTION_ADMIT was right
+  // and a security key of the administrator is waited for.
+  AdminKeyWait key_wait = 6;
+  // The configuration of the computer requires a security key of the
+  // administrator beside the code (adminKeyRequired); key_required: and
+  // none is registered, the mode closed until one is.
+  bool key_asked = 7;
+  bool key_required = 8;
+  repeated AdminSecurityKey keys = 9;
+  // A security key can be read here in the session.
+  bool key_offered = 10;
+}
+
+// AdminSecurityKey is a security key of the administrator, without what
+// checks it.
+message AdminSecurityKey {
+  string id = 1;
+  // When it was registered, in seconds since 1970.
+  int64 added = 2;
+  // It opened the administrator mode still open.
+  bool opened = 3;
+}
+
+// AdminKeyWait is where the wait for a security key of the administrator is,
+// before the opening (ARCHITECTURE.md 12.10).
+enum AdminKeyWait {
+  // None waited for: never asked, done, given up or too late.
+  ADMIN_KEY_WAIT_UNSPECIFIED = 0;
+  // The USB VM, which reads it, starts, or starts again.
+  ADMIN_KEY_WAIT_STARTING = 1;
+  // A key can be read: ACTION_CHECK_SECURITY_KEY follows it.
+  ADMIN_KEY_WAIT_READY = 2;
+  // The USB VM does not start, tried again meanwhile.
+  ADMIN_KEY_WAIT_FAILED = 3;
+  // The key of the administrator proved: to unplug, that of the person,
+  // which will protect the vault recovered, to plug in instead.
+  ADMIN_KEY_WAIT_PERSON = 4;
 }
 
 // DeviceAccess is what the computer gives no islet at all, the person's
@@ -2305,6 +2507,9 @@ message RememberedLend {
 // UsbDevice is what a USB device of the USB VM declares about itself. The
 // agent adds the environment it gives the device to, empty while in none.
 message UsbDevice {
+  // The device plugged in there now (agentipc.USBRef), as every bus_id, and
+  // every id or usb_device of a request about a USB device: asked with any
+  // other, nothing is given, read nor written (ARCHITECTURE.md 11.1).
   string bus_id = 1;
   uint32 vendor_id = 2;
   uint32 product_id = 3;
@@ -2343,6 +2548,9 @@ message UsbDevice {
   // A camera given to an environment whose relay carries images now, from
   // the bytes osixia-atoll-agent counts, never reads (ARCHITECTURE.md 10.7).
   bool streaming = 22;
+  // It has the FIDO function of a security key, noted before an islet took
+  // it: only shown (contracts/devices, ShownKind).
+  bool security_key = 24;
 }
 
 // LendState is where the lending of a device to the computer stands.
@@ -2438,6 +2646,10 @@ message StoredState {
   // A list above records only one side of a switch. Remember when the
   // person picked the other side too, so a proposal cannot override it.
   map<string, IsletNetworkDefaults> chosen_defaults = 10;
+  // The mark of the computer (its last own private network) when the uses
+  // of the computer above were last checked: of another mark, they are
+  // from before that network and are erased.
+  string computer_mark = 11;
 }
 
 message IsletNetworkDefaults {

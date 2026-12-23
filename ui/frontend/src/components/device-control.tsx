@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bluetooth, Camera, CircleHelp, Ellipsis, CreditCard, EthernetPort, HardDrive, Headphones, Keyboard, KeyRound, Laptop, Monitor, Mouse, Printer, Smartphone, type LucideIcon } from 'lucide-react';
+import { refOf } from '@/lib/device-types';
 import { api, asksKeyboard, hostOnly, isInput, isletName, pending, waitingNow, type Bluetooth as BluetoothRadio, type DeviceKind, type DeviceRules, type EnvironmentStatus, type Peripheral, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { Spinner } from '@/components/ui/spinner';
@@ -15,6 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { rulesOf } from '@/components/device-rules';
 import { Hint } from '@/components/hint';
+import { Announced } from '@/components/announced';
 import { menuSurface, menuRows } from '@/lib/surface';
 
 type Islet = Pick<EnvironmentStatus, 'id' | 'name' | 'color' | 'icon'>;
@@ -69,7 +71,7 @@ export function deviceStatus(d: Peripheral, islets: Islet[] = []): string {
 // the islet it serves, or in violet on the computer, as the Wi-Fi network
 // joined in the page Réseau.
 export function DeviceItem({device: d, colors, islets = [], status, mark, below, children, plain = false, rows = false}: {device: Peripheral; colors: Record<string, string>; islets?: Islet[]; status?: ReactNode; mark?: ReactNode; below?: ReactNode; children?: ReactNode; plain?: boolean; rows?: boolean}) {
-  const Icon = kindIcons[d.kind];
+  const Icon = d.securityKey ? KeyRound : kindIcons[d.kind];
   // plain: a neutral outline, as for a device used in another islet.
   const serving = d.connected && !d.refusal && !plain;
   const color = serving && d.attached ? colors[d.attached] : undefined;
@@ -79,6 +81,7 @@ export function DeviceItem({device: d, colors, islets = [], status, mark, below,
     {/* Its name keeps room: the actions go below it rather than squeeze it. */}
     <ItemContent className="min-w-36">
       <ItemTitle>{d.name}{mark}</ItemTitle>
+      <Announced name={d.announced} prominent={d.bus === 'bluetooth'}/>
       {status !== null && <ItemDescription className={cn(d.refusal && !d.declined && !d.notOffered && 'text-destructive')}>{status ?? <IsletText text={deviceStatus(d, islets)} islets={islets}/>}</ItemDescription>}
       {(asksKeyboard(d) || d.declined) && <KeyboardCode device={d}/>}
     </ItemContent>
@@ -191,7 +194,7 @@ function KeyboardCode({device: d}: {device: Peripheral}) {
 // still be accepted after all.
 export function KeyboardAnswer({device, busy, run}: {device: Peripheral; busy: boolean; run: Run}) {
   return <div className="flex flex-wrap justify-end gap-2">
-    <Button size="sm" disabled={busy} aria-label={`Utiliser ${device.name}`} onClick={() => void run(() => api().AcceptKeyboard(device.id))}>Utiliser</Button>
+    <Button size="sm" disabled={busy} aria-label={`Utiliser ${device.label}`} onClick={() => void run(() => api().AcceptKeyboard(device.id))}>Utiliser</Button>
     {!device.declined && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => api().RefuseKeyboard(device.id))}>Refuser</Button>}
   </div>;
 }
@@ -293,12 +296,12 @@ export function OfferSwitch({device: d, islets = [], rules, locked = false, busy
   const offered = !d.notOffered;
   const set = (next: boolean) => void run(() => api().SetStationRules({...current, deny: next
     ? current.deny.filter(r => !(r.bus === d.bus && (r.identity === d.identity || r.identity.endsWith(':') && d.identity.startsWith(r.identity))))
-    : [...current.deny, {bus: d.bus, identity: d.identity, name: d.name}]}));
+    : [...current.deny, refOf(d)]}));
   const change = (next: boolean) => !next && d.attached && (d.kind === 'storage' || d.kind === 'camera') ? setConfirming(true) : set(next);
   // Said beside it: alone at the end of a row, a switch tells nothing.
   const toggle = <span className="flex items-center gap-2 text-xs text-muted-foreground">
     <span aria-hidden="true">Dans les îlots</span>
-    <Switch aria-label={`Autoriser ${d.name} dans les îlots`} checked={offered} disabled={busy || confirming || locked} onCheckedChange={change}/>
+    <Switch aria-label={`Autoriser ${d.label} dans les îlots`} checked={offered} disabled={busy || confirming || locked} onCheckedChange={change}/>
   </span>;
   return <>
     {d.identity.endsWith(':') ? <Hint label="Vaut pour tous les périphériques de ce modèle : celui-ci n’a pas de numéro de série.">{toggle}</Hint> : toggle}
@@ -331,7 +334,7 @@ export function FullDeviceItem({device: d, environments, rules, state, busy, run
       {offerable(d) && <OfferSwitch device={d} islets={environments} rules={rules} locked={!!state?.devicePolicy?.denied} busy={busy} run={run}/>}
       {bluetooth && d.paired && <>
         <ConnectButton device={d} busy={busy} run={run}/>
-        <ForgetMenu name={d.name} busy={busy} forget={() => void run(() => api().ForgetBluetooth(d.id))}/>
+        <ForgetMenu name={d.label} busy={busy} forget={() => void run(() => api().ForgetBluetooth(d.id))}/>
       </>}
     </ItemActions>}
   </DeviceItem>;
@@ -388,7 +391,7 @@ export function LendActions({device: d, state, busy, run}: {device: Peripheral; 
         <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Annuler</Button>
       </div>
     </div> : <div className="flex flex-wrap justify-end gap-2">
-      <Button size="sm" disabled={busy} aria-label={`Utiliser ${d.name}`} onClick={() => setConfirming(true)}>{d.lend === 'failed' ? 'Réessayer' : 'Utiliser'}</Button>
+      <Button size="sm" disabled={busy} aria-label={`Utiliser ${d.label}`} onClick={() => setConfirming(true)}>{d.lend === 'failed' ? 'Réessayer' : 'Utiliser'}</Button>
       {d.lend === 'waiting' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => api().UnlendDevice(d.id))}>Ignorer</Button>}
     </div>}
     {reserved.dialog}

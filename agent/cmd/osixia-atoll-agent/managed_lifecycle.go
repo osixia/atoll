@@ -16,7 +16,7 @@ import (
 )
 
 // managedLifecycleLine is an event of `virsh event --event lifecycle`: only
-// the domain is read.
+// the domain and the first word of the event are read.
 var managedLifecycleLine = regexp.MustCompile(`^event 'lifecycle' for domain '([^']{1,256})': `)
 
 // watchLifecycle follows the domains of the system libvirt with one virsh
@@ -61,6 +61,7 @@ func (m *managedIslets) watchLifecycleOnce(ctx context.Context, person func() st
 	}
 	// What happened before the subscription is read again by the interface.
 	m.lifecycleEvent(changed)
+	m.armAll()
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 0, 512), 4096)
 	for scanner.Scan() {
@@ -73,7 +74,9 @@ func (m *managedIslets) watchLifecycleOnce(ctx context.Context, person func() st
 			continue
 		}
 		if d := m.registered(id); d != nil && d.owner == person() {
-			if strings.Contains(scanner.Text()[len(match[0]):], "Stopped") {
+			event := scanner.Text()[len(match[0]):]
+			m.followRun(id, d, event)
+			if strings.Contains(event, "Stopped") {
 				// A restart of its guest is marked before the interface
 				// reads it stopped (managed_boot.go).
 				m.stopSeen(id)

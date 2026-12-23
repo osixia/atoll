@@ -32,6 +32,7 @@ import (
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletarch"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/fetch"
 )
 
@@ -74,7 +75,6 @@ var (
 	ErrRefused     = errors.New("La liste des îlots proposés ne peut pas être lue : elle n’a pas la signature attendue.")
 	ErrDownload    = errors.New("Cet îlot n’a pas pu être téléchargé. Vérifiez la connexion à Internet, puis réessayez : le téléchargement reprendra où il s’est arrêté.")
 	ErrFile        = errors.New("Ce fichier ne correspond pas à ce que la liste annonce.")
-	ErrSpace       = errors.New("Il ne reste pas assez de place sur cet ordinateur pour cet îlot.")
 	ErrAddress     = errors.New("Donnez l’adresse du catalogue, par exemple islets.exemple.fr : elle doit être en https.")
 	ErrKey         = errors.New("Cette clé n’est pas lisible : copiez les 64 caractères donnés par l’éditeur du catalogue.")
 	ErrToken       = errors.New("Ce jeton d’accès n’est pas lisible : une ligne, sans espace.")
@@ -164,8 +164,9 @@ type Catalogs struct {
 	Tokens string
 	// download replaces osixia-atoll-fetch in tests.
 	download func(ctx context.Context, path string, r fetch.Request, report func(fetch.Report)) error
-	// free replaces the reading of the free space in tests.
-	free func(dir string) (uint64, error)
+	// Hold has osixia-atoll-agent hold the room of an operation
+	// (agentclient.Client.HoldRoom); nil, in tests, nothing is held.
+	Hold func(ctx context.Context, own, common int64) (context.Context, *agentclient.RoomHold, error)
 	// ReadKey reads length bytes at most of the file path of the key busID
 	// from offset, through osixia-atoll-agent; nil without keys.
 	ReadKey func(ctx context.Context, busID, path string, offset uint64, length uint32) ([]byte, error)
@@ -560,9 +561,26 @@ func (c *Catalogs) OpenPaced(ctx context.Context, src Source, it catalog.Item, r
 	if info, err := os.Lstat(path); err == nil {
 		have = info.Size()
 	}
-	// The file, then the disk the import copies out of it.
-	if err := c.checkSpace(dir, 2*it.Size-have); err != nil {
-		return nil, nil, err
+	// The file, the disk the import copies out of it, then the copy kept of
+	// it, for the computer or for the person alone.
+	var hold *agentclient.RoomHold
+	left := func(have int64) (own, common int64) {
+		if have = min(max(have, 0), it.Size); src.Shared {
+			return 2*it.Size - have, it.Size
+		}
+		return 3*it.Size - have, 0
+	}
+	if c.Hold != nil {
+		own, common := left(have)
+		if ctx, hold, err = c.Hold(ctx, own, common); err != nil {
+			return nil, nil, err
+		}
+		defer func() {
+			if err = hold.End(err); agentclient.NoRoom(err) {
+				// What came gives its room back, rather than wait for more.
+				os.Remove(path)
+			}
+		}()
 	}
 	if err := src.preparePublication(ctx); err != nil {
 		return nil, nil, err
@@ -581,6 +599,7 @@ func (c *Catalogs) OpenPaced(ctx context.Context, src Source, it catalog.Item, r
 		r.Parts = append(r.Parts, part)
 	}
 	if err := c.fetcher()(ctx, path, r, func(rep fetch.Report) {
+		hold.Left(left(rep.Done))
 		if report != nil {
 			report(rep.Done, rep.Total)
 		}
@@ -688,29 +707,6 @@ func (c *checkedReader) Read(b []byte) (int, error) {
 }
 
 func (c *checkedReader) Close() error { return c.closer.Close() }
-
-func (c *Catalogs) checkSpace(dir string, need int64) error {
-	free := c.free
-	if free == nil {
-		free = freeSpace
-	}
-	avail, err := free(dir)
-	if err != nil {
-		return err
-	}
-	if need > 0 && uint64(need)+1<<30 > avail {
-		return ErrSpace
-	}
-	return nil
-}
-
-func freeSpace(dir string) (uint64, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(dir, &st); err != nil {
-		return 0, err
-	}
-	return st.Bavail * uint64(st.Bsize), nil
-}
 
 // removeStale removes the downloads left for too long, but keep.
 func (c *Catalogs) removeStale(dir, keep string) {

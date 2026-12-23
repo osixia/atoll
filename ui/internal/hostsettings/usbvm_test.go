@@ -1,6 +1,8 @@
 package hostsettings
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/osixia/atoll/ui/internal/settings"
@@ -16,7 +18,7 @@ func TestWithVM(t *testing.T) {
 	}
 
 	got := withVM(host, USBVM{Devices: []VMDevice{
-		{BusID: "1-1", Vendor: 0x0781, Product: 0x5581, Name: "SanDisk_Ultra", Serial: "AB12",
+		{BusID: "1-1", Vendor: 0x0781, Product: 0x5581, Name: "Clé_de_Lucie", Serial: "AB12",
 			Interfaces: []USBInterface{{Class: 0x08, Subclass: 0x06, Protocol: 0x50}}},
 		{BusID: "1-2", Vendor: 0x1d6b, Product: 0x0002, DeviceClass: 0x09},
 		{BusID: "1-3", Vendor: 0x1d5c, Product: 0x7102, Interfaces: []USBInterface{{Class: 0x11}}},
@@ -39,11 +41,11 @@ func TestWithVM(t *testing.T) {
 	if !ok {
 		t.Fatal("a device of the VM is missing")
 	}
-	if key.Name != "SanDisk Ultra" || key.Kind != settings.KindStorage || !key.Connected || key.Address != (settings.USBAddress{VM: "1-1"}) {
+	if key.Name != "Stockage USB" || key.Announced != "Clé de Lucie" || key.Kind != settings.KindStorage || !key.Connected || key.Address != (settings.USBAddress{VM: "1-1"}) {
 		t.Errorf("device of the VM: got %+v", key)
 	}
-	if other := ids["usbvm-1-3"]; other.Name != "Périphérique USB 1d5c:7102" {
-		t.Errorf("device without a name: got %q", other.Name)
+	if other := ids["usbvm-1-3"]; other.Name != "Périphérique USB" || other.Announced != "" {
+		t.Errorf("device without a name: got %+v", other)
 	}
 	if touch := ids["usbvm-1-5"]; touch.Kind != settings.KindMouse {
 		t.Errorf("touch screen relayed by the VM: kind %q", touch.Kind)
@@ -115,5 +117,67 @@ func TestKeyboardOfAnotherDeviceNotAsked(t *testing.T) {
 	// A USB headset serves this computer: its keys keep their question.
 	if headset.Kind != settings.KindAudio || !headset.Waiting || !headset.AsksKeyboard() {
 		t.Fatalf("headset: %+v", headset)
+	}
+}
+
+// The FIDO function a security key declares names it; its kind, which the
+// rules follow, does not change, nor does the name of a stick that has it too.
+func TestSecurityKeyName(t *testing.T) {
+	got := withVM(nil, USBVM{Devices: []VMDevice{
+		{BusID: "1-1", Name: "Clé bleue", SecurityKey: true, Interfaces: []USBInterface{{Class: 0x03}}},
+		{BusID: "1-2", SecurityKey: true, Interfaces: []USBInterface{{Class: 0x03, Protocol: 1}, {Class: 0x03}, {Class: 0x0b}}},
+		{BusID: "1-3", SecurityKey: true, Interfaces: []USBInterface{{Class: 0x03}, {Class: 0x08}}},
+		{BusID: "1-4", Interfaces: []USBInterface{{Class: 0x03}}},
+	}})
+	want := []item{{Name: "Clé de sécurité", Announced: "Clé bleue", Kind: settings.KindOther, SecurityKey: true}, {Name: "Clé de sécurité", Kind: settings.KindSmartcard, SecurityKey: true},
+		{Name: "Stockage USB", Kind: settings.KindStorage}, {Name: "Périphérique USB", Kind: settings.KindOther}}
+	for i, w := range want {
+		if g := got[i]; g.Name != w.Name || g.Announced != w.Announced || g.Kind != w.Kind || g.SecurityKey != w.SecurityKey {
+			t.Errorf("%s: %+v, want %+v", g.ID, g, w)
+		}
+	}
+}
+
+// A key the computer drives is told by the descriptor of its FIDO function,
+// and stays named so once an islet took it, until it is unplugged.
+func TestSecurityKeyOfTheComputer(t *testing.T) {
+	root := t.TempDir()
+	plug := func(devnum string) {
+		fakeUSB(t, root, "1-5", "1234", "5678", "Bleue", [3]string{"03", "00", "00"})
+		for name, v := range map[string]string{"busnum": "1", "devnum": devnum} {
+			if err := os.WriteFile(filepath.Join(root, "1-5", name), []byte(v), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	plug("7")
+	function := filepath.Join(root, "1-5", "1-5:1.0", "0003:1234:5678.0001")
+	if err := os.MkdirAll(function, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fido := []byte{0x06, 0xd0, 0xf1, 0x09, 0x01, 0xa1, 0x01, 0x09, 0x20, 0x81, 0x02, 0xc0}
+	if err := os.WriteFile(filepath.Join(function, "report_descriptor"), fido, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{usbRoot: root}
+	name := func() string {
+		items, err := h.scanUSB()
+		if err != nil || len(items) != 1 || items[0].Kind != settings.KindOther {
+			t.Fatalf("%+v %v", items, err)
+		}
+		return items[0].Name
+	}
+	if got := name(); got != "Clé de sécurité" {
+		t.Fatalf("plugged: %q", got)
+	}
+	if err := os.RemoveAll(function); err != nil {
+		t.Fatal(err)
+	}
+	if got := name(); got != "Clé de sécurité" {
+		t.Fatalf("in an islet: %q", got)
+	}
+	plug("8")
+	if got := name(); got != "Périphérique USB" {
+		t.Fatalf("another in its place: %q", got)
 	}
 }

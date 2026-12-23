@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"google.golang.org/protobuf/proto"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
@@ -18,7 +20,7 @@ import (
 const testCA = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQQ==\n-----END CERTIFICATE-----\n"
 
 func ikeTunnel() *vpnvmv1.Tunnel {
-	return &vpnvmv1.Tunnel{Id: "0123456789ab", Kind: vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2, Endpoint: "198.51.100.7:4500", AllowedIps: []string{"10.0.0.0/8", "192.168.40.0/24"},
+	return &vpnvmv1.Tunnel{Id: "0123456789ab", Kind: vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2, Endpoint: "198.51.100.7:4500", LocalAddress: "10.203.255.19", AllowedIps: []string{"10.0.0.0/8", "192.168.40.0/24"},
 		Ikev2: &vpnvmv1.Ikev2{ServerId: "vpn.atelier.example", Ca: []byte(testCA), Identity: "marie@atelier.example", Password: []byte(`pa"ss}\nword`)}}
 }
 
@@ -26,8 +28,8 @@ func ikeTunnel() *vpnvmv1.Tunnel {
 // its VTI interface, NAT traversal, the server by its authority, the person by EAP;
 // the password in base64, nothing of it in the syntax.
 func TestSwanctlConf(t *testing.T) {
-	conf, cas := swanctlConf([]*vpnvmv1.Tunnel{ikeTunnel(), {Id: "ffffffffffff"}}, map[string]int{"0123456789ab": 1003})
-	for _, want := range []string{"t0123456789ab {", "remote_addrs = 198.51.100.7", "remote_port = 4500", "encap = yes", "vips = 0.0.0.0", "mark_in = 1003", "mark_out = 1003", "auth = eap-mschapv2", "eap_id = marie@atelier.example",
+	conf, cas := swanctlConf([]*vpnvmv1.Tunnel{ikeTunnel(), {Id: "ffffffffffff"}})
+	for _, want := range []string{"t0123456789ab {", "remote_addrs = 198.51.100.7", "remote_port = 4500", "encap = yes", "vips = 0.0.0.0", "local_addrs = 10.203.255.19", "mobike = no", "mark_in = 2003", "mark_out = 2003", "auth = eap-mschapv2", "eap_id = marie@atelier.example",
 		"id = vpn.atelier.example", "cacerts = 0123456789ab.pem", "remote_ts = 10.0.0.0/8,192.168.40.0/24", "keyingtries = 0", "secret = 0s"} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("missing %q in\n%s", want, conf)
@@ -35,6 +37,110 @@ func TestSwanctlConf(t *testing.T) {
 	}
 	if strings.Contains(conf, "start_action") || strings.Contains(conf, "if_id") || strings.Contains(conf, "ffffffffffff") || strings.Contains(conf, "pa\"ss") || string(cas["0123456789ab.pem"]) != testCA {
 		t.Fatalf("a WireGuard tunnel, or the password in clear:\n%s", conf)
+	}
+}
+
+// The algorithms of a tunnel replace those of strongSwan, in the syntax only
+// once checked; without any, nothing is written of them.
+func TestSwanctlAlgorithms(t *testing.T) {
+	conf, _ := swanctlConf([]*vpnvmv1.Tunnel{ikeTunnel()})
+	if strings.Contains(conf, "proposals") || !strings.Contains(conf, "auth = pubkey") {
+		t.Fatalf("algorithms nobody asked for:\n%s", conf)
+	}
+	tunnel := ikeTunnel()
+	tunnel.Ikev2.IkeAlgorithms = []string{"aes256gcm16-prfsha384-ecp384", "aes256-sha256-modp3072"}
+	tunnel.Ikev2.EspAlgorithms = []string{"aes256gcm16-ecp384"}
+	tunnel.Ikev2.Signatures = []string{"ecdsa-256-sha256", "rsa-3072-sha256"}
+	config := &vpnvmv1.Config{Generation: 1, Tunnels: []*vpnvmv1.Tunnel{tunnel}}
+	if err := vpnvm.Validate(config); err != nil {
+		t.Fatal(err)
+	}
+	conf, _ = swanctlConf(config.Tunnels)
+	for _, want := range []string{"\t\tproposals = aes256gcm16-prfsha384-ecp384,aes256-sha256-modp3072\n", "\t\t\t\tesp_proposals = aes256gcm16-ecp384\n", "auth = ecdsa-256-sha256-rsa-3072-sha256\n"} {
+		if strings.Count(conf, want) != 1 {
+			t.Errorf("missing %q in\n%s", want, conf)
+		}
+	}
+	if strings.Contains(conf, "default") || strings.Contains(conf, "auth = pubkey\n\t\t\tid = vpn") {
+		t.Fatalf("another choice left:\n%s", conf)
+	}
+	for name, change := range map[string]func(*vpnvmv1.Ikev2){
+		"injection":       func(i *vpnvmv1.Ikev2) { i.EspAlgorithms = []string{"aes256gcm16\n\t\t\t\tupdown = /bin/sh"} },
+		"default":         func(i *vpnvmv1.Ikev2) { i.IkeAlgorithms = append(i.IkeAlgorithms, "default") },
+		"weak":            func(i *vpnvmv1.Ikev2) { i.EspAlgorithms = []string{"null-sha256"} },
+		"one side":        func(i *vpnvmv1.Ikev2) { i.EspAlgorithms = nil },
+		"signature":       func(i *vpnvmv1.Ikev2) { i.Signatures = []string{"any"} },
+		"too many of one": func(i *vpnvmv1.Ikev2) { i.IkeAlgorithms = slices.Repeat(i.IkeAlgorithms, 9) },
+	} {
+		bad := proto.Clone(config).(*vpnvmv1.Config)
+		change(bad.Tunnels[0].Ikev2)
+		if vpnvm.Validate(bad) == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+// A tunnel without algorithms in common with its server is started again
+// each minute, not at each status, its cause still told; its connection
+// without traffic, of no use, ends first, never one that is up. Other
+// algorithms start it at once.
+func TestRetryAlgorithms(t *testing.T) {
+	swanctlDir = t.TempDir()
+	var ran []string
+	var mu sync.Mutex
+	var sas []*viciSection
+	v := &tunnels{changed: make(chan struct{}, 1), command: func(path, _ string, args ...string) (string, error) {
+		if path == swanctlPath && args[0] != "--load-all" {
+			ran = append(ran, args[0])
+		}
+		if len(args) > 1 && args[0] == "link" && args[1] == "show" {
+			return "", errors.New("no such device")
+		}
+		return "", nil
+	}, forget: func([]netip.Addr) error { return nil }}
+	v.vici = fakeCharon(t, func() []*viciSection { mu.Lock(); defer mu.Unlock(); return sas })
+	setSAs := func(s ...*viciSection) { mu.Lock(); defer mu.Unlock(); sas = s }
+	tunnel := ikeTunnel()
+	apply := func() {
+		t.Helper()
+		if err := v.apply(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{tunnel}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const failed = vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS
+	expect := func(when string, want ...string) {
+		t.Helper()
+		if !slices.Equal(ran, want) {
+			t.Fatalf("%s: %v", when, ran)
+		}
+		ran = nil
+	}
+	apply()
+	expect("first", "--initiate")
+	v.setFailure(tunnel.Id, failed)
+	if f := v.status().GetStatus().Tunnels[0].Failure; f != failed {
+		t.Fatalf("cause %v", f)
+	}
+	expect("too soon")
+	setSAs(listSA("t0123456789ab", "ESTABLISHED", "10.8.0.12", "", ""))
+	v.retried[tunnel.Id] = time.Now().Add(-algorithmsRetry)
+	if f := v.status().GetStatus().Tunnels[0].Failure; f != failed {
+		t.Fatalf("cause lost while trying again: %v", f)
+	}
+	expect("a minute later", "--terminate", "--initiate")
+	v.status()
+	expect("just tried")
+	setSAs(listSA("t0123456789ab", "ESTABLISHED", "10.8.0.12", "t0123456789ab", "INSTALLED"))
+	apply()
+	expect("up")
+	setSAs()
+	tunnel = ikeTunnel()
+	tunnel.Ikev2.IkeAlgorithms, tunnel.Ikev2.EspAlgorithms = []string{"aes256gcm16-prfsha256-ecp256"}, []string{"aes256gcm16"}
+	v.setFailure(tunnel.Id, failed)
+	apply()
+	expect("other algorithms", "--initiate")
+	if f := v.failure(tunnel.Id); f != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED {
+		t.Fatalf("former cause %v", f)
 	}
 }
 
@@ -56,7 +162,7 @@ func TestApplyIKEv2(t *testing.T) {
 	if err := v.apply(&vpnvmv1.Config{Generation: 3, Tunnels: []*vpnvmv1.Tunnel{ikeTunnel()}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ip link add dev aw0123456789ab type vti key 1000 remote 198.51.100.7", "sysctl /proc/sys/net/ipv4/conf/aw0123456789ab/disable_policy", "swanctl --load-all --noprompt"} {
+	for _, want := range []string{"ip link add dev aw0123456789ab type vti key 2003 local 10.203.255.19 remote 198.51.100.7", "sysctl /proc/sys/net/ipv4/conf/aw0123456789ab/disable_policy", "swanctl --load-all --noprompt"} {
 		if !slices.Contains(ran, want) {
 			t.Fatalf("not run: %q in %v", want, ran)
 		}
@@ -73,21 +179,120 @@ func TestApplyIKEv2(t *testing.T) {
 	}
 }
 
-// One tunnel of IKEv2 per server: a second one to the same address is
-// refused, the VTI interfaces telling their packets apart by it.
-func TestOneIKEv2TunnelPerServer(t *testing.T) {
-	one := ikeTunnel()
-	if err := vpnvm.Validate(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{one}}); err != nil {
+// Several tunnels of IKEv2 reach one server, each from its own local
+// address, one of those kept for them, written as it is.
+func TestIKEv2LocalAddresses(t *testing.T) {
+	valid := func(tunnels ...*vpnvmv1.Tunnel) error { return vpnvm.Validate(&vpnvmv1.Config{Tunnels: tunnels}) }
+	one, two := ikeTunnel(), ikeTunnel()
+	two.Id, two.LocalAddress = "0123456789ac", "10.203.255.20"
+	if err := valid(one, two); err != nil {
 		t.Fatal(err)
 	}
-	two := ikeTunnel()
-	two.Id = "0123456789ac"
-	if vpnvm.Validate(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{one, two}}) == nil {
-		t.Fatal("two tunnels of IKEv2 to one server")
+	for _, bad := range []string{"", "10.203.255.19", "10.203.255.2", "10.203.255.1", "10.203.255.32", "10.203.254.16", "::ffff:10.203.255.20", "10.203.255.20/32", "%any"} {
+		two.LocalAddress = bad
+		if valid(one, two) == nil {
+			t.Errorf("local address %q accepted", bad)
+		}
 	}
-	two.Endpoint = "198.51.100.8:4500"
-	if err := vpnvm.Validate(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{one, two}}); err != nil {
+	key := make([]byte, 32)
+	wireguard := &vpnvmv1.Tunnel{Id: "0123456789ad", PrivateKey: key, PeerKey: key, Endpoint: "198.51.100.7:51820"}
+	if err := valid(one, wireguard); err != nil {
 		t.Fatal(err)
+	}
+	wireguard.LocalAddress = "10.203.255.21"
+	if valid(one, wireguard) == nil {
+		t.Error("a local address on a tunnel of WireGuard")
+	}
+}
+
+// Two tunnels to one server: the first removed is ended before its interface
+// goes, the other neither started again nor moved; the failure of one stays
+// its own; one that does not end leaves the configuration failed.
+func TestTwoIKEv2TunnelsToOneServer(t *testing.T) {
+	swanctlDir = t.TempDir()
+	var mu sync.Mutex
+	var ran []string
+	sas := map[string]*viciSection{}
+	stuck := false
+	v := &tunnels{changed: make(chan struct{}, 1), command: func(path, input string, args ...string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		ran = append(ran, filepath.Base(path)+" "+strings.Join(args, " "))
+		if len(args) > 1 && args[0] == "link" && args[1] == "show" {
+			return "", errors.New("no such device")
+		}
+		if args[0] == "--terminate" {
+			if !stuck {
+				delete(sas, args[2])
+			}
+			// As swanctl does when the server does not answer.
+			return "", errors.New("terminating SA failed")
+		}
+		return "", nil
+	}, forget: func([]netip.Addr) error { return nil }}
+	v.vici = fakeCharon(t, func() []*viciSection {
+		mu.Lock()
+		defer mu.Unlock()
+		var list []*viciSection
+		for _, name := range slices.Sorted(maps.Keys(sas)) {
+			list = append(list, sas[name])
+		}
+		return list
+	})
+	one, two := ikeTunnel(), ikeTunnel()
+	two.Id, two.LocalAddress = "0123456789ac", "10.203.255.20"
+	two.Ikev2.Identity = "paul"
+	if err := v.apply(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{one, two}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ip link add dev aw0123456789ab type vti key 2003 local 10.203.255.19 remote 198.51.100.7", "ip link add dev aw0123456789ac type vti key 2004 local 10.203.255.20 remote 198.51.100.7"} {
+		if !slices.Contains(ran, want) {
+			t.Fatalf("not run: %q in %v", want, ran)
+		}
+	}
+	mu.Lock()
+	sas["t"+one.Id] = listSA("t"+one.Id, "ESTABLISHED", "10.8.0.12", "t"+one.Id, "INSTALLED")
+	mu.Unlock()
+	v.setFailure(two.Id, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_REFUSED)
+	s := v.status().GetStatus().Tunnels
+	if s[0].LatestHandshake == 0 || s[0].Failure != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED || s[1].LatestHandshake != 0 || s[1].Failure != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_REFUSED {
+		t.Fatalf("states %v", s)
+	}
+	mu.Lock()
+	sas["t"+two.Id] = listSA("t"+two.Id, "ESTABLISHED", "10.8.0.13", "t"+two.Id, "INSTALLED")
+	ran = nil
+	mu.Unlock()
+	v.setFailure(two.Id, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED)
+	if err := v.apply(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{two}}); err != nil {
+		t.Fatal(err)
+	}
+	end := slices.Index(ran, "swanctl --terminate --ike t0123456789ab --force --timeout 1")
+	if gone := slices.Index(ran, "ip link del dev aw0123456789ab"); end < 0 || gone < end {
+		t.Fatalf("the first not ended before its interface goes: %v", ran)
+	}
+	for _, c := range ran {
+		if strings.HasPrefix(c, "swanctl --initiate") || strings.HasPrefix(c, "swanctl --terminate --ike t0123456789ac") || strings.Contains(c, "key 2003") {
+			t.Fatalf("the second touched: %q", c)
+		}
+	}
+	// Its address taken by a tunnel of another account: started, the second
+	// untouched.
+	three := ikeTunnel()
+	three.Id, three.Ikev2.Identity = "0123456789ad", "lucie"
+	ran = nil
+	if err := v.apply(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{three, two}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.DeleteFunc(slices.Clone(ran), func(c string) bool {
+		return !strings.HasPrefix(c, "swanctl --i") && !strings.HasPrefix(c, "swanctl --t")
+	}); !slices.Equal(got, []string{"swanctl --initiate --child t0123456789ad --ike t0123456789ad --timeout 1"}) {
+		t.Fatalf("connections %v", got)
+	}
+	mu.Lock()
+	stuck, ran = true, nil
+	mu.Unlock()
+	if err := v.apply(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{three}}); err == nil || !v.status().GetStatus().Failed || slices.ContainsFunc(ran, func(c string) bool { return strings.HasPrefix(c, "ip link") || strings.HasPrefix(c, "ip rule add") }) {
+		t.Fatalf("a connection that does not end: %v, ran %v", err, ran)
 	}
 }
 
@@ -151,6 +356,69 @@ func TestStartIKE(t *testing.T) {
 	}
 	if err := v.apply(&vpnvmv1.Config{}); err != nil || v.failure(tunnel.Id) != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED || len(v.loaded) != 0 {
 		t.Fatalf("removed %v", err)
+	}
+}
+
+// The clock of the VM moved: the tunnels connect again, their certificates
+// judged by the new date, but one whose account was refused.
+func TestClockMovedRechecksCertificates(t *testing.T) {
+	swanctlDir = t.TempDir()
+	var ran []string
+	var mu sync.Mutex
+	var sas []*viciSection
+	setSAs := func(s ...*viciSection) {
+		mu.Lock()
+		defer mu.Unlock()
+		sas = s
+	}
+	v := &tunnels{changed: make(chan struct{}, 1), command: func(path, input string, args ...string) (string, error) {
+		if path == swanctlPath && (args[0] == "--initiate" || args[0] == "--terminate") {
+			ran = append(ran, args[0])
+		}
+		if len(args) > 1 && args[0] == "link" && args[1] == "show" {
+			return "", errors.New("no such device")
+		}
+		return "", nil
+	}, forget: func([]netip.Addr) error { return nil }}
+	v.vici = fakeCharon(t, func() []*viciSection {
+		mu.Lock()
+		defer mu.Unlock()
+		return sas
+	})
+	v.clockMoved(time.Hour) // Before any configuration: nothing.
+	account := ikeTunnel()
+	machine := ikeTunnel()
+	machine.Ikev2.Identity, machine.Ikev2.Password = "", nil
+	machine.Ikev2.Certificate, machine.Ikev2.PrivateKey = []byte(testCA), []byte("key")
+	const none, refused, untrusted = vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_REFUSED, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_SERVER_UNTRUSTED
+	for _, c := range []struct {
+		name    string
+		tunnel  *vpnvmv1.Tunnel
+		failure vpnvmv1.TunnelFailure
+		up      bool
+		moved   time.Duration
+		want    []string
+	}{
+		{"up", account, none, true, time.Hour, []string{"--terminate", "--initiate"}},
+		{"up, went back", account, none, true, -time.Hour, []string{"--terminate", "--initiate"}},
+		{"up, moved by little", account, none, true, 10 * time.Second, nil},
+		{"server refused for its date", account, untrusted, false, time.Hour, []string{"--initiate"}},
+		{"account refused", account, refused, false, time.Hour, nil},
+		{"certificate of the computer refused", machine, refused, false, time.Hour, []string{"--initiate"}},
+	} {
+		setSAs()
+		if err := v.apply(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{c.tunnel}}); err != nil {
+			t.Fatal(err)
+		}
+		v.setFailure(c.tunnel.Id, c.failure)
+		if c.up {
+			setSAs(listSA("t0123456789ab", "ESTABLISHED", "10.8.0.12", "t0123456789ab", "INSTALLED"))
+		}
+		ran = nil
+		v.clockMoved(c.moved)
+		if !slices.Equal(ran, c.want) {
+			t.Errorf("%s: %v", c.name, ran)
+		}
 	}
 }
 
@@ -224,7 +492,7 @@ func TestIKEv2ByComputer(t *testing.T) {
 	if err := vpnvm.Validate(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{tunnel}}); err != nil {
 		t.Fatal(err)
 	}
-	conf, _ := swanctlConf([]*vpnvmv1.Tunnel{tunnel}, map[string]int{tunnel.Id: 1000})
+	conf, _ := swanctlConf([]*vpnvmv1.Tunnel{tunnel})
 	for _, want := range []string{"send_cert = always", "auth = pubkey\n\t\t\tcerts = 0123456789ab.pem", "private-0123456789ab {\n\t\tfile = 0123456789ab.pem"} {
 		if !strings.Contains(conf, want) {
 			t.Fatalf("missing %q in\n%s", want, conf)

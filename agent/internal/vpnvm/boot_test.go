@@ -122,6 +122,21 @@ func TestBootImage(t *testing.T) {
 		}
 	}
 	t.Logf("tunnel mounted after %v", time.Since(start).Round(time.Millisecond))
+	// Its clock follows that of the computer, its lines and those of its
+	// tools dated by it.
+	later := time.Now().Add(26 * time.Hour)
+	if err := frame.Write(conn, &vpnvmv1.HostMessage{Body: &vpnvmv1.HostMessage_Clock{Clock: later.UnixNano()}}, MaxFrame); err != nil {
+		t.Fatal(err)
+	}
+	for !strings.Contains(console(), "clock: set to that of the computer, moved by 26h") {
+		if ctx.Err() != nil {
+			t.Fatalf("the clock was not set; console:\n%s", console())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(console(), later.UTC().Format("2006/01/02 15:")) {
+		t.Fatalf("lines not dated by the new time; console:\n%s", console())
+	}
 	if c := console(); strings.Contains(c, "configuration") || strings.Contains(c, "tunnel ") || strings.Contains(c, "links:") {
 		t.Fatalf("the VM failed; console:\n%s", c)
 	}

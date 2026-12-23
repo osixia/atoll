@@ -69,7 +69,7 @@ func TestState(t *testing.T) {
 	if err := m.state(&vpnvmv1.Status{Tunnels: []*vpnvmv1.TunnelStatus{{Id: "a1b2c3d4e5f6", Failure: vpnvmv1.TunnelFailure_TUNNEL_FAILURE_REFUSED}}}); err != nil || m.Failure("a1b2c3d4e5f6") != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED {
 		t.Fatalf("a failure of IKEv2 for WireGuard: %v", err)
 	}
-	ike := &vpnvmv1.Tunnel{Id: "0123456789ab", Kind: vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2, Endpoint: "198.51.100.7:500", AllowedIps: []string{"10.0.0.0/8"},
+	ike := &vpnvmv1.Tunnel{Id: "0123456789ab", Kind: vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2, Endpoint: "198.51.100.7:500", LocalAddress: "10.203.255.16", AllowedIps: []string{"10.0.0.0/8"},
 		Ikev2: &vpnvmv1.Ikev2{ServerId: "vpn.test", Ca: []byte("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"), Identity: "marie", Password: []byte("secret")}}
 	if err := m.Configure(context.Background(), &vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{ike}}); err != nil {
 		t.Fatal(err)

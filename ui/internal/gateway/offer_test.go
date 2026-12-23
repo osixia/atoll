@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"net"
 	"os"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/osixia/atoll/contracts/files"
 	"github.com/osixia/atoll/contracts/frame"
 	guestagentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/guestagent/v1"
+	updatev1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1"
 	gatewayv1 "github.com/osixia/atoll/ui/internal/gatewayproto/v1"
 	"github.com/osixia/atoll/ui/internal/seqpacket"
 )
@@ -46,8 +48,16 @@ func TestOfferReachesTheInterfaceOnce(t *testing.T) {
 	if o.GetInstanceId() != "internet" || o.GetOfferId() != 7 || o.GetName() != "facture.pdf" || o.GetSkipped() != 2 || o.GetTooLarge() {
 		t.Fatalf("offer %v", o)
 	}
-	// A second offer while the first is open is ignored.
+	// A second offer while the first is open is ignored. The gateway reads
+	// the guest and the interface apart: the update capability sent after
+	// it, which reaches the interface, tells that the offer was read before
+	// the first one is closed below.
 	send(t, guest, offerMessage(8, "autre.pdf", 1))
+	send(t, guest, &guestagentv1.GuestMessage{Message: &guestagentv1.GuestMessage_Update{Update: &updatev1.Capability{
+		System: "linux", Architecture: "amd64", Sequence: 1, Sha256: bytes.Repeat([]byte{1}, 32), UpdaterProtocol: 1}}})
+	if m := f.uiEvent(t); m.GetUpdate() == nil {
+		t.Fatalf("second offer not ignored: %v", m)
+	}
 	// Opening the port and closing the offer reach the guest agent.
 	f.uiSend(t, &gatewayv1.UiMessage{Message: &gatewayv1.UiMessage_OpenFiles{OpenFiles: &gatewayv1.OpenFiles{InstanceId: "internet"}}})
 	if receive(t, guest).GetFilesOpen() == nil {
@@ -61,8 +71,8 @@ func TestOfferReachesTheInterfaceOnce(t *testing.T) {
 	}
 	// A new offer is taken again.
 	send(t, guest, offerMessage(10, "suite.pdf", 1))
-	if o := f.uiEvent(t).GetSendOffer(); o.GetOfferId() != 10 {
-		t.Fatalf("next offer %v", o)
+	if m := f.uiEvent(t); m.GetSendOffer().GetOfferId() != 10 {
+		t.Fatalf("next offer %v", m)
 	}
 }
 

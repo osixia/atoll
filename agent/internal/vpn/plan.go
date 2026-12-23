@@ -13,6 +13,7 @@ import (
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/gate"
 	"github.com/osixia/atoll/agent/internal/netvm"
+	"github.com/osixia/atoll/agent/internal/vpnvm"
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
@@ -108,12 +109,18 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 		// Only the tunnels mounted: not those of the connections at the
 		// office.
 		if t := l.tunnels[v.Id]; t != nil && l.applied[v.Id] == "" {
-			p.Servers = append(p.Servers, t.Endpoint)
+			// From the address of its tunnel, for IKEv2, which reaches its
+			// server only.
+			source := vpnvm.EncryptedVM
+			if t.Kind == vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 {
+				source = t.LocalAddress
+			}
+			p.Servers = append(p.Servers, &fwvmv1.Server{Endpoint: t.Endpoint, Source: source})
 			// IKEv2 begins on the port of the server, then goes on in UDP
 			// on 4500, NAT-T being forced (osixia-atoll-vpnvm-agent ikev2.go): that
 			// port of the same server too, nothing more.
 			if server, err := netip.ParseAddrPort(t.Endpoint); err == nil && t.Kind == vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 && server.Port() != natT {
-				p.Servers = append(p.Servers, netip.AddrPortFrom(server.Addr(), natT).String())
+				p.Servers = append(p.Servers, &fwvmv1.Server{Endpoint: netip.AddrPortFrom(server.Addr(), natT).String(), Source: source})
 			}
 		}
 	}

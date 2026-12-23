@@ -207,3 +207,43 @@ func TestGuestUpdateRefusalAcrossReconnect(t *testing.T) {
 	a.guestUpdateCapability(event)
 	wait()
 }
+
+type incompatibleUpdate struct{ calls chan agentv1.Action }
+
+func (p incompatibleUpdate) Call(_ context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	p.calls <- r.Action
+	return nil, &agentipc.Error{Message: "Service trop ancien.", Code: agentv1.ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE}
+}
+
+// Another update mechanism is told in the words of osixia-atoll-agent, with
+// nothing to try again, and nothing is run.
+func TestGuestUpdateOfAnotherMechanismIsNotRetried(t *testing.T) {
+	probe := incompatibleUpdate{make(chan agentv1.Action, 8)}
+	a := &App{instances: map[string]bool{}, Agent: &agentclient.Client{IPC: probe}, Gateway: &gatewayclient.Client{}}
+	const id = "internet"
+	event := &gatewayv1.UpdateCapability{InstanceId: id, Capability: &updatev1.Capability{
+		System: "linux", Architecture: "amd64", Sequence: 1, Sha256: bytes.Repeat([]byte{1}, 32), UpdaterProtocol: 2,
+	}}
+	a.instance(id, true)
+	a.guestUpdateCapability(event)
+	deadline := time.Now().Add(time.Second)
+	for {
+		a.guestUpdate.mu.Lock()
+		running := a.guestUpdate.running
+		a.guestUpdate.mu.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("did not settle")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if s := a.guestUpdateSnapshot()[id]; s.Message != "Service trop ancien." || s.Retry || s.Busy {
+		t.Fatal(s)
+	}
+	a.guestUpdateCapability(event)
+	if len(probe.calls) != 1 || <-probe.calls != agentv1.Action_ACTION_PREPARE_GUEST_UPDATE {
+		t.Fatal("asked again, or more than prepared")
+	}
+}

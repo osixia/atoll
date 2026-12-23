@@ -577,8 +577,8 @@ func (p *API) SetHomeCards(cards string) error {
 }
 
 // SetWaves sets how the waves behind the interface show, everywhere: the
-// pages, the bars and veils, the background of the screens, the banner of
-// the captive portal and the creation tool, at its next opening.
+// pages, the bars and veils, the background of the screens and
+// the creation tool, at its next opening.
 func (p *API) SetWaves(still, hidden bool) error {
 	now, pol := p.app.Waves(), p.app.policy()
 	if now.Still != still && policy.Imposed(pol.WavesStill, pol.Imposed) || now.Hidden != hidden && policy.Imposed(pol.WavesHidden, pol.Imposed) {

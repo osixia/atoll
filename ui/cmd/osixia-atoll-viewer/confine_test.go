@@ -34,11 +34,13 @@ func TestEnvironmentKeepsOnlyTheCompositorAndLanguage(t *testing.T) {
 		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "HOME=/home/lucie", "DISPLAY=:0",
 		"GTK_MODULES=gail:atk-bridge", "GTK_IM_MODULE=ibus", "SSH_AUTH_SOCK=/run/user/1000/ssh", "LD_PRELOAD=/tmp/x.so",
 		"SPICE_MAX_CLIPBOARD=1000000", "GIO_EXTRA_MODULES=/tmp", "XDG_CONFIG_HOME=/home/lucie/.config",
+		"GST_PLUGIN_PATH=/tmp", "GST_PLUGIN_PATH_1_0=/tmp", "GST_PLUGIN_SYSTEM_PATH_1_0=/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
 	})
 	for _, want := range []string{
 		"WAYLAND_DISPLAY=wayland-0", "XDG_RUNTIME_DIR=/run/user/1000", "LANG=fr_FR.UTF-8", "LC_NUMERIC=fr_FR.UTF-8",
 		"HOME=/nonexistent", "XDG_CONFIG_HOME=/nonexistent", "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent",
 		"NO_AT_BRIDGE=1", "GSETTINGS_BACKEND=memory", "GIO_USE_VFS=local", "GDK_BACKEND=wayland",
+		"GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent",
 	} {
 		if !slices.Contains(env, want) {
 			t.Errorf("missing %s", want)
@@ -51,7 +53,7 @@ func TestEnvironmentKeepsOnlyTheCompositorAndLanguage(t *testing.T) {
 			t.Errorf("%s set twice", name)
 		}
 		seen[name] = true
-		for _, gone := range []string{"DISPLAY", "GTK_MODULES", "GTK_IM_MODULE", "SSH_AUTH_SOCK", "LD_PRELOAD", "SPICE_MAX_CLIPBOARD", "GIO_EXTRA_MODULES"} {
+		for _, gone := range []string{"DISPLAY", "GTK_MODULES", "GTK_IM_MODULE", "SSH_AUTH_SOCK", "LD_PRELOAD", "SPICE_MAX_CLIPBOARD", "GIO_EXTRA_MODULES", "GST_PLUGIN_PATH", "GST_PLUGIN_PATH_1_0"} {
 			if name == gone {
 				t.Errorf("kept %s", value)
 			}
@@ -61,11 +63,7 @@ func TestEnvironmentKeepsOnlyTheCompositorAndLanguage(t *testing.T) {
 
 // TestConfine runs the filter in a child: it holds for good.
 func TestConfine(t *testing.T) {
-	for _, islet := range []bool{true, false} {
-		mode := "portal"
-		if islet {
-			mode = "islet"
-		}
+	for _, mode := range []string{"window", "screenshot"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestConfinedChild$")
 		cmd.Env = append(os.Environ(), "OSIXIA_ATOLL_VIEWER_CONFINE="+mode)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -79,8 +77,8 @@ func TestConfinedChild(t *testing.T) {
 	if mode == "" {
 		t.Skip("run by TestConfine")
 	}
-	islet := mode == "islet"
-	if err := confine(islet); err != nil {
+	programs := mode == "screenshot"
+	if err := confine(programs); err != nil {
 		t.Fatal(err)
 	}
 	if nnp, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0); err != nil || nnp != 1 {
@@ -110,7 +108,7 @@ func TestConfinedChild(t *testing.T) {
 	}
 	err := exec.Command("/bin/true").Run()
 	unshared := unix.Unshare(unix.CLONE_NEWUSER)
-	if islet {
+	if !programs {
 		if !errors.Is(err, unix.EPERM) {
 			t.Errorf("program started: %v", err)
 		}
@@ -118,6 +116,6 @@ func TestConfinedChild(t *testing.T) {
 			t.Errorf("namespace: %v", unshared)
 		}
 	} else if err != nil {
-		t.Errorf("program refused to a portal: %v", err)
+		t.Errorf("program refused to a screenshot: %v", err)
 	}
 }

@@ -18,12 +18,12 @@ import (
 // Attach gives busID to environment as if its QEMU ran as the account of the
 // test, which stands for the identity of that islet.
 func (m *Manager) Attach(busID, environment string) error {
-	return m.AttachToUID(busID, environment, m.sessionUID())
+	return m.AttachToUID(refOf(m, busID), environment, m.sessionUID())
 }
 
 func TestRelaySockets(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "usb")
-	m := &Manager{Config: Config{Sockets: dir, UID: os.Getuid()}}
+	m := &Manager{Passes: allPass, Config: Config{Sockets: dir, UID: os.Getuid()}}
 	// The test process stands for the QEMU of the VMs that run.
 	running := map[string]bool{"osixia-atoll-debian": true}
 	var mu sync.Mutex
@@ -78,6 +78,14 @@ func TestRelaySockets(t *testing.T) {
 	if _, err := net.Dial("unix", socket); err != nil {
 		t.Fatalf("socket closed while the VM starts again: %v", err)
 	}
+	// Its first inventories may not list it yet: only once they settled.
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	m.set(true, nil)
+	if _, err := net.Dial("unix", socket); err != nil {
+		t.Fatalf("socket closed before the VM saw its devices: %v", err)
+	}
+	now = now.Add(bootLimit)
 	m.set(true, nil)
 	if _, err := net.Dial("unix", socket); err == nil {
 		t.Fatal("socket of an unplugged device still open")
@@ -120,7 +128,7 @@ func TestHostAudioCannotBypassCapturePermissions(t *testing.T) {
 		"composite before PCM": {BusId: "1-2", Interfaces: []*usbvmv1.Interface{{Class: 3}, {Class: 1}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := &Manager{Config: Config{UID: os.Getuid(), Sockets: t.TempDir()}}
+			m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid(), Sockets: t.TempDir()}}
 			m.devices = []*usbvmv1.Device{device}
 			if err := m.Attach("1-2", "debian"); err == nil || !strings.Contains(err.Error(), "audio") {
 				t.Fatalf("audio device not refused by the agent: %v", err)
@@ -138,7 +146,7 @@ func TestHostAudioCannotBypassCapturePermissions(t *testing.T) {
 
 func TestRelayRevokedWhenAudioFunctionAppears(t *testing.T) {
 	dir := t.TempDir()
-	m := &Manager{Config: Config{UID: os.Getuid(), Sockets: dir}, runs: func(int, string) bool { return true }}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid(), Sockets: dir}, runs: func(int, string) bool { return true }}
 	m.set(true, []*usbvmv1.Device{key()})
 	if err := m.Attach("1-2", "debian"); err != nil {
 		t.Fatal(err)
@@ -157,7 +165,7 @@ func TestRelayRevokedWhenAudioFunctionAppears(t *testing.T) {
 // Only the QEMU of the VM of the environment, in the session, may receive
 // the device.
 func TestFromQEMU(t *testing.T) {
-	m := &Manager{Config: Config{UID: os.Getuid()}}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid()}}
 	running := true
 	m.runs = func(pid int, domain string) bool {
 		return running && pid == os.Getpid() && domain == "osixia-atoll-debian"
@@ -225,7 +233,7 @@ func TestRuns(t *testing.T) {
 func TestAttachRefusedWhenLockedMeanwhile(t *testing.T) {
 	dir := t.TempDir()
 	var locked atomic.Bool
-	m := &Manager{Config: Config{UID: os.Getuid(), Sockets: dir}, IsletsLocked: locked.Load}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid(), Sockets: dir}, IsletsLocked: locked.Load}
 	// Looking for the QEMU of the islet is where the lock comes.
 	m.runs = func(pid int, domain string) bool {
 		if pid != os.Getpid() {

@@ -146,18 +146,20 @@ func (s *deviceAccess) revokeSound() {
 // followSound cuts the microphone of an islet as soon as the agent no longer
 // gives it, whatever changed it (the choice of the person, the policy, the
 // lock, the islet), without waiting for the interface: c tells each change
-// of the state the responses give.
+// of the state the responses give. Each turn takes the channel of the next
+// change before it checks: a change made before the first turn, or while the
+// relays are checked, is never missed.
 func (s *deviceAccess) followSound(ctx context.Context, c *changes) {
 	for {
 		_, changed := c.now()
+		s.mu.Lock()
+		s.revokeSound()
+		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
 		case <-changed:
 		}
-		s.mu.Lock()
-		s.revokeSound()
-		s.mu.Unlock()
 	}
 }
 

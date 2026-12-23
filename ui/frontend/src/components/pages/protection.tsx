@@ -1,4 +1,5 @@
 import { TimeServersSection } from '@/components/pages/time-servers';
+import { Announced } from '@/components/announced';
 import { FixLock, settingRules } from '@/components/admin-rules';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { lockedForAll, setBy } from '@/lib/organization';
@@ -310,6 +311,7 @@ function RememberedDockItem({dock, busy, run}: {dock: RememberedDock; busy: bool
     <ItemMedia variant="icon"><Monitor/></ItemMedia>
     <ItemContent>
       <ItemTitle>{dock.name}</ItemTitle>
+      <Announced name={dock.announced}/>
       <ItemDescription>Utilisée sans question, avec la protection de base.</ItemDescription>
     </ItemContent>
     <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => api().ForgetDock(dock.identity))}>Oublier</Button>
@@ -351,9 +353,14 @@ function UnprotectedItem({holding: h}: {holding: Holding}) {
 // The switch of a group: on while any of its functions is apart. It shows at
 // once what was asked, a spinner beside it, until osixia-atoll-agent answers.
 function GroupRow({group, rows, state, busy, run, editable}: {group: typeof groups[number]; rows: Holding[]; state: State; busy: boolean; run: Run; editable: boolean}) {
-  // The devices of the islets the switch unplugs while it changes, asked
-  // about first (unplugging).
-  const [unplugging, setUnplugging] = useState<{to: Holder; devices: Peripheral[]} | null>(null);
+  // What the switch cuts while it changes, asked about first; followed while
+  // the question shows, which ends if the group moves meanwhile.
+  const [cutting, setCutting] = useState<Holder | null>(null);
+  const movable = !!cutting && rows.some(h => h.holder !== cutting) && !rows.some(h => h.changing || h.trialUntil > 0);
+  useEffect(() => { if (cutting && !movable) setCutting(null); }, [cutting, movable]);
+  // The state at the click, also once the code asked first was given.
+  const latest = useRef(state);
+  latest.current = state;
   // Back to the computer lowers the protection: reserved, the code asked
   // once when the administrator mode is closed (ARCHITECTURE.md 12.10).
   const reserved = useReserved(state);
@@ -405,8 +412,7 @@ function GroupRow({group, rows, state, busy, run, editable}: {group: typeof grou
           onCheckedChange={on => {
             const to: Holder = on ? 'vm' : 'computer';
             const go = () => {
-              const devices = unplugged(rows, to, state);
-              if (devices.length) setUnplugging({to, devices});
+              if (cutsSomething(cutBy(rows, to, latest.current))) setCutting(to);
               else ask(to);
             };
             if (to === 'computer') reserved.guard(go);
@@ -415,9 +421,9 @@ function GroupRow({group, rows, state, busy, run, editable}: {group: typeof grou
       </div>
     </SettingsRow>
     {reserved.dialog}
-    {unplugging && <UnplugDialog devices={unplugging.devices} islets={state.environments} onCancel={() => setUnplugging(null)} onGo={() => {
-      const to = unplugging.to;
-      setUnplugging(null);
+    {cutting && movable && <CutDialog cut={cutBy(rows, cutting, state)} islets={state.environments} onCancel={() => setCutting(null)} onGo={() => {
+      const to = cutting;
+      setCutting(null);
       ask(to);
     }}/>}
   </>;
@@ -476,16 +482,40 @@ function unplugged(rows: Holding[], to: Holder, state: State): Peripheral[] {
   return state.devices.filter(d => buses.has(d.bus) && !!d.attached);
 }
 
-// Asked when it arises: what the islets lose for a few seconds, and that
-// what they do with it is to save first; they get it back by themselves.
-function UnplugDialog({devices, islets, onCancel, onGo}: {devices: Peripheral[]; islets: EnvironmentStatus[]; onCancel(): void; onGo(): void}) {
+// What a change of a group toward to cuts: the devices of the islets, the
+// call an islet may be in, by its microphone, the copy of an islet from a
+// key. A call goes by the network, and its sound may go by a USB or
+// Bluetooth headset, which this window cannot tell: both groups cut it.
+// Downloads go on where they were, and files sent between islets go by
+// neither: nothing to ask about.
+interface Cut { devices: Peripheral[]; microphone: string[]; copy: boolean }
+
+function cutBy(rows: Holding[], to: Holder, state: State): Cut {
+  const moving = rows.filter(h => h.holder !== to);
+  return {devices: unplugged(rows, to, state), microphone: moving.length ? state.microphoneUsedBy ?? [] : [],
+    copy: !!state.keyCopy && moving.some(h => h.function === 'usb')};
+}
+
+const cutsSomething = (cut: Cut) => cut.devices.length > 0 || cut.microphone.length > 0 || cut.copy;
+
+// Asked when it arises, all at once: what the islets lose for a few seconds,
+// and that what they do with it is to save first; they get their devices
+// back by themselves. What ends while it shows leaves it.
+function CutDialog({cut: {devices, microphone, copy}, islets, onCancel, onGo}: {cut: Cut; islets: EnvironmentStatus[]; onCancel(): void; onGo(): void}) {
+  const others = microphone.length > 0 || copy;
+  const back = 'Ils quittent leur îlot pendant le changement, puis y reviennent d’eux-mêmes. Enregistrez d’abord ce que vous faites avec eux.';
   return <Dialog open onOpenChange={open => { if (!open) onCancel(); }}>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>Débrancher ces périphériques un instant ?</DialogTitle>
-        <DialogDescription>Ils quittent leur îlot pendant le changement, puis y reviennent d’eux-mêmes. Enregistrez d’abord ce que vous faites avec eux.</DialogDescription>
+        <DialogTitle>{devices.length > 0 && !others ? 'Débrancher ces périphériques un instant ?' : 'Faire ce changement maintenant ?'}</DialogTitle>
+        <DialogDescription>{others ? 'Il interrompt ce qui est en cours.' : devices.length > 0 ? back : 'Plus rien ne sera interrompu.'}</DialogDescription>
       </DialogHeader>
-      <ul className="grid gap-1 text-sm">{devices.map(d => <li key={d.id}>{d.name} {isletName(islets, d.attached) && <span className="text-muted-foreground">· dans {isletName(islets, d.attached)}</span>}</li>)}</ul>
+      {others && <div className="grid gap-2 text-sm">
+        {microphone.length > 0 && <p>{wordsList(microphone)} {microphone.length > 1 ? 'utilisent' : 'utilise'} le micro, un appel sera peut-être coupé.</p>}
+        {copy && <p>Un îlot est en cours de copie depuis une clé USB, la copie sera interrompue.</p>}
+        {devices.length > 0 && <p>Ces périphériques seront débranchés un instant. {back}</p>}
+      </div>}
+      {devices.length > 0 && <ul className="grid gap-1 text-sm">{devices.map(d => <li key={d.id}>{d.label} {isletName(islets, d.attached) && <span className="text-muted-foreground">· dans {isletName(islets, d.attached)}</span>}</li>)}</ul>}
       <DialogFooter>
         <Button variant="ghost" onClick={onCancel}>Annuler</Button>
         <Button onClick={onGo}>Continuer</Button>
@@ -496,7 +526,7 @@ function UnplugDialog({devices, islets, onCancel, onGo}: {devices: Peripheral[];
 
 // KeysInIslets are the security keys an islet holds, to use here: given
 // back when the window closes (ARCHITECTURE.md 11.6.1).
-function KeysInIslets({state, ids, busy, run, onUsed}: {state: State; ids: string[]; busy: boolean; run: Run; onUsed(id: string): void}) {
+export function KeysInIslets({state, ids, busy, run, onUsed}: {state: State; ids: string[]; busy: boolean; run: Run; onUsed(id: string): void}) {
   const keys = state.devices.filter(d => ids.includes(d.id) && d.attached);
   if (keys.length === 0) return null;
   return <ItemGroup className="gap-2">{keys.map(d => <DeviceItem key={d.id} device={d} colors={state.environmentColors} islets={state.environments}>

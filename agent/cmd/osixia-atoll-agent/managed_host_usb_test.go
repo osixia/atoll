@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 
+	"github.com/osixia/atoll/agent/internal/usbvm"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/devices"
 )
 
@@ -35,5 +37,31 @@ func TestManagedHostUSBAddressIsCanonical(t *testing.T) {
 		if _, err := parseHostUSBAddress(invalid); err == nil {
 			t.Fatalf("invalid USB address accepted: %q", invalid)
 		}
+	}
+}
+
+// A device of the computer is given only if it is the one shown: another at
+// its address, or a request without its mark, gets nothing, and nothing is
+// asked to libvirt.
+func TestHostUSBOnlyTheDeviceShown(t *testing.T) {
+	plug := fakeHostUSB(t)
+	plug("3-1", "4", "A")
+	shown := agentipc.HostUSBMark(hostUSBRoot, "3-1")
+	t.Setenv("PATH", t.TempDir())
+	a := managedUSBAccess{rules: &deviceRules{}, access: &deviceAccess{}, computer: func() bool { return true }}
+	d := &managedIslet{uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
+	give := func(address hostUSBAddress, mark string) error {
+		return a.change(t.Context(), d, "debian", address, mark, true, nil)
+	}
+	if err := give(hostUSBAddress{3, 4}, ""); err != usbvm.ErrOther {
+		t.Fatalf("given without its mark: %v", err)
+	}
+	plug("3-1", "4", "B")
+	if err := give(hostUSBAddress{3, 4}, shown); err != usbvm.ErrOther {
+		t.Fatalf("another at its address given: %v", err)
+	}
+	plug("3-1", "5", "A")
+	if err := give(hostUSBAddress{3, 4}, shown); err != usbvm.ErrGone {
+		t.Fatalf("plugged in again, given: %v", err)
 	}
 }

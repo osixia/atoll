@@ -85,7 +85,11 @@ func (d Domain) Definition(system string) (string, error) {
 		DomainType, TPMModel string
 		Extra                []int
 		HighMiB, MaxMiB      int
+		Presence             string
 	}{Domain: d, DomainType: "kvm", TPMModel: "tpm-crb", HighMiB: d.MemoryMiB + GraphicsHighMiB, MaxMiB: d.MemoryMiB + GraphicsMaxMiB}
+	if system == "linux" && d.UID != 0 && d.GuestAgent != "" {
+		data.Presence = PresenceChannel
+	}
 	if emulated {
 		// The virt machine has no CRB interface: libvirt gives it the TIS
 		// one on its system bus (tpm-tis-device).
@@ -113,6 +117,12 @@ const (
 // CPUWeight is the cpu.weight of a dedicated QEMU.
 func (Domain) CPUWeight() int { return VMCPUWeight }
 
+// PresenceChannel is the port the system of a Linux islet holds open from
+// its start (ARCHITECTURE.md 11.1): nothing on the computer reads it nor
+// writes to it, only whether it is open counts. Windows answers by the
+// channel of its service, which starts with it.
+const PresenceChannel = "net.osixia.atoll.presence"
+
 func Escape(s string) string {
 	var b bytes.Buffer
 	if err := xml.EscapeText(&b, []byte(s)); err != nil {
@@ -129,8 +139,8 @@ var models = template.New("").Funcs(template.FuncMap{"x": Escape})
 // own, which would open it more of the KVM of the host: this is turned off. Its
 // card is not on any network yet (Define). A restart the guest asks stops
 // it (on_reboot destroy): osixia-atoll-agent starts it again itself, after
-// checking its boot settings and without its USB devices until its Osixia
-// Atoll service answers (ARCHITECTURE.md 11.1, « Réglages de démarrage
+// checking its boot settings, without network nor USB devices until its
+// system answers (ARCHITECTURE.md 11.1, « Réglages de démarrage
 // vérifiés à chaque démarrage »).
 const commonStart = `<domain type='{{.DomainType}}'>
   <name>osixia-atoll-{{x .ID}}</name>
@@ -169,6 +179,9 @@ const commonDevices = `    <disk type='file' device='disk'>
     {{if .GuestAgent}}<channel type='unix'>
       <source mode='bind' path='{{x .GuestAgent}}'/>
       <target type='virtio' name='net.osixia.atoll.guest-agent'/>
+    </channel>{{end}}
+    {{if .Presence}}<channel type='null'>
+      <target type='virtio' name='{{.Presence}}'/>
     </channel>{{end}}
     {{if .Files}}<channel type='unix'>
       <source mode='bind' path='{{x .Files}}'/>

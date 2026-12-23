@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/osixia/atoll/ui/internal/about"
+	"github.com/osixia/atoll/ui/internal/environments"
 	"github.com/osixia/atoll/ui/internal/settings"
 )
 
@@ -43,6 +44,25 @@ func (a *App) problem(d settings.Snapshot) *about.Problem {
 		if bt := a.Agent.BluetoothVM(); bt.GetFailed() {
 			components = append(components, about.Component{ID: "btvm", State: "failed"})
 		}
+		_, silent := a.Agent.IsletAnswers()
+		for _, id := range silent {
+			if e, ok := environments.Find(id); ok {
+				in.Silent = append(in.Silent, about.Islet{ID: id, Name: e.Name})
+			}
+		}
+		networkless, devices := a.isletFailures(d)
+		for _, id := range networkless {
+			if e, ok := environments.Find(id); ok {
+				in.Networkless = append(in.Networkless, about.Islet{ID: id, Name: e.Name})
+			}
+		}
+		for _, f := range devices {
+			if e, ok := environments.Find(f.Islet); ok {
+				in.Devices = append(in.Devices, about.IsletDevice{Islet: about.Islet{ID: f.Islet, Name: e.Name}, Device: f.Name})
+			}
+		}
+		room := a.Agent.StorageRoom()
+		in.Storage = about.Storage{Level: room.Level, Free: room.Free, OwnSpace: room.OwnSpace, Unreadable: room.Unreadable}
 		in.TunnelsFailed = slices.ContainsFunc(tunnels, func(t settings.Tunnel) bool { return t.Link == "failed" })
 	}
 	in.Components = components

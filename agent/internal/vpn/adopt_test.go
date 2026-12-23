@@ -65,13 +65,14 @@ func TestAdopt(t *testing.T) {
 func TestAdoptIKEv2(t *testing.T) {
 	s := testService(t, AllRights)
 	place := &agentv1.Place{Id: "aaaaaaaaaaaa", Name: "Siège", AllowedIps: []string{"10.0.0.0/8"}}
-	v := &agentv1.Vpn{Id: "bbbbbbbbbbbb", Place: place.Id, Endpoint: "vpn.atelier.example:4500", Ikev2: &agentv1.Ikev2{ServerId: "vpn.atelier.example", Ca: "ca", Identity: "anne", Password: "secret"}}
+	v := &agentv1.Vpn{Id: "bbbbbbbbbbbb", Place: place.Id, Endpoint: "vpn.atelier.example:4500", Ikev2: &agentv1.Ikev2{ServerId: "vpn.atelier.example", Ca: "ca", Identity: "anne", Password: "secret",
+		Algorithms: &agentv1.IkeAlgorithms{Ike: []string{"aes256gcm16-prfsha256-ecp256"}, Esp: []string{"aes256gcm16"}}}}
 	s.state.Places, s.state.Vpns = []*agentv1.Place{place}, []*agentv1.Vpn{v}
 	var given policy.OrgVPN
 	if err := s.Adopt(place.Id, func(o policy.OrgVPN) (string, error) { given = o; return "siege", nil }); err != nil {
 		t.Fatal(err)
 	}
-	if given.Type != policy.VPNIKEv2 || given.Auth != policy.AuthPerson || given.ServerID != "vpn.atelier.example" || given.ServerKey != "" {
+	if given.Type != policy.VPNIKEv2 || given.Auth != policy.AuthPerson || given.ServerID != "vpn.atelier.example" || given.ServerKey != "" || given.Algorithms == nil || given.Algorithms.ESP[0] != "aes256gcm16" {
 		t.Fatalf("given: %+v", given)
 	}
 	s.Given = func() []Given {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	devicekinds "github.com/osixia/atoll/contracts/devices"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/environments"
@@ -310,6 +311,18 @@ func withIsletRule(i *policy.Islet, rule string, allowed bool) error {
 // this computer and in its policy, or allows it again.
 func (p *API) SetIsletRule(id, rule string, allowed bool) error {
 	return p.SetIsletRules(id, []string{rule}, allowed)
+}
+
+// ForgetGuestService stops waiting for the system of the islet id before
+// giving it its network and its devices, in the administrator mode, which
+// osixia-atoll-agent checks (ARCHITECTURE.md 11.1).
+func (p *API) ForgetGuestService(id string) error {
+	if _, ok := environments.Find(id); !ok || p.app.Agent == nil {
+		return errors.New("Îlot inconnu.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.RequestTime)
+	defer cancel()
+	return p.app.Agent.ForgetGuestService(ctx, id)
 }
 
 // SetIsletRules forbids or allows several rules at once, those of a

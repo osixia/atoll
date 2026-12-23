@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ChevronRight, CircleAlert, DoorOpen, Globe, Info, Keyboard, Monitor, Network, Plus, Settings, Trash2, TriangleAlert, Usb, UserRound, type LucideIcon } from 'lucide-react';
-import { api, errorField, hostEnvironment, type PlaceConfig, type PlaceInput, type State, type Tunnel, type TunnelUse, type USBFile, type VPNConfig, type VPNInput } from '@/bridge';
+import { api, errorField, hostEnvironment, type ComputerNetwork, type IKEAlgorithms, type PlaceConfig, type PlaceInput, type State, type Tunnel, type TunnelUse, type USBFile, type VPNConfig, type VPNInput } from '@/bridge';
 import { setBy } from '@/lib/organization';
 import { useReserved } from '@/components/admin';
 import { toneText, TunnelItem, TunnelShield, tunnelStatus, type Tone } from '@/components/network-control';
@@ -31,10 +31,12 @@ const words = (text: string) => text.split(/[,\s]+/).filter(Boolean);
 const everything = '0.0.0.0/0';
 
 // The islets, and the computer behind the firewall VM, that may reach a
-// private network or a connection, by identifier.
+// private network or a connection, by identifier. With its own private
+// network, the computer uses no other one (ARCHITECTURE.md 9, « Réseau
+// privé de l’ordinateur »).
 function users(state: State): {id: string; name: string; color: string; icon?: string; host?: boolean}[] {
   const islets = state.environments.map(e => ({id: e.id, name: e.name, color: e.color, icon: e.icon}));
-  return state.vpn?.hostNetwork ? [...islets, {id: hostEnvironment, name: 'Cet ordinateur', color: '', host: true}] : islets;
+  return state.vpn?.hostNetwork && !state.vpn.computer ? [...islets, {id: hostEnvironment, name: 'Cet ordinateur', color: '', host: true}] : islets;
 }
 
 
@@ -107,44 +109,136 @@ function InPolicy({place, busy, run}: {place: PlaceConfig; busy: boolean; run: R
   </SettingsGroup>;
 }
 
+// Whether the private network of the computer own is the one of config: the
+// same server, of the same type.
+const ownNetwork = (own: ComputerNetwork, config: VPNConfig) => own.endpoint === config.endpoint
+  && (config.ikev2 ? own.certificate?.serverId === config.ikev2.serverId : !own.certificate && own.peerKey === config.peerKey);
+
+// What the private network of the computer waits for before it connects.
+const computerWaits = ({certificate, addresses}: ComputerNetwork): '' | 'address' | 'certificate' | 'renewal' =>
+  !certificate ? (addresses.length ? '' : 'address') : !certificate.until ? 'certificate' : certificate.until * 1000 <= Date.now() ? 'renewal' : '';
+
 // « Utiliser aussi pour cet ordinateur » (ARCHITECTURE.md 9, « Réseau privé
 // de l’ordinateur »): the computer gets its own connection to the server
-// of this network, with its own key, never that of the person, made by
-// osixia-atoll-agent; the administrator registers its public key on the
-// server and gives back its address in the tunnel. Changed in the
+// of this network, with its own key, never that nor the account of the
+// person, made by osixia-atoll-agent (ComputerEnrol). Changed in the
 // administrator mode alone; given by the organisation, shown locked. Only
 // behind the firewall VM, where the computer goes out by its tunnels.
 function ForComputer({id, config, state, busy, run}: {id: string; config: VPNConfig; state: State; busy: boolean; run: Run}) {
-  const switchId = useId(), addressId = useId();
+  const switchId = useId();
   const reserved = useReserved(state);
-  const [address, setAddress] = useState('');
   const vpn = state.vpn;
   const own = vpn?.computer;
-  const here = !!own && own.endpoint === config.endpoint && own.peerKey === config.peerKey;
+  const here = !!own && ownNetwork(own, config);
   if (!vpn?.hostNetwork || !here && !settingRules(state)) return null;
   const locked = !!state.locked?.computerVpn;
-  const disabled = busy || !settingRules(state) || locked;
-  const pending = here && !own.addresses.length;
-  const save = () => reserved.guard(() => void run(async () => { await api().SetComputerVPNAddress(address); setAddress(''); }));
   return <div className="grid gap-3">
     {reserved.dialog}
     <SettingsGroup>
       <SettingsRow title="Utiliser aussi pour cet ordinateur" htmlFor={switchId} whole
-        description={locked ? `Fixé ${setBy(state, 'computerVpn')}.` : 'Cet ordinateur ne sortira que par ce réseau, ses mises à jour comprises, avec sa propre clé.'}>
-        <Switch id={switchId} checked={here} disabled={disabled}
+        description={locked ? `Fixé ${setBy(state, 'computerVpn')}.`
+          : `Cet ordinateur ne sortira que par ce réseau, ses mises à jour comprises, avec ${config.ikev2 ? 'son propre certificat' : 'sa propre clé'}.`}>
+        <Switch id={switchId} checked={here} disabled={busy || !settingRules(state) || locked}
           onCheckedChange={on => reserved.guard(() => void run(() => api().UseForComputer(id, on)))}/>
       </SettingsRow>
     </SettingsGroup>
-    {here && pending && <>
-      <p className="text-sm">Pour que cet ordinateur s’y connecte, donnez sa clé à l’administrateur du serveur, puis saisissez l’adresse qu’il vous indique. D’ici là, cet ordinateur n’a plus Internet.</p>
-      {own.publicKey && <code className="w-fit rounded-md bg-muted px-2 py-1 font-mono text-xs break-all select-all">{own.publicKey}</code>}
-      {!disabled && <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); save(); }}>
-        <div className="grid gap-1"><Label htmlFor={addressId}>Adresse de cet ordinateur</Label>
-          <Input id={addressId} className="w-48" placeholder="10.8.0.12/32" value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></div>
-        <Button type="submit" disabled={busy || !address.trim()}>Enregistrer</Button>
-      </form>}
-    </>}
+    {here && <ComputerEnrol own={own} state={state} busy={busy} run={run}/>}
   </div>;
+}
+
+// The enrolment of the computer on the server of its own private network,
+// in the administrator mode: its public key given and its address in the
+// tunnel back; or, of IPsec/IKEv2, its request on a key and its certificate
+// back, whose end is told as for a network of the organisation.
+function ComputerEnrol({own, state, busy, run}: {own: ComputerNetwork; state: State; busy: boolean; run: Run}) {
+  const addressId = useId();
+  const reserved = useReserved(state);
+  const [address, setAddress] = useState('');
+  const [file, setFile] = useState<USBFile | null>(null);
+  const [renew, setRenew] = useState(false);
+  const {certificate} = own;
+  const waits = computerWaits(own);
+  const shown = settingRules(state), locked = !!state.locked?.computerVpn;
+  const disabled = busy || !shown || locked;
+  const save = () => reserved.guard(() => void run(async () => { await api().SetComputerVPNAddress(address); setAddress(''); }));
+  const enrol = () => reserved.guard(() => void run(async () => { await api().EnrolComputerVPN(file!); setFile(null); setRenew(false); }));
+  // Changed too where the organisation imposes the network: its settings stay.
+  const change = shown && <ChangeKey own={own} state={state} busy={busy} run={run}/>;
+  if (!certificate) return waits || shown ? <div className="grid gap-3">
+    {reserved.dialog}
+    <p className="text-sm">{!waits ? 'La clé de cet ordinateur, à enregistrer sur le serveur de ce réseau :'
+      : locked ? 'Pour que cet ordinateur s’y connecte, donnez sa clé à votre organisation, qui lui donnera son adresse. D’ici là, cet ordinateur n’a plus Internet.'
+      : 'Pour que cet ordinateur s’y connecte, donnez sa clé à l’administrateur du serveur, puis saisissez l’adresse qu’il vous indique. D’ici là, cet ordinateur n’a plus Internet.'}</p>
+    {own.publicKey && <code className="w-fit rounded-md bg-muted px-2 py-1 font-mono text-xs break-all select-all">{own.publicKey}</code>}
+    {waits && !disabled && <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); save(); }}>
+      <div className="grid gap-1"><Label htmlFor={addressId}>Adresse de cet ordinateur</Label>
+        <Input id={addressId} className="w-48" placeholder="10.8.0.12/32" value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></div>
+      <Button type="submit" disabled={busy || !address.trim()}>Enregistrer</Button>
+    </form>}
+    {change}
+  </div> : null;
+  const asking = !!waits || renew;
+  return <div className="grid gap-3">
+    {reserved.dialog}
+    <CertificateEnd until={certificate.until} state={state} lost="cet ordinateur n’a plus Internet" losing="cet ordinateur n’aura plus Internet après"/>
+    <FixedAlgorithms algorithms={certificate.algorithms} by={setBy(state, 'computerVpn')}/>
+    {!asking && <CertificateHeld until={certificate.until} busy={busy || !shown} onRenew={() => setRenew(true)}/>}
+    {waits === 'certificate' && <p className="text-sm">{locked
+      ? 'Pour que cet ordinateur s’y connecte, donnez sa demande à votre organisation, puis choisissez le certificat qu’elle vous rend. D’ici là, cet ordinateur n’a plus Internet.'
+      : 'Pour que cet ordinateur s’y connecte, donnez sa demande à l’administrateur du serveur, puis choisissez le certificat qu’il vous rend. D’ici là, cet ordinateur n’a plus Internet.'}</p>}
+    {asking && !certificate.request && <p className="text-sm">La demande de cet ordinateur n’est pas encore prête. Si elle n’apparaît pas dans une minute, redémarrez-le.</p>}
+    {asking && certificate.request && <>
+      <code className="max-h-32 w-fit max-w-full overflow-auto rounded-md bg-muted px-2 py-1 font-mono text-xs whitespace-pre select-all" aria-label="Demande de cet ordinateur">{certificate.request}</code>
+      {shown && <RequestToKey write={device => api().SaveComputerVPNRequest(device)} state={state} busy={busy} run={run} guard={reserved.guard}/>}
+      {shown && <>
+        <CertificateFile file={file} state={state} busy={busy} run={run} onChange={setFile}/>
+        <div className="flex gap-2">
+          <Button disabled={busy || !file} onClick={enrol}>Enregistrer</Button>
+          {renew && <Button variant="ghost" disabled={busy} onClick={() => { setRenew(false); setFile(null); }}>Annuler</Button>}
+        </div>
+      </>}
+    </>}
+    {change}
+  </div>;
+}
+
+// The algorithms a private network given to the person or to the computer
+// keeps to, and who fixed them: seen, not changed here.
+function FixedAlgorithms({algorithms, by}: {algorithms?: IKEAlgorithms; by: string}) {
+  const parts = [['connexion', algorithms?.ike], ['données', algorithms?.esp], ['signatures du serveur', algorithms?.signatures]] as const;
+  const given = parts.filter(([, list]) => list?.length);
+  if (!given.length) return null;
+  return <p className="text-sm break-words text-muted-foreground">Algorithmes de chiffrement fixés {by} : {given.map(([name, list]) => `${name} ${list!.join(', ')}`).join(' ; ')}.</p>;
+}
+
+// « Changer la clé » of the computer for its own private network, in the
+// administrator mode, as when it may have been copied: asked first, the
+// computer having no Internet until its server knows the new one.
+function ChangeKey({own, state, busy, run}: {own: ComputerNetwork; state: State; busy: boolean; run: Run}) {
+  const [asking, setAsking] = useState(false);
+  const reserved = useReserved(state);
+  const change = () => { setAsking(false); reserved.guard(() => void run(() => api().ChangeComputerVPNKey())); };
+  return <>
+    {reserved.dialog}
+    <Button variant="outline" size="sm" className="w-fit" disabled={busy} onClick={() => reserved.guard(() => setAsking(true))}>Changer la clé</Button>
+    <Dialog open={asking} onOpenChange={setAsking}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Changer la clé de cet ordinateur ?</DialogTitle>
+          <DialogDescription>{own.certificate
+            ? 'Cet ordinateur n’aura plus Internet, mises à jour comprises, tant qu’il n’aura pas reçu un nouveau certificat. Vous donnerez sa nouvelle demande à l’administrateur du serveur, puis choisirez ici le certificat qu’il vous rend.'
+            : `Cet ordinateur n’aura plus Internet, mises à jour comprises, tant que sa nouvelle clé ne sera pas enregistrée sur le serveur de ${own.name}.`}</DialogDescription>
+        </DialogHeader>
+        <p className="text-sm">{own.certificate
+          ? 'Faites aussi annuler l’ancien certificat : d’ici là, quelqu’un qui aurait copié l’ancienne clé peut encore s’en servir.'
+          : 'Retirez aussi l’ancienne clé de ce serveur : d’ici là, quelqu’un qui l’aurait copiée peut encore s’en servir.'}</p>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setAsking(false)}>Annuler</Button>
+          <Button variant="destructive" disabled={busy} onClick={change}>Changer la clé</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>;
 }
 
 // A private network with its remote connection, or a connection alone: its
@@ -166,8 +260,9 @@ function NetworkRow({place, config, state, busy, run}: {place?: PlaceConfig; con
       {state.vpn?.canManage && !place?.policy && <DeleteNetwork place={place} config={config} state={state} busy={busy} run={run}/>}
     </>}>
     {place?.policy && <OrgNetwork place={place} state={state} busy={busy} run={run}/>}
+    {place?.policy && <FixedAlgorithms algorithms={config?.ikev2?.algorithms} by={setBy(state, 'vpns')}/>}
     {place && (config || place.policy) && settingRules(state) && <InPolicy place={place} busy={busy} run={run}/>}
-    {config && !config.ikev2 && <ForComputer id={place?.id ?? config.id} config={config} state={state} busy={busy} run={run}/>}
+    {config && <ForComputer id={place?.id ?? config.id} config={config} state={state} busy={busy} run={run}/>}
     <p className="text-sm text-muted-foreground">{place?.policy ? '' : !place ? 'À distance, sans réseau privé.'
       : config && place.onSite ? 'À distance, et en direct sur place.'
       : config ? 'À distance.'
@@ -204,7 +299,7 @@ function UsageGroups({state, row}: {state: State; row(user: User, note?: string)
   const all = users(state);
   const host = all.find(u => u.host);
   return <>
-    {host && <SettingsGroup>{row(host, state.vpn?.computer ? `${hostNote} Sans effet : cet ordinateur passe par son propre réseau privé.` : hostNote)}</SettingsGroup>}
+    {host && <SettingsGroup>{row(host, hostNote)}</SettingsGroup>}
     <SettingsGroup>{all.filter(u => !u.host).map(u => row(u))}</SettingsGroup>
   </>;
 }
@@ -284,6 +379,9 @@ export function internetNetworks(state: State, id: string) {
     ...(vpn.configs ?? []).filter(c => !c.place && c.allowedIPs.includes(everything) && uses(c.uses))];
 }
 
+// What the private network of the computer waits for, in a sentence.
+const waiting = {address: 'Il attend son adresse dans ce réseau', certificate: 'Il attend son certificat', renewal: 'Son certificat a expiré, il en attend un nouveau'};
+
 // Whether the computer itself goes directly to the Internet, beside its
 // private networks or without any: off without any, only its exceptions
 // pass, the time and the names of the servers of the private networks
@@ -305,8 +403,12 @@ export function HostInternetSection({state, busy, run}: {state: State; busy: boo
   // Its own private network, from its configuration: it goes out by it
   // alone, whoever asks (ARCHITECTURE.md 9, « Réseau privé de l’ordinateur »).
   const own = vpn.computer;
+  const waits = own ? computerWaits(own) : '';
+  // Given by a configuration, on the server of no network of the person:
+  // enrolled here, its key changed here.
+  const apart = !!own && settingRules(state) && !(vpn.configs ?? []).some(c => ownNetwork(own, c));
   const text = own ? `Cet ordinateur ne sort que par ${own.name}, fixé ${setBy(state, 'computerVpn')}.${
-    !own.addresses.length ? ' Il attend son adresse dans ce réseau : d’ici là, seule l’heure passe.'
+    waits ? ` ${waiting[waits]} : d’ici là, seule l’heure passe.`
     : own.link === 'failed' ? ` La connexion ne s’établit pas.${own.failure ? ` ${own.failure}` : ''}` : ''}`
     : routes.length ? `Tout passe par ${[...new Set(routes.map(r => r.name))].join(' et ')}.`
     : on ? (some ? 'Cet ordinateur va directement sur Internet, en plus de ses réseaux privés.' : 'Cet ordinateur va directement sur Internet.')
@@ -318,6 +420,7 @@ export function HostInternetSection({state, busy, run}: {state: State; busy: boo
     action={<Switch aria-label="Internet en direct pour cet ordinateur" checked={!own && on && !routes.length} disabled={busy || asking || !vpn.canAssign || routes.length > 0 || !!own}
       onCheckedChange={next => next ? set(true) : reserved.guard(() => some ? set(false) : setAsking(true))}/>}>
     <SettingsRow description={<>{text}{!own && !vpn.canAssign && ` Fixé ${setBy(state, 'vpn')}.`}</>}/>
+    {apart && <SettingsRow className="flex-col items-start" description={<div className="text-foreground"><ComputerEnrol own={own} state={state} busy={busy} run={run}/></div>}/>}
     {asking && <SettingsRow className="flex-col items-start" description={<span className="text-foreground">Cet ordinateur n’aura plus Internet : ses mises à jour et l’assistance à distance ne passeront plus. Couper quand même ?</span>}>
       <div className="flex gap-2">
         <Button size="sm" disabled={busy} onClick={() => { setAsking(false); set(false); }}>Confirmer</Button>
@@ -471,7 +574,7 @@ export function AddNetwork({state, busy, run, disabled = false}: {state: State; 
 
 // Who may use a network just added, each islet and the computer behind the
 // firewall VM, all forbidden at first, as on its row: the same three uses.
-function UsersStep({place, state, busy, run, done}: {place: PlaceConfig; state: State; busy: boolean; run: Run; done(): void}) {
+export function UsersStep({place, state, busy, run, done}: {place: PlaceConfig; state: State; busy: boolean; run: Run; done(): void}) {
   const [chosen, setChosen] = useState<Record<string, Usage>>({});
   const finish = () => {
     const uses = Object.entries(chosen).filter(([, usage]) => usage !== 'none')
@@ -572,7 +675,8 @@ function NetworkSettings({place, config, remote = !!config, ike = !!config?.ikev
   const form = useForm(() => ({name: own?.name ?? '', allowedIPs: (own?.allowedIPs ?? []).join(', '), dns: (own?.dns ?? []).join(', '), dnsDomains: (own?.dnsDomains ?? []).join(', '),
     probeURL: place?.probeURL ?? '', probeText: place?.probeText ?? '', probeSigner: place?.probeSigner ?? '', probeFingerprint: place?.probeFingerprint ?? '',
     addresses: (config?.addresses ?? []).join(', '), peerKey: config?.peerKey ?? '', endpoint: config?.endpoint ?? '', keepalive: String(config?.keepalive ?? 25), privateKey: '', presharedKey: '',
-    identity: config?.ikev2?.identity ?? '', password: '', serverId: config?.ikev2?.serverId ?? ''}), busy);
+    identity: config?.ikev2?.identity ?? '', password: '', serverId: config?.ikev2?.serverId ?? '',
+    ikeAlgorithms: (config?.ikev2?.algorithms?.ike ?? []).join(', '), espAlgorithms: (config?.ikev2?.algorithms?.esp ?? []).join(', '), signatures: (config?.ikev2?.algorithms?.signatures ?? []).join(', ')}), busy);
   // The certificate of an IKEv2 server, on a key; kept when none is chosen.
   const [certificate, setCertificate] = useState<USBFile | null>(null);
   const {prefix, draft, setDraft, field, failed, error} = form;
@@ -583,7 +687,7 @@ function NetworkSettings({place, config, remote = !!config, ike = !!config?.ikev
   const show = (part: Part, open: boolean) => setParts(p => open ? [...p.filter(q => q !== part), part] : p.filter(q => q !== part));
   // The part folding a field an error is about opens.
   const partOf: Record<string, Part> = !remote ? {probeText: 'advanced', dns: 'advanced', dnsDomains: 'advanced'}
-    : ike ? {serverId: 'advanced', dns: 'advanced', dnsDomains: 'advanced', ...(adding ? {} : {probeURL: 'check', probeSigner: 'check', probeFingerprint: 'check', probeText: 'check'} as Record<string, Part>)}
+    : ike ? {serverId: 'advanced', ikeAlgorithms: 'advanced', espAlgorithms: 'advanced', signatures: 'advanced', dns: 'advanced', dnsDomains: 'advanced', ...(adding ? {} : {probeURL: 'check', probeSigner: 'check', probeFingerprint: 'check', probeText: 'check'} as Record<string, Part>)}
     : adding ? {presharedKey: 'advanced', dns: 'advanced', dnsDomains: 'advanced', keepalive: 'advanced'}
     : {privateKey: 'keys', presharedKey: 'keys', probeURL: 'check', probeSigner: 'check', probeFingerprint: 'check', probeText: 'check', dns: 'advanced', dnsDomains: 'advanced', keepalive: 'advanced'};
   useEffect(() => { const part = partOf[failed]; if (part) show(part, true); }, [failed, error]);
@@ -627,7 +731,8 @@ function NetworkSettings({place, config, remote = !!config, ike = !!config?.ikev
     else await saveVPN({id: config?.id ?? '', name: draft.name.trim(), addresses: ike ? [] : words(draft.addresses), publicKey: '', peerKey: ike ? '' : draft.peerKey.trim(), endpoint: draft.endpoint.trim(), keepalive: ike ? 0 : Number(draft.keepalive),
       allowedIPs: config && !place ? words(draft.allowedIPs) : [], dns: config && !place ? words(draft.dns) : [], dnsDomains: config && !place ? words(draft.dnsDomains) : [], place: '',
       privateKey: ike ? '' : draft.privateKey.trim(), presharedKey: ike ? '' : draft.presharedKey.trim(), usbFile: ike ? certificate : null,
-      ...(ike ? {ikev2: {serverId: draft.serverId.trim(), identity: draft.identity.trim()}, ikev2Password: draft.password} : {}),
+      ...(ike ? {ikev2: {serverId: draft.serverId.trim(), identity: draft.identity.trim(),
+        algorithms: {ike: words(draft.ikeAlgorithms), esp: words(draft.espAlgorithms), signatures: words(draft.signatures)}}, ikev2Password: draft.password} : {}),
       ...(config && !place ? {newPlace: draft.name.trim()} : {network: network()})});
     done();
   };
@@ -679,13 +784,19 @@ function NetworkSettings({place, config, remote = !!config, ike = !!config?.ikev
           <Switch id={`${prefix}-onsite`} checked={onSite} disabled={busy} onCheckedChange={setOnSite}/>
         </div>}
       </FormPart>}
-      <FormPart title="Réglages avancés" summary={ike ? 'Nom du serveur, DNS, domaines' : remote ? (adding ? 'DNS, domaines, clé partagée, maintien' : 'DNS, domaines, maintien') : 'DNS, domaines, texte attendu'}
+      <FormPart title="Réglages avancés" summary={ike ? 'Nom du serveur, DNS, domaines, algorithmes' : remote ? (adding ? 'DNS, domaines, clé partagée, maintien' : 'DNS, domaines, maintien') : 'DNS, domaines, texte attendu'}
         open={shown('advanced')} onOpenChange={open => show('advanced', open)}>
         {ike && field('serverId', 'Nom du serveur dans son certificat, s’il diffère de son adresse', '', false,
           'Par défaut, le nom de l’adresse du serveur.')}
         {field('dns', 'Serveurs DNS, si nécessaire', '10.10.0.1')}
         {field('dnsDomains', 'Domaines de ce réseau, si nécessaire', 'exemple.fr', false,
           'Sans domaine, un îlot qui y a accès lui demande tous ses noms. Avec des domaines, seulement ceux-là, et jamais ailleurs.')}
+        {ike && <>
+          {field('ikeAlgorithms', 'Algorithmes de la connexion, si on vous en donne', 'aes256gcm16-prfsha256-ecp256')}
+          {field('espAlgorithms', 'Algorithmes des données, si on vous en donne', 'aes256gcm16-ecp256')}
+          {field('signatures', 'Signatures du serveur, si on vous en donne', 'ecdsa-256-sha256', false,
+            'Recopiez ce que donne la personne qui gère le serveur, avec une virgule entre plusieurs : rien d’autre ne sera accepté. Sinon, laissez vide.')}
+        </>}
         {remote && !ike && adding && field('presharedKey', 'Clé partagée supplémentaire, si on vous en donne une', '', true)}
         {remote && !ike && field('keepalive', 'Maintien de la connexion, en secondes', '25')}
         {!remote && textField}
@@ -785,29 +896,19 @@ function OrgEnrol({place, state, busy, run}: {place: PlaceConfig; state: State; 
     await api().EnrolOrgVPN(place.policy!, ike ? '' : address, ike ? certificate : null);
     setAddress(''); setCertificate(null); setRenew(false);
   }));
-  const until = place.policyCertificateUntil ? new Date(place.policyCertificateUntil * 1000).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'}) : '';
   const asking = place.policyPending || renew;
-  const notice = ike && !place.policyPending ? certificateNotice(place.policyCertificateUntil ?? 0, state) : null;
   return <div className="grid gap-3">
     {reserved.dialog}
     <p className="text-sm text-muted-foreground">Réseau privé de l’organisation, réglé {setBy(state, 'vpns')}.</p>
-    {notice === 'soon' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Info className="size-4 shrink-0"/>Le certificat de cet ordinateur arrive à échéance le {until}.</p>}
-    {notice === 'verySoon' && <Alert><TriangleAlert/><AlertDescription>Le certificat de cet ordinateur expire le {until} : ce réseau privé ne sera plus joignable après.</AlertDescription></Alert>}
-    {notice === 'expired' && <Alert variant="destructive"><CircleAlert/><AlertDescription>Le certificat de cet ordinateur a expiré le {until} : ce réseau privé n’est plus joignable.</AlertDescription></Alert>}
-    {!asking && ike && <div className="flex flex-wrap items-center gap-2">
-      <p className="text-sm">Cet ordinateur est enregistré{until && `, son certificat valable jusqu’au ${until}`}.</p>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRenew(true)}>Changer de certificat</Button>
-    </div>}
+    {ike && !place.policyPending && <CertificateEnd until={place.policyCertificateUntil ?? 0} state={state} lost="ce réseau privé n’est plus joignable" losing="ce réseau privé ne sera plus joignable après"/>}
+    {!asking && ike && <CertificateHeld until={place.policyCertificateUntil ?? 0} busy={busy} onRenew={() => setRenew(true)}/>}
     {asking && <>
       <p className="text-sm">{ike
         ? 'Pour s’y connecter, cet ordinateur doit être enregistré auprès de son serveur : enregistrez sa demande sur une clé USB et donnez-la à l’administrateur, puis choisissez le certificat qu’il vous rend.'
         : 'Pour s’y connecter, cet ordinateur doit être enregistré auprès de son serveur : donnez sa clé à l’administrateur, ici ou sur une clé USB, puis saisissez l’adresse qu’il vous indique.'}</p>
       {!ike && <code className="w-fit rounded-md bg-muted px-2 py-1 font-mono text-xs break-all select-all">{place.policyPublicKey}</code>}
-      <RequestToKey place={place} state={state} busy={busy} run={run} guard={reserved.guard}/>
-      {ike ? <div className="grid gap-2">
-        <Label>Certificat rendu par l’administrateur</Label>
-        <USBFileChooser kind="certificate" value={certificate} state={state} busy={busy} run={run} onChange={setCertificate}/>
-      </div> : <div className="grid gap-1"><Label htmlFor={id}>Adresse de cet ordinateur</Label>
+      <RequestToKey write={device => api().SaveOrgVPNRequest(place.policy!, device)} state={state} busy={busy} run={run} guard={reserved.guard}/>
+      {ike ? <CertificateFile file={certificate} state={state} busy={busy} run={run} onChange={setCertificate}/> : <div className="grid gap-1"><Label htmlFor={id}>Adresse de cet ordinateur</Label>
         <Input id={id} className="w-48" placeholder="10.8.0.12/32" value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></div>}
       <div className="flex gap-2">
         <Button disabled={busy || (ike ? !certificate : !address.trim())} onClick={save}>Enregistrer</Button>
@@ -817,22 +918,48 @@ function OrgEnrol({place, state, busy, run}: {place: PlaceConfig; state: State; 
   </div>;
 }
 
+const day = (until: number) => new Date(until * 1000).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'});
+
+// The end of the certificate of this computer, once near or past, and what
+// no longer works then.
+function CertificateEnd({until, state, losing, lost}: {until: number; state: State; losing: string; lost: string}) {
+  const notice = certificateNotice(until, state);
+  if (notice === 'soon') return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Info className="size-4 shrink-0"/>Le certificat de cet ordinateur arrive à échéance le {day(until)}.</p>;
+  if (notice === 'verySoon') return <Alert><TriangleAlert/><AlertDescription>Le certificat de cet ordinateur expire le {day(until)} : {losing}.</AlertDescription></Alert>;
+  if (notice === 'expired') return <Alert variant="destructive"><CircleAlert/><AlertDescription>Le certificat de cet ordinateur a expiré le {day(until)} : {lost}.</AlertDescription></Alert>;
+  return null;
+}
+
+function CertificateHeld({until, busy, onRenew}: {until: number; busy: boolean; onRenew(): void}) {
+  return <div className="flex flex-wrap items-center gap-2">
+    <p className="text-sm">Cet ordinateur est enregistré{!!until && `, son certificat valable jusqu’au ${day(until)}`}.</p>
+    <Button variant="ghost" size="sm" disabled={busy} onClick={onRenew}>Changer de certificat</Button>
+  </div>;
+}
+
+function CertificateFile({file, state, busy, run, onChange}: {file: USBFile | null; state: State; busy: boolean; run: Run; onChange(file: USBFile | null): void}) {
+  return <div className="grid gap-2">
+    <Label>Certificat rendu par l’administrateur</Label>
+    <USBFileChooser kind="certificate" contents="le certificat de cet ordinateur (.pem, .crt ou .cer)" value={file} state={state} busy={busy} run={run} onChange={onChange}/>
+  </div>;
+}
+
 // How near the end of the certificate of this computer is, by the
 // thresholds of the policy, in days: soon, an information; very soon, a
 // warning; past, an error. Without an MDM, the administrator gives a new
 // one; with it, it comes by itself: nothing is asked here.
 function certificateNotice(until: number, state: State): 'soon' | 'verySoon' | 'expired' | null {
   if (!until) return null;
-  const day = 24 * 3600 * 1000, left = until * 1000 - Date.now();
+  const oneDay = 24 * 3600 * 1000, left = until * 1000 - Date.now();
   const {soon = 30, verySoon = 7} = state.certificateNotice ?? {};
-  return left <= 0 ? 'expired' : left <= verySoon * day ? 'verySoon' : left <= soon * day ? 'soon' : null;
+  return left <= 0 ? 'expired' : left <= verySoon * oneDay ? 'verySoon' : left <= soon * oneDay ? 'soon' : null;
 }
 
 // Writes the request of this computer on a key plugged in, for its
 // administrator: osixia-atoll-agent chooses the name and the content.
-function RequestToKey({place, state, busy, run, guard}: {place: PlaceConfig; state: State; busy: boolean; run: Run; guard(action: () => void): void}) {
+function RequestToKey({write: save, state, busy, run, guard}: {write(device: string): Promise<string>; state: State; busy: boolean; run: Run; guard(action: () => void): void}) {
   const write = (device: string) => guard(() => void run(async () => {
-    const path = await api().SaveOrgVPNRequest(place.policy!, device);
+    const path = await save(device);
     toast.success(`Demande enregistrée sur la clé : ${path.split('/').pop()}`);
   }));
   return <UsbKeyButtons state={state} busy={busy} label={name => `Enregistrer la demande sur ${name}`}

@@ -657,6 +657,7 @@ type HostMessage struct {
 	//
 	//	*HostMessage_Setup
 	//	*HostMessage_Command
+	//	*HostMessage_Clock
 	Body          isHostMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -717,6 +718,15 @@ func (x *HostMessage) GetCommand() *Command {
 	return nil
 }
 
+func (x *HostMessage) GetClock() int64 {
+	if x != nil {
+		if x, ok := x.Body.(*HostMessage_Clock); ok {
+			return x.Clock
+		}
+	}
+	return 0
+}
+
 type isHostMessage_Body interface {
 	isHostMessage_Body()
 }
@@ -729,9 +739,17 @@ type HostMessage_Command struct {
 	Command *Command `protobuf:"bytes,2,opt,name=command,proto3,oneof"`
 }
 
+type HostMessage_Clock struct {
+	// The time of this computer, in nanoseconds since 1970 (UTC), given at
+	// each connection and each time its clock is set (sysvm.ValidClock).
+	Clock int64 `protobuf:"varint,3,opt,name=clock,proto3,oneof"`
+}
+
 func (*HostMessage_Setup) isHostMessage_Body() {}
 
 func (*HostMessage_Command) isHostMessage_Body() {}
+
+func (*HostMessage_Clock) isHostMessage_Body() {}
 
 // Setup is what the VM keeps nothing of across a restart, sent at each
 // connection and at each change: the keys of the paired devices, written
@@ -1202,10 +1220,11 @@ const file_osixia_atoll_btvm_v1_btvm_proto_rawDesc = "" +
 	"\x04info\x18\x02 \x01(\fR\x04info\"K\n" +
 	"\x06Result\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x121\n" +
-	"\x05error\x18\x02 \x01(\x0e2\x1b.osixia.atoll.btvm.v1.ErrorR\x05error\"\x85\x01\n" +
+	"\x05error\x18\x02 \x01(\x0e2\x1b.osixia.atoll.btvm.v1.ErrorR\x05error\"\x9d\x01\n" +
 	"\vHostMessage\x123\n" +
 	"\x05setup\x18\x01 \x01(\v2\x1b.osixia.atoll.btvm.v1.SetupH\x00R\x05setup\x129\n" +
-	"\acommand\x18\x02 \x01(\v2\x1d.osixia.atoll.btvm.v1.CommandH\x00R\acommandB\x06\n" +
+	"\acommand\x18\x02 \x01(\v2\x1d.osixia.atoll.btvm.v1.CommandH\x00R\acommand\x12\x16\n" +
+	"\x05clock\x18\x03 \x01(\x03H\x00R\x05clockB\x06\n" +
 	"\x04body\"\x8b\x01\n" +
 	"\x05Setup\x12\x1e\n" +
 	"\n" +
@@ -1309,6 +1328,7 @@ func file_osixia_atoll_btvm_v1_btvm_proto_init() {
 	file_osixia_atoll_btvm_v1_btvm_proto_msgTypes[7].OneofWrappers = []any{
 		(*HostMessage_Setup)(nil),
 		(*HostMessage_Command)(nil),
+		(*HostMessage_Clock)(nil),
 	}
 	file_osixia_atoll_btvm_v1_btvm_proto_msgTypes[9].OneofWrappers = []any{
 		(*Command_Discover)(nil),

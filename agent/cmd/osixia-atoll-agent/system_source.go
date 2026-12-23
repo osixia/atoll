@@ -233,7 +233,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 				return fail("La création d’une clé de mise à jour est interdite " + policy.SetBy(rules.Locked, "prepareUpdateKey") + ".")
 			}
 		}
-		if write && (r.UsbFile != nil || !usbvm.ValidBusID(r.UsbDevice)) {
+		if _, mark := agentipc.CutUSBRef(r.UsbDevice); write && (r.UsbFile != nil || mark == "") {
 			return fail("Choisissez une clé pour la mise à jour.")
 		}
 		var usb *usbvm.Manager
@@ -257,6 +257,16 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			return fail("Une mise à jour est déjà en cours.")
 		}
 		defer end()
+		// A preparation begun that fails is written in the audit journal;
+		// reason is the word of what comes next.
+		reason := "origin"
+		if prepare {
+			say := fail
+			fail = func(msg string) *agentv1.Response {
+				auditSystemUpdate("prepare", r.SystemUpdateVersion, reason)
+				return say(msg)
+			}
+		}
 		if list {
 			// A scan would interrupt a batch being written by the USB VM.
 			var err error
@@ -276,6 +286,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 				(!write || (applied().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low())
 		}
 		if !valid() {
+			reason = "interrupted"
 			return fail("La vérification a été interrompue.")
 		}
 		trust, err := loadPublication("/usr/lib/osixia-atoll", systemUpdateParent)
@@ -314,6 +325,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			}
 		}
 		if err != nil {
+			reason = "source"
 			return fail("Impossible d’accéder aux mises à jour.")
 		}
 		if prepare || write {
@@ -330,6 +342,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			done()
 			get, done, err = onlineSystemSource(op, p.publication.authorities, pace)
 			if err != nil {
+				reason = "source"
 				return fail("Impossible d’accéder aux mises à jour.")
 			}
 			done = sync.OnceFunc(done)
@@ -349,11 +362,14 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			m, err = p.checkSource(op, src)
 		}
 		if (prepare || write) && err != nil && low() {
+			reason = "battery"
 			return fail("La batterie est faible. Branchez cet ordinateur avant de réessayer.")
 		}
 		if systemResultWithheld(prepare && err == nil, valid, func() bool { return isletfile.Revoked(p.trusted, revoked()) }) {
+			reason = "interrupted"
 			return fail("La vérification a été interrompue.")
 		}
+		reason = systemUpdateReason(err)
 		switch {
 		case errors.Is(err, errSystemCurrent) && !prepare && !write && usb == nil:
 			if s.schedule != nil && s.schedule("", false) != nil {
@@ -366,6 +382,9 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			return fail("Cette version est déjà installée.")
 		case errors.Is(err, errSystemOlder):
 			return fail("Cette version est plus ancienne que celle de cet ordinateur.")
+		case err != nil && roomError(err) != nil:
+			agentipc.SetError(reply, roomError(err))
+			return reply
 		case err != nil && prepare:
 			return fail("Impossible de préparer la mise à jour.")
 		case err != nil && write:
@@ -375,11 +394,13 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		if prepare && s.ready != nil {
 			if err := s.ready(m); err != nil {
+				reason = "not-recorded"
 				return fail("Impossible d’enregistrer la mise à jour.")
 			}
 		}
 		if !write && (prepare || usb == nil) && s.schedule != nil {
 			if err := s.schedule(m.Version, prepare); err != nil {
+				reason = "not-recorded"
 				return fail("Impossible d’enregistrer la mise à jour.")
 			}
 		}

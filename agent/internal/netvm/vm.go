@@ -652,6 +652,19 @@ func (m *Manager) send(port net.Conn, msg *netvmv1.HostMessage) error {
 	return m.write.Write(context.Background(), port, msg, MaxFrame)
 }
 
+// GiveClock gives the VM the time of the computer; nothing while it is not
+// connected: follow does, first.
+func (m *Manager) GiveClock(ctx context.Context) error {
+	m.mu.Lock()
+	port := m.port
+	m.mu.Unlock()
+	now, ok := sysvm.Clock()
+	if port == nil || !ok {
+		return nil
+	}
+	return m.write.Write(ctx, port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Clock{Clock: now}}, MaxFrame)
+}
+
 // refusedAfter is how long the VM may answer with its former configuration
 // before the new one counts as refused: it answers at once after each
 // attempt, a state sent just before it read the new one aside.
@@ -832,6 +845,9 @@ func (m *Manager) follow(ctx context.Context) error {
 	m.secrets.started()
 	config := m.config
 	m.mu.Unlock()
+	if err := m.GiveClock(ctx); err != nil {
+		return err
+	}
 	if err := m.send(conn, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.sent(config)}}); err != nil {
 		return err
 	}

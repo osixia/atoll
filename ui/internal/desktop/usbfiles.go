@@ -11,6 +11,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/hostsettings"
+	"github.com/osixia/atoll/ui/internal/settings"
 )
 
 // USBFile is a file of a key, as the interface shows it: its name and the
@@ -94,7 +95,7 @@ func (p *API) USBFiles(kind string) (USBFiles, error) {
 	}
 	names := map[string]string{}
 	for _, d := range p.app.Settings.Snapshot().Devices {
-		names[d.ID] = d.Name
+		names[d.ID] = d.Label
 	}
 	device := func(busID string) string {
 		for _, id := range []string{"usbvm-" + busID, "usb-" + busID} {
@@ -102,7 +103,7 @@ func (p *API) USBFiles(kind string) (USBFiles, error) {
 				return name
 			}
 		}
-		return "Clé USB"
+		return settings.TypeName(settings.BusUSB, settings.KindStorage)
 	}
 	result := USBFiles{Files: make([]USBFile, len(found)), Unreadable: make([]string, len(unreadable))}
 	for i, f := range found {

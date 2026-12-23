@@ -16,6 +16,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -151,29 +152,60 @@ func (c *computerFiles) Files(extensions []string, maxSize uint64) ([]*usbvmv1.F
 	if slices.ContainsFunc(list.Unreadable, func(b string) bool { return !usbvm.ValidBusID(b) }) {
 		return nil, nil, errComputerSilent
 	}
+	for _, f := range list.Files {
+		f.BusId = c.ref(f.BusId)
+	}
+	for i, b := range list.Unreadable {
+		list.Unreadable[i] = c.ref(b)
+	}
 	return list.Files, list.Unreadable, nil
 }
 
-// ReadFile reads the file filePath of the key busID, at most maxSize bytes.
-func (c *computerFiles) ReadFile(busID, filePath string, maxSize uint64) ([]byte, error) {
-	if err := usbvm.CheckFile(busID, filePath); err != nil || maxSize > usbvm.MaxFile-1024 {
+// ref is the reference of the key busID plugged in now (agentipc.USBRef).
+func (c *computerFiles) ref(busID string) string {
+	return agentipc.USBRef(busID, agentipc.HostUSBMark(hostUSBRoot, busID))
+}
+
+// same gives the name on its bus of the key ref, if it is the one plugged
+// in there now. Read before and after an operation, it stayed throughout:
+// its address is new at each plugging in.
+func (c *computerFiles) same(ref string) (string, error) {
+	busID, mark := agentipc.CutUSBRef(ref)
+	switch now := agentipc.HostUSBMark(hostUSBRoot, busID); {
+	case now == "" || !usbvm.ValidBusID(busID):
+		return busID, usbvm.ErrGone
+	case now != mark:
+		return busID, usbvm.ErrOther
+	}
+	return busID, nil
+}
+
+// ReadFile reads the file filePath of the key ref, at most maxSize bytes.
+func (c *computerFiles) ReadFile(ref, filePath string, maxSize uint64) ([]byte, error) {
+	if err := usbvm.CheckFile(ref, filePath); err != nil || maxSize > usbvm.MaxFile-1024 {
 		return nil, errComputerRefused
 	}
-	return c.content(&usbvmv1.ReadFile{BusId: busID, Path: filePath, MaxSize: maxSize}, maxSize)
+	return c.content(&usbvmv1.ReadFile{BusId: ref, Path: filePath, MaxSize: maxSize}, maxSize)
 }
 
 // ReadPart reads length bytes at most of filePath from offset.
-func (c *computerFiles) ReadPart(busID, filePath string, offset uint64, length uint32) ([]byte, error) {
-	if err := usbvm.CheckFile(busID, filePath); err != nil || length == 0 || uint64(length) > usbvm.MaxFile-1024 {
+func (c *computerFiles) ReadPart(ref, filePath string, offset uint64, length uint32) ([]byte, error) {
+	if err := usbvm.CheckFile(ref, filePath); err != nil || length == 0 || uint64(length) > usbvm.MaxFile-1024 {
 		return nil, errComputerRefused
 	}
-	return c.content(&usbvmv1.ReadFile{BusId: busID, Path: filePath, Offset: offset, Length: length}, uint64(length))
+	return c.content(&usbvmv1.ReadFile{BusId: ref, Path: filePath, Offset: offset, Length: length}, uint64(length))
 }
 
 func (c *computerFiles) content(r *usbvmv1.ReadFile, max uint64) ([]byte, error) {
+	ref := r.BusId
+	busID, err := c.same(ref)
+	if err != nil {
+		return nil, err
+	}
+	r.BusId = busID
 	var content usbvmv1.FileContent
 	c.mu.Lock()
-	err := c.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_ReadFile{ReadFile: r}}, &content)
+	err = c.ask(&usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_ReadFile{ReadFile: r}}, &content)
 	c.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -181,6 +213,9 @@ func (c *computerFiles) content(r *usbvmv1.ReadFile, max uint64) ([]byte, error)
 	if content.Error != "" || uint64(len(content.Data)) > max {
 		log.Printf("usb: read %s: %.200q", r.Path, content.Error)
 		return nil, errors.New("Ce fichier ne peut pas être lu. Vérifiez la clé, puis réessayez.")
+	}
+	if _, err := c.same(ref); err != nil {
+		return nil, err
 	}
 	return content.Data, nil
 }
@@ -205,10 +240,14 @@ func (c *computerFiles) Transfer(bus string) (func(), error) {
 	}, nil
 }
 
-// NewWrite begins a writing on the key busID of the computer, as
+// NewWrite begins a writing on the key ref of the computer, as
 // usbvm.Manager.NewWrite. A key given to an islet left its driver: none is
 // held among those the task sees.
-func (c *computerFiles) NewWrite(busID, dir string) (*usbvm.Write, error) {
+func (c *computerFiles) NewWrite(ref, dir string) (*usbvm.Write, error) {
+	busID, err := c.same(ref)
+	if err != nil {
+		return nil, err
+	}
 	send := func(part *usbvmv1.WriteFile) (*usbvmv1.FileWritten, error) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -221,5 +260,5 @@ func (c *computerFiles) NewWrite(busID, dir string) (*usbvm.Write, error) {
 		}
 		return &written, nil
 	}
-	return usbvm.NewWrite(send, func() bool { return false }, busID, dir)
+	return usbvm.NewWrite(send, func() error { _, err := c.same(ref); return err }, busID, dir)
 }

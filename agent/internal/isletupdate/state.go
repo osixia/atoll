@@ -502,6 +502,28 @@ func (s *State) SystemOffer() string {
 	return s.f.System.Version
 }
 
+// Ages are the dates that tell how old the system is, zero for unknown:
+// Updated, its last update started well, or its installation; Outdated,
+// the first sight of the oldest version it lacks; Searched, the last
+// search that ended well.
+type Ages struct{ Updated, Outdated, Searched time.Time }
+
+func (s *State) Ages() Ages {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at := func(unix int64) time.Time {
+		if unix <= 0 {
+			return time.Time{}
+		}
+		return time.Unix(unix, 0)
+	}
+	a := Ages{Updated: at(s.f.Boot.Since), Searched: at(s.f.SearchedUnix)}
+	if s.f.System != nil {
+		a.Outdated = at(s.f.System.FirstUnix)
+	}
+	return a
+}
+
 // Current decides for the active offers, remembering a reached deadline.
 func (s *State) Current(now time.Time, c policy.Computer) (Plan, error) {
 	s.mu.Lock()

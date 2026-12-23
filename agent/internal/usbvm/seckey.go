@@ -67,7 +67,7 @@ func (m *Manager) noteKeys() {
 	}
 }
 
-// HeldSecurityKeys names, as the interface does (usbvm-<bus>), the security
+// HeldSecurityKeys names, as the interface does (usbvm-<agentipc.USBRef>), the security
 // keys an environment holds: they serve no vault until taken back
 // (ARCHITECTURE.md 11.6.1, « Une clé qu’un îlot tient »).
 func (m *Manager) HeldSecurityKeys() []string {
@@ -77,7 +77,7 @@ func (m *Manager) HeldSecurityKeys() []string {
 	var ids []string
 	for busID := range m.seenKeys {
 		if m.relays[busID] != nil {
-			ids = append(ids, "usbvm-"+busID)
+			ids = append(ids, "usbvm-"+m.ref(busID))
 		}
 	}
 	slices.Sort(ids)
@@ -92,8 +92,9 @@ func (m *Manager) SecurityKeys() ([]string, <-chan struct{}) {
 	defer m.mu.Unlock()
 	m.prune()
 	var ids []string
+	passes := m.passes().Typing
 	for _, d := range m.devices {
-		if m.connected && d.SecurityKey && !m.lent(d.BusId) && m.relays[d.BusId] == nil {
+		if passes && m.connected && d.SecurityKey && !m.lent(d.BusId) && m.relays[d.BusId] == nil {
 			ids = append(ids, fmt.Sprintf("usbvm:%s:%d", d.BusId, m.devicesGen))
 		}
 	}
@@ -119,7 +120,7 @@ func (m *Manager) OpenSecurityKey() (*SecurityKey, error) {
 		}
 	}
 	switch {
-	case !m.connected || n == 0:
+	case !m.connected || n == 0 || !m.passes().Typing:
 		m.mu.Unlock()
 		return nil, ErrNoSecurityKey
 	case n > 1:
@@ -130,7 +131,7 @@ func (m *Manager) OpenSecurityKey() (*SecurityKey, error) {
 		return nil, errors.New("Votre clé de sécurité sert déjà : réessayez dans un instant.")
 	}
 	m.keyHeld = busID
-	cid := m.cid
+	cid, number := m.cid, m.listed(busID).Number
 	m.mu.Unlock()
 
 	var once sync.Once
@@ -152,7 +153,7 @@ func (m *Manager) OpenSecurityKey() (*SecurityKey, error) {
 	var stream *os.File
 	var err error
 	for deadline := time.Now().Add(keyAnswer); ; time.Sleep(200 * time.Millisecond) {
-		stream, err = openKeyStream(cid, busID)
+		stream, err = openKeyStream(cid, busID, number)
 		if err == nil || time.Now().After(deadline) {
 			break
 		}
@@ -190,8 +191,8 @@ func (m *Manager) OpenSecurityKey() (*SecurityKey, error) {
 }
 
 // openKeyStream asks the VM for the FIDO function of busID.
-func openKeyStream(cid uint32, busID string) (*os.File, error) {
-	stream, err := keyDial(cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_SecurityKey{SecurityKey: &usbvmv1.SecurityKey{BusId: busID}}})
+func openKeyStream(cid uint32, busID string, number uint32) (*os.File, error) {
+	stream, err := keyDial(cid, &usbvmv1.HostRequest{Number: number, Body: &usbvmv1.HostRequest_SecurityKey{SecurityKey: &usbvmv1.SecurityKey{BusId: busID}}})
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/contracts/devices"
 )
 
 // Scan lists the devices under sys (normally /sys), ordered by bus
@@ -39,6 +40,7 @@ func Scan(sys string) ([]*usbvmv1.Device, error) {
 			Serial:       text(dir, id, "serial"),
 			DeviceClass:  hex(dir, id, "bDeviceClass"),
 			SpeedKbps:    speed(text(dir, id, "speed")),
+			Number:       Number(dir, id),
 		}
 		interfaces, _ := filepath.Glob(filepath.Join(dir, id+":*"))
 		slices.Sort(interfaces)
@@ -53,6 +55,18 @@ func Scan(sys string) ([]*usbvmv1.Device, error) {
 	}
 	slices.SortFunc(devices, func(a, b *usbvmv1.Device) int { return strings.Compare(a.BusId, b.BusId) })
 	return devices, nil
+}
+
+// Number is the address of the device id under dir (a directory of
+// /sys/bus/usb/devices), its bus then its device number, which the kernel
+// draws anew each time a device is plugged in; 0 without it.
+func Number(dir, id string) uint32 {
+	bus, err1 := strconv.ParseUint(text(dir, id, "busnum"), 10, 16)
+	device, err2 := strconv.ParseUint(text(dir, id, "devnum"), 10, 16)
+	if err1 != nil || err2 != nil {
+		return 0
+	}
+	return uint32(bus)<<16 | uint32(device)
 }
 
 // Identity is what the device id under dir (a directory of
@@ -134,14 +148,14 @@ func AudioPCMs(dir, id string) (playback, capture []string) {
 }
 
 // FIDOHidraw lists the hidraw nodes of the device id under dir (sysfs, its
-// bus/usb/devices) whose function is FIDO alone (IsFIDO): those of a
+// bus/usb/devices) whose function is FIDO alone (devices.IsFIDO): those of a
 // security key, as hidraw0, ordered.
 func FIDOHidraw(dir, id string) []string {
 	descriptors, _ := filepath.Glob(filepath.Join(dir, id+":*", "*:*:*.*", "report_descriptor"))
 	var names []string
 	for _, d := range descriptors {
 		raw, err := os.ReadFile(d)
-		if err != nil || !IsFIDO(raw) {
+		if err != nil || !devices.IsFIDO(raw) {
 			continue
 		}
 		nodes, _ := filepath.Glob(filepath.Join(filepath.Dir(d), "hidraw", "hidraw*"))
@@ -165,7 +179,7 @@ type HostKey struct {
 var usbName = regexp.MustCompile(`^[0-9]{1,3}-[0-9]{1,3}(\.[0-9]{1,3}){0,6}$`)
 
 // HostFIDO lists the FIDO functions under class (sysfs, its class/hidraw)
-// of USB devices the computer drives (IsFIDO), ordered: none while the
+// of USB devices the computer drives (devices.IsFIDO), ordered: none while the
 // USB VM holds the controllers, left then without a driver of the
 // computer. The virtual ones, as those osixia-atoll-agent declares by uhid, are
 // left out.
@@ -186,7 +200,7 @@ func HostFIDO(class string) []HostKey {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(device, "report_descriptor"))
-		if err != nil || !IsFIDO(raw) {
+		if err != nil || !devices.IsFIDO(raw) {
 			continue
 		}
 		usb := ""
@@ -202,64 +216,4 @@ func HostFIDO(class string) []HostKey {
 	}
 	slices.SortFunc(keys, func(a, b HostKey) int { return strings.Compare(a.Node, b.Node) })
 	return keys
-}
-
-// fidoUsagePage and ctapHID are the usages of the FIDO function of a
-// security key (FIDO CTAP, « USB HID »).
-const (
-	fidoUsagePage = 0xf1d0
-	ctapHID       = 0x01
-)
-
-// IsFIDO tells whether a report descriptor declares the FIDO function
-// alone: one application collection, of the usage CTAPHID of the page FIDO,
-// without report numbers, as security keys do, whose reports then pass as
-// they are. Anything else, a keyboard beside it, a descriptor cut short or
-// a long item, is not.
-func IsFIDO(rd []byte) bool {
-	var page, usage uint32
-	depth, applications, fido := 0, 0, false
-	for i := 0; i < len(rd); {
-		prefix := rd[i]
-		if prefix == 0xfe {
-			return false
-		}
-		size := int(prefix & 0x03)
-		if size == 3 {
-			size = 4
-		}
-		if i+1+size > len(rd) {
-			return false
-		}
-		var data uint32
-		for k := range size {
-			data |= uint32(rd[i+1+k]) << (8 * k)
-		}
-		i += 1 + size
-		switch prefix & 0xfc {
-		case 0x04: // Usage Page
-			page = data
-		case 0x84: // Report ID
-			return false
-		case 0x08: // Usage
-			if depth == 0 {
-				usage = data
-				if size == 4 {
-					page, usage = data>>16, data&0xffff
-				}
-			}
-		case 0xa0: // Collection
-			if depth == 0 {
-				applications++
-				fido = data == 0x01 && page == fidoUsagePage && usage == ctapHID
-			}
-			depth++
-		case 0xc0: // End Collection
-			if depth == 0 {
-				return false
-			}
-			depth--
-		}
-	}
-	return depth == 0 && applications == 1 && fido
 }

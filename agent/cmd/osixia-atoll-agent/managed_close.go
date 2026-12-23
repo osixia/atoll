@@ -167,9 +167,10 @@ func (m *managedIslets) closeStep(ctx context.Context, station *stationLock, id 
 				}
 			}
 		case !time.Now().Before(cutAt()):
-			log.Printf("managed islet %s: still on at the turning off, cut", id)
+			log.Printf("managed islet %s: still on at the end of its time, cut", id)
 			_, err = virsh(check, "destroy")
 		case time.Since(*asked) >= closeAsk:
+			m.room.closing(id)
 			if state == agentv1.PilotIsletState_PILOT_ISLET_STATE_PAUSED {
 				if _, err = virsh(check, "resume"); err != nil {
 					return

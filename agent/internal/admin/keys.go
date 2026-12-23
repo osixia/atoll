@@ -60,6 +60,8 @@ func (k SecurityKey) ID() string {
 type KeyInfo struct {
 	ID    string
 	Added time.Time
+	// Opened: it opened the mode still open.
+	Opened bool
 }
 
 // Prover asks a key plugged in for its code (pin) and a touch, nil only
@@ -99,10 +101,19 @@ func validKeys(keys []SecurityKey) bool {
 
 func (a *Admin) keyInfos() []KeyInfo {
 	var out []KeyInfo
+	open := a.f.Key != nil && a.state().Open
 	for _, k := range a.f.Keys {
-		out = append(out, KeyInfo{ID: k.ID(), Added: time.Unix(k.Added, 0)})
+		out = append(out, KeyInfo{ID: k.ID(), Added: time.Unix(k.Added, 0), Opened: open && k.ID() == a.openKey})
 	}
 	return out
+}
+
+// SecurityKeys are the keys registered, for a registration to refuse one
+// of them. Called without the lock of a.
+func (a *Admin) SecurityKeys() []SecurityKey {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.f.Keys)
 }
 
 // unlockWithKey opens the mode by code, then by a key under its code

@@ -110,6 +110,10 @@ func (d DeviceDecision) Line() string {
 	return b.String()
 }
 
+// ValidIslet tells whether id may be written in an audit line as that of
+// an islet.
+func ValidIslet(id string) bool { return isletID.MatchString(id) }
+
 // LogDevice writes the audit line of d in the journal of osixia-atoll-agent.
 func LogDevice(d DeviceDecision) { log.Print(d.Line()) }
 

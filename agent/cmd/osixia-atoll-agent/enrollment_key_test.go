@@ -87,7 +87,7 @@ func (k *testKeys) NewWrite(bus, dir string) (*usbvm.Write, error) {
 		k.put(bus, "sda1/"+part.Name, append([]byte(nil), part.Data...))
 		return &usbvmv1.FileWritten{Path: "sda1/" + part.Name, DiskSequence: 1}, nil
 	}
-	return usbvm.NewWrite(send, func() bool { return false }, bus, dir)
+	return usbvm.NewWrite(send, func() error { return nil }, bus, dir)
 }
 
 // testEnrollment is an organization whose file names an MDM, kept on a new

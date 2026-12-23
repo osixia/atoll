@@ -1,8 +1,10 @@
+import { Announced } from '@/components/announced';
 import { useState, type ReactNode } from 'react';
 import { Bluetooth, Usb, X } from 'lucide-react';
 import type { Bus, DeviceRef, DeviceRules, Peripheral } from '@/bridge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Hint } from '@/components/hint';
+import { refNames, refOf } from '@/lib/device-types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
@@ -59,15 +61,17 @@ function DeviceList({title, description, refs, devices, lock, locked = false, bu
     {refs.length > 0 && <ItemGroup className="gap-2">
       {refs.map(r => {
         const Icon = busIcon(r.bus);
+        const {name, announced} = refNames(r);
         return <Item key={`${r.bus}-${r.identity}`} variant="outline" size="sm">
           <ItemMedia className="[&_svg]:size-4"><Icon/></ItemMedia>
           <ItemContent>
-            <ItemTitle>{r.name || r.identity}</ItemTitle>
+            <ItemTitle>{name}</ItemTitle>
+            <Announced name={announced} prominent={r.bus === 'bluetooth'}/>
             <ItemDescription>{r.identity.endsWith(':') ? 'Tous les périphériques de ce modèle' : r.identity}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <Hint label="Retirer de la liste">
-              <Button variant="ghost" size="icon-sm" aria-label={`Retirer ${r.name || r.identity}`} disabled={busy}
+              <Button variant="ghost" size="icon-sm" aria-label={`Retirer ${announced ? `${name} (se présente comme : ${announced})` : name}`} disabled={busy}
                 onClick={() => change(refs.filter(o => o !== r))} className={locked ? 'invisible' : undefined}><X/></Button>
             </Hint>
           </ItemActions>
@@ -78,10 +82,10 @@ function DeviceList({title, description, refs, devices, lock, locked = false, bu
     {!locked && <div className="flex flex-wrap gap-2">
       <Select key={refs.length} disabled={busy || candidates.length === 0} onValueChange={identity => {
         const d = candidates.find(c => c.identity === identity);
-        if (d) add({bus: d.bus, identity: d.identity, name: d.name});
+        if (d) add(refOf(d));
       }}>
         <SelectTrigger className="w-full sm:w-72"><SelectValue placeholder={candidates.length ? 'Ajouter un périphérique' : 'Aucun autre périphérique connu'}/></SelectTrigger>
-        <SelectContent>{candidates.map(d => <SelectItem key={d.identity} value={d.identity}>{d.name}</SelectItem>)}</SelectContent>
+        <SelectContent>{candidates.map(d => <SelectItem key={d.identity} value={d.identity}><span>{d.name}<Announced name={d.announced} prominent={d.bus === 'bluetooth'}/></span></SelectItem>)}</SelectContent>
       </Select>
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => setTyping(true)}>Saisir…</Button>
     </div>}

@@ -14,7 +14,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-system-prepare flags=(complain) {
+profile osixia-atoll-system-prepare flags=(complain, attach_disconnected) {
   #include <abstractions/base>
 
   # The capabilities of its unit (CapabilityBoundingSet=), no other.

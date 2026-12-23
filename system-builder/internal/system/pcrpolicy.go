@@ -45,7 +45,7 @@ const (
 
 // NewPCRPolicyKey writes the key of the PCR 11 policy in dir (PEM, 0600)
 // and its public part (PEM), when dir does not hold it yet: RSA 2048, which
-// every TPM 2.0 takes.
+// every TPM 2.0 takes, RSA 3072 not: to be replaced before 2031 (6.3).
 func NewPCRPolicyKey(dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, PCRKeyName)); err == nil {
 		return nil

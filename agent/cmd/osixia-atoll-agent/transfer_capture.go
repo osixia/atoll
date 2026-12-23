@@ -91,7 +91,7 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 		}
 	}
 	if payload {
-		if err := captureTransferState(source.path, int(source.uid), p, omitted); err != nil {
+		if err := captureTransferState(source.path, int(source.uid), p, omitted, t.mark()); err != nil {
 			return err
 		}
 	}
@@ -336,6 +336,15 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 		return err
 	}
 	p.Files = files
+	// Duplicating a person writes it here twice: this copy, then that of
+	// the data waiting for the new one.
+	if copy, ok := w.(*localModel); ok && copy.hold == nil {
+		held, hold, err := computerRoom.take(ctx, computerRoom.common(2*streamsRoom(files))...)
+		if err != nil {
+			return err
+		}
+		ctx, copy.hold = held, hold
+	}
 	for _, file := range files {
 		if written[file.Print] {
 			continue

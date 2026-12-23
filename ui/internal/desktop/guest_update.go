@@ -97,7 +97,7 @@ func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability) {
 		return
 	}
 	cap = proto.Clone(cap).(*updatev1.Capability)
-	fingerprint := fmt.Sprintf("%s/%t/%t", hex.EncodeToString(cap.Sha256), cap.HealthPending, cap.PreviousUpdateFailed)
+	fingerprint := fmt.Sprintf("%s/%d/%t/%t", hex.EncodeToString(cap.Sha256), cap.UpdaterProtocol, cap.HealthPending, cap.PreviousUpdateFailed)
 	t := &a.guestUpdate
 	t.mu.Lock()
 	t.init()
@@ -192,15 +192,18 @@ func (a *App) observeGuestUpdate(event *gatewayv1.UpdateCapability) {
 		} else {
 			message := "Le service n’a pas pu être mis à jour. La version précédente est conservée."
 			var reported *agentipc.Error
+			// Trying again changes nothing while the islet and the computer
+			// stay as they are.
+			retry := code != agentv1.ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE
 			if code == agentv1.ErrorCode_ERROR_CODE_CATALOGUE_MISSING {
 				message = "Les mises à jour du service doivent être préparées sur cet ordinateur."
-			} else if request != nil && errors.As(err, &reported) && reported.Message != "" {
+			} else if (request != nil || !retry) && errors.As(err, &reported) && reported.Message != "" {
 				message = reported.Message
 			}
 			// Publish both together so a reconnect cannot lose the failed attempt.
 			t.mu.Lock()
 			t.attempted[id] = fingerprint
-			t.status[id] = GuestUpdateStatus{Message: message, Retry: true}
+			t.status[id] = GuestUpdateStatus{Message: message, Retry: retry}
 			t.mu.Unlock()
 			a.emit("network:changed", nil)
 		}

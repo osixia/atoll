@@ -66,6 +66,8 @@ var (
 	errKeyUnsupported = errors.New("Cette clé de sécurité ne peut pas protéger votre espace.")
 	errKeyPINForm     = errors.New("Le code de votre clé de sécurité a de 4 à 63 caractères.")
 	errKeyNotOffered  = errors.New("Les clés de sécurité ne peuvent pas servir sur cet ordinateur.")
+	// errKeyDown: the USB VM does not run, tried again meanwhile.
+	errKeyDown = errors.New("Les périphériques USB ne peuvent pas être lus pour le moment, l’ordinateur réessaie. Si cela dure, redémarrez-le.")
 	// The words of the devices of the sockets the computer keeps
 	// (protection.tsx, UnprotectedItem).
 	errKeyElsewhere = errors.New("Votre clé de sécurité est branchée sur une prise que cet ordinateur ne permet pas de protéger. Branchez-la sur une autre prise.")
@@ -150,17 +152,6 @@ func (k *keyStore) Has(person string) bool {
 	defer k.mu.Unlock()
 	_, ok := k.f.People[person]
 	return ok
-}
-
-// Any tells whether the vault of someone opens by a key: the USB VM then
-// runs before any space opens (ARCHITECTURE.md 2.1).
-func (k *keyStore) Any() bool {
-	if k == nil {
-		return false
-	}
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return len(k.f.People) > 0
 }
 
 // HasKey tells whether the vault of person has a credential of its own,
@@ -277,9 +268,10 @@ func keyError(err error, opening bool) error {
 }
 
 // keyOffered tells whether a security key may protect a vault here: the
-// tools installed, and the key reached before the opening (keyBefore).
+// tools installed, the key read on the computer or through the USB VM,
+// before the opening too.
 func (v *vaults) keyOffered() bool {
-	return v.keys != nil && !v.keys.broken && v.holdKey != nil && v.fido.Run != nil && fido2Available() && (v.keyBefore == nil || v.keyBefore())
+	return v.keys != nil && !v.keys.broken && v.holdKey != nil && v.fido.Run != nil && fido2Available()
 }
 
 // fido2Available is fido2.Available; moved by tests.
@@ -424,7 +416,7 @@ const (
 // anything. A key that could not be taken is taken again once per call,
 // not within it, so that a failure answered at once does not loop.
 func (v *vaults) CheckKey(ctx context.Context, seen *agentv1.SecurityKeyCheck) (*agentv1.SecurityKeyCheck, error) {
-	if !v.keyOffered() || v.keyPresence == nil {
+	if !v.keyOffered() && !v.adminKeyOffered() || v.keyPresence == nil {
 		return nil, errKeyNotOffered
 	}
 	ctx, cancel := context.WithTimeout(ctx, keyCheckWait)
@@ -445,6 +437,9 @@ func (v *vaults) CheckKey(ctx context.Context, seen *agentv1.SecurityKeyCheck) (
 			if elsewhere, elsewhereChanged = v.keyElsewhere(); elsewhere && check.Plugged == agentv1.SecurityKeyCheck_PLUGGED_NONE {
 				check.Error = errKeyElsewhere.Error()
 			}
+		}
+		if check.Error == "" && check.Plugged == agentv1.SecurityKeyCheck_PLUGGED_NONE && v.keyDown != nil && v.keyDown() {
+			check.Error = errKeyDown.Error()
 		}
 		if !proto.Equal(check, seen) {
 			return check, nil

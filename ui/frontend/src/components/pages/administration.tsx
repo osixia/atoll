@@ -4,7 +4,8 @@ import { api, voiceSpeedLimits, type BatteryRule, type ComputerLimit, type Hardw
 import { StartLock } from '@/components/admin-rules';
 import { lockedForAll, type SettingKey } from '@/lib/organization';
 import { SliderRow } from '@/components/keyboard-card';
-import { AdminCodeSection } from '@/components/admin';
+import { AdminCodeSection, useReserved } from '@/components/admin';
+import { AdminKeySection } from '@/components/admin-key';
 import type { PageTab } from '@/components/page-tabs';
 import { PersonsSection } from '@/components/persons';
 import { PolicyCatalogsSection } from '@/components/policy-catalogs';
@@ -51,6 +52,7 @@ export function AdministrationTab({panel, state, busy, run}: {
     <div className="grid min-w-0 content-start gap-8">{left}</div>
     <div className="grid min-w-0 content-start gap-8">{right}</div>
   </div>;
+  const reserved = useReserved(state);
   return <>
     {panel === 'organization' && columns(<>
       <OrganizationSection state={state} busy={busy} run={run}/>
@@ -82,6 +84,8 @@ export function AdministrationTab({panel, state, busy, run}: {
     {panel === 'transfer' && columns(<ImportSection state={state} busy={busy} run={run}/>, <ExportSection state={state} busy={busy} run={run}/>)}
     {panel === 'administration' && <div className="grid max-w-3xl gap-8">
       <AdminCodeSection state={state} busy={busy} run={run}/>
+      <AdminKeySection state={state} busy={busy} run={run} guard={reserved.guard}/>
+      {reserved.dialog}
     </div>}
   </>;
 }
@@ -121,18 +125,14 @@ function SupportSection({state, busy, run}: {state: State; busy: boolean; run: R
   </form>;
 }
 
-// The keyboards and mice let in before a session opens, to type one's
-// secret at the start (ARCHITECTURE.md 2.1). In Protection, the
+// The Bluetooth keyboards and mice let in before a session opens, to type
+// one's secret at the start (ARCHITECTURE.md 2.1). In Protection, the
 // administrator mode open.
 export function BeforeOpeningSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
-  const now = state.beforeOpening ?? {usb: true, bluetooth: true};
   return <SettingsSection icon={<Keyboard/>} title="Avant l’ouverture d’une session"
-    description={lockedDescription(state, 'beforeOpening', 'Pour taper son code de déverrouillage au démarrage, avec un clavier déjà utilisé sur cet ordinateur.')}>
-    <SettingsRow title="Claviers et souris USB" htmlFor="before-usb" whole description="Sans clavier intégré, le premier clavier branché passe toujours.">
-      <Switch id="before-usb" checked={now.usb} disabled={busy || lockedForAll(state, 'beforeOpening')} onCheckedChange={on => void run(() => api().SetBeforeOpening(on, now.bluetooth))}/>
-    </SettingsRow>
+    description={lockedDescription(state, 'bluetoothBeforeOpening', 'Pour taper son code de déverrouillage au démarrage, avec un clavier déjà utilisé sur cet ordinateur.')}>
     <SettingsRow title="Claviers et souris Bluetooth" htmlFor="before-bluetooth" whole description="La radio reste allumée tant que l’écran de démarrage est affiché.">
-      <Switch id="before-bluetooth" checked={now.bluetooth} disabled={busy || lockedForAll(state, 'beforeOpening')} onCheckedChange={on => void run(() => api().SetBeforeOpening(now.usb, on))}/>
+      <Switch id="before-bluetooth" checked={state.bluetoothBeforeOpening ?? true} disabled={busy || lockedForAll(state, 'bluetoothBeforeOpening')} onCheckedChange={on => void run(() => api().SetBluetoothBeforeOpening(on))}/>
     </SettingsRow>
   </SettingsSection>;
 }

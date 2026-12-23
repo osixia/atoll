@@ -1117,6 +1117,7 @@ type HostMessage struct {
 	//	*HostMessage_Config
 	//	*HostMessage_Command
 	//	*HostMessage_Secret
+	//	*HostMessage_Clock
 	Body          isHostMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1186,6 +1187,15 @@ func (x *HostMessage) GetSecret() *Secret {
 	return nil
 }
 
+func (x *HostMessage) GetClock() int64 {
+	if x != nil {
+		if x, ok := x.Body.(*HostMessage_Clock); ok {
+			return x.Clock
+		}
+	}
+	return 0
+}
+
 type isHostMessage_Body interface {
 	isHostMessage_Body()
 }
@@ -1202,11 +1212,19 @@ type HostMessage_Secret struct {
 	Secret *Secret `protobuf:"bytes,3,opt,name=secret,proto3,oneof"`
 }
 
+type HostMessage_Clock struct {
+	// The time of this computer, in nanoseconds since 1970 (UTC), given at
+	// each connection and each time its clock is set (sysvm.ValidClock).
+	Clock int64 `protobuf:"varint,4,opt,name=clock,proto3,oneof"`
+}
+
 func (*HostMessage_Config) isHostMessage_Body() {}
 
 func (*HostMessage_Command) isHostMessage_Body() {}
 
 func (*HostMessage_Secret) isHostMessage_Body() {}
+
+func (*HostMessage_Clock) isHostMessage_Body() {}
 
 // Secret answers a SecretRequest: the secret of that connection or card
 // alone, or a refusal.
@@ -2108,11 +2126,12 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\x04wifi\x18\x05 \x01(\bR\x04wifi\"\\\n" +
 	"\x06Result\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x04R\acommand\x128\n" +
-	"\afailure\x18\x02 \x01(\x0e2\x1e.osixia.atoll.netvm.v1.FailureR\afailure\"\xc3\x01\n" +
+	"\afailure\x18\x02 \x01(\x0e2\x1e.osixia.atoll.netvm.v1.FailureR\afailure\"\xdb\x01\n" +
 	"\vHostMessage\x127\n" +
 	"\x06config\x18\x01 \x01(\v2\x1d.osixia.atoll.netvm.v1.ConfigH\x00R\x06config\x12:\n" +
 	"\acommand\x18\x02 \x01(\v2\x1e.osixia.atoll.netvm.v1.CommandH\x00R\acommand\x127\n" +
-	"\x06secret\x18\x03 \x01(\v2\x1d.osixia.atoll.netvm.v1.SecretH\x00R\x06secretB\x06\n" +
+	"\x06secret\x18\x03 \x01(\v2\x1d.osixia.atoll.netvm.v1.SecretH\x00R\x06secret\x12\x16\n" +
+	"\x05clock\x18\x04 \x01(\x03H\x00R\x05clockB\x06\n" +
 	"\x04body\"\x97\x01\n" +
 	"\x06Secret\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\x04R\arequest\x12\x18\n" +
@@ -2309,6 +2328,7 @@ func file_osixia_atoll_netvm_v1_netvm_proto_init() {
 		(*HostMessage_Config)(nil),
 		(*HostMessage_Command)(nil),
 		(*HostMessage_Secret)(nil),
+		(*HostMessage_Clock)(nil),
 	}
 	file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[17].OneofWrappers = []any{
 		(*Command_Scan)(nil),

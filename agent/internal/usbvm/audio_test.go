@@ -13,7 +13,7 @@ import (
 // goes with the card.
 func TestAudioSockets(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "audio")
-	m := &Manager{Config: Config{AudioSockets: dir, UID: os.Getuid()}}
+	m := &Manager{Passes: allPass, Config: Config{AudioSockets: dir, UID: os.Getuid()}}
 	headset := &usbvmv1.Device{BusId: "1-3", Playback: true, Capture: true}
 	speaker := &usbvmv1.Device{BusId: "1-4", Playback: true}
 	m.set(true, []*usbvmv1.Device{headset, speaker})

@@ -302,3 +302,77 @@ func TestGuestUpdatePackageHashedAgainWhenItChanges(t *testing.T) {
 		t.Fatal("altered package accepted from the cache")
 	}
 }
+
+// An islet whose update mechanism is of another version keeps its service:
+// nothing is reserved nor sent, and no try counts (ARCHITECTURE.md 13.1).
+func TestGuestUpdateOfAnotherMechanism(t *testing.T) {
+	u, r, digest := updateCatalog(t)
+	path := filepath.Join(u.directory, "linux-amd64.atupd")
+	refused := func(name string, protocol uint32, sequence uint64) string {
+		t.Helper()
+		other := proto.Clone(r).(*agentv1.GuestUpdate)
+		other.Capability.UpdaterProtocol, other.Capability.Sequence = protocol, sequence
+		for range 3 {
+			res := withGuestUpdates(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, u)(context.Background(),
+				&agentv1.Request{Action: agentv1.Action_ACTION_PREPARE_GUEST_UPDATE, GuestUpdate: other})
+			if res.ErrorCode != agentv1.ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE || len(res.GuestUpdateTicket) != 0 {
+				t.Fatal(name, res.Error, res.ErrorCode)
+			}
+			if u.busy || len(u.staged) != 0 || len(u.tried) != 0 || len(u.files.urlBusy) != 0 {
+				t.Fatal(name, "reserved or counted")
+			}
+			other.Capability.Sha256[0]++
+			if res.Error == "" {
+				t.Fatal(name, "no message")
+			}
+		}
+		_, _, e := u.prepare(context.Background(), other)
+		return e.Error()
+	}
+	// Version 1 is the lowest: an older islet is only compared here.
+	older := sameMechanism(1, 2)
+	if agentipc.ErrorCodeOf(older) != agentv1.ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE || sameMechanism(2, 2) != nil {
+		t.Fatal("older mechanism", older)
+	}
+	newer := refused("newer", 2, 1)
+	if newer == older.Error() {
+		t.Fatal("older and newer islets told the same")
+	}
+	if newer != refused("newer, ahead of the package", 2, 9) {
+		t.Fatal("two messages for a newer islet")
+	}
+	// Out of bounds: refused before any file is opened, not as another version.
+	open := u.open
+	u.open = func(string) (*os.File, error) { t.Fatal("opened for an invalid announcement"); return nil, nil }
+	for _, protocol := range []uint32{0, 256} {
+		bad := proto.Clone(r).(*agentv1.GuestUpdate)
+		bad.Capability.UpdaterProtocol = protocol
+		if _, _, e := u.prepare(context.Background(), bad); e == nil || agentipc.ErrorCodeOf(e) != agentv1.ErrorCode_ERROR_CODE_UNSPECIFIED {
+			t.Fatal("mechanism", protocol, e)
+		}
+	}
+	u.open = open
+	// The same service is no update, whatever the mechanism.
+	same := proto.Clone(r).(*agentv1.GuestUpdate)
+	same.Capability.Sha256, same.Capability.UpdaterProtocol = digest, 2
+	if ticket, version, e := u.prepare(context.Background(), same); e != nil || len(ticket) != 0 || version != "test" {
+		t.Fatal("same service", e, version)
+	}
+	// Refused early only once the package itself is verified.
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	altered := bytes.Clone(b)
+	altered[len(altered)-1] ^= 1
+	_ = os.WriteFile(path, altered, 0644)
+	same.Capability.Sha256 = make([]byte, 32)
+	if _, _, e := u.prepare(context.Background(), same); e == nil || agentipc.ErrorCodeOf(e) == agentv1.ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE {
+		t.Fatal("version told from an altered package", e)
+	}
+	_ = os.WriteFile(path, b, 0644)
+	// Nothing was counted: the right mechanism is updated at once.
+	if ticket, _, e := u.prepare(context.Background(), r); e != nil || len(ticket) != 32 {
+		t.Fatal("same mechanism", e)
+	}
+}

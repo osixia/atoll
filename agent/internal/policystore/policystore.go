@@ -44,6 +44,8 @@ type Store struct {
 	computer     policy.Computer
 	organization policy.Organization
 	adminMinutes func(int)
+	// presence records the islets a policy no longer imposes (presence.go).
+	presence func(PresenceChange) (undo func(), err error)
 	// revisions keeps the revision of each person, computed once after
 	// each change rather than at each response.
 	revisions map[string]string
@@ -151,12 +153,11 @@ func loadPerson(path string) (policy.Policy, error) {
 }
 
 // computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "timeServers", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "beforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "adminKeyRequired", "secureJournal", "journalRetention"}
+var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateCheckHours", "updateBootMinutes", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "bluetoothBeforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "adminKeyRequired", "secureJournal", "journalRetention", "timeServers"}
 
-// loadComputer reads the configuration of the computer strictly; a file of
-// the policy of the computer there was before, under the same name, keeps
-// its settings of the computer alone, the others left out, said, rather
-// than refuse the start.
+// loadComputer reads the configuration of the computer strictly; a file
+// written before keeps the settings the computer still has alone, the others
+// left out, said, rather than refuse the start.
 func loadComputer(path string) (policy.Computer, error) {
 	c, err := policy.LoadComputer(path)
 	if err == nil {
@@ -297,20 +298,26 @@ func (s *Store) WithInitialImages(use func(map[string]bool)) {
 // person lifted where p no longer imposes it (contracts/policy,
 // LocalizePolicy). It reports whether the policy changed.
 func (s *Store) Set(person string, p policy.Policy) (bool, error) {
-	return s.setPerson(person, p, policy.Administer)
+	return s.setPerson(person, p, policy.Administer, false)
+}
+
+// SetConfirmed is Set, the administrator having confirmed that the islets
+// p no longer imposes are erased, when it withdraws some (presence.go).
+func (s *Store) SetConfirmed(person string, p policy.Policy) (bool, error) {
+	return s.setPerson(person, p, policy.Administer, true)
 }
 
 // ImportPerson is Set for the policy of a person from a folder: what the
 // MDM locks stays, never refused (ARCHITECTURE.md 8.6), as ImportComputer.
 func (s *Store) ImportPerson(person string, p policy.Policy) (bool, error) {
-	return s.setPerson(person, p, policy.Import)
+	return s.setPerson(person, p, policy.Import, false)
 }
 
-func (s *Store) setPerson(person string, p policy.Policy, mode policy.WriteMode) (bool, error) {
+func (s *Store) setPerson(person string, p policy.Policy, mode policy.WriteMode, confirmed bool) (bool, error) {
 	if err := p.Validate(); err != nil {
 		return false, err
 	}
-	return s.updatePerson(person, func(former policy.Policy, m *policy.MDMLayer[policy.Policy]) (policy.Policy, error) {
+	return s.updatePerson(person, confirmed, func(former policy.Policy, m *policy.MDMLayer[policy.Policy]) (policy.Policy, error) {
 		return policy.LocalizePolicy(former, p, m, mode)
 	})
 }
@@ -321,7 +328,7 @@ func (s *Store) setPerson(person string, p policy.Policy, mode policy.WriteMode)
 // of it takes; change tells whether it changed something. It reports
 // whether the policy changed.
 func (s *Store) UpdateLocal(person string, change func(*policy.Policy) bool) (bool, error) {
-	return s.updatePerson(person, func(former policy.Policy, _ *policy.MDMLayer[policy.Policy]) (policy.Policy, error) {
+	return s.updatePerson(person, false, func(former policy.Policy, _ *policy.MDMLayer[policy.Policy]) (policy.Policy, error) {
 		p := former
 		p.Islets = maps.Clone(p.Islets)
 		if !change(&p) {
@@ -335,7 +342,7 @@ func (s *Store) UpdateLocal(person string, change func(*policy.Policy) bool) (bo
 // administrator gave, checked alone and with what the MDM gives, as the
 // configuration of the computer is (setComputer); unchanged, nothing is
 // checked nor written. It reports whether the policy changed.
-func (s *Store) updatePerson(person string, next func(former policy.Policy, m *policy.MDMLayer[policy.Policy]) (policy.Policy, error)) (bool, error) {
+func (s *Store) updatePerson(person string, confirmed bool, next func(former policy.Policy, m *policy.MDMLayer[policy.Policy]) (policy.Policy, error)) (bool, error) {
 	if !validPerson(person) {
 		return false, errors.New("Personne inconnue.")
 	}
@@ -352,13 +359,19 @@ func (s *Store) updatePerson(person string, next func(former policy.Policy, m *p
 	if err := p.Validate(); err != nil {
 		return false, err
 	}
-	if err := policy.ResolvePolicy(p, m).Validate(); err != nil {
+	resolved := policy.ResolvePolicy(p, m)
+	if err := resolved.Validate(); err != nil {
 		return false, err
 	}
 	if err := s.missingFiles(p.Files()); err != nil {
 		return false, err
 	}
+	undo, err := s.presenceLifted(person, s.personNow(person), resolved, false, confirmed)
+	if err != nil {
+		return false, err
+	}
 	if err := write(filepath.Join(s.dir, peopleDir, person+".json"), p, reflect.DeepEqual(p, policy.Policy{})); err != nil {
+		undo()
 		return false, err
 	}
 	clear(s.revisions)

@@ -123,6 +123,17 @@ type policyTransfer struct {
 	// exportActivations are the activation codes drawn by the export of
 	// an organisation file, given once with it (transfer_activation.go).
 	exportActivations []*agentv1.TransferActivation
+	// computerMark is the mark of the last own private network of the
+	// computer (vpn.Service.ComputerMark); nil before the networks open, as
+	// at the first start, when it never had any.
+	computerMark func() string
+}
+
+func (t *policyTransfer) mark() string {
+	if t.computerMark == nil {
+		return ""
+	}
+	return t.computerMark()
 }
 
 func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Response, t *policyTransfer) func(context.Context, *agentv1.Request) *agentv1.Response {
@@ -508,7 +519,7 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 			}
 		}
 	}()
-	prepare := func(id string, person policybundle.Person) error {
+	prepare := func(ctx context.Context, id string, person policybundle.Person) error {
 		if person.Activation != nil {
 			if t.pending == nil || t.admitted == nil {
 				return errors.New("La reprise des données n’est pas disponible.")

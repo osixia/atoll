@@ -20,6 +20,8 @@ type fixture struct {
 	dir string
 	ui  *net.UnixConn
 	g   *Gateway
+	// told are the instances ui was told connected (uiEvent).
+	told map[string]bool
 }
 
 func start(t *testing.T, uid uint32) (*fixture, string) {
@@ -49,9 +51,12 @@ func (f *fixture) connectUI(t *testing.T, sock string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	f.ui = c
+	f.ui, f.told = c, map[string]bool{}
 }
 
+// uiEvent is the next event of the interface. A guest and an interface that
+// connect at the same time make the gateway tell the guest twice, in the
+// list it gives the interface and by itself: the second time is passed over.
 func (f *fixture) uiEvent(t *testing.T) *gatewayv1.GatewayMessage {
 	t.Helper()
 	_ = f.ui.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -59,6 +64,13 @@ func (f *fixture) uiEvent(t *testing.T) *gatewayv1.GatewayMessage {
 	if err := seqpacket.Read(f.ui, &m); err != nil {
 		t.Fatal(err)
 	}
+	if id := m.GetInstanceConnected().GetInstanceId(); id != "" {
+		if f.told[id] {
+			return f.uiEvent(t)
+		}
+		f.told[id] = true
+	}
+	delete(f.told, m.GetInstanceDisconnected().GetInstanceId())
 	return &m
 }
 

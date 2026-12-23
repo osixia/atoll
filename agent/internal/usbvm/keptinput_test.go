@@ -123,7 +123,7 @@ func TestKeptAdmission(t *testing.T) {
 	key := usbKeyboard("3-3", "key")
 	key.SecurityKey = true
 	other := false
-	m := &Manager{kept: true, BootAdmits: func(id string) bool { return id == identity(retained) },
+	m := &Manager{Passes: allPass, kept: true, BootAdmits: func(id string) bool { return id == identity(retained) },
 		FirstKeyboard: func() bool { return true }, OtherKeyboard: func() bool { return other }}
 	send := func(msg *usbvmv1.InputMessage) {
 		t.Helper()
@@ -144,16 +144,16 @@ func TestKeptAdmission(t *testing.T) {
 	if m.inputState(retained.BusId) != accepted || m.inputState(unknown.BusId) != waiting || m.inputState(key.BusId) != none {
 		t.Fatalf("retained %v, new %v, key %v", m.inputState(retained.BusId), m.inputState(unknown.BusId), m.inputState(key.BusId))
 	}
-	if err := m.Accept(key.BusId); err == nil {
+	if err := m.Accept(refOf(m, key.BusId)); err == nil {
 		t.Fatal("security key accepted as a keyboard")
 	}
-	if err := m.Accept(unknown.BusId); err != nil || m.inputState(unknown.BusId) != accepted {
+	if err := m.Accept(refOf(m, unknown.BusId)); err != nil || m.inputState(unknown.BusId) != accepted {
 		t.Fatalf("accept: %v, %v", err, m.inputState(unknown.BusId))
 	}
 
 	// Another keyboard elsewhere takes the exception away.
 	other = true
-	n := &Manager{kept: true, BootAdmits: func(string) bool { return false },
+	n := &Manager{Passes: allPass, kept: true, BootAdmits: func(string) bool { return false },
 		FirstKeyboard: func() bool { return true }, OtherKeyboard: func() bool { return other }}
 	n.set(true, []*usbvmv1.Device{unknown})
 	if err := n.input(announce(2, unknown.BusId, keyboard)); err != nil {

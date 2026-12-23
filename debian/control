@@ -105,7 +105,7 @@ Description: Osixia Atoll, the confined downloader
 
 Package: osixia-atoll-viewer
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${misc:Depends}, librsvg2-common
+Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: Osixia Atoll, the viewer of the islets
  osixia-atoll-viewer, which shows the screens of an islet.
 

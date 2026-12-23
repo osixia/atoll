@@ -103,11 +103,18 @@ func readTransferState(space string, uid int) (transferstate.State, error) {
 	state["catalog-tokens.json"] = raw
 	return state, state.Validate()
 }
-func captureTransferState(space string, uid int, person *policybundle.Person, omitted *referenceOmissions) error {
+func captureTransferState(space string, uid int, person *policybundle.Person, omitted *referenceOmissions, mark string) error {
 	state, err := readTransferState(space, uid)
 	if err != nil {
 		return err
 	}
+	// Of a space not opened since, the uses the computer lost do not leave
+	// with the export: another computer would take them up.
+	state, dropped, err := state.WithoutFormerComputerUses(mark)
+	if err != nil {
+		return err
+	}
+	omitted.computer = omitted.computer || dropped
 	known, err := state.Secrets()
 	if err != nil {
 		return err

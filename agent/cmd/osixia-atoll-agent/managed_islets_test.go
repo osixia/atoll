@@ -41,6 +41,9 @@ func TestManagedIsletNetworkRequiresItsFilteredTAP(t *testing.T) {
 		strings.Replace(definition, "relabel='no'/></source>", "relabel='yes'/></source>", 1),
 		strings.Replace(definition, agentipc.ManagedGuestAgentSocket("islet-00000001"), agentipc.ManagedGuestAgentSocket("islet-00000002"), 1),
 		strings.Replace(definition, agentipc.ManagedFilesSocket("islet-00000001"), "/run/user/1000/files.sock", 1),
+		strings.Replace(definition, "<channel type='null'>", "<channel type='null'><source mode='bind' path='/run/x'/>", 1),
+		strings.Replace(definition, "<channel type='null'>", "<channel type='pty'>", 1),
+		strings.Replace(definition, isletdomain.PresenceChannel, "net.osixia.atoll.other", 1),
 		strings.Replace(definition, "<source mode='bind' path='"+agentipc.ManagedFilesSocket("islet-00000001"), "<source mode='connect' path='"+agentipc.ManagedFilesSocket("islet-00000001"), 1),
 	} {
 		if _, _, err := managedXMLIdentity([]byte(input), "islet-00000001", "at-env4", "test", true); err == nil {

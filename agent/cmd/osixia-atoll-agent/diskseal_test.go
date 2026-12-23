@@ -96,6 +96,7 @@ func setSecureBoot(s diskSeal, on byte) {
 // testTPM is a disposable TPM (swtpm) as the first start uses it, its
 // commands noted with those of the header, a power cut before any.
 type testTPM struct {
+	t      *testing.T
 	chip   transport.TPMCloser
 	f      *fakeRoot
 	clears int
@@ -109,7 +110,7 @@ func withSWTPM(t *testing.T, s *diskSeal, f *fakeRoot) *testTPM {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { chip.Close() })
-	tpm := &testTPM{chip: chip, f: f}
+	tpm := &testTPM{t: t, chip: chip, f: f}
 	f.srk = tpm.storageKey
 	for n, slot := range f.slots {
 		if slot.provisional {
@@ -126,6 +127,7 @@ func withSWTPM(t *testing.T, s *diskSeal, f *fakeRoot) *testTPM {
 func (t *testTPM) storageKey() string {
 	r, err := tpm2.CreatePrimary{PrimaryHandle: tpm2.TPMRHOwner, InPublic: tpm2.New2B(tpm2.ECCSRKTemplate)}.Execute(t.chip)
 	if err != nil {
+		t.t.Errorf("storage key of the TPM: %v", err)
 		return "none"
 	}
 	tpm2.FlushContext{FlushHandle: r.ObjectHandle}.Execute(t.chip)

@@ -501,7 +501,7 @@ func (m *Manager) stateLocked(s *vpnvmv1.Status) error {
 		// The VM may answer an earlier configuration: a tunnel it no longer
 		// has is ignored, not trusted.
 		if !ValidID(t.Id) || t.LatestHandshake < 0 || t.LatestHandshake > limit || t.Probe < vpnvmv1.Probe_PROBE_UNSPECIFIED || t.Probe > vpnvmv1.Probe_PROBE_UNREACHABLE ||
-			t.Failure < vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED || t.Failure > vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER ||
+			t.Failure < vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED || t.Failure > vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS ||
 			len(t.ProbeKey) != 0 && (len(t.ProbeKey) != sha256.Size || t.Probe != vpnvmv1.Probe_PROBE_REACHABLE) ||
 			len(t.Challenge) != 0 && len(t.Challenge) != probesign.ChallengeSize || len(t.Answer) > probesign.MaxAnswer || len(t.Challenge) == 0 && len(t.Answer) != 0 || !validAddress(t.ProbeAddress) {
 			return fmt.Errorf("invalid state of tunnel %q", t.Id)

@@ -10,6 +10,8 @@ func TestFirstProblem(t *testing.T) {
 		t.Fatalf("all goes well: %v", p)
 	}
 	with := func(in Input, components ...Component) Input { in.Components = components; return in }
+	silent := []Islet{{ID: "islet-1", Name: "Travail"}, {ID: "islet-2", Name: "Maison"}}
+	device := []IsletDevice{{Islet: silent[0], Device: "Clé"}}
 	for _, c := range []struct {
 		name  string
 		in    Input
@@ -20,6 +22,8 @@ func TestFirstProblem(t *testing.T) {
 		{"agent", with(fine, Component{ID: "osixia-atoll-agent", State: "unavailable"}, Component{ID: "usbvm", State: "unavailable"}), "broken", "osixia-atoll-agent", true},
 		{"modules not locked", with(fine, Component{ID: "modules", State: "failed"}, Component{ID: "islets", State: "failed"}), "modules", "", true},
 		{"AppArmor off", with(fine, Component{ID: "apparmor", State: "failed"}, Component{ID: "islets", State: "failed"}), "apparmor", "", true},
+		{"journal in failure", with(fine, Component{ID: "journal", State: "failed"}), "journal", "", true},
+		{"islets before the journal", with(fine, Component{ID: "journal", State: "failed"}, Component{ID: "islets", State: "failed"}), "islets", "", true},
 		{"AppArmor off in airplane mode", with(Input{Airplane: true}, Component{ID: "apparmor", State: "failed"}), "apparmor", "", true},
 		{"agent before AppArmor", with(fine, Component{ID: "apparmor", State: "failed"}, Component{ID: "osixia-atoll-agent", State: "unavailable"}), "broken", "osixia-atoll-agent", true},
 		{"islets refused", with(fine, Component{ID: "islets", State: "failed"}), "islets", "", true},
@@ -41,6 +45,20 @@ func TestFirstProblem(t *testing.T) {
 		{"firewall down in airplane mode", with(Input{Airplane: true}, Component{ID: "fwvm", State: "failed", Fingerprint: "ab"}), "broken", "fwvm", true},
 		{"USB down offline", with(Input{}, Component{ID: "usbvm", State: "unavailable", Fingerprint: "ab"}), "broken", "usbvm", true},
 		{"sound failed", with(Input{Online: true}, Component{ID: "pipewire", State: "failed"}), "broken", "pipewire", true},
+		{"silent islet", Input{Online: true, Silent: silent}, "islet", "islet-1", true},
+		{"silent islet in airplane mode", Input{Airplane: true, Silent: silent}, "islet", "islet-1", true},
+		{"silent islet offline", Input{Unsupported: true, Silent: silent}, "islet", "islet-1", true},
+		{"tunnels before a silent islet", Input{Online: true, TunnelsFailed: true, Silent: silent}, "tunnels", "", true},
+		{"every element before a silent islet", with(Input{Online: true, Silent: silent}, Component{ID: "upower", State: "failed"}), "broken", "upower", true},
+		{"silent islet before what others lack", Input{Online: true, Silent: silent, Networkless: silent[1:], Devices: device}, "islet", "islet-1", true},
+		{"network of an islet before a device", Input{Airplane: true, Networkless: silent[1:], Devices: device}, "islet-network", "islet-2", true},
+		{"device of an islet offline", Input{Devices: device}, "islet-device", "islet-1", true},
+		{"every element before an islet without network", with(Input{Online: true, Networkless: silent, Devices: device}, Component{ID: "usbvm", State: "failed"}), "broken", "usbvm", true},
+		{"almost no room before an islet", Input{Online: true, Silent: silent, Storage: Storage{Level: "full"}}, "storage-full", "", true},
+		{"every element before almost no room", with(Input{Online: true, Storage: Storage{Level: "full"}}, Component{ID: "upower", State: "failed"}), "broken", "upower", true},
+		{"an islet before little room", Input{Online: true, Devices: device, Storage: Storage{Level: "low", Unreadable: true}}, "islet-device", "islet-1", true},
+		{"little room offline", Input{Storage: Storage{Level: "low"}}, "storage-low", "", true},
+		{"room unread in airplane mode", Input{Airplane: true, Storage: Storage{Unreadable: true}}, "storage-unread", "", true},
 		{"unsupported", Input{Online: true, Unsupported: true}, "unsupported", "", false},
 		{"Bluetooth down on an unsupported Linux", with(Input{Online: true, Unsupported: true}, Component{ID: "btvm", State: "failed"}), "broken", "btvm", true},
 	} {
@@ -55,6 +73,9 @@ func TestFirstProblem(t *testing.T) {
 	}
 	if p := FirstProblem(with(fine, Component{ID: "usbvm", State: "unavailable", Fingerprint: "ab"})); p.Name != "Périphériques USB" || p.State != "unavailable" {
 		t.Errorf("named from the inventory: %+v", p)
+	}
+	if p := FirstProblem(Input{Devices: device}); p.Name != "Travail" || p.Device != "Clé" {
+		t.Errorf("device not named: %+v", p)
 	}
 }
 

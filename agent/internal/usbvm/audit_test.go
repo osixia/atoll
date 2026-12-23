@@ -21,7 +21,7 @@ func TestAttachAudit(t *testing.T) {
 	log.SetFlags(0)
 	t.Cleanup(func() { log.SetOutput(writer); log.SetFlags(flags) })
 
-	m := &Manager{Config: Config{Sockets: filepath.Join(t.TempDir(), "usb"), UID: os.Getuid()}}
+	m := &Manager{Passes: allPass, Config: Config{Sockets: filepath.Join(t.TempDir(), "usb"), UID: os.Getuid()}}
 	m.runs = func(pid int, domain string) bool { return pid == os.Getpid() && domain == "osixia-atoll-debian" }
 	stick := key()
 	stick.Serial = "AB12CD34"

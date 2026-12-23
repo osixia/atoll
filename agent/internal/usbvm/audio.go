@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 )
@@ -25,7 +26,11 @@ const (
 // m.mu.
 func (m *Manager) syncAudio() {
 	wanted := map[string]bool{}
-	for _, d := range m.devices {
+	devices := m.devices
+	if !m.passes().Open {
+		devices = nil
+	}
+	for _, d := range devices {
 		if d.Playback {
 			wanted[d.BusId+"."+audioPlay] = true
 		}
@@ -78,10 +83,7 @@ func (m *Manager) acceptAudio(key string, r *relay) {
 			session.Close()
 			continue
 		}
-		m.mu.Lock()
-		cid := m.cid
-		m.mu.Unlock()
-		vm, err := dialVM(cid, request)
+		vm, err := m.dial(busID, proto.CloneOf(request))
 		if err != nil {
 			log.Printf("usbvm: sound %s: %v", key, err)
 			session.Close()

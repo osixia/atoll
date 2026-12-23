@@ -131,18 +131,18 @@ func TestLendableChecksSysfs(t *testing.T) {
 			os.WriteFile(filepath.Join(root, busID, name), []byte(value+"\n"), 0o644)
 		}
 	}
-	decided := lentIdentity{0x17e9, 0x4307, "SN-0001"}
+	decided := lentIdentity{0x17e9, 0x4307, "SN-0001", 0}
 	for busID, want := range map[string]bool{"2-1": true, "2-2": false, "2-3": false, "2-4": false, "2-5": false, "2-9": false} {
 		if got := lendable(busID, decided); got != want {
 			t.Errorf("lendable(%s): %v, want %v", busID, got, want)
 		}
 	}
 	// A device without serial number is lent when decided so, and only then.
-	if !lendable("2-5", lentIdentity{0x17e9, 0x4307, ""}) || lendable("2-1", lentIdentity{0x17e9, 0x4307, ""}) {
+	if !lendable("2-5", lentIdentity{0x17e9, 0x4307, "", 0}) || lendable("2-1", lentIdentity{0x17e9, 0x4307, "", 0}) {
 		t.Error("lendable without serial number")
 	}
 	// Never a vendor that does not need lending, even decided on.
-	if lendable("2-2", lentIdentity{0x0bda, 0x4307, "SN-0001"}) {
+	if lendable("2-2", lentIdentity{0x0bda, 0x4307, "SN-0001", 0}) {
 		t.Error("lendable of a vendor that does not need lending")
 	}
 }

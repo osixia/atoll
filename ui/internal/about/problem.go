@@ -9,13 +9,24 @@ type Problem struct {
 	// (AppArmor off, in an added session),
 	// islets (refused by osixia-atoll-agent), missing (the network of the
 	// islets not installed), airplane, offline, tunnels (a private network
-	// in failure) or unsupported (a Linux this version does not declare).
+	// in failure), islet (an open islet that does not answer),
+	// islet-network (its network could not be plugged), islet-device (a
+	// device could not be given to it), storage-full (almost no room left,
+	// the islets paused), journal (the journal of the computer no longer
+	// written), storage-low (little left), storage-unread (it
+	// cannot be read) or unsupported (a Linux this version does not declare).
 	Kind string `json:"kind"`
 	// Of broken: the element, its name and its state, failed or
-	// unavailable.
+	// unavailable. Of the kinds of an islet: its identifier and its name.
 	Component string `json:"component,omitempty"`
 	Name      string `json:"name,omitempty"`
 	State     string `json:"state,omitempty"`
+	// Of islet-device: the name of the device.
+	Device string `json:"device,omitempty"`
+	// Of storage-low and storage-full: the bytes left, and whether the space
+	// of the person has less than the computer.
+	Free     uint64 `json:"free,omitempty"`
+	OwnSpace bool   `json:"ownSpace,omitempty"`
 	// Bad: a grave problem, not a mere state such as the airplane mode.
 	Bad bool `json:"bad"`
 }
@@ -29,6 +40,31 @@ type Input struct {
 	Online        bool
 	TunnelsFailed bool
 	Unsupported   bool
+	// Silent are the open islets that do not answer (ARCHITECTURE.md 11.1).
+	Silent []Islet
+	// Networkless are those whose network could not be plugged, Devices
+	// the devices that could not be given.
+	Networkless []Islet
+	Devices     []IsletDevice
+	Storage     Storage
+}
+
+// Storage is the room left on the computer (ARCHITECTURE.md 11.2.3): Level
+// "", "low" or "full".
+type Storage struct {
+	Level      string
+	Free       uint64
+	OwnSpace   bool
+	Unreadable bool
+}
+
+// Islet names an islet.
+type Islet struct{ ID, Name string }
+
+// IsletDevice names a device and the islet that did not get it.
+type IsletDevice struct {
+	Islet  Islet
+	Device string
 }
 
 // Grave tells a grave problem, the anomaly of the bars; false without one.
@@ -40,7 +76,8 @@ var names = map[string]string{"btvm": "Bluetooth"}
 // FirstProblem orders the problems as the page says them: the grave ones
 // first, so that a mere state never hides one, the protection of the
 // computer, then its network, its private networks, its devices and its
-// sound; then the mere states, the airplane mode, no network, and last a Linux whose version this version of Atoll
+// sound, then almost no room left, an islet that does not answer, its
+// network, its devices, then little room left; then the mere states, the airplane mode, no network, and last a Linux whose version this version of Atoll
 // does not declare (ARCHITECTURE.md 13.3). nil when all goes well.
 func FirstProblem(in Input) *Problem {
 	find := func(id string) *Component {
@@ -104,6 +141,36 @@ func FirstProblem(in Input) *Problem {
 	}
 	if p := broken("usbvm", "btvm", "bluetooth", "pipewire", "upower"); p != nil {
 		return p
+	}
+	storage := func(kind string) *Problem {
+		return &Problem{Kind: kind, Free: in.Storage.Free, OwnSpace: in.Storage.OwnSpace, Bad: true}
+	}
+	// The islets are paused for it: before what one of them lacks.
+	if in.Storage.Level == "full" {
+		return storage("storage-full")
+	}
+	// The journal no longer keeps anything (ARCHITECTURE.md 13.2): after a
+	// disk without room, which may cause it.
+	if c := find("journal"); c != nil && c.State == "failed" {
+		return &Problem{Kind: "journal", Bad: true}
+	}
+	// After every problem of the computer: an islet causes this one by
+	// keeping silent, and never hides another (ARCHITECTURE.md 10.7).
+	if len(in.Silent) != 0 {
+		return &Problem{Kind: "islet", Component: in.Silent[0].ID, Name: in.Silent[0].Name, Bad: true}
+	}
+	if len(in.Networkless) != 0 {
+		return &Problem{Kind: "islet-network", Component: in.Networkless[0].ID, Name: in.Networkless[0].Name, Bad: true}
+	}
+	if len(in.Devices) != 0 {
+		d := in.Devices[0]
+		return &Problem{Kind: "islet-device", Component: d.Islet.ID, Name: d.Islet.Name, Device: d.Device, Bad: true}
+	}
+	if in.Storage.Level == "low" {
+		return storage("storage-low")
+	}
+	if in.Storage.Unreadable {
+		return &Problem{Kind: "storage-unread", Bad: true}
 	}
 	if in.Airplane {
 		return &Problem{Kind: "airplane"}

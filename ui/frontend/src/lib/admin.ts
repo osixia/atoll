@@ -6,6 +6,11 @@ import { api, type AdminState, type State } from '@/bridge';
 // one is chosen.
 export const codeToChoose = (admin: AdminState | undefined) => !!admin?.available && !admin.protected && !!admin.codeRequired;
 
+// Whether it requires a security key of the administrator none registered
+// yet (adminKeyRequired): the mode, protected by a code, stays closed until
+// one is.
+export const keyToAdd = (admin: AdminState | undefined) => !!admin?.available && admin.protected && !!admin.keyRequired && !admin.open;
+
 // Whether the administrator mode is open now (ARCHITECTURE.md 12.10):
 // without a code always, unless the organisation requires one; with one, until its end, which osixia-atoll-agent alone
 // enforces; the interface only stops offering once it is over.

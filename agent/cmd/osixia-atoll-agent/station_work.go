@@ -33,6 +33,9 @@ func stationWorkAction(action agentv1.Action) bool {
 		agentv1.Action_ACTION_CLOSE_VAULT,
 		agentv1.Action_ACTION_MANAGED_ISLET_RESOURCES:
 		return true
+	// The key of the computer for its own private network.
+	case agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY:
+		return true
 	// The copies of the islets and of their disks, the memory sent to the
 	// swap, the transfers of the policy and the people. Cancelling a
 	// transfer passes.

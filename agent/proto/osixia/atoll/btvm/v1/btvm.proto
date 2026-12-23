@@ -115,6 +115,9 @@ message HostMessage {
   oneof body {
     Setup setup = 1;
     Command command = 2;
+    // The time of this computer, in nanoseconds since 1970 (UTC), given at
+    // each connection and each time its clock is set (sysvm.ValidClock).
+    int64 clock = 3;
   }
 }
 

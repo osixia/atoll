@@ -32,6 +32,9 @@ type islets struct {
 	// removeManaged undefines a managed islet and removes its storage,
 	// before anything else of it is forgotten.
 	removeManaged func(context.Context, envlist.Entry) error
+	// checkUnmade refuses unless the islet recorded has neither VM nor
+	// disk (managedIslets.checkUnmade); nil, none is taken up.
+	checkUnmade func(context.Context, envlist.Entry) error
 	// managed are the islets piloted in the libvirt of the system, whose
 	// files are their own accounts' (transfers read them there).
 	managed      *managedIslets
@@ -151,9 +154,6 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 			return "", err
 		}
 	}
-	if !verified && s.verifiedOnly != nil && s.verifiedOnly() {
-		return "", errors.New("Cet ordinateur n’accepte que des îlots d’un éditeur de confiance.")
-	}
 	// The date of the signed catalog that offered this version is kept from
 	// the addition: no update then comes from an older catalog
 	// (ARCHITECTURE.md 12.9, « Contre le retour à une ancienne version »).
@@ -196,35 +196,15 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	if m.From != nil {
 		identity.Parent = m.From.SHA256
 	}
-	// An instance the policy requires is made by the system, whatever the
-	// administrator mode and isletChanges; anything else needs them.
-	required := verified && instance != "" && s.applied != nil && (s.applied().Required(policy.Named{Key: instance, Image: identity.Publisher + "/" + identity.Islet}) || s.applied().Initial(policy.Named{Key: instance, Image: identity.Publisher + "/" + identity.Islet}, m.Disk.SHA256))
-	unverifiedInitial := false
-	if !verified && instance != "" && s.applied != nil {
-		p := s.applied()
-		unverifiedInitial = !p.IsletChangesRefused() && p.Initial(policy.Named{Key: instance}, m.Disk.SHA256)
-		if unverifiedInitial {
-			unverifiedInitial = matchesTransferManifest(s.referenceDirectory(m.Disk.SHA256), m.Disk.SHA256, manifest, signature)
-		}
-		if unverifiedInitial && m.From != nil {
-			dir := filepath.Join(s.referenceDirectory(m.From.SHA256), m.From.SHA256)
-			raw, manifestErr := readSmall(filepath.Join(dir, "manifest.json"), 64<<10)
-			sig, signatureErr := readSmall(filepath.Join(dir, "manifest.sig"), 4096)
-			parent, trusted, verifyErr := isletfile.VerifyManifest(raw, sig, keys)
-			unverifiedInitial = manifestErr == nil && signatureErr == nil && verifyErr == nil && trusted &&
-				parent.Architecture == m.Architecture && parent.Disk.SHA256 == m.From.SHA256 && parent.Disk.Capacity == m.From.Capacity
-		}
+	admitted, err := s.admit(instance, identity, manifest, signature)
+	if err != nil {
+		return "", err
 	}
-	if !required && !unverifiedInitial && !s.allowed() {
-		return "", errors.New("Ajouter un îlot n’est pas permis sur cet ordinateur.")
-	}
-	if instance != "" {
-		if !unverifiedInitial {
-			if err := s.forInstance(instance, identity, verified); err != nil {
-				return "", err
-			}
-		}
-		identity.Instance = instance
+	identity.Instance, identity.Imposed = instance, admitted.imposed
+	// An islet the policy has the system make, whose creation failed or was
+	// cut: a new try takes it up, without removing anything.
+	if e, ok := s.unmadeInstance(instance, owner); ok && admitted.system {
+		return s.retake(ctx, e, identity)
 	}
 	// An identifier never given again: none of the list, none the history
 	// of the updates still names when it reads; unreadable, it does not
@@ -270,6 +250,160 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	return e.ID, nil
 }
 
+// unmadeInstance is the islet recorded for instance and person whose VM was
+// never bound to it.
+func (s *islets) unmadeInstance(instance, person string) (envlist.Entry, bool) {
+	for _, e := range s.trusted.Entries() {
+		if instance != "" && person != "" && e.Instance == instance && e.Person == person && e.Unmade() {
+			return e, true
+		}
+	}
+	return envlist.Entry{}, false
+}
+
+// retake gives a new try of an islet the policy has the system make the
+// entry e of the one before, already joined to the network, only once it is
+// certain that nothing was made of it: a VM or a disk there, or a doubt,
+// refuses. Another image takes the place of the one recorded. The caller
+// holds s.mu; identity is admitted.
+func (s *islets) retake(ctx context.Context, e envlist.Entry, identity envlist.Identity) (string, error) {
+	taken := errors.New("Cet îlot est déjà sur cet ordinateur.")
+	if s.checkUnmade == nil {
+		return "", taken
+	}
+	if err := s.checkUnmade(ctx, e); err != nil {
+		log.Printf("islets: %s, recorded without its VM, not taken up: %v", e.ID, err)
+		return "", taken
+	}
+	next, err := s.trusted.Retake(e.ID, identity)
+	if errors.Is(err, envlist.ErrInstanceTaken) {
+		return "", taken
+	}
+	if err != nil {
+		log.Printf("islets: %s not taken up: %v", e.ID, err)
+		return "", errors.New("L’îlot n’a pas pu être ajouté.")
+	}
+	log.Printf("islets: %s taken up, its VM not made before, image %s, before %s, instance %q", next.ID, next.Image, e.Image, next.Instance)
+	return next.ID, nil
+}
+
+// admission is by what an islet may be made here: system, the policy has
+// the system make it, whatever the administrator mode and isletChanges;
+// imposed, because it imposes the islet, not to make one again from an
+// export, which may hold the work of an islet the person had added: only
+// what the policy alone brings leaves with it (withdrawals.go).
+type admission struct{ system, imposed bool }
+
+// admit tells whether the islet of identity may be made here for instance,
+// empty for one of the person, by the policy in force at the call: when the
+// islet is added, and again when its VM is made (ARCHITECTURE.md 12.10,
+// « Ajouts figés »). An islet without publisher is not verified; manifest
+// and signature are then those of its image. The caller holds s.mu.
+func (s *islets) admit(instance string, identity envlist.Identity, manifest, signature []byte) (admission, error) {
+	verified := identity.Publisher != ""
+	if !verified && s.verifiedOnly != nil && s.verifiedOnly() {
+		return admission{}, errors.New("Cet ordinateur n’accepte que des îlots d’un éditeur de confiance.")
+	}
+	var a admission
+	unverifiedInitial := false
+	if instance != "" && s.applied != nil {
+		p := s.applied()
+		if verified {
+			named := policy.Named{Key: instance, Image: identity.Publisher + "/" + identity.Islet}
+			required, initial := p.Required(named), p.Initial(named, identity.Image)
+			a = admission{system: required || initial, imposed: required && !initial}
+		} else {
+			unverifiedInitial = !p.IsletChangesRefused() && p.Initial(policy.Named{Key: instance}, identity.Image) &&
+				s.keptUnverified(identity.Image, manifest, signature)
+			a.system = unverifiedInitial
+		}
+	}
+	if !a.system && !s.allowed() {
+		return admission{}, errors.New("Ajouter un îlot n’est pas permis sur cet ordinateur.")
+	}
+	if instance != "" && !unverifiedInitial {
+		if err := s.forInstance(instance, identity, verified); err != nil {
+			return admission{}, err
+		}
+	}
+	return a, nil
+}
+
+// keptUnverified tells whether manifest and signature are, byte for byte,
+// those of the image kept here under print, unverified, the image under it
+// being kept too, of a trusted publisher.
+func (s *islets) keptUnverified(print string, manifest, signature []byte) bool {
+	var keys []isletfile.Key
+	if s.keys != nil {
+		keys = s.keys()
+	}
+	m, verified, err := isletfile.VerifyManifest(manifest, signature, keys)
+	if err != nil || verified || m.Disk.SHA256 != print || !matchesTransferManifest(s.referenceDirectory(print), print, manifest, signature) {
+		return false
+	}
+	if m.From == nil {
+		return true
+	}
+	raw, sig, err := s.keptManifest(m.From.SHA256)
+	if err != nil || sig == nil {
+		return false
+	}
+	parent, trusted, err := isletfile.VerifyManifest(raw, sig, keys)
+	return err == nil && trusted && parent.Architecture == m.Architecture && parent.Disk.SHA256 == m.From.SHA256 && parent.Disk.Capacity == m.From.Capacity
+}
+
+// keptManifest reads the manifest of the image kept here under print, and
+// its signature, nil without.
+func (s *islets) keptManifest(print string) (manifest, signature []byte, err error) {
+	dir := s.referenceDirectory(print)
+	if dir == "" {
+		return nil, nil, os.ErrNotExist
+	}
+	dir = filepath.Join(dir, print)
+	if manifest, err = readSmall(filepath.Join(dir, "manifest.json"), 64<<10); err != nil {
+		return nil, nil, err
+	}
+	signature, err = readSmall(filepath.Join(dir, "manifest.sig"), 4096)
+	if errors.Is(err, os.ErrNotExist) {
+		return manifest, nil, nil
+	}
+	return manifest, signature, err
+}
+
+// admitCreation tells whether the VM of the islet added e may be made now
+// over the image reference: what admits its addition, asked again, since
+// the policy may have changed in between. The caller holds s.mu.
+func (s *islets) admitCreation(e envlist.Entry, reference string) error {
+	// Every islet has an instance name, drawn when none was asked: one the
+	// policy does not name is an islet of the person, as is one without
+	// publisher the policy only sets, neither refusing nor making it.
+	instance := ""
+	if s.applied != nil {
+		p := s.applied()
+		rule, named := p.Islets[e.Instance]
+		if named && (e.Publisher != "" || rule.Image != "" || rule.InitialImage == e.Image || p.Refused(policy.Named{Key: e.Instance})) {
+			instance = e.Instance
+		}
+	}
+	var manifest, signature []byte
+	if e.Publisher == "" && instance != "" {
+		var err error
+		if manifest, signature, err = s.keptManifest(e.Image); err != nil {
+			return err
+		}
+	}
+	a, err := s.admit(instance, envlist.Identity{Publisher: e.Publisher, Islet: e.PublisherIslet, Image: e.Image}, manifest, signature)
+	if err != nil {
+		return err
+	}
+	// The system makes its islet over the image the policy names, never over
+	// one the person froze above it, which only she may ask.
+	if a.system && reference != e.Image && !s.allowed() {
+		return errors.New("not the image of the policy")
+	}
+	return nil
+}
+
 // forInstance refuses to make the islet of identity the instance named
 // instance: an islet not verified, or no entry of the policy by this name,
 // one for another image, or one the policy keeps from being made.
@@ -296,12 +430,12 @@ func (s *islets) forInstance(instance string, identity envlist.Identity, verifie
 func (s *islets) remove(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.allowed() {
-		return errors.New("Retirer un îlot n’est pas permis sur cet ordinateur.")
-	}
 	entry, ok := s.entry(id)
 	if !ok && managedIsletID.MatchString(id) {
 		return nil // already removed here, as in authorizeRemoval
+	}
+	if !s.allowed() {
+		return errors.New("Retirer un îlot n’est pas permis sur cet ordinateur.")
 	}
 	if !ok || !entry.Islet || s.person != nil && entry.Person != s.person() {
 		return errors.New("Îlot inconnu.")
@@ -309,6 +443,14 @@ func (s *islets) remove(ctx context.Context, id string) error {
 	if s.applied != nil && s.applied().Required(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true)) {
 		return errors.New("Cet îlot est imposé sur cet ordinateur : il ne peut pas être retiré.")
 	}
+	return s.erase(ctx, entry, s.trusted.Remove)
+}
+
+// erase forgets the islet of entry everywhere, its files first, then has
+// the list forget it by forget. Each step may be done again. The caller
+// holds s.mu.
+func (s *islets) erase(ctx context.Context, entry envlist.Entry, forget func(string) error) error {
+	id := entry.ID
 	// A VM bound, or one whose creation stopped before (Defining): its
 	// domain and its directory go first.
 	if s.removeManaged != nil && (entry.DomainUUID != "" || entry.Defining) {
@@ -349,7 +491,7 @@ func (s *islets) remove(ctx context.Context, id string) error {
 		return err
 	}
 	s.files.envs.remove(id)
-	if err := s.network.RemoveEnvironment(ctx, id); err != nil {
+	if err := s.network.ForgetEnvironment(ctx, id); err != nil {
 		return err
 	}
 	if s.firewall != nil {
@@ -360,7 +502,7 @@ func (s *islets) remove(ctx context.Context, id string) error {
 	if err := s.deleteTap(ctx, entry.Index); err != nil {
 		log.Printf("islets: tap of %s: %v", id, err)
 	}
-	if err := s.trusted.Remove(id); err != nil {
+	if err := forget(id); err != nil {
 		return err
 	}
 	log.Printf("islets: %s removed, link %d free", id, entry.Index)
@@ -439,7 +581,11 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			defer s.mu.Unlock()
 			e, ok := s.entry(r.Environment)
 			// r.Id is its image, or a frozen image above it, checked when defined.
-			if !ok || s.createManaged == nil || e.Person != s.person() || !e.Islet || !e.Fresh || r.Id == "" || !s.allowed() {
+			if !ok || s.createManaged == nil || e.Person != s.person() || !e.Islet || !e.Fresh || e.Withdraw != "" || r.Id == "" {
+				return &agentv1.Response{Error: "La création de cet îlot n’est pas autorisée."}
+			}
+			if err := s.admitCreation(e, r.Id); err != nil {
+				log.Printf("managed catalogue creation %s refused: %v", e.ID, err)
 				return &agentv1.Response{Error: "La création de cet îlot n’est pas autorisée."}
 			}
 			if err := s.createManaged(ctx, e, r.Id); err != nil {
@@ -520,9 +666,11 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				candidates, plan, err = s.isletUpdates(r)
 			case agentv1.Action_ACTION_COMMIT_ISLET_UPDATE:
 				err = s.commitIsletUpdate(r.Environment, r.IsletUpdateVersion)
+				auditIsletUpdate("islet", "commit", r.Environment, err)
 			case agentv1.Action_ACTION_UPDATE_ISLET:
 				if err = s.updateIslet(r); err != nil {
-					log.Printf("islets: update of %s refused: %v", r.Environment, err)
+					log.Printf("islets: update of %q refused: %q", r.Environment, err)
+					auditIsletUpdate("islet", "prepare", r.Environment, err)
 				}
 			case agentv1.Action_ACTION_DEFER_ISLET_UPDATES:
 				_, err = u.state.Defer(u.clock(), s.computerNow())
@@ -562,6 +710,18 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				response.IsletCleanup = result
 			}
 			return response
+		case agentv1.Action_ACTION_FORGET_GUEST_SERVICE:
+			// Behind the administrator mode (withAdmin), unlike the actions
+			// withManagedIslets answers itself.
+			err := errors.New("Îlot inconnu.")
+			if s.managed != nil {
+				err = s.managed.forgetGuestService(r.Environment, s.person())
+			}
+			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				response.Error = err.Error()
+			}
+			return response
 		case agentv1.Action_ACTION_KEEP_ISLET_IMAGE:
 			keep, err := s.keepImage(r)
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
@@ -569,6 +729,14 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			if err != nil {
 				log.Printf("islets: image not kept: %v", err)
 				response.Error = err.Error()
+			}
+			return response
+		case agentv1.Action_ACTION_ISLET_WITHDRAWAL_SEEN:
+			err := s.trusted.WithdrawnSeen(r.Environment, s.person())
+			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+			if err != nil {
+				log.Printf("islets: %v", err)
+				response.Error = "Osixia Atoll n’a pas pu l’enregistrer. Réessayez."
 			}
 			return response
 		case agentv1.Action_ACTION_REMOVE_ISLET:
@@ -625,7 +793,7 @@ func (s *islets) removePerson(ctx context.Context, person string) error {
 			return err
 		}
 	}
-	return nil
+	return s.trusted.ForgetWithdrawn(person)
 }
 
 // referenceDirectory is where the image of print is kept: the images of

@@ -506,6 +506,9 @@ func useOrganizationFile(ctx context.Context, dir string, raw []byte, key keyFil
 	if len(file.ExportManifest) != 0 && file.Mdm == nil {
 		if err := t.bringExport(ctx, dir, key, at, file.ExportManifest); err != nil {
 			log.Printf("organization file brought: %v", err)
+			if room := roomError(err); room != nil {
+				return room
+			}
 			if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
 				return errors.New("Il manque de la place sur cet ordinateur pour les réglages de ce fichier d’organisation.")
 			}
@@ -652,9 +655,11 @@ func copyExport(ctx context.Context, dir string, key keyFiles, at *agentv1.UsbFi
 	for _, p := range parts {
 		needed += p.Bound()
 	}
-	if err := checkTransferSpace(dir, needed); err != nil {
+	ctx, hold, err := computerRoom.take(ctx, computerRoom.common(uint64(max(needed, 0)))...)
+	if err != nil {
 		return "", err
 	}
+	defer func() { err = hold.end(err) }()
 	copied, err := os.MkdirTemp(dir, stagedExportPrefix)
 	if err != nil {
 		return "", err

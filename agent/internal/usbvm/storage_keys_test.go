@@ -9,7 +9,7 @@ import (
 // The keys the VM reads are named anew at each change of the devices, the
 // channel given before closed then; a keyboard is no key.
 func TestStorageKeys(t *testing.T) {
-	m := &Manager{}
+	m := &Manager{Passes: allPass}
 	key := &usbvmv1.Device{BusId: "1-2", Interfaces: []*usbvmv1.Interface{{Class: 8}}}
 	if ids, _ := m.StorageKeys(); len(ids) != 0 {
 		t.Fatalf("keys without the VM: %v", ids)

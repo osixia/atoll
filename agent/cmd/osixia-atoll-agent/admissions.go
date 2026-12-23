@@ -72,7 +72,7 @@ type admissions struct {
 	pendingRelock      func(string)
 	pendingNeeds       func(string) bool
 	pendingUnlock      func(string, string) error
-	pendingAdminUnlock func(string, string) error
+	pendingAdminUnlock func(ctx context.Context, person, code, keyPIN string) error
 	pendingCode        func(string, string) (string, error)
 	path               string
 	// person is the one of this start, empty before one is chosen.
@@ -82,12 +82,13 @@ type admissions struct {
 	protected  func() bool
 	checkAdmin func(code string) error
 	// checkAdminKey asks, after the administrator code, the key of the
-	// administrator when the computer requires one (admin.ProveKey,
-	// ARCHITECTURE.md 12.10), and gives its identifier, empty without;
+	// administrator under its code (pin) when the computer requires one
+	// (admin.ProveKey, ARCHITECTURE.md 12.10), and gives its identifier,
+	// empty without; called without mu, a touch taking up to a minute;
 	// nil asks none. adminUsed is told the code and that key once a
 	// person is let in by them: the audit, and the code drawn again with
 	// an MDM (adminRecovery.used); nil for nothing.
-	checkAdminKey func() (string, error)
+	checkAdminKey func(ctx context.Context, pin string) (string, error)
 	adminUsed     func(code, key string)
 	// now, the clock of the computer, only tells the interface when a wait
 	// ends; elapsed, the time since osixia-atoll-agent started that no
@@ -256,12 +257,34 @@ func (a *admissions) rightCode(person string) {
 // counted as the wrong secrets; any other as the administrator code, which
 // counts its own.
 func (a *admissions) Admit(code string) error {
+	return a.AdmitWithKey(context.Background(), code, "")
+}
+
+// AdmitWithKey is Admit, keyPIN the code of the key of the administrator
+// that goes with their code, when the computer requires one.
+func (a *admissions) AdmitWithKey(ctx context.Context, code, keyPIN string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.person() == "" {
+	person := a.person()
+	if person == "" {
 		return errPersonUnknown
 	}
 	e := a.entry()
+	// The key asked without mu, the state served meanwhile: what the person
+	// waited for is read again after.
+	unlocked := func(ask func() error) error {
+		a.mu.Unlock()
+		err := ask()
+		a.mu.Lock()
+		if err != nil {
+			return err
+		}
+		if a.person() != person {
+			return errPersonUnknown
+		}
+		e = a.entry()
+		return nil
+	}
 	needs := a.pendingNeeds != nil && a.pendingNeeds(a.person())
 	if e.Admitted && !needs {
 		return nil
@@ -275,6 +298,7 @@ func (a *admissions) Admit(code string) error {
 		}
 		if activation, ok := normalRecoveryCode(code); ok {
 			if a.waitLeft(a.person()) > 0 {
+				auditCode("activation-code", a.person(), "", errVaultWait)
 				return errVaultWait
 			}
 			print := sha256.Sum256([]byte(activation))
@@ -282,17 +306,20 @@ func (a *admissions) Admit(code string) error {
 			if needs && a.pendingUnlock != nil {
 				err := a.pendingUnlock(a.person(), code)
 				if err != nil && !errors.Is(err, errAdmissionWrong) {
+					auditCode("activation-code", a.person(), "", err)
 					return err
 				}
 				bad = err != nil
 			}
 			if bad {
 				a.wrongCode(a.person())
+				auditCode("activation-code", a.person(), "", errAdmissionWrong)
 				return errAdmissionWrong
 			}
 			a.rightCode(a.person())
+			auditCode("activation-code", a.person(), "", nil)
 		} else if needs && a.pendingAdminUnlock != nil {
-			if err := a.pendingAdminUnlock(a.person(), code); err != nil {
+			if err := unlocked(func() error { return a.pendingAdminUnlock(ctx, person, code, keyPIN) }); err != nil {
 				return err
 			}
 		} else if err := a.checkAdmin(code); err != nil {
@@ -300,8 +327,12 @@ func (a *admissions) Admit(code string) error {
 		} else {
 			byAdmin = true
 			if a.checkAdminKey != nil {
-				if adminKey, err = a.checkAdminKey(); err != nil {
+				if err := unlocked(func() (err error) { adminKey, err = a.checkAdminKey(ctx, keyPIN); return err }); err != nil {
 					return err
+				}
+				// Data to take back came meanwhile: they have their own code.
+				if a.pendingNeeds != nil && a.pendingNeeds(person) {
+					return errAdmissionCode
 				}
 			}
 		}
@@ -417,7 +448,7 @@ func withAdmissions(call func(context.Context, *agentv1.Request) *agentv1.Respon
 		var err error
 		switch r.Action {
 		case agentv1.Action_ACTION_ADMIT:
-			err = a.Admit(r.AdmissionCode)
+			err = a.AdmitWithKey(ctx, r.AdmissionCode, adminKeyPIN(r))
 			response = call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 		case agentv1.Action_ACTION_NEW_ACTIVATION_CODE:
 			var code string

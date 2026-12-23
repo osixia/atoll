@@ -130,6 +130,8 @@ func lendServed(network bool) func(class, subclass uint8) (authorize, probe bool
 type lentIdentity struct {
 	vendor, product uint32
 	serial          string
+	// number is Device.number in the VM, 0 to compare what it declares.
+	number uint32
 }
 
 // lendable tells whether the device busID of the computer, attached by
@@ -139,7 +141,7 @@ type lentIdentity struct {
 // the device osixia-atoll-agent decided on.
 func lendable(busID string, want lentIdentity) bool {
 	vendor, product, serial := usbdev.Identity(usbDevices, busID)
-	return slices.Contains(needsLending, vendor) && lentIdentity{vendor, product, serial} == want
+	return slices.Contains(needsLending, vendor) && lentIdentity{vendor, product, serial, want.number} == want
 }
 
 // LentNetwork relays the network card of a device lent to the network VM
@@ -198,8 +200,11 @@ func (m *Manager) syncLends(connected bool, devices []*usbvmv1.Device) {
 			return d.BusId == busID && d.VendorId == l.vendor && d.ProductId == l.product && d.Serial == l.serial
 		}) {
 			reason := mdmjournal.ReasonUnplugged
-			if !connected {
+			switch {
+			case !m.connected:
 				reason = mdmjournal.ReasonStopped
+			case !connected: // the space closed (syncPassing)
+				reason = mdmjournal.ReasonLocked
 			}
 			auditLendEnd(l, reason)
 			m.endLending(busID, l)
@@ -270,12 +275,17 @@ func (m *Manager) LendPolicyChanged() {
 	}
 }
 
-// Lend lends the device busID to the computer, at the request of the
-// person: a device that needs it, waiting, ignored or failed, as the policy
-// allows; remember keeps it too, lent without question from then on.
-func (m *Manager) Lend(busID string, remember bool) error {
+// Lend lends the device ref (agentipc.USBRef) to the computer, at the
+// request of the person: a device that needs it, waiting, ignored or failed,
+// as the policy allows; remember keeps it too, lent without question from
+// then on.
+func (m *Manager) Lend(ref string, remember bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	busID, err := m.same(ref)
+	if err != nil {
+		return err
+	}
 	l := m.lendings[busID]
 	if l == nil {
 		return errors.New("Ce périphérique n’est plus branché.")
@@ -309,9 +319,13 @@ func (m *Manager) Lend(busID string, remember bool) error {
 
 // Unlend gives back to the VM a device lent, or leaves a device waiting
 // unused, until it is plugged in again.
-func (m *Manager) Unlend(busID string) error {
+func (m *Manager) Unlend(ref string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	busID, err := m.same(ref)
+	if err != nil {
+		return err
+	}
 	l := m.lendings[busID]
 	if l == nil {
 		return errors.New("Ce périphérique n’est plus branché.")
@@ -388,7 +402,10 @@ func (m *Manager) startLending(busID string, l *lending) {
 		return nil
 	}
 	prepare := lendDevice
-	want := lentIdentity{l.vendor, l.product, l.serial}
+	want := lentIdentity{l.vendor, l.product, l.serial, 0}
+	if d := m.listed(busID); d != nil {
+		want.number = d.Number
+	}
 	go func() {
 		defer cancel()
 		cards, err := prepare(ctx, cid, busID, want, network, attach)
@@ -477,7 +494,7 @@ func lendTo(ctx context.Context, cid uint32, busID string, want lentIdentity, ne
 			network = nil
 		}
 	}
-	stream, err := dialVMContext(ctx, cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Lend{Lend: &usbvmv1.Lend{BusId: busID}}})
+	stream, err := dialVMContext(ctx, cid, &usbvmv1.HostRequest{Number: want.number, Body: &usbvmv1.HostRequest_Lend{Lend: &usbvmv1.Lend{BusId: busID}}})
 	if err != nil {
 		return nil, err
 	}

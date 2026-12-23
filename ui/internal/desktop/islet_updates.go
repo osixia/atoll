@@ -342,7 +342,8 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 		return next
 	}
 	if mode == onlineSearch && systemOK && plan.SystemOffer != "" && a.onISO() {
-		if err := a.prepareOnlineSystem(ctx, plan.SystemOffer); err != nil {
+		// Without room, it waits for some (followRoom), not for a retry.
+		if err := a.prepareOnlineSystem(ctx, plan.SystemOffer); err != nil && !agentclient.NoRoom(err) {
 			next = isletUpdatesRetry
 		}
 	}
@@ -355,7 +356,12 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 			next = isletUpdatesRetry
 			continue
 		}
-		if err := a.updateIslet(ctx, f); err != nil {
+		if err := a.updateIslet(agentclient.ForUpdate(ctx), f); err != nil {
+			if agentclient.NoRoom(err) {
+				log.Printf("islet updates: %s waits for room: %v", f.offer.Environment, err)
+				a.setIsletUpdateMessage(err.Error())
+				continue
+			}
 			if !errors.Is(err, environments.ErrIsletReopened) {
 				log.Printf("islet updates: %s: %v", f.offer.Environment, err)
 				a.setIsletUpdateError()
@@ -448,7 +454,7 @@ func (a *App) isletStopped(id string) bool {
 // updateIslet downloads the new version of f, its base first when new,
 // and gives it to its islet, as osixia-atoll-agent authorizes.
 func (a *App) updateIslet(ctx context.Context, f found) error {
-	ctx, release, err := a.holdImport(ctx)
+	ctx, release, err := a.holdImportFrom(ctx, onKey(f.src))
 	if err != nil {
 		return err
 	}
@@ -640,10 +646,12 @@ func (u *isletUpdater) notifyPlanChanged() {
 
 const isletUpdateError = "La vérification des mises à jour n’a pas pu aboutir."
 
-func (a *App) setIsletUpdateError() {
+func (a *App) setIsletUpdateError() { a.setIsletUpdateMessage(isletUpdateError) }
+
+func (a *App) setIsletUpdateMessage(message string) {
 	u := &a.isletUpdates
 	u.mu.Lock()
-	u.shown.Error = isletUpdateError
+	u.shown.Error = message
 	u.mu.Unlock()
 	a.publishUpdates()
 }
@@ -690,7 +698,7 @@ func (p *API) RenewIslet(id string, keep bool) error {
 // An imposed renewal goes through updateIslet, which never closes it.
 func (a *App) renewIslet(ctx context.Context, f found, keep bool) error {
 	id := f.offer.Environment
-	ctx, release, err := a.holdImport(ctx)
+	ctx, release, err := a.holdImportFrom(ctx, onKey(f.src))
 	if err != nil {
 		return err
 	}

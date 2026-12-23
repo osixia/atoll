@@ -39,6 +39,8 @@ type VMDevice struct {
 	// Streaming: a camera given to an environment that sends it images now
 	// (ARCHITECTURE.md 10.7).
 	Streaming bool
+	// SecurityKey: it has the FIDO function of a security key.
+	SecurityKey bool
 }
 
 // USBInterface is a function of a USB device, as its descriptors declare it.
@@ -78,8 +80,9 @@ func withVM(usb []item, vm USBVM) []item {
 		vendor, product := fmt.Sprintf("%04x", d.Vendor), fmt.Sprintf("%04x", d.Product)
 		identity := strings.Join([]string{"usb", vendor, product, d.Serial}, ":")
 		identities[identity] = true
-		name := settings.DisplayName(strings.ReplaceAll(d.Name, "_", " "), usbFallbackName(kind, vendor, product))
-		held = append(held, item{ID: "usbvm-" + d.BusID, Identity: identity, Name: name, Kind: kind, Bus: settings.BusUSB,
+		shown := devices.ShownKind(kind, d.SecurityKey)
+		name, announced := usbNames(shown, d.Name)
+		held = append(held, item{ID: "usbvm-" + d.BusID, Identity: identity, Name: name, Announced: announced, Kind: kind, SecurityKey: shown == settings.KindSecurityKey, Bus: settings.BusUSB,
 			Paired: true, Connected: true, Address: settings.USBAddress{VM: d.BusID}, Input: d.Input, Code: d.Code, Typed: d.Typed, Failures: d.Failures, WiFi: d.WiFi, Lend: d.Lend, LendReason: d.LendReason,
 			LendRemembered: d.LendRemembered, LendIdentity: d.LendIdentity, Streaming: d.Streaming})
 	}
@@ -89,9 +92,31 @@ func withVM(usb []item, vm USBVM) []item {
 	return append(usb, held...)
 }
 
+// keepFIDO keeps shown as a security key one of the computer an islet took:
+// the same plug, whose FIDO function the kernel no longer reads.
+func (h *Host) keepFIDO(usb []item) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	seen := map[string]settings.USBAddress{}
+	for i := range usb {
+		it := &usb[i]
+		if at, ok := h.fido[it.ID]; !it.SecurityKey && ok && at == it.Address && devices.ShownKind(it.Kind, true) == settings.KindSecurityKey {
+			it.SecurityKey = true
+			it.Name = settings.TypeName(it.Bus, settings.KindSecurityKey)
+		}
+		if it.SecurityKey {
+			seen[it.ID] = it.Address
+		}
+	}
+	h.fido = seen
+}
+
 // scanUSB lists the USB devices of the host and those of the USB system VM.
 func (h *Host) scanUSB() ([]item, error) {
 	usb, err := scanUSB(h.usbRoot)
+	if err == nil {
+		h.keepFIDO(usb)
+	}
 	if h.USBVM == nil {
 		return usb, err
 	}

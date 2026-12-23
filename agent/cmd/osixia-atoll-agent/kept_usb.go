@@ -22,10 +22,10 @@ var keptInputs atomic.Pointer[usbvm.Manager]
 // keyboard away.
 func keptUSB(usb func() *usbvm.Manager, bluetooth func() *btvm.Manager) *usbvm.Manager {
 	return &usbvm.Manager{Changed: stateChanges.bump, IsletsLocked: isletsLocked,
-		Used:         func(identity, name string, keyboard bool) { usbUsed(identity, name, keyboard) },
-		InputAllowed: usbInputAllowed,
-		BootAdmits:   func(identity string) bool { return usbBootAdmit(identity) },
-		LockAdmits:   func(identity string) bool { return usbLockAdmit(identity) },
+		Used:       func(identity, name string, keyboard bool) { usbUsed(identity, name, keyboard) },
+		Passes:     func() usbvm.Passing { return usbPasses() },
+		BootAdmits: func(identity string) bool { return usbBootAdmit(identity) },
+		LockAdmits: func(identity string) bool { return usbLockAdmit(identity) },
 		OtherKeyboard: func() bool {
 			if bt := bluetooth(); bt != nil && bt.KeyboardAvailable() {
 				return true

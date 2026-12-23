@@ -155,6 +155,10 @@ type VaultView struct {
 	// TPMWaiting: the TPM waits after too many wrong codes; the
 	// administrator code ends it (ResetTPM).
 	TPMWaiting bool `json:"tpmWaiting"`
+	// AdminKey is where the wait for a security key of the administrator is,
+	// after their right code (ARCHITECTURE.md 12.10), empty without one:
+	// starting, ready, failed, or person, hers to plug in in its place.
+	AdminKey string `json:"adminKey"`
 	// ProvisionalLock: on our ISO, the TPM lock of the computer still
 	// provisional, said before the code (ARCHITECTURE.md 6.0.1).
 	ProvisionalLock bool `json:"provisionalLock"`
@@ -397,6 +401,9 @@ type VaultAPI struct {
 	emit         func(VaultView)
 	finish       func()
 	cancelImport context.CancelFunc
+	// keyGivenUp counts the waits for a key of the administrator given up
+	// (CancelAdminKey): a call under way then has nothing left to say.
+	keyGivenUp int
 	// background is the file of the picture of the organisation, once
 	// drawn again here.
 	background string
@@ -432,6 +439,54 @@ func (agentChoices) Save(c personal.Choice) error {
 		return errors.New(failure)
 	}
 	return nil
+}
+
+// adminKeyWaits names, for the page, the waits for a key of the administrator.
+var adminKeyWaits = map[agentv1.AdminKeyWait]string{
+	agentv1.AdminKeyWait_ADMIN_KEY_WAIT_STARTING: "starting",
+	agentv1.AdminKeyWait_ADMIN_KEY_WAIT_READY:    "ready",
+	agentv1.AdminKeyWait_ADMIN_KEY_WAIT_FAILED:   "failed",
+	agentv1.AdminKeyWait_ADMIN_KEY_WAIT_PERSON:   "person",
+}
+
+// administratorCall asks r, by the administrator code, and by the code of
+// their security key when it carries one, with v.mu held, released during
+// the call: a touch may be waited for, and the view tells meanwhile which
+// key to plug in. Without the code of the key yet, that it is missing is a
+// step to come, not an error.
+func (v *VaultAPI) administratorCall(r *agentv1.Request) (*agentv1.Response, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.SlowRequestTime)
+	defer cancel()
+	given := v.keyGivenUp
+	v.mu.Unlock()
+	response, failure := agentCall(ctx, r)
+	v.mu.Lock()
+	if given != v.keyGivenUp {
+		v.view.AdminKey, v.view.Error = "", ""
+		return response, failure
+	}
+	if response != nil {
+		v.view.AdminKey = adminKeyWaits[response.GetAdmin().GetKeyWait()]
+	}
+	if v.view.AdminKey != "" && r.AdminKeyCode == "" {
+		failure = ""
+	}
+	v.view.Error = failure
+	return response, failure
+}
+
+// CancelAdminKey gives up the wait for a key of the administrator.
+func (v *VaultAPI) CancelAdminKey() VaultView {
+	v.mu.Lock()
+	v.keyGivenUp++
+	v.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_CANCEL_ADMIN_KEY})
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.view.AdminKey, v.view.Error = "", failure
+	return v.view
 }
 
 func agentCall(ctx context.Context, r *agentv1.Request) (*agentv1.Response, string) {
@@ -674,17 +729,15 @@ func (v *VaultAPI) retryAgent(ctx context.Context) {
 }
 
 // Admit passes the code typed to osixia-atoll-agent, which lets the person start or
-// not; it is not kept here.
-func (v *VaultAPI) Admit(code string) VaultView {
+// not; it is not kept here. keyCode is that of the security key of the
+// administrator, asked after their code when the computer requires one.
+func (v *VaultAPI) Admit(code, keyCode string) VaultView {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !v.view.Admission || v.view.Admitted {
 		return v.view
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	response, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIT, AdmissionCode: code})
-	v.view.Error = failure
+	response, _ := v.administratorCall(&agentv1.Request{Action: agentv1.Action_ACTION_ADMIT, AdmissionCode: code, AdminKeyCode: keyCode})
 	if a := response.GetAdmission(); a != nil {
 		v.view.Admitted, v.view.RetryAfter = a.Admitted, a.RetryAfter
 	}
@@ -858,18 +911,19 @@ func (v *VaultAPI) Recover(code, secret string, useKey bool) VaultView {
 
 // RecoverByAdministrator opens the vault by the administrator code, typed
 // by them, and protects it by the secret the person chose; nothing to note.
-func (v *VaultAPI) RecoverByAdministrator(code, secret string, useKey bool) VaultView {
+func (v *VaultAPI) RecoverByAdministrator(code, secret string, useKey bool, keyCode string) VaultView {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.view.Mode != vaultOpen {
 		return v.view
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), agentipc.SlowRequestTime)
-	defer cancel()
-	response, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RECOVER_VAULT, AdminCurrentCode: code, VaultSecret: secret, VaultUseKey: useKey})
-	v.view.Error = failure
+	given := v.keyGivenUp
+	response, failure := v.administratorCall(&agentv1.Request{Action: agentv1.Action_ACTION_RECOVER_VAULT, AdminCurrentCode: code, VaultSecret: secret, VaultUseKey: useKey, AdminKeyCode: keyCode})
 	if response != nil && response.Vault != nil {
 		v.view.RetryAfter = response.Vault.RetryAfter
+	}
+	if v.view.AdminKey != "" && failure == "" || failure != "" && given != v.keyGivenUp {
+		return v.view
 	}
 	if failure != "" || vaultMode(response.GetVault()) != "" {
 		if v.view.Error == "" {
@@ -884,13 +938,10 @@ func (v *VaultAPI) RecoverByAdministrator(code, secret string, useKey bool) Vaul
 // ResetTPM ends the wait of the TPM after too many wrong codes by the
 // administrator code, for the person to try hers again; osixia-atoll-agent checks
 // it, never this window.
-func (v *VaultAPI) ResetTPM(code string) VaultView {
+func (v *VaultAPI) ResetTPM(code, keyCode string) VaultView {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	response, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RESET_TPM_LOCKOUT, AdminCode: code})
-	v.view.Error = failure
+	response, _ := v.administratorCall(&agentv1.Request{Action: agentv1.Action_ACTION_RESET_TPM_LOCKOUT, AdminCode: code, AdminKeyCode: keyCode})
 	if response != nil && response.Vault != nil {
 		v.view.TPMWaiting = response.Vault.TpmWaiting
 	}
@@ -1313,7 +1364,8 @@ func showStart(pages fs.FS, api *VaultAPI) {
 }
 
 // followBattery keeps in the view the battery as osixia-atoll-agent watches it,
-// the keyboards that wait and the enrollment by a key, from its changes
+// the keyboards that wait, the wait for a key of the administrator and the
+// enrollment by a key, from its changes
 // (ACTION_WATCH), not polled;
 // the agent away, tried again after a pause, both kept as last said.
 func (v *VaultAPI) followBattery(ctx context.Context) {
@@ -1322,6 +1374,7 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 	var lastOff int64
 	var lastKeyboards []WaitingKeyboard
 	var lastEnrollment *EnrollmentView
+	var lastAdminKey string
 	// fresh: the agent just reached, at the start or back: the start
 	// screen tells it is there, for osixia-atoll-agent to wait again.
 	fresh := true
@@ -1341,12 +1394,13 @@ func (v *VaultAPI) followBattery(ctx context.Context) {
 		}
 		battery, off, keyboards := client.Battery(), client.StartOffAt(), waitingKeyboards(client.USBVM())
 		enrollment := enrollmentView(client.Enrollment())
-		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) && sameEnrollment(lastEnrollment, enrollment) {
+		adminKey := adminKeyWaits[client.AdminKeyWait()]
+		if last != nil && *last == battery && lastOff == off && slices.Equal(lastKeyboards, keyboards) && sameEnrollment(lastEnrollment, enrollment) && lastAdminKey == adminKey {
 			continue
 		}
-		last, lastOff, lastKeyboards, lastEnrollment = &battery, off, keyboards, enrollment
+		last, lastOff, lastKeyboards, lastEnrollment, lastAdminKey = &battery, off, keyboards, enrollment, adminKey
 		v.mu.Lock()
-		v.view.Battery, v.view.StartOffAt, v.view.Keyboards = &battery, off, keyboards
+		v.view.Battery, v.view.StartOffAt, v.view.Keyboards, v.view.AdminKey = &battery, off, keyboards, adminKey
 		// The enrollment, its response read from a key just plugged in;
 		// once it ends or goes, the actions of the window start it again.
 		if enrollment != nil && v.view.Mode == startEnroll {

@@ -90,7 +90,7 @@ func TestTunnelsInTheVM(t *testing.T) {
 	// The encrypted side reaches the server only, even before the handshake;
 	// the required environment stays closed until it.
 	p := l.Plan([]*agentv1.Vpn{v})
-	if !slices.Equal(p.Servers, []string{"198.51.100.7:51820"}) || !p.Environments[1].Closed || len(p.Environments[1].Open) != 0 {
+	if !slices.Equal(serversOf(p), []string{"10.203.255.2 198.51.100.7:51820"}) || !p.Environments[1].Closed || len(p.Environments[1].Open) != 0 {
 		t.Fatalf("before the handshake: %v", p)
 	}
 	vm.handshakes[v.Id] = time.Now().Unix()
@@ -157,7 +157,7 @@ func TestFirewallInTheVM(t *testing.T) {
 		}
 	}
 	plan := fw.plans[len(fw.plans)-1]
-	if len(plan.Environments) != 2 || !plan.Environments[1].Required || !plan.Environments[1].Closed || !slices.Equal(plan.Servers, []string{"198.51.100.7:51820"}) {
+	if len(plan.Environments) != 2 || !plan.Environments[1].Required || !plan.Environments[1].Closed || !slices.Equal(serversOf(plan), []string{"10.203.255.2 198.51.100.7:51820"}) {
 		t.Fatalf("plan %v", plan)
 	}
 	rules := l.Rules([]*agentv1.Vpn{v})
@@ -223,8 +223,9 @@ func TestIKEv2InTheVM(t *testing.T) {
 			return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil
 		}}
 	v := &agentv1.Vpn{Id: "010203040506", Name: "Siège", Policy: "siege", Endpoint: "vpn.atelier.example:500", AllowedIps: []string{"10.0.0.0/8"},
-		Ikev2: &agentv1.Ikev2{ServerId: "vpn.atelier.example", Ca: testCA, Identity: "marie", Password: "secret"},
-		Uses:  []*agentv1.Use{{Environment: "ubuntu", Required: true}}}
+		Ikev2: &agentv1.Ikev2{ServerId: "vpn.atelier.example", Ca: testCA, Identity: "marie", Password: "secret",
+			Algorithms: &agentv1.IkeAlgorithms{Ike: []string{"aes256gcm16-prfsha256-ecp256"}, Esp: []string{"aes256gcm16"}, Signatures: []string{"ecdsa-256-sha256"}}},
+		Uses: []*agentv1.Use{{Environment: "ubuntu", Required: true}}}
 	if err := Validate(v); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +236,10 @@ func TestIKEv2InTheVM(t *testing.T) {
 	if tunnel.Kind != vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 || string(tunnel.Ikev2.GetPassword()) != "secret" || len(tunnel.PrivateKey) != 0 || len(tunnel.Addresses) != 0 {
 		t.Fatalf("tunnel %v", tunnel)
 	}
-	if got := l.Plan([]*agentv1.Vpn{v}).Servers; !slices.Equal(got, []string{"198.51.100.7:500", "198.51.100.7:4500"}) {
+	if i := tunnel.Ikev2; len(i.IkeAlgorithms) != 1 || len(i.EspAlgorithms) != 1 || len(i.Signatures) != 1 {
+		t.Fatalf("algorithms not given to the VM: %v", tunnel)
+	}
+	if got := serversOf(l.Plan([]*agentv1.Vpn{v})); !slices.Equal(got, []string{"10.203.255.16 198.51.100.7:500", "10.203.255.16 198.51.100.7:4500"}) {
 		t.Fatalf("servers %v", got)
 	}
 	// Refused by its server: failed at once, saying why; a server that does
@@ -247,6 +251,10 @@ func TestIKEv2InTheVM(t *testing.T) {
 	if err := l.Refresh(context.Background(), []*agentv1.Vpn{v}); err != nil || v.Link != "failed" || v.Failure != "Le serveur a refusé la connexion : vérifiez l’identifiant, le mot de passe et le nom du serveur." {
 		t.Fatalf("refused: %s %q %v", v.Link, v.Failure, err)
 	}
+	vm.failures[v.Id] = vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS
+	if err := l.Refresh(context.Background(), []*agentv1.Vpn{v}); err != nil || v.Link != "failed" || v.Failure != algorithmsFailure {
+		t.Fatalf("algorithms: %s %q %v", v.Link, v.Failure, err)
+	}
 	vm.failures[v.Id] = vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER
 	if err := l.Refresh(context.Background(), []*agentv1.Vpn{v}); err != nil || v.Link != "connecting" {
 		t.Fatalf("no answer yet: %s %v", v.Link, err)
@@ -255,4 +263,13 @@ func TestIKEv2InTheVM(t *testing.T) {
 	if err := l.Refresh(context.Background(), []*agentv1.Vpn{v}); err != nil || v.Link != "on" || v.Failure != "" {
 		t.Fatalf("up: %s %q %v", v.Link, v.Failure, err)
 	}
+}
+
+// serversOf are the servers of p, each after the address it is reached from.
+func serversOf(p *fwvmv1.Plan) []string {
+	var out []string
+	for _, s := range p.Servers {
+		out = append(out, s.Source+" "+s.Endpoint)
+	}
+	return out
 }

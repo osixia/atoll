@@ -48,7 +48,7 @@ var speeds = map[string]uint32{"1.5": 1, "12": 2, "480": 3, "5000": 5, "10000": 
 // the kernel, which serves the device until the computer lets it go, either
 // side fails, or the device leaves. The device then goes back to its
 // drivers in the VM.
-func lendDevice(stream *os.File, busID string) error {
+func lendDevice(stream *os.File, busID string, number uint32) error {
 	fail := func(err error) error {
 		_ = frame.Write(stream, &usbvmv1.Lent{Error: err.Error()}, usbvm.MaxFrame)
 		return err
@@ -133,6 +133,10 @@ func lendDevice(stream *os.File, busID string) error {
 		return fail(fmt.Errorf("usbip-host bind: %w", err))
 	}
 	defer func() { _ = os.WriteFile(filepath.Join(usbipHost, "unbind"), []byte(busID), 0) }()
+	// Bound by its socket: still the device asked for.
+	if !samePlugged(busID, number) {
+		return fail(errors.New("another device"))
+	}
 	if err := frame.Write(stream, &usbvmv1.Lent{BusNum: uint32(busNum), DevNum: uint32(devNum), Speed: usbSpeed}, usbvm.MaxFrame); err != nil {
 		return err
 	}

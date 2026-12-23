@@ -82,8 +82,10 @@ func fromRadio(vm *agentv1.BluetoothVm) bluetooth {
 			measured := int16(d.Rssi)
 			rssi = &measured
 		}
+		kind := bluetoothKind(d.Icon)
+		typeName := settings.TypeName(settings.BusBluetooth, kind)
 		b.items = append(b.items, item{ID: "bt-" + strings.ReplaceAll(d.Address, ":", ""), Identity: "bluetooth:" + d.Address,
-			Name: settings.DisplayName(name, "Périphérique Bluetooth"), Kind: bluetoothKind(d.Icon), Bus: settings.BusBluetooth,
+			Name: typeName, Announced: settings.AnnouncedName(name, typeName), Kind: kind, Bus: settings.BusBluetooth,
 			Paired: d.Paired, Connected: d.Connected, RSSI: rssi, Bars: -1,
 			// Its keyboards and mice, as those of the USB VM: a keyboard waits
 			// for its code or a click (ARCHITECTURE.md 11.6.4).

@@ -50,7 +50,7 @@ func TestCancelImportWhilePreparingLeavesPublishedStateAlone(t *testing.T) {
 		People: []policybundle.Person{{Key: "source", Name: "Alice"}}}
 	s := summary(a)
 	s.Apply = true
-	err = tr.applyArchive(ctx, a, s, &referenceOmissions{}, func(string, policybundle.Person) error {
+	err = tr.applyArchive(ctx, a, s, &referenceOmissions{}, func(context.Context, string, policybundle.Person) error {
 		return tr.cancelTransfer("transfer")
 	})
 	if !errors.Is(err, context.Canceled) || store.Organization().Name != "" || len(tr.people.List()) != 1 {

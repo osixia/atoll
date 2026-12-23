@@ -18,6 +18,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -171,6 +172,23 @@ func (t Tool) HasPIN(ctx context.Context, path string) (bool, error) {
 		}
 	}
 	return false, ErrUnsupported
+}
+
+// Tries tells how many wrong codes the key at path still takes before it is
+// blocked; false when it does not say.
+func (t Tool) Tries(ctx context.Context, path string) (int, bool) {
+	out, _, err := t.Run(ctx, "fido2-token", []string{"-I", path}, nil, nil)
+	if err != nil {
+		return 0, false
+	}
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		if v, ok := strings.CutPrefix(sc.Text(), "pin retries: "); ok {
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			return n, err == nil && n > 0 && n <= 8
+		}
+	}
+	return 0, false
 }
 
 // SetPIN gives pin to the key at path, which has none.

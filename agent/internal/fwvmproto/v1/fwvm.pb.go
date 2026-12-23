@@ -223,6 +223,7 @@ type HostMessage struct {
 	// Types that are valid to be assigned to Body:
 	//
 	//	*HostMessage_Plan
+	//	*HostMessage_Clock
 	Body          isHostMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -274,6 +275,15 @@ func (x *HostMessage) GetPlan() *Plan {
 	return nil
 }
 
+func (x *HostMessage) GetClock() int64 {
+	if x != nil {
+		if x, ok := x.Body.(*HostMessage_Clock); ok {
+			return x.Clock
+		}
+	}
+	return 0
+}
+
 type isHostMessage_Body interface {
 	isHostMessage_Body()
 }
@@ -282,7 +292,15 @@ type HostMessage_Plan struct {
 	Plan *Plan `protobuf:"bytes,1,opt,name=plan,proto3,oneof"`
 }
 
+type HostMessage_Clock struct {
+	// The time of this computer, in nanoseconds since 1970 (UTC), given at
+	// each connection and each time its clock is set (sysvm.ValidClock).
+	Clock int64 `protobuf:"varint,2,opt,name=clock,proto3,oneof"`
+}
+
 func (*HostMessage_Plan) isHostMessage_Body() {}
+
+func (*HostMessage_Clock) isHostMessage_Body() {}
 
 // Plan is everything the firewall VM applies.
 type Plan struct {
@@ -293,11 +311,11 @@ type Plan struct {
 	// after a failure.
 	Closed       bool           `protobuf:"varint,2,opt,name=closed,proto3" json:"closed,omitempty"`
 	Environments []*Environment `protobuf:"bytes,3,rep,name=environments,proto3" json:"environments,omitempty"`
-	// The servers of the tunnels, address and port, the only destinations of
-	// the encrypted side of the VPN VM.
-	Servers []string `protobuf:"bytes,4,rep,name=servers,proto3" json:"servers,omitempty"`
 	// The resolvers asked for the names outside the tunnels.
-	Resolvers     []string `protobuf:"bytes,5,rep,name=resolvers,proto3" json:"resolvers,omitempty"`
+	Resolvers []string `protobuf:"bytes,5,rep,name=resolvers,proto3" json:"resolvers,omitempty"`
+	// The servers of the tunnels, the only destinations of the encrypted side
+	// of the VPN VM.
+	Servers       []*Server `protobuf:"bytes,6,rep,name=servers,proto3" json:"servers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -353,18 +371,75 @@ func (x *Plan) GetEnvironments() []*Environment {
 	return nil
 }
 
-func (x *Plan) GetServers() []string {
+func (x *Plan) GetResolvers() []string {
+	if x != nil {
+		return x.Resolvers
+	}
+	return nil
+}
+
+func (x *Plan) GetServers() []*Server {
 	if x != nil {
 		return x.Servers
 	}
 	return nil
 }
 
-func (x *Plan) GetResolvers() []string {
+// Server is where the VPN VM sends the encrypted packets of a tunnel.
+type Server struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its address and port.
+	Endpoint string `protobuf:"bytes,1,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	// The address of the encrypted side they come from: that of the tunnel for
+	// IKEv2 (vpnvm.EncryptedSource), which reaches no other server, or
+	// vpnvm.EncryptedVM for WireGuard.
+	Source        string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Server) Reset() {
+	*x = Server{}
+	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Server) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Server) ProtoMessage() {}
+
+func (x *Server) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[5]
 	if x != nil {
-		return x.Resolvers
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
 	}
-	return nil
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Server.ProtoReflect.Descriptor instead.
+func (*Server) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_fwvm_v1_fwvm_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Server) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *Server) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
 }
 
 // Environment is what an environment may reach, by the index of its link.
@@ -411,7 +486,7 @@ type Environment struct {
 
 func (x *Environment) Reset() {
 	*x = Environment{}
-	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[5]
+	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -423,7 +498,7 @@ func (x *Environment) String() string {
 func (*Environment) ProtoMessage() {}
 
 func (x *Environment) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[5]
+	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -436,7 +511,7 @@ func (x *Environment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Environment.ProtoReflect.Descriptor instead.
 func (*Environment) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_fwvm_v1_fwvm_proto_rawDescGZIP(), []int{5}
+	return file_osixia_atoll_fwvm_v1_fwvm_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Environment) GetIndex() uint32 {
@@ -554,7 +629,7 @@ type DnsRoute struct {
 
 func (x *DnsRoute) Reset() {
 	*x = DnsRoute{}
-	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[6]
+	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -566,7 +641,7 @@ func (x *DnsRoute) String() string {
 func (*DnsRoute) ProtoMessage() {}
 
 func (x *DnsRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[6]
+	mi := &file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -579,7 +654,7 @@ func (x *DnsRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsRoute.ProtoReflect.Descriptor instead.
 func (*DnsRoute) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_fwvm_v1_fwvm_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_fwvm_v1_fwvm_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DnsRoute) GetDomain() string {
@@ -639,18 +714,22 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
 	"generation\x12\x16\n" +
-	"\x06failed\x18\x02 \x01(\bR\x06failed\"G\n" +
+	"\x06failed\x18\x02 \x01(\bR\x06failed\"_\n" +
 	"\vHostMessage\x120\n" +
-	"\x04plan\x18\x01 \x01(\v2\x1a.osixia.atoll.fwvm.v1.PlanH\x00R\x04planB\x06\n" +
-	"\x04body\"\xbd\x01\n" +
+	"\x04plan\x18\x01 \x01(\v2\x1a.osixia.atoll.fwvm.v1.PlanH\x00R\x04plan\x12\x16\n" +
+	"\x05clock\x18\x02 \x01(\x03H\x00R\x05clockB\x06\n" +
+	"\x04body\"\xe1\x01\n" +
 	"\x04Plan\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
 	"generation\x12\x16\n" +
 	"\x06closed\x18\x02 \x01(\bR\x06closed\x12E\n" +
-	"\fenvironments\x18\x03 \x03(\v2!.osixia.atoll.fwvm.v1.EnvironmentR\fenvironments\x12\x18\n" +
-	"\aservers\x18\x04 \x03(\tR\aservers\x12\x1c\n" +
-	"\tresolvers\x18\x05 \x03(\tR\tresolvers\"\xd8\x02\n" +
+	"\fenvironments\x18\x03 \x03(\v2!.osixia.atoll.fwvm.v1.EnvironmentR\fenvironments\x12\x1c\n" +
+	"\tresolvers\x18\x05 \x03(\tR\tresolvers\x126\n" +
+	"\aservers\x18\x06 \x03(\v2\x1c.osixia.atoll.fwvm.v1.ServerR\aserversJ\x04\b\x04\x10\x05\"<\n" +
+	"\x06Server\x12\x1a\n" +
+	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\"\xd8\x02\n" +
 	"\vEnvironment\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x16\n" +
 	"\x06closed\x18\x02 \x01(\bR\x06closed\x12\x1a\n" +
@@ -687,27 +766,29 @@ func file_osixia_atoll_fwvm_v1_fwvm_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_fwvm_v1_fwvm_proto_rawDescData
 }
 
-var file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_osixia_atoll_fwvm_v1_fwvm_proto_goTypes = []any{
 	(*VmMessage)(nil),   // 0: osixia.atoll.fwvm.v1.VmMessage
 	(*Hello)(nil),       // 1: osixia.atoll.fwvm.v1.Hello
 	(*Status)(nil),      // 2: osixia.atoll.fwvm.v1.Status
 	(*HostMessage)(nil), // 3: osixia.atoll.fwvm.v1.HostMessage
 	(*Plan)(nil),        // 4: osixia.atoll.fwvm.v1.Plan
-	(*Environment)(nil), // 5: osixia.atoll.fwvm.v1.Environment
-	(*DnsRoute)(nil),    // 6: osixia.atoll.fwvm.v1.DnsRoute
+	(*Server)(nil),      // 5: osixia.atoll.fwvm.v1.Server
+	(*Environment)(nil), // 6: osixia.atoll.fwvm.v1.Environment
+	(*DnsRoute)(nil),    // 7: osixia.atoll.fwvm.v1.DnsRoute
 }
 var file_osixia_atoll_fwvm_v1_fwvm_proto_depIdxs = []int32{
 	1, // 0: osixia.atoll.fwvm.v1.VmMessage.hello:type_name -> osixia.atoll.fwvm.v1.Hello
 	2, // 1: osixia.atoll.fwvm.v1.VmMessage.status:type_name -> osixia.atoll.fwvm.v1.Status
 	4, // 2: osixia.atoll.fwvm.v1.HostMessage.plan:type_name -> osixia.atoll.fwvm.v1.Plan
-	5, // 3: osixia.atoll.fwvm.v1.Plan.environments:type_name -> osixia.atoll.fwvm.v1.Environment
-	6, // 4: osixia.atoll.fwvm.v1.Environment.dns:type_name -> osixia.atoll.fwvm.v1.DnsRoute
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	6, // 3: osixia.atoll.fwvm.v1.Plan.environments:type_name -> osixia.atoll.fwvm.v1.Environment
+	5, // 4: osixia.atoll.fwvm.v1.Plan.servers:type_name -> osixia.atoll.fwvm.v1.Server
+	7, // 5: osixia.atoll.fwvm.v1.Environment.dns:type_name -> osixia.atoll.fwvm.v1.DnsRoute
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_fwvm_v1_fwvm_proto_init() }
@@ -721,6 +802,7 @@ func file_osixia_atoll_fwvm_v1_fwvm_proto_init() {
 	}
 	file_osixia_atoll_fwvm_v1_fwvm_proto_msgTypes[3].OneofWrappers = []any{
 		(*HostMessage_Plan)(nil),
+		(*HostMessage_Clock)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -728,7 +810,7 @@ func file_osixia_atoll_fwvm_v1_fwvm_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc), len(file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

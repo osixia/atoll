@@ -3,11 +3,15 @@ package system
 import (
 	"bytes"
 	"crypto"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/asn1"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,6 +95,37 @@ func TestEnrollments(t *testing.T) {
 	}
 	if enr[0].File() != "db-d719b2cb-3d3a-4596-a3bc-dad00e67656f" {
 		t.Fatal(enr[0].File())
+	}
+}
+
+// The keys made are RSA 3072; shorter ones are refused.
+func TestSecureBootKeySize(t *testing.T) {
+	dir := t.TempDir()
+	if err := NewSecureBootKeys(dir, "Test"); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := LoadSecureBootKeys(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range SecureBootKeys {
+		if bits := keys[name].Key.N.BitLen(); bits != 3072 {
+			t.Fatalf("%s: RSA %d", name, bits)
+		}
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "db.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mustPKCS8(key)}), 0o600)
+	os.WriteFile(filepath.Join(dir, "db.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	if _, err := LoadSecureBootKeys(dir); err == nil || !strings.Contains(err.Error(), "db: RSA 2048") {
+		t.Fatalf("short key: %v", err)
 	}
 }
 

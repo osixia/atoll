@@ -36,7 +36,7 @@ func lendManager(t *testing.T, mode *policy.Lend) *Manager {
 	lendDevice = func(_ context.Context, _ uint32, _ string, _ lentIdentity, _ LentNetwork, attach func(int, uintptr, uint32, uint32) error) ([]string, error) {
 		return nil, attach(3, 0, 1, 1)
 	}
-	return &Manager{LendMode: func() policy.Lend { return *mode }}
+	return &Manager{Passes: allPass, LendMode: func() policy.Lend { return *mode }}
 }
 
 func lendState(t *testing.T, m *Manager, want LendState) {
@@ -63,7 +63,7 @@ func TestLendAsked(t *testing.T) {
 		t.Fatalf("lendings %v", l)
 	}
 	lendState(t, m, LendWaiting)
-	if err := m.Lend("4-1.1", false); err != nil {
+	if err := m.Lend(refOf(m, "4-1.1"), false); err != nil {
 		t.Fatal(err)
 	}
 	lendState(t, m, LendLent)
@@ -71,7 +71,7 @@ func TestLendAsked(t *testing.T) {
 	if err := m.Attach("4-1.1", "debian"); err == nil {
 		t.Fatal("a device lent given to an islet")
 	}
-	if err := m.Unlend("4-1.1"); err != nil {
+	if err := m.Unlend(refOf(m, "4-1.1")); err != nil {
 		t.Fatal(err)
 	}
 	lendState(t, m, LendIgnored)
@@ -92,7 +92,7 @@ func TestLendPolicy(t *testing.T) {
 	m := lendManager(t, &mode)
 	m.set(true, []*usbvmv1.Device{dock()})
 	lendState(t, m, LendRefused)
-	if err := m.Lend("4-1.1", false); err == nil {
+	if err := m.Lend(refOf(m, "4-1.1"), false); err == nil {
 		t.Fatal("lent against the policy")
 	}
 	// Always: lent at once, without a question.
@@ -167,7 +167,7 @@ func TestLendRemembered(t *testing.T) {
 	kept.Serial, kept.Manufacturer, kept.Product = "AB12", "DisplayLink", "D6000\x00"
 	m.set(true, []*usbvmv1.Device{kept})
 	lendState(t, m, LendWaiting)
-	if err := m.Lend("4-1.1", true); err != nil {
+	if err := m.Lend(refOf(m, "4-1.1"), true); err != nil {
 		t.Fatal(err)
 	}
 	lendState(t, m, LendLent)
@@ -338,7 +338,7 @@ func TestDockReplacedWithoutEmptyInventory(t *testing.T) {
 	first := dock()
 	first.Serial = "one"
 	m.set(true, []*usbvmv1.Device{first})
-	if err := m.Lend(first.BusId, true); err != nil {
+	if err := m.Lend(refOf(m, first.BusId), true); err != nil {
 		t.Fatal(err)
 	}
 	lendState(t, m, LendLent)
@@ -349,7 +349,7 @@ func TestDockReplacedWithoutEmptyInventory(t *testing.T) {
 	if got := read(filepath.Join(vhciRoot, "detach")); got != "3" {
 		t.Fatal("old dock not detached")
 	}
-	if err := m.Lend(second.BusId, true); err != nil {
+	if err := m.Lend(refOf(m, second.BusId), true); err != nil {
 		t.Fatal(err)
 	}
 	lendState(t, m, LendLent)
@@ -393,7 +393,7 @@ func TestLendKeepsTheDeviceDecidedOn(t *testing.T) {
 	d := dock()
 	d.Serial = "SN-0001"
 	m.set(true, []*usbvmv1.Device{d})
-	if want := (lentIdentity{0x17e9, 0x4307, "SN-0001"}); <-got != want {
+	if want := (lentIdentity{0x17e9, 0x4307, "SN-0001", 0}); <-got != want {
 		t.Fatalf("lending decided for another device than %v", want)
 	}
 	lendState(t, m, LendLent)

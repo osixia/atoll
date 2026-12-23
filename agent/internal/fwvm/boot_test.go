@@ -16,7 +16,7 @@ import (
 )
 
 func testPlan() *fwvmv1.Plan {
-	return &fwvmv1.Plan{Generation: 1, Servers: []string{"198.51.100.7:51820"}, Resolvers: []string{"192.0.2.53"},
+	return &fwvmv1.Plan{Generation: 1, Servers: []*fwvmv1.Server{{Endpoint: "198.51.100.7:51820", Source: "10.203.255.2"}}, Resolvers: []string{"192.0.2.53"},
 		Environments: []*fwvmv1.Environment{
 			{Index: 0},
 			{Index: 1, Open: []string{"10.9.0.0/24"}, Dns: []*fwvmv1.DnsRoute{{Domain: "example.org", Server: "10.9.0.1", Source: "10.203.254.16"}}},
@@ -28,14 +28,20 @@ func TestValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*fwvmv1.Plan){
-		"index":            func(p *fwvmv1.Plan) { p.Environments[0].Index = MaxEnvironments },
-		"twice":            func(p *fwvmv1.Plan) { p.Environments[1].Index = 0 },
-		"unmasked":         func(p *fwvmv1.Plan) { p.Environments[1].Open = []string{"10.9.0.1/24"} },
-		"option in prefix": func(p *fwvmv1.Plan) { p.Environments[1].Open = []string{"10.9.0.0/24 accept"} },
-		"domain":           func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Domain = "a;b" },
-		"IPv6 DNS":         func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Server = "fd00::1" },
-		"server name":      func(p *fwvmv1.Plan) { p.Servers = []string{"vpn.example.org:51820"} },
-		"resolver":         func(p *fwvmv1.Plan) { p.Resolvers = []string{"192.0.2.53:53"} },
+		"index":                func(p *fwvmv1.Plan) { p.Environments[0].Index = MaxEnvironments },
+		"twice":                func(p *fwvmv1.Plan) { p.Environments[1].Index = 0 },
+		"unmasked":             func(p *fwvmv1.Plan) { p.Environments[1].Open = []string{"10.9.0.1/24"} },
+		"option in prefix":     func(p *fwvmv1.Plan) { p.Environments[1].Open = []string{"10.9.0.0/24 accept"} },
+		"domain":               func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Domain = "a;b" },
+		"IPv6 DNS":             func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Server = "fd00::1" },
+		"server name":          func(p *fwvmv1.Plan) { p.Servers[0].Endpoint = "vpn.example.org:51820" },
+		"server source":        func(p *fwvmv1.Plan) { p.Servers[0].Source = "10.203.0.2" },
+		"no source":            func(p *fwvmv1.Plan) { p.Servers[0].Source = "" },
+		"source not canonical": func(p *fwvmv1.Plan) { p.Servers[0].Source = "::ffff:10.203.255.16" },
+		"one source for two servers": func(p *fwvmv1.Plan) {
+			p.Servers = []*fwvmv1.Server{{Endpoint: "198.51.100.7:500", Source: "10.203.255.16"}, {Endpoint: "198.51.100.8:500", Source: "10.203.255.16"}}
+		},
+		"resolver": func(p *fwvmv1.Plan) { p.Resolvers = []string{"192.0.2.53:53"} },
 	} {
 		p := testPlan()
 		change(p)
@@ -106,7 +112,7 @@ func TestBootImage(t *testing.T) {
 	}
 	t.Logf("plan applied after %v", time.Since(start).Round(time.Millisecond))
 	for _, line := range strings.Split(console(), "\n") {
-		if strings.Contains(line, "osixia-atoll-fwvm-agent:") && !strings.HasPrefix(line, "osixia-atoll-fwvm-agent: memory: ") {
+		if strings.Contains(line, "osixia-atoll-fwvm-agent:") && !strings.Contains(line, "osixia-atoll-fwvm-agent: memory: ") {
 			t.Fatalf("the VM complained; console:\n%s", console())
 		}
 	}

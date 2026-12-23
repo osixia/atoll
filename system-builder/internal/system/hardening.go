@@ -51,8 +51,12 @@ const varOptionsUnit = "osixia-atoll-var-options.service"
 // maskedUnits are what the system never runs: apt, which the computer never
 // runs (ARCHITECTURE.md 13.3), its timers fetching lists for nothing; the
 // checks of ext4 under LVM, of which there is none; Ctrl+Alt+Del, which
-// would restart the computer from a console.
-var maskedUnits = []string{"chrony.service", "apt-daily.timer", "apt-daily-upgrade.timer", "e2scrub_all.timer", "e2scrub_reap.service", "ctrl-alt-del.target"}
+// would restart the computer from a console; the random seed of systemd-boot,
+// which it would write, unsigned, on the EFI partition: neither the installer
+// nor bootctl update writes one, and systemd-boot alone renews only one that
+// is there already.
+var maskedUnits = []string{"chrony.service", "apt-daily.timer", "apt-daily-upgrade.timer", "e2scrub_all.timer", "e2scrub_reap.service", "ctrl-alt-del.target",
+	"systemd-boot-random-seed.service"}
 
 // rebootBusPolicy keeps for root the methods of logind that choose the next
 // start: the session, an active one, could otherwise start the previous

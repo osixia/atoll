@@ -22,8 +22,8 @@ func TestExportWorkspaceRequiresReadOnlySourceAndCleansUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.mounts[source], f.opened[exportMapper(w.person)] = true, true
-	if outcome, err := v.openExportWork(t.Context(), w, 95<<30); err != nil || outcome != vaultv1.Outcome_OUTCOME_NO_ROOM {
-		t.Fatalf("workspace passed the disk reserve: %v %v", outcome, err)
+	if outcome, err := v.openExportWork(t.Context(), w, 98<<30+1); err != nil || outcome != vaultv1.Outcome_OUTCOME_NO_ROOM {
+		t.Fatalf("workspace left less than the limit: %v %v", outcome, err)
 	}
 	reply, err := v.Do(t.Context(), &vaultv1.Request{
 		Uid: w.uid, Person: w.person, Operation: vaultv1.Operation_OPERATION_OPEN_EXPORT_WORK, WorkBytes: 256 << 20,

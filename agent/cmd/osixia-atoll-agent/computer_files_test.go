@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"net"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/osixia/atoll/agent/internal/usbfiles"
+	"github.com/osixia/atoll/agent/internal/usbvm"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
 )
@@ -52,7 +55,8 @@ func TestComputerFilesTask(t *testing.T) {
 			t.Fatalf("files %v %v %v", files, unreadable, err)
 		}
 	}
-	if _, err := c.ReadFile("1-2", "sdb1/a.txt", 1<<10); err == nil {
+	fakeHostUSB(t)("1-2", "4", "A")
+	if _, err := c.ReadFile(c.ref("1-2"), "sdb1/a.txt", 1<<10); err == nil {
 		t.Fatal("a file of no key read")
 	}
 	if n := dials.Load(); n != 1 {
@@ -80,11 +84,12 @@ func TestComputerFilesRefused(t *testing.T) {
 func TestComputerFilesTransfer(t *testing.T) {
 	var dials atomic.Int32
 	c := fakeKeyFiles(t, vaultv1.Outcome_OUTCOME_DONE, &dials)
+	fakeHostUSB(t)("1-2", "4", "A")
 	release, err := c.Transfer("1-2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := c.NewWrite("1-2", "")
+	w, err := c.NewWrite(c.ref("1-2"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,5 +102,45 @@ func TestComputerFilesTransfer(t *testing.T) {
 	release()
 	if len(c.transferred) != 0 {
 		t.Fatal("key still transferred")
+	}
+}
+
+// TestComputerFilesOfTheKeyShown: another key on the socket of the one the
+// person chose, or none, is neither read nor written, a writing begun
+// included.
+func TestComputerFilesOfTheKeyShown(t *testing.T) {
+	var dials atomic.Int32
+	c := fakeKeyFiles(t, vaultv1.Outcome_OUTCOME_DONE, &dials)
+	plug := fakeHostUSB(t)
+	plug("1-2", "4", "")
+	shown := c.ref("1-2")
+	w, err := c.NewWrite(shown, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One that declares the same thing: its address alone differs.
+	plug("1-2", "5", "")
+	for _, ref := range []string{shown, "1-2", "1-2@"} {
+		if _, err := c.ReadFile(ref, "sdb1/a.txt", 1<<10); err != usbvm.ErrOther {
+			t.Fatalf("read with %s: %v", ref, err)
+		}
+		if _, err := c.ReadPart(ref, "sdb1/a.txt", 0, 1); err != usbvm.ErrOther {
+			t.Fatalf("part read with %s: %v", ref, err)
+		}
+		if _, err := c.NewWrite(ref, ""); err != usbvm.ErrOther {
+			t.Fatalf("written with %s: %v", ref, err)
+		}
+	}
+	if _, err := w.Write("a.txt", []byte("a")); err != usbvm.ErrOther {
+		t.Fatalf("writing begun on the former key: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(hostUSBRoot, "1-2")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ReadFile(shown, "sdb1/a.txt", 1<<10); err != usbvm.ErrGone {
+		t.Fatalf("read without a key: %v", err)
+	}
+	if dials.Load() != 0 {
+		t.Fatal("the task asked for another key")
 	}
 }

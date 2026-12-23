@@ -230,6 +230,7 @@ func (u *isletUpdates) observeTrial() {
 	base := filepath.Join(bootDir, bootBase(b.Version, b.Slot))
 	if b.Slot != u.runningSlot {
 		if regularBootFile(base + "+0-1.efi") {
+			auditSystemUpdate("trial", b.Version, "not-started")
 			_ = u.state.BootResult(u.clock(), b.Commit, false)
 		}
 		return

@@ -2,13 +2,12 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/btvm"
-	"github.com/osixia/atoll/agent/internal/builtin"
 	"github.com/osixia/atoll/agent/internal/retained"
+	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -33,23 +32,13 @@ func TestFirstKeyboardOncePerBoot(t *testing.T) {
 // open, a Bluetooth one only where the computer allows it. At the start, a
 // retained keyboard is recognized. Each person sees and forgets their own.
 func TestRetaining(t *testing.T) {
-	old := builtin.Root
-	t.Cleanup(func() { builtin.Root = old })
-	builtin.Root = t.TempDir() // no keyboard of its own
 	store := retained.Open(filepath.Join(t.TempDir(), "retained.json"))
-	who, open, usb, bluetooth := "alice", false, true, false
-	retaining(store, func() string { return who }, func() bool { return open }, func() bool { return usb }, func() bool { return bluetooth }, nil)
+	who, open, bluetooth := "alice", false, false
+	retaining(store, func() string { return who }, func() bool { return open }, func() bool { return bluetooth })
 	const kbd, other = "046d:c31c:A1", "046d:c31c:B2"
 	if usbBootAdmit(kbd) {
 		t.Fatal("unknown keyboard treated as retained")
 	}
-	// No keyboard of its own: the USB VM runs before the opening, even
-	// forbidden by the computer.
-	usb = false
-	if !usbWanted() {
-		t.Fatal("the USB VM waits without other keyboard")
-	}
-	usb = true
 	usbUsed(kbd, "K120", true)
 	if store.Has(retained.USB, kbd) {
 		t.Fatal("retained before the opening")
@@ -70,39 +59,11 @@ func TestRetaining(t *testing.T) {
 	if !usbBootAdmit(kbd) || usbBootAdmit(other) {
 		t.Fatal("at the start, the retained alone")
 	}
-	// A keyboard of its own: before the opening, the USB VM runs for the
-	// one retained alone, the Bluetooth VM for one retained by Bluetooth.
-	builtin.Root = t.TempDir()
-	for path, data := range map[string]string{"input5/id/bustype": "0011", "input5/capabilities/key": "fffffffffffffffe"} {
-		p := filepath.Join(builtin.Root, path)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	open = false
-	if !usbWanted() || bluetoothBefore(store, func() bool { return open }) {
+	// Before the opening, the Bluetooth VM runs for one retained by
+	// Bluetooth alone.
+	if bluetoothBefore(store, func() bool { return false }) {
 		t.Fatal("before the opening, with a USB keyboard retained")
 	}
-	// The computer forbids the USB VM before the opening: it waits, a
-	// keyboard of its own being there.
-	usb = false
-	if usbWanted() {
-		t.Fatal("the USB VM runs before the opening, forbidden")
-	}
-	usb = true
-	empty := retained.Open(filepath.Join(t.TempDir(), "none.json"))
-	retaining(empty, func() string { return who }, func() bool { return open }, func() bool { return usb }, func() bool { return bluetooth }, nil)
-	if usbWanted() || usbBootAdmit(kbd) {
-		t.Fatal("nothing retained, a keyboard of its own: the USB VM runs")
-	}
-	open = true
-	if !usbWanted() {
-		t.Fatal("open: the USB VM waits")
-	}
-	retaining(store, func() string { return who }, func() bool { return open }, func() bool { return usb }, func() bool { return bluetooth }, nil)
 	call := withRetained(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, store,
 		func() string { return who }, func() bool { return open }, func() *btvm.Manager { return nil })
 	if got := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT}).RetainedInputs; len(got) != 1 || got[0].Id != kbd || !got[0].Keyboard {
@@ -143,6 +104,26 @@ func TestRetaining(t *testing.T) {
 	open = false
 	if r := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_FORGET_INPUT, Id: kbd}); r.Error == "" {
 		t.Fatal("forgotten before the opening")
+	}
+}
+
+// Nothing passes from the USB VM until main says what does; before the
+// opening, the input and the security keys always, the files on a new
+// computer, the Bluetooth adapter where its VM runs; never the rest.
+func TestUSBPassing(t *testing.T) {
+	if usbPasses() != (usbvm.Passing{}) {
+		t.Fatal("something passes before main decides")
+	}
+	for bits := range 1 << 3 {
+		on := func(i int) func() bool { return func() bool { return bits&(1<<i) != 0 } }
+		open, newOne, bluetooth := on(0), on(1), on(2)
+		want := usbvm.Passing{Typing: true, Files: newOne(), Adapter: bluetooth()}
+		if open() {
+			want = usbvm.Passing{Open: true}
+		}
+		if got := usbPassing(open, newOne, bluetooth); got != want {
+			t.Errorf("%03b: %+v, want %+v", bits, got, want)
+		}
 	}
 }
 

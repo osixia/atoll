@@ -131,8 +131,9 @@ type Linux struct {
 	// the latest Apply (directLink).
 	presence presence
 	applied  map[string]string
-	// sources are the slots of the addresses the DNS of the tunnels is asked
-	// from (DNSSource), by connection.
+	// sources are the slots of the addresses of the tunnels, by connection:
+	// the one their DNS is asked from (DNSSource) and the one a tunnel of
+	// IKEv2 goes out from (vpnvm.EncryptedSource).
 	sources    map[string]int
 	prepared   map[string]bool
 	configs    []*agentv1.Vpn
@@ -227,20 +228,16 @@ func (l *Linux) configureVM(ctx context.Context, dns *serverDNS, v *agentv1.Vpn,
 	// IPsec/IKEv2 by strongSwan in the VM: no key, the address from the
 	// server; the account of the person goes to the VM alone.
 	if v.Ikev2 != nil {
-		// One tunnel of IKEv2 per server in the VM (vpnvm.Validate): a second
-		// one fails alone, rather than the configuration of every tunnel.
-		server, _ := netip.ParseAddrPort(endpoint)
-		for _, other := range l.tunnels {
-			if o, err := netip.ParseAddrPort(other.Endpoint); err == nil && other.Kind == vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 && o.Addr() == server.Addr() {
-				return errSameIKEv2Server
-			}
-		}
 		t.Kind = vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2
+		// From its own address, so that several tunnels reach one server.
+		t.LocalAddress = vpnvm.EncryptedSource(l.slot(v.Id))
 		t.Ikev2 = &vpnvmv1.Ikev2{ServerId: v.Ikev2.ServerId, Ca: []byte(v.Ikev2.Ca), Identity: v.Ikev2.Identity, Password: []byte(v.Ikev2.Password)}
 		// By this computer: its certificate and its key, to the VM alone.
 		if v.Ikev2.Computer {
 			t.Ikev2 = &vpnvmv1.Ikev2{ServerId: v.Ikev2.ServerId, Ca: []byte(v.Ikev2.Ca), Certificate: []byte(v.Ikev2.Certificate), PrivateKey: []byte(v.Ikev2.PrivateKey)}
 		}
+		a := v.Ikev2.Algorithms
+		t.Ikev2.IkeAlgorithms, t.Ikev2.EspAlgorithms, t.Ikev2.Signatures = a.GetIke(), a.GetEsp(), a.GetSignatures()
 	}
 	for _, k := range []struct {
 		text string
@@ -281,7 +278,7 @@ func (l *Linux) configureVM(ctx context.Context, dns *serverDNS, v *agentv1.Vpn,
 	// A tunnel up with the same keys and server keeps its session in the VM
 	// (wg syncconf): it stays up, and an environment that requires it is not
 	// closed while the next state of the VM comes.
-	if previous != nil && previous.Endpoint == t.Endpoint && bytes.Equal(previous.PrivateKey, t.PrivateKey) &&
+	if previous != nil && previous.Endpoint == t.Endpoint && previous.LocalAddress == t.LocalAddress && bytes.Equal(previous.PrivateKey, t.PrivateKey) &&
 		bytes.Equal(previous.PeerKey, t.PeerKey) && bytes.Equal(previous.PresharedKey, t.PresharedKey) && proto.Equal(previous.Ikev2, t.Ikev2) {
 		if h := l.VM.Handshake(v.Id); h > 0 && time.Since(time.Unix(h, 0)) < 3*time.Minute {
 			v.Link = "on"
@@ -342,6 +339,17 @@ const (
 	asleepFailure  = "Possible seulement dans la session Osixia Atoll."
 )
 
+// What the other tunnels down say (audit.go reads them).
+const (
+	unpreparedFailure      = "La connexion n’a pas pu être préparée."
+	computerRefusedFailure = "Le serveur a refusé cet ordinateur : son certificat n’est pas ou plus reconnu, voyez avec l’administrateur."
+	refusedFailure         = "Le serveur a refusé la connexion : vérifiez l’identifiant, le mot de passe et le nom du serveur."
+	untrustedFailure       = "Ce serveur n’est pas celui attendu : vérifiez son certificat et son nom."
+	algorithmsFailure      = "Le serveur n’accepte pas les algorithmes de chiffrement de cette connexion : demandez les bons à la personne qui le gère."
+	unresolvedFailure      = "Le nom du serveur n’a pas été trouvé."
+	unansweredFailure      = "Le serveur ne répond pas."
+)
+
 // closedTunnels marks every tunnel wanted down, for want of the VMs.
 func (l *Linux) closedTunnels(vpns []*agentv1.Vpn) {
 	failure := missingFailure
@@ -384,7 +392,7 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 		for _, v := range vpns {
 			if (v.Enabled || Required(v, "")) && !v.Idle {
 				v.Link = "failed"
-				v.Failure = "La connexion n’a pas pu être préparée."
+				v.Failure = unpreparedFailure
 			}
 		}
 		// The request may have timed out; closing the gate must still run.
@@ -407,7 +415,8 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 		l.clock = clock{fallback: l.clock.fallback}
 	}
 	// Confirm closure (or host quarantine while the VM is absent) before
-	// releasing a DNS source, which another tunnel may take later while the
+	// releasing the slot of a connection, whose addresses (DNSSource,
+	// vpnvm.EncryptedSource) another tunnel may take later while the
 	// firewall VM still applies a plan naming it; and at the first Apply,
 	// whatever plan the VM kept. This precedes the bootstrap plan that opens
 	// only the names needed to prepare tunnels. Otherwise the plans that
@@ -519,12 +528,9 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 		if err != nil {
 			log.Printf("network: connection %s not prepared: %v", v.Id, err)
 			v.Link = "failed"
-			v.Failure = "La connexion n’a pas pu être préparée."
+			v.Failure = unpreparedFailure
 			if l.unresolved[v.Id] {
 				v.Failure = l.failure(v.Id)
-			}
-			if errors.Is(err, errSameIKEv2Server) {
-				v.Failure = "Une autre connexion IPsec utilise déjà ce serveur : une seule à la fois."
 			}
 			v.Probe = ""
 		}
@@ -658,17 +664,16 @@ func (l *Linux) refusal(v *agentv1.Vpn) string {
 	switch l.VM.Failure(v.Id) {
 	case vpnvmv1.TunnelFailure_TUNNEL_FAILURE_REFUSED:
 		if v.Ikev2.Computer {
-			return "Le serveur a refusé cet ordinateur : son certificat n’est pas ou plus reconnu, voyez avec l’administrateur."
+			return computerRefusedFailure
 		}
-		return "Le serveur a refusé la connexion : vérifiez l’identifiant, le mot de passe et le nom du serveur."
+		return refusedFailure
 	case vpnvmv1.TunnelFailure_TUNNEL_FAILURE_SERVER_UNTRUSTED:
-		return "Ce serveur n’est pas celui attendu : vérifiez son certificat et son nom."
+		return untrustedFailure
+	case vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS:
+		return algorithmsFailure
 	}
 	return ""
 }
-
-// errSameIKEv2Server: a second tunnel of IKEv2 to the same server.
-var errSameIKEv2Server = errors.New("a second tunnel of IKEv2 to this server")
 
 // retryDelay is how long a tunnel down waits before trying again, after
 // tries tries: longer each time, up to a minute (ARCHITECTURE.md 9.3).
@@ -706,9 +711,9 @@ func (l *Linux) failure(id string) string {
 		}
 	}
 	if l.unresolved[id] {
-		return "Le nom du serveur n’a pas été trouvé."
+		return unresolvedFailure
 	}
-	return "Le serveur ne répond pas."
+	return unansweredFailure
 }
 
 func (l *Linux) Refresh(ctx context.Context, vpns []*agentv1.Vpn) error {
@@ -888,7 +893,11 @@ func EnableForwarding() error {
 // tunnel has the same DNS (ARCHITECTURE.md 11.6.3). Kept, a
 // connection removed shifts no other one while the firewall VM still has
 // the former plan.
-func (l *Linux) DNSSource(id string) string {
+func (l *Linux) DNSSource(id string) string { return vpnvm.DNSSource(l.slot(id)) }
+
+// slot is that of the addresses of the tunnel id, the first free one, kept
+// while the connection exists.
+func (l *Linux) slot(id string) int {
 	if l.sources == nil {
 		l.sources = map[string]int{}
 	}
@@ -902,7 +911,7 @@ func (l *Linux) DNSSource(id string) string {
 		}
 		l.sources[id] = slot
 	}
-	return vpnvm.DNSSource(slot)
+	return slot
 }
 
 // source is DNSSource for a route through the tunnel id, none for a route
@@ -914,10 +923,10 @@ func (l *Linux) source(id string, direct bool) string {
 	return l.DNSSource(id)
 }
 
-// releaseSource frees the address of a connection removed.
+// releaseSource frees the addresses of a connection removed.
 func (l *Linux) releaseSource(id string) { delete(l.sources, id) }
 
-// releases tells whether applying vpns frees the DNS source of a connection
+// releases tells whether applying vpns frees the addresses of a connection
 // no longer among them.
 func (l *Linux) releases(vpns []*agentv1.Vpn) bool {
 	for id := range l.sources {

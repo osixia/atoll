@@ -141,7 +141,7 @@ func TestDesktopTrialLocalWindowsInFixedArchipelago(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := api.FixArchipelago(group, true); err != nil {
+	if err := api.FixArchipelago(group, true, false); err != nil {
 		t.Fatal(err)
 	}
 	given := a.policy()

@@ -45,7 +45,7 @@ func TestBluetoothAdapterStays(t *testing.T) {
 	if !IsBluetoothAdapter(adapter) || IsBluetoothAdapter(key()) {
 		t.Fatal("adapter not told from a key")
 	}
-	m := &Manager{Config: Config{Sockets: t.TempDir(), UID: os.Getuid()}}
+	m := &Manager{Passes: allPass, Config: Config{Sockets: t.TempDir(), UID: os.Getuid()}}
 	m.runs = func(pid int, domain string) bool { return pid == os.Getpid() }
 	wait := fakeClock(m)
 	m.set(true, []*usbvmv1.Device{adapter})
@@ -100,7 +100,7 @@ func TestBluetoothAdapterOfTheStart(t *testing.T) {
 		{"while other devices keep coming, before the limit", []time.Duration{time.Second, time.Second, time.Second}, true},
 		{"while other devices keep coming, past the limit", slices.Repeat([]time.Duration{1500 * time.Millisecond}, 11), false},
 	} {
-		m := &Manager{Config: Config{Sockets: t.TempDir(), UID: os.Getuid()}}
+		m := &Manager{Passes: allPass, Config: Config{Sockets: t.TempDir(), UID: os.Getuid()}}
 		m.runs = func(pid int, domain string) bool { return pid == os.Getpid() }
 		wait := fakeClock(m)
 		devices := []*usbvmv1.Device{key()}

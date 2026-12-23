@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/personaldir"
@@ -25,7 +27,7 @@ var frozenPrint = regexp.MustCompile(`^[a-f0-9]{64}$`)
 // own (ARCHITECTURE.md 12.11): its account writes it, the agent keeps a
 // hashed copy with the manifest of the signed image it descends from, and
 // frozen.json, the image under it. The caller holds the islet's op lock.
-func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, entry envlist.Entry) (string, error) {
+func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, entry envlist.Entry) (_ string, err error) {
 	if m.privateSpace == nil {
 		return "", errors.New("personal references unavailable")
 	}
@@ -33,6 +35,16 @@ func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, 
 	personal := !isletimages.Has(isletimages.Images, reference)
 	ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 	defer cancel()
+	written, err := diskWritten(d.owner, id)
+	if err != nil {
+		return "", err
+	}
+	// What its account writes, then the copy the agent keeps of it.
+	ctx, hold, err := computerRoom.take(ctx, computerRoom.own(2*written)...)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = hold.end(err) }()
 	report, err := d.backupWith(ctx, id, "freeze", "", 0, reference, personal, 0)
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), agentipc.RequestTime)
@@ -42,11 +54,11 @@ func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, 
 	if err != nil {
 		return "", err
 	}
-	var written struct {
+	var image struct {
 		Print string `json:"print"`
 		Size  int64  `json:"size"`
 	}
-	if err := json.Unmarshal(report, &written); err != nil || !frozenPrint.MatchString(written.Print) || written.Size <= 0 {
+	if err := json.Unmarshal(report, &image); err != nil || !frozenPrint.MatchString(image.Print) || image.Size <= 0 {
 		return "", errors.New("invalid frozen image report")
 	}
 	space, err := m.privateSpace(d.owner)
@@ -82,10 +94,24 @@ func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, 
 		return "", err
 	}
 	staged := filepath.Join(agentipc.IsletStorage, d.owner, id, ".frozen.qcow2")
-	if err := isletimages.KeepFrozen(ctx, roots.Images(), written.Print, written.Size, manifest, signature, frozen, staged, int(d.display.hypervisorUID)); err != nil {
+	if err := isletimages.KeepFrozen(ctx, roots.Images(), image.Print, image.Size, manifest, signature, frozen, staged, int(d.display.hypervisorUID)); err != nil {
 		return "", err
 	}
-	return written.Print, nil
+	return image.Print, nil
+}
+
+// diskWritten is what the disk of the islet takes, its backups included: the
+// most a copy of its state takes. Its content is the islet's, never read
+// here; the room is read again during the copy (roomHold).
+func diskWritten(owner, id string) (uint64, error) {
+	var st unix.Stat_t
+	if err := unix.Lstat(filepath.Join(agentipc.IsletStorage, owner, id, "disk.qcow2"), &st); err != nil {
+		return 0, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Blocks < 0 {
+		return 0, errors.New("invalid islet disk")
+	}
+	return uint64(st.Blocks) * 512, nil
 }
 
 // allowCopy lets the copy over the frozen image print, just made of the
@@ -194,6 +220,16 @@ func (m *managedIslets) discardFrozen(person, print string, used func(string) bo
 	return isletimages.Remove(roots.Images(), print)
 }
 
+// switchBegun tells whether the islet id has a change of version begun and
+// not finished.
+func (m *managedIslets) switchBegun(id string) bool {
+	if m.prepared == nil {
+		return false
+	}
+	p, ok := m.prepared(id)
+	return ok && p.Started
+}
+
 // switchVersion puts the stopped islet on the new version the agent prepared
 // for it, never one the interface names (ARCHITECTURE.md 11.2.1): its account
 // makes a new disk beside the former, which replaces it, then its boot
@@ -262,7 +298,7 @@ func (m *managedIslets) switchVersion(ctx context.Context, id string, d *managed
 // exportStage has the stopped islet's account write its current disk and
 // firmware in its own directory for the export transfer (ARCHITECTURE.md
 // 8.6), where the agent reads them; prepare false removes them.
-func (m *managedIslets) exportStage(ctx context.Context, id string, d *managedIslet, entry envlist.Entry, transfer string, prepare bool) error {
+func (m *managedIslets) exportStage(ctx context.Context, id string, d *managedIslet, entry envlist.Entry, transfer string, prepare bool) (err error) {
 	if portable.ExportStage(transfer) == "" {
 		return errors.New("invalid transfer")
 	}
@@ -274,7 +310,19 @@ func (m *managedIslets) exportStage(ctx context.Context, id string, d *managedIs
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 	defer cancel()
-	_, err := d.backupWith(ctx, id, action, transfer, 0, reference, personal, 0)
+	if prepare {
+		written, err := diskWritten(d.owner, id)
+		if err != nil {
+			return err
+		}
+		held, hold, err := computerRoom.take(ctx, computerRoom.own(written)...)
+		if err != nil {
+			return err
+		}
+		ctx = held
+		defer func() { err = hold.end(err) }()
+	}
+	_, err = d.backupWith(ctx, id, action, transfer, 0, reference, personal, 0)
 	return err
 }
 
@@ -286,7 +334,7 @@ func (m *managedIslets) exportStage(ctx context.Context, id string, d *managedIs
 // then rebuilds the disk over the reference the agent verified at its
 // creation; the interface only names the islet. begin records the restore
 // before the disk changes.
-func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet, entry envlist.Entry, begin func() error) error {
+func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet, entry envlist.Entry, begin func() error) (err error) {
 	if !entry.Fresh || m.privateSpace == nil || m.restoreSealer == nil {
 		return errors.New("only a new islet takes a restored disk")
 	}
@@ -334,6 +382,16 @@ func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet,
 	if err := isletimages.CheckRevocations(images, isletimages.Images, entry.Image, m.revokedKeys()); err != nil {
 		return err
 	}
+	// Its files staged, then the disk made of them, before they go.
+	size := plan.Disk.StoredSize()
+	for _, f := range slices.Concat(plan.Layers, plan.Firmware) {
+		size += f.StoredSize()
+	}
+	ctx, hold, err := computerRoom.take(ctx, computerRoom.own(2*uint64(max(size, 0)))...)
+	if err != nil {
+		return err
+	}
+	defer func() { err = hold.end(err) }()
 	if err := begin(); err != nil {
 		return err
 	}

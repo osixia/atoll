@@ -33,44 +33,45 @@ func aliasBus(alias string) (string, bool) {
 // usbRelays is what attachUSB and detachUSB use of the USB VM
 // (usbvm.Manager).
 type usbRelays interface {
-	AttachToUID(busID, environment string, uid int) error
-	Camera(busID string) bool
+	AttachToUID(ref, environment string, uid int) error
+	Camera(ref string) bool
 	// DetachBecause takes the device back for reason, of mdmjournal.
-	DetachBecause(busID, reason string)
+	DetachBecause(ref, reason string)
 }
 
 // errComputerLocked refuses a device to an islet while locked, or whose
 // attribution the lock overtook.
 var errComputerLocked = errors.New("Cet ordinateur est verrouillé.")
 
-// attachUSB gives bus to the islet id. locked tells whether the lock has
-// begun, or the vault closed: the caller checked it before, but it may
-// begin while libvirt and the USB VM work. Read again once the redirection
-// is in place, it takes the device back, so that nothing is given while
-// locked (ARCHITECTURE.md 11.1.3); a lock that begins after that read finds
-// it given before.
-func (d *managedIslet) attachUSB(ctx context.Context, vm usbRelays, id, bus string, locked func() bool) error {
+// attachUSB gives the device ref (agentipc.USBRef) to the islet id. locked
+// tells whether the lock has begun, or the vault closed: the caller checked
+// it before, but it may begin while libvirt and the USB VM work. Read again
+// once the redirection is in place, it takes the device back, so that
+// nothing is given while locked (ARCHITECTURE.md 11.1.3); a lock that begins
+// after that read finds it given before.
+func (d *managedIslet) attachUSB(ctx context.Context, vm usbRelays, id, ref string, locked func() bool) error {
+	bus, _ := agentipc.CutUSBRef(ref)
 	if !usbvm.ValidBusID(bus) {
 		return errors.New("Périphérique USB inconnu.")
 	}
 	if _, err := managedDomain(ctx, id, d.uuid); err != nil {
 		return err
 	}
-	if err := vm.AttachToUID(bus, id, int(d.display.hypervisorUID)); err != nil {
+	if err := vm.AttachToUID(ref, id, int(d.display.hypervisorUID)); err != nil {
 		return err
 	}
 	present, err := d.hasUSBRedirection(ctx, bus)
 	if err == nil && !present {
-		err = d.redirectUSB(ctx, bus, vm.Camera(bus))
+		err = d.redirectUSB(ctx, bus, vm.Camera(ref))
 	}
 	if err != nil {
-		vm.DetachBecause(bus, mdmjournal.ReasonFailed)
+		vm.DetachBecause(ref, mdmjournal.ReasonFailed)
 		return err
 	}
 	if locked() {
 		// The relay closed first, the islet gets no stream, even if its
 		// redirection cannot be taken out.
-		if err := d.detachUSB(ctx, vm, id, bus, mdmjournal.ReasonLocked); err != nil {
+		if err := d.detachUSB(ctx, vm, id, ref, mdmjournal.ReasonLocked); err != nil {
 			log.Printf("managed islet: %s not taken back from %s at the lock: %v", bus, id, err)
 		}
 		return errComputerLocked
@@ -141,8 +142,9 @@ func freeUSB2Port(definition []byte) string {
 	return ""
 }
 
-func (d *managedIslet) detachUSB(ctx context.Context, vm usbRelays, id, bus, reason string) error {
-	vm.DetachBecause(bus, reason)
+func (d *managedIslet) detachUSB(ctx context.Context, vm usbRelays, id, ref, reason string) error {
+	vm.DetachBecause(ref, reason)
+	bus, _ := agentipc.CutUSBRef(ref)
 	if !usbvm.ValidBusID(bus) {
 		return errors.New("Périphérique USB inconnu.")
 	}

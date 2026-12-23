@@ -158,6 +158,9 @@ func replaceOrganizationFile(ctx context.Context, dir string, raw []byte, file *
 	if len(file.ExportManifest) != 0 {
 		if err := t.bringExport(ctx, dir, key, at, file.ExportManifest); err != nil {
 			log.Printf("organization file imported: %v", err)
+			if room := roomError(err); room != nil {
+				return room
+			}
 			if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
 				return errors.New("Il manque de la place sur cet ordinateur pour les réglages de ce fichier d’organisation.")
 			}

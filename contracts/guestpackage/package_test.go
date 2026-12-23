@@ -74,6 +74,27 @@ func TestSignatureAndClosedManifest(t *testing.T) {
 		t.Fatal("accepted signed unknown field")
 	}
 }
+
+// An announcement of another mechanism keeps its form; a package of one is
+// refused, by the computer as by the islet.
+func TestCapabilityOfAnotherMechanism(t *testing.T) {
+	for protocol, valid := range map[uint32]bool{0: false, 1: true, 2: true, 255: true, 256: false, 1 << 31: false} {
+		c := &updatev1.Capability{System: "linux", Architecture: "amd64", Sequence: 1, Sha256: make([]byte, 32), UpdaterProtocol: protocol}
+		if (CheckCapability(c) == nil) != valid {
+			t.Fatal("mechanism", protocol)
+		}
+	}
+	_, m, pub, key, _ := signed(t)
+	m.UpdaterProtocol = 2
+	b, err := proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(&updatev1.Header{Manifest: b, Signature: ed25519.Sign(key, append(bytes.Clone(domain), b...))}, pub); err == nil {
+		t.Fatal("accepted a signed package of another mechanism")
+	}
+}
+
 func FuzzHeader(f *testing.F) {
 	f.Add([]byte{0, 0, 0, 1, 0})
 	f.Fuzz(func(t *testing.T, b []byte) {

@@ -306,7 +306,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
         {(!!files?.length || unreadable.length > 0) && <SettingsChoices value={file && files ? files.findIndex(f => sameFile(file, f)).toString() : ''} onValueChange={value => files && setFile(files[Number(value)])}>
           {files?.map((f, index) => <SettingsChoice key={`${f.busId}/${f.path}`} id={`${id}-${index}`} value={index.toString()}
             title={<span className="break-all">{f.name}</span>} description={<span className="break-all">Sur {f.device} · {size(f.size)}</span>}/>)}
-          {unreadable.map(name => <SettingsRow key={name} description={`${name} ne peut pas être lue ici : son format n’est pas reconnu.`}/>)}
+          {unreadable.map(name => <SettingsRow key={name} description={`${name} ne peut pas être lu ici : son format n’est pas reconnu.`}/>)}
         </SettingsChoices>}
       </div>}
 

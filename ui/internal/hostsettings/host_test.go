@@ -10,6 +10,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/ui/internal/settings"
 )
 
@@ -25,6 +26,8 @@ func fakeUSB(t *testing.T, root, name, vendor, product, label string, interfaces
 			t.Fatal(err)
 		}
 	}
+	write(dir, "busnum", "1")
+	write(dir, "devnum", "100")
 	write(dir, "idVendor", vendor)
 	write(dir, "idProduct", product)
 	write(dir, "bDeviceClass", "00")
@@ -60,11 +63,12 @@ func TestScanUSB(t *testing.T) {
 		t.Fatalf("items %+v, want %d devices without the hub", items, len(want))
 	}
 	for _, it := range items {
-		if want[it.ID] != it.Kind {
-			t.Errorf("%s: kind %s, want %s", it.ID, it.Kind, want[it.ID])
+		at, mark := agentipc.CutUSBRef(it.ID)
+		if want[at] != it.Kind || mark == "" {
+			t.Errorf("%s: kind %s, want %s", it.ID, it.Kind, want[at])
 		}
 	}
-	if items[2].Name != "Integrated Webcam HD" || items[3].Name != "Carte réseau" || items[5].Name != "Adaptateur Bluetooth" {
+	if items[2].Name != "Caméra" || items[2].Announced != "Integrated Webcam HD" || items[1].Announced != "USB Keyboard" || items[3].Announced != "" || items[3].Name != "Carte réseau" || items[5].Name != "Adaptateur Bluetooth" {
 		t.Errorf("names %q, %q, %q", items[2].Name, items[3].Name, items[5].Name)
 	}
 }
@@ -123,16 +127,16 @@ func TestAttribution(t *testing.T) {
 	if snap.Devices[0].Attached != "" || snap.Devices[1].Refusal == "" {
 		t.Fatalf("devices %+v: the new stick waits with two environments running, the network adapter is refused", snap.Devices)
 	}
-	if err := h.AttachDevice("usb-1-1", "ubuntu"); err != nil {
+	if err := h.AttachDevice(usbID(h, "1-1"), "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.AttachDevice("usb-1-4", "debian"); err == nil {
+	if err := h.AttachDevice(usbID(h, "1-4"), "debian"); err == nil {
 		t.Fatal("refused device attached")
 	}
 	// An islet is named by its identifier: its name, or an unknown one, is
 	// refused.
 	for _, env := range []string{"Debian", "islet-404"} {
-		if err := h.AttachDevice("usb-1-1", env); err == nil {
+		if err := h.AttachDevice(usbID(h, "1-1"), env); err == nil {
 			t.Fatalf("device attached to %q", env)
 		}
 	}
@@ -151,7 +155,7 @@ func TestAttribution(t *testing.T) {
 	if got := h.Snapshot().Devices[0]; got.Last != "" {
 		t.Fatalf("stick %+v still remembers a removed islet", got)
 	}
-	if err := h.DetachDevice("usb-1-1"); err != nil {
+	if err := h.DetachDevice(usbID(h, "1-1")); err != nil {
 		t.Fatal(err)
 	}
 	// Taken from its environment by the person, it stays on the computer
@@ -172,7 +176,7 @@ func TestAttribution(t *testing.T) {
 	if got := h.Snapshot().Devices[0]; got.Ignored || !got.Pending() {
 		t.Fatalf("replugged stick %+v, want waiting", got)
 	}
-	if err := h.IgnoreDevice("usb-1-1"); err != nil {
+	if err := h.IgnoreDevice(usbID(h, "1-1")); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.PeripheralLevel(h.Snapshot(), "ubuntu", settings.BusUSB); got != settings.PeripheralReady {
@@ -277,6 +281,47 @@ func TestUnblockEvent(t *testing.T) {
 	}
 }
 
+// usbID is the identifier of the device of the computer on that socket now,
+// as the screen shows it.
+func usbID(h *Host, name string) string {
+	return "usb-" + agentipc.USBRef(name, agentipc.HostUSBMark(h.usbRoot, name))
+}
+
+// The device shown left, and another took its socket before the list was
+// read again, or none: nothing is given, and the refusal says which is there.
+func TestAttachOnlyTheDeviceShown(t *testing.T) {
+	root := t.TempDir()
+	plug := func(devnum, vendor string, function [3]string) {
+		fakeUSB(t, root, "1-1", vendor, "5583", "", function)
+		if err := os.WriteFile(filepath.Join(root, "1-1", "devnum"), []byte(devnum+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &fakePassthrough{holders: map[settings.USBAddress]string{}}
+	h := New()
+	h.usbRoot, h.Passthrough = root, p
+	plug("7", "0781", [3]string{"08", "06", "50"})
+	h.refreshUSB(nil)
+	shown := usbID(h, "1-1")
+	p.running = []string{"debian"}
+	h.HoldStorage(time.Minute)
+	plug("8", "0782", [3]string{"08", "06", "50"})
+	h.refreshUSB(nil)
+	if err := h.AttachDevice(shown, "debian"); err == nil || err.Error() != "Ce périphérique a été débranché. Branché ici maintenant : Stockage USB." {
+		t.Fatalf("another on its socket: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "1-1")); err != nil {
+		t.Fatal(err)
+	}
+	h.refreshUSB(nil)
+	if err := h.AttachDevice(shown, "debian"); err == nil || err.Error() != "Ce périphérique n’est plus branché." {
+		t.Fatalf("nothing on its socket: %v", err)
+	}
+	if len(p.holders) != 0 {
+		t.Fatalf("given: %v", p.holders)
+	}
+}
+
 // fakePassthrough records the USB devices given to the VMs.
 type fakePassthrough struct {
 	running []string
@@ -288,11 +333,11 @@ func (f *fakePassthrough) Holders() map[settings.USBAddress]string {
 	return maps.Clone(f.holders)
 }
 func (f *fakePassthrough) AttachUSB(env string, a settings.USBAddress) error {
-	f.holders[a] = env
+	f.holders[a.Place()] = env
 	return nil
 }
 func (f *fakePassthrough) DetachUSB(env string, a settings.USBAddress) error {
-	delete(f.holders, a)
+	delete(f.holders, a.Place())
 	return nil
 }
 
@@ -335,10 +380,10 @@ func TestPassthrough(t *testing.T) {
 	if got := p.holders[settings.USBAddress{Bus: 1, Device: 9}]; got != "debian" {
 		t.Fatalf("new stick in %q, want Debian", got)
 	}
-	if err := h.AttachDevice("usb-1-2", "ubuntu"); err == nil {
+	if err := h.AttachDevice(usbID(h, "1-2"), "ubuntu"); err == nil {
 		t.Fatal("device given to a stopped environment")
 	}
-	if err := h.DetachDevice("usb-1-1"); err != nil {
+	if err := h.DetachDevice(usbID(h, "1-1")); err != nil {
 		t.Fatal(err)
 	}
 	if _, held := p.holders[settings.USBAddress{Bus: 1, Device: 7}]; held {
@@ -353,7 +398,7 @@ func TestPassthrough(t *testing.T) {
 		t.Fatalf("holders %v after the unplug, want none", p.holders)
 	}
 	// Debian stops: its devices are back on the host.
-	if err := h.AttachDevice("usb-1-2", "debian"); err != nil {
+	if err := h.AttachDevice(usbID(h, "1-2"), "debian"); err != nil {
 		t.Fatal(err)
 	}
 	p.running, p.holders = nil, map[settings.USBAddress]string{}
@@ -385,7 +430,7 @@ func TestFilterBuses(t *testing.T) {
 	if got := h.PeripheralLevel(h.Snapshot(), "debian", settings.BusUSB); got != settings.PeripheralNone {
 		t.Errorf("USB level %s, want none", got)
 	}
-	if err := h.AttachDevice("usb-1-1", "debian"); err == nil {
+	if err := h.AttachDevice(usbID(h, "1-1"), "debian"); err == nil {
 		t.Error("stick given to Debian with its USB closed")
 	}
 }
@@ -438,7 +483,7 @@ func TestGiveBack(t *testing.T) {
 	if len(p.holders) != 0 {
 		t.Fatalf("holders %v at the start, want none", p.holders)
 	}
-	if err := h.IgnoreDevice("usb-1-3"); err != nil {
+	if err := h.IgnoreDevice(usbID(h, "1-3")); err != nil {
 		t.Fatal(err)
 	}
 	p.running = []string{"debian"}
@@ -448,7 +493,7 @@ func TestGiveBack(t *testing.T) {
 		t.Fatalf("holders %v once Debian started, want %v", p.holders, want)
 	}
 	// Taken from Debian, it does not go back when Debian starts again.
-	if err := h.DetachDevice("usb-1-1"); err != nil {
+	if err := h.DetachDevice(usbID(h, "1-1")); err != nil {
 		t.Fatal(err)
 	}
 	p.running = nil
@@ -460,7 +505,7 @@ func TestGiveBack(t *testing.T) {
 	}
 	// Already running, an islet gets nothing more at the next reading.
 	h.mu.Lock()
-	delete(h.ignored, "usb-1-1")
+	delete(h.ignored, usbID(h, "1-1"))
 	h.last["usb:1111:0001:"] = "debian"
 	h.mu.Unlock()
 	h.Reconcile()
@@ -502,7 +547,7 @@ func TestAskDevices(t *testing.T) {
 	if len(p.holders) != 0 {
 		t.Fatalf("holders %v after a plug with Debian alone, want none", p.holders)
 	}
-	if err := h.AttachDevice("usb-1-2", "debian"); err != nil {
+	if err := h.AttachDevice(usbID(h, "1-2"), "debian"); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.holders[settings.USBAddress{Bus: 1, Device: 3}]; got != "debian" {

@@ -44,6 +44,9 @@ const (
 	TunnelFailure_TUNNEL_FAILURE_SERVER_UNTRUSTED TunnelFailure = 3
 	// The server does not answer.
 	TunnelFailure_TUNNEL_FAILURE_NO_ANSWER TunnelFailure = 4
+	// The server and the tunnel have no algorithms in common. Said before the
+	// server proves itself, it is tried again.
+	TunnelFailure_TUNNEL_FAILURE_ALGORITHMS TunnelFailure = 5
 )
 
 // Enum value maps for TunnelFailure.
@@ -53,12 +56,14 @@ var (
 		2: "TUNNEL_FAILURE_REFUSED",
 		3: "TUNNEL_FAILURE_SERVER_UNTRUSTED",
 		4: "TUNNEL_FAILURE_NO_ANSWER",
+		5: "TUNNEL_FAILURE_ALGORITHMS",
 	}
 	TunnelFailure_value = map[string]int32{
 		"TUNNEL_FAILURE_UNSPECIFIED":      0,
 		"TUNNEL_FAILURE_REFUSED":          2,
 		"TUNNEL_FAILURE_SERVER_UNTRUSTED": 3,
 		"TUNNEL_FAILURE_NO_ANSWER":        4,
+		"TUNNEL_FAILURE_ALGORITHMS":       5,
 	}
 )
 
@@ -503,6 +508,7 @@ type HostMessage struct {
 	//
 	//	*HostMessage_Config
 	//	*HostMessage_Challenge
+	//	*HostMessage_Clock
 	Body          isHostMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -563,6 +569,15 @@ func (x *HostMessage) GetChallenge() *Challenge {
 	return nil
 }
 
+func (x *HostMessage) GetClock() int64 {
+	if x != nil {
+		if x, ok := x.Body.(*HostMessage_Clock); ok {
+			return x.Clock
+		}
+	}
+	return 0
+}
+
 type isHostMessage_Body interface {
 	isHostMessage_Body()
 }
@@ -575,9 +590,17 @@ type HostMessage_Challenge struct {
 	Challenge *Challenge `protobuf:"bytes,2,opt,name=challenge,proto3,oneof"`
 }
 
+type HostMessage_Clock struct {
+	// The time of this computer, in nanoseconds since 1970 (UTC), given at
+	// each connection and each time its clock is set (sysvm.ValidClock).
+	Clock int64 `protobuf:"varint,3,opt,name=clock,proto3,oneof"`
+}
+
 func (*HostMessage_Config) isHostMessage_Body() {}
 
 func (*HostMessage_Challenge) isHostMessage_Body() {}
+
+func (*HostMessage_Clock) isHostMessage_Body() {}
 
 // Challenge asks the signed probe of a tunnel at once, with value, 32
 // random bytes of osixia-atoll-agent.
@@ -726,8 +749,12 @@ type Tunnel struct {
 	DnsSource string `protobuf:"bytes,14,opt,name=dns_source,json=dnsSource,proto3" json:"dns_source,omitempty"`
 	// The protocol of the tunnel: WireGuard, with the keys above, or IPsec
 	// IKEv2 by strongSwan (ARCHITECTURE.md 9), with ikev2 and no keys.
-	Kind          TunnelKind `protobuf:"varint,15,opt,name=kind,proto3,enum=osixia.atoll.vpnvm.v1.TunnelKind" json:"kind,omitempty"`
-	Ikev2         *Ikev2     `protobuf:"bytes,16,opt,name=ikev2,proto3" json:"ikev2,omitempty"`
+	Kind  TunnelKind `protobuf:"varint,15,opt,name=kind,proto3,enum=osixia.atoll.vpnvm.v1.TunnelKind" json:"kind,omitempty"`
+	Ikev2 *Ikev2     `protobuf:"bytes,16,opt,name=ikev2,proto3" json:"ikev2,omitempty"`
+	// The address of the encrypted side a tunnel of IKEv2 goes out from, one
+	// of vpnvm.EncryptedSources, its own: two tunnels to the same server are
+	// told apart by it. Empty for WireGuard.
+	LocalAddress  string `protobuf:"bytes,17,opt,name=local_address,json=localAddress,proto3" json:"local_address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -874,6 +901,13 @@ func (x *Tunnel) GetIkev2() *Ikev2 {
 	return nil
 }
 
+func (x *Tunnel) GetLocalAddress() string {
+	if x != nil {
+		return x.LocalAddress
+	}
+	return ""
+}
+
 // Ikev2 is how an IKEv2 tunnel authenticates: the server by its identity,
 // with a certificate the authority ca signs (PEM); this computer by the
 // account of the person, EAP-MSCHAPv2 with identity and password, or by its
@@ -881,13 +915,20 @@ func (x *Tunnel) GetIkev2() *Ikev2 {
 // osixia-atoll-agent to this VM alone. The address of the tunnel is the one the
 // server gives (addresses of the tunnel empty).
 type Ikev2 struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ServerId      string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
-	Ca            []byte                 `protobuf:"bytes,2,opt,name=ca,proto3" json:"ca,omitempty"`
-	Identity      string                 `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
-	Password      []byte                 `protobuf:"bytes,4,opt,name=password,proto3" json:"password,omitempty"`
-	Certificate   []byte                 `protobuf:"bytes,5,opt,name=certificate,proto3" json:"certificate,omitempty"`
-	PrivateKey    []byte                 `protobuf:"bytes,6,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ServerId    string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	Ca          []byte                 `protobuf:"bytes,2,opt,name=ca,proto3" json:"ca,omitempty"`
+	Identity    string                 `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
+	Password    []byte                 `protobuf:"bytes,4,opt,name=password,proto3" json:"password,omitempty"`
+	Certificate []byte                 `protobuf:"bytes,5,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	PrivateKey  []byte                 `protobuf:"bytes,6,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"`
+	// The algorithms the tunnel keeps to, in the closed list of
+	// contracts/ikealgo, which the VM checks again: of the negotiation and of
+	// the traffic, both or neither, and of the signatures of the server.
+	// Empty, those of strongSwan.
+	IkeAlgorithms []string `protobuf:"bytes,7,rep,name=ike_algorithms,json=ikeAlgorithms,proto3" json:"ike_algorithms,omitempty"`
+	EspAlgorithms []string `protobuf:"bytes,8,rep,name=esp_algorithms,json=espAlgorithms,proto3" json:"esp_algorithms,omitempty"`
+	Signatures    []string `protobuf:"bytes,9,rep,name=signatures,proto3" json:"signatures,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -960,6 +1001,27 @@ func (x *Ikev2) GetCertificate() []byte {
 func (x *Ikev2) GetPrivateKey() []byte {
 	if x != nil {
 		return x.PrivateKey
+	}
+	return nil
+}
+
+func (x *Ikev2) GetIkeAlgorithms() []string {
+	if x != nil {
+		return x.IkeAlgorithms
+	}
+	return nil
+}
+
+func (x *Ikev2) GetEspAlgorithms() []string {
+	if x != nil {
+		return x.EspAlgorithms
+	}
+	return nil
+}
+
+func (x *Ikev2) GetSignatures() []string {
+	if x != nil {
+		return x.Signatures
 	}
 	return nil
 }
@@ -1168,10 +1230,11 @@ const file_osixia_atoll_vpnvm_v1_vpnvm_proto_rawDesc = "" +
 	"\tchallenge\x18\x05 \x01(\fR\tchallenge\x12\x16\n" +
 	"\x06answer\x18\x06 \x01(\fR\x06answer\x12#\n" +
 	"\rprobe_address\x18\a \x01(\tR\fprobeAddress\x12>\n" +
-	"\afailure\x18\b \x01(\x0e2$.osixia.atoll.vpnvm.v1.TunnelFailureR\afailure\"\x90\x01\n" +
+	"\afailure\x18\b \x01(\x0e2$.osixia.atoll.vpnvm.v1.TunnelFailureR\afailure\"\xa8\x01\n" +
 	"\vHostMessage\x127\n" +
 	"\x06config\x18\x01 \x01(\v2\x1d.osixia.atoll.vpnvm.v1.ConfigH\x00R\x06config\x12@\n" +
-	"\tchallenge\x18\x02 \x01(\v2 .osixia.atoll.vpnvm.v1.ChallengeH\x00R\tchallengeB\x06\n" +
+	"\tchallenge\x18\x02 \x01(\v2 .osixia.atoll.vpnvm.v1.ChallengeH\x00R\tchallenge\x12\x16\n" +
+	"\x05clock\x18\x03 \x01(\x03H\x00R\x05clockB\x06\n" +
 	"\x04body\"9\n" +
 	"\tChallenge\x12\x16\n" +
 	"\x06tunnel\x18\x01 \x01(\tR\x06tunnel\x12\x14\n" +
@@ -1180,7 +1243,7 @@ const file_osixia_atoll_vpnvm_v1_vpnvm_proto_rawDesc = "" +
 	"\atunnels\x18\x01 \x03(\v2\x1d.osixia.atoll.vpnvm.v1.TunnelR\atunnels\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\x04R\n" +
-	"generation\"\x80\x04\n" +
+	"generation\"\xa5\x04\n" +
 	"\x06Tunnel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vprivate_key\x18\x02 \x01(\fR\n" +
@@ -1202,7 +1265,8 @@ const file_osixia_atoll_vpnvm_v1_vpnvm_proto_rawDesc = "" +
 	"\n" +
 	"dns_source\x18\x0e \x01(\tR\tdnsSource\x125\n" +
 	"\x04kind\x18\x0f \x01(\x0e2!.osixia.atoll.vpnvm.v1.TunnelKindR\x04kind\x122\n" +
-	"\x05ikev2\x18\x10 \x01(\v2\x1c.osixia.atoll.vpnvm.v1.Ikev2R\x05ikev2\"\xaf\x01\n" +
+	"\x05ikev2\x18\x10 \x01(\v2\x1c.osixia.atoll.vpnvm.v1.Ikev2R\x05ikev2\x12#\n" +
+	"\rlocal_address\x18\x11 \x01(\tR\flocalAddress\"\x9d\x02\n" +
 	"\x05Ikev2\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x0e\n" +
 	"\x02ca\x18\x02 \x01(\fR\x02ca\x12\x1a\n" +
@@ -1210,7 +1274,12 @@ const file_osixia_atoll_vpnvm_v1_vpnvm_proto_rawDesc = "" +
 	"\bpassword\x18\x04 \x01(\fR\bpassword\x12 \n" +
 	"\vcertificate\x18\x05 \x01(\fR\vcertificate\x12\x1f\n" +
 	"\vprivate_key\x18\x06 \x01(\fR\n" +
-	"privateKey\"\xac\x01\n" +
+	"privateKey\x12%\n" +
+	"\x0eike_algorithms\x18\a \x03(\tR\rikeAlgorithms\x12%\n" +
+	"\x0eesp_algorithms\x18\b \x03(\tR\respAlgorithms\x12\x1e\n" +
+	"\n" +
+	"signatures\x18\t \x03(\tR\n" +
+	"signatures\"\xac\x01\n" +
 	"\fProbeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x16\n" +
 	"\x06tunnel\x18\x02 \x01(\tR\x06tunnel\x12\x16\n" +
@@ -1226,12 +1295,13 @@ const file_osixia_atoll_vpnvm_v1_vpnvm_proto_rawDesc = "" +
 	"\x03key\x18\x03 \x01(\fR\x03key\x12\x16\n" +
 	"\x06answer\x18\x04 \x01(\fR\x06answer\x12\x18\n" +
 	"\areached\x18\x05 \x01(\tR\areached\x12%\n" +
-	"\x0efailure_reason\x18\x06 \x01(\tR\rfailureReason*\xb4\x01\n" +
+	"\x0efailure_reason\x18\x06 \x01(\tR\rfailureReason*\xd3\x01\n" +
 	"\rTunnelFailure\x12\x1e\n" +
 	"\x1aTUNNEL_FAILURE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TUNNEL_FAILURE_REFUSED\x10\x02\x12#\n" +
 	"\x1fTUNNEL_FAILURE_SERVER_UNTRUSTED\x10\x03\x12\x1c\n" +
-	"\x18TUNNEL_FAILURE_NO_ANSWER\x10\x04\"\x04\b\x01\x10\x01*\x1eTUNNEL_FAILURE_ACCOUNT_REFUSED*J\n" +
+	"\x18TUNNEL_FAILURE_NO_ANSWER\x10\x04\x12\x1d\n" +
+	"\x19TUNNEL_FAILURE_ALGORITHMS\x10\x05\"\x04\b\x01\x10\x01*\x1eTUNNEL_FAILURE_ACCOUNT_REFUSED*J\n" +
 	"\x05Probe\x12\x15\n" +
 	"\x11PROBE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fPROBE_REACHABLE\x10\x01\x12\x15\n" +
@@ -1301,6 +1371,7 @@ func file_osixia_atoll_vpnvm_v1_vpnvm_proto_init() {
 	file_osixia_atoll_vpnvm_v1_vpnvm_proto_msgTypes[4].OneofWrappers = []any{
 		(*HostMessage_Config)(nil),
 		(*HostMessage_Challenge)(nil),
+		(*HostMessage_Clock)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

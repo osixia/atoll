@@ -100,7 +100,7 @@ func TestFixArchipelago(t *testing.T) {
 	if order.Groups[0] != group {
 		t.Fatalf("not first: %v", order.Groups)
 	}
-	if err := api.FixArchipelago(group, true); err != nil {
+	if err := api.FixArchipelago(group, true, false); err != nil {
 		t.Fatal(err)
 	}
 	p := a.policy()
@@ -111,7 +111,7 @@ func TestFixArchipelago(t *testing.T) {
 	if a.environmentGroup("debian") != "travail" || !slices.Equal(a.members("travail"), before) || api.SetEnvironmentGroup("debian", "1") == nil {
 		t.Fatalf("on the home page: %v %v", a.members("travail"), before)
 	}
-	if err := api.FixArchipelago("travail", false); err != nil {
+	if err := api.FixArchipelago("travail", false, false); err != nil {
 		t.Fatal(err)
 	}
 	p = a.policy()

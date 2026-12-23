@@ -54,6 +54,18 @@ func TestGroupedHandshakeReports(t *testing.T) {
 	}
 }
 
+// A handshake later than now, the clock having gone back, does not make a
+// tunnel look up until then.
+func TestHandshakeAfterClockWentBack(t *testing.T) {
+	v := &vpnvmv1.Tunnel{Id: "0123456789ab", PeerKey: make([]byte, 32)}
+	out := vpnvm.Interface(v.Id) + "\t" + base64.StdEncoding.EncodeToString(v.PeerKey) + "\t10000\n"
+	for now, want := range map[int64]int64{10100: 10000, 9990: 9990, 6400: 0} {
+		if got, err := parseHandshakes(out, []*vpnvmv1.Tunnel{v}, now); err != nil || got[v.Id] != want {
+			t.Errorf("at %d: %v, %v", now, got, err)
+		}
+	}
+}
+
 func TestHandshakeReportRejectsAmbiguity(t *testing.T) {
 	v := &vpnvmv1.Tunnel{Id: "0123456789ab", PeerKey: make([]byte, 32)}
 	key := base64.StdEncoding.EncodeToString(v.PeerKey)
@@ -67,11 +79,11 @@ func TestHandshakeReportRejectsAmbiguity(t *testing.T) {
 		strings.Repeat("x", 8<<10+1),
 		strings.Repeat("foreign\tpeer\t0\n", vpnvm.MaxTunnels+1),
 	} {
-		if got, err := parseHandshakes(out, []*vpnvmv1.Tunnel{v}); err == nil || got != nil {
+		if got, err := parseHandshakes(out, []*vpnvmv1.Tunnel{v}, 1000); err == nil || got != nil {
 			t.Fatalf("ambiguous handshake accepted: %v, %v", got, err)
 		}
 	}
-	got, err := parseHandshakes("foreign\tpeer\t1000\n", []*vpnvmv1.Tunnel{v})
+	got, err := parseHandshakes("foreign\tpeer\t1000\n", []*vpnvmv1.Tunnel{v}, 1000)
 	if err != nil || len(got) != 0 {
 		t.Fatal("foreign interface supplied a handshake")
 	}

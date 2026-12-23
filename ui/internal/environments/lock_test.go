@@ -105,3 +105,34 @@ func TestUnlockResumesIsletPausedByTheAgent(t *testing.T) {
 		t.Fatal("debian not shown again")
 	}
 }
+
+// Paused for want of room, an islet leaves its screen and stays paused at
+// the unlock; the others come back.
+func TestHeldIslet(t *testing.T) {
+	ctx := context.Background()
+	held := ""
+	m := &Manager{Engine: &Simulated{}, Release: func(string) Release { return ReleaseNone }, Held: func(id string) bool { return id == held }}
+	_ = m.SetLayout(ctx, Layout{"debian": {"left"}, "ubuntu": {"right"}})
+	for _, id := range []string{"debian", "ubuntu"} {
+		if err := m.Prepare(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Show(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Lock(ctx); err != nil {
+		t.Fatal(err)
+	}
+	held = "debian"
+	m.Unlock(ctx)
+	if status(m, "debian") != StatePaused || status(m, "ubuntu") != StateRunning {
+		t.Fatalf("debian %s, ubuntu %s", status(m, "debian"), status(m, "ubuntu"))
+	}
+	if m.Withdraw(ctx, []string{"debian"}) || !m.Withdraw(ctx, []string{"debian", "ubuntu"}) {
+		t.Fatal("what was shown is told wrong")
+	}
+	if _, shown := m.Shown(); shown {
+		t.Fatal("still on a screen")
+	}
+}

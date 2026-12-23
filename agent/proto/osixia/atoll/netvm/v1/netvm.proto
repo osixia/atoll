@@ -188,6 +188,9 @@ message HostMessage {
     Config config = 1;
     Command command = 2;
     Secret secret = 3;
+    // The time of this computer, in nanoseconds since 1970 (UTC), given at
+    // each connection and each time its clock is set (sysvm.ValidClock).
+    int64 clock = 4;
   }
 }
 

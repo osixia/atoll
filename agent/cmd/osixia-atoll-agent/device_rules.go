@@ -137,10 +137,10 @@ func (s *deviceRules) loosensIslets(next *agentv1.DeviceRules) bool {
 func ruleSetFrom(r devices.Rules) *agentv1.DeviceRuleSet {
 	set := &agentv1.DeviceRuleSet{Off: slices.Clone(r.Off)}
 	for _, ref := range r.Allow {
-		set.Allow = append(set.Allow, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		set.Allow = append(set.Allow, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	for _, ref := range r.Deny {
-		set.Deny = append(set.Deny, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		set.Deny = append(set.Deny, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	return set
 }
@@ -212,10 +212,10 @@ func (s *deviceRules) reload(files personaldir.Files) {
 func ruleSet(r *agentv1.DeviceRuleSet) devices.Rules {
 	set := devices.Rules{Off: append([]string{}, r.GetOff()...)}
 	for _, ref := range r.GetAllow() {
-		set.Allow = append(set.Allow, devices.Ref{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		set.Allow = append(set.Allow, devices.Ref{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	for _, ref := range r.GetDeny() {
-		set.Deny = append(set.Deny, devices.Ref{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		set.Deny = append(set.Deny, devices.Ref{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	return set
 }

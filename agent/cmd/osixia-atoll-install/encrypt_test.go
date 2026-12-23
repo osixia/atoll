@@ -60,6 +60,24 @@ func TestEnroll(t *testing.T) {
 	}
 }
 
+// A firmware that refuses a key stops there: PK, which leaves Setup mode,
+// is never written over a db or a KEK it did not take.
+func TestEnrollRefused(t *testing.T) {
+	for i, refused := range enrollments {
+		c := chainFixture(t, "2", 1)
+		// A directory in its place: the write fails.
+		os.Mkdir(filepath.Join(c.efivars, refused.name+"-"+refused.guid), 0o755)
+		if err := c.enrollKeys(); err == nil || !strings.Contains(err.Error(), "Secure Boot "+refused.name) {
+			t.Fatalf("%s refused: %v", refused.name, err)
+		}
+		for _, e := range enrollments[i+1:] {
+			if _, err := os.Stat(filepath.Join(c.efivars, e.name+"-"+e.guid)); !os.IsNotExist(err) {
+				t.Fatalf("%s written after %s refused", e.name, refused.name)
+			}
+		}
+	}
+}
+
 func TestStartKey(t *testing.T) {
 	dir := t.TempDir()
 	file, err := startKey(dir)

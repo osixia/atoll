@@ -8,10 +8,8 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"log"
-	"maps"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -20,12 +18,6 @@ import (
 
 // portalID names the captive portal VM, osixia-atoll-portal of scripts/vm.sh.
 const portalID = "portal"
-
-// vmDir is the directory of the session where the window of a VM keeps its
-// files, the banner of the portal page among them.
-func vmDir(id string) string {
-	return filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "osixia-atoll-vm", id)
-}
 
 // Portal opens the page of a captive portal in its VM (ARCHITECTURE.md 9.4):
 // a component of the product, not an environment. Each opening restores the
@@ -46,15 +38,6 @@ type Portal struct {
 	// of the policy, which a portal redirects to its sign-in page; QEMU gives
 	// it to the VM through fw_cfg (opt/net.osixia.atoll/url, scripts/vm.sh).
 	URL string
-	// Waves are the files of the waves of the banner, by name: banner.css,
-	// the GTK stylesheet osixia-atoll-viewer reads, and the images it names, the
-	// waves of the Osixia Atoll bar (frontend/src/banner.ts). Without
-	// banner.css, the banner is plain.
-	Waves map[string][]byte
-	// WaveStyle tells how the waves show, as chosen in the personalization:
-	// still, the banner takes banner-still.css in place of banner.css;
-	// hidden, it is plain. Nil, they drift.
-	WaveStyle func() (still, hidden bool)
 	// Tap gives the tap of the agent the portal VM goes out on, behind its
 	// firewall VM (ARCHITECTURE.md 9.4), and whether there is an agent:
 	// with one, a VM not built on that tap does not open.
@@ -211,12 +194,6 @@ func (p *Portal) Open(network, title string, width, height int, zoom float64) er
 	if err := p.check(); err != nil {
 		return err
 	}
-	// The banner of the window, beside the files of the session.
-	dir := vmDir(portalID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		log.Printf("portal: %v", err)
-		return errors.New("La page de connexion n’a pas pu s’ouvrir.")
-	}
 	exe, _ := exec.LookPath("osixia-atoll-viewer")
 	// The window shows at once and waits for the VM, which the snapshot
 	// restores meanwhile.
@@ -224,20 +201,6 @@ func (p *Portal) Open(network, title string, width, height int, zoom float64) er
 	args := []string{"--handoff", agentipc.PortalDisplaySocket, "--id", portalID,
 		"--environment", "Portail captif", "--banner", portalBanner(network), "--title", title,
 		"--width", strconv.Itoa(width), "--height", strconv.Itoa(height), "--zoom", strconv.FormatFloat(zoom, 'f', -1, 64)}
-
-	waves, hidden := p.Waves, false
-	if p.WaveStyle != nil {
-		var still bool
-		if still, hidden = p.WaveStyle(); still && waves["banner-still.css"] != nil {
-			waves = maps.Clone(waves)
-			waves["banner.css"] = waves["banner-still.css"]
-		}
-	}
-	if err := writeWaves(dir, waves); err != nil {
-		log.Printf("portal: %v", err)
-	} else if waves["banner.css"] != nil && !hidden {
-		args = append(args, "--waves", dir)
-	}
 	cmd := exec.CommandContext(vctx, exe, args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
@@ -306,15 +269,4 @@ func (p *Portal) destroy() {
 	if _, err := (agentipc.Client{}).Call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_PORTAL_CLOSE}); err != nil {
 		log.Printf("portal: close: %v", err)
 	}
-}
-
-// writeWaves writes the files of the waves of the banner in dir, where
-// osixia-atoll-viewer reads them.
-func writeWaves(dir string, files map[string][]byte) error {
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(dir, filepath.Base(name)), data, 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
 }

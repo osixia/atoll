@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/isletimages"
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 )
@@ -81,7 +82,11 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 			return nil, err
 		}
 	}
-	return s.keeper.keepScoped(who, dir, m.Disk.SHA256, m.Disk.Size, already, func(ctx context.Context, progress func(int64)) error {
+	needs := computerRoom.common(uint64(m.Disk.Size))
+	if personal {
+		needs = computerRoom.own(uint64(m.Disk.Size))
+	}
+	return s.keeper.keepScoped(who, dir, m.Disk.SHA256, m.Disk.Size, needs, already, func(ctx context.Context, progress func(int64)) error {
 		target := dir
 		if personal {
 			current, err := s.privateSpace(who)
@@ -181,10 +186,10 @@ type keepJob struct {
 // keep starts the copy of print into dir, unless it runs or is kept, and
 // tells where it is; a copy finished is told once, then forgotten.
 func (k *imageKeeper) keep(dir, print string, total int64, copy func(progress func(int64)) error) *agentv1.IsletImageKeep {
-	return k.keepScoped("", dir, print, total, func() bool { return isletimages.Has(dir, print) }, func(_ context.Context, progress func(int64)) error { return copy(progress) })
+	return k.keepScoped("", dir, print, total, computerRoom.common(uint64(max(total, 0))), func() bool { return isletimages.Has(dir, print) }, func(_ context.Context, progress func(int64)) error { return copy(progress) })
 }
 
-func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already func() bool, copy func(context.Context, func(int64)) error) *agentv1.IsletImageKeep {
+func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, needs []roomNeed, already func() bool, copy func(context.Context, func(int64)) error) *agentv1.IsletImageKeep {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.accept != nil && !k.accept(owner) {
@@ -197,7 +202,7 @@ func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already 
 			if errors.Is(j.err, context.Canceled) {
 				state.Error = "La copie a été annulée."
 			} else if j.err != nil {
-				state.Error = j.err.Error()
+				state.Error, state.ErrorCode = j.err.Error(), agentipc.ErrorCodeOf(j.err)
 			}
 			delete(k.jobs, jobKey)
 		}
@@ -212,7 +217,12 @@ func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already 
 	if len(k.jobs) >= 64 {
 		return &agentv1.IsletImageKeep{Sha256: print, Finished: true, Error: "Trop d’ajouts sont en cours. Attendez leur fin, puis réessayez."}
 	}
-	jobCtx, cancel := context.WithCancel(context.Background())
+	// Held from now on, a copy waiting for its turn too.
+	held, hold, err := computerRoom.take(context.Background(), needs...)
+	if err != nil {
+		return &agentv1.IsletImageKeep{Sha256: print, Finished: true, Error: err.Error(), ErrorCode: agentipc.ErrorCodeOf(err)}
+	}
+	jobCtx, cancel := context.WithCancel(held)
 	j := &keepJob{total: total, owner: owner, cancel: cancel, ended: make(chan struct{})}
 	k.jobs[jobKey] = j
 	changed := k.changed
@@ -228,6 +238,7 @@ func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already 
 		err := jobCtx.Err()
 		if err == nil {
 			err = copy(jobCtx, func(done int64) {
+				hold.done(done, total)
 				k.mu.Lock()
 				j.done = done
 				k.mu.Unlock()
@@ -237,6 +248,7 @@ func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, already 
 				}
 			})
 		}
+		err = hold.end(err)
 		k.mu.Lock()
 		j.finished, j.err = true, err
 		k.mu.Unlock()

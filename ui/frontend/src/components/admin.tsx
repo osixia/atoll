@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { KeyRound, UserCog } from 'lucide-react';
-import { api, type AdminState, type State } from '@/bridge';
+import { api, type State } from '@/bridge';
+import { AddAdminKeyDialog, adminKeyTooLong, adminWaiting, AdminKeyFields, useAdminGesture, useAdminKey, useCodeWait } from '@/components/admin-key';
+import { fadeIn } from '@/components/code-kind-choice';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { PasswordInput } from '@/components/password-input';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -9,28 +11,37 @@ import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { adminMinutes, adminOpen, codeToChoose } from '@/lib/admin';
+import { adminOpen, codeToChoose, keyToAdd } from '@/lib/admin';
 import { lockedForAll, setBy } from '@/lib/organization';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
 // A reserved function: done at once while the mode is open, or after the
 // code asked when it matters, in a dialog, or chosen when the computer
-// requires one not chosen yet; osixia-atoll-agent refuses it anyway when the
+// requires one not chosen yet, as the security key of the administrator is
+// added; osixia-atoll-agent refuses it anyway when the
 // mode is closed.
 export function useReserved(state: State) {
   const [pending, setPending] = useState<(() => void) | null>(null);
+  // What is asked, kept until it is done: the state changes on the way.
+  const [asked, setAsked] = useState<'choose' | 'add' | 'unlock'>('unlock');
   const guard = (action: () => void) => {
-    if (adminOpen(state.admin)) action();
-    else setPending(() => action);
+    if (adminOpen(state.admin)) { action(); return; }
+    setAsked(codeToChoose(state.admin) ? 'choose' : keyToAdd(state.admin) ? 'add' : 'unlock');
+    setPending(() => action);
   };
   const onOpenChange = (open: boolean) => { if (!open) setPending(null); };
   const done = () => { const action = pending; setPending(null); action?.(); };
-  const dialog = codeToChoose(state.admin)
-    ? <ChooseAdminCodeDialog state={state} open={!!pending} onOpenChange={onOpenChange} onChosen={done}/>
-    : <AdminUnlockDialog admin={state.admin} open={!!pending} onOpenChange={onOpenChange} onUnlocked={done}/>;
+  const dialog = <>
+    {(asked === 'choose' || codeToChoose(state.admin)) && <ChooseAdminCodeDialog state={state} open={!!pending && asked === 'choose'} onOpenChange={onOpenChange} onChosen={() => { if (keyNext(state)) setAsked('add'); else done(); }}/>}
+    {state.admin?.available && <AddAdminKeyDialog state={state} open={!!pending && asked === 'add'} onOpenChange={onOpenChange} onAdded={done}/>}
+    {state.admin?.available && <AdminUnlockDialog state={state} open={!!pending && asked === 'unlock'} onOpenChange={onOpenChange} onUnlocked={done}/>}
+  </>;
   return {guard, dialog};
 }
+
+// Whether the code just chosen leaves a security key to add, required too.
+export const keyNext = (state: State) => !!state.adminKeyRequired && !state.admin.keys?.length;
 
 // What is said when the configuration of the computer requires an
 // administrator code none chose yet (ARCHITECTURE.md 12.10), and who
@@ -88,39 +99,42 @@ export function ChooseAdminCodeDialog({state, open, onOpenChange, onChosen}: {st
 
 // The question of the code, before a reserved function: the code passes
 // once to osixia-atoll-agent, which opens the mode, never kept here.
-export function AdminUnlockDialog({admin, open, onOpenChange, onUnlocked, description = 'Cette action demande le code administrateur.'}: {admin: AdminState; open: boolean; onOpenChange(open: boolean): void; onUnlocked(): void; description?: string}) {
+// Where the computer requires it, the security key of the administrator is
+// asked next, in the same dialog.
+export function AdminUnlockDialog({state, open, onOpenChange, onUnlocked, description = 'Cette action demande le code administrateur.'}: {state: State; open: boolean; onOpenChange(open: boolean): void; onUnlocked(): void; description?: string}) {
   const field = useId();
   const [code, setCode] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const waiting = admin.retryAfter > Date.now();
-  useEffect(() => { if (!open) { setCode(''); setError(''); } }, [open]);
+  const gesture = useAdminGesture(open, 'code');
+  const {step, busy, error} = gesture;
+  const asking = open && step === 'key';
+  const key = useAdminKey(state, asking, busy);
+  const waiting = adminWaiting(state.admin.retryAfter);
+  const {clear} = key;
+  useEffect(() => { if (!open) { setCode(''); clear(); } }, [open, clear]);
+  useCodeWait(asking && !busy, () => { setCode(''); clear(); gesture.setStep('code'); gesture.setError(adminKeyTooLong); });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (busy || !code) return;
-    setBusy(true);
-    setError('');
-    api().AdminUnlock(code).then(() => { setCode(''); onUnlocked(); })
-      .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
-      .finally(() => setBusy(false));
+    if (busy || !code || (step === 'code' ? !!waiting : !key.ready)) return;
+    const typed = step === 'key' ? key.typed : '';
+    clear();
+    gesture.send(() => api().AdminUnlock(code, typed), () => { setCode(''); onUnlocked(); }, () => { if (step === 'key') setCode(''); });
   };
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent>
       <form onSubmit={submit} className="grid gap-4">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><KeyRound className="size-5"/>Code administrateur</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><KeyRound className="size-5"/>{step === 'key' ? 'Clé de sécurité de l’administrateur' : 'Code administrateur'}</DialogTitle>
+          <DialogDescription>{step === 'key' ? 'Code administrateur accepté. Cet ordinateur demande aussi la clé de sécurité de l’administrateur.' : description}</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2">
+        {step === 'key' ? <AdminKeyFields state={state} use={key} busy={busy}/> : <div className="grid gap-2">
           <Label htmlFor={field}>Code</Label>
           <PasswordInput id={field} autoFocus autoComplete="current-password" value={code} disabled={busy} onChange={event => setCode(event.target.value)}/>
-        </div>
-        {(error || waiting) && <Alert variant="destructive"><AlertDescription>
-          {waiting ? `Trop d’essais : réessayez à ${new Date(admin.retryAfter).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})}.` : error}
-        </AlertDescription></Alert>}
+        </div>}
+        {(error || step === 'code' && waiting) && <Alert variant="destructive"><AlertDescription>{step === 'code' && waiting || error}</AlertDescription></Alert>}
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Annuler</Button>
-          <Button type="submit" disabled={busy || !code || waiting}>{busy && <Spinner/>}Ouvrir</Button>
+          {step === 'code' ? <Button type="submit" disabled={busy || !code || !!waiting}>{busy && <Spinner/>}Ouvrir</Button>
+            : key.plugged && <Button type="submit" className={fadeIn} disabled={busy || !key.ready}>Ouvrir</Button>}
         </DialogFooter>
       </form>
     </DialogContent>
@@ -198,8 +212,9 @@ export function AdminCodeSection({state, busy, run}: {state: State; busy: boolea
       </SettingsRow>}
     <SettingsRow title="Exiger un code administrateur" htmlFor={`${field}-required`} whole description={lockedForAll(state, 'adminCodeRequired')
       ? 'Réglé par votre organisation.'
+      : state.adminKeyRequired ? 'La clé de sécurité exigée de l’administrateur s’ajoute à ce code.'
       : 'Tant qu’aucun code n’est choisi, les réglages réservés restent fermés. Une fois choisi, le code peut changer, pas disparaître.'}>
-      <Switch id={`${field}-required`} checked={!!state.adminCodeRequired} disabled={busy || lockedForAll(state, 'adminCodeRequired')}
+      <Switch id={`${field}-required`} checked={!!state.adminCodeRequired} disabled={busy || !!state.adminKeyRequired || lockedForAll(state, 'adminCodeRequired')}
         onCheckedChange={next => void run(() => api().SetAdminCodeRequired(next))}/>
     </SettingsRow>
     {reserved.dialog}

@@ -76,7 +76,11 @@ func (m *Manager) Unlock(ctx context.Context) {
 	if shown == nil {
 		return
 	}
+	held := func(id string) bool { return m.Held != nil && m.Held(id) }
 	for _, id := range paused {
+		if held(id) {
+			continue
+		}
 		if err := m.Engine.Start(ctx, id); err != nil {
 			log.Printf("environments: %s not resumed after the lock: %v", id, err)
 			continue
@@ -89,6 +93,9 @@ func (m *Manager) Unlock(ctx context.Context) {
 	// often before the interface sees them running: read them again.
 	m.refresh(ctx, true)
 	for _, id := range shown {
+		if held(id) {
+			continue
+		}
 		if !slices.Contains(paused, id) {
 			s, ok := m.status(id)
 			if ok && s == StatePaused {
@@ -119,4 +126,27 @@ func (m *Manager) status(id string) (State, bool) {
 		}
 	}
 	return "", false
+}
+
+// Withdraw closes on their screens the islets osixia-atoll-agent paused, and
+// tells whether one was shown: left there, a frozen picture would pass for
+// an islet that works.
+func (m *Manager) Withdraw(ctx context.Context, ids []string) bool {
+	m.use.Lock()
+	defer m.use.Unlock()
+	m.mu.Lock()
+	var gone []string
+	m.shown = slices.DeleteFunc(m.shown, func(id string) bool {
+		if slices.Contains(ids, id) {
+			gone = append(gone, id)
+			return true
+		}
+		return false
+	})
+	m.mu.Unlock()
+	for _, id := range gone {
+		m.Engine.Hide(id)
+	}
+	m.refresh(ctx, true)
+	return len(gone) != 0
 }

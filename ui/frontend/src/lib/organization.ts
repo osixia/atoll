@@ -15,7 +15,7 @@ export type SettingKey =
   | 'touchpadTapToClick' | 'touchpadDisableWhileTyping' | 'touchpadDisableWithMouse'
   | 'usbKindsOff' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
   // The configuration of the computer.
-  | 'adminCodeRequired' | 'timeServers' | 'adminMinutes' | 'batteryShutdown' | 'batteryWarning' | 'beforeOpening' | 'blockedModules' | 'computerVpn' | 'export' | 'hardwareOff' | 'import' | 'inventoryNumber' | 'journalRetention'
+  | 'adminCodeRequired' | 'adminKeyRequired' | 'adminMinutes' | 'batteryShutdown' | 'batteryWarning' | 'blockedModules' | 'bluetoothBeforeOpening' | 'computerVpn' | 'export' | 'hardwareOff' | 'import' | 'inventoryNumber' | 'journalRetention' | 'timeServers'
   | 'isolation' | 'memoryReserve' | 'publicName' | 'secureJournal' | 'startHighContrast' | 'startScreenOff' | 'startScreenReader'
   | 'startSound' | 'startVoiceSpeed' | 'updateBootMinutes' | 'updateCheckHours' | 'updateDownloadDeferral' | 'updateDownloadMiB'
   | 'updateMaxAge' | 'updateNoticeMinutes'

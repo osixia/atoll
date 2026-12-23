@@ -71,6 +71,35 @@ TasksMax=16
 Environment=GOMAXPROCS=2
 RuntimeMaxSec=120
 UNIT
+# Tells the computer, before the login screen, that the system of the islet
+# has started: it then gives the islet its network and USB devices
+# (ARCHITECTURE.md 11.1). It only holds the port open, opened by systemd
+# before the account changes; nothing goes through it.
+cat >/etc/systemd/system/osixia-atoll-presence.service <<'UNIT'
+[Unit]
+Description=Osixia Atoll presence
+Before=systemd-user-sessions.service
+StartLimitIntervalSec=0
+[Service]
+ExecStart=/usr/bin/env sleep infinity
+StandardInput=file:/dev/virtio-ports/net.osixia.atoll.presence
+Restart=always
+RestartSec=2
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=none
+CapabilityBoundingSet=
+MemoryMax=16M
+TasksMax=4
+UNIT
 systemctl daemon-reload
 systemctl enable --now osixia-atoll-guest-update.socket
 # The session of the person may open the channels of the service: the guest agent,
@@ -78,6 +107,7 @@ systemctl enable --now osixia-atoll-guest-update.socket
 cat >/etc/udev/rules.d/70-osixia-atoll.rules <<'RULE'
 SUBSYSTEM=="virtio-ports", ATTR{name}=="net.osixia.atoll.guest-agent", TAG+="uaccess"
 SUBSYSTEM=="virtio-ports", ATTR{name}=="net.osixia.atoll.files", TAG+="uaccess"
+SUBSYSTEM=="virtio-ports", ATTR{name}=="net.osixia.atoll.presence", TAG+="systemd", ENV{SYSTEMD_WANTS}+="osixia-atoll-presence.service"
 RULE
 udevadm control --reload
 udevadm trigger --subsystem-match=virtio-ports

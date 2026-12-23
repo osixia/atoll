@@ -473,6 +473,27 @@ func (p Policy) Refused(n Named) bool {
 	return i != nil && i.Imposed && !i.Value
 }
 
+// RequiresKey tells whether the policy has the system make the instance
+// key, whatever its image: an entry whose image or version changes still
+// imposes it.
+func (p Policy) RequiresKey(key string) bool {
+	r, ok := p.Islets[key]
+	return ok && p.Required(Named{Key: key, Image: r.Image})
+}
+
+// LiftedIslets are the instances former imposes and next no longer does, in
+// the order of their names. One next refuses is not among them: it no
+// longer starts, its files kept (ARCHITECTURE.md 11.2.4).
+func LiftedIslets(former, next Policy) []string {
+	var keys []string
+	for _, n := range former.RequiredIslets() {
+		if !next.RequiresKey(n.Key) && !next.Refused(Named{Key: n.Key, Image: next.Islets[n.Key].Image}) {
+			keys = append(keys, n.Key)
+		}
+	}
+	return keys
+}
+
 // TagOf is the tag the islet n follows, catalog.Latest when the policy
 // names none.
 func (p Policy) TagOf(n Named) string {

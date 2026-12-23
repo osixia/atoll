@@ -23,7 +23,7 @@ func orgVPNs(p policy.Policy) []vpn.Given {
 		case v.Type == policy.VPNWireGuard && v.Auth == policy.AuthComputer:
 			g.ServerKey = v.ServerKey
 		case v.Type == policy.VPNIKEv2:
-			g.IKEv2 = &vpn.GivenIKEv2{ServerID: v.ServerID, CA: v.CA, Computer: v.Auth == policy.AuthComputer}
+			g.IKEv2 = &vpn.GivenIKEv2{ServerID: v.ServerID, CA: v.CA, Computer: v.Auth == policy.AuthComputer, Algorithms: v.Algorithms}
 		default:
 			log.Printf("network: private network %s of the policy: %s by %s not run yet", key, v.Type, v.Auth)
 			continue

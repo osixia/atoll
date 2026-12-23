@@ -55,8 +55,9 @@ func IsBluetoothAdapter(d *usbvmv1.Device) bool {
 // host by copying the address of the computer's. The caller holds m.mu.
 func (m *Manager) syncBluetooth() {
 	wanted := map[string]bool{}
+	passes := m.passes().Adapter
 	for _, d := range m.devices {
-		if !IsBluetoothAdapter(d) {
+		if !passes || !IsBluetoothAdapter(d) {
 			continue
 		}
 		if m.boot[d.BusId] == identity(d) {
@@ -162,10 +163,7 @@ func (m *Manager) relayAdapter(ctx, live context.Context, busID string, driver B
 			return live.Err()
 		}
 	}
-	m.mu.Lock()
-	cid := m.cid
-	m.mu.Unlock()
-	vm, err := dialVM(cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Bluetooth{Bluetooth: &usbvmv1.Bluetooth{BusId: busID}}})
+	vm, err := m.dial(busID, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Bluetooth{Bluetooth: &usbvmv1.Bluetooth{BusId: busID}}})
 	if err != nil {
 		return err
 	}

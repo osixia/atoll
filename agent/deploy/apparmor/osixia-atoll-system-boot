@@ -17,7 +17,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-system-boot flags=(complain) {
+profile osixia-atoll-system-boot flags=(complain, attach_disconnected) {
   #include <abstractions/base>
 
   # No network (RestrictAddressFamilies=none of their units).

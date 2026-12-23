@@ -15,6 +15,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/btvm"
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/vminit"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -83,7 +84,7 @@ func play(b *blue, stream *os.File) error {
 	// device chose.
 	cmd := exec.Command(aplay, "-v", "-t", "raw", "-f", "S16_LE", "-r", strconv.Itoa(btvm.AudioRate), "-c", strconv.Itoa(btvm.AudioChannels),
 		"-B", strconv.Itoa(aplayBuffer), "-D", "plug:'bluealsa:DEV="+address+",PROFILE=a2dp'")
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	cmd.Stdout, cmd.Stderr = vminit.Console(), vminit.Console()
 	reader, writer, err := playbackPipe()
 	if err != nil {
 		return err

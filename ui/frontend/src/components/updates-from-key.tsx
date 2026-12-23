@@ -1,3 +1,4 @@
+import { Announced } from '@/components/announced';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ArrowDownToLine, ArrowUpFromLine, Usb } from 'lucide-react';
@@ -122,7 +123,7 @@ function UpdateKeyDialog({state, busy, run, mode, close}: Props & {mode: Mode; c
       {make && !working && !done && (!allowed ? <p role="alert">La préparation de clés est désactivée {setBy(state, 'prepareUpdateKey')}.</p>
         : !keys.length ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Usb className="size-4"/>Branchez une clé USB.</p>
         : <SettingsChoices aria-label="Clé USB" disabled={busy} value={chosen?.id ?? ''} onValueChange={setKey}>
-          {keys.map(k => <SettingsChoice key={k.id} id={`${id}-${k.id}`} value={k.id} title={k.name}/>)}
+          {keys.map(k => <SettingsChoice key={k.id} id={`${id}-${k.id}`} value={k.id} title={k.name} description={k.announced && <Announced name={k.announced}/>}/>)}
         </SettingsChoices>)}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <DialogFooter>

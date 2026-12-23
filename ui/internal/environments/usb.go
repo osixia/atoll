@@ -49,8 +49,8 @@ func (u *USB) Running() []string {
 	return ids
 }
 
-// Holders reads the USB devices given to the VMs that run, and the
-// identifier of the environment of each.
+// Holders reads the USB devices given to the VMs that run, by their Place,
+// and the identifier of the environment of each.
 func (u *USB) Holders() map[settings.USBAddress]string {
 	holders := map[settings.USBAddress]string{}
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
@@ -84,7 +84,7 @@ func (u *USB) Holders() map[settings.USBAddress]string {
 func (u *USB) AttachUSB(environment string, a settings.USBAddress) error {
 	u.changes.Lock()
 	defer u.changes.Unlock()
-	if u.Holders()[a] == environment {
+	if u.Holders()[a.Place()] == environment {
 		return nil
 	}
 	return u.change("attach-device", environment, a)
@@ -93,7 +93,7 @@ func (u *USB) AttachUSB(environment string, a settings.USBAddress) error {
 func (u *USB) DetachUSB(environment string, a settings.USBAddress) error {
 	u.changes.Lock()
 	defer u.changes.Unlock()
-	if u.Holders()[a] != environment {
+	if u.Holders()[a.Place()] != environment {
 		return nil
 	}
 	return u.change("detach-device", environment, a)
@@ -113,7 +113,7 @@ func (u *USB) change(action, environment string, a settings.USBAddress) error {
 		if a.VM == "" {
 			_, err := (agentipc.Client{}).Call(ctx, &agentv1.Request{
 				Action: agentv1.Action_ACTION_MANAGED_ISLET_HOST_USB, Environment: e.ID,
-				Id: fmt.Sprintf("%d:%d", a.Bus, a.Device), Enabled: action == "attach-device",
+				Id: agentipc.USBRef(fmt.Sprintf("%d:%d", a.Bus, a.Device), a.Mark), Enabled: action == "attach-device",
 			})
 			return err
 		}

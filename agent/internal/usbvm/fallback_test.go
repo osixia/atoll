@@ -58,11 +58,17 @@ func TestFailingVMNeverFallsBack(t *testing.T) {
 	authorizedDefault = filepath.Join(t.TempDir(), "authorized_default")
 	keyboard := filepath.Join(pciDevices, "0000:00:14.0", "usb1", "1-1", "1-1.2", "1-1.2:1.0", "authorized")
 	_ = os.WriteFile(authorizedDefault, []byte("1"), 0644)
+	config := fakeImage(t, "usb")
+	config.Controllers = []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}
 	synctest.Test(t, func(t *testing.T) {
 		var starts atomic.Int32
-		m := &Manager{Config: Config{Name: "usb", Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}},
-			Virsh:  func(context.Context, []byte, ...string) ([]byte, error) { return nil, errors.New("the VM stopped") },
-			Wanted: func() bool { starts.Add(1); return true }}
+		m := &Manager{Passes: allPass, Config: config,
+			Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+				if args[0] == "create" {
+					starts.Add(1)
+				}
+				return nil, errors.New("the VM stopped")
+			}}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan struct{})
@@ -115,7 +121,7 @@ func TestRelease(t *testing.T) {
 	authorizeFor = 10 * time.Millisecond
 	t.Cleanup(func() { authorizeFor = 15 * time.Second })
 	_ = os.WriteFile(authorizedDefault, []byte("0"), 0644)
-	m := &Manager{Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
+	m := &Manager{Passes: allPass, Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
 	after, err := m.Release()
 	if err != nil {
 		t.Fatal(err)

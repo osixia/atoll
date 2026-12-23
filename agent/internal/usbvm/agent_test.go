@@ -23,7 +23,7 @@ func agentDevices() []*usbvmv1.Device {
 
 func TestAgentPrunesOncePerFreshSnapshot(t *testing.T) {
 	dir := t.TempDir()
-	m := &Manager{Config: Config{UID: os.Getuid(), Sockets: dir}}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid(), Sockets: dir}}
 	alive, checks := true, 0
 	m.runs = func(pid int, domain string) bool {
 		if pid != os.Getpid() {
@@ -58,7 +58,7 @@ func TestAgentPrunesOncePerFreshSnapshot(t *testing.T) {
 }
 
 func BenchmarkAgentInventoryWithAssignment(b *testing.B) {
-	m := &Manager{Config: Config{UID: os.Getuid()}, connected: true, devices: agentDevices(), relays: map[string]*relay{"1-1": {environment: "debian", uid: os.Getuid()}}}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid()}, connected: true, devices: agentDevices(), relays: map[string]*relay{"1-1": {environment: "debian", uid: os.Getuid()}}}
 	checks := 0
 	targetPID := os.Getpid()
 	if value := os.Getenv("OSIXIA_ATOLL_AGENT_BENCH_PID"); value != "" {
@@ -89,7 +89,7 @@ func BenchmarkAgentInventoryWithAssignment(b *testing.B) {
 func TestIsletsLocked(t *testing.T) {
 	dir := t.TempDir()
 	locked := false
-	m := &Manager{Config: Config{UID: os.Getuid(), Sockets: dir}, IsletsLocked: func() bool { return locked }}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid(), Sockets: dir}, IsletsLocked: func() bool { return locked }}
 	m.runs = func(pid int, domain string) bool { return pid == os.Getpid() && domain == "osixia-atoll-debian" }
 	m.set(true, agentDevices())
 	t.Cleanup(m.detachAll)

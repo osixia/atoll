@@ -1,6 +1,7 @@
 package hostsettings
 
 import (
+	"cmp"
 	"errors"
 	"log"
 	"strings"
@@ -69,7 +70,8 @@ func bluetoothFromObjects(objects map[dbus.ObjectPath]map[string]map[string]dbus
 		if alias := value[string](d, "Alias"); alias != "" {
 			name = alias
 		}
-		name = settings.DisplayName(name, "Périphérique Bluetooth")
+		kind := bluetoothKind(value[string](d, "Icon"))
+		typeName := settings.TypeName(settings.BusBluetooth, kind)
 		address := value[string](d, "Address")
 		id := "bt-" + strings.ReplaceAll(address, ":", "")
 		var rssi *int16
@@ -79,7 +81,7 @@ func bluetoothFromObjects(objects map[dbus.ObjectPath]map[string]map[string]dbus
 			}
 		}
 		b.paths[id] = path
-		b.items = append(b.items, item{ID: id, Identity: "bluetooth:" + address, Name: name, Kind: bluetoothKind(value[string](d, "Icon")),
+		b.items = append(b.items, item{ID: id, Identity: "bluetooth:" + address, Name: typeName, Announced: settings.AnnouncedName(name, typeName), Kind: kind,
 			Bus: settings.BusBluetooth, Paired: paired, Connected: value[bool](d, "Connected"), RSSI: rssi, Bars: -1})
 	}
 	return b
@@ -105,7 +107,7 @@ func (h *Host) steadyBluetooth(b *bluetooth) {
 	}
 	h.btBars = bars
 	settings.SortBySignal(b.items, func(it item) settings.SignalOrder {
-		return settings.SignalOrder{Priority: settings.ConnectionPriority(it.Connected, it.Paired), Level: it.Bars, Name: it.Name, ID: it.ID}
+		return settings.SignalOrder{Priority: settings.ConnectionPriority(it.Connected, it.Paired), Level: it.Bars, Name: cmp.Or(it.Announced, it.Name), ID: it.ID}
 	})
 }
 

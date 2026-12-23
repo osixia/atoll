@@ -51,10 +51,10 @@ func (v *vaults) CheckUnlock(ctx context.Context, code string) error {
 	}
 	v.restore()
 	if v.waitLeft() > 0 {
-		return errVaultWait
+		return v.waiting(useUnlock)
 	}
 	// Counted before the check, settled by its outcome (attempt).
-	try := v.attempt()
+	try := v.attempt(useUnlock)
 	if code == "" || !utf8.ValidString(code) || len(code) > maxSecret {
 		v.settle(try, errVaultWrong)
 		return errVaultWrong

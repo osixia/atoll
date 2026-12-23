@@ -8,6 +8,7 @@
 package hostsettings
 
 import (
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/devices"
 
 	"context"
@@ -88,6 +89,10 @@ type Host struct {
 	// keeps NetworkManager of the host from joining (ARCHITECTURE.md
 	// 11.6.5): shown not allowed, and not joined.
 	HostWifi func() []*agentv1.HostWifi
+	// fido notes, by device, where the security keys of the computer are
+	// plugged: their FIDO function is no longer read once an islet has them.
+	// Under mu.
+	fido map[string]settings.USBAddress
 	// usbWake asks for a reading of the USB devices (WakeUSB).
 	usbWake chan struct{}
 	// KeepLast keeps, by identity, the islet a device last served, by
@@ -422,7 +427,7 @@ func (h *Host) Reconcile() {
 	changed := false
 	var revokedCameras []string
 	for _, it := range h.usb {
-		env, held := holders[it.Address]
+		env, held := holders[it.Address.Place()]
 		if h.attached[it.ID] != env {
 			changed = true
 			if held {
@@ -746,12 +751,13 @@ func (h *Host) Snapshot() settings.Snapshot {
 		if input == "refused" {
 			refusal, base = "vous l’avez refusé", "refused"
 		}
-		s.Devices = append(s.Devices, settings.Device{ID: it.ID, Name: it.Name, Kind: it.Kind, Bus: it.Bus, Identity: it.Identity,
+		s.Devices = append(s.Devices, settings.Device{ID: it.ID, Name: it.Name, Announced: it.Announced, Kind: it.Kind, SecurityKey: it.SecurityKey, Bus: it.Bus, Identity: it.Identity,
 			Allowed: append([]string{}, allowed...), Refusal: refusal, Hardened: refusal != "" && base == "", NotOffered: refusal == settings.NotOffered, Attached: h.attached[it.ID], Last: h.last[it.Identity], USBVM: it.Address.VM != "",
 			Paired: it.Paired, Connected: it.Connected, Heard: it.Bus == settings.BusBluetooth && it.RSSI != nil, Bars: max(it.Bars, 0), Ignored: h.ignored[it.ID], Waiting: input == "waiting", Declined: input == "refused", Code: code, Typed: typed, Failures: failures,
 			PairingCode: it.PairingCode, PairingEntered: it.PairingEntered, PairingConfirm: it.PairingConfirm, Lend: it.Lend, LendReason: it.LendReason,
 			LendRemembered: it.LendRemembered, LendIdentity: it.LendIdentity, Streaming: it.Streaming})
 	}
+	settings.LabelDevices(s.Devices)
 	s.DevicesError = h.usbErr
 	if btErr != "" {
 		s.DevicesError = btErr
@@ -1092,13 +1098,23 @@ func (h *Host) CheckPortal() error {
 	return h.after(readNM, nmError(conn.Object(nmName, nmPath).CallWithContext(ctx, nmName+".CheckConnectivity", 0).Err))
 }
 
-// device finds a present device and its policy. The caller holds h.mu.
+// device finds a present device and its policy: the one shown under id, never
+// another plugged in on its socket since, which it names. The caller holds
+// h.mu.
 func (h *Host) device(id string) (item, []string, string, error) {
 	for _, it := range h.items() {
 		if it.ID == id {
 			allowed, refusal := h.allowedFor(it)
 			return it, allowed, refusal, nil
 		}
+	}
+	if at, mark := agentipc.CutUSBRef(id); mark != "" {
+		for _, it := range h.items() {
+			if other, _ := agentipc.CutUSBRef(it.ID); other == at {
+				return item{}, nil, "", errors.New("Ce périphérique a été débranché. Branché ici maintenant : " + it.Name + ".")
+			}
+		}
+		return item{}, nil, "", errors.New("Ce périphérique n’est plus branché.")
 	}
 	return item{}, nil, "", errors.New("Périphérique introuvable.")
 }
@@ -1148,6 +1164,8 @@ func (h *Host) AttachDevice(id, environment string) error {
 			h.mu.Unlock()
 		}
 		if err := p.AttachUSB(environment, it.Address); err != nil {
+			// It may have changed since the list was read.
+			h.WakeUSB()
 			return err
 		}
 	}

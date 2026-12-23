@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type KeyCheck, type State } from '@/bridge';
 import { KeyboardWaitingCorner, waitingKeyboards } from '@/components/keyboard-waiting';
 import { usePersonName } from '@/lib/account-name';
+import { useCodeWait } from '@/components/admin-key';
 import { useRestingDecorations } from '@/hooks/use-decorations';
 import { LockedStart, PausedNotice, startOrganization, type StartCall, type VaultView } from '@/components/vault-page';
 
 // What the locked screen keeps of its own: the error of the last try, and
 // the new recovery code after a recovery, shown once, even once osixia-atoll-agent
 // has ended the lock (recovering covers the moment between the two).
-interface Own { error: string; recoveryCode: string; recovering: boolean }
+// adminKey: the security key of the administrator asked after their code.
+interface Own { error: string; recoveryCode: string; recovering: boolean; adminKey: boolean }
 
 // How long the space may take to be set aside before the locked screen
 // tells it (Lock.setAside).
@@ -27,7 +29,7 @@ const message = (reason: unknown) => reason instanceof Error ? reason.message : 
 export function LockScreen({state}: {state: State}) {
   const {lock} = state;
   const own = useRef<HTMLDivElement>(null);
-  const [mine, setMine] = useState<Own>({error: '', recoveryCode: '', recovering: false});
+  const [mine, setMine] = useState<Own>({error: '', recoveryCode: '', recovering: false, adminKey: false});
   const personName = usePersonName(state);
   const shown = !!lock.phase || !!mine.recoveryCode || mine.recovering;
   // Nobody uses the computer while it is locked: the waves of the window
@@ -42,7 +44,7 @@ export function LockScreen({state}: {state: State}) {
   // A new lock starts without the error of the one before.
   useEffect(() => {
     if (lock.phase) return;
-    setMine(m => ({...m, error: ''}));
+    setMine(m => ({...m, error: '', adminKey: false}));
     for (const id of taken.current) void api().GiveDeviceBack(id).catch(() => {});
     taken.current.clear();
   }, [lock.phase]);
@@ -77,18 +79,24 @@ export function LockScreen({state}: {state: State}) {
     lockDeadline: lock.deadline || undefined,
     lockWaiting: waiting && late,
     battery: state.batteryGuard,
+    adminKey: !mine.adminKey ? '' : state.admin?.personKey ? 'person' : 'ready',
   };
   const current = useRef(view);
   current.current = view;
+  // The recovery given up: what it still answers is ignored.
+  const turn = useRef(0);
+  // The administrator code typed waits for their key as at the start.
+  useCodeWait(mine.adminKey && !mine.recovering, () => setMine(m => ({...m, adminKey: false})));
   // The calls of the start screens, passed to osixia-atoll-agent through the
   // interface; each answers the screen as it is then, with its error.
   const calls = useRef<StartCall>(async <T,>(method: string, ...args: unknown[]): Promise<T> => {
     const answer = (change: Partial<Own>) => {
-      setMine(m => ({...m, error: '', ...change}));
+      setMine(m => ({...m, error: '', adminKey: false, ...change}));
       const recoveryCode = change.recoveryCode ?? current.current.recoveryCode;
-      const next: VaultView = {...current.current, error: change.error ?? '', recoveryCode, mode: recoveryCode ? 'recovered' : 'locked'};
+      const next: VaultView = {...current.current, error: change.error ?? '', recoveryCode, mode: recoveryCode ? 'recovered' : 'locked', adminKey: change.adminKey ? 'ready' : ''};
       return next as T;
     };
+    const asked = turn.current;
     try {
       switch (method) {
         case 'Open':
@@ -96,11 +104,16 @@ export function LockScreen({state}: {state: State}) {
           return answer({});
         case 'Recover': case 'RecoverByAdministrator': {
           setMine(m => ({...m, recovering: true}));
-          const [code, secret, useKey] = args as [string, string, boolean];
+          const [code, secret, useKey, keyCode = ''] = args as [string, string, boolean, string?];
           const byAdministrator = method === 'RecoverByAdministrator';
-          const recovery = await api().RecoverLocked(byAdministrator ? '' : code, byAdministrator ? code : '', secret, useKey);
-          return answer({recoveryCode: recovery, recovering: false});
+          const recovery = await api().RecoverLocked(byAdministrator ? '' : code, byAdministrator ? code : '', byAdministrator ? keyCode : '', secret, useKey);
+          if (asked !== turn.current) return current.current as T;
+          return answer({recoveryCode: recovery.code, recovering: false, adminKey: recovery.keyNeeded, error: recovery.error});
         }
+        case 'CancelAdminKey':
+          turn.current++;
+          void api().CancelAdminKey().catch(() => {});
+          return answer({recovering: false});
         case 'Continue':
           return answer({recoveryCode: ''});
         // The security keys islets hold, taken back: the islets are
@@ -124,6 +137,7 @@ export function LockScreen({state}: {state: State}) {
       }
       return current.current as T;
     } catch (reason) {
+      if (asked !== turn.current) return current.current as T;
       return answer({error: message(reason), recovering: false});
     }
   }).current;

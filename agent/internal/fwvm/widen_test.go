@@ -10,7 +10,7 @@ import (
 )
 
 func widenBase() *fwvmv1.Plan {
-	return &fwvmv1.Plan{Servers: []string{"198.51.100.7:51820"}, Resolvers: []string{"192.0.2.53"}, Environments: []*fwvmv1.Environment{
+	return &fwvmv1.Plan{Servers: []*fwvmv1.Server{{Endpoint: "198.51.100.7:51820", Source: "10.203.255.2"}}, Resolvers: []string{"192.0.2.53"}, Environments: []*fwvmv1.Environment{
 		{Index: 0, Shut: []string{"10.9.0.0/24"}, Dns: []*fwvmv1.DnsRoute{{Domain: ".", Server: "10.9.0.1", Shut: true, Source: "10.203.254.16"}}},
 		{Index: 1, Required: true, Closed: true, Shut: []string{"10.8.0.0/24"}, Direct: []string{"192.0.2.123:123"}},
 	}}
@@ -29,15 +29,18 @@ func TestWidens(t *testing.T) {
 			p.Environments[1].Closed = false
 			p.Environments[1].Open = []string{"10.8.0.0/24"}
 		}, true},
-		"another server":     {func(p *fwvmv1.Plan) { p.Servers = append(p.Servers, "198.51.100.8:51820") }, true},
-		"at the office":      {func(p *fwvmv1.Plan) { p.Environments[0].Internal = []string{"10.9.0.0/24"} }, true},
-		"the local network":  {func(p *fwvmv1.Plan) { p.Environments[0].Local = true }, true},
-		"closed":             {func(p *fwvmv1.Plan) { p.Closed = true }, false},
-		"an islet closes":    {func(p *fwvmv1.Plan) { p.Environments[0].Closed = true }, false},
-		"within its tunnels": {func(p *fwvmv1.Plan) { p.Environments[0].Required = true }, false},
-		"a destination shut": {func(p *fwvmv1.Plan) { p.Environments[0].Shut = append(p.Environments[0].Shut, "10.7.0.0/24") }, false},
-		"a server gone":      {func(p *fwvmv1.Plan) { p.Servers = nil }, false},
-		"other resolvers":    {func(p *fwvmv1.Plan) { p.Resolvers = []string{"192.0.2.54"} }, false},
+		"another server": {func(p *fwvmv1.Plan) {
+			p.Servers = append(p.Servers, &fwvmv1.Server{Endpoint: "198.51.100.8:51820", Source: "10.203.255.2"})
+		}, true},
+		"at the office":              {func(p *fwvmv1.Plan) { p.Environments[0].Internal = []string{"10.9.0.0/24"} }, true},
+		"the local network":          {func(p *fwvmv1.Plan) { p.Environments[0].Local = true }, true},
+		"closed":                     {func(p *fwvmv1.Plan) { p.Closed = true }, false},
+		"an islet closes":            {func(p *fwvmv1.Plan) { p.Environments[0].Closed = true }, false},
+		"within its tunnels":         {func(p *fwvmv1.Plan) { p.Environments[0].Required = true }, false},
+		"a destination shut":         {func(p *fwvmv1.Plan) { p.Environments[0].Shut = append(p.Environments[0].Shut, "10.7.0.0/24") }, false},
+		"another source of a server": {func(p *fwvmv1.Plan) { p.Servers[0].Source = "10.203.255.16" }, false},
+		"a server gone":              {func(p *fwvmv1.Plan) { p.Servers = nil }, false},
+		"other resolvers":            {func(p *fwvmv1.Plan) { p.Resolvers = []string{"192.0.2.54"} }, false},
 		"a route added": {func(p *fwvmv1.Plan) {
 			p.Environments[0].Dns = append(p.Environments[0].Dns, &fwvmv1.DnsRoute{Domain: "corp.example", Server: "10.9.0.1", Source: "10.203.254.16"})
 		}, false},

@@ -130,13 +130,6 @@ await copyFile('builder/index.html', 'builder/dist/index.html');
 await mkdir('builder/dist/licenses', {recursive: true});
 await copyFile('licenses/shadcn-ui-MIT.txt', 'builder/dist/licenses/shadcn-ui.txt');
 await copyFile('licenses/inter-OFL.txt', 'builder/dist/licenses/inter.txt');
-// The banner of the captive portal, drawn by the same code as the waves of
-// the bar (src/banner.ts).
-const banner = await build({ entryPoints: ['src/banner.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
-const images = await import(`data:text/javascript;base64,${Buffer.from(banner.outputFiles[0].text).toString('base64')}`);
-for (const [layer, svg] of images.bannerLayers().entries()) await writeFile(`dist/banner-${layer}.svg`, svg);
-await writeFile('dist/banner.css', images.bannerStyle());
-await writeFile('dist/banner-still.css', images.bannerStyle(true));
 await mkdir('dist/licenses', {recursive: true});
 await copyFile('licenses/shadcn-ui-MIT.txt', 'dist/licenses/shadcn-ui.txt');
 await copyFile('licenses/inter-OFL.txt', 'dist/licenses/inter.txt');

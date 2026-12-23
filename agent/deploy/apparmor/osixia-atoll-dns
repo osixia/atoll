@@ -11,7 +11,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-dns flags=(complain) {
+profile osixia-atoll-dns flags=(complain, attach_disconnected) {
   #include <abstractions/base>
   #include <abstractions/nameservice-strict>
 

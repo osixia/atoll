@@ -27,7 +27,7 @@ import (
 // tunnel.
 
 const (
-	notifySocket = "/var/run/charon.enfy"
+	notifySocket = charonDir + "/charon.enfy"
 	// notifySize is the size of a message: 4 + 384 + 64 + 256 + 60.
 	notifySize = 768
 	// notifyLastType is the last type strongSwan 6.0 knows
@@ -43,6 +43,8 @@ const (
 	notifyPeerAuthFailed        = 3  // the server did not prove it is the one expected
 	notifyRetransmitSendTimeout = 6  // no answer to a request, all retransmits sent
 	notifyHalfOpenTimeout       = 7  // a connection not established in time
+	notifyProposalMismatchIKE   = 8  // no algorithms in common for the connection
+	notifyProposalMismatchChild = 9  // nor for its traffic
 	notifyPeerInitUnreachable   = 24 // no answer to the first message
 )
 
@@ -54,6 +56,8 @@ var notifyFailures = map[uint32]vpnvmv1.TunnelFailure{
 	// them apart.
 	notifyLocalAuthFailed:       vpnvmv1.TunnelFailure_TUNNEL_FAILURE_REFUSED,
 	notifyPeerAuthFailed:        vpnvmv1.TunnelFailure_TUNNEL_FAILURE_SERVER_UNTRUSTED,
+	notifyProposalMismatchIKE:   vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS,
+	notifyProposalMismatchChild: vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS,
 	notifyRetransmitSendTimeout: vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,
 	notifyHalfOpenTimeout:       vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,
 	notifyPeerInitUnreachable:   vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,

@@ -113,12 +113,17 @@ type Entry struct {
 	// Previous is the former version a renewal kept aside (ARCHITECTURE.md
 	// 12.9, « Îlot utilisé »), nil without.
 	Previous *Previous `json:"previous,omitempty"`
-	// GuestService tells that the Osixia Atoll service of the islet
-	// answered once, seen by osixia-atoll-agent on its channel: from then
-	// on its USB devices wait for it at each start (ARCHITECTURE.md 11.1,
+	// GuestService tells that the system of the islet answered once, seen
+	// by osixia-atoll-agent on its ports: from then on its network and its
+	// USB devices wait for it at each start (ARCHITECTURE.md 11.1,
 	// « Réglages de démarrage vérifiés à chaque démarrage »). Only the
 	// administrator takes it off (SetGuestService), never the islet.
 	GuestService bool `json:"guestService,omitempty"`
+	// Imposed tells that the islet came because the policy imposed it, never
+	// one its person added, even imposed since; Withdraw, that a policy no
+	// longer imposes it and has it erased, by whom (withdrawals.go).
+	Imposed  bool   `json:"imposed,omitempty"`
+	Withdraw string `json:"withdraw,omitempty"`
 }
 
 // Previous is the former version of a renewed islet: what it was, and when it
@@ -254,6 +259,8 @@ type Identity struct {
 	Architecture string
 	// Person, whose islet it is.
 	Person string
+	// Imposed: it is added because the policy imposes it (Entry.Imposed).
+	Imposed bool
 }
 
 // ErrInstanceTaken refuses an instance name another islet has.
@@ -295,6 +302,8 @@ type List struct {
 	path    string
 	mu      sync.Mutex
 	entries []Entry
+	// withdrawn are the islets the policy had erased (withdrawals.go).
+	withdrawn []Withdrawn
 	// A rename followed by a failed directory sync can leave a reset on
 	// disk but rolled back in memory. Persist again before the next start.
 	unsynced bool
@@ -303,6 +312,8 @@ type List struct {
 type file struct {
 	Version int     `json:"version"`
 	Entries []Entry `json:"entries"`
+	// Withdrawn are the islets erased by the policy, their people not told yet.
+	Withdrawn []Withdrawn `json:"withdrawn,omitempty"`
 }
 
 const version = 1
@@ -335,7 +346,10 @@ func Open(path string, base []string) (*List, error) {
 		if f.Version != version {
 			return nil, errors.New("environment list: unknown version")
 		}
-		l.entries = f.Entries
+		l.entries, l.withdrawn = f.Entries, f.Withdrawn
+	}
+	if err := checkWithdrawn(l.entries, l.withdrawn); err != nil {
+		return nil, err
 	}
 	if err := check(l.entries); err != nil {
 		return nil, err
@@ -516,9 +530,8 @@ func (l *List) Index(id string) (int, bool) {
 func (l *List) Add(identity Identity, known func(id string) bool) (Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e := Entry{Islet: true, Publisher: identity.Publisher, PublisherKey: identity.PublisherKey, PublisherIslet: identity.Islet, Instance: identity.Instance,
-		Version: identity.Version, Tag: identity.Tag, CatalogGenerated: max(identity.CatalogGenerated, 0), Ephemeral: identity.Ephemeral, Backups: identity.Backups, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person}
-	if e.Architecture != "" && !isletarch.Valid(e.System, e.Architecture) || !e.validIdentity() || e.CatalogGenerated != 0 && e.Publisher == "" || e.Person == "" || e.System != "" && e.System != "linux" && e.System != "windows" {
+	e := entryOf(identity)
+	if !e.valid() {
 		return Entry{}, errors.New("invalid islet identity")
 	}
 	// An instance of the policy, once by person.
@@ -778,7 +791,7 @@ func (l *List) Remove(id string) error {
 
 // save writes the list atomically, readable by root alone.
 func (l *List) save() error {
-	b, err := json.Marshal(file{Version: version, Entries: l.entries})
+	b, err := json.Marshal(file{Version: version, Entries: l.entries, Withdrawn: l.withdrawn})
 	if err != nil {
 		return err
 	}

@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, KeyRound, UserCog } from 'lucide-react';
 import { api, type State } from '@/bridge';
-import { AdminUnlockDialog, ChooseAdminCodeDialog, codeRequiredText } from '@/components/admin';
+import { AdminUnlockDialog, ChooseAdminCodeDialog, codeRequiredText, keyNext } from '@/components/admin';
+import { AddAdminKeyDialog, keyRequiredText } from '@/components/admin-key';
 import { headerPerson } from '@/components/header-buttons';
 import { ChangeSecret } from '@/components/pages/protection';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
-import { adminMinutes, administrationShown, closeAdministration, codeToChoose } from '@/lib/admin';
+import { adminMinutes, administrationShown, closeAdministration, codeToChoose, keyToAdd } from '@/lib/admin';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -25,12 +26,15 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // advanced settings. When the computer requires an administrator code
 // none chose yet, the switch leads to choosing it, the mode without code
 // no longer opening; so does the mode closing for that reason while open.
+// The security key of the administrator required and none registered, the
+// switch leads to adding it.
 export function PersonMenu({state, busy, run, person}: {state: State; busy: boolean; run: Run; person: string}) {
   const id = useId();
   const [menu, setMenu] = useState(false);
   const [asking, setAsking] = useState(false);
   const [changing, setChanging] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [now, setNow] = useState(Date.now());
   const admin = state.admin;
   const vault = state.vault;
@@ -44,6 +48,7 @@ export function PersonMenu({state, busy, run, person}: {state: State; busy: bool
   const hasCode = !!vault?.exists;
   const on = hasAdmin && administrationShown(state);
   const required = codeToChoose(admin);
+  const missingKey = keyToAdd(admin);
   // The mode closed because the computer now requires a code: asked
   // at once, where the person was setting this computer.
   const wasOn = useRef(on);
@@ -56,6 +61,7 @@ export function PersonMenu({state, busy, run, person}: {state: State; busy: bool
     if (!admin) return;
     if (!next) void run(() => closeAdministration(admin));
     else if (codeToChoose(admin)) { setMenu(false); setChoosing(true); }
+    else if (missingKey) { setMenu(false); setAdding(true); }
     else if (admin.protected) { setMenu(false); setAsking(true); }
     else void run(() => api().ShowAdmin(true));
   };
@@ -74,7 +80,7 @@ export function PersonMenu({state, busy, run, person}: {state: State; busy: bool
             <span className="text-sm font-medium">Mode administrateur</span>
             <span className="text-xs text-muted-foreground">{on
               ? (until > 0 ? `Ouvert encore ${adminMinutes(until, now)} min.` : 'Ouvert. Les réglages réservés apparaissent dans chaque page.')
-              : required ? codeRequiredText(state) : admin.protected ? 'Demande le code administrateur.' : 'Les réglages réservés apparaissent dans chaque page.'}</span>
+              : required ? codeRequiredText(state) : missingKey ? keyRequiredText(state) : admin.protected ? admin.keyAsked ? 'Demande le code administrateur et sa clé de sécurité.' : 'Demande le code administrateur.' : 'Les réglages réservés apparaissent dans chaque page.'}</span>
           </label>
           <Switch id={id} className="self-center" checked={on} onCheckedChange={change}/>
         </div>}
@@ -84,9 +90,10 @@ export function PersonMenu({state, busy, run, person}: {state: State; busy: bool
         </button>}
       </PopoverContent>
     </Popover>
-    {admin?.available && admin.protected && <AdminUnlockDialog admin={admin} open={asking} onOpenChange={setAsking} onUnlocked={() => { setAsking(false); void run(async () => {}); }}
+    {admin?.available && admin.protected && <AdminUnlockDialog state={state} open={asking} onOpenChange={setAsking} onUnlocked={() => { setAsking(false); void run(async () => {}); }}
       description="Les réglages réservés à l’administrateur apparaissent dans chaque page."/>}
-    {required && <ChooseAdminCodeDialog state={state} open={choosing} onOpenChange={setChoosing} onChosen={() => { setChoosing(false); void run(async () => {}); }}/>}
+    {admin?.available && admin.protected && <AddAdminKeyDialog state={state} open={adding} onOpenChange={setAdding} onAdded={() => { setAdding(false); void run(async () => {}); }}/>}
+    {required && <ChooseAdminCodeDialog state={state} open={choosing} onOpenChange={setChoosing} onChosen={() => { setChoosing(false); if (keyNext(state)) setAdding(true); void run(async () => {}); }}/>}
     {changing && vault && <ChangeSecret state={state} busy={busy} run={run} minSecret={vault.minSecret ?? 0} keyOffered={!!vault.keyOffered} hasKey={!!vault.key}
       keyRequired={!!vault.keyRequired} minKeyCode={vault.minKeyCode ?? 0} startOpen hideTrigger onClosed={() => setChanging(false)} onDone={() => toast.success('Code de déverrouillage changé.')}/>}
   </>;

@@ -146,7 +146,11 @@ func setPolicy(store *policystore.Store, person string, r *agentv1.Request) (boo
 			return false, err
 		}
 	}
-	changed, err := store.Set(person, p)
+	set := store.Set
+	if r.ConfirmIsletWithdrawal {
+		set = store.SetConfirmed
+	}
+	changed, err := set(person, p)
 	if changed {
 		log.Printf("policy-person-changed for=%s%s", person, imputed())
 	}

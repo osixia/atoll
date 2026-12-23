@@ -14,6 +14,7 @@ type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<
 export function IsletWhere({state, environment: e, opening = false}: {state: State; environment: EnvironmentStatus; opening?: boolean}) {
   if (opening) return <Underway text="Ouverture…"/>;
   if (e.operation) return <Underway text={operationTitles[e.operation]}/>;
+  if (state.storagePaused?.includes(e.id)) return 'En pause, presque plus de place';
   return placeText(state, e, true);
 }
 

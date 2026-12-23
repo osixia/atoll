@@ -12,7 +12,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-sound-relay /usr/libexec/osixia-atoll/osixia-atoll-sound-relay flags=(complain) {
+profile osixia-atoll-sound-relay /usr/libexec/osixia-atoll/osixia-atoll-sound-relay flags=(complain, attach_disconnected) {
   /usr/libexec/osixia-atoll/osixia-atoll-sound-relay rm,
   owner @{PROC}/@{pid}/attr/apparmor/current r,
   /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,

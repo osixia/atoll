@@ -324,6 +324,8 @@ const (
 	// such as a vendor-specific device that may hide a network function.
 	KindOther   = devices.KindOther
 	KindUnknown = devices.KindUnknown
+	// KindSecurityKey is only shown (devices.ShownKind).
+	KindSecurityKey = devices.KindSecurityKey
 )
 
 // Device buses.
@@ -447,12 +449,18 @@ func (h Hardening) Keep(allowed []string, d Device) []string {
 
 // USBAddress is where a USB device is plugged now: its bus and device
 // numbers, which the kernel gives again at each plug, or for a device of the
-// USB system VM its bus identifier there, such as "1-2" (ARCHITECTURE.md
+// USB system VM its reference there (agentipc.USBRef, ARCHITECTURE.md
 // 11.6.1).
 type USBAddress struct {
 	Bus, Device int
-	VM          string
+	// Mark tells a device of the computer from another at the same address
+	// (agentipc.HostUSBMark): osixia-atoll-agent gives no other one.
+	Mark string
+	VM   string
 }
+
+// Place is the address alone, by which the VMs name what they hold.
+func (a USBAddress) Place() USBAddress { a.Mark = ""; return a }
 
 // IsInput reports whether a kind is a keyboard or a mouse.
 func IsInput(kind string) bool { return kind == KindKeyboard || kind == KindMouse }
@@ -465,9 +473,17 @@ func IsInput(kind string) bool { return kind == KindKeyboard || kind == KindMous
 // the environments by identifier, never by their name, which changes. A USB device is present while plugged; a
 // Bluetooth device while connected, which requires pairing.
 type Device struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Kind string `json:"kind"`
+	ID string `json:"id"`
+	// Name is the type this computer recognises, Announced the name the device
+	// gives itself, shown apart, and Label what a sentence calls it
+	// (LabelDevices).
+	Name      string `json:"name"`
+	Announced string `json:"announced,omitempty"`
+	Label     string `json:"label"`
+	Kind      string `json:"kind"`
+	// SecurityKey tells it is shown as a security key, its Kind, which the
+	// rules follow, unchanged (devices.ShownKind).
+	SecurityKey bool `json:"securityKey,omitempty"`
 	// Identity is what the device declares about itself, for the lists of
 	// rules (DeviceRef).
 	Identity string   `json:"identity"`

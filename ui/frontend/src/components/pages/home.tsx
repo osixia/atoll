@@ -27,6 +27,7 @@ import { inOrder } from '@/lib/home-order';
 import { Spinner } from '@/components/ui/spinner';
 import { CardDecor, cardSurface, skyOf } from '@/components/card-decor';
 import { RequiredIslets } from '@/components/required-islets';
+import { WithdrawnIslets } from '@/components/withdrawn-islets';
 
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
@@ -71,8 +72,11 @@ export function HomePage({state, busy, run, navigate}: {state: State; busy: bool
     saveOrder({archipelagos: groups, environments: ids.map(id => groupOf(state, id) === group ? members[index++] : id)});
   };
   const arranging = busy || !!pendingOrder || state.environments.some(e => !!e.operation);
-  if (state.environments.length === 0 && !state.requiredIslets?.length) return <FirstIslet state={state}/>;
+  if (state.environments.length === 0 && !state.requiredIslets?.length) return state.withdrawnIslets?.length
+    ? <div className={cn('grid content-start gap-6', hidden && 'hidden')}><WithdrawnIslets state={state} busy={busy} run={run}/><FirstIslet state={state}/></div>
+    : <FirstIslet state={state}/>;
   return <div className={cn('grid content-start gap-6', hidden && 'hidden')}>
+    <WithdrawnIslets state={state} busy={busy} run={run}/>
     <RequiredIslets state={state}/>
     {saving && <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-3.5"/>Enregistrement…</span>}
     <HomeArrangement state={state} groups={groups} ids={ids} busy={arranging}

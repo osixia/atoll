@@ -125,7 +125,7 @@ if [[ ${1:-} == stop ]]; then
 	exit 0
 fi
 docker import rootfs.tar "$name" >/dev/null
-docker run -d --name "$name" --cap-add NET_ADMIN --tmpfs /var/run \
+docker run -d --name "$name" --cap-add NET_ADMIN --tmpfs /run/strongswan \
 	-p 500:500/udp -p 4500:4500/udp -v "$PWD/swanctl:/etc/swanctl:ro" \
 	--entrypoint /usr/lib/ipsec/charon "$name" >/dev/null
 for _ in $(seq 50); do

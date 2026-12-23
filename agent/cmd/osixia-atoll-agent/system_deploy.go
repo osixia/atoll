@@ -424,6 +424,7 @@ func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
 	go func() {
 		if err := u.publishPrepared(ctx); err != nil {
 			log.Printf("system update: prepared version not published for its trial: %v", err)
+			auditSystemUpdate("publish", m.Version, "failed")
 			return
 		}
 		_ = u.scheduleSystem(m.Version, true)

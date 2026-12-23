@@ -24,12 +24,15 @@ sysvm_modules virtio_net wireguard virtio-rng nft_chain_nat nft_masq nf_conntrac
 # kernel, its sockets, its control (vici), why a tunnel fails
 # (error-notify, of libcharon-extra-plugins), certificates and keys,
 # OpenSSL for the crypto, and EAP for the account of a person. A tunnel per VTI
-# interface, as one per WireGuard interface: ip_vti needs IPv4 alone, where
-# xfrm_interface asks for IPv6, absent from the kernel of the system VMs
-# (decided on 17 November 2026); the ciphers of ESP that the kernel of the
-# distribution does not build in.
+# interface, from its own address, as one per WireGuard interface: ip_vti
+# needs IPv4 alone, where xfrm_interface asks for IPv6, absent from the
+# kernel of the system VMs (decided on 17 November 2026); the ciphers of ESP that the kernel of the
+# distribution does not build in, AES-GCM, which charon proposes first,
+# included, chacha for ChaCha20-Poly1305 and authencesn for the long sequence
+# numbers of the ciphers without their own integrity: the VM has no modprobe
+# to load what is missing.
 sysvm_packages strongswan-charon strongswan-libcharon libstrongswan strongswan-swanctl libcharon-extra-plugins libcharon-extauth-plugins openssl-provider-legacy
 sysvm_ipsec kernel-netlink socket-default vici error-notify nonce random openssl x509 pem pkcs1 pkcs8 pubkey constraints revocation eap-identity eap-mschapv2 eap-tls
 sysvm_tools /usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so
-sysvm_modules xfrm_user ip_vti esp4 authenc echainiv chacha20poly1305 aesni_intel
+sysvm_modules xfrm_user ip_vti esp4 authenc echainiv seqiv gcm ctr chacha chacha20poly1305 authencesn aesni_intel
 sysvm_finish "VPN VM"

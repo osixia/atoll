@@ -19,7 +19,7 @@ func securityKey(busID string) *usbvmv1.Device {
 func TestKeyboardOfIsletDeviceNeverTypes(t *testing.T) {
 	for _, atStart := range []bool{true, false} {
 		replayed := 0
-		m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+		m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 			return fakeReplay{&replayed}, nil
 		}}
 		wait := fakeClock(m)
@@ -40,7 +40,7 @@ func TestKeyboardOfIsletDeviceNeverTypes(t *testing.T) {
 		if state != agentv1.InputState_INPUT_STATE_WAITING || code != "" {
 			t.Fatalf("at start %v: state %s, code %q", atStart, state, code)
 		}
-		if m.Accept("1-2") == nil || m.Refuse("1-2") == nil {
+		if m.Accept(refOf(m, "1-2")) == nil || m.Refuse(refOf(m, "1-2")) == nil {
 			t.Fatalf("at start %v: answered", atStart)
 		}
 		press(m, 5, "123456")
@@ -60,6 +60,7 @@ func TestSecurityKeyWithoutReaderCannotType(t *testing.T) {
 	kbd := usbKeyboard("1-2", "keyboard")
 	replayed := 0
 	m := &Manager{
+		Passes:        allPass,
 		BootAdmits:    func(id string) bool { return id == identity(key) },
 		FirstKeyboard: func() bool { return true },
 		newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
@@ -77,13 +78,16 @@ func TestSecurityKeyWithoutReaderCannotType(t *testing.T) {
 	if ids, _ := m.SecurityKeys(); len(ids) != 1 {
 		t.Fatal("FIDO function unavailable to the vault")
 	}
-	if m.inputState(key.BusId) != agentv1.InputState_INPUT_STATE_UNSPECIFIED || m.codeOf(key.BusId) != "" || m.Accept(key.BusId) == nil {
+	if m.inputState(key.BusId) != agentv1.InputState_INPUT_STATE_UNSPECIFIED || m.codeOf(key.BusId) != "" || m.Accept(refOf(m, key.BusId)) == nil {
 		t.Fatal("security key offered keyboard admission")
 	}
 	send(keys(1))
 	send(announce(2, kbd.BusId, usbvmv1.InputKind_INPUT_KIND_KEYBOARD))
 	// The driver may stop reporting FIDO while the key remains plugged in.
 	m.set(true, []*usbvmv1.Device{usbKeyboard(key.BusId, key.Serial), kbd})
+	if d := m.Agent().Devices; !d[0].SecurityKey || d[1].SecurityKey {
+		t.Fatal("security key not told to the interface")
+	}
 	send(keys(1))
 	if replayed != 0 {
 		t.Fatal("security key typed on the host")

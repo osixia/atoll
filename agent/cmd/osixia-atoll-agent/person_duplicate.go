@@ -91,6 +91,7 @@ func (t *policyTransfer) duplicatePerson(ctx context.Context, r *agentv1.Request
 	spool := &localModel{root: root, dir: dir}
 	var omitted referenceOmissions
 	folder, password, err := t.exportTo(ctx, r, &omitted, spool, true)
+	err = spool.hold.end(err)
 	if err != nil {
 		return nil, "", err
 	}
@@ -127,6 +128,8 @@ func (t *policyTransfer) duplicatePerson(ctx context.Context, r *agentv1.Request
 type localModel struct {
 	root *os.Root
 	dir  string
+	// hold is the room of a duplication, until the copy is whole.
+	hold *roomHold
 }
 
 func (k *localModel) Dir() string                                   { return "local" }
@@ -134,9 +137,6 @@ func (k *localModel) BeginExport(_, _ string) (exportWriter, error) { return k, 
 func (k *localModel) Write(ctx context.Context, name string, source io.Reader, size int64) error {
 	if name == "." || path.Base(name) != name || size < 0 {
 		return errors.New("Nom de préparation invalide.")
-	}
-	if err := checkTransferSpace(k.dir, size); err != nil {
-		return err
 	}
 	f, err := k.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
 	if err != nil {

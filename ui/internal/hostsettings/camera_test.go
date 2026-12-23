@@ -39,21 +39,21 @@ func TestCameraExclusiveAssignmentAndRevocation(t *testing.T) {
 	if got := h.PeripheralLevel(h.Snapshot(), "debian", settings.BusUSB); got == settings.PeripheralPending {
 		t.Fatal("camera advertised as pending USB")
 	}
-	if err := h.AttachDevice("usb-1-1", "ubuntu"); err == nil {
+	if err := h.AttachDevice(usbID(h, "1-1"), "ubuntu"); err == nil {
 		t.Fatal("camera given to a stopped VM")
 	}
 	// The dedicated camera permission is independent of generic USB.
 	if err := h.Harden(settings.Hardening{Bus: func(string, string) bool { return false }}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.DetachDevice("usb-1-1"); err != nil {
+	if err := h.DetachDevice(usbID(h, "1-1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.AttachDevice("usb-1-1", "debian"); err != nil {
+	if err := h.AttachDevice(usbID(h, "1-1"), "debian"); err != nil {
 		t.Fatal(err)
 	}
 	p.running = []string{"debian", "ubuntu"}
-	if err := h.AttachDevice("usb-1-1", "ubuntu"); err != nil {
+	if err := h.AttachDevice(usbID(h, "1-1"), "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
 	if p.holders[address] != "ubuntu" || h.Snapshot().Devices[0].Attached != "ubuntu" {
@@ -85,10 +85,10 @@ func TestCameraExclusiveAssignmentAndRevocation(t *testing.T) {
 	if len(p.holders) != 0 || h.Snapshot().Devices[0].Attached != "" {
 		t.Fatal("camera stayed attached after revocation")
 	}
-	if err := h.AttachDevice("usb-1-1", "ubuntu"); err == nil {
+	if err := h.AttachDevice(usbID(h, "1-1"), "ubuntu"); err == nil {
 		t.Fatal("forbidden camera attached")
 	}
-	if err := h.AttachDevice("usb-1-1", "debian"); err != nil {
+	if err := h.AttachDevice(usbID(h, "1-1"), "debian"); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Harden(settings.Hardening{Station: func(d settings.Device) string {

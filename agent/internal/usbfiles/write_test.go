@@ -166,7 +166,7 @@ func TestWriteKeepsPartition(t *testing.T) {
 				}
 				return &usbvmv1.FileWritten{Path: path, DiskSequence: sequence}, nil
 			}
-			w, err := usbvm.NewWrite(send, func() bool { return false }, "1-2", dir)
+			w, err := usbvm.NewWrite(send, func() error { return nil }, "1-2", dir)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -55,6 +55,11 @@ func newComputerKey() (key, request string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	return keyAndRequest(private)
+}
+
+// keyAndRequest gives private, PKCS #8 in PEM, and its request.
+func keyAndRequest(private *ecdsa.PrivateKey) (key, request string, err error) {
 	der, err := x509.MarshalPKCS8PrivateKey(private)
 	if err != nil {
 		return "", "", err
@@ -89,30 +94,48 @@ var errCertificate = errors.New("Ce certificat n’est pas celui de cet ordinate
 // one PEM block or DER: its key, and in force; it gives it in PEM, nothing
 // else of the file, and until when it holds.
 func computerCertificate(data []byte, key *ecdsa.PrivateKey, now time.Time) (string, time.Time, error) {
+	cert, err := certificateOf(data, key)
+	if err == nil {
+		err = inForce(cert, now)
+	}
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})), cert.NotAfter, nil
+}
+
+// certificateOf reads the certificate data, one PEM block or DER, and
+// checks that it bears key.
+func certificateOf(data []byte, key *ecdsa.PrivateKey) (*x509.Certificate, error) {
 	if len(data) == 0 || len(data) > MaxCA {
-		return "", time.Time{}, errCertificate
+		return nil, errCertificate
 	}
 	der := data
 	if block, rest := pem.Decode(data); block != nil {
 		if block.Type != "CERTIFICATE" || len(trimSpace(rest)) != 0 {
-			return "", time.Time{}, errCertificate
+			return nil, errCertificate
 		}
 		der = block.Bytes
 	}
 	cert, err := x509.ParseCertificate(der)
 	if err != nil {
-		return "", time.Time{}, errCertificate
+		return nil, errCertificate
 	}
 	if public, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || !public.Equal(&key.PublicKey) {
-		return "", time.Time{}, errCertificate
+		return nil, errCertificate
 	}
+	return cert, nil
+}
+
+// inForce tells why cert does not hold at now, nil when it does.
+func inForce(cert *x509.Certificate, now time.Time) error {
 	if now.After(cert.NotAfter) {
-		return "", time.Time{}, errors.New("Ce certificat n’est plus valable : demandez-en un nouveau à l’administrateur.")
+		return errors.New("Ce certificat n’est plus valable : demandez-en un nouveau à l’administrateur.")
 	}
 	if now.Add(24 * time.Hour).Before(cert.NotBefore) {
-		return "", time.Time{}, errors.New("Ce certificat n’est pas encore valable : vérifiez la date de cet ordinateur.")
+		return errors.New("Ce certificat n’est pas encore valable : vérifiez la date de cet ordinateur.")
 	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), cert.NotAfter, nil
+	return nil
 }
 
 func trimSpace(b []byte) []byte {
@@ -158,11 +181,14 @@ func (s *Service) enrol(key string, addresses []string, certificate []byte) erro
 }
 
 // OrgRequest gives the request of this computer for the private network of
-// the policy key, public, as a file for its administrator: its name and
-// content.
+// the policy key, or for that of the computer itself (ComputerVPNID),
+// public, as a file for its administrator: its name and content.
 func (s *Service) OrgRequest(key string) (string, []byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if key == ComputerVPNID {
+		return s.computerRequest()
+	}
 	i := slices.IndexFunc(s.state.Vpns, func(v *agentv1.Vpn) bool { return v.Policy == key })
 	if key == "" || i < 0 {
 		return "", nil, errors.New("Réseau privé de l’organisation inconnu.")

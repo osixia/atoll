@@ -167,23 +167,25 @@ func (s *Service) PolicyChanged(ctx context.Context) error {
 	defer s.mu.Unlock()
 	s.refreshBounds()
 	// The private networks of the organisation follow it.
+	// Not saved, they are applied all the same: what the policy now closes
+	// never waits for the space of the person.
+	var unsaved error
 	if changed, err := s.reconcileGiven(); err != nil {
 		log.Printf("network: private networks of the policy: %v", err)
 	} else if changed {
-		if err := s.save(); err != nil {
-			return err
-		}
+		unsaved = s.save()
 	}
 	// And that of the computer, its configuration (computer.go).
+	s.dropComputerUses()
 	if err := s.derive(); err != nil {
 		log.Printf("network: private networks not derived again: %v", err)
 	}
 	if s.stopped {
-		return nil
+		return unsaved
 	}
 	s.driver.SetLocal(s.localNetwork())
 	s.driver.SetTunnelsOnly(s.tunnelsOnly())
 	s.driver.SetCut(s.cut())
 	s.driver.SetMedia(s.noWired(), s.noWifi())
-	return s.driver.Apply(ctx, s.vpns())
+	return errors.Join(unsaved, s.driver.Apply(ctx, s.vpns()))
 }

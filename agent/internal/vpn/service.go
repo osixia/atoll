@@ -3,6 +3,7 @@ package vpn
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -108,7 +109,19 @@ type Service struct {
 	// gives now, with its key (computer.go), read at each derivation; nil,
 	// or giving nil, none.
 	Computer func() *ComputerNet
-	bounds   map[string]Bound
+	// computerCertificate is the certificate of that network, of IKEv2, when
+	// the connections were last derived, nil without one in force
+	// (computerTurned).
+	computerCertificate *x509.Certificate
+	// dropUnsaved: the uses of the computer erased from the state are still
+	// in the space of the person (dropComputerUses); dropFailed, told once.
+	dropUnsaved, dropFailed bool
+	// mark is the mark of the computer (computer_mark.go), markUnsaved until
+	// written, markFailed told once; markGiven: drawn for the network the
+	// computer has now.
+	mark                               string
+	markUnsaved, markFailed, markGiven bool
+	bounds                             map[string]Bound
 	// PortalTap is where the captive portal VM plugs, behind the firewall VM,
 	// given to the interface as the tap of PortalEnvironment.
 	PortalTap string
@@ -126,6 +139,8 @@ type Service struct {
 	// effective is what the engines apply, derived from the state (derive),
 	// whose links they keep up to date.
 	effective []*agentv1.Vpn
+	// said is what the audit journal last said of each tunnel (audit.go).
+	said map[string]string
 	// running are the environments whose VM runs, once the interface told
 	// (runningKnown); until then, every one is taken as running.
 	running      []string
@@ -138,6 +153,7 @@ func Open(path string, envs []string, driver Driver) (*Service, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	s.openComputerMark(err != nil)
 	if err == nil {
 		if len(b) > 256<<10 {
 			return nil, errors.New("agent state too large")
@@ -156,6 +172,10 @@ func Open(path string, envs []string, driver Driver) (*Service, error) {
 	if files := openPersonal(path); files != nil {
 		s.personal = files
 		s.takePersonal(files)
+		s.dropComputerUses()
+		if err := s.derive(); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -199,8 +219,12 @@ const personalFile = "network-state.pb"
 func (s *Service) Reload(ctx context.Context, files personaldir.Files) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dropUnsaved, s.dropFailed = false, false
 	s.takePersonal(files)
 	s.personal = files
+	// Given to the computer before it had its own network: erased first,
+	// nothing is derived nor saved with them.
+	s.dropComputerUses()
 	// The networks their policy gives, made or kept in their space.
 	if changed, err := s.reconcileGiven(); err != nil {
 		log.Printf("network: private networks of the policy: %v", err)
@@ -208,6 +232,9 @@ func (s *Service) Reload(ctx context.Context, files personaldir.Files) error {
 		if err := s.save(); err != nil {
 			log.Printf("network: private networks of the policy not kept: %v", err)
 		}
+	}
+	if err := s.derive(); err != nil {
+		log.Printf("network: private networks not derived again: %v", err)
 	}
 	s.refreshBounds()
 	if s.stopped {
@@ -340,11 +367,17 @@ func (s *Service) save() error {
 	if err := s.savePersonal(person); err != nil {
 		return err
 	}
+	s.dropUnsaved, s.dropFailed = false, false
 	b, err := proto.Marshal(computer)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(s.path)
+	return writeState(s.path, b)
+}
+
+// writeState writes b at path at once, reserved to root.
+func writeState(path string, b []byte) error {
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -366,7 +399,7 @@ func (s *Service) save() error {
 	if err != nil {
 		return err
 	}
-	if err = os.Rename(f.Name(), s.path); err != nil {
+	if err = os.Rename(f.Name(), path); err != nil {
 		return err
 	}
 	d, err := os.Open(dir)
@@ -643,9 +676,11 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		v := proto.Clone(r.Vpn).(*agentv1.Vpn)
 		v.Policy = ""
-		// By this computer, IKEv2 comes from the policy alone.
+		// By this computer, IKEv2 comes from the policy, or from the
+		// configuration of the computer (computer.go).
 		if v.Ikev2 != nil {
 			v.Ikev2.Computer, v.Ikev2.PrivateKey, v.Ikev2.Certificate = false, "", ""
+			v.Ikev2.CertificateRequest, v.Ikev2.CertificateUntil = "", 0
 		}
 		ike := v.Ikev2 != nil
 		if ike && r.ImportConfig != "" {
@@ -814,11 +849,17 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		// The computer uses the networks of the policy alone: one of the
 		// person is in their space, absent before it opens (split.go).
+		if kept, setBy := s.computerKept(); kept && slices.ContainsFunc(r.Uses, hostUse) {
+			return errComputerUse(setBy)
+		}
 		if slices.ContainsFunc(r.Uses, hostUse) && !s.ofPolicy(r.Id) {
 			return errors.New("Cet ordinateur n’utilise que les réseaux privés de son organisation.")
 		}
 		*uses = r.Uses
 	case agentv1.Action_ACTION_SET_ENABLED:
+		if kept, setBy := s.computerKept(); kept && r.Environment == HostEnvironment {
+			return errComputerUse(setBy)
+		}
 		uses, err := s.usesOf(r.Id)
 		if err != nil {
 			return err
@@ -977,7 +1018,10 @@ func (s *Service) Run(ctx context.Context) error {
 			s.driver.Moved()
 			s.driver.Retry()
 		}
-		err := s.driver.Refresh(ctx, s.vpns())
+		if s.dropUnsaved || s.markUnsaved {
+			s.dropComputerUses()
+		}
+		err := s.refresh(ctx)
 		// A key or an address of the server of a page, learned or changed,
 		// is kept with its private network.
 		if learned(s.state, s.effective) {
@@ -1000,6 +1044,7 @@ func (s *Service) Run(ctx context.Context) error {
 				return fmt.Errorf("%v; closing: %w", err, blockErr)
 			}
 		}
+		s.auditTunnels()
 		differs := !proto.Equal(before, s.snapshot())
 		s.mu.Unlock()
 		// A tunnel that came up or went down: the interface learns it now.
@@ -1007,6 +1052,19 @@ func (s *Service) Run(ctx context.Context) error {
 			s.Changed()
 		}
 	}
+}
+
+// refresh refreshes the tunnels, or derives and applies them again when the
+// certificate of the computer came into force or expired. Called with s.mu
+// held.
+func (s *Service) refresh(ctx context.Context) error {
+	if !s.computerTurned() {
+		return s.driver.Refresh(ctx, s.vpns())
+	}
+	if err := s.derive(); err != nil {
+		return err
+	}
+	return s.driver.Apply(ctx, s.vpns())
 }
 
 // Shutdown waits for an in-flight change, then closes the gate permanently

@@ -30,6 +30,8 @@ type fakeRelay struct {
 	src     string
 }
 
+func init() { convertDir = "/nonexistent/convertvm" }
+
 func testSends(t *testing.T) (*fileSends, chan *fakeRelay) {
 	t.Helper()
 	dir := t.TempDir()

@@ -29,7 +29,7 @@ type exportDiskInput struct {
 // prepareClosedDisks copies only the selected disks into the encrypted
 // workspace. Conversion runs in the vault service under its dedicated UID.
 // Paths returned here are relative to the workspace descriptor.
-func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policybundle.Person, uid uint32, source *transferfiles.Tree, workspace string, files []transferfiles.File) (*transferfiles.Tree, map[string]transferfiles.File, error) {
+func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policybundle.Person, uid uint32, source *transferfiles.Tree, workspace string, files []transferfiles.File) (_ *transferfiles.Tree, _ map[string]transferfiles.File, err error) {
 	byPath := make(map[string]transferfiles.File, len(files))
 	for _, file := range files {
 		byPath[file.Path] = file
@@ -78,6 +78,12 @@ func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policyb
 	if workBytes > uint64(portable.MaxBytes) {
 		return nil, nil, errors.New("Les disques sélectionnés demandent trop de place pour cet export.")
 	}
+	// Held until its files are all written in the workspace.
+	ctx, hold, err := computerRoom.take(ctx, computerRoom.common(workBytes)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = hold.end(err) }()
 	reply, err := t.vaults.call(ctx, &vaultv1.Request{
 		Operation: vaultv1.Operation_OPERATION_OPEN_EXPORT_WORK, Uid: uid, Person: person.Key, WorkBytes: workBytes,
 	})

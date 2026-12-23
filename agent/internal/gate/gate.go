@@ -305,7 +305,8 @@ func (g *Gate) Rules(plan *fwvmv1.Plan) string {
 	}
 	// The VPN VM: on its clear side, the firewall only takes the answers to
 	// its own questions, to the DNS of the tunnels; its encrypted side
-	// reaches the servers of its tunnels only, masked. This bounds its
+	// reaches the servers of its tunnels only, each from the address of its
+	// tunnel, masked. This bounds its
 	// destinations; a compromised VPN VM can still put clear data in that
 	// allowed UDP traffic (security review R5).
 	if !closed {
@@ -314,13 +315,22 @@ func (g *Gate) Rules(plan *fwvmv1.Plan) string {
 			out = fmt.Sprintf("oifname %q ", g.Uplink)
 		}
 		rule("input iifname %q ct state established,related accept", clear)
+		var sources []string
 		for _, s := range plan.Servers {
-			if server, err := netip.ParseAddrPort(s); err == nil {
-				rule("forward iifname %q %sip saddr %s ip daddr %s udp dport %d accept", vpnvm.EncryptedTap, out, vpnvm.EncryptedVM, server.Addr(), server.Port())
+			server, err1 := netip.ParseAddrPort(s.Endpoint)
+			source, err2 := netip.ParseAddr(s.Source)
+			if err1 != nil || err2 != nil {
+				continue
+			}
+			rule("forward iifname %q %sip saddr %s ip daddr %s udp dport %d accept", vpnvm.EncryptedTap, out, source, server.Addr(), server.Port())
+			if !slices.Contains(sources, source.String()) {
+				sources = append(sources, source.String())
 			}
 		}
-		rule("forward oifname %q ip daddr %s ct state established,related accept", vpnvm.EncryptedTap, vpnvm.EncryptedVM)
-		rule("postrouting %sip saddr %s masquerade", out, vpnvm.EncryptedVM)
+		for _, source := range sources {
+			rule("forward oifname %q ip daddr %s ct state established,related accept", vpnvm.EncryptedTap, source)
+			rule("postrouting %sip saddr %s masquerade", out, source)
+		}
 	}
 	// Unknown or stale links stay closed, even when the environments change.
 	for _, prefix := range []string{"at-env*", "at-vpn*"} {

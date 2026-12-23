@@ -13,6 +13,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/usbdev"
 	"github.com/osixia/atoll/agent/internal/usbvm"
+	"github.com/osixia/atoll/agent/internal/vminit"
 )
 
 // aplay plays and records the raw sound osixia-atoll-agent relays (alsa-utils,
@@ -75,7 +76,7 @@ func serveAudio(stream *os.File, busID string, play bool) error {
 	}
 	cmd := exec.Command(tool, "-q", "-t", "raw", "-f", "S16_LE", "-r", strconv.Itoa(usbvm.AudioRate),
 		"-c", strconv.Itoa(channels), "-D", fmt.Sprintf("plughw:%d,%d", card, device), "-")
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = vminit.Console()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: redirectUID, Gid: redirectUID, NoSetGroups: true}}
 	var in io.WriteCloser
 	var out io.ReadCloser

@@ -461,6 +461,11 @@ func (a *abilities) follow() {
 		case <-events:
 		default:
 		}
+		// Each plugging has its own address on the computer: one missed in
+		// between shows still.
+		if changed := hostUSBEvent.Load(); changed != nil {
+			(*changed)()
+		}
 		a.refresh()
 	}
 }

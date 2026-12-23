@@ -3,9 +3,8 @@ package preferences
 import "errors"
 
 // Waves is how the waves drawn behind the interface show: in the bar, the
-// pages, the veil, the creation tool, the background of the screens and the
-// banner of the captive portal. Still, they no longer drift; hidden, they
-// are not drawn at all.
+// pages, the veil, the creation tool and the background of the screens. Still,
+// they no longer drift; hidden, they are not drawn at all.
 type Waves struct {
 	Still  bool `json:"still"`
 	Hidden bool `json:"hidden"`

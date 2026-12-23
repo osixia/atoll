@@ -52,13 +52,17 @@ func SWTPM(t *testing.T) string {
 			t.Log(log.String())
 		}
 	})
-	deadline := time.Now().Add(3 * time.Second)
+	// The socket is there before swtpm listens on it: only a connection taken
+	// tells that it started, late on a busy computer.
+	deadline := time.Now().Add(15 * time.Second)
 	for {
-		if _, err = os.Stat(socket); err == nil {
+		probe, err := net.Dial("unix", socket)
+		if err == nil {
+			probe.Close()
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("swtpm did not start")
+			t.Fatalf("swtpm did not start: %v", err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

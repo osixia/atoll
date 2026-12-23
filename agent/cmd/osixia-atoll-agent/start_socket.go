@@ -50,6 +50,7 @@ var startActions = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_USE_ORGANIZATION_FILE: true,
 	agentv1.Action_ACTION_READ_DISPLAYS:         true,
 	agentv1.Action_ACTION_RESET_TPM_LOCKOUT:     true,
+	agentv1.Action_ACTION_CANCEL_ADMIN_KEY:      true,
 	agentv1.Action_ACTION_START_ACTIVITY:        true,
 	agentv1.Action_ACTION_SET_INPUT:             true,
 	agentv1.Action_ACTION_POLICY_FILE:           true,

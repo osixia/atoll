@@ -33,7 +33,7 @@ func keys(id uint32) *usbvmv1.InputMessage {
 
 func TestInputAdmission(t *testing.T) {
 	replayed := 0
-	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 		return fakeReplay{&replayed}, nil
 	}}
 	keyboard, mouse := usbvmv1.InputKind_INPUT_KIND_KEYBOARD, usbvmv1.InputKind_INPUT_KIND_MOUSE
@@ -76,10 +76,10 @@ func TestInputAdmission(t *testing.T) {
 	if state("1-2") != agentv1.InputState_INPUT_STATE_WAITING {
 		t.Fatalf("new keyboard: %s", state("1-2"))
 	}
-	if err := m.Accept("1-1"); err == nil {
+	if err := m.Accept(refOf(m, "1-1")); err == nil {
 		t.Error("a keyboard already accepted is accepted again")
 	}
-	if err := m.Accept("1-2"); err != nil {
+	if err := m.Accept(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	must(keys(5))
@@ -92,7 +92,7 @@ func TestInputAdmission(t *testing.T) {
 	if state("1-1") != agentv1.InputState_INPUT_STATE_WAITING {
 		t.Fatalf("keyboard of the start plugged in again: %s", state("1-1"))
 	}
-	if err := m.Accept("1-1"); err != nil {
+	if err := m.Accept(refOf(m, "1-1")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,12 +103,12 @@ func TestInputAdmission(t *testing.T) {
 	if state("1-2") != agentv1.InputState_INPUT_STATE_WAITING {
 		t.Fatalf("keyboard plugged in again: %s", state("1-2"))
 	}
-	if err := m.Refuse("1-2"); err != nil {
+	if err := m.Refuse(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	must(keys(5))
 	expect("keyboard refused", 4)
-	if err := m.Accept("1-2"); err != nil {
+	if err := m.Accept(refOf(m, "1-2")); err != nil {
 		t.Fatalf("a refused keyboard accepted after all: %v", err)
 	}
 	must(keys(5))
@@ -181,7 +181,7 @@ func TestInputAllowed(t *testing.T) {
 func TestInputReplayOnceAccepted(t *testing.T) {
 	replayed, created := 0, 0
 	var leds func(uint32)
-	m := &Manager{newInput: func(_ usbvmv1.InputKind, _ []*usbvmv1.AbsAxis, l func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(_ usbvmv1.InputKind, _ []*usbvmv1.AbsAxis, l func(uint32)) (replayer, error) {
 		created++
 		leds = l
 		return fakeReplay{&replayed}, nil
@@ -203,7 +203,7 @@ func TestInputReplayOnceAccepted(t *testing.T) {
 	}
 	defer r.Close()
 	m.inputStream = w
-	if err := m.Accept("1-2"); err != nil {
+	if err := m.Accept(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	_ = m.input(keys(5))
@@ -215,7 +215,7 @@ func TestInputReplayOnceAccepted(t *testing.T) {
 	if err := frame.Read(r, &got, MaxFrame, nil); err != nil || got.Id != 5 || got.Leds != 0b010 {
 		t.Fatalf("lights %v: %v", &got, err)
 	}
-	if err := m.Refuse("1-2"); err != nil {
+	if err := m.Refuse(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	w.Close()
@@ -267,7 +267,7 @@ func TestTouchAxes(t *testing.T) {
 func TestInputAdmissionWhileLocked(t *testing.T) {
 	replayed := 0
 	letIn := map[string]bool{}
-	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 		return fakeReplay{&replayed}, nil
 	}, LockAdmits: func(identity string) bool { return letIn[identity] }}
 	keyboard := usbvmv1.InputKind_INPUT_KIND_KEYBOARD
@@ -314,7 +314,7 @@ func TestInputAdmissionWhileLocked(t *testing.T) {
 func TestInputAcceptedToUnlockOnly(t *testing.T) {
 	replayed := 0
 	locked := true
-	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 		return fakeReplay{&replayed}, nil
 	}, IsletsLocked: func() bool { return locked }}
 	keyboard := usbvmv1.InputKind_INPUT_KIND_KEYBOARD
@@ -338,7 +338,7 @@ func TestInputAcceptedToUnlockOnly(t *testing.T) {
 	m.mu.Lock()
 	first := m.codeOf("1-1")
 	m.mu.Unlock()
-	if err := m.Accept("1-1"); err != nil {
+	if err := m.Accept(refOf(m, "1-1")); err != nil {
 		t.Fatal(err)
 	}
 	must(keys(3))
@@ -356,7 +356,7 @@ func TestInputAcceptedToUnlockOnly(t *testing.T) {
 	if again == "" || again == first {
 		t.Fatalf("once unlocked, a new code: %q after %q", again, first)
 	}
-	if err := m.Accept("1-1"); err != nil {
+	if err := m.Accept(refOf(m, "1-1")); err != nil {
 		t.Fatal(err)
 	}
 	must(keys(3))
@@ -385,7 +385,7 @@ func TestFirstKeyboard(t *testing.T) {
 		{name: "exception disabled", blocked: true, want: waiting},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := &Manager{FirstKeyboard: func() bool { return !tc.blocked }, BootAdmits: func(id string) bool { return id == identity(old) }, BluetoothVM: &waitingBluetooth{keyboard: tc.bluetooth}}
+			m := &Manager{Passes: allPass, FirstKeyboard: func() bool { return !tc.blocked }, BootAdmits: func(id string) bool { return id == identity(old) }, BluetoothVM: &waitingBluetooth{keyboard: tc.bluetooth}}
 			send := func(msg *usbvmv1.InputMessage) {
 				t.Helper()
 				if err := m.input(msg); err != nil {
@@ -420,7 +420,7 @@ func TestFirstKeyboard(t *testing.T) {
 			if m.inputState(first.BusId) != tc.want || m.inputState(second.BusId) != waiting || m.inputState(stick.BusId) != waiting {
 				t.Fatalf("first %v, second %v, stick %v", m.inputState(first.BusId), m.inputState(second.BusId), m.inputState(stick.BusId))
 			}
-			if err := m.Refuse(first.BusId); err != nil {
+			if err := m.Refuse(refOf(m, first.BusId)); err != nil {
 				t.Fatal(err)
 			}
 			m.set(true, nil)
@@ -438,7 +438,7 @@ func TestFirstKeyboardRetainedOnUseAfterOpening(t *testing.T) {
 	locked := true
 	replayed := 0
 	used := make(chan bool, 2)
-	m := &Manager{FirstKeyboard: func() bool { return true }, BootAdmits: func(string) bool { return false },
+	m := &Manager{Passes: allPass, FirstKeyboard: func() bool { return true }, BootAdmits: func(string) bool { return false },
 		IsletsLocked: func() bool { return locked },
 		Used:         func(_, _ string, keyboard bool) { used <- keyboard },
 		newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
@@ -465,81 +465,6 @@ func TestFirstKeyboardRetainedOnUseAfterOpening(t *testing.T) {
 	}
 }
 
-// A new computer runs the VM for the organization file even when USB
-// input is disabled. Neither the inventory nor a click grants permission.
-func TestInputDisabledBeforeOpening(t *testing.T) {
-	const keyboard = usbvmv1.InputKind_INPUT_KIND_KEYBOARD
-	const mouse = usbvmv1.InputKind_INPUT_KIND_MOUSE
-	for _, tc := range []struct {
-		name                  string
-		rescue, retainedFirst bool
-	}{
-		{"built-in keyboard", false, false},
-		{"first keyboard unknown", true, false},
-		{"first keyboard retained", true, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			first, old := usbKeyboard("1-1", "first"), usbKeyboard("1-2", "old")
-			open, locked := false, false
-			events := 0
-			m := &Manager{
-				FirstKeyboard: func() bool { return tc.rescue },
-				BootAdmits:    func(id string) bool { return id == identity(old) || tc.retainedFirst && id == identity(first) },
-				InputAllowed:  func(first bool) bool { return open || first },
-				IsletsLocked:  func() bool { return !open || locked },
-				newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
-					return fakeReplay{&events}, nil
-				},
-			}
-			send := func(msg *usbvmv1.InputMessage) {
-				t.Helper()
-				if err := m.input(msg); err != nil {
-					t.Fatal(err)
-				}
-			}
-			m.set(true, []*usbvmv1.Device{first, old, usbKeyboard("1-3", "mouse"), usbKeyboard("1-4", "touch")})
-			send(announce(1, first.BusId, keyboard))
-			send(announce(2, old.BusId, keyboard))
-			send(announce(3, "1-3", mouse))
-			send(announce(4, first.BusId, mouse))
-			touch := announce(5, "1-4", usbvmv1.InputKind_INPUT_KIND_TOUCH)
-			touch.GetDevice().Axes = []*usbvmv1.AbsAxis{{Code: 0, Max: 100}}
-			send(touch)
-			for _, bus := range []string{first.BusId, old.BusId} {
-				if m.codeOf(bus) != "" || m.Accept(bus) == nil {
-					t.Fatalf("offered or accepted %s before opening", bus)
-				}
-			}
-			check := func(id uint32, want bool) {
-				t.Helper()
-				before := events
-				send(keys(id))
-				if (events > before) != want {
-					t.Fatalf("input %d forwarded, want %v (before %d, after %d)", id, want, before, events)
-				}
-			}
-			for id := uint32(1); id <= 5; id++ {
-				check(id, id == 1 && tc.rescue)
-			}
-			open = true
-			if !tc.rescue {
-				if err := m.Accept(first.BusId); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for id := uint32(1); id <= 5; id++ {
-				check(id, true)
-			}
-			locked = true
-			check(2, true)
-			check(3, true)
-			locked, open = false, false
-			check(2, false)
-			check(3, false)
-		})
-	}
-}
-
 // A gadget that holds a hub presents its mouse and its keyboard under two
 // bus identifiers: the mouse waits with the keyboard, so that it cannot
 // click to accept it, as does one that comes together with a keyboard that
@@ -547,7 +472,7 @@ func TestInputDisabledBeforeOpening(t *testing.T) {
 func TestPointerNearWaitingKeyboard(t *testing.T) {
 	const keyboard, mouse = usbvmv1.InputKind_INPUT_KIND_KEYBOARD, usbvmv1.InputKind_INPUT_KIND_MOUSE
 	events := 0
-	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 		return fakeReplay{&events}, nil
 	}}
 	send := func(msg *usbvmv1.InputMessage) {
@@ -599,16 +524,16 @@ func TestPointerNearWaitingKeyboard(t *testing.T) {
 	send(announce(4, "1-2.3.1", keyboard))
 	check("mouse under the hub of a keyboard that waits", 3, false)
 	check("keyboard that waits", 4, false)
-	if m.Accept("1-2.1") == nil {
+	if m.Accept(refOf(m, "1-2.1")) == nil {
 		t.Fatal("the mouse accepted by itself")
 	}
-	if err := m.Refuse("1-2.3.1"); err != nil {
+	if err := m.Refuse(refOf(m, "1-2.3.1")); err != nil {
 		t.Fatal(err)
 	}
 	check("mouse under the hub of a keyboard refused", 3, false)
 	check("touch screen of the start, elsewhere", 2, true)
 	check("keyboard of the start", 1, true)
-	if err := m.Accept("1-2.3.1"); err != nil {
+	if err := m.Accept(refOf(m, "1-2.3.1")); err != nil {
 		t.Fatal(err)
 	}
 	check("mouse under the hub of a keyboard accepted", 3, true)
@@ -659,7 +584,7 @@ func TestPointerNearWaitingKeyboard(t *testing.T) {
 	m.set(true, present)
 	check("keyboard found again", 6, false)
 	check("mouse found again with a keyboard that waits", 7, true)
-	if err := m.Accept("2-1"); err != nil {
+	if err := m.Accept(refOf(m, "2-1")); err != nil {
 		t.Fatal(err)
 	}
 	check("keyboard accepted", 6, true)

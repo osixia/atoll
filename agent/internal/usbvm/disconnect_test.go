@@ -28,7 +28,7 @@ func (*waitingBluetooth) DialAdapter() (*os.File, error) { return nil, os.ErrClo
 func TestUSBDisconnectRevokesRelaysUntilNewInventory(t *testing.T) {
 	dir := t.TempDir()
 	bt := &waitingBluetooth{waiting: make(chan context.Context, 2)}
-	m := &Manager{BluetoothVM: bt, Config: Config{UID: os.Getuid(), AudioSockets: filepath.Join(dir, "audio"), NetworkSockets: []string{filepath.Join(dir, "network.sock")}}}
+	m := &Manager{Passes: allPass, BluetoothVM: bt, Config: Config{UID: os.Getuid(), AudioSockets: filepath.Join(dir, "audio"), NetworkSockets: []string{filepath.Join(dir, "network.sock")}}}
 	fakeClock(m)
 	defer m.detachAll()
 	devices := []*usbvmv1.Device{

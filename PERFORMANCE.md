@@ -15,6 +15,40 @@ Scénarios :
 5. Révocation d’un accès micro ou réseau ;
 6. Démarrage : ordinateur, ouverture du coffre, VM système.
 
+## Disque authentifié (23 décembre 2026, i5-8265U)
+
+Ce que coûte l’intégrité prévue pour `root` et data ([§6.0.1](architecture/identites-et-coffres.md#s6-0-1)) : LUKS2 AES-XTS par secteurs de 4 Kio, sans puis avec `--integrity hmac-sha256` et le journal de dm-integrity. VM jetable (4 processeurs virtuels, 3 Gio, noyau 7.3.6, cryptsetup 2.8.9), deux images de 9 Gio préallouées sur le SSD NVMe du portable, `cache=none`. Le coffre est un fichier creux de data, en LUKS2 sans intégrité, ext4 monté avec `discard` ; dedans, un qcow2 ouvert par `qemu-nbd` en `cache=none`, `aio=native`, `discard=unmap`, comme celui d’un îlot. `fio`, 12 s par mesure après 2 s de mise en route, cinq à neuf passages en ordre alterné ; seuls comptent ceux où le reste de l’ordinateur prenait moins de deux cœurs. Médiane, [extrêmes], et nombre de passages gardés, sans puis avec.
+
+| Mesure | Sans intégrité | Avec intégrité | Passages |
+| --- | ---: | ---: | ---: |
+| data, lecture continue (Mio/s) | 834 [791-878] | 910 [811-1086] | 2, 5 |
+| data, processeur de cette lecture (cœurs) | 0,3 | 3,7 | 2, 5 |
+| data, écriture continue (Mio/s) | 430 [408-549] | 298 [101-576] | 5, 7 |
+| data, lectures de 4 Kio par seconde | 88 700 [88 200-89 200] | 71 400 [41 500-71 700] | 2, 3 |
+| data, écritures de 4 Kio par seconde | 113 000 [85 000-122 000] | 33 600 [24 600-59 200] | 6, 7 |
+| data, écritures de 4 Kio suivies de `fsync`, par seconde | 943 [600-1 334] | 252 [149-573] | 6, 7 |
+| Îlot, écriture continue (Mio/s) | 528 [417-711] | 71 [62-110] | 5, 6 |
+| Îlot, écritures de 4 Kio par seconde | 38 000 [26 700-39 600] | 31 400 [20 500-33 400] | 5, 5 |
+| Îlot, écritures de 4 Kio suivies de `fsync`, par seconde | 785 [688-845] | 231 [156-688] | 5, 6 |
+| Îlot, `fsync`, médiane et 99e centile (ms) | 0,9 et 4,6 | 3,6 et 7,1 | 5, 6 |
+| Îlot, profil de démarrage, 1 Gio à 90 % de lectures (s) | 9,0 | 13,4 | 6, 7 |
+
+**Copies courtes et longues.** L’écriture continue dans l’îlot suit d’autres écritures : 3,3 s d’attente au 99e centile avec intégrité, 0,09 s sans. Une copie de 1 Gio après cinq secondes de repos, `fsync` compris, trois fois : 1 054 à 1 084 Mio/s sans, 544 à 578 avec. Ouvrir le loop du coffre en accès direct n’améliore rien (408 à 596 avec).
+
+**Système réel.** Debian 14 démarrée dans une VM imbriquée, son disque dans le coffre, jusqu’à la demande de connexion, quatre fois en alternance : 21,0 s sans [20,9-21,2], 21,5 s avec [21,0-21,6]. Écriture de 3 000 fichiers de 20 Ko, synchronisés tous les 100 : 5,8 s sans [4,1-10,1], 5,8 s avec [3,3-9,1]. Un profil `fio` léger qui imite la bureautique (49 opérations par seconde) tient le même débit et prend moins de 0,1 cœur dans les deux cas.
+
+**Processeur.** Celui-ci n’a pas d’instructions SHA : HMAC-SHA256 lui coûte environ un cœur pour 250 Mio/s lus. Un processeur qui les a devrait payer moins, non mesuré.
+
+**Sans le journal**, pour information : 375 Mio/s en écriture continue dans l’îlot (un seul passage gardé). Ce mode n’est pas retenu : une coupure pendant une écriture peut y laisser des secteurs illisibles.
+
+**Installation.** Écrire les étiquettes de 9 Gio prend 25 à 41 s (trois fois), le disque étant la limite. Par extrapolation, 20 à 35 min pour 500 Go, 40 à 70 min pour 1 To. Sans cette étape (`--integrity-no-wipe`), 0,6 s, mais un secteur jamais écrit est illisible et `mkfs.ext4` échoue.
+
+**Place.** Étiquettes : 0,8 % du disque, plus 64 Mio de journal par volume, soit environ 4 Go sur 500 Go. cryptsetup refuse `--allow-discards` avec l’intégrité : la place libérée n’est jamais rendue au SSD. Le coffre reste creux : 500 Mio supprimés dedans sont rendus à data, avec comme sans intégrité.
+
+**Protection vérifiée.** Un secteur de 4 Kio changé hors ligne : sans intégrité, le fichier se lit sans erreur avec un contenu faux ; avec, la lecture échoue, dans data comme à travers le coffre.
+
+**Limites.** Un SSD partagé avec l’ordinateur en marche, un fichier image et une VM ajoutent leurs propres délais, et un SSD ralentit de lui-même quand on écrit longtemps. Ni l’usure, ni l’effet d’un SSD à qui rien n’est rendu, ni l’autonomie, ni un vrai îlot bureautique ou une visio ne sont mesurés.
+
 ## VM de conversion de « Rendre sûr » (22 décembre 2026)
 
 Portable de développement, QEMU/KVM lancé directement, sans libvirt, 1 processeur virtuel, 1 024 Mio, arguments noyau de production ; un ordre de grandeur, à refaire par `osixia-atoll-agent`. Initramfs : 55 Mio décompressé, 20,5 Mio compressé (noyau, poppler-utils, DejaVu). Disque de LibreOffice (EROFS lz4hc et arbre dm-verity, polices d’Office comprises) : 259 Mio, pour 467 Mio de fichiers.
@@ -40,7 +74,19 @@ Portable de développement, Debian sous KVM (3 processeurs, 3 Gio, virtio sans 3
 | Avant vérification de la connexion SPICE | 80 868 / 29 | 43 212 / 28 | 1 653 564 / 126 | 0 |
 | Avec vérification | 84 620 / 29 | 43 612 / 28 | 1 628 440 / 126 | 0 |
 
-Après correction, aux trois dernières ouvertures la visionneuse utilise 84 620 à 84 888 Kio et 29 descripteurs. Après chacune de ces fermetures, labwc garde 43 612 Kio et 28 descripteurs, QEMU 126 descripteurs. La mémoire de QEMU augmente encore de 14 828 Kio pendant ces trois passages. Le bureau invité finit de démarrer pendant l’essai. Ces séries courtes ne permettent pas de conclure sur une fuite à long terme. L’envoi prématuré de la disposition des écrans signalé par SPICE au premier passage de la première série ne se reproduit plus. GStreamer signale toujours une propriété `volume` absente sur ses entrées et sorties automatiques dans cette session isolée sans serveur audio.
+Après correction, aux trois dernières ouvertures la visionneuse utilise 84 620 à 84 888 Kio et 29 descripteurs. Après chacune de ces fermetures, labwc garde 43 612 Kio et 28 descripteurs, QEMU 126 descripteurs. La mémoire de QEMU augmente encore de 14 828 Kio pendant ces trois passages. Le bureau invité finit de démarrer pendant l’essai. Ces séries courtes ne permettent pas de conclure sur une fuite à long terme. L’envoi prématuré de la disposition des écrans signalé par SPICE au premier passage de la première série ne se reproduit plus.
+
+## Visionneuse sans les modules de GStreamer (23 décembre 2026)
+
+Poste de développement, labwc isolé avec un écran virtuel, VM d’essai arrêtée au BIOS (64 Mio), connexion SPICE directe, visionneuse sous son filtre d’appels. Mesure de `smaps_rollup` 12 s après l’ouverture, écran affiché et immobile ; moyenne de trois ouvertures, en Mio. Avant, spice-gtk fait charger à GStreamer tous ses modules (110 sur ce poste) pour chercher des décodeurs vidéo ; après, aucun.
+
+| Fenêtre | PSS avant | PSS après | Mémoire privée avant | Mémoire privée après |
+|---|---:|---:|---:|---:|
+| Îlot, sans 3D | 52,3 | 28,1 | 47,0 | 23,5 |
+| Îlot, avec 3D | 71,7 | 48,0 | 61,2 | 37,9 |
+| Bandeau (portail, navigateur de l’outil de création) | 54,5 | 30,2 | 49,2 | 25,3 |
+
+Le gain dépend des modules installés. La VM d’essai n’a pas de système : ces chiffres ne comprennent pas ce qu’ajoute un bureau en usage.
 
 ## Services réseau isolés (21 décembre 2026)
 

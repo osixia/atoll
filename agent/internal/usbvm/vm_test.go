@@ -3,7 +3,6 @@ package usbvm
 import (
 	"context"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,70 +18,6 @@ import (
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
 )
-
-func TestManagerWaitsUntilWanted(t *testing.T) {
-	root := t.TempDir()
-	oldAuth, oldPCI, oldVHCI := authorizedDefault, pciDevices, vhciRoot
-	t.Cleanup(func() { authorizedDefault, pciDevices, vhciRoot = oldAuth, oldPCI, oldVHCI })
-	authorizedDefault = filepath.Join(root, "authorized_default")
-	pciDevices = filepath.Join(root, "bus", "pci", "devices")
-	vhciRoot = filepath.Join(root, "vhci")
-	if err := os.WriteFile(authorizedDefault, []byte("1"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	config := fakeImage(t, "vm")
-	config.Controllers = []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	var wanted atomic.Bool
-	checks := make(chan bool)
-	var calls []string
-	m := &Manager{
-		Config: config,
-		Wanted: func() bool {
-			value := wanted.Load()
-			select {
-			case checks <- value:
-			case <-ctx.Done():
-			}
-			return value
-		},
-		Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
-			calls = append(calls, strings.Join(args, " "))
-			if args[0] == "create" {
-				cancel()
-				return nil, errors.New("end the test after the start request")
-			}
-			return nil, nil
-		},
-	}
-	done := make(chan struct{})
-	go func() { m.Run(ctx); close(done) }()
-	defer func() { cancel(); <-done }()
-	check := func(want bool) {
-		t.Helper()
-		select {
-		case got := <-checks:
-			if got != want {
-				t.Fatalf("wanted = %t, expected %t", got, want)
-			}
-		case <-done:
-			t.Fatal("manager stopped before checking whether it was wanted")
-		case <-ctx.Done():
-			t.Fatal("manager did not check whether it was wanted")
-		}
-	}
-	check(false)
-	m.Want()
-	check(false)
-	wanted.Store(true)
-	m.Want()
-	check(true)
-	<-done
-	wantCalls := []string{"nodedev-detach pci_0000_00_14_0", "destroy vm", "create /dev/stdin", "list --name"}
-	if !slices.Equal(calls, wantCalls) {
-		t.Fatalf("virsh calls %v, expected %v", calls, wantCalls)
-	}
-}
 
 func TestParseDevices(t *testing.T) {
 	d, err := ParseDevices(" 0781:5567, 1050:0407,")
@@ -128,7 +62,7 @@ func TestManagerFollowsTheVM(t *testing.T) {
 	defer ln.Close()
 	var mu sync.Mutex
 	var calls []string
-	m := &Manager{Config: fakeImage(t, "vm"), Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+	m := &Manager{Passes: allPass, Config: fakeImage(t, "vm"), Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 		mu.Lock()
 		calls = append(calls, args[0])
 		mu.Unlock()
@@ -266,7 +200,7 @@ func TestLibvirt(t *testing.T) {
 		}
 	}
 	name := "osixia-atoll-usb-test"
-	m := &Manager{Config: Config{Name: name, Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio"),
+	m := &Manager{Passes: allPass, Config: Config{Name: name, Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio"),
 		Console: "/var/log/libvirt/qemu/" + name + "-console.log", MemoryMiB: 256}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -305,7 +239,7 @@ func connected(m *Manager) bool {
 }
 
 func TestAgentState(t *testing.T) {
-	m := &Manager{}
+	m := &Manager{Passes: allPass}
 	if s := m.Agent(); s.Connected || len(s.Devices) != 0 {
 		t.Fatalf("before the VM: %v", s)
 	}

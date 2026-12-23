@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +18,6 @@ import (
 	"github.com/osixia/atoll/agent/internal/secretcode"
 	"github.com/osixia/atoll/agent/internal/transferstate"
 	"github.com/osixia/atoll/contracts/portable"
-	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -99,23 +97,13 @@ func TestPendingImportRequiresActivationAndDurableAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending.Confirm(id)
-	// Simulate a payload greater than the free space without writing a
-	// large file. Retrying uses the original authenticated descriptor again.
-	var fs unix.Statfs_t
-	if err := unix.Statfs(space, &fs); err != nil {
-		t.Fatal(err)
-	}
-	if fs.Frsize <= 0 || fs.Bavail >= uint64(math.MaxInt64/fs.Frsize) {
-		t.Fatal("cannot simulate a payload larger than the test filesystem")
-	}
-	payload := &pending.entries[id].opened.Archive.People[0].Files[0]
-	originalSize := payload.Size
-	payload.Size = int64(fs.Bavail)*fs.Frsize + 1
+	room := newTestRoom(t, 100*gib, 0)
+	room.set(space, 2*gib)
 	err = pending.Apply(ctx, id)
-	payload.Size = originalSize
-	if err == nil || !strings.Contains(err.Error(), "Il manque de la place dans votre espace") {
+	if roomError(err) == nil || !strings.Contains(err.Error(), "dans votre espace") || !strings.Contains(err.Error(), "sont conservées") {
 		t.Fatalf("expected retryable storage error, got %v", err)
 	}
+	room.set(space, 100*gib)
 	if !pending.Exists(id) {
 		t.Fatal("lack of space discarded the pending ciphertext")
 	}

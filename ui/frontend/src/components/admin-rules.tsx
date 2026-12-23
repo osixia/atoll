@@ -129,15 +129,38 @@ export function DeviceLock({state, part, what, busy, run}: {state: State; part: 
   return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} lock={mdmLock(state, devicePartKeys[part])} change={on => void run(() => api().FixDeviceRules(part, on))}/>;
 }
 
+const names = (list: string[]) => list.map(name => `« ${name} »`).join(', ').replace(/, ([^,]*)$/, ' et $1');
+
 // An archipelago fixed whole in the policy (desktop/archipelago_policy.go):
 // its name, its islets, their order, its cohabitation, its islets on every
-// computer of the policy; open again, the person's.
+// computer of the policy; open again, the person's. When the person only has
+// the islets imposed, those the policy brought are then erased: asked first.
 export function ArchipelagoLock({state, group, busy, run}: {state: State; group: string; busy: boolean; run: Run}) {
+  const [asking, setAsking] = useState(false);
   if (!settingRules(state)) return null;
+  const erased = (state.groupPolicies?.[group]?.erased ?? []).map(id => state.environments.find(e => e.id === id)?.name ?? id);
+  const one = erased.length === 1;
   const fixed = !!state.groupPolicies?.[group]?.fixed;
   const [state_, action] = fixed ? ['Figé : son nom, ses îlots, leur ordre et sa cohabitation.', 'Cliquez pour le rendre à chacun.']
     : ['Chacun l’organise.', 'Cliquez pour figer cet archipel tel qu’il est, ses îlots compris, sur chaque ordinateur.'];
-  return <LockToggle state={state_} action={action} pressed={fixed} busy={busy} lock={mdmLock(state, 'archipelagos')} change={on => void run(() => api().FixArchipelago(group, on))}/>;
+  return <>
+    <LockToggle state={state_} action={action} pressed={fixed} busy={busy} lock={mdmLock(state, 'archipelagos')}
+      change={on => !on && erased.length > 0 ? setAsking(true) : void run(() => api().FixArchipelago(group, on, false))}/>
+    <Dialog open={asking && erased.length > 0} onOpenChange={open => { if (!busy) setAsking(open); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Effacer {names(erased)} ?</DialogTitle>
+          <DialogDescription>
+            {one ? 'Il n’est là que parce qu’il est imposé' : 'Ils ne sont là que parce qu’ils sont imposés'}, et ajouter ou retirer des îlots n’est pas permis ici : en rendant cet archipel, {one ? 'il sera effacé' : 'ils seront effacés'} tout de suite, avec tous {one ? 'ses' : 'leurs'} fichiers et {one ? 'ses' : 'leurs'} sauvegardes. Seul un export fait avant pourra les rendre. Pour {one ? 'le' : 'les'} garder, autorisez d’abord à ajouter et retirer des îlots.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>Annuler</Button>
+          <Button variant="destructive" disabled={busy} onClick={() => void run(async () => { await api().FixArchipelago(group, false, true); setAsking(false); })}>Effacer</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>;
 }
 
 // Whether the policy forbids rule to the islet id, or imposes its setting:

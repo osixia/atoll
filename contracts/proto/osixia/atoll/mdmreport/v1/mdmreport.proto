@@ -31,6 +31,26 @@ message DeviceState {
   // When the computer last exchanged with its MDM, in seconds since 1970,
   // 0 for never.
   int64 last_exchange_unix = 8;
+  // The journal of the computer in failure, or its last failure since the
+  // start of osixia-atoll-agent (ARCHITECTURE.md 13.2, « Journal en
+  // panne »); absent without.
+  JournalOutage journal_outage = 9;
+  // How old the system is (ARCHITECTURE.md 13.3, « Ordinateur trop
+  // ancien »), in seconds since 1970, 0 for unknown, always so in an added
+  // session: its last update started well, or its installation; the first
+  // sight of the oldest version it lacks, 0 for none; its last search of
+  // updates that ended well, without which it may lack one unknown to it.
+  int64 system_updated_unix = 10;
+  int64 system_outdated_since_unix = 11;
+  int64 updates_searched_unix = 12;
+}
+
+message JournalOutage {
+  // In seconds since 1970; until_unix is 0 while it lasts.
+  int64 since_unix = 1;
+  int64 until_unix = 2;
+  // The lines not written: lost, and, while it lasts, waiting.
+  uint64 missing_lines = 3;
 }
 
 message Versions {

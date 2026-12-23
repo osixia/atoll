@@ -137,7 +137,7 @@ func (u *guestUpdates) mayTry(id string, now time.Time) error {
 		if last.busy {
 			return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi de fichiers est en attente. La mise à jour reprendra ensuite.")
 		}
-		return errors.New("Une mise à jour de ce service vient d’être essayée. Réessayez dans quelques minutes.")
+		return errGuestTried
 	}
 	if u.tried == nil {
 		u.tried = map[string]guestUpdateTry{}
@@ -180,6 +180,20 @@ func openTrustedUpdate(path string) (*os.File, error) {
 		return nil, errors.New("untrusted update owner")
 	}
 	return f, nil
+}
+
+// sameMechanism refuses, before anything is reserved, sent or counted, the
+// update of an islet whose update mechanism is not the one the package names.
+// The islet only announces it: its mechanism checks the package itself
+// (ARCHITECTURE.md 13.1).
+func sameMechanism(islet, pkg uint32) error {
+	switch {
+	case islet < pkg:
+		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE, "Le service de cet îlot est trop ancien pour se mettre à jour seul. Il continue de marcher : réinstallez-le dans l’îlot, ou repartez d’une version récente de l’îlot.")
+	case islet > pkg:
+		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE, "Le service de cet îlot est plus récent que cet ordinateur. Il continue de marcher et se mettra à jour quand Osixia Atoll le sera aussi.")
+	}
+	return nil
 }
 
 // prepare also gives the version of the signed package when the guest already
@@ -240,6 +254,9 @@ func (u *guestUpdates) prepare(ctx context.Context, r *agentv1.GuestUpdate) ([]b
 	}
 	if bytes.Equal(m.Sha256, r.Capability.Sha256) {
 		return nil, m.Version, nil
+	}
+	if err := sameMechanism(r.Capability.UpdaterProtocol, m.UpdaterProtocol); err != nil {
+		return nil, "", err
 	}
 	if m.Sequence <= r.Capability.Sequence {
 		return nil, "", nil
@@ -352,7 +369,7 @@ func (u *guestUpdates) run(ctx context.Context, r *agentv1.GuestUpdate) (err err
 	case updatev1.Reply_STATUS_BUSY:
 		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_BUSY, "Un envoi de fichiers est en attente. La mise à jour reprendra ensuite.")
 	case updatev1.Reply_STATUS_REFUSED:
-		return errors.New("Cet îlot a refusé la mise à jour de son service. La version précédente est conservée.")
+		return errGuestRefused
 	default:
 		return errors.New("La mise à jour du service a été interrompue. La version précédente est conservée.")
 	}
@@ -365,8 +382,10 @@ func withGuestUpdates(call func(context.Context, *agentv1.Request) *agentv1.Resp
 		switch r.Action {
 		case agentv1.Action_ACTION_PREPARE_GUEST_UPDATE:
 			ticket, version, err = u.prepare(ctx, r.GuestUpdate)
+			auditGuestUpdate("prepare", r.GuestUpdate, err)
 		case agentv1.Action_ACTION_RUN_GUEST_UPDATE:
 			err = u.run(ctx, r.GuestUpdate)
+			auditGuestUpdate("install", r.GuestUpdate, err)
 		case agentv1.Action_ACTION_DROP_GUEST_UPDATE:
 			u.mu.Lock()
 			p := u.take(r.GuestUpdate)

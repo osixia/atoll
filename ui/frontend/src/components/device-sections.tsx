@@ -72,7 +72,7 @@ export function DeviceSections({devices, environment, colors, islets, busy, run,
       // islet, not its colour.
       return <DeviceItem key={d.id} rows device={d} colors={colors} islets={islets} plain={section.id === 'available' || !!d.attached && d.attached !== environment}
         below={saved && forgetting === d.id && <div className="grid w-full gap-2 text-sm">
-          <p>Oublier « {d.name} » ? Il faudra le jumeler de nouveau.{d.connected && ' Il sera déconnecté.'}</p>
+          <p>Oublier « {d.label} » ? Il faudra le jumeler de nouveau.{d.connected && ' Il sera déconnecté.'}</p>
           <div className="flex gap-2">
             <Button size="sm" variant="destructive" disabled={busy} onClick={() => { setForgetting(''); void run(() => api().ForgetBluetooth(d.id)); }}>Oublier</Button>
             <Button size="sm" variant="ghost" onClick={() => setForgetting('')}>Annuler</Button>
@@ -103,7 +103,7 @@ export function DeviceSections({devices, environment, colors, islets, busy, run,
               {section.id === 'waiting' && <IgnoreButton device={d} busy={busy} run={run}/>}
             </>}
         </ItemActions>}
-        {saved && forgetting !== d.id && <ItemActions><ForgetMenu name={d.name} busy={busy} forget={() => setForgetting(d.id)}/></ItemActions>}
+        {saved && forgetting !== d.id && <ItemActions><ForgetMenu name={d.label} busy={busy} forget={() => setForgetting(d.id)}/></ItemActions>}
       </DeviceItem>;
     })}
     </SettingsGroup>

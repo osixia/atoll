@@ -74,9 +74,10 @@ type Computer struct {
 	// which the battery is low and the computer turns off (battery.go).
 	BatteryWarning  *Setting[int] `json:"batteryWarning,omitempty"`
 	BatteryShutdown *Setting[int] `json:"batteryShutdown,omitempty"`
-	// BeforeOpening is what the computer lets in before a vault opens; nil,
-	// the keyboards and mice in USB and in Bluetooth.
-	BeforeOpening *Setting[BeforeOpening] `json:"beforeOpening,omitempty"`
+	// BluetoothBeforeOpening is whether the computer lets the keyboards and
+	// mice in by its Bluetooth VM before a vault opens (ARCHITECTURE.md 2.1,
+	// « Avant l’ouverture d’un coffre »), on without it.
+	BluetoothBeforeOpening *Setting[bool] `json:"bluetoothBeforeOpening,omitempty"`
 	// The accessibility of the window of the start, before a person is
 	// chosen (ARCHITECTURE.md 10.8): its screen reader, the speed of the
 	// voice and its high contrast, imposed or proposed over what was chosen
@@ -103,29 +104,14 @@ type Computer struct {
 	Locked map[string]Lock `json:"locked,omitempty"`
 }
 
-// BeforeOpening is what the computer lets in before a vault opens
-// (ARCHITECTURE.md 2.1, « Avant l’ouverture d’un coffre »): the USB VM and
-// the Bluetooth VM, for the keyboards and mice alone, each forbidden on its
-// own. Without a keyboard of its own, the computer still lets the first USB
-// keyboard in, with nothing else to type a secret on.
-type BeforeOpening struct {
-	USBOff       bool `json:"usbOff,omitempty"`
-	BluetoothOff bool `json:"bluetoothOff,omitempty"`
-}
-
 // PublicNameImposed tells whether the person may not change the name of the
 // computer.
 func (p Computer) PublicNameImposed() bool { return Imposed(p.PublicName, p.Imposed) }
 
-// USBBeforeOpening and BluetoothBeforeOpening tell whether the computer lets
-// the keyboards and mice in by its USB VM, by its Bluetooth VM, before a
-// vault opens.
-func (p Computer) USBBeforeOpening() bool {
-	return p.BeforeOpening == nil || !p.BeforeOpening.Value.USBOff
-}
-
-func (p Computer) BluetoothBeforeOpening() bool {
-	return p.BeforeOpening == nil || !p.BeforeOpening.Value.BluetoothOff
+// BluetoothBeforeOpeningOn tells whether the computer lets the keyboards and
+// mice in by its Bluetooth VM before a vault opens.
+func (p Computer) BluetoothBeforeOpeningOn() bool {
+	return p.BluetoothBeforeOpening == nil || p.BluetoothBeforeOpening.Value
 }
 
 // Validate checks every value the configuration gives.

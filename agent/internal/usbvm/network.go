@@ -147,7 +147,7 @@ func (m *Manager) SetNetworkReady(ready bool) {
 // The caller holds m.mu. A lent adapter stays with the computer, including
 // when the network VM restarts between two inventories.
 func (m *Manager) refreshNetwork() {
-	if !m.connected || !m.networkReady {
+	if !m.connected || !m.networkReady || !m.passes().Open {
 		m.syncNetwork(nil)
 		return
 	}
@@ -220,14 +220,11 @@ func (m *Manager) carryOnce(ctx context.Context, busID, socket string) error {
 	if err != nil {
 		return err
 	}
-	m.mu.Lock()
-	cid := m.cid
-	m.mu.Unlock()
 	if ctx.Err() != nil {
 		qemu.Close()
 		return ctx.Err()
 	}
-	vm, err := dialVM(cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Redirect{Redirect: &usbvmv1.Redirect{BusId: busID}}})
+	vm, err := m.dial(busID, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Redirect{Redirect: &usbvmv1.Redirect{BusId: busID}}})
 	if err != nil {
 		qemu.Close()
 		return err

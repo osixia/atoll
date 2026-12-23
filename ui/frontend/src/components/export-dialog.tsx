@@ -1,3 +1,4 @@
+import { Announced } from '@/components/announced';
 import { useEffect, useId, useState } from 'react';
 import { writableKey } from '@/components/usb-keys';
 import { ChevronRight, LockKeyhole, Monitor, TriangleAlert, Usb, UserPlus } from 'lucide-react';
@@ -239,7 +240,7 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
       ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Usb className="size-4"/>Branchez une clé USB.</p>
       : <RadioGroup aria-label="Clé" value={chosenKey?.id ?? ''} onValueChange={setKey} className="gap-0 overflow-hidden rounded-2xl bg-foreground/[0.045]">
         {keys.map(k => <Label key={k.id} htmlFor={`${id}-${k.id}`} className="flex cursor-pointer items-center gap-3 px-4 py-3 font-normal [&+&]:border-t">
-          <RadioGroupItem id={`${id}-${k.id}`} value={k.id}/><Usb className="size-4 text-muted-foreground"/><span className="text-sm font-medium">{k.name}</span>
+          <RadioGroupItem id={`${id}-${k.id}`} value={k.id}/><Usb className="size-4 text-muted-foreground"/><span className="text-sm font-medium">{k.name}<Announced name={k.announced}/></span>
         </Label>)}
       </RadioGroup>}
     {footer(<Button type="button" variant={mode === 'clear' ? 'outline' : 'default'} disabled={busy || !chosenKey} onClick={write}>

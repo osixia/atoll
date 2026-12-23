@@ -289,7 +289,10 @@ type Device struct {
 	// Whether it has a FIDO function, as the descriptors of its HID reports
 	// say (usage page 0xF1D0): a security key, which may open a vault
 	// (SecurityKey).
-	SecurityKey   bool `protobuf:"varint,12,opt,name=security_key,json=securityKey,proto3" json:"security_key,omitempty"`
+	SecurityKey bool `protobuf:"varint,12,opt,name=security_key,json=securityKey,proto3" json:"security_key,omitempty"`
+	// Its address on the USB of the VM, new each time a device is plugged in:
+	// its bus, then its device number (usbdev.Number).
+	Number        uint32 `protobuf:"varint,13,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -408,6 +411,13 @@ func (x *Device) GetSecurityKey() bool {
 	return false
 }
 
+func (x *Device) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
 // Interface is a function of a device, as its descriptors declare it.
 type Interface struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -485,7 +495,12 @@ type HostRequest struct {
 	//	*HostRequest_Lend
 	//	*HostRequest_WriteFile
 	//	*HostRequest_SecurityKey
-	Body          isHostRequest_Body `protobuf_oneof:"body"`
+	//	*HostRequest_Clock
+	Body isHostRequest_Body `protobuf_oneof:"body"`
+	// Device.number of the device asked for, in every request for one: the VM
+	// refuses when another is on its socket now. Unused by the computer, which
+	// compares by itself (agentipc.HostUSBMark).
+	Number        uint32 `protobuf:"varint,11,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -617,6 +632,22 @@ func (x *HostRequest) GetSecurityKey() *SecurityKey {
 	return nil
 }
 
+func (x *HostRequest) GetClock() int64 {
+	if x != nil {
+		if x, ok := x.Body.(*HostRequest_Clock); ok {
+			return x.Clock
+		}
+	}
+	return 0
+}
+
+func (x *HostRequest) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
 type isHostRequest_Body interface {
 	isHostRequest_Body()
 }
@@ -661,6 +692,13 @@ type HostRequest_SecurityKey struct {
 	SecurityKey *SecurityKey `protobuf:"bytes,10,opt,name=security_key,json=securityKey,proto3,oneof"`
 }
 
+type HostRequest_Clock struct {
+	// The time of this computer, in nanoseconds since 1970 (UTC), given at
+	// each connection and each time its clock is set (sysvm.ValidClock).
+	// The stream then ends, without an answer.
+	Clock int64 `protobuf:"varint,12,opt,name=clock,proto3,oneof"`
+}
+
 func (*HostRequest_Redirect) isHostRequest_Body() {}
 
 func (*HostRequest_ListFiles) isHostRequest_Body() {}
@@ -680,6 +718,8 @@ func (*HostRequest_Lend) isHostRequest_Body() {}
 func (*HostRequest_WriteFile) isHostRequest_Body() {}
 
 func (*HostRequest_SecurityKey) isHostRequest_Body() {}
+
+func (*HostRequest_Clock) isHostRequest_Body() {}
 
 // Redirect asks for a device: the stream then carries the usbredir protocol
 // between that device and the QEMU of an environment, which osixia-atoll-agent
@@ -2208,7 +2248,7 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"\x06kernel\x18\x01 \x01(\tR\x06kernel\"g\n" +
 	"\aDevices\x127\n" +
 	"\adevices\x18\x01 \x03(\v2\x1d.osixia.atoll.usbvm.v1.DeviceR\adevices\x12#\n" +
-	"\ravailable_kib\x18\x02 \x01(\x04R\favailableKib\"\x8e\x03\n" +
+	"\ravailable_kib\x18\x02 \x01(\x04R\favailableKib\"\xa6\x03\n" +
 	"\x06Device\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x12\x1b\n" +
 	"\tvendor_id\x18\x02 \x01(\rR\bvendorId\x12\x1d\n" +
@@ -2226,11 +2266,12 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"\bplayback\x18\n" +
 	" \x01(\bR\bplayback\x12\x18\n" +
 	"\acapture\x18\v \x01(\bR\acapture\x12!\n" +
-	"\fsecurity_key\x18\f \x01(\bR\vsecurityKey\"Y\n" +
+	"\fsecurity_key\x18\f \x01(\bR\vsecurityKey\x12\x16\n" +
+	"\x06number\x18\r \x01(\rR\x06number\"Y\n" +
 	"\tInterface\x12\x14\n" +
 	"\x05class\x18\x01 \x01(\rR\x05class\x12\x1a\n" +
 	"\bsubclass\x18\x02 \x01(\rR\bsubclass\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\rR\bprotocol\"\x84\x05\n" +
+	"\bprotocol\x18\x03 \x01(\rR\bprotocol\"\xb4\x05\n" +
 	"\vHostRequest\x12=\n" +
 	"\bredirect\x18\x01 \x01(\v2\x1f.osixia.atoll.usbvm.v1.RedirectH\x00R\bredirect\x12A\n" +
 	"\n" +
@@ -2244,7 +2285,9 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"\n" +
 	"write_file\x18\t \x01(\v2 .osixia.atoll.usbvm.v1.WriteFileH\x00R\twriteFile\x12G\n" +
 	"\fsecurity_key\x18\n" +
-	" \x01(\v2\".osixia.atoll.usbvm.v1.SecurityKeyH\x00R\vsecurityKeyB\x06\n" +
+	" \x01(\v2\".osixia.atoll.usbvm.v1.SecurityKeyH\x00R\vsecurityKey\x12\x16\n" +
+	"\x05clock\x18\f \x01(\x03H\x00R\x05clock\x12\x16\n" +
+	"\x06number\x18\v \x01(\rR\x06numberB\x06\n" +
 	"\x04body\"!\n" +
 	"\bRedirect\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\"F\n" +
@@ -2445,6 +2488,7 @@ func file_osixia_atoll_usbvm_v1_usbvm_proto_init() {
 		(*HostRequest_Lend)(nil),
 		(*HostRequest_WriteFile)(nil),
 		(*HostRequest_SecurityKey)(nil),
+		(*HostRequest_Clock)(nil),
 	}
 	file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[15].OneofWrappers = []any{
 		(*InputMessage_Device)(nil),

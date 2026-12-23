@@ -30,9 +30,11 @@ function size(bytes: number) {
 // Chooses a file on a USB key. The files come from the keys through the USB
 // system VM and the agent, never through the file chooser of the webview,
 // which would only show those of this computer (ARCHITECTURE.md 11.6.1).
-export function USBFileChooser({kind, value, onChange, state, busy, run, paused = false, onBorrow}: {
+export function USBFileChooser({kind, value, onChange, state, busy, run, paused = false, onBorrow, contents = wanted[kind]}: {
   paused?: boolean;
   onBorrow?(id: string): void;
+  // contents says what the key must hold, where the kind alone does not.
+  contents?: string;
   kind: USBFileKind; value: USBFile | null; onChange(file: USBFile | null): void;
   state: State; busy: boolean; run(action: () => Promise<void>): Promise<void>;
 }) {
@@ -73,7 +75,7 @@ export function USBFileChooser({kind, value, onChange, state, busy, run, paused 
   const held = state.devices.filter(d => d.kind === 'storage' && d.connected && d.attached);
   return <div className="grid gap-3">
     {files === null && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner/>Recherche sur les clés USB…</p>}
-    {files !== null && files.length === 0 && unreadable.length === 0 && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Usb className="size-4"/>Branchez une clé USB contenant {wanted[kind]}.</p>}
+    {files !== null && files.length === 0 && unreadable.length === 0 && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Usb className="size-4"/>Branchez une clé USB contenant {contents}.</p>}
     {/* The files found, a row each, as the other choices (SettingsChoice). */}
     {files !== null && files.length > 0 && <SettingsChoices aria-label="Fichiers trouvés sur les clés USB" disabled={busy}
       value={value ? `${value.busId}:${value.path}` : ''}
@@ -85,7 +87,7 @@ export function USBFileChooser({kind, value, onChange, state, busy, run, paused 
           description={<span className="break-all">Sur {f.device}{folder && `, dans ${folder}`} · {size(f.size)}</span>}/>;
       })}
     </SettingsChoices>}
-    {unreadable.map(name => <p key={name} className="text-sm text-muted-foreground">{name} ne peut pas être lue ici : son format n’est pas reconnu.</p>)}
+    {unreadable.map(name => <p key={name} className="text-sm text-muted-foreground">{name} ne peut pas être lu ici : son format n’est pas reconnu.</p>)}
     {held.length > 0 && <div className="grid gap-2">
       <p className="text-sm text-muted-foreground">{held.length > 1 ? 'Ces clés servent à un îlot : utilisez-en une ici pour y chercher un fichier.' : 'Cette clé sert à un îlot : utilisez-la ici pour y chercher un fichier.'}</p>
       <ItemGroup className="gap-2">{held.map(d => <DeviceItem key={d.id} device={d} colors={state.environmentColors} islets={state.environments}>

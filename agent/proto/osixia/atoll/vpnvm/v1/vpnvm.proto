@@ -77,6 +77,9 @@ enum TunnelFailure {
   TUNNEL_FAILURE_SERVER_UNTRUSTED = 3;
   // The server does not answer.
   TUNNEL_FAILURE_NO_ANSWER = 4;
+  // The server and the tunnel have no algorithms in common. Said before the
+  // server proves itself, it is tried again.
+  TUNNEL_FAILURE_ALGORITHMS = 5;
 }
 
 // Probe is the result of the probe of a tunnel: a web address asked through
@@ -93,6 +96,9 @@ message HostMessage {
   oneof body {
     Config config = 1;
     Challenge challenge = 2;
+    // The time of this computer, in nanoseconds since 1970 (UTC), given at
+    // each connection and each time its clock is set (sysvm.ValidClock).
+    int64 clock = 3;
   }
 }
 
@@ -150,6 +156,10 @@ message Tunnel {
   // IKEv2 by strongSwan (ARCHITECTURE.md 9), with ikev2 and no keys.
   TunnelKind kind = 15;
   Ikev2 ikev2 = 16;
+  // The address of the encrypted side a tunnel of IKEv2 goes out from, one
+  // of vpnvm.EncryptedSources, its own: two tunnels to the same server are
+  // told apart by it. Empty for WireGuard.
+  string local_address = 17;
 }
 
 // TunnelKind is the protocol of a tunnel; unspecified, WireGuard, as every
@@ -172,6 +182,13 @@ message Ikev2 {
   bytes password = 4;
   bytes certificate = 5;
   bytes private_key = 6;
+  // The algorithms the tunnel keeps to, in the closed list of
+  // contracts/ikealgo, which the VM checks again: of the negotiation and of
+  // the traffic, both or neither, and of the signatures of the server.
+  // Empty, those of strongSwan.
+  repeated string ike_algorithms = 7;
+  repeated string esp_algorithms = 8;
+  repeated string signatures = 9;
 }
 
 // ProbeRequest/ProbeReply are private to the VPN VM's unprivileged web

@@ -40,15 +40,26 @@ type Manager struct {
 	// Changed tells that what Agent gives changed: a device, the VM, a key
 	// of a code typed. Called with the lock held; it must not take it.
 	Changed func()
+	// Gone tells a device no longer plugged, or replaced by another on the
+	// same socket, by its mark (plug.go), as Changed does. The VM stopping
+	// unplugs nothing: what it no longer has is told once it settled again.
+	Gone func(busID, mark string)
+	// Back tells that the inventory of a VM started again settled, on its
+	// own goroutine: Away is false from then on.
+	Back func()
 	// Virsh drives libvirt; sysvm.Virsh by default.
 	Virsh func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
 
 	mu sync.Mutex
+	// plugs are the devices plugged in, by bus identifier (plug.go);
+	// returning, that the inventory of a VM started again has not settled.
+	plugs     map[string]*plugging
+	returning bool
 	// leastMemory is the least memory the running VM had left, in KiB.
 	leastMemory uint64
 	connected   bool
-	// down: the VM stopped, or did not start, while wanted; until its
-	// agent answers again (DiagnosticState).
+	// down: the VM stopped, or did not start; until its agent answers again
+	// (DiagnosticState).
 	down    bool
 	devices []*usbvmv1.Device
 	// cid is the vsock address of the running VM, 0 before it starts.
@@ -80,21 +91,19 @@ type Manager struct {
 	// identity as the device declares it (vendor:product:serial), its
 	// name, whether a keyboard; osixia-atoll-agent retains it (internal/retained).
 	Used func(identity, name string, keyboard bool)
-	// Wanted controls the VM, including access to the organization file.
-	// InputAllowed independently gates input before a space opens. The
-	// exception applies only to the first keyboard, never its other inputs.
-	Wanted       func() bool
-	InputAllowed func(firstKeyboard bool) bool
-	// wanted wakes the wait of Run.
-	wanted chan struct{}
-	// awayKept tells that the controllers were kept from the host.
-	awayKept bool
+	// Passes tells what passes (passing.go); unset, nothing does. Read with
+	// m.mu held: it must not take it, nor wait.
+	Passes func() Passing
 	// BootAdmits, when set, tells whether a keyboard present when osixia-atoll-agent
 	// starts is retained (ARCHITECTURE.md 11.6.1). Unset, all.
 	BootAdmits func(identity string) bool
 	// FirstKeyboard permits one exception before the first opening when
 	// there is no built-in keyboard. Consumed under mu on the first keyboard.
 	FirstKeyboard func() bool
+	// OwnKeyboard, when set and true, leaves FirstKeyboard for later: the
+	// computer has a keyboard of its own one can type on for now (its lid
+	// open). Read with m.mu held: it must not take it, nor wait.
+	OwnKeyboard func() bool
 	// OtherKeyboard, when set, tells that a keyboard elsewhere already
 	// serves, which takes the exception of FirstKeyboard away: one of the
 	// other side of the USB (RetainedAtStart), or one of Bluetooth. Read
@@ -212,18 +221,7 @@ func (m *Manager) Run(ctx context.Context) {
 		return
 	}
 	var restarts sysvm.Restarts
-	wanted := m.wantedCh()
 	for ctx.Err() == nil {
-		if m.Wanted != nil && !m.Wanted() {
-			m.setDown(false)
-			m.keepAway(ctx)
-			restarts.Reset()
-			select {
-			case <-ctx.Done():
-			case <-wanted:
-			}
-			continue
-		}
 		started := time.Now()
 		if err := m.start(ctx); err != nil {
 			if ctx.Err() == nil {
@@ -252,43 +250,6 @@ func (m *Manager) Stop(ctx context.Context) error {
 	return sysvm.Stop(ctx, m.Virsh, m.Config.Name)
 }
 
-// wantedCh is the channel Want signals, made once.
-func (m *Manager) wantedCh() chan struct{} {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.wanted == nil {
-		m.wanted = make(chan struct{}, 1)
-	}
-	return m.wanted
-}
-
-// Want tells the VM waiting to start to look again whether it is wanted.
-func (m *Manager) Want() {
-	select {
-	case m.wantedCh() <- struct{}{}:
-	default:
-	}
-}
-
-// keepAway keeps the controllers from the drivers of the host while the VM
-// waits: on our ISO no driver of the computer holds them from the start
-// (HoldControllers, ARCHITECTURE.md 11.6.2), and libvirt gives them to VFIO;
-// elsewhere libvirt detaches them, as it would when the VM starts, the host
-// then reading no USB. Once.
-func (m *Manager) keepAway(ctx context.Context) {
-	if m.awayKept {
-		return
-	}
-	m.awayKept = true
-	for _, p := range m.Config.Controllers {
-		name := "pci_" + p.Domain + "_" + p.Bus + "_" + p.Slot + "_" + p.Function
-		if _, err := m.virsh(ctx, nil, "nodedev-detach", name); err != nil {
-			log.Printf("usbvm: %s not kept from the host while waiting: %v", name, err)
-		}
-	}
-	log.Print("usbvm: not wanted before the opening: waiting")
-}
-
 func (m *Manager) virsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	return m.Virsh(ctx, stdin, args...)
 }
@@ -296,10 +257,23 @@ func (m *Manager) virsh(ctx context.Context, stdin []byte, args ...string) ([]by
 func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// A device that took the place of another between two inventories: the
+	// former leaves first, with all it had.
+	if connected {
+		if kept := m.remaining(devices); len(kept) != len(devices) {
+			m.apply(true, kept)
+		}
+	}
+	m.apply(connected, devices)
+}
+
+// apply is one inventory; the caller holds m.mu.
+func (m *Manager) apply(connected bool, devices []*usbvmv1.Device) {
 	changed := !slices.EqualFunc(devices, m.devices, func(a, b *usbvmv1.Device) bool { return proto.Equal(a, b) })
 	if m.Changed != nil && (changed || connected != m.connected) {
 		defer m.Changed()
 	}
+	m.followPlugs(connected, devices)
 	if changed || connected != m.connected {
 		m.devicesGen++
 		for bus := range m.writeAccess {
@@ -331,20 +305,22 @@ func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
 	if m.kept {
 		if connected {
 			m.admit(devices)
+			m.settlePlugs()
 		}
 		return
 	}
-	m.syncLends(connected, devices)
 	if connected {
 		m.admit(devices)
-		m.refreshNetwork()
-		m.syncBluetooth()
+		m.settlePlugs()
 	}
-	m.syncAudio()
+	m.syncPassing()
 	// A device unplugged from the VM leaves its environment; while the VM
 	// starts again, its devices keep their sockets, where QEMU reconnects.
 	for busID := range m.relays {
 		// Revoke a relay that now declares a reserved function too.
+		if p := m.plugs[busID]; p != nil && !p.present {
+			continue
+		}
 		if connected && !slices.ContainsFunc(devices, func(d *usbvmv1.Device) bool {
 			return d.BusId == busID && !IsNetworkAdapter(d) && !IsBluetoothAdapter(d) && !hostAudio(d)
 		}) {
@@ -412,12 +388,40 @@ func (m *Manager) follow(ctx context.Context) error {
 	return Read(&deadlineReader{conn: conn, wait: startup},
 		func(h *usbvmv1.Hello) {
 			log.Printf("usbvm: agent started on kernel %s, %v after the start of the VM", h.Kernel, time.Since(started).Round(100*time.Millisecond))
+			// Apart: its stream may wait for the VM, the inventory does not.
+			go func() {
+				if err := m.GiveClock(inputCtx); err != nil && inputCtx.Err() == nil {
+					log.Printf("usbvm: clock: %v", err)
+				}
+			}()
 		},
 		func(d *usbvmv1.Devices) {
 			m.set(true, d.Devices)
 			m.noteMemory(d.AvailableKib)
 		}, nil)
 }
+
+// GiveClock gives the VM the time of the computer, on a stream of its own;
+// nothing while it does not run: follow does, once its agent answers.
+func (m *Manager) GiveClock(ctx context.Context) error {
+	m.mu.Lock()
+	cid := m.cid
+	m.mu.Unlock()
+	now, ok := sysvm.Clock()
+	if cid == 0 || !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, sysvm.WriteTime)
+	defer cancel()
+	stream, err := clockDial(ctx, cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Clock{Clock: now}})
+	if err != nil {
+		return err
+	}
+	return stream.Close()
+}
+
+// clockDial opens the stream of GiveClock; tests replace it.
+var clockDial = dialVMContext
 
 // deadlineReader fails a read that waits longer than wait: startup for the
 // first, silence for the others.
@@ -455,7 +459,7 @@ func (m *Manager) Agent() *agentv1.UsbVm {
 		state.Reserved = append(state.Reserved, uint32(d.Vendor)<<16|uint32(d.Product))
 	}
 	for _, d := range m.devices {
-		a := &agentv1.UsbDevice{BusId: d.BusId, VendorId: d.VendorId, ProductId: d.ProductId, Manufacturer: d.Manufacturer,
+		a := &agentv1.UsbDevice{BusId: m.ref(d.BusId), VendorId: d.VendorId, ProductId: d.ProductId, Manufacturer: d.Manufacturer,
 			Product: d.Product, Serial: d.Serial, DeviceClass: d.DeviceClass}
 		for _, i := range d.Interfaces {
 			a.Interfaces = append(a.Interfaces, &agentv1.UsbInterface{Class: i.Class, Subclass: i.Subclass, Protocol: i.Protocol})
@@ -465,6 +469,7 @@ func (m *Manager) Agent() *agentv1.UsbVm {
 			a.Streaming = r.meter != nil && r.meter.Streaming()
 		}
 		a.Playback, a.Capture = d.Playback, d.Capture
+		a.SecurityKey = d.SecurityKey || m.seenKeys[d.BusId]
 		a.NetworkAdapter, a.WifiAdapter = IsNetworkAdapter(d), IsWiFiAdapter(d)
 		if l := m.lendings[d.BusId]; l != nil {
 			a.Lend, a.LendReason = l.agentState(), l.Reason

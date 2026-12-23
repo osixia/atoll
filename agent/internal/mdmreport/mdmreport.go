@@ -43,8 +43,21 @@ type Inputs struct {
 	Protections                            Protections
 	People                                 []Person
 	FreeDiskBytes                          uint64
+	// The dates that tell how old the system is (isletupdate.Ages), zero for
+	// unknown.
+	SystemUpdated, SystemOutdated, UpdatesSearched time.Time
 	// LastExchange is zero before the first exchange.
 	LastExchange time.Time
+	// Journal is the outage of the journal under way, or the last one since
+	// the start of osixia-atoll-agent; nil without.
+	Journal *JournalOutage
+}
+
+// JournalOutage is an outage of the journal: Until zero while it lasts;
+// Missing, the lines not written.
+type JournalOutage struct {
+	Since, Until time.Time
+	Missing      int
 }
 
 type Update struct {
@@ -93,8 +106,13 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 			AdministratorCodeId: in.Protections.AdministratorCodeID},
 		FreeDiskBytes: in.FreeDiskBytes,
 	}
-	if !in.LastExchange.IsZero() {
-		s.LastExchangeUnix = in.LastExchange.Unix()
+	s.LastExchangeUnix = unix(in.LastExchange)
+	s.SystemUpdatedUnix, s.SystemOutdatedSinceUnix, s.UpdatesSearchedUnix = unix(in.SystemUpdated), unix(in.SystemOutdated), unix(in.UpdatesSearched)
+	if j := in.Journal; j != nil && !j.Since.IsZero() {
+		s.JournalOutage = &mdmreportv1.JournalOutage{SinceUnix: j.Since.Unix(), MissingLines: uint64(max(j.Missing, 0))}
+		if !j.Until.IsZero() {
+			s.JournalOutage.UntilUnix = j.Until.Unix()
+		}
 	}
 	for vm, v := range in.SystemImages {
 		if _, known := mdmreportv1.SystemVm_name[int32(vm)]; known && vm != mdmreportv1.SystemVm_SYSTEM_VM_UNSPECIFIED && version.MatchString(v) {
@@ -145,6 +163,14 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 	}
 	slices.SortFunc(s.People, func(a, b *mdmreportv1.Person) int { return cmp.Compare(a.Id, b.Id) })
 	return s
+}
+
+// unix is t in seconds since 1970, 0 for the zero time.
+func unix(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
 }
 
 func compareBool(a, b bool) int {

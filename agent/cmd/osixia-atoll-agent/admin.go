@@ -27,9 +27,9 @@ var errCodeRequired = errors.New("Un code administrateur est exigé sur cet ordi
 // Internet from the computer.
 func reserved(r *agentv1.Request) bool {
 	switch r.Action {
-	case agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP, agentv1.Action_ACTION_CLEAN_ISLET_IMAGES:
+	case agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP, agentv1.Action_ACTION_CLEAN_ISLET_IMAGES, agentv1.Action_ACTION_FORGET_GUEST_SERVICE:
 		return true
-	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_COMPLETE_ISLET_RESET, agentv1.Action_ACTION_ADD_ISLET, agentv1.Action_ACTION_REMOVE_ISLET, agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_ADD_CATALOG, agentv1.Action_ACTION_REMOVE_CATALOG, agentv1.Action_ACTION_SET_CATALOG_TOKEN, agentv1.Action_ACTION_SET_POLICY, agentv1.Action_ACTION_SET_COMPUTER, agentv1.Action_ACTION_SET_ORGANIZATION, agentv1.Action_ACTION_PUT_POLICY_FILE, agentv1.Action_ACTION_ENROL_ORG_VPN, agentv1.Action_ACTION_SAVE_ORG_VPN_REQUEST, agentv1.Action_ACTION_ADOPT_NETWORK, agentv1.Action_ACTION_RELEASE_NETWORK, agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_CANCEL_POLICY_TRANSFER, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT,
+	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_COMPLETE_ISLET_RESET, agentv1.Action_ACTION_ADD_ISLET, agentv1.Action_ACTION_REMOVE_ISLET, agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_ADD_CATALOG, agentv1.Action_ACTION_REMOVE_CATALOG, agentv1.Action_ACTION_SET_CATALOG_TOKEN, agentv1.Action_ACTION_SET_POLICY, agentv1.Action_ACTION_SET_COMPUTER, agentv1.Action_ACTION_SET_ORGANIZATION, agentv1.Action_ACTION_PUT_POLICY_FILE, agentv1.Action_ACTION_ENROL_ORG_VPN, agentv1.Action_ACTION_SAVE_ORG_VPN_REQUEST, agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY, agentv1.Action_ACTION_ADOPT_NETWORK, agentv1.Action_ACTION_RELEASE_NETWORK, agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_CANCEL_POLICY_TRANSFER, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT,
 		agentv1.Action_ACTION_IMPORT_ORGANIZATION_FILE:
 		return true
 	case agentv1.Action_ACTION_SET_TUNNELS_ONLY:
@@ -53,6 +53,14 @@ func reserved(r *agentv1.Request) bool {
 	return false
 }
 
+// bySystem tells whether r may be asked by the system for the policy, with
+// the administrator mode closed: an islet added under an instance name. The
+// agent decides on it then, and admits only the instance the policy has the
+// system make (islets.admit, ARCHITECTURE.md 12.10).
+func bySystem(r *agentv1.Request) bool {
+	return r.Action == agentv1.Action_ACTION_ADD_ISLET && r.IsletInstance != ""
+}
+
 // withAdmin adds the administrator mode to the local API, call: its
 // actions, its state in every response, and the refusal of a reserved
 // function while it is closed. The code never comes back.
@@ -74,6 +82,8 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 			response = snapshot(ctx, nil)
 		case r.Action == agentv1.Action_ACTION_SET_ADMIN_CODE:
 			response = snapshot(ctx, a.ChangeCode(r.AdminCurrentCode, r.AdminCode, true))
+		case reserved(r) && !a.Allowed() && bySystem(r):
+			response = call(ctx, r)
 		case reserved(r) && !a.Allowed():
 			if s := a.State(); s.CodeRequired {
 				response = snapshot(ctx, errCodeRequired)
@@ -88,7 +98,10 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 			response = call(ctx, r)
 		}
 		s := a.State()
-		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired}
+		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired, KeyAsked: s.KeyAsked, KeyRequired: s.KeyRequired}
+		for _, k := range s.Keys {
+			response.Admin.Keys = append(response.Admin.Keys, &agentv1.AdminSecurityKey{Id: k.ID, Added: k.Added.Unix(), Opened: k.Opened})
+		}
 		if !s.Until.IsZero() {
 			response.Admin.Until = s.Until.Unix()
 		}

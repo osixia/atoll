@@ -119,3 +119,37 @@ func TestIsletDevicesImposed(t *testing.T) {
 		t.Fatalf("the rules shown sent back refused: %v", r.Error)
 	}
 }
+
+// The kind a device was shown as is kept with its rule, bounded, and never
+// decides; rules kept without it stay valid.
+func TestDeviceRulesKeepTheKind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "device-rules.pb")
+	s, err := openDeviceRules(testFiles(t, path), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deny := func(kind string) *agentv1.DeviceRules {
+		return &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Deny: []*agentv1.DeviceRef{{Bus: "usb", Identity: "usb:0781:5581:A1", Name: "Rouge", Kind: kind}}}}
+	}
+	if s.set(deny("fantaisie"), nil) == nil {
+		t.Fatal("unknown kind kept")
+	}
+	storage := &agentv1.UsbDevice{VendorId: 0x0781, ProductId: 0x5581, Serial: "A1", Interfaces: []*agentv1.UsbInterface{{Class: 0x08}}}
+	for _, kind := range []string{"", devices.KindStorage, devices.KindSecurityKey} {
+		if err := s.set(deny(kind), nil); err != nil {
+			t.Fatal(kind, err)
+		}
+		again, err := openDeviceRules(testFiles(t, path), nil)
+		if err != nil || !again.chosen || again.applied().Computer.Deny[0].Kind != kind {
+			t.Fatalf("%q after a restart: %v %v", kind, again.rules, err)
+		}
+		if again.refusal(storage, "debian") == "" {
+			t.Fatalf("%q: device of the black list let in", kind)
+		}
+	}
+	// A key shown as such is still of the kind of its functions.
+	if s.set(&agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Off: []string{"usb/other"}}}, nil) != nil ||
+		s.refusal(&agentv1.UsbDevice{SecurityKey: true, Interfaces: []*agentv1.UsbInterface{{Class: 0x03}}}, "debian") == "" {
+		t.Fatal("a security key passes the kind turned off")
+	}
+}

@@ -30,6 +30,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/vpn"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletdomain"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -123,6 +124,9 @@ type managedIslets struct {
 	// boots relaunches the islets their guest restarts and gives their
 	// USB devices once their service answers (managed_boot.go).
 	boots atomic.Pointer[isletBoots]
+	// room follows the room left on the computer, and pauses the islets
+	// before there is none (storage_room.go); nil in tests.
+	room *storageRoom
 }
 
 // standbyDomains gives the domains of the islets in standby.
@@ -555,8 +559,14 @@ func managedXMLIdentity(out []byte, id, tap, owner string, inactive bool) (int, 
 		"net.osixia.atoll.guest-agent": agentipc.ManagedGuestAgentSocket(id),
 		"net.osixia.atoll.files":       agentipc.ManagedFilesSocket(id),
 	}
+	presence := false
 	for _, channel := range definition.Channels {
 		if channel.Type == "spicevmc" && channel.Target.Name == "com.redhat.spice.0" {
+			continue
+		}
+		// The port of presence reaches nothing on the computer.
+		if channel.Type == "null" && channel.Target.Name == isletdomain.PresenceChannel && channel.Source.Mode == "" && channel.Source.Path == "" && !presence {
+			presence = true
 			continue
 		}
 		if want, ok := sockets[channel.Target.Name]; !ok || channel.Type != "unix" || channel.Source.Mode != "bind" || channel.Source.Path != want {
@@ -776,6 +786,9 @@ func withManagedIslets(
 				response.ManagedIsletEvents = domains.lifecycleEvents()
 				if admitted() {
 					response.ManagedIsletMemoryKills = domains.memoryKills(person())
+					response.AnsweringIslets, response.SilentIslets = domains.answers(person())
+					response.NetworklessIslets, response.IsletUsbFailures = domains.failures(person())
+					response.StorageRoom = domains.room.State()
 				}
 				// The room the former versions kept by renewals take,
 				// read by each islet's own account.
@@ -834,6 +847,10 @@ func withManagedIslets(
 		}
 		domain.op.Lock()
 		defer domain.op.Unlock()
+		// It only closes and shows what it still has open (withdrawals.go).
+		if versionChangeConflicts(request.Action) && owners.Withdrawing(request.Environment) {
+			return &agentv1.Response{Error: errIsletWithdrawn.Error()}
+		}
 		if !domain.ready.Load() {
 			// A refused backup must not even trigger domain preparation.
 			if !managedBackupAllowed(owners, domain, request) {
@@ -1003,14 +1020,14 @@ func withManagedIslets(
 				print, err := domains.freeze(ctx, request.Environment, domain, entry)
 				if err != nil {
 					log.Printf("managed islet %s: freeze: %v", request.Environment, err)
-					return &agentv1.Response{Error: "L’état de cet îlot n’a pas pu être copié. Réessayez."}
+					return withoutRoom(err, "L’état de cet îlot n’a pas pu être copié. Réessayez.")
 				}
 				domains.allowCopy(request.Environment, print)
 				return &agentv1.Response{ManagedFrozenImage: print}
 			case agentv1.Action_ACTION_MANAGED_ISLET_EXPORT_STAGE:
 				if err := domains.exportStage(ctx, request.Environment, domain, entry, request.Id, request.Enabled); err != nil {
 					log.Printf("managed islet %s: export stage: %v", request.Environment, err)
-					return &agentv1.Response{Error: "Le disque de cet îlot n’a pas pu être préparé pour l’export."}
+					return withoutRoom(err, "Le disque de cet îlot n’a pas pu être préparé pour l’export.")
 				}
 				return &agentv1.Response{}
 			case agentv1.Action_ACTION_MANAGED_ISLET_RESTORE:
@@ -1023,12 +1040,13 @@ func withManagedIslets(
 					if errors.As(err, &shown) && shown != "" {
 						return &agentv1.Response{Error: string(shown)}
 					}
-					return &agentv1.Response{Error: "Le disque de cet îlot n’a pas pu être préparé."}
+					return withoutRoom(err, "Le disque de cet îlot n’a pas pu être préparé.")
 				}
 				return &agentv1.Response{}
 			case agentv1.Action_ACTION_MANAGED_ISLET_SWITCH_VERSION:
 				if err := domains.switchVersion(ctx, request.Environment, domain, entry); err != nil {
 					log.Printf("managed islet %s: new version: %v", request.Environment, err)
+					auditIsletUpdate("islet", "switch", request.Environment, err)
 					return &agentv1.Response{Error: "Cet îlot n’a pas pu prendre sa nouvelle version. Réessayez."}
 				}
 				return &agentv1.Response{}
@@ -1083,9 +1101,12 @@ func withManagedIslets(
 			}
 			if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_HOST_USB {
 				if !request.Enabled {
-					domains.usbTaken(usbKey(request))
-				} else if domains.usbWaits(ctx, request.Environment, domain, request) {
+					domains.usbTaken(request)
+				} else if waits, err := domains.usbWaits(ctx, request.Environment, domain, request); waits {
 					// Given once its service answers (managed_boot.go).
+					if err != nil {
+						result.Error = err.Error()
+					}
 					return result
 				}
 			}
@@ -1175,10 +1196,14 @@ func withManagedIslets(
 					err = errors.New("Cet îlot ne possède pas de connexion réseau.")
 				default:
 					domain.network = request.Enabled
+					if !request.Enabled {
+						// Cut: no longer tried, even if the cut fails.
+						domains.networkSettled(domain)
+					}
 					if domain.mac != "" {
 						result.PilotIsletState, err = readPilotIsletState(ctx, virsh)
 						if err == nil && result.PilotIsletState != agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
-							err = domain.setNetwork(ctx, request.Environment)
+							err = domains.plugNetwork(ctx, request.Environment, domain)
 						}
 					}
 				}
@@ -1219,7 +1244,19 @@ func withManagedIslets(
 					}
 				}
 				if err == nil {
-					run := func(ctx context.Context, command string) ([]byte, error) {
+					run := func(ctx context.Context, command string) (out []byte, err error) {
+						if command == "start" || command == "resume" {
+							if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_START {
+								if err := domains.admitRoom(ctx, request.Environment); err != nil {
+									return nil, err
+								}
+							}
+							defer func() {
+								if err == nil {
+									domains.room.opened(request.Environment)
+								}
+							}()
+						}
 						if domains.budget != nil && admitsFirst(request.Action, phase, command) {
 							memory := command == "start" || domain.standby.Load()
 							refusal := errMemoryIslet
@@ -1255,7 +1292,7 @@ func withManagedIslets(
 							log.Printf("managed islet %s: start companions: %.600q", request.Environment, err)
 							return nil, errors.New("Impossible de préparer cet îlot pour le démarrage. Réessayez.")
 						}
-						out, err := domain.start(ctx, owners, request.Environment, virsh)
+						out, err = domain.start(ctx, owners, request.Environment, virsh)
 						if err == nil {
 							if err := domain.openGuestAgent(request.Environment); err != nil {
 								log.Printf("managed islet %s: guest agent channel: %v", request.Environment, err)
@@ -1274,6 +1311,9 @@ func withManagedIslets(
 					}
 					closing := request.Action == agentv1.Action_ACTION_MANAGED_ISLET_SHUTDOWN || request.Action == agentv1.Action_ACTION_MANAGED_ISLET_KILL
 					if closing {
+						if phase == agentv1.StationLock_PHASE_UNSPECIFIED {
+							domains.room.closing(request.Environment)
+						}
 						// Closed by the person: not started again.
 						domain.boot.restarting.Store(false)
 					}
@@ -1295,7 +1335,7 @@ func withManagedIslets(
 					}
 				}
 				if err == nil && request.Action == agentv1.Action_ACTION_MANAGED_ISLET_START && domain.mac != "" {
-					err = domain.setNetwork(ctx, request.Environment)
+					err = domains.plugNetwork(ctx, request.Environment, domain)
 				}
 				// The time it is given to stop, before the question to
 				// force it (ARCHITECTURE.md 11.1.2).
@@ -1322,18 +1362,30 @@ func (d *managedIslet) start(ctx context.Context, owners *envlist.List, id strin
 	return virsh(ctx, "start")
 }
 
-func (d *managedIslet) setNetwork(ctx context.Context, id string) error {
+// setNetwork plugs or unplugs the network card of the islet, left unplugged
+// until its system answers when it has to (managed_boot.go). An allowed
+// network that could not be plugged is a networkNotPlugged; a cut that
+// failed, that of a failed check included, any other error. The caller holds
+// stationLock.transitions.
+func (m *managedIslets) setNetwork(ctx context.Context, id string, d *managedIslet) error {
 	link := "down"
-	if d.network {
+	if d.network && !m.waitsAnswer(ctx, id, d) {
 		uid, mac, err := d.qemuIdentity(ctx, id, d.tap, false)
 		if err != nil || uint32(uid) != d.display.hypervisorUID || mac != d.mac {
 			log.Printf("managed islet %s: network kept down: identity check failed", id)
-			_, _ = isletVirsh(ctx, nil, "domif-setlink", d.uuid, d.mac, "down")
-			return errors.New("Le raccordement réseau de cet îlot n’a pas pu être vérifié.")
+			_, cut := isletVirsh(ctx, nil, "domif-setlink", d.uuid, d.mac, "down")
+			err := errors.New("Le raccordement réseau de cet îlot n’a pas pu être vérifié.")
+			if cut != nil {
+				return err
+			}
+			return networkNotPlugged{err}
 		}
 		link = "up"
 	}
 	_, err := isletVirsh(ctx, nil, "domif-setlink", d.uuid, d.mac, link)
+	if err != nil && link == "up" {
+		return networkNotPlugged{err}
+	}
 	return err
 }
 
@@ -1499,6 +1551,9 @@ func (m *managedIslets) resume(ctx context.Context, station *stationLock, owner 
 	m.pausedFor = 0
 	paused := m.lockPaused
 	m.lockPaused = nil
+	if m.room != nil && len(paused) != 0 {
+		m.room.look()
+	}
 	var result error
 	for id := range paused {
 		if station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED {
@@ -1509,7 +1564,7 @@ func (m *managedIslets) resume(ctx context.Context, station *stationLock, owner 
 			continue
 		}
 		domain := m.lookup(id)
-		if domain == nil || domain.owner != owner {
+		if domain == nil || domain.owner != owner || m.roomKeeps(id) {
 			continue
 		}
 		check, cancel := context.WithTimeout(ctx, agentipc.RequestTime)
@@ -1712,6 +1767,43 @@ func (m *managedIslets) unboundDomain(ctx context.Context, entry envlist.Entry, 
 		return "", err
 	}
 	return uuid, nil
+}
+
+// checkUnmade refuses unless nothing was made of the islet of entry, whose
+// VM was never bound to it: no registration, no domain by its name, whatever
+// it is, and no file in its directory of the space of its person, but what
+// an interrupted creation of its disk staged (diskimage.CreateOverlay).
+func (m *managedIslets) checkUnmade(ctx context.Context, entry envlist.Entry) error {
+	if !managedIsletID.MatchString(entry.ID) || !validPersonID(entry.Person) || m.privateSpace == nil {
+		return errors.New("invalid managed islet")
+	}
+	if m.registered(entry.ID) != nil {
+		return errors.New("its VM is registered")
+	}
+	ctx, cancel := context.WithTimeout(ctx, agentipc.RequestTime)
+	defer cancel()
+	names, err := sysvm.Virsh(ctx, nil, "list", "--all", "--name")
+	if err != nil {
+		return err
+	}
+	if slices.Contains(strings.Fields(string(names)), agentipc.EnvironmentDomain(entry.ID)) {
+		return errors.New("its domain exists")
+	}
+	space, err := m.privateSpace(entry.Person)
+	if err != nil {
+		return err
+	}
+	files, err := os.ReadDir(filepath.Join(space, "islets", entry.ID))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(files, func(f os.DirEntry) bool { return !strings.HasPrefix(f.Name(), ".overlay-") }) {
+		return errors.New("its directory is not empty")
+	}
+	return nil
 }
 
 // unboundDefinition checks that out, the inactive definition of a domain, is

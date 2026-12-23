@@ -1,10 +1,11 @@
 import '@/test/dom';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { act } from 'react';
 import { render } from '@/test/dom';
 import { StateBanner } from '@/components/about';
 import { OsixiaAtollBar } from '@/components/osixia-atoll-bar';
-import type { AboutProblem, AboutReport, BarState, State } from '@/bridge';
+import { api, type AboutProblem, type AboutReport, type BarState, type State } from '@/bridge';
 
 const report: AboutReport = {checkedAt: 1, components: []};
 const state = (problem: AboutProblem | null, extra: Partial<State> = {}) => ({ethernet: [{connected: true}], wifiRadio: {enabled: false}, networks: [], tunnels: [], devices: [], problem, ...extra}) as unknown as State;
@@ -38,10 +39,44 @@ test('an element in failure is named, with what to do', () => {
   assert.ok(text.includes('Redémarrez cet ordinateur.'));
 });
 
+test('an islet that does not answer is named, with what it lacks and its page', () => {
+  const shown: string[] = [];
+  window.go = {desktop: {API: {ShowPanel: async (panel: string) => { shown.push(panel); }} as unknown as ReturnType<typeof api>}};
+  const view = render(<StateBanner state={state({kind: 'islet', component: 'islet-00000001', name: 'Travail', bad: true})} report={report} failed={false} busy={false} run={async action => action()}/>);
+  try {
+    const text = document.body.textContent ?? '';
+    assert.ok(text.includes('Travail ne répond pas.'));
+    assert.ok(text.includes('sans réseau ni périphériques'));
+    const button = [...document.querySelectorAll('button')].find(b => b.textContent === 'Voir Travail');
+    assert.ok(button);
+    act(() => button.click());
+    assert.deepEqual(shown, ['islet-00000001']);
+  } finally { view.unmount(); delete window.go; }
+});
+
+test('an islet without its network says the computer tries again', () => {
+  const text = banner(state({kind: 'islet-network', component: 'islet-00000001', name: 'Travail', bad: true}));
+  assert.ok(text.includes('Le réseau de Travail n’a pas pu être branché.'));
+  assert.ok(text.includes('réessaie tout seul'));
+  assert.ok(text.includes('Voir Travail'));
+});
+
+test('a device an islet did not get is named, with what to do', () => {
+  const text = banner(state({kind: 'islet-device', component: 'islet-00000001', name: 'Travail', device: 'Clé bleue', bad: true}));
+  assert.ok(text.includes('« Clé bleue » n’a pas pu être donné à Travail.'));
+  assert.ok(text.includes('Débranchez ce périphérique, puis rebranchez-le.'));
+});
+
 test('the lock of the modules not set asks for a restart', () => {
   const text = banner(state({kind: 'modules', bad: true}));
   assert.ok(text.includes('La protection de cet ordinateur est réduite.'));
   assert.ok(text.includes('Redémarrez cet ordinateur. Si cela recommence, demandez à l’administrateur.'));
+});
+
+test('the journal in failure lets work go on and asks for a restart', () => {
+  const text = banner(state({kind: 'journal', bad: true}));
+  assert.ok(text.includes('Cet ordinateur ne garde plus la trace de ce qui s’y passe.'));
+  assert.ok(text.includes('Vous pouvez continuer à travailler. Dès que possible, redémarrez-le. Si cela recommence, demandez à l’administrateur.'));
 });
 
 test('AppArmor off says the islets less protected and how to turn it on', () => {
@@ -69,4 +104,23 @@ test('without it, no anomaly on the bar', () => {
   const {text, button} = bar({});
   assert.ok(!text.includes('Anomalie'));
   assert.equal(button, null);
+});
+
+test('little room says how much is left, and leads to where something can be freed', () => {
+  const low = {kind: 'storage-low', free: 8_500_000_000, bad: true} as AboutProblem;
+  let text = banner(state(low));
+  assert.ok(text.includes('Il reste peu de place sur cet ordinateur : 8,5 Go.'));
+  assert.ok(!text.includes('Libérer de la place') && !text.includes('Voir les anciennes versions'));
+  text = banner(state({...low, ownSpace: true}, {isletUpdates: {previous: [{id: 'islet-00000001'}]} as unknown as State['isletUpdates']}));
+  assert.ok(text.includes('dans votre espace : 8,5 Go'));
+  assert.ok(text.includes('Voir les anciennes versions'));
+  text = banner(state(low, {adminShown: true, admin: {available: true, protected: false} as State['admin']}));
+  assert.ok(text.includes('Libérer de la place'));
+});
+
+test('almost no room says the islets are paused only when they are', () => {
+  const full = {kind: 'storage-full', free: 1_900_000_000, bad: true} as AboutProblem;
+  assert.ok(banner(state(full, {storagePaused: ['islet-00000001']})).includes('Vos îlots sont en pause'));
+  const text = banner(state(full));
+  assert.ok(text.includes('presque plus de place') && !text.includes('Vos îlots sont en pause'));
 });

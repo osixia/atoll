@@ -18,6 +18,9 @@ func TestHealthOf(t *testing.T) {
 	if got := healthOf([]*agentv1.DiagnosticComponent{{Id: "modules", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}}); len(got) != 1 || got[0].State != "failed" {
 		t.Fatal(got)
 	}
+	if got := healthOf([]*agentv1.DiagnosticComponent{{Id: "journal", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}}); len(got) != 1 || got[0] != (Health{"journal", "failed", ""}) {
+		t.Fatalf("journal: %v", got)
+	}
 	if got := healthOf([]*agentv1.DiagnosticComponent{{Id: "apparmor", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}}); len(got) != 1 || got[0] != (Health{"apparmor", "failed", ""}) {
 		t.Fatal(got)
 	}

@@ -29,7 +29,7 @@ func TestNetworkTrialsDockSwapWhilePreparing(t *testing.T) {
 		return nil, err
 	}
 	m.set(true, []*usbvmv1.Device{first})
-	if err := m.Lend(first.BusId, false); err != nil {
+	if err := m.Lend(refOf(m, first.BusId), false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -66,7 +66,7 @@ func TestNetworkTrialsDockApprovalAcrossAccounts(t *testing.T) {
 	d := dock()
 	d.Serial = "one"
 	m.set(true, []*usbvmv1.Device{d})
-	if err := m.Lend(d.BusId, true); err != nil {
+	if err := m.Lend(refOf(m, d.BusId), true); err != nil {
 		t.Fatal(err)
 	}
 	lendState(t, m, LendLent)
@@ -96,7 +96,7 @@ func (p *trialPointer) close() { p.closed = true }
 func TestNetworkTrialsMouseButtonDuringKeyboardAdmission(t *testing.T) {
 	events := 0
 	var pointer *trialPointer
-	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 		pointer = &trialPointer{fakeReplay: fakeReplay{&events}}
 		return pointer, nil
 	}}
@@ -130,7 +130,7 @@ func TestNetworkTrialsMouseButtonDuringKeyboardAdmission(t *testing.T) {
 	if !previous.closed || events != before {
 		t.Fatal("held pointer not destroyed on blocked button release")
 	}
-	if err := m.Refuse(kbd.BusId); err != nil {
+	if err := m.Refuse(refOf(m, kbd.BusId)); err != nil {
 		t.Fatal(err)
 	}
 	send(button)

@@ -126,6 +126,11 @@ func setUpLinks(environments []int) error {
 			return err
 		}
 	}
+	// Those the tunnels of IKEv2 go out from, behind the VPN VM
+	// (vpnvm.EncryptedSources).
+	if _, err := run(context.Background(), ip, "", "route", "add", vpnvm.EncryptedSources.String(), "via", vpnvm.EncryptedVM, "dev", vpnvm.EncryptedTap); err != nil {
+		return err
+	}
 	_, err := run(context.Background(), ip, "", "route", "add", "default", "via", fwvm.UplinkHost, "dev", fwvm.Uplink)
 	return err
 }
@@ -273,6 +278,10 @@ func serve(hello *fwvmv1.VmMessage, f *firewall) error {
 			if err := frame.Read(port, &m, fwvm.MaxFrame, nil); err != nil {
 				failed <- err
 				return
+			}
+			if c, ok := m.Body.(*fwvmv1.HostMessage_Clock); ok {
+				vminit.SetClock(c.Clock)
+				continue
 			}
 			plan := m.GetPlan()
 			if plan == nil {

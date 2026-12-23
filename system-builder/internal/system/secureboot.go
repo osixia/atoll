@@ -36,15 +36,20 @@ var SecureBootKeys = []string{"PK", "KEK", "db"}
 // SecureBootDir is the directory of the Secure Boot keys beside system.key.
 const SecureBootDir = "secureboot"
 
+// SecureBootBits is the size of the keys PK, KEK and db: enrolled at the
+// installation and hard to change after, they must hold beyond 2030, to
+// which RSA 2048 is admitted (ANSSI-PG-083).
+const SecureBootBits = 3072
+
 // NewSecureBootKeys writes NAME.key (PEM, 0600) and NAME.crt (PEM) for PK,
-// KEK and db in dir, which must not hold them yet. RSA 2048, which every
-// firmware takes; valid twenty years: firmwares do not check the dates.
+// KEK and db in dir, which must not hold them yet. RSA 3072
+// (SecureBootBits); valid twenty years: firmwares do not check the dates.
 func NewSecureBootKeys(dir, owner string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	for _, name := range SecureBootKeys {
-		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		key, err := rsa.GenerateKey(rand.Reader, SecureBootBits)
 		if err != nil {
 			return err
 		}
@@ -96,7 +101,8 @@ type SecureBootKey struct {
 	Key  *rsa.PrivateKey
 }
 
-// LoadSecureBootKeys reads PK, KEK and db from dir.
+// LoadSecureBootKeys reads PK, KEK and db from dir; keys shorter than
+// SecureBootBits are refused, an installation keeping them for years.
 func LoadSecureBootKeys(dir string) (map[string]SecureBootKey, error) {
 	keys := map[string]SecureBootKey{}
 	for _, name := range SecureBootKeys {
@@ -124,6 +130,9 @@ func LoadSecureBootKeys(dir string) (map[string]SecureBootKey, error) {
 		key, ok := parsed.(*rsa.PrivateKey)
 		if !ok || !key.PublicKey.Equal(cert.PublicKey) {
 			return nil, fmt.Errorf("%s: the key is not the certificate's RSA key", name)
+		}
+		if bits := key.N.BitLen(); bits < SecureBootBits {
+			return nil, fmt.Errorf("%s: RSA %d, at least %d is needed: make new Secure Boot keys (osixia-atoll-system keygen -out NEWDIR)", name, bits, SecureBootBits)
 		}
 		keys[name] = SecureBootKey{Cert: cert, Key: key}
 	}

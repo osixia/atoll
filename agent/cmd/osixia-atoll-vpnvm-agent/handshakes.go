@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
@@ -19,7 +20,7 @@ func tunnelStatuses(tunnels []*vpnvmv1.Tunnel, query func(string, string, ...str
 	out, err := query(wg, "", "show", "all", "latest-handshakes")
 	var latest map[string]int64
 	if err == nil {
-		latest, _ = parseHandshakes(out, tunnels)
+		latest, _ = parseHandshakes(out, tunnels, time.Now().Unix())
 	}
 	states := make([]*vpnvmv1.TunnelStatus, 0, len(tunnels))
 	for _, tunnel := range tunnels {
@@ -29,7 +30,11 @@ func tunnelStatuses(tunnels []*vpnvmv1.Tunnel, query func(string, string, ...str
 	return states
 }
 
-func parseHandshakes(out string, tunnels []*vpnvmv1.Tunnel) (map[string]int64, error) {
+// handshakeAhead is how far ahead of the clock, in seconds, a handshake
+// counts as just made.
+const handshakeAhead = 60
+
+func parseHandshakes(out string, tunnels []*vpnvmv1.Tunnel, now int64) (map[string]int64, error) {
 	invalid := errors.New("invalid WireGuard handshake report")
 	if len(out) > 8<<10 {
 		return nil, invalid
@@ -59,6 +64,14 @@ func parseHandshakes(out string, tunnels []*vpnvmv1.Tunnel) (map[string]int64, e
 		at, err := strconv.ParseInt(fields[2], 10, 64)
 		if err != nil || at < 0 {
 			return nil, invalid
+		}
+		// Later than now: the clock went back since. Just now if it is by
+		// little, unknown otherwise: a tunnel must not look up for as long
+		// as the clock went back.
+		if ahead := at - now; ahead > handshakeAhead {
+			at = 0
+		} else if ahead > 0 {
+			at = now
 		}
 		latest[tunnel.Id] = at
 	}

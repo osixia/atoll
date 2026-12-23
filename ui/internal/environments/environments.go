@@ -261,6 +261,9 @@ type operation struct {
 // background behaviour.
 type Manager struct {
 	Engine Engine
+	// Held tells an islet paused for want of room (ARCHITECTURE.md 11.2.3),
+	// which only the person opens again; nil, none.
+	Held func(id string) bool
 	// lockShown and lockPaused are the environments shown and those paused
 	// by the lock of the computer (Lock), nil while unlocked.
 	lockShown, lockPaused []string

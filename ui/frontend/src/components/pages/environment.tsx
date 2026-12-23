@@ -1,4 +1,4 @@
-import { Bluetooth, Cable, Camera, Copy, CopyPlus, ClipboardCopy, ClockArrowDown, FileUp, Check, ChevronRight, History, EthernetPort, Mic, Monitor, Network, Palette, Printer, RotateCcw, Settings, Star, Usb, Volume2, Wifi, X, Cpu, ChartColumn, RefreshCw, Trash2, UserCog, type LucideIcon } from 'lucide-react';
+import { Bluetooth, Cable, Camera, Copy, CopyPlus, ClipboardCopy, ClockArrowDown, FileUp, Check, ChevronRight, History, EthernetPort, Mic, Monitor, Network, Palette, Printer, RotateCcw, Settings, Star, Usb, Volume2, Wifi, X, Cpu, ChartColumn, RefreshCw, Trash2, TriangleAlert, UserCog, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, isletSettings, type DeviceRules, type Panel, type ScreenMark, type State } from '@/bridge';
 import { DeviceLists, KindChecks, rulesOf } from '@/components/device-rules';
@@ -12,7 +12,10 @@ import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { holding, screenName } from '@/lib/environments';
+import { holding, isOpen, screenName } from '@/lib/environments';
+import { deviceFailedText, deviceFailedTitle, networklessText, networklessTitle, roomPausedText, silentText } from '@/components/about';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { cn } from '@/lib/utils';
 import { setBy } from '@/lib/organization';
 import { accent, palette } from '@/lib/colors';
@@ -488,18 +491,54 @@ function IsletSecureBoot({id, state, busy, run}: {id: string; state: State; busy
 function SecureBootNotice({id, state}: {id: string; state: State}) {
   const e = state.environments.find(e => e.id === id);
   const waiting = e?.state === 'running' && !!state.environmentSecureBoot?.[id] && !state.isletPolicies?.[id]?.windows && state.guestServices?.[id] === undefined;
+  // An islet this computer knows to answer: osixia-atoll-agent tells its
+  // silence, a person still at its login screen being none.
+  const known = !!state.answeringIslets?.includes(id);
   const [long, setLong] = useState(false);
   useEffect(() => {
     if (!waiting) { setLong(false); return; }
     const timer = setTimeout(() => setLong(true), 90_000);
     return () => clearTimeout(timer);
   }, [waiting]);
-  if (!waiting || !long || !e) return null;
+  if (!waiting || !e || !(known ? state.silentIslets?.includes(id) : long)) return null;
   const imposed = isletImposed(state, id, 'secureBoot');
   return <p className="px-1 text-sm text-muted-foreground lg:col-span-2" role="status">
     {`Si ${e.name} reste sur un écran noir ou sur un menu en anglais au lieu de démarrer, son système n’est peut-être pas signé par son éditeur : il ne démarre pas avec le démarrage vérifié. `}
     {imposed ? `Ce réglage est fixé ${secureBootSetBy(state, id)} : demandez-lui un autre système.` : 'Coupez « Démarrage vérifié » dans ses réglages avancés, puis rouvrez-le.'}
   </p>;
+}
+
+// An open islet that does not answer: what it lacks and what to do
+// (ARCHITECTURE.md 11.1), the return to its former version when it keeps one.
+function SilentNotice({id, state, navigate}: {id: string; state: State; navigate(panel: Panel): void}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e || !state.silentIslets?.includes(id)) return null;
+  const previous = state.isletUpdates?.previous?.some(p => p.id === id);
+  return <Alert className="lg:col-span-2" role="status">
+    <TriangleAlert/>
+    <AlertTitle>{e.name} ne répond pas</AlertTitle>
+    <AlertDescription>
+      <p>{silentText} Fermez-le, puis rouvrez-le.{previous && ' Si cela a commencé après une mise à jour, vous pouvez revenir à son ancienne version.'}</p>
+      {previous && <Button size="sm" variant="outline" onClick={() => navigate('updates')}>Voir les mises à jour</Button>}
+    </AlertDescription>
+  </Alert>;
+}
+
+// Why the open islet is paused, for want of room (ARCHITECTURE.md 11.2.3),
+// and what it could not be given: its network, a device (11.1).
+function FailureNotices({id, state}: {id: string; state: State}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e) return null;
+  const notices = [
+    ...state.storagePaused?.includes(id) ? [{title: `${e.name} est en pause`, text: roomPausedText}] : [],
+    ...state.networklessIslets?.includes(id) ? [{title: networklessTitle(e.name), text: networklessText}] : [],
+    ...(state.isletDeviceFailures ?? []).filter(f => f.islet === id).map(f => ({title: deviceFailedTitle(f.name, e.name), text: deviceFailedText})),
+  ];
+  return notices.map((n, i) => <Alert key={i} className="lg:col-span-2" role="status">
+    <TriangleAlert/>
+    <AlertTitle>{n.title}</AlertTitle>
+    <AlertDescription>{n.text}</AlertDescription>
+  </Alert>);
 }
 
 // Under the title of its page, below what it holds of the computer and in
@@ -570,26 +609,52 @@ export function EnvironmentPage({id, state, busy, run, navigate}: {id: string; s
       <ColorCard id={id} state={state} busy={busy} run={run}/>
     </div>
     {e?.state === 'running' && <GuestServiceText version={state.guestServices?.[id]}/>}
+    <SilentNotice id={id} state={state} navigate={navigate}/>
+    <FailureNotices id={id} state={state}/>
     <SecureBootNotice id={id} state={state}/>
     <IsletAdministration id={id} state={state} busy={busy} run={run}/>
   </div>;
 }
 
 // In the administrator mode, at the bottom of the page of an islet the
-// policy can name: what has no switch of its own (ARCHITECTURE.md 8).
+// policy can name: what has no switch of its own (ARCHITECTURE.md 8); of any
+// islet that answers, no longer waiting for it (ARCHITECTURE.md 11.1).
 function IsletAdministration({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
   const e = state.environments.find(e => e.id === id);
-  if (!e || !settingRules(state) || !state.isletPolicies?.[id]?.nameable) return null;
+  const nameable = !!state.isletPolicies?.[id]?.nameable, answering = !!state.answeringIslets?.includes(id);
+  if (!e || !settingRules(state) || !nameable && !answering) return null;
   const copies = !isletForbidden(state, id, 'copies');
   return <SettingsSection icon={<UserCog/>} title="Administration" className="lg:col-span-2">
-    {e.imageName && <SettingsRow title="Autoriser les copies" htmlFor={`${id}-copies`} whole description={`Sinon, « Faire une copie de ${e.name} » disparaît de son menu.`}>
+    {nameable && e.imageName && <SettingsRow title="Autoriser les copies" htmlFor={`${id}-copies`} whole description={`Sinon, « Faire une copie de ${e.name} » disparaît de son menu.`}>
       <Switch id={`${id}-copies`} checked={copies} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'copies', allowed))}/>
     </SettingsRow>}
-    <SettingsRow title="Icône" description={`Celle de ${e.name} à l’accueil et dans ses barres.`}>
+    {nameable && <SettingsRow title="Icône" description={`Celle de ${e.name} à l’accueil et dans ses barres.`}>
       <IsletFixLock state={state} id={id} setting="icon" what="son icône" busy={busy} run={run}/>
-    </SettingsRow>
-    <IsletCloseTime id={id} name={e.name} state={state} busy={busy} run={run}/>
+    </SettingsRow>}
+    {nameable && <IsletCloseTime id={id} name={e.name} state={state} busy={busy} run={run}/>}
+    {answering && <ForgetAnswer id={id} name={e.name} open={isOpen(e)} busy={busy} run={run}/>}
   </SettingsSection>;
+}
+
+// The last resort for an islet that no longer answers: its network and its
+// devices from its start, without waiting for it (ARCHITECTURE.md 11.1).
+export function ForgetAnswer({id, name, open: running, busy, run}: {id: string; name: string; open: boolean; busy: boolean; run: Run}) {
+  const [open, setOpen] = useState(false);
+  return <SettingsRow title="Attendre sa réponse" description={`Le réseau et les périphériques n’arrivent dans ${name} qu’une fois qu’il a bien démarré.`}>
+    <Button size="sm" variant="outline" disabled={busy} onClick={() => setOpen(true)}>Ne plus attendre</Button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Ne plus attendre la réponse de {name} ?</DialogTitle>
+          <DialogDescription>{`À faire seulement si ${name} ne répond plus. Il recevra le réseau et ses périphériques ${running ? 'maintenant, puis ' : ''}dès qu’il s’allume : son menu de démarrage verra alors le réseau et les clés USB, ce qui le protège moins. S’il répond de nouveau, l’attente reviendra d’elle-même.`}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setOpen(false)}>Annuler</Button>
+          <Button disabled={busy} onClick={() => { setOpen(false); void run(() => api().ForgetGuestService(id)); }}>Confirmer</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </SettingsRow>;
 }
 
 // The time the islet is given to close by itself, the same wherever it

@@ -45,7 +45,7 @@ func thunderboltSys(t *testing.T, linked bool) (port string) {
 func TestThunderboltPortsHeldThenGivenBack(t *testing.T) {
 	port := thunderboltSys(t, true)
 	controllers, _ := ParseControllers("0000:00:14.0,0000:00:0d.2")
-	m := &Manager{Config: Config{Controllers: controllers}}
+	m := &Manager{Passes: allPass, Config: Config{Controllers: controllers}}
 	if err := m.holdPorts(); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestThunderboltPortsHeldThenGivenBack(t *testing.T) {
 func TestThunderboltPortsUnknownFailClosed(t *testing.T) {
 	thunderboltSys(t, false)
 	controllers, _ := ParseControllers("0000:00:0d.2")
-	m := &Manager{Config: Config{Controllers: controllers}}
+	m := &Manager{Passes: allPass, Config: Config{Controllers: controllers}}
 	if err := m.holdPorts(); err == nil {
 		t.Fatal("Thunderbolt controller given with unknown PCIe ports")
 	}

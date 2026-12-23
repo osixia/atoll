@@ -158,8 +158,8 @@ func TestMDMStateUpdate(t *testing.T) {
 	now := sources.now()
 	updates := isletupdate.OpenState(filepath.Join(t.TempDir(), "islet-updates.json"))
 	sources.updates = updates
-	if s := sources.mdmState(); s.Update != nil {
-		t.Fatalf("up to date: %v", s.Update)
+	if s := sources.mdmState(); s.Update != nil || s.SystemUpdatedUnix != 0 || s.SystemOutdatedSinceUnix != 0 || s.UpdatesSearchedUnix != 0 {
+		t.Fatalf("up to date: %v", s)
 	}
 	if err := updates.SetSystem(now, "2027.1.1"); err != nil {
 		t.Fatal(err)
@@ -180,6 +180,10 @@ func TestMDMStateUpdate(t *testing.T) {
 	}
 	if err := updates.BootResult(now, commit, false); err != nil {
 		t.Fatal(err)
+	}
+	// A failed update leaves its ages: the MDM sees since when it lacks one.
+	if s := sources.mdmState(); s.SystemUpdatedUnix != now.Add(-time.Hour).Unix() || s.SystemOutdatedSinceUnix != now.Unix() {
+		t.Fatalf("ages: %v", s)
 	}
 	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_FAILED || u.Version != "2027.1.1" {
 		t.Fatalf("failed: %v", u)

@@ -14,6 +14,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/ikealgo"
 	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
@@ -52,6 +53,8 @@ type Given struct {
 type GivenIKEv2 struct {
 	ServerID, CA string
 	Computer     bool
+	// Algorithms are those it keeps to, nil for those of strongSwan.
+	Algorithms *ikealgo.Algorithms
 }
 
 // reconcileGiven makes the state hold the networks Given gives now; it
@@ -127,7 +130,7 @@ func givenAuth(v *agentv1.Vpn, place *agentv1.Place, g Given) error {
 	if g.IKEv2 != nil {
 		before := v.Ikev2
 		v.PrivateKey, v.PublicKey, v.PresharedKey, v.Addresses = "", "", "", nil
-		v.Ikev2 = &agentv1.Ikev2{ServerId: g.IKEv2.ServerID, Ca: g.IKEv2.CA, Computer: g.IKEv2.Computer}
+		v.Ikev2 = &agentv1.Ikev2{ServerId: g.IKEv2.ServerID, Ca: g.IKEv2.CA, Computer: g.IKEv2.Computer, Algorithms: algorithmsOf(g.IKEv2.Algorithms)}
 		// Kept while the network keeps its way to authenticate: the account
 		// of the person, or the key of this computer, its request and its
 		// certificate.

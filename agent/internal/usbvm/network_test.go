@@ -34,7 +34,7 @@ func TestIsNetworkAdapter(t *testing.T) {
 
 // A network adapter never reaches an environment, started or not.
 func TestAttachRefusesNetworkAdapter(t *testing.T) {
-	m := &Manager{devices: []*usbvmv1.Device{{BusId: "1-2", Interfaces: []*usbvmv1.Interface{{Class: 0x02, Subclass: 0x06}}}}}
+	m := &Manager{Passes: allPass, devices: []*usbvmv1.Device{{BusId: "1-2", Interfaces: []*usbvmv1.Interface{{Class: 0x02, Subclass: 0x06}}}}}
 	if err := m.Attach("1-2", "debian"); err == nil {
 		t.Fatal("attached")
 	}
@@ -49,7 +49,7 @@ func TestSyncNetwork(t *testing.T) {
 		return &usbvmv1.Device{BusId: id, Interfaces: []*usbvmv1.Interface{{Class: 0x02, Subclass: 0x06}}}
 	}
 	sound := &usbvmv1.Device{BusId: "1-9", Interfaces: []*usbvmv1.Interface{{Class: 0x01}}}
-	m := &Manager{Config: Config{NetworkSockets: []string{"/nonexistent/0", "/nonexistent/1"}}}
+	m := &Manager{Passes: allPass, Config: Config{NetworkSockets: []string{"/nonexistent/0", "/nonexistent/1"}}}
 	defer m.syncNetwork(nil)
 	m.syncNetwork([]*usbvmv1.Device{adapter("1-1"), sound, adapter("1-2"), adapter("1-3")})
 	if len(m.networkLinks) != 2 || m.networkLinks["1-9"] != nil || m.networkLinks["1-3"] != nil {

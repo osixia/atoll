@@ -142,13 +142,14 @@ func (c *Client) Unlock(ctx context.Context, code string) error {
 // of the administrator who keeps it, adminCode; the vault stays open, its
 // code of unlocking replaced by secret (ARCHITECTURE.md 11.1.3). osixia-atoll-agent
 // checks and counts them, never kept here; the new recovery code, given
-// once, empty when the administrator recovers.
-func (c *Client) Recover(ctx context.Context, recovery, adminCode, secret string, useKey bool) (string, error) {
+// once, empty when the administrator recovers. adminKeyCode and needed: as
+// for AdminUnlock.
+func (c *Client) Recover(ctx context.Context, recovery, adminCode, adminKeyCode, secret string, useKey bool) (code string, needed bool, err error) {
 	// The codes changed, the lock may have ended otherwise: the new code
 	// comes with the error all the same.
-	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RECOVER_VAULT, VaultRecovery: recovery, AdminCurrentCode: adminCode, VaultSecret: secret, VaultUseKey: useKey})
+	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RECOVER_VAULT, VaultRecovery: recovery, AdminCurrentCode: adminCode, AdminKeyCode: adminKeyCode, VaultSecret: secret, VaultUseKey: useKey})
 	if response == nil {
-		return "", err
+		return "", false, err
 	}
-	return response.VaultRecoveryCode, err
+	return response.VaultRecoveryCode, err != nil && response.AdminKeyNeeded, err
 }

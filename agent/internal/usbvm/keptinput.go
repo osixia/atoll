@@ -15,6 +15,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/uevent"
 	"github.com/osixia/atoll/agent/internal/usbdev"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	kinds "github.com/osixia/atoll/contracts/devices"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -138,7 +139,7 @@ func keptInventory(root string) (devices []*usbvmv1.Device, settled bool) {
 		}
 		d := &usbvmv1.Device{BusId: name, VendorId: hexValue(filepath.Join(dir, "idVendor")), ProductId: hexValue(filepath.Join(dir, "idProduct")),
 			Manufacturer: keptText(filepath.Join(dir, "manufacturer")), Product: keptText(filepath.Join(dir, "product")),
-			Serial: keptText(filepath.Join(dir, "serial")), DeviceClass: class}
+			Serial: keptText(filepath.Join(dir, "serial")), DeviceClass: class, Number: usbdev.Number(root, name)}
 		hid, ready := false, true
 		subs, _ := os.ReadDir(dir)
 		for _, s := range subs {
@@ -162,7 +163,7 @@ func keptInventory(root string) (devices []*usbvmv1.Device, settled bool) {
 			}
 			functions, _ := filepath.Glob(filepath.Join(sub, "0003:*", "report_descriptor"))
 			for _, f := range functions {
-				if raw, err := os.ReadFile(f); err == nil && usbdev.IsFIDO(raw) {
+				if raw, err := os.ReadFile(f); err == nil && kinds.IsFIDO(raw) {
 					d.SecurityKey = true
 				}
 			}

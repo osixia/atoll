@@ -200,9 +200,14 @@ func Validate(v *agentv1.Vpn) error {
 		!policy.ValidIKEv2ID(v.Ikev2.ServerId) || v.Ikev2.Ca == "" || len(v.Ikev2.Ca) > MaxCA) {
 		return errors.New("La configuration IKEv2 de cette connexion est invalide.")
 	}
-	// By this computer, of the organisation alone, its key and its
-	// certificate; otherwise by the account of the person.
-	if ike && v.Ikev2.Computer && (v.Policy == "" || v.Ikev2.PrivateKey == "" || v.Ikev2.Certificate == "" || v.Ikev2.Identity != "" || v.Ikev2.Password != "") ||
+	if ike {
+		if a := policyAlgorithms(v.Ikev2.Algorithms); a != nil && a.Check() != nil {
+			return errors.New("Les algorithmes de chiffrement de cette connexion sont invalides.")
+		}
+	}
+	// By this computer, of the organisation or of the computer itself alone,
+	// its key and its certificate; otherwise by the account of the person.
+	if ike && v.Ikev2.Computer && (v.Policy == "" && v.Id != ComputerVPNID || v.Ikev2.PrivateKey == "" || v.Ikev2.Certificate == "" || v.Ikev2.Identity != "" || v.Ikev2.Password != "") ||
 		ike && !v.Ikev2.Computer && (!policy.ValidIKEv2ID(v.Ikev2.Identity) || v.Ikev2.Password == "" || len(v.Ikev2.Password) > MaxPassword || v.Ikev2.PrivateKey != "" || v.Ikev2.Certificate != "") {
 		return errors.New("La configuration IKEv2 de cette connexion est invalide.")
 	}

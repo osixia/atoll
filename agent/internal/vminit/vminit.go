@@ -21,10 +21,11 @@ import (
 // (scripts/sysvm-image.sh).
 const modules = "/lib/modules"
 
-// Start prepares the VM for its agent, whose logs carry prefix, and returns
-// the kernel release it runs.
+// Start prepares the VM for its agent, whose logs carry their date and prefix,
+// and returns the kernel release it runs.
 func Start(prefix string) string {
-	log.SetFlags(0)
+	// Dated by the clock of the VM, that of the computer (SetClock), in UTC.
+	log.SetFlags(log.LstdFlags | log.LUTC | log.Lmsgprefix)
 	log.SetPrefix(prefix)
 	if os.Getpid() != 1 {
 		if name, ok := moduleRequest(os.Args[1:]); ok {
@@ -52,6 +53,7 @@ func Start(prefix string) string {
 	if err := protectInit(); err != nil {
 		log.Fatalf("protection: %v", err)
 	}
+	dateConsole()
 	logMemory()
 	if err := loopbackUp(); err != nil {
 		log.Printf("loopback: %v", err)

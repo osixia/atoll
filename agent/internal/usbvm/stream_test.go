@@ -57,7 +57,7 @@ func TestMeteredReader(t *testing.T) {
 // USB 1 one, which that controller refuses, stays on USB 3.
 func TestCameraController(t *testing.T) {
 	video := []*usbvmv1.Interface{{Class: 0x0e}}
-	m := &Manager{devices: []*usbvmv1.Device{
+	m := &Manager{Passes: allPass, devices: []*usbvmv1.Device{
 		{BusId: "1-1", Interfaces: video, SpeedKbps: 480_000},
 		{BusId: "1-2", Interfaces: video, SpeedKbps: 5_000_000},
 		{BusId: "1-3", Interfaces: video, SpeedKbps: 12_000},
@@ -65,7 +65,7 @@ func TestCameraController(t *testing.T) {
 		{BusId: "1-5", SpeedKbps: 480_000},
 	}}
 	for bus, want := range map[string]bool{"1-1": true, "1-2": true, "1-3": false, "1-4": false, "1-5": false} {
-		if got := m.Camera(bus); got != want {
+		if got := m.Camera(refOf(m, bus)); got != want {
 			t.Errorf("%s: %t", bus, got)
 		}
 	}

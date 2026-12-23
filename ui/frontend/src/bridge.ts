@@ -92,10 +92,13 @@ export type Probe = '' | 'reachable' | 'unreachable';
 export interface TunnelUse { environment: string; required: boolean; on: boolean }
 // A private network, or a remote connection that leads to none, as the environments reach it: office, a private network reached on site only; via, the remote connection of a private network.
 export interface Tunnel { id: string; name: string; uses: TunnelUse[]; probed: boolean; probe: Probe; link: Link; failure: string; office?: boolean; via?: string; idle?: boolean }
+// The algorithms of a connection of IPsec/IKEv2, in the words of strongSwan: of the connection, of its traffic, of the signatures of its server.
+export interface IKEAlgorithms { ike?: string[]; esp?: string[]; signatures?: string[] }
 // A remote connection (ARCHITECTURE.md 9, « Réseaux privés et accès à distance »): place, the private network it leads to, whose destinations, names and uses it then carries.
 export interface VPNConfig { id: string; name: string; addresses: string[]; publicKey: string; peerKey: string; endpoint: string; allowedIPs: string[]; dns: string[]; dnsDomains: string[]; keepalive: number; place: string; uses: TunnelUse[];
   // IPsec/IKEv2 instead of WireGuard: its server and the account, without the password.
-  ikev2?: {serverId: string; identity: string} }
+  // algorithms: those it keeps to, without any other; none, those the VPN and the server choose.
+  ikev2?: {serverId: string; identity: string; algorithms?: IKEAlgorithms} }
 // A private network: its destinations, the page that recognizes it and its proof, onSite (« Accès sur place »), via (its remote connection), learned (the key of its page learned through it).
 export interface PlaceConfig { id: string; name: string; allowedIPs: string[]; dns: string[]; dnsDomains: string[]; probeURL: string; probeText: string; probeSigner: string; probeFingerprint: string; learned: boolean; onSite: boolean; via: string; uses: TunnelUse[];
   // A private network of the organisation (policy): neither changed nor
@@ -143,8 +146,12 @@ export interface VPNInput extends Omit<VPNConfig, 'uses'> { privateKey: string; 
 export interface VPNState { available: boolean; error: string; canManage: boolean; canAssign: boolean; canConnect: boolean; configs: VPNConfig[]; places?: PlaceConfig[]; localNetwork?: string[]; tunnelsOnly?: string[]; hostNetwork?: boolean; mediaChoice?: boolean; noWired?: string[]; noWifi?: string[]; medium?: '' | 'wired' | 'wifi'; presenceChoice?: boolean; computer?: ComputerNetwork }
 // The private network of the computer itself, from its configuration: the
 // public key of the computer to register on its server, its address in the
-// tunnel, empty while it waits, and its state.
-export interface ComputerNetwork { name: string; endpoint: string; peerKey: string; publicKey: string; addresses: string[]; link: string; failure: string }
+// tunnel, empty while it waits, and its state. certificate, of IPsec/IKEv2,
+// instead of a key and an address: the identity of its server, the request of
+// this computer to give the administrator, empty while its key waits, and
+// until when its certificate holds, in Unix seconds, 0 while it waits for it.
+export interface ComputerNetwork { name: string; endpoint: string; peerKey: string; publicKey: string; addresses: string[]; link: string; failure: string;
+  certificate?: {serverId: string; request: string; until: number; algorithms?: IKEAlgorithms} }
 export const hostEnvironment = '_host';
 // Whether an environment cannot turn the tunnel off; without environment, whether any cannot.
 export const requires = (tunnel: Tunnel, environment = '') => tunnel.uses.some(u => u.required && (!environment || u.environment === environment));
@@ -161,6 +168,7 @@ export interface Portal { pagesOff?: boolean; detected: boolean; open: boolean; 
 export type DeviceKind = 'storage' | 'smartcard' | 'printer' | 'keyboard' | 'mouse' | 'network' | 'audio' | 'camera'
   | 'phone' | 'computer' | 'adapter' | 'dock' | 'other' | 'unknown';
 export type Bus = 'usb' | 'bluetooth';
+export type ShownKind = DeviceKind | 'security-key';
 export const isInput = (kind: DeviceKind) => kind === 'keyboard' || kind === 'mouse';
 // A device that serves the host and every environment through it: input,
 // USB audio, host adapter. A camera with no allowed destination is unavailable.
@@ -170,7 +178,12 @@ export interface Bluetooth { present: boolean; enabled: boolean; discovering: bo
 // allowed, attached and last name the islets by identifier, never by their
 // name, which changes (isletName shows it).
 export interface Peripheral {
-  id: string; name: string; kind: DeviceKind; bus: Bus; allowed: string[]; refusal: string; attached: string;
+  // name is the type this computer recognises, announced the name the device
+  // gives itself, shown apart (Announced); label is what a sentence calls it:
+  // its type, with that name only when another device has the same type.
+  id: string; name: string; announced?: string; label: string; kind: DeviceKind; bus: Bus; allowed: string[]; refusal: string; attached: string;
+  // Shown as a security key; kind, which the rules follow, stays its own.
+  securityKey?: boolean;
   // A device of the USB system VM, rather than of this computer or of Bluetooth.
   usbVM?: boolean;
   // What the device declares about itself, for the lists of rules; hardened
@@ -212,10 +225,10 @@ export interface Peripheral {
   // lendIdentity, which forgets it (ForgetDock).
   lendRemembered?: boolean; lendIdentity?: string;
 }
-export interface RememberedDock { identity: string; name: string }
+export interface RememberedDock { identity: string; name: string; announced?: string }
 // A keyboard or a mouse the person retained (ARCHITECTURE.md 2.1): it lets
 // the start screen go with it; forgotten by everyone, the computer forgets it.
-export interface RetainedInput { id: string; name: string; bluetooth: boolean; keyboard: boolean }
+export interface RetainedInput { id: string; name: string; announced?: string; bluetooth: boolean; keyboard: boolean }
 export type DockMode = 'never' | 'ask' | 'always';
 export type Lending = 'waiting' | 'preparing' | 'lent' | 'ignored' | 'refused' | 'failed';
 // Whether a present device waits on the host for the user's choice.
@@ -365,7 +378,13 @@ export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'd
 // close: the time it is given to close, seconds of its entry (0 without)
 // and default, by its system.
 export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
-export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean }
+// erased: the islets, by identifier, erased with their files when it is
+// opened again (desktop/withdrawn.go).
+export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean; erased?: string[] }
+// An islet the policy no longer imposes and has erased, under way or done;
+// lifted by the MDM (organization), otherwise by the administrator. Its name
+// is empty once unknown.
+export interface WithdrawnIslet { id: string; name: string; organization: boolean; removed: boolean }
 
 export interface RequiredIslet {
   key: string;
@@ -395,6 +414,8 @@ export interface State {
   // The configuration of the computer requires an administrator code
   // (ARCHITECTURE.md 12.10).
   adminCodeRequired?: boolean;
+  // And their security key.
+  adminKeyRequired?: boolean;
   // The secure journal of the computer is on (ARCHITECTURE.md 13.2,
   // « Journal sécurisé »); absent out of our ISO.
   secureJournal?: boolean;
@@ -427,6 +448,9 @@ export interface State {
   // The new versions of the islets in their state of base.
   isletUpdates?: IsletUpdates;
   systemUpdate?: SystemUpdate;
+  // The islets that take the microphone now, and whether an islet is being
+  // copied from a USB key: told before a change of protection cuts them.
+  microphoneUsedBy?: string[]; keyCopy?: boolean;
   policyImposed?: {input?: Partial<Record<InputOption, boolean>>; powerProfile: boolean; optimizeOnBattery?: boolean; voiceEnhancement: boolean; reducedUsbAudio: boolean; askDevices?: boolean; screenOff: boolean; defaultIslet: boolean;
     // Forbidden by the policy; airplane, both radios, the airplane mode imposed.
     wifiOff: boolean; cableOff: boolean; bluetoothOff: boolean; airplane: boolean;
@@ -563,6 +587,7 @@ export interface State {
   // and those here, by identifier, which may not be removed.
   requiredIslets: RequiredIslet[];
   requiredHere: string[];
+  withdrawnIslets?: WithdrawnIslet[];
   // The islets the policy keeps from being copied, by identifier.
   copyRefused: string[];
   // What the policy imposes on each islet, by identifier (islet_policy.go).
@@ -591,7 +616,7 @@ export interface State {
   groupImposed?: string[];
   // Rules that harden the device policy, for every environment and for each
   // one by identifier; hardenedKinds are the kinds they can turn off.
-  stationRules: DeviceRules; devicePolicy?: DevicePolicy; isolation?: Partial<Record<ProtectionGroup, boolean>> | null; beforeOpening?: {usb: boolean; bluetooth: boolean}; startAccessibility?: StartAccessibility | null; organizationBackground?: {given: boolean; own: boolean; version: number; mine: boolean}; environmentRules: Record<string, DeviceRules>; hardenedKinds: string[];
+  stationRules: DeviceRules; devicePolicy?: DevicePolicy; isolation?: Partial<Record<ProtectionGroup, boolean>> | null; bluetoothBeforeOpening?: boolean; startAccessibility?: StartAccessibility | null; organizationBackground?: {given: boolean; own: boolean; version: number; mine: boolean}; environmentRules: Record<string, DeviceRules>; hardenedKinds: string[];
   // What the computer gives no islet at all, kept by osixia-atoll-agent
   // whoever holds the USB, the USB VM or the computer.
   deviceAccess: {available: boolean; usbEnabled: boolean; cameraEnabled: boolean; microphoneEnabled: boolean; speakersEnabled: boolean; microphoneImposed?: boolean; speakersImposed?: boolean; usbImposed?: boolean; cameraImposed?: boolean};
@@ -600,6 +625,17 @@ export interface State {
   // The islets whose Osixia Atoll service is connected: its version, empty
   // when this computer does not know it.
   guestServices?: Record<string, string>;
+  // The islets whose system answered this computer once; those of them open
+  // without answering, without network nor devices (ARCHITECTURE.md 11.1).
+  answeringIslets?: string[] | null;
+  silentIslets?: string[] | null;
+  // The open islets whose network could not be plugged, and the devices
+  // that could not be given to them (ARCHITECTURE.md 11.1).
+  networklessIslets?: string[] | null;
+  isletDeviceFailures?: { islet: string; name: string }[] | null;
+  // The islets paused because the computer has almost no room left, not
+  // opened since (ARCHITECTURE.md 11.2.3).
+  storagePaused?: string[] | null;
   // What happens to an environment when another is shown.
   // Whether each islet keeps running once no screen shows it, within the
   // policy (desktop.go).
@@ -661,11 +697,16 @@ export interface AboutComponent {
 }
 export interface AboutReport { checkedAt: number; components: AboutComponent[] }
 // The first problem of the computer (about.Problem): its kind; of broken,
-// the element, its name and whether failed or unavailable; bad, whether
-// grave.
+// the element, its name and whether failed or unavailable; of an islet, its
+// identifier and its name, and that of the device it did not get; bad,
+// whether grave.
 export interface AboutProblem {
-  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'unsupported';
+  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'islet' | 'islet-network' | 'islet-device' | 'journal' | 'storage-full' | 'storage-low' | 'storage-unread' | 'unsupported';
   component?: string; name?: string; state?: 'failed' | 'unavailable';
+  device?: string;
+  // Of storage-low and storage-full: the bytes left, and whether the space
+  // of the person has less than the computer.
+  free?: number; ownSpace?: boolean;
   bad: boolean;
 }
 export interface HomeOrder { archipelagos: string[]; environments: string[] }
@@ -676,7 +717,9 @@ export interface EnvironmentAudio { output: boolean; input: boolean }
 // policy.
 export interface EnvironmentPeripherals { usb: boolean; bluetooth: boolean }
 // A device in a list of rules: an identity ending with ":" names a model.
-export interface DeviceRef { bus: Bus; identity: string; name: string }
+// kind is the one the device was shown as when the rule was made, absent when
+// not known: shown, never decided with.
+export interface DeviceRef { bus: Bus; identity: string; name: string; kind?: ShownKind }
 // Rules harden the device policy: kinds turned off, as "usb/storage"; a white
 // list, which, when it holds devices of a bus, lets only them through on that
 // bus; and a black list.
@@ -756,14 +799,22 @@ interface API {
   EnrolOrgVPN(key: string, address: string, certificate: USBFile | null): Promise<void>;
   // The private network of the computer itself, in the administrator mode:
   // on the server of the private network or connection id, or no longer;
-  // then the address of the computer in its tunnel.
+  // then the address of the computer in its tunnel, or, of IPsec/IKEv2, the
+  // request of its certificate written on a key and that certificate, read
+  // on one.
   UseForComputer(id: string, on: boolean): Promise<void>;
   SetComputerVPNAddress(address: string): Promise<void>;
+  SaveComputerVPNRequest(device: string): Promise<string>;
+  EnrolComputerVPN(certificate: USBFile): Promise<void>;
+  // A new key of the computer for that network, in place of the former: no
+  // Internet for the computer until its server knows it.
+  ChangeComputerVPNKey(): Promise<void>;
   SaveOrgVPNRequest(key: string, device: string): Promise<string>;
   ReadExportOptions(administratorCode:string,people:string[]): Promise<TransferSelection>;
   DuplicatePerson(source: string, selection: TransferSelection, administratorCode: string, closeIslets: boolean): Promise<PolicyImport>;
   SetTransferRule(rule: 'export' | 'import', allowed: boolean): Promise<void>;
   SetAdminCodeRequired(required: boolean): Promise<void>;
+  SetAdminKeyRequired(required: boolean): Promise<void>;
   SetSecureJournal(on: boolean): Promise<void>;
   SetTimeServers(names: string[], imposed: boolean, administrator: boolean): Promise<void>;
   SetJournalRetention(days: number): Promise<void>;
@@ -805,7 +856,7 @@ interface API {
   ChangeSecret(ticket: string, secret: string, useKey: boolean): Promise<void>;
   // Once it differs from seen, or after a few seconds (ACTION_CHECK_SECURITY_KEY).
   CheckSecurityKey(seen: KeyCheck): Promise<KeyCheck>;
-  SetBeforeOpening(usb: boolean, bluetooth: boolean): Promise<void>;
+  SetBluetoothBeforeOpening(on: boolean): Promise<void>;
   // The accessibility of the window of the start (ARCHITECTURE.md 10.8):
   // as on the window; imposed or not, in the administrator mode; the
   // signature played or not.
@@ -827,7 +878,12 @@ interface API {
   HardwareOffLoaded(): Promise<HardwareKind[] | null>;
   SetHardwareOff(kind: HardwareKind, off: boolean): Promise<void>;
   SetPublicName(name: string): Promise<void>;
-  AdminUnlock(code: string): Promise<void>;
+  // keyCode: the code of the security key of the administrator, empty until
+  // the answer asks it.
+  AdminUnlock(code: string, keyCode: string): Promise<AdminKeyAnswer>;
+  AddAdminKey(code: string, keyCode: string): Promise<AdminKeyAnswer>;
+  RemoveAdminKey(id: string): Promise<void>;
+  CancelAdminKey(): Promise<void>;
   TryGroup(group: ProtectionGroup, holder: Holder): Promise<void>;
   ConfirmHolder(fn: HeldFunction): Promise<void>;
   RevertHolder(fn: HeldFunction): Promise<void>;
@@ -944,7 +1000,11 @@ interface API {
   SetStationRules(rules: DeviceRules): Promise<void>;
   FixDeviceRules(part: DevicePart, imposed: boolean): Promise<void>;
   SetIsolation(group: ProtectionGroup, imposed: boolean, isolated: boolean): Promise<void>;
-  FixArchipelago(group: string, fixed: boolean): Promise<void>;
+  // erase: the administrator confirmed that the islets opening it erases go
+  // with their files (GroupPolicy.erased).
+  FixArchipelago(group: string, fixed: boolean, erase: boolean): Promise<void>;
+  // The person has seen that the islet, erased by the policy, is gone.
+  SeeWithdrawnIslet(id: string): Promise<void>;
   SetDefaultIslet(id: string): Promise<void>;
   SetPolicyDefaultIslet(id: string): Promise<void>;
   SetDeviceAccess(kind: 'usb' | 'camera' | 'microphone' | 'speakers', enabled: boolean): Promise<void>;
@@ -960,6 +1020,8 @@ interface API {
   OpenClipboardURL(source: string, destination: string): Promise<void>;
   SetIsletOpenURLs(id: string, enabled: boolean): Promise<void>;
   RetryGuestUpdate(id: string): Promise<void>;
+  // Reserved: the islet gets its network and devices without waiting.
+  ForgetGuestService(id: string): Promise<void>;
   SetIsletFiles(id: string, send: boolean, receive: boolean): Promise<void>;
   SendFiles(source: string, destination: string, revision: number, makeSafe: boolean): Promise<void>;
   DeclineFiles(source: string, revision: number): Promise<void>;
@@ -1004,7 +1066,7 @@ interface API {
   // Ends the lock by the recovery code, or the code of the administrator who
   // keeps it, the code of unlocking replaced by secret; the new recovery
   // code, empty when the administrator recovers.
-  RecoverLocked(recovery: string, adminCode: string, secret: string, useKey: boolean): Promise<string>;
+  RecoverLocked(recovery: string, adminCode: string, adminKeyCode: string, secret: string, useKey: boolean): Promise<{code: string} & AdminKeyAnswer>;
   // Turns the computer off from the locked screen, without code: osixia-atoll-agent
   // closes the islets, then turns off.
   TurnOffLocked(): Promise<void>;
@@ -1302,7 +1364,20 @@ export function onInputLevel(callback: (level: number, active: boolean) => void)
 // The administrator mode (State.admin).
 // codeRequired: the organisation requires a code and none is set; every
 // reserved function stays refused until one is.
-export interface AdminState { available: boolean; protected: boolean; open: boolean; until: number; retryAfter: number; codeRequired?: boolean }
+// keyAsked: the computer requires a security key of the administrator beside
+// the code; keyRequired: and none is registered, the mode closed until one
+// is; keyOffered: one can be read here; personKey: the recovery of the
+// computer locked waits for the key of the person in its place.
+export interface AdminState {
+  available: boolean; protected: boolean; open: boolean; until: number; retryAfter: number; codeRequired?: boolean;
+  keyAsked?: boolean; keyRequired?: boolean; keyOffered?: boolean; personKey?: boolean; keys?: AdminKey[] | null;
+}
+// A security key of the administrator: when it was registered, and whether
+// it opened the administrator mode still open.
+export interface AdminKey { id: string; added: number; opened: boolean }
+// keyNeeded: the administrator code was right, the security key is asked;
+// error: what failed of it.
+export interface AdminKeyAnswer { keyNeeded: boolean; error: string }
 
 // A function a system VM may hold instead of the computer (ARCHITECTURE.md
 // 11.6.5); changing: the change asked is applied, up to a minute; then

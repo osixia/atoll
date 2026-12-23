@@ -59,13 +59,13 @@ func (v *vaults) AuthorizeChange(ctx context.Context, current string) (string, e
 	v.dropChange()
 	v.restore()
 	if v.waitLeft() > 0 {
-		return "", errVaultWait
+		return "", v.waiting(useChange)
 	}
 	person := v.person()
 	hasPIN, hasKey := v.pins.Has(person), v.keys.Has(person)
 	// Counted before the check, settled by its outcome (attempt); a code
 	// no vault could have is a wrong one, counted as such.
-	try := v.attempt()
+	try := v.attempt(useChange)
 	if current == "" || !utf8.ValidString(current) || len(current) > maxSecret {
 		v.settle(try, errVaultWrong)
 		return "", errVaultWrong
@@ -142,13 +142,13 @@ func (v *vaults) FinishChange(ctx context.Context, ticket, secret string, useKey
 	if a.hasKey && mode == modeKey {
 		// Recheck the plugged key's identity: it may have been swapped while
 		// the new code was being typed. A code shared by two keys is not identity.
-		try := v.attempt()
+		try := v.attempt(useChange)
 		err := v.changeKeyPIN(ctx, a.person, string(a.current), secret)
 		v.settle(try, err)
 		return err
 	}
 	if a.hasPIN && mode == modePIN {
-		try := v.attempt()
+		try := v.attempt(useChange)
 		err := v.changePIN(ctx, a.person, string(a.current), secret)
 		v.settle(try, err)
 		return err

@@ -42,9 +42,8 @@ static const char *environment;
 static int screens;
 // The place of each screen, from the left: the guest puts them in this order.
 int screen_x[16];
-// The captive portal: its banner, the waves behind it, the title and the
-// size of its window.
-static const char *banner, *waves, *portal_title;
+// The captive portal: its banner, the title and the size of its window.
+static const char *banner, *portal_title;
 static int portal_width, portal_height;
 // The size of the screen of the portal window: its banner and its frame
 // take it, the compositor keeping the screen at scale 1.
@@ -119,10 +118,8 @@ static gboolean keep_open(GtkWidget *window, GdkEvent *event, gpointer data) {
 
 // portal_style draws the captive portal window as the interface draws its
 // views: rounded, on the dark background of the Osixia Atoll bar, and the screen of
-// the VM inside the frame. The waves of the banner come with the interface:
-// banner.css of the waves directory, which the frontend draws from the same
-// code as the waves of the bar (frontend/src/banner.ts), with its layers
-// of waves beside it.
+// the VM inside the frame. Colours only, no image: gdk-pixbuf would decode
+// it in another program, which the viewer may not start (confine.go).
 static void portal_style(void) {
 	GtkCssProvider *css = gtk_css_provider_new();
 	char *style = g_strdup_printf(
@@ -139,21 +136,6 @@ static void portal_style(void) {
 	g_free(style);
 	gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
 		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	if (!waves) {
-		return;
-	}
-	// Its relative addresses lead to the layers beside it.
-	char *path = g_build_filename(waves, "banner.css", NULL);
-	GtkCssProvider *drift = gtk_css_provider_new();
-	GError *error = NULL;
-	if (gtk_css_provider_load_from_path(drift, path, &error)) {
-		gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(drift),
-			GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-	} else {
-		g_printerr("osixia-atoll-viewer: %s\n", error->message);
-		g_error_free(error);
-	}
-	g_free(path);
 }
 
 // portal_key lets through to the captive portal only the keys that fill a
@@ -241,6 +223,8 @@ static void guest_size(GtkWidget *widget, GtkAllocation *allocation, gpointer da
 	}
 }
 
+static void wheel_stop(void);
+
 // screen_window shows one screen of the guest, which follows its size. QEMU
 // gives each screen of a virtio-gpu, and each QXL card of Windows, its own
 // display channel. The screen of the captive portal takes the place of its
@@ -256,6 +240,7 @@ static void screen_window(SpiceSession *session, int screen) {
 		gtk_widget_set_margin_bottom(GTK_WIDGET(display), px(6));
 		gtk_stack_add_named(GTK_STACK(portal_stack), GTK_WIDGET(display), "screen");
 		gtk_widget_show(GTK_WIDGET(display));
+		wheel_stop();
 		gtk_stack_set_visible_child_name(GTK_STACK(portal_stack), "screen");
 		return;
 	}
@@ -278,6 +263,63 @@ static void screen_window(SpiceSession *session, int screen) {
 	if (screenshot_path && screen == 0) {
 		g_timeout_add_seconds(5, save_screenshot, display);
 	}
+}
+
+// The waiting wheel of the portal window, drawn here: GtkSpinner is an image
+// of the theme, which gdk-pixbuf decodes in another program (confine.go).
+// It turns, one turn a second, only while it shows and waits; still when
+// the settings of GTK turn the animations off.
+#define WHEEL_STEPS 20
+static guint wheel_timer;
+static int wheel_step;
+
+static gboolean wheel_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
+	double width = gtk_widget_get_allocated_width(widget), height = gtk_widget_get_allocated_height(widget);
+	double start = wheel_step * 2 * G_PI / WHEEL_STEPS - G_PI / 2, line = px(3), radius = (MIN(width, height) - line) / 2;
+	GtkStyleContext *style = gtk_widget_get_style_context(widget);
+	GdkRGBA color;
+	gtk_style_context_get_color(style, gtk_style_context_get_state(style), &color);
+	gdk_cairo_set_source_rgba(cr, &color);
+	cairo_set_line_width(cr, line);
+	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+	cairo_arc(cr, width / 2, height / 2, radius, start, start + 1.5 * G_PI);
+	cairo_stroke(cr);
+	return FALSE;
+}
+
+static gboolean wheel_turn(gpointer widget) {
+	wheel_step = (wheel_step + 1) % WHEEL_STEPS;
+	gtk_widget_queue_draw(GTK_WIDGET(widget));
+	return G_SOURCE_CONTINUE;
+}
+
+static void wheel_stop(void) {
+	if (wheel_timer) {
+		g_source_remove(wheel_timer);
+		wheel_timer = 0;
+	}
+}
+
+static void wheel_shown(GtkWidget *widget, gpointer data) {
+	gboolean animated = TRUE;
+	g_object_get(gtk_widget_get_settings(widget), "gtk-enable-animations", &animated, NULL);
+	if (animated && !wheel_timer) {
+		wheel_timer = g_timeout_add(1000 / WHEEL_STEPS, wheel_turn, widget);
+	}
+}
+
+static void wheel_hidden(GtkWidget *widget, gpointer data) {
+	wheel_stop();
+}
+
+static GtkWidget *wheel_new(void) {
+	GtkWidget *wheel = gtk_drawing_area_new();
+	gtk_widget_set_size_request(wheel, px(32), px(32));
+	gtk_widget_set_halign(wheel, GTK_ALIGN_CENTER);
+	g_signal_connect(wheel, "draw", G_CALLBACK(wheel_draw), NULL);
+	g_signal_connect(wheel, "map", G_CALLBACK(wheel_shown), NULL);
+	g_signal_connect(wheel, "unmap", G_CALLBACK(wheel_hidden), NULL);
+	return wheel;
 }
 
 // portal_window shows the captive portal window at once, before the VM is
@@ -305,10 +347,7 @@ static void portal_window(void) {
 	GtkWidget *waiting = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
 	gtk_style_context_add_class(gtk_widget_get_style_context(waiting), "osixia-atoll-waiting");
 	gtk_widget_set_valign(waiting, GTK_ALIGN_CENTER);
-	GtkWidget *spinner = gtk_spinner_new();
-	gtk_widget_set_size_request(spinner, px(32), px(32));
-	gtk_spinner_start(GTK_SPINNER(spinner));
-	gtk_box_pack_start(GTK_BOX(waiting), spinner, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(waiting), wheel_new(), FALSE, FALSE, 0);
 	gtk_box_pack_start(GTK_BOX(waiting), gtk_label_new("Ouverture de la page de connexion…"), FALSE, FALSE, 0);
 	portal_stack = gtk_stack_new();
 	gtk_stack_set_transition_type(GTK_STACK(portal_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
@@ -415,12 +454,11 @@ static void channel_new(SpiceSession *session, SpiceChannel *channel, gpointer d
 	}
 }
 
-static int run(const char *uri, const char *handoff, const char *id, const char *name, int count, const char *warning, const char *background, const char *title, int width, int height, double size) {
+static int run(const char *uri, const char *handoff, const char *id, const char *name, int count, const char *warning, const char *title, int width, int height, double size) {
 	environment = name;
 	zoom = size;
 	screens = count;
 	banner = warning[0] ? warning : NULL;
-	waves = background[0] ? background : NULL;
 	portal_title = title;
 	portal_width = width;
 	portal_height = height;
@@ -496,7 +534,6 @@ func main() {
 	title := flag.String("title", "", "title of the captive portal window")
 	width := flag.Int("width", 1280, "width of the captive portal window")
 	height := flag.Int("height", 840, "height of the captive portal window")
-	waves := flag.String("waves", "", "directory of the waves of the banner of the captive portal: banner.css and the images it names")
 	screenshot := flag.String("screenshot", "", "development: save the first screen of the VM in this PNG file a few seconds after it shows, then end; under its AppArmor profile, only /tmp/osixia-atoll-viewer-*.png")
 	size := flag.Float64("zoom", 1, "size of the screen of the captive portal window, from 1 to 2: its banner and its frame take it")
 	flag.Parse()
@@ -505,17 +542,17 @@ func main() {
 	_ = os.Unsetenv("SPICE_MAX_CLIPBOARD")
 	if flag.NArg() != 0 || (*uri == "") == (*handoffSocket == "") || *uri != "" && !strings.HasPrefix(*uri, "spice+unix://") || *handoffSocket != "" && !filepath.IsAbs(*handoffSocket) || *environment == "" || !validID(*id) || *screens < 1 || *screens > 16 ||
 		portal && (*title == "" || *screens != 1 || *width < 320 || *height < 240) || !(*size >= 1 && *size <= 2) {
-		log.Fatal("usage: osixia-atoll-viewer (--uri spice+unix://SOCKET | --handoff SOCKET) --id ID --environment NAME [--screens N] [--banner TEXT --title TITLE --width W --height H [--waves DIR]]")
+		log.Fatal("usage: osixia-atoll-viewer (--uri spice+unix://SOCKET | --handoff SOCKET) --id ID --environment NAME [--screens N] [--banner TEXT --title TITLE --width W --height H]")
 	}
-	// Confined before reading anything of the VM (confine.go). The window
-	// of a portal, and a screenshot, keep the programs of gdk-pixbuf.
+	// Confined before reading anything of the VM (confine.go). Only a
+	// screenshot, in development, keeps the programs of gdk-pixbuf.
 	if err := requireProfile(); err != nil {
 		log.Fatal(err)
 	}
 	if err := reduceEnvironment(); err != nil {
 		log.Fatal(err)
 	}
-	if err := confine(!portal && *screenshot == ""); err != nil {
+	if err := confine(*screenshot != ""); err != nil {
 		log.Fatal(err)
 	}
 	places, err := parsePlaces(*screenX, *screens)
@@ -545,10 +582,10 @@ func main() {
 	if *screenshot != "" {
 		C.screenshot_path = C.CString(*screenshot)
 	}
-	cBanner, cWaves, cTitle := C.CString(*banner), C.CString(*waves), C.CString(*title)
-	code := C.run(cURI, cHandoff, cID, cEnvironment, C.int(*screens), cBanner, cWaves, cTitle, C.int(*width), C.int(*height), C.double(*size))
+	cBanner, cTitle := C.CString(*banner), C.CString(*title)
+	code := C.run(cURI, cHandoff, cID, cEnvironment, C.int(*screens), cBanner, cTitle, C.int(*width), C.int(*height), C.double(*size))
 
-	for _, s := range []*C.char{cURI, cHandoff, cID, cEnvironment, cBanner, cWaves, cTitle} {
+	for _, s := range []*C.char{cURI, cHandoff, cID, cEnvironment, cBanner, cTitle} {
 		C.free(unsafe.Pointer(s))
 	}
 	os.Exit(int(code))

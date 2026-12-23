@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/osixia/atoll/agent/internal/accounts"
+	"github.com/osixia/atoll/agent/internal/envlist"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -1070,6 +1071,9 @@ func withOwnIslets(call func(context.Context, *agentv1.Request) *agentv1.Respons
 		if response != nil {
 			// The names the policy designates the islets of the person by.
 			response.IsletInstances = islets.Instances(person)
+			if list, ok := islets.(*envlist.List); ok {
+				response.IsletWithdrawals, response.IsletsByPolicy = withdrawalsOf(list, person)
+			}
 		}
 		return response
 	}

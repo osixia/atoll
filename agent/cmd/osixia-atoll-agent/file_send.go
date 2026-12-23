@@ -101,15 +101,21 @@ type runningSend struct {
 	totals files.Totals
 	kill   func()
 	ended  time.Time
+	// room is what the disk of the destination may grow by.
+	room *roomHold
 }
 
 // fileSendingFile is the rules of the person in the folder of osixia-atoll-agent.
 const fileSendingFile = "file-sending.pb"
 
+// convertDir holds the image of the conversion VM; the tests change it, so
+// that they never see nor clean up the one of the computer they run on.
+var convertDir = convertvm.DefaultDir
+
 func openFileSends(files personaldir.Files, envs []string, session int) (*fileSends, error) {
 	s := &fileSends{files: files, envs: newEnvSet(envs), session: session, start: startRelay, audit: log.Default()}
 	s.rules, s.chosen = readSendingRules(files, fileSendingFile, nil)
-	m := &convertvm.Manager{Dir: convertvm.DefaultDir}
+	m := &convertvm.Manager{Dir: convertDir}
 	s.convertible = m.Available
 	s.convert = func(ctx context.Context) (*net.UnixConn, func(), error) {
 		vm, err := m.Start(ctx)
@@ -362,6 +368,9 @@ const (
 	reasonSafeBusy        = "make-safe-busy"
 	reasonMustBeSafe      = "must-be-made-safe"
 	reasonConversionVM    = "conversion-vm-failed"
+	// It would leave too little room, or was stopped as the room went
+	// (ARCHITECTURE.md 11.2.3).
+	reasonNoRoom = "no-room"
 )
 
 // refusal says why the rules refuse a send from src to dst, for the
@@ -462,29 +471,54 @@ func (s *fileSends) send(fs *agentv1.FileSend) (err error) {
 		reason = why
 		return err
 	}
+	held, room, err := computerRoom.take(context.Background(), computerRoom.own(fs.TotalSize)...)
+	if err != nil {
+		src.Close()
+		dst.Close()
+		reason = reasonNoRoom
+		return err
+	}
 	if safe {
-		r := &runningSend{state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
+		r := &runningSend{room: room, state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
 			TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize, MakeSafe: true}, totals: totals}
 		s.sends = append(s.sends, r)
 		s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "STARTED", "")
 		s.audit.Printf("file-send-made-safe source=%.128q destination=%.128q offer=%d imposed=%t", fs.Source, fs.Destination, fs.OfferId, imposed)
 		s.startSafe(r, src, dst, fs, limit)
+		s.stopWithout(held, r)
 		return nil
 	}
 	rl, err := s.start(src, dst, nil, fs, limit)
 	src.Close()
 	dst.Close()
 	if err != nil {
+		_ = room.end(nil)
 		log.Printf("file relay: %v", err)
 		reason = reasonRelayFailed
 		return errors.New("L’envoi n’a pas pu commencer.")
 	}
-	r := &runningSend{state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
+	r := &runningSend{room: room, state: &agentv1.FileSendState{Source: fs.Source, Destination: fs.Destination, OfferId: fs.OfferId,
 		TotalEntries: fs.FileCount + fs.FolderCount, TotalSize: fs.TotalSize}, totals: totals, kill: rl.kill}
 	s.sends = append(s.sends, r)
 	s.logSend(fs.Source, fs.Destination, fs.OfferId, totals, 0, "STARTED", "")
+	s.stopWithout(held, r)
 	go s.follow(r, rl)
 	return nil
+}
+
+// stopWithout stops r when the room it holds goes (held ends).
+func (s *fileSends) stopWithout(held context.Context, r *runningSend) {
+	context.AfterFunc(held, func() {
+		if context.Cause(held) != errRoomGone {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if r.ended.IsZero() {
+			r.kill()
+			s.endFor(r, agentv1.FileSendState_OUTCOME_NO_SPACE, 0, reasonNoRoom)
+		}
+	})
 }
 
 // startSafe starts a send made safe, already in s.sends: its conversion VM,
@@ -651,6 +685,7 @@ func (s *fileSends) follow(r *runningSend, rl relay) {
 		if p := report.GetProgress(); p != nil {
 			s.mu.Lock()
 			if p.Entries <= r.state.TotalEntries && p.Bytes <= r.state.TotalSize {
+				r.room.done(int64(p.Bytes), int64(r.state.TotalSize))
 				r.state.Entries, r.state.Bytes = p.Entries, p.Bytes
 			}
 			if r.state.MakeSafe && p.Page <= p.Pages && p.Pages <= files.MaxPages {
@@ -699,6 +734,7 @@ func (s *fileSends) endFor(r *runningSend, o agentv1.FileSendState_Outcome, rena
 		return
 	}
 	r.ended = time.Now()
+	_ = r.room.end(nil)
 	r.state.Outcome, r.state.Renamed = o, renamed
 	defer stateChanges.bump()
 	if o == agentv1.FileSendState_OUTCOME_SENT {

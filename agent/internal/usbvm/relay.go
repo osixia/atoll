@@ -41,24 +41,26 @@ type relay struct {
 	kind, serial string
 }
 
-// AttachToUID gives the device busID of the VM to environment, an islet
+// AttachToUID gives the device ref (agentipc.USBRef) of the VM, that one
+// alone, to environment, an islet
 // osixia-atoll-agent drives whose QEMU runs as uid, its own identity
 // (ARCHITECTURE.md 11.1): osixia-atoll-agent opens its socket, where it only
 // accepts the QEMU of that islet, and relays the usbredir protocol between
 // them without reading it. A device given to another environment must leave
 // it first.
-func (m *Manager) AttachToUID(busID, environment string, uid int) error {
+func (m *Manager) AttachToUID(ref, environment string, uid int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	busID, err := m.same(ref)
+	if err != nil {
+		return err
+	}
 	// Each refusal is written in the audit journal, with its reason, as the
 	// device given (ARCHITECTURE.md 13.2).
 	refuse := func(reason string) { m.audit(busID, environment, mdmjournal.DeviceRefused, reason) }
-	if m.IsletsLocked != nil && m.IsletsLocked() {
+	if m.IsletsLocked != nil && m.IsletsLocked() || !m.passes().Open {
 		refuse(mdmjournal.ReasonLocked)
-		return errors.New("Ouvrez d’abord votre espace avec votre code de déverrouillage.")
-	}
-	if !slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID }) {
-		return errors.New("Ce périphérique n’est plus branché.")
+		return errClosed
 	}
 	// The Bluetooth adapter stays with the host, which holds the radio and the
 	// pairings (ARCHITECTURE.md 10.4).
@@ -94,9 +96,9 @@ func (m *Manager) AttachToUID(busID, environment string, uid int) error {
 	// The lock may have begun while QEMU was looked for: nothing is given
 	// during it (ARCHITECTURE.md 11.1.3). The caller reads it again once
 	// the islet has the device.
-	if m.IsletsLocked != nil && m.IsletsLocked() {
+	if m.IsletsLocked != nil && m.IsletsLocked() || !m.passes().Open {
 		refuse(mdmjournal.ReasonLocked)
-		return errors.New("Ouvrez d’abord votre espace avec votre code de déverrouillage.")
+		return errClosed
 	}
 	m.prune()
 	if r := m.relays[busID]; r != nil {
@@ -151,14 +153,18 @@ func videoDevice(d *usbvmv1.Device) bool {
 	return d.DeviceClass == 0x0e || slices.ContainsFunc(d.Interfaces, func(i *usbvmv1.Interface) bool { return i.Class == 0x0e })
 }
 
-// Camera tells whether busID is a webcam that goes to the USB 2 controller of
+// Camera tells whether ref is a webcam that goes to the USB 2 controller of
 // an islet (ARCHITECTURE.md 11.6.1): high speed or faster, the emulated USB 2
 // controller having no companion for the slower ones, which stay on USB 3.
 // Its class and speed come from the VM, as for the filtering by type: a lie
 // only changes the controller it goes to.
-func (m *Manager) Camera(busID string) bool {
+func (m *Manager) Camera(ref string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	busID, err := m.same(ref)
+	if err != nil {
+		return false
+	}
 	return slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool {
 		return d.BusId == busID && videoDevice(d) && d.SpeedKbps > fullSpeedKbps
 	})
@@ -191,10 +197,15 @@ func (m *Manager) listenAtUID(dir, name string, uid int) (net.Listener, error) {
 	return l, nil
 }
 
-// Holder is the environment the device busID is given to, empty for none.
-func (m *Manager) Holder(busID string) string {
+// Holder is the environment the device ref, or whichever is on a socket, is
+// given to, empty for none.
+func (m *Manager) Holder(ref string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	busID, ok := m.was(ref)
+	if !ok {
+		return ""
+	}
 	m.prune()
 	if r := m.relays[busID]; r != nil {
 		return r.environment
@@ -202,17 +213,20 @@ func (m *Manager) Holder(busID string) string {
 	return ""
 }
 
-// Detach closes the socket of the device busID and its streams: the device
+// Detach closes the socket of the device ref, or of whichever is on a
+// socket, and its streams: the device
 // goes back to the VM, taken back by osixia-atoll-agent (its rules, its
 // access or its islet changed); DetachBecause for another reason.
-func (m *Manager) Detach(busID string) { m.DetachBecause(busID, mdmjournal.ReasonRevoked) }
+func (m *Manager) Detach(ref string) { m.DetachBecause(ref, mdmjournal.ReasonRevoked) }
 
 // DetachBecause is Detach for reason, one of mdmjournal, which the audit
 // journal tells.
-func (m *Manager) DetachBecause(busID, reason string) {
+func (m *Manager) DetachBecause(ref, reason string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.detachBecause(busID, reason)
+	if busID, ok := m.was(ref); ok {
+		m.detachBecause(busID, reason)
+	}
 }
 
 // detach is Detach of a device unplugged, or that declares now a function
@@ -277,10 +291,7 @@ func (m *Manager) accept(busID string, r *relay) {
 			qemu.Close()
 			continue
 		}
-		m.mu.Lock()
-		cid := m.cid
-		m.mu.Unlock()
-		vm, err := dialVM(cid, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Redirect{Redirect: &usbvmv1.Redirect{BusId: busID}}})
+		vm, err := m.dial(busID, &usbvmv1.HostRequest{Body: &usbvmv1.HostRequest_Redirect{Redirect: &usbvmv1.Redirect{BusId: busID}}})
 		if err != nil {
 			log.Printf("usbvm: %s: %v", busID, err)
 			qemu.Close()

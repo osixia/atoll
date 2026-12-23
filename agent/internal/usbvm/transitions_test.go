@@ -25,7 +25,7 @@ func TestOldReleaseCannotAuthorizeAfterNewGuard(t *testing.T) {
 	authorizeFor = time.Millisecond
 	_ = os.WriteFile(authorizedDefault, []byte("0"), 0600)
 	_ = os.WriteFile(driversProbe, nil, 0600)
-	m := &Manager{Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
+	m := &Manager{Passes: allPass, Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
 	late, err := m.Release()
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestUSBGuardFailurePreventsBoot(t *testing.T) {
 	t.Cleanup(func() { authorizedDefault = old; vhciRoot = oldVHCI })
 	vhciRoot = t.TempDir()
 	authorizedDefault = t.TempDir()
-	m := &Manager{Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
+	m := &Manager{Passes: allPass, Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
 	if err := m.guard(); err == nil {
 		t.Fatal("guard failure ignored")
 	}
@@ -76,7 +76,7 @@ func TestThunderboltFailuresPreventCapture(t *testing.T) {
 				return os.WriteFile(path, data, mode)
 			}
 			controllers, _ := ParseControllers("0000:00:0d.2")
-			m := &Manager{Config: Config{Controllers: controllers}}
+			m := &Manager{Passes: allPass, Config: Config{Controllers: controllers}}
 			if err := m.holdPorts(); err == nil {
 				t.Fatal("failed PCI barrier accepted")
 			}

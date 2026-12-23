@@ -119,23 +119,12 @@ func (p *API) SetOrganizationSupport(name, hours, phone, email string) error {
 	})
 }
 
-// BeforeOpening is what the computer lets in before a session opens
-// (ARCHITECTURE.md 2.1): the keyboards and mice in USB and in Bluetooth.
-type BeforeOpening struct {
-	USB       bool `json:"usb"`
-	Bluetooth bool `json:"bluetooth"`
-}
-
-func (a *App) beforeOpening() BeforeOpening {
-	c := a.computer()
-	return BeforeOpening{USB: c.USBBeforeOpening(), Bluetooth: c.BluetoothBeforeOpening()}
-}
-
-// SetBeforeOpening, in the administrator mode, lets the keyboards and mice
-// in, or not, before a session opens.
-func (p *API) SetBeforeOpening(usb, bluetooth bool) error {
+// SetBluetoothBeforeOpening, in the administrator mode, lets the Bluetooth
+// keyboards and mice in, or not, before a session opens (ARCHITECTURE.md
+// 2.1).
+func (p *API) SetBluetoothBeforeOpening(on bool) error {
 	return p.app.editComputer(func(c *policy.Computer) error {
-		c.BeforeOpening = &policy.Setting[policy.BeforeOpening]{Value: policy.BeforeOpening{USBOff: !usb, BluetoothOff: !bluetooth}, Imposed: true}
+		c.BluetoothBeforeOpening = &policy.Setting[bool]{Value: on, Imposed: true}
 		return nil
 	})
 }

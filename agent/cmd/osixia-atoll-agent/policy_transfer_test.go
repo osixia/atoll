@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -12,11 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
+	"github.com/osixia/atoll/agent/internal/transferstate"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
 )
 
 // fakeKey is a key in memory, its partition sdb1.
@@ -254,7 +258,7 @@ func TestImportPreparesPersonalDataBeforeChangingDocuments(t *testing.T) {
 	s := summary(a)
 	s.Apply = true
 	failure := errors.New("transfer interrupted")
-	if err := to.applyArchive(t.Context(), a, s, &referenceOmissions{}, func(string, policybundle.Person) error {
+	if err := to.applyArchive(t.Context(), a, s, &referenceOmissions{}, func(context.Context, string, policybundle.Person) error {
 		if store.Organization().Name != "" || store.Computer().PublicName != nil {
 			t.Fatal("documents changed before personal data was prepared")
 		}
@@ -265,11 +269,99 @@ func TestImportPreparesPersonalDataBeforeChangingDocuments(t *testing.T) {
 	if len(to.people.List()) != 1 || store.Organization().Name != "" || store.Computer().PublicName != nil {
 		t.Fatal("failed personal preparation changed published data")
 	}
-	if err := to.applyArchive(t.Context(), a, s, &referenceOmissions{}, func(string, policybundle.Person) error {
+	if err := to.applyArchive(t.Context(), a, s, &referenceOmissions{}, func(context.Context, string, policybundle.Person) error {
 		_, err := store.SetComputer(policy.Computer{Import: &policy.Setting[bool]{Value: false, Imposed: true}})
 		return err
 	}); err == nil || store.Computer().ImportAllowed() || len(to.people.List()) != 1 {
 		t.Fatal("a model restriction changed during preparation was lost")
+	}
+}
+
+// Imported on a computer that has its own private network, or gets it by
+// the same import, a person loses what they gave the computer, their
+// networks and islets kept, and it is said; the import does not fail.
+func TestImportDropsTheComputerUses(t *testing.T) {
+	uses := []*agentv1.Use{{Environment: "_host", Required: true}, {Environment: "islet-00000001", On: true}}
+	raw, err := proto.Marshal(&agentv1.StoredState{Version: 2, ComputerMark: "former", Places: []*agentv1.Place{{Id: "0123456789ab", Name: "Bureau", AllowedIps: []string{"10.0.0.0/8"}, OnSite: true, Uses: uses}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := policy.Computer{ComputerVPN: &policy.Setting[policy.ComputerVPN]{Imposed: true, Value: policy.ComputerVPN{Name: "Siège", Type: policy.VPNWireGuard,
+		Endpoint: "vpn.example.org:51820", ServerKey: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=", AllowedIPs: []string{"0.0.0.0/0"}}}}
+	for name, c := range map[string]struct {
+		before policy.Computer
+		with   *policy.Computer
+		mark   string
+		drops  bool
+	}{
+		"none":           {},
+		"already there":  {before: own, drops: true},
+		"in the import":  {with: &own, drops: true},
+		"gone by import": {before: own, with: &policy.Computer{}, mark: "last", drops: true},
+		"gone before":    {mark: "last", drops: true},
+		"exported since": {mark: "former"},
+	} {
+		to, store := computer(t, fakeKey{})
+		to.computerMark = func() string { return c.mark }
+		if _, err := store.SetComputer(c.before); err != nil {
+			t.Fatal(err)
+		}
+		a := policybundle.Archive{Purpose: "restore", Computer: c.with, People: []policybundle.Person{{Key: "source", Name: "Alice", Settings: true,
+			Islets: []string{"work"}, SourceIslets: map[string]string{"work": "islet-00000001"}, Policy: policy.Policy{Islets: map[string]policy.Islet{"work": {Image: "osixia/debian"}}},
+			Agent: transferstate.State{"network-state.pb": raw}}}}
+		s := summary(a)
+		s.Apply = true
+		s.People[0].Settings, s.People[0].Islets = true, []string{"work"}
+		var omitted referenceOmissions
+		var got agentv1.StoredState
+		stop := errors.New("seen")
+		err := to.applyArchive(t.Context(), a, s, &omitted, func(_ context.Context, _ string, p policybundle.Person) error {
+			if err := proto.Unmarshal(p.Agent["network-state.pb"], &got); err != nil {
+				return err
+			}
+			return stop
+		})
+		if !errors.Is(err, stop) || len(got.Places) != 1 {
+			t.Fatalf("%s: %v %v", name, err, &got)
+		}
+		want := 2
+		if c.drops {
+			want = 1
+		}
+		if u := got.Places[0].Uses; len(u) != want || u[want-1].Environment != "islet-00000001" || omitted.computer != c.drops || strings.Contains(omitted.message(), "son propre réseau privé") != c.drops {
+			t.Fatalf("%s: uses %v, told %q", name, u, omitted.message())
+		}
+	}
+}
+
+// Exported from a space not opened since the computer had its own network,
+// the uses of before do not leave: a computer that never had any would take
+// them up.
+func TestExportLeavesFormerComputerUses(t *testing.T) {
+	uses := []*agentv1.Use{{Environment: "_host", Required: true}}
+	raw, err := proto.Marshal(&agentv1.StoredState{Version: 2, ComputerMark: "former", Places: []*agentv1.Place{{Id: "0123456789ab", Name: "Bureau", AllowedIps: []string{"10.0.0.0/8"}, OnSite: true, ProbeUrl: "https://10.1.2.3/", ProbeFingerprint: strings.Repeat("ab", 32), Uses: uses}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	space := t.TempDir()
+	dir, err := personaldir.Open(space, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Write("network-state.pb", raw); err != nil {
+		t.Fatal(err)
+	}
+	dir.Close()
+	for mark, want := range map[string]int{"": 1, "former": 1, "last": 0} {
+		p := policybundle.Person{Settings: true}
+		var omitted referenceOmissions
+		if err := captureTransferState(space, os.Getuid(), &p, &omitted, mark); err != nil || omitted.computer != (want == 0) {
+			t.Fatal(err, omitted)
+		}
+		var got agentv1.StoredState
+		if err := proto.Unmarshal(p.Agent["network-state.pb"], &got); err != nil || len(got.Places) != 1 || len(got.Places[0].Uses) != want {
+			t.Fatalf("%q: %v %v", mark, err, &got)
+		}
 	}
 }
 

@@ -15,7 +15,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-dbx flags=(complain) {
+profile osixia-atoll-dbx flags=(complain, attach_disconnected) {
   #include <abstractions/base>
 
   # The immutable flag of the variable; the device mapper and the memory

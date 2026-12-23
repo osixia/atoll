@@ -32,6 +32,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletarch"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/personal"
 )
 
@@ -42,8 +43,6 @@ const (
 	preparation   = ".import"
 	removing      = ".removing-"
 
-	// spaceMargin is kept free on top of the disk of a new islet.
-	spaceMargin = 1 << 30
 	// progressEvery bounds the reports of a long step.
 	progressEvery = 250 * time.Millisecond
 )
@@ -54,7 +53,6 @@ var (
 	ErrUnverified = errors.New("Cet ordinateur n’accepte que les îlots vérifiés.")
 	ErrDuplicate  = errors.New("Cet îlot est déjà sur cet ordinateur.")
 	ErrFull       = errors.New("Cet ordinateur ne peut pas accueillir d’îlot de plus. Retirez-en un, puis réessayez.")
-	ErrSpace      = errors.New("Il ne reste pas assez de place sur cet ordinateur pour cet îlot.")
 	ErrBusy       = errors.New("Un îlot est déjà en cours d’ajout.")
 	ErrUnknown    = errors.New("Îlot inconnu.")
 )
@@ -196,8 +194,9 @@ type Store struct {
 	inspect func(ctx context.Context, path string, capacity int64) error
 	// inspectLayer replaces the inspection of a layer in tests.
 	inspectLayer func(ctx context.Context, path string, capacity int64, parent string) error
-	// free replaces the reading of the free space in tests.
-	free func(dir string) (uint64, error)
+	// Hold has osixia-atoll-agent hold the room of an operation
+	// (agentclient.Client.HoldRoom); nil, in tests, nothing is held.
+	Hold func(ctx context.Context, own, common int64) (context.Context, *agentclient.RoomHold, error)
 
 	importing sync.Mutex
 	mu        sync.Mutex
@@ -511,10 +510,21 @@ func (s *Store) ImportAs(ctx context.Context, src io.Reader, expect func(isletfi
 // instance of it. checked, when given, is called once it is kept, its disk
 // read by osixia-atoll-agent then (Update), with no disk to read again. The caller
 // holds s.importing.
-func (s *Store) importImage(ctx context.Context, f *isletfile.File, base, prepared string, report func(Progress), checked func(disk string) error) error {
+func (s *Store) importImage(ctx context.Context, f *isletfile.File, base, prepared string, report func(Progress), checked func(disk string) error) (err error) {
 	m := f.Manifest
-	if err := s.checkSpace(m.Disk.Size); err != nil {
-		return err
+	// The copy checked here, then the one osixia-atoll-agent keeps, which it
+	// holds itself once this one is whole.
+	kept := ctx
+	var hold *agentclient.RoomHold
+	if s.Hold != nil {
+		own, common := m.Disk.Size, m.Disk.Size
+		if s.personalSource(m) {
+			own, common = 2*m.Disk.Size, 0
+		}
+		if ctx, hold, err = s.Hold(ctx, own, common); err != nil {
+			return err
+		}
+		defer func() { err = hold.End(err) }()
 	}
 	if err := os.MkdirAll(prepared, 0o700); err != nil {
 		return err
@@ -565,7 +575,8 @@ func (s *Store) importImage(ctx context.Context, f *isletfile.File, base, prepar
 		log.Printf("islets: inspection: %v", err)
 		return ErrRefused
 	}
-	if err := s.keep(ctx, f, temporary, report); err != nil {
+	_ = hold.End(nil)
+	if err := s.keep(kept, f, temporary, report); err != nil {
 		return err
 	}
 	// osixia-atoll-agent read its disk as it kept it: nothing to read again, a
@@ -634,6 +645,16 @@ func (s *Store) makeInstance(ctx context.Context, r Record, capacity int64, prep
 // islet it no longer trusts is never read again as a normal one (Load goes
 // on with the removal); it comes back if the agent refuses.
 func (s *Store) Remove(ctx context.Context, id string) error {
+	return s.remove(id, func() error { return s.releaseRemoved(ctx, id) })
+}
+
+// Forget is Remove for an islet osixia-atoll-agent erased by itself: nothing
+// is asked of it.
+func (s *Store) Forget(id string) error {
+	return s.remove(id, func() error { return nil })
+}
+
+func (s *Store) remove(id string, release func() error) error {
 	s.importing.Lock()
 	defer s.importing.Unlock()
 	s.mu.Lock()
@@ -647,7 +668,7 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 		return err
 	}
 	syncDir(s.Dir)
-	if err := s.releaseRemoved(ctx, id); err != nil {
+	if err := release(); err != nil {
 		if back := os.Rename(gone, dir); back != nil {
 			// Load asks the agent again and puts it back if it still keeps it.
 			log.Printf("islets: %s: not put back: %v", id, back)
@@ -687,29 +708,6 @@ func (s *Store) freeSlot() (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func (s *Store) checkSpace(size int64) error {
-	free := s.free
-	if free == nil {
-		free = freeSpace
-	}
-	available, err := free(s.Dir)
-	if err != nil {
-		return err
-	}
-	if available < uint64(size)+spaceMargin {
-		return ErrSpace
-	}
-	return nil
-}
-
-func freeSpace(dir string) (uint64, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(dir, &st); err != nil {
-		return 0, err
-	}
-	return st.Bavail * uint64(st.Bsize), nil
 }
 
 // uniqueName returns name, followed by a number when another environment has

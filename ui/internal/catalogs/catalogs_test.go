@@ -13,12 +13,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
+	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/fetch"
 )
 
@@ -495,4 +499,89 @@ func TestCatalogCacheScope(t *testing.T) {
 			t.Fatal("private catalog can reuse the computer cache")
 		}
 	}
+}
+
+// Without room, no download begins; when the room goes, it stops and what
+// came is not kept.
+func TestDownloadRoom(t *testing.T) {
+	dir := t.TempDir()
+	key, trusted := keys(t)
+	content := []byte("an islet file")
+	write(t, dir, key, time.Now().UTC().Truncate(time.Second), content)
+	gone := agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_NO_ROOM, "Il manque 1 Go sur cet ordinateur.")
+	size := int64(len(content))
+	var downloads int
+	c := &Catalogs{State: t.TempDir(), download: func(ctx context.Context, path string, r fetch.Request, report func(fetch.Report)) error {
+		if r.Index != nil {
+			b, err := os.ReadFile(filepath.Join(dir, filepath.Base(r.Index.URL)))
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(path, b, 0o600)
+		}
+		downloads++
+		report(fetch.Report{Done: size / 2, Total: size})
+		if err := os.WriteFile(path, content[:size/2], 0o600); err != nil {
+			return err
+		}
+		return gone
+	}}
+	src := Source{URL: "https://example.org/catalog.json", Keys: trusted}
+	list, err := c.Read(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := list.Items[0]
+	var own, common int64
+	c.Hold = func(ctx context.Context, o, n int64) (context.Context, *agentclient.RoomHold, error) {
+		own, common = o, n
+		return ctx, nil, gone
+	}
+	if _, _, err := c.Open(t.Context(), src, it, nil); !agentclient.NoRoom(err) || downloads != 0 {
+		t.Fatalf("%v, %d downloads", err, downloads)
+	}
+	// The file, its copy checked, the copy kept, all in the space of the
+	// person; the last one out of it for the whole computer.
+	if own != 3*size || common != 0 {
+		t.Fatalf("%d in the space, %d out of it", own, common)
+	}
+	shared := src
+	shared.Shared = true
+	if _, _, err := c.Open(t.Context(), shared, it, nil); !agentclient.NoRoom(err) || own != 2*size || common != size {
+		t.Fatalf("%v: %d in the space, %d out of it", err, own, common)
+	}
+	ipc := &roomIPC{}
+	agent := &agentclient.Client{IPC: ipc}
+	c.Hold = func(ctx context.Context, o, n int64) (context.Context, *agentclient.RoomHold, error) {
+		ctx, h, err := agent.HoldRoom(ctx, o, n)
+		return ctx, h, err
+	}
+	// As when the room goes: the cause of the end of the context.
+	c.download = func(former func(context.Context, string, fetch.Request, func(fetch.Report)) error) func(context.Context, string, fetch.Request, func(fetch.Report)) error {
+		return func(ctx context.Context, path string, r fetch.Request, report func(fetch.Report)) error {
+			if err := former(ctx, path, r, report); err != nil {
+				ipc.gone.Store(true)
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return nil
+		}
+	}(c.download)
+	if _, _, err := c.Open(t.Context(), src, it, nil); !agentclient.NoRoom(err) || downloads != 1 {
+		t.Fatalf("%v, %d downloads", err, downloads)
+	}
+	left, err := filepath.Glob(filepath.Join(c.sourceState(src), "downloads", "*"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+}
+
+// roomIPC is osixia-atoll-agent, whose room goes.
+type roomIPC struct{ gone atomic.Bool }
+
+func (r *roomIPC) Call(context.Context, *agentv1.Request) (*agentv1.Response, error) {
+	if r.gone.Load() {
+		return &agentv1.Response{}, agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_NO_ROOM, "Il ne reste presque plus de place sur cet ordinateur.")
+	}
+	return &agentv1.Response{}, nil
 }

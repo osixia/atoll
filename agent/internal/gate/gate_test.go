@@ -10,7 +10,7 @@ import (
 )
 
 func plan() *fwvmv1.Plan {
-	return &fwvmv1.Plan{Servers: []string{"198.51.100.7:51820"}, Environments: []*fwvmv1.Environment{
+	return &fwvmv1.Plan{Servers: []*fwvmv1.Server{{Endpoint: "198.51.100.7:51820", Source: "10.203.255.2"}}, Environments: []*fwvmv1.Environment{
 		{Index: 0},
 		{Index: 1, Open: []string{"10.9.0.0/24"}, Shut: []string{"10.8.0.0/24"}},
 		{Index: 2, Required: true, Closed: true, Shut: []string{"10.9.0.0/24"}},
@@ -41,7 +41,7 @@ func TestRules(t *testing.T) {
 			t.Errorf("the closed environment passes: %s", line)
 		}
 	}
-	for _, closed := range []*fwvmv1.Plan{nil, {Closed: true, Servers: []string{"198.51.100.7:51820"}}} {
+	for _, closed := range []*fwvmv1.Plan{nil, {Closed: true, Servers: []*fwvmv1.Server{{Endpoint: "198.51.100.7:51820", Source: "10.203.255.2"}}}} {
 		r := g.Rules(closed)
 		if strings.Contains(r, "forward iifname") && strings.Contains(r, " accept") && strings.Contains(r, "oifname \"at-fwu\" accept") || strings.Contains(r, "198.51.100.7") {
 			t.Errorf("the closed gate lets something through:\n%s", r)
@@ -222,6 +222,38 @@ func TestInternal(t *testing.T) {
 	current := func() *fwvmv1.Plan { return p }
 	if u := PlanRoute(current, 2)("intranet.example"); u.Address != "10.20.0.53" || u.Device != "" {
 		t.Errorf("names at the office: %v", u)
+	}
+}
+
+// Two tunnels of IKEv2 to one server and one of WireGuard to another: each
+// address of the encrypted side reaches the server of its tunnel only, and
+// only the answers to it come back.
+func TestServersBySource(t *testing.T) {
+	g := &Gate{Links: Indices(1), Uplink: "at-fwu"}
+	rules := g.Rules(&fwvmv1.Plan{Servers: []*fwvmv1.Server{
+		{Endpoint: "198.51.100.7:500", Source: "10.203.255.16"}, {Endpoint: "198.51.100.7:4500", Source: "10.203.255.16"},
+		{Endpoint: "198.51.100.7:4500", Source: "10.203.255.17"}, {Endpoint: "198.51.100.8:51820", Source: "10.203.255.2"}}})
+	for _, want := range []string{
+		`forward iifname "at-vpne" oifname "at-fwu" ip saddr 10.203.255.16 ip daddr 198.51.100.7 udp dport 500 accept`,
+		`forward iifname "at-vpne" oifname "at-fwu" ip saddr 10.203.255.17 ip daddr 198.51.100.7 udp dport 4500 accept`,
+		`forward iifname "at-vpne" oifname "at-fwu" ip saddr 10.203.255.2 ip daddr 198.51.100.8 udp dport 51820 accept`,
+		`forward oifname "at-vpne" ip daddr 10.203.255.17 ct state established,related accept`,
+		`postrouting oifname "at-fwu" ip saddr 10.203.255.17 masquerade`,
+	} {
+		if strings.Count(rules, want+"\n") != 1 {
+			t.Errorf("not once: %s", want)
+		}
+	}
+	for _, bad := range []string{"ip saddr 10.203.255.2 ip daddr 198.51.100.7", "ip saddr 10.203.255.16 ip daddr 198.51.100.8", "10.203.255.18"} {
+		if strings.Contains(rules, bad) {
+			t.Errorf("opened: %s", bad)
+		}
+	}
+	if n := strings.Count(rules, `forward iifname "at-vpne" oifname`); n != 4 {
+		t.Errorf("%d openings from the VPN VM", n)
+	}
+	if closed := g.Rules(&fwvmv1.Plan{Closed: true, Servers: []*fwvmv1.Server{{Endpoint: "198.51.100.7:500", Source: "10.203.255.16"}}}); strings.Contains(closed, "10.203.255.16") {
+		t.Error("a closed plan opens a server")
 	}
 }
 

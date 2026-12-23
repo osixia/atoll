@@ -470,7 +470,7 @@ func (p *API) AddCatalogIslet(source, id, version, tag string) (string, error) {
 	if !ok {
 		return "", errors.New("Cet îlot n’est plus proposé.")
 	}
-	ctx, release, err := p.app.holdImport(context.Background())
+	ctx, release, err := p.app.holdImportFrom(context.Background(), onKey(src.Source))
 	if err != nil {
 		return "", err
 	}

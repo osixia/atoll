@@ -14,6 +14,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/ikealgo"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/settings"
 	"google.golang.org/protobuf/proto"
@@ -44,6 +45,20 @@ type Config struct {
 type IKEv2 struct {
 	ServerID string `json:"serverId"`
 	Identity string `json:"identity"`
+	// CA is the certificate of the authority of the server, in PEM, for the
+	// private network of the computer made of this one (UseForComputer).
+	CA string `json:"-"`
+	// Algorithms are those it keeps to, nil for those of the VPN VM.
+	Algorithms *ikealgo.Algorithms `json:"algorithms,omitempty"`
+}
+
+// algorithmsOf is what the interface knows of the algorithms a.
+func algorithmsOf(a *agentv1.IkeAlgorithms) *ikealgo.Algorithms {
+	known := ikealgo.Algorithms{IKE: a.GetIke(), ESP: a.GetEsp(), Signatures: a.GetSignatures()}
+	if known.Empty() {
+		return nil
+	}
+	return &known
 }
 
 // Place is a private network (ARCHITECTURE.md 9, « Réseaux privés et accès
@@ -149,7 +164,7 @@ const ComputerVPNID = "000000000000"
 
 // ComputerNetwork is the private network of the computer: its server, the
 // public key of the computer to register there, its address in the tunnel,
-// empty while it waits, and its state.
+// empty while it waits, or its certificate, and its state.
 type ComputerNetwork struct {
 	Name      string   `json:"name"`
 	Endpoint  string   `json:"endpoint"`
@@ -158,7 +173,22 @@ type ComputerNetwork struct {
 	Addresses []string `json:"addresses"`
 	Link      string   `json:"link"`
 	Failure   string   `json:"failure"`
+	// Certificate, of IPsec/IKEv2, instead of a public key and an address.
+	Certificate *ComputerCertificate `json:"certificate,omitempty"`
 }
+
+// ComputerCertificate is that of the private network of the computer: the
+// identity of its server; the request for the key of this computer, public,
+// to give the administrator, empty while the key waits; until when the one
+// given holds, in Unix seconds, 0 while it waits for it.
+type ComputerCertificate struct {
+	ServerID string `json:"serverId"`
+	Request  string `json:"request"`
+	Until    int64  `json:"until"`
+	// Algorithms are those its connection keeps to.
+	Algorithms *ikealgo.Algorithms `json:"algorithms,omitempty"`
+}
+
 type Client struct {
 	IPC interface {
 		Call(context.Context, *agentv1.Request) (*agentv1.Response, error)
@@ -248,6 +278,19 @@ type Client struct {
 	// isletInstances are the names the policy designates the islets of the
 	// person by, by identifier, as osixia-atoll-agent keeps them.
 	isletInstances map[string]string
+	// answering are the islets of the person whose system answered once,
+	// silent those of them that run without answering (ARCHITECTURE.md 11.1).
+	answering, silent []string
+	// networkless and usbFailures are what the open islets could not be
+	// given (IsletFailures).
+	networkless []string
+	usbFailures []IsletUSBFailure
+	// room is the room left on the computer (StorageRoom).
+	room StorageRoom
+	// isletWithdrawals and isletsByPolicy are the islets the policy has
+	// erased and those it brought (withdrawals.go).
+	isletWithdrawals []IsletWithdrawal
+	isletsByPolicy   []string
 	// isletPrevious are the former versions of islets kept by renewals.
 	isletPrevious []IsletPrevious
 	// The next search comes with the watch as well as the update plan.
@@ -280,7 +323,10 @@ type Client struct {
 	// OnRequiredRetry runs outside the client lock, once per request
 	// from the agent to retry installing missing islets.
 	OnRequiredRetry func()
-	requiredRetry   uint64
+	// OnIsletWithdrawals runs outside the client lock when what the agent
+	// says of the islets the policy has erased changes.
+	OnIsletWithdrawals func()
+	requiredRetry      uint64
 	// OnAgentRestarted runs outside the client lock when another
 	// instance of the agent answers: what it kept in memory went with
 	// the former one.
@@ -438,6 +484,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 			c.isletInstances[id] = instance
 		}
 	}
+	c.takeWithdrawals(response)
 	c.startOffAt = response.StartOffAt
 	c.enrollment = nil
 	if response.Enrollment != nil {
@@ -449,6 +496,9 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		c.battery = proto.Clone(response.Battery).(*agentv1.BatteryGuard)
 	}
 	c.health = healthOf(response.Diagnostics)
+	c.answering, c.silent = isletAnswers(response.AnsweringIslets, response.SilentIslets)
+	c.networkless, c.usbFailures = isletFailures(response.NetworklessIslets, response.IsletUsbFailures)
+	c.room = storageRoom(response.StorageRoom)
 	c.holdings = c.holdings[:0:0]
 	for _, h := range response.Holdings {
 		c.holdings = append(c.holdings, proto.Clone(h).(*agentv1.Holding))
@@ -504,6 +554,9 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		if v.Id == ComputerVPNID {
 			c.state.Computer = &ComputerNetwork{Name: v.Name, Endpoint: v.Endpoint, PeerKey: v.PeerKey, PublicKey: v.PublicKey,
 				Addresses: append([]string{}, v.Addresses...), Link: v.Link, Failure: v.Failure}
+			if i := v.Ikev2; i != nil {
+				c.state.Computer.Certificate = &ComputerCertificate{ServerID: i.ServerId, Request: i.CertificateRequest, Until: i.CertificateUntil, Algorithms: algorithmsOf(i.Algorithms)}
+			}
 			c.tunnels = append(c.tunnels, settings.Tunnel{ID: v.Id, Name: v.Name, Link: v.Link, Failure: v.Failure, Idle: v.Idle, Uses: tunnel})
 			continue
 		}
@@ -546,6 +599,10 @@ type observed struct {
 	rules              *agentv1.DeviceRules
 	holdings           []*agentv1.Holding
 	health             []Health
+	answering, silent  []string
+	networkless        []string
+	usbFailures        []IsletUSBFailure
+	room               StorageRoom
 	installation       agentv1.Installation
 	files, clipboard   *agentv1.FileSending
 	sends              []*agentv1.FileSendState
@@ -553,6 +610,8 @@ type observed struct {
 	lockInstance       uint64
 	battery            *agentv1.BatteryGuard
 	input              *agentv1.InputSettings
+	withdrawals        []IsletWithdrawal
+	byPolicy           []string
 }
 
 func (c *Client) observe() observed {
@@ -564,9 +623,10 @@ func (c *Client) observe() observed {
 		progress:      c.progress,
 		instance:      c.instance, revision: c.revision, state: c.state, tunnels: c.tunnels,
 		usb: c.usbVM, bluetooth: c.bluetoothVM, network: c.networkVM,
-		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, health: c.health, installation: c.installation,
+		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, health: c.health, answering: c.answering, silent: c.silent, networkless: c.networkless, usbFailures: c.usbFailures, room: c.room, installation: c.installation,
 		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
 		lock: c.stationLock, lockInstance: c.lockInstance, battery: c.battery, input: c.input,
+		withdrawals: c.isletWithdrawals, byPolicy: c.isletsByPolicy,
 	}
 }
 
@@ -578,7 +638,9 @@ func (o *observed) changes(next *observed, policyChanged bool) (notify, devices 
 		!proto.Equal(o.access, next.access) || !proto.Equal(o.rules, next.rules) ||
 		!slices.EqualFunc(o.holdings, next.holdings, func(a, b *agentv1.Holding) bool { return proto.Equal(a, b) })
 	notify = devices || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
-		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) || !slices.Equal(o.health, next.health) ||
+		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) || !slices.Equal(o.health, next.health) || !slices.Equal(o.byPolicy, next.byPolicy) ||
+		!slices.Equal(o.answering, next.answering) || !slices.Equal(o.silent, next.silent) ||
+		!slices.Equal(o.networkless, next.networkless) || !slices.Equal(o.usbFailures, next.usbFailures) || !o.room.equal(next.room) ||
 		!proto.Equal(o.files, next.files) || !proto.Equal(o.clipboard, next.clipboard) ||
 		!slices.EqualFunc(o.sends, next.sends, func(a, b *agentv1.FileSendState) bool { return proto.Equal(a, b) })
 	return notify, devices
@@ -615,6 +677,9 @@ func (c *Client) follow(ctx context.Context, previous *observed) (bool, bool, er
 	}
 	if previous.progress != next.progress && c.OnSystemProgress != nil {
 		c.OnSystemProgress()
+	}
+	if !slices.Equal(previous.withdrawals, next.withdrawals) && c.OnIsletWithdrawals != nil {
+		c.OnIsletWithdrawals()
 	}
 	notify, devices := previous.changes(&next, policyChanged)
 	*previous = next
@@ -671,6 +736,10 @@ func (c *Client) Snapshot() (State, []settings.Tunnel) {
 	if state.Computer != nil {
 		computer := *state.Computer
 		computer.Addresses = slices.Clone(computer.Addresses)
+		if computer.Certificate != nil {
+			certificate := *computer.Certificate
+			computer.Certificate = &certificate
+		}
 		state.Computer = &computer
 	}
 	tunnels := append([]settings.Tunnel{}, c.tunnels...)
@@ -774,7 +843,11 @@ func (in Input) ikev2() *agentv1.Ikev2 {
 	if in.IKEv2 == nil {
 		return nil
 	}
-	return &agentv1.Ikev2{ServerId: in.IKEv2.ServerID, Identity: in.IKEv2.Identity, Password: in.IKEv2Password}
+	v := &agentv1.Ikev2{ServerId: in.IKEv2.ServerID, Identity: in.IKEv2.Identity, Password: in.IKEv2Password}
+	if a := in.IKEv2.Algorithms; a != nil {
+		v.Algorithms = &agentv1.IkeAlgorithms{Ike: a.IKE, Esp: a.ESP, Signatures: a.Signatures}
+	}
+	return v
 }
 
 func (c *Client) Delete(ctx context.Context, id string) error {
@@ -1102,7 +1175,7 @@ func (c *Client) KeepIsletImageFromCatalog(ctx context.Context, manifest, signat
 		case keep == nil:
 			return errors.New("L’îlot n’a pas pu être ajouté.")
 		case keep.Finished && keep.Error != "":
-			return errors.New(keep.Error)
+			return agentipc.CodeError(keep.ErrorCode, keep.Error)
 		case keep.Finished:
 			return nil
 		}
@@ -1216,6 +1289,24 @@ type Admin struct {
 	// CodeRequired: the organisation requires a code and none is set;
 	// every reserved function stays closed until one is.
 	CodeRequired bool `json:"codeRequired"`
+	// KeyAsked: the configuration of the computer requires a security key
+	// of the administrator beside the code; KeyRequired: and none is
+	// registered, the mode closed until one is. KeyOffered: one can be read
+	// here. PersonKey: the recovery of the computer locked waits for the key
+	// of the person in place of that of the administrator.
+	KeyAsked    bool       `json:"keyAsked"`
+	KeyRequired bool       `json:"keyRequired"`
+	KeyOffered  bool       `json:"keyOffered"`
+	PersonKey   bool       `json:"personKey"`
+	Keys        []AdminKey `json:"keys"`
+}
+
+// AdminKey is a security key of the administrator: when it was registered,
+// in milliseconds since 1970, and whether it opened the mode still open.
+type AdminKey struct {
+	ID     string `json:"id"`
+	Added  int64  `json:"added"`
+	Opened bool   `json:"opened"`
 }
 
 // Vault describes the personal vault and the ways to open it.
@@ -1249,6 +1340,17 @@ func (c *Client) Vault() Vault {
 	return Vault{Available: c.vault.Available, Exists: c.vault.Exists, MinSecret: c.vault.MinSecret, KeyOffered: c.vault.KeyOffered, Key: c.vault.Key, AdministratorRecovers: c.vault.AdministratorRecovers, MinKeyCode: c.vault.MinKeyCode, KeyRequired: c.vault.KeyRequired, KeyRequiredBy: c.vault.KeyRequiredBy}
 }
 
+// AdminKeyWait is where the wait for a security key of the administrator is,
+// before the opening of a space (ARCHITECTURE.md 12.10).
+func (c *Client) AdminKeyWait() agentv1.AdminKeyWait {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.state.Available {
+		return agentv1.AdminKeyWait_ADMIN_KEY_WAIT_UNSPECIFIED
+	}
+	return c.admin.GetKeyWait()
+}
+
 // Admin gives the administrator mode as the agent last told it.
 func (c *Client) Admin() Admin {
 	c.mu.Lock()
@@ -1256,14 +1358,43 @@ func (c *Client) Admin() Admin {
 	if c.admin == nil || !c.state.Available {
 		return Admin{}
 	}
-	return Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000, CodeRequired: c.admin.CodeRequired}
+	a := Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000, CodeRequired: c.admin.CodeRequired,
+		KeyAsked: c.admin.KeyAsked, KeyRequired: c.admin.KeyRequired, KeyOffered: c.admin.KeyOffered, PersonKey: c.admin.KeyWait == agentv1.AdminKeyWait_ADMIN_KEY_WAIT_PERSON, Keys: []AdminKey{}}
+	for _, k := range c.admin.Keys {
+		a.Keys = append(a.Keys, AdminKey{ID: k.Id, Added: k.Added * 1000, Opened: k.Opened})
+	}
+	return a
 }
 
 // AdminUnlock opens the administrator mode with code; AdminLock ends it;
 // SetAdminCode chooses, changes or, empty, removes the code, while it is
-// open. The code passes once, never kept.
-func (c *Client) AdminUnlock(ctx context.Context, code string) error {
-	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_UNLOCK, AdminCode: code})
+// open. The code passes once, never kept. keyCode is the code of the
+// security key of the administrator, empty at first; needed tells, with the
+// error, that the code was right and that key is what is missing or failed.
+func (c *Client) AdminUnlock(ctx context.Context, code, keyCode string) (needed bool, err error) {
+	return c.adminKeyCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_UNLOCK, AdminCode: code, AdminKeyCode: keyCode})
+}
+
+func (c *Client) adminKeyCall(ctx context.Context, r *agentv1.Request) (needed bool, err error) {
+	response, err := c.exchange(ctx, r)
+	return err != nil && response.GetAdminKeyNeeded(), err
+}
+
+// AddAdminKey registers the security key plugged in for the administrator,
+// under its code keyCode: in the administrator mode, or by code while the
+// computer requires a key and none is registered (AdminUnlock for needed).
+func (c *Client) AddAdminKey(ctx context.Context, code, keyCode string) (needed bool, err error) {
+	return c.adminKeyCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADD_ADMIN_KEY, AdminCode: code, AdminKeyCode: keyCode})
+}
+
+// RemoveAdminKey forgets the security key id of the administrator.
+func (c *Client) RemoveAdminKey(ctx context.Context, id string) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_REMOVE_ADMIN_KEY, Id: id})
+}
+
+// CancelAdminKey gives up the gesture that waits for that key.
+func (c *Client) CancelAdminKey(ctx context.Context) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_CANCEL_ADMIN_KEY})
 }
 func (c *Client) AdminLock(ctx context.Context) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_LOCK})
@@ -1359,6 +1490,13 @@ func (c *Client) SaveOrgVPNRequest(ctx context.Context, key, busID string) (stri
 	return response.UsbFiles[0].Path, nil
 }
 
+// ChangeComputerVPNKey has osixia-atoll-agent make a new key of this
+// computer for its own private network, in place of the former; reserved to
+// the administrator mode.
+func (c *Client) ChangeComputerVPNKey(ctx context.Context) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY})
+}
+
 // SetOrgVPNLogin gives the connection of IKEv2 of the private network of
 // the organisation key the account of the person; both empty, forgets it.
 func (c *Client) SetOrgVPNLogin(ctx context.Context, key, identity, password string) error {
@@ -1370,7 +1508,7 @@ func ikev2Of(v *agentv1.Vpn) *IKEv2 {
 	if v.Ikev2 == nil {
 		return nil
 	}
-	return &IKEv2{ServerID: v.Ikev2.ServerId, Identity: v.Ikev2.Identity}
+	return &IKEv2{ServerID: v.Ikev2.ServerId, Identity: v.Ikev2.Identity, CA: v.Ikev2.Ca, Algorithms: algorithmsOf(v.Ikev2.Algorithms)}
 }
 
 // PolicyExport is a completed export and its freshly drawn code, returned

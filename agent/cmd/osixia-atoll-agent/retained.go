@@ -10,21 +10,21 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/btvm"
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
-	"github.com/osixia/atoll/agent/internal/builtin"
 	"github.com/osixia/atoll/agent/internal/retained"
+	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
 // The keyboards and mice retained (ARCHITECTURE.md 2.1, « Claviers et
 // souris retenus, et l’écran de connexion »), told by the USB and Bluetooth
-// VMs, set in main before they run.
+// VMs, and what passes from the USB VM (usbPassing), set in main before
+// they run: nothing until then.
 var (
-	usbUsed         = func(identity, name string, keyboard bool) {}
-	usbBootAdmit    = func(identity string) bool { return false }
-	usbLockAdmit    = func(identity string) bool { return false }
-	btUsed          = func(address, name string, keyboard bool) {}
-	usbWanted       = func() bool { return true }
-	usbInputAllowed func(bool) bool
+	usbUsed      = func(identity, name string, keyboard bool) {}
+	usbBootAdmit = func(identity string) bool { return false }
+	usbLockAdmit = func(identity string) bool { return false }
+	btUsed       = func(address, name string, keyboard bool) {}
+	usbPasses    = func() usbvm.Passing { return usbvm.Passing{} }
 )
 
 // claimFirstKeyboard reserves the exception for the first agent of this
@@ -50,15 +50,11 @@ func claimFirstKeyboard(dir string) bool {
 // where their policy allows the Bluetooth; at the start, a keyboard passes
 // at once when retained. The USB manager handles the first keyboard separately.
 //
-// Before any space opens, the USB VM runs only for a keyboard or a mouse
-// retained, or without a keyboard of the computer itself (its lid closed,
-// none); the Bluetooth VM only for one retained by Bluetooth
-// (bluetoothBefore). usb and bluetooth tell whether the configuration of
-// the computer lets each in before the opening: the USB VM forbidden still
-// starts without a keyboard of the computer, with nothing else to type a
-// secret on; the Bluetooth forbidden, none is retained, and those retained
-// before wake nothing.
-func retaining(store *retained.Store, person func() string, open func() bool, usb, bluetooth func() bool, lid *builtin.Lid) {
+// Before any space opens, the Bluetooth VM runs only for one retained by
+// Bluetooth (bluetoothBefore); bluetooth tells whether the configuration of
+// the computer lets it in before the opening: forbidden, none is retained,
+// and those retained before wake nothing.
+func retaining(store *retained.Store, person func() string, open func() bool, bluetooth func() bool) {
 	retain := func(kind retained.Kind, id, name string, keyboard bool) {
 		p := person()
 		if p == "" || !open() || kind == retained.Bluetooth && !bluetooth() {
@@ -73,9 +69,20 @@ func retaining(store *retained.Store, person func() string, open func() bool, us
 	usbBootAdmit = func(identity string) bool {
 		return store.HasKeyboard(retained.USB, identity)
 	}
-	usbWanted = func() bool {
-		return open() || !lid.Keyboard() || usb() && (store.Any(retained.USB, false) || bluetooth() && store.Any(retained.Bluetooth, false))
+}
+
+// usbPassing is what passes from the USB VM, which runs from the start of
+// the computer (ARCHITECTURE.md 2.1, « Avant l’ouverture d’un coffre »):
+// everything once a space is open; before, what serves to type the secret,
+// and no storage, sound, network nor anything for an islet, but the files
+// of the keys on a new computer (newComputer), for its organization file
+// and its enrollment, and the Bluetooth adapter where the Bluetooth VM runs
+// (bluetooth).
+func usbPassing(open, newComputer, bluetooth func() bool) usbvm.Passing {
+	if open() {
+		return usbvm.Passing{Open: true}
 	}
+	return usbvm.Passing{Typing: true, Files: newComputer(), Adapter: bluetooth()}
 }
 
 // lockAdmitting sets what passes while the computer is locked

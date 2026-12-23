@@ -56,6 +56,9 @@ message Device {
   // say (usage page 0xF1D0): a security key, which may open a vault
   // (SecurityKey).
   bool security_key = 12;
+  // Its address on the USB of the VM, new each time a device is plugged in:
+  // its bus, then its device number (usbdev.Number).
+  uint32 number = 13;
 }
 
 // Interface is a function of a device, as its descriptors declare it.
@@ -79,7 +82,15 @@ message HostRequest {
     Lend lend = 8;
     WriteFile write_file = 9;
     SecurityKey security_key = 10;
+    // The time of this computer, in nanoseconds since 1970 (UTC), given at
+    // each connection and each time its clock is set (sysvm.ValidClock).
+    // The stream then ends, without an answer.
+    int64 clock = 12;
   }
+  // Device.number of the device asked for, in every request for one: the VM
+  // refuses when another is on its socket now. Unused by the computer, which
+  // compares by itself (agentipc.HostUSBMark).
+  uint32 number = 11;
 }
 
 // Redirect asks for a device: the stream then carries the usbredir protocol

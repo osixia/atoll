@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	Protocol  = 1
+	Protocol  = capability.Protocol
 	MaxBinary = 32 << 20
 	MaxHeader = 4096
 	Chunk     = 64 << 10
@@ -53,6 +53,10 @@ func Verify(h *updatev1.Header, key ed25519.PublicKey) (*updatev1.Manifest, erro
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return nil, ErrInvalid
 		}
+	}
+	// A package names the only mechanism that may install it.
+	if m.UpdaterProtocol != Protocol {
+		return nil, ErrInvalid
 	}
 	if CheckCapability(&updatev1.Capability{System: m.System, Architecture: m.Architecture, UpdaterProtocol: m.UpdaterProtocol, Sequence: m.Sequence, Sha256: m.Sha256}) != nil {
 		return nil, ErrInvalid

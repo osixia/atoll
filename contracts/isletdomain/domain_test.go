@@ -404,3 +404,19 @@ func TestWithRebootStop(t *testing.T) {
 		}
 	}
 }
+
+// Only a Linux islet has the port of presence, which reaches nothing on the
+// computer; Windows answers by the channel of its service.
+func TestPresenceChannel(t *testing.T) {
+	for system, want := range map[string]int{"linux": 1, "windows": 0} {
+		d := Domain{ID: "islet-00000001", UID: 64001, GID: 64001, PrivateDisk: true, Disk: "/d", NVRAM: "/n", TAP: "at-env4", MAC: "52:54:00:10:20:30",
+			TPMSocket: agentipc.ManagedTPMSocket("islet-00000001"), GuestAgent: agentipc.ManagedGuestAgentSocket("islet-00000001"), MemoryMiB: 1024, CPUs: 1, Screens: 1}
+		raw, err := d.Definition(system)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(raw, "<channel type='null'>\n      <target type='virtio' name='"+PresenceChannel+"'/>"); got != want {
+			t.Errorf("%s: %d ports of presence", system, got)
+		}
+	}
+}

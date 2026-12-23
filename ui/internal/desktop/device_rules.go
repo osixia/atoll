@@ -20,10 +20,10 @@ var errNoAgentRules = errors.New("Le service Osixia Atoll ne r√©pond pas : le r√
 func rulesOf(set *agentv1.DeviceRuleSet) settings.Rules {
 	r := settings.Rules{Off: append([]string{}, set.GetOff()...), Allow: []settings.DeviceRef{}, Deny: []settings.DeviceRef{}}
 	for _, ref := range set.GetAllow() {
-		r.Allow = append(r.Allow, settings.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		r.Allow = append(r.Allow, settings.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	for _, ref := range set.GetDeny() {
-		r.Deny = append(r.Deny, settings.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		r.Deny = append(r.Deny, settings.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	return r
 }
@@ -31,10 +31,10 @@ func rulesOf(set *agentv1.DeviceRuleSet) settings.Rules {
 func ruleSetOf(r settings.Rules) *agentv1.DeviceRuleSet {
 	set := &agentv1.DeviceRuleSet{Off: append([]string{}, r.Off...)}
 	for _, ref := range r.Allow {
-		set.Allow = append(set.Allow, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		set.Allow = append(set.Allow, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	for _, ref := range r.Deny {
-		set.Deny = append(set.Deny, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name})
+		set.Deny = append(set.Deny, &agentv1.DeviceRef{Bus: ref.Bus, Identity: ref.Identity, Name: ref.Name, Kind: ref.Kind})
 	}
 	return set
 }

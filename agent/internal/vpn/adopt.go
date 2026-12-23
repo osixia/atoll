@@ -76,6 +76,7 @@ func orgVPNOf(p *agentv1.Place, v *agentv1.Vpn) policy.OrgVPN {
 	}
 	if k := v.Ikev2; k != nil {
 		o.Type, o.ServerKey, o.ServerID, o.CA = policy.VPNIKEv2, "", k.ServerId, k.Ca
+		o.Algorithms = policyAlgorithms(k.Algorithms)
 		if !k.Computer {
 			o.Auth = policy.AuthPerson
 		}

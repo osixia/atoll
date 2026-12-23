@@ -167,12 +167,18 @@ const NotOffered = "non autorisé"
 
 // Ref designates a device of the lists by the identity it declares: vendor,
 // product and serial in USB, address in Bluetooth; ending with ":", every
-// device of a model. Name is only shown.
+// device of a model. Name, and Kind, the kind it was shown as when the rule
+// was made (ShownKinds), empty when not known, are only shown.
 type Ref struct {
 	Bus      string `json:"bus"`
 	Identity string `json:"identity"`
 	Name     string `json:"name"`
+	Kind     string `json:"kind,omitempty"`
 }
+
+// ShownKinds lists the kinds a device can be shown as.
+var ShownKinds = []string{KindStorage, KindSmartcard, KindPrinter, KindKeyboard, KindMouse, KindNetwork, KindAudio, KindCamera,
+	KindPhone, KindComputer, KindAdapter, KindDock, KindOther, KindUnknown, KindSecurityKey}
 
 func (r Ref) matches(bus, identity string) bool {
 	return r.Bus == bus && r.Identity != "" &&
@@ -251,7 +257,8 @@ func (r Rules) Validate() error {
 		}
 	}
 	for _, ref := range slices.Concat(r.Allow, r.Deny) {
-		if (ref.Bus != BusUSB && ref.Bus != BusBluetooth) || ref.Identity == "" || len(ref.Identity) > 128 || len(ref.Name) > 128 {
+		if (ref.Bus != BusUSB && ref.Bus != BusBluetooth) || ref.Identity == "" || len(ref.Identity) > 128 || len(ref.Name) > 128 ||
+			ref.Kind != "" && !slices.Contains(ShownKinds, ref.Kind) {
 			return errors.New("règles de périphériques invalides : périphérique")
 		}
 	}

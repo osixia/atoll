@@ -99,8 +99,9 @@ const install = (i: Partial<InstallView>) => () => <InstallScreen install={{orga
 const stopped = (title: string, text: string, icon: LucideIcon) => install({organization, phase: 'stopped', stopped: {title, text, icon}});
 
 // keyCheck: what the security key answers, once read, in place of one key
-// alone without code.
-const screens: {group: string; items: {id: string; label: string; view?: () => Partial<VaultView>; keyCheck?: Partial<KeyCheck>; render?: () => ReactNode}[]}[] = [
+// alone without code; adminKey: the security key of the administrator
+// asked after their code.
+const screens: {group: string; items: {id: string; label: string; view?: () => Partial<VaultView>; keyCheck?: Partial<KeyCheck>; adminKey?: boolean; render?: () => ReactNode}[]}[] = [
   {group: 'Installation', items: [
     {id: 'installation', label: 'Questions, un seul disque, vide', render: install({})},
     {id: 'installation-heure', label: 'Heure et clavier', render: install({start: 1})},
@@ -160,6 +161,7 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'connexion-attente', label: 'Trop d’essais', view: () => ({error: wrongSecret, retryAfter: Math.floor(Date.now() / 1000) + 5 * 60})},
     {id: 'connexion-administrateur', label: 'Code oublié, l’administrateur récupère', view: () => ({administratorRecovers: true})},
     {id: 'connexion-tpm', label: 'Trop d’essais sur l’ordinateur', view: () => ({error: 'Trop d’essais sur cet ordinateur : réessayez dans quelques minutes.', tpmWaiting: true})},
+    {id: 'connexion-cle-administrateur', label: 'Débloquer, clé de l’administrateur exigée', view: () => ({error: 'Trop d’essais sur cet ordinateur : réessayez dans quelques minutes.', tpmWaiting: true}), keyCheck: {hasCode: true}, adminKey: true},
     {id: 'connexion-provisoire', label: 'Protection du démarrage pas active', view: () => ({provisionalLock: true})},
     {id: 'connexion-disque-echec', label: 'Protection du disque en échec', view: () => ({provisionalLock: true, firstStartFailed: true})},
     {id: 'qui', label: 'Qui êtes-vous ?', view: () => ({mode: 'who', persons: [{id: '5f0c1a2b3d4e6f70', name: 'Camille'}, {id: '81a2b3c4d5e6f708', name: 'Léo'}, {id: 'c3d4e5f60718293a', name: 'Inès'}]})},
@@ -175,6 +177,7 @@ const screens: {group: string; items: {id: string; label: string; view?: () => P
     {id: 'verrou-personne', label: 'Plusieurs personnes', view: () => ({mode: 'locked', person: '81a2b3c4d5e6f708', personName: 'Camille', lockDeadline: Date.now() + 42 * 60_000})},
     {id: 'verrou-cle', label: 'Clé de sécurité, lue puis son code', view: () => ({mode: 'locked', key: true, lockDeadline: Date.now() + 42 * 60_000})},
     {id: 'verrou-erreur', label: 'Code faux', view: () => ({mode: 'locked', error: wrongSecret, lockDeadline: Date.now() + 42 * 60_000})},
+    {id: 'verrou-cle-administrateur', label: 'Récupération, clé de l’administrateur exigée', view: () => ({mode: 'locked', forAdministrator: true, administratorRecovers: true}), keyCheck: {hasCode: true}, adminKey: true},
     {id: 'verrou-attente', label: 'Une tâche se termine avant la protection', view: () => ({mode: 'locked', lockWaiting: true, lockDeadline: Date.now() + 42 * 60_000})},
     {id: 'verrou-tpm', label: 'Trop d’essais sur l’ordinateur', view: () => ({mode: 'locked', error: 'Trop d’essais sur cet ordinateur : réessayez dans quelques minutes.', tpmWaiting: true, lockDeadline: Date.now() + 42 * 60_000})},
     {id: 'verrou-batterie', label: 'Batterie presque vide', view: () => ({mode: 'locked', lockDeadline: Date.now() + 42 * 60_000, battery: {warning: 15, shutdown: 5, low: true, offAt: Date.now() + 45_000, turningOff: false, forcedAt: 0}})},
@@ -269,13 +272,17 @@ export function previewCall(method: string, ...args: unknown[]): Promise<unknown
       return seen.reading ? later(read, 3000) : new Promise(() => {});
     }
     // A key with a file, one taken: the window would start again.
-    case 'OrganizationFiles': return later({files: [{busId: '1-1', path: '/osixia-atoll.atollorg', size: 512, name: 'osixia-atoll.atollorg', device: 'Clé USB'}], unreadable: []}, 600);
+    case 'OrganizationFiles': return later({files: [{busId: '1-1', path: '/osixia-atoll.atollorg', size: 512, name: 'osixia-atoll.atollorg', device: 'Stockage USB'}], unreadable: []}, 600);
     case 'UseOrganizationFile': return later(view);
     // The request written, the key read: a response for this computer, the
     // computer ready.
     case 'WriteEnrollmentRequest': return later(set({enrollment: {step: 'response', code: view.enrollment?.code ?? '', error: '', reading: false}}), 900);
     case 'ReadEnrollmentResponse': return later(set({enrollment: {step: 'ready', code: view.enrollment?.code ?? '', error: '', reading: false}}), 2000);
-    case 'ResetTPM': return later(set(String(args[0]) === '' ? {error: 'Ce n’est pas le code de l’administrateur.'} : {tpmWaiting: false, error: ''}));
+    case 'CancelAdminKey': return Promise.resolve(set({adminKey: '', error: ''}));
+    case 'RecoverByAdministrator': return later(set({adminKey: 'ready', error: args[3] ? 'Cette clé de sécurité n’est pas celle de l’administrateur.' : ''}), args[3] ? 2500 : 600);
+    case 'ResetTPM': if (chosen().adminKey && !args[1]) return later(set({adminKey: 'ready', error: ''}));
+      if (chosen().adminKey) return later(set({adminKey: '', tpmWaiting: false, error: ''}), 2000);
+      return later(set(String(args[0]) === '' ? {error: 'Ce n’est pas le code de l’administrateur.'} : {tpmWaiting: false, error: ''}));
     default: return later(view);
   }
 }

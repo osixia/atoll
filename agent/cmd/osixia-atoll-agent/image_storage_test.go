@@ -102,7 +102,7 @@ func TestImageStorageLocalScopeAndManualFiles(t *testing.T) {
 func TestImageCopyCancellationReleasesItsWork(t *testing.T) {
 	k := &imageKeeper{}
 	started := make(chan struct{})
-	state := k.keepScoped("p1", t.TempDir(), strings.Repeat("a", 64), 10, func() bool { return false }, func(ctx context.Context, _ func(int64)) error { close(started); <-ctx.Done(); return ctx.Err() })
+	state := k.keepScoped("p1", t.TempDir(), strings.Repeat("a", 64), 10, nil, func() bool { return false }, func(ctx context.Context, _ func(int64)) error { close(started); <-ctx.Done(); return ctx.Err() })
 	if state.Finished {
 		t.Fatal("copy did not start")
 	}

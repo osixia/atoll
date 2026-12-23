@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
+	"github.com/osixia/atoll/contracts/ikealgo"
 )
 
 // Port is the name of the virtio-serial port between the VM and osixia-atoll-agent.
@@ -55,6 +56,31 @@ func DNSSource(slot int) string {
 	return netip.AddrFrom4(a).String()
 }
 
+// EncryptedSources are the addresses the tunnels of IKEv2 go out from, one
+// per tunnel (EncryptedSource), beside EncryptedVM on the encrypted side,
+// WireGuard keeping that one: the kernel of the VM finds the VTI interface of
+// an incoming packet by the address of its server and its own, so several
+// tunnels reach the same server (ARCHITECTURE.md 11.6.3).
+var EncryptedSources = netip.MustParsePrefix("10.203.255.16/28")
+
+// EncryptedSource is the address the tunnel of IKEv2 of slot, below
+// MaxTunnels, goes out from.
+func EncryptedSource(slot int) string {
+	a := EncryptedSources.Addr().As4()
+	a[3] += byte(slot)
+	return netip.AddrFrom4(a).String()
+}
+
+// EncryptedSlot is the slot of address, false when it is not exactly one
+// EncryptedSource gives.
+func EncryptedSlot(address string) (int, bool) {
+	a, err := netip.ParseAddr(address)
+	if err != nil || !EncryptedSources.Contains(a) || a.String() != address {
+		return 0, false
+	}
+	return int(a.As4()[3] - EncryptedSources.Addr().As4()[3]), true
+}
+
 // Environments holds the addresses of the environments on the host
 // (vpn.Guest), the sources of the clear side: the links of index 0 to 63
 // (envlist.MaxIndex), the computer and the portal included.
@@ -86,9 +112,8 @@ func Validate(c *vpnvmv1.Config) error {
 	}
 	ids := map[string]bool{}
 	sources := map[string]bool{}
-	// One tunnel of IKEv2 per server: the kernel finds the VTI interface of
-	// an incoming packet by the address of its server (ikev2.go).
-	servers := map[netip.Addr]bool{}
+	// One address per tunnel of IKEv2, its own (EncryptedSources).
+	locals := map[int]bool{}
 	for _, t := range c.Tunnels {
 		if !ValidID(t.Id) || ids[t.Id] {
 			return fmt.Errorf("tunnel identifier %q", t.Id)
@@ -111,10 +136,13 @@ func Validate(c *vpnvmv1.Config) error {
 			return fmt.Errorf("tunnel %s: endpoint", t.Id)
 		}
 		if t.Kind == vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 {
-			if servers[endpoint.Addr()] {
-				return fmt.Errorf("tunnel %s: a second tunnel of IKEv2 to %s", t.Id, endpoint.Addr())
+			slot, ok := EncryptedSlot(t.LocalAddress)
+			if !ok || locals[slot] {
+				return fmt.Errorf("tunnel %s: local address %q", t.Id, t.LocalAddress)
 			}
-			servers[endpoint.Addr()] = true
+			locals[slot] = true
+		} else if t.LocalAddress != "" {
+			return fmt.Errorf("tunnel %s: a local address without IKEv2", t.Id)
 		}
 		if t.Keepalive > 65535 {
 			return fmt.Errorf("tunnel %s: keepalive", t.Id)
@@ -257,6 +285,9 @@ func validIKEv2(t *vpnvmv1.Tunnel) error {
 		return errors.New("IKEv2 certificate of the computer")
 	case len(t.Addresses) != 0:
 		return errors.New("IKEv2 addresses are the server's")
+	}
+	if err := (ikealgo.Algorithms{IKE: i.IkeAlgorithms, ESP: i.EspAlgorithms, Signatures: i.Signatures}).Check(); err != nil {
+		return errors.New("IKEv2 algorithms")
 	}
 	return nil
 }

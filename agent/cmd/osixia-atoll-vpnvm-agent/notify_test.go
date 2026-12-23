@@ -38,6 +38,8 @@ func TestNotifyFailure(t *testing.T) {
 		3:  vpnvmv1.TunnelFailure_TUNNEL_FAILURE_SERVER_UNTRUSTED,
 		6:  vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,
 		7:  vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,
+		8:  vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS,
+		9:  vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS,
 		24: vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,
 	} {
 		m := [notifySize]byte(notifyMessage(kind, "t"+id))
@@ -49,7 +51,7 @@ func TestNotifyFailure(t *testing.T) {
 		kind uint32
 		name string
 	}{
-		{8, "t" + id}, {20, "t" + id}, {32, "t" + id}, // known, no cause
+		{10, "t" + id}, {20, "t" + id}, {32, "t" + id}, // known, no cause
 		{2, ""}, {2, "other"}, {2, "tzz"}, {2, "t" + id + "x"}, {2, "T" + id},
 	} {
 		m := [notifySize]byte(notifyMessage(c.kind, c.name))

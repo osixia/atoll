@@ -13,6 +13,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/firmware"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/agent/internal/journalout"
 	"github.com/osixia/atoll/agent/internal/mdmreport"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/sysvm"
@@ -57,7 +58,10 @@ type mdmStateSources struct {
 	// lastExchange is when the computer last exchanged with its MDM, kept
 	// by its client; nil or zero, never.
 	lastExchange func() time.Time
-	now          func() time.Time
+	// journal is the outage of the journal under way, or the last one
+	// (journalout.Writer.Last); nil, or giving nil, none.
+	journal func() *journalout.Outage
+	now     func() time.Time
 }
 
 // mdmState is the state given to the MDM, assembled now.
@@ -84,8 +88,15 @@ func (s mdmStateSources) inputs() mdmreport.Inputs {
 			in.SystemImages[vm] = v
 		}
 	}
+	if s.updates != nil {
+		ages := s.updates.Ages()
+		in.SystemUpdated, in.SystemOutdated, in.UpdatesSearched = ages.Updated, ages.Outdated, ages.Searched
+	}
 	if s.lastExchange != nil {
 		in.LastExchange = s.lastExchange()
+	}
+	if s.journal != nil {
+		in.Journal = journalOutage(s.journal())
 	}
 	return in
 }

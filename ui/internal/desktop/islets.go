@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
@@ -77,6 +78,9 @@ type IsletPreview struct {
 type isletImport struct {
 	sync.Mutex
 	cancel context.CancelFunc
+	// key tells that it reads a USB key, which a change of who holds the USB
+	// cuts for good (ARCHITECTURE.md 11.6.5); a download goes on where it was.
+	key bool
 }
 
 // loadIslets makes the islets of this computer known to the environments.
@@ -105,6 +109,7 @@ func (a *App) loadIslets(engine environments.Engine) {
 	// added, without fixed slots (ARCHITECTURE.md 12.10).
 	a.Catalogs = &catalogs.Catalogs{State: personal.Dir(), Tokens: personal.Space()}
 	if a.Agent != nil {
+		a.Catalogs.Hold, a.Islets.Hold = a.Agent.HoldRoom, a.Agent.HoldRoom
 		a.Catalogs.ReadKey = func(ctx context.Context, busID, path string, offset uint64, length uint32) ([]byte, error) {
 			return a.Agent.USBRead(ctx, agentclient.USBFile{BusID: busID, Path: path}, offset, length)
 		}
@@ -125,6 +130,8 @@ func (a *App) loadIslets(engine environments.Engine) {
 		log.Printf("islets: %v", err)
 	}
 	environments.SetImported(a.Islets.List())
+	// Those erased while the interface was not there.
+	a.isletsWithdrawn()
 	// The islets the policy requires, once the policy is known too.
 	a.installRequired()
 }
@@ -291,7 +298,7 @@ func (p *API) addIslet(parent context.Context, f IsletFile, report func(islets.P
 	if p.app.Islets == nil {
 		return "", errors.New("L’ajout d’un îlot n’est pas disponible ici.")
 	}
-	ctx, release, err := p.app.holdImport(parent)
+	ctx, release, err := p.app.holdImportFrom(parent, !f.Local && f.BusID != installmedia.KeptCatalogsBus)
 	if err != nil {
 		return "", err
 	}
@@ -363,6 +370,38 @@ func (a *App) holdImport(parent context.Context) (context.Context, func(), error
 		leave()
 	}, nil
 }
+
+// holdImportFrom is holdImport, of an import that reads a USB key when key:
+// the interface then knows it, from its start to its end.
+func (a *App) holdImportFrom(parent context.Context, key bool) (context.Context, func(), error) {
+	ctx, release, err := a.holdImport(parent)
+	if err != nil || !key {
+		return ctx, release, err
+	}
+	a.setKeyCopy(true)
+	return ctx, func() {
+		// Before the release: another import may start right after it.
+		a.setKeyCopy(false)
+		release()
+	}, nil
+}
+
+func (a *App) setKeyCopy(on bool) {
+	a.isletImport.Lock()
+	a.isletImport.key = on
+	a.isletImport.Unlock()
+	a.emit("environments:changed", nil)
+}
+
+// keyCopy tells whether an islet is being copied from a USB key.
+func (a *App) keyCopy() bool {
+	a.isletImport.Lock()
+	defer a.isletImport.Unlock()
+	return a.isletImport.key
+}
+
+// onKey tells whether the catalog of src is on a USB key.
+func onKey(src catalogs.Source) bool { return src.Key != nil && !src.Key.Computer() }
 
 // isletAdded makes an islet added known everywhere.
 func (a *App) isletAdded() {

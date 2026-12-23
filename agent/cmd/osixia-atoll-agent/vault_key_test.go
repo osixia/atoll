@@ -283,7 +283,7 @@ func TestVaultKeyRequired(t *testing.T) {
 	if err := v.Create(ctx, "1234", true); err != nil {
 		t.Fatalf("the code the key has: %v", err)
 	}
-	v.keyBefore = func() bool { return false }
+	fido2Available = func() bool { return false }
 	if _, err := v.newMode(true, false); !errors.Is(err, errKeyRequiredHere) {
 		t.Fatalf("the key imposed where it cannot serve: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestVaultKeyRequiredBy(t *testing.T) {
 			t.Fatalf("required=%v by=%q", s.KeyRequired, s.KeyRequiredBy)
 		}
 		for _, available := range []bool{true, false} {
-			v.keyBefore = func() bool { return available }
+			fido2Available = func() bool { return available }
 			want := errKeyRequired
 			if !available {
 				want = errKeyRequiredHere

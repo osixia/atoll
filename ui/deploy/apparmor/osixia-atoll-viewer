@@ -41,9 +41,6 @@ profile osixia-atoll-viewer /usr/libexec/osixia-atoll/osixia-atoll-viewer flags=
   # joins an abstract socket.
   unix (create, listen, accept, send, receive, getattr, getopt, setopt, shutdown) type=stream,
 
-  # The waves of the banner of the captive portal, written by the interface.
-  owner /run/user/[0-9]*/osixia-atoll-vm/*/ r,
-  owner /run/user/[0-9]*/osixia-atoll-vm/*/* r,
   # --screenshot, in development.
   owner /tmp/osixia-atoll-viewer-*.png w,
 

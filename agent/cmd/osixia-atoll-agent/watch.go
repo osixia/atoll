@@ -63,6 +63,8 @@ var readOnly = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_INSPECT_CLIPBOARD_URL: true,
 	// Asking where the copy of an image is; the copy tells its own changes.
 	agentv1.Action_ACTION_KEEP_ISLET_IMAGE: true,
+	// What it changes for a response tells itself (roomHolds.changed).
+	agentv1.Action_ACTION_HOLD_ROOM: true,
 }
 
 // withWatch waits before calling the session guard, so a watch cannot

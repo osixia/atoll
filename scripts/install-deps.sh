@@ -9,8 +9,7 @@
 #   labwc     the target compositor and the tools the interface drives under
 #             it: wlr-randr and kanshi for the screens, swayidle and wlopm to
 #             turn the screens off after inactivity, wlsunset for the night
-#             light, and the SVG loader GTK draws the banner of the captive
-#             portal with; grim, in development only, to capture the screens
+#             light; grim, in development only, to capture the screens
 #             of the session and check what the interface draws
 #   voice     Pocket TTS and its French voice, for the screen reader of the
 #             interface (scripts/install-pocket-tts.sh)
@@ -64,7 +63,7 @@ packages=(
 	# also makes the disk of LibreOffice of the conversion VM
 	xorriso erofs-utils mtools fdisk
 	# labwc
-	labwc wlr-randr kanshi swayidle wlopm wlsunset librsvg2-common
+	labwc wlr-randr kanshi swayidle wlopm wlsunset
 	# development: screen captures of the labwc session
 	grim
 	# vm

@@ -41,6 +41,21 @@ func inputs() Inputs {
 // image given unverified. A person without an
 // identifier of the MDM, a version that does not read, a system VM
 // unknown: left out.
+// The outage of the journal: since when, until when once over, and how many
+// lines are missing.
+func TestStateJournalOutage(t *testing.T) {
+	if s := State(Inputs{}); s.JournalOutage != nil {
+		t.Fatal(s.JournalOutage)
+	}
+	since := time.Unix(1790000000, 0)
+	if o := State(Inputs{Journal: &JournalOutage{Since: since, Missing: 3}}).JournalOutage; o.GetSinceUnix() != 1790000000 || o.UntilUnix != 0 || o.MissingLines != 3 {
+		t.Fatal(o)
+	}
+	if o := State(Inputs{Journal: &JournalOutage{Since: since, Until: since.Add(time.Hour), Missing: -1}}).JournalOutage; o.GetUntilUnix() != 1790003600 || o.MissingLines != 0 {
+		t.Fatal(o)
+	}
+}
+
 func TestState(t *testing.T) {
 	s := State(inputs())
 	if s.Versions.Atoll != "1.4.0" || s.Versions.System != "" || len(s.Versions.SystemImages) != 1 || s.Versions.SystemImages[0].Version != "2026.12.1" {

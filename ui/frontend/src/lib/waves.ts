@@ -1,6 +1,5 @@
-// The waves drawn behind the interface: the bar, the pages, the background of
-// the screens and the banner of the captive portal (banner.ts) share this
-// drawing.
+// The waves drawn behind the interface: the pages, the veil and the
+// background of the screens share this drawing.
 import { themeViolet } from '@/lib/colors';
 
 // A pseudo-random sequence from a seed, the name and the colour of an
@@ -53,29 +52,15 @@ function wavePath(next: () => number, shape: Shape, width: number, bottom: numbe
 // A layer of waves, from the back: its opacity, its path across two widths,
 // and the seconds it takes to drift by one width, slower at the back.
 export interface WaveLayer { opacity: number; d: string; seconds: number }
-// Shared by WebKit pages and the GTK captive portal banner.
+// The reduced cadence of the drift.
 export const wavePositionsPerSecond = 20;
-// Decorations keep the same saturated violet in both themes and in the
-// generated SVGs (GTK cannot resolve the interface's CSS variables).
+// Decorations keep the same saturated violet in both themes.
 export const waveViolet = themeViolet;
 export const pageWaveTopOpacity = 0.2;
 export function waveColor(color: string): string {
   return color === 'var(--primary)' ? waveViolet : color;
 }
 const drift = [120, 90, 60];
-
-// The waves behind the bar fade towards the right, under the indicators: the
-// opacity they keep across its width, from 0 to 1.
-export const barFade: [number, number][] = [[0, 1], [0.6, 0.6], [1, 0.25]];
-
-// The waves behind the bar, in a box of barWidth by barHeight.
-export const barWidth = 1200;
-export const barHeight = 28;
-export function barWaves(color: string, seed: string): WaveLayer[] {
-  const next = random(seed + color);
-  return [0.19, 0.3, 0.42].map((opacity, layer) => ({opacity, seconds: drift[layer],
-    d: wavePath(next, {base: [7 + layer * 5, 11 + layer * 5], amplitude: [5 + layer, 8 + layer * 1.5]}, barWidth, barHeight)}));
-}
 
 // The waves at the bottom of the pages, in a box of pageWidth by pageHeight.
 export const pageWidth = 1200;

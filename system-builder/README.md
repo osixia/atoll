@@ -94,7 +94,7 @@ dans `/usr/lib/os-release` et la clé publique du déploiement dans
 `build -iso` fait aussi l’ISO de la version (ARCHITECTURE.md 6.0, « Ce que
 démarre l’ISO »), dans `out/iso` avec `-vm` : à démarrer en UEFI, Secure Boot
 coupé, son UKI d’installation n’étant signée par aucune clé de démarrage.
-`keygen` fait aussi les clés Secure Boot d’essai (PK, KEK, db, dans
+`keygen` fait aussi les clés Secure Boot d’essai (PK, KEK, db, en RSA 3072, dans
 `secureboot/` à côté de `system.key`, ou `-secureboot`) : db signe
 systemd-boot et les UKI des emplacements, par `systemd-sbsign` qu’appelle
 ukify, et l’arbre porte les fichiers qui les enrôlent
@@ -329,8 +329,11 @@ depuis celle d’Osixia, qui le scelle (`xorriso`, `erofs-utils`, `mtools`,
 
 ```sh
 O=$PWD/bin/osixia-atoll-org
+$O ca -name "Mon organisation" orga-ca.key  # CA hors ligne, et orga-ca.crt
 $O keygen orga.key                     # orga.key, secrète, et orga.pub
-$O file -key orga.key -export EXPORT -out osixia-atoll.atollorg
+$O certify -ca orga-ca.key -pub orga.pub -out orga.crt
+$O file -key orga.key -certificate orga.crt -authority orga-ca.crt \
+  -export EXPORT -out osixia-atoll.atollorg
 $O iso -in osixia-atoll-2026.12.0.iso -file osixia-atoll.atollorg \
   [-catalogs DOSSIER] -export EXPORT -out orga.iso
 ```

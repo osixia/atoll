@@ -179,17 +179,6 @@ func main() {
 	}
 	app := desktop.New(*gateway, *labwcConfig, *barSocket, *placeholders, engine, portal)
 	app.GroupSecondaryWindows = !*separateWindows && !*placeholders
-	// The waves of the captive portal banner: its stylesheet and its layers.
-	if app.Portal != nil {
-		names, _ := fs.Glob(pages, "banner*")
-		app.Portal.Waves = map[string][]byte{}
-		for _, name := range names {
-			if app.Portal.Waves[name], err = fs.ReadFile(pages, name); err != nil {
-				log.Printf("portal: %v", err)
-			}
-		}
-		app.Portal.WaveStyle = func() (bool, bool) { w := app.Waves(); return w.Still, w.Hidden }
-	}
 	r, g, b := desktop.Background()
 	// A signal quits for real; closing the window only hides it.
 	signals := make(chan os.Signal, 1)

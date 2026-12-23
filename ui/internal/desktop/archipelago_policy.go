@@ -20,12 +20,14 @@ import (
 var errMadeHere = errors.New("ne peut pas encore partir dans la politique : cet ordinateur ne lui a pas encore donné de nom, réessayez dans un instant")
 
 // FixArchipelago fixes the archipelago group of the person in the policy,
-// or gives back that of the policy group to the person.
-func (p *API) FixArchipelago(group string, fixed bool) error {
+// or gives back that of the policy group to the person; erase, confirmed,
+// has the islets it erases then go with their files (erasedByOpening),
+// refused by osixia-atoll-agent without.
+func (p *API) FixArchipelago(group string, fixed, erase bool) error {
 	if fixed {
 		return p.app.fixArchipelago(group)
 	}
-	return p.app.freeArchipelago(group)
+	return p.app.freeArchipelago(group, erase)
 }
 
 // cohabitationOf is the release r as the policy names it: a pause is a
@@ -98,13 +100,20 @@ func (a *App) fixArchipelago(group string) error {
 	return nil
 }
 
-func (a *App) freeArchipelago(key string) error {
-	given, ok := a.policy().Archipelagos[key]
+func (a *App) freeArchipelago(key string, erase bool) error {
+	was := a.policy()
+	given, ok := was.Archipelagos[key]
 	if !ok {
 		return errors.New("Archipel inconnu.")
 	}
 	ids, before := a.members(key), a.homeOrder()
-	if err := a.editPolicy(func(c *policy.Policy) error {
+	edit := a.editPolicy
+	if erase {
+		erased := a.erasedByOpening(was, given)
+		ids = slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(erased, id) })
+		edit = a.editPolicyErasing
+	}
+	if err := edit(func(c *policy.Policy) error {
 		delete(c.Archipelagos, key)
 		// Their presence was imposed with the archipelago: no longer.
 		for _, r := range given.Islets {
@@ -122,6 +131,12 @@ func (a *App) freeArchipelago(key string) error {
 		return nil
 	}); err != nil {
 		return err
+	}
+	if len(ids) == 0 {
+		// Every islet of it leaves: so does it.
+		a.emit("environments:changed", nil)
+		go a.tellArchipelagos()
+		return nil
 	}
 	// The person's again, as it was: its islets, their order, its name, its
 	// cohabitation.

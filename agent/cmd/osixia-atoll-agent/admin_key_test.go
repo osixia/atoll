@@ -48,7 +48,7 @@ func TestAdminKeyReach(t *testing.T) {
 	if _, err := v.proveAdminKey(context.Background(), "", keys); err != errAdminKeyPIN {
 		t.Fatalf("without the code of the key: %v", err)
 	}
-	if _, err := v.registerAdminKey(context.Background(), ""); err == nil {
+	if _, err := v.registerAdminKey(context.Background(), "", nil); err == nil {
 		t.Fatal("registered from a failing tool")
 	}
 }
@@ -77,14 +77,14 @@ func TestAdminKeyGetsCode(t *testing.T) {
 		return nil, []byte("fido2-cred: FIDO_ERR_OPERATION_DENIED"), errors.New("exit status 1")
 	}}
 	ctx := context.Background()
-	if _, err := v.registerAdminKey(ctx, "1234"); err == nil || len(set) != 0 {
+	if _, err := v.registerAdminKey(ctx, "1234", nil); err == nil || len(set) != 0 {
 		t.Fatalf("code too short given: %v %q", err, set)
 	}
-	if _, err := v.registerAdminKey(ctx, "123456"); !errors.Is(err, errAdminKeyTouch) || len(set) != 1 || set[0] != "123456\n123456\n" {
+	if _, err := v.registerAdminKey(ctx, "123456", nil); !errors.Is(err, errAdminKeyTouch) || len(set) != 1 || set[0] != "123456\n123456\n" {
 		t.Fatalf("code given: %v %q", err, set)
 	}
 	// Its own code kept, even short.
-	if _, err := v.registerAdminKey(ctx, "4321"); !errors.Is(err, errAdminKeyTouch) || len(set) != 1 {
+	if _, err := v.registerAdminKey(ctx, "4321", nil); !errors.Is(err, errAdminKeyTouch) || len(set) != 1 {
 		t.Fatalf("own code: %v %q", err, set)
 	}
 }
@@ -190,14 +190,21 @@ func TestAdmitAsksAdminKey(t *testing.T) {
 	a, _, _ := testAdmissions(t)
 	refused := errors.New("key refused")
 	var asked int
-	a.checkAdminKey = func() (string, error) { asked++; return "", refused }
+	a.checkAdminKey = func(context.Context, string) (string, error) {
+		asked++
+		// The state is served while the key is waited for.
+		if a.State().Admitted {
+			t.Error("let in before the key")
+		}
+		return "", refused
+	}
 	if err := a.Admit("mauvais"); !errors.Is(err, errAdmissionWrong) || asked != 0 {
 		t.Fatalf("wrong code: %v %d", err, asked)
 	}
 	if err := a.Admit("code administrateur"); !errors.Is(err, refused) || asked != 1 || a.isAdmitted("p1") {
 		t.Fatalf("without the key: %v", err)
 	}
-	a.checkAdminKey = func() (string, error) { return "", nil }
+	a.checkAdminKey = func(context.Context, string) (string, error) { return "", nil }
 	if err := a.Admit("code administrateur"); err != nil || !a.isAdmitted("p1") {
 		t.Fatalf("with the key: %v", err)
 	}

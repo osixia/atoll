@@ -181,10 +181,13 @@ type vaults struct {
 	keys    *keyStore
 	fido    fido2.Tool
 	holdKey func() (path string, release func(), err error)
-	// keyBefore tells whether the key is reached before the opening, on the
-	// computer or through a USB VM it lets run then, without which a key
-	// could not open the vault at the start.
-	keyBefore func() bool
+	// keyStart is the wait for a key of the administrator before the
+	// opening (admin_key_start.go); nil without.
+	keyStart *adminKeyStart
+	// keyGestures are the gestures that ask that key (admin_key_session.go).
+	keyGestures adminKeyGestures
+	// keyDown tells whether what reads the keys does not run (keyReach.down).
+	keyDown func() bool
 	// keyPresence names the keys plugged in, each name new at each plug,
 	// with a channel closed once they may have changed (keyReach.presence).
 	keyPresence func() ([]string, <-chan struct{})
@@ -718,7 +721,12 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, keyPIN, secre
 	defer v.recovery.mu.Unlock()
 	// The key of the administrator too, when the computer requires one
 	// (ARCHITECTURE.md 12.10), under the lock of the vaults held.
-	private, err := v.recovery.privateProved(ctx, code, keyPIN, v.proveAdminKeyHeld)
+	adminKey := false
+	private, err := v.recovery.privateProved(ctx, code, keyPIN, func(ctx context.Context, pin string, keys []admin.SecurityKey) (string, error) {
+		id, err := v.proveAdminKeyHeld(ctx, pin, keys)
+		adminKey = err == nil
+		return id, err
+	})
 	if err != nil {
 		return err
 	}
@@ -734,6 +742,13 @@ func (v *vaults) recoverByAdministrator(ctx context.Context, code, keyPIN, secre
 		return errVaultFailed
 	}
 	defer clear(former)
+	// One key plugged in at a time: that of the administrator just served,
+	// that of the person comes in its place.
+	if adminKey && mode == modeKey {
+		if err := v.waitPersonKey(ctx); err != nil {
+			return err
+		}
+	}
 	// Locked, the vault suspended is given its key back by the recovery
 	// key before anything else (vault_suspend.go); what fails after
 	// suspends it again.
@@ -810,7 +825,7 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	v.dropChange()
 	v.restore()
 	if v.waitLeft() > 0 {
-		return "", errVaultWait
+		return "", v.waiting(useRecover)
 	}
 	// Not a code at all: told, not counted, nothing tried.
 	code, ok := normalRecoveryCode(typed)
@@ -820,7 +835,7 @@ func (v *vaults) recover(ctx context.Context, typed, secret string, useKey, whil
 	if err := v.recoverable(ctx, whileLocked); err != nil {
 		return "", err
 	}
-	try := v.attempt()
+	try := v.attempt(useRecover)
 	// Locked, the vault suspended is given its key back by the recovery
 	// code before anything else (vault_suspend.go): a wrong code is
 	// counted and gives nothing back; what fails after suspends it again.
@@ -894,14 +909,40 @@ type vaultTry struct {
 	person  string
 	refused int
 	waitEnd time.Duration
+	// use and by, for the audit journal (security_audit.go).
+	use codeUse
+	by  string
+}
+
+// codeBy is what checks the code typed for use: the recovery code, the
+// security key, the PIN the TPM keeps, or the long code itself.
+func (v *vaults) codeBy(person string, use codeUse) string {
+	switch {
+	case use == useRecover:
+		return "recovery"
+	case v.keys.Has(person):
+		return "key"
+	case v.pins.Has(person):
+		return "pin"
+	}
+	return "code"
+}
+
+// waiting refuses a try made before its time, nothing checked: written in
+// the audit journal, not counted. With v.mu held.
+func (v *vaults) waiting(use codeUse) error {
+	person := v.person()
+	auditCode("vault-code", person, " use="+string(use)+" by="+v.codeBy(person, use), errVaultWait)
+	return errVaultWait
 }
 
 // attempt counts a try as wrong before the secret is checked, in memory and
 // in the tries kept (the counter of the TPM first), its wait included: a
 // check cut before its outcome, by the client or the service, stays
 // counted. settle ends it. With v.mu held.
-func (v *vaults) attempt() *vaultTry {
-	t := &vaultTry{person: v.person(), refused: v.refused, waitEnd: v.waitEnd}
+func (v *vaults) attempt(use codeUse) *vaultTry {
+	person := v.person()
+	t := &vaultTry{person: person, refused: v.refused, waitEnd: v.waitEnd, use: use, by: v.codeBy(person, use)}
 	v.refused = min(v.refused+1, maxRefused)
 	if v.refused >= vaultFreeTries {
 		v.waitEnd = v.elapsed() + waitAfter(v.refused)
@@ -916,11 +957,13 @@ func (v *vaults) attempt() *vaultTry {
 // tries are forgotten; wrong, or not known (the service did not answer,
 // the check cut), it stays counted; otherwise, the secret not found wrong
 // (no key plugged, vault busy, a failure the service answered…), it is
-// given back. Settled already (nil), nothing. With v.mu held.
+// given back. Its outcome is written in the audit journal. Settled
+// already (nil), nothing. With v.mu held.
 func (v *vaults) settle(t *vaultTry, err error) {
 	if t == nil {
 		return
 	}
+	auditCode("vault-code", t.person, " use="+string(t.use)+" by="+t.by, err)
 	switch {
 	case err == nil:
 		v.refused, v.waitEnd = 0, 0
@@ -946,12 +989,12 @@ func (v *vaults) Open(ctx context.Context, secret string) error {
 	v.dropChange()
 	v.restore()
 	if v.waitLeft() > 0 {
-		return errVaultWait
+		return v.waiting(useOpen)
 	}
 	person := v.person()
 	// Counted before the check, settled by its outcome (attempt); a secret
 	// no vault could have is a wrong one, counted as such.
-	try := v.attempt()
+	try := v.attempt(useOpen)
 	if !utf8.ValidString(secret) || len(secret) > maxSecret {
 		v.settle(try, errVaultWrong)
 		return errVaultWrong
@@ -1073,11 +1116,11 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 	v.dropChange()
 	v.restore()
 	if v.waitLeft() > 0 {
-		return errVaultWait
+		return v.waiting(useChange)
 	}
 	if !utf8.ValidString(current) || len(current) > maxSecret {
 		// Counted as a wrong one, as at the opening (attempt).
-		v.settle(v.attempt(), errVaultWrong)
+		v.settle(v.attempt(useChange), errVaultWrong)
 		return errVaultWrong
 	}
 	// A PIN, or the code of the same key: a new key of the vault sealed
@@ -1090,7 +1133,7 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 		if v.state == nil || !v.state.Open {
 			return errVaultBusy
 		}
-		try := v.attempt()
+		try := v.attempt(useChange)
 		if hasKey {
 			err = v.changeKeyPIN(ctx, person, current, secret)
 		} else {
@@ -1099,7 +1142,7 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 		v.settle(try, err)
 		return err
 	}
-	try := v.attempt()
+	try := v.attempt(useChange)
 	given, err := v.currentSecret(ctx, person, current, hasPIN, hasKey)
 	if err != nil {
 		v.settle(try, err)
@@ -1306,6 +1349,7 @@ var lockedActions = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_SET_LEND_PREFERENCE:    true,
 	agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP:  true,
 	agentv1.Action_ACTION_CLEAN_ISLET_IMAGES:     true,
+	agentv1.Action_ACTION_FORGET_GUEST_SERVICE:   true,
 	agentv1.Action_ACTION_SET_ISLET_SPEAKERS:     true,
 	agentv1.Action_ACTION_SET_ENERGY:             true,
 	agentv1.Action_ACTION_CATALOG_TOKEN:          true,
@@ -1313,6 +1357,7 @@ var lockedActions = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_RESTORE_PERSON_DATA:    true,
 	agentv1.Action_ACTION_ADD_ISLET:              true,
 	agentv1.Action_ACTION_KEEP_ISLET_IMAGE:       true,
+	agentv1.Action_ACTION_HOLD_ROOM:              true,
 	agentv1.Action_ACTION_UPDATE_ISLET:           true,
 	agentv1.Action_ACTION_DEFER_ISLET_UPDATES:    true,
 	agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW:   true,

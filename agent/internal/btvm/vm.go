@@ -435,6 +435,9 @@ func (m *Manager) follow(ctx context.Context) error {
 	m.mu.Lock()
 	m.conn = conn
 	m.mu.Unlock()
+	if err := m.GiveClock(ctx); err != nil {
+		return err
+	}
 	if err := m.sendSetup(); err != nil {
 		return err
 	}
@@ -459,6 +462,19 @@ func (m *Manager) follow(ctx context.Context) error {
 			}
 		},
 		m.result, m.keep)
+}
+
+// GiveClock gives the VM the time of the computer; nothing while it is not
+// connected: follow does, first.
+func (m *Manager) GiveClock(context.Context) error {
+	m.mu.Lock()
+	conn := m.conn
+	m.mu.Unlock()
+	now, ok := sysvm.Clock()
+	if conn == nil || !ok {
+		return nil
+	}
+	return m.send(conn, &btvmv1.HostMessage{Body: &btvmv1.HostMessage_Clock{Clock: now}})
 }
 
 // sendSetup gives the VM the keys kept and the name.

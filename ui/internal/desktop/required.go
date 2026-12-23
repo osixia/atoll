@@ -12,6 +12,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/catalog"
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
 	"github.com/osixia/atoll/ui/internal/islets"
 	"github.com/osixia/atoll/ui/internal/personal"
@@ -185,7 +186,7 @@ func (a *App) installRequiredOnce(parent context.Context) {
 		}
 	}
 	for i := range missing {
-		missing[i] = a.installOne(ctx, missing[i])
+		missing[i] = a.installOne(agentclient.ForUpdate(ctx), missing[i])
 		a.setRequired(missing)
 	}
 	// Those added leave the list.
@@ -291,7 +292,7 @@ func (a *App) requiredIn(ctx context.Context, sources []namedSource, publisher, 
 // catalog,
 // the progress in want.
 func (a *App) addRequired(ctx context.Context, src catalogs.Source, c catalog.Catalog, it catalog.Item, want *RequiredIslet) error {
-	ctx, release, err := a.holdImport(ctx)
+	ctx, release, err := a.holdImportFrom(ctx, onKey(src))
 	if err != nil {
 		return err
 	}

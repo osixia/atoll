@@ -13,10 +13,10 @@ func TestExportHandoff(t *testing.T) {
 	const bus = "1-2"
 	for _, during := range []string{"before next part", "during first send", "during final send"} {
 		t.Run(during, func(t *testing.T) {
-			m := &Manager{Config: Config{Sockets: filepath.Join(t.TempDir(), "usb"), UID: os.Getuid()}, cid: 4}
+			m := &Manager{Passes: allPass, Config: Config{Sockets: filepath.Join(t.TempDir(), "usb"), UID: os.Getuid()}, cid: 4}
 			m.runs = func(pid int, domain string) bool { return pid == os.Getpid() && domain == "osixia-atoll-debian" }
 			m.set(true, []*usbvmv1.Device{key()})
-			w, err := m.NewWrite(bus, "")
+			w, err := m.NewWrite(refOf(m, bus), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -26,8 +26,8 @@ func TestExportHandoff(t *testing.T) {
 					t.Fatal(err)
 				}
 				m.Detach(bus)
-				fresh, err := m.NewWrite(bus, "")
-				if err != nil || fresh.held() {
+				fresh, err := m.NewWrite(refOf(m, bus), "")
+				if err != nil || fresh.held() != nil {
 					t.Fatalf("new export after return: %v", err)
 				}
 			}

@@ -38,7 +38,9 @@ import (
 	"github.com/osixia/atoll/agent/internal/hostbt"
 	"github.com/osixia/atoll/agent/internal/hostnm"
 	"github.com/osixia/atoll/agent/internal/input"
+	"github.com/osixia/atoll/agent/internal/journalout"
 	"github.com/osixia/atoll/agent/internal/logind"
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/netvm"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/tpmcounter"
@@ -156,6 +158,12 @@ func main() {
 	// once she is known (account_binding.go), none before: served stays
 	// empty until then, the sockets and folders of the account root's alone.
 	iso := *installation == "iso"
+	// The journal, which never holds the agent, and says when it no longer
+	// keeps anything (journal_failure.go).
+	output := journalout.Open(iso, stateChanges.bump)
+	if output != nil {
+		log.SetOutput(output)
+	}
 	// The TPM held while the first start is not over (tpm_held.go).
 	tpmHeld = heldAtStart(iso, tpmReadyMark)
 	binding := &accountBinding{}
@@ -185,6 +193,7 @@ func main() {
 			os.Exit(exitOtherAccount)
 		}
 	}()
+	defer mdmjournal.FlushRepeated()
 	// The docks lent without question are the person's, sealed in their
 	// space (ARCHITECTURE.md 2.1): none before it opens.
 	lendMemory.Store(usbvm.NewLendMemory(personaldir.Closed{}))
@@ -279,9 +288,9 @@ func main() {
 	// anyone is served.
 	person := people.Current
 	// Whether a space of the person is open, set below before any VM runs:
-	// before, nothing runs but what serves to type the secret
-	// (ARCHITECTURE.md 2.1): no network, the Bluetooth VM with the keyboards
-	// and mice alone.
+	// before, nothing passes but what serves to type the secret
+	// (ARCHITECTURE.md 2.1): no network, of the USB VM the input and the
+	// security keys, the Bluetooth VM with the keyboards and mice alone.
 	var space *personalSpace
 	spaceOpen := func() bool { return space != nil && space.Open() }
 	// The space of the person open, for what is kept without a system VM;
@@ -295,9 +304,9 @@ func main() {
 	// The keyboards and mice retained, told by the VMs before they run.
 	retainedInputs := retained.Open(*retainedStore)
 	retainedInputs.OnChange(stateChanges.bump)
-	// The lid: closed, the keyboard of the computer does not count; the USB
-	// VM looks again whether it is wanted (vms is set below, before any
-	// change can come but that of the lid).
+	// The lid: closed, the keyboard of the computer does not count, and the
+	// first USB keyboard may pass (vms is set below, before any change can
+	// come but that of the lid).
 	var lidChanged atomic.Pointer[func()]
 	// The lock of the computer (station_lock.go): what follows it is set
 	// below, with the network of the islets.
@@ -327,12 +336,8 @@ func main() {
 	station.mu.Unlock()
 	// What the computer lets in before the opening (ARCHITECTURE.md 2.1),
 	// whoever the person chosen.
-	usbBefore := func() bool { return policies.Computer().USBBeforeOpening() }
-	bluetoothBeforeOpening := func() bool { return policies.Computer().BluetoothBeforeOpening() }
-	usbInputAllowed = func(firstKeyboard bool) bool {
-		return spaceOpen() || usbBefore() || firstKeyboard && space != nil && space.beforeFirstOpening()
-	}
-	retaining(retainedInputs, person, spaceOpen, usbBefore, bluetoothBeforeOpening, lid)
+	bluetoothBeforeOpening := func() bool { return policies.Computer().BluetoothBeforeOpeningOn() }
+	retaining(retainedInputs, person, spaceOpen, bluetoothBeforeOpening)
 	lockAdmitting(retainedInputs, person, station.Locked)
 	// The Bluetooth as the computer and the opening allow it, then as the
 	// policy of the person open.
@@ -365,6 +370,15 @@ func main() {
 	}
 	personVault.foundSuspended = func() { station.Lock() }
 	managed.suspended = personVault.suspendedNow
+	// The room of data and of the open space (storage_room.go).
+	openSpace := func() string {
+		if person() == "" || personVault.Locked() {
+			return ""
+		}
+		return filepath.Join(agentipc.Spaces, person())
+	}
+	managed.room = newStorageRoom(filepath.Dir(vault.Images), openSpace, stateChanges.bump)
+	computerRoom.place(filepath.Dir(vault.Images), openSpace, stateChanges.bump)
 	station.mu.Lock()
 	station.keyCleared = personVault.keyCleared
 	station.mu.Unlock()
@@ -393,19 +407,22 @@ func main() {
 	// (vault_pin.go); a PIN only where the limit of its tries is protected.
 	personVault.pins = openPins(filepath.Join(filepath.Dir(*state), "vault-pins.json"), pinTPM(*installation == "iso"))
 	// The credentials of the vaults opened by a security key (vault_key.go),
-	// which reaches the computer through the USB VM (holdKey, set below): the
-	// VM then runs before any space opens, where the computer lets it.
+	// which reaches the computer through the USB VM (holdKey, set below),
+	// before any space opens too.
 	personVault.keys = openKeys(filepath.Join(filepath.Dir(*state), "vault-keys.json"))
 	personVault.fido = fido2.New()
 	// The configuration of the computer may require a security key of the
 	// administrator beside the code (adminKeyRequired, ARCHITECTURE.md
 	// 12.10), reached as that of a vault (admin_key.go).
 	administrator.RequireKey(keyRequiredBy(policies), personVault.proveAdminKey)
-	retainedWanted := usbWanted
-	// On a new computer, the USB VM runs for an organization file brought on
-	// a key too (ACTION_USE_ORGANIZATION_FILE), the one exception before an
-	// opening (ARCHITECTURE.md 2.1): nothing to protect there yet.
-	usbWanted = func() bool { return retainedWanted() || usbBefore() && personVault.keys.Any() || people.New() }
+	// Before the opening, the key of the administrator is asked once their
+	// code is right (admin_key_start.go).
+	keyStart := newAdminKeyStart(func() bool { return !spaceOpen() }, stateChanges.bump)
+	personVault.keyStart, personVault.keyGestures.changed = keyStart, stateChanges.bump
+	// What passes from the USB VM, from its start (retained.go).
+	usbPasses = func() usbvm.Passing {
+		return usbPassing(spaceOpen, people.New, bluetoothAllowed)
+	}
 	// The key of the administrator for the recovery of the vaults
 	// (recovery_key.go): with it, their recovery keys are never shown.
 	recoveryKey := newAdminRecovery(administrator, vault.Images)
@@ -430,8 +447,10 @@ func main() {
 	}
 	// Letting a person in by the administrator code takes the key of the
 	// administrator too, when the computer requires one (ARCHITECTURE.md
-	// 12.10); the request does not carry the code of the key yet.
-	admitted.checkAdminKey = func() (string, error) { return administrator.ProveKey(context.Background(), "", nil) }
+	// 12.10).
+	admitted.checkAdminKey = func(ctx context.Context, pin string) (string, error) {
+		return administrator.ProveKey(ctx, pin, nil)
+	}
 	admitted.adminUsed = func(code, key string) {
 		administrator.Audit("admin-person-admitted", key)
 		recoveryKey.used(code)
@@ -770,13 +789,14 @@ func main() {
 	if hostHasNM {
 		vms.hostMedium, vms.hostDiagnose, vms.hostMediaChoice = hostNetwork.Medium, hostNetwork.Diagnosis, true
 	}
-	// The lid opened or closed: the USB VM that waits looks again.
-	wantUSB := func() {
-		if usb := vms.USB(); usb != nil {
-			usb.Want()
-		}
+	// A space opened or closed, the configuration of the computer changed:
+	// what passes from the USB changes at once. The lid closed: the first
+	// keyboard is considered, on the sockets the computer keeps too.
+	recheckUSB := func() {
+		vms.USB().Recheck()
+		keptInputs.Load().Recheck()
 	}
-	lidChanged.Store(&wantUSB)
+	lidChanged.Store(&recheckUSB)
 	// The network card of a device lent goes to the network VM (lend.go).
 	networkNow := vms.Network
 	lendNetwork.Store(&networkNow)
@@ -798,12 +818,8 @@ func main() {
 		return holding.Holder(holders.USB)
 	}}
 	personVault.keyPresence, personVault.holdKey, personVault.keysInIslets = reach.presence, reach.hold, reach.inIslets
-	personVault.keyElsewhere = reach.elsewhere
-	// Reached before the opening (ARCHITECTURE.md 6.0.1): through a USB VM
-	// the computer lets run then, or, in a session added to a Linux, on the
-	// computer that holds the USB; on our ISO, the USB VM holds it before
-	// any opening.
-	personVault.keyBefore = func() bool { return usbBefore() || *installation != "iso" && reach.holder() == holders.Computer }
+	personVault.keyElsewhere, personVault.keyDown = reach.elsewhere, reach.down
+	keyStart.reach(reach.holder, vms.USB)
 	// The files of the keys, read on the computer while it holds the USB
 	// (computer_files.go), by the USB VM otherwise.
 	keysOfComputer := newComputerFiles()
@@ -1001,7 +1017,17 @@ func main() {
 		"fwvm":  func() agentv1.DiagnosticState { return diagnosticState(vms.Firewall()) },
 		"netvm": func() agentv1.DiagnosticState { return diagnosticState(vms.Network()) },
 	})
-	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(service.Call, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
+	// The certificate of the computer for its own private network, given in
+	// its configuration, applied as any change of it; set below.
+	var computerConfigured atomic.Pointer[func()]
+	networks := withComputerCertificate(service.Call, service, computerKey, func() {
+		if apply := computerConfigured.Load(); apply != nil {
+			(*apply)()
+		}
+	})
+	// And its key, changed at the request of the administrator.
+	networks = withComputerKey(networks, service, policies, computerKey, cut)
+	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(networks, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
 	battery.onLow = updates.stopTransfer
@@ -1134,12 +1160,32 @@ func main() {
 		defer d.op.Unlock()
 		return managed.prepare(ctx, e.ID, d)
 	}
+	islet.checkUnmade = managed.checkUnmade
 	islet.removeManaged = func(ctx context.Context, e envlist.Entry) error {
 		if e.DomainUUID == "" {
 			return managed.removeUnbound(ctx, e, served.uid32())
 		}
 		return managed.removeDomain(ctx, e, served.uid32())
 	}
+	// The islets the policy brought and no longer imposes (ARCHITECTURE.md
+	// 8.5), noted at each change of a policy, for each person.
+	leaving := newWithdrawals()
+	leaving.trusted, leaving.person, leaving.policy = trusted, person, policies.Effective
+	leaving.open = func() bool { return !locked() && spaceOpen() && leaving.read.Load() }
+	leaving.work, leaving.changed = station.beginWork, stateChanges.bump
+	leaving.close = func(ctx context.Context, id string) error {
+		return managed.closeWithdrawn(ctx, station, id, managed.closeTime(id, trusted, applied()))
+	}
+	leaving.erase = func(ctx context.Context, id string) error {
+		if err := islet.removeWithdrawn(ctx, id); err != nil {
+			return err
+		}
+		islet.pruneImages()
+		managed.room.wake()
+		return nil
+	}
+	policies.OnPresenceLifted(recordLifted(trusted, leaving.wake))
+	go leaving.run(ctx)
 	call = withIslets(call, islet)
 	call = required.follow(call, person)
 	call = withCatalogs(call, catalogs, func() bool { return !applied().IsletChangesRefused() }, policies.Organization, servedGiven)
@@ -1505,6 +1551,8 @@ func main() {
 	call = withModulesLock(call, iso)
 	// In an added session, AppArmor off: an anomaly of the bars.
 	call = withAppArmorOff(call, iso)
+	// The journal that no longer writes: an anomaly of the bars.
+	call = withJournalFailure(call, output.Failing)
 	// On our ISO, the TPM lock left provisional at this start.
 	call = withProvisionalLock(call, mode == holders.ISO, provisionalMark)
 	// The policies, read and changed, their revision in every response; that
@@ -1523,15 +1571,16 @@ func main() {
 		}
 		managed.revokeSessionStreams(owner)
 		managedUSB.recheck(ctx, managed.snapshot(), owner)
+		// Her space open or closed, its room counts or not.
+		managed.room.wake()
 		// The guest agents of the islets of the person open alone reach
 		// the gateway, locked or not: paused, they get the time again
 		// at their resumption.
 		managed.guestChannels(person())
 
-		// Open, the USB and Bluetooth VMs that waited start.
-		if usb := vms.USB(); usb != nil {
-			usb.Want()
-		}
+		// Open, the Bluetooth VM that waited starts, and the USB passes;
+		// closed, it stops passing.
+		recheckUSB()
 		if bt := vms.Bluetooth(); bt != nil {
 			bt.SetForbidden(!vms.bluetoothAllowed())
 		}
@@ -1540,6 +1589,7 @@ func main() {
 				usb.DetachIslets()
 			}
 		}
+		leaving.wake()
 		stateChanges.bump()
 		hostNetwork.Wake()
 		hostBluetooth.Wake()
@@ -1567,9 +1617,7 @@ func main() {
 		}
 		isolation(true)
 		public.apply()
-		if usb := vms.USB(); usb != nil {
-			usb.Want()
-		}
+		recheckUSB()
 		if locked() {
 			if usb := vms.USB(); usb != nil {
 				usb.DetachIslets()
@@ -1603,9 +1651,10 @@ func main() {
 		// applies at once.
 		station.placeChanged()
 	}
+	computerConfigured.Store(&policyChanged)
 	call = withPolicy(call, policies, person, vms.Network, service, administrator.Allowed, policyChanged)
 	// Its export to a key and its import from one, through the USB VM.
-	transfers := &policyTransfer{start: inputs.StartAccessibility(policies.Computer), usbNow: func() keyFiles {
+	transfers := &policyTransfer{computerMark: service.ComputerMark, start: inputs.StartAccessibility(policies.Computer), usbNow: func() keyFiles {
 		if side := keysSide(vms.USB(), computerKeyFiles); side != nil {
 			return usbKeys{side}
 		}
@@ -1633,6 +1682,7 @@ func main() {
 	// The administrator mode, outermost: no reserved function passes it
 	// while it is closed.
 	call = withAdmin(call, administrator)
+	call = withAdminKeys(call, administrator, personVault.registerAdminKey)
 	// Setting the code keeps its key of recovery with it.
 	call = withRecoveryKey(call, recoveryKey)
 	// The vault of the person (ARCHITECTURE.md 6.0.1), opened by their
@@ -1660,6 +1710,7 @@ func main() {
 			station.State().Phase == agentv1.StationLock_PHASE_UNSPECIFIED
 	}
 	space.reload = []func(personaldir.Files){
+		func(_ personaldir.Files) { leaving.read.Store(false) },
 		func(_ personaldir.Files) { updates.stop() },
 		// The catalogs they trust, sealed, first: what follows verifies
 		// by them.
@@ -1724,17 +1775,33 @@ func main() {
 			policyChanged()
 			vaultChanged()
 		},
+		leaving.reload,
 	}
 	vaultChangedLater.Store(&vaultChanged)
 	call = withEnergy(call, battery.energy)
 	call = withVault(call, personVault, vaultChanged)
+	call = withAdminKeyStart(call, keyStart)
 	call = withManagedIslets(call, managed, trusted, person, func() bool { return !locked() }, station, managedUSB,
 		func() policy.Policy { return policies.Effective(person()) }, islet.authorizeReset)
-	// A relaunch, a device given once the service of the islet answers,
+	// A relaunch, the network and devices given once an islet answers,
 	// go through the same checks as a request (managed_boot.go).
-	managed.boots.Store(&isletBoots{replay: call, usbNow: vms.USB})
+	managed.boots.Store(&isletBoots{replay: call, usbNow: vms.USB, station: station, changed: stateChanges.bump})
+	unplugged := func(bus, identity string) { managed.usbForget("usb:"+bus, identity) }
+	usbGone.Store(&unplugged)
+	back := managed.usbBack
+	usbReturned.Store(&back)
+	// A device of the computer unplugged leaves its islet at once: QEMU would
+	// take another one its address came to.
+	replugged := func() {
+		if had := managed.hostUSBChanged(); len(had) != 0 && !locked() {
+			managedUSB.recheck(ctx, had, person())
+		}
+	}
+	hostUSBEvent.Store(&replugged)
+	call = withStorageRoom(call, managed.room, managed.switchBegun)
 	call = withPortal(call, portal, func() bool { return !locked() })
 	call = withStationLock(call, station, personVault)
+	call = withAdminKeyGestures(call, personVault)
 	// Nobody there, at the end of the lock and at a critical battery,
 	// osixia-atoll-agent closes the islets and turns the computer off without the
 	// interface (station_off.go).
@@ -1760,6 +1827,7 @@ func main() {
 	// shutdown, at the thresholds of the computer.
 	battery.shutdown = func() { turnOff.battery(ctx) }
 	go battery.Run(ctx)
+	go managed.room.follow(ctx, managed, station)
 	call = withBatteryGuard(call, battery)
 	// The start screen left alone turns the computer off (start_off.go): on
 	// our ISO only, an added session being on a Linux of its own; and only
@@ -1786,6 +1854,7 @@ func main() {
 		if err := managed.resume(ctx, station, person()); err != nil {
 			log.Printf("managed islets: resume after unlocking: %v", err)
 		}
+		managed.room.wake()
 	})
 	lockDone := func() {
 		if station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED {
@@ -1804,6 +1873,7 @@ func main() {
 			log.Printf("network: the lock not applied at once: %v", err)
 		}
 		followIslets()
+		leaving.wake()
 		lockPreparation.notify()
 		turnOff.follow(ctx, station.State())
 	}
@@ -1822,6 +1892,8 @@ func main() {
 	// A person chosen, or made for the account served in an added session:
 	// her directory, and her vault and space read again.
 	personChosen := func(id string) {
+		// What was waited for was for another.
+		keyStart.drop(0)
 		prepare()
 		personVault.Forget()
 		space.follow(context.Background())
@@ -1934,8 +2006,10 @@ func main() {
 		return !firstSpent.Swap(true) && !handover.started.Load() && space.beforeFirstOpening() &&
 			station.phaseNow() == agentv1.StationLock_PHASE_UNSPECIFIED && !lid.Keyboard()
 	}
+	// Until the first opening, the lid open leaves it for when it closes.
+	ownKeyboard := func() bool { return space.beforeFirstOpening() && lid.Keyboard() }
 	if usb != nil && firstAgent {
-		usb.FirstKeyboard = firstKeyboard
+		usb.FirstKeyboard, usb.OwnKeyboard = firstKeyboard, ownKeyboard
 	}
 	// On our ISO, the keyboards and mice of the sockets the computer keeps
 	// follow the admission of those of the USB VM (ARCHITECTURE.md 11.6.1,
@@ -1943,7 +2017,7 @@ func main() {
 	if iso {
 		kept := keptUSB(vms.USB, vms.Bluetooth)
 		if firstAgent {
-			kept.FirstKeyboard = firstKeyboard
+			kept.FirstKeyboard, kept.OwnKeyboard = firstKeyboard, ownKeyboard
 		}
 		keptInputs.Store(kept)
 		go kept.RunKept(ctx, func(stream *os.File) { vminput.ServeExclusive(stream, usbvm.KeptDevice) })
@@ -1980,6 +2054,7 @@ func main() {
 		vms.usb = start(ctx, usb)
 	}
 	vms.publish()
+	go vms.followClock(ctx)
 	networkDone := make(chan error, 1)
 	go func() {
 		err := service.Run(ctx)
@@ -2081,11 +2156,20 @@ func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error)
 		}
 	}
 	return withLending(&usbvm.Manager{Changed: stateChanges.bump, IsletsLocked: isletsLocked,
-		Used:         func(identity, name string, keyboard bool) { usbUsed(identity, name, keyboard) },
-		Wanted:       func() bool { return usbWanted() },
-		InputAllowed: usbInputAllowed,
-		BootAdmits:   func(identity string) bool { return usbBootAdmit(identity) },
-		LockAdmits:   func(identity string) bool { return usbLockAdmit(identity) },
+		Used: func(identity, name string, keyboard bool) { usbUsed(identity, name, keyboard) },
+		Gone: func(bus, identity string) {
+			if gone := usbGone.Load(); gone != nil {
+				(*gone)(bus, identity)
+			}
+		},
+		Back: func() {
+			if back := usbReturned.Load(); back != nil {
+				(*back)()
+			}
+		},
+		Passes:     func() usbvm.Passing { return usbPasses() },
+		BootAdmits: func(identity string) bool { return usbBootAdmit(identity) },
+		LockAdmits: func(identity string) bool { return usbLockAdmit(identity) },
 		// A keyboard retained at the start on a socket the computer keeps
 		// takes the exception of the first keyboard away, as one of the VM.
 		OtherKeyboard: func() bool { return keptInputs.Load().RetainedAtStart() },

@@ -19,7 +19,7 @@ func (m *Manager) DiagnosticState() agentv1.DiagnosticState {
 	}
 }
 
-// setDown tells whether the VM stopped, or did not start, while wanted;
+// setDown tells whether the VM stopped, or did not start;
 // the change is told as the others (Changed).
 func (m *Manager) setDown(down bool) {
 	m.mu.Lock()

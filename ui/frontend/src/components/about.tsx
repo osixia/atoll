@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Check, ChevronDown, Mail, Phone, TriangleAlert, CircleAlert } from 'lucide-react';
+import { administrationShown } from '@/lib/admin';
+import { size } from '@/components/add-islet-dialog';
 import { setBy } from '@/lib/organization';
-import { api, type AboutComponent, type AboutReport, type AboutStatus, type State } from '@/bridge';
+import { api, type AboutComponent, type AboutReport, type AboutStatus, type Panel, type State } from '@/bridge';
 import { secureSummary } from '@/components/network-control';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
 import { Clock } from '@/components/clock';
@@ -34,6 +36,21 @@ interface Problem { tone: 'bad' | 'warn'; text: string; advice: string; action?:
 // Whom to turn to: the help desk of the organisation when it is known,
 // else the administrator of this computer.
 const helpWords = (state: State) => state.organization?.support ? 'contactez votre assistance' : 'demandez à l’administrateur';
+// What an open islet that does not answer lacks, here and on its page.
+export const silentText = 'Il est ouvert, mais sans réseau ni périphériques tant qu’il ne répond pas. Une grosse mise à jour peut le ralentir.';
+// An islet whose network could not be plugged, a device it did not get.
+export const networklessTitle = (name: string) => `Le réseau de ${name} n’a pas pu être branché`;
+export const networklessText = 'Cet ordinateur réessaie tout seul chaque minute. Si cela dure, fermez l’îlot, puis rouvrez-le.';
+export const deviceFailedTitle = (device: string, name: string) => `« ${device} » n’a pas pu être donné à ${name}`;
+export const deviceFailedText = 'Débranchez ce périphérique, puis rebranchez-le.';
+// An islet paused because the computer has almost no room left.
+export const roomPausedText = 'Il ne reste presque plus de place sur cet ordinateur. Votre travail est gardé. Vous pouvez le rouvrir pour y supprimer des fichiers.';
+// Where room is freed: the updates page, for who finds something there.
+export function freeRoom(state: State) {
+  const see = (label: string) => ({label, run: () => api().ShowPanel('updates')});
+  if (administrationShown(state)) return see('Libérer de la place');
+  return state.isletUpdates?.previous?.length ? see('Voir les anciennes versions') : undefined;
+}
 function firstProblem(state: State): Problem | null {
   const problem = state.problem;
   if (!problem) return null;
@@ -61,6 +78,20 @@ function firstProblem(state: State): Problem | null {
       : {tone, text: 'Le mode avion est activé.', advice: 'Le Wi-Fi et le Bluetooth sont coupés.', action: {label: 'Désactiver', run: () => api().SetAirplaneMode(false)}};
     case 'offline': return {tone, text: 'Cet ordinateur n’a pas de réseau.', advice: 'Choisissez un Wi-Fi ou branchez un câble.', more: seeNetwork};
     case 'tunnels': return {tone, text: 'Un réseau privé ne marche pas.', advice: (secureSummary(state)?.text ?? '').replace(/^Elle ne fonctionne pas\. /, ''), action: {label: 'Réessayer', run: () => api().RetryTunnels()}, more: seeNetwork};
+    // An open islet its system does not start in, or too slowly: kept
+    // without network nor devices until it answers (ARCHITECTURE.md 11.1).
+    case 'islet': return {tone, text: `${problem.name} ne répond pas.`, advice: `${silentText} Fermez-le, puis rouvrez-le. Si cela recommence, ${help}.`, more: {label: `Voir ${problem.name}`, run: () => api().ShowPanel(problem.component as Panel)}};
+    case 'islet-network': return {tone, text: `${networklessTitle(problem.name ?? '')}.`, advice: networklessText, more: {label: `Voir ${problem.name}`, run: () => api().ShowPanel(problem.component as Panel)}};
+    case 'islet-device': return {tone, text: `${deviceFailedTitle(problem.device ?? '', problem.name ?? '')}.`, advice: deviceFailedText, more: {label: `Voir ${problem.name}`, run: () => api().ShowPanel(problem.component as Panel)}};
+    // Little room left, then almost none (ARCHITECTURE.md 11.2.3): nothing
+    // is deleted without the person.
+    case 'storage-low': return {tone, text: `Il reste peu de place ${problem.ownSpace ? 'dans votre espace' : 'sur cet ordinateur'} : ${size(problem.free ?? 0)}.`, advice: `Supprimez des sauvegardes, d’anciennes versions ou des fichiers dans vos îlots. Si cela ne suffit pas, ${help}.`, more: freeRoom(state)};
+    case 'storage-full': return {tone, text: `Il ne reste presque plus de place ${problem.ownSpace ? 'dans votre espace' : 'sur cet ordinateur'} : ${size(problem.free ?? 0)}.`,
+      advice: `${state.storagePaused?.length ? 'Vos îlots sont en pause pour protéger votre travail. ' : ''}Supprimez des sauvegardes ou d’anciennes versions, ou ouvrez un îlot à la fois pour y supprimer des fichiers. Si cela ne suffit pas, ${help}.`, more: freeRoom(state)};
+    // The journal of the computer no longer written (ARCHITECTURE.md
+    // 13.2): nothing is refused.
+    case 'journal': return {tone, text: 'Cet ordinateur ne garde plus la trace de ce qui s’y passe.', advice: `Vous pouvez continuer à travailler. Dès que possible, redémarrez-le. Si cela recommence, ${help}.`};
+    case 'storage-unread': return {tone, text: 'La place qui reste sur cet ordinateur ne peut pas être lue.', advice: `Redémarrez cet ordinateur. Si cela recommence, ${help}.`};
     case 'unsupported': return {tone, text: 'Cette version de Linux n’est pas encore prise en charge par Atoll.', advice: 'Certaines fonctions peuvent ne pas marcher.'};
   }
   return null;

@@ -34,7 +34,12 @@ func TestWriteUpdate(t *testing.T) {
 				}
 				return &usbvmv1.FileWritten{Path: path}, nil
 			}
-			w, err := NewWrite(send, func() bool { return held }, "1-2", dir)
+			w, err := NewWrite(send, func() error {
+				if held {
+					return errHeld
+				}
+				return nil
+			}, "1-2", dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,28 +77,28 @@ func TestWriteUpdate(t *testing.T) {
 func TestCanWriteUpdate(t *testing.T) {
 	const bus = "1-2"
 	d := &usbvmv1.Device{BusId: bus, Interfaces: []*usbvmv1.Interface{{Class: 8}}}
-	m := Manager{devices: []*usbvmv1.Device{d}, cid: 4}
-	if m.CanWriteUpdate(bus) {
+	m := Manager{Passes: allPass, devices: []*usbvmv1.Device{d}, cid: 4}
+	if m.CanWriteUpdate(refOf(&m, bus)) {
 		t.Fatal("disconnected")
 	}
 	m.connected = true
-	if !m.CanWriteUpdate(bus) || m.CanWriteUpdate("2-1") {
+	if !m.CanWriteUpdate(refOf(&m, bus)) || m.CanWriteUpdate(refOf(&m, "2-1")) {
 		t.Fatal("wrong bus")
 	}
 	d.Interfaces = nil
-	if m.CanWriteUpdate(bus) {
+	if m.CanWriteUpdate(refOf(&m, bus)) {
 		t.Fatal("not storage")
 	}
 	d.DeviceClass = 8
-	if !m.CanWriteUpdate(bus) {
+	if !m.CanWriteUpdate(refOf(&m, bus)) {
 		t.Fatal("storage")
 	}
-	w, err := m.NewWrite(bus, "osixia-atoll-1.0-abcdef0123456789")
+	w, err := m.NewWrite(refOf(&m, bus), "osixia-atoll-1.0-abcdef0123456789")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.cid++
-	if !w.held() {
+	if w.held() == nil {
 		t.Fatal("VM restarted")
 	}
 }

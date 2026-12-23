@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // The image of a system VM may carry the drivers of many network cards
@@ -227,5 +228,5 @@ func tellModuleRequest(name string) {
 		return
 	}
 	defer console.Close()
-	_, _ = console.WriteString("module asked for, not in this image: " + name + "\n")
+	_, _ = console.WriteString(time.Now().UTC().Format(dateFormat) + "module asked for, not in this image: " + name + "\n")
 }

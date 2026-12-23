@@ -23,7 +23,10 @@ import (
 )
 
 const managedHostUSBPrefix = "ua-atoll-host-usb-"
-const hostUSBRoot = "/sys/bus/usb/devices"
+
+// hostUSBRoot is moved by tests.
+var hostUSBRoot = "/sys/bus/usb/devices"
+
 const maxHostUSBDescriptors = 18 + 65535
 
 type hostUSBAddress struct{ bus, device int }
@@ -106,8 +109,12 @@ func hostUSBDevice(root string, address hostUSBAddress) (*agentv1.UsbDevice, err
 		d.WifiAdapter = usbvm.IsWiFiAdapter(kernel)
 		return d, nil
 	}
-	return nil, errors.New("Ce périphérique n’est plus branché.")
+	return nil, errUnplugged
 }
+
+// errUnplugged is a device no longer at its address, or another in its
+// place.
+var errUnplugged = usbvm.ErrGone
 
 func managedHostUSBInterfaces(raw []byte) ([]devices.Interface, error) {
 	if len(raw) > maxHostUSBDescriptors {
@@ -220,9 +227,10 @@ func (a managedUSBAccess) call(ctx context.Context, d *managedIslet, request *ag
 	}
 	if err == nil {
 		var address hostUSBAddress
-		address, err = parseHostUSBAddress(request.Id)
+		at, mark := agentipc.CutUSBRef(request.Id)
+		address, err = parseHostUSBAddress(at)
 		if err == nil {
-			err = a.change(ctx, d, request.Environment, address, request.Enabled, addresses)
+			err = a.change(ctx, d, request.Environment, address, mark, request.Enabled, addresses)
 		}
 	}
 	if err != nil {
@@ -231,7 +239,7 @@ func (a managedUSBAccess) call(ctx context.Context, d *managedIslet, request *ag
 	return result
 }
 
-func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string, address hostUSBAddress, enabled bool, addresses []hostUSBAddress) error {
+func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string, address hostUSBAddress, mark string, enabled bool, addresses []hostUSBAddress) error {
 	present := slices.Contains(addresses, address)
 	if !enabled {
 		if present {
@@ -256,6 +264,9 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 	if err != nil {
 		return err
 	}
+	if mark == "" || agentipc.HostUSBMark(hostUSBRoot, device.BusId) != mark {
+		return usbvm.ErrOther
+	}
 	if err := a.allows(device, id); err != nil {
 		reason := mdmjournal.ReasonAccessOff
 		if !a.access.refused(device) {
@@ -278,7 +289,7 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 		return err
 	}
 	attached, err := hostUSBDevice(hostUSBRoot, address)
-	if err != nil || !proto.Equal(device, attached) {
+	if err != nil || !proto.Equal(device, attached) || agentipc.HostUSBMark(hostUSBRoot, device.BusId) != mark {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentipc.RequestTime)
 		defer cancel()
 		_ = d.hostUSB(cleanup, address, nil)

@@ -11,7 +11,7 @@ import (
 )
 
 func TestQEMUHintAlwaysChecksCurrentOwnerAndIdentity(t *testing.T) {
-	m := &Manager{Config: Config{UID: os.Getuid()}}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid()}}
 	domain, calls := "osixia-atoll-debian", 0
 	m.runs = func(pid int, expected string) bool {
 		calls++
@@ -59,7 +59,7 @@ func domainProcess(t testing.TB, domain string) int {
 func TestQEMUHintFallsBackAfterExit(t *testing.T) {
 	id := "process-test-" + strconv.Itoa(os.Getpid())
 	pid := domainProcess(t, "osixia-atoll-"+id)
-	m := &Manager{Config: Config{UID: os.Getuid()}, qemuPIDs: map[string]int{id: 1 << 30}}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid()}, qemuPIDs: map[string]int{id: 1 << 30}}
 	if err := m.qemu(id, m.Config.UID); err != nil || m.qemuPIDs[id] != pid {
 		t.Fatalf("did not find the new process: %v, hint %v", err, m.qemuPIDs)
 	}
@@ -69,7 +69,7 @@ func TestQEMUHintFallsBackAfterExit(t *testing.T) {
 }
 
 func TestAgentSharesCheckButRevokesEveryDevice(t *testing.T) {
-	m := &Manager{Config: Config{UID: os.Getuid(), Sockets: t.TempDir()}}
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid(), Sockets: t.TempDir()}}
 	alive, calls := true, 0
 	m.runs = func(pid int, domain string) bool {
 		calls++
@@ -103,7 +103,7 @@ func TestAgentSharesCheckButRevokesEveryDevice(t *testing.T) {
 func BenchmarkAgentInventoryTwoDevicesRealIdentity(b *testing.B) {
 	id := "cpu-bench-" + strconv.Itoa(os.Getpid())
 	pid := domainProcess(b, "osixia-atoll-"+id)
-	m := &Manager{Config: Config{UID: os.Getuid()}, connected: true, devices: agentDevices(),
+	m := &Manager{Passes: allPass, Config: Config{UID: os.Getuid()}, connected: true, devices: agentDevices(),
 		relays: map[string]*relay{"1-1": {environment: id, uid: os.Getuid()}, "1-2": {environment: id, uid: os.Getuid()}}}
 	// Exclude initial discovery, which still scans /proc after a restart.
 	if s := m.Agent(); s.Devices[0].Environment != id {

@@ -48,6 +48,11 @@ const (
 	marginShare = 10 // percent of the whole
 )
 
+// MinFree is what stays free on data, and in the space of a person: an
+// operation of Atoll that would leave less does not begin, and the islets
+// are paused under it (ARCHITECTURE.md 11.2.3).
+const MinFree = 2 << 30
+
 // Vaults does the work for the accounts; its fields are moved by tests.
 type Vaults struct {
 	Images      string // Images

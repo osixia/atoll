@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/holders"
+	"github.com/osixia/atoll/contracts/agentipc"
 )
 
 // TestKeyReachComputer: the USB held by the computer, a key is reached on
@@ -30,6 +31,11 @@ func TestKeyReachComputer(t *testing.T) {
 	if err := os.WriteFile(devnum, []byte("8\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for name, value := range map[string]string{"busnum": "1", "idVendor": "1050", "idProduct": "0407"} {
+		if err := os.WriteFile(filepath.Join(usbDevices, "1-1", name), []byte(value), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	node := filepath.Join(class, "hidraw2")
 	if err := os.Symlink(filepath.Join(device, "hidraw", "hidraw2"), node); err != nil {
 		t.Fatal(err)
@@ -46,7 +52,7 @@ func TestKeyReachComputer(t *testing.T) {
 	if ids, _ := k.presence(); len(ids) != 0 {
 		t.Fatalf("in an islet, reached: %v", ids)
 	}
-	if got := k.inIslets(); !slices.Equal(got, []string{"usb-1-1"}) {
+	if got := k.inIslets(); !slices.Equal(got, []string{"usb-" + agentipc.USBRef("1-1", agentipc.HostUSBMark(usbDevices, "1-1"))}) {
 		t.Fatalf("in an islet: %v", got)
 	}
 	// Unplugged, another device at the same place: forgotten.

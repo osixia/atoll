@@ -1,6 +1,6 @@
 package main
 
-// The viewer decodes what the QEMU of an islet sends, 3D images included:
+// The viewer decodes what the QEMU of a VM sends, 3D images included:
 // untrusted. Before it reads anything, it confines itself, in addition to
 // its AppArmor profile (ui/deploy/apparmor/osixia-atoll-viewer,
 // ARCHITECTURE.md 11.3, « Visionneuse confinée »):
@@ -11,9 +11,10 @@ package main
 //   - a reduced environment: neither the session bus, nor accessibility,
 //     input methods, GIO modules of the desktop, settings of the session,
 //     nor the directories of the person;
-//   - no_new_privs, and a seccomp filter: no other program started for an
-//     islet, no namespace, no other process watched, no io_uring, no
-//     socket but local ones.
+//   - no_new_privs, and a seccomp filter: no other program started, no
+//     namespace, no other process watched, no io_uring, no socket but
+//     local ones. The same for every window: an islet, the captive portal,
+//     the browser of the islet builder.
 
 import (
 	"fmt"
@@ -70,6 +71,11 @@ func requireProfile() error {
 // leads nowhere, so that GLib neither finds the bus of the session nor
 // starts one), no accessibility, no input method of the session (the
 // default one of GTK on Wayland), no GIO module of the desktop, settings in memory, no shader cache, no directory of the person.
+//
+// GStreamer finds no module: neither sound nor compressed video goes
+// through SPICE. spice-gtk would otherwise load them all, looking for
+// video decoders, and join the sound server of the session to give its
+// volume to the guest, enable-audio off or not.
 func environment(env []string) []string {
 	kept := []string{}
 	for _, value := range env {
@@ -94,6 +100,7 @@ func environment(env []string) []string {
 		"GIO_USE_VOLUME_MONITOR=unix",
 		"GSETTINGS_BACKEND=memory",
 		"MESA_SHADER_CACHE_DISABLE=true",
+		"GST_PLUGIN_SYSTEM_PATH_1_0="+nowhere,
 	)
 }
 
@@ -136,12 +143,12 @@ var denied = []uintptr{
 	unix.SYS_KEXEC_LOAD, unix.SYS_KEXEC_FILE_LOAD, unix.SYS_INIT_MODULE, unix.SYS_FINIT_MODULE, unix.SYS_DELETE_MODULE,
 }
 
-// isletDenied are those the viewer of an islet never makes either: no other
-// program, no namespace. The window of the captive portal and of the
-// browser of the islet builder keeps them: GTK draws its images (waves of
-// the banner, waiting wheel) by gdk-pixbuf, which, from version 2.44,
-// decodes them in sandboxed programs of glycin, started under bwrap.
-var isletDenied = []uintptr{
+// programsDenied refuse another program and a namespace. gdk-pixbuf, from
+// version 2.44, decodes and writes images in sandboxed programs of glycin,
+// started under bwrap: the windows therefore draw no image (main.go), and
+// only --screenshot, in development, which writes a PNG file, goes without
+// this part of the filter.
+var programsDenied = []uintptr{
 	unix.SYS_EXECVE, unix.SYS_EXECVEAT, unix.SYS_UNSHARE, unix.SYS_SETNS,
 	unix.SYS_MOUNT, unix.SYS_UMOUNT2, unix.SYS_PIVOT_ROOT, unix.SYS_CHROOT,
 }
@@ -150,10 +157,10 @@ var isletDenied = []uintptr{
 const namespaces = unix.CLONE_NEWNS | unix.CLONE_NEWCGROUP | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC |
 	unix.CLONE_NEWUSER | unix.CLONE_NEWPID | unix.CLONE_NEWNET
 
-// filter is the seccomp program; islet adds isletDenied, clone3 (whose
-// flags seccomp cannot read: glibc then falls back to clone) and the
-// namespace flags of clone.
-func filter(islet bool) ([]unix.SockFilter, error) {
+// filter is the seccomp program; unless programs, it includes
+// programsDenied, clone3 (whose flags seccomp cannot read: glibc then falls
+// back to clone) and the namespace flags of clone.
+func filter(programs bool) ([]unix.SockFilter, error) {
 	arch, ok := auditArch[runtime.GOARCH]
 	if !ok {
 		return nil, fmt.Errorf("no filter for %s", runtime.GOARCH)
@@ -178,8 +185,8 @@ func filter(islet bool) ([]unix.SockFilter, error) {
 			ret(seccompRetKillProcess))
 	}
 	list := denied
-	if islet {
-		list = append(append([]uintptr{}, denied...), isletDenied...)
+	if !programs {
+		list = append(append([]uintptr{}, denied...), programsDenied...)
 		program = append(program, equal(uint32(unix.SYS_CLONE3)), ret(seccompRetErrno|uint32(unix.ENOSYS)))
 		// clone(): no namespace.
 		program = append(program,
@@ -210,9 +217,10 @@ func filter(islet bool) ([]unix.SockFilter, error) {
 // process, for good: the filter, synchronized on all threads, carries
 // no_new_privs to them, and the threads started later inherit both. cgo
 // forbids AllThreadsSyscall: the calling thread sets no_new_privs for
-// itself before installing the filter.
-func confine(islet bool) error {
-	program, err := filter(islet)
+// itself before installing the filter. programs leaves the other programs,
+// for --screenshot alone.
+func confine(programs bool) error {
+	program, err := filter(programs)
 	if err != nil {
 		return err
 	}

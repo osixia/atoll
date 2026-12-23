@@ -15,7 +15,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-root-lock flags=(complain) {
+profile osixia-atoll-root-lock flags=(complain, attach_disconnected) {
   #include <abstractions/base>
 
   # The device mapper and the memory cryptsetup locks.

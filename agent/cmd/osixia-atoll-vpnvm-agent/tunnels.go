@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -47,7 +48,9 @@ type tunnels struct {
 	// (ikev2.go); loaded, what it was given of each tunnel, to start again
 	// those that changed.
 	charon *exec.Cmd
-	loaded map[string]loadedIKE
+	// charonEnded is closed once charon ended.
+	charonEnded chan struct{}
+	loaded      map[string]loadedIKE
 	// vici is the socket of charon in tests (listSAs).
 	vici string
 	// up and vips are, for each tunnel of IKEv2 up at the latest status,
@@ -63,6 +66,9 @@ type tunnels struct {
 	// be read while this agent, holding mu, waits for swanctl.
 	failuresMu sync.Mutex
 	failures   map[string]vpnvmv1.TunnelFailure
+	// retried is when each tunnel without algorithms in common with its
+	// server was started for the last time (retryAlgorithms).
+	retried map[string]time.Time
 	// stale are the addresses of environments whose tracked connections
 	// are to be forgotten, those that began or stopped using the tunnels
 	// (ARCHITECTURE.md 12.10), until done; forget does it,
@@ -128,6 +134,9 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 			return err
 		}
 	}
+	if err := t.endIKE(config.Tunnels); err != nil {
+		return err
+	}
 	if t.config != nil {
 		for _, old := range t.config.Tunnels {
 			if !slices.ContainsFunc(config.Tunnels, func(n *vpnvmv1.Tunnel) bool { return n.Id == old.Id }) {
@@ -148,7 +157,7 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 		table := strconv.Itoa(firstTable + i)
 		mountOne := func() error { return mount(tunnel, table, t.run) }
 		if ikeKind(tunnel) {
-			mountOne = func() error { return mountIKE(tunnel, table, firstTable+i, t.run, t.sysctl) }
+			mountOne = func() error { return mountIKE(tunnel, table, t.run, t.sysctl) }
 		}
 		if err := mountOne(); err != nil {
 			log.Printf("tunnel %s: %v", tunnel.Id, err)
@@ -165,11 +174,7 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 			rule++
 		}
 	}
-	key := map[string]int{}
-	for i, tunnel := range config.Tunnels {
-		key[tunnel.Id] = firstTable + i
-	}
-	if err := t.loadIKE(config.Tunnels, key); err != nil {
+	if err := t.loadIKE(config.Tunnels); err != nil {
 		log.Printf("IKEv2: %v", err)
 		failed = err
 	}
@@ -348,6 +353,7 @@ func (t *tunnels) status() *vpnvmv1.VmMessage {
 	if t.config != nil {
 		s.Tunnels = tunnelStatuses(t.config.Tunnels, t.run)
 		ike := t.ikeStatuses(t.config.Tunnels)
+		t.retryAlgorithms(t.config.Tunnels)
 		for i, tunnel := range t.config.Tunnels {
 			s.Tunnels[i].Probe, s.Tunnels[i].ProbeKey, s.Tunnels[i].ProbeAddress = t.probes.result(tunnel)
 			s.Tunnels[i].Challenge, s.Tunnels[i].Answer = t.probes.signedAnswer(tunnel)

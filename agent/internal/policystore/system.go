@@ -17,7 +17,7 @@ func ReadSystem(dir string) (policy.Computer, []string, error) {
 	}
 	s := Store{dir: dir}
 	var err error
-	if s.computer, err = policy.LoadComputer(filepath.Join(dir, computerFile)); err != nil {
+	if s.computer, err = loadComputer(filepath.Join(dir, computerFile)); err != nil {
 		return policy.Computer{}, nil, err
 	}
 	if s.organization, err = policy.LoadOrganization(filepath.Join(dir, organizationFile)); err != nil {

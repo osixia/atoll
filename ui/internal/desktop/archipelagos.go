@@ -121,6 +121,9 @@ type GroupPolicy struct {
 	NameImposed         bool `json:"nameImposed"`
 	CohabitationImposed bool `json:"cohabitationImposed"`
 	Fixed               bool `json:"fixed"`
+	// Erased are the islets, by identifier, erased with their files when it
+	// is opened again (withdrawn.go).
+	Erased []string `json:"erased,omitempty"`
 }
 
 // groupPolicies gives it for each archipelago the policy gives, and the
@@ -129,8 +132,8 @@ func (a *App) groupPolicies() (map[string]GroupPolicy, []string) {
 	p := a.policy()
 	groups := map[string]GroupPolicy{}
 	// One of the policy is fixed whole.
-	for g := range p.Archipelagos {
-		groups[g] = GroupPolicy{NameImposed: true, CohabitationImposed: true, Fixed: true}
+	for g, given := range p.Archipelagos {
+		groups[g] = GroupPolicy{NameImposed: true, CohabitationImposed: true, Fixed: true, Erased: a.erasedByOpening(p, given)}
 	}
 	placed := []string{}
 	for _, e := range environments.List() {

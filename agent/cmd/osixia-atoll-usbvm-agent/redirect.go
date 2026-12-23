@@ -9,16 +9,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/osixia/atoll/agent/internal/usbdev"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/vminit"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -94,19 +94,31 @@ func serveStream(stream *os.File) {
 		log.Printf("stream: %v", err)
 		return
 	}
+	busID, ofDevice := asked(&r)
+	if ofDevice && !samePlugged(busID, r.Number) {
+		log.Printf("stream: %s is no longer the device asked for", busID)
+		return
+	}
 	switch body := r.Body.(type) {
 	case *usbvmv1.HostRequest_Redirect:
-		if err := redirectDevice(stream, body.Redirect.BusId); err != nil {
+		if err := redirectDevice(stream, body.Redirect.BusId, r.Number); err != nil {
 			log.Printf("redirect %s: %v", body.Redirect.BusId, err)
 		}
 	case *usbvmv1.HostRequest_ListFiles:
 		_ = frame.Write(stream, listFiles(body.ListFiles), usbvm.MaxFile)
 	case *usbvmv1.HostRequest_ReadFile:
-		_ = frame.Write(stream, readFile(body.ReadFile), usbvm.MaxFile)
+		content := readFile(body.ReadFile)
+		// Another key may have come while it was read.
+		if !samePlugged(busID, r.Number) {
+			return
+		}
+		_ = frame.Write(stream, content, usbvm.MaxFile)
 	case *usbvmv1.HostRequest_WriteFile:
 		_ = frame.Write(stream, store.Write(body.WriteFile), usbvm.MaxFile)
 	case *usbvmv1.HostRequest_Input:
 		serveInput(stream)
+	case *usbvmv1.HostRequest_Clock:
+		vminit.SetClock(body.Clock)
 	case *usbvmv1.HostRequest_Play:
 		if err := serveAudio(stream, body.Play.BusId, true); err != nil {
 			log.Printf("audio %s: %v", body.Play.BusId, err)
@@ -120,7 +132,7 @@ func serveStream(stream *os.File) {
 			log.Printf("bluetooth %s: %v", body.Bluetooth.BusId, err)
 		}
 	case *usbvmv1.HostRequest_Lend:
-		if err := lendDevice(stream, body.Lend.BusId); err != nil {
+		if err := lendDevice(stream, body.Lend.BusId, r.Number); err != nil {
 			log.Printf("lend %s: %v", body.Lend.BusId, err)
 		}
 	case *usbvmv1.HostRequest_SecurityKey:
@@ -128,6 +140,39 @@ func serveStream(stream *os.File) {
 			log.Printf("security key %s: %v", body.SecurityKey.BusId, err)
 		}
 	}
+}
+
+// asked is the device r is about, false for a request about none.
+func asked(r *usbvmv1.HostRequest) (busID string, ok bool) {
+	switch body := r.Body.(type) {
+	case *usbvmv1.HostRequest_Redirect:
+		return body.Redirect.GetBusId(), true
+	case *usbvmv1.HostRequest_ReadFile:
+		return body.ReadFile.GetBusId(), true
+	case *usbvmv1.HostRequest_WriteFile:
+		return body.WriteFile.GetBusId(), true
+	case *usbvmv1.HostRequest_Play:
+		return body.Play.GetBusId(), true
+	case *usbvmv1.HostRequest_Record:
+		return body.Record.GetBusId(), true
+	case *usbvmv1.HostRequest_Bluetooth:
+		return body.Bluetooth.GetBusId(), true
+	case *usbvmv1.HostRequest_Lend:
+		return body.Lend.GetBusId(), true
+	case *usbvmv1.HostRequest_SecurityKey:
+		return body.SecurityKey.GetBusId(), true
+	}
+	return "", false
+}
+
+// usbDevices is moved by tests.
+var usbDevices = "/sys/bus/usb/devices"
+
+// samePlugged tells whether the device plugged in as number is still on
+// busID: osixia-atoll-agent knows the devices by the last inventory, and
+// another may have come since.
+func samePlugged(busID string, number uint32) bool {
+	return usbvm.ValidBusID(busID) && number != 0 && usbdev.Number(usbDevices, busID) == number
 }
 
 // rebind gives the interfaces of the device busID, a valid bus identifier,
@@ -146,9 +191,9 @@ func rebind(busID string) {
 	}
 }
 
-// redirectDevice runs usbredirect on the device busID and relays it to
-// stream.
-func redirectDevice(stream *os.File, busID string) error {
+// redirectDevice runs usbredirect on the device busID, plugged in as number,
+// and relays it to stream.
+func redirectDevice(stream *os.File, busID string, number uint32) error {
 	if !usbvm.ValidBusID(busID) {
 		return errors.New("bus identifier")
 	}
@@ -165,12 +210,6 @@ func redirectDevice(stream *os.File, busID string) error {
 	if isKeyHeld(busID) {
 		return errors.New("opening a vault")
 	}
-	dir := filepath.Join("/sys/bus/usb/devices", busID)
-	bus, err1 := os.ReadFile(filepath.Join(dir, "busnum"))
-	dev, err2 := os.ReadFile(filepath.Join(dir, "devnum"))
-	if err := errors.Join(err1, err2); err != nil {
-		return err
-	}
 	// usbredirect only speaks TCP: it connects to the loopback, where only
 	// this agent listens, for this device only.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -186,11 +225,9 @@ func redirectDevice(stream *os.File, busID string) error {
 		former.stop()
 		<-former.stopped
 	}
-	busNum, err1 := strconv.Atoi(strings.TrimSpace(string(bus)))
-	devNum, err2 := strconv.Atoi(strings.TrimSpace(string(dev)))
-	if err := errors.Join(err1, err2); err != nil {
-		return err
-	}
+	// By its address, never by its socket: another device plugged in since
+	// has another one.
+	busNum, devNum := number>>16, number&0xffff
 	// usbredirect runs without privilege, with access to the node of its
 	// device only: a device that took it over does not hold the VM.
 	node := fmt.Sprintf("/dev/bus/usb/%03d/%03d", busNum, devNum)
@@ -199,7 +236,7 @@ func redirectDevice(stream *os.File, busID string) error {
 	}
 	defer os.Chown(node, 0, 0)
 	cmd := exec.Command(usbredirect, "--device", fmt.Sprintf("%d-%d", busNum, devNum), "--to", l.Addr().String())
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	cmd.Stdout, cmd.Stderr = vminit.Console(), vminit.Console()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: redirectUID, Gid: redirectUID, NoSetGroups: true}}
 	if err := cmd.Start(); err != nil {
 		return err

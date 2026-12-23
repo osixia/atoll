@@ -10,12 +10,15 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/fwvm"
+	"github.com/osixia/atoll/agent/internal/vpnvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/ikealgo"
 )
 
 // realCA is a certificate of an authority, in DER.
@@ -112,28 +115,132 @@ func TestIKEv2ConnectionOfThePerson(t *testing.T) {
 	}
 }
 
-// Two connections of IKEv2 to the same server: the second fails alone, the
-// VM keeping the first.
-func TestOneIKEv2ConnectionPerServer(t *testing.T) {
-	vm := &fakeVM{handshakes: map[string]int64{}}
-	l := &Linux{Environments: []string{"debian"}, VM: vm, Firewall: &fakeFirewall{},
+// The person gives algorithms to her own connection, each refusal under its
+// value; none given back leaves those of strongSwan. Those of a network of
+// the policy are the policy's: followed, and never changed by her.
+func TestIKEv2Algorithms(t *testing.T) {
+	s := testService(t, AllRights)
+	ca, err := CanonicalCA(realCA(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(a *agentv1.IkeAlgorithms) *agentv1.Response {
+		in := &agentv1.Vpn{Name: "Atelier", Endpoint: "vpn.atelier.example", AllowedIps: []string{"10.0.0.0/8"}, Ikev2: &agentv1.Ikev2{Identity: "marie", Password: "secret", Ca: ca, Algorithms: a}}
+		r := &agentv1.Request{Action: agentv1.Action_ACTION_SAVE, Vpn: in, NewPlace: "Atelier"}
+		if len(s.state.Vpns) > 0 {
+			in.Id, in.Place, r.NewPlace = s.state.Vpns[0].Id, s.state.Vpns[0].Place, ""
+			r.Place = &agentv1.Place{Id: in.Place, Name: "Atelier", AllowedIps: in.AllowedIps}
+		}
+		return s.Call(t.Context(), r)
+	}
+	ike, esp := []string{"aes256gcm16-prfsha256-ecp256"}, []string{"aes256gcm16"}
+	for _, c := range []struct {
+		a     *agentv1.IkeAlgorithms
+		field agentv1.ErrorField
+	}{
+		{&agentv1.IkeAlgorithms{Ike: []string{"aes256-sha1-modp1024"}, Esp: esp}, agentv1.ErrorField_ERROR_FIELD_IKE_ALGORITHMS},
+		{&agentv1.IkeAlgorithms{Ike: ike, Esp: []string{"aes256gcm16\n}"}}, agentv1.ErrorField_ERROR_FIELD_ESP_ALGORITHMS},
+		{&agentv1.IkeAlgorithms{Ike: ike}, agentv1.ErrorField_ERROR_FIELD_ESP_ALGORITHMS},
+		{&agentv1.IkeAlgorithms{Esp: esp}, agentv1.ErrorField_ERROR_FIELD_IKE_ALGORITHMS},
+		{&agentv1.IkeAlgorithms{Signatures: []string{"any"}}, agentv1.ErrorField_ERROR_FIELD_SIGNATURES},
+	} {
+		if r := save(c.a); r.Error == "" || r.ErrorField != c.field {
+			t.Fatalf("%v: %q under %v", c.a, r.Error, r.ErrorField)
+		}
+	}
+	r := save(&agentv1.IkeAlgorithms{Ike: ike, Esp: esp, Signatures: []string{"ecdsa-256-sha256"}})
+	if r.Error != "" || !slices.Equal(r.Vpns[0].Ikev2.GetAlgorithms().GetIke(), ike) {
+		t.Fatalf("saved %q %v", r.Error, r.Vpns)
+	}
+	reopened, err := Open(s.path, s.environments, &fakeDriver{})
+	if err != nil || !slices.Equal(reopened.state.Vpns[0].Ikev2.GetAlgorithms().GetEsp(), esp) {
+		t.Fatalf("lost after reopening: %v", err)
+	}
+	if r := save(&agentv1.IkeAlgorithms{}); r.Error != "" || s.state.Vpns[0].Ikev2.Algorithms != nil {
+		t.Fatalf("not given back to strongSwan: %q %v", r.Error, s.state.Vpns[0].Ikev2.Algorithms)
+	}
+
+	s = testService(t, AllRights)
+	given := []Given{{Key: "siege", Name: "Siège", Endpoint: "vpn.example.org:500", AllowedIPs: []string{"10.0.0.0/8"},
+		IKEv2: &GivenIKEv2{ServerID: "vpn.example.org", CA: ca, Algorithms: &ikealgo.Algorithms{IKE: ike, ESP: esp}}}}
+	s.Given = func() []Given { return given }
+	if err := s.ReconcileGiven(); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.Call(t.Context(), &agentv1.Request{Action: agentv1.Action_ACTION_SET_ORG_VPN_LOGIN, Id: "siege", VpnIdentity: "marie", VpnPassword: "secret"}); r.Error != "" || !slices.Equal(r.Vpns[0].Ikev2.GetAlgorithms().GetIke(), ike) {
+		t.Fatalf("not shown to the person: %q %v", r.Error, r.Vpns)
+	}
+	if r := save(nil); r.Error == "" || len(s.state.Vpns[0].Ikev2.GetAlgorithms().GetIke()) != 1 {
+		t.Fatal("the algorithms of the policy changed by the person")
+	}
+	given[0].IKEv2 = &GivenIKEv2{ServerID: "vpn.example.org", CA: ca, Algorithms: &ikealgo.Algorithms{IKE: []string{"aes256-sha512-ecp521"}, ESP: esp}}
+	if err := s.ReconcileGiven(); err != nil || s.state.Vpns[0].Ikev2.Algorithms.Ike[0] != "aes256-sha512-ecp521" || s.state.Vpns[0].Ikev2.Password != "secret" {
+		t.Fatalf("policy not followed: %v %v", err, s.state.Vpns[0])
+	}
+	given[0].IKEv2 = &GivenIKEv2{ServerID: "vpn.example.org", CA: ca}
+	if err := s.ReconcileGiven(); err != nil || s.state.Vpns[0].Ikev2.Algorithms != nil {
+		t.Fatalf("removed from the policy, kept: %v", err)
+	}
+}
+
+// Several connections of IKEv2 to one server: each goes out from its own
+// address, kept when another goes, and the firewall opens to each its server
+// alone; the address freed serves another connection only once every plan
+// naming it is closed (ARCHITECTURE.md 11.6.3).
+func TestSeveralIKEv2ConnectionsPerServer(t *testing.T) {
+	vm, fw := &fakeVM{handshakes: map[string]int64{}}, &fakeFirewall{}
+	l := &Linux{Environments: []string{"debian", "ubuntu"}, VM: vm, Firewall: fw,
 		Run: func(context.Context, string, string, ...string) (string, error) { return "", nil },
 		Resolve: func(context.Context, string) ([]netip.Addr, error) {
 			return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil
 		}}
-	ike := func(id, endpoint string) *agentv1.Vpn {
+	ike := func(id, environment, endpoint string) *agentv1.Vpn {
 		return &agentv1.Vpn{Id: id, Name: id, Endpoint: endpoint, AllowedIps: []string{"10.0.0.0/8"},
 			Ikev2: &agentv1.Ikev2{ServerId: "s", Ca: testCA, Identity: "marie", Password: "secret"},
-			Uses:  []*agentv1.Use{{Environment: "debian", Required: true}}}
+			Uses:  []*agentv1.Use{{Environment: environment, Required: true}}}
 	}
-	first, second := ike("010203040506", "a.example:500"), ike("010203040507", "b.example:500")
-	if err := l.Apply(context.Background(), []*agentv1.Vpn{first, second}); err != nil {
+	apply := func(vpns ...*agentv1.Vpn) map[string]string {
+		t.Helper()
+		if err := l.Apply(context.Background(), vpns); err != nil {
+			t.Fatal(err)
+		}
+		if err := vpnvm.Validate(vm.config); err != nil {
+			t.Fatal(err)
+		}
+		if err := fwvm.Validate(fw.plans[len(fw.plans)-1]); err != nil {
+			t.Fatal(err)
+		}
+		locals := map[string]string{}
+		for _, tunnel := range vm.config.Tunnels {
+			locals[tunnel.Id] = tunnel.LocalAddress
+		}
+		return locals
+	}
+	first, second := ike("010203040506", "debian", "a.example:500"), ike("010203040507", "ubuntu", "b.example:500")
+	locals := apply(first, second)
+	if len(locals) != 2 || locals[first.Id] == "" || locals[second.Id] == "" || locals[first.Id] == locals[second.Id] || first.Link == "failed" || second.Link == "failed" {
+		t.Fatalf("local addresses %v, first %s, second %s", locals, first.Link, second.Link)
+	}
+	want := []string{locals[first.Id] + " 198.51.100.7:500", locals[first.Id] + " 198.51.100.7:4500", locals[second.Id] + " 198.51.100.7:500", locals[second.Id] + " 198.51.100.7:4500"}
+	if got := serversOf(fw.plans[len(fw.plans)-1]); !slices.Equal(got, want) {
+		t.Fatalf("servers %v, want %v", got, want)
+	}
+	// One up, the other not: each its own state.
+	vm.handshakes[second.Id] = time.Now().Unix()
+	if err := l.Refresh(context.Background(), []*agentv1.Vpn{first, second}); err != nil {
 		t.Fatal(err)
 	}
-	if len(vm.config.GetTunnels()) != 1 || vm.config.Tunnels[0].Id != first.Id || vm.config.Tunnels[0].Kind != vpnvmv1.TunnelKind_TUNNEL_KIND_IKEV2 {
-		t.Fatalf("tunnels %v", vm.config.GetTunnels())
+	if first.Link == "on" || second.Link != "on" {
+		t.Fatalf("first %s, second %s", first.Link, second.Link)
 	}
-	if second.Link != "failed" || !strings.Contains(second.Failure, "déjà ce serveur") || first.Link == "failed" {
-		t.Fatalf("first %s, second %s %q", first.Link, second.Link, second.Failure)
+	// The first goes: the second keeps its address, and what frees the other
+	// closes every plan first.
+	before := len(fw.plans)
+	if got := apply(second); got[second.Id] != locals[second.Id] || !fw.plans[before].Closed {
+		t.Fatalf("second from %v, was %v; plan %v", got, locals, fw.plans[before])
+	}
+	third := ike("010203040508", "debian", "a.example:500")
+	if got := apply(second, third); got[second.Id] != locals[second.Id] || got[third.Id] != locals[first.Id] {
+		t.Fatalf("addresses %v after %v", got, locals)
 	}
 }

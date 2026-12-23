@@ -57,7 +57,6 @@ type admission struct {
 	// admission of a device another replaces.
 	identity          string
 	accepted, refused bool
-	firstKeyboard     bool
 	// unlockOnly tells that it was accepted, by a click or its code, before
 	// the space opened or while the computer was locked: it serves only to
 	// open or unlock, and waits again once both are done (IsletsLocked,
@@ -86,12 +85,6 @@ func model(identity string) string {
 // inputState is the state of the input of the device busID. The caller
 // holds m.mu.
 func (m *Manager) inputState(busID string) agentv1.InputState {
-	return m.inputStateFor(busID, true)
-}
-
-// A composite keyboard can also announce a pointer on the same bus ID.
-// Only its keyboard stream can use the first-keyboard exception.
-func (m *Manager) inputStateFor(busID string, keyboardStream bool) agentv1.InputState {
 	// Never offer a security key as a keyboard to approve.
 	if m.seenKeys[busID] {
 		return agentv1.InputState_INPUT_STATE_UNSPECIFIED
@@ -105,7 +98,7 @@ func (m *Manager) inputStateFor(busID string, keyboardStream bool) agentv1.Input
 	}
 	a := m.admission(busID)
 	switch {
-	case !has || a == nil || m.InputAllowed != nil && !m.InputAllowed(keyboardStream && keyboard && a.firstKeyboard):
+	case !has || a == nil || !m.passes().Typing:
 		return agentv1.InputState_INPUT_STATE_UNSPECIFIED
 	// The keyboard of a device for an islet waits for good, whatever the
 	// answers: it never types on the host.
@@ -158,7 +151,7 @@ func (m *Manager) pointerHeld(busID string) bool {
 		if k == busID || in.kind != usbvmv1.InputKind_INPUT_KIND_KEYBOARD || !sameHub(k, busID) && !near(at, m.appeared[k].at) || m.forIslet(k) {
 			continue
 		}
-		if s := m.inputStateFor(k, true); s == agentv1.InputState_INPUT_STATE_WAITING || s == agentv1.InputState_INPUT_STATE_REFUSED {
+		if s := m.inputState(k); s == agentv1.InputState_INPUT_STATE_WAITING || s == agentv1.InputState_INPUT_STATE_REFUSED {
 			return true
 		}
 	}
@@ -275,12 +268,16 @@ func (m *Manager) admission(busID string) *admission {
 	return nil
 }
 
-// Accept accepts the keyboard busID that waits, or that the person refused
+// Accept accepts the keyboard ref (agentipc.USBRef) that waits, or that the person refused
 // and accepts after all: its keys and its mice reach the host. The answer
 // comes from a device already accepted, never from the keyboard itself.
-func (m *Manager) Accept(busID string) error {
+func (m *Manager) Accept(ref string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	busID, err := m.same(ref)
+	if err != nil {
+		return err
+	}
 	if m.forIslet(busID) {
 		return errors.New("Ce périphérique ne sert que dans un îlot.")
 	}
@@ -293,12 +290,16 @@ func (m *Manager) Accept(busID string) error {
 	return nil
 }
 
-// Refuse refuses the keyboard busID that waits, or stops one accepted: it
+// Refuse refuses the keyboard ref that waits, or stops one accepted: it
 // types nothing, and is no longer asked about, until the person accepts it
 // after all, by a click or its code, or plugs it in again.
-func (m *Manager) Refuse(busID string) error {
+func (m *Manager) Refuse(ref string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	busID, err := m.same(ref)
+	if err != nil {
+		return err
+	}
 	if m.forIslet(busID) {
 		return errors.New("Ce périphérique ne sert que dans un îlot.")
 	}
@@ -380,11 +381,15 @@ func (m *Manager) admit(devices []*usbvmv1.Device) {
 	}
 	m.retainedAtStart.Store(m.retainedPresent())
 	// The input stream can precede the inventory.
-	if m.FirstKeyboard != nil {
-		for _, d := range devices {
-			if m.hasKeyboard(d.BusId) {
-				m.considerFirstKeyboard(d.BusId)
-			}
+	m.firstKeyboards()
+}
+
+// firstKeyboards considers the keyboards present for the exception of the
+// first one, until it is consumed. The caller holds m.mu.
+func (m *Manager) firstKeyboards() {
+	for _, d := range m.devices {
+		if m.FirstKeyboard != nil && m.hasKeyboard(d.BusId) {
+			m.considerFirstKeyboard(d.BusId)
 		}
 	}
 }
@@ -392,9 +397,6 @@ func (m *Manager) admit(devices []*usbvmv1.Device) {
 // retainedPresent tells whether a device retained and present at the start
 // is here, and may serve. The caller holds m.mu.
 func (m *Manager) retainedPresent() bool {
-	if m.InputAllowed != nil && !m.InputAllowed(false) {
-		return false
-	}
 	for _, d := range m.devices {
 		if m.boot[d.BusId] == identity(d) && m.BootAdmits != nil && m.BootAdmits(identity(d)) && !m.forIslet(d.BusId) {
 			return true
@@ -416,7 +418,7 @@ func (m *Manager) considerFirstKeyboard(busID string) {
 		return
 	}
 	a := m.admission(busID)
-	if a == nil {
+	if a == nil || m.OwnKeyboard != nil && m.OwnKeyboard() {
 		return
 	}
 	allow := m.FirstKeyboard
@@ -426,14 +428,12 @@ func (m *Manager) considerFirstKeyboard(busID string) {
 	}
 	// Only a usable retained keyboard can take precedence, even if its
 	// input announcement arrives last in the same inventory.
-	if m.InputAllowed == nil || m.InputAllowed(false) {
-		for _, d := range m.devices {
-			if d.BusId != busID && m.boot[d.BusId] == identity(d) && m.BootAdmits != nil && m.BootAdmits(identity(d)) && !m.forIslet(d.BusId) {
-				return
-			}
+	for _, d := range m.devices {
+		if d.BusId != busID && m.boot[d.BusId] == identity(d) && m.BootAdmits != nil && m.BootAdmits(identity(d)) && !m.forIslet(d.BusId) {
+			return
 		}
 	}
-	a.accepted, a.firstKeyboard = true, true
+	a.accepted = true
 }
 
 // relayInput reads the input of the VM until ctx ends, opening the stream
@@ -533,7 +533,7 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 		}
 		keyboard := in.kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD
 		held := !keyboard && m.pointerHeld(in.busID)
-		if held || m.inputStateFor(in.busID, keyboard) != agentv1.InputState_INPUT_STATE_ACCEPTED {
+		if held || m.inputState(in.busID) != agentv1.InputState_INPUT_STATE_ACCEPTED {
 			if keyboard {
 				m.typed(in.busID, e.Events)
 			}

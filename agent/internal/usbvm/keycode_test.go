@@ -34,7 +34,7 @@ func press(m *Manager, id uint32, text string) {
 
 func TestKeyboardCode(t *testing.T) {
 	replayed := 0
-	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 		return fakeReplay{&replayed}, nil
 	}}
 	wait := fakeClock(m)
@@ -80,7 +80,7 @@ func TestKeyboardCode(t *testing.T) {
 	}
 
 	// Stopped, it is accepted again by a new code.
-	if err := m.Refuse("1-2"); err != nil {
+	if err := m.Refuse(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	if state() != agentv1.InputState_INPUT_STATE_REFUSED || code() == "" || code() == c {
@@ -92,7 +92,7 @@ func TestKeyboardCode(t *testing.T) {
 	}
 
 	// Too many wrong codes: no more code, a click still accepts it.
-	if err := m.Refuse("1-2"); err != nil {
+	if err := m.Refuse(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	for range maxCodeFailures {
@@ -105,7 +105,7 @@ func TestKeyboardCode(t *testing.T) {
 	if code() != "" || state() != agentv1.InputState_INPUT_STATE_REFUSED {
 		t.Fatalf("after %d wrong codes: %q, %s", maxCodeFailures, code(), state())
 	}
-	if err := m.Accept("1-2"); err != nil {
+	if err := m.Accept(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	// Plugged in again, it starts afresh.
@@ -119,12 +119,12 @@ func TestKeyboardCode(t *testing.T) {
 // A keyboard present at the start, stopped, is accepted again by its code.
 func TestKeyboardCodeAfterStop(t *testing.T) {
 	replayed := 0
-	m := &Manager{newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+	m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
 		return fakeReplay{&replayed}, nil
 	}}
 	m.set(true, []*usbvmv1.Device{usbKeyboard("1-2", "B")})
 	_ = m.input(announce(3, "1-2", usbvmv1.InputKind_INPUT_KIND_KEYBOARD))
-	if err := m.Refuse("1-2"); err != nil {
+	if err := m.Refuse(refOf(m, "1-2")); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()

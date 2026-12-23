@@ -40,12 +40,11 @@ func (v *Vaults) openExportWork(ctx context.Context, w who, requested uint64) (v
 	size := max(requested, 128<<20)
 	const mib = 1 << 20
 	size = (size + mib - 1) / mib * mib
-	free, whole, err := v.Room(v.Images)
+	free, _, err := v.Room(v.Images)
 	if err != nil {
 		return failed, err
 	}
-	margin := max(uint64(minMargin), whole/100*marginShare)
-	if free < margin || size > free-margin {
+	if free < MinFree || size > free-MinFree {
 		return vaultv1.Outcome_OUTCOME_NO_ROOM, nil
 	}
 	if err := v.rootDir(v.ExportWork, 0711); err != nil {

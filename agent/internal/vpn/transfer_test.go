@@ -6,6 +6,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/transferstate"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/ikealgo"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -21,7 +22,7 @@ func TestTransferPrivateNetworks(t *testing.T) {
 		return []Given{
 			{Key: "bureau", Name: "Bureau", Endpoint: "vpn.example.org:51820", ServerKey: testVPN().PeerKey, AllowedIPs: []string{"10.0.0.0/8"}},
 			{Key: "atelier", Name: "Atelier", Endpoint: "atelier.example.org:500", IKEv2: &GivenIKEv2{ServerID: "atelier.example.org", CA: ca, Computer: true}, AllowedIPs: []string{"172.16.0.0/16"}},
-			{Key: "equipe", Name: "Équipe", Endpoint: "equipe.example.org:500", IKEv2: &GivenIKEv2{ServerID: "equipe.example.org", CA: ca}, AllowedIPs: []string{"192.168.0.0/16"}},
+			{Key: "equipe", Name: "Équipe", Endpoint: "equipe.example.org:500", IKEv2: &GivenIKEv2{ServerID: "equipe.example.org", CA: ca, Algorithms: &ikealgo.Algorithms{IKE: []string{"aes256gcm16-prfsha256-ecp256"}, ESP: []string{"aes256gcm16"}}}, AllowedIPs: []string{"192.168.0.0/16"}},
 		}
 	}
 	if err := s.ReconcileGiven(); err != nil {

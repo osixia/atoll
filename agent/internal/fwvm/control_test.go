@@ -9,6 +9,7 @@ import (
 	"time"
 
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -156,6 +157,10 @@ func TestReconnectResetsConfirmations(t *testing.T) {
 	defer newVM.Close()
 	done := make(chan error, 1)
 	go func() { done <- m.bind(context.Background(), newHost) }()
+	var clock fwvmv1.HostMessage
+	if err := frame.Read(newVM, &clock, MaxFrame, nil); err != nil || !sysvm.ValidClock(clock.GetClock()) {
+		t.Fatalf("no time first: %v, %v", &clock, err)
+	}
 	p := readControlPlan(t, newVM)
 	result(t, done, false)
 	if m.Applied() {

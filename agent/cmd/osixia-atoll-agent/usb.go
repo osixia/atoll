@@ -150,7 +150,9 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 				} else if !domain.ready.Load() {
 					auditUSBAt(usb, r.Id, r.Environment, mdmjournal.DeviceRefused, mdmjournal.ReasonIsletStopped)
 					err = errors.New("Démarrez d’abord cet îlot.")
-				} else if !managed.usbWaits(ctx, r.Environment, domain, r) {
+				} else if waits, waitErr := managed.usbWaits(ctx, r.Environment, domain, r); waits {
+					err = waitErr
+				} else {
 					// Read again once given: the lock, the lid closed or
 					// the vault closed may come meanwhile. One that waits
 					// for the service of the islet is given once it
@@ -163,7 +165,7 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 					}
 				}
 			case r.Action == agentv1.Action_ACTION_USB_DETACH:
-				managed.usbTaken(usbKey(r))
+				managed.usbTaken(r)
 				// A device goes back to the USB VM only from an islet of the
 				// person opened; an islet not checked yet has no definition to
 				// change.

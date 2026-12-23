@@ -184,7 +184,9 @@ type State struct {
 	ComputerLimits map[string]policy.Limit `json:"computerLimits"`
 	// AdminCodeRequired: the configuration of the computer requires an
 	// administrator code (admin_code_required.go).
+	// AdminKeyRequired: and their security key.
 	AdminCodeRequired bool `json:"adminCodeRequired"`
+	AdminKeyRequired  bool `json:"adminKeyRequired"`
 	// PersonLimits are the bounded settings of the policy of the person
 	// open: the delay of the portal page and the interval of the automatic
 	// backups.
@@ -215,8 +217,13 @@ type State struct {
 	// of our ISO (journal_retention.go).
 	JournalRetention *JournalRetention `json:"journalRetention"`
 	// IsletUpdates are the new versions of the islets (islet_updates.go).
-	IsletUpdates IsletUpdates  `json:"isletUpdates"`
-	SystemUpdate *SystemUpdate `json:"systemUpdate,omitempty"`
+	IsletUpdates IsletUpdates `json:"isletUpdates"`
+	// MicrophoneUsedBy are the islets that take the microphone now, KeyCopy
+	// that an islet is being copied from a USB key: told before a change of
+	// protection cuts them (ARCHITECTURE.md 11.6.5).
+	MicrophoneUsedBy []string      `json:"microphoneUsedBy,omitempty"`
+	KeyCopy          bool          `json:"keyCopy,omitempty"`
+	SystemUpdate     *SystemUpdate `json:"systemUpdate,omitempty"`
 	// CertificateNotice is when the end of the certificate of this computer
 	// in a private network of the organisation is told, as the policy says.
 	CertificateNotice policy.CertificateNotice `json:"certificateNotice"`
@@ -269,7 +276,20 @@ type State struct {
 	GuestUpdates      map[string]GuestUpdateStatus `json:"guestUpdates"`
 	// GuestServices: the islets whose Osixia Atoll service is connected, with
 	// its version, empty when unknown.
-	GuestServices map[string]string  `json:"guestServices"`
+	GuestServices map[string]string `json:"guestServices"`
+	// AnsweringIslets: those whose system answered osixia-atoll-agent once;
+	// SilentIslets: those of them open without answering, without network
+	// nor USB devices (ARCHITECTURE.md 11.1).
+	AnsweringIslets []string `json:"answeringIslets"`
+	SilentIslets    []string `json:"silentIslets"`
+	// NetworklessIslets: the open islets whose network could not be
+	// plugged, tried again by osixia-atoll-agent; IsletDeviceFailures: the
+	// devices that could not be given to them.
+	NetworklessIslets   []string             `json:"networklessIslets"`
+	IsletDeviceFailures []IsletDeviceFailure `json:"isletDeviceFailures"`
+	// StoragePaused: the islets osixia-atoll-agent paused for want of room
+	// and not opened since (ARCHITECTURE.md 11.2.3).
+	StoragePaused []string           `json:"storagePaused"`
 	FileOffers    []filesend.Offer   `json:"fileOffers"`
 	Bluetooth     settings.Bluetooth `json:"bluetooth"`
 	Pointer       pointer.State      `json:"pointer"`
@@ -376,6 +396,9 @@ type State struct {
 	// removed.
 	RequiredIslets []RequiredIslet `json:"requiredIslets"`
 	RequiredHere   []string        `json:"requiredHere"`
+	// WithdrawnIslets are those the policy no longer imposes and has
+	// erased, under way or done, until the person has seen it (withdrawn.go).
+	WithdrawnIslets []WithdrawnIslet `json:"withdrawnIslets"`
 	// CopyRefused are the islets the policy keeps from being copied, by
 	// identifier.
 	CopyRefused []string `json:"copyRefused"`
@@ -419,9 +442,9 @@ type State struct {
 	// Isolation is, by group, the isolation the policy imposes: true apart,
 	// false on the computer; a group absent is free.
 	Isolation map[string]bool `json:"isolation"`
-	// BeforeOpening is what the computer lets in before a session opens:
-	// the keyboards and mice in USB and in Bluetooth.
-	BeforeOpening BeforeOpening `json:"beforeOpening"`
+	// BluetoothBeforeOpening tells whether the computer lets the Bluetooth
+	// keyboards and mice in before a session opens.
+	BluetoothBeforeOpening bool `json:"bluetoothBeforeOpening"`
 	// StartAccessibility is that of the window of the start, nil before
 	// osixia-atoll-agent said it.
 	StartAccessibility *StartAccessibility `json:"startAccessibility"`
@@ -487,8 +510,12 @@ type App struct {
 	Islets      *islets.Store
 	Catalogs    *catalogs.Catalogs
 	isletImport isletImport
+	// micUsers are the islets the interface was last told take the microphone.
+	micUsers microphoneUsers
 	// required follows the islets the policy requires (required.go).
 	required requiredIslets
+	// withdrawn keeps the names of the islets the policy had erased.
+	withdrawn withdrawnNames
 	// backupDates keeps the date of the last backup of each islet (autobackups.go).
 	backupDates backupDates
 	// Settings is the network and peripheral backend: the host itself.
@@ -531,6 +558,8 @@ type App struct {
 	Window           Window
 	ctx              context.Context
 	lockPhase        string                   // the lock of the computer last followed (followLock)
+	updateWaits      bool                     // an update refused for want of room waits (followRoom)
+	roomPaused       []string                 // the islets paused for want of room last followed (followRoom)
 	spaceDoor        spaceDoor                // the door on the space of the person (followSpace)
 	batteryGuard     agentclient.BatteryGuard // the battery last followed (followBattery)
 	lockWork         chan struct{}            // completion of the last queued lock transition
@@ -657,6 +686,10 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 		a.publishAll()
 		go a.followAsk()
 	}}
+	// Paused for want of room, an islet waits for the person.
+	a.Environments.Held = func(id string) bool {
+		return a.Agent != nil && slices.Contains(a.Agent.StorageRoom().Paused, id)
+	}
 	a.Pointer = pointer.New(labwcConfig)
 	a.Keyboard = keyboard.New(labwcConfig)
 	a.followComputer()
@@ -672,6 +705,7 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 	host.PortalCheck = portal
 	a.Agent = &agentclient.Client{}
 	a.Agent.OnRequiredRetry = a.retryRequired
+	a.Agent.OnIsletWithdrawals = a.isletsWithdrawn
 	a.Agent.OnSystemProgress = func() { a.emit("environments:changed", nil) }
 	a.Agent.OnAgentRestarted = a.redeclareRequired
 	a.Agent.OnPortalProbe = host.ProbeLimited
@@ -783,6 +817,7 @@ func New(gatewayPath, labwcConfig, barSocket string, placeholders bool, engine e
 				if a.Bars != nil {
 					a.publishAll()
 				}
+				a.microphoneChanged()
 			}}
 		a.Audio.GraphChanged = a.Sound.Wake
 	}
@@ -1390,6 +1425,7 @@ func (a *App) Startup(ctx context.Context) {
 		go a.Agent.ClaimSession(ctx)
 		go a.Agent.Run(ctx, func(devices bool) {
 			lockChanged := a.followLock()
+			a.followRoom()
 			a.followIdle()
 			a.followSpace()
 			a.followBattery()
@@ -2522,6 +2558,30 @@ func (a *App) mediaUsers(s settings.Snapshot) (camera, microphone, speakers []st
 	return camera, microphone, speakers
 }
 
+// microphoneUsers are names of islets, under a lock of their own: Sound asks
+// the App what an islet may use while it holds its own.
+type microphoneUsers struct {
+	sync.Mutex
+	names []string
+}
+
+// microphoneUsedBy are the names of the islets that take the microphone now.
+func (a *App) microphoneUsedBy() []string {
+	_, microphone, _ := a.mediaUsers(settings.Snapshot{})
+	return microphone
+}
+
+// microphoneChanged has the interface read its state again when the islets
+// that take the microphone changed, never for the speakers alone.
+func (a *App) microphoneChanged() {
+	a.micUsers.Lock()
+	defer a.micUsers.Unlock()
+	if names := a.microphoneUsedBy(); !slices.Equal(names, a.micUsers.names) {
+		a.micUsers.names = names
+		a.emit("environments:changed", nil)
+	}
+}
+
 // viewOutput is the screen of the views of the interface: that of the bar
 // last clicked, where they open, unless unplugged since, else the primary
 // screen of the host. The caller holds a.mu.
@@ -2615,7 +2675,13 @@ func (a *App) snapshot() State {
 		voiceEnhancement = a.Sound.Capture.Voice()
 		voiceError = a.Sound.Capture.Error()
 	}
-	return State{GuestUpdates: a.guestUpdateSnapshot(), GuestServices: a.guestServices(), BatteryPercentage: a.batteryPercentage(), AskDevices: a.askDevices(), Airplane: a.Preferences.Airplane().On || a.policy().RadiosNow().AirplaneImposed(), Waves: a.Waves(), WavesSaving: a.powerSaving(), BackgroundPicture: a.refreshBackground(), HomeCards: a.homeCards(), AppearanceImposed: a.appearanceImposed(), PolicyImposed: a.policyImposed(), CertificateNotice: a.policy().CertificateNoticeNow(), OrgNetworks: a.orgNetworks(), VoiceEnhancement: voiceEnhancement, VoiceEnhancementAvailable: voiceAvailable, VoiceEnhancementError: voiceError,
+	var answering, silent, storagePaused []string
+	if a.Agent != nil {
+		storagePaused = a.Agent.StorageRoom().Paused
+		answering, silent = a.Agent.IsletAnswers()
+	}
+	networkless, deviceFailures := a.isletFailures(d)
+	return State{GuestUpdates: a.guestUpdateSnapshot(), GuestServices: a.guestServices(), AnsweringIslets: answering, SilentIslets: silent, NetworklessIslets: networkless, IsletDeviceFailures: deviceFailures, StoragePaused: storagePaused, BatteryPercentage: a.batteryPercentage(), AskDevices: a.askDevices(), Airplane: a.Preferences.Airplane().On || a.policy().RadiosNow().AirplaneImposed(), Waves: a.Waves(), WavesSaving: a.powerSaving(), BackgroundPicture: a.refreshBackground(), HomeCards: a.homeCards(), AppearanceImposed: a.appearanceImposed(), PolicyImposed: a.policyImposed(), CertificateNotice: a.policy().CertificateNoticeNow(), OrgNetworks: a.orgNetworks(), VoiceEnhancement: voiceEnhancement, VoiceEnhancementAvailable: voiceAvailable, VoiceEnhancementError: voiceError,
 		VPN:  vpn,
 		View: view, Visible: visible, Device: device, FilesSource: filesSource, FilesRevision: filesRevision, FilesBack: a.filesBackList(), Panel: panel, BarIndicators: attentionIndicators,
 		Audio: u.Audio, AudioError: u.Error, Microphone: u.Microphone, MicrophoneError: u.MicrophoneError,
@@ -2623,9 +2689,9 @@ func (a *App) snapshot() State {
 		Networks: d.Networks, SavedNetworks: d.SavedNetworks, NetworkError: d.NetworkError, WiFiRadio: d.WiFiRadio,
 		Ethernet: d.Ethernet, EthernetError: d.EthernetError, Power: a.power(),
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
-		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), CopyRefused: a.copyRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BeforeOpening: a.beforeOpening(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
+		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), WithdrawnIslets: a.withdrawnIslets(), CopyRefused: a.copyRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BluetoothBeforeOpening: a.computer().BluetoothBeforeOpeningOn(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
-		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), TimeServers: a.timeServers(), JournalRetention: a.journalRetention(), IsletUpdates: a.isletUpdatesShown(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
+		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), AdminKeyRequired: a.computer().AdminKeyRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), TimeServers: a.timeServers(), JournalRetention: a.journalRetention(), IsletUpdates: a.isletUpdatesShown(), MicrophoneUsedBy: a.microphoneUsedBy(), KeyCopy: a.keyCopy(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 		Locked: a.mdmLocks(),
 	}
 }

@@ -713,7 +713,7 @@ func withStationLock(call func(context.Context, *agentv1.Request) *agentv1.Respo
 			err = l.spaceReleased(r.SpaceReleasedLock)
 		case agentv1.Action_ACTION_RECOVER_VAULT:
 			recovery, err = l.Recover(ctx, v, r)
-			r.VaultSecret, r.VaultRecovery, r.AdminCurrentCode = "", "", ""
+			r.VaultSecret, r.VaultRecovery, r.AdminCurrentCode, r.AdminKeyCode = "", "", "", ""
 		default:
 			if stationWorkAction(r.Action) {
 				var end func()

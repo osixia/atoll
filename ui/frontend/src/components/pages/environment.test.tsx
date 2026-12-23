@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
 import { api, type EnvironmentStatus, type State } from '@/bridge';
-import { IsletGraphics3D } from '@/components/pages/environment';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { EnvironmentPage, IsletGraphics3D } from '@/components/pages/environment';
 
 const id = 'islet-00000001';
 const base = {
@@ -12,7 +13,65 @@ const base = {
   admin: {available: true, protected: true, open: false}, isletPolicies: {[id]: {nameable: false, forbidden: [], imposed: [], devices: {}}},
   environmentBackups: {}, environmentSecureBoot: {[id]: true}, guestServices: {}, answeringIslets: [id], silentIslets: [],
 } as unknown as State;
+const page = (extra: object) => <TooltipProvider><EnvironmentPage id={id} state={{...base, ...extra} as State} busy={false} run={action => action()} navigate={() => {}}/></TooltipProvider>;
 const text = () => document.body.textContent ?? '';
+const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent === label);
+
+test('an islet that does not answer says what it lacks, its former version only when kept', () => {
+  const view = render(page({}));
+  try {
+    assert.doesNotMatch(text(), /ne répond pas|démarrage vérifié/);
+    view.rerender(page({silentIslets: [id]}));
+    assert.match(text(), /Travail ne répond pas/);
+    assert.match(text(), /sans réseau ni périphériques/);
+    assert.match(text(), /démarrage vérifié/);
+    assert.doesNotMatch(text(), /ancienne version/);
+    view.rerender(page({silentIslets: [id], isletUpdates: {previous: [{id}]}}));
+    assert.match(text(), /revenir à son ancienne version/);
+  } finally { view.unmount(); }
+});
+
+test('an islet says what it could not be given, only on its own page', () => {
+  const view = render(page({networklessIslets: ['islet-00000002'], isletDeviceFailures: [{islet: 'islet-00000002', name: 'Clé bleue'}]}));
+  try {
+    assert.doesNotMatch(text(), /n’a pas pu/);
+    view.rerender(page({networklessIslets: [id], isletDeviceFailures: [{islet: id, name: 'Clé bleue'}, {islet: id, name: 'Caméra'}]}));
+    assert.match(text(), /Le réseau de Travail n’a pas pu être branché/);
+    assert.match(text(), /« Clé bleue » n’a pas pu être donné à Travail/);
+    assert.match(text(), /« Caméra » n’a pas pu être donné à Travail/);
+  } finally { view.unmount(); }
+});
+
+test('only the administrator stops waiting for an islet, after a confirmation', async () => {
+  const calls: string[] = [];
+  window.go = {desktop: {API: {ForgetGuestService: async (id: string) => { calls.push(id); }} as unknown as ReturnType<typeof api>}};
+  const view = render(page({}));
+  try {
+    assert.equal(button('Ne plus attendre'), undefined);
+    const open = {admin: {available: true, protected: true, open: true, until: Date.now() + 600_000}};
+    view.rerender(page({...open, answeringIslets: []}));
+    assert.equal(button('Ne plus attendre'), undefined);
+    view.rerender(page(open));
+    act(() => button('Ne plus attendre')!.click());
+    assert.match(document.querySelector('[role="dialog"]')?.textContent ?? '', /menu de démarrage verra alors le réseau et les clés USB/);
+    act(() => button('Annuler')!.click());
+    assert.deepEqual(calls, []);
+    act(() => button('Ne plus attendre')!.click());
+    await act(async () => button('Confirmer')!.click());
+    assert.deepEqual(calls, [id]);
+  } finally { view.unmount(); delete window.go; }
+});
+
+test('an islet paused for want of room says why, on its own page', () => {
+  const view = render(page({storagePaused: ['islet-00000002']}));
+  try {
+    assert.doesNotMatch(text(), /presque plus de place/);
+    view.rerender(page({storagePaused: [id]}));
+    assert.match(text(), /Travail est en pause/);
+    assert.match(text(), /Votre travail est gardé/);
+  } finally { view.unmount(); }
+});
+
 test('3D is optional on supported islets and a global ban takes precedence over an individual lock', async () => {
   const calls: [string, boolean][] = [];
   window.go = {desktop: {API: {SetEnvironmentGraphics3D: async (id: string, on: boolean) => { calls.push([id, on]); }} as unknown as ReturnType<typeof api>}};

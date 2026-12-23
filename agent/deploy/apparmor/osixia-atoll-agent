@@ -14,12 +14,18 @@
 # profile (Px, Cx) nor out of any (Ux). What it has done by libvirt,
 # systemd (systemctl, systemd-run), NetworkManager or the service of the
 # vaults runs in their domain, out of this profile.
+#
+# attach_disconnected, here and in the other services with their own view of
+# the files (ProtectSystem=, PrivateTmp=…): the socket of D-Bus, bound
+# outside of it, has there a path AppArmor cannot follow to the root, and it
+# refuses such a path even in complain mode, unlike all the rest. With the
+# flag, the path is read from the root and the rules below apply to it.
 
 abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-agent flags=(complain) {
+profile osixia-atoll-agent flags=(complain, attach_disconnected) {
   #include <abstractions/base>
   #include <abstractions/nameservice>
   #include <abstractions/openssl>

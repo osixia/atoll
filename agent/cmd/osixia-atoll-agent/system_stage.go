@@ -133,7 +133,7 @@ type stageTarget struct {
 	forKey                      bool
 }
 
-func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src systemSource, target stageTarget) (*systemStage, error) {
+func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src systemSource, target stageTarget) (_ *systemStage, err error) {
 	installed := target.installed
 	slot := map[string]string{"a": "b", "b": "a"}[target.active]
 	if !target.forKey && (slot == "" || installed == "") {
@@ -252,6 +252,21 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 	for _, s := range slots {
 		download += maxSystemUKI - resume.credit(installmedia.UKIDir+"/"+m.UKIs[s].Name, maxSystemUKI)
 	}
+	// Downloaded on data, apart from root and its own rule above.
+	needs := computerRoom.common(uint64(max(download, 0)))
+	ctx, hold, err := computerRoom.take(ctx, needs...)
+	if err != nil {
+		if roomError(err) != nil {
+			computerRoom.await(needs)
+		}
+		return nil, err
+	}
+	defer func() {
+		if err = hold.end(err); err == errRoomGone && resume != nil {
+			// What came gives its room back: nothing to resume.
+			os.RemoveAll(resume.root)
+		}
+	}()
 	var sinceCheck int64
 	for i, obj := range missing {
 		if i%256 == 0 || sinceCheck+obj.archived >= systemSpaceMargin {
@@ -272,6 +287,7 @@ func (p systemUpdatePolicy) stage(ctx context.Context, parent string, src system
 			needed -= credits[i]
 		}
 		download -= needed + 4096
+		hold.left(uint64(max(download, 0)))
 		sinceCheck += needed
 	}
 	for _, s := range slots {

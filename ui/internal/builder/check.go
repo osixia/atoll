@@ -22,7 +22,8 @@ func qualifyGuest(hello *guestagentv1.Hello) error {
 	if hello.GetProtocolVersion() < 5 {
 		problems = append(problems, errors.New("Le service ne prend pas en charge les envois de fichiers."))
 	}
-	if hello.GetProtocolVersion() < 6 || hello.GetUpdate() == nil || capability.CheckCapability(hello.GetUpdate()) != nil {
+	if hello.GetProtocolVersion() < 6 || hello.GetUpdate() == nil || capability.CheckCapability(hello.GetUpdate()) != nil ||
+		hello.GetUpdate().GetUpdaterProtocol() != capability.Protocol {
 		problems = append(problems, errors.New("Le service n’annonce pas de mécanisme de mise à jour compatible."))
 	}
 	return errors.Join(problems...)

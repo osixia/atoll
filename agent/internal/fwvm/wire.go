@@ -121,10 +121,23 @@ func Validate(p *fwvmv1.Plan) error {
 			}
 		}
 	}
+	// The address of a tunnel of IKEv2 reaches one server only, its own.
+	reached := map[string]netip.Addr{}
 	for _, s := range p.Servers {
-		if server, err := netip.ParseAddrPort(s); err != nil || !server.Addr().Is4() || server.Port() == 0 {
-			return fmt.Errorf("server %q", s)
+		server, err := netip.ParseAddrPort(s.Endpoint)
+		if err != nil || !server.Addr().Is4() || server.Port() == 0 {
+			return fmt.Errorf("server %q", s.Endpoint)
 		}
+		if s.Source == vpnvm.EncryptedVM {
+			continue
+		}
+		if _, ok := vpnvm.EncryptedSlot(s.Source); !ok {
+			return fmt.Errorf("server %q from %q", s.Endpoint, s.Source)
+		}
+		if other, ok := reached[s.Source]; ok && other != server.Addr() {
+			return fmt.Errorf("two servers from %q", s.Source)
+		}
+		reached[s.Source] = server.Addr()
 	}
 	for _, r := range p.Resolvers {
 		if a, err := netip.ParseAddr(r); err != nil || !a.Is4() {
@@ -198,7 +211,7 @@ func Widens(former, next *fwvmv1.Plan) bool {
 		// Everything was refused: any plan only adds.
 		return true
 	}
-	if !slices.Equal(former.Resolvers, next.Resolvers) || !allIn(former.Servers, next.Servers) {
+	if !slices.Equal(former.Resolvers, next.Resolvers) || !allIn(servers(former), servers(next)) {
 		return false
 	}
 	for _, f := range former.Environments {
@@ -246,6 +259,15 @@ func sameRoutes(former, next []*fwvmv1.DnsRoute, closed bool) bool {
 	return slices.EqualFunc(former, next, func(f, n *fwvmv1.DnsRoute) bool {
 		return f.Domain == n.Domain && f.Server == n.Server && f.Direct == n.Direct && f.Internal == n.Internal && f.Source == n.Source && (f.Shut || !n.Shut)
 	})
+}
+
+// servers are the servers of p, each with the address it is reached from.
+func servers(p *fwvmv1.Plan) []string {
+	out := make([]string, 0, len(p.Servers))
+	for _, s := range p.Servers {
+		out = append(out, s.Source+" "+s.Endpoint)
+	}
+	return out
 }
 
 // allIn tells whether every value of former is in next.

@@ -15,8 +15,10 @@ iso=$(realpath "$1")
 work=$(mktemp -d "$cd_root/bin/iso-uefi.XXXXXXXX")
 echo "Local test disk, firmware, TPM and logs: $work"
 cd "$work"
+"$org" ca -name Essai test-ca.key >/dev/null
 "$org" keygen test.key >/dev/null
-"$org" file -key test.key -out test.atollorg
+"$org" certify -ca test-ca.key -pub test.pub -name Essai -out test.crt
+"$org" file -key test.key -certificate test.crt -authority test-ca.crt -out test.atollorg
 "$org" iso -in "$iso" -file test.atollorg -out install.iso >seal.log 2>&1
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
 qemu-img create -q -f qcow2 disk.qcow2 40G

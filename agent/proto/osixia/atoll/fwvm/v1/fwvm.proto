@@ -41,6 +41,9 @@ message Status {
 message HostMessage {
   oneof body {
     Plan plan = 1;
+    // The time of this computer, in nanoseconds since 1970 (UTC), given at
+    // each connection and each time its clock is set (sysvm.ValidClock).
+    int64 clock = 2;
   }
 }
 
@@ -52,11 +55,22 @@ message Plan {
   // after a failure.
   bool closed = 2;
   repeated Environment environments = 3;
-  // The servers of the tunnels, address and port, the only destinations of
-  // the encrypted side of the VPN VM.
-  repeated string servers = 4;
+  reserved 4;
   // The resolvers asked for the names outside the tunnels.
   repeated string resolvers = 5;
+  // The servers of the tunnels, the only destinations of the encrypted side
+  // of the VPN VM.
+  repeated Server servers = 6;
+}
+
+// Server is where the VPN VM sends the encrypted packets of a tunnel.
+message Server {
+  // Its address and port.
+  string endpoint = 1;
+  // The address of the encrypted side they come from: that of the tunnel for
+  // IKEv2 (vpnvm.EncryptedSource), which reaches no other server, or
+  // vpnvm.EncryptedVM for WireGuard.
+  string source = 2;
 }
 
 // Environment is what an environment may reach, by the index of its link.

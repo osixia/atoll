@@ -148,13 +148,6 @@ func (p *pendingImports) Adopt(ctx context.Context, id string, person policybund
 	if sum := sha256.Sum256(header); hex.EncodeToString(sum[:]) != v.Header {
 		return errors.New("Les données d’une personne de cet export ne sont pas celles qu’il désigne.")
 	}
-	var needed int64
-	for _, s := range v.Streams {
-		needed += s.Size
-	}
-	if err := checkTransferSpace(p.dir, needed); err != nil {
-		return err
-	}
 	prepared, err := os.MkdirTemp(p.dir, ".pending-")
 	if err != nil {
 		return err

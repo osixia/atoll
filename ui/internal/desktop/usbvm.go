@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/audio"
@@ -39,7 +41,7 @@ func usbVM(vm *agentv1.UsbVm) hostsettings.USBVM {
 		}
 		state.Devices = append(state.Devices, hostsettings.VMDevice{BusID: d.BusId, Vendor: uint16(d.VendorId), Product: uint16(d.ProductId),
 			Name: d.Product, Serial: d.Serial, DeviceClass: int(d.DeviceClass), Interfaces: interfaces, Network: d.NetworkAdapter, WiFi: d.WifiAdapter, Input: inputStates[d.Input], Code: d.KeyboardCode, Typed: d.KeyboardTyped, Failures: int(d.KeyboardFailures), Lend: lendStates[d.Lend], LendReason: d.LendReason,
-			LendRemembered: d.LendRemembered, LendIdentity: d.LendIdentity, Streaming: d.Streaming})
+			LendRemembered: d.LendRemembered, LendIdentity: d.LendIdentity, Streaming: d.Streaming, SecurityKey: d.SecurityKey})
 	}
 	return state
 }
@@ -132,7 +134,8 @@ func (a *App) dockSettings() ([]RememberedDock, *DockSetting) {
 	}
 	vm := a.Agent.USBVM()
 	for _, r := range vm.GetRemembered() {
-		docks = append(docks, RememberedDock{Identity: r.Identity, Name: r.Name})
+		name := settings.TypeName(settings.BusUSB, settings.KindDock)
+		docks = append(docks, RememberedDock{Identity: r.Identity, Name: name, Announced: settings.AnnouncedName(r.Name, name)})
 	}
 	mode := policy.Lend(vm.GetLendMode())
 	if mode.Validate() != nil {
@@ -170,6 +173,7 @@ func (p *API) SetDockMode(value string, administrator bool) error {
 type RetainedInput struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Announced string `json:"announced,omitempty"`
 	Bluetooth bool   `json:"bluetooth"`
 	Keyboard  bool   `json:"keyboard"`
 }
@@ -180,7 +184,12 @@ func (a *App) retainedInputs() []RetainedInput {
 		return list
 	}
 	for _, r := range a.Agent.RetainedInputs() {
-		list = append(list, RetainedInput{ID: r.Id, Name: r.Name, Bluetooth: r.Bluetooth, Keyboard: r.Keyboard})
+		kind := settings.KindMouse
+		if r.Keyboard {
+			kind = settings.KindKeyboard
+		}
+		name := settings.TypeName(settings.BusUSB, kind)
+		list = append(list, RetainedInput{ID: r.Id, Name: name, Announced: settings.AnnouncedName(r.Name, name), Bluetooth: r.Bluetooth, Keyboard: r.Keyboard})
 	}
 	return list
 }
@@ -198,8 +207,9 @@ func (p *API) ForgetInput(id string) error {
 
 // RememberedDock is a dock lent without question, for the page Protection.
 type RememberedDock struct {
-	Identity string `json:"identity"`
-	Name     string `json:"name"`
+	Identity  string `json:"identity"`
+	Name      string `json:"name"`
+	Announced string `json:"announced,omitempty"`
 }
 
 func (p *API) lend(id string, lend, remember bool) error {
@@ -242,19 +252,22 @@ func (a *App) runUSBAudio(ctx context.Context) {
 	}
 }
 
-// usbAudioCards lists the sound cards of the USB VM, named as the devices.
+// usbAudioCards lists the sound cards of the USB VM, named as they announce
+// themselves: the list of the sound outputs has only that to tell them apart.
 func usbAudioCards(vm *agentv1.UsbVm, devices []settings.Device) []usbaudio.Card {
 	if vm == nil || !vm.Connected {
 		return nil
 	}
 	names := map[string]string{}
 	for _, d := range devices {
-		names[d.ID] = d.Name
+		names[d.ID] = cmp.Or(d.Announced, d.Name)
 	}
 	var cards []usbaudio.Card
 	for _, d := range vm.Devices {
 		if d.Playback || d.Capture {
-			cards = append(cards, usbaudio.Card{BusID: d.BusId, Name: names["usbvm-"+d.BusId], Playback: d.Playback, Capture: d.Capture})
+			// Its sockets have the name of its socket alone.
+			bus, _ := agentipc.CutUSBRef(d.BusId)
+			cards = append(cards, usbaudio.Card{BusID: bus, Name: names["usbvm-"+d.BusId], Playback: d.Playback, Capture: d.Capture})
 		}
 	}
 	return cards

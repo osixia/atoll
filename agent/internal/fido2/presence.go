@@ -137,6 +137,19 @@ func (t Tool) Prove(ctx context.Context, path, pin string, credential, public []
 	return nil
 }
 
+// Holds tells whether the key at path has credential, of the
+// administrator, without its code nor a touch: false too when the key does
+// not say, as one that wants its code first.
+func (t Tool) Holds(ctx context.Context, path string, credential []byte) bool {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil || len(credential) == 0 || len(credential) > MaxCredential {
+		return false
+	}
+	input := strings.Join([]string{base64.StdEncoding.EncodeToString(raw), AdminRelyingParty, base64.StdEncoding.EncodeToString(credential)}, "\n") + "\n"
+	_, _, err := t.Run(ctx, "fido2-assert", []string{"-G", "-t", "up=false", "-i", "/dev/fd/3", path}, nil, []byte(input))
+	return err == nil
+}
+
 func rpHash(rp string) []byte {
 	h := sha256.Sum256([]byte(rp))
 	return h[:]

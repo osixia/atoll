@@ -137,19 +137,25 @@ func setUp() (string, error) {
 		return "", err
 	}
 	bits := fmt.Sprintf("/%d", vpnvm.LinkBits)
-	for _, args := range [][]string{
+	steps := [][]string{
 		{"address", "add", vpnvm.ClearVM + bits, "dev", clear},
 		{"address", "add", vpnvm.EncryptedVM + bits, "dev", encrypted},
 		{"link", "set", "dev", clear, "up"},
 		{"link", "set", "dev", encrypted, "up"},
-		{"route", "add", "default", "via", vpnvm.EncryptedHost, "dev", encrypted},
+		{"route", "add", "default", "via", vpnvm.EncryptedHost, "dev", encrypted, "src", vpnvm.EncryptedVM},
 		{"route", "add", vpnvm.Environments.String(), "via", vpnvm.ClearHost, "dev", clear},
 		{"route", "add", vpnvm.DNSSources.String(), "via", vpnvm.ClearHost, "dev", clear},
 		{"route", "add", "unreachable", "default", "table", noForward},
 		{"rule", "add", "priority", "100", "iif", encrypted, "lookup", noForward},
 		{"route", "add", "unreachable", "default", "table", noTunnel},
 		{"rule", "add", "priority", "30000", "iif", clear, "lookup", noTunnel},
-	} {
+	}
+	// The addresses the tunnels of IKEv2 go out from, one per tunnel;
+	// WireGuard keeps that of the link (src, above).
+	for slot := range vpnvm.MaxTunnels {
+		steps = append(steps, []string{"address", "add", vpnvm.EncryptedSource(slot) + "/32", "dev", encrypted})
+	}
+	for _, args := range steps {
 		if _, err := run(ip, "", args...); err != nil {
 			return "", err
 		}
@@ -233,6 +239,10 @@ func serve(hello *vpnvmv1.VmMessage, t *tunnels) error {
 			}
 			if c := m.GetChallenge(); c != nil {
 				t.challenge(c)
+				continue
+			}
+			if c, ok := m.Body.(*vpnvmv1.HostMessage_Clock); ok {
+				t.clockMoved(vminit.SetClock(c.Clock))
 				continue
 			}
 			config := m.GetConfig()

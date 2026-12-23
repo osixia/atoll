@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/ui/internal/agentclient"
 )
 
 // The Wi-Fi networks and the cable of the organisation (contracts/policy
@@ -159,6 +160,16 @@ func (a *App) networkPolicy(ssid []byte, mac, place string, in bool) error {
 // osixia-atoll-agent, which accepts it in the administrator mode only and checks
 // it, then reads the policy that applies again.
 func (a *App) editPolicy(edit func(*policy.Policy) error) error {
+	return a.editPolicyWith(edit, (*agentclient.Client).SetPolicy)
+}
+
+// editPolicyErasing is editPolicy, the administrator having confirmed that
+// the islets it no longer imposes are erased (withdrawn.go).
+func (a *App) editPolicyErasing(edit func(*policy.Policy) error) error {
+	return a.editPolicyWith(edit, (*agentclient.Client).SetPolicyErasing)
+}
+
+func (a *App) editPolicyWith(edit func(*policy.Policy) error, set func(*agentclient.Client, context.Context, policy.Policy) error) error {
 	if a.Agent == nil {
 		return errNoAgent
 	}
@@ -172,7 +183,7 @@ func (a *App) editPolicy(edit func(*policy.Policy) error) error {
 		return err
 	}
 	return a.editPolicyBy(func(ctx context.Context) error {
-		return a.Agent.SetPolicy(ctx, current)
+		return set(a.Agent, ctx, current)
 	})
 }
 

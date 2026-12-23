@@ -18,8 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
+	"github.com/osixia/atoll/ui/internal/agentclient"
 )
 
 type machines struct {
@@ -84,8 +86,7 @@ func newStore(t *testing.T) (*Store, *machines) {
 	s := &Store{Dir: t.TempDir(), Slots: []string{"islet-1", "islet-2"}, Machines: m,
 		ImagesDir:  filepath.Join(common, "images"),
 		Unverified: func() bool { return true },
-		inspect:    func(context.Context, string, int64) error { return nil },
-		free:       func(string) (uint64, error) { return 1 << 40, nil }}
+		inspect:    func(context.Context, string, int64) error { return nil }}
 	// osixia-atoll-agent, which makes and switches the disks (ARCHITECTURE.md 11.1),
 	// and removes the definition of an islet it no longer trusts.
 	s.Release = func(_ context.Context, id string) error {
@@ -202,6 +203,16 @@ func TestRefusedLeavesNothing(t *testing.T) {
 	inspectFails := func(s *Store) {
 		s.inspect = func(context.Context, string, int64) error { return errors.New("a parent file") }
 	}
+	errNoRoom := agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_NO_ROOM, "Il manque 1 Go sur cet ordinateur.")
+	noRoom := func(s *Store) {
+		s.Hold = func(ctx context.Context, own, common int64) (context.Context, *agentclient.RoomHold, error) {
+			// Its own file: the copy kept goes in the space of the person too.
+			if size := int64(len(testDisk)); own != 2*size || common != 0 {
+				t.Errorf("%d bytes in the space, %d out of it", own, common)
+			}
+			return ctx, nil, errNoRoom
+		}
+	}
 	wrong := testManifest()
 	wrong.Disk.SHA256 = strings.Repeat("0", 64)
 	for name, c := range map[string]struct {
@@ -211,7 +222,7 @@ func TestRefusedLeavesNothing(t *testing.T) {
 	}{
 		"print of another disk": {manifest: wrong, want: ErrRefused},
 		"disk inspection":       {manifest: testManifest(), prepare: inspectFails, want: ErrRefused},
-		"no room":               {manifest: testManifest(), prepare: func(s *Store) { s.free = func(string) (uint64, error) { return 1 << 20, nil } }, want: ErrSpace},
+		"no room":               {manifest: testManifest(), prepare: noRoom, want: errNoRoom},
 		"unverified refused":    {manifest: testManifest(), prepare: func(s *Store) { s.Unverified = func() bool { return false } }, want: ErrUnverified},
 		"no slot":               {manifest: testManifest(), prepare: func(s *Store) { s.Slots = nil }, want: ErrFull},
 	} {

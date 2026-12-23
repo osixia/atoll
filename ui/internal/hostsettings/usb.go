@@ -1,12 +1,13 @@
 package hostsettings
 
 import (
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/devices"
 
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,13 +28,17 @@ var usbDevicePattern = regexp.MustCompile(`^\d+-\d+(\.\d+)*$`)
 // serial or address): it remembers the environment of last use, never grants
 // anything (ARCHITECTURE.md 10.4).
 type item struct {
-	ID        string
-	Identity  string
+	ID       string
+	Identity string
+	// Name is its type, Announced the name it gives itself (settings.Device).
 	Name      string
+	Announced string
 	Kind      string
-	Bus       string
-	Paired    bool
-	Connected bool
+	// SecurityKey: shown as a security key (settings.Device).
+	SecurityKey bool
+	Bus         string
+	Paired      bool
+	Connected   bool
 	// RSSI is optional on Bluetooth; nil never means a strong zero-dBm signal.
 	RSSI *int16
 	Bars int
@@ -90,28 +95,31 @@ func scanUSB(root string) ([]item, error) {
 			continue
 		}
 		vendor, product := textFile(dir, "idVendor"), textFile(dir, "idProduct")
-		name := settings.DisplayName(strings.ReplaceAll(textFile(dir, "product"), "_", " "), usbFallbackName(kind, vendor, product))
-		items = append(items, item{ID: "usb-" + e.Name(), Identity: strings.Join([]string{"usb", vendor, product, textFile(dir, "serial")}, ":"),
-			Name: name, Kind: kind, Bus: settings.BusUSB, Paired: true, Connected: true,
-			Address: settings.USBAddress{Bus: decimalFile(dir, "busnum"), Device: decimalFile(dir, "devnum")}})
+		shown := devices.ShownKind(kind, hasFIDO(dir, e.Name()))
+		name, announced := usbNames(shown, textFile(dir, "product"))
+		mark := agentipc.HostUSBMark(root, e.Name())
+		items = append(items, item{ID: "usb-" + agentipc.USBRef(e.Name(), mark), Identity: strings.Join([]string{"usb", vendor, product, textFile(dir, "serial")}, ":"),
+			Name: name, Announced: announced, Kind: kind, SecurityKey: shown == settings.KindSecurityKey, Bus: settings.BusUSB, Paired: true, Connected: true,
+			Address: settings.USBAddress{Bus: decimalFile(dir, "busnum"), Device: decimalFile(dir, "devnum"), Mark: mark}})
 	}
 	return items, nil
 }
 
-// usbFallbackName names a device that declares no name by what it is, or,
-// when its kind tells nothing, by its vendor and product numbers: two such
-// devices stay apart, and one added later shows.
-func usbFallbackName(kind, vendor, product string) string {
-	if name, ok := kindNames[kind]; ok {
-		return name
-	}
-	return fmt.Sprintf("Périphérique USB %s:%s", vendor, product)
+// hasFIDO tells whether the kernel reads the FIDO function of a security key
+// in the USB device id of the directory dir.
+func hasFIDO(dir, id string) bool {
+	descriptors, _ := filepath.Glob(filepath.Join(dir, id+":*", "*:*:*.*", "report_descriptor"))
+	return slices.ContainsFunc(descriptors, func(path string) bool {
+		raw, err := os.ReadFile(path)
+		return err == nil && devices.IsFIDO(raw)
+	})
 }
 
-var kindNames = map[string]string{
-	settings.KindStorage: "Stockage USB", settings.KindSmartcard: "Lecteur de carte à puce", settings.KindPrinter: "Imprimante",
-	settings.KindKeyboard: "Clavier", settings.KindMouse: "Souris", settings.KindNetwork: "Carte réseau",
-	settings.KindAudio: "Prise audio USB", settings.KindCamera: "Caméra", settings.KindAdapter: "Adaptateur Bluetooth", settings.KindDock: "Station d’accueil",
+// usbNames names a USB device by its type, then by what it declares, whose
+// spaces often come as underscores.
+func usbNames(kind, product string) (name, announced string) {
+	name = settings.TypeName(settings.BusUSB, kind)
+	return name, settings.AnnouncedName(strings.ReplaceAll(product, "_", " "), name)
 }
 
 // usbKind derives the kind from the interface classes, as osixia-atoll-agent does
