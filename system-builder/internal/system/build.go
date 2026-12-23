@@ -862,7 +862,7 @@ func treeFiles(public, osRelease string) []treeFile {
 			fmt.Sprintf("[Timer]\nOnBootSec=%dmin\nAccuracySec=1s\n", policy.DefaultUpdateBootMinutes)},
 		{Path: "usr/lib/systemd/system/osixia-atoll-boot-timeout.service", Content: "[Unit]\nDescription=Restart after an unconfirmed Osixia Atoll boot\nDefaultDependencies=no\nRefuseManualStart=yes\nSuccessAction=reboot-force\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n"},
 		{Path: "usr/lib/systemd/system.conf.d/osixia-atoll-watchdog.conf", Content: "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"},
-	}, append(append(append(sessionFiles(), modulesLockFiles()...), auditFiles()...), hardenedFiles()...)...)
+	}, append(append(append(append(sessionFiles(), modulesLockFiles()...), auditFiles()...), hardenedFiles()...), eraseFiles()...)...)
 }
 
 func (r *Runner) installFiles(ctx context.Context, w Work, in string, files []treeFile) error {

@@ -152,7 +152,7 @@ l’inclure. Elle ne télécharge aucune licence.
 
 | Paquet | Contenu | Construit |
 | --- | --- | --- |
-| `osixia-atoll-agent` | `osixia-atoll-agent`, `osixia-atoll-file-relay`, `osixia-atoll-sound-relay`, la commande commune `osixia-atoll`, unité systemd, comptes, règles | une fois (statique) |
+| `osixia-atoll-agent` | `osixia-atoll-agent`, `osixia-atoll-file-relay`, `osixia-atoll-sound-relay`, `osixia-atoll-erase` (effacement de l’ordinateur, seulement sur notre ISO), la commande commune `osixia-atoll`, unité systemd, comptes, règles | une fois (statique) |
 | `osixia-atoll-recover` | programme privilégié de récupération, règle polkit et entrée de menu, en session ajoutée uniquement (ARCHITECTURE.md, section 13.4) | une fois (statique) |
 | `osixia-atoll-guest-gateway` | passerelle des invités, son compte et son unité durcie | une fois (statique) |
 | `osixia-atoll-ui` | `osixia-atoll-ui` avec son frontend | par version de distribution |

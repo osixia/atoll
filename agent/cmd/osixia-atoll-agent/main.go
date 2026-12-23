@@ -1679,6 +1679,9 @@ func main() {
 	if err := openKeptPeople(keptOrganizationDir(filepath.Dir(*state)), transfers); err != nil {
 		log.Printf("people of the organization file: %v", err)
 	}
+	// Erasing the computer, on our ISO alone (erase.go).
+	erase := newComputerErase(mode == holders.ISO, administrator, personVault.Locked, battery.OnBattery, stateChanges.bump)
+	call = withComputerErase(call, erase)
 	// The administrator mode, outermost: no reserved function passes it
 	// while it is closed.
 	call = withAdmin(call, administrator)
@@ -1806,7 +1809,8 @@ func main() {
 	// osixia-atoll-agent closes the islets and turns the computer off without the
 	// interface (station_off.go).
 	turnOff := &unattendedOff{suspended: personVault.suspendedNow, onNet: battery.setForcedAt,
-		cut: func(ctx context.Context) error { return managed.cutAll(ctx, station) },
+		cut:      func(ctx context.Context) error { return managed.cutAll(ctx, station) },
+		cutEvery: func(ctx context.Context) error { return managed.cutEvery(ctx, station) },
 		times: func(ctx context.Context, most time.Duration) (map[string]time.Duration, time.Duration) {
 			return managed.closeTimes(ctx, trusted, person(), policies.Effective(person()), most)
 		},
@@ -1823,6 +1827,8 @@ func main() {
 	}
 	sessionIsletsClose.Store(&closeAtEnd)
 	personSessionEnded.Store(&sessionOver)
+	turnOffToErase := func() { turnOff.erase(ctx) }
+	erase.turnOff.Store(&turnOffToErase)
 	// The battery (battery_guard.go): the warning and the emergency
 	// shutdown, at the thresholds of the computer.
 	battery.shutdown = func() { turnOff.battery(ctx) }

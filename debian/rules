@@ -29,7 +29,7 @@ override_dh_install:
 	dh_apparmor --profile-name=osixia-atoll-sound-relay -posixia-atoll-agent
 	dh_apparmor --profile-name=osixia-atoll-agent -posixia-atoll-agent
 	dh_apparmor --profile-name=osixia-atoll-viewer -posixia-atoll-viewer
-	for p in vault close-exports seal-disks dbx root-lock system-prepare system-boot dns hold-usb modules-lock; do dh_apparmor --profile-name=osixia-atoll-$$p -posixia-atoll-agent || exit 1; done
+	for p in vault close-exports erase seal-disks dbx root-lock system-prepare system-boot dns hold-usb modules-lock; do dh_apparmor --profile-name=osixia-atoll-$$p -posixia-atoll-agent || exit 1; done
 	dh_apparmor --profile-name=osixia-atoll-ui -posixia-atoll-ui
 	dh_apparmor --profile-name=osixia-atoll-session -posixia-atoll-session
 ifeq ($(RELEASE),1)

@@ -285,6 +285,9 @@ type Client struct {
 	// given (IsletFailures).
 	networkless []string
 	usbFailures []IsletUSBFailure
+	// erase is the erasing of the computer (ComputerErase), nil out of our
+	// ISO.
+	erase *ComputerErase
 	// room is the room left on the computer (StorageRoom).
 	room StorageRoom
 	// isletWithdrawals and isletsByPolicy are the islets the policy has
@@ -499,6 +502,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	c.answering, c.silent = isletAnswers(response.AnsweringIslets, response.SilentIslets)
 	c.networkless, c.usbFailures = isletFailures(response.NetworklessIslets, response.IsletUsbFailures)
 	c.room = storageRoom(response.StorageRoom)
+	c.erase = computerErase(response.ComputerErase)
 	c.holdings = c.holdings[:0:0]
 	for _, h := range response.Holdings {
 		c.holdings = append(c.holdings, proto.Clone(h).(*agentv1.Holding))

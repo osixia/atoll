@@ -3,6 +3,7 @@ bin/osixia-atoll-swtpm usr/libexec/osixia-atoll/
 bin/osixia-atoll-audio usr/libexec/osixia-atoll/
 bin/osixia-atoll-sound-relay usr/libexec/osixia-atoll/
 bin/osixia-atoll-vault usr/libexec/osixia-atoll/
+bin/osixia-atoll-erase usr/libexec/osixia-atoll/
 bin/osixia-atoll usr/bin/
 bin/osixia-atoll-file-relay usr/libexec/osixia-atoll/file-relay-root/
 agent/deploy/osixia-atoll-dns.socket usr/lib/systemd/system/
@@ -31,6 +32,7 @@ agent/deploy/apparmor/osixia-atoll-dbx etc/apparmor.d/
 agent/deploy/apparmor/osixia-atoll-root-lock etc/apparmor.d/
 agent/deploy/apparmor/osixia-atoll-seal-disks etc/apparmor.d/
 agent/deploy/apparmor/osixia-atoll-close-exports etc/apparmor.d/
+agent/deploy/apparmor/osixia-atoll-erase etc/apparmor.d/
 agent/deploy/apparmor/osixia-atoll-system-prepare etc/apparmor.d/
 agent/deploy/apparmor/osixia-atoll-system-boot etc/apparmor.d/
 agent/deploy/apparmor/osixia-atoll-dns etc/apparmor.d/

@@ -38,6 +38,8 @@ type unattendedOff struct {
 	suspended func(context.Context) bool
 	// cut cuts the islets (managedIslets.cutAll).
 	cut func(context.Context) error
+	// cutEvery cuts the islets whatever the lock, for the erasing.
+	cutEvery func(context.Context) error
 	// times are the times of the islets of the person, each at most most
 	// (0 for no bound), and the longest (managedIslets.closeTimes); close
 	// closes them (managedIslets.closeUnattended).
@@ -60,6 +62,7 @@ type unattendedOff struct {
 	started   time.Time
 	restart   bool
 	emergency bool
+	erasing   bool
 	net       stopper
 	netAt     time.Time
 	now       func() time.Time
@@ -84,6 +87,16 @@ func (o *unattendedOff) follow(ctx context.Context, s *agentv1.StationLock) {
 // batteryCloseTime at most.
 func (o *unattendedOff) battery(ctx context.Context) {
 	o.start(ctx, batteryCloseTime, false)
+}
+
+// erase turns the computer off for its erasing (erase.go): the islets are
+// cut at once, nothing of them being kept. Another shutdown already under
+// way goes on, and ends the same.
+func (o *unattendedOff) erase(ctx context.Context) {
+	o.mu.Lock()
+	o.erasing, o.restart = true, false
+	o.mu.Unlock()
+	o.start(ctx, 0, false)
 }
 
 // startScreen turns the computer off at the start screen left alone: no
@@ -173,6 +186,21 @@ func (o *unattendedOff) finish() {
 }
 
 func (o *unattendedOff) run(ctx context.Context, most time.Duration) {
+	o.mu.Lock()
+	erasing := o.erasing
+	if erasing {
+		o.armLocked(cutTime)
+	}
+	o.mu.Unlock()
+	if erasing {
+		cut, cancel := context.WithTimeout(ctx, cutTime)
+		if err := o.cutEvery(cut); err != nil {
+			log.Printf("erase: islets not cut: %v", err)
+		}
+		cancel()
+		o.finish()
+		return
+	}
 	times, longest := o.times(ctx, most)
 	o.mu.Lock()
 	o.armLocked(longest)

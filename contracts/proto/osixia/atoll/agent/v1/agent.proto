@@ -973,6 +973,11 @@ enum Action {
   // leave too little (ARCHITECTURE.md 11.2.3); asked again with what is left
   // while it goes on, with nothing left at its end.
   ACTION_HOLD_ROOM = 200;
+  // Reserved (administrator mode), on our ISO, a space open: erases this
+  // computer for good, everyone on it included (ARCHITECTURE.md 6.0,
+  // « Effacer cet ordinateur »), then turns it off; admin_code is asked
+  // again where there is one. Accepted, nothing stops it any more.
+  ACTION_ERASE_COMPUTER = 220;
   // Gives up the wait for a security key of the administrator before the
   // opening (AdminState.key_wait): a proof under way stops
   // (ARCHITECTURE.md 12.10).
@@ -1795,6 +1800,8 @@ message Response {
   // the security key of the administrator is what is missing or failed, to
   // ask again with Request.admin_key_code.
   bool admin_key_needed = 160;
+  // On our ISO, how this computer would be erased (ACTION_ERASE_COMPUTER).
+  ComputerErase computer_erase = 170;
   // The islets of the person that the policy brought, no longer imposes and
   // has erased (ARCHITECTURE.md 8.5), under way or done.
   repeated IsletWithdrawal islet_withdrawals = 150;
@@ -1802,6 +1809,15 @@ message Response {
   // longer imposed while islets may not be added or removed, they are
   // erased (Request.confirm_islet_withdrawal).
   repeated string islets_by_policy = 151;
+}
+
+// ComputerErase is the erasing of this computer.
+message ComputerErase {
+  // The disk is not encrypted: all of it is written over, for hours, the
+  // computer plugged in.
+  bool whole_disk = 1;
+  // Asked: the computer turns off to erase itself.
+  bool under_way = 2;
 }
 
 // RoomHold is the room an operation of the interface needs, the most it

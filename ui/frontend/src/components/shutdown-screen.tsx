@@ -8,7 +8,7 @@ import { useChangeFade } from '@/components/code-kind-choice';
 import { Actions, StartDisc, StartFrame, StartTitle, startOrganization, useScreenMotion, type Organization } from '@/components/vault-page';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
-export type LeavingHow = 'off' | 'restart' | 'session';
+export type LeavingHow = 'off' | 'restart' | 'session' | 'erase';
 
 // A step of the shutdown: the islets closing, one that does not close, the
 // end.
@@ -19,7 +19,7 @@ export type ShutdownStep =
   | {kind: 'ending'};
 
 // The title, from the choice to the end: what is under way.
-const endings: Record<LeavingHow, string> = {off: 'Extinction', restart: 'Redémarrage', session: 'Fermeture de la session'};
+const endings: Record<LeavingHow, string> = {off: 'Extinction', restart: 'Redémarrage', session: 'Fermeture de la session', erase: 'Effacement de cet ordinateur'};
 // The waiting said again as it lasts, before an islet is said stuck
 // (stuckAfter, 30 s in osixia-atoll-ui): when each line comes, from the start of
 // the step.
@@ -50,7 +50,7 @@ function useWaitingStage(kind: ShutdownStep['kind']): number {
   return stage;
 }
 
-const forcing: Record<LeavingHow, string> = {off: 'Forcer et éteindre', restart: 'Forcer et redémarrer', session: 'Forcer et fermer la session'};
+const forcing: Record<LeavingHow, string> = {off: 'Forcer et éteindre', restart: 'Forcer et redémarrer', session: 'Forcer et fermer la session', erase: ''};
 
 // The screen of the shutdown (ARCHITECTURE.md 11.1.2), over everything,
 // the locked screen too, from the choice of the person to the end, in the
@@ -86,7 +86,7 @@ export function ShutdownScreen({step, how, person, organization = null, framed =
     force = onForce && <Button variant="destructive" size="lg" className="px-8" disabled={busy} onClick={onForce}>{forcing[how]}</Button>;
   } else {
     heading = endings[how];
-    text = waitingWords([], stage);
+    text = how === 'erase' ? 'L’écran va devenir noir, puis l’effacement commencera. N’éteignez pas cet ordinateur.' : waitingWords([], stage);
   }
   // The line under the title fades in when its sentence changes, as the
   // waiting lasts, not at first.
@@ -120,6 +120,8 @@ export function ShutdownScreen({step, how, person, organization = null, framed =
 // critical battery, which cannot be cancelled and asks nothing
 // (ARCHITECTURE.md 11.1.2): the islets still open are said closing.
 export function shutdownStep(state: State): {step: ShutdownStep; how: LeavingHow} | null {
+  // Asked, nothing stops it any more (ARCHITECTURE.md 6.0).
+  if (state.computerErase?.underWay) return {how: 'erase', step: {kind: 'ending'}};
   const unattended = state.lock.phase === 'off' || !!state.batteryGuard?.turningOff;
   const leaving = state.leaving?.failure && (unattended || state.lock.phase) ? undefined : state.leaving;
   const how = leaving?.how ?? 'off';

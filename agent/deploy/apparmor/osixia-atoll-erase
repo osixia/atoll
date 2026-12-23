@@ -1,0 +1,36 @@
+# Installed as /etc/apparmor.d/osixia-atoll-erase by the package
+# osixia-atoll-agent: the profile of osixia-atoll-erase while the system
+# runs, on our ISO (osixia-atoll-erase.service, ARCHITECTURE.md 6.0,
+# « Effacer cet ordinateur »), in complain mode until it is tried there.
+# Named without a path: its unit alone gives it (AppArmorProfile=); the
+# resumption starts before the profiles are loaded. attach_disconnected: the
+# unit has its own file system view. It only reads the disk
+# here: the erasing itself comes after the last service, run by
+# systemd-shutdown, out of any profile.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-erase flags=(complain, attach_disconnected) {
+  #include <abstractions/base>
+
+  network unix stream,
+  signal (receive) peer=unconfined,
+
+  /usr/libexec/osixia-atoll/osixia-atoll-erase mr,
+  /usr/lib/osixia-atoll/iso r,
+  /usr/bin/systemctl ix,
+  /run/systemd/private rw,
+
+  # The disk of root and what is on it, read.
+  /sys/** r,
+  @{PROC}/@{pid}/mountinfo r,
+  @{PROC}/sys/kernel/{osrelease,cap_last_cap} r,
+  /dev/{sd[a-z]*,vd[a-z]*,nvme[0-9]*,mmcblk[0-9]*} r,
+
+  # Its plan, in root, and what systemd runs at the end.
+  /var/lib/ r,
+  /var/lib/osixia-atoll-erase/{,**} rw,
+  /run/initramfs/{,**} rw,
+}

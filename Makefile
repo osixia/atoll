@@ -82,6 +82,8 @@ build: frontend $(DEV_KEYS)
 	# (ARCHITECTURE.md 13.4).
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll ./ui/cmd/osixia-atoll
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-recover ./agent/cmd/osixia-atoll-recover
+	# Static: it erases the disk once nothing of the system is left (ARCHITECTURE.md 6.0).
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-erase ./agent/cmd/osixia-atoll-erase
 	# Static too: the installer of our ISO (ARCHITECTURE.md 6.0).
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-install ./agent/cmd/osixia-atoll-install
 	$(GO) build -trimpath -o .tools/osixia-atoll-dev-session ./ui/cmd/osixia-atoll-dev-session

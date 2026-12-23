@@ -13,6 +13,7 @@ import { ExportSection, ImportSection } from '@/components/policy-transfer';
 import { OrganizationFileSection } from '@/components/organization-file';
 import { ComputerNameSection, InventoryNumberSection, OrganizationSection, SaveLine } from '@/components/pages/appearance';
 import { daysLabel } from '@/components/pages/updates';
+import { EraseComputerSection } from '@/components/erase-computer';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -75,6 +76,7 @@ export function AdministrationTab({panel, state, busy, run}: {
       <BatterySection state={state} busy={busy} run={run}/>
       <MemorySection state={state} busy={busy} run={run}/>
       <JournalSection state={state} busy={busy} run={run}/>
+      <EraseComputerSection state={state} busy={busy}/>
     </>)}
     {panel === 'persons' && <div className="grid max-w-3xl gap-8">
       <PersonsSection state={state} busy={busy} run={run}/>

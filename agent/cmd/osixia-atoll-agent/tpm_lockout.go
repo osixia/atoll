@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/osixia/atoll/agent/internal/admin"
+	"github.com/osixia/atoll/agent/internal/diskerase"
 	"github.com/osixia/atoll/agent/internal/tpmseal"
 )
 
@@ -55,7 +56,7 @@ const (
 // takes it under the new code at a change of the code. Each holds the
 // value the TPM is given, then, while the TPM may still hold it, the one
 // of before (zero without).
-var lockoutIndexes = [2]uint32{0x01800A72, 0x01800A73}
+var lockoutIndexes = diskerase.LockoutIndexes
 
 const lockoutSize = 32
 

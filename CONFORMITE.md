@@ -14,7 +14,6 @@ Une décision s’écrit dans ARCHITECTURE.md ; ce document n’y fait que renvo
 Un point par ligne, à discuter avec le responsable du projet ; la décision prise va dans ARCHITECTURE.md et la ligne sort d’ici. Dans l’ordre d’importance.
 
 1. **Accès de l’administrateur aux données des personnes** (PA-114 3.13.5, PA-054 R46). Avec la clé de récupération, l’administrateur ouvre et exporte le coffre d’une autre personne (8.6). Choix : lire ces accès comme le séquestre que 3.3.4 admet, l’organisation interdisant l’export (`export`) ; retirer la récupération sur place d’un poste géré et la réserver au MDM. Conseil : le premier.
-2. **Fin de vie du poste** (PA-114 4.3.1). Aucune procédure d’effacement. Choix : une action de l’administrateur qui efface les en-têtes LUKS et remet le TPM à zéro, puis une page d’explication ; la page seule. Conseil : la page d’abord ; sans chaîne renforcée, `root` et data en clair demandent un effacement du disque entier.
 
 ## PA-114 v1.0 — poste de travail multi-environnements (16/01/2026)
 
@@ -94,7 +93,7 @@ Un point par ligne, à discuter avec le responsable du projet ; la décision pri
 | 4.1.1 Socle au niveau du domaine le plus sensible | Le socle porte `osixia-atoll-ui` et une pile graphique complète ; l’organisation le range au niveau de son îlot le plus sensible et l’homologue ainsi ; pour la Diffusion Restreinte, voir PG-075 (produits agréés) | à l’organisation | — |
 | 4.2.1 Architecture, surface d’attaque, modèle d’attaquant | ARCHITECTURE.md ; critères de la section 15 et risques acceptés écrits par section ; pas de modèle d’attaquant ni d’analyse de risques d’ensemble, à écrire avant une évaluation | partiel | — |
 | 4.2.2 SBOM avec chaque mise à jour | [Inventaire CycloneDX du système](system-builder/README.md#inventaire-du-système) dans chaque déploiement signé, copie à côté des UKI. Paquets Debian et composants des paquets Atoll. Vérifier deux publications et le retour arrière | codé, à vérifier | 13.3, 15 |
-| 4.3.1 Effacement sécurisé | Remise et réinstallation décrites ; pas de procédure de fin de vie | à trancher | 6.0, 6.0.1 |
+| 4.3.1 Effacement sécurisé | « Effacer cet ordinateur », par l’administrateur : clés du disque chiffré détruites, disque non chiffré recouvert en entier. La remise à zéro du TPM est demandée au micrologiciel, que la personne peut refuser et que certains ordinateurs ne proposent pas ; les clés de Secure Boot se remettent à la main ; cellules de réserve d’un SSD hors d’atteinte | codé, à essayer sur un vrai ordinateur | 6.0 |
 | 4.4.1 Fonctions testables par un évaluateur | Scénarios d’acceptation, code et tests publics ; à confirmer par un évaluateur | partiel, attend l’évaluation | 15 |
 | 4.5.1 Défense en profondeur | VM système, relais confinés, `osixia-atoll-agent` seul décideur | fait | 4, 11.6 |
 | 4.6.1 Maintien en condition opérationnelle et de sécurité | Aucun engagement dans le projet libre | hors périmètre | — |

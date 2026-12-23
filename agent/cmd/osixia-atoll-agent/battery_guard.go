@@ -84,6 +84,13 @@ func (g *batteryGuard) Update(r upower.Reading) {
 	}
 }
 
+// OnBattery tells whether the reserve powers the computer.
+func (g *batteryGuard) OnBattery() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.reading.OnBattery
+}
+
 // Recheck decides again on the last reading, after a change of the
 // thresholds.
 func (g *batteryGuard) Recheck() {

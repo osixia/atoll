@@ -436,6 +436,10 @@ export interface State {
   // The minutes the start screen left alone waits before the computer
   // turns off, and its choices; on our ISO only.
   startOff?: {minutes: number; choices: number[]} | null;
+  // How this computer would be erased for good, on our ISO only: the whole
+  // disk written over, for hours, when it is not encrypted; under way, the
+  // computer turns off to erase itself.
+  computerErase?: {wholeDisk: boolean; underWay: boolean} | null;
   // The gibibytes of memory kept for this computer, never given to the
   // islets, and their choices (ARCHITECTURE.md 11.1.1).
   memoryReserve?: {gib: number; choices: number[]};
@@ -891,6 +895,8 @@ interface API {
   SetAdminCode(current: string, code: string): Promise<void>;
   AddPerson(name: string): Promise<string>;
   RemovePerson(id: string): Promise<void>;
+  // Erases this computer for good, everyone on it included, then turns it off.
+  EraseComputer(code: string): Promise<void>;
   StartPerson(id: string): Promise<void>;
   RenamePerson(id: string, name: string): Promise<void>;
   AccountName(): Promise<string>;
