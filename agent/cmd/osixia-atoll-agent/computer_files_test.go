@@ -13,6 +13,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/usbfiles"
 	"github.com/osixia/atoll/agent/internal/usbvm"
+	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
 )
@@ -143,4 +144,37 @@ func TestComputerFilesOfTheKeyShown(t *testing.T) {
 	if dials.Load() != 0 {
 		t.Fatal("the task asked for another key")
 	}
+}
+
+// A file whose name does not print is left out alone, as from the USB VM.
+func TestComputerFilesUnprintableName(t *testing.T) {
+	fakeHostUSB(t)("1-2", "4", "A")
+	client, server := net.Pipe()
+	defer server.Close()
+	c := &computerFiles{conn: client}
+	paths := []string{"sdb1/bon.txt", "sdb1/Rapport\u00a0final.txt"}
+	answer := func() {
+		var request usbvmv1.HostRequest
+		if frame.Read(server, &request, usbvm.MaxFile, nil) != nil {
+			return
+		}
+		list := &usbvmv1.FileList{Done: true}
+		for _, p := range paths {
+			list.Files = append(list.Files, &usbvmv1.File{BusId: "1-2", Path: p, Size: 1})
+		}
+		_ = frame.Write(server, list, usbvm.MaxFile)
+	}
+	go answer()
+	files, _, err := c.Files([]string{".txt"}, 10)
+	if err != nil || len(files) != 1 || files[0].Path != "sdb1/bon.txt" {
+		t.Fatalf("files %v, %v", files, err)
+	}
+	paths = []string{"sdb1/bon.txt", "sdb1/../autre.txt"}
+	go answer()
+	if _, _, err := c.Files([]string{".txt"}, 10); err == nil {
+		t.Fatal("a path out of its partition accepted")
+	}
+	c.mu.Lock()
+	c.close()
+	c.mu.Unlock()
 }

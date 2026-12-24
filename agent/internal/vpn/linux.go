@@ -404,16 +404,6 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 	if err := l.nft(ctx, l.Rules(nil)); err != nil {
 		return err
 	}
-	// No longer behind the firewall VM, the computer asks the time of its
-	// own servers again.
-	if l.TimeServers != nil {
-		if err := l.selectTimeServers(ctx); err != nil {
-			return err
-		}
-	} else if !l.NetworkVM && l.clock.given != "" {
-		forgetTimeServers(ctx, l.run)
-		l.clock = clock{fallback: l.clock.fallback}
-	}
 	// Confirm closure (or host quarantine while the VM is absent) before
 	// releasing the slot of a connection, whose addresses (DNSSource,
 	// vpnvm.EncryptedSource) another tunnel may take later while the
@@ -423,11 +413,23 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 	// follow are enough: a tunnel removed, or its DNS or keys changed, under
 	// an older plan only refuses, its names finding no rule in the VPN VM,
 	// and closing every environment at each Apply would cut them all at each
-	// try of a tunnel down (ARCHITECTURE.md 11.6.3).
-	if !l.missing() && (l.known == nil || l.releases(vpns)) {
+	// try of a tunnel down (ARCHITECTURE.md 11.6.3). Other time servers too:
+	// stopping their service is slow, and nothing that no longer may pass
+	// waits for it.
+	if !l.missing() && (l.known == nil || l.releases(vpns) || l.otherTimeServers()) {
 		if err := l.Firewall.Apply(ctx, &fwvmv1.Plan{Closed: true}); err != nil {
 			return err
 		}
+	}
+	// No longer behind the firewall VM, the computer asks the time of its
+	// own servers again.
+	if l.TimeServers != nil {
+		if err := l.selectTimeServers(ctx); err != nil {
+			return err
+		}
+	} else if !l.NetworkVM && l.clock.given != "" {
+		forgetTimeServers(ctx, l.run)
+		l.clock = clock{fallback: l.clock.fallback}
 	}
 	if l.known == nil {
 		l.known = map[string]bool{}
@@ -492,7 +494,7 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 	// tunnels through it: their names go out directly before the tunnels
 	// are prepared, every tunnel still down.
 	if l.NetworkVM {
-		if err := l.Firewall.Apply(ctx, l.Plan(vpns)); err != nil {
+		if err := l.applyPlan(ctx, vpns); err != nil {
 			return err
 		}
 	}
@@ -540,7 +542,7 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 	if err := l.VM.Configure(ctx, l.vmConfig(vpns)); err != nil {
 		return err
 	}
-	if err := l.Firewall.Apply(ctx, l.Plan(vpns)); err != nil {
+	if err := l.applyPlan(ctx, vpns); err != nil {
 		return err
 	}
 	l.configs = vpns
@@ -730,14 +732,10 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 		l.closedTunnels(vpns)
 		return l.nftKept(ctx, l.Rules(vpns))
 	}
-	if l.TimeServers != nil {
-		if err := l.resolveTime(ctx, dns); err != nil {
-			return err
-		}
-	} else if l.NetworkVM && l.Upstream != nil {
-		l.tick(ctx, dns)
-	}
 	l.followPresence(vpns)
+	// What waits for a server or a VM comes after the plan, which closes
+	// what no longer may pass.
+	var later []func() error
 	for _, v := range vpns {
 		if !v.Enabled && !Required(v, "") || v.Idle {
 			v.Link = "off"
@@ -758,7 +756,6 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 			continue
 		}
 		// Any peer, a tunnel of IKEv2 having no key of WireGuard.
-		var err error
 		h := l.VM.Handshake(v.Id)
 		due := time.Since(l.lastTry[v.Id]) >= retryDelay(l.tries[v.Id])
 		if !l.prepared[v.Id] {
@@ -780,11 +777,10 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 			v.Failure = ""
 			v.Probe = ""
 			if v.ProbeSigner != "" {
-				v.Probe, err = l.signedProbe(ctx, v)
-				if err != nil {
-					l.needsApply = true
+				later = append(later, func() (err error) {
+					v.Probe, err = l.signedProbe(ctx, v)
 					return err
-				}
+				})
 			} else if v.ProbeUrl != "" {
 				switch l.VM.Probe(v.Id) {
 				case vpnvmv1.Probe_PROBE_REACHABLE:
@@ -832,25 +828,45 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 		l.tries[v.Id]++
 		// The server may have moved: resolved again, it is given to the VM,
 		// and the encrypted side reaches its new address only.
-		if t := l.tunnels[v.Id]; t != nil {
-			endpoint, err := dns.resolveEndpoint(ctx, v.Endpoint)
-			l.unresolved[v.Id] = err != nil
-			if err == nil && endpoint != t.Endpoint {
-				t.Endpoint = endpoint
-				if err := l.VM.Configure(ctx, l.vmConfig(vpns)); err != nil {
-					l.needsApply = true
-					return err
+		later = append(later, func() error {
+			if t := l.tunnels[v.Id]; t != nil {
+				endpoint, err := dns.resolveEndpoint(ctx, v.Endpoint)
+				l.unresolved[v.Id] = err != nil
+				if err == nil && endpoint != t.Endpoint {
+					t.Endpoint = endpoint
+					if err := l.VM.Configure(ctx, l.vmConfig(vpns)); err != nil {
+						return err
+					}
 				}
 			}
-		}
-		if v.Link == "failed" {
-			v.Failure = l.failure(v.Id)
-			if refused := l.refusal(v); refused != "" {
-				v.Failure = refused
+			if v.Link == "failed" {
+				v.Failure = l.failure(v.Id)
+				if refused := l.refusal(v); refused != "" {
+					v.Failure = refused
+				}
 			}
+			return nil
+		})
+	}
+	if err := l.applyPlan(ctx, vpns); err != nil {
+		l.needsApply = true
+		return err
+	}
+	if l.TimeServers != nil {
+		if err := l.resolveTime(ctx, dns); err != nil {
+			return err
+		}
+	} else if l.NetworkVM && l.Upstream != nil {
+		l.tick(ctx, dns)
+	}
+	for _, step := range later {
+		if err := step(); err != nil {
+			l.needsApply = true
+			return err
 		}
 	}
-	if err := l.Firewall.Apply(ctx, l.Plan(vpns)); err != nil {
+	// With the addresses found meanwhile; the same plan costs nothing.
+	if err := l.applyPlan(ctx, vpns); err != nil {
 		l.needsApply = true
 		return err
 	}

@@ -316,6 +316,16 @@ type Plan struct {
 	// The servers of the tunnels, the only destinations of the encrypted side
 	// of the VPN VM.
 	TunnelServers []*Server `protobuf:"bytes,6,rep,name=tunnel_servers,json=tunnelServers,proto3" json:"tunnel_servers,omitempty"`
+	// Which proof of presence what the plan opens directly by the network
+	// rests on (Environment.internal, DnsRoute.internal, a DNS of
+	// Environment.direct), 0 without any; another after each withdrawal
+	// (ARCHITECTURE.md 9.2).
+	Presence uint64 `protobuf:"varint,7,opt,name=presence,proto3" json:"presence,omitempty"`
+	// How long that proof still counts from the reception of the plan, in
+	// milliseconds, at most fwvm.PresenceTime: then the VM withdraws what
+	// rests on it by itself, unless osixia-atoll-agent gave the same plan again
+	// meanwhile, under the same generation.
+	PresenceMs    uint32 `protobuf:"varint,8,opt,name=presence_ms,json=presenceMs,proto3" json:"presence_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -383,6 +393,20 @@ func (x *Plan) GetTunnelServers() []*Server {
 		return x.TunnelServers
 	}
 	return nil
+}
+
+func (x *Plan) GetPresence() uint64 {
+	if x != nil {
+		return x.Presence
+	}
+	return 0
+}
+
+func (x *Plan) GetPresenceMs() uint32 {
+	if x != nil {
+		return x.PresenceMs
+	}
+	return 0
 }
 
 // Server is where the VPN VM sends the encrypted packets of a tunnel.
@@ -718,7 +742,7 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	"\vHostMessage\x120\n" +
 	"\x04plan\x18\x01 \x01(\v2\x1a.osixia.atoll.fwvm.v1.PlanH\x00R\x04plan\x12\x16\n" +
 	"\x05clock\x18\x02 \x01(\x03H\x00R\x05clockB\x06\n" +
-	"\x04body\"\xf7\x01\n" +
+	"\x04body\"\xb4\x02\n" +
 	"\x04Plan\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
@@ -726,7 +750,10 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	"\x06closed\x18\x02 \x01(\bR\x06closed\x12E\n" +
 	"\fenvironments\x18\x03 \x03(\v2!.osixia.atoll.fwvm.v1.EnvironmentR\fenvironments\x12\x1c\n" +
 	"\tresolvers\x18\x05 \x03(\tR\tresolvers\x12C\n" +
-	"\x0etunnel_servers\x18\x06 \x03(\v2\x1c.osixia.atoll.fwvm.v1.ServerR\rtunnelServersJ\x04\b\x04\x10\x05R\aservers\"<\n" +
+	"\x0etunnel_servers\x18\x06 \x03(\v2\x1c.osixia.atoll.fwvm.v1.ServerR\rtunnelServers\x12\x1a\n" +
+	"\bpresence\x18\a \x01(\x04R\bpresence\x12\x1f\n" +
+	"\vpresence_ms\x18\b \x01(\rR\n" +
+	"presenceMsJ\x04\b\x04\x10\x05R\aservers\"<\n" +
 	"\x06Server\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\"\xd8\x02\n" +

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/fwvm"
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/probesign"
@@ -88,11 +89,11 @@ func TestPresenceFollows(t *testing.T) {
 		}
 	}
 	// Offline, nothing is tried.
-	p.follow(proofs, false, nil)
+	p.follow(proofs, false, nil, nil)
 	if started != 0 {
 		t.Fatal("tried without a network")
 	}
-	p.follow(proofs, true, nil)
+	p.follow(proofs, true, nil, nil)
 	release <- struct{}{}
 	wait()
 	<-woken
@@ -103,7 +104,7 @@ func TestPresenceFollows(t *testing.T) {
 	p.mu.Lock()
 	p.states["a"].at = time.Now().Add(-recheckPresence)
 	p.mu.Unlock()
-	p.follow(proofs, true, nil)
+	p.follow(proofs, true, nil, nil)
 	p.moved()
 	if p.verified("a") {
 		t.Fatal("proved on another network")
@@ -121,7 +122,7 @@ func TestPresenceFollows(t *testing.T) {
 		p.mu.Lock()
 		p.states["a"].at = time.Now().Add(-retryPresence)
 		p.mu.Unlock()
-		p.follow(proofs, true, nil)
+		p.follow(proofs, true, nil, nil)
 		select {
 		case release <- struct{}{}:
 		default:
@@ -137,7 +138,7 @@ func TestPresenceFollows(t *testing.T) {
 	// Another proof starts again.
 	other := pr
 	other.address = "10.1.2.4:443"
-	p.follow(map[string]proof{"a": other}, true, nil)
+	p.follow(map[string]proof{"a": other}, true, nil, nil)
 	release <- struct{}{}
 	wait()
 	mu.Lock()
@@ -554,5 +555,159 @@ func TestPresenceDisclosesNothing(t *testing.T) {
 	v := &agentv1.Vpn{Name: "Bureau", Reach: agentv1.Reach_REACH_OFFICE_ONLY, AllowedIps: []string{"10.20.0.0/16"}, ProbeUrl: "http://10.20.0.10:8080/acme/presence", ProbeSigner: signer}
 	if err := Validate(v); err == nil {
 		t.Fatal("a signed page with a path is accepted at the office")
+	}
+}
+
+// officeFixture is a computer proved at the office, its connection applied
+// there, and present, the answer of its page.
+func officeFixture(t *testing.T) (*Linux, *fakeFirewall, []*agentv1.Vpn, *atomic.Bool) {
+	t.Helper()
+	timesyncdConf = filepath.Join(t.TempDir(), "timesyncd.conf")
+	fw := &fakeFirewall{}
+	l := &Linux{Environments: []string{"debian"}, VM: &fakeVM{handshakes: map[string]int64{}}, Firewall: fw, NetworkVM: true,
+		UplinkAddress: func() string { return "192.168.1.20/24" },
+		Upstream:      func() ([]string, []string) { return []string{"192.168.1.1"}, nil },
+		Run:           func(context.Context, string, string, ...string) (string, error) { return "", nil },
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil
+		}}
+	present := &atomic.Bool{}
+	present.Store(true)
+	l.presence.check = func(context.Context, proof) bool { return present.Load() }
+	v := &agentv1.Vpn{Id: "010203040506", Name: "Bureau", Enabled: true, Reach: agentv1.Reach_REACH_OFFICE_ONLY,
+		AllowedIps: []string{"10.20.0.0/16"}, ProbeUrl: "https://10.20.0.10/", ProbeFingerprint: testPin,
+		Uses: []*agentv1.Use{{Environment: "debian"}}}
+	vpns := []*agentv1.Vpn{v}
+	if err := l.Apply(context.Background(), vpns); err != nil {
+		t.Fatal(err)
+	}
+	waitPresence(t, l, vpns)
+	if v.Link != "internal" || fw.plans[len(fw.plans)-1].Presence != 1 || fw.plans[len(fw.plans)-1].PresenceMs == 0 {
+		t.Fatalf("not at the office: %s, %v", v.Link, fw.plans[len(fw.plans)-1])
+	}
+	return l, fw, vpns, present
+}
+
+// A presence withdrawn while a plan that rests on it is being applied: the
+// plan is made again without it, and nothing fails.
+func TestPresenceWithdrawnDuringApply(t *testing.T) {
+	l, fw, vpns, present := officeFixture(t)
+	present.Store(false)
+	fw.during = func(p *fwvmv1.Plan) error {
+		if p.Presence != 0 {
+			l.Moved()
+			return fwvm.ErrWithdrawn
+		}
+		return nil
+	}
+	if err := l.Refresh(context.Background(), vpns); err != nil {
+		t.Fatal(err)
+	}
+	if last := fw.plans[len(fw.plans)-1]; !last.Closed || fw.cuts.Load() != 2 {
+		t.Fatalf("plan %v, withdrawal %d", last, fw.cuts.Load())
+	}
+	if err := l.Refresh(context.Background(), vpns); err != errNeedsApply {
+		t.Fatal(err)
+	}
+}
+
+// A page that no longer answers withdraws the direct access at once, before
+// the service is asked for a refresh, and a proof made again counts longer.
+func TestPresenceLostCutsFirst(t *testing.T) {
+	l, fw, vpns, present := officeFixture(t)
+	woken := make(chan uint64, 1)
+	recheck := func() {
+		l.presence.mu.Lock()
+		l.presence.states[vpns[0].Id].at = time.Now().Add(-recheckPresence)
+		l.presence.states[vpns[0].Id].proved = time.Now().Add(-recheckPresence)
+		l.presence.mu.Unlock()
+		if left := l.Plan(vpns).PresenceMs; left > 30000 {
+			t.Fatalf("an old proof counts %d ms", left)
+		}
+		if err := l.Refresh(context.Background(), vpns); err != nil && err != errNeedsApply {
+			t.Fatal(err)
+		}
+	}
+	l.Wake = func() { woken <- fw.cuts.Load() }
+	recheck()
+	for deadline := time.Now().Add(5 * time.Second); l.Plan(vpns).PresenceMs < 80000; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the presence proved again does not count longer")
+		}
+	}
+	present.Store(false)
+	recheck()
+	select {
+	case cut := <-woken:
+		if cut != 2 {
+			t.Fatalf("refresh asked before the cut (%d)", cut)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("loss not told")
+	}
+}
+
+// A change of network cuts the direct access while the service is busy, a
+// DNS not answering, and a tunnel fallen closes before any name is asked.
+func TestChangeOfNetworkWaitsForNothing(t *testing.T) {
+	l, fw, _, _ := officeFixture(t)
+	s, err := Open(filepath.Join(t.TempDir(), "vpns.pb"), []string{"debian"}, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	done := make(chan struct{})
+	go func() { s.NetworkChanged(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the change of network waits for the service")
+	}
+	s.mu.Unlock()
+	if fw.cuts.Load() != 2 {
+		t.Fatal("direct access not cut")
+	}
+}
+
+func TestTunnelDownClosesBeforeNames(t *testing.T) {
+	timesyncdConf = filepath.Join(t.TempDir(), "timesyncd.conf")
+	vm, fw := &fakeVM{handshakes: map[string]int64{}}, &fakeFirewall{}
+	asked := -1
+	l := &Linux{Environments: []string{"debian"}, VM: vm, Firewall: fw, NetworkVM: true,
+		UplinkAddress: func() string { return "192.168.1.20/24" },
+		Upstream:      func() ([]string, []string) { return []string{"192.168.1.1"}, nil },
+		Run:           func(context.Context, string, string, ...string) (string, error) { return "", nil },
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			if asked < 0 {
+				asked = len(fw.plans)
+			}
+			return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil
+		}}
+	v := testVPN()
+	l.clock.fallback = []string{"time.example.org"}
+	v.Id, v.Endpoint = "010203040506", "vpn.example.org:51820"
+	v.Uses = []*agentv1.Use{{Environment: "debian", Required: true}}
+	l.SetTunnelsOnly([]string{"debian"})
+	vpns := []*agentv1.Vpn{v}
+	if err := l.Apply(context.Background(), vpns); err != nil {
+		t.Fatal(err)
+	}
+	vm.handshakes[v.Id] = time.Now().Unix()
+	if err := l.Refresh(context.Background(), vpns); err != nil {
+		t.Fatal(err)
+	}
+	if fw.plans[len(fw.plans)-1].Environments[0].Closed {
+		t.Fatal("closed with its tunnel up")
+	}
+	// Down, its name and those of the time servers due again.
+	vm.handshakes[v.Id] = 0
+	l.Retry()
+	l.clock.at = time.Time{}
+	asked = -1
+	if err := l.Refresh(context.Background(), vpns); err != nil {
+		t.Fatal(err)
+	}
+	if asked < 1 || !fw.plans[asked-1].Environments[0].Closed {
+		t.Fatalf("a name asked before the plan that closes (%d)", asked)
 	}
 }

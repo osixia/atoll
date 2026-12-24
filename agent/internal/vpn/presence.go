@@ -140,9 +140,14 @@ type presence struct {
 	// network counts the changes of network: a check started on another
 	// one does not count.
 	network uint64
-	states  map[string]*presenceState
-	// wake asks the service for a refresh, when a presence changes.
+	// withdrawals counts the changes of network and the presences lost: a
+	// plan made before one of them no longer counts (fwvm.ErrWithdrawn).
+	withdrawals uint64
+	states      map[string]*presenceState
+	// wake asks the service for a refresh, when a presence changes; lost is
+	// told first, when one is lost, the number of those that still count.
 	wake func()
+	lost func(number uint64)
 	// check tries a proof; checkPresence by default. resolve asks the
 	// address of the server of a page to its DNS; resolveDirect by default.
 	check   func(context.Context, proof) bool
@@ -155,19 +160,50 @@ type presenceState struct {
 	checking bool
 	tries    int
 	at       time.Time
+	// proved is the start of the latest check that proved the presence.
+	proved time.Time
 	// learned is the address found for the page at the office, which the
 	// connection keeps (learned).
 	learned string
 }
 
-// moved forgets every presence: the computer is on another network.
-func (p *presence) moved() {
+// moved forgets every presence: the computer is on another network. It
+// gives the number of those that count from now on.
+func (p *presence) moved() uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.network++
+	p.withdrawals++
 	for _, s := range p.states {
 		s.verified, s.tries, s.at = false, 0, time.Time{}
 	}
+	return p.withdrawals + 1
+}
+
+// proven is what is proved at one time, by connection: until when its proof
+// counts without another, and the DNS of those whose page has a name, which
+// the computer asks directly there. number tells it from what was proved
+// before a withdrawal.
+type proven struct {
+	number    uint64
+	until     map[string]time.Time
+	resolvers map[string]string
+}
+
+func (p *presence) proven() proven {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := proven{number: p.withdrawals + 1, until: map[string]time.Time{}, resolvers: map[string]string{}}
+	for id, s := range p.states {
+		if !s.verified {
+			continue
+		}
+		out.until[id] = s.proved.Add(fwvm.PresenceTime)
+		if s.proof.name != "" && s.proof.resolver != "" {
+			out.resolvers[id] = s.proof.resolver
+		}
+	}
+	return out
 }
 
 // any tells whether the presence is proved for a connection.
@@ -192,12 +228,15 @@ func (p *presence) verified(id string) bool {
 
 // follow keeps the proofs, by connection, and starts the checks due; online,
 // the computer has a network to try them on; wake, if set, is told when a
-// presence changes.
-func (p *presence) follow(proofs map[string]proof, online bool, wake func()) {
+// presence changes, and lost, when one is lost.
+func (p *presence) follow(proofs map[string]proof, online bool, wake func(), lost func(uint64)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if wake != nil {
 		p.wake = wake
+	}
+	if lost != nil {
+		p.lost = lost
 	}
 	if p.states == nil {
 		p.states = map[string]*presenceState{}
@@ -229,7 +268,7 @@ func (p *presence) follow(proofs map[string]proof, online bool, wake func()) {
 		if !s.verified {
 			s.tries++
 		}
-		go p.run(id, s, pr, p.network, s.verified)
+		go p.run(id, s, pr, p.network, s.verified, s.at)
 	}
 }
 
@@ -237,7 +276,7 @@ func (p *presence) follow(proofs map[string]proof, online bool, wake func()) {
 // already, the page given by name is asked again to the DNS of its
 // connection, directly: a server moved is followed without the tunnel; the
 // name is never asked elsewhere (ARCHITECTURE.md 9.2).
-func (p *presence) run(id string, s *presenceState, pr proof, network uint64, proved bool) {
+func (p *presence) run(id string, s *presenceState, pr proof, network uint64, proved bool, began time.Time) {
 	check, resolve := p.check, p.resolve
 	if check == nil {
 		check = checkPresence
@@ -264,19 +303,27 @@ func (p *presence) run(id string, s *presenceState, pr proof, network uint64, pr
 	}
 	p.mu.Lock()
 	s.checking = false
-	changed := false
-	if p.states[id] == s && p.network == network && learned != "" && ok {
-		s.learned, changed = learned, true
+	changed, withdrawn := false, uint64(0)
+	if p.states[id] == s && p.network == network && ok {
+		s.proved = began
+		if learned != "" {
+			s.learned, changed = learned, true
+		}
 	}
 	if p.states[id] == s && p.network == network && s.verified != ok {
 		s.verified, changed = ok, true
 		if !ok {
 			// Lost: tried again as after a change of network.
 			s.tries = 1
+			p.withdrawals++
+			withdrawn = p.withdrawals + 1
 		}
 	}
-	wake := p.wake
+	wake, lost := p.wake, p.lost
 	p.mu.Unlock()
+	if withdrawn != 0 && lost != nil {
+		lost(withdrawn)
+	}
 	if changed && wake != nil {
 		wake()
 	}
@@ -298,20 +345,6 @@ func (p *presence) learned(id string) string {
 		return s.learned
 	}
 	return ""
-}
-
-// resolvers are the DNS of the connections proved at the office whose page
-// has a name, by connection, which the computer asks directly there.
-func (p *presence) resolvers() map[string]string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	out := map[string]string{}
-	for id, s := range p.states {
-		if s.verified && s.proof.name != "" && s.proof.resolver != "" {
-			out[id] = s.proof.resolver
-		}
-	}
-	return out
 }
 
 // resolveDirect asks the address of the server of the page of pr to the DNS
@@ -451,12 +484,36 @@ func (l *Linux) followPresence(vpns []*agentv1.Vpn) {
 		}
 	}
 	online := l.UplinkAddress != nil && l.UplinkAddress() != ""
-	l.presence.follow(l.proofs(vpns), online, l.Wake)
+	l.presence.follow(l.proofs(vpns), online, l.Wake, l.withdraw)
 }
 
 // Moved tells that the computer is on another network: no presence counts
-// until proved again.
-func (l *Linux) Moved() { l.presence.moved() }
+// until proved again, and what rested on one is cut at once, whatever the
+// service waits for (ARCHITECTURE.md 9.2). It needs no lock.
+func (l *Linux) Moved() { l.withdraw(l.presence.moved()) }
+
+// withdraw cuts what rests on the presences before number. Not cut, the
+// next plan, which no longer rests on them, cuts it or closes everything.
+func (l *Linux) withdraw(number uint64) {
+	if l.Firewall == nil {
+		return
+	}
+	if err := l.Firewall.Withdraw(number); err != nil {
+		log.Printf("network: direct access not cut: %v", err)
+	}
+}
+
+// applyPlan has the firewall VM apply the plan of vpns. A presence withdrawn
+// while it was made or applied, it is made again without it: not a failure,
+// the direct access is cut already.
+func (l *Linux) applyPlan(ctx context.Context, vpns []*agentv1.Vpn) error {
+	for {
+		err := l.Firewall.Apply(ctx, l.Plan(vpns))
+		if !errors.Is(err, fwvm.ErrWithdrawn) || errors.Is(err, fwvm.ErrIsolation) || ctx.Err() != nil {
+			return err
+		}
+	}
+}
 
 // AtOffice tells whether a connection proves the presence of the computer
 // on the network of its organisation now (ARCHITECTURE.md 9.2).

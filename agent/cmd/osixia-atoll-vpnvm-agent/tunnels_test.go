@@ -161,3 +161,50 @@ func TestForwardFromTunnelToClearOnly(t *testing.T) {
 		}
 	}
 }
+
+// The same connection passed from WireGuard to IKEv2, or back, has its
+// interface made again, of its new type, while nothing is routed to it.
+func TestInterfaceMadeAgainForAnotherKind(t *testing.T) {
+	swanctlDir = t.TempDir()
+	kinds, routed := map[string]string{}, 0
+	v := &tunnels{changed: make(chan struct{}, 1), forget: func([]netip.Addr) error { return nil }}
+	v.vici = fakeCharon(t, func() []*viciSection { return nil })
+	v.command = func(path, input string, args ...string) (string, error) {
+		if path != ip || len(args) < 2 {
+			return "", nil
+		}
+		value := func(name string) string { return args[slices.Index(args, name)+1] }
+		switch args[0] + " " + args[1] {
+		case "rule add":
+			routed++
+		case "rule del":
+			routed--
+		case "link show":
+			if kinds[value("dev")] == "" {
+				return "", errors.New("no such device")
+			}
+		case "link add":
+			kinds[value("dev")] = value("type")
+		case "link del":
+			if routed != 0 {
+				t.Error("interface removed while still routed")
+			}
+			delete(kinds, value("dev"))
+		}
+		return "", nil
+	}
+	ike := ikeTunnel()
+	wireguard := &vpnvmv1.Tunnel{Id: ike.Id, Endpoint: "198.51.100.7:51820", Addresses: []string{"10.9.0.2/32"}, AllowedIps: []string{"10.9.0.0/24"},
+		PrivateKey: make([]byte, 32), PeerKey: make([]byte, 32), Sources: []string{"10.203.0.2"}}
+	for i, c := range []struct {
+		tunnel *vpnvmv1.Tunnel
+		want   string
+	}{{wireguard, "wireguard"}, {ike, "vti"}, {wireguard, "wireguard"}} {
+		if err := v.apply(&vpnvmv1.Config{Generation: uint64(i + 1), Tunnels: []*vpnvmv1.Tunnel{c.tunnel}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := kinds[vpnvm.Interface(ike.Id)]; got != c.want {
+			t.Fatalf("step %d: interface of type %q, want %q", i, got, c.want)
+		}
+	}
+}

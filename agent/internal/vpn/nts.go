@@ -28,6 +28,11 @@ type ntsState struct {
 	retry       time.Time
 }
 
+// otherTimeServers tells whether selectTimeServers has a list to retire.
+func (l *Linux) otherTimeServers() bool {
+	return l.TimeServers != nil && !slices.Equal(l.clock.names, l.TimeServers())
+}
+
 // Retire the former list before opening even the bootstrap plan. At agent
 // start the service may still be using an earlier configuration.
 func (l *Linux) selectTimeServers(ctx context.Context) error {

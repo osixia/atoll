@@ -63,7 +63,7 @@ func TestValidateWebNetwork(t *testing.T) {
 // organisation declares, all for a connection that carries everything, but
 // not the addresses of a link alone nor multicast; its pages are private.
 func TestValidateInternal(t *testing.T) {
-	ok := &fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 0, Internal: []string{"10.20.0.0/16", "100.64.0.0/10", "198.51.100.0/24", "0.0.0.0/0"}, Probes: []string{"10.20.0.10:443", "100.64.1.2:8443"},
+	ok := &fwvmv1.Plan{Presence: 1, Environments: []*fwvmv1.Environment{{Index: 0, Internal: []string{"10.20.0.0/16", "100.64.0.0/10", "198.51.100.0/24", "0.0.0.0/0"}, Probes: []string{"10.20.0.10:443", "100.64.1.2:8443"},
 		Dns: []*fwvmv1.DnsRoute{{Domain: ".", Server: "198.51.100.53", Internal: true}}}}}
 	if err := Validate(ok); err != nil {
 		t.Fatal(err)
@@ -77,8 +77,28 @@ func TestValidateInternal(t *testing.T) {
 		"multicast DNS":      {Dns: []*fwvmv1.DnsRoute{{Domain: ".", Server: "224.0.0.251", Internal: true}}},
 		"direct internal":    {Dns: []*fwvmv1.DnsRoute{{Domain: "vpn.example.org", Direct: true, Internal: true}}},
 	} {
-		if err := Validate(&fwvmv1.Plan{Environments: []*fwvmv1.Environment{e}}); err == nil {
+		if err := Validate(&fwvmv1.Plan{Presence: 1, Environments: []*fwvmv1.Environment{e}}); err == nil {
 			t.Errorf("%s accepted", name)
+		}
+	}
+	// Nothing directly without the presence it rests on.
+	for name, e := range map[string]*fwvmv1.Environment{
+		"destination": {Internal: []string{"10.20.0.0/16"}},
+		"names":       {Dns: []*fwvmv1.DnsRoute{{Domain: ".", Server: "10.20.0.53", Internal: true}}},
+		"DNS":         {Direct: []string{"10.20.0.53:53"}},
+	} {
+		p := &fwvmv1.Plan{Environments: []*fwvmv1.Environment{e}}
+		if Validate(p) == nil {
+			t.Errorf("%s accepted without presence", name)
+		}
+		p.Presence = 1
+		if err := Validate(p); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		p = Withdrawn(p)
+		p.Presence = 0
+		if e := p.Environments[0]; len(e.Internal)+len(e.Direct) != 0 || len(e.Dns) == 1 && !e.Dns[0].Shut {
+			t.Errorf("%s left once withdrawn: %v", name, e)
 		}
 	}
 }

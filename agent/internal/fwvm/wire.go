@@ -10,10 +10,12 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"net/netip"
 	"slices"
+	"time"
 
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/gate"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
+	"google.golang.org/protobuf/proto"
 )
 
 // Port is the name of the virtio-serial port between the VM and osixia-atoll-agent.
@@ -56,6 +58,9 @@ const (
 func Validate(p *fwvmv1.Plan) error {
 	if len(p.Environments) > MaxEnvironments || len(p.TunnelServers) > maxServers || len(p.Resolvers) > maxResolvers {
 		return errors.New("plan too large")
+	}
+	if p.Presence == 0 && onSite(p) {
+		return errors.New("direct access without presence")
 	}
 	seen := map[uint32]bool{}
 	for _, e := range p.Environments {
@@ -145,6 +150,44 @@ func Validate(p *fwvmv1.Plan) error {
 		}
 	}
 	return nil
+}
+
+// PresenceTime is how long a proof of presence counts in the VM, from the
+// start of its check: proved again every minute, it leaves room for a slow
+// check and refresh; without osixia-atoll-agent, what rests on it ends with it
+// (ARCHITECTURE.md 9.2).
+const PresenceTime = 90 * time.Second
+
+// directDNS tells whether d, a direct destination, is a DNS: that of a
+// connection the computer is proved on the network of, the time servers
+// being the only others (vpn.Linux.Plan).
+func directDNS(d string) bool {
+	a, err := netip.ParseAddrPort(d)
+	return err == nil && a.Port() == 53
+}
+
+// onSite tells whether something of p rests on a presence.
+func onSite(p *fwvmv1.Plan) bool {
+	return slices.ContainsFunc(p.Environments, func(e *fwvmv1.Environment) bool {
+		return len(e.Internal) != 0 || slices.ContainsFunc(e.Direct, directDNS) ||
+			slices.ContainsFunc(e.Dns, func(r *fwvmv1.DnsRoute) bool { return r.Internal })
+	})
+}
+
+// Withdrawn is p once its presence no longer counts: what rested on it is
+// refused, never sent elsewhere, an environment kept within its tunnels
+// closes, and the rest stays.
+func Withdrawn(p *fwvmv1.Plan) *fwvmv1.Plan {
+	p = proto.Clone(p).(*fwvmv1.Plan)
+	for _, e := range p.Environments {
+		e.Closed = e.Closed || e.Required && len(e.Internal) != 0
+		e.Shut, e.Internal = append(e.Shut, e.Internal...), nil
+		e.Direct = slices.DeleteFunc(e.Direct, directDNS)
+		for _, r := range e.Dns {
+			r.Shut = r.Shut || r.Internal
+		}
+	}
+	return p
 }
 
 // privateNetworks are where a local network may be.

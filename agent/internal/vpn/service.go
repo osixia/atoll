@@ -60,7 +60,7 @@ type Driver interface {
 	// again as little as at their first try.
 	Retry()
 	// Moved tells that the computer is on another network: no presence at
-	// the office counts until proved again.
+	// the office counts until proved again. It needs no lock.
 	Moved()
 }
 
@@ -965,10 +965,6 @@ func (s *Service) Wake() {
 	}
 }
 
-// NetworkChanged tells that the computer joined another network, got
-// another address, or that its network now lets it out, after the page of a
-// portal: the tunnels down try again at once (ARCHITECTURE.md 9.3). It
-// does not wait for a change in progress.
 // AtOffice tells whether a private network proves the presence of the
 // computer on the network of its organisation now (ARCHITECTURE.md 9.2);
 // never with a driver that cannot prove it.
@@ -977,7 +973,13 @@ func (s *Service) AtOffice() bool {
 	return ok && d.AtOffice()
 }
 
+// NetworkChanged tells that the computer joined another network, got
+// another address, or that its network now lets it out, after the page of a
+// portal: the direct access at the office is cut when it returns
+// (ARCHITECTURE.md 9.2), and the tunnels down try again at once (9.3). It
+// does not wait for a change in progress.
 func (s *Service) NetworkChanged() {
+	s.driver.Moved()
 	s.retry.Store(true)
 	s.Wake()
 }
@@ -1013,7 +1015,6 @@ func (s *Service) Run(ctx context.Context) error {
 		s.mu.Lock()
 		before := s.snapshot()
 		if s.retry.Swap(false) {
-			s.driver.Moved()
 			s.driver.Retry()
 		}
 		if s.dropUnsaved || s.markUnsaved {

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -164,4 +165,71 @@ func TestLinksForgetTrackedConnections(t *testing.T) {
 	step(plan(5, 0, 1), false, "open with 1")
 	// A closed plan changes no link.
 	step(&fwvmv1.Plan{Generation: 6, Closed: true}, false, "close", "close")
+}
+
+// Without osixia-atoll-agent, what rests on the presence closes by itself
+// once it no longer counts; given again in time, it stays, nothing applied
+// again, and given again later, it opens again.
+func TestDirectAccessExpires(t *testing.T) {
+	var mu sync.Mutex
+	rules, writes := "", 0
+	f := &firewall{gate: &gate.Gate{Links: gate.Indices(1), Uplink: "at-fwu", Run: func(_ context.Context, path, input string, _ ...string) (string, error) {
+		if path == "/usr/sbin/nft" {
+			mu.Lock()
+			rules, writes = input, writes+1
+			mu.Unlock()
+		}
+		return "", nil
+	}}}
+	open := func() (bool, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(rules, "ip daddr 10.20.0.0/16 accept"), writes
+	}
+	plan := func(ms uint32) *fwvmv1.Plan {
+		return &fwvmv1.Plan{Generation: 3, Presence: 1, PresenceMs: ms, Resolvers: []string{"192.0.2.53"}, Environments: []*fwvmv1.Environment{
+			{Index: 0, Internal: []string{"10.20.0.0/16"}, Dns: []*fwvmv1.DnsRoute{{Domain: ".", Server: "10.20.0.53", Internal: true}}}}}
+	}
+	expired := func() {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			// status waits for the change in progress.
+			s := f.status().GetStatus()
+			if up, _ := open(); !up && f.plan.Load() != nil {
+				if s.Generation != 3 || s.Failed || gate.PlanRoute(f.plan.Load, 0)("intranet.example").Address != "" {
+					t.Fatalf("withdrawn: %v", s)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the direct access stays open")
+			}
+		}
+	}
+	f.give(plan(60000))
+	if up, _ := open(); !up {
+		t.Fatal("not open")
+	}
+	_, before := open()
+	f.give(plan(150))
+	if up, n := open(); !up || n != before {
+		t.Fatal("a presence proved again applies everything again")
+	}
+	expired()
+	f.give(plan(60000))
+	if up, _ := open(); !up {
+		t.Fatal("proved again, not open")
+	}
+	// A plan without presence is not touched by the former expiry.
+	f.give(plan(50))
+	f.give(&fwvmv1.Plan{Generation: 4, Environments: []*fwvmv1.Environment{{Index: 0}}})
+	_, before = open()
+	time.Sleep(100 * time.Millisecond)
+	if _, n := open(); n != before {
+		t.Fatal("expiry of a former plan")
+	}
+	f.give(plan(0))
+	if up, _ := open(); up {
+		t.Fatal("opened without any time left")
+	}
 }

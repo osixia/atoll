@@ -28,6 +28,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/vminit"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	"github.com/osixia/atoll/contracts/frame"
+	"google.golang.org/protobuf/proto"
 )
 
 // ip and nft, of iproute2 and nftables (scripts/build-fwvm.sh), where
@@ -174,6 +175,13 @@ type firewall struct {
 	services   *guestServices
 	generation uint64
 	failed     bool
+	// wanted is the latest plan given; until, on the clock no change of the
+	// time moves, when the presence it rests on stops counting, which expiry
+	// waits for (expire); withdrawn, that it did.
+	wanted    *fwvmv1.Plan
+	until     time.Time
+	expiry    *time.Timer
+	withdrawn bool
 	// stale are the links whose tracked connections are to be forgotten,
 	// those that entered or left the plan (ARCHITECTURE.md 12.10), until
 	// done; forget does it, conntrack.Forget but in tests. The links of
@@ -184,10 +192,52 @@ type firewall struct {
 	plugged func(int) bool
 }
 
-// apply applies plan, or keeps everything closed if it is invalid or fails.
-func (f *firewall) apply(plan *fwvmv1.Plan) {
+// give applies plan until its presence, if it rests on one, stops counting:
+// given again meanwhile, its presence proved again, it only counts longer.
+// Without osixia-atoll-agent, stopped or stuck, nothing goes directly by a
+// network nobody checks (ARCHITECTURE.md 9.2).
+func (f *firewall) give(plan *fwvmv1.Plan) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	left := min(time.Duration(plan.PresenceMs)*time.Millisecond, fwvm.PresenceTime)
+	plan.PresenceMs = 0
+	same := !f.failed && !f.withdrawn && proto.Equal(plan, f.wanted)
+	if f.expiry != nil {
+		f.expiry.Stop()
+		f.expiry = nil
+	}
+	f.wanted, f.withdrawn = plan, false
+	if plan.Presence != 0 {
+		f.until = time.Now().Add(left)
+		if left == 0 {
+			f.withdrawn = true
+			f.apply(fwvm.Withdrawn(plan))
+			return
+		}
+		f.expiry = time.AfterFunc(left, f.expire)
+		if same {
+			return
+		}
+	}
+	f.apply(plan)
+}
+
+// expire withdraws what rests on the presence of the plan wanted, unless it
+// was given again meanwhile; failed, everything is closed already.
+func (f *firewall) expire() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failed || f.withdrawn || f.wanted.Presence == 0 || time.Now().Before(f.until) {
+		return
+	}
+	log.Printf("plan %d: presence not proved again, direct access withdrawn", f.wanted.Generation)
+	f.withdrawn = true
+	f.apply(fwvm.Withdrawn(f.wanted))
+}
+
+// apply applies plan, or keeps everything closed if it is invalid or fails;
+// with f.mu held.
+func (f *firewall) apply(plan *fwvmv1.Plan) {
 	// A link plugged or unplugged first: the plan then applies whole, never
 	// as a widening of the former one.
 	err := fwvm.Validate(plan)
@@ -288,7 +338,7 @@ func serve(hello *fwvmv1.VmMessage, f *firewall) error {
 				failed <- errors.New("empty message")
 				return
 			}
-			f.apply(plan)
+			f.give(plan)
 			if err := send(f.status()); err != nil {
 				failed <- err
 				return

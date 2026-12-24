@@ -62,6 +62,16 @@ message Plan {
   // The servers of the tunnels, the only destinations of the encrypted side
   // of the VPN VM.
   repeated Server tunnel_servers = 6;
+  // Which proof of presence what the plan opens directly by the network
+  // rests on (Environment.internal, DnsRoute.internal, a DNS of
+  // Environment.direct), 0 without any; another after each withdrawal
+  // (ARCHITECTURE.md 9.2).
+  uint64 presence = 7;
+  // How long that proof still counts from the reception of the plan, in
+  // milliseconds, at most fwvm.PresenceTime: then the VM withdraws what
+  // rests on it by itself, unless osixia-atoll-agent gave the same plan again
+  // meanwhile, under the same generation.
+  uint32 presence_ms = 8;
 }
 
 // Server is where the VPN VM sends the encrypted packets of a tunnel.

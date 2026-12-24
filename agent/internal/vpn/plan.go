@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
@@ -31,7 +32,26 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 	if vpns == nil {
 		return &fwvmv1.Plan{Closed: true}
 	}
+	// At the office by a presence withdrawn since: everything closed until
+	// the connections follow, at the refresh its withdrawal asked for.
+	proven := l.presence.proven()
 	p := &fwvmv1.Plan{}
+	var until time.Time
+	for _, v := range vpns {
+		if v.Link != "internal" {
+			continue
+		}
+		at, ok := proven.until[v.Id]
+		if !ok {
+			return &fwvmv1.Plan{Closed: true}
+		}
+		if p.Presence == 0 || at.Before(until) {
+			p.Presence, until = proven.number, at
+		}
+	}
+	if p.Presence != 0 {
+		p.PresenceMs = uint32(max(time.Until(until), 0) / time.Millisecond)
+	}
 	for i, env := range l.all() {
 		if env == "" {
 			continue
@@ -87,7 +107,7 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 		}
 		e.Dns = append(e.Dns, all...)
 		if env == HostEnvironment {
-			l.exceptions(e, vpns)
+			l.exceptions(e, vpns, proven.resolvers)
 		}
 		p.Environments = append(p.Environments, e)
 	}
@@ -157,7 +177,7 @@ func (l *Linux) all() []string {
 // which it resolves for the VPN VM, and the time, without which the
 // certificates fail and the servers refuse the handshake (ARCHITECTURE.md
 // 11.6.3). On the ISO chrony authenticates time even outside the tunnels.
-func (l *Linux) exceptions(e *fwvmv1.Environment, vpns []*agentv1.Vpn) {
+func (l *Linux) exceptions(e *fwvmv1.Environment, vpns []*agentv1.Vpn, resolvers map[string]string) {
 	names := map[string]bool{}
 	for _, v := range vpns {
 		if host, _, err := net.SplitHostPort(v.Endpoint); err == nil {
@@ -185,11 +205,10 @@ func (l *Linux) exceptions(e *fwvmv1.Environment, vpns []*agentv1.Vpn) {
 	}
 	// At the office only, the DNS of the connections whose page has a name,
 	// which osixia-atoll-agent asks directly to follow a server moved.
-	// Those of the connections applied at the office only, as the rest of
-	// the plan.
+	// Those of the connections at the office in this plan only.
 	open := map[string]bool{}
-	for id, r := range l.presence.resolvers() {
-		if l.applied[id] == "internal" {
+	for _, v := range vpns {
+		if r := resolvers[v.Id]; r != "" && v.Link == "internal" {
 			open[r] = true
 		}
 	}

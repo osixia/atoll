@@ -139,7 +139,15 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 	}
 	if t.config != nil {
 		for _, old := range t.config.Tunnels {
-			if !slices.ContainsFunc(config.Tunnels, func(n *vpnvmv1.Tunnel) bool { return n.Id == old.Id }) {
+			i := slices.IndexFunc(config.Tunnels, func(n *vpnvmv1.Tunnel) bool { return n.Id == old.Id })
+			// Between WireGuard and IKEv2, its interface is of another type:
+			// made again, unless its former tunnel never had it.
+			gone := i < 0
+			if !gone && ikeKind(old) != ikeKind(config.Tunnels[i]) {
+				_, err := t.run(ip, "", "link", "show", "dev", vpnvm.Interface(old.Id))
+				gone = err == nil
+			}
+			if gone {
 				if _, err := t.run(ip, "", "link", "del", "dev", vpnvm.Interface(old.Id)); err != nil {
 					return err
 				}

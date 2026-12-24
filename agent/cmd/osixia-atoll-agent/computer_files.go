@@ -7,7 +7,6 @@ import (
 	"log"
 	"net"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -143,22 +142,20 @@ func (c *computerFiles) Files(extensions []string, maxSize uint64) ([]*usbvmv1.F
 	if len(list.Files) > 256 || len(list.Unreadable) > 127 {
 		return nil, nil, errComputerSilent
 	}
-	for _, f := range list.Files {
-		if usbvm.CheckFile(f.BusId, f.Path) != nil || f.Size > maxSize ||
-			!slices.ContainsFunc(extensions, func(e string) bool { return strings.HasSuffix(strings.ToLower(f.Path), e) }) {
-			return nil, nil, errComputerSilent
-		}
+	files, err := usbvm.CheckFiles(list.Files, extensions, maxSize)
+	if err != nil {
+		return nil, nil, errComputerSilent
 	}
 	if slices.ContainsFunc(list.Unreadable, func(b string) bool { return !usbvm.ValidBusID(b) }) {
 		return nil, nil, errComputerSilent
 	}
-	for _, f := range list.Files {
+	for _, f := range files {
 		f.BusId = c.ref(f.BusId)
 	}
 	for i, b := range list.Unreadable {
 		list.Unreadable[i] = c.ref(b)
 	}
-	return list.Files, list.Unreadable, nil
+	return files, list.Unreadable, nil
 }
 
 // ref is the reference of the key busID plugged in now (agentipc.USBRef).

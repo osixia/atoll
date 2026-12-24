@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -316,7 +317,37 @@ func dialVM(cid uint32, request *usbvmv1.HostRequest) (*os.File, error) {
 	return dialVMContext(context.Background(), cid, request)
 }
 
+// dialWithin bounds the opening of a stream, its request written: a VM that
+// does not read holds nobody.
+const dialWithin = 10 * time.Second
+
 func dialVMContext(ctx context.Context, cid uint32, request *usbvmv1.HostRequest) (*os.File, error) {
+	return openStream(ctx, dialWithin, func(ctx context.Context) (*os.File, error) { return connectVM(ctx, cid) }, request)
+}
+
+// openStream connects, then writes request, within that time in all; the
+// stream lasts past it.
+func openStream(ctx context.Context, within time.Duration, connect func(context.Context) (*os.File, error), request *usbvmv1.HostRequest) (*os.File, error) {
+	ctx, cancel := context.WithTimeout(ctx, within)
+	defer cancel()
+	vm, err := connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { vm.Close() })
+	err = frame.Write(vm, request, MaxFile)
+	if !stop() {
+		err = ctx.Err()
+	}
+	if err != nil {
+		vm.Close()
+		return nil, err
+	}
+	return vm, nil
+}
+
+// connectVM opens a stream to the VM.
+func connectVM(ctx context.Context, cid uint32) (*os.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -328,18 +359,12 @@ func dialVMContext(ctx context.Context, cid uint32, request *usbvmv1.HostRequest
 		return nil, err
 	}
 	// Interrupt a pending connection without racing reuse of the descriptor.
-	if ctx.Done() != nil {
-		done := make(chan struct{})
-		stop := context.AfterFunc(ctx, func() { _ = unix.Shutdown(fd, unix.SHUT_RDWR); close(done) })
-		err = unix.Connect(fd, &unix.SockaddrVM{CID: cid, Port: StreamPort})
-		if !stop() {
-			<-done
-		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-	} else {
-		err = unix.Connect(fd, &unix.SockaddrVM{CID: cid, Port: StreamPort})
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = unix.Shutdown(fd, unix.SHUT_RDWR); close(done) })
+	err = unix.Connect(fd, &unix.SockaddrVM{CID: cid, Port: StreamPort})
+	if !stop() {
+		<-done
+		err = ctx.Err()
 	}
 	if err != nil {
 		unix.Close(fd)
@@ -351,20 +376,7 @@ func dialVMContext(ctx context.Context, cid uint32, request *usbvmv1.HostRequest
 		unix.Close(fd)
 		return nil, err
 	}
-	vm := os.NewFile(uintptr(fd), "vsock")
-	var stop func() bool
-	if ctx.Done() != nil {
-		stop = context.AfterFunc(ctx, func() { vm.Close() })
-	}
-	err = frame.Write(vm, request, MaxFile)
-	if stop != nil && (!stop() || ctx.Err() != nil) {
-		err = ctx.Err()
-	}
-	if err != nil {
-		vm.Close()
-		return nil, err
-	}
-	return vm, nil
+	return os.NewFile(uintptr(fd), "vsock"), nil
 }
 
 // splice copies a and b into each other until either ends, then closes both;

@@ -49,13 +49,13 @@ func (m *Manager) Files(extensions []string, maxSize uint64) (files []*usbvmv1.F
 	if len(list.Files) > maxFiles || len(list.Unreadable) > maxDevices {
 		return nil, nil, errors.New("too many files")
 	}
+	listed, err := CheckFiles(list.Files, extensions, maxSize)
+	if err != nil {
+		return nil, nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, f := range list.Files {
-		if err := checkFile(f.BusId, f.Path); err != nil || !ValidBusID(f.BusId) || f.Size > maxSize ||
-			!slices.ContainsFunc(extensions, func(e string) bool { return strings.HasSuffix(strings.ToLower(f.Path), e) }) {
-			return nil, nil, fmt.Errorf("file %q: invalid", f.Path)
-		}
+	for _, f := range listed {
 		if m.held(f.BusId) {
 			continue
 		}
@@ -213,12 +213,42 @@ func (m *Manager) ask(ref string, request *usbvmv1.HostRequest, answer proto.Mes
 // partition, then a path inside it.
 func CheckFile(busID, filePath string) error { return checkFile(busID, filePath) }
 
+// PrintablePath tells whether the name of a file can be shown. A file of a
+// key named otherwise, by a no-break space for instance, is left out of its
+// list, alone: the others stay readable.
+func PrintablePath(filePath string) bool {
+	return strings.IndexFunc(filePath, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
 func checkFile(ref, filePath string) error {
+	if !PrintablePath(filePath) {
+		return errors.New("invalid path")
+	}
+	return checkPlace(ref, filePath)
+}
+
+// CheckFiles checks a list of files asked by extensions and maxSize: one out
+// of what was asked refuses it whole, one whose name does not print is left
+// out alone.
+func CheckFiles(list []*usbvmv1.File, extensions []string, maxSize uint64) (files []*usbvmv1.File, err error) {
+	for _, f := range list {
+		if checkPlace(f.BusId, f.Path) != nil || !ValidBusID(f.BusId) || f.Size > maxSize ||
+			!slices.ContainsFunc(extensions, func(e string) bool { return strings.HasSuffix(strings.ToLower(f.Path), e) }) {
+			return nil, fmt.Errorf("file %q: invalid", f.Path)
+		}
+		if PrintablePath(f.Path) {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
+
+// checkPlace is checkFile whatever the name prints.
+func checkPlace(ref, filePath string) error {
 	busID, _ := agentipc.CutUSBRef(ref)
 	partition, rel, ok := strings.Cut(filePath, "/")
 	if !ValidBusID(busID) || !ok || len(filePath) > maxPath || partition == "" || path.Clean(rel) != rel ||
-		rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") ||
-		strings.IndexFunc(filePath, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
 		return errors.New("invalid path")
 	}
 	return nil

@@ -323,9 +323,29 @@ func (s *fileSends) stopRefused() {
 	}
 }
 
+// syncDirectory has the names of a directory survive a power cut; tests
+// replace it.
+var syncDirectory = syncTransferDirectory
+
+// writeAtomic writes data in path, whole or not at all, and kept once it
+// returns. An error on the very last step, the directory not synchronised,
+// leaves the new content in place, which a power cut may undo.
 func writeAtomic(path string, data []byte) error {
+	// The directories to make, kept too once made.
+	var parents []string
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		parents = append(parents, filepath.Dir(dir))
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
+	}
+	for _, dir := range parents {
+		if err := syncDirectory(dir); err != nil {
+			return err
+		}
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".file-sending-")
 	if err != nil {
@@ -343,7 +363,10 @@ func writeAtomic(path string, data []byte) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), path)
+	if err := os.Rename(file.Name(), path); err != nil {
+		return err
+	}
+	return syncDirectory(filepath.Dir(path))
 }
 
 // Reasons of a refused or stopped send in the journal (ARCHITECTURE.md

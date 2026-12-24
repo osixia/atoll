@@ -6,9 +6,11 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/fwvm"
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
@@ -120,10 +122,24 @@ func TestTunnelsInTheVM(t *testing.T) {
 type fakeFirewall struct {
 	plans []*fwvmv1.Plan
 	fail  bool
+	// cuts are the withdrawals, during, if set, what an Apply runs before
+	// its end.
+	cuts   atomic.Uint64
+	during func(*fwvmv1.Plan) error
 }
+
+func (f *fakeFirewall) Withdraw(number uint64) error { f.cuts.Store(number); return nil }
 
 func (f *fakeFirewall) Apply(_ context.Context, p *fwvmv1.Plan) error {
 	f.plans = append(f.plans, p)
+	if err := fwvm.Validate(p); err != nil {
+		return err
+	}
+	if f.during != nil {
+		if err := f.during(p); err != nil {
+			return err
+		}
+	}
 	if f.fail && !p.Closed {
 		return errors.New("plan not applied")
 	}

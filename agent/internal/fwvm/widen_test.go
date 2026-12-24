@@ -2,6 +2,8 @@ package fwvm
 
 import (
 	"context"
+	"errors"
+	"net"
 	"testing"
 	"time"
 
@@ -103,5 +105,104 @@ func TestApplyCutsOnlyToTakeAway(t *testing.T) {
 	apply(widenBase())
 	if cuts() != first+len(paths) {
 		t.Fatalf("a plan that takes away reopened %d paths", cuts()-first)
+	}
+}
+
+func onSitePlan(ms uint32) *fwvmv1.Plan {
+	p := widenBase()
+	p.Presence, p.PresenceMs, p.Environments[0].Internal = 1, ms, []string{"10.20.0.0/16"}
+	return p
+}
+
+// confirm answers the next plan the VM gets as applied.
+func confirm(t *testing.T, m *Manager, vm net.Conn) *fwvmv1.Plan {
+	t.Helper()
+	p := readControlPlan(t, vm)
+	if err := m.record(m.port, &fwvmv1.Status{Generation: p.Generation}); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A presence withdrawn cuts the paths at once, while an Apply holds the
+// control lock, waiting for the VM; its plan never opens them again, a plan
+// without it does, on the same VM.
+func TestWithdrawCutsDuringApply(t *testing.T) {
+	for name, next := range map[string]*fwvmv1.Plan{"widening": func() *fwvmv1.Plan {
+		p := onSitePlan(60000)
+		p.Environments[0].Local = true
+		return p
+	}(), "narrowing": func() *fwvmv1.Plan {
+		p := onSitePlan(60000)
+		p.Resolvers = nil
+		return p
+	}()} {
+		t.Run(name, func(t *testing.T) {
+			m, vm, states := newControlManager(t)
+			ctx := context.Background()
+			done := make(chan error, 1)
+			go func() { done <- m.Apply(ctx, onSitePlan(60000)) }()
+			confirm(t, m, vm)
+			result(t, done, false)
+			go func() { done <- m.Apply(ctx, next) }()
+			sent := readControlPlan(t, vm)
+			if err := m.Withdraw(2); err != nil {
+				t.Fatal(err)
+			}
+			states.closed(t)
+			if err := m.record(m.port, &fwvmv1.Status{Generation: sent.Generation}); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; !errors.Is(err, ErrWithdrawn) {
+				t.Fatalf("plan of a presence withdrawn: %v", err)
+			}
+			if err := m.Apply(ctx, onSitePlan(60000)); !errors.Is(err, ErrWithdrawn) {
+				t.Fatalf("again: %v", err)
+			}
+			states.closed(t)
+			go func() { done <- m.Apply(ctx, widenBase()) }()
+			confirm(t, m, vm)
+			result(t, done, false)
+			states.mu.Lock()
+			opened := states.up[Uplink]
+			states.mu.Unlock()
+			if !opened {
+				t.Fatal("not opened again without the presence")
+			}
+			// Nothing rests on a presence: nothing to cut.
+			if err := m.Withdraw(3); err != nil {
+				t.Fatal(err)
+			}
+			states.mu.Lock()
+			defer states.mu.Unlock()
+			if !states.up[Uplink] {
+				t.Fatal("cut without direct access")
+			}
+		})
+	}
+}
+
+// Proved again, the presence is given again to the VM, the paths untouched;
+// without a new proof, the same plan sends nothing.
+func TestPresenceProvedAgain(t *testing.T) {
+	m, vm, states := newControlManager(t)
+	ctx := context.Background()
+	done := make(chan error, 1)
+	go func() { done <- m.Apply(ctx, onSitePlan(30000)) }()
+	first := confirm(t, m, vm)
+	result(t, done, false)
+	if first.PresenceMs == 0 || first.PresenceMs > 30000 {
+		t.Fatalf("%d ms", first.PresenceMs)
+	}
+	opened := states.opened
+	// net.Pipe has no buffer: a message nobody reads would block.
+	if err := m.Apply(ctx, onSitePlan(29000)); err != nil {
+		t.Fatal(err)
+	}
+	go func() { done <- m.Apply(ctx, onSitePlan(80000)) }()
+	again := readControlPlan(t, vm)
+	result(t, done, false)
+	if again.Generation != first.Generation || again.PresenceMs < 60000 || states.opened != opened {
+		t.Fatalf("generation %d then %d, %d ms, %d openings", first.Generation, again.Generation, again.PresenceMs, states.opened-opened)
 	}
 }

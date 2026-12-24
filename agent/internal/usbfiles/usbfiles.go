@@ -222,7 +222,7 @@ func (s *Store) list(r *usbvmv1.ListFiles) *usbvmv1.FileList {
 				return nil
 			}
 			full := p.Name + "/" + filepath.ToSlash(rel)
-			if !d.Type().IsRegular() || len(full) > maxPath || !utf8.ValidString(full) ||
+			if !d.Type().IsRegular() || len(full) > maxPath || !utf8.ValidString(full) || !usbvm.PrintablePath(full) ||
 				!slices.ContainsFunc(r.Extensions, func(e string) bool { return strings.HasSuffix(strings.ToLower(d.Name()), e) }) {
 				return nil
 			}

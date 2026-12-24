@@ -292,6 +292,8 @@ func (j *secureJournal) takeKey(ctx context.Context) (string, bool) {
 	}
 	if err := j.setKeyGiven(true); err != nil {
 		log.Printf("secure journal: verification key not given: %v", err)
+		// The file may say it was: at the next start, the key would be lost.
+		_ = j.setKeyGiven(false)
 		return "", false
 	}
 	key := j.key

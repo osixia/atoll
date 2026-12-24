@@ -30,6 +30,7 @@ func (f *delayedFirewall) Apply(ctx context.Context, plan *fwvmv1.Plan) error {
 	return nil
 }
 
+func (*delayedFirewall) Withdraw(uint64) error         { return nil }
 func (f *delayedFirewall) Block(context.Context) error { f.blocks++; return nil }
 
 // Do not release a deleted connection's source, or configure any new tunnel,
@@ -181,5 +182,6 @@ var errClosure = errors.New("host closure failed")
 
 type failedClosure struct{}
 
+func (*failedClosure) Withdraw(uint64) error                     { return nil }
 func (*failedClosure) Apply(context.Context, *fwvmv1.Plan) error { return errClosure }
 func (*failedClosure) Block(context.Context) error               { return errClosure }

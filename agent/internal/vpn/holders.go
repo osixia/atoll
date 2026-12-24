@@ -64,6 +64,9 @@ type VMTunnels interface {
 type Firewall interface {
 	Apply(context.Context, *fwvmv1.Plan) error
 	Block(context.Context) error
+	// Withdraw ends the presences before number, cutting what goes directly
+	// by the network without waiting for an Apply in progress.
+	Withdraw(number uint64) error
 }
 
 // close closes the gate before a change of VM without stopping the firewall

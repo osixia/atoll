@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
@@ -19,6 +20,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	"github.com/osixia/atoll/contracts/frame"
+	"google.golang.org/protobuf/proto"
 )
 
 // The interfaces of the host to the links of the VM: one per environment,
@@ -176,8 +178,18 @@ type Manager struct {
 	write sysvm.Writer
 	// control serialises path changes, plan changes and connection binding.
 	control sysvm.Serial
-	blocked bool          // host paths closed; protected by control
 	changed chan struct{} // state notification; protected by mu
+	// until is when the presence plan rests on stops counting for the VM;
+	// protected by control.
+	until time.Time
+	// pathMu protects the state of the host paths, held for a command of the
+	// host at a time, never while waiting for the VM. blocked: they are
+	// closed; onSite: they may carry a plan that rests on a presence, which
+	// Withdraw cuts. presence is the number of the oldest that counts.
+	pathMu   sync.Mutex
+	blocked  bool
+	onSite   bool
+	presence atomic.Uint64
 	// plan is the latest plan, given again to each start of the VM; applied
 	// is the generation the VM applied, failed whether that failed.
 	plan    *fwvmv1.Plan
@@ -196,8 +208,9 @@ func (m *Manager) sysctl(path, value string) error {
 }
 
 func (m *Manager) command(ctx context.Context, path string, args ...string) error {
+	// Not kept in m: Withdraw runs beside the other changes.
 	if m.Command == nil {
-		m.Command = command
+		return command(ctx, path, args...)
 	}
 	return m.Command(ctx, path, args...)
 }
@@ -222,8 +235,7 @@ func (m *Manager) Links(ctx context.Context) (err error) {
 		}
 	}()
 	// A VM restart must never reopen the previous paths before a new ack.
-	m.blocked = false
-	if err := m.closePaths(ctx); err != nil {
+	if err := m.closeAgain(ctx); err != nil {
 		return err
 	}
 	taps := []string{ClearTap, EncryptedTap, Uplink, HostTap}
@@ -330,7 +342,12 @@ func (m *Manager) hostUnlink(ctx context.Context) error {
 	return nil
 }
 
+// send gives plan with what is left of its presence; with control held.
 func (m *Manager) send(ctx context.Context, port net.Conn, plan *fwvmv1.Plan) error {
+	if plan.Presence != 0 {
+		plan = proto.Clone(plan).(*fwvmv1.Plan)
+		plan.PresenceMs = uint32(max(time.Until(m.until), 0) / time.Millisecond)
+	}
 	return m.write.Write(ctx, port, &fwvmv1.HostMessage{Body: &fwvmv1.HostMessage_Plan{Plan: plan}}, MaxFrame)
 }
 
@@ -398,8 +415,7 @@ func (m *Manager) start(ctx context.Context) error {
 	err = sysvm.Create(ctx, m.Virsh, m.Prepare, sysvm.FirewallAccount, DomainXML(m.Config))
 	// libvirt/QEMU may have touched link state at creation. No plan has
 	// been sent to this fresh VM yet; reassert quarantine before binding it.
-	m.blocked = false
-	return errors.Join(err, m.closePaths(ctx))
+	return errors.Join(err, m.closeAgain(ctx))
 }
 
 // follow connects to the port of the running VM, gives it the latest plan
