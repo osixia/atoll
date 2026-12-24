@@ -13,8 +13,9 @@ type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<
 
 // The page « À propos »: whether things go well across the page, then, on
 // the left, whom to call, what they ask, the details, the exchanges with the
-// organisation and what it sees, and the keyboard shortcuts, and on the right the frequent questions, answered here, without network. Nothing is
-// copied: the clipboard of this computer reaches no islet.
+// organisation and what it sees, and the keyboard shortcuts, and on the right
+// the frequent questions, answered here, without network. Nothing is copied:
+// the clipboard of this computer reaches no islet.
 export function AboutPage({state, busy, run, navigate}: {state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
   const {report, failed} = useReport();
   const facts = <>

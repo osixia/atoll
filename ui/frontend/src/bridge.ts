@@ -396,14 +396,14 @@ export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows
 // erased: the islets, by identifier, erased with their files when it is
 // opened again (desktop/withdrawn.go).
 export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean; erased?: string[] }
-// An islet the policy refuses or no longer imposes and has erased, under way or done;
-// lifted by the MDM (organization), otherwise by the administrator. Its name
-// is empty once unknown.
 // The exchanges with the MDM of the organisation (ARCHITECTURE.md 7.3): last,
 // the last one that succeeded, in milliseconds, 0 for none yet; problem, why
 // the last one failed, empty otherwise.
 export type OrganizationLinkProblem = 'unreachable' | 'server' | 'clock' | 'enrollment' | 'removed' | 'version';
 export interface OrganizationLink { last: number; running: boolean; problem: OrganizationLinkProblem | '' }
+// An islet the policy refuses or no longer imposes and has erased, under way or done;
+// lifted by the MDM (organization), otherwise by the administrator. Its name
+// is empty once unknown.
 export interface WithdrawnIslet { id: string; name: string; organization: boolean; removed: boolean }
 
 export interface RequiredIslet {
