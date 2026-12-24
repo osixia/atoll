@@ -5,11 +5,12 @@ import { useReserved } from '@/components/admin';
 import { isOpen } from '@/lib/environments';
 import { accent } from '@/lib/colors';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { StuckNotice } from '@/components/environment-controls';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Spinner } from '@/components/ui/spinner';
 
-type Run = (action: () => Promise<void>) => Promise<void>;
+type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
 // The reset of an islet to its original state, asked from its page or from
 // the menu of its home card: request opens the question, after the
@@ -54,6 +55,7 @@ export function useResetIslet({environment, state, busy, run, onReset}: {environ
         {running && <p className="text-sm font-medium">{environment.name} sera d’abord fermé.</p>}
         {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {pending && <p role="status" className="flex items-center gap-2 text-sm"><Spinner/>{running ? 'Fermeture en cours…' : 'Réinitialisation en cours…'} Laissez Atoll terminer.</p>}
+        {pending && <StuckNotice environment={environment} run={run}/>}
         <DialogFooter>
           <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>Annuler</Button>
           <Button variant="destructive" disabled={pending || busy || environment.state === 'unknown'} onClick={() => void reset()}>{running ? 'Fermer et réinitialiser' : 'Réinitialiser'}</Button>

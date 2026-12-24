@@ -3,6 +3,8 @@
 # the islet builder without window, the guest service for Linux and Windows,
 # its update packages signed by the key of Osixia, and SHA256SUMS. The CI of
 # the islets takes these files by their digests, without building anything.
+# Then the system of our ISO, in jobs of their own: what they lack, told by
+# their first step, does not hold back the files above.
 name: release
 
 on:
@@ -25,6 +27,8 @@ jobs:
     environment: release
     permissions:
       contents: write
+    outputs:
+      sums: ${{ steps.sums.outputs.sha256 }}
     steps:
       # The whole history, to check that the tag is on main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +57,132 @@ jobs:
           (umask 077; printf '%s\n' "$OSIXIA_ATOLL_GUEST_UPDATE_KEY" >"$key")
           unset OSIXIA_ATOLL_GUEST_UPDATE_KEY
           make RELEASE=1 release RELEASE_DIR=dist GUEST_UPDATE_KEY="$key"
+      # What the system takes back from the release, by this digest.
+      - id: sums
+        run: echo "sha256=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "" dist/*
+
+  # The preparation of a second deployment, with the OSTree of the build
+  # virtual machine, the only one with Ed25519 signatures. No key.
+  system-test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+          # The account of the runner is not in the group kvm.
+          sudo chmod 0666 /dev/kvm
+      - run: make system-test SYSTEM_WORK="$RUNNER_TEMP/system"
+
+  # The system, its ISO, the SHA-256 of the ISO and its signature
+  # (system-builder/README.md, « Publication »).
+  system:
+    needs: [release, system-test]
+    # A machine in Debian forky, with /dev/kvm: a variable of the repository.
+    runs-on: ${{ vars.OSIXIA_ATOLL_SYSTEM_RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 360
+    # The keys are secrets of this environment alone, limited to the
+    # protected tags.
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      # All that is missing, told at once, before anything is built. Never a
+      # key for tests instead of one missing.
+      - name: Requirements
+        env:
+          OSIXIA_ATOLL_SYSTEM_KEYS: ${{ secrets.OSIXIA_ATOLL_SYSTEM_KEYS }}
+          OSIXIA_ATOLL_SIGNING_KEY: ${{ secrets.OSIXIA_ATOLL_SIGNING_KEY }}
+          OSIXIA_ATOLL_UPDATE_TRUST: ${{ vars.OSIXIA_ATOLL_UPDATE_TRUST }}
+        run: |
+          set -euo pipefail
+          missing=()
+          . /etc/os-release
+          [[ "${VERSION_CODENAME:-}" == forky ]] || missing+=("a machine in Debian forky (variable OSIXIA_ATOLL_SYSTEM_RUNNER), not $PRETTY_NAME")
+          [[ -r /dev/kvm && -w /dev/kvm ]] || missing+=("access to /dev/kvm")
+          [[ -n "$OSIXIA_ATOLL_SYSTEM_KEYS" ]] || missing+=("the secret OSIXIA_ATOLL_SYSTEM_KEYS")
+          [[ -n "$OSIXIA_ATOLL_SIGNING_KEY" ]] || missing+=("the secret OSIXIA_ATOLL_SIGNING_KEY")
+          [[ -n "$OSIXIA_ATOLL_UPDATE_TRUST" ]] || missing+=("the variable OSIXIA_ATOLL_UPDATE_TRUST")
+          # The ISO is larger than the 2 GiB of a file of a GitHub release.
+          # Goes away with the step that publishes, at the end of this job.
+          missing+=("where to publish the ISO, the repository and the UKIs, with the step that does it")
+          if ((${#missing[@]})); then
+            echo "The system is not published. Missing:" >&2
+            printf -- '- %s\n' "${missing[@]}" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # What make deps installs for the build, the system VMs and the
+      # packages.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-3-dev libgtk-4-dev libwebkitgtk-6.0-dev libpipewire-0.3-dev libspice-client-gtk-3.0-dev \
+            debhelper dpkg-dev dh-apparmor mmdebstrap uidmap debian-archive-keyring cpio kmod zstd erofs-utils cryptsetup-bin \
+            qemu-system-x86 qemu-system-modules-spice qemu-utils ovmf libvirt-daemon libvirt-daemon-driver-qemu libvirt-clients cloud-image-utils curl
+      # The guest updates signed by the job release: their key does not come
+      # here.
+      - name: Guest updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMS: ${{ needs.release.outputs.sums }}
+        run: |
+          set -euo pipefail
+          gh release download "$GITHUB_REF_NAME" --dir dist
+          echo "$SUMS  dist/SHA256SUMS" | sha256sum --check --strict
+      # Everything the build runs from npm and debhelper runs here, before any
+      # key is on the machine.
+      - name: Packages
+        run: |
+          set -euo pipefail
+          # The virtual machine of the portal, through the libvirt of the
+          # account, from an image downloaded for this build.
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/run" XDG_DATA_HOME="$RUNNER_TEMP/data"
+          mkdir -m 0700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
+          make RELEASE=1 system-packages GUEST_RELEASE=dist
+      # Secret: the directory of osixia-atoll-system keygen, in a tar, in
+      # base64. Only in files of this step, removed whatever happens, and out
+      # of the environment of what builds.
+      - name: System and ISO
+        env:
+          OSIXIA_ATOLL_SYSTEM_KEYS: ${{ secrets.OSIXIA_ATOLL_SYSTEM_KEYS }}
+          OSIXIA_ATOLL_UPDATE_TRUST: ${{ vars.OSIXIA_ATOLL_UPDATE_TRUST }}
+        run: |
+          set -euo pipefail
+          keys="$RUNNER_TEMP/osixia-atoll-system-keys"
+          trap 'rm -rf "$keys" "$RUNNER_TEMP/system/vm/in"' EXIT
+          mkdir -m 0700 "$keys"
+          printf '%s' "$OSIXIA_ATOLL_SYSTEM_KEYS" | base64 --decode | tar -x --no-same-owner -C "$keys"
+          unset OSIXIA_ATOLL_SYSTEM_KEYS
+          printf '%s' "$OSIXIA_ATOLL_UPDATE_TRUST" >"$RUNNER_TEMP/trust.json"
+          make RELEASE=1 system SYSTEM_WORK="$RUNNER_TEMP/system" SYSTEM_KEYS="$keys" UPDATE_TRUST="$RUNNER_TEMP/trust.json"
+      - name: Digest, signature and inventories
+        env:
+          OSIXIA_ATOLL_SIGNING_KEY: ${{ secrets.OSIXIA_ATOLL_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/osixia-atoll-publication.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$OSIXIA_ATOLL_SIGNING_KEY" >"$key")
+          unset OSIXIA_ATOLL_SIGNING_KEY
+          make RELEASE=1 system-release SYSTEM_WORK="$RUNNER_TEMP/system" SYSTEM_DIR="$RUNNER_TEMP/release" PUBLICATION_KEY="$key"

@@ -4,6 +4,7 @@ import { api, type BackupList, type BackupPoint, type State } from '@/bridge';
 import { accent } from '@/lib/colors';
 import { holding, isOpen } from '@/lib/environments';
 import { Hint } from '@/components/hint';
+import { StuckNotice } from '@/components/environment-controls';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/dialog';
 import { Input } from '@/components/ui/input';
@@ -17,7 +18,7 @@ import { SettingsGroup, SettingsRow } from '@/components/settings-group';
 const revealed = 'opacity-0 transition-opacity group-hover/backup:opacity-100 group-focus-within/backup:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
 
 type Step = {kind: 'list'} | {kind: 'save'} | {kind: 'restore' | 'delete'; point: BackupPoint};
-type Run = (action: () => Promise<void>) => Promise<void>;
+type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 const date = (value: number) => new Intl.DateTimeFormat('fr-FR', {dateStyle: 'medium', timeStyle: 'short'}).format(value);
 // A space in bytes as the file managers say it, in decimal units.
 const space = (bytes: number) => bytes >= 1e9
@@ -100,6 +101,7 @@ export function BackupsDialog({state, busy, run, environment, compact = false, t
           <p className="font-medium">{step.kind === 'save' ? 'Sauvegarde en cours…' : step.kind === 'restore' ? 'Restauration en cours…' : 'Suppression en cours…'}</p>
           <p className="text-sm text-muted-foreground">Laissez Osixia Atoll terminer. {current?.name} restera éteint.</p>
         </div>
+        <StuckNotice environment={current} run={run}/>
       </SettingsRow></SettingsGroup>
       : loading ? line(<span className="flex items-center gap-2"><Spinner/>Recherche des sauvegardes…</span>, undefined, 'text-muted-foreground')
       : current && step.kind === 'list' ? <>

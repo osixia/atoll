@@ -25,6 +25,7 @@ import { useRemoveIslet } from '@/components/remove-islet-dialog';
 import { useCopyIslet } from '@/components/copy-islet-dialog';
 import { useResetIslet } from '@/components/reset-islet-dialog';
 import { EnvironmentResources } from '@/components/environment-resources';
+import { IsletAlert } from '@/components/islet-destinations';
 import { IsletWhere, OpenFailedNotice } from '@/components/islet-status';
 import { EnvironmentVPNs } from '@/components/vpn-management';
 import { InternetItem } from '@/components/mini-connection';
@@ -403,7 +404,7 @@ export function EnvironmentStatusText({id, state}: {id: string; state: State}) {
   const e = state.environments.find(e => e.id === id);
   if (!e) return null;
   // The same sentence as on its home card.
-  return <div className="text-sm text-muted-foreground" role="status"><IsletWhere state={state} environment={e}/></div>;
+  return <div className="text-sm text-muted-foreground" role="status">{e.stuck ? <IsletAlert islet={e}/> : <IsletWhere state={state} environment={e}/>}</div>;
 }
 
 // Measurements are mounted only on the resources page.

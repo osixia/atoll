@@ -239,8 +239,9 @@ type Status struct {
 	// Unplugged is true for an environment put aside, still open, because
 	// its screens were unplugged (SetLayoutAside), until it shows again.
 	Unplugged bool `json:"unplugged"`
-	// Stuck is true for an environment still on after a close it did not
-	// follow (ErrNotClosed), until it is off.
+	// Stuck is true for an environment still on at the end of the time its
+	// close is given, the close waiting on behind or ended (ErrNotClosed),
+	// until it is off: the interface offers to force it.
 	Stuck bool `json:"stuck"`
 	// OpenFailed is true for an environment whose last opening failed, until
 	// it opens or is restored: its card offers to go back in time
@@ -973,7 +974,16 @@ func (m *Manager) Isolate(ctx context.Context, id string) error {
 	var err error
 	for _, other := range others {
 		m.setReleasing(other, true)
-		err = m.apply(ctx, other, m.separation(other, id))
+		release := m.separation(other, id)
+		// A clean stop lasts until it is off: as in Control, it does not hold
+		// the others, above all the lock of the computer.
+		if release == ReleaseStop {
+			m.use.Unlock()
+		}
+		err = m.apply(ctx, other, release)
+		if release == ReleaseStop {
+			m.use.Lock()
+		}
 		m.setReleasing(other, false)
 		if err != nil {
 			break
@@ -1009,57 +1019,7 @@ func (m *Manager) Control(ctx context.Context, id string, action Release) error 
 	m.mu.Unlock()
 	m.Engine.Hide(id)
 	m.use.Unlock()
-	// Still on at the end of the time it is given, the islet is said stuck,
-	// the close going on waiting (ARCHITECTURE.md 11.1.2): stuckAfter until
-	// the engine tells its own time, once the stop is asked (stopAsked).
-	var asked struct {
-		sync.Mutex
-		timer *time.Timer
-		ended bool
-	}
-	stopTimer := func() {
-		asked.Lock()
-		asked.ended = true
-		if asked.timer != nil {
-			asked.timer.Stop()
-		}
-		asked.Unlock()
-	}
-	if action == ReleaseStop {
-		stuck := func() {
-			m.mu.Lock()
-			if m.stuck == nil {
-				m.stuck = map[string]bool{}
-			}
-			m.stuck[id] = true
-			m.mu.Unlock()
-			// Said at once to the interface, the states unchanged.
-			m.refresh(ctx, true)
-		}
-		wait := func(d time.Duration) {
-			asked.Lock()
-			defer asked.Unlock()
-			if asked.ended {
-				return
-			}
-			if asked.timer != nil {
-				asked.timer.Stop()
-			}
-			asked.timer = time.AfterFunc(d, stuck)
-		}
-		wait(stuckAfter)
-		ctx = context.WithValue(ctx, askedKey{}, wait)
-	}
 	err := m.apply(ctx, id, action)
-	stopTimer()
-	if action == ReleaseStop {
-		m.mu.Lock()
-		if m.stuck == nil {
-			m.stuck = map[string]bool{}
-		}
-		m.stuck[id] = errors.Is(err, ErrNotClosed)
-		m.mu.Unlock()
-	}
 	m.refresh(ctx, true)
 	return err
 }
@@ -1095,9 +1055,8 @@ func (m *Manager) Kill(ctx context.Context, id string) error {
 // apply stops an environment cleanly, pauses it, or puts it in standby.
 func (m *Manager) apply(ctx context.Context, id string, release Release) error {
 	m.setDeferred(id, false)
-	// A clean stop waits until the VM is off, or the close is cancelled.
 	if release == ReleaseStop {
-		return m.Engine.Stop(ctx, id)
+		return m.stop(ctx, id)
 	}
 	ctx, cancel := context.WithTimeout(ctx, releaseTimeout)
 	defer cancel()
@@ -1118,6 +1077,59 @@ func (m *Manager) apply(ctx context.Context, id string, release Release) error {
 		m.mu.Unlock()
 	}
 	return nil
+}
+
+// stop stops an environment cleanly, waiting until its VM is off or the
+// close is cancelled. Still on at the end of the time it is given, the islet
+// is said stuck, the close going on waiting (ARCHITECTURE.md 11.1.2), whoever
+// asked for it: stuckAfter until the engine tells its own time, once the stop
+// is asked (stopAsked).
+func (m *Manager) stop(ctx context.Context, id string) error {
+	var asked struct {
+		sync.Mutex
+		timer *time.Timer
+		ended bool
+	}
+	wait := func(d time.Duration) {
+		asked.Lock()
+		defer asked.Unlock()
+		if asked.ended {
+			return
+		}
+		if asked.timer != nil {
+			asked.timer.Stop()
+		}
+		asked.timer = time.AfterFunc(d, func() {
+			asked.Lock()
+			if asked.ended {
+				asked.Unlock()
+				return
+			}
+			m.setStuck(id, true)
+			asked.Unlock()
+			// Said at once to the interface, the states unchanged.
+			m.refresh(ctx, true)
+		})
+	}
+	// One that did not follow a close before is given its time again.
+	m.setStuck(id, false)
+	wait(stuckAfter)
+	err := m.Engine.Stop(context.WithValue(ctx, askedKey{}, wait), id)
+	asked.Lock()
+	asked.ended = true
+	asked.timer.Stop()
+	asked.Unlock()
+	m.setStuck(id, errors.Is(err, ErrNotClosed))
+	return err
+}
+
+func (m *Manager) setStuck(id string, stuck bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stuck == nil {
+		m.stuck = map[string]bool{}
+	}
+	m.stuck[id] = stuck
 }
 
 // setFailed marks whether the last opening of an environment failed.

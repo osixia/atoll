@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/preferences"
+	"github.com/osixia/atoll/ui/internal/settings"
 )
 
 type searchWatch struct{ response *agentv1.Response }
@@ -172,4 +174,73 @@ func TestSystemOfferShownOnlyOnISO(t *testing.T) {
 	if err := (&API{app: a}).PrepareSystemUpdateKey("usbvm-1-2"); err == nil {
 		t.Fatal("forbidden export")
 	}
+}
+
+// network simulates what the test of connectivity found.
+type network struct {
+	settings.Backend
+	mu       sync.Mutex
+	internet string
+}
+
+func (n *network) Snapshot() settings.Snapshot {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return settings.Snapshot{Internet: n.internet}
+}
+
+func (n *network) set(internet string) {
+	n.mu.Lock()
+	n.internet = internet
+	n.mu.Unlock()
+}
+
+// The first search waits for the network of the computer, told by its
+// change, rather than failing before it: nothing short of Internet ends the
+// wait, but a search asked and its bound do.
+func TestFirstSearchWaitsForInternet(t *testing.T) {
+	const long = 200 * time.Millisecond
+	n := &network{internet: "none"}
+	a := &App{Settings: n}
+	start := func() (chan struct{}, <-chan struct{}) {
+		wake, done := make(chan struct{}, 1), make(chan struct{})
+		go func() { a.awaitInternet(t.Context(), wake); close(done) }()
+		return wake, done
+	}
+	waits := func(done <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-done:
+			t.Fatal("the search did not wait for Internet")
+		case <-time.After(long):
+		}
+	}
+	ends := func(done <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the search still waits")
+		}
+	}
+	_, done := start()
+	waits(done)
+	n.set("limited")
+	a.tellOnline()
+	waits(done)
+	n.set("full")
+	a.tellOnline()
+	ends(done)
+	// Reached already: no wait.
+	_, done = start()
+	ends(done)
+	n.set("portal")
+	wake, done := start()
+	waits(done)
+	wake <- struct{}{}
+	ends(done)
+	defer func(d time.Duration) { firstSearchWait = d }(firstSearchWait)
+	firstSearchWait = 10 * time.Millisecond
+	_, done = start()
+	ends(done)
 }

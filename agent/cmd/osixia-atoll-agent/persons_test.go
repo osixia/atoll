@@ -35,8 +35,9 @@ func TestPersons(t *testing.T) {
 	if again, _ := openPersons(path); !again.Start().Welcomed {
 		t.Fatalf("start not kept: %v", again.Start())
 	}
-	// A file of before, with islets chosen at the first start, still opens.
-	if err := os.WriteFile(path, []byte(`{"version":1,"people":[{"id":"aaaaaaaaaaaaaaaa","start":{"welcomed":true,"islets":["osixia/internet"]}}]}`), 0o600); err != nil {
+	// A file with the former fields of the first start still opens, and
+	// loses them.
+	if err := os.WriteFile(path, []byte(`{"version":1,"people":[{"id":"aaaaaaaaaaaaaaaa","start":{"welcomed":true,"declined":true,"wanted":true,"islets":["osixia/internet"]}}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	again, err = openPersons(path)
@@ -46,8 +47,11 @@ func TestPersons(t *testing.T) {
 	if err := again.save(); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(path); bytes.Contains(data, []byte("islets")) {
-		t.Fatalf("islets kept: %s", data)
+	data, _ := os.ReadFile(path)
+	for _, former := range []string{"declined", "wanted", "islets"} {
+		if bytes.Contains(data, []byte(former)) {
+			t.Fatalf("%s kept: %s", former, data)
+		}
 	}
 	for _, bad := range []string{`{"version":1,"people":[]}`, `{"version":1,"people":[{"id":"../x"}]}`, `{"version":1,"people":[{"id":"a"},{"id":"a"}]}`, `{"version":2,"people":[{"id":"a"}]}`} {
 		if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {

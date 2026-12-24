@@ -192,3 +192,26 @@ func TestShutdownWithPreparedUpdateChoosesNothing(t *testing.T) {
 		t.Fatalf("the shutdown asked the agent: %v", w.requests)
 	}
 }
+
+// An islet that does not close is forced whatever waits for its close, here a
+// backup (ARCHITECTURE.md 11.1.2); any other operation still holds it.
+func TestStuckForcedDuringAnotherOperation(t *testing.T) {
+	app, _ := shutdownApp(t, &stopProbe{stuck: "debian"}, "debian")
+	if err := app.controlEnvironment("debian", string(environments.ReleaseStop)); err == nil {
+		t.Fatal("a close not followed reports no error")
+	}
+	end, err := app.Environments.Begin("debian", environments.OperationSaving, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer end()
+	if err := app.forceCloseEnvironment("debian"); err != nil {
+		t.Fatal(err)
+	}
+	if s := state(app, "debian"); s.State != environments.StateOff || s.Stuck {
+		t.Fatalf("after a forced close: %+v, want off", s)
+	}
+	if app.forceCloseEnvironment("debian") == nil {
+		t.Fatal("an islet under a backup, not stuck, was forced")
+	}
+}

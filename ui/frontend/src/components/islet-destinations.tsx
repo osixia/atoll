@@ -64,6 +64,6 @@ export function IsletRow({islet, description, actions, dim = false}: {
 // card of the home page: it no longer opens, or it did not close.
 export function IsletAlert({islet: e}: {islet: EnvironmentStatus}) {
   if (e.openFailed && e.backupable && !e.operation) return <span className="flex items-center gap-1.5 font-medium text-destructive"><CircleAlert className="size-3.5 shrink-0" aria-hidden="true"/>Ne s’ouvre plus</span>;
-  if (e.stuck && e.operation !== 'closing') return <span className="flex items-center gap-1.5 font-medium text-warning"><TriangleAlert className="size-3.5 shrink-0" aria-hidden="true"/>Ne s’est pas fermé</span>;
+  if (e.stuck) return <span className="flex items-center gap-1.5 font-medium text-warning"><TriangleAlert className="size-3.5 shrink-0" aria-hidden="true"/>Ne s’est pas fermé</span>;
   return null;
 }

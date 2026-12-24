@@ -4,11 +4,12 @@ import { useReserved } from '@/components/admin';
 import { isOpen } from '@/lib/environments';
 import { accent } from '@/lib/colors';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { StuckNotice } from '@/components/environment-controls';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Spinner } from '@/components/ui/spinner';
 
-type Run = (action: () => Promise<void>) => Promise<void>;
+type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
 // A copy of an islet as it is now (ARCHITECTURE.md 12.11), asked from the
 // menu of its page: closed, it is made at once; open, a question first,
@@ -50,6 +51,7 @@ export function useCopyIslet({environment, state, busy, run}: {environment: Envi
         {running && <p className="text-sm font-medium">{environment.name} sera d’abord fermé : enregistrez ce qui doit l’être.</p>}
         {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {pending && <p role="status" className="flex items-center gap-2 text-sm"><Spinner/>Copie en cours… Laissez Atoll terminer.</p>}
+        {pending && <StuckNotice environment={environment} run={run}/>}
         <DialogFooter>
           <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>Annuler</Button>
           <Button disabled={pending || busy || environment.state === 'unknown'} onClick={() => void copy()}>{running ? 'Fermer et copier' : 'Réessayer'}</Button>

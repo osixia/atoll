@@ -127,7 +127,7 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
   const paused = e.state === 'paused' || e.state === 'saved';
   const dashed = opening || paused;
   const outlined = !dashed && isOpen(e);
-  const stuck = e.stuck && e.operation !== 'closing';
+  const stuck = e.stuck;
   const failed = e.openFailed && e.backupable && !e.operation && !opening;
   const showStatus = opening || !!e.operation || e.stuck || e.unplugged || e.state !== 'off';
   const answer = failed || stuck;
@@ -168,7 +168,7 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
               <span className="flex items-center gap-1.5 font-medium text-destructive"><CircleAlert className="size-3.5"/>Ne s’ouvre plus</span>
             </> : stuck ? <>
               <span className="flex items-center gap-1.5 font-medium text-warning"><TriangleAlert className="size-3.5"/>Ne s’est pas fermé</span>
-              <span className="block">Une fenêtre attend peut-être votre réponse.</span>
+              {!e.operation && <span className="block">Une fenêtre attend peut-être votre réponse.</span>}
             </> : showStatus && <IsletWhere state={state} environment={e} opening={opening}/>}
           </CardDescription>
         </div>
@@ -185,8 +185,9 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
           {!state.resetRefused?.includes(e.id) && <DropdownMenuItem variant="destructive" disabled={reset.disabled} onSelect={reset.request}><RotateCcw/>Réinitialiser…</DropdownMenuItem>}
         </>)}
       </> : stuck ? <>
-        <OpenButton opener={{...opener, dialog: undefined}} environment={e} state={state} busy={busy} otherScreens={false} label="Ouvrir"/>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => setForcing(true)}><Power/>Forcer la fermeture</Button>
+        {/* While its close waits on, the host refuses to open it. */}
+        {!e.operation && <OpenButton opener={{...opener, dialog: undefined}} environment={e} state={state} busy={busy} otherScreens={false} label="Ouvrir"/>}
+        <Button size="sm" variant="outline" onClick={() => setForcing(true)}><Power/>Forcer la fermeture</Button>
       </> : null}
     </CardFooter>}
     {/* As in « Afficher », but always visible, so that the card says what

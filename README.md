@@ -67,6 +67,7 @@ make islets            # comme make dev-islets, construit les îlots de dévelop
 make islets private    # ajoute au même catalogue local les recettes d’islets-private, signées par la clé du poste
 make guest-update-media  # disque qui installe la mise à jour du service invité dans les îlots existants
 make RELEASE=1 release GUEST_UPDATE_KEY=fichier  # les fichiers d’une release dans bin/release (fait par .github/workflows/release.yml)
+make system-test       # la préparation d’une mise à jour du système dans la VM de construction (KVM) ; la publication du système : system-builder/README.md
 ```
 
 Les clés de développement (éditeur `osixia-dev` et mises à jour du service

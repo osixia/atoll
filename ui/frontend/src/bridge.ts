@@ -704,7 +704,8 @@ export type EnvironmentState = 'unknown' | 'absent' | 'off' | 'running' | 'pause
 // is put aside, paused or put in standby; empty without. Only one runs at
 // once.
 export type EnvironmentOperation = '' | 'opening' | 'closing' | 'releasing' | 'saving' | 'restoring' | 'deleting-backup' | 'removing' | 'resetting' | 'updating' | 'copying';
-// stuck is true for one still on after a close it did not follow, which can
+// stuck is true for one still on after the time its close is given, the
+// close perhaps waiting on (operation), which can
 // be forced (ForceCloseEnvironment), until it is off.
 // unplugged is true for one put aside, still open, because its screens were
 // unplugged, until it shows again.

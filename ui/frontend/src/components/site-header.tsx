@@ -28,7 +28,10 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
   panel: Panel; navigate(panel: Panel, keyboard?: boolean): void; state?: State | null; busy: boolean; run(action: () => Promise<void>): Promise<void>;
 }) {
   const close = () => void api().Close().catch(() => {});
-  const person = usePersonName(state ?? null);
+  const name = usePersonName(state ?? null);
+  // The first person of our ISO has no name until the administrator gives
+  // one: without this button, nothing would lead to the administrator mode.
+  const person = name || (state?.personsAddable && (state.admin?.available || state.vault?.exists) ? 'Mon compte' : '');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="alertdialog"]')) close();
@@ -41,7 +44,7 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
     {/* The brand, then, as the bar after the organisation, the person
         whose space is open: the brand a mark, the tabs leading to the
         pages; the name its menu, the administrator mode and the code of
-        unlocking (PersonMenu); no name without a known one. */}
+        unlocking (PersonMenu), « Mon compte » without a name. */}
     <div className="flex min-w-0 items-center gap-3">
       <div className="flex min-w-0 shrink"><Brand organization={state?.organization}/></div>
       {person && <>
