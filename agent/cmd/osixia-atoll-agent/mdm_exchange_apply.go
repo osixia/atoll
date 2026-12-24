@@ -18,9 +18,14 @@ import (
 	"github.com/osixia/atoll/contracts/strict"
 )
 
-// mdmAdditionTime bounds the wait of a person to add for an import under
-// way: the MDM gives her again.
-const mdmAdditionTime = 2 * time.Minute
+const (
+	// mdmAdditionTime bounds the people of an answer, who wait for an import
+	// or an export under way: no exchange runs meanwhile. The MDM gives the
+	// others again.
+	mdmAdditionTime = 2 * time.Minute
+	// maxMDMAdditions bounds them: more than a computer has places for.
+	maxMDMAdditions = 64
+)
 
 // accepted does what the answer a of the MDM at to says, in the order of
 // ARCHITECTURE.md 7.3 (« Ordre dans l’agent »). This MDM is noted first: a
@@ -117,12 +122,13 @@ func (c *mdmClient) apply(ctx context.Context, a *mdmexchangev1.Answer) (applied
 			c.applied()
 		}
 	}
-	for _, raw := range a.Additions {
-		added, _ := c.attempt(c.personRefused(raw), func() (bool, error) {
-			ctx, cancel := context.WithTimeout(ctx, mdmAdditionTime)
-			defer cancel()
-			return c.additions.Receive(ctx, raw, now)
-		})
+	ctx, cancel := context.WithTimeout(ctx, mdmAdditionTime)
+	defer cancel()
+	for _, raw := range a.Additions[:min(len(a.Additions), maxMDMAdditions)] {
+		if ctx.Err() != nil {
+			break
+		}
+		added, _ := c.attempt(c.personRefused(raw), func() (bool, error) { return c.additions.Receive(ctx, raw, now) })
 		applied = applied || added
 	}
 	return applied
