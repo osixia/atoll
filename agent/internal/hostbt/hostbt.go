@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
+	"github.com/osixia/atoll/contracts/devices"
 )
 
 const (
@@ -71,6 +74,8 @@ type Agent struct {
 }
 
 type pairing struct {
+	// icon tells the kind of the device, for the audit journal.
+	icon   string
 	reason string
 	until  time.Time
 }
@@ -299,15 +304,37 @@ func (a *Agent) Revoke() {
 	a.mu.Unlock()
 }
 
+// audit writes a decision on a device of icon in the audit journal
+// (ARCHITECTURE.md 13.2): its kind alone, a Bluetooth device declaring no
+// serial number. The same one asked again and again is grouped.
+func audit(icon, decision, reason string) {
+	mdmjournal.LogDeviceRepeated(mdmjournal.DeviceDecision{Bus: devices.BusBluetooth, Kind: devices.BluetoothKind(icon),
+		Target: mdmjournal.TargetComputer, Decision: decision, Reason: reason})
+}
+
+// auditRefusal is audit for err, which refused to pair a device of icon:
+// the lock, or the rules; nothing for an agent that does not serve.
+func (a *Agent) auditRefusal(icon string, err error) {
+	switch {
+	case err == errRefused:
+		audit(icon, mdmjournal.DeviceRefused, mdmjournal.ReasonRules)
+	case a.Enabled != nil && a.Enabled() && a.Locked != nil && a.Locked():
+		audit(icon, mdmjournal.DeviceRefused, mdmjournal.ReasonLocked)
+	}
+}
+
 // Start tells that the person pairs the device address from Osixia Atoll:
 // refused while the agent does not serve, for a device BlueZ does not know,
-// or one the rules refuse, read from BlueZ itself.
+// or one the rules refuse, read from BlueZ itself. Its decision is written
+// here, never at End: the interface could leave that out, and BlueZ asks
+// nothing for some devices.
 func (a *Agent) Start(ctx context.Context, address string) error {
 	a.init()
 	if !addressForm.MatchString(address) {
 		return errAddress
 	}
 	if err := a.pairingPermission(); err != nil {
+		a.auditRefusal("", err)
 		return err
 	}
 	a.mu.Lock()
@@ -321,9 +348,11 @@ func (a *Agent) Start(ctx context.Context, address string) error {
 		return err
 	}
 	if err := a.pairingPermission(); err != nil {
+		a.auditRefusal(icon, err)
 		return err
 	}
 	if a.Refuse != nil && a.Refuse(address, icon) {
+		a.auditRefusal(icon, errRefused)
 		return errRefused
 	}
 	a.mu.Lock()
@@ -336,7 +365,8 @@ func (a *Agent) Start(ctx context.Context, address string) error {
 			delete(a.pairing, p)
 		}
 	}
-	a.pairing[path] = &pairing{until: time.Now().Add(pairingFor)}
+	a.pairing[path] = &pairing{icon: icon, until: time.Now().Add(pairingFor)}
+	audit(icon, mdmjournal.DeviceUsed, mdmjournal.ReasonPerson)
 	return nil
 }
 
@@ -402,6 +432,9 @@ func (a *Agent) isPairing(device dbus.ObjectPath) bool {
 func (a *Agent) reject(device dbus.ObjectPath, reason string) *dbus.Error {
 	a.mu.Lock()
 	if w, ok := a.pairing[device]; ok {
+		if w.reason == "" {
+			audit(w.icon, mdmjournal.DeviceRefused, mdmjournal.ReasonFailed)
+		}
 		w.reason = reason
 	}
 	a.mu.Unlock()

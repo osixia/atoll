@@ -2,14 +2,19 @@ package hostbt
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"log"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 )
 
 // started arms the pairing of device as Start does once BlueZ knows it and
@@ -101,9 +106,10 @@ func TestForbiddenPairing(t *testing.T) {
 	}
 }
 
-// Exercise the actual signal matches and calls without touching the
-// computer's adapters. BlueZ is a service on a private bus.
-func TestRadioPolicy(t *testing.T) {
+// privateBlueZ owns the name of BlueZ on a private bus, that of the system
+// for the test.
+func privateBlueZ(t *testing.T) *dbus.Conn {
+	t.Helper()
 	daemon, err := exec.LookPath("dbus-daemon")
 	if err != nil {
 		t.Skip("no dbus-daemon")
@@ -126,10 +132,17 @@ func TestRadioPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	t.Cleanup(func() { c.Close() })
 	if reply, err := c.RequestName(bluezName, dbus.NameFlagDoNotQueue); err != nil || reply != dbus.RequestNameReplyPrimaryOwner {
 		t.Fatalf("BlueZ: %v %v", reply, err)
 	}
+	return c
+}
+
+// Exercise the actual signal matches and calls without touching the
+// computer's adapters. BlueZ is a service on a private bus.
+func TestRadioPolicy(t *testing.T) {
+	c := privateBlueZ(t)
 
 	const path dbus.ObjectPath = "/org/bluez/hci0"
 	var session, forbidden, on atomic.Bool
@@ -229,4 +242,90 @@ func TestLockCancelsPendingPairing(t *testing.T) {
 	if h.RequestAuthorization(path) != nil {
 		t.Fatal("new pairing refused after unlock")
 	}
+}
+
+// The decision on each pairing the person starts goes to the audit journal,
+// with the kind of the device alone: accepted, refused by the rules, by the
+// lock or for its code; grouped when asked again, nothing for a device BlueZ
+// does not know.
+func TestPairingAudit(t *testing.T) {
+	c := privateBlueZ(t)
+	const speaker, phone, keyboard = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02", "AA:BB:CC:DD:EE:03"
+	pathOf := func(address string) dbus.ObjectPath {
+		return dbus.ObjectPath("/org/bluez/hci0/dev_" + strings.ReplaceAll(address, ":", "_"))
+	}
+	if err := c.ExportMethodTable(map[string]any{
+		"GetManagedObjects": func() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, *dbus.Error) {
+			out := map[dbus.ObjectPath]map[string]map[string]dbus.Variant{}
+			for address, icon := range map[string]string{speaker: "audio-card", phone: "phone", keyboard: "input-keyboard"} {
+				out[pathOf(address)] = map[string]map[string]dbus.Variant{bluezDevice: {
+					"Address": dbus.MakeVariant(address), "Icon": dbus.MakeVariant(icon), "Alias": dbus.MakeVariant("Portable de Lucie")}}
+			}
+			return out, nil
+		},
+	}, "/", objectManager); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	mdmjournal.FlushRepeated()
+	var out bytes.Buffer
+	writer, flags := log.Writer(), log.Flags()
+	log.SetOutput(&out)
+	log.SetFlags(0)
+	t.Cleanup(func() { mdmjournal.FlushRepeated(); log.SetOutput(writer); log.SetFlags(flags) })
+	expect := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for l := range strings.Lines(out.String()) {
+			got = append(got, strings.TrimSpace(l))
+		}
+		out.Reset()
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: %q, want %q", when, got, want)
+		}
+	}
+	line := func(kind, decision, reason string) string {
+		return "device bus=bluetooth kind=" + kind + ` target="computer" decision=` + decision + " reason=" + reason
+	}
+	enabled, locked, forbidden := true, false, false
+	a := &Agent{Enabled: func() bool { return enabled }, Locked: func() bool { return locked }, Forbidden: func() bool { return forbidden },
+		Refuse: func(_, icon string) bool { return icon == "phone" }, conn: conn, registered: true}
+	start := func(address string, want error) {
+		t.Helper()
+		if err := a.Start(t.Context(), address); err != want {
+			t.Fatalf("%s: %v, want %v", address, err, want)
+		}
+	}
+	start(speaker, nil)
+	expect("accepted", line("audio", "used", "person"))
+	start(speaker, nil)
+	expect("asked again")
+	start(phone, errRefused)
+	expect("rules", line("phone", "refused", "rules"))
+	start("AA:BB:CC:DD:EE:09", errUnknown)
+	expect("unknown device")
+
+	// A code no one can see: accepted to pair, then refused, once.
+	start(keyboard, nil)
+	h := handler{a}
+	h.RequestConfirmation(pathOf(keyboard), 123456)
+	h.RequestPasskey(pathOf(keyboard))
+	expect("code", line("keyboard", "used", "person"), line("keyboard", "refused", "failed"))
+
+	locked = true
+	start(speaker, errNotNow)
+	expect("locked", line("unknown", "refused", "locked"))
+	locked, forbidden = false, true
+	start(speaker, errRefused)
+	expect("Bluetooth off by the policy", line("unknown", "refused", "rules"))
+	enabled = false
+	start(speaker, errNotNow)
+	expect("out of the session")
+	mdmjournal.FlushRepeated()
+	expect("counted", line("audio", "used", "person")+" repeated=1")
 }
