@@ -5,13 +5,18 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"google.golang.org/protobuf/proto"
 )
+
+// isoFacts is the least an MDM answers: a request from our ISO.
+var isoFacts = &enrollmentv1.DeviceFacts{Installation: enrollmentv1.Installation_INSTALLATION_ISO}
 
 func testFacts() *enrollmentv1.DeviceFacts {
 	return &enrollmentv1.DeviceFacts{
@@ -154,5 +159,33 @@ func TestRequestFactsSigned(t *testing.T) {
 		if _, err := VerifyRequest(forged, org, now); err == nil {
 			t.Fatalf("%s changed after the signature accepted", name)
 		}
+	}
+}
+
+// An MDM answers only a request that says it comes from our ISO
+// (ARCHITECTURE.md 2.1, « Gestion par un MDM »).
+func TestResponseOnlyToISO(t *testing.T) {
+	now := time.Now()
+	org := sha256.Sum256([]byte("organization file"))
+	mdm := orgcatest.New()
+	signing, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	device, _ := kem.GenerateKey()
+	config := testConfiguration(t, mdm, "poste-01")
+	respond := func(facts *enrollmentv1.DeviceFacts) error {
+		request, err := NewRequest(org, signing, software, device.PublicKey(), facts, now, now.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = NewResponse(request, org, mdm.Signer, mdm.Authorities(), nil, 1, "ATOLL-1", config, now, now.Add(time.Hour))
+		return err
+	}
+	if err := respond(isoFacts); err != nil {
+		t.Fatal("our ISO:", err)
+	}
+	if err := respond(&enrollmentv1.DeviceFacts{Installation: enrollmentv1.Installation_INSTALLATION_SESSION}); !errors.Is(err, ErrInstallation) {
+		t.Fatal("added session:", err)
+	}
+	if err := respond(nil); !errors.Is(err, ErrInstallation) {
+		t.Fatal("installation not said:", err)
 	}
 }

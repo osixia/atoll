@@ -114,7 +114,9 @@ message DeviceFacts {
   string serial_number = 8;
 }
 
-// How Atoll is installed on a computer (ARCHITECTURE.md 11.6.5).
+// How Atoll is installed on a computer (ARCHITECTURE.md 11.6.5). An MDM
+// manages the computers of our ISO alone, and answers no other request
+// (ARCHITECTURE.md 2.1, « Gestion par un MDM »).
 enum Installation {
   // Unknown.
   INSTALLATION_UNSPECIFIED = 0;

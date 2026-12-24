@@ -232,6 +232,24 @@ func enrollmentView(e *agentv1.Enrollment) *EnrollmentView {
 	return &EnrollmentView{Step: step, Code: e.GetCode(), Error: e.GetError(), Reading: e.GetReading()}
 }
 
+// offerOrganization sets what the window of a new computer offers of an
+// organization, on our ISO only (ARCHITECTURE.md 2.1, « Gestion par un
+// MDM »): « Utiliser un fichier d’organisation » at the welcome, and the
+// enrollment by a key under way, its steps in place of the first start,
+// nobody starting before it ends (ARCHITECTURE.md 6.0); another
+// organization file still offered while its response is awaited.
+func (view *VaultView) offerOrganization(response *agentv1.Response) {
+	if response.GetInstallation() != agentv1.Installation_INSTALLATION_ISO {
+		return
+	}
+	alone := !view.Admission && len(response.Persons) == 1
+	view.OrganizationFile = view.Welcome && alone
+	if e := enrollmentView(response.GetEnrollment()); e != nil {
+		view.Mode, view.Enrollment = startEnroll, e
+		view.OrganizationFile = (e.Step == "write" || e.Step == "response") && alone
+	}
+}
+
 // WriteEnrollmentRequest has osixia-atoll-agent write the request of this
 // computer on the key of the organization, and ReadEnrollmentResponse read
 // its response on the keys, then check and apply it: the window designates
@@ -1114,8 +1132,6 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	// The welcome, unless the policy turns it off; then the first start has
 	// only what it asks, or nothing.
 	view.Welcome = view.First && applies.WelcomeShown()
-	view.OrganizationFile = view.Welcome && !view.Admission && response != nil && len(response.Persons) == 1 &&
-		response.GetInstallation() == agentv1.Installation_INSTALLATION_ISO
 	if view.First && !view.Welcome && !view.Secret && !view.Admission {
 		view.First = false
 		choice.Welcomed = true
@@ -1124,15 +1140,7 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	if view.First {
 		view.Mode = startWelcome
 	}
-	// The enrollment of a new computer by a key under way: its steps in
-	// place of the first start, nobody starting before it ends
-	// (ARCHITECTURE.md 6.0); another organization file still offered while
-	// its response is awaited.
-	if e := enrollmentView(response.GetEnrollment()); e != nil {
-		view.Mode, view.Enrollment = startEnroll, e
-		view.OrganizationFile = (e.Step == "write" || e.Step == "response") && !view.Admission && len(response.Persons) == 1 &&
-			response.GetInstallation() == agentv1.Installation_INSTALLATION_ISO
-	}
+	view.offerOrganization(response)
 	if view.Mode == "" && !start {
 		personal.Settle()
 		admit()

@@ -26,3 +26,34 @@ func TestEnrollmentView(t *testing.T) {
 		}
 	}
 }
+
+// The window offers an organization file and an enrollment on our ISO only,
+// even if the agent told of one (ARCHITECTURE.md 2.1, « Gestion par un
+// MDM »).
+func TestOrganizationOfferedOnlyOnISO(t *testing.T) {
+	enrollment := &agentv1.Enrollment{Step: agentv1.EnrollmentStep_ENROLLMENT_STEP_WRITE}
+	for _, c := range []struct {
+		name         string
+		installation agentv1.Installation
+		enrollment   *agentv1.Enrollment
+		mode         string
+		file, shown  bool
+	}{
+		{"session", agentv1.Installation_INSTALLATION_SESSION, nil, startWelcome, false, false},
+		{"session, enrollment told", agentv1.Installation_INSTALLATION_SESSION, enrollment, startWelcome, false, false},
+		{"unknown", agentv1.Installation_INSTALLATION_UNSPECIFIED, enrollment, startWelcome, false, false},
+		{"ISO", agentv1.Installation_INSTALLATION_ISO, nil, startWelcome, true, false},
+		{"ISO, enrollment", agentv1.Installation_INSTALLATION_ISO, enrollment, startEnroll, true, true},
+	} {
+		view := VaultView{Mode: startWelcome, First: true, Welcome: true}
+		view.offerOrganization(&agentv1.Response{Installation: c.installation, Persons: []*agentv1.PersonEntry{{Id: "p1"}}, Enrollment: c.enrollment})
+		if view.Mode != c.mode || view.OrganizationFile != c.file || (view.Enrollment != nil) != c.shown {
+			t.Errorf("%s: %+v", c.name, view)
+		}
+	}
+	view := VaultView{Mode: vaultMissing}
+	view.offerOrganization(nil)
+	if view.OrganizationFile || view.Enrollment != nil {
+		t.Error("offered without an agent")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -66,10 +67,15 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	keep(withMDM)
-	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), false, false); o == nil || o.Enrolling() {
+	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), false, true); o == nil || o.Enrolling() {
 		t.Fatal("enrollment begun on a computer not eligible")
 	}
-	o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true, false)
+	// In a session added to a Linux, none is opened nor begun, on a new
+	// computer either (ARCHITECTURE.md 2.1, « Gestion par un MDM »).
+	if o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true, false); o != nil {
+		t.Fatal("enrollment opened in an added session")
+	}
+	o := openOfflineEnrollment(context.Background(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true, true)
 	if o == nil || o.Phase() != enrollment.PhasePending {
 		t.Fatal("enrollment not begun by a file that names an MDM")
 	}
@@ -84,7 +90,7 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 	}); err == nil {
 		t.Fatal("failed copy reported as successful")
 	}
-	o = openOfflineEnrollment(t.Context(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true, false)
+	o = openOfflineEnrollment(t.Context(), agentDir, organizationDir, enrollment.InstallDocuments(policies), true, true)
 	if o == nil {
 		t.Fatal("enrollment lost on restart")
 	}
@@ -116,5 +122,86 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 	guard.Activity(false)
 	if len(*timers) != 1 {
 		t.Fatal("shutdown still suspended after abandoning enrollment")
+	}
+}
+
+// An enrollment begun, its response accepted or not, goes no further in an
+// added session: nothing of the MDM is installed, no one is made.
+func TestEnrollmentNotAppliedInAddedSession(t *testing.T) {
+	policies, err := policystore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newTestEnrollment(t)
+	_, request, err := e.o.RequestFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentDir := filepath.Dir(e.enrolDir)
+	apply := enrolledPeople{documents: policies, iso: false}
+	if o := openOfflineEnrollment(t.Context(), agentDir, e.orgDir, apply, true, false); o != nil {
+		t.Fatal("enrollment taken up in an added session")
+	}
+	if err := apply.Apply(t.Context(), nil, nil); !errors.Is(err, errEnrollmentSession) {
+		t.Fatalf("applied: %v", err)
+	}
+	if policies.Managed() || len(request) == 0 {
+		t.Fatal("computer managed in an added session")
+	}
+}
+
+// An organization file that names an MDM is refused whole in a session
+// added to a Linux, at the welcome and in Administration, on a new computer
+// or not: neither the file kept nor the settings change. On our ISO, a new
+// computer takes it.
+func TestOrganizationFileWithMDMOnlyOnISO(t *testing.T) {
+	ctx, now := t.Context(), time.Now()
+	org := orgcatest.New()
+	raw := mdmFile(t, org, org.Signer, now)
+	for _, newComputer := range []bool{true, false} {
+		agent := t.TempDir()
+		dir := keptOrganizationDir(agent)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		tr := keptTransfer(t, agent)
+		keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: writeKeptExport(t, dir, "Orga", 0, "")}, org, now.Add(-time.Hour))
+		if _, err := applyKeptOrganization(ctx, dir, tr, true, now); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, orgfile.Name)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if newComputer {
+			if err := useOrganizationFile(ctx, dir, raw, nil, nil, tr, true, now); !errors.Is(err, errFileSession) {
+				t.Fatalf("welcome: %v", err)
+			}
+		}
+		if _, err := importOrganizationFile(ctx, dir, raw, nil, nil, tr, newComputer, now); !errors.Is(err, errFileSession) {
+			t.Fatalf("Administration, new computer %v: %v", newComputer, err)
+		}
+		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) || tr.store.Organization().Name != "Orga" {
+			t.Fatalf("the computer changed: %v", err)
+		}
+		// Without an MDM, a file still serves.
+		if newComputer {
+			if err := useOrganizationFile(ctx, dir, fileUnder(t, org.Authorities(), org.Signer, nil, now), nil, nil, tr, true, now); err != nil {
+				t.Fatalf("file without an MDM: %v", err)
+			}
+		}
+		tr.iso = true
+		if _, err := importOrganizationFile(ctx, dir, raw, nil, nil, tr, false, now); !errors.Is(err, errFileNamesMDM) {
+			t.Fatalf("our ISO, no longer new: %v", err)
+		}
+		if err := useOrganizationFile(ctx, dir, raw, nil, nil, tr, true, now); err != nil {
+			t.Fatalf("our ISO, new computer: %v", err)
+		}
+		// Kept already, it is refused at the start of an added session.
+		tr.iso = false
+		if applied, err := applyKeptOrganization(ctx, dir, tr, true, now); applied || !errors.Is(err, errFileSession) {
+			t.Fatalf("kept file: %v %v", applied, err)
+		}
 	}
 }

@@ -170,7 +170,7 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := enrollment.NewRequest(sha256.Sum256(org), signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, device.PublicKey(), nil, now, now.Add(time.Hour))
+	request, err := enrollment.NewRequest(sha256.Sum256(org), signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM, device.PublicKey(), &enrollmentv1.DeviceFacts{Installation: enrollmentv1.Installation_INSTALLATION_ISO}, now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +258,9 @@ func TestDescribeFacts(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("%q missing from:\n%s", want, got)
 		}
+	}
+	if got := describeFacts(&enrollmentv1.DeviceFacts{Installation: enrollmentv1.Installation_INSTALLATION_SESSION}); !strings.Contains(got, "demande à refuser") {
+		t.Fatalf("added session:\n%s", got)
 	}
 	if got := describeFacts(nil); !strings.Contains(got, "installation : inconnu") || !strings.Contains(got, "numéro de série : inconnu") {
 		t.Fatalf("nothing known:\n%s", got)

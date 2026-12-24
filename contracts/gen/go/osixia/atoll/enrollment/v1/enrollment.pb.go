@@ -74,7 +74,9 @@ func (DeviceKeyStorage) EnumDescriptor() ([]byte, []int) {
 	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{0}
 }
 
-// How Atoll is installed on a computer (ARCHITECTURE.md 11.6.5).
+// How Atoll is installed on a computer (ARCHITECTURE.md 11.6.5). An MDM
+// manages the computers of our ISO alone, and answers no other request
+// (ARCHITECTURE.md 2.1, « Gestion par un MDM »).
 type Installation int32
 
 const (

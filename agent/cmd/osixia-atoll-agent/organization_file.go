@@ -90,6 +90,9 @@ func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, n
 	if err != nil {
 		return false, err
 	}
+	if err := t.fileAllowed(file); err != nil {
+		return false, err
+	}
 	// With an MDM, the configurations are its own.
 	if file.Mdm != nil {
 		return false, nil
@@ -512,6 +515,20 @@ func readKept(path string) ([]byte, error) {
 // or been chosen at the welcome screen.
 var errNotNew = errors.New("Cet ordinateur n’accepte plus de fichier d’organisation.")
 
+// errFileSession refuses, in a session added to a Linux, an organization
+// file that names an MDM (ARCHITECTURE.md 2.1, « Gestion par un MDM »).
+var errFileSession = errors.New("Ce fichier d’organisation sert à inscrire un ordinateur auprès de votre organisation, ce qui n’est possible que sur un ordinateur installé avec l’ISO d’Osixia Atoll. Rien n’a changé ici. Demandez à votre organisation un fichier prévu pour cet ordinateur.")
+
+// fileAllowed refuses, out of our ISO, a file that names an MDM, whole: it
+// carries neither an export nor an administrator code (orgfile.Read), so
+// nothing in it would serve without its MDM.
+func (t *policyTransfer) fileAllowed(file *orgfile.File) error {
+	if file.Mdm != nil && !t.iso {
+		return errFileSession
+	}
+	return nil
+}
+
 // errNoExport refuses an organization file whose export is neither kept nor
 // beside it on its key.
 var errNoExport = errors.New("Les réglages qui vont avec ce fichier d’organisation ne sont ni sur cet ordinateur ni à côté de lui sur la clé. Demandez à votre organisation la clé qui les contient.")
@@ -519,7 +536,8 @@ var errNoExport = errors.New("Les réglages qui vont avec ce fichier d’organis
 // useOrganizationFile puts raw, an organization file brought on a key at
 // at, in place of the kept one, on a new computer only, when it continues
 // it (orgfile.Continues: signed by a key that a CA the kept one names
-// certifies, and not older), then applies it as at a start: its export
+// certifies, and not older) and names no MDM out of our ISO (fileAllowed),
+// then applies it as at a start: its export
 // (applyKeptOrganization), kept or brought beside it (bringExport), then
 // its people in place of those of the file before or of the unnamed person
 // (applyKeptPeople, openKeptPeople), at once. The people change only at the
@@ -541,6 +559,9 @@ func useOrganizationFile(ctx context.Context, dir string, raw []byte, key keyFil
 	file, err := orgfile.Accept(raw, now)
 	if err != nil {
 		return errors.New("Ce fichier d’organisation n’est pas valide. Demandez-en un autre à votre organisation.")
+	}
+	if err := t.fileAllowed(file); err != nil {
+		return err
 	}
 	kept, err := readKept(filepath.Join(dir, orgfile.Name))
 	switch {

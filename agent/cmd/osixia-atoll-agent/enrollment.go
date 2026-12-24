@@ -28,21 +28,28 @@ import (
 // while no response is accepted. While it is under way, nothing turns the
 // computer off (start_off.go).
 //
+// On our ISO only: an MDM manages no session added to a Linux
+// (ARCHITECTURE.md 2.1, « Gestion par un MDM »). There, no enrollment is
+// ever opened, and an organization file that names an MDM is refused
+// (errFileSession).
+//
 // A response, its initial configuration read and its documents checked
 // before it is kept, is applied by installing these documents in the
 // policy store, as the MDM's (enrollment.InstallDocuments): the computer is
 // then managed by the MDM of its organization file. Then its people are
-// made, on our ISO, each ready for her first start (enrolledPeople).
+// made, each ready for her first start (enrolledPeople).
 
 // offlineEnrollment is the enrollment of this computer, nil until opened.
 var offlineEnrollment atomic.Pointer[enrollment.Offline]
 
 const enrollmentDir = "enrollment"
 
+// errEnrollmentSession refuses an enrollment in a session added to a Linux.
+var errEnrollmentSession = errors.New("inscription refusée : un MDM ne gère que les ordinateurs installés avec l’ISO d’Osixia Atoll")
+
 // enrollmentTPM is the TPM that holds the signing key of the computer
-// (ARCHITECTURE.md 6.1), on our ISO as in a session added to a Linux: the
-// key is an object of its own under the storage key of the owner, that
-// changes nothing in the TPM. Empty in tests.
+// (ARCHITECTURE.md 6.1): the key is an object of its own under the storage
+// key of the owner, that changes nothing in the TPM. Empty in tests.
 var enrollmentTPM = "/dev/tpmrm0"
 
 // deviceKeys is the TPM of the computer, nil without one: the key is then
@@ -66,9 +73,13 @@ func deviceKeys() enrollment.DeviceKeys {
 // responses apply applies, ends the application of a response a cut
 // interrupted, then follows the kept organization file in organizationDir
 // when eligible: a new computer that no MDM manages. iso: on our ISO, which
-// its requests say (deviceFacts). A failure is said and leaves no
+// its requests say (deviceFacts); elsewhere, none is opened, begun nor
+// resumed, whatever the folders hold. A failure is said and leaves no
 // enrollment.
 func openOfflineEnrollment(ctx context.Context, agentDir, organizationDir string, apply enrollment.Applier, eligible, iso bool) *enrollment.Offline {
+	if !iso {
+		return nil
+	}
 	dir := filepath.Join(agentDir, enrollmentDir)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		log.Printf("enrollment: %v", err)
@@ -200,8 +211,8 @@ func followKeptOrganization(o *enrollment.Offline, organizationDir string, eligi
 	return o.Begin(raw)
 }
 
-// enrolledPeople applies a response: its documents by documents, then, on
-// our ISO, its people (ARCHITECTURE.md 6.0, « Premier démarrage et
+// enrolledPeople applies a response: its documents by documents, then its
+// people (ARCHITECTURE.md 6.0, « Premier démarrage et
 // inscription »). Each person keeps the identifier the MDM gives her, that
 // of her policy, as hers on the computer: her policy, her vault and her
 // admission are named by it, and the documents of the MDM that follow find
@@ -209,13 +220,12 @@ func followKeptOrganization(o *enrollment.Offline, organizationDir string, eligi
 // what keeps her closed: the print of her activation code waited for
 // (admissions), her secrets waiting, sealed under that code
 // (pendingImports.AdoptEnrolled). Then, once all are ready, themselves, in
-// one write (persons.Enroll), their accounts given on our ISO. One already
+// one write (persons.Enroll), their accounts given. One already
 // there was done whole. The unnamed person a new computer starts with, and
 // the people of an organization file before, none of them started, go in
 // that same write, and stay until then: a person exists only if the MDM or
 // the administrator added her. Again after a cut, nothing is made twice.
-// In an added session, a person is an account of the Linux: none is made,
-// the documents alone apply.
+// In an added session, nothing applies: an MDM does not manage it.
 type enrolledPeople struct {
 	documents enrollment.Installer
 	iso       bool
@@ -254,10 +264,13 @@ func (e enrolledPeople) prepare(p contract.Person) error {
 }
 
 func (e enrolledPeople) Apply(ctx context.Context, response *enrollmentv1.EnrollmentResponse, c *contract.Configuration) error {
+	if !e.iso {
+		return errEnrollmentSession
+	}
 	if err := enrollment.InstallDocuments(e.documents).Apply(ctx, response, c); err != nil {
 		return err
 	}
-	if !e.iso || len(c.People) == 0 {
+	if len(c.People) == 0 {
 		return nil
 	}
 	for _, p := range c.People {

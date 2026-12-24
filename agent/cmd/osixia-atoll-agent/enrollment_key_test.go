@@ -139,7 +139,7 @@ func newTestEnrollment(t *testing.T) testEnrollment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := openOfflineEnrollment(context.Background(), agentDir, orgDir, enrollment.InstallDocuments(policies), true, false)
+	o := openOfflineEnrollment(context.Background(), agentDir, orgDir, enrollment.InstallDocuments(policies), true, true)
 	if o == nil || o.Phase() != enrollment.PhasePending {
 		t.Fatal("enrollment not begun")
 	}
@@ -295,7 +295,7 @@ func TestEnrollmentKeyReadsResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := openOfflineEnrollment(ctx, otherDir, e.orgDir, enrollment.InstallDocuments(policies), true, false)
+	other := openOfflineEnrollment(ctx, otherDir, e.orgDir, enrollment.InstallDocuments(policies), true, true)
 	_, otherRequest, err := other.RequestFile()
 	if err != nil {
 		t.Fatal(err)

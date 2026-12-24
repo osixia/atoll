@@ -51,6 +51,11 @@ const (
 // from being untrusted.
 var ErrInvalid = errors.New("fichier d’inscription invalide")
 
+// ErrInstallation refuses to answer a request that does not say it comes
+// from our ISO: an MDM manages no other computer (ARCHITECTURE.md 2.1,
+// « Gestion par un MDM »).
+var ErrInstallation = errors.New("cette demande ne vient pas d’un ordinateur installé avec l’ISO d’Osixia Atoll, les seuls qu’un MDM gère")
+
 var (
 	errArtifact = ErrInvalid
 	encoding    = proto.MarshalOptions{Deterministic: true}
@@ -117,7 +122,8 @@ func NewRequest(organization [sha256.Size]byte, signing crypto.Signer, storage e
 // values only, empty when it does not know. Approval of the verified
 // request is a separate MDM operation; it may refuse a key the request
 // says is kept in software, or a computer that says it has no
-// strengthened chain: declarations, never proofs.
+// strengthened chain: declarations, never proofs. One that does not say it
+// comes from our ISO, NewResponse refuses.
 func VerifyRequest(raw []byte, organization [sha256.Size]byte, now time.Time) (*enrollmentv1.EnrollmentRequest, error) {
 	req := new(enrollmentv1.EnrollmentRequest)
 	envelope, err := decode(raw, MaxRequest, req)
@@ -193,13 +199,17 @@ func verifyDevice(public *ecdsa.PublicKey, msg, signature []byte) bool {
 // config made by NewConfiguration, signed by signer, the key of the MDM,
 // which one of authorities, the CAs of the organization file, certifies;
 // lists, the revocation lists of those CAs, go with it, for the computer
-// to keep. The caller persists this exact response to make delivery
-// retries idempotent.
+// to keep. A request that does not say it comes from our ISO gets none
+// (ErrInstallation). The caller persists this exact response to make
+// delivery retries idempotent.
 func NewResponse(rawRequest []byte, organization [sha256.Size]byte, signer orgca.Signer, authorities, lists [][]byte, revision uint64, inventory string, config []byte, now, expires time.Time) ([]byte, error) {
 	req, err := VerifyRequest(rawRequest, organization, now)
 	if err != nil || signer.Check() != nil || len(config) == 0 || len(config) > MaxConfiguration || len(lists) > orgca.MaxAuthorities ||
 		revision == 0 || !validInventory(inventory) || !validUntil(expires.Unix(), now) || expires.Unix() > req.ExpiresUnix {
 		return nil, errArtifact
+	}
+	if req.Facts.GetInstallation() != enrollmentv1.Installation_INSTALLATION_ISO {
+		return nil, ErrInstallation
 	}
 	// What the computer will refuse is not signed.
 	at, _, err := received(authorities, lists, now)

@@ -40,14 +40,14 @@ func TestOfflineEnrollmentBindsRequestOrganizationAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, expiry)
+	request, err := NewRequest(org, signing, software, device.PublicKey(), isoFacts, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := VerifyRequest(append(bytes.Clone(request), 0x18, 1), org, now); err == nil {
 		t.Fatal("accepted an unknown protobuf field")
 	}
-	otherRequest, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, expiry)
+	otherRequest, err := NewRequest(org, signing, software, device.PublicKey(), isoFacts, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestResponseCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewRequest(org, signing, software, device.PublicKey(), nil, now, expiry)
+	request, err := NewRequest(org, signing, software, device.PublicKey(), isoFacts, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}

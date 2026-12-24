@@ -31,11 +31,11 @@ func TestCheckResponseTellsSignedReasons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewRequest(org, signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE, device.PublicKey(), nil, now, expiry)
+	request, err := NewRequest(org, signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE, device.PublicKey(), isoFacts, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherRequest, err := NewRequest(org, signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE, device.PublicKey(), nil, now, expiry)
+	otherRequest, err := NewRequest(org, signing, enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE, device.PublicKey(), isoFacts, now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}

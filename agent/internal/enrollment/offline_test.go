@@ -139,12 +139,18 @@ func storeDir(t *testing.T) string {
 	return dir
 }
 
+// isoFacts is the least a request says for its MDM to answer it.
+func isoFacts() *enrollmentv1.DeviceFacts {
+	return &enrollmentv1.DeviceFacts{Installation: enrollmentv1.Installation_INSTALLATION_ISO}
+}
+
 func newTestOffline(t *testing.T, dir string, apply Applier, done func(), now time.Time) *Offline {
 	t.Helper()
 	store, err := OpenStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.SetFacts(isoFacts)
 	t.Cleanup(func() { _ = store.Close() })
 	o, err := NewOffline(store, apply, done)
 	if err != nil {

@@ -54,6 +54,7 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		store.SetFacts(isoFacts)
 		t.Cleanup(func() { _ = store.Close() })
 		return store
 	}

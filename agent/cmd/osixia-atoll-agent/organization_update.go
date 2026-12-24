@@ -109,6 +109,9 @@ func importOrganizationFile(ctx context.Context, dir string, raw []byte, key key
 	if err != nil {
 		return nil, errFileInvalid
 	}
+	if err := t.fileAllowed(file); err != nil {
+		return nil, err
+	}
 	keptRaw, err := readKept(filepath.Join(dir, orgfile.Name))
 	if errors.Is(err, fs.ErrNotExist) && !newComputer {
 		// No CA known: no file comes from its organization.

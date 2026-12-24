@@ -19,6 +19,7 @@ func openTestStore(t *testing.T, dir string, tpm DeviceKeys) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.SetFacts(isoFacts)
 	t.Cleanup(func() { _ = store.Close() })
 	return store
 }

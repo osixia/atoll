@@ -93,6 +93,7 @@ func TestRequestCarriesFacts(t *testing.T) {
 	}
 
 	other := openTestStore(t, storeDir(t), nil)
+	other.SetFacts(nil)
 	request, err = other.Start(org.file, now)
 	if err != nil {
 		t.Fatal(err)

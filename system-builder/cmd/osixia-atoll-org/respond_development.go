@@ -213,7 +213,7 @@ func describeFacts(f *enrollmentv1.DeviceFacts) string {
 	case enrollmentv1.Installation_INSTALLATION_ISO:
 		installation = "notre ISO"
 	case enrollmentv1.Installation_INSTALLATION_SESSION:
-		installation = "session ajoutée"
+		installation = "session ajoutée, qu’un MDM ne gère pas : demande à refuser"
 	}
 	return fmt.Sprintf("selon le poste, sans preuve :\n"+
 		"  version d’Atoll : %s\n  installation : %s\n  chaîne renforcée : %s\n  TPM 2.0 : %s\n  disque chiffré : %s\n"+

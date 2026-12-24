@@ -2,23 +2,20 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"log"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
-	"github.com/osixia/atoll/agent/internal/uevent"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
 // While the response of the enrollment by a key is awaited, a key plugged
 // in is read at once, without the start window asking: its arrival is told
-// by the inventory the USB VM sends (usbvm.Manager.StorageKeys), or, while
-// the computer holds the USB, by the events of its kernel for its disks;
-// nothing is polled. A key carries anything: without a response, nothing
+// by the inventory the USB VM sends (usbvm.Manager.StorageKeys), which
+// always holds the USB on our ISO, the only one enrolled; nothing is
+// polled. A key carries anything: without a response, nothing
 // is said (enrollmentKeys.read, auto); a response refused or a reading
 // that failed is said as when the window asks. One reading at a time,
 // under the locks of the window's actions; a key taken out while it is
@@ -127,9 +124,6 @@ func (k *enrollmentKeys) followKeys(lock sync.Locker, usbNow func() *usbvm.Manag
 			return eligible() && k.view(offlineEnrollment.Load(), always).GetStep() == agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE
 		},
 		present: func() ([]string, <-chan struct{}) {
-			if computer() != nil {
-				return computerDisks.present()
-			}
 			if usb := usbNow(); usb != nil {
 				return usb.StorageKeys()
 			}
@@ -170,52 +164,4 @@ func (k *enrollmentKeys) readArrived(side storageFiles, o *enrollment.Offline, e
 		stateChanges.bump()
 	}
 	return found
-}
-
-// diskEvents tells the disks of the computer that come or go, by the
-// events of its kernel, followed from the first asking.
-type diskEvents struct {
-	watch   sync.Once
-	mu      sync.Mutex
-	follows bool
-	count   uint64
-	changed chan struct{}
-}
-
-var computerDisks diskEvents
-
-// present names the keys of the computer by the count of the events of
-// its disks, new at each, and gives a channel closed at the next; nothing
-// without the events of the kernel.
-func (d *diskEvents) present() ([]string, <-chan struct{}) {
-	d.watch.Do(func() {
-		events, err := uevent.Watch("block")
-		if err != nil {
-			log.Printf("enrollment: the keys of the computer not followed: %v", err)
-			return
-		}
-		d.mu.Lock()
-		d.follows = true
-		d.mu.Unlock()
-		go func() {
-			for range events {
-				d.mu.Lock()
-				d.count++
-				if d.changed != nil {
-					close(d.changed)
-					d.changed = nil
-				}
-				d.mu.Unlock()
-			}
-		}()
-	})
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !d.follows {
-		return nil, nil
-	}
-	if d.changed == nil {
-		d.changed = make(chan struct{})
-	}
-	return []string{fmt.Sprintf("computer:%d", d.count)}, d.changed
 }

@@ -138,10 +138,11 @@ Vérifier C21 sur une installation réelle. Pour C24, distinguer la portée des 
 
 ### Inscription hors ligne
 
-- Essayer sur la machine l’inscription par clé avec une réponse de `osixia-atoll-org respond` (build `development`) : échange par la vraie VM USB avec une clé d’installation en lecture seule branchée, clé retirée pendant l’écriture puis pendant la lecture, réponse de plus de 512 Kio, heure fausse, redémarrage à l’étape 2 puis pendant l’application ([§6.0](architecture/installation.md#s6-0)).
-- Essayer sur une vraie clé, à travers la VM USB puis en session ajoutée, que la réponse est lue dès qu’elle est branchée (pauses de 1, 2 puis 4 s pour ses partitions).
+- Essayer sur l’ISO l’inscription par clé avec une réponse de `osixia-atoll-org respond` (build `development`) : échange par la vraie VM USB avec une clé d’installation en lecture seule branchée, clé retirée pendant l’écriture puis pendant la lecture, réponse de plus de 512 Kio, heure fausse, redémarrage à l’étape 2 puis pendant l’application ([§6.0](architecture/installation.md#s6-0)).
+- Essayer sur l’ISO, avec une vraie clé à travers la VM USB, que la réponse est lue dès qu’elle est branchée (pauses de 1, 2 puis 4 s pour ses partitions).
+- En session ajoutée, après `make dev`, importer dans Administration un fichier d’organisation qui nomme un MDM : le refus s’affiche et rien ne change ([§2.1](architecture/installation.md#s2-1), « Gestion par un MDM »).
 
-- Côté MDM, à reprendre quand il existera : importer et approuver la demande, attribuer le numéro d’inventaire, signer la réponse et confirmer l’inscription au retour du réseau. Valider ensuite l’échange complet avec un opérateur.
+- Côté MDM, à reprendre quand il existera : importer et approuver la demande, dire à l’opérateur pourquoi une demande hors de notre ISO est refusée (`enrollment.ErrInstallation`), attribuer le numéro d’inventaire, signer la réponse et confirmer l’inscription au retour du réseau. Valider ensuite l’échange complet avec un opérateur.
 
 ### Isolement réseau de l’agent ([§5](ARCHITECTURE.md#s5))
 
