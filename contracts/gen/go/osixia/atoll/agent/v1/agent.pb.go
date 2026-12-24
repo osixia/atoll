@@ -627,6 +627,10 @@ const (
 	// (ARCHITECTURE.md 13.2, « Journal sécurisé »), in Response.journal_key,
 	// once: refused afterwards, and without a key to give.
 	Action_ACTION_TAKE_JOURNAL_KEY Action = 231
+	// Reads the certificate usb_file of the private authority of the server of
+	// an enterprise network (ARCHITECTURE.md 9.5), decoded strictly by
+	// osixia-atoll-agent (usb_authority): nothing else of the file comes back.
+	Action_ACTION_USB_AUTHORITY Action = 240
 )
 
 // Enum value maps for Action.
@@ -819,6 +823,7 @@ var (
 		212: "ACTION_SET_TIME_SERVERS",
 		230: "ACTION_TURN_OFF_UNANSWERED",
 		231: "ACTION_TAKE_JOURNAL_KEY",
+		240: "ACTION_USB_AUTHORITY",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -1008,6 +1013,7 @@ var (
 		"ACTION_SET_TIME_SERVERS":             212,
 		"ACTION_TURN_OFF_UNANSWERED":          230,
 		"ACTION_TAKE_JOURNAL_KEY":             231,
+		"ACTION_USB_AUTHORITY":                240,
 	}
 )
 
@@ -6806,7 +6812,9 @@ type Response struct {
 	// privé de l’ordinateur »), absent without one: its settings, its public
 	// key or the request of its certificate, never its private key, and its
 	// state. Never among vpns, the connections of the person; its id empty.
-	ComputerVpn   *Vpn `protobuf:"bytes,182,opt,name=computer_vpn,json=computerVpn,proto3" json:"computer_vpn,omitempty"`
+	ComputerVpn *Vpn `protobuf:"bytes,182,opt,name=computer_vpn,json=computerVpn,proto3" json:"computer_vpn,omitempty"`
+	// The authority read (ACTION_USB_AUTHORITY), one certificate in PEM.
+	UsbAuthority  string `protobuf:"bytes,190,opt,name=usb_authority,json=usbAuthority,proto3" json:"usb_authority,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7728,6 +7736,13 @@ func (x *Response) GetComputerVpn() *Vpn {
 		return x.ComputerVpn
 	}
 	return nil
+}
+
+func (x *Response) GetUsbAuthority() string {
+	if x != nil {
+		return x.UsbAuthority
+	}
+	return ""
 }
 
 // ComputerErase is the erasing of this computer.
@@ -12404,7 +12419,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\x898\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xaf8\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -12547,7 +12562,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\vjournal_key\x18\xb4\x01 \x01(\tR\n" +
 	"journalKey\x12/\n" +
 	"\x13journal_key_waiting\x18\xb5\x01 \x01(\bR\x11journalKeyWaiting\x12>\n" +
-	"\fcomputer_vpn\x18\xb6\x01 \x01(\v2\x1a.osixia.atoll.agent.v1.VpnR\vcomputerVpn\x1aB\n" +
+	"\fcomputer_vpn\x18\xb6\x01 \x01(\v2\x1a.osixia.atoll.agent.v1.VpnR\vcomputerVpn\x12$\n" +
+	"\rusb_authority\x18\xbe\x01 \x01(\tR\fusbAuthority\x1aB\n" +
 	"\x14EnvironmentTapsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1am\n" +
@@ -13000,7 +13016,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xbb.\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\xd6.\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -13189,7 +13205,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x1cACTION_ISLET_WITHDRAWAL_SEEN\x10\xcd\x01\x12\x1c\n" +
 	"\x17ACTION_SET_TIME_SERVERS\x10\xd4\x01\x12\x1f\n" +
 	"\x1aACTION_TURN_OFF_UNANSWERED\x10\xe6\x01\x12\x1c\n" +
-	"\x17ACTION_TAKE_JOURNAL_KEY\x10\xe7\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01\"\x06\b\xc5\x01\x10\xc5\x01\"\x06\b\xd2\x01\x10\xd2\x01\"\x06\b\xd3\x01\x10\xd3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*\x17ACTION_CANCEL_ADMIN_KEY*\x14ACTION_ADD_ADMIN_KEY*\x17ACTION_REMOVE_ADMIN_KEY*m\n" +
+	"\x17ACTION_TAKE_JOURNAL_KEY\x10\xe7\x01\x12\x19\n" +
+	"\x14ACTION_USB_AUTHORITY\x10\xf0\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01\"\x06\b\xc5\x01\x10\xc5\x01\"\x06\b\xd2\x01\x10\xd2\x01\"\x06\b\xd3\x01\x10\xd3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*\x17ACTION_CANCEL_ADMIN_KEY*\x14ACTION_ADD_ADMIN_KEY*\x17ACTION_REMOVE_ADMIN_KEY*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +

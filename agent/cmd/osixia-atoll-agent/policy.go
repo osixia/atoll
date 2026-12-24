@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
 	"github.com/osixia/atoll/agent/internal/netvm"
@@ -143,6 +144,9 @@ func setPolicy(store *policystore.Store, person string, r *agentv1.Request) (boo
 			return false, err
 		}
 		if p, err = policy.ParseKeeping(r.Policy, former); err != nil {
+			return false, err
+		}
+		if err = p.CheckNewAuthorities(former, time.Now()); err != nil {
 			return false, err
 		}
 	}

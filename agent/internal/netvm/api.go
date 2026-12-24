@@ -247,6 +247,9 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 	id := ""
 	switch {
 	case saved != nil && login.Password == "" && login.Enterprise == nil:
+		if err := authorityInForce(saved.Enterprise, time.Now()); err != nil {
+			return err
+		}
 		id = saved.Id
 	case seen == nil && !login.Hidden && !login.Keep && !(org != nil && org.Hidden):
 		return errNotFound
@@ -274,7 +277,15 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 		}
 		n.Organization = useDefault && n.Enterprise == nil
 		if e := n.Enterprise; e != nil && org != nil {
-			e.FollowsPolicy = e.Domain == org.Domain && e.Method == org.Method
+			// The private authority comes from the policy alone, for its
+			// own server: another one the person types keeps to those of
+			// the image.
+			if e.Domain == org.Domain && e.Method == org.Method {
+				e.Authority, e.FollowsPolicy = org.Authority, true
+			}
+		}
+		if err := authorityInForce(n.Enterprise, time.Now()); err != nil {
+			return err
 		}
 		// Tried first: kept only once the network accepts it.
 		if id, err = m.save(n, true, &rules); err != nil {

@@ -94,6 +94,17 @@ const scanFor = 15 * time.Second
 
 const authorities = "/etc/ssl/certs/ca-certificates.crt"
 
+// serverAuthority is what the certificate of the server of e must chain to:
+// its private authority alone, in DER, which NetworkManager takes as such,
+// or without one the authorities of the image. Never nothing, which would
+// not check the server.
+func serverAuthority(e *netvmv1.Enterprise) dbus.Variant {
+	if len(e.Authority) != 0 {
+		return dbus.MakeVariant(e.Authority)
+	}
+	return dbus.MakeVariant(append([]byte("file://"+authorities), 0))
+}
+
 // agentOwned marks a secret its agent gives (NM_SETTING_SECRET_FLAG_AGENT_OWNED).
 const agentOwned = uint32(0x1)
 
@@ -313,15 +324,15 @@ func settings(n *netvmv1.Connection, keyMgmt string, strict bool, hostname strin
 		e := n.Enterprise
 		methods := phase2[e.Method]
 		s["802-11-wireless-security"] = map[string]dbus.Variant{"key-mgmt": dbus.MakeVariant("wpa-eap")}
-		// The certificate of the server must chain to an authority of the
-		// image and name the domain: a fake access point never receives
-		// the password.
+		// The certificate of the server must chain to its authority
+		// (serverAuthority) and name the domain: a fake access point never
+		// receives the password.
 		s["802-1x"] = map[string]dbus.Variant{
 			"eap":                 dbus.MakeVariant([]string{methods[0]}),
 			"phase2-auth":         dbus.MakeVariant(methods[1]),
 			"identity":            dbus.MakeVariant(strings.TrimSpace(e.Identity)),
 			"password-flags":      dbus.MakeVariant(agentOwned),
-			"ca-cert":             dbus.MakeVariant(append([]byte("file://"+authorities), 0)),
+			"ca-cert":             serverAuthority(e),
 			"domain-suffix-match": dbus.MakeVariant(e.Domain),
 		}
 	}

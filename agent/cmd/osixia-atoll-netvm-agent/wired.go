@@ -54,15 +54,15 @@ func wiredSettings(w *netvmv1.Wired, hostname string) map[string]map[string]dbus
 	}
 	if e := w.Enterprise; e != nil {
 		methods := phase2[e.Method]
-		// As for Wi-Fi: the certificate of the server must chain to an
-		// authority of the image and name the domain, so that a switch of
-		// another network never receives the password.
+		// As for Wi-Fi: the certificate of the server must chain to its
+		// authority and name the domain, so that a switch of another
+		// network never receives the password.
 		s["802-1x"] = map[string]dbus.Variant{
 			"eap":                 dbus.MakeVariant([]string{methods[0]}),
 			"phase2-auth":         dbus.MakeVariant(methods[1]),
 			"identity":            dbus.MakeVariant(strings.TrimSpace(e.Identity)),
 			"password-flags":      dbus.MakeVariant(agentOwned),
-			"ca-cert":             dbus.MakeVariant(append([]byte("file://"+authorities), 0)),
+			"ca-cert":             serverAuthority(e),
 			"domain-suffix-match": dbus.MakeVariant(e.Domain),
 		}
 	}

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { api, type CableAccount, type EnterpriseMethod, type OrgWiFi, type OrgWiFiInput, type OrgWiFiSecurity } from '@/bridge';
+import { api, type CableAccount, type CableAccountInput, type EnterpriseMethod, type OrgWiFi, type OrgWiFiInput, type OrgWiFiSecurity, type ServerAuthority, type ServerInput, type State } from '@/bridge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { PasswordInput } from '@/components/password-input';
 import { SettingsRow } from '@/components/settings-group';
@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { USBFileChooser } from '@/components/usb-file-chooser';
 
 // The Wi-Fi networks and the cable of the policy, changed in the
 // administrator mode from the network itself (« Modifier pour la
@@ -18,12 +19,30 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 // The password of a network never comes back here: osixia-atoll-agent keeps it.
 
 const methods: {id: EnterpriseMethod; name: string}[] = [{id: 'peap', name: 'PEAP (MSCHAPv2)'}, {id: 'ttls', name: 'TTLS (PAP)'}];
-function ServerFields({id, method, domain, edit}: {id: string; method: EnterpriseMethod; domain: string; edit(change: {method?: EnterpriseMethod; domain?: string}): void}) {
+type Run = (action: () => Promise<void>) => Promise<void>;
+const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'});
+// authority is the certificate the policy has, kept while no other is chosen.
+const serverComplete = (server: ServerInput, authority?: ServerAuthority) => !!server.domain && (!server.ownAuthority || !!server.certificate || !!authority);
+
+function ServerFields({id, server, authority, state, busy, run, edit}: {id: string; server: ServerInput; authority?: ServerAuthority; state: State; busy: boolean; run: Run; edit(change: Partial<ServerInput>): void}) {
+  const {method, domain} = server;
   return <>
     <div className="grid gap-1.5">
       <Label htmlFor={`${id}-domain`}>Domaine du serveur</Label>
       <Input id={`${id}-domain`} placeholder="radius.exemple.fr" autoCapitalize="off" spellCheck={false} value={domain} onChange={event => edit({domain: event.target.value.trim()})}/>
       <p className="text-xs text-muted-foreground">Le mot de passe de chaque personne n’est envoyé qu’au serveur de ce domaine.</p>
+    </div>
+    <div className="grid gap-1.5">
+      <Label htmlFor={`${id}-authority`}>Certificat du serveur</Label>
+      <ToggleGroup id={`${id}-authority`} type="single" variant="outline" value={server.ownAuthority ? 'own' : 'usual'} onValueChange={v => { if (v) edit({ownAuthority: v === 'own', certificate: null}); }} className="w-full">
+        <ToggleGroupItem value="usual" className="flex-1">Reconnu partout</ToggleGroupItem>
+        <ToggleGroupItem value="own" className="flex-1">Propre à l’organisation</ToggleGroupItem>
+      </ToggleGroup>
+      {server.ownAuthority && <>
+        {authority && <p className="text-sm text-muted-foreground">{authority.name || 'Certificat enregistré'}{authority.until * 1000 < Date.now() ? ', plus valable depuis le ' : ', valable jusqu’au '}{day(authority.until)}. Sans nouveau certificat, il est gardé.</p>}
+        <USBFileChooser kind="certificate" contents="le certificat racine de l’organisation (.pem, .crt ou .cer)" value={server.certificate} state={state} busy={busy} run={run} onChange={certificate => edit({certificate})}/>
+        <p className="text-xs text-muted-foreground">Si ce certificat change, chaque personne saisit de nouveau son mot de passe.</p>
+      </>}
     </div>
     <div className="grid gap-1.5">
       <Label htmlFor={`${id}-method`}>Méthode</Label>
@@ -48,16 +67,16 @@ function useSave(onClose: () => void) {
   return {pending, failure, save};
 }
 
-export function WiFiDialog({wifi, busy, onClose}: {wifi: OrgWiFi; busy: boolean; onClose(): void}) {
+export function WiFiDialog({wifi, state, busy, run, onClose}: {wifi: OrgWiFi; state: State; busy: boolean; run: Run; onClose(): void}) {
   const id = useId();
   const [form, setForm] = useState<OrgWiFiInput>({imposed: wifi.imposed, ssid: wifi.ssid, hidden: wifi.hidden, security: wifi.security, password: '',
-    method: wifi.method ?? 'peap', domain: wifi.domain ?? ''});
+    method: wifi.method ?? 'peap', domain: wifi.domain ?? '', ownAuthority: !!wifi.authority, certificate: null});
   const edit = (change: Partial<OrgWiFiInput>) => setForm(current => ({...current, ...change}));
   const {pending, failure, save} = useSave(onClose);
   // The password kept by osixia-atoll-agent stays while the network keeps its name
   // and its kind; another name or kind asks for it again.
   const kept = wifi.security === 'personal' && form.security === 'personal' && form.ssid.trim() === wifi.ssid;
-  const complete = !!form.ssid.trim() && (form.security !== 'personal' || kept || !!form.password) && (form.security !== 'enterprise' || !!form.domain);
+  const complete = !!form.ssid.trim() && (form.security !== 'personal' || kept || !!form.password) && (form.security !== 'enterprise' || serverComplete(form, wifi.authority));
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent className="max-h-[85dvh] overflow-y-auto">
       <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void save(() => api().SetOrgWiFi(wifi.key, form)); }}>
@@ -85,7 +104,7 @@ export function WiFiDialog({wifi, busy, onClose}: {wifi: OrgWiFi; busy: boolean;
           </div>}
           {form.security === 'enterprise' && <>
             <p className="text-sm text-muted-foreground">Chaque personne saisit son identifiant et son mot de passe la première fois.</p>
-            <ServerFields id={id} method={form.method} domain={form.domain} edit={edit}/>
+            <ServerFields id={id} server={form} authority={wifi.authority} state={state} busy={busy || pending} run={run} edit={edit}/>
           </>}
           <SettingsRow className="px-0" title="Réseau masqué" description="Il ne diffuse pas son nom." htmlFor={`${id}-hidden`} whole>
             <Switch id={`${id}-hidden`} checked={form.hidden} onCheckedChange={hidden => edit({hidden})}/>
@@ -104,20 +123,20 @@ export function WiFiDialog({wifi, busy, onClose}: {wifi: OrgWiFi; busy: boolean;
   </Dialog>;
 }
 
-export function CableDialog({cable, busy, onClose}: {cable: CableAccount; busy: boolean; onClose(): void}) {
+export function CableDialog({cable, state, busy, run, onClose}: {cable: CableAccount; state: State; busy: boolean; run: Run; onClose(): void}) {
   const id = useId();
-  const [form, setForm] = useState<CableAccount>(cable);
-  const edit = (change: Partial<CableAccount>) => setForm(current => ({...current, ...change}));
+  const [form, setForm] = useState<CableAccountInput>({imposed: cable.imposed, method: cable.method, domain: cable.domain, ownAuthority: !!cable.authority, certificate: null});
+  const edit = (change: Partial<CableAccountInput>) => setForm(current => ({...current, ...change}));
   const {pending, failure, save} = useSave(onClose);
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent>
+    <DialogContent className="max-h-[85dvh] overflow-y-auto">
       <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void save(() => api().SetCableAccount(form)); }}>
         <DialogHeader>
           <DialogTitle>Câble avec identifiant</DialogTitle>
           <DialogDescription>Dans les réglages de l’organisation, pour les prises qui demandent un identifiant. Chaque personne saisit le sien la première fois.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <ServerFields id={id} method={form.method} domain={form.domain} edit={edit}/>
+          <ServerFields id={id} server={form} authority={cable.authority} state={state} busy={busy || pending} run={run} edit={edit}/>
           <SettingsRow className="px-0" title="Imposer ces réglages" description="Seul un administrateur pourra les modifier." htmlFor={`${id}-imposed`} whole>
             <Switch id={`${id}-imposed`} checked={!!form.imposed} onCheckedChange={imposed => edit({imposed})}/>
           </SettingsRow>
@@ -125,7 +144,7 @@ export function CableDialog({cable, busy, onClose}: {cable: CableAccount; busy: 
         </div>
         <DialogFooter>
           <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>Annuler</Button>
-          <Button type="submit" disabled={busy || pending || !form.domain}>Enregistrer</Button>
+          <Button type="submit" disabled={busy || pending || !serverComplete(form, cable.authority)}>Enregistrer</Button>
         </DialogFooter>
       </form>
     </DialogContent>

@@ -56,12 +56,18 @@ export interface SavedNetwork { id: string; name: string; secured: boolean; impo
 // The Wi-Fi networks and the cable of the organisation the policy gives,
 // without any password; set in the administrator mode.
 export type OrgWiFiSecurity = 'open' | 'personal' | 'enterprise';
-export interface OrgWiFi { imposed?: boolean; id: string; key: string; ssid: string; hidden: boolean; security: OrgWiFiSecurity; method?: EnterpriseMethod; domain?: string }
-export interface CableAccount { imposed?: boolean; method: EnterpriseMethod; domain: string }
+export interface OrgWiFi { imposed?: boolean; id: string; key: string; ssid: string; hidden: boolean; security: OrgWiFiSecurity; method?: EnterpriseMethod; domain?: string; authority?: ServerAuthority }
+// The organisation's own certificate that proves the server of an enterprise
+// network, until in Unix seconds; absent, the usual authorities.
+export interface ServerAuthority { name: string; until: number }
+export interface CableAccount { imposed?: boolean; method: EnterpriseMethod; domain: string; authority?: ServerAuthority }
+// ownAuthority without a certificate keeps the one of the policy.
+export interface ServerInput { method: EnterpriseMethod; domain: string; ownAuthority: boolean; certificate: USBFile | null }
+export interface CableAccountInput extends ServerInput { imposed?: boolean }
 export interface OrgNetworks { wifis: OrgWiFi[]; cable: CableAccount | null }
 export interface PolicyCatalog { publisher: string; name: string; url: string }
 // password: empty keeps the one osixia-atoll-agent has.
-export interface OrgWiFiInput { imposed?: boolean; ssid: string; hidden: boolean; security: OrgWiFiSecurity; password: string; method: EnterpriseMethod; domain: string }
+export interface OrgWiFiInput extends ServerInput { imposed?: boolean; ssid: string; hidden: boolean; security: OrgWiFiSecurity; password: string }
 export interface EnterpriseServer { method: EnterpriseMethod; domain: string }
 // Security of an enterprise (802.1X) network, joined with an identity.
 export const enterprise = 'Entreprise';
@@ -765,7 +771,7 @@ interface API {
   // The networks of the policy, proposed or imposed, changed from the network
   // itself in the administrator mode; its key returned.
   SetOrgWiFi(key: string, wifi: OrgWiFiInput): Promise<string>;
-  SetCableAccount(account: CableAccount | null): Promise<void>;
+  SetCableAccount(account: CableAccountInput | null): Promise<void>;
   // A network of this computer into its policy, as it is: osixia-atoll-agent copies
   // it, the password of a Wi-Fi included, from its own store; out of it,
   // this computer keeps it, password, key and uses with it.

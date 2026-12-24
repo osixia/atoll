@@ -1705,8 +1705,9 @@ func (x *Connection) GetSecret() []byte {
 }
 
 // Enterprise is the sign-in to an enterprise network. The certificate of
-// its authentication server must be issued for domain by an authority of
-// the image, so that a fake access point never receives the password.
+// its authentication server must be issued for domain by authority, or
+// without one by an authority of the image, so that a fake access point
+// never receives the password.
 type Enterprise struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Method   EnterpriseMethod       `protobuf:"varint,1,opt,name=method,proto3,enum=osixia.atoll.netvm.v1.EnterpriseMethod" json:"method,omitempty"`
@@ -1715,6 +1716,10 @@ type Enterprise struct {
 	Domain   string                 `protobuf:"bytes,4,opt,name=domain,proto3" json:"domain,omitempty"`
 	// Invalidate the login if the proposed authentication server changes. Agent only.
 	FollowsPolicy bool `protobuf:"varint,5,opt,name=follows_policy,json=followsPolicy,proto3" json:"follows_policy,omitempty"`
+	// The private authority of the server given by the policy, one root
+	// certificate in DER, public (policy.CheckAuthority): it alone then proves
+	// the server, never those of the image beside it.
+	Authority     []byte `protobuf:"bytes,100,opt,name=authority,proto3" json:"authority,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1782,6 +1787,13 @@ func (x *Enterprise) GetFollowsPolicy() bool {
 		return x.FollowsPolicy
 	}
 	return false
+}
+
+func (x *Enterprise) GetAuthority() []byte {
+	if x != nil {
+		return x.Authority
+	}
+	return nil
 }
 
 // Command asks the VM for an action, answered by a Result of the same id.
@@ -2179,14 +2191,15 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\forganization\x18\b \x01(\bR\forganization\x127\n" +
 	"\aaddress\x18\t \x01(\v2\x1d.osixia.atoll.netvm.v1.StaticR\aaddress\x12\x16\n" +
 	"\x06secret\x18\n" +
-	" \x01(\fR\x06secret\"\xc4\x01\n" +
+	" \x01(\fR\x06secret\"\xe2\x01\n" +
 	"\n" +
 	"Enterprise\x12?\n" +
 	"\x06method\x18\x01 \x01(\x0e2'.osixia.atoll.netvm.v1.EnterpriseMethodR\x06method\x12\x1a\n" +
 	"\bidentity\x18\x02 \x01(\tR\bidentity\x12\x1a\n" +
 	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x16\n" +
 	"\x06domain\x18\x04 \x01(\tR\x06domain\x12%\n" +
-	"\x0efollows_policy\x18\x05 \x01(\bR\rfollowsPolicy\"\xb2\x02\n" +
+	"\x0efollows_policy\x18\x05 \x01(\bR\rfollowsPolicy\x12\x1c\n" +
+	"\tauthority\x18d \x01(\fR\tauthority\"\xb2\x02\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x121\n" +
 	"\x04scan\x18\x02 \x01(\v2\x1b.osixia.atoll.netvm.v1.ScanH\x00R\x04scan\x12:\n" +

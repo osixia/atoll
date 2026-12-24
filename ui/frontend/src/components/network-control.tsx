@@ -323,7 +323,7 @@ export function EthernetDevices({state, busy, run, rows = false}: {state: State;
     </Group>
     {editing && setting && <WiredDialog device={editing} name={portName(state.ethernet, state.ethernet.indexOf(editing))} kind={setting.kind} busy={busy} provided={cable ?? undefined} fixed={!!cable?.imposed}
       onKind={kind => setSetting({name: editing.name, kind})} onClose={() => setSetting(null)}/>}
-    {cablePolicy && cable && settingRules(state) && !lockedForAll(state, 'cableAccount') && <CableDialog key={JSON.stringify(cable)} cable={cable} busy={busy} onClose={() => setCablePolicy(false)}/>}
+    {cablePolicy && cable && settingRules(state) && !lockedForAll(state, 'cableAccount') && <CableDialog key={JSON.stringify(cable)} cable={cable} state={state} busy={busy} run={run} onClose={() => setCablePolicy(false)}/>}
   </>;
 }
 
@@ -984,7 +984,7 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
       </SettingsGroup> : titled('Hors de portée', <SettingsGroup>{away.map(awayItem)}</SettingsGroup>))}
       {addressing && <WiFiAddressDialog network={addressing} busy={busy} onClose={() => setAddressing(null)}/>}
       {policyRows}
-      {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} busy={busy} onClose={() => setPolicyKey('')}/>}
+      {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} state={state} busy={busy} run={run} onClose={() => setPolicyKey('')}/>}
     </div>;
   }
   return <ItemGroup ref={list} className="gap-2">
@@ -997,6 +997,6 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
     {away.map(awayItem)}
     {addressing && <WiFiAddressDialog network={addressing} busy={busy} onClose={() => setAddressing(null)}/>}
     {policyRows}
-    {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} busy={busy} onClose={() => setPolicyKey('')}/>}
+    {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} state={state} busy={busy} run={run} onClose={() => setPolicyKey('')}/>}
   </ItemGroup>;
 }

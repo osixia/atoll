@@ -284,8 +284,9 @@ message Connection {
 }
 
 // Enterprise is the sign-in to an enterprise network. The certificate of
-// its authentication server must be issued for domain by an authority of
-// the image, so that a fake access point never receives the password.
+// its authentication server must be issued for domain by authority, or
+// without one by an authority of the image, so that a fake access point
+// never receives the password.
 message Enterprise {
   EnterpriseMethod method = 1;
   string identity = 2;
@@ -293,6 +294,10 @@ message Enterprise {
   string domain = 4;
   // Invalidate the login if the proposed authentication server changes. Agent only.
   bool follows_policy = 5;
+  // The private authority of the server given by the policy, one root
+  // certificate in DER, public (policy.CheckAuthority): it alone then proves
+  // the server, never those of the image beside it.
+  bytes authority = 100;
 }
 
 enum EnterpriseMethod {

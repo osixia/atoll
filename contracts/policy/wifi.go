@@ -64,6 +64,10 @@ type OrgWiFi struct {
 type EnterpriseAuth struct {
 	Method string `json:"method"`
 	Domain string `json:"domain"`
+	// CA is the private authority that alone proves the server, in PEM
+	// (authority.go); empty, the authorities the system knows. The domain
+	// is checked with either.
+	CA string `json:"ca,omitempty"`
 }
 
 var orgWiFiKey = orgVPNKey
@@ -137,7 +141,7 @@ func (e EnterpriseAuth) validate() error {
 	if !validServerDomain(e.Domain) {
 		return errors.New("domaine du serveur invalide, par exemple radius.exemple.fr")
 	}
-	return nil
+	return e.validateAuthority()
 }
 
 // validServerDomain: a name of at least two labels of letters, digits and

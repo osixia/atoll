@@ -1,6 +1,7 @@
 package netvm
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -27,19 +28,22 @@ type OrgWiFi struct {
 	Security netvmv1.Security
 	// Password of a personal network.
 	Password string
-	// Method and Domain of an enterprise network: the account is the
-	// person's.
-	Method  netvmv1.EnterpriseMethod
-	Domain  string
-	Imposed bool
+	// Method of an enterprise network, and what proves its server: Domain,
+	// and Authority, its private authority in DER, nil for those of the
+	// image. The account is the person's.
+	Method    netvmv1.EnterpriseMethod
+	Domain    string
+	Authority []byte
+	Imposed   bool
 }
 
 // OrgCable is how the cables sign in, given by the policy: the method
-// and the domain of their server, the account being the person's.
+// and the proof of their server, the account being the person's.
 type OrgCable struct {
-	Imposed bool
-	Method  netvmv1.EnterpriseMethod
-	Domain  string
+	Imposed   bool
+	Method    netvmv1.EnterpriseMethod
+	Domain    string
+	Authority []byte
 }
 
 // Messages of a refusal, each said by who decided it (orgRefusal).
@@ -105,13 +109,13 @@ func orgID(key string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// A saved login never changes server or authentication method. A new
-// policy invalidates it only when the login follows that policy.
-func invalidLogin(e *netvmv1.Enterprise, method netvmv1.EnterpriseMethod, domain string, imposed bool) bool {
+// A saved login never changes server, authority or authentication method. A
+// new policy invalidates it only when the login follows that policy.
+func invalidLogin(e *netvmv1.Enterprise, method netvmv1.EnterpriseMethod, domain string, authority []byte, imposed bool) bool {
 	if e == nil {
 		return false
 	}
-	if e.Method == method && e.Domain == domain {
+	if e.Method == method && e.Domain == domain && bytes.Equal(e.Authority, authority) {
 		e.FollowsPolicy = true
 		return false
 	}
@@ -134,7 +138,7 @@ func organize(c *netvmv1.Config, r Rules) bool {
 			return true
 		}
 		if n.Enterprise != nil {
-			if invalidLogin(n.Enterprise, w.Method, w.Domain, w.Imposed) {
+			if invalidLogin(n.Enterprise, w.Method, w.Domain, w.Authority, w.Imposed) {
 				return true
 			}
 			if n.Enterprise.FollowsPolicy {
@@ -166,7 +170,7 @@ func organize(c *netvmv1.Config, r Rules) bool {
 	}
 	if a := r.Cable; a != nil {
 		c.Wired = slices.DeleteFunc(c.Wired, func(w *netvmv1.Wired) bool {
-			if invalidLogin(w.Enterprise, a.Method, a.Domain, a.Imposed) {
+			if invalidLogin(w.Enterprise, a.Method, a.Domain, a.Authority, a.Imposed) {
 				w.Enterprise = nil
 			}
 			return w.Enterprise == nil && w.Address == nil
@@ -204,7 +208,7 @@ var (
 // SavedOrgWiFi is the saved network ssid as the policy describes it
 // (policy.OrgWiFi), its password from the store: osixia-atoll-agent adds it to the
 // policy itself, the password never passing through the interface. Of an
-// enterprise network, the method and the domain alone.
+// enterprise network, the method and the proof of the server alone.
 func (m *Manager) SavedOrgWiFi(ssid []byte) (policy.OrgWiFi, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -224,7 +228,7 @@ func (m *Manager) SavedOrgWiFi(ssid []byte) (policy.OrgWiFi, error) {
 		case netvmv1.Security_SECURITY_PERSONAL:
 			w.Security, w.Password = policy.WiFiPersonal, n.Password
 		case netvmv1.Security_SECURITY_ENTERPRISE:
-			w.Security, w.Enterprise = policy.WiFiEnterprise, &policy.EnterpriseAuth{Method: policyMethod(n.Enterprise.GetMethod()), Domain: n.Enterprise.GetDomain()}
+			w.Security, w.Enterprise = policy.WiFiEnterprise, policyServer(n.Enterprise)
 		default:
 			return policy.OrgWiFi{}, errNotSaved
 		}
@@ -234,17 +238,22 @@ func (m *Manager) SavedOrgWiFi(ssid []byte) (policy.OrgWiFi, error) {
 }
 
 // CardAuth is how the Ethernet card mac signs in (802.1X), as the policy
-// describes it: the method and the domain, never the account.
+// describes it: the method and the proof of the server, never the account.
 func (m *Manager) CardAuth(mac string) (policy.EnterpriseAuth, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.load()
 	for _, w := range m.config.Wired {
 		if w.Mac == mac && w.Enterprise != nil {
-			return policy.EnterpriseAuth{Method: policyMethod(w.Enterprise.Method), Domain: w.Enterprise.Domain}, nil
+			return *policyServer(w.Enterprise), nil
 		}
 	}
 	return policy.EnterpriseAuth{}, errNoAccount
+}
+
+// policyServer is the server of the login e as the policy describes it.
+func policyServer(e *netvmv1.Enterprise) *policy.EnterpriseAuth {
+	return &policy.EnterpriseAuth{Method: policyMethod(e.GetMethod()), Domain: e.GetDomain(), CA: policy.AuthorityPEM(e.GetAuthority())}
 }
 
 func policyMethod(m netvmv1.EnterpriseMethod) string {

@@ -1058,7 +1058,7 @@ func (m *Manager) given(c *netvmv1.Config) *netvmv1.Config {
 	// osixia-atoll-agent's own marks.
 	c.Proposed = nil
 	c.Wired = slices.DeleteFunc(c.Wired, func(w *netvmv1.Wired) bool {
-		if a := r.Cable; a != nil && invalidLogin(w.Enterprise, a.Method, a.Domain, a.Imposed) {
+		if a := r.Cable; a != nil && invalidLogin(w.Enterprise, a.Method, a.Domain, a.Authority, a.Imposed) {
 			w.Enterprise = nil
 		}
 		if w.Enterprise != nil {
@@ -1099,7 +1099,7 @@ func givenConnections(list []*netvmv1.Connection, r Rules) []*netvmv1.Connection
 			return true
 		}
 		if n.Enterprise != nil {
-			return invalidLogin(n.Enterprise, w.Method, w.Domain, w.Imposed)
+			return invalidLogin(n.Enterprise, w.Method, w.Domain, w.Authority, w.Imposed)
 		}
 		if w.Imposed || n.Organization {
 			n.Password, n.Hidden = w.Password, w.Hidden

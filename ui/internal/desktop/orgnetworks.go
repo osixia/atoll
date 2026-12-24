@@ -29,13 +29,82 @@ type OrgWiFiView struct {
 	Security string `json:"security"`
 	Method   string `json:"method,omitempty"`
 	Domain   string `json:"domain,omitempty"`
+	// Authority is the private one of its server, nil for those the system
+	// knows.
+	Authority *AuthorityView `json:"authority,omitempty"`
+}
+
+// AuthorityView is the private authority of the server of an enterprise
+// network: its name, and until when its certificate holds, in Unix seconds.
+type AuthorityView struct {
+	Name  string `json:"name"`
+	Until int64  `json:"until"`
+}
+
+func authorityView(e policy.EnterpriseAuth) *AuthorityView {
+	c, err := policy.CheckAuthority(e.Authority())
+	if err != nil {
+		return nil
+	}
+	name := c.Subject.CommonName
+	if name == "" && len(c.Subject.Organization) > 0 {
+		name = c.Subject.Organization[0]
+	}
+	return &AuthorityView{Name: name, Until: c.NotAfter.Unix()}
 }
 
 // CableAccountView is how the cables of the organisation sign in.
 type CableAccountView struct {
-	Imposed bool   `json:"imposed"`
-	Method  string `json:"method"`
-	Domain  string `json:"domain"`
+	Imposed   bool           `json:"imposed"`
+	Method    string         `json:"method"`
+	Domain    string         `json:"domain"`
+	Authority *AuthorityView `json:"authority,omitempty"`
+}
+
+// ServerInput is the server of an enterprise network as the administrator
+// gives it. OwnAuthority: its certificate comes from a private authority,
+// read from Certificate on a key, or the one the policy has without a file.
+type ServerInput struct {
+	Method       string   `json:"method"`
+	Domain       string   `json:"domain"`
+	OwnAuthority bool     `json:"ownAuthority"`
+	Certificate  *USBFile `json:"certificate"`
+}
+
+// CableAccountInput is how the cables sign in, as the administrator gives it.
+type CableAccountInput struct {
+	Imposed bool `json:"imposed"`
+	ServerInput
+}
+
+// authority reads the certificate the administrator chose, before the
+// policy changes; empty without one.
+func (a *App) authority(s ServerInput) (string, error) {
+	if !s.OwnAuthority || s.Certificate == nil {
+		return "", nil
+	}
+	if a.Agent == nil {
+		return "", errNoAgent
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), usbFilesWithin)
+	defer cancel()
+	return a.Agent.USBAuthority(ctx, agentclient.USBFile{BusID: s.Certificate.BusID, Path: s.Certificate.Path})
+}
+
+// server is s for the policy, its authority ca just read, or that of
+// former: never the authorities of the system instead of the one asked.
+func (s ServerInput) server(ca string, former *policy.EnterpriseAuth) (*policy.EnterpriseAuth, error) {
+	e := &policy.EnterpriseAuth{Method: s.Method, Domain: strings.TrimSpace(s.Domain)}
+	if !s.OwnAuthority {
+		return e, nil
+	}
+	if e.CA = ca; ca == "" && former != nil {
+		e.CA = former.CA
+	}
+	if e.CA == "" {
+		return nil, errors.New("Choisissez le certificat de l’organisation, sur une clé USB.")
+	}
+	return e, nil
 }
 
 // OrgNetworks are the networks of the organisation the policy gives.
@@ -52,12 +121,12 @@ func (a *App) orgNetworks() OrgNetworks {
 		s := given[key]
 		v := OrgWiFiView{ID: hex.EncodeToString([]byte(s.Value.SSID)), Imposed: s.Imposed, Key: key, SSID: s.Value.SSID, Hidden: s.Value.Hidden, Security: s.Value.Security}
 		if e := s.Value.Enterprise; e != nil {
-			v.Method, v.Domain = e.Method, e.Domain
+			v.Method, v.Domain, v.Authority = e.Method, e.Domain, authorityView(*e)
 		}
 		r.WiFis = append(r.WiFis, v)
 	}
 	if c := p.CableAccountNow(); c != nil {
-		r.Cable = &CableAccountView{Imposed: c.Imposed, Method: c.Value.Method, Domain: c.Value.Domain}
+		r.Cable = &CableAccountView{Imposed: c.Imposed, Method: c.Value.Method, Domain: c.Value.Domain, Authority: authorityView(c.Value)}
 	}
 	return r
 }
@@ -70,8 +139,7 @@ type OrgWiFiInput struct {
 	Hidden   bool   `json:"hidden"`
 	Security string `json:"security"`
 	Password string `json:"password"`
-	Method   string `json:"method"`
-	Domain   string `json:"domain"`
+	ServerInput
 }
 
 var errNoAgent = errors.New("Le service Osixia Atoll ne répond pas.")
@@ -80,6 +148,13 @@ var errNoAgent = errors.New("Le service Osixia Atoll ne répond pas.")
 // administrator mode, from the network itself (« Modifier pour la
 // politique… »); it returns its key.
 func (p *API) SetOrgWiFi(key string, w OrgWiFiInput) (string, error) {
+	var ca string
+	if w.Security == policy.WiFiEnterprise {
+		var err error
+		if ca, err = p.app.authority(w.ServerInput); err != nil {
+			return key, err
+		}
+	}
 	err := p.app.editPolicy(func(c *policy.Policy) error {
 		w.SSID = strings.TrimSpace(w.SSID)
 		v := policy.OrgWiFi{SSID: w.SSID, Hidden: w.Hidden, Security: w.Security}
@@ -87,7 +162,10 @@ func (p *API) SetOrgWiFi(key string, w OrgWiFiInput) (string, error) {
 		case policy.WiFiPersonal:
 			v.Password = w.Password
 		case policy.WiFiEnterprise:
-			v.Enterprise = &policy.EnterpriseAuth{Method: w.Method, Domain: strings.TrimSpace(w.Domain)}
+			var err error
+			if v.Enterprise, err = w.server(ca, c.WiFiNetworks[key].Value.Enterprise); err != nil {
+				return err
+			}
 		}
 		if key == "" {
 			key = policy.NewWiFiKey(w.SSID, c.WiFiNetworks)
@@ -105,12 +183,28 @@ func (p *API) SetOrgWiFi(key string, w OrgWiFiInput) (string, error) {
 
 // SetCableAccount changes how the cables of the organisation sign in, in
 // the administrator mode, from the port (its « Modifier »).
-func (p *API) SetCableAccount(account *CableAccountView) error {
-	return p.app.editPolicy(func(c *policy.Policy) error {
-		c.CableAccount = nil
-		if account != nil {
-			c.CableAccount = &policy.Setting[policy.EnterpriseAuth]{Value: policy.EnterpriseAuth{Method: account.Method, Domain: strings.TrimSpace(account.Domain)}, Imposed: account.Imposed}
+func (p *API) SetCableAccount(account *CableAccountInput) error {
+	var ca string
+	if account != nil {
+		var err error
+		if ca, err = p.app.authority(account.ServerInput); err != nil {
+			return err
 		}
+	}
+	return p.app.editPolicy(func(c *policy.Policy) error {
+		if account == nil {
+			c.CableAccount = nil
+			return nil
+		}
+		var former *policy.EnterpriseAuth
+		if c.CableAccount != nil {
+			former = &c.CableAccount.Value
+		}
+		server, err := account.server(ca, former)
+		if err != nil {
+			return err
+		}
+		c.CableAccount = &policy.Setting[policy.EnterpriseAuth]{Value: *server, Imposed: account.Imposed}
 		return nil
 	})
 }

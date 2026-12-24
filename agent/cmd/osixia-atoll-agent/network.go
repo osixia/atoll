@@ -99,7 +99,7 @@ func networkRules(p policy.Policy) netvm.Rules {
 	r.OrgWiFis = orgWiFis(p)
 	r.OrgBy, r.OnlyOrgBy = policy.SetBy(p.Locked, "wifiNetworks"), policy.SetBy(p.Locked, "networkKinds")
 	if c := p.CableAccountNow(); c != nil {
-		r.Cable = &netvm.OrgCable{Imposed: c.Imposed, Method: enterpriseMethod(c.Value.Method), Domain: c.Value.Domain}
+		r.Cable = &netvm.OrgCable{Imposed: c.Imposed, Method: enterpriseMethod(c.Value.Method), Domain: c.Value.Domain, Authority: c.Value.Authority()}
 	}
 	if err := netvm.ValidatePortal(r.PortalURL, r.PortalAnswer); err != nil {
 		log.Printf("captive portal test ignored: %v", err)
@@ -123,7 +123,8 @@ func orgWiFis(p policy.Policy) []netvm.OrgWiFi {
 			w.Security = netvmv1.Security_SECURITY_PERSONAL
 		case policy.WiFiEnterprise:
 			w.Security = netvmv1.Security_SECURITY_ENTERPRISE
-			w.Method, w.Domain = enterpriseMethod(s.Value.Enterprise.Method), s.Value.Enterprise.Domain
+			e := s.Value.Enterprise
+			w.Method, w.Domain, w.Authority = enterpriseMethod(e.Method), e.Domain, e.Authority()
 		default:
 			continue
 		}

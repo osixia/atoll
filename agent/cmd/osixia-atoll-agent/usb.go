@@ -37,7 +37,8 @@ var fileKinds = map[agentv1.FileKind]struct {
 	// A logo fits in the 256 KiB of its data URL (policy.MaxLogo).
 	agentv1.FileKind_FILE_KIND_LOGO:      {[]string{".png", ".svg"}, 190 << 10},
 	agentv1.FileKind_FILE_KIND_WIREGUARD: {[]string{".conf"}, 32 << 10},
-	// The certificate of an IKEv2 server (vpn.CanonicalCA).
+	// The certificate of an IKEv2 server (vpn.CanonicalCA), or of the
+	// authority of an enterprise network (policy.ReadAuthority).
 	agentv1.FileKind_FILE_KIND_CERTIFICATE: {[]string{".pem", ".crt", ".cer", ".der"}, vpn.MaxCA},
 	// An export of the policy, read by policy_transfer.go.
 	agentv1.FileKind_FILE_KIND_POLICY:                 {[]string{".policy"}, policybundle.MaxFile},
@@ -108,7 +109,7 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 		var err error
 		var files []*agentv1.UsbFile
 		var unreadable []string
-		var logo string
+		var logo, authority string
 		switch r.Action {
 		case agentv1.Action_ACTION_SET_LEND_PREFERENCE:
 			applied := lendPolicy.Load()
@@ -118,12 +119,17 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 				usb.LendPolicyChanged()
 			}
 			r = &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT}
-		case agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_USB_LOGO:
+		case agentv1.Action_ACTION_USB_FILES, agentv1.Action_ACTION_USB_LOGO, agentv1.Action_ACTION_USB_AUTHORITY:
 			switch {
 			case side == nil:
 				err = errNoKeys
 			case r.Action == agentv1.Action_ACTION_USB_FILES:
 				files, unreadable, err = listFiles(side, r.FileKind)
+			case r.Action == agentv1.Action_ACTION_USB_AUTHORITY:
+				var data []byte
+				if data, err = read(side, r.UsbFile, agentv1.FileKind_FILE_KIND_CERTIFICATE); err == nil {
+					authority, err = policy.ReadAuthority(data)
+				}
 			default:
 				logo, err = readLogo(side, r.UsbFile)
 			}
@@ -247,7 +253,7 @@ func withUSB(call func(context.Context, *agentv1.Request) *agentv1.Response, usb
 		if kept := keptInputs.Load(); kept != nil {
 			response.UsbVm = usbvm.WithKept(response.UsbVm, kept.Agent())
 		}
-		response.UsbFiles, response.UsbUnreadable, response.UsbLogo = files, unreadable, logo
+		response.UsbFiles, response.UsbUnreadable, response.UsbLogo, response.UsbAuthority = files, unreadable, logo, authority
 		if err != nil {
 			response.Error = err.Error()
 		}

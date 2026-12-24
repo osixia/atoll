@@ -1061,6 +1061,16 @@ func (c *Client) USBLogo(ctx context.Context, f USBFile) (string, error) {
 	return response.UsbLogo, nil
 }
 
+// USBAuthority reads the certificate f of the private authority of an
+// enterprise network, which the agent decodes strictly, in PEM.
+func (c *Client) USBAuthority(ctx context.Context, f USBFile) (string, error) {
+	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_USB_AUTHORITY, UsbFile: f.agent()})
+	if err != nil {
+		return "", err
+	}
+	return response.UsbAuthority, nil
+}
+
 // NetworkCut tells whether the network of an islet is cut at the agent,
 // by the person or by the policy.
 func (c *Client) NetworkCut(id string) bool {

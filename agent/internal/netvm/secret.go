@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The VM gets the connections without their secrets, and the secret of one
@@ -108,6 +109,10 @@ func (m *Manager) secret(req *netvmv1.SecretRequest, now time.Time) *netvmv1.Sec
 		m.refuse(n.Id, "not given", now)
 		return refused
 	}
+	if authorityInForce(n.Enterprise, now) != nil {
+		m.refuse(n.Id, "authority of the server not in force", now)
+		return refused
+	}
 	if !seen {
 		m.refuse(n.Id, "not in range", now)
 		return refused
@@ -124,6 +129,15 @@ func (m *Manager) secret(req *netvmv1.SecretRequest, now time.Time) *netvmv1.Sec
 		log.Printf("netvm: secret of %s given", n.Id)
 	}
 	return &netvmv1.Secret{Request: req.Id, Mark: mark, Password: n.Password, AccountPassword: n.GetEnterprise().GetPassword()}
+}
+
+// authorityInForce tells why the private authority of the server of e does
+// not hold at now: the password then goes nowhere. Nil without one.
+func authorityInForce(e *netvmv1.Enterprise, now time.Time) error {
+	if len(e.GetAuthority()) == 0 {
+		return nil
+	}
+	return policy.AuthorityInForce(e.Authority, now)
 }
 
 // wiredSecretID names the account of the card mac in the budget and its
@@ -158,8 +172,12 @@ func (m *Manager) wiredSecret(req *netvmv1.SecretRequest, now time.Time) *netvmv
 		m.refuse(id, "not given", now)
 		return refused
 	}
-	if a := r.Cable; a != nil && invalidLogin(w.Enterprise, a.Method, a.Domain, a.Imposed) {
+	if a := r.Cable; a != nil && invalidLogin(w.Enterprise, a.Method, a.Domain, a.Authority, a.Imposed) {
 		m.refuse(id, "not given", now)
+		return refused
+	}
+	if authorityInForce(w.Enterprise, now) != nil {
+		m.refuse(id, "authority of the server not in force", now)
 		return refused
 	}
 	if !plugged {

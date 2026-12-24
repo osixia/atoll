@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"testing"
+
+	"github.com/godbus/dbus/v5"
 
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
 )
@@ -35,6 +38,24 @@ func TestWiredSettings(t *testing.T) {
 	}
 	if auto := wiredSettings(&netvmv1.Wired{Mac: w.Mac, Enterprise: w.Enterprise}, ""); value[string](auto["ipv4"], "method") != "auto" {
 		t.Fatalf("account alone: %v", auto["ipv4"])
+	}
+}
+
+// The server is always proved: by its private authority alone when the
+// policy gives one, by those of the image otherwise, and by its domain.
+func TestServerAuthority(t *testing.T) {
+	for name, c := range map[string]struct{ authority, want []byte }{
+		"private": {[]byte{0x30, 0x03, 1, 2, 3}, []byte{0x30, 0x03, 1, 2, 3}},
+		"image":   {nil, []byte("file:///etc/ssl/certs/ca-certificates.crt\x00")},
+	} {
+		e := &netvmv1.Enterprise{Method: netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP, Identity: "marie", Domain: "radius.example.org", Authority: c.authority}
+		wifi := settings(&netvmv1.Connection{Id: "111111111111", Ssid: []byte("Bureau"), Security: netvmv1.Security_SECURITY_ENTERPRISE, Enterprise: e}, "", false, "")
+		cable := wiredSettings(&netvmv1.Wired{Mac: "52:54:00:12:34:56", Enterprise: e}, "")
+		for _, s := range []map[string]map[string]dbus.Variant{wifi, cable} {
+			if got := value[[]byte](s["802-1x"], "ca-cert"); !bytes.Equal(got, c.want) || value[string](s["802-1x"], "domain-suffix-match") != "radius.example.org" {
+				t.Errorf("%s: %v", name, s["802-1x"])
+			}
+		}
 	}
 }
 

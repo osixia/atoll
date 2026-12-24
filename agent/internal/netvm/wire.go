@@ -21,15 +21,16 @@ import (
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/publicname"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // Port is the name of the virtio-serial port between the VM and osixia-atoll-agent.
 const Port = "net.osixia.atoll.netvm"
 
 // MaxFrame bounds the frames between the VM and osixia-atoll-agent: a configuration
-// of MaxConnections enterprise connections, a status of maxNetworks
-// networks.
-const MaxFrame = 256 << 10
+// of MaxConnections enterprise connections, each with its private authority
+// (policy.MaxAuthority), a status of maxNetworks networks.
+const MaxFrame = 512 << 10
 
 // The link of the VM, which it finds by its MAC address, that the host
 // joins by tc to the uplink of the firewall VM, where the VM takes the
@@ -263,6 +264,11 @@ func accountFields(e *netvmv1.Enterprise) error {
 		return errors.New("identity")
 	case len(e.Domain) > 253 || !strings.Contains(e.Domain, ".") || !gate.ValidDomain(e.Domain):
 		return errors.New("domain of the authentication server")
+	}
+	if len(e.Authority) != 0 {
+		if _, err := policy.CheckAuthority(e.Authority); err != nil {
+			return errors.New("authority of the authentication server")
+		}
 	}
 	return nil
 }

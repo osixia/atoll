@@ -241,13 +241,19 @@ func (m *Manager) ConfigureEthernet(mac string, w *agentv1.WiredSettings) error 
 			if login.Domain == "" {
 				login.Method, login.Domain = c.Method, c.Domain
 			}
-			login.FollowsPolicy = login.Domain == c.Domain && login.Method == c.Method
+			// As for Wi-Fi (Join): its authority, for its own server.
+			if login.Domain == c.Domain && login.Method == c.Method {
+				login.Authority, login.FollowsPolicy = c.Authority, true
+			}
 			if c.Imposed && !login.FollowsPolicy {
 				return errBadAccount
 			}
 		}
 		if account(login) != nil {
 			return errBadAccount
+		}
+		if err := authorityInForce(login, time.Now()); err != nil {
+			return err
 		}
 	}
 	m.mu.Lock()

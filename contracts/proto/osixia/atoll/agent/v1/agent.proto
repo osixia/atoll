@@ -999,6 +999,10 @@ enum Action {
   // (ARCHITECTURE.md 13.2, « Journal sécurisé »), in Response.journal_key,
   // once: refused afterwards, and without a key to give.
   ACTION_TAKE_JOURNAL_KEY = 231;
+  // Reads the certificate usb_file of the private authority of the server of
+  // an enterprise network (ARCHITECTURE.md 9.5), decoded strictly by
+  // osixia-atoll-agent (usb_authority): nothing else of the file comes back.
+  ACTION_USB_AUTHORITY = 240;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1836,6 +1840,8 @@ message Response {
   // key or the request of its certificate, never its private key, and its
   // state. Never among vpns, the connections of the person; its id empty.
   Vpn computer_vpn = 182;
+  // The authority read (ACTION_USB_AUTHORITY), one certificate in PEM.
+  string usb_authority = 190;
 }
 
 // ComputerErase is the erasing of this computer.
