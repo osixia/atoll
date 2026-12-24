@@ -24,14 +24,32 @@ const shownFor = 10 * time.Minute
 // last is the end of the computer, as process 1: it never returns, the
 // kernel stopping on an error when process 1 ends.
 func last() {
-	screen := openScreen()
-	r := erase(screen)
-	if err := r.askFirmware(diskerase.PPIDir); err != nil {
-		logKernel(err)
+	ending{watchdogs: watchdogs{sys: "/sys", dev: "/dev", log: logKernel}, screen: openScreen, erase: erase,
+		firmware: diskerase.PPIDir, log: logKernel, reboot: func(cmd int) { _ = unix.Reboot(cmd) }}.run()
+}
+
+// ending is what last does it with.
+type ending struct {
+	watchdogs watchdogs
+	screen    func() *screen
+	erase     func(*screen) result
+	// firmware is where it is asked to clear the TPM.
+	firmware string
+	log      func(error)
+	reboot   func(cmd int)
+}
+
+func (e ending) run() {
+	// First, and until the computer is off, the screens that wait included.
+	e.watchdogs.feed()
+	screen := e.screen()
+	r := e.erase(screen)
+	if err := r.askFirmware(e.firmware); err != nil {
+		e.log(err)
 	}
 	for _, err := range []error{r.disk, r.chip} {
 		if err != nil {
-			logKernel(err)
+			e.log(err)
 		}
 	}
 	text, most := r.outcome()
@@ -39,10 +57,10 @@ func last() {
 	screen.wait(most)
 	unix.Sync()
 	if r.asked != nil && r.asked.Restart {
-		_ = unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART)
+		e.reboot(unix.LINUX_REBOOT_CMD_RESTART)
 	}
 	for {
-		_ = unix.Reboot(unix.LINUX_REBOOT_CMD_POWER_OFF)
+		e.reboot(unix.LINUX_REBOOT_CMD_POWER_OFF)
 		time.Sleep(time.Minute)
 	}
 }

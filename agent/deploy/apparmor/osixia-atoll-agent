@@ -141,6 +141,8 @@ profile osixia-atoll-agent flags=(complain, attach_disconnected) {
   /var/lib/osixia-atoll/images/{,**} rwlk,
   /var/lib/osixia-atoll/spaces/{,**} rwlk,
   /var/lib/osixia-atoll/portal/{,**} rwlk,
+  # Whether the erasing of the computer has begun (erase.go).
+  /var/lib/osixia-atoll-erase/plan.json r,
   # The vaults: their list and the size of an image (recovery_key.go,
   # transfer_pending.go), never their content, opened by the service of the
   # vaults; the space of an export, opened read-only by it.

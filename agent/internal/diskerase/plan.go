@@ -61,6 +61,11 @@ type Plan struct {
 
 const planVersion = 1
 
+// PlanPath is where the plan is kept: in the /var of root, common to its two
+// versions of the system, never on data; root alone writes there. Once it is
+// there, whatever happens, the computer is erased.
+const PlanPath = "/var/lib/osixia-atoll-erase/plan.json"
+
 // Long tells whether the whole disk has to be written over, root or data
 // not being encrypted.
 func (p Plan) Long() bool {

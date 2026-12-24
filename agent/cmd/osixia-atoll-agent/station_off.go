@@ -93,12 +93,12 @@ func (o *unattendedOff) battery(ctx context.Context) {
 
 // erase turns the computer off for its erasing (erase.go): the islets are
 // cut at once, nothing of them being kept. Another shutdown already under
-// way goes on, and ends the same.
-func (o *unattendedOff) erase(ctx context.Context) {
+// way goes on, and ends the same. restart: only the next start can erase.
+func (o *unattendedOff) erase(ctx context.Context, restart bool) {
 	o.mu.Lock()
-	o.erasing, o.restart = true, false
+	o.erasing, o.restart = true, restart
 	o.mu.Unlock()
-	o.start(ctx, 0, false, closeShutdown)
+	o.start(ctx, 0, restart, closeShutdown)
 }
 
 // startScreen turns the computer off at the start screen left alone: no

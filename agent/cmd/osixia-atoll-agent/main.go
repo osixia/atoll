@@ -1845,8 +1845,9 @@ func main() {
 	}
 	sessionIsletsClose.Store(&closeAtEnd)
 	personSessionEnded.Store(&sessionOver)
-	turnOffToErase := func() { turnOff.erase(ctx) }
+	turnOffToErase := func(restart bool) { turnOff.erase(ctx, restart) }
 	erase.turnOff.Store(&turnOffToErase)
+	erase.takeUp(ctx)
 	// The battery (battery_guard.go): the warning and the emergency
 	// shutdown, at the thresholds of the computer.
 	battery.shutdown = func() { turnOff.battery(ctx) }

@@ -30,10 +30,6 @@ import (
 )
 
 const (
-	// planDir holds the plan, in the /var of root, common to its two
-	// versions of the system, never on data; root alone writes there.
-	planDir  = "/var/lib/osixia-atoll-erase"
-	planName = "plan.json"
 	// exitRoot is where systemd goes at the end (systemd-shutdown),
 	// exitPlan the plan there.
 	exitRoot = "/run/initramfs"
@@ -52,9 +48,9 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "--prepare":
-		err = prepare(diskerase.Host, planDir)
+		err = prepare(diskerase.Host, diskerase.PlanPath)
 	case "--arm":
-		err = arm(planDir, exitRoot, "/proc/self/exe")
+		err = arm(diskerase.PlanPath, exitRoot, "/proc/self/exe")
 	case "--resume":
 		err = resume()
 	default:
@@ -65,9 +61,9 @@ func main() {
 	}
 }
 
-// prepare keeps the plan in dir, on the disk before it returns: from there
+// prepare keeps the plan at path, on the disk before it returns: from there
 // on, whatever happens, the computer is erased. Failed, no plan is left.
-func prepare(host diskerase.System, dir string) error {
+func prepare(host diskerase.System, path string) error {
 	p, err := host.Plan()
 	if err != nil {
 		return err
@@ -76,13 +72,13 @@ func prepare(host diskerase.System, dir string) error {
 	if err != nil {
 		return err
 	}
+	dir := filepath.Dir(path)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
 	if err := syncDir(filepath.Dir(dir)); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, planName)
 	if err := writeSynced(path, b, 0o600); err != nil {
 		return err
 	}
@@ -93,9 +89,9 @@ func prepare(host diskerase.System, dir string) error {
 	return nil
 }
 
-// arm puts the program and the plan of dir where systemd goes at the end.
-func arm(dir, exit, program string) error {
-	b, err := os.ReadFile(filepath.Join(dir, planName))
+// arm puts the program and the plan where systemd goes at the end.
+func arm(plan, exit, program string) error {
+	b, err := os.ReadFile(plan)
 	if err != nil {
 		return err
 	}
@@ -122,7 +118,7 @@ func arm(dir, exit, program string) error {
 // does not return: what comes after it at the start would open data.
 func resume() error {
 	log.Print("erase: cut before its end, taken up")
-	if err := arm(planDir, exitRoot, "/proc/self/exe"); err != nil {
+	if err := arm(diskerase.PlanPath, exitRoot, "/proc/self/exe"); err != nil {
 		return err
 	}
 	if out, err := exec.Command("/usr/bin/systemctl", "--force", "--no-wall", "poweroff").CombinedOutput(); err != nil {

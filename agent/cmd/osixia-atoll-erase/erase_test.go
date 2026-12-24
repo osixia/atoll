@@ -4,26 +4,30 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/osixia/atoll/agent/internal/diskerase"
 )
 
 func TestArm(t *testing.T) {
-	dir, exit, program := t.TempDir(), filepath.Join(t.TempDir(), "initramfs"), filepath.Join(t.TempDir(), "self")
+	plan, exit, program := filepath.Join(t.TempDir(), "plan.json"), filepath.Join(t.TempDir(), "initramfs"), filepath.Join(t.TempDir(), "self")
 	if err := os.WriteFile(program, []byte("program"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := arm(dir, exit, program); err == nil {
+	if err := arm(plan, exit, program); err == nil {
 		t.Fatal("armed without a plan")
 	}
-	if err := os.WriteFile(filepath.Join(dir, planName), []byte("{}"), 0o600); err != nil {
+	if err := os.WriteFile(plan, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := arm(dir, exit, program); err == nil {
+	if err := arm(plan, exit, program); err == nil {
 		t.Fatal("armed on an invalid plan")
 	}
 	if _, err := os.Stat(filepath.Join(exit, "shutdown")); err == nil {
@@ -35,7 +39,7 @@ func TestArm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, planName), b, 0o600); err != nil {
+	if err := os.WriteFile(plan, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// dracut's program is there already.
@@ -45,7 +49,7 @@ func TestArm(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(exit, "shutdown"), []byte("dracut"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := arm(dir, exit, program); err != nil {
+	if err := arm(plan, exit, program); err != nil {
 		t.Fatal(err)
 	}
 	st, err := os.Stat(filepath.Join(exit, "shutdown"))
@@ -60,7 +64,7 @@ func TestArm(t *testing.T) {
 // Nothing is planned where the disk is not found.
 func TestPrepareRefused(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "erase")
-	if err := prepare(diskerase.System{Sys: "/nonexistent", Dev: "/nonexistent", Mountinfo: "/nonexistent"}, dir); err == nil {
+	if err := prepare(diskerase.System{Sys: "/nonexistent", Dev: "/nonexistent", Mountinfo: "/nonexistent"}, filepath.Join(dir, "plan.json")); err == nil {
 		t.Fatal("prepared")
 	}
 	if _, err := os.Stat(dir); err == nil {
@@ -183,5 +187,211 @@ func TestMountsUnder(t *testing.T) {
 	got := mountsUnder("1 0 0:1 / / rw\n2 1 0:2 / /oldroot rw\n3 2 0:3 / /oldroot/a\\040b rw\n4 1 0:4 / /oldrooted rw\n", "/oldroot")
 	if !slices.Equal(got, []string{"/oldroot/a b", "/oldroot"}) {
 		t.Errorf("%q", got)
+	}
+}
+
+// bench is a computer of files, each of its watchdogs a pipe, so that every
+// feeding is seen; nothing of this one is opened.
+type bench struct {
+	t *testing.T
+	watchdogs
+	mu     sync.Mutex
+	logged []error
+}
+
+func newBench(t *testing.T) *bench {
+	b := &bench{t: t, watchdogs: watchdogs{sys: t.TempDir(), dev: t.TempDir()}}
+	b.log = func(err error) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.logged = append(b.logged, err)
+	}
+	return b
+}
+
+func (b *bench) logs() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.logged)
+}
+
+// sysfs describes a watchdog, a file left out when empty.
+func (b *bench) sysfs(name, state, timeout string) {
+	b.t.Helper()
+	dir := filepath.Join(b.sys, "class/watchdog", name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		b.t.Fatal(err)
+	}
+	for file, content := range map[string]string{"state": state, "timeout": timeout} {
+		if content == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(content+"\n"), 0o600); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+}
+
+// device gives what is written to a watchdog.
+func (b *bench) device(name string) *os.File {
+	b.t.Helper()
+	path := filepath.Join(b.dev, name)
+	if err := unix.Mkfifo(path, 0o600); err != nil {
+		b.t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.t.Cleanup(func() { f.Close() })
+	return f
+}
+
+// fed waits for a watchdog to be fed n times within d.
+func fed(f *os.File, n int, d time.Duration) bool {
+	_ = f.SetReadDeadline(time.Now().Add(d))
+	b := make([]byte, 1)
+	for range n {
+		if _, err := f.Read(b); err != nil || b[0] == 'V' {
+			return false
+		}
+	}
+	return true
+}
+
+func TestWatchdogsFed(t *testing.T) {
+	b := newBench(t)
+	b.sysfs("watchdog0", "active", "1")
+	b.sysfs("watchdog1", "inactive", "1")
+	b.sysfs("watchdog2", "", "") // does not tell
+	b.sysfs("watchdog3", "active", "1")
+	first, rest, silent := b.device("watchdog0"), b.device("watchdog1"), b.device("watchdog2")
+	old := b.device("watchdog") // the first again, by its old name
+	refused := filepath.Join(b.dev, "watchdog3")
+	if err := os.Mkdir(refused, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.feed()
+	if !fed(first, 4, 3*time.Second) || !fed(silent, 2, 5*time.Second) {
+		t.Fatal("not fed")
+	}
+	if fed(rest, 1, 300*time.Millisecond) || fed(old, 1, 10*time.Millisecond) {
+		t.Fatal("one at rest armed, or one fed twice")
+	}
+	// Refused at first, it is taken as soon as it can be, said once.
+	time.Sleep(600 * time.Millisecond)
+	if b.logs() != 1 {
+		t.Fatalf("said %d times", b.logs())
+	}
+	if err := os.Remove(refused); err != nil {
+		t.Fatal(err)
+	}
+	if !fed(b.device("watchdog3"), 2, 3*time.Second) {
+		t.Fatal("given up once refused")
+	}
+}
+
+// An old driver has no place in sysfs; most computers have no watchdog.
+func TestWatchdogsOfOldAndNone(t *testing.T) {
+	b := newBench(t)
+	b.feed()
+	time.Sleep(50 * time.Millisecond)
+	if left, _ := os.ReadDir(b.dev); len(left) != 0 || b.logs() != 0 {
+		t.Fatalf("%v, %v", left, b.logged)
+	}
+	old := b.device("watchdog")
+	b.feed()
+	if !fed(old, 2, 5*time.Second) {
+		t.Fatal("not fed")
+	}
+}
+
+// A feeding that fails is tried again, and said once.
+func TestWatchdogWriteFails(t *testing.T) {
+	b := newBench(t)
+	b.sysfs("watchdog0", "active", "1")
+	f := b.device("watchdog0")
+	b.feed()
+	if !fed(f, 1, 3*time.Second) {
+		t.Fatal("not fed")
+	}
+	f.Close() // nobody reads: each feeding is refused
+	time.Sleep(700 * time.Millisecond)
+	if b.logs() != 1 {
+		t.Fatalf("said %d times", b.logs())
+	}
+	f, err := os.OpenFile(filepath.Join(b.dev, "watchdog0"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if !fed(f, 2, 3*time.Second) {
+		t.Fatal("not fed again")
+	}
+}
+
+func TestFeedingTime(t *testing.T) {
+	for content, want := range map[string]time.Duration{"1\n": 250 * time.Millisecond, "30\n": 7500 * time.Millisecond, "120\n": feedMost,
+		"0\n": feedUnknown, "": feedUnknown, "-3\n": feedUnknown, "x": feedUnknown, "99999999999\n": feedUnknown} {
+		path := filepath.Join(t.TempDir(), "timeout")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := every(path); got != want {
+			t.Errorf("%q: %v", content, got)
+		}
+	}
+	if got := every("/nonexistent"); got != feedUnknown {
+		t.Errorf("%v", got)
+	}
+}
+
+// The watchdog is fed from before the screen until the computer is off:
+// while a disk no longer answers, and while a failure waits for someone.
+func TestFedUntilOff(t *testing.T) {
+	b := newBench(t)
+	b.sysfs("watchdog0", "active", "1")
+	dog := b.device("watchdog0")
+	keys, tty, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { keys.Close(); tty.Close() })
+	opened, answered, off := make(chan struct{}), make(chan struct{}), make(chan int)
+	go ending{watchdogs: b.watchdogs, firmware: t.TempDir(), log: b.log,
+		screen: func() *screen { <-opened; return &screen{tty: keys} },
+		erase:  func(*screen) result { <-answered; return result{disk: errors.New("x")} },
+		reboot: func(cmd int) { off <- cmd; runtime.Goexit() },
+	}.run()
+	if !fed(dog, 3, 3*time.Second) {
+		t.Fatal("not fed before the screen")
+	}
+	close(opened)
+	if !fed(dog, 6, 3*time.Second) {
+		t.Fatal("not fed while the disk does not answer")
+	}
+	close(answered)
+	if !fed(dog, 6, 3*time.Second) {
+		t.Fatal("not fed while the screen waits")
+	}
+	select {
+	case <-off:
+		t.Fatal("a failure did not wait for Enter")
+	default:
+	}
+	// The screen empties what was typed before it.
+	if _, err := tty.WriteString("\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case cmd := <-off:
+		if cmd != unix.LINUX_REBOOT_CMD_POWER_OFF {
+			t.Fatalf("%x", cmd)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still on")
+	}
+	if !fed(dog, 2, 3*time.Second) {
+		t.Fatal("no longer fed while the computer turns off")
 	}
 }
