@@ -81,7 +81,7 @@ func (v *Vaults) openExportWork(ctx context.Context, w who, requested uint64) (v
 		return undo(err)
 	}
 	name := exportWorkMapper(w.person)
-	if err := v.Run(ctx, keys(secret[:]), "cryptsetup", "open", "--type", "luks2", "--key-slot", secretSlot, "--key-file", "-", image, name); err != nil {
+	if err := v.Run(ctx, keys(secret[:]), "cryptsetup", "open", "--type", "luks2", "--key-slot", secretSlot, "--key-file", "-", "--disable-external-tokens", image, name); err != nil {
 		return undo(err)
 	}
 	device := filepath.Join("/dev/mapper", name)

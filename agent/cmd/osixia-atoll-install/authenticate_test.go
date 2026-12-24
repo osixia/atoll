@@ -9,23 +9,20 @@ import (
 	"testing"
 	"time"
 
-	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
+	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgfile"
 )
 
-// Asked where the disk would stay in clear, the installation stops before
-// writing, never without a word; not asked, nothing changes.
-func TestAuthenticationPossible(t *testing.T) {
-	for _, c := range []struct{ asked, strong, stops bool }{{false, false, false}, {false, true, false}, {true, true, false}, {true, false, true}} {
-		err := authenticationPossible(c.asked, c.strong, "no TPM 2.0")
-		if (err != nil) != c.stops {
-			t.Fatalf("%+v: %v", c, err)
+// Asked where the disk stays in clear, the installation goes on without;
+// not asked, nothing changes. The window says it only when asked and absent.
+func TestAuthenticate(t *testing.T) {
+	for _, c := range []struct{ asked, strong, want bool }{{false, false, false}, {false, true, false}, {true, true, true}, {true, false, false}} {
+		if got := authenticate(c.asked, c.strong, "no TPM 2.0"); got != c.want {
+			t.Errorf("%+v: %v", c, got)
 		}
-		if err == nil {
-			continue
-		}
-		s, ok := err.(*stopError)
-		if !ok || s.Written || s.Kind != installv1.StopKind_STOP_KIND_PROTECTION || !strings.Contains(s.Text, "Rien n’a été écrit") || !strings.Contains(err.Error(), "no TPM 2.0") {
-			t.Fatalf("%#v", err)
+		org := &candidate{File: &orgfile.File{Organization: &enrollmentv1.Organization{AuthenticatedDisk: c.asked}}}
+		if missing, want := authenticatedDiskMissing(org, c.strong), c.asked && !c.strong; missing != want {
+			t.Errorf("%+v: said missing %v", c, missing)
 		}
 	}
 }

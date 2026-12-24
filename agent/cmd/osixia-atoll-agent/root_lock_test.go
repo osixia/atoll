@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -91,6 +92,10 @@ func (f *fakeRoot) run(_ context.Context, stdin []byte, name string, args ...str
 	case name == "cryptsetup" && args[0] == "open":
 		var slot int
 		fmt.Sscanf(flagValue(args, "--key-slot"), "%d", &slot)
+		// As cryptsetup: the token of the TPM answers before the key file.
+		if s, ok := f.slots[slot]; ok && s.file == "" && !slices.Contains(args, "--disable-external-tokens") {
+			return nil, nil
+		}
 		if s, ok := f.slots[slot]; ok && s.file != "" && s.file == readKey(flagValue(args, "--key-file")) {
 			return nil, nil
 		}
@@ -262,6 +267,20 @@ func setStart(t *testing.T, s diskSeal, dbx []byte) []byte {
 
 func writeDBX(s diskSeal, dbx []byte) error {
 	return os.WriteFile(filepath.Join(s.efivars, "dbx-"+efiImageDB), append([]byte{0x27, 0, 0, 0}, dbx...), 0o644)
+}
+
+// The key of root opens its own slot alone, the token of the TPM, which
+// answers for the other one, not taken for it; another key opens none.
+func TestKeySlotNotByToken(t *testing.T) {
+	s, _ := rootFixture(t)
+	if slot, err := s.keySlot(context.Background(), "/dev/root", s.locks.key); err != nil || slot != 5 {
+		t.Fatalf("slot %d: %v", slot, err)
+	}
+	other := filepath.Join(t.TempDir(), "other.key")
+	os.WriteFile(other, []byte("another key"), 0o400)
+	if slot, err := s.keySlot(context.Background(), "/dev/root", other); err == nil {
+		t.Fatalf("another key taken, slot %d", slot)
+	}
 }
 
 // A change of dbx: root bound beforehand by its key to the PCR 7 of the

@@ -376,7 +376,7 @@ func (v *Vaults) create(ctx context.Context, w who, secret, recovery, token []by
 			return undo(err)
 		}
 	}
-	if err := v.Run(ctx, keys(secret), "cryptsetup", "open", "--type", "luks2", "--allow-discards", "--key-slot", secretSlot, "--key-file", "-", partial, mapper(w.person)); err != nil {
+	if err := v.Run(ctx, keys(secret), "cryptsetup", "open", "--type", "luks2", "--allow-discards", "--key-slot", secretSlot, "--key-file", "-", "--disable-external-tokens", partial, mapper(w.person)); err != nil {
 		return undo(err)
 	}
 	owner := fmt.Sprintf("root_owner=%d:%d", w.uid, gid)
@@ -586,11 +586,15 @@ func (v *Vaults) recover(ctx context.Context, w who, recovery, secret, newRecove
 	return vaultv1.Outcome_OUTCOME_DONE, nil
 }
 
+// Every opening and check here passes --disable-external-tokens (cryptsetup
+// 2.4): cryptsetup otherwise tries the tokens of the header, by the plugins
+// of systemd, before the key it is given, and a wrong key would pass.
+
 // testSlot tells whether key opens image by slot, or by its spare, without
 // opening it.
 func (v *Vaults) testSlot(ctx context.Context, image string, key []byte, slot, spare string) bool {
 	for _, s := range []string{slot, spare} {
-		if v.Run(ctx, keys(key), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", s, "--key-file", "-", image) == nil {
+		if v.Run(ctx, keys(key), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", s, "--key-file", "-", "--disable-external-tokens", image) == nil {
 			return true
 		}
 	}
@@ -677,7 +681,7 @@ func (v *Vaults) reseal(ctx context.Context, w who, secret, recovery, token []by
 	image := v.image(w.person)
 	from := ""
 	for _, slot := range []string{secretSlot, spareSecretSlot} {
-		if v.Run(ctx, keys(secret), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", slot, "--key-file", "-", image) == nil {
+		if v.Run(ctx, keys(secret), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", slot, "--key-file", "-", "--disable-external-tokens", image) == nil {
 			from = slot
 			break
 		}
@@ -718,7 +722,7 @@ func export(ctx context.Context, image string) ([]byte, error) {
 // where an interrupted change may have left it.
 func (v *Vaults) openWith(ctx context.Context, w who, key []byte, slot, spare string) error {
 	open := func(slot string) error {
-		return v.Run(ctx, keys(key), "cryptsetup", "open", "--type", "luks2", "--allow-discards", "--key-slot", slot, "--key-file", "-", v.image(w.person), mapper(w.person))
+		return v.Run(ctx, keys(key), "cryptsetup", "open", "--type", "luks2", "--allow-discards", "--key-slot", slot, "--key-file", "-", "--disable-external-tokens", v.image(w.person), mapper(w.person))
 	}
 	err := open(slot)
 	if !errors.Is(err, errWrongSecret) {
@@ -783,7 +787,7 @@ func (v *Vaults) change(ctx context.Context, w who, current, secret []byte) (vau
 	image := v.image(w.person)
 	from := ""
 	for _, slot := range []string{secretSlot, spareSecretSlot} {
-		err := v.Run(ctx, keys(current), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", slot, "--key-file", "-", image)
+		err := v.Run(ctx, keys(current), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", slot, "--key-file", "-", "--disable-external-tokens", image)
 		if err == nil {
 			from = slot
 			break
@@ -949,7 +953,7 @@ func (v *Vaults) verify(ctx context.Context, w who, secret []byte) (vaultv1.Outc
 		return vaultv1.Outcome_OUTCOME_BUSY, nil
 	}
 	for _, slot := range []string{secretSlot, spareSecretSlot} {
-		if err := v.Run(ctx, keys(secret), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", slot, "--key-file", "-", v.image(w.person)); err == nil {
+		if err := v.Run(ctx, keys(secret), "cryptsetup", "open", "--test-passphrase", "--type", "luks2", "--key-slot", slot, "--key-file", "-", "--disable-external-tokens", v.image(w.person)); err == nil {
 			return vaultv1.Outcome_OUTCOME_DONE, nil
 		}
 	}

@@ -20,7 +20,8 @@ import { cn } from '@/lib/utils';
 // language, the disk when there are several, then « Installer », which asks
 // before erasing a disk that is not empty, and says before beginning when
 // the computer cannot have the strongest protection, without preventing.
-// With one, no question: what it does, or why it stops. osixia-atoll-install
+// With one, no question: what it does, the same warning while it goes on
+// and at its end, or why it stops. osixia-atoll-install
 // decides and checks everything (the disk, the erasing, the file); this
 // page only shows and passes the choices on.
 
@@ -34,6 +35,9 @@ export interface InstallView {
   organization: Organization | null;
   disks: Disk[];
   strong: boolean;
+  // The organisation file asks for a disk protected against changes, which
+  // this computer does not have.
+  authenticatedDiskMissing?: boolean;
   // checking: the installer checks the key and the computer; unavailable:
   // it does not answer yet; repair: an Osixia Atoll here, which no longer
   // opens, to repair or install anew.
@@ -310,6 +314,22 @@ function DiskStep({disks, choices, setChoices, back, next}: {disks: Disk[]; choi
   </div>;
 }
 
+// The computer cannot have the strongest protection (ARCHITECTURE.md 2.1,
+// « Chaîne renforcée »): before beginning without an organisation file;
+// with one, while it is installed, then at the end, with what to do.
+// diskMissing: the organisation asks for a disk protected against changes.
+function WeakerProtection({done, diskMissing, className}: {done?: boolean; diskMissing?: boolean; className?: string}) {
+  return <Alert className={cn(startWarning, className)}>
+    <TriangleAlert/>
+    <AlertTitle>Cet ordinateur ne permet pas la protection la plus forte</AlertTitle>
+    <AlertDescription>
+      Osixia Atoll {done ? 'est installé' : 's’installe'} quand même, et l’espace de chaque personne reste protégé par son code de déverrouillage. Le reste de l’ordinateur ne l’est pas : qui emporterait son disque pourrait le lire.{diskMissing && ' Votre organisation demande un disque protégé contre les modifications : celui-ci ne l’est pas.'} {done
+        ? 'Un réglage de démarrage de l’ordinateur peut suffire à faire mieux : une fois changé, il faut effacer cet ordinateur, puis réinstaller Osixia Atoll.'
+        : 'Un ordinateur plus récent, ou un réglage de son démarrage, permet de faire mieux.'}
+    </AlertDescription>
+  </Alert>;
+}
+
 // What will be done, then « Installer »: a disk that is not empty asks
 // first, in red, what would be lost.
 // install: asked of the installer, which answers why it refuses.
@@ -341,13 +361,7 @@ function Summary({choices, disk, strong, back, edit, several, install}: {choices
       </div>)}
     </dl>
     {disk && !disk.empty && <p className="mt-6 text-center text-[15px] text-pretty">Ce disque n’est pas vide : tout ce qu’il contient sera effacé.</p>}
-    {!strong && <Alert className={cn('mt-6', startWarning)}>
-      <TriangleAlert/>
-      <AlertTitle>Cet ordinateur ne permet pas la protection la plus forte</AlertTitle>
-      <AlertDescription>
-        Osixia Atoll s’installe quand même, et l’espace de chaque personne reste protégé par son code de déverrouillage. Le reste de l’ordinateur ne l’est pas : qui emporterait son disque pourrait le lire. Un ordinateur plus récent, ou un réglage de son démarrage, permet de faire mieux.
-      </AlertDescription>
-    </Alert>}
+    {!strong && <WeakerProtection className="mt-6"/>}
     {error && <p className="mt-6 text-center text-sm text-destructive" role="alert">{error}</p>}
     <Actions>
       {back && <Button variant="ghost" size="lg" disabled={busy} onClick={back}>Retour</Button>}
@@ -417,7 +431,8 @@ export function minutesWords(minutes: number): string {
 // shown: how far the installer is; without, played, as in the preview.
 // exportPercent: the settings of the organisation being copied, how far.
 // protectPercent, protectMinutes: the protected disk being prepared, long.
-function Installing({percent: shown, exportPercent, protectPercent, protectMinutes, onDone, organization, fileKey}: {percent?: number; exportPercent?: number; protectPercent?: number; protectMinutes?: number; onDone?: () => void; organization?: Organization | null; fileKey?: boolean}) {
+// warning: with an organisation file, what this computer cannot protect.
+function Installing({percent: shown, exportPercent, protectPercent, protectMinutes, onDone, organization, fileKey, warning}: {warning?: ReactNode; percent?: number; exportPercent?: number; protectPercent?: number; protectMinutes?: number; onDone?: () => void; organization?: Organization | null; fileKey?: boolean}) {
   const [played, setPercent] = useState(0);
   const percent = shown ?? played;
   useEffect(() => {
@@ -428,7 +443,7 @@ function Installing({percent: shown, exportPercent, protectPercent, protectMinut
     }), 120);
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (organization) return <div className="grid gap-10">
+  if (organization) return <div className={cn('grid', warning ? 'gap-6' : 'gap-10')}>
     <DiscHeading icon={HardDriveDownload} title="Préparation de cet ordinateur">Pour {organization.name}. Rien à faire : ne retirez pas {keysWords(fileKey)} avant la fin.</DiscHeading>
     <InstallProgress percent={percent}/>
     {protectPercent !== undefined && <div className="grid gap-1 text-center text-[15px] text-muted-foreground tabular-nums">
@@ -436,6 +451,7 @@ function Installing({percent: shown, exportPercent, protectPercent, protectMinut
       <p>Votre organisation demande un disque protégé. Plus le disque est grand, plus cette étape est longue.</p>
     </div>}
     {exportPercent !== undefined && <p role="status" className="text-center text-[15px] text-muted-foreground tabular-nums">Copie des réglages de votre organisation… {exportPercent} %</p>}
+    {warning}
   </div>;
   return <div className="flex flex-1 flex-col">
     <Heading title="Installation en cours">Ne retirez pas {keysWords(fileKey)} avant la fin.</Heading>
@@ -447,6 +463,9 @@ function Installing({percent: shown, exportPercent, protectPercent, protectMinut
 // line under the pane, centred, as the other countdowns of the start. Read
 // once by the screen reader, not each second.
 const offAfter = 15;
+// Longer when the end also warns of a weaker protection, to read it
+// (offAfter of osixia-atoll-install).
+const offAfterWarning = 60;
 function OffCountdown({left, restart}: {left: number; restart?: boolean}) {
   const does = restart ? 'redémarre' : 's’éteint';
   return <p className={cn('mt-6 flex items-center justify-center gap-2.5 text-[15px] text-muted-foreground tabular-nums', fadeIn)} aria-label={`L’ordinateur ${does} dans ${offAfter} secondes.`}>
@@ -460,14 +479,14 @@ function OffCountdown({left, restart}: {left: number; restart?: boolean}) {
 const restarts = (install: InstallView, live?: Live) => !install.repaired && (live ? !!install.restart : install.strong);
 
 // The seconds left once the installation is done, ticking from then on.
-function useOffCountdown(done: boolean) {
-  const [left, setLeft] = useState(offAfter);
+function useOffCountdown(done: boolean, seconds = offAfter) {
+  const [passed, setPassed] = useState(0);
   useEffect(() => {
     if (!done) return;
-    const timer = setInterval(() => setLeft(l => Math.max(0, l - 1)), 1000);
+    const timer = setInterval(() => setPassed(s => s + 1), 1000);
     return () => clearInterval(timer);
   }, [done]);
-  return left;
+  return Math.max(0, seconds - passed);
 }
 
 // The end, the same card with an organisation or without: the keys to
@@ -475,12 +494,13 @@ function useOffCountdown(done: boolean) {
 // Atoll with the strongest protection, its seconds under the pane.
 // powerOff: asked of the installer, which restarts instead when it said
 // so; absent in the preview.
-function Done({fileKey, left, repaired, restart, powerOff}: {fileKey?: boolean; left: number; repaired?: boolean; restart?: boolean; powerOff?: () => void}) {
+function Done({fileKey, left, repaired, restart, powerOff, warning}: {warning?: ReactNode; fileKey?: boolean; left: number; repaired?: boolean; restart?: boolean; powerOff?: () => void}) {
   return <div className="flex flex-1 flex-col">
     {repaired
       ? <Heading title="Osixia Atoll est réparé" icon={Check}>Retirez {keysWords(fileKey)}. L’ordinateur s’éteint ; rallumez-le : Osixia Atoll s’ouvre de nouveau, comme avant.</Heading>
       : restart ? <Heading title="Osixia Atoll est installé" icon={Check}>L’ordinateur redémarre sur Osixia Atoll pour terminer sa protection. Vous pouvez retirer {keysWords(fileKey)}.</Heading>
       : <Heading title="Osixia Atoll est installé" icon={Check}>Retirez {keysWords(fileKey)}. L’ordinateur s’éteint ; rallumez-le pour commencer.</Heading>}
+    {warning}
     <Actions>{restart
       ? <Button size="lg" className="px-8" disabled={!left} onClick={powerOff}><RotateCw/>Redémarrer maintenant</Button>
       : <Button size="lg" className="px-8" disabled={!left} onClick={powerOff}><Power/>Éteindre maintenant</Button>}</Actions>
@@ -497,8 +517,12 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
   const [fixed, setFixed] = useState(false);
   // From one phase to the next, the content moves as between the start screens.
   const screen = useScreenMotion(phase, [], true);
-  const left = useOffCountdown(phase === 'done');
-  const restart = restarts({...install, repaired: install.repaired || fixed}, live);
+  const repaired = install.repaired || fixed;
+  const restart = restarts({...install, repaired}, live);
+  // With an organisation file only, and never for a repair.
+  const warning = install.organization && !install.strong && !repaired
+    ? <WeakerProtection done={phase === 'done'} diskMissing={install.authenticatedDiskMissing} className={phase === 'done' ? 'mt-8' : undefined}/> : null;
+  const left = useOffCountdown(phase === 'done', warning ? offAfterWarning : offAfter);
   return <Bare view={view} organization={view.organization} shutdown={phase === 'stopped'} setView={setView}>
     <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-auto px-10 pb-16">
       <div className="my-auto flex w-full flex-col items-center"><StartPanel ref={screen} className="max-w-4xl">
@@ -506,9 +530,9 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
             <p>{install.stopped.text}</p>
             {!install.stopped.written && <p className="mt-3 text-base">Rien n’a été modifié sur cet ordinateur.</p>}
           </DiscHeading>
-          : phase === 'done' ? <Done fileKey={install.fileKey} left={left} repaired={install.repaired || fixed} restart={restart} powerOff={live?.powerOff}/>
+          : phase === 'done' ? <Done fileKey={install.fileKey} left={left} repaired={repaired} restart={restart} powerOff={live?.powerOff} warning={warning}/>
           : phase === 'repair' ? <Repair secureBootOff={install.secureBootOff} choose={live ? live.repair : async again => { if (again) { setFixed(true); setPhase('done'); } return ''; }} powerOff={live?.powerOff}/>
-          : <Installing percent={install.percent} exportPercent={install.exportPercent} protectPercent={install.protectPercent} protectMinutes={install.protectMinutes} organization={view.organization} fileKey={install.fileKey} onDone={() => setPhase('done')}/>}
+          : <Installing percent={install.percent} exportPercent={install.exportPercent} protectPercent={install.protectPercent} protectMinutes={install.protectMinutes} organization={view.organization} fileKey={install.fileKey} warning={warning} onDone={() => setPhase('done')}/>}
       </StartPanel>{phase === 'done' && <OffCountdown left={left} restart={restart}/>}</div>
     </main>
   </Bare>;

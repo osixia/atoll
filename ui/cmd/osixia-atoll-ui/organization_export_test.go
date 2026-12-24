@@ -25,6 +25,12 @@ func TestOrganizationExportShown(t *testing.T) {
 	if v := installView(&installv1.State{Phase: installv1.Phase_PHASE_INSTALLING}); v.ProtectPercent != nil {
 		t.Fatal("installation: protected disk shown without one")
 	}
+	if v := installView(&installv1.State{Phase: installv1.Phase_PHASE_DONE, AuthenticatedDiskMissing: true}); !v.AuthenticatedDiskMissing || v.Strong {
+		t.Fatal("installation: protected disk missing not shown")
+	}
+	if v := installView(&installv1.State{Phase: installv1.Phase_PHASE_DONE}); v.AuthenticatedDiskMissing {
+		t.Fatal("installation: protected disk said missing without being asked")
+	}
 	var emitted []VaultView
 	v := &VaultAPI{emit: func(view VaultView) { emitted = append(emitted, view) }}
 	v.setOrganizationExport(40)

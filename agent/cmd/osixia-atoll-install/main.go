@@ -129,7 +129,7 @@ func run(ctx context.Context) (bool, error) {
 	// The window counts down before the computer restarts or turns off, or
 	// does it at once; without a window, at once.
 	if served {
-		wait := time.NewTimer(offAfter)
+		wait := time.NewTimer(offAfter(st))
 		defer wait.Stop()
 		select {
 		case <-w.off:
@@ -140,8 +140,14 @@ func run(ctx context.Context) (bool, error) {
 }
 
 // offAfter is a little longer than the countdown of the window
-// (install-page.tsx), which says it restarts or turns off.
-const offAfter = 17 * time.Second
+// (install-page.tsx), which says it restarts or turns off: longer when its
+// end also warns of a weaker protection.
+func offAfter(st *installv1.State) time.Duration {
+	if st.Organization != nil && !st.Strong && !st.Repaired {
+		return 62 * time.Second
+	}
+	return 17 * time.Second
+}
 
 // The parts of the installation, as the window shows them in turn.
 const (
@@ -258,16 +264,14 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	// again: the disk holds only an installation cut before its end.
 	again := false
-	authenticated := org != nil && org.AuthenticatedDisk
-	if err := authenticationPossible(authenticated, strong, weaker); err != nil {
-		return err
-	}
+	authenticated := authenticate(org != nil && org.AuthenticatedDisk, strong, weaker)
 	var target string
 	var settings *installv1.Choices
 	if org != nil {
 		// With an organization file and no plan, no question and no erase.
 		w.update(func(s *installv1.State) {
 			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil || len(sources.mounts) > 0
+			s.AuthenticatedDiskMissing = authenticatedDiskMissing(org, strong)
 			s.Organization = organizationShown(org, org.Dir)
 		})
 	}

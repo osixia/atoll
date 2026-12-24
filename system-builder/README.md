@@ -379,5 +379,6 @@ l’empreinte d’un code administrateur initial, de 16 caractères au moins,
 reconnu au premier usage sur chaque ordinateur : le changer après la remise.
 `-authenticated-disk` demande le disque authentifié (ARCHITECTURE.md 6.0.1,
 « Chiffrement authentifié ») : l’installation, bien plus longue, écrit tout le
-disque et s’arrête sur un ordinateur sans la chaîne renforcée. Donnée après
-l’installation, l’option ne change pas le disque.
+disque ; sur un ordinateur sans la chaîne renforcée, elle continue sans lui et
+Administration et le MDM le disent. Donnée après l’installation, l’option ne
+change pas le disque.

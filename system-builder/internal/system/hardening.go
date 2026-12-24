@@ -54,9 +54,13 @@ const varOptionsUnit = "osixia-atoll-var-options.service"
 // would restart the computer from a console; the random seed of systemd-boot,
 // which it would write, unsigned, on the EFI partition: neither the installer
 // nor bootctl update writes one, and systemd-boot alone renews only one that
-// is there already.
+// is there already; Debian's audit, which would turn on whatever the option
+// of the secure journal (audit.go); libvirt-guests, which would ask every VM
+// to stop, up to 5 minutes, while osixia-atoll-agent, which alone decides of
+// it, cuts the islets and closes the vault (ARCHITECTURE.md 11.1.2); the
+// watch of /dev for a TPM, which Debian starts in a container alone.
 var maskedUnits = []string{"chrony.service", "apt-daily.timer", "apt-daily-upgrade.timer", "e2scrub_all.timer", "e2scrub_reap.service", "ctrl-alt-del.target",
-	"systemd-boot-random-seed.service"}
+	"systemd-boot-random-seed.service", "auditd.service", "audit-rules.service", "libvirt-guests.service", "tpm-udev.path"}
 
 // rebootBusPolicy keeps for root the methods of logind that choose the next
 // start: the session, an active one, could otherwise start the previous
@@ -76,6 +80,13 @@ const rebootBusPolicy = `<busconfig>
   </policy>
 </busconfig>
 `
+
+// libvirtdProfile adds to the AppArmor profile of libvirtd, in enforce mode,
+// the reading of the processes of osixia-atoll-agent: libvirtd reads the start
+// time of whoever connects, virsh under the profile of the agent, and
+// hidepid in /proc makes it ask for the right to trace, reading only.
+var libvirtdProfile = treeFile{Path: "etc/apparmor.d/local/usr.sbin.libvirtd",
+	Content: "# Osixia Atoll: libvirtd reads who connects to it (/proc under hidepid).\nptrace (read) peer=osixia-atoll-agent,\n"}
 
 // hardenedFiles are the files of the hardening in the tree.
 func hardenedFiles() []treeFile {
@@ -99,6 +110,7 @@ func hardenedFiles() []treeFile {
 		// and Ctrl+Alt+Del pressed many times acts no more than once.
 		{Path: "usr/lib/systemd/system.conf.d/90-osixia-atoll.conf", Content: "[Manager]\nDefaultLimitCORE=0\nCtrlAltDelBurstAction=none\n"},
 		{Path: "etc/dbus-1/system.d/osixia-atoll-reboot.conf", Content: rebootBusPolicy},
+		libvirtdProfile,
 	}
 	for _, u := range procGroupUnits {
 		files = append(files, treeFile{Path: "usr/lib/systemd/system/" + u + ".d/osixia-atoll-proc.conf", Content: "[Service]\nSupplementaryGroups=" + procGroup + "\n"})

@@ -50,6 +50,9 @@ type InstallView struct {
 	SecureBootOff bool `json:"secureBootOff,omitempty"`
 	Repaired      bool `json:"repaired,omitempty"`
 	Restart       bool `json:"restart,omitempty"`
+	// AuthenticatedDiskMissing: asked by the organization file, and not
+	// possible on this computer.
+	AuthenticatedDiskMissing bool `json:"authenticatedDiskMissing,omitempty"`
 }
 
 type InstallDisk struct {
@@ -81,7 +84,8 @@ var stopKinds = map[installv1.StopKind]string{
 
 func installView(s *installv1.State) InstallView {
 	v := InstallView{Phase: installPhases[s.GetPhase()], Strong: s.GetStrong(), FileKey: s.GetFileKey(), Percent: int(min(s.GetPercent(), 100)),
-		SecureBootOff: s.GetSecureBootOff(), Repaired: s.GetRepaired(), Restart: s.GetRestart()}
+		SecureBootOff: s.GetSecureBootOff(), Repaired: s.GetRepaired(), Restart: s.GetRestart(),
+		AuthenticatedDiskMissing: s.GetAuthenticatedDiskMissing()}
 	if v.Phase == "" {
 		v.Phase = "unavailable"
 	}

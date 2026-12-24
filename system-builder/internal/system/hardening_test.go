@@ -79,6 +79,10 @@ func TestHardenedServices(t *testing.T) {
 			t.Errorf("%s not masked", u)
 		}
 	}
+	// Under hidepid, libvirtd refuses every connection of the agent without.
+	if !strings.Contains(seen["etc/apparmor.d/local/usr.sbin.libvirtd"].Content, "\nptrace (read) peer=osixia-atoll-agent,\n") {
+		t.Error("libvirtd cannot read who connects to it")
+	}
 	if !strings.Contains(seen["usr/lib/systemd/resolved.conf.d/90-osixia-atoll.conf"].Content, "LLMNR=no\nMulticastDNS=no\n") {
 		t.Error("LLMNR or multicast DNS on")
 	}

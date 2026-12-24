@@ -13,6 +13,10 @@
 # over D-Bus; the programs it runs. The viewer goes to its own profile (Px);
 # WebKit's processes to a child profile, the only one given namespaces;
 # swayidle to another, the only one given a shell, for its commands.
+# attach_disconnected, in all three: the socket of osixia-atoll-agent, bound in
+# the agent's own view of the files, and /proc in WebKit's sandbox have a
+# path AppArmor cannot follow to the root, which it refuses even in complain
+# mode: WebKit's sandbox then does not start.
 # Neither the vaults, nor the state of osixia-atoll-agent, nor another
 # program.
 
@@ -20,7 +24,7 @@ abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-ui /usr/libexec/osixia-atoll/osixia-atoll-ui flags=(complain) {
+profile osixia-atoll-ui /usr/libexec/osixia-atoll/osixia-atoll-ui flags=(complain, attach_disconnected) {
   #include <abstractions/base>
   #include <abstractions/nameservice>
   #include <abstractions/fonts>
@@ -139,7 +143,7 @@ profile osixia-atoll-ui /usr/libexec/osixia-atoll/osixia-atoll-ui flags=(complai
 
   # The processes of WebKitGTK, under bwrap: namespaces, mounts and the
   # descriptors of the interface, in this profile alone.
-  profile webkit flags=(complain) {
+  profile webkit flags=(complain, attach_disconnected) {
     #include <abstractions/base>
     #include <abstractions/nameservice>
     #include <abstractions/fonts>
@@ -189,7 +193,7 @@ profile osixia-atoll-ui /usr/libexec/osixia-atoll/osixia-atoll-ui flags=(complai
 
   # swayidle, which runs its commands by sh: turning the screens off and on
   # (wlopm), and its words to the interface (echo).
-  profile swayidle flags=(complain) {
+  profile swayidle flags=(complain, attach_disconnected) {
     #include <abstractions/base>
     #include <abstractions/wayland>
 

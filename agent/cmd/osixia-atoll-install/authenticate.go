@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
 )
 
 // The authenticated disk (ARCHITECTURE.md 6.0.1, « Chiffrement
@@ -35,16 +33,23 @@ var authenticatedFormat = []string{"--type=luks2", "--cipher=aes-xts-plain64", "
 // there, much longer than another, begins again by itself (unfinished).
 const unfinishedLabel = "osixia-atoll-unfinished"
 
-// authenticationPossible stops, before anything is written, an
-// installation whose organization file asks for an authenticated disk on a
-// computer without the strengthened chain, whose disk stays in clear.
-func authenticationPossible(asked, strong bool, why string) error {
-	if !asked || strong {
-		return nil
+// authenticate tells whether the disk is authenticated: asked by the
+// organization file, on a computer with the strengthened chain. Without
+// it, whose disk stays in clear, the installation goes on all the same
+// and its window says so (authenticated_disk_missing); osixia-atoll-agent
+// then says that it is asked and absent, in Administration and to the MDM,
+// which judges the computer.
+func authenticate(asked, strong bool, why string) bool {
+	if asked && !strong {
+		say("authenticated disk asked by the organization file, not possible here (%s): installed without", why)
 	}
-	return stopped(installv1.StopKind_STOP_KIND_PROTECTION, "La protection demandée n’est pas possible",
-		"Votre organisation demande un disque protégé, ce que cet ordinateur ne permet pas dans son état actuel. Rien n’a été écrit. Contactez votre organisation.",
-		fmt.Errorf("the organization file asks for an authenticated disk: %s", why))
+	return asked && strong
+}
+
+// authenticatedDiskMissing tells the window that the organization asks for
+// an authenticated disk, installed here without.
+func authenticatedDiskMissing(org *candidate, strong bool) bool {
+	return org != nil && org.AuthenticatedDisk && !strong
 }
 
 // partitionAuthenticated is partitionEncrypted with root and data

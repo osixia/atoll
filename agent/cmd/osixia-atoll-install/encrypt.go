@@ -179,7 +179,7 @@ func enrollKeyFile(ctx context.Context, node, startKeyFile, file string) error {
 // openVolume opens an encrypted partition under name, by the key file, for
 // the installation; close closes it.
 func openVolume(ctx context.Context, node, name, keyFile string) (dev string, close func(), err error) {
-	if err := runCmd(ctx, "cryptsetup", "open", "--type=luks2", "--key-file="+keyFile, node, name); err != nil {
+	if err := runCmd(ctx, "cryptsetup", "open", "--type=luks2", "--key-file="+keyFile, "--disable-external-tokens", node, name); err != nil {
 		return "", nil, err
 	}
 	return "/dev/mapper/" + name, func() {

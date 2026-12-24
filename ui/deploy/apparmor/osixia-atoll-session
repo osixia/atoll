@@ -4,20 +4,24 @@
 # our ISO: what it would refuse is written in the journal, nothing is
 # refused. Attached by path to the script of the session, which systemd on
 # our ISO and the login screen of an added session start; labwc, which it
-# starts, inherits it (ix), and so do the commands of its keys. A labwc
+# starts, inherits it (ix), and so do the script again, by which labwc starts
+# the interface, and the commands of its keys. A labwc
 # started otherwise, by the person on her own Linux, stays out of it.
 #
 # It gives the script its few programs and its run directory, labwc the
 # screens, the mice and keyboards logind hands it, its configuration, and
 # PipeWire for the keys of the volume; the interface goes to its own
-# profile (Px). Neither the files of the person, nor the sockets of Atoll,
+# profile (Px). attach_disconnected: logind opens the screens in its own view
+# of the files, and AppArmor cannot follow their path to the root; it
+# refuses such a path even in complain mode, and labwc then has no screen.
+# Neither the files of the person, nor the sockets of Atoll,
 # nor Xwayland, nor another program.
 
 abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-session /usr/libexec/osixia-atoll/osixia-atoll-session flags=(complain) {
+profile osixia-atoll-session /usr/libexec/osixia-atoll/osixia-atoll-session flags=(complain, attach_disconnected) {
   #include <abstractions/base>
   #include <abstractions/nameservice>
   #include <abstractions/fonts>
@@ -33,7 +37,7 @@ profile osixia-atoll-session /usr/libexec/osixia-atoll/osixia-atoll-session flag
   unix,
 
   # The script, by its interpreter, and the programs it runs.
-  /usr/libexec/osixia-atoll/osixia-atoll-session r,
+  /usr/libexec/osixia-atoll/osixia-atoll-session rix,
   /usr/bin/env ix,
   /usr/bin/bash ix,
   /usr/bin/{readlink,dirname,mkdir,chmod,flock,rm,cp,cat,sleep} ix,

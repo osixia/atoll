@@ -100,7 +100,10 @@ func (s diskSeal) lockRoot() (func(), error) {
 // of its own: no lock can be added from the system in its course.
 var errRootNotBound = errors.New("root not bound to the signed UKI with a key of its own")
 
-// keySlot is the one key slot of dev that the key file opens.
+// keySlot is the one key slot of dev that the key file opens. Without
+// --disable-external-tokens (cryptsetup 2.4), cryptsetup first tries the
+// tokens of the header, that of the TPM of systemd among them, whatever the
+// key file: every slot the TPM opens would then seem opened by the key.
 func (s diskSeal) keySlot(ctx context.Context, dev, file string) (int, error) {
 	if file == "" {
 		return 0, errors.New("no key file")
@@ -111,7 +114,7 @@ func (s diskSeal) keySlot(ctx context.Context, dev, file string) (int, error) {
 	}
 	found := -1
 	for _, slot := range h.Keyslots {
-		if _, err := s.run(ctx, nil, "cryptsetup", "open", "--test-passphrase", "--key-file="+file, "--key-slot="+strconv.Itoa(slot), dev); err != nil {
+		if _, err := s.run(ctx, nil, "cryptsetup", "open", "--test-passphrase", "--key-file="+file, "--key-slot="+strconv.Itoa(slot), "--disable-external-tokens", dev); err != nil {
 			continue
 		}
 		if found >= 0 {

@@ -98,7 +98,7 @@ func (v *Vaults) openExport(ctx context.Context, w who, recovery []byte) (vaultv
 	}
 	name := exportMapper(w.person)
 	for _, slot := range []string{recoverySlot, spareRecoverySlot} {
-		err = v.Run(ctx, keys(recovery), "cryptsetup", "open", "--type", "luks2", "--readonly", "--key-slot", slot, "--key-file", "-", v.image(w.person), name)
+		err = v.Run(ctx, keys(recovery), "cryptsetup", "open", "--type", "luks2", "--readonly", "--key-slot", slot, "--key-file", "-", "--disable-external-tokens", v.image(w.person), name)
 		if !errors.Is(err, errWrongSecret) {
 			break
 		}

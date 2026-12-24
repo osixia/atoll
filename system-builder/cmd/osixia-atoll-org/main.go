@@ -109,7 +109,8 @@ func usage() {
                                     avec -authenticated-disk, avec ou sans MDM, il demande un disque
                                     qui refuse de lire ce qui a été modifié ou abîmé : seulement à
                                     l’installation, plus longue, et sur un ordinateur qui permet la
-                                    protection la plus forte, sinon elle s’arrête sans rien écrire ;
+                                    protection la plus forte, sinon elle continue sans lui, ce que
+                                    disent Administration et le MDM ;
                                     avec -previous, le fichier qu’ont les postes, il vérifie qu’ils
                                     prendront celui-ci à sa place. Changer de CA se fait en deux
                                     fichiers, donnés aux postes l’un après l’autre : le premier,

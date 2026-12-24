@@ -97,6 +97,9 @@ func (s *suspension) run(ctx context.Context, keys [][]byte, name string, args .
 		if !slices.Contains(args, "--key-file") || slices.Contains(args, string(keys[0])) {
 			s.t.Fatalf("the key not given on the input: %v", args)
 		}
+		if !slices.Contains(args, "--disable-external-tokens") {
+			s.t.Fatalf("a token may answer instead of the key: %v", args)
+		}
 		image := filepath.Join(s.images, strings.TrimPrefix(mapper, "osixia-atoll-vault-")+".luks")
 		slots := s.formats[image+".new"]
 		if v, ok := slots[slotOf(args)]; !ok || len(keys) != 1 || v != string(keys[0]) {

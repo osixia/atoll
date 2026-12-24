@@ -136,6 +136,10 @@ message State {
   // With protect_percent, the minutes left at the pace so far, at least 1;
   // 0 while unknown.
   uint32 protect_minutes = 18;
+  // The organization file asks for an authenticated disk, which this
+  // computer cannot have, strong being false: installed without
+  // (ARCHITECTURE.md 6.0.1, « Chiffrement authentifié »).
+  bool authenticated_disk_missing = 19;
 }
 
 message Response {

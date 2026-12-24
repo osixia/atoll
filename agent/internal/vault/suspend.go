@@ -176,7 +176,7 @@ func (v *Vaults) resume(ctx context.Context, w who, secret, recovery []byte) (va
 // on its spare, where an interrupted change may have left it.
 func (v *Vaults) resumeWith(ctx context.Context, w who, key []byte, slot, spare string) error {
 	resume := func(slot string) error {
-		return v.Run(ctx, keys(key), "cryptsetup", "luksResume", "--type", "luks2", "--key-slot", slot, "--key-file", "-", mapper(w.person))
+		return v.Run(ctx, keys(key), "cryptsetup", "luksResume", "--type", "luks2", "--key-slot", slot, "--key-file", "-", "--disable-external-tokens", mapper(w.person))
 	}
 	err := resume(slot)
 	if !errors.Is(err, errWrongSecret) {

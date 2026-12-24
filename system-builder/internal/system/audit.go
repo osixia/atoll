@@ -7,14 +7,12 @@ import "github.com/osixia/atoll/contracts/systemaudit"
 // with the option, nothing runs and the audit of the kernel is never
 // turned on (no audit= on the command line, journald's Audit=keep); on,
 // auditd from the start of the computer with its rules, its records also
-// in journald, where the copy for the MDM reads them.
+// in journald, where the copy for the MDM reads them. The units of Debian
+// are masked (maskedUnits): ours alone decide.
 func auditFiles() []treeFile {
 	return []treeFile{
 		{Path: systemaudit.RulesPath[1:], Content: systemaudit.Rules},
 		{Path: systemaudit.OffRulesPath[1:], Content: systemaudit.OffRules},
-		// The units of Debian never start: ours alone decide.
-		{Path: "etc/systemd/system/auditd.service", Link: "/dev/null"},
-		{Path: "etc/systemd/system/audit-rules.service", Link: "/dev/null"},
 		// journald reads the records of the kernel by its audit socket,
 		// given at its start: the kernel alone writes there, its records
 		// marked _TRANSPORT=audit. Without the audit on, it carries

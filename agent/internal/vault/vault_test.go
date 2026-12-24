@@ -132,6 +132,8 @@ func (f *fake) run(_ context.Context, keys [][]byte, name string, args ...string
 			f.t.Fatal("the last key slot killed")
 		}
 		delete(s, slot)
+	case name == "cryptsetup" && args[0] == "open" && !slices.Contains(args, "--disable-external-tokens"):
+		f.t.Fatalf("a token may answer instead of the key: %v", args)
 	case name == "cryptsetup" && args[0] == "open" && slices.Contains(args, "--test-passphrase"):
 		if v, ok := slots(args[len(args)-1])[slotOf(args)]; !ok || v != key(0) {
 			return errWrongSecret
