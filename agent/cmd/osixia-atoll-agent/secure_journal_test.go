@@ -14,6 +14,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/systemaudit"
+	"google.golang.org/protobuf/proto"
 )
 
 const testVerificationKey = "0a1b2c-3d4e5f-60718a-9bacbd/1c8e2f0-35a4e900"
@@ -62,14 +63,14 @@ func TestSecureJournalAdministrator(t *testing.T) {
 		t.Fatalf("sealed: %v", *units)
 	}
 	// Without an MDM, the administrator alone takes it, once.
-	if _, ok := j.takeKey(context.Background(), true); ok {
+	if j.journalKeyToSend() != nil {
 		t.Fatal("given to an MDM that does not manage the computer")
 	}
-	key, ok := j.takeKey(context.Background(), false)
+	key, ok := j.takeKey(context.Background())
 	if !ok || key != testVerificationKey {
 		t.Fatalf("%q %v", key, ok)
 	}
-	if _, ok := j.takeKey(context.Background(), false); ok {
+	if _, ok := j.takeKey(context.Background()); ok {
 		t.Fatal("given twice")
 	}
 	// Given, a new start keeps the sealing.
@@ -139,14 +140,11 @@ func TestSecureJournalMDM(t *testing.T) {
 	if j.copying == nil {
 		t.Fatal("copy not started")
 	}
-	if _, ok := j.takeKey(context.Background(), false); ok {
+	if _, ok := j.takeKey(context.Background()); ok {
 		t.Fatal("given to the administrator of a managed computer")
 	}
-	if key := j.journalKeyToSend(context.Background()); key.GetKey() != testVerificationKey {
+	if key := j.journalKeyToSend(); key.GetKey() != testVerificationKey {
 		t.Fatal("not given to the MDM")
-	}
-	if j.journalKeyToSend(context.Background()) != nil {
-		t.Fatal("given twice")
 	}
 	if b, err := j.journalToSend(); b != nil || err != nil {
 		t.Fatalf("empty: %v %v", b, err)
@@ -182,6 +180,50 @@ func TestSecureJournalMDM(t *testing.T) {
 	// A late answer does not write the queue again.
 	if err := j.confirmJournal(received); err != nil || fileThere(queue) {
 		t.Fatalf("queue back: %v", err)
+	}
+}
+
+// The key stays to give until the MDM confirms it: an exchange that fails,
+// the answer for another key or a note not written do not lose it. Then
+// never again, and the sealing stays.
+func TestSecureJournalKeyConfirmed(t *testing.T) {
+	j, on, managed, units := fakeJournal(t)
+	ctx := context.Background()
+	*on, *managed = true, true
+	if err := j.seal(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	replaced := j.journalKeyToSend()
+	if again := j.journalKeyToSend(); again.GetKey() != testVerificationKey || !proto.Equal(again, replaced) || j.keyGiven() {
+		t.Fatalf("lost with the exchange: %v", again)
+	}
+	// A restart before the answer seals again: the late answer for the key
+	// replaced does not confirm the new one.
+	j.key = ""
+	if err := j.seal(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range [][]byte{nil, replaced.Id} {
+		if err := j.confirmJournalKey(&mdmreportv1.JournalKeyReceived{Id: id}); err != nil || j.keyGiven() || j.journalKeyToSend() == nil {
+			t.Fatalf("confirmed by %x: %v", id, err)
+		}
+	}
+	received := &mdmreportv1.JournalKeyReceived{Id: j.journalKeyToSend().Id}
+	dir := j.dir
+	j.dir = filepath.Join(j.machineID, "not-a-directory")
+	if err := j.confirmJournalKey(received); err == nil || j.journalKeyToSend() == nil {
+		t.Fatalf("not noted, lost: %v", err)
+	}
+	j.dir = dir
+	if err := j.confirmJournalKey(received); err != nil || !j.keyGiven() || j.journalKeyToSend() != nil || j.key != "" {
+		t.Fatalf("not confirmed: %v", err)
+	}
+	*units = nil
+	if err := j.seal(ctx, true); err != nil || len(*units) != 0 {
+		t.Fatalf("sealed again: %v %v", *units, err)
+	}
+	if err := j.confirmJournalKey(received); err != nil {
+		t.Fatal(err)
 	}
 }
 

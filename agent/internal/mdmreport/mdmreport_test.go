@@ -115,13 +115,15 @@ func TestNoFieldForNever(t *testing.T) {
 		"osixia.atoll.mdmreport.v1.Versions.system",
 	}
 	// The bytes: the administrator code drawn, sealed for the MDM alone
-	// (ARCHITECTURE.md 12.10), the identifiers of its changes, and that of
-	// the queue of the journal, drawn at random.
+	// (ARCHITECTURE.md 12.10), the identifiers of its changes, and those of
+	// the queue and of the key of the journal, drawn at random.
 	sealed := []string{
 		"osixia.atoll.mdmreport.v1.AdministratorCodeChange.id",
 		"osixia.atoll.mdmreport.v1.AdministratorCodeChange.sealed",
 		"osixia.atoll.mdmreport.v1.AdministratorCodeReceived.id",
 		"osixia.atoll.mdmreport.v1.JournalBatch.queue",
+		"osixia.atoll.mdmreport.v1.JournalKey.id",
+		"osixia.atoll.mdmreport.v1.JournalKeyReceived.id",
 		"osixia.atoll.mdmreport.v1.JournalReceived.queue",
 		"osixia.atoll.mdmreport.v1.Protections.administrator_code_id",
 	}

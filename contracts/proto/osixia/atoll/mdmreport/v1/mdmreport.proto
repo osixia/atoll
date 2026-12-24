@@ -253,11 +253,20 @@ message JournalReceived {
 }
 
 // JournalKey is the verification key of the sealing of the journal in
-// place, given once, as journalctl --verify-key= takes it. A sealing
-// started again gives another: each checks the files sealed under it, so
-// the MDM keeps them all.
+// place, as journalctl --verify-key= takes it, given again until the MDM
+// confirms it (JournalKeyReceived), then never more. A sealing started
+// again gives another: each checks the files sealed under it, so the MDM
+// keeps them all.
 message JournalKey {
   string key = 1;
+  // The key, 16 random bytes drawn with it.
+  bytes id = 2;
+}
+
+// JournalKeyReceived is the answer of the MDM once it durably keeps the key
+// id; for a key no longer waiting, it changes nothing.
+message JournalKeyReceived {
+  bytes id = 1;
 }
 
 // AuditEvent is an event of the journal (ARCHITECTURE.md 13.2, « Journal

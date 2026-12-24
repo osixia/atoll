@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +61,8 @@ type secureJournal struct {
 	// key is the verification key not given yet, in memory alone: lost by
 	// a restart, the next start seals with a new one.
 	key string
+	// keyID names key to the MDM, drawn with it.
+	keyID []byte
 	// waiting tells, without mu, that key is there: apply can hold mu
 	// long, and every response says it. changed tells the interface.
 	waiting atomic.Bool
@@ -232,7 +235,11 @@ func (j *secureJournal) rotate(ctx context.Context) {
 
 // hold keeps key to give, none when empty. The caller holds mu.
 func (j *secureJournal) hold(key string) {
-	j.key = key
+	j.key, j.keyID = key, nil
+	if key != "" {
+		j.keyID = make([]byte, 16)
+		rand.Read(j.keyID) // Never fails (crypto/rand).
+	}
 	if j.waiting.Swap(key != "") != (key != "") && j.changed != nil {
 		j.changed()
 	}
@@ -260,7 +267,7 @@ func withSecureJournal(call func(context.Context, *agentv1.Request) *agentv1.Res
 		response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 		key, ok := "", false
 		if j.keyWaiting() {
-			key, ok = j.takeKey(ctx, false)
+			key, ok = j.takeKey(ctx)
 		}
 		if ok {
 			response.JournalKey = key
@@ -273,14 +280,14 @@ func withSecureJournal(call func(context.Context, *agentv1.Request) *agentv1.Res
 	}
 }
 
-// takeKey gives the verification key once, to the MDM (forMDM) on a
-// computer it manages, to the administrator on another; noted given
+// takeKey gives the verification key once, to the administrator of a
+// computer without an MDM (with one, journalKeyToSend); noted given
 // durably before, so it never leaves twice nor stays after. Kept when who
 // asked it left meanwhile (ctx), waiting for mu.
-func (j *secureJournal) takeKey(ctx context.Context, forMDM bool) (string, bool) {
+func (j *secureJournal) takeKey(ctx context.Context) (string, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if ctx.Err() != nil || j.key == "" || forMDM != j.managed() || !j.on() {
+	if ctx.Err() != nil || j.key == "" || j.managed() || !j.on() {
 		return "", false
 	}
 	if err := j.setKeyGiven(true); err != nil {
@@ -294,15 +301,33 @@ func (j *secureJournal) takeKey(ctx context.Context, forMDM bool) (string, bool)
 }
 
 // journalKeyToSend is the verification key, for the client of the MDM to
-// send; nil without one to give. It counts as given before it leaves
-// (takeKey): an exchange that fails after loses it, and nothing seals again
-// for that.
-func (j *secureJournal) journalKeyToSend(ctx context.Context) *mdmreportv1.JournalKey {
-	key, ok := j.takeKey(ctx, true)
-	if !ok {
+// send, again until confirmJournalKey: an exchange that fails does not lose
+// it. nil without one to give, off, or without an MDM.
+func (j *secureJournal) journalKeyToSend() *mdmreportv1.JournalKey {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.key == "" || !j.managed() || !j.on() {
 		return nil
 	}
-	return &mdmreportv1.JournalKey{Key: key}
+	return &mdmreportv1.JournalKey{Key: j.key, Id: bytes.Clone(j.keyID)}
+}
+
+// confirmJournalKey is the MDM confirming, by its channel alone, that it
+// keeps the key of journalKeyToSend: noted given, then forgotten; not noted,
+// it stays to give. The id of another key, one of a sealing since replaced,
+// changes nothing.
+func (j *secureJournal) confirmJournalKey(r *mdmreportv1.JournalKeyReceived) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.key == "" || !bytes.Equal(r.GetId(), j.keyID) || !j.managed() || !j.on() {
+		return nil
+	}
+	if err := j.setKeyGiven(true); err != nil {
+		return err
+	}
+	j.hold("")
+	log.Print("secure journal: verification key given")
+	return nil
 }
 
 // journalToSend is what waits of the copy, for the client of the MDM to
