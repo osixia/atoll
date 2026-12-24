@@ -26,7 +26,7 @@ export function lastContact(last: number, now: number) {
 
 // Why the last exchange failed, and what becomes of it (ARCHITECTURE.md 7.3).
 const problems: Record<OrganizationLinkProblem, {title: string; advice(help: string): string}> = {
-  unreachable: {title: 'Votre organisation ne répond pas pour l’instant.', advice: () => 'Cet ordinateur réessaiera tout seul.'},
+  unreachable: {title: 'Votre organisation ne répond pas pour l’instant.', advice: help => `Vérifiez que cet ordinateur est bien connecté : il réessaiera tout seul. Si cela dure, ${help}.`},
   server: {title: 'L’échange avec votre organisation n’a pas pu se faire.', advice: help => `Cet ordinateur réessaiera tout seul. Si cela dure, ${help}.`},
   clock: {title: 'L’heure de cet ordinateur semble fausse.', advice: help => `Sans la bonne heure, il ne peut pas joindre votre organisation. Si cela dure, ${help}.`},
   enrollment: {title: 'Votre organisation ne reconnaît pas cet ordinateur.', advice: help => `Ses règles et vos fichiers restent en place. Pour le faire reconnaître, ${help}.`},
