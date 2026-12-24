@@ -30,6 +30,14 @@ type SystemUpdate struct {
 	Ready          bool   `json:"ready,omitempty"`
 	Error          string `json:"error,omitempty"`
 	PrepareAllowed bool   `json:"prepareAllowed"`
+	// Previous is the version to go back to, Returning the one the next
+	// start goes back to, Left the one a return left; ReturnFailed tells
+	// that Failed is a return.
+	Previous      string `json:"previous,omitempty"`
+	Returning     string `json:"returning,omitempty"`
+	Left          string `json:"left,omitempty"`
+	ReturnFailed  bool   `json:"returnFailed,omitempty"`
+	ReturnAllowed bool   `json:"returnAllowed"`
 }
 
 var errNoSystem = errors.New("Les mises à jour d’Osixia Atoll ne sont pas disponibles ici.")
@@ -47,6 +55,8 @@ func (a *App) systemUpdateShown() *SystemUpdate {
 		out.SystemProgress = a.Agent.SystemProgress()
 	}
 	out.Prepared, out.Failed = plan.SystemPrepared, plan.SystemFailed
+	out.Previous, out.Returning, out.Left = plan.SystemPrevious, plan.SystemReturn, plan.SystemLeft
+	out.ReturnFailed, out.ReturnAllowed = plan.SystemReturnFailed, a.computer().ReturnAllowed()
 	out.Version = plan.SystemOffer
 	if out.Version == "" && plan.SystemPrepared != "" {
 		out.Ready = true

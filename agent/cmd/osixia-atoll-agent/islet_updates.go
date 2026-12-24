@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"math/rand/v2"
@@ -41,8 +42,15 @@ type isletUpdates struct {
 	preparedMu                  sync.Mutex
 	runningSlot, runningVersion string
 	systemPrepared              string
-	systemRequired              bool
-	systemChecked               bool
+	// previousMu guards the comparison of the version before with the one
+	// running (previous).
+	previousMu      sync.Mutex
+	comparedVersion string
+	comparedOlder   bool
+	// computer is the configuration of the computer; nil in tests.
+	computer       func() policy.Computer
+	systemRequired bool
+	systemChecked  bool
 	// staged are the signed catalogs of a search that do not fit in one
 	// request with its offers (agentipc.MaxSize): the interface sends them
 	// first, without offers, then the offers with the last catalogs. Only
@@ -139,8 +147,17 @@ func (s *islets) planOf(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 		u := s.updates
 		u.observeTrial()
 		b := u.state.Boot()
+		if b.Returning() {
+			// Its slot is that of the next version too: after the restart.
+			out.SystemOffer = ""
+			if !b.Withdrawn && b.Slot != u.runningSlot {
+				out.SystemReturn = b.Version
+			}
+		}
+		out.SystemPrevious, _ = u.previous(context.Background())
+		out.SystemLeft = b.Left
 		if b.Failed {
-			out.SystemFailed = b.Version
+			out.SystemFailed, out.SystemReturnFailed = b.Version, b.From != ""
 			out.SystemPrepared = ""
 		} else if out.SystemPrepared != "" && (b.Version != out.SystemPrepared || !trialPublished(b)) {
 			out.SystemPrepared = ""
@@ -529,7 +546,13 @@ func (u *isletUpdates) scheduleSystem(version string, prepared bool) error {
 	if !prepared && b.Version != "" && b.Version == u.systemPrepared && !trialPublished(b) {
 		u.systemPrepared = ""
 	}
-	if version == u.systemPrepared || b.Failed && version == b.Version {
+	// Left by a person, it does not come back by itself for now; a newer
+	// one does (ARCHITECTURE.md 13.3, « Régressions découvertes tard »).
+	var computer policy.Computer
+	if u.computer != nil {
+		computer = u.computer()
+	}
+	if version == u.systemPrepared || b.Failed && version == b.Version || b.Withheld(version, u.clock(), computer) {
 		version = ""
 	}
 	if err := u.state.SetSystem(u.clock(), version); err != nil {

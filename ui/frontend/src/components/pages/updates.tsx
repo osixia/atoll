@@ -1,6 +1,6 @@
 import { RefreshButton } from '@/components/refresh-button';
 import { transferStatus, UpdateKeys } from '@/components/updates-from-key';
-import { Archive, Boxes, HardDrive, Monitor, Clock, Check } from 'lucide-react';
+import { Archive, Boxes, HardDrive, History, Monitor, Clock, Check } from 'lucide-react';
 import { administrationShown } from '@/lib/admin';
 import { PolicyRules } from '@/components/admin-rules';
 import { RenewIsletButton } from '@/components/renew-islet-dialog';
@@ -12,7 +12,7 @@ import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { listWords } from '@/lib/environments';
-import { readyText, RestartButton } from '@/components/restart-update';
+import { readyText, RestartButton, ReturnButton } from '@/components/restart-update';
 import { size } from '@/components/add-islet-dialog';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
@@ -47,7 +47,7 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
   const volume = bytes > 0 ? ` · ${size(bytes)}` : '';
   const checking = !!(updates?.checking || system?.checking);
   const downloading = updates?.downloading || system?.downloading;
-  const disabled = busy || checking || !!downloading || system?.writing;
+  const disabled = busy || checking || !!downloading || !!system?.writing;
   const scheduled = plan?.deferredUntil ?? 0;
   const nameOf = (id: string) => available.find(u => u.id === id)?.name || used.find(u => u.id === id)?.name || state.environments.find(e => e.id === id)?.name || 'Îlot';
   const names = available.map(u => nameOf(u.id));
@@ -69,11 +69,26 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
     {updates?.error && updates.error !== system?.error && <SettingsRow description={updates.error}>
       <Button disabled={disabled} onClick={() => void run(() => api().CheckIsletUpdates())}>Réessayer</Button>
     </SettingsRow>}
-    {!updates?.error && !system?.error && !total && !used.length && !system?.ready && !system?.failed && !downloading && <SettingsRow icon={checking ? <Spinner/> : undefined}
+    {!updates?.error && !system?.error && !total && !used.length && !system?.ready && !system?.failed && !system?.returning && !system?.left && !downloading && <SettingsRow icon={checking ? <Spinner/> : undefined}
       description={checking ? 'Recherche des mises à jour…' : updates?.checked || system?.checkedAt ? 'Aucune mise à jour trouvée.' : 'Vérification en attente.'}/>}
-    {system?.failed && <SettingsRow title="Retour à la version précédente" description={`Osixia Atoll n’a pas pu démarrer avec la version ${system.failed}. Vous pouvez continuer à utiliser cet ordinateur.`}/>}
+    {system?.failed && system.returnFailed && <SettingsRow title="Osixia Atoll garde sa version actuelle" description={`Cet ordinateur n’a pas pu démarrer avec la version ${system.failed}. Vous pouvez continuer à l’utiliser.`}/>}
+    {system?.failed && !system.returnFailed && <SettingsRow title="Retour à la version précédente" description={`Osixia Atoll n’a pas pu démarrer avec la version ${system.failed}. Vous pouvez continuer à utiliser cet ordinateur.`}/>}
     {(system?.ready || system?.prepared) && <SettingsRow icon={<Check/>} title="Mise à jour d’Osixia Atoll prête" description={readyText(system)}>
       {!!system.restartUntil && <RestartButton state={state} busy={busy} run={run}/>}
+    </SettingsRow>}
+    {system?.returning && <SettingsRow role="status" icon={<History/>} title="Retour à la version précédente" description={`Osixia Atoll revient à la version ${system.returning} au prochain démarrage.`}>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" disabled={busy} onClick={() => void run(() => api().CancelSystemReturn())}>Annuler</Button>
+        <RestartButton state={state} busy={busy} run={run}/>
+      </div>
+    </SettingsRow>}
+    {detail && system?.left && !system.version && !system.returning && !system.downloading && <SettingsRow icon={<Monitor/>} title={`Osixia Atoll, version ${system.left}`}
+      description="Vous êtes revenu à la version précédente : cette mise à jour ne s’installe pas toute seule pour le moment. Une plus récente s’installera normalement.">
+      <Button disabled={disabled} onClick={() => void run(() => api().InstallLeftSystem())}>Installer</Button>
+    </SettingsRow>}
+    {detail && system?.previous && !system.returning && !system.downloading && <SettingsRow icon={<History/>} title={`Version précédente d’Osixia Atoll, ${system.previous}`}
+      description={system.returnAllowed ? 'Si la dernière mise à jour pose un problème, vous pouvez y revenir.' : `Y revenir est interdit ${setBy(state, 'updateReturn')}.`}>
+      {system.returnAllowed && <ReturnButton version={system.previous} state={state} busy={disabled} run={run}/>}
     </SettingsRow>}
     {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
     {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}

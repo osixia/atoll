@@ -369,7 +369,7 @@ func TestExportRoom(t *testing.T) {
 // installation stops before writing.
 func TestCheckRoom(t *testing.T) {
 	const data = 32 << 30
-	const free = 31<<30 - 256<<20
+	const free = 31<<30 - 256<<20 - 2<<30 // 2 GiB stay free
 	for _, c := range []struct {
 		name             string
 		export, catalogs int64

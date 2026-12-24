@@ -678,12 +678,16 @@ func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock
 	return nil
 }
 
+const installFree = 2 << 30
+
 // checkRoom tells whether a data partition of data bytes holds what the
 // installation copies there: the export folder of the organization, then
 // the catalogues. Part of it goes to its own structures: those of ext4,
-// LUKS and, asked, the tags of the authenticated disk.
+// LUKS and, asked, the tags of the authenticated disk. installFree stays
+// free after them, as for any operation (ARCHITECTURE.md 11.2.3): under it,
+// the first islet opened would be paused.
 func checkRoom(data, export, catalogs int64) error {
-	free := data - data/32 - 256<<20
+	free := data - data/32 - 256<<20 - installFree
 	if export > 0 && export > free {
 		return exportStop(false, fmt.Errorf("the export folder requires %d bytes: %w", export, syscall.ENOSPC))
 	}

@@ -48,6 +48,11 @@ func (p Computer) BootMinutes() int {
 	return DefaultUpdateBootMinutes
 }
 
+// ReturnAllowed is checked by the agent before the computer goes back to
+// the version of the system before (ARCHITECTURE.md 13.3, « Régressions
+// découvertes tard »).
+func (p Computer) ReturnAllowed() bool { return p.UpdateReturn == nil || p.UpdateReturn.Value }
+
 // The rules without a policy.
 const (
 	DefaultUpdateDeferral   = 7

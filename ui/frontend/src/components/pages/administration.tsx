@@ -194,7 +194,7 @@ const updateRuleKeys: Record<UpdateRule, SettingKey> = {checkHours: 'updateCheck
 
 // The rules of the updates of the islets of this computer, the same for
 // every person: when to search, and their delays (ARCHITECTURE.md 13.3).
-function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+export function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.updateRules;
   if (!rules) return null;
   const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={lockedDescription(state, updateRuleKeys[rule], description)}>
@@ -219,6 +219,11 @@ function UpdateDelaysSection({state, busy, run}: {state: State; busy: boolean; r
     {rules.installDaysChoices && row('installDays', 'Obliger à redémarrer',
       'Une fois une mise à jour d’Osixia Atoll prête, passé ce délai, aucun îlot ne s’ouvre tant que cet ordinateur n’a pas redémarré. Les îlots ouverts le restent.',
       rules.installDaysChoices, value => value === 0 ? 'Jamais' : `Après ${daysLabel(value)}`)}
+    {state.systemUpdate && <SettingsRow title="Autoriser à annuler une mise à jour" htmlFor="system-return" whole
+      description={lockedDescription(state, 'updateReturn', 'Pour revenir à la version précédente d’Osixia Atoll si la nouvelle pose un problème.')}>
+      <Switch id="system-return" checked={!!state.systemUpdate.returnAllowed} disabled={busy || lockedForAll(state, 'updateReturn')}
+        onCheckedChange={next => void run(() => api().SetSystemReturn(next))}/>
+    </SettingsRow>}
   </SettingsSection>;
 }
 

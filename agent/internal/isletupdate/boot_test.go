@@ -78,3 +78,81 @@ func TestTrialMaxAge(t *testing.T) {
 		t.Fatal("overdue version not tried")
 	}
 }
+
+// A return to the version before is kept until its start ends or it is
+// withdrawn; the version left is withheld for a bounded time, and the age
+// of the system goes on.
+func TestReturn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history")
+	now := time.Unix(1800000000, 0)
+	a, c := strings.Repeat("a", 64), strings.Repeat("c", 64)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := OpenState(path)
+	check(s.Installed(now))
+	back := func() { t.Helper(); check(s.Return(now.Add(day), "1", a, "a", "2", "one")) }
+	if s.Return(now, "1", a, "a", "1", "one") == nil || s.Return(now, "1", a, "a", "", "one") == nil || s.Return(now, "1", a, "a", "2", "") == nil {
+		t.Fatal("incomplete return recorded")
+	}
+	back()
+	if got, err := ReadBoot(path); err != nil || !got.Returning() || !got.Trial() || got.From != "2" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if s.Ready("3", c, "a") == nil || s.Return(now, "1", a, "a", "2", "one") == nil || s.ReturnWithdrawn() == nil {
+		t.Fatal("return replaced")
+	}
+	check(s.WithdrawReturn())
+	if got, _ := ReadBoot(path); !got.Withdrawn || got.Trial() || !got.Returning() {
+		t.Fatalf("%+v", got)
+	}
+	check(s.ReturnWithdrawn())
+	if got := s.Boot(); got != (Boot{Since: now.Unix()}) {
+		t.Fatalf("%+v", got)
+	}
+	back()
+	check(s.BootResult(now.Add(day), a, false))
+	if got := s.Boot(); !got.Failed || got.Returning() || got.Left != "" {
+		t.Fatalf("%+v", got)
+	}
+	back()
+	check(s.BootResult(now.Add(2*day), a, true))
+	b := OpenState(path).Boot()
+	left := now.Add(2 * day)
+	if b != (Boot{Since: now.Unix(), Left: "2", LeftUnix: left.Unix()}) {
+		t.Fatalf("%+v", b)
+	}
+	if got := s.Ages().Outdated; !got.Equal(left) {
+		t.Fatal("version left not missing:", got)
+	}
+	var free policy.Computer
+	limit := time.Duration(free.Updates().MaxAge) * day
+	for _, step := range []struct {
+		version  string
+		at       time.Time
+		computer policy.Computer
+		want     bool
+	}{
+		{"2", left, free, true},
+		{"2", left.Add(limit - time.Second), free, true},
+		{"2", left.Add(limit), free, false},
+		{"2", left.Add(-time.Second), free, false},
+		{"3", left, free, false},
+		{"2", left, policy.Computer{UpdateReturn: &policy.Setting[bool]{}}, false},
+	} {
+		if got := b.Withheld(step.version, step.at, step.computer); got != step.want {
+			t.Errorf("%+v: %v", step, got)
+		}
+	}
+	check(s.Ready("3", c, "b"))
+	if s.Boot().Left != "2" || s.Boot().From != "" {
+		t.Fatal("version left forgotten before the next one started")
+	}
+	check(s.Ready("2", c, "b"))
+	if s.Boot().Left != "" {
+		t.Fatal("version asked for again still withheld")
+	}
+}

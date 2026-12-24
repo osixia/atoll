@@ -79,6 +79,7 @@ var updateSteps = map[string]mdmreportv1.UpdateStep{
 	"switch":  mdmreportv1.UpdateStep_UPDATE_STEP_SWITCH,
 	"commit":  mdmreportv1.UpdateStep_UPDATE_STEP_COMMIT,
 	"install": mdmreportv1.UpdateStep_UPDATE_STEP_INSTALL,
+	"return":  mdmreportv1.UpdateStep_UPDATE_STEP_RETURN,
 }
 
 var updateFailures = map[string]mdmreportv1.UpdateFailure{

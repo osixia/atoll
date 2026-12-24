@@ -169,7 +169,7 @@ const firmwareRows: {key: keyof Firmware; title: string; description: string; of
     off: 'Trop ancienne pour servir.', absent: 'Cet ordinateur n’en a pas.'},
   // Shown only when it is there or asked.
   {key: 'authenticatedDisk', title: 'Disque protégé contre les modifications', description: 'Ce qui a été modifié ou abîmé sur le disque n’est jamais lu.',
-    off: 'Votre organisation le demande, mais seule une nouvelle installation peut l’ajouter.', absent: ''},
+    off: 'Votre organisation le demande, mais seule une nouvelle installation peut l’ajouter, si cet ordinateur le permet.', absent: ''},
 ];
 
 const firmwareValue: Record<FirmwareState, string> = {on: 'Oui', off: 'Non', absent: 'Non', unknown: 'Inconnu'};

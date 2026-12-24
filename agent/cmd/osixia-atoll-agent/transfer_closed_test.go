@@ -21,6 +21,7 @@ import (
 	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/diskimage"
 	"github.com/osixia/atoll/contracts/isletdomain"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -571,7 +572,7 @@ func TestClosedIsletKeptApart(t *testing.T) {
 		want   error
 	}{
 		"starts afresh": {func(l *envlist.List, id string) error {
-			return l.Updated(id, "2", true, false, strings.Repeat("a", 64), "")
+			return l.Updated(id, "2", true, false, isletfile.Limits{}, strings.Repeat("a", 64), "")
 		}, errClosedNoState},
 		"withdrawn": {func(l *envlist.List, id string) error {
 			_, err := l.Lift("alice", "administrator", []string{id}, nil)

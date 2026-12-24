@@ -741,18 +741,21 @@ const (
 	UpdateStep_UPDATE_STEP_SWITCH      UpdateStep = 4
 	UpdateStep_UPDATE_STEP_COMMIT      UpdateStep = 5
 	UpdateStep_UPDATE_STEP_INSTALL     UpdateStep = 6
+	// The return to the version before, asked by a person.
+	UpdateStep_UPDATE_STEP_RETURN UpdateStep = 20
 )
 
 // Enum value maps for UpdateStep.
 var (
 	UpdateStep_name = map[int32]string{
-		0: "UPDATE_STEP_UNSPECIFIED",
-		1: "UPDATE_STEP_PREPARE",
-		2: "UPDATE_STEP_PUBLISH",
-		3: "UPDATE_STEP_TRIAL",
-		4: "UPDATE_STEP_SWITCH",
-		5: "UPDATE_STEP_COMMIT",
-		6: "UPDATE_STEP_INSTALL",
+		0:  "UPDATE_STEP_UNSPECIFIED",
+		1:  "UPDATE_STEP_PREPARE",
+		2:  "UPDATE_STEP_PUBLISH",
+		3:  "UPDATE_STEP_TRIAL",
+		4:  "UPDATE_STEP_SWITCH",
+		5:  "UPDATE_STEP_COMMIT",
+		6:  "UPDATE_STEP_INSTALL",
+		20: "UPDATE_STEP_RETURN",
 	}
 	UpdateStep_value = map[string]int32{
 		"UPDATE_STEP_UNSPECIFIED": 0,
@@ -762,6 +765,7 @@ var (
 		"UPDATE_STEP_SWITCH":      4,
 		"UPDATE_STEP_COMMIT":      5,
 		"UPDATE_STEP_INSTALL":     6,
+		"UPDATE_STEP_RETURN":      20,
 	}
 )
 
@@ -4346,7 +4350,7 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x19UPDATE_TARGET_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14UPDATE_TARGET_SYSTEM\x10\x01\x12\x17\n" +
 	"\x13UPDATE_TARGET_ISLET\x10\x02\x12\x1f\n" +
-	"\x1bUPDATE_TARGET_GUEST_SERVICE\x10\x03*\xbb\x01\n" +
+	"\x1bUPDATE_TARGET_GUEST_SERVICE\x10\x03*\xd3\x01\n" +
 	"\n" +
 	"UpdateStep\x12\x1b\n" +
 	"\x17UPDATE_STEP_UNSPECIFIED\x10\x00\x12\x17\n" +
@@ -4355,7 +4359,8 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x11UPDATE_STEP_TRIAL\x10\x03\x12\x16\n" +
 	"\x12UPDATE_STEP_SWITCH\x10\x04\x12\x16\n" +
 	"\x12UPDATE_STEP_COMMIT\x10\x05\x12\x17\n" +
-	"\x13UPDATE_STEP_INSTALL\x10\x06*\xd2\x03\n" +
+	"\x13UPDATE_STEP_INSTALL\x10\x06\x12\x16\n" +
+	"\x12UPDATE_STEP_RETURN\x10\x14*\xd2\x03\n" +
 	"\rUpdateFailure\x12\x1e\n" +
 	"\x1aUPDATE_FAILURE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14UPDATE_FAILURE_OTHER\x10\x01\x12\x19\n" +

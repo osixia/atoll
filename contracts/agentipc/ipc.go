@@ -113,7 +113,7 @@ func timeFor(action agentv1.Action) time.Duration {
 	// The USB VM can take a full file deadline for each of the two reads.
 	case agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE, agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY:
 		return TransferRequestTime
-	case agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE:
+	case agentv1.Action_ACTION_CHECK_SYSTEM_UPDATE, agentv1.Action_ACTION_RETURN_SYSTEM, agentv1.Action_ACTION_WITHDRAW_SYSTEM_RETURN:
 		return SlowRequestTime
 	// The relay of a guest update has 85 s to copy the service into the
 	// islet: cut sooner, the copy stops and the islet keeps the old one.

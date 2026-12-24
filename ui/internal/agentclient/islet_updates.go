@@ -43,6 +43,14 @@ type IsletUpdatePlan struct {
 	SystemOffer    string `json:"-"`
 	SystemPrepared string `json:"-"`
 	SystemFailed   string `json:"-"`
+	// SystemPrevious is the version the computer can go back to,
+	// SystemReturn the one it goes back to at the next start, SystemLeft
+	// the one a return left (ARCHITECTURE.md 13.3, « Régressions
+	// découvertes tard »).
+	SystemPrevious     string `json:"-"`
+	SystemReturn       string `json:"-"`
+	SystemLeft         string `json:"-"`
+	SystemReturnFailed bool   `json:"-"`
 	// Decision: none, download, ask or deferred.
 	Decision string `json:"decision"`
 	// DeferredUntil, in milliseconds since 1970, 0 without.
@@ -81,7 +89,8 @@ func plan(r *agentv1.Response) (IsletUpdatePlan, error) {
 	if decision == "" {
 		return IsletUpdatePlan{}, errNoPlan
 	}
-	out := IsletUpdatePlan{SystemOffer: p.SystemOffer, SystemPrepared: p.SystemPrepared, SystemFailed: p.SystemFailed, Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
+	out := IsletUpdatePlan{SystemOffer: p.SystemOffer, SystemPrepared: p.SystemPrepared, SystemFailed: p.SystemFailed,
+		SystemPrevious: p.SystemPrevious, SystemReturn: p.SystemReturn, SystemLeft: p.SystemLeft, SystemReturnFailed: p.SystemReturnFailed, Decision: decision, Overdue: p.Overdue, Deferrable: p.Deferrable,
 		Rules: policy.UpdateRules{DownloadDeferral: int(p.DownloadDeferral), MaxAge: int(p.MaxAge), CheckHours: int(p.CheckHours)}}
 	if p.DeferredUntilUnix > 0 {
 		out.DeferredUntil = p.DeferredUntilUnix * 1000

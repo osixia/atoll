@@ -21,6 +21,29 @@ export function RestartButton({state, busy, run}: {state: State; busy: boolean; 
   </>;
 }
 
+// Goes back to the version before: the computer restarts, always asked.
+export function ReturnButton({version, state, busy, run}: {version: string; state: State; busy: boolean; run: Run}) {
+  const [asking, setAsking] = useState(false);
+  return <>
+    <Button variant="ghost" disabled={busy} onClick={() => setAsking(true)}>Revenir à cette version…</Button>
+    <Dialog open={asking} onOpenChange={setAsking}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Revenir à la version {version} d’Osixia Atoll ?</DialogTitle>
+          <DialogDescription>
+            Cet ordinateur va redémarrer. {state.environments.some(isOpen) && 'Enregistrez d’abord votre travail : ce qui est ouvert sera fermé. '}
+            Vos documents restent en place.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setAsking(false)}>Annuler</Button>
+          <Button disabled={busy} onClick={() => { setAsking(false); void run(() => api().ReturnSystem(version)); }}><RotateCcw/>Revenir et redémarrer</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>;
+}
+
 // The question before a restart: needed, asked by an islet that cannot open
 // before it.
 export function RestartDialog({open, onOpenChange, state, busy, run, needed = false}: {open: boolean; onOpenChange(open: boolean): void; state: State; busy?: boolean; run: Run; needed?: boolean}) {

@@ -523,6 +523,10 @@ func (s *State) Ages() Ages {
 	if s.f.System != nil {
 		a.Outdated = at(s.f.System.FirstUnix)
 	}
+	// The version a return left is missing too, since then.
+	if left := at(s.f.Boot.LeftUnix); !left.IsZero() && (a.Outdated.IsZero() || left.Before(a.Outdated)) {
+		a.Outdated = left
+	}
 	return a
 }
 

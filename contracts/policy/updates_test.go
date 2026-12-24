@@ -68,3 +68,15 @@ func TestUpdateBootMinutes(t *testing.T) {
 		}
 	}
 }
+
+func TestReturnAllowed(t *testing.T) {
+	for doc, want := range map[string]bool{`{}`: true, `{"updateReturn":{"value":true}}`: true, `{"updateReturn":{"value":false,"imposed":true}}`: false} {
+		c, err := ParseComputer([]byte(doc))
+		if err != nil || c.ReturnAllowed() != want {
+			t.Errorf("%s: %v, %v", doc, c.ReturnAllowed(), err)
+		}
+	}
+	if _, err := ParseComputer([]byte(`{"updateReturn":{"value":"no"}}`)); err == nil {
+		t.Error("accepted a value of another type")
+	}
+}

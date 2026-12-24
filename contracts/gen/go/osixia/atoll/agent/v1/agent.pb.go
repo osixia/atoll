@@ -631,6 +631,14 @@ const (
 	// an enterprise network (ARCHITECTURE.md 9.5), decoded strictly by
 	// osixia-atoll-agent (usb_authority): nothing else of the file comes back.
 	Action_ACTION_USB_AUTHORITY Action = 240
+	// Goes back, at the next start, to the version of the system in the other
+	// slot, system_update_version, older than the running one (ARCHITECTURE.md
+	// 13.3, « Régressions découvertes tard »): our ISO only, refused when the
+	// configuration of the computer forbids it (updateReturn). The interface
+	// then restarts the computer.
+	Action_ACTION_RETURN_SYSTEM Action = 260
+	// Withdraws that return while the computer has not restarted.
+	Action_ACTION_WITHDRAW_SYSTEM_RETURN Action = 261
 )
 
 // Enum value maps for Action.
@@ -824,6 +832,8 @@ var (
 		230: "ACTION_TURN_OFF_UNANSWERED",
 		231: "ACTION_TAKE_JOURNAL_KEY",
 		240: "ACTION_USB_AUTHORITY",
+		260: "ACTION_RETURN_SYSTEM",
+		261: "ACTION_WITHDRAW_SYSTEM_RETURN",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -1014,6 +1024,8 @@ var (
 		"ACTION_TURN_OFF_UNANSWERED":          230,
 		"ACTION_TAKE_JOURNAL_KEY":             231,
 		"ACTION_USB_AUTHORITY":                240,
+		"ACTION_RETURN_SYSTEM":                260,
+		"ACTION_WITHDRAW_SYSTEM_RETURN":       261,
 	}
 )
 
@@ -4572,8 +4584,16 @@ type IsletUpdatePlan struct {
 	SystemOffer    string `protobuf:"bytes,12,opt,name=system_offer,json=systemOffer,proto3" json:"system_offer,omitempty"`
 	SystemPrepared string `protobuf:"bytes,13,opt,name=system_prepared,json=systemPrepared,proto3" json:"system_prepared,omitempty"`
 	SystemFailed   string `protobuf:"bytes,15,opt,name=system_failed,json=systemFailed,proto3" json:"system_failed,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The version of the other slot the computer can go back to, and the one
+	// it goes back to at the next start.
+	SystemPrevious string `protobuf:"bytes,260,opt,name=system_previous,json=systemPrevious,proto3" json:"system_previous,omitempty"`
+	SystemReturn   string `protobuf:"bytes,261,opt,name=system_return,json=systemReturn,proto3" json:"system_return,omitempty"`
+	// The version left by a return, not installed again by itself for now.
+	SystemLeft string `protobuf:"bytes,262,opt,name=system_left,json=systemLeft,proto3" json:"system_left,omitempty"`
+	// system_failed is a return that did not start.
+	SystemReturnFailed bool `protobuf:"varint,263,opt,name=system_return_failed,json=systemReturnFailed,proto3" json:"system_return_failed,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *IsletUpdatePlan) Reset() {
@@ -4695,6 +4715,34 @@ func (x *IsletUpdatePlan) GetSystemFailed() string {
 		return x.SystemFailed
 	}
 	return ""
+}
+
+func (x *IsletUpdatePlan) GetSystemPrevious() string {
+	if x != nil {
+		return x.SystemPrevious
+	}
+	return ""
+}
+
+func (x *IsletUpdatePlan) GetSystemReturn() string {
+	if x != nil {
+		return x.SystemReturn
+	}
+	return ""
+}
+
+func (x *IsletUpdatePlan) GetSystemLeft() string {
+	if x != nil {
+		return x.SystemLeft
+	}
+	return ""
+}
+
+func (x *IsletUpdatePlan) GetSystemReturnFailed() bool {
+	if x != nil {
+		return x.SystemReturnFailed
+	}
+	return false
 }
 
 type GuestUpdate struct {
@@ -12213,7 +12261,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"until_unix\x18\x01 \x01(\x03R\tuntilUnix\x12\x12\n" +
 	"\x04soon\x18\x02 \x01(\bR\x04soon\x12\x18\n" +
-	"\ablocked\x18\x03 \x01(\bR\ablocked\"\xc7\x05\n" +
+	"\ablocked\x18\x03 \x01(\bR\ablocked\"\xec\x06\n" +
 	"\x0fIsletUpdatePlan\x12K\n" +
 	"\bdecision\x18\x01 \x01(\x0e2/.osixia.atoll.agent.v1.IsletUpdatePlan.DecisionR\bdecision\x12.\n" +
 	"\x13deferred_until_unix\x18\x02 \x01(\x03R\x11deferredUntilUnix\x12\x18\n" +
@@ -12231,7 +12279,12 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x10next_search_unix\x18\v \x01(\x03R\x0enextSearchUnix\x12!\n" +
 	"\fsystem_offer\x18\f \x01(\tR\vsystemOffer\x12'\n" +
 	"\x0fsystem_prepared\x18\r \x01(\tR\x0esystemPrepared\x12#\n" +
-	"\rsystem_failed\x18\x0f \x01(\tR\fsystemFailed\"w\n" +
+	"\rsystem_failed\x18\x0f \x01(\tR\fsystemFailed\x12(\n" +
+	"\x0fsystem_previous\x18\x84\x02 \x01(\tR\x0esystemPrevious\x12$\n" +
+	"\rsystem_return\x18\x85\x02 \x01(\tR\fsystemReturn\x12 \n" +
+	"\vsystem_left\x18\x86\x02 \x01(\tR\n" +
+	"systemLeft\x121\n" +
+	"\x14system_return_failed\x18\x87\x02 \x01(\bR\x12systemReturnFailed\"w\n" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rDECISION_NONE\x10\x01\x12\x15\n" +
@@ -13016,7 +13069,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xd6.\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\x95/\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -13206,7 +13259,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x17ACTION_SET_TIME_SERVERS\x10\xd4\x01\x12\x1f\n" +
 	"\x1aACTION_TURN_OFF_UNANSWERED\x10\xe6\x01\x12\x1c\n" +
 	"\x17ACTION_TAKE_JOURNAL_KEY\x10\xe7\x01\x12\x19\n" +
-	"\x14ACTION_USB_AUTHORITY\x10\xf0\x01\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01\"\x06\b\xc5\x01\x10\xc5\x01\"\x06\b\xd2\x01\x10\xd2\x01\"\x06\b\xd3\x01\x10\xd3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*\x17ACTION_CANCEL_ADMIN_KEY*\x14ACTION_ADD_ADMIN_KEY*\x17ACTION_REMOVE_ADMIN_KEY*m\n" +
+	"\x14ACTION_USB_AUTHORITY\x10\xf0\x01\x12\x19\n" +
+	"\x14ACTION_RETURN_SYSTEM\x10\x84\x02\x12\"\n" +
+	"\x1dACTION_WITHDRAW_SYSTEM_RETURN\x10\x85\x02\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01\"\x06\b\xc5\x01\x10\xc5\x01\"\x06\b\xd2\x01\x10\xd2\x01\"\x06\b\xd3\x01\x10\xd3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*\x17ACTION_CANCEL_ADMIN_KEY*\x14ACTION_ADD_ADMIN_KEY*\x17ACTION_REMOVE_ADMIN_KEY*m\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +

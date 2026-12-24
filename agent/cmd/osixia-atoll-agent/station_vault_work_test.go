@@ -127,6 +127,10 @@ func TestStationPreparationTriesAgainUntilTheIsletsArePaused(t *testing.T) {
 	if paused := <-settings; !paused {
 		t.Fatal("settings not paused")
 	}
+	// Set aside just after the confirmation answers.
+	for !p.Prepared() && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
 	if !p.Prepared() {
 		t.Fatal("not set aside once paused")
 	}

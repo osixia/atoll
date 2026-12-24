@@ -306,6 +306,7 @@ func (p *API) CancelShutdown() {
 		p.app.stopLeaving = nil
 	}
 	p.app.mu.Unlock()
+	p.app.stayOn()
 	if shown {
 		p.app.giveScreensBack()
 		p.app.emit("environments:changed", nil)

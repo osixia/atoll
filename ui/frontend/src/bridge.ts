@@ -834,6 +834,7 @@ interface API {
   SetTransferRule(rule: 'export' | 'import', allowed: boolean): Promise<void>;
   SetAdminCodeRequired(required: boolean): Promise<void>;
   SetSecureJournal(on: boolean): Promise<void>;
+  SetSystemReturn(allowed: boolean): Promise<void>;
   // The verification key of the secure journal, given once.
   TakeJournalKey(): Promise<string>;
   SetTimeServers(names: string[], imposed: boolean, administrator: boolean): Promise<void>;
@@ -961,6 +962,10 @@ interface API {
   CheckIsletUpdates(): Promise<void>;
   DeferIsletUpdates(): Promise<void>;
   DownloadUpdatesNow(): Promise<void>;
+  // Goes back to the version of the system before, and restarts.
+  ReturnSystem(version: string): Promise<void>;
+  CancelSystemReturn(): Promise<void>;
+  InstallLeftSystem(): Promise<void>;
   UseKeyCatalog(file: USBFile): Promise<void>;
   UseSystemUpdateKey(file: USBFile): Promise<void>;
   PrepareSystemUpdateKey(device: string): Promise<void>;
@@ -1451,6 +1456,14 @@ export interface SystemUpdate {
   ready?: boolean;
   error?: string;
   prepareAllowed: boolean;
+  // The version to go back to, whether the computer allows it, the one the
+  // next start goes back to, and the one left, not installed by itself.
+  previous?: string;
+  returnAllowed?: boolean;
+  returning?: string;
+  left?: string;
+  // failed is a return that did not start.
+  returnFailed?: boolean;
 }
 export interface UpdateRules extends Record<UpdateRule, number> {
   deferralChoices: number[];

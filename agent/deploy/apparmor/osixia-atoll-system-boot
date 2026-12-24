@@ -8,9 +8,9 @@
 # three: they touch the same files, without any capability, their units
 # telling which of them each may write.
 #
-# ostree, systemd-analyze and systemd-bless-boot inherit it (ix). It gives
-# the UKIs of /efi/EFI/Linux, the version downloaded or prepared, read, and
-# the policy, read; neither the key of root, nor the variables of the
+# ostree, fsverity, systemd-analyze and systemd-bless-boot inherit it (ix).
+# It gives the UKIs of /efi/EFI/Linux, the version downloaded or prepared,
+# read, and the policy, read; neither the key of root, nor the variables of the
 # firmware, nor the deployments, written.
 
 abi <abi/4.0>,
@@ -25,6 +25,7 @@ profile osixia-atoll-system-boot flags=(complain, attach_disconnected) {
 
   /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
   /usr/bin/ostree ix,
+  /usr/bin/fsverity ix,
   /usr/bin/systemd-analyze ix,
   /usr/lib/systemd/systemd-bless-boot ix,
 
@@ -45,6 +46,7 @@ profile osixia-atoll-system-boot flags=(complain, attach_disconnected) {
   /sysroot/boot/{,**} r,
   /run/ostree/{,**} r,
   @{PROC}/cmdline r,
+  @{PROC}/sys/kernel/random/boot_id r,
   @{PROC}/@{pid}/{mountinfo,mounts,status} r,
   /sys/firmware/efi/efivars/{,*} r,
   /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,

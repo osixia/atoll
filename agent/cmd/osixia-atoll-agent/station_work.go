@@ -36,6 +36,10 @@ func stationWorkAction(action agentv1.Action) bool {
 	// The erasing of the computer, which ends in its own shutdown.
 	case agentv1.Action_ACTION_ERASE_COMPUTER:
 		return true
+	// The return to the version of the system before, which restarts the
+	// computer.
+	case agentv1.Action_ACTION_RETURN_SYSTEM:
+		return true
 	// The key of the computer for its own private network.
 	case agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY:
 		return true

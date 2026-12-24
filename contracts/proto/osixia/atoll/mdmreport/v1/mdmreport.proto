@@ -438,6 +438,8 @@ enum UpdateStep {
   UPDATE_STEP_SWITCH = 4;
   UPDATE_STEP_COMMIT = 5;
   UPDATE_STEP_INSTALL = 6;
+  // The return to the version before, asked by a person.
+  UPDATE_STEP_RETURN = 20;
 }
 
 enum UpdateFailure {

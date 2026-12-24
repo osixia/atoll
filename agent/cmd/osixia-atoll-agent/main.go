@@ -1080,8 +1080,11 @@ func main() {
 		},
 	}
 	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
-	islet.updates.systemRequired = iso
+	islet.updates.systemRequired, islet.updates.computer = iso, policies.Computer
+	var goBack *systemReturn
 	if iso {
+		goBack = newSystemReturn(&updates, islet.updates, policies.ShownComputer, person, stateChanges.bump)
+		updates.returning = func() bool { return islet.updates.state.Boot().Returning() }
 		managed.install = newSystemInstall(islet.updates.state, policies.Computer, stateChanges.bump)
 		vms.clockSet = managed.install.wake
 		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys)
@@ -1105,6 +1108,7 @@ func main() {
 	updates.away = func() bool { return station.LidAside() && !islet.updates.overdue(policies.Computer()) }
 	downloadWaits := updates.deferDownload
 	downloadLater.Store(&downloadWaits)
+	call = withSystemReturn(call, goBack, spaceOpen)
 	required := &requiredRetries{changed: stateChanges.bump}
 	followNetwork := func(m *netvm.Manager) {
 		m.InternetRestored = islet.updates.internetRestored
@@ -1647,6 +1651,9 @@ func main() {
 		if retention != nil {
 			go retention.apply(ctx)
 		}
+		if goBack != nil {
+			go goBack.settle(ctx, false)
+		}
 		if portal.refused() {
 			// Stop the page independently of the network policy update.
 			go portal.closeIfRefused()
@@ -2123,6 +2130,8 @@ func main() {
 	}
 	if iso {
 		go islet.updates.followTrial(ctx)
+		// The unit waits for this agent to serve: never wait for it here.
+		go goBack.settle(ctx, true)
 	}
 	serveErr := notifyReady(iso, startListener)
 	if serveErr == nil {

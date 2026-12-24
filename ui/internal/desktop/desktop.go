@@ -587,7 +587,10 @@ type App struct {
 	stopLeaving context.CancelFunc
 	// leaving is the shutdown, restart or end of session under way, shown
 	// on the whole screen (Leaving); nil otherwise.
-	leaving   *Leaving
+	leaving *Leaving
+	// returning tells that the restart under way goes back to the version
+	// of the system before (system_return.go).
+	returning atomic.Bool
 	quitting  bool
 	visible   bool
 	view      View

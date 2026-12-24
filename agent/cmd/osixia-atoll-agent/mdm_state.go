@@ -214,6 +214,10 @@ func (s mdmStateSources) update() *mdmreport.Update {
 		return nil
 	}
 	b := s.updates.Boot()
+	// A return to the version before is not an update.
+	if b.From != "" {
+		b = isletupdate.Boot{Left: b.Left}
+	}
 	switch {
 	case b.Version != "" && b.Failed:
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_FAILED, Version: b.Version}
@@ -231,6 +235,10 @@ func (s mdmStateSources) update() *mdmreport.Update {
 	}
 	if v := s.updates.SystemOffer(); v != "" {
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE, Version: v}
+	}
+	// Left by a return: missing, though not installed by itself for now.
+	if b.Left != "" {
+		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE, Version: b.Left}
 	}
 	return nil
 }

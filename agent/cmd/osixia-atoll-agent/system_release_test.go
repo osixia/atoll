@@ -22,6 +22,8 @@ func TestReleaseBootEntries(t *testing.T) {
 		{"good", []string{current, "osixia-atoll-1-a.pending", "osixia-atoll-1-a+1.efi"}, "", true},
 		{"good", []string{current}, "", false},
 		{"good", []string{current, "osixia-atoll-1-a+0-1.efi"}, "osixia-atoll-1-a+0-1.efi", false},
+		{"good", []string{current, "osixia-atoll-1-a+0.efi"}, "osixia-atoll-1-a+0.efi", false},
+		{"good", []string{current, "osixia-atoll-1-a+2.efi"}, "", true},
 		{"dirty", []string{current, old}, "", true},
 		{"indeterminate", []string{current, old}, "", true},
 		{"bad", []string{current, old}, "", true},

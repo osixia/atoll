@@ -46,6 +46,9 @@ type Computer struct {
 	// UpdateCheckHours are the hours between two searches of the updates.
 	UpdateCheckHours  *Setting[int] `json:"updateCheckHours,omitempty"`
 	UpdateBootMinutes *Setting[int] `json:"updateBootMinutes,omitempty"`
+	// UpdateReturn permits going back to the version of the system before
+	// the last update, on our ISO. Absent: allowed.
+	UpdateReturn *Setting[bool] `json:"updateReturn,omitempty"`
 	// AdminMinutes, UpdateDownloadMiB and UpdateNoticeMinutes are bounded
 	// choices (computer_limits.go).
 	AdminMinutes        *Setting[int] `json:"adminMinutes,omitempty"`

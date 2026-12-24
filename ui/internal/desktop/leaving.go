@@ -38,6 +38,7 @@ func (a *App) shutdownFailed(message string) {
 		a.leaving.Stuck = false
 	}
 	a.mu.Unlock()
+	a.stayOn()
 	a.emit("environments:changed", nil)
 }
 
@@ -59,6 +60,9 @@ func (a *App) leavingStopped(err error) {
 		a.leaving = nil
 	}
 	a.mu.Unlock()
+	if !stuck {
+		a.stayOn()
+	}
 	if shown && !stuck {
 		a.giveScreensBack()
 	}

@@ -117,6 +117,8 @@ func TestSecurityAuditGiven(t *testing.T) {
 			State: mdmreportv1.TunnelState_TUNNEL_STATE_LOST, Repeats: 3}),
 		"tunnel id=vpn.example.org state=failed reason=no-answer": tunnel(&mdmreportv1.TunnelChange{State: mdmreportv1.TunnelState_TUNNEL_STATE_FAILED,
 			Failure: mdmreportv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER}),
+		"update-failed what=system step=return version=1.9 reason=refused": update(&mdmreportv1.UpdateResult{Target: mdmreportv1.UpdateTarget_UPDATE_TARGET_SYSTEM, Version: "1.9",
+			Step: mdmreportv1.UpdateStep_UPDATE_STEP_RETURN, Failure: mdmreportv1.UpdateFailure_UPDATE_FAILURE_REFUSED}),
 		"update-failed what=system step=trial version=2.1 reason=not-started": update(&mdmreportv1.UpdateResult{Target: mdmreportv1.UpdateTarget_UPDATE_TARGET_SYSTEM, Version: "2.1",
 			Step: mdmreportv1.UpdateStep_UPDATE_STEP_TRIAL, Failure: mdmreportv1.UpdateFailure_UPDATE_FAILURE_NOT_STARTED}),
 		"update-done what=islet islet=travail version=3": update(&mdmreportv1.UpdateResult{Target: mdmreportv1.UpdateTarget_UPDATE_TARGET_ISLET, Islet: "travail", Version: "3", Done: true}),

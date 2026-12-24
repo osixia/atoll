@@ -107,7 +107,7 @@ func ui() {
 	// take the size of the display of the primary screen (internal/zoom).
 	size := 1.0
 	if labwc.Running() {
-		size = display.PrimarySize()
+		size = display.PrimarySize(false)
 	}
 	px := func(n int) int { return int(float64(n)*size + 0.5) }
 	var window *application.WebviewWindow

@@ -100,7 +100,8 @@ func (p slotPlan) confirmedEntries(ctx context.Context, dir string) (string, err
 
 // Entry names come only from validated deployments. A trial can be staged,
 // published with one attempt remaining, or have one failed attempt: a
-// newer version replaces it before it was tried. Reject unfamiliar layouts.
+// newer version replaces it before it was tried. One left by a return
+// (system_return.go) was set aside. Reject unfamiliar layouts.
 func (p slotPlan) bootEntries(dir, status string) (string, error) {
 	if status != "clean" && status != "good" {
 		return "", errors.New("system boot not confirmed")
@@ -134,7 +135,7 @@ func (p slotPlan) bootEntries(dir, status string) (string, error) {
 			return "", errors.New("unidentified boot entry")
 		}
 		base := strings.TrimSuffix(installmedia.UKIName(p.Other.Version, p.inactive()), ".efi")
-		if name != base+".efi" && name != base+".pending" && name != base+"+1.efi" && name != base+"+0-1.efi" {
+		if name != base+".efi" && name != base+".pending" && name != base+"+1.efi" && name != base+"+0-1.efi" && name != base+asideSuffix {
 			return "", errors.New("unexpected inactive boot entry")
 		}
 		remove = name

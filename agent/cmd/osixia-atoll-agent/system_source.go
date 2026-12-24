@@ -146,11 +146,14 @@ type systemOperations struct {
 	// away tells that the lid is closed and nobody works: the download in
 	// the background waits. background marks one, waited that it was
 	// stopped for it.
-	away                func() bool
-	background, waited  bool
-	schedule            func(version string, prepared bool) error
-	ready               func(installmedia.Manifest) error
-	changed             func()
+	away               func() bool
+	background, waited bool
+	schedule           func(version string, prepared bool) error
+	ready              func(installmedia.Manifest) error
+	changed            func()
+	// returning tells a return to the version before waits for the next
+	// start: its slot is not reused meanwhile. nil in tests.
+	returning           func() bool
 	readBytes, keyBytes uint64
 	lastNotice          time.Time
 }
@@ -242,6 +245,8 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration, 
 	}, true
 }
 
+var errSystemBusy = errors.New("Une mise à jour est déjà en cours.")
+
 var errSystemChanged = errors.New("system version changed after confirmation")
 
 func (s *systemOperations) wrap(lifetime context.Context, call func(context.Context, *agentv1.Request) *agentv1.Response, iso bool, open func() bool, usbNow func() *usbvm.Manager, revoked func() []string, low func() bool, computer func() policy.Computer, applied func() policy.Policy) func(context.Context, *agentv1.Request) *agentv1.Response {
@@ -303,9 +308,12 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		op, end, ok := s.begin(parent, timeout, prepare || write)
 		if !ok {
-			return fail("Une mise à jour est déjà en cours.")
+			return fail(errSystemBusy.Error())
 		}
 		defer end()
+		if prepare && s.returning != nil && s.returning() {
+			return fail("Cet ordinateur revient à la version précédente à son prochain démarrage. Redémarrez-le avant de le mettre à jour.")
+		}
 		if prepare && r.UsbFile == nil {
 			s.inBackground()
 		}
@@ -552,13 +560,21 @@ func clearSystemInbox(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
+	if err := systemUnitsIdle(ctx); err != nil {
+		return err
+	}
+	return os.RemoveAll(systemUpdateInbox)
+}
+
+// systemUnitsIdle refuses while a unit of a preparation still runs.
+func systemUnitsIdle(ctx context.Context) error {
 	for _, unit := range []string{"osixia-atoll-system-stage.service", "osixia-atoll-system-prepare.service", "osixia-atoll-system-release.service"} {
 		state, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", unit).Output()
 		if err != nil || (string(state) != "inactive\n" && string(state) != "failed\n") {
 			return errors.New("system preparation still active")
 		}
 	}
-	return os.RemoveAll(systemUpdateInbox)
+	return nil
 }
 
 func (src systemSource) guarded(valid func() bool) systemSource {

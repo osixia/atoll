@@ -205,6 +205,7 @@ func TestAdministratorChangesThenLiftsImposed(t *testing.T) {
 		"inventoryNumber": {`{"inventoryNumber":{"value":"A-1","imposed":true}}`, `{"inventoryNumber":{"value":"B-2","imposed":true}}`},
 		"isolation":       {`{"isolation":{"value":{"network":true},"imposed":true}}`, `{"isolation":{"value":{"network":false},"imposed":true}}`},
 		"export":          {`{"export":{"value":false,"imposed":true}}`, `{"export":{"value":true,"imposed":true}}`},
+		"updateReturn":    {`{"updateReturn":{"value":false,"imposed":true}}`, `{"updateReturn":{"value":true}}`},
 		"import":          {`{"import":{"value":false,"imposed":true}}`, `{"import":{"value":true}}`},
 	}
 	for _, rule := range []string{policy.RuleDownloadDeferral, policy.RuleMaxAge, policy.RuleCheckHours, policy.RuleBootMinutes, policy.RuleInstallDays} {

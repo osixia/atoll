@@ -383,11 +383,6 @@ func (stage *systemStage) verifyDeployment(ctx context.Context, dir string) erro
 // still waiting for its trial to be published, the computer having gone
 // off in between, is published now.
 func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
-	fd, err := unix.Open(systemUpdatePrepared, unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
-	if err != nil {
-		return
-	}
-	defer unix.Close(fd)
 	p, err := installedUpdatePolicy("/usr", revoked)
 	if err != nil {
 		return
@@ -402,6 +397,11 @@ func (u *isletUpdates) restorePrepared(ctx context.Context, revoked []string) {
 	if b.Slot == current {
 		return
 	}
+	fd, err := unix.Open(systemUpdatePrepared, unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return
+	}
+	defer unix.Close(fd)
 	src := inboxSource(fd)
 	m, err := p.checkSource(ctx, src)
 	if err != nil {

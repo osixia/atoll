@@ -73,6 +73,20 @@ func auditSystemUpdate(step, version, reason string) {
 	mdmjournal.LogRepeated(line + " reason=" + reason)
 }
 
+// auditReturnAsked writes that person had the next start go back from the
+// version of the system from to version; its start is then told as that of
+// an update.
+func auditReturnAsked(person, version, from string) {
+	line := "system-return"
+	if validPersonID(person) {
+		line += " session=" + person
+	}
+	if installmedia.ValidVersion(version) && installmedia.ValidVersion(from) {
+		line += " version=" + version + " from=" + from
+	}
+	log.Print(line)
+}
+
 // auditUpdateDone writes that an update took effect: the system once its
 // start is confirmed (observeTrial), an islet once its new version is
 // recorded, its service (what "guest-service") once the islet said so.

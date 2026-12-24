@@ -1003,6 +1003,14 @@ enum Action {
   // an enterprise network (ARCHITECTURE.md 9.5), decoded strictly by
   // osixia-atoll-agent (usb_authority): nothing else of the file comes back.
   ACTION_USB_AUTHORITY = 240;
+  // Goes back, at the next start, to the version of the system in the other
+  // slot, system_update_version, older than the running one (ARCHITECTURE.md
+  // 13.3, « Régressions découvertes tard »): our ISO only, refused when the
+  // configuration of the computer forbids it (updateReturn). The interface
+  // then restarts the computer.
+  ACTION_RETURN_SYSTEM = 260;
+  // Withdraws that return while the computer has not restarted.
+  ACTION_WITHDRAW_SYSTEM_RETURN = 261;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1099,6 +1107,14 @@ message IsletUpdatePlan {
   string system_offer = 12;
   string system_prepared = 13;
   string system_failed = 15;
+  // The version of the other slot the computer can go back to, and the one
+  // it goes back to at the next start.
+  string system_previous = 260;
+  string system_return = 261;
+  // The version left by a return, not installed again by itself for now.
+  string system_left = 262;
+  // system_failed is a return that did not start.
+  bool system_return_failed = 263;
   // The delays before the installation of a system update, no longer waited for.
   reserved 8, 14;
   reserved "install_deferral", "system_install_until_unix";

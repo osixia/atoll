@@ -66,6 +66,21 @@ func (c *Client) WriteSystemUpdateKey(ctx context.Context, bus string) (string, 
 	return c.checkSystemOffer(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_WRITE_SYSTEM_UPDATE_KEY, UsbDevice: bus})
 }
 
+// ReturnSystem has the next start go back to version, the one before the
+// last update; WithdrawSystemReturn gives it up before that start.
+func (c *Client) ReturnSystem(ctx context.Context, version string) error {
+	if !installmedia.ValidVersion(version) {
+		return errors.New("La version précédente n’est plus disponible sur cet ordinateur.")
+	}
+	_, err := c.request(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RETURN_SYSTEM, SystemUpdateVersion: version})
+	return err
+}
+
+func (c *Client) WithdrawSystemReturn(ctx context.Context) error {
+	_, err := c.request(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_WITHDRAW_SYSTEM_RETURN})
+	return err
+}
+
 type SystemProgress struct {
 	ReadBytes uint64 `json:"readBytes,omitempty"`
 	KeyBytes  uint64 `json:"keyBytes,omitempty"`

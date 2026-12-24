@@ -111,15 +111,24 @@ func verifiedBootPlan(ctx context.Context, src systemSource) (slotPlan, error) {
 	if plan.Other == nil || !plan.Linked || plan.Other.Checksum != m.Commit || plan.Other.Version != m.Version {
 		return empty, errors.New("prepared deployment mismatch")
 	}
-	live, err := os.Stat("/etc")
-	if err != nil {
+	if err := plan.checkRunning(); err != nil {
 		return empty, err
 	}
-	installed, err := os.Stat(filepath.Join(systemDeploymentRoot, "ostree", plan.Current.target(), "etc"))
-	if err != nil || !os.SameFile(live, installed) {
-		return empty, errors.New("unexpected running system")
-	}
 	return plan, nil
+}
+
+// checkRunning refuses a plan whose active deployment is not the one
+// running.
+func (p slotPlan) checkRunning() error {
+	live, err := os.Stat("/etc")
+	if err != nil {
+		return err
+	}
+	installed, err := os.Stat(filepath.Join(systemDeploymentRoot, "ostree", p.Current.target(), "etc"))
+	if err != nil || !os.SameFile(live, installed) {
+		return errors.New("unexpected running system")
+	}
+	return nil
 }
 
 // Invoked in two isolated units, one after the other once a version is
@@ -140,13 +149,16 @@ func systemBootEntry(ctx context.Context, selecting bool) error {
 		if err != nil {
 			return err
 		}
-		if !b.Trial() {
+		if !b.Trial() && !b.Withdrawn {
 			return errors.New("no version recorded for a trial")
 		}
 	}
 	var fs unix.Statfs_t
 	if err := unix.Statfs(bootDir, &fs); err != nil || fs.Type != unix.MSDOS_SUPER_MAGIC {
 		return errors.New("missing EFI filesystem")
+	}
+	if b.From != "" {
+		return systemReturnEntry(ctx, b)
 	}
 	fd, err := unix.Openat2(unix.AT_FDCWD, systemUpdatePrepared, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_RDONLY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS})
 	if err != nil {
@@ -267,10 +279,16 @@ func trialPublished(b isletupdate.Boot) bool {
 	return b.Trial() && regularBootFile(filepath.Join(bootDir, bootBase(b.Version, b.Slot)+"+1.efi"))
 }
 
+// startSystemSelect runs the fixed unit that makes the EFI partition follow
+// the version recorded for the next start (systemBootEntry).
+func startSystemSelect(ctx context.Context) error {
+	return exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "osixia-atoll-system-select.service").Run()
+}
+
 // publishPrepared starts the fixed unit that publishes the recorded version
 // for its trial, then checks it did.
 func (u *isletUpdates) publishPrepared(ctx context.Context) error {
-	if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "osixia-atoll-system-select.service").Run(); err != nil {
+	if err := startSystemSelect(ctx); err != nil {
 		return err
 	}
 	if !trialPublished(u.state.Boot()) {
