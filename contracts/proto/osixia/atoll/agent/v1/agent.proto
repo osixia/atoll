@@ -2877,6 +2877,10 @@ message TransferSelection {
   // Response.transfer_activations, the export keeping only its hash and
   // sealing the person's data under it. Off by default.
   bool activation_codes = 10;
+  // Read in a folder the MDM prepared for this computer (ARCHITECTURE.md
+  // 8.6, « Avec le MDM, hors ligne »): it applies whole, nothing in it is
+  // chosen.
+  bool from_mdm = 11;
 }
 message TransferPerson {
   string key = 1;

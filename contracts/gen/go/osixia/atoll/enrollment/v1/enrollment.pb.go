@@ -994,14 +994,14 @@ type SignedEnrollment struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Payload []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
 	// A request: ECDSA P-256 over SHA-256, r and s on 32 bytes each, s in
-	// the lower half of the order. A response, or a person added: Ed25519,
-	// by the key of certificate.
+	// the lower half of the order. A response, a person added or the folder
+	// of a computer: Ed25519, by the key of certificate.
 	Signature []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
-	// A response or a person added only: the X.509 certificate, DER, of the
-	// key that signed it, certified by a CA the organization file names
+	// But for a request: the X.509 certificate, DER, of the key that signed
+	// it, certified by a CA the organization file names
 	// (contracts/orgca).
 	Certificate []byte `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
-	// A response only: the revocation lists (CRL, DER) of the CAs of the
+	// A response or a folder only: the revocation lists (CRL, DER) of the CAs of the
 	// organization, as its MDM gives them, which the computer keeps when
 	// more recent (ARCHITECTURE.md 6.0, « Autorités »). Outside the
 	// signature: each is signed by its CA.
@@ -1198,6 +1198,118 @@ func (x *EnrollmentState) GetDeviceSigningTpmPublic() []byte {
 	return nil
 }
 
+// ComputerFolder is what the MDM signs of the folder it prepares for one
+// computer (ARCHITECTURE.md 8.6, « Avec le MDM, hors ligne »): its content
+// sealed by a key drawn for the folder, which also seals its files, and that
+// key sealed for the encryption key of the computer.
+type ComputerFolder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name the MDM knows the computer by.
+	Computer string `protobuf:"bytes,1,opt,name=computer,proto3" json:"computer,omitempty"`
+	// HPKE, for DeviceEncryptionKey of its request, bound to computer.
+	ContentKey []byte `protobuf:"bytes,2,opt,name=content_key,json=contentKey,proto3" json:"content_key,omitempty"`
+	// A ComputerFolderContent: AES-256-GCM, its nonce first.
+	Sealed        []byte `protobuf:"bytes,3,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComputerFolder) Reset() {
+	*x = ComputerFolder{}
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComputerFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComputerFolder) ProtoMessage() {}
+
+func (x *ComputerFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComputerFolder.ProtoReflect.Descriptor instead.
+func (*ComputerFolder) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ComputerFolder) GetComputer() string {
+	if x != nil {
+		return x.Computer
+	}
+	return ""
+}
+
+func (x *ComputerFolder) GetContentKey() []byte {
+	if x != nil {
+		return x.ContentKey
+	}
+	return nil
+}
+
+func (x *ComputerFolder) GetSealed() []byte {
+	if x != nil {
+		return x.Sealed
+	}
+	return nil
+}
+
+type ComputerFolderContent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As InitialConfiguration.documents, each once: at least one.
+	Documents     [][]byte `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComputerFolderContent) Reset() {
+	*x = ComputerFolderContent{}
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComputerFolderContent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComputerFolderContent) ProtoMessage() {}
+
+func (x *ComputerFolderContent) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComputerFolderContent.ProtoReflect.Descriptor instead.
+func (*ComputerFolderContent) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ComputerFolderContent) GetDocuments() [][]byte {
+	if x != nil {
+		return x.Documents
+	}
+	return nil
+}
+
 var File_osixia_atoll_enrollment_v1_enrollment_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
@@ -1277,7 +1389,14 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\bcomputer\x18\t \x01(\tR\bcomputer\x12b\n" +
 	"\x16device_signing_storage\x18\n" +
 	" \x01(\x0e2,.osixia.atoll.enrollment.v1.DeviceKeyStorageR\x14deviceSigningStorage\x129\n" +
-	"\x19device_signing_tpm_public\x18\v \x01(\fR\x16deviceSigningTpmPublic*s\n" +
+	"\x19device_signing_tpm_public\x18\v \x01(\fR\x16deviceSigningTpmPublic\"e\n" +
+	"\x0eComputerFolder\x12\x1a\n" +
+	"\bcomputer\x18\x01 \x01(\tR\bcomputer\x12\x1f\n" +
+	"\vcontent_key\x18\x02 \x01(\fR\n" +
+	"contentKey\x12\x16\n" +
+	"\x06sealed\x18\x03 \x01(\fR\x06sealed\"5\n" +
+	"\x15ComputerFolderContent\x12\x1c\n" +
+	"\tdocuments\x18\x01 \x03(\fR\tdocuments*s\n" +
 	"\x10DeviceKeyStorage\x12\"\n" +
 	"\x1eDEVICE_KEY_STORAGE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16DEVICE_KEY_STORAGE_TPM\x10\x01\x12\x1f\n" +
@@ -1305,23 +1424,25 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_enrollment_v1_enrollment_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_osixia_atoll_enrollment_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_osixia_atoll_enrollment_v1_enrollment_proto_goTypes = []any{
-	(DeviceKeyStorage)(0),        // 0: osixia.atoll.enrollment.v1.DeviceKeyStorage
-	(Installation)(0),            // 1: osixia.atoll.enrollment.v1.Installation
-	(DeviceFact)(0),              // 2: osixia.atoll.enrollment.v1.DeviceFact
-	(*OrganizationFile)(nil),     // 3: osixia.atoll.enrollment.v1.OrganizationFile
-	(*Organization)(nil),         // 4: osixia.atoll.enrollment.v1.Organization
-	(*Mdm)(nil),                  // 5: osixia.atoll.enrollment.v1.Mdm
-	(*EnrollmentRequest)(nil),    // 6: osixia.atoll.enrollment.v1.EnrollmentRequest
-	(*DeviceFacts)(nil),          // 7: osixia.atoll.enrollment.v1.DeviceFacts
-	(*EnrollmentResponse)(nil),   // 8: osixia.atoll.enrollment.v1.EnrollmentResponse
-	(*InitialConfiguration)(nil), // 9: osixia.atoll.enrollment.v1.InitialConfiguration
-	(*EnrolledPerson)(nil),       // 10: osixia.atoll.enrollment.v1.EnrolledPerson
-	(*SealedSecrets)(nil),        // 11: osixia.atoll.enrollment.v1.SealedSecrets
-	(*PersonAddition)(nil),       // 12: osixia.atoll.enrollment.v1.PersonAddition
-	(*SignedEnrollment)(nil),     // 13: osixia.atoll.enrollment.v1.SignedEnrollment
-	(*EnrollmentState)(nil),      // 14: osixia.atoll.enrollment.v1.EnrollmentState
+	(DeviceKeyStorage)(0),         // 0: osixia.atoll.enrollment.v1.DeviceKeyStorage
+	(Installation)(0),             // 1: osixia.atoll.enrollment.v1.Installation
+	(DeviceFact)(0),               // 2: osixia.atoll.enrollment.v1.DeviceFact
+	(*OrganizationFile)(nil),      // 3: osixia.atoll.enrollment.v1.OrganizationFile
+	(*Organization)(nil),          // 4: osixia.atoll.enrollment.v1.Organization
+	(*Mdm)(nil),                   // 5: osixia.atoll.enrollment.v1.Mdm
+	(*EnrollmentRequest)(nil),     // 6: osixia.atoll.enrollment.v1.EnrollmentRequest
+	(*DeviceFacts)(nil),           // 7: osixia.atoll.enrollment.v1.DeviceFacts
+	(*EnrollmentResponse)(nil),    // 8: osixia.atoll.enrollment.v1.EnrollmentResponse
+	(*InitialConfiguration)(nil),  // 9: osixia.atoll.enrollment.v1.InitialConfiguration
+	(*EnrolledPerson)(nil),        // 10: osixia.atoll.enrollment.v1.EnrolledPerson
+	(*SealedSecrets)(nil),         // 11: osixia.atoll.enrollment.v1.SealedSecrets
+	(*PersonAddition)(nil),        // 12: osixia.atoll.enrollment.v1.PersonAddition
+	(*SignedEnrollment)(nil),      // 13: osixia.atoll.enrollment.v1.SignedEnrollment
+	(*EnrollmentState)(nil),       // 14: osixia.atoll.enrollment.v1.EnrollmentState
+	(*ComputerFolder)(nil),        // 15: osixia.atoll.enrollment.v1.ComputerFolder
+	(*ComputerFolderContent)(nil), // 16: osixia.atoll.enrollment.v1.ComputerFolderContent
 }
 var file_osixia_atoll_enrollment_v1_enrollment_proto_depIdxs = []int32{
 	5,  // 0: osixia.atoll.enrollment.v1.Organization.mdm:type_name -> osixia.atoll.enrollment.v1.Mdm
@@ -1353,7 +1474,7 @@ func file_osixia_atoll_enrollment_v1_enrollment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc), len(file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

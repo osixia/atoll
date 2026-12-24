@@ -23,7 +23,9 @@ import (
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
+	contract "github.com/osixia/atoll/contracts/enrollment"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -135,6 +137,9 @@ type policyTransfer struct {
 	// exportWork is where the vault service opens the workspaces of the
 	// exports, vault.ExportWorkRoot when empty; moved by tests.
 	exportWork string
+	// readFolder opens the file of a folder of the MDM
+	// (enrollment.Offline.ReadFolder); nil, none is read.
+	readFolder func(raw []byte, anchor policy.MDMAnchor, lists *orgca.Lists, now time.Time) (*contract.Folder, error)
 }
 
 func (t *policyTransfer) mark() string {
@@ -399,6 +404,11 @@ func (t *policyTransfer) exportTo(ctx context.Context, r *agentv1.Request, omitt
 	if err != nil {
 		return "", "", err
 	}
+	// Forbidden meanwhile, as by the MDM, it stays without its manifest,
+	// which makes it an export.
+	if !t.store.Computer().ExportAllowed() {
+		return "", "", t.forbidden(errExportForbidden, "export", "L’export est interdit")
+	}
 	if !local {
 		if err := t.publishTransfer(ctx); err != nil {
 			return "", "", err
@@ -443,29 +453,23 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 	if errors.Is(e, policybundle.ErrNeedsPassword) {
 		return "", true, bundle.GeneratedCode, nil, e
 	}
+	if errors.Is(e, policybundle.ErrMDM) {
+		warning, preview, err = t.importMDMFolder(ctx, r, usb, path.Dir(f.Path), data)
+		return warning, false, false, preview, err
+	}
 	if e != nil {
 		return "", false, false, nil, e
 	}
 	preview = summary(bundle.Archive)
 	digest := sha256.Sum256(data)
 	if r.Transfer == nil || !r.Transfer.Apply {
-		token := make([]byte, 16)
-		if _, err := rand.Read(token); err != nil {
-			return "", false, false, nil, err
+		if preview.OperationId, e = t.notePreview(digest); e != nil {
+			return "", false, false, nil, e
 		}
-		preview.OperationId = hex.EncodeToString(token)
-		if len(t.previews) >= 8 {
-			clear(t.previews)
-		}
-		if t.previews == nil {
-			t.previews = map[string]previewRead{}
-		}
-		t.previews[preview.OperationId] = previewRead{digest: digest, expires: t.now().Add(10 * time.Minute)}
 		return "", false, false, preview, nil
 	}
-	read, ok := t.previews[r.Transfer.OperationId]
-	if !ok || read.digest != digest || t.now().After(read.expires) {
-		return "", false, false, nil, errors.New("Cet export a changé ou sa lecture est trop ancienne : relisez son contenu avant de l’importer.")
+	if e := t.previewed(r.Transfer.OperationId, digest); e != nil {
+		return "", false, false, nil, e
 	}
 	preview.OperationId = r.Transfer.OperationId
 	imageKeys, keyErr := t.importImageKeys(bundle.Archive, r.Transfer)
@@ -476,24 +480,8 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 	defer releaseFiles()
 	// Verify every attachment before publishing any imported document.
 	dir := path.Dir(f.Path)
-	for _, print := range bundle.Files {
-		sealed, e := readWhole(ctx, usb, f.BusId, dir+"/"+print+policybundle.FileExt, policyFileMax)
-		if e != nil {
-			if ctx.Err() != nil {
-				return "", false, false, preview, ctx.Err()
-			}
-			return "", false, false, preview, errors.New("Un fichier de cet export manque sur la clé.")
-		}
-		data, e := bundle.OpenFile(print, sealed)
-		if e != nil {
-			return "", false, false, preview, e
-		}
-		for offset := 0; offset < len(data); offset += policystore.FilePart {
-			end := min(offset+policystore.FilePart, len(data))
-			if _, e = t.store.PutFile(print, uint64(offset), uint64(len(data)), data[offset:end]); e != nil {
-				return "", false, false, preview, e
-			}
-		}
+	if e := t.takeFiles(ctx, usb, f.BusId, dir, bundle.Files, bundle.OpenFile); e != nil {
+		return "", false, false, preview, e
 	}
 	imageBundle := *bundle
 	imageBundle.Archive = bundle.Archive
@@ -573,6 +561,58 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 		warning += " " + message
 	}
 	return warning, false, false, preview, nil
+}
+
+// notePreview gives the token by which the export of digest, just read, may
+// be applied.
+func (t *policyTransfer) notePreview(digest [sha256.Size]byte) (string, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(raw)
+	if len(t.previews) >= 8 {
+		clear(t.previews)
+	}
+	if t.previews == nil {
+		t.previews = map[string]previewRead{}
+	}
+	t.previews[token] = previewRead{digest: digest, expires: t.now().Add(10 * time.Minute)}
+	return token, nil
+}
+
+// previewed tells whether the export of digest is the one read under token.
+func (t *policyTransfer) previewed(token string, digest [sha256.Size]byte) error {
+	read, ok := t.previews[token]
+	if !ok || read.digest != digest || t.now().After(read.expires) {
+		return errors.New("Cet export a changé ou sa lecture est trop ancienne : relisez son contenu avant de l’importer.")
+	}
+	return nil
+}
+
+// takeFiles keeps the files of an export by their prints, read in dir on
+// the key bus, each checked by open; the caller pins them.
+func (t *policyTransfer) takeFiles(ctx context.Context, usb keyFiles, bus, dir string, prints []string, open func(print string, sealed []byte) ([]byte, error)) error {
+	for _, print := range prints {
+		sealed, err := readWhole(ctx, usb, bus, dir+"/"+print+policybundle.FileExt, policyFileMax)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.New("Un fichier de cet export manque sur la clé.")
+		}
+		data, err := open(print, sealed)
+		if err != nil {
+			return err
+		}
+		for offset := 0; offset < len(data); offset += policystore.FilePart {
+			end := min(offset+policystore.FilePart, len(data))
+			if _, err := t.store.PutFile(print, uint64(offset), uint64(len(data)), data[offset:end]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // policyFileMax bounds a file of an export as it is on the key, sealed.
