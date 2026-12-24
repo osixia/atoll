@@ -21,6 +21,7 @@ import (
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/strict"
 	"golang.org/x/crypto/argon2"
 	"google.golang.org/protobuf/proto"
 )
@@ -246,8 +247,11 @@ func AdministratorCodeMatches(print []byte, code string) bool {
 
 func message(payload []byte) []byte { return append([]byte(domain), payload...) }
 
+// canonical decodes raw into value strictly: no unknown field, in the
+// messages it holds either (contracts/strict), and the deterministic
+// encoding of value is raw itself.
 func canonical(raw []byte, value proto.Message) bool {
-	if err := proto.Unmarshal(raw, value); err != nil || len(value.ProtoReflect().GetUnknown()) != 0 {
+	if err := strict.Unmarshal(raw, value); err != nil {
 		return false
 	}
 	again, err := encoding.Marshal(value)

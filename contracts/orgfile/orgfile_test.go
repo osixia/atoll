@@ -13,6 +13,7 @@ import (
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgca"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -335,5 +336,41 @@ func TestFollows(t *testing.T) {
 	revoked := accept(&enrollmentv1.Organization{Authorities: named(ca)}, replacement, now)
 	if err := revoked.Follows(kept.Authorities, kept.SignedUnix, orgca.At{Now: now, Lists: lists}); !errors.Is(err, orgca.ErrRevoked) || errors.Is(err, ErrOtherOrganization) {
 		t.Fatal("revoked key:", err)
+	}
+}
+
+// A field the contract does not describe refuses the file, signed as it is
+// and its encoding canonical, in the MDM it names as at the top: taken in
+// or read again.
+func TestUnknownFieldRefused(t *testing.T) {
+	a, signer := authority(t)
+	unknown := protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1)
+	signed := func(change func(*enrollmentv1.Organization)) []byte {
+		org := &enrollmentv1.Organization{Authorities: named(a), Mdm: mdm(t), SignedUnix: now.Unix()}
+		change(org)
+		payload, err := encoding.Marshal(org)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := encoding.Marshal(&enrollmentv1.OrganizationFile{Payload: payload, Signature: ed25519.Sign(signer.Key, message(payload)), Certificate: signer.Certificate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	if _, err := Accept(signed(func(*enrollmentv1.Organization) {}), now); err != nil {
+		t.Fatalf("without an unknown field: %v", err)
+	}
+	for name, change := range map[string]func(*enrollmentv1.Organization){
+		"organization": func(o *enrollmentv1.Organization) { o.ProtoReflect().SetUnknown(unknown) },
+		"MDM":          func(o *enrollmentv1.Organization) { o.Mdm.ProtoReflect().SetUnknown(unknown) },
+	} {
+		raw := signed(change)
+		if _, err := Accept(raw, now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: taken in: %v", name, err)
+		}
+		if _, err := Read(raw, now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: read again: %v", name, err)
+		}
 	}
 }
