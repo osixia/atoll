@@ -1025,6 +1025,10 @@ enum Action {
   ACTION_SAVE_NETWORK_REQUEST = 280;
   ACTION_INSTALL_NETWORK_CERTIFICATE = 281;
   ACTION_CHANGE_NETWORK_KEY = 282;
+  // Asks for an exchange with the MDM now (ARCHITECTURE.md 7.3, « Échange
+  // régulier »), without waiting for its end, which Response.mdm_link
+  // tells: refused without an MDM, a space open or the computer unlocked.
+  ACTION_SYNCHRONIZE_MDM = 320;
 }
 
 // NetworkCertificate is the certificate of this computer for the enterprise
@@ -1912,6 +1916,35 @@ message Response {
   // The certificate of this computer for the enterprise networks, absent
   // while no network asks for it and it has no key.
   NetworkCertificate network_certificate = 280;
+  // In every response, a space open: how the exchanges with the MDM go, for
+  // « À propos » (ARCHITECTURE.md 7.3); absent without an MDM.
+  MdmLink mdm_link = 320;
+}
+
+// MdmLink is where the exchanges with the MDM are: never its address nor
+// what it answered.
+message MdmLink {
+  // The last exchange that succeeded, 0 for none yet.
+  int64 last_exchange_unix = 1;
+  bool running = 2;
+  // Why the last exchange failed, unspecified once one succeeds.
+  MdmLinkProblem problem = 3;
+}
+
+enum MdmLinkProblem {
+  MDM_LINK_PROBLEM_UNSPECIFIED = 0;
+  // No answer.
+  MDM_LINK_PROBLEM_UNREACHABLE = 1;
+  // A server refused, or whose answer is.
+  MDM_LINK_PROBLEM_SERVER = 2;
+  // The clock of the computer is wrong.
+  MDM_LINK_PROBLEM_CLOCK = 3;
+  // The MDM does not know the enrollment of this computer.
+  MDM_LINK_PROBLEM_ENROLLMENT = 4;
+  // This computer was removed from the MDM.
+  MDM_LINK_PROBLEM_REMOVED = 5;
+  // The MDM does not speak the version of the protocol of this computer.
+  MDM_LINK_PROBLEM_VERSION = 6;
 }
 
 // ComputerErase is the erasing of this computer.

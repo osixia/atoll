@@ -1758,6 +1758,12 @@ func main() {
 		log.Printf("people of the organization file: %v", err)
 	}
 	call = withSecureJournal(call, journal)
+	// The exchanges with the MDM (ARCHITECTURE.md 7.3): no client yet.
+	var mdm mdmSyncer
+	if mdm != nil {
+		mdm.Changed(stateChanges.bump)
+	}
+	call = withMDMSync(call, mdm, func() bool { return !locked() })
 	// Erasing the computer, on our ISO alone (erase.go).
 	erase := newComputerErase(mode == holders.ISO, administrator, personVault.Locked, battery.OnBattery, stateChanges.bump)
 	call = withComputerErase(call, erase)
