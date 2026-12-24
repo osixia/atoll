@@ -291,6 +291,9 @@ func readMDM(raw []byte, computer *string, kept bool, verify func(certificate []
 			if err == nil && c.Computer.LocalAdministration != nil && d.Locks[localAdministration] != LockAll {
 				err = errors.New("localAdministration se verrouille pour tous")
 			}
+			if err == nil && c.Computer.UpdateSource != nil && d.Locks[updateSource] != LockAll {
+				err = errors.New("updateSource se verrouille pour tous")
+			}
 			c.Computer = canonical(c.Computer)
 		}
 	case MDMPerson:
@@ -679,12 +682,18 @@ func LocalizePolicy(former, asked Policy, m *MDMLayer[Policy], mode WriteMode) (
 	return next, err
 }
 
-// localAdministration is the setting the MDM alone gives
-// (Computer.LocalAdministration), by its JSON name.
-const localAdministration = "localAdministration"
+// localAdministration and updateSource are the settings the MDM alone gives
+// (Computer.LocalAdministration, Computer.UpdateSource), by their JSON name.
+const (
+	localAdministration = "localAdministration"
+	updateSource        = "updateSource"
+)
 
-// ErrOnlyByMDM refuses a local write of that setting.
-var ErrOnlyByMDM = errors.New("Seul le MDM de votre organisation peut fermer l’administration de cet ordinateur.")
+// ErrOnlyByMDM and ErrSourceOnlyByMDM refuse a local write of them.
+var (
+	ErrOnlyByMDM       = errors.New("Seul le MDM de votre organisation peut fermer l’administration de cet ordinateur.")
+	ErrSourceOnlyByMDM = errors.New("Seul le MDM de votre organisation peut choisir d’où viennent les mises à jour de cet ordinateur.")
+)
 
 // LocalizeComputer is LocalizePolicy for the configuration of the
 // computer. The settings the MDM alone gives never become the
@@ -704,6 +713,12 @@ func LocalizeComputer(former, asked Computer, m *MDMLayer[Computer], mode WriteM
 			return Computer{}, ErrOnlyByMDM
 		}
 		next.LocalAdministration = nil
+	}
+	if err == nil && next.UpdateSource != nil {
+		if mode == Administer {
+			return Computer{}, ErrSourceOnlyByMDM
+		}
+		next.UpdateSource = nil
 	}
 	return next, err
 }

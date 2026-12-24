@@ -1501,6 +1501,9 @@ export interface SystemUpdate {
   left?: string;
   // failed is a return that did not start.
   returnFailed?: boolean;
+  // The server the organisation chose for these updates, none for the usual
+  // one.
+  source?: string;
 }
 export interface UpdateRules extends Record<UpdateRule, number> {
   deferralChoices: number[];

@@ -38,6 +38,9 @@ type SystemUpdate struct {
 	Left          string `json:"left,omitempty"`
 	ReturnFailed  bool   `json:"returnFailed,omitempty"`
 	ReturnAllowed bool   `json:"returnAllowed"`
+	// Source is the server the organisation chose for them, empty for the
+	// one of the installed system.
+	Source string `json:"source,omitempty"`
 }
 
 var errNoSystem = errors.New("Les mises à jour d’Osixia Atoll ne sont pas disponibles ici.")
@@ -66,6 +69,7 @@ func (a *App) systemUpdateShown() *SystemUpdate {
 		out.SystemRestart = a.Agent.SystemRestart()
 	}
 	out.PrepareAllowed = a.policy().SystemKeyAllowed()
+	out.Source = a.computer().SystemSource().Host()
 	return &out
 }
 

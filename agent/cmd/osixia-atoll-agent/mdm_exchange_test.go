@@ -10,7 +10,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1081,5 +1083,75 @@ func TestMDMExchangeAssistance(t *testing.T) {
 	x.sync(nil)
 	if x.mdm.got[len(x.mdm.got)-1].Assistance != nil {
 		t.Fatal("given again")
+	}
+}
+
+// A source of the updates the MDM removes stops the download that reads
+// from it, even stalled, as soon as the exchange brings the document; a
+// document that leaves the source as it is stops nothing.
+func TestMDMExchangeSourceRemoved(t *testing.T) {
+	x := exchanging(t)
+	var ops systemOperations
+	source := func() policy.UpdateSource { return x.policies.ShownComputer().SystemSource() }
+	x.applied = func() { ops.sourceChanged(source()) }
+	mirror := testMirror(t, "https://miroir.example.org/atoll")
+	give := func(revision uint64, c policy.Computer, locks map[string]policy.Lock) {
+		t.Helper()
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMComputer, Revision: revision, Locks: locks, Document: data}, x.enrollingComputer.mdm.Signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.mdm.gives(nil, revision, raw)
+		x.sync(nil)
+		if x.mdm.state.ComputerRevision != revision {
+			t.Fatalf("revision %d, want %d", x.mdm.state.ComputerRevision, revision)
+		}
+	}
+	locks := map[string]policy.Lock{"updateSource": policy.LockAll}
+	given := policy.Computer{UpdateSource: &policy.Setting[policy.UpdateSource]{Value: mirror}}
+	give(2, given, locks)
+	from := source()
+	if from != mirror {
+		t.Fatal("source not in force", from.URL)
+	}
+
+	ctx, end, _ := ops.begin(t.Context(), time.Minute, true)
+	defer end()
+	ops.readFrom(&from)
+	agent, worker := net.Pipe()
+	defer worker.Close()
+	go io.Copy(io.Discard, worker)
+	o, err := chosenSystemOrigin("", from, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get, done, err := o.over(ctx, agent, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	in, _, err := get(ctx, "repo/file", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() { _, err := in.Read(make([]byte, 1)); read <- err }()
+
+	give(3, given, locks)
+	if ctx.Err() != nil {
+		t.Fatal("stopped with its source unchanged")
+	}
+	give(4, policy.Computer{}, nil)
+	select {
+	case err := <-read:
+		if err == nil || ctx.Err() == nil {
+			t.Fatal("read on", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waits for the source removed")
 	}
 }

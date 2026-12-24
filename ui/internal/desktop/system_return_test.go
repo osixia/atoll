@@ -170,6 +170,14 @@ func TestReturnSystemShown(t *testing.T) {
 	if a.systemUpdateShown().ReturnAllowed {
 		t.Fatal("forbidden, said allowed")
 	}
+	source := policy.Computer{UpdateSource: &policy.Setting[policy.UpdateSource]{Value: policy.UpdateSource{URL: "https://miroir.example.org/atoll"}}}
+	if a.setComputer(source); a.systemUpdateShown().Source != "" {
+		t.Fatal("a source the MDM did not give")
+	}
+	source.Locked = map[string]policy.Lock{"updateSource": policy.LockAll}
+	if a.setComputer(source); a.systemUpdateShown().Source != "miroir.example.org" {
+		t.Fatal(a.systemUpdateShown().Source)
+	}
 	// Out of our ISO, nothing.
 	added := NewAPI(&App{Agent: &agentclient.Client{IPC: &returnIPC{}}})
 	if added.app.systemUpdateShown() != nil || added.ReturnSystem("1") == nil || added.CancelSystemReturn() == nil || added.InstallLeftSystem() == nil || added.SetSystemReturn(true) == nil {

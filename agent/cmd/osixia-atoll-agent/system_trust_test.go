@@ -158,6 +158,17 @@ func TestPublicationRecovery(t *testing.T) {
 	if _, err = restored.Refresh(publication(roots, 3, next, future, 2), now); err == nil {
 		t.Fatal("same version changed")
 	}
+	// A mirror that lags or lies leaves the versions known as they were.
+	for name, data := range map[string][]byte{"older": publication(roots, 2, current, future, 2), "changed": badCA, "stale": publication(roots, 4, current, expired, 2)} {
+		mirror := testMirror(t, "https://miroir.example.org/atoll")
+		src := mirrorSource(t, mirror, map[string][]byte{"uki/trust.json": data})
+		if _, err := refreshPublication(t.Context(), src, restored, state, func() bool { return true }); err == nil {
+			t.Errorf("%s accepted from a mirror", name)
+		}
+		if kept, err := localPublication(state); err != nil || !bytes.Equal(kept, fresh) {
+			t.Errorf("%s: publication replaced: %v", name, err)
+		}
+	}
 	_, err = restored.Refresh(fresh, now)
 	check(err)
 }

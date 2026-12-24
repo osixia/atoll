@@ -53,7 +53,7 @@ func systemClient(conn io.Reader) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	roots, err := sf.Authorities(trust.Authorities, time.Now())
+	roots, err := sf.ServerAuthorities(trust.Authorities, time.Now())
 	if err != nil {
 		return nil, err
 	}

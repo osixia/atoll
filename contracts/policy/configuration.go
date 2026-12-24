@@ -49,6 +49,11 @@ type Computer struct {
 	// UpdateReturn permits going back to the version of the system before
 	// the last update, on our ISO. Absent: allowed.
 	UpdateReturn *Setting[bool] `json:"updateReturn,omitempty"`
+	// UpdateSource is where the updates of the system come from, on our ISO
+	// (update_source.go). As LocalAdministration, only the signed document
+	// of the MDM gives it, locked for everyone. Absent: the source of the
+	// installed system.
+	UpdateSource *Setting[UpdateSource] `json:"updateSource,omitempty"`
 	// AdminMinutes, UpdateDownloadMiB and UpdateNoticeMinutes are bounded
 	// choices (computer_limits.go).
 	AdminMinutes        *Setting[int] `json:"adminMinutes,omitempty"`
@@ -156,6 +161,11 @@ func (p Computer) Validate() error {
 	}
 	if p.TimeServers != nil {
 		if err := p.TimeServers.Value.Validate(); err != nil {
+			return err
+		}
+	}
+	if p.UpdateSource != nil {
+		if err := p.UpdateSource.Value.Validate(); err != nil {
 			return err
 		}
 	}

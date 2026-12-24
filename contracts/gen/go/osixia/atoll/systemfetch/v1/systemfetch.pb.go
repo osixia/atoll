@@ -145,8 +145,9 @@ func (x *Reply) GetRestart() bool {
 	return false
 }
 
-// Sent once, before any request. Only the installed publication origin
-// and its authorized DER trust anchors are valid on this connection.
+// Sent once, before any request. Only the source the agent chose, installed
+// or given by the organisation, and the DER trust anchors of its server are
+// valid on this connection.
 type Trust struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Base          string                 `protobuf:"bytes,1,opt,name=base,proto3" json:"base,omitempty"`
