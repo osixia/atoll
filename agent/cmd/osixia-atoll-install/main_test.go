@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osixia/atoll/agent/internal/policybundle"
+	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 )
 
@@ -124,8 +126,9 @@ func TestBeforeWrite(t *testing.T) {
 	sys := t.TempDir()
 	fakeDisk(t, sys, "vda", 64<<30, 0)
 	checkTPM := func() error { return nil }
+	var export *exportSource
 	check := func(sequence int64) error {
-		return beforeWrite(t.Context(), m, repo, sys, "", "vda", sequence, false, &catalogSources{}, checkTPM)
+		return beforeWrite(t.Context(), m, repo, sys, "", "vda", sequence, false, export, &catalogSources{}, checkTPM)
 	}
 	if err := check(2); err == nil {
 		t.Fatal("confirmation reused for another disk")
@@ -133,6 +136,12 @@ func TestBeforeWrite(t *testing.T) {
 	if err := check(1); err != nil {
 		t.Fatal(err)
 	}
+	export = &exportSource{parts: []policybundle.Part{{Kind: policybundle.PartStream, Size: 64 << 30}}}
+	var full *stopError
+	if err := check(1); !errors.As(err, &full) || full.Written || full.Kind != installv1.StopKind_STOP_KIND_DISK {
+		t.Fatalf("export folder larger than the disk: %v", err)
+	}
+	export = nil
 	checkTPM = func() error { return errTPMInUse }
 	if err := check(1); err != errTPMInUse {
 		t.Fatalf("TPM not checked: %v", err)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -341,6 +342,23 @@ func (e *exportSource) open(name string) (*os.File, error) {
 		return nil, fmt.Errorf("%s: not a regular file", name)
 	}
 	return f, nil
+}
+
+// size is the most the copy of the folder takes (keep): its manifest and
+// the files it names, each at its bound, whatever else is in the folder,
+// which is never listed. Beyond an int64, the largest one.
+func (e *exportSource) size() int64 {
+	if e == nil {
+		return 0
+	}
+	total := int64(len(e.manifest))
+	for _, p := range e.parts {
+		if p.Bound() > math.MaxInt64-total {
+			return math.MaxInt64
+		}
+		total += p.Bound()
+	}
+	return total
 }
 
 func (e *exportSource) Close() {

@@ -310,7 +310,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	}
 	w.progress(partDisk)
 	isoRepo := filepath.Join(media, installmedia.RepoDir)
-	if err := beforeWrite(ctx, m, isoRepo, "/sys/block", isoDisk, target, sequences[target], org != nil, &sources, systemChain.checkTPM); err != nil {
+	if err := beforeWrite(ctx, m, isoRepo, "/sys/block", isoDisk, target, sequences[target], org != nil, export, &sources, systemChain.checkTPM); err != nil {
 		return err
 	}
 	if again {
@@ -657,7 +657,7 @@ func checkSignatures(ctx context.Context, path string) error {
 
 // Recheck the disk after verifying the installation media. Its name
 // may have been reused since the choice was made.
-func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock, isoDisk, target string, sequence int64, automatic bool, sources *catalogSources, checkTPM func() error) error {
+func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock, isoDisk, target string, sequence int64, automatic bool, export *exportSource, sources *catalogSources, checkTPM func() error) error {
 	if err := verifyRepository(ctx, m, isoRepo); err != nil {
 		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
 			"Une partie du système qu’elle porte ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
@@ -665,8 +665,8 @@ func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock
 	if err := sources.present(); err != nil {
 		return catalogStop(err)
 	}
-	if n := sources.size(); n > 0 && readInt(filepath.Join(sysBlock, target, "size"))*512 < minDisk()-minDataSize+n {
-		return stopped(installv1.StopKind_STOP_KIND_DISK, "Il manque de la place", "Les îlots de la clé USB ne tiennent pas sur le disque choisi. Préparez une clé avec moins d’îlots ou choisissez un disque plus grand.", fmt.Errorf("catalogue parts require %d bytes", n))
+	if err := checkRoom(readInt(filepath.Join(sysBlock, target, "size"))*512-(minDisk()-minDataSize), export.size(), sources.size()); err != nil {
+		return err
 	}
 	if err := checkTPM(); err != nil {
 		return err
@@ -674,6 +674,21 @@ func beforeWrite(ctx context.Context, m installmedia.Manifest, isoRepo, sysBlock
 	if !sameTarget(sysBlock, isoDisk, target, sequence, automatic) {
 		return stopped(installv1.StopKind_STOP_KIND_DISK, "Les disques disponibles ont changé",
 			"Vérifiez les disques branchés, puis recommencez.", fmt.Errorf("installation target /dev/%s no longer eligible", target))
+	}
+	return nil
+}
+
+// checkRoom tells whether a data partition of data bytes holds what the
+// installation copies there: the export folder of the organization, then
+// the catalogues. Part of it goes to its own structures: those of ext4,
+// LUKS and, asked, the tags of the authenticated disk.
+func checkRoom(data, export, catalogs int64) error {
+	free := data - data/32 - 256<<20
+	if export > 0 && export > free {
+		return exportStop(false, fmt.Errorf("the export folder requires %d bytes: %w", export, syscall.ENOSPC))
+	}
+	if catalogs > 0 && catalogs > free-export {
+		return stopped(installv1.StopKind_STOP_KIND_DISK, "Il manque de la place", "Les îlots de la clé USB ne tiennent pas sur le disque choisi. Préparez une clé avec moins d’îlots ou choisissez un disque plus grand.", fmt.Errorf("catalogue parts require %d bytes", catalogs))
 	}
 	return nil
 }

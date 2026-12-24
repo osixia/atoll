@@ -6,9 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -249,6 +252,142 @@ func TestExportRefused(t *testing.T) {
 		os.Remove(path)
 		if err := os.WriteFile(path, whole, 0o644); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// The place of the export folder is counted before anything is written:
+// what its manifest names, each file at its bound, a sparse file at the
+// size its copy takes; nothing else of the folder, never listed.
+func TestExportRoom(t *testing.T) {
+	k := orgcatest.New()
+	size := func(org *candidate) int64 {
+		t.Helper()
+		export, err := exportOf(org)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer export.Close()
+		return export.size()
+	}
+	keyDir := t.TempDir()
+	print, stream := writeExport(t, keyDir, "Orga")
+	folder := filepath.Join(keyDir, installmedia.OrganizationExportDir)
+	org := exportFile(t, k, print, keyDir, false)
+	var want int64 = policybundle.MaxSealedFile
+	for _, name := range []string{orgfile.ExportManifest, stream} {
+		st, err := os.Stat(filepath.Join(folder, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want += st.Size()
+	}
+	if got := size(org); got != want {
+		t.Fatalf("%d bytes, not %d", got, want)
+	}
+	// The files the manifest does not name are not copied: not counted.
+	for i := range 2000 {
+		if err := os.WriteFile(filepath.Join(folder, fmt.Sprintf("autre-%d", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/", filepath.Join(folder, "lien")); err != nil {
+		t.Fatal(err)
+	}
+	if got := size(org); got != want {
+		t.Fatalf("%d bytes with files not named, not %d", got, want)
+	}
+	// A manifest over its bound, so with too many files, is refused.
+	long := t.TempDir()
+	if err := os.Mkdir(filepath.Join(long, installmedia.OrganizationExportDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := bytes.Repeat([]byte(" "), orgfile.MaxExportManifest+1)
+	if err := os.WriteFile(filepath.Join(long, installmedia.OrganizationExportDir, orgfile.ExportManifest), manifest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(manifest)
+	if _, err := exportOf(exportFile(t, k, sum[:], long, false)); err == nil {
+		t.Fatal("manifest over its bound accepted")
+	}
+	// The folder itself a link, or a named file a special one.
+	linked := t.TempDir()
+	if err := os.Symlink(folder, filepath.Join(linked, installmedia.OrganizationExportDir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exportOf(exportFile(t, k, print, linked, false)); err == nil {
+		t.Fatal("folder followed by a link")
+	}
+	if err := os.Remove(filepath.Join(folder, stream)); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(folder, stream), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exportOf(org); err == nil {
+		t.Fatal("pipe accepted")
+	}
+	// A sparse file on the key is counted at its size, copied whole.
+	const large = 100 << 30
+	name := strings.Repeat("ab", sha256.Size)
+	a := policybundle.Archive{Purpose: "restore", People: []policybundle.Person{{Key: "lucie", Name: "Lucie", Settings: true,
+		Files: []transferfiles.File{{Path: "Documents/film.bin", Print: name, Size: large}}}}}
+	manifest, bundle, err := policybundle.SealArchive(a, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sparse := t.TempDir()
+	folder = filepath.Join(sparse, installmedia.OrganizationExportDir)
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, orgfile.ExportManifest), manifest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(folder, name+".stream"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(f.Truncate(bundle.StreamSize(large)), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	sum = sha256.Sum256(manifest)
+	if got, want := size(exportFile(t, k, sum[:], sparse, false)), int64(len(manifest))+bundle.StreamSize(large); got != want {
+		t.Fatalf("sparse: %d bytes, not %d", got, want)
+	}
+	// Never an overflow; no folder, nothing.
+	huge := policybundle.Part{Kind: policybundle.PartStream, Size: math.MaxInt64 / 2}
+	if got := (&exportSource{parts: []policybundle.Part{huge, huge, huge}}).size(); got != math.MaxInt64 {
+		t.Fatal(got)
+	}
+	if got := (*exportSource)(nil).size(); got != 0 {
+		t.Fatal(got)
+	}
+}
+
+// What is copied to data fits in it, its own structures aside, or the
+// installation stops before writing.
+func TestCheckRoom(t *testing.T) {
+	const data = 32 << 30
+	const free = 31<<30 - 256<<20
+	for _, c := range []struct {
+		name             string
+		export, catalogs int64
+		text             string
+	}{
+		{"nothing", 0, 0, ""},
+		{"export just fits", free, 0, ""},
+		{"export too large", free + 1, 0, "réglages de l’organisation"},
+		{"largest export", math.MaxInt64, 1, "réglages de l’organisation"},
+		{"catalogues just fit", 0, free, ""},
+		{"catalogues too large", 0, free + 1, "îlots de la clé USB"},
+		{"both just fit", 10 << 30, free - 10<<30, ""},
+		{"both too large", 10 << 30, free - 10<<30 + 1, "îlots de la clé USB"},
+	} {
+		err := checkRoom(data, c.export, c.catalogs)
+		var s *stopError
+		if c.text == "" && err != nil || c.text != "" && (!errors.As(err, &s) || s.Written || s.Title != "Il manque de la place" || !strings.Contains(s.Text, c.text)) {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }
