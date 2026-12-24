@@ -1103,6 +1103,9 @@ func main() {
 		goBack = newSystemReturn(&updates, islet.updates, policies.ShownComputer, person, stateChanges.bump)
 		updates.returning = func() bool { return islet.updates.state.Boot().Returning() }
 		updates.withheld = withheldSystem(islet.updates, administrator)
+		islet.updates.copied = func(version string, whole bool) bool {
+			return copiedFor(filepath.Dir(*state), version, islet.updates.runningVersion, whole)
+		}
 		islet.updates.uncopied = func(version string) bool { return trialUncopied(filepath.Dir(*state), version) }
 		managed.install = newSystemInstall(islet.updates.state, policies.Computer, stateChanges.bump)
 		vms.clockSet = managed.install.wake

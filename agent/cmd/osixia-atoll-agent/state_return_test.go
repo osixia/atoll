@@ -264,6 +264,41 @@ func TestStateReturnHeldRefused(t *testing.T) {
 	}
 }
 
+// Without its copy, or the version that wrote the state not known, a return
+// asked for does not take place and nothing changes; an update still does.
+func TestStateReturnWithoutCopy(t *testing.T) {
+	for name, spoil := range map[string]func(dir string){
+		"gone": func(dir string) { forgetState(dir) },
+		"torn": func(dir string) { putState(t, dir, stateBeforeDir+"/files/input.json", []byte("torn")) },
+		"other": func(dir string) {
+			_ = statecopy.Write(filepath.Join(dir, stateBeforeDir), statecopy.Copy{From: "0.9", To: "2.0"})
+		},
+		"version not read": func(dir string) { putState(t, dir, stateVersionFile, []byte("torn")) },
+	} {
+		dir := updated(t)
+		if !copiedFor(dir, "1.0", "2.0", true) || !copiedFor(dir, "1.0", "2.0", false) || copiedFor(dir, "1.0", "3.0", false) {
+			t.Fatal("copy of the return not told")
+		}
+		spoil(dir)
+		if name != "version not read" && copiedFor(dir, "1.0", "2.0", true) {
+			t.Errorf("%s: return offered", name)
+		}
+		later, version := stateOf(t, dir, "persons.json"), stateOf(t, dir, stateVersionFile)
+		if err := returnOf(dir, "1.0", true).prepare(); err == nil {
+			t.Errorf("%s: the return goes on", name)
+		}
+		if stateOf(t, dir, "persons.json") != later || stateOf(t, dir, stateVersionFile) != version {
+			t.Errorf("%s: changed by a return that did not take place", name)
+		}
+		if err := returnOf(dir, "2.0", false).prepare(); err != nil || stateOf(t, dir, stateVersionFile) != "2.0\n" {
+			t.Errorf("%s: the later version does not go on: %v", name, err)
+		}
+		if err := returnOf(dir, "3.0", true).prepare(); err != nil {
+			t.Errorf("%s: the next version refused: %v", name, err)
+		}
+	}
+}
+
 // Who was removed since cannot be known: a return asked for is given up.
 func TestStateReturnUnsure(t *testing.T) {
 	dir := updated(t)

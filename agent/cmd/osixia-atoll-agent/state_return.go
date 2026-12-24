@@ -117,6 +117,12 @@ func (r *stateReturn) settle() error {
 		// None on a new computer. Not read, no return is told by it: this
 		// version goes on with the files as they are.
 		if !errors.Is(err, os.ErrNotExist) {
+			if r.counted {
+				// Perhaps a return: the other version, which wrote this state,
+				// starts again and names itself. An update is not at fault.
+				r.stopped()
+				return fmt.Errorf("version that wrote the state not read: %w", err)
+			}
 			log.Printf("state: version that wrote it not read, no file taken back: %v", err)
 		}
 		return statecopy.WriteVersion(r.path(stateVersionFile), r.version)
@@ -143,7 +149,20 @@ func (r *stateReturn) settle() error {
 		r.from, r.asked = last, r.counted
 		return r.takeBack(before)
 	}
+	// A return without its copy, whose files this version would read as they
+	// are: with the vaults or the administration closed, perhaps.
+	if r.counted && olderSystem(context.Background(), r.version, last) {
+		return errStateNoCopy
+	}
 	return r.keep(last)
+}
+
+// stopped notes that this trial stops because the state could not be copied.
+// Not written, the version is left aside as any that failed.
+func (r *stateReturn) stopped() {
+	if err := statecopy.WriteVersion(r.path(stateUncopiedFile), r.version); err != nil {
+		log.Printf("state: why version %s stops is not kept: %v", r.version, err)
+	}
 }
 
 // keep copies the state as last left it, then lets this version write.
@@ -155,10 +174,7 @@ func (r *stateReturn) keep(last string) error {
 	if err != nil {
 		auditSystemUpdate("state-copy", r.version, "failed")
 		if r.counted {
-			// Not written, the version is left aside as any that failed.
-			if err := statecopy.WriteVersion(r.path(stateUncopiedFile), r.version); err != nil {
-				log.Printf("state: why version %s stops is not kept: %v", r.version, err)
-			}
+			r.stopped()
 			return fmt.Errorf("state of version %s not copied: %w", last, err)
 		}
 		// Confirmed already, or started by hand: refusing would leave the
@@ -281,6 +297,7 @@ func (r *stateReturn) takeBack(before statecopy.Copy) error {
 
 var (
 	errStateHeld   = errors.New("state: this version does not read the files that protect against an older state")
+	errStateNoCopy = errors.New("state: no copy of this version to go back with")
 	errStateUnsure = errors.New("state: what was removed or revoked since is not known")
 )
 
@@ -502,6 +519,20 @@ func forgetState(dir string) {
 	if err := statecopy.Remove(filepath.Join(dir, stateBeforeDir)); err != nil {
 		log.Printf("state: copy of the version before not removed: %v", err)
 	}
+}
+
+// copiedFor tells whether the copy to go back from version to to from is
+// here: its names alone, read at each showing, or whole.
+func copiedFor(dir, from, to string, whole bool) bool {
+	read := statecopy.Versions
+	if whole {
+		read = func(path string) (string, string, error) {
+			c, err := statecopy.Read(path)
+			return c.From, c.To, err
+		}
+	}
+	f, t, err := read(filepath.Join(dir, stateBeforeDir))
+	return err == nil && f == from && t == to
 }
 
 // forgetOther removes the copy once the other slot no longer holds the

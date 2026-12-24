@@ -302,7 +302,8 @@ func previousSystem(dir, root, running, version string) (string, string) {
 }
 
 // previous is previousSystem while no other version is prepared, and only
-// an older one that no dbx known here revokes. The answer is kept: it
+// an older one that no dbx known here revokes, whose copy of the state is
+// here: without it, that version would refuse to start (state_return.go). The answer is kept: it
 // starts a program and reads a boot image whole.
 func (u *isletUpdates) previous(ctx context.Context) (string, string) {
 	if b := u.state.Boot(); u.runningSlot == "" || b.Version != "" && !b.Failed {
@@ -317,7 +318,7 @@ func (u *isletUpdates) previous(ctx context.Context) (string, string) {
 	if version != u.comparedVersion {
 		u.comparedVersion, u.comparedOlder = version, u.usablePrevious(ctx, version)
 	}
-	if !u.comparedOlder {
+	if !u.comparedOlder || u.copied != nil && !u.copied(version, false) {
 		return "", ""
 	}
 	return version, commit
@@ -418,6 +419,10 @@ func (s *systemReturn) ask(ctx context.Context, version string) (err error) {
 	}
 	previous, commit := s.previous(ctx)
 	if previous == "" || previous != version {
+		reason = "changed"
+		return errReturnGone
+	}
+	if s.updates.copied != nil && !s.updates.copied(version, true) {
 		reason = "changed"
 		return errReturnGone
 	}

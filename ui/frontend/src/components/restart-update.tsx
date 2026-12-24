@@ -32,7 +32,7 @@ export function ReturnButton({version, state, busy, run}: {version: string; stat
           <DialogTitle>Revenir à la version {version} d’Osixia Atoll ?</DialogTitle>
           <DialogDescription>
             Cet ordinateur va redémarrer. {state.environments.some(isOpen) && 'Enregistrez d’abord votre travail : ce qui est ouvert sera fermé. '}
-            Vos documents restent en place.
+            Vos documents restent en place, mais des changements faits depuis la mise à jour peuvent être perdus, comme un îlot ajouté ou un réglage.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

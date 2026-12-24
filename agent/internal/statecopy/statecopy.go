@@ -197,15 +197,29 @@ func Write(path string, c Copy) error {
 	return syncDir(parent)
 }
 
-// Read gives the copy at path, checked whole; os.ErrNotExist without one.
-func Read(path string) (Copy, error) {
+func readManifest(path string) (manifest, error) {
+	var m manifest
 	raw, err := ReadFile(filepath.Join(path, manifestName), maxManifest)
 	if err != nil {
-		return Copy{}, err
+		return m, err
 	}
-	var m manifest
 	if err := strictjson.Unmarshal(raw, &m); err != nil || m.Format != format || len(m.Files) > MaxFiles {
-		return Copy{}, errInvalid
+		return m, errInvalid
+	}
+	return m, nil
+}
+
+// Versions gives those of the copy at path, its files not read.
+func Versions(path string) (from, to string, err error) {
+	m, err := readManifest(path)
+	return m.From, m.To, err
+}
+
+// Read gives the copy at path, checked whole; os.ErrNotExist without one.
+func Read(path string) (Copy, error) {
+	m, err := readManifest(path)
+	if err != nil {
+		return Copy{}, err
 	}
 	c := Copy{From: m.From, To: m.To, Files: map[string][]byte{}}
 	for name, entry := range m.Files {

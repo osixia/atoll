@@ -52,7 +52,10 @@ type isletUpdates struct {
 	// uncopied tells whether the trial of version stopped only because the
 	// state could not be copied, which now can be (trialUncopied); nil in
 	// tests.
-	uncopied       func(version string) bool
+	uncopied func(version string) bool
+	// copied tells whether the copy of the state for a return to version is
+	// here, read whole or not (copiedFor); nil in tests.
+	copied         func(version string, whole bool) bool
 	systemRequired bool
 	systemChecked  bool
 	// staged are the signed catalogs of a search that do not fit in one

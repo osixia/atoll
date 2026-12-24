@@ -41,7 +41,7 @@ test('the administrator goes back after a question, gives it up, and installs th
     view.rerender(section(page({previous: '2026.12.1'}, [open])));
     await act(async () => buttons('Revenir à cette version…')[0].click());
     assert.deepEqual(calls, []);
-    assert.match(document.querySelector('[role=dialog]')?.textContent ?? '', /2026\.12\.1.*va redémarrer.*Enregistrez d’abord/);
+    assert.match(document.querySelector('[role=dialog]')?.textContent ?? '', /2026\.12\.1.*va redémarrer.*Enregistrez d’abord.*changements faits depuis la mise à jour peuvent être perdus/);
     await act(async () => buttons('Revenir et redémarrer')[0].click());
     assert.deepEqual(calls, ['2026.12.1']);
     view.rerender(section(page({previous: '2026.12.1', returnAllowed: false})));
