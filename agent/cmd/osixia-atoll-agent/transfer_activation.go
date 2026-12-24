@@ -182,6 +182,9 @@ func (p *pendingImports) Adopt(ctx context.Context, id string, person policybund
 	return nil
 }
 
+// errEnrolledData refuses for good data of a person the MDM gives.
+var errEnrolledData = errors.New("Les données d’une personne de cette inscription ne sont pas valides.")
+
 // AdoptEnrolled makes the secrets the MDM gives id at the enrollment of the
 // computer (enrollment.go), sealed under her activation code whose print is
 // given, her data waiting, as Adopt makes the sealed part of a person of an
@@ -194,7 +197,7 @@ func (p *pendingImports) Adopt(ctx context.Context, id string, person policybund
 func (p *pendingImports) AdoptEnrolled(id string, print []byte, manifest, nonce, wrapped []byte) error {
 	ticket := pendingTicket{Fingerprint: slices.Clone(print), Nonce: slices.Clone(nonce), Wrapped: slices.Clone(wrapped), Bound: id}
 	if !validPersonID(id) || len(ticket.Fingerprint) != sha256.Size || len(ticket.Nonce) != 12 || len(ticket.Wrapped) != secretcode.Length+16 || len(manifest) == 0 || len(manifest) > policybundle.MaxFile {
-		return errors.New("Les données d’une personne de cette inscription ne sont pas valides.")
+		return errEnrolledData
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

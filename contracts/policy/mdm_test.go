@@ -107,6 +107,36 @@ func TestReadMDM(t *testing.T) {
 	}
 }
 
+// The identifier of a person is bounded for the MDM that signs and on
+// receipt; a document kept since before that bound is still read, for the
+// computer to start.
+func TestMDMPersonIDBound(t *testing.T) {
+	long, longer := strings.Repeat("a", MaxPersonID), strings.Repeat("a", MaxPersonID+1)
+	if _, err := ReadMDM(signedMDM(t, MDMPerson, long, 1, nil, Policy{}), testAnchor, received()); err != nil {
+		t.Fatalf("%d characters: %v", len(long), err)
+	}
+	d := MDMDocument{Computer: "poste-01", Kind: MDMPerson, Person: longer, Revision: 1, Document: []byte(`{}`)}
+	if _, err := SignMDM(d, testMDMKey); err == nil {
+		t.Error("signed past the bound")
+	}
+	payload, _ := json.Marshal(d)
+	raw, _ := json.Marshal(mdmEnvelope{Payload: payload, Signature: ed25519.Sign(testMDMKey.Key, mdmMessage(payload)), Certificate: testMDMKey.Certificate})
+	if _, err := ReadMDM(raw, testAnchor, received()); err == nil {
+		t.Error("received past the bound")
+	}
+	if _, err := ReadCopiedMDM(raw, testAnchor, received()); err == nil {
+		t.Error("copy received past the bound")
+	}
+	if _, err := ReadKeptMDM(raw, testAnchor); err != nil {
+		t.Errorf("kept, not read again: %v", err)
+	}
+	for _, bad := range []string{"", "P1", "p-1", "p1\n", longer} {
+		if ValidMDMPerson(bad) {
+			t.Errorf("%q valid", bad)
+		}
+	}
+}
+
 // The value in force, setting by setting (ARCHITECTURE.md 8.2).
 func TestResolvePolicy(t *testing.T) {
 	m := &MDMLayer[Policy]{

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -68,8 +69,10 @@ type personAdditions struct {
 // document again adds nothing. Refused before anything is written: a
 // document that does not check whole or is for another computer, a policy
 // not newer than the one the MDM gave for her (policystore.ErrMDMOlder), a
-// person here, added by anyone, or removed, a computer full. Another error
-// once it is accepted leaves it to be ended by the next call or start.
+// person here, added by anyone, or removed, a computer without a
+// place or an account number left. Once it is accepted, a failure that may
+// pass (the disk) leaves it to be ended by the next call or start, before
+// any other; a refusal for good drops it, said, and holds back no other.
 func (a *personAdditions) Receive(ctx context.Context, raw []byte, now time.Time) (bool, error) {
 	if !a.iso {
 		return false, errAdditionSession
@@ -89,8 +92,8 @@ func (a *personAdditions) Receive(ctx context.Context, raw []byte, now time.Time
 	if a.people.AddedBy(d.Person.ID, d.Digest[:]) {
 		return false, nil
 	}
-	// One accepted before ends first; it may be this one.
-	if err := a.finish(ctx); err != nil {
+	// One accepted before ends first, or is dropped; it may be this one.
+	if _, err := a.finish(ctx); err != nil {
 		return false, err
 	}
 	if a.people.AddedBy(d.Person.ID, d.Digest[:]) {
@@ -114,7 +117,8 @@ func (a *personAdditions) Receive(ctx context.Context, raw []byte, now time.Time
 		a.people.Unexpect()
 		return false, err
 	}
-	if err := a.finish(ctx); err != nil {
+	dropped, err := a.finish(ctx)
+	if err := errors.Join(dropped, err); err != nil {
 		return false, err
 	}
 	return a.people.AddedBy(d.Person.ID, d.Digest[:]), nil
@@ -126,74 +130,110 @@ func (a *personAdditions) Resume(ctx context.Context) error {
 	if !a.iso {
 		return nil
 	}
-	return a.finish(ctx)
+	_, err := a.finish(ctx)
+	return err
+}
+
+// refusedForGood are the refusals of a person that trying again would only
+// meet again, never a failure of the disk.
+var refusedForGood = []error{errPersonUnknown, errPersonName, errPersonsFull, errNoAccountLeft, errEnrolledData}
+
+func isRefusedForGood(err error) bool {
+	return slices.ContainsFunc(refusedForGood, func(refusal error) bool { return errors.Is(err, refusal) })
 }
 
 // finish ends the addition accepted, if any: each step again changes
-// nothing, and the record goes once the person lasts.
-func (a *personAdditions) finish(ctx context.Context) error {
+// nothing, and the record goes once the person lasts. dropped says why she
+// is not added and never will be by this document, nothing of her kept;
+// err, what failed and may pass, the record kept.
+func (a *personAdditions) finish(ctx context.Context) (dropped, err error) {
 	data, err := readSmall(a.path, maxAdditionRecord)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var record additionRecord
 	if err := strictjson.Unmarshal(data, &record); err != nil || !validPersonID(record.Person) {
 		// Written whole by osixia-atoll-agent alone: damaged, it names
 		// no one. What it may have prepared lets no one in.
 		log.Print("person added by the MDM: record not valid, dropped")
-		return a.end()
+		return nil, a.end()
 	}
-	if a.people.Known(record.Person) || a.people.WasRemoved(record.Person) {
+	switch err := a.people.Expect(record.Person); {
+	case errors.Is(err, errAdditionKnown), errors.Is(err, errAdditionRemoved):
 		// Added before the cut, removed since or not: nothing of hers is
 		// touched again.
-		return a.end()
-	}
-	if err := a.people.Expect(record.Person); err != nil {
-		return err
+		return nil, a.end()
+	case err != nil:
+		return a.drop(ctx, record.Person, err)
 	}
 	anchor, lists, managed := a.policies.MDMTrust()
 	if !managed {
-		return policystore.ErrNotManaged
+		return a.drop(ctx, record.Person, policystore.ErrNotManaged)
 	}
 	accepted := time.Unix(record.Accepted, 0)
 	d, err := contract.ReadPersonAddition(record.Document, anchor, orgca.At{Now: accepted, Lists: lists})
-	if err != nil || d.Person.ID != record.Person {
-		// Its key revoked, or its CA replaced, since it was accepted: not
-		// added. Her policy, if it was installed, holds no one, until the
-		// MDM gives another.
-		log.Printf("person %s added by the MDM: no longer valid, dropped: %v", record.Person, err)
-		if err := a.admitted.Forget(record.Person); err != nil {
-			return err
-		}
-		if err := a.pending.Erase(ctx, record.Person); err != nil {
-			return err
-		}
-		return a.end()
+	if err == nil && d.Person.ID != record.Person {
+		err = contract.ErrInvalid
 	}
-	// A newer policy came meanwhile: it stays.
-	if _, err := a.documents.InstallMDM(anchor, [][]byte{d.Policy}, nil, accepted); err != nil && !errors.Is(err, policystore.ErrMDMOlder) {
-		return fmt.Errorf("policy of the person %s: %w", record.Person, err)
+	if err != nil {
+		// Its key revoked, or its CA replaced, since it was accepted.
+		return a.drop(ctx, record.Person, err)
 	}
-	if err := a.add(d.Person, d.Digest[:]); err != nil {
-		return err
+	// A newer policy came meanwhile: it stays. One this computer refuses
+	// with what it has since is refused for good; past this check, only the
+	// disk makes the installation fail.
+	switch err := a.policies.CheckMDM([][]byte{d.Policy}, accepted); {
+	case errors.Is(err, policystore.ErrMDMOlder):
+	case errors.Is(err, policystore.ErrMissing):
+		// A file of the organization, not hers.
+		return nil, err
+	case err != nil:
+		return a.drop(ctx, record.Person, fmt.Errorf("policy: %w", err))
+	default:
+		if _, err := a.documents.InstallMDM(anchor, [][]byte{d.Policy}, nil, accepted); err != nil {
+			return nil, fmt.Errorf("policy of the person %s: %w", record.Person, err)
+		}
+	}
+	if err := a.add(d.Person, d.Digest[:]); isRefusedForGood(err) {
+		return a.drop(ctx, record.Person, err)
+	} else if err != nil {
+		return nil, err
 	}
 	// The record outlives what it makes again.
 	for _, path := range []string{a.admitted.path, a.people.path} {
 		if err := syncTransferDirectory(filepath.Dir(path)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := a.end(); err != nil {
-		return err
+		return nil, err
 	}
 	log.Printf("person %s added by the MDM, revision %d", d.Person.ID, d.Revision)
 	if a.changed != nil {
 		a.changed()
 	}
-	return nil
+	return nil, nil
+}
+
+// drop gives up the addition of person, not here, refused for good by why:
+// what was prepared for her goes, then the record. Her policy, if it was
+// installed, holds no one, until the MDM gives another. A failure keeps the
+// record, to drop her again.
+func (a *personAdditions) drop(ctx context.Context, person string, why error) (dropped, err error) {
+	log.Printf("person %s added by the MDM: dropped: %v", person, why)
+	if err := a.admitted.Forget(person); err != nil {
+		return nil, err
+	}
+	if err := a.pending.Erase(ctx, person); err != nil {
+		return nil, err
+	}
+	if err := a.end(); err != nil {
+		return nil, err
+	}
+	return why, nil
 }
 
 // end drops the record, then the place kept.

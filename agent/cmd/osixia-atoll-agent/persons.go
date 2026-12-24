@@ -26,6 +26,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/accounts"
 	"github.com/osixia/atoll/agent/internal/envlist"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -387,14 +388,21 @@ func (p *persons) freshID() (string, error) {
 	return "", errPersonsFull
 }
 
-// full tells whether the computer has no place for entries, that of the
-// person expected kept; with p.mu held.
-func (p *persons) full(entries ...*personEntry) bool {
-	n := len(p.f.People) + len(entries)
+// room refuses entries the computer has no place for (errPersonsFull) or,
+// on our ISO, no account number (errNoAccountLeft), those of the person
+// expected kept; with p.mu held.
+func (p *persons) room(entries ...*personEntry) error {
+	n := len(entries)
 	if p.expected != "" && p.find(p.expected) == nil && !slices.ContainsFunc(entries, func(e *personEntry) bool { return e.ID == p.expected }) {
 		n++
 	}
-	return n > maxPersons
+	if len(p.f.People)+n > maxPersons {
+		return errPersonsFull
+	}
+	if p.accounts && max(p.f.NextUID, personUIDFirst)+n-1 > personUIDLast {
+		return errNoAccountLeft
+	}
+	return nil
 }
 
 // insert adds the new people entries, with p.mu held, the only way a
@@ -402,8 +410,8 @@ func (p *persons) full(entries ...*personEntry) bool {
 // twice; each takes her account, on our ISO; all are kept together, then
 // their accounts published. On a failure, none is kept.
 func (p *persons) insert(entries ...*personEntry) error {
-	if p.full(entries...) {
-		return errPersonsFull
+	if err := p.room(entries...); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for _, e := range entries {
@@ -709,7 +717,8 @@ func (p *persons) AddedBy(id string, digest []byte) bool {
 // Expect keeps a place and the identifier id for a person the MDM adds,
 // until she is added or no longer expected (Unexpect): refused for a person
 // here, never replaced, for one removed, whose identifier never comes back,
-// and without a place left.
+// and for all that would refuse her once she is made (insert): her
+// identifier, no place or no account number left.
 func (p *persons) Expect(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -718,8 +727,11 @@ func (p *persons) Expect(id string) error {
 		return errAdditionKnown
 	case p.wasRemoved(id):
 		return errAdditionRemoved
-	case p.full(&personEntry{ID: id}):
-		return errPersonsFull
+	case !validPersonID(id):
+		return errPersonUnknown
+	}
+	if err := p.room(&personEntry{ID: id}); err != nil {
+		return err
 	}
 	p.expected = id
 	return nil
@@ -933,19 +945,11 @@ func newPersonID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// validPersonID is what the vault service accepts (internal/vault): lowercase
-// letters and figures, 1 to 32.
-func validPersonID(id string) bool {
-	if len(id) == 0 || len(id) > 32 {
-		return false
-	}
-	for _, r := range id {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
-}
+// validPersonID tells an identifier of a person, drawn here (newPersonID)
+// or given by the MDM: one bound for both, that of the name of her account
+// (personAccountName), within what the vault service accepts
+// (internal/vault).
+func validPersonID(id string) bool { return policy.ValidMDMPerson(id) }
 
 // withPerson says in every response which person is open (Response.person),
 // for the interface to find their space, what they did at their first
@@ -1227,7 +1231,8 @@ func validImportID(id string) bool {
 		return true
 	}
 	operation, key, ok := strings.Cut(id, ":")
-	if !ok || len(operation) != 32 || !validPersonID(key) {
+	// The key of the person in the export, not an identifier here.
+	if !ok || len(operation) != 32 || !validExportKey(key) {
 		return false
 	}
 	_, err := hex.DecodeString(operation)

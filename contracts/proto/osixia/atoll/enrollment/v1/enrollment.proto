@@ -166,7 +166,7 @@ message InitialConfiguration {
 
 // A person of an initial configuration.
 message EnrolledPerson {
-  // The identifier the MDM gives her (^[a-z0-9]{1,32}$), that of her
+  // The identifier the MDM gives her (^[a-z0-9]{1,18}$), that of her
   // policy (policy.MDMDocument.person), which is also hers on the
   // computer: her policy, her vault and her admission are named by it.
   string id = 1;

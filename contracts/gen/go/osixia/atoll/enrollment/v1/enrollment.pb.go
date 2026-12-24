@@ -773,7 +773,7 @@ func (x *InitialConfiguration) GetPeople() []*EnrolledPerson {
 // A person of an initial configuration.
 type EnrolledPerson struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The identifier the MDM gives her (^[a-z0-9]{1,32}$), that of her
+	// The identifier the MDM gives her (^[a-z0-9]{1,18}$), that of her
 	// policy (policy.MDMDocument.person), which is also hers on the
 	// computer: her policy, her vault and her admission are named by it.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

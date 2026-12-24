@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // On our ISO, each person has an account number of the range of Atoll,
@@ -91,5 +94,35 @@ func TestPersonAccountsFull(t *testing.T) {
 	}
 	if _, err := p.Add("Camille"); err != errNoAccountLeft {
 		t.Fatalf("added past the range: %v", err)
+	}
+}
+
+// Every identifier a person may have makes a name of account Linux takes.
+func TestPersonAccountNameFits(t *testing.T) {
+	name, ok := personAccountName(strings.Repeat("a", policy.MaxPersonID))
+	if !ok || len(name) != 31 {
+		t.Fatalf("%q, %d characters", name, len(name))
+	}
+	if _, ok := personAccountName(strings.Repeat("a", policy.MaxPersonID+1)); ok {
+		t.Fatal("name too long")
+	}
+}
+
+// The key of a person in an export is not an identifier here: one longer
+// is kept and read again at the next start.
+func TestImportKeyLongerThanAnIdentifier(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "persons.json")
+	p, err := openPersons(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.mu.Lock()
+	err = p.insert(&personEntry{ID: "anne", Name: "Anne", ImportID: strings.Repeat("0", 32) + ":" + strings.Repeat("a", 32)})
+	p.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openPersons(path); err != nil {
+		t.Fatalf("the next start: %v", err)
 	}
 }

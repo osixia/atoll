@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
 )
 
 // A person the MDM adds to a computer already enrolled (ARCHITECTURE.md
@@ -272,6 +275,134 @@ func TestMDMAdditionOfAnotherPerson(t *testing.T) {
 	again := enrolledPerson(t, "anne2", "Anne", annesCode, nil, nil)
 	if added, err := c.additions.Receive(t.Context(), c.addition(again, 1), c.now); err != nil || !added {
 		t.Fatalf("given again under another identifier: %v", err)
+	}
+}
+
+// longAddition is what the MDM would sign for person without the checks of
+// contract.NewPersonAddition.
+func (c *enrollingComputer) longAddition(person *enrollmentv1.EnrolledPerson) []byte {
+	c.t.Helper()
+	encoding := proto.MarshalOptions{Deterministic: true}
+	payload, err := encoding.Marshal(&enrollmentv1.PersonAddition{Person: person, Policy: c.signedByHand(person.Id)})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	raw, err := encoding.Marshal(&enrollmentv1.SignedEnrollment{Payload: payload, Certificate: c.mdm.Signer.Certificate,
+		Signature: ed25519.Sign(c.mdm.Signer.Key, append([]byte("osixia-atoll person addition v1\x00"), payload...))})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return raw
+}
+
+// The identifier names her account: at the bound she is added, past it she
+// is refused before anything is written, and the next one passes.
+func TestMDMAdditionPersonIDBound(t *testing.T) {
+	c := enrolledComputer(t)
+	long, longer := strings.Repeat("a", policy.MaxPersonID), strings.Repeat("a", policy.MaxPersonID+1)
+	c.refused("too long", c.longAddition(enrolledPerson(t, longer, "Anne", annesCode, nil, nil)), contract.ErrInvalid)
+	if added, err := c.additions.Receive(t.Context(), c.longAddition(enrolledPerson(t, long, "Anne", annesCode, nil, nil)), c.now); err != nil || !added || c.people.Account(long) == 0 {
+		t.Fatalf("%d characters: added %v, %v", len(long), added, err)
+	}
+	// A record an older version accepted holds nothing back.
+	record, _ := json.Marshal(additionRecord{Person: longer, Document: c.longAddition(enrolledPerson(t, longer, "Anne", annesCode, nil, nil)), Accepted: c.now.Unix()})
+	if err := writePending(c.additions.path, record); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := c.additions.Receive(t.Context(), c.addition(anne(t), 1), c.now); err != nil || !added {
+		t.Fatalf("after a record too long: added %v, %v", added, err)
+	}
+}
+
+// nextUID makes n the next number of account given.
+func (c *enrollingComputer) nextUID(n int) {
+	c.t.Helper()
+	c.people.mu.Lock()
+	defer c.people.mu.Unlock()
+	c.people.f.NextUID = n
+	if err := c.people.save(); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// No account number left: refused before anything is written. The last one
+// is kept for a person accepted, against an addition here.
+func TestMDMAdditionAccountNumbers(t *testing.T) {
+	c := enrolledComputer(t)
+	c.nextUID(personUIDLast + 1)
+	c.refused("no number left", c.addition(anne(t), 1), errNoAccountLeft)
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	c = enrolledComputer(t)
+	c.nextUID(personUIDLast)
+	raw := c.addition(anne(t), 1)
+	if err := os.Chmod(c.peopleDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.additions.Receive(t.Context(), raw, c.now)
+	if chmodErr := os.Chmod(c.peopleDir, 0o700); chmodErr != nil {
+		t.Fatal(chmodErr)
+	}
+	if err == nil {
+		t.Fatal("added without being kept")
+	}
+	if _, err := c.people.Add("Paul"); !errors.Is(err, errNoAccountLeft) {
+		t.Fatalf("her number taken: %v", err)
+	}
+	if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || !added || c.people.Account("anne") != personUIDLast {
+		t.Fatalf("not ended: added %v, %v", added, err)
+	}
+}
+
+// Accepted, then refused for good at its end: dropped, nothing of her kept,
+// and the next addition passes. The document that meets it is told.
+func TestMDMAdditionRefusedForGoodAtItsEnd(t *testing.T) {
+	c := enrolledComputer(t)
+	record, _ := json.Marshal(additionRecord{Person: "anne", Document: c.addition(anne(t), 1), Accepted: c.now.Unix()})
+	if err := writePending(c.additions.path, record); err != nil {
+		t.Fatal(err)
+	}
+	print, _ := contract.ActivationPrint(annesCode)
+	if err := c.admitted.SetActivationPrint("anne", print[:]); err != nil {
+		t.Fatal(err)
+	}
+	next := c.people.f.NextUID
+	c.nextUID(personUIDLast + 1)
+	c.start()
+	if _, err := os.Lstat(c.additions.path); c.resumed != nil || !errors.Is(err, os.ErrNotExist) || c.people.Known("anne") || c.admitted.awaitsCode("anne") || c.people.expected != "" {
+		t.Fatalf("not dropped: %v, %v", c.resumed, err)
+	}
+	c.nextUID(next)
+	if added, err := c.additions.Receive(t.Context(), c.addition(enrolledPerson(t, "paul2", "Paul", paulsCode, nil, nil), 1), c.now); err != nil || !added {
+		t.Fatalf("the next one held back: added %v, %v", added, err)
+	}
+}
+
+// A failure of the disk that may pass is not taken for a refusal: another
+// document waits, and the one accepted is ended first.
+func TestMDMAdditionFailureMayPass(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	c := enrolledComputer(t)
+	paul := c.addition(enrolledPerson(t, "paul2", "Paul", paulsCode, nil, nil), 1)
+	if err := os.Chmod(c.peopleDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	_, first := c.additions.Receive(t.Context(), c.addition(anne(t), 1), c.now)
+	_, second := c.additions.Receive(t.Context(), paul, c.now)
+	if err := os.Chmod(c.peopleDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if first == nil || second == nil || c.people.Known("paul2") {
+		t.Fatalf("failure hidden: %v, %v", first, second)
+	}
+	if _, err := os.Lstat(c.additions.path); err != nil {
+		t.Fatalf("record dropped: %v", err)
+	}
+	if added, err := c.additions.Receive(t.Context(), paul, c.now); err != nil || !added || !c.people.Enrolled("anne") || !c.people.Enrolled("paul2") {
+		t.Fatalf("not both ended: added %v, %v", added, err)
 	}
 }
 

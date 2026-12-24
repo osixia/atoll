@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -58,6 +59,8 @@ type enrollingComputer struct {
 	additions                              *personAdditions
 	resumed                                error
 	current                                string
+	// others have a policy in the response, beside Lucie and Paul.
+	others []string
 }
 
 func newEnrollingComputer(t *testing.T) *enrollingComputer {
@@ -120,6 +123,9 @@ func (c *enrollingComputer) start() {
 	if c.pending, err = openPendingImports(c.pendingDir, os.Getuid(), nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.people.GiveAccounts(func(string, int) {}); err != nil {
+		t.Fatal(err)
+	}
 	c.o = openOfflineEnrollment(context.Background(), c.agentDir, c.organizationDir, enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, c.people.New() && !c.policies.Managed(), true)
 	if c.o == nil {
 		t.Fatal("enrollment not opened")
@@ -132,6 +138,22 @@ func (c *enrollingComputer) start() {
 	c.admitted.pendingExists, c.admitted.pendingNeeds = c.pending.Exists, c.pending.NeedsCode
 	c.admitted.pendingConfirm, c.admitted.pendingRelock = c.pending.Confirm, c.pending.Relock
 	c.admitted.pendingUnlock, c.admitted.pendingAdminUnlock = c.pending.Unlock, c.pending.UnlockByAdministrator
+}
+
+// signedByHand is the policy of person, signed as the MDM would, without
+// the checks of policy.SignMDM.
+func (c *enrollingComputer) signedByHand(person string) []byte {
+	c.t.Helper()
+	payload, err := json.Marshal(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMPerson, Person: person, Revision: 1, Document: []byte(`{}`)})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string][]byte{"payload": payload, "certificate": c.mdm.Signer.Certificate,
+		"signature": ed25519.Sign(c.mdm.Signer.Key, append([]byte("osixia-atoll mdm document v1\x00"), payload...))})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return raw
 }
 
 // response is the response of the MDM to the request of c, with people.
@@ -158,6 +180,9 @@ func (c *enrollingComputer) response(people ...*enrollmentv1.EnrolledPerson) []b
 		sign(policy.MDMComputer, "", policy.Computer{}),
 		sign(policy.MDMPerson, "lucie", policy.Policy{USB: &policy.Setting[policy.Permission]{Value: false}}),
 		sign(policy.MDMPerson, "paul", policy.Policy{}),
+	}
+	for _, person := range c.others {
+		documents = append(documents, c.signedByHand(person))
 	}
 	config, err := proto.MarshalOptions{Deterministic: true}.Marshal(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: documents, People: people})
 	if err != nil {
@@ -458,5 +483,29 @@ func TestSealedSecretsArePolicyBundles(t *testing.T) {
 	}
 	if print, _ := contract.ActivationPrint(luciesCode); print != sha256.Sum256([]byte(code)) {
 		t.Fatal("print not that of an admission")
+	}
+}
+
+// The identifier of a person names her account on our ISO: at the bound she
+// is enrolled, past it the whole response is refused, nothing written, and
+// a right one still passes.
+func TestEnrollmentPersonIDBound(t *testing.T) {
+	c := newEnrollingComputer(t)
+	long, longer := strings.Repeat("a", policy.MaxPersonID), strings.Repeat("a", policy.MaxPersonID+1)
+	c.others = []string{long, longer}
+	before := c.kept()
+	if err := c.o.Respond(t.Context(), c.response(enrolledPerson(t, longer, "Anne", annesCode, nil, nil))); !errors.Is(err, enrollment.ErrResponse) {
+		t.Fatalf("%d characters: %v", len(longer), err)
+	}
+	if !reflect.DeepEqual(before, c.kept()) || c.o.Phase() != enrollment.PhasePending || c.policies.Managed() {
+		t.Fatal("something written by a response refused")
+	}
+	c.others = []string{long}
+	if err := c.o.Respond(t.Context(), c.response(enrolledPerson(t, long, "Anne", annesCode, nil, nil))); err != nil {
+		t.Fatalf("%d characters: %v", len(long), err)
+	}
+	c.start()
+	if !c.people.Enrolled(long) || c.people.Account(long) == 0 || c.o.Phase() != enrollment.PhaseApplied {
+		t.Fatal("not enrolled whole")
 	}
 }

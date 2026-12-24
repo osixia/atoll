@@ -405,8 +405,8 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 			fresh = append(fresh, &personEntry{})
 		}
 	}
-	if p.full(fresh...) {
-		return errPersonsFull
+	if err := p.room(fresh...); err != nil {
+		return err
 	}
 	entries := make([]*personEntry, 0, len(from))
 	for _, person := range from {
