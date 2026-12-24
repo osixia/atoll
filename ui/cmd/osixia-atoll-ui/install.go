@@ -241,7 +241,7 @@ func runInstall(pages fs.FS, labwcConfig, barSocket string) {
 	start.view.Output, start.view.Places = output, places
 	zoom := 1.0
 	if labwc.Running() {
-		zoom = display.PrimarySize()
+		zoom = display.PrimarySize(false)
 	}
 	window := wapp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "vault",

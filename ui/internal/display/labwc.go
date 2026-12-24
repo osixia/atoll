@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -59,16 +60,26 @@ type labwcScreens struct {
 	// while in use or not known yet.
 	lock      idleLock
 	idleSince time.Time
+
+	// builtins are the built-in screens last read, under mu: those a closed
+	// lid covers. power runs wlopm, one at a time, under powerMu.
+	builtins []string
+	powerMu  sync.Mutex
+	power    func(ctx context.Context, args ...string)
+	// child stands for the children in the tests, which start none.
+	child func(name string, args []string)
 }
 
 // idleLock is how long without a key nor a click before the computer
 // locks, 0 for not at all, and whether it stays awake (ARCHITECTURE.md
 // 11.1.3, « Inactivité »); event takes the lines of swayidle: dim, undim,
-// lock.
+// lock. lidClosed keeps the built-in screen off, whatever turns the others
+// on.
 type idleLock struct {
-	minutes int
-	awake   bool
-	event   func(string)
+	minutes   int
+	awake     bool
+	lidClosed bool
+	event     func(string)
 }
 
 // dimBefore is how long before the lock the screens darken; idleSeen how
@@ -129,6 +140,14 @@ type randrOutput struct {
 
 var labwcTransforms = map[string]int{"normal": 0, "90": 90, "180": 180, "270": 270}
 
+// connector is the form of the names the kernel gives the screens, the only
+// ones given to wlopm.
+var connector = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,31}$`)
+
+// Builtin tells whether the screen on this connector is that of the computer,
+// under its lid when it has one.
+func Builtin(name string) bool { return builtin(name) }
+
 func builtin(name string) bool {
 	for _, prefix := range []string{"eDP", "LVDS", "DSI"} {
 		if strings.HasPrefix(name, prefix) {
@@ -156,7 +175,11 @@ func (l *labwcScreens) parseOutputs(data []byte) ([]Output, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var outputs []Output
+	l.builtins = nil
 	for _, r := range list {
+		if builtin(r.Name) && connector.MatchString(r.Name) {
+			l.builtins = append(l.builtins, r.Name)
+		}
 		o := Output{Name: r.Name, Builtin: builtin(r.Name), Enabled: r.Enabled, X: r.Position.X, Y: r.Position.Y,
 			Rotation: labwcTransforms[r.Transform], Scales: labwcScales, Modes: []Mode{}, widthMM: r.PhysicalSize.Width, heightMM: r.PhysicalSize.Height,
 			compositor: r.Scale}
@@ -263,6 +286,8 @@ func (l *labwcScreens) apply(outputs []Output) error {
 	if _, err := oscommand.Run(ctx, wlrRandr, layoutArguments(outputs)...); err != nil {
 		return layoutApplyFailure(ctx, outputs, l.test)
 	}
+	// A layout applied turns every screen of it on.
+	l.shutLid()
 	l.mu.Lock()
 	if l.choices == nil {
 		l.choices = map[string]scaleChoice{}
@@ -633,6 +658,10 @@ func (l *labwcScreens) startWith(name string, args []string, lines func(string))
 	if l.ctx == nil || len(args) == 0 {
 		return
 	}
+	if l.child != nil {
+		l.child(name, args)
+		return
+	}
 	ctx, stop := context.WithCancel(l.ctx)
 	cmd := oscommand.Command(ctx, args[0], args[1:]...)
 	// The child ends with the interface, even when the interface dies.
@@ -693,9 +722,7 @@ func (l *labwcScreens) restartIdle() {
 	session := l.ctx
 	l.mu.Unlock()
 	if session != nil {
-		ctx, cancel := context.WithTimeout(session, 5*time.Second)
-		_, _ = oscommand.Run(ctx, wlopm, "--on", "*")
-		cancel()
+		l.setPower(true)
 	}
 	l.mu.Lock()
 	lock := l.lock
@@ -713,8 +740,54 @@ func (l *labwcScreens) restartIdle() {
 	l.startWith("swayidle", idleArgs(l.screenOff(), lock), lines)
 }
 
+// setPower turns every screen on, but the built-in one under a closed lid;
+// others false, it only turns that one off. The lid is read once the wlopm
+// before has ended: the last state wins, however fast it moves.
+func (l *labwcScreens) setPower(others bool) {
+	l.powerMu.Lock()
+	defer l.powerMu.Unlock()
+	l.mu.Lock()
+	session := l.ctx
+	args := powerArgs(l.lock.lidClosed, others, l.builtins)
+	power := l.power
+	l.mu.Unlock()
+	if session == nil || len(args) == 0 {
+		return
+	}
+	if power == nil {
+		power = func(ctx context.Context, args ...string) { _, _ = oscommand.Run(ctx, wlopm, args...) }
+	}
+	ctx, cancel := context.WithTimeout(session, 5*time.Second)
+	defer cancel()
+	power(ctx, args...)
+}
+
+// shutLid turns the built-in screen off again when the lid is closed, after
+// what turned it on.
+func (l *labwcScreens) shutLid() { l.setPower(false) }
+
+// powerArgs is the command of wlopm for setPower. wlopm keeps the first
+// order that names a screen: those under the lid come before « * », and
+// never light in between.
+func powerArgs(lidClosed, others bool, builtins []string) []string {
+	var args []string
+	if lidClosed {
+		for _, name := range builtins {
+			args = append(args, "--off", name)
+		}
+	}
+	if others {
+		args = append(args, "--on", "*")
+	}
+	return args
+}
+
+// settled follows the screens laid out again, by kanshi after a plug, which
+// turns them all on.
+func (l *labwcScreens) settled() { l.shutLid() }
+
 // idleLine takes a line of swayidle: when the inactivity began, kept here;
-// the others for event.
+// the screens on again; the others for event.
 func (l *labwcScreens) idleLine(line string, event func(string)) {
 	switch line {
 	case "idle":
@@ -727,6 +800,8 @@ func (l *labwcScreens) idleLine(line string, event func(string)) {
 		l.mu.Lock()
 		l.idleSince = time.Time{}
 		l.mu.Unlock()
+	case "on":
+		l.shutLid()
 	default:
 		event(line)
 	}
@@ -742,7 +817,13 @@ func idleArgs(screenOff int, lock idleLock) []string {
 	}
 	args := []string{swayidle, "-w"}
 	if screenOff > 0 {
-		args = append(args, "timeout", strconv.Itoa(screenOff*60), wlopm+" --off '*'", "resume", wlopm+" --on '*'")
+		on := wlopm + " --on '*'"
+		if lock.event != nil {
+			// Not dependent on the interface, which only turns the screen
+			// under a closed lid off again (shutLid).
+			on += "; echo on"
+		}
+		args = append(args, "timeout", strconv.Itoa(screenOff*60), wlopm+" --off '*'", "resume", on)
 	}
 	if lock.minutes > 0 && lock.event != nil {
 		args = append(args, "timeout", strconv.Itoa(idleSeen), "echo idle", "resume", "echo active",
@@ -756,7 +837,9 @@ func idleArgs(screenOff int, lock idleLock) []string {
 }
 
 // setLock changes the inactivity that locks; swayidle starts again only
-// when it changes.
+// when it changes. A lid that opens or closes alone starts it again too,
+// for the screens to turn off later, but never while it counts the
+// inactivity before the lock, which goes on.
 //
 // A delay that shortens, in a public place, applies at once
 // (ARCHITECTURE.md 11.1.3, « Lieu public »): inactive for longer already,
@@ -765,10 +848,16 @@ func (l *labwcScreens) setLock(lock idleLock) {
 	l.mu.Lock()
 	same := l.lock.minutes == lock.minutes && l.lock.awake == lock.awake && (l.lock.event == nil) == (lock.event == nil)
 	shorter := lock.minutes > 0 && lock.minutes < l.lock.minutes && !lock.awake && lock.event != nil
+	lidMoved := l.lock.lidClosed != lock.lidClosed
+	counting := lock.minutes > 0 && !lock.awake
 	idle := l.idleSince
 	l.lock = lock
 	l.mu.Unlock()
-	if same {
+	switch {
+	case same && !lidMoved:
+		return
+	case same && counting:
+		l.setPower(!lock.lidClosed)
 		return
 	}
 	l.restartIdle()
@@ -838,12 +927,24 @@ func (l labwcNight) write(n NightLight) error {
 // in, where the Osixia Atoll bars are drawn.
 func LabwcOutputs() ([]Output, error) { return (&labwcScreens{}).read() }
 
+// Uncovered leaves the built-in screen, under a closed lid, out of the
+// screens on, unless it is the only one: nothing shows there, as on a screen
+// off.
+func Uncovered(on []Output) []Output {
+	if !slices.ContainsFunc(on, func(o Output) bool { return !o.Builtin }) {
+		return on
+	}
+	return slices.DeleteFunc(slices.Clone(on), func(o Output) bool { return o.Builtin })
+}
+
 // PrimarySize gives the size of the display chosen for the primary screen
 // of labwc, the one kept (KeptPrimary), else the built-in one or else the
 // leftmost, saved choice included: a
 // window of another program of the interface takes it (internal/zoom). 1
 // when unknown.
-func PrimarySize() float64 {
+//
+// lidClosed leaves the built-in screen out when another is on.
+func PrimarySize(lidClosed bool) float64 {
 	l := &labwcScreens{state: displaysPath(), choices: map[string]scaleChoice{}}
 	s := l.load()
 	maps.Copy(l.choices, s.ScaleChoices)
@@ -853,6 +954,9 @@ func PrimarySize() float64 {
 		return 1
 	}
 	outputs = slices.DeleteFunc(sorted(sized(outputs)), func(o Output) bool { return !o.Enabled })
+	if lidClosed {
+		outputs = Uncovered(outputs)
+	}
 	if len(outputs) == 0 {
 		return 1
 	}

@@ -122,6 +122,14 @@ func (s *islets) nextSearchUnix() int64 {
 	return u.state.NextSearch(u.startedAt(), s.computerNow()).Unix()
 }
 
+// overdue tells whether the oldest version offered reached the age after
+// which its download no longer waits (updateMaxAge), or that it cannot be
+// told.
+func (u *isletUpdates) overdue(c policy.Computer) bool {
+	p, err := u.state.Current(u.clock(), c)
+	return err != nil || p.Overdue
+}
+
 // planOf is the plan p for the interface, with when to search next.
 func (s *islets) planOf(p isletupdate.Plan) *agentv1.IsletUpdatePlan {
 	out := planResponse(p)

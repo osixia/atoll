@@ -998,6 +998,7 @@ func prepareSpace(pages fs.FS, labwcConfig, barSocket string, start bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	response, failure := agentCall(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
+	screens.lidClosed = response.GetStationLock().GetLidClosed()
 	// The session of the person opens: the start window waits for it to
 	// stop it.
 	if start && response == nil && failure == agentipc.StartOver {
@@ -1285,7 +1286,7 @@ func showStart(pages fs.FS, api *VaultAPI) {
 	// The page at the size chosen for the screen, as the interface.
 	zoom := 1.0
 	if labwc.Running() {
-		zoom = display.PrimarySize()
+		zoom = display.PrimarySize(api.screens.lidClosed)
 	}
 	window := wapp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "vault",
@@ -1505,7 +1506,13 @@ func (v *VaultAPI) tellActivity(ctx context.Context) {
 // plugged in meanwhile has its veil once the interface starts (limit,
 // ARCHITECTURE.md 10.7). The server serves, with one screen too, the
 // power key that labwc tells (osixia-atoll-ui --power-key).
-type startScreensOf struct{ rc, socket string }
+//
+// lidClosed is the lid at the start, as osixia-atoll-agent tells it: the
+// code is asked on a screen one sees.
+type startScreensOf struct {
+	rc, socket string
+	lidClosed  bool
+}
 
 // start draws them until ctx ends; the returned function ends them and
 // waits for their processes. It gives the screen of the window of the start
@@ -1524,8 +1531,11 @@ func (s startScreensOf) start(ctx context.Context, contrast bool, power func()) 
 			log.Printf("start: windows of the screens: %v", err)
 		}
 	}()
-	screens, err := bar.Screens(display.KeptPrimary())
-	if err != nil || len(screens) < 2 {
+	screens, err := bar.Screens(display.KeptPrimary(), s.lidClosed)
+	// One screen beside a closed lid: the window of the start goes there by
+	// the same rules, which it would not without them.
+	beside := s.lidClosed && len(screens) == 1 && !display.Builtin(screens[0].Name)
+	if err != nil || len(screens) < 2 && !beside {
 		return func() {
 			cancel()
 			<-served

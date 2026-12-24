@@ -317,6 +317,8 @@ func main() {
 	// first USB keyboard may pass (vms is set below, before any change can
 	// come but that of the lid).
 	var lidChanged atomic.Pointer[func()]
+	// The download of the system that waits for the lid, set below.
+	var downloadLater atomic.Pointer[func()]
 	// The lock of the computer (station_lock.go): what follows it is set
 	// below, with the network of the islets.
 	var lockChanged atomic.Pointer[func()]
@@ -336,13 +338,13 @@ func main() {
 	}
 	lid := builtin.FollowLid(context.Background(), func(closed bool) {
 		station.Lid(closed)
+		// Told even when the lock stays as it was, locked already.
+		stateChanges.bump()
 		if f := lidChanged.Load(); f != nil {
 			(*f)()
 		}
 	})
-	station.mu.Lock()
-	station.hasLid = lid.Found()
-	station.mu.Unlock()
+	station.knowLid(lid.Found(), lid.Closed)
 	// What the computer lets in before the opening (ARCHITECTURE.md 2.1),
 	// whoever the person chosen.
 	bluetoothBeforeOpening := func() bool { return policies.Computer().BluetoothBeforeOpeningOn() }
@@ -804,7 +806,13 @@ func main() {
 		vms.USB().Recheck()
 		keptInputs.Load().Recheck()
 	}
-	lidChanged.Store(&recheckUSB)
+	lidMoved := func() {
+		recheckUSB()
+		if f := downloadLater.Load(); f != nil {
+			(*f)()
+		}
+	}
+	lidChanged.Store(&lidMoved)
 	// The network card of a device lent goes to the network VM (lend.go).
 	networkNow := vms.Network
 	lendNetwork.Store(&networkNow)
@@ -1091,6 +1099,12 @@ func main() {
 		}
 	}
 	updates.schedule = islet.updates.scheduleSystem
+	// The lid closed and nobody at work, the download of the system waits
+	// for the unlock (ARCHITECTURE.md 11.1.3), unless its oldest age is
+	// reached.
+	updates.away = func() bool { return station.LidAside() && !islet.updates.overdue(policies.Computer()) }
+	downloadWaits := updates.deferDownload
+	downloadLater.Store(&downloadWaits)
 	required := &requiredRetries{changed: stateChanges.bump}
 	followNetwork := func(m *netvm.Manager) {
 		m.InternetRestored = islet.updates.internetRestored
@@ -1894,6 +1908,7 @@ func main() {
 		}
 
 		stateChanges.bump()
+		updates.deferDownload()
 		if err := service.PolicyChanged(ctx); err != nil {
 			log.Printf("network: the lock not applied at once: %v", err)
 		}

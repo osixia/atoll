@@ -417,8 +417,10 @@ func (s *Service) Run(ctx context.Context, changed func()) {
 			late.Reset(settleLate)
 		case <-soon.C:
 			s.refresh()
+			s.settled()
 		case <-late.C:
 			s.refresh()
+			s.settled()
 		case <-tick.C:
 			s.refresh()
 		case <-lost:
@@ -428,6 +430,14 @@ func (s *Service) Run(ctx context.Context, changed func()) {
 				tick.Reset(pollPeriod)
 			}
 		}
+	}
+}
+
+// settled tells a backend that asks for it that the screens were just laid
+// out: after a plug and at the start, never at each reading.
+func (s *Service) settled() {
+	if b, ok := s.screens.(interface{ settled() }); ok {
+		b.settled()
 	}
 }
 
@@ -858,10 +868,11 @@ func (l labwcIdle) setLock(lock idleLock) { l.labwcScreens.setLock(lock) }
 // unlocked. event takes "dim", dimBefore seconds before, for the veils of
 // the warning, "undim" at a key
 // or a click, and "lock". Seen by the compositor, keys and clicks in the
-// islets included; outside labwc, nothing.
-func (s *Service) SetIdleLock(minutes int, awake bool, event func(string)) {
+// islets included; outside labwc, nothing. lidClosed keeps the built-in
+// screen off, the others following their own delay.
+func (s *Service) SetIdleLock(minutes int, awake, lidClosed bool, event func(string)) {
 	if l, ok := s.idle.(locker); ok {
-		l.setLock(idleLock{minutes: minutes, awake: awake, event: event})
+		l.setLock(idleLock{minutes: minutes, awake: awake, lidClosed: lidClosed, event: event})
 	}
 }
 

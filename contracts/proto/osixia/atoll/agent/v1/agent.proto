@@ -2107,6 +2107,9 @@ message StationLock {
   // The computer has a lid, its switch found by osixia-atoll-agent: the delay of
   // the lid closed only means something then.
   bool has_lid = 19;
+  // The lid is closed now, whatever the phase: unlocked on an external
+  // screen, the computer is in use with its lid closed.
+  bool lid_closed = 22;
 }
 
 // LockDelay is a delay of the lock (policy.LockDelay), in minutes: usual,

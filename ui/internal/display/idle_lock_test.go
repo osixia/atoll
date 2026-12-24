@@ -14,7 +14,7 @@ import (
 func TestIdleArgs(t *testing.T) {
 	event := func(string) {}
 	got := strings.Join(idleArgs(5, idleLock{minutes: 10, event: event}), "|")
-	want := swayidle + "|-w|timeout|300|" + wlopm + " --off '*'|resume|" + wlopm + " --on '*'|timeout|60|echo idle|resume|echo active|timeout|570|echo dim|resume|echo undim|timeout|600|echo lock"
+	want := swayidle + "|-w|timeout|300|" + wlopm + " --off '*'|resume|" + wlopm + " --on '*'; echo on|timeout|60|echo idle|resume|echo active|timeout|570|echo dim|resume|echo undim|timeout|600|echo lock"
 	if got != want {
 		t.Fatalf("got %s", got)
 	}

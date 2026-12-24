@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -139,9 +140,14 @@ func onlineSystemSource(ctx context.Context, authorities []byte, pace *systemDow
 // A single operation owns the channel and the hand-off to systemd.
 // Closing a space cancels network work even if the UI has already exited.
 type systemOperations struct {
-	mu                  sync.Mutex
-	cancel              context.CancelFunc
-	transferring        bool
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	transferring bool
+	// away tells that the lid is closed and nobody works: the download in
+	// the background waits. background marks one, waited that it was
+	// stopped for it.
+	away                func() bool
+	background, waited  bool
 	schedule            func(version string, prepared bool) error
 	ready               func(installmedia.Manifest) error
 	changed             func()
@@ -167,6 +173,49 @@ func (s *systemOperations) stopTransfer() {
 	}
 }
 
+// inBackground marks the operation of now as the download of the system from
+// the network, which nobody waits for, unlike a key read or written.
+func (s *systemOperations) inBackground() {
+	s.mu.Lock()
+	s.background = true
+	s.mu.Unlock()
+}
+
+// waits tells whether the download of now must stop until somebody works
+// again, and marks it. Once handed off, the preparation ends as it began.
+func (s *systemOperations) waits() bool { return s.wait(func() {}) }
+
+// deferDownload stops the download of the system once the lid is closed and
+// nobody works: what it has is kept, the interface asks for the rest at the
+// unlock (system_resume.go).
+func (s *systemOperations) deferDownload() { s.wait(func() { s.cancel() }) }
+
+// wait runs stop, under mu, when the download of now must wait.
+func (s *systemOperations) wait(stop func()) bool {
+	s.mu.Lock()
+	background := s.background && s.transferring
+	s.mu.Unlock()
+	// Read apart: away takes the locks of others.
+	if !background || s.away == nil || !s.away() {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.background || !s.transferring {
+		return false
+	}
+	s.waited = true
+	stop()
+	return true
+}
+
+// deferred tells that the operation of now was stopped by the lid.
+func (s *systemOperations) deferred() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waited
+}
+
 func (s *systemOperations) endTransfer() {
 	s.mu.Lock()
 	s.transferring = false
@@ -186,7 +235,7 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration, 
 		cancel()
 		s.mu.Lock()
 		s.cancel = nil
-		s.transferring = false
+		s.transferring, s.background, s.waited = false, false, false
 		s.readBytes, s.keyBytes = 0, 0
 		s.lastNotice = time.Time{}
 		s.mu.Unlock()
@@ -257,12 +306,20 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			return fail("Une mise à jour est déjà en cours.")
 		}
 		defer end()
+		if prepare && r.UsbFile == nil {
+			s.inBackground()
+		}
 		// A preparation begun that fails is written in the audit journal;
-		// reason is the word of what comes next.
+		// reason is the word of what comes next. One that waits for the lid
+		// did not fail.
 		reason := "origin"
 		if prepare {
 			say := fail
 			fail = func(msg string) *agentv1.Response {
+				if s.deferred() {
+					log.Printf("system update: the download waits, the lid closed")
+					return say(msg)
+				}
 				auditSystemUpdate("prepare", r.SystemUpdateVersion, reason)
 				return say(msg)
 			}
@@ -283,7 +340,7 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		valid := func() bool {
 			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) &&
-				(!write || (applied().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low())
+				(!write || (applied().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low()) && !s.waits()
 		}
 		if !valid() {
 			reason = "interrupted"

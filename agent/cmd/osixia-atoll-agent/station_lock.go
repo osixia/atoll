@@ -78,8 +78,9 @@ type stationLock struct {
 	// keyCleared tells whether the key of the vault is out of the memory
 	// (vaults.keyCleared); nil, never.
 	keyCleared func() bool
-	// hasLid: the computer has a lid switch, set once at the start.
-	hasLid bool
+	// hasLid: the computer has a lid switch, set once at the start;
+	// lidClosed: it is closed now (followLid, Lid).
+	hasLid, lidClosed bool
 }
 
 // followAside publishes in the state whether the space is set aside,
@@ -162,7 +163,7 @@ func (l *stationLock) State() *agentv1.StationLock {
 	s := &agentv1.StationLock{Phase: l.phase, Revision: l.revision,
 		OffMinutes: uint32(l.delays.Applied(policy.DelayOff, public)), IdleMinutes: uint32(l.delays.Applied(policy.DelayIdle, public)),
 		StayAwakeMinutes: uint32(l.delays.Applied(policy.DelayAwake, public)),
-		PublicPlace:      public, PublicChosen: place.manual, PublicForced: place.forced, PublicMode: place.mode, PublicAutomatic: place.automatic, HasLid: l.hasLid}
+		PublicPlace:      public, PublicChosen: place.manual, PublicForced: place.forced, PublicMode: place.mode, PublicAutomatic: place.automatic, HasLid: l.hasLid, LidClosed: l.lidClosed}
 	for _, d := range policy.LockDelays {
 		usual, away := l.delays.Value(d, false), l.delays.Value(d, true)
 		s.Delays = append(s.Delays, &agentv1.LockDelay{Name: string(d), Minutes: uint32(usual.Minutes), Most: uint32(usual.Most), Limited: usual.Limited,
@@ -490,10 +491,29 @@ func (l *stationLock) SetDelay(name string, public bool, minutes int) error {
 	return nil
 }
 
+// knowLid takes the lid as osixia-atoll-agent finds it at its start. Closed
+// already, it changes nothing to the lock: the computer may start in a dock.
+// closed is read under mu, so that an event come meanwhile wins (Lid).
+func (l *stationLock) knowLid(found bool, closed func() bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.hasLid, l.lidClosed = found, found && closed()
+}
+
+// LidAside tells whether the lid is closed and nobody works: paused, locked
+// or turning off. Unlocked on an external screen, the computer is in use,
+// its lid closed or not.
+func (l *stationLock) LidAside() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lidClosed && l.phase != agentv1.StationLock_PHASE_UNSPECIFIED
+}
+
 // Lid follows the lid: closed, the islets pause at once and the computer
 // locks a little later; opened before, everything goes on.
 func (l *stationLock) Lid(closed bool) {
 	l.mu.Lock()
+	l.lidClosed = closed
 	switch {
 	case closed && l.phase == agentv1.StationLock_PHASE_UNSPECIFIED:
 		l.set(agentv1.StationLock_PHASE_PAUSED)

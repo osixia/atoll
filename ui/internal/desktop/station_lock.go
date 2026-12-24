@@ -391,7 +391,19 @@ func (a *App) followIdle() {
 		minutes = 0
 	}
 	awake := l.StayAwakeUntil > time.Now().UnixMilli()
-	a.Display.SetIdleLock(minutes, awake, a.idleEvent)
+	a.Display.SetIdleLock(minutes, awake, l.LidClosed, a.idleEvent)
+}
+
+// followLid moves what shows to the other screens while the lid is closed,
+// and back once it opens, as for a screen unplugged (followScreens): on an
+// external screen, the work goes on.
+func (a *App) followLid() {
+	if a.Agent == nil {
+		return
+	}
+	if closed := a.Agent.StationLock().LidClosed; a.lidClosed.Swap(closed) != closed {
+		go a.followScreens()
+	}
 }
 
 // idleEvent takes what the display sees of the inactivity: the veils

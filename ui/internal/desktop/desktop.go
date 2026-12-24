@@ -560,6 +560,7 @@ type App struct {
 	Window           Window
 	ctx              context.Context
 	lockPhase        string                   // the lock of the computer last followed (followLock)
+	lidClosed        atomic.Bool              // the lid last followed (followLid)
 	updateWaits      bool                     // an update refused for want of room waits (followRoom)
 	roomPaused       []string                 // the islets paused for want of room last followed (followRoom)
 	spaceDoor        spaceDoor                // the door on the space of the person (followSpace)
@@ -1429,6 +1430,7 @@ func (a *App) Startup(ctx context.Context) {
 			lockChanged := a.followLock()
 			a.followRoom()
 			a.followIdle()
+			a.followLid()
 			a.followSpace()
 			a.followBattery()
 			a.followPolicy()
@@ -1496,6 +1498,7 @@ func (a *App) Startup(ctx context.Context) {
 		}()
 		// Startup runs on the GTK main loop: the screens are read beside it.
 		go func() {
+			lid := a.lidClosed.Load()
 			screens, err := a.barScreens()
 			if err == nil {
 				a.mu.Lock()
@@ -1512,6 +1515,10 @@ func (a *App) Startup(ctx context.Context) {
 					// The rules are in place: the environments can show.
 					err = a.Environments.SetLayout(ctx, l)
 					a.restore(ctx)
+					// Told meanwhile, the lid was not followed without launcher.
+					if a.lidClosed.Load() != lid {
+						a.followScreens()
+					}
 				}
 			}
 			if err != nil {
@@ -3238,7 +3245,7 @@ func (a *App) passthrough() bool {
 // scale 1 and tells no size.
 func (a *App) barScreens() ([]bar.Screen, error) {
 	primary := a.Preferences.PrimaryScreen()
-	screens, err := bar.Screens(primary)
+	screens, err := bar.Screens(primary, a.lidClosed.Load())
 	if err != nil || a.Display == nil {
 		return screens, err
 	}

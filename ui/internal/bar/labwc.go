@@ -233,13 +233,17 @@ func (s Screen) Zoom() float64 {
 // the host is the one the person chose (preferred, its key), when it is on,
 // else the built-in screen, else the leftmost: an environment without a
 // choice of screens has all of them, this one first, and its bar shows the
-// indicators when no environment is shown.
-func Screens(preferred string) ([]Screen, error) {
+// indicators when no environment is shown. lidClosed leaves the built-in
+// screen out when another is on.
+func Screens(preferred string, lidClosed bool) ([]Screen, error) {
 	outputs, err := display.LabwcOutputs()
 	if err != nil {
 		return nil, err
 	}
 	outputs = slices.DeleteFunc(outputs, func(o display.Output) bool { return !o.Enabled || o.Mode.Width == 0 })
+	if lidClosed {
+		outputs = display.Uncovered(outputs)
+	}
 	slices.SortStableFunc(outputs, func(a, b display.Output) int { return a.X - b.X })
 	primary := slices.IndexFunc(outputs, func(o display.Output) bool { return preferred != "" && o.Key() == preferred })
 	if primary < 0 {

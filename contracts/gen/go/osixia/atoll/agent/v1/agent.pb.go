@@ -8705,7 +8705,10 @@ type StationLock struct {
 	PublicAutomatic bool   `protobuf:"varint,21,opt,name=public_automatic,json=publicAutomatic,proto3" json:"public_automatic,omitempty"`
 	// The computer has a lid, its switch found by osixia-atoll-agent: the delay of
 	// the lid closed only means something then.
-	HasLid        bool `protobuf:"varint,19,opt,name=has_lid,json=hasLid,proto3" json:"has_lid,omitempty"`
+	HasLid bool `protobuf:"varint,19,opt,name=has_lid,json=hasLid,proto3" json:"has_lid,omitempty"`
+	// The lid is closed now, whatever the phase: unlocked on an external
+	// screen, the computer is in use with its lid closed.
+	LidClosed     bool `protobuf:"varint,22,opt,name=lid_closed,json=lidClosed,proto3" json:"lid_closed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8855,6 +8858,13 @@ func (x *StationLock) GetPublicAutomatic() bool {
 func (x *StationLock) GetHasLid() bool {
 	if x != nil {
 		return x.HasLid
+	}
+	return false
+}
+
+func (x *StationLock) GetLidClosed() bool {
+	if x != nil {
+		return x.LidClosed
 	}
 	return false
 }
@@ -12635,7 +12645,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x13optimize_on_battery\x18\b \x01(\bR\x11optimizeOnBattery\x12*\n" +
 	"\x11on_laptop_battery\x18\t \x01(\bR\x0fonLaptopBattery\x12%\n" +
 	"\x0eprofile_failed\x18\n" +
-	" \x01(\bR\rprofileFailed\"\x95\x06\n" +
+	" \x01(\bR\rprofileFailed\"\xb4\x06\n" +
 	"\vStationLock\x12>\n" +
 	"\x05phase\x18\x01 \x01(\x0e2(.osixia.atoll.agent.v1.StationLock.PhaseR\x05phase\x12\x1b\n" +
 	"\tlocked_at\x18\x02 \x01(\x03R\blockedAt\x12\x15\n" +
@@ -12656,7 +12666,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\vpublic_mode\x18\x14 \x01(\tR\n" +
 	"publicMode\x12)\n" +
 	"\x10public_automatic\x18\x15 \x01(\bR\x0fpublicAutomatic\x12\x17\n" +
-	"\ahas_lid\x18\x13 \x01(\bR\x06hasLid\"Q\n" +
+	"\ahas_lid\x18\x13 \x01(\bR\x06hasLid\x12\x1d\n" +
+	"\n" +
+	"lid_closed\x18\x16 \x01(\bR\tlidClosed\"Q\n" +
 	"\x05Phase\x12\x15\n" +
 	"\x11PHASE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fPHASE_PAUSED\x10\x01\x12\x10\n" +

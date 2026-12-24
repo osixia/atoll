@@ -60,7 +60,7 @@ Sur notre ISO, le poste recherche les nouvelles versions autorisées de son syst
 
 `osixia-atoll-agent` enregistre la demande de report et revérifie sa validité selon la configuration courante avant le téléchargement, localement, hors ligne et interface fermée compris ; un réglage de l’interface ne suffit pas. Ni redémarrage ni recul de l’horloge ne remettent à zéro une échéance acquise. Extinction et redémarrage : section [11.1.2](session.md#s11-1-2) ; verrouillage : section [11.1.3](session.md#s11-1-3) ; pas de veille (section [2](../ARCHITECTURE.md#s2)).
 
-**Déclenchement.** L’agent conserve les échéances. L’interface déclenche les recherches et les téléchargements automatiques, même fenêtre masquée. Si son processus s’arrête, aucun nouveau téléchargement automatique ne démarre avant sa relance. À son retour, l’interface reprend les vérifications avec les échéances initiales. Une préparation du système déjà engagée par l’agent peut continuer tant que l’espace reste ouvert.
+**Déclenchement.** L’agent conserve les échéances. L’interface déclenche les recherches et les téléchargements automatiques, même fenêtre masquée. Si son processus s’arrête, aucun nouveau téléchargement automatique ne démarre avant sa relance. À son retour, l’interface reprend les vérifications avec les échéances initiales. Une préparation du système déjà engagée par l’agent peut continuer tant que l’espace reste ouvert, sauf son téléchargement capot fermé (section [11.1.3](session.md#s11-1-3)).
 
 Une fois le report du téléchargement épuisé, le poste télécharge dès que l’interface fonctionne et que les sources sont joignables. Absence de réseau, téléchargement incomplet ou échec restent des états explicites, jamais une réussite ; une tentative ne déclare pas le poste à jour.
 

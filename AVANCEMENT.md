@@ -109,10 +109,6 @@ Vérifier C21 sur une installation réelle. Pour C24, distinguer la portée des 
 - Raccorder à la politique l’autorité privée du serveur, et à la politique et au TPM les certificats clients EAP-TLS, du Wi-Fi d’entreprise et du câble d’entreprise, qui en suit les règles ([§9.5](architecture/reseau.md#s9-5)). Vérifier ce chemin indépendamment des comptes 802.1X et du tunnel IKEv2.
 - Construire la VM du portail captif comme les autres VM système (aujourd’hui un disque Debian de `scripts/vm.sh image portal`).
 
-### Verrouillage et énergie
-
-- Capot fermé, éteindre l’écran et différer les tâches de fond non urgentes ([§11.1.3](architecture/session.md#s11-1-3)).
-
 ### Interface et accessibilité
 
 
@@ -471,6 +467,7 @@ Après une modification de l’agent, déployer les composants correspondants en
 
 ### Énergie et transitions
 
+- **Capot fermé** ([§11.1.3](architecture/session.md#s11-1-3)), sur un portable : l’écran intégré s’éteint à la fermeture et se rallume à la réouverture, aussi après deux gestes rapides ; avec un écran externe ou une station d’accueil, branchés avant puis pendant la fermeture, le code se demande sur l’écran externe, le travail y continue après le déverrouillage, l’écran intégré reste éteint après une touche, l’inactivité et un changement de disposition, et les îlots y reviennent à la réouverture. Refaire en démarrant capot fermé, puis en redémarrant l’agent et l’interface capot fermé. Pendant un téléchargement du système, fermer le capot : il s’arrête, puis reprend où il en était au déverrouillage.
 - Sur un poste d’essai, chronométrer la fermeture avec des îlots ouverts et fermés quand une urgence batterie interrompt un redémarrage demandé ([§10.3](architecture/session.md#s10-3), [§11.1.2](architecture/session.md#s11-1-2)).
 - **Transitions** ([§11.1](architecture/isolation.md#s11-1) et [§11.6](architecture/isolation.md#s11-6)). Vérifier sous GNOME et Windows la reprise sans second verrouillage et la remise à l’heure. Mesurer les bascules à l’ouverture et à la fermeture de la session. Provoquer des échecs de destruction des VM et des retours partiels sur matériel. Tester la lecture et l’écriture avec l’USB tenu par l’ordinateur et par la VM USB.
 - **Énergie** (10.3). Avec l’agent à jour, choisir Performance sur secteur, débrancher, vérifier Économie, choisir Équilibré et rebrancher. Vérifier le retour à Performance dans la barre et sur la page, les deux verrous indépendants et la reprise après redémarrage du service de profils. Sur l’ISO reconstruite, vérifier le refus d’une écriture directe de la session sur le bus système. Essayer aussi sans batterie et sur onduleur.

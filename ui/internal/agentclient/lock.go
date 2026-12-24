@@ -43,7 +43,9 @@ type StationLock struct {
 	PublicAutomatic bool
 	PublicForced    bool
 	// HasLid: the computer has a lid, found by osixia-atoll-agent.
-	HasLid bool
+	// LidClosed: it is closed now, false while osixia-atoll-agent does not
+	// answer: a lid opened meanwhile must not leave its screen dark.
+	HasLid, LidClosed bool
 }
 
 // LockDelay is a delay of the lock (policy.LockDelay), in minutes, usual
@@ -75,7 +77,7 @@ func (c *Client) StationLock() StationLock {
 	}
 	lock := StationLock{Phase: lockPhases[l.Phase], LockedAt: l.LockedAt, OffAt: l.OffAt, OffMinutes: int(l.OffMinutes), SpaceSetAside: l.SpaceSetAside, Instance: c.lockInstance, Revision: l.Revision, VaultKeyCleared: l.VaultKeyCleared,
 		IdleMinutes: int(l.IdleMinutes), StayAwakeUntil: l.StayAwakeUntil, StayAwakeMinutes: int(l.StayAwakeMinutes),
-		PublicMode: l.PublicMode, PublicAutomatic: l.PublicAutomatic, Public: l.PublicPlace, PublicChosen: l.PublicChosen, PublicForced: l.PublicForced, HasLid: l.HasLid}
+		PublicMode: l.PublicMode, PublicAutomatic: l.PublicAutomatic, Public: l.PublicPlace, PublicChosen: l.PublicChosen, PublicForced: l.PublicForced, HasLid: l.HasLid, LidClosed: l.LidClosed && c.state.Available}
 	for _, d := range l.Delays {
 		lock.Delays = append(lock.Delays, LockDelay{Name: d.Name, Minutes: int(d.Minutes), Most: int(d.Most), Limited: d.Limited,
 			PublicMinutes: int(d.PublicMinutes), PublicMost: int(d.PublicMost), PublicLimited: d.PublicLimited})
