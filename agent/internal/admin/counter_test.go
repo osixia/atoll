@@ -123,13 +123,18 @@ func TestAdminCounterInterrupted(t *testing.T) {
 				}
 				return 0, os.ErrClosed
 			}
-			if a.SetInitial(make([]byte, initialSize)) == nil || a.Allowed() {
-				t.Fatal("authorization after error")
+			// The answer lost, the counter read again tells it went up.
+			if err := a.SetInitial(make([]byte, initialSize)); (err == nil) != (tc.delta == 1) || a.Allowed() {
+				t.Fatalf("after error: %v", err)
 			}
 			c.step = nil
 			a, err = OpenCounted(path, c, nil)
-			if tc.delta == 0 {
-				if err != nil || !a.Allowed() || c.n != old {
+			if tc.delta == 1 {
+				if err != nil || len(a.f.Initial) == 0 || a.f.Generation != old+1 {
+					t.Fatalf("counted state lost: %v", err)
+				}
+			} else if tc.delta == 0 {
+				if err != nil || !a.Allowed() || c.n != old+2 {
 					t.Fatalf("previous state lost: %v", err)
 				}
 			} else if !errors.Is(err, ErrRollback) || a.Allowed() {
@@ -159,8 +164,8 @@ func TestAdminCounterUnavailable(t *testing.T) {
 	}
 }
 
-// A temporary file carrying the next generation is never an authority,
-// even when an interruption leaves it behind and the counter matches it.
+// A temporary file carrying the generation of the counter is never an
+// authority: only the next state at its own name is.
 func TestAdminCounterLostPublication(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "admin.json")
@@ -170,11 +175,7 @@ func TestAdminCounterLostPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.step = func() (uint64, error) {
-		files, err := filepath.Glob(filepath.Join(dir, ".admin-*"))
-		if err != nil || len(files) != 1 {
-			t.Fatalf("temporary files %v: %v", files, err)
-		}
-		if err = os.Rename(files[0], filepath.Join(dir, ".admin-leftover")); err != nil {
+		if err := os.Rename(nextPath(path), filepath.Join(dir, ".admin-leftover")); err != nil {
 			t.Fatal(err)
 		}
 		c.n++

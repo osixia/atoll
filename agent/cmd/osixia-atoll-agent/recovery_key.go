@@ -278,6 +278,23 @@ func (k *adminRecovery) dropRotation() error {
 	return nil
 }
 
+// takeLockout gives a TPM whose lockout has none a new authorization under
+// code, checked. A code drawn waiting for the MDM would not read it: it is
+// dropped first, durably, and drawn again by used. A cut in between leaves
+// the code of now alone, the authorization set at its next check; the other
+// way round, the MDM could confirm a code that loses it. Not dropped,
+// nothing is set. With k.lockoutMu held.
+func (k *adminRecovery) takeLockout(code string) {
+	if !k.lockout.free() {
+		return
+	}
+	if err := k.dropRotation(); err != nil {
+		log.Printf("administrator: code drawn not dropped, TPM lockout not set: %v", err)
+		return
+	}
+	k.lockout.take(k.administrator.RecoveryPublic(), code)
+}
+
 // used follows a use of the administrator code, checked (ARCHITECTURE.md
 // 12.10, « Rotation du code sur un poste géré »): on a computer managed by
 // an MDM, a new code is drawn, sealed for the MDM, beside the code of now,
@@ -467,13 +484,7 @@ func withRecoveryKey(call func(context.Context, *agentv1.Request) *agentv1.Respo
 			if response.GetError() == "" && k.administrator.State().Open && k.administrator.State().Protected {
 				k.mu.Lock()
 				k.lockoutMu.Lock()
-				// A new value the TPM took: a code drawn waiting for the MDM
-				// no longer reads it, dropped, drawn again below.
-				if k.lockout.take(k.administrator.RecoveryPublic(), code) {
-					if err := k.dropRotation(); err != nil {
-						log.Printf("administrator: code drawn not dropped: %v", err)
-					}
-				}
+				k.takeLockout(code)
 				k.lockoutMu.Unlock()
 				if k.lockout.counting() {
 					if err := k.endWait(code); err != nil {

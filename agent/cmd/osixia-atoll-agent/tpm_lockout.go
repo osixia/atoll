@@ -130,6 +130,20 @@ func (l *tpmLockout) state() tpmseal.Lockout {
 // osixia-atoll-agent sets it.
 func (l *tpmLockout) held() bool { return l.state().Protected }
 
+// free tells that the TPM answers and its lockout has no authorization, so
+// that take may give it one.
+func (l *tpmLockout) free() bool {
+	if l == nil || tpmHeld {
+		return false
+	}
+	state, err := l.tpm.Lockout()
+	if err != nil {
+		log.Printf("TPM lockout: %v", err)
+		return false
+	}
+	return !state.Protected
+}
+
 // counting tells whether the TPM counts wrong values that the
 // authorization may clear: it is held and counts some.
 func (l *tpmLockout) counting() bool {
@@ -254,13 +268,12 @@ func (l *tpmLockout) forget(handle uint32, auth, value []byte) {
 // take gives a TPM whose lockout has none a new authorization, kept in an
 // index under code first: an administrator code just set or checked, its
 // recovery key public. Without it, or failing, nothing: the code of a
-// vault stays long. It tells whether the TPM took a new value: a change
-// of the code waiting for the MDM no longer holds it then
-// (adminRecovery.used).
-func (l *tpmLockout) take(public []byte, code string) bool {
+// vault stays long. No change of the code may be waiting for the MDM, its
+// index removed here (adminRecovery.takeLockout).
+func (l *tpmLockout) take(public []byte, code string) {
 	// Nor while the first start may still clear the TPM (tpm_held.go).
 	if l == nil || tpmHeld || public == nil || code == "" || l.held() {
-		return false
+		return
 	}
 	l.tidy(public)
 	// An index of this administrator holds a value the TPM did not take (a
@@ -268,7 +281,7 @@ func (l *tpmLockout) take(public []byte, code string) bool {
 	handle, ok, err := l.find(public)
 	if err != nil {
 		log.Printf("TPM lockout: not set: %v", err)
-		return false
+		return
 	}
 	for _, free := range lockoutIndexes {
 		if ok {
@@ -280,26 +293,26 @@ func (l *tpmLockout) take(public []byte, code string) bool {
 	}
 	if !ok {
 		log.Printf("TPM lockout: not set: no index free")
-		return false
+		return
 	}
 	data := make([]byte, tpmseal.IndexSize)
 	defer clear(data)
 	if _, err := rand.Read(data[:lockoutSize]); err != nil {
 		log.Printf("TPM lockout: not drawn: %v", err)
-		return false
+		return
 	}
 	auth := lockoutIndexAuth(code)
 	defer clear(auth)
 	if err := l.tpm.DefineIndex(handle, lockoutMark(public), auth, data); err != nil {
 		log.Printf("TPM lockout: not kept: %v", err)
-		return false
+		return
 	}
 	value := data[:lockoutSize]
 	if err := l.tpm.ChangeLockout(nil, value); err != nil {
 		log.Printf("TPM lockout: not set: %v", err)
 		// Refused, or taken before a cut of the answer: known at the
 		// next reading of the index.
-		return true
+		return
 	}
 	// The limit of the TPM, set by the authorization just put; failing, the
 	// one it had stays, a PIN only if it is strict enough (vault_pin.go).
@@ -309,7 +322,6 @@ func (l *tpmLockout) take(public []byte, code string) bool {
 	log.Printf("TPM lockout: set")
 	l.forbidClear(value)
 	l.changed()
-	return true
 }
 
 // forbidClear forbids the clear of the TPM by the authorization auth of

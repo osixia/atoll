@@ -94,6 +94,9 @@ type file struct {
 	// identifier of the one that gave the code of now (rotation.go).
 	Pending *pendingCode `json:"pending,omitempty"`
 	CodeID  []byte       `json:"codeId,omitempty"`
+	// Discarded tells that a next state was discarded and that the number
+	// after this one is still to be passed (next.go).
+	Discarded bool `json:"discarded,omitempty"`
 }
 type Admin struct {
 	counted          bool
@@ -209,7 +212,11 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 		}
 		a.generation = n
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := readState(path)
+	pending := false
+	if c != nil {
+		f, err, pending = a.resume(f, err)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		if a.generation != 0 {
 			return bad(ErrRollback)
@@ -224,7 +231,7 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 		// The first NV increment can start above one. Establish the base
 		// before preparing the first transaction. A lost base is fail-closed.
 		if c != nil {
-			n, e := c.Increment()
+			n, e := a.increment()
 			if e != nil {
 				return bad(e)
 			}
@@ -239,26 +246,7 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 	} else if err != nil {
 		return bad(err)
 	} else {
-		info, e := f.Stat()
-		if e != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
-			f.Close()
-			return bad(errors.New("administrator state must be a bounded regular file"))
-		}
-		data, e := io.ReadAll(io.LimitReader(f, maxFile+1))
-		f.Close()
-		if e != nil || len(data) > maxFile {
-			return bad(errors.New("administrator state not readable"))
-		}
-		d := json.NewDecoder(bytes.NewReader(data))
-		d.DisallowUnknownFields()
-		var tail any
-		if d.Decode(&a.f) != nil || d.Decode(&tail) != io.EOF || a.f.Version != version || a.f.Refused < 0 || a.f.Refused > maxRefused || a.f.Key != nil && !a.f.Key.Valid() || a.f.Key == nil && len(a.f.Initial) == 0 && a.f.Refused != 0 ||
-			len(a.f.Initial) != 0 && (a.f.Key != nil || !validInitial(a.f.Initial)) ||
-			a.f.Pending != nil && (a.f.Key == nil || !a.f.Pending.valid() || a.f.Key.Kind != a.f.Pending.Key.Kind) ||
-			len(a.f.CodeID) != 0 && (a.f.Key == nil || len(a.f.CodeID) != orgfile.AdministratorCodeID) {
-			return bad(errors.New("administrator protection invalid or obsolete"))
-		}
-		a.f.LegacyLockout, a.f.LegacyFormerLockout, a.f.LegacyKeys = nil, nil, nil
+		a.f = f
 	}
 	if c == nil && a.f.Generation != 0 {
 		a.counted = true
@@ -270,12 +258,20 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 	if a.f.Generation != a.generation {
 		return bad(ErrRollback)
 	}
+	if c != nil {
+		if pending || a.f.Discarded {
+			if err := a.discard(); err != nil {
+				return bad(err)
+			}
+		}
+		a.tidy()
+	}
 	// Write the marker only after the initial state has been committed.
 	marker := "2\n"
 	if c != nil {
 		marker = countedMarker
 	}
-	if err := writeFile(path+".initialized", []byte(marker), nil); err != nil {
+	if err := writeFile(path+".initialized", []byte(marker)); err != nil {
 		return bad(err)
 	}
 	if a.f.Refused >= freeTries {
@@ -283,6 +279,36 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 	}
 	return a, nil
 }
+
+// readState reads the state at path strictly: os.ErrNotExist without one.
+func readState(path string) (file, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return file{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
+		return file{}, errors.New("administrator state must be a bounded regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
+	if err != nil || len(data) > maxFile {
+		return file{}, errors.New("administrator state not readable")
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	var s file
+	var tail any
+	if d.Decode(&s) != nil || d.Decode(&tail) != io.EOF || s.Version != version || s.Refused < 0 || s.Refused > maxRefused || s.Key != nil && !s.Key.Valid() || s.Key == nil && len(s.Initial) == 0 && s.Refused != 0 ||
+		len(s.Initial) != 0 && (s.Key != nil || !validInitial(s.Initial)) ||
+		s.Pending != nil && (s.Key == nil || !s.Pending.valid() || s.Key.Kind != s.Pending.Key.Kind) ||
+		len(s.CodeID) != 0 && (s.Key == nil || len(s.CodeID) != orgfile.AdministratorCodeID) {
+		return file{}, errors.New("administrator protection invalid or obsolete")
+	}
+	s.LegacyLockout, s.LegacyFormerLockout, s.LegacyKeys = nil, nil, nil
+	return s, nil
+}
+
 func waitAfter(n int) time.Duration { return min(firstWait<<min(max(n-freeTries, 0), 7), maxWait) }
 func (a *Admin) state() State {
 	s := State{Protected: a.blocked || a.f.Key != nil || len(a.f.Initial) != 0}
@@ -702,7 +728,6 @@ func (a *Admin) Change(current, next string, hasVaults bool, keep func(print str
 }
 
 func (a *Admin) save() (err error) {
-	var commit func() error
 	if a.counter != nil {
 		// After a failed increment or rename the old state may no longer
 		// be current. Never retry from memory or grant temporary access.
@@ -716,16 +741,6 @@ func (a *Admin) save() (err error) {
 			return ErrUnavailable
 		}
 		a.f.Generation = a.generation + 1
-		commit = func() error {
-			n, e := a.counter.Increment()
-			if e != nil {
-				return e
-			}
-			if n != a.f.Generation {
-				return ErrRollback
-			}
-			return nil
-		}
 	}
 	b, err := json.Marshal(a.f)
 	if err != nil {
@@ -734,14 +749,21 @@ func (a *Admin) save() (err error) {
 	if len(b) > maxFile {
 		return ErrUnavailable
 	}
-	if err = writeFile(a.path, b, commit); err != nil {
+	if a.counter != nil {
+		err = a.commit(b)
+	} else {
+		err = writeFile(a.path, b)
+	}
+	if err != nil {
 		return err
 	}
 	a.generation = a.f.Generation
 	return nil
 }
 
-func writeFile(path string, b []byte, commit func() error) error {
+// writeFile replaces path by b, for root alone, durable once it returns.
+// Its temporary file is never read, even left by a cut.
+func writeFile(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -763,22 +785,8 @@ func writeFile(path string, b []byte, commit func() error) error {
 	if err != nil {
 		return err
 	}
-	// A failure preparing the file leaves the counter untouched.
-	// Advance it before publication. A crash in this window can leave
-	// the old file behind the TPM: require intervention in that case.
-	// Never adopt a leftover temporary file on restart.
-	if commit != nil {
-		if err = commit(); err != nil {
-			return err
-		}
-	}
 	if err = os.Rename(f.Name(), path); err != nil {
 		return err
 	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return syncDir(dir)
 }
