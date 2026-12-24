@@ -25,6 +25,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/devicesign"
 	mdmexchangev1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmexchange/v1"
+	"github.com/osixia/atoll/contracts/mdmexchange/wire"
 	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/strict"
 	"google.golang.org/protobuf/proto"
@@ -32,11 +33,11 @@ import (
 
 const (
 	// Path is where the exchange is posted, under the origin of the MDM.
-	Path = "/device/v1/exchange"
+	Path = wire.Path
 	// Version of the protocol.
 	Version = 1
 	// Max bounds the message and its answer, closed.
-	Max = 2 << 20
+	Max = wire.Max
 	// ChallengeSize is that of Answer.challenge.
 	ChallengeSize = 32
 

@@ -156,7 +156,7 @@ l’inclure. Elle ne télécharge aucune licence.
 | `osixia-atoll-recover` | programme privilégié de récupération, règle polkit et entrée de menu, en session ajoutée uniquement (ARCHITECTURE.md, section 13.4) | une fois (statique) |
 | `osixia-atoll-guest-gateway` | passerelle des invités, son compte et son unité durcie | une fois (statique) |
 | `osixia-atoll-ui` | `osixia-atoll-ui` avec son frontend | par version de distribution |
-| `osixia-atoll-fetch` | téléchargeur confiné des catalogues et des îlots, pour l’interface et l’outil de création, aussi utilisable hors d’Atoll. Téléchargement du système codé, MDM cible (ARCHITECTURE.md, section 5) | une fois (statique) |
+| `osixia-atoll-fetch` | téléchargeur confiné des catalogues et des îlots, pour l’interface et l’outil de création, aussi utilisable hors d’Atoll. Il télécharge aussi le système et porte les échanges avec le MDM pour l’agent (ARCHITECTURE.md, section 5) | une fois (statique) |
 | `osixia-atoll-viewer` | visionneuse des îlots | par version de distribution |
 | `osixia-atoll-session` | session : configuration labwc, entrée du gestionnaire de connexion | une fois |
 | `osixia-atoll-vm-usb`, `-vm-net`, `-vm-fw`, `-vm-vpn`, `-vm-bt`, `-vm-portal` | une image de VM système par paquet, avec son agent | une fois |

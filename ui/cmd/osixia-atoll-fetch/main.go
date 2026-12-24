@@ -49,24 +49,6 @@ func main() {
 	os.Exit(run())
 }
 
-// Descriptor 3 is a private channel in this mode, never a download file.
-// The peer credentials alone cannot authorize use of the computer's identity.
-func runMDM() error {
-	const fd = 3
-	if !agentChannel(fd) {
-		return errors.New("missing private agent channel")
-	}
-	if os.Geteuid() == 0 {
-		return errors.New("MDM transport must run unprivileged")
-	}
-	if _, err := fetch.Confine(0); err != nil {
-		return err
-	}
-	// No network or signing request until the device API and its
-	// authentication protocol are defined (ARCHITECTURE.md 6.1.1, 7.3).
-	return errors.New("MDM exchange unavailable")
-}
-
 func agentChannel(fd int) bool {
 	addr, err := unix.Getpeername(fd)
 	if _, ok := addr.(*unix.SockaddrUnix); err != nil || !ok {
@@ -152,6 +134,8 @@ func check() int {
 	try("start a program", syscall.Exec("/bin/true", []string{"true"}, nil))
 	_, err = syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
 	try("unix socket", err)
+	_, err = syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, unix.IPPROTO_MPTCP)
+	try("MPTCP socket", err)
 	if confined.Network {
 		// Landlock refuses the connection before any packet.
 		_, err = net.Dial("tcp", "127.0.0.1:80")

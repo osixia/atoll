@@ -20,9 +20,10 @@ import (
 //   - Landlock: no file opened, but the few the resolver of names reads; a
 //     TCP connection only to port 443 (and 53, names over TCP); no signal
 //     nor abstract socket outside of itself;
-//   - seccomp: sockets of Internet only (no socket of this computer, as the
-//     session bus), no program started, no other process watched, no
-//     io_uring, which seccomp would not see.
+//   - seccomp: TCP and UDP sockets of Internet only (no socket of this
+//     computer, as the session bus, nor MPTCP, which Landlock does not
+//     see), no program started, no other process watched, no io_uring,
+//     which seccomp would not see.
 //
 // Each holds for every thread, at once, and for good: no_new_privs first.
 
@@ -39,13 +40,25 @@ var Readable = []string{"/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"}
 // Confined tells what holds once Confine returns.
 type Confined struct {
 	Landlock int  // its version, 0 without it
-	Network  bool // only port 443 and 53
+	Network  bool // only the ports given and 53
 }
 
 // Confine confines the process for good, its file to write of size at
 // most fileSize already open. Without Landlock, which some systems lack,
 // the rest holds: Confined says it.
-func Confine(fileSize int64) (Confined, error) {
+func Confine(fileSize int64) (Confined, error) { return confine(fileSize, 443) }
+
+// ConfineMDM is Confine for the exchange with the MDM: no file to write,
+// connections to port instead of 443, and Landlock required for it.
+func ConfineMDM(port uint16) error {
+	c, err := confine(0, port)
+	if err == nil && !c.Network {
+		err = errors.New("network confinement unavailable")
+	}
+	return err
+}
+
+func confine(fileSize int64, port uint16) (Confined, error) {
 	for _, l := range []struct {
 		resource int
 		value    uint64
@@ -57,7 +70,7 @@ func Confine(fileSize int64) (Confined, error) {
 	if _, _, errno := syscall.AllThreadsSyscall6(syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0); errno != 0 {
 		return Confined{}, fmt.Errorf("no_new_privs: %w", errno)
 	}
-	c, err := landlock()
+	c, err := landlock(port)
 	if err != nil {
 		return Confined{}, fmt.Errorf("landlock: %w", err)
 	}
@@ -95,7 +108,7 @@ type landlockNetPort struct {
 
 const landlockRuleNetPort = 2
 
-func landlock() (Confined, error) {
+func landlock(port uint16) (Confined, error) {
 	v, _, errno := syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
 	if errno != 0 {
 		if errors.Is(errno, syscall.ENOSYS) || errors.Is(errno, syscall.EOPNOTSUPP) {
@@ -133,7 +146,7 @@ func landlock() (Confined, error) {
 		}
 	}
 	if version >= 4 {
-		for _, port := range []uint64{443, 53} {
+		for _, port := range []uint64{uint64(port), 53} {
 			rule := landlockNetPort{allowed: unix.LANDLOCK_ACCESS_NET_CONNECT_TCP, port: port}
 			if _, _, errno := syscall.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, fd, landlockRuleNetPort, uintptr(unsafe.Pointer(&rule)), 0, 0, 0); errno != 0 {
 				return Confined{}, fmt.Errorf("port %d: %w", port, errno)
@@ -158,6 +171,7 @@ const (
 	offsetNr   = 0
 	offsetArch = 4
 	offsetArg0 = 16 // its low half, on these little-endian machines
+	offsetArg2 = 32
 )
 
 var auditArch = map[string]uint32{"amd64": 0xc000003e, "arm64": 0xc00000b7}
@@ -171,18 +185,40 @@ var denied = []uintptr{
 	unix.SYS_PERF_EVENT_OPEN, unix.SYS_OPEN_BY_HANDLE_AT, unix.SYS_NAME_TO_HANDLE_AT, unix.SYS_PIDFD_GETFD,
 }
 
-func seccomp() error {
+// connecting are those that reach another address, or let one in: once
+// connected, the exchange with the MDM needs none. sendto and its like
+// name an address too, and may open a TCP connection by themselves.
+var connecting = []uintptr{
+	unix.SYS_SOCKET, unix.SYS_CONNECT, unix.SYS_BIND, unix.SYS_LISTEN, unix.SYS_ACCEPT, unix.SYS_ACCEPT4,
+	unix.SYS_SENDTO, unix.SYS_SENDMSG, unix.SYS_SENDMMSG,
+}
+
+// KeepConnections refuses for good any connection but those already open.
+func KeepConnections() error {
+	program, err := refusing(connecting)
+	if err != nil {
+		return err
+	}
+	return install(append(program, ret(seccompRetAllow)))
+}
+
+func load(offset uint32) unix.SockFilter {
+	return unix.SockFilter{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: offset}
+}
+
+func ret(v uint32) unix.SockFilter { return unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: v} }
+
+// equal skips the next instruction unless the value is v.
+func equal(v uint32) unix.SockFilter {
+	return unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: v, Jt: 0, Jf: 1}
+}
+
+// refusing begins a filter that refuses calls, the number of the call still
+// loaded after them.
+func refusing(calls []uintptr) ([]unix.SockFilter, error) {
 	arch, ok := auditArch[runtime.GOARCH]
 	if !ok {
-		return fmt.Errorf("no filter for %s", runtime.GOARCH)
-	}
-	load := func(offset uint32) unix.SockFilter {
-		return unix.SockFilter{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: offset}
-	}
-	ret := func(v uint32) unix.SockFilter { return unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: v} }
-	// equal skips the next instruction unless the value is v.
-	equal := func(v uint32) unix.SockFilter {
-		return unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: v, Jt: 0, Jf: 1}
+		return nil, fmt.Errorf("no filter for %s", runtime.GOARCH)
 	}
 	program := []unix.SockFilter{
 		load(offsetArch),
@@ -195,21 +231,41 @@ func seccomp() error {
 			unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JGE | unix.BPF_K, K: x32Bit, Jt: 0, Jf: 1},
 			ret(seccompRetKillProcess))
 	}
-	for _, nr := range denied {
+	for _, nr := range calls {
 		program = append(program, equal(uint32(nr)), ret(seccompRetErrno|uint32(unix.EPERM)))
 	}
-	// socket(): Internet only.
+	return program, nil
+}
+
+func seccomp() error {
+	program, err := refusing(denied)
+	if err != nil {
+		return err
+	}
+	// socket(): Internet only, TCP and UDP.
 	program = append(program,
 		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: uint32(unix.SYS_SOCKET), Jt: 1, Jf: 0},
 		ret(seccompRetAllow),
 		load(offsetArg0),
-		equal(unix.AF_INET), ret(seccompRetAllow),
-		equal(unix.AF_INET6), ret(seccompRetAllow),
+		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.AF_INET, Jt: 2, Jf: 0},
+		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.AF_INET6, Jt: 1, Jf: 0},
 		ret(seccompRetErrno|uint32(unix.EAFNOSUPPORT)),
+		load(offsetArg2),
+		equal(0), ret(seccompRetAllow),
+		equal(unix.IPPROTO_TCP), ret(seccompRetAllow),
+		equal(unix.IPPROTO_UDP), ret(seccompRetAllow),
+		ret(seccompRetErrno|uint32(unix.EPROTONOSUPPORT)),
 	)
+	return install(program)
+}
+
+func install(program []unix.SockFilter) error {
 	prog := unix.SockFprog{Len: uint16(len(program)), Filter: &program[0]}
-	if _, _, errno := syscall.Syscall(unix.SYS_SECCOMP, seccompSetModeFilter, seccompFilterTsync, uintptr(unsafe.Pointer(&prog))); errno != 0 {
+	// Not 0 without an error: the thread that could not take the filter.
+	if thread, _, errno := syscall.Syscall(unix.SYS_SECCOMP, seccompSetModeFilter, seccompFilterTsync, uintptr(unsafe.Pointer(&prog))); errno != 0 {
 		return errno
+	} else if thread != 0 {
+		return fmt.Errorf("thread %d not confined", thread)
 	}
 	runtime.KeepAlive(program)
 	return nil

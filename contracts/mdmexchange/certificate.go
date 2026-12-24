@@ -11,6 +11,8 @@ import (
 	"math/big"
 	"net/url"
 	"time"
+
+	"github.com/osixia/atoll/contracts/mdmexchange/wire"
 )
 
 const (
@@ -20,7 +22,7 @@ const (
 	// be apart.
 	ClockMargin = 5 * time.Minute
 	// MaxCertificate bounds it.
-	MaxCertificate = 2 << 10
+	MaxCertificate = wire.MaxCertificate
 )
 
 // ErrClock refuses a certificate valid in all but its dates: the clock of

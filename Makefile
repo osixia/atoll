@@ -177,9 +177,10 @@ check-gateway-deps:
 	if [ -n "$$bad" ]; then echo "osixia-atoll-guest-gateway: unexpected dependencies:"; echo "$$bad"; exit 1; fi
 
 # The downloader reads what servers send: the standard library, x/sys for
-# its confinement, strict JSON and the bounded system download protocol.
+# its confinement, strict JSON and the bounded protocols of the agent, never
+# the cryptography of the messages of the MDM (contracts/mdmexchange).
 check-fetch-deps:
-	@bad=$$(CGO_ENABLED=0 $(GO) list -deps ./ui/cmd/osixia-atoll-fetch | grep '\.' | grep -v -E '^(crypto/internal/|golang\.org/x/sys/unix|google\.golang\.org/protobuf/|github\.com/osixia/atoll/contracts/(strictjson|strict|frame|systemfetch|gen/go/osixia/atoll/systemfetch/v1)$$|github\.com/osixia/atoll/ui/(cmd/osixia-atoll-fetch|internal/fetch)$$|vendor/)'); \
+	@bad=$$(CGO_ENABLED=0 $(GO) list -deps ./ui/cmd/osixia-atoll-fetch | grep '\.' | grep -v -E '^(crypto/internal/|golang\.org/x/sys/unix|google\.golang\.org/protobuf/|github\.com/osixia/atoll/contracts/(strictjson|strict|frame|systemfetch|mdmfetch|mdmexchange/wire|gen/go/osixia/atoll/(systemfetch|mdmfetch)/v1)$$|github\.com/osixia/atoll/ui/(cmd/osixia-atoll-fetch|internal/fetch)$$|vendor/)'); \
 	if [ -n "$$bad" ]; then echo "osixia-atoll-fetch: unexpected dependencies:"; echo "$$bad"; exit 1; fi
 
 # Main workflow: prepare what changed, then reload the development session or

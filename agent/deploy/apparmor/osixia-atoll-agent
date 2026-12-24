@@ -158,10 +158,12 @@ profile osixia-atoll-agent flags=(complain, attach_disconnected, mediate_deleted
   /var/lib/osixia-atoll/vaults/.export-*/{,**} r,
 
   # The sockets it joins: the service of the vaults, the private DNS, the
-  # system fetch, libvirt and its channels, systemd's notification.
+  # system fetch, the exchange with the MDM, libvirt and its channels,
+  # systemd's notification.
   /run/osixia-atoll-vault.sock rw,
   /run/osixia-atoll-dns.sock rw,
   /run/osixia-atoll-system-fetch.sock rw,
+  /run/osixia-atoll-mdm-fetch.sock rw,
   /run/libvirt/{,**} rw,
   /var/lib/libvirt/qemu/{,**} r,
   /var/lib/libvirt/qemu/channel/** rw,

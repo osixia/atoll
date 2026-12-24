@@ -1,0 +1,12 @@
+[Unit]
+Description=Osixia Atoll exchanges with the MDM
+ConditionKernelCommandLine=!osixia-atoll.install
+
+[Socket]
+ListenStream=/run/osixia-atoll-mdm-fetch.sock
+SocketMode=0600
+SocketUser=root
+SocketGroup=root
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes

@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package osixia.atoll.mdmfetch.v1;
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmfetch/v1;mdmfetchv1";
+
+// One exchange with the MDM, over the private channel between
+// osixia-atoll-agent and osixia-atoll-fetch --mdm (ARCHITECTURE.md 5,
+// 6.1.1): each message once, in this order.
+
+// Start is from the agent: the only server to reach, and the only authority
+// that vouches for its certificate, in DER.
+message Start {
+  string origin = 1;
+  bytes authority = 2;
+}
+
+// Key is the public part of the key drawn for this exchange, an
+// uncompressed P-256 point.
+message Key {
+  bytes public = 1;
+}
+
+// Message is from the agent: the certificate it made for that key, in DER,
+// and the message closed for the MDM.
+message Message {
+  bytes certificate = 1;
+  bytes sealed = 2;
+}
+
+// Result ends the exchange. Nothing in it is a text of the server.
+message Result {
+  Outcome outcome = 1;
+  // With OUTCOME_ANSWERED, closed for the agent.
+  bytes answer = 2;
+  // With OUTCOME_BUSY, 0 when the server does not say.
+  uint32 after_seconds = 3;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_ANSWERED = 1;
+  // No connection, or lost before the end of the answer.
+  OUTCOME_UNREACHABLE = 2;
+  // The authority does not vouch for the certificate of the server.
+  OUTCOME_SERVER = 3;
+  // The clocks of the computer and of the MDM are too far apart.
+  OUTCOME_CLOCK = 4;
+  OUTCOME_BUSY = 5;
+  // The message for the MDM, or its answer.
+  OUTCOME_TOO_LARGE = 6;
+  OUTCOME_REFUSED = 7;
+}

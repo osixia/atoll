@@ -1,0 +1,40 @@
+[Unit]
+Description=Osixia Atoll exchange with the MDM
+ConditionKernelCommandLine=!osixia-atoll.install
+BindsTo=osixia-atoll-agent.service
+After=osixia-atoll-agent.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-fetch --mdm
+# The connection of the agent is descriptor 3 (sd_listen_fds).
+StandardInput=null
+StandardOutput=null
+StandardError=journal
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=-/var/lib/osixia-atoll -/run/osixia-atoll
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+MemoryDenyWriteExecute=yes
+ProtectProc=invisible
+LimitCORE=0
+TasksMax=32
+MemoryMax=128M
+# Beyond the limit the program keeps itself (mdmfetch.Timeout).
+RuntimeMaxSec=6min
+TimeoutStopSec=5s

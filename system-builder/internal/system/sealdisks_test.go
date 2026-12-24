@@ -13,7 +13,7 @@ func TestDisksSealedByTheirOwnUnitBeforeTheAgent(t *testing.T) {
 		files[f.Path] = f
 	}
 	agent := files["usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf"].Content
-	for _, want := range []string{"\nWants=osixia-atoll-system-fetch.socket osixia-atoll-dbx.service " + sealDisksUnit + "\n", "\nAfter=osixia-atoll-system-fetch.socket " + sealDisksUnit + "\n"} {
+	for _, want := range []string{"\nWants=osixia-atoll-system-fetch.socket osixia-atoll-mdm-fetch.socket osixia-atoll-dbx.service " + sealDisksUnit + "\n", "\nAfter=osixia-atoll-system-fetch.socket osixia-atoll-mdm-fetch.socket " + sealDisksUnit + "\n"} {
 		if !strings.Contains(agent, want) {
 			t.Errorf("agent without %q: %q", want, agent)
 		}

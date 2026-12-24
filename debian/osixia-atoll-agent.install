@@ -10,6 +10,8 @@ agent/deploy/osixia-atoll-dns.socket usr/lib/systemd/system/
 agent/deploy/osixia-atoll-dns@.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-system-fetch.socket usr/lib/systemd/system/
 agent/deploy/osixia-atoll-system-fetch@.service usr/lib/systemd/system/
+agent/deploy/osixia-atoll-mdm-fetch.socket usr/lib/systemd/system/
+agent/deploy/osixia-atoll-mdm-fetch@.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-system-prepare.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-system-release.service usr/lib/systemd/system/
 agent/deploy/osixia-atoll-system-stage.service usr/lib/systemd/system/

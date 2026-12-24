@@ -824,8 +824,8 @@ func treeFiles(public, osRelease string) []treeFile {
 		// (osixia-atoll-dbx.service). The USB controllers kept for the USB
 		// VM before, by a unit of its own, ahead of the lock of the modules
 		// (modulesLockFiles).
-		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket osixia-atoll-dbx.service " + sealDisksUnit + "\n" +
-			"After=osixia-atoll-system-fetch.socket " + sealDisksUnit + "\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n"},
+		{Path: "usr/lib/systemd/system/osixia-atoll-agent.service.d/osixia-atoll-iso.conf", Content: "[Unit]\nWants=osixia-atoll-system-fetch.socket osixia-atoll-mdm-fetch.socket osixia-atoll-dbx.service " + sealDisksUnit + "\n" +
+			"After=osixia-atoll-system-fetch.socket osixia-atoll-mdm-fetch.socket " + sealDisksUnit + "\n[Service]\nType=notify\nEnvironment=OSIXIA_ATOLL_INSTALLATION=iso\n"},
 		// At the first start the TPM cleared and root sealed again by its
 		// key, then root bound to Secure Boot once it is active under the
 		// product's keys (diskseal.go of the agent, ARCHITECTURE.md 6.0.1,
