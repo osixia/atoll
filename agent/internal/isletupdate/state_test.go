@@ -556,3 +556,39 @@ func TestReturnAfterDownloadDeferral(t *testing.T) {
 		t.Fatalf("deferral renewed: %v", err)
 	}
 }
+
+// The MDM asks for a search now: at once, across a restart, but never in
+// the minute that follows a failure.
+func TestSearchAsked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	c := policy.Computer{}
+	none := func(time.Duration) time.Duration { return 0 }
+	s := OpenState(path)
+	if _, err := s.Searched(day0, true, c, none); err != nil {
+		t.Fatal(err)
+	}
+	now := day0.Add(time.Hour)
+	if err := s.SearchAsked(now); err != nil {
+		t.Fatal(err)
+	}
+	if got := OpenState(path).NextSearch(day0, c); !got.Equal(now) {
+		t.Fatalf("not at once: %v", got)
+	}
+	// Asked again while it runs: its end answers both.
+	if err := s.SearchAsked(now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := s.Searched(now.Add(time.Minute), true, c, none); err != nil || !s.NextSearch(day0, c).Equal(next) || !next.After(now.Add(time.Hour)) {
+		t.Fatalf("searched twice: %v %v", next, err)
+	}
+	now = now.Add(2 * time.Hour)
+	if _, err := s.Searched(now, false, c, none); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SearchAsked(now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.NextSearch(day0, c); got.Before(now.Add(SearchAfterNetwork)) || got.After(now.Add(SearchRetry)) {
+		t.Fatalf("after a failure: %v", got)
+	}
+}

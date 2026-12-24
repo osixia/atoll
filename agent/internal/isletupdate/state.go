@@ -645,6 +645,26 @@ func (s *State) NetworkChanged(now time.Time) error {
 	return nil
 }
 
+// SearchAsked brings the next search forward to now, the MDM asking for it;
+// NextSearch keeps its delays after a start and after a failure.
+func (s *State) SearchAsked(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	if s.f.NextSearchUnix > 0 && s.f.NextSearchUnix <= now.Unix() {
+		return nil
+	}
+	before := s.f
+	s.f.NextSearchUnix = now.Unix()
+	if err := s.save(); err != nil {
+		s.f = before
+		return err
+	}
+	return nil
+}
+
 // checkEvery is the frequency of the searches of the rules c.
 func checkEvery(c policy.Computer) time.Duration {
 	hours := c.Updates().CheckHours

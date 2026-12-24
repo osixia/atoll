@@ -3,14 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"sync/atomic"
-	"time"
 
 	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
-	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -146,19 +145,15 @@ func codeRequiredBy(policies *policystore.Store) func() bool {
 }
 
 // mdmEncryptionKey is the encryption key of the MDM that manages the
-// computer, from the organization file kept with its documents; nil
-// without an MDM, or without that file.
-func mdmEncryptionKey(policies *policystore.Store) []byte {
+// computer, from the organization file it follows (mdmOrganization); nil
+// without an MDM.
+func mdmEncryptionKey(policies *policystore.Store, organizationDir string) []byte {
 	if !policies.Managed() {
 		return nil
 	}
-	raw := policies.MDMFile()
-	if raw == nil {
-		return nil
-	}
-	// Checked when it came; read again by its chain alone.
-	file, err := orgfile.Read(raw, time.Time{})
-	if err != nil || file.Mdm == nil {
+	file, err := mdmOrganization(policies, organizationDir)
+	if err != nil {
+		log.Printf("encryption key of the MDM: %v", err)
 		return nil
 	}
 	return file.Mdm.EncryptionKey

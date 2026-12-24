@@ -102,6 +102,9 @@ func TestOfflineEnrollmentInstallsDocuments(t *testing.T) {
 	if bytes.Contains(response, []byte("Accueil")) || bytes.Contains(response, []byte("poste-01")) {
 		t.Fatal("initial configuration in clear in the response")
 	}
+	if _, err := e.o.Identity(); !errors.Is(err, ErrNoEnrollment) {
+		t.Fatal("identity before the enrollment:", err)
+	}
 	if err := e.o.Respond(context.Background(), response); err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +116,10 @@ func TestOfflineEnrollmentInstallsDocuments(t *testing.T) {
 	state, err := e.o.store.read()
 	if err != nil || state.InventoryId != "ATOLL-7" || state.Computer != "poste-01" || e.o.Phase() != PhaseApplied {
 		t.Fatalf("identity not kept: %v", err)
+	}
+	id, err := e.o.Identity()
+	if err != nil || id.Computer != "poste-01" || id.Inventory != "ATOLL-7" || id.Request != sha256.Sum256(e.request) || id.Signer == nil {
+		t.Fatalf("identity: %+v %v", id, err)
 	}
 }
 

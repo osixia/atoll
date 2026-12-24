@@ -12,7 +12,7 @@
 
 ### 7.3 Échanges du poste avec le MDM
 
-**Contrat de transport.** Les règles de cette section supposent un client MDM connecté au serveur. **Limite** : le client n’échange rien avec le MDM par le réseau (section [5](../ARCHITECTURE.md#s5), « Contrôles du mode `--mdm` »). Le MDM fournit, versionnées et signées, la configuration de l’organisation, celle de chaque ordinateur et la politique de chaque personne (section [2.1](installation.md#s2-1)), ciblées sur le poste ou ses groupes. Les signatures se vérifient localement, indépendamment de la sécurité du transport.
+**Contrat de transport.** Le MDM fournit, versionnées et signées, la configuration de l’organisation, celle de chaque ordinateur et la politique de chaque personne (section [2.1](installation.md#s2-1)), ciblées sur le poste ou ses groupes. Les signatures se vérifient localement, indépendamment de la sécurité du transport.
 
 Les versions de protocole, la rotation des certificats et des clés de signature et les migrations de schéma sont explicites. Une requête rejouée ne répète pas une opération non idempotente. Les images et artefacts téléchargés sont vérifiés avant utilisation.
 

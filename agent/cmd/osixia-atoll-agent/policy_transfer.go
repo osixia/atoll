@@ -140,6 +140,10 @@ type policyTransfer struct {
 	// readFolder opens the file of a folder of the MDM
 	// (enrollment.Offline.ReadFolder); nil, none is read.
 	readFolder func(raw []byte, anchor policy.MDMAnchor, lists *orgca.Lists, now time.Time) (*contract.Folder, error)
+	// folderAccepted is told of the documents and the lists of a folder of
+	// the MDM accepted, and whether they changed anything
+	// (mdmClient.folderAccepted); nil for nothing.
+	folderAccepted func(documents, lists [][]byte, changed bool)
 }
 
 func (t *policyTransfer) mark() string {

@@ -40,7 +40,9 @@ func folderRefusal(err error) error {
 		{orgca.ErrRevoked, "Votre organisation n’accepte plus ce dossier. Demandez-lui-en un autre."},
 		{orgca.ErrExpired, "Ce dossier n’est plus valable, ou la date de cet ordinateur est fausse. Vérifiez la date, puis demandez un autre dossier à votre organisation."},
 		{policystore.ErrMDMOlder, folderOlder},
+		{policystore.ErrMDMConflict, "Ce dossier ne va pas avec des réglages faits sur cet ordinateur. Prévenez votre organisation."},
 		{contract.ErrInvalid, folderDamaged},
+		{policystore.ErrMDMInvalid, folderDamaged},
 	} {
 		if errors.Is(err, r.cause) {
 			message = r.message
@@ -90,6 +92,9 @@ func (t *policyTransfer) importMDMFolder(ctx context.Context, r *agentv1.Request
 	changed, _, err := t.store.ReceiveMDM(policystore.MDMReceived{Documents: folder.Documents, Lists: folder.Lists, Now: t.now()})
 	if changed && t.changed != nil {
 		t.changed()
+	}
+	if (changed || err == nil) && t.folderAccepted != nil {
+		t.folderAccepted(folder.Documents, folder.Lists, changed)
 	}
 	if err != nil {
 		return "", preview, folderRefusal(err)
