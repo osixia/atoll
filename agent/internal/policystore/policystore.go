@@ -232,7 +232,8 @@ func loadOrganization(path string) (policy.Organization, error) {
 }
 
 // validPerson: an identifier of osixia-atoll-agent (persons.go), lowercase letters
-// and figures, 1 to 32.
+// and figures, 1 to 32: a name of file, longer than policy.MaxPersonID for a
+// document kept since before that bound, which nothing received passes.
 func validPerson(person string) bool {
 	if len(person) == 0 || len(person) > 32 {
 		return false

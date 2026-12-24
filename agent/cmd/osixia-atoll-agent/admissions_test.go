@@ -319,3 +319,41 @@ func TestSetActivation(t *testing.T) {
 		t.Fatalf("admit with the code set: %v", err)
 	}
 }
+
+// Nothing is written for a person of whom nothing is kept, a disk that
+// refuses included: the file always opens again.
+func TestForgetSomeoneAbsent(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "admissions.json")
+	open := func() *admissions {
+		a, err := openAdmissions(path, func() string { return "p1" }, func() bool { return true }, func(string) error { return errAdmissionWrong })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	a := open()
+	code, err := a.NewCodeFor("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	absent, present := a.Forget("p2"), a.Forget("p1")
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if absent != nil || present == nil {
+		t.Fatalf("absent %v, present %v", absent, present)
+	}
+	if err := a.Admit(code); err != nil {
+		t.Fatalf("her code lost by the failure: %v", err)
+	}
+	if !open().isAdmitted("p1") {
+		t.Fatal("not kept")
+	}
+}

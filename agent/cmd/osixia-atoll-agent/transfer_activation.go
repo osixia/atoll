@@ -182,6 +182,9 @@ func (p *pendingImports) Adopt(ctx context.Context, id string, person policybund
 	return nil
 }
 
+// errEnrolledData refuses for good data of a person the MDM gives.
+var errEnrolledData = errors.New("Les données d’une personne de cette inscription ne sont pas valides.")
+
 // AdoptEnrolled makes the secrets the MDM gives id at the enrollment of the
 // computer (enrollment.go), sealed under her activation code whose print is
 // given, her data waiting, as Adopt makes the sealed part of a person of an
@@ -194,7 +197,7 @@ func (p *pendingImports) Adopt(ctx context.Context, id string, person policybund
 func (p *pendingImports) AdoptEnrolled(id string, print []byte, manifest, nonce, wrapped []byte) error {
 	ticket := pendingTicket{Fingerprint: slices.Clone(print), Nonce: slices.Clone(nonce), Wrapped: slices.Clone(wrapped), Bound: id}
 	if !validPersonID(id) || len(ticket.Fingerprint) != sha256.Size || len(ticket.Nonce) != 12 || len(ticket.Wrapped) != secretcode.Length+16 || len(manifest) == 0 || len(manifest) > policybundle.MaxFile {
-		return errors.New("Les données d’une personne de cette inscription ne sont pas valides.")
+		return errEnrolledData
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -231,6 +234,31 @@ func (p *pendingImports) AdoptEnrolled(id string, print []byte, manifest, nonce,
 	}
 	p.entries[id] = &pendingImport{ticket: ticket}
 	p.publish()
+	return nil
+}
+
+// eraseEnrolled erases the data AdoptEnrolled prepared for people not kept,
+// quarantined or not: those of an addition cut whose record is lost
+// (mdm_addition.go). They alone are bound to the identifier of the person
+// here; an import, whose data an administrator may repair, is bound to the
+// key of its export, or to none.
+func (p *pendingImports) eraseEnrolled(ctx context.Context, kept func(id string) bool) error {
+	list, err := os.ReadDir(p.dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range list {
+		id := strings.TrimPrefix(e.Name(), ".orphan-")
+		if !e.IsDir() || !validPersonID(id) || kept(id) {
+			continue
+		}
+		if entry, err := readPendingImport(filepath.Join(p.dir, e.Name())); err != nil || entry.ticket.Bound != id {
+			continue
+		}
+		if err := p.Erase(ctx, id); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -18,6 +17,7 @@ import (
 	"golang.org/x/crypto/argon2"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The people of an initial configuration (ARCHITECTURE.md 6.0, « Premier
@@ -44,8 +44,6 @@ type Person struct {
 	// Secrets, nil without any, are sealed under her activation code.
 	Secrets *enrollmentv1.SealedSecrets
 }
-
-var personID = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 
 // The format of the part of a person in an export made with an activation
 // code, as osixia-atoll-agent reads it (agent/internal/policybundle and
@@ -171,7 +169,7 @@ type sealedPerson struct {
 // if it does not hold what secrets says.
 func SealSecrets(id, activationCode string, state map[string][]byte, secrets []string) (*enrollmentv1.SealedSecrets, error) {
 	code, ok := normalizeCode(activationCode)
-	if !personID.MatchString(id) || !ok || len(state) == 0 {
+	if !policy.ValidMDMPerson(id) || !ok || len(state) == 0 {
 		return nil, errArtifact
 	}
 	secrets = slices.Sorted(slices.Values(secrets))
@@ -274,7 +272,7 @@ func readPeople(c *enrollmentv1.InitialConfiguration, policies map[string]bool) 
 	seen := map[string]bool{}
 	for i, p := range c.People {
 		switch {
-		case p == nil || !personID.MatchString(p.Id):
+		case p == nil || !policy.ValidMDMPerson(p.Id):
 			return nil, errors.New("invalid identifier of a person")
 		case seen[p.Id]:
 			return nil, errors.New("person given twice")

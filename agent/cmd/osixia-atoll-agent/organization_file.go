@@ -223,13 +223,21 @@ func fileOperation(fingerprint [sha256.Size]byte) string {
 // there (useOrganizationFile): each with her policy and what the export
 // gives her, let in without code (ARCHITECTURE.md 6.0.1, risk accepted), to
 // open her space by choosing her unlock code, or, exported with an
-// activation code, by typing it first (adoptSealedPerson). The people of a file before
-// it, and the unnamed person a computer starts with, none of them started,
-// go (persons.RemoveForFile); a file without people brings that person
-// back. Interrupted, it goes on at the next start, the record written last.
+// activation code, by typing it first (adoptSealedPerson). The people of a
+// file before it, and the unnamed person a computer starts with, none of
+// them started, go in the same write as hers come (persons.replace); a file without
+// people brings that person back. Interrupted, it goes on at the next
+// start, the record written last, what was prepared for people who did not
+// come cleared (clearPrepared).
 // It reports whether it changed the people.
 func applyKeptPeople(ctx context.Context, dir string, t *policyTransfer, now time.Time) (bool, error) {
-	if !t.iso || t.people == nil || !t.people.New() || t.store.Managed() {
+	if !t.iso || t.people == nil {
+		return false, nil
+	}
+	if err := t.clearPrepared(ctx, dir); err != nil {
+		return false, err
+	}
+	if !t.people.New() || t.store.Managed() {
 		return false, nil
 	}
 	raw, err := readKept(filepath.Join(dir, orgfile.Name))
@@ -267,7 +275,8 @@ func applyKeptPeople(ctx context.Context, dir string, t *policyTransfer, now tim
 			if err := t.people.FileImport(operation); err != nil {
 				return false, err
 			}
-			if err := t.importKeptPeople(ctx, dir, export, operation); err != nil {
+			err := t.importKeptPeople(ctx, dir, export, operation)
+			if err := errors.Join(err, t.clearPreparedLocked(ctx, dir)); err != nil {
 				return false, err
 			}
 		}
@@ -282,26 +291,11 @@ func applyKeptPeople(ctx context.Context, dir string, t *policyTransfer, now tim
 			return false, err
 		}
 	}
-	// Then the people of the file before, and the unnamed person when
-	// this one brings people; none left, the unnamed person again.
-	if len(people) == 0 && t.people.Default() == "" {
-		if _, err := t.people.AddDefault(); err != nil {
+	// Without people, the unnamed person again, in place of those of the
+	// file before; with people, theirs are gone already.
+	if len(people) == 0 {
+		if err := t.people.RestoreDefault(); err != nil {
 			return false, err
-		}
-	}
-	stay := map[string]bool{}
-	for _, id := range t.people.OfFile(operation) {
-		stay[id] = len(people) != 0
-	}
-	gone := t.people.OfFile("")
-	if id := t.people.Default(); id != "" && len(people) != 0 {
-		gone = append(gone, id)
-	}
-	for _, id := range gone {
-		if !stay[id] {
-			if err := t.people.RemoveForFile(id); err != nil {
-				return false, err
-			}
 		}
 	}
 	return true, writeAtomic(filepath.Join(dir, peopleAppliedName), []byte(fingerprint))
@@ -318,6 +312,14 @@ func (t *policyTransfer) importKeptPeople(ctx context.Context, dir string, expor
 	codes := keptCodes{path: filepath.Join(dir, keptCodesName)}
 	t.keepActivation = codes.keep
 	defer func() { t.keepActivation = nil }()
+	t.people.onDrawn(func(ids []string) error {
+		data, err := json.Marshal(preparedPeople{Version: 1, People: ids})
+		if err != nil {
+			return err
+		}
+		return writePending(filepath.Join(dir, preparedName), data)
+	})
+	defer t.people.onDrawn(nil)
 	// Read under the operation of the file, not of this reading.
 	t.previews[operation] = t.previews[export.read.OperationId]
 	defer delete(t.previews, operation)
@@ -327,6 +329,77 @@ func (t *policyTransfer) importKeptPeople(ctx context.Context, dir string, expor
 	_, _, _, _, err := t.importFromKey(ctx, &agentv1.Request{UsbFile: export.file(), Transfer: s}, export.files)
 	delete(t.codes, operation)
 	return err
+}
+
+// preparedName records the people of an organization file being prepared,
+// before anything is written under their identifiers, until they are on the
+// computer: a cut before leaves nothing of them.
+const preparedName = "people-preparing.json"
+
+type preparedPeople struct {
+	Version int      `json:"version"`
+	People  []string `json:"people"`
+}
+
+// clearPrepared removes what a preparation cut, or failed, left for people
+// who did not come: their policy, their admission, their data waiting and
+// the code that opens it.
+func (t *policyTransfer) clearPrepared(ctx context.Context, dir string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.clearPreparedLocked(ctx, dir)
+}
+
+// clearPreparedLocked is clearPrepared with t.mu held.
+func (t *policyTransfer) clearPreparedLocked(ctx context.Context, dir string) error {
+	path := filepath.Join(dir, preparedName)
+	data, err := readSmall(path, 4<<10)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var f preparedPeople
+	if err := strictjson.Unmarshal(data, &f); err != nil || f.Version != 1 || len(f.People) > maxPersons {
+		log.Print("people of the organization file: record of their preparation not valid, dropped")
+		return removeSynced(path)
+	}
+	codes := keptCodes{path: filepath.Join(dir, keptCodesName)}
+	kept, err := codes.read()
+	if err != nil {
+		return err
+	}
+	forgotten := false
+	for _, id := range f.People {
+		// Come, removed since or not: hers.
+		if !validPersonID(id) || t.people.Known(id) || t.people.WasRemoved(id) {
+			continue
+		}
+		if t.pending != nil {
+			if err := t.pending.Erase(ctx, id); err != nil {
+				return err
+			}
+		}
+		if t.admitted != nil {
+			if err := t.admitted.Forget(id); err != nil {
+				return err
+			}
+		}
+		if err := t.store.Remove(id); err != nil {
+			return err
+		}
+		if _, ok := kept[id]; ok {
+			delete(kept, id)
+			forgotten = true
+		}
+	}
+	if forgotten {
+		if err := codes.write(kept); err != nil {
+			return err
+		}
+	}
+	return removeSynced(path)
 }
 
 // keptCodesName keeps the activation codes that seal the data of the

@@ -459,7 +459,14 @@ func main() {
 	pending.vaultImages = vault.Images
 	// The offline enrollment by a key (enrollment.go), on a new computer
 	// whose kept organization file names an MDM.
-	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), enrolledPeople{policies, iso, people, admitted, pending}, people.New() && !policies.Managed(), iso))
+	enrolled := enrolledPeople{policies, iso, people, admitted, pending}
+	offlineEnrollment.Store(openOfflineEnrollment(context.Background(), filepath.Dir(*state), keptOrganizationDir(filepath.Dir(*state)), enrolled, people.New() && !policies.Managed(), iso))
+	// A person the MDM adds since (mdm_addition.go), one a cut interrupted
+	// ended first.
+	additions := &personAdditions{enrolledPeople: enrolled, policies: policies, path: filepath.Join(filepath.Dir(*state), additionName), changed: stateChanges.bump}
+	if err := additions.Resume(context.Background()); err != nil {
+		log.Printf("person added by the MDM: %v", err)
+	}
 	if err := pending.ReconcilePeople(people.Known); err != nil {
 		log.Fatal("imports: ", err)
 	}
@@ -1678,6 +1685,7 @@ func main() {
 	}, store: policies, person: person, admin: administrator, people: people, iso: mode == holders.ISO, islets: islet, vaults: personVault, recovery: recoveryKey, pending: pending, admitted: admitted, journal: transferJournal,
 		enrol: service.EnrolWith, changed: policyChanged, now: time.Now}
 	call = withPolicyTransfer(call, transfers)
+	additions.lock = &transfers.mu
 	organizationTransfers.Store(transfers)
 	deletions := &personDeletion{transfers: transfers, retained: retainedInputs}
 	// The people of the organization file kept, on our ISO, before anything

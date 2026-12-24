@@ -450,17 +450,37 @@ func withAdmissions(call func(context.Context, *agentv1.Request) *agentv1.Respon
 	}
 }
 
+// Forget removes what is kept of id; nothing is written for one of whom
+// nothing is.
 func (a *admissions) Forget(id string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	old := a.f.People[id]
-	delete(a.f.People, id)
-	if err := a.save(); err != nil {
-		a.f.People[id] = old
-		return err
+	if old, exists := a.f.People[id]; exists {
+		delete(a.f.People, id)
+		if err := a.save(); err != nil {
+			a.f.People[id] = old
+			return err
+		}
+		a.publish()
 	}
-	a.publish()
 	// Her wrong activation codes with her: her ID is never used again.
 	delete(a.waits, id)
+	if a.tries.Refused(id) == 0 {
+		return nil
+	}
 	return a.tries.Forget(id)
+}
+
+// forgetWaiting forgets the people whose activation code is waited for and
+// who are not kept: those of an addition cut whose record is lost
+// (mdm_addition.go).
+func (a *admissions) forgetWaiting(kept func(id string) bool) error {
+	for id := range *a.awaiting.Load() {
+		if !kept(id) {
+			if err := a.Forget(id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

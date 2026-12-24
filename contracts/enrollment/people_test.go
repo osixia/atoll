@@ -7,6 +7,7 @@ import (
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgca/orgcatest"
+	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -111,5 +112,22 @@ func TestSealSecretsRefusals(t *testing.T) {
 	}
 	if _, ok := ActivationPrint("abcd efgh jkmn pqrs tvwx yzol"); !ok {
 		t.Error("code read without its tolerance")
+	}
+}
+
+// One bound for the identifier of a person, that of her policy
+// (policy.MaxPersonID): at the enrollment, for an addition and for what the
+// MDM seals.
+func TestPersonIDBound(t *testing.T) {
+	for n, want := range map[int]bool{policy.MaxPersonID: true, policy.MaxPersonID + 1: false} {
+		id := strings.Repeat("a", n)
+		p := testPerson(t, "p1", false)
+		p.Id = id
+		if _, err := readPeople(&enrollmentv1.InitialConfiguration{People: []*enrollmentv1.EnrolledPerson{p}}, map[string]bool{id: true}); (err == nil) != want {
+			t.Errorf("%d characters: %v", n, err)
+		}
+		if _, err := SealSecrets(id, testActivationCode, map[string][]byte{"wifi.pb": {1}}, nil); (err == nil) != want {
+			t.Errorf("secrets, %d characters: %v", n, err)
+		}
 	}
 }

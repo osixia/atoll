@@ -27,9 +27,11 @@ const (
 )
 
 var (
-	errNoFile   = errors.New("Fichier de la politique inconnu.")
-	errBadFile  = errors.New("Ce fichier n’est pas celui que la politique désigne.")
-	errMissing  = errors.New("Un fichier de cette politique n’est pas sur cet ordinateur : déposez-le d’abord.")
+	errNoFile  = errors.New("Fichier de la politique inconnu.")
+	errBadFile = errors.New("Ce fichier n’est pas celui que la politique désigne.")
+	// ErrMissing refuses documents while a file of the policy in force is
+	// not kept.
+	ErrMissing  = errors.New("Un fichier de cette politique n’est pas sur cet ordinateur : déposez-le d’abord.")
 	errFilePart = errors.New("Partie de fichier invalide.")
 )
 
@@ -53,7 +55,7 @@ func (s *Store) hasFile(print string) bool {
 func (s *Store) missingFiles(prints []string) error {
 	for _, print := range prints {
 		if !s.hasFile(print) {
-			return errMissing
+			return ErrMissing
 		}
 	}
 	return nil

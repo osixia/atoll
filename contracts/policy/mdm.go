@@ -186,11 +186,21 @@ type CheckedMDM struct {
 	Policy       Policy
 }
 
-var mdmPerson = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+// MaxPersonID bounds the identifier of a person, for the MDM that gives it
+// as for the computer: her account on our ISO is named osixia-atoll- and
+// it, and an account of the Linux has a name of at most 31 characters
+// (ARCHITECTURE.md 2.1).
+const MaxPersonID = 18
 
-// ValidMDMPerson tells an identifier the MDM may give a person
-// (MDMDocument.Person).
-func ValidMDMPerson(id string) bool { return mdmPerson.MatchString(id) }
+// ValidMDMPerson tells an identifier a person may have, given by the MDM
+// (MDMDocument.Person, the people of an enrollment) or drawn by the
+// computer: lowercase letters and figures, 1 to MaxPersonID.
+func ValidMDMPerson(id string) bool { return len(id) <= MaxPersonID && mdmPerson.MatchString(id) }
+
+// mdmPerson is the form of the identifier of a person. Its length is that
+// of a document kept since before MaxPersonID, read again alone
+// (ReadKeptMDM): refusing it there would stop the computer from starting.
+var mdmPerson = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 
 // ReadMDM checks raw, a document from the MDM, untrusted until then:
 // bounded, decoded strictly, signed by the key of the certificate it
@@ -204,7 +214,7 @@ func ReadMDM(raw []byte, anchor MDMAnchor, at orgca.At) (CheckedMDM, error) {
 	if err := anchor.Validate(); err != nil {
 		return CheckedMDM{}, err
 	}
-	return readMDM(raw, &anchor.Computer, func(certificate []byte) (ed25519.PublicKey, error) {
+	return readMDM(raw, &anchor.Computer, at == orgca.Kept, func(certificate []byte) (ed25519.PublicKey, error) {
 		return orgca.Verify(certificate, anchor.Authorities, at)
 	})
 }
@@ -222,7 +232,7 @@ func ReadCopiedMDM(raw []byte, anchor MDMAnchor, at orgca.At) (CheckedMDM, error
 	if err := anchor.Validate(); err != nil {
 		return CheckedMDM{}, err
 	}
-	c, err := readMDM(raw, nil, func(certificate []byte) (ed25519.PublicKey, error) {
+	c, err := readMDM(raw, nil, at == orgca.Kept, func(certificate []byte) (ed25519.PublicKey, error) {
 		return orgca.Verify(certificate, anchor.Authorities, at)
 	})
 	if err == nil && c.Kind != MDMPerson {
@@ -231,8 +241,9 @@ func ReadCopiedMDM(raw []byte, anchor MDMAnchor, at orgca.At) (CheckedMDM, error
 	return c, err
 }
 
-// readMDM checks raw for computer, any with nil.
-func readMDM(raw []byte, computer *string, verify func(certificate []byte) (ed25519.PublicKey, error)) (CheckedMDM, error) {
+// readMDM checks raw for computer, any with nil; kept, a document read
+// again, may name a person longer than MaxPersonID.
+func readMDM(raw []byte, computer *string, kept bool, verify func(certificate []byte) (ed25519.PublicKey, error)) (CheckedMDM, error) {
 	invalid := func(why string) (CheckedMDM, error) {
 		return CheckedMDM{}, fmt.Errorf("document du MDM refusé : %s", why)
 	}
@@ -261,7 +272,7 @@ func readMDM(raw []byte, computer *string, verify func(certificate []byte) (ed25
 		return invalid("sans révision")
 	}
 	c := CheckedMDM{Certificate: envelope.Certificate, For: d.Computer, Kind: d.Kind, Person: d.Person, Revision: d.Revision, Locks: d.Locks}
-	if (d.Kind == MDMPerson) != (d.Person != "") || d.Person != "" && !mdmPerson.MatchString(d.Person) {
+	if (d.Kind == MDMPerson) != (d.Person != "") || d.Person != "" && !ValidMDMPerson(d.Person) && !(kept && mdmPerson.MatchString(d.Person)) {
 		return invalid("personne invalide")
 	}
 	switch d.Kind {
@@ -312,7 +323,7 @@ func SignMDM(d MDMDocument, signer orgca.Signer) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := readMDM(raw, &d.Computer, func([]byte) (ed25519.PublicKey, error) {
+	if _, err := readMDM(raw, &d.Computer, false, func([]byte) (ed25519.PublicKey, error) {
 		return signer.Key.Public().(ed25519.PublicKey), nil
 	}); err != nil {
 		return nil, err

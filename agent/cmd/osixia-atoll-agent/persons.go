@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	contract "github.com/osixia/atoll/contracts/enrollment"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"log"
 	"maps"
@@ -25,6 +27,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/accounts"
 	"github.com/osixia/atoll/agent/internal/envlist"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -76,9 +79,13 @@ type personEntry struct {
 	// decide anything.
 	Name     string `json:"name,omitempty"`
 	ImportID string `json:"importID,omitempty"`
-	// MDM: added by the MDM when the computer enrolled (AddEnrolled),
-	// under the identifier it gives her, that of her policy.
+	// MDM: added by the MDM (AddEnrolled), when the computer enrolled or
+	// since, under the identifier it gives her, that of her policy.
 	MDM bool `json:"mdm,omitempty"`
+	// Addition is the SHA-256 of the signed document by which the MDM added
+	// her to a computer already enrolled (mdm_addition.go), for the same
+	// received again to be told; none for a person of the enrollment.
+	Addition []byte `json:"addition,omitempty"`
 	// UID is the number of their Linux account, on our ISO only
 	// (person_account.go).
 	UID int `json:"uid,omitempty"`
@@ -119,6 +126,13 @@ type persons struct {
 	// organization file changes the people meanwhile (holdForFile), no one
 	// is chosen.
 	chosen, changing bool
+	// expected is the person the MDM adds whose addition is accepted and
+	// not ended (mdm_addition.go), "" for none: her place and her
+	// identifier are kept for her, so that it can always end.
+	expected string
+	// drawn is told, with mu held, the identifiers an import drew, before
+	// anything is prepared under them (applyKeptPeople); nil for nothing.
+	drawn func(ids []string) error
 	// accounts: each person has their own Linux account, on our ISO
 	// (GiveAccounts), whose number is given when they are added; published
 	// tells the system of an account given (person_account.go).
@@ -197,6 +211,7 @@ func openPersonsWith(path, ticketPath string, boot func() string, now func() tim
 			if e == nil || !validImportID(e.ImportID) || !validPersonID(e.ID) || seen[e.ID] || !validSavedPersonName(e.Name) ||
 				e.UID != 0 && (e.UID < personUIDFirst || e.UID >= p.f.NextUID || uids[e.UID]) ||
 				e.LinuxAccount < 0 || e.LinuxAccount != 0 && (e.UID != 0 || linux[e.LinuxAccount]) ||
+				len(e.Addition) != 0 && (!e.MDM || len(e.Addition) != sha256.Size) ||
 				e.MDM && (e.Name == "" || e.ImportID != "" || e.LinuxAccount != 0) {
 				return nil, errors.New("persons: invalid file")
 			}
@@ -377,32 +392,102 @@ func (p *persons) freshID() (string, error) {
 	return "", errPersonsFull
 }
 
+// room refuses entries the computer has no place for (errPersonsFull) or,
+// on our ISO, no account number (errNoAccountLeft), those of the person
+// expected kept, the people leaving for them (replace) not counted; with
+// p.mu held.
+func (p *persons) room(leaving []*personEntry, entries ...*personEntry) error {
+	n := len(entries)
+	if p.expected != "" && p.find(p.expected) == nil && !slices.ContainsFunc(entries, func(e *personEntry) bool { return e.ID == p.expected }) {
+		n++
+	}
+	if len(p.f.People)-len(leaving)+n > maxPersons {
+		return errPersonsFull
+	}
+	if p.accounts && max(p.f.NextUID, personUIDFirst)+n-1 > personUIDLast {
+		return errNoAccountLeft
+	}
+	return nil
+}
+
 // insert adds the new people entries, with p.mu held, the only way a
 // person is added: each identifier valid, of no one here nor removed, nor
 // twice; each takes her account, on our ISO; all are kept together, then
 // their accounts published. On a failure, none is kept.
-func (p *persons) insert(entries ...*personEntry) error {
-	if len(p.f.People)+len(entries) > maxPersons {
-		return errPersonsFull
+func (p *persons) insert(entries ...*personEntry) error { return p.replace(nil, entries...) }
+
+// onDrawn sets drawn.
+func (p *persons) onDrawn(f func(ids []string) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.drawn = f
+}
+
+// replaceable gives the people that those of an organization file, or of an
+// enrollment, take the place of (ARCHITECTURE.md 6.0): the unnamed person
+// of a new computer and the people of the files before, but those of the
+// import operation; with p.mu held.
+func (p *persons) replaceable(operation string) []*personEntry {
+	var leaving []*personEntry
+	for _, e := range p.f.People {
+		if e.ImportID == "" && e.Name == "" || p.ofFile(e) && (operation == "" || !strings.HasPrefix(e.ImportID, operation+":")) {
+			leaving = append(leaving, e)
+		}
+	}
+	return leaving
+}
+
+// replace is insert, the people leaving, none of whom started, removed for
+// the entries in the same write: at no moment is there more than
+// maxPersons, nor no one. Their cleaning follows that of any removal
+// (personDeletion.Resume). On a failure, all stay as they were.
+func (p *persons) replace(leaving []*personEntry, entries ...*personEntry) error {
+	if err := p.room(leaving, entries...); err != nil {
+		return err
+	}
+	for _, e := range leaving {
+		if e.Start != nil && e.Start.Welcomed {
+			return errPersonUnknown
+		}
+	}
+	if len(leaving) != 0 && len(p.f.People)-len(leaving)+len(entries) == 0 {
+		return errPersonUnknown
+	}
+	if len(p.f.Removed)+len(leaving) > 1024 {
+		return errRemovedFull
 	}
 	seen := map[string]bool{}
 	for _, e := range entries {
-		if !validPersonID(e.ID) || p.find(e.ID) != nil || p.wasRemoved(e.ID) || seen[e.ID] {
+		if !validPersonID(e.ID) || p.find(e.ID) != nil || p.wasRemoved(e.ID) || seen[e.ID] || e.ID == p.expected && !e.MDM {
 			return errPersonUnknown
 		}
 		seen[e.ID] = true
 	}
-	previous, next := len(p.f.People), p.f.NextUID
+	before := p.f
+	before.Removed, before.FileRemoved = maps.Clone(p.f.Removed), maps.Clone(p.f.FileRemoved)
+	before.RemovedAccounts, before.RemovedLinuxAccounts = maps.Clone(p.f.RemovedAccounts), maps.Clone(p.f.RemovedLinuxAccounts)
 	for _, e := range entries {
 		if err := p.giveAccount(e); err != nil {
-			p.f.NextUID = next
+			p.f = before
 			return err
 		}
 	}
-	p.f.People = append(p.f.People, entries...)
+	stay := slices.DeleteFunc(slices.Clone(p.f.People), func(e *personEntry) bool { return slices.Contains(leaving, e) })
+	p.f.People = append(stay, entries...)
+	for _, e := range leaving {
+		p.recordRemoved(e)
+		if p.f.FileRemoved == nil {
+			p.f.FileRemoved = map[string]bool{}
+		}
+		p.f.FileRemoved[e.ID] = true
+	}
 	if err := p.save(); err != nil {
-		p.f.People, p.f.NextUID = p.f.People[:previous], next
+		p.f = before
 		return err
+	}
+	if slices.ContainsFunc(leaving, func(e *personEntry) bool { return e.ID == p.Current() }) {
+		p.setCurrent("")
+		p.fromTicket = false
 	}
 	for _, e := range entries {
 		p.publishAccount(e)
@@ -659,11 +744,11 @@ func (p *persons) Default() string {
 	return ""
 }
 
-// AddEnrolled adds id, named name, a person the MDM gives at the
-// enrollment of the computer (enrollment.go), under its identifier, that of
-// her policy: by insert, as any person, her account given on our ISO. Added
+// AddEnrolled adds id, named name, a person the MDM gives by the document
+// whose digest is addition (mdm_addition.go), once the computer is enrolled
+// (Enroll), under its identifier, that of her policy: by insert, as any person, her account given on our ISO. Added
 // again, she is not made twice.
-func (p *persons) AddEnrolled(id, name string) error {
+func (p *persons) AddEnrolled(id, name string, addition []byte) error {
 	name, ok := cleanName(name)
 	if !ok {
 		return errPersonName
@@ -673,7 +758,46 @@ func (p *persons) AddEnrolled(id, name string) error {
 	if e := p.find(id); e != nil && e.MDM {
 		return nil
 	}
-	return p.insert(&personEntry{ID: id, Name: name, MDM: true})
+	return p.insert(&personEntry{ID: id, Name: name, MDM: true, Addition: slices.Clone(addition)})
+}
+
+// AddedBy tells whether id was added by the document of the MDM whose
+// digest is given.
+func (p *persons) AddedBy(id string, digest []byte) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.find(id)
+	return e != nil && len(e.Addition) != 0 && bytes.Equal(e.Addition, digest)
+}
+
+// Expect keeps a place and the identifier id for a person the MDM adds,
+// until she is added or no longer expected (Unexpect): refused for a person
+// here, never replaced, for one removed, whose identifier never comes back,
+// and for all that would refuse her once she is made (insert): her
+// identifier, no place or no account number left.
+func (p *persons) Expect(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case p.find(id) != nil:
+		return errAdditionKnown
+	case p.wasRemoved(id):
+		return errAdditionRemoved
+	case !validPersonID(id):
+		return errPersonUnknown
+	}
+	if err := p.room(nil, &personEntry{ID: id}); err != nil {
+		return err
+	}
+	p.expected = id
+	return nil
+}
+
+// Unexpect ends Expect.
+func (p *persons) Unexpect() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.expected = ""
 }
 
 // Enrolled tells whether id is a person the MDM added (AddEnrolled).
@@ -684,33 +808,56 @@ func (p *persons) Enrolled(id string) bool {
 	return e != nil && e.MDM
 }
 
-// AddDefault adds the unnamed person a computer starts with, once the
-// people of an organization file are to go and none other stays.
-func (p *persons) AddDefault() (string, error) { return p.add(&personEntry{}) }
-
-// RemoveForFile removes id, a person no one started, for the people of
-// another organization file, before anything of anyone is served: at the
-// start of osixia-atoll-agent, or at the welcome screen, no one chosen nor
-// started (useOrganizationFile); the person of this start, she is no
-// longer. Her cleaning follows that of any removal
-// (personDeletion.Resume).
-func (p *persons) RemoveForFile(id string) error {
+// RestoreDefault brings back the unnamed person a computer starts with, in
+// place of the people of an organization file, in the same write.
+func (p *persons) RestoreDefault() error {
 	p.mu.Lock()
-	e := p.find(id)
-	if e == nil || e.Start != nil && e.Start.Welcomed || !p.ofFile(e) && (e.ImportID != "" || e.Name != "") {
-		p.mu.Unlock()
-		return errPersonUnknown
+	defer p.mu.Unlock()
+	leaving := p.replaceable("")
+	unnamed := func(e *personEntry) bool { return e.ImportID == "" && e.Name == "" }
+	var entries []*personEntry
+	if slices.ContainsFunc(leaving, unnamed) {
+		leaving = slices.DeleteFunc(leaving, unnamed)
+	} else {
+		id, err := p.freshID()
+		if err != nil {
+			return err
+		}
+		entries = append(entries, &personEntry{ID: id})
 	}
-	if p.Current() == id {
-		p.setCurrent("")
-		p.fromTicket = false
+	if len(leaving)+len(entries) == 0 {
+		return nil
 	}
-	if p.f.FileRemoved == nil {
-		p.f.FileRemoved = map[string]bool{}
+	if err := p.replace(leaving, entries...); err != nil {
+		return err
 	}
-	p.f.FileRemoved[id] = true
-	p.mu.Unlock()
-	return p.markRemoved(id)
+	return syncTransferDirectory(filepath.Dir(p.path))
+}
+
+// Enroll adds the people an enrollment gives, those not there yet, in place
+// of the unnamed person and of the people of an organization file, none of
+// them started, in the same write.
+func (p *persons) Enroll(people []contract.Person) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var entries []*personEntry
+	for _, person := range people {
+		name, ok := cleanName(person.Name)
+		if !ok {
+			return errPersonName
+		}
+		if e := p.find(person.ID); e == nil || !e.MDM {
+			entries = append(entries, &personEntry{ID: person.ID, Name: name, MDM: true})
+		}
+	}
+	leaving := p.replaceable("")
+	if len(entries)+len(leaving) == 0 {
+		return nil
+	}
+	if err := p.replace(leaving, entries...); err != nil {
+		return err
+	}
+	return syncTransferDirectory(filepath.Dir(p.path))
 }
 
 func (p *persons) Known(id string) bool {
@@ -877,19 +1024,11 @@ func newPersonID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// validPersonID is what the vault service accepts (internal/vault): lowercase
-// letters and figures, 1 to 32.
-func validPersonID(id string) bool {
-	if len(id) == 0 || len(id) > 32 {
-		return false
-	}
-	for _, r := range id {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
-}
+// validPersonID tells an identifier of a person, drawn here (newPersonID)
+// or given by the MDM: one bound for both, that of the name of her account
+// (personAccountName), within what the vault service accepts
+// (internal/vault).
+func validPersonID(id string) bool { return policy.ValidMDMPerson(id) }
 
 // withPerson says in every response which person is open (Response.person),
 // for the interface to find their space, what they did at their first
@@ -1171,7 +1310,8 @@ func validImportID(id string) bool {
 		return true
 	}
 	operation, key, ok := strings.Cut(id, ":")
-	if !ok || len(operation) != 32 || !validPersonID(key) {
+	// The key of the person in the export, not an identifier here.
+	if !ok || len(operation) != 32 || !validExportKey(key) {
 		return false
 	}
 	_, err := hex.DecodeString(operation)

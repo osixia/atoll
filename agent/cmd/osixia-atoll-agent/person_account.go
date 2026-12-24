@@ -32,10 +32,10 @@ const (
 var errNoAccountLeft = errors.New("Il n’y a plus de place pour une autre personne sur cet ordinateur.")
 
 // personAccountName is the name of the account of person: osixia-atoll-
-// and their identifier, at most 31 characters.
+// and their identifier, whose bound (policy.MaxPersonID) keeps it at 31
+// characters, the most Linux takes.
 func personAccountName(person string) (string, bool) {
-	name := "osixia-atoll-" + person
-	return name, validPersonID(person) && len(name) <= 31
+	return "osixia-atoll-" + person, validPersonID(person)
 }
 
 // personHome is the home of the account uid, emptied at each start of the

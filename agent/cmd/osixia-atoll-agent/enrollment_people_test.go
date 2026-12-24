@@ -9,9 +9,11 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -55,7 +57,11 @@ type enrollingComputer struct {
 	admitted                               *admissions
 	pending                                *pendingImports
 	o                                      *enrollment.Offline
+	additions                              *personAdditions
+	resumed                                error
 	current                                string
+	// others have a policy in the response, beside Lucie and Paul.
+	others []string
 }
 
 func newEnrollingComputer(t *testing.T) *enrollingComputer {
@@ -118,16 +124,37 @@ func (c *enrollingComputer) start() {
 	if c.pending, err = openPendingImports(c.pendingDir, os.Getuid(), nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.people.GiveAccounts(func(string, int) {}); err != nil {
+		t.Fatal(err)
+	}
 	c.o = openOfflineEnrollment(context.Background(), c.agentDir, c.organizationDir, enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, c.people.New() && !c.policies.Managed(), true)
 	if c.o == nil {
 		t.Fatal("enrollment not opened")
 	}
+	c.additions = &personAdditions{enrolledPeople: enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, policies: c.policies, path: filepath.Join(c.agentDir, additionName)}
+	c.resumed = c.additions.Resume(context.Background())
 	if err := c.pending.ReconcilePeople(c.people.Known); err != nil {
 		t.Fatal(err)
 	}
 	c.admitted.pendingExists, c.admitted.pendingNeeds = c.pending.Exists, c.pending.NeedsCode
 	c.admitted.pendingConfirm, c.admitted.pendingRelock = c.pending.Confirm, c.pending.Relock
 	c.admitted.pendingUnlock, c.admitted.pendingAdminUnlock = c.pending.Unlock, c.pending.UnlockByAdministrator
+}
+
+// signedByHand is the policy of person, signed as the MDM would, without
+// the checks of policy.SignMDM.
+func (c *enrollingComputer) signedByHand(person string) []byte {
+	c.t.Helper()
+	payload, err := json.Marshal(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMPerson, Person: person, Revision: 1, Document: []byte(`{}`)})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string][]byte{"payload": payload, "certificate": c.mdm.Signer.Certificate,
+		"signature": ed25519.Sign(c.mdm.Signer.Key, append([]byte("osixia-atoll mdm document v1\x00"), payload...))})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return raw
 }
 
 // response is the response of the MDM to the request of c, with people.
@@ -154,6 +181,9 @@ func (c *enrollingComputer) response(people ...*enrollmentv1.EnrolledPerson) []b
 		sign(policy.MDMComputer, "", policy.Computer{}),
 		sign(policy.MDMPerson, "lucie", policy.Policy{USB: &policy.Setting[policy.Permission]{Value: false}}),
 		sign(policy.MDMPerson, "paul", policy.Policy{}),
+	}
+	for _, person := range c.others {
+		documents = append(documents, c.signedByHand(person))
 	}
 	config, err := proto.MarshalOptions{Deterministic: true}.Marshal(&enrollmentv1.InitialConfiguration{Computer: "poste-01", Documents: documents, People: people})
 	if err != nil {
@@ -454,5 +484,145 @@ func TestSealedSecretsArePolicyBundles(t *testing.T) {
 	}
 	if print, _ := contract.ActivationPrint(luciesCode); print != sha256.Sum256([]byte(code)) {
 		t.Fatal("print not that of an admission")
+	}
+}
+
+// The identifier of a person names her account on our ISO: at the bound she
+// is enrolled, past it the whole response is refused, nothing written, and
+// a right one still passes.
+func TestEnrollmentPersonIDBound(t *testing.T) {
+	c := newEnrollingComputer(t)
+	long, longer := strings.Repeat("a", policy.MaxPersonID), strings.Repeat("a", policy.MaxPersonID+1)
+	c.others = []string{long, longer}
+	before := c.kept()
+	if err := c.o.Respond(t.Context(), c.response(enrolledPerson(t, longer, "Anne", annesCode, nil, nil))); !errors.Is(err, enrollment.ErrResponse) {
+		t.Fatalf("%d characters: %v", len(longer), err)
+	}
+	if !reflect.DeepEqual(before, c.kept()) || c.o.Phase() != enrollment.PhasePending || c.policies.Managed() {
+		t.Fatal("something written by a response refused")
+	}
+	c.others = []string{long}
+	if err := c.o.Respond(t.Context(), c.response(enrolledPerson(t, long, "Anne", annesCode, nil, nil))); err != nil {
+		t.Fatalf("%d characters: %v", len(long), err)
+	}
+	c.start()
+	if !c.people.Enrolled(long) || c.people.Account(long) == 0 || c.o.Phase() != enrollment.PhaseApplied {
+		t.Fatal("not enrolled whole")
+	}
+}
+
+// fullResponse is a response with as many people as a computer keeps, one
+// of them with secrets, and more past it.
+func (c *enrollingComputer) fullResponse(more int) []byte {
+	c.t.Helper()
+	state, secrets := secretsOfLucie(c.t)
+	people := []*enrollmentv1.EnrolledPerson{
+		enrolledPerson(c.t, "lucie", "Lucie", luciesCode, state, secrets),
+		enrolledPerson(c.t, "paul", "Paul", paulsCode, nil, nil),
+	}
+	c.others = nil
+	for i := len(people); i < maxPersons+more; i++ {
+		id := fmt.Sprintf("personne%d", i)
+		c.others = append(c.others, id)
+		people = append(people, enrolledPerson(c.t, id, fmt.Sprintf("Personne %d", i), annesCode, nil, nil))
+	}
+	return c.response(people...)
+}
+
+// enrolledWhole checks that the people of fullResponse are there alone,
+// each closed by her code, with an account of her own.
+func (c *enrollingComputer) enrolledWhole(when string) {
+	c.t.Helper()
+	uids := map[int]bool{}
+	for _, id := range append([]string{"lucie", "paul"}, c.others...) {
+		uid := c.people.Account(id)
+		if !c.people.Enrolled(id) || uid == 0 || uids[uid] {
+			c.t.Fatalf("%s: %s not whole, account %d", when, id, uid)
+		}
+		uids[uid] = true
+		if e := c.admitted.f.People[id]; e == nil || len(e.Code) == 0 || e.Admitted {
+			c.t.Fatalf("%s: %s not closed by her code", when, id)
+		}
+	}
+	if n := len(c.people.List()); n != maxPersons || len(c.admitted.f.People) != maxPersons || !c.people.New() || !c.pending.Exists("lucie") || c.pending.quarantined.Load() != 0 {
+		c.t.Fatalf("%s: %d people, %d admissions, %d data put aside", when, n, len(c.admitted.f.People), c.pending.quarantined.Load())
+	}
+	if c.o.Phase() != enrollment.PhaseApplied {
+		c.t.Fatalf("%s: enrollment not ended", when)
+	}
+}
+
+// The unnamed person, replaced, takes no place: an enrollment gives as many
+// people as a computer keeps, one more is refused, nothing written.
+func TestEnrollmentFillsTheComputer(t *testing.T) {
+	c := newEnrollingComputer(t)
+	unnamed := c.people.Default()
+	refused := c.fullResponse(1)
+	before := c.kept()
+	if err := c.o.Respond(t.Context(), refused); !errors.Is(err, enrollment.ErrResponse) {
+		t.Fatalf("one more: %v", err)
+	}
+	if !reflect.DeepEqual(before, c.kept()) || c.people.Default() != unnamed || c.o.Phase() != enrollment.PhasePending {
+		t.Fatal("something written by a response refused")
+	}
+	if err := c.o.Respond(t.Context(), c.fullResponse(0)); err != nil {
+		t.Fatal(err)
+	}
+	c.enrolledWhole("enrolled")
+	if !c.people.WasRemoved(unnamed) || c.people.removedAccount(unnamed) == 0 || c.people.Current() != "" {
+		t.Fatal("the unnamed person not replaced")
+	}
+	c.start()
+	c.enrolledWhole("started again")
+}
+
+// cutEnrollment is enrolledPeople, cut once its documents are installed and
+// n people prepared.
+type cutEnrollment struct {
+	enrolledPeople
+	n int
+}
+
+func (e cutEnrollment) Apply(ctx context.Context, r *enrollmentv1.EnrollmentResponse, c *contract.Configuration) error {
+	if err := enrollment.InstallDocuments(e.documents).Apply(ctx, r, c); err != nil {
+		return err
+	}
+	for _, p := range c.People[:e.n] {
+		if err := e.prepare(p); err != nil {
+			return err
+		}
+	}
+	panic(errCut)
+}
+
+// Cut at any step, the unnamed person stays alone until all the people take
+// her place at once; the next start ends it.
+func TestEnrollmentFillsTheComputerCut(t *testing.T) {
+	for _, step := range []struct {
+		name     string
+		prepared int // before the cut; -1 for one once they are there
+	}{{"documents", 0}, {"first person", 1}, {"middle", maxPersons / 2}, {"before the write", maxPersons}, {"once there", -1}} {
+		t.Run(step.name, func(t *testing.T) {
+			c := newEnrollingComputer(t)
+			unnamed := c.people.Default()
+			response := c.fullResponse(0)
+			if step.prepared < 0 {
+				c.people.published = func(string, int) { panic(errCut) }
+			} else {
+				c.o = openOfflineEnrollment(t.Context(), c.agentDir, c.organizationDir, cutEnrollment{enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, step.prepared}, true, true)
+			}
+			cutBy(t, func() error { return c.o.Respond(t.Context(), response) })
+			people, err := openPersons(filepath.Join(c.peopleDir, "persons.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if there := len(people.List()); step.prepared < 0 && (there != maxPersons || people.Known(unnamed)) || step.prepared >= 0 && (there != 1 || people.Default() != unnamed) {
+				t.Fatalf("%d people after the cut", there)
+			}
+			c.start()
+			c.enrolledWhole("ended")
+			c.start()
+			c.enrolledWhole("started again")
+		})
 	}
 }
