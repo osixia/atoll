@@ -43,7 +43,7 @@ func TestPrepareClosedDisksReplacesCurrentDiskWithSnapshotFreeCopy(t *testing.T)
 	if err := os.MkdirAll(filepath.Join(images, image), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(images, image, "manifest.json"), manifest, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(images, image, "manifest.json"), manifest, 0444); err != nil {
 		t.Fatal(err)
 	}
 	source := filepath.Join(dir, "source")
@@ -99,7 +99,7 @@ func TestPrepareClosedDisksReplacesCurrentDiskWithSnapshotFreeCopy(t *testing.T)
 	}}
 	person := policybundle.Person{Key: "alice", SourceIslets: map[string]string{"bureau": id},
 		Policy: policy.Policy{Islets: map[string]policy.Islet{"bureau": {InitialImage: image}}}}
-	work, converted, err := tr.prepareClosedDisks(t.Context(), &person, uint32(os.Getuid()), tree, workspace, files)
+	work, converted, err := tr.prepareClosedDisks(t.Context(), &person, uint32(os.Getuid()), source, tree.Read, workspace, files)
 	if err != nil {
 		t.Fatal(err)
 	}

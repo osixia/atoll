@@ -33,6 +33,8 @@ var Validate = portable.Validate
 type Tree struct {
 	root *os.File
 	uid  uint32
+	// trusted are the files that may also belong to root (TrustRoot).
+	trusted map[string]bool
 }
 
 // Open holds a descriptor obtained with openat2: no component can redirect
@@ -49,6 +51,30 @@ func Open(where string, uid int) (*Tree, error) {
 		return nil, ErrInvalid
 	}
 	return &Tree{root: f, uid: uint32(uid)}, nil
+}
+
+// Under is Open for a directory already opened and checked by its caller. It
+// takes over dir, closed with the tree or on refusal.
+func Under(dir *os.File, uid int) (*Tree, error) {
+	var st unix.Stat_t
+	if err := unix.Fstat(int(dir.Fd()), &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Uid != uint32(uid) {
+		dir.Close()
+		return nil, ErrInvalid
+	}
+	return &Tree{root: dir, uid: uint32(uid)}, nil
+}
+
+// TrustRoot accepts the file name of the tree when root owns it too, as a
+// system service may have left it; every other check stays.
+func (t *Tree) TrustRoot(name string) {
+	if t.trusted == nil {
+		t.trusted = map[string]bool{}
+	}
+	t.trusted[name] = true
+}
+
+func (t *Tree) owned(name string, uid uint32, dir bool) bool {
+	return uid == t.uid || uid == 0 && !dir && t.trusted[name]
 }
 func (t *Tree) Close() error { return t.root.Close() }
 func (t *Tree) open(name string, dir bool) (*os.File, error) {
@@ -69,7 +95,7 @@ func (t *Tree) open(name string, dir bool) (*os.File, error) {
 		f.Close()
 		return nil, err
 	}
-	if st.Uid != t.uid || !dir && (st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1) {
+	if !t.owned(name, st.Uid, dir) || !dir && (st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1) {
 		f.Close()
 		return nil, ErrInvalid
 	}

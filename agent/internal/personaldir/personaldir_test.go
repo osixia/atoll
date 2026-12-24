@@ -134,3 +134,46 @@ func TestIsletStorageRefusesLinks(t *testing.T) {
 		t.Fatal("an existing directory owned by another account was accepted")
 	}
 }
+
+func TestReadIsletStorageMakesNothing(t *testing.T) {
+	space := t.TempDir()
+	made, err := Open(space, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	made.Close()
+	d, err := OpenReadOnly(space, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	const id = "islet-00000001"
+	refused := func(why string, uid int) {
+		t.Helper()
+		if f, err := d.ReadIsletStorage(id, uid, os.Getgid()); err == nil {
+			f.Close()
+			t.Fatal(why)
+		}
+	}
+	refused("a missing directory accepted", os.Getuid())
+	parent := filepath.Join(space, Name, "islets")
+	if _, err := os.Lstat(parent); !os.IsNotExist(err) {
+		t.Fatal("a directory was made")
+	}
+	if err := os.MkdirAll(filepath.Join(parent, id), 0700); err != nil {
+		t.Fatal(err)
+	}
+	refused("a directory of another account accepted", os.Getuid()+1)
+	f, err := d.ReadIsletStorage(id, os.Getuid(), os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := os.Remove(filepath.Join(parent, id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(parent, id)); err != nil {
+		t.Fatal(err)
+	}
+	refused("a link followed", os.Getuid())
+}

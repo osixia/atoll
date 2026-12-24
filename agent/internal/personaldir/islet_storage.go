@@ -115,3 +115,34 @@ func attachIsletStorage(source, parent int, id string) error {
 	}
 	return unix.MoveMount(tree, "", parent, id, unix.MOVE_MOUNT_F_EMPTY_PATH)
 }
+
+// ReadIsletStorage opens the directory OpenIsletStorage made for the islet
+// id, in a vault mounted read-only for an export: it makes and repairs
+// nothing, and refuses one that is missing or not exactly the islet's.
+func (d *Dir) ReadIsletStorage(id string, uid, gid int) (*os.File, error) {
+	if !isletStorageID.MatchString(id) || uid <= 0 || gid <= 0 {
+		return nil, errors.New("personaldir: invalid islet identity")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.paused {
+		return nil, ErrPaused
+	}
+	parent, err := noLinks(int(d.f.Fd()), "islets", unix.O_RDONLY|unix.O_DIRECTORY)
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(parent)
+	if err := privateDirectory(parent, self(), -1); err != nil {
+		return nil, err
+	}
+	fd, err := noLinks(parent, id, unix.O_RDONLY|unix.O_DIRECTORY)
+	if err != nil {
+		return nil, err
+	}
+	if err := privateDirectory(fd, uid, gid); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), id), nil
+}

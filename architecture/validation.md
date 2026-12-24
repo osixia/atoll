@@ -36,6 +36,7 @@ Chaque scénario d’acceptation renvoie à la section qui fixe la règle.
 - Un modèle importé sans MDM respecte l’autorisation locale. Aucun verrou du MDM du destinataire n’est levé et l’état de base exclut les modifications des îlots sources (section [8.6](politiques.md#s8-6)).
 - Un réglage verrouillé pour tous par le MDM est refusé en mode administrateur, par la personne et à l’import ; un document de verrous altéré, d’un autre poste ou plus ancien est refusé et ne lève rien (section [8.2](politiques.md#s8-2)).
 - Un export protégé par son code généré ou son mot de passe choisi s’importe sans modifier le code administrateur ; mauvais code, paramètres de dérivation hors bornes ou fichiers altérés sont refusés (section [8.6](politiques.md#s8-6)).
+- L’état actuel d’un îlot d’une personne dont le coffre est fermé s’exporte et se duplique avec le code administrateur, disque, variables UEFI et TPM virtuel ensemble, et se restaure à l’arrivée ; le coffre source est inchangé et refermé après une réussite, une erreur, une annulation ou l’arrêt de l’agent. Un disque qui désigne un autre parent, un lien, un fichier d’un autre compte, une définition de VM d’une autre personne, un état de démarrage manquant ou une opération inachevée sont refusés sans que QEMU lise le disque (section [8.6](politiques.md#s8-6), « Coffre fermé »).
 
 **Démarrage, coffres et récupération**
 

@@ -6,11 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/osixia/atoll/agent/internal/isletimages"
 	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
 	"github.com/osixia/atoll/agent/internal/vault"
@@ -24,12 +24,19 @@ type exportDiskInput struct {
 	job    vault.ExportJob
 	disk   transferfiles.File
 	layers []transferfiles.File
+	// carried are the images of the person the disk descends from, read in
+	// their directory private: not among the files of the export, which
+	// takes them apart (writeImages).
+	private string
+	carried []transferfiles.File
 }
 
 // prepareClosedDisks copies only the selected disks into the encrypted
 // workspace. Conversion runs in the vault service under its dedicated UID.
-// Paths returned here are relative to the workspace descriptor.
-func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policybundle.Person, uid uint32, source *transferfiles.Tree, workspace string, files []transferfiles.File) (_ *transferfiles.Tree, _ map[string]transferfiles.File, err error) {
+// Paths returned here are relative to the workspace descriptor. read opens a
+// file of files; space is the vault opened for the export, where the images
+// of the person are.
+func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policybundle.Person, uid uint32, space string, read func(string) (*os.File, error), workspace string, files []transferfiles.File) (_ *transferfiles.Tree, _ map[string]transferfiles.File, err error) {
 	byPath := make(map[string]transferfiles.File, len(files))
 	for _, file := range files {
 		byPath[file.Path] = file
@@ -42,7 +49,8 @@ func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policyb
 			return nil, nil, errors.New("Le disque de cet îlot manque.")
 		}
 		print := person.Policy.Islets[key].InitialImage
-		raw, err := readSmall(filepath.Join(t.islets.images, print, "manifest.json"), 64<<10)
+		images := t.imageDirectory(space, print)
+		raw, err := isletimages.ReadMetadata(images, print, "manifest.json", 64<<10)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -54,12 +62,26 @@ func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policyb
 			Image: print, Capacity: manifest.Disk.Capacity, Layers: person.SourceLayers[key],
 		}}
 		if manifest.From != nil {
-			if job.job.Parents, err = isletimages.Chain(t.islets.images, t.islets.images, print); err != nil {
+			if job.job.Parents, err = isletimages.Chain(images, t.islets.images, print); err != nil {
 				return nil, nil, err
 			}
 		}
 		inputBytes := uint64(disk.StoredSize())
 		outputs += inputBytes
+		if job.private = images; images != t.islets.images {
+			for _, carried := range append([]string{print}, job.job.Parents...) {
+				if !isletimages.Has(images, carried) {
+					break // A link to the common images, as all under it.
+				}
+				file, err := carriedImage(images, carried)
+				if err != nil {
+					return nil, nil, err
+				}
+				job.carried = append(job.carried, file)
+				inputBytes += uint64(file.StoredSize())
+			}
+			job.job.Carried = len(job.carried)
+		}
 		for _, layer := range job.job.Layers {
 			file, present := byPath["islets/images/"+layer+"/reference.qcow2"]
 			if !present {
@@ -105,13 +127,22 @@ func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policyb
 		if err := os.Chmod(dir, 0750|os.ModeSetgid); err != nil {
 			return nil, nil, err
 		}
-		if err := copyExportLayer(ctx, source, input.disk, filepath.Join(dir, vault.ExportDiskInput)); err != nil {
+		if err := copyExportLayer(ctx, read, input.disk, filepath.Join(dir, vault.ExportDiskInput)); err != nil {
 			return nil, nil, err
 		}
 		for i, layer := range input.layers {
-			if err := copyExportLayer(ctx, source, layer, filepath.Join(dir, vault.ExportLayerName(input.job.Layers[i]))); err != nil {
+			if err := copyExportLayer(ctx, read, layer, filepath.Join(dir, vault.ExportLayerName(input.job.Layers[i]))); err != nil {
 				return nil, nil, err
 			}
+		}
+		copied := append([]string{vault.ExportDiskInput}, exportLayerNames(input.job.Layers)...)
+		for _, image := range input.carried {
+			reference := func(print string) (*os.File, error) { return isletimages.OpenReference(input.private, print) }
+			name := vault.ExportLayerName(image.Print)
+			if err := copyExportLayer(ctx, reference, image, filepath.Join(dir, name)); err != nil {
+				return nil, nil, err
+			}
+			copied = append(copied, name)
 		}
 		raw, err := json.Marshal(input.job)
 		if err != nil {
@@ -133,7 +164,7 @@ func (t *policyTransfer) prepareClosedDisks(ctx context.Context, person *policyb
 			return nil, nil, errors.New("Le disque n’a pas pu être préparé sans ses points de restauration. Vérifiez la place disponible sur cet ordinateur.")
 		}
 		converted[input.id+"/"+vault.ExportDiskOutput] = input.disk.Path
-		for _, name := range append([]string{vault.ExportDiskInput}, exportLayerNames(input.job.Layers)...) {
+		for _, name := range copied {
 			if err := os.Remove(filepath.Join(dir, name)); err != nil {
 				return nil, nil, err
 			}
@@ -171,10 +202,24 @@ func exportLayerNames(layers []string) []string {
 	return names
 }
 
+// carriedImage describes the image print of the person, of the size its
+// manifest gives: its copy is checked against its print (copyExportLayer).
+func carriedImage(images, print string) (transferfiles.File, error) {
+	raw, err := isletimages.ReadMetadata(images, print, "manifest.json", 64<<10)
+	if err != nil {
+		return transferfiles.File{}, err
+	}
+	m, err := isletfile.ParseManifest(raw)
+	if err != nil || m.Disk.SHA256 != print || m.Disk.Size <= 0 {
+		return transferfiles.File{}, transferfiles.ErrInvalid
+	}
+	return transferfiles.File{Path: print, Size: m.Disk.Size, Print: print}, nil
+}
+
 // copyExportLayer retains sparse extents and checks the exact bytes already
 // described by the export scan before QEMU can see the copy.
-func copyExportLayer(ctx context.Context, tree *transferfiles.Tree, file transferfiles.File, path string) error {
-	input, err := tree.Read(file.Path)
+func copyExportLayer(ctx context.Context, read func(string) (*os.File, error), file transferfiles.File, path string) error {
+	input, err := read(file.Path)
 	if err != nil {
 		return err
 	}

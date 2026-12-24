@@ -31,7 +31,12 @@ type ExportJob struct {
 	Image string `json:"image"`
 	// Parents are the common images under Image, its parent first
 	// (ARCHITECTURE.md 12.9).
-	Parents  []string `json:"parents,omitempty"`
+	Parents []string `json:"parents,omitempty"`
+	// Carried is how many of Image then Parents are images of the person,
+	// not kept in the common ones: copied in the workspace by the agent,
+	// under the names of the layers. An image over a common one is never
+	// under one, so they come first.
+	Carried  int      `json:"carried,omitempty"`
 	Capacity int64    `json:"capacity"`
 	Layers   []string `json:"layers,omitempty"`
 }
@@ -69,6 +74,7 @@ func readExportJob(path string) (ExportJob, error) {
 	d.DisallowUnknownFields()
 	if d.Decode(&job) != nil || d.Decode(new(any)) != io.EOF ||
 		!policy.ValidFilePrint(job.Image) || len(job.Parents) > isletfile.MaxChain ||
+		job.Carried < 0 || job.Carried > len(job.Parents)+1 ||
 		job.Capacity <= 0 || job.Capacity > diskimage.MaxPortableCapacity || len(job.Layers) > 32 {
 		return job, invalid
 	}
@@ -113,12 +119,29 @@ func (v *Vaults) convertExportDisk(ctx context.Context, w who, id string) (vault
 	if err != nil {
 		return failed, err
 	}
-	tools := diskimage.Tools{Credential: account}
-	anchor := filepath.Join(agentipc.Images, job.Image, "reference.qcow2")
-	parent := anchor
-	parents := []string{anchor}
-	for _, print := range job.Parents {
-		parents = append(parents, filepath.Join(agentipc.Images, print, "reference.qcow2"))
+	return flattenExport(ctx, diskimage.Tools{Credential: account}, agentipc.Images, dir, job)
+}
+
+// flattenExport writes the current state of the disk of the job in dir over
+// its nearest layer. Every parent is set here, from the job of the agent:
+// none the copies name is followed.
+func flattenExport(ctx context.Context, tools diskimage.Tools, images, dir string, job ExportJob) (vaultv1.Outcome, error) {
+	failed := vaultv1.Outcome_OUTCOME_FAILED
+	parent := ""
+	var parents []string
+	chain := append([]string{job.Image}, job.Parents...)
+	for i := len(chain) - 1; i >= 0; i-- {
+		path := filepath.Join(images, chain[i], "reference.qcow2")
+		if i < job.Carried {
+			path = filepath.Join(dir, ExportLayerName(chain[i]))
+			if parent != "" {
+				if _, err := tools.Rebase(ctx, path, parent, 1); err != nil {
+					return failed, err
+				}
+			}
+		}
+		parent = path
+		parents = append(parents, path)
 	}
 	for i := len(job.Layers) - 1; i >= 0; i-- {
 		layer := filepath.Join(dir, ExportLayerName(job.Layers[i]))

@@ -16,11 +16,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/osixia/atoll/agent/internal/admin"
+	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -127,6 +129,12 @@ type policyTransfer struct {
 	// computer (vpn.Service.ComputerMark); nil before the networks open, as
 	// at the first start, when it never had any.
 	computerMark func() string
+	// closedDefinition stands for libvirt in tests, nil otherwise
+	// (managedIslets.closedDefinition).
+	closedDefinition func(context.Context, envlist.Entry) (*vaultv1.ManagedBackup, error)
+	// exportWork is where the vault service opens the workspaces of the
+	// exports, vault.ExportWorkRoot when empty; moved by tests.
+	exportWork string
 }
 
 func (t *policyTransfer) mark() string {

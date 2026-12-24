@@ -19,6 +19,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/portable"
+	"golang.org/x/sys/unix"
 )
 
 // exportPeople keeps only the manifest and the set of streams already
@@ -133,7 +134,7 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 	var references *transferfiles.Tree
 	referencesTree := func() (*transferfiles.Tree, error) {
 		if references == nil {
-			opened, err := transferfiles.Open(filepath.Join(source.path, "islets", "references", "images"), 0)
+			opened, err := transferfiles.Open(filepath.Join(source.path, "islets", "references", "images"), os.Geteuid())
 			if err != nil {
 				return nil, err
 			}
@@ -155,6 +156,9 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 		}
 		return nil
 	}
+	// The islets whose disk and firmware come from their own directory: none
+	// of these may also be in the folders the session writes.
+	own := map[string]bool{}
 	stage := portable.ExportStage(transfer)
 	prepareCurrent := !base && len(p.SourceIslets) != 0 && t.person != nil && p.Key == t.person()
 	prepareClosed := !base && len(p.SourceIslets) != 0 && !prepareCurrent
@@ -174,19 +178,34 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 			if t.islets != nil {
 				managedIslet = t.islets.managed.lookup(id)
 			}
-			if managedIslet != nil && !prepareCurrent {
-				return errors.New("Cet îlot ne peut être exporté tel qu’il est que depuis l’espace ouvert de sa personne.")
-			}
-			if managedIslet != nil {
-				own, err := transferfiles.Open(filepath.Join(agentipc.IsletStorage, managedIslet.owner, id), int(managedIslet.display.hypervisorUID))
+			var closed *closedIslet
+			if prepareClosed {
+				if closed, err = t.openClosedIslet(ctx, source, p.Key, id); err != nil {
+					return err
+				}
+				extraTrees = append(extraTrees, closed.tree)
+				found, err := closed.files(ctx)
 				if err != nil {
 					return err
 				}
-				extraTrees = append(extraTrees, own)
-				if err := checkExportDisk(own, stage+"/disk.qcow2"); err != nil {
+				for _, f := range found {
+					name := "islets/" + id + "/" + f.Path
+					extra[name] = extraSource{closed.tree, f.Path}
+					f.Path = name
+					extraFiles = append(extraFiles, f)
+				}
+				own[id] = true
+			} else if managedIslet != nil {
+				own[id] = true
+				storage, err := transferfiles.Open(filepath.Join(agentipc.IsletStorage, managedIslet.owner, id), int(managedIslet.display.hypervisorUID))
+				if err != nil {
 					return err
 				}
-				if err := addExtra(own, stage, "islets/"+id+"/"); err != nil {
+				extraTrees = append(extraTrees, storage)
+				if err := checkExportDisk(storage, stage+"/disk.qcow2"); err != nil {
+					return err
+				}
+				if err := addExtra(storage, stage, "islets/"+id+"/"); err != nil {
 					return err
 				}
 			} else if prepareCurrent {
@@ -197,21 +216,31 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 				}
 				prepared[disk], staged[copy] = copy, disk
 			}
-			input, err := tree.Read("islets/" + id + "/islet.json")
-			if err != nil {
-				return err
-			}
-			data, err := io.ReadAll(io.LimitReader(input, 32<<10))
-			input.Close()
-			if err != nil {
-				return err
-			}
 			var record struct {
 				Image string `json:"image"`
 			}
-			if json.Unmarshal(data, &record) != nil || !policy.ValidFilePrint(record.Image) {
+			if closed != nil {
+				// What the agent keeps, never the record of the session.
+				record.Image = closed.reference
+			} else {
+				input, err := tree.Read("islets/" + id + "/islet.json")
+				if err != nil {
+					return err
+				}
+				data, err := io.ReadAll(io.LimitReader(input, 32<<10))
+				input.Close()
+				if err != nil {
+					return err
+				}
+				if json.Unmarshal(data, &record) != nil {
+					record.Image = ""
+				}
+			}
+			if !policy.ValidFilePrint(record.Image) {
 				return errors.New("L’image de cet îlot n’est pas reconnue.")
 			}
+			// Both kept by the agent, apart from the folders of the session.
+			kept := managedIslet != nil || closed != nil
 			seen := map[string]bool{}
 			// Frozen layers are private; only ancestors of a selected islet go.
 			for image := record.Image; image != ""; {
@@ -220,14 +249,23 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 				}
 				seen[image] = true
 				layers, layerPath := tree, "islets/images/"+image
-				if managedIslet != nil {
-					if layers, err = referencesTree(); err != nil {
+				if kept {
+					layers, err = referencesTree()
+					if closed != nil && errors.Is(err, os.ErrNotExist) {
+						// This person has no image of their own.
+						if image != p.Policy.Islets[key].InitialImage {
+							return errClosedMismatch
+						}
+						break
+					}
+					if err != nil {
 						return err
 					}
 					layerPath = image
 				}
 				file, err := layers.Read(layerPath + "/frozen.json")
-				if errors.Is(err, os.ErrNotExist) {
+				// A link to a common image, never followed: not a frozen one.
+				if errors.Is(err, os.ErrNotExist) || kept && errors.Is(err, unix.ELOOP) {
 					if (prepareCurrent || prepareClosed) && image != p.Policy.Islets[key].InitialImage {
 						return transferfiles.ErrInvalid
 					}
@@ -252,10 +290,15 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 						return err
 					}
 				}
-				if managedIslet != nil {
+				if kept {
 					if _, done := extra["islets/images/"+image+"/reference.qcow2"]; !done {
 						if err := addExtra(layers, layerPath, "islets/images/"+image+"/"); err != nil {
 							return err
+						}
+						if !slices.ContainsFunc(extraFiles, func(f transferfiles.File) bool {
+							return f.Path == "islets/images/"+image+"/reference.qcow2" && f.Print == image
+						}) {
+							return errClosedMismatch
 						}
 					}
 				} else {
@@ -309,16 +352,32 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 	if err != nil {
 		return err
 	}
+	for _, f := range files {
+		// Written by the session: never taken for the state of the islet.
+		if id, name, ok := strings.Cut(strings.TrimPrefix(f.Path, "islets/"), "/"); ok && own[id] && strings.HasPrefix(f.Path, "islets/") && isletState(name) {
+			return errIsletTwice
+		}
+	}
 	for _, f := range extraFiles {
 		if slices.ContainsFunc(files, func(other transferfiles.File) bool { return other.Path == f.Path }) {
-			return errors.New("Un îlot à exporter a des fichiers à deux endroits.")
+			return errIsletTwice
 		}
 	}
 	files = append(files, extraFiles...)
+	read := func(name string) (*os.File, error) {
+		if from, ok := extra[name]; ok {
+			return from.tree.Read(from.path)
+		}
+		return tree.Read(name)
+	}
 	var workspace *transferfiles.Tree
 	var converted map[string]transferfiles.File
 	if prepareClosed {
-		workspace, converted, err = t.prepareClosedDisks(ctx, p, source.uid, tree, filepath.Join(vault.ExportWorkRoot, p.Key), files)
+		root := vault.ExportWorkRoot
+		if t.exportWork != "" {
+			root = t.exportWork
+		}
+		workspace, converted, err = t.prepareClosedDisks(ctx, p, source.uid, source.path, read, filepath.Join(root, p.Key), files)
 		if err != nil {
 			return err
 		}
@@ -367,6 +426,9 @@ func (t *policyTransfer) capturePerson(ctx context.Context, p *policybundle.Pers
 			return err
 		}
 		written[file.Print] = true
+	}
+	if prepareClosed {
+		return t.stillClosed(ctx, p.Key, source.uid)
 	}
 	return nil
 }
