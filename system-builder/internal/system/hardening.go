@@ -48,6 +48,16 @@ var fstab = "/dev/disk/by-designator/esp /efi vfat umask=0077,nosuid,nodev,noexe
 // which would take the options back; so after it.
 const varOptionsUnit = "osixia-atoll-var-options.service"
 
+// varStateroot is that same directory where OSTree keeps it, under the
+// partition itself, and through the link /ostree: a mount of its own, whose
+// options are not those of /var, and whose tmp every account can write.
+const varStateroot = "/sysroot/ostree/deploy/" + OS + "/var"
+
+// varInstallUnit gives /var the same options in the system of the
+// installation, where it is a directory of the overlay in memory: mounted on
+// itself.
+const varInstallUnit = "osixia-atoll-var-install.service"
+
 // maskedUnits are what the system never runs: apt, which the computer never
 // runs (ARCHITECTURE.md 13.3), its timers fetching lists for nothing; the
 // checks of ext4 under LVM, of which there is none; Ctrl+Alt+Del, which
@@ -97,12 +107,20 @@ func hardenedFiles() []treeFile {
 		{Path: "usr/lib/sysusers.d/" + procGroup + ".conf", Content: fmt.Sprintf("g %s %d\n", procGroup, procGroupGID)},
 		{Path: "usr/lib/systemd/system/" + varOptionsUnit, Content: "[Unit]\n" +
 			"Description=Mount /var without devices, setuid programs nor programs\n" +
-			"DefaultDependencies=no\nRequiresMountsFor=/var\n" +
+			"DefaultDependencies=no\nRequiresMountsFor=/var " + varStateroot + "\n" +
 			"After=ostree-remount.service var.mount\nBefore=local-fs.target\n" +
 			"ConditionKernelCommandLine=ostree\nConditionKernelCommandLine=!" + InstallFlag + "\n\n" +
 			"[Service]\nType=oneshot\nRemainAfterExit=yes\n" +
-			"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /var\n"},
+			"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /var\n" +
+			"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec " + varStateroot + "\n"},
 		{Path: "usr/lib/systemd/system/local-fs.target.wants/" + varOptionsUnit, Link: "../" + varOptionsUnit},
+		{Path: "usr/lib/systemd/system/" + varInstallUnit, Content: "[Unit]\n" +
+			"Description=Mount /var of the installation without devices, setuid programs nor programs\n" +
+			"DefaultDependencies=no\nAfter=systemd-remount-fs.service\nBefore=local-fs.target\n" +
+			"ConditionKernelCommandLine=" + InstallFlag + "\n\n" +
+			"[Service]\nType=oneshot\nRemainAfterExit=yes\n" +
+			"ExecStart=/usr/bin/mount -o bind,nosuid,nodev,noexec /var /var\n"},
+		{Path: "usr/lib/systemd/system/local-fs.target.wants/" + varInstallUnit, Link: "../" + varInstallUnit},
 		// No name resolution by LLMNR nor multicast DNS on the computer's
 		// links, which answer and ask on the local network.
 		{Path: "usr/lib/systemd/resolved.conf.d/90-osixia-atoll.conf", Content: "[Resolve]\nLLMNR=no\nMulticastDNS=no\n"},

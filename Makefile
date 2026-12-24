@@ -28,7 +28,7 @@ DEV_KEYS := dev-keys
 DEV_PUBLISHER_FLAG = $(if $(wildcard .osixia-atoll-dev-signing/publisher.pub), -X github.com/osixia/atoll/contracts/distribution.developmentKey=$(shell cat .osixia-atoll-dev-signing/publisher.pub))
 endif
 
-.PHONY: deps tools proto proto-lint frontend build test check-project-deps proto-breaking check-gateway-deps check-fetch-deps install-dev-session dev-session dev-session-logs dev-quit dev dev-off dev-nested dev-vm recover-dev clean
+.PHONY: deps tools proto frontend build test check-project-deps proto-breaking check-gateway-deps check-fetch-deps install-dev-session dev-session dev-session-logs dev-quit dev dev-off dev-nested dev-vm recover-dev clean
 .PHONY: guest-update-media dev-keys dev-islets islets preview packages release
 
 # The key of the publisher osixia-dev of this computer, made once.

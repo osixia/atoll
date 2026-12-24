@@ -68,16 +68,18 @@ func sessionUnit(description, user, vt, class, program, unit string) string {
 		// Hardened without a namespace of its own, so that the space a
 		// vault mounts later is seen, nor a filter of the devices, which
 		// would take the screens: no capability, even by a setuid program
-		// (pam_systemd runs before); no setuid or setgid file made; no
-		// other personality nor 32-bit calls (ARCHITECTURE.md 10,
-		// « Services »). Not NoNewPrivileges=: AppArmor would then refuse
-		// the interface and the viewer their own profiles; nor
-		// RestrictNamespaces=, which WebKit's sandbox needs, nor
-		// MemoryDenyWriteExecute=, its JavaScript compiler. What it creates
-		// is its account's alone (BP-028 R36): nothing of another account,
-		// an islet's, the guest gateway's or the agent's, reads a file
-		// it makes, the agent reading as root.
-		"CapabilityBoundingSet=\nRestrictSUIDSGID=yes\nLockPersonality=yes\nSystemCallArchitectures=native\nUMask=0077\n" +
+		// (pam_systemd runs before); no other personality nor 32-bit calls
+		// (ARCHITECTURE.md 10, « Services »). Not NoNewPrivileges=:
+		// AppArmor would then refuse the interface and the viewer their own
+		// profiles; nor RestrictNamespaces=, which WebKit's sandbox needs,
+		// nor MemoryDenyWriteExecute=, its JavaScript compiler; nor
+		// RestrictSUIDSGID=: systemd then answers ENOSYS to openat2, whose
+		// flags seccomp cannot read, and bwrap, the sandbox of WebKit, does
+		// not start without it. What it creates is its account's alone
+		// (BP-028 R36): nothing of another account, an islet's, the guest
+		// gateway's or the agent's, reads a file it makes, the agent
+		// reading as root.
+		"CapabilityBoundingSet=\nLockPersonality=yes\nSystemCallArchitectures=native\nUMask=0077\n" +
 		"ExecStart=" + program + "\n"
 }
 

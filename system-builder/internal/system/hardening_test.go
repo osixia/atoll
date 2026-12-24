@@ -41,13 +41,25 @@ func TestHardenedMounts(t *testing.T) {
 		}
 	}
 	unit := seen["usr/lib/systemd/system/"+varOptionsUnit].Content
-	for _, line := range []string{"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /var\n", "After=ostree-remount.service var.mount\n", "ConditionKernelCommandLine=!" + InstallFlag + "\n"} {
+	for _, line := range []string{"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /var\n",
+		// The second mount OSTree keeps of the same directory.
+		"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /sysroot/ostree/deploy/osixia-atoll/var\n",
+		"RequiresMountsFor=/var /sysroot/ostree/deploy/osixia-atoll/var\n", "After=ostree-remount.service var.mount\n", "ConditionKernelCommandLine=!" + InstallFlag + "\n"} {
 		if !strings.Contains(unit, line) {
 			t.Errorf("/var: %q missing", line)
 		}
 	}
 	if seen["usr/lib/systemd/system/local-fs.target.wants/"+varOptionsUnit].Link != "../"+varOptionsUnit {
 		t.Error("/var options not started")
+	}
+	unit = seen["usr/lib/systemd/system/"+varInstallUnit].Content
+	for _, line := range []string{"ExecStart=/usr/bin/mount -o bind,nosuid,nodev,noexec /var /var\n", "Before=local-fs.target\n", "ConditionKernelCommandLine=" + InstallFlag + "\n"} {
+		if !strings.Contains(unit, line) {
+			t.Errorf("/var of the installation: %q missing", line)
+		}
+	}
+	if seen["usr/lib/systemd/system/local-fs.target.wants/"+varInstallUnit].Link != "../"+varInstallUnit {
+		t.Error("/var options of the installation not started")
 	}
 	for _, u := range procGroupUnits {
 		if seen["usr/lib/systemd/system/"+u+".d/osixia-atoll-proc.conf"].Content != "[Service]\nSupplementaryGroups=osixia-atoll-proc\n" {

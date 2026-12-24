@@ -233,13 +233,26 @@ func TestSessionFiles(t *testing.T) {
 		t.Fatal("installation window waits for the agent or the installer")
 	}
 	session := seen["usr/lib/systemd/system/"+SessionUnit].Content
-	for _, line := range []string{"User=%i", "PAMName=osixia-atoll", "TTYPath=/dev/tty2", "XDG_SESSION_CLASS=user", "CapabilityBoundingSet=\n", "RestrictSUIDSGID=yes\n"} {
+	for _, line := range []string{"User=%i", "PAMName=osixia-atoll", "TTYPath=/dev/tty2", "XDG_SESSION_CLASS=user", "CapabilityBoundingSet=\n"} {
 		if !strings.Contains(session, line) {
 			t.Fatalf("session: %q missing", line)
 		}
 	}
 	if strings.Contains(session, "Restart=") {
 		t.Fatal("the session of a person started again")
+	}
+	// systemd answers ENOSYS to openat2 under it: bwrap, the sandbox of
+	// WebKit, does not start, nor the interface. The rest of the hardening
+	// stays.
+	for name, unit := range map[string]string{StartUnit: start, InstallWindowUnit: window, SessionUnit: session} {
+		if strings.Contains(unit, "RestrictSUIDSGID") {
+			t.Fatalf("%s: RestrictSUIDSGID= keeps WebKit from starting", name)
+		}
+		for _, line := range []string{"CapabilityBoundingSet=", "LockPersonality=yes", "SystemCallArchitectures=native", "UMask=0077"} {
+			if !strings.Contains(unit, "\n"+line+"\n") {
+				t.Fatalf("%s: %q missing", name, line)
+			}
+		}
 	}
 	if seen["etc/systemd/system/getty@tty1.service"].Link != "/dev/null" || seen["usr/lib/systemd/system/graphical.target.wants/"+StartUnit].Link == "" {
 		t.Fatal("getty kept or window not started")
