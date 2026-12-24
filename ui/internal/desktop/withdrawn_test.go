@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -18,6 +19,9 @@ import (
 // withdrawingAgent gives a policy and what it withdraws.
 type withdrawingAgent struct {
 	policyAgent
+	// mu: the interface also reads it in the background, after a change of
+	// the documents.
+	mu          sync.Mutex
 	withdrawals []*agentv1.IsletWithdrawal
 	byPolicy    []string
 	confirmed   []bool
@@ -27,6 +31,8 @@ type withdrawingAgent struct {
 }
 
 func (w *withdrawingAgent) Call(ctx context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	switch r.Action {
 	case agentv1.Action_ACTION_SET_POLICY:
 		w.confirmed = append(w.confirmed, r.ConfirmIsletWithdrawal)
@@ -66,7 +72,10 @@ func TestForgetWithdrawnIslet(t *testing.T) {
 	if api.SeeWithdrawnIslet(goneIslet) == nil || len(agent.seen) != 0 {
 		t.Fatal("seen before it is gone")
 	}
-	agent.withdrawals[0].Removed = true
+	// Another message: one already given is still being read.
+	agent.mu.Lock()
+	agent.withdrawals = []*agentv1.IsletWithdrawal{{Environment: goneIslet, Organization: true, Removed: true}}
+	agent.mu.Unlock()
 	a.readDocumentsAgain(t.Context())
 	a.forgetWithdrawn()
 	if list := a.Islets.List(); len(list) != 1 || list[0].ID != otherIslet {
