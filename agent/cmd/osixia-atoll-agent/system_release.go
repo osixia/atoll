@@ -91,8 +91,13 @@ func (p slotPlan) receipt() ([]byte, error) {
 	return sum[:], nil
 }
 
+// bootStatus names the EFI partition: in the start of a trial, systemd-bless-boot
+// otherwise looks for it by its block device, which PrivateDevices= hides from
+// these units, and fails until the next start. They require /efi to be mounted.
+var bootStatus = []string{"/usr/lib/systemd/systemd-bless-boot", "--path=/efi", "status"}
+
 func (p slotPlan) confirmedEntries(ctx context.Context, dir string) (string, error) {
-	status, err := exec.CommandContext(ctx, "/usr/lib/systemd/systemd-bless-boot", "status").Output()
+	status, err := exec.CommandContext(ctx, bootStatus[0], bootStatus[1:]...).Output()
 	if err != nil {
 		return "", fmt.Errorf("boot confirmation: %w", err)
 	}

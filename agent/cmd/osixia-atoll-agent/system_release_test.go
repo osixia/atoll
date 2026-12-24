@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +45,23 @@ func TestReleaseBootEntries(t *testing.T) {
 		got, err := p.bootEntries(dir, tc.status)
 		if (err != nil) != tc.reject || got != tc.want {
 			t.Fatalf("%+v: %q, %v", tc, got, err)
+		}
+	}
+}
+
+// Without the path, the trial start of a version could neither prepare the
+// next one nor go back: the block device of /efi is hidden from these units.
+func TestBootStatusWithoutDevices(t *testing.T) {
+	if !slices.Contains(bootStatus, "--path=/efi") {
+		t.Fatalf("%v looks for the EFI partition by its device", bootStatus)
+	}
+	for _, unit := range []string{"release", "select"} {
+		b, err := os.ReadFile("../../deploy/osixia-atoll-system-" + unit + ".service")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "\nAssertPathIsMountPoint=/efi\n") {
+			t.Errorf("%s: /efi not required to be mounted", unit)
 		}
 	}
 }
