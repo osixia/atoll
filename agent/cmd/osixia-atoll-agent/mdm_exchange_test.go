@@ -1223,3 +1223,28 @@ func TestMDMExchangeAdditionsBounded(t *testing.T) {
 		}
 	})
 }
+
+// Asked while the MDM answers that it is busy, nothing is shown under way
+// for the hour it is left alone.
+func TestMDMExchangeBusyNotShown(t *testing.T) {
+	x := exchanging(t)
+	c := x.client
+	c.spaceMoved(true)
+	x.mdm.fail = mdmBusyError{After: time.Hour}
+	c.transport = askingMDM{x.web, c}
+	c.once(t.Context())
+	if s := c.Status(); s.Running || s.Problem != mdmSyncUnreachable {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// askingMDM is asked for another exchange during each.
+type askingMDM struct {
+	*fakeWeb
+	c *mdmClient
+}
+
+func (w askingMDM) Exchange(ctx context.Context, origin string, authority []byte, certificate func(*ecdsa.PublicKey) ([]byte, error), sealed []byte) ([]byte, error) {
+	w.c.Sync()
+	return w.fakeWeb.Exchange(ctx, origin, authority, certificate, sealed)
+}

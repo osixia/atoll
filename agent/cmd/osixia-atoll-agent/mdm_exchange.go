@@ -256,6 +256,8 @@ func (c *mdmClient) once(ctx context.Context) {
 		var busy mdmBusyError
 		if errors.As(err, &busy) {
 			c.notBefore = now.Add(min(max(busy.After, mdmSpacing), mdmMaxBusy))
+			// Asked meanwhile, not shown under way as long.
+			c.byPerson = false
 		}
 		c.due = now.Add(shifted(wait))
 		if c.due.Before(c.notBefore) {
