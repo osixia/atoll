@@ -74,8 +74,18 @@ func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space stri
 		}
 		return nil
 	}
+	// An image nobody trusted signed carries an islet only once inspected,
+	// each under it too (ARCHITECTURE.md 12.5).
+	var keys []isletfile.Key
+	if p.imageKeys != nil {
+		keys = p.imageKeys(id, own)
+	}
+	trusted, inspect := trustedImage(keys), imageInspector(id, p.callVault)
 	checkStored := func(print string) error {
-		return isletimages.CheckRevocations(dir, isletimages.Images, print, revocations())
+		if err := isletimages.CheckRevocations(dir, isletimages.Images, print, revocations()); err != nil {
+			return err
+		}
+		return isletimages.InspectChain(ctx, dir, isletimages.Images, print, trusted, inspect)
 	}
 	for _, im := range b.Archive.Images {
 		m, err := isletfile.ParseManifest(im.Manifest)
@@ -87,7 +97,7 @@ func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space stri
 		}
 		if p.imageKeys != nil {
 			var verified bool
-			m, verified, err = isletfile.VerifyManifest(im.Manifest, im.Signature, p.imageKeys(id, own))
+			m, verified, err = isletfile.VerifyManifest(im.Manifest, im.Signature, keys)
 			allowed := p.imageUnverified != nil && p.imageUnverified(id)
 			if err != nil || !verified && !allowed {
 				return errors.New("Une image importée n’est plus vérifiée pour cette personne.")
@@ -135,7 +145,11 @@ func (p *pendingImports) applyPersonalImages(ctx context.Context, id, space stri
 			defer input.Close()
 			writer.CloseWithError(b.OpenStream(m.Disk.SHA256, m.Disk.Size, contextReader{ctx: ctx, r: input}, writer))
 		}()
-		err = isletimages.KeepStreamContext(ctx, target, m, im.Manifest, im.Signature, reader)
+		before := inspect
+		if trusted(im.Manifest, im.Signature) {
+			before = nil
+		}
+		err = isletimages.KeepStreamContext(ctx, target, m, im.Manifest, im.Signature, reader, before)
 		reader.Close()
 		if err != nil {
 			return err

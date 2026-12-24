@@ -126,7 +126,7 @@ func TestKeepCheckedRefusesBeforePublishing(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "images")
 	revoked := func() error { return isletfile.ErrRevoked }
-	if err := KeepChecked(t.Context(), dir, m, []byte("{}"), []byte("sig"), from, os.Getuid(), nil, revoked); !errors.Is(err, isletfile.ErrRevoked) {
+	if err := KeepChecked(t.Context(), dir, m, []byte("{}"), []byte("sig"), from, os.Getuid(), nil, revoked, nil); !errors.Is(err, isletfile.ErrRevoked) {
 		t.Fatalf("expected revoked, got %v", err)
 	}
 	if Has(dir, m.Disk.SHA256) || len(List(dir)) != 0 {
@@ -138,7 +138,7 @@ func TestKeepCheckedRefusesBeforePublishing(t *testing.T) {
 	if err := Keep(dir, m, []byte("{}"), []byte("sig"), from, os.Getuid(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := KeepChecked(t.Context(), dir, m, nil, nil, from, os.Getuid(), nil, revoked); !errors.Is(err, isletfile.ErrRevoked) {
+	if err := KeepChecked(t.Context(), dir, m, nil, nil, from, os.Getuid(), nil, revoked, nil); !errors.Is(err, isletfile.ErrRevoked) {
 		t.Fatalf("expected revoked, got %v", err)
 	}
 	if !Has(dir, m.Disk.SHA256) {

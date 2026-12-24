@@ -336,27 +336,8 @@ func (s *Store) InstanceOfHash(ctx context.Context, hash, publisher, name string
 		return Record{}, ErrBusy
 	}
 	defer s.importing.Unlock()
-	if unverified {
-		inspect := s.inspect
-		if inspect == nil {
-			inspect = Inspect
-		}
-		path := filepath.Join(s.imagePath(hash), referenceFile)
-		if m.From != nil {
-			if !s.HasParent(*m.From) {
-				return Record{}, ErrNoParent{Parent: *m.From}
-			}
-			layer := s.inspectLayer
-			if layer == nil {
-				layer = InspectLayer
-			}
-			inspect = func(ctx context.Context, path string, capacity int64) error {
-				return layer(ctx, path, capacity, m.From.SHA256)
-			}
-		}
-		if err := inspect(ctx, path, m.Disk.Capacity); err != nil {
-			return Record{}, err
-		}
+	if err := s.inspectChain(ctx, m, signature); err != nil {
+		return Record{}, err
 	}
 	from := record("", m, verified, m.Name)
 	from.KeyID = isletfile.SignerID(signature)
@@ -371,4 +352,59 @@ func (s *Store) InstanceOfHash(ctx context.Context, hash, publisher, name string
 	}
 	defer os.RemoveAll(prepared)
 	return s.instanceOf(ctx, from, as, prepared)
+}
+
+// inspectChain inspects the disk of the image kept here of manifest m, and
+// of each under it, that no trusted publisher signed (ARCHITECTURE.md 12.5):
+// QEMU opens them all, and what one names is not seen from the one above.
+func (s *Store) inspectChain(ctx context.Context, m isletfile.Manifest, signature []byte) error {
+	if m.From != nil && !s.HasParent(*m.From) {
+		return ErrNoParent{Parent: *m.From}
+	}
+	for depth := 0; ; depth++ {
+		if depth > isletfile.MaxChain {
+			return ErrRefused
+		}
+		raw, err := readImageMetadata(s.imagePath(m.Disk.SHA256), imageManifest, isletfile.MaxManifest)
+		if err != nil {
+			return ErrRefused
+		}
+		if _, verified, err := isletfile.VerifyManifest(raw, signature, s.keys()); err != nil || !verified {
+			if err := s.inspectDisk(ctx, s.ParentPath(m.Disk.SHA256), m); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				log.Printf("islets: inspection of image %s: %v", m.Disk.SHA256, err)
+				return ErrRefused
+			}
+		}
+		if m.From == nil {
+			return nil
+		}
+		print := m.From.SHA256
+		parent, ok := s.manifestOf(print)
+		if !ok {
+			return ErrNoParent{Parent: *m.From}
+		}
+		if signature, err = readImageMetadata(s.imagePath(print), imageSignature, 4096); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return ErrRefused
+		}
+		m = parent
+	}
+}
+
+// inspectDisk inspects the disk at path of an image of manifest m.
+func (s *Store) inspectDisk(ctx context.Context, path string, m isletfile.Manifest) error {
+	if m.From != nil {
+		layer := s.inspectLayer
+		if layer == nil {
+			layer = InspectLayer
+		}
+		return layer(ctx, path, m.Disk.Capacity, m.From.SHA256)
+	}
+	inspect := s.inspect
+	if inspect == nil {
+		inspect = Inspect
+	}
+	return inspect(ctx, path, m.Disk.Capacity)
 }

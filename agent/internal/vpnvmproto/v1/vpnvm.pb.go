@@ -47,16 +47,21 @@ const (
 	// The server and the tunnel have no algorithms in common. Said before the
 	// server proves itself, it is tried again.
 	TunnelFailure_TUNNEL_FAILURE_ALGORITHMS TunnelFailure = 5
+	// The server gave this computer an address no tunnel may have: one of the
+	// links of Atoll, a special one, or one of another tunnel. Ended, tried
+	// again.
+	TunnelFailure_TUNNEL_FAILURE_ADDRESS TunnelFailure = 60
 )
 
 // Enum value maps for TunnelFailure.
 var (
 	TunnelFailure_name = map[int32]string{
-		0: "TUNNEL_FAILURE_UNSPECIFIED",
-		2: "TUNNEL_FAILURE_REFUSED",
-		3: "TUNNEL_FAILURE_SERVER_UNTRUSTED",
-		4: "TUNNEL_FAILURE_NO_ANSWER",
-		5: "TUNNEL_FAILURE_ALGORITHMS",
+		0:  "TUNNEL_FAILURE_UNSPECIFIED",
+		2:  "TUNNEL_FAILURE_REFUSED",
+		3:  "TUNNEL_FAILURE_SERVER_UNTRUSTED",
+		4:  "TUNNEL_FAILURE_NO_ANSWER",
+		5:  "TUNNEL_FAILURE_ALGORITHMS",
+		60: "TUNNEL_FAILURE_ADDRESS",
 	}
 	TunnelFailure_value = map[string]int32{
 		"TUNNEL_FAILURE_UNSPECIFIED":      0,
@@ -64,6 +69,7 @@ var (
 		"TUNNEL_FAILURE_SERVER_UNTRUSTED": 3,
 		"TUNNEL_FAILURE_NO_ANSWER":        4,
 		"TUNNEL_FAILURE_ALGORITHMS":       5,
+		"TUNNEL_FAILURE_ADDRESS":          60,
 	}
 )
 
@@ -1295,13 +1301,14 @@ const file_osixia_atoll_vpnvm_v1_vpnvm_proto_rawDesc = "" +
 	"\x03key\x18\x03 \x01(\fR\x03key\x12\x16\n" +
 	"\x06answer\x18\x04 \x01(\fR\x06answer\x12\x18\n" +
 	"\areached\x18\x05 \x01(\tR\areached\x12%\n" +
-	"\x0efailure_reason\x18\x06 \x01(\tR\rfailureReason*\xd3\x01\n" +
+	"\x0efailure_reason\x18\x06 \x01(\tR\rfailureReason*\xef\x01\n" +
 	"\rTunnelFailure\x12\x1e\n" +
 	"\x1aTUNNEL_FAILURE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TUNNEL_FAILURE_REFUSED\x10\x02\x12#\n" +
 	"\x1fTUNNEL_FAILURE_SERVER_UNTRUSTED\x10\x03\x12\x1c\n" +
 	"\x18TUNNEL_FAILURE_NO_ANSWER\x10\x04\x12\x1d\n" +
-	"\x19TUNNEL_FAILURE_ALGORITHMS\x10\x05\"\x04\b\x01\x10\x01*\x1eTUNNEL_FAILURE_ACCOUNT_REFUSED*J\n" +
+	"\x19TUNNEL_FAILURE_ALGORITHMS\x10\x05\x12\x1a\n" +
+	"\x16TUNNEL_FAILURE_ADDRESS\x10<\"\x04\b\x01\x10\x01*\x1eTUNNEL_FAILURE_ACCOUNT_REFUSED*J\n" +
 	"\x05Probe\x12\x15\n" +
 	"\x11PROBE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fPROBE_REACHABLE\x10\x01\x12\x15\n" +

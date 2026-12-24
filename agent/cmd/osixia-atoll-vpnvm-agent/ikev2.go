@@ -133,8 +133,10 @@ func swanctlConf(tunnels []*vpnvmv1.Tunnel) (string, map[string][]byte) {
 // toward its server, and
 // its routing table, as mount does for WireGuard. The policies of IPsec are
 // those of charon, marked with key: the interface checks none of its own
-// (disable_policy), and sends none of its packets elsewhere.
-func mountIKE(tunnel *vpnvmv1.Tunnel, table string, run func(string, string, ...string) (string, error), sysctl func(path, value string) error) error {
+// (disable_policy), and sends none of its packets elsewhere. Its
+// destinations are unreachable unless open, its address being on it
+// (address.go).
+func mountIKE(tunnel *vpnvmv1.Tunnel, table string, open bool, run func(string, string, ...string) (string, error), sysctl func(path, value string) error) error {
 	dev := vpnvm.Interface(tunnel.Id)
 	server := netip.MustParseAddrPort(tunnel.Endpoint).Addr().String()
 	k := strconv.Itoa(ikeKey(tunnel))
@@ -157,12 +159,7 @@ func mountIKE(tunnel *vpnvmv1.Tunnel, table string, run func(string, string, ...
 	if _, err := run(ip, "", "route", "flush", "table", table); err != nil {
 		return err
 	}
-	for _, p := range tunnel.AllowedIps {
-		if _, err := run(ip, "", "route", "add", p, "dev", dev, "table", table); err != nil {
-			return err
-		}
-	}
-	return nil
+	return routeIKE(tunnel, table, open, run)
 }
 
 // loadIKE writes the configuration of the tunnels of IKEv2 and has charon
@@ -176,7 +173,7 @@ func (t *tunnels) loadIKE(tunnels []*vpnvmv1.Tunnel) error {
 	if !any {
 		t.stopCharon()
 		// Started again, charon knows none: each tunnel will be started.
-		t.loaded, t.up, t.vips = nil, nil, nil
+		t.loaded, t.up, t.vips, t.given = nil, nil, nil, nil
 		t.failuresMu.Lock()
 		t.failures = nil
 		t.failuresMu.Unlock()
@@ -204,8 +201,7 @@ func (t *tunnels) loadIKE(tunnels []*vpnvmv1.Tunnel) error {
 	if _, err := t.run(swanctlPath, "", "--load-all", "--noprompt"); err != nil {
 		return err
 	}
-	t.startIKE(tunnels)
-	return nil
+	return t.startIKE(tunnels)
 }
 
 // writeDir makes dir hold files alone, each 0600.
@@ -310,9 +306,11 @@ func terminate(name string) []string {
 // new password, would stay down (essai du 18 novembre 2026). A tunnel that
 // changed starts again, its failure forgotten; one refused waits for
 // another configuration, trying the same account again could lock it; one
-// already connecting or up stays as it is. The caller holds t.mu; the
+// already connecting or up stays as it is, unless its address was refused.
+// The destinations of one that starts again are closed until it has an
+// address, and an error tells one that could not be. The caller holds t.mu; the
 // commands run after, each waiting a second at most.
-func (t *tunnels) startIKE(tunnels []*vpnvmv1.Tunnel) {
+func (t *tunnels) startIKE(tunnels []*vpnvmv1.Tunnel) error {
 	sas, err := t.listSAs()
 	if err != nil {
 		log.Printf("IKEv2: %v", err)
@@ -320,8 +318,9 @@ func (t *tunnels) startIKE(tunnels []*vpnvmv1.Tunnel) {
 	}
 	loaded := map[string]loadedIKE{}
 	var commands [][]string
+	var failed error
 	t.failuresMu.Lock()
-	for _, tunnel := range tunnels {
+	for i, tunnel := range tunnels {
 		if !ikeKind(tunnel) {
 			continue
 		}
@@ -333,6 +332,11 @@ func (t *tunnels) startIKE(tunnels []*vpnvmv1.Tunnel) {
 			// Its interface may be new: its address is put again.
 			delete(t.failures, tunnel.Id)
 			delete(t.vips, tunnel.Id)
+			if _, open := t.given[tunnel.Id]; open {
+				if err := t.closeIKE(tunnel, i); err != nil {
+					failed = err
+				}
+			}
 		} else if refused(t.failures[tunnel.Id]) {
 			continue
 		}
@@ -340,7 +344,8 @@ func (t *tunnels) startIKE(tunnels []*vpnvmv1.Tunnel) {
 		if sa, there := sas[name]; there {
 			// Without algorithms in common for its traffic, the connection
 			// stays, of no use.
-			if !changed && (sa.up || t.failures[tunnel.Id] != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS) {
+			failure := t.failures[tunnel.Id]
+			if !changed && failure != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ADDRESS && (sa.up || failure != vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS) {
 				continue
 			}
 			commands = append(commands, terminate(name))
@@ -361,6 +366,11 @@ func (t *tunnels) startIKE(tunnels []*vpnvmv1.Tunnel) {
 			delete(t.vips, id)
 		}
 	}
+	for id := range t.given {
+		if _, ok := loaded[id]; !ok {
+			delete(t.given, id)
+		}
+	}
 	for id := range t.retried {
 		if _, ok := loaded[id]; !ok {
 			delete(t.retried, id)
@@ -378,9 +388,10 @@ func (t *tunnels) startIKE(tunnels []*vpnvmv1.Tunnel) {
 	}
 	if t.command != nil {
 		start()
-		return
+		return failed
 	}
 	go start()
+	return failed
 }
 
 // recheckAfter is the least the clock moves by for the certificates to be
@@ -408,7 +419,9 @@ func (t *tunnels) clockMoved(moved time.Duration) {
 			delete(t.loaded, tunnel.Id)
 		}
 	}
-	t.startIKE(t.config.Tunnels)
+	if err := t.startIKE(t.config.Tunnels); err != nil {
+		log.Printf("IKEv2: %v", err)
+	}
 }
 
 // probeView is tunnel as its probe sees it: of IKEv2, with the address its
@@ -430,13 +443,16 @@ const algorithmsRetry = time.Minute
 // retryAlgorithms starts again, each minute, the tunnels whose server had no
 // algorithms in common with them: charon gives up at that answer, which
 // anyone on the path can forge before the server proves itself, and the
-// server may be mended. The caller holds t.mu.
+// server may be mended; and those ended for the address it gave. The caller holds t.mu.
 func (t *tunnels) retryAlgorithms(tunnels []*vpnvmv1.Tunnel) {
 	due := slices.ContainsFunc(tunnels, func(n *vpnvmv1.Tunnel) bool {
-		return ikeKind(n) && t.failure(n.Id) == vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS && time.Since(t.retried[n.Id]) >= algorithmsRetry
+		f := t.failure(n.Id)
+		return ikeKind(n) && (f == vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS || f == vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ADDRESS) && time.Since(t.retried[n.Id]) >= algorithmsRetry
 	})
 	if due && !t.failed {
-		t.startIKE(tunnels)
+		if err := t.startIKE(tunnels); err != nil {
+			log.Printf("IKEv2: %v", err)
+		}
 	}
 }
 
@@ -445,7 +461,7 @@ func (t *tunnels) retryAlgorithms(tunnels []*vpnvmv1.Tunnel) {
 // itself.
 func refused(f vpnvmv1.TunnelFailure) bool {
 	switch f {
-	case vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS:
+	case vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ADDRESS:
 		return false
 	}
 	return true
@@ -593,11 +609,11 @@ func (t *tunnels) listSAs() (map[string]ikeSA, error) {
 	return viciListSAs(socket)
 }
 
-// ikeStatuses gives the state of the tunnels of IKEv2 and puts on each
-// interface the address its server gave; the caller holds t.mu.
+// ikeStatuses gives the state of the tunnels of IKEv2 and has each stand on
+// the address its server gave (address.go), up only then; the caller holds
+// t.mu.
 func (t *tunnels) ikeStatuses(tunnels []*vpnvmv1.Tunnel) map[string]int64 {
 	latest := map[string]int64{}
-	before := t.vips
 	t.up, t.vips = map[string]int64{}, map[string]string{}
 	if t.charon == nil && t.command == nil {
 		return latest
@@ -606,9 +622,13 @@ func (t *tunnels) ikeStatuses(tunnels []*vpnvmv1.Tunnel) map[string]int64 {
 	if err != nil {
 		return latest
 	}
-	for _, tunnel := range tunnels {
+	for i, tunnel := range tunnels {
 		sa, ok := sas[ikeName(tunnel)]
 		if !ikeKind(tunnel) || !ok || !sa.up || sa.vip == "" {
+			continue
+		}
+		if err := t.addressIKE(tunnel, i, sa.vip); err != nil {
+			log.Printf("tunnel %s: address %s: %v", tunnel.Id, sa.vip, err)
 			continue
 		}
 		t.up[tunnel.Id], t.vips[tunnel.Id] = time.Now().Unix(), sa.vip
@@ -616,15 +636,6 @@ func (t *tunnels) ikeStatuses(tunnels []*vpnvmv1.Tunnel) map[string]int64 {
 		// longer answers.
 		latest[tunnel.Id] = time.Now().Unix()
 		t.setFailure(tunnel.Id, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED)
-		// Put once, not at each status: its interface keeps it.
-		if before[tunnel.Id] == sa.vip {
-			continue
-		}
-		dev := vpnvm.Interface(tunnel.Id)
-		if _, err := t.run(ip, "", "address", "replace", sa.vip+"/32", "dev", dev); err != nil {
-			log.Printf("tunnel %s: address %s: %v", tunnel.Id, sa.vip, err)
-			delete(t.vips, tunnel.Id)
-		}
 	}
 	return latest
 }

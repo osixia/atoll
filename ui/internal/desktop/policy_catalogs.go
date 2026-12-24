@@ -34,7 +34,7 @@ func (a *App) policyCatalogs() []PolicyCatalogView {
 	out := []PolicyCatalogView{}
 	for _, publisher := range slices.Sorted(maps.Keys(p.Catalogs)) {
 		c := p.Catalogs[publisher]
-		out = append(out, PolicyCatalogView{Publisher: publisher, Name: c.Name, URL: c.URL})
+		out = append(out, PolicyCatalogView{Publisher: publisher, Name: settings.DisplayName(c.Name, publisher), URL: c.URL})
 	}
 	return out
 }

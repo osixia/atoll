@@ -119,6 +119,41 @@ func (t Tools) Confined(ctx context.Context, input string, args ...string) ([]by
 	return t.ConfinedDisk(ctx, input, false, args...)
 }
 
+// InspectReference checks, as Inspect, the disk of an image open in f, whose
+// parent is named exactly backing, empty for none: that parent is only
+// compared, never followed nor opened. The confined process reads f itself
+// through its descriptor, never a path, so that what is checked is the file
+// the caller holds.
+func (t Tools) InspectReference(ctx context.Context, f *os.File, capacity int64, backing string) error {
+	ctx, cancel := context.WithTimeout(ctx, inspectWithin)
+	defer cancel()
+	const disk = "/proc/self/fd/3"
+	out, err := t.confinedFile(ctx, f, false, "info", "--output=json", "-f", "qcow2", disk)
+	if err != nil {
+		return fmt.Errorf("info: %w", err)
+	}
+	var info Inspection
+	if err := json.Unmarshal(out, &info); err != nil {
+		return fmt.Errorf("info: %w", err)
+	}
+	if info.BackingFilename != backing || backing != "" && info.BackingFormat != "qcow2" {
+		return fmt.Errorf("a parent %.300q, not the one of its manifest", info.BackingFilename)
+	}
+	info.BackingFilename, info.FullBackingFilename = "", ""
+	if err := info.Check(capacity); err != nil {
+		return err
+	}
+	// Its parent null: qemu-img opens the disk alone.
+	options, err := json.Marshal(map[string]any{"driver": "qcow2", "backing": nil, "file": map[string]string{"driver": "file", "filename": disk}})
+	if err != nil {
+		return err
+	}
+	if _, err := t.confinedFile(ctx, f, false, "check", "-q", "json:"+string(options)); err != nil {
+		return fmt.Errorf("check: %w", err)
+	}
+	return nil
+}
+
 // Editing grants writes to this temporary layer alone, never its parent.
 func (t Tools) ConfinedDisk(ctx context.Context, input string, edit bool, args ...string) ([]byte, error) {
 	mode := os.O_RDONLY
@@ -130,6 +165,10 @@ func (t Tools) ConfinedDisk(ctx context.Context, input string, edit bool, args .
 		return nil, err
 	}
 	defer f.Close()
+	return t.confinedFile(ctx, f, edit, args...)
+}
+
+func (t Tools) confinedFile(ctx context.Context, f *os.File, edit bool, args ...string) ([]byte, error) {
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("inspection requires a regular disk")

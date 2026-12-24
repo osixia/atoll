@@ -174,7 +174,7 @@ func TestApplyIKEv2(t *testing.T) {
 		t.Fatalf("configuration %v %v", info, err)
 	}
 	s := v.status().GetStatus()
-	if len(s.Tunnels) != 1 || s.Tunnels[0].LatestHandshake == 0 || !slices.Contains(ran, "ip address replace 10.8.0.12/32 dev aw0123456789ab") {
+	if len(s.Tunnels) != 1 || s.Tunnels[0].LatestHandshake == 0 || !slices.Contains(ran, "ip address add 10.8.0.12/32 dev aw0123456789ab") {
 		t.Fatalf("status %v, ran %v", s, ran)
 	}
 }
@@ -441,7 +441,7 @@ func TestProbeOfIKEv2(t *testing.T) {
 	var ran []string
 	var mu sync.Mutex
 	var sas []*viciSection
-	v := &tunnels{changed: make(chan struct{}, 1), command: func(path, input string, args ...string) (string, error) {
+	v := &tunnels{forget: func([]netip.Addr) error { return nil }, changed: make(chan struct{}, 1), command: func(path, input string, args ...string) (string, error) {
 		ran = append(ran, filepath.Base(path)+" "+strings.Join(args, " "))
 		if len(args) > 1 && args[0] == "link" && args[1] == "show" {
 			return "", errors.New("no such device")
@@ -463,7 +463,7 @@ func TestProbeOfIKEv2(t *testing.T) {
 	v.status()
 	ran = nil
 	v.status()
-	if slices.ContainsFunc(ran, func(c string) bool { return strings.HasPrefix(c, "ip address replace") }) {
+	if slices.ContainsFunc(ran, func(c string) bool { return strings.HasPrefix(c, "ip address add") }) {
 		t.Fatalf("address put again: %v", ran)
 	}
 	p := v.probed()

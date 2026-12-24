@@ -69,7 +69,7 @@ func serveAudio(stream *os.File, busID string, play bool) error {
 		<-former.done
 	}
 	for _, node := range []string{"/dev/snd/" + pcms[0], fmt.Sprintf("/dev/snd/controlC%d", card)} {
-		if err := os.Chown(node, redirectUID, redirectUID); err != nil {
+		if err := os.Chown(node, soundUID, soundUID); err != nil {
 			return err
 		}
 		defer os.Chown(node, 0, 0)
@@ -77,7 +77,7 @@ func serveAudio(stream *os.File, busID string, play bool) error {
 	cmd := exec.Command(tool, "-q", "-t", "raw", "-f", "S16_LE", "-r", strconv.Itoa(usbvm.AudioRate),
 		"-c", strconv.Itoa(channels), "-D", fmt.Sprintf("plughw:%d,%d", card, device), "-")
 	cmd.Stderr = vminit.Console()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: redirectUID, Gid: redirectUID, NoSetGroups: true}}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: soundUID, Gid: soundUID, NoSetGroups: true}}
 	var in io.WriteCloser
 	var out io.ReadCloser
 	var err error

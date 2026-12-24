@@ -27,6 +27,8 @@ func TestWorkPersons(t *testing.T) {
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_UNPUBLISH_ISLET_STORAGE, Person: "p1"}, []string{"p1"}},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_REMOVE_ISLET_STORAGE, Person: "p1"}, []string{"p1"}},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES, Person: "p1"}, []string{"p1"}},
+		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_INSPECT_IMAGE, Person: "p1"}, []string{"p1"}},
+		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_INSPECT_IMAGE}, nil},
 		// The vault itself: never held back by the lock of the computer.
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_VERIFY, Person: "p1"}, nil},
 		{&vaultv1.Request{Operation: vaultv1.Operation_OPERATION_OPEN, Person: "p1"}, nil},

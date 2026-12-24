@@ -86,6 +86,10 @@ func EncryptedSlot(address string) (int, bool) {
 // (envlist.MaxIndex), the computer and the portal included.
 var Environments = netip.MustParsePrefix("10.203.0.0/18")
 
+// Links holds the addresses of every link of Atoll on this computer: the
+// environments, the system VMs, the DNS of the tunnels.
+var Links = netip.MustParsePrefix("10.203.0.0/16")
+
 // Bounds of a configuration.
 const (
 	MaxTunnels  = 16

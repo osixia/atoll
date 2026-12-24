@@ -58,6 +58,9 @@ type tunnels struct {
 	// from it (probeView).
 	up   map[string]int64
 	vips map[string]string
+	// given are the addresses put on the interfaces of the tunnels of
+	// IKEv2, whose destinations are open (address.go).
+	given map[string]string
 	// notify is the subscription to the messages of failure of charon
 	// (notify.go).
 	notify net.Conn
@@ -165,7 +168,7 @@ func (t *tunnels) apply(config *vpnvmv1.Config) (err error) {
 		table := strconv.Itoa(firstTable + i)
 		mountOne := func() error { return mount(tunnel, table, t.run) }
 		if ikeKind(tunnel) {
-			mountOne = func() error { return mountIKE(tunnel, table, t.run, t.sysctl) }
+			mountOne = func() error { return mountIKE(tunnel, table, t.stillOpen(tunnel), t.run, t.sysctl) }
 		}
 		if err := mountOne(); err != nil {
 			log.Printf("tunnel %s: %v", tunnel.Id, err)

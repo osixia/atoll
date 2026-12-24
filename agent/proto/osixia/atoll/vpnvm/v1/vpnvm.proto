@@ -80,6 +80,10 @@ enum TunnelFailure {
   // The server and the tunnel have no algorithms in common. Said before the
   // server proves itself, it is tried again.
   TUNNEL_FAILURE_ALGORITHMS = 5;
+  // The server gave this computer an address no tunnel may have: one of the
+  // links of Atoll, a special one, or one of another tunnel. Ended, tried
+  // again.
+  TUNNEL_FAILURE_ADDRESS = 60;
 }
 
 // Probe is the result of the probe of a tunnel: a web address asked through

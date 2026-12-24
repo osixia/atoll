@@ -27,6 +27,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/labwc"
 	"github.com/osixia/atoll/ui/internal/personal"
 	"github.com/osixia/atoll/ui/internal/qrcode"
+	"github.com/osixia/atoll/ui/internal/settings"
 	"github.com/osixia/atoll/ui/internal/speech"
 	"github.com/osixia/atoll/ui/internal/station"
 	"github.com/osixia/atoll/ui/internal/uiscale"
@@ -705,7 +706,7 @@ func (v *VaultAPI) OrganizationFiles() (desktop.USBFiles, error) {
 	}
 	result := desktop.USBFiles{Files: []desktop.USBFile{}, Unreadable: []string{}}
 	for _, f := range response.UsbFiles {
-		result.Files = append(result.Files, desktop.USBFile{BusID: f.BusId, Path: f.Path, Size: f.Size, Name: path.Base(f.Path), Device: "Clé USB"})
+		result.Files = append(result.Files, desktop.USBFile{BusID: f.BusId, Path: f.Path, Size: f.Size, Name: settings.DisplayName(path.Base(f.Path), "?"), Device: "Clé USB"})
 	}
 	for range response.UsbUnreadable {
 		result.Unreadable = append(result.Unreadable, "Clé USB")

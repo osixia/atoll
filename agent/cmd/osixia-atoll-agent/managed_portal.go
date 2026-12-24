@@ -186,10 +186,7 @@ func portalDefinition(uid, gid int) string {
     <input type='tablet' bus='virtio'/>
     <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
     <memballoon model='none'/>
-    <serial type='file'>
-      <source path='%s'/>
-      <target port='0'/>
-    </serial>
+    <serial type='pty'><log file='%s' append='off'/></serial>
   </devices>
 </domain>
 `, portalDomain, portalMemoryMiB, sysvm.ClockXML, uid, gid, filepath.Join(portalRuntime, "vars"), filepath.Join(portalStore, "portal.qcow2"),

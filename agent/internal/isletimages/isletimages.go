@@ -78,16 +78,17 @@ func Keep(dir string, m isletfile.Manifest, manifest, signature []byte, path str
 	return KeepContext(context.Background(), dir, m, manifest, signature, path, owner, progress)
 }
 func KeepContext(ctx context.Context, dir string, m isletfile.Manifest, manifest, signature []byte, path string, owner int, progress func(done int64)) error {
-	return keepFile(ctx, dir, m.Disk.SHA256, m.Disk.Size, manifest, signature, nil, path, owner, progress, nil)
+	return keepFile(ctx, dir, m.Disk.SHA256, m.Disk.Size, manifest, signature, nil, path, owner, progress, nil, nil)
 }
 
 // KeepChecked is KeepContext whose copy is published only if check, run once
 // the copy is complete, still admits it: a trust withdrawn during a copy
 // never leaves the image kept. When the image is already kept, by this call
 // or another, check is still run, and its refusal returned, but the image,
-// not of this call, is left.
-func KeepChecked(ctx context.Context, dir string, m isletfile.Manifest, manifest, signature []byte, path string, owner int, progress func(done int64), check func() error) error {
-	return keepFile(ctx, dir, m.Disk.SHA256, m.Disk.Size, manifest, signature, nil, path, owner, progress, check)
+// not of this call, is left. inspect, nil for an image a publisher trusted
+// signed, checks the disk copied before it is published (InspectChain).
+func KeepChecked(ctx context.Context, dir string, m isletfile.Manifest, manifest, signature []byte, path string, owner int, progress func(done int64), check func() error, inspect Inspect) error {
+	return keepFile(ctx, dir, m.Disk.SHA256, m.Disk.Size, manifest, signature, nil, path, owner, progress, check, inspected(m, inspect))
 }
 
 // KeepFrozen keeps the frozen state of an islet, written by its account at
@@ -98,10 +99,10 @@ func KeepFrozen(ctx context.Context, dir, print string, size int64, manifest, si
 	if len(frozen) == 0 {
 		return ErrDisk
 	}
-	return keepFile(ctx, dir, print, size, manifest, signature, frozen, path, owner, nil, nil)
+	return keepFile(ctx, dir, print, size, manifest, signature, frozen, path, owner, nil, nil, nil)
 }
 
-func keepFile(ctx context.Context, dir, print string, size int64, manifest, signature, frozen []byte, path string, owner int, progress func(done int64), check func() error) error {
+func keepFile(ctx context.Context, dir, print string, size int64, manifest, signature, frozen []byte, path string, owner int, progress func(done int64), check func() error, inspect func(context.Context, string) error) error {
 	if !validPrint.MatchString(print) || size <= 0 || owner < 0 {
 		return ErrDisk
 	}
@@ -149,6 +150,11 @@ func keepFile(ctx context.Context, dir, print string, size int64, manifest, sign
 	}
 	if len(frozen) > 0 {
 		if err := writeReadOnly(filepath.Join(temporary, FrozenFile), frozen); err != nil {
+			return err
+		}
+	}
+	if inspect != nil {
+		if err := inspect(ctx, temporary); err != nil {
 			return err
 		}
 	}
@@ -351,8 +357,8 @@ func RegistryProof(dir, print string, raw, signature []byte) error {
 
 // KeepStreamContext is used only for an authenticated encrypted pending import,
 // after its personal vault has opened. It never creates a clear staging file
-// outside that vault.
-func KeepStreamContext(ctx context.Context, dir string, m isletfile.Manifest, manifest, signature []byte, source io.Reader) error {
+// outside that vault. inspect is that of KeepChecked.
+func KeepStreamContext(ctx context.Context, dir string, m isletfile.Manifest, manifest, signature []byte, source io.Reader, inspect Inspect) error {
 	if !validPrint.MatchString(m.Disk.SHA256) || m.Disk.Size <= 0 {
 		return ErrDisk
 	}
@@ -375,6 +381,11 @@ func KeepStreamContext(ctx context.Context, dir string, m isletfile.Manifest, ma
 	}
 	if len(signature) > 0 {
 		if err := writeReadOnly(filepath.Join(temporary, signatureFile), signature); err != nil {
+			return err
+		}
+	}
+	if check := inspected(m, inspect); check != nil {
+		if err := check(ctx, temporary); err != nil {
 			return err
 		}
 	}

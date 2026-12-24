@@ -20,6 +20,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
+	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
@@ -506,6 +507,23 @@ func openImportedImageTest(t *testing.T, tr *policyTransfer, operation string) s
 		t.Fatal(err)
 	}
 	tr.pending.Confirm(id)
+	// Refused by its inspection, an image nobody trusted signed is not taken
+	// back, and stops the import; then accepted.
+	if tr.pending.callVault == nil {
+		tr.pending.callVault = func(context.Context, *vaultv1.Request) (*vaultv1.Response, error) {
+			return &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_FAILED}, nil
+		}
+		if err := os.MkdirAll(filepath.Join(tr.pending.spaces, id), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.pending.Apply(t.Context(), id); !errors.Is(err, isletimages.ErrInspection) {
+			t.Fatalf("resumed without inspection: %v", err)
+		}
+		if left := isletimages.List(filepath.Join(tr.pending.spaces, id, "islets", "references", "images")); len(left) != 0 {
+			t.Fatalf("images published despite their inspection: %v", left)
+		}
+		tr.pending.callVault = imagesAccepted
+	}
 	if err := os.MkdirAll(filepath.Join(tr.pending.spaces, id), 0700); err != nil {
 		t.Fatal(err)
 	}

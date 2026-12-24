@@ -1147,6 +1147,9 @@ func main() {
 		if err := checkNewInstance(images, e.Image, references, reference, islet.revocations()); err != nil {
 			return err
 		}
+		if err := islet.inspectImage(ctx, e.Person, images, e.Image); err != nil {
+			return err
+		}
 		if d := managed.registered(e.ID); d != nil {
 			// Not yet bound when its first check failed; a registration
 			// the list does not record as begun for this islet is never

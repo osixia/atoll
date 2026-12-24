@@ -63,7 +63,7 @@ func testIslets(t *testing.T, allowed bool) (*islets, *networkDriver, *[]int) {
 		t.Fatal(err)
 	}
 	var deleted []int
-	return &islets{person: func() string { return "p1" }, allowed: func() bool { return allowed }, trusted: trusted, network: network, files: files, clipboard: clipboard,
+	return &islets{callVault: imagesAccepted, person: func() string { return "p1" }, allowed: func() bool { return allowed }, trusted: trusted, network: network, files: files, clipboard: clipboard,
 		deleteTap: func(_ context.Context, index int) error { deleted = append(deleted, index); return nil }}, d, &deleted
 }
 

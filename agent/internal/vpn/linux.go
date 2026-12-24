@@ -346,6 +346,7 @@ const (
 	refusedFailure         = "Le serveur a refusé la connexion : vérifiez l’identifiant, le mot de passe et le nom du serveur."
 	untrustedFailure       = "Ce serveur n’est pas celui attendu : vérifiez son certificat et son nom."
 	algorithmsFailure      = "Le serveur n’accepte pas les algorithmes de chiffrement de cette connexion : demandez les bons à la personne qui le gère."
+	addressFailure         = "Le serveur a donné à cet ordinateur une adresse qui ne peut pas servir ici : signalez-le à la personne qui le gère."
 	unresolvedFailure      = "Le nom du serveur n’a pas été trouvé."
 	unansweredFailure      = "Le serveur ne répond pas."
 )
@@ -673,6 +674,8 @@ func (l *Linux) refusal(v *agentv1.Vpn) string {
 		return untrustedFailure
 	case vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS:
 		return algorithmsFailure
+	case vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ADDRESS:
+		return addressFailure
 	}
 	return ""
 }

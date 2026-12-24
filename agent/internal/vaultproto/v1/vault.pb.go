@@ -122,6 +122,12 @@ const (
 	// program alone, which the session does not see; it ends with the
 	// connection, or after a short time without a request.
 	Operation_OPERATION_KEY_FILES Operation = 28
+	// Checks the structure of the disk of an image nobody trusted signed,
+	// image_inspection (ARCHITECTURE.md 12.5): read by a confined process of
+	// an account of its own, never by root, changing nothing. OUTCOME_DONE
+	// when nothing in it is refused. With Request.person, the image is in the
+	// space of that person.
+	Operation_OPERATION_INSPECT_IMAGE Operation = 60
 )
 
 // Enum value maps for Operation.
@@ -154,6 +160,7 @@ var (
 		26: "OPERATION_REMOVE_HOME",
 		27: "OPERATION_REMOVE_ACCOUNT_DIRECTORY",
 		28: "OPERATION_KEY_FILES",
+		60: "OPERATION_INSPECT_IMAGE",
 	}
 	Operation_value = map[string]int32{
 		"OPERATION_UNSPECIFIED":               0,
@@ -183,6 +190,7 @@ var (
 		"OPERATION_REMOVE_HOME":               26,
 		"OPERATION_REMOVE_ACCOUNT_DIRECTORY":  27,
 		"OPERATION_KEY_FILES":                 28,
+		"OPERATION_INSPECT_IMAGE":             60,
 	}
 )
 
@@ -318,9 +326,11 @@ type Request struct {
 	ManagedTarget *ManagedBackup `protobuf:"bytes,14,opt,name=managed_target,json=managedTarget,proto3" json:"managed_target,omitempty"`
 	// OPERATION_MANAGED_RESTORE: the space of the person, where the vault
 	// service reads the package of the import.
-	Space         string `protobuf:"bytes,15,opt,name=space,proto3" json:"space,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Space string `protobuf:"bytes,15,opt,name=space,proto3" json:"space,omitempty"`
+	// OPERATION_INSPECT_IMAGE.
+	ImageInspection *ImageInspection `protobuf:"bytes,60,opt,name=image_inspection,json=imageInspection,proto3" json:"image_inspection,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -458,6 +468,93 @@ func (x *Request) GetSpace() string {
 	return ""
 }
 
+func (x *Request) GetImageInspection() *ImageInspection {
+	if x != nil {
+		return x.ImageInspection
+	}
+	return nil
+}
+
+// ImageInspection is the disk of an image osixia-atoll-agent wrote, read only
+// for all, and what its manifest says of it.
+type ImageInspection struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The very file osixia-atoll-agent holds open: another at path is refused.
+	Device   uint64 `protobuf:"varint,2,opt,name=device,proto3" json:"device,omitempty"`
+	Inode    uint64 `protobuf:"varint,3,opt,name=inode,proto3" json:"inode,omitempty"`
+	Capacity int64  `protobuf:"varint,4,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	// What the disk names as its parent, exactly; empty for none.
+	Backing       string `protobuf:"bytes,5,opt,name=backing,proto3" json:"backing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImageInspection) Reset() {
+	*x = ImageInspection{}
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImageInspection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImageInspection) ProtoMessage() {}
+
+func (x *ImageInspection) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImageInspection.ProtoReflect.Descriptor instead.
+func (*ImageInspection) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ImageInspection) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ImageInspection) GetDevice() uint64 {
+	if x != nil {
+		return x.Device
+	}
+	return 0
+}
+
+func (x *ImageInspection) GetInode() uint64 {
+	if x != nil {
+		return x.Inode
+	}
+	return 0
+}
+
+func (x *ImageInspection) GetCapacity() int64 {
+	if x != nil {
+		return x.Capacity
+	}
+	return 0
+}
+
+func (x *ImageInspection) GetBacking() string {
+	if x != nil {
+		return x.Backing
+	}
+	return ""
+}
+
 type ManagedStorage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -469,7 +566,7 @@ type ManagedStorage struct {
 
 func (x *ManagedStorage) Reset() {
 	*x = ManagedStorage{}
-	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[1]
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +578,7 @@ func (x *ManagedStorage) String() string {
 func (*ManagedStorage) ProtoMessage() {}
 
 func (x *ManagedStorage) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[1]
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +591,7 @@ func (x *ManagedStorage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedStorage.ProtoReflect.Descriptor instead.
 func (*ManagedStorage) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP(), []int{1}
+	return file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ManagedStorage) GetId() string {
@@ -539,7 +636,7 @@ type ManagedBackup struct {
 
 func (x *ManagedBackup) Reset() {
 	*x = ManagedBackup{}
-	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[2]
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -551,7 +648,7 @@ func (x *ManagedBackup) String() string {
 func (*ManagedBackup) ProtoMessage() {}
 
 func (x *ManagedBackup) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[2]
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -564,7 +661,7 @@ func (x *ManagedBackup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedBackup.ProtoReflect.Descriptor instead.
 func (*ManagedBackup) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP(), []int{2}
+	return file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ManagedBackup) GetAction() string {
@@ -674,7 +771,7 @@ type Response struct {
 
 func (x *Response) Reset() {
 	*x = Response{}
-	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[3]
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -686,7 +783,7 @@ func (x *Response) String() string {
 func (*Response) ProtoMessage() {}
 
 func (x *Response) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[3]
+	mi := &file_osixia_atoll_vault_v1_vault_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -699,7 +796,7 @@ func (x *Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Response.ProtoReflect.Descriptor instead.
 func (*Response) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP(), []int{3}
+	return file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Response) GetOutcome() Outcome {
@@ -762,7 +859,7 @@ var File_osixia_atoll_vault_v1_vault_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/vault/v1/vault.proto\x12\x15osixia.atoll.vault.v1\"\xda\x04\n" +
+	"!osixia/atoll/vault/v1/vault.proto\x12\x15osixia.atoll.vault.v1\"\xad\x05\n" +
 	"\aRequest\x12>\n" +
 	"\toperation\x18\x01 \x01(\x0e2 .osixia.atoll.vault.v1.OperationR\toperation\x12\x10\n" +
 	"\x03uid\x18\x02 \x01(\rR\x03uid\x12\x16\n" +
@@ -782,7 +879,14 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\x0emanaged_backup\x18\f \x01(\v2$.osixia.atoll.vault.v1.ManagedBackupR\rmanagedBackup\x12N\n" +
 	"\x0fmanaged_storage\x18\r \x01(\v2%.osixia.atoll.vault.v1.ManagedStorageR\x0emanagedStorage\x12K\n" +
 	"\x0emanaged_target\x18\x0e \x01(\v2$.osixia.atoll.vault.v1.ManagedBackupR\rmanagedTarget\x12\x14\n" +
-	"\x05space\x18\x0f \x01(\tR\x05space\"D\n" +
+	"\x05space\x18\x0f \x01(\tR\x05space\x12Q\n" +
+	"\x10image_inspection\x18< \x01(\v2&.osixia.atoll.vault.v1.ImageInspectionR\x0fimageInspection\"\x89\x01\n" +
+	"\x0fImageInspection\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06device\x18\x02 \x01(\x04R\x06device\x12\x14\n" +
+	"\x05inode\x18\x03 \x01(\x04R\x05inode\x12\x1a\n" +
+	"\bcapacity\x18\x04 \x01(\x03R\bcapacity\x12\x18\n" +
+	"\abacking\x18\x05 \x01(\tR\abacking\"D\n" +
 	"\x0eManagedStorage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03uid\x18\x02 \x01(\rR\x03uid\x12\x10\n" +
@@ -809,7 +913,7 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\ttoken_key\x18\x05 \x01(\tR\btokenKey\x12#\n" +
 	"\rbackup_report\x18\x06 \x01(\fR\fbackupReport\x12!\n" +
 	"\fbackup_error\x18\a \x01(\tR\vbackupError\x12\x1c\n" +
-	"\tsuspended\x18\b \x01(\bR\tsuspended*\x8e\x06\n" +
+	"\tsuspended\x18\b \x01(\bR\tsuspended*\xab\x06\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOPERATION_STATE\x10\x01\x12\x14\n" +
@@ -838,7 +942,8 @@ const file_osixia_atoll_vault_v1_vault_proto_rawDesc = "" +
 	"\x10OPERATION_RESUME\x10\x19\x12\x19\n" +
 	"\x15OPERATION_REMOVE_HOME\x10\x1a\x12&\n" +
 	"\"OPERATION_REMOVE_ACCOUNT_DIRECTORY\x10\x1b\x12\x17\n" +
-	"\x13OPERATION_KEY_FILES\x10\x1c\"\x04\b\x0e\x10\x0e\"\x04\b\x17\x10\x17*\xb2\x01\n" +
+	"\x13OPERATION_KEY_FILES\x10\x1c\x12\x1b\n" +
+	"\x17OPERATION_INSPECT_IMAGE\x10<\"\x04\b\x0e\x10\x0e\"\x04\b\x17\x10\x17*\xb2\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fOUTCOME_DONE\x10\x01\x12\x18\n" +
@@ -862,26 +967,28 @@ func file_osixia_atoll_vault_v1_vault_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_vault_v1_vault_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_osixia_atoll_vault_v1_vault_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_osixia_atoll_vault_v1_vault_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_osixia_atoll_vault_v1_vault_proto_goTypes = []any{
-	(Operation)(0),         // 0: osixia.atoll.vault.v1.Operation
-	(Outcome)(0),           // 1: osixia.atoll.vault.v1.Outcome
-	(*Request)(nil),        // 2: osixia.atoll.vault.v1.Request
-	(*ManagedStorage)(nil), // 3: osixia.atoll.vault.v1.ManagedStorage
-	(*ManagedBackup)(nil),  // 4: osixia.atoll.vault.v1.ManagedBackup
-	(*Response)(nil),       // 5: osixia.atoll.vault.v1.Response
+	(Operation)(0),          // 0: osixia.atoll.vault.v1.Operation
+	(Outcome)(0),            // 1: osixia.atoll.vault.v1.Outcome
+	(*Request)(nil),         // 2: osixia.atoll.vault.v1.Request
+	(*ImageInspection)(nil), // 3: osixia.atoll.vault.v1.ImageInspection
+	(*ManagedStorage)(nil),  // 4: osixia.atoll.vault.v1.ManagedStorage
+	(*ManagedBackup)(nil),   // 5: osixia.atoll.vault.v1.ManagedBackup
+	(*Response)(nil),        // 6: osixia.atoll.vault.v1.Response
 }
 var file_osixia_atoll_vault_v1_vault_proto_depIdxs = []int32{
 	0, // 0: osixia.atoll.vault.v1.Request.operation:type_name -> osixia.atoll.vault.v1.Operation
-	4, // 1: osixia.atoll.vault.v1.Request.managed_backup:type_name -> osixia.atoll.vault.v1.ManagedBackup
-	3, // 2: osixia.atoll.vault.v1.Request.managed_storage:type_name -> osixia.atoll.vault.v1.ManagedStorage
-	4, // 3: osixia.atoll.vault.v1.Request.managed_target:type_name -> osixia.atoll.vault.v1.ManagedBackup
-	1, // 4: osixia.atoll.vault.v1.Response.outcome:type_name -> osixia.atoll.vault.v1.Outcome
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	5, // 1: osixia.atoll.vault.v1.Request.managed_backup:type_name -> osixia.atoll.vault.v1.ManagedBackup
+	4, // 2: osixia.atoll.vault.v1.Request.managed_storage:type_name -> osixia.atoll.vault.v1.ManagedStorage
+	5, // 3: osixia.atoll.vault.v1.Request.managed_target:type_name -> osixia.atoll.vault.v1.ManagedBackup
+	3, // 4: osixia.atoll.vault.v1.Request.image_inspection:type_name -> osixia.atoll.vault.v1.ImageInspection
+	1, // 5: osixia.atoll.vault.v1.Response.outcome:type_name -> osixia.atoll.vault.v1.Outcome
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_vault_v1_vault_proto_init() }
@@ -895,7 +1002,7 @@ func file_osixia_atoll_vault_v1_vault_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_vault_v1_vault_proto_rawDesc), len(file_osixia_atoll_vault_v1_vault_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

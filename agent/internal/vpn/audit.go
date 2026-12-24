@@ -17,6 +17,7 @@ var failureWords = map[string]string{
 	refusedFailure:         "refused",
 	untrustedFailure:       "server-untrusted",
 	algorithmsFailure:      "algorithms-refused",
+	addressFailure:         "address-refused",
 	unresolvedFailure:      "name-not-found",
 	unansweredFailure:      "no-answer",
 }

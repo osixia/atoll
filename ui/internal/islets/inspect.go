@@ -3,13 +3,11 @@ package islets
 import (
 	"context"
 	"github.com/osixia/atoll/contracts/diskimage"
-	"time"
 )
 
 const (
-	qemuImg       = "/usr/bin/qemu-img"
-	prlimit       = "/usr/bin/prlimit"
-	inspectWithin = 15 * time.Minute
+	qemuImg = "/usr/bin/qemu-img"
+	prlimit = "/usr/bin/prlimit"
 )
 
 type inspection = diskimage.Inspection

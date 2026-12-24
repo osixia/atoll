@@ -2,7 +2,6 @@ package islets
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"regexp"
 	"syscall"
 
+	"github.com/osixia/atoll/contracts/diskimage"
 	"github.com/osixia/atoll/contracts/distribution"
 	"github.com/osixia/atoll/contracts/isletfile"
 )
@@ -213,33 +213,13 @@ func (s *Store) keepParent(ctx context.Context, f *isletfile.File, prepared stri
 // isletfile.LayerParent(parent) and is never followed nor opened: qemu-img
 // reads it without any backing file.
 func InspectLayer(ctx context.Context, path string, capacity int64, parent string) error {
-	ctx, cancel := context.WithTimeout(ctx, inspectWithin)
-	defer cancel()
-	out, err := confined(ctx, path, "info", "--output=json", "-f", "qcow2", path)
-	if err != nil {
-		return fmt.Errorf("info: %w", err)
-	}
-	var info inspection
-	if err := json.Unmarshal(out, &info); err != nil {
-		return fmt.Errorf("info: %w", err)
-	}
-	if info.BackingFilename == "" {
+	if !validPrint.MatchString(parent) {
 		return errors.New("a layer without a parent")
 	}
-	if !validPrint.MatchString(parent) || info.BackingFilename != isletfile.LayerParent(parent) || info.BackingFormat != "qcow2" {
-		return fmt.Errorf("a layer whose parent is %q, not the one of its manifest", info.BackingFilename)
-	}
-	info.BackingFilename, info.FullBackingFilename = "", ""
-	if err := info.Check(capacity); err != nil {
-		return err
-	}
-	// Its parent null: qemu-img opens the layer alone.
-	opts, err := json.Marshal(map[string]any{"driver": "qcow2", "backing": nil, "file": map[string]string{"driver": "file", "filename": path}})
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
-	if _, err := confined(ctx, path, "check", "-q", "json:"+string(opts)); err != nil {
-		return fmt.Errorf("check: %w", err)
-	}
-	return nil
+	defer f.Close()
+	return diskimage.Tools{}.InspectReference(ctx, f, capacity, isletfile.LayerParent(parent))
 }

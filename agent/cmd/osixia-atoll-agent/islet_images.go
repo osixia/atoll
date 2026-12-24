@@ -70,8 +70,15 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 		return nil, errors.New("Ajouter un îlot n’est pas permis sur cet ordinateur.")
 	}
 	manifest, signature, path, session := r.IsletManifest, r.IsletSignature, r.IsletDiskPath, s.session
-	already := func() bool { return isletimages.Has(dir, m.Disk.SHA256) }
-	if already() {
+	// An image nobody trusted signed, and each of those under it, is kept
+	// only once inspected (ARCHITECTURE.md 12.5): one already here that is
+	// not yet goes through the work below, which then copies nothing.
+	trusted, inspect := trustedImage(keys), imageInspector(who, s.callVault)
+	already := func() bool {
+		return isletimages.Has(dir, m.Disk.SHA256) &&
+			!errors.Is(isletimages.InspectChain(context.Background(), dir, s.images, m.Disk.SHA256, trusted, nil), isletimages.ErrUninspected)
+	}
+	if isletimages.Has(dir, m.Disk.SHA256) {
 		if err := isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, s.revocations()); err != nil {
 			return nil, err
 		}
@@ -114,6 +121,9 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 			if err != nil || len(chain) >= isletfile.MaxChain {
 				return isletimages.ErrChain
 			}
+			if err := isletimages.InspectChain(ctx, dir, s.images, m.From.SHA256, trusted, inspect); err != nil {
+				return err
+			}
 		}
 		// The signer of the image, of its proof and of every image under
 		// it: checked before the copy, and again once it is complete,
@@ -132,7 +142,15 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 		if err := revocation(); err != nil {
 			return err
 		}
-		err := isletimages.KeepChecked(ctx, target, m, manifest, signature, path, session, progress, revocation)
+		before := inspect
+		if verified {
+			before = nil
+		}
+		err := isletimages.KeepChecked(ctx, target, m, manifest, signature, path, session, progress, revocation, before)
+		if err == nil {
+			// Already kept, it was not copied.
+			err = isletimages.InspectChain(ctx, dir, s.images, m.Disk.SHA256, trusted, inspect)
+		}
 		if err == nil {
 			// Its own stored signature too, when it was already kept.
 			err = isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, s.revocations())

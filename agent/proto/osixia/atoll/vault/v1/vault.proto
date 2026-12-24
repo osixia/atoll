@@ -103,6 +103,12 @@ enum Operation {
   // program alone, which the session does not see; it ends with the
   // connection, or after a short time without a request.
   OPERATION_KEY_FILES = 28;
+  // Checks the structure of the disk of an image nobody trusted signed,
+  // image_inspection (ARCHITECTURE.md 12.5): read by a confined process of
+  // an account of its own, never by root, changing nothing. OUTCOME_DONE
+  // when nothing in it is refused. With Request.person, the image is in the
+  // space of that person.
+  OPERATION_INSPECT_IMAGE = 60;
 }
 
 message Request {
@@ -141,6 +147,20 @@ message Request {
   // OPERATION_MANAGED_RESTORE: the space of the person, where the vault
   // service reads the package of the import.
   string space = 15;
+  // OPERATION_INSPECT_IMAGE.
+  ImageInspection image_inspection = 60;
+}
+
+// ImageInspection is the disk of an image osixia-atoll-agent wrote, read only
+// for all, and what its manifest says of it.
+message ImageInspection {
+  string path = 1;
+  // The very file osixia-atoll-agent holds open: another at path is refused.
+  uint64 device = 2;
+  uint64 inode = 3;
+  int64 capacity = 4;
+  // What the disk names as its parent, exactly; empty for none.
+  string backing = 5;
 }
 
 message ManagedStorage {

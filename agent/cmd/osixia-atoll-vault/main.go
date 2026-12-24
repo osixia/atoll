@@ -19,6 +19,7 @@ import (
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/agent/internal/vaultwork"
 	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/diskimage"
 	"github.com/osixia/atoll/contracts/frame"
 	"golang.org/x/sys/unix"
 )
@@ -86,7 +87,8 @@ func main() {
 		serveKeyFiles(conn, &request)
 		return
 	}
-	converts := request.Operation == vaultv1.Operation_OPERATION_CONVERT_EXPORT_DISK || request.Operation == vaultv1.Operation_OPERATION_MANAGED_RESTORE ||
+	inspects := request.Operation == vaultv1.Operation_OPERATION_INSPECT_IMAGE
+	converts := inspects || request.Operation == vaultv1.Operation_OPERATION_CONVERT_EXPORT_DISK || request.Operation == vaultv1.Operation_OPERATION_MANAGED_RESTORE ||
 		request.Operation == vaultv1.Operation_OPERATION_MANAGED_BACKUP && copiesDisk(request.ManagedBackup.GetAction())
 	limit := timeout
 	if converts {
@@ -137,6 +139,21 @@ func main() {
 	}
 	if err := ctx.Err(); err != nil {
 		log.Fatal(err)
+	}
+	if inspects {
+		response := &vaultv1.Response{Outcome: vaultv1.Outcome_OUTCOME_DONE}
+		account, err := vault.ExportCredential()
+		if err == nil {
+			err = inspectImage(ctx, request.ImageInspection, diskimage.Tools{Credential: account})
+		}
+		if err != nil {
+			log.Printf("image inspection: %v", err)
+			response.Outcome = vaultv1.Outcome_OUTCOME_FAILED
+		}
+		if err := frame.Write(conn, response, 64); err != nil {
+			log.Fatal("image inspection answer: ", err)
+		}
+		return
 	}
 	if request.Operation == vaultv1.Operation_OPERATION_MANAGED_FIRMWARE_COPY || request.Operation == vaultv1.Operation_OPERATION_MANAGED_RESTORE {
 		var response *vaultv1.Response

@@ -13,6 +13,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	"github.com/osixia/atoll/agent/internal/isletimages"
+	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -83,6 +84,9 @@ type islets struct {
 	keeper          imageKeeper
 	initialImages   func(func(map[string]bool))
 	importingImages int // protected by mu
+	// callVault asks osixia-atoll-vault to inspect an image nobody trusted
+	// signed (image_inspection.go), callVault when nil.
+	callVault func(context.Context, *vaultv1.Request) (*vaultv1.Response, error)
 	// person is the one of this start (persons.go): an islet added is
 	// theirs.
 	person func() string

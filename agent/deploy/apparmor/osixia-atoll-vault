@@ -64,7 +64,8 @@ profile osixia-atoll-vault flags=(complain) {
   # images of the islets, read.
   /var/lib/osixia-atoll/spaces/{,**} rwlk,
   /var/lib/osixia-atoll/people/{,**} rw,
-  /var/lib/osixia-atoll/images/{,**} r,
+  # Locked too: qemu-img locks the disk it reads.
+  /var/lib/osixia-atoll/images/{,**} rk,
   # Its locks, the work of an export, the storage and the references of the
   # islets it publishes, the USB keys it mounts.
   /run/osixia-atoll/ r,

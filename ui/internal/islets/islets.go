@@ -557,18 +557,7 @@ func (s *Store) importImage(ctx context.Context, f *isletfile.File, base, prepar
 		return ErrRefused
 	}
 	report(Progress{Phase: PhaseChecking, Done: m.Disk.Size, Total: m.Disk.Size})
-	inspect := s.inspect
-	if inspect == nil {
-		inspect = Inspect
-	}
-	if base != "" {
-		layer := s.inspectLayer
-		if layer == nil {
-			layer = InspectLayer
-		}
-		inspect = func(ctx context.Context, path string, capacity int64) error { return layer(ctx, path, capacity, base) }
-	}
-	if err := inspect(ctx, temporary, m.Disk.Capacity); err != nil {
+	if err := s.inspectDisk(ctx, temporary, m); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

@@ -254,3 +254,12 @@ func TestPortalDeadlineFromOpening(t *testing.T) {
 		t.Fatal("already expired page not cancelled")
 	}
 }
+
+// Its console goes through virtlogd, which bounds it: written by QEMU to a
+// file, a page that took the VM over would fill the disk.
+func TestPortalConsoleBounded(t *testing.T) {
+	definition := portalDefinition(1, 1)
+	if !strings.Contains(definition, "<serial type='pty'><log file='"+filepath.Join(portalStore, "console.log")+"' append='off'/></serial>") || strings.Contains(definition, "type='file'><source path") || strings.Contains(definition, "<serial type='file'") {
+		t.Fatal(definition)
+	}
+}

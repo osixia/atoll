@@ -190,7 +190,7 @@ func (p *API) IsletFiles() (IsletFiles, error) {
 			}
 			info, err := entry.Info()
 			if err == nil && info.Mode().IsRegular() && strings.HasSuffix(strings.ToLower(entry.Name()), isletfile.Extension) {
-				found.Files = append(found.Files, IsletFile{Local: true, Path: entry.Name(), Name: entry.Name(), Size: uint64(info.Size()), Device: "cet ordinateur"})
+				found.Files = append(found.Files, IsletFile{Local: true, Path: entry.Name(), Name: settings.DisplayName(entry.Name(), "?"), Size: uint64(info.Size()), Device: "cet ordinateur"})
 			}
 		}
 	}

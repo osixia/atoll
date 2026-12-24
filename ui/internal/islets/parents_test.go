@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -189,5 +190,65 @@ func TestReleaseKeptUnderLayer(t *testing.T) {
 	}
 	if !s.HasRelease("osixia", "debian", "1") || !s.HasParent(*perso.From) {
 		t.Fatal("debian lost with perso")
+	}
+}
+
+// An islet made again from the image an export names stands on a chain whose
+// every image not signed is inspected, its parents as much as its own.
+func TestInstanceOfHashInspectsTheChain(t *testing.T) {
+	s, _ := newStore(t)
+	s.Unverified = func() bool { return true }
+	var asked []string
+	refused := ""
+	record := func(path string) error {
+		asked = append(asked, filepath.Base(filepath.Dir(path)))
+		if filepath.Base(filepath.Dir(path)) == refused {
+			return errors.New("an external data file")
+		}
+		return nil
+	}
+	s.inspect = func(_ context.Context, path string, _ int64) error { return record(path) }
+	s.inspectLayer = func(_ context.Context, path string, _ int64, _ string) error { return record(path) }
+	public, key, _ := ed25519.GenerateKey(nil)
+	s.Keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
+	keep := func(m isletfile.Manifest, disk []byte, signed bool) string {
+		t.Helper()
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var signature []byte
+		if signed {
+			signature = isletfile.Sign(raw, key)
+		}
+		path := filepath.Join(t.TempDir(), "disk")
+		if err := os.WriteFile(path, disk, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := keepAsAgent(s, raw, signature, path); err != nil {
+			t.Fatal(err)
+		}
+		return m.Disk.SHA256
+	}
+	base := testManifest()
+	signed := layerOver(base, "Bureau", []byte("signed"))
+	signed.Publisher = &isletfile.Publisher{ID: "osixia", Islet: "bureau"}
+	top := layerOver(signed, "Travail", []byte("top"))
+	below, middle, above := keep(base, testDisk, false), keep(signed, []byte("signed"), true), keep(top, []byte("top"), false)
+
+	refused = below
+	if _, err := s.InstanceOfHash(t.Context(), above, "", "", As{}); !errors.Is(err, ErrRefused) {
+		t.Fatalf("an islet on a parent refused: %v", err)
+	}
+	if _, err := s.InstanceOfHash(t.Context(), middle, "osixia", "bureau", As{}); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a signed islet on a parent refused: %v", err)
+	}
+	refused, asked = "", nil
+	if _, err := s.InstanceOfHash(t.Context(), above, "", "", As{}); err != nil {
+		t.Fatal(err)
+	}
+	// The one signed keeps its way.
+	if strings.Join(asked, " ") != above+" "+below {
+		t.Fatalf("inspected %v", asked)
 	}
 }

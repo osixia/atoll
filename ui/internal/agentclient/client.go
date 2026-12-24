@@ -564,34 +564,34 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	names := map[string]string{}
 	for _, v := range response.Vpns {
 		own, tunnel := uses(v.Uses)
-		names[v.Id] = v.Name
-		c.state.Configs = append(c.state.Configs, Config{ID: v.Id, Name: v.Name, Addresses: v.Addresses, PublicKey: v.PublicKey, PeerKey: v.PeerKey, Endpoint: v.Endpoint, AllowedIPs: v.AllowedIps, DNS: v.Dns, DNSDomains: v.DnsDomains, Keepalive: v.Keepalive, Place: v.Place, Uses: own, IKEv2: ikev2Of(v)})
+		names[v.Id] = settings.DisplayName(v.Name, "")
+		c.state.Configs = append(c.state.Configs, Config{ID: v.Id, Name: settings.DisplayName(v.Name, ""), Addresses: v.Addresses, PublicKey: v.PublicKey, PeerKey: v.PeerKey, Endpoint: v.Endpoint, AllowedIPs: v.AllowedIps, DNS: v.Dns, DNSDomains: v.DnsDomains, Keepalive: v.Keepalive, Place: v.Place, Uses: own, IKEv2: ikev2Of(v)})
 		// A connection that leads to a private network is its path, not a
 		// network of its own for the environments.
 		if v.Place == "" {
-			c.tunnels = append(c.tunnels, settings.Tunnel{ID: v.Id, Name: v.Name, Link: v.Link, Failure: v.Failure, Probe: v.Probe, Idle: v.Idle, Uses: tunnel})
+			c.tunnels = append(c.tunnels, settings.Tunnel{ID: v.Id, Name: settings.DisplayName(v.Name, ""), Link: v.Link, Failure: v.Failure, Probe: v.Probe, Idle: v.Idle, Uses: tunnel})
 		}
 	}
 	// That of the computer is its own: a state, never a connection of the
 	// person; its tunnel counts for the computer.
 	if v := response.ComputerVpn; v != nil {
-		c.state.Computer = &ComputerNetwork{ID: ComputerVPNID, Name: v.Name, Endpoint: v.Endpoint, PeerKey: v.PeerKey, PublicKey: v.PublicKey,
+		c.state.Computer = &ComputerNetwork{ID: ComputerVPNID, Name: settings.DisplayName(v.Name, ""), Endpoint: v.Endpoint, PeerKey: v.PeerKey, PublicKey: v.PublicKey,
 			Addresses: append([]string{}, v.Addresses...), AllowedIPs: append([]string{}, v.AllowedIps...), Link: v.Link, Failure: v.Failure}
 		if i := v.Ikev2; i != nil {
 			c.state.Computer.Certificate = &ComputerCertificate{ServerID: i.ServerId, Request: i.CertificateRequest, Until: i.CertificateUntil, Algorithms: algorithmsOf(i.Algorithms)}
 		}
 		_, tunnel := uses(v.Uses)
-		c.tunnels = append(c.tunnels, settings.Tunnel{ID: ComputerVPNID, Name: v.Name, Link: v.Link, Failure: v.Failure, Idle: v.Idle, Uses: tunnel})
+		c.tunnels = append(c.tunnels, settings.Tunnel{ID: ComputerVPNID, Name: settings.DisplayName(v.Name, ""), Link: v.Link, Failure: v.Failure, Idle: v.Idle, Uses: tunnel})
 	}
 	for _, p := range response.Places {
 		own, tunnel := uses(p.Uses)
-		c.state.Places = append(c.state.Places, Place{ID: p.Id, Name: p.Name, AllowedIPs: p.AllowedIps, DNS: p.Dns, DNSDomains: p.DnsDomains, ProbeURL: p.ProbeUrl, ProbeText: p.ProbeText, ProbeSigner: p.ProbeSigner, ProbeFingerprint: p.ProbeFingerprint, Learned: p.ProbeKey != "", OnSite: p.OnSite, Via: p.Via, Uses: own, Policy: p.Policy, PolicyPublicKey: p.PolicyPublicKey, PolicyPending: p.PolicyPending, PolicyLogin: p.PolicyLogin, PolicyIdentity: p.PolicyIdentity, PolicyCertificate: p.PolicyCertificateRequest != "", PolicyCertificateUntil: p.PolicyCertificateUntil})
+		c.state.Places = append(c.state.Places, Place{ID: p.Id, Name: settings.DisplayName(p.Name, ""), AllowedIPs: p.AllowedIps, DNS: p.Dns, DNSDomains: p.DnsDomains, ProbeURL: p.ProbeUrl, ProbeText: p.ProbeText, ProbeSigner: p.ProbeSigner, ProbeFingerprint: p.ProbeFingerprint, Learned: p.ProbeKey != "", OnSite: p.OnSite, Via: p.Via, Uses: own, Policy: p.Policy, PolicyPublicKey: p.PolicyPublicKey, PolicyPending: p.PolicyPending, PolicyLogin: p.PolicyLogin, PolicyIdentity: p.PolicyIdentity, PolicyCertificate: p.PolicyCertificateRequest != "", PolicyCertificateUntil: p.PolicyCertificateUntil})
 		if p.Via != "" || p.OnSite {
 			link := p.Link
 			if link == "" {
 				link = "off"
 			}
-			c.tunnels = append(c.tunnels, settings.Tunnel{ID: p.Id, Name: p.Name, Link: link, Failure: p.Failure, Probe: p.Probe, Probed: p.ProbeUrl != "" && p.Via != "", Office: p.Via == "", Via: names[p.Via], Idle: p.Idle, Uses: tunnel})
+			c.tunnels = append(c.tunnels, settings.Tunnel{ID: p.Id, Name: settings.DisplayName(p.Name, ""), Link: link, Failure: p.Failure, Probe: p.Probe, Probed: p.ProbeUrl != "" && p.Via != "", Office: p.Via == "", Via: names[p.Via], Idle: p.Idle, Uses: tunnel})
 		}
 	}
 	return response, err
@@ -1494,7 +1494,7 @@ func (c *Client) ExportPolicy(ctx context.Context, busID, password string, unpro
 	}
 	result := PolicyExport{Path: response.UsbFiles[0].Path, Code: response.PolicyExportCode, Warning: response.Warning}
 	for _, a := range response.TransferActivations {
-		result.Activations = append(result.Activations, TransferActivation{Person: a.Person, Name: a.Name, Code: a.Code})
+		result.Activations = append(result.Activations, TransferActivation{Person: a.Person, Name: settings.DisplayName(a.Name, ""), Code: a.Code})
 	}
 	return result, nil
 }
@@ -1506,12 +1506,26 @@ type TransferActivation struct {
 	Code   string `json:"code"`
 }
 
+// shownSelection gives what an export contains with its names as the person
+// reads them: they come from whoever made it.
+func shownSelection(s *agentv1.TransferSelection) *agentv1.TransferSelection {
+	for _, p := range s.GetPeople() {
+		p.Name = settings.DisplayName(p.Name, "")
+		for _, names := range []map[string]string{p.IsletNames, p.SecretNames} {
+			for key, name := range names {
+				names[key] = settings.DisplayName(name, "")
+			}
+		}
+	}
+	return s
+}
+
 func (c *Client) ReadPendingImportRepairs(ctx context.Context, code string) ([]*agentv1.TransferPerson, error) {
 	response, err := c.exchange(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_RECOVER_PENDING_IMPORT, AdminCode: code})
 	if err != nil {
 		return nil, err
 	}
-	return response.GetTransfer().GetPeople(), nil
+	return shownSelection(response.GetTransfer()).GetPeople(), nil
 }
 
 func (c *Client) RepairPendingImport(ctx context.Context, id, code, activation string) (TransferActivation, error) {
@@ -1523,7 +1537,7 @@ func (c *Client) RepairPendingImport(ctx context.Context, id, code, activation s
 		return TransferActivation{}, errors.New("Cet import n’a pas pu être repris.")
 	}
 	repaired := response.TransferActivations[0]
-	return TransferActivation{Person: repaired.Person, Name: repaired.Name, Code: repaired.Code}, nil
+	return TransferActivation{Person: repaired.Person, Name: settings.DisplayName(repaired.Name, ""), Code: repaired.Code}, nil
 }
 
 type PolicyImport struct {
@@ -1559,7 +1573,7 @@ func (c *Client) DuplicatePerson(ctx context.Context, source string, selection *
 	}
 	result := PolicyImport{Message: response.Warning}
 	for _, a := range response.TransferActivations {
-		result.Activations = append(result.Activations, TransferActivation{Person: a.Person, Name: a.Name, Code: a.Code})
+		result.Activations = append(result.Activations, TransferActivation{Person: a.Person, Name: settings.DisplayName(a.Name, ""), Code: a.Code})
 	}
 	if len(result.Activations) != 1 {
 		return PolicyImport{}, errors.New("La nouvelle personne n’a pas pu être préparée.")
@@ -1575,9 +1589,9 @@ func (c *Client) ImportPolicy(ctx context.Context, f USBFile, password string, s
 	if err != nil {
 		return PolicyImport{}, err
 	}
-	result := PolicyImport{Message: response.Warning, Selection: response.Transfer}
+	result := PolicyImport{Message: response.Warning, Selection: shownSelection(response.Transfer)}
 	for _, activation := range response.TransferActivations {
-		result.Activations = append(result.Activations, TransferActivation{Person: activation.Person, Name: activation.Name, Code: activation.Code})
+		result.Activations = append(result.Activations, TransferActivation{Person: activation.Person, Name: settings.DisplayName(activation.Name, ""), Code: activation.Code})
 	}
 	return result, nil
 }
@@ -1674,7 +1688,7 @@ func (c *Client) ReadExportOptions(ctx context.Context, administratorCode string
 	if err != nil {
 		return nil, err
 	}
-	return r.Transfer, nil
+	return shownSelection(r.Transfer), nil
 }
 
 // RemovePerson is reserved to the administrator: on our ISO, or in an

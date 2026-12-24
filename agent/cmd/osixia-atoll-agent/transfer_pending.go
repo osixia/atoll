@@ -29,6 +29,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/safedelete"
 	"github.com/osixia/atoll/agent/internal/secretcode"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
+	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -59,16 +60,18 @@ type pendingImports struct {
 	imageKeys       func(string, catalogtrust.File) []isletfile.Key
 	imageUnverified func(string) bool
 	imageRevoked    func() []string
-	sealer          *personaldir.Sealer
-	mu              sync.Mutex
-	dir             string
-	uid             int
-	spaces          string
-	vaultImages     string
-	recovery        *adminRecovery
-	entries         map[string]*pendingImport
-	view            atomic.Pointer[map[string]bool]
-	quarantined     atomic.Int32
+	// callVault asks osixia-atoll-vault to inspect an image, callVault when nil.
+	callVault   func(context.Context, *vaultv1.Request) (*vaultv1.Response, error)
+	sealer      *personaldir.Sealer
+	mu          sync.Mutex
+	dir         string
+	uid         int
+	spaces      string
+	vaultImages string
+	recovery    *adminRecovery
+	entries     map[string]*pendingImport
+	view        atomic.Pointer[map[string]bool]
+	quarantined atomic.Int32
 }
 
 func openPendingImports(dir string, uid int, recovery *adminRecovery) (*pendingImports, error) {

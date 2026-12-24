@@ -107,7 +107,7 @@ func (p *API) USBFiles(kind string) (USBFiles, error) {
 	}
 	result := USBFiles{Files: make([]USBFile, len(found)), Unreadable: make([]string, len(unreadable))}
 	for i, f := range found {
-		result.Files[i] = USBFile{BusID: f.BusID, Path: f.Path, Size: f.Size, Name: path.Base(f.Path), Device: device(f.BusID)}
+		result.Files[i] = USBFile{BusID: f.BusID, Path: f.Path, Size: f.Size, Name: settings.DisplayName(path.Base(f.Path), "?"), Device: device(f.BusID)}
 	}
 	for i, busID := range unreadable {
 		result.Unreadable[i] = device(busID)

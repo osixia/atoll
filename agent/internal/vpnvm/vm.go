@@ -500,7 +500,7 @@ func (m *Manager) stateLocked(s *vpnvmv1.Status) error {
 		// The VM may answer an earlier configuration: a tunnel it no longer
 		// has is ignored, not trusted.
 		if !ValidID(t.Id) || t.LatestHandshake < 0 || t.LatestHandshake > limit || t.Probe < vpnvmv1.Probe_PROBE_UNSPECIFIED || t.Probe > vpnvmv1.Probe_PROBE_UNREACHABLE ||
-			t.Failure < vpnvmv1.TunnelFailure_TUNNEL_FAILURE_UNSPECIFIED || t.Failure > vpnvmv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS ||
+			!validFailure(t.Failure) ||
 			len(t.ProbeKey) != 0 && (len(t.ProbeKey) != sha256.Size || t.Probe != vpnvmv1.Probe_PROBE_REACHABLE) ||
 			len(t.Challenge) != 0 && len(t.Challenge) != probesign.ChallengeSize || len(t.Answer) > probesign.MaxAnswer || len(t.Challenge) == 0 && len(t.Answer) != 0 || !validAddress(t.ProbeAddress) {
 			return fmt.Errorf("invalid state of tunnel %q", t.Id)
@@ -551,4 +551,10 @@ func ip(ctx context.Context, args ...string) error {
 		return fmt.Errorf("ip %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// validFailure tells whether f is a failure of vpnvm.proto.
+func validFailure(f vpnvmv1.TunnelFailure) bool {
+	_, ok := vpnvmv1.TunnelFailure_name[int32(f)]
+	return ok
 }

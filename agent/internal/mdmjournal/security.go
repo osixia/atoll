@@ -60,8 +60,10 @@ var tunnelFailures = map[string]mdmreportv1.TunnelFailure{
 	"refused":            mdmreportv1.TunnelFailure_TUNNEL_FAILURE_REFUSED,
 	"server-untrusted":   mdmreportv1.TunnelFailure_TUNNEL_FAILURE_SERVER_UNTRUSTED,
 	"algorithms-refused": mdmreportv1.TunnelFailure_TUNNEL_FAILURE_ALGORITHMS_REFUSED,
-	"name-not-found":     mdmreportv1.TunnelFailure_TUNNEL_FAILURE_NAME_NOT_FOUND,
-	"no-answer":          mdmreportv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,
+	// The MDM is told a refusal: its list has none for the address given.
+	"address-refused": mdmreportv1.TunnelFailure_TUNNEL_FAILURE_REFUSED,
+	"name-not-found":  mdmreportv1.TunnelFailure_TUNNEL_FAILURE_NAME_NOT_FOUND,
+	"no-answer":       mdmreportv1.TunnelFailure_TUNNEL_FAILURE_NO_ANSWER,
 }
 
 var updateTargets = map[string]mdmreportv1.UpdateTarget{

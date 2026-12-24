@@ -26,10 +26,6 @@ import (
 // USB of QEMU (scripts/build-usbvm.sh).
 const usbredirect = "/usr/bin/usbredirect"
 
-// redirectUID is the account usbredirect runs as: no other process of the
-// VM has it, and it owns nothing but the node of the device it serves.
-const redirectUID = 64000
-
 // redirects holds the stream of each device redirected: a new stream for a
 // device ends the former.
 var redirects = struct {
@@ -231,13 +227,20 @@ func redirectDevice(stream *os.File, busID string, number uint32) error {
 	// usbredirect runs without privilege, with access to the node of its
 	// device only: a device that took it over does not hold the VM.
 	node := fmt.Sprintf("/dev/bus/usb/%03d/%03d", busNum, devNum)
-	if err := os.Chown(node, redirectUID, redirectUID); err != nil {
+	// An account of this stream alone, given back once nothing of it is
+	// left: its usbredirect and its node, returned to root, are gone by then.
+	uid, err := redirectAccounts.take()
+	if err != nil {
+		return err
+	}
+	defer redirectAccounts.release(uid)
+	if err := os.Chown(node, int(uid), int(uid)); err != nil {
 		return err
 	}
 	defer os.Chown(node, 0, 0)
 	cmd := exec.Command(usbredirect, "--device", fmt.Sprintf("%d-%d", busNum, devNum), "--to", l.Addr().String())
 	cmd.Stdout, cmd.Stderr = vminit.Console(), vminit.Console()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: redirectUID, Gid: redirectUID, NoSetGroups: true}}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uid, Gid: uid, NoSetGroups: true}}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -267,7 +270,7 @@ func redirectDevice(stream *os.File, busID string, number uint32) error {
 		current.stop()
 	}()
 	_ = l.(*net.TCPListener).SetDeadline(time.Now().Add(5 * time.Second))
-	device, err := l.Accept()
+	device, err := acceptFrom(l, uid)
 	if err != nil {
 		return fmt.Errorf("usbredirect: %w", err)
 	}

@@ -49,6 +49,11 @@ func workPersons(r *vaultv1.Request) ([]string, error) {
 	case vaultv1.Operation_OPERATION_PUBLISH_ISLET_STORAGE, vaultv1.Operation_OPERATION_UNPUBLISH_ISLET_STORAGE,
 		vaultv1.Operation_OPERATION_REMOVE_ISLET_STORAGE, vaultv1.Operation_OPERATION_PUBLISH_PERSON_REFERENCES:
 		return []string{r.Person}, nil
+	case vaultv1.Operation_OPERATION_INSPECT_IMAGE:
+		// Without a person, an image common to the people, in no vault.
+		if r.Person != "" {
+			return []string{r.Person}, nil
+		}
 	}
 	return nil, nil
 }

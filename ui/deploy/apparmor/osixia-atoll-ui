@@ -111,7 +111,8 @@ profile osixia-atoll-ui /usr/libexec/osixia-atoll/osixia-atoll-ui flags=(complai
   /var/lib/osixia-atoll/{people,spaces,images}/ r,
   owner /var/lib/osixia-atoll/people/[0-9]*/{,**} rwkl,
   owner /var/lib/osixia-atoll/spaces/*/{,**} rwkl,
-  /var/lib/osixia-atoll/images/{,**} r,
+  # Locked too: qemu-img locks the disk it reads.
+  /var/lib/osixia-atoll/images/{,**} rk,
   owner @{HOME}/ r,
   owner @{HOME}/.{cache,config,local}/{,**} rwk,
   owner /run/osixia-atoll/start/{,**} rwk,
