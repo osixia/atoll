@@ -92,6 +92,7 @@ func DomainXML(c Config) string {
   <on_poweroff>destroy</on_poweroff>
   <on_reboot>destroy</on_reboot>
   <on_crash>destroy</on_crash>
+  %s
   <devices>
     <controller type='virtio-serial'/>
     <channel type='unix'>
@@ -99,7 +100,7 @@ func DomainXML(c Config) string {
       <target type='virtio' name='%s'/>
     </channel>
     <serial type='pty'><log file='%s' append='off'/></serial>
-`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.NetworkKernelArgs, sysvm.ClockXML, Port, sysvm.Escape(c.Console))
+`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.NetworkKernelArgs, sysvm.ClockXML, sysvm.NetworkAccount.DeviceSeclabel(), Port, sysvm.Escape(c.Console))
 	fmt.Fprintf(&b, "    <interface type='ethernet'><mac address='%s'/><target dev='%s' managed='no'/><model type='virtio'/></interface>\n", FirewallMAC, FirewallTap)
 	// A relayed card starts unplugged in the VM: its link, always up for
 	// the VM, takes the cable of the card once read (followCables).
@@ -147,6 +148,9 @@ type Manager struct {
 	// the commands of the host by default.
 	Virsh   func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
 	Command func(ctx context.Context, path string, args ...string) error
+	// Prepare publishes the account of the VM before each start
+	// (sysvm.Create): without it, the VM does not start.
+	Prepare func(context.Context, sysvm.Account) error
 	// Sysctl writes a setting of the kernel; os.WriteFile by default.
 	Sysctl func(path, value string) error
 	// NetworkChanged is told, if set, when the network the computer is on
@@ -266,7 +270,7 @@ func (m *Manager) command(ctx context.Context, path string, args ...string) erro
 // theirs (relay.go). Without IPv6, which the VM does not carry.
 func (m *Manager) Links(ctx context.Context) error {
 	if err := m.command(ctx, "/usr/sbin/ip", "link", "show", "dev", FirewallTap); err != nil {
-		if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", FirewallTap, "mode", "tap"); err != nil {
+		if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", FirewallTap, "mode", "tap", "user", "0"); err != nil {
 			return err
 		}
 	}
@@ -791,8 +795,7 @@ func (m *Manager) start(ctx context.Context) error {
 	_, _ = m.Virsh(ctx, nil, "destroy", m.Config.Name)
 	config := m.Config
 	config.Lent = m.lentCards()
-	_, err := m.Virsh(ctx, []byte(DomainXML(config)), "create", "/dev/stdin")
-	return err
+	return sysvm.Create(ctx, m.Virsh, m.Prepare, sysvm.NetworkAccount, DomainXML(config))
 }
 
 // follow connects to the port of the running VM, gives it the connections

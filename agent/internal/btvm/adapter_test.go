@@ -14,6 +14,7 @@ import (
 	"time"
 
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/sysvm"
 )
 
 func TestAdapterWaitsForSetupAndRevokesExistingRelay(t *testing.T) {
@@ -129,6 +130,7 @@ func TestStartsWithAnAdapterOnly(t *testing.T) {
 	var mu sync.Mutex
 	created := 0
 	m := &Manager{Config: Config{Name: "test", Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio")},
+		Prepare: func(context.Context, sysvm.Account) error { return nil },
 		Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 			if args[0] == "create" {
 				mu.Lock()

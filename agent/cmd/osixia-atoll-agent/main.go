@@ -2193,7 +2193,7 @@ func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error)
 			return nil, nil
 		}
 	}
-	return withLending(&usbvm.Manager{Changed: stateChanges.bump, IsletsLocked: isletsLocked,
+	return withLending(&usbvm.Manager{Changed: stateChanges.bump, Prepare: prepareSystemVMIdentity, IsletsLocked: isletsLocked,
 		Used: func(identity, name string, keyboard bool) { usbUsed(identity, name, keyboard) },
 		Gone: func(bus, identity string) {
 			if gone := usbGone.Load(); gone != nil {
@@ -2239,7 +2239,7 @@ func btVM(dir, store string, uid int) *btvm.Manager {
 			return nil
 		}
 	}
-	return &btvm.Manager{Changed: stateChanges.bump, Store: btvm.Store{Path: store},
+	return &btvm.Manager{Changed: stateChanges.bump, Prepare: prepareSystemVMIdentity, Store: btvm.Store{Path: store},
 		Used: func(address, name string, keyboard bool) { btUsed(address, name, keyboard) },
 		Config: btvm.Config{
 			Name:         "osixia-atoll-bluetooth",
@@ -2264,7 +2264,7 @@ func vpnVM(dir string) *vpnvm.Manager {
 			return nil
 		}
 	}
-	return &vpnvm.Manager{Config: vpnvm.Config{
+	return &vpnvm.Manager{Prepare: prepareSystemVMIdentity, Config: vpnvm.Config{
 		Name:      "osixia-atoll-vpn",
 		Kernel:    filepath.Join(dir, "vmlinuz"),
 		Initramfs: filepath.Join(dir, "initramfs.cpio"),
@@ -2286,7 +2286,7 @@ func fwVM(dir string, environments []int) *fwvm.Manager {
 			return nil
 		}
 	}
-	return &fwvm.Manager{Config: fwvm.Config{
+	return &fwvm.Manager{Prepare: prepareSystemVMIdentity, Config: fwvm.Config{
 		Name:         "osixia-atoll-firewall",
 		Kernel:       filepath.Join(dir, "vmlinuz"),
 		Initramfs:    filepath.Join(dir, "initramfs.cpio"),
@@ -2340,7 +2340,7 @@ func newNetVM(dir, cards, relay, store string, rules netvm.Rules) (*netvm.Manage
 			return nil, nil
 		}
 	}
-	return &netvm.Manager{Changed: stateChanges.bump, Config: netvm.Config{
+	return &netvm.Manager{Changed: stateChanges.bump, Prepare: prepareSystemVMIdentity, Config: netvm.Config{
 		Name:      "osixia-atoll-network",
 		Kernel:    filepath.Join(dir, "vmlinuz"),
 		Initramfs: filepath.Join(dir, "initramfs.cpio"),

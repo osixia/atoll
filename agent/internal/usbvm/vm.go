@@ -49,6 +49,9 @@ type Manager struct {
 	Back func()
 	// Virsh drives libvirt; sysvm.Virsh by default.
 	Virsh func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
+	// Prepare publishes the account of the VM before each start
+	// (sysvm.Create): without it, the VM does not start.
+	Prepare func(context.Context, sysvm.Account) error
 
 	mu sync.Mutex
 	// plugs are the devices plugged in, by bus identifier (plug.go);
@@ -343,8 +346,7 @@ func (m *Manager) start(ctx context.Context) error {
 	// devices, from starting: keepReserved passes it on when it comes back.
 	config := m.Config
 	config.Devices = plugged(config.Devices)
-	_, err := m.virsh(ctx, []byte(DomainXML(config)), "create", "/dev/stdin")
-	return err
+	return sysvm.Create(ctx, m.virsh, m.Prepare, sysvm.USBAccount, DomainXML(config))
 }
 
 // follow connects to the port of the running VM and reads its messages until

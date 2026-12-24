@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/sysvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -63,6 +64,7 @@ func TestFailingVMNeverFallsBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var starts atomic.Int32
 		m := &Manager{Passes: allPass, Config: config,
+			Prepare: func(context.Context, sysvm.Account) error { return nil },
 			Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 				if args[0] == "create" {
 					starts.Add(1)

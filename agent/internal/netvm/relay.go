@@ -106,7 +106,7 @@ func (m *Manager) relayLinks(ctx context.Context) error {
 // joined to nothing.
 func (m *Manager) relayCard(ctx context.Context, tap string, r Relay, forbid bool) error {
 	if err := m.command(ctx, "/usr/sbin/ip", "link", "show", "dev", tap); err != nil {
-		if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", tap, "mode", "tap"); err != nil {
+		if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", tap, "mode", "tap", "user", "0"); err != nil {
 			return err
 		}
 	}

@@ -63,7 +63,7 @@ func TestManagerFollowsTheVM(t *testing.T) {
 	defer ln.Close()
 	var mu sync.Mutex
 	var calls []string
-	m := &Manager{Passes: allPass, Config: fakeImage(t, "vm"), Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+	m := &Manager{Passes: allPass, Prepare: func(context.Context, sysvm.Account) error { return nil }, Config: fakeImage(t, "vm"), Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 		mu.Lock()
 		calls = append(calls, args[0])
 		mu.Unlock()
@@ -201,7 +201,7 @@ func TestLibvirt(t *testing.T) {
 		}
 	}
 	name := "osixia-atoll-usb-test"
-	m := &Manager{Passes: allPass, Config: Config{Name: name, Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio"),
+	m := &Manager{Passes: allPass, Prepare: func(context.Context, sysvm.Account) error { return nil }, Config: Config{Name: name, Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio"),
 		Console: "/var/log/libvirt/qemu/" + name + "-console.log", MemoryMiB: sysvm.USBMemoryMiB}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

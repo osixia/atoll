@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/osixia/atoll/agent/internal/sysvm"
 )
 
 // A VM that keeps failing starts again without end, its starts spaced out,
@@ -34,6 +36,7 @@ func TestFailingVMStartsAgainWithoutEnd(t *testing.T) {
 		defer cancel()
 		var starts atomic.Int32
 		m := &Manager{Config: Config{Name: "test", Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio")},
+			Prepare: func(context.Context, sysvm.Account) error { return nil },
 			Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 				if args[0] == "create" {
 					starts.Add(1)

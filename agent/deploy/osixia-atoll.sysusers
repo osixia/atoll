@@ -3,6 +3,12 @@
 # The QEMU of the captive portal VM, in qemu:///system (ARCHITECTURE.md 9.4).
 u osixia-atoll-portal - "Osixia Atoll captive portal" /nonexistent /usr/sbin/nologin
 m osixia-atoll-portal kvm
+# The QEMU of the system VMs, that of the portal and those osixia-atoll-agent
+# names itself (sysvm.Accounts, userdb records in /run): this group only
+# crosses /var/lib/libvirt/qemu on our ISO (osixia-atoll-station.tmpfiles)
+# and must own nothing (agentipc.SystemVMsGroup).
+g osixia-atoll-vms -
+m osixia-atoll-portal osixia-atoll-vms
 # The conversion of the disks of the islets for an export (ARCHITECTURE.md 8.6).
 u osixia-atoll-disk - "Osixia Atoll disk conversion" /nonexistent /usr/sbin/nologin
 # The islets alone reach the personal references published for the islets

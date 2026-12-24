@@ -14,6 +14,7 @@ import (
 	"time"
 
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
@@ -114,7 +115,7 @@ func TestNetworkTrialsBluetoothReturnsWhileStopRefused(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var refused, created atomic.Bool
-		m := &Manager{Config: Config{Name: "test", Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio")}, Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+		m := &Manager{Config: Config{Name: "test", Kernel: filepath.Join(dir, "vmlinuz"), Initramfs: filepath.Join(dir, "initramfs.cpio")}, Prepare: func(context.Context, sysvm.Account) error { return nil }, Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 			switch args[0] {
 			case "list":
 				return []byte("test\n"), nil

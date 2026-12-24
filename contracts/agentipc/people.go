@@ -28,3 +28,8 @@ const IsletReferences = "/run/osixia-atoll/islet-references"
 
 // IsletsGroup has every islet account (osixia-atoll-qemu-N, N its index) as member.
 const IsletsGroup = "osixia-atoll-islets"
+
+// SystemVMsGroup has every account of a system VM as member, never an islet:
+// on our ISO, it crosses the directory of libvirt toward the one of its own
+// domain, and gives nothing else (ARCHITECTURE.md 11.6).
+const SystemVMsGroup = "osixia-atoll-vms"

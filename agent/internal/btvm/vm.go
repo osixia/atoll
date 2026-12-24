@@ -76,6 +76,9 @@ type Manager struct {
 	Store Store
 	// Virsh drives libvirt; sysvm.Virsh by default.
 	Virsh func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
+	// Prepare publishes the account of the VM before each start
+	// (sysvm.Create): without it, the VM does not start.
+	Prepare func(context.Context, sysvm.Account) error
 
 	// saving follows the states kept in the background, for the tests to
 	// wait for them.
@@ -399,8 +402,7 @@ func (m *Manager) start(ctx context.Context) error {
 		return err
 	}
 	_, _ = m.Virsh(ctx, nil, "destroy", m.Config.Name)
-	_, err := m.Virsh(ctx, []byte(DomainXML(m.Config)), "create", "/dev/stdin")
-	return err
+	return sysvm.Create(ctx, m.Virsh, m.Prepare, sysvm.BluetoothAccount, DomainXML(m.Config))
 }
 
 // follow connects to the port of the running VM, gives it its Setup and

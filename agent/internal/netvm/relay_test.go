@@ -80,7 +80,7 @@ func TestRelayLinksJoinTheCardToTheVM(t *testing.T) {
 		t.Errorf("configuration of NetworkManager: %q", files[relayConf])
 	}
 	want := []string{"nmcli device set eno2 managed no", "/proc/sys/net/ipv6/conf/eno2/disable_ipv6=1", "ip address flush dev eno2",
-		"ip tuntap add dev at-nvr0 mode tap", "ip link set dev eno2 up",
+		"ip tuntap add dev at-nvr0 mode tap user 0", "ip link set dev eno2 up",
 		"tc filter add dev eno2 ingress matchall action mirred egress redirect dev at-nvr0",
 		"tc filter add dev at-nvr0 ingress matchall action mirred egress redirect dev eno2"}
 	for _, w := range want {

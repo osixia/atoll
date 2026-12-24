@@ -115,6 +115,7 @@ func DomainXML(c Config) string {
   <on_poweroff>destroy</on_poweroff>
   <on_reboot>destroy</on_reboot>
   <on_crash>destroy</on_crash>
+  %s
   <devices>
     <controller type='virtio-serial'/>
     <channel type='unix'>
@@ -122,7 +123,7 @@ func DomainXML(c Config) string {
       <target type='virtio' name='%s'/>
     </channel>
     <serial type='pty'><log file='%s' append='off'/></serial>
-`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.KernelArgs, sysvm.ClockXML, Port, sysvm.Escape(c.Console))
+`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.KernelArgs, sysvm.ClockXML, sysvm.FirewallAccount.Seclabel(), Port, sysvm.Escape(c.Console))
 	link := func(mac, tap string) {
 		fmt.Fprintf(&b, "    <interface type='ethernet'><mac address='%s'/><target dev='%s' managed='no'/><model type='virtio'/></interface>\n", mac, tap)
 	}
@@ -156,6 +157,9 @@ type Manager struct {
 	// commands of the host by default.
 	Virsh   func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
 	Command func(ctx context.Context, path string, args ...string) error
+	// Prepare publishes the account of the VM before each start
+	// (sysvm.Create): without it, the VM does not start.
+	Prepare func(context.Context, sysvm.Account) error
 	// Sysctl writes a setting of the kernel; os.WriteFile by default.
 	Sysctl func(path, value string) error
 	// SetLink changes the state of a host-side path; setLink by default.
@@ -231,7 +235,7 @@ func (m *Manager) Links(ctx context.Context) (err error) {
 	}
 	for _, tap := range taps {
 		if err := m.command(ctx, "/usr/sbin/ip", "link", "show", "dev", tap); err != nil {
-			if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", tap, "mode", "tap"); err != nil {
+			if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", tap, "mode", "tap", "user", "0"); err != nil {
 				return err
 			}
 		}
@@ -391,7 +395,7 @@ func (m *Manager) start(ctx context.Context) error {
 	}
 	defer unlock()
 	_, _ = m.Virsh(ctx, nil, "destroy", m.Config.Name)
-	_, err = m.Virsh(ctx, []byte(DomainXML(m.Config)), "create", "/dev/stdin")
+	err = sysvm.Create(ctx, m.Virsh, m.Prepare, sysvm.FirewallAccount, DomainXML(m.Config))
 	// libvirt/QEMU may have touched link state at creation. No plan has
 	// been sent to this fresh VM yet; reassert quarantine before binding it.
 	m.blocked = false
@@ -497,7 +501,7 @@ func (m *Manager) AddLink(ctx context.Context, i int) error {
 	}
 	tap := EnvironmentTap(i)
 	if err := m.command(ctx, "/usr/sbin/ip", "link", "show", "dev", tap); err != nil {
-		if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", tap, "mode", "tap"); err != nil {
+		if err := m.command(ctx, "/usr/sbin/ip", "tuntap", "add", "dev", tap, "mode", "tap", "user", "0"); err != nil {
 			return err
 		}
 	}

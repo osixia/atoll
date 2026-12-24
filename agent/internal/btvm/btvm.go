@@ -59,6 +59,7 @@ func DomainXML(c Config) string {
   <on_poweroff>destroy</on_poweroff>
   <on_reboot>destroy</on_reboot>
   <on_crash>destroy</on_crash>
+  %s
   <devices>
     <controller type='usb' model='none'/>
     <controller type='virtio-serial'/>
@@ -71,7 +72,7 @@ func DomainXML(c Config) string {
     <memballoon model='none'/>
   </devices>
 </domain>
-`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.KernelArgs, sysvm.ClockXML, Port, sysvm.Escape(c.Console))
+`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.KernelArgs, sysvm.ClockXML, sysvm.BluetoothAccount.Seclabel(), Port, sysvm.Escape(c.Console))
 	return b.String()
 }
 

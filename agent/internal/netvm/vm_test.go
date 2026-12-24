@@ -52,7 +52,7 @@ func TestLinks(t *testing.T) {
 	if err := m.Links(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ip tuntap add dev at-nvf mode tap", "/proc/sys/net/ipv6/conf/at-nvf/disable_ipv6=1", "ip address flush dev at-nvf"} {
+	for _, want := range []string{"ip tuntap add dev at-nvf mode tap user 0", "/proc/sys/net/ipv6/conf/at-nvf/disable_ipv6=1", "ip address flush dev at-nvf"} {
 		if !slices.Contains(commands, want) {
 			t.Errorf("no %q in %q", want, commands)
 		}
@@ -183,6 +183,7 @@ func TestManagerGivesTheConnectionsAndFollowsTheVM(t *testing.T) {
 	var mu sync.Mutex
 	var commands []string
 	m := &Manager{Config: Config{Name: "osixia-atoll-network", Store: store},
+		Prepare: func(context.Context, sysvm.Account) error { return nil },
 		Virsh: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 			if args[0] == "dumpxml" {
 				return []byte(fmt.Sprintf("<domain><devices><channel type='unix'><source mode='bind' path='%s'/><target type='virtio' name='%s'/></channel></devices></domain>",

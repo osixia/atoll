@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/convertrender"
@@ -55,8 +56,41 @@ type Manager struct {
 	Dir string
 	// Virsh drives libvirt; sysvm.Virsh by default.
 	Virsh func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
+	// Prepare publishes the account of a VM before its start (sysvm.Create):
+	// without it, the VM does not start.
+	Prepare func(context.Context, sysvm.Account) error
 	// Dial connects to the socket of the port; a Unix dialer by default.
 	Dial func(ctx context.Context, path string) (net.Conn, error)
+
+	// cleanup serialises Cleanup; cleaned, protected by it, tells that no VM
+	// of a previous agent runs, whose account could be given again.
+	cleanup sysvm.Serial
+	cleaned bool
+	mu      sync.Mutex
+	// used are the accounts of the VMs not confirmed stopped.
+	used [sysvm.ConvertAccounts]bool
+}
+
+// take reserves an account for a VM.
+func (m *Manager) take() (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for slot, used := range m.used {
+		if !used {
+			m.used[slot] = true
+			return slot, nil
+		}
+	}
+	return 0, errors.New("no account left for a conversion VM")
+}
+
+// free gives the account of a VM confirmed stopped back, once.
+func (vm *VM) free() {
+	vm.m.mu.Lock()
+	defer vm.m.mu.Unlock()
+	if !vm.freed {
+		vm.freed, vm.m.used[vm.slot] = true, false
+	}
 }
 
 func (m *Manager) virsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
@@ -91,8 +125,9 @@ func (m *Manager) Available() bool {
 // DomainXML is the libvirt definition of a conversion VM: the kernel loaded
 // directly, the disk of LibreOffice read-only, no network card, no display,
 // no memory balloon, the port to the relay, whose socket libvirt places
-// itself, the randomness of the host. It is destroyed, never rebooted.
-func DomainXML(name, kernel, initramfs, office string) string {
+// itself, the randomness of the host, under an account no other VM has. It is
+// destroyed, never rebooted.
+func DomainXML(name, kernel, initramfs, office string, account sysvm.Account) string {
 	return fmt.Sprintf(`<domain type='kvm'>
   <name>%s</name>
   <memory unit='MiB'>%d</memory>
@@ -108,6 +143,7 @@ func DomainXML(name, kernel, initramfs, office string) string {
   <on_poweroff>destroy</on_poweroff>
   <on_reboot>destroy</on_reboot>
   <on_crash>destroy</on_crash>
+  %s
   <devices>
     <disk type='file' device='disk'>
       <driver name='qemu' type='raw'/>
@@ -125,7 +161,7 @@ func DomainXML(name, kernel, initramfs, office string) string {
     <memballoon model='none'/>
   </devices>
 </domain>
-`, sysvm.Escape(name), MemoryMiB, sysvm.Escape(kernel), sysvm.Escape(initramfs), sysvm.KernelArgs, sysvm.ClockXML, sysvm.Escape(office), convertrender.Port)
+`, sysvm.Escape(name), MemoryMiB, sysvm.Escape(kernel), sysvm.Escape(initramfs), sysvm.KernelArgs, sysvm.ClockXML, account.Seclabel(), sysvm.Escape(office), convertrender.Port)
 }
 
 // VM is a running conversion VM: the connection to its port, welcomed.
@@ -133,6 +169,9 @@ type VM struct {
 	Name string
 	Conn *net.UnixConn
 	m    *Manager
+	// slot is its account, held until it is confirmed stopped.
+	slot  int
+	freed bool
 }
 
 // Start starts a conversion VM and connects to its port, until its Hello or
@@ -146,13 +185,23 @@ func (m *Manager) Start(ctx context.Context) (_ *VM, err error) {
 	name := NamePrefix + hex.EncodeToString(id[:])
 	ctx, cancel := context.WithTimeout(ctx, BootTime)
 	defer cancel()
-	vm := &VM{Name: name, m: m}
+	// The accounts of the VMs a previous agent left are known only once
+	// those VMs are gone.
+	if err := m.Cleanup(ctx); err != nil {
+		return nil, err
+	}
+	slot, err := m.take()
+	if err != nil {
+		return nil, err
+	}
+	account := sysvm.ConvertAccount(slot)
+	vm := &VM{Name: name, m: m, slot: slot}
 	defer func() {
 		if err != nil {
 			vm.Stop()
 		}
 	}()
-	if _, err := m.virsh(ctx, []byte(DomainXML(name, m.kernel(), m.initramfs(), m.office())), "create", "/dev/stdin"); err != nil {
+	if err := sysvm.Create(ctx, m.virsh, m.Prepare, account, DomainXML(name, m.kernel(), m.initramfs(), m.office(), account)); err != nil {
 		return nil, err
 	}
 	definition, err := m.virsh(ctx, nil, "dumpxml", name)
@@ -211,6 +260,7 @@ func hello(ctx context.Context, conn *net.UnixConn) error {
 
 // Stop destroys the VM and waits for libvirt to confirm it is gone,
 // trying again a few times: a VM that a document took over must not stay.
+// Not confirmed, its account is never given again by this agent.
 func (vm *VM) Stop() {
 	if vm.Conn != nil {
 		vm.Conn.Close()
@@ -220,6 +270,7 @@ func (vm *VM) Stop() {
 		err := sysvm.Stop(ctx, vm.m.virsh, vm.Name)
 		cancel()
 		if err == nil {
+			vm.free()
 			return
 		}
 		log.Printf("convertvm: stop %s: %v", vm.Name, err)
@@ -228,8 +279,17 @@ func (vm *VM) Stop() {
 }
 
 // Cleanup destroys the conversion VMs a previous osixia-atoll-agent left
-// running, stopped in the middle of a send.
+// running, stopped in the middle of a send. Once done, it does nothing: the
+// VMs that run are those of this agent.
 func (m *Manager) Cleanup(ctx context.Context) error {
+	unlock, err := m.cleanup.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if m.cleaned {
+		return nil
+	}
 	out, err := m.virsh(ctx, nil, "list", "--name")
 	if err != nil {
 		return err
@@ -240,7 +300,11 @@ func (m *Manager) Cleanup(ctx context.Context) error {
 			errs = append(errs, (&VM{Name: name, m: m}).stopOnce(ctx))
 		}
 	}
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	m.cleaned = true
+	return nil
 }
 
 func (vm *VM) stopOnce(ctx context.Context) error { return sysvm.Stop(ctx, vm.m.virsh, vm.Name) }

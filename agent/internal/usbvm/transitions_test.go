@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osixia/atoll/agent/internal/sysvm"
 )
 
 func TestOldReleaseCannotAuthorizeAfterNewGuard(t *testing.T) {
@@ -45,7 +47,7 @@ func TestUSBGuardFailurePreventsBoot(t *testing.T) {
 	t.Cleanup(func() { authorizedDefault = old; vhciRoot = oldVHCI })
 	vhciRoot = t.TempDir()
 	authorizedDefault = t.TempDir()
-	m := &Manager{Passes: allPass, Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
+	m := &Manager{Passes: allPass, Prepare: func(context.Context, sysvm.Account) error { return nil }, Config: Config{Controllers: []Controller{{Domain: "0000", Bus: "00", Slot: "14", Function: "0"}}}}
 	if err := m.guard(); err == nil {
 		t.Fatal("guard failure ignored")
 	}

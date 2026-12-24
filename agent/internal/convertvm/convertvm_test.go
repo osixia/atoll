@@ -14,9 +14,11 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 
 	"github.com/osixia/atoll/agent/internal/convertrender"
 	convertvmv1 "github.com/osixia/atoll/agent/internal/convertvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -24,7 +26,7 @@ import (
 // initramfs, the disk of LibreOffice, read-only, and the port of
 // osixia-atoll-agent.
 func TestDomainXML(t *testing.T) {
-	x := DomainXML(NamePrefix+"01", "/k", "/i", "/o&")
+	x := DomainXML(NamePrefix+"01", "/k", "/i", "/o&", sysvm.ConvertAccount(0))
 	if strings.Count(x, "<disk") != 1 || !strings.Contains(x, "<source file='/o&amp;'/>\n      <target dev='vda' bus='virtio'/>\n      <readonly/>") {
 		t.Errorf("disk of LibreOffice:\n%s", x)
 	}
@@ -106,7 +108,7 @@ func vm(t *testing.T, hello *convertvmv1.VmMessage) func(context.Context, string
 func TestStart(t *testing.T) {
 	good := &convertvmv1.VmMessage{Body: &convertvmv1.VmMessage_Hello{Hello: &convertvmv1.Hello{Kernel: "7.3.9+deb14-amd64"}}}
 	lv := &fakeLibvirt{path: "/run/channel"}
-	m := &Manager{Dir: image(t), Virsh: lv.virsh, Dial: vm(t, good)}
+	m := &Manager{Dir: image(t), Prepare: func(context.Context, sysvm.Account) error { return nil }, Virsh: lv.virsh, Dial: vm(t, good)}
 	if !m.Available() {
 		t.Fatal("image not available")
 	}
@@ -130,7 +132,7 @@ func TestStartFailedDestroysTheVM(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			lv := &fakeLibvirt{path: "/run/channel"}
-			m := &Manager{Dir: image(t), Virsh: lv.virsh, Dial: vm(t, hello)}
+			m := &Manager{Dir: image(t), Prepare: func(context.Context, sysvm.Account) error { return nil }, Virsh: lv.virsh, Dial: vm(t, hello)}
 			if _, err := m.Start(t.Context()); err == nil {
 				t.Fatal("started")
 			}
@@ -142,7 +144,7 @@ func TestStartFailedDestroysTheVM(t *testing.T) {
 	t.Run("no port", func(t *testing.T) {
 		lv := &fakeLibvirt{path: "/run/channel"}
 		ctx, cancel := context.WithCancel(t.Context())
-		m := &Manager{Dir: image(t), Virsh: lv.virsh, Dial: func(context.Context, string) (net.Conn, error) {
+		m := &Manager{Dir: image(t), Prepare: func(context.Context, sysvm.Account) error { return nil }, Virsh: lv.virsh, Dial: func(context.Context, string) (net.Conn, error) {
 			cancel()
 			return nil, errors.New("no port")
 		}}
@@ -186,4 +188,69 @@ func TestCleanup(t *testing.T) {
 	if !slices.Equal(lv.running, []string{"osixia-atoll-netvm"}) {
 		t.Fatalf("running %v", lv.running)
 	}
+}
+
+// Conversions at once never share an account. One whose stop libvirt does
+// not confirm keeps its own, and nothing starts while a VM of a previous
+// agent may still run under one.
+func TestAccounts(t *testing.T) {
+	good := &convertvmv1.VmMessage{Body: &convertvmv1.VmMessage_Hello{Hello: &convertvmv1.Hello{Kernel: "7.3.9+deb14-amd64"}}}
+	lv := &fakeLibvirt{path: "/run/channel"}
+	var given []sysvm.Account
+	refuse := errors.New("libvirt does not answer")
+	var listed error = refuse
+	m := &Manager{Dir: image(t), Dial: vm(t, good),
+		Prepare: func(_ context.Context, a sysvm.Account) error { given = append(given, a); return nil },
+		Virsh: func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+			if args[0] == "list" && listed != nil {
+				return nil, listed
+			}
+			return lv.virsh(ctx, stdin, args...)
+		}}
+	if _, err := m.Start(t.Context()); !errors.Is(err, refuse) || len(lv.created) != 0 {
+		t.Fatalf("started beside VMs unknown: %v", err)
+	}
+	listed = nil
+	first, err := m.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := m.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(given) != 2 || given[0] == given[1] {
+		t.Fatalf("accounts %v", given)
+	}
+	first.Stop()
+	first.Stop() // Twice: the account is given back once.
+	third, err := m.Start(t.Context())
+	if err != nil || given[2] != given[0] {
+		t.Fatalf("account not given again once its VM stopped: %v, %v", given, err)
+	}
+	first.free()
+	if fourth, err := m.Start(t.Context()); err != nil || given[3] == given[2] || given[3] == given[1] {
+		t.Fatalf("account of a running VM given again: %v, %v", given, err)
+	} else {
+		fourth.Stop()
+	}
+	second.Stop()
+	third.Stop()
+	for slot := range m.used {
+		m.used[slot] = true
+	}
+	if _, err := m.Start(t.Context()); err == nil {
+		t.Fatal("started without an account left")
+	}
+}
+
+func TestStopUnconfirmedKeepsTheAccount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &Manager{Virsh: func(context.Context, []byte, ...string) ([]byte, error) { return nil, errors.New("offline") }}
+		slot, _ := m.take()
+		(&VM{Name: NamePrefix + "01", m: m, slot: slot}).Stop()
+		if again, err := m.take(); err != nil || again == slot {
+			t.Fatalf("account %d given again (%d): %v", slot, again, err)
+		}
+	})
 }

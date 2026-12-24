@@ -15,6 +15,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/accounts"
 	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/contracts/agentipc"
 )
 
@@ -128,12 +129,35 @@ func prepareIsletIdentity(ctx context.Context, uid int, render bool) error {
 	if !runtimeIsletUID(uid) {
 		return errors.New("invalid runtime islet UID")
 	}
+	name := isletIdentityName(uid)
+	return prepareRuntimeIdentity(ctx, name, uid, func(root *os.Root) ([]string, error) {
+		return publishIsletGroups(root, name, render)
+	})
+}
+
+// prepareSystemVMIdentity publishes the account of a system VM, as those of
+// the islets, before each start: KVM and the way to its own directory of
+// libvirt are its only groups, never those of the islets.
+func prepareSystemVMIdentity(ctx context.Context, a sysvm.Account) error {
+	if !slices.Contains(sysvm.Accounts(), a) {
+		return errors.New("unknown system VM account")
+	}
+	return prepareRuntimeIdentity(ctx, a.Name, a.UID, func(root *os.Root) ([]string, error) {
+		groups := []string{"kvm", agentipc.SystemVMsGroup}
+		return groups, publishMemberships(root, a.Name, groups)
+	})
+}
+
+// prepareRuntimeIdentity publishes the account name of number uid, its group
+// of the same number and the groups publish gives it, then checks what the
+// system says of it.
+func prepareRuntimeIdentity(ctx context.Context, name string, uid int, publish func(*os.Root) ([]string, error)) error {
 	root, err := openIsletIdentityDir()
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	name, number := isletIdentityName(uid), strconv.Itoa(uid)
+	number := strconv.Itoa(uid)
 	for _, database := range []string{"passwd", "group"} {
 		for _, key := range []string{name, number} {
 			if err := checkIdentityNSS(ctx, database, key, name, number, false); err != nil {
@@ -151,7 +175,7 @@ func prepareIsletIdentity(ctx context.Context, uid int, render bool) error {
 			return err
 		}
 	}
-	groups, err := publishIsletGroups(root, name, render)
+	groups, err := publish(root)
 	if err != nil {
 		return err
 	}
@@ -170,13 +194,13 @@ func prepareIsletIdentity(ctx context.Context, uid int, render bool) error {
 	for _, groupName := range groups {
 		group, err := user.LookupGroup(groupName)
 		if err != nil || !slices.Contains(actual, group.Gid) {
-			return fmt.Errorf("runtime islet identity does not have group %s", groupName)
+			return fmt.Errorf("runtime identity does not have group %s", groupName)
 		}
 		expected = append(expected, group.Gid)
 	}
 	for _, group := range actual {
 		if !slices.Contains(expected, group) {
-			return errors.New("unexpected supplementary group for managed islet")
+			return errors.New("unexpected supplementary group for a runtime identity")
 		}
 	}
 	return nil
@@ -191,12 +215,17 @@ func publishIsletGroups(root *os.Root, name string, render bool) ([]string, erro
 	} else if err := root.Remove(name + ":render.membership"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	for _, groupName := range append(groups, name) {
+	return groups, publishMemberships(root, name, groups)
+}
+
+// publishMemberships puts the account name in groups and in its own.
+func publishMemberships(root *os.Root, name string, groups []string) error {
+	for _, groupName := range append(slices.Clone(groups), name) {
 		if err := identityRecord(root, name+":"+groupName+".membership", "{}\n"); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return groups, nil
+	return nil
 }
 
 func renderNodePresent() bool {

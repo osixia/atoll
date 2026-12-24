@@ -1,3 +1,4 @@
-# Let each islet reach its own domain directory without listing the others.
+# Let each islet and each system VM reach its own domain directory without
+# listing the others.
 d /var/lib/libvirt/qemu :0750 :libvirt-qemu :libvirt-qemu -
-a+ /var/lib/libvirt/qemu - - - - group:osixia-atoll-islets:--x
+a+ /var/lib/libvirt/qemu - - - - group:osixia-atoll-islets:--x,group:osixia-atoll-vms:--x

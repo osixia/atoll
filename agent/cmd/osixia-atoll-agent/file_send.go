@@ -115,7 +115,7 @@ var convertDir = convertvm.DefaultDir
 func openFileSends(files personaldir.Files, envs []string, session int) (*fileSends, error) {
 	s := &fileSends{files: files, envs: newEnvSet(envs), session: session, start: startRelay, audit: log.Default()}
 	s.rules, s.chosen = readSendingRules(files, fileSendingFile, nil)
-	m := &convertvm.Manager{Dir: convertDir}
+	m := &convertvm.Manager{Dir: convertDir, Prepare: prepareSystemVMIdentity}
 	s.convertible = m.Available
 	s.convert = func(ctx context.Context) (*net.UnixConn, func(), error) {
 		vm, err := m.Start(ctx)

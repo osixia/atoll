@@ -68,6 +68,7 @@ func DomainXML(c Config) string {
   <on_poweroff>destroy</on_poweroff>
   <on_reboot>destroy</on_reboot>
   <on_crash>destroy</on_crash>
+  %s
   <devices>
     <controller type='virtio-serial'/>
     <channel type='unix'>
@@ -81,7 +82,7 @@ func DomainXML(c Config) string {
     <memballoon model='none'/>
   </devices>
 </domain>
-`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.KernelArgs, sysvm.ClockXML, Port, sysvm.Escape(c.Console),
+`, sysvm.Escape(c.Name), c.MemoryMiB, sysvm.Escape(c.Kernel), sysvm.Escape(c.Initramfs), sysvm.KernelArgs, sysvm.ClockXML, sysvm.VPNAccount.Seclabel(), Port, sysvm.Escape(c.Console),
 		ClearMAC, ClearTap, EncryptedMAC, EncryptedTap)
 }
 
@@ -93,6 +94,9 @@ type Manager struct {
 	// the ip command by default.
 	Virsh func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
 	IP    func(ctx context.Context, args ...string) error
+	// Prepare publishes the account of the VM before each start
+	// (sysvm.Create): without it, the VM does not start.
+	Prepare func(context.Context, sysvm.Account) error
 	// Joined, when the firewall VM holds the other end of the links, leaves
 	// the interfaces of the host without address (package fwvm).
 	Joined bool
@@ -362,7 +366,7 @@ func (m *Manager) Links(ctx context.Context) error {
 	}
 	for _, link := range []struct{ tap, address string }{{ClearTap, ClearHost}, {EncryptedTap, EncryptedHost}} {
 		if err := m.IP(ctx, "link", "show", "dev", link.tap); err != nil {
-			if err := m.IP(ctx, "tuntap", "add", "dev", link.tap, "mode", "tap"); err != nil {
+			if err := m.IP(ctx, "tuntap", "add", "dev", link.tap, "mode", "tap", "user", "0"); err != nil {
 				return err
 			}
 		}
@@ -399,8 +403,7 @@ func (m *Manager) start(ctx context.Context) error {
 		return err
 	}
 	_, _ = m.Virsh(ctx, nil, "destroy", m.Config.Name)
-	_, err := m.Virsh(ctx, []byte(DomainXML(m.Config)), "create", "/dev/stdin")
-	return err
+	return sysvm.Create(ctx, m.Virsh, m.Prepare, sysvm.VPNAccount, DomainXML(m.Config))
 }
 
 // follow connects to the port of the running VM, gives it the tunnels and
