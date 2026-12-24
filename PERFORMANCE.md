@@ -55,7 +55,7 @@ Ce que coûte l’intégrité prévue pour `root` et data ([§6.0.1](architectur
 
 **Limites.** Un SSD partagé avec l’ordinateur en marche, un fichier image et une VM ajoutent leurs propres délais, et un SSD ralentit de lui-même quand on écrit longtemps. Ni l’usure, ni l’effet d’un SSD à qui rien n’est rendu, ni l’autonomie, ni un vrai îlot bureautique ou une visio ne sont mesurés.
 
-## VM de conversion de « Rendre sûr » (22 décembre 2026)
+## VM de conversion de « Rendre sûr » (24 décembre 2026)
 
 Portable de développement, QEMU/KVM lancé directement, sans libvirt, 1 processeur virtuel, 1 024 Mio, arguments noyau de production ; un ordre de grandeur, à refaire par `osixia-atoll-agent`. Initramfs : 55 Mio décompressé, 20,5 Mio compressé (noyau, poppler-utils, DejaVu). Disque de LibreOffice (EROFS lz4hc et arbre dm-verity, polices d’Office comprises) : 259 Mio, pour 467 Mio de fichiers.
 
@@ -67,7 +67,11 @@ Portable de développement, QEMU/KVM lancé directement, sans libvirt, 1 process
 | Classeur (ods, xlsx, xls) | 0,6 à 1,2 s, 1,5 à 2,7 s |
 | Présentation de 20 diapositives (odp, pptx, ppt) | 0,4 à 0,5 s, 1,4 à 1,6 s |
 | Document de 20 photos 2400 × 1800 (66 Mo) | 16 s, 20 s ; délai dépassé (90 s) à 640 Mio, 22 s à 768 Mio |
+| Tout près de la limite de 128 Mio : PDF de 26 photos, image PNG de 16 bits | 5,4 s, 2,0 s |
+| Tout près de la limite de 128 Mio : Word de 26 photos 2400 × 1800 (125 Mio) | 54 à 83 s, dont 47 à 73 s dans LibreOffice, machine chargée ; délai dépassé (90 s) à 896 Mio, LibreOffice arrêté faute de mémoire à 768 Mio |
 | Mémoire maximale de QEMU | mémoire de la VM + environ 90 Mo (1,12 Go), toute touchée dès le démarrage |
+
+1 024 Mio suffisent donc à un document de la taille maximale, sans grande marge : un ordinateur plus lent peut dépasser les 90 s. Ces essais de grands documents se refont avec `OSIXIA_ATOLL_CONVERTVM_TEST=1 go test -run TestBootImage ./agent/internal/convertvm`.
 
 Rien ne tourne au repos ; une VM par envoi, le temps de l’envoi.
 
