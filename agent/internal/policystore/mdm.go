@@ -43,13 +43,14 @@ const (
 )
 
 var (
-	errOtherMDM   = errors.New("Cet ordinateur dépend déjà d’un autre MDM.")
-	errMDMOlder   = errors.New("document du MDM refusé : pas plus récent que celui appliqué")
+	errOtherMDM = errors.New("Cet ordinateur dépend déjà d’un autre MDM.")
+	// ErrMDMOlder refuses a document not newer than the one kept.
+	ErrMDMOlder   = errors.New("document du MDM refusé : pas plus récent que celui appliqué")
 	errMDMTwice   = errors.New("document du MDM refusé : donné deux fois")
 	errMDMInvalid = errors.New("documents du MDM invalides")
-	// errNotManaged refuses documents of the MDM received for a computer it
+	// ErrNotManaged refuses documents of the MDM received for a computer it
 	// does not manage yet: its enrollment ties it first (InstallMDM).
-	errNotManaged = errors.New("Cet ordinateur ne dépend d’aucun MDM.")
+	ErrNotManaged = errors.New("Cet ordinateur ne dépend d’aucun MDM.")
 	// errLeaveMDM refuses an organization file without an MDM on a computer
 	// one manages: leaving it takes a new installation (ARCHITECTURE.md 6.0).
 	errLeaveMDM = errors.New("Ce fichier d’organisation ne nomme pas de MDM : il faut réinstaller Atoll pour quitter celui de cet ordinateur.")
@@ -425,7 +426,7 @@ func (s *Store) ReceiveMDM(r MDMReceived) (bool, MDMFileChange, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.mdm == nil {
-		return false, MDMFileChange{}, errNotManaged
+		return false, MDMFileChange{}, ErrNotManaged
 	}
 	next := s.mdm.clone()
 	var change MDMFileChange
@@ -487,70 +488,9 @@ func (s *Store) MDMFile() []byte {
 // documents are checked under the CAs of next.anchor alone. The caller
 // holds s.mu.
 func (s *Store) installMDM(next *mdmState, anchorChanged bool, raws, lists [][]byte, now time.Time) (bool, error) {
-	anchor := next.anchor
-	merged, listsChanged, err := next.lists.Merge(anchor.Authorities, lists)
-	if err != nil {
-		return false, fmt.Errorf("liste de révocation refusée : %w", err)
-	}
-	next.lists = merged
-	at := orgca.At{Now: now, Lists: merged}
-	var fresh []*mdmDoc
-	seen := map[string]bool{}
-	for _, raw := range raws {
-		c, err := policy.ReadMDM(raw, anchor, at)
-		if err != nil {
-			return false, err
-		}
-		id := c.Kind + "/" + c.Person
-		if seen[id] {
-			return false, errMDMTwice
-		}
-		seen[id] = true
-		if kept := next.doc(c.Kind, c.Person); kept != nil {
-			if bytes.Equal(kept.raw, raw) {
-				continue
-			}
-			// A document kept under a CA no longer named, or by a key
-			// revoked since, no longer holds back another by its revision.
-			if c.Revision <= kept.checked.Revision && orgca.Certifies(anchor.Authorities, kept.checked.Certificate) &&
-				!merged.Revokes(anchor.Authorities, kept.checked.Certificate) {
-				return false, errMDMOlder
-			}
-		}
-		d := &mdmDoc{raw: bytes.Clone(raw), checked: c}
-		next.set(d)
-		fresh = append(fresh, d)
-	}
-	if len(next.people)+len(next.copies) > maxPeople {
-		return false, errors.New("MDM: too many people")
-	}
-	// The CAs retired still in use: those of the documents kept, until
-	// another takes their place.
-	if s.mdm != nil {
-		if next.anchor.Retired, err = next.retired(s.mdm); err != nil {
-			return false, err
-		}
-		anchorChanged = anchorChanged || !slices.EqualFunc(next.anchor.Retired, s.mdm.anchor.Retired, bytes.Equal)
-	}
-	if err := s.missingFiles(policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Files()); err != nil {
+	changed, err := s.checkMDM(next, anchorChanged, raws, lists, now)
+	if err != nil || !changed {
 		return false, err
-	}
-	// What would be in force must hold: the MDM's with the administrator's.
-	if err := policy.ResolveComputer(s.computer, next.computerLayer()).Validate(); err != nil {
-		return false, err
-	}
-	if err := policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Validate(); err != nil {
-		return false, err
-	}
-	for _, d := range fresh {
-		if d.checked.Kind == policy.MDMPerson {
-			if err := policy.ResolvePolicy(s.people[d.checked.Person], next.personLayer(d.checked.Person)).Validate(); err != nil {
-				return false, err
-			}
-		}
-	}
-	if s.mdm != nil && len(fresh) == 0 && !listsChanged && !anchorChanged {
-		return false, nil
 	}
 	// A clearing left halfway completes first: next may relax a setting
 	// whose former value of the administrator would come back.
@@ -588,6 +528,106 @@ func (s *Store) installMDM(next *mdmState, anchorChanged bool, raws, lists [][]b
 	}
 	s.pruneFiles()
 	return true, err
+}
+
+// checkMDM checks next, s.mdm with the documents raws and the lists that
+// came put into it, at now, as installMDM publishes it, nothing written: it
+// reports whether something changes. The caller holds s.mu.
+func (s *Store) checkMDM(next *mdmState, anchorChanged bool, raws, lists [][]byte, now time.Time) (bool, error) {
+	anchor := next.anchor
+	merged, listsChanged, err := next.lists.Merge(anchor.Authorities, lists)
+	if err != nil {
+		return false, fmt.Errorf("liste de révocation refusée : %w", err)
+	}
+	next.lists = merged
+	at := orgca.At{Now: now, Lists: merged}
+	var fresh []*mdmDoc
+	seen := map[string]bool{}
+	for _, raw := range raws {
+		c, err := policy.ReadMDM(raw, anchor, at)
+		if err != nil {
+			return false, err
+		}
+		id := c.Kind + "/" + c.Person
+		if seen[id] {
+			return false, errMDMTwice
+		}
+		seen[id] = true
+		if kept := next.doc(c.Kind, c.Person); kept != nil {
+			if bytes.Equal(kept.raw, raw) {
+				continue
+			}
+			// A document kept under a CA no longer named, or by a key
+			// revoked since, no longer holds back another by its revision.
+			if c.Revision <= kept.checked.Revision && orgca.Certifies(anchor.Authorities, kept.checked.Certificate) &&
+				!merged.Revokes(anchor.Authorities, kept.checked.Certificate) {
+				return false, ErrMDMOlder
+			}
+		}
+		d := &mdmDoc{raw: bytes.Clone(raw), checked: c}
+		next.set(d)
+		fresh = append(fresh, d)
+	}
+	if len(next.people)+len(next.copies) > maxPeople {
+		return false, errors.New("MDM: too many people")
+	}
+	// The CAs retired still in use: those of the documents kept, until
+	// another takes their place.
+	if s.mdm != nil {
+		if next.anchor.Retired, err = next.retired(s.mdm); err != nil {
+			return false, err
+		}
+		anchorChanged = anchorChanged || !slices.EqualFunc(next.anchor.Retired, s.mdm.anchor.Retired, bytes.Equal)
+	}
+	if err := s.missingFiles(policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Files()); err != nil {
+		return false, err
+	}
+	// What would be in force must hold: the MDM's with the administrator's.
+	if err := policy.ResolveComputer(s.computer, next.computerLayer()).Validate(); err != nil {
+		return false, err
+	}
+	if err := policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Validate(); err != nil {
+		return false, err
+	}
+	for _, d := range fresh {
+		if d.checked.Kind == policy.MDMPerson {
+			if err := policy.ResolvePolicy(s.people[d.checked.Person], next.personLayer(d.checked.Person)).Validate(); err != nil {
+				return false, err
+			}
+		}
+	}
+	return s.mdm == nil || len(fresh) != 0 || listsChanged || anchorChanged, nil
+}
+
+// CheckMDM checks documents of the MDM of this computer as InstallMDM
+// installs them at now, with the lists kept, and writes nothing: for a
+// person the MDM adds, whose policy is installed only once everything of
+// her was checked.
+func (s *Store) CheckMDM(raws [][]byte, now time.Time) error {
+	if now.IsZero() {
+		return errMDMInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mdm == nil {
+		return ErrNotManaged
+	}
+	_, err := s.checkMDM(s.mdm.clone(), false, raws, nil, now)
+	return err
+}
+
+// MDMTrust is what a document that comes from the MDM of this computer is
+// checked by: its anchor, and the revocation lists kept; false without an
+// MDM.
+func (s *Store) MDMTrust() (policy.MDMAnchor, *orgca.Lists, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mdm == nil {
+		return policy.MDMAnchor{}, nil, false
+	}
+	// A set kept never changes, another takes its place; its anchor and
+	// lists are only read.
+	return s.mdm.clone().anchor, s.mdm.lists, true
 }
 
 // clearLockedForAll removes from the documents of the local administrator

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -76,9 +77,13 @@ type personEntry struct {
 	// decide anything.
 	Name     string `json:"name,omitempty"`
 	ImportID string `json:"importID,omitempty"`
-	// MDM: added by the MDM when the computer enrolled (AddEnrolled),
-	// under the identifier it gives her, that of her policy.
+	// MDM: added by the MDM (AddEnrolled), when the computer enrolled or
+	// since, under the identifier it gives her, that of her policy.
 	MDM bool `json:"mdm,omitempty"`
+	// Addition is the SHA-256 of the signed document by which the MDM added
+	// her to a computer already enrolled (mdm_addition.go), for the same
+	// received again to be told; none for a person of the enrollment.
+	Addition []byte `json:"addition,omitempty"`
 	// UID is the number of their Linux account, on our ISO only
 	// (person_account.go).
 	UID int `json:"uid,omitempty"`
@@ -119,6 +124,10 @@ type persons struct {
 	// organization file changes the people meanwhile (holdForFile), no one
 	// is chosen.
 	chosen, changing bool
+	// expected is the person the MDM adds whose addition is accepted and
+	// not ended (mdm_addition.go), "" for none: her place and her
+	// identifier are kept for her, so that it can always end.
+	expected string
 	// accounts: each person has their own Linux account, on our ISO
 	// (GiveAccounts), whose number is given when they are added; published
 	// tells the system of an account given (person_account.go).
@@ -197,6 +206,7 @@ func openPersonsWith(path, ticketPath string, boot func() string, now func() tim
 			if e == nil || !validImportID(e.ImportID) || !validPersonID(e.ID) || seen[e.ID] || !validSavedPersonName(e.Name) ||
 				e.UID != 0 && (e.UID < personUIDFirst || e.UID >= p.f.NextUID || uids[e.UID]) ||
 				e.LinuxAccount < 0 || e.LinuxAccount != 0 && (e.UID != 0 || linux[e.LinuxAccount]) ||
+				len(e.Addition) != 0 && (!e.MDM || len(e.Addition) != sha256.Size) ||
 				e.MDM && (e.Name == "" || e.ImportID != "" || e.LinuxAccount != 0) {
 				return nil, errors.New("persons: invalid file")
 			}
@@ -377,17 +387,27 @@ func (p *persons) freshID() (string, error) {
 	return "", errPersonsFull
 }
 
+// full tells whether the computer has no place for entries, that of the
+// person expected kept; with p.mu held.
+func (p *persons) full(entries ...*personEntry) bool {
+	n := len(p.f.People) + len(entries)
+	if p.expected != "" && p.find(p.expected) == nil && !slices.ContainsFunc(entries, func(e *personEntry) bool { return e.ID == p.expected }) {
+		n++
+	}
+	return n > maxPersons
+}
+
 // insert adds the new people entries, with p.mu held, the only way a
 // person is added: each identifier valid, of no one here nor removed, nor
 // twice; each takes her account, on our ISO; all are kept together, then
 // their accounts published. On a failure, none is kept.
 func (p *persons) insert(entries ...*personEntry) error {
-	if len(p.f.People)+len(entries) > maxPersons {
+	if p.full(entries...) {
 		return errPersonsFull
 	}
 	seen := map[string]bool{}
 	for _, e := range entries {
-		if !validPersonID(e.ID) || p.find(e.ID) != nil || p.wasRemoved(e.ID) || seen[e.ID] {
+		if !validPersonID(e.ID) || p.find(e.ID) != nil || p.wasRemoved(e.ID) || seen[e.ID] || e.ID == p.expected && !e.MDM {
 			return errPersonUnknown
 		}
 		seen[e.ID] = true
@@ -660,10 +680,11 @@ func (p *persons) Default() string {
 }
 
 // AddEnrolled adds id, named name, a person the MDM gives at the
-// enrollment of the computer (enrollment.go), under its identifier, that of
+// enrollment of the computer (enrollment.go) or, by the document whose
+// digest is addition, since (mdm_addition.go), under its identifier, that of
 // her policy: by insert, as any person, her account given on our ISO. Added
 // again, she is not made twice.
-func (p *persons) AddEnrolled(id, name string) error {
+func (p *persons) AddEnrolled(id, name string, addition []byte) error {
 	name, ok := cleanName(name)
 	if !ok {
 		return errPersonName
@@ -673,7 +694,42 @@ func (p *persons) AddEnrolled(id, name string) error {
 	if e := p.find(id); e != nil && e.MDM {
 		return nil
 	}
-	return p.insert(&personEntry{ID: id, Name: name, MDM: true})
+	return p.insert(&personEntry{ID: id, Name: name, MDM: true, Addition: slices.Clone(addition)})
+}
+
+// AddedBy tells whether id was added by the document of the MDM whose
+// digest is given.
+func (p *persons) AddedBy(id string, digest []byte) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.find(id)
+	return e != nil && len(e.Addition) != 0 && bytes.Equal(e.Addition, digest)
+}
+
+// Expect keeps a place and the identifier id for a person the MDM adds,
+// until she is added or no longer expected (Unexpect): refused for a person
+// here, never replaced, for one removed, whose identifier never comes back,
+// and without a place left.
+func (p *persons) Expect(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case p.find(id) != nil:
+		return errAdditionKnown
+	case p.wasRemoved(id):
+		return errAdditionRemoved
+	case p.full(&personEntry{ID: id}):
+		return errPersonsFull
+	}
+	p.expected = id
+	return nil
+}
+
+// Unexpect ends Expect.
+func (p *persons) Unexpect() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.expected = ""
 }
 
 // Enrolled tells whether id is a person the MDM added (AddEnrolled).

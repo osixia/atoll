@@ -193,14 +193,31 @@ message SealedSecrets {
   bytes wrapped = 3;
 }
 
+// A person the MDM adds to a computer already enrolled (ARCHITECTURE.md
+// 8.2, « Personne ajoutée par le MDM »): signed as a response, by the key
+// of the MDM, in a SignedEnrollment without revocation lists
+// (contracts/enrollment, NewPersonAddition and ReadPersonAddition).
+message PersonAddition {
+  // What an enrollment gives of a person.
+  EnrolledPerson person = 1;
+  // Her policy, as the MDM signs it alone (policy.SignMDM): it names the
+  // computer, the person and the revision, which are those of the addition,
+  // the signature of the addition covering them. The computer keeps it as
+  // any policy of the MDM, which the next one replaces.
+  bytes policy = 2;
+}
+
+// What an enrollment, or a person added, travels in, signed: each under a
+// context of its own, none ever read for another.
 message SignedEnrollment {
   bytes payload = 1;
   // A request: ECDSA P-256 over SHA-256, r and s on 32 bytes each, s in
-  // the lower half of the order. A response: Ed25519, by the key of
-  // certificate.
+  // the lower half of the order. A response, or a person added: Ed25519,
+  // by the key of certificate.
   bytes signature = 2;
-  // A response only: the X.509 certificate, DER, of the key that signed
-  // it, certified by a CA the organization file names (contracts/orgca).
+  // A response or a person added only: the X.509 certificate, DER, of the
+  // key that signed it, certified by a CA the organization file names
+  // (contracts/orgca).
   bytes certificate = 3;
   // A response only: the revocation lists (CRL, DER) of the CAs of the
   // organization, as its MDM gives them, which the computer keeps when

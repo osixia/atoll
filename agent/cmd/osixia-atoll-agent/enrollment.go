@@ -224,6 +224,27 @@ type enrolledPeople struct {
 	pending   *pendingImports
 }
 
+// add makes p ready for her first start, as told above: at the enrollment,
+// or since, by the document whose digest is addition (mdm_addition.go). One
+// already there is left as she is.
+func (e enrolledPeople) add(p contract.Person, addition []byte) error {
+	if e.people.Enrolled(p.ID) {
+		return nil
+	}
+	if e.people.WasRemoved(p.ID) {
+		return fmt.Errorf("person %s removed before", p.ID)
+	}
+	if err := e.admitted.SetActivationPrint(p.ID, p.Activation[:]); err != nil {
+		return err
+	}
+	if s := p.Secrets; s != nil {
+		if err := e.pending.AdoptEnrolled(p.ID, p.Activation[:], s.Manifest, s.Nonce, s.Wrapped); err != nil {
+			return err
+		}
+	}
+	return e.people.AddEnrolled(p.ID, p.Name, addition)
+}
+
 func (e enrolledPeople) Apply(ctx context.Context, response *enrollmentv1.EnrollmentResponse, c *contract.Configuration) error {
 	if err := enrollment.InstallDocuments(e.documents).Apply(ctx, response, c); err != nil {
 		return err
@@ -232,21 +253,7 @@ func (e enrolledPeople) Apply(ctx context.Context, response *enrollmentv1.Enroll
 		return nil
 	}
 	for _, p := range c.People {
-		if e.people.Enrolled(p.ID) {
-			continue
-		}
-		if e.people.WasRemoved(p.ID) {
-			return fmt.Errorf("person %s removed before", p.ID)
-		}
-		if err := e.admitted.SetActivationPrint(p.ID, p.Activation[:]); err != nil {
-			return err
-		}
-		if s := p.Secrets; s != nil {
-			if err := e.pending.AdoptEnrolled(p.ID, p.Activation[:], s.Manifest, s.Nonce, s.Wrapped); err != nil {
-				return err
-			}
-		}
-		if err := e.people.AddEnrolled(p.ID, p.Name); err != nil {
+		if err := e.add(p, nil); err != nil {
 			return err
 		}
 	}

@@ -399,13 +399,13 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 }, operation string, beforePublish func([]string) error, prepare ...func(string, policybundle.Person) error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	fresh := 0
+	var fresh []*personEntry
 	for _, person := range from {
 		if operation == "" || !slices.ContainsFunc(p.f.People, func(e *personEntry) bool { return e.ImportID == operation+":"+person.Key }) {
-			fresh++
+			fresh = append(fresh, &personEntry{})
 		}
 	}
-	if len(p.f.People)+fresh > maxPersons {
+	if p.full(fresh...) {
 		return errPersonsFull
 	}
 	entries := make([]*personEntry, 0, len(from))

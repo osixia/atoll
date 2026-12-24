@@ -55,6 +55,8 @@ type enrollingComputer struct {
 	admitted                               *admissions
 	pending                                *pendingImports
 	o                                      *enrollment.Offline
+	additions                              *personAdditions
+	resumed                                error
 	current                                string
 }
 
@@ -122,6 +124,8 @@ func (c *enrollingComputer) start() {
 	if c.o == nil {
 		t.Fatal("enrollment not opened")
 	}
+	c.additions = &personAdditions{enrolledPeople: enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, policies: c.policies, path: filepath.Join(c.agentDir, additionName)}
+	c.resumed = c.additions.Resume(context.Background())
 	if err := c.pending.ReconcilePeople(c.people.Known); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,517 @@
+package main
+
+import (
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/osixia/atoll/agent/internal/policystore"
+	contract "github.com/osixia/atoll/contracts/enrollment"
+	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/orgca"
+	"github.com/osixia/atoll/contracts/policy"
+)
+
+// A person the MDM adds to a computer already enrolled (ARCHITECTURE.md
+// 8.2, « Personne ajoutée par le MDM », and 15).
+
+const annesCode = "2345-6789-ABCD-EFGH-JKMN-PQRS"
+
+// enrolledComputer is a computer of our ISO enrolled with Lucie, started
+// again since.
+func enrolledComputer(t *testing.T) *enrollingComputer {
+	t.Helper()
+	c := newEnrollingComputer(t)
+	if err := c.o.Respond(t.Context(), c.response(enrolledPerson(t, "lucie", "Lucie", luciesCode, nil, nil))); err != nil {
+		t.Fatal(err)
+	}
+	c.start()
+	return c
+}
+
+func (c *enrollingComputer) anchor() policy.MDMAnchor {
+	return policy.MDMAnchor{Authorities: c.mdm.Authorities(), Computer: "poste-01"}
+}
+
+func (c *enrollingComputer) policyOf(computer, id string, revision uint64, p policy.Policy) []byte {
+	c.t.Helper()
+	data, err := json.Marshal(p)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	raw, err := policy.SignMDM(policy.MDMDocument{Computer: computer, Kind: policy.MDMPerson, Person: id, Revision: revision, Document: data}, c.mdm.Signer)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return raw
+}
+
+var withoutUSB = policy.Policy{USB: &policy.Setting[policy.Permission]{Value: false}}
+
+// addition is the document by which the MDM adds person at revision.
+func (c *enrollingComputer) addition(person *enrollmentv1.EnrolledPerson, revision uint64) []byte {
+	c.t.Helper()
+	raw, err := contract.NewPersonAddition(person, c.policyOf("poste-01", person.Id, revision, withoutUSB), c.mdm.Signer, c.anchor(), orgca.At{Now: c.now})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return raw
+}
+
+// kept is every file the agent keeps, by its path: what a refusal leaves
+// as it was.
+func (c *enrollingComputer) kept() map[string]string {
+	c.t.Helper()
+	files := map[string]string{}
+	for _, dir := range []string{c.agentDir, c.policiesDir, c.peopleDir} {
+		err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
+				return err
+			}
+			raw, err := os.ReadFile(path)
+			files[path] = string(raw)
+			return err
+		})
+		if err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	return files
+}
+
+// refused checks that raw is refused, by want if given, and changes
+// nothing, on the disk nor of the places left.
+func (c *enrollingComputer) refused(name string, raw []byte, want error) {
+	c.t.Helper()
+	before := c.kept()
+	added, err := c.additions.Receive(c.t.Context(), raw, c.now)
+	if err == nil || added || want != nil && !errors.Is(err, want) {
+		c.t.Errorf("%s: added %v, %v", name, added, err)
+	}
+	if !reflect.DeepEqual(before, c.kept()) {
+		c.t.Errorf("%s: something written", name)
+	}
+	if c.people.expected != "" {
+		c.t.Errorf("%s: a place kept", name)
+	}
+}
+
+// ready checks that Anne is there whole, waiting for her code, which lets
+// her in and opens her secrets, once the computer started again.
+func (c *enrollingComputer) ready(when string) {
+	c.t.Helper()
+	if _, err := os.Lstat(c.additions.path); !errors.Is(err, os.ErrNotExist) {
+		c.t.Fatalf("%s: record still there: %v", when, err)
+	}
+	if !c.people.Enrolled("anne") || len(c.people.List()) != 2 || !c.pending.Sealed("anne") || c.pending.quarantined.Load() != 0 || c.people.expected != "" {
+		c.t.Fatalf("%s: not whole: %+v", when, c.people.List())
+	}
+	if p := c.policies.Effective("anne"); p.USB == nil || p.USB.Value {
+		c.t.Fatalf("%s: without her policy", when)
+	}
+	c.current = "anne"
+	defer func() { c.current = "" }()
+	if !c.admitted.Required() {
+		c.t.Fatalf("%s: let in without her code", when)
+	}
+	if err := c.admitted.Admit(luciesCode); !errors.Is(err, errAdmissionWrong) {
+		c.t.Fatalf("%s: the code of another: %v", when, err)
+	}
+	if err := c.admitted.Admit(annesCode); err != nil || c.admitted.Required() || c.opened("anne") == nil {
+		c.t.Fatalf("%s: her code: %v", when, err)
+	}
+}
+
+func anne(t *testing.T) *enrollmentv1.EnrolledPerson {
+	state, secrets := secretsOfLucie(t)
+	return enrolledPerson(t, "anne", "Anne", annesCode, state, secrets)
+}
+
+func TestMDMAddsPerson(t *testing.T) {
+	c := enrolledComputer(t)
+	c.current = "lucie"
+	if err := c.admitted.Admit(luciesCode); err != nil {
+		t.Fatal(err)
+	}
+	c.current = ""
+	told := 0
+	c.additions.changed = func() { told++ }
+	raw := c.addition(anne(t), 1)
+	if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || !added || told != 1 {
+		t.Fatalf("not added: %v", err)
+	}
+	if !c.admitted.isAdmitted("lucie") {
+		t.Fatal("the admission of another changed")
+	}
+	// The same again adds nothing, now or once started again.
+	before := c.kept()
+	for range 2 {
+		if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || added {
+			t.Fatalf("again: added %v, %v", added, err)
+		}
+		if !reflect.DeepEqual(before, c.kept()) {
+			t.Fatal("again: something written")
+		}
+		c.start()
+	}
+	c.ready("added")
+
+	// Once she started and has a newer policy, still nothing: she stays let
+	// in, her policy too.
+	if _, err := c.policies.InstallMDM(c.anchor(), [][]byte{c.policyOf("poste-01", "anne", 5, policy.Policy{})}, nil, c.now); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || added {
+		t.Fatalf("after a newer policy: added %v, %v", added, err)
+	}
+	if !c.admitted.isAdmitted("anne") || c.policies.MDMRevision(policy.MDMPerson, "anne") != 5 {
+		t.Fatal("a person who started changed")
+	}
+	// Another document for her never replaces her, older or newer.
+	c.refused("older, for a person here", c.addition(enrolledPerson(t, "anne", "Anne", paulsCode, nil, nil), 4), policystore.ErrMDMOlder)
+	c.refused("newer, for a person here", c.addition(enrolledPerson(t, "anne", "Anne", paulsCode, nil, nil), 9), errAdditionKnown)
+	c.refused("for a person of the enrollment", c.addition(enrolledPerson(t, "lucie", "Lucie", paulsCode, nil, nil), 9), errAdditionKnown)
+}
+
+func TestMDMAdditionRefused(t *testing.T) {
+	c := enrolledComputer(t)
+	good := c.addition(anne(t), 3)
+
+	altered := append([]byte(nil), good...)
+	altered[len(altered)/2] ^= 1
+	c.refused("altered", altered, contract.ErrInvalid)
+	c.refused("empty", nil, contract.ErrInvalid)
+
+	elsewhere := c.anchor()
+	elsewhere.Computer = "poste-02"
+	other, err := contract.NewPersonAddition(anne(t), c.policyOf("poste-02", "anne", 3, withoutUSB), c.mdm.Signer, elsewhere, orgca.At{Now: c.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.refused("another computer", other, contract.ErrInvalid)
+
+	stranger := newEnrollingComputer(t)
+	c.refused("another organization", stranger.addition(anne(t), 3), contract.ErrInvalid)
+
+	// Older than the policy the MDM gave for her, or as old.
+	if _, err := c.policies.InstallMDM(c.anchor(), [][]byte{c.policyOf("poste-01", "anne", 4, policy.Policy{})}, nil, c.now); err != nil {
+		t.Fatal(err)
+	}
+	c.refused("older", good, policystore.ErrMDMOlder)
+	c.refused("as old", c.addition(anne(t), 4), policystore.ErrMDMOlder)
+
+	// Expired at the clock of the computer.
+	before := c.kept()
+	if _, err := c.additions.Receive(t.Context(), c.addition(anne(t), 5), c.now.AddDate(200, 0, 0)); err == nil || !reflect.DeepEqual(before, c.kept()) {
+		t.Fatalf("expired: %v", err)
+	}
+
+	// Its key revoked by a list the computer keeps.
+	revoked := c.addition(anne(t), 6)
+	c.revoke()
+	c.refused("revoked", revoked, contract.ErrInvalid)
+}
+
+// revoke has the computer keep a list that revokes the key of the MDM.
+func (c *enrollingComputer) revoke() {
+	c.t.Helper()
+	leaf, err := x509.ParseCertificate(c.mdm.Signer.Certificate)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	list, err := c.mdm.Authority.Revoke(big.NewInt(1), []*big.Int{leaf.SerialNumber}, c.now)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if _, _, err := c.policies.ReceiveMDM(policystore.MDMReceived{Lists: [][]byte{list}, Now: c.now}); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func TestMDMAdditionOnlyOnEnrolledISO(t *testing.T) {
+	c := newEnrollingComputer(t)
+	raw := c.addition(anne(t), 1)
+	c.refused("not enrolled", raw, policystore.ErrNotManaged)
+	c = enrolledComputer(t)
+	c.additions.iso = false
+	c.refused("added session", c.addition(anne(t), 1), errAdditionSession)
+}
+
+// The identifier of a person added here is hers alone; one removed never
+// comes back, but the same human being does under another.
+func TestMDMAdditionOfAnotherPerson(t *testing.T) {
+	c := enrolledComputer(t)
+	id, err := c.people.Add("Anne")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.admitted.Grant(id); err != nil {
+		t.Fatal(err)
+	}
+	c.refused("person added here", c.addition(enrolledPerson(t, id, "Anne", annesCode, nil, nil), 1), errAdditionKnown)
+	if !c.admitted.isAdmitted(id) || c.policies.MDMRevision(policy.MDMPerson, id) != 0 {
+		t.Fatal("person added here changed")
+	}
+
+	raw := c.addition(anne(t), 1)
+	if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || !added {
+		t.Fatal(err)
+	}
+	if err := c.people.markRemoved("anne"); err != nil {
+		t.Fatal(err)
+	}
+	c.refused("removed, the same document", raw, errAdditionRemoved)
+	c.refused("removed, a newer one", c.addition(anne(t), 2), errAdditionRemoved)
+	again := enrolledPerson(t, "anne2", "Anne", annesCode, nil, nil)
+	if added, err := c.additions.Receive(t.Context(), c.addition(again, 1), c.now); err != nil || !added {
+		t.Fatalf("given again under another identifier: %v", err)
+	}
+}
+
+func TestMDMAdditionFullComputer(t *testing.T) {
+	c := enrolledComputer(t)
+	for len(c.people.List()) < maxPersons {
+		if _, err := c.people.Add("Personne"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.refused("full", c.addition(anne(t), 1), errPersonsFull)
+}
+
+// The administration of the computer closed by the MDM: the addition does
+// not depend on it, and her activation code alone lets her in.
+func TestMDMAdditionAdministrationClosed(t *testing.T) {
+	c := enrolledComputer(t)
+	data, err := json.Marshal(policy.Computer{LocalAdministration: &policy.Setting[bool]{Value: false}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMComputer, Revision: 2, Document: data,
+		Locks: map[string]policy.Lock{"localAdministration": policy.LockAll}}, c.mdm.Signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.policies.InstallMDM(c.anchor(), [][]byte{closed}, nil, c.now); err != nil || !c.policies.AdministrationClosed() {
+		t.Fatalf("not closed: %v", err)
+	}
+	if added, err := c.additions.Receive(t.Context(), c.addition(anne(t), 1), c.now); err != nil || !added {
+		t.Fatal(err)
+	}
+	c.start()
+	c.admitted.protected = func() bool { return true }
+	c.admitted.adminClosed = c.policies.AdministrationClosed
+	c.admitted.checkAdmin = func(string) error { return nil }
+	c.current = "anne"
+	if err := c.admitted.Admit("code administrateur"); !errors.Is(err, errAdmissionClosed) || !c.admitted.Required() {
+		t.Fatalf("let in by the administrator code: %v", err)
+	}
+	c.ready("administration closed")
+}
+
+// Cut at each step once accepted: the next start ends it, and until then
+// she is not offered.
+func TestMDMAdditionResumedAfterACut(t *testing.T) {
+	steps := []struct {
+		name string
+		do   func(c *enrollingComputer, d *contract.PersonAddition) error
+	}{
+		{"record", func(c *enrollingComputer, d *contract.PersonAddition) error { return nil }},
+		{"policy", func(c *enrollingComputer, d *contract.PersonAddition) error {
+			_, err := c.policies.InstallMDM(c.anchor(), [][]byte{d.Policy}, nil, c.now)
+			return err
+		}},
+		{"activation code", func(c *enrollingComputer, d *contract.PersonAddition) error {
+			return c.admitted.SetActivationPrint("anne", d.Person.Activation[:])
+		}},
+		{"secrets", func(c *enrollingComputer, d *contract.PersonAddition) error {
+			s := d.Person.Secrets
+			return c.pending.AdoptEnrolled("anne", d.Person.Activation[:], s.Manifest, s.Nonce, s.Wrapped)
+		}},
+		{"person", func(c *enrollingComputer, d *contract.PersonAddition) error {
+			return c.people.AddEnrolled("anne", "Anne", d.Digest[:])
+		}},
+	}
+	for cut := range steps {
+		for _, putAside := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, secrets put aside %v", steps[cut].name, putAside), func(t *testing.T) {
+				c := enrolledComputer(t)
+				raw := c.addition(anne(t), 1)
+				d, err := contract.ReadPersonAddition(raw, c.anchor(), orgca.At{Now: c.now})
+				if err != nil {
+					t.Fatal(err)
+				}
+				record, _ := json.Marshal(additionRecord{Person: "anne", Document: raw, Accepted: c.now.Unix()})
+				if err := writePending(c.additions.path, record); err != nil {
+					t.Fatal(err)
+				}
+				for _, step := range steps[:cut+1] {
+					if c.people.Known("anne") {
+						t.Fatal("offered before the end")
+					}
+					if err := step.do(c, d); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if putAside {
+					// A start that could not end it.
+					pending, err := openPendingImports(c.pendingDir, os.Getuid(), nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := pending.ReconcilePeople(c.people.Known); err != nil {
+						t.Fatal(err)
+					}
+				}
+				c.start()
+				if c.resumed != nil {
+					t.Fatal(c.resumed)
+				}
+				c.start()
+				c.ready("after the cut")
+				if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || added {
+					t.Fatalf("received again: added %v, %v", added, err)
+				}
+			})
+		}
+	}
+}
+
+// A disk that refuses a step: the person is not offered, her place is kept
+// against an addition here, and the same document ends it.
+func TestMDMAdditionFailedStep(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	c := enrolledComputer(t)
+	for len(c.people.List()) < maxPersons-1 {
+		if _, err := c.people.Add("Personne"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := c.addition(anne(t), 1)
+	if err := os.Chmod(c.peopleDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	added, err := c.additions.Receive(t.Context(), raw, c.now)
+	if chmodErr := os.Chmod(c.peopleDir, 0o700); chmodErr != nil {
+		t.Fatal(chmodErr)
+	}
+	if err == nil || added || c.people.Known("anne") {
+		t.Fatalf("added without being kept: %v", err)
+	}
+	if _, err := c.people.Add("Paul"); !errors.Is(err, errPersonsFull) {
+		t.Fatalf("her place taken: %v", err)
+	}
+	if err := c.people.restoreImportedPerson("anne", "Anne"); err == nil {
+		t.Fatal("her identifier taken")
+	}
+	if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || !added || len(c.people.List()) != maxPersons {
+		t.Fatalf("not ended: added %v, %v", added, err)
+	}
+}
+
+// Accepted, then cut, its key revoked before the end: she is not added,
+// and nothing that would let her in stays.
+func TestMDMAdditionRevokedBeforeItsEnd(t *testing.T) {
+	c := enrolledComputer(t)
+	raw := c.addition(anne(t), 1)
+	d, err := contract.ReadPersonAddition(raw, c.anchor(), orgca.At{Now: c.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, _ := json.Marshal(additionRecord{Person: "anne", Document: raw, Accepted: c.now.Unix()})
+	if err := writePending(c.additions.path, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.admitted.SetActivationPrint("anne", d.Person.Activation[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.pending.AdoptEnrolled("anne", d.Person.Activation[:], d.Person.Secrets.Manifest, d.Person.Secrets.Nonce, d.Person.Secrets.Wrapped); err != nil {
+		t.Fatal(err)
+	}
+	c.revoke()
+	c.start()
+	if _, err := os.Lstat(c.additions.path); c.resumed != nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("not dropped: %v, %v", c.resumed, err)
+	}
+	if c.people.Known("anne") || c.admitted.awaitsCode("anne") || c.pending.Any() || c.people.expected != "" {
+		t.Fatal("something of her kept")
+	}
+}
+
+// A certificate that expires between the acceptance and the end, or a
+// newer policy that came meanwhile, does not stop it; a damaged record is
+// dropped.
+func TestMDMAdditionRecord(t *testing.T) {
+	c := enrolledComputer(t)
+	raw := c.addition(anne(t), 1)
+	record, _ := json.Marshal(additionRecord{Person: "anne", Document: raw, Accepted: c.now.Unix()})
+	if err := writePending(c.additions.path, record); err != nil {
+		t.Fatal(err)
+	}
+	newer := policy.Policy{USB: withoutUSB.USB, Camera: &policy.Setting[policy.Permission]{Value: false}}
+	if _, err := c.policies.InstallMDM(c.anchor(), [][]byte{c.policyOf("poste-01", "anne", 2, newer)}, nil, c.now); err != nil {
+		t.Fatal(err)
+	}
+	c.start()
+	if c.policies.MDMRevision(policy.MDMPerson, "anne") != 2 {
+		t.Fatal("newer policy lost")
+	}
+	c.ready("newer policy")
+
+	c = enrolledComputer(t)
+	accepted := c.now.Add(-2 * time.Hour)
+	expired, err := c.mdm.Authority.NewSigner("MDM d’essai", accepted.Add(-time.Hour), accepted.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mdm.Signer = expired
+	raw, err = contract.NewPersonAddition(anne(t), c.policyOf("poste-01", "anne", 1, withoutUSB), expired, c.anchor(), orgca.At{Now: accepted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.refused("expired", raw, contract.ErrInvalid)
+	record, _ = json.Marshal(additionRecord{Person: "anne", Document: raw, Accepted: accepted.Unix()})
+	if err := writePending(c.additions.path, record); err != nil {
+		t.Fatal(err)
+	}
+	c.start()
+	c.ready("expired since")
+
+	for _, damaged := range []string{"{", `{"person":"../x","document":"","accepted":1}`} {
+		if err := writePending(c.additions.path, []byte(damaged)); err != nil {
+			t.Fatal(err)
+		}
+		c.start()
+		if _, err := os.Lstat(c.additions.path); c.resumed != nil || !errors.Is(err, os.ErrNotExist) || len(c.people.List()) != 2 {
+			t.Fatalf("damaged record: %v, %v", c.resumed, err)
+		}
+	}
+}
+
+// Once added, then removed before the record went: she does not come back.
+func TestMDMAdditionRemovedStaysRemoved(t *testing.T) {
+	c := enrolledComputer(t)
+	raw := c.addition(anne(t), 1)
+	if _, err := c.additions.Receive(t.Context(), raw, c.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.people.markRemoved("anne"); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := json.Marshal(additionRecord{Person: "anne", Document: raw, Accepted: c.now.Unix()})
+	if err := writePending(c.additions.path, record); err != nil {
+		t.Fatal(err)
+	}
+	c.start()
+	if c.resumed != nil || c.people.Known("anne") {
+		t.Fatalf("back: %v", c.resumed)
+	}
+}
