@@ -260,6 +260,8 @@ func main() {
 	administrator.RequireCode(codeRequiredBy(policies))
 	// And its MDM, no administration on it at all (localAdministration).
 	administrator.CloseWhen(policies.AdministrationClosed)
+	// Managed, none before it confirms the first administrator code.
+	administrator.ManagedWhen(policies.Managed)
 	reserveMiB = func() int { return policies.Computer().MemoryReserveGiB() * 1024 }
 	// The people of the computer (persons.go): the one open names their
 	// policy, their vault, their space and their admission.
@@ -469,6 +471,7 @@ func main() {
 		administrator.Audit("admin-person-admitted")
 		recoveryKey.used(code)
 	}
+	recoveryKey.beforeFirst = admitted.keepOpen
 	pending, err := openPendingImports(filepath.Join(filepath.Dir(*state), "imports"), served.uid, recoveryKey)
 	if err != nil {
 		log.Fatal(err)

@@ -18,7 +18,7 @@ import (
 // without its code; osixia-atoll-agent decides.
 func (a *App) organizationEditable() bool {
 	s := a.admin()
-	return !s.Protected || s.Open
+	return !s.Protected && !s.Awaiting || s.Open
 }
 
 // organization is the organisation of this computer, nil while nobody

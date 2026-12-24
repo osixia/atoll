@@ -61,11 +61,17 @@ func reserved(r *agentv1.Request) bool {
 	return false
 }
 
-// refusedReserved is errReserved, or why the mode cannot open while the
-// organisation allows no administration here (admin.CloseWhen).
+// refusedReserved is errReserved, or why the mode cannot open: the
+// organisation allows no administration here (admin.CloseWhen), or has not
+// confirmed the first code (admin.ManagedWhen).
 func refusedReserved() error {
-	if a := imputation.Load(); a != nil && *a != nil && (*a).Closed() {
-		return admin.ErrClosed
+	if a := imputation.Load(); a != nil && *a != nil {
+		switch s := (*a).State(); {
+		case s.Closed:
+			return admin.ErrClosed
+		case s.Awaiting:
+			return admin.ErrAwaiting
+		}
 	}
 	return errReserved
 }
@@ -106,6 +112,8 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 				response = snapshot(ctx, errCodeRequired)
 			} else if s.Closed {
 				response = snapshot(ctx, admin.ErrClosed)
+			} else if s.Awaiting {
+				response = snapshot(ctx, admin.ErrAwaiting)
 			} else {
 				response = snapshot(ctx, errReserved)
 			}
@@ -115,7 +123,7 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 			response = call(ctx, r)
 		}
 		s := a.State()
-		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired, Closed: s.Closed}
+		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired, Closed: s.Closed, Awaiting: s.Awaiting}
 		if !s.Until.IsZero() {
 			response.Admin.Until = s.Until.Unix()
 		}

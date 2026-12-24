@@ -7,7 +7,7 @@ import { ChangeSecret } from '@/components/pages/protection';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
-import { administrationClosedText, administrationShown, adminMinutes, closeAdministration, codeToChoose } from '@/lib/admin';
+import { administrationRefused, administrationShown, adminMinutes, closeAdministration, codeToChoose } from '@/lib/admin';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -25,8 +25,8 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // advanced settings. When the computer requires an administrator code
 // none chose yet, the switch leads to choosing it, the mode without code
 // no longer opening; so does the mode closing for that reason while open.
-// Where the organisation allows no administration, the switch stays off,
-// saying so.
+// Where the organisation allows no administration, or not yet, the switch
+// stays off, saying so.
 export function PersonMenu({state, busy, run, person}: {state: State; busy: boolean; run: Run; person: string}) {
   const id = useId();
   const [menu, setMenu] = useState(false);
@@ -76,9 +76,9 @@ export function PersonMenu({state, busy, run, person}: {state: State; busy: bool
             <span className="text-sm font-medium">Mode administrateur</span>
             <span className="text-xs text-muted-foreground">{on
               ? (until > 0 ? `Ouvert encore ${adminMinutes(until, now)} min.` : 'Ouvert. Les réglages réservés apparaissent dans chaque page.')
-              : admin.closed ? administrationClosedText : required ? codeRequiredText(state) : admin.protected ? 'Demande le code administrateur.' : 'Les réglages réservés apparaissent dans chaque page.'}</span>
+              : administrationRefused(admin) ? administrationRefused(admin) : required ? codeRequiredText(state) : admin.protected ? 'Demande le code administrateur.' : 'Les réglages réservés apparaissent dans chaque page.'}</span>
           </label>
-          <Switch id={id} className="self-center" checked={on} disabled={admin.closed} onCheckedChange={change}/>
+          <Switch id={id} className="self-center" checked={on} disabled={!!administrationRefused(admin)} onCheckedChange={change}/>
         </div>}
         {hasCode && <button type="button" disabled={busy} onClick={() => { setMenu(false); setChanging(true); }}
           className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm font-medium outline-none hover:bg-foreground/6 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50">

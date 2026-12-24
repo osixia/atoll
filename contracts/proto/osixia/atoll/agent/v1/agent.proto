@@ -2554,6 +2554,10 @@ message AdminState {
   // (localAdministration of its MDM, ARCHITECTURE.md 12.10): the mode does
   // not open, the code only helping a person who forgot theirs.
   bool closed = 11;
+  // The MDM that manages the computer has not confirmed its first
+  // administrator code yet (ARCHITECTURE.md 12.10): the mode does not open,
+  // and no code is chosen here.
+  bool awaiting = 390;
 }
 
 // DeviceAccess is what the computer gives no islet at all, the person's

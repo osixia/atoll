@@ -9,7 +9,7 @@ import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { administrationClosedText, adminOpen, codeToChoose } from '@/lib/admin';
+import { administrationRefused, adminOpen, codeToChoose } from '@/lib/admin';
 import { lockedForAll, setBy } from '@/lib/organization';
 import { toast } from 'sonner';
 
@@ -22,13 +22,13 @@ export const adminWaiting = (retryAfter: number) => retryAfter > Date.now()
 // A reserved function: done at once while the mode is open, or after the
 // code asked when it matters, in a dialog, or chosen when the computer
 // requires one not chosen yet; where the organisation allows no
-// administration, that is all it says; osixia-atoll-agent refuses it
+// administration, or not yet, that is all it says; osixia-atoll-agent refuses it
 // anyway when the mode is closed.
 export function useReserved(state: State) {
   const [pending, setPending] = useState<(() => void) | null>(null);
   const guard = (action: () => void) => {
     if (adminOpen(state.admin)) action();
-    else if (state.admin.closed) toast.error(administrationClosedText);
+    else if (administrationRefused(state.admin)) toast.error(administrationRefused(state.admin));
     else setPending(() => action);
   };
   const onOpenChange = (open: boolean) => { if (!open) setPending(null); };
@@ -136,7 +136,8 @@ export function AdminUnlockDialog({admin, open, onOpenChange, onUnlocked, descri
 
 // The administrator code, in the advanced settings: without one, the person
 // is the administrator; with one, it protects adding, creating and
-// removing islets and the like, changed or removed while the mode is open.
+// removing islets and the like, changed or removed while the mode is open;
+// never removed on a computer an MDM manages.
 export function AdminCodeSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const admin = state.admin;
   const field = useId();
@@ -200,7 +201,7 @@ export function AdminCodeSection({state, busy, run}: {state: State; busy: boolea
       : <SettingsRow>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={busy} onClick={() => reserved.guard(() => setEditing('change'))}>{admin.protected ? 'Changer le code' : 'Choisir un code'}</Button>
-          {admin.protected && !state.adminCodeRequired && <Button size="sm" variant="outline" disabled={busy} onClick={() => reserved.guard(() => setEditing('remove'))}>Retirer le code</Button>}
+          {admin.protected && !state.adminCodeRequired && !state.organizationLink && <Button size="sm" variant="outline" disabled={busy} onClick={() => reserved.guard(() => setEditing('remove'))}>Retirer le code</Button>}
         </div>
       </SettingsRow>}
     <SettingsRow title="Exiger un code administrateur" htmlFor={`${field}-required`} whole description={lockedForAll(state, 'adminCodeRequired')
