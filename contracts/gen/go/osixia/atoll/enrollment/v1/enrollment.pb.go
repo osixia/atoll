@@ -353,12 +353,16 @@ func (x *Organization) GetAuthenticatedDisk() bool {
 }
 
 type Mdm struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Origin          string                 `protobuf:"bytes,1,opt,name=origin,proto3" json:"origin,omitempty"`
-	EncryptionKey   []byte                 `protobuf:"bytes,2,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
-	TlsAuthorityDer []byte                 `protobuf:"bytes,3,opt,name=tls_authority_der,json=tlsAuthorityDer,proto3" json:"tls_authority_der,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Origin string                 `protobuf:"bytes,1,opt,name=origin,proto3" json:"origin,omitempty"`
+	// Closes the administrator codes for the MDM, and nothing else.
+	EncryptionKey   []byte `protobuf:"bytes,2,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	TlsAuthorityDer []byte `protobuf:"bytes,3,opt,name=tls_authority_der,json=tlsAuthorityDer,proto3" json:"tls_authority_der,omitempty"`
+	// Closes the exchanges of the computers (contracts/mdmexchange), never
+	// encryption_key: its private key is on the service they reach.
+	ExchangeKey   []byte `protobuf:"bytes,4,opt,name=exchange_key,json=exchangeKey,proto3" json:"exchange_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Mdm) Reset() {
@@ -408,6 +412,13 @@ func (x *Mdm) GetEncryptionKey() []byte {
 func (x *Mdm) GetTlsAuthorityDer() []byte {
 	if x != nil {
 		return x.TlsAuthorityDer
+	}
+	return nil
+}
+
+func (x *Mdm) GetExchangeKey() []byte {
+	if x != nil {
+		return x.ExchangeKey
 	}
 	return nil
 }
@@ -1204,11 +1215,12 @@ const file_osixia_atoll_enrollment_v1_enrollment_proto_rawDesc = "" +
 	"\x12administrator_code\x18\b \x01(\fR\x11administratorCode\x12 \n" +
 	"\vauthorities\x18\t \x03(\fR\vauthorities\x12-\n" +
 	"\x12authenticated_disk\x18\n" +
-	" \x01(\bR\x11authenticatedDiskJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vsigning_keyR\x1aorganization_configurationR\x16computer_configuration\"p\n" +
+	" \x01(\bR\x11authenticatedDiskJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vsigning_keyR\x1aorganization_configurationR\x16computer_configuration\"\x93\x01\n" +
 	"\x03Mdm\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12%\n" +
 	"\x0eencryption_key\x18\x02 \x01(\fR\rencryptionKey\x12*\n" +
-	"\x11tls_authority_der\x18\x03 \x01(\fR\x0ftlsAuthorityDer\"\x84\x03\n" +
+	"\x11tls_authority_der\x18\x03 \x01(\fR\x0ftlsAuthorityDer\x12!\n" +
+	"\fexchange_key\x18\x04 \x01(\fR\vexchangeKey\"\x84\x03\n" +
 	"\x11EnrollmentRequest\x129\n" +
 	"\x18organization_fingerprint\x18\x01 \x01(\fR\x17organizationFingerprint\x12\x14\n" +
 	"\x05nonce\x18\x02 \x01(\fR\x05nonce\x12,\n" +

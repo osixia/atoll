@@ -58,6 +58,10 @@ func mdm(t *testing.T) *enrollmentv1.Mdm {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exchange, err := KEM.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ca := &x509.Certificate{
 		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign,
@@ -66,7 +70,7 @@ func mdm(t *testing.T) *enrollmentv1.Mdm {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &enrollmentv1.Mdm{Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der}
+	return &enrollmentv1.Mdm{Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), ExchangeKey: exchange.PublicKey().Bytes(), TlsAuthorityDer: der}
 }
 
 func TestWithoutMDM(t *testing.T) {
@@ -164,6 +168,18 @@ func TestMDM(t *testing.T) {
 		org.Mdm.Origin = origin
 		if _, err := Sign(org, signer, now); err == nil {
 			t.Errorf("accepted origin %q", origin)
+		}
+	}
+	// Its two keys, each for its own use.
+	for name, change := range map[string]func(*enrollmentv1.Mdm){
+		"without an exchange key": func(m *enrollmentv1.Mdm) { m.ExchangeKey = nil },
+		"without the other key":   func(m *enrollmentv1.Mdm) { m.EncryptionKey = nil },
+		"one key for both":        func(m *enrollmentv1.Mdm) { m.ExchangeKey = m.EncryptionKey },
+	} {
+		org.Mdm = mdm(t)
+		change(org.Mdm)
+		if _, err := Sign(org, signer, now); err == nil {
+			t.Errorf("accepted %s", name)
 		}
 	}
 }

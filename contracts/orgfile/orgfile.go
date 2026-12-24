@@ -141,7 +141,12 @@ func checkMDM(m *enrollmentv1.Mdm, now time.Time) error {
 		origin.String() != m.Origin {
 		return ErrInvalid
 	}
-	if _, err := KEM.NewPublicKey(m.EncryptionKey); err != nil {
+	for _, key := range [][]byte{m.EncryptionKey, m.ExchangeKey} {
+		if _, err := KEM.NewPublicKey(key); err != nil {
+			return ErrInvalid
+		}
+	}
+	if bytes.Equal(m.EncryptionKey, m.ExchangeKey) {
 		return ErrInvalid
 	}
 	ca, err := x509.ParseCertificate(m.TlsAuthorityDer)

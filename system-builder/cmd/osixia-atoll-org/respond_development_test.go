@@ -113,6 +113,10 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exchange, err := orgfile.KEM.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := newAuthority([]string{"-name", "Organisation d’essai", at("ca.key")}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +150,7 @@ func TestRespondMakesACompleteResponse(t *testing.T) {
 	}
 	if err := file([]string{"-key", at("mdm.key"), "-certificate", at("mdm.crt"), "-authority", at("ca.crt"),
 		"-mdm-origin", "https://mdm.example.org", "-mdm-encryption-key", base64.StdEncoding.EncodeToString(encryption.PublicKey().Bytes()),
+		"-mdm-exchange-key", base64.StdEncoding.EncodeToString(exchange.PublicKey().Bytes()),
 		"-mdm-tls-authority", at("tls.der"), "-out", at(orgfile.Name)}); err != nil {
 		t.Fatal(err)
 	}

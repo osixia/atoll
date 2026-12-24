@@ -1,0 +1,39 @@
+# The API of the computers (ARCHITECTURE.md 7.3), apart from that of the
+# console. Its bodies are the messages of contracts/mdmexchange, closed: what
+# is around only carries them.
+openapi: 3.1.0
+info:
+  title: Osixia Atoll – API des ordinateurs
+  version: 1.0.0
+  license: {name: Apache License 2.0, identifier: Apache-2.0}
+security: [{computer: []}]
+paths:
+  /device/v1/exchange:
+    post:
+      operationId: exchange
+      summary: L’échange régulier d’un ordinateur avec son MDM
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary, maxLength: 2097152, description: Un SealedExchange de osixia.atoll.mdmexchange.v1}
+      responses:
+        '200':
+          description: La réponse, fermée, que seul cet échange ouvre
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary, maxLength: 2097152, description: Un Answer de osixia.atoll.mdmexchange.v1, fermé}
+        '400': {description: Message refusé, sans autre détail ; rien n’en est gardé}
+        '413': {description: Message trop gros}
+        '415': {description: Sorte de contenu inattendue}
+        '503':
+          description: Le MDM ne peut pas répondre maintenant ; rien n’est confirmé, à refaire en entier
+          headers:
+            Retry-After: {schema: {type: integer, minimum: 1}}
+components:
+  securitySchemes:
+    computer:
+      type: mutualTLS
+      description: >-
+        TLS 1.3, avec le certificat que l’ordinateur fait pour cet échange
+        (contracts/mdmexchange, Certificate).

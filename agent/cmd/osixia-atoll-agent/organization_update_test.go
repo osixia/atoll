@@ -227,6 +227,10 @@ func mdmFile(t *testing.T, org *orgcatest.Org, signer orgca.Signer, at time.Time
 	if err != nil {
 		t.Fatal(err)
 	}
+	exchange, err := orgfile.KEM.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ca := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: at.AddDate(0, 0, -1), NotAfter: at.AddDate(0, 1, 0),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
 	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, key)
@@ -234,7 +238,7 @@ func mdmFile(t *testing.T, org *orgcatest.Org, signer orgca.Signer, at time.Time
 		t.Fatal(err)
 	}
 	raw, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: org.Authorities(), Mdm: &enrollmentv1.Mdm{
-		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
+		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), ExchangeKey: exchange.PublicKey().Bytes(), TlsAuthorityDer: der,
 	}}, signer, at)
 	if err != nil {
 		t.Fatal(err)

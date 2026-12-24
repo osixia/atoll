@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/contracts/devicesign"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"google.golang.org/protobuf/proto"
@@ -111,7 +112,7 @@ func TestRequestFactsRefused(t *testing.T) {
 				// either side.
 				return
 			}
-			signature, err := signDevice(signing, &signing.PublicKey, message(requestDomain, payload))
+			signature, err := devicesign.Sign(signing, message(requestDomain, payload))
 			if err != nil {
 				t.Fatal(err)
 			}

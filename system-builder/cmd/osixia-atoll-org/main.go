@@ -13,7 +13,7 @@
 //	osixia-atoll-org certify -ca FICHIER -pub FICHIER.pub [-name NOM] [-days N] -out FICHIER.crt
 //	osixia-atoll-org revoke -ca FICHIER -certificate FICHIER.crt... [-list FICHIER.crl] -out FICHIER.crl
 //	osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
-//	                      [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
+//	                      [-mdm-origin URL -mdm-encryption-key B64 -mdm-exchange-key B64 -mdm-tls-authority FICHIER]
 //	                      [-export DOSSIER [-administrator-code FICHIER]] [-authenticated-disk]
 //	                      [-previous FICHIER] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
@@ -98,7 +98,8 @@ func usage() {
                                     dont elle reprend les certificats révoqués ; le MDM la donne
                                     aux postes, la clé de l’inscription hors ligne aussi
   osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
-                        [-mdm-origin URL -mdm-encryption-key B64 -mdm-tls-authority FICHIER]
+                        [-mdm-origin URL -mdm-encryption-key B64 -mdm-exchange-key B64
+                         -mdm-tls-authority FICHIER]
                         [-export DOSSIER [-administrator-code FICHIER]] [-authenticated-disk]
                         [-previous FICHIER] -out FICHIER
                                     écrit le fichier d’organisation, qui nomme ses CA (une, ou
@@ -175,7 +176,8 @@ func file(args []string) error {
 	var authorities files
 	fs.Var(&authorities, "authority", "certificat d’une CA de l’organisation (ca), répétable pour en changer")
 	origin := fs.String("mdm-origin", "", "origine HTTPS du MDM")
-	encryption := fs.String("mdm-encryption-key", "", "clé publique de chiffrement du MDM, en base64")
+	encryption := fs.String("mdm-encryption-key", "", "clé publique du MDM qui ferme les codes administrateur, en base64")
+	exchange := fs.String("mdm-exchange-key", "", "clé publique du MDM qui ferme les échanges des ordinateurs, une autre, en base64")
 	authority := fs.String("mdm-tls-authority", "", "autorité du certificat TLS du MDM, PEM ou DER")
 	export := fs.String("export", "", "dossier d’export sans protection, fait par un administrateur, sans MDM")
 	adminCode := fs.String("administrator-code", "", "fichier qui contient le code administrateur initial, sans MDM : seule son empreinte va dans le fichier")
@@ -212,17 +214,20 @@ func file(args []string) error {
 		return fmt.Errorf("%s : %w (une CA de -authority doit la certifier, à l’heure de cet ordinateur)", *certificateFile, err)
 	}
 	switch {
-	case *origin != "" && *encryption != "" && *authority != "":
+	case *origin != "" && *encryption != "" && *exchange != "" && *authority != "":
 		m := &enrollmentv1.Mdm{Origin: *origin}
 		if m.EncryptionKey, err = base64.StdEncoding.DecodeString(strings.TrimSpace(*encryption)); err != nil {
 			return fmt.Errorf("-mdm-encryption-key: %w", err)
+		}
+		if m.ExchangeKey, err = base64.StdEncoding.DecodeString(strings.TrimSpace(*exchange)); err != nil {
+			return fmt.Errorf("-mdm-exchange-key: %w", err)
 		}
 		if m.TlsAuthorityDer, err = readCertificate(*authority); err != nil {
 			return err
 		}
 		org.Mdm = m
-	case *origin != "" || *encryption != "" || *authority != "":
-		return errors.New("Un MDM demande -mdm-origin, -mdm-encryption-key et -mdm-tls-authority.")
+	case *origin != "" || *encryption != "" || *exchange != "" || *authority != "":
+		return errors.New("Un MDM demande -mdm-origin, -mdm-encryption-key, -mdm-exchange-key et -mdm-tls-authority.")
 	}
 	if *export != "" {
 		if org.Mdm != nil {

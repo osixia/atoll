@@ -15,15 +15,14 @@ import (
 	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/asn1"
 	"errors"
 	"fmt"
-	"math/big"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/osixia/atoll/contracts/devicesign"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgfile"
@@ -102,7 +101,7 @@ func NewRequest(organization [sha256.Size]byte, signing crypto.Signer, storage e
 	if err != nil {
 		return nil, err
 	}
-	signature, err := signDevice(signing, public, message(requestDomain, payload))
+	signature, err := devicesign.Sign(signing, message(requestDomain, payload))
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +135,7 @@ func VerifyRequest(raw []byte, organization [sha256.Size]byte, now time.Time) (*
 		return nil, errArtifact
 	}
 	if _, err := kem.NewPublicKey(req.DeviceEncryptionKey); err != nil ||
-		!verifyDevice(device, message(requestDomain, envelope.Payload), envelope.Signature) {
+		!devicesign.Verify(device, message(requestDomain, envelope.Payload), envelope.Signature) {
 		return nil, errArtifact
 	}
 	return req, nil
@@ -145,54 +144,6 @@ func VerifyRequest(raw []byte, organization [sha256.Size]byte, now time.Time) (*
 func validStorage(storage enrollmentv1.DeviceKeyStorage) bool {
 	return storage == enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_TPM ||
 		storage == enrollmentv1.DeviceKeyStorage_DEVICE_KEY_STORAGE_SOFTWARE
-}
-
-// deviceSignatureSize is r and s of ECDSA P-256, 32 bytes each: as long as
-// an Ed25519 signature, so one envelope bounds both.
-const deviceSignatureSize = 64
-
-var halfOrder = new(big.Int).Rsh(elliptic.P256().Params().N, 1)
-
-// signDevice signs the SHA-256 of msg with the device key, which the TPM
-// may hold, and gives r and s at a fixed length, s in the lower half of
-// the order: a relay cannot make another valid encoding of the same
-// request. The signature is checked before use, a TPM being able to fail.
-func signDevice(signing crypto.Signer, public *ecdsa.PublicKey, msg []byte) ([]byte, error) {
-	digest := sha256.Sum256(msg)
-	der, err := signing.Sign(rand.Reader, digest[:], crypto.SHA256)
-	if err != nil {
-		return nil, err
-	}
-	var sig struct{ R, S *big.Int }
-	if rest, err := asn1.Unmarshal(der, &sig); err != nil || len(rest) != 0 || sig.R == nil || sig.S == nil {
-		return nil, errArtifact
-	}
-	if sig.S.Cmp(halfOrder) > 0 {
-		sig.S.Sub(elliptic.P256().Params().N, sig.S)
-	}
-	if sig.R.Sign() <= 0 || sig.S.Sign() <= 0 || sig.R.BitLen() > 256 {
-		return nil, errArtifact
-	}
-	out := make([]byte, deviceSignatureSize)
-	sig.R.FillBytes(out[:32])
-	sig.S.FillBytes(out[32:])
-	if !verifyDevice(public, msg, out) {
-		return nil, errArtifact
-	}
-	return out, nil
-}
-
-func verifyDevice(public *ecdsa.PublicKey, msg, signature []byte) bool {
-	if len(signature) != deviceSignatureSize {
-		return false
-	}
-	r := new(big.Int).SetBytes(signature[:32])
-	s := new(big.Int).SetBytes(signature[32:])
-	if s.Cmp(halfOrder) > 0 {
-		return false
-	}
-	digest := sha256.Sum256(msg)
-	return ecdsa.Verify(public, digest[:], r, s)
 }
 
 // NewResponse is called only after approval and inventory allocation, with

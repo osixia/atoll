@@ -31,6 +31,10 @@ func mdmOf(t *testing.T, origin string) *enrollmentv1.Mdm {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exchange, err := orgfile.KEM.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	ca := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.AddDate(0, 0, -1), NotAfter: now.AddDate(1, 0, 0),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
@@ -38,7 +42,7 @@ func mdmOf(t *testing.T, origin string) *enrollmentv1.Mdm {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &enrollmentv1.Mdm{Origin: origin, EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der}
+	return &enrollmentv1.Mdm{Origin: origin, EncryptionKey: encryption.PublicKey().Bytes(), ExchangeKey: exchange.PublicKey().Bytes(), TlsAuthorityDer: der}
 }
 
 func orgFile(t *testing.T, authorities [][]byte, signer orgca.Signer, origin string, at time.Time) []byte {

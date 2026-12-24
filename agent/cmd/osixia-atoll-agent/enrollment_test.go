@@ -36,6 +36,10 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exchange, err := orgfile.KEM.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ca := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
 	der, err := x509.CreateCertificate(rand.Reader, ca, ca, public, key)
@@ -43,7 +47,7 @@ func TestEnrollmentFollowsKeptOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	withMDM, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: mdmOrg.Authorities(), Mdm: &enrollmentv1.Mdm{
-		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
+		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), ExchangeKey: exchange.PublicKey().Bytes(), TlsAuthorityDer: der,
 	}}, mdmOrg.Signer, now)
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package osixia.atoll.mdmexchange.v1;
+
+import "osixia/atoll/mdmreport/v1/mdmreport.proto";
+
+option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmexchange/v1;mdmexchangev1";
+
+// The regular exchange of a computer with its MDM (ARCHITECTURE.md 7.3,
+// « Échange régulier »): one message, one answer, both closed by
+// osixia-atoll-agent and the MDM for each other (contracts/mdmexchange),
+// osixia-atoll-fetch carrying them without reading them.
+
+// SealedExchange is what the transport carries to the MDM. Its answer is
+// the Answer sealed, alone.
+message SealedExchange {
+  // The technical name of the computer.
+  string computer = 1;
+  // The encapsulated key and the Exchange it seals (HPKE).
+  bytes encapsulated = 2;
+  bytes sealed = 3;
+  // By the key of the computer, over all of it.
+  bytes signature = 4;
+}
+
+message Exchange {
+  // The version of the protocol, 1.
+  uint32 version = 1;
+  // Grows with each exchange of the computer, written before it is sent,
+  // never 0: the MDM keeps no state older than the one it has.
+  uint64 number = 2;
+  // Confirms the enrollment, in the exchange after the answer that gave
+  // its challenge.
+  EnrollmentConfirmation enrollment = 3;
+  // A DeviceState of mdmreport, encoded: the MDM bounds it on its own.
+  bytes state = 4;
+  // SHA-256 of the organization file kept, and of each revocation list.
+  bytes organization_file = 5;
+  repeated bytes revocation_lists = 6;
+  // Each given again until its answer, absent without.
+  osixia.atoll.mdmreport.v1.AdministratorCodeChange administrator_code = 7;
+  osixia.atoll.mdmreport.v1.JournalKey journal_key = 8;
+  // A JournalBatch, encoded, as the state.
+  bytes journal = 9;
+}
+
+// EnrollmentConfirmation tells what the computer enrolled with
+// (ARCHITECTURE.md 6.0, « Retour du réseau »).
+message EnrollmentConfirmation {
+  // Answer.challenge, 32 bytes.
+  bytes challenge = 1;
+  // SHA-256 of the request approved.
+  bytes request = 2;
+  string inventory_id = 3;
+}
+
+message Answer {
+  Outcome outcome = 1;
+  // OUTCOME_CHALLENGE: to give back in the next exchange, at once.
+  bytes challenge = 2;
+  // The highest number the MDM knows of this computer. That of the
+  // exchange, once its state is durably kept; higher, the state was left
+  // out and the computer goes on above it.
+  uint64 number = 3;
+  // What the MDM durably keeps; absent, it is given again.
+  osixia.atoll.mdmreport.v1.AdministratorCodeReceived administrator_code = 4;
+  osixia.atoll.mdmreport.v1.JournalKeyReceived journal_key = 5;
+  osixia.atoll.mdmreport.v1.JournalReceived journal = 6;
+  // What the computer does not have, signed; empty without.
+  bytes organization_file = 7;
+  repeated bytes revocation_lists = 8;
+  repeated bytes documents = 9;
+  // How long until the next exchange, in seconds, which the computer
+  // bounds.
+  uint32 next_seconds = 10;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_DONE = 1;
+  // The enrollment is not confirmed yet: nothing was taken nor given.
+  OUTCOME_CHALLENGE = 2;
+  // The MDM does not know the enrollment confirmed: nothing was taken nor
+  // given.
+  OUTCOME_ENROLLMENT_UNKNOWN = 3;
+  // The computer was removed from the MDM: nothing was taken nor given.
+  OUTCOME_REMOVED = 4;
+  // The MDM does not speak this version of the protocol.
+  OUTCOME_VERSION_UNKNOWN = 5;
+}

@@ -62,8 +62,12 @@ message Organization {
 
 message Mdm {
   string origin = 1;
+  // Closes the administrator codes for the MDM, and nothing else.
   bytes encryption_key = 2;
   bytes tls_authority_der = 3;
+  // Closes the exchanges of the computers (contracts/mdmexchange), never
+  // encryption_key: its private key is on the service they reach.
+  bytes exchange_key = 4;
 }
 
 // Where the signing key of the device is kept (ARCHITECTURE.md 6.1). Only

@@ -34,6 +34,10 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exchange, err := kem.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ca := &x509.Certificate{
 		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(2 * time.Hour),
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign,
@@ -43,7 +47,7 @@ func TestEnrollmentResumesAfterRestartAndConsumesResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	organization, err := orgfile.Sign(&enrollmentv1.Organization{Authorities: org.Authorities(), Mdm: &enrollmentv1.Mdm{
-		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), TlsAuthorityDer: der,
+		Origin: "https://mdm.example.org", EncryptionKey: encryption.PublicKey().Bytes(), ExchangeKey: exchange.PublicKey().Bytes(), TlsAuthorityDer: der,
 	}}, org.Signer, now)
 	if err != nil {
 		t.Fatal(err)
