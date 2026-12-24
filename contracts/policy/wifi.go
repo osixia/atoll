@@ -104,8 +104,8 @@ func (p Policy) validateOrgWiFis() error {
 }
 
 func (w OrgWiFi) validate() error {
-	if w.SSID == "" || len(w.SSID) > 32 || strings.ContainsFunc(w.SSID, func(r rune) bool { return r == unicode.ReplacementChar || unicode.IsControl(r) }) {
-		return errors.New("nom invalide : 32 octets au plus, sans caractère de contrôle")
+	if !validSSID(w.SSID) {
+		return errSSID
 	}
 	switch w.Security {
 	case WiFiOpen:

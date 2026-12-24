@@ -1626,7 +1626,10 @@ type Wired struct {
 	Enterprise *Enterprise            `protobuf:"bytes,3,opt,name=enterprise,proto3" json:"enterprise,omitempty"`
 	// Given to the VM instead of the password of the account, then empty, as
 	// Connection.secret.
-	Secret        []byte `protobuf:"bytes,4,opt,name=secret,proto3" json:"secret,omitempty"`
+	Secret []byte `protobuf:"bytes,4,opt,name=secret,proto3" json:"secret,omitempty"`
+	// The person wants the automatic rather than the address the MDM only
+	// proposes. Agent only.
+	Automatic     bool `protobuf:"varint,5,opt,name=automatic,proto3" json:"automatic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1687,6 +1690,13 @@ func (x *Wired) GetSecret() []byte {
 		return x.Secret
 	}
 	return nil
+}
+
+func (x *Wired) GetAutomatic() bool {
+	if x != nil {
+		return x.Automatic
+	}
+	return false
 }
 
 // Static is a fixed IPv4 address, checked by osixia-atoll-agent: the address as a
@@ -1775,7 +1785,9 @@ type Connection struct {
 	// Given to the VM instead of the secret of a personal or enterprise
 	// network, whose password and account password are then empty: a mark
 	// that changes with the secret, from which the secret cannot be found.
-	Secret        []byte `protobuf:"bytes,10,opt,name=secret,proto3" json:"secret,omitempty"`
+	Secret []byte `protobuf:"bytes,10,opt,name=secret,proto3" json:"secret,omitempty"`
+	// As Wired.automatic. Agent only.
+	Automatic     bool `protobuf:"varint,11,opt,name=automatic,proto3" json:"automatic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1878,6 +1890,13 @@ func (x *Connection) GetSecret() []byte {
 		return x.Secret
 	}
 	return nil
+}
+
+func (x *Connection) GetAutomatic() bool {
+	if x != nil {
+		return x.Automatic
+	}
+	return false
 }
 
 // Enterprise is the sign-in to an enterprise network. The certificate of
@@ -2364,18 +2383,19 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\x05wired\x18\b \x03(\v2\x1c.osixia.atoll.netvm.v1.WiredR\x05wired\x12#\n" +
 	"\rdhcp_hostname\x18\t \x01(\tR\fdhcpHostname\x12\x1a\n" +
 	"\bproposed\x18\n" +
-	" \x03(\tR\bproposed\"\xad\x01\n" +
+	" \x03(\tR\bproposed\"\xcb\x01\n" +
 	"\x05Wired\x12\x10\n" +
 	"\x03mac\x18\x01 \x01(\tR\x03mac\x127\n" +
 	"\aaddress\x18\x02 \x01(\v2\x1d.osixia.atoll.netvm.v1.StaticR\aaddress\x12A\n" +
 	"\n" +
 	"enterprise\x18\x03 \x01(\v2!.osixia.atoll.netvm.v1.EnterpriseR\n" +
 	"enterprise\x12\x16\n" +
-	"\x06secret\x18\x04 \x01(\fR\x06secret\"Z\n" +
+	"\x06secret\x18\x04 \x01(\fR\x06secret\x12\x1c\n" +
+	"\tautomatic\x18\x05 \x01(\bR\tautomatic\"Z\n" +
 	"\x06Static\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x18\n" +
 	"\agateway\x18\x02 \x01(\tR\agateway\x12\x1c\n" +
-	"\tresolvers\x18\x03 \x03(\tR\tresolvers\"\xed\x02\n" +
+	"\tresolvers\x18\x03 \x03(\tR\tresolvers\"\x8b\x03\n" +
 	"\n" +
 	"Connection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -2390,7 +2410,8 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\forganization\x18\b \x01(\bR\forganization\x127\n" +
 	"\aaddress\x18\t \x01(\v2\x1d.osixia.atoll.netvm.v1.StaticR\aaddress\x12\x16\n" +
 	"\x06secret\x18\n" +
-	" \x01(\fR\x06secret\"\x84\x02\n" +
+	" \x01(\fR\x06secret\x12\x1c\n" +
+	"\tautomatic\x18\v \x01(\bR\tautomatic\"\x84\x02\n" +
 	"\n" +
 	"Enterprise\x12?\n" +
 	"\x06method\x18\x01 \x01(\x0e2'.osixia.atoll.netvm.v1.EnterpriseMethodR\x06method\x12\x1a\n" +

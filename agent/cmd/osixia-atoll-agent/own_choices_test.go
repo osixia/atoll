@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osixia/atoll/agent/internal/netvm"
+	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -22,7 +24,12 @@ import (
 )
 
 // ownStore keeps the settings to clear in memory.
-type ownStore struct{ own map[string][]string }
+type ownStore struct {
+	own      map[string][]string
+	computer policy.Computer
+}
+
+func (s *ownStore) Computer() policy.Computer { return s.computer }
 
 func (s *ownStore) OwnChoicesToClear(person string) []string { return slices.Clone(s.own[person]) }
 func (s *ownStore) OwnChoicesCleared(person string, keys []string) error {
@@ -440,5 +447,63 @@ func TestOwnChoicesClearedAfterImport(t *testing.T) {
 	reopen()
 	if data, _ := os.ReadFile(preferences); string(data) != `{"chosen":["homeCards"],"homeCards":"sober"}` || len(store.own) != 0 {
 		t.Fatalf("imported choices kept: %s, list %v", data, store.own)
+	}
+}
+
+// The fixed addresses the person entered go when the MDM forbids to enter
+// any; those where it gives none stay when it only locks its own.
+func TestOwnAddressesCleared(t *testing.T) {
+	p, _ := ownSpace(t)
+	where := filepath.Join(p.vaults, "p1")
+	d, err := personaldir.Open(where, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	address := &netvmv1.Static{Address: "192.168.1.50/24"}
+	raw, err := proto.Marshal(&netvmv1.Config{WifiEnabled: true, Wired: []*netvmv1.Wired{{Mac: "00:00:5e:00:53:10", Address: address}, {Mac: "00:00:5e:00:53:11", Address: address}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Write("wifi.pb", raw); err != nil {
+		t.Fatal(err)
+	}
+	left := func() int {
+		t.Helper()
+		var c netvmv1.Config
+		b, err := d.Read("wifi.pb", 1<<20)
+		if err != nil || proto.Unmarshal(b, &c) != nil {
+			t.Fatal(err)
+		}
+		return len(c.Wired)
+	}
+	store := &ownStore{own: map[string][]string{"p1": {policy.FixedAddressesLock}},
+		computer: policy.Computer{FixedAddresses: &policy.Setting[[]policy.FixedAddress]{Value: []policy.FixedAddress{{Card: "00:00:5e:00:53:10", Address: "192.168.1.20", Mask: 24}}}}}
+	// Cut before it is written: done again, whole, at the next opening.
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), failingFiles{d}, false)
+	if len(store.own["p1"]) != 1 || left() != 2 {
+		t.Fatalf("after the cut: %v, %d", store.own, left())
+	}
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d, false)
+	if len(store.own) != 0 || left() != 1 {
+		t.Fatalf("where one is given: %v, %d", store.own, left())
+	}
+	store.own["p1"] = []string{policy.LocalAddressesLock}
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d, false)
+	if len(store.own) != 0 || left() != 0 {
+		t.Fatalf("entry forbidden: %v, %d", store.own, left())
+	}
+}
+
+// What the configuration gives reaches the rules of the network VM.
+func TestAddressRules(t *testing.T) {
+	given := &policy.Setting[[]policy.FixedAddress]{Imposed: true, Value: []policy.FixedAddress{{WiFi: "Maison", Address: "192.168.1.20", Mask: 24}}}
+	r := addressRules(netvm.Rules{}, policy.Computer{FixedAddresses: given, LocalAddresses: &policy.Setting[bool]{}, Locked: map[string]policy.Lock{"localAddresses": policy.LockAll}})
+	if len(r.Addresses) != 1 || r.Addresses[0].SSID != "Maison" || r.Addresses[0].Address != "192.168.1.20/24" || r.Addresses[0].Gateway != "192.168.1.1" || !r.Addresses[0].Imposed ||
+		!r.NoOwnAddress || r.NoOwnAddressBy != policy.SetByOrganization {
+		t.Fatalf("%+v", r)
+	}
+	if r := addressRules(netvm.Rules{}, policy.Computer{}); len(r.Addresses) != 0 || r.NoOwnAddress {
+		t.Fatalf("without a setting: %+v", r)
 	}
 }

@@ -45,6 +45,8 @@ type Store struct {
 	computer     policy.Computer
 	organization policy.Organization
 	adminMinutes func(int)
+	// everyone names the people of the computer (OnEveryone).
+	everyone func() []string
 	// presence records the islets a policy no longer imposes (presence.go).
 	presence func(PresenceChange) (undo func(), err error)
 	// revisions keeps the revision of each person, computed once after
@@ -160,7 +162,7 @@ func loadPerson(path string) (policy.Policy, error) {
 }
 
 // computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateInstallDays", "updateCheckHours", "updateBootMinutes", "updateReturn", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "bluetoothBeforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "secureJournal", "journalRetention", "timeServers", "networkCertificate"}
+var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateInstallDays", "updateCheckHours", "updateBootMinutes", "updateReturn", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "bluetoothBeforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "secureJournal", "journalRetention", "timeServers", "networkCertificate", "localAddresses"}
 
 // loadComputer reads the configuration of the computer strictly; a file
 // written before keeps the settings the computer still has alone, the others
@@ -451,6 +453,16 @@ func (s *Store) OnAdminMinutesChanged(apply func(int)) {
 	defer s.mu.Unlock()
 	s.adminMinutes = apply
 	apply(s.computerNow().AdminDurationMinutes())
+}
+
+// OnEveryone gives the store the people of the computer, those no policy
+// names included: a setting of the computer locked for everyone goes with
+// their own choices too (own_choices.go). list runs under the store lock and
+// must not reenter it.
+func (s *Store) OnEveryone(list func() []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.everyone = list
 }
 
 // SetComputer replaces the configuration of the computer by p, already read

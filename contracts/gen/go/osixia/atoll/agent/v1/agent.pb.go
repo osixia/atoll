@@ -5424,7 +5424,13 @@ type WifiNetwork struct {
 	Address *WiredAddress `protobuf:"bytes,14,opt,name=address,proto3" json:"address,omitempty"`
 	// Joined by the certificate of this computer (policy, method tls):
 	// nothing to ask the person.
-	Certificate   bool `protobuf:"varint,100,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	Certificate bool `protobuf:"varint,100,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// address is the one the MDM gives this computer (fixedAddresses).
+	AddressGiven bool `protobuf:"varint,101,opt,name=address_given,json=addressGiven,proto3" json:"address_given,omitempty"`
+	// The person may neither enter an address nor go back to the automatic:
+	// the MDM imposes the address (address_given), or the configuration of the
+	// computer forbids to enter any (localAddresses).
+	AddressClosed bool `protobuf:"varint,102,opt,name=address_closed,json=addressClosed,proto3" json:"address_closed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5564,6 +5570,20 @@ func (x *WifiNetwork) GetCertificate() bool {
 	return false
 }
 
+func (x *WifiNetwork) GetAddressGiven() bool {
+	if x != nil {
+		return x.AddressGiven
+	}
+	return false
+}
+
+func (x *WifiNetwork) GetAddressClosed() bool {
+	if x != nil {
+		return x.AddressClosed
+	}
+	return false
+}
+
 // SavedWifi is a network joined again without asking; secured when it
 // keeps a password or an account, which forgetting it loses.
 type SavedWifi struct {
@@ -5666,7 +5686,10 @@ type EthernetCard struct {
 	Unreachable bool `protobuf:"varint,13,opt,name=unreachable,proto3" json:"unreachable,omitempty"`
 	// Its network asked it to sign in, which it does by the certificate of
 	// this computer (policy, method tls): nothing to ask the person.
-	Certificate   bool `protobuf:"varint,100,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	Certificate bool `protobuf:"varint,100,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// As for a Wi-Fi network (WifiNetwork).
+	AddressGiven  bool `protobuf:"varint,101,opt,name=address_given,json=addressGiven,proto3" json:"address_given,omitempty"`
+	AddressClosed bool `protobuf:"varint,102,opt,name=address_closed,json=addressClosed,proto3" json:"address_closed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5795,6 +5818,20 @@ func (x *EthernetCard) GetUnreachable() bool {
 func (x *EthernetCard) GetCertificate() bool {
 	if x != nil {
 		return x.Certificate
+	}
+	return false
+}
+
+func (x *EthernetCard) GetAddressGiven() bool {
+	if x != nil {
+		return x.AddressGiven
+	}
+	return false
+}
+
+func (x *EthernetCard) GetAddressClosed() bool {
+	if x != nil {
+		return x.AddressClosed
 	}
 	return false
 }
@@ -12688,7 +12725,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\bethernet\x18\b \x03(\v2#.osixia.atoll.agent.v1.EthernetCardR\bethernet\x12G\n" +
 	"\fconnectivity\x18\t \x01(\x0e2#.osixia.atoll.agent.v1.ConnectivityR\fconnectivity\x12%\n" +
 	"\x0econfig_refused\x18\n" +
-	" \x01(\bR\rconfigRefused\"\xea\x03\n" +
+	" \x01(\bR\rconfigRefused\"\xb6\x04\n" +
 	"\vWifiNetwork\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12\x16\n" +
 	"\x06signal\x18\x02 \x01(\rR\x06signal\x12?\n" +
@@ -12708,12 +12745,14 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"no_address\x18\r \x01(\bR\tnoAddress\x12=\n" +
 	"\aaddress\x18\x0e \x01(\v2#.osixia.atoll.agent.v1.WiredAddressR\aaddress\x12 \n" +
-	"\vcertificate\x18d \x01(\bR\vcertificate\"c\n" +
+	"\vcertificate\x18d \x01(\bR\vcertificate\x12#\n" +
+	"\raddress_given\x18e \x01(\bR\faddressGiven\x12%\n" +
+	"\x0eaddress_closed\x18f \x01(\bR\raddressClosed\"c\n" +
 	"\tSavedWifi\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04ssid\x18\x02 \x01(\fR\x04ssid\x12\x18\n" +
 	"\asecured\x18\x03 \x01(\bR\asecured\x12\x18\n" +
-	"\aimposed\x18\x04 \x01(\bR\aimposed\"\xb3\x03\n" +
+	"\aimposed\x18\x04 \x01(\bR\aimposed\"\xff\x03\n" +
 	"\fEthernetCard\x12\x10\n" +
 	"\x03mac\x18\x01 \x01(\tR\x03mac\x12\x18\n" +
 	"\acarrier\x18\x02 \x01(\bR\acarrier\x12\x18\n" +
@@ -12731,7 +12770,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\bidentity\x18\v \x01(\tR\bidentity\x12\x18\n" +
 	"\arefused\x18\f \x01(\bR\arefused\x12 \n" +
 	"\vunreachable\x18\r \x01(\bR\vunreachable\x12 \n" +
-	"\vcertificate\x18d \x01(\bR\vcertificate\"t\n" +
+	"\vcertificate\x18d \x01(\bR\vcertificate\x12#\n" +
+	"\raddress_given\x18e \x01(\bR\faddressGiven\x12%\n" +
+	"\x0eaddress_closed\x18f \x01(\bR\raddressClosed\"t\n" +
 	"\fWiredAddress\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04mask\x18\x02 \x01(\tR\x04mask\x12\x18\n" +

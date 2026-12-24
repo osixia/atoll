@@ -1265,6 +1265,12 @@ message WifiNetwork {
   // Joined by the certificate of this computer (policy, method tls):
   // nothing to ask the person.
   bool certificate = 100;
+  // address is the one the MDM gives this computer (fixedAddresses).
+  bool address_given = 101;
+  // The person may neither enter an address nor go back to the automatic:
+  // the MDM imposes the address (address_given), or the configuration of the
+  // computer forbids to enter any (localAddresses).
+  bool address_closed = 102;
 }
 
 enum WifiSecurity {
@@ -1317,6 +1323,9 @@ message EthernetCard {
   // Its network asked it to sign in, which it does by the certificate of
   // this computer (policy, method tls): nothing to ask the person.
   bool certificate = 100;
+  // As for a Wi-Fi network (WifiNetwork).
+  bool address_given = 101;
+  bool address_closed = 102;
 }
 
 // WiredAddress is a fixed IPv4 address, as the person writes it: the mask

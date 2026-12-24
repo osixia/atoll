@@ -108,6 +108,21 @@ func networkRules(p policy.Policy) netvm.Rules {
 	return r
 }
 
+// addressRules completes r with the fixed addresses of the configuration of
+// the computer c, which the MDM alone gives, and whether the person may
+// enter one.
+func addressRules(r netvm.Rules, c policy.Computer) netvm.Rules {
+	if s := c.FixedAddresses; s != nil {
+		for _, a := range s.Value {
+			address, gateway, resolvers := a.Static()
+			r.Addresses = append(r.Addresses, netvm.OrgAddress{Card: a.Card, AnyCard: a.AnyCard, SSID: a.WiFi,
+				Address: address, Gateway: gateway, Resolvers: resolvers, Imposed: s.Imposed})
+		}
+	}
+	r.NoOwnAddress, r.NoOwnAddressBy = !c.LocalAddressesAllowed(), policy.SetBy(c.Locked, policy.LocalAddressesLock)
+	return r
+}
+
 // orgWiFis are the Wi-Fi networks of the organisation for the network VM,
 // in the order of their keys.
 func orgWiFis(p policy.Policy) []netvm.OrgWiFi {

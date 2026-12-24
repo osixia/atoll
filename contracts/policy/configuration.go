@@ -80,6 +80,11 @@ type Computer struct {
 	// NetworkCertificate is the certificate of the computer for the
 	// enterprise networks that ask for one, in PEM (network_certificate.go).
 	NetworkCertificate *Setting[string] `json:"networkCertificate,omitempty"`
+	// FixedAddresses are the fixed addresses of the computer
+	// (addresses.go), which the MDM alone gives (LocalizeComputer);
+	// LocalAddresses false forbids the person to enter one. Absent: allowed.
+	FixedAddresses *Setting[[]FixedAddress] `json:"fixedAddresses,omitempty"`
+	LocalAddresses *Setting[bool]           `json:"localAddresses,omitempty"`
 	// BatteryWarning and BatteryShutdown are the charges, in percent, at
 	// which the battery is low and the computer turns off (battery.go).
 	BatteryWarning  *Setting[int] `json:"batteryWarning,omitempty"`
@@ -161,6 +166,9 @@ func (p Computer) Validate() error {
 		return err
 	}
 	if err := p.validateNetworkCertificate(); err != nil {
+		return err
+	}
+	if err := p.validateFixedAddresses(); err != nil {
 		return err
 	}
 	if err := p.validateMemoryReserve(); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"reflect"
 	"strings"
 	"time"
 
@@ -96,7 +97,11 @@ func (m *Manager) network(n *netvmv1.Network, c *netvmv1.Connection, refused map
 		r.Refused = m.refusedName[string(n.Ssid)]
 		return r
 	}
-	r.Saved, r.Refused, r.Address = true, refused[c.Id], wiredAddress(c.Address)
+	r.Saved, r.Refused = true, refused[c.Id]
+	rules := m.rules()
+	given := rules.wifiAddress(n.Ssid)
+	address, fromMDM := rules.address(given, c.Address, c.Automatic)
+	r.Address, r.AddressGiven, r.AddressClosed = wiredAddress(address), fromMDM, rules.addressRefusal(given) != nil
 	if a := m.status.Active; a != nil && a.Connection == c.Id {
 		r.Active = a.State == netvmv1.ActiveState_ACTIVE_STATE_CONNECTED
 		r.Connecting = a.State == netvmv1.ActiveState_ACTIVE_STATE_CONNECTING
@@ -330,9 +335,18 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 	// The answer of the VM comes after its 45 s at most: the interface
 	// follows the state meanwhile.
 	go func() {
-		f, err := m.Run(context.WithoutCancel(ctx), func(c *netvmv1.Command) {
-			c.Action = &netvmv1.Command_Connect{Connect: &netvmv1.Connect{Connection: id}}
-		})
+		connect := func() (netvmv1.Failure, error) {
+			return m.Run(context.WithoutCancel(ctx), func(c *netvmv1.Command) {
+				c.Action = &netvmv1.Command_Connect{Connect: &netvmv1.Connect{Connection: id}}
+			})
+		}
+		before := m.rules().wifiAddress(login.Ssid)
+		f, err := connect()
+		// The MDM changed the address meanwhile: the VM left the network to
+		// take it, which says nothing of the password. Once more.
+		if err == nil && f != netvmv1.Failure_FAILURE_UNSPECIFIED && f != netvmv1.Failure_FAILURE_REFUSED && !reflect.DeepEqual(before, m.rules().wifiAddress(login.Ssid)) {
+			f, err = connect()
+		}
 		// Accepted, the password is kept, even when the network gives no
 		// address, the sign-in done; otherwise the former one comes back, or
 		// the new network is forgotten.
@@ -426,7 +440,11 @@ func (m *Manager) ConfigureWiFi(ctx context.Context, ssid []byte, w *agentv1.Wir
 	err := m.change(func(c *netvmv1.Config) error {
 		for _, n := range c.Connections {
 			if string(n.Ssid) == string(ssid) {
-				n.Address = address
+				given := m.rules().wifiAddress(ssid)
+				if err := m.rules().addressRefusal(given); err != nil {
+					return err
+				}
+				n.Address, n.Automatic = address, address == nil && given != nil
 				return nil
 			}
 		}

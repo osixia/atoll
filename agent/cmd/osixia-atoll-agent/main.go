@@ -265,6 +265,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	policies.OnEveryone(people.everyone)
 	// In an added session, the person of the account served, found again
 	// (ARCHITECTURE.md 2.1); one not made yet is made when its Osixia Atoll
 	// session first asks something (withAccountPerson below), none before:
@@ -373,7 +374,7 @@ func main() {
 	// The rules of the network VM: those of the policy once a space is
 	// open, every card and the Wi-Fi off before.
 	netRules := func() netvm.Rules {
-		r := networkRules(policies.Effective(person()))
+		r := addressRules(networkRules(policies.Effective(person())), policies.ShownComputer())
 		if !spaceOpen() {
 			r.ForbidWiFi, r.ForbidCable, r.ForbidRelayed = true, true, true
 		}

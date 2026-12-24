@@ -507,6 +507,8 @@ func ResolvePolicy(local Policy, m *MDMLayer[Policy]) Policy {
 // ResolvePolicy.
 func ResolveComputer(local Computer, m *MDMLayer[Computer]) Computer {
 	local.Locked = nil
+	// Whatever the local file says, the MDM alone gives them.
+	local.FixedAddresses = nil
 	if m == nil {
 		local.Lifted = nil
 		return local
@@ -685,10 +687,18 @@ const localAdministration = "localAdministration"
 var ErrOnlyByMDM = errors.New("Seul le MDM de votre organisation peut fermer l’administration de cet ordinateur.")
 
 // LocalizeComputer is LocalizePolicy for the configuration of the
-// computer. The setting the MDM alone gives never becomes the
-// administrator's: refused, or left out of an import.
+// computer. The settings the MDM alone gives never become the
+// administrator's: refused, or left out of an import, which neither gives
+// fixed addresses nor lifts those of the MDM.
 func LocalizeComputer(former, asked Computer, m *MDMLayer[Computer], mode WriteMode) (Computer, error) {
+	if mode == Import {
+		asked.FixedAddresses = ResolveComputer(former, m).FixedAddresses
+	}
+	former.FixedAddresses = nil
 	next, err := localizeComputer(former, asked, m, mode)
+	if err == nil && next.FixedAddresses != nil {
+		return Computer{}, ErrAddressesOnlyByMDM
+	}
 	if err == nil && next.LocalAdministration != nil {
 		if mode == Administer {
 			return Computer{}, ErrOnlyByMDM

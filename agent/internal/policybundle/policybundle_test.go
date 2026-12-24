@@ -219,3 +219,17 @@ func TestPolicySecrets(t *testing.T) {
 		t.Fatalf("Wi-Fi chosen: %+v", wifi)
 	}
 }
+
+// The fixed addresses come from the MDM alone: a folder with some is refused.
+func TestFixedAddressesRefused(t *testing.T) {
+	archive := func(computer string) error {
+		_, err := parseArchive([]byte(`{"purpose":"restore","baseState":false,"computer":` + computer + `}`))
+		return err
+	}
+	if err := archive(`{"localAddresses":{"value":false}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive(`{"fixedAddresses":{"value":[{"anyCard":true,"address":"192.168.1.20","mask":24}]}}`); err != policy.ErrAddressesOnlyByMDM {
+		t.Fatalf("fixed addresses: %v", err)
+	}
+}

@@ -228,6 +228,10 @@ type Manager struct {
 	// cardsOff are the cards the VM reports that it was last told off
 	// (offCards).
 	cardsOff []string
+	// cards are the Ethernet cards the VM last reported, by MAC address,
+	// kept while it starts again; givenCards, those it was last given its
+	// addresses for (keepAddresses).
+	cards, givenCards []string
 	// lent are the cards of the devices lent to the computer, relayed while
 	// they last (lent.go).
 	lent []LentCard
@@ -470,7 +474,7 @@ func (m *Manager) save(n *netvmv1.Connection, tried bool, checked *Rules) (strin
 					m.try(old.Id, old)
 				}
 				if n.Address == nil {
-					n.Address = old.Address
+					n.Address, n.Automatic = old.Address, old.Automatic
 				}
 				// A network known to offer WPA3 keeps it.
 				n.Id, n.Wpa3 = old.Id, n.Wpa3 || old.Wpa3 && n.Security == netvmv1.Security_SECURITY_PERSONAL
@@ -885,7 +889,9 @@ func (m *Manager) follow(ctx context.Context) error {
 				m.inRange[string(n.Ssid)] = true
 			}
 			m.plugged = map[string]bool{}
+			m.cards = nil
 			for _, e := range b.Status.Ethernet {
+				m.cards = append(m.cards, e.Mac)
 				if e.Carrier {
 					m.plugged[e.Mac] = true
 				}
@@ -924,6 +930,7 @@ func (m *Manager) follow(ctx context.Context) error {
 				m.Changed()
 			}
 			m.keepCardsOff()
+			m.keepAddresses()
 			m.keepCertificate()
 			m.learnWPA3(b.Status)
 			m.forgetNames(ctx, b.Status)
@@ -1069,9 +1076,9 @@ func (m *Manager) markOf(id string, parts ...string) []byte {
 // given is what the VM may know of the configuration c, secrets included:
 // without the open networks when they are forbidden, the weak ones refused
 // by the VM itself when they are, the relayed cards and the network adapters
-// on USB off when they are forbidden, and the captive portal test of the
-// policy. The store keeps them all, for the day they are allowed. It takes
-// m.mu.
+// on USB off when they are forbidden, the fixed addresses as the MDM gives
+// and allows them (address.go), and the captive portal test of the policy.
+// The store keeps them all, for the day they are allowed. It takes m.mu.
 func (m *Manager) given(c *netvmv1.Config) *netvmv1.Config {
 	r := m.rules()
 	c = proto.Clone(c).(*netvmv1.Config)
@@ -1084,16 +1091,17 @@ func (m *Manager) given(c *netvmv1.Config) *netvmv1.Config {
 	defer m.withCertificate(c, r)
 	// osixia-atoll-agent's own marks.
 	c.Proposed = nil
-	c.Wired = slices.DeleteFunc(c.Wired, func(w *netvmv1.Wired) bool {
+	for _, w := range c.Wired {
 		if a := r.Cable; a != nil && invalidLogin(w.Enterprise, a.Method, a.Domain, a.Authority, a.Imposed) {
 			w.Enterprise = nil
 		}
 		if w.Enterprise != nil {
 			w.Enterprise.FollowsPolicy = false
 		}
-		return w.Enterprise == nil && w.Address == nil
-	})
+	}
 	m.mu.Lock()
+	m.givenCards = m.cards
+	giveAddresses(c, r, m.cards)
 	off := m.offCards(r)
 	m.cardsOff = off
 	if r.ForbidRelayed || r.ForbidCable {
@@ -1182,6 +1190,12 @@ type Rules struct {
 	// of wifiNetworks and networkKinds), said by their refusals; empty:
 	// the administrator.
 	OrgBy, OnlyOrgBy string
+	// Addresses are the fixed addresses the MDM gives this computer,
+	// NoOwnAddress forbids the person to enter one, as set by
+	// NoOwnAddressBy (address.go).
+	Addresses      []OrgAddress
+	NoOwnAddress   bool
+	NoOwnAddressBy string
 }
 
 // rules are the rules of the moment.

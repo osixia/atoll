@@ -81,6 +81,9 @@ func validateConfig(c *netvmv1.Config, given bool) error {
 	}
 	ids, ssids := map[string]bool{}, map[string]bool{}
 	for _, n := range c.Connections {
+		if given && n.Automatic {
+			return fmt.Errorf("connection %s: choice of the person given", n.Id)
+		}
 		if !vpnvm.ValidID(n.Id) || ids[n.Id] {
 			return fmt.Errorf("connection identifier %q", n.Id)
 		}
