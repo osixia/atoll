@@ -128,7 +128,13 @@ func (f *fakeRoot) run(_ context.Context, stdin []byte, name string, args ...str
 		if public := flagValue(args, "--tpm2-public-key"); public != "" {
 			b, _ := os.ReadFile(public)
 			block, _ := pem.Decode(b)
-			f.slots[f.free()] = rootSlot{pcr7: strings.TrimPrefix(pcrs, "7"), key: string(block.Bytes), srk: f.storageKey()}
+			lock := rootSlot{pcr7: strings.TrimPrefix(pcrs, "7"), key: string(block.Bytes), srk: f.storageKey()}
+			for _, slot := range f.slots {
+				if slot.pcr7 == lock.pcr7 && slot.key == lock.key {
+					return nil, nil // "already enrolled, executing no operation"
+				}
+			}
+			f.slots[f.free()] = lock
 		} else if pcrs == "" && !slices.Contains(args, "--tpm2-public-key=") {
 			// The public key systemd-stub left in /run/systemd, taken by
 			// default: neither a provisional lock nor a signed one.
