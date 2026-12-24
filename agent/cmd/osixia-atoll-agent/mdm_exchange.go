@@ -71,6 +71,8 @@ type mdmClient struct {
 	problem                  mdmSyncProblem
 	stop                     context.CancelFunc
 	listeners                []func()
+	// spaceMu orders the readings of the space (followSpace).
+	spaceMu sync.Mutex
 }
 
 // openMDMClient completes c, its parts given, with what it kept at path.
@@ -143,6 +145,15 @@ func (c *mdmClient) ask(person bool) {
 	if shown {
 		c.tell()
 	}
+}
+
+// followSpace is spaceMoved for what open says now: read by one change at a
+// time, so that one that read the space before it closed never opens the
+// exchanges after.
+func (c *mdmClient) followSpace(open func() bool) {
+	c.spaceMu.Lock()
+	defer c.spaceMu.Unlock()
+	c.spaceMoved(open())
 }
 
 // spaceMoved follows the space of the person: opened, an exchange; closed,
@@ -245,6 +256,8 @@ func (c *mdmClient) once(ctx context.Context) {
 		var busy mdmBusyError
 		if errors.As(err, &busy) {
 			c.notBefore = now.Add(min(max(busy.After, mdmSpacing), mdmMaxBusy))
+			// Asked meanwhile, not shown under way as long.
+			c.byPerson = false
 		}
 		c.due = now.Add(shifted(wait))
 		if c.due.Before(c.notBefore) {

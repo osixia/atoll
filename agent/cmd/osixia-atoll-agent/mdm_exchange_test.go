@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1154,4 +1155,96 @@ func TestMDMExchangeSourceRemoved(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("still waits for the source removed")
 	}
+}
+
+// Locked while another change still reads the space as open: the exchanges
+// stay closed, whichever ends last.
+func TestMDMExchangeFollowsSpace(t *testing.T) {
+	x := exchanging(t)
+	var open atomic.Bool
+	open.Store(true)
+	reading, read := make(chan struct{}), make(chan struct{})
+	var after atomic.Bool
+	space := func() bool {
+		now := open.Load()
+		if !after.Swap(true) {
+			close(reading)
+			<-read
+		}
+		return now
+	}
+	var changes sync.WaitGroup
+	changes.Go(func() { x.client.followSpace(space) })
+	<-reading
+	open.Store(false)
+	changes.Go(func() { x.client.followSpace(space) })
+	// The second would pass the first here.
+	time.Sleep(20 * time.Millisecond)
+	close(read)
+	changes.Wait()
+	if _, due := x.client.next(); due {
+		t.Fatal("exchanges go on, the space locked")
+	}
+}
+
+// heldLock is the lock of the imports, held; taken counts who asked for it.
+type heldLock struct {
+	free  chan struct{}
+	asked atomic.Int32
+}
+
+func (l *heldLock) Lock()   { l.asked.Add(1); <-l.free }
+func (l *heldLock) Unlock() { l.free <- struct{}{} }
+
+// An export or an import under way, or an answer full of people, holds the
+// exchanges, and so the next revocation, no longer than for one.
+func TestMDMExchangeAdditionsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		x := exchanging(t)
+		lock := &heldLock{free: make(chan struct{}, 1)}
+		x.additions.lock = lock
+		x.mdm.answer = func(_ *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) {
+			for range 5 {
+				a.Additions = append(a.Additions, []byte("noise"))
+			}
+		}
+		before := time.Now()
+		x.sync(nil)
+		if held := time.Since(before); held > mdmAdditionTime || len(x.refusals()) != 0 {
+			t.Errorf("held %v, %v", held, x.refusals())
+		}
+		lock.free <- struct{}{}
+		synctest.Wait()
+		lock.asked.Store(0)
+		x.mdm.answer = func(_ *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) { a.Additions = make([][]byte, 5000) }
+		x.sync(nil)
+		if n := lock.asked.Load(); n != maxMDMAdditions {
+			t.Errorf("%d additions tried", n)
+		}
+	})
+}
+
+// Asked while the MDM answers that it is busy, nothing is shown under way
+// for the hour it is left alone.
+func TestMDMExchangeBusyNotShown(t *testing.T) {
+	x := exchanging(t)
+	c := x.client
+	c.spaceMoved(true)
+	x.mdm.fail = mdmBusyError{After: time.Hour}
+	c.transport = askingMDM{x.web, c}
+	c.once(t.Context())
+	if s := c.Status(); s.Running || s.Problem != mdmSyncUnreachable {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// askingMDM is asked for another exchange during each.
+type askingMDM struct {
+	*fakeWeb
+	c *mdmClient
+}
+
+func (w askingMDM) Exchange(ctx context.Context, origin string, authority []byte, certificate func(*ecdsa.PublicKey) ([]byte, error), sealed []byte) ([]byte, error) {
+	w.c.Sync()
+	return w.fakeWeb.Exchange(ctx, origin, authority, certificate, sealed)
 }
