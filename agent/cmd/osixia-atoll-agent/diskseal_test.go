@@ -243,7 +243,7 @@ func TestFirstStartWithoutSecureBoot(t *testing.T) {
 		if b, err := os.ReadFile(s.mark); err != nil || len(b) != 0 {
 			t.Fatalf("mark: %q %v", b, err)
 		}
-		note, lock := index(f.ran, "cryptsetup token import"), index(f.ran, "systemd-cryptenroll --unlock-key-file="+s.locks.key+" --tpm2-device=auto --tpm2-pcrs= /dev/vda2")
+		note, lock := index(f.ran, "cryptsetup token import --json-file"), index(f.ran, "systemd-cryptenroll --unlock-key-file="+s.locks.key+" --tpm2-device=auto --tpm2-pcrs= --tpm2-public-key= /dev/vda2")
 		if !(index(f.ran, "TPM2_Clear") < lock && lock < note && note < index(f.ran, "systemd-cryptenroll --wipe-slot=0 ")) {
 			t.Fatalf("%q", f.ran)
 		}
@@ -277,7 +277,7 @@ func TestFirstStartPowerCuts(t *testing.T) {
 	for _, sb := range []byte{0, 1} {
 		cuts := []string{"cryptsetup open --test-passphrase", "TPM2_Clear", "systemd-cryptenroll --unlock-key-file", "systemd-cryptenroll --wipe-slot", "TPM2_ClearControl"}
 		if sb == 0 {
-			cuts = append(cuts, "cryptsetup token import")
+			cuts = append(cuts, "cryptsetup token import --token-id", "cryptsetup token import --json-file")
 		}
 		for _, cut := range cuts {
 			for _, powerCut := range []bool{true, false} {
@@ -288,7 +288,7 @@ func TestFirstStartPowerCuts(t *testing.T) {
 				sealDisks(context.Background(), s)
 				f.cut = ""
 				lost := !f.tpmOpens(f.slots)
-				if lost != (cut == "systemd-cryptenroll --unlock-key-file") {
+				if lost != (cut == "systemd-cryptenroll --unlock-key-file" || cut == "cryptsetup token import --token-id") {
 					t.Fatalf("sb %d, %s: root lost %v: %+v", sb, cut, lost, f.slots)
 				}
 				if lost && powerCut {
@@ -296,7 +296,7 @@ func TestFirstStartPowerCuts(t *testing.T) {
 				}
 				sealDisks(context.Background(), s)
 				clears := 1
-				if cut == "systemd-cryptenroll --unlock-key-file" || cut == "cryptsetup token import" {
+				if cut == "systemd-cryptenroll --unlock-key-file" || strings.HasPrefix(cut, "cryptsetup token import") {
 					clears = 2
 				}
 				checkCleared(t, tpm, f, copied, sb == 1, clears)
