@@ -37,6 +37,13 @@ const (
 	isletUpdatesRetry = 15 * time.Minute
 )
 
+// firstSearchWait bounds how long the first search after the start of the
+// interface waits for Internet: the space just opened, the computer is often
+// still joining its network, and a search failed there only comes back a
+// minute later (ARCHITECTURE.md 13.3, « Quand chercher »). Past it, the
+// search is made as is. A variable for the tests.
+var firstSearchWait = 2 * time.Minute
+
 // IsletUpdate is a new version for the page Mises à jour.
 type IsletUpdate struct {
 	ID      string `json:"id"`
@@ -90,6 +97,9 @@ type isletUpdater struct {
 	checking    bool
 	wake        chan struct{}
 	planChanged chan struct{}
+	// online is told Internet reached, while the first search waits for it;
+	// nil otherwise.
+	online      chan struct{}
 	downloading string
 }
 
@@ -126,6 +136,7 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 			expiry.Stop()
 		}
 	}()
+	first := true
 	for {
 		select {
 		case <-ctx.Done():
@@ -170,7 +181,14 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 			}
 			// A scheduled download is revalidated against the sources.
 		case <-timer.C:
+			if first {
+				a.awaitInternet(ctx, wake)
+			}
 		case <-wake:
+		}
+		first = false
+		if ctx.Err() != nil {
+			return
 		}
 		a.setIsletUpdatesChecking("islets")
 		ended := a.checkIsletUpdates(ctx) != isletUpdatesRetry
@@ -187,6 +205,64 @@ func (a *App) followIsletUpdates(ctx context.Context) {
 		a.setIsletPlan(plan)
 		delay, rescheduled = a.nextSearchIn()
 		timer.Reset(delay)
+	}
+}
+
+// awaitInternet waits until the computer reaches Internet, told by the
+// change of its network, a search asked (wake), firstSearchWait or the end
+// of ctx; not at all when it does already.
+func (a *App) awaitInternet(ctx context.Context, wake <-chan struct{}) {
+	u := &a.isletUpdates
+	online := make(chan struct{}, 1)
+	// Followed before the state is read: no change is missed between them.
+	u.mu.Lock()
+	u.online = online
+	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		u.online = nil
+		u.mu.Unlock()
+	}()
+	if !a.offline() {
+		return
+	}
+	limit := time.NewTimer(firstSearchWait)
+	defer limit.Stop()
+	select {
+	case <-ctx.Done():
+	case <-online:
+	case <-wake:
+	case <-limit.C:
+	}
+}
+
+// offline tells whether the computer is known not to reach Internet; on our
+// ISO, also when its network has not said yet.
+func (a *App) offline() bool {
+	if a.Settings == nil {
+		return false
+	}
+	switch a.Settings.Snapshot().Internet {
+	case "full":
+		return false
+	case "":
+		return a.onISO()
+	}
+	return true
+}
+
+// tellOnline ends the wait of awaitInternet once Internet is reached.
+func (a *App) tellOnline() {
+	u := &a.isletUpdates
+	u.mu.Lock()
+	online := u.online
+	u.mu.Unlock()
+	if online == nil || a.offline() {
+		return
+	}
+	select {
+	case online <- struct{}{}:
+	default:
 	}
 }
 
@@ -328,12 +404,12 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 			return isletUpdatesRetry
 		}
 	}
-	a.showIsletUpdates(plan, all, used, incomplete && mode == onlineSearch)
+	a.showIsletUpdates(plan, all, used, incomplete)
 	if mode == cachedSearch {
 		return isletUpdatesEvery
 	}
 	next := isletUpdatesEvery
-	if incomplete && mode == onlineSearch || !systemOK {
+	if incomplete || !systemOK {
 		next = isletUpdatesRetry
 	}
 	// The plan of the downloads holds the base updates and the renewals the
@@ -378,10 +454,13 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 // publisher, as a pull of Docker: another version than its own, older too
 // when the publisher tagged it so; in the catalog its publisher signed
 // last, when several are read, which osixia-atoll-agent verifies again, and what
-// is to download for it.
+// is to download for it. It also tells whether the search is incomplete: a
+// new version left out with its catalog, too large for osixia-atoll-agent to
+// verify, or online, an islet whose catalog could not be read.
 func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.IsletUpdateCandidate, mode searchSource) ([]found, bool) {
 	best := map[string]found{}
 	verified := map[string]bool{}
+	tooLarge := false
 	type installed struct{ arch, keyID string }
 	records := map[string]installed{}
 	if a.Islets != nil {
@@ -408,6 +487,8 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 		}
 		c := s.Catalog
 		signer := isletfile.SignerID(s.Signature)
+		signed := agentclient.SignedCatalog{Catalog: s.Raw, Signature: s.Signature}
+		fits := signed.Fits()
 		for _, k := range candidates {
 			record, ok := records[k.Environment]
 			if !ok || c.Publisher != k.Publisher || record.keyID != signer {
@@ -424,13 +505,18 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			if i < 0 || c.Items[i].Version == k.Version {
 				continue
 			}
+			if !fits {
+				log.Printf("islet updates: %s: the catalog of %s is too large to verify", k.Environment, c.Publisher)
+				tooLarge = true
+				continue
+			}
 			if f, ok := best[k.Environment]; ok && !c.Generated.After(f.c.Generated) {
 				continue
 			}
 			it := c.Items[i]
 			size := a.sizeWithParents(c, it)
 			best[k.Environment] = found{candidate: k, offer: agentclient.IsletUpdateOffer{Environment: k.Environment, Version: it.Version, Size: size}, src: src.Source, c: c,
-				signed: agentclient.SignedCatalog{Catalog: s.Raw, Signature: s.Signature}, item: it}
+				signed: signed, item: it}
 		}
 	}
 	var out []found
@@ -439,7 +525,7 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			out = append(out, f)
 		}
 	}
-	return out, len(verified) != len(candidates)
+	return out, tooLarge || mode == onlineSearch && len(verified) != len(candidates)
 }
 
 func (a *App) isletStopped(id string) bool {

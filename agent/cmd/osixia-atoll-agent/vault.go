@@ -285,6 +285,13 @@ func (v *vaults) refresh(ctx context.Context) {
 	if v.known {
 		return
 	}
+	// Nobody chosen yet, or her account not served: no vault to ask about.
+	// The service would refuse it, started for nothing at each response
+	// (« Qui êtes-vous ? »); asked once she is (Forget).
+	if v.person() == "" || v.account() == 0 {
+		v.unavailable()
+		return
+	}
 	response, err := v.call(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_STATE, Uid: v.account(), Person: v.person()})
 	if err != nil || response.GetOutcome() != vaultv1.Outcome_OUTCOME_DONE || response.Open && !response.Exists {
 		if err != nil {
@@ -1256,6 +1263,7 @@ var lockedActions = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_DEFER_ISLET_UPDATES:    true,
 	agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW:   true,
 	agentv1.Action_ACTION_SYNCHRONIZE_MDM:        true,
+	agentv1.Action_ACTION_ASK_ASSISTANCE:         true,
 	agentv1.Action_ACTION_REVERT_ISLET:           true,
 	agentv1.Action_ACTION_DROP_PREVIOUS_ISLET:    true,
 	agentv1.Action_ACTION_COMMIT_ISLET_UPDATE:    true,

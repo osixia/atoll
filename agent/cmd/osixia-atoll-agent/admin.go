@@ -3,14 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"sync/atomic"
-	"time"
 
 	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
-	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -62,11 +61,17 @@ func reserved(r *agentv1.Request) bool {
 	return false
 }
 
-// refusedReserved is errReserved, or why the mode cannot open while the
-// organisation allows no administration here (admin.CloseWhen).
+// refusedReserved is errReserved, or why the mode cannot open: the
+// organisation allows no administration here (admin.CloseWhen), or has not
+// confirmed the first code (admin.ManagedWhen).
 func refusedReserved() error {
-	if a := imputation.Load(); a != nil && *a != nil && (*a).Closed() {
-		return admin.ErrClosed
+	if a := imputation.Load(); a != nil && *a != nil {
+		switch s := (*a).State(); {
+		case s.Closed:
+			return admin.ErrClosed
+		case s.Awaiting:
+			return admin.ErrAwaiting
+		}
 	}
 	return errReserved
 }
@@ -107,6 +112,8 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 				response = snapshot(ctx, errCodeRequired)
 			} else if s.Closed {
 				response = snapshot(ctx, admin.ErrClosed)
+			} else if s.Awaiting {
+				response = snapshot(ctx, admin.ErrAwaiting)
 			} else {
 				response = snapshot(ctx, errReserved)
 			}
@@ -116,7 +123,7 @@ func withAdmin(call func(context.Context, *agentv1.Request) *agentv1.Response, a
 			response = call(ctx, r)
 		}
 		s := a.State()
-		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired, Closed: s.Closed}
+		response.Admin = &agentv1.AdminState{Protected: s.Protected, Open: s.Open, CodeRequired: s.CodeRequired, Closed: s.Closed, Awaiting: s.Awaiting}
 		if !s.Until.IsZero() {
 			response.Admin.Until = s.Until.Unix()
 		}
@@ -146,19 +153,15 @@ func codeRequiredBy(policies *policystore.Store) func() bool {
 }
 
 // mdmEncryptionKey is the encryption key of the MDM that manages the
-// computer, from the organization file kept with its documents; nil
-// without an MDM, or without that file.
-func mdmEncryptionKey(policies *policystore.Store) []byte {
+// computer, from the organization file it follows (mdmOrganization); nil
+// without an MDM.
+func mdmEncryptionKey(policies *policystore.Store, organizationDir string) []byte {
 	if !policies.Managed() {
 		return nil
 	}
-	raw := policies.MDMFile()
-	if raw == nil {
-		return nil
-	}
-	// Checked when it came; read again by its chain alone.
-	file, err := orgfile.Read(raw, time.Time{})
-	if err != nil || file.Mdm == nil {
+	file, err := mdmOrganization(policies, organizationDir)
+	if err != nil {
+		log.Printf("encryption key of the MDM: %v", err)
 		return nil
 	}
 	return file.Mdm.EncryptionKey

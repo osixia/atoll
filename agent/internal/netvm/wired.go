@@ -14,6 +14,7 @@ import (
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The settings of an Ethernet card instead of the automatic (ARCHITECTURE.md
@@ -21,13 +22,6 @@ import (
 // account of an enterprise network (802.1X), attached to the card by its
 // MAC address, as a cable has no name. osixia-atoll-agent alone checks them; the VM
 // receives them checked.
-
-// Bounds of a fixed address.
-const (
-	minBits      = 8
-	maxBits      = 30
-	maxStaticDNS = 3
-)
 
 // noAddressAfter is how long a plugged card waits for an address from the
 // network before the interface offers a fixed one, or an account.
@@ -52,7 +46,10 @@ func validateWired(list []*netvmv1.Wired, given bool) error {
 	cards := make([]string, len(list))
 	for i, w := range list {
 		cards[i] = w.Mac
-		if w.Address == nil && w.Enterprise == nil {
+		if given && w.Automatic {
+			return fmt.Errorf("Ethernet %s: choice of the person given", w.Mac)
+		}
+		if w.Address == nil && w.Enterprise == nil && !w.Automatic {
 			return fmt.Errorf("Ethernet %s: empty settings", w.Mac)
 		}
 		if w.Address != nil {
@@ -89,61 +86,9 @@ func validateWired(list []*netvmv1.Wired, given bool) error {
 	return nil
 }
 
-// validateStatic checks a fixed address: an ordinary IPv4 address of its
-// network, neither its first nor its last, a gateway of the same network or
-// none, a few ordinary resolvers.
+// validateStatic checks a fixed address (policy.ValidateStatic).
 func validateStatic(s *netvmv1.Static) error {
-	p, err := netip.ParsePrefix(s.Address)
-	if err != nil || !p.Addr().Is4() || p.Bits() < minBits || p.Bits() > maxBits || !ordinary(p.Addr()) || p.String() != s.Address {
-		return errors.New("address")
-	}
-	if !host(p, p.Addr()) {
-		return errors.New("address of its network")
-	}
-	if s.Gateway != "" {
-		g, err := netip.ParseAddr(s.Gateway)
-		if err != nil || !g.Is4() || g == p.Addr() || !host(p, g) || g.String() != s.Gateway {
-			return errors.New("gateway")
-		}
-	}
-	if len(s.Resolvers) > maxStaticDNS {
-		return errors.New("too many resolvers")
-	}
-	seen := map[string]bool{}
-	for _, r := range s.Resolvers {
-		a, err := netip.ParseAddr(r)
-		if err != nil || !a.Is4() || !ordinary(a) || a.String() != r || seen[r] {
-			return errors.New("resolver")
-		}
-		seen[r] = true
-	}
-	return nil
-}
-
-// ordinary refuses the addresses no card takes: unspecified, loopback, of a
-// link alone, of a group, broadcast or reserved (240.0.0.0/4).
-func ordinary(a netip.Addr) bool {
-	return a.IsValid() && !a.IsUnspecified() && !a.IsLoopback() && !a.IsLinkLocalUnicast() && !a.IsMulticast() &&
-		a.As4()[0] != 0 && a.As4()[0] < 240
-}
-
-// host tells whether a is an address of a device in p: neither the network
-// itself nor its broadcast.
-func host(p netip.Prefix, a netip.Addr) bool {
-	if !p.Contains(a) {
-		return false
-	}
-	first := p.Masked().Addr()
-	return a != first && a != last(p)
-}
-
-// last is the broadcast address of p.
-func last(p netip.Prefix) netip.Addr {
-	b := p.Masked().Addr().As4()
-	for i := p.Bits(); i < 32; i++ {
-		b[i/8] |= 0x80 >> (i % 8)
-	}
-	return netip.AddrFrom4(b)
+	return policy.ValidateStatic(s.Address, s.Gateway, s.Resolvers)
 }
 
 // staticOf reads a fixed address as the person writes it: the gateway, by
@@ -153,7 +98,7 @@ func staticOf(w *agentv1.WiredAddress) (*netvmv1.Static, error) {
 		return nil, errBadAddress
 	}
 	a, err := netip.ParseAddr(strings.TrimSpace(w.Address))
-	if err != nil || !a.Is4() || !ordinary(a) {
+	if err != nil || !policy.OrdinaryIPv4(a) {
 		return nil, errBadAddress
 	}
 	bits, ok := maskBits(w.Mask)
@@ -161,37 +106,33 @@ func staticOf(w *agentv1.WiredAddress) (*netvmv1.Static, error) {
 		return nil, errBadMask
 	}
 	p := netip.PrefixFrom(a, bits)
-	if !host(p, a) {
+	if !policy.HostOf(p, a) {
 		return nil, agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ADDRESS, "Cette adresse est celle du réseau lui-même : choisissez-en une autre, par exemple "+p.Masked().Addr().Next().Next().String()+".")
 	}
 	s := &netvmv1.Static{Address: p.String()}
 	if g := strings.TrimSpace(w.Gateway); g != "" {
 		gateway, err := netip.ParseAddr(g)
-		if err != nil || !gateway.Is4() || gateway == a || !host(p, gateway) {
+		if err != nil || !gateway.Is4() || gateway == a || !policy.HostOf(p, gateway) {
 			return nil, errBadGateway
 		}
 		s.Gateway = gateway.String()
-	} else if first := p.Masked().Addr().Next(); first != a {
-		s.Gateway = first.String()
 	}
 	for _, r := range w.Resolvers {
 		if r = strings.TrimSpace(r); r == "" {
 			continue
 		}
 		resolver, err := netip.ParseAddr(r)
-		if err != nil || !resolver.Is4() || !ordinary(resolver) {
+		if err != nil || !policy.OrdinaryIPv4(resolver) {
 			return nil, errBadDNS
 		}
 		if !slices.Contains(s.Resolvers, resolver.String()) {
 			s.Resolvers = append(s.Resolvers, resolver.String())
 		}
 	}
-	if len(s.Resolvers) > maxStaticDNS {
+	if len(s.Resolvers) > policy.MaxAddressDNS {
 		return nil, errBadDNS
 	}
-	if len(s.Resolvers) == 0 && s.Gateway != "" {
-		s.Resolvers = []string{s.Gateway}
-	}
+	s.Gateway, s.Resolvers = policy.CompleteStatic(p, s.Gateway, s.Resolvers)
 	if err := validateStatic(s); err != nil {
 		return nil, errBadAddress
 	}
@@ -202,7 +143,7 @@ func staticOf(w *agentv1.WiredAddress) (*netvmv1.Static, error) {
 func maskBits(mask string) (int, bool) {
 	mask = strings.TrimPrefix(strings.TrimSpace(mask), "/")
 	if n, err := strconv.Atoi(mask); err == nil && len(mask) <= 2 {
-		return n, n >= minBits && n <= maxBits
+		return n, n >= policy.MinAddressBits && n <= policy.MaxAddressBits
 	}
 	a, err := netip.ParseAddr(mask)
 	if err != nil || !a.Is4() {
@@ -214,7 +155,7 @@ func maskBits(mask string) (int, bool) {
 	for v&0x80000000 != 0 {
 		n, v = n+1, v<<1
 	}
-	return n, v == 0 && n >= minBits && n <= maxBits
+	return n, v == 0 && n >= policy.MinAddressBits && n <= policy.MaxAddressBits
 }
 
 // wiredAddress is what the interface shows of a fixed address.
@@ -240,8 +181,14 @@ func (m *Manager) ConfigureEthernet(mac string, w *agentv1.WiredSettings) error 
 			return err
 		}
 	}
+	rules := m.rules()
+	if w.Address != nil || w.Automatic {
+		if err := rules.addressRefusal(rules.cardAddress(mac)); err != nil {
+			return err
+		}
+	}
 	var login *netvmv1.Enterprise
-	cable := m.rules().Cable
+	cable := rules.Cable
 	if e := w.Enterprise; e != nil {
 		if e.Method > agentv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS {
 			return errBadAccount
@@ -282,11 +229,13 @@ func (m *Manager) ConfigureEthernet(mac string, w *agentv1.WiredSettings) error 
 		if i >= 0 {
 			s = proto.Clone(c.Wired[i]).(*netvmv1.Wired)
 		}
-		switch {
-		case address != nil:
-			s.Address = address
-		case w.Automatic:
-			s.Address = nil
+		if address != nil || w.Automatic {
+			// Checked again: the rules may have changed since.
+			given := m.rules().cardAddress(mac)
+			if err := m.rules().addressRefusal(given); err != nil {
+				return err
+			}
+			s.Address, s.Automatic = address, address == nil && given != nil
 		}
 		switch {
 		case login != nil:
@@ -300,7 +249,7 @@ func (m *Manager) ConfigureEthernet(mac string, w *agentv1.WiredSettings) error 
 		if i >= 0 {
 			c.Wired = slices.Delete(c.Wired, i, i+1)
 		}
-		if s.Address != nil || s.Enterprise != nil {
+		if s.Address != nil || s.Enterprise != nil || s.Automatic {
 			c.Wired = append(c.Wired, s)
 		}
 		// Applied again even unchanged: the card tries once more.
@@ -357,16 +306,17 @@ func (m *Manager) ethernetCard(e *netvmv1.Ethernet, now time.Time) *agentv1.Ethe
 		// Signed in to by the certificate of the computer: nothing to ask.
 		r.Certificate, r.AsksLogin, r.Refused = true, false, e.Refused
 	}
-	if w := own; w != nil {
-		r.Address = wiredAddress(w.Address)
-		if w.Enterprise != nil {
-			r.Identity = w.Enterprise.Identity
-			r.Refused = e.Refused
-		}
-		// The network does not let out by the fixed address: perhaps that of
-		// another network.
-		r.Unreachable = w.Address != nil && e.Connected && m.medium() == Wired &&
-			(m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_NONE || m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_LIMITED)
+	rules := m.rules()
+	given := rules.cardAddress(e.Mac)
+	address, fromMDM := rules.address(given, own.GetAddress(), own.GetAutomatic())
+	r.Address, r.AddressGiven, r.AddressClosed = wiredAddress(address), fromMDM, rules.addressRefusal(given) != nil
+	if own.GetEnterprise() != nil {
+		r.Identity = own.Enterprise.Identity
+		r.Refused = e.Refused
 	}
+	// The network does not let out by the fixed address: perhaps that of
+	// another network.
+	r.Unreachable = address != nil && e.Connected && m.medium() == Wired &&
+		(m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_NONE || m.status.Connectivity == netvmv1.Connectivity_CONNECTIVITY_LIMITED)
 	return r
 }

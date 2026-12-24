@@ -53,6 +53,10 @@ type Network struct {
 	// last time; Address is its fixed address, none for the automatic.
 	NoAddress bool             `json:"noAddress,omitempty"`
 	Address   *EthernetAddress `json:"address,omitempty"`
+	// AddressGiven: the MDM gives Address; AddressClosed: the person neither
+	// enters one nor goes back to the automatic.
+	AddressGiven  bool `json:"addressGiven,omitempty"`
+	AddressClosed bool `json:"addressClosed,omitempty"`
 }
 
 // EnterpriseServer is how an enterprise network checks its sign-in: the
@@ -195,6 +199,9 @@ type EthernetInterface struct {
 	// Certificate: its network asks for the certificate of this computer,
 	// nothing of the person.
 	Certificate bool `json:"certificate,omitempty"`
+	// As for a Wi-Fi network (Network).
+	AddressGiven  bool `json:"addressGiven,omitempty"`
+	AddressClosed bool `json:"addressClosed,omitempty"`
 }
 
 // EthernetAddress is a fixed IPv4 address, as written: the mask as a length

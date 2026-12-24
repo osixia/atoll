@@ -107,6 +107,9 @@ func read(raw []byte, now time.Time, at orgca.At) (*File, error) {
 	if len(org.AdministratorCode) != 0 && (len(org.AdministratorCode) != administratorCodeSize || org.Mdm != nil) {
 		return nil, ErrInvalid
 	}
+	if org.Plan != nil && !validPlan(org.Plan) {
+		return nil, ErrInvalid
+	}
 	return f, nil
 }
 

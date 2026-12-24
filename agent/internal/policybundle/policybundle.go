@@ -4,9 +4,9 @@
 // with FileExt. The policy holds secrets, the passwords of the Wi-Fi of the
 // organisation: protected by its own generated code or chosen password,
 // it is sealed, its files with it; without, it is in
-// clear, which the person was told. With an MDM, it will be signed by the
-// MDM and sealed for one computer (Protection "mdm", refused until the
-// computer has its identity). What comes from a key is not trusted: decoded
+// clear, which the person was told. The folder an MDM signs and seals for
+// one computer (Protection "mdm") has other contents: contracts/enrollment
+// makes and reads it (ReadFolder). What comes from a key is not trusted: decoded
 // strictly, its files checked by their print.
 package policybundle
 
@@ -15,11 +15,8 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/osixia/atoll/agent/internal/secretcode"
 	"io"
 	"slices"
@@ -27,30 +24,32 @@ import (
 	"golang.org/x/crypto/argon2"
 
 	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/enrollment"
+	"github.com/osixia/atoll/contracts/orgfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
 // Names in the folder of an export.
 const (
-	FileName = "osixia-atoll.policy"
-	FileExt  = ".file"
+	FileName = orgfile.ExportManifest
+	FileExt  = enrollment.FolderFileExt
 	// DirPrefix begins the name of the folder, followed by the date.
 	DirPrefix = "osixia-atoll-policy-"
 )
 
 // Format is the version of the file: a file of a newer one is refused, for
 // an older Osixia Atoll cannot know what it would leave out.
-const Format = 3
+const Format = enrollment.FolderFormat
 
 // MaxFile bounds the file of the policy, its logo included.
-const MaxFile = 2 << 20
+const MaxFile = orgfile.MaxExportManifest
 
 // The ways a file is protected.
 const (
 	None      = "none"
 	Password  = "password"
 	Generated = "generated-code"
-	MDM       = "mdm"
+	MDM       = enrollment.FolderProtection
 )
 
 // The derivation of the key from the password: Argon2id as the code of the
@@ -75,9 +74,10 @@ var (
 	ErrWrongPassword = errors.New("Ce mot de passe n’ouvre pas ce fichier.")
 	ErrOld           = errors.New("Cet export utilise un ancien format : refaites-le depuis l’ordinateur d’origine.")
 	ErrNewer         = errors.New("Ce fichier vient d’une version plus récente d’Osixia Atoll : mettez d’abord cet ordinateur à jour.")
-	ErrMDM           = errors.New("Ce fichier vient d’une organisation : cet ordinateur ne peut pas encore le lire.")
-	errInvalid       = errors.New("Ce fichier n’est pas une politique d’Osixia Atoll.")
-	errFile          = errors.New("Un fichier de cette politique n’est pas celui qu’elle désigne.")
+	// ErrMDM: a folder of an MDM, which enrollment.ReadFolder reads.
+	ErrMDM     = errors.New("Ce dossier vient d’une organisation : seul l’ordinateur auquel elle le destine peut le lire.")
+	errInvalid = errors.New("Ce fichier n’est pas une politique d’Osixia Atoll.")
+	errFile    = errors.New("Un fichier de cette politique n’est pas celui qu’elle désigne.")
 )
 
 type envelope struct {
@@ -126,11 +126,8 @@ func sealer(password string, k kdf) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// The data the seals bind to: a file is that of its print only.
-func policyAAD(protection string) []byte {
-	return []byte("osixia-atoll policy " + fmt.Sprint(Format) + " " + protection)
-}
-func fileAAD(print string) []byte { return []byte("osixia-atoll file " + print) }
+// The data the seals bind to.
+func policyAAD(protection string) []byte { return enrollment.FolderAAD(protection) }
 
 // Seal writes p as the file of an export, sealed by password unless it is
 // empty, generated telling it uses a freshly generated code; the Bundle
@@ -201,14 +198,7 @@ func SealArchive(a Archive, password string, generated bool) ([]byte, *Bundle, e
 // SealFile gives the file of print as it goes in the folder: sealed with
 // the policy, or as it is.
 func (b *Bundle) SealFile(print string, data []byte) ([]byte, error) {
-	if b.aead == nil {
-		return data, nil
-	}
-	nonce := make([]byte, b.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return b.aead.Seal(nonce, nonce, data, fileAAD(print)), nil
+	return enrollment.SealFolderFile(b.aead, print, data)
 }
 
 // Open reads the file of an export, with password when it is protected,
@@ -220,7 +210,8 @@ func Open(data []byte, password string) (*Bundle, error) {
 		return nil, errInvalid
 	}
 	var head struct {
-		Format int `json:"format"`
+		Format     int    `json:"format"`
+		Protection string `json:"protection"`
 	}
 	if err := json.Unmarshal(data, &head); err != nil || head.Format < 1 {
 		return nil, errInvalid
@@ -230,6 +221,9 @@ func Open(data []byte, password string) (*Bundle, error) {
 	}
 	if head.Format > Format {
 		return nil, ErrNewer
+	}
+	if head.Protection == MDM {
+		return nil, ErrMDM
 	}
 	var e envelope
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -272,8 +266,6 @@ func Open(data []byte, password string) (*Bundle, error) {
 			return nil, ErrWrongPassword
 		}
 		b.aead, b.Protected, b.GeneratedCode, b.sealKDF = aead, true, e.Protection == Generated, k
-	case MDM:
-		return nil, ErrMDM
 	default:
 		return nil, errInvalid
 	}
@@ -311,21 +303,7 @@ func Open(data []byte, password string) (*Bundle, error) {
 // OpenFile gives the file of print from what the folder holds, opened and
 // checked against its print.
 func (b *Bundle) OpenFile(print string, data []byte) ([]byte, error) {
-	if b.aead != nil {
-		n := b.aead.NonceSize()
-		if len(data) < n {
-			return nil, errFile
-		}
-		var err error
-		if data, err = b.aead.Open(nil, data[:n], data[n:], fileAAD(print)); err != nil {
-			return nil, errFile
-		}
-	}
-	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != print || len(data) > policy.MaxFile {
-		return nil, errFile
-	}
-	return data, nil
+	return enrollment.OpenFolderFile(b.aead, print, data)
 }
 
 func decode(raw []byte, v any) error {

@@ -1,4 +1,5 @@
 import { RefreshButton } from '@/components/refresh-button';
+import { UpdateSourceSection } from '@/components/update-source';
 import { transferStatus, UpdateKeys } from '@/components/updates-from-key';
 import { Archive, Boxes, HardDrive, History, Monitor, Clock, Check } from 'lucide-react';
 import { administrationShown } from '@/lib/admin';
@@ -9,13 +10,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useEffect, useState } from 'react';
 import { api, type State } from '@/bridge';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { StuckNotice } from '@/components/environment-controls';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { listWords } from '@/lib/environments';
 import { readyText, RestartButton } from '@/components/restart-update';
 import { size } from '@/components/add-islet-dialog';
 
-type Run = (action: () => Promise<void>) => Promise<void>;
+type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
 type Props = {state: State; busy: boolean; run: Run};
 
@@ -79,7 +81,7 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
     {system?.returning && <SettingsRow role="status" icon={<History/>} title="Retour à la version précédente" description={`Osixia Atoll revient à la version ${system.returning} au prochain démarrage.`}>
       <RestartButton state={state} busy={busy} run={run}/>
     </SettingsRow>}
-    {detail && system?.left && !system.version && !system.returning && !system.downloading && <SettingsRow icon={<Monitor/>} title={`Osixia Atoll, version ${system.left}`}
+    {system?.left && !system.version && !system.returning && !system.downloading && <SettingsRow icon={<Monitor/>} title={`Osixia Atoll, version ${system.left}`}
       description="Cette mise à jour a été laissée de côté sur cet ordinateur. La suivante s’installera normalement."/>}
     {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
     {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}
@@ -179,6 +181,7 @@ export function UpdatesPage({state, busy, run}: {state: State; busy: boolean; ru
   return <div className="grid gap-8">
     <PendingUpdates detail state={state} busy={busy} run={run}/>
     <UpdateKeys state={state} busy={busy} run={run}/>
+    <UpdateSourceSection state={state}/>
     {state.systemUpdate && <PolicyRules state={state} busy={busy} run={run} title="Clés de mise à jour" rules={[
       {rule: 'prepareUpdateKey', title: 'Autoriser la préparation de clés de mise à jour', description: 'Pour que cette personne mette à jour d’autres ordinateurs sans Internet.', forbidden: !state.systemUpdate.prepareAllowed},
     ]}/>}
@@ -201,6 +204,7 @@ export function UpdatesPage({state, busy, run}: {state: State; busy: boolean; ru
             ? 'L’îlot reprendra tel qu’il était avant sa mise à jour : ce qui a été fait depuis dedans sera effacé. Il sera d’abord fermé.'
             : 'Elle sera effacée pour libérer sa place : vous ne pourrez plus y revenir.'}</DialogDescription>
         </DialogHeader>
+        <StuckNotice environment={state.environments.find(e => e.id === confirm?.id)} run={run}/>
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>Annuler</Button>
           <Button variant="destructive" disabled={busy} onClick={() => {

@@ -62,7 +62,10 @@ type mdmStateSources struct {
 	// install is the delay to restart in for the update ready
 	// (systemInstall.State); nil, or giving nil, none.
 	install func() *agentv1.SystemInstall
-	bootID  func() string
+	// published tells whether the next start tries the version prepared
+	// (trialPublished); nil, unknown: once published, always so.
+	published func(isletupdate.Boot) bool
+	bootID    func() string
 	// disk is a folder of the disk whose free space is given: that of the
 	// vaults and of the islets.
 	disk string
@@ -221,9 +224,10 @@ func (p *persons) started() []personStarted {
 }
 
 // update is the update of the system, on our ISO: one prepared that
-// failed; one prepared, installed at the next start, which always tries
-// it (ARCHITECTURE.md 13.3, « Prise d’effet »); an offer verified, not
-// ready yet, available; none, up to date.
+// failed; one published, installed at the next start, which always tries
+// it (ARCHITECTURE.md 13.3, « Prise d’effet »); one prepared whose
+// publication did not end, downloaded: a restart would not install it; an
+// offer verified, not ready yet, available; none, up to date.
 func (s mdmStateSources) update() *mdmreport.Update {
 	if s.updates == nil {
 		return nil
@@ -236,6 +240,8 @@ func (s mdmStateSources) update() *mdmreport.Update {
 	switch {
 	case b.Version != "" && b.Failed:
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_FAILED, Version: b.Version}
+	case b.Trial() && !s.ready(b):
+		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_DOWNLOADED, Version: b.Version}
 	case b.Trial():
 		u := &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING, Version: b.Version}
 		if b.ReadyUnix > 0 {
@@ -256,6 +262,13 @@ func (s mdmStateSources) update() *mdmreport.Update {
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE, Version: b.Left}
 	}
 	return nil
+}
+
+// ready tells whether b, prepared, only waits for a restart: published for
+// its trial, or being tried by this start, its image then renamed by the
+// boot loader until the start is confirmed.
+func (s mdmStateSources) ready(b isletupdate.Boot) bool {
+	return b.ReadyUnix > 0 && (s.published == nil || s.published(b) || b.Version == systemVersion(s.osRelease))
 }
 
 // maxOSRelease bounds the description of the system read.

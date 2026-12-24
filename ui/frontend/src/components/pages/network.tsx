@@ -1,6 +1,6 @@
 import { EthernetPort, RotateCw, UserCog, Waypoints, Wifi } from 'lucide-react';
 import { api, type State } from '@/bridge';
-import { setBy } from '@/lib/organization';
+import { lockedForAll, setBy } from '@/lib/organization';
 import { PolicyLimitRow, PolicyRules, ForbidLock, settingRules } from '@/components/admin-rules';
 import { EthernetDevices, OtherWiFiButton, PortalNotice, secureSummary, toneText, WiFiNetworks, wifiSearching } from '@/components/network-control';
 import { NetworkCertificateSection } from '@/components/network-certificate';
@@ -62,6 +62,7 @@ function AdminSection({state, busy, run}: {state: State; busy: boolean; run: Run
         {relayed && <PolicyRules state={state} busy={busy} run={run} title="Câble réseau" rules={[
           {rule: 'relayedCards', title: 'Autoriser les prises moins protégées', description: 'Celles qui passent par cet ordinateur avant d’aller sur le réseau, et les adaptateurs USB.', forbidden: !!imposed?.relayedCardsOff},
         ]}/>}
+        <FixedAddressRules state={state} busy={busy} run={run}/>
         {/* By Wi-Fi as by cable: a group of its own. */}
         <PolicyRules state={state} busy={busy} run={run} title="Pages de connexion" rules={[
           {rule: 'portalPages', title: 'Autoriser les pages de connexion des réseaux', description: 'Celles des hôtels ou des gares, à remplir avant d’avoir Internet.', forbidden: !!imposed?.portalPagesOff},
@@ -75,6 +76,22 @@ function AdminSection({state, busy, run}: {state: State; busy: boolean; run: Run
         ]}/>}
       </div>
     </div>
+  </SettingsSection>;
+}
+
+// The fixed addresses, by Wi-Fi as by cable: whether the person enters one,
+// and those the organisation gives, which the administrator may drop unless
+// it locks them for everyone.
+export function FixedAddressRules({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const locked = lockedForAll(state, 'localAddresses');
+  return <SettingsSection title="Adresses fixes">
+    <SettingsRow htmlFor="own-addresses" title="Autoriser à saisir une adresse fixe"
+      description={locked ? `Réglé ${setBy(state, 'localAddresses')}.` : 'Pour un réseau qui n’en donne pas automatiquement.'}>
+      <Switch id="own-addresses" checked={state.ownAddresses !== false} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetOwnAddresses(allowed))}/>
+    </SettingsRow>
+    {state.locked?.fixedAddresses === 'person' && <SettingsRow title="Adresses données par votre organisation" description="Sans elles, cet ordinateur reprend l’adresse que donne chaque réseau, ou celle saisie ici. Seule votre organisation pourra les redonner.">
+      <Button variant="outline" disabled={busy} onClick={() => void run(() => api().DropGivenAddresses())}>Ne plus utiliser</Button>
+    </SettingsRow>}
   </SettingsSection>;
 }
 

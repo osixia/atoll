@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/osixia/atoll/contracts/devices"
 )
@@ -116,6 +118,41 @@ func ValidIslet(id string) bool { return isletID.MatchString(id) }
 
 // LogDevice writes the audit line of d in the journal of osixia-atoll-agent.
 func LogDevice(d DeviceDecision) { log.Print(d.Line()) }
+
+// maxSerials bounds the serial numbers LogDeviceRepeated writes within
+// serialWindow, moved by tests.
+const maxSerials = 64
+
+var serialWindow = time.Hour
+
+var serials struct {
+	sync.Mutex
+	since time.Time
+	lines map[string]bool
+}
+
+// LogDeviceRepeated is LogDevice for a decision a device can bring about
+// again by itself, plugged in or connecting: the same line is grouped by
+// the minute (LogRepeated), and a device that changes its serial number
+// each time is written without it past maxSerials, so that its lines are
+// grouped too.
+func LogDeviceRepeated(d DeviceDecision) {
+	line := d.Line()
+	serials.Lock()
+	if now := time.Now(); serials.lines == nil || now.Sub(serials.since) >= serialWindow {
+		serials.since, serials.lines = now, map[string]bool{}
+	}
+	switch {
+	case d.Serial == "" || serials.lines[line]:
+	case len(serials.lines) < maxSerials:
+		serials.lines[line] = true
+	default:
+		d.Serial = ""
+		line = d.Line()
+	}
+	serials.Unlock()
+	LogRepeated(line)
+}
 
 // The patterns of the fields of a device line the MDM is given: the bus,
 // the kind, the serial number, and the decisions it is told

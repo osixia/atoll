@@ -15,9 +15,9 @@ export type SettingKey =
   | 'touchpadTapToClick' | 'touchpadDisableWhileTyping' | 'touchpadDisableWithMouse'
   | 'usbKindsOff' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
   // The configuration of the computer.
-  | 'adminCodeRequired' | 'adminMinutes' | 'batteryShutdown' | 'batteryWarning' | 'blockedModules' | 'bluetoothBeforeOpening' | 'computerVpn' | 'export' | 'hardwareOff' | 'import' | 'inventoryNumber' | 'journalRetention' | 'timeServers' | 'localAdministration'
+  | 'adminCodeRequired' | 'adminMinutes' | 'batteryShutdown' | 'batteryWarning' | 'blockedModules' | 'bluetoothBeforeOpening' | 'computerVpn' | 'export' | 'fixedAddresses' | 'hardwareOff' | 'import' | 'inventoryNumber' | 'journalRetention' | 'timeServers' | 'localAddresses' | 'localAdministration'
   | 'isolation' | 'memoryReserve' | 'publicName' | 'secureJournal' | 'startHighContrast' | 'startScreenOff' | 'startScreenReader'
-  | 'startSound' | 'startVoiceSpeed' | 'updateBootMinutes' | 'updateCheckHours' | 'updateDownloadDeferral' | 'updateDownloadMiB' | 'updateInstallDays' | 'updateReturn'
+  | 'startSound' | 'startVoiceSpeed' | 'updateBootMinutes' | 'updateCheckHours' | 'updateDownloadDeferral' | 'updateDownloadMiB' | 'updateInstallDays' | 'updateReturn' | 'updateSource'
   | 'updateMaxAge' | 'updateNoticeMinutes'
   // The configuration of the organisation.
   | 'name' | 'logo' | 'support' | 'publicCatalogs' | 'revokedKeys' | 'background' | 'backgroundFixed';

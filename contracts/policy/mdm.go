@@ -291,6 +291,9 @@ func readMDM(raw []byte, computer *string, kept bool, verify func(certificate []
 			if err == nil && c.Computer.LocalAdministration != nil && d.Locks[localAdministration] != LockAll {
 				err = errors.New("localAdministration se verrouille pour tous")
 			}
+			if err == nil && c.Computer.UpdateSource != nil && d.Locks[updateSource] != LockAll {
+				err = errors.New("updateSource se verrouille pour tous")
+			}
 			c.Computer = canonical(c.Computer)
 		}
 	case MDMPerson:
@@ -507,6 +510,8 @@ func ResolvePolicy(local Policy, m *MDMLayer[Policy]) Policy {
 // ResolvePolicy.
 func ResolveComputer(local Computer, m *MDMLayer[Computer]) Computer {
 	local.Locked = nil
+	// Whatever the local file says, the MDM alone gives them.
+	local.FixedAddresses = nil
 	if m == nil {
 		local.Lifted = nil
 		return local
@@ -677,23 +682,43 @@ func LocalizePolicy(former, asked Policy, m *MDMLayer[Policy], mode WriteMode) (
 	return next, err
 }
 
-// localAdministration is the setting the MDM alone gives
-// (Computer.LocalAdministration), by its JSON name.
-const localAdministration = "localAdministration"
+// localAdministration and updateSource are the settings the MDM alone gives
+// (Computer.LocalAdministration, Computer.UpdateSource), by their JSON name.
+const (
+	localAdministration = "localAdministration"
+	updateSource        = "updateSource"
+)
 
-// ErrOnlyByMDM refuses a local write of that setting.
-var ErrOnlyByMDM = errors.New("Seul le MDM de votre organisation peut fermer l’administration de cet ordinateur.")
+// ErrOnlyByMDM and ErrSourceOnlyByMDM refuse a local write of them.
+var (
+	ErrOnlyByMDM       = errors.New("Seul le MDM de votre organisation peut fermer l’administration de cet ordinateur.")
+	ErrSourceOnlyByMDM = errors.New("Seul le MDM de votre organisation peut choisir d’où viennent les mises à jour de cet ordinateur.")
+)
 
 // LocalizeComputer is LocalizePolicy for the configuration of the
-// computer. The setting the MDM alone gives never becomes the
-// administrator's: refused, or left out of an import.
+// computer. The settings the MDM alone gives never become the
+// administrator's: refused, or left out of an import, which neither gives
+// fixed addresses nor lifts those of the MDM.
 func LocalizeComputer(former, asked Computer, m *MDMLayer[Computer], mode WriteMode) (Computer, error) {
+	if mode == Import {
+		asked.FixedAddresses = ResolveComputer(former, m).FixedAddresses
+	}
+	former.FixedAddresses = nil
 	next, err := localizeComputer(former, asked, m, mode)
+	if err == nil && next.FixedAddresses != nil {
+		return Computer{}, ErrAddressesOnlyByMDM
+	}
 	if err == nil && next.LocalAdministration != nil {
 		if mode == Administer {
 			return Computer{}, ErrOnlyByMDM
 		}
 		next.LocalAdministration = nil
+	}
+	if err == nil && next.UpdateSource != nil {
+		if mode == Administer {
+			return Computer{}, ErrSourceOnlyByMDM
+		}
+		next.UpdateSource = nil
 	}
 	return next, err
 }

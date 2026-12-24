@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ChevronDown, ChevronsLeftRight, MonitorX, Power, TriangleAlert } from 'lucide-react';
 import { api, type EnvironmentStatus, type ScreenMark, type State } from '@/bridge';
 import { allScreens, canExtend, hereAction, hereSentences, isOpen, listNames, occupants, onThisScreen, openDescription, screenDescription, screenName, screenSentences } from '@/lib/environments';
@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { RestartDialog } from '@/components/restart-update';
 import { Hint } from '@/components/hint';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { automaticBackupDue } from '@/lib/backups';
@@ -186,7 +187,7 @@ function StopDialog({environment: e, state, open, onOpenChange, busy, onStop}: {
 
 // The confirmation of a forced close, after a close the environment did not
 // follow: stopped at once, its unsaved work is lost.
-function ForceDialog({environment: e, open, onOpenChange, busy, onForce}: {environment: EnvironmentStatus; open: boolean; onOpenChange: (open: boolean) => void; busy: boolean; onForce: () => void}) {
+function ForceDialog({environment: e, open, onOpenChange, onForce}: {environment: EnvironmentStatus; open: boolean; onOpenChange: (open: boolean) => void; onForce: () => void}) {
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent style={accent(e.color)}>
       <DialogHeader>
@@ -195,7 +196,7 @@ function ForceDialog({environment: e, open, onOpenChange, busy, onForce}: {envir
       </DialogHeader>
       <DialogFooter>
         <Button variant="ghost" onClick={() => onOpenChange(false)}>Annuler</Button>
-        <Button variant="destructive" disabled={busy} onClick={() => { onOpenChange(false); onForce(); }}>Forcer la fermeture</Button>
+        <Button variant="destructive" onClick={() => { onOpenChange(false); onForce(); }}>Forcer la fermeture</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
@@ -203,15 +204,15 @@ function ForceDialog({environment: e, open, onOpenChange, busy, onForce}: {envir
 
 // Closes an open environment from an icon or a labelled button, after confirmation. It waits while
 // the environment closes, until it is off, which its status says once,
-// under its name. One that did not follow its close can be forced, after a
-// question.
+// under its name. One that does not follow its close can be forced, after a
+// question, while the close waits on.
 export function CloseEnvironmentButton({environment: e, busy, run, label}: {environment: EnvironmentStatus; busy: boolean; run: Run; label?: string}) {
   const [stopping, setStopping] = useState(false);
   if (!isOpen(e)) return null;
   const closing = e.operation === 'closing';
-  const force = e.stuck && !closing;
+  const force = e.stuck;
   const actionLabel = force ? `Forcer la fermeture de ${e.name}` : `Fermer ${e.name}`;
-  const button = <Button size={label ? 'sm' : 'icon-sm'} variant={label ? force ? 'destructive' : 'default' : 'ghost'} className={cn(!label && force && 'text-destructive')} aria-label={actionLabel} disabled={busy || closing} onClick={() => setStopping(true)}>
+  const button = <Button size={label ? 'sm' : 'icon-sm'} variant={label ? force ? 'destructive' : 'default' : 'ghost'} className={cn(!label && force && 'text-destructive')} aria-label={actionLabel} disabled={!force && (busy || closing)} onClick={() => setStopping(true)}>
     <Power/>{label && (force ? 'Forcer la fermeture' : label)}
   </Button>;
   return <>
@@ -220,13 +221,33 @@ export function CloseEnvironmentButton({environment: e, busy, run, label}: {envi
   </>;
 }
 
-// The question before closing, or forcing the close of one that did not
-// follow it, for a close asked from elsewhere, such as a menu.
+// The question before closing, or forcing the close of one that does not
+// follow it, for a close asked from elsewhere, such as a menu. Forcing is
+// never held by what waits for the close (busy). Closed by itself meanwhile,
+// nothing more is asked (ARCHITECTURE.md 11.1.2).
 export function CloseEnvironmentDialog({environment: e, state, open, onOpenChange, busy, run}: {environment: EnvironmentStatus; state?: State; open: boolean; onOpenChange: (open: boolean) => void; busy: boolean; run: Run}) {
-  return e.stuck && e.operation !== 'closing'
-    ? <ForceDialog environment={e} open={open} onOpenChange={onOpenChange} busy={busy}
+  const closed = open && !isOpen(e);
+  useEffect(() => { if (closed) onOpenChange(false); }, [closed]);
+  if (closed) return null;
+  return e.stuck
+    ? <ForceDialog environment={e} open={open} onOpenChange={onOpenChange}
         onForce={() => void run(() => api().ForceCloseEnvironment(e.id), {free: true})}/>
     // A backup closes it first, then saves it (SaveBackup).
     : <StopDialog environment={e} state={state} open={open} onOpenChange={onOpenChange} busy={busy}
         onStop={save => void run(() => save ? api().SaveBackup(e.id, '') : api().ControlEnvironment(e.id, 'stop'), {free: true})}/>;
+}
+
+// In a question that closes the islet first and covers its card meanwhile:
+// it does not close, and may be forced there too.
+export function StuckNotice({environment: e, run}: {environment?: EnvironmentStatus; run: Run}) {
+  const [forcing, setForcing] = useState(false);
+  if (!e?.stuck) return null;
+  return <Alert>
+    <TriangleAlert className="text-warning"/>
+    <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+      <span>{e.name} ne se ferme pas.</span>
+      <Button size="sm" variant="outline" onClick={() => setForcing(true)}><Power/>Forcer la fermeture</Button>
+    </AlertDescription>
+    <CloseEnvironmentDialog environment={e} open={forcing} onOpenChange={setForcing} busy={false} run={run}/>
+  </Alert>;
 }

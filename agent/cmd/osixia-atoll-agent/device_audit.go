@@ -10,7 +10,9 @@ import (
 // The decisions of osixia-atoll-agent on the devices are written in its
 // audit journal, one line each (ARCHITECTURE.md 13.2, mdmjournal.LogDevice):
 // those on a device of the USB VM given to an islet or to the computer in
-// agent/internal/usbvm, the others here.
+// agent/internal/usbvm, those the agent takes without a request on a
+// Bluetooth device in btvm, the pairings of the BlueZ of the computer in
+// hostbt, the others here.
 
 // auditUSB writes a decision on d, a USB device, for target.
 func auditUSB(d *agentv1.UsbDevice, target, decision, reason string) {

@@ -31,8 +31,8 @@ message Organization {
   // replaced by the export the file designates (export_manifest).
   reserved 3, 4;
   reserved "organization_configuration", "computer_configuration";
-  // 5: the installation plan, its schema to define.
-  reserved 5;
+  // With an MDM or without; absent, the installation follows its defaults.
+  InstallationPlan plan = 5;
   // When it was signed: a file never takes the place of an older one's.
   int64 signed_unix = 6;
   // Without an MDM, the SHA-256 of the manifest (osixia-atoll.policy) of
@@ -58,6 +58,43 @@ message Organization {
   // installation, before it writes anything, and by it alone; a file taken
   // later changes nothing on the disk, and osixia-atoll-agent says so.
   bool authenticated_disk = 10;
+}
+
+// What the organization asks of an installation from our ISO
+// (ARCHITECTURE.md 6.0, « Plan d’installation »): read by the installation
+// before it writes anything, and by it alone; a file taken later changes
+// nothing on the computer. Never empty. It says nothing of the disks: they
+// follow « Fichier d’organisation sans plan », and nothing here ever
+// allows erasing one. A field an installer does not know refuses the whole
+// file.
+message InstallationPlan {
+  // The installation stops on a computer that cannot have the strengthened
+  // chain (ARCHITECTURE.md 2.1), instead of going on without it.
+  bool strengthened_chain = 1;
+  // Of the installed system and its start screen; absent, the defaults.
+  RegionalSettings regional = 2;
+  // The installation stops on any other computer; absent, none is expected.
+  ExpectedHardware hardware = 3;
+}
+
+// The three together, each checked by the installer against its system.
+message RegionalSettings {
+  // A language of the installer's list ("fr", "en"…).
+  string language = 1;
+  // An IANA time zone ("Europe/Paris").
+  string time_zone = 2;
+  // An XKB layout, its variant after a "+" ("fr", "ch+fr").
+  string keyboard = 3;
+}
+
+// A model, or with serial_number one computer: the same texts, exactly, as
+// the firmware gives and DeviceFacts carries. They avoid a mistake of
+// computer, and prove nothing.
+message ExpectedHardware {
+  string manufacturer = 1;
+  string model = 2;
+  // Empty: any computer of this model.
+  string serial_number = 3;
 }
 
 message Mdm {
@@ -218,14 +255,14 @@ message PersonAddition {
 message SignedEnrollment {
   bytes payload = 1;
   // A request: ECDSA P-256 over SHA-256, r and s on 32 bytes each, s in
-  // the lower half of the order. A response, or a person added: Ed25519,
-  // by the key of certificate.
+  // the lower half of the order. A response, a person added or the folder
+  // of a computer: Ed25519, by the key of certificate.
   bytes signature = 2;
-  // A response or a person added only: the X.509 certificate, DER, of the
-  // key that signed it, certified by a CA the organization file names
+  // But for a request: the X.509 certificate, DER, of the key that signed
+  // it, certified by a CA the organization file names
   // (contracts/orgca).
   bytes certificate = 3;
-  // A response only: the revocation lists (CRL, DER) of the CAs of the
+  // A response or a folder only: the revocation lists (CRL, DER) of the CAs of the
   // organization, as its MDM gives them, which the computer keeps when
   // more recent (ARCHITECTURE.md 6.0, « Autorités »). Outside the
   // signature: each is signed by its CA.
@@ -250,4 +287,22 @@ message EnrollmentState {
   DeviceKeyStorage device_signing_storage = 10;
   // The public part of the TPM object; empty for a software key.
   bytes device_signing_tpm_public = 11;
+}
+
+// ComputerFolder is what the MDM signs of the folder it prepares for one
+// computer (ARCHITECTURE.md 8.6, « Avec le MDM, hors ligne »): its content
+// sealed by a key drawn for the folder, which also seals its files, and that
+// key sealed for the encryption key of the computer.
+message ComputerFolder {
+  // The name the MDM knows the computer by.
+  string computer = 1;
+  // HPKE, for DeviceEncryptionKey of its request, bound to computer.
+  bytes content_key = 2;
+  // A ComputerFolderContent: AES-256-GCM, its nonce first.
+  bytes sealed = 3;
+}
+
+message ComputerFolderContent {
+  // As InitialConfiguration.documents, each once: at least one.
+  repeated bytes documents = 1;
 }

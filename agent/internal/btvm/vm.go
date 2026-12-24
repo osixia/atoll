@@ -20,10 +20,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/publicname"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/contracts/devices"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -808,22 +810,32 @@ func (m *Manager) refused(address string, s *btvmv1.Status) bool {
 	if m.Refuse == nil {
 		return false
 	}
+	return m.Refuse(address, iconOf(address, s))
+}
+
+// iconOf is the icon of the device address in s, empty when unknown.
+func iconOf(address string, s *btvmv1.Status) string {
 	icon := ""
-	if s == nil {
-		return m.Refuse(address, "")
-	}
-	for _, d := range s.Devices {
+	for _, d := range s.GetDevices() {
 		if d.Address == address {
 			icon = d.Icon
 		}
 	}
-	return m.Refuse(address, icon)
+	return icon
+}
+
+// deviceDecision is what the audit line of a decision says of a device of
+// icon: its kind alone, a Bluetooth device declaring no serial number.
+func deviceDecision(icon, decision, reason string) mdmjournal.DeviceDecision {
+	return mdmjournal.DeviceDecision{Bus: devices.BusBluetooth, Kind: devices.BluetoothKind(icon),
+		Target: mdmjournal.TargetComputer, Decision: decision, Reason: reason}
 }
 
 // refuseConnected disconnects the devices connected that the rules refuse,
 // as soon as the VM tells they are, one command at a time for each: a
 // device paired before its kind was turned off may connect again by
-// itself. The caller does not hold m.mu.
+// itself. Each time goes to the audit journal, grouped while it insists
+// (ARCHITECTURE.md 13.2). The caller does not hold m.mu.
 func (m *Manager) refuseConnected(s *btvmv1.Status) {
 	if m.Refuse == nil || !s.Ready {
 		return
@@ -842,6 +854,7 @@ func (m *Manager) refuseConnected(s *btvmv1.Status) {
 		}
 		m.refusing[d.Address] = true
 		m.mu.Unlock()
+		mdmjournal.LogDeviceRepeated(deviceDecision(d.Icon, mdmjournal.DeviceRefused, mdmjournal.ReasonRules))
 		go func(address string) {
 			e, err := m.Command(context.Background(), &btvmv1.Command{Action: &btvmv1.Command_Disconnect{Disconnect: address}})
 			if err != nil || e != btvmv1.Error_ERROR_UNSPECIFIED {

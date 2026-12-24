@@ -51,14 +51,19 @@ func TestSystemObjectBounds(t *testing.T) {
 }
 
 // A disposable sysroot only. The development system may ship an OSTree
-// without Ed25519; the ISO's build has it.
+// without Ed25519; the ISO's build has it, where the CI runs this test
+// (osixia-atoll-system test, OSIXIA_ATOLL_TEST_OSTREE=1: never skipped).
 func TestSecondSystemDeployment(t *testing.T) {
+	missing := t.Skip
+	if os.Getenv("OSIXIA_ATOLL_TEST_OSTREE") == "1" {
+		missing = t.Fatal
+	}
 	version, err := exec.Command("ostree", "--version").Output()
 	if err != nil || !bytes.Contains(version, []byte("sign-ed25519")) {
-		t.Skip("requires OSTree with Ed25519")
+		missing("requires OSTree with Ed25519")
 	}
 	if _, err := exec.LookPath("systemd-analyze"); err != nil {
-		t.Skip("requires systemd-analyze")
+		missing("requires systemd-analyze")
 	}
 	ctx := t.Context()
 	dir := t.TempDir()

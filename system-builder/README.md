@@ -84,6 +84,39 @@ Ed25519. Préserver les octets exacts des versions précédentes, y compris les
 espaces et fins de ligne. Incrémenter la version de chaque fichier modifié.
 Conserver les clés privées TUF hors de la construction.
 
+Une étiquette de version lance [le workflow de publication](../.github/workflows/release.yml),
+qui n’appelle que ces cibles, chacune avec la seule clé dont elle se sert :
+
+```sh
+make system-test                      # la préparation d’un second déploiement, avec l’OSTree de la VM de construction, sans clé
+make RELEASE=1 system-packages        # les paquets du système, sur Debian forky, avec les fichiers de make release (GUEST_RELEASE)
+make RELEASE=1 system SYSTEM_KEYS=DOSSIER UPDATE_TRUST=trust.json
+make RELEASE=1 system-release PUBLICATION_KEY=FICHIER
+```
+
+`SYSTEM_KEYS` est un dossier comme celui de `keygen`. Un binaire construit avec
+`RELEASE=1` refuse les clés d’essai, reconnues au nom que `keygen` met par
+défaut dans leurs certificats : faire les autres avec `-owner`. La dernière
+cible contrôle les UKI et les inventaires, puis réunit dans `SYSTEM_DIR` :
+
+| Fichier | Contenu |
+| --- | --- |
+| `osixia-atoll-<version>.iso` | l’ISO |
+| `….iso.sha256`, `….iso.sha256.sig` | son empreinte, au format de `sha256sum`, et la signature Ed25519 brute de ce fichier |
+| `osixia-atoll-<version>.cdx.json` | l’inventaire du système |
+| `inventories/` | celui de chaque paquet Atoll dont il est fait |
+| `updates/uki/`, `updates/repo/` | la source des mises à jour |
+
+La clé de publication doit être celle d’un éditeur de
+[`contracts/distribution`](../contracts/distribution/distribution.go), non
+révoquée : toute autre est refusée. Avec sa partie publique en PEM, vérifier
+l’ISO avant de faire la clé USB :
+
+```sh
+openssl pkeyutl -verify -rawin -pubin -inkey osixia.pem -in "$ISO.sha256" -sigfile "$ISO.sha256.sig" &&
+  sha256sum --check --strict "$ISO.sha256"
+```
+
 Depuis ce dossier, assembler les fichiers déjà signés avec
 `osixia-atoll-system trust -in . -out trust.json`. Le constructeur vérifie la
 chaîne et les échéances. La première racine doit être authentifiée par
@@ -382,3 +415,15 @@ reconnu au premier usage sur chaque ordinateur : le changer après la remise.
 disque ; sur un ordinateur sans la chaîne renforcée, elle continue sans lui et
 Administration et le MDM le disent. Donnée après l’installation, l’option ne
 change pas le disque.
+
+Le fichier peut porter un plan d’installation (ARCHITECTURE.md 6.0), vérifié
+avant d’écrire sur le disque ; chaque partie est facultative :
+
+- `-require-strengthened-chain` : l’installation s’arrête sur un ordinateur qui
+  ne permet pas la chaîne renforcée ;
+- `-language fr -time-zone Europe/Paris -keyboard fr`, les trois ensemble ;
+- `-manufacturer` et `-model`, avec `-serial-number` pour un seul ordinateur :
+  les textes exacts de `sys_vendor`, `product_name` et `product_serial` dans
+  `/sys/class/dmi/id`.
+
+Un installateur plus ancien refuse un fichier dont il ne connaît pas le plan.

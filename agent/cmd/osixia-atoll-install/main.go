@@ -188,7 +188,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	seal, err := openSealed(ctx, cmdline, isoDisk)
 	if err != nil {
 		return stopped(installv1.StopKind_STOP_KIND_KEY, "La clé d’installation est abîmée",
-			"Le fichier d’organisation qu’elle contient ne se vérifie pas. Refaites la clé d’installation, puis recommencez.", err)
+			"Le fichier d’organisation qu’elle contient ne se vérifie pas, ou demande une version plus récente d’Osixia Atoll. Refaites la clé d’installation, puis recommencez.", err)
 	}
 	defer seal.Close()
 	var sealedFile *candidate
@@ -206,7 +206,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 				"Les clés USB branchées portent chacune un fichier d’organisation. Ne laissez que la clé du bon fichier, puis redémarrez sur la clé d’installation.", err)
 		}
 		return stopped(installv1.StopKind_STOP_KIND_ORGANIZATION_FILE, "Ce fichier d’organisation ne convient pas",
-			"Le fichier d’organisation de la clé USB ne se vérifie pas. Retirez-la, ou remplacez le fichier, puis recommencez.", err)
+			"Le fichier d’organisation de la clé USB ne se vérifie pas, ou demande une version plus récente d’Osixia Atoll. Retirez-la, ou remplacez le fichier, puis recommencez.", err)
 	}
 	if beside != nil {
 		say("organization file beside the ISO (%x)", beside.Fingerprint[:8])
@@ -245,6 +245,14 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if repaired, err := offerRepair(ctx, w, isoDisk, org != nil); err != nil || repaired {
 		return err
 	}
+	strong, weaker := systemChain.strong()
+	// The plan of the organization file: for an installation, not for the
+	// repair above.
+	if org != nil {
+		if err := checkPlan(org.Plan, strong, weaker); err != nil {
+			return err
+		}
+	}
 	if sources.scanErr != nil {
 		return catalogStop(sources.scanErr)
 	}
@@ -258,7 +266,6 @@ func install(ctx context.Context, w *window, cmdline string) error {
 			return catalogStop(err)
 		}
 	}
-	strong, weaker := systemChain.strong()
 	if !strong {
 		say("without the strengthened chain (%s): root and data in clear", weaker)
 	}
@@ -268,7 +275,8 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	var target string
 	var settings *installv1.Choices
 	if org != nil {
-		// With an organization file and no plan, no question and no erase.
+		// With an organization file, no question and no erase: its plan says
+		// nothing of the disks.
 		w.update(func(s *installv1.State) {
 			s.Phase, s.Strong, s.FileKey = installv1.Phase_PHASE_INSTALLING, strong, beside != nil || len(sources.mounts) > 0
 			s.AuthenticatedDiskMissing = authenticatedDiskMissing(org, strong)
@@ -426,8 +434,12 @@ func install(ctx context.Context, w *window, cmdline string) error {
 	if err := isletupdate.OpenState(filepath.Join(data, "agent/islet-updates.json")).Installed(time.Now()); err != nil {
 		return written(err)
 	}
-	if settings != nil {
-		if err := applyChoices(etc, data, settings); err != nil {
+	regional := settings
+	if org != nil {
+		regional = planRegional(org.Plan)
+	}
+	if regional != nil {
+		if err := applyChoices(etc, data, regional); err != nil {
 			return written(err)
 		}
 	}
@@ -469,6 +481,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		// failure leaves the provisional lock, which the first start says.
 		if err := systemChain.enrollKeys(); err != nil {
 			say("Secure Boot keys not enrolled: %v", err)
+			if org != nil && org.Plan.GetStrengthenedChain() {
+				return written(chainLateStop(err))
+			}
 		} else {
 			say("Secure Boot keys enrolled")
 		}
@@ -550,8 +565,8 @@ var (
 	errNotEmpty     = errors.New("disk is not empty")
 )
 
-// Without a plan, require a single eligible disk before checking its
-// contents. Never choose between disks by looking for an empty one.
+// Without a person to choose, require a single eligible disk before
+// checking its contents. Never choose between disks by looking for an empty one.
 func automaticDisk(ctx context.Context, found []string, empty func(context.Context, string) error) (string, error) {
 	if len(found) == 0 {
 		return "", automaticDiskStop(errNoDisk)

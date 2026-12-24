@@ -51,6 +51,11 @@ type adminRecovery struct {
 	// nil without one: the administrator code then changes after each use
 	// (used, ARCHITECTURE.md 12.10).
 	mdmKey func() []byte
+	// afterUse is told after each use of the code; nil for nothing.
+	afterUse func()
+	// beforeFirst is told before the MDM's confirmation puts the first code
+	// in force: an error keeps the code waiting; nil for nothing.
+	beforeFirst func() error
 }
 
 func newAdminRecovery(a *admin.Admin, vaults string) *adminRecovery {
@@ -197,8 +202,9 @@ func (k *adminRecovery) tidyLockout() {
 // before. A cut, or a refusal, in between leaves the code with a lockout
 // emptied, given a new authorization at once or at its next check.
 func (k *adminRecovery) setCode(current, next string) error {
-	if k.administrator.Closed() {
-		return admin.ErrClosed
+	// Before the change waiting is dropped or the lockout emptied for it.
+	if err := k.administrator.Refused(next); err != nil {
+		return err
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -209,10 +215,13 @@ func (k *adminRecovery) setCode(current, next string) error {
 	// A code drawn waiting for the MDM goes, the code changing otherwise,
 	// the code of now checked first: its index frees the place of the
 	// new one. On a computer managed by an MDM, the code set is then used
-	// once (used below), and so drawn again.
+	// once (used below), and so drawn again. The first code, left waiting on
+	// a computer no longer managed, has none of now to check.
 	if _, waiting := a.Rotation(); waiting {
-		if err := a.Check(current); err != nil {
-			return err
+		if a.State().Protected {
+			if err := a.Check(current); err != nil {
+				return err
+			}
 		}
 		k.lockoutMu.Lock()
 		err := k.dropRotation()
@@ -306,6 +315,9 @@ func (k *adminRecovery) takeLockout(code string) {
 // nothing. A failure leaves the code of now alone, drawn again at the next
 // use. Taking k.lockoutMu: never with it held.
 func (k *adminRecovery) used(code string) {
+	if k.afterUse != nil {
+		defer k.afterUse()
+	}
 	k.lockoutMu.Lock()
 	defer k.lockoutMu.Unlock()
 	a := k.administrator
@@ -340,8 +352,16 @@ func (k *adminRecovery) used(code string) {
 // more, the index of the lockout of the code of before removed, the former
 // recovery keys no longer designated forgotten. False for a change not
 // waiting, nothing done. Called by the client of the MDM, from its answer
-// alone, never by the local API.
+// alone, never by the local API. The first code takes the place of none
+// (drawFirst); its lockout of the TPM is given an authorization at its first
+// check, which alone brings the code (takeLockout).
 func (k *adminRecovery) confirmCode(ctx context.Context, id []byte) (bool, error) {
+	// Before k.mu: the admissions take it after their own lock.
+	if r, waiting := k.administrator.Rotation(); waiting && bytes.Equal(r.ID, id) && k.beforeFirst != nil && !k.administrator.State().Protected {
+		if err := k.beforeFirst(); err != nil {
+			return false, err
+		}
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.lockoutMu.Lock()
@@ -356,9 +376,30 @@ func (k *adminRecovery) confirmCode(ctx context.Context, id []byte) (bool, error
 	return done, err
 }
 
-// codeToSend is the code drawn waiting for the MDM, as its client sends
-// it at each exchange until the MDM confirms it; nil without.
+// drawFirst draws the first code of a computer an MDM manages and that has
+// none (ARCHITECTURE.md 12.10, « Rotation du code sur un poste géré »), again
+// for another key of the MDM. A failure is tried again at the next exchange,
+// the administration closed until then.
+func (k *adminRecovery) drawFirst() {
+	if k.mdmKey == nil || k.administrator.State().Protected {
+		return
+	}
+	key := k.mdmKey()
+	if key == nil {
+		return
+	}
+	k.lockoutMu.Lock()
+	defer k.lockoutMu.Unlock()
+	if _, err := k.administrator.PrepareFirst(key); err != nil {
+		log.Printf("administrator: first code not drawn: %v", err)
+	}
+}
+
+// codeToSend is the code drawn waiting for the MDM, the first one drawn now
+// if it was not, as its client sends it at each exchange until the MDM
+// confirms it; nil without.
 func (k *adminRecovery) codeToSend() *mdmreportv1.AdministratorCodeChange {
+	k.drawFirst()
 	r, ok := k.administrator.Rotation()
 	if !ok {
 		return nil

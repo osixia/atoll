@@ -273,6 +273,9 @@ message Wired {
   // Given to the VM instead of the password of the account, then empty, as
   // Connection.secret.
   bytes secret = 4;
+  // The person wants the automatic rather than the address the MDM only
+  // proposes. Agent only.
+  bool automatic = 5;
 }
 
 // Static is a fixed IPv4 address, checked by osixia-atoll-agent: the address as a
@@ -307,6 +310,8 @@ message Connection {
   // network, whose password and account password are then empty: a mark
   // that changes with the secret, from which the secret cannot be found.
   bytes secret = 10;
+  // As Wired.automatic. Agent only.
+  bool automatic = 11;
 }
 
 // Enterprise is the sign-in to an enterprise network. The certificate of

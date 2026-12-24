@@ -46,20 +46,27 @@ var enrollments = []struct{ name, guid string }{
 	{"PK", efiGlobal},
 }
 
+// Why a computer cannot have the strengthened chain.
+const (
+	weakerTPM   = "no TPM 2.0"
+	weakerSetup = "the firmware is not in Setup mode"
+	weakerKeys  = "no Secure Boot keys in this system"
+)
+
 // strong tells whether this computer can have the strengthened chain, and
 // otherwise why not, in words for the installation's journal.
 func (c chainPaths) strong() (bool, string) {
 	major, err := os.ReadFile(filepath.Join(c.tpm, "tpm0/tpm_version_major"))
 	if err != nil || strings.TrimSpace(string(major)) != "2" {
-		return false, "no TPM 2.0"
+		return false, weakerTPM
 	}
 	mode, err := os.ReadFile(filepath.Join(c.efivars, "SetupMode-"+efiGlobal))
 	if err != nil || len(mode) != 5 || mode[4] != 1 {
-		return false, "the firmware is not in Setup mode"
+		return false, weakerSetup
 	}
 	for _, e := range enrollments {
 		if _, err := os.Stat(filepath.Join(c.enroll, e.name+".auth")); err != nil {
-			return false, "no Secure Boot keys in this system"
+			return false, weakerKeys
 		}
 	}
 	return true, ""

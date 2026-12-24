@@ -148,6 +148,9 @@ func post(ctx context.Context, origin *url.URL, port uint16, config *tls.Config,
 	handshake, cancel := context.WithTimeout(ctx, l.step)
 	defer cancel()
 	if err := conn.HandshakeContext(handshake); err != nil {
+		if clockBehind(err, config) {
+			return ended(pb.Outcome_OUTCOME_CLOCK), nil
+		}
 		return ended(lost(err)), nil
 	}
 	given := false
@@ -182,6 +185,25 @@ func post(ctx context.Context, origin *url.URL, port uint16, config *tls.Config,
 	}
 	defer response.Body.Close()
 	return read(response), nil
+}
+
+// clockBehind tells a server refused only because its certificate, vouched
+// for, is not valid yet: the clock of the computer went back, as when its
+// battery is empty. Past its end, nothing tells that clock from a certificate
+// not renewed.
+func clockBehind(err error, config *tls.Config) bool {
+	var refused *tls.CertificateVerificationError
+	var invalid x509.CertificateInvalidError
+	if !errors.As(err, &refused) || !errors.As(err, &invalid) || invalid.Reason != x509.Expired || !time.Now().Before(invalid.Cert.NotBefore) ||
+		len(refused.UnverifiedCertificates) == 0 {
+		return false
+	}
+	between := x509.NewCertPool()
+	for _, c := range refused.UnverifiedCertificates[1:] {
+		between.AddCert(c)
+	}
+	_, err = refused.UnverifiedCertificates[0].Verify(x509.VerifyOptions{DNSName: config.ServerName, Roots: config.RootCAs, Intermediates: between, CurrentTime: invalid.Cert.NotBefore})
+	return err == nil
 }
 
 // lost tells why the connection gave no answer.

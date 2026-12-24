@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
@@ -25,6 +24,7 @@ import (
 	"github.com/osixia/atoll/contracts/frame"
 	updatev1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/update/v1"
 	"github.com/osixia/atoll/contracts/guestpackage"
+	"github.com/osixia/atoll/system-builder/internal/signingkey"
 )
 
 func main() {
@@ -49,7 +49,7 @@ func run(dev bool, dir, keyPath string, sequence uint64, linux, windows string, 
 	if keyPath == "" {
 		return fmt.Errorf("signing key is required")
 	}
-	private, err := readKey(keyPath)
+	private, err := signingkey.Read(keyPath)
 	if err != nil {
 		return err
 	}
@@ -161,29 +161,6 @@ func releaseSequence(version string) (uint64, error) {
 		return 0, fmt.Errorf("version 0.0.0 has no release sequence")
 	}
 	return sequence, nil
-}
-
-// readKey reads the seed that osixia-atoll-islet keygen writes, in hex, from
-// a regular file kept to its owner.
-func readKey(path string) (ed25519.PrivateKey, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&077 != 0 {
-		return nil, fmt.Errorf("private signing key must be a regular file kept to its owner (chmod 600)")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, 1024))
-	if err != nil {
-		return nil, err
-	}
-	seed, err := hex.DecodeString(strings.TrimSpace(string(data)))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("unreadable signing key: make it with osixia-atoll-islet keygen")
-	}
-	return ed25519.NewKeyFromSeed(seed), nil
 }
 
 func atomic(path string, b []byte, mode os.FileMode) error {

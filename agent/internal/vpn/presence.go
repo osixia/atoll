@@ -4,15 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
-	"io"
 	"log"
 	"net"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -25,11 +21,12 @@ import (
 )
 
 // The presence of the computer on the network of an organisation
-// (ARCHITECTURE.md 9.2) is proved by the page of a connection, asked by
-// osixia-atoll-agent itself outside any tunnel, at a private address, without any
-// name in clear. After a change of network, it is tried at once, then
-// after retryPresence twice, then no more until the next change; once
-// proved, again every recheckPresence. A try lasts presenceTime at most.
+// (ARCHITECTURE.md 9.2) is proved by the page of a connection, asked outside
+// any tunnel, at a private address, without any name in clear, through a task
+// of its own, osixia-atoll-agent checking the proof itself (officeCheck).
+// After a change of network, it is tried at once, then after retryPresence
+// twice, then no more until the next change; once proved, again every
+// recheckPresence. A try lasts presenceTime at most.
 const (
 	recheckPresence = time.Minute
 	retryPresence   = 20 * time.Second
@@ -148,8 +145,10 @@ type presence struct {
 	// told first, when one is lost, the number of those that still count.
 	wake func()
 	lost func(number uint64)
-	// check tries a proof; checkPresence by default. resolve asks the
-	// address of the server of a page to its DNS; resolveDirect by default.
+	// office makes the exchanges of check, which tries a proof, and of
+	// resolve, which asks the address of the server of a page to its DNS;
+	// both replaced in tests.
+	office  officeCheck
 	check   func(context.Context, proof) bool
 	resolve func(context.Context, proof) (string, error)
 }
@@ -165,6 +164,15 @@ type presenceState struct {
 	// learned is the address found for the page at the office, which the
 	// connection keeps (learned).
 	learned string
+	// cancel gives up the check running, if any.
+	cancel context.CancelFunc
+}
+
+// giveUp ends the check running, which no longer counts.
+func (s *presenceState) giveUp() {
+	if s.cancel != nil {
+		s.cancel()
+	}
 }
 
 // moved forgets every presence: the computer is on another network. It
@@ -175,6 +183,7 @@ func (p *presence) moved() uint64 {
 	p.network++
 	p.withdrawals++
 	for _, s := range p.states {
+		s.giveUp()
 		s.verified, s.tries, s.at = false, 0, time.Time{}
 	}
 	return p.withdrawals + 1
@@ -250,6 +259,7 @@ func (p *presence) follow(proofs map[string]proof, online bool, wake func(), los
 			continue
 		}
 		if !ok || !pr.equal(s.proof) {
+			s.giveUp()
 			delete(p.states, id)
 		}
 	}
@@ -268,7 +278,12 @@ func (p *presence) follow(proofs map[string]proof, online bool, wake func(), los
 		if !s.verified {
 			s.tries++
 		}
-		go p.run(id, s, pr, p.network, s.verified, s.at)
+		ctx, cancel := context.WithTimeout(context.Background(), presenceTime)
+		s.cancel = cancel
+		go func(network uint64, proved bool, began time.Time) {
+			defer cancel()
+			p.run(ctx, id, s, pr, network, proved, began)
+		}(p.network, s.verified, s.at)
 	}
 }
 
@@ -276,16 +291,14 @@ func (p *presence) follow(proofs map[string]proof, online bool, wake func(), los
 // already, the page given by name is asked again to the DNS of its
 // connection, directly: a server moved is followed without the tunnel; the
 // name is never asked elsewhere (ARCHITECTURE.md 9.2).
-func (p *presence) run(id string, s *presenceState, pr proof, network uint64, proved bool, began time.Time) {
+func (p *presence) run(ctx context.Context, id string, s *presenceState, pr proof, network uint64, proved bool, began time.Time) {
 	check, resolve := p.check, p.resolve
 	if check == nil {
-		check = checkPresence
+		check = p.office.proves
 	}
 	if resolve == nil {
-		resolve = resolveDirect
+		resolve = p.office.resolve
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), presenceTime)
-	defer cancel()
 	learned := ""
 	if proved && pr.name != "" && pr.resolver != "" && p.current(network) {
 		if address, err := resolve(ctx, pr); err == nil && pr.at(address).address != pr.address {
@@ -298,7 +311,7 @@ func (p *presence) run(id string, s *presenceState, pr proof, network uint64, pr
 			learned = ""
 		}
 	}
-	if !ok {
+	if !ok && ctx.Err() == nil {
 		ok = check(ctx, pr)
 	}
 	p.mu.Lock()
@@ -347,25 +360,6 @@ func (p *presence) learned(id string) string {
 	return ""
 }
 
-// resolveDirect asks the address of the server of the page of pr to the DNS
-// of its connection, directly by the network: a private IPv4 address.
-func resolveDirect(ctx context.Context, pr proof) (string, error) {
-	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "udp4", pr.resolver)
-	}}
-	addresses, err := resolver.LookupNetIP(ctx, "ip4", pr.name)
-	if err != nil {
-		return "", err
-	}
-	for _, a := range addresses {
-		if a = a.Unmap(); a.Is4() && fwvm.Private(netip.PrefixFrom(a, 32)) {
-			return a.String(), nil
-		}
-	}
-	return "", errors.New("no private address")
-}
-
 // probeAddresses are the addresses and ports of the pages of presence, which
 // the computer reaches outside its tunnels.
 func (l *Linux) probeAddresses(vpns []*agentv1.Vpn) map[string]bool {
@@ -374,76 +368,6 @@ func (l *Linux) probeAddresses(vpns []*agentv1.Vpn) map[string]bool {
 		out[pr.address] = true
 	}
 	return out
-}
-
-// checkPresence asks the page of pr at its private address, outside any
-// tunnel: in TLS without the name of the server, its key as expected, or
-// with a fresh challenge whose answer the key of the organisation signs.
-func checkPresence(ctx context.Context, pr proof) bool {
-	var dialer net.Dialer
-	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return dialer.DialContext(ctx, "tcp4", pr.address)
-	}
-	transport := &http.Transport{Proxy: nil, DialContext: dial, DisableKeepAlives: true, MaxResponseHeaderBytes: 16 << 10}
-	if pr.https {
-		transport.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			conn, err := dial(ctx, network, address)
-			if err != nil {
-				return nil, err
-			}
-			// No server name: nothing of the organisation in clear.
-			c := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12,
-				VerifyConnection: func(s tls.ConnectionState) error {
-					if pr.pin == nil {
-						return nil
-					}
-					if len(s.PeerCertificates) == 0 {
-						return errors.New("no certificate")
-					}
-					sum := sha256.Sum256(s.PeerCertificates[0].RawSubjectPublicKeyInfo)
-					if !bytes.Equal(sum[:], pr.pin) {
-						return errors.New("another key")
-					}
-					return nil
-				}})
-			if err := c.HandshakeContext(ctx); err != nil {
-				conn.Close()
-				return nil, err
-			}
-			return c, nil
-		}
-	}
-	address := pr.url
-	var challenge []byte
-	if pr.signer != nil {
-		challenge = make([]byte, probesign.ChallengeSize)
-		if _, err := rand.Read(challenge); err != nil {
-			return false
-		}
-		var err error
-		if address, err = probesign.WithChallenge(pr.url, challenge); err != nil {
-			return false
-		}
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return false
-	}
-	request.Host = pr.host
-	// Nothing of the software either.
-	request.Header.Set("User-Agent", "")
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(request)
-	if err != nil {
-		return false
-	}
-	defer response.Body.Close()
-	if pr.signer == nil {
-		// The key of the server, checked in TLS, is the proof.
-		return true
-	}
-	answer, err := io.ReadAll(io.LimitReader(response.Body, probesign.MaxAnswer+1))
-	return err == nil && response.StatusCode == http.StatusOK && probesign.Verify(pr.signer, pr.host, challenge, answer)
 }
 
 // PresenceChoice tells whether a connection may work directly at the

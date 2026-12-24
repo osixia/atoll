@@ -290,6 +290,8 @@ type Client struct {
 	// (ARCHITECTURE.md 7.3).
 	mdmLink MDMLink
 	managed bool
+	// assistance: the request for assistance of the person open.
+	assistance Assistance
 	// isletInstances are the names the policy designates the islets of the
 	// person by, by identifier, as osixia-atoll-agent keeps them.
 	isletInstances map[string]string
@@ -384,6 +386,10 @@ func (c *Client) exchange(ctx context.Context, r *agentv1.Request) (*agentv1.Res
 // A watch and an action can straddle a restart. A late reply from the
 // former agent must not undo the new agent's lock.
 func (c *Client) request(ctx context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	// Never sent, it says nothing of the agent, which stays available.
+	if len(r.IsletCatalogs) > 0 && !fits(r) {
+		return nil, errCatalogTooLarge
+	}
 	c.mu.Lock()
 	instance := c.instance
 	c.mu.Unlock()
@@ -513,6 +519,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	c.distributionUndeclared = response.DistributionUndeclared
 	c.journalKeyWaiting = response.JournalKeyWaiting
 	c.mdmLink, c.managed = mdmLink(response.MdmLink)
+	c.assistance = assistance(response.Assistance)
 	c.battery = nil
 	if response.Battery != nil {
 		c.battery = proto.Clone(response.Battery).(*agentv1.BatteryGuard)
@@ -641,6 +648,7 @@ type observed struct {
 	journalKey         bool
 	mdmLink            MDMLink
 	managed            bool
+	assistance         Assistance
 }
 
 func (c *Client) observe() observed {
@@ -656,7 +664,7 @@ func (c *Client) observe() observed {
 		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
 		lock: c.stationLock, lockInstance: c.lockInstance, battery: c.battery, input: c.input,
 		withdrawals: c.isletWithdrawals, byPolicy: c.isletsByPolicy, journalKey: c.journalKeyWaiting,
-		mdmLink: c.mdmLink, managed: c.managed,
+		mdmLink: c.mdmLink, managed: c.managed, assistance: c.assistance,
 	}
 }
 
@@ -667,7 +675,7 @@ func (o *observed) changes(next *observed, policyChanged bool) (notify, devices 
 		o.installation != next.installation || !proto.Equal(o.usb, next.usb) || !proto.Equal(o.bluetooth, next.bluetooth) ||
 		!proto.Equal(o.access, next.access) || !proto.Equal(o.rules, next.rules) ||
 		!slices.EqualFunc(o.holdings, next.holdings, func(a, b *agentv1.Holding) bool { return proto.Equal(a, b) })
-	notify = devices || o.journalKey != next.journalKey || o.mdmLink != next.mdmLink || o.managed != next.managed || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
+	notify = devices || o.journalKey != next.journalKey || o.mdmLink != next.mdmLink || o.managed != next.managed || o.assistance != next.assistance || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
 		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) || !slices.Equal(o.health, next.health) || !slices.Equal(o.byPolicy, next.byPolicy) ||
 		!slices.Equal(o.answering, next.answering) || !slices.Equal(o.silent, next.silent) ||
 		!slices.Equal(o.networkless, next.networkless) || !slices.Equal(o.usbFailures, next.usbFailures) || !o.room.equal(next.room) || o.restart != next.restart ||
@@ -1333,6 +1341,9 @@ type Admin struct {
 	// the mode does not open, the code only helping a person who forgot
 	// theirs.
 	Closed bool `json:"closed"`
+	// Awaiting: the organisation has not received the first administrator
+	// code of the computer yet; the mode does not open until then.
+	Awaiting bool `json:"awaiting"`
 }
 
 // Vault describes the personal vault and the ways to open it.
@@ -1373,7 +1384,7 @@ func (c *Client) Admin() Admin {
 	if c.admin == nil || !c.state.Available {
 		return Admin{}
 	}
-	return Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000, CodeRequired: c.admin.CodeRequired, Closed: c.admin.Closed}
+	return Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000, CodeRequired: c.admin.CodeRequired, Closed: c.admin.Closed, Awaiting: c.admin.Awaiting}
 }
 
 // AdminUnlock opens the administrator mode with code; AdminLock ends it;

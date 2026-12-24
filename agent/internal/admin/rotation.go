@@ -11,6 +11,10 @@ package admin
 // (ConfirmRotation): the new one then takes its place in a single write,
 // and the code of before opens nothing more. One change waits at a time:
 // the uses that follow keep it. The code drawn is never kept in clear.
+//
+// The first code of a computer an MDM manages is such a change, with no code
+// of now beside it (PrepareFirst): until its confirmation no code opens
+// anything, and the mode stays closed (ManagedWhen).
 
 import (
 	"bytes"
@@ -123,6 +127,69 @@ func (a *Admin) CodeID() []byte {
 	return bytes.Clone(a.f.CodeID)
 }
 
+// drawFor draws a code, and the identifier of its change, sealed for the
+// MDM whose encryption key is mdmKey.
+func drawFor(mdmKey []byte) (next string, id, sealed []byte, err error) {
+	if next, err = drawCode(); err != nil {
+		return "", nil, nil, ErrUnavailable
+	}
+	id = make([]byte, orgfile.AdministratorCodeID)
+	if _, err := rand.Read(id); err != nil {
+		return "", nil, nil, ErrUnavailable
+	}
+	sealed, err = orgfile.SealAdministratorCode(mdmKey, id, []byte(next))
+	if err != nil || len(sealed) > maxSealed {
+		log.Printf("administrator: code not sealed for the MDM: %v", err)
+		return "", nil, nil, ErrUnavailable
+	}
+	return next, id, sealed, nil
+}
+
+// PrepareFirst draws the first code of a computer without one, sealed for
+// the MDM whose encryption key is mdmKey, to wait for its confirmation
+// (ConfirmRotation). The one waiting is kept, false then, unless it was
+// sealed for another key: replaced in the same write. Nothing with a code
+// set, or given by its print. Never on a computer without an MDM: the
+// caller asks it.
+func (a *Admin) PrepareFirst(mdmKey []byte) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.blocked {
+		return false, ErrUnavailable
+	}
+	print := sha256.Sum256(mdmKey)
+	if !a.unset() || a.f.Pending != nil && bytes.Equal(a.f.Pending.For, print[:]) {
+		return false, nil
+	}
+	next, id, sealed, err := drawFor(mdmKey)
+	if err != nil {
+		return false, err
+	}
+	k, err := recoverykey.Create(next, a.sealer)
+	if err != nil {
+		log.Printf("administrator protection creation: %v", err)
+		return false, ErrUnavailable
+	}
+	if err := a.wait(&pendingCode{ID: id, Key: k, Sealed: sealed, For: print[:]}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// wait writes p, the change waiting for the MDM. With a.mu held.
+func (a *Admin) wait(p *pendingCode) error {
+	before := a.f
+	a.f.Pending = p
+	if err := a.save(); err != nil {
+		a.f = before
+		a.blocked = true
+		a.until = time.Time{}
+		return ErrUnavailable
+	}
+	log.Print("admin-code-drawn")
+	return nil
+}
+
 // PrepareRotation draws, after a use of code, a new code sealed for the
 // MDM whose encryption key is mdmKey, under which it makes a new pair of
 // recovery keeping the one of now and every former one (recoverykey.Renew):
@@ -144,18 +211,9 @@ func (a *Admin) PrepareRotation(code string, mdmKey []byte, bring func(public []
 	if len(a.f.Key.Former)+1 > recoverykey.MaxFormer {
 		return false, ErrTooManyFormer
 	}
-	next, err := drawCode()
+	next, id, sealed, err := drawFor(mdmKey)
 	if err != nil {
-		return false, ErrUnavailable
-	}
-	id := make([]byte, orgfile.AdministratorCodeID)
-	if _, err := rand.Read(id); err != nil {
-		return false, ErrUnavailable
-	}
-	sealed, err := orgfile.SealAdministratorCode(mdmKey, id, []byte(next))
-	if err != nil || len(sealed) > maxSealed {
-		log.Printf("administrator: code not sealed for the MDM: %v", err)
-		return false, ErrUnavailable
+		return false, err
 	}
 	code = Canonical(code)
 	var k recoverykey.File
@@ -168,21 +226,15 @@ func (a *Admin) PrepareRotation(code string, mdmKey []byte, bring func(public []
 		}
 	}
 	print := sha256.Sum256(mdmKey)
-	before := a.f
-	a.f.Pending = &pendingCode{ID: id, Key: k, Sealed: sealed, For: print[:]}
-	if err := a.save(); err != nil {
-		a.f = before
-		a.blocked = true
-		a.until = time.Time{}
-		return false, ErrUnavailable
+	if err := a.wait(&pendingCode{ID: id, Key: k, Sealed: sealed, For: print[:]}); err != nil {
+		return false, err
 	}
-	log.Print("admin-code-drawn")
 	return true, nil
 }
 
 // ConfirmRotation is the MDM telling it keeps the code of the change id:
-// the new code takes the place of the one of before, which no longer opens
-// anything, with the identifier of the change (CodeID). False, nothing
+// the new code takes the place of the one of before, if any, which no longer
+// opens anything, with the identifier of the change (CodeID). False, nothing
 // done, for a change not waiting: confirmed already, dropped, or another;
 // a confirmation said again is thus without effect.
 func (a *Admin) ConfirmRotation(id []byte) (bool, error) {
@@ -192,7 +244,7 @@ func (a *Admin) ConfirmRotation(id []byte) (bool, error) {
 		return false, ErrUnavailable
 	}
 	p := a.f.Pending
-	if p == nil || a.f.Key == nil || len(id) != len(p.ID) || subtle.ConstantTimeCompare(id, p.ID) != 1 {
+	if p == nil || len(id) != len(p.ID) || subtle.ConstantTimeCompare(id, p.ID) != 1 {
 		return false, nil
 	}
 	before := a.f

@@ -280,6 +280,9 @@ message Request {
   optional bool graphics_3d = 151;
   reserved 132, 133;
   reserved "system_manifest", "system_signature";
+  // ACTION_ASK_ASSISTANCE: what the person writes to her organization, as
+  // she typed it; empty without.
+  string assistance_text = 340;
 }
 
 // DeviceRules are the rules of the person for the devices (ARCHITECTURE.md
@@ -1029,6 +1032,10 @@ enum Action {
   // régulier »), without waiting for its end, which Response.mdm_link
   // tells: refused without an MDM, a space open or the computer unlocked.
   ACTION_SYNCHRONIZE_MDM = 320;
+  // Keeps Request.assistance_text for the organization of the person, and
+  // asks for an exchange (ARCHITECTURE.md 7.3, « Demande d’assistance »):
+  // refused as ACTION_SYNCHRONIZE_MDM, and while one waits.
+  ACTION_ASK_ASSISTANCE = 340;
 }
 
 // NetworkCertificate is the certificate of this computer for the enterprise
@@ -1265,6 +1272,12 @@ message WifiNetwork {
   // Joined by the certificate of this computer (policy, method tls):
   // nothing to ask the person.
   bool certificate = 100;
+  // address is the one the MDM gives this computer (fixedAddresses).
+  bool address_given = 101;
+  // The person may neither enter an address nor go back to the automatic:
+  // the MDM imposes the address (address_given), or the configuration of the
+  // computer forbids to enter any (localAddresses).
+  bool address_closed = 102;
 }
 
 enum WifiSecurity {
@@ -1317,6 +1330,9 @@ message EthernetCard {
   // Its network asked it to sign in, which it does by the certificate of
   // this computer (policy, method tls): nothing to ask the person.
   bool certificate = 100;
+  // As for a Wi-Fi network (WifiNetwork).
+  bool address_given = 101;
+  bool address_closed = 102;
 }
 
 // WiredAddress is a fixed IPv4 address, as the person writes it: the mask
@@ -1919,6 +1935,27 @@ message Response {
   // In every response, a space open: how the exchanges with the MDM go, for
   // « À propos » (ARCHITECTURE.md 7.3); absent without an MDM.
   MdmLink mdm_link = 320;
+  // Beside mdm_link: the request for assistance of the person open; absent
+  // when she never asked.
+  Assistance assistance = 340;
+}
+
+// Assistance is where the last request for assistance of a person is, never
+// what she wrote.
+message Assistance {
+  // Kept, not received by the MDM yet.
+  bool waiting = 1;
+  // When the MDM said it has the last one received, 0 for none.
+  int64 received_unix = 2;
+}
+
+// KeptAssistance is this request as osixia-atoll-agent keeps it, in its
+// folder of the space of the person (assistance.pb).
+message KeptAssistance {
+  // The request waiting, empty without: gone once received.
+  bytes id = 1;
+  string text = 2;
+  int64 received_unix = 3;
 }
 
 // MdmLink is where the exchanges with the MDM are: never its address nor
@@ -2545,6 +2582,10 @@ message AdminState {
   // (localAdministration of its MDM, ARCHITECTURE.md 12.10): the mode does
   // not open, the code only helping a person who forgot theirs.
   bool closed = 11;
+  // The MDM that manages the computer has not confirmed its first
+  // administrator code yet (ARCHITECTURE.md 12.10): the mode does not open,
+  // and no code is chosen here.
+  bool awaiting = 390;
 }
 
 // DeviceAccess is what the computer gives no islet at all, the person's
@@ -2877,6 +2918,10 @@ message TransferSelection {
   // Response.transfer_activations, the export keeping only its hash and
   // sealing the person's data under it. Off by default.
   bool activation_codes = 10;
+  // Read in a folder the MDM prepared for this computer (ARCHITECTURE.md
+  // 8.6, « Avec le MDM, hors ligne »): it applies whole, nothing in it is
+  // chosen.
+  bool from_mdm = 11;
 }
 message TransferPerson {
   string key = 1;

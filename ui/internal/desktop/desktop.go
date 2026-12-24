@@ -214,6 +214,9 @@ type State struct {
 	// JournalKeyWaiting: its verification key waits to be shown, once.
 	JournalKeyWaiting bool         `json:"journalKeyWaiting"`
 	TimeServers       *TimeServers `json:"timeServers,omitempty"`
+	// OwnAddresses is whether the person may enter a fixed address
+	// (fixed_addresses.go).
+	OwnAddresses bool `json:"ownAddresses"`
 	// JournalRetention is the longest the journal keeps an entry, nil out
 	// of our ISO (journal_retention.go).
 	JournalRetention *JournalRetention `json:"journalRetention"`
@@ -331,6 +334,9 @@ type State struct {
 	// OrganizationLink is how the exchanges with that MDM go, nil without
 	// one (mdm_link.go).
 	OrganizationLink *agentclient.MDMLink `json:"organizationLink"`
+	// OrganizationAssistance is where the request for assistance of the
+	// person is, beside that link (assistance.go).
+	OrganizationAssistance agentclient.Assistance `json:"organizationAssistance"`
 	// PolicyCatalogs are the private catalogs the policy gives the person
 	// open, without their tokens (policy_catalogs.go).
 	PolicyCatalogs []PolicyCatalogView `json:"policyCatalogs"`
@@ -503,8 +509,10 @@ type App struct {
 	// GroupSecondaryWindows shares a Wails process between the three windows
 	// of each output; the primary API stays in its own process.
 	GroupSecondaryWindows bool
-	Audio                 *audio.Service
-	Agent                 *agentclient.Client
+	// assistance spaces the requests for assistance (assistance.go).
+	assistance assistanceRequests
+	Audio      *audio.Service
+	Agent      *agentclient.Client
 	// adminShown: the administrator mode without code is open (ShowAdmin).
 	adminShown atomic.Bool
 	// exit replaces the end of the application, in tests.
@@ -853,6 +861,7 @@ func (a *App) power() power.State { return a.Power.Current() }
 func (a *App) NetworkChanged() { a.networkChanged(false) }
 
 func (a *App) networkChanged(lockChanged bool) {
+	a.tellOnline()
 	// The page of a captive portal closes once the portal lets the station
 	// through.
 	if a.Portal != nil && !a.Settings.Snapshot().Portal.Detected {
@@ -1134,11 +1143,15 @@ func (a *App) controlEnvironmentUnder(ctx context.Context, id, action string) er
 
 // forceCloseEnvironment stops an environment at once, said stuck while its
 // close waits, or after a close it did not follow: its unsaved work is lost,
-// which the interface asks first. The close waiting sees it off and ends.
+// which the interface asks first. The close waiting sees it off and ends,
+// and what waited for it goes on: a backup, an update, the opening of an
+// islet of another archipelago (ARCHITECTURE.md 11.1.2).
 func (a *App) forceCloseEnvironment(id string) error {
 	end, err := a.Environments.Begin(id, environments.OperationClosing, nil)
 	if err != nil {
-		if kind, _, ok := a.Environments.Operation(id); !ok || kind != environments.OperationClosing {
+		kind, _, _ := a.Environments.Operation(id)
+		stuck := slices.ContainsFunc(a.Environments.Statuses(), func(s environments.Status) bool { return s.ID == id && s.Stuck })
+		if kind != environments.OperationClosing && !stuck {
 			return err
 		}
 		end = func() {}
@@ -2718,7 +2731,7 @@ func (a *App) snapshot() State {
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
 		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), WithdrawnIslets: a.withdrawnIslets(), CopyRefused: a.copyRefused(), ResetRefused: a.resetRefused(), RemovalRefused: a.removalRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), IsletResetsRefused: a.policy().IsletResetsRefused(), IsletRemovalsRefused: a.policy().IsletRemovalsRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BluetoothBeforeOpening: a.computer().BluetoothBeforeOpeningOn(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
-		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), JournalKeyWaiting: a.journalKeyWaiting(), TimeServers: a.timeServers(), JournalRetention: a.journalRetention(), ComputerErase: a.computerErase(), IsletUpdates: a.isletUpdatesShown(), MicrophoneUsedBy: a.microphoneUsedBy(), KeyCopy: a.keyCopy(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationLink: a.organizationLink(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
+		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), JournalKeyWaiting: a.journalKeyWaiting(), TimeServers: a.timeServers(), OwnAddresses: a.computer().LocalAddressesAllowed(), JournalRetention: a.journalRetention(), ComputerErase: a.computerErase(), IsletUpdates: a.isletUpdatesShown(), MicrophoneUsedBy: a.microphoneUsedBy(), KeyCopy: a.keyCopy(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationLink: a.organizationLink(), OrganizationAssistance: a.organizationAssistance(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 		Locked: a.mdmLocks(),
 	}
 }

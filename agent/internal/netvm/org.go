@@ -168,7 +168,7 @@ func organize(c *netvmv1.Config, r Rules) bool {
 		if !old.Organization && (!w.Imposed || old.Password != w.Password) {
 			continue
 		}
-		n.Id, n.Wpa3, n.Address = old.Id, old.Wpa3, old.Address
+		n.Id, n.Wpa3, n.Address, n.Automatic = old.Id, old.Wpa3, old.Address, old.Automatic
 		c.Connections[i] = n
 	}
 	if a := r.Cable; a != nil {
@@ -176,7 +176,7 @@ func organize(c *netvmv1.Config, r Rules) bool {
 			if invalidLogin(w.Enterprise, a.Method, a.Domain, a.Authority, a.Imposed) {
 				w.Enterprise = nil
 			}
-			return w.Enterprise == nil && w.Address == nil
+			return w.Enterprise == nil && w.Address == nil && !w.Automatic
 		})
 	}
 	return !proto.Equal(before, c)

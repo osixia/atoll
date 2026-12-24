@@ -203,3 +203,22 @@ func TestDBX(t *testing.T) {
 		t.Fatal(files[0].Path)
 	}
 }
+
+// A version to publish is never signed with the keys keygen makes for tests.
+func TestRefuseTrialKeys(t *testing.T) {
+	for _, c := range []struct {
+		owner string
+		trial bool
+	}{{TrialOwner, true}, {"Example", false}} {
+		dir := t.TempDir()
+		if err := NewSecureBootKeys(dir, c.owner); err != nil {
+			t.Fatal(err)
+		}
+		if err := RefuseTrialKeys(dir); (err != nil) != c.trial {
+			t.Errorf("%s: %v", c.owner, err)
+		}
+	}
+	if RefuseTrialKeys(t.TempDir()) == nil {
+		t.Error("no keys accepted")
+	}
+}

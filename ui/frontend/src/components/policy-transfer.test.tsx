@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
-import { ActivationCodes, ExportForm } from '@/components/policy-transfer';
+import { ActivationCodes, ExportForm, ImportDialog } from '@/components/policy-transfer';
 import { Dialog } from '@/components/dialog';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api, type State, type TransferSelection } from '@/bridge';
@@ -172,4 +172,31 @@ test('an import says the code of a person is the one given with the export', () 
     assert.ok(document.body.textContent?.includes('donné avec l’export'));
     button('Fermer');
   } finally { alone.unmount(); }
+});
+
+// A folder of the organization is read, then applied whole: what it brings
+// is said, nothing is chosen.
+test('a folder of the organization applies whole', async () => {
+  const requests: unknown[][] = [];
+  let done = false;
+  const read = {purpose: 'restore', organization: true, computer: true, public_name: false, inventory_number: false, base_state: true, from_mdm: true, operation_id: 'abc', people: [{key: 'p1', name: 'Lucie', policy: true}]};
+  window.go = { desktop: { API: {
+    USBFiles: async () => ({files: [{busId: '1-2', path: 'sdb1/dossier/osixia-atoll.policy', name: 'osixia-atoll.policy', size: 2048}], unreadable: []}),
+    ImportPolicy: async (...args: unknown[]) => { requests.push(args); return requests.length === 1 ? {selection: read, needsPassword: false, message: ''} : {needsPassword: false, message: 'Réglages de votre organisation appliqués.'}; },
+  } as unknown as ReturnType<typeof api> } };
+  const state = {admin: {available: true, protected: true, open: true}, devices: []} as unknown as State;
+  const view = render(<TooltipProvider><Dialog open><ImportDialog state={state} busy={false} run={async action => { await action(); }} done={() => { done = true; }}/></Dialog></TooltipProvider>);
+  try {
+    await tick();
+    act(() => document.querySelector<HTMLElement>('[role="radio"]')!.click());
+    act(() => button('Lire le contenu').click());
+    await tick();
+    assert.ok(document.body.textContent?.includes('Les autorisations de Lucie'));
+    assert.equal(document.querySelector('[role="checkbox"]'), null);
+    act(() => button('Importer').click());
+    await tick();
+    assert.equal((requests[1][2] as TransferSelection).operation_id, 'abc');
+    assert.equal((requests[1][2] as TransferSelection).apply, true);
+    assert.equal(done, true);
+  } finally { view.unmount(); delete window.go; }
 });

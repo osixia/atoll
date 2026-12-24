@@ -100,10 +100,14 @@ type personEntry struct {
 
 type startChoice struct {
 	Welcomed bool `json:"welcomed,omitempty"`
-	// Decode obsolete fields only to keep existing account files readable.
-	Declined bool            `json:"declined,omitempty"`
-	Wanted   bool            `json:"wanted,omitempty"`
-	Islets   json.RawMessage `json:"islets,omitempty"`
+}
+
+// UnmarshalJSON leaves out what it does not know, which the strict reading
+// of the file would refuse: a file written with former fields must not keep
+// osixia-atoll-agent from starting.
+func (c *startChoice) UnmarshalJSON(data []byte) error {
+	type fields startChoice
+	return json.Unmarshal(data, (*fields)(c))
 }
 
 type persons struct {
@@ -217,9 +221,6 @@ func openPersonsWith(path, ticketPath string, boot func() string, now func() tim
 				return nil, errors.New("persons: invalid file")
 			}
 			seen[e.ID], uids[e.UID], linux[e.LinuxAccount] = true, e.UID != 0, e.LinuxAccount != 0
-			if e.Start != nil {
-				e.Start = &startChoice{Welcomed: e.Start.Welcomed}
-			}
 		}
 	}
 	for id := range p.f.Removed {
@@ -890,6 +891,17 @@ func (p *persons) List() []*agentv1.PersonEntry {
 		list = append(list, &agentv1.PersonEntry{Id: e.ID, Name: e.Name})
 	}
 	return list
+}
+
+// everyone names the people of every account, for the agent alone.
+func (p *persons) everyone() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []string
+	for _, e := range p.f.People {
+		ids = append(ids, e.ID)
+	}
+	return ids
 }
 
 // ListAll gives the people to the administrator mode: on our ISO, the

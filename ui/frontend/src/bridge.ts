@@ -50,7 +50,7 @@ export interface PowerState {
 // the policy's; imposed, neither changed nor forgotten. noAddress: it
 // accepted the password but gave no address; address, its fixed one.
 // certificate: joined by the certificate of this computer, nothing asked.
-export interface Network { id: string; name: string; active: boolean; connecting?: boolean; failed?: boolean; weak?: boolean; forbidden?: boolean; signal: number; bars: number; security: string; saved: boolean; refused: boolean; provided?: EnterpriseServer; organization?: boolean; imposed?: boolean; noAddress?: boolean; address?: EthernetAddress; certificate?: boolean }
+export interface Network { id: string; name: string; active: boolean; connecting?: boolean; failed?: boolean; weak?: boolean; forbidden?: boolean; signal: number; bars: number; security: string; saved: boolean; refused: boolean; provided?: EnterpriseServer; organization?: boolean; imposed?: boolean; noAddress?: boolean; address?: EthernetAddress; addressGiven?: boolean; addressClosed?: boolean; certificate?: boolean }
 // A network this computer joins again without asking, in range or not;
 // secured when it keeps a password or a sign-in, which forgetting it loses.
 export interface SavedNetwork { id: string; name: string; secured: boolean; imposed?: boolean }
@@ -90,13 +90,15 @@ export interface AudioDevice { id: string; name: string; default: boolean }
 export interface AudioUpdate { audio: Audio; error: string; microphone: Audio; microphoneError: string; speakers: AudioDevice[]; microphones: AudioDevice[]; devicesError: string }
 export interface WiFiRadio { present: boolean; enabled: boolean; hardwareEnabled: boolean; canEnable: boolean; canDisable: boolean; scanning: boolean }
 // usb: on USB, such as the port of a dock. relayed: relayed by the host to the network VM, less protected; forbidden on this computer, it stays off.
+// addressGiven: the address is the organisation's (MDM); addressClosed: the
+// person neither enters one nor goes back to the automatic.
 // A fixed IPv4 address, as written: the mask as a length or dotted.
 export interface EthernetAddress { address: string; mask: string; gateway: string; dns: string[] | null }
 // canConfigure: a fixed address and an account (802.1X) can be set, with the
 // network VM; noAddress: plugged in, no address from the network, asksLogin
 // when it asked for an account; identity, the account, without its password.
 export interface EthernetInterface { name: string; connection: string; status: string; connected: boolean; enabled: boolean; carrier: boolean; managed: boolean; canToggle: boolean; usb?: boolean; relayed?: boolean; forbidden?: boolean;
-  canConfigure?: boolean; noAddress?: boolean; asksLogin?: boolean; address?: EthernetAddress; identity?: string; refused?: boolean; unreachable?: boolean; certificate?: boolean }
+  canConfigure?: boolean; noAddress?: boolean; asksLogin?: boolean; address?: EthernetAddress; addressGiven?: boolean; addressClosed?: boolean; identity?: string; refused?: boolean; unreachable?: boolean; certificate?: boolean }
 // internal: directly, the computer proved at the office; away: a connection for the office only, the computer elsewhere.
 export type Link = 'off' | 'connecting' | 'failed' | 'on' | 'internal' | 'away';
 export type Probe = '' | 'reachable' | 'unreachable';
@@ -401,6 +403,9 @@ export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolea
 // the last one failed, empty otherwise.
 export type OrganizationLinkProblem = 'unreachable' | 'server' | 'clock' | 'enrollment' | 'removed' | 'version';
 export interface OrganizationLink { last: number; running: boolean; problem: OrganizationLinkProblem | '' }
+// The request for assistance of the person: waiting to leave, and received,
+// when the organisation had the last one, in milliseconds, 0 for none.
+export interface OrganizationAssistance { waiting: boolean; received: number }
 // An islet the policy refuses or no longer imposes and has erased, under way or done;
 // lifted by the MDM (organization), otherwise by the administrator. Its name
 // is empty once unknown.
@@ -439,9 +444,11 @@ export interface State {
   secureJournal?: boolean;
   // Its verification key waits to be shown to the administrator, once.
   journalKeyWaiting?: boolean;
+  // Whether the person may enter a fixed address.
+  ownAddresses?: boolean;
+  timeServers?: {names: string[]; defaults: string[]; imposed: boolean; authority?: ServerAuthority};
   // The longest the journal of the computer keeps an entry, in days, and
   // the choices offered (ARCHITECTURE.md 13.2); absent out of our ISO.
-  timeServers?: {names: string[]; defaults: string[]; imposed: boolean; authority?: ServerAuthority};
   journalRetention?: {days: number; choices: number[]} | null;
   // The bounded settings of the policy of the person open, changed in the
   // administrator mode only.
@@ -549,6 +556,7 @@ export interface State {
   organizationSees?: 'state';
   // How the exchanges with that MDM go; null without one.
   organizationLink?: OrganizationLink | null;
+  organizationAssistance?: OrganizationAssistance;
   // The private catalogs the policy gives the person open, without their
   // access, which the interface never reads back.
   policyCatalogs?: PolicyCatalog[];
@@ -704,7 +712,8 @@ export type EnvironmentState = 'unknown' | 'absent' | 'off' | 'running' | 'pause
 // is put aside, paused or put in standby; empty without. Only one runs at
 // once.
 export type EnvironmentOperation = '' | 'opening' | 'closing' | 'releasing' | 'saving' | 'restoring' | 'deleting-backup' | 'removing' | 'resetting' | 'updating' | 'copying';
-// stuck is true for one still on after a close it did not follow, which can
+// stuck is true for one still on after the time its close is given, the
+// close perhaps waiting on (operation), which can
 // be forced (ForceCloseEnvironment), until it is off.
 // unplugged is true for one put aside, still open, because its screens were
 // unplugged, until it shows again.
@@ -856,6 +865,11 @@ interface API {
   // Asks for an exchange with the MDM now; State.organizationLink tells how
   // it goes.
   Synchronize(): Promise<void>;
+  SetOwnAddresses(allowed: boolean): Promise<void>;
+  DropGivenAddresses(): Promise<void>;
+  // Asks the organisation for help, with what the person writes, perhaps
+  // nothing; State.organizationAssistance tells when it left.
+  AskAssistance(text: string): Promise<void>;
   SetSystemReturn(allowed: boolean): Promise<void>;
   // The verification key of the secure journal, given once.
   TakeJournalKey(): Promise<string>;
@@ -1413,9 +1427,10 @@ export function onInputLevel(callback: (level: number, active: boolean) => void)
 // codeRequired: the organisation requires a code and none is set; every
 // reserved function stays refused until one is.
 // closed: the organisation allows no administration on this computer.
+// awaiting: it has not received the administrator code of this computer yet.
 export interface AdminState {
   available: boolean; protected: boolean; open: boolean; until: number; retryAfter: number; codeRequired?: boolean;
-  closed?: boolean;
+  closed?: boolean; awaiting?: boolean;
 }
 
 // A function a system VM may hold instead of the computer (ARCHITECTURE.md
@@ -1487,6 +1502,9 @@ export interface SystemUpdate {
   left?: string;
   // failed is a return that did not start.
   returnFailed?: boolean;
+  // The server the organisation chose for these updates, none for the usual
+  // one.
+  source?: string;
 }
 export interface UpdateRules extends Record<UpdateRule, number> {
   deferralChoices: number[];
@@ -1517,7 +1535,7 @@ export interface IsletUpdates {
 }
 
 export interface TransferPerson {recovery_required?:boolean;key: string; name: string; policy: boolean; settings?: boolean; catalogs?: boolean; islets?: string[]; islet_names?: Record<string,string>; secrets?:string[]; secret_names?:Record<string,string>}
-export interface TransferSelection {purpose: 'restore' | 'model'; organization: boolean; computer: boolean; public_name: boolean; inventory_number: boolean; people: TransferPerson[]; base_state: boolean; apply?: boolean; operation_id?:string; activation_codes?: boolean}
+export interface TransferSelection {purpose: 'restore' | 'model'; organization: boolean; computer: boolean; public_name: boolean; inventory_number: boolean; people: TransferPerson[]; base_state: boolean; apply?: boolean; operation_id?:string; activation_codes?: boolean; from_mdm?: boolean}
 
 // The fewest characters of a new PIN and of a new long code, and the
 // security key imposed, in the policy of the person.

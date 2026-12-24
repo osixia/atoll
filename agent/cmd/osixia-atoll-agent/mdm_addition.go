@@ -106,7 +106,7 @@ func (a *personAdditions) Receive(ctx context.Context, raw []byte, now time.Time
 	if a.people.AddedBy(d.Person.ID, d.Digest[:]) {
 		return true, nil
 	}
-	if err := a.policies.CheckMDM([][]byte{d.Policy}, now); err != nil {
+	if err := a.policies.CheckMDM([][]byte{d.Policy}, nil, now); err != nil {
 		return false, err
 	}
 	record, err := json.Marshal(additionRecord{Person: d.Person.ID, Document: raw, Accepted: now.Unix()})
@@ -223,7 +223,7 @@ func (a *personAdditions) finish(ctx context.Context) (dropped, err error) {
 	// A newer policy came meanwhile: it stays. One this computer refuses
 	// with what it has since is refused for good; past this check, only the
 	// disk makes the installation fail.
-	switch err := a.policies.CheckMDM([][]byte{d.Policy}, accepted); {
+	switch err := a.policies.CheckMDM([][]byte{d.Policy}, nil, accepted); {
 	case errors.Is(err, policystore.ErrMDMOlder):
 	case errors.Is(err, policystore.ErrMissing):
 		// A file of the organization, not hers.

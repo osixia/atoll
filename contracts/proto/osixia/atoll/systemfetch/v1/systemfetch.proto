@@ -20,8 +20,9 @@ message Reply {
   bool restart = 3;
 }
 
-// Sent once, before any request. Only the installed publication origin
-// and its authorized DER trust anchors are valid on this connection.
+// Sent once, before any request. Only the source the agent chose, installed
+// or given by the organisation, and the DER trust anchors of its server are
+// valid on this connection.
 message Trust {
   string base = 1;
   bytes authorities = 2;

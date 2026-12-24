@@ -7,13 +7,14 @@ import (
 	"log"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-// ownChoicesFile keeps, for each person, the settings of their policy the
-// MDM locked for everyone since their vault last opened
+// ownChoicesFile keeps, for each person, the settings of their policy and
+// of the computer (policy.OwnChoiceKey) the MDM locked for everyone since their vault last opened
 // (ARCHITECTURE.md 8.2, « Qui verrouille »): their own choices of these
 // settings, in their vault, are cleared at its next opening. Outside the
 // vaults, of root alone, one file written whole.
@@ -50,7 +51,7 @@ func loadOwnChoices(path string) (map[string][]string, error) {
 		}
 		var kept []string
 		for _, key := range keys {
-			if policy.PolicySettingKey(key) && !slices.Contains(kept, key) {
+			if policy.OwnChoiceKey(key) && !slices.Contains(kept, key) {
 				kept = append(kept, key)
 			}
 		}
@@ -107,12 +108,48 @@ func lockedForAllSince(former, next *mdmState) map[string][]string {
 	return added
 }
 
+// addressesLockedSince are the settings of the computer next locks for
+// everyone, that former did not, and that go with a choice of each person:
+// the fixed addresses, and the entry of one when forbidden.
+func addressesLockedSince(former, next *mdmState) []string {
+	layer := next.computerLayer()
+	if layer == nil {
+		return nil
+	}
+	forbids := func(l *policy.MDMLayer[policy.Computer]) bool {
+		return l != nil && l.Locks[policy.LocalAddressesLock] == policy.LockAll && !l.Document.LocalAddressesAllowed()
+	}
+	before := former.computerLayer()
+	var keys []string
+	// A list changed under its lock may stand on another card.
+	if given := layer.Document.FixedAddresses; given != nil && layer.Locks[policy.FixedAddressesLock] == policy.LockAll &&
+		(before == nil || before.Locks[policy.FixedAddressesLock] != policy.LockAll || !reflect.DeepEqual(before.Document.FixedAddresses, given)) {
+		keys = append(keys, policy.FixedAddressesLock)
+	}
+	if forbids(layer) && !forbids(before) {
+		keys = append(keys, policy.LocalAddressesLock)
+	}
+	return keys
+}
+
 // recordOwnChoices adds to the settings to clear those next locks for
 // everyone anew, written before next is published: a cut after it loses
 // none. It gives back how to undo it, for a publication that did not
 // commit. The caller holds s.mu.
 func (s *Store) recordOwnChoices(next *mdmState) (undo func(), err error) {
 	added := lockedForAllSince(s.mdm, next)
+	if keys := addressesLockedSince(s.mdm, next); len(keys) > 0 {
+		everyone := slices.AppendSeq(slices.Collect(maps.Keys(s.people)), maps.Keys(next.people))
+		if s.everyone != nil {
+			everyone = append(everyone, s.everyone()...)
+		}
+		slices.Sort(everyone)
+		for _, person := range slices.Compact(everyone) {
+			if validPerson(person) {
+				added[person] = append(added[person], keys...)
+			}
+		}
+	}
 	if len(added) == 0 {
 		return func() {}, nil
 	}

@@ -32,6 +32,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/btvm"
 	"github.com/osixia/atoll/agent/internal/builtin"
 	"github.com/osixia/atoll/agent/internal/catalogtrust"
+	"github.com/osixia/atoll/agent/internal/enrollment"
 	"github.com/osixia/atoll/agent/internal/firmware"
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	"github.com/osixia/atoll/agent/internal/holders"
@@ -54,6 +55,7 @@ import (
 	"github.com/osixia/atoll/contracts/clipboard"
 	"github.com/osixia/atoll/contracts/devices"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/systemaudit"
@@ -112,6 +114,7 @@ func main() {
 	hostExtraLinks := flag.String("host-extra-links", "", "for development only, links the computer may use besides the firewall VM, separated by commas, such as docker0,br-*,veth*")
 	installation := flag.String("installation", "session", "how Osixia Atoll is installed (ARCHITECTURE.md 11.6.5): session, added to an existing Linux, whose computer holds every function at first; or iso, our ISO, whose system VMs hold them")
 	resolve := flag.Bool("resolve-servers", false, "resolve server names on the private DNS socket and exit")
+	checkOffice := flag.Bool("check-office", false, "make one exchange of the proof of presence at the office on the private socket and exit")
 	holdUSB := flag.Bool("hold-usb", false, "on our ISO, keep the USB controllers of the USB VM from the computer, then load its USB drivers for the others (ARCHITECTURE.md 11.6.2), then exit: run before the agent with full privileges")
 	waitSoundOnly := flag.Bool("wait-sound", false, "on our ISO, wait at most 30 seconds for each sound controller to have its card, then exit: run before the lock of the modules (ARCHITECTURE.md 6.0.1)")
 	sealOnly := flag.Bool("seal-disks", false, "on our ISO, at the first start clear the TPM and seal root again, then bind root to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent by its own unit, osixia-atoll-seal-disks.service")
@@ -122,11 +125,15 @@ func main() {
 	// 11.1.1).
 	managed.budget = &memoryBudget{standby: managed.standbyDomains}
 	flag.Parse()
-	if *resolve {
-		if os.Geteuid() == 0 || flag.NArg() != 0 || *holdUSB || *sealOnly || *waitSoundOnly || *checkDisksFlag {
-			log.Fatal("invalid DNS service invocation")
+	if *resolve || *checkOffice {
+		if os.Geteuid() == 0 || flag.NArg() != 0 || *resolve && *checkOffice || *holdUSB || *sealOnly || *waitSoundOnly || *checkDisksFlag {
+			log.Fatal("invalid network task invocation")
 		}
-		if err := vpn.ServeServerDNS(); err != nil {
+		serve := vpn.ServeServerDNS
+		if *checkOffice {
+			serve = vpn.ServeOfficeCheck
+		}
+		if err := serve(); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -258,6 +265,8 @@ func main() {
 	administrator.RequireCode(codeRequiredBy(policies))
 	// And its MDM, no administration on it at all (localAdministration).
 	administrator.CloseWhen(policies.AdministrationClosed)
+	// Managed, none before it confirms the first administrator code.
+	administrator.ManagedWhen(policies.Managed)
 	reserveMiB = func() int { return policies.Computer().MemoryReserveGiB() * 1024 }
 	// The people of the computer (persons.go): the one open names their
 	// policy, their vault, their space and their admission.
@@ -265,6 +274,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	policies.OnEveryone(people.everyone)
 	// In an added session, the person of the account served, found again
 	// (ARCHITECTURE.md 2.1); one not made yet is made when its Osixia Atoll
 	// session first asks something (withAccountPerson below), none before:
@@ -373,7 +383,7 @@ func main() {
 	// The rules of the network VM: those of the policy once a space is
 	// open, every card and the Wi-Fi off before.
 	netRules := func() netvm.Rules {
-		r := networkRules(policies.Effective(person()))
+		r := addressRules(networkRules(policies.Effective(person())), policies.ShownComputer())
 		if !spaceOpen() {
 			r.ForbidWiFi, r.ForbidCable, r.ForbidRelayed = true, true, true
 		}
@@ -452,7 +462,7 @@ func main() {
 	// changes after each use (ARCHITECTURE.md 12.10).
 	administrator.Imputed(person)
 	imputation.Store(&administrator)
-	recoveryKey.mdmKey = func() []byte { return mdmEncryptionKey(policies) }
+	recoveryKey.mdmKey = func() []byte { return mdmEncryptionKey(policies, keptOrganizationDir(filepath.Dir(*state))) }
 	personVault.recovery, personVault.admin = recoveryKey, administrator
 	// And whether the person was let start on this computer (admissions.go):
 	// one who had started before this file existed was.
@@ -466,6 +476,7 @@ func main() {
 		administrator.Audit("admin-person-admitted")
 		recoveryKey.used(code)
 	}
+	recoveryKey.beforeFirst = admitted.keepOpen
 	pending, err := openPendingImports(filepath.Join(filepath.Dir(*state), "imports"), served.uid, recoveryKey)
 	if err != nil {
 		log.Fatal(err)
@@ -1142,13 +1153,43 @@ func main() {
 	downloadLater.Store(&downloadWaits)
 	call = withSystemReturn(call, goBack, spaceOpen)
 	required := &requiredRetries{changed: stateChanges.bump}
+	// The exchanges with the MDM (mdm_exchange.go), run once everything they
+	// apply to is there.
+	mdm := openMDMClient(&mdmClient{transport: fetchMDMTransport{}, policies: policies,
+		organizationDir: keptOrganizationDir(filepath.Dir(*state)), path: filepath.Join(filepath.Dir(*state), mdmExchangeName),
+		identity: func() (*enrollment.Identity, error) { return offlineEnrollment.Load().Identity() },
+		sources: mdmStateSources{iso: iso, policies: policies, people: people, islets: trusted.Entries, erased: trusted.Erased,
+			adminCode: func() bool { return administrator.State().Protected }, adminCodeID: administrator.CodeID,
+			seal: newDiskSeal(), firmware: firmware.System, osRelease: "/usr/lib/os-release",
+			systemImages: map[mdmreportv1.SystemVm]string{
+				mdmreportv1.SystemVm_SYSTEM_VM_NETWORK: *netImage, mdmreportv1.SystemVm_SYSTEM_VM_FIREWALL: *fwImage,
+				mdmreportv1.SystemVm_SYSTEM_VM_VPN: *vpnImage, mdmreportv1.SystemVm_SYSTEM_VM_USB: *usbImage,
+				mdmreportv1.SystemVm_SYSTEM_VM_BLUETOOTH: *btImage},
+			install: managed.install.State, published: trialPublished, bootID: bootID, disk: filepath.Dir(*state), journal: output.Last,
+			authenticated: disks, networkCertificate: networkCertificate, returned: returned, now: time.Now},
+		erasedGiven: trusted.ErasedGiven, code: recoveryKey, journal: journal, additions: additions,
+		searchUpdates: func() {
+			if err := islet.updates.state.SearchAsked(time.Now()); err != nil {
+				log.Printf("MDM: search of updates not brought forward: %v", err)
+				return
+			}
+			stateChanges.bump()
+		}})
+	if iso {
+		mdm.sources.updates = islet.updates.state
+	}
+	recoveryKey.afterUse = mdm.codeUsed
 	followNetwork := func(m *netvm.Manager) {
-		m.InternetRestored = islet.updates.internetRestored
+		m.InternetRestored = func() {
+			islet.updates.internetRestored()
+			mdm.internetRestored()
+		}
 		m.NetworkChanged = func() {
 			service.NetworkChanged()
-			// A local catalog can be reachable without Internet.
+			// A local catalog, or the MDM, can be reachable without Internet.
 			if m.Medium() != "" && !m.PortalDetected() {
 				required.online()
+				mdm.networkChanged()
 			}
 		}
 		m.Changed = func() {
@@ -1237,6 +1278,7 @@ func main() {
 	leaving.trusted, leaving.person, leaving.confirm = trusted, person, islet.confirmWithdrawal
 	leaving.open = func() bool { return !locked() && spaceOpen() && leaving.read.Load() }
 	leaving.work, leaving.changed = station.beginWork, stateChanges.bump
+	mdm.sources.waits = leaving.waitsFor
 	leaving.close = func(ctx context.Context, id string) error {
 		return managed.closeWithdrawn(ctx, station, id, managed.closeTime(id, trusted, applied()))
 	}
@@ -1344,9 +1386,11 @@ func main() {
 				service.NetworkChanged()
 				if hostNetwork.Connected() {
 					required.online()
+					mdm.networkChanged()
 				}
 				if restored {
 					islet.updates.internetRestored()
+					mdm.internetRestored()
 				}
 				stateChanges.bump()
 			}
@@ -1634,6 +1678,8 @@ func main() {
 		computer: func() bool { return computerKeyFiles() != nil },
 	}
 	vaultChanged := func() {
+		// First: closed, an exchange under way is cut at once.
+		mdm.followSpace(func() bool { return spaceOpen() && !locked() })
 		owner := person()
 		if locked() {
 			owner = ""
@@ -1674,6 +1720,7 @@ func main() {
 		disks.refresh()
 		deviceAccess.recheck(nil)
 		battery.energy.policyChanged()
+		updates.sourceChanged(policies.ShownComputer().SystemSource())
 		portal.limitOpening()
 		portal.networkChanged()
 		if modules != nil {
@@ -1727,8 +1774,11 @@ func main() {
 		// The delays of the lock and the public place: what shortens
 		// applies at once.
 		station.placeChanged()
+		// A computer just enrolled exchanges at once.
+		mdm.moved()
 	}
 	computerConfigured.Store(&policyChanged)
+	mdm.applied = policyChanged
 	call = withPolicy(call, policies, person, vms.Network, service, administrator.Allowed, policyChanged)
 	// Its export to a key and its import from one, through the USB VM.
 	transfers := &policyTransfer{computerMark: service.ComputerMark, start: inputs.StartAccessibility(policies.Computer), usbNow: func() keyFiles {
@@ -1741,7 +1791,7 @@ func main() {
 			space.reloadCurrent()
 		}
 	}, store: policies, person: person, admin: administrator, people: people, iso: mode == holders.ISO, islets: islet, vaults: personVault, recovery: recoveryKey, pending: pending, admitted: admitted, journal: transferJournal,
-		enrol: service.EnrolWith, changed: policyChanged, now: time.Now}
+		enrol: service.EnrolWith, changed: policyChanged, now: time.Now, readFolder: offlineEnrollment.Load().ReadFolder, folderAccepted: mdm.folderAccepted}
 	call = withPolicyTransfer(call, transfers)
 	additions.lock = &transfers.mu
 	organizationTransfers.Store(transfers)
@@ -1758,12 +1808,12 @@ func main() {
 		log.Printf("people of the organization file: %v", err)
 	}
 	call = withSecureJournal(call, journal)
-	// The exchanges with the MDM (ARCHITECTURE.md 7.3): no client yet.
-	var mdm mdmSyncer
-	if mdm != nil {
-		mdm.Changed(stateChanges.bump)
-	}
+	// The exchanges with the MDM (ARCHITECTURE.md 7.3).
+	mdm.Changed(stateChanges.bump)
 	call = withMDMSync(call, mdm, func() bool { return !locked() })
+	asking := newAssistance(public.name, stateChanges.bump)
+	mdm.asking = asking
+	call = withAssistance(call, asking, mdm, func() bool { return !locked() })
 	// Erasing the computer, on our ISO alone (erase.go).
 	erase := newComputerErase(mode == holders.ISO, administrator, personVault.Locked, battery.OnBattery, stateChanges.bump)
 	call = withComputerErase(call, erase)
@@ -1811,7 +1861,7 @@ func main() {
 		givenCatalogTokens.Reload,
 		islands.reload, fileSending.reload, clipboardSending.reload, deviceRuleStore.reload,
 		func(f personaldir.Files) { deviceAccess.reload(f, usbOfTheMoment{vms.USB}) },
-		station.reload, battery.energy.reload,
+		station.reload, battery.energy.reload, asking.reload,
 		func(f personaldir.Files) {
 			pages.reload(f, sealer, person())
 			if portal.refused() {
@@ -1865,6 +1915,7 @@ func main() {
 		leaving.reload,
 	}
 	vaultChangedLater.Store(&vaultChanged)
+	go mdm.run(ctx)
 	call = withEnergy(call, battery.energy)
 	call = withVault(call, personVault, vaultChanged)
 	call = withManagedIslets(call, managed, trusted, person, func() bool { return !locked() }, station, managedUSB,

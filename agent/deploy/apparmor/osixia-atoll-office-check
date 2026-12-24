@@ -1,0 +1,32 @@
+# Installed as /etc/apparmor.d/osixia-atoll-office-check by the package
+# osixia-atoll-agent: the profile of osixia-atoll-agent --check-office,
+# one exchange of the proof of presence at the office
+# (osixia-atoll-office-check@.service, ARCHITECTURE.md 9.2), in complain mode
+# until it is tried on our ISO. Named without a path: its unit alone gives it
+# (AppArmorProfile=).
+#
+# The request of osixia-atoll-agent on its connection and one IPv4
+# connection; no file written, no program run.
+
+abi <abi/4.0>,
+
+#include <tunables/global>
+
+profile osixia-atoll-office-check flags=(complain, attach_disconnected) {
+  #include <abstractions/base>
+
+  network unix stream,
+  unix (send, receive, getattr, getopt, shutdown) type=stream,
+  network inet dgram,
+  network inet stream,
+  signal (receive) peer=unconfined,
+  # The runtime of Go, to its own threads, and the limits of its cgroup.
+  signal (send, receive) set=(urg) peer=osixia-atoll-office-check{,//&unconfined},
+  @{PROC}/@{pid}/{cgroup,mountinfo} r,
+
+  /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
+  /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+
+  # Nothing of the state of Atoll, no program: what no rule above gives is
+  # noted now and refused once the profile is enforced.
+}

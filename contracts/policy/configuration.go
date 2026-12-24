@@ -49,6 +49,11 @@ type Computer struct {
 	// UpdateReturn permits going back to the version of the system before
 	// the last update, on our ISO. Absent: allowed.
 	UpdateReturn *Setting[bool] `json:"updateReturn,omitempty"`
+	// UpdateSource is where the updates of the system come from, on our ISO
+	// (update_source.go). As LocalAdministration, only the signed document
+	// of the MDM gives it, locked for everyone. Absent: the source of the
+	// installed system.
+	UpdateSource *Setting[UpdateSource] `json:"updateSource,omitempty"`
 	// AdminMinutes, UpdateDownloadMiB and UpdateNoticeMinutes are bounded
 	// choices (computer_limits.go).
 	AdminMinutes        *Setting[int] `json:"adminMinutes,omitempty"`
@@ -80,6 +85,11 @@ type Computer struct {
 	// NetworkCertificate is the certificate of the computer for the
 	// enterprise networks that ask for one, in PEM (network_certificate.go).
 	NetworkCertificate *Setting[string] `json:"networkCertificate,omitempty"`
+	// FixedAddresses are the fixed addresses of the computer
+	// (addresses.go), which the MDM alone gives (LocalizeComputer);
+	// LocalAddresses false forbids the person to enter one. Absent: allowed.
+	FixedAddresses *Setting[[]FixedAddress] `json:"fixedAddresses,omitempty"`
+	LocalAddresses *Setting[bool]           `json:"localAddresses,omitempty"`
 	// BatteryWarning and BatteryShutdown are the charges, in percent, at
 	// which the battery is low and the computer turns off (battery.go).
 	BatteryWarning  *Setting[int] `json:"batteryWarning,omitempty"`
@@ -154,6 +164,11 @@ func (p Computer) Validate() error {
 			return err
 		}
 	}
+	if p.UpdateSource != nil {
+		if err := p.UpdateSource.Value.Validate(); err != nil {
+			return err
+		}
+	}
 	if err := p.validateJournalRetention(); err != nil {
 		return err
 	}
@@ -161,6 +176,9 @@ func (p Computer) Validate() error {
 		return err
 	}
 	if err := p.validateNetworkCertificate(); err != nil {
+		return err
+	}
+	if err := p.validateFixedAddresses(); err != nil {
 		return err
 	}
 	if err := p.validateMemoryReserve(); err != nil {

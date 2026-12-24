@@ -62,6 +62,8 @@ type admission struct {
 	// open or unlock, and waits again once both are done (IsletsLocked,
 	// ARCHITECTURE.md 11.6.1).
 	unlockOnly bool
+	// told: its audit line is written (auditAdmitted).
+	told bool
 	// code is the code that accepts it, typed what its keyboard typed of
 	// it, failures the wrong codes.
 	code     string
@@ -216,6 +218,7 @@ func (m *Manager) appear(present map[string]string, now time.Time) {
 // when it waits again. The caller holds m.mu.
 func (m *Manager) acceptNow(a *admission) {
 	a.accepted, a.refused, a.code, a.typed, a.failures = true, false, "", nil, 0
+	a.told = true
 	a.unlockOnly = m.IsletsLocked != nil && m.IsletsLocked()
 }
 
@@ -382,6 +385,7 @@ func (m *Manager) admit(devices []*usbvmv1.Device) {
 	m.retainedAtStart.Store(m.retainedPresent())
 	// The input stream can precede the inventory.
 	m.firstKeyboards()
+	m.auditKeyboards()
 }
 
 // firstKeyboards considers the keyboards present for the exception of the
@@ -515,6 +519,7 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 		m.inputs[d.Id] = &inputDevice{busID: d.BusId, kind: d.Kind, axes: d.Axes}
 		if d.Kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD {
 			m.considerFirstKeyboard(d.BusId)
+			m.auditAdmitted(d.BusId)
 		}
 		log.Printf("usbvm: %s: %s, %s (held by a keyboard near it: %t)", d.BusId, d.Kind, m.inputState(d.BusId), m.pointerHeld(d.BusId))
 	case *usbvmv1.InputMessage_Removed:
@@ -560,6 +565,7 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 				return nil
 			}
 			in.replay = r
+			m.auditAdmitted(in.busID)
 		}
 		// Typing the opening code must not consume the first use in session.
 		if !in.used && m.Used != nil && (m.IsletsLocked == nil || !m.IsletsLocked()) {

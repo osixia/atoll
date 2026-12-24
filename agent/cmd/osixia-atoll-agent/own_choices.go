@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/osixia/atoll/agent/internal/netvm"
 	"github.com/osixia/atoll/agent/internal/ownchoices"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/usbvm"
@@ -24,6 +25,7 @@ import (
 type ownChoicesStore interface {
 	OwnChoicesToClear(person string) []string
 	OwnChoicesCleared(person string, keys []string) error
+	Computer() policy.Computer
 }
 
 // ownFiles is the folder of osixia-atoll-agent in the space just opened.
@@ -64,7 +66,12 @@ func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, 
 		}
 		cleared = append(cleared, c...)
 	}
-	c, err := clearLendChoice(files, sealer, person, keys)
+	c, err := clearAddressChoices(files, keys, store.Computer().FixedAddresses)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cleared = append(cleared, c...)
+	c, err = clearLendChoice(files, sealer, person, keys)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -106,6 +113,28 @@ func ownChoicesClearer(store ownChoicesStore, sealer *personaldir.Sealer, pendin
 func importWaiting(space string) bool {
 	_, err := os.Lstat(filepath.Join(space, portable.PackageName))
 	return err == nil
+}
+
+// clearAddressChoices clears the fixed addresses the person entered: every
+// one when the MDM forbade to enter any, else those where given, what it
+// gives now, stands.
+func clearAddressChoices(files ownFiles, keys []string, given *policy.Setting[[]policy.FixedAddress]) ([]string, error) {
+	every, some := slices.Contains(keys, policy.LocalAddressesLock), slices.Contains(keys, policy.FixedAddressesLock)
+	if !every && (!some || given == nil) {
+		return nil, nil
+	}
+	var list []policy.FixedAddress
+	if given != nil {
+		list = given.Value
+	}
+	cleared, err := netvm.ClearAddresses(files, every, list)
+	if err != nil || !cleared {
+		return nil, err
+	}
+	if every {
+		return []string{policy.LocalAddressesLock}, nil
+	}
+	return []string{policy.FixedAddressesLock}, nil
 }
 
 // clearPortalPagesChoice clears the own choice of the person on the pages

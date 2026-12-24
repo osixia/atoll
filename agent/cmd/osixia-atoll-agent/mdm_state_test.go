@@ -171,8 +171,8 @@ func TestMDMStateAddedSession(t *testing.T) {
 }
 
 // The update of the system, as its state tells it: an offer, available;
-// ready, deferred until its deadline; asked for this start, pending; a
-// start on it that failed, failed.
+// prepared, downloaded; published for the next start, pending; a start on
+// it that failed, failed.
 func TestMDMStateUpdate(t *testing.T) {
 	sources, _, _ := mdmStateFixture(t)
 	now := sources.now()
@@ -191,19 +191,41 @@ func TestMDMStateUpdate(t *testing.T) {
 	if err := updates.Installed(now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	// A prepared version is always tried at the next start: pending.
+	// Prepared, not published yet: downloaded, a restart would not try it.
 	if err := updates.Ready("2027.1.1", commit, "b"); err != nil {
 		t.Fatal(err)
 	}
-	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING || u.DeferredUntilUnix != 0 {
-		t.Fatalf("pending: %v", u)
+	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_DOWNLOADED || u.Version != "2027.1.1" || u.ReadySinceUnix != 0 || u.RestartUntilUnix != 0 {
+		t.Fatalf("downloaded: %v", u)
 	}
-	// Since when it is ready, and the delay to restart when there is one.
+	// Published, always tried at the next start: pending, since when it is
+	// ready, and the delay to restart when there is one.
 	if err := updates.Published(now, testBootID); err != nil {
 		t.Fatal(err)
 	}
-	if u := sources.mdmState().Update; u.ReadySinceUnix != now.Unix() || u.RestartUntilUnix != 0 || u.OpeningsBlocked {
+	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING || u.ReadySinceUnix != now.Unix() || u.RestartUntilUnix != 0 || u.OpeningsBlocked {
 		t.Fatalf("ready: %v", u)
+	}
+	// A later version takes its place, its date kept: downloaded until its
+	// own image is published.
+	published := false
+	sources.published = func(isletupdate.Boot) bool { return published }
+	if err := updates.Ready("2027.1.2", commit, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_DOWNLOADED || u.Version != "2027.1.2" || u.ReadySinceUnix != 0 {
+		t.Fatalf("replaced: %v", u)
+	}
+	// Tried by this start, not confirmed yet: its image has another name.
+	release := sources.osRelease
+	sources.osRelease = filepath.Join(t.TempDir(), "os-release")
+	os.WriteFile(sources.osRelease, []byte("IMAGE_VERSION=2027.1.2\n"), 0o644)
+	if u := sources.mdmState().Update; u.GetStatus() != mdmreportv1.UpdateStatus_UPDATE_STATUS_PENDING {
+		t.Fatalf("on trial: %v", u)
+	}
+	sources.osRelease, published = release, true
+	if err := updates.Ready("2027.1.1", commit, "b"); err != nil {
+		t.Fatal(err)
 	}
 	sources.install = func() *agentv1.SystemInstall {
 		return &agentv1.SystemInstall{UntilUnix: now.Unix() + 60, Soon: true, Blocked: true}
