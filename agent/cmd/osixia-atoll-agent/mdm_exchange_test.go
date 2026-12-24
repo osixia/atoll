@@ -1186,3 +1186,40 @@ func TestMDMExchangeFollowsSpace(t *testing.T) {
 		t.Fatal("exchanges go on, the space locked")
 	}
 }
+
+// heldLock is the lock of the imports, held; taken counts who asked for it.
+type heldLock struct {
+	free  chan struct{}
+	asked atomic.Int32
+}
+
+func (l *heldLock) Lock()   { l.asked.Add(1); <-l.free }
+func (l *heldLock) Unlock() { l.free <- struct{}{} }
+
+// An export or an import under way, or an answer full of people, holds the
+// exchanges, and so the next revocation, no longer than for one.
+func TestMDMExchangeAdditionsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		x := exchanging(t)
+		lock := &heldLock{free: make(chan struct{}, 1)}
+		x.additions.lock = lock
+		x.mdm.answer = func(_ *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) {
+			for range 5 {
+				a.Additions = append(a.Additions, []byte("noise"))
+			}
+		}
+		before := time.Now()
+		x.sync(nil)
+		if held := time.Since(before); held > mdmAdditionTime || len(x.refusals()) != 0 {
+			t.Errorf("held %v, %v", held, x.refusals())
+		}
+		lock.free <- struct{}{}
+		synctest.Wait()
+		lock.asked.Store(0)
+		x.mdm.answer = func(_ *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) { a.Additions = make([][]byte, 5000) }
+		x.sync(nil)
+		if n := lock.asked.Load(); n != maxMDMAdditions {
+			t.Errorf("%d additions tried", n)
+		}
+	})
+}
