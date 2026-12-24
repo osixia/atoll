@@ -381,6 +381,16 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if r.IsletRenewAutomatic && (!r.IsletRenew || !entry.Used()) {
 		return errIsletOffer
 	}
+	// Asked for, a renewal empties the islet as a reset does.
+	emptied := func(e envlist.Entry) error {
+		if !r.IsletRenew || r.IsletRenewAutomatic || !e.Used() {
+			return nil
+		}
+		return s.resetRefusal(e)
+	}
+	if err := emptied(entry); err != nil {
+		return err
+	}
 	// An islet worked in takes a new version only by its renewal, which
 	// empties it (ARCHITECTURE.md 12.9, « Îlot utilisé »).
 	if !entry.InBaseState() && !r.IsletRenew {
@@ -440,6 +450,9 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	}
 	if u.isRunning(entry.ID) {
 		return errIsletRunning
+	}
+	if err := emptied(current); err != nil {
+		return err
 	}
 	want, generated, err := s.offered(current, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
 	if err != nil {

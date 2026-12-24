@@ -37,6 +37,10 @@ func reserved(r *agentv1.Request) bool {
 	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_COMPLETE_ISLET_RESET, agentv1.Action_ACTION_ADD_ISLET, agentv1.Action_ACTION_REMOVE_ISLET, agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_ADD_CATALOG, agentv1.Action_ACTION_REMOVE_CATALOG, agentv1.Action_ACTION_SET_CATALOG_TOKEN, agentv1.Action_ACTION_SET_POLICY, agentv1.Action_ACTION_SET_COMPUTER, agentv1.Action_ACTION_SET_ORGANIZATION, agentv1.Action_ACTION_PUT_POLICY_FILE, agentv1.Action_ACTION_ENROL_ORG_VPN, agentv1.Action_ACTION_SAVE_ORG_VPN_REQUEST, agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY, agentv1.Action_ACTION_ADOPT_NETWORK, agentv1.Action_ACTION_RELEASE_NETWORK, agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_CANCEL_POLICY_TRANSFER, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT,
 		agentv1.Action_ACTION_IMPORT_ORGANIZATION_FILE, agentv1.Action_ACTION_ERASE_COMPUTER:
 		return true
+	// A renewal asked for empties an islet, as a reset; one the policy
+	// imposes is checked against it (updateIslet).
+	case agentv1.Action_ACTION_UPDATE_ISLET:
+		return r.IsletRenew && !r.IsletRenewAutomatic
 	case agentv1.Action_ACTION_SET_TUNNELS_ONLY:
 		return r.Environment == vpn.HostEnvironment && r.Enabled
 	// Giving a function back to the computer lowers the protection

@@ -212,3 +212,21 @@ test('in the administrator mode, the preparation of keys is forbidden in the pol
     assert.deepEqual(calls, [['prepareUpdateKey', false]]);
   } finally { view.unmount(); delete window.go; }
 });
+
+test('an islet whose reset is forbidden cannot be made again, unless the policy imposes it', () => {
+  const used = (renewImposed: boolean) => ({...offer.isletUpdates!, used: [{id: 'maison', name: 'Maison', version: '2', renewImposed}]});
+  const page = (change: object, renewImposed = false) => <PendingUpdates state={{...offer, admin: {protected: false, open: false, retryAfter: 0}, environments: [{id: 'maison', name: 'Maison', state: 'stopped', color: 'blue'}], isletUpdates: used(renewImposed), ...change} as unknown as State} busy={false} run={run}/>;
+  const shown = () => view.container.querySelectorAll('button').length;
+  const view = render(page({}));
+  try {
+    const allowed = shown();
+    for (const refusal of [{resetRefused: ['maison']}, {isletChangesRefused: true}]) {
+      view.rerender(page(refusal));
+      assert.equal(shown(), allowed - 1);
+      assert.match(view.container.textContent ?? '', /réinitialiser est interdit/);
+    }
+    view.rerender(page({resetRefused: ['maison']}, true));
+    assert.equal(shown(), allowed);
+    assert.match(view.container.textContent ?? '', /Sera remis à neuf/);
+  } finally { view.unmount(); }
+});

@@ -709,6 +709,10 @@ func (p *API) RenewIslet(id string, keep bool) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
 	defer cancel()
+	// Before it closes; osixia-atoll-agent decides.
+	if a.policy().IsletChangesRefused() || slices.Contains(a.resetRefused(), id) {
+		return errors.New("Cet îlot ne peut pas être remis à neuf : le réinitialiser est interdit.")
+	}
 	err := a.renewIslet(ctx, f, keep)
 	a.wakeIsletUpdates()
 	a.publishAll()

@@ -138,3 +138,13 @@ func TestAdmitWithAdministrationClosed(t *testing.T) {
 		t.Fatalf("by the activation code: %v", err)
 	}
 }
+
+// A renewal asked for empties an islet, as a reset: reserved like it. An
+// update, or a renewal the policy imposes, is not.
+func TestRenewalReserved(t *testing.T) {
+	for _, c := range []struct{ renew, automatic, reserved bool }{{false, false, false}, {true, false, true}, {true, true, false}} {
+		if got := reserved(&agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, IsletRenew: c.renew, IsletRenewAutomatic: c.automatic}); got != c.reserved {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}

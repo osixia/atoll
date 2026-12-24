@@ -92,11 +92,14 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
     {choice && (detail || schedule) && <SettingsRow icon={schedule ? <Clock/> : undefined} description={schedule}>{detail && buttons}</SettingsRow>}
     {used.map(u => {
       const environment = state.environments.find(e => e.id === u.id);
+      // Its update empties it, as a reset: refused with it, unless imposed.
+      const refused = !u.renewImposed && (state.isletChangesRefused || !!state.resetRefused?.includes(u.id));
       return <SettingsRow key={u.id} icon={<Boxes/>} title={`${nameOf(u.id)}, version ${u.version}`}
         description={u.renewImposed
           ? `Sera remis à neuf à sa prochaine fermeture, ${setBy(state, 'islets')} : ce qui est enregistré dedans sera effacé. Mettez vos documents à l’abri avant.`
+          : refused ? 'Pas mise à jour : cet îlot devrait être remis à neuf, et le réinitialiser est interdit.'
           : 'Pas mise à jour automatiquement : vous avez travaillé dans cet îlot, et sa mise à jour le remet à neuf.'}>
-        {environment && <RenewIsletButton environment={environment} version={u.version} backupFixed={u.backupFixed} state={state} busy={busy} run={run}/>}
+        {environment && !refused && <RenewIsletButton environment={environment} version={u.version} backupFixed={u.backupFixed} state={state} busy={busy} run={run}/>}
       </SettingsRow>;
     })}
   </SettingsSection>;

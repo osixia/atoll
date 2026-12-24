@@ -263,7 +263,7 @@ func TestStartedWithoutNetwork(t *testing.T) {
 // durable commit. Store-only tests replace this boundary with an always-allow
 // callback and cannot detect a renewal rejected as an ordinary base update.
 func TestUsedIsletRenewal(t *testing.T) {
-	for _, name := range []string{"keep", "discard", "ordinary", "running", "unsigned", "other islet", "other architecture", "other tag", "wrong disk", "revoked", "revoked during verification", "backup imposed", "backup forbidden"} {
+	for _, name := range []string{"keep", "discard", "ordinary", "running", "unsigned", "other islet", "other architecture", "other tag", "wrong disk", "revoked", "revoked during verification", "backup imposed", "backup forbidden", "reset forbidden", "resets forbidden", "reset forbidden during verification"} {
 		t.Run(name, func(t *testing.T) {
 			public, private, _ := ed25519.GenerateKey(nil)
 			s, _, _ := testIslets(t, true)
@@ -336,6 +336,27 @@ func TestUsedIsletRenewal(t *testing.T) {
 					return policy.Policy{Islets: map[string]policy.Islet{"bureau": {
 						Image: "osixia/internet", RenewBackup: &policy.Setting[bool]{Value: wantKeep, Imposed: true},
 					}}}
+				}
+			}
+			forbidden := &policy.Setting[policy.Permission]{Value: false, Imposed: true}
+			switch name {
+			case "reset forbidden":
+				s.applied = func() policy.Policy {
+					return policy.Policy{Islets: map[string]policy.Islet{"bureau": {Image: "osixia/internet", Resets: forbidden}}}
+				}
+			case "resets forbidden":
+				s.applied = func() policy.Policy {
+					return policy.Policy{IsletResets: forbidden, Islets: map[string]policy.Islet{"bureau": {Image: "osixia/internet"}}}
+				}
+			case "reset forbidden during verification":
+				late := false
+				s.keys = func() []isletfile.Key { late = true; return keys }
+				s.applied = func() policy.Policy {
+					i := policy.Islet{Image: "osixia/internet"}
+					if late {
+						i.Resets = forbidden
+					}
+					return policy.Policy{Islets: map[string]policy.Islet{"bureau": i}}
 				}
 			}
 			call := withIslets(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, s)
@@ -421,6 +442,8 @@ func TestUsedIsletRenewalPlan(t *testing.T) {
 	s.applied = func() policy.Policy {
 		return policy.Policy{Islets: map[string]policy.Islet{"bureau": {
 			Image: "osixia/internet", Renew: &policy.Setting[bool]{Value: imposed, Imposed: true}, RenewBackup: backup,
+			// Forbids what the person asks, never what the policy imposes.
+			Resets: &policy.Setting[policy.Permission]{Value: false, Imposed: true},
 		}}}
 	}
 	if r := call(ctx, offer); r.Error != "" || r.IsletUpdatePlan.Decision != agentv1.IsletUpdatePlan_DECISION_NONE {

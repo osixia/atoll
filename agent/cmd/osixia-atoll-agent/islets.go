@@ -545,15 +545,22 @@ func (s *islets) authorizeReset(id string) error {
 
 // checkReset runs under s.mu, including when completing a reset.
 func (s *islets) checkReset(id string) error {
-	if !s.allowed() {
-		return errors.New("Réinitialiser un îlot n’est pas permis sur cet ordinateur.")
-	}
 	entry, ok := s.entry(id)
 	if !ok || !entry.Islet || entry.Person != s.person() {
 		return errors.New("Îlot inconnu.")
 	}
 	if !entry.AllowsBackups() {
 		return errors.New("Cet îlot ne peut pas être réinitialisé.")
+	}
+	return s.resetRefusal(entry)
+}
+
+// resetRefusal refuses to empty the islet of entry, by a reset or a renewal
+// asked for, as the policy, or its file unless the policy lifts it, forbids
+// it (ARCHITECTURE.md 11.2).
+func (s *islets) resetRefusal(entry envlist.Entry) error {
+	if !s.allowed() {
+		return errors.New("Réinitialiser un îlot n’est pas permis sur cet ordinateur.")
 	}
 	p, named := s.policyNow(), policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true)
 	if p.ResetRefused(named) {
