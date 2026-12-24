@@ -1256,6 +1256,7 @@ var lockedActions = map[agentv1.Action]bool{
 	agentv1.Action_ACTION_DEFER_ISLET_UPDATES:    true,
 	agentv1.Action_ACTION_DOWNLOAD_UPDATES_NOW:   true,
 	agentv1.Action_ACTION_SYNCHRONIZE_MDM:        true,
+	agentv1.Action_ACTION_ASK_ASSISTANCE:         true,
 	agentv1.Action_ACTION_REVERT_ISLET:           true,
 	agentv1.Action_ACTION_DROP_PREVIOUS_ISLET:    true,
 	agentv1.Action_ACTION_COMMIT_ISLET_UPDATE:    true,
