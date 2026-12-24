@@ -709,7 +709,7 @@ func main() {
 	// opened go.
 	users := append(slices.Clone(envs), vpn.HostEnvironment)
 	if iso {
-		driver.TimeServers = func() []string { return policies.Computer().TimeServerNames() }
+		driver.TimeServers = func() policy.TimeServers { return policies.Computer().TimeSources() }
 	} else if !driver.NetworkVM {
 		vpn.ForgetTimeServers(ctx)
 	}

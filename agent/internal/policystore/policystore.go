@@ -480,7 +480,7 @@ func (s *Store) setComputer(p policy.Computer, mode policy.WriteMode) (bool, err
 
 // SetTimeServers is the only computer setting this request may change.
 // The check and the write share the lock with local and MDM policy edits.
-func (s *Store) SetTimeServers(names []string) (bool, error) {
+func (s *Store) SetTimeServers(t policy.TimeServers) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.computerNow()
@@ -489,11 +489,11 @@ func (s *Store) SetTimeServers(names []string) (bool, error) {
 	}
 	c = c.Normalized()
 	c.TimeServers = nil
-	if len(names) > 0 {
-		if err := policy.ValidateTimeServers(names); err != nil {
+	if len(t.Names) > 0 {
+		if err := t.Validate(); err != nil {
 			return false, err
 		}
-		c.TimeServers = &policy.Setting[[]string]{Value: slices.Clone(names)}
+		c.TimeServers = &policy.Setting[policy.TimeServers]{Value: policy.TimeServers{Names: slices.Clone(t.Names), Authority: t.Authority}}
 	}
 	return s.setComputerLocked(c, policy.Administer)
 }

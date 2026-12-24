@@ -25,6 +25,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/probesign"
 	"google.golang.org/protobuf/proto"
 )
@@ -98,7 +99,7 @@ type Linux struct {
 	// an organisation is proved or lost.
 	Wake func()
 	// TimeServers supplies the current NTS policy only on our ISO.
-	TimeServers func() []string
+	TimeServers func() policy.TimeServers
 	// clock are the time servers of the computer (clock.go).
 	clock clock
 	// Portal puts the captive portal VM behind the firewall

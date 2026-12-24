@@ -24,29 +24,36 @@ type ntsState struct {
 	// chosen is the address in use for each name.
 	chosen      map[string]netip.Addr
 	hosts, conf string
-	started     bool
-	retry       time.Time
+	// root is the only certificate chrony trusts.
+	root    string
+	started bool
+	retry   time.Time
+}
+
+// follows tells whether c is of these servers, trusted the same way.
+func (c *clock) follows(t policy.TimeServers) bool {
+	return slices.Equal(c.names, t.Names) && c.root == t.Root()
 }
 
 // otherTimeServers tells whether selectTimeServers has a list to retire.
 func (l *Linux) otherTimeServers() bool {
-	return l.TimeServers != nil && !slices.Equal(l.clock.names, l.TimeServers())
+	return l.TimeServers != nil && !l.clock.follows(l.TimeServers())
 }
 
 // Retire the former list before opening even the bootstrap plan. At agent
 // start the service may still be using an earlier configuration.
 func (l *Linux) selectTimeServers(ctx context.Context) error {
-	names := l.TimeServers()
-	if err := policy.ValidateTimeServers(names); err != nil {
+	servers := l.TimeServers()
+	if err := servers.Validate(); err != nil {
 		return err
 	}
-	if slices.Equal(l.clock.names, names) {
+	if l.clock.follows(servers) {
 		return nil
 	}
 	if _, err := l.run(ctx, "/usr/bin/systemctl", "", "stop", timeUnit); err != nil {
 		return err
 	}
-	l.clock = clock{names: slices.Clone(names)}
+	l.clock = clock{names: slices.Clone(servers.Names), root: servers.Root()}
 	return nil
 }
 
@@ -98,7 +105,8 @@ func (l *Linux) resolveTime(ctx context.Context, dns *serverDNS) error {
 	}
 	var addresses []netip.Addr
 	var hosts, conf strings.Builder
-	conf.WriteString("port 0\ncmdport 0\nrtcsync\nmakestep 1 3\ndriftfile /var/lib/chrony/chrony.drift\n")
+	// The certificate given alone counts, never those the system may know.
+	conf.WriteString("nosystemcert\nntstrustedcerts /etc/chrony/osixia-atoll-authority.pem\nport 0\ncmdport 0\nrtcsync\nmakestep 1 3\ndriftfile /var/lib/chrony/chrony.drift\n")
 	for _, name := range c.names {
 		if a, ok := chosen[name]; ok {
 			addresses = append(addresses, a)
@@ -106,7 +114,7 @@ func (l *Linux) resolveTime(ctx context.Context, dns *serverDNS) error {
 			fmt.Fprintf(&conf, "server %s nts iburst\n", name)
 		}
 	}
-	if !slices.Equal(c.names, l.TimeServers()) {
+	if !c.follows(l.TimeServers()) {
 		return errNeedsApply
 	}
 	if c.nts.hosts != hosts.String() {
@@ -116,7 +124,7 @@ func (l *Linux) resolveTime(ctx context.Context, dns *serverDNS) error {
 			}
 		}
 		c.addresses = addresses
-		c.nts = ntsState{chosen: chosen, hosts: hosts.String(), conf: conf.String()}
+		c.nts = ntsState{chosen: chosen, hosts: hosts.String(), conf: conf.String(), root: c.root}
 	}
 	c.at = time.Now()
 	return nil
@@ -145,9 +153,9 @@ func writeTimeFiles(n ntsState) error {
 	if err := os.MkdirAll(timeDir, 0700); err != nil {
 		return err
 	}
-	// systemd binds these two files into the service, without giving it
+	// systemd binds these three files into the service, without giving it
 	// access to their directory. No source or path comes from DHCP.
-	for name, text := range map[string]string{"hosts": n.hosts, "chrony.conf": n.conf} {
+	for name, text := range map[string]string{"hosts": n.hosts, "chrony.conf": n.conf, "authority.pem": n.root} {
 		path := filepath.Join(timeDir, name)
 		f, err := os.CreateTemp(timeDir, ".new-")
 		if err != nil {

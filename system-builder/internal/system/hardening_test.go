@@ -173,10 +173,13 @@ func TestTimeService(t *testing.T) {
 		t.Fatal("distribution time sources still enabled")
 	}
 	unit := files["usr/lib/systemd/system/osixia-atoll-time.service"].Content
-	for _, line := range []string{"User=_chrony", "CapabilityBoundingSet=CAP_SYS_TIME", "/usr/sbin/chronyd -U -n -4", "/run/osixia-atoll/time/hosts:/etc/hosts", "/run/osixia-atoll/time/chrony.conf:/etc/chrony/chrony.conf", "time-nsswitch.conf:/etc/nsswitch.conf"} {
+	for _, line := range []string{"User=_chrony", "CapabilityBoundingSet=CAP_SYS_TIME", "/usr/sbin/chronyd -U -n -4", "/run/osixia-atoll/time/hosts:/etc/hosts", "/run/osixia-atoll/time/chrony.conf:/etc/chrony/chrony.conf", "/run/osixia-atoll/time/authority.pem:/etc/chrony/osixia-atoll-authority.pem", "time-nsswitch.conf:/etc/nsswitch.conf"} {
 		if !strings.Contains(unit, line) {
 			t.Fatal(line)
 		}
+	}
+	if _, there := files["etc/chrony/osixia-atoll-authority.pem"]; !there {
+		t.Fatal("nowhere to bind the certificate of the time servers")
 	}
 	if !strings.Contains(files["usr/lib/osixia-atoll/time-nsswitch.conf"].Content, "hosts: files\n") {
 		t.Fatal("second DNS lookup possible")

@@ -33,7 +33,7 @@ test('time sources on the ISO follow the administrator and organization locks', 
     assert.ok(!document.querySelector('#fixed-time-servers'));
     act(() => button('Reprendre les serveurs par défaut')!.click());
     await act(async () => button('Enregistrer')!.click());
-    assert.deepEqual(calls, [[[],false,false]]);
+    assert.deepEqual(calls, [[{names: [], ownAuthority: false, certificate: null},false,false]]);
   } finally {
     view.unmount();
     delete window.go;

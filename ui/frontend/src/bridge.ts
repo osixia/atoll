@@ -63,6 +63,8 @@ export interface OrgWiFi { imposed?: boolean; id: string; key: string; ssid: str
 export interface ServerAuthority { name: string; until: number }
 export interface CableAccount { imposed?: boolean; method: EnterpriseMethod; domain: string; authority?: ServerAuthority }
 // ownAuthority without a certificate keeps the one of the policy.
+// names empty for the servers of Atoll; ownAuthority without a certificate keeps the one there.
+export interface TimeServersInput { names: string[]; ownAuthority: boolean; certificate: USBFile | null }
 export interface ServerInput { method: EnterpriseMethod; domain: string; ownAuthority: boolean; certificate: USBFile | null }
 export interface CableAccountInput extends ServerInput { imposed?: boolean }
 // The certificate of this computer for the enterprise networks that ask for
@@ -434,7 +436,7 @@ export interface State {
   journalKeyWaiting?: boolean;
   // The longest the journal of the computer keeps an entry, in days, and
   // the choices offered (ARCHITECTURE.md 13.2); absent out of our ISO.
-  timeServers?: {names: string[]; defaults: string[]; imposed: boolean};
+  timeServers?: {names: string[]; defaults: string[]; imposed: boolean; authority?: ServerAuthority};
   journalRetention?: {days: number; choices: number[]} | null;
   // The bounded settings of the policy of the person open, changed in the
   // administrator mode only.
@@ -847,7 +849,7 @@ interface API {
   SetSystemReturn(allowed: boolean): Promise<void>;
   // The verification key of the secure journal, given once.
   TakeJournalKey(): Promise<string>;
-  SetTimeServers(names: string[], imposed: boolean, administrator: boolean): Promise<void>;
+  SetTimeServers(servers: TimeServersInput, imposed: boolean, administrator: boolean): Promise<void>;
   SetJournalRetention(days: number): Promise<void>;
   SetInventoryNumber(number: string): Promise<void>;
   ExportPolicy(device: string, password: string, unprotected: boolean, selection: TransferSelection, administratorCode: string, closeIslets: boolean): Promise<PolicyExport>;

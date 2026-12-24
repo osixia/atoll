@@ -18,6 +18,7 @@ RuntimeDirectoryMode=0700
 StateDirectory=chrony
 StateDirectoryMode=0750
 BindReadOnlyPaths=/run/osixia-atoll/time/chrony.conf:/etc/chrony/chrony.conf
+BindReadOnlyPaths=/run/osixia-atoll/time/authority.pem:/etc/chrony/osixia-atoll-authority.pem
 BindReadOnlyPaths=/run/osixia-atoll/time/hosts:/etc/hosts
 BindReadOnlyPaths=/usr/lib/osixia-atoll/time-nsswitch.conf:/etc/nsswitch.conf
 CapabilityBoundingSet=CAP_SYS_TIME

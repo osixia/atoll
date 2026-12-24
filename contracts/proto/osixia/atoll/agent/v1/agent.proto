@@ -273,6 +273,9 @@ message Request {
   bool confirm_islet_withdrawal = 150;
   // ACTION_SET_TIME_SERVERS: the entire list, empty for the product defaults.
   repeated string time_servers = 152;
+  // ACTION_SET_TIME_SERVERS: the root that certifies them, in PEM; empty for
+  // the one of the product.
+  string time_authority = 153;
   // ACTION_MANAGED_ISLET_START: personal choice for Linux AMD64, subject to policy.
   optional bool graphics_3d = 151;
   reserved 132, 133;

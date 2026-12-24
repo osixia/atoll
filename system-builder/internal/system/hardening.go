@@ -104,6 +104,8 @@ func hardenedFiles() []treeFile {
 	files := []treeFile{
 		{Path: "etc/fstab", Content: fstab},
 		{Path: "usr/lib/systemd/system/osixia-atoll-time.service", Content: timeService},
+		// Where the unit binds the certificate of the time servers.
+		{Path: "etc/chrony/osixia-atoll-authority.pem", Content: "# Given by osixia-atoll-agent.\n"},
 		{Path: "usr/lib/osixia-atoll/time-nsswitch.conf", Content: "passwd: files\ngroup: files\nhosts: files\n"},
 		{Path: "usr/lib/sysusers.d/" + procGroup + ".conf", Content: fmt.Sprintf("g %s %d\n", procGroup, procGroupGID)},
 		{Path: "usr/lib/systemd/system/" + varOptionsUnit, Content: "[Unit]\n" +

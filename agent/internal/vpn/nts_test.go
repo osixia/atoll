@@ -14,6 +14,8 @@ import (
 	"github.com/osixia/atoll/agent/internal/fwvm"
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/policy/authoritytest"
 )
 
 func TestNTSOutsideTunnels(t *testing.T) {
@@ -25,7 +27,7 @@ func TestNTSOutsideTunnels(t *testing.T) {
 	var lookups int
 	a := "192.0.2.34"
 	fw := &fakeFirewall{}
-	l := &Linux{NetworkVM: true, VM: &fakeVM{}, Firewall: fw, TimeServers: func() []string { return names },
+	l := &Linux{NetworkVM: true, VM: &fakeVM{}, Firewall: fw, TimeServers: func() policy.TimeServers { return policy.TimeServers{Names: names} },
 		Upstream: func() ([]string, []string) { return []string{"192.0.2.1"}, []string{"192.0.2.55"} },
 		Run: func(_ context.Context, path, input string, args ...string) (string, error) {
 			if filepath.Base(path) == "systemctl" {
@@ -106,13 +108,14 @@ func TestNTSOutsideTunnels(t *testing.T) {
 // ntsBench follows the addresses given to chrony and to the firewall VM, and
 // the commands of its service, as the answers of the DNS change.
 type ntsBench struct {
-	t        *testing.T
-	l        *Linux
-	fw       *fakeFirewall
-	names    []string
-	answers  map[string][]string // none: the lookup fails
-	lookups  int
-	commands []string
+	t         *testing.T
+	l         *Linux
+	fw        *fakeFirewall
+	names     []string
+	authority string
+	answers   map[string][]string // none: the lookup fails
+	lookups   int
+	commands  []string
 }
 
 func newNTSBench(t *testing.T, answers map[string][]string, names ...string) *ntsBench {
@@ -120,7 +123,7 @@ func newNTSBench(t *testing.T, answers map[string][]string, names ...string) *nt
 	timeDir = filepath.Join(t.TempDir(), "time")
 	t.Cleanup(func() { timeDir = old })
 	b := &ntsBench{t: t, fw: &fakeFirewall{}, names: names, answers: answers}
-	b.l = &Linux{NetworkVM: true, VM: &fakeVM{}, Firewall: b.fw, TimeServers: func() []string { return b.names },
+	b.l = &Linux{NetworkVM: true, VM: &fakeVM{}, Firewall: b.fw, TimeServers: func() policy.TimeServers { return policy.TimeServers{Names: b.names, Authority: b.authority} },
 		Run: func(_ context.Context, path, _ string, args ...string) (string, error) {
 			if filepath.Base(path) == "systemctl" {
 				b.commands = append(b.commands, args[len(args)-2])
@@ -259,5 +262,31 @@ func TestNTSFirewallValidation(t *testing.T) {
 	}
 	if fwvm.Widens(p(fwvm.HostIndex, a), p(fwvm.HostIndex)) {
 		t.Fatal("NTS revocation treated as a widening")
+	}
+}
+
+// Chrony trusts the certificate of its servers alone, and starts again with
+// another, its servers unchanged.
+func TestNTSTrustsOneAuthority(t *testing.T) {
+	b := newNTSBench(t, map[string][]string{"a.example.org": {"192.0.2.1"}}, "a.example.org")
+	read := func(name string) string {
+		raw, err := os.ReadFile(filepath.Join(timeDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if conf := read("chrony.conf"); !strings.HasPrefix(conf, "nosystemcert\nntstrustedcerts /etc/chrony/osixia-atoll-authority.pem\n") || strings.Contains(conf, "nocerttimecheck") {
+		t.Fatal(conf)
+	}
+	if read("authority.pem") != (policy.TimeServers{}).Root() {
+		t.Fatal("not the certificate of the servers by default")
+	}
+	ca := policy.AuthorityPEM(authoritytest.Root(t, time.Now(), nil))
+	b.authority = ca
+	b.apply()
+	b.check(2, "192.0.2.1 a.example.org")
+	if read("authority.pem") != ca {
+		t.Fatal("not the certificate of the organization")
 	}
 }

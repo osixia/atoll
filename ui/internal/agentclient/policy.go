@@ -171,6 +171,6 @@ var organizationSees = map[agentv1.OrganizationView]string{
 }
 
 // SetTimeServers changes only the unlocked list, even outside administrator mode.
-func (c *Client) SetTimeServers(ctx context.Context, names []string) error {
-	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_TIME_SERVERS, TimeServers: names})
+func (c *Client) SetTimeServers(ctx context.Context, t policy.TimeServers) error {
+	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_TIME_SERVERS, TimeServers: t.Names, TimeAuthority: t.Authority})
 }

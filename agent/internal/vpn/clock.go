@@ -42,6 +42,8 @@ type clock struct {
 	names     []string
 	addresses []netip.Addr
 	at        time.Time
+	// root certifies the names, on our ISO (nts.go).
+	root string
 	// given is what systemd-timesyncd was given.
 	given string
 }
