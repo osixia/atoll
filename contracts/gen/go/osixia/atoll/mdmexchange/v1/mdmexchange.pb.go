@@ -177,7 +177,9 @@ type Exchange struct {
 	AdministratorCode *v1.AdministratorCodeChange `protobuf:"bytes,7,opt,name=administrator_code,json=administratorCode,proto3" json:"administrator_code,omitempty"`
 	JournalKey        *v1.JournalKey              `protobuf:"bytes,8,opt,name=journal_key,json=journalKey,proto3" json:"journal_key,omitempty"`
 	// A JournalBatch, encoded, as the state.
-	Journal       []byte `protobuf:"bytes,9,opt,name=journal,proto3" json:"journal,omitempty"`
+	Journal []byte `protobuf:"bytes,9,opt,name=journal,proto3" json:"journal,omitempty"`
+	// Given again until its answer, absent without.
+	Assistance    *AssistanceRequest `protobuf:"bytes,20,opt,name=assistance,proto3" json:"assistance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -275,6 +277,124 @@ func (x *Exchange) GetJournal() []byte {
 	return nil
 }
 
+func (x *Exchange) GetAssistance() *AssistanceRequest {
+	if x != nil {
+		return x.Assistance
+	}
+	return nil
+}
+
+// AssistanceRequest is what a person of the computer asks her organization
+// (ARCHITECTURE.md 7.3, « Demande d’assistance »); the version of Atoll and
+// the state are those of the exchange. Within CheckAssistance.
+type AssistanceRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Drawn by the computer, 16 bytes: known again, however often given.
+	Id []byte `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// In her own words, plain and never interpreted; empty without.
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// The name of the computer on its screens, empty without one.
+	ComputerName  string `protobuf:"bytes,3,opt,name=computer_name,json=computerName,proto3" json:"computer_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AssistanceRequest) Reset() {
+	*x = AssistanceRequest{}
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AssistanceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AssistanceRequest) ProtoMessage() {}
+
+func (x *AssistanceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AssistanceRequest.ProtoReflect.Descriptor instead.
+func (*AssistanceRequest) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *AssistanceRequest) GetId() []byte {
+	if x != nil {
+		return x.Id
+	}
+	return nil
+}
+
+func (x *AssistanceRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *AssistanceRequest) GetComputerName() string {
+	if x != nil {
+		return x.ComputerName
+	}
+	return ""
+}
+
+// AssistanceReceived tells that a request is durably kept.
+type AssistanceReceived struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AssistanceReceived) Reset() {
+	*x = AssistanceReceived{}
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AssistanceReceived) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AssistanceReceived) ProtoMessage() {}
+
+func (x *AssistanceReceived) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AssistanceReceived.ProtoReflect.Descriptor instead.
+func (*AssistanceReceived) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *AssistanceReceived) GetId() []byte {
+	if x != nil {
+		return x.Id
+	}
+	return nil
+}
+
 // EnrollmentConfirmation tells what the computer enrolled with
 // (ARCHITECTURE.md 6.0, « Retour du réseau »).
 type EnrollmentConfirmation struct {
@@ -290,7 +410,7 @@ type EnrollmentConfirmation struct {
 
 func (x *EnrollmentConfirmation) Reset() {
 	*x = EnrollmentConfirmation{}
-	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[2]
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -302,7 +422,7 @@ func (x *EnrollmentConfirmation) String() string {
 func (*EnrollmentConfirmation) ProtoMessage() {}
 
 func (x *EnrollmentConfirmation) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[2]
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -315,7 +435,7 @@ func (x *EnrollmentConfirmation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollmentConfirmation.ProtoReflect.Descriptor instead.
 func (*EnrollmentConfirmation) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDescGZIP(), []int{2}
+	return file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *EnrollmentConfirmation) GetChallenge() []byte {
@@ -366,13 +486,15 @@ type Answer struct {
 	// Someone asked, in the console, that it look for updates now
 	// (ARCHITECTURE.md 13.3, « Quand chercher »).
 	SearchUpdates bool `protobuf:"varint,12,opt,name=search_updates,json=searchUpdates,proto3" json:"search_updates,omitempty"`
+	// The request for assistance now durably kept; absent, it is given again.
+	Assistance    *AssistanceReceived `protobuf:"bytes,20,opt,name=assistance,proto3" json:"assistance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Answer) Reset() {
 	*x = Answer{}
-	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[3]
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -384,7 +506,7 @@ func (x *Answer) String() string {
 func (*Answer) ProtoMessage() {}
 
 func (x *Answer) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[3]
+	mi := &file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -397,7 +519,7 @@ func (x *Answer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Answer.ProtoReflect.Descriptor instead.
 func (*Answer) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDescGZIP(), []int{3}
+	return file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Answer) GetOutcome() Outcome {
@@ -484,6 +606,13 @@ func (x *Answer) GetSearchUpdates() bool {
 	return false
 }
 
+func (x *Answer) GetAssistance() *AssistanceReceived {
+	if x != nil {
+		return x.Assistance
+	}
+	return nil
+}
+
 var File_osixia_atoll_mdmexchange_v1_mdmexchange_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc = "" +
@@ -493,7 +622,7 @@ const file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc = "" +
 	"\bcomputer\x18\x01 \x01(\tR\bcomputer\x12\"\n" +
 	"\fencapsulated\x18\x02 \x01(\fR\fencapsulated\x12\x16\n" +
 	"\x06sealed\x18\x03 \x01(\fR\x06sealed\x12\x1c\n" +
-	"\tsignature\x18\x04 \x01(\fR\tsignature\"\xc4\x03\n" +
+	"\tsignature\x18\x04 \x01(\fR\tsignature\"\x94\x04\n" +
 	"\bExchange\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\x04R\x06number\x12S\n" +
@@ -506,11 +635,20 @@ const file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc = "" +
 	"\x12administrator_code\x18\a \x01(\v22.osixia.atoll.mdmreport.v1.AdministratorCodeChangeR\x11administratorCode\x12F\n" +
 	"\vjournal_key\x18\b \x01(\v2%.osixia.atoll.mdmreport.v1.JournalKeyR\n" +
 	"journalKey\x12\x18\n" +
-	"\ajournal\x18\t \x01(\fR\ajournal\"s\n" +
+	"\ajournal\x18\t \x01(\fR\ajournal\x12N\n" +
+	"\n" +
+	"assistance\x18\x14 \x01(\v2..osixia.atoll.mdmexchange.v1.AssistanceRequestR\n" +
+	"assistance\"\\\n" +
+	"\x11AssistanceRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\fR\x02id\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12#\n" +
+	"\rcomputer_name\x18\x03 \x01(\tR\fcomputerName\"$\n" +
+	"\x12AssistanceReceived\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\fR\x02id\"s\n" +
 	"\x16EnrollmentConfirmation\x12\x1c\n" +
 	"\tchallenge\x18\x01 \x01(\fR\tchallenge\x12\x18\n" +
 	"\arequest\x18\x02 \x01(\fR\arequest\x12!\n" +
-	"\finventory_id\x18\x03 \x01(\tR\vinventoryId\"\xd7\x04\n" +
+	"\finventory_id\x18\x03 \x01(\tR\vinventoryId\"\xa8\x05\n" +
 	"\x06Answer\x12>\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2$.osixia.atoll.mdmexchange.v1.OutcomeR\aoutcome\x12\x1c\n" +
 	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x12\x16\n" +
@@ -525,7 +663,10 @@ const file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc = "" +
 	"\fnext_seconds\x18\n" +
 	" \x01(\rR\vnextSeconds\x12\x1c\n" +
 	"\tadditions\x18\v \x03(\fR\tadditions\x12%\n" +
-	"\x0esearch_updates\x18\f \x01(\bR\rsearchUpdates*\x9d\x01\n" +
+	"\x0esearch_updates\x18\f \x01(\bR\rsearchUpdates\x12O\n" +
+	"\n" +
+	"assistance\x18\x14 \x01(\v2/.osixia.atoll.mdmexchange.v1.AssistanceReceivedR\n" +
+	"assistance*\x9d\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fOUTCOME_DONE\x10\x01\x12\x15\n" +
@@ -547,32 +688,36 @@ func file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_goTypes = []any{
 	(Outcome)(0),                         // 0: osixia.atoll.mdmexchange.v1.Outcome
 	(*SealedExchange)(nil),               // 1: osixia.atoll.mdmexchange.v1.SealedExchange
 	(*Exchange)(nil),                     // 2: osixia.atoll.mdmexchange.v1.Exchange
-	(*EnrollmentConfirmation)(nil),       // 3: osixia.atoll.mdmexchange.v1.EnrollmentConfirmation
-	(*Answer)(nil),                       // 4: osixia.atoll.mdmexchange.v1.Answer
-	(*v1.AdministratorCodeChange)(nil),   // 5: osixia.atoll.mdmreport.v1.AdministratorCodeChange
-	(*v1.JournalKey)(nil),                // 6: osixia.atoll.mdmreport.v1.JournalKey
-	(*v1.AdministratorCodeReceived)(nil), // 7: osixia.atoll.mdmreport.v1.AdministratorCodeReceived
-	(*v1.JournalKeyReceived)(nil),        // 8: osixia.atoll.mdmreport.v1.JournalKeyReceived
-	(*v1.JournalReceived)(nil),           // 9: osixia.atoll.mdmreport.v1.JournalReceived
+	(*AssistanceRequest)(nil),            // 3: osixia.atoll.mdmexchange.v1.AssistanceRequest
+	(*AssistanceReceived)(nil),           // 4: osixia.atoll.mdmexchange.v1.AssistanceReceived
+	(*EnrollmentConfirmation)(nil),       // 5: osixia.atoll.mdmexchange.v1.EnrollmentConfirmation
+	(*Answer)(nil),                       // 6: osixia.atoll.mdmexchange.v1.Answer
+	(*v1.AdministratorCodeChange)(nil),   // 7: osixia.atoll.mdmreport.v1.AdministratorCodeChange
+	(*v1.JournalKey)(nil),                // 8: osixia.atoll.mdmreport.v1.JournalKey
+	(*v1.AdministratorCodeReceived)(nil), // 9: osixia.atoll.mdmreport.v1.AdministratorCodeReceived
+	(*v1.JournalKeyReceived)(nil),        // 10: osixia.atoll.mdmreport.v1.JournalKeyReceived
+	(*v1.JournalReceived)(nil),           // 11: osixia.atoll.mdmreport.v1.JournalReceived
 }
 var file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_depIdxs = []int32{
-	3, // 0: osixia.atoll.mdmexchange.v1.Exchange.enrollment:type_name -> osixia.atoll.mdmexchange.v1.EnrollmentConfirmation
-	5, // 1: osixia.atoll.mdmexchange.v1.Exchange.administrator_code:type_name -> osixia.atoll.mdmreport.v1.AdministratorCodeChange
-	6, // 2: osixia.atoll.mdmexchange.v1.Exchange.journal_key:type_name -> osixia.atoll.mdmreport.v1.JournalKey
-	0, // 3: osixia.atoll.mdmexchange.v1.Answer.outcome:type_name -> osixia.atoll.mdmexchange.v1.Outcome
-	7, // 4: osixia.atoll.mdmexchange.v1.Answer.administrator_code:type_name -> osixia.atoll.mdmreport.v1.AdministratorCodeReceived
-	8, // 5: osixia.atoll.mdmexchange.v1.Answer.journal_key:type_name -> osixia.atoll.mdmreport.v1.JournalKeyReceived
-	9, // 6: osixia.atoll.mdmexchange.v1.Answer.journal:type_name -> osixia.atoll.mdmreport.v1.JournalReceived
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	5,  // 0: osixia.atoll.mdmexchange.v1.Exchange.enrollment:type_name -> osixia.atoll.mdmexchange.v1.EnrollmentConfirmation
+	7,  // 1: osixia.atoll.mdmexchange.v1.Exchange.administrator_code:type_name -> osixia.atoll.mdmreport.v1.AdministratorCodeChange
+	8,  // 2: osixia.atoll.mdmexchange.v1.Exchange.journal_key:type_name -> osixia.atoll.mdmreport.v1.JournalKey
+	3,  // 3: osixia.atoll.mdmexchange.v1.Exchange.assistance:type_name -> osixia.atoll.mdmexchange.v1.AssistanceRequest
+	0,  // 4: osixia.atoll.mdmexchange.v1.Answer.outcome:type_name -> osixia.atoll.mdmexchange.v1.Outcome
+	9,  // 5: osixia.atoll.mdmexchange.v1.Answer.administrator_code:type_name -> osixia.atoll.mdmreport.v1.AdministratorCodeReceived
+	10, // 6: osixia.atoll.mdmexchange.v1.Answer.journal_key:type_name -> osixia.atoll.mdmreport.v1.JournalKeyReceived
+	11, // 7: osixia.atoll.mdmexchange.v1.Answer.journal:type_name -> osixia.atoll.mdmreport.v1.JournalReceived
+	4,  // 8: osixia.atoll.mdmexchange.v1.Answer.assistance:type_name -> osixia.atoll.mdmexchange.v1.AssistanceReceived
+	9,  // [9:9] is the sub-list for method output_type
+	9,  // [9:9] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_init() }
@@ -586,7 +731,7 @@ func file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc), len(file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

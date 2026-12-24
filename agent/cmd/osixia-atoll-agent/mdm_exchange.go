@@ -47,6 +47,7 @@ type mdmClient struct {
 	code        *adminRecovery
 	journal     *secureJournal // nil without
 	additions   *personAdditions
+	asking      *assistance // nil without
 	// applied puts in force the documents just installed.
 	applied func()
 	// searchUpdates brings the search of updates forward.

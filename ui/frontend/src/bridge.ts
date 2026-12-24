@@ -403,6 +403,9 @@ export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolea
 // the last one failed, empty otherwise.
 export type OrganizationLinkProblem = 'unreachable' | 'server' | 'clock' | 'enrollment' | 'removed' | 'version';
 export interface OrganizationLink { last: number; running: boolean; problem: OrganizationLinkProblem | '' }
+// The request for assistance of the person: waiting to leave, and received,
+// when the organisation had the last one, in milliseconds, 0 for none.
+export interface OrganizationAssistance { waiting: boolean; received: number }
 // An islet the policy refuses or no longer imposes and has erased, under way or done;
 // lifted by the MDM (organization), otherwise by the administrator. Its name
 // is empty once unknown.
@@ -553,6 +556,7 @@ export interface State {
   organizationSees?: 'state';
   // How the exchanges with that MDM go; null without one.
   organizationLink?: OrganizationLink | null;
+  organizationAssistance?: OrganizationAssistance;
   // The private catalogs the policy gives the person open, without their
   // access, which the interface never reads back.
   policyCatalogs?: PolicyCatalog[];
@@ -863,6 +867,9 @@ interface API {
   Synchronize(): Promise<void>;
   SetOwnAddresses(allowed: boolean): Promise<void>;
   DropGivenAddresses(): Promise<void>;
+  // Asks the organisation for help, with what the person writes, perhaps
+  // nothing; State.organizationAssistance tells when it left.
+  AskAssistance(text: string): Promise<void>;
   SetSystemReturn(allowed: boolean): Promise<void>;
   // The verification key of the secure journal, given once.
   TakeJournalKey(): Promise<string>;

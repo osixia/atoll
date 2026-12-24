@@ -42,6 +42,25 @@ message Exchange {
   osixia.atoll.mdmreport.v1.JournalKey journal_key = 8;
   // A JournalBatch, encoded, as the state.
   bytes journal = 9;
+  // Given again until its answer, absent without.
+  AssistanceRequest assistance = 20;
+}
+
+// AssistanceRequest is what a person of the computer asks her organization
+// (ARCHITECTURE.md 7.3, « Demande d’assistance »); the version of Atoll and
+// the state are those of the exchange. Within CheckAssistance.
+message AssistanceRequest {
+  // Drawn by the computer, 16 bytes: known again, however often given.
+  bytes id = 1;
+  // In her own words, plain and never interpreted; empty without.
+  string text = 2;
+  // The name of the computer on its screens, empty without one.
+  string computer_name = 3;
+}
+
+// AssistanceReceived tells that a request is durably kept.
+message AssistanceReceived {
+  bytes id = 1;
 }
 
 // EnrollmentConfirmation tells what the computer enrolled with
@@ -80,6 +99,8 @@ message Answer {
   // Someone asked, in the console, that it look for updates now
   // (ARCHITECTURE.md 13.3, « Quand chercher »).
   bool search_updates = 12;
+  // The request for assistance now durably kept; absent, it is given again.
+  AssistanceReceived assistance = 20;
 }
 
 enum Outcome {

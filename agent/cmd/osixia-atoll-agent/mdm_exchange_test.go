@@ -23,6 +23,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/enrollment"
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/mdmjournal"
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	mdmexchangev1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmexchange/v1"
@@ -993,5 +994,92 @@ func TestMDMExchangeFolderAccepted(t *testing.T) {
 	})
 	if r := x.refusals(); len(r) != 2 || r[0].Person != "lucie" || r[1].Person != "marc" {
 		t.Fatalf("%v", r)
+	}
+}
+
+// The request for assistance goes with each exchange until the MDM says it
+// has that one, whatever is lost meanwhile.
+func TestMDMExchangeAssistance(t *testing.T) {
+	x := exchanging(t)
+	files := memFiles{}
+	name, asking := "Portable de Lucie", (*assistance)(nil)
+	open := func() {
+		asking, _ = newTestAssistance()
+		asking.name = func() string { return name }
+		asking.reload(files)
+		x.client.asking = asking
+	}
+	open()
+	x.sync(nil)
+	if x.mdm.got[0].Assistance != nil {
+		t.Fatal("given though nothing was asked")
+	}
+	if err := asking.ask("L’écran reste noir"); err != nil {
+		t.Fatal(err)
+	}
+	id := asking.assistanceToSend().Id
+	received := func(id []byte) func(*mdmexchangev1.Exchange, *mdmexchangev1.Answer) {
+		return func(e *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) {
+			if e.Assistance != nil {
+				a.Assistance = &mdmexchangev1.AssistanceReceived{Id: id}
+			}
+		}
+	}
+	waiting := func(when string) {
+		t.Helper()
+		if s := asking.state(); !s.GetWaiting() || !bytes.Equal(asking.assistanceToSend().GetId(), id) {
+			t.Fatalf("%s: %v", when, s)
+		}
+	}
+	// The answer lost, then another request confirmed, or none.
+	x.mdm.answer, x.mdm.lost = received(id), errMDMUnreachable
+	x.sync(errMDMUnreachable)
+	x.mdm.lost = nil
+	waiting("lost")
+	for _, other := range [][]byte{nil, bytes.Repeat([]byte{1}, mdmexchange.AssistanceID)} {
+		x.mdm.answer = received(other)
+		x.sync(nil)
+		waiting("another")
+	}
+	// Refused, whatever the answer carries.
+	x.mdm.answer = func(e *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) {
+		received(id)(e, a)
+		a.Outcome = mdmexchangev1.Outcome_OUTCOME_REMOVED
+	}
+	x.sync(errMDMRemoved)
+	waiting("removed")
+	// The space closed between the message and its answer, then suspended:
+	// the exchange succeeds all the same.
+	for _, files := range []personaldir.Files{personaldir.Closed{}, refusingFiles{files}} {
+		x.mdm.answer = func(e *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) {
+			received(id)(e, a)
+			asking.reload(files)
+		}
+		x.sync(nil)
+		x.restart()
+		open()
+		waiting("closed")
+	}
+	// A name the MDM would refuse the message for is left out.
+	name = " invalide\x00"
+	x.mdm.answer = nil
+	x.sync(nil)
+	if a := x.mdm.got[len(x.mdm.got)-1].Assistance; a.GetComputerName() != "" || a.GetText() != "L’écran reste noir" || !bytes.Equal(a.GetId(), id) {
+		t.Fatalf("%v", a)
+	}
+	// The file names another MDM, which does not answer: the former has the
+	// request, once.
+	x.mdm.answer = nil
+	x.mdm.gives(x.file(otherMDM, newFakeMDM(t), x.enrollingComputer.mdm.Signer), 0)
+	x.sync(nil)
+	waiting("changing")
+	x.mdm.answer = received(id)
+	x.sync(nil)
+	if s := asking.state(); s.Waiting || s.ReceivedUnix == 0 || x.client.keeps().MDM.Origin != firstMDM {
+		t.Fatalf("not received by the former MDM: %v", s)
+	}
+	x.sync(nil)
+	if x.mdm.got[len(x.mdm.got)-1].Assistance != nil {
+		t.Fatal("given again")
 	}
 }

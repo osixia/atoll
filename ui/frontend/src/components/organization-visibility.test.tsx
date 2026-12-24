@@ -19,6 +19,7 @@ test('with an MDM, the person reads all her organisation sees, and what it never
   const without = sees({organizationSees: 'state'});
   assert.ok(without.includes(organizationSeesWords.state));
   assert.ok(without.includes(organizationSeesWords.refused));
+  assert.ok(without.includes(organizationSeesWords.asked));
   assert.ok(!without.includes(organizationSeesWords.journal));
   assert.ok(!without.includes(organizationSeesWords.security));
   const text = sees({organizationSees: 'state', secureJournal: true});

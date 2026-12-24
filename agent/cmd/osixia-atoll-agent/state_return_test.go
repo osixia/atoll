@@ -531,7 +531,7 @@ var elsewhere = []string{
 	// Of a copy itself.
 	"manifest.json",
 	// Of the vault of a person.
-	"archipelagos.pb", "catalog-tokens.json", "catalogs.json", "clipboard-sending.pb", "device-access.pb", "device-rules.pb", "energy.pb", "file-sending.pb", "given-catalog-tokens.json", "lends.json", "lock-delays.pb", "network-state.pb", "portable-islets.json", "portable-state.json", "preferences.json", "version-change.json", "wifi.pb",
+	"archipelagos.pb", "assistance.pb", "catalog-tokens.json", "catalogs.json", "clipboard-sending.pb", "device-access.pb", "device-rules.pb", "energy.pb", "file-sending.pb", "given-catalog-tokens.json", "lends.json", "lock-delays.pb", "network-state.pb", "portable-islets.json", "portable-state.json", "preferences.json", "version-change.json", "wifi.pb",
 }
 
 // Every file the sources of osixia-atoll-agent name is classed: a new one

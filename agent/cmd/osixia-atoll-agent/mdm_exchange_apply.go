@@ -66,6 +66,10 @@ func (c *mdmClient) confirm(ctx context.Context, sent mdmSent, a *mdmexchangev1.
 		_, err := c.code.confirmCode(ctx, a.AdministratorCode.Id)
 		failed("administrator code", err)
 	}
+	if a.Assistance != nil && c.asking != nil {
+		_, err := c.asking.confirmAssistance(a.Assistance.Id)
+		failed("request for assistance", err)
+	}
 	if c.journal == nil {
 		return false
 	}

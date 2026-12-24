@@ -1801,6 +1801,9 @@ func main() {
 	// The exchanges with the MDM (ARCHITECTURE.md 7.3).
 	mdm.Changed(stateChanges.bump)
 	call = withMDMSync(call, mdm, func() bool { return !locked() })
+	asking := newAssistance(public.name, stateChanges.bump)
+	mdm.asking = asking
+	call = withAssistance(call, asking, mdm, func() bool { return !locked() })
 	// Erasing the computer, on our ISO alone (erase.go).
 	erase := newComputerErase(mode == holders.ISO, administrator, personVault.Locked, battery.OnBattery, stateChanges.bump)
 	call = withComputerErase(call, erase)
@@ -1848,7 +1851,7 @@ func main() {
 		givenCatalogTokens.Reload,
 		islands.reload, fileSending.reload, clipboardSending.reload, deviceRuleStore.reload,
 		func(f personaldir.Files) { deviceAccess.reload(f, usbOfTheMoment{vms.USB}) },
-		station.reload, battery.energy.reload,
+		station.reload, battery.energy.reload, asking.reload,
 		func(f personaldir.Files) {
 			pages.reload(f, sealer, person())
 			if portal.refused() {

@@ -281,6 +281,7 @@ func (c *mdmClient) send(ctx context.Context, to mdmAddress, file *orgfile.File,
 	if m.State, sent.erased, err = c.state(); err != nil {
 		return fail(err)
 	}
+	m.Assistance = c.assistance()
 	_, lists, _ := c.policies.MDMTrust()
 	for _, l := range lists.All() {
 		digest := sha256.Sum256(l)
@@ -317,6 +318,26 @@ func (c *mdmClient) send(ctx context.Context, to mdmAddress, file *orgfile.File,
 	}
 	a, err := pending.Open(raw)
 	return sent, a, err
+}
+
+// assistance is the request of the person waiting, nil without. One the MDM
+// would not read would make it refuse the whole message.
+func (c *mdmClient) assistance() *mdmexchangev1.AssistanceRequest {
+	if c.asking == nil {
+		return nil
+	}
+	r := c.asking.assistanceToSend()
+	if r == nil {
+		return nil
+	}
+	if policy.ValidatePublicName(r.ComputerName) != nil {
+		r.ComputerName = ""
+	}
+	if err := mdmexchange.CheckAssistance(r); err != nil {
+		log.Printf("MDM: request for assistance not given: %v", err)
+		return nil
+	}
+	return r
 }
 
 // state is the DeviceState, encoded, with the erased islets it tells.
