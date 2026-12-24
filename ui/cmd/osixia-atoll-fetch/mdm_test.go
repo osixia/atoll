@@ -324,6 +324,39 @@ func TestMDMExchange(t *testing.T) {
 			t.Error("name", r.Outcome)
 		}
 	})
+	t.Run("clock", func(t *testing.T) {
+		m := newTestMDM(t, unread, nil)
+		dated := func(from, to time.Time) {
+			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "CA"}, NotBefore: from, NotAfter: to,
+				IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+			if m.authority, err = x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key); err != nil {
+				t.Fatal(err)
+			}
+			leaf, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: from, NotAfter: to,
+				DNSNames: []string{"localhost"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, ca, &key.PublicKey, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.TLS.Certificates = []tls.Certificate{{Certificate: [][]byte{leaf}, PrivateKey: key}}
+		}
+		// The clock of the computer went back before the certificates.
+		dated(time.Now().Add(24*time.Hour), time.Now().Add(48*time.Hour))
+		if r := m.exchange(t, exe, "ordinary", m.origin(), m.authority, large); r.Outcome != pb.Outcome_OUTCOME_CLOCK {
+			t.Error("not valid yet", r.Outcome)
+		}
+		// Dates alone say nothing of a server not vouched for.
+		if r := m.exchange(t, exe, "ordinary", m.origin(), other.authority, large); r.Outcome != pb.Outcome_OUTCOME_SERVER {
+			t.Error("another authority", r.Outcome)
+		}
+		dated(time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour))
+		if r := m.exchange(t, exe, "ordinary", m.origin(), m.authority, large); r.Outcome != pb.Outcome_OUTCOME_SERVER {
+			t.Error("expired", r.Outcome)
+		}
+	})
 	t.Run("nobody", func(t *testing.T) {
 		m := newTestMDM(t, unread, nil)
 		m.Close()
