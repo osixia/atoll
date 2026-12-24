@@ -416,3 +416,38 @@ func TestInvalidVaultStateIsUnavailable(t *testing.T) {
 		}
 	}
 }
+
+// « Qui êtes-vous ? » on our ISO: nobody chosen nor account served, the
+// service is not started and everything stays refused; the person chosen,
+// her vault is asked at once.
+func TestVaultNobodyChosen(t *testing.T) {
+	v, _, calls := testVaults(t)
+	ctx := context.Background()
+	person := ""
+	v.person, v.uid, v.bound = func() string { return person }, 0, &boundAccount{}
+	refused := func(when string) {
+		t.Helper()
+		for range 3 {
+			if s := v.State(ctx); s.Available || s.Exists || s.Open || !v.Locked() {
+				t.Fatalf("%s: %+v", when, s)
+			}
+		}
+		if err := v.Open(ctx, "right secret"); !errors.Is(err, errVaultAvailable) {
+			t.Fatalf("%s: opened: %v", when, err)
+		}
+		if *calls != 0 {
+			t.Fatalf("%s: %d calls to the service", when, *calls)
+		}
+	}
+	refused("nobody")
+	person = "p1"
+	refused("account not served")
+	v.bound.set(servedAccount{uid: 1000, gid: 1000})
+	v.Forget()
+	if s := v.State(ctx); !s.Available || *calls != 1 {
+		t.Fatalf("chosen: %+v, %d calls", s, *calls)
+	}
+	if err := v.Open(ctx, "right secret"); err != nil || v.Locked() {
+		t.Fatal("not opened once chosen: ", err)
+	}
+}
