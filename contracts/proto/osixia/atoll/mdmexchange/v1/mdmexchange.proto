@@ -73,6 +73,13 @@ message Answer {
   // How long until the next exchange, in seconds, which the computer
   // bounds.
   uint32 next_seconds = 10;
+  // People to add, each a signed document of contracts/enrollment
+  // (ReadPersonAddition), given until the computer has her or refuses her
+  // for good.
+  repeated bytes additions = 11;
+  // Someone asked, in the console, that it look for updates now
+  // (ARCHITECTURE.md 13.3, « Quand chercher »).
+  bool search_updates = 12;
 }
 
 enum Outcome {

@@ -358,7 +358,14 @@ type Answer struct {
 	Documents        [][]byte `protobuf:"bytes,9,rep,name=documents,proto3" json:"documents,omitempty"`
 	// How long until the next exchange, in seconds, which the computer
 	// bounds.
-	NextSeconds   uint32 `protobuf:"varint,10,opt,name=next_seconds,json=nextSeconds,proto3" json:"next_seconds,omitempty"`
+	NextSeconds uint32 `protobuf:"varint,10,opt,name=next_seconds,json=nextSeconds,proto3" json:"next_seconds,omitempty"`
+	// People to add, each a signed document of contracts/enrollment
+	// (ReadPersonAddition), given until the computer has her or refuses her
+	// for good.
+	Additions [][]byte `protobuf:"bytes,11,rep,name=additions,proto3" json:"additions,omitempty"`
+	// Someone asked, in the console, that it look for updates now
+	// (ARCHITECTURE.md 13.3, « Quand chercher »).
+	SearchUpdates bool `protobuf:"varint,12,opt,name=search_updates,json=searchUpdates,proto3" json:"search_updates,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -463,6 +470,20 @@ func (x *Answer) GetNextSeconds() uint32 {
 	return 0
 }
 
+func (x *Answer) GetAdditions() [][]byte {
+	if x != nil {
+		return x.Additions
+	}
+	return nil
+}
+
+func (x *Answer) GetSearchUpdates() bool {
+	if x != nil {
+		return x.SearchUpdates
+	}
+	return false
+}
+
 var File_osixia_atoll_mdmexchange_v1_mdmexchange_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc = "" +
@@ -489,7 +510,7 @@ const file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc = "" +
 	"\x16EnrollmentConfirmation\x12\x1c\n" +
 	"\tchallenge\x18\x01 \x01(\fR\tchallenge\x12\x18\n" +
 	"\arequest\x18\x02 \x01(\fR\arequest\x12!\n" +
-	"\finventory_id\x18\x03 \x01(\tR\vinventoryId\"\x92\x04\n" +
+	"\finventory_id\x18\x03 \x01(\tR\vinventoryId\"\xd7\x04\n" +
 	"\x06Answer\x12>\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2$.osixia.atoll.mdmexchange.v1.OutcomeR\aoutcome\x12\x1c\n" +
 	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x12\x16\n" +
@@ -502,7 +523,9 @@ const file_osixia_atoll_mdmexchange_v1_mdmexchange_proto_rawDesc = "" +
 	"\x10revocation_lists\x18\b \x03(\fR\x0frevocationLists\x12\x1c\n" +
 	"\tdocuments\x18\t \x03(\fR\tdocuments\x12!\n" +
 	"\fnext_seconds\x18\n" +
-	" \x01(\rR\vnextSeconds*\x9d\x01\n" +
+	" \x01(\rR\vnextSeconds\x12\x1c\n" +
+	"\tadditions\x18\v \x03(\fR\tadditions\x12%\n" +
+	"\x0esearch_updates\x18\f \x01(\bR\rsearchUpdates*\x9d\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fOUTCOME_DONE\x10\x01\x12\x15\n" +
