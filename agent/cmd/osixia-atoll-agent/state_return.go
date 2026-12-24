@@ -117,7 +117,7 @@ func (r *stateReturn) settle() error {
 		// None on a new computer. Not read, no return is told by it: this
 		// version goes on with the files as they are.
 		if !errors.Is(err, os.ErrNotExist) {
-			if r.counted {
+			if r.counted && !r.otherStopped() {
 				// Perhaps a return: the other version, which wrote this state,
 				// starts again and names itself. An update is not at fault.
 				r.stopped()
@@ -155,6 +155,15 @@ func (r *stateReturn) settle() error {
 		return errStateNoCopy
 	}
 	return r.keep(last)
+}
+
+// otherStopped tells whether a return to an older version has just stopped
+// for the same reason: this one, the version left, whose start systemd-boot
+// counts too, would otherwise refuse as well and the computer restart without
+// end. A note an update left before is of a version later than both.
+func (r *stateReturn) otherStopped() bool {
+	stopped, err := statecopy.ReadVersion(r.path(stateUncopiedFile))
+	return err == nil && olderSystem(context.Background(), stopped, r.version)
 }
 
 // stopped notes that this trial stops because the state could not be copied.

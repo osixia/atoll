@@ -299,6 +299,27 @@ func TestStateReturnWithoutCopy(t *testing.T) {
 	}
 }
 
+// Back from a return given up, the version left is counted too: it goes on,
+// or the computer would restart from one to the other without end.
+func TestStateReturnGivenUpEnds(t *testing.T) {
+	dir := updated(t)
+	putState(t, dir, stateVersionFile, []byte("torn"))
+	later := stateOf(t, dir, "persons.json")
+	// Left by an update that stopped before the return was asked for.
+	putState(t, dir, stateUncopiedFile, []byte("3.0\n"))
+	if err := returnOf(dir, "1.0", true).prepare(); err == nil {
+		t.Fatal("the return goes on")
+	}
+	if err := returnOf(dir, "2.0", true).prepare(); err != nil || stateOf(t, dir, stateVersionFile) != "2.0\n" || stateOf(t, dir, "persons.json") != later {
+		t.Fatal("the version left does not go on: ", err)
+	}
+	// The next return is judged anew.
+	putState(t, dir, stateVersionFile, []byte("torn"))
+	if err := returnOf(dir, "1.0", true).prepare(); err == nil {
+		t.Fatal("the next return goes on")
+	}
+}
+
 // Who was removed since cannot be known: a return asked for is given up.
 func TestStateReturnUnsure(t *testing.T) {
 	dir := updated(t)

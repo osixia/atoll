@@ -80,7 +80,7 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
     {system?.returning && <SettingsRow role="status" icon={<History/>} title="Retour à la version précédente" description={`Osixia Atoll revient à la version ${system.returning} au prochain démarrage.`}>
       <RestartButton state={state} busy={busy} run={run}/>
     </SettingsRow>}
-    {detail && system?.left && !system.version && !system.returning && !system.downloading && <SettingsRow icon={<Monitor/>} title={`Osixia Atoll, version ${system.left}`}
+    {system?.left && !system.version && !system.returning && !system.downloading && <SettingsRow icon={<Monitor/>} title={`Osixia Atoll, version ${system.left}`}
       description="Cette mise à jour a été laissée de côté sur cet ordinateur. La suivante s’installera normalement."/>}
     {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
     {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}
