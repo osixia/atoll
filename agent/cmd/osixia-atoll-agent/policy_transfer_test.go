@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -398,4 +399,33 @@ func (w *fakeExport) Write(ctx context.Context, name string, r io.Reader, size i
 	}
 	w.k[w.dir+"/"+name] = data
 	return nil
+}
+
+// The fixed addresses the MDM gives this computer stay out of an export.
+func TestExportWithoutFixedAddresses(t *testing.T) {
+	key := fakeKey{}
+	from, store := computer(t, key)
+	document, err := json.Marshal(policy.Computer{LocalAddresses: &policy.Setting[bool]{},
+		FixedAddresses: &policy.Setting[[]policy.FixedAddress]{Value: []policy.FixedAddress{{AnyCard: true, Address: "192.168.1.20", Mask: 24}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMComputer, Revision: 1, Document: document}, testMDMKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.InstallMDM(policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}, [][]byte{raw}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := from.export(&agentv1.Request{UsbDevice: "1-2", Enabled: true, Transfer: &agentv1.TransferSelection{Purpose: "restore", Computer: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := policybundle.Open(key[dir+"/"+policybundle.FileName], "")
+	if err != nil || b.Archive.Computer == nil || b.Archive.Computer.FixedAddresses != nil {
+		t.Fatalf("exported: %+v %v", b.Archive.Computer, err)
+	}
+	if store.ShownComputer().FixedAddresses == nil {
+		t.Fatal("no longer in force")
+	}
 }

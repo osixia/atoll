@@ -289,6 +289,9 @@ func parseArchive(raw []byte) (Archive, error) {
 		if err != nil {
 			return a, err
 		}
+		if c.FixedAddresses != nil {
+			return a, policy.ErrAddressesOnlyByMDM
+		}
 		a.Computer = &c
 	}
 	for _, p := range fields.People {

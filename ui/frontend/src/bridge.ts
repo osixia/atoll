@@ -50,7 +50,7 @@ export interface PowerState {
 // the policy's; imposed, neither changed nor forgotten. noAddress: it
 // accepted the password but gave no address; address, its fixed one.
 // certificate: joined by the certificate of this computer, nothing asked.
-export interface Network { id: string; name: string; active: boolean; connecting?: boolean; failed?: boolean; weak?: boolean; forbidden?: boolean; signal: number; bars: number; security: string; saved: boolean; refused: boolean; provided?: EnterpriseServer; organization?: boolean; imposed?: boolean; noAddress?: boolean; address?: EthernetAddress; certificate?: boolean }
+export interface Network { id: string; name: string; active: boolean; connecting?: boolean; failed?: boolean; weak?: boolean; forbidden?: boolean; signal: number; bars: number; security: string; saved: boolean; refused: boolean; provided?: EnterpriseServer; organization?: boolean; imposed?: boolean; noAddress?: boolean; address?: EthernetAddress; addressGiven?: boolean; addressClosed?: boolean; certificate?: boolean }
 // A network this computer joins again without asking, in range or not;
 // secured when it keeps a password or a sign-in, which forgetting it loses.
 export interface SavedNetwork { id: string; name: string; secured: boolean; imposed?: boolean }
@@ -90,13 +90,15 @@ export interface AudioDevice { id: string; name: string; default: boolean }
 export interface AudioUpdate { audio: Audio; error: string; microphone: Audio; microphoneError: string; speakers: AudioDevice[]; microphones: AudioDevice[]; devicesError: string }
 export interface WiFiRadio { present: boolean; enabled: boolean; hardwareEnabled: boolean; canEnable: boolean; canDisable: boolean; scanning: boolean }
 // usb: on USB, such as the port of a dock. relayed: relayed by the host to the network VM, less protected; forbidden on this computer, it stays off.
+// addressGiven: the address is the organisation's (MDM); addressClosed: the
+// person neither enters one nor goes back to the automatic.
 // A fixed IPv4 address, as written: the mask as a length or dotted.
 export interface EthernetAddress { address: string; mask: string; gateway: string; dns: string[] | null }
 // canConfigure: a fixed address and an account (802.1X) can be set, with the
 // network VM; noAddress: plugged in, no address from the network, asksLogin
 // when it asked for an account; identity, the account, without its password.
 export interface EthernetInterface { name: string; connection: string; status: string; connected: boolean; enabled: boolean; carrier: boolean; managed: boolean; canToggle: boolean; usb?: boolean; relayed?: boolean; forbidden?: boolean;
-  canConfigure?: boolean; noAddress?: boolean; asksLogin?: boolean; address?: EthernetAddress; identity?: string; refused?: boolean; unreachable?: boolean; certificate?: boolean }
+  canConfigure?: boolean; noAddress?: boolean; asksLogin?: boolean; address?: EthernetAddress; addressGiven?: boolean; addressClosed?: boolean; identity?: string; refused?: boolean; unreachable?: boolean; certificate?: boolean }
 // internal: directly, the computer proved at the office; away: a connection for the office only, the computer elsewhere.
 export type Link = 'off' | 'connecting' | 'failed' | 'on' | 'internal' | 'away';
 export type Probe = '' | 'reachable' | 'unreachable';
@@ -441,6 +443,8 @@ export interface State {
   journalKeyWaiting?: boolean;
   // The longest the journal of the computer keeps an entry, in days, and
   // the choices offered (ARCHITECTURE.md 13.2); absent out of our ISO.
+  // Whether the person may enter a fixed address.
+  ownAddresses?: boolean;
   timeServers?: {names: string[]; defaults: string[]; imposed: boolean; authority?: ServerAuthority};
   journalRetention?: {days: number; choices: number[]} | null;
   // The bounded settings of the policy of the person open, changed in the
@@ -856,6 +860,8 @@ interface API {
   // Asks for an exchange with the MDM now; State.organizationLink tells how
   // it goes.
   Synchronize(): Promise<void>;
+  SetOwnAddresses(allowed: boolean): Promise<void>;
+  DropGivenAddresses(): Promise<void>;
   SetSystemReturn(allowed: boolean): Promise<void>;
   // The verification key of the secure journal, given once.
   TakeJournalKey(): Promise<string>;

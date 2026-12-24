@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/settings"
 )
 
@@ -79,7 +80,11 @@ func wiredStatus(e *agentv1.EthernetCard) string {
 	case e.Connected && e.Unreachable:
 		return "Adresse fixe : pas d’accès à Internet par ce réseau"
 	case e.Connected && e.Address != nil:
-		return "Connecté · adresse fixe " + e.Address.Address
+		status := "Connecté · adresse fixe " + e.Address.Address
+		if e.AddressGiven {
+			status += " réglée " + policy.SetByOrganization
+		}
+		return status
 	case e.Connected:
 		return "Connecté"
 	case e.NoAddress && e.Certificate:

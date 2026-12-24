@@ -892,6 +892,17 @@ func (p *persons) List() []*agentv1.PersonEntry {
 	return list
 }
 
+// everyone names the people of every account, for the agent alone.
+func (p *persons) everyone() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []string
+	for _, e := range p.f.People {
+		ids = append(ids, e.ID)
+	}
+	return ids
+}
+
 // ListAll gives the people to the administrator mode: on our ISO, the
 // same as List; in an added session, those of every account of the Linux
 // (ARCHITECTURE.md 6.2), each of another account with the name of her

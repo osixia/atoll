@@ -79,7 +79,7 @@ func fromCards(vm *agentv1.NetworkVm) network {
 		}
 		n.connecting = n.connecting || w.Connecting
 		n.Networks = append(n.Networks, settings.Network{ID: networkID(w.Ssid), Name: name, Active: w.Active, Connecting: w.Connecting, Weak: w.Weak, Forbidden: w.Forbidden, Signal: int(w.Signal),
-			Security: cardsSecurity[w.Security], Saved: w.Saved, Refused: w.Refused, Failed: w.Failed, Organization: w.Organization, Imposed: w.Imposed, NoAddress: w.NoAddress, Address: wiredAddress(w.Address), Certificate: w.Certificate})
+			Security: cardsSecurity[w.Security], Saved: w.Saved, Refused: w.Refused, Failed: w.Failed, Organization: w.Organization, Imposed: w.Imposed, NoAddress: w.NoAddress, Address: wiredAddress(w.Address), AddressGiven: w.AddressGiven, AddressClosed: w.AddressClosed, Certificate: w.Certificate})
 	}
 	for _, s := range vm.Saved {
 		n.SavedNetworks = append(n.SavedNetworks, settings.SavedNetwork{ID: networkID(s.Ssid), Name: settings.DisplayName(string(s.Ssid), unnamedNetwork), Secured: s.Secured, Imposed: s.Imposed})
@@ -89,7 +89,7 @@ func fromCards(vm *agentv1.NetworkVm) network {
 	for _, e := range vm.Ethernet {
 		i := settings.EthernetInterface{Name: e.Mac, Connection: "Connexion filaire", Connected: e.Connected, Enabled: e.Enabled,
 			Carrier: e.Carrier, Managed: true, CanToggle: !e.Forbidden, Relayed: e.Relayed, Forbidden: e.Forbidden, USB: e.Usb,
-			CanConfigure: !e.Forbidden, NoAddress: e.NoAddress, AsksLogin: e.AsksLogin, Address: wiredAddress(e.Address), Identity: e.Identity,
+			CanConfigure: !e.Forbidden, NoAddress: e.NoAddress, AsksLogin: e.AsksLogin, Address: wiredAddress(e.Address), AddressGiven: e.AddressGiven, AddressClosed: e.AddressClosed, Identity: e.Identity,
 			Refused: e.Refused, Unreachable: e.Unreachable, Certificate: e.Certificate, Status: wiredStatus(e)}
 		n.Ethernet = append(n.Ethernet, i)
 	}

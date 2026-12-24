@@ -33,6 +33,8 @@ func (t *policyTransfer) archive(s *agentv1.TransferSelection, omitted *referenc
 	}
 	if s.Computer {
 		c := t.store.Computer()
+		// Those of this computer alone, from its MDM (ARCHITECTURE.md 9.5).
+		c.FixedAddresses = nil
 		if !s.PublicName {
 			c.PublicName = nil
 		}
