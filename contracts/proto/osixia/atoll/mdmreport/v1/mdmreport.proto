@@ -57,6 +57,55 @@ message DeviceState {
   // (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »): what the
   // organisation changed since is to give again; absent without.
   StateReturn state_return = 300;
+  // What the MDM gave last and the computer refuses, one for each part and
+  // person, gone once another is accepted.
+  repeated Refusal refusals = 301;
+}
+
+// Refusal is something the MDM gave that the computer did not apply
+// (ARCHITECTURE.md 7.3, « Refus ») : what was in force stays so.
+message Refusal {
+  RefusedPart part = 1;
+  RefusalReason reason = 2;
+  // The highest revision refused, 0 for a part without one or unread.
+  uint64 revision = 3;
+  // REFUSED_PART_PERSON: her identifier.
+  string person = 4;
+}
+
+enum RefusedPart {
+  REFUSED_PART_UNSPECIFIED = 0;
+  REFUSED_PART_REVOCATION_LISTS = 1;
+  REFUSED_PART_ORGANIZATION_FILE = 2;
+  // The documents of the organisation, of the computer and of its people,
+  // applied all or none.
+  REFUSED_PART_SETTINGS = 3;
+  // A person to add.
+  REFUSED_PART_PERSON = 4;
+}
+
+enum RefusalReason {
+  REFUSAL_REASON_UNSPECIFIED = 0;
+  // It does not read, or is not for this computer.
+  REFUSAL_REASON_INVALID = 1;
+  // Signed for another organisation.
+  REFUSAL_REASON_OTHER_ORGANIZATION = 2;
+  // The certificate of its key does not hold at the clock of the computer.
+  REFUSAL_REASON_EXPIRED = 3;
+  REFUSAL_REASON_REVOKED = 4;
+  // Not newer than what is applied.
+  REFUSAL_REASON_OLDER = 5;
+  // A file it names is not on the computer.
+  REFUSAL_REASON_FILE_MISSING = 6;
+  // It does not hold together with the settings made on the computer.
+  REFUSAL_REASON_CONFLICT = 7;
+  // No place left for one more person.
+  REFUSAL_REASON_FULL = 8;
+  // Her identifier is that of a person of the computer, or of one removed.
+  REFUSAL_REASON_PERSON_KNOWN = 9;
+  REFUSAL_REASON_PERSON_REMOVED = 10;
+  // The computer could not write it.
+  REFUSAL_REASON_FAILED = 11;
 }
 
 // NetworkCertificate is the certificate of the computer for the enterprise

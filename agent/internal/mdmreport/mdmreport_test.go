@@ -110,6 +110,7 @@ func TestNoFieldForNever(t *testing.T) {
 		"osixia.atoll.mdmreport.v1.Person.id",
 		"osixia.atoll.mdmreport.v1.PolicyChange.person",
 		"osixia.atoll.mdmreport.v1.PolicyChange.session",
+		"osixia.atoll.mdmreport.v1.Refusal.person",
 		"osixia.atoll.mdmreport.v1.StateReturn.from",
 		"osixia.atoll.mdmreport.v1.StateReturn.to",
 		"osixia.atoll.mdmreport.v1.StateReturned.from",

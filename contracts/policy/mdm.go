@@ -256,7 +256,7 @@ func readMDM(raw []byte, computer *string, kept bool, verify func(certificate []
 	}
 	key, err := verify(envelope.Certificate)
 	if err != nil {
-		return invalid(err.Error())
+		return CheckedMDM{}, fmt.Errorf("document du MDM refusé : %w", err)
 	}
 	if !ed25519.Verify(key, mdmMessage(envelope.Payload), envelope.Signature) {
 		return invalid("signature invalide")
