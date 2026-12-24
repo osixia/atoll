@@ -223,9 +223,9 @@ func fileOperation(fingerprint [sha256.Size]byte) string {
 // there (useOrganizationFile): each with her policy and what the export
 // gives her, let in without code (ARCHITECTURE.md 6.0.1, risk accepted), to
 // open her space by choosing her unlock code, or, exported with an
-// activation code, by typing it first (adoptSealedPerson). The people of a file before
-// it, and the unnamed person a computer starts with, none of them started,
-// go in the same write as hers come (persons.replace); a file without
+// activation code, by typing it first (adoptSealedPerson). The people of a
+// file before it, and the unnamed person a computer starts with, none of
+// them started, go in the same write as hers come (persons.replace); a file without
 // people brings that person back. Interrupted, it goes on at the next
 // start, the record written last, what was prepared for people who did not
 // come cleared (clearPrepared).

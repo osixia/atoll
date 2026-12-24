@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	contract "github.com/osixia/atoll/contracts/enrollment"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"log"
 	"maps"
@@ -437,8 +438,9 @@ func (p *persons) replaceable(operation string) []*personEntry {
 }
 
 // replace is insert, the people leaving, none of whom started, removed for
-// the entries (RemoveForFile) in the same write: at no moment is there
-// more than maxPersons, nor no one. On a failure, all stay as they were.
+// the entries in the same write: at no moment is there more than
+// maxPersons, nor no one. Their cleaning follows that of any removal
+// (personDeletion.Resume). On a failure, all stay as they were.
 func (p *persons) replace(leaving []*personEntry, entries ...*personEntry) error {
 	if err := p.room(leaving, entries...); err != nil {
 		return err
@@ -742,10 +744,9 @@ func (p *persons) Default() string {
 	return ""
 }
 
-// AddEnrolled adds id, named name, a person the MDM gives at the
-// enrollment of the computer (enrollment.go) or, by the document whose
-// digest is addition, since (mdm_addition.go), under its identifier, that of
-// her policy: by insert, as any person, her account given on our ISO. Added
+// AddEnrolled adds id, named name, a person the MDM gives by the document
+// whose digest is addition (mdm_addition.go), once the computer is enrolled
+// (Enroll), under its identifier, that of her policy: by insert, as any person, her account given on our ISO. Added
 // again, she is not made twice.
 func (p *persons) AddEnrolled(id, name string, addition []byte) error {
 	name, ok := cleanName(name)
@@ -833,29 +834,30 @@ func (p *persons) RestoreDefault() error {
 	return syncTransferDirectory(filepath.Dir(p.path))
 }
 
-// RemoveForFile removes id, a person no one started, for the people of
-// another organization file, before anything of anyone is served: at the
-// start of osixia-atoll-agent, or at the welcome screen, no one chosen nor
-// started (useOrganizationFile); the person of this start, she is no
-// longer. Her cleaning follows that of any removal
-// (personDeletion.Resume).
-func (p *persons) RemoveForFile(id string) error {
+// Enroll adds the people an enrollment gives, those not there yet, in place
+// of the unnamed person and of the people of an organization file, none of
+// them started, in the same write.
+func (p *persons) Enroll(people []contract.Person) error {
 	p.mu.Lock()
-	e := p.find(id)
-	if e == nil || e.Start != nil && e.Start.Welcomed || !p.ofFile(e) && (e.ImportID != "" || e.Name != "") {
-		p.mu.Unlock()
-		return errPersonUnknown
+	defer p.mu.Unlock()
+	var entries []*personEntry
+	for _, person := range people {
+		name, ok := cleanName(person.Name)
+		if !ok {
+			return errPersonName
+		}
+		if e := p.find(person.ID); e == nil || !e.MDM {
+			entries = append(entries, &personEntry{ID: person.ID, Name: name, MDM: true})
+		}
 	}
-	if p.Current() == id {
-		p.setCurrent("")
-		p.fromTicket = false
+	leaving := p.replaceable("")
+	if len(entries)+len(leaving) == 0 {
+		return nil
 	}
-	if p.f.FileRemoved == nil {
-		p.f.FileRemoved = map[string]bool{}
+	if err := p.replace(leaving, entries...); err != nil {
+		return err
 	}
-	p.f.FileRemoved[id] = true
-	p.mu.Unlock()
-	return p.markRemoved(id)
+	return syncTransferDirectory(filepath.Dir(p.path))
 }
 
 func (p *persons) Known(id string) bool {

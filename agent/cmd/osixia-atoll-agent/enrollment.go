@@ -208,13 +208,13 @@ func followKeptOrganization(o *enrollment.Offline, organizationDir string, eligi
 // her by it. For each, in this order, so that she never exists without
 // what keeps her closed: the print of her activation code waited for
 // (admissions), her secrets waiting, sealed under that code
-// (pendingImports.AdoptEnrolled), then herself (persons.AddEnrolled), her
-// account given on our ISO. One already there was done whole. Then the
-// unnamed person a new computer starts with, and the people of an
-// organization file before, none of them started, go
-// (persons.RemoveForFile): a person exists only if the MDM or the
-// administrator added her. Again after a cut, nothing is made twice. In
-// an added session, a person is an account of the Linux: none is made,
+// (pendingImports.AdoptEnrolled). Then, once all are ready, themselves, in
+// one write (persons.Enroll), their accounts given on our ISO. One already
+// there was done whole. The unnamed person a new computer starts with, and
+// the people of an organization file before, none of them started, go in
+// that same write, and stay until then: a person exists only if the MDM or
+// the administrator added her. Again after a cut, nothing is made twice.
+// In an added session, a person is an account of the Linux: none is made,
 // the documents alone apply.
 type enrolledPeople struct {
 	documents enrollment.Installer
@@ -224,10 +224,18 @@ type enrolledPeople struct {
 	pending   *pendingImports
 }
 
-// add makes p ready for her first start, as told above: at the enrollment,
-// or since, by the document whose digest is addition (mdm_addition.go). One
-// already there is left as she is.
+// add adds p, made ready for her first start as told above, since the
+// enrollment, by the document whose digest is addition (mdm_addition.go).
+// One already there is left as she is.
 func (e enrolledPeople) add(p contract.Person, addition []byte) error {
+	if err := e.prepare(p); err != nil {
+		return err
+	}
+	return e.people.AddEnrolled(p.ID, p.Name, addition)
+}
+
+// prepare keeps what p needs for her first start, before she is there.
+func (e enrolledPeople) prepare(p contract.Person) error {
 	if e.people.Enrolled(p.ID) {
 		return nil
 	}
@@ -242,7 +250,7 @@ func (e enrolledPeople) add(p contract.Person, addition []byte) error {
 			return err
 		}
 	}
-	return e.people.AddEnrolled(p.ID, p.Name, addition)
+	return nil
 }
 
 func (e enrolledPeople) Apply(ctx context.Context, response *enrollmentv1.EnrollmentResponse, c *contract.Configuration) error {
@@ -253,18 +261,9 @@ func (e enrolledPeople) Apply(ctx context.Context, response *enrollmentv1.Enroll
 		return nil
 	}
 	for _, p := range c.People {
-		if err := e.add(p, nil); err != nil {
+		if err := e.prepare(p); err != nil {
 			return err
 		}
 	}
-	gone := e.people.OfFile("")
-	if id := e.people.Default(); id != "" {
-		gone = append(gone, id)
-	}
-	for _, id := range gone {
-		if err := e.people.RemoveForFile(id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return e.people.Enroll(c.People)
 }

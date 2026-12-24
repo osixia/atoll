@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -507,5 +508,121 @@ func TestEnrollmentPersonIDBound(t *testing.T) {
 	c.start()
 	if !c.people.Enrolled(long) || c.people.Account(long) == 0 || c.o.Phase() != enrollment.PhaseApplied {
 		t.Fatal("not enrolled whole")
+	}
+}
+
+// fullResponse is a response with as many people as a computer keeps, one
+// of them with secrets, and more past it.
+func (c *enrollingComputer) fullResponse(more int) []byte {
+	c.t.Helper()
+	state, secrets := secretsOfLucie(c.t)
+	people := []*enrollmentv1.EnrolledPerson{
+		enrolledPerson(c.t, "lucie", "Lucie", luciesCode, state, secrets),
+		enrolledPerson(c.t, "paul", "Paul", paulsCode, nil, nil),
+	}
+	c.others = nil
+	for i := len(people); i < maxPersons+more; i++ {
+		id := fmt.Sprintf("personne%d", i)
+		c.others = append(c.others, id)
+		people = append(people, enrolledPerson(c.t, id, fmt.Sprintf("Personne %d", i), annesCode, nil, nil))
+	}
+	return c.response(people...)
+}
+
+// enrolledWhole checks that the people of fullResponse are there alone,
+// each closed by her code, with an account of her own.
+func (c *enrollingComputer) enrolledWhole(when string) {
+	c.t.Helper()
+	uids := map[int]bool{}
+	for _, id := range append([]string{"lucie", "paul"}, c.others...) {
+		uid := c.people.Account(id)
+		if !c.people.Enrolled(id) || uid == 0 || uids[uid] {
+			c.t.Fatalf("%s: %s not whole, account %d", when, id, uid)
+		}
+		uids[uid] = true
+		if e := c.admitted.f.People[id]; e == nil || len(e.Code) == 0 || e.Admitted {
+			c.t.Fatalf("%s: %s not closed by her code", when, id)
+		}
+	}
+	if n := len(c.people.List()); n != maxPersons || len(c.admitted.f.People) != maxPersons || !c.people.New() || !c.pending.Exists("lucie") || c.pending.quarantined.Load() != 0 {
+		c.t.Fatalf("%s: %d people, %d admissions, %d data put aside", when, n, len(c.admitted.f.People), c.pending.quarantined.Load())
+	}
+	if c.o.Phase() != enrollment.PhaseApplied {
+		c.t.Fatalf("%s: enrollment not ended", when)
+	}
+}
+
+// The unnamed person, replaced, takes no place: an enrollment gives as many
+// people as a computer keeps, one more is refused, nothing written.
+func TestEnrollmentFillsTheComputer(t *testing.T) {
+	c := newEnrollingComputer(t)
+	unnamed := c.people.Default()
+	refused := c.fullResponse(1)
+	before := c.kept()
+	if err := c.o.Respond(t.Context(), refused); !errors.Is(err, enrollment.ErrResponse) {
+		t.Fatalf("one more: %v", err)
+	}
+	if !reflect.DeepEqual(before, c.kept()) || c.people.Default() != unnamed || c.o.Phase() != enrollment.PhasePending {
+		t.Fatal("something written by a response refused")
+	}
+	if err := c.o.Respond(t.Context(), c.fullResponse(0)); err != nil {
+		t.Fatal(err)
+	}
+	c.enrolledWhole("enrolled")
+	if !c.people.WasRemoved(unnamed) || c.people.removedAccount(unnamed) == 0 || c.people.Current() != "" {
+		t.Fatal("the unnamed person not replaced")
+	}
+	c.start()
+	c.enrolledWhole("started again")
+}
+
+// cutEnrollment is enrolledPeople, cut once its documents are installed and
+// n people prepared.
+type cutEnrollment struct {
+	enrolledPeople
+	n int
+}
+
+func (e cutEnrollment) Apply(ctx context.Context, r *enrollmentv1.EnrollmentResponse, c *contract.Configuration) error {
+	if err := enrollment.InstallDocuments(e.documents).Apply(ctx, r, c); err != nil {
+		return err
+	}
+	for _, p := range c.People[:e.n] {
+		if err := e.prepare(p); err != nil {
+			return err
+		}
+	}
+	panic(errCut)
+}
+
+// Cut at any step, the unnamed person stays alone until all the people take
+// her place at once; the next start ends it.
+func TestEnrollmentFillsTheComputerCut(t *testing.T) {
+	for _, step := range []struct {
+		name     string
+		prepared int // before the cut; -1 for one once they are there
+	}{{"documents", 0}, {"first person", 1}, {"middle", maxPersons / 2}, {"before the write", maxPersons}, {"once there", -1}} {
+		t.Run(step.name, func(t *testing.T) {
+			c := newEnrollingComputer(t)
+			unnamed := c.people.Default()
+			response := c.fullResponse(0)
+			if step.prepared < 0 {
+				c.people.published = func(string, int) { panic(errCut) }
+			} else {
+				c.o = openOfflineEnrollment(t.Context(), c.agentDir, c.organizationDir, cutEnrollment{enrolledPeople{c.policies, true, c.people, c.admitted, c.pending}, step.prepared}, true, true)
+			}
+			cutBy(t, func() error { return c.o.Respond(t.Context(), response) })
+			people, err := openPersons(filepath.Join(c.peopleDir, "persons.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if there := len(people.List()); step.prepared < 0 && (there != maxPersons || people.Known(unnamed)) || step.prepared >= 0 && (there != 1 || people.Default() != unnamed) {
+				t.Fatalf("%d people after the cut", there)
+			}
+			c.start()
+			c.enrolledWhole("ended")
+			c.start()
+			c.enrolledWhole("started again")
+		})
 	}
 }
