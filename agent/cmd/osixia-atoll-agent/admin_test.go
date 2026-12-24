@@ -70,7 +70,7 @@ func TestReservedNeedsTheMode(t *testing.T) {
 		t.Fatalf("code: %v", r)
 	}
 	call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_ADMIN_LOCK})
-	for _, r := range []*agentv1.Request{add, {Action: agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP}, {Action: agentv1.Action_ACTION_CLEAN_ISLET_IMAGES}, {Action: agentv1.Action_ACTION_FORGET_GUEST_SERVICE}, {Action: agentv1.Action_ACTION_TAKE_JOURNAL_KEY}, {Action: agentv1.Action_ACTION_REMOVE_ISLET}, {Action: agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET}, {Action: agentv1.Action_ACTION_ADD_CATALOG}, {Action: agentv1.Action_ACTION_REMOVE_CATALOG}, {Action: agentv1.Action_ACTION_SET_POLICY}, {Action: agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY}, {Action: agentv1.Action_ACTION_SET_TUNNELS_ONLY, Environment: vpn.HostEnvironment, Enabled: true}} {
+	for _, r := range []*agentv1.Request{add, {Action: agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP}, {Action: agentv1.Action_ACTION_CLEAN_ISLET_IMAGES}, {Action: agentv1.Action_ACTION_FORGET_GUEST_SERVICE}, {Action: agentv1.Action_ACTION_TAKE_JOURNAL_KEY}, {Action: agentv1.Action_ACTION_RETURN_SYSTEM}, {Action: agentv1.Action_ACTION_WITHDRAW_SYSTEM_RETURN}, {Action: agentv1.Action_ACTION_REMOVE_ISLET}, {Action: agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET}, {Action: agentv1.Action_ACTION_ADD_CATALOG}, {Action: agentv1.Action_ACTION_REMOVE_CATALOG}, {Action: agentv1.Action_ACTION_SET_POLICY}, {Action: agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY}, {Action: agentv1.Action_ACTION_SET_TUNNELS_ONLY, Environment: vpn.HostEnvironment, Enabled: true}} {
 		if response := call(ctx, r); response.Error == "" || response.Admin.Open {
 			t.Fatalf("%v passed closed", r.Action)
 		}

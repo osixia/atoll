@@ -972,7 +972,8 @@ interface API {
   CheckIsletUpdates(): Promise<void>;
   DeferIsletUpdates(): Promise<void>;
   DownloadUpdatesNow(): Promise<void>;
-  // Goes back to the version of the system before, and restarts.
+  // In the administrator mode: goes back to the version of the system
+  // before, and restarts; gives that up; installs the version left aside.
   ReturnSystem(version: string): Promise<void>;
   CancelSystemReturn(): Promise<void>;
   InstallLeftSystem(): Promise<void>;

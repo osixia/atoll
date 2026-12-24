@@ -251,7 +251,7 @@ func (s mdmStateSources) update() *mdmreport.Update {
 	if v := s.updates.SystemOffer(); v != "" {
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE, Version: v}
 	}
-	// Left by a return: missing, though not installed by itself for now.
+	// Left by a return: missing, though not installed again by itself.
 	if b.Left != "" {
 		return &mdmreport.Update{Status: mdmreportv1.UpdateStatus_UPDATE_STATUS_AVAILABLE, Version: b.Left}
 	}

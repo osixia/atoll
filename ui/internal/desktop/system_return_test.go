@@ -22,6 +22,8 @@ type returnIPC struct {
 	refuse  string
 	asked   []string
 	pending string
+	// prepared is the version last asked to be prepared.
+	prepared string
 }
 
 func (w *returnIPC) Call(_ context.Context, r *agentv1.Request) (*agentv1.Response, error) {
@@ -36,6 +38,8 @@ func (w *returnIPC) Call(_ context.Context, r *agentv1.Request) (*agentv1.Respon
 			return reply, &agentipc.Error{Message: w.refuse}
 		}
 		w.pending = r.SystemUpdateVersion
+	case agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE:
+		w.prepared, reply.SystemUpdateVersion = r.SystemUpdateVersion, r.SystemUpdateVersion
 	case agentv1.Action_ACTION_WITHDRAW_SYSTEM_RETURN:
 		w.asked = append(w.asked, "withdraw")
 		w.pending = ""
@@ -129,6 +133,29 @@ func TestReturnSystemGivenUp(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if _, asked := w.now(); len(asked) != 0 {
 		t.Fatal(asked)
+	}
+}
+
+// The version left aside is asked for again by name, the one that did not
+// start before the one a return left.
+func TestInstallLeftSystem(t *testing.T) {
+	for _, c := range []struct {
+		plan agentclient.IsletUpdatePlan
+		want string
+	}{
+		{agentclient.IsletUpdatePlan{SystemLeft: "3"}, "3"},
+		{agentclient.IsletUpdatePlan{SystemLeft: "3", SystemFailed: "4"}, "4"},
+		{agentclient.IsletUpdatePlan{SystemLeft: "3", SystemFailed: "1", SystemReturnFailed: true}, "3"},
+		{agentclient.IsletUpdatePlan{SystemFailed: "1", SystemReturnFailed: true}, ""},
+	} {
+		api, _, w := returnApp(t, &stopProbe{})
+		api.app.isletUpdates.shown.Plan = c.plan
+		err := api.InstallLeftSystem()
+		w.mu.Lock()
+		if w.prepared != c.want || (err == nil) != (c.want != "") {
+			t.Errorf("%+v: %q, %v", c.plan, w.prepared, err)
+		}
+		w.mu.Unlock()
 	}
 }
 

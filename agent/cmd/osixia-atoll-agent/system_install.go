@@ -63,7 +63,7 @@ func (s *systemInstall) read() (*agentv1.SystemInstall, string) {
 	b := s.state.Boot()
 	// Published in an earlier start, the restart asked took place without
 	// trying it: asking for another would never end.
-	// Nor does a return to the version before, asked by a person, count.
+	// Nor does a return to the version before, asked by the administrator, count.
 	if days == 0 || !b.Trial() || b.From != "" || b.ReadyUnix == 0 || b.ReadyBoot == "" || b.ReadyBoot != s.boot() || !s.published(b) {
 		s.wakeAt(false, time.Time{}, time.Time{})
 		return nil, ""

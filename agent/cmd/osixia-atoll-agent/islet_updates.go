@@ -49,8 +49,10 @@ type isletUpdates struct {
 	comparedOlder   bool
 	// confirmed is told once the start of this version is; nil for nothing.
 	confirmed func()
-	// computer is the configuration of the computer; nil in tests.
-	computer       func() policy.Computer
+	// uncopied tells whether the trial of version stopped only because the
+	// state could not be copied, which now can be (trialUncopied); nil in
+	// tests.
+	uncopied       func(version string) bool
 	systemRequired bool
 	systemChecked  bool
 	// staged are the signed catalogs of a search that do not fit in one
@@ -548,13 +550,7 @@ func (u *isletUpdates) scheduleSystem(version string, prepared bool) error {
 	if !prepared && b.Version != "" && b.Version == u.systemPrepared && !trialPublished(b) {
 		u.systemPrepared = ""
 	}
-	// Left by a person, it does not come back by itself for now; a newer
-	// one does (ARCHITECTURE.md 13.3, « Régressions découvertes tard »).
-	var computer policy.Computer
-	if u.computer != nil {
-		computer = u.computer()
-	}
-	if version == u.systemPrepared || b.Failed && version == b.Version || b.Withheld(version, u.clock(), computer) {
+	if version == u.systemPrepared || u.withheld(version) {
 		version = ""
 	}
 	if err := u.state.SetSystem(u.clock(), version); err != nil {
@@ -564,6 +560,15 @@ func (u *isletUpdates) scheduleSystem(version string, prepared bool) error {
 		u.systemChecked = true
 	}
 	return nil
+}
+
+// withheld tells whether version made the computer go back: it never comes
+// back by itself, a newer one does (ARCHITECTURE.md 13.3, « Version laissée
+// de côté »). One whose trial stopped before it began, the state not copied,
+// is not at fault: it waits for the copy to be possible.
+func (u *isletUpdates) withheld(version string) bool {
+	b := u.state.Boot()
+	return b.Withheld(version) && !(b.Left != version && u.uncopied != nil && u.uncopied(version))
 }
 
 func (u *isletUpdates) searchEnded(isletsOK bool) bool {

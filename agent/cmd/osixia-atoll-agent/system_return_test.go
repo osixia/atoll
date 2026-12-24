@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/agent/internal/statecopy"
+	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/policy"
@@ -504,13 +507,12 @@ func TestReturnHoldsPreparation(t *testing.T) {
 	}
 }
 
-// The version left does not come back by itself; a newer one does, and the
-// one left too once the return is forbidden. The MDM sees it missing.
+// The version left never comes back by itself, long after and the return
+// forbidden since; a newer one does. The MDM sees it missing.
 func TestLeftVersionNotOffered(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	var rules policy.Computer
 	u := isletUpdates{systemRequired: true, state: isletupdate.OpenState(filepath.Join(t.TempDir(), "state")),
-		now: func() time.Time { return now }, computer: func() policy.Computer { return rules }}
+		now: func() time.Time { return now }}
 	commit := strings.Repeat("a", 64)
 	for _, err := range []error{
 		u.state.Installed(now.Add(-time.Hour)),
@@ -549,9 +551,149 @@ func TestLeftVersionNotOffered(t *testing.T) {
 	if got := offer("3"); got != "3" {
 		t.Fatal("newer version withheld")
 	}
-	rules.UpdateReturn = &policy.Setting[bool]{}
-	if got := offer("2"); got != "2" {
-		t.Fatal("still withheld once forbidden")
+	now = now.Add(10 * 365 * 24 * time.Hour)
+	if got := offer("2"); got != "" || mdm() != "2" {
+		t.Fatal("came back long after:", got, mdm())
+	}
+}
+
+// protected is an administrator mode with a code, closed.
+func protected(t *testing.T) *admin.Admin {
+	t.Helper()
+	a, err := admin.Open(filepath.Join(t.TempDir(), "admin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetCode(returnCode); err != nil {
+		t.Fatal(err)
+	}
+	a.Lock()
+	return a
+}
+
+const returnCode = "une phrase assez longue"
+
+// The return is asked and given up by the administrator alone.
+func TestReturnReserved(t *testing.T) {
+	f, a := newReturnFixture(t), protected(t)
+	call := withAdmin(withSystemReturn(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, f.systemReturn, func() bool { return true }), a)
+	ask := func(action agentv1.Action) string {
+		return call(t.Context(), &agentv1.Request{Action: action, SystemUpdateVersion: "1"}).Error
+	}
+	if ask(askReturn) != errReserved.Error() {
+		t.Fatal("asked by anyone")
+	}
+	f.untouched(t)
+	if err := a.Unlock(returnCode); err != nil {
+		t.Fatal(err)
+	}
+	if e := ask(askReturn); e != "" || !f.state.Boot().Returning() {
+		t.Fatal("refused to the administrator:", e)
+	}
+	a.Lock()
+	if ask(withdrawAction) != errReserved.Error() || !f.state.Boot().Returning() {
+		t.Fatal("given up by anyone")
+	}
+	if err := a.Unlock(returnCode); err != nil {
+		t.Fatal(err)
+	}
+	if e := ask(withdrawAction); e != "" {
+		t.Fatal(e)
+	}
+	f.untouched(t)
+}
+
+// The version left aside, by a return or its start having failed, is
+// prepared again for the administrator alone, from the network or a key.
+func TestLeftVersionReserved(t *testing.T) {
+	commit := strings.Repeat("a", 64)
+	now := time.Unix(1_800_000_000, 0)
+	for name, leave := range map[string]func(*isletupdate.State) error{
+		"return": func(s *isletupdate.State) error {
+			return errors.Join(s.Return(now, "1", commit, "a", "2", "one"), s.BootResult(now, commit, true))
+		},
+		"failed": func(s *isletupdate.State) error {
+			return errors.Join(s.Ready("2", commit, "b"), s.BootResult(now, commit, false))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := protected(t)
+			u := &isletUpdates{state: isletupdate.OpenState(filepath.Join(t.TempDir(), "state"))}
+			if err := errors.Join(u.state.Installed(now), leave(u.state)); err != nil {
+				t.Fatal(err)
+			}
+			// Past the check, this return stops the preparation.
+			ops := systemOperations{withheld: withheldSystem(u, a), returning: func() bool { return true }}
+			call := ops.wrap(t.Context(), func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, true,
+				func() bool { return true }, func() *usbvm.Manager { return &usbvm.Manager{} }, func() []string { return nil }, func() bool { return false }, func() policy.Computer { return policy.Computer{} }, nil)
+			prepare := func(version string, file *agentv1.UsbFile) bool {
+				e := call(t.Context(), &agentv1.Request{Action: agentv1.Action_ACTION_PREPARE_SYSTEM_UPDATE, SystemUpdateVersion: version, UsbFile: file}).Error
+				if e != errSystemWithheld.Error() && !strings.Contains(e, "prochain démarrage") {
+					t.Fatal(e)
+				}
+				return e != errSystemWithheld.Error()
+			}
+			if prepare("2", nil) || prepare("2", &agentv1.UsbFile{}) {
+				t.Fatal("prepared again for anyone")
+			}
+			if !prepare("3", nil) {
+				t.Fatal("the next version refused")
+			}
+			if err := a.Unlock(returnCode); err != nil {
+				t.Fatal(err)
+			}
+			if !prepare("2", nil) || !prepare("2", &agentv1.UsbFile{}) {
+				t.Fatal("refused to the administrator")
+			}
+		})
+	}
+}
+
+// A version whose start failed never comes back by itself, unless its trial
+// stopped because the state could not be copied: then once it can be.
+func TestFailedVersionNotOffered(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Unix(1_800_000_000, 0)
+	u := isletUpdates{state: isletupdate.OpenState(filepath.Join(t.TempDir(), "state")), now: func() time.Time { return now },
+		uncopied: func(version string) bool { return trialUncopied(dir, version) }}
+	commit := strings.Repeat("a", 64)
+	if err := errors.Join(u.state.Installed(now), u.state.Ready("2", commit, "b"), u.state.BootResult(now, commit, false)); err != nil {
+		t.Fatal(err)
+	}
+	offer := func(version string) string {
+		t.Helper()
+		if err := u.scheduleSystem(version, false); err != nil {
+			t.Fatal(err)
+		}
+		return u.state.SystemOffer()
+	}
+	now = now.Add(10 * 365 * 24 * time.Hour)
+	if offer("2") != "" || offer("3") != "3" {
+		t.Fatal("failed version offered again, or the next one withheld")
+	}
+	// The state cannot be copied: a file of it is too large.
+	blocked := filepath.Join(dir, "persons.json")
+	putState(t, dir, stateVersionFile, []byte("1\n"))
+	if err := os.WriteFile(blocked, make([]byte, statecopy.MaxFile+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if returnOf(dir, "2", true).prepare() == nil {
+		t.Fatal("tried without a copy")
+	}
+	if offer("2") != "" {
+		t.Fatal("tried again though the copy still fails")
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if offer("2") != "2" || offer("1.9") != "1.9" {
+		t.Fatal("not tried again once the copy is possible")
+	}
+	if err := forgetUncopied(dir); err != nil {
+		t.Fatal(err)
+	}
+	if offer("2") != "" {
+		t.Fatal("a later failure taken for the copy")
 	}
 }
 
@@ -562,4 +704,7 @@ func TestReturnNoRestartDelay(t *testing.T) {
 	f.check(t, f.state.Return(f.at, "1", f.commitOne, "a", "2", f.bootID))
 	f.at = f.at.Add(1000 * time.Hour)
 	f.free(t, "return")
+	f.check(t, f.state.BootResult(f.at, f.commitOne, true))
+	f.at = f.at.Add(1000 * time.Hour)
+	f.free(t, "version left aside")
 }

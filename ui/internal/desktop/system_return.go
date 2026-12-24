@@ -8,7 +8,7 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-// ReturnSystem goes back to version, the one before the last update of the
+// ReturnSystem, in the administrator mode, goes back to version, the one before the last update of the
 // system (ARCHITECTURE.md 13.3, « Régressions découvertes tard »): the agent
 // decides first, nothing closing if it refuses, then the computer restarts
 // as Shutdown does. Kept on, the return is given up (stayOn).
@@ -29,7 +29,7 @@ func (p *API) ReturnSystem(version string) error {
 	return p.Shutdown(true, false)
 }
 
-// CancelSystemReturn gives up a return still waiting for the restart.
+// CancelSystemReturn, in the administrator mode, gives up a return still waiting for the restart.
 func (p *API) CancelSystemReturn() error {
 	if !p.app.onISO() {
 		return errNoSystem
@@ -47,7 +47,8 @@ func (a *App) withdrawReturn() error {
 }
 
 // stayOn gives up the return whose restart does not go on: cancelled, or
-// failed. Its page tells one the agent could not give up.
+// failed. The pages tell one the agent did not give up, the administrator
+// mode closed meanwhile among others.
 func (a *App) stayOn() {
 	if !a.returning.Swap(false) {
 		return
@@ -59,17 +60,25 @@ func (a *App) stayOn() {
 	}()
 }
 
-// InstallLeftSystem prepares again the version a return left, which does
-// not come back by itself for now.
+// InstallLeftSystem, in the administrator mode, prepares again the version
+// left aside, by a return or its start having failed, which does not come
+// back by itself.
 func (p *API) InstallLeftSystem() error {
 	a := p.app
 	system := a.systemUpdateShown()
-	if system == nil || system.Left == "" {
+	if system == nil {
+		return errNoSystem
+	}
+	version := system.Left
+	if system.Failed != "" && !system.ReturnFailed {
+		version = system.Failed
+	}
+	if version == "" {
 		return errNoSystem
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentipc.TransferRequestTime)
 	defer cancel()
-	return a.prepareOnlineSystem(ctx, system.Left)
+	return a.prepareOnlineSystem(ctx, version)
 }
 
 // SetSystemReturn, in the administrator mode, permits or forbids that

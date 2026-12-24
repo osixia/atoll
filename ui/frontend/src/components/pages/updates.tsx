@@ -12,7 +12,7 @@ import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { listWords } from '@/lib/environments';
-import { readyText, RestartButton, ReturnButton } from '@/components/restart-update';
+import { readyText, RestartButton } from '@/components/restart-update';
 import { size } from '@/components/add-islet-dialog';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
@@ -77,19 +77,10 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
       {!!system.restartUntil && <RestartButton state={state} busy={busy} run={run}/>}
     </SettingsRow>}
     {system?.returning && <SettingsRow role="status" icon={<History/>} title="Retour à la version précédente" description={`Osixia Atoll revient à la version ${system.returning} au prochain démarrage.`}>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="ghost" disabled={busy} onClick={() => void run(() => api().CancelSystemReturn())}>Annuler</Button>
-        <RestartButton state={state} busy={busy} run={run}/>
-      </div>
+      <RestartButton state={state} busy={busy} run={run}/>
     </SettingsRow>}
     {detail && system?.left && !system.version && !system.returning && !system.downloading && <SettingsRow icon={<Monitor/>} title={`Osixia Atoll, version ${system.left}`}
-      description="Vous êtes revenu à la version précédente : cette mise à jour ne s’installe pas toute seule pour le moment. Une plus récente s’installera normalement.">
-      <Button disabled={disabled} onClick={() => void run(() => api().InstallLeftSystem())}>Installer</Button>
-    </SettingsRow>}
-    {detail && system?.previous && !system.returning && !system.downloading && <SettingsRow icon={<History/>} title={`Version précédente d’Osixia Atoll, ${system.previous}`}
-      description={system.returnAllowed ? 'Si la dernière mise à jour pose un problème, vous pouvez y revenir.' : `Y revenir est interdit ${setBy(state, 'updateReturn')}.`}>
-      {system.returnAllowed && <ReturnButton version={system.previous} state={state} busy={disabled} run={run}/>}
-    </SettingsRow>}
+      description="Cette mise à jour a été laissée de côté sur cet ordinateur. La suivante s’installera normalement."/>}
     {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
     {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}
     {!detail && !!total && !downloading && <SettingsRow icon={offered ? <Monitor/> : <Boxes/>}

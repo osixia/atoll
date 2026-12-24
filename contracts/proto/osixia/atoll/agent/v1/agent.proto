@@ -1003,12 +1003,14 @@ enum Action {
   // an enterprise network (ARCHITECTURE.md 9.5), decoded strictly by
   // osixia-atoll-agent (usb_authority): nothing else of the file comes back.
   ACTION_USB_AUTHORITY = 240;
+  // Reserved (administrator mode).
   // Goes back, at the next start, to the version of the system in the other
   // slot, system_update_version, older than the running one (ARCHITECTURE.md
   // 13.3, « Régressions découvertes tard »): our ISO only, refused when the
   // configuration of the computer forbids it (updateReturn). The interface
   // then restarts the computer.
   ACTION_RETURN_SYSTEM = 260;
+  // Reserved (administrator mode).
   // Withdraws that return while the computer has not restarted.
   ACTION_WITHDRAW_SYSTEM_RETURN = 261;
   // Reserved (administrator mode): the certificate of this computer for the
@@ -1148,7 +1150,7 @@ message IsletUpdatePlan {
   // it goes back to at the next start.
   string system_previous = 260;
   string system_return = 261;
-  // The version left by a return, not installed again by itself for now.
+  // The version left by a return, not installed again by itself.
   string system_left = 262;
   // system_failed is a return that did not start.
   bool system_return_failed = 263;

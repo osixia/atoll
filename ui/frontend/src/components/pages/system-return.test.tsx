@@ -22,49 +22,72 @@ const page = (system: object | undefined, environments: EnvironmentStatus[] = []
   isletUpdates: {checked: true, updates: []},
 } as unknown as State);
 
+const section = (state: State) => <UpdateDelaysSection busy={false} run={run} state={{...state, computerLimits: {}, updateRules: {checkHours: 4, downloadDeferral: 0, maxAge: 14, bootMinutes: 5, installDays: 0, deferralChoices: [0], maxAgeChoices: [14], checkHoursChoices: [4]}} as unknown as State}/>;
+
 // Going back to the version before (ARCHITECTURE.md 13.3, « Régressions
-// découvertes tard »): always asked, the agent deciding.
-test('the version before is offered, asked first, and said forbidden by who forbade it', async () => {
+// découvertes tard »): in the administration alone, always asked, the agent
+// deciding.
+test('the administrator goes back after a question, gives it up, and installs the version left aside', async () => {
   const calls: unknown[] = [];
   window.go = {desktop: {API: {
     ReturnSystem: async (version: string) => { calls.push(version); },
     CancelSystemReturn: async () => { calls.push('cancel'); },
     InstallLeftSystem: async () => { calls.push('left'); },
   } as unknown as ReturnType<typeof api>}};
-  const updates = (state: State) => <PendingUpdates detail state={state} busy={false} run={run}/>;
-  const view = render(updates(page({})));
+  const view = render(section(page({})));
   try {
     assert.equal(buttons('Revenir à cette version…').length, 0);
-    view.rerender(updates(page(undefined)));
-    assert.equal(buttons('Revenir à cette version…').length, 0);
     const open = {id: 'travail', name: 'Travail', color: '#8844cc', state: 'running'} as unknown as EnvironmentStatus;
-    view.rerender(updates(page({previous: '2026.12.1'}, [open])));
+    view.rerender(section(page({previous: '2026.12.1'}, [open])));
     await act(async () => buttons('Revenir à cette version…')[0].click());
     assert.deepEqual(calls, []);
     assert.match(document.querySelector('[role=dialog]')?.textContent ?? '', /2026\.12\.1.*va redémarrer.*Enregistrez d’abord/);
     await act(async () => buttons('Revenir et redémarrer')[0].click());
     assert.deepEqual(calls, ['2026.12.1']);
-    view.rerender(updates(page({previous: '2026.12.1', returnAllowed: false})));
+    view.rerender(section(page({previous: '2026.12.1', returnAllowed: false})));
     assert.equal(buttons('Revenir à cette version…').length, 0);
-    assert.match(text(), /interdit par l’administrateur/);
-    view.rerender(updates(page({previous: '2026.12.1', returnAllowed: false}, [], {updateReturn: 'all'})));
-    assert.match(text(), /interdit par votre organisation/);
-    view.rerender(updates(page({returning: '2026.12.1'})));
+    view.rerender(section(page({returning: '2026.12.1'})));
     assert.equal(buttons('Redémarrer').length, 1);
     await act(async () => buttons('Annuler')[0].click());
-    view.rerender(updates(page({left: '2026.12.2'})));
+    view.rerender(section(page({left: '2026.12.2'})));
     await act(async () => buttons('Installer')[0].click());
-    assert.deepEqual(calls, ['2026.12.1', 'cancel', 'left']);
-    view.rerender(updates(page({failed: '2026.12.1', returnFailed: true})));
+    view.rerender(section(page({failed: '2026.12.3', left: '2026.12.2'})));
+    assert.match(text(), /laissée de côté, 2026\.12\.3/);
+    await act(async () => buttons('Installer')[0].click());
+    assert.deepEqual(calls, ['2026.12.1', 'cancel', 'left', 'left']);
+    for (const none of [{left: '2026.12.2', version: '2026.12.3'}, {failed: '2026.12.1', returnFailed: true}]) {
+      view.rerender(section(page(none)));
+      assert.equal(buttons('Installer').length, 0);
+    }
+  } finally { view.unmount(); delete window.go; }
+});
+
+test('the page of the updates only says it, without a button to go back, give up or install', () => {
+  const updates = (system: object) => <PendingUpdates detail state={page(system)} busy={false} run={run}/>;
+  const view = render(updates({previous: '2026.12.1'}));
+  const none = () => {
+    for (const label of ['Revenir à cette version…', 'Annuler', 'Installer']) assert.equal(buttons(label).length, 0, label);
+  };
+  try {
+    none();
+    assert.doesNotMatch(text(), /2026\.12\.1/);
+    view.rerender(updates({left: '2026.12.2'}));
+    none();
+    assert.match(text(), /2026\.12\.2.*laissée de côté.*La suivante s’installera normalement/);
+    view.rerender(updates({returning: '2026.12.1'}));
+    none();
+    assert.equal(buttons('Redémarrer').length, 1);
+    view.rerender(updates({failed: '2026.12.2'}));
+    none();
+    view.rerender(updates({failed: '2026.12.1', returnFailed: true}));
     assert.match(text(), /garde sa version actuelle/);
     assert.doesNotMatch(text(), /Retour à la version précédente/);
-  } finally { view.unmount(); delete window.go; }
+  } finally { view.unmount(); }
 });
 
 test('the administrator permits or forbids it, only on our ISO, greyed when the MDM locks it', () => {
   const calls: unknown[] = [];
   window.go = {desktop: {API: {SetSystemReturn: async (on: boolean) => { calls.push(on); }} as unknown as ReturnType<typeof api>}};
-  const section = (state: State) => <UpdateDelaysSection busy={false} run={run} state={{...state, computerLimits: {}, updateRules: {checkHours: 4, downloadDeferral: 0, maxAge: 14, bootMinutes: 5, installDays: 0, deferralChoices: [0], maxAgeChoices: [14], checkHoursChoices: [4]}} as unknown as State}/>;
   const toggle = () => document.querySelector<HTMLButtonElement>('#system-return');
   const view = render(section(page(undefined)));
   try {

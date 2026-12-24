@@ -631,12 +631,14 @@ const (
 	// an enterprise network (ARCHITECTURE.md 9.5), decoded strictly by
 	// osixia-atoll-agent (usb_authority): nothing else of the file comes back.
 	Action_ACTION_USB_AUTHORITY Action = 240
+	// Reserved (administrator mode).
 	// Goes back, at the next start, to the version of the system in the other
 	// slot, system_update_version, older than the running one (ARCHITECTURE.md
 	// 13.3, « Régressions découvertes tard »): our ISO only, refused when the
 	// configuration of the computer forbids it (updateReturn). The interface
 	// then restarts the computer.
 	Action_ACTION_RETURN_SYSTEM Action = 260
+	// Reserved (administrator mode).
 	// Withdraws that return while the computer has not restarted.
 	Action_ACTION_WITHDRAW_SYSTEM_RETURN Action = 261
 	// Reserved (administrator mode): the certificate of this computer for the
@@ -4745,7 +4747,7 @@ type IsletUpdatePlan struct {
 	// it goes back to at the next start.
 	SystemPrevious string `protobuf:"bytes,260,opt,name=system_previous,json=systemPrevious,proto3" json:"system_previous,omitempty"`
 	SystemReturn   string `protobuf:"bytes,261,opt,name=system_return,json=systemReturn,proto3" json:"system_return,omitempty"`
-	// The version left by a return, not installed again by itself for now.
+	// The version left by a return, not installed again by itself.
 	SystemLeft string `protobuf:"bytes,262,opt,name=system_left,json=systemLeft,proto3" json:"system_left,omitempty"`
 	// system_failed is a return that did not start.
 	SystemReturnFailed bool `protobuf:"varint,263,opt,name=system_return_failed,json=systemReturnFailed,proto3" json:"system_return_failed,omitempty"`

@@ -47,6 +47,8 @@ func TestTrial(t *testing.T) {
 	check(s.BootResult(now.Add(5*day), b, false))
 	if got := OpenState(path).Boot(); !got.Failed || got.Since != now.Unix() || got.Trial() {
 		t.Fatal("failed trial counted as success or retried")
+	} else if !got.Withheld("3") || got.Withheld("4") {
+		t.Fatal("failed version installed again, or the next one withheld")
 	}
 	check(s.Ready("4", a, "b"))
 	if s.BootResult(now, b, true) == nil {
@@ -80,8 +82,8 @@ func TestTrialMaxAge(t *testing.T) {
 }
 
 // A return to the version before is kept until its start ends or it is
-// withdrawn; the version left is withheld for a bounded time, and the age
-// of the system goes on.
+// withdrawn; the version left is withheld for good, and the age of the
+// system goes on.
 func TestReturn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history")
 	now := time.Unix(1800000000, 0)
@@ -128,24 +130,8 @@ func TestReturn(t *testing.T) {
 	if got := s.Ages().Outdated; !got.Equal(left) {
 		t.Fatal("version left not missing:", got)
 	}
-	var free policy.Computer
-	limit := time.Duration(free.Updates().MaxAge) * day
-	for _, step := range []struct {
-		version  string
-		at       time.Time
-		computer policy.Computer
-		want     bool
-	}{
-		{"2", left, free, true},
-		{"2", left.Add(limit - time.Second), free, true},
-		{"2", left.Add(limit), free, false},
-		{"2", left.Add(-time.Second), free, false},
-		{"3", left, free, false},
-		{"2", left, policy.Computer{UpdateReturn: &policy.Setting[bool]{}}, false},
-	} {
-		if got := b.Withheld(step.version, step.at, step.computer); got != step.want {
-			t.Errorf("%+v: %v", step, got)
-		}
+	if !b.Withheld("2") || b.Withheld("3") || b.Withheld("") {
+		t.Fatal("version left installed again, or the next one withheld")
 	}
 	check(s.Ready("3", c, "b"))
 	if s.Boot().Left != "2" || s.Boot().From != "" {

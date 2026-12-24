@@ -153,7 +153,10 @@ type systemOperations struct {
 	changed            func()
 	// returning tells a return to the version before waits for the next
 	// start: its slot is not reused meanwhile. nil in tests.
-	returning           func() bool
+	returning func() bool
+	// withheld refuses a version left aside, but to the administrator. nil
+	// in tests.
+	withheld            func(version string) error
 	readBytes, keyBytes uint64
 	lastNotice          time.Time
 }
@@ -278,6 +281,11 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		}
 		if prepare && !installmedia.ValidVersion(r.SystemUpdateVersion) {
 			return fail("Vérifiez la version avant de préparer la mise à jour.")
+		}
+		if prepare && s.withheld != nil {
+			if err := s.withheld(r.SystemUpdateVersion); err != nil {
+				return fail(err.Error())
+			}
 		}
 		// The person of the session asks for the key: her policy says
 		// whether she may prepare one (ARCHITECTURE.md 13.3).

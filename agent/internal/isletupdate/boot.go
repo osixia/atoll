@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/contracts/installmedia"
-	"github.com/osixia/atoll/contracts/policy"
 )
 
 // Boot holds the machine's installation clock, independently of offers,
@@ -22,13 +21,14 @@ type Boot struct {
 	// of the computer the version was published in.
 	ReadyUnix int64  `json:"readyUnix,omitempty"`
 	ReadyBoot string `json:"readyBoot,omitempty"`
-	// From is the running version a person asked to leave for Version, the
+	// From is the running version the administrator asked to leave for Version, the
 	// one before (ARCHITECTURE.md 13.3, « Régressions découvertes tard »);
-	// empty for an update. Withdrawn: she gave it up, the boot images still
+	// empty for an update. Withdrawn: given up, the boot images still
 	// to put back.
 	From      string `json:"from,omitempty"`
 	Withdrawn bool   `json:"withdrawn,omitempty"`
-	// Left is the version a return left, since LeftUnix.
+	// Left is the version a return left; LeftUnix, since when the computer
+	// lacks it, told to its MDM (Ages).
 	Left     string `json:"left,omitempty"`
 	LeftUnix int64  `json:"leftUnix,omitempty"`
 }
@@ -67,15 +67,11 @@ func (b Boot) Returning() bool {
 	return b.From != "" && !b.Failed
 }
 
-// Withheld tells whether version, left by a return, is not installed again
-// by itself: while the computer allows the return, and no longer than the
-// age past which an update is not put off. Any other version is not.
-func (b Boot) Withheld(version string, now time.Time, c policy.Computer) bool {
-	if b.Left == "" || b.Left != version || !c.ReturnAllowed() {
-		return false
-	}
-	left := time.Unix(b.LeftUnix, 0)
-	return !now.Before(left) && now.Before(left.Add(time.Duration(c.Updates().MaxAge)*day))
+// Withheld tells whether version made the computer go back, left by a
+// return or its trial failed: never installed again by itself, however long
+// after. Any other version is not.
+func (b Boot) Withheld(version string) bool {
+	return version != "" && (b.Left == version || b.Failed && b.Version == version)
 }
 
 func (s *State) Boot() Boot {

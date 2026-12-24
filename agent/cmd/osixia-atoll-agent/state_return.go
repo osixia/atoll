@@ -27,7 +27,7 @@ import (
 // reads its files strictly, so refuses those a later one wrote with more in
 // them. Before it writes anything, the first start of a version copies the
 // files as the version before left them. Back to that one, by itself after
-// a trial that failed or because a person asked for it, it takes from the
+// a trial that failed or because the administrator asked for it, it takes from the
 // copy the files it refuses, those alone, once.
 //
 // stateVersionFile names the version that last wrote the state: it alone
@@ -42,6 +42,9 @@ const (
 	stateLeftDir   = "state-left"
 	// stateReturnedFile tells the last return that took files back.
 	stateReturnedFile = "state-returned.json"
+	// stateUncopiedFile names the version whose trial stopped because the
+	// state could not be copied, for the version before to try it again.
+	stateUncopiedFile = "state-uncopied"
 	// stateToldFor is how long the person is told it.
 	stateToldFor = 7 * 24 * time.Hour
 )
@@ -58,7 +61,7 @@ type stateReturn struct {
 	base         []string
 	now          func() time.Time
 
-	// from is the version left, asked a return a person asked for.
+	// from is the version left, asked a return the administrator asked for.
 	from  string
 	asked bool
 	// bare are the people whose rules cannot come back.
@@ -152,6 +155,10 @@ func (r *stateReturn) keep(last string) error {
 	if err != nil {
 		auditSystemUpdate("state-copy", r.version, "failed")
 		if r.counted {
+			// Not written, the version is left aside as any that failed.
+			if err := statecopy.WriteVersion(r.path(stateUncopiedFile), r.version); err != nil {
+				log.Printf("state: why version %s stops is not kept: %v", r.version, err)
+			}
 			return fmt.Errorf("state of version %s not copied: %w", last, err)
 		}
 		// Confirmed already, or started by hand: refusing would leave the
@@ -569,6 +576,23 @@ func settleStateOf(dir, version string) {
 	stateDirMu.Lock()
 	defer stateDirMu.Unlock()
 	settleState(dir, version)
+}
+
+// trialUncopied tells whether the last trial of version stopped only because
+// the state could not be copied, and the state can be read whole now. The
+// room is checked by the preparation.
+func trialUncopied(dir, version string) bool {
+	stopped, err := statecopy.ReadVersion(filepath.Join(dir, stateUncopiedFile))
+	if err != nil || stopped != version {
+		return false
+	}
+	_, err = statecopy.Collect(dir, copiedState)
+	return err == nil
+}
+
+// forgetUncopied goes before each new trial, which may fail otherwise.
+func forgetUncopied(dir string) error {
+	return statecopy.Replace(filepath.Join(dir, stateUncopiedFile), nil)
 }
 
 func forgetStateOf(dir string) {

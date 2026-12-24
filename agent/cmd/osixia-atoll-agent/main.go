@@ -1097,11 +1097,13 @@ func main() {
 		},
 	}
 	islet.updates = &isletUpdates{state: isletupdate.OpenState(filepath.Join(filepath.Dir(*state), "islet-updates.json")), session: served.uid, started: time.Now()}
-	islet.updates.systemRequired, islet.updates.computer = iso, policies.Computer
+	islet.updates.systemRequired = iso
 	var goBack *systemReturn
 	if iso {
 		goBack = newSystemReturn(&updates, islet.updates, policies.ShownComputer, person, stateChanges.bump)
 		updates.returning = func() bool { return islet.updates.state.Boot().Returning() }
+		updates.withheld = withheldSystem(islet.updates, administrator)
+		islet.updates.uncopied = func(version string) bool { return trialUncopied(filepath.Dir(*state), version) }
 		managed.install = newSystemInstall(islet.updates.state, policies.Computer, stateChanges.bump)
 		vms.clockSet = managed.install.wake
 		// The copy of the state goes with the version it is of: this one
@@ -1119,6 +1121,9 @@ func main() {
 				return err
 			}
 			forgetStateOf(filepath.Dir(*state))
+			if err = forgetUncopied(filepath.Dir(*state)); err != nil {
+				return err
+			}
 			if err = islet.updates.state.Ready(m.Version, m.Commit, map[string]string{"a": "b", "b": "a"}[current]); err != nil {
 				return err
 			}

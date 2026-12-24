@@ -180,6 +180,7 @@ var stateFiles = []stateFile{
 	// Of the return itself.
 	{pattern: stateVersionFile, class: stateApart},
 	{pattern: stateReturnedFile, class: stateApart},
+	{pattern: stateUncopiedFile, class: stateApart},
 	{pattern: stateBeforeDir + "/", class: stateApart},
 	{pattern: stateLeftDir + "/", class: stateApart},
 }

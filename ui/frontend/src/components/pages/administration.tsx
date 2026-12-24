@@ -14,6 +14,7 @@ import { ExportSection, ImportSection } from '@/components/policy-transfer';
 import { OrganizationFileSection } from '@/components/organization-file';
 import { ComputerNameSection, InventoryNumberSection, OrganizationSection, SaveLine } from '@/components/pages/appearance';
 import { daysLabel } from '@/components/pages/updates';
+import { RestartButton, ReturnButton } from '@/components/restart-update';
 import { EraseComputerSection } from '@/components/erase-computer';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
@@ -224,7 +225,34 @@ export function UpdateDelaysSection({state, busy, run}: {state: State; busy: boo
       <Switch id="system-return" checked={!!state.systemUpdate.returnAllowed} disabled={busy || lockedForAll(state, 'updateReturn')}
         onCheckedChange={next => void run(() => api().SetSystemReturn(next))}/>
     </SettingsRow>}
+    <SystemReturnRows state={state} busy={busy} run={run}/>
   </SettingsSection>;
+}
+
+// Goes back to the version of the system before, gives that up before the
+// restart, or installs again the version left aside, which does not come
+// back by itself (ARCHITECTURE.md 13.3, « Version laissée de côté »).
+function SystemReturnRows({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  const system = state.systemUpdate;
+  if (!system || system.downloading) return null;
+  if (system.returning) return <SettingsRow role="status" title="Retour à la version précédente" description={`Osixia Atoll revient à la version ${system.returning} au prochain démarrage.`}>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="ghost" disabled={busy} onClick={() => void run(() => api().CancelSystemReturn())}>Annuler</Button>
+      <RestartButton state={state} busy={busy} run={run}/>
+    </div>
+  </SettingsRow>;
+  const disabled = busy || !!system.checking || !!system.writing;
+  const aside = system.version || system.prepared ? undefined : system.failed && !system.returnFailed ? system.failed : system.left;
+  return <>
+    {system.previous && system.returnAllowed && <SettingsRow title={`Version précédente d’Osixia Atoll, ${system.previous}`}
+      description="Si la dernière mise à jour pose un problème. Elle ne se réinstallera pas toute seule ; la suivante s’installera normalement.">
+      <ReturnButton version={system.previous} state={state} busy={disabled} run={run}/>
+    </SettingsRow>}
+    {aside && <SettingsRow title={`Version laissée de côté, ${aside}`}
+      description={aside === system.failed ? 'Cet ordinateur n’a pas pu démarrer avec elle. Elle ne se réinstalle pas toute seule.' : 'Elle ne se réinstalle pas toute seule.'}>
+      <Button disabled={disabled} onClick={() => void run(() => api().InstallLeftSystem())}>Installer</Button>
+    </SettingsRow>}
+  </>;
 }
 
 // The thresholds of the battery of this computer, the same for every

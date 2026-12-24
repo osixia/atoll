@@ -73,8 +73,8 @@ func auditSystemUpdate(step, version, reason string) {
 	mdmjournal.LogRepeated(line + " reason=" + reason)
 }
 
-// auditReturnAsked writes that person had the next start go back from the
-// version of the system from to version; its start is then told as that of
+// auditReturnAsked writes that the administrator, in the session of person,
+// had the next start go back from the version of the system from to version; its start is then told as that of
 // an update.
 func auditReturnAsked(person, version, from string) {
 	line := "system-return"

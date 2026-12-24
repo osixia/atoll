@@ -24,11 +24,14 @@ var errCodeRequired = errors.New("Un code administrateur est exigé sur cet ordi
 
 // reserved tells whether r asks a reserved function: adding or removing an
 // islet, trusting a catalog or no longer, changing a policy, taking direct
-// Internet from the computer.
+// Internet from the computer. Preparing again a version of the system left
+// aside is one too, which the state of the updates tells
+// (systemOperations.withheld).
 func reserved(r *agentv1.Request) bool {
 	switch r.Action {
 	case agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP, agentv1.Action_ACTION_CLEAN_ISLET_IMAGES, agentv1.Action_ACTION_FORGET_GUEST_SERVICE,
 		agentv1.Action_ACTION_TAKE_JOURNAL_KEY,
+		agentv1.Action_ACTION_RETURN_SYSTEM, agentv1.Action_ACTION_WITHDRAW_SYSTEM_RETURN,
 		agentv1.Action_ACTION_SAVE_NETWORK_REQUEST, agentv1.Action_ACTION_INSTALL_NETWORK_CERTIFICATE, agentv1.Action_ACTION_CHANGE_NETWORK_KEY:
 		return true
 	case agentv1.Action_ACTION_REMOVE_PERSON, agentv1.Action_ACTION_COMPLETE_ISLET_RESET, agentv1.Action_ACTION_ADD_ISLET, agentv1.Action_ACTION_REMOVE_ISLET, agentv1.Action_ACTION_AUTHORIZE_ISLET_RESET, agentv1.Action_ACTION_ADD_CATALOG, agentv1.Action_ACTION_REMOVE_CATALOG, agentv1.Action_ACTION_SET_CATALOG_TOKEN, agentv1.Action_ACTION_SET_POLICY, agentv1.Action_ACTION_SET_COMPUTER, agentv1.Action_ACTION_SET_ORGANIZATION, agentv1.Action_ACTION_PUT_POLICY_FILE, agentv1.Action_ACTION_ENROL_ORG_VPN, agentv1.Action_ACTION_SAVE_ORG_VPN_REQUEST, agentv1.Action_ACTION_CHANGE_COMPUTER_VPN_KEY, agentv1.Action_ACTION_ADOPT_NETWORK, agentv1.Action_ACTION_RELEASE_NETWORK, agentv1.Action_ACTION_EXPORT_POLICY, agentv1.Action_ACTION_IMPORT_POLICY, agentv1.Action_ACTION_CANCEL_POLICY_TRANSFER, agentv1.Action_ACTION_RECOVER_PENDING_IMPORT,

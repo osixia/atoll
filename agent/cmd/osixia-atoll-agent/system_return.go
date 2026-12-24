@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/bootchain"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/agent/internal/policystore"
@@ -26,9 +27,9 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 )
 
-// The return to the version of the system before, asked by a person after
-// its update started well (ARCHITECTURE.md 13.3, « Régressions découvertes
-// tard »). It takes the path of an update: recorded, then published for one
+// The return to the version of the system before, asked by the administrator
+// after its update started well (ARCHITECTURE.md 13.3, « Régressions
+// découvertes tard »): withAdmin refuses anyone else. It takes the path of an update: recorded, then published for one
 // trial at the next start by osixia-atoll-system-select.service, confirmed
 // or given up by systemd-boot. As the running version is the newer one,
 // systemd-boot would still choose it: its image is set aside too, without
@@ -378,7 +379,24 @@ var (
 	errReturnForbidden = errors.New("Le retour à la version précédente est interdit par l’administrateur.")
 	errReturnGone      = errors.New("La version précédente n’est plus disponible sur cet ordinateur.")
 	errReturnFailed    = errors.New("Impossible de revenir à la version précédente. Cet ordinateur garde la version actuelle.")
+	errSystemWithheld  = errors.New("Cette version a été laissée de côté sur cet ordinateur. Seul l’administrateur peut la réinstaller.")
 )
+
+// withheldSystem refuses to prepare a version left aside, online or from a
+// key, unless the administrator asks for it.
+func withheldSystem(u *isletUpdates, a *admin.Admin) func(string) error {
+	return func(version string) error {
+		switch {
+		case !u.withheld(version):
+			return nil
+		case !a.Allowed():
+			return errSystemWithheld
+		case a.CheckGeneration() != nil:
+			return admin.ErrUnavailable
+		}
+		return nil
+	}
+}
 
 func (s *systemReturn) refused() error {
 	if c := s.computer(); !c.ReturnAllowed() {

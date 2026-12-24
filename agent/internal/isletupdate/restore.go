@@ -8,7 +8,7 @@ import (
 // Restore gives the history for a version of the system that refuses left,
 // written by a later one, from before, the history it had itself left
 // (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »). returned,
-// when the person asked for the return, is its record, for its start to be
+// when the administrator asked for the return, is its record, for its start to be
 // confirmed as any trial; nil for a trial that failed, which before records
 // as prepared. The replacements under way are those of left, when it reads
 // without what this version does not know, which it reports.
