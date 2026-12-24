@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -147,7 +149,7 @@ func TestReceiveMDMOrganizationFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused("without an MDM", MDMReceived{File: without}, errLeaveMDM)
+	refused("without an MDM", MDMReceived{File: without}, ErrMDMLeft)
 
 	// A CA changed: the second file alone refused, then the first, signed
 	// under the former, naming both, with the list of the former.
@@ -262,5 +264,66 @@ func TestReceiveMDMLockAllClears(t *testing.T) {
 	}
 	if s.people["p1"].Lifted != nil || s.people["p1"].Camera != nil {
 		t.Fatalf("lift kept %+v", s.people["p1"])
+	}
+}
+
+// A revocation alone changes nothing in force: neither a picture missing
+// nor a setting made here holds it back, while a document is refused for
+// each, by its reason.
+func TestReceiveMDMRevocationAlone(t *testing.T) {
+	org := orgcatest.New()
+	anchor := policy.MDMAnchor{Authorities: org.Authorities(), Computer: "poste-01"}
+	now := time.Now()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture := []byte("picture")
+	digest := sha256.Sum256(picture)
+	print := hex.EncodeToString(digest[:])
+	if kept, err := s.PutFile(print, 0, uint64(len(picture)), picture); err != nil || !kept {
+		t.Fatal(kept, err)
+	}
+	if _, err := s.InstallMDM(anchor, [][]byte{
+		signedBy(t, org.Signer, policy.MDMOrganization, 1, policy.Organization{Name: "Orga", Background: "sha256:" + print}),
+		signedBy(t, org.Signer, policy.MDMComputer, 1, policy.Computer{}),
+	}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	computer := func(revision uint64) [][]byte {
+		return [][]byte{signedBy(t, org.Signer, policy.MDMComputer, revision, policy.Computer{})}
+	}
+	revoke := func(number int64) {
+		t.Helper()
+		list, err := org.Authority.Revoke(big.NewInt(number), []*big.Int{big.NewInt(100 + number)}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed, _, err := s.ReceiveMDM(MDMReceived{Lists: [][]byte{list}, Now: now}); err != nil || !changed {
+			t.Fatal("revocation held back:", changed, err)
+		}
+	}
+	path := s.filePath(print)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	revoke(1)
+	if _, _, err := s.ReceiveMDM(MDMReceived{Documents: computer(2), Now: now}); !errors.Is(err, ErrMissing) {
+		t.Fatal("document taken without its picture:", err)
+	}
+	if err := os.WriteFile(path, picture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.computer.UpdateCheckHours = &policy.Setting[int]{Value: -1}
+	revoke(2)
+	if _, _, err := s.ReceiveMDM(MDMReceived{Documents: computer(2), Now: now}); !errors.Is(err, ErrMDMConflict) {
+		t.Fatal("document taken against a setting made here:", err)
+	}
+	s.computer.UpdateCheckHours = nil
+	if changed, _, err := s.ReceiveMDM(MDMReceived{Documents: computer(2), Now: now}); err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	if _, _, err := s.ReceiveMDM(MDMReceived{Documents: [][]byte{[]byte("noise")}, Now: now}); !errors.Is(err, ErrMDMInvalid) {
+		t.Fatal(err)
 	}
 }

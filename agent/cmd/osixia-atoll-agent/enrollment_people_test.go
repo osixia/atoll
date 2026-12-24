@@ -60,6 +60,8 @@ type enrollingComputer struct {
 	additions                              *personAdditions
 	resumed                                error
 	current                                string
+	// exchange is the exchange key of the MDM.
+	exchange hpke.PrivateKey
 	// others have a policy in the response, beside Lucie and Paul.
 	others []string
 }
@@ -95,7 +97,7 @@ func newEnrollingComputer(t *testing.T) *enrollingComputer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &enrollingComputer{t: t, now: now, mdm: mdmOrg, org: org, agentDir: t.TempDir(), organizationDir: t.TempDir(), policiesDir: t.TempDir(), peopleDir: t.TempDir()}
+	c := &enrollingComputer{t: t, now: now, mdm: mdmOrg, org: org, exchange: exchange, agentDir: t.TempDir(), organizationDir: t.TempDir(), policiesDir: t.TempDir(), peopleDir: t.TempDir()}
 	if err := os.Chmod(c.agentDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

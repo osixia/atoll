@@ -51,6 +51,8 @@ type adminRecovery struct {
 	// nil without one: the administrator code then changes after each use
 	// (used, ARCHITECTURE.md 12.10).
 	mdmKey func() []byte
+	// afterUse is told after each use of the code; nil for nothing.
+	afterUse func()
 }
 
 func newAdminRecovery(a *admin.Admin, vaults string) *adminRecovery {
@@ -306,6 +308,9 @@ func (k *adminRecovery) takeLockout(code string) {
 // nothing. A failure leaves the code of now alone, drawn again at the next
 // use. Taking k.lockoutMu: never with it held.
 func (k *adminRecovery) used(code string) {
+	if k.afterUse != nil {
+		defer k.afterUse()
+	}
 	k.lockoutMu.Lock()
 	defer k.lockoutMu.Unlock()
 	a := k.administrator

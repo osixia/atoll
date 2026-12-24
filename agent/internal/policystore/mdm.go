@@ -46,14 +46,24 @@ var (
 	errOtherMDM = errors.New("Cet ordinateur dépend déjà d’un autre MDM.")
 	// ErrMDMOlder refuses a document not newer than the one kept.
 	ErrMDMOlder   = errors.New("document du MDM refusé : pas plus récent que celui appliqué")
-	errMDMTwice   = errors.New("document du MDM refusé : donné deux fois")
-	errMDMInvalid = errors.New("documents du MDM invalides")
+	errMDMTwice   = fmt.Errorf("%w : donné deux fois", ErrMDMInvalid)
+	errMDMInvalid = ErrMDMInvalid
+	// ErrMDMInvalid refuses what does not read, or is not for this computer.
+	ErrMDMInvalid = errors.New("documents du MDM invalides")
+	// ErrMDMConflict refuses documents valid alone, not with the settings
+	// made on this computer.
+	ErrMDMConflict = errors.New("documents du MDM refusés : incompatibles avec les réglages de cet ordinateur")
+	// ErrMDMFull refuses more people than a computer keeps.
+	ErrMDMFull = errors.New("documents du MDM refusés : trop de personnes")
+	// ErrMDMFile tells that the organization file is what was refused, not
+	// the documents that came with it.
+	ErrMDMFile = errors.New("fichier d’organisation du MDM refusé")
 	// ErrNotManaged refuses documents of the MDM received for a computer it
 	// does not manage yet: its enrollment ties it first (InstallMDM).
 	ErrNotManaged = errors.New("Cet ordinateur ne dépend d’aucun MDM.")
-	// errLeaveMDM refuses an organization file without an MDM on a computer
+	// ErrMDMLeft refuses an organization file without an MDM on a computer
 	// one manages: leaving it takes a new installation (ARCHITECTURE.md 6.0).
-	errLeaveMDM = errors.New("Ce fichier d’organisation ne nomme pas de MDM : il faut réinstaller Atoll pour quitter celui de cet ordinateur.")
+	ErrMDMLeft = errors.New("Ce fichier d’organisation ne nomme pas de MDM : il faut réinstaller Atoll pour quitter celui de cet ordinateur.")
 )
 
 // mdmDoc is a document of the MDM checked, with its bytes as signed.
@@ -433,14 +443,14 @@ func (s *Store) ReceiveMDM(r MDMReceived) (bool, MDMFileChange, error) {
 	if r.File != nil && !bytes.Equal(r.File, s.mdm.fileRaw) {
 		f, err := orgfile.Accept(r.File, r.Now)
 		if err != nil {
-			return false, change, err
+			return false, change, fileRefused(err)
 		}
 		// The file kept: the store's, otherwise the one the enrollment
 		// began with.
 		former := s.mdm.file
 		if former == nil && r.Kept != nil {
 			if former, err = orgfile.Read(r.Kept, time.Time{}); err != nil {
-				return false, change, err
+				return false, change, fileRefused(err)
 			}
 		}
 		signed := int64(0)
@@ -454,10 +464,10 @@ func (s *Store) ReceiveMDM(r MDMReceived) (bool, MDMFileChange, error) {
 			return false, change, fmt.Errorf("liste de révocation refusée : %w", err)
 		}
 		if err := f.Follows(s.mdm.anchor.Authorities, signed, orgca.At{Now: r.Now, Lists: known}); err != nil {
-			return false, change, err
+			return false, change, fileRefused(err)
 		}
 		if f.Mdm == nil {
-			return false, change, errLeaveMDM
+			return false, change, fileRefused(ErrMDMLeft)
 		}
 		change.Replaced = true
 		change.Authorities = !slices.EqualFunc(f.Authorities, s.mdm.anchor.Authorities, bytes.Equal)
@@ -471,6 +481,8 @@ func (s *Store) ReceiveMDM(r MDMReceived) (bool, MDMFileChange, error) {
 	}
 	return changed, change, err
 }
+
+func fileRefused(err error) error { return fmt.Errorf("%w : %w", ErrMDMFile, err) }
 
 // MDMFile is the organization file kept with the documents of the MDM,
 // nil without: the last that came from it.
@@ -546,7 +558,7 @@ func (s *Store) checkMDM(next *mdmState, anchorChanged bool, raws, lists [][]byt
 	for _, raw := range raws {
 		c, err := policy.ReadMDM(raw, anchor, at)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("%w : %w", ErrMDMInvalid, err)
 		}
 		id := c.Kind + "/" + c.Person
 		if seen[id] {
@@ -572,7 +584,7 @@ func (s *Store) checkMDM(next *mdmState, anchorChanged bool, raws, lists [][]byt
 		fresh = append(fresh, d)
 	}
 	if len(next.people)+len(next.copies) > maxPeople {
-		return false, errors.New("MDM: too many people")
+		return false, ErrMDMFull
 	}
 	// The CAs retired still in use: those of the documents kept, until
 	// another takes their place.
@@ -582,24 +594,34 @@ func (s *Store) checkMDM(next *mdmState, anchorChanged bool, raws, lists [][]byt
 		}
 		anchorChanged = anchorChanged || !slices.EqualFunc(next.anchor.Retired, s.mdm.anchor.Retired, bytes.Equal)
 	}
-	if err := s.missingFiles(policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Files()); err != nil {
-		return false, err
-	}
-	// What would be in force must hold: the MDM's with the administrator's.
-	if err := policy.ResolveComputer(s.computer, next.computerLayer()).Validate(); err != nil {
-		return false, err
-	}
-	if err := policy.ResolveOrganization(s.organization, next.organizationDoc(), true).Validate(); err != nil {
-		return false, err
-	}
-	for _, d := range fresh {
-		if d.checked.Kind == policy.MDMPerson {
-			if err := policy.ResolvePolicy(s.people[d.checked.Person], next.personLayer(d.checked.Person)).Validate(); err != nil {
-				return false, err
-			}
+	// No new document changes nothing in force: a revocation is never held
+	// back by a file missing nor by a setting made here.
+	if s.mdm == nil || len(fresh) != 0 {
+		if err := s.checkInForce(next, fresh); err != nil {
+			return false, err
 		}
 	}
 	return s.mdm == nil || len(fresh) != 0 || listsChanged || anchorChanged, nil
+}
+
+// checkInForce checks what next would put in force, the documents of the
+// MDM with those of the administrator, fresh being the new ones: it must
+// hold, its files kept. The caller holds s.mu.
+func (s *Store) checkInForce(next *mdmState, fresh []*mdmDoc) error {
+	organization := policy.ResolveOrganization(s.organization, next.organizationDoc(), true)
+	if err := s.missingFiles(organization.Files()); err != nil {
+		return err
+	}
+	checks := []error{policy.ResolveComputer(s.computer, next.computerLayer()).Validate(), organization.Validate()}
+	for _, d := range fresh {
+		if person := d.checked.Person; d.checked.Kind == policy.MDMPerson {
+			checks = append(checks, policy.ResolvePolicy(s.people[person], next.personLayer(person)).Validate())
+		}
+	}
+	if err := errors.Join(checks...); err != nil {
+		return fmt.Errorf("%w : %w", ErrMDMConflict, err)
+	}
+	return nil
 }
 
 // CheckMDM checks documents of the MDM of this computer as InstallMDM

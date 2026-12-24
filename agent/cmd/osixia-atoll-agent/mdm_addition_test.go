@@ -227,11 +227,7 @@ func TestMDMAdditionRefused(t *testing.T) {
 // revoke has the computer keep a list that revokes the key of the MDM.
 func (c *enrollingComputer) revoke() {
 	c.t.Helper()
-	leaf, err := x509.ParseCertificate(c.mdm.Signer.Certificate)
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	list, err := c.mdm.Authority.Revoke(big.NewInt(1), []*big.Int{leaf.SerialNumber}, c.now)
+	list, err := c.mdm.Authority.Revoke(big.NewInt(1), []*big.Int{leafOf(c.t, c.mdm.Signer).SerialNumber}, c.now)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -773,4 +769,14 @@ func testDamagedAddition(t *testing.T, person string) {
 			t.Fatalf("put aside %v: left %v, %v", putAside, left, err)
 		}
 	}
+}
+
+// leafOf is the certificate of the key of signer.
+func leafOf(t *testing.T, signer orgca.Signer) *x509.Certificate {
+	t.Helper()
+	leaf, err := x509.ParseCertificate(signer.Certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return leaf
 }

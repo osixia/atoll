@@ -149,6 +149,10 @@ var stateFiles = []stateFile{
 	{pattern: "network-certificate.json", class: stateHeld, check: func(_ *stateReturn, dir, name string) error {
 		return netcert.CheckFile(filepath.Join(dir, name))
 	}},
+	// Its number never goes back, and it keeps the way to the former MDM.
+	{pattern: mdmExchangeName, class: stateHeld, check: func(_ *stateReturn, dir, name string) error {
+		return checkBytes(dir, name, func(data []byte) error { _, err := readMDMExchange(data); return err })
+	}},
 	{pattern: floorsPath, class: stateHeld, check: checkPolicy},
 
 	// Used once, or beside a file above.
