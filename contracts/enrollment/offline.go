@@ -27,6 +27,7 @@ import (
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgfile"
+	"github.com/osixia/atoll/contracts/strict"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -324,12 +325,13 @@ func decode(raw []byte, limit int, payload proto.Message) (*enrollmentv1.SignedE
 	return envelope, nil
 }
 
-// Canonical decodes raw into value strictly: no unknown field, and the
+// Canonical decodes raw into value strictly: no unknown field nor enum
+// value, in the messages it holds either (contracts/strict), and the
 // deterministic encoding of value is raw itself.
 func Canonical(raw []byte, value proto.Message) bool { return canonical(raw, value) }
 
 func canonical(raw []byte, value proto.Message) bool {
-	if err := proto.Unmarshal(raw, value); err != nil || len(value.ProtoReflect().GetUnknown()) != 0 {
+	if err := strict.Unmarshal(raw, value); err != nil {
 		return false
 	}
 	canonical, err := encoding.Marshal(value)

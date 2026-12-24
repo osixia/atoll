@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/policystore"
+	"github.com/osixia/atoll/agent/internal/safedelete"
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/strictjson"
@@ -29,7 +31,9 @@ import (
 // the local API: the MDM client calls Receive.
 
 // additionName is the record of the addition accepted and not ended, of
-// root alone; nothing in it is a secret in clear.
+// root alone (0600), as her policy will be: it carries her policy in
+// clear, with the passwords of the Wi-Fi the organization gives in it; her
+// own secrets are sealed under her activation code. It goes at the end.
 const additionName = "person-addition.json"
 
 // maxAdditionRecord bounds it: the document in base64, and the rest.
@@ -63,7 +67,8 @@ type personAdditions struct {
 }
 
 // Receive adds the person of raw, a document from the MDM, untrusted, at
-// now, the clock of the computer. The MDM client calls it after receiveMDM:
+// now, the clock of the computer. The MDM client calls it once the
+// enrollment is applied, after receiveMDM:
 // the document is checked against the revocation lists kept, those that
 // came with it included. It reports whether she was added: the same
 // document again adds nothing. Refused before anything is written: a
@@ -78,7 +83,9 @@ func (a *personAdditions) Receive(ctx context.Context, raw []byte, now time.Time
 		return false, errAdditionSession
 	}
 	if a.lock != nil {
-		a.lock.Lock()
+		if err := lockWithin(ctx, a.lock); err != nil {
+			return false, err
+		}
 		defer a.lock.Unlock()
 	}
 	anchor, lists, managed := a.policies.MDMTrust()
@@ -124,6 +131,30 @@ func (a *personAdditions) Receive(ctx context.Context, raw []byte, now time.Time
 	return a.people.AddedBy(d.Person.ID, d.Digest[:]), nil
 }
 
+// lockWithin takes l, unless ctx ends first: an import holds it as long as
+// its key is read.
+func lockWithin(ctx context.Context, l sync.Locker) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	taken := make(chan struct{})
+	go func() {
+		l.Lock()
+		select {
+		case taken <- struct{}{}:
+		case <-ctx.Done():
+			// No one waits any more.
+			l.Unlock()
+		}
+	}()
+	select {
+	case <-taken:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Resume ends, at the start of osixia-atoll-agent, an addition a cut
 // interrupted. Without one, it does nothing.
 func (a *personAdditions) Resume(ctx context.Context) error {
@@ -147,19 +178,25 @@ func isRefusedForGood(err error) bool {
 // is not added and never will be by this document, nothing of her kept;
 // err, what failed and may pass, the record kept.
 func (a *personAdditions) finish(ctx context.Context) (dropped, err error) {
-	data, err := readSmall(a.path, maxAdditionRecord)
+	info, err := os.Lstat(a.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	// Written whole by osixia-atoll-agent alone: anything else there is
+	// damaged, a link never followed.
+	if !info.Mode().IsRegular() || info.Size() > maxAdditionRecord {
+		return nil, a.dropDamaged(ctx)
+	}
+	data, err := readSmall(a.path, maxAdditionRecord)
+	if err != nil {
+		return nil, err
+	}
 	var record additionRecord
 	if err := strictjson.Unmarshal(data, &record); err != nil || !validPersonID(record.Person) {
-		// Written whole by osixia-atoll-agent alone: damaged, it names
-		// no one. What it may have prepared lets no one in.
-		log.Print("person added by the MDM: record not valid, dropped")
-		return nil, a.end()
+		return nil, a.dropDamaged(ctx)
 	}
 	switch err := a.people.Expect(record.Person); {
 	case errors.Is(err, errAdditionKnown), errors.Is(err, errAdditionRemoved):
@@ -234,6 +271,24 @@ func (a *personAdditions) drop(ctx context.Context, person string, why error) (d
 		return nil, err
 	}
 	return why, nil
+}
+
+// dropDamaged gives up the addition of a record that no longer says whose:
+// what was prepared for someone neither here nor removed goes with it.
+func (a *personAdditions) dropDamaged(ctx context.Context) error {
+	log.Print("person added by the MDM: record not valid, dropped")
+	kept := func(id string) bool { return a.people.Known(id) || a.people.WasRemoved(id) }
+	if err := a.pending.eraseEnrolled(ctx, kept); err != nil {
+		return err
+	}
+	if err := a.admitted.forgetWaiting(kept); err != nil {
+		return err
+	}
+	// It may be a directory.
+	if err := safedelete.Remove(ctx, filepath.Dir(a.path), filepath.Base(a.path)); err != nil {
+		return err
+	}
+	return a.end()
 }
 
 // end drops the record, then the place kept.

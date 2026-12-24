@@ -15,6 +15,7 @@ import (
 	"github.com/osixia/atoll/contracts/orgca"
 	"github.com/osixia/atoll/contracts/orgca/orgcatest"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -288,5 +289,33 @@ func TestResponseCertificate(t *testing.T) {
 	withCertificate, _ := encoding.Marshal(reqEnvelope)
 	if _, err := VerifyRequest(withCertificate, org, now); err == nil {
 		t.Fatal("request with a certificate accepted")
+	}
+}
+
+// A field or a value of enumeration the contract does not describe is
+// refused in a message held by another as at the top, though its encoding
+// is canonical: in a request, a configuration and an addition.
+func TestCanonicalRefusesUnknownInside(t *testing.T) {
+	unknown := protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1)
+	extended := func(m proto.Message) { m.ProtoReflect().SetUnknown(unknown) }
+	person, sealed, facts := testPerson(t, "p1", true), testPerson(t, "p1", true), &enrollmentv1.DeviceFacts{}
+	extended(person)
+	extended(sealed.Secrets)
+	extended(facts)
+	for name, m := range map[string]proto.Message{
+		"facts of a request":           &enrollmentv1.EnrollmentRequest{Facts: facts},
+		"enumeration of a request":     &enrollmentv1.EnrollmentRequest{Facts: &enrollmentv1.DeviceFacts{Tpm: 77}},
+		"person of a configuration":    &enrollmentv1.InitialConfiguration{People: []*enrollmentv1.EnrolledPerson{person}},
+		"secrets of a configuration":   &enrollmentv1.InitialConfiguration{People: []*enrollmentv1.EnrolledPerson{sealed}},
+		"person of an addition":        &enrollmentv1.PersonAddition{Person: person},
+		"secrets of a person addition": &enrollmentv1.PersonAddition{Person: sealed},
+	} {
+		raw, err := encoding.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if canonical(raw, m.ProtoReflect().New().Interface()) {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

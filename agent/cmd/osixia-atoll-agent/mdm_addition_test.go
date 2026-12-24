@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -644,5 +646,115 @@ func TestMDMAdditionRemovedStaysRemoved(t *testing.T) {
 	c.start()
 	if c.resumed != nil || c.people.Known("anne") {
 		t.Fatalf("back: %v", c.resumed)
+	}
+}
+
+// The lock of the imports held: the addition waits no longer than its
+// context, and leaves the lock free.
+func TestMDMAdditionWaitsWithinItsContext(t *testing.T) {
+	c := enrolledComputer(t)
+	var imports sync.Mutex
+	c.additions.lock = &imports
+	raw := c.addition(anne(t), 1)
+	imports.Lock()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	refused := make(chan error, 1)
+	go func() { _, err := c.additions.Receive(ctx, raw, c.now); refused <- err }()
+	select {
+	case err := <-refused:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting")
+	}
+	imports.Unlock()
+	if _, err := c.additions.Receive(ctx, raw, c.now); !errors.Is(err, context.DeadlineExceeded) || c.people.Known("anne") {
+		t.Fatalf("done past its context: %v", err)
+	}
+	if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || !added {
+		t.Fatalf("lock not given back: added %v, %v", added, err)
+	}
+}
+
+// A record too large, a directory or a link is damaged as one that does not
+// read: dropped, the target of the link untouched, and the next addition
+// passes.
+func TestMDMAdditionRecordNotAFile(t *testing.T) {
+	for name, damage := range map[string]func(path, target string) error{
+		"too large": func(path, _ string) error { return os.WriteFile(path, make([]byte, maxAdditionRecord+1), 0o600) },
+		"directory": func(path, _ string) error { return os.MkdirAll(filepath.Join(path, "x"), 0o700) },
+		"link":      func(path, target string) error { return os.Symlink(target, path) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := enrolledComputer(t)
+			raw := c.addition(anne(t), 1)
+			// The target would be a right record.
+			target := filepath.Join(t.TempDir(), "target")
+			record, _ := json.Marshal(additionRecord{Person: "anne", Document: raw, Accepted: c.now.Unix()})
+			if err := os.WriteFile(target, record, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := damage(c.additions.path, target); err != nil {
+				t.Fatal(err)
+			}
+			c.start()
+			if _, err := os.Lstat(c.additions.path); c.resumed != nil || !errors.Is(err, os.ErrNotExist) || c.people.Known("anne") {
+				t.Fatalf("not dropped: %v, %v", c.resumed, err)
+			}
+			if kept, err := os.ReadFile(target); err != nil || !reflect.DeepEqual(kept, record) {
+				t.Fatal("target of the link touched")
+			}
+			if added, err := c.additions.Receive(t.Context(), raw, c.now); err != nil || !added {
+				t.Fatalf("the next one: added %v, %v", added, err)
+			}
+		})
+	}
+}
+
+// What a cut addition prepared goes with its damaged record; the code of a
+// person here and an import put aside for a repair stay.
+func TestMDMAdditionDamagedRecordLeavesNothing(t *testing.T) {
+	for _, putAside := range []bool{false, true} {
+		c := enrolledComputer(t)
+		d, err := contract.ReadPersonAddition(c.addition(anne(t), 1), c.anchor(), orgca.At{Now: c.now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := d.Person.Secrets
+		for id, bound := range map[string]string{"anne": "anne", "f00d": "beef"} {
+			if err := c.pending.AdoptEnrolled(id, d.Person.Activation[:], s.Manifest, s.Nonce, s.Wrapped); err != nil {
+				t.Fatal(err)
+			}
+			if bound != id {
+				// As an import adopts it: bound to the key of its export.
+				ticket := c.pending.entries[id].ticket
+				ticket.Bound = bound
+				raw, _ := json.Marshal(ticket)
+				if err := writePending(filepath.Join(c.pendingDir, id, "activation.json"), raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := c.admitted.SetActivationPrint("anne", d.Person.Activation[:]); err != nil {
+			t.Fatal(err)
+		}
+		if putAside {
+			if err := c.pending.ReconcilePeople(c.people.Known); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := writePending(c.additions.path, []byte("{")); err != nil {
+			t.Fatal(err)
+		}
+		c.start()
+		if c.resumed != nil || c.admitted.awaitsCode("anne") || !c.admitted.awaitsCode("lucie") {
+			t.Fatalf("put aside %v: codes waited for: %v", putAside, c.resumed)
+		}
+		left, err := os.ReadDir(c.pendingDir)
+		if err != nil || len(left) != 1 || left[0].Name() != ".orphan-f00d" || c.pending.quarantined.Load() != 1 {
+			t.Fatalf("put aside %v: left %v, %v", putAside, left, err)
+		}
 	}
 }

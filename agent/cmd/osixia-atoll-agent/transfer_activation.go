@@ -237,6 +237,31 @@ func (p *pendingImports) AdoptEnrolled(id string, print []byte, manifest, nonce,
 	return nil
 }
 
+// eraseEnrolled erases the data AdoptEnrolled prepared for people not kept,
+// quarantined or not: those of an addition cut whose record is lost
+// (mdm_addition.go). They alone are bound to the identifier of the person
+// here; an import, whose data an administrator may repair, is bound to the
+// key of its export, or to none.
+func (p *pendingImports) eraseEnrolled(ctx context.Context, kept func(id string) bool) error {
+	list, err := os.ReadDir(p.dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range list {
+		id := strings.TrimPrefix(e.Name(), ".orphan-")
+		if !e.IsDir() || !validPersonID(id) || kept(id) {
+			continue
+		}
+		if entry, err := readPendingImport(filepath.Join(p.dir, e.Name())); err != nil || entry.ticket.Bound != id {
+			continue
+		}
+		if err := p.Erase(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // copySealedStream copies the file of the key at name, of size bytes
 // exactly, to path.
 func copySealedStream(ctx context.Context, path string, usb keyFiles, bus, name string, size int64) error {
