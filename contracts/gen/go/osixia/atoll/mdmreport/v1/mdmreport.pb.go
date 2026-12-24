@@ -2562,6 +2562,194 @@ func (x *ErasedIslet) GetErasedUnix() int64 {
 	return 0
 }
 
+// JournalBatch is what waits of the copy of the secure journal for the MDM
+// (ARCHITECTURE.md 13.2, « Journal sécurisé »), the oldest first, given
+// again until the MDM confirms it (JournalReceived); the entries after
+// through come in a later one. The same entry always has the same number in
+// the same queue: the MDM leaves out those of a queue up to the highest
+// through it received of it, given again after an answer that did not
+// arrive, even in another batch.
+type JournalBatch struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The queue the entries wait in, 16 random bytes: a new one each time the
+	// computer starts one, its numbers again from 1.
+	Queue []byte `protobuf:"bytes,1,opt,name=queue,proto3" json:"queue,omitempty"`
+	// 512 at most, their numbers growing. One missing was lost, or is of a
+	// kind the MDM is not given; there may be none left.
+	Entries []*AuditEvent `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	// The number of the last entry this batch covers, given or not, never 0.
+	Through uint64 `protobuf:"varint,3,opt,name=through,proto3" json:"through,omitempty"`
+	// How many entries the queue lost since its start, full, or, 1, an
+	// unreadable queue before it: never less than in an earlier batch of the
+	// same queue, so never to add up. It counts an entry the MDM received but
+	// that was removed before its answer arrived.
+	Lost          uint64 `protobuf:"varint,4,opt,name=lost,proto3" json:"lost,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JournalBatch) Reset() {
+	*x = JournalBatch{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JournalBatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JournalBatch) ProtoMessage() {}
+
+func (x *JournalBatch) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JournalBatch.ProtoReflect.Descriptor instead.
+func (*JournalBatch) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *JournalBatch) GetQueue() []byte {
+	if x != nil {
+		return x.Queue
+	}
+	return nil
+}
+
+func (x *JournalBatch) GetEntries() []*AuditEvent {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *JournalBatch) GetThrough() uint64 {
+	if x != nil {
+		return x.Through
+	}
+	return 0
+}
+
+func (x *JournalBatch) GetLost() uint64 {
+	if x != nil {
+		return x.Lost
+	}
+	return 0
+}
+
+// JournalReceived is the answer of the MDM once it durably keeps a
+// JournalBatch: its queue and its through. The computer removes the entries
+// up to it then, never before; an answer for what it did not give changes
+// nothing.
+type JournalReceived struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Queue         []byte                 `protobuf:"bytes,1,opt,name=queue,proto3" json:"queue,omitempty"`
+	Through       uint64                 `protobuf:"varint,2,opt,name=through,proto3" json:"through,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JournalReceived) Reset() {
+	*x = JournalReceived{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JournalReceived) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JournalReceived) ProtoMessage() {}
+
+func (x *JournalReceived) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JournalReceived.ProtoReflect.Descriptor instead.
+func (*JournalReceived) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *JournalReceived) GetQueue() []byte {
+	if x != nil {
+		return x.Queue
+	}
+	return nil
+}
+
+func (x *JournalReceived) GetThrough() uint64 {
+	if x != nil {
+		return x.Through
+	}
+	return 0
+}
+
+// JournalKey is the verification key of the sealing of the journal in
+// place, given once, as journalctl --verify-key= takes it. A sealing
+// started again gives another: each checks the files sealed under it, so
+// the MDM keeps them all.
+type JournalKey struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JournalKey) Reset() {
+	*x = JournalKey{}
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JournalKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JournalKey) ProtoMessage() {}
+
+func (x *JournalKey) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JournalKey.ProtoReflect.Descriptor instead.
+func (*JournalKey) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *JournalKey) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
 // AuditEvent is an event of the journal (ARCHITECTURE.md 13.2, « Journal
 // sécurisé »), as the MDM is given it: the audit of osixia-atoll-agent and
 // the failures of the computer.
@@ -2582,14 +2770,16 @@ type AuditEvent struct {
 	//	*AuditEvent_VaultChange
 	//	*AuditEvent_TunnelChange
 	//	*AuditEvent_UpdateResult
-	Event         isAuditEvent_Event `protobuf_oneof:"event"`
+	Event isAuditEvent_Event `protobuf_oneof:"event"`
+	// Its number in the queue of its JournalBatch, from 1.
+	Number        uint64 `protobuf:"varint,14,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AuditEvent) Reset() {
 	*x = AuditEvent{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[12]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2601,7 +2791,7 @@ func (x *AuditEvent) String() string {
 func (*AuditEvent) ProtoMessage() {}
 
 func (x *AuditEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[12]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2614,7 +2804,7 @@ func (x *AuditEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditEvent.ProtoReflect.Descriptor instead.
 func (*AuditEvent) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{12}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AuditEvent) GetTimeUnix() int64 {
@@ -2739,6 +2929,13 @@ func (x *AuditEvent) GetUpdateResult() *UpdateResult {
 	return nil
 }
 
+func (x *AuditEvent) GetNumber() uint64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
 type isAuditEvent_Event interface {
 	isAuditEvent_Event()
 }
@@ -2832,7 +3029,7 @@ type CodeTry struct {
 
 func (x *CodeTry) Reset() {
 	*x = CodeTry{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[13]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2844,7 +3041,7 @@ func (x *CodeTry) String() string {
 func (*CodeTry) ProtoMessage() {}
 
 func (x *CodeTry) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[13]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2857,7 +3054,7 @@ func (x *CodeTry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodeTry.ProtoReflect.Descriptor instead.
 func (*CodeTry) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{13}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CodeTry) GetSession() string {
@@ -2909,7 +3106,7 @@ type VaultChange struct {
 
 func (x *VaultChange) Reset() {
 	*x = VaultChange{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[14]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2921,7 +3118,7 @@ func (x *VaultChange) String() string {
 func (*VaultChange) ProtoMessage() {}
 
 func (x *VaultChange) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[14]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2934,7 +3131,7 @@ func (x *VaultChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VaultChange.ProtoReflect.Descriptor instead.
 func (*VaultChange) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{14}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *VaultChange) GetSession() string {
@@ -2974,7 +3171,7 @@ type TunnelChange struct {
 
 func (x *TunnelChange) Reset() {
 	*x = TunnelChange{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[15]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2986,7 +3183,7 @@ func (x *TunnelChange) String() string {
 func (*TunnelChange) ProtoMessage() {}
 
 func (x *TunnelChange) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[15]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2999,7 +3196,7 @@ func (x *TunnelChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelChange.ProtoReflect.Descriptor instead.
 func (*TunnelChange) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{15}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TunnelChange) GetId() string {
@@ -3049,7 +3246,7 @@ type UpdateResult struct {
 
 func (x *UpdateResult) Reset() {
 	*x = UpdateResult{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[16]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3061,7 +3258,7 @@ func (x *UpdateResult) String() string {
 func (*UpdateResult) ProtoMessage() {}
 
 func (x *UpdateResult) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[16]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3074,7 +3271,7 @@ func (x *UpdateResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResult.ProtoReflect.Descriptor instead.
 func (*UpdateResult) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{16}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UpdateResult) GetTarget() UpdateTarget {
@@ -3142,7 +3339,7 @@ type PolicyChange struct {
 
 func (x *PolicyChange) Reset() {
 	*x = PolicyChange{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[17]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3154,7 +3351,7 @@ func (x *PolicyChange) String() string {
 func (*PolicyChange) ProtoMessage() {}
 
 func (x *PolicyChange) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[17]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3167,7 +3364,7 @@ func (x *PolicyChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolicyChange.ProtoReflect.Descriptor instead.
 func (*PolicyChange) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{17}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PolicyChange) GetDocument() DocumentKind {
@@ -3211,7 +3408,7 @@ type AdminOperation struct {
 
 func (x *AdminOperation) Reset() {
 	*x = AdminOperation{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[18]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3223,7 +3420,7 @@ func (x *AdminOperation) String() string {
 func (*AdminOperation) ProtoMessage() {}
 
 func (x *AdminOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[18]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3236,7 +3433,7 @@ func (x *AdminOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminOperation.ProtoReflect.Descriptor instead.
 func (*AdminOperation) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{18}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AdminOperation) GetKind() AdminKind {
@@ -3269,7 +3466,7 @@ type FileSend struct {
 
 func (x *FileSend) Reset() {
 	*x = FileSend{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[19]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3281,7 +3478,7 @@ func (x *FileSend) String() string {
 func (*FileSend) ProtoMessage() {}
 
 func (x *FileSend) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[19]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3294,7 +3491,7 @@ func (x *FileSend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSend.ProtoReflect.Descriptor instead.
 func (*FileSend) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{19}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *FileSend) GetFiles() uint32 {
@@ -3340,7 +3537,7 @@ type FileSent struct {
 
 func (x *FileSent) Reset() {
 	*x = FileSent{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[20]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3352,7 +3549,7 @@ func (x *FileSent) String() string {
 func (*FileSent) ProtoMessage() {}
 
 func (x *FileSent) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[20]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3365,7 +3562,7 @@ func (x *FileSent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSent.ProtoReflect.Descriptor instead.
 func (*FileSent) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{20}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *FileSent) GetOffer() uint32 {
@@ -3414,7 +3611,7 @@ type ClipboardSend struct {
 
 func (x *ClipboardSend) Reset() {
 	*x = ClipboardSend{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[21]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3426,7 +3623,7 @@ func (x *ClipboardSend) String() string {
 func (*ClipboardSend) ProtoMessage() {}
 
 func (x *ClipboardSend) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[21]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3439,7 +3636,7 @@ func (x *ClipboardSend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipboardSend.ProtoReflect.Descriptor instead.
 func (*ClipboardSend) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{21}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ClipboardSend) GetKind() ClipboardKind {
@@ -3495,7 +3692,7 @@ type Failure struct {
 
 func (x *Failure) Reset() {
 	*x = Failure{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[22]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3507,7 +3704,7 @@ func (x *Failure) String() string {
 func (*Failure) ProtoMessage() {}
 
 func (x *Failure) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[22]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3520,7 +3717,7 @@ func (x *Failure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Failure.ProtoReflect.Descriptor instead.
 func (*Failure) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{22}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Failure) GetKind() FailureKind {
@@ -3586,7 +3783,7 @@ type SystemAudit struct {
 
 func (x *SystemAudit) Reset() {
 	*x = SystemAudit{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[23]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3598,7 +3795,7 @@ func (x *SystemAudit) String() string {
 func (*SystemAudit) ProtoMessage() {}
 
 func (x *SystemAudit) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[23]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3611,7 +3808,7 @@ func (x *SystemAudit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemAudit.ProtoReflect.Descriptor instead.
 func (*SystemAudit) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{23}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SystemAudit) GetRule() AuditRule {
@@ -3685,7 +3882,7 @@ type DeviceDecision struct {
 
 func (x *DeviceDecision) Reset() {
 	*x = DeviceDecision{}
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[24]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3697,7 +3894,7 @@ func (x *DeviceDecision) String() string {
 func (*DeviceDecision) ProtoMessage() {}
 
 func (x *DeviceDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[24]
+	mi := &file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3710,7 +3907,7 @@ func (x *DeviceDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceDecision.ProtoReflect.Descriptor instead.
 func (*DeviceDecision) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{24}
+	return file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DeviceDecision) GetBus() DeviceBus {
@@ -3828,7 +4025,18 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"unverified\x12C\n" +
 	"\x06reason\x18\x05 \x01(\x0e2+.osixia.atoll.mdmreport.v1.WithdrawalReasonR\x06reason\x12\x1f\n" +
 	"\verased_unix\x18\x06 \x01(\x03R\n" +
-	"erasedUnix\"\xa0\a\n" +
+	"erasedUnix\"\x93\x01\n" +
+	"\fJournalBatch\x12\x14\n" +
+	"\x05queue\x18\x01 \x01(\fR\x05queue\x12?\n" +
+	"\aentries\x18\x02 \x03(\v2%.osixia.atoll.mdmreport.v1.AuditEventR\aentries\x12\x18\n" +
+	"\athrough\x18\x03 \x01(\x04R\athrough\x12\x12\n" +
+	"\x04lost\x18\x04 \x01(\x04R\x04lost\"A\n" +
+	"\x0fJournalReceived\x12\x14\n" +
+	"\x05queue\x18\x01 \x01(\fR\x05queue\x12\x18\n" +
+	"\athrough\x18\x02 \x01(\x04R\athrough\"\x1e\n" +
+	"\n" +
+	"JournalKey\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"\xb8\a\n" +
 	"\n" +
 	"AuditEvent\x12\x1b\n" +
 	"\ttime_unix\x18\x01 \x01(\x03R\btimeUnix\x12N\n" +
@@ -3844,7 +4052,8 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	" \x01(\v2\".osixia.atoll.mdmreport.v1.CodeTryH\x00R\acodeTry\x12K\n" +
 	"\fvault_change\x18\v \x01(\v2&.osixia.atoll.mdmreport.v1.VaultChangeH\x00R\vvaultChange\x12N\n" +
 	"\rtunnel_change\x18\f \x01(\v2'.osixia.atoll.mdmreport.v1.TunnelChangeH\x00R\ftunnelChange\x12N\n" +
-	"\rupdate_result\x18\r \x01(\v2'.osixia.atoll.mdmreport.v1.UpdateResultH\x00R\fupdateResultB\a\n" +
+	"\rupdate_result\x18\r \x01(\v2'.osixia.atoll.mdmreport.v1.UpdateResultH\x00R\fupdateResult\x12\x16\n" +
+	"\x06number\x18\x0e \x01(\x04R\x06numberB\a\n" +
 	"\x05event\"\xf1\x01\n" +
 	"\aCodeTry\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x124\n" +
@@ -4132,7 +4341,7 @@ func file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_mdmreport_v1_mdmreport_proto_enumTypes = make([]protoimpl.EnumInfo, 25)
-var file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_osixia_atoll_mdmreport_v1_mdmreport_proto_goTypes = []any{
 	(SystemVm)(0),                     // 0: osixia.atoll.mdmreport.v1.SystemVm
 	(UpdateStatus)(0),                 // 1: osixia.atoll.mdmreport.v1.UpdateStatus
@@ -4171,19 +4380,22 @@ var file_osixia_atoll_mdmreport_v1_mdmreport_proto_goTypes = []any{
 	(*Islet)(nil),                     // 34: osixia.atoll.mdmreport.v1.Islet
 	(*IsletWithdrawal)(nil),           // 35: osixia.atoll.mdmreport.v1.IsletWithdrawal
 	(*ErasedIslet)(nil),               // 36: osixia.atoll.mdmreport.v1.ErasedIslet
-	(*AuditEvent)(nil),                // 37: osixia.atoll.mdmreport.v1.AuditEvent
-	(*CodeTry)(nil),                   // 38: osixia.atoll.mdmreport.v1.CodeTry
-	(*VaultChange)(nil),               // 39: osixia.atoll.mdmreport.v1.VaultChange
-	(*TunnelChange)(nil),              // 40: osixia.atoll.mdmreport.v1.TunnelChange
-	(*UpdateResult)(nil),              // 41: osixia.atoll.mdmreport.v1.UpdateResult
-	(*PolicyChange)(nil),              // 42: osixia.atoll.mdmreport.v1.PolicyChange
-	(*AdminOperation)(nil),            // 43: osixia.atoll.mdmreport.v1.AdminOperation
-	(*FileSend)(nil),                  // 44: osixia.atoll.mdmreport.v1.FileSend
-	(*FileSent)(nil),                  // 45: osixia.atoll.mdmreport.v1.FileSent
-	(*ClipboardSend)(nil),             // 46: osixia.atoll.mdmreport.v1.ClipboardSend
-	(*Failure)(nil),                   // 47: osixia.atoll.mdmreport.v1.Failure
-	(*SystemAudit)(nil),               // 48: osixia.atoll.mdmreport.v1.SystemAudit
-	(*DeviceDecision)(nil),            // 49: osixia.atoll.mdmreport.v1.DeviceDecision
+	(*JournalBatch)(nil),              // 37: osixia.atoll.mdmreport.v1.JournalBatch
+	(*JournalReceived)(nil),           // 38: osixia.atoll.mdmreport.v1.JournalReceived
+	(*JournalKey)(nil),                // 39: osixia.atoll.mdmreport.v1.JournalKey
+	(*AuditEvent)(nil),                // 40: osixia.atoll.mdmreport.v1.AuditEvent
+	(*CodeTry)(nil),                   // 41: osixia.atoll.mdmreport.v1.CodeTry
+	(*VaultChange)(nil),               // 42: osixia.atoll.mdmreport.v1.VaultChange
+	(*TunnelChange)(nil),              // 43: osixia.atoll.mdmreport.v1.TunnelChange
+	(*UpdateResult)(nil),              // 44: osixia.atoll.mdmreport.v1.UpdateResult
+	(*PolicyChange)(nil),              // 45: osixia.atoll.mdmreport.v1.PolicyChange
+	(*AdminOperation)(nil),            // 46: osixia.atoll.mdmreport.v1.AdminOperation
+	(*FileSend)(nil),                  // 47: osixia.atoll.mdmreport.v1.FileSend
+	(*FileSent)(nil),                  // 48: osixia.atoll.mdmreport.v1.FileSent
+	(*ClipboardSend)(nil),             // 49: osixia.atoll.mdmreport.v1.ClipboardSend
+	(*Failure)(nil),                   // 50: osixia.atoll.mdmreport.v1.Failure
+	(*SystemAudit)(nil),               // 51: osixia.atoll.mdmreport.v1.SystemAudit
+	(*DeviceDecision)(nil),            // 52: osixia.atoll.mdmreport.v1.DeviceDecision
 }
 var file_osixia_atoll_mdmreport_v1_mdmreport_proto_depIdxs = []int32{
 	27, // 0: osixia.atoll.mdmreport.v1.DeviceState.versions:type_name -> osixia.atoll.mdmreport.v1.Versions
@@ -4200,46 +4412,47 @@ var file_osixia_atoll_mdmreport_v1_mdmreport_proto_depIdxs = []int32{
 	2,  // 11: osixia.atoll.mdmreport.v1.IsletWithdrawal.reason:type_name -> osixia.atoll.mdmreport.v1.WithdrawalReason
 	3,  // 12: osixia.atoll.mdmreport.v1.IsletWithdrawal.waits:type_name -> osixia.atoll.mdmreport.v1.WithdrawalWait
 	2,  // 13: osixia.atoll.mdmreport.v1.ErasedIslet.reason:type_name -> osixia.atoll.mdmreport.v1.WithdrawalReason
-	42, // 14: osixia.atoll.mdmreport.v1.AuditEvent.policy_change:type_name -> osixia.atoll.mdmreport.v1.PolicyChange
-	43, // 15: osixia.atoll.mdmreport.v1.AuditEvent.admin:type_name -> osixia.atoll.mdmreport.v1.AdminOperation
-	44, // 16: osixia.atoll.mdmreport.v1.AuditEvent.file_send:type_name -> osixia.atoll.mdmreport.v1.FileSend
-	49, // 17: osixia.atoll.mdmreport.v1.AuditEvent.device:type_name -> osixia.atoll.mdmreport.v1.DeviceDecision
-	45, // 18: osixia.atoll.mdmreport.v1.AuditEvent.file_sent:type_name -> osixia.atoll.mdmreport.v1.FileSent
-	46, // 19: osixia.atoll.mdmreport.v1.AuditEvent.clipboard_send:type_name -> osixia.atoll.mdmreport.v1.ClipboardSend
-	47, // 20: osixia.atoll.mdmreport.v1.AuditEvent.failure:type_name -> osixia.atoll.mdmreport.v1.Failure
-	48, // 21: osixia.atoll.mdmreport.v1.AuditEvent.system_audit:type_name -> osixia.atoll.mdmreport.v1.SystemAudit
-	38, // 22: osixia.atoll.mdmreport.v1.AuditEvent.code_try:type_name -> osixia.atoll.mdmreport.v1.CodeTry
-	39, // 23: osixia.atoll.mdmreport.v1.AuditEvent.vault_change:type_name -> osixia.atoll.mdmreport.v1.VaultChange
-	40, // 24: osixia.atoll.mdmreport.v1.AuditEvent.tunnel_change:type_name -> osixia.atoll.mdmreport.v1.TunnelChange
-	41, // 25: osixia.atoll.mdmreport.v1.AuditEvent.update_result:type_name -> osixia.atoll.mdmreport.v1.UpdateResult
-	4,  // 26: osixia.atoll.mdmreport.v1.CodeTry.use:type_name -> osixia.atoll.mdmreport.v1.CodeUse
-	5,  // 27: osixia.atoll.mdmreport.v1.CodeTry.check:type_name -> osixia.atoll.mdmreport.v1.CodeCheck
-	6,  // 28: osixia.atoll.mdmreport.v1.CodeTry.outcome:type_name -> osixia.atoll.mdmreport.v1.CodeOutcome
-	7,  // 29: osixia.atoll.mdmreport.v1.VaultChange.state:type_name -> osixia.atoll.mdmreport.v1.VaultState
-	8,  // 30: osixia.atoll.mdmreport.v1.VaultChange.closing:type_name -> osixia.atoll.mdmreport.v1.VaultClosing
-	9,  // 31: osixia.atoll.mdmreport.v1.TunnelChange.state:type_name -> osixia.atoll.mdmreport.v1.TunnelState
-	10, // 32: osixia.atoll.mdmreport.v1.TunnelChange.failure:type_name -> osixia.atoll.mdmreport.v1.TunnelFailure
-	11, // 33: osixia.atoll.mdmreport.v1.UpdateResult.target:type_name -> osixia.atoll.mdmreport.v1.UpdateTarget
-	12, // 34: osixia.atoll.mdmreport.v1.UpdateResult.step:type_name -> osixia.atoll.mdmreport.v1.UpdateStep
-	13, // 35: osixia.atoll.mdmreport.v1.UpdateResult.failure:type_name -> osixia.atoll.mdmreport.v1.UpdateFailure
-	14, // 36: osixia.atoll.mdmreport.v1.PolicyChange.document:type_name -> osixia.atoll.mdmreport.v1.DocumentKind
-	15, // 37: osixia.atoll.mdmreport.v1.PolicyChange.by:type_name -> osixia.atoll.mdmreport.v1.ChangedBy
-	16, // 38: osixia.atoll.mdmreport.v1.AdminOperation.kind:type_name -> osixia.atoll.mdmreport.v1.AdminKind
-	17, // 39: osixia.atoll.mdmreport.v1.FileSend.outcome:type_name -> osixia.atoll.mdmreport.v1.SendOutcome
-	18, // 40: osixia.atoll.mdmreport.v1.ClipboardSend.kind:type_name -> osixia.atoll.mdmreport.v1.ClipboardKind
-	17, // 41: osixia.atoll.mdmreport.v1.ClipboardSend.outcome:type_name -> osixia.atoll.mdmreport.v1.SendOutcome
-	19, // 42: osixia.atoll.mdmreport.v1.Failure.kind:type_name -> osixia.atoll.mdmreport.v1.FailureKind
-	0,  // 43: osixia.atoll.mdmreport.v1.Failure.vm:type_name -> osixia.atoll.mdmreport.v1.SystemVm
-	20, // 44: osixia.atoll.mdmreport.v1.SystemAudit.rule:type_name -> osixia.atoll.mdmreport.v1.AuditRule
-	21, // 45: osixia.atoll.mdmreport.v1.SystemAudit.change:type_name -> osixia.atoll.mdmreport.v1.AuditChange
-	22, // 46: osixia.atoll.mdmreport.v1.DeviceDecision.bus:type_name -> osixia.atoll.mdmreport.v1.DeviceBus
-	23, // 47: osixia.atoll.mdmreport.v1.DeviceDecision.kind:type_name -> osixia.atoll.mdmreport.v1.DeviceKind
-	24, // 48: osixia.atoll.mdmreport.v1.DeviceDecision.decision:type_name -> osixia.atoll.mdmreport.v1.Decision
-	49, // [49:49] is the sub-list for method output_type
-	49, // [49:49] is the sub-list for method input_type
-	49, // [49:49] is the sub-list for extension type_name
-	49, // [49:49] is the sub-list for extension extendee
-	0,  // [0:49] is the sub-list for field type_name
+	40, // 14: osixia.atoll.mdmreport.v1.JournalBatch.entries:type_name -> osixia.atoll.mdmreport.v1.AuditEvent
+	45, // 15: osixia.atoll.mdmreport.v1.AuditEvent.policy_change:type_name -> osixia.atoll.mdmreport.v1.PolicyChange
+	46, // 16: osixia.atoll.mdmreport.v1.AuditEvent.admin:type_name -> osixia.atoll.mdmreport.v1.AdminOperation
+	47, // 17: osixia.atoll.mdmreport.v1.AuditEvent.file_send:type_name -> osixia.atoll.mdmreport.v1.FileSend
+	52, // 18: osixia.atoll.mdmreport.v1.AuditEvent.device:type_name -> osixia.atoll.mdmreport.v1.DeviceDecision
+	48, // 19: osixia.atoll.mdmreport.v1.AuditEvent.file_sent:type_name -> osixia.atoll.mdmreport.v1.FileSent
+	49, // 20: osixia.atoll.mdmreport.v1.AuditEvent.clipboard_send:type_name -> osixia.atoll.mdmreport.v1.ClipboardSend
+	50, // 21: osixia.atoll.mdmreport.v1.AuditEvent.failure:type_name -> osixia.atoll.mdmreport.v1.Failure
+	51, // 22: osixia.atoll.mdmreport.v1.AuditEvent.system_audit:type_name -> osixia.atoll.mdmreport.v1.SystemAudit
+	41, // 23: osixia.atoll.mdmreport.v1.AuditEvent.code_try:type_name -> osixia.atoll.mdmreport.v1.CodeTry
+	42, // 24: osixia.atoll.mdmreport.v1.AuditEvent.vault_change:type_name -> osixia.atoll.mdmreport.v1.VaultChange
+	43, // 25: osixia.atoll.mdmreport.v1.AuditEvent.tunnel_change:type_name -> osixia.atoll.mdmreport.v1.TunnelChange
+	44, // 26: osixia.atoll.mdmreport.v1.AuditEvent.update_result:type_name -> osixia.atoll.mdmreport.v1.UpdateResult
+	4,  // 27: osixia.atoll.mdmreport.v1.CodeTry.use:type_name -> osixia.atoll.mdmreport.v1.CodeUse
+	5,  // 28: osixia.atoll.mdmreport.v1.CodeTry.check:type_name -> osixia.atoll.mdmreport.v1.CodeCheck
+	6,  // 29: osixia.atoll.mdmreport.v1.CodeTry.outcome:type_name -> osixia.atoll.mdmreport.v1.CodeOutcome
+	7,  // 30: osixia.atoll.mdmreport.v1.VaultChange.state:type_name -> osixia.atoll.mdmreport.v1.VaultState
+	8,  // 31: osixia.atoll.mdmreport.v1.VaultChange.closing:type_name -> osixia.atoll.mdmreport.v1.VaultClosing
+	9,  // 32: osixia.atoll.mdmreport.v1.TunnelChange.state:type_name -> osixia.atoll.mdmreport.v1.TunnelState
+	10, // 33: osixia.atoll.mdmreport.v1.TunnelChange.failure:type_name -> osixia.atoll.mdmreport.v1.TunnelFailure
+	11, // 34: osixia.atoll.mdmreport.v1.UpdateResult.target:type_name -> osixia.atoll.mdmreport.v1.UpdateTarget
+	12, // 35: osixia.atoll.mdmreport.v1.UpdateResult.step:type_name -> osixia.atoll.mdmreport.v1.UpdateStep
+	13, // 36: osixia.atoll.mdmreport.v1.UpdateResult.failure:type_name -> osixia.atoll.mdmreport.v1.UpdateFailure
+	14, // 37: osixia.atoll.mdmreport.v1.PolicyChange.document:type_name -> osixia.atoll.mdmreport.v1.DocumentKind
+	15, // 38: osixia.atoll.mdmreport.v1.PolicyChange.by:type_name -> osixia.atoll.mdmreport.v1.ChangedBy
+	16, // 39: osixia.atoll.mdmreport.v1.AdminOperation.kind:type_name -> osixia.atoll.mdmreport.v1.AdminKind
+	17, // 40: osixia.atoll.mdmreport.v1.FileSend.outcome:type_name -> osixia.atoll.mdmreport.v1.SendOutcome
+	18, // 41: osixia.atoll.mdmreport.v1.ClipboardSend.kind:type_name -> osixia.atoll.mdmreport.v1.ClipboardKind
+	17, // 42: osixia.atoll.mdmreport.v1.ClipboardSend.outcome:type_name -> osixia.atoll.mdmreport.v1.SendOutcome
+	19, // 43: osixia.atoll.mdmreport.v1.Failure.kind:type_name -> osixia.atoll.mdmreport.v1.FailureKind
+	0,  // 44: osixia.atoll.mdmreport.v1.Failure.vm:type_name -> osixia.atoll.mdmreport.v1.SystemVm
+	20, // 45: osixia.atoll.mdmreport.v1.SystemAudit.rule:type_name -> osixia.atoll.mdmreport.v1.AuditRule
+	21, // 46: osixia.atoll.mdmreport.v1.SystemAudit.change:type_name -> osixia.atoll.mdmreport.v1.AuditChange
+	22, // 47: osixia.atoll.mdmreport.v1.DeviceDecision.bus:type_name -> osixia.atoll.mdmreport.v1.DeviceBus
+	23, // 48: osixia.atoll.mdmreport.v1.DeviceDecision.kind:type_name -> osixia.atoll.mdmreport.v1.DeviceKind
+	24, // 49: osixia.atoll.mdmreport.v1.DeviceDecision.decision:type_name -> osixia.atoll.mdmreport.v1.Decision
+	50, // [50:50] is the sub-list for method output_type
+	50, // [50:50] is the sub-list for method input_type
+	50, // [50:50] is the sub-list for extension type_name
+	50, // [50:50] is the sub-list for extension extendee
+	0,  // [0:50] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_mdmreport_v1_mdmreport_proto_init() }
@@ -4247,7 +4460,7 @@ func file_osixia_atoll_mdmreport_v1_mdmreport_proto_init() {
 	if File_osixia_atoll_mdmreport_v1_mdmreport_proto != nil {
 		return
 	}
-	file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[12].OneofWrappers = []any{
+	file_osixia_atoll_mdmreport_v1_mdmreport_proto_msgTypes[15].OneofWrappers = []any{
 		(*AuditEvent_PolicyChange)(nil),
 		(*AuditEvent_Admin)(nil),
 		(*AuditEvent_FileSend)(nil),
@@ -4267,7 +4480,7 @@ func file_osixia_atoll_mdmreport_v1_mdmreport_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc), len(file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc)),
 			NumEnums:      25,
-			NumMessages:   25,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

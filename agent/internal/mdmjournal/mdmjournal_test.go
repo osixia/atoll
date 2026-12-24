@@ -156,15 +156,24 @@ func TestQueue(t *testing.T) {
 	if len(records) != 3 || records[0].Time != 3 || dropped != 2 || again.Cursor() != "s=a;i=5" {
 		t.Fatalf("%+v %d %q", records, dropped, again.Cursor())
 	}
-	again.Taken(2, 2)
-	if records, dropped = again.Waiting(); len(records) != 1 || records[0].Time != 5 || dropped != 0 {
-		t.Fatalf("%+v %d", records, dropped)
+	if records[0].Number != 3 || records[2].Number != 5 {
+		t.Fatalf("numbers: %+v", records)
+	}
+	const id = `"id":"AAAAAAAAAAAAAAAAAAAAAA=="`
+	if err := os.WriteFile(path, []byte(`{"version":2,`+id+`,"last":2,"records":[{"number":1,"time":1,"kind":"x"},{"number":2,"time":1,"kind":"x"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenQueue(path); err != nil {
+		t.Fatal(err)
 	}
 	for name, content := range map[string]string{
-		"unknown field": `{"version":1,"more":1}`,
-		"version":       `{"version":2}`,
-		"cursor":        `{"version":1,"cursor":"a b"}`,
-		"two values":    `{"version":1}{}`,
+		"unknown field": `{"version":2,` + id + `,"more":1}`,
+		"version":       `{"version":1,` + id + `}`,
+		"no id":         `{"version":2}`,
+		"cursor":        `{"version":2,` + id + `,"cursor":"a b"}`,
+		"two values":    `{"version":2,` + id + `}{}`,
+		"number twice":  `{"version":2,` + id + `,"last":2,"records":[{"number":1,"time":1,"kind":"x"},{"number":1,"time":1,"kind":"x"}]}`,
+		"past the last": `{"version":2,` + id + `,"last":1,"records":[{"number":2,"time":1,"kind":"x"}]}`,
 	} {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)

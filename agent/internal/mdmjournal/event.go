@@ -1,6 +1,7 @@
 package mdmjournal
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 
@@ -9,18 +10,29 @@ import (
 	"github.com/osixia/atoll/contracts/weburl"
 )
 
-// Give gives the records waiting as the MDM is given them, the oldest
-// first (Event), how many records they come from, to tell Taken once the
-// MDM received them, and how many were dropped before them. A record of a
-// kind the MDM is not given counts with the others, and goes with them.
-func (q *Queue) Give() (events []*mdmreportv1.AuditEvent, records int, dropped uint64) {
-	waiting, dropped := q.Waiting()
-	for _, r := range waiting {
+// Give gives the MaxBatch oldest records waiting as the MDM is given them
+// (Event), nil without any: a record of a kind the MDM is not given is
+// covered by through without an entry. The queue is written first, so a
+// number given never names another record after a stop; not written,
+// nothing is given. Nothing is removed before Taken.
+func (q *Queue) Give() (*mdmreportv1.JournalBatch, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	records := q.state.Records[:min(len(q.state.Records), MaxBatch)]
+	if len(records) == 0 {
+		return nil, nil
+	}
+	if err := q.flush(); err != nil {
+		return nil, err
+	}
+	batch := &mdmreportv1.JournalBatch{Queue: bytes.Clone(q.state.ID), Through: records[len(records)-1].Number, Lost: q.state.Dropped}
+	for _, r := range records {
 		if e, ok := Event(r); ok {
-			events = append(events, e)
+			batch.Entries = append(batch.Entries, e)
 		}
 	}
-	return events, len(waiting), dropped
+	q.given = max(q.given, batch.Through)
+	return batch, nil
 }
 
 var policyDocuments = map[string]mdmreportv1.DocumentKind{
@@ -82,7 +94,7 @@ var deviceDecisionValues = map[string]mdmreportv1.Decision{
 // checked again, the queue being read back from its file: one out of its
 // pattern is left out.
 func Event(r Record) (*mdmreportv1.AuditEvent, bool) {
-	e := &mdmreportv1.AuditEvent{TimeUnix: r.Time / 1_000_000}
+	e := &mdmreportv1.AuditEvent{Number: r.Number, TimeUnix: r.Time / 1_000_000}
 	f := r.Fields
 	number := func(key string) uint64 {
 		n, _ := strconv.ParseUint(f[key], 10, 64)

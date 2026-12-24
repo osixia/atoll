@@ -18,6 +18,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/systemaudit"
 )
 
@@ -64,7 +65,9 @@ type secureJournal struct {
 	waiting atomic.Bool
 	changed func()
 	copying context.CancelFunc
-	copied  chan struct{}
+	// queue is the queue of the copy, while it runs.
+	queue  *mdmjournal.Queue
+	copied chan struct{}
 }
 
 // verificationKey is what journalctl --setup-keys writes on its output
@@ -290,6 +293,42 @@ func (j *secureJournal) takeKey(ctx context.Context, forMDM bool) (string, bool)
 	return key, true
 }
 
+// journalKeyToSend is the verification key, for the client of the MDM to
+// send; nil without one to give. It counts as given before it leaves
+// (takeKey): an exchange that fails after loses it, and nothing seals again
+// for that.
+func (j *secureJournal) journalKeyToSend(ctx context.Context) *mdmreportv1.JournalKey {
+	key, ok := j.takeKey(ctx, true)
+	if !ok {
+		return nil
+	}
+	return &mdmreportv1.JournalKey{Key: key}
+}
+
+// journalToSend is what waits of the copy, for the client of the MDM to
+// send, again until confirmJournal, then until nil; nil too once the
+// option is off or without an MDM, even before apply removed the queue.
+func (j *secureJournal) journalToSend() (*mdmreportv1.JournalBatch, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.queue == nil || !j.on() || !j.managed() {
+		return nil, nil
+	}
+	return j.queue.Give()
+}
+
+// confirmJournal is the MDM confirming, by its channel alone, that it keeps
+// a batch of journalToSend, removed then. Without a copy, its queue is
+// already gone.
+func (j *secureJournal) confirmJournal(r *mdmreportv1.JournalReceived) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.queue == nil {
+		return nil
+	}
+	return j.queue.Taken(r.GetQueue(), r.GetThrough())
+}
+
 // copy starts or stops the copy for the MDM. Stopped, its queue is
 // removed: what waited no longer goes.
 func (j *secureJournal) copy(want bool) {
@@ -301,7 +340,7 @@ func (j *secureJournal) copy(want bool) {
 			q = mdmjournal.NewQueue(path, 1)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		j.copying, j.copied = cancel, make(chan struct{})
+		j.queue, j.copying, j.copied = q, cancel, make(chan struct{})
 		go func(done chan struct{}) {
 			defer close(done)
 			mdmjournal.Follow(ctx, q, j.agentExe)
@@ -312,7 +351,7 @@ func (j *secureJournal) copy(want bool) {
 	if !want && j.copying != nil {
 		j.copying()
 		<-j.copied
-		j.copying, j.copied = nil, nil
+		j.queue, j.copying, j.copied = nil, nil, nil
 		log.Print("secure journal: copy for the MDM stopped")
 	}
 	if !want {
@@ -329,7 +368,7 @@ func (j *secureJournal) stop() {
 	if j.copying != nil {
 		j.copying()
 		<-j.copied
-		j.copying, j.copied = nil, nil
+		j.queue, j.copying, j.copied = nil, nil, nil
 	}
 }
 

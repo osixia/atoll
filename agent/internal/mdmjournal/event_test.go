@@ -2,6 +2,7 @@ package mdmjournal
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,18 +68,120 @@ func TestEvent(t *testing.T) {
 	}
 }
 
-// Give gives the events of the records waiting, counts every record for
-// Taken, those not given too, and the records dropped.
-func TestGive(t *testing.T) {
-	q := NewQueue(filepath.Join(t.TempDir(), "mdm-journal.json"), 1)
-	q.Read(&Record{Kind: "file-send-made-safe"}, "s=a;i=1")
-	q.Read(&Record{Kind: "admin-mode-opened"}, "s=a;i=2")
-	events, n, dropped := q.Give()
-	if len(events) != 1 || events[0].GetAdmin() == nil || n != 2 || dropped != 1 {
-		t.Fatalf("%v %d %d", events, n, dropped)
+// kept is the numbers of the records waiting.
+func kept(q *Queue) []uint64 {
+	records, _ := q.Waiting()
+	numbers := make([]uint64, 0, len(records))
+	for _, r := range records {
+		numbers = append(numbers, r.Number)
 	}
-	q.Taken(n, dropped)
-	if events, n, dropped = q.Give(); len(events) != 0 || n != 0 || dropped != 0 {
-		t.Fatalf("%v %d %d", events, n, dropped)
+	return numbers
+}
+
+// Give gives the records waiting, the same again until Taken, a kind not
+// given covered without an entry, then those that came after.
+func TestGive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mdm-journal.json")
+	q := NewQueue(path, 1)
+	if b, err := q.Give(); b != nil || err != nil {
+		t.Fatalf("empty: %v %v", b, err)
+	}
+	q.Read(&Record{Kind: "admin-mode-opened"}, "s=a;i=1")
+	q.Read(&Record{Kind: "file-send-made-safe"}, "s=a;i=2")
+	first, err := q.Give()
+	if err != nil || len(first.Entries) != 1 || first.Entries[0].GetAdmin() == nil || first.Entries[0].Number != 1 || first.Through != 2 || first.Lost != 1 || len(first.Queue) != 16 {
+		t.Fatalf("%v %v", first, err)
+	}
+	// The answer lost, osixia-atoll-agent started again: the numbers given
+	// name the same records, and nothing is confirmed that this start did
+	// not give.
+	if q, err = OpenQueue(path); err != nil {
+		t.Fatal(err)
+	}
+	if q.Taken(first.Queue, first.Through) == nil || len(kept(q)) != 2 {
+		t.Fatal("taken before given")
+	}
+	if again, err := q.Give(); err != nil || !proto.Equal(again, first) {
+		t.Fatalf("%v %v", again, err)
+	}
+	q.Read(&Record{Kind: "admin-code-set"}, "s=a;i=3")
+	for name, taken := range map[string]error{
+		"another queue": q.Taken(make([]byte, 16), first.Through),
+		"no queue":      q.Taken(nil, first.Through),
+		"zero":          q.Taken(first.Queue, 0),
+		"not given":     q.Taken(first.Queue, 3),
+	} {
+		if taken == nil {
+			t.Errorf("%s: taken", name)
+		}
+	}
+	if len(kept(q)) != 3 {
+		t.Fatalf("%v", kept(q))
+	}
+	// Twice the same answer removes once, written at once.
+	for range 2 {
+		if err := q.Taken(first.Queue, first.Through); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if q, err = OpenQueue(path); err != nil || !slices.Equal(kept(q), []uint64{3}) {
+		t.Fatalf("%v %v", kept(q), err)
+	}
+	if b, err := q.Give(); err != nil || len(b.Entries) != 1 || b.Entries[0].Number != 3 || b.Through != 3 || b.Lost != 1 {
+		t.Fatalf("%v %v", b, err)
+	}
+}
+
+// Records given then dropped, the queue full, before the answer: it removes
+// those given alone, never one that came after.
+func TestTakenAfterDrop(t *testing.T) {
+	q := NewQueue(filepath.Join(t.TempDir(), "mdm-journal.json"), 0)
+	q.max = 3
+	read := func(n int) {
+		for range n {
+			q.Read(&Record{Kind: "admin-mode-opened"}, "s=a;i=1")
+		}
+	}
+	read(3)
+	b, err := q.Give()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(2)
+	if err := q.Taken(b.Queue, b.Through); err != nil || !slices.Equal(kept(q), []uint64{4, 5}) {
+		t.Fatalf("%v %v", kept(q), err)
+	}
+	if b, err = q.Give(); err != nil || b.Lost != 2 || b.Through != 5 {
+		t.Fatalf("%v %v", b, err)
+	}
+}
+
+// A long queue goes in batches of MaxBatch.
+func TestGiveBatches(t *testing.T) {
+	q := NewQueue(filepath.Join(t.TempDir(), "mdm-journal.json"), 0)
+	for range MaxBatch + 1 {
+		q.Read(&Record{Kind: "admin-mode-opened"}, "s=a;i=1")
+	}
+	for _, want := range []int{MaxBatch, 1} {
+		b, err := q.Give()
+		if err != nil || len(b.Entries) != want {
+			t.Fatalf("%d entries, %v", len(b.GetEntries()), err)
+		}
+		if err := q.Taken(b.Queue, b.Through); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err := q.Give(); b != nil || err != nil {
+		t.Fatalf("%v %v", b, err)
+	}
+}
+
+// A queue that cannot be written gives nothing: its numbers could name
+// other records after a stop.
+func TestGiveNotWritten(t *testing.T) {
+	q := NewQueue(filepath.Join(t.TempDir(), "missing", "mdm-journal.json"), 0)
+	q.Read(&Record{Kind: "admin-mode-opened"}, "s=a;i=1")
+	if b, err := q.Give(); b != nil || err == nil {
+		t.Fatalf("%v %v", b, err)
 	}
 }

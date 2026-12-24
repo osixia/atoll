@@ -12,6 +12,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	mdmreportv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmreport/v1"
 	"github.com/osixia/atoll/contracts/systemaudit"
 )
 
@@ -141,9 +142,34 @@ func TestSecureJournalMDM(t *testing.T) {
 	if _, ok := j.takeKey(context.Background(), false); ok {
 		t.Fatal("given to the administrator of a managed computer")
 	}
-	if key, ok := j.takeKey(context.Background(), true); !ok || key != testVerificationKey {
+	if key := j.journalKeyToSend(context.Background()); key.GetKey() != testVerificationKey {
 		t.Fatal("not given to the MDM")
 	}
+	if j.journalKeyToSend(context.Background()) != nil {
+		t.Fatal("given twice")
+	}
+	if b, err := j.journalToSend(); b != nil || err != nil {
+		t.Fatalf("empty: %v %v", b, err)
+	}
+	j.queue.Read(&mdmjournal.Record{Kind: "admin-mode-opened"}, "s=a;i=1")
+	batch, err := j.journalToSend()
+	if err != nil || len(batch.GetEntries()) != 1 {
+		t.Fatalf("%v %v", batch, err)
+	}
+	received := &mdmreportv1.JournalReceived{Queue: batch.Queue, Through: batch.Through}
+	if err := j.confirmJournal(received); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := j.journalToSend(); b != nil || err != nil {
+		t.Fatalf("confirmed: %v %v", b, err)
+	}
+	// Off, nothing leaves, even before apply.
+	j.queue.Read(&mdmjournal.Record{Kind: "admin-mode-opened"}, "s=a;i=2")
+	*on = false
+	if b, err := j.journalToSend(); b != nil || err != nil {
+		t.Fatalf("off: %v %v", b, err)
+	}
+	*on = true
 	queue := filepath.Join(j.dir, mdmJournalFile)
 	if err := os.WriteFile(queue, []byte(`{"version":1}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -152,6 +178,10 @@ func TestSecureJournalMDM(t *testing.T) {
 	j.apply(context.Background())
 	if j.copying != nil || fileThere(queue) {
 		t.Fatal("copy left")
+	}
+	// A late answer does not write the queue again.
+	if err := j.confirmJournal(received); err != nil || fileThere(queue) {
+		t.Fatalf("queue back: %v", err)
 	}
 }
 

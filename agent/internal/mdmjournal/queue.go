@@ -2,6 +2,7 @@ package mdmjournal
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,9 +15,11 @@ import (
 )
 
 // Bounds of the queue: MaxRecords waiting, the oldest dropped beyond and
-// counted (Dropped); maxFileBytes the file read back.
+// counted (Dropped); MaxBatch given at once (Give); maxFileBytes the file
+// read back.
 const (
 	MaxRecords   = 4096
+	MaxBatch     = 512
 	maxFileBytes = 4 << 20
 	// maxOfKind bounds the records waiting of each kind of repeated: a
 	// tunnel that comes and goes for days, codes tried again and again,
@@ -28,17 +31,45 @@ const (
 // minute only (LogRepeated).
 var repeated = map[string]bool{"vault-code": true, "activation-code": true, "admin-code-refused": true, "tunnel": true, "update-failed": true, "update-done": true}
 
-// queueFile is the queue as it is kept: the cursor of the last entry of
-// journald read, the records waiting for the MDM, and how many were
-// dropped, the queue full, since the MDM last took them.
+// queueFile is the queue as it is kept: ID names it to the MDM, 16 random
+// bytes drawn with it; the cursor of the last entry of journald read; Last,
+// the number of the last record kept; the records waiting for the MDM; and
+// how many were dropped, the queue full, since its start.
 type queueFile struct {
 	Version int      `json:"version"`
+	ID      []byte   `json:"id"`
 	Cursor  string   `json:"cursor,omitempty"`
+	Last    uint64   `json:"last,omitempty"`
 	Records []Record `json:"records,omitempty"`
 	Dropped uint64   `json:"dropped,omitempty"`
 }
 
-const queueVersion = 1
+const (
+	queueVersion = 2
+	queueIDBytes = 16
+)
+
+func newQueueFile() queueFile {
+	id := make([]byte, queueIDBytes)
+	rand.Read(id) // Never fails (crypto/rand).
+	return queueFile{Version: queueVersion, ID: id}
+}
+
+// valid tells whether s, read back, holds together: its numbers grow, up
+// to Last.
+func (s *queueFile) valid() bool {
+	if s.Version != queueVersion || len(s.ID) != queueIDBytes || (s.Cursor != "" && !ValidCursor(s.Cursor)) || len(s.Records) > MaxRecords {
+		return false
+	}
+	var before uint64
+	for _, r := range s.Records {
+		if r.Number <= before || r.Number > s.Last {
+			return false
+		}
+		before = r.Number
+	}
+	return true
+}
 
 // Queue keeps the records for the MDM, in a file of root alone, written
 // whole and at once with the cursor of journald they go up to: after a
@@ -50,6 +81,9 @@ type Queue struct {
 	max   int
 	state queueFile
 	dirty bool
+	// given is the highest number given to the MDM since the queue was
+	// opened: it confirms nothing beyond.
+	given uint64
 }
 
 // OpenQueue reads the queue at path, strictly; absent, an empty one. An
@@ -57,7 +91,7 @@ type Queue struct {
 // a new queue from the end of the journal (NewQueue), what was waiting
 // lost and counted as one drop.
 func OpenQueue(path string) (*Queue, error) {
-	q := &Queue{path: path, max: MaxRecords, state: queueFile{Version: queueVersion}}
+	q := &Queue{path: path, max: MaxRecords, state: newQueueFile()}
 	f, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return q, nil
@@ -82,7 +116,7 @@ func OpenQueue(path string) (*Queue, error) {
 	if err := decoder.Decode(&s); err != nil || decoder.More() {
 		return nil, fmt.Errorf("%s: invalid", path)
 	}
-	if s.Version != queueVersion || (s.Cursor != "" && !ValidCursor(s.Cursor)) || len(s.Records) > MaxRecords {
+	if !s.valid() {
 		return nil, fmt.Errorf("%s: invalid", path)
 	}
 	q.state = s
@@ -92,7 +126,9 @@ func OpenQueue(path string) (*Queue, error) {
 // NewQueue is an empty queue at path that counts lost records, for a file
 // that could not be read.
 func NewQueue(path string, lost uint64) *Queue {
-	return &Queue{path: path, max: MaxRecords, state: queueFile{Version: queueVersion, Dropped: lost}, dirty: true}
+	q := &Queue{path: path, max: MaxRecords, state: newQueueFile(), dirty: true}
+	q.state.Dropped = lost
+	return q
 }
 
 // Cursor is that of the last entry read, empty before the first.
@@ -102,7 +138,7 @@ func (q *Queue) Cursor() string {
 	return q.state.Cursor
 }
 
-// Read keeps r, read from the journal at cursor.
+// Read keeps r, read from the journal at cursor, under the next number.
 func (q *Queue) Read(r *Record, cursor string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -117,7 +153,10 @@ func (q *Queue) Read(r *Record, cursor string) {
 		q.state.Records = append(q.state.Records[:0], q.state.Records[n:]...)
 		q.state.Dropped += uint64(n)
 	}
-	q.state.Records = append(q.state.Records, *r)
+	q.state.Last++
+	kept := *r
+	kept.Number = q.state.Last
+	q.state.Records = append(q.state.Records, kept)
 }
 
 // makeRoomForKind drops the oldest record of kind at its limit.
@@ -139,22 +178,34 @@ func (q *Queue) makeRoomForKind(kind string) {
 }
 
 // Waiting gives the records waiting, the oldest first, and how many were
-// dropped before them: what the MDM is to be given.
+// dropped since the start of the queue.
 func (q *Queue) Waiting() ([]Record, uint64) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return append([]Record(nil), q.state.Records...), q.state.Dropped
 }
 
-// Taken removes the n oldest records and the dropped count the MDM
-// confirmed it received, once it did.
-func (q *Queue) Taken(n int, dropped uint64) {
+var errNotGiven = errors.New("confirmation of entries not given")
+
+// Taken removes the records of the queue id up to the number through, the
+// MDM having confirmed it keeps them, and writes the queue. By their number,
+// not their count: some given may have been dropped since. Beyond what was
+// given, or for another queue, it removes nothing.
+func (q *Queue) Taken(id []byte, through uint64) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	n = min(max(n, 0), len(q.state.Records))
-	q.state.Records = append(q.state.Records[:0], q.state.Records[n:]...)
-	q.state.Dropped -= min(dropped, q.state.Dropped)
-	q.dirty = true
+	if !bytes.Equal(id, q.state.ID) || through == 0 || through > q.given {
+		return errNotGiven
+	}
+	n := 0
+	for n < len(q.state.Records) && q.state.Records[n].Number <= through {
+		n++
+	}
+	if n > 0 {
+		q.state.Records = slices.Delete(q.state.Records, 0, n)
+		q.dirty = true
+	}
+	return q.flush()
 }
 
 // Flush writes the queue when it changed: a new file renamed over the old
@@ -162,6 +213,11 @@ func (q *Queue) Taken(n int, dropped uint64) {
 func (q *Queue) Flush() error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.flush()
+}
+
+// flush is Flush, called with q.mu held.
+func (q *Queue) flush() error {
 	if !q.dirty {
 		return nil
 	}

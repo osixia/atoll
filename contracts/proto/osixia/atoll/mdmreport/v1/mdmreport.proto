@@ -11,8 +11,9 @@ option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmre
 // carries a text of an islet, of a person or of a network, except the
 // names of the files sent between islets and the serial numbers of the
 // devices, bounded. Never the contents of a vault or of an islet, a
-// password, a code or a key, but the administrator code drawn, sealed for
-// the MDM (AdministratorCodeChange), a Wi-Fi network, the position of the
+// password, a code or a key, but the verification key of the secure journal
+// (JournalKey) and the administrator code drawn, sealed for the MDM
+// (AdministratorCodeChange), a Wi-Fi network, the position of the
 // computer nor a site visited (« Jamais »).
 
 // DeviceState is « Son état ».
@@ -219,6 +220,46 @@ message ErasedIslet {
   int64 erased_unix = 6;
 }
 
+// JournalBatch is what waits of the copy of the secure journal for the MDM
+// (ARCHITECTURE.md 13.2, « Journal sécurisé »), the oldest first, given
+// again until the MDM confirms it (JournalReceived); the entries after
+// through come in a later one. The same entry always has the same number in
+// the same queue: the MDM leaves out those of a queue up to the highest
+// through it received of it, given again after an answer that did not
+// arrive, even in another batch.
+message JournalBatch {
+  // The queue the entries wait in, 16 random bytes: a new one each time the
+  // computer starts one, its numbers again from 1.
+  bytes queue = 1;
+  // 512 at most, their numbers growing. One missing was lost, or is of a
+  // kind the MDM is not given; there may be none left.
+  repeated AuditEvent entries = 2;
+  // The number of the last entry this batch covers, given or not, never 0.
+  uint64 through = 3;
+  // How many entries the queue lost since its start, full, or, 1, an
+  // unreadable queue before it: never less than in an earlier batch of the
+  // same queue, so never to add up. It counts an entry the MDM received but
+  // that was removed before its answer arrived.
+  uint64 lost = 4;
+}
+
+// JournalReceived is the answer of the MDM once it durably keeps a
+// JournalBatch: its queue and its through. The computer removes the entries
+// up to it then, never before; an answer for what it did not give changes
+// nothing.
+message JournalReceived {
+  bytes queue = 1;
+  uint64 through = 2;
+}
+
+// JournalKey is the verification key of the sealing of the journal in
+// place, given once, as journalctl --verify-key= takes it. A sealing
+// started again gives another: each checks the files sealed under it, so
+// the MDM keeps them all.
+message JournalKey {
+  string key = 1;
+}
+
 // AuditEvent is an event of the journal (ARCHITECTURE.md 13.2, « Journal
 // sécurisé »), as the MDM is given it: the audit of osixia-atoll-agent and
 // the failures of the computer.
@@ -238,6 +279,8 @@ message AuditEvent {
     TunnelChange tunnel_change = 12;
     UpdateResult update_result = 13;
   }
+  // Its number in the queue of its JournalBatch, from 1.
+  uint64 number = 14;
 }
 
 // CodeTry is a try of a code: never what was typed, nor its length.

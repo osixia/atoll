@@ -22,6 +22,9 @@ import (
 
 // Record is one entry of the journal as the MDM is given it.
 type Record struct {
+	// Number is its number in the queue, from 1, never used again
+	// (Queue.Read).
+	Number uint64 `json:"number"`
 	// Time is when journald received it, in microseconds since 1970.
 	Time int64 `json:"time"`
 	// Kind names the entry, one of the kinds below.
