@@ -85,6 +85,20 @@ test('the page of the updates only says it, without a button to go back, give up
   } finally { view.unmount(); }
 });
 
+// « Cet ordinateur » shows the summary under its title « Mises à jour ».
+test('the summary says the version left aside, never an empty group', () => {
+  const summary = (system: object) => <PendingUpdates state={page(system)} busy={false} run={run}/>;
+  const rows = () => document.querySelectorAll('[data-slot=item]').length;
+  const view = render(summary({left: '2026.12.2'}));
+  try {
+    assert.match(text(), /2026\.12\.2.*laissée de côté.*La suivante s’installera normalement/);
+    for (const system of [{left: '2026.12.2', version: '2026.12.3'}, {left: '2026.12.2', version: '2026.12.3', downloading: true}, {left: '2026.12.2', returning: '2026.12.1'}, {left: '2026.12.2', checking: true}]) {
+      view.rerender(summary(system));
+      assert.ok(rows() > 0, JSON.stringify(system));
+    }
+  } finally { view.unmount(); }
+});
+
 test('the administrator permits or forbids it, only on our ISO, greyed when the MDM locks it', () => {
   const calls: unknown[] = [];
   window.go = {desktop: {API: {SetSystemReturn: async (on: boolean) => { calls.push(on); }} as unknown as ReturnType<typeof api>}};
