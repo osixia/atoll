@@ -30,7 +30,8 @@ type OrgWiFi struct {
 	Password string
 	// Method of an enterprise network, and what proves its server: Domain,
 	// and Authority, its private authority in DER, nil for those of the
-	// image. The account is the person's.
+	// image. The account is the person's, or none with the certificate of the
+	// computer (ENTERPRISE_METHOD_TLS, sign.go).
 	Method    netvmv1.EnterpriseMethod
 	Domain    string
 	Authority []byte
@@ -148,11 +149,13 @@ func organize(c *netvmv1.Config, r Rules) bool {
 		return n.Organization && !w.Imposed && slices.Contains(c.Proposed, w.Key)
 	})
 	for _, w := range r.OrgWiFis {
-		if w.Security == netvmv1.Security_SECURITY_ENTERPRISE || !w.Imposed && slices.Contains(c.Proposed, w.Key) {
+		// An account is the person's to give; the certificate of the
+		// computer asks nothing.
+		if w.Security == netvmv1.Security_SECURITY_ENTERPRISE && !w.certificate() || !w.Imposed && slices.Contains(c.Proposed, w.Key) {
 			continue
 		}
 		i := slices.IndexFunc(c.Connections, func(n *netvmv1.Connection) bool { return string(n.Ssid) == string(w.SSID) })
-		n := &netvmv1.Connection{Id: orgID(w.Key), Ssid: w.SSID, Security: w.Security, Password: w.Password, Hidden: w.Hidden, Organization: true}
+		n := &netvmv1.Connection{Id: orgID(w.Key), Ssid: w.SSID, Security: w.Security, Password: w.Password, Hidden: w.Hidden, Organization: true, Enterprise: w.byCertificate()}
 		if i < 0 {
 			if len(c.Connections) < MaxConnections {
 				c.Connections = append(c.Connections, n)
@@ -177,6 +180,20 @@ func organize(c *netvmv1.Config, r Rules) bool {
 		})
 	}
 	return !proto.Equal(before, c)
+}
+
+// certificate tells whether w is joined by the certificate of the computer.
+func (w OrgWiFi) certificate() bool {
+	return w.Security == netvmv1.Security_SECURITY_ENTERPRISE && w.Method == netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TLS
+}
+
+// byCertificate is the sign-in to w by the certificate of the computer, nil
+// for another one.
+func (w OrgWiFi) byCertificate() *netvmv1.Enterprise {
+	if !w.certificate() {
+		return nil
+	}
+	return &netvmv1.Enterprise{Method: w.Method, Domain: w.Domain, Authority: w.Authority, FollowsPolicy: true}
 }
 
 // orgJoin is what the person asks to join the network of the organisation
@@ -257,8 +274,11 @@ func policyServer(e *netvmv1.Enterprise) *policy.EnterpriseAuth {
 }
 
 func policyMethod(m netvmv1.EnterpriseMethod) string {
-	if m == netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS {
+	switch m {
+	case netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS:
 		return policy.MethodTTLS
+	case netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TLS:
+		return policy.MethodTLS
 	}
 	return policy.MethodPEAP
 }
@@ -271,7 +291,9 @@ func (m *Manager) ReleaseOrgWiFi(ssid []byte) error {
 	return m.change(func(c *netvmv1.Config) error {
 		for _, n := range c.Connections {
 			if string(n.Ssid) == string(ssid) {
-				n.Organization = false
+				// One joined by the certificate of the computer goes with the
+				// policy, which alone lets the key sign for it.
+				n.Organization = byCertificate(n.Enterprise)
 				return nil
 			}
 		}

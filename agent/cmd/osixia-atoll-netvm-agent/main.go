@@ -26,6 +26,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/netvm"
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/p11relay"
 	"github.com/osixia/atoll/agent/internal/vminit"
 	"github.com/osixia/atoll/contracts/frame"
 )
@@ -101,6 +102,7 @@ func main() {
 		{"/etc/machine-id", hex.EncodeToString(id) + "\n"},
 		{"/etc/osixia-atoll/bus.conf", busConfig},
 		{"/etc/NetworkManager/NetworkManager.conf", nmConfig},
+		{sslConfig, p11relay.OpenSSLConfig(pkcs11Provider, pkcs11Module)},
 	} {
 		if err := write(f.path, f.content); err != nil {
 			log.Fatal(err)
@@ -121,16 +123,20 @@ func main() {
 	if err := syscall.Mount("sysfs", "/sys", "sysfs", syscall.MS_REMOUNT|syscall.MS_RDONLY|syscall.MS_NOSUID|syscall.MS_NOEXEC, ""); err != nil {
 		log.Fatalf("/sys: %v", err)
 	}
-	start(dbusDaemon, "--config-file=/etc/osixia-atoll/bus.conf", "--nofork", "--nopidfile", "--nosyslog")
+	start(nil, dbusDaemon, "--config-file=/etc/osixia-atoll/bus.conf", "--nofork", "--nopidfile", "--nosyslog")
 	if err := waitFor(busSocket); err != nil {
 		log.Fatal(err)
 	}
 	// To the console, root only: the VM has no syslog, and a failed sign-in
 	// could not be explained without these messages.
-	start(wpaSupplicant, "-u")
+	signs := &signer{}
+	if err := signs.listen(); err != nil {
+		log.Fatal(err)
+	}
+	start(signEnvironment, wpaSupplicant, "-u")
 	pref64 := &pref64Cache{}
 	go pref64.run(context.Background())
-	start(networkManager, "--debug", "--config=/etc/NetworkManager/NetworkManager.conf")
+	start(nil, networkManager, "--debug", "--config=/etc/NetworkManager/NetworkManager.conf")
 	conn, err := dbus.Connect("unix:path=" + busSocket)
 	if err != nil {
 		log.Fatalf("bus: %v", err)
@@ -139,7 +145,7 @@ func main() {
 		log.Fatal(err)
 	}
 	m := newManager(conn)
-	m.pref64 = pref64
+	m.pref64, m.signs = pref64, signs
 	// Before any connection, whose secrets it gives.
 	if err := m.agent.register(); err != nil {
 		log.Fatalf("secret agent: %v", err)
@@ -191,6 +197,8 @@ func serve(hello *netvmv1.VmMessage, m *manager) error {
 	}
 	m.agent.attach(send, status)
 	defer m.agent.detach()
+	m.signs.attach(send, status)
+	defer m.signs.detach()
 	failed := make(chan error, 1)
 	go func() {
 		for {
@@ -214,6 +222,8 @@ func serve(hello *netvmv1.VmMessage, m *manager) error {
 				}
 			case *netvmv1.HostMessage_Secret:
 				m.agent.answer(b.Secret)
+			case *netvmv1.HostMessage_Signature:
+				m.signs.answer(b.Signature)
 			case *netvmv1.HostMessage_Clock:
 				vminit.SetClock(b.Clock)
 			case *netvmv1.HostMessage_Command:
@@ -271,10 +281,11 @@ func write(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o644)
 }
 
-// start starts a tool of the image, whose output goes to the console; if it
+// start starts a tool of the image, env added to its environment, whose output goes to the console; if it
 // stops, the VM ends and osixia-atoll-agent starts it again.
-func start(path string, args ...string) {
+func start(env []string, path string, args ...string) {
 	cmd := exec.Command(path, args...)
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = vminit.Console(), vminit.Console()
 	if err := cmd.Start(); err != nil {
 		log.Fatalf("%s: %v", path, err)

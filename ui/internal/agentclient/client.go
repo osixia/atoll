@@ -156,6 +156,10 @@ type State struct {
 	// configuration (ARCHITECTURE.md 9, « Réseau privé de l’ordinateur »);
 	// nil without one.
 	Computer *ComputerNetwork `json:"computer,omitempty"`
+	// NetworkCertificate is the certificate of this computer for the
+	// enterprise networks, shown apart from the private networks; nil while
+	// no network asks for it and it has no key.
+	NetworkCertificate *NetworkCertificate `json:"-"`
 }
 
 // ComputerVPNID names the private network of the computer among the
@@ -583,6 +587,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		_, tunnel := uses(v.Uses)
 		c.tunnels = append(c.tunnels, settings.Tunnel{ID: ComputerVPNID, Name: settings.DisplayName(v.Name, ""), Link: v.Link, Failure: v.Failure, Idle: v.Idle, Uses: tunnel})
 	}
+	c.state.NetworkCertificate = networkCertificateOf(response.NetworkCertificate)
 	for _, p := range response.Places {
 		own, tunnel := uses(p.Uses)
 		c.state.Places = append(c.state.Places, Place{ID: p.Id, Name: settings.DisplayName(p.Name, ""), AllowedIPs: p.AllowedIps, DNS: p.Dns, DNSDomains: p.DnsDomains, ProbeURL: p.ProbeUrl, ProbeText: p.ProbeText, ProbeSigner: p.ProbeSigner, ProbeFingerprint: p.ProbeFingerprint, Learned: p.ProbeKey != "", OnSite: p.OnSite, Via: p.Via, Uses: own, Policy: p.Policy, PolicyPublicKey: p.PolicyPublicKey, PolicyPending: p.PolicyPending, PolicyLogin: p.PolicyLogin, PolicyIdentity: p.PolicyIdentity, PolicyCertificate: p.PolicyCertificateRequest != "", PolicyCertificateUntil: p.PolicyCertificateUntil})

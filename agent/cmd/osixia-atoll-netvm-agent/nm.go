@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log"
@@ -21,6 +22,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/p11relay"
 	"github.com/osixia/atoll/agent/internal/wifisec"
 )
 
@@ -105,6 +107,36 @@ func serverAuthority(e *netvmv1.Enterprise) dbus.Variant {
 	return dbus.MakeVariant(append([]byte("file://"+authorities), 0))
 }
 
+// signIn is the 802.1X part of the connection id, Wi-Fi or cable. The
+// certificate of the server must chain to its authority (serverAuthority)
+// and name the domain: a fake access point, or the switch of another network,
+// never receives the password, nor the sign-in of the computer by its
+// certificate.
+func signIn(id string, e *netvmv1.Enterprise) map[string]dbus.Variant {
+	s := map[string]dbus.Variant{
+		"identity":            dbus.MakeVariant(strings.TrimSpace(e.Identity)),
+		"ca-cert":             serverAuthority(e),
+		"domain-suffix-match": dbus.MakeVariant(e.Domain),
+	}
+	if e.Method == netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TLS {
+		// The certificate, and the address of its key, held elsewhere
+		// (sign.go).
+		s["eap"] = dbus.MakeVariant([]string{"tls"})
+		s["client-cert"] = dbus.MakeVariant(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: e.Certificate}))
+		s["private-key"] = dbus.MakeVariant(p11relay.PEM(id))
+		s["private-key-password-flags"] = dbus.MakeVariant(notRequired)
+		return s
+	}
+	methods := phase2[e.Method]
+	s["eap"] = dbus.MakeVariant([]string{methods[0]})
+	s["phase2-auth"] = dbus.MakeVariant(methods[1])
+	s["password-flags"] = dbus.MakeVariant(agentOwned)
+	return s
+}
+
+// notRequired is a secret there is none of (NM_SETTING_SECRET_FLAG_NOT_REQUIRED).
+const notRequired = uint32(0x4)
+
 // agentOwned marks a secret its agent gives (NM_SETTING_SECRET_FLAG_AGENT_OWNED).
 const agentOwned = uint32(0x1)
 
@@ -151,13 +183,15 @@ type manager struct {
 	// agent is the secret agent of NetworkManager; secrets, the secrets
 	// osixia-atoll-agent gave, by connection, while it is given the same
 	// (secrets.go).
-	agent   *secretAgent
+	agent *secretAgent
+	// signs has osixia-atoll-agent sign for the connections by certificate.
+	signs   *signer
 	secrets map[string]*netvmv1.Secret
 }
 
 func newManager(conn *dbus.Conn) *manager {
 	m := &manager{conn: conn, given: map[string]*netvmv1.Connection{}, refused: map[string]bool{}, givenWired: map[string]*netvmv1.Wired{}, wiredRefused: map[string]bool{},
-		wpa3: map[string]bool{}, keyMgmt: map[string]string{}, secrets: map[string]*netvmv1.Secret{}}
+		wpa3: map[string]bool{}, keyMgmt: map[string]string{}, secrets: map[string]*netvmv1.Secret{}, signs: &signer{}}
 	m.agent = &secretAgent{m: m}
 	return m
 }
@@ -229,6 +263,7 @@ func (m *manager) apply(c *netvmv1.Config) error {
 	if wifi := m.devices(deviceWiFi); c.WifiEnabled && (m.config == nil || !m.config.WifiEnabled) && len(wifi) > 0 {
 		m.scanning, m.lastScan, m.scanUntil = true, wifi[0].lastScan, time.Now().Add(scanFor)
 	}
+	m.signs.follow(c)
 	want := map[string]*netvmv1.Connection{}
 	for _, n := range c.Connections {
 		want[n.Id] = n
@@ -321,20 +356,8 @@ func settings(n *netvmv1.Connection, keyMgmt string, strict bool, hostname strin
 			}
 		}
 	case netvmv1.Security_SECURITY_ENTERPRISE:
-		e := n.Enterprise
-		methods := phase2[e.Method]
 		s["802-11-wireless-security"] = map[string]dbus.Variant{"key-mgmt": dbus.MakeVariant("wpa-eap")}
-		// The certificate of the server must chain to its authority
-		// (serverAuthority) and name the domain: a fake access point never
-		// receives the password.
-		s["802-1x"] = map[string]dbus.Variant{
-			"eap":                 dbus.MakeVariant([]string{methods[0]}),
-			"phase2-auth":         dbus.MakeVariant(methods[1]),
-			"identity":            dbus.MakeVariant(strings.TrimSpace(e.Identity)),
-			"password-flags":      dbus.MakeVariant(agentOwned),
-			"ca-cert":             serverAuthority(e),
-			"domain-suffix-match": dbus.MakeVariant(e.Domain),
-		}
+		s["802-1x"] = signIn(n.Id, n.Enterprise)
 	}
 	return s
 }

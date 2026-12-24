@@ -72,6 +72,8 @@ func wiredStatus(e *agentv1.EthernetCard) string {
 		return "Câble débranché"
 	case !e.Enabled:
 		return "Désactivé"
+	case e.Refused && e.Certificate:
+		return "Ce réseau a refusé cet ordinateur. Prévenez l’administrateur."
 	case e.Refused:
 		return "Identifiant refusé par ce réseau"
 	case e.Connected && e.Unreachable:
@@ -80,6 +82,10 @@ func wiredStatus(e *agentv1.EthernetCard) string {
 		return "Connecté · adresse fixe " + e.Address.Address
 	case e.Connected:
 		return "Connecté"
+	case e.NoAddress && e.Certificate:
+		return "Ce réseau n’a pas encore accepté cet ordinateur. Prévenez l’administrateur."
+	case e.Certificate:
+		return "Connexion…"
 	case e.NoAddress:
 		return "Branchée, mais ce réseau ne donne pas d’adresse automatiquement"
 	case e.Identity != "":

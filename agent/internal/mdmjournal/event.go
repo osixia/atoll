@@ -53,6 +53,8 @@ var adminKinds = map[string]mdmreportv1.AdminKind{
 	"admin-code-drawn":                   mdmreportv1.AdminKind_ADMIN_KIND_CODE_DRAWN,
 	"admin-code-replaced":                mdmreportv1.AdminKind_ADMIN_KIND_CODE_REPLACED,
 	"computer-vpn-key-changed":           mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED,
+	"network-key-changed":                mdmreportv1.AdminKind_ADMIN_KIND_NETWORK_KEY_CHANGED,
+	"network-certificate-installed":      mdmreportv1.AdminKind_ADMIN_KIND_NETWORK_CERTIFICATE_INSTALLED,
 	"computer-vpn-certificate-installed": mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED,
 }
 

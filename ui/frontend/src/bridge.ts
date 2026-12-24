@@ -49,7 +49,8 @@ export interface PowerState {
 // organization: a Wi-Fi of the organisation, its password or its server
 // the policy's; imposed, neither changed nor forgotten. noAddress: it
 // accepted the password but gave no address; address, its fixed one.
-export interface Network { id: string; name: string; active: boolean; connecting?: boolean; failed?: boolean; weak?: boolean; forbidden?: boolean; signal: number; bars: number; security: string; saved: boolean; refused: boolean; provided?: EnterpriseServer; organization?: boolean; imposed?: boolean; noAddress?: boolean; address?: EthernetAddress }
+// certificate: joined by the certificate of this computer, nothing asked.
+export interface Network { id: string; name: string; active: boolean; connecting?: boolean; failed?: boolean; weak?: boolean; forbidden?: boolean; signal: number; bars: number; security: string; saved: boolean; refused: boolean; provided?: EnterpriseServer; organization?: boolean; imposed?: boolean; noAddress?: boolean; address?: EthernetAddress; certificate?: boolean }
 // A network this computer joins again without asking, in range or not;
 // secured when it keeps a password or a sign-in, which forgetting it loses.
 export interface SavedNetwork { id: string; name: string; secured: boolean; imposed?: boolean }
@@ -64,6 +65,10 @@ export interface CableAccount { imposed?: boolean; method: EnterpriseMethod; dom
 // ownAuthority without a certificate keeps the one of the policy.
 export interface ServerInput { method: EnterpriseMethod; domain: string; ownAuthority: boolean; certificate: USBFile | null }
 export interface CableAccountInput extends ServerInput { imposed?: boolean }
+// The certificate of this computer for the enterprise networks that ask for
+// one: the request of its key, public, empty without one; until when it holds
+// or held, in Unix seconds, 0 without one.
+export interface NetworkCertificate { state: 'ready' | 'missing' | 'expired' | 'early' | 'otherKey' | 'unsupported' | 'busy' | 'keyLost'; request: string; until: number }
 export interface OrgNetworks { wifis: OrgWiFi[]; cable: CableAccount | null }
 export interface PolicyCatalog { publisher: string; name: string; url: string }
 // password: empty keeps the one osixia-atoll-agent has.
@@ -73,8 +78,9 @@ export interface EnterpriseServer { method: EnterpriseMethod; domain: string }
 export const enterprise = 'Entreprise';
 // Sign-in to an enterprise network. domain names the authentication server,
 // whose certificate the host checks before sending the password.
-export type EnterpriseMethod = 'peap' | 'ttls';
-export interface EnterpriseLogin { method: EnterpriseMethod; identity: string; password: string; domain: string }
+// tls: this computer signs in with its certificate, only by the policy.
+export type EnterpriseMethod = 'peap' | 'ttls' | 'tls';
+export interface EnterpriseLogin { method: Exclude<EnterpriseMethod, 'tls'>; identity: string; password: string; domain: string }
 // A network typed by its name (« Autre réseau »), masked or out of range.
 export interface OtherWiFi { name: string; hidden: boolean; password: string; enterprise: EnterpriseLogin | null }
 export interface Audio { volume: number; muted: boolean; revision: number }
@@ -88,7 +94,7 @@ export interface EthernetAddress { address: string; mask: string; gateway: strin
 // network VM; noAddress: plugged in, no address from the network, asksLogin
 // when it asked for an account; identity, the account, without its password.
 export interface EthernetInterface { name: string; connection: string; status: string; connected: boolean; enabled: boolean; carrier: boolean; managed: boolean; canToggle: boolean; usb?: boolean; relayed?: boolean; forbidden?: boolean;
-  canConfigure?: boolean; noAddress?: boolean; asksLogin?: boolean; address?: EthernetAddress; identity?: string; refused?: boolean; unreachable?: boolean }
+  canConfigure?: boolean; noAddress?: boolean; asksLogin?: boolean; address?: EthernetAddress; identity?: string; refused?: boolean; unreachable?: boolean; certificate?: boolean }
 // internal: directly, the computer proved at the office; away: a connection for the office only, the computer elsewhere.
 export type Link = 'off' | 'connecting' | 'failed' | 'on' | 'internal' | 'away';
 export type Probe = '' | 'reachable' | 'unreachable';
@@ -472,6 +478,7 @@ export interface State {
   // When the end of the certificate of this computer in a private network is told, in days before it: soon, very soon.
   certificateNotice?: {soon: number; verySoon: number};
   orgNetworks?: OrgNetworks;
+  networkCertificate?: NetworkCertificate;
   appearanceImposed?: {batteryPercentage: boolean; wavesHidden: boolean; wavesStill: boolean; homeCards: boolean; background: boolean; colors: string[]; icons: string[]};
   // The airplane mode: the Wi-Fi and the Bluetooth off, back as they were after.
   airplane: boolean;
@@ -828,6 +835,9 @@ interface API {
   // A new key of the computer for that network, in place of the former: no
   // Internet for the computer until its server knows it.
   ChangeComputerVPNKey(): Promise<void>;
+  SaveNetworkRequest(device: string): Promise<string>;
+  InstallNetworkCertificate(certificate: USBFile): Promise<void>;
+  ChangeNetworkKey(): Promise<void>;
   SaveOrgVPNRequest(key: string, device: string): Promise<string>;
   ReadExportOptions(administratorCode:string,people:string[]): Promise<TransferSelection>;
   DuplicatePerson(source: string, selection: TransferSelection, administratorCode: string, closeIslets: boolean): Promise<PolicyImport>;

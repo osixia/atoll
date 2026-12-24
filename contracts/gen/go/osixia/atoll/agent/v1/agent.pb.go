@@ -639,6 +639,15 @@ const (
 	Action_ACTION_RETURN_SYSTEM Action = 260
 	// Withdraws that return while the computer has not restarted.
 	Action_ACTION_WITHDRAW_SYSTEM_RETURN Action = 261
+	// Reserved (administrator mode): the certificate of this computer for the
+	// enterprise networks (ARCHITECTURE.md 9.5, « Certificat de
+	// l’ordinateur »). The request of its key, made if there is none, written
+	// on the key usb_device (usb_files gives its file); the certificate
+	// usb_file installed; a new key in place of the former, forgotten with
+	// the certificate installed.
+	Action_ACTION_SAVE_NETWORK_REQUEST        Action = 280
+	Action_ACTION_INSTALL_NETWORK_CERTIFICATE Action = 281
+	Action_ACTION_CHANGE_NETWORK_KEY          Action = 282
 )
 
 // Enum value maps for Action.
@@ -834,6 +843,9 @@ var (
 		240: "ACTION_USB_AUTHORITY",
 		260: "ACTION_RETURN_SYSTEM",
 		261: "ACTION_WITHDRAW_SYSTEM_RETURN",
+		280: "ACTION_SAVE_NETWORK_REQUEST",
+		281: "ACTION_INSTALL_NETWORK_CERTIFICATE",
+		282: "ACTION_CHANGE_NETWORK_KEY",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":                  0,
@@ -1026,6 +1038,9 @@ var (
 		"ACTION_USB_AUTHORITY":                240,
 		"ACTION_RETURN_SYSTEM":                260,
 		"ACTION_WITHDRAW_SYSTEM_RETURN":       261,
+		"ACTION_SAVE_NETWORK_REQUEST":         280,
+		"ACTION_INSTALL_NETWORK_CERTIFICATE":  281,
+		"ACTION_CHANGE_NETWORK_KEY":           282,
 	}
 )
 
@@ -1056,12 +1071,87 @@ func (Action) EnumDescriptor() ([]byte, []int) {
 	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{0}
 }
 
+type NetworkCertificateState int32
+
+const (
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_UNSPECIFIED NetworkCertificateState = 0
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_READY       NetworkCertificateState = 1
+	// No certificate of the key yet.
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_MISSING NetworkCertificateState = 2
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_EXPIRED NetworkCertificateState = 3
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_EARLY   NetworkCertificateState = 4
+	// The certificate given is that of another key.
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_OTHER_KEY NetworkCertificateState = 5
+	// No TPM this computer can use: such networks are not joined.
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_UNSUPPORTED NetworkCertificateState = 6
+	// The TPM does not answer for now, or the first start is not over.
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_BUSY NetworkCertificateState = 7
+	// The key was lost with the TPM that held it: another one is to be made.
+	NetworkCertificateState_NETWORK_CERTIFICATE_STATE_KEY_LOST NetworkCertificateState = 8
+)
+
+// Enum value maps for NetworkCertificateState.
+var (
+	NetworkCertificateState_name = map[int32]string{
+		0: "NETWORK_CERTIFICATE_STATE_UNSPECIFIED",
+		1: "NETWORK_CERTIFICATE_STATE_READY",
+		2: "NETWORK_CERTIFICATE_STATE_MISSING",
+		3: "NETWORK_CERTIFICATE_STATE_EXPIRED",
+		4: "NETWORK_CERTIFICATE_STATE_EARLY",
+		5: "NETWORK_CERTIFICATE_STATE_OTHER_KEY",
+		6: "NETWORK_CERTIFICATE_STATE_UNSUPPORTED",
+		7: "NETWORK_CERTIFICATE_STATE_BUSY",
+		8: "NETWORK_CERTIFICATE_STATE_KEY_LOST",
+	}
+	NetworkCertificateState_value = map[string]int32{
+		"NETWORK_CERTIFICATE_STATE_UNSPECIFIED": 0,
+		"NETWORK_CERTIFICATE_STATE_READY":       1,
+		"NETWORK_CERTIFICATE_STATE_MISSING":     2,
+		"NETWORK_CERTIFICATE_STATE_EXPIRED":     3,
+		"NETWORK_CERTIFICATE_STATE_EARLY":       4,
+		"NETWORK_CERTIFICATE_STATE_OTHER_KEY":   5,
+		"NETWORK_CERTIFICATE_STATE_UNSUPPORTED": 6,
+		"NETWORK_CERTIFICATE_STATE_BUSY":        7,
+		"NETWORK_CERTIFICATE_STATE_KEY_LOST":    8,
+	}
+)
+
+func (x NetworkCertificateState) Enum() *NetworkCertificateState {
+	p := new(NetworkCertificateState)
+	*p = x
+	return p
+}
+
+func (x NetworkCertificateState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (NetworkCertificateState) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[1].Descriptor()
+}
+
+func (NetworkCertificateState) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[1]
+}
+
+func (x NetworkCertificateState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use NetworkCertificateState.Descriptor instead.
+func (NetworkCertificateState) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{1}
+}
+
 type EnterpriseMethod int32
 
 const (
 	EnterpriseMethod_ENTERPRISE_METHOD_UNSPECIFIED EnterpriseMethod = 0
 	EnterpriseMethod_ENTERPRISE_METHOD_PEAP        EnterpriseMethod = 1
 	EnterpriseMethod_ENTERPRISE_METHOD_TTLS        EnterpriseMethod = 2
+	// By the certificate of this computer, given by the policy alone: refused
+	// in a WifiLogin or a WiredSettings.
+	EnterpriseMethod_ENTERPRISE_METHOD_TLS EnterpriseMethod = 3
 )
 
 // Enum value maps for EnterpriseMethod.
@@ -1070,11 +1160,13 @@ var (
 		0: "ENTERPRISE_METHOD_UNSPECIFIED",
 		1: "ENTERPRISE_METHOD_PEAP",
 		2: "ENTERPRISE_METHOD_TTLS",
+		3: "ENTERPRISE_METHOD_TLS",
 	}
 	EnterpriseMethod_value = map[string]int32{
 		"ENTERPRISE_METHOD_UNSPECIFIED": 0,
 		"ENTERPRISE_METHOD_PEAP":        1,
 		"ENTERPRISE_METHOD_TTLS":        2,
+		"ENTERPRISE_METHOD_TLS":         3,
 	}
 )
 
@@ -1089,11 +1181,11 @@ func (x EnterpriseMethod) String() string {
 }
 
 func (EnterpriseMethod) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[1].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[2].Descriptor()
 }
 
 func (EnterpriseMethod) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[1]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[2]
 }
 
 func (x EnterpriseMethod) Number() protoreflect.EnumNumber {
@@ -1102,7 +1194,7 @@ func (x EnterpriseMethod) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EnterpriseMethod.Descriptor instead.
 func (EnterpriseMethod) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{1}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{2}
 }
 
 type WifiSecurity int32
@@ -1145,11 +1237,11 @@ func (x WifiSecurity) String() string {
 }
 
 func (WifiSecurity) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[2].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[3].Descriptor()
 }
 
 func (WifiSecurity) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[2]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[3]
 }
 
 func (x WifiSecurity) Number() protoreflect.EnumNumber {
@@ -1158,7 +1250,7 @@ func (x WifiSecurity) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WifiSecurity.Descriptor instead.
 func (WifiSecurity) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{3}
 }
 
 type Connectivity int32
@@ -1204,11 +1296,11 @@ func (x Connectivity) String() string {
 }
 
 func (Connectivity) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[3].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[4].Descriptor()
 }
 
 func (Connectivity) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[3]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[4]
 }
 
 func (x Connectivity) Number() protoreflect.EnumNumber {
@@ -1217,7 +1309,7 @@ func (x Connectivity) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Connectivity.Descriptor instead.
 func (Connectivity) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 // Reach is where a connection works (ARCHITECTURE.md 9.2): everywhere by
@@ -1257,11 +1349,11 @@ func (x Reach) String() string {
 }
 
 func (Reach) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[4].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[5].Descriptor()
 }
 
 func (Reach) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[4]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[5]
 }
 
 func (x Reach) Number() protoreflect.EnumNumber {
@@ -1270,7 +1362,7 @@ func (x Reach) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Reach.Descriptor instead.
 func (Reach) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 // ErrorCode tells the interface what to do with an error, whose text stays
@@ -1330,11 +1422,11 @@ func (x ErrorCode) String() string {
 }
 
 func (ErrorCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[5].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[6].Descriptor()
 }
 
 func (ErrorCode) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[5]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[6]
 }
 
 func (x ErrorCode) Number() protoreflect.EnumNumber {
@@ -1343,7 +1435,7 @@ func (x ErrorCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ErrorCode.Descriptor instead.
 func (ErrorCode) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
 // ErrorField is the value of a form refused, which the interface shows the
@@ -1435,11 +1527,11 @@ func (x ErrorField) String() string {
 }
 
 func (ErrorField) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[6].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[7].Descriptor()
 }
 
 func (ErrorField) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[6]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[7]
 }
 
 func (x ErrorField) Number() protoreflect.EnumNumber {
@@ -1448,7 +1540,7 @@ func (x ErrorField) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ErrorField.Descriptor instead.
 func (ErrorField) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
 type HostWifiRefusal int32
@@ -1486,11 +1578,11 @@ func (x HostWifiRefusal) String() string {
 }
 
 func (HostWifiRefusal) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[7].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[8].Descriptor()
 }
 
 func (HostWifiRefusal) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[7]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[8]
 }
 
 func (x HostWifiRefusal) Number() protoreflect.EnumNumber {
@@ -1499,7 +1591,7 @@ func (x HostWifiRefusal) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HostWifiRefusal.Descriptor instead.
 func (HostWifiRefusal) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 // OrganizationView is what the MDM of the organisation is given of this
@@ -1538,11 +1630,11 @@ func (x OrganizationView) String() string {
 }
 
 func (OrganizationView) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[8].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[9].Descriptor()
 }
 
 func (OrganizationView) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[8]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[9]
 }
 
 func (x OrganizationView) Number() protoreflect.EnumNumber {
@@ -1551,7 +1643,7 @@ func (x OrganizationView) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use OrganizationView.Descriptor instead.
 func (OrganizationView) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 type EnrollmentStep int32
@@ -1597,11 +1689,11 @@ func (x EnrollmentStep) String() string {
 }
 
 func (EnrollmentStep) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[9].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[10].Descriptor()
 }
 
 func (EnrollmentStep) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[9]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[10]
 }
 
 func (x EnrollmentStep) Number() protoreflect.EnumNumber {
@@ -1610,7 +1702,7 @@ func (x EnrollmentStep) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EnrollmentStep.Descriptor instead.
 func (EnrollmentStep) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 // FirmwareProtection is one protection read.
@@ -1653,11 +1745,11 @@ func (x FirmwareProtection) String() string {
 }
 
 func (FirmwareProtection) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[10].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[11].Descriptor()
 }
 
 func (FirmwareProtection) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[10]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[11]
 }
 
 func (x FirmwareProtection) Number() protoreflect.EnumNumber {
@@ -1666,7 +1758,7 @@ func (x FirmwareProtection) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FirmwareProtection.Descriptor instead.
 func (FirmwareProtection) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 type PilotIsletState int32
@@ -1710,11 +1802,11 @@ func (x PilotIsletState) String() string {
 }
 
 func (PilotIsletState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[11].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[12].Descriptor()
 }
 
 func (PilotIsletState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[11]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[12]
 }
 
 func (x PilotIsletState) Number() protoreflect.EnumNumber {
@@ -1723,7 +1815,7 @@ func (x PilotIsletState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PilotIsletState.Descriptor instead.
 func (PilotIsletState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 // Installation is how Osixia Atoll is installed (ARCHITECTURE.md 2.1 and
@@ -1763,11 +1855,11 @@ func (x Installation) String() string {
 }
 
 func (Installation) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[12].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[13].Descriptor()
 }
 
 func (Installation) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[12]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[13]
 }
 
 func (x Installation) Number() protoreflect.EnumNumber {
@@ -1776,7 +1868,7 @@ func (x Installation) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Installation.Descriptor instead.
 func (Installation) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 // HeldFunction is what a system VM may hold instead of the computer. The
@@ -1821,11 +1913,11 @@ func (x HeldFunction) String() string {
 }
 
 func (HeldFunction) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[13].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[14].Descriptor()
 }
 
 func (HeldFunction) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[13]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[14]
 }
 
 func (x HeldFunction) Number() protoreflect.EnumNumber {
@@ -1834,7 +1926,7 @@ func (x HeldFunction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HeldFunction.Descriptor instead.
 func (HeldFunction) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 // A group of functions changed together by one switch of the page
@@ -1874,11 +1966,11 @@ func (x ProtectionGroup) String() string {
 }
 
 func (ProtectionGroup) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[14].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[15].Descriptor()
 }
 
 func (ProtectionGroup) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[14]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[15]
 }
 
 func (x ProtectionGroup) Number() protoreflect.EnumNumber {
@@ -1887,7 +1979,7 @@ func (x ProtectionGroup) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ProtectionGroup.Descriptor instead.
 func (ProtectionGroup) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 type Holder int32
@@ -1923,11 +2015,11 @@ func (x Holder) String() string {
 }
 
 func (Holder) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[15].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[16].Descriptor()
 }
 
 func (Holder) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[15]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[16]
 }
 
 func (x Holder) Number() protoreflect.EnumNumber {
@@ -1936,7 +2028,7 @@ func (x Holder) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Holder.Descriptor instead.
 func (Holder) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 // Why some USB sockets stay on the computer.
@@ -1979,11 +2071,11 @@ func (x UnprotectedReason) String() string {
 }
 
 func (UnprotectedReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[16].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[17].Descriptor()
 }
 
 func (UnprotectedReason) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[16]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[17]
 }
 
 func (x UnprotectedReason) Number() protoreflect.EnumNumber {
@@ -1992,7 +2084,7 @@ func (x UnprotectedReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UnprotectedReason.Descriptor instead.
 func (UnprotectedReason) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 type DiagnosticState int32
@@ -2040,11 +2132,11 @@ func (x DiagnosticState) String() string {
 }
 
 func (DiagnosticState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[17].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[18].Descriptor()
 }
 
 func (DiagnosticState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[17]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[18]
 }
 
 func (x DiagnosticState) Number() protoreflect.EnumNumber {
@@ -2053,7 +2145,7 @@ func (x DiagnosticState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DiagnosticState.Descriptor instead.
 func (DiagnosticState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 // LendState is where the lending of a device to the computer stands.
@@ -2108,11 +2200,11 @@ func (x LendState) String() string {
 }
 
 func (LendState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[18].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[19].Descriptor()
 }
 
 func (LendState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[18]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[19]
 }
 
 func (x LendState) Number() protoreflect.EnumNumber {
@@ -2121,7 +2213,7 @@ func (x LendState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use LendState.Descriptor instead.
 func (LendState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 // InputState is whether the keyboards and mice of a device reach the host:
@@ -2163,11 +2255,11 @@ func (x InputState) String() string {
 }
 
 func (InputState) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[19].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[20].Descriptor()
 }
 
 func (InputState) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[19]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[20]
 }
 
 func (x InputState) Number() protoreflect.EnumNumber {
@@ -2176,7 +2268,7 @@ func (x InputState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use InputState.Descriptor instead.
 func (InputState) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 // FileKind is what a file taken from a storage device is for.
@@ -2250,11 +2342,11 @@ func (x FileKind) String() string {
 }
 
 func (FileKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[20].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[21].Descriptor()
 }
 
 func (FileKind) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[20]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[21]
 }
 
 func (x FileKind) Number() protoreflect.EnumNumber {
@@ -2263,7 +2355,7 @@ func (x FileKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileKind.Descriptor instead.
 func (FileKind) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 type IsletUpdatePlan_Decision int32
@@ -2309,11 +2401,11 @@ func (x IsletUpdatePlan_Decision) String() string {
 }
 
 func (IsletUpdatePlan_Decision) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[21].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[22].Descriptor()
 }
 
 func (IsletUpdatePlan_Decision) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[21]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[22]
 }
 
 func (x IsletUpdatePlan_Decision) Number() protoreflect.EnumNumber {
@@ -2322,7 +2414,7 @@ func (x IsletUpdatePlan_Decision) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IsletUpdatePlan_Decision.Descriptor instead.
 func (IsletUpdatePlan_Decision) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{15, 0}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{16, 0}
 }
 
 type StorageRoom_Level int32
@@ -2360,11 +2452,11 @@ func (x StorageRoom_Level) String() string {
 }
 
 func (StorageRoom_Level) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[22].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[23].Descriptor()
 }
 
 func (StorageRoom_Level) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[22]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[23]
 }
 
 func (x StorageRoom_Level) Number() protoreflect.EnumNumber {
@@ -2373,7 +2465,7 @@ func (x StorageRoom_Level) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StorageRoom_Level.Descriptor instead.
 func (StorageRoom_Level) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{35, 0}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{36, 0}
 }
 
 type StationLock_Phase int32
@@ -2418,11 +2510,11 @@ func (x StationLock_Phase) String() string {
 }
 
 func (StationLock_Phase) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[23].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[24].Descriptor()
 }
 
 func (StationLock_Phase) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[23]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[24]
 }
 
 func (x StationLock_Phase) Number() protoreflect.EnumNumber {
@@ -2431,7 +2523,7 @@ func (x StationLock_Phase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StationLock_Phase.Descriptor instead.
 func (StationLock_Phase) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{45, 0}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{46, 0}
 }
 
 type SecurityKeyCheck_Plugged int32
@@ -2471,11 +2563,11 @@ func (x SecurityKeyCheck_Plugged) String() string {
 }
 
 func (SecurityKeyCheck_Plugged) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[24].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[25].Descriptor()
 }
 
 func (SecurityKeyCheck_Plugged) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[24]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[25]
 }
 
 func (x SecurityKeyCheck_Plugged) Number() protoreflect.EnumNumber {
@@ -2484,7 +2576,7 @@ func (x SecurityKeyCheck_Plugged) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SecurityKeyCheck_Plugged.Descriptor instead.
 func (SecurityKeyCheck_Plugged) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{48, 0}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{49, 0}
 }
 
 type FileSendState_Outcome int32
@@ -2542,11 +2634,11 @@ func (x FileSendState_Outcome) String() string {
 }
 
 func (FileSendState_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[25].Descriptor()
+	return file_osixia_atoll_agent_v1_agent_proto_enumTypes[26].Descriptor()
 }
 
 func (FileSendState_Outcome) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[25]
+	return &file_osixia_atoll_agent_v1_agent_proto_enumTypes[26]
 }
 
 func (x FileSendState_Outcome) Number() protoreflect.EnumNumber {
@@ -2555,7 +2647,7 @@ func (x FileSendState_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileSendState_Outcome.Descriptor instead.
 func (FileSendState_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{72, 0}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{73, 0}
 }
 
 // Request is a bounded local user intention, never an OS command or path.
@@ -4181,6 +4273,71 @@ func (x *PointerSettings) GetDisableWithMouse() bool {
 	return false
 }
 
+// NetworkCertificate is the certificate of this computer for the enterprise
+// networks that ask for one: never its key, which stays in its TPM.
+type NetworkCertificate struct {
+	state protoimpl.MessageState  `protogen:"open.v1"`
+	State NetworkCertificateState `protobuf:"varint,1,opt,name=state,proto3,enum=osixia.atoll.agent.v1.NetworkCertificateState" json:"state,omitempty"`
+	// The request of its key, in PEM, public; empty without a key.
+	Request string `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	// Until when the certificate to use holds, or held, Unix seconds; 0
+	// without one.
+	Until         int64 `protobuf:"varint,3,opt,name=until,proto3" json:"until,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NetworkCertificate) Reset() {
+	*x = NetworkCertificate{}
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NetworkCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NetworkCertificate) ProtoMessage() {}
+
+func (x *NetworkCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NetworkCertificate.ProtoReflect.Descriptor instead.
+func (*NetworkCertificate) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *NetworkCertificate) GetState() NetworkCertificateState {
+	if x != nil {
+		return x.State
+	}
+	return NetworkCertificateState_NETWORK_CERTIFICATE_STATE_UNSPECIFIED
+}
+
+func (x *NetworkCertificate) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *NetworkCertificate) GetUntil() int64 {
+	if x != nil {
+		return x.Until
+	}
+	return 0
+}
+
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
 type IsletUpdateCandidate struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -4205,7 +4362,7 @@ type IsletUpdateCandidate struct {
 
 func (x *IsletUpdateCandidate) Reset() {
 	*x = IsletUpdateCandidate{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4217,7 +4374,7 @@ func (x *IsletUpdateCandidate) String() string {
 func (*IsletUpdateCandidate) ProtoMessage() {}
 
 func (x *IsletUpdateCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4230,7 +4387,7 @@ func (x *IsletUpdateCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletUpdateCandidate.ProtoReflect.Descriptor instead.
 func (*IsletUpdateCandidate) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *IsletUpdateCandidate) GetEnvironment() string {
@@ -4315,7 +4472,7 @@ type IsletPrevious struct {
 
 func (x *IsletPrevious) Reset() {
 	*x = IsletPrevious{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4327,7 +4484,7 @@ func (x *IsletPrevious) String() string {
 func (*IsletPrevious) ProtoMessage() {}
 
 func (x *IsletPrevious) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4340,7 +4497,7 @@ func (x *IsletPrevious) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletPrevious.ProtoReflect.Descriptor instead.
 func (*IsletPrevious) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *IsletPrevious) GetEnvironment() string {
@@ -4389,7 +4546,7 @@ type SignedCatalog struct {
 
 func (x *SignedCatalog) Reset() {
 	*x = SignedCatalog{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4401,7 +4558,7 @@ func (x *SignedCatalog) String() string {
 func (*SignedCatalog) ProtoMessage() {}
 
 func (x *SignedCatalog) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4414,7 +4571,7 @@ func (x *SignedCatalog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignedCatalog.ProtoReflect.Descriptor instead.
 func (*SignedCatalog) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SignedCatalog) GetCatalog() []byte {
@@ -4445,7 +4602,7 @@ type IsletUpdateOffer struct {
 
 func (x *IsletUpdateOffer) Reset() {
 	*x = IsletUpdateOffer{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4457,7 +4614,7 @@ func (x *IsletUpdateOffer) String() string {
 func (*IsletUpdateOffer) ProtoMessage() {}
 
 func (x *IsletUpdateOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4470,7 +4627,7 @@ func (x *IsletUpdateOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletUpdateOffer.ProtoReflect.Descriptor instead.
 func (*IsletUpdateOffer) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *IsletUpdateOffer) GetEnvironment() string {
@@ -4512,7 +4669,7 @@ type SystemInstall struct {
 
 func (x *SystemInstall) Reset() {
 	*x = SystemInstall{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4524,7 +4681,7 @@ func (x *SystemInstall) String() string {
 func (*SystemInstall) ProtoMessage() {}
 
 func (x *SystemInstall) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4537,7 +4694,7 @@ func (x *SystemInstall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemInstall.ProtoReflect.Descriptor instead.
 func (*SystemInstall) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SystemInstall) GetUntilUnix() int64 {
@@ -4598,7 +4755,7 @@ type IsletUpdatePlan struct {
 
 func (x *IsletUpdatePlan) Reset() {
 	*x = IsletUpdatePlan{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4610,7 +4767,7 @@ func (x *IsletUpdatePlan) String() string {
 func (*IsletUpdatePlan) ProtoMessage() {}
 
 func (x *IsletUpdatePlan) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4623,7 +4780,7 @@ func (x *IsletUpdatePlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletUpdatePlan.ProtoReflect.Descriptor instead.
 func (*IsletUpdatePlan) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *IsletUpdatePlan) GetDecision() IsletUpdatePlan_Decision {
@@ -4756,7 +4913,7 @@ type GuestUpdate struct {
 
 func (x *GuestUpdate) Reset() {
 	*x = GuestUpdate{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4768,7 +4925,7 @@ func (x *GuestUpdate) String() string {
 func (*GuestUpdate) ProtoMessage() {}
 
 func (x *GuestUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4781,7 +4938,7 @@ func (x *GuestUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuestUpdate.ProtoReflect.Descriptor instead.
 func (*GuestUpdate) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GuestUpdate) GetDestination() string {
@@ -4819,7 +4976,7 @@ type ClipboardSend struct {
 
 func (x *ClipboardSend) Reset() {
 	*x = ClipboardSend{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4831,7 +4988,7 @@ func (x *ClipboardSend) String() string {
 func (*ClipboardSend) ProtoMessage() {}
 
 func (x *ClipboardSend) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4844,7 +5001,7 @@ func (x *ClipboardSend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipboardSend.ProtoReflect.Descriptor instead.
 func (*ClipboardSend) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ClipboardSend) GetSource() string {
@@ -4895,7 +5052,7 @@ type WifiLogin struct {
 
 func (x *WifiLogin) Reset() {
 	*x = WifiLogin{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4907,7 +5064,7 @@ func (x *WifiLogin) String() string {
 func (*WifiLogin) ProtoMessage() {}
 
 func (x *WifiLogin) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4920,7 +5077,7 @@ func (x *WifiLogin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WifiLogin.ProtoReflect.Descriptor instead.
 func (*WifiLogin) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *WifiLogin) GetSsid() []byte {
@@ -4972,7 +5129,7 @@ type EnterpriseLogin struct {
 
 func (x *EnterpriseLogin) Reset() {
 	*x = EnterpriseLogin{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4984,7 +5141,7 @@ func (x *EnterpriseLogin) String() string {
 func (*EnterpriseLogin) ProtoMessage() {}
 
 func (x *EnterpriseLogin) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4997,7 +5154,7 @@ func (x *EnterpriseLogin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnterpriseLogin.ProtoReflect.Descriptor instead.
 func (*EnterpriseLogin) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *EnterpriseLogin) GetMethod() EnterpriseMethod {
@@ -5051,7 +5208,7 @@ type NetworkVm struct {
 
 func (x *NetworkVm) Reset() {
 	*x = NetworkVm{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5063,7 +5220,7 @@ func (x *NetworkVm) String() string {
 func (*NetworkVm) ProtoMessage() {}
 
 func (x *NetworkVm) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5076,7 +5233,7 @@ func (x *NetworkVm) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkVm.ProtoReflect.Descriptor instead.
 func (*NetworkVm) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *NetworkVm) GetConnected() bool {
@@ -5179,14 +5336,17 @@ type WifiNetwork struct {
 	// sign-in: the interface asks for a fixed one.
 	NoAddress bool `protobuf:"varint,13,opt,name=no_address,json=noAddress,proto3" json:"no_address,omitempty"`
 	// The fixed address of the saved network, none for the automatic.
-	Address       *WiredAddress `protobuf:"bytes,14,opt,name=address,proto3" json:"address,omitempty"`
+	Address *WiredAddress `protobuf:"bytes,14,opt,name=address,proto3" json:"address,omitempty"`
+	// Joined by the certificate of this computer (policy, method tls):
+	// nothing to ask the person.
+	Certificate   bool `protobuf:"varint,100,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WifiNetwork) Reset() {
 	*x = WifiNetwork{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5198,7 +5358,7 @@ func (x *WifiNetwork) String() string {
 func (*WifiNetwork) ProtoMessage() {}
 
 func (x *WifiNetwork) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5211,7 +5371,7 @@ func (x *WifiNetwork) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WifiNetwork.ProtoReflect.Descriptor instead.
 func (*WifiNetwork) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{21}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *WifiNetwork) GetSsid() []byte {
@@ -5312,6 +5472,13 @@ func (x *WifiNetwork) GetAddress() *WiredAddress {
 	return nil
 }
 
+func (x *WifiNetwork) GetCertificate() bool {
+	if x != nil {
+		return x.Certificate
+	}
+	return false
+}
+
 // SavedWifi is a network joined again without asking; secured when it
 // keeps a password or an account, which forgetting it loses.
 type SavedWifi struct {
@@ -5327,7 +5494,7 @@ type SavedWifi struct {
 
 func (x *SavedWifi) Reset() {
 	*x = SavedWifi{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5339,7 +5506,7 @@ func (x *SavedWifi) String() string {
 func (*SavedWifi) ProtoMessage() {}
 
 func (x *SavedWifi) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5352,7 +5519,7 @@ func (x *SavedWifi) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavedWifi.ProtoReflect.Descriptor instead.
 func (*SavedWifi) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{22}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SavedWifi) GetId() string {
@@ -5411,14 +5578,17 @@ type EthernetCard struct {
 	Refused bool `protobuf:"varint,12,opt,name=refused,proto3" json:"refused,omitempty"`
 	// A fixed address is in use, and the network does not reach Internet by
 	// it: the address may be that of another network.
-	Unreachable   bool `protobuf:"varint,13,opt,name=unreachable,proto3" json:"unreachable,omitempty"`
+	Unreachable bool `protobuf:"varint,13,opt,name=unreachable,proto3" json:"unreachable,omitempty"`
+	// Its network asked it to sign in, which it does by the certificate of
+	// this computer (policy, method tls): nothing to ask the person.
+	Certificate   bool `protobuf:"varint,100,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EthernetCard) Reset() {
 	*x = EthernetCard{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5430,7 +5600,7 @@ func (x *EthernetCard) String() string {
 func (*EthernetCard) ProtoMessage() {}
 
 func (x *EthernetCard) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5443,7 +5613,7 @@ func (x *EthernetCard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EthernetCard.ProtoReflect.Descriptor instead.
 func (*EthernetCard) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{23}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *EthernetCard) GetMac() string {
@@ -5537,6 +5707,13 @@ func (x *EthernetCard) GetUnreachable() bool {
 	return false
 }
 
+func (x *EthernetCard) GetCertificate() bool {
+	if x != nil {
+		return x.Certificate
+	}
+	return false
+}
+
 // WiredAddress is a fixed IPv4 address, as the person writes it: the mask
 // as a length (24 or /24) or dotted (255.255.255.0); the agent checks it.
 type WiredAddress struct {
@@ -5553,7 +5730,7 @@ type WiredAddress struct {
 
 func (x *WiredAddress) Reset() {
 	*x = WiredAddress{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5565,7 +5742,7 @@ func (x *WiredAddress) String() string {
 func (*WiredAddress) ProtoMessage() {}
 
 func (x *WiredAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5578,7 +5755,7 @@ func (x *WiredAddress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WiredAddress.ProtoReflect.Descriptor instead.
 func (*WiredAddress) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{24}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WiredAddress) GetAddress() string {
@@ -5625,7 +5802,7 @@ type WiredSettings struct {
 
 func (x *WiredSettings) Reset() {
 	*x = WiredSettings{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[25]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5637,7 +5814,7 @@ func (x *WiredSettings) String() string {
 func (*WiredSettings) ProtoMessage() {}
 
 func (x *WiredSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[25]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5650,7 +5827,7 @@ func (x *WiredSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WiredSettings.ProtoReflect.Descriptor instead.
 func (*WiredSettings) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{25}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *WiredSettings) GetAddress() *WiredAddress {
@@ -5752,7 +5929,7 @@ type Vpn struct {
 
 func (x *Vpn) Reset() {
 	*x = Vpn{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[26]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5764,7 +5941,7 @@ func (x *Vpn) String() string {
 func (*Vpn) ProtoMessage() {}
 
 func (x *Vpn) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[26]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5777,7 +5954,7 @@ func (x *Vpn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Vpn.ProtoReflect.Descriptor instead.
 func (*Vpn) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{26}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Vpn) GetId() string {
@@ -6012,7 +6189,7 @@ type Ikev2 struct {
 
 func (x *Ikev2) Reset() {
 	*x = Ikev2{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[27]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6024,7 +6201,7 @@ func (x *Ikev2) String() string {
 func (*Ikev2) ProtoMessage() {}
 
 func (x *Ikev2) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[27]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6037,7 +6214,7 @@ func (x *Ikev2) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ikev2.ProtoReflect.Descriptor instead.
 func (*Ikev2) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{27}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Ikev2) GetServerId() string {
@@ -6124,7 +6301,7 @@ type IkeAlgorithms struct {
 
 func (x *IkeAlgorithms) Reset() {
 	*x = IkeAlgorithms{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[28]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6136,7 +6313,7 @@ func (x *IkeAlgorithms) String() string {
 func (*IkeAlgorithms) ProtoMessage() {}
 
 func (x *IkeAlgorithms) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[28]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6149,7 +6326,7 @@ func (x *IkeAlgorithms) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IkeAlgorithms.ProtoReflect.Descriptor instead.
 func (*IkeAlgorithms) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{28}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *IkeAlgorithms) GetIke() []string {
@@ -6230,7 +6407,7 @@ type Place struct {
 
 func (x *Place) Reset() {
 	*x = Place{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[29]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6242,7 +6419,7 @@ func (x *Place) String() string {
 func (*Place) ProtoMessage() {}
 
 func (x *Place) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[29]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6255,7 +6432,7 @@ func (x *Place) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Place.ProtoReflect.Descriptor instead.
 func (*Place) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{29}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Place) GetId() string {
@@ -6450,7 +6627,7 @@ type Use struct {
 
 func (x *Use) Reset() {
 	*x = Use{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[30]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6462,7 +6639,7 @@ func (x *Use) String() string {
 func (*Use) ProtoMessage() {}
 
 func (x *Use) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[30]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6475,7 +6652,7 @@ func (x *Use) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Use.ProtoReflect.Descriptor instead.
 func (*Use) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{30}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Use) GetEnvironment() string {
@@ -6512,7 +6689,7 @@ type HostWifi struct {
 
 func (x *HostWifi) Reset() {
 	*x = HostWifi{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[31]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6524,7 +6701,7 @@ func (x *HostWifi) String() string {
 func (*HostWifi) ProtoMessage() {}
 
 func (x *HostWifi) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[31]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6537,7 +6714,7 @@ func (x *HostWifi) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostWifi.ProtoReflect.Descriptor instead.
 func (*HostWifi) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{31}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *HostWifi) GetSsid() []byte {
@@ -6862,14 +7039,17 @@ type Response struct {
 	// state. Never among vpns, the connections of the person; its id empty.
 	ComputerVpn *Vpn `protobuf:"bytes,182,opt,name=computer_vpn,json=computerVpn,proto3" json:"computer_vpn,omitempty"`
 	// The authority read (ACTION_USB_AUTHORITY), one certificate in PEM.
-	UsbAuthority  string `protobuf:"bytes,190,opt,name=usb_authority,json=usbAuthority,proto3" json:"usb_authority,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	UsbAuthority string `protobuf:"bytes,190,opt,name=usb_authority,json=usbAuthority,proto3" json:"usb_authority,omitempty"`
+	// The certificate of this computer for the enterprise networks, absent
+	// while no network asks for it and it has no key.
+	NetworkCertificate *NetworkCertificate `protobuf:"bytes,280,opt,name=network_certificate,json=networkCertificate,proto3" json:"network_certificate,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Response) Reset() {
 	*x = Response{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[32]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6881,7 +7061,7 @@ func (x *Response) String() string {
 func (*Response) ProtoMessage() {}
 
 func (x *Response) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[32]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6894,7 +7074,7 @@ func (x *Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Response.ProtoReflect.Descriptor instead.
 func (*Response) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{32}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Response) GetProtocolVersion() uint32 {
@@ -7793,6 +7973,13 @@ func (x *Response) GetUsbAuthority() string {
 	return ""
 }
 
+func (x *Response) GetNetworkCertificate() *NetworkCertificate {
+	if x != nil {
+		return x.NetworkCertificate
+	}
+	return nil
+}
+
 // ComputerErase is the erasing of this computer.
 type ComputerErase struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -7807,7 +7994,7 @@ type ComputerErase struct {
 
 func (x *ComputerErase) Reset() {
 	*x = ComputerErase{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[33]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7819,7 +8006,7 @@ func (x *ComputerErase) String() string {
 func (*ComputerErase) ProtoMessage() {}
 
 func (x *ComputerErase) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[33]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7832,7 +8019,7 @@ func (x *ComputerErase) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComputerErase.ProtoReflect.Descriptor instead.
 func (*ComputerErase) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{33}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ComputerErase) GetWholeDisk() bool {
@@ -7867,7 +8054,7 @@ type RoomHold struct {
 
 func (x *RoomHold) Reset() {
 	*x = RoomHold{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[34]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7879,7 +8066,7 @@ func (x *RoomHold) String() string {
 func (*RoomHold) ProtoMessage() {}
 
 func (x *RoomHold) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[34]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7892,7 +8079,7 @@ func (x *RoomHold) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomHold.ProtoReflect.Descriptor instead.
 func (*RoomHold) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{34}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RoomHold) GetId() string {
@@ -7945,7 +8132,7 @@ type StorageRoom struct {
 
 func (x *StorageRoom) Reset() {
 	*x = StorageRoom{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[35]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7957,7 +8144,7 @@ func (x *StorageRoom) String() string {
 func (*StorageRoom) ProtoMessage() {}
 
 func (x *StorageRoom) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[35]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7970,7 +8157,7 @@ func (x *StorageRoom) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageRoom.ProtoReflect.Descriptor instead.
 func (*StorageRoom) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{35}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *StorageRoom) GetLevel() StorageRoom_Level {
@@ -8029,7 +8216,7 @@ type IsletUsbFailure struct {
 
 func (x *IsletUsbFailure) Reset() {
 	*x = IsletUsbFailure{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[36]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8041,7 +8228,7 @@ func (x *IsletUsbFailure) String() string {
 func (*IsletUsbFailure) ProtoMessage() {}
 
 func (x *IsletUsbFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[36]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8054,7 +8241,7 @@ func (x *IsletUsbFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletUsbFailure.ProtoReflect.Descriptor instead.
 func (*IsletUsbFailure) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{36}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *IsletUsbFailure) GetIslet() string {
@@ -8093,7 +8280,7 @@ type IsletWithdrawal struct {
 
 func (x *IsletWithdrawal) Reset() {
 	*x = IsletWithdrawal{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[37]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8105,7 +8292,7 @@ func (x *IsletWithdrawal) String() string {
 func (*IsletWithdrawal) ProtoMessage() {}
 
 func (x *IsletWithdrawal) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[37]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8118,7 +8305,7 @@ func (x *IsletWithdrawal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletWithdrawal.ProtoReflect.Descriptor instead.
 func (*IsletWithdrawal) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{37}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *IsletWithdrawal) GetEnvironment() string {
@@ -8153,7 +8340,7 @@ type OrganizationExportCopy struct {
 
 func (x *OrganizationExportCopy) Reset() {
 	*x = OrganizationExportCopy{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[38]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8165,7 +8352,7 @@ func (x *OrganizationExportCopy) String() string {
 func (*OrganizationExportCopy) ProtoMessage() {}
 
 func (x *OrganizationExportCopy) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[38]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8178,7 +8365,7 @@ func (x *OrganizationExportCopy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrganizationExportCopy.ProtoReflect.Descriptor instead.
 func (*OrganizationExportCopy) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{38}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *OrganizationExportCopy) GetPercent() uint32 {
@@ -8210,7 +8397,7 @@ type Enrollment struct {
 
 func (x *Enrollment) Reset() {
 	*x = Enrollment{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[39]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8222,7 +8409,7 @@ func (x *Enrollment) String() string {
 func (*Enrollment) ProtoMessage() {}
 
 func (x *Enrollment) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[39]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8235,7 +8422,7 @@ func (x *Enrollment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Enrollment.ProtoReflect.Descriptor instead.
 func (*Enrollment) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{39}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *Enrollment) GetStep() EnrollmentStep {
@@ -8276,7 +8463,7 @@ type IsletCleanup struct {
 
 func (x *IsletCleanup) Reset() {
 	*x = IsletCleanup{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[40]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8288,7 +8475,7 @@ func (x *IsletCleanup) String() string {
 func (*IsletCleanup) ProtoMessage() {}
 
 func (x *IsletCleanup) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[40]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8301,7 +8488,7 @@ func (x *IsletCleanup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletCleanup.ProtoReflect.Descriptor instead.
 func (*IsletCleanup) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{40}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *IsletCleanup) GetDiskBytes() uint64 {
@@ -8345,7 +8532,7 @@ type FirmwareProtections struct {
 
 func (x *FirmwareProtections) Reset() {
 	*x = FirmwareProtections{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[41]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8357,7 +8544,7 @@ func (x *FirmwareProtections) String() string {
 func (*FirmwareProtections) ProtoMessage() {}
 
 func (x *FirmwareProtections) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[41]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8370,7 +8557,7 @@ func (x *FirmwareProtections) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FirmwareProtections.ProtoReflect.Descriptor instead.
 func (*FirmwareProtections) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{41}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *FirmwareProtections) GetSecureBoot() FirmwareProtection {
@@ -8440,7 +8627,7 @@ type ManagedIsletResources struct {
 
 func (x *ManagedIsletResources) Reset() {
 	*x = ManagedIsletResources{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[42]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8452,7 +8639,7 @@ func (x *ManagedIsletResources) String() string {
 func (*ManagedIsletResources) ProtoMessage() {}
 
 func (x *ManagedIsletResources) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[42]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8465,7 +8652,7 @@ func (x *ManagedIsletResources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedIsletResources.ProtoReflect.Descriptor instead.
 func (*ManagedIsletResources) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{42}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ManagedIsletResources) GetOff() bool {
@@ -8557,7 +8744,7 @@ type EnergyChoices struct {
 
 func (x *EnergyChoices) Reset() {
 	*x = EnergyChoices{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[43]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8569,7 +8756,7 @@ func (x *EnergyChoices) String() string {
 func (*EnergyChoices) ProtoMessage() {}
 
 func (x *EnergyChoices) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[43]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8582,7 +8769,7 @@ func (x *EnergyChoices) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnergyChoices.ProtoReflect.Descriptor instead.
 func (*EnergyChoices) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{43}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *EnergyChoices) GetProfile() string {
@@ -8627,7 +8814,7 @@ type BatteryGuard struct {
 
 func (x *BatteryGuard) Reset() {
 	*x = BatteryGuard{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[44]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8639,7 +8826,7 @@ func (x *BatteryGuard) String() string {
 func (*BatteryGuard) ProtoMessage() {}
 
 func (x *BatteryGuard) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[44]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8652,7 +8839,7 @@ func (x *BatteryGuard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatteryGuard.ProtoReflect.Descriptor instead.
 func (*BatteryGuard) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{44}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *BatteryGuard) GetWarning() uint32 {
@@ -8778,7 +8965,7 @@ type StationLock struct {
 
 func (x *StationLock) Reset() {
 	*x = StationLock{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[45]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8790,7 +8977,7 @@ func (x *StationLock) String() string {
 func (*StationLock) ProtoMessage() {}
 
 func (x *StationLock) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[45]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8803,7 +8990,7 @@ func (x *StationLock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StationLock.ProtoReflect.Descriptor instead.
 func (*StationLock) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{45}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *StationLock) GetPhase() StationLock_Phase {
@@ -8950,7 +9137,7 @@ type LockDelay struct {
 
 func (x *LockDelay) Reset() {
 	*x = LockDelay{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[46]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8962,7 +9149,7 @@ func (x *LockDelay) String() string {
 func (*LockDelay) ProtoMessage() {}
 
 func (x *LockDelay) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[46]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8975,7 +9162,7 @@ func (x *LockDelay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockDelay.ProtoReflect.Descriptor instead.
 func (*LockDelay) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{46}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *LockDelay) GetName() string {
@@ -9041,7 +9228,7 @@ type LockChoices struct {
 
 func (x *LockChoices) Reset() {
 	*x = LockChoices{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[47]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9053,7 +9240,7 @@ func (x *LockChoices) String() string {
 func (*LockChoices) ProtoMessage() {}
 
 func (x *LockChoices) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[47]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9066,7 +9253,7 @@ func (x *LockChoices) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockChoices.ProtoReflect.Descriptor instead.
 func (*LockChoices) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{47}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *LockChoices) GetDelays() []*LockChoices_Delay {
@@ -9114,7 +9301,7 @@ type SecurityKeyCheck struct {
 
 func (x *SecurityKeyCheck) Reset() {
 	*x = SecurityKeyCheck{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[48]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9126,7 +9313,7 @@ func (x *SecurityKeyCheck) String() string {
 func (*SecurityKeyCheck) ProtoMessage() {}
 
 func (x *SecurityKeyCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[48]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9139,7 +9326,7 @@ func (x *SecurityKeyCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecurityKeyCheck.ProtoReflect.Descriptor instead.
 func (*SecurityKeyCheck) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{48}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *SecurityKeyCheck) GetPlugged() SecurityKeyCheck_Plugged {
@@ -9192,7 +9379,7 @@ type RetainedInput struct {
 
 func (x *RetainedInput) Reset() {
 	*x = RetainedInput{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[49]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9204,7 +9391,7 @@ func (x *RetainedInput) String() string {
 func (*RetainedInput) ProtoMessage() {}
 
 func (x *RetainedInput) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[49]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9217,7 +9404,7 @@ func (x *RetainedInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetainedInput.ProtoReflect.Descriptor instead.
 func (*RetainedInput) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{49}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *RetainedInput) GetId() string {
@@ -9269,7 +9456,7 @@ type PersonEntry struct {
 
 func (x *PersonEntry) Reset() {
 	*x = PersonEntry{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[50]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9281,7 +9468,7 @@ func (x *PersonEntry) String() string {
 func (*PersonEntry) ProtoMessage() {}
 
 func (x *PersonEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[50]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9294,7 +9481,7 @@ func (x *PersonEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PersonEntry.ProtoReflect.Descriptor instead.
 func (*PersonEntry) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{50}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PersonEntry) GetId() string {
@@ -9351,7 +9538,7 @@ type StartChoice struct {
 
 func (x *StartChoice) Reset() {
 	*x = StartChoice{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[51]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9363,7 +9550,7 @@ func (x *StartChoice) String() string {
 func (*StartChoice) ProtoMessage() {}
 
 func (x *StartChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[51]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9376,7 +9563,7 @@ func (x *StartChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartChoice.ProtoReflect.Descriptor instead.
 func (*StartChoice) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{51}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *StartChoice) GetWelcomed() bool {
@@ -9406,7 +9593,7 @@ type Admission struct {
 
 func (x *Admission) Reset() {
 	*x = Admission{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[52]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9418,7 +9605,7 @@ func (x *Admission) String() string {
 func (*Admission) ProtoMessage() {}
 
 func (x *Admission) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[52]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9431,7 +9618,7 @@ func (x *Admission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Admission.ProtoReflect.Descriptor instead.
 func (*Admission) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{52}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *Admission) GetRequired() bool {
@@ -9506,7 +9693,7 @@ type VaultState struct {
 
 func (x *VaultState) Reset() {
 	*x = VaultState{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[53]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9518,7 +9705,7 @@ func (x *VaultState) String() string {
 func (*VaultState) ProtoMessage() {}
 
 func (x *VaultState) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[53]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9531,7 +9718,7 @@ func (x *VaultState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VaultState.ProtoReflect.Descriptor instead.
 func (*VaultState) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{53}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *VaultState) GetAvailable() bool {
@@ -9642,7 +9829,7 @@ type IsletImageKeep struct {
 
 func (x *IsletImageKeep) Reset() {
 	*x = IsletImageKeep{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[54]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9654,7 +9841,7 @@ func (x *IsletImageKeep) String() string {
 func (*IsletImageKeep) ProtoMessage() {}
 
 func (x *IsletImageKeep) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[54]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9667,7 +9854,7 @@ func (x *IsletImageKeep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletImageKeep.ProtoReflect.Descriptor instead.
 func (*IsletImageKeep) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{54}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *IsletImageKeep) GetSha256() string {
@@ -9747,7 +9934,7 @@ type Holding struct {
 
 func (x *Holding) Reset() {
 	*x = Holding{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[55]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9759,7 +9946,7 @@ func (x *Holding) String() string {
 func (*Holding) ProtoMessage() {}
 
 func (x *Holding) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[55]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9772,7 +9959,7 @@ func (x *Holding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Holding.ProtoReflect.Descriptor instead.
 func (*Holding) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{55}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *Holding) GetFunction() HeldFunction {
@@ -9888,7 +10075,7 @@ type BluetoothVm struct {
 
 func (x *BluetoothVm) Reset() {
 	*x = BluetoothVm{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[56]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9900,7 +10087,7 @@ func (x *BluetoothVm) String() string {
 func (*BluetoothVm) ProtoMessage() {}
 
 func (x *BluetoothVm) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[56]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9913,7 +10100,7 @@ func (x *BluetoothVm) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BluetoothVm.ProtoReflect.Descriptor instead.
 func (*BluetoothVm) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{56}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *BluetoothVm) GetEnabled() bool {
@@ -9992,7 +10179,7 @@ type BluetoothDevice struct {
 
 func (x *BluetoothDevice) Reset() {
 	*x = BluetoothDevice{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[57]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10004,7 +10191,7 @@ func (x *BluetoothDevice) String() string {
 func (*BluetoothDevice) ProtoMessage() {}
 
 func (x *BluetoothDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[57]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10017,7 +10204,7 @@ func (x *BluetoothDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BluetoothDevice.ProtoReflect.Descriptor instead.
 func (*BluetoothDevice) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{57}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *BluetoothDevice) GetAddress() string {
@@ -10143,7 +10330,7 @@ type TrustedCatalog struct {
 
 func (x *TrustedCatalog) Reset() {
 	*x = TrustedCatalog{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[58]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10155,7 +10342,7 @@ func (x *TrustedCatalog) String() string {
 func (*TrustedCatalog) ProtoMessage() {}
 
 func (x *TrustedCatalog) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[58]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10168,7 +10355,7 @@ func (x *TrustedCatalog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustedCatalog.ProtoReflect.Descriptor instead.
 func (*TrustedCatalog) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{58}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *TrustedCatalog) GetUrl() string {
@@ -10244,7 +10431,7 @@ type AdminState struct {
 
 func (x *AdminState) Reset() {
 	*x = AdminState{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[59]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10256,7 +10443,7 @@ func (x *AdminState) String() string {
 func (*AdminState) ProtoMessage() {}
 
 func (x *AdminState) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[59]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10269,7 +10456,7 @@ func (x *AdminState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminState.ProtoReflect.Descriptor instead.
 func (*AdminState) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{59}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *AdminState) GetProtected() bool {
@@ -10347,7 +10534,7 @@ type DeviceAccess struct {
 
 func (x *DeviceAccess) Reset() {
 	*x = DeviceAccess{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[60]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10359,7 +10546,7 @@ func (x *DeviceAccess) String() string {
 func (*DeviceAccess) ProtoMessage() {}
 
 func (x *DeviceAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[60]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10372,7 +10559,7 @@ func (x *DeviceAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceAccess.ProtoReflect.Descriptor instead.
 func (*DeviceAccess) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{60}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *DeviceAccess) GetUsbDisabled() bool {
@@ -10492,7 +10679,7 @@ type DiagnosticComponent struct {
 
 func (x *DiagnosticComponent) Reset() {
 	*x = DiagnosticComponent{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[61]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10504,7 +10691,7 @@ func (x *DiagnosticComponent) String() string {
 func (*DiagnosticComponent) ProtoMessage() {}
 
 func (x *DiagnosticComponent) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[61]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10517,7 +10704,7 @@ func (x *DiagnosticComponent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticComponent.ProtoReflect.Descriptor instead.
 func (*DiagnosticComponent) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{61}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *DiagnosticComponent) GetId() string {
@@ -10566,7 +10753,7 @@ type DiagnosticTool struct {
 
 func (x *DiagnosticTool) Reset() {
 	*x = DiagnosticTool{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[62]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10578,7 +10765,7 @@ func (x *DiagnosticTool) String() string {
 func (*DiagnosticTool) ProtoMessage() {}
 
 func (x *DiagnosticTool) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[62]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10591,7 +10778,7 @@ func (x *DiagnosticTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticTool.ProtoReflect.Descriptor instead.
 func (*DiagnosticTool) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{62}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *DiagnosticTool) GetName() string {
@@ -10633,7 +10820,7 @@ type UsbVm struct {
 
 func (x *UsbVm) Reset() {
 	*x = UsbVm{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[63]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10645,7 +10832,7 @@ func (x *UsbVm) String() string {
 func (*UsbVm) ProtoMessage() {}
 
 func (x *UsbVm) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[63]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10658,7 +10845,7 @@ func (x *UsbVm) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsbVm.ProtoReflect.Descriptor instead.
 func (*UsbVm) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{63}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *UsbVm) GetConnected() bool {
@@ -10715,7 +10902,7 @@ type RememberedLend struct {
 
 func (x *RememberedLend) Reset() {
 	*x = RememberedLend{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[64]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10727,7 +10914,7 @@ func (x *RememberedLend) String() string {
 func (*RememberedLend) ProtoMessage() {}
 
 func (x *RememberedLend) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[64]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10740,7 +10927,7 @@ func (x *RememberedLend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RememberedLend.ProtoReflect.Descriptor instead.
 func (*RememberedLend) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{64}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *RememberedLend) GetIdentity() string {
@@ -10811,7 +10998,7 @@ type UsbDevice struct {
 
 func (x *UsbDevice) Reset() {
 	*x = UsbDevice{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[65]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10823,7 +11010,7 @@ func (x *UsbDevice) String() string {
 func (*UsbDevice) ProtoMessage() {}
 
 func (x *UsbDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[65]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10836,7 +11023,7 @@ func (x *UsbDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsbDevice.ProtoReflect.Descriptor instead.
 func (*UsbDevice) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{65}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *UsbDevice) GetBusId() string {
@@ -11013,7 +11200,7 @@ type UsbFile struct {
 
 func (x *UsbFile) Reset() {
 	*x = UsbFile{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[66]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11025,7 +11212,7 @@ func (x *UsbFile) String() string {
 func (*UsbFile) ProtoMessage() {}
 
 func (x *UsbFile) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[66]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11038,7 +11225,7 @@ func (x *UsbFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsbFile.ProtoReflect.Descriptor instead.
 func (*UsbFile) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{66}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *UsbFile) GetBusId() string {
@@ -11074,7 +11261,7 @@ type UsbInterface struct {
 
 func (x *UsbInterface) Reset() {
 	*x = UsbInterface{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[67]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11086,7 +11273,7 @@ func (x *UsbInterface) String() string {
 func (*UsbInterface) ProtoMessage() {}
 
 func (x *UsbInterface) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[67]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11099,7 +11286,7 @@ func (x *UsbInterface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsbInterface.ProtoReflect.Descriptor instead.
 func (*UsbInterface) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{67}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *UsbInterface) GetClass() uint32 {
@@ -11157,7 +11344,7 @@ type StoredState struct {
 
 func (x *StoredState) Reset() {
 	*x = StoredState{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[68]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11169,7 +11356,7 @@ func (x *StoredState) String() string {
 func (*StoredState) ProtoMessage() {}
 
 func (x *StoredState) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[68]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11182,7 +11369,7 @@ func (x *StoredState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredState.ProtoReflect.Descriptor instead.
 func (*StoredState) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{68}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *StoredState) GetVpns() []*Vpn {
@@ -11276,7 +11463,7 @@ type IsletNetworkDefaults struct {
 
 func (x *IsletNetworkDefaults) Reset() {
 	*x = IsletNetworkDefaults{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[69]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11288,7 +11475,7 @@ func (x *IsletNetworkDefaults) String() string {
 func (*IsletNetworkDefaults) ProtoMessage() {}
 
 func (x *IsletNetworkDefaults) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[69]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11301,7 +11488,7 @@ func (x *IsletNetworkDefaults) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsletNetworkDefaults.ProtoReflect.Descriptor instead.
 func (*IsletNetworkDefaults) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{69}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *IsletNetworkDefaults) GetCaptureDenied() bool {
@@ -11371,7 +11558,7 @@ type FileSend struct {
 
 func (x *FileSend) Reset() {
 	*x = FileSend{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[70]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11383,7 +11570,7 @@ func (x *FileSend) String() string {
 func (*FileSend) ProtoMessage() {}
 
 func (x *FileSend) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[70]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11396,7 +11583,7 @@ func (x *FileSend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSend.ProtoReflect.Descriptor instead.
 func (*FileSend) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{70}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *FileSend) GetSource() string {
@@ -11482,7 +11669,7 @@ type FileSending struct {
 
 func (x *FileSending) Reset() {
 	*x = FileSending{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[71]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11494,7 +11681,7 @@ func (x *FileSending) String() string {
 func (*FileSending) ProtoMessage() {}
 
 func (x *FileSending) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[71]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11507,7 +11694,7 @@ func (x *FileSending) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSending.ProtoReflect.Descriptor instead.
 func (*FileSending) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{71}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *FileSending) GetEnabled() bool {
@@ -11577,7 +11764,7 @@ type FileSendState struct {
 
 func (x *FileSendState) Reset() {
 	*x = FileSendState{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[72]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11589,7 +11776,7 @@ func (x *FileSendState) String() string {
 func (*FileSendState) ProtoMessage() {}
 
 func (x *FileSendState) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[72]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11602,7 +11789,7 @@ func (x *FileSendState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSendState.ProtoReflect.Descriptor instead.
 func (*FileSendState) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{72}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *FileSendState) GetSource() string {
@@ -11720,7 +11907,7 @@ type TransferSelection struct {
 
 func (x *TransferSelection) Reset() {
 	*x = TransferSelection{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[73]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11732,7 +11919,7 @@ func (x *TransferSelection) String() string {
 func (*TransferSelection) ProtoMessage() {}
 
 func (x *TransferSelection) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[73]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11745,7 +11932,7 @@ func (x *TransferSelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferSelection.ProtoReflect.Descriptor instead.
 func (*TransferSelection) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{73}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *TransferSelection) GetPurpose() string {
@@ -11842,7 +12029,7 @@ type TransferPerson struct {
 
 func (x *TransferPerson) Reset() {
 	*x = TransferPerson{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[74]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11854,7 +12041,7 @@ func (x *TransferPerson) String() string {
 func (*TransferPerson) ProtoMessage() {}
 
 func (x *TransferPerson) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[74]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11867,7 +12054,7 @@ func (x *TransferPerson) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferPerson.ProtoReflect.Descriptor instead.
 func (*TransferPerson) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{74}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *TransferPerson) GetKey() string {
@@ -11951,7 +12138,7 @@ type TransferActivation struct {
 
 func (x *TransferActivation) Reset() {
 	*x = TransferActivation{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[75]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11963,7 +12150,7 @@ func (x *TransferActivation) String() string {
 func (*TransferActivation) ProtoMessage() {}
 
 func (x *TransferActivation) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[75]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11976,7 +12163,7 @@ func (x *TransferActivation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferActivation.ProtoReflect.Descriptor instead.
 func (*TransferActivation) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{75}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *TransferActivation) GetPerson() string {
@@ -12011,7 +12198,7 @@ type LockChoices_Delay struct {
 
 func (x *LockChoices_Delay) Reset() {
 	*x = LockChoices_Delay{}
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[82]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12023,7 +12210,7 @@ func (x *LockChoices_Delay) String() string {
 func (*LockChoices_Delay) ProtoMessage() {}
 
 func (x *LockChoices_Delay) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[82]
+	mi := &file_osixia_atoll_agent_v1_agent_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12036,7 +12223,7 @@ func (x *LockChoices_Delay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockChoices_Delay.ProtoReflect.Descriptor instead.
 func (*LockChoices_Delay) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{47, 0}
+	return file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP(), []int{48, 0}
 }
 
 func (x *LockChoices_Delay) GetName() string {
@@ -12233,7 +12420,11 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\ftap_to_click\x18\x05 \x01(\bR\n" +
 	"tapToClick\x120\n" +
 	"\x14disable_while_typing\x18\x06 \x01(\bR\x12disableWhileTyping\x12,\n" +
-	"\x12disable_with_mouse\x18\a \x01(\bR\x10disableWithMouse\"\xb9\x02\n" +
+	"\x12disable_with_mouse\x18\a \x01(\bR\x10disableWithMouse\"\x8a\x01\n" +
+	"\x12NetworkCertificate\x12D\n" +
+	"\x05state\x18\x01 \x01(\x0e2..osixia.atoll.agent.v1.NetworkCertificateStateR\x05state\x12\x18\n" +
+	"\arequest\x18\x02 \x01(\tR\arequest\x12\x14\n" +
+	"\x05until\x18\x03 \x01(\x03R\x05until\"\xb9\x02\n" +
 	"\x14IsletUpdateCandidate\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x1c\n" +
 	"\tpublisher\x18\x02 \x01(\tR\tpublisher\x12'\n" +
@@ -12326,7 +12517,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\bethernet\x18\b \x03(\v2#.osixia.atoll.agent.v1.EthernetCardR\bethernet\x12G\n" +
 	"\fconnectivity\x18\t \x01(\x0e2#.osixia.atoll.agent.v1.ConnectivityR\fconnectivity\x12%\n" +
 	"\x0econfig_refused\x18\n" +
-	" \x01(\bR\rconfigRefused\"\xc8\x03\n" +
+	" \x01(\bR\rconfigRefused\"\xea\x03\n" +
 	"\vWifiNetwork\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12\x16\n" +
 	"\x06signal\x18\x02 \x01(\rR\x06signal\x12?\n" +
@@ -12345,12 +12536,13 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\aimposed\x18\f \x01(\bR\aimposed\x12\x1d\n" +
 	"\n" +
 	"no_address\x18\r \x01(\bR\tnoAddress\x12=\n" +
-	"\aaddress\x18\x0e \x01(\v2#.osixia.atoll.agent.v1.WiredAddressR\aaddress\"c\n" +
+	"\aaddress\x18\x0e \x01(\v2#.osixia.atoll.agent.v1.WiredAddressR\aaddress\x12 \n" +
+	"\vcertificate\x18d \x01(\bR\vcertificate\"c\n" +
 	"\tSavedWifi\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04ssid\x18\x02 \x01(\fR\x04ssid\x12\x18\n" +
 	"\asecured\x18\x03 \x01(\bR\asecured\x12\x18\n" +
-	"\aimposed\x18\x04 \x01(\bR\aimposed\"\x91\x03\n" +
+	"\aimposed\x18\x04 \x01(\bR\aimposed\"\xb3\x03\n" +
 	"\fEthernetCard\x12\x10\n" +
 	"\x03mac\x18\x01 \x01(\tR\x03mac\x12\x18\n" +
 	"\acarrier\x18\x02 \x01(\bR\acarrier\x12\x18\n" +
@@ -12367,7 +12559,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	" \x01(\v2#.osixia.atoll.agent.v1.WiredAddressR\aaddress\x12\x1a\n" +
 	"\bidentity\x18\v \x01(\tR\bidentity\x12\x18\n" +
 	"\arefused\x18\f \x01(\bR\arefused\x12 \n" +
-	"\vunreachable\x18\r \x01(\bR\vunreachable\"t\n" +
+	"\vunreachable\x18\r \x01(\bR\vunreachable\x12 \n" +
+	"\vcertificate\x18d \x01(\bR\vcertificate\"t\n" +
 	"\fWiredAddress\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04mask\x18\x02 \x01(\tR\x04mask\x12\x18\n" +
@@ -12472,7 +12665,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xaf8\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\x8c9\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -12616,7 +12809,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"journalKey\x12/\n" +
 	"\x13journal_key_waiting\x18\xb5\x01 \x01(\bR\x11journalKeyWaiting\x12>\n" +
 	"\fcomputer_vpn\x18\xb6\x01 \x01(\v2\x1a.osixia.atoll.agent.v1.VpnR\vcomputerVpn\x12$\n" +
-	"\rusb_authority\x18\xbe\x01 \x01(\tR\fusbAuthority\x1aB\n" +
+	"\rusb_authority\x18\xbe\x01 \x01(\tR\fusbAuthority\x12[\n" +
+	"\x13network_certificate\x18\x98\x02 \x01(\v2).osixia.atoll.agent.v1.NetworkCertificateR\x12networkCertificate\x1aB\n" +
 	"\x14EnvironmentTapsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1am\n" +
@@ -13069,7 +13263,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\x95/\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\x800\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -13261,11 +13455,25 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x17ACTION_TAKE_JOURNAL_KEY\x10\xe7\x01\x12\x19\n" +
 	"\x14ACTION_USB_AUTHORITY\x10\xf0\x01\x12\x19\n" +
 	"\x14ACTION_RETURN_SYSTEM\x10\x84\x02\x12\"\n" +
-	"\x1dACTION_WITHDRAW_SYSTEM_RETURN\x10\x85\x02\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01\"\x06\b\xc5\x01\x10\xc5\x01\"\x06\b\xd2\x01\x10\xd2\x01\"\x06\b\xd3\x01\x10\xd3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*\x17ACTION_CANCEL_ADMIN_KEY*\x14ACTION_ADD_ADMIN_KEY*\x17ACTION_REMOVE_ADMIN_KEY*m\n" +
+	"\x1dACTION_WITHDRAW_SYSTEM_RETURN\x10\x85\x02\x12 \n" +
+	"\x1bACTION_SAVE_NETWORK_REQUEST\x10\x98\x02\x12'\n" +
+	"\"ACTION_INSTALL_NETWORK_CERTIFICATE\x10\x99\x02\x12\x1e\n" +
+	"\x19ACTION_CHANGE_NETWORK_KEY\x10\x9a\x02\"\x04\b2\x102\"\x04\bZ\x10Z\"\x04\bv\x10v\"\x04\bw\x10w\"\x04\b{\x10{\"\x05\b|\x10\x83\x01\"\x06\b\x9f\x01\x10\x9f\x01\"\x06\b\xa2\x01\x10\xa2\x01\"\x06\b\xa3\x01\x10\xa3\x01\"\x06\b\xc5\x01\x10\xc5\x01\"\x06\b\xd2\x01\x10\xd2\x01\"\x06\b\xd3\x01\x10\xd3\x01*\x16ACTION_SET_PUBLIC_NAME*\x16ACTION_SET_UPDATE_RULE*\x18ACTION_PILOT_ISLET_START*\x19ACTION_PILOT_ISLET_RESUME*\x17ACTION_PILOT_ISLET_STOP*\x18ACTION_PILOT_ISLET_STATE*\x18ACTION_PILOT_ISLET_PAUSE*\x1bACTION_PILOT_ISLET_SHUTDOWN*\x1aACTION_PILOT_ISLET_NETWORK*\x16ACTION_PILOT_ISLET_USB*\x1dACTION_INSTALL_SYSTEM_UPDATES*\x1aACTION_COPY_SYSTEM_UPDATES*\x1cACTION_IMPORT_SYSTEM_UPDATES*\x17ACTION_CANCEL_ADMIN_KEY*\x14ACTION_ADD_ADMIN_KEY*\x17ACTION_REMOVE_ADMIN_KEY*\xfc\x02\n" +
+	"\x17NetworkCertificateState\x12)\n" +
+	"%NETWORK_CERTIFICATE_STATE_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fNETWORK_CERTIFICATE_STATE_READY\x10\x01\x12%\n" +
+	"!NETWORK_CERTIFICATE_STATE_MISSING\x10\x02\x12%\n" +
+	"!NETWORK_CERTIFICATE_STATE_EXPIRED\x10\x03\x12#\n" +
+	"\x1fNETWORK_CERTIFICATE_STATE_EARLY\x10\x04\x12'\n" +
+	"#NETWORK_CERTIFICATE_STATE_OTHER_KEY\x10\x05\x12)\n" +
+	"%NETWORK_CERTIFICATE_STATE_UNSUPPORTED\x10\x06\x12\"\n" +
+	"\x1eNETWORK_CERTIFICATE_STATE_BUSY\x10\a\x12&\n" +
+	"\"NETWORK_CERTIFICATE_STATE_KEY_LOST\x10\b*\x88\x01\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +
-	"\x16ENTERPRISE_METHOD_TTLS\x10\x02*\x9e\x01\n" +
+	"\x16ENTERPRISE_METHOD_TTLS\x10\x02\x12\x19\n" +
+	"\x15ENTERPRISE_METHOD_TLS\x10\x03*\x9e\x01\n" +
 	"\fWifiSecurity\x12\x1d\n" +
 	"\x19WIFI_SECURITY_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12WIFI_SECURITY_OPEN\x10\x01\x12\x1a\n" +
@@ -13407,274 +13615,278 @@ func file_osixia_atoll_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_agent_v1_agent_proto_rawDescData
 }
 
-var file_osixia_atoll_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 26)
-var file_osixia_atoll_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 87)
+var file_osixia_atoll_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 27)
+var file_osixia_atoll_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 88)
 var file_osixia_atoll_agent_v1_agent_proto_goTypes = []any{
 	(Action)(0),                    // 0: osixia.atoll.agent.v1.Action
-	(EnterpriseMethod)(0),          // 1: osixia.atoll.agent.v1.EnterpriseMethod
-	(WifiSecurity)(0),              // 2: osixia.atoll.agent.v1.WifiSecurity
-	(Connectivity)(0),              // 3: osixia.atoll.agent.v1.Connectivity
-	(Reach)(0),                     // 4: osixia.atoll.agent.v1.Reach
-	(ErrorCode)(0),                 // 5: osixia.atoll.agent.v1.ErrorCode
-	(ErrorField)(0),                // 6: osixia.atoll.agent.v1.ErrorField
-	(HostWifiRefusal)(0),           // 7: osixia.atoll.agent.v1.HostWifiRefusal
-	(OrganizationView)(0),          // 8: osixia.atoll.agent.v1.OrganizationView
-	(EnrollmentStep)(0),            // 9: osixia.atoll.agent.v1.EnrollmentStep
-	(FirmwareProtection)(0),        // 10: osixia.atoll.agent.v1.FirmwareProtection
-	(PilotIsletState)(0),           // 11: osixia.atoll.agent.v1.PilotIsletState
-	(Installation)(0),              // 12: osixia.atoll.agent.v1.Installation
-	(HeldFunction)(0),              // 13: osixia.atoll.agent.v1.HeldFunction
-	(ProtectionGroup)(0),           // 14: osixia.atoll.agent.v1.ProtectionGroup
-	(Holder)(0),                    // 15: osixia.atoll.agent.v1.Holder
-	(UnprotectedReason)(0),         // 16: osixia.atoll.agent.v1.UnprotectedReason
-	(DiagnosticState)(0),           // 17: osixia.atoll.agent.v1.DiagnosticState
-	(LendState)(0),                 // 18: osixia.atoll.agent.v1.LendState
-	(InputState)(0),                // 19: osixia.atoll.agent.v1.InputState
-	(FileKind)(0),                  // 20: osixia.atoll.agent.v1.FileKind
-	(IsletUpdatePlan_Decision)(0),  // 21: osixia.atoll.agent.v1.IsletUpdatePlan.Decision
-	(StorageRoom_Level)(0),         // 22: osixia.atoll.agent.v1.StorageRoom.Level
-	(StationLock_Phase)(0),         // 23: osixia.atoll.agent.v1.StationLock.Phase
-	(SecurityKeyCheck_Plugged)(0),  // 24: osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
-	(FileSendState_Outcome)(0),     // 25: osixia.atoll.agent.v1.FileSendState.Outcome
-	(*Request)(nil),                // 26: osixia.atoll.agent.v1.Request
-	(*DeviceRules)(nil),            // 27: osixia.atoll.agent.v1.DeviceRules
-	(*DeviceRuleSet)(nil),          // 28: osixia.atoll.agent.v1.DeviceRuleSet
-	(*DeviceRef)(nil),              // 29: osixia.atoll.agent.v1.DeviceRef
-	(*Archipelagos)(nil),           // 30: osixia.atoll.agent.v1.Archipelagos
-	(*IsletDeviceRules)(nil),       // 31: osixia.atoll.agent.v1.IsletDeviceRules
-	(*InputSettings)(nil),          // 32: osixia.atoll.agent.v1.InputSettings
-	(*StartAccessibility)(nil),     // 33: osixia.atoll.agent.v1.StartAccessibility
-	(*KeyboardSettings)(nil),       // 34: osixia.atoll.agent.v1.KeyboardSettings
-	(*PointerSettings)(nil),        // 35: osixia.atoll.agent.v1.PointerSettings
-	(*IsletUpdateCandidate)(nil),   // 36: osixia.atoll.agent.v1.IsletUpdateCandidate
-	(*IsletPrevious)(nil),          // 37: osixia.atoll.agent.v1.IsletPrevious
-	(*SignedCatalog)(nil),          // 38: osixia.atoll.agent.v1.SignedCatalog
-	(*IsletUpdateOffer)(nil),       // 39: osixia.atoll.agent.v1.IsletUpdateOffer
-	(*SystemInstall)(nil),          // 40: osixia.atoll.agent.v1.SystemInstall
-	(*IsletUpdatePlan)(nil),        // 41: osixia.atoll.agent.v1.IsletUpdatePlan
-	(*GuestUpdate)(nil),            // 42: osixia.atoll.agent.v1.GuestUpdate
-	(*ClipboardSend)(nil),          // 43: osixia.atoll.agent.v1.ClipboardSend
-	(*WifiLogin)(nil),              // 44: osixia.atoll.agent.v1.WifiLogin
-	(*EnterpriseLogin)(nil),        // 45: osixia.atoll.agent.v1.EnterpriseLogin
-	(*NetworkVm)(nil),              // 46: osixia.atoll.agent.v1.NetworkVm
-	(*WifiNetwork)(nil),            // 47: osixia.atoll.agent.v1.WifiNetwork
-	(*SavedWifi)(nil),              // 48: osixia.atoll.agent.v1.SavedWifi
-	(*EthernetCard)(nil),           // 49: osixia.atoll.agent.v1.EthernetCard
-	(*WiredAddress)(nil),           // 50: osixia.atoll.agent.v1.WiredAddress
-	(*WiredSettings)(nil),          // 51: osixia.atoll.agent.v1.WiredSettings
-	(*Vpn)(nil),                    // 52: osixia.atoll.agent.v1.Vpn
-	(*Ikev2)(nil),                  // 53: osixia.atoll.agent.v1.Ikev2
-	(*IkeAlgorithms)(nil),          // 54: osixia.atoll.agent.v1.IkeAlgorithms
-	(*Place)(nil),                  // 55: osixia.atoll.agent.v1.Place
-	(*Use)(nil),                    // 56: osixia.atoll.agent.v1.Use
-	(*HostWifi)(nil),               // 57: osixia.atoll.agent.v1.HostWifi
-	(*Response)(nil),               // 58: osixia.atoll.agent.v1.Response
-	(*ComputerErase)(nil),          // 59: osixia.atoll.agent.v1.ComputerErase
-	(*RoomHold)(nil),               // 60: osixia.atoll.agent.v1.RoomHold
-	(*StorageRoom)(nil),            // 61: osixia.atoll.agent.v1.StorageRoom
-	(*IsletUsbFailure)(nil),        // 62: osixia.atoll.agent.v1.IsletUsbFailure
-	(*IsletWithdrawal)(nil),        // 63: osixia.atoll.agent.v1.IsletWithdrawal
-	(*OrganizationExportCopy)(nil), // 64: osixia.atoll.agent.v1.OrganizationExportCopy
-	(*Enrollment)(nil),             // 65: osixia.atoll.agent.v1.Enrollment
-	(*IsletCleanup)(nil),           // 66: osixia.atoll.agent.v1.IsletCleanup
-	(*FirmwareProtections)(nil),    // 67: osixia.atoll.agent.v1.FirmwareProtections
-	(*ManagedIsletResources)(nil),  // 68: osixia.atoll.agent.v1.ManagedIsletResources
-	(*EnergyChoices)(nil),          // 69: osixia.atoll.agent.v1.EnergyChoices
-	(*BatteryGuard)(nil),           // 70: osixia.atoll.agent.v1.BatteryGuard
-	(*StationLock)(nil),            // 71: osixia.atoll.agent.v1.StationLock
-	(*LockDelay)(nil),              // 72: osixia.atoll.agent.v1.LockDelay
-	(*LockChoices)(nil),            // 73: osixia.atoll.agent.v1.LockChoices
-	(*SecurityKeyCheck)(nil),       // 74: osixia.atoll.agent.v1.SecurityKeyCheck
-	(*RetainedInput)(nil),          // 75: osixia.atoll.agent.v1.RetainedInput
-	(*PersonEntry)(nil),            // 76: osixia.atoll.agent.v1.PersonEntry
-	(*StartChoice)(nil),            // 77: osixia.atoll.agent.v1.StartChoice
-	(*Admission)(nil),              // 78: osixia.atoll.agent.v1.Admission
-	(*VaultState)(nil),             // 79: osixia.atoll.agent.v1.VaultState
-	(*IsletImageKeep)(nil),         // 80: osixia.atoll.agent.v1.IsletImageKeep
-	(*Holding)(nil),                // 81: osixia.atoll.agent.v1.Holding
-	(*BluetoothVm)(nil),            // 82: osixia.atoll.agent.v1.BluetoothVm
-	(*BluetoothDevice)(nil),        // 83: osixia.atoll.agent.v1.BluetoothDevice
-	(*TrustedCatalog)(nil),         // 84: osixia.atoll.agent.v1.TrustedCatalog
-	(*AdminState)(nil),             // 85: osixia.atoll.agent.v1.AdminState
-	(*DeviceAccess)(nil),           // 86: osixia.atoll.agent.v1.DeviceAccess
-	(*DiagnosticComponent)(nil),    // 87: osixia.atoll.agent.v1.DiagnosticComponent
-	(*DiagnosticTool)(nil),         // 88: osixia.atoll.agent.v1.DiagnosticTool
-	(*UsbVm)(nil),                  // 89: osixia.atoll.agent.v1.UsbVm
-	(*RememberedLend)(nil),         // 90: osixia.atoll.agent.v1.RememberedLend
-	(*UsbDevice)(nil),              // 91: osixia.atoll.agent.v1.UsbDevice
-	(*UsbFile)(nil),                // 92: osixia.atoll.agent.v1.UsbFile
-	(*UsbInterface)(nil),           // 93: osixia.atoll.agent.v1.UsbInterface
-	(*StoredState)(nil),            // 94: osixia.atoll.agent.v1.StoredState
-	(*IsletNetworkDefaults)(nil),   // 95: osixia.atoll.agent.v1.IsletNetworkDefaults
-	(*FileSend)(nil),               // 96: osixia.atoll.agent.v1.FileSend
-	(*FileSending)(nil),            // 97: osixia.atoll.agent.v1.FileSending
-	(*FileSendState)(nil),          // 98: osixia.atoll.agent.v1.FileSendState
-	(*TransferSelection)(nil),      // 99: osixia.atoll.agent.v1.TransferSelection
-	(*TransferPerson)(nil),         // 100: osixia.atoll.agent.v1.TransferPerson
-	(*TransferActivation)(nil),     // 101: osixia.atoll.agent.v1.TransferActivation
-	nil,                            // 102: osixia.atoll.agent.v1.DeviceRules.IsletsEntry
-	nil,                            // 103: osixia.atoll.agent.v1.Archipelagos.IsletsEntry
-	nil,                            // 104: osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
-	nil,                            // 105: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
-	nil,                            // 106: osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
-	nil,                            // 107: osixia.atoll.agent.v1.Response.IsletInstancesEntry
-	(*LockChoices_Delay)(nil),      // 108: osixia.atoll.agent.v1.LockChoices.Delay
-	nil,                            // 109: osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
-	nil,                            // 110: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
-	nil,                            // 111: osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
-	nil,                            // 112: osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
-	(*v1.Capability)(nil),          // 113: osixia.atoll.update.v1.Capability
+	(NetworkCertificateState)(0),   // 1: osixia.atoll.agent.v1.NetworkCertificateState
+	(EnterpriseMethod)(0),          // 2: osixia.atoll.agent.v1.EnterpriseMethod
+	(WifiSecurity)(0),              // 3: osixia.atoll.agent.v1.WifiSecurity
+	(Connectivity)(0),              // 4: osixia.atoll.agent.v1.Connectivity
+	(Reach)(0),                     // 5: osixia.atoll.agent.v1.Reach
+	(ErrorCode)(0),                 // 6: osixia.atoll.agent.v1.ErrorCode
+	(ErrorField)(0),                // 7: osixia.atoll.agent.v1.ErrorField
+	(HostWifiRefusal)(0),           // 8: osixia.atoll.agent.v1.HostWifiRefusal
+	(OrganizationView)(0),          // 9: osixia.atoll.agent.v1.OrganizationView
+	(EnrollmentStep)(0),            // 10: osixia.atoll.agent.v1.EnrollmentStep
+	(FirmwareProtection)(0),        // 11: osixia.atoll.agent.v1.FirmwareProtection
+	(PilotIsletState)(0),           // 12: osixia.atoll.agent.v1.PilotIsletState
+	(Installation)(0),              // 13: osixia.atoll.agent.v1.Installation
+	(HeldFunction)(0),              // 14: osixia.atoll.agent.v1.HeldFunction
+	(ProtectionGroup)(0),           // 15: osixia.atoll.agent.v1.ProtectionGroup
+	(Holder)(0),                    // 16: osixia.atoll.agent.v1.Holder
+	(UnprotectedReason)(0),         // 17: osixia.atoll.agent.v1.UnprotectedReason
+	(DiagnosticState)(0),           // 18: osixia.atoll.agent.v1.DiagnosticState
+	(LendState)(0),                 // 19: osixia.atoll.agent.v1.LendState
+	(InputState)(0),                // 20: osixia.atoll.agent.v1.InputState
+	(FileKind)(0),                  // 21: osixia.atoll.agent.v1.FileKind
+	(IsletUpdatePlan_Decision)(0),  // 22: osixia.atoll.agent.v1.IsletUpdatePlan.Decision
+	(StorageRoom_Level)(0),         // 23: osixia.atoll.agent.v1.StorageRoom.Level
+	(StationLock_Phase)(0),         // 24: osixia.atoll.agent.v1.StationLock.Phase
+	(SecurityKeyCheck_Plugged)(0),  // 25: osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
+	(FileSendState_Outcome)(0),     // 26: osixia.atoll.agent.v1.FileSendState.Outcome
+	(*Request)(nil),                // 27: osixia.atoll.agent.v1.Request
+	(*DeviceRules)(nil),            // 28: osixia.atoll.agent.v1.DeviceRules
+	(*DeviceRuleSet)(nil),          // 29: osixia.atoll.agent.v1.DeviceRuleSet
+	(*DeviceRef)(nil),              // 30: osixia.atoll.agent.v1.DeviceRef
+	(*Archipelagos)(nil),           // 31: osixia.atoll.agent.v1.Archipelagos
+	(*IsletDeviceRules)(nil),       // 32: osixia.atoll.agent.v1.IsletDeviceRules
+	(*InputSettings)(nil),          // 33: osixia.atoll.agent.v1.InputSettings
+	(*StartAccessibility)(nil),     // 34: osixia.atoll.agent.v1.StartAccessibility
+	(*KeyboardSettings)(nil),       // 35: osixia.atoll.agent.v1.KeyboardSettings
+	(*PointerSettings)(nil),        // 36: osixia.atoll.agent.v1.PointerSettings
+	(*NetworkCertificate)(nil),     // 37: osixia.atoll.agent.v1.NetworkCertificate
+	(*IsletUpdateCandidate)(nil),   // 38: osixia.atoll.agent.v1.IsletUpdateCandidate
+	(*IsletPrevious)(nil),          // 39: osixia.atoll.agent.v1.IsletPrevious
+	(*SignedCatalog)(nil),          // 40: osixia.atoll.agent.v1.SignedCatalog
+	(*IsletUpdateOffer)(nil),       // 41: osixia.atoll.agent.v1.IsletUpdateOffer
+	(*SystemInstall)(nil),          // 42: osixia.atoll.agent.v1.SystemInstall
+	(*IsletUpdatePlan)(nil),        // 43: osixia.atoll.agent.v1.IsletUpdatePlan
+	(*GuestUpdate)(nil),            // 44: osixia.atoll.agent.v1.GuestUpdate
+	(*ClipboardSend)(nil),          // 45: osixia.atoll.agent.v1.ClipboardSend
+	(*WifiLogin)(nil),              // 46: osixia.atoll.agent.v1.WifiLogin
+	(*EnterpriseLogin)(nil),        // 47: osixia.atoll.agent.v1.EnterpriseLogin
+	(*NetworkVm)(nil),              // 48: osixia.atoll.agent.v1.NetworkVm
+	(*WifiNetwork)(nil),            // 49: osixia.atoll.agent.v1.WifiNetwork
+	(*SavedWifi)(nil),              // 50: osixia.atoll.agent.v1.SavedWifi
+	(*EthernetCard)(nil),           // 51: osixia.atoll.agent.v1.EthernetCard
+	(*WiredAddress)(nil),           // 52: osixia.atoll.agent.v1.WiredAddress
+	(*WiredSettings)(nil),          // 53: osixia.atoll.agent.v1.WiredSettings
+	(*Vpn)(nil),                    // 54: osixia.atoll.agent.v1.Vpn
+	(*Ikev2)(nil),                  // 55: osixia.atoll.agent.v1.Ikev2
+	(*IkeAlgorithms)(nil),          // 56: osixia.atoll.agent.v1.IkeAlgorithms
+	(*Place)(nil),                  // 57: osixia.atoll.agent.v1.Place
+	(*Use)(nil),                    // 58: osixia.atoll.agent.v1.Use
+	(*HostWifi)(nil),               // 59: osixia.atoll.agent.v1.HostWifi
+	(*Response)(nil),               // 60: osixia.atoll.agent.v1.Response
+	(*ComputerErase)(nil),          // 61: osixia.atoll.agent.v1.ComputerErase
+	(*RoomHold)(nil),               // 62: osixia.atoll.agent.v1.RoomHold
+	(*StorageRoom)(nil),            // 63: osixia.atoll.agent.v1.StorageRoom
+	(*IsletUsbFailure)(nil),        // 64: osixia.atoll.agent.v1.IsletUsbFailure
+	(*IsletWithdrawal)(nil),        // 65: osixia.atoll.agent.v1.IsletWithdrawal
+	(*OrganizationExportCopy)(nil), // 66: osixia.atoll.agent.v1.OrganizationExportCopy
+	(*Enrollment)(nil),             // 67: osixia.atoll.agent.v1.Enrollment
+	(*IsletCleanup)(nil),           // 68: osixia.atoll.agent.v1.IsletCleanup
+	(*FirmwareProtections)(nil),    // 69: osixia.atoll.agent.v1.FirmwareProtections
+	(*ManagedIsletResources)(nil),  // 70: osixia.atoll.agent.v1.ManagedIsletResources
+	(*EnergyChoices)(nil),          // 71: osixia.atoll.agent.v1.EnergyChoices
+	(*BatteryGuard)(nil),           // 72: osixia.atoll.agent.v1.BatteryGuard
+	(*StationLock)(nil),            // 73: osixia.atoll.agent.v1.StationLock
+	(*LockDelay)(nil),              // 74: osixia.atoll.agent.v1.LockDelay
+	(*LockChoices)(nil),            // 75: osixia.atoll.agent.v1.LockChoices
+	(*SecurityKeyCheck)(nil),       // 76: osixia.atoll.agent.v1.SecurityKeyCheck
+	(*RetainedInput)(nil),          // 77: osixia.atoll.agent.v1.RetainedInput
+	(*PersonEntry)(nil),            // 78: osixia.atoll.agent.v1.PersonEntry
+	(*StartChoice)(nil),            // 79: osixia.atoll.agent.v1.StartChoice
+	(*Admission)(nil),              // 80: osixia.atoll.agent.v1.Admission
+	(*VaultState)(nil),             // 81: osixia.atoll.agent.v1.VaultState
+	(*IsletImageKeep)(nil),         // 82: osixia.atoll.agent.v1.IsletImageKeep
+	(*Holding)(nil),                // 83: osixia.atoll.agent.v1.Holding
+	(*BluetoothVm)(nil),            // 84: osixia.atoll.agent.v1.BluetoothVm
+	(*BluetoothDevice)(nil),        // 85: osixia.atoll.agent.v1.BluetoothDevice
+	(*TrustedCatalog)(nil),         // 86: osixia.atoll.agent.v1.TrustedCatalog
+	(*AdminState)(nil),             // 87: osixia.atoll.agent.v1.AdminState
+	(*DeviceAccess)(nil),           // 88: osixia.atoll.agent.v1.DeviceAccess
+	(*DiagnosticComponent)(nil),    // 89: osixia.atoll.agent.v1.DiagnosticComponent
+	(*DiagnosticTool)(nil),         // 90: osixia.atoll.agent.v1.DiagnosticTool
+	(*UsbVm)(nil),                  // 91: osixia.atoll.agent.v1.UsbVm
+	(*RememberedLend)(nil),         // 92: osixia.atoll.agent.v1.RememberedLend
+	(*UsbDevice)(nil),              // 93: osixia.atoll.agent.v1.UsbDevice
+	(*UsbFile)(nil),                // 94: osixia.atoll.agent.v1.UsbFile
+	(*UsbInterface)(nil),           // 95: osixia.atoll.agent.v1.UsbInterface
+	(*StoredState)(nil),            // 96: osixia.atoll.agent.v1.StoredState
+	(*IsletNetworkDefaults)(nil),   // 97: osixia.atoll.agent.v1.IsletNetworkDefaults
+	(*FileSend)(nil),               // 98: osixia.atoll.agent.v1.FileSend
+	(*FileSending)(nil),            // 99: osixia.atoll.agent.v1.FileSending
+	(*FileSendState)(nil),          // 100: osixia.atoll.agent.v1.FileSendState
+	(*TransferSelection)(nil),      // 101: osixia.atoll.agent.v1.TransferSelection
+	(*TransferPerson)(nil),         // 102: osixia.atoll.agent.v1.TransferPerson
+	(*TransferActivation)(nil),     // 103: osixia.atoll.agent.v1.TransferActivation
+	nil,                            // 104: osixia.atoll.agent.v1.DeviceRules.IsletsEntry
+	nil,                            // 105: osixia.atoll.agent.v1.Archipelagos.IsletsEntry
+	nil,                            // 106: osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
+	nil,                            // 107: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
+	nil,                            // 108: osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
+	nil,                            // 109: osixia.atoll.agent.v1.Response.IsletInstancesEntry
+	(*LockChoices_Delay)(nil),      // 110: osixia.atoll.agent.v1.LockChoices.Delay
+	nil,                            // 111: osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
+	nil,                            // 112: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
+	nil,                            // 113: osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
+	nil,                            // 114: osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
+	(*v1.Capability)(nil),          // 115: osixia.atoll.update.v1.Capability
 }
 var file_osixia_atoll_agent_v1_agent_proto_depIdxs = []int32{
 	0,   // 0: osixia.atoll.agent.v1.Request.action:type_name -> osixia.atoll.agent.v1.Action
-	52,  // 1: osixia.atoll.agent.v1.Request.vpn:type_name -> osixia.atoll.agent.v1.Vpn
-	56,  // 2: osixia.atoll.agent.v1.Request.uses:type_name -> osixia.atoll.agent.v1.Use
-	20,  // 3: osixia.atoll.agent.v1.Request.file_kind:type_name -> osixia.atoll.agent.v1.FileKind
-	92,  // 4: osixia.atoll.agent.v1.Request.usb_file:type_name -> osixia.atoll.agent.v1.UsbFile
-	44,  // 5: osixia.atoll.agent.v1.Request.wifi:type_name -> osixia.atoll.agent.v1.WifiLogin
-	55,  // 6: osixia.atoll.agent.v1.Request.place:type_name -> osixia.atoll.agent.v1.Place
-	51,  // 7: osixia.atoll.agent.v1.Request.wired:type_name -> osixia.atoll.agent.v1.WiredSettings
-	96,  // 8: osixia.atoll.agent.v1.Request.file_send:type_name -> osixia.atoll.agent.v1.FileSend
-	97,  // 9: osixia.atoll.agent.v1.Request.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	97,  // 10: osixia.atoll.agent.v1.Request.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	43,  // 11: osixia.atoll.agent.v1.Request.clipboard_send:type_name -> osixia.atoll.agent.v1.ClipboardSend
-	42,  // 12: osixia.atoll.agent.v1.Request.guest_update:type_name -> osixia.atoll.agent.v1.GuestUpdate
-	84,  // 13: osixia.atoll.agent.v1.Request.catalog:type_name -> osixia.atoll.agent.v1.TrustedCatalog
-	13,  // 14: osixia.atoll.agent.v1.Request.held_function:type_name -> osixia.atoll.agent.v1.HeldFunction
-	15,  // 15: osixia.atoll.agent.v1.Request.holder:type_name -> osixia.atoll.agent.v1.Holder
-	14,  // 16: osixia.atoll.agent.v1.Request.protection_group:type_name -> osixia.atoll.agent.v1.ProtectionGroup
-	32,  // 17: osixia.atoll.agent.v1.Request.input:type_name -> osixia.atoll.agent.v1.InputSettings
-	27,  // 18: osixia.atoll.agent.v1.Request.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
-	30,  // 19: osixia.atoll.agent.v1.Request.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
-	39,  // 20: osixia.atoll.agent.v1.Request.islet_update_offers:type_name -> osixia.atoll.agent.v1.IsletUpdateOffer
-	38,  // 21: osixia.atoll.agent.v1.Request.islet_catalogs:type_name -> osixia.atoll.agent.v1.SignedCatalog
-	74,  // 22: osixia.atoll.agent.v1.Request.security_key_seen:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
-	77,  // 23: osixia.atoll.agent.v1.Request.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
-	99,  // 24: osixia.atoll.agent.v1.Request.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
-	69,  // 25: osixia.atoll.agent.v1.Request.energy:type_name -> osixia.atoll.agent.v1.EnergyChoices
-	60,  // 26: osixia.atoll.agent.v1.Request.room_hold:type_name -> osixia.atoll.agent.v1.RoomHold
-	28,  // 27: osixia.atoll.agent.v1.DeviceRules.computer:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
-	102, // 28: osixia.atoll.agent.v1.DeviceRules.islets:type_name -> osixia.atoll.agent.v1.DeviceRules.IsletsEntry
-	29,  // 29: osixia.atoll.agent.v1.DeviceRuleSet.allow:type_name -> osixia.atoll.agent.v1.DeviceRef
-	29,  // 30: osixia.atoll.agent.v1.DeviceRuleSet.deny:type_name -> osixia.atoll.agent.v1.DeviceRef
-	103, // 31: osixia.atoll.agent.v1.Archipelagos.islets:type_name -> osixia.atoll.agent.v1.Archipelagos.IsletsEntry
-	28,  // 32: osixia.atoll.agent.v1.IsletDeviceRules.rules:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
-	34,  // 33: osixia.atoll.agent.v1.InputSettings.keyboard:type_name -> osixia.atoll.agent.v1.KeyboardSettings
-	35,  // 34: osixia.atoll.agent.v1.InputSettings.pointer:type_name -> osixia.atoll.agent.v1.PointerSettings
-	33,  // 35: osixia.atoll.agent.v1.InputSettings.accessibility:type_name -> osixia.atoll.agent.v1.StartAccessibility
-	21,  // 36: osixia.atoll.agent.v1.IsletUpdatePlan.decision:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan.Decision
-	113, // 37: osixia.atoll.agent.v1.GuestUpdate.capability:type_name -> osixia.atoll.update.v1.Capability
-	45,  // 38: osixia.atoll.agent.v1.WifiLogin.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
-	1,   // 39: osixia.atoll.agent.v1.EnterpriseLogin.method:type_name -> osixia.atoll.agent.v1.EnterpriseMethod
-	47,  // 40: osixia.atoll.agent.v1.NetworkVm.networks:type_name -> osixia.atoll.agent.v1.WifiNetwork
-	48,  // 41: osixia.atoll.agent.v1.NetworkVm.saved:type_name -> osixia.atoll.agent.v1.SavedWifi
-	49,  // 42: osixia.atoll.agent.v1.NetworkVm.ethernet:type_name -> osixia.atoll.agent.v1.EthernetCard
-	3,   // 43: osixia.atoll.agent.v1.NetworkVm.connectivity:type_name -> osixia.atoll.agent.v1.Connectivity
-	2,   // 44: osixia.atoll.agent.v1.WifiNetwork.security:type_name -> osixia.atoll.agent.v1.WifiSecurity
-	50,  // 45: osixia.atoll.agent.v1.WifiNetwork.address:type_name -> osixia.atoll.agent.v1.WiredAddress
-	50,  // 46: osixia.atoll.agent.v1.EthernetCard.address:type_name -> osixia.atoll.agent.v1.WiredAddress
-	50,  // 47: osixia.atoll.agent.v1.WiredSettings.address:type_name -> osixia.atoll.agent.v1.WiredAddress
-	45,  // 48: osixia.atoll.agent.v1.WiredSettings.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
-	56,  // 49: osixia.atoll.agent.v1.Vpn.uses:type_name -> osixia.atoll.agent.v1.Use
-	4,   // 50: osixia.atoll.agent.v1.Vpn.reach:type_name -> osixia.atoll.agent.v1.Reach
-	53,  // 51: osixia.atoll.agent.v1.Vpn.ikev2:type_name -> osixia.atoll.agent.v1.Ikev2
-	54,  // 52: osixia.atoll.agent.v1.Ikev2.algorithms:type_name -> osixia.atoll.agent.v1.IkeAlgorithms
-	56,  // 53: osixia.atoll.agent.v1.Place.uses:type_name -> osixia.atoll.agent.v1.Use
-	7,   // 54: osixia.atoll.agent.v1.HostWifi.refusal:type_name -> osixia.atoll.agent.v1.HostWifiRefusal
-	52,  // 55: osixia.atoll.agent.v1.Response.vpns:type_name -> osixia.atoll.agent.v1.Vpn
-	104, // 56: osixia.atoll.agent.v1.Response.environment_taps:type_name -> osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
-	89,  // 57: osixia.atoll.agent.v1.Response.usb_vm:type_name -> osixia.atoll.agent.v1.UsbVm
-	92,  // 58: osixia.atoll.agent.v1.Response.usb_files:type_name -> osixia.atoll.agent.v1.UsbFile
-	30,  // 59: osixia.atoll.agent.v1.Response.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
-	87,  // 60: osixia.atoll.agent.v1.Response.diagnostics:type_name -> osixia.atoll.agent.v1.DiagnosticComponent
-	46,  // 61: osixia.atoll.agent.v1.Response.network_vm:type_name -> osixia.atoll.agent.v1.NetworkVm
-	57,  // 62: osixia.atoll.agent.v1.Response.host_wifi:type_name -> osixia.atoll.agent.v1.HostWifi
-	86,  // 63: osixia.atoll.agent.v1.Response.device_access:type_name -> osixia.atoll.agent.v1.DeviceAccess
-	55,  // 64: osixia.atoll.agent.v1.Response.places:type_name -> osixia.atoll.agent.v1.Place
-	97,  // 65: osixia.atoll.agent.v1.Response.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	98,  // 66: osixia.atoll.agent.v1.Response.file_sends:type_name -> osixia.atoll.agent.v1.FileSendState
-	97,  // 67: osixia.atoll.agent.v1.Response.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
-	85,  // 68: osixia.atoll.agent.v1.Response.admin:type_name -> osixia.atoll.agent.v1.AdminState
-	84,  // 69: osixia.atoll.agent.v1.Response.catalogs:type_name -> osixia.atoll.agent.v1.TrustedCatalog
-	82,  // 70: osixia.atoll.agent.v1.Response.bluetooth_vm:type_name -> osixia.atoll.agent.v1.BluetoothVm
-	81,  // 71: osixia.atoll.agent.v1.Response.holdings:type_name -> osixia.atoll.agent.v1.Holding
-	32,  // 72: osixia.atoll.agent.v1.Response.input:type_name -> osixia.atoll.agent.v1.InputSettings
-	12,  // 73: osixia.atoll.agent.v1.Response.installation:type_name -> osixia.atoll.agent.v1.Installation
-	27,  // 74: osixia.atoll.agent.v1.Response.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
-	36,  // 75: osixia.atoll.agent.v1.Response.islet_update_candidates:type_name -> osixia.atoll.agent.v1.IsletUpdateCandidate
-	41,  // 76: osixia.atoll.agent.v1.Response.islet_update_plan:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan
-	80,  // 77: osixia.atoll.agent.v1.Response.islet_image_keep:type_name -> osixia.atoll.agent.v1.IsletImageKeep
-	79,  // 78: osixia.atoll.agent.v1.Response.vault:type_name -> osixia.atoll.agent.v1.VaultState
-	78,  // 79: osixia.atoll.agent.v1.Response.admission:type_name -> osixia.atoll.agent.v1.Admission
-	77,  // 80: osixia.atoll.agent.v1.Response.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
-	76,  // 81: osixia.atoll.agent.v1.Response.persons:type_name -> osixia.atoll.agent.v1.PersonEntry
-	75,  // 82: osixia.atoll.agent.v1.Response.retained_inputs:type_name -> osixia.atoll.agent.v1.RetainedInput
-	99,  // 83: osixia.atoll.agent.v1.Response.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
-	101, // 84: osixia.atoll.agent.v1.Response.transfer_activations:type_name -> osixia.atoll.agent.v1.TransferActivation
-	74,  // 85: osixia.atoll.agent.v1.Response.security_key:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
-	71,  // 86: osixia.atoll.agent.v1.Response.station_lock:type_name -> osixia.atoll.agent.v1.StationLock
-	11,  // 87: osixia.atoll.agent.v1.Response.pilot_islet_state:type_name -> osixia.atoll.agent.v1.PilotIsletState
-	105, // 88: osixia.atoll.agent.v1.Response.managed_islet_states:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
-	68,  // 89: osixia.atoll.agent.v1.Response.managed_islet_resources:type_name -> osixia.atoll.agent.v1.ManagedIsletResources
-	106, // 90: osixia.atoll.agent.v1.Response.managed_islet_memory_kills:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
-	37,  // 91: osixia.atoll.agent.v1.Response.islet_previous:type_name -> osixia.atoll.agent.v1.IsletPrevious
-	70,  // 92: osixia.atoll.agent.v1.Response.battery:type_name -> osixia.atoll.agent.v1.BatteryGuard
-	5,   // 93: osixia.atoll.agent.v1.Response.error_code:type_name -> osixia.atoll.agent.v1.ErrorCode
-	6,   // 94: osixia.atoll.agent.v1.Response.error_field:type_name -> osixia.atoll.agent.v1.ErrorField
-	107, // 95: osixia.atoll.agent.v1.Response.islet_instances:type_name -> osixia.atoll.agent.v1.Response.IsletInstancesEntry
-	67,  // 96: osixia.atoll.agent.v1.Response.firmware:type_name -> osixia.atoll.agent.v1.FirmwareProtections
-	66,  // 97: osixia.atoll.agent.v1.Response.islet_cleanup:type_name -> osixia.atoll.agent.v1.IsletCleanup
-	65,  // 98: osixia.atoll.agent.v1.Response.enrollment:type_name -> osixia.atoll.agent.v1.Enrollment
-	8,   // 99: osixia.atoll.agent.v1.Response.organization_view:type_name -> osixia.atoll.agent.v1.OrganizationView
-	64,  // 100: osixia.atoll.agent.v1.Response.organization_export:type_name -> osixia.atoll.agent.v1.OrganizationExportCopy
-	62,  // 101: osixia.atoll.agent.v1.Response.islet_usb_failures:type_name -> osixia.atoll.agent.v1.IsletUsbFailure
-	61,  // 102: osixia.atoll.agent.v1.Response.storage_room:type_name -> osixia.atoll.agent.v1.StorageRoom
-	40,  // 103: osixia.atoll.agent.v1.Response.system_install:type_name -> osixia.atoll.agent.v1.SystemInstall
-	59,  // 104: osixia.atoll.agent.v1.Response.computer_erase:type_name -> osixia.atoll.agent.v1.ComputerErase
-	63,  // 105: osixia.atoll.agent.v1.Response.islet_withdrawals:type_name -> osixia.atoll.agent.v1.IsletWithdrawal
-	52,  // 106: osixia.atoll.agent.v1.Response.computer_vpn:type_name -> osixia.atoll.agent.v1.Vpn
-	22,  // 107: osixia.atoll.agent.v1.StorageRoom.level:type_name -> osixia.atoll.agent.v1.StorageRoom.Level
-	9,   // 108: osixia.atoll.agent.v1.Enrollment.step:type_name -> osixia.atoll.agent.v1.EnrollmentStep
-	10,  // 109: osixia.atoll.agent.v1.FirmwareProtections.secure_boot:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	10,  // 110: osixia.atoll.agent.v1.FirmwareProtections.memory_erased:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	10,  // 111: osixia.atoll.agent.v1.FirmwareProtections.memory_encrypted:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	10,  // 112: osixia.atoll.agent.v1.FirmwareProtections.dma:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	10,  // 113: osixia.atoll.agent.v1.FirmwareProtections.tpm:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	10,  // 114: osixia.atoll.agent.v1.FirmwareProtections.authenticated_disk:type_name -> osixia.atoll.agent.v1.FirmwareProtection
-	23,  // 115: osixia.atoll.agent.v1.StationLock.phase:type_name -> osixia.atoll.agent.v1.StationLock.Phase
-	72,  // 116: osixia.atoll.agent.v1.StationLock.delays:type_name -> osixia.atoll.agent.v1.LockDelay
-	108, // 117: osixia.atoll.agent.v1.LockChoices.delays:type_name -> osixia.atoll.agent.v1.LockChoices.Delay
-	24,  // 118: osixia.atoll.agent.v1.SecurityKeyCheck.plugged:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
-	5,   // 119: osixia.atoll.agent.v1.IsletImageKeep.error_code:type_name -> osixia.atoll.agent.v1.ErrorCode
-	13,  // 120: osixia.atoll.agent.v1.Holding.function:type_name -> osixia.atoll.agent.v1.HeldFunction
-	15,  // 121: osixia.atoll.agent.v1.Holding.holder:type_name -> osixia.atoll.agent.v1.Holder
-	15,  // 122: osixia.atoll.agent.v1.Holding.trial_from:type_name -> osixia.atoll.agent.v1.Holder
-	16,  // 123: osixia.atoll.agent.v1.Holding.unprotected_reason:type_name -> osixia.atoll.agent.v1.UnprotectedReason
-	83,  // 124: osixia.atoll.agent.v1.BluetoothVm.devices:type_name -> osixia.atoll.agent.v1.BluetoothDevice
-	19,  // 125: osixia.atoll.agent.v1.BluetoothDevice.input:type_name -> osixia.atoll.agent.v1.InputState
-	109, // 126: osixia.atoll.agent.v1.DeviceAccess.islet_speakers:type_name -> osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
-	17,  // 127: osixia.atoll.agent.v1.DiagnosticComponent.state:type_name -> osixia.atoll.agent.v1.DiagnosticState
-	88,  // 128: osixia.atoll.agent.v1.DiagnosticComponent.tools:type_name -> osixia.atoll.agent.v1.DiagnosticTool
-	91,  // 129: osixia.atoll.agent.v1.UsbVm.devices:type_name -> osixia.atoll.agent.v1.UsbDevice
-	90,  // 130: osixia.atoll.agent.v1.UsbVm.remembered:type_name -> osixia.atoll.agent.v1.RememberedLend
-	93,  // 131: osixia.atoll.agent.v1.UsbDevice.interfaces:type_name -> osixia.atoll.agent.v1.UsbInterface
-	19,  // 132: osixia.atoll.agent.v1.UsbDevice.input:type_name -> osixia.atoll.agent.v1.InputState
-	18,  // 133: osixia.atoll.agent.v1.UsbDevice.lend:type_name -> osixia.atoll.agent.v1.LendState
-	52,  // 134: osixia.atoll.agent.v1.StoredState.vpns:type_name -> osixia.atoll.agent.v1.Vpn
-	55,  // 135: osixia.atoll.agent.v1.StoredState.places:type_name -> osixia.atoll.agent.v1.Place
-	110, // 136: osixia.atoll.agent.v1.StoredState.chosen_defaults:type_name -> osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
-	25,  // 137: osixia.atoll.agent.v1.FileSendState.outcome:type_name -> osixia.atoll.agent.v1.FileSendState.Outcome
-	100, // 138: osixia.atoll.agent.v1.TransferSelection.people:type_name -> osixia.atoll.agent.v1.TransferPerson
-	111, // 139: osixia.atoll.agent.v1.TransferPerson.islet_names:type_name -> osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
-	112, // 140: osixia.atoll.agent.v1.TransferPerson.secret_names:type_name -> osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
-	31,  // 141: osixia.atoll.agent.v1.DeviceRules.IsletsEntry.value:type_name -> osixia.atoll.agent.v1.IsletDeviceRules
-	11,  // 142: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry.value:type_name -> osixia.atoll.agent.v1.PilotIsletState
-	95,  // 143: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry.value:type_name -> osixia.atoll.agent.v1.IsletNetworkDefaults
-	144, // [144:144] is the sub-list for method output_type
-	144, // [144:144] is the sub-list for method input_type
-	144, // [144:144] is the sub-list for extension type_name
-	144, // [144:144] is the sub-list for extension extendee
-	0,   // [0:144] is the sub-list for field type_name
+	54,  // 1: osixia.atoll.agent.v1.Request.vpn:type_name -> osixia.atoll.agent.v1.Vpn
+	58,  // 2: osixia.atoll.agent.v1.Request.uses:type_name -> osixia.atoll.agent.v1.Use
+	21,  // 3: osixia.atoll.agent.v1.Request.file_kind:type_name -> osixia.atoll.agent.v1.FileKind
+	94,  // 4: osixia.atoll.agent.v1.Request.usb_file:type_name -> osixia.atoll.agent.v1.UsbFile
+	46,  // 5: osixia.atoll.agent.v1.Request.wifi:type_name -> osixia.atoll.agent.v1.WifiLogin
+	57,  // 6: osixia.atoll.agent.v1.Request.place:type_name -> osixia.atoll.agent.v1.Place
+	53,  // 7: osixia.atoll.agent.v1.Request.wired:type_name -> osixia.atoll.agent.v1.WiredSettings
+	98,  // 8: osixia.atoll.agent.v1.Request.file_send:type_name -> osixia.atoll.agent.v1.FileSend
+	99,  // 9: osixia.atoll.agent.v1.Request.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	99,  // 10: osixia.atoll.agent.v1.Request.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	45,  // 11: osixia.atoll.agent.v1.Request.clipboard_send:type_name -> osixia.atoll.agent.v1.ClipboardSend
+	44,  // 12: osixia.atoll.agent.v1.Request.guest_update:type_name -> osixia.atoll.agent.v1.GuestUpdate
+	86,  // 13: osixia.atoll.agent.v1.Request.catalog:type_name -> osixia.atoll.agent.v1.TrustedCatalog
+	14,  // 14: osixia.atoll.agent.v1.Request.held_function:type_name -> osixia.atoll.agent.v1.HeldFunction
+	16,  // 15: osixia.atoll.agent.v1.Request.holder:type_name -> osixia.atoll.agent.v1.Holder
+	15,  // 16: osixia.atoll.agent.v1.Request.protection_group:type_name -> osixia.atoll.agent.v1.ProtectionGroup
+	33,  // 17: osixia.atoll.agent.v1.Request.input:type_name -> osixia.atoll.agent.v1.InputSettings
+	28,  // 18: osixia.atoll.agent.v1.Request.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
+	31,  // 19: osixia.atoll.agent.v1.Request.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
+	41,  // 20: osixia.atoll.agent.v1.Request.islet_update_offers:type_name -> osixia.atoll.agent.v1.IsletUpdateOffer
+	40,  // 21: osixia.atoll.agent.v1.Request.islet_catalogs:type_name -> osixia.atoll.agent.v1.SignedCatalog
+	76,  // 22: osixia.atoll.agent.v1.Request.security_key_seen:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
+	79,  // 23: osixia.atoll.agent.v1.Request.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
+	101, // 24: osixia.atoll.agent.v1.Request.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
+	71,  // 25: osixia.atoll.agent.v1.Request.energy:type_name -> osixia.atoll.agent.v1.EnergyChoices
+	62,  // 26: osixia.atoll.agent.v1.Request.room_hold:type_name -> osixia.atoll.agent.v1.RoomHold
+	29,  // 27: osixia.atoll.agent.v1.DeviceRules.computer:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
+	104, // 28: osixia.atoll.agent.v1.DeviceRules.islets:type_name -> osixia.atoll.agent.v1.DeviceRules.IsletsEntry
+	30,  // 29: osixia.atoll.agent.v1.DeviceRuleSet.allow:type_name -> osixia.atoll.agent.v1.DeviceRef
+	30,  // 30: osixia.atoll.agent.v1.DeviceRuleSet.deny:type_name -> osixia.atoll.agent.v1.DeviceRef
+	105, // 31: osixia.atoll.agent.v1.Archipelagos.islets:type_name -> osixia.atoll.agent.v1.Archipelagos.IsletsEntry
+	29,  // 32: osixia.atoll.agent.v1.IsletDeviceRules.rules:type_name -> osixia.atoll.agent.v1.DeviceRuleSet
+	35,  // 33: osixia.atoll.agent.v1.InputSettings.keyboard:type_name -> osixia.atoll.agent.v1.KeyboardSettings
+	36,  // 34: osixia.atoll.agent.v1.InputSettings.pointer:type_name -> osixia.atoll.agent.v1.PointerSettings
+	34,  // 35: osixia.atoll.agent.v1.InputSettings.accessibility:type_name -> osixia.atoll.agent.v1.StartAccessibility
+	1,   // 36: osixia.atoll.agent.v1.NetworkCertificate.state:type_name -> osixia.atoll.agent.v1.NetworkCertificateState
+	22,  // 37: osixia.atoll.agent.v1.IsletUpdatePlan.decision:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan.Decision
+	115, // 38: osixia.atoll.agent.v1.GuestUpdate.capability:type_name -> osixia.atoll.update.v1.Capability
+	47,  // 39: osixia.atoll.agent.v1.WifiLogin.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
+	2,   // 40: osixia.atoll.agent.v1.EnterpriseLogin.method:type_name -> osixia.atoll.agent.v1.EnterpriseMethod
+	49,  // 41: osixia.atoll.agent.v1.NetworkVm.networks:type_name -> osixia.atoll.agent.v1.WifiNetwork
+	50,  // 42: osixia.atoll.agent.v1.NetworkVm.saved:type_name -> osixia.atoll.agent.v1.SavedWifi
+	51,  // 43: osixia.atoll.agent.v1.NetworkVm.ethernet:type_name -> osixia.atoll.agent.v1.EthernetCard
+	4,   // 44: osixia.atoll.agent.v1.NetworkVm.connectivity:type_name -> osixia.atoll.agent.v1.Connectivity
+	3,   // 45: osixia.atoll.agent.v1.WifiNetwork.security:type_name -> osixia.atoll.agent.v1.WifiSecurity
+	52,  // 46: osixia.atoll.agent.v1.WifiNetwork.address:type_name -> osixia.atoll.agent.v1.WiredAddress
+	52,  // 47: osixia.atoll.agent.v1.EthernetCard.address:type_name -> osixia.atoll.agent.v1.WiredAddress
+	52,  // 48: osixia.atoll.agent.v1.WiredSettings.address:type_name -> osixia.atoll.agent.v1.WiredAddress
+	47,  // 49: osixia.atoll.agent.v1.WiredSettings.enterprise:type_name -> osixia.atoll.agent.v1.EnterpriseLogin
+	58,  // 50: osixia.atoll.agent.v1.Vpn.uses:type_name -> osixia.atoll.agent.v1.Use
+	5,   // 51: osixia.atoll.agent.v1.Vpn.reach:type_name -> osixia.atoll.agent.v1.Reach
+	55,  // 52: osixia.atoll.agent.v1.Vpn.ikev2:type_name -> osixia.atoll.agent.v1.Ikev2
+	56,  // 53: osixia.atoll.agent.v1.Ikev2.algorithms:type_name -> osixia.atoll.agent.v1.IkeAlgorithms
+	58,  // 54: osixia.atoll.agent.v1.Place.uses:type_name -> osixia.atoll.agent.v1.Use
+	8,   // 55: osixia.atoll.agent.v1.HostWifi.refusal:type_name -> osixia.atoll.agent.v1.HostWifiRefusal
+	54,  // 56: osixia.atoll.agent.v1.Response.vpns:type_name -> osixia.atoll.agent.v1.Vpn
+	106, // 57: osixia.atoll.agent.v1.Response.environment_taps:type_name -> osixia.atoll.agent.v1.Response.EnvironmentTapsEntry
+	91,  // 58: osixia.atoll.agent.v1.Response.usb_vm:type_name -> osixia.atoll.agent.v1.UsbVm
+	94,  // 59: osixia.atoll.agent.v1.Response.usb_files:type_name -> osixia.atoll.agent.v1.UsbFile
+	31,  // 60: osixia.atoll.agent.v1.Response.archipelagos:type_name -> osixia.atoll.agent.v1.Archipelagos
+	89,  // 61: osixia.atoll.agent.v1.Response.diagnostics:type_name -> osixia.atoll.agent.v1.DiagnosticComponent
+	48,  // 62: osixia.atoll.agent.v1.Response.network_vm:type_name -> osixia.atoll.agent.v1.NetworkVm
+	59,  // 63: osixia.atoll.agent.v1.Response.host_wifi:type_name -> osixia.atoll.agent.v1.HostWifi
+	88,  // 64: osixia.atoll.agent.v1.Response.device_access:type_name -> osixia.atoll.agent.v1.DeviceAccess
+	57,  // 65: osixia.atoll.agent.v1.Response.places:type_name -> osixia.atoll.agent.v1.Place
+	99,  // 66: osixia.atoll.agent.v1.Response.file_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	100, // 67: osixia.atoll.agent.v1.Response.file_sends:type_name -> osixia.atoll.agent.v1.FileSendState
+	99,  // 68: osixia.atoll.agent.v1.Response.clipboard_sending:type_name -> osixia.atoll.agent.v1.FileSending
+	87,  // 69: osixia.atoll.agent.v1.Response.admin:type_name -> osixia.atoll.agent.v1.AdminState
+	86,  // 70: osixia.atoll.agent.v1.Response.catalogs:type_name -> osixia.atoll.agent.v1.TrustedCatalog
+	84,  // 71: osixia.atoll.agent.v1.Response.bluetooth_vm:type_name -> osixia.atoll.agent.v1.BluetoothVm
+	83,  // 72: osixia.atoll.agent.v1.Response.holdings:type_name -> osixia.atoll.agent.v1.Holding
+	33,  // 73: osixia.atoll.agent.v1.Response.input:type_name -> osixia.atoll.agent.v1.InputSettings
+	13,  // 74: osixia.atoll.agent.v1.Response.installation:type_name -> osixia.atoll.agent.v1.Installation
+	28,  // 75: osixia.atoll.agent.v1.Response.device_rules:type_name -> osixia.atoll.agent.v1.DeviceRules
+	38,  // 76: osixia.atoll.agent.v1.Response.islet_update_candidates:type_name -> osixia.atoll.agent.v1.IsletUpdateCandidate
+	43,  // 77: osixia.atoll.agent.v1.Response.islet_update_plan:type_name -> osixia.atoll.agent.v1.IsletUpdatePlan
+	82,  // 78: osixia.atoll.agent.v1.Response.islet_image_keep:type_name -> osixia.atoll.agent.v1.IsletImageKeep
+	81,  // 79: osixia.atoll.agent.v1.Response.vault:type_name -> osixia.atoll.agent.v1.VaultState
+	80,  // 80: osixia.atoll.agent.v1.Response.admission:type_name -> osixia.atoll.agent.v1.Admission
+	79,  // 81: osixia.atoll.agent.v1.Response.start_choice:type_name -> osixia.atoll.agent.v1.StartChoice
+	78,  // 82: osixia.atoll.agent.v1.Response.persons:type_name -> osixia.atoll.agent.v1.PersonEntry
+	77,  // 83: osixia.atoll.agent.v1.Response.retained_inputs:type_name -> osixia.atoll.agent.v1.RetainedInput
+	101, // 84: osixia.atoll.agent.v1.Response.transfer:type_name -> osixia.atoll.agent.v1.TransferSelection
+	103, // 85: osixia.atoll.agent.v1.Response.transfer_activations:type_name -> osixia.atoll.agent.v1.TransferActivation
+	76,  // 86: osixia.atoll.agent.v1.Response.security_key:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck
+	73,  // 87: osixia.atoll.agent.v1.Response.station_lock:type_name -> osixia.atoll.agent.v1.StationLock
+	12,  // 88: osixia.atoll.agent.v1.Response.pilot_islet_state:type_name -> osixia.atoll.agent.v1.PilotIsletState
+	107, // 89: osixia.atoll.agent.v1.Response.managed_islet_states:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry
+	70,  // 90: osixia.atoll.agent.v1.Response.managed_islet_resources:type_name -> osixia.atoll.agent.v1.ManagedIsletResources
+	108, // 91: osixia.atoll.agent.v1.Response.managed_islet_memory_kills:type_name -> osixia.atoll.agent.v1.Response.ManagedIsletMemoryKillsEntry
+	39,  // 92: osixia.atoll.agent.v1.Response.islet_previous:type_name -> osixia.atoll.agent.v1.IsletPrevious
+	72,  // 93: osixia.atoll.agent.v1.Response.battery:type_name -> osixia.atoll.agent.v1.BatteryGuard
+	6,   // 94: osixia.atoll.agent.v1.Response.error_code:type_name -> osixia.atoll.agent.v1.ErrorCode
+	7,   // 95: osixia.atoll.agent.v1.Response.error_field:type_name -> osixia.atoll.agent.v1.ErrorField
+	109, // 96: osixia.atoll.agent.v1.Response.islet_instances:type_name -> osixia.atoll.agent.v1.Response.IsletInstancesEntry
+	69,  // 97: osixia.atoll.agent.v1.Response.firmware:type_name -> osixia.atoll.agent.v1.FirmwareProtections
+	68,  // 98: osixia.atoll.agent.v1.Response.islet_cleanup:type_name -> osixia.atoll.agent.v1.IsletCleanup
+	67,  // 99: osixia.atoll.agent.v1.Response.enrollment:type_name -> osixia.atoll.agent.v1.Enrollment
+	9,   // 100: osixia.atoll.agent.v1.Response.organization_view:type_name -> osixia.atoll.agent.v1.OrganizationView
+	66,  // 101: osixia.atoll.agent.v1.Response.organization_export:type_name -> osixia.atoll.agent.v1.OrganizationExportCopy
+	64,  // 102: osixia.atoll.agent.v1.Response.islet_usb_failures:type_name -> osixia.atoll.agent.v1.IsletUsbFailure
+	63,  // 103: osixia.atoll.agent.v1.Response.storage_room:type_name -> osixia.atoll.agent.v1.StorageRoom
+	42,  // 104: osixia.atoll.agent.v1.Response.system_install:type_name -> osixia.atoll.agent.v1.SystemInstall
+	61,  // 105: osixia.atoll.agent.v1.Response.computer_erase:type_name -> osixia.atoll.agent.v1.ComputerErase
+	65,  // 106: osixia.atoll.agent.v1.Response.islet_withdrawals:type_name -> osixia.atoll.agent.v1.IsletWithdrawal
+	54,  // 107: osixia.atoll.agent.v1.Response.computer_vpn:type_name -> osixia.atoll.agent.v1.Vpn
+	37,  // 108: osixia.atoll.agent.v1.Response.network_certificate:type_name -> osixia.atoll.agent.v1.NetworkCertificate
+	23,  // 109: osixia.atoll.agent.v1.StorageRoom.level:type_name -> osixia.atoll.agent.v1.StorageRoom.Level
+	10,  // 110: osixia.atoll.agent.v1.Enrollment.step:type_name -> osixia.atoll.agent.v1.EnrollmentStep
+	11,  // 111: osixia.atoll.agent.v1.FirmwareProtections.secure_boot:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	11,  // 112: osixia.atoll.agent.v1.FirmwareProtections.memory_erased:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	11,  // 113: osixia.atoll.agent.v1.FirmwareProtections.memory_encrypted:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	11,  // 114: osixia.atoll.agent.v1.FirmwareProtections.dma:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	11,  // 115: osixia.atoll.agent.v1.FirmwareProtections.tpm:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	11,  // 116: osixia.atoll.agent.v1.FirmwareProtections.authenticated_disk:type_name -> osixia.atoll.agent.v1.FirmwareProtection
+	24,  // 117: osixia.atoll.agent.v1.StationLock.phase:type_name -> osixia.atoll.agent.v1.StationLock.Phase
+	74,  // 118: osixia.atoll.agent.v1.StationLock.delays:type_name -> osixia.atoll.agent.v1.LockDelay
+	110, // 119: osixia.atoll.agent.v1.LockChoices.delays:type_name -> osixia.atoll.agent.v1.LockChoices.Delay
+	25,  // 120: osixia.atoll.agent.v1.SecurityKeyCheck.plugged:type_name -> osixia.atoll.agent.v1.SecurityKeyCheck.Plugged
+	6,   // 121: osixia.atoll.agent.v1.IsletImageKeep.error_code:type_name -> osixia.atoll.agent.v1.ErrorCode
+	14,  // 122: osixia.atoll.agent.v1.Holding.function:type_name -> osixia.atoll.agent.v1.HeldFunction
+	16,  // 123: osixia.atoll.agent.v1.Holding.holder:type_name -> osixia.atoll.agent.v1.Holder
+	16,  // 124: osixia.atoll.agent.v1.Holding.trial_from:type_name -> osixia.atoll.agent.v1.Holder
+	17,  // 125: osixia.atoll.agent.v1.Holding.unprotected_reason:type_name -> osixia.atoll.agent.v1.UnprotectedReason
+	85,  // 126: osixia.atoll.agent.v1.BluetoothVm.devices:type_name -> osixia.atoll.agent.v1.BluetoothDevice
+	20,  // 127: osixia.atoll.agent.v1.BluetoothDevice.input:type_name -> osixia.atoll.agent.v1.InputState
+	111, // 128: osixia.atoll.agent.v1.DeviceAccess.islet_speakers:type_name -> osixia.atoll.agent.v1.DeviceAccess.IsletSpeakersEntry
+	18,  // 129: osixia.atoll.agent.v1.DiagnosticComponent.state:type_name -> osixia.atoll.agent.v1.DiagnosticState
+	90,  // 130: osixia.atoll.agent.v1.DiagnosticComponent.tools:type_name -> osixia.atoll.agent.v1.DiagnosticTool
+	93,  // 131: osixia.atoll.agent.v1.UsbVm.devices:type_name -> osixia.atoll.agent.v1.UsbDevice
+	92,  // 132: osixia.atoll.agent.v1.UsbVm.remembered:type_name -> osixia.atoll.agent.v1.RememberedLend
+	95,  // 133: osixia.atoll.agent.v1.UsbDevice.interfaces:type_name -> osixia.atoll.agent.v1.UsbInterface
+	20,  // 134: osixia.atoll.agent.v1.UsbDevice.input:type_name -> osixia.atoll.agent.v1.InputState
+	19,  // 135: osixia.atoll.agent.v1.UsbDevice.lend:type_name -> osixia.atoll.agent.v1.LendState
+	54,  // 136: osixia.atoll.agent.v1.StoredState.vpns:type_name -> osixia.atoll.agent.v1.Vpn
+	57,  // 137: osixia.atoll.agent.v1.StoredState.places:type_name -> osixia.atoll.agent.v1.Place
+	112, // 138: osixia.atoll.agent.v1.StoredState.chosen_defaults:type_name -> osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry
+	26,  // 139: osixia.atoll.agent.v1.FileSendState.outcome:type_name -> osixia.atoll.agent.v1.FileSendState.Outcome
+	102, // 140: osixia.atoll.agent.v1.TransferSelection.people:type_name -> osixia.atoll.agent.v1.TransferPerson
+	113, // 141: osixia.atoll.agent.v1.TransferPerson.islet_names:type_name -> osixia.atoll.agent.v1.TransferPerson.IsletNamesEntry
+	114, // 142: osixia.atoll.agent.v1.TransferPerson.secret_names:type_name -> osixia.atoll.agent.v1.TransferPerson.SecretNamesEntry
+	32,  // 143: osixia.atoll.agent.v1.DeviceRules.IsletsEntry.value:type_name -> osixia.atoll.agent.v1.IsletDeviceRules
+	12,  // 144: osixia.atoll.agent.v1.Response.ManagedIsletStatesEntry.value:type_name -> osixia.atoll.agent.v1.PilotIsletState
+	97,  // 145: osixia.atoll.agent.v1.StoredState.ChosenDefaultsEntry.value:type_name -> osixia.atoll.agent.v1.IsletNetworkDefaults
+	146, // [146:146] is the sub-list for method output_type
+	146, // [146:146] is the sub-list for method input_type
+	146, // [146:146] is the sub-list for extension type_name
+	146, // [146:146] is the sub-list for extension extendee
+	0,   // [0:146] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_agent_v1_agent_proto_init() }
@@ -13683,14 +13895,14 @@ func file_osixia_atoll_agent_v1_agent_proto_init() {
 		return
 	}
 	file_osixia_atoll_agent_v1_agent_proto_msgTypes[0].OneofWrappers = []any{}
-	file_osixia_atoll_agent_v1_agent_proto_msgTypes[43].OneofWrappers = []any{}
+	file_osixia_atoll_agent_v1_agent_proto_msgTypes[44].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_agent_v1_agent_proto_rawDesc), len(file_osixia_atoll_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      26,
-			NumMessages:   87,
+			NumEnums:      27,
+			NumMessages:   88,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

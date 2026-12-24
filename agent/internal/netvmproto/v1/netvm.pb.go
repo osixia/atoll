@@ -277,6 +277,9 @@ const (
 	EnterpriseMethod_ENTERPRISE_METHOD_PEAP EnterpriseMethod = 1
 	// TTLS with PAP inside.
 	EnterpriseMethod_ENTERPRISE_METHOD_TTLS EnterpriseMethod = 2
+	// EAP-TLS: the certificate of the computer, no password. The VM never has
+	// its key: osixia-atoll-agent signs (SignRequest).
+	EnterpriseMethod_ENTERPRISE_METHOD_TLS EnterpriseMethod = 3
 )
 
 // Enum value maps for EnterpriseMethod.
@@ -285,11 +288,13 @@ var (
 		0: "ENTERPRISE_METHOD_UNSPECIFIED",
 		1: "ENTERPRISE_METHOD_PEAP",
 		2: "ENTERPRISE_METHOD_TTLS",
+		3: "ENTERPRISE_METHOD_TLS",
 	}
 	EnterpriseMethod_value = map[string]int32{
 		"ENTERPRISE_METHOD_UNSPECIFIED": 0,
 		"ENTERPRISE_METHOD_PEAP":        1,
 		"ENTERPRISE_METHOD_TTLS":        2,
+		"ENTERPRISE_METHOD_TLS":         3,
 	}
 )
 
@@ -329,6 +334,7 @@ type VmMessage struct {
 	//	*VmMessage_Status
 	//	*VmMessage_Result
 	//	*VmMessage_SecretRequest
+	//	*VmMessage_SignRequest
 	Body          isVmMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -407,6 +413,15 @@ func (x *VmMessage) GetSecretRequest() *SecretRequest {
 	return nil
 }
 
+func (x *VmMessage) GetSignRequest() *SignRequest {
+	if x != nil {
+		if x, ok := x.Body.(*VmMessage_SignRequest); ok {
+			return x.SignRequest
+		}
+	}
+	return nil
+}
+
 type isVmMessage_Body interface {
 	isVmMessage_Body()
 }
@@ -427,6 +442,10 @@ type VmMessage_SecretRequest struct {
 	SecretRequest *SecretRequest `protobuf:"bytes,4,opt,name=secret_request,json=secretRequest,proto3,oneof"`
 }
 
+type VmMessage_SignRequest struct {
+	SignRequest *SignRequest `protobuf:"bytes,100,opt,name=sign_request,json=signRequest,proto3,oneof"`
+}
+
 func (*VmMessage_Hello) isVmMessage_Body() {}
 
 func (*VmMessage_Status) isVmMessage_Body() {}
@@ -434,6 +453,84 @@ func (*VmMessage_Status) isVmMessage_Body() {}
 func (*VmMessage_Result) isVmMessage_Body() {}
 
 func (*VmMessage_SecretRequest) isVmMessage_Body() {}
+
+func (*VmMessage_SignRequest) isVmMessage_Body() {}
+
+// SignRequest asks osixia-atoll-agent to sign the digest of a TLS handshake
+// with the key of the computer for the enterprise networks, which never
+// leaves its TPM: for the sign-in by certificate (ENTERPRISE_METHOD_TLS) of
+// one connection or of one Ethernet card, never both, answered by a
+// Signature of the same id.
+type SignRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The connection, by its identifier.
+	Connection string `protobuf:"bytes,2,opt,name=connection,proto3" json:"connection,omitempty"`
+	// The Ethernet card, by its MAC address.
+	Ethernet string `protobuf:"bytes,3,opt,name=ethernet,proto3" json:"ethernet,omitempty"`
+	// A SHA-256 digest, 32 bytes.
+	Digest        []byte `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignRequest) Reset() {
+	*x = SignRequest{}
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignRequest) ProtoMessage() {}
+
+func (x *SignRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignRequest.ProtoReflect.Descriptor instead.
+func (*SignRequest) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *SignRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *SignRequest) GetConnection() string {
+	if x != nil {
+		return x.Connection
+	}
+	return ""
+}
+
+func (x *SignRequest) GetEthernet() string {
+	if x != nil {
+		return x.Ethernet
+	}
+	return ""
+}
+
+func (x *SignRequest) GetDigest() []byte {
+	if x != nil {
+		return x.Digest
+	}
+	return nil
+}
 
 // SecretRequest asks for the secret of a connection of the configuration,
 // or of the account of an Ethernet card (Wired.enterprise), when
@@ -452,7 +549,7 @@ type SecretRequest struct {
 
 func (x *SecretRequest) Reset() {
 	*x = SecretRequest{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[1]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -464,7 +561,7 @@ func (x *SecretRequest) String() string {
 func (*SecretRequest) ProtoMessage() {}
 
 func (x *SecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[1]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -477,7 +574,7 @@ func (x *SecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretRequest.ProtoReflect.Descriptor instead.
 func (*SecretRequest) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{1}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SecretRequest) GetId() uint64 {
@@ -512,7 +609,7 @@ type Hello struct {
 
 func (x *Hello) Reset() {
 	*x = Hello{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[2]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +621,7 @@ func (x *Hello) String() string {
 func (*Hello) ProtoMessage() {}
 
 func (x *Hello) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[2]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +634,7 @@ func (x *Hello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hello.ProtoReflect.Descriptor instead.
 func (*Hello) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{2}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Hello) GetKernel() string {
@@ -569,7 +666,7 @@ type Status struct {
 
 func (x *Status) Reset() {
 	*x = Status{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[3]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -581,7 +678,7 @@ func (x *Status) String() string {
 func (*Status) ProtoMessage() {}
 
 func (x *Status) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[3]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -594,7 +691,7 @@ func (x *Status) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Status.ProtoReflect.Descriptor instead.
 func (*Status) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{3}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Status) GetGeneration() uint64 {
@@ -663,7 +760,7 @@ type Wifi struct {
 
 func (x *Wifi) Reset() {
 	*x = Wifi{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[4]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +772,7 @@ func (x *Wifi) String() string {
 func (*Wifi) ProtoMessage() {}
 
 func (x *Wifi) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[4]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +785,7 @@ func (x *Wifi) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Wifi.ProtoReflect.Descriptor instead.
 func (*Wifi) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{4}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Wifi) GetPresent() bool {
@@ -746,7 +843,7 @@ type Network struct {
 
 func (x *Network) Reset() {
 	*x = Network{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[5]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -758,7 +855,7 @@ func (x *Network) String() string {
 func (*Network) ProtoMessage() {}
 
 func (x *Network) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[5]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -771,7 +868,7 @@ func (x *Network) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Network.ProtoReflect.Descriptor instead.
 func (*Network) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{5}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Network) GetSsid() []byte {
@@ -831,7 +928,7 @@ type Ethernet struct {
 
 func (x *Ethernet) Reset() {
 	*x = Ethernet{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[6]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -843,7 +940,7 @@ func (x *Ethernet) String() string {
 func (*Ethernet) ProtoMessage() {}
 
 func (x *Ethernet) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[6]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -856,7 +953,7 @@ func (x *Ethernet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ethernet.ProtoReflect.Descriptor instead.
 func (*Ethernet) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Ethernet) GetMac() string {
@@ -922,7 +1019,7 @@ type Active struct {
 
 func (x *Active) Reset() {
 	*x = Active{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[7]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -934,7 +1031,7 @@ func (x *Active) String() string {
 func (*Active) ProtoMessage() {}
 
 func (x *Active) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[7]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -947,7 +1044,7 @@ func (x *Active) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Active.ProtoReflect.Descriptor instead.
 func (*Active) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{7}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Active) GetConnection() string {
@@ -993,7 +1090,7 @@ type Uplink struct {
 
 func (x *Uplink) Reset() {
 	*x = Uplink{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[8]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1005,7 +1102,7 @@ func (x *Uplink) String() string {
 func (*Uplink) ProtoMessage() {}
 
 func (x *Uplink) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[8]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1018,7 +1115,7 @@ func (x *Uplink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Uplink.ProtoReflect.Descriptor instead.
 func (*Uplink) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{8}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Uplink) GetAddress() string {
@@ -1067,7 +1164,7 @@ type Result struct {
 
 func (x *Result) Reset() {
 	*x = Result{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[9]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1079,7 +1176,7 @@ func (x *Result) String() string {
 func (*Result) ProtoMessage() {}
 
 func (x *Result) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[9]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1092,7 +1189,7 @@ func (x *Result) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Result.ProtoReflect.Descriptor instead.
 func (*Result) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{9}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Result) GetCommand() uint64 {
@@ -1118,6 +1215,7 @@ type HostMessage struct {
 	//	*HostMessage_Command
 	//	*HostMessage_Secret
 	//	*HostMessage_Clock
+	//	*HostMessage_Signature
 	Body          isHostMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1125,7 +1223,7 @@ type HostMessage struct {
 
 func (x *HostMessage) Reset() {
 	*x = HostMessage{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[10]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1137,7 +1235,7 @@ func (x *HostMessage) String() string {
 func (*HostMessage) ProtoMessage() {}
 
 func (x *HostMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[10]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1150,7 +1248,7 @@ func (x *HostMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostMessage.ProtoReflect.Descriptor instead.
 func (*HostMessage) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{10}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HostMessage) GetBody() isHostMessage_Body {
@@ -1196,6 +1294,15 @@ func (x *HostMessage) GetClock() int64 {
 	return 0
 }
 
+func (x *HostMessage) GetSignature() *Signature {
+	if x != nil {
+		if x, ok := x.Body.(*HostMessage_Signature); ok {
+			return x.Signature
+		}
+	}
+	return nil
+}
+
 type isHostMessage_Body interface {
 	isHostMessage_Body()
 }
@@ -1218,6 +1325,10 @@ type HostMessage_Clock struct {
 	Clock int64 `protobuf:"varint,4,opt,name=clock,proto3,oneof"`
 }
 
+type HostMessage_Signature struct {
+	Signature *Signature `protobuf:"bytes,100,opt,name=signature,proto3,oneof"`
+}
+
 func (*HostMessage_Config) isHostMessage_Body() {}
 
 func (*HostMessage_Command) isHostMessage_Body() {}
@@ -1225,6 +1336,71 @@ func (*HostMessage_Command) isHostMessage_Body() {}
 func (*HostMessage_Secret) isHostMessage_Body() {}
 
 func (*HostMessage_Clock) isHostMessage_Body() {}
+
+func (*HostMessage_Signature) isHostMessage_Body() {}
+
+// Signature answers a SignRequest: the signature of that digest, ECDSA
+// P-256 in DER, or a refusal.
+type Signature struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the SignRequest.
+	Request       uint64 `protobuf:"varint,1,opt,name=request,proto3" json:"request,omitempty"`
+	Refused       bool   `protobuf:"varint,2,opt,name=refused,proto3" json:"refused,omitempty"`
+	Signature     []byte `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Signature) Reset() {
+	*x = Signature{}
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Signature) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Signature) ProtoMessage() {}
+
+func (x *Signature) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Signature.ProtoReflect.Descriptor instead.
+func (*Signature) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Signature) GetRequest() uint64 {
+	if x != nil {
+		return x.Request
+	}
+	return 0
+}
+
+func (x *Signature) GetRefused() bool {
+	if x != nil {
+		return x.Refused
+	}
+	return false
+}
+
+func (x *Signature) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
 
 // Secret answers a SecretRequest: the secret of that connection or card
 // alone, or a refusal.
@@ -1246,7 +1422,7 @@ type Secret struct {
 
 func (x *Secret) Reset() {
 	*x = Secret{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[11]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1258,7 +1434,7 @@ func (x *Secret) String() string {
 func (*Secret) ProtoMessage() {}
 
 func (x *Secret) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[11]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1271,7 +1447,7 @@ func (x *Secret) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Secret.ProtoReflect.Descriptor instead.
 func (*Secret) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{11}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Secret) GetRequest() uint64 {
@@ -1343,7 +1519,7 @@ type Config struct {
 
 func (x *Config) Reset() {
 	*x = Config{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[12]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1355,7 +1531,7 @@ func (x *Config) String() string {
 func (*Config) ProtoMessage() {}
 
 func (x *Config) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[12]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1368,7 +1544,7 @@ func (x *Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Config.ProtoReflect.Descriptor instead.
 func (*Config) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{12}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Config) GetGeneration() uint64 {
@@ -1457,7 +1633,7 @@ type Wired struct {
 
 func (x *Wired) Reset() {
 	*x = Wired{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[13]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1469,7 +1645,7 @@ func (x *Wired) String() string {
 func (*Wired) ProtoMessage() {}
 
 func (x *Wired) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[13]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1482,7 +1658,7 @@ func (x *Wired) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Wired.ProtoReflect.Descriptor instead.
 func (*Wired) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{13}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Wired) GetMac() string {
@@ -1526,7 +1702,7 @@ type Static struct {
 
 func (x *Static) Reset() {
 	*x = Static{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[14]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1538,7 +1714,7 @@ func (x *Static) String() string {
 func (*Static) ProtoMessage() {}
 
 func (x *Static) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[14]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1551,7 +1727,7 @@ func (x *Static) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Static.ProtoReflect.Descriptor instead.
 func (*Static) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{14}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Static) GetAddress() string {
@@ -1606,7 +1782,7 @@ type Connection struct {
 
 func (x *Connection) Reset() {
 	*x = Connection{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[15]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1618,7 +1794,7 @@ func (x *Connection) String() string {
 func (*Connection) ProtoMessage() {}
 
 func (x *Connection) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[15]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1631,7 +1807,7 @@ func (x *Connection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Connection.ProtoReflect.Descriptor instead.
 func (*Connection) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{15}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Connection) GetId() string {
@@ -1719,14 +1895,17 @@ type Enterprise struct {
 	// The private authority of the server given by the policy, one root
 	// certificate in DER, public (policy.CheckAuthority): it alone then proves
 	// the server, never those of the image beside it.
-	Authority     []byte `protobuf:"bytes,100,opt,name=authority,proto3" json:"authority,omitempty"`
+	Authority []byte `protobuf:"bytes,100,opt,name=authority,proto3" json:"authority,omitempty"`
+	// The certificate of the computer for ENTERPRISE_METHOD_TLS, one in DER,
+	// public: given to the VM alone, never kept with the connection.
+	Certificate   []byte `protobuf:"bytes,101,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Enterprise) Reset() {
 	*x = Enterprise{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[16]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1738,7 +1917,7 @@ func (x *Enterprise) String() string {
 func (*Enterprise) ProtoMessage() {}
 
 func (x *Enterprise) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[16]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1751,7 +1930,7 @@ func (x *Enterprise) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Enterprise.ProtoReflect.Descriptor instead.
 func (*Enterprise) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{16}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Enterprise) GetMethod() EnterpriseMethod {
@@ -1796,6 +1975,13 @@ func (x *Enterprise) GetAuthority() []byte {
 	return nil
 }
 
+func (x *Enterprise) GetCertificate() []byte {
+	if x != nil {
+		return x.Certificate
+	}
+	return nil
+}
+
 // Command asks the VM for an action, answered by a Result of the same id.
 type Command struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1813,7 +1999,7 @@ type Command struct {
 
 func (x *Command) Reset() {
 	*x = Command{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[17]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1825,7 +2011,7 @@ func (x *Command) String() string {
 func (*Command) ProtoMessage() {}
 
 func (x *Command) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[17]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1838,7 +2024,7 @@ func (x *Command) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Command.ProtoReflect.Descriptor instead.
 func (*Command) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{17}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Command) GetId() uint64 {
@@ -1928,7 +2114,7 @@ type Scan struct {
 
 func (x *Scan) Reset() {
 	*x = Scan{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[18]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1940,7 +2126,7 @@ func (x *Scan) String() string {
 func (*Scan) ProtoMessage() {}
 
 func (x *Scan) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[18]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1953,7 +2139,7 @@ func (x *Scan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Scan.ProtoReflect.Descriptor instead.
 func (*Scan) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{18}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{20}
 }
 
 // Connect joins the network of a connection of the configuration.
@@ -1966,7 +2152,7 @@ type Connect struct {
 
 func (x *Connect) Reset() {
 	*x = Connect{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[19]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1978,7 +2164,7 @@ func (x *Connect) String() string {
 func (*Connect) ProtoMessage() {}
 
 func (x *Connect) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[19]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1991,7 +2177,7 @@ func (x *Connect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Connect.ProtoReflect.Descriptor instead.
 func (*Connect) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{19}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Connect) GetConnection() string {
@@ -2010,7 +2196,7 @@ type Disconnect struct {
 
 func (x *Disconnect) Reset() {
 	*x = Disconnect{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[20]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2022,7 +2208,7 @@ func (x *Disconnect) String() string {
 func (*Disconnect) ProtoMessage() {}
 
 func (x *Disconnect) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[20]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2035,7 +2221,7 @@ func (x *Disconnect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Disconnect.ProtoReflect.Descriptor instead.
 func (*Disconnect) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{20}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{22}
 }
 
 // Ask NetworkManager to repeat its configured captive portal test.
@@ -2047,7 +2233,7 @@ type CheckConnectivity struct {
 
 func (x *CheckConnectivity) Reset() {
 	*x = CheckConnectivity{}
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[21]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2059,7 +2245,7 @@ func (x *CheckConnectivity) String() string {
 func (*CheckConnectivity) ProtoMessage() {}
 
 func (x *CheckConnectivity) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[21]
+	mi := &file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2072,20 +2258,28 @@ func (x *CheckConnectivity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckConnectivity.ProtoReflect.Descriptor instead.
 func (*CheckConnectivity) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{21}
+	return file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP(), []int{23}
 }
 
 var File_osixia_atoll_netvm_v1_netvm_proto protoreflect.FileDescriptor
 
 const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\n" +
-	"!osixia/atoll/netvm/v1/netvm.proto\x12\x15osixia.atoll.netvm.v1\"\x8a\x02\n" +
+	"!osixia/atoll/netvm/v1/netvm.proto\x12\x15osixia.atoll.netvm.v1\"\xd3\x02\n" +
 	"\tVmMessage\x124\n" +
 	"\x05hello\x18\x01 \x01(\v2\x1c.osixia.atoll.netvm.v1.HelloH\x00R\x05hello\x127\n" +
 	"\x06status\x18\x02 \x01(\v2\x1d.osixia.atoll.netvm.v1.StatusH\x00R\x06status\x127\n" +
 	"\x06result\x18\x03 \x01(\v2\x1d.osixia.atoll.netvm.v1.ResultH\x00R\x06result\x12M\n" +
-	"\x0esecret_request\x18\x04 \x01(\v2$.osixia.atoll.netvm.v1.SecretRequestH\x00R\rsecretRequestB\x06\n" +
-	"\x04body\"[\n" +
+	"\x0esecret_request\x18\x04 \x01(\v2$.osixia.atoll.netvm.v1.SecretRequestH\x00R\rsecretRequest\x12G\n" +
+	"\fsign_request\x18d \x01(\v2\".osixia.atoll.netvm.v1.SignRequestH\x00R\vsignRequestB\x06\n" +
+	"\x04body\"q\n" +
+	"\vSignRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x1e\n" +
+	"\n" +
+	"connection\x18\x02 \x01(\tR\n" +
+	"connection\x12\x1a\n" +
+	"\bethernet\x18\x03 \x01(\tR\bethernet\x12\x16\n" +
+	"\x06digest\x18\x04 \x01(\fR\x06digest\"[\n" +
 	"\rSecretRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x1e\n" +
 	"\n" +
@@ -2138,13 +2332,18 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\x04wifi\x18\x05 \x01(\bR\x04wifi\"\\\n" +
 	"\x06Result\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x04R\acommand\x128\n" +
-	"\afailure\x18\x02 \x01(\x0e2\x1e.osixia.atoll.netvm.v1.FailureR\afailure\"\xdb\x01\n" +
+	"\afailure\x18\x02 \x01(\x0e2\x1e.osixia.atoll.netvm.v1.FailureR\afailure\"\x9d\x02\n" +
 	"\vHostMessage\x127\n" +
 	"\x06config\x18\x01 \x01(\v2\x1d.osixia.atoll.netvm.v1.ConfigH\x00R\x06config\x12:\n" +
 	"\acommand\x18\x02 \x01(\v2\x1e.osixia.atoll.netvm.v1.CommandH\x00R\acommand\x127\n" +
 	"\x06secret\x18\x03 \x01(\v2\x1d.osixia.atoll.netvm.v1.SecretH\x00R\x06secret\x12\x16\n" +
-	"\x05clock\x18\x04 \x01(\x03H\x00R\x05clockB\x06\n" +
-	"\x04body\"\x97\x01\n" +
+	"\x05clock\x18\x04 \x01(\x03H\x00R\x05clock\x12@\n" +
+	"\tsignature\x18d \x01(\v2 .osixia.atoll.netvm.v1.SignatureH\x00R\tsignatureB\x06\n" +
+	"\x04body\"]\n" +
+	"\tSignature\x12\x18\n" +
+	"\arequest\x18\x01 \x01(\x04R\arequest\x12\x18\n" +
+	"\arefused\x18\x02 \x01(\bR\arefused\x12\x1c\n" +
+	"\tsignature\x18\x03 \x01(\fR\tsignature\"\x97\x01\n" +
 	"\x06Secret\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\x04R\arequest\x12\x18\n" +
 	"\arefused\x18\x02 \x01(\bR\arefused\x12\x12\n" +
@@ -2191,7 +2390,7 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\forganization\x18\b \x01(\bR\forganization\x127\n" +
 	"\aaddress\x18\t \x01(\v2\x1d.osixia.atoll.netvm.v1.StaticR\aaddress\x12\x16\n" +
 	"\x06secret\x18\n" +
-	" \x01(\fR\x06secret\"\xe2\x01\n" +
+	" \x01(\fR\x06secret\"\x84\x02\n" +
 	"\n" +
 	"Enterprise\x12?\n" +
 	"\x06method\x18\x01 \x01(\x0e2'.osixia.atoll.netvm.v1.EnterpriseMethodR\x06method\x12\x1a\n" +
@@ -2199,7 +2398,8 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x16\n" +
 	"\x06domain\x18\x04 \x01(\tR\x06domain\x12%\n" +
 	"\x0efollows_policy\x18\x05 \x01(\bR\rfollowsPolicy\x12\x1c\n" +
-	"\tauthority\x18d \x01(\fR\tauthority\"\xb2\x02\n" +
+	"\tauthority\x18d \x01(\fR\tauthority\x12 \n" +
+	"\vcertificate\x18e \x01(\fR\vcertificate\"\xb2\x02\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x121\n" +
 	"\x04scan\x18\x02 \x01(\v2\x1b.osixia.atoll.netvm.v1.ScanH\x00R\x04scan\x12:\n" +
@@ -2241,11 +2441,12 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\x0fFAILURE_REFUSED\x10\x02\x12\x13\n" +
 	"\x0fFAILURE_TIMEOUT\x10\x03\x12\x12\n" +
 	"\x0eFAILURE_FAILED\x10\x04\x12\x16\n" +
-	"\x12FAILURE_NO_ADDRESS\x10\x05*m\n" +
+	"\x12FAILURE_NO_ADDRESS\x10\x05*\x88\x01\n" +
 	"\x10EnterpriseMethod\x12!\n" +
 	"\x1dENTERPRISE_METHOD_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ENTERPRISE_METHOD_PEAP\x10\x01\x12\x1a\n" +
-	"\x16ENTERPRISE_METHOD_TTLS\x10\x02B>Z<github.com/osixia/atoll/agent/internal/netvmproto/v1;netvmv1b\x06proto3"
+	"\x16ENTERPRISE_METHOD_TTLS\x10\x02\x12\x19\n" +
+	"\x15ENTERPRISE_METHOD_TLS\x10\x03B>Z<github.com/osixia/atoll/agent/internal/netvmproto/v1;netvmv1b\x06proto3"
 
 var (
 	file_osixia_atoll_netvm_v1_netvm_proto_rawDescOnce sync.Once
@@ -2260,7 +2461,7 @@ func file_osixia_atoll_netvm_v1_netvm_proto_rawDescGZIP() []byte {
 }
 
 var file_osixia_atoll_netvm_v1_netvm_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_osixia_atoll_netvm_v1_netvm_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_osixia_atoll_netvm_v1_netvm_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_osixia_atoll_netvm_v1_netvm_proto_goTypes = []any{
 	(Security)(0),             // 0: osixia.atoll.netvm.v1.Security
 	(ActiveState)(0),          // 1: osixia.atoll.netvm.v1.ActiveState
@@ -2268,62 +2469,66 @@ var file_osixia_atoll_netvm_v1_netvm_proto_goTypes = []any{
 	(Failure)(0),              // 3: osixia.atoll.netvm.v1.Failure
 	(EnterpriseMethod)(0),     // 4: osixia.atoll.netvm.v1.EnterpriseMethod
 	(*VmMessage)(nil),         // 5: osixia.atoll.netvm.v1.VmMessage
-	(*SecretRequest)(nil),     // 6: osixia.atoll.netvm.v1.SecretRequest
-	(*Hello)(nil),             // 7: osixia.atoll.netvm.v1.Hello
-	(*Status)(nil),            // 8: osixia.atoll.netvm.v1.Status
-	(*Wifi)(nil),              // 9: osixia.atoll.netvm.v1.Wifi
-	(*Network)(nil),           // 10: osixia.atoll.netvm.v1.Network
-	(*Ethernet)(nil),          // 11: osixia.atoll.netvm.v1.Ethernet
-	(*Active)(nil),            // 12: osixia.atoll.netvm.v1.Active
-	(*Uplink)(nil),            // 13: osixia.atoll.netvm.v1.Uplink
-	(*Result)(nil),            // 14: osixia.atoll.netvm.v1.Result
-	(*HostMessage)(nil),       // 15: osixia.atoll.netvm.v1.HostMessage
-	(*Secret)(nil),            // 16: osixia.atoll.netvm.v1.Secret
-	(*Config)(nil),            // 17: osixia.atoll.netvm.v1.Config
-	(*Wired)(nil),             // 18: osixia.atoll.netvm.v1.Wired
-	(*Static)(nil),            // 19: osixia.atoll.netvm.v1.Static
-	(*Connection)(nil),        // 20: osixia.atoll.netvm.v1.Connection
-	(*Enterprise)(nil),        // 21: osixia.atoll.netvm.v1.Enterprise
-	(*Command)(nil),           // 22: osixia.atoll.netvm.v1.Command
-	(*Scan)(nil),              // 23: osixia.atoll.netvm.v1.Scan
-	(*Connect)(nil),           // 24: osixia.atoll.netvm.v1.Connect
-	(*Disconnect)(nil),        // 25: osixia.atoll.netvm.v1.Disconnect
-	(*CheckConnectivity)(nil), // 26: osixia.atoll.netvm.v1.CheckConnectivity
+	(*SignRequest)(nil),       // 6: osixia.atoll.netvm.v1.SignRequest
+	(*SecretRequest)(nil),     // 7: osixia.atoll.netvm.v1.SecretRequest
+	(*Hello)(nil),             // 8: osixia.atoll.netvm.v1.Hello
+	(*Status)(nil),            // 9: osixia.atoll.netvm.v1.Status
+	(*Wifi)(nil),              // 10: osixia.atoll.netvm.v1.Wifi
+	(*Network)(nil),           // 11: osixia.atoll.netvm.v1.Network
+	(*Ethernet)(nil),          // 12: osixia.atoll.netvm.v1.Ethernet
+	(*Active)(nil),            // 13: osixia.atoll.netvm.v1.Active
+	(*Uplink)(nil),            // 14: osixia.atoll.netvm.v1.Uplink
+	(*Result)(nil),            // 15: osixia.atoll.netvm.v1.Result
+	(*HostMessage)(nil),       // 16: osixia.atoll.netvm.v1.HostMessage
+	(*Signature)(nil),         // 17: osixia.atoll.netvm.v1.Signature
+	(*Secret)(nil),            // 18: osixia.atoll.netvm.v1.Secret
+	(*Config)(nil),            // 19: osixia.atoll.netvm.v1.Config
+	(*Wired)(nil),             // 20: osixia.atoll.netvm.v1.Wired
+	(*Static)(nil),            // 21: osixia.atoll.netvm.v1.Static
+	(*Connection)(nil),        // 22: osixia.atoll.netvm.v1.Connection
+	(*Enterprise)(nil),        // 23: osixia.atoll.netvm.v1.Enterprise
+	(*Command)(nil),           // 24: osixia.atoll.netvm.v1.Command
+	(*Scan)(nil),              // 25: osixia.atoll.netvm.v1.Scan
+	(*Connect)(nil),           // 26: osixia.atoll.netvm.v1.Connect
+	(*Disconnect)(nil),        // 27: osixia.atoll.netvm.v1.Disconnect
+	(*CheckConnectivity)(nil), // 28: osixia.atoll.netvm.v1.CheckConnectivity
 }
 var file_osixia_atoll_netvm_v1_netvm_proto_depIdxs = []int32{
-	7,  // 0: osixia.atoll.netvm.v1.VmMessage.hello:type_name -> osixia.atoll.netvm.v1.Hello
-	8,  // 1: osixia.atoll.netvm.v1.VmMessage.status:type_name -> osixia.atoll.netvm.v1.Status
-	14, // 2: osixia.atoll.netvm.v1.VmMessage.result:type_name -> osixia.atoll.netvm.v1.Result
-	6,  // 3: osixia.atoll.netvm.v1.VmMessage.secret_request:type_name -> osixia.atoll.netvm.v1.SecretRequest
-	9,  // 4: osixia.atoll.netvm.v1.Status.wifi:type_name -> osixia.atoll.netvm.v1.Wifi
-	11, // 5: osixia.atoll.netvm.v1.Status.ethernet:type_name -> osixia.atoll.netvm.v1.Ethernet
-	12, // 6: osixia.atoll.netvm.v1.Status.active:type_name -> osixia.atoll.netvm.v1.Active
-	13, // 7: osixia.atoll.netvm.v1.Status.uplink:type_name -> osixia.atoll.netvm.v1.Uplink
-	2,  // 8: osixia.atoll.netvm.v1.Status.connectivity:type_name -> osixia.atoll.netvm.v1.Connectivity
-	10, // 9: osixia.atoll.netvm.v1.Wifi.networks:type_name -> osixia.atoll.netvm.v1.Network
-	0,  // 10: osixia.atoll.netvm.v1.Network.security:type_name -> osixia.atoll.netvm.v1.Security
-	1,  // 11: osixia.atoll.netvm.v1.Active.state:type_name -> osixia.atoll.netvm.v1.ActiveState
-	3,  // 12: osixia.atoll.netvm.v1.Result.failure:type_name -> osixia.atoll.netvm.v1.Failure
-	17, // 13: osixia.atoll.netvm.v1.HostMessage.config:type_name -> osixia.atoll.netvm.v1.Config
-	22, // 14: osixia.atoll.netvm.v1.HostMessage.command:type_name -> osixia.atoll.netvm.v1.Command
-	16, // 15: osixia.atoll.netvm.v1.HostMessage.secret:type_name -> osixia.atoll.netvm.v1.Secret
-	20, // 16: osixia.atoll.netvm.v1.Config.connections:type_name -> osixia.atoll.netvm.v1.Connection
-	18, // 17: osixia.atoll.netvm.v1.Config.wired:type_name -> osixia.atoll.netvm.v1.Wired
-	19, // 18: osixia.atoll.netvm.v1.Wired.address:type_name -> osixia.atoll.netvm.v1.Static
-	21, // 19: osixia.atoll.netvm.v1.Wired.enterprise:type_name -> osixia.atoll.netvm.v1.Enterprise
-	0,  // 20: osixia.atoll.netvm.v1.Connection.security:type_name -> osixia.atoll.netvm.v1.Security
-	21, // 21: osixia.atoll.netvm.v1.Connection.enterprise:type_name -> osixia.atoll.netvm.v1.Enterprise
-	19, // 22: osixia.atoll.netvm.v1.Connection.address:type_name -> osixia.atoll.netvm.v1.Static
-	4,  // 23: osixia.atoll.netvm.v1.Enterprise.method:type_name -> osixia.atoll.netvm.v1.EnterpriseMethod
-	23, // 24: osixia.atoll.netvm.v1.Command.scan:type_name -> osixia.atoll.netvm.v1.Scan
-	24, // 25: osixia.atoll.netvm.v1.Command.connect:type_name -> osixia.atoll.netvm.v1.Connect
-	25, // 26: osixia.atoll.netvm.v1.Command.disconnect:type_name -> osixia.atoll.netvm.v1.Disconnect
-	26, // 27: osixia.atoll.netvm.v1.Command.check_connectivity:type_name -> osixia.atoll.netvm.v1.CheckConnectivity
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	8,  // 0: osixia.atoll.netvm.v1.VmMessage.hello:type_name -> osixia.atoll.netvm.v1.Hello
+	9,  // 1: osixia.atoll.netvm.v1.VmMessage.status:type_name -> osixia.atoll.netvm.v1.Status
+	15, // 2: osixia.atoll.netvm.v1.VmMessage.result:type_name -> osixia.atoll.netvm.v1.Result
+	7,  // 3: osixia.atoll.netvm.v1.VmMessage.secret_request:type_name -> osixia.atoll.netvm.v1.SecretRequest
+	6,  // 4: osixia.atoll.netvm.v1.VmMessage.sign_request:type_name -> osixia.atoll.netvm.v1.SignRequest
+	10, // 5: osixia.atoll.netvm.v1.Status.wifi:type_name -> osixia.atoll.netvm.v1.Wifi
+	12, // 6: osixia.atoll.netvm.v1.Status.ethernet:type_name -> osixia.atoll.netvm.v1.Ethernet
+	13, // 7: osixia.atoll.netvm.v1.Status.active:type_name -> osixia.atoll.netvm.v1.Active
+	14, // 8: osixia.atoll.netvm.v1.Status.uplink:type_name -> osixia.atoll.netvm.v1.Uplink
+	2,  // 9: osixia.atoll.netvm.v1.Status.connectivity:type_name -> osixia.atoll.netvm.v1.Connectivity
+	11, // 10: osixia.atoll.netvm.v1.Wifi.networks:type_name -> osixia.atoll.netvm.v1.Network
+	0,  // 11: osixia.atoll.netvm.v1.Network.security:type_name -> osixia.atoll.netvm.v1.Security
+	1,  // 12: osixia.atoll.netvm.v1.Active.state:type_name -> osixia.atoll.netvm.v1.ActiveState
+	3,  // 13: osixia.atoll.netvm.v1.Result.failure:type_name -> osixia.atoll.netvm.v1.Failure
+	19, // 14: osixia.atoll.netvm.v1.HostMessage.config:type_name -> osixia.atoll.netvm.v1.Config
+	24, // 15: osixia.atoll.netvm.v1.HostMessage.command:type_name -> osixia.atoll.netvm.v1.Command
+	18, // 16: osixia.atoll.netvm.v1.HostMessage.secret:type_name -> osixia.atoll.netvm.v1.Secret
+	17, // 17: osixia.atoll.netvm.v1.HostMessage.signature:type_name -> osixia.atoll.netvm.v1.Signature
+	22, // 18: osixia.atoll.netvm.v1.Config.connections:type_name -> osixia.atoll.netvm.v1.Connection
+	20, // 19: osixia.atoll.netvm.v1.Config.wired:type_name -> osixia.atoll.netvm.v1.Wired
+	21, // 20: osixia.atoll.netvm.v1.Wired.address:type_name -> osixia.atoll.netvm.v1.Static
+	23, // 21: osixia.atoll.netvm.v1.Wired.enterprise:type_name -> osixia.atoll.netvm.v1.Enterprise
+	0,  // 22: osixia.atoll.netvm.v1.Connection.security:type_name -> osixia.atoll.netvm.v1.Security
+	23, // 23: osixia.atoll.netvm.v1.Connection.enterprise:type_name -> osixia.atoll.netvm.v1.Enterprise
+	21, // 24: osixia.atoll.netvm.v1.Connection.address:type_name -> osixia.atoll.netvm.v1.Static
+	4,  // 25: osixia.atoll.netvm.v1.Enterprise.method:type_name -> osixia.atoll.netvm.v1.EnterpriseMethod
+	25, // 26: osixia.atoll.netvm.v1.Command.scan:type_name -> osixia.atoll.netvm.v1.Scan
+	26, // 27: osixia.atoll.netvm.v1.Command.connect:type_name -> osixia.atoll.netvm.v1.Connect
+	27, // 28: osixia.atoll.netvm.v1.Command.disconnect:type_name -> osixia.atoll.netvm.v1.Disconnect
+	28, // 29: osixia.atoll.netvm.v1.Command.check_connectivity:type_name -> osixia.atoll.netvm.v1.CheckConnectivity
+	30, // [30:30] is the sub-list for method output_type
+	30, // [30:30] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_netvm_v1_netvm_proto_init() }
@@ -2336,14 +2541,16 @@ func file_osixia_atoll_netvm_v1_netvm_proto_init() {
 		(*VmMessage_Status)(nil),
 		(*VmMessage_Result)(nil),
 		(*VmMessage_SecretRequest)(nil),
+		(*VmMessage_SignRequest)(nil),
 	}
-	file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[10].OneofWrappers = []any{
+	file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[11].OneofWrappers = []any{
 		(*HostMessage_Config)(nil),
 		(*HostMessage_Command)(nil),
 		(*HostMessage_Secret)(nil),
 		(*HostMessage_Clock)(nil),
+		(*HostMessage_Signature)(nil),
 	}
-	file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[17].OneofWrappers = []any{
+	file_osixia_atoll_netvm_v1_netvm_proto_msgTypes[19].OneofWrappers = []any{
 		(*Command_Scan)(nil),
 		(*Command_Connect)(nil),
 		(*Command_Disconnect)(nil),
@@ -2355,7 +2562,7 @@ func file_osixia_atoll_netvm_v1_netvm_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_netvm_v1_netvm_proto_rawDesc), len(file_osixia_atoll_netvm_v1_netvm_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   22,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -1,6 +1,11 @@
 package mdmreport
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"slices"
 	"strings"
 	"testing"
@@ -100,6 +105,7 @@ func TestNoFieldForNever(t *testing.T) {
 		"osixia.atoll.mdmreport.v1.Islet.version",
 		"osixia.atoll.mdmreport.v1.IsletRefused.version",
 		"osixia.atoll.mdmreport.v1.JournalKey.key",
+		"osixia.atoll.mdmreport.v1.NetworkCertificate.request",
 		"osixia.atoll.mdmreport.v1.Person.copied_from",
 		"osixia.atoll.mdmreport.v1.Person.id",
 		"osixia.atoll.mdmreport.v1.PolicyChange.person",
@@ -249,5 +255,31 @@ func TestStateWithdrawals(t *testing.T) {
 	if e := p.ErasedIslets; len(e) != 2 || e[0].Key != "web" || e[0].Image != "osixia/internet" || e[0].Version != "2" || e[0].Reason != forbidden || e[0].ErasedUnix != 1790000000 ||
 		!e[1].Unverified || e[1].Key != "" || e[1].Image != "" {
 		t.Fatalf("erased: %v", e)
+	}
+}
+
+// The request of the certificate of the computer goes alone, never another
+// text in its place.
+func TestStateNetworkCertificate(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
+	missing := mdmreportv1.NetworkCertificateState_NETWORK_CERTIFICATE_STATE_MISSING
+	for text, want := range map[string]string{request: request, request + "Lucie": "", "Lucie": "",
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})): ""} {
+		in := inputs()
+		in.NetworkCertificate = &NetworkCertificate{State: missing, Request: text, Until: time.Unix(1800000000, 0)}
+		if c := State(in).NetworkCertificate; c.Request != want || c.State != missing || c.UntilUnix != 1800000000 {
+			t.Fatalf("%q: %v", text, c)
+		}
+	}
+	if State(inputs()).NetworkCertificate != nil {
+		t.Fatal("given without use")
 	}
 }

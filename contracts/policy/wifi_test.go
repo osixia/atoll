@@ -37,7 +37,7 @@ func TestOrgWiFis(t *testing.T) {
 		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"personal","password":"` + strings.Repeat("é", 32) + `"}}}}`,
 		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"personal"}}}}`,
 		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"wep","password":"12345678"}}}}`,
-		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"enterprise","enterprise":{"method":"tls","domain":"r.exemple.fr"}}}}}`,
+		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"enterprise","enterprise":{"method":"leap","domain":"r.exemple.fr"}}}}}`,
 		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"enterprise","enterprise":{"method":"peap","domain":"radius"}}}}}`,
 		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"enterprise","password":"12345678","enterprise":{"method":"peap","domain":"r.exemple.fr"}}}}}`,
 		`{"wifiNetworks":{"a":{"value":{"ssid":"A","security":"open"}},"b":{"value":{"ssid":"A","security":"open"}}}}`,

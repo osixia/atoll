@@ -77,6 +77,9 @@ type Computer struct {
 	// ComputerVPN is the private network of the computer itself
 	// (computer_vpn.go): while given, the computer goes out by it alone.
 	ComputerVPN *Setting[ComputerVPN] `json:"computerVpn,omitempty"`
+	// NetworkCertificate is the certificate of the computer for the
+	// enterprise networks that ask for one, in PEM (network_certificate.go).
+	NetworkCertificate *Setting[string] `json:"networkCertificate,omitempty"`
 	// BatteryWarning and BatteryShutdown are the charges, in percent, at
 	// which the battery is low and the computer turns off (battery.go).
 	BatteryWarning  *Setting[int] `json:"batteryWarning,omitempty"`
@@ -155,6 +158,9 @@ func (p Computer) Validate() error {
 		return err
 	}
 	if err := p.validateComputerVPN(); err != nil {
+		return err
+	}
+	if err := p.validateNetworkCertificate(); err != nil {
 		return err
 	}
 	if err := p.validateMemoryReserve(); err != nil {

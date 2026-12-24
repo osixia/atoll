@@ -15,6 +15,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/agent/internal/journalout"
 	"github.com/osixia/atoll/agent/internal/mdmreport"
+	"github.com/osixia/atoll/agent/internal/netcert"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/contracts/buildinfo"
@@ -74,7 +75,10 @@ type mdmStateSources struct {
 	// authenticated is the authenticated disk; nil, none
 	// (authenticated_disk.go).
 	authenticated *diskState
-	now           func() time.Time
+	// networkCertificate is the certificate of the computer for the
+	// enterprise networks; nil, none.
+	networkCertificate *netcert.Computer
+	now                func() time.Time
 }
 
 // mdmState is the state given to the MDM, assembled now.
@@ -114,6 +118,13 @@ func (s mdmStateSources) inputs() mdmreport.Inputs {
 	if d := s.authenticated; d != nil {
 		in.Protections.DiskAuthenticated, in.Protections.DiskAuthenticationAsked = d.authenticated, d.asked.Load()
 		in.DiskDamaged = d.damaged.Load()
+	}
+	if c := s.networkCertificate; c != nil {
+		var given []policy.Policy
+		for _, p := range s.people.started() {
+			given = append(given, s.policies.Effective(p.id))
+		}
+		in.NetworkCertificate = networkCertificateReport(c, given)
 	}
 	return in
 }

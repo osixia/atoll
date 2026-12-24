@@ -39,3 +39,25 @@ func RootOf(t testing.TB, now time.Time, key crypto.Signer, edit func(c *x509.Ce
 	}
 	return der
 }
+
+// Client is a certificate of public for the sign-in of a computer by
+// certificate (policy.ReadNetworkCertificate), in force at now, in DER,
+// changed by edit when given.
+func Client(t testing.TB, now time.Time, public crypto.PublicKey, edit func(c *x509.Certificate)) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Autorité d’essai"}}
+	c := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "poste"}, DNSNames: []string{"poste.example.org"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	if edit != nil {
+		edit(c)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, c, root, public, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return der
+}

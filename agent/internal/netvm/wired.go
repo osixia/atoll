@@ -62,14 +62,21 @@ func validateWired(list []*netvmv1.Wired, given bool) error {
 		}
 		switch {
 		case given && w.Enterprise != nil:
-			if w.Enterprise.Password != "" || len(w.Secret) != MarkSize {
+			if w.Enterprise.Password != "" || !byCertificate(w.Enterprise) && (len(w.Secret) != MarkSize || len(w.Enterprise.Certificate) != 0) {
 				return fmt.Errorf("Ethernet %s: account password given", w.Mac)
 			}
-			if err := accountFields(w.Enterprise); err != nil {
+			err := accountFields(w.Enterprise)
+			if err == nil && byCertificate(w.Enterprise) {
+				err = certificateGiven(w.Enterprise, w.Secret)
+			}
+			if err != nil {
 				return fmt.Errorf("Ethernet %s: %w", w.Mac, err)
 			}
 		case len(w.Secret) != 0:
 			return fmt.Errorf("Ethernet %s: mark of a secret", w.Mac)
+		case byCertificate(w.Enterprise):
+			// Given to the cards whose network asks, never kept with them.
+			return fmt.Errorf("Ethernet %s: sign-in by certificate kept", w.Mac)
 		case w.Enterprise != nil:
 			if err := account(w.Enterprise); err != nil {
 				return fmt.Errorf("Ethernet %s: %w", w.Mac, err)
@@ -236,9 +243,12 @@ func (m *Manager) ConfigureEthernet(mac string, w *agentv1.WiredSettings) error 
 	var login *netvmv1.Enterprise
 	cable := m.rules().Cable
 	if e := w.Enterprise; e != nil {
+		if e.Method > agentv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS {
+			return errBadAccount
+		}
 		login = &netvmv1.Enterprise{Method: netvmv1.EnterpriseMethod(e.Method), Identity: strings.TrimSpace(e.Identity), Password: e.Password, Domain: strings.TrimSpace(e.Domain)}
 		if c := cable; c != nil {
-			if login.Domain == "" {
+			if login.Domain == "" && !m.rules().cableCertificate() {
 				login.Method, login.Domain = c.Method, c.Domain
 			}
 			// As for Wi-Fi (Join): its authority, for its own server.
@@ -342,7 +352,12 @@ func (m *Manager) ethernetCard(e *netvmv1.Ethernet, now time.Time) *agentv1.Ethe
 	since, waiting := m.unaddressed[e.Mac]
 	r.NoAddress = waiting && now.Sub(since) >= noAddressAfter
 	r.AsksLogin = e.Eapol
-	if w := m.wired(e.Mac); w != nil {
+	own := m.wired(e.Mac)
+	if m.asked[e.Mac] && m.rules().cableCertificate() && own.GetEnterprise() == nil {
+		// Signed in to by the certificate of the computer: nothing to ask.
+		r.Certificate, r.AsksLogin, r.Refused = true, false, e.Refused
+	}
+	if w := own; w != nil {
 		r.Address = wiredAddress(w.Address)
 		if w.Enterprise != nil {
 			r.Identity = w.Enterprise.Identity

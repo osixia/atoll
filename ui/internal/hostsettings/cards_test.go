@@ -2,6 +2,7 @@ package hostsettings
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -248,5 +249,21 @@ func TestIPv6OnlyConnectedWithoutInternet(t *testing.T) {
 	vm.Connectivity = agentv1.Connectivity_CONNECTIVITY_FULL
 	if s := h.Snapshot(); s.Internet != "full" {
 		t.Fatalf("Internet after recovery: %q", s.Internet)
+	}
+}
+
+// A port or a network joined by the certificate of the computer asks the
+// person nothing, and says it is the computer the network refused.
+func TestJoinedByTheCertificate(t *testing.T) {
+	e := &agentv1.EthernetCard{Mac: "AA:BB:CC:DD:EE:01", Carrier: true, Enabled: true, Certificate: true}
+	n := fromCards(&agentv1.NetworkVm{WifiPresent: true, Networks: []*agentv1.WifiNetwork{{Ssid: []byte("Bureau"), Certificate: true}}, Ethernet: []*agentv1.EthernetCard{e}})
+	if !n.Networks[0].Certificate || !n.Ethernet[0].Certificate || n.Ethernet[0].Status != "Connexion…" {
+		t.Fatalf("%+v %+v", n.Networks, n.Ethernet)
+	}
+	for _, set := range []func(){func() { e.NoAddress = true }, func() { e.Refused = true }} {
+		set()
+		if s := wiredStatus(e); !strings.Contains(s, "cet ordinateur") || !strings.Contains(s, "administrateur") {
+			t.Fatalf("status %q", s)
+		}
 	}
 }

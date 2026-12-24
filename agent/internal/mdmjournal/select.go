@@ -124,6 +124,8 @@ var auditLine = map[string]map[string]*regexp.Regexp{
 	"admin-code-replaced":                {},
 	"computer-vpn-key-changed":           imputed,
 	"computer-vpn-certificate-installed": imputed,
+	"network-key-changed":                imputed,
+	"network-certificate-installed":      imputed,
 	// The tries of the codes, the vaults, the tunnels and the updates
 	// (ARCHITECTURE.md 13.2, « Codes, espaces, réseaux privés et mises à
 	// jour »), their words checked against closed lists by Event.

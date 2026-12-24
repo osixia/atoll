@@ -6,6 +6,7 @@ package netvm
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
@@ -182,11 +183,36 @@ func marked(n *netvmv1.Connection) error {
 		if err := accountFields(n.Enterprise); err != nil {
 			return err
 		}
+		if byCertificate(n.Enterprise) {
+			return certificateGiven(n.Enterprise, n.Secret)
+		}
 	default:
 		return errors.New("security")
 	}
 	if len(n.Secret) != MarkSize {
 		return errors.New("mark of the secret")
+	}
+	return nil
+}
+
+// certificateGiven checks what the VM receives of a sign-in by the
+// certificate of the computer, e, its fields checked: the certificate, which
+// is public, no mark, there being no secret to ask.
+func certificateGiven(e *netvmv1.Enterprise, mark []byte) error {
+	if len(mark) != 0 {
+		return errors.New("mark of a sign-in without secret")
+	}
+	if _, err := policy.ReadNetworkCertificate(e.Certificate); err != nil {
+		return errors.New("certificate of the computer")
+	}
+	return nil
+}
+
+// ValidateSignature checks the answer of osixia-atoll-agent to a SignRequest,
+// as the VM received it.
+func ValidateSignature(s *netvmv1.Signature) error {
+	if s.Refused && len(s.Signature) != 0 || !s.Refused && (len(s.Signature) == 0 || len(s.Signature) > maxSignature) {
+		return errors.New("signature")
 	}
 	return nil
 }
@@ -244,10 +270,21 @@ func ValidateWiredSecret(s *netvmv1.Secret, w *netvmv1.Wired) error {
 	return account(&netvmv1.Enterprise{Method: w.Enterprise.Method, Identity: w.Enterprise.Identity, Password: s.AccountPassword, Domain: w.Enterprise.Domain})
 }
 
-// account checks the sign-in to an enterprise network, Wi-Fi or cable.
+// account checks the sign-in to an enterprise network, Wi-Fi or cable, as
+// osixia-atoll-agent keeps it. By the certificate of the computer, neither it
+// nor the name it gives is kept there.
 func account(e *netvmv1.Enterprise) error {
+	if byCertificate(e) {
+		if e.Identity != "" || e.Password != "" || len(e.Certificate) != 0 {
+			return errors.New("account of a sign-in by certificate")
+		}
+		return server(e)
+	}
 	if err := accountFields(e); err != nil {
 		return err
+	}
+	if len(e.Certificate) != 0 {
+		return errors.New("certificate of a sign-in by account")
 	}
 	if e.Password == "" || len(e.Password) > maxAccount || !printable(e.Password) {
 		return errors.New("account password")
@@ -255,14 +292,22 @@ func account(e *netvmv1.Enterprise) error {
 	return nil
 }
 
-// accountFields checks the sign-in to an enterprise network but its password.
+// accountFields checks the sign-in to an enterprise network but its password
+// and the certificate of the computer.
 func accountFields(e *netvmv1.Enterprise) error {
-	switch {
-	case e.Method != netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP && e.Method != netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS:
+	if e.Method != netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP && e.Method != netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS && !byCertificate(e) {
 		return errors.New("method")
-	case strings.TrimSpace(e.Identity) == "" || len(e.Identity) > maxAccount || !printable(e.Identity):
+	}
+	if strings.TrimSpace(e.Identity) == "" || len(e.Identity) > maxAccount || !printable(e.Identity) {
 		return errors.New("identity")
-	case len(e.Domain) > 253 || !strings.Contains(e.Domain, ".") || !gate.ValidDomain(e.Domain):
+	}
+	return server(e)
+}
+
+// server checks what proves the authentication server of e: never without a
+// domain.
+func server(e *netvmv1.Enterprise) error {
+	if len(e.Domain) > 253 || !strings.Contains(e.Domain, ".") || !gate.ValidDomain(e.Domain) {
 		return errors.New("domain of the authentication server")
 	}
 	if len(e.Authority) != 0 {
@@ -288,6 +333,12 @@ func ValidateVM(m *netvmv1.VmMessage) error {
 		if r.Id == 0 || (r.Ethernet == "") == (r.Connection == "") || r.Connection != "" && !vpnvm.ValidID(r.Connection) ||
 			r.Ethernet != "" && macs([]string{r.Ethernet}) != nil {
 			return errors.New("secret request")
+		}
+	case *netvmv1.VmMessage_SignRequest:
+		r := b.SignRequest
+		if r.Id == 0 || (r.Ethernet == "") == (r.Connection == "") || r.Connection != "" && !vpnvm.ValidID(r.Connection) ||
+			r.Ethernet != "" && macs([]string{r.Ethernet}) != nil || len(r.Digest) != sha256.Size {
+			return errors.New("signature request")
 		}
 	default:
 		return errors.New("empty message")

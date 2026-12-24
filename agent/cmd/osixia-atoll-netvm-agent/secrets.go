@@ -158,7 +158,7 @@ func (a *secretAgent) GetSecrets(sender dbus.Sender, connection map[string]map[s
 		delete(m.secrets, id)
 	}
 	m.mu.Unlock()
-	if n == nil || setting != secretSetting[n.Security] {
+	if n == nil || setting != secretSetting[n.Security] || n.GetEnterprise().GetMethod() == netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TLS {
 		return nil, refused
 	}
 	if flags&requestNew != 0 {
@@ -204,7 +204,7 @@ func (a *secretAgent) wiredSecrets(id, setting string, flags uint32) (map[string
 		delete(m.secrets, id)
 	}
 	m.mu.Unlock()
-	if w == nil || w.Enterprise == nil || setting != "802-1x" || flags&requestNew != 0 {
+	if w == nil || w.Enterprise == nil || w.Enterprise.Method == netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TLS || setting != "802-1x" || flags&requestNew != 0 {
 		// Refused by the network: never tried again from here.
 		return nil, refused
 	}

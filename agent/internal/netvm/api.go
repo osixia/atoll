@@ -23,9 +23,11 @@ var (
 	errUnsupported = errors.New("Les réseaux WEP ne sont pas sûrs et ne sont pas pris en charge.")
 	ErrForbidden   = errors.New("Ce type de réseau n’est pas autorisé sur cet ordinateur.")
 	ErrNoWiFi      = errors.New("Le Wi-Fi n’est pas autorisé sur cet ordinateur.")
-	errRefused     = errors.New("Ce changement n’est pas accepté.")
-	errBadPassword = errors.New("Ce mot de passe ne peut pas être celui d’un Wi-Fi : il compte de 8 à 63 caractères.")
-	errBadAccount  = errors.New("Vérifiez votre identifiant, votre mot de passe et le domaine du serveur.")
+	// The administrator sees what lacks (Response.network_certificate).
+	errNoCertificate = errors.New("Cet ordinateur ne peut pas se connecter à ce réseau : il lui manque un certificat valable. Prévenez l’administrateur.")
+	errRefused       = errors.New("Ce changement n’est pas accepté.")
+	errBadPassword   = errors.New("Ce mot de passe ne peut pas être celui d’un Wi-Fi : il compte de 8 à 63 caractères.")
+	errBadAccount    = errors.New("Vérifiez votre identifiant, votre mot de passe et le domaine du serveur.")
 )
 
 // Snapshot is the state of the cards for the interface, without any secret.
@@ -38,7 +40,7 @@ func (m *Manager) Snapshot() *agentv1.NetworkVm {
 	for _, n := range m.config.Connections {
 		bySSID[string(n.Ssid)] = n
 		w := m.rules().orgWiFi(n.Ssid)
-		r.Saved = append(r.Saved, &agentv1.SavedWifi{Id: n.Id, Ssid: n.Ssid, Secured: n.Security != netvmv1.Security_SECURITY_OPEN, Imposed: w != nil && w.Imposed && n.Enterprise == nil})
+		r.Saved = append(r.Saved, &agentv1.SavedWifi{Id: n.Id, Ssid: n.Ssid, Secured: n.Security != netvmv1.Security_SECURITY_OPEN && !byCertificate(n.Enterprise), Imposed: w != nil && w.Imposed && (n.Enterprise == nil || byCertificate(n.Enterprise))})
 	}
 	s := m.status
 	if s == nil {
@@ -86,6 +88,7 @@ func (m *Manager) network(n *netvmv1.Network, c *netvmv1.Connection, refused map
 		Weak: n.Security == netvmv1.Security_SECURITY_OPEN || n.Weak, Forbidden: m.forbidden(n)}
 	if w := m.rules().orgWiFi(n.Ssid); w != nil {
 		r.Organization, r.Imposed = true, w.Imposed
+		r.Certificate = w.certificate() && (c == nil || byCertificate(c.Enterprise))
 	}
 	// A new network that refused the password tried, forgotten since.
 	r.Failed = m.failedName[string(n.Ssid)]
@@ -209,6 +212,15 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 		return rules.orgRefusal(ErrOnlyOrg)
 	}
 	org := rules.orgWiFi(login.Ssid)
+	if e := login.Enterprise; e != nil && e.Method > agentv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS {
+		return errBadAccount
+	}
+	// The computer signs in by itself: no account to give, a certificate
+	// needed.
+	certificate := org != nil && org.certificate() && login.Enterprise == nil
+	if org != nil && org.certificate() && org.Imposed && login.Enterprise != nil {
+		return errBadAccount
+	}
 	if org != nil && org.Imposed && org.Security != netvmv1.Security_SECURITY_ENTERPRISE && login.Password != "" {
 		return rules.orgRefusal(errOrgPassword)
 	}
@@ -244,6 +256,12 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 	if org != nil && seen != nil && seen.Security != org.Security {
 		return rules.orgRefusal(errOrgMismatch)
 	}
+	certificate = certificate && (saved == nil || byCertificate(saved.Enterprise))
+	if certificate {
+		if der, _ := m.clientCertificate(); der == nil {
+			return errNoCertificate
+		}
+	}
 	id := ""
 	switch {
 	case saved != nil && login.Password == "" && login.Enterprise == nil:
@@ -261,9 +279,14 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 			}
 			login = orgJoin(login, org)
 		}
-		n, err := connection(login, seen)
-		if err != nil {
-			return err
+		var n *netvmv1.Connection
+		if certificate {
+			n = &netvmv1.Connection{Ssid: login.Ssid, Hidden: org.Hidden, Security: org.Security, Enterprise: org.byCertificate()}
+		} else {
+			var err error
+			if n, err = connection(login, seen); err != nil {
+				return err
+			}
 		}
 		// Out of range too: what the person types never saves, under the
 		// name of the organisation's network, another protection.
@@ -275,7 +298,7 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 		if seen == nil && m.forbidden(&netvmv1.Network{Ssid: n.Ssid, Security: n.Security}) {
 			return ErrForbidden
 		}
-		n.Organization = useDefault && n.Enterprise == nil
+		n.Organization = useDefault && (n.Enterprise == nil || certificate)
 		if e := n.Enterprise; e != nil && org != nil {
 			// The private authority comes from the policy alone, for its
 			// own server: another one the person types keeps to those of
@@ -288,6 +311,7 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 			return err
 		}
 		// Tried first: kept only once the network accepts it.
+		var err error
 		if id, err = m.save(n, true, &rules); err != nil {
 			log.Printf("netvm: connection: %v", err)
 			return errRefused

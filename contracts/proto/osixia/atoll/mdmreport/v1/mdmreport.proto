@@ -48,6 +48,39 @@ message DeviceState {
   // start of the computer (ARCHITECTURE.md 6.0.1, « Chiffrement
   // authentifié »).
   bool disk_damaged = 13;
+  // The certificate of the computer for the enterprise networks
+  // (ARCHITECTURE.md 9.5, « Certificat de l’ordinateur »), absent while no
+  // network asks for it and it has no key.
+  NetworkCertificate network_certificate = 100;
+}
+
+// NetworkCertificate is the certificate of the computer for the enterprise
+// networks: the MDM signs its request and gives the certificate in the
+// configuration of the computer (networkCertificate).
+message NetworkCertificate {
+  NetworkCertificateState state = 1;
+  // The request of its key, in PEM, public; empty without a key.
+  string request = 2;
+  // Until when the certificate in use holds, or held, in seconds since
+  // 1970, 0 without one.
+  int64 until_unix = 3;
+}
+
+enum NetworkCertificateState {
+  NETWORK_CERTIFICATE_STATE_UNSPECIFIED = 0;
+  NETWORK_CERTIFICATE_STATE_READY = 1;
+  // No certificate of the key yet.
+  NETWORK_CERTIFICATE_STATE_MISSING = 2;
+  NETWORK_CERTIFICATE_STATE_EXPIRED = 3;
+  NETWORK_CERTIFICATE_STATE_EARLY = 4;
+  // The certificate given is that of another key.
+  NETWORK_CERTIFICATE_STATE_OTHER_KEY = 5;
+  // No TPM the computer can use.
+  NETWORK_CERTIFICATE_STATE_UNSUPPORTED = 6;
+  // The TPM does not answer for now.
+  NETWORK_CERTIFICATE_STATE_BUSY = 7;
+  // The key was lost with the TPM that held it.
+  NETWORK_CERTIFICATE_STATE_KEY_LOST = 8;
 }
 
 message JournalOutage {
@@ -536,6 +569,10 @@ enum AdminKind {
   // installed: neither of them, nor the network.
   ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED = 15;
   ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED = 16;
+  // The key of the computer for the enterprise networks changed, its
+  // certificate installed: neither of them.
+  ADMIN_KIND_NETWORK_KEY_CHANGED = 100;
+  ADMIN_KIND_NETWORK_CERTIFICATE_INSTALLED = 101;
 }
 
 // FileSend is a send of files between islets: how many, how big, and its

@@ -2,6 +2,7 @@ package vpn
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -29,20 +30,25 @@ import (
 // now; with an MDM, which will fetch the request and give its signed answer
 // to the same action.
 
-// requestFor gives the request of a certificate of the key of an IKEv2
-// connection by this computer, named by the print of its key, which the
+// RequestFor gives the request of a certificate of a key of this computer,
+// ECDSA P-256, that of an IKEv2 connection or the one of its TPM for the
+// enterprise networks (netcert), named by the print of the key, which the
 // administrator signs.
-func requestFor(key *ecdsa.PrivateKey) (string, error) {
-	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: computerName(&key.PublicKey)}}, key)
+func RequestFor(key crypto.Signer) (string, error) {
+	public, ok := key.Public().(*ecdsa.PublicKey)
+	if !ok {
+		return "", errors.New("key of this computer not ECDSA")
+	}
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: ComputerName(public)}}, key)
 	if err != nil {
 		return "", err
 	}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})), nil
 }
 
-// computerName names this computer to the server of IKEv2 by the print of
+// ComputerName names this computer to the server of a network by the print of
 // its key: nothing of its owner nor of its name.
-func computerName(public *ecdsa.PublicKey) string {
+func ComputerName(public *ecdsa.PublicKey) string {
 	spki, _ := x509.MarshalPKIXPublicKey(public)
 	sum := sha256.Sum256(spki)
 	return "osixia-atoll-" + hex.EncodeToString(sum[:6])
@@ -64,7 +70,7 @@ func keyAndRequest(private *ecdsa.PrivateKey) (key, request string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	if request, err = requestFor(private); err != nil {
+	if request, err = RequestFor(private); err != nil {
 		return "", "", err
 	}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), request, nil

@@ -111,7 +111,7 @@ Lus dans le code, face à [PG-083 v3.00](https://messervices.cyber.gouv.fr/docum
 | AES-128, HMAC-SHA256 | Sessions chiffrées du TPM | go-tpm | Conforme ; 128 bits sous la recommandation post-quantique de 192 |
 | SHA-256 | Empreintes, OSTree, fs-verity, signatures | Go `crypto`, noyau | Conforme ; sous la recommandation post-quantique de 384 bits |
 | ML-KEM-768 avec X25519 | Récupération des coffres, fichier d’organisation, échanges avec le MDM | Go `crypto/hpke` | Conforme parce qu’hybride |
-| ECDSA P-256 | Identité du poste (TPM), certificat IKEv2, clés FIDO2 | Go `crypto`, TPM | Conforme |
+| ECDSA P-256 | Identité du poste (TPM), certificat IKEv2, certificat des réseaux d’entreprise (TPM), clés FIDO2 | Go `crypto`, TPM | Conforme |
 | Ed25519 | Catalogues, politique, mises à jour, OSTree, sonde, service invité | Go `crypto`, OSTree | Déduit : conforme par la taille de son groupe (252 bits pour 250 exigés) ; courbe recommandée, signature non citée |
 | RSA 3072 | Secure Boot (PK, KEK, db) | Go `crypto`, firmware | Conforme par la taille, au-delà de 2030 aussi ; la signature PKCS#1 v1.5, la seule de Secure Boot, est dite obsolescente par le guide de sélection |
 | RSA 2048 | Politique du PCR 11 | Go `crypto`, TPM | Admis jusqu’à fin 2030 ; à remplacer avant, la clé suivante restant à choisir (6.3) |

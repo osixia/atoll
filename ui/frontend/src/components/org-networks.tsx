@@ -18,7 +18,7 @@ import { USBFileChooser } from '@/components/usb-file-chooser';
 // policy and comes out of it from its own menu (Inclure dans la politique).
 // The password of a network never comes back here: osixia-atoll-agent keeps it.
 
-const methods: {id: EnterpriseMethod; name: string}[] = [{id: 'peap', name: 'PEAP (MSCHAPv2)'}, {id: 'ttls', name: 'TTLS (PAP)'}];
+const methods: {id: EnterpriseMethod; name: string}[] = [{id: 'peap', name: 'PEAP (MSCHAPv2)'}, {id: 'ttls', name: 'TTLS (PAP)'}, {id: 'tls', name: 'Certificat de cet ordinateur'}];
 type Run = (action: () => Promise<void>) => Promise<void>;
 const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'});
 // authority is the certificate the policy has, kept while no other is chosen.
@@ -30,7 +30,7 @@ function ServerFields({id, server, authority, state, busy, run, edit}: {id: stri
     <div className="grid gap-1.5">
       <Label htmlFor={`${id}-domain`}>Domaine du serveur</Label>
       <Input id={`${id}-domain`} placeholder="radius.exemple.fr" autoCapitalize="off" spellCheck={false} value={domain} onChange={event => edit({domain: event.target.value.trim()})}/>
-      <p className="text-xs text-muted-foreground">Le mot de passe de chaque personne n’est envoyé qu’au serveur de ce domaine.</p>
+      <p className="text-xs text-muted-foreground">{method === 'tls' ? 'Cet ordinateur ne se connecte qu’au serveur de ce domaine.' : 'Le mot de passe de chaque personne n’est envoyé qu’au serveur de ce domaine.'}</p>
     </div>
     <div className="grid gap-1.5">
       <Label htmlFor={`${id}-authority`}>Certificat du serveur</Label>
@@ -41,7 +41,7 @@ function ServerFields({id, server, authority, state, busy, run, edit}: {id: stri
       {server.ownAuthority && <>
         {authority && <p className="text-sm text-muted-foreground">{authority.name || 'Certificat enregistré'}{authority.until * 1000 < Date.now() ? ', plus valable depuis le ' : ', valable jusqu’au '}{day(authority.until)}. Sans nouveau certificat, il est gardé.</p>}
         <USBFileChooser kind="certificate" contents="le certificat racine de l’organisation (.pem, .crt ou .cer)" value={server.certificate} state={state} busy={busy} run={run} onChange={certificate => edit({certificate})}/>
-        <p className="text-xs text-muted-foreground">Si ce certificat change, chaque personne saisit de nouveau son mot de passe.</p>
+        {method !== 'tls' && <p className="text-xs text-muted-foreground">Si ce certificat change, chaque personne saisit de nouveau son mot de passe.</p>}
       </>}
     </div>
     <div className="grid gap-1.5">
@@ -50,6 +50,7 @@ function ServerFields({id, server, authority, state, busy, run, edit}: {id: stri
         <SelectTrigger id={`${id}-method`}><SelectValue/></SelectTrigger>
         <SelectContent>{methods.map(m => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
       </Select>
+      {method === 'tls' && <p className="text-xs text-muted-foreground">Rien à saisir pour les personnes. Le certificat se demande ensuite dans la page Réseau, « Certificat de cet ordinateur ».</p>}
     </div>
   </>;
 }
@@ -67,6 +68,11 @@ function useSave(onClose: () => void) {
   return {pending, failure, save};
 }
 
+// A network not in the policy yet, joined by the certificate of this
+// computer: only the policy gives one, there being no account to adopt.
+export const certificateWiFi = (id: string, ssid: string, hidden: boolean): OrgWiFi => ({id, key: '', ssid, hidden, security: 'enterprise', method: 'tls'});
+export const certificateCable: CableAccount = {method: 'tls', domain: ''};
+
 export function WiFiDialog({wifi, state, busy, run, onClose}: {wifi: OrgWiFi; state: State; busy: boolean; run: Run; onClose(): void}) {
   const id = useId();
   const [form, setForm] = useState<OrgWiFiInput>({imposed: wifi.imposed, ssid: wifi.ssid, hidden: wifi.hidden, security: wifi.security, password: '',
@@ -81,7 +87,7 @@ export function WiFiDialog({wifi, state, busy, run, onClose}: {wifi: OrgWiFi; st
     <DialogContent className="max-h-[85dvh] overflow-y-auto">
       <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void save(() => api().SetOrgWiFi(wifi.key, form)); }}>
         <DialogHeader>
-          <DialogTitle>{wifi.ssid}</DialogTitle>
+          <DialogTitle>{wifi.ssid || 'Wi-Fi d’entreprise'}</DialogTitle>
           <DialogDescription>Chaque personne reçoit les mises à jour de ce Wi-Fi tant qu’elle ne l’a pas modifié ou oublié.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -93,7 +99,7 @@ export function WiFiDialog({wifi, state, busy, run, onClose}: {wifi: OrgWiFi; st
             <Label htmlFor={`${id}-security`}>Protection</Label>
             <ToggleGroup id={`${id}-security`} type="single" variant="outline" value={form.security} onValueChange={v => { if (v) edit({security: v as OrgWiFiSecurity}); }} className="w-full">
               <ToggleGroupItem value="personal" className="flex-1">Mot de passe</ToggleGroupItem>
-              <ToggleGroupItem value="enterprise" className="flex-1">Identifiant</ToggleGroupItem>
+              <ToggleGroupItem value="enterprise" className="flex-1">{form.method === 'tls' ? 'Certificat' : 'Identifiant'}</ToggleGroupItem>
               <ToggleGroupItem value="open" className="flex-1">Aucune</ToggleGroupItem>
             </ToggleGroup>
           </div>
@@ -103,7 +109,7 @@ export function WiFiDialog({wifi, state, busy, run, onClose}: {wifi: OrgWiFi; st
             <p className="text-xs text-muted-foreground">Gardé par cet ordinateur, il ne s’affiche plus ensuite. Il est exporté avec les réglages de l’organisation.</p>
           </div>}
           {form.security === 'enterprise' && <>
-            <p className="text-sm text-muted-foreground">Chaque personne saisit son identifiant et son mot de passe la première fois.</p>
+            {form.method !== 'tls' && <p className="text-sm text-muted-foreground">Chaque personne saisit son identifiant et son mot de passe la première fois.</p>}
             <ServerFields id={id} server={form} authority={wifi.authority} state={state} busy={busy || pending} run={run} edit={edit}/>
           </>}
           <SettingsRow className="px-0" title="Réseau masqué" description="Il ne diffuse pas son nom." htmlFor={`${id}-hidden`} whole>
@@ -132,8 +138,8 @@ export function CableDialog({cable, state, busy, run, onClose}: {cable: CableAcc
     <DialogContent className="max-h-[85dvh] overflow-y-auto">
       <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void save(() => api().SetCableAccount(form)); }}>
         <DialogHeader>
-          <DialogTitle>Câble avec identifiant</DialogTitle>
-          <DialogDescription>Dans les réglages de l’organisation, pour les prises qui demandent un identifiant. Chaque personne saisit le sien la première fois.</DialogDescription>
+          <DialogTitle>{form.method === 'tls' ? 'Câble avec certificat' : 'Câble avec identifiant'}</DialogTitle>
+          <DialogDescription>{form.method === 'tls' ? 'Dans les réglages de l’organisation, pour les prises qui demandent à l’ordinateur de se faire reconnaître.' : 'Dans les réglages de l’organisation, pour les prises qui demandent un identifiant. Chaque personne saisit le sien la première fois.'}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
           <ServerFields id={id} server={form} authority={cable.authority} state={state} busy={busy || pending} run={run} edit={edit}/>

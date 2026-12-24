@@ -134,8 +134,11 @@ func orgWiFis(p policy.Policy) []netvm.OrgWiFi {
 }
 
 func enterpriseMethod(m string) netvmv1.EnterpriseMethod {
-	if m == policy.MethodTTLS {
+	switch m {
+	case policy.MethodTTLS:
 		return netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TTLS
+	case policy.MethodTLS:
+		return netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_TLS
 	}
 	return netvmv1.EnterpriseMethod_ENTERPRISE_METHOD_PEAP
 }

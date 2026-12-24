@@ -925,7 +925,7 @@ const day = (until: number) => new Date(until * 1000).toLocaleDateString('fr-FR'
 
 // The end of the certificate of this computer, once near or past, and what
 // no longer works then.
-function CertificateEnd({until, state, losing, lost}: {until: number; state: State; losing: string; lost: string}) {
+export function CertificateEnd({until, state, losing, lost}: {until: number; state: State; losing: string; lost: string}) {
   const notice = certificateNotice(until, state);
   if (notice === 'soon') return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Info className="size-4 shrink-0"/>Le certificat de cet ordinateur arrive à échéance le {day(until)}.</p>;
   if (notice === 'verySoon') return <Alert><TriangleAlert/><AlertDescription>Le certificat de cet ordinateur expire le {day(until)} : {losing}.</AlertDescription></Alert>;
@@ -933,14 +933,14 @@ function CertificateEnd({until, state, losing, lost}: {until: number; state: Sta
   return null;
 }
 
-function CertificateHeld({until, busy, onRenew}: {until: number; busy: boolean; onRenew(): void}) {
+export function CertificateHeld({until, busy, onRenew}: {until: number; busy: boolean; onRenew(): void}) {
   return <div className="flex flex-wrap items-center gap-2">
     <p className="text-sm">Cet ordinateur est enregistré{!!until && `, son certificat valable jusqu’au ${day(until)}`}.</p>
     <Button variant="ghost" size="sm" disabled={busy} onClick={onRenew}>Changer de certificat</Button>
   </div>;
 }
 
-function CertificateFile({file, state, busy, run, onChange}: {file: USBFile | null; state: State; busy: boolean; run: Run; onChange(file: USBFile | null): void}) {
+export function CertificateFile({file, state, busy, run, onChange}: {file: USBFile | null; state: State; busy: boolean; run: Run; onChange(file: USBFile | null): void}) {
   return <div className="grid gap-2">
     <Label>Certificat rendu par l’administrateur</Label>
     <USBFileChooser kind="certificate" contents="le certificat de cet ordinateur (.pem, .crt ou .cer)" value={file} state={state} busy={busy} run={run} onChange={onChange}/>
@@ -960,7 +960,7 @@ function certificateNotice(until: number, state: State): 'soon' | 'verySoon' | '
 
 // Writes the request of this computer on a key plugged in, for its
 // administrator: osixia-atoll-agent chooses the name and the content.
-function RequestToKey({write: save, state, busy, run, guard}: {write(device: string): Promise<string>; state: State; busy: boolean; run: Run; guard(action: () => void): void}) {
+export function RequestToKey({write: save, state, busy, run, guard}: {write(device: string): Promise<string>; state: State; busy: boolean; run: Run; guard(action: () => void): void}) {
   const write = (device: string) => guard(() => void run(async () => {
     const path = await save(device);
     toast.success(`Demande enregistrée sur la clé : ${path.split('/').pop()}`);

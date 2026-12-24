@@ -99,6 +99,7 @@ Chaque personne dispose d’un espace personnel, chiffré dans son coffre. Hors 
 | Qui tient chaque fonction : ce qui est appliqué, essais, marque de `osixia-atoll recover` | `agent/holders.json` | ordinateur, choisi par l’administrateur (section [11.6.5](isolation.md#s11-6-5)) |
 | Ce que `osixia-atoll-agent` applique de la politique au réseau | `agent/network.pb` | ordinateur, état technique |
 | Clé du réseau privé propre à l’ordinateur, scellée par le TPM s’il y en a un, et certificat IKEv2 installé sur place pour elle | `agent/computer-vpn.key` | ordinateur (section [9](reseau.md#s9), « Réseau privé de l’ordinateur ») |
+| Clé du certificat de l’ordinateur pour les réseaux d’entreprise, chiffrée par le TPM et inutile ailleurs, sa demande et le certificat installé sur place | `agent/network-certificate.json` | ordinateur (section [9.5](reseau.md#s9-5), « Certificat de l’ordinateur ») |
 | Marque du dernier réseau privé propre à l’ordinateur, qui dit quelles attributions de l’ordinateur valent encore | `agent/computer-vpn-mark.json` | ordinateur : chaque espace, même fermé, s’y compare à son ouverture (section [9](reseau.md#s9), « Pas d’autre réseau privé ») |
 | Ses Wi-Fi et réseaux privés, ceux de sa politique compris, avec leurs clés et l’inscription du poste ; son compte IKEv2 ; radio Wi-Fi, cartes coupées, adresse fixe et compte 802.1X de chaque carte ; réglages réseau de ses îlots | `wifi.pb`, `network-state.pb` | personne |
 | Ses autres appareils Bluetooth jumelés, Bluetooth allumé ou non | `bluetooth.pb` | personne |

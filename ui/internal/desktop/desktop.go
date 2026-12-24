@@ -232,6 +232,9 @@ type State struct {
 	// OrgNetworks are the Wi-Fi networks and the cable of the organisation
 	// (orgnetworks.go).
 	OrgNetworks OrgNetworks `json:"orgNetworks"`
+	// NetworkCertificate is the certificate of this computer for the
+	// enterprise networks (network_certificate.go), absent without use.
+	NetworkCertificate *agentclient.NetworkCertificate `json:"networkCertificate,omitempty"`
 	// Visible tells whether the window shows: shown before the page was
 	// ready, at startup, the page missed the view change that reveals it.
 	Visible bool   `json:"visible"`
@@ -2701,7 +2704,7 @@ func (a *App) snapshot() State {
 		answering, silent = a.Agent.IsletAnswers()
 	}
 	networkless, deviceFailures := a.isletFailures(d)
-	return State{GuestUpdates: a.guestUpdateSnapshot(), GuestServices: a.guestServices(), AnsweringIslets: answering, SilentIslets: silent, NetworklessIslets: networkless, IsletDeviceFailures: deviceFailures, StoragePaused: storagePaused, BatteryPercentage: a.batteryPercentage(), AskDevices: a.askDevices(), Airplane: a.Preferences.Airplane().On || a.policy().RadiosNow().AirplaneImposed(), Waves: a.Waves(), WavesSaving: a.powerSaving(), BackgroundPicture: a.refreshBackground(), HomeCards: a.homeCards(), AppearanceImposed: a.appearanceImposed(), PolicyImposed: a.policyImposed(), CertificateNotice: a.policy().CertificateNoticeNow(), OrgNetworks: a.orgNetworks(), VoiceEnhancement: voiceEnhancement, VoiceEnhancementAvailable: voiceAvailable, VoiceEnhancementError: voiceError,
+	return State{GuestUpdates: a.guestUpdateSnapshot(), GuestServices: a.guestServices(), AnsweringIslets: answering, SilentIslets: silent, NetworklessIslets: networkless, IsletDeviceFailures: deviceFailures, StoragePaused: storagePaused, BatteryPercentage: a.batteryPercentage(), AskDevices: a.askDevices(), Airplane: a.Preferences.Airplane().On || a.policy().RadiosNow().AirplaneImposed(), Waves: a.Waves(), WavesSaving: a.powerSaving(), BackgroundPicture: a.refreshBackground(), HomeCards: a.homeCards(), AppearanceImposed: a.appearanceImposed(), PolicyImposed: a.policyImposed(), CertificateNotice: a.policy().CertificateNoticeNow(), OrgNetworks: a.orgNetworks(), NetworkCertificate: vpn.NetworkCertificate, VoiceEnhancement: voiceEnhancement, VoiceEnhancementAvailable: voiceAvailable, VoiceEnhancementError: voiceError,
 		VPN:  vpn,
 		View: view, Visible: visible, Device: device, FilesSource: filesSource, FilesRevision: filesRevision, FilesBack: a.filesBackList(), Panel: panel, BarIndicators: attentionIndicators,
 		Audio: u.Audio, AudioError: u.Error, Microphone: u.Microphone, MicrophoneError: u.MicrophoneError,

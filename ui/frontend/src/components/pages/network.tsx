@@ -3,6 +3,7 @@ import { api, type State } from '@/bridge';
 import { setBy } from '@/lib/organization';
 import { PolicyLimitRow, PolicyRules, ForbidLock, settingRules } from '@/components/admin-rules';
 import { EthernetDevices, OtherWiFiButton, PortalNotice, secureSummary, toneText, WiFiNetworks, wifiSearching } from '@/components/network-control';
+import { NetworkCertificateSection } from '@/components/network-certificate';
 import { RefreshButton } from '@/components/refresh-button';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ export function NetworkPage({state, busy, run}: {state: State; busy: boolean; ru
     <WiFiSection state={state} busy={busy} run={run}/>
     <div className="grid min-w-0 content-start gap-8">
       <EthernetSection state={state} busy={busy} run={run}/>
+      <NetworkCertificateSection state={state} busy={busy} run={run}/>
       <SettingsSection title="Pages de connexion">
         <SettingsRow htmlFor="portal-pages" title="Autoriser les pages de connexion des réseaux"
           description={state.policyImposed?.portalPagesOff ? `Interdit ${setBy(state, 'portalPages')}.` : 'Certains réseaux, dans les hôtels ou les gares par exemple, demandent de remplir une page avant d’accéder à Internet.'}>
@@ -86,7 +88,7 @@ function WiFiSection({state, busy, run}: {state: State; busy: boolean; run: Run}
       <ForbidLock state={state} rule="wifi" what="le Wi-Fi" forbidden={forbidden} busy={busy} run={run}/>
       <RefreshButton searching={wifiSearching(radio)} label="Chercher de nouveau les réseaux" busyLabel="Recherche des réseaux…"
         ariaLabel="Actualiser la liste des Wi-Fi" disabled={busy || !radio.enabled} onClick={() => void run(() => api().RefreshWiFi())}/>
-      <OtherWiFiButton busy={busy} disabled={!radio.enabled || forbidden} run={run}/>
+      <OtherWiFiButton state={state} busy={busy} disabled={!radio.enabled || forbidden} run={run}/>
       <Switch aria-label="Wi-Fi" checked={radio.enabled} disabled={busy || forbidden} onCheckedChange={value => void run(() => api().SetWiFiEnabled(value))}/>
     </div>}>
     {/* Off, the list says why in a single row (WiFiNetworks); still on

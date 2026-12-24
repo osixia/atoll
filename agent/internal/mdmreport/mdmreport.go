@@ -8,6 +8,8 @@ package mdmreport
 
 import (
 	"cmp"
+	"crypto/x509"
+	"encoding/pem"
 	"regexp"
 	"slices"
 	"time"
@@ -56,6 +58,18 @@ type Inputs struct {
 	// DiskDamaged: an authenticated disk refused a sector since the start
 	// of the computer.
 	DiskDamaged bool
+	// NetworkCertificate is the certificate of the computer for the
+	// enterprise networks, nil while no network asks for it and it has no
+	// key.
+	NetworkCertificate *NetworkCertificate
+}
+
+// NetworkCertificate is its state, the request of its key, public, and until
+// when it holds or held, zero without one.
+type NetworkCertificate struct {
+	State   mdmreportv1.NetworkCertificateState
+	Request string
+	Until   time.Time
 }
 
 // JournalOutage is an outage of the journal: Until zero while it lasts;
@@ -144,6 +158,9 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 			s.JournalOutage.UntilUnix = j.Until.Unix()
 		}
 	}
+	if c := in.NetworkCertificate; c != nil {
+		s.NetworkCertificate = &mdmreportv1.NetworkCertificate{State: known(c.State), Request: checkedFunc(validRequest, c.Request), UntilUnix: unix(c.Until)}
+	}
 	for vm, v := range in.SystemImages {
 		if _, known := mdmreportv1.SystemVm_name[int32(vm)]; known && vm != mdmreportv1.SystemVm_SYSTEM_VM_UNSPECIFIED && version.MatchString(v) {
 			s.Versions.SystemImages = append(s.Versions.SystemImages, &mdmreportv1.SystemImage{Vm: vm, Version: v})
@@ -211,6 +228,19 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 	}
 	slices.SortFunc(s.People, func(a, b *mdmreportv1.Person) int { return cmp.Compare(a.Id, b.Id) })
 	return s
+}
+
+// validRequest tells a request of certificate in PEM, alone and bounded.
+func validRequest(s string) bool {
+	if len(s) > 4<<10 {
+		return false
+	}
+	block, rest := pem.Decode([]byte(s))
+	if block == nil || block.Type != "CERTIFICATE REQUEST" || len(rest) != 0 || len(block.Headers) != 0 {
+		return false
+	}
+	_, err := x509.ParseCertificateRequest(block.Bytes)
+	return err == nil
 }
 
 // known is v when its enumeration has it, else unspecified.

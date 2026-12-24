@@ -1011,6 +1011,43 @@ enum Action {
   ACTION_RETURN_SYSTEM = 260;
   // Withdraws that return while the computer has not restarted.
   ACTION_WITHDRAW_SYSTEM_RETURN = 261;
+  // Reserved (administrator mode): the certificate of this computer for the
+  // enterprise networks (ARCHITECTURE.md 9.5, « Certificat de
+  // l’ordinateur »). The request of its key, made if there is none, written
+  // on the key usb_device (usb_files gives its file); the certificate
+  // usb_file installed; a new key in place of the former, forgotten with
+  // the certificate installed.
+  ACTION_SAVE_NETWORK_REQUEST = 280;
+  ACTION_INSTALL_NETWORK_CERTIFICATE = 281;
+  ACTION_CHANGE_NETWORK_KEY = 282;
+}
+
+// NetworkCertificate is the certificate of this computer for the enterprise
+// networks that ask for one: never its key, which stays in its TPM.
+message NetworkCertificate {
+  NetworkCertificateState state = 1;
+  // The request of its key, in PEM, public; empty without a key.
+  string request = 2;
+  // Until when the certificate to use holds, or held, Unix seconds; 0
+  // without one.
+  int64 until = 3;
+}
+
+enum NetworkCertificateState {
+  NETWORK_CERTIFICATE_STATE_UNSPECIFIED = 0;
+  NETWORK_CERTIFICATE_STATE_READY = 1;
+  // No certificate of the key yet.
+  NETWORK_CERTIFICATE_STATE_MISSING = 2;
+  NETWORK_CERTIFICATE_STATE_EXPIRED = 3;
+  NETWORK_CERTIFICATE_STATE_EARLY = 4;
+  // The certificate given is that of another key.
+  NETWORK_CERTIFICATE_STATE_OTHER_KEY = 5;
+  // No TPM this computer can use: such networks are not joined.
+  NETWORK_CERTIFICATE_STATE_UNSUPPORTED = 6;
+  // The TPM does not answer for now, or the first start is not over.
+  NETWORK_CERTIFICATE_STATE_BUSY = 7;
+  // The key was lost with the TPM that held it: another one is to be made.
+  NETWORK_CERTIFICATE_STATE_KEY_LOST = 8;
 }
 
 // IsletUpdateCandidate is an islet of a publisher in its state of base.
@@ -1163,6 +1200,9 @@ enum EnterpriseMethod {
   ENTERPRISE_METHOD_UNSPECIFIED = 0;
   ENTERPRISE_METHOD_PEAP = 1;
   ENTERPRISE_METHOD_TTLS = 2;
+  // By the certificate of this computer, given by the policy alone: refused
+  // in a WifiLogin or a WiredSettings.
+  ENTERPRISE_METHOD_TLS = 3;
 }
 
 // NetworkVm is the state of the cards of the network system VM, without
@@ -1213,6 +1253,9 @@ message WifiNetwork {
   bool no_address = 13;
   // The fixed address of the saved network, none for the automatic.
   WiredAddress address = 14;
+  // Joined by the certificate of this computer (policy, method tls):
+  // nothing to ask the person.
+  bool certificate = 100;
 }
 
 enum WifiSecurity {
@@ -1262,6 +1305,9 @@ message EthernetCard {
   // A fixed address is in use, and the network does not reach Internet by
   // it: the address may be that of another network.
   bool unreachable = 13;
+  // Its network asked it to sign in, which it does by the certificate of
+  // this computer (policy, method tls): nothing to ask the person.
+  bool certificate = 100;
 }
 
 // WiredAddress is a fixed IPv4 address, as the person writes it: the mask
@@ -1858,6 +1904,9 @@ message Response {
   Vpn computer_vpn = 182;
   // The authority read (ACTION_USB_AUTHORITY), one certificate in PEM.
   string usb_authority = 190;
+  // The certificate of this computer for the enterprise networks, absent
+  // while no network asks for it and it has no key.
+  NetworkCertificate network_certificate = 280;
 }
 
 // ComputerErase is the erasing of this computer.

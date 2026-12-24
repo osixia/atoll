@@ -99,6 +99,8 @@ func TestSecurityAuditGiven(t *testing.T) {
 		`islet-refused reason=restart-needed version="Impots de Lucie"`:             refused(&mdmreportv1.IsletRefused{}),
 		"computer-vpn-key-changed session=p1":                                       admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED, "p1"),
 		"computer-vpn-certificate-installed":                                        admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED, ""),
+		"network-key-changed session=p1":                                            admin(mdmreportv1.AdminKind_ADMIN_KIND_NETWORK_KEY_CHANGED, "p1"),
+		"network-certificate-installed name=Bureau":                                 admin(mdmreportv1.AdminKind_ADMIN_KIND_NETWORK_CERTIFICATE_INSTALLED, ""),
 		// Neither a key, a certificate, the network nor its server.
 		`computer-vpn-key-changed session="Lucie Martin" key=c2VjcmV0 name=Maison server=vpn.example.org`: admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED, ""),
 		`computer-vpn-certificate-installed session=p1 certificate="Portable de Lucie" id=0123456789ab`:   admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED, "p1"),

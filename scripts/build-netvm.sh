@@ -22,9 +22,13 @@ sysvm_begin bin/netvm ./agent/cmd/osixia-atoll-netvm-agent
 # decrypts the key of the networks still in WPA2 with TKIP: without it, they
 # refuse a right password. tayga translates toward the NAT64 of a network
 # that offers only IPv6 (ARCHITECTURE.md 11.6.3).
-sysvm_packages network-manager wpasupplicant dbus-daemon iproute2 nftables openssl-provider-legacy tayga-core
+# pkcs11-provider and the client module of p11-kit let wpa_supplicant sign in
+# by certificate with a key that stays out of the VM: osixia-atoll-netvm-agent
+# answers the module (agent/internal/p11relay, ARCHITECTURE.md 9.5).
+sysvm_packages network-manager wpasupplicant dbus-daemon iproute2 nftables openssl-provider-legacy tayga-core pkcs11-provider p11-kit-modules
 plugins=("$work/tools"/usr/lib/x86_64-linux-gnu/NetworkManager/*/libnm-device-plugin-wifi.so)
-sysvm_tools /usr/sbin/NetworkManager /usr/sbin/wpa_supplicant /usr/bin/dbus-daemon /usr/sbin/ip /usr/sbin/nft /usr/sbin/tayga /usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so "${plugins[@]#"$work/tools"}"
+sysvm_tools /usr/sbin/NetworkManager /usr/sbin/wpa_supplicant /usr/bin/dbus-daemon /usr/sbin/ip /usr/sbin/nft /usr/sbin/tayga /usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so \
+	/usr/lib/x86_64-linux-gnu/ossl-modules/pkcs11.so /usr/lib/x86_64-linux-gnu/pkcs11/p11-kit-client.so "${plugins[@]#"$work/tools"}"
 # The certificate authorities that check the authentication server of an
 # enterprise network, and the radio rules of each country.
 # The bundle is generated, not owned. Recreate it from the packaged

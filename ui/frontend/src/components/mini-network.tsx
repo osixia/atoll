@@ -19,7 +19,7 @@ export function MiniWiFi({state, busy, run}: {state: State; busy: boolean; run: 
     actions={radio.present && <>
       <RefreshButton searching={wifiSearching(radio)} label="Chercher de nouveau les réseaux" busyLabel="Recherche des réseaux…"
         ariaLabel="Actualiser la liste des Wi-Fi" disabled={busy || !radio.enabled} onClick={() => void run(() => api().RefreshWiFi())}/>
-      <OtherWiFiButton busy={busy} disabled={!radio.enabled || !!state.policyImposed?.wifiOff} run={run}/>
+      <OtherWiFiButton state={state} busy={busy} disabled={!radio.enabled || !!state.policyImposed?.wifiOff} run={run}/>
     </>}>
     <PortalNotice state={state} busy={busy} run={run} compact listed/>
     <WiFiNetworks state={state} busy={busy} run={run} rows fold={false}/>

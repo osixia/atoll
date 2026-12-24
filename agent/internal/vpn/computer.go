@@ -245,7 +245,7 @@ func (s *Service) computerRequest() (string, []byte, error) {
 	}
 	// Named by the print of the key, as its request: those of several
 	// computers go on one key.
-	return computerName(&private.PublicKey) + ".csr", []byte(c.IKEv2.Request), nil
+	return ComputerName(&private.PublicKey) + ".csr", []byte(c.IKEv2.Request), nil
 }
 
 var (

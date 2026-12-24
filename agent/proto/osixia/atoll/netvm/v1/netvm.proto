@@ -24,7 +24,23 @@ message VmMessage {
     Status status = 2;
     Result result = 3;
     SecretRequest secret_request = 4;
+    SignRequest sign_request = 100;
   }
+}
+
+// SignRequest asks osixia-atoll-agent to sign the digest of a TLS handshake
+// with the key of the computer for the enterprise networks, which never
+// leaves its TPM: for the sign-in by certificate (ENTERPRISE_METHOD_TLS) of
+// one connection or of one Ethernet card, never both, answered by a
+// Signature of the same id.
+message SignRequest {
+  uint64 id = 1;
+  // The connection, by its identifier.
+  string connection = 2;
+  // The Ethernet card, by its MAC address.
+  string ethernet = 3;
+  // A SHA-256 digest, 32 bytes.
+  bytes digest = 4;
 }
 
 // SecretRequest asks for the secret of a connection of the configuration,
@@ -191,7 +207,17 @@ message HostMessage {
     // The time of this computer, in nanoseconds since 1970 (UTC), given at
     // each connection and each time its clock is set (sysvm.ValidClock).
     int64 clock = 4;
+    Signature signature = 100;
   }
+}
+
+// Signature answers a SignRequest: the signature of that digest, ECDSA
+// P-256 in DER, or a refusal.
+message Signature {
+  // The id of the SignRequest.
+  uint64 request = 1;
+  bool refused = 2;
+  bytes signature = 3;
 }
 
 // Secret answers a SecretRequest: the secret of that connection or card
@@ -298,6 +324,9 @@ message Enterprise {
   // certificate in DER, public (policy.CheckAuthority): it alone then proves
   // the server, never those of the image beside it.
   bytes authority = 100;
+  // The certificate of the computer for ENTERPRISE_METHOD_TLS, one in DER,
+  // public: given to the VM alone, never kept with the connection.
+  bytes certificate = 101;
 }
 
 enum EnterpriseMethod {
@@ -306,6 +335,9 @@ enum EnterpriseMethod {
   ENTERPRISE_METHOD_PEAP = 1;
   // TTLS with PAP inside.
   ENTERPRISE_METHOD_TTLS = 2;
+  // EAP-TLS: the certificate of the computer, no password. The VM never has
+  // its key: osixia-atoll-agent signs (SignRequest).
+  ENTERPRISE_METHOD_TLS = 3;
 }
 
 // Command asks the VM for an action, answered by a Result of the same id.

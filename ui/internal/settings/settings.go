@@ -46,6 +46,9 @@ type Network struct {
 	// neither changed nor forgotten.
 	Organization bool `json:"organization,omitempty"`
 	Imposed      bool `json:"imposed,omitempty"`
+	// Certificate: joined by the certificate of this computer, nothing asked
+	// of the person.
+	Certificate bool `json:"certificate,omitempty"`
 	// NoAddress: the network accepted the password but gave no address the
 	// last time; Address is its fixed address, none for the automatic.
 	NoAddress bool             `json:"noAddress,omitempty"`
@@ -189,6 +192,9 @@ type EthernetInterface struct {
 	// The fixed address does not reach Internet: perhaps that of another
 	// network.
 	Unreachable bool `json:"unreachable"`
+	// Certificate: its network asks for the certificate of this computer,
+	// nothing of the person.
+	Certificate bool `json:"certificate,omitempty"`
 }
 
 // EthernetAddress is a fixed IPv4 address, as written: the mask as a length

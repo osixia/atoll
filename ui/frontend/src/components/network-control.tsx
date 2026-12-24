@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, CircleCheck, CircleX, Ellipsis, EthernetPort, Globe, Lock, Plus, TriangleAlert, Shield, ShieldAlert, ShieldCheck, ShieldEllipsis, ShieldX, Stethoscope, RotateCw, Wifi, WifiHigh, WifiLow, WifiZero, type LucideIcon } from 'lucide-react';
-import { active, api, enterprise, errorField, onView, requires, type EnterpriseLogin, type EnterpriseServer, type EthernetAddress, type EthernetInterface, type Network, type OtherWiFi, type SavedNetwork, type State, type Tunnel } from '@/bridge';
+import { active, api, enterprise, errorField, onView, requires, type EnterpriseLogin, type EnterpriseServer, type EthernetAddress, type EthernetInterface, type Network, type OrgWiFi, type OtherWiFi, type SavedNetwork, type State, type Tunnel } from '@/bridge';
 import { cn } from '@/lib/utils';
 import { lockedForAll, setBy } from '@/lib/organization';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/password-input';
-import { CableDialog, WiFiDialog } from '@/components/org-networks';
+import { CableDialog, certificateCable, certificateWiFi, WiFiDialog } from '@/components/org-networks';
 import { settingRules } from '@/components/admin-rules';
 import { Hint } from '@/components/hint';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
@@ -275,6 +275,7 @@ export function EthernetDevices({state, busy, run, rows = false}: {state: State;
   // The cable of the policy being changed, in the administrator mode.
   const [cablePolicy, setCablePolicy] = useState(false);
   const cable = state.orgNetworks?.cable ?? null;
+  const certified = cable?.method === 'tls';
   useEffect(() => {
     if (!changing) return;
     const device = state.ethernet.find(d => d.name === changing.name);
@@ -298,12 +299,12 @@ export function EthernetDevices({state, busy, run, rows = false}: {state: State;
         // What the port asks first: an account the network refused, a
         // fixed address that does not let out, or no address at all.
         const ask: WiredKind | null = !device.canConfigure || !device.enabled || !device.carrier ? null
-          : device.refused ? 'login' : !device.connected && device.noAddress ? (device.asksLogin ? 'login' : 'address') : null;
+          : device.refused && !device.certificate ? 'login' : !device.connected && device.noAddress ? (device.asksLogin ? 'login' : 'address') : null;
         return <Item key={device.name} variant="outline" size="sm" className={cn('group/network flex-wrap', !rows && device.connected && !device.unreachable && 'border-primary')}>
           <ItemMedia className={cn('[&_svg]:size-4', !device.connected && 'text-muted-foreground', rows && device.connected && !device.unreachable && 'text-primary')}><EthernetPort/></ItemMedia>
           <ItemContent>
             <ItemTitle>{portName(state.ethernet, i)}</ItemTitle>
-            <ItemDescription className={toneText(device.refused ? 'alert' : device.connected && device.unreachable ? 'warning' : undefined)}>{device.forbidden ? `Non autorisée ${setBy(state, 'networkKinds')}` : device.status}{cable?.imposed && device.canConfigure && !device.forbidden && ` · Connexion avec identifiant réglée ${setBy(state, 'cableAccount')}`}{device.relayed && !device.forbidden && <> · <Hint label="Cette prise utilise directement cet ordinateur pour accéder au réseau. Une défaillance de la prise peut donc l’affecter.">
+            <ItemDescription className={toneText(device.refused ? 'alert' : device.connected && device.unreachable ? 'warning' : undefined)}>{device.forbidden ? `Non autorisée ${setBy(state, 'networkKinds')}` : device.status}{cable?.imposed && device.canConfigure && !device.forbidden && ` · Connexion ${certified ? 'de l’ordinateur' : 'avec identifiant'} réglée ${setBy(state, 'cableAccount')}`}{device.relayed && !device.forbidden && <> · <Hint label="Cette prise utilise directement cet ordinateur pour accéder au réseau. Une défaillance de la prise peut donc l’affecter.">
               <span tabIndex={0} className="underline decoration-dotted underline-offset-2">moins protégée</span>
             </Hint></>}</ItemDescription>
           </ItemContent>
@@ -314,16 +315,17 @@ export function EthernetDevices({state, busy, run, rows = false}: {state: State;
               : device.connected && device.unreachable ? <Button size="sm" variant="outline" disabled={busy} onClick={() => automatic(device.name)}>Revenir à l’automatique</Button>
               : <Button size="sm" variant={device.connected ? 'outline' : 'default'} disabled={busy || !!changing || !device.canToggle || !device.connected && !device.carrier}
                 className={cn(!device.connected && revealedDisabled)} onClick={() => change(device.name, !device.connected)}>{device.connected ? 'Se déconnecter' : 'Se connecter'}</Button>}
-            {device.canConfigure && (device.carrier || device.address || device.identity || (cable && settingRules(state))) && <WiredMenu device={device} name={portName(state.ethernet, i)} busy={busy}
+            {device.canConfigure && (device.carrier || device.address || device.identity || settingRules(state)) && <WiredMenu device={device} name={portName(state.ethernet, i)} busy={busy}
               policy={settingRules(state) && (device.identity || cable) ? {locked: lockedForAll(state, 'cableAccount'), in: !!cable, include: () => void run(() => api().AdoptCable(device.name)), release: () => void run(() => api().ReleaseCable(device.name)), modify: () => setCablePolicy(true)} : undefined}
+              certified={certified && cable?.imposed} certify={settingRules(state) && !cable && !lockedForAll(state, 'cableAccount') ? () => setCablePolicy(true) : undefined}
               edit={kind => setSetting({name: device.name, kind})} automatic={() => automatic(device.name)} forget={() => void run(() => api().SetEthernetLogin(device.name, null))}/>}
           </ItemActions>}
         </Item>;
       })}
     </Group>
-    {editing && setting && <WiredDialog device={editing} name={portName(state.ethernet, state.ethernet.indexOf(editing))} kind={setting.kind} busy={busy} provided={cable ?? undefined} fixed={!!cable?.imposed}
+    {editing && setting && <WiredDialog device={editing} name={portName(state.ethernet, state.ethernet.indexOf(editing))} kind={setting.kind} busy={busy} provided={certified ? undefined : cable ?? undefined} fixed={!certified && !!cable?.imposed}
       onKind={kind => setSetting({name: editing.name, kind})} onClose={() => setSetting(null)}/>}
-    {cablePolicy && cable && settingRules(state) && !lockedForAll(state, 'cableAccount') && <CableDialog key={JSON.stringify(cable)} cable={cable} state={state} busy={busy} run={run} onClose={() => setCablePolicy(false)}/>}
+    {cablePolicy && settingRules(state) && !lockedForAll(state, 'cableAccount') && <CableDialog key={JSON.stringify(cable)} cable={cable ?? certificateCable} state={state} busy={busy} run={run} onClose={() => setCablePolicy(false)}/>}
   </>;
 }
 
@@ -334,7 +336,9 @@ type WiredKind = 'address' | 'login';
 // The administrator can adopt the login settings of a signed-in port.
 type NetworkPolicy = {locked: boolean; in: boolean; include(): void; release(): void; modify(): void};
 
-function WiredMenu({device, name, busy, edit, automatic, forget, policy}: {device: EthernetInterface; name: string; busy: boolean; edit(kind: WiredKind): void; automatic(): void; forget(): void; policy?: NetworkPolicy}) {
+// certified: the certificate of this computer is imposed, no account may be
+// given; certify asks the administrator for its server.
+function WiredMenu({device, name, busy, edit, automatic, forget, policy, certified, certify}: {certified?: boolean; certify?(): void; device: EthernetInterface; name: string; busy: boolean; edit(kind: WiredKind): void; automatic(): void; forget(): void; policy?: NetworkPolicy}) {
   return <DropdownMenu modal={false}>
     <DropdownMenuTrigger asChild>
       <Button variant="ghost" size="icon-sm" aria-label={`Réglages de ${name}`} disabled={busy}><Ellipsis/></Button>
@@ -342,9 +346,10 @@ function WiredMenu({device, name, busy, edit, automatic, forget, policy}: {devic
     <DropdownMenuContent align="end" className={cn(menuSurface, menuRows)}>
       <DropdownMenuItem onSelect={() => edit('address')}>{device.address ? 'Modifier l’adresse fixe' : 'Saisir une adresse fixe'}</DropdownMenuItem>
       {device.address && <DropdownMenuItem onSelect={automatic}>Revenir à l’automatique</DropdownMenuItem>}
-      <DropdownMenuSeparator/>
-      <DropdownMenuItem onSelect={() => edit('login')}>{device.identity ? 'Modifier l’identifiant' : 'Se connecter avec un identifiant'}</DropdownMenuItem>
+      {(!certified || device.identity) && <DropdownMenuSeparator/>}
+      {!certified && <DropdownMenuItem onSelect={() => edit('login')}>{device.identity ? 'Modifier l’identifiant' : 'Se connecter avec un identifiant'}</DropdownMenuItem>}
       {device.identity && <DropdownMenuItem onSelect={forget}>Oublier l’identifiant</DropdownMenuItem>}
+      {certify && <DropdownMenuItem onSelect={certify}>Utiliser le certificat de cet ordinateur…</DropdownMenuItem>}
       {policy && <><DropdownMenuSeparator/><PolicyItems policy={policy}/></>}
     </DropdownMenuContent>
   </DropdownMenu>;
@@ -543,7 +548,7 @@ const methods: {id: EnterpriseLogin['method']; name: string}[] = [
 // fixed: the organisation sets the method and the server, which osixia-atoll-agent
 // applies whatever is sent: neither shown nor asked.
 export function useEnterpriseLogin(provided?: EnterpriseServer, fixed = false) {
-  const [login, setLogin] = useState<EnterpriseLogin>({method: provided?.method ?? 'peap', identity: '', password: '', domain: provided?.domain ?? ''});
+  const [login, setLogin] = useState<EnterpriseLogin>({method: provided && provided.method !== 'tls' ? provided.method : 'peap', identity: '', password: '', domain: provided?.domain ?? ''});
   const edit = (change: Partial<EnterpriseLogin>) => setLogin(current => {
     const changed = (change.domain !== undefined && change.domain !== current.domain) || (change.method !== undefined && change.method !== current.method);
     return {...current, ...change, ...(changed ? {password: ''} : {})};
@@ -591,19 +596,23 @@ export function EnterpriseFields({id, provided, login, edit, fixed = false}: {id
 // « Autre réseau » beside the title of the Wi-Fi: a network typed by its
 // name, masked, or out of range, to be joined once there; for everyone, and
 // then added to the policy from its menu like any other.
-export function OtherWiFiButton({busy, disabled, run}: {busy: boolean; disabled: boolean; run: Run}) {
+export function OtherWiFiButton({state, busy, disabled, run}: {state: State; busy: boolean; disabled: boolean; run: Run}) {
   const [open, setOpen] = useState(false);
-  return <Dialog open={open} onOpenChange={setOpen}>
+  // Joined by the certificate of this computer: its server, in the policy.
+  const [certified, setCertified] = useState<OrgWiFi | null>(null);
+  const certify = settingRules(state) && !lockedForAll(state, 'wifiNetworks') ? (name: string, hidden: boolean) => { setOpen(false); setCertified(certificateWiFi('', name, hidden)); } : undefined;
+  return <><Dialog open={open} onOpenChange={setOpen}>
     <Hint label="Autre réseau : masqué, ou pas à portée">
       <DialogTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Autre réseau" disabled={busy || disabled}><Plus/></Button></DialogTrigger>
     </Hint>
-    {open && <OtherWiFiDialog busy={busy} run={run} done={() => setOpen(false)}/>}
-  </Dialog>;
+    {open && <OtherWiFiDialog busy={busy} run={run} certify={certify} done={() => setOpen(false)}/>}
+  </Dialog>
+  {certified && <WiFiDialog wifi={certified} state={state} busy={busy} run={run} onClose={() => setCertified(null)}/>}</>;
 }
 
 type OtherSecurity = 'personal' | 'enterprise' | 'open';
 
-function OtherWiFiDialog({busy, run, done}: {busy: boolean; run: Run; done(): void}) {
+function OtherWiFiDialog({busy, run, certify, done}: {busy: boolean; run: Run; certify?(name: string, hidden: boolean): void; done(): void}) {
   const id = 'other-wifi';
   const [name, setName] = useState('');
   const [security, setSecurity] = useState<OtherSecurity>('personal');
@@ -644,6 +653,7 @@ function OtherWiFiDialog({busy, run, done}: {busy: boolean; run: Run; done(): vo
           <PasswordInput id={`${id}-password`} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)}/>
         </div>}
         {security === 'enterprise' && <EnterpriseFields id={`${id}-enterprise`} login={login} edit={edit}/>}
+        {security === 'enterprise' && certify && <Button type="button" variant="link" size="sm" className="h-auto w-fit px-0 text-muted-foreground" disabled={pending} onClick={() => certify(name.trim(), hidden)}>Utiliser plutôt le certificat de cet ordinateur ?</Button>}
         <SettingsRow className="px-0" title="Réseau masqué" description="Il ne diffuse pas son nom." htmlFor={`${id}-hidden`} whole>
           <Switch id={`${id}-hidden`} checked={hidden} onCheckedChange={setHidden}/>
         </SettingsRow>
@@ -752,7 +762,10 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
   const [addressing, setAddressing] = useState<Network | null>(null);
   // The Wi-Fi of the policy being changed, in the administrator mode.
   const [policyKey, setPolicyKey] = useState('');
-  const wifiPolicy = state.orgNetworks?.wifis.find(w => w.key === policyKey);
+  // One not in the policy yet, joined by the certificate of this computer.
+  const [certified, setCertified] = useState<OrgWiFi | null>(null);
+  const wifiPolicy = certified ?? state.orgNetworks?.wifis.find(w => w.key === policyKey);
+  const closePolicy = () => { setPolicyKey(''); setCertified(null); };
   const orgWiFi = (n: Network) => n.organization ? state.orgNetworks?.wifis.find(w => w.id === n.id) : undefined;
   const wifiLocked = lockedForAll(state, 'wifiNetworks');
   const [joining, setJoining] = useState('');
@@ -860,10 +873,13 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
   ];
   // « Autres réseaux » only below other networks: alone, it says nothing.
   const above = groups[0].networks.length + groups[1].networks.length > 0;
+  // An enterprise network not saved yet, which the administrator may have
+  // this computer join by its certificate.
+  const certifiable = (n: Network) => settingRules(state) && !wifiLocked && !n.saved && !n.forbidden && n.security === enterprise && !orgWiFi(n);
   // A network around, joined, being joined or to join.
   const item = (network: Network) => {
       const org = orgWiFi(network);
-      const provided = org?.domain && org.method ? {domain: org.domain, method: org.method} : network.provided;
+      const provided = org?.domain && org.method && org.method !== 'tls' ? {domain: org.domain, method: org.method} : network.provided;
       const connecting = !network.active && !network.refused && (!!network.connecting || pending === network.id);
       const leaving = network.active && joiningAnother(network.id);
       const active = network.active && !leaving;
@@ -873,7 +889,8 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
       // saved or the one saved was refused.
       // An imposed Wi-Fi has its password from the organisation: only an
       // enterprise one asks for the account of the person.
-      const asks = network.imposed ? network.security === enterprise : !!network.security;
+      // One that recognises this computer asks nothing.
+      const asks = network.certificate ? false : network.imposed ? network.security === enterprise : !!network.security;
       const join = () => asks && (!network.saved || network.refused) ? (setJoining(network.id), setPassword(''), setTried(tried === network.id ? tried : '')) : connect(network.id);
       // A network simply to join: its button shows only under the pointer
       // or the keyboard, its place kept, so that the list is not a column of
@@ -888,7 +905,8 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
       <ItemContent>
         <ItemTitle>{network.name}{network.security && <Lock className="size-3 text-muted-foreground"/>}{active && state.portal.detected && <Badge variant="outline" className="text-warning"><TriangleAlert/>Connexion requise</Badge>}{(network.refused || network.failed) && <Badge variant="destructive">Erreur</Badge>}</ItemTitle>
         <ItemDescription>
-          {network.refused && network.imposed && network.security !== enterprise ? `Mot de passe refusé : il doit être mis à jour ${setBy(state, 'wifiNetworks')}`
+          {network.refused && network.certificate ? 'Ce réseau a refusé cet ordinateur. Prévenez l’administrateur.'
+            : network.refused && network.imposed && network.security !== enterprise ? `Mot de passe refusé : il doit être mis à jour ${setBy(state, 'wifiNetworks')}`
             : network.refused ? 'Mot de passe refusé : il a peut-être changé'
             : network.noAddress && !connecting ? 'Ce réseau ne donne pas d’adresse automatiquement'
             : network.failed ? 'Connexion impossible pour le moment. Réessayez dans un instant.'
@@ -896,7 +914,7 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
             : leaving ? <span className="flex items-center gap-1.5"><Spinner className="size-3.5"/>Déconnexion…</span>
             : connecting ? <span className="flex items-center gap-1.5"><Spinner className="size-3.5"/>Connexion…</span>
             : network.forbidden ? <>{signalGroup(network.bars).label} · {network.security === 'WEP' ? 'trop ancien pour être protégé' : `non autorisé ${setBy(state, 'networkKinds')}`}</>
-            : <>{rows && active && <span className="text-primary">Connecté · </span>}{signalGroup(network.bars).label}{securityWords(network)}{network.weak && ' · peu protégé'}{network.address && ` · adresse fixe ${network.address.address}`}{network.imposed && ` · réglé ${setBy(state, 'wifiNetworks')}`}</>}
+            : <>{rows && active && <span className="text-primary">Connecté · </span>}{signalGroup(network.bars).label}{!network.certificate && securityWords(network)}{network.weak && ' · peu protégé'}{network.address && ` · adresse fixe ${network.address.address}`}{network.imposed && ` · réglé ${setBy(state, 'wifiNetworks')}`}</>}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -911,26 +929,29 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
             pointer as the button beside it. */}
         {/* Its fixed address; forgetting it, but an imposed Wi-Fi, whose
             enterprise account alone is the person's to forget. */}
-        {network.saved && !leaving && forgetting !== network.id && <DropdownMenu modal={false}>
+        {(network.saved || certifiable(network)) && !leaving && forgetting !== network.id && <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={`Autres actions pour ${network.name}`} disabled={busy} className={cn(revealedNetwork, 'data-[state=open]:opacity-100')}><Ellipsis/></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className={cn(menuSurface, menuRows)}>
-            {network.organization && network.security && (!network.imposed || network.security === enterprise) &&
+            {!network.saved && <DropdownMenuItem onSelect={() => setCertified(certificateWiFi(network.id, network.name, false))}>Utiliser le certificat de cet ordinateur…</DropdownMenuItem>}
+            {network.saved && <>
+            {network.organization && !network.certificate && network.security && (!network.imposed || network.security === enterprise) &&
               <DropdownMenuItem onSelect={() => { setJoining(network.id); setPassword(''); }}>{network.security === enterprise ? 'Changer d’identifiant' : 'Changer le mot de passe'}</DropdownMenuItem>}
             {network.noAddress && <DropdownMenuItem onSelect={() => connect(network.id)}>Réessayer</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => setAddressing(network)}>{network.address ? 'Modifier l’adresse fixe' : 'Saisir une adresse fixe'}</DropdownMenuItem>
             {network.address && <DropdownMenuItem onSelect={() => void run(() => api().SetWiFiAddress(network.id, null))}>Revenir à l’automatique</DropdownMenuItem>}
             {settingRules(state) && <><DropdownMenuSeparator/><PolicyItems policy={{locked: wifiLocked, in: !!org, include: () => void run(() => api().AdoptWiFi(network.id)),
               release: () => void run(() => api().ReleaseWiFi(network.id)), modify: () => setPolicyKey(org?.key ?? '')}}/></>}
-            {!(network.imposed && network.security !== enterprise) && <>
+            {!(network.imposed && (network.certificate || network.security !== enterprise)) && <>
               <DropdownMenuSeparator/>
               <DropdownMenuItem onSelect={() => setForgetting(network.id)}>Oublier ce réseau</DropdownMenuItem>
+            </>}
             </>}
           </DropdownMenuContent>
         </DropdownMenu>}
       </ItemActions>
-      {forgetting === network.id && <ForgetQuestion network={network.name} secured={!!network.security} active={active} busy={busy} forget={() => forget(network.id)} cancel={() => setForgetting('')}/>}
+      {forgetting === network.id && <ForgetQuestion network={network.name} secured={!!network.security && !network.certificate} active={active} busy={busy} forget={() => forget(network.id)} cancel={() => setForgetting('')}/>}
       {joining === network.id && network.security === enterprise && <EnterpriseForm key={JSON.stringify([network.id, provided, network.imposed])} network={{...network, provided}} busy={busy} run={run} done={() => setJoining('')}/>}
       {joining === network.id && !network.imposed && network.security !== enterprise && <form className="flex w-full gap-2" onSubmit={event => { event.preventDefault(); connect(network.id, password); }}>
         <PasswordInput autoFocus aria-label={`Mot de passe de ${network.name}`} placeholder={network.refused ? 'Nouveau mot de passe' : 'Mot de passe'} value={password} onChange={event => setPassword(event.target.value)}/>
@@ -984,7 +1005,7 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
       </SettingsGroup> : titled('Hors de portée', <SettingsGroup>{away.map(awayItem)}</SettingsGroup>))}
       {addressing && <WiFiAddressDialog network={addressing} busy={busy} onClose={() => setAddressing(null)}/>}
       {policyRows}
-      {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} state={state} busy={busy} run={run} onClose={() => setPolicyKey('')}/>}
+      {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} state={state} busy={busy} run={run} onClose={closePolicy}/>}
     </div>;
   }
   return <ItemGroup ref={list} className="gap-2">
@@ -997,6 +1018,6 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
     {away.map(awayItem)}
     {addressing && <WiFiAddressDialog network={addressing} busy={busy} onClose={() => setAddressing(null)}/>}
     {policyRows}
-    {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} state={state} busy={busy} run={run} onClose={() => setPolicyKey('')}/>}
+    {wifiPolicy && !wifiLocked && settingRules(state) && <WiFiDialog key={JSON.stringify(wifiPolicy)} wifi={wifiPolicy} state={state} busy={busy} run={run} onClose={closePolicy}/>}
   </ItemGroup>;
 }

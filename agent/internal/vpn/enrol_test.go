@@ -63,7 +63,7 @@ func TestEnrolByComputer(t *testing.T) {
 	block, _ := pem.Decode(data)
 	csr, _ := x509.ParseCertificateRequest(block.Bytes)
 	private, _ := computerKey(key)
-	if !csr.PublicKey.(*ecdsa.PublicKey).Equal(&private.PublicKey) || csr.Subject.CommonName != computerName(&private.PublicKey) {
+	if !csr.PublicKey.(*ecdsa.PublicKey).Equal(&private.PublicKey) || csr.Subject.CommonName != ComputerName(&private.PublicKey) {
 		t.Fatal("the request is not of the key of this computer")
 	}
 	now := time.Now()

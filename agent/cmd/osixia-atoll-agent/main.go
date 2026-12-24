@@ -644,6 +644,7 @@ func main() {
 		tunnelVM, firewallVM = nil, nil
 	}
 	var networkVM *netvm.Manager
+	networkCertificate = openNetworkCertificate(filepath.Dir(*state), policies)
 	if tunnelVM != nil {
 		// The firewall VM filters the environments, toward the VPN VM: the
 		// links of the VPN VM are its own, without address on the host.
@@ -1042,7 +1043,11 @@ func main() {
 	})
 	// And its key, changed at the request of the administrator.
 	networks = withComputerKey(networks, service, policies, computerKey, cut)
-	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(withDeviceAccess(withOrganizationFile(withUSB(networks, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
+	certified := func(call func(context.Context, *agentv1.Request) *agentv1.Response) func(context.Context, *agentv1.Request) *agentv1.Response {
+		return withNetworkCertificate(call, networkCertificate, func() storageFiles { return keysSide(vms.USB(), computerKeyFiles) },
+			func() bool { return policies.Effective(person()).AsksNetworkCertificate() }, cut)
+	}
+	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(certified(withDeviceAccess(withOrganizationFile(withUSB(networks, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess)), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
 	battery.onLow = updates.stopTransfer
@@ -2352,7 +2357,7 @@ func newNetVM(dir, cards, relay, store string, rules netvm.Rules) (*netvm.Manage
 			return nil, nil
 		}
 	}
-	return &netvm.Manager{Changed: stateChanges.bump, Prepare: prepareSystemVMIdentity, Config: netvm.Config{
+	m := &netvm.Manager{Changed: stateChanges.bump, Prepare: prepareSystemVMIdentity, Config: netvm.Config{
 		Name:      "osixia-atoll-network",
 		Kernel:    filepath.Join(dir, "vmlinuz"),
 		Initramfs: filepath.Join(dir, "initramfs.cpio"),
@@ -2362,5 +2367,9 @@ func newNetVM(dir, cards, relay, store string, rules netvm.Rules) (*netvm.Manage
 		Store:     store,
 		Relayed:   relayed,
 		Rules:     rules,
-	}}, nil
+	}}
+	if networkCertificate != nil {
+		m.Client = networkCertificate
+	}
+	return m, nil
 }

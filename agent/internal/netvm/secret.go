@@ -105,7 +105,7 @@ func (m *Manager) secret(req *netvmv1.SecretRequest, now time.Time) *netvmv1.Sec
 		return refused
 	}
 	list := givenConnections([]*netvmv1.Connection{n}, r)
-	if len(list) == 0 || n.Security == netvmv1.Security_SECURITY_OPEN {
+	if len(list) == 0 || n.Security == netvmv1.Security_SECURITY_OPEN || byCertificate(n.Enterprise) {
 		m.refuse(n.Id, "not given", now)
 		return refused
 	}
@@ -144,6 +144,13 @@ func authorityInForce(e *netvmv1.Enterprise, now time.Time) error {
 // mark: never the identifier of a connection, which is no MAC address.
 func wiredSecretID(mac string) string { return "ethernet " + mac }
 
+// cardOff tells whether the card mac is turned off by the person or kept off
+// by the rules r. The caller holds m.mu.
+func (m *Manager) cardOff(mac string, r Rules) bool {
+	return slices.Contains(m.config.EthernetDisabled, mac) || slices.Contains(m.offCards(r), mac) ||
+		(r.ForbidRelayed || r.ForbidCable) && slices.ContainsFunc(m.Config.Relayed, func(c Relay) bool { return c.MAC == mac })
+}
+
 // wiredSecret answers the VM asking for the password of the account of an
 // Ethernet card (Wired.enterprise), as secret: given only for an account
 // the rules let the VM use, on a card not turned off that the VM says a
@@ -164,8 +171,7 @@ func (m *Manager) wiredSecret(req *netvmv1.SecretRequest, now time.Time) *netvmv
 	}
 	// As given (given): the account the rules of the policy let, the card
 	// neither turned off by the person nor kept off by the rules.
-	off := slices.Contains(m.config.EthernetDisabled, mac) || slices.Contains(m.offCards(r), mac) ||
-		(r.ForbidRelayed || r.ForbidCable) && slices.ContainsFunc(m.Config.Relayed, func(c Relay) bool { return c.MAC == mac })
+	off := m.cardOff(mac, r)
 	plugged := m.plugged[mac]
 	m.mu.Unlock()
 	if w == nil || w.Enterprise == nil || off || r.ForbidCable {

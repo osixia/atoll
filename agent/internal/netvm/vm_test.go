@@ -133,6 +133,7 @@ type fakeVM struct {
 	configs  chan *netvmv1.Config
 	commands chan *netvmv1.Command
 	secrets  chan *netvmv1.Secret
+	signed   chan *netvmv1.Signature
 	write    sync.Mutex
 }
 
@@ -142,7 +143,7 @@ func newFakeVM(t *testing.T) *fakeVM {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	return &fakeVM{t: t, listener: l, configs: make(chan *netvmv1.Config, 10), commands: make(chan *netvmv1.Command, 10), secrets: make(chan *netvmv1.Secret, 10)}
+	return &fakeVM{t: t, listener: l, configs: make(chan *netvmv1.Config, 10), commands: make(chan *netvmv1.Command, 10), secrets: make(chan *netvmv1.Secret, 10), signed: make(chan *netvmv1.Signature, 10)}
 }
 
 func (v *fakeVM) serve() {
@@ -164,6 +165,8 @@ func (v *fakeVM) serve() {
 			v.commands <- b.Command
 		case *netvmv1.HostMessage_Secret:
 			v.secrets <- b.Secret
+		case *netvmv1.HostMessage_Signature:
+			v.signed <- b.Signature
 		}
 	}
 }

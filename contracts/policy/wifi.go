@@ -15,7 +15,8 @@ import (
 // The Wi-Fi networks of the organisation and its enterprise cable
 // (ARCHITECTURE.md 9), of the person's policy, as its private networks:
 // osixia-atoll-agent gives them to the network VM, the person needing nothing to
-// type but her account on an enterprise network.
+// type but her account on an enterprise network, or nothing there either
+// where the computer signs in by its certificate.
 //
 //   - Imposed, a network is joined as the policy says it, its password that
 //     of the policy; the person neither changes nor forgets it.
@@ -39,6 +40,9 @@ const (
 const (
 	MethodPEAP = "peap"
 	MethodTTLS = "ttls"
+	// MethodTLS signs in by the certificate of the computer
+	// (network_certificate.go): no account to ask the person.
+	MethodTLS = "tls"
 )
 
 // MaxOrgWiFis bounds the Wi-Fi networks of the organisation.
@@ -60,7 +64,8 @@ type OrgWiFi struct {
 // EnterpriseAuth is how an enterprise network, Wi-Fi or cable (802.1X),
 // signs in: its method, and the domain the certificate of its
 // authentication server must be issued for, so that a fake access point
-// never receives the password of the person.
+// never receives the password of the person, nor a sign-in by the
+// certificate of the computer.
 type EnterpriseAuth struct {
 	Method string `json:"method"`
 	Domain string `json:"domain"`
@@ -135,8 +140,8 @@ func ValidWiFiPassword(p string) bool {
 }
 
 func (e EnterpriseAuth) validate() error {
-	if e.Method != MethodPEAP && e.Method != MethodTTLS {
-		return fmt.Errorf("méthode %q inconnue : peap ou ttls", e.Method)
+	if e.Method != MethodPEAP && e.Method != MethodTTLS && e.Method != MethodTLS {
+		return fmt.Errorf("méthode %q inconnue : peap, ttls ou tls", e.Method)
 	}
 	if !validServerDomain(e.Domain) {
 		return errors.New("domaine du serveur invalide, par exemple radius.exemple.fr")

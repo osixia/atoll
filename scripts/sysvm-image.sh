@@ -12,7 +12,7 @@ SYSVM_PACKAGES=(
 	# USB VM
 	usbredirect alsa-utils
 	# network VM
-	network-manager wpasupplicant dbus-daemon iproute2 nftables openssl-provider-legacy tayga-core ca-certificates wireless-regdb
+	network-manager wpasupplicant dbus-daemon iproute2 nftables openssl-provider-legacy tayga-core ca-certificates wireless-regdb pkcs11-provider p11-kit-modules
 	# VPN VM
 	wireguard-tools strongswan-charon strongswan-libcharon libstrongswan strongswan-swanctl libcharon-extra-plugins libcharon-extauth-plugins
 	# Bluetooth VM

@@ -138,6 +138,9 @@ type Manager struct {
 	// Changed tells that the state of the VM changed. It must not take
 	// the lock of the manager.
 	Changed func()
+	// Client is the certificate of the computer for the enterprise networks
+	// that ask for one (sign.go), nil without: they are then not joined.
+	Client ClientCertificate
 	// personal is the space of the person open, where their Wi-Fi networks
 	// are (ARCHITECTURE.md 2.1, personal.go); nil before it opens.
 	personal personaldir.Files
@@ -236,6 +239,17 @@ type Manager struct {
 	plugged map[string]bool
 	// secrets limits the secrets the VM gets (secret.go).
 	secrets secretBudget
+	// signs limits the signatures the VM gets (sign.go), signRefused when a
+	// refusal was last written; activeID is the Wi-Fi connection it says it
+	// joins or uses, asked the cards whose network asked to sign in, by MAC
+	// address; givenCertificate and givenAsked, the certificate of the
+	// computer and those cards as it was last given.
+	signs            signBudget
+	signRefused      time.Time
+	activeID         string
+	asked            map[string]bool
+	givenCertificate []byte
+	givenAsked       []string
 }
 
 func (m *Manager) sysctl(path, value string) error {
@@ -563,7 +577,7 @@ func (m *Manager) Forget(id string) error {
 			if n.Id != id {
 				continue
 			}
-			if w := m.rules().orgWiFi(n.Ssid); w != nil && n.Enterprise == nil {
+			if w := m.rules().orgWiFi(n.Ssid); w != nil && (n.Enterprise == nil || byCertificate(n.Enterprise)) {
 				if w.Imposed {
 					return m.rules().orgRefusal(ErrOrgImposed)
 				}
@@ -844,7 +858,7 @@ func (m *Manager) follow(ctx context.Context) error {
 	m.status = nil
 	m.mediumFloor = m.config.Generation
 	m.mediumCarry = false
-	m.inRange, m.plugged = nil, nil
+	m.inRange, m.plugged, m.activeID, m.asked = nil, nil, "", nil
 	m.secrets.started()
 	config := m.config
 	m.mu.Unlock()
@@ -874,6 +888,11 @@ func (m *Manager) follow(ctx context.Context) error {
 					m.plugged[e.Mac] = true
 				}
 			}
+			m.activeID = ""
+			if a := b.Status.Active; a != nil && a.State != netvmv1.ActiveState_ACTIVE_STATE_DISCONNECTING {
+				m.activeID = a.Connection
+			}
+			m.followAsked(b.Status)
 			if b.Status.Generation != m.config.Generation {
 				future := b.Status.Generation > m.config.Generation
 				m.mu.Unlock()
@@ -903,6 +922,7 @@ func (m *Manager) follow(ctx context.Context) error {
 				m.Changed()
 			}
 			m.keepCardsOff()
+			m.keepCertificate()
 			m.learnWPA3(b.Status)
 			m.forgetNames(ctx, b.Status)
 		case *netvmv1.VmMessage_Result:
@@ -915,6 +935,10 @@ func (m *Manager) follow(ctx context.Context) error {
 		case *netvmv1.VmMessage_SecretRequest:
 			answer := m.secret(b.SecretRequest, time.Now())
 			if err := m.send(conn, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Secret{Secret: answer}}); err != nil {
+				return err
+			}
+		case *netvmv1.VmMessage_SignRequest:
+			if err := m.signature(conn, b.SignRequest); err != nil {
 				return err
 			}
 		default:
@@ -991,7 +1015,7 @@ func command(ctx context.Context, path string, args ...string) error {
 func (m *Manager) sent(c *netvmv1.Config) *netvmv1.Config {
 	c = m.given(c)
 	for _, n := range c.Connections {
-		if n.Security == netvmv1.Security_SECURITY_OPEN {
+		if n.Security == netvmv1.Security_SECURITY_OPEN || byCertificate(n.Enterprise) {
 			continue
 		}
 		n.Secret = m.mark(n)
@@ -1001,7 +1025,7 @@ func (m *Manager) sent(c *netvmv1.Config) *netvmv1.Config {
 		}
 	}
 	for _, w := range c.Wired {
-		if w.Enterprise != nil {
+		if w.Enterprise != nil && !byCertificate(w.Enterprise) {
 			w.Secret = m.markWired(w)
 			w.Enterprise.Password = ""
 		}
@@ -1055,6 +1079,7 @@ func (m *Manager) given(c *netvmv1.Config) *netvmv1.Config {
 	}
 	c.PortalUrl, c.PortalAnswer = r.PortalURL, r.PortalAnswer
 	c.Connections = givenConnections(c.Connections, r)
+	defer m.withCertificate(c, r)
 	// osixia-atoll-agent's own marks.
 	c.Proposed = nil
 	c.Wired = slices.DeleteFunc(c.Wired, func(w *netvmv1.Wired) bool {
@@ -1093,7 +1118,7 @@ func givenConnections(list []*netvmv1.Connection, r Rules) []*netvmv1.Connection
 	list = slices.DeleteFunc(list, func(n *netvmv1.Connection) bool {
 		w := r.orgWiFi(n.Ssid)
 		if w == nil {
-			return r.OnlyOrg || n.Organization
+			return r.OnlyOrg || n.Organization || byCertificate(n.Enterprise)
 		}
 		if n.Security != w.Security {
 			return true
