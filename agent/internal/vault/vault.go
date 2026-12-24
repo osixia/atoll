@@ -77,6 +77,9 @@ type Vaults struct {
 	Lookup func(uid uint32) (gid uint32, err error)
 	// Opened tells whether the device mapper has the vault named so open.
 	Opened func(name string) bool
+	// SyncDir puts on the disk the names of the files of dir; nil for the
+	// real one.
+	SyncDir func(dir string) error
 	// Export gives the token of the recovery of image, as cryptsetup writes
 	// it; nil without one.
 	Export func(ctx context.Context, image string) ([]byte, error)
@@ -390,7 +393,25 @@ func (v *Vaults) create(ctx context.Context, w who, secret, recovery, token []by
 	if err := os.Rename(partial, v.image(w.person)); err != nil {
 		return undo(err)
 	}
+	// Its name on the disk before the vault is said made: a power cut would
+	// otherwise take back a vault already in use.
+	if err := v.syncDir(v.Images); err != nil {
+		outcome, err := undo(err)
+		return outcome, errors.Join(err, os.Remove(v.image(w.person)))
+	}
 	return vaultv1.Outcome_OUTCOME_DONE, nil
+}
+
+func (v *Vaults) syncDir(dir string) error {
+	if v.SyncDir != nil {
+		return v.SyncDir(dir)
+	}
+	opened, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer opened.Close()
+	return opened.Sync()
 }
 
 // Size is the size of a new vault with free bytes left of whole: all but
@@ -568,11 +589,13 @@ func (v *Vaults) recover(ctx context.Context, w who, recovery, secret, newRecove
 	if err := v.addKey(ctx, image, secretSlot, recovery, secret); err != nil {
 		return fail(err)
 	}
+	if err := v.dropToken(ctx, image); err != nil {
+		return fail(err)
+	}
 	if err := v.replace(ctx, image, recoverySlot, spareRecoverySlot, secretSlot, secret, newRecovery); err != nil {
 		return fail(err)
 	}
-	// The token of the new recovery key, for the administrator; the former
-	// one, of the key just removed, no longer opens anything.
+	// The token of the new recovery key, for the administrator.
 	if len(token) > 0 {
 		if err := v.putToken(ctx, image, token, tokenKey); err != nil {
 			return fail(err)
@@ -627,6 +650,17 @@ func (v *Vaults) putToken(ctx context.Context, image string, token []byte, key s
 	return v.Run(ctx, keys(data), "cryptsetup", "token", "import", "--token-id", tokenID, "--token-replace", "--json-file", "-", image)
 }
 
+// dropToken removes the token of image, before its recovery key changes: a
+// cut then leaves none, which the next opening makes again, never one of a
+// key gone, which would look good and open nothing.
+func (v *Vaults) dropToken(ctx context.Context, image string) error {
+	data, err := v.Export(ctx, image)
+	if err != nil || data == nil {
+		return err
+	}
+	return v.Run(ctx, nil, "cryptsetup", "token", "remove", "--token-id", tokenID, image)
+}
+
 // token gives the token of the vault of w and the print of its key, nil
 // without one. It only reads: asked for the vault of anyone, not open or
 // not there, it makes and changes nothing (no directory of her space).
@@ -658,9 +692,8 @@ func (v *Vaults) token(ctx context.Context, w who) (vaultv1.Outcome, []byte, str
 
 // reseal makes the recovery lock of the vault of w again: once secret is
 // checked on the slots of the secret, recovery replaces the recovery key,
-// through its spare slot, then token the token. Interrupted, the former key
-// or the new one opens, the token before or after: the next opening makes
-// it again.
+// through its spare slot, the former token gone first (dropToken), then
+// token the token. Interrupted, the next opening makes them again.
 func (v *Vaults) reseal(ctx context.Context, w who, secret, recovery, token []byte, tokenKey string) (vaultv1.Outcome, error) {
 	if len(secret) == 0 {
 		return vaultv1.Outcome_OUTCOME_WRONG_SECRET, nil
@@ -688,6 +721,9 @@ func (v *Vaults) reseal(ctx context.Context, w who, secret, recovery, token []by
 	}
 	if from == "" {
 		return vaultv1.Outcome_OUTCOME_WRONG_SECRET, nil
+	}
+	if err := v.dropToken(ctx, image); err != nil {
+		return vaultv1.Outcome_OUTCOME_FAILED, err
 	}
 	if err := v.replace(ctx, image, recoverySlot, spareRecoverySlot, from, secret, recovery); err != nil {
 		return vaultv1.Outcome_OUTCOME_FAILED, err

@@ -100,6 +100,12 @@ func (f *fake) run(_ context.Context, keys [][]byte, name string, args ...string
 		return false
 	}
 	switch {
+	case name == "cryptsetup" && args[0] == "token" && args[1] == "remove":
+		image := strings.TrimSuffix(args[len(args)-1], ".new")
+		if _, ok := f.tokens[image]; !ok {
+			return errors.New("token not in use")
+		}
+		delete(f.tokens, image)
 	case name == "cryptsetup" && args[0] == "token":
 		f.tokens[strings.TrimSuffix(args[len(args)-1], ".new")] = []byte(key(0))
 	case name == "cryptsetup" && args[0] == "luksFormat":

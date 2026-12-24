@@ -71,13 +71,9 @@ func (k *sealedKey) valid() bool {
 	return k != nil && len(k.Public) > 0 && len(k.Public) < 4096 && len(k.Private) > 0 && len(k.Private) < 4096
 }
 
-// pinEntry is the key of the vault of a person, and the one of a change
-// under way (a creation, a recovery, a change of PIN): put in the vault, it
-// replaces Key; an interruption leaves both, tried in turn.
-type pinEntry struct {
-	Key     *sealedKey `json:"key,omitempty"`
-	Pending *sealedKey `json:"pending,omitempty"`
-}
+// pinEntry is what is kept of the vault of a person that opens by a PIN, or
+// is about to (codeEntry).
+type pinEntry = codeEntry[sealedKey]
 
 type pinFile struct {
 	Version int                 `json:"version"`
@@ -137,7 +133,7 @@ func openPins(path string, tpm pinSealer) *pinStore {
 	var tail any
 	valid := d.Decode(&f) == nil && d.Decode(&tail) == io.EOF && f.Version == pinVersion && len(f.People) <= maxTriesPeople
 	for person, e := range f.People {
-		if !validPersonID(person) || e.Key == nil && e.Pending == nil || e.Key != nil && !e.Key.valid() || e.Pending != nil && !e.Pending.valid() {
+		if !validPersonID(person) || !e.valid((*sealedKey).valid) {
 			valid = false
 		}
 	}
@@ -171,8 +167,7 @@ func (p *pinStore) Has(person string) bool {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, ok := p.f.People[person]
-	return ok
+	return !p.f.People[person].empty()
 }
 
 // Available tells whether a new code is a PIN: a TPM whose limit of tries
@@ -212,13 +207,25 @@ func (p *pinStore) Reset() {
 	p.mu.Unlock()
 }
 
-// HasKey tells whether the vault of person has a key of her own, not only
-// that of a change under way: without, the code she had before may still
-// be its secret.
-func (p *pinStore) HasKey(person string) bool {
+// entry is what is kept for person, empty without.
+func (p *pinStore) entry(person string) pinEntry {
+	if p == nil {
+		return pinEntry{}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.f.People[person].Key != nil
+	return p.f.People[person]
+}
+
+// update changes what is kept for person, on the disk once it returns; not
+// written, the memory keeps what it had.
+func (p *pinStore) update(person string, change func(pinEntry) pinEntry) error {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return updateEntry(p.f.People, person, change, p.save)
 }
 
 // pinAuth is the authorization of the sealed key: a digest of the PIN, the
@@ -231,6 +238,9 @@ func pinAuth(pin string) []byte {
 // Prepare draws the key of a new secret of the vault of person, has it
 // sealed under pin, and keeps it pending: the secret to give the vault.
 func (p *pinStore) Prepare(person, pin string) ([]byte, error) {
+	if p == nil || p.tpm == nil {
+		return nil, errors.New("no TPM")
+	}
 	raw := make([]byte, vaultKeyLen)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, err
@@ -240,87 +250,36 @@ func (p *pinStore) Prepare(person, pin string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e := p.f.People[person]
-	e.Pending = &sealedKey{Public: public, Private: private}
-	p.f.People[person] = e
-	if err := p.save(); err != nil {
+	if err := p.update(person, func(e pinEntry) pinEntry { return e.with(&sealedKey{Public: public, Private: private}) }); err != nil {
 		return nil, err
 	}
 	return []byte(hex.EncodeToString(raw)), nil
 }
 
-// Commit makes the pending key of person hers, once in the vault.
-func (p *pinStore) Commit(person string) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e, ok := p.f.People[person]
-	if !ok || e.Pending == nil {
-		return nil
-	}
-	p.f.People[person] = pinEntry{Key: e.Pending}
-	return p.save()
-}
-
-// Drop forgets the pending key of person, the vault refused or not made.
-func (p *pinStore) Drop(person string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e, ok := p.f.People[person]
-	if !ok || e.Pending == nil {
-		return
-	}
-	e.Pending = nil
-	if e.Key == nil {
-		delete(p.f.People, person)
-	} else {
-		p.f.People[person] = e
-	}
-	if err := p.save(); err != nil {
-		log.Printf("vault PIN: %v", err)
-	}
-}
-
-// Forget removes person and her keys, her vault made in another mode.
+// Forget removes person and her keys, her vault opening in another mode.
 func (p *pinStore) Forget(person string) error {
-	if p == nil {
-		return nil
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if _, ok := p.f.People[person]; !ok {
-		return nil
-	}
-	delete(p.f.People, person)
-	return p.save()
+	return p.update(person, func(pinEntry) pinEntry { return pinEntry{} })
 }
 
-// pinKey is a key of a vault the PIN gave back, pending or not.
+// pinKey is a key of a vault the PIN gave back, the one at of the entry.
 type pinKey struct {
-	secret  []byte
-	pending bool
+	secret []byte
+	at     int
 }
 
 // Keys gives the keys of the vault of person the PIN unseals, hers then
-// the pending one: errVaultWrong when the PIN opens neither.
+// the pending ones: errVaultWrong when the PIN opens none.
 func (p *pinStore) Keys(person, pin string) ([]pinKey, error) {
 	if p.tpm == nil {
 		return nil, errVaultTPM
 	}
-	p.mu.Lock()
-	e := p.f.People[person]
-	p.mu.Unlock()
 	var keys []pinKey
 	wrong := false
-	for _, k := range []struct {
-		key     *sealedKey
-		pending bool
-	}{{e.Key, false}, {e.Pending, true}} {
-		if k.key == nil {
+	for at, key := range p.entry(person).all() {
+		if key == nil {
 			continue
 		}
-		raw, err := p.tpm.Unseal(k.key.Public, k.key.Private, pinAuth(pin))
+		raw, err := p.tpm.Unseal(key.Public, key.Private, pinAuth(pin))
 		switch {
 		case errors.Is(err, tpmseal.ErrAuth):
 			wrong = true
@@ -334,7 +293,7 @@ func (p *pinStore) Keys(person, pin string) ([]pinKey, error) {
 			clear(raw)
 			return nil, errVaultTPM
 		}
-		keys = append(keys, pinKey{secret: []byte(hex.EncodeToString(raw)), pending: k.pending})
+		keys = append(keys, pinKey{secret: []byte(hex.EncodeToString(raw)), at: at})
 		clear(raw)
 	}
 	if len(keys) == 0 && wrong {
@@ -346,34 +305,10 @@ func (p *pinStore) Keys(person, pin string) ([]pinKey, error) {
 	return keys, nil
 }
 
-// Keep keeps the key of person that her vault took, alone, before a change
-// of her PIN: hers, or the pending one (pending) left by a change
-// interrupted, which becomes hers. The other one opens nothing more.
-func (p *pinStore) Keep(person string, pending bool) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e, ok := p.f.People[person]
-	if !ok {
-		return errors.New("no PIN kept")
-	}
-	if e.Pending == nil {
-		return nil
-	}
-	if pending {
-		p.f.People[person] = pinEntry{Key: e.Pending}
-	} else {
-		p.f.People[person] = pinEntry{Key: e.Key}
-	}
-	return p.save()
-}
-
-// Sealed tells how many keys are kept for person: hers and the pending one.
+// Sealed tells how many keys are kept for person: hers and the pending ones.
 func (p *pinStore) Sealed(person string) int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e := p.f.People[person]
 	n := 0
-	for _, k := range []*sealedKey{e.Key, e.Pending} {
+	for _, k := range p.entry(person).all() {
 		if k != nil {
 			n++
 		}

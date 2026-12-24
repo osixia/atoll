@@ -5,8 +5,6 @@ import (
 	"errors"
 	"time"
 	"unicode/utf8"
-
-	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 )
 
 // unlockWait is how long the unlock waits for an operation on the vault;
@@ -59,13 +57,15 @@ func (v *vaults) CheckUnlock(ctx context.Context, code string) error {
 		v.settle(try, errVaultWrong)
 		return errVaultWrong
 	}
-	person := v.person()
-	given, err := v.currentSecret(ctx, person, code, v.pins.Has(person), v.keys.Has(person))
-	if err == nil && v.resumes() {
-		_, err = v.resumeBy(ctx, given, false)
-	} else if err == nil {
-		err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_VERIFY, Secret: given})
+	use := v.verifying(ctx)
+	if v.resumes() {
+		use = func(s []byte) error {
+			_, err := v.resumeBy(ctx, s, false)
+			return err
+		}
 	}
+	// A change still pending ends at the next opening (Open).
+	given, _, err := v.tryCode(ctx, try, code, use)
 	clear(given)
 	v.settle(try, err)
 	return err

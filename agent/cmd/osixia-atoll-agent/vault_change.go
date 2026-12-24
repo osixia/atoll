@@ -8,8 +8,6 @@ import (
 	"errors"
 	"time"
 	"unicode/utf8"
-
-	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 )
 
 const vaultChangeLifetime = 2 * time.Minute
@@ -21,6 +19,7 @@ var errVaultChangeExpired = errors.New("La vérification a expiré. Vérifiez de
 type vaultChange struct {
 	ticket, person string
 	given, current []byte
+	form           codeForm
 	hasPIN, hasKey bool
 	until          time.Time
 	timer          *time.Timer
@@ -70,10 +69,7 @@ func (v *vaults) AuthorizeChange(ctx context.Context, current string) (string, e
 		v.settle(try, errVaultWrong)
 		return "", errVaultWrong
 	}
-	given, err := v.currentSecret(ctx, person, current, hasPIN, hasKey)
-	if err == nil {
-		err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_VERIFY, Secret: given})
-	}
+	given, form, err := v.tryCode(ctx, try, current, v.verifying(ctx))
 	v.settle(try, err)
 	if err != nil {
 		clear(given)
@@ -88,10 +84,10 @@ func (v *vaults) AuthorizeChange(ctx context.Context, current string) (string, e
 		clear(given)
 		return "", errVaultFailed
 	}
-	a := &vaultChange{ticket: hex.EncodeToString(raw[:]), person: person, given: given,
+	a := &vaultChange{ticket: hex.EncodeToString(raw[:]), person: person, given: given, form: form,
 		hasPIN: hasPIN, hasKey: hasKey, until: v.now().Add(vaultChangeLifetime)}
-	// Only PIN/key changes need the old code; long codes already are given.
-	if hasPIN || hasKey {
+	// Only the change of the code of the key needs the old one.
+	if form.mode == modeKey {
 		a.current = []byte(current)
 	}
 	a.timer = time.AfterFunc(vaultChangeLifetime, func() {
@@ -139,25 +135,13 @@ func (v *vaults) FinishChange(ctx context.Context, ticket, secret string, useKey
 	if v.state == nil || !v.state.Open {
 		return errVaultLocked
 	}
-	if a.hasKey && mode == modeKey {
+	if a.form.mode == modeKey && mode == modeKey {
 		// Recheck the plugged key's identity: it may have been swapped while
 		// the new code was being typed. A code shared by two keys is not identity.
 		try := v.attempt(useChange)
-		err := v.changeKeyPIN(ctx, a.person, string(a.current), secret)
+		err := v.changeCode(ctx, a.person, a.given, a.form, string(a.current), secret, mode)
 		v.settle(try, err)
 		return err
 	}
-	if a.hasPIN && mode == modePIN {
-		try := v.attempt(useChange)
-		err := v.changePIN(ctx, a.person, string(a.current), secret)
-		v.settle(try, err)
-		return err
-	}
-	next, finish, err := v.newSecret(ctx, secret, mode)
-	if err != nil {
-		return err
-	}
-	err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CHANGE, Secret: a.given, NewSecret: next})
-	finish(err)
-	return err
+	return v.changeCode(ctx, a.person, a.given, a.form, "", secret, mode)
 }

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/fido2"
-	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
@@ -39,12 +38,9 @@ func (c *keyCredential) valid() bool {
 	return c != nil && len(c.Credential) > 0 && len(c.Credential) <= 1024 && len(c.Salt) == fido2.SaltSize
 }
 
-// keyEntry is the credential of the vault of a person, and the one of a
-// change under way, as pinEntry.
-type keyEntry struct {
-	Key     *keyCredential `json:"key,omitempty"`
-	Pending *keyCredential `json:"pending,omitempty"`
-}
+// keyEntry is what is kept of the vault of a person that opens by a security
+// key, or is about to (codeEntry).
+type keyEntry = codeEntry[keyCredential]
 
 type keyFile struct {
 	Version int                 `json:"version"`
@@ -116,7 +112,7 @@ func openKeys(path string) *keyStore {
 	var tail any
 	valid := d.Decode(&f) == nil && d.Decode(&tail) == io.EOF && f.Version == keyVersion && len(f.People) <= maxTriesPeople
 	for person, e := range f.People {
-		if !validPersonID(person) || e.Key == nil && e.Pending == nil || e.Key != nil && !e.Key.valid() || e.Pending != nil && !e.Pending.valid() {
+		if !validPersonID(person) || !e.valid((*keyCredential).valid) {
 			valid = false
 		}
 	}
@@ -150,92 +146,37 @@ func (k *keyStore) Has(person string) bool {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	_, ok := k.f.People[person]
-	return ok
+	return !k.f.People[person].empty()
 }
 
-// HasKey tells whether the vault of person has a credential of its own,
-// not only that of a change under way.
-func (k *keyStore) HasKey(person string) bool {
+// entry is what is kept for person, empty without.
+func (k *keyStore) entry(person string) keyEntry {
+	if k == nil {
+		return keyEntry{}
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.f.People[person].Key != nil
+	return k.f.People[person]
 }
 
-// Prepare keeps c pending for person.
-func (k *keyStore) Prepare(person string, c *keyCredential) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	e := k.f.People[person]
-	e.Pending = c
-	k.f.People[person] = e
-	return k.save()
-}
-
-// Commit makes the pending credential of person hers, once in the vault.
-func (k *keyStore) Commit(person string) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	e, ok := k.f.People[person]
-	if !ok || e.Pending == nil {
-		return nil
-	}
-	k.f.People[person] = keyEntry{Key: e.Pending}
-	return k.save()
-}
-
-// Drop forgets the pending credential of person.
-func (k *keyStore) Drop(person string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	e, ok := k.f.People[person]
-	if !ok || e.Pending == nil {
-		return
-	}
-	e.Pending = nil
-	if e.Key == nil {
-		delete(k.f.People, person)
-	} else {
-		k.f.People[person] = e
-	}
-	if err := k.save(); err != nil {
-		log.Printf("vault key: %v", err)
-	}
-}
-
-// Forget removes person, her vault made in another mode.
-func (k *keyStore) Forget(person string) error {
+// update is pinStore.update.
+func (k *keyStore) update(person string, change func(keyEntry) keyEntry) error {
 	if k == nil {
 		return nil
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, ok := k.f.People[person]; !ok {
-		return nil
-	}
-	delete(k.f.People, person)
-	return k.save()
+	return updateEntry(k.f.People, person, change, k.save)
 }
 
-// keySlot is a credential of person, pending or hers.
-type keySlot struct {
-	c       *keyCredential
-	pending bool
+// Prepare keeps c pending for person.
+func (k *keyStore) Prepare(person string, c *keyCredential) error {
+	return k.update(person, func(e keyEntry) keyEntry { return e.with(c) })
 }
 
-// entries gives the credentials of person, hers then the pending one.
-func (k *keyStore) entries(person string) []keySlot {
-	k.mu.Lock()
-	e := k.f.People[person]
-	k.mu.Unlock()
-	var out []keySlot
-	if e.Key != nil {
-		out = append(out, keySlot{e.Key, false})
-	}
-	if e.Pending != nil {
-		out = append(out, keySlot{e.Pending, true})
-	}
-	return out
+// Forget removes person, her vault opening in another mode.
+func (k *keyStore) Forget(person string) error {
+	return k.update(person, func(keyEntry) keyEntry { return keyEntry{} })
 }
 
 // keyError tells the person what the key said; opening tells whether the
@@ -326,20 +267,24 @@ func (v *vaults) enrollKey(ctx context.Context, path, person, pin string) ([]byt
 	return []byte(hex.EncodeToString(raw)), nil
 }
 
-// keySecret is a value of a vault the key gave back, pending or not.
+// keySecret is a value of a vault the key gave back, by the credential at
+// of the entry.
 type keySecret struct {
-	secret  []byte
-	pending bool
+	secret []byte
+	at     int
 }
 
 // keySecrets asks the key at path for the values of the vault of person
-// under pin, hers then the pending one: the key that has neither is not
+// under pin, hers then the pending ones: the key that has none is not
 // hers. With v.mu held.
 func (v *vaults) keySecrets(ctx context.Context, path, person, pin string) ([]keySecret, error) {
 	var out []keySecret
 	var last error
-	for _, e := range v.keys.entries(person) {
-		raw, err := v.fido.Secret(ctx, path, pin, e.c.Credential, e.c.Salt)
+	for at, c := range v.keys.entry(person).all() {
+		if c == nil {
+			continue
+		}
+		raw, err := v.fido.Secret(ctx, path, pin, c.Credential, c.Salt)
 		if errors.Is(err, fido2.ErrOtherKey) {
 			last = err
 			continue
@@ -350,7 +295,7 @@ func (v *vaults) keySecrets(ctx context.Context, path, person, pin string) ([]ke
 			}
 			return nil, keyError(err, true)
 		}
-		out = append(out, keySecret{secret: []byte(hex.EncodeToString(raw)), pending: e.pending})
+		out = append(out, keySecret{secret: []byte(hex.EncodeToString(raw)), at: at})
 		clear(raw)
 	}
 	if len(out) == 0 {
@@ -360,46 +305,6 @@ func (v *vaults) keySecrets(ctx context.Context, path, person, pin string) ([]ke
 		return nil, keyError(last, true)
 	}
 	return out, nil
-}
-
-// openByKey opens the vault of person by her key under pin, as openByPIN:
-// a code the key refuses is a wrong secret, the try counted by the caller.
-// With v.mu held.
-func (v *vaults) openByKey(ctx context.Context, person, pin string) error {
-	if checkKeyPIN(pin) != nil {
-		return errVaultWrong
-	}
-	path, release, err := v.holdKey()
-	if err != nil {
-		return err
-	}
-	defer release()
-	secrets, err := v.keySecrets(ctx, path, person, pin)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		for _, s := range secrets {
-			clear(s.secret)
-		}
-	}()
-	for _, s := range secrets {
-		err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_OPEN, Secret: s.secret})
-		if err == nil {
-			if s.pending {
-				if err := v.keys.Commit(person); err != nil {
-					log.Printf("vault key: %v", err)
-				}
-			}
-			v.reseal(ctx, s.secret)
-			return nil
-		}
-		if !errors.Is(err, errVaultWrong) {
-			return err
-		}
-	}
-	log.Printf("vault key: the values of %s open nothing", person)
-	return errKeyOther
 }
 
 // keyCheckWait bounds the wait of CheckKey for a change, and keyProbe the

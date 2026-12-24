@@ -373,7 +373,10 @@ func (v *vaults) stateLocked(ctx context.Context) *agentv1.VaultState {
 	}
 	s.TpmWaiting = v.tpmWaiting
 	s.KeyOffered = v.keyOffered()
-	s.Key = v.keys.Has(v.person())
+	// By her key alone: while a change is pending, the screen asks a code
+	// without waiting for a key she may not have to use.
+	forms := v.codeForms(v.person())
+	s.Key = len(forms) == 1 && forms[0] == modeKey
 	if v.state != nil {
 		s.Exists, s.Open = v.state.Exists, v.state.Exists && v.state.Open
 	}
@@ -531,9 +534,10 @@ func (shortCode) Is(target error) bool { return target == errVaultShort }
 // newSecret is what the vault gets for code, a new code of the person in
 // mode: a key sealed under it by the TPM with a PIN, the value of the
 // security key plugged in under its code, the code itself otherwise.
-// finish keeps the key or the credential, or forgets it, once the vault
-// answered err; the other modes are forgotten once it took it. With v.mu
-// held.
+// What may open the vault is on the disk before the vault is asked anything:
+// the key or the credential pending, or the note that a long code may open
+// it, never the code. finish ends it once the vault answered err
+// (finishForm). With v.mu held.
 func (v *vaults) newSecret(ctx context.Context, code string, mode codeMode) ([]byte, func(err error), error) {
 	// Nothing sealed by a TPM the first start may still clear
 	// (tpm_held.go).
@@ -541,26 +545,19 @@ func (v *vaults) newSecret(ctx context.Context, code string, mode codeMode) ([]b
 		return nil, nil, errTPMHeld
 	}
 	person := v.person()
-	forget := func(pins, keys bool) {
-		if pins {
-			if err := v.pins.Forget(person); err != nil {
-				log.Printf("vault PIN: %v", err)
-			}
-		}
-		if keys {
-			if err := v.keys.Forget(person); err != nil {
-				log.Printf("vault key: %v", err)
-			}
-		}
-	}
 	switch mode {
 	case modeLong:
-		return []byte(code), func(err error) {
-			// Made again without a PIN nor a key: what was kept opens nothing.
-			if err == nil {
-				forget(true, true)
+		noted, err := v.noteCode(person)
+		if err != nil {
+			log.Printf("vault: change to a long code not noted: %v", err)
+			return nil, nil, errVaultFailed
+		}
+		return []byte(code), v.finishForm(person, codeForm{mode: modeLong}, func() error {
+			if !noted {
+				return nil
 			}
-		}, nil
+			return v.unnoteCode(person)
+		}), nil
 	case modeKey:
 		path, release, err := v.holdKey()
 		if err != nil {
@@ -571,32 +568,18 @@ func (v *vaults) newSecret(ctx context.Context, code string, mode codeMode) ([]b
 		if err != nil {
 			return nil, nil, err
 		}
-		return given, func(err error) {
-			if err != nil {
-				v.keys.Drop(person)
-				return
-			}
-			if err := v.keys.Commit(person); err != nil {
-				log.Printf("vault key: %v", err)
-			}
-			forget(true, false)
-		}, nil
+		return given, v.finishForm(person, codeForm{modeKey, len(v.keys.entry(person).Pending)}, func() error {
+			return v.keys.update(person, keyEntry.withoutLast)
+		}), nil
 	}
 	key, err := v.pins.Prepare(person, code)
 	if err != nil {
 		log.Printf("vault PIN: not sealed: %v", err)
 		return nil, nil, errVaultFailed
 	}
-	return key, func(err error) {
-		if err != nil {
-			v.pins.Drop(person)
-			return
-		}
-		if err := v.pins.Commit(person); err != nil {
-			log.Printf("vault PIN: %v", err)
-		}
-		forget(false, true)
-	}, nil
+	return key, v.finishForm(person, codeForm{modePIN, len(v.pins.entry(person).Pending)}, func() error {
+		return v.pins.update(person, pinEntry.withoutLast)
+	}), nil
 }
 
 // checkNewSecret bounds a secret the person chooses, of least characters.
@@ -991,63 +974,20 @@ func (v *vaults) Open(ctx context.Context, secret string) error {
 		v.settle(try, errVaultWrong)
 		return errVaultWrong
 	}
-	var err error
-	switch {
-	case v.keys.Has(person):
-		err = v.openByKey(ctx, person, secret)
-	case v.pins.Has(person):
-		err = v.openByPIN(ctx, person, secret)
-	default:
-		err = v.do(ctx, vaultv1.Operation_OPERATION_OPEN, secret)
-		if err == nil {
-			v.reseal(ctx, []byte(secret))
+	given, form, err := v.tryCode(ctx, try, secret, func(s []byte) error {
+		return v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_OPEN, Secret: s})
+	})
+	if err == nil {
+		// A change cut before: only what opened stays. Not done, the next
+		// opening does it.
+		if err := v.settleForm(ctx, person, given, form); err != nil {
+			log.Printf("vault: change of %s still pending: %v", person, err)
 		}
+		v.reseal(ctx, given)
+		clear(given)
 	}
 	v.settle(try, err)
 	return err
-}
-
-// openByPIN opens the vault of person by the keys her PIN unseals, hers
-// then that of a change interrupted, which becomes hers. A PIN the TPM
-// refuses is a wrong secret; one it takes whose keys the vault refuses is
-// not hers to correct. The try is counted by the caller. With v.mu held.
-func (v *vaults) openByPIN(ctx context.Context, person, pin string) error {
-	keys, err := v.pins.Keys(person, pin)
-	v.tpmWaiting = errors.Is(err, errVaultTPMWait)
-	// A change from a long code interrupted before the vault took its key:
-	// the code of before still opens it, and the key waiting is dropped.
-	if !v.pins.HasKey(person) && (err != nil || len(keys) == 0) && !errors.Is(err, errVaultTPMWait) {
-		err := v.do(ctx, vaultv1.Operation_OPERATION_OPEN, pin)
-		if err == nil {
-			v.pins.Drop(person)
-			v.reseal(ctx, []byte(pin))
-		}
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	defer func() {
-		for _, k := range keys {
-			clear(k.secret)
-		}
-	}()
-	for _, k := range keys {
-		err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_OPEN, Secret: k.secret})
-		if err == nil {
-			if k.pending {
-				if err := v.pins.Commit(person); err != nil {
-					log.Printf("vault PIN: %v", err)
-				}
-			}
-			v.reseal(ctx, k.secret)
-			return nil
-		}
-		if !errors.Is(err, errVaultWrong) {
-			return err
-		}
-	}
-	return v.unsealedOpenNothing(person, len(keys))
 }
 
 // reseal makes the recovery lock of the vault just opened again when its
@@ -1115,80 +1055,29 @@ func (v *vaults) Change(ctx context.Context, current, secret string, useKey bool
 		v.settle(v.attempt(useChange), errVaultWrong)
 		return errVaultWrong
 	}
-	// A PIN, or the code of the same key: a new key of the vault sealed
-	// under the new PIN, or the code of the key changed, the vault open.
-	if hasPIN && mode == modePIN || hasKey && mode == modeKey {
-		v.refresh(ctx)
-		if !v.available {
-			return errVaultAvailable
-		}
-		if v.state == nil || !v.state.Open {
-			return errVaultBusy
-		}
-		try := v.attempt(useChange)
-		if hasKey {
-			err = v.changeKeyPIN(ctx, person, current, secret)
-		} else {
-			err = v.changePIN(ctx, person, current, secret)
-		}
+	v.refresh(ctx)
+	if !v.available {
+		return errVaultAvailable
+	}
+	if v.state == nil || !v.state.Open {
+		return errVaultBusy
+	}
+	try := v.attempt(useChange)
+	// The code of the same key: changed on the key, the vault untouched.
+	if mode == modeKey && hasKey && !v.unsettled(person) {
+		err = v.changeKeyPIN(ctx, person, current, secret)
 		v.settle(try, err)
 		return err
 	}
-	try := v.attempt(useChange)
-	given, err := v.currentSecret(ctx, person, current, hasPIN, hasKey)
+	given, form, err := v.tryCode(ctx, try, current, v.verifying(ctx))
 	if err != nil {
 		v.settle(try, err)
 		return err
 	}
 	defer clear(given)
-	next, finish, err := v.newSecret(ctx, secret, mode)
-	if err != nil {
-		v.settle(try, err)
-		return err
-	}
-	err = v.send(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_CHANGE, Secret: given, NewSecret: next})
-	finish(err)
+	err = v.changeCode(ctx, person, given, form, current, secret, mode)
 	v.settle(try, err)
 	return err
-}
-
-// currentSecret is the secret of the vault current gives: by the security
-// key, by the keys the PIN unseals, or the code itself. With v.mu held.
-func (v *vaults) currentSecret(ctx context.Context, person, current string, hasPIN, hasKey bool) ([]byte, error) {
-	switch {
-	case hasKey:
-		if checkKeyPIN(current) != nil {
-			return nil, errVaultWrong
-		}
-		path, release, err := v.holdKey()
-		if err != nil {
-			return nil, err
-		}
-		defer release()
-		secrets, err := v.keySecrets(ctx, path, person, current)
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range secrets[1:] {
-			clear(s.secret)
-		}
-		return secrets[0].secret, nil
-	case hasPIN:
-		keys, err := v.pins.Keys(person, current)
-		v.tpmWaiting = errors.Is(err, errVaultTPMWait)
-		// A change from a long code interrupted: the code of before.
-		if !v.pins.HasKey(person) && err != nil && !errors.Is(err, errVaultTPMWait) {
-			return []byte(current), nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, k := range keys[1:] {
-			clear(k.secret)
-		}
-		return keys[0].secret, nil
-	}
-	return []byte(current), nil
 }
 
 // changeKeyPIN changes the code of the key of person from current to next,

@@ -339,7 +339,7 @@ func TestVaultLongToPIN(t *testing.T) {
 	if err := v.Change(ctx, "right secret", "7777", false); err != nil {
 		t.Fatal(err)
 	}
-	if !v.pins.HasKey("p1") || len(changed) != 2*vaultKeyLen || changed == former {
+	if !v.pins.entry("p1").settled() || len(changed) != 2*vaultKeyLen || changed == former {
 		t.Fatalf("the vault got %q", changed)
 	}
 	v.Close(ctx)
