@@ -37,7 +37,7 @@ type startScreenGuard struct {
 	// enrolling tells whether an enrollment with an organization is under
 	// way (enrollment.Offline.Enrolling); nil, none.
 	enrolling func() bool
-	changed func()
+	changed   func()
 	// shutdown turns the computer off, nobody being there
 	// (unattendedOff.startScreen).
 	shutdown func()
@@ -46,7 +46,9 @@ type startScreenGuard struct {
 	waiting bool
 	warning bool
 	offAt   time.Time
-	timer   stopper
+	// waited is the minutes of the wait under way.
+	waited int
+	timer  stopper
 	// revision makes a timer of a wait ended do nothing.
 	revision uint64
 }
@@ -90,8 +92,8 @@ func (g *startScreenGuard) SessionOpened() {
 	}
 }
 
-// Recheck starts a wait under way again, after a change of the
-// configuration.
+// Recheck starts a wait under way again once the configuration gives other
+// minutes; those unchanged, it goes on.
 func (g *startScreenGuard) Recheck() {
 	enrolling := g.isEnrolling()
 	g.mu.Lock()
@@ -99,8 +101,10 @@ func (g *startScreenGuard) Recheck() {
 	switch {
 	case enrolling:
 		g.stop()
-	case g.waiting:
+	case g.waiting && g.minutes() != g.waited:
 		g.arm()
+	default:
+		warned = false
 	}
 	g.mu.Unlock()
 	if warned {
@@ -111,7 +115,8 @@ func (g *startScreenGuard) Recheck() {
 // arm starts the wait from now. The caller holds g.mu.
 func (g *startScreenGuard) arm() {
 	g.stop()
-	wait := time.Duration(g.minutes()) * time.Minute
+	g.waited = g.minutes()
+	wait := time.Duration(g.waited) * time.Minute
 	g.waiting, g.offAt = true, g.now().Add(wait)
 	revision := g.revision
 	g.timer = g.after(max(wait-startWarning, 0), func() { g.warn(revision) })
@@ -185,10 +190,9 @@ func (g *startScreenGuard) OffAt() int64 {
 	return g.offAt.UnixMilli()
 }
 
-// withStartScreenGuard takes the activity of the start screen, gives the
-// last minute in every response, and starts a wait again when the
-// configuration of the computer changes. g nil, out of our ISO: the action
-// does nothing.
+// withStartScreenGuard takes the activity of the start screen and gives the
+// last minute in every response. g nil, out of our ISO: the action does
+// nothing.
 func withStartScreenGuard(call func(context.Context, *agentv1.Request) *agentv1.Response, g *startScreenGuard) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		var response *agentv1.Response
@@ -205,9 +209,6 @@ func withStartScreenGuard(call func(context.Context, *agentv1.Request) *agentv1.
 			g.Activity(false)
 		} else {
 			response = call(ctx, r)
-			if g != nil && r.Action == agentv1.Action_ACTION_SET_COMPUTER && response.Error == "" {
-				g.Recheck()
-			}
 		}
 		response.StartOffAt = g.OffAt()
 		return response

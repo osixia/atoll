@@ -45,6 +45,8 @@ type batteryGuard struct {
 
 	mu      sync.Mutex
 	reading upower.Reading
+	// decided is the thresholds of the last decision.
+	decided policy.BatteryRules
 	// low stays on from the warning until the computer is plugged in: the
 	// warning comes once, not at each move of the charge around it.
 	low      bool
@@ -91,11 +93,11 @@ func (g *batteryGuard) OnBattery() bool {
 	return g.reading.OnBattery
 }
 
-// Recheck decides again on the last reading, after a change of the
-// thresholds.
+// Recheck decides again on the last reading once the thresholds are no
+// longer those of the last decision.
 func (g *batteryGuard) Recheck() {
 	g.mu.Lock()
-	changed := g.decide()
+	changed := g.rules() != g.decided && g.decide()
 	g.mu.Unlock()
 	if changed {
 		g.changed()
@@ -106,6 +108,7 @@ func (g *batteryGuard) Recheck() {
 // interface sees changed. The caller holds g.mu.
 func (g *batteryGuard) decide() bool {
 	r, rules := g.reading, g.rules()
+	g.decided = rules
 	low, phase := g.low, g.phase
 	// A laptop plugged into a UPS does not confirm that mains returned
 	// to the UPS if that device disappears.
@@ -207,14 +210,21 @@ func (g *batteryGuard) State() *agentv1.BatteryGuard {
 	return s
 }
 
-// withBatteryGuard gives the battery in every response, and decides again
-// when the configuration of the computer changes.
+// recheckGuards applies the thresholds of the battery and the wait of the
+// start screen at once, whoever changed the configuration of the computer:
+// the administrator here, an exchange or a folder of the MDM. start nil, out
+// of our ISO or not made yet.
+func recheckGuards(battery *batteryGuard, start *startScreenGuard) {
+	battery.Recheck()
+	if start != nil {
+		start.Recheck()
+	}
+}
+
+// withBatteryGuard gives the battery in every response.
 func withBatteryGuard(call func(context.Context, *agentv1.Request) *agentv1.Response, g *batteryGuard) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		response := call(ctx, r)
-		if r.Action == agentv1.Action_ACTION_SET_COMPUTER && response.Error == "" {
-			g.Recheck()
-		}
 		response.Battery = g.State()
 		if g.energy != nil {
 			g.energy.state(response.Battery)

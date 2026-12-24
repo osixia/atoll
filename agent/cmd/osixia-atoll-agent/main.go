@@ -1720,6 +1720,7 @@ func main() {
 		disks.refresh()
 		deviceAccess.recheck(nil)
 		battery.energy.policyChanged()
+		recheckGuards(battery, startScreen.Load())
 		updates.sourceChanged(policies.ShownComputer().SystemSource())
 		portal.limitOpening()
 		portal.networkChanged()
