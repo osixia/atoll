@@ -105,6 +105,17 @@ func TestPresenceFollows(t *testing.T) {
 	p.states["a"].at = time.Now().Add(-recheckPresence)
 	p.mu.Unlock()
 	p.follow(proofs, true, nil, nil)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		mu.Lock()
+		again := started == 2
+		mu.Unlock()
+		if again {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not checked again")
+		}
+	}
 	p.moved()
 	if p.verified("a") {
 		t.Fatal("proved on another network")
@@ -148,7 +159,7 @@ func TestPresenceFollows(t *testing.T) {
 	}
 }
 
-// checkPresence asks the page by its address, without the name of the
+// proves asks the page by its address, without the name of the
 // server in clear, and checks its key or its signature itself.
 func TestCheckPresence(t *testing.T) {
 	var mu sync.Mutex
@@ -170,7 +181,7 @@ func TestCheckPresence(t *testing.T) {
 	sum := sha256.Sum256(page.Certificate().RawSubjectPublicKeyInfo)
 	address := strings.TrimPrefix(page.URL, "https://")
 	pr := proof{url: "https://intranet.example/", address: address, host: "intranet.example", https: true, pin: sum[:]}
-	if !checkPresence(context.Background(), pr) {
+	if !localTask().proves(context.Background(), pr) {
 		t.Fatal("the page with its key does not prove")
 	}
 	mu.Lock()
@@ -179,7 +190,7 @@ func TestCheckPresence(t *testing.T) {
 	}
 	mu.Unlock()
 	pr.pin = make([]byte, 32)
-	if checkPresence(context.Background(), pr) {
+	if localTask().proves(context.Background(), pr) {
 		t.Fatal("another key proves")
 	}
 
@@ -195,12 +206,12 @@ func TestCheckPresence(t *testing.T) {
 	defer signed.Close()
 	address = strings.TrimPrefix(signed.URL, "http://")
 	pr = proof{url: "http://sonde.example/", address: address, host: address, signer: public}
-	if !checkPresence(context.Background(), pr) {
+	if !localTask().proves(context.Background(), pr) {
 		t.Fatal("the signed page does not prove")
 	}
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
 	private = stranger
-	if checkPresence(context.Background(), pr) {
+	if localTask().proves(context.Background(), pr) {
 		t.Fatal("another signature proves")
 	}
 }
@@ -525,7 +536,7 @@ func TestPresenceDisclosesNothing(t *testing.T) {
 		}
 		// The address of the test server in place of the private one.
 		p.address, p.url, p.host = u.Host, strings.Replace(p.url, "10.1.2.3:"+map[bool]string{true: "443", false: "80"}[c.name == "https"], u.Host, 1), u.Host
-		if checkPresence(context.Background(), p) {
+		if localTask().proves(context.Background(), p) {
 			t.Fatalf("%s: a server without the key proves", c.name)
 		}
 		mu.Lock()
@@ -543,7 +554,7 @@ func TestPresenceDisclosesNothing(t *testing.T) {
 	// The key of the certificate is checked before the request: another
 	// server receives none.
 	address := strings.TrimPrefix(secure.URL, "https://")
-	if checkPresence(context.Background(), proof{url: "https://sonde.acme.example/acme/presence", address: address, host: "sonde.acme.example", https: true, pin: make([]byte, 32)}) {
+	if localTask().proves(context.Background(), proof{url: "https://sonde.acme.example/acme/presence", address: address, host: "sonde.acme.example", https: true, pin: make([]byte, 32)}) {
 		t.Fatal("another key proves")
 	}
 	mu.Lock()

@@ -1,0 +1,37 @@
+syntax = "proto3";
+package osixia.atoll.officecheck.v1;
+option go_package = "github.com/osixia/atoll/agent/internal/officecheckproto/v1;officecheckv1";
+
+// Private stream between the agent and the unprivileged task that carries
+// one exchange of the proof of presence at the office: one Request, one
+// Answer. The agent chooses the only address the task joins, and checks the
+// proof itself: nothing the task says is one. An exchange that fails has no
+// Answer, the task hanging up.
+message Request {
+  oneof exchange {
+    Lookup lookup = 1;
+    Page page = 2;
+  }
+}
+
+// Asks the address of name to the private DNS server, an IPv4 address.
+message Lookup {
+  bytes server = 1;
+  string name = 2;
+}
+
+// Asks the signed page at the root of address, a private IPv4 address, with
+// challenge.
+message Page {
+  bytes address = 1;
+  uint32 port = 2;
+  bool https = 3;
+  bytes challenge = 4;
+}
+
+message Answer {
+  // The IPv4 addresses of the name.
+  repeated bytes ipv4 = 1;
+  // The body of the page, as received.
+  bytes page = 2;
+}

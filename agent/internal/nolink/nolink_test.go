@@ -151,7 +151,7 @@ func TestNoOpenat2(t *testing.T) {
 		pkg(dir)
 	}
 	// Its tasks: the seal and the check of the disks, dbx, the lock of root,
-	// the names of the servers, and the steps of an update.
+	// the names of the servers, the presence at the office, and the steps of an update.
 	agent := filepath.Join(top, "agent/cmd/osixia-atoll-agent")
 	tasks := []string{"root_lock.go", "diskseal.go", "dbx_update.go", "authenticated_disk.go"}
 	steps, err := filepath.Glob(filepath.Join(agent, "system_*.go"))
@@ -176,7 +176,7 @@ func TestNoOpenat2(t *testing.T) {
 	for _, dir := range []string{"bootchain", "efivar", "firmware", "isletupdate", "policystore", "tpmclear"} {
 		pkg("agent/internal/" + dir)
 	}
-	for _, name := range []string{"vpn/server_dns.go", "vault/export.go", "vault/export_work.go"} {
+	for _, name := range []string{"vpn/server_dns.go", "vpn/office_check.go", "vault/export.go", "vault/export_work.go"} {
 		src, err := os.ReadFile(filepath.Join(top, "agent/internal", name))
 		if err != nil {
 			t.Fatal(err)
