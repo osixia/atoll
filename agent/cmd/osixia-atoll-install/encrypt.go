@@ -118,8 +118,10 @@ func killStartKey(ctx context.Context, node string) error {
 
 // provisionalLock seals in the TPM, bound to no PCR, a lock of root,
 // until the first start clears the TPM (osixia-atoll-agent, diskseal.go).
+// Without the public key systemd would take by default in /run/systemd,
+// left there by a UKI that has one: that start looks for a lock without.
 func provisionalLock(ctx context.Context, node, keyFile string) error {
-	return runCmd(ctx, "systemd-cryptenroll", "--unlock-key-file="+keyFile, "--tpm2-device=auto", "--tpm2-pcrs=", node)
+	return runCmd(ctx, "systemd-cryptenroll", "--unlock-key-file="+keyFile, "--tpm2-device=auto", "--tpm2-pcrs=", "--tpm2-public-key=", node)
 }
 
 // dataKey draws the key of data and writes it in the /etc of the

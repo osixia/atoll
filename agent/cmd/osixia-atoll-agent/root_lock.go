@@ -36,9 +36,9 @@ import (
 //
 //   - A change of dbx (updateDBX): the value PCR 7 will have is foreseen
 //     from the log of the measurements of this start (bootchain.NextPCR7),
-//     a lock bound to it and to the same signed policy of PCR 11 added,
-//     noted in a token (bootchain.NextLock), and only then may dbx be
-//     written; not foreseen, the change is refused. At the first start
+//     a lock bound to it and to the same signed policy of PCR 11 noted
+//     in a token (bootchain.NextLock), then added, and only then may dbx
+//     be written; not foreseen, the change is refused. At the first start
 //     with that PCR 7, the other locks go (settleRootLocks).
 //   - A new key of the PCR 11 policy (bindRootToPreparedUKI): a lock bound
 //     to PCR 7 and to the new public key is added before the UKI that
@@ -255,7 +255,7 @@ func updateDBX(ctx context.Context, s diskSeal, dbx []byte, write func([]byte) e
 
 // bindNextPCR7 adds to root, by its key, a lock bound to the PCR 7 the
 // next start will have with dbx and to the signed policy of PCR 11 of the
-// running tree, noted in a token, then wipes the locks foreseen for
+// running tree, first noted in a token, then wipes the locks foreseen for
 // another dbx. Refused while a key of the policy changes, or while
 // another dbx waits for a restart.
 func (s diskSeal) bindNextPCR7(ctx context.Context, dbx []byte) error {
@@ -292,31 +292,36 @@ func (s diskSeal) bindNextPCR7(ctx context.Context, dbx []byte) error {
 		return err
 	}
 	if want != hex.EncodeToString(now) && !slices.ContainsFunc(h.Next, func(n bootchain.NextLock) bool { return n.PCR7 == want && signedSlot(h, n.Slot) }) {
-		var before []int
-		for _, l := range h.SignedLocks {
-			before = append(before, l.Slot)
-		}
-		if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-key-file="+s.locks.key, "--tpm2-device=auto",
-			"--tpm2-pcrs="+strconv.Itoa(sealPCR)+":sha256="+want, "--tpm2-public-key="+path, "--tpm2-public-key-pcrs="+strconv.Itoa(policyPCR), dev); err != nil {
+		// Noted before it is added, in the slot cryptsetup gives it, the
+		// first free one: after a power cut between the two the note alone
+		// is there, dropped at the next start. A lock without its note
+		// would stay for good, and systemd-cryptenroll adds no other of
+		// the same policy.
+		unused := func(n bootchain.NextLock) bool { return !signedSlot(h, n.Slot) }
+		if err := s.wipeNext(ctx, dev, h, unused); err != nil {
 			return err
 		}
-		if h, err = s.header(ctx, dev); err != nil {
-			return err
+		slot := 0
+		for slices.Contains(h.Keyslots, slot) {
+			slot++
 		}
-		added := -1
-		for _, l := range h.SignedLocks {
-			if !slices.Contains(before, l.Slot) {
-				if added >= 0 {
-					return errors.New("several locks added")
-				}
-				added = l.Slot
-			}
-		}
-		if added < 0 {
-			return errors.New("no lock added")
-		}
-		if _, err := s.run(ctx, bootchain.NextJSON(bootchain.NextLock{Slot: added, PCR7: want, DBX: bootchain.Digest(dbx)}),
+		if _, err := s.run(ctx, bootchain.NextJSON(bootchain.NextLock{Slot: slot, PCR7: want, DBX: bootchain.Digest(dbx)}),
 			"cryptsetup", "token", "import", "--json-file", "-", dev); err != nil {
+			return err
+		}
+		_, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-key-file="+s.locks.key, "--tpm2-device=auto",
+			"--tpm2-pcrs="+strconv.Itoa(sealPCR)+":sha256="+want, "--tpm2-public-key="+path, "--tpm2-public-key-pcrs="+strconv.Itoa(policyPCR), dev)
+		var herr error
+		if h, herr = s.header(ctx, dev); err == nil {
+			err = herr
+		}
+		if err == nil && !signedSlot(h, slot) {
+			err = errors.New("no lock added")
+		}
+		if err != nil {
+			if herr == nil {
+				err = errors.Join(err, s.wipeNext(ctx, dev, h, unused))
+			}
 			return err
 		}
 		log.Printf("TPM lock of root: bound beforehand to the PCR %d of the next dbx", sealPCR)

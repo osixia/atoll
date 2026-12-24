@@ -75,6 +75,8 @@ profile osixia-atoll-vault flags=(complain) {
   /run/osixia-atoll/islet-storage/{,**} rwlk,
   /run/osixia-atoll/islet-references/{,**} r,
   /run/osixia-atoll/islet-references/{,*/} w,
+  # cryptsetup opens /run itself, for the directory of its locks there.
+  /run/ r,
   /run/cryptsetup/{,**} rwk,
 
   # The device mapper and the loop devices of its images, the USB keys.

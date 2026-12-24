@@ -36,6 +36,7 @@ type fakeRoot struct {
 
 type rootSlot struct {
 	provisional bool
+	dead        bool   // marked so: its policy is no longer that of a new one
 	pcr7, key   string // a lock of the signed policy
 	srk         string // the storage key of the TPM a lock was sealed under
 	file        string // a key file's content
@@ -67,7 +68,7 @@ func (f *fakeRoot) dump() []byte {
 		keyslots[fmt.Sprint(n)] = map[string]any{"type": "luks2"}
 		switch {
 		case s.provisional:
-			tokens[fmt.Sprint(10+n)] = map[string]any{"type": "systemd-tpm2", "keyslots": []string{fmt.Sprint(n)}, "tpm2-pcrs": []int{}}
+			tokens[fmt.Sprint(10+n)] = map[string]any{"type": "systemd-tpm2", "keyslots": []string{fmt.Sprint(n)}, "tpm2-pcrs": []int{}, "tpm2-policy-hash": strings.Repeat("0", 64)}
 		case s.key != "":
 			tokens[fmt.Sprint(10+n)] = map[string]any{"type": "systemd-tpm2", "keyslots": []string{fmt.Sprint(n)}, "tpm2-pcrs": []int{7},
 				"tpm2_pubkey_pcrs": []int{11}, "tpm2_pubkey": base64.StdEncoding.EncodeToString([]byte(s.key))}
@@ -100,6 +101,12 @@ func (f *fakeRoot) run(_ context.Context, stdin []byte, name string, args ...str
 			return nil, nil
 		}
 		return nil, errors.New("no key")
+	case name == "cryptsetup" && args[0] == "token" && args[1] == "import" && slices.Contains(args, "--token-replace"):
+		var id int
+		fmt.Sscanf(args[3], "%d", &id)
+		slot := f.slots[id-10]
+		slot.dead = !strings.Contains(string(stdin), strings.Repeat("0", 64))
+		f.slots[id-10] = slot
 	case name == "cryptsetup" && args[0] == "token" && args[1] == "import":
 		f.tokens[f.freeToken()] = string(stdin)
 	case name == "cryptsetup" && args[0] == "token" && args[1] == "remove":
@@ -121,8 +128,23 @@ func (f *fakeRoot) run(_ context.Context, stdin []byte, name string, args ...str
 		if public := flagValue(args, "--tpm2-public-key"); public != "" {
 			b, _ := os.ReadFile(public)
 			block, _ := pem.Decode(b)
-			f.slots[f.free()] = rootSlot{pcr7: strings.TrimPrefix(pcrs, "7"), key: string(block.Bytes), srk: f.storageKey()}
+			lock := rootSlot{pcr7: strings.TrimPrefix(pcrs, "7"), key: string(block.Bytes), srk: f.storageKey()}
+			for _, slot := range f.slots {
+				if slot.pcr7 == lock.pcr7 && slot.key == lock.key {
+					return nil, nil // "already enrolled, executing no operation"
+				}
+			}
+			f.slots[f.free()] = lock
+		} else if pcrs == "" && !slices.Contains(args, "--tpm2-public-key=") {
+			// The public key systemd-stub left in /run/systemd, taken by
+			// default: neither a provisional lock nor a signed one.
+			f.slots[f.free()] = rootSlot{key: "default", srk: f.storageKey()}
 		} else if pcrs == "" {
+			for _, slot := range f.slots {
+				if slot.provisional && !slot.dead {
+					return nil, nil // "already enrolled, executing no operation"
+				}
+			}
 			f.slots[f.free()] = rootSlot{provisional: true, srk: f.storageKey()}
 		} else {
 			return nil, errors.New("unexpected lock")

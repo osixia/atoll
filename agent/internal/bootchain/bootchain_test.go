@@ -120,3 +120,21 @@ func TestClearedNote(t *testing.T) {
 		}
 	}
 }
+
+// Only the provisional locks are marked, the rest of their token kept.
+func TestDeadTokens(t *testing.T) {
+	dead, err := DeadTokens([]byte(`{"tokens":{
+		"0":{"type":"systemd-tpm2","keyslots":["1"],"tpm2-blob":"AAEC","tpm2-pcrs":[],"tpm2-policy-hash":"0000000000000000000000000000000000000000000000000000000000000000","tpm2_srk":"Aw=="},
+		"1":{"type":"systemd-tpm2","keyslots":["2"],"tpm2-pcrs":[7],"tpm2_pubkey_pcrs":[11],"tpm2_pubkey":"QQ=="},
+		"2":{"type":"` + ClearedToken + `","keyslots":[],"slot":1}},"keyslots":{"1":{},"2":{}}}`))
+	if err != nil || len(dead) != 1 {
+		t.Fatalf("%v, %v", dead, err)
+	}
+	want := `{"keyslots":["1"],"tpm2-blob":"AAEC","tpm2-pcrs":[],"tpm2-policy-hash":"` + deadPolicy + `","tpm2_srk":"Aw==","type":"systemd-tpm2"}`
+	if string(dead[0]) != want {
+		t.Fatalf("%s", dead[0])
+	}
+	if _, err := DeadTokens([]byte("{")); err == nil {
+		t.Error("metadata not read accepted")
+	}
+}

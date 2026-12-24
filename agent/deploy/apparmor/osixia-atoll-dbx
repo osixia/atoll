@@ -54,6 +54,8 @@ profile osixia-atoll-dbx flags=(complain, attach_disconnected) {
   /var/lib/osixia-atoll/agent/ r,
   /var/lib/osixia-atoll/agent/dbx-written{,.new} rw,
   /run/osixia-atoll-root.lock rwk,
+  # cryptsetup opens /run itself, for the directory of its locks there.
+  /run/ r,
   /run/cryptsetup/{,**} rwk,
 
   # The key of root and its LUKS header, for cryptsetup and

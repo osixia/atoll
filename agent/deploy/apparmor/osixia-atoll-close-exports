@@ -40,6 +40,8 @@ profile osixia-atoll-close-exports flags=(complain) {
   /run/osixia-atoll/vault-export.lock rwk,
   /run/osixia-atoll/export-work/ r,
   /run/osixia-atoll/export-work/*/ w,
+  # cryptsetup opens /run itself, for the directory of its locks there.
+  /run/ r,
   /run/cryptsetup/{,**} rwk,
 
   # Their mappings, closed.

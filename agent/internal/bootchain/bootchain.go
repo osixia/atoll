@@ -242,6 +242,45 @@ func ClearedJSON(l ClearedLock) []byte {
 	return b
 }
 
+// deadPolicy is no policy systemd-cryptenroll seals under: that of a lock
+// without any is all zeros.
+const deadPolicy = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+
+// DeadTokens are the tokens, by id, of the provisional locks of metadata
+// (as ParseHeader reads it), for cryptsetup token import, under a policy
+// that is none: systemd-cryptenroll adds no lock whose policy one of the
+// header has already, even when the TPM that sealed that one was cleared.
+func DeadTokens(metadata []byte) (map[int][]byte, error) {
+	if _, err := ParseHeader(metadata); err != nil {
+		return nil, err
+	}
+	var meta struct {
+		Tokens map[string]map[string]json.RawMessage `json:"tokens"`
+	}
+	if err := json.Unmarshal(metadata, &meta); err != nil {
+		return nil, fmt.Errorf("LUKS2 metadata: %w", err)
+	}
+	dead := map[int][]byte{}
+	for id, t := range meta.Tokens {
+		one, err := json.Marshal(map[string]any{"tokens": map[string]any{id: t}})
+		if err != nil {
+			return nil, err
+		}
+		if h, err := ParseHeader(one); err != nil || len(h.Provisional) == 0 {
+			continue
+		}
+		n, err := strconv.Atoi(id)
+		if err != nil || n < 0 || n > 31 {
+			return nil, fmt.Errorf("token %q", id)
+		}
+		t["tpm2-policy-hash"], _ = json.Marshal(deadPolicy)
+		if dead[n], err = json.Marshal(t); err != nil {
+			return nil, err
+		}
+	}
+	return dead, nil
+}
+
 var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // ParseHeader reads the tokens of the metadata of cryptsetup luksDump

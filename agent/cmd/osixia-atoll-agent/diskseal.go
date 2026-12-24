@@ -321,7 +321,13 @@ func (s diskSeal) firstStart(ctx context.Context, dev string, h bootchain.Header
 		log.Printf("TPM lock of root: bound to Secure Boot (PCR %d) and to the signed UKI in its initramfs (PCR %d)", sealPCR, policyPCR)
 		return s.header(ctx, dev)
 	}
-	if err := s.enrollByRootKey(ctx, dev, "--tpm2-pcrs="); err != nil {
+	// Without the public key of the PCR 11 policy, which systemd otherwise
+	// takes from /run/systemd, where systemd-stub's is copied: the lock
+	// would not be known as provisional, and each start clear the TPM.
+	if err := s.markDead(ctx, dev); err != nil {
+		return h, err
+	}
+	if err := s.enrollByRootKey(ctx, dev, "--tpm2-pcrs=", "--tpm2-public-key="); err != nil {
 		return h, err
 	}
 	if h, err = s.header(ctx, dev); err != nil {
@@ -558,6 +564,26 @@ func (s diskSeal) slave(name, block string) (string, error) {
 		return "", fmt.Errorf("%s: %d devices under it", name, len(slaves))
 	}
 	return slaves[0].Name(), nil
+}
+
+// markDead has systemd-cryptenroll add a provisional lock beside those the
+// clear of the TPM made useless, which it otherwise takes for the same
+// (bootchain.DeadTokens). They stay to be wiped once it is there.
+func (s diskSeal) markDead(ctx context.Context, dev string) error {
+	out, err := s.run(ctx, nil, "cryptsetup", "luksDump", "--dump-json-metadata", dev)
+	if err != nil {
+		return err
+	}
+	dead, err := bootchain.DeadTokens(out)
+	if err != nil {
+		return err
+	}
+	for id, token := range dead {
+		if _, err := s.run(ctx, token, "cryptsetup", "token", "import", "--token-id", strconv.Itoa(id), "--token-replace", "--json-file", "-", dev); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // header reads the tokens of a LUKS2 header.
