@@ -198,25 +198,26 @@ func (a *personAdditions) finish(ctx context.Context) (dropped, err error) {
 	if err := strictjson.Unmarshal(data, &record); err != nil || !validPersonID(record.Person) {
 		return nil, a.dropDamaged(ctx)
 	}
+	// The name in the record is not signed. Check it before letting it
+	// select anything to erase, or treating the addition as already done.
+	anchor, lists, managed := a.policies.MDMTrust()
+	if !managed {
+		return policystore.ErrNotManaged, a.dropDamaged(ctx)
+	}
+	accepted := time.Unix(record.Accepted, 0)
+	d, err := contract.ReadPersonAddition(record.Document, anchor, orgca.At{Now: accepted, Lists: lists})
+	if err != nil {
+		return err, a.dropDamaged(ctx)
+	}
+	if d.Person.ID != record.Person {
+		return contract.ErrInvalid, a.dropDamaged(ctx)
+	}
 	switch err := a.people.Expect(record.Person); {
 	case errors.Is(err, errAdditionKnown), errors.Is(err, errAdditionRemoved):
 		// Added before the cut, removed since or not: nothing of hers is
 		// touched again.
 		return nil, a.end()
 	case err != nil:
-		return a.drop(ctx, record.Person, err)
-	}
-	anchor, lists, managed := a.policies.MDMTrust()
-	if !managed {
-		return a.drop(ctx, record.Person, policystore.ErrNotManaged)
-	}
-	accepted := time.Unix(record.Accepted, 0)
-	d, err := contract.ReadPersonAddition(record.Document, anchor, orgca.At{Now: accepted, Lists: lists})
-	if err == nil && d.Person.ID != record.Person {
-		err = contract.ErrInvalid
-	}
-	if err != nil {
-		// Its key revoked, or its CA replaced, since it was accepted.
 		return a.drop(ctx, record.Person, err)
 	}
 	// A newer policy came meanwhile: it stays. One this computer refuses

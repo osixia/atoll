@@ -824,4 +824,15 @@ func TestAfterOrganizationFileAccount(t *testing.T) {
 	if len(unbound) != 1 || len(bound) != 2 {
 		t.Fatal(unbound, bound)
 	}
+	// A new registry, but its directory sync failed. Release the old
+	// account without cleaning its data or binding a new one.
+	before := cleaned
+	fail := b.afterOrganizationFile(func(context.Context, *agentv1.Request) *agentv1.Response {
+		current = ""
+		return &agentv1.Response{Error: errRegistrySync.Error()}
+	}, func() string { return current }, func(context.Context) error { cleaned++; return nil }, nil)
+	fail(t.Context(), use)
+	if _, ok := b.account.get(); ok || len(unbound) != 2 || unbound[1] != 60002 || cleaned != before {
+		t.Fatal(unbound, cleaned)
+	}
 }

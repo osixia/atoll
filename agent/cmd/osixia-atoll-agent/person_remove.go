@@ -91,6 +91,7 @@ func (p *persons) pendingRemovals() []string {
 	slices.Sort(ids)
 	return ids
 }
+
 // removedAccount is the account of id, removed and not cleaned yet; 0 for
 // none.
 func (p *persons) removedAccount(id string) int {
@@ -154,8 +155,17 @@ func (d *personDeletion) Resume(ctx context.Context) error {
 	t := d.transfers
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	ids := t.people.pendingRemovals()
+	if len(ids) == 0 {
+		return nil
+	}
+	// A replacement at startup may have renamed the registry without
+	// syncing it. Never erase the previous people's data until it lasts.
+	if err := syncDirectory(filepath.Dir(t.people.path)); err != nil {
+		return err
+	}
 	var failures []error
-	for _, id := range t.people.pendingRemovals() {
+	for _, id := range ids {
 		if err := d.clean(ctx, id); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", id, err))
 		}

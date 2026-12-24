@@ -279,6 +279,11 @@ func applyKeptPeople(ctx context.Context, dir string, t *policyTransfer, now tim
 				return false, err
 			}
 			err := t.importKeptPeople(ctx, dir, export, operation)
+			if errors.Is(err, errRegistrySync) {
+				// Leave the list of prepared people for the registry
+				// that survives the restart.
+				return false, err
+			}
 			if err := errors.Join(err, t.clearPreparedLocked(ctx, dir)); err != nil {
 				return false, err
 			}
@@ -481,6 +486,11 @@ func openKeptPeople(dir string, t *policyTransfer) error {
 		t.pending.Confirm(id)
 	}
 	if changed {
+		// The registry may have just replaced the previous people.
+		// Their codes must survive as long as they could come back.
+		if err := syncDirectory(filepath.Dir(t.people.path)); err != nil {
+			return err
+		}
 		return codes.write(people)
 	}
 	return nil

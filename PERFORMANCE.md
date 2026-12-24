@@ -15,6 +15,12 @@ Scénarios :
 5. Révocation d’un accès micro ou réseau ;
 6. Démarrage : ordinateur, ouverture du coffre, VM système.
 
+## File du journal sécurisé pour le MDM (24 décembre 2026)
+
+Sur le poste de développement, taille du fichier JSON écrit par `mdmjournal.Queue.Give` avant la remise du premier lot de 512 entrées. La file contient 4 096 lignes `file-send-file` passées par `Select`. Chaque nom de fichier contient 144 caractères `&`, un numéro sur cinq chiffres et `.txt`. Ce cas limite mesure le coût de l’échappement HTML dans le JSON local.
+
+Avec l’échappement HTML, le fichier occupe 4 205 572 octets et dépasse les 4 Mio admis à la relecture. Sans cet échappement, il occupe 1 256 453 octets et se relit intégralement. Le nombre d’entrées et les noms sont conservés.
+
 ## Disque authentifié (23 décembre 2026, i5-8265U)
 
 Ce que coûte l’intégrité prévue pour `root` et data ([§6.0.1](architecture/identites-et-coffres.md#s6-0-1)) : LUKS2 AES-XTS par secteurs de 4 Kio, sans puis avec `--integrity hmac-sha256` et le journal de dm-integrity. VM jetable (4 processeurs virtuels, 3 Gio, noyau 7.3.6, cryptsetup 2.8.9), deux images de 9 Gio préallouées sur le SSD NVMe du portable, `cache=none`. Le coffre est un fichier creux de data, en LUKS2 sans intégrité, ext4 monté avec `discard` ; dedans, un qcow2 ouvert par `qemu-nbd` en `cache=none`, `aio=native`, `discard=unmap`, comme celui d’un îlot. `fio`, 12 s par mesure après 2 s de mise en route, cinq à neuf passages en ordre alterné ; seuls comptent ceux où le reste de l’ordinateur prenait moins de deux cœurs. Médiane, [extrêmes], et nombre de passages gardés, sans puis avec.

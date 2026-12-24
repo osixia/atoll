@@ -96,11 +96,17 @@ func (b *accountBinding) choose(call func(context.Context, *agentv1.Request) *ag
 // choose.
 func (b *accountBinding) afterOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.Response, current func() string, clean func(context.Context) error, chosen func(id string)) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
+		if r.Action != agentv1.Action_ACTION_USE_ORGANIZATION_FILE {
+			return call(ctx, r)
+		}
+		before := current()
 		response := call(ctx, r)
-		if r.Action != agentv1.Action_ACTION_USE_ORGANIZATION_FILE || response.GetError() != "" {
+		id := current()
+		if response.GetError() != "" && before == id {
 			return response
 		}
-		id := current()
+		// A failure after the registry rename can still retire the
+		// account we serve. Release it before another person is chosen.
 		b.mu.Lock()
 		if bound, ok := b.account.get(); ok {
 			want, err := servedAccount{}, errPersonUnknown
@@ -116,6 +122,9 @@ func (b *accountBinding) afterOrganizationFile(call func(context.Context, *agent
 			}
 		}
 		b.mu.Unlock()
+		if response.GetError() != "" {
+			return response
+		}
 		if clean != nil {
 			if err := clean(ctx); err != nil {
 				log.Printf("people gone with the organization file: %v", err)

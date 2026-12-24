@@ -716,9 +716,18 @@ func TestMDMAdditionRecordNotAFile(t *testing.T) {
 // What a cut addition prepared goes with its damaged record; the code of a
 // person here and an import put aside for a repair stay.
 func TestMDMAdditionDamagedRecordLeavesNothing(t *testing.T) {
+	for _, person := range []string{"", "anne2", "lucie", "f00d"} {
+		t.Run("record="+person, func(t *testing.T) {
+			testDamagedAddition(t, person)
+		})
+	}
+}
+
+func testDamagedAddition(t *testing.T, person string) {
 	for _, putAside := range []bool{false, true} {
 		c := enrolledComputer(t)
-		d, err := contract.ReadPersonAddition(c.addition(anne(t), 1), c.anchor(), orgca.At{Now: c.now})
+		document := c.addition(anne(t), 1)
+		d, err := contract.ReadPersonAddition(document, c.anchor(), orgca.At{Now: c.now})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -745,11 +754,18 @@ func TestMDMAdditionDamagedRecordLeavesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := writePending(c.additions.path, []byte("{")); err != nil {
+		record := []byte("{")
+		if person != "" {
+			record, err = json.Marshal(additionRecord{Person: person, Document: document, Accepted: c.now.Unix()})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := writePending(c.additions.path, record); err != nil {
 			t.Fatal(err)
 		}
 		c.start()
-		if c.resumed != nil || c.admitted.awaitsCode("anne") || !c.admitted.awaitsCode("lucie") {
+		if c.resumed != nil || c.people.Known("anne") || c.admitted.awaitsCode("anne") || !c.admitted.awaitsCode("lucie") {
 			t.Fatalf("put aside %v: codes waited for: %v", putAside, c.resumed)
 		}
 		left, err := os.ReadDir(c.pendingDir)

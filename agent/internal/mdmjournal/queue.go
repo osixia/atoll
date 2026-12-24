@@ -247,16 +247,23 @@ func (q *Queue) flush() error {
 	if !q.dirty {
 		return nil
 	}
-	data, err := json.Marshal(q.state)
-	if err != nil {
+	// This file is never HTML. Escaping each '&' in a file name as six
+	// bytes would put a full queue of valid names over the read limit.
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(q.state); err != nil {
 		return err
+	}
+	if data.Len() > maxFileBytes {
+		return fmt.Errorf("%s: too large", q.path)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(q.path), ".mdm-journal-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
+	if _, err := tmp.Write(data.Bytes()); err != nil {
 		tmp.Close()
 		return err
 	}

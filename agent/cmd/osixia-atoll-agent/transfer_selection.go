@@ -343,7 +343,14 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 		for _, p := range prepare {
 			each = append(each, func(id string, person policybundle.Person) error { return p(held, id, person) })
 		}
-		err = hold.end(t.people.Import(selected, t.store, s.OperationId, publishDocuments, each...))
+		err = t.people.Import(selected, t.store, s.OperationId, publishDocuments, each...)
+		// Once the registry is visible, the imported documents go with
+		// it. Recovery decides which to keep after a power cut.
+		if errors.Is(err, errRegistrySync) {
+			hold.end(nil)
+			return err
+		}
+		err = hold.end(err)
 	} else {
 		err = publishDocuments(nil)
 	}
@@ -458,13 +465,7 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 	if err := beforePublish(ids); err != nil {
 		return err
 	}
-	if err := p.replace(leaving, entries...); err != nil {
-		return err
-	}
-	if len(leaving) == 0 {
-		return nil
-	}
-	return syncTransferDirectory(filepath.Dir(p.path))
+	return p.replace(leaving, entries...)
 }
 
 func (t *policyTransfer) options() *agentv1.TransferSelection {

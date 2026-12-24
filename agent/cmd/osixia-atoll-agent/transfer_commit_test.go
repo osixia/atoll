@@ -6,9 +6,27 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/contracts/policy"
 )
+
+func TestImportRegistrySyncFailure(t *testing.T) {
+	tr, store := computer(t, fakeKey{})
+	a := policybundle.Archive{Purpose: "restore", Organization: &policy.Organization{Name: "Atelier"}, People: filePeople("Lucie", 1)}
+	s := summary(a)
+	s.Apply = true
+	failRegistrySync(t, tr.people.path)
+	if err := tr.applyArchive(t.Context(), a, s, &referenceOmissions{}); !errors.Is(err, errRegistrySync) {
+		t.Fatalf("sync failure: %v", err)
+	}
+	if len(tr.people.List()) != 2 || store.Organization().Name != "Atelier" {
+		t.Fatal("configuration rolled back despite publication")
+	}
+	if err := recoverTransferCommit(tr.journal, store, tr.people.Known); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestRecoverTransferCommit(t *testing.T) {
 	for _, phase := range []string{"organization-only", "before-registry", "after-registry", "administrator-changed-computer"} {

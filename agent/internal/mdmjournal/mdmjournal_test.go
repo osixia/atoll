@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/files"
+	"google.golang.org/protobuf/proto"
 )
 
 const exe = "/usr/libexec/osixia-atoll/osixia-atoll-agent"
@@ -188,6 +191,57 @@ func TestQueue(t *testing.T) {
 	}
 	if _, err := OpenQueue(link); err == nil {
 		t.Error("read through a link")
+	}
+}
+
+// A legal file name can consist entirely of ampersands. The whole queue
+// must still fit on disk, including the numbers given before a restart.
+func TestFullQueueWithLongNames(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mdm-journal.json")
+	q := NewQueue(path, 0)
+	name := strings.Repeat("&", files.MaxNameBytes)
+	r, cursor, ok := Select(entry(t, map[string]any{"MESSAGE": `file-send-file source="travail" destination="internet" offer=3 bytes=1 path="` + name + `"`}), exe)
+	if !ok || r.Fields["name"] != name {
+		t.Fatal("name not selected")
+	}
+	for range MaxRecords {
+		q.Read(&r, cursor)
+	}
+	batch, err := q.Give()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenQueue(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, lost := again.Waiting()
+	if len(records) != MaxRecords || lost != 0 || again.Cursor() != cursor {
+		t.Fatalf("kept %d, lost %d, cursor %q", len(records), lost, again.Cursor())
+	}
+	for i, r := range records {
+		if r.Number != uint64(i+1) || r.Fields["name"] != name {
+			t.Fatalf("record %d changed", i)
+		}
+	}
+	if next, err := again.Give(); err != nil || !proto.Equal(batch, next) {
+		t.Fatalf("batch changed after restart: %v", err)
+	}
+}
+
+func TestOversizedQueueKeepsLastFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mdm-journal.json")
+	q := NewQueue(path, 0)
+	q.Read(&Record{Kind: "admin-mode-opened"}, "s=1")
+	if err := q.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	q.Read(&Record{Kind: "invalid", Fields: map[string]string{"large": strings.Repeat("x", maxFileBytes)}}, "s=2")
+	if batch, err := q.Give(); err == nil || batch != nil {
+		t.Fatal("oversized queue given")
+	}
+	if again, err := OpenQueue(path); err != nil || again.Cursor() != "s=1" {
+		t.Fatalf("last queue lost: %v", err)
 	}
 }
 

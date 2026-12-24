@@ -338,6 +338,94 @@ func cutBy(t *testing.T, do func() error) {
 
 var errCut = errors.New("cut")
 
+// failRegistrySync fails the directory sync after the new people appear on
+// disk. A power cut may leave either that file or the previous one.
+func failRegistrySync(t *testing.T, path string) {
+	t.Helper()
+	former := syncDirectory
+	t.Cleanup(func() { syncDirectory = former })
+	syncDirectory = func(dir string) error {
+		if dir == filepath.Dir(path) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), "Lucie 0") {
+				syncDirectory = former
+				return errors.New("registry directory sync failed")
+			}
+		}
+		return former(dir)
+	}
+}
+
+func TestOrganizationFileRegistrySyncFailure(t *testing.T) {
+	for _, previous := range []bool{false, true} {
+		t.Run(fmt.Sprintf("previous=%v", previous), func(t *testing.T) {
+			c := newFilledComputer(t)
+			people := filePeople("Lucie", 2)
+			for i := range people {
+				people[i].Policy.USB = &policy.Setting[policy.Permission]{Imposed: true, Value: false}
+			}
+			raw := c.file(people...)
+			path := c.tr.people.path
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failRegistrySync(t, path)
+			if err := c.use(raw); !errors.Is(err, errRegistrySync) {
+				t.Fatalf("sync failure: %v", err)
+			}
+			if !slices.Equal(c.names(), namesOf(people)) {
+				t.Fatal("registry in memory disagrees with the renamed file")
+			}
+			if previous {
+				if err := os.WriteFile(path, before, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c.start()
+			c.resume()
+			c.whole("resumed", namesOf(people))
+			for _, p := range c.tr.people.List() {
+				off, imposed := switchOff(false, false, c.store.Effective(p.Id).Normalized().USB)
+				if !off || !imposed {
+					t.Fatal("USB restriction lost")
+				}
+			}
+		})
+	}
+}
+
+// Until the registry lasts, a restart may need the previous people's
+// activation codes and data. Neither cleanup at startup may remove them.
+func TestOrganizationFileRetainsPreviousPeopleOnSyncFailure(t *testing.T) {
+	c := newFilledComputer(t)
+	if err := c.use(c.file(filePeople("Paul", 1)...)); err != nil {
+		t.Fatal(err)
+	}
+	old := c.tr.people.Current()
+	raw := c.file(filePeople("Lucie", 2)...)
+	failRegistrySync(t, c.tr.people.path)
+	if err := c.use(raw); !errors.Is(err, errRegistrySync) {
+		t.Fatal(err)
+	}
+	failure := errors.New("disk still failing")
+	syncDirectory = func(string) error { return failure }
+	if err := openKeptPeople(c.kept, c.tr); !errors.Is(err, failure) {
+		t.Fatal(err)
+	}
+	d := personDeletion{transfers: c.tr}
+	if err := d.Resume(t.Context()); !errors.Is(err, failure) {
+		t.Fatal(err)
+	}
+	codes, err := (keptCodes{path: filepath.Join(c.kept, keptCodesName)}).read()
+	if err != nil || codes[old] == "" || !c.tr.pending.Exists(old) || !c.tr.admitted.isAdmitted(old) {
+		t.Fatalf("previous person lost: %v", err)
+	}
+}
+
 // cutAtPublication cuts once everyone is prepared, right before the write
 // that brings them (publishTransfer).
 type cutAtPublication struct{ context.Context }

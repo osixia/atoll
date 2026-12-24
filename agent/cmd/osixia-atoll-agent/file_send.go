@@ -331,6 +331,15 @@ var syncDirectory = syncTransferDirectory
 // returns. An error on the very last step, the directory not synchronised,
 // leaves the new content in place, which a power cut may undo.
 func writeAtomic(path string, data []byte) error {
+	if err := renameAtomic(path, data); err != nil {
+		return err
+	}
+	return syncDirectory(filepath.Dir(path))
+}
+
+// renameAtomic publishes the file. The caller must sync its directory
+// separately so it can distinguish publication from durability.
+func renameAtomic(path string, data []byte) error {
 	// The directories to make, kept too once made.
 	var parents []string
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
@@ -363,10 +372,7 @@ func writeAtomic(path string, data []byte) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), path); err != nil {
-		return err
-	}
-	return syncDirectory(filepath.Dir(path))
+	return os.Rename(file.Name(), path)
 }
 
 // Reasons of a refused or stopped send in the journal (ARCHITECTURE.md

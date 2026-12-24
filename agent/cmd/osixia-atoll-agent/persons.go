@@ -413,7 +413,7 @@ func (p *persons) room(leaving []*personEntry, entries ...*personEntry) error {
 // insert adds the new people entries, with p.mu held, the only way a
 // person is added: each identifier valid, of no one here nor removed, nor
 // twice; each takes her account, on our ISO; all are kept together, then
-// their accounts published. On a failure, none is kept.
+// their accounts published. A failure before the rename keeps none.
 func (p *persons) insert(entries ...*personEntry) error { return p.replace(nil, entries...) }
 
 // onDrawn sets drawn.
@@ -437,10 +437,14 @@ func (p *persons) replaceable(operation string) []*personEntry {
 	return leaving
 }
 
+// errRegistrySync means the new people are visible but a power cut could
+// still bring the previous registry back. Keep the recovery records.
+var errRegistrySync = errors.New("L’enregistrement des personnes a été interrompu. Redémarrez cet ordinateur.")
+
 // replace is insert, the people leaving, none of whom started, removed for
 // the entries in the same write: at no moment is there more than
 // maxPersons, nor no one. Their cleaning follows that of any removal
-// (personDeletion.Resume). On a failure, all stay as they were.
+// (personDeletion.Resume).
 func (p *persons) replace(leaving []*personEntry, entries ...*personEntry) error {
 	if err := p.room(leaving, entries...); err != nil {
 		return err
@@ -481,16 +485,23 @@ func (p *persons) replace(leaving []*personEntry, entries ...*personEntry) error
 		}
 		p.f.FileRemoved[e.ID] = true
 	}
-	if err := p.save(); err != nil {
+	if err := p.renameRegistry(); err != nil {
 		p.f = before
 		return err
 	}
+	// From the rename on, cleanup must see the new people, even if the
+	// directory sync fails. Otherwise it erases their policies and codes.
+	syncErr := syncDirectory(filepath.Dir(p.path))
 	if slices.ContainsFunc(leaving, func(e *personEntry) bool { return e.ID == p.Current() }) {
 		p.setCurrent("")
 		p.fromTicket = false
 	}
 	for _, e := range entries {
 		p.publishAccount(e)
+	}
+	if syncErr != nil {
+		log.Printf("persons: registry directory not synced: %v", syncErr)
+		return errRegistrySync
 	}
 	return nil
 }
@@ -961,11 +972,18 @@ func accountOf(uid int) (string, bool) {
 }
 
 func (p *persons) save() error {
+	if err := p.renameRegistry(); err != nil {
+		return err
+	}
+	return syncDirectory(filepath.Dir(p.path))
+}
+
+func (p *persons) renameRegistry() error {
 	data, err := json.Marshal(p.f)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(p.path, data)
+	return renameAtomic(p.path, data)
 }
 
 // Current is the person of this start, empty before one is chosen.
