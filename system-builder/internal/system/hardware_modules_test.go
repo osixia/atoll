@@ -14,6 +14,9 @@ func TestHardwareModulesNotNeeded(t *testing.T) {
 	for _, m := range append(append([]string{}, bootModules...), HostUSBDrivers...) {
 		needed[moduleKey(m)] = true
 	}
+	for _, m := range processorModules {
+		needed[m.Module] = true
+	}
 	for _, kind := range policy.HardwareKinds {
 		for _, m := range policy.HardwareModules(kind) {
 			if needed[moduleKey(m)] {

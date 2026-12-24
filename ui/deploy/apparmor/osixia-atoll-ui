@@ -127,7 +127,7 @@ profile osixia-atoll-ui /usr/libexec/osixia-atoll/osixia-atoll-ui flags=(complai
   # network cards, USB devices, modules; the Bluetooth radio it turns on.
   /usr/share/pipewire/client.conf.d/90-osixia-atoll-capture.conf r,
   /etc/localtime r,
-  /etc/modules-load.d/osixia-atoll-iso.conf r,
+  /usr/lib/osixia-atoll/needed-modules.conf r,
   /usr/lib/modules/*/modules.builtin r,
   /run/udev/{,**} r,
   /sys/{bus,class,dev,devices}/** r,

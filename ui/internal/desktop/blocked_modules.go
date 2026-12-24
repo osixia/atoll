@@ -26,7 +26,7 @@ type BlockedModules struct {
 
 // neededModulesPath is the list of the modules our ISO loads before it
 // locks their loading, in the signed system (ARCHITECTURE.md 6.0.1).
-const neededModulesPath = "/etc/modules-load.d/osixia-atoll-iso.conf"
+const neededModulesPath = "/usr/lib/osixia-atoll/needed-modules.conf"
 
 func (a *App) blockedModules() *[]string {
 	if !a.personsAddable() {

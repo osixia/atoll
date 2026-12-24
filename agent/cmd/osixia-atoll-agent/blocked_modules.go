@@ -19,10 +19,11 @@ import (
 const blockedModulesPath = "/etc/modprobe.d/osixia-atoll-blocked.conf"
 
 // neededModulesPath is the list of the modules our ISO loads before it locks
-// their loading (ARCHITECTURE.md 6.0.1, « Chargement des modules
-// verrouillé »), fixed when the system is built and signed with it: the
-// only place osixia-atoll-agent reads them from, never a setting.
-const neededModulesPath = "/etc/modules-load.d/osixia-atoll-iso.conf"
+// their loading, kvm_intel and kvm_amd both, whatever the processor
+// (ARCHITECTURE.md 6.0.1, « Chargement des modules verrouillé »), fixed
+// when the system is built and signed with it: the only place
+// osixia-atoll-agent reads them from, never a setting.
+const neededModulesPath = "/usr/lib/osixia-atoll/needed-modules.conf"
 
 // neededModules, set on our ISO only, reads the modules Atoll needs, by
 // ModuleKey: none of them is ever forbidden (ARCHITECTURE.md 10, « Modules
@@ -32,8 +33,8 @@ var neededModules func() (map[string]bool, error)
 // readNeededModules reads the list at path strictly: a regular file, never
 // through a link, 64 KiB at most, one valid module name a line, comments
 // and blank lines aside; anything else refuses the whole list. Absent, the
-// list is empty: systemd-modules-load then loads none of them either (an
-// agent started with --installation=iso out of our ISO, in development).
+// list is empty: an agent started with --installation=iso out of our ISO,
+// in development.
 func readNeededModules(path string) (map[string]bool, error) {
 	data, err := readSmall(path, 64<<10)
 	if errors.Is(err, fs.ErrNotExist) {

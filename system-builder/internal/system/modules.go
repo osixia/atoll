@@ -13,7 +13,8 @@ import (
 
 // The loading of kernel modules, locked once the computer has started
 // (ARCHITECTURE.md 6.0.1, « Noyau durci »): systemd-modules-load loads
-// bootModules and the modules of bootModuleDirs, udev the drivers of the
+// bootModules and the modules of bootModuleDirs, kvmFiles the KVM of the
+// processor, udev the drivers of the
 // hardware found, osixia-atoll-agent --hold-usb the USB host drivers of the
 // controllers the computer keeps (ARCHITECTURE.md 11.6.2), and the drivers
 // of the sound cards that appear late, at most 30 seconds; then
@@ -23,20 +24,23 @@ import (
 
 // bootModules are the modules Atoll uses after the start, which nothing
 // could load once the lock is set: each must be in the tree, a module or
-// part of the kernel, or the build stops. osixia-atoll-agent reads the
-// list from bootModulesPath and never lets the administrator forbid one
-// of them (ARCHITECTURE.md 10, « Modules Linux »). Never the USB host drivers (HostUSBDrivers), which load only
+// part of the kernel, or the build stops. osixia-atoll-agent reads them,
+// with those of processorModules, from neededModulesPath and never lets the
+// administrator forbid one of them (ARCHITECTURE.md 10, « Modules Linux »).
+// One that finds no hardware must say so by ENODEV (aesni_intel, efivarfs),
+// which systemd-modules-load lets pass: any other error fails it at every
+// start. Never the USB host drivers (HostUSBDrivers), which load only
 // once the controllers of the USB VM are kept from them, nor hci_vhci and
 // vhci_hcd: the computer of our ISO never holds the Bluetooth nor borrows a
 // device, and their list is in the package of the added session
 // (osixia-atoll-desktop) alone.
 var bootModules = []string{
-	// The VMs: KVM, Intel or AMD (the other refuses to load, which
-	// systemd-modules-load lets pass); the controllers and cards of the
+	// The VMs: KVM, its part for the processor apart (processorModules);
+	// the controllers and cards of the
 	// system VMs given by VFIO; virtio-net and vsock in the kernel (vhost),
 	// libvirt and QEMU opening /dev/vhost-net and /dev/vhost-vsock; the TAP
 	// links of every VM.
-	"kvm", "kvm_intel", "kvm_amd", "vfio", "vfio_pci", "vfio_iommu_type1", "vhost_net", "vhost_vsock", "tun",
+	"kvm", "vfio", "vfio_pci", "vfio_iommu_type1", "vhost_net", "vhost_vsock", "tun",
 	// The rules of the computer (package vpn, uplinkRules): nftables, its
 	// connection tracking, the NAT chain, masquerade, limit and log, whose
 	// logger nft_log asks only when a rule logs.
@@ -62,6 +66,17 @@ var bootModules = []string{
 	"typec_displayport",
 }
 
+// processorModules are the parts of KVM for one processor, each with the
+// flag of /proc/cpuinfo of the processors it runs on: both in the tree, one
+// loaded. The other refuses to load by EOPNOTSUPP, which would fail
+// systemd-modules-load at every start. The kernel clears the flag when the
+// firmware turns the virtualization off: neither loads then, which is no
+// failure.
+var processorModules = []struct{ Module, Flag, Unit string }{
+	{"kvm_intel", "vmx", "osixia-atoll-kvm-intel.service"},
+	{"kvm_amd", "svm", "osixia-atoll-kvm-amd.service"},
+}
+
 // bootModuleDirs are directories of the tree's modules loaded whole: the
 // codecs of HDA sound, which snd_hda_intel asks for from a work of its own,
 // often after udev has settled (waiting for the graphics driver for HDMI);
@@ -75,6 +90,11 @@ var bootModuleDirs = []string{"kernel/sound/hda/codecs/"}
 // stays limited to opening root (ARCHITECTURE.md 6.0.1).
 const bootModulesPath = "etc/modules-load.d/osixia-atoll-iso.conf"
 
+// neededModulesPath is the list osixia-atoll-agent and the interface read,
+// of the modules never forbidden: those of bootModulesPath and
+// processorModules.
+const neededModulesPath = "usr/lib/osixia-atoll/needed-modules.conf"
+
 // moduleKey is the name of a module as the kernel compares it.
 func moduleKey(name string) string { return strings.ReplaceAll(name, "-", "_") }
 
@@ -84,15 +104,16 @@ func moduleName(p string) string {
 	return moduleKey(strings.TrimSuffix(path.Base(strings.TrimSuffix(strings.TrimSpace(p), ":")), ".ko"))
 }
 
-// bootModulesFile is the list of the modules loaded before the lock, for
-// the kernel whose modules are in dir (usr/lib/modules/<version>): each of
-// bootModules, which must be there, then those of bootModuleDirs.
-func bootModulesFile(dir string) (treeFile, error) {
+// bootModulesFiles are the list systemd-modules-load loads and the one of
+// the modules never forbidden, for the kernel whose modules are in dir
+// (usr/lib/modules/<version>): each of bootModules, and of processorModules
+// for the second, which must be there, then those of bootModuleDirs.
+func bootModulesFiles(dir string) ([]treeFile, error) {
 	present := map[string]bool{}
 	var family []string
 	dep, err := os.Open(filepath.Join(dir, "modules.dep"))
 	if err != nil {
-		return treeFile{}, err
+		return nil, err
 	}
 	defer dep.Close()
 	s := bufio.NewScanner(dep)
@@ -113,11 +134,11 @@ func bootModulesFile(dir string) (treeFile, error) {
 		}
 	}
 	if err := s.Err(); err != nil {
-		return treeFile{}, err
+		return nil, err
 	}
 	builtin, err := os.ReadFile(filepath.Join(dir, "modules.builtin"))
 	if err != nil {
-		return treeFile{}, err
+		return nil, err
 	}
 	for _, p := range strings.Split(string(builtin), "\n") {
 		if strings.HasSuffix(p, ".ko") {
@@ -130,13 +151,18 @@ func bootModulesFile(dir string) (treeFile, error) {
 			missing = append(missing, m)
 		}
 	}
+	for _, m := range processorModules {
+		if !present[moduleKey(m.Module)] {
+			missing = append(missing, m.Module)
+		}
+	}
 	for _, d := range bootModuleDirs {
 		if !found[d] {
 			missing = append(missing, d)
 		}
 	}
 	if len(missing) > 0 {
-		return treeFile{}, fmt.Errorf("modules loaded before the lock, missing from the kernel of the tree: %s", strings.Join(missing, ", "))
+		return nil, fmt.Errorf("modules loaded before the lock, missing from the kernel of the tree: %s", strings.Join(missing, ", "))
 	}
 	sort.Strings(family)
 	var b strings.Builder
@@ -149,7 +175,14 @@ func bootModulesFile(dir string) (treeFile, error) {
 	for _, m := range family {
 		b.WriteString(m + "\n")
 	}
-	return treeFile{Path: bootModulesPath, Content: b.String()}, nil
+	needed := "# Osixia Atoll: the kernel modules it needs, never forbidden.\n"
+	for _, m := range processorModules {
+		needed += m.Module + "\n"
+	}
+	return []treeFile{
+		{Path: bootModulesPath, Content: b.String()},
+		{Path: neededModulesPath, Content: needed + b.String()},
+	}, nil
 }
 
 // checkBootModules refuses, in bootModules, a USB host driver, which must
@@ -166,6 +199,30 @@ func checkBootModules() error {
 		}
 	}
 	return errs
+}
+
+// kvmFiles are the units that load the KVM of the processor, as early as
+// systemd-modules-load, so before the lock and before osixia-atoll-install
+// checks the virtualization: on the system of the installation too. udev
+// asks for the same module by the alias of the processor, but says no
+// failure; here the unit fails when the module of this processor is missing
+// or refuses to load, and only then. « -b » keeps the blacklists applied, as
+// systemd-modules-load does.
+func kvmFiles() []treeFile {
+	var files []treeFile
+	for _, m := range processorModules {
+		files = append(files,
+			treeFile{Path: "usr/lib/systemd/system/" + m.Unit, Content: "[Unit]\n" +
+				"Description=Load " + m.Module + " on the processors it runs on\n" +
+				"DefaultDependencies=no\nConflicts=shutdown.target\n" +
+				"Before=sysinit.target " + modulesLockUnit + " shutdown.target\n\n" +
+				"[Service]\nType=oneshot\nRemainAfterExit=yes\nTimeoutStartSec=90s\n" +
+				"ExecCondition=/usr/bin/grep -qw " + m.Flag + " /proc/cpuinfo\n" +
+				"ExecStart=/usr/sbin/modprobe -b " + m.Module + "\n" +
+				"NoNewPrivileges=yes\nCapabilityBoundingSet=CAP_SYS_MODULE\nProtectSystem=strict\nProtectHome=yes\n"},
+			treeFile{Path: "usr/lib/systemd/system/sysinit.target.wants/" + m.Unit, Link: "../" + m.Unit})
+	}
+	return files
 }
 
 // The units of the lock, on the installed system only.

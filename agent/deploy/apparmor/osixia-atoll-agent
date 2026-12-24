@@ -121,7 +121,6 @@ profile osixia-atoll-agent flags=(complain, attach_disconnected) {
   /etc/machine-id r,
   /etc/resolv.conf r,
   /run/systemd/resolve/** r,
-  /etc/modules-load.d/osixia-atoll-iso.conf r,
   /etc/NetworkManager/system-connections/{,**} r,
   /run/NetworkManager/system-connections/{,**} r,
   # And writes (ReadWritePaths= of its unit, ARCHITECTURE.md 9 and 10).
