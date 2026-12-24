@@ -1741,7 +1741,7 @@ func main() {
 			space.reloadCurrent()
 		}
 	}, store: policies, person: person, admin: administrator, people: people, iso: mode == holders.ISO, islets: islet, vaults: personVault, recovery: recoveryKey, pending: pending, admitted: admitted, journal: transferJournal,
-		enrol: service.EnrolWith, changed: policyChanged, now: time.Now}
+		enrol: service.EnrolWith, changed: policyChanged, now: time.Now, readFolder: offlineEnrollment.Load().ReadFolder}
 	call = withPolicyTransfer(call, transfers)
 	additions.lock = &transfers.mu
 	organizationTransfers.Store(transfers)

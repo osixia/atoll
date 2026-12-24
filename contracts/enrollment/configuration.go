@@ -68,17 +68,13 @@ func ReadConfiguration(raw []byte, authorities [][]byte, at orgca.At) (*Configur
 	if err := anchor.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %v", errArtifact, err)
 	}
+	checked, err := readDocuments(c.Documents, anchor, at)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
-	for i, doc := range c.Documents {
-		checked, err := policy.ReadMDM(doc, anchor, at)
-		if err != nil {
-			return nil, fmt.Errorf("%w: document %d: %v", errArtifact, i+1, err)
-		}
-		id := checked.Kind + "/" + checked.Person
-		if seen[id] {
-			return nil, fmt.Errorf("%w: document %d given twice", errArtifact, i+1)
-		}
-		seen[id] = true
+	for _, d := range checked {
+		seen[d.Kind+"/"+d.Person] = true
 	}
 	if !seen[policy.MDMOrganization+"/"] || !seen[policy.MDMComputer+"/"] {
 		return nil, fmt.Errorf("%w: configuration of the organization or of the computer missing", errArtifact)
@@ -94,4 +90,24 @@ func ReadConfiguration(raw []byte, authorities [][]byte, at orgca.At) (*Configur
 		return nil, fmt.Errorf("%w: %v", errArtifact, err)
 	}
 	return &Configuration{Anchor: anchor, Documents: c.Documents, At: at, People: people}, nil
+}
+
+// readDocuments checks each of documents for the computer of anchor, at at:
+// one of each kind, one for each person.
+func readDocuments(documents [][]byte, anchor policy.MDMAnchor, at orgca.At) ([]policy.CheckedMDM, error) {
+	seen := map[string]bool{}
+	var out []policy.CheckedMDM
+	for i, doc := range documents {
+		checked, err := policy.ReadMDM(doc, anchor, at)
+		if err != nil {
+			return nil, fmt.Errorf("%w: document %d: %w", errArtifact, i+1, err)
+		}
+		id := checked.Kind + "/" + checked.Person
+		if seen[id] {
+			return nil, fmt.Errorf("%w: document %d given twice", errArtifact, i+1)
+		}
+		seen[id] = true
+		out = append(out, checked)
+	}
+	return out, nil
 }

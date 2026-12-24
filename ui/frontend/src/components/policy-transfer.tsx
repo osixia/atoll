@@ -96,12 +96,13 @@ export function ImportDialog({state, busy, run, done}: {state: State; busy: bool
   return <>
     <DialogHeader>
       <DialogTitle>Reprendre des réglages depuis une clé</DialogTitle>
-      <DialogDescription>Lisez le contenu du dossier, puis choisissez ce que vous voulez reprendre. Les personnes existantes seront conservées.</DialogDescription>
+      <DialogDescription>{selection?.from_mdm ? 'Ce dossier s’applique en entier : il n’y a rien à choisir.' : 'Lisez le contenu du dossier, puis choisissez ce que vous voulez reprendre. Les personnes existantes seront conservées.'}</DialogDescription>
     </DialogHeader>
     <div className="grid gap-4">
  {busy && <p role="status" className="text-sm text-muted-foreground">Transfert en cours…</p>}
       <USBFileChooser kind="policy" value={file} state={state} busy={busy} run={run} onChange={next => { setFile(next); setAsks(null); setPassword(''); setSelection(null); setAvailable(null); }}/>
-      {selection && available && <TransferChoices selection={selection} onChange={setSelection} busy={busy} people={available.people} available={available} rename/>}
+      {selection?.from_mdm && <OrganizationFolder selection={selection}/>}
+      {selection && available && !selection.from_mdm && <TransferChoices selection={selection} onChange={setSelection} busy={busy} people={available.people} available={available} rename/>}
       {selection?.purpose === 'model' && !selection.base_state && <Alert><TriangleAlert/><AlertDescription>Ce modèle peut contenir des documents, des mots de passe enregistrés et des sessions ouvertes.</AlertDescription></Alert>}
       {asks && <div className="grid gap-2">
         <Label htmlFor={id}>{asks.code ? 'Code de l’export' : 'Mot de passe de l’export'}</Label>
@@ -111,9 +112,22 @@ export function ImportDialog({state, busy, run, done}: {state: State; busy: bool
     <DialogFooter>
       {selection && <Button type="button" variant="ghost" disabled={busy} onClick={() => {setSelection(null);setAvailable(null);}}>Relire le contenu</Button>}
       {importing ? <CancelTransferButton/> : <Button type="button" variant="ghost" disabled={busy} onClick={done}>Annuler</Button>}
-      <Button type="button" disabled={busy || !file || (!!asks && !password) || (!!selection && selection.people.some(p => !p.name.trim()))} onClick={take}>{selection ? 'Importer les éléments choisis' : 'Lire le contenu'}</Button>
+      <Button type="button" disabled={busy || !file || (!!asks && !password) || (!!selection && selection.people.some(p => !p.name.trim()))} onClick={take}>{selection?.from_mdm ? 'Importer' : selection ? 'Importer les éléments choisis' : 'Lire le contenu'}</Button>
     </DialogFooter>
   </>;
+}
+
+// What a folder the organization prepared for this computer brings: it
+// applies whole (osixia-atoll-agent), nothing to choose.
+function OrganizationFolder({selection: s}: {selection: TransferSelection}) {
+  return <div className="grid gap-2 text-sm">
+    <p>Votre organisation a préparé ce dossier pour cet ordinateur. Il remplace :</p>
+    <ul className="ml-5 list-disc">
+      {s.organization && <li>Les réglages de l’organisation</li>}
+      {s.computer && <li>Les réglages de l’ordinateur</li>}
+      {s.people.map(p => <li key={p.key}>Les autorisations de {p.name || 'Personne'}</li>)}
+    </ul>
+  </div>;
 }
 
 function RepairImportDialog({administratorCodeRequired, busy, run, done}: {administratorCodeRequired: boolean; busy: boolean; run: Run; done(): void}) {
