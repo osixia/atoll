@@ -119,7 +119,10 @@ func OpenQueue(path string) (*Queue, error) {
 	if !s.valid() {
 		return nil, fmt.Errorf("%s: invalid", path)
 	}
-	q.state = s
+	// Written again before anything is given: a stop may have come between
+	// the rename and the sync of its directory (flush), and a power cut
+	// would still bring the queue before it back.
+	q.state, q.dirty = s, true
 	return q, nil
 }
 
@@ -209,14 +212,37 @@ func (q *Queue) Taken(id []byte, through uint64) error {
 }
 
 // Flush writes the queue when it changed: a new file renamed over the old
-// one, synced, of root alone.
+// one, both synced, of root alone.
 func (q *Queue) Flush() error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return q.flush()
 }
 
-// flush is Flush, called with q.mu held.
+// syncDir makes the names of a directory durable; moved by tests.
+var syncDir = func(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+// RemoveQueue removes the queue at path, if any, durably: a power cut does
+// not bring back what waited.
+func RemoveQueue(path string) error {
+	if err := os.Remove(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// flush is Flush, called with q.mu held. Until the directory is synced too,
+// the queue is not written: a power cut could bring the one before back,
+// its numbers used again for other records.
 func (q *Queue) flush() error {
 	if !q.dirty {
 		return nil
@@ -246,6 +272,9 @@ func (q *Queue) flush() error {
 		return err
 	}
 	if err := os.Rename(tmp.Name(), q.path); err != nil {
+		return err
+	}
+	if err := syncDir(filepath.Dir(q.path)); err != nil {
 		return err
 	}
 	q.dirty = false

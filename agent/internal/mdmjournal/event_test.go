@@ -1,6 +1,8 @@
 package mdmjournal
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -183,5 +185,78 @@ func TestGiveNotWritten(t *testing.T) {
 	q.Read(&Record{Kind: "admin-mode-opened"}, "s=a;i=1")
 	if b, err := q.Give(); b != nil || err == nil {
 		t.Fatalf("%v %v", b, err)
+	}
+}
+
+// failSync makes the sync of the directory fail until the function given
+// back is called.
+func failSync(t *testing.T) func() {
+	t.Helper()
+	before := syncDir
+	syncDir = func(string) error { return errors.New("failed") }
+	restore := func() { syncDir = before }
+	t.Cleanup(restore)
+	return restore
+}
+
+// The directory not synced, a power cut could bring the queue before back:
+// nothing is given, for a new queue, one replaced or one read back, and the
+// queue is written again at the next try.
+func TestGiveNotSynced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mdm-journal.json")
+	read := func(q *Queue) *Queue {
+		q.Read(&Record{Kind: "admin-mode-opened"}, "s=a;i=1")
+		return q
+	}
+	refused := func(name string, q *Queue) {
+		t.Helper()
+		restore := failSync(t)
+		for range 2 {
+			if b, err := q.Give(); b != nil || err == nil {
+				t.Fatalf("%s: %v %v", name, b, err)
+			}
+		}
+		if q.Taken(q.state.ID, 1) == nil {
+			t.Fatalf("%s: taken, not given", name)
+		}
+		restore()
+		if b, err := q.Give(); err != nil || len(b.GetEntries()) == 0 {
+			t.Fatalf("%s, synced: %v %v", name, b, err)
+		}
+	}
+	created, err := OpenQueue(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("created", read(created))
+	refused("changed", read(created))
+	refused("replaced", read(NewQueue(path, 1)))
+	// Stopped between the rename and the sync, nothing read since.
+	back, err := OpenQueue(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("read back", back)
+}
+
+// A queue removed is removed durably, or said not to be; none, nothing.
+func TestRemoveQueue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mdm-journal.json")
+	for _, fails := range []bool{false, true} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if fails {
+			failSync(t)
+		}
+		if err := RemoveQueue(path); (err != nil) != fails {
+			t.Fatalf("%v", err)
+		}
+		if _, err := os.Lstat(path); err == nil {
+			t.Fatal("left")
+		}
+	}
+	if err := RemoveQueue(path); err != nil {
+		t.Fatal(err)
 	}
 }

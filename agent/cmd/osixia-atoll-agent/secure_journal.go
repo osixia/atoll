@@ -355,7 +355,7 @@ func (j *secureJournal) copy(want bool) {
 		log.Print("secure journal: copy for the MDM stopped")
 	}
 	if !want {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := mdmjournal.RemoveQueue(path); err != nil {
 			log.Printf("secure journal: queue for the MDM not removed: %v", err)
 		}
 	}
