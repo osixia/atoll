@@ -114,6 +114,7 @@ func main() {
 	hostExtraLinks := flag.String("host-extra-links", "", "for development only, links the computer may use besides the firewall VM, separated by commas, such as docker0,br-*,veth*")
 	installation := flag.String("installation", "session", "how Osixia Atoll is installed (ARCHITECTURE.md 11.6.5): session, added to an existing Linux, whose computer holds every function at first; or iso, our ISO, whose system VMs hold them")
 	resolve := flag.Bool("resolve-servers", false, "resolve server names on the private DNS socket and exit")
+	checkOffice := flag.Bool("check-office", false, "make one exchange of the proof of presence at the office on the private socket and exit")
 	holdUSB := flag.Bool("hold-usb", false, "on our ISO, keep the USB controllers of the USB VM from the computer, then load its USB drivers for the others (ARCHITECTURE.md 11.6.2), then exit: run before the agent with full privileges")
 	waitSoundOnly := flag.Bool("wait-sound", false, "on our ISO, wait at most 30 seconds for each sound controller to have its card, then exit: run before the lock of the modules (ARCHITECTURE.md 6.0.1)")
 	sealOnly := flag.Bool("seal-disks", false, "on our ISO, at the first start clear the TPM and seal root again, then bind root to Secure Boot once it is active under the product's keys (diskseal.go), then exit: run before the agent by its own unit, osixia-atoll-seal-disks.service")
@@ -124,11 +125,15 @@ func main() {
 	// 11.1.1).
 	managed.budget = &memoryBudget{standby: managed.standbyDomains}
 	flag.Parse()
-	if *resolve {
-		if os.Geteuid() == 0 || flag.NArg() != 0 || *holdUSB || *sealOnly || *waitSoundOnly || *checkDisksFlag {
-			log.Fatal("invalid DNS service invocation")
+	if *resolve || *checkOffice {
+		if os.Geteuid() == 0 || flag.NArg() != 0 || *resolve && *checkOffice || *holdUSB || *sealOnly || *waitSoundOnly || *checkDisksFlag {
+			log.Fatal("invalid network task invocation")
 		}
-		if err := vpn.ServeServerDNS(); err != nil {
+		serve := vpn.ServeServerDNS
+		if *checkOffice {
+			serve = vpn.ServeOfficeCheck
+		}
+		if err := serve(); err != nil {
 			log.Fatal(err)
 		}
 		return

@@ -2,6 +2,10 @@
 Description=Osixia Atoll privileged agent
 After=network.target osixia-atoll-dns.socket
 Requires=osixia-atoll-dns.socket
+# Its failure does not hold the agent: no presence at the office is proved by
+# a signed page, the tunnels go up.
+Wants=osixia-atoll-office-check.socket
+After=osixia-atoll-office-check.socket
 # The images of the system VMs, installed under /usr/lib/osixia-atoll/vm by
 # their packages, seen under /run, where libvirt accepts them
 # (run-osixia\x2datoll-vm.mount); a VM whose image is absent does not start.

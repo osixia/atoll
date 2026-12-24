@@ -1,0 +1,49 @@
+[Unit]
+Description=Osixia Atoll exchange of the proof of presence at the office
+ConditionKernelCommandLine=!osixia-atoll.install
+PartOf=osixia-atoll-agent.service
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/osixia-atoll/osixia-atoll-agent --check-office
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+# Its AppArmor profile (apparmor/osixia-atoll-office-check, ARCHITECTURE.md 10,
+# « Services »), in complain mode until tried on our ISO. « - »: without
+# AppArmor or the profile, it runs unconfined, the computer still starts.
+AppArmorProfile=-osixia-atoll-office-check
+CapabilityBoundingSet=
+# One IPv4 connection, to the address the agent gives; the program then has
+# the kernel refuse any other (office_task.go).
+RestrictAddressFamilies=AF_INET
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=-/run/osixia-atoll -/var/lib/osixia-atoll
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# seccomp, for the filter the program sets itself.
+SystemCallFilter=@system-service seccomp
+SystemCallFilter=~@privileged @mount @resources @debug
+LimitCORE=0
+LimitNOFILE=32
+TasksMax=32
+MemoryMax=64M
+# Beyond the limit the program keeps itself (presenceTime).
+RuntimeMaxSec=10s
+TimeoutStopSec=1s
