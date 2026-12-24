@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -99,19 +100,40 @@ func (p systemUpdatePolicy) checkSource(ctx context.Context, src systemSource) (
 	return p.verifyManifest(ctx, bytes.NewReader(raw), sig)
 }
 
-// The publication address comes only from the installed image. Never
-// accept a caller's URL, a local download path or a trust key.
-func onlineSystemSource(ctx context.Context, authorities []byte, pace *systemDownloadPace) (systemRange, func(), error) {
-	f, err := os.Open("/usr/lib/osixia-atoll/system.url")
+// systemOrigin is the server the updates come from and the authorities that
+// certify it. It proves nothing of what is downloaded.
+type systemOrigin struct {
+	base        *url.URL
+	authorities []byte
+}
+
+// The address comes only from the signed document of the MDM or from the
+// installed image. Never accept a caller's URL, a local download path or a
+// trust key. The authorities of the publication certify its own server
+// alone, never the one of the organisation.
+func chosenSystemOrigin(installed string, chosen policy.UpdateSource, publication []byte) (systemOrigin, error) {
+	if chosen != (policy.UpdateSource{}) {
+		if err := chosen.Validate(); err != nil {
+			return systemOrigin{}, err
+		}
+		base, err := systemfetch.Base(chosen.URL)
+		return systemOrigin{base, chosen.Certificate()}, err
+	}
+	f, err := os.Open(installed)
 	if err != nil {
-		return nil, nil, err
+		return systemOrigin{}, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 2049))
 	if err != nil || len(b) > 2048 {
-		return nil, nil, systemfetch.ErrInvalid
+		return systemOrigin{}, systemfetch.ErrInvalid
 	}
 	base, err := systemfetch.Base(strings.TrimSuffix(string(b), "\n"))
+	return systemOrigin{base, publication}, err
+}
+
+func onlineSystemSource(ctx context.Context, chosen policy.UpdateSource, publication []byte, pace *systemDownloadPace) (systemRange, func(), error) {
+	origin, err := chosenSystemOrigin("/usr/lib/osixia-atoll/system.url", chosen, publication)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -123,9 +145,14 @@ func onlineSystemSource(ctx context.Context, authorities []byte, pace *systemDow
 		conn.Close()
 		return nil, nil, systemfetch.ErrInvalid
 	}
+	return origin.over(ctx, conn, pace)
+}
+
+// over reads the source through conn, the downloader at its other end.
+func (o systemOrigin) over(ctx context.Context, conn net.Conn, pace *systemDownloadPace) (systemRange, func(), error) {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	closeSource := func() { stop(); conn.Close() }
-	if err := systemfetch.SendTrust(conn, base.String(), authorities); err != nil {
+	if err := systemfetch.SendTrust(conn, o.base.String(), o.authorities); err != nil {
 		closeSource()
 		return nil, nil, err
 	}
@@ -133,7 +160,7 @@ func onlineSystemSource(ctx context.Context, authorities []byte, pace *systemDow
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
 		}
-		return systemfetch.GetFrom(conn, base, name, limit, offset)
+		return systemfetch.GetFrom(conn, o.base, name, limit, offset)
 	}), closeSource, nil
 }
 
@@ -156,7 +183,10 @@ type systemOperations struct {
 	returning func() bool
 	// withheld refuses a version left aside, but to the administrator. nil
 	// in tests.
-	withheld            func(version string) error
+	withheld func(version string) error
+	// source is the one the download of now reads from, nil when it reads
+	// from none, or no more.
+	source              *policy.UpdateSource
 	readBytes, keyBytes uint64
 	lastNotice          time.Time
 }
@@ -222,6 +252,32 @@ func (s *systemOperations) deferred() bool {
 	return s.waited
 }
 
+// readFrom notes the source the operation of now reads from, nil once it has
+// all it needs.
+func (s *systemOperations) readFrom(source *policy.UpdateSource) {
+	s.mu.Lock()
+	s.source = source
+	s.mu.Unlock()
+}
+
+// leaves tells whether the operation of now reads from another source than
+// chosen, the one in force: nothing more is read from it.
+func (s *systemOperations) leaves(chosen policy.UpdateSource) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.source != nil && *s.source != chosen
+}
+
+// sourceChanged stops the download from a source the organisation removed or
+// replaced, even stalled. What is verified on the computer stays good.
+func (s *systemOperations) sourceChanged(chosen policy.UpdateSource) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.source != nil && *s.source != chosen && s.cancel != nil {
+		s.cancel()
+	}
+}
+
 func (s *systemOperations) endTransfer() {
 	s.mu.Lock()
 	s.transferring = false
@@ -242,6 +298,7 @@ func (s *systemOperations) begin(parent context.Context, timeout time.Duration, 
 		s.mu.Lock()
 		s.cancel = nil
 		s.transferring, s.background, s.waited = false, false, false
+		s.source = nil
 		s.readBytes, s.keyBytes = 0, 0
 		s.lastNotice = time.Time{}
 		s.mu.Unlock()
@@ -354,9 +411,16 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		if err != nil {
 			return fail("Les informations de mise à jour de cet ordinateur sont indisponibles.")
 		}
+		online := r.UsbFile == nil
+		var source policy.UpdateSource
+		if online {
+			source = computer().SystemSource()
+			s.readFrom(&source)
+		}
 		valid := func() bool {
 			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) &&
-				(!write || (applied().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low()) && !s.waits()
+				(!write || (applied().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low()) && !s.waits() &&
+				(!online || !s.leaves(computer().SystemSource()))
 		}
 		if !valid() {
 			reason = "interrupted"
@@ -377,10 +441,11 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 			if trust == nil {
 				return fail("La recherche en ligne est indisponible.")
 			}
-			if _, err := systemfetch.Authorities(trust.Authorities, time.Now()); err != nil {
+			// They certify the server of the publication alone.
+			if _, err := systemfetch.Authorities(trust.Authorities, time.Now()); err != nil && source == (policy.UpdateSource{}) {
 				return fail("Pour continuer les mises à jour, utilisez une clé de mise à jour récente.")
 			}
-			get, done, err = onlineSystemSource(op, trust.Authorities, pace)
+			get, done, err = onlineSystemSource(op, source, trust.Authorities, pace)
 			src = func(ctx context.Context, name string, limit int64) (io.ReadCloser, error) {
 				f, _, err := get(ctx, name, limit, 0)
 				return f, err
@@ -410,16 +475,21 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 				return fail("Impossible de vérifier l’origine des mises à jour.")
 			}
 		}
-		if usb == nil && !bytes.Equal(trust.Authorities, p.publication.authorities) {
+		if usb == nil && source == (policy.UpdateSource{}) && !bytes.Equal(trust.Authorities, p.publication.authorities) {
 			// Retire connections authenticated under the previous CA set.
 			done()
-			get, done, err = onlineSystemSource(op, p.publication.authorities, pace)
+			get, done, err = onlineSystemSource(op, source, p.publication.authorities, pace)
 			if err != nil {
 				reason = "source"
 				return fail("Impossible d’accéder aux mises à jour.")
 			}
 			done = sync.OnceFunc(done)
 			defer done()
+		}
+		if online {
+			// All of it read, a change of source no longer matters.
+			closeSource := done
+			done = func() { closeSource(); s.readFrom(nil) }
 		}
 		var m installmedia.Manifest
 		if write {

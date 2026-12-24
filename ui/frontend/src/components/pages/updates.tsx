@@ -1,4 +1,5 @@
 import { RefreshButton } from '@/components/refresh-button';
+import { UpdateSourceSection } from '@/components/update-source';
 import { transferStatus, UpdateKeys } from '@/components/updates-from-key';
 import { Archive, Boxes, HardDrive, History, Monitor, Clock, Check } from 'lucide-react';
 import { administrationShown } from '@/lib/admin';
@@ -180,6 +181,7 @@ export function UpdatesPage({state, busy, run}: {state: State; busy: boolean; ru
   return <div className="grid gap-8">
     <PendingUpdates detail state={state} busy={busy} run={run}/>
     <UpdateKeys state={state} busy={busy} run={run}/>
+    <UpdateSourceSection state={state}/>
     {state.systemUpdate && <PolicyRules state={state} busy={busy} run={run} title="Clés de mise à jour" rules={[
       {rule: 'prepareUpdateKey', title: 'Autoriser la préparation de clés de mise à jour', description: 'Pour que cette personne mette à jour d’autres ordinateurs sans Internet.', forbidden: !state.systemUpdate.prepareAllowed},
     ]}/>}

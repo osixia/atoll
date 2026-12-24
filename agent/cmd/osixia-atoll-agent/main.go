@@ -1674,6 +1674,7 @@ func main() {
 		disks.refresh()
 		deviceAccess.recheck(nil)
 		battery.energy.policyChanged()
+		updates.sourceChanged(policies.ShownComputer().SystemSource())
 		portal.limitOpening()
 		portal.networkChanged()
 		if modules != nil {

@@ -59,7 +59,7 @@ Vérifier C21 sur une installation réelle. Pour C24, distinguer la portée des 
 - À la première étiquette, vérifier `system-test` sur GitHub (essayé seulement hors de la VM, avec l’OSTree reconstruit d’une ISO) et mesurer sa durée, pour choisir s’il tourne aussi à chaque push.
 - Signature des fichiers de démarrage par l’organisation qui le souhaite ([§6.0.1](architecture/identites-et-coffres.md#s6-0-1)).
 - Remplacer [l’image quotidienne épinglée](system-builder/internal/system/vm.go) quand une image publiée sera disponible. Alléger l’initramfs et mesurer l’effet de la décompression des firmwares sur les deltas dans [PERFORMANCE.md](PERFORMANCE.md).
-- Configurer la source des mises à jour du système dans le fichier d’organisation, l’installateur et le MDM, pour le dépôt Osixia, un miroir ou le dépôt de l’organisation. Prévoir les commandes de consultation de la version et de l’état du poste.
+- Configurer la source des mises à jour du système dans le fichier d’organisation et l’installateur, pour le dépôt Osixia, un miroir ou le dépôt de l’organisation. Sur notre ISO, avec la source donnée par le MDM (`updateSource`), essayer un vrai miroir : recherche, téléchargement repris après une coupure, source retirée puis changée pendant un téléchargement, certificat du serveur expiré. Prévoir les commandes de consultation de la version et de l’état du poste.
 - Traduire en anglais l’installation, le démarrage, la session et la récupération. Vérifier les messages en cas d’échec des actions d’un îlot sur le poste.
 - Essayer un `.deb` construit avec `DISTRIBUTIONS`, installé sur une distribution déclarée puis sur une autre, pour voir l’avis d’« À propos » ([§13.3](architecture/mises-a-jour.md#s13-3)).
 
