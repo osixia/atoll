@@ -77,7 +77,6 @@ Vérifier C21 sur une installation réelle. Pour C24, distinguer la portée des 
 
 ### Îlots, droits et transferts
 
-- Retirer les champs obsolètes `Declined`, `Wanted` et `Islets` de `startChoice` dans [persons.go](agent/cmd/osixia-atoll-agent/persons.go), sans reprise des anciens fichiers. Vérifier qu’un fichier qui les porte encore n’empêche pas de démarrer.
 - Vérifier le presse-papiers et l’ouverture des liens entre deux îlots réels, sous Linux et Windows, y compris après révocation pendant un transfert.
 - **TPM virtuelle des îlots Linux** ([§11.1](architecture/isolation.md#s11-1), [§11.2.2](architecture/isolation.md#s11-2-2)). Mesurer la mémoire de `swtpm` par îlot ouvert et le temps ajouté au démarrage (PERFORMANCE.md). Essayer `systemd-cryptenroll --tpm2-device=auto` dans un îlot Linux, puis le figer et ouvrir une instance née de l’image.
 - Anciens états UEFI et TPM : traiter les fichiers déjà orphelins hors coffre, uniquement si une source permet de vérifier leur association à la personne et à l’îlot. Qualifier la conservation des anciens fichiers lors d’une déconnexion ou d’un arrêt normal.

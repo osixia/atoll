@@ -205,8 +205,16 @@ func TestStationPreparationWaitsForALongRequest(t *testing.T) {
 	once.Do(end)
 	select {
 	case paused := <-settings:
-		if !paused || !p.Prepared() {
+		if !paused {
 			t.Fatal("not set aside after the request")
+		}
+		// The settings pause just before the space is said set aside.
+		for !p.Prepared() {
+			select {
+			case <-ctx.Done():
+				t.Fatal("not set aside after the request")
+			case <-time.After(time.Millisecond):
+			}
 		}
 	case <-ctx.Done():
 		t.Fatal("the end of the request did not wake the preparation")

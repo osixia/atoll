@@ -20,7 +20,9 @@ export function EnvironmentMenu({environment: e, state, busy, run, openEverywher
   const extra = Children.toArray(children).length > 0;
   const [stopping, setStopping] = useState(false);
   const open = isOpen(e);
-  const force = e.stuck && e.operation !== 'closing';
+  const force = e.stuck;
+  // Held by the close it does not follow, only forcing it is left to do.
+  const forceOnly = force && busy;
   const here = onThisScreen(state, e);
   const chosen = state.environmentScreens[e.id] ?? [];
   const several = !!state.output && chosen.length > 1;
@@ -33,11 +35,12 @@ export function EnvironmentMenu({environment: e, state, busy, run, openEverywher
   const leave = here && several;
   // Not when the caller shows « Mettre en pause » as its main button.
   const pause = pauseItem && e.shown;
+  const closeItem = () => <DropdownMenuItem variant={force ? 'destructive' : 'default'} disabled={!force && e.operation === 'closing'} onSelect={() => setStopping(true)}><Power/>{force ? 'Forcer la fermeture' : 'Fermer'}</DropdownMenuItem>;
   const displayActions = !!(everywhere || bar || only || leave);
   // Imposed by the computer, nothing to choose; not where a screen chooses
   // what it shows (the compact view of a screen, startupItem false).
   const startup = startupItem && !state.policyImposed?.defaultIslet;
-  const groups = [
+  const groups = forceOnly && open ? [closeItem()] : [
     displayActions && <>
       {everywhere && <DropdownMenuItem onSelect={openEverywhere}><ChevronsLeftRight/>{everywhere}</DropdownMenuItem>}
       {bar && <DropdownMenuItem onSelect={() => makePrimary()}><MonitorUp/>Déplacer la barre ici</DropdownMenuItem>}
@@ -50,7 +53,7 @@ export function EnvironmentMenu({environment: e, state, busy, run, openEverywher
     </>,
     (pause || open) && <>
       {pause && <DropdownMenuItem onSelect={() => void run(() => api().ControlEnvironment(e.id, 'pause'), {free: true})}><Pause/>Mettre en pause</DropdownMenuItem>}
-      {open && <DropdownMenuItem variant={force ? 'destructive' : 'default'} disabled={e.operation === 'closing'} onSelect={() => setStopping(true)}><Power/>{force ? 'Forcer la fermeture' : 'Fermer'}</DropdownMenuItem>}
+      {open && closeItem()}
     </>,
     extra && children,
   ].filter(Boolean);
@@ -60,7 +63,7 @@ export function EnvironmentMenu({environment: e, state, busy, run, openEverywher
   return <>
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="[--environment:currentColor]" aria-label={`Autres actions pour ${e.name}`} disabled={busy}><Ellipsis/></Button>
+        <Button variant="ghost" size="icon-sm" className="[--environment:currentColor]" aria-label={`Autres actions pour ${e.name}`} disabled={busy && !force}><Ellipsis/></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" style={accent(e.color)} className={cn(menuSurface, menuRows, '[&_[data-slot=dropdown-menu-item]:not([data-variant=destructive])_svg]:text-(--environment)')}>
         {/* By theme, a separator between them: its screens; its page,

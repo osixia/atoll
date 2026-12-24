@@ -9,13 +9,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useEffect, useState } from 'react';
 import { api, type State } from '@/bridge';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { StuckNotice } from '@/components/environment-controls';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { listWords } from '@/lib/environments';
 import { readyText, RestartButton } from '@/components/restart-update';
 import { size } from '@/components/add-islet-dialog';
 
-type Run = (action: () => Promise<void>) => Promise<void>;
+type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
 type Props = {state: State; busy: boolean; run: Run};
 
@@ -201,6 +202,7 @@ export function UpdatesPage({state, busy, run}: {state: State; busy: boolean; ru
             ? 'L’îlot reprendra tel qu’il était avant sa mise à jour : ce qui a été fait depuis dedans sera effacé. Il sera d’abord fermé.'
             : 'Elle sera effacée pour libérer sa place : vous ne pourrez plus y revenir.'}</DialogDescription>
         </DialogHeader>
+        <StuckNotice environment={state.environments.find(e => e.id === confirm?.id)} run={run}/>
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>Annuler</Button>
           <Button variant="destructive" disabled={busy} onClick={() => {

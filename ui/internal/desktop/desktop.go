@@ -850,6 +850,7 @@ func (a *App) power() power.State { return a.Power.Current() }
 func (a *App) NetworkChanged() { a.networkChanged(false) }
 
 func (a *App) networkChanged(lockChanged bool) {
+	a.tellOnline()
 	// The page of a captive portal closes once the portal lets the station
 	// through.
 	if a.Portal != nil && !a.Settings.Snapshot().Portal.Detected {
@@ -1131,11 +1132,15 @@ func (a *App) controlEnvironmentUnder(ctx context.Context, id, action string) er
 
 // forceCloseEnvironment stops an environment at once, said stuck while its
 // close waits, or after a close it did not follow: its unsaved work is lost,
-// which the interface asks first. The close waiting sees it off and ends.
+// which the interface asks first. The close waiting sees it off and ends,
+// and what waited for it goes on: a backup, an update, the opening of an
+// islet of another archipelago (ARCHITECTURE.md 11.1.2).
 func (a *App) forceCloseEnvironment(id string) error {
 	end, err := a.Environments.Begin(id, environments.OperationClosing, nil)
 	if err != nil {
-		if kind, _, ok := a.Environments.Operation(id); !ok || kind != environments.OperationClosing {
+		kind, _, _ := a.Environments.Operation(id)
+		stuck := slices.ContainsFunc(a.Environments.Statuses(), func(s environments.Status) bool { return s.ID == id && s.Stuck })
+		if kind != environments.OperationClosing && !stuck {
 			return err
 		}
 		end = func() {}
