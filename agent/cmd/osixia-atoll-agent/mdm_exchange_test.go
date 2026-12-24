@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1153,5 +1154,35 @@ func TestMDMExchangeSourceRemoved(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("still waits for the source removed")
+	}
+}
+
+// Locked while another change still reads the space as open: the exchanges
+// stay closed, whichever ends last.
+func TestMDMExchangeFollowsSpace(t *testing.T) {
+	x := exchanging(t)
+	var open atomic.Bool
+	open.Store(true)
+	reading, read := make(chan struct{}), make(chan struct{})
+	var after atomic.Bool
+	space := func() bool {
+		now := open.Load()
+		if !after.Swap(true) {
+			close(reading)
+			<-read
+		}
+		return now
+	}
+	var changes sync.WaitGroup
+	changes.Go(func() { x.client.followSpace(space) })
+	<-reading
+	open.Store(false)
+	changes.Go(func() { x.client.followSpace(space) })
+	// The second would pass the first here.
+	time.Sleep(20 * time.Millisecond)
+	close(read)
+	changes.Wait()
+	if _, due := x.client.next(); due {
+		t.Fatal("exchanges go on, the space locked")
 	}
 }
