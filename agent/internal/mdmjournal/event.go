@@ -42,16 +42,18 @@ var policyDocuments = map[string]mdmreportv1.DocumentKind{
 }
 
 var adminKinds = map[string]mdmreportv1.AdminKind{
-	"admin-mode-opened":         mdmreportv1.AdminKind_ADMIN_KIND_MODE_OPENED,
-	"admin-code-changed":        mdmreportv1.AdminKind_ADMIN_KIND_CODE_CHANGED,
-	"admin-recovery-authorized": mdmreportv1.AdminKind_ADMIN_KIND_RECOVERY_AUTHORIZED,
-	"admin-initial-code-used":   mdmreportv1.AdminKind_ADMIN_KIND_INITIAL_CODE_USED,
-	"admin-code-set":            mdmreportv1.AdminKind_ADMIN_KIND_CODE_SET,
-	"admin-code-removed":        mdmreportv1.AdminKind_ADMIN_KIND_CODE_REMOVED,
-	"admin-tpm-unlocked":        mdmreportv1.AdminKind_ADMIN_KIND_TPM_UNLOCKED,
-	"admin-person-admitted":     mdmreportv1.AdminKind_ADMIN_KIND_PERSON_ADMITTED,
-	"admin-code-drawn":          mdmreportv1.AdminKind_ADMIN_KIND_CODE_DRAWN,
-	"admin-code-replaced":       mdmreportv1.AdminKind_ADMIN_KIND_CODE_REPLACED,
+	"admin-mode-opened":                  mdmreportv1.AdminKind_ADMIN_KIND_MODE_OPENED,
+	"admin-code-changed":                 mdmreportv1.AdminKind_ADMIN_KIND_CODE_CHANGED,
+	"admin-recovery-authorized":          mdmreportv1.AdminKind_ADMIN_KIND_RECOVERY_AUTHORIZED,
+	"admin-initial-code-used":            mdmreportv1.AdminKind_ADMIN_KIND_INITIAL_CODE_USED,
+	"admin-code-set":                     mdmreportv1.AdminKind_ADMIN_KIND_CODE_SET,
+	"admin-code-removed":                 mdmreportv1.AdminKind_ADMIN_KIND_CODE_REMOVED,
+	"admin-tpm-unlocked":                 mdmreportv1.AdminKind_ADMIN_KIND_TPM_UNLOCKED,
+	"admin-person-admitted":              mdmreportv1.AdminKind_ADMIN_KIND_PERSON_ADMITTED,
+	"admin-code-drawn":                   mdmreportv1.AdminKind_ADMIN_KIND_CODE_DRAWN,
+	"admin-code-replaced":                mdmreportv1.AdminKind_ADMIN_KIND_CODE_REPLACED,
+	"computer-vpn-key-changed":           mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED,
+	"computer-vpn-certificate-installed": mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED,
 }
 
 var systemVMs = map[string]mdmreportv1.SystemVm{

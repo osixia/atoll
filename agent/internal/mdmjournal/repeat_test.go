@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -84,7 +85,23 @@ func TestSecurityAuditGiven(t *testing.T) {
 	update := func(c *mdmreportv1.UpdateResult) *mdmreportv1.AuditEvent {
 		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_UpdateResult{UpdateResult: c}}
 	}
+	admin := func(kind mdmreportv1.AdminKind, session string) *mdmreportv1.AuditEvent {
+		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_Admin{Admin: &mdmreportv1.AdminOperation{Kind: kind, Session: session}}}
+	}
+	refused := func(c *mdmreportv1.IsletRefused) *mdmreportv1.AuditEvent {
+		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_IsletRefused{IsletRefused: c}}
+	}
 	for line, want := range map[string]*mdmreportv1.AuditEvent{
+		"islet-refused reason=restart-needed version=2.1 repeated=4": refused(&mdmreportv1.IsletRefused{Version: "2.1", Repeats: 4}),
+		// The islet, were it ever on the line, has no field; a version out
+		// of its pattern is left out.
+		"islet-refused islet=travail name=Impots reason=restart-needed version=2.1": refused(&mdmreportv1.IsletRefused{Version: "2.1"}),
+		`islet-refused reason=restart-needed version="Impots de Lucie"`:             refused(&mdmreportv1.IsletRefused{}),
+		"computer-vpn-key-changed session=p1":                                       admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED, "p1"),
+		"computer-vpn-certificate-installed":                                        admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED, ""),
+		// Neither a key, a certificate, the network nor its server.
+		`computer-vpn-key-changed session="Lucie Martin" key=c2VjcmV0 name=Maison server=vpn.example.org`: admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED, ""),
+		`computer-vpn-certificate-installed session=p1 certificate="Portable de Lucie" id=0123456789ab`:   admin(mdmreportv1.AdminKind_ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED, "p1"),
 		"vault-code session=p1 use=open by=pin outcome=wrong": try(&mdmreportv1.CodeTry{Session: "p1", Use: mdmreportv1.CodeUse_CODE_USE_OPEN,
 			Check: mdmreportv1.CodeCheck_CODE_CHECK_TPM, Outcome: mdmreportv1.CodeOutcome_CODE_OUTCOME_WRONG}),
 		// What was typed, were it ever on the line, has no field.
@@ -109,6 +126,13 @@ func TestSecurityAuditGiven(t *testing.T) {
 			t.Errorf("%s: not kept", line)
 			continue
 		}
+		for key, value := range r.Fields {
+			for _, private := range []string{"travail", "Impots", "Lucie", "Maison", "example.org", "c2VjcmV0"} {
+				if key != "islet" && strings.Contains(value, private) {
+					t.Errorf("%s: %s=%s in the queue", line, key, value)
+				}
+			}
+		}
 		got, ok := Event(r)
 		if got != nil {
 			got.TimeUnix = 0
@@ -118,7 +142,10 @@ func TestSecurityAuditGiven(t *testing.T) {
 		}
 	}
 	// Without what it tells, or with a word of no list, not given.
-	for _, line := range []string{"vault-code session=p1 use=open", "tunnel id=0123456789ab", "update-failed step=trial", "journal state=restored"} {
+	for _, line := range []string{"vault-code session=p1 use=open", "tunnel id=0123456789ab", "update-failed step=trial", "journal state=restored",
+		"islet-refused", "islet-refused version=2.1", "islet-refused reason=rules version=2.1", "islet-refused reason=restart-needed=1", `islet-refused reason=restart-needed version="2.1`,
+		"islet-refused reason=restart-needed version", `computer-vpn-key-changed session="p1`, "computer-vpn-key-changed: failed", "computer-vpn-key-changed p1",
+		"islet-withdrawal id=travail for=p1 by=organization", "islet-withdrawn id=travail for=p1 by=organization", "secure-journal-key-shown session=p1"} {
 		if r, _, ok := Select(entry(t, map[string]any{"MESSAGE": line}), exe); ok {
 			t.Errorf("%s: kept %+v", line, r)
 		}
@@ -127,6 +154,8 @@ func TestSecurityAuditGiven(t *testing.T) {
 		{Kind: "vault-code", Fields: map[string]string{"outcome": "Maison"}},
 		{Kind: "tunnel", Fields: map[string]string{"state": "Maison"}},
 		{Kind: "update-done", Fields: map[string]string{"what": "Maison"}},
+		{Kind: "islet-refused", Fields: map[string]string{"version": "2.1"}},
+		{Kind: "islet-refused", Fields: map[string]string{"reason": "Maison"}},
 	} {
 		if e, ok := Event(r); ok {
 			t.Errorf("%+v: given %v", r, e)

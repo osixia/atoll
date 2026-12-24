@@ -98,7 +98,7 @@ var updateFailures = map[string]mdmreportv1.UpdateFailure{
 }
 
 // securityEvent fills e with r, a line of the codes, the vaults, the
-// tunnels or the updates; false for any other, or one without what it
+// tunnels, the updates or an islet refused; false for any other, or one without what it
 // tells. checked gives a field that matches a pattern.
 func securityEvent(e *mdmreportv1.AuditEvent, r Record, checked func(string, interface{ MatchString(string) bool }) string) bool {
 	f := r.Fields
@@ -147,6 +147,11 @@ func securityEvent(e *mdmreportv1.AuditEvent, r Record, checked func(string, int
 			update.Step, update.Failure = updateSteps[f["step"]], updateFailures[f["reason"]]
 		}
 		e.Event = &mdmreportv1.AuditEvent_UpdateResult{UpdateResult: update}
+	case "islet-refused":
+		if checked("reason", restartNeeded) == "" {
+			return false
+		}
+		e.Event = &mdmreportv1.AuditEvent_IsletRefused{IsletRefused: &mdmreportv1.IsletRefused{Version: checked("version", version), Repeats: repeats}}
 	default:
 		return false
 	}

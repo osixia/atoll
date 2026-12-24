@@ -98,6 +98,7 @@ func TestNoFieldForNever(t *testing.T) {
 		"osixia.atoll.mdmreport.v1.Islet.image",
 		"osixia.atoll.mdmreport.v1.Islet.key",
 		"osixia.atoll.mdmreport.v1.Islet.version",
+		"osixia.atoll.mdmreport.v1.IsletRefused.version",
 		"osixia.atoll.mdmreport.v1.JournalKey.key",
 		"osixia.atoll.mdmreport.v1.Person.copied_from",
 		"osixia.atoll.mdmreport.v1.Person.id",

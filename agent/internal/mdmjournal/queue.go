@@ -29,7 +29,7 @@ const (
 
 // repeated are the kinds a failure in a loop repeats, grouped by the
 // minute only (LogRepeated).
-var repeated = map[string]bool{"vault-code": true, "activation-code": true, "admin-code-refused": true, "tunnel": true, "update-failed": true, "update-done": true}
+var repeated = map[string]bool{"vault-code": true, "activation-code": true, "admin-code-refused": true, "tunnel": true, "update-failed": true, "update-done": true, "islet-refused": true}
 
 // queueFile is the queue as it is kept: ID names it to the MDM, 16 random
 // bytes drawn with it; the cursor of the last entry of journald read; Last,

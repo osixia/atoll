@@ -69,6 +69,9 @@ var (
 	// (vpnvm.ValidID); version that of the system or of an islet.
 	tunnelID = regexp.MustCompile(`^[0-9a-f]{12}$`)
 	version  = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+~-]{0,63}$`)
+	// restartNeeded is the only refusal of an islet given: the delay to
+	// restart past.
+	restartNeeded = regexp.MustCompile(`^restart-needed$`)
 	// unitName is a unit of Osixia Atoll, its instance a word.
 	unitName = regexp.MustCompile(`^osixia-atoll-[a-z0-9-]{1,48}(@[A-Za-z0-9_-]{1,32})?\.(service|socket|mount|timer)$`)
 	// goLogPrefix is the date and time the log package of Go writes first.
@@ -106,19 +109,21 @@ var auditLine = map[string]map[string]*regexp.Regexp{
 	// The actions under the administrator code and the changes of the
 	// rules, imputed (ARCHITECTURE.md 13.2, « Imputation »): the person
 	// of the session by her identifier (admin.Imputation).
-	"policy-computer-changed":     imputed,
-	"policy-organization-changed": imputed,
-	"policy-person-changed":       imputed,
-	"admin-mode-opened":           imputed,
-	"admin-code-set":              imputed,
-	"admin-code-changed":          imputed,
-	"admin-code-removed":          imputed,
-	"admin-recovery-authorized":   imputed,
-	"admin-initial-code-used":     imputed,
-	"admin-tpm-unlocked":          imputed,
-	"admin-person-admitted":       imputed,
-	"admin-code-drawn":            {},
-	"admin-code-replaced":         {},
+	"policy-computer-changed":            imputed,
+	"policy-organization-changed":        imputed,
+	"policy-person-changed":              imputed,
+	"admin-mode-opened":                  imputed,
+	"admin-code-set":                     imputed,
+	"admin-code-changed":                 imputed,
+	"admin-code-removed":                 imputed,
+	"admin-recovery-authorized":          imputed,
+	"admin-initial-code-used":            imputed,
+	"admin-tpm-unlocked":                 imputed,
+	"admin-person-admitted":              imputed,
+	"admin-code-drawn":                   {},
+	"admin-code-replaced":                {},
+	"computer-vpn-key-changed":           imputed,
+	"computer-vpn-certificate-installed": imputed,
 	// The tries of the codes, the vaults, the tunnels and the updates
 	// (ARCHITECTURE.md 13.2, « Codes, espaces, réseaux privés et mises à
 	// jour »), their words checked against closed lists by Event.
@@ -130,6 +135,7 @@ var auditLine = map[string]map[string]*regexp.Regexp{
 	"tunnel":             {"id": tunnelID, "state": word, "reason": word, "repeated": number},
 	"update-failed":      {"what": word, "step": word, "version": version, "islet": isletID, "reason": word, "repeated": number},
 	"update-done":        {"what": word, "version": version, "islet": isletID, "repeated": number},
+	"islet-refused":      {"reason": restartNeeded, "version": version, "repeated": number},
 }
 
 // ValidVersion tells whether v may be written in an audit line as the
@@ -142,7 +148,7 @@ var imputed = map[string]*regexp.Regexp{"session": personID}
 // auditRequired is the field without which a line of a kind is left out:
 // a device taken back is not told (ARCHITECTURE.md 7.3).
 var auditRequired = map[string]string{"device": "decision", "vault-code": "outcome", "activation-code": "outcome",
-	"admin-code-refused": "reason", "tunnel": "state", "update-failed": "what", "update-done": "what"}
+	"admin-code-refused": "reason", "tunnel": "state", "update-failed": "what", "update-done": "what", "islet-refused": "reason"}
 
 // Select gives the record of entry, a JSON object as journalctl --output
 // json writes it, and the cursor of the entry; false when no kind of the

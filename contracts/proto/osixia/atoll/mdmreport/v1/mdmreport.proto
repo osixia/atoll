@@ -287,6 +287,7 @@ message AuditEvent {
     VaultChange vault_change = 11;
     TunnelChange tunnel_change = 12;
     UpdateResult update_result = 13;
+    IsletRefused islet_refused = 15;
   }
   // Its number in the queue of its JournalBatch, from 1.
   uint64 number = 14;
@@ -459,6 +460,15 @@ enum UpdateFailure {
   UPDATE_FAILURE_REFUSED = 15;
 }
 
+// IsletRefused is an islet not opened, the delay to restart for an update
+// of the system being past (ARCHITECTURE.md 13.3, « Délai pour
+// redémarrer »): never which islet.
+message IsletRefused {
+  // The version of the system ready.
+  string version = 1;
+  uint32 repeats = 2;
+}
+
 message PolicyChange {
   DocumentKind document = 1;
   // DOCUMENT_KIND_PERSON: the identifier the MDM gave the person, empty
@@ -520,6 +530,10 @@ enum AdminKind {
   // (AdministratorCodeChange); then in force, the MDM having confirmed it.
   ADMIN_KIND_CODE_DRAWN = 13;
   ADMIN_KIND_CODE_REPLACED = 14;
+  // The key of the private network of the computer changed, its certificate
+  // installed: neither of them, nor the network.
+  ADMIN_KIND_COMPUTER_VPN_KEY_CHANGED = 15;
+  ADMIN_KIND_COMPUTER_VPN_CERTIFICATE_INSTALLED = 16;
 }
 
 // FileSend is a send of files between islets: how many, how big, and its
