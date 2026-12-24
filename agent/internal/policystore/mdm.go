@@ -603,10 +603,11 @@ func (s *Store) checkMDM(next *mdmState, anchorChanged bool, raws, lists [][]byt
 }
 
 // CheckMDM checks documents of the MDM of this computer as InstallMDM
-// installs them at now, with the lists kept, and writes nothing: for a
-// person the MDM adds, whose policy is installed only once everything of
-// her was checked.
-func (s *Store) CheckMDM(raws [][]byte, now time.Time) error {
+// installs them at now, with lists, those that came with them, beside those
+// kept, and writes nothing: for a person the MDM adds, whose policy is
+// installed only once everything of her was checked, and for a folder read
+// before it is applied.
+func (s *Store) CheckMDM(raws, lists [][]byte, now time.Time) error {
 	if now.IsZero() {
 		return errMDMInvalid
 	}
@@ -615,7 +616,7 @@ func (s *Store) CheckMDM(raws [][]byte, now time.Time) error {
 	if s.mdm == nil {
 		return ErrNotManaged
 	}
-	_, err := s.checkMDM(s.mdm.clone(), false, raws, nil, now)
+	_, err := s.checkMDM(s.mdm.clone(), false, raws, lists, now)
 	return err
 }
 

@@ -12060,8 +12060,12 @@ type TransferSelection struct {
 	// Response.transfer_activations, the export keeping only its hash and
 	// sealing the person's data under it. Off by default.
 	ActivationCodes bool `protobuf:"varint,10,opt,name=activation_codes,json=activationCodes,proto3" json:"activation_codes,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Read in a folder the MDM prepared for this computer (ARCHITECTURE.md
+	// 8.6, « Avec le MDM, hors ligne »): it applies whole, nothing in it is
+	// chosen.
+	FromMdm       bool `protobuf:"varint,11,opt,name=from_mdm,json=fromMdm,proto3" json:"from_mdm,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TransferSelection) Reset() {
@@ -12160,6 +12164,13 @@ func (x *TransferSelection) GetOperationId() string {
 func (x *TransferSelection) GetActivationCodes() bool {
 	if x != nil {
 		return x.ActivationCodes
+	}
+	return false
+}
+
+func (x *TransferSelection) GetFromMdm() bool {
+	if x != nil {
+		return x.FromMdm
 	}
 	return false
 }
@@ -13391,7 +13402,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x15OUTCOME_SOURCE_FAILED\x10\x05\x12\x1e\n" +
 	"\x1aOUTCOME_DESTINATION_FAILED\x10\x06\x12\x14\n" +
 	"\x10OUTCOME_CANCELED\x10\a\x12\x1d\n" +
-	"\x19OUTCOME_CONVERSION_FAILED\x10\b\"\xfb\x02\n" +
+	"\x19OUTCOME_CONVERSION_FAILED\x10\b\"\x96\x03\n" +
 	"\x11TransferSelection\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\"\n" +
 	"\forganization\x18\x02 \x01(\bR\forganization\x12\x1a\n" +
@@ -13405,7 +13416,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x05apply\x18\b \x01(\bR\x05apply\x12!\n" +
 	"\foperation_id\x18\t \x01(\tR\voperationId\x12)\n" +
 	"\x10activation_codes\x18\n" +
-	" \x01(\bR\x0factivationCodes\"\xa3\x04\n" +
+	" \x01(\bR\x0factivationCodes\x12\x19\n" +
+	"\bfrom_mdm\x18\v \x01(\bR\afromMdm\"\xa3\x04\n" +
 	"\x0eTransferPerson\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +

@@ -1517,7 +1517,7 @@ export interface IsletUpdates {
 }
 
 export interface TransferPerson {recovery_required?:boolean;key: string; name: string; policy: boolean; settings?: boolean; catalogs?: boolean; islets?: string[]; islet_names?: Record<string,string>; secrets?:string[]; secret_names?:Record<string,string>}
-export interface TransferSelection {purpose: 'restore' | 'model'; organization: boolean; computer: boolean; public_name: boolean; inventory_number: boolean; people: TransferPerson[]; base_state: boolean; apply?: boolean; operation_id?:string; activation_codes?: boolean}
+export interface TransferSelection {purpose: 'restore' | 'model'; organization: boolean; computer: boolean; public_name: boolean; inventory_number: boolean; people: TransferPerson[]; base_state: boolean; apply?: boolean; operation_id?:string; activation_codes?: boolean; from_mdm?: boolean}
 
 // The fewest characters of a new PIN and of a new long code, and the
 // security key imposed, in the policy of the person.
