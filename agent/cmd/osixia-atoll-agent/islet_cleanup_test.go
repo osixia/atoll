@@ -12,6 +12,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletfile"
 )
 
 func TestManualImageCleanup(t *testing.T) {
@@ -46,7 +47,7 @@ func TestManualImageCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.trusted.Renewed(entry.ID, "2", false, false, current, "", true, 1); err != nil {
+	if err := s.trusted.Renewed(entry.ID, "2", false, false, isletfile.Limits{}, current, "", true, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.updates.state.Prepare(entry.ID, isletupdate.Prepared{From: "2", Version: "3", Image: next}); err != nil {

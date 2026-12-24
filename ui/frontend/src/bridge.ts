@@ -376,7 +376,7 @@ export interface Waves { still: boolean; hidden: boolean }
 // What an islet may be forbidden, and its settings the policy may impose
 // (islet_policy.go). nameable: the policy can name it, so its rules can be
 // set; an islet whose publisher is not recognised cannot.
-export type IsletRule = 'microphone' | 'speakers' | 'network' | 'localNetwork' | 'internet' | 'wired' | 'wifi' | 'usb' | 'bluetooth' | 'camera' | 'sendFiles' | 'receiveFiles' | 'receiveAsIs' | 'sendText' | 'receiveText' | 'openUrls' | 'multiScreen' | 'copies';
+export type IsletRule = 'microphone' | 'speakers' | 'network' | 'localNetwork' | 'internet' | 'wired' | 'wifi' | 'usb' | 'bluetooth' | 'camera' | 'sendFiles' | 'receiveFiles' | 'receiveAsIs' | 'sendText' | 'receiveText' | 'openUrls' | 'multiScreen' | 'copies' | 'resets' | 'removals';
 export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices' | 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization' | 'secureBoot' | 'graphics3d';
 // devices: each part of the rules of its devices the policy imposes, as it
 // gives it, absent the others, as devicePolicy for the whole computer.
@@ -601,12 +601,20 @@ export interface State {
   withdrawnIslets?: WithdrawnIslet[];
   // The islets the policy keeps from being copied, by identifier.
   copyRefused: string[];
+  // Those the policy, or their own file, keeps from being reset, and from
+  // being removed: two rights apart.
+  resetRefused?: string[];
+  removalRefused?: string[];
   // What the policy imposes on each islet, by identifier (islet_policy.go).
   isletPolicies?: Record<string, IsletPolicy>;
   // The policy keeps islets and catalogs from being added or removed.
   isletChangesRefused?: boolean;
   // The policy keeps every islet from being copied (isletCopies).
   isletCopiesRefused?: boolean;
+  // The policy keeps every islet from being reset, from being removed
+  // (isletResets, isletRemovals).
+  isletResetsRefused?: boolean;
+  isletRemovalsRefused?: boolean;
   // Whether each environment may show on several screens, by identifier,
   // and the most screens its VM shows, 0 for those of the host.
   environmentMultiScreen: Record<string, boolean>;

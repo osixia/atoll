@@ -182,7 +182,7 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
         <BackupsDialog state={state} busy={busy} run={run} environment={e.id} triggerVariant="default" triggerLabel="Restaurer une sauvegarde…"/>
         {menu(<>
           <DropdownMenuItem onSelect={() => opener.open()}><Play/>Ouvrir quand même</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" disabled={reset.disabled} onSelect={reset.request}><RotateCcw/>Réinitialiser…</DropdownMenuItem>
+          {!state.resetRefused?.includes(e.id) && <DropdownMenuItem variant="destructive" disabled={reset.disabled} onSelect={reset.request}><RotateCcw/>Réinitialiser…</DropdownMenuItem>}
         </>)}
       </> : stuck ? <>
         <OpenButton opener={{...opener, dialog: undefined}} environment={e} state={state} busy={busy} otherScreens={false} label="Ouvrir"/>
@@ -248,6 +248,8 @@ function HomeAdministration({state, busy, run}: {state: State; busy: boolean; ru
       </Select>
     </SettingsRow>
     <PolicyRuleRow row={{rule: 'isletCopies', title: 'Autoriser les copies d’îlots', description: 'Sinon, « Faire une copie » disparaît du menu de chaque îlot.', forbidden: !!state.isletCopiesRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletCopies')}/>
+    <PolicyRuleRow row={{rule: 'isletResets', title: 'Autoriser à réinitialiser les îlots', description: 'Sinon, « Réinitialiser… » disparaît du menu de chaque îlot.', forbidden: !!state.isletResetsRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletResets')}/>
+    <PolicyRuleRow row={{rule: 'isletRemovals', title: 'Autoriser à retirer les îlots', description: 'Sinon, « Retirer cet îlot… » disparaît du menu de chaque îlot.', forbidden: !!state.isletRemovalsRefused}} busy={busy} run={run} locked={lockedForAll(state, 'isletRemovals')}/>
     <SettingsRow title="Ordre des archipels" description="Leur ordre entre eux à l’accueil, tel qu’il est maintenant.">
       <FixLock state={state} setting="homeOrder" what="l’ordre des archipels" imposed={imposed} busy={busy} run={run}/>
     </SettingsRow>

@@ -80,6 +80,8 @@ type Record struct {
 	Graphics3D bool   `json:"graphics3d"`
 	Backups    bool   `json:"backups"`
 	Ephemeral  bool   `json:"ephemeral"`
+	// Limits are what its file forbids, kept by osixia-atoll-agent too.
+	isletfile.Limits
 	// Parent is the print of the disk of the islet it is a layer over, empty
 	// for an islet whole (parents.go); spelled base, as before.
 	Parent string `json:"base,omitempty"`
@@ -730,7 +732,7 @@ func (s *Store) nameTaken(name string) bool {
 func record(id string, m isletfile.Manifest, verified bool, name string) Record {
 	r := Record{ID: id, Name: name, Description: m.Description, Version: m.Version, System: m.System, Architecture: m.Architecture, Verified: verified,
 		Capacity: m.Disk.Capacity, MemoryMiB: m.Wishes.MemoryMiB, CPUs: m.Wishes.CPUs, Screens: m.Wishes.Screens,
-		Graphics3D: m.Wishes.Graphics3D && m.Architecture == "amd64", Backups: m.Wishes.Backups, Ephemeral: m.Wishes.Ephemeral}
+		Graphics3D: m.Wishes.Graphics3D && m.Architecture == "amd64", Backups: m.Wishes.Backups, Ephemeral: m.Wishes.Ephemeral, Limits: m.Wishes.Limits}
 	if verified {
 		r.Publisher, r.PublisherIslet = m.Publisher.ID, m.Publisher.Islet
 	}

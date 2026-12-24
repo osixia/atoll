@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/environments"
@@ -109,5 +110,24 @@ func TestErasedByOpening(t *testing.T) {
 		if gone, other := a.environmentGroup(goneIslet), a.environmentGroup(otherIslet); (gone == other) != (len(test.erased) == 0) {
 			t.Errorf("%s: in %q, the other in %q", name, gone, other)
 		}
+	}
+}
+
+// What the policy or the file of an islet forbids is said for each right,
+// islet by islet: the file adds to the policy, and neither lifts the other.
+func TestResetAndRemovalRefused(t *testing.T) {
+	agent := &withdrawingAgent{policyAgent: policyAgent{policy: []byte(`{"islets":{"bureau":{"image":"osixia/debian","resets":{"value":false,"imposed":true},"removals":{"value":true,"imposed":true}}}}`)}}
+	a, _ := trialIslets(t,
+		islets.Record{ID: goneIslet, Name: "Bureau", Instance: "bureau", Verified: true, Publisher: "osixia", PublisherIslet: "debian", Limits: isletfile.Limits{NoRemoval: true}},
+		islets.Record{ID: otherIslet, Name: "Perso", Instance: "perso"})
+	a.Agent = &agentclient.Client{IPC: agent}
+	a.readDocumentsAgain(t.Context())
+	if reset, removal := a.resetRefused(), a.removalRefused(); !slices.Equal(reset, []string{goneIslet}) || !slices.Equal(removal, []string{goneIslet}) {
+		t.Fatalf("reset %v, removal %v", reset, removal)
+	}
+	agent.policy = []byte(`{"isletRemovals":{"value":false,"imposed":true}}`)
+	a.readDocumentsAgain(t.Context())
+	if reset, removal := a.resetRefused(), a.removalRefused(); len(reset) != 0 || len(removal) != 2 {
+		t.Fatalf("reset %v, removal %v", reset, removal)
 	}
 }

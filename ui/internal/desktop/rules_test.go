@@ -360,6 +360,15 @@ func TestHomeLocks(t *testing.T) {
 	if err := api.SetPolicyRule("isletChanges", false); err != nil || !a.policy().IsletChangesRefused() {
 		t.Fatalf("islet changes: %v", err)
 	}
+	if err := api.SetPolicyRule("isletResets", false); err != nil || !a.policy().IsletResetsRefused() || a.policy().IsletRemovalsRefused() {
+		t.Fatalf("islet resets: %v", err)
+	}
+	if err := api.SetPolicyRule("isletRemovals", false); err != nil || !a.policy().IsletRemovalsRefused() {
+		t.Fatalf("islet removals: %v", err)
+	}
+	if err := api.SetPolicyRule("isletResets", true); err != nil || a.policy().IsletResetsRefused() || !a.policy().IsletRemovalsRefused() {
+		t.Fatalf("islet resets allowed again: %v", err)
+	}
 	for _, name := range []string{"homeOrder"} {
 		if err := api.FixPolicySetting(name, true); err != nil {
 			t.Fatal(name, err)

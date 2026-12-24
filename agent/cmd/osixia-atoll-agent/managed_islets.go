@@ -2002,11 +2002,7 @@ func copyRefused(p policy.Policy, entry envlist.Entry) bool {
 // copyRefusal says a copy refused by p, by whoever set it: the copies of
 // every islet, or the rules of this one (ARCHITECTURE.md 8.2).
 func copyRefusal(p policy.Policy) string {
-	key := "islets"
-	if p.IsletCopiesRefused() {
-		key = "isletCopies"
-	}
-	return "La copie de cet îlot est interdite " + policy.SetBy(p.Locked, key) + "."
+	return "La copie de cet îlot est interdite " + refusedBy(p, "isletCopies", p.IsletCopiesRefused()) + "."
 }
 
 // previousExpired tells whether the former version entry keeps is past the

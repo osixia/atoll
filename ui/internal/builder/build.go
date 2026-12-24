@@ -122,6 +122,8 @@ type Recipe struct {
 	Screens   int      `json:"screens,omitempty"`
 	// Ephemeral: the islet starts afresh at each opening, without backups.
 	Ephemeral bool `json:"ephemeral,omitempty"`
+	// Limits: the islet may not be reset, or not removed, by its person.
+	isletfile.Limits
 }
 
 // Source is a cloud image, or a disc for Windows, and its print, SHA-512 or
@@ -257,7 +259,7 @@ func (s *Store) Build(ctx context.Context, dir string, o BuildOptions) (string, 
 		return "", err
 	}
 	logf := func(format string, args ...any) { fmt.Fprintf(o.Log, "osixia-atoll-islet: "+format+"\n", args...) }
-	opts := Options{Name: r.Name, System: r.System, DiskGiB: r.DiskGiB, MemoryMiB: r.MemoryMiB, CPUs: r.CPUs, Screens: r.Screens, Ephemeral: r.Ephemeral}
+	opts := Options{Name: r.Name, System: r.System, DiskGiB: r.DiskGiB, MemoryMiB: r.MemoryMiB, CPUs: r.CPUs, Screens: r.Screens, Ephemeral: r.Ephemeral, Limits: r.Limits}
 	windows := r.System == "windows"
 	switch {
 	case windows:

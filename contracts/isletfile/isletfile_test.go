@@ -115,6 +115,25 @@ func TestSignedFile(t *testing.T) {
 	}
 }
 
+// What the file forbids is read as written, signed or not; a file that
+// forbids nothing says nothing of it, as those made before.
+func TestLimits(t *testing.T) {
+	m := testManifest()
+	if raw := encode(t, m); bytes.Contains(raw, []byte("noRe")) {
+		t.Fatalf("limits written: %s", raw)
+	}
+	m.Wishes.Limits = Limits{NoRemoval: true}
+	for _, data := range [][]byte{signedFile(t, m), unsignedFile(t, m)} {
+		if got := readAll(t, data).Manifest.Wishes.Limits; got != m.Wishes.Limits {
+			t.Fatalf("limits %+v", got)
+		}
+	}
+	raw := bytes.Replace(encode(t, m), []byte("noRemoval"), []byte("NoRemoval"), 1)
+	if _, _, err := VerifyManifest(raw, nil, testKeys); err == nil {
+		t.Fatal("a misspelled limit accepted")
+	}
+}
+
 func TestUnsignedFileNamesNobody(t *testing.T) {
 	f := readAll(t, unsignedFile(t, testManifest()))
 	if f.Verified || f.Manifest.Publisher != nil {

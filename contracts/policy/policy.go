@@ -118,6 +118,12 @@ type Policy struct {
 	// each instance: imposed off, none may be copied, a frozen image escaping
 	// the updates of the organisation.
 	IsletCopies *Setting[Permission] `json:"isletCopies,omitempty"`
+	// IsletResets and IsletRemovals let the person reset an islet, and
+	// remove one, two rights apart (ARCHITECTURE.md 11.2), beside the
+	// settings of each instance and what the file of the islet forbids
+	// (isletfile.Limits): imposed off, no islet may be.
+	IsletResets   *Setting[Permission] `json:"isletResets,omitempty"`
+	IsletRemovals *Setting[Permission] `json:"isletRemovals,omitempty"`
 	// IsletGraphics3D applies to all Linux AMD64 islets (Graphics3DOf).
 	IsletGraphics3D *Setting[bool] `json:"isletGraphics3d,omitempty"`
 	// IsletSecureBoot starts every Linux islet of the person under Secure

@@ -34,7 +34,7 @@ func TestManagedResetRechecksBackupsAfterVersionChange(t *testing.T) {
 	if reply := call(t.Context(), r); reply.Error != "" {
 		t.Fatal(reply.Error)
 	}
-	if err := s.trusted.Updated(id, "2", false, false, strings.Repeat("b", 64), ""); err != nil {
+	if err := s.trusted.Updated(id, "2", false, false, isletfile.Limits{}, strings.Repeat("b", 64), ""); err != nil {
 		t.Fatal(err)
 	}
 	r.Action = agentv1.Action_ACTION_MANAGED_ISLET_RESET

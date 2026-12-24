@@ -100,6 +100,7 @@ func TestIsletUpdates(t *testing.T) {
 	manifest := []byte(strings.Replace(strings.Replace(string(resetManifest), `"version":"1"`, `"version":"2"`, 1),
 		`"disk":{"size":1,`, `"disk":{"size":`+strconv.Itoa(len(data))+`,`, 1))
 	manifest = []byte(strings.Replace(string(manifest), strings.Repeat("0", 64), hex.EncodeToString(sum[:]), 1))
+	manifest = []byte(strings.Replace(string(manifest), `"backups":true`, `"backups":true,"noRemoval":true`, 1))
 	update := &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id, IsletManifest: manifest, IsletSignature: isletfile.Sign(manifest, private), IsletDiskPath: disk, IsletCatalogs: catalogs}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_UPDATE_ISLET, Environment: id, IsletManifest: manifest, IsletSignature: isletfile.Sign(manifest, private), IsletDiskPath: disk, IsletCatalogs: signedCatalog(t, private, "2", "1")}); r.Error == "" {
 		t.Fatal("a version the catalog does not name taken")
@@ -123,7 +124,7 @@ func TestIsletUpdates(t *testing.T) {
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_COMMIT_ISLET_UPDATE, Environment: id, IsletUpdateVersion: "2"}); r.Error != "" {
 		t.Fatal(r.Error)
 	}
-	if e, _ := s.entry(id); e.Version != "2" || !e.Backups || !e.InBaseState() || e.CatalogGenerated != time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC).Unix() {
+	if e, _ := s.entry(id); e.Version != "2" || !e.Backups || !e.NoRemoval || e.NoReset || !e.InBaseState() || e.CatalogGenerated != time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC).Unix() {
 		t.Fatalf("after: %+v", e)
 	}
 	if r := call(ctx, update); r.Error == "" {
@@ -497,7 +498,7 @@ func TestRenewalCommitInterruptedAfterIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	completeTestSwitch(t, s, e.ID)
-	if err = s.trusted.Renewed(e.ID, "2", false, false, "", "", true, 1); err != nil {
+	if err = s.trusted.Renewed(e.ID, "2", false, false, isletfile.Limits{}, "", "", true, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.trusted.Opened([]string{e.ID}); err != nil {

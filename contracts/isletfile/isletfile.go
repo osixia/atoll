@@ -125,6 +125,15 @@ type Wishes struct {
 	Graphics3D bool `json:"graphics3d"`
 	Backups    bool `json:"backups"`
 	Ephemeral  bool `json:"ephemeral"`
+	Limits
+}
+
+// Limits are what the file of an islet keeps its person from doing with it,
+// kept at its installation: two rights apart (ARCHITECTURE.md 11.2). None
+// without; a limit absent never lifts what a policy forbids.
+type Limits struct {
+	NoReset   bool `json:"noReset,omitempty"`
+	NoRemoval bool `json:"noRemoval,omitempty"`
 }
 
 // manifestKeys are the names of the manifest, spelled exactly: encoding/json
@@ -136,6 +145,7 @@ var manifestKeys = map[string]bool{
 	"id": true, "islet": true,
 	"size": true, "capacity": true, "sha256": true,
 	"memoryMiB": true, "cpus": true, "screens": true, "graphics3d": true, "backups": true, "ephemeral": true,
+	"noReset": true, "noRemoval": true,
 }
 
 var (

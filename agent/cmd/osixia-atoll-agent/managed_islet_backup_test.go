@@ -11,6 +11,7 @@ import (
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletdomain"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -67,14 +68,14 @@ func TestManagedBackupPermission(t *testing.T) {
 	changes(false)
 	check(agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_LIST, 0, true)
 	check(agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_DELETE, 0, true)
-	if err := owners.Updated(e.ID, "2", true, false, "", ""); err != nil {
+	if err := owners.Updated(e.ID, "2", true, false, isletfile.Limits{}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	changes(false)
 	if !owners.Entries()[0].Fresh {
 		t.Fatal("denied restore changed the disk state")
 	}
-	if err := owners.Updated(e.ID, "3", false, true, "", ""); err != nil {
+	if err := owners.Updated(e.ID, "3", false, true, isletfile.Limits{}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	changes(true)

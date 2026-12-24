@@ -209,7 +209,7 @@ func manifest(p Project, o PackOptions) isletfile.Manifest {
 	windows := p.System == "windows"
 	m := isletfile.Manifest{Format: isletfile.Format, Name: p.Name, Description: o.Description, Version: version, System: p.System, Architecture: "amd64",
 		Created: time.Now().UTC().Truncate(time.Second),
-		Wishes:  isletfile.Wishes{MemoryMiB: p.MemoryMiB, CPUs: p.CPUs, Screens: p.Screens, Graphics3D: !windows, Backups: !p.Ephemeral, Ephemeral: p.Ephemeral}}
+		Wishes:  isletfile.Wishes{MemoryMiB: p.MemoryMiB, CPUs: p.CPUs, Screens: p.Screens, Graphics3D: !windows, Backups: !p.Ephemeral, Ephemeral: p.Ephemeral, Limits: p.Limits}}
 	if o.Key != nil {
 		m.Publisher = &isletfile.Publisher{ID: o.Publisher, Islet: o.Islet}
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/contracts/isletfile"
 )
 
 // Keep real reference files, so that the manual cleanup checks their
@@ -97,14 +98,14 @@ func TestUpdateTrialsSharedAncestorAcrossPeople(t *testing.T) {
 	replacement := updateTrialImage(t, s, "next", "")
 	first := updateTrialInstance(t, s, "p1", shared, parent)
 	second := updateTrialInstance(t, s, "p2", strings.Repeat("a", 64), parent)
-	if err := s.trusted.Updated(first, "2", false, false, replacement, ""); err != nil {
+	if err := s.trusted.Updated(first, "2", false, false, isletfile.Limits{}, replacement, ""); err != nil {
 		t.Fatal(err)
 	}
 	s.releaseImages(shared, parent)
 	if isletimages.Has(s.images, shared) || !isletimages.Has(s.images, parent) || !isletimages.Has(s.images, root) {
 		t.Fatal("cross-account dependencies not respected")
 	}
-	if err := s.trusted.Renewed(second, "2", false, false, replacement, "", false, 1); err != nil {
+	if err := s.trusted.Renewed(second, "2", false, false, isletfile.Limits{}, replacement, "", false, 1); err != nil {
 		t.Fatal(err)
 	}
 	s.releaseImages(parent)
@@ -122,7 +123,7 @@ func TestUpdateTrialsReleaseAfterReturn(t *testing.T) {
 	old := updateTrialImage(t, s, "old", base)
 	current := updateTrialImage(t, s, "new", base)
 	id := updateTrialInstance(t, s, "p1", old, base)
-	if err := s.trusted.Renewed(id, "2", false, false, current, base, true, 1); err != nil {
+	if err := s.trusted.Renewed(id, "2", false, false, isletfile.Limits{}, current, base, true, 1); err != nil {
 		t.Fatal(err)
 	}
 	s.releaseImages(old, base)

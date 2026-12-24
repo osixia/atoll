@@ -49,7 +49,7 @@ func (l *List) Retake(id string, identity Identity) (Entry, error) {
 // identifier and its index.
 func entryOf(identity Identity) Entry {
 	return Entry{Islet: true, Publisher: identity.Publisher, PublisherKey: identity.PublisherKey, PublisherIslet: identity.Islet, Instance: identity.Instance,
-		Version: identity.Version, Tag: identity.Tag, CatalogGenerated: max(identity.CatalogGenerated, 0), Ephemeral: identity.Ephemeral, Backups: identity.Backups, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person, Imposed: identity.Imposed && identity.Instance != ""}
+		Version: identity.Version, Tag: identity.Tag, CatalogGenerated: max(identity.CatalogGenerated, 0), Ephemeral: identity.Ephemeral, Backups: identity.Backups, Limits: identity.Limits, Fresh: true, Image: identity.Image, Parent: identity.Parent, System: identity.System, Architecture: identity.Architecture, Person: identity.Person, Imposed: identity.Imposed && identity.Instance != ""}
 }
 
 // valid tells whether e may be recorded as an islet added.

@@ -62,6 +62,29 @@ test('only the administrator stops waiting for an islet, after a confirmation', 
   } finally { view.unmount(); delete window.go; }
 });
 
+test('the administrator allows or forbids to reset and to remove one islet, each apart, told when its file forbids it', async () => {
+  const calls: unknown[] = [];
+  window.go = {desktop: {API: {Backups: async () => null, SetIsletRule: async (...rule: unknown[]) => { calls.push(rule); }} as unknown as ReturnType<typeof api>}};
+  const nameable = (forbidden: string[]) => ({environments: [{id, name: 'Travail', state: 'off', color: '', imported: true, backupable: true}],
+    admin: {available: true, protected: true, open: true, until: Date.now() + 600_000}, isletPolicies: {[id]: {nameable: true, forbidden, imposed: [], devices: {}}}});
+  const toggle = (rule: string) => document.getElementById(`${id}-${rule}`) as HTMLButtonElement | null;
+  const view = render(page({}));
+  try {
+    assert.equal(toggle('resets'), null);
+    view.rerender(page(nameable(['removals'])));
+    assert.equal(toggle('resets')?.getAttribute('aria-checked'), 'true');
+    assert.equal(toggle('removals')?.getAttribute('aria-checked'), 'false');
+    await act(async () => toggle('resets')!.click());
+    await act(async () => toggle('removals')!.click());
+    assert.deepEqual(calls, [[id, 'resets', false], [id, 'removals', true]]);
+    assert.doesNotMatch(text(), /Le fichier de Travail/);
+    view.rerender(page({...nameable([]), resetRefused: [id]}));
+    assert.match(text(), /Le fichier de Travail l’interdit déjà/);
+    view.rerender(page({...nameable([]), resetRefused: [id], isletResetsRefused: true}));
+    assert.doesNotMatch(text(), /Le fichier de Travail/);
+  } finally { view.unmount(); delete window.go; }
+});
+
 test('an islet paused for want of room says why, on its own page', () => {
   const view = render(page({storagePaused: ['islet-00000002']}));
   try {

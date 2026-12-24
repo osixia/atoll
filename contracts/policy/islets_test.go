@@ -142,6 +142,37 @@ func TestIsletCopies(t *testing.T) {
 	}
 }
 
+// Resetting and removing are two rights, each refused for all islets or for
+// one instance, imposed; allowed for all does not lift the refusal of one.
+func TestIsletResetsAndRemovals(t *testing.T) {
+	off, on := &Setting[Permission]{Value: false, Imposed: true}, &Setting[Permission]{Value: true, Imposed: true}
+	one := func(i Islet) map[string]Islet { i.Image = "osixia/debian"; return map[string]Islet{"travail": i} }
+	for name, c := range map[string]struct {
+		p              Policy
+		reset, removal bool
+	}{
+		"empty":            {},
+		"proposed":         {p: Policy{IsletResets: &Setting[Permission]{}, IsletRemovals: &Setting[Permission]{}}},
+		"all, resets":      {p: Policy{IsletResets: off}, reset: true},
+		"all, removals":    {p: Policy{IsletRemovals: off}, removal: true},
+		"policy imposed":   {p: Policy{Imposed: true, IsletResets: &Setting[Permission]{}, IsletRemovals: &Setting[Permission]{}}, reset: true, removal: true},
+		"one, resets":      {p: Policy{IsletResets: on, Islets: one(Islet{Resets: off})}, reset: true},
+		"one, removals":    {p: Policy{IsletRemovals: on, Islets: one(Islet{Removals: off})}, removal: true},
+		"all over the one": {p: Policy{IsletResets: off, Islets: one(Islet{Resets: on})}, reset: true},
+	} {
+		if c.p.ResetRefused(work) != c.reset || c.p.RemovalRefused(work) != c.removal {
+			t.Errorf("%s: reset refused %v, removal refused %v", name, c.p.ResetRefused(work), c.p.RemovalRefused(work))
+		}
+	}
+	if (Policy{Islets: one(Islet{Resets: off, Removals: off})}).ResetRefused(Named{Key: "perso", Image: "osixia/debian"}) {
+		t.Error("another instance refused")
+	}
+	p, err := Parse([]byte(`{"isletResets":{"value":false,"imposed":true},"islets":{"travail":{"image":"osixia/debian","removals":{"value":false,"imposed":true}}}}`))
+	if err != nil || !p.ResetRefused(work) || !p.RemovalRefused(work) || p.IsletRemovalsRefused() {
+		t.Fatalf("read: %+v, %v", p, err)
+	}
+}
+
 // The automatic backups of an instance come over those of the computer,
 // imposed or proposed; the person's choice over what is only proposed.
 func TestIsletAutomaticBackups(t *testing.T) {

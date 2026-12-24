@@ -9,6 +9,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -30,7 +31,7 @@ func TestUnfinishedVersionChange(t *testing.T) {
 		t.Fatal("unfinished switch ignored")
 	}
 	m.prepared = nil
-	if err := owners.Renewed(e.ID, "2", false, false, strings.Repeat("b", 64), "", true, 100); err != nil {
+	if err := owners.Renewed(e.ID, "2", false, false, isletfile.Limits{}, strings.Repeat("b", 64), "", true, 100); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := owners.BeginRevert(e.ID); err != nil {
@@ -70,7 +71,7 @@ func TestRevertResumedPastKeptDays(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := owners.Renewed(e.ID, "2", false, false, strings.Repeat("b", 64), "", true, kept.Unix()); err != nil {
+		if err := owners.Renewed(e.ID, "2", false, false, isletfile.Limits{}, strings.Repeat("b", 64), "", true, kept.Unix()); err != nil {
 			t.Fatal(err)
 		}
 		return owners, e.ID, path

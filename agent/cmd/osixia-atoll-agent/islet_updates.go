@@ -422,7 +422,7 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if m.From != nil {
 		base = m.From.SHA256
 	}
-	prepared := isletupdate.Prepared{From: entry.Version, Version: m.Version, Ephemeral: m.Wishes.Ephemeral, Backups: m.Wishes.Backups, Image: m.Disk.SHA256, Parent: base,
+	prepared := isletupdate.Prepared{From: entry.Version, Version: m.Version, Ephemeral: m.Wishes.Ephemeral, Backups: m.Wishes.Backups, Limits: m.Wishes.Limits, Image: m.Disk.SHA256, Parent: base,
 		Renew: r.IsletRenew && current.Used(), Generated: generated}
 	if prepared.Renew {
 		imposed, backup, fixed, _ := s.policyNow().RenewOf(policy.NamedIslet(current.ID, current.Instance, current.Publisher, current.PublisherIslet, true))
@@ -480,7 +480,7 @@ func (s *islets) commitIsletUpdate(id, version string) error {
 		return errIsletOffer
 	}
 	if !p.Completed || p.Version != version || (e.Version != p.From && e.Version != p.Version) ||
-		e.Version == p.Version && (e.Image != p.Image || e.Parent != p.Parent || e.Ephemeral != p.Ephemeral || e.Backups != p.Backups) {
+		e.Version == p.Version && (e.Image != p.Image || e.Parent != p.Parent || e.Ephemeral != p.Ephemeral || e.Backups != p.Backups || e.Limits != p.Limits) {
 		return errIsletOffer
 	}
 	// The date of the catalog that offered the version goes first: kept
@@ -491,11 +491,11 @@ func (s *islets) commitIsletUpdate(id, version string) error {
 	// Updated preserves Fresh: a late acknowledgement never empties a used
 	// disk. A renewal made the disk again: in its state of base.
 	if p.Renew && e.Version != p.Version {
-		if err := s.trusted.Renewed(id, p.Version, p.Ephemeral, p.Backups, p.Image, p.Parent, p.Keep, u.clock().Unix()); err != nil {
+		if err := s.trusted.Renewed(id, p.Version, p.Ephemeral, p.Backups, p.Limits, p.Image, p.Parent, p.Keep, u.clock().Unix()); err != nil {
 			return err
 		}
 	} else if e.Version != p.Version {
-		if err := s.trusted.Updated(id, p.Version, p.Ephemeral, p.Backups, p.Image, p.Parent); err != nil {
+		if err := s.trusted.Updated(id, p.Version, p.Ephemeral, p.Backups, p.Limits, p.Image, p.Parent); err != nil {
 			return err
 		}
 	}

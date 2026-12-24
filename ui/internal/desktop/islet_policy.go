@@ -110,7 +110,7 @@ func isletForbidden(i policy.Islet) []string {
 	for _, p := range []struct {
 		rule string
 		s    *policy.Setting[policy.Permission]
-	}{{"usb", i.USB}, {"bluetooth", i.Bluetooth}, {"camera", i.Camera}, {"multiScreen", i.MultiScreen}} {
+	}{{"usb", i.USB}, {"bluetooth", i.Bluetooth}, {"camera", i.Camera}, {"multiScreen", i.MultiScreen}, {"copies", i.Copies}, {"resets", i.Resets}, {"removals", i.Removals}} {
 		add(p.rule, p.s != nil && p.s.Imposed && !bool(p.s.Value))
 	}
 	if f := i.FileSending; f != nil && f.Imposed {
@@ -124,9 +124,6 @@ func isletForbidden(i policy.Islet) []string {
 		add("sendText", !t.Value.Send)
 		add("receiveText", !t.Value.Receive)
 		add("openUrls", !t.Value.OpenURLs)
-	}
-	if c := i.Copies; c != nil && c.Imposed {
-		add("copies", !bool(c.Value))
 	}
 	return out
 }
@@ -256,6 +253,10 @@ func withIsletRule(i *policy.Islet, rule string, allowed bool) error {
 		permission(&i.Speakers)
 	case "copies":
 		permission(&i.Copies)
+	case "resets":
+		permission(&i.Resets)
+	case "removals":
+		permission(&i.Removals)
 	case "network", "localNetwork", "internet", "wired", "wifi":
 		floor(&i.Network, neutralNetwork, func(v *policy.IsletNetwork) {
 			switch rule {

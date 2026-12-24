@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/contracts/catalog"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
@@ -364,13 +365,30 @@ func (a *App) requiredHere() []string {
 // copyRefused are the islets here the policy keeps from being copied
 // (ARCHITECTURE.md 12.11), by identifier.
 func (a *App) copyRefused() []string {
+	return a.isletsRefused(func(p policy.Policy, n policy.Named, _ isletfile.Limits) bool { return p.CopyRefused(n) })
+}
+
+// resetRefused and removalRefused are the islets here the policy, or their
+// own file, keeps from being reset, and from being removed
+// (ARCHITECTURE.md 11.2), by identifier: osixia-atoll-agent refuses them.
+func (a *App) resetRefused() []string {
+	return a.isletsRefused(func(p policy.Policy, n policy.Named, l isletfile.Limits) bool { return l.NoReset || p.ResetRefused(n) })
+}
+
+func (a *App) removalRefused() []string {
+	return a.isletsRefused(func(p policy.Policy, n policy.Named, l isletfile.Limits) bool {
+		return l.NoRemoval || p.RemovalRefused(n)
+	})
+}
+
+func (a *App) isletsRefused(refused func(policy.Policy, policy.Named, isletfile.Limits) bool) []string {
 	ids := []string{}
 	if a.Islets == nil {
 		return ids
 	}
 	p := a.policy()
 	for _, rec := range a.Islets.List() {
-		if p.CopyRefused(policy.NamedIslet(rec.ID, rec.Instance, rec.Publisher, rec.PublisherIslet, true)) {
+		if refused(p, policy.NamedIslet(rec.ID, rec.Instance, rec.Publisher, rec.PublisherIslet, true), rec.Limits) {
 			ids = append(ids, rec.ID)
 		}
 	}

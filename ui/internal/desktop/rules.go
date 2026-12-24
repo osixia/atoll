@@ -19,7 +19,8 @@ var errUnknownRule = errors.New("Cette règle n’existe pas.")
 
 // SetPolicyRule allows or forbids rule on this computer: wifi, cable,
 // bluetooth; microphone, speakers, usb, camera; fileSending,
-// clipboardSending; isletChanges; isletSecureBoot; openWifi, weakWifi, otherWifi, relayedCards; portalPages; vpnManage, vpnAssign,
+// clipboardSending; isletChanges, isletCopies, isletResets,
+// isletRemovals; isletSecureBoot; openWifi, weakWifi, otherWifi, relayedCards; portalPages; vpnManage, vpnAssign,
 // vpnConnect.
 func (p *API) SetPolicyRule(rule string, allowed bool) error {
 	a := p.app
@@ -90,6 +91,10 @@ func withRule(p policy.Policy, rule string, allowed bool) (policy.Policy, error)
 		permission(&p.IsletChanges)
 	case "isletCopies":
 		permission(&p.IsletCopies)
+	case "isletResets":
+		permission(&p.IsletResets)
+	case "isletRemovals":
+		permission(&p.IsletRemovals)
 	case "fileSending":
 		sending(&p.FileSending, allowed)
 	case "clipboardSending":

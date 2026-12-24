@@ -17,12 +17,12 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // belongs in the pages (ARCHITECTURE.md 8.2): what
 // the computer may use, never the state of the moment. osixia-atoll-agent alone
 // accepts them, in the administrator mode.
-export type PolicyRule = 'wifi' | 'cable' | 'bluetooth' | 'microphone' | 'speakers' | 'usb' | 'camera' | 'isletChanges' | 'isletCopies' | 'fileSending' | 'clipboardSending' | 'openWifi' | 'weakWifi' | 'otherWifi' | 'relayedCards' | 'portalPages' | 'vpnManage' | 'vpnAssign' | 'vpnConnect' | 'prepareUpdateKey' | 'isletSecureBoot';
+export type PolicyRule = 'wifi' | 'cable' | 'bluetooth' | 'microphone' | 'speakers' | 'usb' | 'camera' | 'isletChanges' | 'isletCopies' | 'isletResets' | 'isletRemovals' | 'fileSending' | 'clipboardSending' | 'openWifi' | 'weakWifi' | 'otherWifi' | 'relayedCards' | 'portalPages' | 'vpnManage' | 'vpnAssign' | 'vpnConnect' | 'prepareUpdateKey' | 'isletSecureBoot';
 
 // The setting of the policy each rule writes (desktop/rules.go), for the
 // locks of the MDM.
 const ruleKeys: Record<PolicyRule, SettingKey> = {wifi: 'wifi', cable: 'cable', bluetooth: 'bluetooth', microphone: 'microphone', speakers: 'speakers', usb: 'usb', camera: 'camera',
-  isletChanges: 'isletChanges', isletCopies: 'isletCopies', fileSending: 'fileSending', clipboardSending: 'clipboardSending',
+  isletChanges: 'isletChanges', isletCopies: 'isletCopies', isletResets: 'isletResets', isletRemovals: 'isletRemovals', fileSending: 'fileSending', clipboardSending: 'clipboardSending',
   openWifi: 'networkKinds', weakWifi: 'networkKinds', otherWifi: 'networkKinds', relayedCards: 'networkKinds', portalPages: 'portalPages', vpnManage: 'vpn', vpnAssign: 'vpn', vpnConnect: 'vpn', prepareUpdateKey: 'prepareUpdateKey', isletSecureBoot: 'isletSecureBoot'};
 export const ruleKey = (rule: PolicyRule) => ruleKeys[rule];
 

@@ -90,6 +90,10 @@ type Islet struct {
 	// Copies lets the person copy the instance as it is now, within the
 	// setting of the whole computer (IsletCopies).
 	Copies *Setting[Permission] `json:"copies,omitempty"`
+	// Resets and Removals let the person reset the instance, and remove it,
+	// within the settings of the whole computer (IsletResets, IsletRemovals).
+	Resets   *Setting[Permission] `json:"resets,omitempty"`
+	Removals *Setting[Permission] `json:"removals,omitempty"`
 	// Renew, imposed true, makes the instance, worked in, again over each
 	// new version at its closing, after a warning (ARCHITECTURE.md 12.9,
 	// « Îlot utilisé »); RenewBackup keeps its former version aside first,
@@ -420,7 +424,7 @@ func validName(name string) bool {
 func (r Islet) normalized(all bool) Islet {
 	return Islet{Image: r.Image, Tag: r.Tag, InitialImage: r.InitialImage, InitialName: r.InitialName, InitialTag: r.InitialTag, Name: fold(r.Name, all), Installed: fold(r.Installed, all), MemoryMiB: fold(r.MemoryMiB, all), CPUs: fold(r.CPUs, all), Microphone: fold(r.Microphone, all), Speakers: fold(r.Speakers, all), USB: fold(r.USB, all), Bluetooth: fold(r.Bluetooth, all), Camera: fold(r.Camera, all),
 		USBKindsOff: fold(r.USBKindsOff, all), BluetoothKindsOff: fold(r.BluetoothKindsOff, all), AllowedDevices: fold(r.AllowedDevices, all), DeniedDevices: fold(r.DeniedDevices, all),
-		FileSending: fold(r.FileSending, all), ClipboardSending: fold(r.ClipboardSending, all), Network: fold(r.Network, all), Copies: fold(r.Copies, all), MultiScreen: fold(r.MultiScreen, all), Color: fold(r.Color, all), Icon: fold(r.Icon, all), AutomaticBackups: fold(r.AutomaticBackups, all), AutomaticBackupsKept: fold(r.AutomaticBackupsKept, all),
+		FileSending: fold(r.FileSending, all), ClipboardSending: fold(r.ClipboardSending, all), Network: fold(r.Network, all), Copies: fold(r.Copies, all), Resets: fold(r.Resets, all), Removals: fold(r.Removals, all), MultiScreen: fold(r.MultiScreen, all), Color: fold(r.Color, all), Icon: fold(r.Icon, all), AutomaticBackups: fold(r.AutomaticBackups, all), AutomaticBackupsKept: fold(r.AutomaticBackupsKept, all),
 		Renew: fold(r.Renew, all), RenewBackup: fold(r.RenewBackup, all), PreviousDays: fold(r.PreviousDays, all), CloseSeconds: fold(r.CloseSeconds, all), Background: fold(r.Background, all), Virtualization: fold(r.Virtualization, all), SecureBoot: fold(r.SecureBoot, all), Graphics3D: fold(r.Graphics3D, all)}
 }
 
@@ -543,6 +547,31 @@ func (p Policy) IsletCopiesRefused() bool {
 	c := fold(p.IsletCopies, p.Imposed)
 	return c != nil && c.Imposed && !bool(c.Value)
 }
+
+// ResetRefused tells whether the policy keeps the islet n from being reset
+// by its person: all islets, or this instance, imposed off. What its file
+// forbids comes on top (isletfile.Limits).
+func (p Policy) ResetRefused(n Named) bool {
+	return p.IsletResetsRefused() || forbidden(p.IsletOf(n).Resets)
+}
+
+// IsletResetsRefused tells whether the policy keeps every islet from being
+// reset: imposed off.
+func (p Policy) IsletResetsRefused() bool { return forbidden(fold(p.IsletResets, p.Imposed)) }
+
+// RemovalRefused tells whether the policy keeps the islet n from being
+// removed by its person, apart from its reset. What the organisation or
+// osixia-atoll-agent removes by itself does not depend on it.
+func (p Policy) RemovalRefused(n Named) bool {
+	return p.IsletRemovalsRefused() || forbidden(p.IsletOf(n).Removals)
+}
+
+// IsletRemovalsRefused tells whether the policy keeps every islet from being
+// removed: imposed off.
+func (p Policy) IsletRemovalsRefused() bool { return forbidden(fold(p.IsletRemovals, p.Imposed)) }
+
+// forbidden tells whether s is imposed off; proposed, the person decides.
+func forbidden(s *Setting[Permission]) bool { return s != nil && s.Imposed && !bool(s.Value) }
 
 // IsletChangesRefused tells whether the policy keeps islets and catalogs
 // from being added or removed: imposed off.

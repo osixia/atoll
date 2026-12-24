@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/isletfile"
 )
 
 var base = []string{"debian", "ubuntu", "internet", "windows", "islet-1", "islet-2", "builder"}
@@ -320,7 +321,7 @@ func TestManagedRestoreProtectedUntilStartOrReset(t *testing.T) {
 		t.Fatalf("reset: %v", err)
 	}
 	restore()
-	if err := l.Renewed(e.ID, "2", false, false, "", "", false, 1); err != nil || !l.Entries()[0].InBaseState() {
+	if err := l.Renewed(e.ID, "2", false, false, isletfile.Limits{}, "", "", false, 1); err != nil || !l.Entries()[0].InBaseState() {
 		t.Fatalf("renewal: %v", err)
 	}
 }
@@ -489,28 +490,28 @@ func TestRenewed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	added, err := l.Add(Identity{Publisher: "osixia", Islet: "bureau", Version: "1", Backups: true, Image: a, Person: "p1"}, nil)
+	added, err := l.Add(Identity{Publisher: "osixia", Islet: "bureau", Version: "1", Backups: true, Limits: isletfile.Limits{NoReset: true}, Image: a, Person: "p1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := added.ID
-	if err := l.Renewed(id, "2", false, false, b, "", true, 100); err != nil {
+	if err := l.Renewed(id, "2", false, false, isletfile.Limits{NoRemoval: true}, b, "", true, 100); err != nil {
 		t.Fatal(err)
 	}
 	e := l.Entries()[0]
-	if e.Backups || !e.Fresh || e.Version != "2" || e.Previous == nil || e.Previous.Version != "1" || e.Previous.Image != a || e.Previous.KeptUnix != 100 {
+	if e.Backups || e.Limits != (isletfile.Limits{NoRemoval: true}) || !e.Fresh || e.Version != "2" || e.Previous == nil || e.Previous.Version != "1" || e.Previous.Image != a || e.Previous.KeptUnix != 100 {
 		t.Fatalf("%+v %+v", e, e.Previous)
 	}
 	if err := l.Reverted(id); err != nil {
 		t.Fatal(err)
 	}
-	if e := l.Entries()[0]; !e.Backups || e.Fresh || e.Version != "1" || e.Image != a || e.Previous != nil {
+	if e := l.Entries()[0]; !e.Backups || e.Limits != (isletfile.Limits{NoReset: true}) || e.Fresh || e.Version != "1" || e.Image != a || e.Previous != nil {
 		t.Fatalf("%+v", e)
 	}
 	if err := l.Reverted(id); err == nil {
 		t.Fatal("went back to nothing")
 	}
-	l.Renewed(id, "2", false, false, b, "", true, 200)
+	l.Renewed(id, "2", false, false, isletfile.Limits{}, b, "", true, 200)
 	if err := l.DropPrevious(id); err != nil || l.Entries()[0].Previous != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +613,7 @@ func TestARMArchitecturePersistsAcrossUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Updated(e.ID, "2", true, false, "", ""); err != nil {
+	if err := l.Updated(e.ID, "2", true, false, isletfile.Limits{}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	again, err := Open(path, nil)
@@ -635,7 +636,7 @@ func TestRevertTransactionSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = l.Renewed(e.ID, "2", false, true, strings.Repeat("b", 64), "", true, 100); err != nil {
+	if err = l.Renewed(e.ID, "2", false, true, isletfile.Limits{}, strings.Repeat("b", 64), "", true, 100); err != nil {
 		t.Fatal(err)
 	}
 	id, err := l.BeginRevert(e.ID)

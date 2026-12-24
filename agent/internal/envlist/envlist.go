@@ -81,7 +81,9 @@ type Entry struct {
 	CatalogGenerated int64 `json:"catalogGenerated,omitempty"`
 	Ephemeral        bool  `json:"ephemeral,omitempty"`
 	Backups          bool  `json:"backups,omitempty"`
-	Fresh            bool  `json:"fresh,omitempty"`
+	// Limits are what its manifest forbids, of the version it has.
+	isletfile.Limits
+	Fresh bool `json:"fresh,omitempty"`
 	// A portable import can resume until the first start, but the disk
 	// may already contain the person's work.
 	Restored bool `json:"restored,omitempty"`
@@ -134,9 +136,10 @@ type Previous struct {
 	Version   string `json:"version"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
 	Backups   bool   `json:"backups,omitempty"`
-	Image     string `json:"image"`
-	Parent    string `json:"base,omitempty"`
-	KeptUnix  int64  `json:"keptUnix"`
+	isletfile.Limits
+	Image    string `json:"image"`
+	Parent   string `json:"base,omitempty"`
+	KeptUnix int64  `json:"keptUnix"`
 }
 
 // AllowsBackups is required to save, restore or reset (ARCHITECTURE.md
@@ -253,6 +256,8 @@ type Identity struct {
 	Ephemeral        bool
 	// Backups is the manifest wish, including for unsigned islets.
 	Backups bool
+	// Limits are those of the manifest, of any islet, verified or not.
+	Limits isletfile.Limits
 	// Image and Parent, of any islet, verified or not.
 	Image, Parent string
 	// System, of its manifest, linux or windows.
@@ -670,7 +675,7 @@ func (l *List) setFresh(i int, fresh, restored bool) error {
 // Updated records the version a verified islet took (isletupdate.Check),
 // whether it starts afresh, and its image and base; still never run, it
 // stays in its state of base.
-func (l *List) Updated(id, version string, ephemeral, backups bool, image, base string) error {
+func (l *List) Updated(id, version string, ephemeral, backups bool, limits isletfile.Limits, image, base string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	i := l.find(id)
@@ -679,6 +684,7 @@ func (l *List) Updated(id, version string, ephemeral, backups bool, image, base 
 	}
 	before := l.entries[i]
 	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Backups = version, ephemeral, backups
+	l.entries[i].Limits = limits
 	l.entries[i].Image, l.entries[i].Parent = image, base
 	l.entries[i].Restored = false
 	if err := l.save(); err != nil {
@@ -713,7 +719,7 @@ func (l *List) CatalogSeen(id string, generated int64) error {
 // Renewed records the islet id made again over a new version, in its state
 // of base; keep keeps what it was as its former version, replacing any, at
 // now; without, any former version is forgotten.
-func (l *List) Renewed(id, version string, ephemeral, backups bool, image, base string, keep bool, now int64) error {
+func (l *List) Renewed(id, version string, ephemeral, backups bool, limits isletfile.Limits, image, base string, keep bool, now int64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	i := l.find(id)
@@ -723,9 +729,10 @@ func (l *List) Renewed(id, version string, ephemeral, backups bool, image, base 
 	before := l.entries[i]
 	l.entries[i].Previous = nil
 	if keep {
-		l.entries[i].Previous = &Previous{Version: before.Version, Ephemeral: before.Ephemeral, Backups: before.Backups, Image: before.Image, Parent: before.Parent, KeptUnix: now}
+		l.entries[i].Previous = &Previous{Version: before.Version, Ephemeral: before.Ephemeral, Backups: before.Backups, Limits: before.Limits, Image: before.Image, Parent: before.Parent, KeptUnix: now}
 	}
 	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Backups = version, ephemeral, backups
+	l.entries[i].Limits = limits
 	l.entries[i].Image, l.entries[i].Parent = image, base
 	l.entries[i].Fresh, l.entries[i].Restored = true, false
 	if err := l.save(); err != nil {
@@ -746,6 +753,7 @@ func (l *List) Reverted(id string) error {
 	before := l.entries[i]
 	p := *before.Previous
 	l.entries[i].Version, l.entries[i].Ephemeral, l.entries[i].Backups = p.Version, p.Ephemeral, p.Backups
+	l.entries[i].Limits = p.Limits
 	l.entries[i].Image, l.entries[i].Parent = p.Image, p.Parent
 	l.entries[i].Fresh, l.entries[i].Restored, l.entries[i].Previous = false, false, nil
 	if err := l.save(); err != nil {

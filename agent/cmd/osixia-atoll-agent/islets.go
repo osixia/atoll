@@ -200,7 +200,7 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	}
 	identity.Image, identity.System, identity.Person = m.Disk.SHA256, m.System, owner
 	identity.Architecture = m.Architecture
-	identity.Backups = m.Wishes.Backups
+	identity.Backups, identity.Limits = m.Wishes.Backups, m.Wishes.Limits
 	if m.From != nil {
 		identity.Parent = m.From.SHA256
 	}
@@ -450,6 +450,9 @@ func (s *islets) remove(ctx context.Context, id string) error {
 	if s.applied != nil && s.applied().Required(policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true)) {
 		return errors.New("Cet îlot est imposé sur cet ordinateur : il ne peut pas être retiré.")
 	}
+	if err := s.removalRefusal(entry); err != nil {
+		return err
+	}
 	return s.erase(ctx, entry, s.trusted.Remove)
 }
 
@@ -545,6 +548,13 @@ func (s *islets) checkReset(id string) error {
 	if !entry.AllowsBackups() {
 		return errors.New("Cet îlot ne peut pas être réinitialisé.")
 	}
+	p, named := s.policyNow(), policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true)
+	if p.ResetRefused(named) {
+		return errors.New("La réinitialisation de cet îlot est interdite " + refusedBy(p, "isletResets", p.IsletResetsRefused()) + ".")
+	}
+	if entry.NoReset {
+		return errors.New("Le fichier de cet îlot interdit de le réinitialiser.")
+	}
 	return nil
 }
 
@@ -560,7 +570,37 @@ func (s *islets) authorizeRemoval(id string) error {
 	if known && !entry.Islet || !known && !managedIsletID.MatchString(id) {
 		return errors.New("Îlot inconnu.")
 	}
+	if !known {
+		return nil
+	}
+	return s.removalRefusal(entry)
+}
+
+// removalRefusal refuses the removal of the islet of entry by its person,
+// as the policy or its file forbids it (ARCHITECTURE.md 11.2); never an
+// addition whose VM was not made, which the interface then takes back. The
+// removals osixia-atoll-agent decides go by erase, not by here.
+func (s *islets) removalRefusal(entry envlist.Entry) error {
+	if entry.Unmade() {
+		return nil
+	}
+	p, named := s.policyNow(), policy.NamedIslet(entry.ID, entry.Instance, entry.Publisher, entry.PublisherIslet, true)
+	if p.RemovalRefused(named) {
+		return errors.New("Le retrait de cet îlot est interdit " + refusedBy(p, "isletRemovals", p.IsletRemovalsRefused()) + ".")
+	}
+	if entry.NoRemoval {
+		return errors.New("Le fichier de cet îlot interdit de le retirer.")
+	}
 	return nil
+}
+
+// refusedBy says who set a refusal of p: of the rule key of every islet
+// when all, else of the rules of this one (ARCHITECTURE.md 8.2).
+func refusedBy(p policy.Policy, key string, all bool) string {
+	if !all {
+		key = "islets"
+	}
+	return policy.SetBy(p.Locked, key)
 }
 
 // withoutIslet gives rules of sends that no longer name id.

@@ -68,6 +68,8 @@ type Project struct {
 	// Ephemeral asks that the islet start afresh at each opening, without
 	// backups (isletfile.Wishes).
 	Ephemeral bool `json:"ephemeral,omitempty"`
+	// Limits are what its file will forbid.
+	isletfile.Limits
 	// Install is the installation medium, and Drivers that of the Windows
 	// drivers, until the installation is done.
 	Install string `json:"install,omitempty"`
@@ -101,6 +103,7 @@ type Options struct {
 	CPUs      int    `json:"cpus"`
 	Screens   int    `json:"screens"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
+	isletfile.Limits
 	// fromKept tells that From is the folder of an image kept on this
 	// computer, not a file (Build).
 	fromKept bool
@@ -430,7 +433,7 @@ func (s *Store) New(ctx context.Context, o Options) (Project, error) {
 		return Project{}, err
 	}
 	p := Project{Slug: slug, Name: o.Name, System: o.System, MemoryMiB: o.MemoryMiB, CPUs: o.CPUs, Screens: o.Screens,
-		Ephemeral: o.Ephemeral, Install: o.Install, Drivers: o.Drivers, Created: time.Now().UTC(), Parent: base, ParentDisk: baseDisk}
+		Ephemeral: o.Ephemeral, Limits: o.Limits, Install: o.Install, Drivers: o.Drivers, Created: time.Now().UTC(), Parent: base, ParentDisk: baseDisk}
 	if err := s.save(p); err != nil {
 		return Project{}, err
 	}

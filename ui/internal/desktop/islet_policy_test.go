@@ -20,13 +20,13 @@ func TestIsletLocks(t *testing.T) {
 	a := New("", "", "", false, &environments.Simulated{}, settings.PortalCheck{})
 	a.Preferences, a.Agent, a.Settings = preferences.Load(""), &agentclient.Client{IPC: agent}, newRadios()
 	api := &API{app: a}
-	for _, rule := range []string{"microphone", "speakers", "localNetwork", "wifi", "camera", "receiveFiles", "openUrls", "multiScreen", "copies"} {
+	for _, rule := range []string{"microphone", "speakers", "localNetwork", "wifi", "camera", "receiveFiles", "openUrls", "multiScreen", "copies", "resets", "removals"} {
 		if err := api.SetIsletRule("debian", rule, false); err != nil {
 			t.Fatalf("%s: %v", rule, err)
 		}
 	}
 	got := a.isletPolicies()["debian"]
-	if want := []string{"microphone", "speakers", "localNetwork", "wifi", "camera", "receiveFiles", "openUrls", "multiScreen", "copies"}; !got.Nameable || !slices.Equal(slices.Sorted(slices.Values(got.Forbidden)), slices.Sorted(slices.Values(want))) {
+	if want := []string{"microphone", "speakers", "localNetwork", "wifi", "camera", "receiveFiles", "openUrls", "multiScreen", "copies", "resets", "removals"}; !got.Nameable || !slices.Equal(slices.Sorted(slices.Values(got.Forbidden)), slices.Sorted(slices.Values(want))) {
 		t.Fatalf("forbidden: %+v, policy %s", got, agent.policy)
 	}
 	// Only debian: the others keep their rules.
@@ -57,7 +57,7 @@ func TestIsletLocks(t *testing.T) {
 	if !slices.Equal(a.isletPolicies()["debian"].Imposed, []string{"color"}) {
 		t.Fatalf("imposed: %s", agent.policy)
 	}
-	for _, rule := range []string{"microphone", "speakers", "localNetwork", "wifi", "camera", "receiveFiles", "openUrls", "multiScreen", "copies"} {
+	for _, rule := range []string{"microphone", "speakers", "localNetwork", "wifi", "camera", "receiveFiles", "openUrls", "multiScreen", "copies", "resets", "removals"} {
 		if err := api.SetIsletRule("debian", rule, true); err != nil {
 			t.Fatalf("%s: %v", rule, err)
 		}

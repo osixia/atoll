@@ -86,6 +86,8 @@ type Prepared struct {
 	Version     string `json:"version"`
 	Ephemeral   bool   `json:"ephemeral,omitempty"`
 	Backups     bool   `json:"backups,omitempty"`
+	// Limits are those of the manifest of the new version.
+	isletfile.Limits
 	// Image and Parent are the prints of the new version and of the islet
 	// it is a layer over (ARCHITECTURE.md 12.9), spelled base before.
 	Image  string `json:"image,omitempty"`

@@ -316,8 +316,8 @@ export function EnvironmentActions({id, state, busy, run}: {id: string; state: S
     {(available || e.imported) && <EnvironmentMenu environment={e} state={state} busy={locked || opener.opening} run={run} openEverywhere={opener.openEverywhere} pauseItem={false} settings={false}>
       {e.imageName && !state.isletChangesRefused && <DropdownMenuItem disabled={locked} onSelect={() => void run(async () => { await api().AddInstance(e.id); })}><CopyPlus/>Ajouter un autre îlot {e.imageName}</DropdownMenuItem>}
       {e.imageName && !state.isletChangesRefused && !state.copyRefused?.includes(e.id) && <DropdownMenuItem disabled={copy.disabled} onSelect={copy.request}><Copy/>Faire une copie de {e.name}</DropdownMenuItem>}
-      {e.imported && e.backupable && <DropdownMenuItem variant="destructive" disabled={reset.disabled} onSelect={reset.request}><RotateCcw/>Réinitialiser…</DropdownMenuItem>}
-      {e.imported && !state.isletChangesRefused && !state.requiredHere?.includes(e.id) && <DropdownMenuItem variant="destructive" disabled={remove.disabled} onSelect={remove.request}><Trash2/>Retirer cet îlot…</DropdownMenuItem>}
+      {e.imported && e.backupable && !state.resetRefused?.includes(e.id) && <DropdownMenuItem variant="destructive" disabled={reset.disabled} onSelect={reset.request}><RotateCcw/>Réinitialiser…</DropdownMenuItem>}
+      {e.imported && !state.isletChangesRefused && !state.requiredHere?.includes(e.id) && !state.removalRefused?.includes(e.id) && <DropdownMenuItem variant="destructive" disabled={remove.disabled} onSelect={remove.request}><Trash2/>Retirer cet îlot…</DropdownMenuItem>}
     </EnvironmentMenu>}
     {opener.dialog}
     {reset.dialog}
@@ -624,9 +624,19 @@ function IsletAdministration({id, state, busy, run}: {id: string; state: State; 
   const nameable = !!state.isletPolicies?.[id]?.nameable, answering = !!state.answeringIslets?.includes(id);
   if (!e || !settingRules(state) || !nameable && !answering) return null;
   const copies = !isletForbidden(state, id, 'copies');
+  const resets = !isletForbidden(state, id, 'resets'), removals = !isletForbidden(state, id, 'removals');
+  // Refused while no rule forbids it: by its own file, which no rule lifts.
+  const resetByFile = resets && !state.isletResetsRefused && !!state.resetRefused?.includes(id);
+  const removalByFile = removals && !state.isletRemovalsRefused && !!state.removalRefused?.includes(id);
   return <SettingsSection icon={<UserCog/>} title="Administration" className="lg:col-span-2">
     {nameable && e.imageName && <SettingsRow title="Autoriser les copies" htmlFor={`${id}-copies`} whole description={`Sinon, « Faire une copie de ${e.name} » disparaît de son menu.`}>
       <Switch id={`${id}-copies`} checked={copies} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'copies', allowed))}/>
+    </SettingsRow>}
+    {nameable && e.imported && e.backupable && <SettingsRow title="Autoriser la réinitialisation" htmlFor={`${id}-resets`} whole description={resetByFile ? `Le fichier de ${e.name} l’interdit déjà, quel que soit ce réglage.` : 'Sinon, « Réinitialiser… » disparaît de son menu.'}>
+      <Switch id={`${id}-resets`} checked={resets} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'resets', allowed))}/>
+    </SettingsRow>}
+    {nameable && e.imported && <SettingsRow title="Autoriser le retrait" htmlFor={`${id}-removals`} whole description={removalByFile ? `Le fichier de ${e.name} l’interdit déjà, quel que soit ce réglage.` : 'Sinon, « Retirer cet îlot… » disparaît de son menu.'}>
+      <Switch id={`${id}-removals`} checked={removals} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'removals', allowed))}/>
     </SettingsRow>}
     {nameable && <SettingsRow title="Icône" description={`Celle de ${e.name} à l’accueil et dans ses barres.`}>
       <IsletFixLock state={state} id={id} setting="icon" what="son icône" busy={busy} run={run}/>

@@ -1,11 +1,14 @@
 package builder
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/isletfile"
 )
 
 func writeRecipe(t *testing.T, recipe string) string {
@@ -186,5 +189,17 @@ func TestEphemeralManifest(t *testing.T) {
 	}
 	if m := manifest(Project{Name: "Debian", System: "linux", Screens: 1}, PackOptions{Version: "1"}); m.Wishes.Ephemeral || !m.Wishes.Backups {
 		t.Fatalf("%+v", m.Wishes)
+	}
+}
+
+// What the recipe keeps the person from doing goes to the file.
+func TestLimitsManifest(t *testing.T) {
+	limits := isletfile.Limits{NoReset: true, NoRemoval: true}
+	if m := manifest(Project{Name: "Internet", System: "linux", Screens: 1, Limits: limits}, PackOptions{Version: "1"}); m.Wishes.Limits != limits {
+		t.Fatalf("%+v", m.Wishes)
+	}
+	var r Recipe
+	if err := json.Unmarshal([]byte(`{"noReset":true,"noRemoval":true}`), &r); err != nil || r.Limits != limits {
+		t.Fatalf("%+v, %v", r, err)
 	}
 }
