@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osixia/atoll/agent/internal/nolink"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"golang.org/x/sys/unix"
 )
@@ -172,7 +173,7 @@ func releaseSystemSlot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	in, err := unix.Openat2(unix.AT_FDCWD, systemUpdateInbox, &unix.OpenHow{Flags: unix.O_CLOEXEC | unix.O_DIRECTORY | unix.O_RDONLY, Resolve: unix.RESOLVE_NO_SYMLINKS})
+	in, err := nolink.Dir(systemUpdateInbox)
 	if err != nil {
 		return err
 	}

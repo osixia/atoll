@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/osixia/atoll/agent/internal/nolink"
 	"github.com/osixia/atoll/contracts/policy"
 	"golang.org/x/sys/unix"
 )
@@ -15,7 +16,7 @@ func writeBootTimeout(next string, computer policy.Computer) error {
 	if err := computer.Validate(); err != nil {
 		return err
 	}
-	dir, err := unix.Openat2(unix.AT_FDCWD, next, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS})
+	dir, err := nolink.Dir(next)
 	if err != nil {
 		return err
 	}
@@ -24,7 +25,7 @@ func writeBootTimeout(next string, computer policy.Computer) error {
 		if err := unix.Mkdirat(dir, name, 0755); err != nil && !errors.Is(err, unix.EEXIST) {
 			return err
 		}
-		child, err := unix.Openat2(dir, name, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV})
+		child, err := nolink.Beneath(dir, name, unix.O_RDONLY|unix.O_DIRECTORY)
 		if err != nil {
 			return err
 		}

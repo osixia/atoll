@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/osixia/atoll/agent/internal/bootchain"
+	"github.com/osixia/atoll/agent/internal/nolink"
 	"github.com/osixia/atoll/contracts/installmedia"
 )
 
@@ -525,7 +526,7 @@ func ukiPolicyKey(path string) ([]byte, error) {
 // the boot selection checks it. Run by osixia-atoll-root-lock.service,
 // with the rights the header of root, the TPM and the key of root need.
 func bindRootToPreparedSystem(ctx context.Context) error {
-	fd, err := unix.Openat2(unix.AT_FDCWD, systemUpdatePrepared, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_RDONLY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS})
+	fd, err := nolink.Dir(systemUpdatePrepared)
 	if err != nil {
 		return err
 	}

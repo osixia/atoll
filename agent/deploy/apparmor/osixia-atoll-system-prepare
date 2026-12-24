@@ -9,12 +9,14 @@
 # repository and the deployments of the system, its boot directory, the
 # version downloaded and the policy, read; neither the key of root, nor the
 # EFI partition, nor the state of the people.
+#
+# mediate_deleted: see osixia-atoll-agent, for the files ostree links.
 
 abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-system-prepare flags=(complain, attach_disconnected) {
+profile osixia-atoll-system-prepare flags=(complain, attach_disconnected, mediate_deleted) {
   #include <abstractions/base>
 
   # The capabilities of its unit (CapabilityBoundingSet=), no other.

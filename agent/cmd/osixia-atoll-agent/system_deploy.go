@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/osixia/atoll/agent/internal/nolink"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -67,10 +68,7 @@ func inboxSource(dir int) systemSource {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		fd, err := unix.Openat2(dir, name, &unix.OpenHow{
-			Flags:   unix.O_CLOEXEC | unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOCTTY,
-			Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
-		})
+		fd, err := nolink.Beneath(dir, name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY)
 		if err != nil {
 			return nil, err
 		}
@@ -104,9 +102,7 @@ func prepareSystemUpdate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	in, err := unix.Openat2(unix.AT_FDCWD, systemUpdateInbox, &unix.OpenHow{
-		Flags: unix.O_CLOEXEC | unix.O_DIRECTORY | unix.O_RDONLY, Resolve: unix.RESOLVE_NO_SYMLINKS,
-	})
+	in, err := nolink.Dir(systemUpdateInbox)
 	if err != nil {
 		return err
 	}

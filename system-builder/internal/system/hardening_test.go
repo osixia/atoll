@@ -52,14 +52,16 @@ func TestHardenedMounts(t *testing.T) {
 	if seen["usr/lib/systemd/system/local-fs.target.wants/"+varOptionsUnit].Link != "../"+varOptionsUnit {
 		t.Error("/var options not started")
 	}
-	unit = seen["usr/lib/systemd/system/"+varInstallUnit].Content
-	for _, line := range []string{"ExecStart=/usr/bin/mount -o bind,nosuid,nodev,noexec /var /var\n", "Before=local-fs.target\n", "ConditionKernelCommandLine=" + InstallFlag + "\n"} {
+	unit = seen["usr/lib/systemd/system/"+installMountsUnit].Content
+	for _, line := range []string{"ExecStart=/usr/bin/mount -o bind,nosuid,nodev,noexec /var /var\n",
+		"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /tmp\n", "ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /dev/shm\n",
+		"RequiresMountsFor=/tmp /dev/shm\n", "Before=local-fs.target\n", "ConditionKernelCommandLine=" + InstallFlag + "\n"} {
 		if !strings.Contains(unit, line) {
-			t.Errorf("/var of the installation: %q missing", line)
+			t.Errorf("mounts of the installation: %q missing", line)
 		}
 	}
-	if seen["usr/lib/systemd/system/local-fs.target.wants/"+varInstallUnit].Link != "../"+varInstallUnit {
-		t.Error("/var options of the installation not started")
+	if seen["usr/lib/systemd/system/local-fs.target.wants/"+installMountsUnit].Link != "../"+installMountsUnit {
+		t.Error("mounts of the installation not started")
 	}
 	for _, u := range procGroupUnits {
 		if seen["usr/lib/systemd/system/"+u+".d/osixia-atoll-proc.conf"].Content != "[Service]\nSupplementaryGroups=osixia-atoll-proc\n" {

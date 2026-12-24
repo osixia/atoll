@@ -53,10 +53,11 @@ const varOptionsUnit = "osixia-atoll-var-options.service"
 // options are not those of /var, and whose tmp every account can write.
 const varStateroot = "/sysroot/ostree/deploy/" + OS + "/var"
 
-// varInstallUnit gives /var the same options in the system of the
-// installation, where it is a directory of the overlay in memory: mounted on
-// itself.
-const varInstallUnit = "osixia-atoll-var-install.service"
+// installMountsUnit gives the same options in the system of the
+// installation, which has no fstab, to what every account can write: /var, a
+// directory of the overlay in memory, mounted on itself, /tmp and /dev/shm,
+// which systemd mounts without noexec.
+const installMountsUnit = "osixia-atoll-install-mounts.service"
 
 // maskedUnits are what the system never runs: apt, which the computer never
 // runs (ARCHITECTURE.md 13.3), its timers fetching lists for nothing; the
@@ -114,13 +115,15 @@ func hardenedFiles() []treeFile {
 			"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /var\n" +
 			"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec " + varStateroot + "\n"},
 		{Path: "usr/lib/systemd/system/local-fs.target.wants/" + varOptionsUnit, Link: "../" + varOptionsUnit},
-		{Path: "usr/lib/systemd/system/" + varInstallUnit, Content: "[Unit]\n" +
-			"Description=Mount /var of the installation without devices, setuid programs nor programs\n" +
-			"DefaultDependencies=no\nAfter=systemd-remount-fs.service\nBefore=local-fs.target\n" +
+		{Path: "usr/lib/systemd/system/" + installMountsUnit, Content: "[Unit]\n" +
+			"Description=Mount what every account writes, in the installation, without devices, setuid programs nor programs\n" +
+			"DefaultDependencies=no\nRequiresMountsFor=/tmp /dev/shm\nAfter=systemd-remount-fs.service\nBefore=local-fs.target\n" +
 			"ConditionKernelCommandLine=" + InstallFlag + "\n\n" +
 			"[Service]\nType=oneshot\nRemainAfterExit=yes\n" +
-			"ExecStart=/usr/bin/mount -o bind,nosuid,nodev,noexec /var /var\n"},
-		{Path: "usr/lib/systemd/system/local-fs.target.wants/" + varInstallUnit, Link: "../" + varInstallUnit},
+			"ExecStart=/usr/bin/mount -o bind,nosuid,nodev,noexec /var /var\n" +
+			"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /tmp\n" +
+			"ExecStart=/usr/bin/mount -o remount,bind,nosuid,nodev,noexec /dev/shm\n"},
+		{Path: "usr/lib/systemd/system/local-fs.target.wants/" + installMountsUnit, Link: "../" + installMountsUnit},
 		// No name resolution by LLMNR nor multicast DNS on the computer's
 		// links, which answer and ask on the local network.
 		{Path: "usr/lib/systemd/resolved.conf.d/90-osixia-atoll.conf", Content: "[Resolve]\nLLMNR=no\nMulticastDNS=no\n"},

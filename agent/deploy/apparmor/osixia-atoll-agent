@@ -20,12 +20,16 @@
 # outside of it, has there a path AppArmor cannot follow to the root, and it
 # refuses such a path even in complain mode, unlike all the rest. With the
 # flag, the path is read from the root and the rules below apply to it.
+#
+# mediate_deleted: ostree writes a file without a name, then links it. Without
+# the flag, AppArmor finds no path for it and refuses the link, even in
+# complain mode. With it, the rules below apply to the path of the file.
 
 abi <abi/4.0>,
 
 #include <tunables/global>
 
-profile osixia-atoll-agent flags=(complain, attach_disconnected) {
+profile osixia-atoll-agent flags=(complain, attach_disconnected, mediate_deleted) {
   #include <abstractions/base>
   #include <abstractions/nameservice>
   #include <abstractions/openssl>

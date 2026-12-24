@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/isletupdate"
+	"github.com/osixia/atoll/agent/internal/nolink"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"golang.org/x/sys/unix"
 )
@@ -160,7 +161,7 @@ func systemBootEntry(ctx context.Context, selecting bool) error {
 	if b.From != "" {
 		return systemReturnEntry(ctx, b)
 	}
-	fd, err := unix.Openat2(unix.AT_FDCWD, systemUpdatePrepared, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_RDONLY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS})
+	fd, err := nolink.Dir(systemUpdatePrepared)
 	if err != nil {
 		return err
 	}
