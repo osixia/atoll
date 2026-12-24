@@ -4,8 +4,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"os"
+	"regexp"
 	"runtime"
-	"strings"
 	"syscall"
 
 	"github.com/osixia/atoll/contracts/isletarch"
@@ -40,6 +40,20 @@ func manifestRunsHere(m isletfile.Manifest) error {
 	return checkIsletExecution(m.System, m.Architecture)
 }
 
+// nativeMachine and fallbackMachine are the machines of the models of
+// isletdomain, with their version, as libvirt writes them back in place of
+// the « q35 » and « virt » it is given: « pc-q35-10.0 », or « pc-q35-noble »
+// where a distribution has its own.
+var (
+	nativeMachine   = regexp.MustCompile(`^pc-q35-[a-z0-9][a-z0-9.+-]*$`)
+	fallbackMachine = regexp.MustCompile(`^virt-[a-z0-9][a-z0-9.+-]*$`)
+)
+
+// managedXMLArchitecture refuses an islet that does not have the model
+// isletdomain writes: its type, its architecture, and its machine with its
+// version, which it keeps across the versions of QEMU (ARCHITECTURE.md 13.3,
+// « Compatibilité avec l’OS »). Without the version, a next QEMU would
+// change the hardware its system sees.
 func managedXMLArchitecture(raw []byte, architecture string) error {
 	var d struct {
 		Type string `xml:"type,attr"`
@@ -57,10 +71,10 @@ func managedXMLArchitecture(raw []byte, architecture string) error {
 		return err
 	}
 	if isletarch.Effective(architecture) == "arm64" {
-		if d.Type != "qemu" || d.OS.Type.Arch != "aarch64" || d.OS.Type.Machine != "virt" && !strings.HasPrefix(d.OS.Type.Machine, "virt-") || d.CPU.Model != "cortex-a72" {
+		if d.Type != "qemu" || d.OS.Type.Arch != "aarch64" || !fallbackMachine.MatchString(d.OS.Type.Machine) || d.CPU.Model != "cortex-a72" {
 			return errors.New("unexpected fallback islet model")
 		}
-	} else if d.OS.Type.Arch != "" && (d.Type != "kvm" || d.OS.Type.Arch != "x86_64") {
+	} else if d.Type != "kvm" || d.OS.Type.Arch != "x86_64" || !nativeMachine.MatchString(d.OS.Type.Machine) {
 		return errors.New("unexpected native islet model")
 	}
 	return nil

@@ -78,7 +78,7 @@ esac
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.write(uuid+".xml", definition)
+		f.write(uuid+".xml", asLibvirt(definition))
 		f.write(uuid+".name", agentipc.EnvironmentDomain(entry.ID))
 		f.write(uuid+".state", "1")
 		d := &managedIslet{uuid: uuid, owner: "alice", tap: tap, mac: mac, network: true, display: &isletPilotDisplay{hypervisorUID: uint32(64001 + i)}}
