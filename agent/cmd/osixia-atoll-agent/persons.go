@@ -129,6 +129,9 @@ type persons struct {
 	// not ended (mdm_addition.go), "" for none: her place and her
 	// identifier are kept for her, so that it can always end.
 	expected string
+	// drawn is told, with mu held, the identifiers an import drew, before
+	// anything is prepared under them (applyKeptPeople); nil for nothing.
+	drawn func(ids []string) error
 	// accounts: each person has their own Linux account, on our ISO
 	// (GiveAccounts), whose number is given when they are added; published
 	// tells the system of an account given (person_account.go).
@@ -390,13 +393,14 @@ func (p *persons) freshID() (string, error) {
 
 // room refuses entries the computer has no place for (errPersonsFull) or,
 // on our ISO, no account number (errNoAccountLeft), those of the person
-// expected kept; with p.mu held.
-func (p *persons) room(entries ...*personEntry) error {
+// expected kept, the people leaving for them (replace) not counted; with
+// p.mu held.
+func (p *persons) room(leaving []*personEntry, entries ...*personEntry) error {
 	n := len(entries)
 	if p.expected != "" && p.find(p.expected) == nil && !slices.ContainsFunc(entries, func(e *personEntry) bool { return e.ID == p.expected }) {
 		n++
 	}
-	if len(p.f.People)+n > maxPersons {
+	if len(p.f.People)-len(leaving)+n > maxPersons {
 		return errPersonsFull
 	}
 	if p.accounts && max(p.f.NextUID, personUIDFirst)+n-1 > personUIDLast {
@@ -409,9 +413,46 @@ func (p *persons) room(entries ...*personEntry) error {
 // person is added: each identifier valid, of no one here nor removed, nor
 // twice; each takes her account, on our ISO; all are kept together, then
 // their accounts published. On a failure, none is kept.
-func (p *persons) insert(entries ...*personEntry) error {
-	if err := p.room(entries...); err != nil {
+func (p *persons) insert(entries ...*personEntry) error { return p.replace(nil, entries...) }
+
+// onDrawn sets drawn.
+func (p *persons) onDrawn(f func(ids []string) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.drawn = f
+}
+
+// replaceable gives the people that those of an organization file, or of an
+// enrollment, take the place of (ARCHITECTURE.md 6.0): the unnamed person
+// of a new computer and the people of the files before, but those of the
+// import operation; with p.mu held.
+func (p *persons) replaceable(operation string) []*personEntry {
+	var leaving []*personEntry
+	for _, e := range p.f.People {
+		if e.ImportID == "" && e.Name == "" || p.ofFile(e) && (operation == "" || !strings.HasPrefix(e.ImportID, operation+":")) {
+			leaving = append(leaving, e)
+		}
+	}
+	return leaving
+}
+
+// replace is insert, the people leaving, none of whom started, removed for
+// the entries (RemoveForFile) in the same write: at no moment is there
+// more than maxPersons, nor no one. On a failure, all stay as they were.
+func (p *persons) replace(leaving []*personEntry, entries ...*personEntry) error {
+	if err := p.room(leaving, entries...); err != nil {
 		return err
+	}
+	for _, e := range leaving {
+		if e.Start != nil && e.Start.Welcomed {
+			return errPersonUnknown
+		}
+	}
+	if len(leaving) != 0 && len(p.f.People)-len(leaving)+len(entries) == 0 {
+		return errPersonUnknown
+	}
+	if len(p.f.Removed)+len(leaving) > 1024 {
+		return errRemovedFull
 	}
 	seen := map[string]bool{}
 	for _, e := range entries {
@@ -420,17 +461,31 @@ func (p *persons) insert(entries ...*personEntry) error {
 		}
 		seen[e.ID] = true
 	}
-	previous, next := len(p.f.People), p.f.NextUID
+	before := p.f
+	before.Removed, before.FileRemoved = maps.Clone(p.f.Removed), maps.Clone(p.f.FileRemoved)
+	before.RemovedAccounts, before.RemovedLinuxAccounts = maps.Clone(p.f.RemovedAccounts), maps.Clone(p.f.RemovedLinuxAccounts)
 	for _, e := range entries {
 		if err := p.giveAccount(e); err != nil {
-			p.f.NextUID = next
+			p.f = before
 			return err
 		}
 	}
-	p.f.People = append(p.f.People, entries...)
+	stay := slices.DeleteFunc(slices.Clone(p.f.People), func(e *personEntry) bool { return slices.Contains(leaving, e) })
+	p.f.People = append(stay, entries...)
+	for _, e := range leaving {
+		p.recordRemoved(e)
+		if p.f.FileRemoved == nil {
+			p.f.FileRemoved = map[string]bool{}
+		}
+		p.f.FileRemoved[e.ID] = true
+	}
 	if err := p.save(); err != nil {
-		p.f.People, p.f.NextUID = p.f.People[:previous], next
+		p.f = before
 		return err
+	}
+	if slices.ContainsFunc(leaving, func(e *personEntry) bool { return e.ID == p.Current() }) {
+		p.setCurrent("")
+		p.fromTicket = false
 	}
 	for _, e := range entries {
 		p.publishAccount(e)
@@ -730,7 +785,7 @@ func (p *persons) Expect(id string) error {
 	case !validPersonID(id):
 		return errPersonUnknown
 	}
-	if err := p.room(&personEntry{ID: id}); err != nil {
+	if err := p.room(nil, &personEntry{ID: id}); err != nil {
 		return err
 	}
 	p.expected = id
@@ -752,9 +807,31 @@ func (p *persons) Enrolled(id string) bool {
 	return e != nil && e.MDM
 }
 
-// AddDefault adds the unnamed person a computer starts with, once the
-// people of an organization file are to go and none other stays.
-func (p *persons) AddDefault() (string, error) { return p.add(&personEntry{}) }
+// RestoreDefault brings back the unnamed person a computer starts with, in
+// place of the people of an organization file, in the same write.
+func (p *persons) RestoreDefault() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	leaving := p.replaceable("")
+	unnamed := func(e *personEntry) bool { return e.ImportID == "" && e.Name == "" }
+	var entries []*personEntry
+	if slices.ContainsFunc(leaving, unnamed) {
+		leaving = slices.DeleteFunc(leaving, unnamed)
+	} else {
+		id, err := p.freshID()
+		if err != nil {
+			return err
+		}
+		entries = append(entries, &personEntry{ID: id})
+	}
+	if len(leaving)+len(entries) == 0 {
+		return nil
+	}
+	if err := p.replace(leaving, entries...); err != nil {
+		return err
+	}
+	return syncTransferDirectory(filepath.Dir(p.path))
+}
 
 // RemoveForFile removes id, a person no one started, for the people of
 // another organization file, before anything of anyone is served: at the

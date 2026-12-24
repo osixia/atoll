@@ -405,8 +405,29 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 			fresh = append(fresh, &personEntry{})
 		}
 	}
-	if err := p.room(fresh...); err != nil {
+	// The people of an organization file take the place of those there.
+	var leaving []*personEntry
+	if slices.Contains(p.f.FileImports, operation) {
+		leaving = p.replaceable(operation)
+	}
+	if err := p.room(leaving, fresh...); err != nil {
 		return err
+	}
+	for _, e := range fresh {
+		id, err := p.freshID()
+		if err != nil {
+			return err
+		}
+		e.ID = id
+	}
+	if p.drawn != nil {
+		ids := make([]string, 0, len(fresh))
+		for _, e := range fresh {
+			ids = append(ids, e.ID)
+		}
+		if err := p.drawn(ids); err != nil {
+			return err
+		}
 	}
 	entries := make([]*personEntry, 0, len(from))
 	for _, person := range from {
@@ -417,10 +438,7 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 		if importID != "" && slices.ContainsFunc(p.f.People, func(e *personEntry) bool { return e.ImportID == importID }) {
 			continue
 		}
-		id, err := p.freshID()
-		if err != nil {
-			return err
-		}
+		id := fresh[len(entries)].ID
 		// On a computer an MDM manages, she holds a copy of the rules of
 		// the MDM of the person copied, if it checks here.
 		if _, err := store.ImportPersonFrom(id, person.Policy, person.MDM); err != nil {
@@ -440,7 +458,13 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 	if err := beforePublish(ids); err != nil {
 		return err
 	}
-	return p.insert(entries...)
+	if err := p.replace(leaving, entries...); err != nil {
+		return err
+	}
+	if len(leaving) == 0 {
+		return nil
+	}
+	return syncTransferDirectory(filepath.Dir(p.path))
 }
 
 func (t *policyTransfer) options() *agentv1.TransferSelection {

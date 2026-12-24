@@ -13,6 +13,8 @@ import (
 
 var errPersonOpen = errors.New("Cette personne est ouverte en ce moment. Redémarrez l’ordinateur et choisissez une autre personne avant de la supprimer.")
 
+var errRemovedFull = errors.New("La liste des personnes supprimées est pleine. Contactez l’assistance.")
+
 // wasRemoved is called with p.mu held. Tombstones prevent an interrupted import
 // repair from reintroducing a deliberately removed local identity.
 func (p *persons) wasRemoved(id string) bool { _, ok := p.f.Removed[id]; return ok }
@@ -41,27 +43,11 @@ func (p *persons) markRemoved(id string) error {
 		return errors.New("Conservez au moins une personne sur cet ordinateur.")
 	}
 	if len(p.f.Removed) >= 1024 {
-		return errors.New("La liste des personnes supprimées est pleine. Contactez l’assistance.")
+		return errRemovedFull
 	}
-	old := p.f.People
-	uid, linux := p.find(id).UID, p.find(id).LinuxAccount
+	old, e := p.f.People, p.find(id)
 	p.f.People = slices.DeleteFunc(slices.Clone(old), func(e *personEntry) bool { return e.ID == id })
-	if p.f.Removed == nil {
-		p.f.Removed = map[string]bool{}
-	}
-	p.f.Removed[id] = true
-	if uid != 0 {
-		if p.f.RemovedAccounts == nil {
-			p.f.RemovedAccounts = map[string]int{}
-		}
-		p.f.RemovedAccounts[id] = uid
-	}
-	if linux != 0 {
-		if p.f.RemovedLinuxAccounts == nil {
-			p.f.RemovedLinuxAccounts = map[string]int{}
-		}
-		p.f.RemovedLinuxAccounts[id] = linux
-	}
+	p.recordRemoved(e)
 	if err := p.save(); err != nil {
 		p.f.People = old
 		delete(p.f.Removed, id)
@@ -71,6 +57,28 @@ func (p *persons) markRemoved(id string) error {
 	}
 	return syncTransferDirectory(filepath.Dir(p.path))
 }
+
+// recordRemoved keeps that e was removed and what of hers is to clean, with
+// p.mu held; the caller saves.
+func (p *persons) recordRemoved(e *personEntry) {
+	if p.f.Removed == nil {
+		p.f.Removed = map[string]bool{}
+	}
+	p.f.Removed[e.ID] = true
+	if e.UID != 0 {
+		if p.f.RemovedAccounts == nil {
+			p.f.RemovedAccounts = map[string]int{}
+		}
+		p.f.RemovedAccounts[e.ID] = e.UID
+	}
+	if e.LinuxAccount != 0 {
+		if p.f.RemovedLinuxAccounts == nil {
+			p.f.RemovedLinuxAccounts = map[string]int{}
+		}
+		p.f.RemovedLinuxAccounts[e.ID] = e.LinuxAccount
+	}
+}
+
 func (p *persons) pendingRemovals() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
