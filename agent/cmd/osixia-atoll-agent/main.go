@@ -1670,6 +1670,8 @@ func main() {
 		computer: func() bool { return computerKeyFiles() != nil },
 	}
 	vaultChanged := func() {
+		// First: closed, an exchange under way is cut at once.
+		mdm.followSpace(func() bool { return spaceOpen() && !locked() })
 		owner := person()
 		if locked() {
 			owner = ""
@@ -1695,7 +1697,6 @@ func main() {
 			}
 		}
 		leaving.wake()
-		mdm.spaceMoved(spaceOpen() && !locked())
 		stateChanges.bump()
 		hostNetwork.Wake()
 		hostBluetooth.Wake()
