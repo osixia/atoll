@@ -398,24 +398,33 @@ func (m *Manager) Run(ctx context.Context) {
 }
 
 func (m *Manager) start(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, PlanTime)
-	defer cancel()
 	if err := sysvm.VerifyImage(m.Config.Kernel, m.Config.Initramfs); err != nil {
 		return err
 	}
 	if err := m.Links(ctx); err != nil {
 		return err
 	}
+	if err := sysvm.Publish(ctx, m.Prepare, sysvm.FirewallAccount); err != nil {
+		return err
+	}
+	// Its own time: on a slow or busy computer, what comes before would leave
+	// too little, at each try. Not longer, Block waits for this lock.
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, PlanTime)
+	defer cancel()
 	unlock, err := m.control.Lock(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	_, _ = m.Virsh(ctx, nil, "destroy", m.Config.Name)
-	err = sysvm.Create(ctx, m.Virsh, m.Prepare, sysvm.FirewallAccount, DomainXML(m.Config))
+	err = sysvm.CreateAs(ctx, m.Virsh, sysvm.FirewallAccount, DomainXML(m.Config))
 	// libvirt/QEMU may have touched link state at creation. No plan has
 	// been sent to this fresh VM yet; reassert quarantine before binding it.
-	return errors.Join(err, m.closeAgain(ctx))
+	// In a time of its own, the start having perhaps used up its.
+	cut, stop := context.WithTimeout(context.WithoutCancel(parent), CutTime)
+	defer stop()
+	return errors.Join(err, m.closeAgain(cut))
 }
 
 // follow connects to the port of the running VM, gives it the latest plan

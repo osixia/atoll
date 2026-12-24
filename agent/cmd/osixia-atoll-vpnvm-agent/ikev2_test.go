@@ -540,3 +540,51 @@ func TestIKEv2ByComputer(t *testing.T) {
 		}
 	}
 }
+
+// A tunnel refused, not tried again, does not keep its address from the one
+// its server gives it to; both up, the first keeps it.
+func TestIKEAddressOfTunnelDown(t *testing.T) {
+	swanctlDir = t.TempDir()
+	var mu sync.Mutex
+	var sas []*viciSection
+	var ran []string
+	v := &tunnels{changed: make(chan struct{}, 1), forget: func([]netip.Addr) error { return nil }}
+	v.command = func(_, _ string, args ...string) (string, error) {
+		ran = append(ran, strings.Join(args, " "))
+		return "", nil
+	}
+	v.vici = fakeCharon(t, func() []*viciSection { mu.Lock(); defer mu.Unlock(); return sas })
+	a, b := ikeTunnel(), ikeTunnel()
+	b.Id, b.LocalAddress = "ffffffffffff", "10.203.255.18"
+	a.Dns, b.Dns, a.DnsSource, b.DnsSource = nil, nil, "", ""
+	if err := v.apply(&vpnvmv1.Config{Tunnels: []*vpnvmv1.Tunnel{a, b}}); err != nil {
+		t.Fatal(err)
+	}
+	status := func(up ...*vpnvmv1.Tunnel) (bool, bool) {
+		mu.Lock()
+		sas = nil
+		for _, u := range up {
+			sas = append(sas, listSA("t"+u.Id, "ESTABLISHED", "10.8.0.12", "t"+u.Id, "INSTALLED"))
+		}
+		mu.Unlock()
+		s := v.status().GetStatus().Tunnels
+		return s[0].LatestHandshake != 0, s[1].LatestHandshake != 0
+	}
+	if first, second := status(a, b); !first || second {
+		t.Fatal("one address for two tunnels", first, second)
+	}
+	// Down, nothing is changed: it is to find its address again.
+	if status(); v.given[a.Id] == "" {
+		t.Fatal("address of a tunnel down taken off")
+	}
+	v.setFailure(a.Id, vpnvmv1.TunnelFailure_TUNNEL_FAILURE_REFUSED)
+	ran = nil
+	if first, second := status(b); first || !second || v.given[a.Id] != "" {
+		t.Fatal("address of a tunnel down kept from another", first, second, v.given)
+	}
+	flushed := slices.Index(ran, "address flush dev "+vpnvm.Interface(a.Id))
+	added := slices.Index(ran, "address add 10.8.0.12/32 dev "+vpnvm.Interface(b.Id))
+	if flushed < 0 || added < flushed {
+		t.Fatal(ran)
+	}
+}

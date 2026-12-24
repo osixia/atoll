@@ -2,6 +2,7 @@ package environments
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 )
@@ -48,5 +49,15 @@ func TestCloseNotFollowedThenForced(t *testing.T) {
 	}
 	if s := statusOf(m, "debian"); s.Stuck || s.State != StateOff {
 		t.Fatalf("after a forced close: %+v, want off", s)
+	}
+}
+
+// The time of a close over, the islet may be forced; a close given up, not.
+func TestNotClosed(t *testing.T) {
+	if err := notClosed("debian", context.DeadlineExceeded); !errors.Is(err, ErrNotClosed) {
+		t.Fatal(err)
+	}
+	if err := notClosed("debian", context.Canceled); errors.Is(err, ErrNotClosed) || !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

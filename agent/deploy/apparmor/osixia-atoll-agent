@@ -73,6 +73,7 @@ profile osixia-atoll-agent flags=(complain, attach_disconnected, mediate_deleted
   /usr/libexec/osixia-atoll/file-relay-root/ r,
   /usr/lib/osixia-atoll/** r,
   /usr/share/osixia-atoll/** r,
+  /usr/share/iproute2/** r,
   /usr/lib/displaylink-driver/DisplayLinkManager r,
   /usr/bin/qemu-system-aarch64 r,
   /usr/share/AAVMF/** r,
@@ -94,6 +95,8 @@ profile osixia-atoll-agent flags=(complain, attach_disconnected, mediate_deleted
   /usr/bin/systemd-analyze ix,
   /usr/bin/journalctl ix,
   /usr/bin/id ix,
+  # The same, where the distribution has it in Rust (Ubuntu).
+  /usr/lib/cargo/bin/coreutils/id ix,
   /usr/bin/getent ix,
   /usr/bin/qemu-img ix,
   /usr/bin/fsverity ix,
@@ -134,7 +137,7 @@ profile osixia-atoll-agent flags=(complain, attach_disconnected, mediate_deleted
   /etc/systemd/journald.conf.d/.osixia-atoll-retention-* rw,
   /run/NetworkManager/conf.d/{,**} rw,
   /run/systemd/timesyncd.conf.d/{,**} rw,
-  /run/userdb/{,**} rw,
+  /run/userdb/{,**} rwl,
 
   # Its state and its run directory; the directories of the people, the
   # images of the islets, the spaces and the portal.

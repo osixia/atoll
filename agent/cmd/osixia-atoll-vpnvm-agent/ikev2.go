@@ -622,6 +622,21 @@ func (t *tunnels) ikeStatuses(tunnels []*vpnvmv1.Tunnel) map[string]int64 {
 	if err != nil {
 		return latest
 	}
+	// A tunnel down keeps its address, to find it again; not once the server
+	// gives it to another.
+	taken := map[string]bool{}
+	for _, tunnel := range tunnels {
+		if sa := sas[ikeName(tunnel)]; ikeKind(tunnel) && sa.up {
+			taken[sa.vip] = true
+		}
+	}
+	for i, tunnel := range tunnels {
+		if given := t.given[tunnel.Id]; ikeKind(tunnel) && given != "" && !sas[ikeName(tunnel)].up && taken[given] {
+			if err := t.closeIKE(tunnel, i); err != nil {
+				log.Printf("tunnel %s: address %s not taken off: %v", tunnel.Id, given, err)
+			}
+		}
+	}
 	for i, tunnel := range tunnels {
 		sa, ok := sas[ikeName(tunnel)]
 		if !ikeKind(tunnel) || !ok || !sa.up || sa.vip == "" {

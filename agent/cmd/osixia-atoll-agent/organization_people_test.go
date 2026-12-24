@@ -528,3 +528,25 @@ func TestOrganizationFilePeopleCut(t *testing.T) {
 		c.whole("ended", namesOf(people))
 	})
 }
+
+// Asked again after a write not known to last, the registry is not told
+// kept until its directory is synchronised.
+func TestRegistryRetrySyncs(t *testing.T) {
+	c := newFilledComputer(t)
+	if err := c.use(c.file(filePeople("Paul", 1)...)); err != nil {
+		t.Fatal(err)
+	}
+	former, failure := syncDirectory, errors.New("disk still failing")
+	t.Cleanup(func() { syncDirectory = former })
+	syncDirectory = func(string) error { return failure }
+	if err := c.tr.people.RestoreDefault(); !errors.Is(err, errRegistrySync) {
+		t.Fatal(err)
+	}
+	if err := c.tr.people.RestoreDefault(); !errors.Is(err, failure) {
+		t.Fatalf("told kept: %v", err)
+	}
+	syncDirectory = former
+	if err := c.tr.people.RestoreDefault(); err != nil {
+		t.Fatal(err)
+	}
+}

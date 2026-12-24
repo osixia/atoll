@@ -297,9 +297,10 @@ export function EthernetDevices({state, busy, run, rows = false}: {state: State;
     <Group className={cn(!rows && 'gap-2')}>
       {state.ethernet.map((device, i) => {
         // What the port asks first: an account the network refused, a
-        // fixed address that does not let out, or no address at all.
-        const ask: WiredKind | null = !device.canConfigure || !device.enabled || !device.carrier ? null
-          : device.refused && !device.certificate ? 'login' : !device.connected && device.noAddress ? (device.asksLogin ? 'login' : 'address') : null;
+        // fixed address that does not let out, or no address at all. Nothing
+        // for the certificate of the computer: neither would help.
+        const ask: WiredKind | null = !device.canConfigure || !device.enabled || !device.carrier || device.certificate ? null
+          : device.refused ? 'login' : !device.connected && device.noAddress ? (device.asksLogin ? 'login' : 'address') : null;
         return <Item key={device.name} variant="outline" size="sm" className={cn('group/network flex-wrap', !rows && device.connected && !device.unreachable && 'border-primary')}>
           <ItemMedia className={cn('[&_svg]:size-4', !device.connected && 'text-muted-foreground', rows && device.connected && !device.unreachable && 'text-primary')}><EthernetPort/></ItemMedia>
           <ItemContent>

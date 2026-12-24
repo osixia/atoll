@@ -89,9 +89,14 @@ func runsAs(definition string, a Account) error {
 // prepare has published it. Without its account, the VM does not start: it
 // never falls back to that of another.
 func Create(ctx context.Context, virsh func(context.Context, []byte, ...string) ([]byte, error), prepare func(context.Context, Account) error, a Account, definition string) error {
-	if err := runsAs(definition, a); err != nil {
+	if err := Publish(ctx, prepare, a); err != nil {
 		return err
 	}
+	return CreateAs(ctx, virsh, a, definition)
+}
+
+// Publish has prepare publish the account a.
+func Publish(ctx context.Context, prepare func(context.Context, Account) error, a Account) error {
 	if prepare == nil {
 		return errors.New("account of the system VM not prepared")
 	}
@@ -99,6 +104,15 @@ func Create(ctx context.Context, virsh func(context.Context, []byte, ...string) 
 	defer cancel()
 	if err := prepare(bounded, a); err != nil {
 		return fmt.Errorf("account %s: %w", a.Name, err)
+	}
+	return nil
+}
+
+// CreateAs starts the system VM of definition under the account a, published
+// before (Publish).
+func CreateAs(ctx context.Context, virsh func(context.Context, []byte, ...string) ([]byte, error), a Account, definition string) error {
+	if err := runsAs(definition, a); err != nil {
+		return err
 	}
 	_, err := virsh(ctx, []byte(definition), "create", "/dev/stdin")
 	return err

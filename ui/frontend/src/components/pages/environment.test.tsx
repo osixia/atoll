@@ -92,6 +92,13 @@ test('the administrator allows or forbids to reset and to remove one islet, each
     view.rerender(page(nameable([])));
     assert.equal(toggle('removals')?.getAttribute('aria-checked'), 'true');
     assert.doesNotMatch(text(), /Le fichier de Travail/);
+    // Refused to every islet: off and greyed, its own file aside.
+    view.rerender(page({...byFile, isletRemovalsRefused: true}));
+    assert.equal(toggle('removals')?.getAttribute('aria-checked'), 'false');
+    assert.equal(toggle('removals')?.disabled, true);
+    assert.equal(toggle('resets')?.disabled, false);
+    assert.match(text(), /Interdit pour tous les îlots par l’administrateur/);
+    assert.doesNotMatch(text(), /Le fichier de Travail/);
   } finally { view.unmount(); delete window.go; }
 });
 

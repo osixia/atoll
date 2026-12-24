@@ -68,6 +68,10 @@ test('a cable that recognises the computer never asks for an account', () => {
     assert.ok(button('Saisir l’identifiant'));
     view.rerender(panel(true));
     assert.ok(!button('Saisir l’identifiant'));
+    // Nor for a fixed address, which would not help.
+    Object.assign(port, {noAddress: true});
+    view.rerender(panel(true));
+    assert.ok(!button('Saisir une adresse fixe') && button('Se connecter'));
   } finally { view.unmount(); }
 });
 

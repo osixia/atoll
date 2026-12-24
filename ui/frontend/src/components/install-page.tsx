@@ -466,9 +466,9 @@ const offAfter = 15;
 // Longer when the end also warns of a weaker protection, to read it
 // (offAfter of osixia-atoll-install).
 const offAfterWarning = 60;
-function OffCountdown({left, restart}: {left: number; restart?: boolean}) {
+function OffCountdown({left, after = offAfter, restart}: {left: number; after?: number; restart?: boolean}) {
   const does = restart ? 'redémarre' : 's’éteint';
-  return <p className={cn('mt-6 flex items-center justify-center gap-2.5 text-[15px] text-muted-foreground tabular-nums', fadeIn)} aria-label={`L’ordinateur ${does} dans ${offAfter} secondes.`}>
+  return <p className={cn('mt-6 flex items-center justify-center gap-2.5 text-[15px] text-muted-foreground tabular-nums', fadeIn)} aria-label={`L’ordinateur ${does} dans ${after} secondes.`}>
     <Clock aria-hidden className="size-4 shrink-0"/>
     {left > 0 ? `L’ordinateur ${does} dans ${left} s.` : restart ? 'Redémarrage…' : 'Extinction…'}
   </p>;
@@ -522,7 +522,8 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
   // With an organisation file only, and never for a repair.
   const warning = install.organization && !install.strong && !repaired
     ? <WeakerProtection done={phase === 'done'} diskMissing={install.authenticatedDiskMissing} className={phase === 'done' ? 'mt-8' : undefined}/> : null;
-  const left = useOffCountdown(phase === 'done', warning ? offAfterWarning : offAfter);
+  const after = warning ? offAfterWarning : offAfter;
+  const left = useOffCountdown(phase === 'done', after);
   return <Bare view={view} organization={view.organization} shutdown={phase === 'stopped'} setView={setView}>
     <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-auto px-10 pb-16">
       <div className="my-auto flex w-full flex-col items-center"><StartPanel ref={screen} className="max-w-4xl">
@@ -533,7 +534,7 @@ function Alone({view, setView, install, live}: {view: VaultView; setView: (v: Va
           : phase === 'done' ? <Done fileKey={install.fileKey} left={left} repaired={repaired} restart={restart} powerOff={live?.powerOff} warning={warning}/>
           : phase === 'repair' ? <Repair secureBootOff={install.secureBootOff} choose={live ? live.repair : async again => { if (again) { setFixed(true); setPhase('done'); } return ''; }} powerOff={live?.powerOff}/>
           : <Installing percent={install.percent} exportPercent={install.exportPercent} protectPercent={install.protectPercent} protectMinutes={install.protectMinutes} organization={view.organization} fileKey={install.fileKey} warning={warning} onDone={() => setPhase('done')}/>}
-      </StartPanel>{phase === 'done' && <OffCountdown left={left} restart={restart}/>}</div>
+      </StartPanel>{phase === 'done' && <OffCountdown left={left} after={after} restart={restart}/>}</div>
     </main>
   </Bare>;
 }

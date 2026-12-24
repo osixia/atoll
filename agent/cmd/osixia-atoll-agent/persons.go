@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/agentipc"
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"log"
@@ -836,13 +837,12 @@ func (p *persons) RestoreDefault() error {
 		}
 		entries = append(entries, &personEntry{ID: id})
 	}
+	// Nothing left to change, they may come from a write that was not known
+	// to last (errRegistrySync).
 	if len(leaving)+len(entries) == 0 {
-		return nil
+		return syncDirectory(filepath.Dir(p.path))
 	}
-	if err := p.replace(leaving, entries...); err != nil {
-		return err
-	}
-	return syncTransferDirectory(filepath.Dir(p.path))
+	return p.replace(leaving, entries...)
 }
 
 // Enroll adds the people an enrollment gives, those not there yet, in place
@@ -862,13 +862,11 @@ func (p *persons) Enroll(people []contract.Person) error {
 		}
 	}
 	leaving := p.replaceable("")
+	// As in RestoreDefault.
 	if len(entries)+len(leaving) == 0 {
-		return nil
+		return syncDirectory(filepath.Dir(p.path))
 	}
-	if err := p.replace(leaving, entries...); err != nil {
-		return err
-	}
-	return syncTransferDirectory(filepath.Dir(p.path))
+	return p.replace(leaving, entries...)
 }
 
 func (p *persons) Known(id string) bool {
@@ -975,7 +973,7 @@ func (p *persons) save() error {
 	if err := p.renameRegistry(); err != nil {
 		return err
 	}
-	return syncDirectory(filepath.Dir(p.path))
+	return agentipc.Explain("persons", agentipc.NotSaved, syncDirectory(filepath.Dir(p.path)))
 }
 
 func (p *persons) renameRegistry() error {

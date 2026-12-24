@@ -42,11 +42,11 @@ async function shown(install: Partial<InstallView>) {
   const view = render(<TooltipProvider><InstallScreen install={{phase: 'installing', organization: lagoon, disks: [], strong: false, percent: 50, ...install}}/></TooltipProvider>);
   try {
     await act(async () => {});
-    return {text: document.body.textContent ?? '', alerts: document.querySelectorAll('[data-slot=alert]').length};
+    return {text: document.body.textContent ?? '', alerts: document.querySelectorAll('[data-slot=alert]').length, labels: [...document.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label') ?? '')};
   } finally { view.unmount(); }
 }
 for (const phase of ['installing', 'done'] as const) for (const authenticatedDiskMissing of [true, false]) test(`the weaker protection with an organisation, ${phase}, protected disk asked=${authenticatedDiskMissing}`, async () => {
-  const {text, alerts} = await shown({phase, authenticatedDiskMissing});
+  const {text, alerts, labels} = await shown({phase, authenticatedDiskMissing});
   assert.equal(alerts, 1);
   assert.ok(text.includes(title) && text.includes('l’espace de chaque personne reste protégé par son code de déverrouillage'));
   assert.equal(text.includes(asks), authenticatedDiskMissing);
@@ -54,6 +54,7 @@ for (const phase of ['installing', 'done'] as const) for (const authenticatedDis
   assert.equal(text.includes('est installé quand même'), phase === 'done');
   // Time to read it before the computer turns off.
   assert.equal(text.includes('dans 60 s.'), phase === 'done');
+  assert.equal(labels.some(l => l.includes('dans 60 secondes')), phase === 'done');
 });
 
 for (const [name, install] of Object.entries({

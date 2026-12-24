@@ -20,6 +20,9 @@ profile osixia-atoll-dns flags=(complain, attach_disconnected) {
   network inet dgram,
   network inet stream,
   signal (receive) peer=unconfined,
+  # The runtime of Go, to its own threads, and the limits of its cgroup.
+  signal (send, receive) set=(urg) peer=osixia-atoll-dns{,//&unconfined},
+  @{PROC}/@{pid}/{cgroup,mountinfo} r,
 
   /usr/libexec/osixia-atoll/osixia-atoll-agent mr,
   /etc/resolv.conf r,

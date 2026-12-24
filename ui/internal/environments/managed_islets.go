@@ -60,7 +60,7 @@ func (l *Libvirt) stopManaged(ctx context.Context, id string) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return agentipc.Shown(fmt.Sprintf("%s ne s’est pas fermé. Réessayez.", name(id)), ctx.Err())
+			return notClosed(id, ctx.Err())
 		case <-ticker.C:
 			state, err := l.managedState(ctx, id)
 			if err != nil || state == StateOff {
@@ -123,4 +123,13 @@ func (l *Libvirt) managedUse(ctx context.Context, id string) (Resources, error) 
 		delete(l.cpuSamples, id)
 	}
 	return result, nil
+}
+
+// notClosed is why a close ended without the islet off: in time, it may be
+// forced (ErrNotClosed); not once its wait is given up.
+func notClosed(id string, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%s ne s’est pas fermé : %w.", name(id), ErrNotClosed)
+	}
+	return agentipc.Shown(fmt.Sprintf("%s ne s’est pas fermé. Réessayez.", name(id)), err)
 }

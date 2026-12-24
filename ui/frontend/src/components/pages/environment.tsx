@@ -630,15 +630,21 @@ function IsletAdministration({id, state, busy, run}: {id: string; state: State; 
   const resets = !isletForbidden(state, id, 'resets') && !byFile('resets'), removals = !isletForbidden(state, id, 'removals') && !byFile('removals');
   const locked = lockedForAll(state, 'islets');
   const byFileText = `Le fichier de ${e.name} l’interdit${locked ? ', et ce réglage est fixé par votre organisation' : ' tant que vous ne l’autorisez pas ici'}.`;
+  // Refused to every islet: a switch of this one alone would change nothing.
+  const all = (key: 'isletCopies' | 'isletResets' | 'isletRemovals', refused?: boolean) => {
+    const by = refused ? key : state.isletChangesRefused ? 'isletChanges' : undefined;
+    return by && `Interdit pour tous les îlots ${setBy(state, by)}.`;
+  };
+  const noCopy = all('isletCopies', state.isletCopiesRefused), noReset = all('isletResets', state.isletResetsRefused), noRemoval = all('isletRemovals', state.isletRemovalsRefused);
   return <SettingsSection icon={<UserCog/>} title="Administration" className="lg:col-span-2">
-    {nameable && e.imageName && <SettingsRow title="Autoriser les copies" htmlFor={`${id}-copies`} whole description={`Sinon, « Faire une copie de ${e.name} » disparaît de son menu.`}>
-      <Switch id={`${id}-copies`} checked={copies} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'copies', allowed))}/>
+    {nameable && e.imageName && <SettingsRow title="Autoriser les copies" htmlFor={`${id}-copies`} whole description={noCopy || `Sinon, « Faire une copie de ${e.name} » disparaît de son menu.`}>
+      <Switch id={`${id}-copies`} checked={copies && !noCopy} disabled={busy || !!noCopy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'copies', allowed))}/>
     </SettingsRow>}
-    {nameable && e.imported && e.backupable && <SettingsRow title="Autoriser la réinitialisation" htmlFor={`${id}-resets`} whole description={byFile('resets') ? byFileText : 'Sinon, « Réinitialiser… » disparaît de son menu.'}>
-      <Switch id={`${id}-resets`} checked={resets} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'resets', allowed))}/>
+    {nameable && e.imported && e.backupable && <SettingsRow title="Autoriser la réinitialisation" htmlFor={`${id}-resets`} whole description={noReset ? noReset : byFile('resets') ? byFileText : 'Sinon, « Réinitialiser… » disparaît de son menu.'}>
+      <Switch id={`${id}-resets`} checked={resets && !noReset} disabled={busy || locked || !!noReset} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'resets', allowed))}/>
     </SettingsRow>}
-    {nameable && e.imported && <SettingsRow title="Autoriser le retrait" htmlFor={`${id}-removals`} whole description={byFile('removals') ? byFileText : 'Sinon, « Retirer cet îlot… » disparaît de son menu.'}>
-      <Switch id={`${id}-removals`} checked={removals} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'removals', allowed))}/>
+    {nameable && e.imported && <SettingsRow title="Autoriser le retrait" htmlFor={`${id}-removals`} whole description={noRemoval ? noRemoval : byFile('removals') ? byFileText : 'Sinon, « Retirer cet îlot… » disparaît de son menu.'}>
+      <Switch id={`${id}-removals`} checked={removals && !noRemoval} disabled={busy || locked || !!noRemoval} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'removals', allowed))}/>
     </SettingsRow>}
     {nameable && <SettingsRow title="Icône" description={`Celle de ${e.name} à l’accueil et dans ses barres.`}>
       <IsletFixLock state={state} id={id} setting="icon" what="son icône" busy={busy} run={run}/>
