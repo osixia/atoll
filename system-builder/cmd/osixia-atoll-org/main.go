@@ -15,6 +15,9 @@
 //	osixia-atoll-org file -key FICHIER -certificate FICHIER.crt -authority FICHIER.crt...
 //	                      [-mdm-origin URL -mdm-encryption-key B64 -mdm-exchange-key B64 -mdm-tls-authority FICHIER]
 //	                      [-export DOSSIER [-administrator-code FICHIER]] [-authenticated-disk]
+//	                      [-require-strengthened-chain]
+//	                      [-language LANGUE -time-zone FUSEAU -keyboard CLAVIER]
+//	                      [-manufacturer FABRICANT -model MODÈLE [-serial-number NUMÉRO]]
 //	                      [-previous FICHIER] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
 package main
@@ -101,6 +104,9 @@ func usage() {
                         [-mdm-origin URL -mdm-encryption-key B64 -mdm-exchange-key B64
                          -mdm-tls-authority FICHIER]
                         [-export DOSSIER [-administrator-code FICHIER]] [-authenticated-disk]
+                        [-require-strengthened-chain]
+                        [-language LANGUE -time-zone FUSEAU -keyboard CLAVIER]
+                        [-manufacturer FABRICANT -model MODÈLE [-serial-number NUMÉRO]]
                         [-previous FICHIER] -out FICHIER
                                     écrit le fichier d’organisation, qui nomme ses CA (une, ou
                                     deux pour en changer), signé par la clé ; sans MDM, il désigne
@@ -112,6 +118,15 @@ func usage() {
                                     l’installation, plus longue, et sur un ordinateur qui permet la
                                     protection la plus forte, sinon elle continue sans lui, ce que
                                     disent Administration et le MDM ;
+                                    avec -require-strengthened-chain, l’installation s’arrête avant
+                                    d’écrire sur un ordinateur qui ne permet pas la protection la
+                                    plus forte (TPM 2.0, Secure Boot en mode Setup) ;
+                                    -language (fr, en), -time-zone (Europe/Paris) et -keyboard (fr,
+                                    ch+fr) règlent ensemble l’ordinateur installé ;
+                                    avec -manufacturer et -model, l’installation s’arrête sur un
+                                    autre modèle, avec -serial-number sur tout autre ordinateur :
+                                    les textes exacts de sys_vendor, product_name et product_serial
+                                    dans /sys/class/dmi/id ;
                                     avec -previous, le fichier qu’ont les postes, il vérifie qu’ils
                                     prendront celui-ci à sa place. Changer de CA se fait en deux
                                     fichiers, donnés aux postes l’un après l’autre : le premier,
@@ -182,6 +197,8 @@ func file(args []string) error {
 	export := fs.String("export", "", "dossier d’export sans protection, fait par un administrateur, sans MDM")
 	adminCode := fs.String("administrator-code", "", "fichier qui contient le code administrateur initial, sans MDM : seule son empreinte va dans le fichier")
 	authenticatedDisk := fs.Bool("authenticated-disk", false, "demande un disque authentifié à l’installation, avec ou sans MDM")
+	var plan planFlags
+	plan.register(fs)
 	previous := fs.String("previous", "", "fichier d’organisation qu’ont les postes, que celui-ci doit pouvoir remplacer")
 	out := fs.String("out", "", "fichier d’organisation à écrire, "+orgfile.Name+" sur une clé")
 	fs.Parse(args)
@@ -203,6 +220,9 @@ func file(args []string) error {
 		return err
 	}
 	org := &enrollmentv1.Organization{AuthenticatedDisk: *authenticatedDisk}
+	if org.Plan, err = plan.plan(); err != nil {
+		return err
+	}
 	for _, path := range authorities {
 		der, err := readCertificate(path)
 		if err != nil {

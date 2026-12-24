@@ -415,3 +415,15 @@ reconnu au premier usage sur chaque ordinateur : le changer après la remise.
 disque ; sur un ordinateur sans la chaîne renforcée, elle continue sans lui et
 Administration et le MDM le disent. Donnée après l’installation, l’option ne
 change pas le disque.
+
+Le fichier peut porter un plan d’installation (ARCHITECTURE.md 6.0), vérifié
+avant d’écrire sur le disque ; chaque partie est facultative :
+
+- `-require-strengthened-chain` : l’installation s’arrête sur un ordinateur qui
+  ne permet pas la chaîne renforcée ;
+- `-language fr -time-zone Europe/Paris -keyboard fr`, les trois ensemble ;
+- `-manufacturer` et `-model`, avec `-serial-number` pour un seul ordinateur :
+  les textes exacts de `sys_vendor`, `product_name` et `product_serial` dans
+  `/sys/class/dmi/id`.
+
+Un installateur plus ancien refuse un fichier dont il ne connaît pas le plan.
