@@ -404,12 +404,12 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 			return isletUpdatesRetry
 		}
 	}
-	a.showIsletUpdates(plan, all, used, incomplete && mode == onlineSearch)
+	a.showIsletUpdates(plan, all, used, incomplete)
 	if mode == cachedSearch {
 		return isletUpdatesEvery
 	}
 	next := isletUpdatesEvery
-	if incomplete && mode == onlineSearch || !systemOK {
+	if incomplete || !systemOK {
 		next = isletUpdatesRetry
 	}
 	// The plan of the downloads holds the base updates and the renewals the
@@ -454,10 +454,13 @@ func (a *App) lookForIsletUpdates(parent context.Context, mode searchSource) tim
 // publisher, as a pull of Docker: another version than its own, older too
 // when the publisher tagged it so; in the catalog its publisher signed
 // last, when several are read, which osixia-atoll-agent verifies again, and what
-// is to download for it.
+// is to download for it. It also tells whether the search is incomplete: a
+// new version left out with its catalog, too large for osixia-atoll-agent to
+// verify, or online, an islet whose catalog could not be read.
 func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.IsletUpdateCandidate, mode searchSource) ([]found, bool) {
 	best := map[string]found{}
 	verified := map[string]bool{}
+	tooLarge := false
 	type installed struct{ arch, keyID string }
 	records := map[string]installed{}
 	if a.Islets != nil {
@@ -484,6 +487,8 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 		}
 		c := s.Catalog
 		signer := isletfile.SignerID(s.Signature)
+		signed := agentclient.SignedCatalog{Catalog: s.Raw, Signature: s.Signature}
+		fits := signed.Fits()
 		for _, k := range candidates {
 			record, ok := records[k.Environment]
 			if !ok || c.Publisher != k.Publisher || record.keyID != signer {
@@ -500,13 +505,18 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			if i < 0 || c.Items[i].Version == k.Version {
 				continue
 			}
+			if !fits {
+				log.Printf("islet updates: %s: the catalog of %s is too large to verify", k.Environment, c.Publisher)
+				tooLarge = true
+				continue
+			}
 			if f, ok := best[k.Environment]; ok && !c.Generated.After(f.c.Generated) {
 				continue
 			}
 			it := c.Items[i]
 			size := a.sizeWithParents(c, it)
 			best[k.Environment] = found{candidate: k, offer: agentclient.IsletUpdateOffer{Environment: k.Environment, Version: it.Version, Size: size}, src: src.Source, c: c,
-				signed: agentclient.SignedCatalog{Catalog: s.Raw, Signature: s.Signature}, item: it}
+				signed: signed, item: it}
 		}
 	}
 	var out []found
@@ -515,7 +525,7 @@ func (a *App) findIsletUpdates(ctx context.Context, candidates []agentclient.Isl
 			out = append(out, f)
 		}
 	}
-	return out, len(verified) != len(candidates)
+	return out, tooLarge || mode == onlineSearch && len(verified) != len(candidates)
 }
 
 func (a *App) isletStopped(id string) bool {

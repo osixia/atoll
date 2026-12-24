@@ -98,3 +98,36 @@ func TestOfferIsletUpdatesSplitsCatalogs(t *testing.T) {
 		t.Fatalf("%d requests, %v", len(agent.requests), err)
 	}
 }
+
+// An update or a renewal by a catalog that fits in no request is refused
+// here: the agent, which saw nothing of it, stays available.
+func TestUpdateIsletLargeCatalog(t *testing.T) {
+	agent := &splitAgent{}
+	c := &Client{IPC: agent}
+	available := func() bool {
+		state, _ := c.Snapshot()
+		return state.Available
+	}
+	if _, _, err := c.IsletUpdates(t.Context(), nil); err != nil || !available() {
+		t.Fatalf("agent not available: %v", err)
+	}
+	agent.requests = nil
+	huge := SignedCatalog{Catalog: make([]byte, agentipc.MaxSize), Signature: make([]byte, 64)}
+	for name, err := range map[string]error{
+		"update":  c.UpdateIslet(t.Context(), "islet-00000001", nil, nil, "", huge),
+		"renewal": c.RenewIslet(t.Context(), "islet-00000001", nil, nil, "", huge, Renewal{Automatic: true}),
+	} {
+		if !errors.Is(err, errCatalogTooLarge) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(agent.requests) != 0 || !available() {
+		t.Errorf("%d requests, available %v", len(agent.requests), available())
+	}
+	if huge.Fits() {
+		t.Error("a catalog over a request fits")
+	}
+	if !largeCatalog(t, "osixia", 450).Fits() {
+		t.Error("a catalog of 450 versions does not fit")
+	}
+}
