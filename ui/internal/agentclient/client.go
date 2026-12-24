@@ -286,6 +286,10 @@ type Client struct {
 	// journalKeyWaiting: the verification key of the secure journal waits
 	// to be shown to the administrator.
 	journalKeyWaiting bool
+	// mdmLink: the exchanges with the MDM, managed once there is one
+	// (ARCHITECTURE.md 7.3).
+	mdmLink MDMLink
+	managed bool
 	// isletInstances are the names the policy designates the islets of the
 	// person by, by identifier, as osixia-atoll-agent keeps them.
 	isletInstances map[string]string
@@ -508,6 +512,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	}
 	c.distributionUndeclared = response.DistributionUndeclared
 	c.journalKeyWaiting = response.JournalKeyWaiting
+	c.mdmLink, c.managed = mdmLink(response.MdmLink)
 	c.battery = nil
 	if response.Battery != nil {
 		c.battery = proto.Clone(response.Battery).(*agentv1.BatteryGuard)
@@ -634,6 +639,8 @@ type observed struct {
 	withdrawals        []IsletWithdrawal
 	byPolicy           []string
 	journalKey         bool
+	mdmLink            MDMLink
+	managed            bool
 }
 
 func (c *Client) observe() observed {
@@ -649,6 +656,7 @@ func (c *Client) observe() observed {
 		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
 		lock: c.stationLock, lockInstance: c.lockInstance, battery: c.battery, input: c.input,
 		withdrawals: c.isletWithdrawals, byPolicy: c.isletsByPolicy, journalKey: c.journalKeyWaiting,
+		mdmLink: c.mdmLink, managed: c.managed,
 	}
 }
 
@@ -659,7 +667,7 @@ func (o *observed) changes(next *observed, policyChanged bool) (notify, devices 
 		o.installation != next.installation || !proto.Equal(o.usb, next.usb) || !proto.Equal(o.bluetooth, next.bluetooth) ||
 		!proto.Equal(o.access, next.access) || !proto.Equal(o.rules, next.rules) ||
 		!slices.EqualFunc(o.holdings, next.holdings, func(a, b *agentv1.Holding) bool { return proto.Equal(a, b) })
-	notify = devices || o.journalKey != next.journalKey || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
+	notify = devices || o.journalKey != next.journalKey || o.mdmLink != next.mdmLink || o.managed != next.managed || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
 		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) || !slices.Equal(o.health, next.health) || !slices.Equal(o.byPolicy, next.byPolicy) ||
 		!slices.Equal(o.answering, next.answering) || !slices.Equal(o.silent, next.silent) ||
 		!slices.Equal(o.networkless, next.networkless) || !slices.Equal(o.usbFailures, next.usbFailures) || !o.room.equal(next.room) || o.restart != next.restart ||

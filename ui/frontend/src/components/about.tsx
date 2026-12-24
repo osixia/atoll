@@ -35,7 +35,7 @@ const toneText = (tone?: 'bad' | 'warn') => tone === 'bad' ? 'text-destructive' 
 interface Problem { tone: 'bad' | 'warn'; text: string; advice: string; action?: {label: string; run(): Promise<void>; free?: boolean}; more?: {label: string; run(): Promise<void>} }
 // Whom to turn to: the help desk of the organisation when it is known,
 // else the administrator of this computer.
-const helpWords = (state: State) => state.organization?.support ? 'contactez votre assistance' : 'demandez à l’administrateur';
+export const helpWords = (state: State) => state.organization?.support ? 'contactez votre assistance' : 'demandez à l’administrateur';
 // What an open islet that does not answer lacks, here and on its page.
 export const silentText = 'Il est ouvert, mais sans réseau ni périphériques tant qu’il ne répond pas. Une grosse mise à jour peut le ralentir.';
 // An islet whose network could not be plugged, a device it did not get.

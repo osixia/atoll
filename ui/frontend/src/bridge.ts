@@ -399,6 +399,11 @@ export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolea
 // An islet the policy refuses or no longer imposes and has erased, under way or done;
 // lifted by the MDM (organization), otherwise by the administrator. Its name
 // is empty once unknown.
+// The exchanges with the MDM of the organisation (ARCHITECTURE.md 7.3): last,
+// the last one that succeeded, in milliseconds, 0 for none yet; problem, why
+// the last one failed, empty otherwise.
+export type OrganizationLinkProblem = 'unreachable' | 'server' | 'clock' | 'enrollment' | 'removed' | 'version';
+export interface OrganizationLink { last: number; running: boolean; problem: OrganizationLinkProblem | '' }
 export interface WithdrawnIslet { id: string; name: string; organization: boolean; removed: boolean }
 
 export interface RequiredIslet {
@@ -542,6 +547,8 @@ export interface State {
   // What the MDM of the organisation sees of this computer (ARCHITECTURE.md
   // 7.3): absent without an MDM.
   organizationSees?: 'state';
+  // How the exchanges with that MDM go; null without one.
+  organizationLink?: OrganizationLink | null;
   // The private catalogs the policy gives the person open, without their
   // access, which the interface never reads back.
   policyCatalogs?: PolicyCatalog[];
@@ -846,6 +853,9 @@ interface API {
   SetTransferRule(rule: 'export' | 'import', allowed: boolean): Promise<void>;
   SetAdminCodeRequired(required: boolean): Promise<void>;
   SetSecureJournal(on: boolean): Promise<void>;
+  // Asks for an exchange with the MDM now; State.organizationLink tells how
+  // it goes.
+  Synchronize(): Promise<void>;
   SetSystemReturn(allowed: boolean): Promise<void>;
   // The verification key of the secure journal, given once.
   TakeJournalKey(): Promise<string>;

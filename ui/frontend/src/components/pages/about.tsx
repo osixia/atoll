@@ -4,6 +4,7 @@ import { MiniView } from '@/components/mini-view';
 import { Button } from '@/components/ui/button';
 import { ComputerFacts, Details, StateBanner, SupportCard, useReport } from '@/components/about';
 import { AboutQuestions } from '@/components/about-questions';
+import { OrganizationLinkSection } from '@/components/organization-link';
 import { OrganizationVisibility } from '@/components/organization-visibility';
 import { SettingsGroup, SettingsLabel, SettingsSection } from '@/components/settings-group';
 import { ShortcutsSection } from '@/components/shortcuts-card';
@@ -11,8 +12,8 @@ import { ShortcutsSection } from '@/components/shortcuts-card';
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
 // The page « À propos »: whether things go well across the page, then, on
-// the left, whom to call, what they ask, the details and the keyboard
-// shortcuts, and on the right the frequent questions, answered here, without network. Nothing is
+// the left, whom to call, what they ask, the details, the exchanges with the
+// organisation and what it sees, and the keyboard shortcuts, and on the right the frequent questions, answered here, without network. Nothing is
 // copied: the clipboard of this computer reaches no islet.
 export function AboutPage({state, busy, run, navigate}: {state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
   const {report, failed} = useReport();
@@ -27,6 +28,7 @@ export function AboutPage({state, busy, run, navigate}: {state: State; busy: boo
         {state.organization?.support
           ? <SettingsSection icon={<Building2/>} title="Votre assistance" bare><SupportCard state={state}/>{facts}</SettingsSection>
           : <div className="grid min-w-0 content-start gap-3">{facts}</div>}
+        <OrganizationLinkSection state={state} busy={busy} run={run}/>
         <OrganizationVisibility state={state}/>
         <ShortcutsSection/>
       </div>
