@@ -7,6 +7,8 @@
 //
 //	osixia-atoll-system keygen -out DIR [-owner NAME] [-pcr]
 //	osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...]
+//	osixia-atoll-system test -work DIR -program FILE
+//	osixia-atoll-system release -work DIR -version V -station DIR -key FILE -out DIR
 //	osixia-atoll-system disk -work DIR -version V -out FILE
 //
 // The work directory must be reachable by the root of a user namespace
@@ -23,9 +25,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 
+	"github.com/osixia/atoll/contracts/buildinfo"
 	"github.com/osixia/atoll/system-builder/internal/system"
 )
 
@@ -54,6 +58,10 @@ func main() {
 		err = trustBundle(os.Args[2:])
 	case "build":
 		err = build(ctx, os.Args[2:])
+	case "test":
+		err = test(ctx, os.Args[2:])
+	case "release":
+		err = releaseCommand(ctx, os.Args[2:])
 	case "disk":
 		err = disk(ctx, os.Args[2:])
 	default:
@@ -69,9 +77,14 @@ func usage() {
   osixia-atoll-system keygen -out DIR [-owner NAME] [-pcr]
   osixia-atoll-system trust -in DIR -out FILE
   osixia-atoll-system build -work DIR -key FILE [-secureboot DIR] -version V [-station DIR | -deb FILE...] [-package NAME]... [-update-url URL -update-trust FILE] [-revoked-ukis FILE] [-mirror URL] [-keyring FILE] [-kernel-args ARGS] [-refresh] [-iso] [-vm]
+  osixia-atoll-system test -work DIR -program FILE [-mirror URL]
+  osixia-atoll-system release -work DIR -version V -station DIR -key FILE -out DIR
   osixia-atoll-system disk -work DIR -version V -out FILE [-size 6G]`)
 	os.Exit(2)
 }
+
+// releaseVersion is the version of a build with RELEASE=1 (scripts/version.sh).
+var releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 type list []string
 
@@ -81,7 +94,7 @@ func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 func keygen(args []string) error {
 	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
 	out := fs.String("out", "", "directory for system.key (secret), system.pub and the Secure Boot keys in "+system.SecureBootDir)
-	owner := fs.String("owner", "Osixia Atoll development", "name in the Secure Boot certificates")
+	owner := fs.String("owner", system.TrialOwner, "name in the Secure Boot certificates")
 	pcr := fs.Bool("pcr", false, "only the key of the PCR 11 policy, in "+system.SecureBootDir+", to a directory made before it")
 	fs.Parse(args)
 	if *out == "" {
@@ -193,6 +206,11 @@ func build(ctx context.Context, args []string) error {
 	o.Debs, o.Packages = debs, packages
 	if o.SecureBoot == "" {
 		o.SecureBoot = filepath.Join(filepath.Dir(o.Key), system.SecureBootDir)
+	}
+	if releaseVersion.MatchString(buildinfo.Version()) && !o.Development {
+		if err := system.RefuseTrialKeys(o.SecureBoot); err != nil {
+			return err
+		}
 	}
 	if *vm {
 		if *work == "" {

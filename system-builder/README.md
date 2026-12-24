@@ -84,6 +84,39 @@ Ed25519. Préserver les octets exacts des versions précédentes, y compris les
 espaces et fins de ligne. Incrémenter la version de chaque fichier modifié.
 Conserver les clés privées TUF hors de la construction.
 
+Une étiquette de version lance [le workflow de publication](../.github/workflows/release.yml),
+qui n’appelle que ces cibles, chacune avec la seule clé dont elle se sert :
+
+```sh
+make system-test                      # la préparation d’un second déploiement, avec l’OSTree de la VM de construction, sans clé
+make RELEASE=1 system-packages        # les paquets du système, sur Debian forky, avec les fichiers de make release (GUEST_RELEASE)
+make RELEASE=1 system SYSTEM_KEYS=DOSSIER UPDATE_TRUST=trust.json
+make RELEASE=1 system-release PUBLICATION_KEY=FICHIER
+```
+
+`SYSTEM_KEYS` est un dossier comme celui de `keygen`. Un binaire construit avec
+`RELEASE=1` refuse les clés d’essai, reconnues au nom que `keygen` met par
+défaut dans leurs certificats : faire les autres avec `-owner`. La dernière
+cible contrôle les UKI et les inventaires, puis réunit dans `SYSTEM_DIR` :
+
+| Fichier | Contenu |
+| --- | --- |
+| `osixia-atoll-<version>.iso` | l’ISO |
+| `….iso.sha256`, `….iso.sha256.sig` | son empreinte, au format de `sha256sum`, et la signature Ed25519 brute de ce fichier |
+| `osixia-atoll-<version>.cdx.json` | l’inventaire du système |
+| `inventories/` | celui de chaque paquet Atoll dont il est fait |
+| `updates/uki/`, `updates/repo/` | la source des mises à jour |
+
+La clé de publication doit être celle d’un éditeur de
+[`contracts/distribution`](../contracts/distribution/distribution.go), non
+révoquée : toute autre est refusée. Avec sa partie publique en PEM, vérifier
+l’ISO avant de faire la clé USB :
+
+```sh
+openssl pkeyutl -verify -rawin -pubin -inkey osixia.pem -in "$ISO.sha256" -sigfile "$ISO.sha256.sig" &&
+  sha256sum --check --strict "$ISO.sha256"
+```
+
 Depuis ce dossier, assembler les fichiers déjà signés avec
 `osixia-atoll-system trust -in . -out trust.json`. Le constructeur vérifie la
 chaîne et les échéances. La première racine doit être authentifiée par

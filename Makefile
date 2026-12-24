@@ -29,7 +29,7 @@ DEV_PUBLISHER_FLAG = $(if $(wildcard .osixia-atoll-dev-signing/publisher.pub), -
 endif
 
 .PHONY: deps tools proto frontend build test check-project-deps proto-breaking check-gateway-deps check-fetch-deps install-dev-session dev-session dev-session-logs dev-quit dev dev-off dev-nested dev-vm recover-dev clean
-.PHONY: guest-update-media dev-keys dev-islets islets preview packages release
+.PHONY: guest-update-media dev-keys dev-islets islets preview packages release system-test system-packages system system-release
 
 # The key of the publisher osixia-dev of this computer, made once.
 dev-keys:
@@ -134,6 +134,54 @@ release:
 	$(GO) run -trimpath -ldflags '$(LDFLAGS)' ./system-builder/cmd/osixia-atoll-guest-packages --key '$(GUEST_UPDATE_KEY)' --sequence $(RELEASE_SEQUENCE) \
 		--linux $(RELEASE_DIR)/osixia-atoll-guest-agent --linux-arm64 $(RELEASE_DIR)/osixia-atoll-guest-agent-arm64 --windows $(RELEASE_DIR)/osixia-atoll-guest-agent.exe --directory $(RELEASE_DIR)
 	cd $(RELEASE_DIR) && sha256sum $(RELEASE_FILES) >SHA256SUMS
+
+# The system of our ISO in a release (system-builder/README.md), in the order
+# of release.yml, each key given to the only step that signs with it:
+#   system-test      the test of the second deployment, with the OSTree of
+#                    the build virtual machine; no key, outside a release too
+#   system-packages  the Debian packages of the system, with the guest
+#                    updates signed by make release (GUEST_RELEASE)
+#   system           the system, its UKIs and its ISO, signed with the keys of
+#                    SYSTEM_KEYS, a directory as osixia-atoll-system keygen makes
+#   system-release   into SYSTEM_DIR, what is published: the ISO, its SHA-256
+#                    signed with PUBLICATION_KEY, the inventories, the updates
+SYSTEM_WORK ?= bin/system
+SYSTEM_DIR ?= bin/system-release
+SYSTEM_VMS := usbvm vpnvm fwvm netvm btvm convertvm
+SYSTEM_UPDATE_URL ?= https://updates.atoll.osixia.net
+GUEST_RELEASE ?= $(RELEASE_DIR)
+
+system-test:
+	mkdir -p bin
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/osixia-atoll-system ./system-builder/cmd/osixia-atoll-system
+	CGO_ENABLED=0 $(GO) test -c -trimpath -o bin/osixia-atoll-agent.test ./agent/cmd/osixia-atoll-agent
+	bin/osixia-atoll-system test -work '$(SYSTEM_WORK)' -program bin/osixia-atoll-agent.test
+
+# The interface and the viewer are built for the distribution they run on
+# (ARCHITECTURE.md 13.3): forky, that of the system.
+system-packages:
+	@[ "$(RELEASE)" = 1 ] || { echo "make system-packages: RELEASE=1 only." >&2; exit 1; }
+	@. /etc/os-release; [ "$$VERSION_CODENAME" = forky ] || { echo "make system-packages: on Debian forky only, not $$PRETTY_NAME." >&2; exit 1; }
+	cd '$(GUEST_RELEASE)' && sha256sum --check --strict SHA256SUMS
+	$(MAKE) build
+	mkdir -p bin/guest-updates
+	cd '$(GUEST_RELEASE)' && cp osixia-atoll-guest-agent osixia-atoll-guest-agent-arm64 osixia-atoll-guest-agent.exe '$(CURDIR)/bin/'
+	cd '$(GUEST_RELEASE)' && cp update-key.pub linux-amd64.atupd linux-arm64.atupd windows-amd64.atupd '$(CURDIR)/bin/guest-updates/'
+	for vm in $(SYSTEM_VMS); do bash scripts/build-$$vm.sh || exit 1; done
+	bash scripts/vm.sh image portal
+	bash scripts/packages.sh
+
+system:
+	@[ "$(RELEASE)" = 1 ] || { echo "make system: RELEASE=1 only." >&2; exit 1; }
+	@[ -f "$(SYSTEM_KEYS)/system.key" ] || { echo "make system: SYSTEM_KEYS, the directory of the keys of the system and of its start." >&2; exit 1; }
+	@[ -f "$(UPDATE_TRUST)" ] || { echo "make system: UPDATE_TRUST, the signed TUF bundle (osixia-atoll-system trust)." >&2; exit 1; }
+	bin/osixia-atoll-system build -vm -iso -work '$(SYSTEM_WORK)' -key '$(SYSTEM_KEYS)/system.key' -version $(VERSION) -station bin/deb \
+		-update-url '$(SYSTEM_UPDATE_URL)' -update-trust '$(UPDATE_TRUST)' -revoked-ukis system-builder/revoked-ukis
+
+system-release:
+	@[ "$(RELEASE)" = 1 ] || { echo "make system-release: RELEASE=1 only." >&2; exit 1; }
+	@[ -f "$(PUBLICATION_KEY)" ] || { echo "make system-release: PUBLICATION_KEY, the file of the publication key of Osixia." >&2; exit 1; }
+	bin/osixia-atoll-system release -work '$(SYSTEM_WORK)' -version $(VERSION) -station bin/deb -key '$(PUBLICATION_KEY)' -out '$(SYSTEM_DIR)'
 
 test: check-project-deps check-gateway-deps check-fetch-deps $(FRONTEND)/node_modules/.package-lock.json
 	bash scripts/tests/dev-workflow.sh

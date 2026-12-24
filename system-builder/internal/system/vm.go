@@ -58,6 +58,8 @@ type guestJob struct {
 	Development bool     `json:"development"`
 	Refresh     bool     `json:"refresh"`
 	ISO         bool     `json:"iso"`
+	// Test asks only for the test of the inputs' testProgram (TestInVM).
+	Test bool `json:"test"`
 }
 
 // Paths inside the build virtual machine.
@@ -66,6 +68,16 @@ const (
 	guestOut  = "/run/out"
 	guestWork = "/srv/osixia-atoll-system"
 	statusOK  = "ok"
+)
+
+// The test of the second deployment of osixia-atoll-agent
+// (agent/cmd/osixia-atoll-agent/system_stage_test.go), its compiled tests in
+// the machine's inputs, and the variable by which a missing tool fails it
+// instead of skipping it.
+const (
+	testProgram  = "osixia-atoll-agent.test"
+	testName     = "TestSecondSystemDeployment"
+	testRequired = "OSIXIA_ATOLL_TEST_OSTREE=1"
 )
 
 // BuildInVM runs Build as root in a forky virtual machine: the computer
@@ -78,6 +90,28 @@ func BuildInVM(ctx context.Context, log io.Writer, workDir string, o BuildOption
 	if err := o.check(); err != nil {
 		return err
 	}
+	return runVM(ctx, log, workDir, v, func(in string) error { return prepareInputs(in, o) })
+}
+
+// TestInVM runs the test of the second deployment, from the compiled tests
+// of osixia-atoll-agent, in the build tree of the same virtual machine: its
+// OSTree, rebuilt, has the Ed25519 signatures that the distributions leave
+// out. No key goes into the machine.
+func TestInVM(ctx context.Context, log io.Writer, workDir, program, mirror string, v VMOptions) error {
+	return runVM(ctx, log, workDir, v, func(in string) error {
+		if err := prepareMachine(in); err != nil {
+			return err
+		}
+		if err := copyFile(program, filepath.Join(in, testProgram), 0o755); err != nil {
+			return err
+		}
+		return writeJob(in, guestJob{Mirror: mirror, Test: true})
+	})
+}
+
+// runVM runs the virtual machine on the inputs prepare writes, until it
+// stops, and returns its result.
+func runVM(ctx context.Context, log io.Writer, workDir string, v VMOptions, prepare func(in string) error) error {
 	if v.Image == "" {
 		v.Image, v.ImageSHA512 = DefaultVMImage, DefaultVMImageSHA512
 	}
@@ -104,10 +138,10 @@ func BuildInVM(ctx context.Context, log io.Writer, workDir string, o BuildOption
 	if err != nil {
 		return err
 	}
-	if err := prepareInputs(in, o); err != nil {
+	defer os.RemoveAll(in) // the system key, a preparation cut short included
+	if err := prepare(in); err != nil {
 		return err
 	}
-	defer os.RemoveAll(in) // the system key
 	if err := os.RemoveAll(filepath.Join(out, "status")); err != nil {
 		return err
 	}
@@ -202,13 +236,14 @@ func guestCredentials() []string {
 	return append(creds, "network.network.10-osixia-atoll-system.network="+base64.StdEncoding.EncodeToString([]byte(network)))
 }
 
-func prepareInputs(in string, o BuildOptions) error {
+// prepareMachine makes the directory of the inputs, with this command.
+func prepareMachine(in string) error {
 	if err := os.RemoveAll(in); err != nil {
 		return err
 	}
 	// The virtual machine reads its inputs as the person who builds: the
 	// key stays theirs alone.
-	if err := os.MkdirAll(filepath.Join(in, "debs"), 0o700); err != nil {
+	if err := os.MkdirAll(in, 0o700); err != nil {
 		return err
 	}
 	if err := os.Chmod(in, 0o700); err != nil {
@@ -218,7 +253,22 @@ func prepareInputs(in string, o BuildOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := copyFile(exe, filepath.Join(in, "osixia-atoll-system"), 0o755); err != nil {
+	return copyFile(exe, filepath.Join(in, "osixia-atoll-system"), 0o755)
+}
+
+func writeJob(in string, job guestJob) error {
+	b, err := json.Marshal(job)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(in, "job.json"), b, 0o644)
+}
+
+func prepareInputs(in string, o BuildOptions) error {
+	if err := prepareMachine(in); err != nil {
+		return err
+	}
+	if err := os.Mkdir(filepath.Join(in, "debs"), 0o700); err != nil {
 		return err
 	}
 	if err := copyFile(o.Key, filepath.Join(in, "system.key"), 0o600); err != nil {
@@ -250,11 +300,7 @@ func prepareInputs(in string, o BuildOptions) error {
 		}
 		job.Debs = append(job.Debs, name)
 	}
-	b, err := json.Marshal(job)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(in, "job.json"), b, 0o644)
+	return writeJob(in, job)
 }
 
 func fetchImage(ctx context.Context, log io.Writer, dir, url, sum string) (string, error) {
@@ -359,6 +405,12 @@ func guest(ctx context.Context) error {
 	if err := run("apt-get", "install", "-y", "-q", "mmdebstrap"); err != nil {
 		return err
 	}
+	if job.Test {
+		if err := testDeployment(ctx, log, job.Mirror); err != nil {
+			return err
+		}
+		return run("umount", guestWork)
+	}
 	o := BuildOptions{UpdateTrust: job.UpdateTrust, RevokedUKIs: job.RevokedUKIs, UpdateURL: job.UpdateURL, Version: job.Version, Key: filepath.Join(guestIn, "system.key"), SecureBoot: filepath.Join(guestIn, SecureBootDir), Packages: job.Packages,
 		Mirror: job.Mirror, KernelArgs: job.KernelArgs, Development: job.Development, Refresh: job.Refresh, ISO: job.ISO, SignSummary: true}
 	for _, d := range job.Debs {
@@ -395,4 +447,42 @@ func guest(ctx context.Context) error {
 		}
 	}
 	return run("umount", guestWork)
+}
+
+// testDeployment makes the build tree, kept for the next build, and runs
+// the test in it.
+func testDeployment(ctx context.Context, log io.Writer, mirror string) error {
+	r, err := NewRunner(guestWork, log)
+	if err != nil {
+		return err
+	}
+	w := Work{Dir: guestWork}
+	if mirror == "" {
+		mirror = DefaultMirror
+	}
+	if err := EnsureBuilder(ctx, r, w, mirror, "", false); err != nil {
+		return err
+	}
+	in := filepath.Join(InWork, testProgram)
+	if err := r.Run(ctx, "install", "-m", "0755", filepath.Join(guestIn, testProgram), w.Host(in)); err != nil {
+		return err
+	}
+	defer r.Run(context.WithoutCancel(ctx), "rm", "-f", w.Host(in))
+	out, err := r.commandOutput(ctx, w.Builder(), "env", testRequired, in, "-test.v", "-test.run=^"+testName+"$")
+	fmt.Fprint(log, out)
+	if err != nil {
+		return err
+	}
+	return checkTestPassed(out)
+}
+
+// checkTestPassed refuses a test skipped, or gone from the program: both
+// end without an error.
+func checkTestPassed(out string) error {
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, "--- PASS: "+testName+" (") {
+			return nil
+		}
+	}
+	return errors.New(testName + " did not run to its end")
 }

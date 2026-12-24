@@ -86,6 +86,25 @@ func NewSecureBootKeys(dir, owner string) error {
 	return nil
 }
 
+// TrialOwner is the name keygen puts in the certificates unless told
+// another: that of keys for tests.
+const TrialOwner = "Osixia Atoll development"
+
+// RefuseTrialKeys refuses the Secure Boot keys of dir that keygen made for
+// tests, told by the names of their certificates.
+func RefuseTrialKeys(dir string) error {
+	keys, err := LoadSecureBootKeys(dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range SecureBootKeys {
+		if strings.HasPrefix(keys[name].Cert.Subject.CommonName, TrialOwner) {
+			return fmt.Errorf("%s is a key for tests (%s): a version to publish needs its own (keygen -owner NAME), a test -development", name, TrialOwner)
+		}
+	}
+	return nil
+}
+
 func mustPKCS8(key *rsa.PrivateKey) []byte {
 	b, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
