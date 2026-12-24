@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -288,7 +289,7 @@ func Open(data []byte, password string) (*Bundle, error) {
 	b.streamID = inner.StreamID
 	a, err := parseArchive(inner.Archive)
 	if err != nil {
-		return nil, fmt.Errorf("La politique de ce fichier est invalide : %w", err)
+		return nil, agentipc.Explain("policy of an export", "La politique de ce fichier est invalide.", err)
 	}
 	// Its files are those its policy refers to, no other.
 	want := a.Files()

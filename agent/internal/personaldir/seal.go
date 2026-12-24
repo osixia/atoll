@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"io"
 	"io/fs"
@@ -191,6 +192,10 @@ func (f sealed) Write(name string, data []byte) error {
 
 // save keeps the revisions; with s.mu held.
 func (s *Sealer) save() error {
+	return agentipc.Explain("personaldir: seals", agentipc.NotSaved, s.writeFile())
+}
+
+func (s *Sealer) writeFile() error {
 	data, err := json.Marshal(s.revs)
 	if err != nil {
 		return err

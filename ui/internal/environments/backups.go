@@ -153,7 +153,7 @@ func backupFailure(id, action string, err error) error {
 	if errors.As(err, &path) || errors.As(err, &command) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return fmt.Errorf("Les sauvegardes de %s n’ont pas pu être %s. Laissez-le éteint et réessayez.", name(id), action)
 	}
-	return err
+	return agentipc.Tell("environments: backups", fmt.Sprintf("Les sauvegardes de %s n’ont pas pu être %s. Réessayez.", name(id), action), err)
 }
 
 func (l *Libvirt) SaveBackup(ctx context.Context, id, label string) error {

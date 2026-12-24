@@ -80,13 +80,13 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 	}
 	if isletimages.Has(dir, m.Disk.SHA256) {
 		if err := isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, s.revocations()); err != nil {
-			return nil, err
+			return nil, imageUnchecked(err)
 		}
 	}
 	// A registry proof is persisted even when the immutable disk was already here.
 	if !personal && isletimages.Has(dir, m.Disk.SHA256) {
 		if err := isletimages.RegistryProof(dir, m.Disk.SHA256, proof.Catalog, proof.Signature); err != nil {
-			return nil, err
+			return nil, imageUnchecked(err)
 		}
 	}
 	needs := computerRoom.common(uint64(m.Disk.Size))
@@ -165,6 +165,17 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 	}), nil
 }
 
+// imageUnchecked is err for the person: the words of the checks of an image
+// are theirs, the rest is technical.
+func imageUnchecked(err error) error {
+	for _, said := range []error{isletfile.ErrRevoked, isletimages.ErrChain, isletimages.ErrDisk, isletimages.ErrInspection, isletimages.ErrUninspected} {
+		if errors.Is(err, said) {
+			return err
+		}
+	}
+	return agentipc.Explain("islets: image", isletimages.ErrUninspected.Error(), err)
+}
+
 // standsOn tells whether an islet of this computer stands on the image of
 // print, or on a layer directly over it, or its new version prepared does.
 func (s *islets) standsOn(print string) bool {
@@ -220,7 +231,7 @@ func (k *imageKeeper) keepScoped(owner, dir, print string, total int64, needs []
 			if errors.Is(j.err, context.Canceled) {
 				state.Error = "La copie a été annulée."
 			} else if j.err != nil {
-				state.Error, state.ErrorCode = j.err.Error(), agentipc.ErrorCodeOf(j.err)
+				state.Error, state.ErrorCode = agentipc.Tell("islets: image", "Cet îlot n’a pas pu être ajouté. Réessayez.", j.err).Error(), agentipc.ErrorCodeOf(j.err)
 			}
 			delete(k.jobs, jobKey)
 		}

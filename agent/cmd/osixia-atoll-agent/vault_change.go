@@ -8,6 +8,8 @@ import (
 	"errors"
 	"time"
 	"unicode/utf8"
+
+	"github.com/osixia/atoll/contracts/agentipc"
 )
 
 const vaultChangeLifetime = 2 * time.Minute
@@ -77,7 +79,7 @@ func (v *vaults) AuthorizeChange(ctx context.Context, current string) (string, e
 	}
 	if err := request.Err(); err != nil {
 		clear(given)
-		return "", err
+		return "", agentipc.Shown(errVaultChangeExpired.Error(), err)
 	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
@@ -117,7 +119,7 @@ func (v *vaults) FinishChange(ctx context.Context, ticket, secret string, useKey
 		return errVaultChangeExpired
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return agentipc.Shown(errVaultChangeExpired.Error(), err)
 	}
 	mode, err := v.newMode(useKey, a.hasPIN || v.pins.Available())
 	if err != nil {

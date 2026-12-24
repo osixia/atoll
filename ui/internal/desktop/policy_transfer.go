@@ -12,6 +12,7 @@ import (
 
 	"github.com/osixia/atoll/ui/internal/environments"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
@@ -178,7 +179,7 @@ func (p *API) preparePersonTransfer(ctx context.Context, transferID string, sele
 	if errors.Is(err, context.Canceled) {
 		err = errors.New("Transfert annulé.")
 	}
-	return result, err
+	return result, agentipc.Tell("transfer", "Le transfert n’a pas pu se terminer. Réessayez.", err)
 }
 
 // ImportPolicy replaces the settings of this computer with the export

@@ -296,7 +296,8 @@ func (p *API) AddIslet(f IsletFile) (string, error) {
 	return p.addIslet(context.Background(), f, func(progress islets.Progress) { p.app.emit("islets:progress", progress) })
 }
 
-func (p *API) addIslet(parent context.Context, f IsletFile, report func(islets.Progress)) (string, error) {
+func (p *API) addIslet(parent context.Context, f IsletFile, report func(islets.Progress)) (_ string, err error) {
+	defer func() { err = isletFailed("add", "Cet îlot n’a pas pu être ajouté. Réessayez.", err) }()
 	if p.app.Islets == nil {
 		return "", errors.New("L’ajout d’un îlot n’est pas disponible ici.")
 	}
@@ -414,6 +415,12 @@ func (a *App) isletAdded() {
 	a.publishAll()
 }
 
+// isletFailed is why what could not be done with an islet: message for the
+// person unless err already tells her, the technical error in the log.
+func isletFailed(what, message string, err error) error {
+	return agentipc.Tell("islets: "+what, message, err)
+}
+
 // RenameIslet gives the islet added id the name name: its shown name only,
 // never its identifier nor its instance name, by which osixia-atoll-agent and the
 // policy know it; refused when the policy imposes its name.
@@ -426,7 +433,7 @@ func (p *API) RenameIslet(id, name string) error {
 		return errImposed
 	}
 	if _, err := p.app.Islets.Rename(id, strings.TrimSpace(name)); err != nil {
-		return err
+		return isletFailed("rename "+id, agentipc.NotSaved, err)
 	}
 	p.app.isletAdded()
 	return nil
@@ -453,7 +460,7 @@ func (p *API) AddInstance(id string) (string, error) {
 	r, err := p.app.Islets.NewInstance(ctx, id)
 	if err != nil {
 		log.Printf("islets: instance of %s: %v", id, err)
-		return "", err
+		return "", isletFailed("instance of "+id, "Cet îlot n’a pas pu être ajouté. Réessayez.", err)
 	}
 	p.app.isletAdded()
 	return r.ID, nil
@@ -495,7 +502,7 @@ func (p *API) CopyIslet(id string) (string, error) {
 	p.app.isletAdded()
 	if err != nil {
 		log.Printf("islets: copy of %s: %v", id, err)
-		return "", err
+		return "", isletFailed("copy of "+id, "Cet îlot n’a pas pu être copié. Réessayez.", err)
 	}
 	return made.ID, nil
 }
@@ -526,7 +533,7 @@ func (p *API) ResetIslet(id string) error {
 	p.app.Environments.Refresh(context.Background())
 	p.app.emit("environments:changed", nil)
 	p.app.publishAll()
-	return err
+	return isletFailed("reset "+id, "Cet îlot n’a pas pu être réinitialisé. Réessayez.", err)
 }
 
 // RemoveIslet removes a closed islet and everything in it. What the agent and
@@ -565,7 +572,7 @@ func (p *API) RemoveIslet(id string) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return isletFailed("remove "+id, "Cet îlot n’a pas pu être retiré. Réessayez.", err)
 	}
 	environments.SetImported(p.app.Islets.List())
 	environments.Forget(id)

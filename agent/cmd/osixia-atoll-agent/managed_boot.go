@@ -773,7 +773,7 @@ func (d *managedIslet) applyRebootStop(ctx context.Context) error {
 	}
 	definition, changed, err := isletdomain.WithRebootStop(raw)
 	if err != nil || !changed {
-		return err
+		return unprepared(err)
 	}
 	if _, err := isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
 		return err

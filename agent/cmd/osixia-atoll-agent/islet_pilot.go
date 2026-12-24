@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/osixia/atoll/agent/internal/sysvm"
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -53,16 +54,9 @@ func readPilotIsletState(ctx context.Context, virsh func(context.Context, string
 	return 0, errors.New("L’état de cet îlot est indisponible.")
 }
 
-// Keep the cause for errors.Is and errors.As, but never include command
-// arguments or libvirt's stderr (paths, device names) in messages or logs.
-type isletCommandError struct {
-	message string
-	cause   error
-}
-
-func (e *isletCommandError) Error() string { return e.message }
-func (e *isletCommandError) Unwrap() error { return e.cause }
-
+// isletVirsh runs virsh for an islet. The cause stays wrapped for errors.Is
+// and errors.As, but command arguments and libvirt's stderr (paths, device
+// names) go neither in the message nor in the log.
 func isletVirsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	out, err := sysvm.RunVirsh(ctx, stdin, args...)
 	if err == nil {
@@ -111,5 +105,5 @@ func isletVirsh(ctx context.Context, stdin []byte, args ...string) ([]byte, erro
 	default:
 		message = "Impossible de préparer cet îlot."
 	}
-	return nil, &isletCommandError{message, err}
+	return nil, agentipc.Shown(message, err)
 }

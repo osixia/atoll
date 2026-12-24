@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/ui/internal/creation"
 	creationv1 "github.com/osixia/atoll/ui/internal/creationproto/v1"
 	"github.com/osixia/atoll/ui/internal/islets"
@@ -23,7 +24,7 @@ func (p *API) StartIsletCreator() error {
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return agentipc.Explain("creator", "L’outil de création n’a pas pu s’ouvrir. Réessayez.", err)
 	}
 	// Beside the interface in development; else that of its package,
 	// osixia-atoll-islet-builder (ARCHITECTURE.md 13.3), never one the PATH

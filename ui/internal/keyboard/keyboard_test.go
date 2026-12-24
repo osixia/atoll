@@ -1,10 +1,13 @@
 package keyboard
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/ui/internal/labwc"
 )
 
 // memory keeps the settings for the tests, with a three-level backlight.
@@ -87,7 +90,7 @@ func TestLabwcFiles(t *testing.T) {
 		{Layout: "fr+bepo", Repeat: true, Delay: 300, Rate: 40},
 		{Layout: "us", Repeat: false, Delay: 500, Rate: 30},
 	} {
-		if err := l.write(want); err == nil || !strings.Contains(err.Error(), "recharger") {
+		if err := l.write(want); !errors.Is(err, labwc.ErrReload) {
 			t.Fatalf("write outside labwc: %v", err)
 		}
 		got, err := l.read()

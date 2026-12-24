@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"golang.org/x/sys/unix"
 )
 
@@ -188,6 +189,11 @@ func (d *Dir) Write(name string, data []byte) error {
 	if d.paused {
 		return ErrPaused
 	}
+	return agentipc.Explain("personaldir: "+name, agentipc.NotSaved, d.write(name, data))
+}
+
+// write is Write, d.mu held.
+func (d *Dir) write(name string, data []byte) error {
 	dir := int(d.f.Fd())
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {

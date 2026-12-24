@@ -899,7 +899,7 @@ func main() {
 		if portal.refused() {
 			go portal.closeIfRefused()
 		}
-		return service.PolicyChanged(ctx)
+		return agentipc.Explain("portal: pages", "Le réglage est enregistré, mais le réseau n’a pas pu le suivre. Réessayez.", service.PolicyChanged(ctx))
 	}
 	portal.network = func() netvm.PortalNetwork {
 		if m := vms.Network(); m != nil {

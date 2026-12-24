@@ -25,6 +25,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/publicname"
 	"github.com/osixia/atoll/agent/internal/sysvm"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
@@ -392,7 +393,7 @@ func (m *Manager) change(edit func(c *netvmv1.Config) error) error {
 	c.Generation = m.config.Generation + 1
 	if err := ValidateConfig(c); err != nil {
 		m.mu.Unlock()
-		return err
+		return agentipc.Explain("netvm: configuration", errRefused.Error(), err)
 	}
 	if err := m.store(m.kept(c)); err != nil {
 		m.mu.Unlock()
@@ -418,7 +419,8 @@ func (m *Manager) change(edit func(c *netvmv1.Config) error) error {
 	if port == nil {
 		return nil
 	}
-	return m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.sent(c)}})
+	return agentipc.Explain("netvm: configuration not sent", "Le réglage est enregistré, mais le réseau ne répond pas pour le moment. Réessayez.",
+		m.send(port, &netvmv1.HostMessage{Body: &netvmv1.HostMessage_Config{Config: m.sent(c)}}))
 }
 
 // SetWiFi turns the Wi-Fi radio on or off.

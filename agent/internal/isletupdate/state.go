@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
@@ -236,6 +237,10 @@ func decodeState(data []byte) (stateFile, error) {
 
 // save writes the state atomically, readable by root alone.
 func (s *State) save() error {
+	return agentipc.Explain("islet updates: state", agentipc.NotSaved, s.writeFile())
+}
+
+func (s *State) writeFile() error {
 	if s.loadErr != nil {
 		return s.loadErr
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -42,7 +43,7 @@ func (d *displays) read() ([]byte, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	return layout, err
+	return layout, agentipc.Explain("displays", "Le réglage des écrans ne peut pas être lu.", err)
 }
 
 // withDisplays serves ACTION_SAVE_DISPLAYS and ACTION_READ_DISPLAYS, on our

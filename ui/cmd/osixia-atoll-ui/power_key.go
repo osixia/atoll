@@ -190,7 +190,7 @@ func (v *VaultAPI) notMoving() bool {
 // its « Éteindre », nothing of the person being open yet.
 func (v *VaultAPI) turnOffByKey() error {
 	if !v.notMoving() {
-		return errors.New("space moving into the vault")
+		return errors.New("Vos données sont en cours de reprise. Attendez la fin avant d’éteindre.")
 	}
 	return station.Host{}.Shutdown(false)
 }

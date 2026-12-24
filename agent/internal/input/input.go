@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -153,6 +154,10 @@ func (s *Store) Set(next *agentv1.InputSettings) (before, after string, err erro
 
 // writePrivate replaces path atomically, readable by root alone.
 func writePrivate(path string, data []byte) error {
+	return agentipc.Explain("input: settings", agentipc.NotSaved, writePrivateFile(path, data))
+}
+
+func writePrivateFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

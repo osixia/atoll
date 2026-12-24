@@ -15,6 +15,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/isletimages"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
 	"github.com/osixia/atoll/agent/internal/vpn"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -154,12 +155,12 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	// signature even when the caller provides none.
 	if dir := s.referenceDirectory(m.Disk.SHA256); dir != "" && isletimages.Has(dir, m.Disk.SHA256) {
 		if err := isletimages.CheckRevocations(dir, s.images, m.Disk.SHA256, revoked); err != nil {
-			return "", err
+			return "", imageUnchecked(err)
 		}
 	} else if m.From != nil {
 		parent := m.From.SHA256
 		if err := isletimages.CheckRevocations(s.referenceDirectory(parent), s.images, parent, revoked); err != nil {
-			return "", err
+			return "", imageUnchecked(err)
 		}
 	}
 	// The date of the signed catalog that offered this version is kept from
@@ -469,6 +470,12 @@ func (s *islets) erase(ctx context.Context, entry envlist.Entry, forget func(str
 			return errors.New("Cet îlot n’a pas pu être retiré. Fermez-le, puis réessayez.")
 		}
 	}
+	return agentipc.Explain("islets: "+id+" not removed", "Cet îlot n’a pas pu être entièrement retiré. Réessayez.", s.eraseSettings(ctx, entry, forget))
+}
+
+// eraseSettings is erase once its files are gone.
+func (s *islets) eraseSettings(ctx context.Context, entry envlist.Entry, forget func(string) error) error {
+	id := entry.ID
 	if s.consumeInitial != nil {
 		if err := s.consumeInitial([]string{id}); err != nil {
 			return err
@@ -659,7 +666,7 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 					if s.updates != nil && s.updates.isRunning(r.Environment) {
 						err = errIsletRunning
 					} else {
-						err = s.trusted.Reset(r.Environment)
+						err = agentipc.Explain("islets: reset", "La réinitialisation de cet îlot n’a pas pu être enregistrée.", s.trusted.Reset(r.Environment))
 					}
 				}
 				s.mu.Unlock()
@@ -763,7 +770,7 @@ func withIslets(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 			// withManagedIslets answers itself.
 			err := errors.New("Îlot inconnu.")
 			if s.managed != nil {
-				err = s.managed.forgetGuestService(r.Environment, s.person())
+				err = agentipc.Tell("islets: guest service", agentipc.NotSaved, s.managed.forgetGuestService(r.Environment, s.person()))
 			}
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {

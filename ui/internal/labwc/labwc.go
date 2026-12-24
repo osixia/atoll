@@ -43,7 +43,7 @@ func Exit() error {
 
 // ErrReload is returned when the settings are saved but labwc could not
 // reload them.
-var ErrReload = errors.New("Réglages enregistrés, mais labwc n’a pas pu les recharger.")
+var ErrReload = errors.New("Le réglage est enregistré, mais il ne s’applique pas encore. Fermez votre session, puis rouvrez-la.")
 
 // Reload asks labwc to reload its configuration, on SIGHUP.
 func Reload() error {

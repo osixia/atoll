@@ -375,3 +375,30 @@ func TestRemoveAndAddWithUnreadableHistory(t *testing.T) {
 		t.Fatal("history changed")
 	}
 }
+
+// What fails once the files of the islet are gone is told in plain words, the
+// technical error staying in the log.
+func TestRemoveIsletTellsNoTechnicalError(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	id, err := s.add(t.Context(), testManifest, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("virsh undefine: exit status 1")
+	s.consumeInitial = func([]string) error { return failed }
+	if err := s.remove(t.Context(), id); !errors.Is(err, failed) || err.Error() != "Cet îlot n’a pas pu être entièrement retiré. Réessayez." {
+		t.Fatalf("removal: %v", err)
+	}
+}
+
+// The checks of a new version that fail are told as one refusal.
+func TestOfferRefusedTellsNoTechnicalError(t *testing.T) {
+	for _, err := range []error{isletupdate.ErrDisk, isletupdate.ErrOtherIslet, errors.New("catalog: bad signature")} {
+		if got := offerRefused(err); got.Error() != errIsletOffer.Error() || !errors.Is(got, err) {
+			t.Errorf("%v told as %v", err, got)
+		}
+	}
+	if got := offerRefused(isletupdate.ErrState); got != isletupdate.ErrState {
+		t.Errorf("state told as %v", got)
+	}
+}

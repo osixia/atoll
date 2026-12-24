@@ -19,7 +19,7 @@ type labwcFile struct{ path string }
 // written by the product, is never touched.
 var markers = labwc.Markers{Begin: "<!-- osixia-atoll:pointer -->", End: "<!-- /osixia-atoll:pointer -->"}
 
-var errLabwc = errors.New("Réglages de la souris indisponibles : configuration de labwc illisible.")
+var errLabwc = errors.New("Les réglages de la souris ne peuvent pas être lus.")
 
 type libinputDevice struct {
 	Category           string `xml:"category,attr"`
@@ -112,7 +112,7 @@ func (l *labwcFile) write(s Settings) error {
 		return errLabwc
 	}
 	if err := labwc.Replace(l.path, []byte(config)); err != nil {
-		return errors.New("La configuration de labwc n’a pas pu être enregistrée.")
+		return errors.New("Ce réglage n’a pas pu être enregistré. Réessayez.")
 	}
 	return labwc.Reload()
 }

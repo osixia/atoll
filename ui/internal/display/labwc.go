@@ -111,7 +111,7 @@ func newLabwc(rc string) *labwcScreens {
 }
 
 var (
-	errRandr             = errors.New("Écrans indisponibles : wlr-randr ne répond pas.")
+	errRandr             = errors.New("Les écrans ne répondent pas pour le moment. Réessayez dans un instant.")
 	errLayoutUnavailable = errors.New("Cette disposition des écrans n’est pas disponible.")
 	errReconnectDisplay  = errors.New("L’affichage ne répond pas aux changements. Débranchez puis rebranchez le câble de l’écran externe, puis réessayez.")
 	errRetryDisplay      = errors.New("L’affichage n’a pas pu être modifié. Réessayez dans un instant.")

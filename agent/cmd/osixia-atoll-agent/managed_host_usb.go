@@ -59,7 +59,7 @@ func parseHostUSBAlias(alias string) (hostUSBAddress, bool) {
 func hostUSBDevice(root string, address hostUSBAddress) (*agentv1.UsbDevice, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return nil, err
+		return nil, agentipc.Explain("managed islet: USB", usbUnread, err)
 	}
 	for _, entry := range entries {
 		if !usbvm.ValidBusID(entry.Name()) {
@@ -82,11 +82,11 @@ func hostUSBDevice(root string, address hostUSBAddress) (*agentv1.UsbDevice, err
 		product, pErr := number("idProduct", 16, 16)
 		class, cErr := number("bDeviceClass", 16, 8)
 		if err := errors.Join(vErr, pErr, cErr); err != nil {
-			return nil, err
+			return nil, agentipc.Explain("managed islet: USB", usbUnread, err)
 		}
 		raw, err := readSmall(filepath.Join(path, "descriptors"), maxHostUSBDescriptors)
 		if err != nil {
-			return nil, err
+			return nil, agentipc.Explain("managed islet: USB", usbUnread, err)
 		}
 		interfaces, err := managedHostUSBInterfaces(raw)
 		if err != nil {
@@ -94,7 +94,7 @@ func hostUSBDevice(root string, address hostUSBAddress) (*agentv1.UsbDevice, err
 		}
 		serial, err := readSmall(filepath.Join(path, "serial"), 4096)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return nil, agentipc.Explain("managed islet: USB", usbUnread, err)
 		}
 		d := &agentv1.UsbDevice{
 			BusId: entry.Name(), VendorId: uint32(vendor), ProductId: uint32(product), DeviceClass: uint32(class),
@@ -111,6 +111,9 @@ func hostUSBDevice(root string, address hostUSBAddress) (*agentv1.UsbDevice, err
 	}
 	return nil, errUnplugged
 }
+
+// usbUnread is what the person reads when the USB devices cannot be read.
+const usbUnread = "Ce périphérique ne peut pas être vérifié pour le moment. Débranchez-le, rebranchez-le, puis réessayez."
 
 // errUnplugged is a device no longer at its address, or another in its
 // place.
@@ -162,7 +165,7 @@ func (d *managedIslet) hostUSBs(ctx context.Context) ([]hostUSBAddress, error) {
 		Devices []managedHostdev `xml:"devices>hostdev"`
 	}
 	if err := xml.Unmarshal(out, &definition); err != nil {
-		return nil, err
+		return nil, agentipc.Explain("managed islet: USB", usbUnread, err)
 	}
 	var addresses []hostUSBAddress
 	for _, dev := range definition.Devices {
@@ -189,7 +192,7 @@ func (d *managedIslet) hostUSB(ctx context.Context, address hostUSBAddress, devi
 			select {
 			case <-ticker.C:
 			case <-ctx.Done():
-				return ctx.Err()
+				return agentipc.Explain("managed islet: USB", "Impossible de déconnecter ce périphérique de cet îlot.", ctx.Err())
 			}
 		}
 	}
@@ -258,7 +261,7 @@ func (a managedUSBAccess) change(ctx context.Context, d *managedIslet, id string
 	a.access.mu.Lock()
 	defer a.access.mu.Unlock()
 	if !a.computer() {
-		return errors.New("L’USB est tenu par sa machine de protection.")
+		return errors.New("Ce périphérique ne peut pas être utilisé dans cet îlot pour le moment. Réessayez dans un instant.")
 	}
 	device, err := hostUSBDevice(hostUSBRoot, address)
 	if err != nil {

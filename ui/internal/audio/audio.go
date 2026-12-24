@@ -18,7 +18,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/oscommand"
 )
 
-const unavailable = "Audio indisponible. Vérifie PipeWire, WirePlumber, pw-dump et la sortie audio par défaut."
+const unavailable = "Le son n’est pas disponible pour le moment. Réessayez dans un instant."
 
 // Level is the volume and mute state of one input or output.
 type Level struct {
@@ -105,7 +105,7 @@ func (s *Service) publish(update Update) {
 // SetVolume changes the default output volume, from 0 to 100.
 func (s *Service) SetVolume(volume int) error {
 	if volume < 0 || volume > 100 {
-		return errors.New("volume hors limites")
+		return errors.New("Volume hors limites.")
 	}
 	return s.setOutput("volume", strconv.Itoa(volume))
 }
@@ -118,7 +118,7 @@ func (s *Service) SetMuted(muted bool) error {
 // SetMicrophoneVolume changes the default input volume, from 0 to 100.
 func (s *Service) SetMicrophoneVolume(volume int) error {
 	if volume < 0 || volume > 100 {
-		return errors.New("volume du microphone hors limites")
+		return errors.New("Volume du microphone hors limites.")
 	}
 	return s.setInput("volume", strconv.Itoa(volume))
 }
@@ -129,7 +129,7 @@ func (s *Service) SetMicrophoneMuted(muted bool) error {
 }
 
 func (s *Service) setOutput(operation, value string) error {
-	return s.set("@DEFAULT_AUDIO_SINK@", operation, value, "impossible de modifier le son", func(u *Update) *Level { return &u.Audio })
+	return s.set("@DEFAULT_AUDIO_SINK@", operation, value, "Impossible de modifier le son.", func(u *Update) *Level { return &u.Audio })
 }
 
 func (s *Service) setInput(operation, value string) error {

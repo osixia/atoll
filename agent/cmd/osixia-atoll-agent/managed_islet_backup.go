@@ -47,6 +47,11 @@ func (d *managedIslet) backupWith(ctx context.Context, id, action, argument stri
 	return response.GetBackupReport(), nil
 }
 
+// diskUnready says that the disk of an islet cannot be worked on.
+func diskUnready(err error) error {
+	return agentipc.Explain("managed islet: disk", "Le disque de cet îlot n’a pas pu être préparé. Réessayez.", err)
+}
+
 type managedDiskUse uint8
 
 const (
@@ -104,7 +109,7 @@ func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, use man
 	}
 	if use != diskForInspection {
 		if out, err = d.withTPM(ctx, id, out, isletVirsh); err != nil {
-			return nil, err
+			return nil, diskUnready(err)
 		}
 	}
 	backup, err := managedDiskDefinition(out, id, d.uuid, d.display.hypervisorUID, use)
@@ -116,7 +121,7 @@ func (d *managedIslet) stoppedDefinition(ctx context.Context, id string, use man
 	}
 	if use != diskForInspection {
 		if err := ownNVRAM(backup); err != nil {
-			return nil, err
+			return nil, diskUnready(err)
 		}
 	}
 	return backup, nil
@@ -243,7 +248,7 @@ func managedDiskDefinition(raw []byte, id, uuid string, expectedUID uint32, use 
 		} `xml:"seclabel"`
 	}
 	if err := xml.Unmarshal(raw, &definition); err != nil {
-		return nil, err
+		return nil, diskUnready(err)
 	}
 	if len(definition.Disks) != 1 || len(definition.TPMs) > 1 {
 		return nil, errors.New("La sauvegarde de cet îlot n’est pas disponible.")

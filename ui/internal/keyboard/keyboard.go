@@ -99,7 +99,7 @@ type backend interface {
 // unavailable stands for a compositor other than labwc.
 type unavailable struct{}
 
-var errUnavailable = errors.New("Réglages du clavier disponibles seulement sous labwc.")
+var errUnavailable = errors.New("Les réglages du clavier ne sont pas disponibles ici.")
 
 func (unavailable) read() (Settings, error) { return Defaults, errUnavailable }
 func (unavailable) write(Settings) error    { return errUnavailable }

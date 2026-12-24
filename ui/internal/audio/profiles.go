@@ -115,7 +115,7 @@ func switchProfile(ctx context.Context, graph topology, run func(context.Context
 				continue
 			}
 			if !offered(c, r, class) {
-				return "", errors.New("Ce périphérique n’est plus disponible. Actualise la liste.")
+				return "", errors.New("Ce périphérique n’est plus disponible. Choisissez-en un autre.")
 			}
 			// The ID of the card from the fresh graph.
 			if _, err := run(ctx, "/usr/bin/wpctl", "set-profile", strconv.FormatUint(uint64(id), 10), strconv.FormatUint(uint64(keptProfile(graph, id, c, r)), 10)); err != nil {
@@ -142,5 +142,5 @@ func switchProfile(ctx context.Context, graph topology, run func(context.Context
 			return "", errors.New("Ce périphérique n’a pas pu être utilisé : la carte son n’a pas changé à temps.")
 		}
 	}
-	return "", errors.New("Ce périphérique n’est plus disponible. Actualise la liste.")
+	return "", errors.New("Ce périphérique n’est plus disponible. Choisissez-en un autre.")
 }

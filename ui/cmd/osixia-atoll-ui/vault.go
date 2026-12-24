@@ -1398,7 +1398,7 @@ func (v *VaultAPI) startRestore() {
 				}
 				return nil
 			}); err != nil {
-				failure = "Les données n’ont pas pu être reprises : " + err.Error()
+				failure = "Les données n’ont pas pu être reprises. " + agentipc.Tell("restore", "Réessayez.", err).Error()
 			}
 		}
 		v.mu.Lock()

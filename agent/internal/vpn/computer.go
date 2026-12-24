@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/personaldir"
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/ikealgo"
 	"google.golang.org/protobuf/proto"
@@ -241,12 +242,15 @@ func (s *Service) computerRequest() (string, []byte, error) {
 	}
 	private, err := computerKey(c.IKEv2.PrivateKey)
 	if err != nil {
-		return "", nil, err
+		return "", nil, agentipc.Explain("vpn: key of this computer", errComputerKeyLost, err)
 	}
 	// Named by the print of the key, as its request: those of several
 	// computers go on one key.
 	return ComputerName(&private.PublicKey) + ".csr", []byte(c.IKEv2.Request), nil
 }
+
+// errComputerKeyLost is a key of this computer that no longer reads.
+const errComputerKeyLost = "La clé de cet ordinateur ne peut pas être lue. Prévenez l’administrateur."
 
 var (
 	errNoComputerNet    = errors.New("Cet ordinateur n’a pas de réseau privé à lui.")
@@ -271,7 +275,7 @@ func (s *Service) CheckComputerCertificate(data []byte) (string, error) {
 	}
 	private, err := computerKey(c.IKEv2.PrivateKey)
 	if err != nil {
-		return "", err
+		return "", agentipc.Explain("vpn: key of this computer", errComputerKeyLost, err)
 	}
 	cert, _, err := computerCertificate(data, private, time.Now())
 	return cert, err

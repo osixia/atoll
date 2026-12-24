@@ -325,7 +325,7 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 	}
 	address, err := portalAddress(address)
 	if err != nil {
-		return err
+		return agentipc.Explain("portal", "La page de connexion n’a pas pu s’ouvrir.", err)
 	}
 	defer func() {
 		if !p.open {

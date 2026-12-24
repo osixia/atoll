@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -65,6 +66,14 @@ func (s *Store) missingFiles(prints []string) error {
 // in all, the parts in order from 0; the last one checks the print and keeps
 // the file. It tells whether the file is now kept.
 func (s *Store) PutFile(print string, offset, size uint64, data []byte) (bool, error) {
+	kept, err := s.putFile(print, offset, size, data)
+	if errors.Is(err, errFilePart) || errors.Is(err, errBadFile) {
+		return kept, err
+	}
+	return kept, agentipc.Explain("policy: file", agentipc.NotSaved, err)
+}
+
+func (s *Store) putFile(print string, offset, size uint64, data []byte) (bool, error) {
 	if !policy.ValidFilePrint(print) || size == 0 || size > policy.MaxFile || len(data) == 0 || len(data) > FilePart || offset+uint64(len(data)) > size {
 		return false, errFilePart
 	}

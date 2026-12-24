@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/osixia/atoll/contracts/agentipc"
 )
 
 type transferRun struct {
@@ -72,9 +74,14 @@ func (t *policyTransfer) publishTransfer(ctx context.Context) error {
 	return nil
 }
 
+// errTransfer is said when a transfer fails for a reason only the log tells.
+const errTransfer = "Le transfert n’a pas pu se terminer. Réessayez."
+
 func transferError(err error) string {
+	message := errTransfer
 	if errors.Is(err, context.Canceled) {
-		return strings.ReplaceAll(err.Error(), context.Canceled.Error(), "Transfert annulé.")
+		message = "Transfert annulé."
+		err = errors.New(strings.ReplaceAll(err.Error(), context.Canceled.Error(), message))
 	}
-	return err.Error()
+	return agentipc.Tell("transfer", message, err).Error()
 }

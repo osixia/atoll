@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/contracts/agentipc"
 )
 
 // What osixia-atoll-agent keeps across the starts of the VM, which keeps nothing
@@ -127,6 +128,10 @@ func (s Store) load() (*btvmv1.Kept, error) {
 
 // save keeps the state, written whole then renamed.
 func (s Store) save(kept *btvmv1.Kept) error {
+	return agentipc.Explain("bluetooth: devices kept", agentipc.NotSaved, s.writeFile(kept))
+}
+
+func (s Store) writeFile(kept *btvmv1.Kept) error {
 	if s.Path == "" {
 		return nil
 	}

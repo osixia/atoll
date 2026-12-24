@@ -377,6 +377,10 @@ func (s *Service) save() error {
 
 // writeState writes b at path at once, reserved to root.
 func writeState(path string, b []byte) error {
+	return agentipc.Explain("vpn: state", agentipc.NotSaved, writeStateFile(path, b))
+}
+
+func writeStateFile(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err

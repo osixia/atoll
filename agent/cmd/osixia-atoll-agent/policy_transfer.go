@@ -155,7 +155,7 @@ func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Re
 				}
 				people, err := t.pending.orphanOptions(r.AdminCode)
 				if err != nil {
-					response.Error = err.Error()
+					response.Error = transferError(err)
 				} else {
 					response.Transfer = &agentv1.TransferSelection{People: people}
 				}
@@ -164,7 +164,7 @@ func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Re
 			activation, err := t.repairPendingImport(r.PersonId, r.AdminCode, r.PolicyPassword)
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
-				response.Error = err.Error()
+				response.Error = transferError(err)
 			} else {
 				response.TransferActivations = []*agentv1.TransferActivation{activation}
 			}
@@ -173,14 +173,14 @@ func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Re
 			err := t.cancelTransfer(r.Id)
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
-				response.Error = err.Error()
+				response.Error = transferError(err)
 			}
 			return response
 		case agentv1.Action_ACTION_COMPLETE_PERSON_IMPORT:
 			err := t.completePersonalState(ctx)
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
-				response.Error = err.Error()
+				response.Error = transferError(err)
 			}
 			return response
 		case agentv1.Action_ACTION_RESTORE_PERSON_DATA:
@@ -197,7 +197,7 @@ func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Re
 			}
 			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
-				response.Error = err.Error()
+				response.Error = transferError(err)
 			}
 			return response
 		case agentv1.Action_ACTION_EXPORT_POLICY:
@@ -205,7 +205,7 @@ func withPolicyTransfer(call func(context.Context, *agentv1.Request) *agentv1.Re
 				response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
 				options, err := t.optionsContext(ctx, r.AdminCode, r.Transfer)
 				if err != nil {
-					response.Error = err.Error()
+					response.Error = transferError(err)
 				} else {
 					response.Transfer = options
 				}

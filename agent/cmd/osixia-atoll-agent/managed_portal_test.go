@@ -263,3 +263,11 @@ func TestPortalConsoleBounded(t *testing.T) {
 		t.Fatal(definition)
 	}
 }
+
+// An address the network VM should not have given is told in plain words.
+func TestPortalAddressTellsNoTechnicalError(t *testing.T) {
+	p := &portalVM{display: &isletPilotDisplay{enabled: true}, detected: func() bool { return true }, refused: func() bool { return false }}
+	if err := p.openPage(t.Context(), "file:///etc/passwd"); err == nil || err.Error() != "La page de connexion n’a pas pu s’ouvrir." {
+		t.Fatalf("address: %v", err)
+	}
+}

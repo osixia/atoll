@@ -22,6 +22,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/usbvm"
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/orgfile"
@@ -539,6 +540,10 @@ func (t *policyTransfer) fileAllowed(file *orgfile.File) error {
 	return nil
 }
 
+// errFileUse is said when an organization file fails for a reason only the
+// log tells.
+const errFileUse = "Ce fichier d’organisation n’a pas pu être utilisé. Réessayez."
+
 // errNoExport refuses an organization file whose export is neither kept nor
 // beside it on its key.
 var errNoExport = errors.New("Les réglages qui vont avec ce fichier d’organisation ne sont ni sur cet ordinateur ni à côté de lui sur la clé. Demandez à votre organisation la clé qui les contient.")
@@ -907,7 +912,7 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 			response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 			if err != nil {
 				log.Printf("organization file imported: %v", err)
-				response.Error = err.Error()
+				response.Error = agentipc.Tell("organization file", errFileUse, err).Error()
 			} else {
 				response.OrganizationChanges = changes
 			}
@@ -944,7 +949,7 @@ func withOrganizationFile(call func(context.Context, *agentv1.Request) *agentv1.
 		response := call(ctx, &agentv1.Request{ProtocolVersion: r.ProtocolVersion, Action: agentv1.Action_ACTION_SNAPSHOT})
 		if err != nil {
 			log.Printf("organization file: %v", err)
-			response.Error = err.Error()
+			response.Error = agentipc.Tell("organization file", errFileUse, err).Error()
 		}
 		response.Enrollment = enrollmentScreen.view(offlineEnrollment.Load(), newComputer)
 		return response

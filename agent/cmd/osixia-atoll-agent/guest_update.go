@@ -262,7 +262,7 @@ func (u *guestUpdates) prepare(ctx context.Context, r *agentv1.GuestUpdate) ([]b
 		return nil, "", nil
 	}
 	if _, err := pkg.Seek(0, io.SeekStart); err != nil {
-		return nil, "", err
+		return nil, "", errors.New("Le paquet de mise à jour n’a pas pu être vérifié.")
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()

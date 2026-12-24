@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	netvmv1 "github.com/osixia/atoll/agent/internal/netvmproto/v1"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/strict"
 )
 
@@ -54,6 +55,10 @@ func readStore(path string) (*netvmv1.Config, error) {
 
 // writeStore writes the store atomically.
 func writeStore(path string, c *netvmv1.Config) error {
+	return agentipc.Explain("network: settings", agentipc.NotSaved, writeStoreFile(path, c))
+}
+
+func writeStoreFile(path string, c *netvmv1.Config) error {
 	b, err := proto.Marshal(c)
 	if err != nil {
 		return err

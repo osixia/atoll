@@ -712,7 +712,7 @@ func (p *API) RenewIslet(id string, keep bool) error {
 	err := a.renewIslet(ctx, f, keep)
 	a.wakeIsletUpdates()
 	a.publishAll()
-	return err
+	return isletFailed("renew "+id, "Cet îlot n’a pas pu être mis à jour. Réessayez.", err)
 }
 
 // renewIslet may close the islet only on the person's explicit request.
@@ -773,7 +773,7 @@ func (p *API) RevertIslet(id string) error {
 	a.emit("environments:changed", nil)
 	a.wakeIsletUpdates()
 	a.publishAll()
-	return err
+	return isletFailed("revert "+id, "Cet îlot n’a pas pu revenir à son ancienne version. Réessayez.", err)
 }
 
 // DropPreviousIslet is « Supprimer » on a former version kept: its room freed.
@@ -787,7 +787,7 @@ func (p *API) DropPreviousIslet(id string) error {
 	err := a.Islets.DropPrevious(ctx, id, a.Agent.DropPreviousIslet)
 	a.wakeIsletUpdates()
 	a.publishAll()
-	return err
+	return isletFailed("drop previous "+id, "L’ancienne version de cet îlot n’a pas pu être supprimée.", err)
 }
 
 // ensureUpdateParents downloads and keeps the islets the new version of f

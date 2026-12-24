@@ -277,7 +277,7 @@ func selectDevice(ctx context.Context, graph topology, run func(context.Context,
 		}
 		return nil
 	}
-	return errors.New("Ce périphérique n’est plus disponible. Actualise la liste.")
+	return errors.New("Ce périphérique n’est plus disponible. Choisissez-en un autre.")
 }
 
 func (s *Service) SelectSpeaker(id string) error    { return s.selectDefault(sinkClass, id) }
@@ -295,7 +295,7 @@ func (s *Service) selectDefault(class, id string) error {
 	defer cancel()
 	graph, err := readTopology(ctx)
 	if err != nil {
-		return errors.New("Périphériques audio indisponibles. Vérifie PipeWire.")
+		return errors.New("Les périphériques audio ne répondent pas pour le moment. Réessayez dans un instant.")
 	}
 	// Its card turns to a profile that offers it first: its node is then
 	// selected as any other.
@@ -305,7 +305,7 @@ func (s *Service) selectDefault(class, id string) error {
 			return err
 		}
 		if graph, err = readTopology(ctx); err != nil {
-			return errors.New("Périphériques audio indisponibles. Vérifie PipeWire.")
+			return errors.New("Les périphériques audio ne répondent pas pour le moment. Réessayez dans un instant.")
 		}
 		id = serial
 	}

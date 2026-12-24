@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -614,14 +615,15 @@ func (s *Store) Revision(person string) string {
 // then renamed; an empty one removes the file.
 func write(path string, p any, empty bool) error {
 	if empty {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		err := os.Remove(path)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			err = syncDir(filepath.Dir(path))
 		}
-		return syncDir(filepath.Dir(path))
+		return agentipc.Explain("policy: removal", agentipc.NotSaved, err)
 	}
 	data, err := json.Marshal(p)
 	if err != nil {
-		return err
+		return agentipc.Explain("policy: writing", agentipc.NotSaved, err)
 	}
 	if len(data) > policy.MaxSize {
 		return errors.New("Politique trop volumineuse.")
@@ -632,6 +634,10 @@ func write(path string, p any, empty bool) error {
 // writeBytes replaces path by data whole: written aside, flushed, then
 // renamed.
 func writeBytes(path string, data []byte) error {
+	return agentipc.Explain("policy: writing", agentipc.NotSaved, writeFile(path, data))
+}
+
+func writeFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".policy-*")
 	if err != nil {

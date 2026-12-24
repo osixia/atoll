@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
@@ -983,6 +984,10 @@ func (h *Holders) save(confirmed map[Function]Holder) error {
 // writeConfirmed writes the confirmed holders to path, readable by root
 // alone, atomically.
 func writeConfirmed(path string, confirmed map[Function]Holder, back bool) error {
+	return agentipc.Explain("holders: kept", agentipc.NotSaved, writeConfirmedFile(path, confirmed, back))
+}
+
+func writeConfirmedFile(path string, confirmed map[Function]Holder, back bool) error {
 	b, err := json.Marshal(file{Version: version, Confirmed: confirmed, Back: back})
 	if err != nil {
 		return err

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/catalog"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -421,7 +422,7 @@ func (p *API) TrustCatalog(id, token string) error {
 		return err
 	}
 	if err := p.app.Catalogs.SetPinnedToken(t.URL, t.ServerPin, t.Key, token); err != nil {
-		return err
+		return agentipc.Tell("catalogs", agentipc.NotSaved, err)
 	}
 	p.app.publishAll()
 	return nil
@@ -554,7 +555,7 @@ func cancelled(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return errors.New("L’ajout a été annulé.")
 	}
-	return err
+	return isletFailed("add", "Cet îlot n’a pas pu être ajouté. Réessayez.", err)
 }
 
 // All layers of an islet follow the same choice. Read the computer's

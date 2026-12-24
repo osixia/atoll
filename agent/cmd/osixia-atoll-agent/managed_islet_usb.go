@@ -177,7 +177,7 @@ func (d *managedIslet) hasUSBRedirection(ctx context.Context, bus string) (bool,
 		USBRedir []managedUSBRedirection `xml:"devices>redirdev"`
 	}
 	if err := xml.Unmarshal(out, &definition); err != nil {
-		return false, err
+		return false, agentipc.Explain("managed islet: USB", usbUnread, err)
 	}
 	for _, device := range definition.USBRedir {
 		if device.Alias.Name == usbAlias(bus) {

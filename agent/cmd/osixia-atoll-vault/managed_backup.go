@@ -116,7 +116,8 @@ func managedBackupWorker() error {
 	report, err := managedBackupDo(&r)
 	if err != nil {
 		response.Outcome = vaultv1.Outcome_OUTCOME_FAILED
-		response.BackupError = err.Error()
+		// The technical error goes to the log of the service (cmd.Stderr).
+		response.BackupError = agentipc.Tell("managed "+r.Action, "L’opération sur cet îlot n’a pas pu se terminer. Réessayez.", err).Error()
 		if len(response.BackupError) > 4096 {
 			response.BackupError = "Cette sauvegarde n’a pas pu être traitée."
 		}

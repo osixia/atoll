@@ -22,7 +22,7 @@ var (
 	envMarkers = labwc.Markers{Begin: "# osixia-atoll:keyboard", End: "# /osixia-atoll:keyboard"}
 )
 
-var errLabwc = errors.New("Réglages du clavier indisponibles : configuration de labwc illisible.")
+var errLabwc = errors.New("Les réglages du clavier ne peuvent pas être lus.")
 
 func (l *labwcFiles) environment() string { return filepath.Join(filepath.Dir(l.rc), "environment") }
 
@@ -109,7 +109,7 @@ func (l *labwcFiles) write(s Settings) error {
 	return labwc.Reload()
 }
 
-var errLabwcWrite = errors.New("La configuration de labwc n’a pas pu être enregistrée.")
+var errLabwcWrite = errors.New("Ce réglage n’a pas pu être enregistré. Réessayez.")
 
 // Prepare sets the layout before labwc opens the first keyboard. Leave its
 // environment alone if neither the person nor the system has a choice.

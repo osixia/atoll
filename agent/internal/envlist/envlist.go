@@ -804,6 +804,10 @@ func (l *List) Remove(id string) error {
 
 // save writes the list atomically, readable by root alone.
 func (l *List) save() error {
+	return agentipc.Explain("islets: list", agentipc.NotSaved, l.writeFile())
+}
+
+func (l *List) writeFile() error {
 	b, err := json.Marshal(file{Version: version, Entries: l.entries, Withdrawn: l.withdrawn, Erased: l.erased})
 	if err != nil {
 		return err

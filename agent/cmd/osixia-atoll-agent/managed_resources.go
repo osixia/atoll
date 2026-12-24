@@ -196,6 +196,14 @@ func withCPUs(raw []byte, cpus uint32) ([]byte, error) {
 	return topologyElement.ReplaceAll(raw, []byte("<topology sockets='1' dies='1' cores='"+n+"' threads='1'/>")), nil
 }
 
+// isletUnprepared is what the person reads when the islet they open cannot
+// be made ready.
+const isletUnprepared = "Impossible de préparer cet îlot pour le démarrage. Réessayez."
+
+func unprepared(err error) error {
+	return agentipc.Explain("managed islet: definition", isletUnprepared, err)
+}
+
 // applyAllotment gives the stopped islet the memory and processors asked,
 // bounded to what the computer can give, and their limits (ARCHITECTURE.md
 // 11.1.1); nothing changes when they are already there. 0 keeps a value.
@@ -209,11 +217,11 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 	}
 	var def managedDefinition
 	if err := xml.Unmarshal(raw, &def); err != nil {
-		return err
+		return unprepared(err)
 	}
 	var info syscall.Sysinfo_t
 	if err := syscall.Sysinfo(&info); err != nil {
-		return err
+		return unprepared(err)
 	}
 	// The memory kept for the computer stays free (ARCHITECTURE.md 11.1.1).
 	maxMemory := uint32(max(int64(uint64(info.Totalram)*uint64(info.Unit)>>20)-int64(reserveMiB), 256))
@@ -232,7 +240,7 @@ func (d *managedIslet) applyAllotment(ctx context.Context, memoryMiB, cpus uint3
 		// against a topology, so both change together.
 		definition, err := withCPUs(raw, cpus)
 		if err != nil {
-			return err
+			return unprepared(err)
 		}
 		if _, err := isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
 			return err
@@ -290,7 +298,7 @@ func (d *managedIslet) applyVirtualization(ctx context.Context, on bool) error {
 	}
 	definition, changed, err := isletdomain.WithVirtualization(raw, on)
 	if err != nil || !changed {
-		return err
+		return unprepared(err)
 	}
 	if _, err := isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
 		return err
@@ -328,7 +336,7 @@ func (d *managedIslet) applySecureBoot(ctx context.Context, id string, on bool) 
 		return err
 	}
 	if _, changed, err := isletdomain.WithSecureBoot(raw, on); err != nil || !changed {
-		return err
+		return unprepared(err)
 	}
 	if _, err := d.backup(ctx, id, "renew-nvram", "", 0); err != nil {
 		return err
@@ -339,7 +347,7 @@ func (d *managedIslet) applySecureBoot(ctx context.Context, id string, on bool) 
 	}
 	definition, changed, err := isletdomain.WithSecureBoot(raw, on)
 	if err != nil || !changed {
-		return err
+		return unprepared(err)
 	}
 	if _, err := isletVirsh(ctx, definition, "define", "--validate", "/dev/stdin"); err != nil {
 		return err

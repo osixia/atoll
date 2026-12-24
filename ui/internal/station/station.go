@@ -97,7 +97,7 @@ type Service interface {
 // graceMinutes is the default grace before shutdown; the policy may change it.
 const graceMinutes = 15
 
-var errNoAgent = errors.New("Le verrouillage passe par l’agent de l’ordinateur, pas encore disponible dans le prototype.")
+var errNoAgent = errors.New("Le verrouillage n’est pas disponible pour le moment. Réessayez dans un instant.")
 
 // Host turns the real station off or restarts it through logind. The lock
 // needs the agent: its timer must not depend on the interface.

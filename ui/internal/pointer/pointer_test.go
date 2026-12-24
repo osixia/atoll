@@ -1,11 +1,14 @@
 package pointer
 
 import (
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/ui/internal/labwc"
 )
 
 // memory keeps the settings for the tests.
@@ -48,7 +51,7 @@ func TestLabwcConfig(t *testing.T) {
 	}
 	want := Settings{LeftHanded: true, Speed: 0.35, NaturalScroll: true}
 	// Without labwc to signal, the write saves and reports the reload failure.
-	if err := l.write(want); err == nil || !strings.Contains(err.Error(), "recharger") {
+	if err := l.write(want); !errors.Is(err, labwc.ErrReload) {
 		t.Fatalf("write outside labwc: %v", err)
 	}
 	if err := l.write(Settings{Speed: -1, Acceleration: true}); err == nil {

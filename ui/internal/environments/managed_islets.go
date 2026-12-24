@@ -3,6 +3,7 @@ package environments
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -59,7 +60,7 @@ func (l *Libvirt) stopManaged(ctx context.Context, id string) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return agentipc.Shown(fmt.Sprintf("%s ne s’est pas fermé. Réessayez.", name(id)), ctx.Err())
 		case <-ticker.C:
 			state, err := l.managedState(ctx, id)
 			if err != nil || state == StateOff {

@@ -245,7 +245,7 @@ func TestImageKeeper(t *testing.T) {
 	}
 	close(release)
 	<-changes
-	if s := k.keep(dir, print, 10, copy); !s.Finished || s.Error != "refused" {
+	if s := k.keep(dir, print, 10, copy); !s.Finished || s.Error != "Cet îlot n’a pas pu être ajouté. Réessayez." {
 		t.Fatalf("finished %+v", s)
 	}
 	if copies != 1 {

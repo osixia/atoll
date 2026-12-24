@@ -15,6 +15,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/policybundle"
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/transferfiles"
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -361,7 +362,7 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 	}
 	if journalWritten {
 		if err != nil {
-			return errors.Join(err, errors.New("Redémarrez cet ordinateur pour vérifier la reprise avant de relancer l’import."))
+			return errors.Join(agentipc.Tell("transfer", errTransfer, err), errors.New("Redémarrez cet ordinateur pour vérifier la reprise avant de relancer l’import."))
 		}
 		failure := syncTransferDirectory(filepath.Dir(t.people.path))
 		if failure == nil {
@@ -449,7 +450,7 @@ func (p *persons) Import(from []policybundle.Person, store interface {
 		// On a computer an MDM manages, she holds a copy of the rules of
 		// the MDM of the person copied, if it checks here.
 		if _, err := store.ImportPersonFrom(id, person.Policy, person.MDM); err != nil {
-			return fmt.Errorf("Les règles de %s n’ont pas pu être préparées : %w", person.Name, err)
+			return agentipc.Explain("import: rules of a person", fmt.Sprintf("Les règles de %s n’ont pas pu être préparées.", person.Name), err)
 		}
 		if len(prepare) > 0 {
 			if err := prepare[0](id, person); err != nil {

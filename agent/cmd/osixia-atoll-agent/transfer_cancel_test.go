@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/osixia/atoll/agent/internal/policybundle"
@@ -55,5 +56,18 @@ func TestCancelImportWhilePreparingLeavesPublishedStateAlone(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || store.Organization().Name != "" || len(tr.people.List()) != 1 {
 		t.Fatalf("cancelled import changed the published state: %v", err)
+	}
+}
+
+func TestTransferTellsNoTechnicalError(t *testing.T) {
+	for err, want := range map[error]string{
+		errors.New("Il manque de la place."):                     "Il manque de la place.",
+		errors.New("open /var/lib/example: permission denied"):   errTransfer,
+		fmt.Errorf("read of the key: %w", context.Canceled):      "Transfert annulé.",
+		errors.Join(context.Canceled, errors.New("Redémarrez.")): "Transfert annulé.\nRedémarrez.",
+	} {
+		if got := transferError(err); got != want {
+			t.Errorf("%v told as %q", err, got)
+		}
 	}
 }

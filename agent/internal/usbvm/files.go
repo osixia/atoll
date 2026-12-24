@@ -47,11 +47,11 @@ func (m *Manager) Files(extensions []string, maxSize uint64) (files []*usbvmv1.F
 		return nil, nil, err
 	}
 	if len(list.Files) > maxFiles || len(list.Unreadable) > maxDevices {
-		return nil, nil, errors.New("too many files")
+		return nil, nil, agentipc.Explain("usbvm: files of the keys", "Les fichiers de vos clés USB n’ont pas pu être lus. Vérifiez les clés, puis réessayez.", errors.New("too many files"))
 	}
 	listed, err := CheckFiles(list.Files, extensions, maxSize)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, agentipc.Explain("usbvm: files of the keys", "Les fichiers de vos clés USB n’ont pas pu être lus. Vérifiez les clés, puis réessayez.", err)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -64,7 +64,7 @@ func (m *Manager) Files(extensions []string, maxSize uint64) (files []*usbvmv1.F
 	}
 	for _, busID := range list.Unreadable {
 		if !ValidBusID(busID) {
-			return nil, nil, fmt.Errorf("device %q: invalid", busID)
+			return nil, nil, agentipc.Explain("usbvm: files of the keys", "Les fichiers de vos clés USB n’ont pas pu être lus. Vérifiez les clés, puis réessayez.", fmt.Errorf("device %q: invalid", busID))
 		}
 		if !m.held(busID) {
 			unreadable = append(unreadable, m.ref(busID))
@@ -234,7 +234,7 @@ func CheckFiles(list []*usbvmv1.File, extensions []string, maxSize uint64) (file
 	for _, f := range list {
 		if checkPlace(f.BusId, f.Path) != nil || !ValidBusID(f.BusId) || f.Size > maxSize ||
 			!slices.ContainsFunc(extensions, func(e string) bool { return strings.HasSuffix(strings.ToLower(f.Path), e) }) {
-			return nil, fmt.Errorf("file %q: invalid", f.Path)
+			return nil, errors.New("a file not asked for")
 		}
 		if PrintablePath(f.Path) {
 			files = append(files, f)

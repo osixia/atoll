@@ -16,6 +16,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	"github.com/osixia/atoll/contracts/agentipc"
 	contract "github.com/osixia/atoll/contracts/enrollment"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
@@ -213,7 +214,7 @@ func (k *enrollmentKeys) serve(ctx context.Context, r *agentv1.Request, side sto
 		if o.Phase() != enrollment.PhasePending {
 			return errEnrollmentRefused
 		}
-		err := k.writeRequest(side, o)
+		err := agentipc.Tell("enrollment request", "La demande n’a pas pu être écrite sur la clé. Vérifiez la clé, puis réessayez.", k.writeRequest(side, o))
 		k.fail(agentv1.EnrollmentStep_ENROLLMENT_STEP_WRITE, err)
 		return err
 	}
@@ -244,7 +245,7 @@ func (k *enrollmentKeys) read(ctx context.Context, side storageFiles, o *enrollm
 		at = agentv1.EnrollmentStep_ENROLLMENT_STEP_WRITE
 	}
 	if err != nil {
-		err = enrollmentWords(err, time.Now())
+		err = agentipc.Tell("enrollment response", errEnrollmentApply.Error(), enrollmentWords(err, time.Now()))
 	}
 	k.fail(at, err)
 	k.changed()

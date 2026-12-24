@@ -9,9 +9,13 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/retained"
 	vaultv1 "github.com/osixia/atoll/agent/internal/vaultproto/v1"
+	"github.com/osixia/atoll/contracts/agentipc"
 )
 
 var errPersonOpen = errors.New("Cette personne est ouverte en ce moment. Redémarrez l’ordinateur et choisissez une autre personne avant de la supprimer.")
+
+// personLeft tells a person removed whose data are not all erased yet.
+const personLeft = "Cette personne ne peut plus ouvrir cet ordinateur. L’effacement de ses données reprendra au prochain démarrage."
 
 var errRemovedFull = errors.New("La liste des personnes supprimées est pleine. Contactez l’assistance.")
 
@@ -34,7 +38,7 @@ func (p *persons) markRemoved(id string) error {
 		return errPersonUnknown
 	}
 	if p.wasRemoved(id) {
-		return syncTransferDirectory(filepath.Dir(p.path))
+		return agentipc.Explain("person removed", agentipc.NotSaved, syncTransferDirectory(filepath.Dir(p.path)))
 	}
 	if p.find(id) == nil {
 		return errPersonUnknown
@@ -55,7 +59,7 @@ func (p *persons) markRemoved(id string) error {
 		delete(p.f.RemovedLinuxAccounts, id)
 		return err
 	}
-	return syncTransferDirectory(filepath.Dir(p.path))
+	return agentipc.Explain("person removed", agentipc.NotSaved, syncTransferDirectory(filepath.Dir(p.path)))
 }
 
 // recordRemoved keeps that e was removed and what of hers is to clean, with
@@ -147,7 +151,7 @@ func (d *personDeletion) Remove(ctx context.Context, id string) error {
 		return err
 	}
 	if err := d.clean(ctx, id); err != nil {
-		return fmt.Errorf("Cette personne ne peut plus ouvrir cet ordinateur. Le nettoyage de ses données reprendra au prochain démarrage : %w", err)
+		return agentipc.Explain("person "+id+" not cleaned", personLeft, err)
 	}
 	return nil
 }

@@ -197,7 +197,7 @@ type light interface {
 // unavailable stands for a compositor other than labwc.
 type unavailable struct{}
 
-var errUnavailable = errors.New("Réglages des écrans disponibles seulement sous labwc.")
+var errUnavailable = errors.New("Les réglages des écrans ne sont pas disponibles ici.")
 
 func (unavailable) read() ([]Output, error) { return nil, errUnavailable }
 func (unavailable) apply([]Output) error    { return errUnavailable }

@@ -974,7 +974,8 @@ func withManagedIslets(
 				}
 				nonce, err := owners.BeginRevert(request.Environment)
 				if err != nil {
-					return &agentv1.Response{Error: err.Error()}
+					log.Printf("managed islet %s: revert: %v", request.Environment, err)
+					return &agentv1.Response{Error: "Cet îlot n’a pas pu revenir à son ancienne version. Réessayez."}
 				}
 				argument, _ := json.Marshal(versionChange{ID: nonce, Kind: "revert"})
 				revert, cancel := context.WithTimeout(ctx, agentipc.SlowRequestTime)
@@ -984,7 +985,8 @@ func withManagedIslets(
 					return &agentv1.Response{Error: "Cet îlot n’a pas pu revenir à son ancienne version. Réessayez."}
 				}
 				if err := owners.Reverted(request.Environment); err != nil {
-					return &agentv1.Response{Error: err.Error()}
+					log.Printf("managed islet %s: revert: %v", request.Environment, err)
+					return &agentv1.Response{Error: "Cet îlot n’a pas pu revenir à son ancienne version. Réessayez."}
 				}
 				// The version it left, unless another islet stands on it.
 				releaseImages(entry.Image, entry.Parent)
@@ -1000,7 +1002,8 @@ func withManagedIslets(
 				}
 				left := previousImages(owners, request.Environment)
 				if err := owners.DropPrevious(request.Environment); err != nil {
-					return &agentv1.Response{Error: err.Error()}
+					log.Printf("managed islet %s: drop previous: %v", request.Environment, err)
+					return &agentv1.Response{Error: "L’ancienne version de cet îlot n’a pas pu être supprimée."}
 				}
 				releaseImages(left...)
 				return &agentv1.Response{}
@@ -1180,7 +1183,7 @@ func withManagedIslets(
 					domains.secureBootImposed(request.Environment, owners, policyNow()) {
 					if err := domain.checkBootSettings(ctx, request.Environment); err != nil {
 						log.Printf("managed islet %s: boot settings: %.600q", request.Environment, err)
-						return &agentv1.Response{Error: "Impossible de préparer cet îlot pour le démarrage. Réessayez."}
+						return &agentv1.Response{Error: isletUnprepared}
 					}
 				}
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
@@ -1301,7 +1304,7 @@ func withManagedIslets(
 						stop, err := domain.startCompanions(ctx, request.Environment, node)
 						if err != nil {
 							log.Printf("managed islet %s: start companions: %.600q", request.Environment, err)
-							return nil, errors.New("Impossible de préparer cet îlot pour le démarrage. Réessayez.")
+							return nil, errors.New(isletUnprepared)
 						}
 						out, err = domain.start(ctx, owners, request.Environment, virsh)
 						if err == nil {

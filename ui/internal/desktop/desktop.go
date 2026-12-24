@@ -20,6 +20,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/audio"
@@ -3194,7 +3195,7 @@ func (a *App) applyScreens(screens []bar.Screen, refs map[string][]string) error
 	l, lost := layout(screens, a.chosenScreens(screens), a.screenLimits())
 	aside := placeLost(l, bar.Order(screens), lost, a.shownIDs())
 	if err := launcher.Set(screens, l); err != nil {
-		return err
+		return agentipc.Tell("screens", "Les écrans n’ont pas pu être réglés. Réessayez.", err)
 	}
 	// The full interface covers its screen and the veils the others: the
 	// environments move once it closes.

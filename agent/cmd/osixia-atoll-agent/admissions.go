@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/strictjson"
 	"os"
 	"path/filepath"
@@ -443,7 +444,7 @@ func withAdmissions(call func(context.Context, *agentv1.Request) *agentv1.Respon
 			response = call(ctx, r)
 		}
 		if err != nil {
-			response.Error = err.Error()
+			response.Error = agentipc.Tell("admission", "Le code n’a pas pu être vérifié. Réessayez.", err).Error()
 		}
 		response.Admission = a.State()
 		return response

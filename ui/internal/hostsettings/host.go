@@ -1080,7 +1080,7 @@ func (h *Host) RetryTunnels() error                         { return nil }
 // VM, never in the host interface (ARCHITECTURE.md 9.4).
 func (h *Host) SetPortalOpen(open bool) error {
 	if open {
-		return errors.New("L’ouverture isolée de la page de connexion n’est pas encore disponible dans le prototype.")
+		return errors.New("La page de connexion ne peut pas s’ouvrir sur cet ordinateur.")
 	}
 	return nil
 }

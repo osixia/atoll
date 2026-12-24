@@ -331,15 +331,20 @@ var syncDirectory = syncTransferDirectory
 // returns. An error on the very last step, the directory not synchronised,
 // leaves the new content in place, which a power cut may undo.
 func writeAtomic(path string, data []byte) error {
-	if err := renameAtomic(path, data); err != nil {
-		return err
+	err := renameAtomicFile(path, data)
+	if err == nil {
+		err = syncDirectory(filepath.Dir(path))
 	}
-	return syncDirectory(filepath.Dir(path))
+	return agentipc.Explain("state file", agentipc.NotSaved, err)
 }
 
 // renameAtomic publishes the file. The caller must sync its directory
 // separately so it can distinguish publication from durability.
 func renameAtomic(path string, data []byte) error {
+	return agentipc.Explain("state file", agentipc.NotSaved, renameAtomicFile(path, data))
+}
+
+func renameAtomicFile(path string, data []byte) error {
 	// The directories to make, kept too once made.
 	var parents []string
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
@@ -644,7 +649,7 @@ func (s *fileSends) reserveURL(ctx context.Context, env string) (*net.UnixConn, 
 	}
 	if ctx.Err() != nil {
 		s.mu.Unlock()
-		return nil, nil, ctx.Err()
+		return nil, nil, errors.New("La destination n’est pas disponible.")
 	}
 	if s.urlBusy == nil {
 		s.urlBusy = map[string]bool{}

@@ -241,6 +241,14 @@ func newVaults(uid int, person func() string, applies func() policy.Policy) *vau
 
 // callVault asks osixia-atoll-vault once.
 func callVault(ctx context.Context, r *vaultv1.Request) (*vaultv1.Response, error) {
+	response, err := askVault(ctx, r)
+	if err != nil {
+		return nil, agentipc.Explain("vault service", "Votre espace ne répond pas pour le moment. Réessayez.", err)
+	}
+	return response, nil
+}
+
+func askVault(ctx context.Context, r *vaultv1.Request) (*vaultv1.Response, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", vaultSocket)
 	if err != nil {
 		return nil, err
@@ -1140,7 +1148,7 @@ func (v *vaults) closeFor(ctx context.Context, why closeReason) error {
 	defer v.closing.Store(false)
 	if v.stopImageCopies != nil {
 		if err := v.stopImageCopies(ctx, v.person()); err != nil {
-			return err
+			return agentipc.Explain("vault: copies of images not stopped", errVaultBusy.Error(), err)
 		}
 	}
 	v.dropChange()

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -173,7 +174,7 @@ func (s *Service) enrol(key string, addresses []string, certificate []byte) erro
 	}
 	private, err := computerKey(v.Ikev2.PrivateKey)
 	if err != nil {
-		return err
+		return agentipc.Explain("vpn: key of this computer", errComputerKeyLost, err)
 	}
 	cert, until, err := computerCertificate(certificate, private, time.Now())
 	if err != nil {

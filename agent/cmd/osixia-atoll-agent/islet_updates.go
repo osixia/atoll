@@ -352,6 +352,16 @@ func (s *islets) offered(e envlist.Entry, signed []*agentv1.SignedCatalog, p pol
 	return "", 0, err
 }
 
+// offerRefused is why a new version of an islet is refused, for the person;
+// the check that failed goes to the log.
+func offerRefused(err error) error {
+	var said *agentipc.Error
+	if errors.Is(err, isletupdate.ErrState) || errors.Is(err, errIsletOffer) || errors.As(err, &said) {
+		return err
+	}
+	return agentipc.Explain("islet update", errIsletOffer.Error(), err)
+}
+
 // updateIslet answers ACTION_UPDATE_ISLET: everything verified here before
 // the interface may replace the files of the islet.
 func (s *islets) updateIslet(r *agentv1.Request) error {
@@ -383,11 +393,11 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	}
 	want, _, err := s.offered(entry, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
 	if err != nil {
-		return err
+		return offerRefused(err)
 	}
 	m, err := check(entry, r.IsletManifest, r.IsletSignature, keys, want)
 	if err != nil {
-		return err
+		return offerRefused(err)
 	}
 	// The islet a layer is over is the one whose print its signed manifest
 	// names: the interface checked that print when it came. Its own
@@ -395,11 +405,11 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	if m.From != nil && len(r.IsletBaseManifest) > 0 {
 		b, err := isletupdate.CheckParent(m, r.IsletBaseManifest, r.IsletBaseSignature, keys)
 		if err != nil {
-			return err
+			return offerRefused(err)
 		}
 		if r.IsletBaseDiskPath != "" {
 			if err := isletupdate.Disk(r.IsletBaseDiskPath, b, u.session); err != nil {
-				return err
+				return offerRefused(err)
 			}
 		}
 	}
@@ -408,13 +418,13 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	// kept then.
 	if r.IsletDiskPath != "" {
 		if err := isletupdate.Disk(r.IsletDiskPath, m, u.session); err != nil {
-			return err
+			return offerRefused(err)
 		}
 		if err := u.state.Verified(m.Disk.SHA256); err != nil {
-			return err
+			return offerRefused(err)
 		}
 	} else if !u.state.WasVerified(m.Disk.SHA256) {
-		return isletupdate.ErrDisk
+		return offerRefused(isletupdate.ErrDisk)
 	}
 	// Hashing a large disk must not block running notifications or other
 	// islets. Recheck identity, activity, tag and current keys under
@@ -430,14 +440,14 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	}
 	want, generated, err := s.offered(current, r.IsletCatalogs, s.policyNow(), r.IsletRenew)
 	if err != nil {
-		return err
+		return offerRefused(err)
 	}
 	if s.keys != nil {
 		keys = s.keys()
 	}
 	m, err = check(current, r.IsletManifest, r.IsletSignature, keys, want)
 	if err != nil {
-		return err
+		return offerRefused(err)
 	}
 	base := ""
 	if m.From != nil {
@@ -454,14 +464,14 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 				return errIsletOffer
 			}
 			prepared.Keep = backup
-			return u.state.PrepareAutomaticRenewal(entry.ID, prepared, u.clock(), s.computerNow())
+			return offerRefused(u.state.PrepareAutomaticRenewal(entry.ID, prepared, u.clock(), s.computerNow()))
 		}
 		prepared.Keep = r.IsletRenewKeep
 		if fixed {
 			prepared.Keep = backup
 		}
 	}
-	return u.state.Prepare(entry.ID, prepared)
+	return offerRefused(u.state.Prepare(entry.ID, prepared))
 }
 
 func (s *islets) computerNow() policy.Computer {
@@ -507,7 +517,7 @@ func (s *islets) commitIsletUpdate(id, version string) error {
 	// The date of the catalog that offered the version goes first: kept
 	// alone after a cut, it only refuses older catalogs (ARCHITECTURE.md 12.9).
 	if err := s.trusted.CatalogSeen(id, p.Generated); err != nil {
-		return err
+		return agentipc.Explain("islet update", agentipc.NotSaved, err)
 	}
 	// Updated preserves Fresh: a late acknowledgement never empties a used
 	// disk. A renewal made the disk again: in its state of base.
