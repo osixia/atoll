@@ -176,7 +176,7 @@ func TestNoOpenat2(t *testing.T) {
 	for _, dir := range []string{"bootchain", "efivar", "firmware", "isletupdate", "policystore", "tpmclear"} {
 		pkg("agent/internal/" + dir)
 	}
-	for _, name := range []string{"vpn/server_dns.go", "vpn/office_check.go", "vault/export.go", "vault/export_work.go"} {
+	for _, name := range []string{"vpn/server_dns.go", "vpn/office_check.go", "vpn/office_task.go", "vault/export.go", "vault/export_work.go"} {
 		src, err := os.ReadFile(filepath.Join(top, "agent/internal", name))
 		if err != nil {
 			t.Fatal(err)

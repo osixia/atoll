@@ -23,15 +23,16 @@ const (
 
 // Private stream between the agent and the unprivileged task that carries
 // one exchange of the proof of presence at the office: one Request, one
-// Answer. The agent chooses the only address the task joins, and checks the
-// proof itself: nothing the task says is one. An exchange that fails has no
-// Answer, the task hanging up.
+// Answer or, for a Relay, the bytes of its connection. The agent chooses the
+// only address the task joins, and checks the proof itself: nothing the task
+// says is one. An exchange that fails has no Answer, the task hanging up.
 type Request struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Exchange:
 	//
 	//	*Request_Lookup
 	//	*Request_Page
+	//	*Request_Relay
 	Exchange      isRequest_Exchange `protobuf_oneof:"exchange"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -92,6 +93,15 @@ func (x *Request) GetPage() *Page {
 	return nil
 }
 
+func (x *Request) GetRelay() *Relay {
+	if x != nil {
+		if x, ok := x.Exchange.(*Request_Relay); ok {
+			return x.Relay
+		}
+	}
+	return nil
+}
+
 type isRequest_Exchange interface {
 	isRequest_Exchange()
 }
@@ -104,9 +114,15 @@ type Request_Page struct {
 	Page *Page `protobuf:"bytes,2,opt,name=page,proto3,oneof"`
 }
 
+type Request_Relay struct {
+	Relay *Relay `protobuf:"bytes,3,opt,name=relay,proto3,oneof"`
+}
+
 func (*Request_Lookup) isRequest_Exchange() {}
 
 func (*Request_Page) isRequest_Exchange() {}
+
+func (*Request_Relay) isRequest_Exchange() {}
 
 // Asks the address of name to the private DNS server, an IPv4 address.
 type Lookup struct {
@@ -161,6 +177,60 @@ func (x *Lookup) GetName() string {
 	return ""
 }
 
+// Joins address, a private IPv4 address, then only passes bytes both ways:
+// the TLS session of the agent with the page, whose key is the proof.
+type Relay struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       []byte                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	Port          uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Relay) Reset() {
+	*x = Relay{}
+	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Relay) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Relay) ProtoMessage() {}
+
+func (x *Relay) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Relay.ProtoReflect.Descriptor instead.
+func (*Relay) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_officecheck_v1_officecheck_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Relay) GetAddress() []byte {
+	if x != nil {
+		return x.Address
+	}
+	return nil
+}
+
+func (x *Relay) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
 // Asks the signed page at the root of address, a private IPv4 address, with
 // challenge.
 type Page struct {
@@ -175,7 +245,7 @@ type Page struct {
 
 func (x *Page) Reset() {
 	*x = Page{}
-	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[2]
+	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -187,7 +257,7 @@ func (x *Page) String() string {
 func (*Page) ProtoMessage() {}
 
 func (x *Page) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[2]
+	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -200,7 +270,7 @@ func (x *Page) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Page.ProtoReflect.Descriptor instead.
 func (*Page) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_officecheck_v1_officecheck_proto_rawDescGZIP(), []int{2}
+	return file_osixia_atoll_officecheck_v1_officecheck_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Page) GetAddress() []byte {
@@ -243,7 +313,7 @@ type Answer struct {
 
 func (x *Answer) Reset() {
 	*x = Answer{}
-	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[3]
+	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -255,7 +325,7 @@ func (x *Answer) String() string {
 func (*Answer) ProtoMessage() {}
 
 func (x *Answer) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[3]
+	mi := &file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -268,7 +338,7 @@ func (x *Answer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Answer.ProtoReflect.Descriptor instead.
 func (*Answer) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_officecheck_v1_officecheck_proto_rawDescGZIP(), []int{3}
+	return file_osixia_atoll_officecheck_v1_officecheck_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Answer) GetIpv4() [][]byte {
@@ -289,15 +359,19 @@ var File_osixia_atoll_officecheck_v1_officecheck_proto protoreflect.FileDescript
 
 const file_osixia_atoll_officecheck_v1_officecheck_proto_rawDesc = "" +
 	"\n" +
-	"-osixia/atoll/officecheck/v1/officecheck.proto\x12\x1bosixia.atoll.officecheck.v1\"\x8d\x01\n" +
+	"-osixia/atoll/officecheck/v1/officecheck.proto\x12\x1bosixia.atoll.officecheck.v1\"\xc9\x01\n" +
 	"\aRequest\x12=\n" +
 	"\x06lookup\x18\x01 \x01(\v2#.osixia.atoll.officecheck.v1.LookupH\x00R\x06lookup\x127\n" +
-	"\x04page\x18\x02 \x01(\v2!.osixia.atoll.officecheck.v1.PageH\x00R\x04pageB\n" +
+	"\x04page\x18\x02 \x01(\v2!.osixia.atoll.officecheck.v1.PageH\x00R\x04page\x12:\n" +
+	"\x05relay\x18\x03 \x01(\v2\".osixia.atoll.officecheck.v1.RelayH\x00R\x05relayB\n" +
 	"\n" +
 	"\bexchange\"4\n" +
 	"\x06Lookup\x12\x16\n" +
 	"\x06server\x18\x01 \x01(\fR\x06server\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"h\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"5\n" +
+	"\x05Relay\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\fR\aaddress\x12\x12\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\"h\n" +
 	"\x04Page\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\fR\aaddress\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x12\x14\n" +
@@ -319,21 +393,23 @@ func file_osixia_atoll_officecheck_v1_officecheck_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_officecheck_v1_officecheck_proto_rawDescData
 }
 
-var file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_osixia_atoll_officecheck_v1_officecheck_proto_goTypes = []any{
 	(*Request)(nil), // 0: osixia.atoll.officecheck.v1.Request
 	(*Lookup)(nil),  // 1: osixia.atoll.officecheck.v1.Lookup
-	(*Page)(nil),    // 2: osixia.atoll.officecheck.v1.Page
-	(*Answer)(nil),  // 3: osixia.atoll.officecheck.v1.Answer
+	(*Relay)(nil),   // 2: osixia.atoll.officecheck.v1.Relay
+	(*Page)(nil),    // 3: osixia.atoll.officecheck.v1.Page
+	(*Answer)(nil),  // 4: osixia.atoll.officecheck.v1.Answer
 }
 var file_osixia_atoll_officecheck_v1_officecheck_proto_depIdxs = []int32{
 	1, // 0: osixia.atoll.officecheck.v1.Request.lookup:type_name -> osixia.atoll.officecheck.v1.Lookup
-	2, // 1: osixia.atoll.officecheck.v1.Request.page:type_name -> osixia.atoll.officecheck.v1.Page
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	3, // 1: osixia.atoll.officecheck.v1.Request.page:type_name -> osixia.atoll.officecheck.v1.Page
+	2, // 2: osixia.atoll.officecheck.v1.Request.relay:type_name -> osixia.atoll.officecheck.v1.Relay
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_officecheck_v1_officecheck_proto_init() }
@@ -344,6 +420,7 @@ func file_osixia_atoll_officecheck_v1_officecheck_proto_init() {
 	file_osixia_atoll_officecheck_v1_officecheck_proto_msgTypes[0].OneofWrappers = []any{
 		(*Request_Lookup)(nil),
 		(*Request_Page)(nil),
+		(*Request_Relay)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -351,7 +428,7 @@ func file_osixia_atoll_officecheck_v1_officecheck_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_officecheck_v1_officecheck_proto_rawDesc), len(file_osixia_atoll_officecheck_v1_officecheck_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

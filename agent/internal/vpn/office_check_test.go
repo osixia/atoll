@@ -5,7 +5,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"io"
+	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,13 +34,36 @@ import (
 // returns.
 func played(task func(net.Conn)) officeCheck {
 	return officeCheck{dial: func(context.Context) (net.Conn, error) {
-		agent, worker := net.Pipe()
+		agent, worker, err := socketPair()
+		if err != nil {
+			return nil, err
+		}
 		go func() {
 			defer worker.Close()
 			task(worker)
 		}()
 		return agent, nil
 	}}
+}
+
+// socketPair is a channel as that of systemd, which buffers what net.Pipe
+// would not.
+func socketPair() (a, b net.Conn, err error) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	first, second := os.NewFile(uintptr(fds[0]), "agent"), os.NewFile(uintptr(fds[1]), "task")
+	defer first.Close()
+	defer second.Close()
+	if a, err = net.FileConn(first); err != nil {
+		return nil, nil, err
+	}
+	if b, err = net.FileConn(second); err != nil {
+		a.Close()
+		return nil, nil, err
+	}
+	return a, b, nil
 }
 
 // localTask is the real task, in this process: a page may be on loopback,
@@ -147,15 +176,264 @@ func slicesOf(n int, b []byte) (out [][]byte) {
 	return out
 }
 
-// Without its task, a signed page is not asked by the agent itself.
+// Without its task, a page is not joined by the agent itself.
 func TestOfficeCheckNoFallback(t *testing.T) {
-	var reached atomic.Bool
-	page := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Store(true) }))
-	defer page.Close()
-	pr, _ := signedProof(strings.TrimPrefix(page.URL, "http://"))
-	none := officeCheck{dial: func(context.Context) (net.Conn, error) { return nil, errors.New("no task") }}
-	if none.proves(t.Context(), pr) || reached.Load() {
-		t.Fatal("the agent asks the page itself")
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	joined := make(chan struct{})
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			c.Close()
+			close(joined)
+		}
+	}()
+	signed, _ := signedProof(l.Addr().String())
+	keyed := proof{url: "https://intranet.example/", address: signed.address, host: "intranet.example", https: true, pin: make([]byte, sha256.Size)}
+	for _, pr := range []proof{signed, keyed} {
+		none := officeCheck{dial: func(context.Context) (net.Conn, error) { return nil, errors.New("no task") }}
+		if none.proves(t.Context(), pr) {
+			t.Fatal("proved without a task")
+		}
+	}
+	select {
+	case <-joined:
+		t.Fatal("the agent joins the page itself")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// keyedPage is a page in TLS and its proof, by the key of its certificate.
+func keyedPage(t *testing.T, handler http.HandlerFunc) (*httptest.Server, proof) {
+	t.Helper()
+	page := httptest.NewUnstartedServer(handler)
+	page.Config.ErrorLog = log.New(io.Discard, "", 0)
+	page.StartTLS()
+	t.Cleanup(page.Close)
+	sum := sha256.Sum256(page.Certificate().RawSubjectPublicKeyInfo)
+	return page, proof{url: "https://intranet.example/", address: strings.TrimPrefix(page.URL, "https://"), host: "intranet.example", https: true, pin: sum[:]}
+}
+
+// The agent holds the TLS session whose bytes the task passes: only a
+// session of its own, with the server that has the key, proves.
+func TestOfficeRelayLies(t *testing.T) {
+	page, pr := keyedPage(t, func(http.ResponseWriter, *http.Request) {})
+	// An honest task, that also keeps what the server said.
+	var said bytes.Buffer
+	kept := make(chan struct{})
+	record := played(func(c net.Conn) {
+		defer close(kept)
+		r := asked(c).GetRelay()
+		if a, _ := netip.AddrFromSlice(r.GetAddress()); netip.AddrPortFrom(a, uint16(r.GetPort())).String() != pr.address {
+			t.Errorf("asked %v", r)
+		}
+		server, err := net.Dial("tcp4", pr.address)
+		if err != nil {
+			return
+		}
+		go func() { _, _ = io.Copy(server, c); server.Close() }()
+		_, _ = io.Copy(io.MultiWriter(&said, c), server)
+	})
+	if !record.proves(t.Context(), pr) {
+		t.Fatal("an honest relay does not prove")
+	}
+	<-kept
+	if said.Len() == 0 {
+		t.Fatal("nothing recorded")
+	}
+	stranger, err := selfSigned()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The certificate of the page, which is public, with another key.
+	stolen := tls.Certificate{Certificate: page.TLS.Certificates[0].Certificate, PrivateKey: stranger.PrivateKey}
+	say := func(b []byte) func(net.Conn) {
+		return func(c net.Conn) {
+			asked(c)
+			go io.Copy(io.Discard, c)
+			_, _ = c.Write(b)
+		}
+	}
+	serve := func(certificate tls.Certificate) func(net.Conn) {
+		return func(c net.Conn) {
+			asked(c)
+			_ = tls.Server(c, &tls.Config{Certificates: []tls.Certificate{certificate}}).HandshakeContext(t.Context())
+		}
+	}
+	through := func(pass int64) func(net.Conn) {
+		return func(c net.Conn) {
+			asked(c)
+			server, err := net.Dial("tcp4", pr.address)
+			if err != nil {
+				return
+			}
+			defer server.Close()
+			go io.Copy(server, c)
+			_, _ = io.Copy(c, io.LimitReader(server, pass))
+		}
+	}
+	for name, task := range map[string]func(net.Conn){
+		"nothing":                func(c net.Conn) { asked(c) },
+		"an answer":              func(c net.Conn) { asked(c); _ = frame.Write(c, &officecheckv1.Answer{Page: []byte("yes")}, 4096) },
+		"a page in clear":        say([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")),
+		"a session replayed":     say(said.Bytes()),
+		"another key":            serve(stranger),
+		"the certificate stolen": serve(stolen),
+		"cut in the handshake":   through(200),
+		"cut before the page":    through(int64(said.Len()) - 100),
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), presenceTime)
+		if played(task).proves(ctx, pr) {
+			t.Errorf("%s proves", name)
+		}
+		cancel()
+	}
+}
+
+// selfSigned is a certificate of its own key.
+func selfSigned() (tls.Certificate, error) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: private}, err
+}
+
+// A flow without end stops at the bound, in the agent as in the task; what
+// the channel buffers was never read.
+func TestOfficeRelayBounds(t *testing.T) {
+	_, pr := keyedPage(t, func(http.ResponseWriter, *http.Request) {})
+	var passed atomic.Int64
+	endless := played(func(c net.Conn) {
+		asked(c)
+		go io.Copy(io.Discard, c)
+		// Handshake records, each complete, that never make a message.
+		record := append([]byte{22, 3, 3, 0x10, 0}, make([]byte, 0x1000)...)
+		for {
+			n, err := c.Write(record)
+			passed.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	})
+	if endless.proves(t.Context(), pr) || passed.Load() > officeCheckReceived+4<<20 {
+		t.Fatalf("%d bytes read", passed.Load())
+	}
+	raw := &boundedConn{Conn: endlessConn{}, left: officeCheckReceived}
+	if n, err := io.Copy(io.Discard, raw); n != officeCheckReceived || !errors.Is(err, errOfficeCheck) {
+		t.Fatalf("%d bytes, %v", n, err)
+	}
+	// A page of the right key whose headers never end.
+	_, pr = keyedPage(t, func(w http.ResponseWriter, _ *http.Request) {
+		c, b, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = b.WriteString("HTTP/1.1 200 OK\r\n")
+		for err == nil {
+			_, err = b.WriteString("X-More: " + strings.Repeat("a", 1000) + "\r\n")
+		}
+	})
+	if localTask().proves(t.Context(), pr) {
+		t.Fatal("endless headers prove")
+	}
+
+	// The task: a server that says too much, an agent too.
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	received := make(chan int64, 1)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, _ = io.Copy(c, io.LimitReader(endlessConn{}, officeCheckReceived+4096))
+				n, _ := io.Copy(io.Discard, c)
+				received <- n
+			}()
+		}
+	}()
+	address := l.Addr().(*net.TCPAddr).AddrPort()
+	conn, err := localTask().start(t.Context(), &officecheckv1.Request{Exchange: &officecheckv1.Request_Relay{Relay: &officecheckv1.Relay{
+		Address: address.Addr().AsSlice(), Port: uint32(address.Port())}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if n, _ := io.Copy(io.Discard, conn); n != officeCheckReceived {
+		t.Fatalf("the task passes %d bytes", n)
+	}
+	select {
+	case <-received:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the server is not hung up on")
+	}
+}
+
+// endlessConn reads zeros without end.
+type endlessConn struct{ net.Conn }
+
+func (endlessConn) Read(b []byte) (int, error) { clear(b); return len(b), nil }
+
+// A change of network during the handshake cuts it, the task with it, and
+// nothing of it counts.
+func TestOfficeRelayMoved(t *testing.T) {
+	page, pr := keyedPage(t, func(http.ResponseWriter, *http.Request) {})
+	started, left := make(chan struct{}), make(chan struct{})
+	p := &presence{office: played(func(c net.Conn) {
+		defer close(left)
+		asked(c)
+		server, err := net.Dial("tcp4", pr.address)
+		if err != nil {
+			return
+		}
+		defer server.Close()
+		// The first message of the agent passed, the answer held.
+		b := make([]byte, 16<<10)
+		n, _ := c.Read(b)
+		_, _ = server.Write(b[:n])
+		close(started)
+		_, _ = c.Read(b)
+	})}
+	p.follow(map[string]proof{"a": pr}, true, nil, nil)
+	<-started
+	p.moved()
+	select {
+	case <-left:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the handshake of the former network goes on")
+	}
+	settled := func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return !p.states["a"].checking
+	}
+	for deadline := time.Now().Add(3 * time.Second); !settled(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("check never ends")
+		}
+	}
+	if p.verified("a") {
+		t.Fatal("proved on the former network")
+	}
+	p.office = localTask()
+	p.follow(map[string]proof{"a": pr}, true, nil, nil)
+	for deadline := time.Now().Add(3 * time.Second); !p.verified("a"); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not proved on the new network", page.URL)
+		}
 	}
 }
 
@@ -238,18 +516,24 @@ func TestOfficeTaskRefuses(t *testing.T) {
 	lookup := func(name string, server ...byte) *officecheckv1.Request {
 		return &officecheckv1.Request{Exchange: &officecheckv1.Request_Lookup{Lookup: &officecheckv1.Lookup{Server: server, Name: name}}}
 	}
+	relay := func(port uint32, address ...byte) *officecheckv1.Request {
+		return &officecheckv1.Request{Exchange: &officecheckv1.Request_Relay{Relay: &officecheckv1.Relay{Address: address, Port: port}}}
+	}
 	for name, request := range map[string]*officecheckv1.Request{
-		"public page":      page(func(p *officecheckv1.Page) { p.Address = []byte{192, 0, 2, 1} }),
-		"loopback page":    page(func(p *officecheckv1.Page) { p.Address = []byte{127, 0, 0, 1} }),
-		"no address":       page(func(p *officecheckv1.Page) { p.Address = nil }),
-		"IPv6 page":        page(func(p *officecheckv1.Page) { p.Address = make([]byte, 16) }),
-		"no port":          page(func(p *officecheckv1.Page) { p.Port = 0 }),
-		"port too high":    page(func(p *officecheckv1.Page) { p.Port = 65536 + 80 }),
-		"short challenge":  page(func(p *officecheckv1.Page) { p.Challenge = challenge[1:] }),
-		"link-local DNS":   lookup("intranet.example", 169, 254, 1, 1),
-		"no DNS":           lookup("intranet.example"),
-		"not a name":       lookup("intranet example", 10, 9, 0, 1),
-		"an address, name": lookup("", 10, 9, 0, 1),
+		"public relay":      relay(443, 192, 0, 2, 1),
+		"relay, no port":    relay(0, 10, 1, 2, 3),
+		"relay, no address": relay(443),
+		"public page":       page(func(p *officecheckv1.Page) { p.Address = []byte{192, 0, 2, 1} }),
+		"loopback page":     page(func(p *officecheckv1.Page) { p.Address = []byte{127, 0, 0, 1} }),
+		"no address":        page(func(p *officecheckv1.Page) { p.Address = nil }),
+		"IPv6 page":         page(func(p *officecheckv1.Page) { p.Address = make([]byte, 16) }),
+		"no port":           page(func(p *officecheckv1.Page) { p.Port = 0 }),
+		"port too high":     page(func(p *officecheckv1.Page) { p.Port = 65536 + 80 }),
+		"short challenge":   page(func(p *officecheckv1.Page) { p.Challenge = challenge[1:] }),
+		"link-local DNS":    lookup("intranet.example", 169, 254, 1, 1),
+		"no DNS":            lookup("intranet.example"),
+		"not a name":        lookup("intranet example", 10, 9, 0, 1),
+		"an address, name":  lookup("", 10, 9, 0, 1),
 	} {
 		agent, worker := net.Pipe()
 		done := make(chan error, 1)
@@ -492,6 +776,28 @@ func TestOfficeCheckUnitRuns(t *testing.T) {
 	}
 	if got, err := (officeCheck{}).resolve(t.Context(), proof{name: "intranet.example", resolver: address + ":53"}); got != address {
 		t.Fatal(got, err)
+	}
+	tcp, err := net.Listen("tcp4", address+":8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secure := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	secure.Listener.Close()
+	secure.Listener = tcp
+	secure.StartTLS()
+	defer secure.Close()
+	sum := sha256.Sum256(secure.Certificate().RawSubjectPublicKeyInfo)
+	keyed := proof{url: "https://intranet.example/", address: address + ":8443", host: "intranet.example", https: true, pin: sum[:]}
+	began = time.Now()
+	for range tries {
+		if !(officeCheck{}).proves(t.Context(), keyed) {
+			t.Fatal("the key of the page does not prove through the unit")
+		}
+	}
+	t.Logf("%v for each check of a key", time.Since(began)/tries)
+	keyed.pin = make([]byte, sha256.Size)
+	if (officeCheck{}).proves(t.Context(), keyed) {
+		t.Fatal("another key of the page proves")
 	}
 	other, _ := signedProof(pr.address)
 	if (officeCheck{}).proves(t.Context(), other) {

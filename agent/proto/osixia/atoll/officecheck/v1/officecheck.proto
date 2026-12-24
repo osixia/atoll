@@ -4,13 +4,14 @@ option go_package = "github.com/osixia/atoll/agent/internal/officecheckproto/v1;
 
 // Private stream between the agent and the unprivileged task that carries
 // one exchange of the proof of presence at the office: one Request, one
-// Answer. The agent chooses the only address the task joins, and checks the
-// proof itself: nothing the task says is one. An exchange that fails has no
-// Answer, the task hanging up.
+// Answer or, for a Relay, the bytes of its connection. The agent chooses the
+// only address the task joins, and checks the proof itself: nothing the task
+// says is one. An exchange that fails has no Answer, the task hanging up.
 message Request {
   oneof exchange {
     Lookup lookup = 1;
     Page page = 2;
+    Relay relay = 3;
   }
 }
 
@@ -18,6 +19,13 @@ message Request {
 message Lookup {
   bytes server = 1;
   string name = 2;
+}
+
+// Joins address, a private IPv4 address, then only passes bytes both ways:
+// the TLS session of the agent with the page, whose key is the proof.
+message Relay {
+  bytes address = 1;
+  uint32 port = 2;
 }
 
 // Asks the signed page at the root of address, a private IPv4 address, with

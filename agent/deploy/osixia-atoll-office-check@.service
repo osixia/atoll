@@ -19,7 +19,7 @@ NoNewPrivileges=yes
 AppArmorProfile=-osixia-atoll-office-check
 CapabilityBoundingSet=
 # One IPv4 connection, to the address the agent gives; the program then has
-# the kernel refuse any other (office_check.go).
+# the kernel refuse any other (office_task.go).
 RestrictAddressFamilies=AF_INET
 PrivateTmp=yes
 PrivateDevices=yes

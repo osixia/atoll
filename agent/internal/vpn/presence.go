@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"log"
@@ -23,8 +22,8 @@ import (
 
 // The presence of the computer on the network of an organisation
 // (ARCHITECTURE.md 9.2) is proved by the page of a connection, asked outside
-// any tunnel, at a private address, without any name in clear, by
-// osixia-atoll-agent itself or, signed, by a task of its own (officeCheck).
+// any tunnel, at a private address, without any name in clear, through a task
+// of its own, osixia-atoll-agent checking the proof itself (officeCheck).
 // After a change of network, it is tried at once, then after retryPresence
 // twice, then no more until the next change; once proved, again every
 // recheckPresence. A try lasts presenceTime at most.
@@ -369,51 +368,6 @@ func (l *Linux) probeAddresses(vpns []*agentv1.Vpn) map[string]bool {
 		out[pr.address] = true
 	}
 	return out
-}
-
-// proves tells whether the page of pr, at its private address and outside
-// any tunnel, proves the presence.
-func (o officeCheck) proves(ctx context.Context, pr proof) bool {
-	if pr.signer != nil {
-		return o.signed(ctx, pr)
-	}
-	return checkKey(ctx, pr)
-}
-
-// checkKey asks the page of pr in TLS without the name of the server, its
-// key as expected. The agent does it itself: the session is the proof, and
-// a task that carried it would only say it saw the key (ARCHITECTURE.md 9.2).
-func checkKey(ctx context.Context, pr proof) bool {
-	if !pr.https || len(pr.pin) != sha256.Size {
-		return false
-	}
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp4", pr.address)
-	if err != nil {
-		return false
-	}
-	defer conn.Close()
-	// No server name: nothing of the organisation in clear.
-	c := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12,
-		VerifyConnection: func(s tls.ConnectionState) error {
-			if len(s.PeerCertificates) == 0 {
-				return errors.New("no certificate")
-			}
-			sum := sha256.Sum256(s.PeerCertificates[0].RawSubjectPublicKeyInfo)
-			if !bytes.Equal(sum[:], pr.pin) {
-				return errors.New("another key")
-			}
-			return nil
-		}})
-	if err := c.HandshakeContext(ctx); err != nil {
-		return false
-	}
-	response, err := getPage(ctx, c, pr.url, pr.host)
-	if err != nil {
-		return false
-	}
-	response.Body.Close()
-	return true
 }
 
 // PresenceChoice tells whether a connection may work directly at the
