@@ -51,6 +51,8 @@ profile osixia-atoll-seal-disks flags=(complain) {
   /run/osixia-atoll/ r,
   /run/osixia-atoll/{provisional-lock,tpm-ready} rw,
   /run/osixia-atoll-root.lock rwk,
+  # cryptsetup opens /run itself, for the directory of its locks there.
+  /run/ r,
   /run/cryptsetup/{,**} rwk,
 
   # The key of root and its LUKS header, for cryptsetup and
