@@ -369,15 +369,17 @@ func (a *App) copyRefused() []string {
 }
 
 // resetRefused and removalRefused are the islets here the policy, or their
-// own file, keeps from being reset, and from being removed
+// own file unless the policy lifts it, keeps from being reset, and from being removed
 // (ARCHITECTURE.md 11.2), by identifier: osixia-atoll-agent refuses them.
 func (a *App) resetRefused() []string {
-	return a.isletsRefused(func(p policy.Policy, n policy.Named, l isletfile.Limits) bool { return l.NoReset || p.ResetRefused(n) })
+	return a.isletsRefused(func(p policy.Policy, n policy.Named, l isletfile.Limits) bool {
+		return p.ResetRefused(n) || p.ResetForbiddenByFile(n, l)
+	})
 }
 
 func (a *App) removalRefused() []string {
 	return a.isletsRefused(func(p policy.Policy, n policy.Named, l isletfile.Limits) bool {
-		return l.NoRemoval || p.RemovalRefused(n)
+		return p.RemovalRefused(n) || p.RemovalForbiddenByFile(n, l)
 	})
 }
 
@@ -388,7 +390,7 @@ func (a *App) isletsRefused(refused func(policy.Policy, policy.Named, isletfile.
 	}
 	p := a.policy()
 	for _, rec := range a.Islets.List() {
-		if refused(p, policy.NamedIslet(rec.ID, rec.Instance, rec.Publisher, rec.PublisherIslet, true), rec.Limits) {
+		if refused(p, a.isletKey(rec.ID), rec.Limits) {
 			ids = append(ids, rec.ID)
 		}
 	}

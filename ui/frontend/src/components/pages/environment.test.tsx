@@ -78,9 +78,19 @@ test('the administrator allows or forbids to reset and to remove one islet, each
     await act(async () => toggle('removals')!.click());
     assert.deepEqual(calls, [[id, 'resets', false], [id, 'removals', true]]);
     assert.doesNotMatch(text(), /Le fichier de Travail/);
-    view.rerender(page({...nameable([]), resetRefused: [id]}));
-    assert.match(text(), /Le fichier de Travail l’interdit déjà/);
-    view.rerender(page({...nameable([]), resetRefused: [id], isletResetsRefused: true}));
+    // Its file forbids it: off, until the administrator allows it here.
+    const byFile = {...nameable([]), isletPolicies: {[id]: {nameable: true, forbidden: [], byFile: ['removals'], imposed: [], devices: {}}}};
+    view.rerender(page(byFile));
+    assert.equal(toggle('removals')?.getAttribute('aria-checked'), 'false');
+    assert.equal(toggle('resets')?.getAttribute('aria-checked'), 'true');
+    assert.match(text(), /Le fichier de Travail l’interdit tant que vous ne l’autorisez pas ici/);
+    await act(async () => toggle('removals')!.click());
+    assert.deepEqual(calls[2], [id, 'removals', true]);
+    view.rerender(page({...byFile, locked: {islets: 'all'}}));
+    assert.equal(toggle('removals')?.disabled, true);
+    assert.match(text(), /ce réglage est fixé par votre organisation/);
+    view.rerender(page(nameable([])));
+    assert.equal(toggle('removals')?.getAttribute('aria-checked'), 'true');
     assert.doesNotMatch(text(), /Le fichier de Travail/);
   } finally { view.unmount(); delete window.go; }
 });

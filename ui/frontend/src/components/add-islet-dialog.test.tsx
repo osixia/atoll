@@ -78,3 +78,32 @@ test('a partial catalog shows which islets need a download', async () => {
     assert.ok(rows.some(row => row.includes('Bureau') && row.includes('à télécharger')));
   } finally { view.unmount(); delete window.go; }
 });
+
+test('what the person will no longer be able to do is told before adding, from a catalog and from a file', async () => {
+  const item = {source: 'osixia', version: '2', system: 'linux', size: 1024, tags: []};
+  const file = {local: true, busId: '', path: 'bureau.atoll', size: 1024, name: 'bureau.atoll', device: 'cet ordinateur'};
+  window.go = {desktop: {API: {
+    IsletSources: async () => ({catalog: 'un catalogue'}),
+    CatalogIslets: async () => ({available: true, catalogs: [{source: 'osixia', islets: [
+      {...item, id: 'internet', name: 'Internet'},
+      {...item, id: 'bureau', name: 'Bureau', noRemoval: true},
+      {...item, id: 'etudes', name: 'Études', noReset: true, noRemoval: true},
+    ]}]}),
+    IsletFiles: async () => ({available: true, files: [file], unreadable: []}),
+    PreviewIslet: async () => ({name: 'Bureau', system: 'linux', size: 1024, verified: false, noReset: true}),
+  } as unknown as ReturnType<typeof api>}};
+  const view = render(<TooltipProvider><AddIsletDialog prominent state={{admin: {available: true, protected: false}} as State}/></TooltipProvider>);
+  try {
+    await click('Ajouter');
+    await click('Depuis un catalogue');
+    const row = (name: string) => [...document.querySelectorAll('[data-slot="item"]')].map(r => r.textContent ?? '').find(r => r.includes(name)) ?? '';
+    assert.doesNotMatch(row('Internet'), /administrateur/);
+    assert.match(row('Bureau'), /Une fois ajouté, seul l’administrateur pourra retirer cet îlot\./);
+    assert.match(row('Études'), /seul l’administrateur pourra retirer ou réinitialiser cet îlot\./);
+    await click('Retour');
+    await click('Depuis un fichier');
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="radio"]')!.click());
+    await click('Continuer');
+    assert.match(document.body.textContent ?? '', /Une fois ajouté, seul l’administrateur pourra réinitialiser cet îlot\./);
+  } finally { view.unmount(); delete window.go; }
+});

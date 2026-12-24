@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/osixia/atoll/contracts/devices"
+	"github.com/osixia/atoll/contracts/isletfile"
 )
 
 // The islets the policy gives settings to (ARCHITECTURE.md 12.11), each
@@ -92,6 +93,7 @@ type Islet struct {
 	Copies *Setting[Permission] `json:"copies,omitempty"`
 	// Resets and Removals let the person reset the instance, and remove it,
 	// within the settings of the whole computer (IsletResets, IsletRemovals).
+	// Imposed on, it lifts what the file of the islet forbids (isletfile.Limits).
 	Resets   *Setting[Permission] `json:"resets,omitempty"`
 	Removals *Setting[Permission] `json:"removals,omitempty"`
 	// Renew, imposed true, makes the instance, worked in, again over each
@@ -550,9 +552,17 @@ func (p Policy) IsletCopiesRefused() bool {
 
 // ResetRefused tells whether the policy keeps the islet n from being reset
 // by its person: all islets, or this instance, imposed off. What its file
-// forbids comes on top (isletfile.Limits).
+// forbids comes on top (ResetForbiddenByFile).
 func (p Policy) ResetRefused(n Named) bool {
 	return p.IsletResetsRefused() || forbidden(p.IsletOf(n).Resets)
+}
+
+// ResetForbiddenByFile tells whether what its file forbids (l) keeps the
+// islet n from being reset: always, unless the policy lifts it, by a yes
+// imposed for this very islet (ARCHITECTURE.md 11.2). Neither a yes given to
+// every islet nor one only proposed does.
+func (p Policy) ResetForbiddenByFile(n Named, l isletfile.Limits) bool {
+	return l.NoReset && !lifted(p.IsletOf(n).Resets)
 }
 
 // IsletResetsRefused tells whether the policy keeps every islet from being
@@ -566,12 +576,41 @@ func (p Policy) RemovalRefused(n Named) bool {
 	return p.IsletRemovalsRefused() || forbidden(p.IsletOf(n).Removals)
 }
 
+// RemovalForbiddenByFile is ResetForbiddenByFile for the removal.
+func (p Policy) RemovalForbiddenByFile(n Named, l isletfile.Limits) bool {
+	return l.NoRemoval && !lifted(p.IsletOf(n).Removals)
+}
+
+// WithoutLifts is p without the yes given to an islet for its reset or its
+// removal, which lifts what its file forbids: the administrator gives it on
+// the computer, an import never (ARCHITECTURE.md 8.6).
+func (p Policy) WithoutLifts() Policy {
+	if p.Islets == nil {
+		return p
+	}
+	islets := make(map[string]Islet, len(p.Islets))
+	for key, i := range p.Islets {
+		if i.Resets != nil && bool(i.Resets.Value) {
+			i.Resets = nil
+		}
+		if i.Removals != nil && bool(i.Removals.Value) {
+			i.Removals = nil
+		}
+		islets[key] = i
+	}
+	p.Islets = islets
+	return p
+}
+
 // IsletRemovalsRefused tells whether the policy keeps every islet from being
 // removed: imposed off.
 func (p Policy) IsletRemovalsRefused() bool { return forbidden(fold(p.IsletRemovals, p.Imposed)) }
 
 // forbidden tells whether s is imposed off; proposed, the person decides.
 func forbidden(s *Setting[Permission]) bool { return s != nil && s.Imposed && !bool(s.Value) }
+
+// lifted tells whether s is imposed on.
+func lifted(s *Setting[Permission]) bool { return s != nil && s.Imposed && bool(s.Value) }
 
 // IsletChangesRefused tells whether the policy keeps islets and catalogs
 // from being added or removed: imposed off.

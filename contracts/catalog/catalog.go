@@ -78,6 +78,9 @@ type Item struct {
 	SHA256       string            `json:"sha256"`
 	Disk         string            `json:"disk,omitempty"`
 	From         *isletfile.Parent `json:"from,omitempty"`
+	// Limits are what its file keeps its person from doing with it, told
+	// before it is added; the import checks the file forbids no more.
+	isletfile.Limits
 	// Recipe is the print of the recipe it was built from, by which the tool
 	// knows what changed (ARCHITECTURE.md 12.9); empty for a file made by
 	// hand. Tags are the names its publisher gives this version, each on

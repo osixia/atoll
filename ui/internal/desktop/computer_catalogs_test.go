@@ -30,7 +30,7 @@ func keptCatalog(t *testing.T, publisher string, key ed25519.PrivateKey) string 
 	sum := sha256.Sum256(body)
 	print := hex.EncodeToString(sum[:])
 	c := catalog.Catalog{Format: catalog.Format, Publisher: publisher, Name: "Atelier", Generated: time.Now().UTC().Truncate(time.Second), Items: []catalog.Item{{
-		ID: "debian", Islet: "debian", Name: "Debian", Version: "1", System: "linux", Architecture: "amd64", Size: int64(len(body)), SHA256: print,
+		ID: "debian", Islet: "debian", Name: "Debian", Version: "1", System: "linux", Architecture: "amd64", Size: int64(len(body)), SHA256: print, Limits: isletfile.Limits{NoRemoval: true},
 		Parts: []catalog.Part{{Size: int64(len(body)), SHA256: print, URLs: []string{"debian.atoll"}}}}}}
 	raw, err := json.Marshal(c)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestComputerCatalogsOffered(t *testing.T) {
 		}
 	}
 	if len(computer) != 1 || computer[0].Source != catalogComputer+"1" || !computer[0].Computer || computer[0].Removable || computer[0].Failure != "" ||
-		computer[0].Name != "Atelier" || len(computer[0].Islets) != 1 || computer[0].Islets[0].Name != "Debian" {
+		computer[0].Name != "Atelier" || len(computer[0].Islets) != 1 || computer[0].Islets[0].Name != "Debian" || computer[0].Islets[0].Limits != (isletfile.Limits{NoRemoval: true}) {
 		t.Fatalf("%+v", got)
 	}
 	if read != 0 || len(store.List()) != 0 {

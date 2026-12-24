@@ -160,6 +160,7 @@ func TestReleaseKeptUnderLayer(t *testing.T) {
 	debian.Name = "Debian"
 	debian.Publisher = &isletfile.Publisher{ID: "osixia", Islet: "debian"}
 	persoDisk := []byte("perso")
+	debian.Wishes.NoRemoval = true
 	perso := layerOver(debian, "Perso", persoDisk)
 	perso.Publisher = &isletfile.Publisher{ID: "osixia", Islet: "perso"}
 	if _, err := s.ImportAs(ctx, bytes.NewReader(file(t, debian, testDisk, sign)), nil, As{ParentOnly: true}, nothing); !errors.Is(err, ErrParentKept) {
@@ -174,6 +175,10 @@ func TestReleaseKeptUnderLayer(t *testing.T) {
 	}
 	if s.HasRelease("osixia", "debian", "2") || s.HasRelease("other", "debian", "1") || s.HasRelease("osixia", "ubuntu", "1") {
 		t.Fatal("another release taken for the one kept")
+	}
+	// What the image itself forbids, whatever the catalog says.
+	if l := s.ReleaseLimits("osixia", "debian", "1"); l != (isletfile.Limits{NoRemoval: true}) {
+		t.Fatalf("limits of the image kept: %+v", l)
 	}
 	trusted = false
 	if s.HasRelease("osixia", "debian", "1") {

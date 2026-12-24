@@ -552,7 +552,7 @@ func (s *islets) checkReset(id string) error {
 	if p.ResetRefused(named) {
 		return errors.New("La réinitialisation de cet îlot est interdite " + refusedBy(p, "isletResets", p.IsletResetsRefused()) + ".")
 	}
-	if entry.NoReset {
+	if p.ResetForbiddenByFile(named, entry.Limits) {
 		return errors.New("Le fichier de cet îlot interdit de le réinitialiser.")
 	}
 	return nil
@@ -577,9 +577,10 @@ func (s *islets) authorizeRemoval(id string) error {
 }
 
 // removalRefusal refuses the removal of the islet of entry by its person,
-// as the policy or its file forbids it (ARCHITECTURE.md 11.2); never an
-// addition whose VM was not made, which the interface then takes back. The
-// removals osixia-atoll-agent decides go by erase, not by here.
+// as the policy, or its file unless the policy lifts it, forbids it
+// (ARCHITECTURE.md 11.2); never an addition whose VM was not made, which the
+// interface then takes back. The removals osixia-atoll-agent decides go by
+// erase, not by here.
 func (s *islets) removalRefusal(entry envlist.Entry) error {
 	if entry.Unmade() {
 		return nil
@@ -588,7 +589,7 @@ func (s *islets) removalRefusal(entry envlist.Entry) error {
 	if p.RemovalRefused(named) {
 		return errors.New("Le retrait de cet îlot est interdit " + refusedBy(p, "isletRemovals", p.IsletRemovalsRefused()) + ".")
 	}
-	if entry.NoRemoval {
+	if p.RemovalForbiddenByFile(named, entry.Limits) {
 		return errors.New("Le fichier de cet îlot interdit de le retirer.")
 	}
 	return nil

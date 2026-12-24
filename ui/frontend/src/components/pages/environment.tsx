@@ -17,7 +17,7 @@ import { deviceFailedText, deviceFailedTitle, networklessText, networklessTitle,
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { cn } from '@/lib/utils';
-import { setBy } from '@/lib/organization';
+import { lockedForAll, setBy } from '@/lib/organization';
 import { accent, palette } from '@/lib/colors';
 import { cameraAllowed, CameraPermission, cameraRules } from '@/components/camera-control';
 import { BackupsPanel } from '@/components/backups-dialog';
@@ -624,19 +624,21 @@ function IsletAdministration({id, state, busy, run}: {id: string; state: State; 
   const nameable = !!state.isletPolicies?.[id]?.nameable, answering = !!state.answeringIslets?.includes(id);
   if (!e || !settingRules(state) || !nameable && !answering) return null;
   const copies = !isletForbidden(state, id, 'copies');
-  const resets = !isletForbidden(state, id, 'resets'), removals = !isletForbidden(state, id, 'removals');
-  // Refused while no rule forbids it: by its own file, which no rule lifts.
-  const resetByFile = resets && !state.isletResetsRefused && !!state.resetRefused?.includes(id);
-  const removalByFile = removals && !state.isletRemovalsRefused && !!state.removalRefused?.includes(id);
+  // Its own file forbids it, until the administrator allows it here, which
+  // osixia-atoll-agent refuses under a lock of the MDM for everyone.
+  const byFile = (rule: 'resets' | 'removals') => !!state.isletPolicies?.[id]?.byFile?.includes(rule);
+  const resets = !isletForbidden(state, id, 'resets') && !byFile('resets'), removals = !isletForbidden(state, id, 'removals') && !byFile('removals');
+  const locked = lockedForAll(state, 'islets');
+  const byFileText = `Le fichier de ${e.name} l’interdit${locked ? ', et ce réglage est fixé par votre organisation' : ' tant que vous ne l’autorisez pas ici'}.`;
   return <SettingsSection icon={<UserCog/>} title="Administration" className="lg:col-span-2">
     {nameable && e.imageName && <SettingsRow title="Autoriser les copies" htmlFor={`${id}-copies`} whole description={`Sinon, « Faire une copie de ${e.name} » disparaît de son menu.`}>
       <Switch id={`${id}-copies`} checked={copies} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'copies', allowed))}/>
     </SettingsRow>}
-    {nameable && e.imported && e.backupable && <SettingsRow title="Autoriser la réinitialisation" htmlFor={`${id}-resets`} whole description={resetByFile ? `Le fichier de ${e.name} l’interdit déjà, quel que soit ce réglage.` : 'Sinon, « Réinitialiser… » disparaît de son menu.'}>
-      <Switch id={`${id}-resets`} checked={resets} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'resets', allowed))}/>
+    {nameable && e.imported && e.backupable && <SettingsRow title="Autoriser la réinitialisation" htmlFor={`${id}-resets`} whole description={byFile('resets') ? byFileText : 'Sinon, « Réinitialiser… » disparaît de son menu.'}>
+      <Switch id={`${id}-resets`} checked={resets} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'resets', allowed))}/>
     </SettingsRow>}
-    {nameable && e.imported && <SettingsRow title="Autoriser le retrait" htmlFor={`${id}-removals`} whole description={removalByFile ? `Le fichier de ${e.name} l’interdit déjà, quel que soit ce réglage.` : 'Sinon, « Retirer cet îlot… » disparaît de son menu.'}>
-      <Switch id={`${id}-removals`} checked={removals} disabled={busy} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'removals', allowed))}/>
+    {nameable && e.imported && <SettingsRow title="Autoriser le retrait" htmlFor={`${id}-removals`} whole description={byFile('removals') ? byFileText : 'Sinon, « Retirer cet îlot… » disparaît de son menu.'}>
+      <Switch id={`${id}-removals`} checked={removals} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetIsletRule(id, 'removals', allowed))}/>
     </SettingsRow>}
     {nameable && <SettingsRow title="Icône" description={`Celle de ${e.name} à l’accueil et dans ses barres.`}>
       <IsletFixLock state={state} id={id} setting="icon" what="son icône" busy={busy} run={run}/>

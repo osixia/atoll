@@ -309,7 +309,9 @@ func (s *Store) SetConfirmed(person string, p policy.Policy) (bool, error) {
 }
 
 // ImportPerson is Set for the policy of a person from a folder: what the
-// MDM locks stays, never refused (ARCHITECTURE.md 8.6), as ImportComputer.
+// MDM locks stays, never refused (ARCHITECTURE.md 8.6), as ImportComputer;
+// what p lifts of the files of the islets is left out, the administrator
+// lifting it here.
 func (s *Store) ImportPerson(person string, p policy.Policy) (bool, error) {
 	return s.setPerson(person, p, policy.Import, false)
 }
@@ -319,7 +321,11 @@ func (s *Store) setPerson(person string, p policy.Policy, mode policy.WriteMode,
 		return false, err
 	}
 	return s.updatePerson(person, confirmed, func(former policy.Policy, m *policy.MDMLayer[policy.Policy]) (policy.Policy, error) {
-		return policy.LocalizePolicy(former, p, m, mode)
+		next, err := policy.LocalizePolicy(former, p, m, mode)
+		if mode == policy.Import {
+			next = next.WithoutLifts()
+		}
+		return next, err
 	})
 }
 

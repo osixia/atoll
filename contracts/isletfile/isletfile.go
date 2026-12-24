@@ -130,10 +130,17 @@ type Wishes struct {
 
 // Limits are what the file of an islet keeps its person from doing with it,
 // kept at its installation: two rights apart (ARCHITECTURE.md 11.2). None
-// without; a limit absent never lifts what a policy forbids.
+// without; a limit absent never lifts what a policy forbids, which may lift one
+// for its islet (policy.ResetForbiddenByFile).
 type Limits struct {
 	NoReset   bool `json:"noReset,omitempty"`
 	NoRemoval bool `json:"noRemoval,omitempty"`
+}
+
+// Told are the limits to tell the person before she adds the islet: its reset
+// only when it has one, which takes backups (ARCHITECTURE.md 11.2.5).
+func (w Wishes) Told() Limits {
+	return Limits{NoReset: w.NoReset && w.Backups && !w.Ephemeral, NoRemoval: w.NoRemoval}
 }
 
 // manifestKeys are the names of the manifest, spelled exactly: encoding/json

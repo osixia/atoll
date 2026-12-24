@@ -442,3 +442,30 @@ func TestMDMCopyRetiredAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A policy imported never lifts what the file of an islet forbids, with or
+// without an MDM; what it forbids stays.
+func TestImportLiftsNothing(t *testing.T) {
+	managed, _ := managedStore(t)
+	local, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := policy.Policy{Islets: map[string]policy.Islet{"travail": {Image: "osixia/debian", Resets: &policy.Setting[policy.Permission]{Value: true, Imposed: true}, Removals: off(true)}}}
+	for name, s := range map[string]*Store{"managed": managed, "local": local} {
+		if _, err := s.ImportPersonFrom("p6", p, nil); err != nil {
+			t.Fatal(err)
+		}
+		i, ok := s.Effective("p6").Islets["travail"]
+		if !ok || i.Resets != nil || i.Removals == nil || bool(i.Removals.Value) {
+			t.Errorf("%s: %+v", name, i)
+		}
+		// The administrator lifts it here.
+		if _, err := s.Set("p6", p); err != nil {
+			t.Fatal(err)
+		}
+		if i := s.Effective("p6").Islets["travail"]; i.Resets == nil || !bool(i.Resets.Value) {
+			t.Errorf("%s: not lifted: %+v", name, i)
+		}
+	}
+}

@@ -72,6 +72,8 @@ type IsletPreview struct {
 	PublisherName string `json:"publisherName"`
 	Size          int64  `json:"size"`
 	Capacity      int64  `json:"capacity"`
+	// Limits are what the person will not be able to do once it is added.
+	isletfile.Limits
 }
 
 // isletImport is the import under way, to stop it.
@@ -280,7 +282,7 @@ func (p *API) PreviewIslet(f IsletFile) (IsletPreview, error) {
 		return IsletPreview{}, err
 	}
 	preview := IsletPreview{Name: settings.DisplayName(m.Name, "Îlot"), Description: settings.DisplayName(m.Description, ""), Version: m.Version,
-		System: m.System, Emulated: m.Architecture != "amd64", Verified: verified, Size: m.Disk.Size, Capacity: m.Disk.Capacity}
+		System: m.System, Emulated: m.Architecture != "amd64", Verified: verified, Size: m.Disk.Size, Capacity: m.Disk.Capacity, Limits: m.Wishes.Told()}
 	if verified {
 		preview.Publisher = m.Publisher.ID
 		preview.PublisherName = p.app.publisherName(m.Publisher.ID)

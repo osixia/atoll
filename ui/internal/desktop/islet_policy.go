@@ -11,6 +11,7 @@ import (
 
 	"github.com/osixia/atoll/contracts/agentipc"
 	devicekinds "github.com/osixia/atoll/contracts/devices"
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/environments"
 	"github.com/osixia/atoll/ui/internal/settings"
@@ -36,7 +37,10 @@ type IsletPolicy struct {
 	// NameImposed: the policy gives its name, which the person may not change.
 	NameImposed bool     `json:"nameImposed"`
 	Forbidden   []string `json:"forbidden"`
-	Imposed     []string `json:"imposed"`
+	// ByFile are the rights (resets, removals) its own file forbids and
+	// nothing lifts (ARCHITECTURE.md 11.2): allowed again, the policy says it.
+	ByFile  []string `json:"byFile,omitempty"`
+	Imposed []string `json:"imposed"`
 	// Devices are the parts of its rules of devices the policy imposes, as
 	// it gives them, absent those it does not.
 	Devices IsletDevicePolicy `json:"devices"`
@@ -128,6 +132,29 @@ func isletForbidden(i policy.Islet) []string {
 	return out
 }
 
+// byFile tells which rights the file of the islet n forbids, unless p lifts it.
+func byFile(p policy.Policy, n policy.Named, l isletfile.Limits) (out []string) {
+	if p.ResetForbiddenByFile(n, l) {
+		out = append(out, "resets")
+	}
+	if p.RemovalForbiddenByFile(n, l) {
+		out = append(out, "removals")
+	}
+	return out
+}
+
+// isletLimits is what the file of the islet id forbids.
+func (a *App) isletLimits(id string) isletfile.Limits {
+	if a.Islets != nil {
+		for _, r := range a.Islets.List() {
+			if r.ID == id {
+				return r.Limits
+			}
+		}
+	}
+	return isletfile.Limits{}
+}
+
 // isletDevicePolicy gives the parts of the rules of devices i imposes; an
 // imposed list empty stays a list, never absent.
 func isletDevicePolicy(i policy.Islet) IsletDevicePolicy {
@@ -187,7 +214,7 @@ func (a *App) isletPolicies() map[string]IsletPolicy {
 			next, _ := p.Graphics3DOf(n, on, chosen)
 			graphics = &next
 		}
-		out[e.ID] = IsletPolicy{Graphics3D: graphics, Emulated: arch == "arm64", Windows: system == "windows", Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), Imposed: imposed, Devices: isletDevicePolicy(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
+		out[e.ID] = IsletPolicy{Graphics3D: graphics, Emulated: arch == "arm64", Windows: system == "windows", Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), ByFile: byFile(p, n, a.isletLimits(e.ID)), Imposed: imposed, Devices: isletDevicePolicy(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
 	}
 	return out
 }
@@ -241,10 +268,18 @@ func floor[T any](s **policy.Setting[T], neutral T, change func(*T)) {
 	*s = &policy.Setting[T]{Value: v, Imposed: true}
 }
 
-// withIsletRule forbids rule to the islet i, or allows it again.
-func withIsletRule(i *policy.Islet, rule string, allowed bool) error {
+// withIsletRule forbids rule to the islet i, whose file forbids l, or allows
+// it again.
+func withIsletRule(i *policy.Islet, l isletfile.Limits, rule string, allowed bool) error {
 	permission := func(s **policy.Setting[policy.Permission]) {
 		floor(s, policy.Permission(true), func(v *policy.Permission) { *v = policy.Permission(allowed) })
+	}
+	// What the file forbids, a yes given to this islet lifts: written, never
+	// left out of the policy as allowing the rest is.
+	right := func(s **policy.Setting[policy.Permission], byFile bool) {
+		if permission(s); allowed && byFile {
+			*s = fixed(policy.Permission(true), true)
+		}
 	}
 	switch rule {
 	case "microphone":
@@ -254,9 +289,9 @@ func withIsletRule(i *policy.Islet, rule string, allowed bool) error {
 	case "copies":
 		permission(&i.Copies)
 	case "resets":
-		permission(&i.Resets)
+		right(&i.Resets, l.NoReset)
 	case "removals":
-		permission(&i.Removals)
+		right(&i.Removals, l.NoRemoval)
 	case "network", "localNetwork", "internet", "wired", "wifi":
 		floor(&i.Network, neutralNetwork, func(v *policy.IsletNetwork) {
 			switch rule {
@@ -332,9 +367,10 @@ func (p *API) SetIsletRules(id string, rules []string, allowed bool) error {
 	if len(rules) == 0 || len(rules) > 16 {
 		return errUnknownRule
 	}
+	limits := p.app.isletLimits(id)
 	return p.app.changeIsletPolicy(id, func(i *policy.Islet) error {
 		for _, rule := range rules {
-			if err := withIsletRule(i, rule, allowed); err != nil {
+			if err := withIsletRule(i, limits, rule, allowed); err != nil {
 				return err
 			}
 		}

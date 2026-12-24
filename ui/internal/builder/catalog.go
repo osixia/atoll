@@ -103,7 +103,7 @@ func catalogItem(path, id string, mirrors []string) (catalog.Item, error) {
 	if id == "" {
 		id = slugOf(strings.TrimSuffix(name, isletfile.Extension))
 	}
-	item := catalog.Item{ID: id, Name: m.Name, Description: m.Description, Version: m.Version, System: m.System, Architecture: m.Architecture, From: m.From}
+	item := catalog.Item{ID: id, Name: m.Name, Description: m.Description, Version: m.Version, System: m.System, Architecture: m.Architecture, From: m.From, Limits: m.Wishes.Told()}
 	// The name a policy finds it by, that of its manifest, which the
 	// signature covers: read without keys, the file names nobody, the
 	// manifest itself still does.

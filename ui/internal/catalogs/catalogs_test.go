@@ -192,6 +192,21 @@ func TestExpect(t *testing.T) {
 	if Expect(c, it)(other, true) == nil {
 		t.Error("another base accepted")
 	}
+	// The catalog tells what the file forbids, before it is added.
+	other = m
+	other.Wishes.NoRemoval = true
+	if Expect(c, it)(other, true) == nil {
+		t.Error("a removal forbidden, not told, accepted")
+	}
+	told := it
+	told.NoRemoval = true
+	if err := Expect(c, told)(other, true); err != nil {
+		t.Fatalf("a removal forbidden, told: %v", err)
+	}
+	other.Wishes.Backups, other.Wishes.NoReset = true, true
+	if Expect(c, told)(other, true) == nil {
+		t.Error("a reset forbidden, not told, accepted")
+	}
 }
 
 // Only the last version of each islet is proposed.

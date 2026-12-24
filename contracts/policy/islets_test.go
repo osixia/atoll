@@ -3,6 +3,8 @@ package policy
 import (
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/isletfile"
 )
 
 func TestIsletResources(t *testing.T) {
@@ -170,6 +172,41 @@ func TestIsletResetsAndRemovals(t *testing.T) {
 	p, err := Parse([]byte(`{"isletResets":{"value":false,"imposed":true},"islets":{"travail":{"image":"osixia/debian","removals":{"value":false,"imposed":true}}}}`))
 	if err != nil || !p.ResetRefused(work) || !p.RemovalRefused(work) || p.IsletRemovalsRefused() {
 		t.Fatalf("read: %+v, %v", p, err)
+	}
+}
+
+// Only a yes imposed for the islet itself lifts what its file forbids, each
+// right apart; an import takes none.
+func TestIsletLimitsLifted(t *testing.T) {
+	both := isletfile.Limits{NoReset: true, NoRemoval: true}
+	yes := func(imposed bool) *Setting[Permission] { return &Setting[Permission]{Value: true, Imposed: imposed} }
+	one := func(i Islet) map[string]Islet { i.Image = "osixia/debian"; return map[string]Islet{"travail": i} }
+	for name, c := range map[string]struct {
+		p              Policy
+		reset, removal bool
+	}{
+		"nothing":        {reset: true, removal: true},
+		"every islet":    {p: Policy{IsletResets: yes(true), IsletRemovals: yes(true)}, reset: true, removal: true},
+		"proposed":       {p: Policy{Islets: one(Islet{Resets: yes(false), Removals: yes(false)})}, reset: true, removal: true},
+		"reset":          {p: Policy{Islets: one(Islet{Resets: yes(true)})}, removal: true},
+		"removal":        {p: Policy{Islets: one(Islet{Removals: yes(true)})}, reset: true},
+		"policy imposed": {p: Policy{Imposed: true, Islets: one(Islet{Resets: yes(false), Removals: yes(false)})}},
+	} {
+		if c.p.ResetForbiddenByFile(work, both) != c.reset || c.p.RemovalForbiddenByFile(work, both) != c.removal {
+			t.Errorf("%s: reset %v, removal %v", name, !c.reset, !c.removal)
+		}
+		if n := c.p.WithoutLifts(); !n.ResetForbiddenByFile(work, both) || !n.RemovalForbiddenByFile(work, both) {
+			t.Errorf("%s: imported with a lift", name)
+		}
+		if c.p.ResetForbiddenByFile(work, isletfile.Limits{}) || c.p.RemovalForbiddenByFile(work, isletfile.Limits{}) {
+			t.Errorf("%s: forbidden by a file which does not", name)
+		}
+	}
+	no := &Setting[Permission]{Imposed: true}
+	p := Policy{Islets: one(Islet{Resets: yes(true), Removals: no, Copies: yes(true)})}
+	n := p.WithoutLifts()
+	if i := n.Islets["travail"]; i.Removals != no || i.Copies == nil || i.Resets != nil || p.Islets["travail"].Resets == nil {
+		t.Fatalf("imported: %+v, from %+v", i, p.Islets["travail"])
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 
 	"github.com/osixia/atoll/ui/internal/agentclient"
@@ -110,7 +111,7 @@ func TestIsletCloseTime(t *testing.T) {
 // again, the share leaves the policy.
 func TestIsletReceiveAsIs(t *testing.T) {
 	var i policy.Islet
-	if err := withIsletRule(&i, "receiveAsIs", false); err != nil {
+	if err := withIsletRule(&i, isletfile.Limits{}, "receiveAsIs", false); err != nil {
 		t.Fatal(err)
 	}
 	if s := i.FileSending; s == nil || !s.Imposed || !s.Value.MakeSafe || !s.Value.Send || !s.Value.Receive {
@@ -119,7 +120,7 @@ func TestIsletReceiveAsIs(t *testing.T) {
 	if !slices.Contains(isletForbidden(i), "receiveAsIs") {
 		t.Fatalf("forbidden %v", isletForbidden(i))
 	}
-	if err := withIsletRule(&i, "receiveAsIs", true); err != nil || i.FileSending != nil {
+	if err := withIsletRule(&i, isletfile.Limits{}, "receiveAsIs", true); err != nil || i.FileSending != nil {
 		t.Fatalf("allowed again: %v %+v", err, i.FileSending)
 	}
 }

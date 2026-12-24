@@ -28,6 +28,11 @@ export const size = (bytes: number) => bytes >= 1e9
 
 const phases: Record<IsletProgress['phase'], string> = {downloading: 'Téléchargement…', copying: 'Copie…', checking: 'Vérification…', finishing: 'Dernières préparations…'};
 
+// What the file of an islet keeps the person from doing, told before it is
+// added (ARCHITECTURE.md 11.2): only the administrator can lift it then.
+const limitsText = ({noReset, noRemoval}: {noReset?: boolean; noRemoval?: boolean}) => noReset || noRemoval
+  ? `Une fois ajouté, seul l’administrateur pourra ${noReset && noRemoval ? 'retirer ou réinitialiser' : noRemoval ? 'retirer' : 'réinitialiser'} cet îlot.` : '';
+
 const sameFile = (a: IsletFile | null, b: IsletFile) => !!a && a.local === b.local && a.busId === b.busId && a.path === b.path;
 
 // Asked from the view « Afficher » of the bar, too small for the dialog: the
@@ -257,6 +262,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
                 <ItemTitle className="break-words">{islet.name}</ItemTitle>
                 {islet.description && <ItemDescription className="line-clamp-none break-words">{islet.description}</ItemDescription>}
                 <ItemDescription>{islet.system === 'windows' ? 'Windows' : 'Linux'} · {size(shown.size)} {shown.here ? 'déjà téléchargé' : group.computer && !shown.download ? 'à copier' : 'à télécharger'}</ItemDescription>
+                {limitsText(shown) && <ItemDescription className="line-clamp-none text-foreground">{limitsText(shown)}</ItemDescription>}
               </ItemContent>
               <ItemActions>
                 {!!islet.tags.length && <Select value={tagged?.tag ?? 'latest'} onValueChange={tag => setChosen(was => ({...was, [key]: tag}))}>
@@ -317,6 +323,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
           <span className="block">{step.preview.system === 'windows' ? 'Windows' : 'Linux'} · {size(step.preview.size)} à copier</span>
         </>}/>
         {step.preview.emulated && <SettingsRow title="Mode de dépannage" description="Cet îlot est prévu pour un autre type d’ordinateur. Son ouverture et ses applications peuvent être beaucoup plus lentes."/>}
+        {limitsText(step.preview) && <SettingsRow icon={<ShieldAlert className="text-warning"/>} description={<span className="text-foreground">{limitsText(step.preview)}</span>}/>}
         {step.preview.verified
           ? <SettingsRow icon={<BadgeCheck className="text-primary"/>} description={<span className="text-foreground">Vérifié par {step.preview.publisherName || step.preview.publisher}</span>}/>
           : <SettingsRow icon={<ShieldAlert className="text-warning"/>} title="Non vérifié"

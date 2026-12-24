@@ -3,10 +3,15 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/osixia/atoll/agent/internal/admin"
 	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -39,8 +44,8 @@ func bind(t *testing.T, s *islets, id string) {
 	}
 }
 
-// Reset and removal are two rights: each is refused by the policy, by the
-// file of the islet or by both, whatever the other allows, to requests sent
+// Reset and removal are two rights: each is refused by the policy, or by the
+// file of the islet unless the policy lifts it for this islet, to requests sent
 // straight to osixia-atoll-agent, the administrator mode open, before
 // anything is closed, erased or revoked (ARCHITECTURE.md 11.2).
 func TestIsletRights(t *testing.T) {
@@ -69,11 +74,20 @@ func TestIsletRights(t *testing.T) {
 		"MDM, this islet removal":  {policy: orgLock(one(policy.Islet{Removals: off}), "islets"), removal: removalByOrg},
 		"file, reset":              {limits: `,"noReset":true`, reset: resetByFile},
 		"file, removal":            {limits: `,"noRemoval":true`, removal: removalByFile},
-		// The policy allowing it does not lift what the file forbids, nor
-		// the file, silent or allowing, what the policy forbids.
-		"file against policy": {limits: `,"noReset":true,"noRemoval":true`, reset: resetByFile, removal: removalByFile,
-			policy: policy.Policy{IsletResets: permission(true, true), IsletRemovals: permission(true, true),
-				Islets: map[string]policy.Islet{"travail": {Image: "osixia/internet", Resets: permission(true, true), Removals: permission(true, true)}}}},
+		// Only a yes imposed for this islet lifts what its file forbids, each
+		// right apart; neither one given to every islet nor one proposed.
+		"file lifted":          {limits: `,"noReset":true,"noRemoval":true`, policy: one(policy.Islet{Resets: permission(true, true), Removals: permission(true, true)})},
+		"file, reset lifted":   {limits: `,"noReset":true,"noRemoval":true`, policy: one(policy.Islet{Resets: permission(true, true)}), removal: removalByFile},
+		"file, removal lifted": {limits: `,"noReset":true,"noRemoval":true`, policy: one(policy.Islet{Removals: permission(true, true)}), reset: resetByFile},
+		"file, all allowed": {limits: `,"noReset":true,"noRemoval":true`, reset: resetByFile, removal: removalByFile,
+			policy: policy.Policy{IsletResets: permission(true, true), IsletRemovals: permission(true, true)}},
+		"file, proposed": {limits: `,"noReset":true,"noRemoval":true`, reset: resetByFile, removal: removalByFile,
+			policy: one(policy.Islet{Resets: permission(true, false), Removals: permission(true, false)})},
+		"file, another lifted": {limits: `,"noReset":true,"noRemoval":true`, reset: resetByFile, removal: removalByFile,
+			policy: policy.Policy{Islets: map[string]policy.Islet{"perso": {Image: "osixia/internet", Resets: permission(true, true), Removals: permission(true, true)}}}},
+		"file lifted, all refused": {limits: `,"noReset":true,"noRemoval":true`, reset: resetByAdmin, removal: removalByAdmin,
+			policy: policy.Policy{IsletResets: off, IsletRemovals: off, Islets: one(policy.Islet{Resets: permission(true, true), Removals: permission(true, true)}).Islets}},
+		// The file, silent or allowing, lifts nothing the policy forbids.
 		"policy against file":  {limits: `,"noReset":false,"noRemoval":false`, policy: policy.Policy{IsletResets: off, IsletRemovals: off}, reset: resetByAdmin, removal: removalByAdmin},
 		"both":                 {limits: `,"noReset":true,"noRemoval":true`, policy: policy.Policy{IsletResets: off, IsletRemovals: off}, reset: resetByAdmin, removal: removalByAdmin},
 		"one each":             {limits: `,"noReset":true`, policy: policy.Policy{IsletRemovals: off}, reset: resetByFile, removal: removalByAdmin},
@@ -204,5 +218,101 @@ func TestWithdrawnDespiteLimits(t *testing.T) {
 	c.set(t, next)
 	if !c.trusted.Withdrawing(id) || !c.pass(t.Context()) || c.here(id) {
 		t.Fatalf("kept: %v", c.done)
+	}
+}
+
+// liftComputer is an islet of an unsigned file which forbids its reset and
+// its removal, its policy written through the local API.
+func liftComputer(t *testing.T) (s *islets, store *policystore.Store, a *admin.Admin, id string, set func(value, imposed bool) string) {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := policystore.Open(filepath.Join(dir, "policy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err = admin.Open(filepath.Join(dir, "admin.json")); err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ = testIslets(t, true)
+	s.applied = func() policy.Policy { return store.Effective("p1") }
+	raw := limitedManifest(`,"noReset":true,"noRemoval":true`)
+	if id, err = s.add(t.Context(), raw, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	bind(t, s, id)
+	call := withAdmin(withPolicy(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, store, func() string { return "p1" }, nil, nil, nil, nil), a)
+	set = func(value, imposed bool) string {
+		t.Helper()
+		e, _ := s.entry(id)
+		p := store.ShownPolicy("p1")
+		p.Islets = map[string]policy.Islet{e.Instance: {Resets: permission(value, imposed), Removals: permission(value, imposed)}}
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return call(t.Context(), &agentv1.Request{Action: agentv1.Action_ACTION_SET_POLICY, Policy: data}).Error
+	}
+	return s, store, a, id, set
+}
+
+// The administrator lifts what the file of an islet, signed or not, forbids,
+// for this islet: the mode closed, the same request is refused, and nothing
+// is lifted. A copy and one more islet of its image keep what it forbids.
+func TestIsletLimitsLiftedByAdministrator(t *testing.T) {
+	s, _, a, id, set := liftComputer(t)
+	if err := a.SetCode("un code administrateur"); err != nil {
+		t.Fatal(err)
+	}
+	a.Lock()
+	if got := set(true, true); got != errReserved.Error() {
+		t.Fatalf("lifted by the person: %q", got)
+	}
+	if err := s.remove(t.Context(), id); err == nil || err.Error() != removalByFile {
+		t.Fatalf("removal: %v", err)
+	}
+	if err := a.Unlock("un code administrateur"); err != nil {
+		t.Fatal(err)
+	}
+	if got := set(true, true); got != "" {
+		t.Fatal(got)
+	}
+	if err := s.authorizeReset(id); err != nil {
+		t.Fatalf("reset still refused: %v", err)
+	}
+	again, err := s.add(t.Context(), limitedManifest(`,"noReset":true,"noRemoval":true`), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.trusted.BindDomain(again, "p1", "aaaaaaaa-bbbb-cccc-dddd-ffffffffffff", 64002); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.remove(t.Context(), again); err == nil || err.Error() != removalByFile {
+		t.Fatalf("another islet of the same file: %v", err)
+	}
+	if err := s.remove(t.Context(), id); err != nil {
+		t.Fatalf("removal still refused: %v", err)
+	}
+}
+
+// The settings of the islets locked by the MDM for everyone, the
+// administrator lifts nothing.
+func TestIsletLimitsUnderMDM(t *testing.T) {
+	s, store, _, id, set := liftComputer(t)
+	document, _ := json.Marshal(policy.Policy{})
+	raw, err := policy.SignMDM(policy.MDMDocument{Computer: "poste-01", Kind: policy.MDMPerson, Person: "p1", Revision: 1, Locks: map[string]policy.Lock{"islets": policy.LockAll}, Document: document}, testMDMKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.InstallMDM(policy.MDMAnchor{Authorities: testOrg.Authorities(), Computer: "poste-01"}, [][]byte{raw}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := set(true, true); !strings.Contains(got, policy.SetByOrganization) {
+		t.Fatalf("lifted under the lock: %q", got)
+	}
+	if err := s.remove(t.Context(), id); err == nil || err.Error() != removalByFile {
+		t.Fatalf("removal: %v", err)
+	}
+	if err := s.authorizeReset(id); err == nil || err.Error() != resetByFile {
+		t.Fatalf("reset: %v", err)
 	}
 }

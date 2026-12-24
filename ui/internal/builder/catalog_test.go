@@ -73,6 +73,16 @@ func TestCatalogItemNamesTheIslet(t *testing.T) {
 	if err != nil || it.ID != "web" || it.Islet != "internet" {
 		t.Fatalf("%+v %v", it, err)
 	}
+	// What its file forbids is told, a reset only when it has one.
+	m.Wishes.Limits = isletfile.Limits{NoReset: true, NoRemoval: true}
+	for backups, want := range map[bool]isletfile.Limits{false: {NoRemoval: true}, true: {NoReset: true, NoRemoval: true}} {
+		m.Wishes.Backups = backups
+		writeIslet(t, filepath.Join(dir, "limits.atoll"), m, []byte("disk"))
+		if it, err := catalogItem(filepath.Join(dir, "limits.atoll"), "", nil); err != nil || it.Limits != want {
+			t.Fatalf("limits %+v %v", it.Limits, err)
+		}
+	}
+	m.Wishes.Limits, m.Wishes.Backups = isletfile.Limits{}, false
 	m.Publisher = nil
 	writeIslet(t, filepath.Join(dir, "plain.atoll"), m, []byte("disk"))
 	if it, err := catalogItem(filepath.Join(dir, "plain.atoll"), "", nil); err != nil || it.Islet != "" {

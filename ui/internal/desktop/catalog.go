@@ -58,6 +58,8 @@ type CatalogIslet struct {
 	Size         int64  `json:"size"`
 	Here         bool   `json:"here"`
 	Download     bool   `json:"download"`
+	// Limits are what the person will not be able to do once it is added.
+	isletfile.Limits
 	// Tags are those its publisher put on its versions, latest aside, for
 	// the person to choose the one it follows (ARCHITECTURE.md 12.9,
 	// « Étiquettes »).
@@ -71,6 +73,7 @@ type CatalogTag struct {
 	Size     int64  `json:"size"`
 	Here     bool   `json:"here"`
 	Download bool   `json:"download"`
+	isletfile.Limits
 }
 
 // CatalogGroup is a catalog and what it proposes, or why it could not be
@@ -280,13 +283,21 @@ func (p *API) CatalogIslets() (CatalogIslets, error) {
 			here := func(it catalog.Item) bool {
 				return it.Islet != "" && p.app.Islets.HasRelease(c.Publisher, it.Islet, it.Version, it.Architecture)
 			}
-			islet.Here = here(it)
+			// The limits told are those of the image it would be made of.
+			limits := func(it catalog.Item) isletfile.Limits {
+				if !here(it) {
+					return it.Limits
+				}
+				l := p.app.Islets.ReleaseLimits(c.Publisher, it.Islet, it.Version, it.Architecture)
+				return isletfile.Limits{NoReset: l.NoReset || it.NoReset, NoRemoval: l.NoRemoval || it.NoRemoval}
+			}
+			islet.Here, islet.Limits = here(it), limits(it)
 			size, downloads := p.app.catalogTransfer(c, it, available)
 			islet.Size, islet.Download = size, len(downloads) > 0
 			for _, tag := range catalogTags(c, it.ID, it.Architecture) {
 				tagged := c.Items[c.Tagged(it.Architecture, func(o catalog.Item) bool { return o.ID == it.ID }, tag)]
 				size, downloads := p.app.catalogTransfer(c, tagged, available)
-				islet.Tags = append(islet.Tags, CatalogTag{Tag: tag, Version: tagged.Version, Size: size, Download: len(downloads) > 0, Here: here(tagged)})
+				islet.Tags = append(islet.Tags, CatalogTag{Tag: tag, Version: tagged.Version, Size: size, Download: len(downloads) > 0, Here: here(tagged), Limits: limits(tagged)})
 			}
 			group.Islets = append(group.Islets, islet)
 		}

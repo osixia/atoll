@@ -127,6 +127,21 @@ func TestIsletUpdates(t *testing.T) {
 	if e, _ := s.entry(id); e.Version != "2" || !e.Backups || !e.NoRemoval || e.NoReset || !e.InBaseState() || e.CatalogGenerated != time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC).Unix() {
 		t.Fatalf("after: %+v", e)
 	}
+	// Its new version forbids its removal: refused, unless the policy
+	// already lifted it for this islet, whose name stays (ARCHITECTURE.md 11.2).
+	updated, _ := s.entry(id)
+	updated.DomainUUID = testDomainUUID
+	applied := s.applied
+	if err := s.removalRefusal(updated); err == nil || err.Error() != removalByFile {
+		t.Fatalf("removal after the update: %v", err)
+	}
+	s.applied = func() policy.Policy {
+		return policy.Policy{Islets: map[string]policy.Islet{updated.Instance: {Image: updated.Publisher + "/" + updated.PublisherIslet, Removals: permission(true, true)}}}
+	}
+	if err := s.removalRefusal(updated); err != nil {
+		t.Fatalf("lift lost with the update: %v", err)
+	}
+	s.applied = applied
 	if r := call(ctx, update); r.Error == "" {
 		t.Fatal("the same version taken again")
 	}

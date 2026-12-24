@@ -207,6 +207,13 @@ func (s *Store) HasRelease(publisher, islet, version string, architecture ...str
 	return ok
 }
 
+// ReleaseLimits are the limits to tell of the image HasRelease finds, those
+// of its verified manifest, whatever a catalog says of them.
+func (s *Store) ReleaseLimits(publisher, islet, version string, architecture ...string) isletfile.Limits {
+	r, _ := s.signedImage(publisher, islet, version, architecture...)
+	return isletfile.Wishes{Backups: r.Backups, Ephemeral: r.Ephemeral, Limits: r.Limits}.Told()
+}
+
 // signedImage is an islet verified over the signed image of islet of
 // publisher, of version unless empty; never a frozen image.
 func (s *Store) signedImage(publisher, islet, version string, architecture ...string) (Record, bool) {

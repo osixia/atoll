@@ -482,10 +482,12 @@ func resolve(base, ref string) (string, error) {
 }
 
 // Expect is what the import accepts of the file of it, listed in c: the
-// same name, version, system and disk, over the same islet, signed by the
-// key of the publisher of the catalog.
+// same name, version, system and disk, over the same islet, forbidding its
+// person nothing the catalog did not tell, signed by the key of the publisher
+// of the catalog.
 func Expect(c catalog.Catalog, it catalog.Item) func(isletfile.Manifest, bool) error {
 	return func(m isletfile.Manifest, verified bool) error {
+		told := m.Wishes.Told()
 		switch {
 		case !verified || m.Publisher == nil || m.Publisher.ID != c.Publisher:
 			return errors.New("not signed by the publisher of the catalog")
@@ -497,6 +499,8 @@ func Expect(c catalog.Catalog, it catalog.Item) func(isletfile.Manifest, bool) e
 			return errors.New("another disk")
 		case !reflect.DeepEqual(m.From, it.From):
 			return errors.New("another islet under it")
+		case told.NoReset && !it.NoReset || told.NoRemoval && !it.NoRemoval:
+			return errors.New("forbids what the catalog does not tell")
 		}
 		return nil
 	}

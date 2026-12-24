@@ -22,6 +22,8 @@ type withdrawingAgent struct {
 	byPolicy    []string
 	confirmed   []bool
 	seen        []string
+	// instances are the names it keeps for the islets.
+	instances map[string]string
 }
 
 func (w *withdrawingAgent) Call(ctx context.Context, r *agentv1.Request) (*agentv1.Response, error) {
@@ -34,6 +36,7 @@ func (w *withdrawingAgent) Call(ctx context.Context, r *agentv1.Request) (*agent
 	}
 	response, err := w.policyAgent.Call(ctx, r)
 	response.IsletWithdrawals, response.IsletsByPolicy = w.withdrawals, w.byPolicy
+	response.IsletInstances = w.instances
 	return response, err
 }
 
@@ -114,13 +117,14 @@ func TestErasedByOpening(t *testing.T) {
 }
 
 // What the policy or the file of an islet forbids is said for each right,
-// islet by islet: the file adds to the policy, and neither lifts the other.
+// islet by islet: the policy lifts what the file forbids for this islet only.
 func TestResetAndRemovalRefused(t *testing.T) {
 	for _, c := range []struct {
 		policy         string
 		reset, removal []string
 	}{
-		{`{"islets":{"bureau":{"image":"osixia/debian","resets":{"value":false,"imposed":true},"removals":{"value":true,"imposed":true}}}}`, []string{goneIslet}, []string{goneIslet}},
+		{`{"islets":{"bureau":{"image":"osixia/debian","resets":{"value":false,"imposed":true},"removals":{"value":true,"imposed":true}}}}`, []string{goneIslet}, []string{}},
+		{`{"isletRemovals":{"value":true,"imposed":true}}`, []string{}, []string{goneIslet}},
 		{`{"isletRemovals":{"value":false,"imposed":true}}`, []string{}, []string{goneIslet, otherIslet}},
 	} {
 		a, _ := trialIslets(t,
@@ -134,5 +138,43 @@ func TestResetAndRemovalRefused(t *testing.T) {
 		if !slices.Equal(reset, c.reset) || !slices.Equal(removal, c.removal) {
 			t.Fatalf("%s: reset %v, removal %v", c.policy, reset, removal)
 		}
+	}
+}
+
+// The switch of an islet whose file forbids a right: off until the
+// administrator turns it on, which writes the yes that lifts it; the yes of
+// the others is still the absence of a rule.
+func TestLiftIsletLimits(t *testing.T) {
+	// The second made by the person: osixia-atoll-agent alone keeps its name.
+	agent := &withdrawingAgent{policyAgent: policyAgent{policy: []byte(`{}`)}, instances: map[string]string{goneIslet: "bureau", otherIslet: "0123456789abcdef"}}
+	a, api := trialIslets(t,
+		islets.Record{ID: goneIslet, Name: "Bureau", Instance: "bureau", Verified: true, Publisher: "osixia", PublisherIslet: "debian", Limits: isletfile.Limits{NoRemoval: true}},
+		islets.Record{ID: otherIslet, Name: "Perso", Limits: isletfile.Limits{NoReset: true}})
+	a.Agent = &agentclient.Client{IPC: agent}
+	a.readDocumentsAgain(t.Context())
+	environments.SetImported(a.Islets.List())
+	t.Cleanup(func() { environments.SetImported(nil) })
+	set := func(id, rule string, allowed bool) {
+		t.Helper()
+		if err := api.SetIsletRule(id, rule, allowed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := a.isletPolicies(); !slices.Equal(got[goneIslet].ByFile, []string{"removals"}) || !slices.Equal(got[otherIslet].ByFile, []string{"resets"}) {
+		t.Fatalf("by file: %+v", got)
+	}
+	set(goneIslet, "removals", true)
+	set(goneIslet, "resets", true)
+	// Unsigned, named by its instance alone.
+	set(otherIslet, "resets", true)
+	if i := a.policy().Islets["bureau"]; i.Removals == nil || !i.Removals.Imposed || !bool(i.Removals.Value) || i.Resets != nil {
+		t.Fatalf("lifted: %s", agent.policy)
+	}
+	if got := a.isletPolicies(); len(got[goneIslet].ByFile) != 0 || len(got[otherIslet].ByFile) != 0 || len(a.removalRefused()) != 0 || len(a.resetRefused()) != 0 {
+		t.Fatalf("still refused: %+v, %s", got, agent.policy)
+	}
+	set(goneIslet, "removals", false)
+	if got := a.isletPolicies()[goneIslet]; !slices.Contains(got.Forbidden, "removals") || !slices.Equal(a.removalRefused(), []string{goneIslet}) {
+		t.Fatalf("refused again: %+v", got)
 	}
 }

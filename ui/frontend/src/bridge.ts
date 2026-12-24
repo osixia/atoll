@@ -133,13 +133,13 @@ export interface IsletSources { catalog: string; managed: boolean; filesDisabled
 export interface IsletFile { local: boolean; busId: string; path: string; size: number; name: string; device: string }
 export interface IsletFiles { available: boolean; files: IsletFile[]; unreadable: string[] }
 // What an islet file says of itself; publisher only when a key we trust signed it.
-export interface IsletPreview { emulated: boolean; name: string; description: string; version: string; system: string; verified: boolean; publisher: string; publisherName?: string; size: number; capacity: number }
+export interface IsletPreview { emulated: boolean; name: string; description: string; version: string; system: string; verified: boolean; publisher: string; publisherName?: string; size: number; capacity: number; noReset?: boolean; noRemoval?: boolean }
 export interface IsletProgress { phase: 'downloading' | 'copying' | 'checking' | 'finishing'; done: number; total: number }
 // An islet a catalog proposes (ARCHITECTURE.md 12.9); size is what it downloads.
-export interface CatalogIslet { architecture: string; emulated: boolean; source: string; id: string; version: string; name: string; description: string; system: string; size: number; here: boolean; download?: boolean; tags: CatalogTag[] }
+export interface CatalogIslet { architecture: string; emulated: boolean; source: string; id: string; version: string; name: string; description: string; system: string; size: number; here: boolean; download?: boolean; noReset?: boolean; noRemoval?: boolean; tags: CatalogTag[] }
 // A tag its publisher put on a version of an islet, for the person to choose
 // the one it follows (ARCHITECTURE.md 12.9, « Étiquettes »).
-export interface CatalogTag { tag: string; version: string; size: number; here: boolean; download?: boolean }
+export interface CatalogTag { tag: string; version: string; size: number; here: boolean; download?: boolean; noReset?: boolean; noRemoval?: boolean }
 // A catalog and what it proposes, or why it could not be read; removable when
 // the person trusted it; computer, a possibly partial mirror on this computer.
 export interface CatalogGroup { source: string; name: string; url: string; removable: boolean; computer: boolean; failure: string; islets: CatalogIslet[] }
@@ -390,7 +390,7 @@ export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'd
 // (backup "yes" or "no" imposed, "" the person's; days 0 without limit).
 // close: the time it is given to close, seconds of its entry (0 without)
 // and default, by its system.
-export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
+export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; byFile?: ('resets' | 'removals')[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
 // erased: the islets, by identifier, erased with their files when it is
 // opened again (desktop/withdrawn.go).
 export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean; erased?: string[] }
@@ -608,8 +608,8 @@ export interface State {
   withdrawnIslets?: WithdrawnIslet[];
   // The islets the policy keeps from being copied, by identifier.
   copyRefused: string[];
-  // Those the policy, or their own file, keeps from being reset, and from
-  // being removed: two rights apart.
+  // Those the policy, or their own file unless the policy lifts it, keeps
+  // from being reset, and from being removed: two rights apart.
   resetRefused?: string[];
   removalRefused?: string[];
   // What the policy imposes on each islet, by identifier (islet_policy.go).
