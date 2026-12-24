@@ -2,6 +2,7 @@ package mdmjournal
 
 import (
 	"bytes"
+	"fmt"
 	"log"
 	"path/filepath"
 	"strings"
@@ -211,5 +212,36 @@ func TestQueueFullAtKindLimit(t *testing.T) {
 	}
 	if records[0].Time != 1 || records[other-1].Time != other || records[other].Time != other+2 || records[MaxRecords-1].Time != MaxRecords+1 {
 		t.Fatal("only the oldest tunnel event should have been dropped")
+	}
+}
+
+// A device that comes and goes by itself is written once, then counted; one
+// that changes its serial number each time loses it past maxSerials, its
+// lines then grouped too.
+func TestLogDeviceRepeated(t *testing.T) {
+	written := journalOf(t)
+	serials.lines = nil
+	t.Cleanup(func() { serials.lines = nil })
+	d := DeviceDecision{Bus: "usb", Kind: "mouse", Serial: "A1", Target: TargetComputer, Decision: DeviceUsed, Reason: ReasonAutomatic}
+	for range 1000 {
+		LogDeviceRepeated(d)
+	}
+	if got := written(); strings.Count(got, "\n") != 1 || !strings.Contains(got, `serial="A1"`) {
+		t.Fatalf("%q", got)
+	}
+	for i := range 1000 {
+		d.Serial = fmt.Sprintf("B%d", i)
+		LogDeviceRepeated(d)
+	}
+	if got := strings.Count(written(), "\n"); got != maxSerials+1 {
+		t.Fatalf("%d lines", got)
+	}
+	// Known already, it keeps its serial number.
+	d.Serial = "A1"
+	LogDeviceRepeated(d)
+	FlushRepeated()
+	if got := written(); !strings.Contains(got, `serial="A1" target="computer" decision=used reason=automatic repeated=1000`) ||
+		!strings.Contains(got, `kind=mouse target="computer" decision=used reason=automatic repeated=936`) {
+		t.Fatalf("%q", got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/mdmjournal"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/frame"
@@ -298,6 +299,7 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 				}
 				if accepted {
 					log.Printf("btvm: keyboard %s accepted by its code", in.address)
+					mdmjournal.LogDevice(deviceDecision(iconOf(in.address, m.status), mdmjournal.DeviceUsed, mdmjournal.ReasonPerson))
 					m.setAccepted(in.address, true)
 					kept := m.kept()
 					m.saving.Add(1)

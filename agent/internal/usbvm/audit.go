@@ -36,6 +36,37 @@ func (m *Manager) audit(busID, target, decision, reason string) {
 	}
 }
 
+// auditAdmitted writes that the keyboard or the mice of the device busID
+// serve the computer without a question: present at the start, the first
+// keyboard, retained, or mice alone. Once for each admission, and nothing
+// for one the person gave, written with her answer. The caller holds m.mu.
+func (m *Manager) auditAdmitted(busID string) {
+	a := m.admission(busID)
+	if a == nil || a.told || m.inputState(busID) != agentv1.InputState_INPUT_STATE_ACCEPTED || m.pointerHeld(busID) {
+		return
+	}
+	for _, d := range m.devices {
+		if d.BusId == busID {
+			a.told = true
+			kind, serial := m.auditDevice(d)
+			mdmjournal.LogDeviceRepeated(mdmjournal.DeviceDecision{Bus: devices.BusUSB, Kind: kind, Serial: serial,
+				Target: mdmjournal.TargetComputer, Decision: mdmjournal.DeviceUsed, Reason: mdmjournal.ReasonAutomatic})
+			return
+		}
+	}
+}
+
+// auditKeyboards is auditAdmitted for the keyboards present. Mice are
+// written at their first event: those announced before the keyboard of
+// their device would pass for admitted alone. The caller holds m.mu.
+func (m *Manager) auditKeyboards() {
+	for _, d := range m.devices {
+		if m.hasKeyboard(d.BusId) {
+			m.auditAdmitted(d.BusId)
+		}
+	}
+}
+
 // auditLend writes a decision on the lending of l to the computer: the
 // device of a dock, which only the computer can drive.
 func auditLend(l *lending, decision, reason string) {
