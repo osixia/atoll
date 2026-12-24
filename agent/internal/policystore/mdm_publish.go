@@ -3,7 +3,9 @@ package policystore
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,7 +14,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const mdmInventory = "inventory"
+const (
+	mdmInventory = "inventory"
+	mdmStaging   = ".mdm-"
+)
+
+var errStagingHeld = errors.New("being written")
 
 // Signatures authenticate individual documents. The inventory additionally
 // detects a missing file or mixed revisions in the local set. It is not a
@@ -73,14 +80,58 @@ func (s *Store) checkInventory(m *mdmState, systemOnly bool) error {
 	return nil
 }
 
+// lockStaging holds a staging until the file given back is closed, or its
+// process gone: errStagingHeld while another holds it.
+func lockStaging(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, errStagingHeld
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+// removeCutMDM removes what publishMDM left when it was cut: a staging, or
+// the former set once exchanged. Never one being written, held by its
+// writer: osixia-atoll-agent started twice opens the store before it finds
+// the other, and a staging emptied would be published incomplete.
+func (s *Store) removeCutMDM() {
+	left, err := filepath.Glob(filepath.Join(s.dir, mdmStaging+"*"))
+	for _, path := range left {
+		held, lockErr := lockStaging(path)
+		if lockErr != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", filepath.Base(path), lockErr))
+			continue
+		}
+		err = errors.Join(err, os.RemoveAll(path))
+		held.Close()
+	}
+	if err != nil {
+		log.Printf("policy: documents of the MDM cut while written, not removed: %v", err)
+	}
+}
+
 // Publish one complete set by a single rename. A failure before the rename
 // leaves the active directory intact. After it, memory must follow the new
 // directory even if syncing the parent fails.
 func (s *Store) publishMDM(next *mdmState) (bool, error) {
-	stage, err := os.MkdirTemp(s.dir, ".mdm-")
+	stage, err := os.MkdirTemp(s.dir, mdmStaging)
 	if err != nil {
 		return false, err
 	}
+	// Held until it is in place, and never removed meanwhile by another.
+	held, err := lockStaging(stage)
+	if err != nil {
+		return false, err
+	}
+	defer held.Close()
 	defer os.RemoveAll(stage)
 	people := filepath.Join(stage, peopleDir)
 	if err = os.Mkdir(people, 0700); err != nil {

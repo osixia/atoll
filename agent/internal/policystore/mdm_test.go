@@ -381,6 +381,107 @@ func TestMDMFailedPublicationPreservesCurrentSet(t *testing.T) {
 	}
 }
 
+// A power cut or a stop while a set is written leaves its staging, or the
+// former set once exchanged: the next start removes it, the set in place
+// untouched.
+func TestMDMCutPublicationRemovedAtStart(t *testing.T) {
+	_, dir := managedStore(t)
+	for _, name := range []string{".mdm-1234", ".mdm-5678"} {
+		if err := os.MkdirAll(filepath.Join(dir, name, peopleDir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, ".policy-9"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, err := Open(dir)
+	if err != nil || again.Computer().ExportAllowed() || !again.Effective("p1").USB.Imposed {
+		t.Fatal("lost active restrictions", err)
+	}
+	if left, err := filepath.Glob(filepath.Join(dir, ".mdm-*")); err != nil || len(left) != 0 {
+		t.Fatal("cut publication kept", left, err)
+	}
+}
+
+// A second start while a set is written leaves its staging whole, and the
+// set in place: only what nobody holds goes.
+func TestMDMStagingHeldKept(t *testing.T) {
+	_, dir := managedStore(t)
+	before, err := os.ReadFile(filepath.Join(dir, mdmDir, mdmInventory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, cut := filepath.Join(dir, ".mdm-1234"), filepath.Join(dir, ".mdm-5678")
+	for _, path := range []string{written, cut} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, computerFile), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held, err := lockStaging(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(written, computerFile)); err != nil {
+		t.Fatal("staging being written touched", err)
+	}
+	if _, err := os.Stat(cut); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("cut staging kept", err)
+	}
+	if after, err := os.ReadFile(filepath.Join(dir, mdmDir, mdmInventory)); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("set in place touched", err)
+	}
+	// Its writer gone, the next start removes it.
+	held.Close()
+	if _, err := Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(written); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("cut staging kept", err)
+	}
+}
+
+// Starts repeated while sets are published: each published whole.
+func TestMDMPublicationDuringStarts(t *testing.T) {
+	s, dir := managedStore(t)
+	done := make(chan struct{})
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				s.removeCutMDM()
+			}
+		}
+	}()
+	for range 40 {
+		next := *s.mdm
+		published, err := s.publishMDM(&next)
+		if err != nil && published {
+			t.Error("published, not kept", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, mdmDir, mdmInventory)); err != nil {
+			t.Error("incomplete set in place", err)
+			break
+		}
+		check := &Store{dir: dir}
+		if err := check.loadMDM(); err != nil {
+			t.Error("set in place does not read", err)
+			break
+		}
+	}
+	close(done)
+	<-started
+}
+
 // The revocation lists of the CAs of the organization (ARCHITECTURE.md
 // 6.0, « Autorités »): kept with the documents, the most recent of each
 // CA, never an older one, that of another CA left out; a key revoked is

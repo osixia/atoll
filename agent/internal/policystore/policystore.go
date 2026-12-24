@@ -105,6 +105,7 @@ func Open(dir string) (*Store, error) {
 	if err := s.loadMDM(); err != nil {
 		return nil, err
 	}
+	s.removeCutMDM()
 	if s.own, err = loadOwnChoices(filepath.Join(dir, ownChoicesFile)); err != nil {
 		return nil, fmt.Errorf("own choices to clear: %w", err)
 	}
