@@ -215,6 +215,18 @@ func main() {
 		}
 		seen[e] = true
 	}
+	// On our ISO, before anything else of the state, what a version of the
+	// system leaves to another (state_return.go).
+	if iso {
+		if back, err := newStateReturn(filepath.Dir(*state), base); err != nil && startCounted() {
+			log.Fatal("version of the system not known, its state not copied: ", err)
+		} else if err != nil {
+			log.Printf("state: version of the system not known, no copy of it: %v", err)
+		} else if err := back.prepare(); err != nil {
+			log.Fatal("this version refuses to start, the other one starts again: ", err)
+		}
+	}
+	returned := readStateReturned(filepath.Dir(*state))
 	// The trusted environments and the stable index of each, which numbers
 	// its link (ARCHITECTURE.md 12.10): those of base, then the islets
 	// added, kept by the agent alone.
@@ -1092,7 +1104,13 @@ func main() {
 		updates.returning = func() bool { return islet.updates.state.Boot().Returning() }
 		managed.install = newSystemInstall(islet.updates.state, policies.Computer, stateChanges.bump)
 		vms.clockSet = managed.install.wake
+		// The copy of the state goes with the version it is of: this one
+		// confirmed, or the other slot given to a next one.
+		islet.updates.confirmed = func() { settleStateOf(filepath.Dir(*state), islet.updates.runningVersion) }
 		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys)
+		if entries, err := os.ReadDir(bootDir); err == nil {
+			forgetOther(filepath.Dir(*state), entries, islet.updates.runningSlot)
+		}
 		// Recorded, then published for its trial at the next boot,
 		// whatever the shutdown (ARCHITECTURE.md 13.3, « Prise d’effet »).
 		updates.ready = func(m installmedia.Manifest) error {
@@ -1100,6 +1118,7 @@ func main() {
 			if err != nil {
 				return err
 			}
+			forgetStateOf(filepath.Dir(*state))
 			if err = islet.updates.state.Ready(m.Version, m.Commit, map[string]string{"a": "b", "b": "a"}[current]); err != nil {
 				return err
 			}
@@ -1593,6 +1612,8 @@ func main() {
 	call = withAppArmorOff(call, iso)
 	// The journal that no longer writes: an anomaly of the bars.
 	call = withJournalFailure(call, output.Failing)
+	// Files of the state taken back by a return: an anomaly of the bars.
+	call = withStateReturned(call, returned, time.Now)
 	// On our ISO, the TPM lock left provisional at this start.
 	call = withProvisionalLock(call, mode == holders.ISO, provisionalMark)
 	// The policies, read and changed, their revision in every response; that

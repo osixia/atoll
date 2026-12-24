@@ -137,6 +137,7 @@ var auditLine = map[string]map[string]*regexp.Regexp{
 	"tunnel":             {"id": tunnelID, "state": word, "reason": word, "repeated": number},
 	"update-failed":      {"what": word, "step": word, "version": version, "islet": isletID, "reason": word, "repeated": number},
 	"update-done":        {"what": word, "version": version, "islet": isletID, "repeated": number},
+	"state-returned":     {"version": version, "from": version},
 	"islet-refused":      {"reason": restartNeeded, "version": version, "repeated": number},
 }
 
@@ -150,7 +151,7 @@ var imputed = map[string]*regexp.Regexp{"session": personID}
 // auditRequired is the field without which a line of a kind is left out:
 // a device taken back is not told (ARCHITECTURE.md 7.3).
 var auditRequired = map[string]string{"device": "decision", "vault-code": "outcome", "activation-code": "outcome",
-	"admin-code-refused": "reason", "tunnel": "state", "update-failed": "what", "update-done": "what", "islet-refused": "reason"}
+	"admin-code-refused": "reason", "tunnel": "state", "update-failed": "what", "update-done": "what", "islet-refused": "reason", "state-returned": "from"}
 
 // Select gives the record of entry, a JSON object as journalctl --output
 // json writes it, and the cursor of the entry; false when no kind of the

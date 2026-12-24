@@ -23,11 +23,12 @@ type Health struct {
 // ("modules", ARCHITECTURE.md 6.0.1), and in an added session AppArmor off
 // ("apparmor", ARCHITECTURE.md 10), the journal that no longer writes
 // ("journal", ARCHITECTURE.md 13.2), a sector refused by the authenticated
-// disk ("disk", ARCHITECTURE.md 6.0.1), each fingerprint a SHA-256 in lowercase
+// disk ("disk", ARCHITECTURE.md 6.0.1), files taken back by a return to the
+// version before ("state", ARCHITECTURE.md 13.3), each fingerprint a SHA-256 in lowercase
 // hexadecimal. Anything else, from an agent that does not keep the
 // contract, is no state, never a problem made up.
 func healthOf(in []*agentv1.DiagnosticComponent) []Health {
-	if len(in) > 7 {
+	if len(in) > 8 {
 		return nil
 	}
 	out := make([]Health, 0, len(in))
@@ -37,7 +38,7 @@ func healthOf(in []*agentv1.DiagnosticComponent) []Health {
 		}
 		switch c.Id {
 		case "usbvm", "vpnvm", "fwvm", "netvm":
-		case "modules", "apparmor", "journal", "disk":
+		case "modules", "apparmor", "journal", "disk", "state":
 			if c.State != agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED || c.Fingerprint != "" {
 				return nil
 			}

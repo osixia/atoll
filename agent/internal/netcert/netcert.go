@@ -179,6 +179,13 @@ func readFile(path string) (file, *ecdsa.PublicKey, error) {
 	return kept, public, nil
 }
 
+// CheckFile tells whether this version reads the file at path, without the
+// TPM.
+func CheckFile(path string) error {
+	_, _, err := readFile(path)
+	return err
+}
+
 // load gives the key ready to sign, made when there is none and make asks
 // for it. The caller holds work.
 func (c *Computer) load(make bool) (*tpmkey.Key, error) {

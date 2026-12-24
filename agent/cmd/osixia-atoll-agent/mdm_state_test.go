@@ -6,6 +6,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,7 @@ func mdmStateFixture(t *testing.T) (mdmStateSources, string, string) {
 			mdmreportv1.SystemVm_SYSTEM_VM_NETWORK: systemImageFixture(t, "2026.12.2"),
 			mdmreportv1.SystemVm_SYSTEM_VM_USB:     t.TempDir(),
 		},
+		returned:     &stateReturned{From: "2026.12.2", To: "2026.12.1", AtUnix: 1790000000, Parts: []string{"people", "mdm", "Lucie"}},
 		bootID:       func() string { return testBootID },
 		disk:         dir,
 		lastExchange: func() time.Time { return now },
@@ -111,6 +113,11 @@ func TestMDMState(t *testing.T) {
 	}
 	if s.ComputerRevision != 0 || s.OrganizationRevision != 0 || s.FreeDiskBytes == 0 || s.LastExchangeUnix != 1790000000 || s.Update != nil {
 		t.Fatalf("state: %v", s)
+	}
+	// A part of the state it does not know is left out.
+	if r := s.StateReturn; r.GetFrom() != "2026.12.2" || r.GetTo() != "2026.12.1" || r.GetAtUnix() != 1790000000 ||
+		!slices.Equal(r.GetParts(), []mdmreportv1.StatePart{mdmreportv1.StatePart_STATE_PART_PEOPLE, mdmreportv1.StatePart_STATE_PART_MDM}) {
+		t.Fatalf("return: %v", s.StateReturn)
 	}
 	people := map[string]*mdmreportv1.Person{}
 	for _, p := range s.People {

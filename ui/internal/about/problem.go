@@ -14,7 +14,8 @@ type Problem struct {
 	// device could not be given to it), storage-full (almost no room left,
 	// the islets paused), journal (the journal of the computer no longer
 	// written), storage-low (little left), storage-unread (it
-	// cannot be read) or unsupported (a Linux this version does not declare).
+	// cannot be read), returned (back to the version before, recent changes
+	// lost) or unsupported (a Linux this version does not declare).
 	Kind string `json:"kind"`
 	// Of broken: the element, its name and its state, failed or
 	// unavailable. Of the kinds of an islet: its identifier and its name.
@@ -176,6 +177,12 @@ func FirstProblem(in Input) *Problem {
 	}
 	if in.Storage.Unreadable {
 		return &Problem{Kind: "storage-unread", Bad: true}
+	}
+	// Back to the version before, some of what changed since was lost
+	// (ARCHITECTURE.md 13.3): over, and told for days, so after what
+	// still goes wrong.
+	if c := find("state"); c != nil && c.State == "failed" {
+		return &Problem{Kind: "returned", Bad: true}
 	}
 	if in.Airplane {
 		return &Problem{Kind: "airplane"}

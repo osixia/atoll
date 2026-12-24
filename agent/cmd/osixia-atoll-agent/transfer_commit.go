@@ -39,15 +39,9 @@ func (c transferCommit) write(path string) error {
 	return syncTransferDirectory(filepath.Dir(path))
 }
 
-func recoverTransferCommit(path string, store *policystore.Store, known func(string) bool) error {
-	raw, err := readSmall(path, 4*policy.MaxSize+4096)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	invalid := errors.New("invalid import commit journal")
+var errTransferCommit = errors.New("invalid import commit journal")
+
+func readTransferCommit(raw []byte) (transferCommit, error) {
 	var c transferCommit
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -57,13 +51,28 @@ func recoverTransferCommit(path string, store *policystore.Store, known func(str
 		c.OldComputer.Validate() != nil || c.OldOrganization.Validate() != nil ||
 		c.Computer != nil && c.Computer.Validate() != nil ||
 		c.Organization != nil && c.Organization.Validate() != nil {
-		return invalid
+		return c, errTransferCommit
+	}
+	return c, nil
+}
+
+func recoverTransferCommit(path string, store *policystore.Store, known func(string) bool) error {
+	raw, err := readSmall(path, 4*policy.MaxSize+4096)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	c, err := readTransferCommit(raw)
+	if err != nil {
+		return err
 	}
 	published := 0
 	seen := map[string]bool{}
 	for _, id := range c.People {
 		if !validPersonID(id) || seen[id] {
-			return invalid
+			return errTransferCommit
 		}
 		seen[id] = true
 		if known(id) {
@@ -75,7 +84,7 @@ func recoverTransferCommit(path string, store *policystore.Store, known func(str
 	}
 	if published != 0 {
 		// The registry is published atomically. A mixture needs repair.
-		return invalid
+		return errTransferCommit
 	}
 
 	release := store.PinFiles(c.OldOrganization.Files())

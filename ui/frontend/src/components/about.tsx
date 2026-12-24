@@ -94,6 +94,9 @@ function firstProblem(state: State): Problem | null {
     // The journal of the computer no longer written (ARCHITECTURE.md
     // 13.2): nothing is refused.
     case 'journal': return {tone, text: 'Cet ordinateur ne garde plus la trace de ce qui s’y passe.', advice: `Vous pouvez continuer à travailler. Dès que possible, redémarrez-le. Si cela recommence, ${help}.`};
+    // Back to the version before, by itself or as asked: what that version
+    // could not read is as before the update (ARCHITECTURE.md 13.3).
+    case 'returned': return {tone, text: 'Cet ordinateur est revenu à la version précédente d’Atoll. Des changements récents ont été perdus.', advice: `Vérifiez vos îlots et vos réglages. S’il manque quelque chose, ${help}.`};
     case 'storage-unread': return {tone, text: 'La place qui reste sur cet ordinateur ne peut pas être lue.', advice: `Redémarrez cet ordinateur. Si cela recommence, ${help}.`};
     case 'unsupported': return {tone, text: 'Cette version de Linux n’est pas encore prise en charge par Atoll.', advice: 'Certaines fonctions peuvent ne pas marcher.'};
   }

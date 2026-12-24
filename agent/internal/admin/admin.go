@@ -280,6 +280,14 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 	return a, nil
 }
 
+// CheckState tells whether the state at path reads, its number not
+// compared to the counter: for a return to the version of Atoll before
+// (ARCHITECTURE.md 13.3). It opens nothing.
+func CheckState(path string) error {
+	_, err := readState(path)
+	return err
+}
+
 // readState reads the state at path strictly: os.ErrNotExist without one.
 func readState(path string) (file, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

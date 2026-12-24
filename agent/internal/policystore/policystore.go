@@ -60,6 +60,9 @@ type Store struct {
 	// own are, by person, the settings whose own choices are to clear at
 	// the next opening of their vault (own_choices.go).
 	own map[string][]string
+	// floors are the revisions a return to a version before could not keep
+	// (restore.go).
+	floors map[string]floor
 }
 
 // Open reads the policies of dir, created for root alone if missing. A file
@@ -101,6 +104,9 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.own, err = loadOwnChoices(filepath.Join(dir, ownChoicesFile)); err != nil {
 		return nil, fmt.Errorf("own choices to clear: %w", err)
+	}
+	if s.floors, err = s.loadFloors(); err != nil {
+		return nil, fmt.Errorf("revisions of the MDM: %w", err)
 	}
 	// Completes a clearing cut after the installation of the MDM's
 	// documents: inert until then, the MDM's value holding.

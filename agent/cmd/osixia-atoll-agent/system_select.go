@@ -265,6 +265,9 @@ func (u *isletUpdates) observeTrial() {
 	}
 	if u.state.BootResult(u.clock(), b.Commit, true) == nil {
 		auditUpdateDone("system", "", b.Version)
+		if u.confirmed != nil {
+			u.confirmed()
+		}
 	}
 }
 

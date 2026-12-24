@@ -564,6 +564,9 @@ func (s *Store) checkMDM(next *mdmState, anchorChanged bool, raws, lists [][]byt
 				return false, ErrMDMOlder
 			}
 		}
+		if s.belowFloor(c, anchor, merged) {
+			return false, ErrMDMOlder
+		}
 		d := &mdmDoc{raw: bytes.Clone(raw), checked: c}
 		next.set(d)
 		fresh = append(fresh, d)

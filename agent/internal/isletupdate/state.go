@@ -55,10 +55,14 @@ type stateFile struct {
 	DownloadAfter int64           `json:"downloadAfter,omitempty"`
 	// DownloadNow stays set until the batch is gone, whether the person
 	// asked to download at once or the deadline was reached.
-	DownloadNow       bool            `json:"downloadNow,omitempty"`
-	PackagesFirstUnix int64           `json:"packagesFirstUnix,omitempty"`
-	System            *Seen           `json:"system,omitempty"`
-	Seen              map[string]Seen `json:"seen,omitempty"`
+	DownloadNow       bool  `json:"downloadNow,omitempty"`
+	PackagesFirstUnix int64 `json:"packagesFirstUnix,omitempty"`
+	System            *Seen `json:"system,omitempty"`
+	// MissingUnix is the first sight of the oldest version of the system
+	// this computer lacks, kept once that version is prepared and when its
+	// trial fails, until one newer starts well (Ages).
+	MissingUnix int64           `json:"missingUnix,omitempty"`
+	Seen        map[string]Seen `json:"seen,omitempty"`
 	// Disks are the prints of the disks read and found as their manifest
 	// said (Disk), the most recent last.
 	Disks   []string            `json:"disks,omitempty"`
@@ -175,38 +179,9 @@ func openState(path string, readonly bool) *State {
 	if err != nil || len(data) > maxStateFile {
 		return s
 	}
-	var read stateFile
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if d.Decode(&read) != nil || d.Decode(new(any)) != io.EOF || read.Version != stateVersion || len(read.Seen) > 256 {
+	read, err := decodeState(data)
+	if err != nil {
 		return s
-	}
-	if !read.Boot.valid() {
-		return s
-	}
-	if read.System != nil && (!installmedia.ValidVersion(read.System.Version) || read.System.Inactive || read.System.FirstUnix <= 0) {
-		return s
-	}
-	for env, seen := range read.Seen {
-		if !isletfile.ValidVersion(seen.Version) || seen.FirstUnix <= 0 || len(env) > 64 {
-			return s
-		}
-	}
-	if len(read.Disks) > maxDisks {
-		return s
-	}
-	for _, d := range read.Disks {
-		if len(d) != 64 || strings.Trim(d, "0123456789abcdef") != "" {
-			return s
-		}
-	}
-	if len(read.Pending) > 64 {
-		return s
-	}
-	for id, p := range read.Pending {
-		if id == "" || len(id) > 64 || !isletfile.ValidVersion(p.From) || !isletfile.ValidVersion(p.Version) || p.From == p.Version || p.Transaction != "" && (len(p.Transaction) != 32 || strings.Trim(p.Transaction, "0123456789abcdef") != "") || (p.Started && p.Transaction == "" || p.Completed && !p.Started) {
-			return s
-		}
 	}
 	s.loadErr = nil
 	// Old preferences do not take part in the common download schedule.
@@ -219,6 +194,44 @@ func openState(path string, readonly bool) *State {
 		s.loadErr = ErrState
 	}
 	return s
+}
+
+// decodeState reads the history strictly, every value checked.
+func decodeState(data []byte) (stateFile, error) {
+	var read stateFile
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if d.Decode(&read) != nil || d.Decode(new(any)) != io.EOF || read.Version != stateVersion || len(read.Seen) > 256 {
+		return stateFile{}, ErrState
+	}
+	if !read.Boot.valid() || read.MissingUnix < 0 {
+		return stateFile{}, ErrState
+	}
+	if read.System != nil && (!installmedia.ValidVersion(read.System.Version) || read.System.Inactive || read.System.FirstUnix <= 0) {
+		return stateFile{}, ErrState
+	}
+	for env, seen := range read.Seen {
+		if !isletfile.ValidVersion(seen.Version) || seen.FirstUnix <= 0 || len(env) > 64 {
+			return stateFile{}, ErrState
+		}
+	}
+	if len(read.Disks) > maxDisks {
+		return stateFile{}, ErrState
+	}
+	for _, d := range read.Disks {
+		if len(d) != 64 || strings.Trim(d, "0123456789abcdef") != "" {
+			return stateFile{}, ErrState
+		}
+	}
+	if len(read.Pending) > 64 {
+		return stateFile{}, ErrState
+	}
+	for id, p := range read.Pending {
+		if id == "" || len(id) > 64 || !isletfile.ValidVersion(p.From) || !isletfile.ValidVersion(p.Version) || p.From == p.Version || p.Transaction != "" && (len(p.Transaction) != 32 || strings.Trim(p.Transaction, "0123456789abcdef") != "") || (p.Started && p.Transaction == "" || p.Completed && !p.Started) {
+			return stateFile{}, ErrState
+		}
+	}
+	return read, nil
 }
 
 // save writes the state atomically, readable by root alone.
@@ -520,9 +533,7 @@ func (s *State) Ages() Ages {
 		return time.Unix(unix, 0)
 	}
 	a := Ages{Updated: at(s.f.Boot.Since), Searched: at(s.f.SearchedUnix)}
-	if s.f.System != nil {
-		a.Outdated = at(s.f.System.FirstUnix)
-	}
+	a.Outdated = at(s.f.MissingUnix)
 	// The version a return left is missing too, since then.
 	if left := at(s.f.Boot.LeftUnix); !left.IsZero() && (a.Outdated.IsZero() || left.Before(a.Outdated)) {
 		a.Outdated = left
@@ -843,7 +854,7 @@ func (s *State) SetSystem(now time.Time, version string) error {
 		return ErrState
 	}
 	old := s.f
-	if old.System == nil && version == "" || old.System != nil && old.System.Version == version {
+	if old.System == nil && version == "" && (old.MissingUnix == 0 || old.Boot.Version != "") || old.System != nil && old.System.Version == version {
 		return nil
 	}
 	if !activeOffers(old.Seen) && (old.System == nil || version == "") {
@@ -853,6 +864,12 @@ func (s *State) SetSystem(now time.Time, version string) error {
 	s.f.System = nil
 	if version != "" {
 		s.f.System = &Seen{Version: version, FirstUnix: now.Unix()}
+		if s.f.MissingUnix == 0 {
+			s.f.MissingUnix = now.Unix()
+		}
+	} else if s.f.Boot.Version == "" {
+		// Neither prepared nor failed: the computer lacks none.
+		s.f.MissingUnix = 0
 	}
 	if err := s.save(); err != nil {
 		s.f = old

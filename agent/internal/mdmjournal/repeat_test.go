@@ -92,7 +92,9 @@ func TestSecurityAuditGiven(t *testing.T) {
 		return &mdmreportv1.AuditEvent{Event: &mdmreportv1.AuditEvent_IsletRefused{IsletRefused: c}}
 	}
 	for line, want := range map[string]*mdmreportv1.AuditEvent{
-		"islet-refused reason=restart-needed version=2.1 repeated=4": refused(&mdmreportv1.IsletRefused{Version: "2.1", Repeats: 4}),
+		"state-returned version=2026.12.1 from=2026.12.2":                           {Event: &mdmreportv1.AuditEvent_StateReturned{StateReturned: &mdmreportv1.StateReturned{Version: "2026.12.1", From: "2026.12.2"}}},
+		"update-failed what=system step=state-copy version=2026.12.2 reason=failed": update(&mdmreportv1.UpdateResult{Target: mdmreportv1.UpdateTarget_UPDATE_TARGET_SYSTEM, Version: "2026.12.2", Step: mdmreportv1.UpdateStep_UPDATE_STEP_STATE_COPY, Failure: mdmreportv1.UpdateFailure_UPDATE_FAILURE_OTHER}),
+		"islet-refused reason=restart-needed version=2.1 repeated=4":                refused(&mdmreportv1.IsletRefused{Version: "2.1", Repeats: 4}),
 		// The islet, were it ever on the line, has no field; a version out
 		// of its pattern is left out.
 		"islet-refused islet=travail name=Impots reason=restart-needed version=2.1": refused(&mdmreportv1.IsletRefused{Version: "2.1"}),
@@ -147,6 +149,7 @@ func TestSecurityAuditGiven(t *testing.T) {
 	}
 	// Without what it tells, or with a word of no list, not given.
 	for _, line := range []string{"vault-code session=p1 use=open", "tunnel id=0123456789ab", "update-failed step=trial", "journal state=restored",
+		"state-returned", "state-returned version=2026.12.1", `state-returned version=2026.12.1 from="Portable de Lucie"`,
 		"islet-refused", "islet-refused version=2.1", "islet-refused reason=rules version=2.1", "islet-refused reason=restart-needed=1", `islet-refused reason=restart-needed version="2.1`,
 		"islet-refused reason=restart-needed version", `computer-vpn-key-changed session="p1`, "computer-vpn-key-changed: failed", "computer-vpn-key-changed p1",
 		"islet-withdrawal id=travail for=p1 by=organization", "islet-withdrawn id=travail for=p1 by=organization", "secure-journal-key-shown session=p1"} {

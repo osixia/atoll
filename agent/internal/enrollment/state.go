@@ -347,8 +347,16 @@ func (s *Store) read() (*enrollmentv1.EnrollmentState, error) {
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxState+1))
 	defer clear(raw)
+	if err != nil || len(raw) > maxState {
+		return nil, errState
+	}
+	return ReadState(raw)
+}
+
+// ReadState reads the bytes of the state kept, strictly.
+func ReadState(raw []byte) (*enrollmentv1.EnrollmentState, error) {
 	state := new(enrollmentv1.EnrollmentState)
-	if err != nil || len(raw) > maxState || !contract.Canonical(raw, state) ||
+	if !contract.Canonical(raw, state) ||
 		!validKey(state) || len(state.Request) == 0 ||
 		len(state.DeviceEncryptionPrivateKey) == 0 || (len(state.AcceptedResponse) != 0) != (state.AcceptedUnix > 0) ||
 		state.AppliedRevision != 0 && (len(state.AcceptedResponse) != 0 || !contract.ValidInventory(state.InventoryId) || !policy.ValidMDMComputer(state.Computer)) ||

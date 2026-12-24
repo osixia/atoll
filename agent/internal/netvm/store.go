@@ -22,6 +22,13 @@ import (
 // validated as what the VM receives.
 const maxStore = MaxFrame
 
+// CheckStore tells whether the store at path reads, for a return to the
+// version of Atoll before (ARCHITECTURE.md 13.3).
+func CheckStore(path string) error {
+	_, err := readStore(path)
+	return err
+}
+
 func readStore(path string) (*netvmv1.Config, error) {
 	f, err := os.Open(path)
 	if err != nil {

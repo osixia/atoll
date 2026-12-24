@@ -83,12 +83,35 @@ func Open(path string) *Store {
 	if err != nil || len(data) > maxFile {
 		return s
 	}
-	var kept agentv1.InputSettings
-	if protojson.Unmarshal(data, &kept) != nil || (kept.Keyboard != nil || kept.Pointer != nil || kept.Accessibility != nil) && Validate(&kept) != nil {
+	kept, err := decode(data)
+	if err != nil {
 		return s
 	}
-	s.kept = &kept
+	s.kept = kept
 	return s
+}
+
+// Check tells whether the settings of data read, for a return to the
+// version of Atoll before (ARCHITECTURE.md 13.3).
+func Check(data []byte) error {
+	_, err := decode(data)
+	return err
+}
+
+func decode(data []byte) (*agentv1.InputSettings, error) {
+	if len(data) > maxFile {
+		return nil, errors.New("input settings: too large")
+	}
+	kept := &agentv1.InputSettings{}
+	if err := protojson.Unmarshal(data, kept); err != nil {
+		return nil, err
+	}
+	if kept.Keyboard != nil || kept.Pointer != nil || kept.Accessibility != nil {
+		if err := Validate(kept); err != nil {
+			return nil, err
+		}
+	}
+	return kept, nil
 }
 
 // Get returns a copy of the settings kept.

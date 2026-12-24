@@ -47,6 +47,8 @@ type isletUpdates struct {
 	previousMu      sync.Mutex
 	comparedVersion string
 	comparedOlder   bool
+	// confirmed is told once the start of this version is; nil for nothing.
+	confirmed func()
 	// computer is the configuration of the computer; nil in tests.
 	computer       func() policy.Computer
 	systemRequired bool

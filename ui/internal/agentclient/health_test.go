@@ -27,12 +27,15 @@ func TestHealthOf(t *testing.T) {
 	if got := healthOf([]*agentv1.DiagnosticComponent{{Id: "apparmor", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}}); len(got) != 1 || got[0] != (Health{"apparmor", "failed", ""}) {
 		t.Fatal(got)
 	}
+	if got := healthOf([]*agentv1.DiagnosticComponent{{Id: "state", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}}); len(got) != 1 || got[0] != (Health{"state", "failed", ""}) {
+		t.Fatalf("state: %v", got)
+	}
 	for name, in := range map[string][]*agentv1.DiagnosticComponent{
 		"unknown":              {{Id: "islets", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}},
 		"twice":                {{Id: "usbvm"}, {Id: "usbvm"}},
 		"fingerprint":          {{Id: "usbvm", Fingerprint: strings.ToUpper(sum)}},
 		"version":              {{Id: "usbvm", Version: "1.0"}},
-		"too many":             {{Id: "usbvm"}, {Id: "vpnvm"}, {Id: "fwvm"}, {Id: "netvm"}, {Id: "modules", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}, {Id: "apparmor", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}, {Id: "journal", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}, {Id: "disk", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}},
+		"too many":             {{Id: "usbvm"}, {Id: "vpnvm"}, {Id: "fwvm"}, {Id: "netvm"}, {Id: "modules", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}, {Id: "apparmor", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}, {Id: "journal", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}, {Id: "disk", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}, {Id: "state", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED}},
 		"modules set":          {{Id: "modules", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY}},
 		"apparmor on":          {{Id: "apparmor", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY}},
 		"apparmor fingerprint": {{Id: "apparmor", State: agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED, Fingerprint: sum}},

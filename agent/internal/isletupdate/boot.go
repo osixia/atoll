@@ -96,12 +96,15 @@ func (s *State) changeBoot(edit func(*Boot) error) error {
 	if s.loadErr != nil {
 		return s.loadErr
 	}
-	before := s.f.Boot
+	before, missing := s.f.Boot, s.f.MissingUnix
 	b := before
+	// edit may change MissingUnix too, last: nothing refuses it after but
+	// the checks below.
 	if err := edit(&b); err != nil {
 		return err
 	}
 	if !b.valid() {
+		s.f.MissingUnix = missing
 		return ErrState
 	}
 	if before == b {
@@ -109,7 +112,7 @@ func (s *State) changeBoot(edit func(*Boot) error) error {
 	}
 	s.f.Boot = b
 	if err := s.save(); err != nil {
-		s.f.Boot = before
+		s.f.Boot, s.f.MissingUnix = before, missing
 		return err
 	}
 	return nil
@@ -219,6 +222,11 @@ func (s *State) BootResult(now time.Time, commit string, success bool) error {
 			// Not an update: the age of the system goes on.
 			*b = Boot{Since: b.Since, Left: b.From, LeftUnix: max(now.Unix(), 1)}
 		} else if success {
+			// Only a version newer than it is missing now.
+			s.f.MissingUnix = 0
+			if offer := s.f.System; offer != nil && offer.Version != b.Version {
+				s.f.MissingUnix = offer.FirstUnix
+			}
 			*b = Boot{Since: max(now.Unix(), b.Since)}
 		} else {
 			b.Failed, b.Withdrawn = true, false

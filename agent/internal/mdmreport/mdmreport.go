@@ -62,6 +62,9 @@ type Inputs struct {
 	// enterprise networks, nil while no network asks for it and it has no
 	// key.
 	NetworkCertificate *NetworkCertificate
+	// StateReturn is the last return to the version before that took files
+	// of the state back, until the next update; nil without.
+	StateReturn *StateReturn
 }
 
 // NetworkCertificate is its state, the request of its key, public, and until
@@ -70,6 +73,14 @@ type NetworkCertificate struct {
 	State   mdmreportv1.NetworkCertificateState
 	Request string
 	Until   time.Time
+}
+
+// StateReturn: from the version From to To, at At, the parts of the state
+// taken back as To had left them.
+type StateReturn struct {
+	From, To string
+	At       time.Time
+	Parts    []string
 }
 
 // JournalOutage is an outage of the journal: Until zero while it lasts;
@@ -137,6 +148,19 @@ type Erased struct {
 	At                  time.Time
 }
 
+var stateParts = map[string]mdmreportv1.StatePart{
+	"mdm":        mdmreportv1.StatePart_STATE_PART_MDM,
+	"policies":   mdmreportv1.StatePart_STATE_PART_POLICIES,
+	"people":     mdmreportv1.StatePart_STATE_PART_PEOPLE,
+	"islets":     mdmreportv1.StatePart_STATE_PART_ISLETS,
+	"admissions": mdmreportv1.StatePart_STATE_PART_ADMISSIONS,
+	"imports":    mdmreportv1.StatePart_STATE_PART_IMPORTS,
+	"updates":    mdmreportv1.StatePart_STATE_PART_UPDATES,
+	"networks":   mdmreportv1.StatePart_STATE_PART_NETWORKS,
+	"settings":   mdmreportv1.StatePart_STATE_PART_SETTINGS,
+	"enrollment": mdmreportv1.StatePart_STATE_PART_ENROLLMENT,
+}
+
 // State is « Son état », built from in.
 func State(in Inputs) *mdmreportv1.DeviceState {
 	s := &mdmreportv1.DeviceState{
@@ -152,6 +176,14 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 	}
 	s.LastExchangeUnix = unix(in.LastExchange)
 	s.SystemUpdatedUnix, s.SystemOutdatedSinceUnix, s.UpdatesSearchedUnix = unix(in.SystemUpdated), unix(in.SystemOutdated), unix(in.UpdatesSearched)
+	if r := in.StateReturn; r != nil {
+		s.StateReturn = &mdmreportv1.StateReturn{From: checked(version, r.From), To: checked(version, r.To), AtUnix: unix(r.At)}
+		for _, part := range r.Parts {
+			if p := stateParts[part]; p != 0 && !slices.Contains(s.StateReturn.Parts, p) {
+				s.StateReturn.Parts = append(s.StateReturn.Parts, p)
+			}
+		}
+	}
 	if j := in.Journal; j != nil && !j.Since.IsZero() {
 		s.JournalOutage = &mdmreportv1.JournalOutage{SinceUnix: j.Since.Unix(), MissingLines: uint64(max(j.Missing, 0))}
 		if !j.Until.IsZero() {

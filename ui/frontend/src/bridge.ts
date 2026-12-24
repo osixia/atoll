@@ -727,7 +727,7 @@ export interface AboutReport { checkedAt: number; components: AboutComponent[] }
 // identifier and its name, and that of the device it did not get; bad,
 // whether grave.
 export interface AboutProblem {
-  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'islet' | 'islet-network' | 'islet-device' | 'journal' | 'disk' | 'storage-full' | 'storage-low' | 'storage-unread' | 'unsupported';
+  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'islet' | 'islet-network' | 'islet-device' | 'journal' | 'disk' | 'returned' | 'storage-full' | 'storage-low' | 'storage-unread' | 'unsupported';
   component?: string; name?: string; state?: 'failed' | 'unavailable';
   device?: string;
   // Of storage-low and storage-full: the bytes left, and whether the space

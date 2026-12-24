@@ -78,7 +78,10 @@ type mdmStateSources struct {
 	// networkCertificate is the certificate of the computer for the
 	// enterprise networks; nil, none.
 	networkCertificate *netcert.Computer
-	now                func() time.Time
+	// returned is the last return that took files of the state back; nil,
+	// none (state_return.go).
+	returned *stateReturned
+	now      func() time.Time
 }
 
 // mdmState is the state given to the MDM, assembled now.
@@ -97,6 +100,7 @@ func (s mdmStateSources) inputs() mdmreport.Inputs {
 		People:               s.peopleOf(),
 		FreeDiskBytes:        freeBytes(s.disk),
 		Update:               s.update(),
+		StateReturn:          s.returned.report(),
 	}
 	for vm, dir := range s.systemImages {
 		// The version of the image installed, from its versions file the

@@ -52,6 +52,11 @@ message DeviceState {
   // (ARCHITECTURE.md 9.5, « Certificat de l’ordinateur »), absent while no
   // network asks for it and it has no key.
   NetworkCertificate network_certificate = 100;
+  // The last return to the version of the system before that took files of
+  // Atoll back as that version had left them, until the next update
+  // (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »): what the
+  // organisation changed since is to give again; absent without.
+  StateReturn state_return = 300;
 }
 
 // NetworkCertificate is the certificate of the computer for the enterprise
@@ -81,6 +86,32 @@ enum NetworkCertificateState {
   NETWORK_CERTIFICATE_STATE_BUSY = 7;
   // The key was lost with the TPM that held it.
   NETWORK_CERTIFICATE_STATE_KEY_LOST = 8;
+}
+
+message StateReturn {
+  // The version left and the one returned to.
+  string from = 1;
+  string to = 2;
+  // In seconds since 1970.
+  int64 at_unix = 3;
+  repeated StatePart parts = 4;
+}
+
+// StatePart is a part of the state of osixia-atoll-agent.
+enum StatePart {
+  STATE_PART_UNSPECIFIED = 0;
+  // The documents of the MDM: their revisions here say which are older.
+  STATE_PART_MDM = 1;
+  // The settings of the administrator.
+  STATE_PART_POLICIES = 2;
+  STATE_PART_PEOPLE = 3;
+  STATE_PART_ISLETS = 4;
+  STATE_PART_ADMISSIONS = 5;
+  STATE_PART_IMPORTS = 6;
+  STATE_PART_UPDATES = 7;
+  STATE_PART_NETWORKS = 8;
+  STATE_PART_SETTINGS = 9;
+  STATE_PART_ENROLLMENT = 10;
 }
 
 message JournalOutage {
@@ -321,9 +352,18 @@ message AuditEvent {
     TunnelChange tunnel_change = 12;
     UpdateResult update_result = 13;
     IsletRefused islet_refused = 15;
+    StateReturned state_returned = 300;
   }
   // Its number in the queue of its JournalBatch, from 1.
   uint64 number = 14;
+}
+
+// StateReturned tells a return to the version of the system before that
+// took files of Atoll back (DeviceState.state_return).
+message StateReturned {
+  // The version returned to and the one left.
+  string version = 1;
+  string from = 2;
 }
 
 // CodeTry is a try of a code: never what was typed, nor its length.
@@ -473,6 +513,8 @@ enum UpdateStep {
   UPDATE_STEP_INSTALL = 6;
   // The return to the version before, asked by a person.
   UPDATE_STEP_RETURN = 20;
+  // The copy of the state of Atoll before a new version writes it.
+  UPDATE_STEP_STATE_COPY = 300;
 }
 
 enum UpdateFailure {

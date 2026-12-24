@@ -73,6 +73,12 @@ test('the lock of the modules not set asks for a restart', () => {
   assert.ok(text.includes('Redémarrez cet ordinateur. Si cela recommence, demandez à l’administrateur.'));
 });
 
+test('back to the version before, what was lost is said', () => {
+  const text = banner(state({kind: 'returned', bad: true}));
+  assert.match(text, /Des changements récents ont été perdus\./);
+  assert.match(text, /S’il manque quelque chose/);
+});
+
 test('the journal in failure lets work go on and asks for a restart', () => {
   const text = banner(state({kind: 'journal', bad: true}));
   assert.ok(text.includes('Cet ordinateur ne garde plus la trace de ce qui s’y passe.'));

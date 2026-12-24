@@ -80,6 +80,8 @@ var updateSteps = map[string]mdmreportv1.UpdateStep{
 	"commit":  mdmreportv1.UpdateStep_UPDATE_STEP_COMMIT,
 	"install": mdmreportv1.UpdateStep_UPDATE_STEP_INSTALL,
 	"return":  mdmreportv1.UpdateStep_UPDATE_STEP_RETURN,
+
+	"state-copy": mdmreportv1.UpdateStep_UPDATE_STEP_STATE_COPY,
 }
 
 var updateFailures = map[string]mdmreportv1.UpdateFailure{
@@ -150,6 +152,12 @@ func securityEvent(e *mdmreportv1.AuditEvent, r Record, checked func(string, int
 			update.Step, update.Failure = updateSteps[f["step"]], updateFailures[f["reason"]]
 		}
 		e.Event = &mdmreportv1.AuditEvent_UpdateResult{UpdateResult: update}
+	case "state-returned":
+		back := &mdmreportv1.StateReturned{Version: checked("version", version), From: checked("from", version)}
+		if back.Version == "" || back.From == "" {
+			return false
+		}
+		e.Event = &mdmreportv1.AuditEvent_StateReturned{StateReturned: back}
 	case "islet-refused":
 		if checked("reason", restartNeeded) == "" {
 			return false
