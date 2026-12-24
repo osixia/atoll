@@ -1427,9 +1427,10 @@ export function onInputLevel(callback: (level: number, active: boolean) => void)
 // codeRequired: the organisation requires a code and none is set; every
 // reserved function stays refused until one is.
 // closed: the organisation allows no administration on this computer.
+// awaiting: it has not received the administrator code of this computer yet.
 export interface AdminState {
   available: boolean; protected: boolean; open: boolean; until: number; retryAfter: number; codeRequired?: boolean;
-  closed?: boolean;
+  closed?: boolean; awaiting?: boolean;
 }
 
 // A function a system VM may hold instead of the computer (ARCHITECTURE.md

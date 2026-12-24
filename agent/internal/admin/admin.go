@@ -58,6 +58,9 @@ var (
 	// ErrClosed refuses the mode, and all that is reserved to it, while
 	// the organisation allows no administration here (CloseWhen).
 	ErrClosed = errors.New("L’administration de cet ordinateur est fermée par votre organisation.")
+	// ErrAwaiting refuses them, and the choice of a code, while the MDM has
+	// not confirmed the first code (ManagedWhen).
+	ErrAwaiting = errors.New("L’administration de cet ordinateur s’ouvrira quand votre organisation aura reçu son code administrateur.")
 )
 
 type State struct {
@@ -68,7 +71,10 @@ type State struct {
 	// Closed: the organisation allows no administration on this computer
 	// (CloseWhen): the mode does not open, the code only helping a person
 	// who forgot theirs.
-	Closed            bool
+	Closed bool
+	// Awaiting: managed by an MDM that has not confirmed the first code yet
+	// (ManagedWhen): the mode does not open, and no code is chosen here.
+	Awaiting          bool
 	Until, RetryAfter time.Time
 }
 type file struct {
@@ -90,8 +96,9 @@ type file struct {
 	// LegacyKeys are the security keys of the administrator an earlier
 	// version kept, no longer asked: read and gone as LegacyLockout.
 	LegacyKeys json.RawMessage `json:"keys,omitempty"`
-	// Pending is the change of the code waiting for the MDM, CodeID the
-	// identifier of the one that gave the code of now (rotation.go).
+	// Pending is the change of the code waiting for the MDM, without a Key
+	// the first code; CodeID the identifier of the one that gave the code of
+	// now (rotation.go).
 	Pending *pendingCode `json:"pending,omitempty"`
 	CodeID  []byte       `json:"codeId,omitempty"`
 	// Discarded tells that a next state was discarded and that the number
@@ -117,6 +124,9 @@ type Admin struct {
 	// closed tells whether the organisation allows no administration here
 	// (CloseWhen), read as require.
 	closed atomic.Pointer[func() bool]
+	// managed tells whether an MDM manages the computer (ManagedWhen), read
+	// as require.
+	managed atomic.Pointer[func() bool]
 	// session names the person of the session in the audit lines
 	// (Imputed).
 	session atomic.Pointer[func() string]
@@ -309,7 +319,7 @@ func readState(path string) (file, error) {
 	var tail any
 	if d.Decode(&s) != nil || d.Decode(&tail) != io.EOF || s.Version != version || s.Refused < 0 || s.Refused > maxRefused || s.Key != nil && !s.Key.Valid() || s.Key == nil && len(s.Initial) == 0 && s.Refused != 0 ||
 		len(s.Initial) != 0 && (s.Key != nil || !validInitial(s.Initial)) ||
-		s.Pending != nil && (s.Key == nil || !s.Pending.valid() || s.Key.Kind != s.Pending.Key.Kind) ||
+		s.Pending != nil && (!s.Pending.valid() || len(s.Initial) != 0 || s.Key != nil && s.Key.Kind != s.Pending.Key.Kind) ||
 		len(s.CodeID) != 0 && (s.Key == nil || len(s.CodeID) != orgfile.AdministratorCodeID) {
 		return file{}, errors.New("administrator protection invalid or obsolete")
 	}
@@ -357,7 +367,7 @@ func (a *Admin) CheckGeneration() error {
 }
 
 func (a *Admin) State() State {
-	required, closed := a.required(), a.Closed()
+	required, closed, managed := a.required(), a.Closed(), a.isManaged()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if closed {
@@ -367,6 +377,10 @@ func (a *Admin) State() State {
 	s := a.state()
 	if closed {
 		s.Open, s.Closed = false, true
+		return s
+	}
+	if managed && !s.Protected {
+		s.Open, s.Awaiting = false, true
 		return s
 	}
 	// Without a code, a computer that requires one is not
@@ -395,6 +409,38 @@ func (a *Admin) required() bool {
 // the code is neither set, changed nor removed here. closed is called
 // without the lock of a, as for RequireCode.
 func (a *Admin) CloseWhen(closed func() bool) { a.closed.Store(&closed) }
+
+// ManagedWhen makes managed tell whether an MDM manages the computer
+// (ARCHITECTURE.md 12.10, « Rotation du code sur un poste géré »): without a
+// code, the mode then stays closed until the MDM confirms the first one
+// (PrepareFirst), none being chosen here, and the code cannot be removed.
+// managed is called without the lock of a, as for RequireCode.
+func (a *Admin) ManagedWhen(managed func() bool) { a.managed.Store(&managed) }
+
+func (a *Admin) isManaged() bool {
+	f := a.managed.Load()
+	return f != nil && (*f)()
+}
+
+// unset tells that no code is set, nor given by its print; with a.mu held.
+func (a *Admin) unset() bool { return !a.blocked && a.f.Key == nil && len(a.f.Initial) == 0 }
+
+// Refused tells why the code cannot become next here, empty to remove it,
+// whatever the current one: nil when it may.
+func (a *Admin) Refused(next string) error {
+	closed, required, managed := a.Closed(), a.required(), a.isManaged()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case closed:
+		return ErrClosed
+	case managed && a.unset():
+		return ErrAwaiting
+	case next == "" && a.f.Key != nil && (required || managed) && a.state().Open:
+		return ErrCodeRequired
+	}
+	return nil
+}
 
 // Closed tells it now.
 func (a *Admin) Closed() bool {
@@ -479,12 +525,16 @@ func (a *Admin) Unlock(code string) error {
 	if a.Closed() {
 		return ErrClosed
 	}
+	managed := a.isManaged()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.blocked {
 		return ErrUnavailable
 	}
-	if a.f.Key == nil && len(a.f.Initial) == 0 {
+	if a.unset() {
+		if managed {
+			return ErrAwaiting
+		}
 		return nil
 	}
 	if err := a.verify(code); err != nil {
@@ -556,7 +606,8 @@ func (a *Admin) SetInitial(print []byte) error {
 		return errors.New("administrator: invalid initial code print")
 	}
 	before := a.f
-	a.f.Initial = bytes.Clone(print)
+	// A first code drawn waits beside no other.
+	a.f.Initial, a.f.Pending = bytes.Clone(print), nil
 	if len(print) == 0 {
 		a.f.Initial, a.f.Refused, a.waitUntil = nil, 0, time.Time{}
 	}
@@ -647,10 +698,9 @@ func (a *Admin) ChangeCode(current, next string, hasVaults bool) error {
 // returned. It brings the authorization of the lockout of the TPM under
 // the new code (ARCHITECTURE.md 12.10).
 func (a *Admin) Change(current, next string, hasVaults bool, keep func(print string) bool, move func(public []byte) error) error {
-	if a.Closed() {
-		return ErrClosed
+	if err := a.Refused(next); err != nil {
+		return err
 	}
-	required := a.required()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.blocked {
@@ -658,9 +708,6 @@ func (a *Admin) Change(current, next string, hasVaults bool, keep func(print str
 	}
 	if !a.state().Open {
 		return ErrNeedsOn
-	}
-	if next == "" && a.f.Key != nil && required {
-		return ErrCodeRequired
 	}
 	if next == "" && a.f.Key != nil && hasVaults {
 		return ErrRecoveryKept

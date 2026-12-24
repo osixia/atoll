@@ -72,6 +72,9 @@ func (p *API) ShowAdmin(on bool) error {
 	if on && p.app.admin().Closed {
 		return errors.New("L’administration de cet ordinateur est fermée par votre organisation.")
 	}
+	if on && p.app.admin().Awaiting {
+		return errors.New("L’administration de cet ordinateur s’ouvrira quand votre organisation aura reçu son code administrateur.")
+	}
 	p.app.adminShown.Store(on)
 	p.app.publishAll()
 	return nil
@@ -79,9 +82,9 @@ func (p *API) ShowAdmin(on bool) error {
 
 // adminShownNow tells whether the administrator mode without code is open:
 // a code set since closes it, the mode then being osixia-atoll-agent's; so
-// does a code the organisation requires, none chosen yet (CodeRequired), or
-// no administration allowed here (Closed).
+// does a code the organisation requires, none chosen yet (CodeRequired), no
+// administration allowed here (Closed), or not yet (Awaiting).
 func (a *App) adminShownNow() bool {
 	s := a.admin()
-	return a.adminShown.Load() && !s.Protected && !s.CodeRequired && !s.Closed
+	return a.adminShown.Load() && !s.Protected && !s.CodeRequired && !s.Closed && !s.Awaiting
 }

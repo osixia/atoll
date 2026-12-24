@@ -203,7 +203,7 @@ function ReducedItem({group, rows, state}: {group: typeof groups[number]; rows: 
   const imposed = state.isolation?.[group.group] !== undefined || lockedForAll(state, 'isolation');
   // The person who can change it is sent to the administration; the others
   // are told who decided.
-  const settable = !imposed && (administrationShown(state) || (!!state.admin?.available && !state.admin.protected));
+  const settable = !imposed && (administrationShown(state) || (!!state.admin?.available && !state.admin.protected && !state.admin.awaiting));
   let why: ReactNode;
   if (rows.some(h => h.changing || h.trialUntil > 0)) why = 'Changement en cours…';
   else if (cannot) why = cannot.whyNotVM || 'Cet ordinateur ne permet pas de l’isoler.';

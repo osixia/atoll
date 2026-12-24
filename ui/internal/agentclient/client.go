@@ -1341,6 +1341,9 @@ type Admin struct {
 	// the mode does not open, the code only helping a person who forgot
 	// theirs.
 	Closed bool `json:"closed"`
+	// Awaiting: the organisation has not received the first administrator
+	// code of the computer yet; the mode does not open until then.
+	Awaiting bool `json:"awaiting"`
 }
 
 // Vault describes the personal vault and the ways to open it.
@@ -1381,7 +1384,7 @@ func (c *Client) Admin() Admin {
 	if c.admin == nil || !c.state.Available {
 		return Admin{}
 	}
-	return Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000, CodeRequired: c.admin.CodeRequired, Closed: c.admin.Closed}
+	return Admin{Available: true, Protected: c.admin.Protected, Open: c.admin.Open, Until: c.admin.Until * 1000, RetryAfter: c.admin.RetryAfter * 1000, CodeRequired: c.admin.CodeRequired, Closed: c.admin.Closed, Awaiting: c.admin.Awaiting}
 }
 
 // AdminUnlock opens the administrator mode with code; AdminLock ends it;

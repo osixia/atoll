@@ -73,6 +73,24 @@ test('the administration closed, the menu says who closed it and nothing opens',
   assert.deepEqual(calls, []);
 });
 
+test('the administrator code not received yet, the menu says so and nothing opens', async () => {
+  const calls = play();
+  const a = admin({protected: false, open: false, awaiting: true, codeRequired: true});
+  assert.equal(administrationShown(state(a, {adminShown: true} as Partial<State>)), false);
+  let done = 0;
+  const Reserved = () => { const reserved = useReserved(state(a)); return <><button onClick={() => reserved.guard(() => { done++; })}>Agir</button>{reserved.dialog}</>; };
+  const view = show(<><PersonMenu state={state(a)} busy={false} run={async action => action()} person="Lucie"/><Reserved/></>);
+  try {
+    await click('Agir');
+    assert.equal(done, 0);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    await click('Lucie');
+    assert.match(text(), /quand votre organisation aura reçu son code administrateur/);
+    assert.equal(document.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled, true);
+  } finally { view.unmount(); }
+  assert.deepEqual(calls, []);
+});
+
 test('locked, the administrator code recovers with the administration closed', async () => {
   const calls = play();
   const view = show(<LockScreen state={state(admin({closed: true}), {lock: {phase: 'locked', setAside: true}, vault: {available: true, exists: true, administratorRecovers: true}} as unknown as Partial<State>)}/>);

@@ -332,6 +332,18 @@ func (a *admissions) Admit(code string) error {
 	return nil
 }
 
+// keepOpen lets in the person whose space is open without any code, before
+// the first administrator code of a managed computer is in force
+// (adminRecovery.confirmCode): she was here before it, and her space would
+// otherwise close until that code is typed. One who still owes a code owes
+// it all the same.
+func (a *admissions) keepOpen() error {
+	if a.Required() {
+		return nil
+	}
+	return a.Admit("")
+}
+
 // NewCodeFor draws an activation code for person, « Plus tard » when an
 // administrator adds them: given to them, typed at their first start; never
 // for a person already let in, who has her unlocking code.

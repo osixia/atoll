@@ -10765,7 +10765,11 @@ type AdminState struct {
 	// The organisation allows no administration on this computer
 	// (localAdministration of its MDM, ARCHITECTURE.md 12.10): the mode does
 	// not open, the code only helping a person who forgot theirs.
-	Closed        bool `protobuf:"varint,11,opt,name=closed,proto3" json:"closed,omitempty"`
+	Closed bool `protobuf:"varint,11,opt,name=closed,proto3" json:"closed,omitempty"`
+	// The MDM that manages the computer has not confirmed its first
+	// administrator code yet (ARCHITECTURE.md 12.10): the mode does not open,
+	// and no code is chosen here.
+	Awaiting      bool `protobuf:"varint,390,opt,name=awaiting,proto3" json:"awaiting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10838,6 +10842,13 @@ func (x *AdminState) GetCodeRequired() bool {
 func (x *AdminState) GetClosed() bool {
 	if x != nil {
 		return x.Closed
+	}
+	return false
+}
+
+func (x *AdminState) GetAwaiting() bool {
+	if x != nil {
+		return x.Awaiting
 	}
 	return false
 }
@@ -13440,7 +13451,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\abuiltin\x18\x05 \x01(\bR\abuiltin\x12\x14\n" +
 	"\x05given\x18\x06 \x01(\bR\x05given\x12\x1d\n" +
 	"\n" +
-	"server_pin\x18\a \x01(\tR\tserverPin\"\xee\x01\n" +
+	"server_pin\x18\a \x01(\tR\tserverPin\"\x8b\x02\n" +
 	"\n" +
 	"AdminState\x12\x1c\n" +
 	"\tprotected\x18\x01 \x01(\bR\tprotected\x12\x12\n" +
@@ -13449,7 +13460,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\vretry_after\x18\x04 \x01(\x03R\n" +
 	"retryAfter\x12#\n" +
 	"\rcode_required\x18\x05 \x01(\bR\fcodeRequired\x12\x16\n" +
-	"\x06closed\x18\v \x01(\bR\x06closedJ\x04\b\x06\x10\vR\bkey_waitR\tkey_askedR\fkey_requiredR\x04keysR\vkey_offered\"\xba\x05\n" +
+	"\x06closed\x18\v \x01(\bR\x06closed\x12\x1b\n" +
+	"\bawaiting\x18\x86\x03 \x01(\bR\bawaitingJ\x04\b\x06\x10\vR\bkey_waitR\tkey_askedR\fkey_requiredR\x04keysR\vkey_offered\"\xba\x05\n" +
 	"\fDeviceAccess\x12!\n" +
 	"\fusb_disabled\x18\x01 \x01(\bR\vusbDisabled\x12'\n" +
 	"\x0fcamera_disabled\x18\x02 \x01(\bR\x0ecameraDisabled\x12/\n" +
