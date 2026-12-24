@@ -75,6 +75,18 @@ Portable de développement, QEMU/KVM lancé directement, sans libvirt, 1 process
 
 Rien ne tourne au repos ; une VM par envoi, le temps de l’envoi.
 
+## TPM virtuelle d’un îlot (24 décembre 2026)
+
+Portable de développement, `swtpm` 2.0 (banque SHA-256) et QEMU/KVM lancés directement, OVMF avec Secure Boot, image de démarrage signée de 90 Mio (noyau et initramfs), Debian forky. Démarrages alternés avec et sans TPM, trois de chaque.
+
+| Mesure | Valeur |
+|---|---:|
+| Mémoire de `swtpm`, une fois la VM démarrée | 11,4 Mo de RSS, 3,8 Mo de PSS, 1,6 Mo à lui seul |
+| De l’allumage au premier service, sans TPM | 10,2 à 13,5 s |
+| De l’allumage au premier service, avec TPM | 14,8 à 19,9 s (4,6 à 7,2 s de plus) |
+
+Presque tout ce temps est celui du micrologiciel, qui lit et mesure l’image de démarrage : il devrait suivre sa taille. Machine peu chargée, mais priorité basse (`nice`) ; ce n’est ni un vrai îlot, ni libvirt.
+
 ## Visionneuse sur deux écrans virtuels (22 décembre 2026)
 
 Portable de développement, Debian sous KVM (3 processeurs, 3 Gio, virtio sans 3D), labwc avec deux sorties virtuelles, rendu logiciel, connexion SPICE directe en session de développement. Deux séries de six ouvertures, chacune sur un démarrage à froid de Debian. La VM reste ouverte entre les passages. À chaque passage, deux fenêtres Wayland vérifiées, mesure de la visionneuse à 3 s, capture du premier écran à 5 s puis sortie normale. Mesure des autres processus une seconde après la sortie. RSS en Kio et nombre de descripteurs dans `/proc`.
