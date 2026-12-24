@@ -294,8 +294,7 @@ func readMDM(raw []byte, computer *string, kept bool, verify func(certificate []
 			c.Computer = canonical(c.Computer)
 		}
 	case MDMPerson:
-		if c.Policy, err = Parse(d.Document); err == nil {
-			err = givenByMDM(reflect.ValueOf(c.Policy), c.Policy.Imposed, d.Locks)
+		if c.Policy, err = parseMDMPolicy(d.Document, d.Locks); err == nil {
 			// Compare with the canonical form of local documents.
 			c.Policy = canonical(c.Policy).Normalized()
 		}
@@ -306,6 +305,27 @@ func readMDM(raw []byte, computer *string, kept bool, verify func(certificate []
 		return invalid(err.Error())
 	}
 	return c, nil
+}
+
+// parseMDMPolicy is Parse for the policy of a person the MDM gives, checked
+// as it applies: a setting it locks is imposed. The rules of devices, never
+// proposed, are thus refused without their lock.
+func parseMDMPolicy(data []byte, locks map[string]Lock) (Policy, error) {
+	var p Policy
+	if err := decodeStrict(data, &p, "politique"); err != nil {
+		return Policy{}, err
+	}
+	if err := givenByMDM(reflect.ValueOf(p), p.Imposed, locks); err != nil {
+		return Policy{}, err
+	}
+	applied := p
+	v := reflect.ValueOf(&applied).Elem()
+	for _, f := range documentFields(v.Type()) {
+		if !f.mark && locks[f.key] != "" {
+			v.Field(f.index).Set(withImposed(f, v.Field(f.index), true))
+		}
+	}
+	return p, applied.Validate()
 }
 
 // SignMDM signs d with signer, the key of the MDM and its certificate:

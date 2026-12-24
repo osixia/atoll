@@ -478,3 +478,65 @@ func TestWithoutLockedForAll(t *testing.T) {
 		t.Fatalf("computer %v %+v", cleared, c)
 	}
 }
+
+// The rules of devices, only ever imposed, come from the MDM under a lock,
+// which imposes them, for the person or for everyone; refused without it.
+// Those of an islet say it themselves, the lock being that of the whole list.
+func TestMDMDeviceRules(t *testing.T) {
+	const parts = `"usbKindsOff":{"value":["usb/storage"]},"bluetoothKindsOff":{"value":["bluetooth/phone"]},"allowedDevices":{"value":[]},"deniedDevices":{"value":[]}`
+	keys := []string{"usbKindsOff", "bluetoothKindsOff", "allowedDevices", "deniedDevices"}
+	read := func(document string, locks map[string]Lock) (CheckedMDM, error) {
+		raw, err := SignMDM(MDMDocument{Computer: testAnchor.Computer, Kind: MDMPerson, Person: "p1", Revision: 1, Locks: locks, Document: []byte(document)}, testMDMKey)
+		if err != nil {
+			return CheckedMDM{}, err
+		}
+		return ReadMDM(raw, testAnchor, received())
+	}
+	for _, lock := range []Lock{LockPerson, LockAll} {
+		locks := map[string]Lock{}
+		for _, key := range keys {
+			locks[key] = lock
+		}
+		c, err := read("{"+parts+"}", locks)
+		if err != nil {
+			t.Fatalf("%s: %v", lock, err)
+		}
+		p := ResolvePolicy(Policy{}, &MDMLayer[Policy]{Document: c.Policy, Locks: c.Locks})
+		if err := p.Validate(); err != nil {
+			t.Fatalf("%s: in force: %v", lock, err)
+		}
+		if r := p.DevicesNow(); r == nil || len(r.Value.Off) != 2 || p.Locked["usbKindsOff"] != lock {
+			t.Fatalf("%s: rules in force %v, locks %v", lock, r, p.Locked)
+		}
+		for _, key := range keys {
+			less := map[string]Lock{}
+			for _, k := range keys {
+				if k != key {
+					less[k] = lock
+				}
+			}
+			if _, err := read("{"+parts+"}", less); err == nil {
+				t.Fatalf("%s without its lock accepted", key)
+			}
+		}
+	}
+	if _, err := read(`{"usbKindsOff":{"value":["bluetooth/phone"]}}`, map[string]Lock{"usbKindsOff": LockAll}); err == nil {
+		t.Fatal("a kind of another bus accepted")
+	}
+	islet := func(imposed string) string {
+		return `{"islets":{"bureau":{"image":"osixia/debian","usbKindsOff":{"value":["usb/storage"]` + imposed + `}}}}`
+	}
+	for _, locks := range []map[string]Lock{nil, {"islets": LockPerson}, {"islets": LockAll}} {
+		c, err := read(islet(`,"imposed":true`), locks)
+		if err != nil {
+			t.Fatalf("islet, %v: %v", locks, err)
+		}
+		p := ResolvePolicy(Policy{}, &MDMLayer[Policy]{Document: c.Policy, Locks: c.Locks})
+		if s := p.Islets["bureau"].USBKindsOff; s == nil || !s.Imposed {
+			t.Fatalf("islet, %v: %v", locks, s)
+		}
+		if _, err := read(islet(""), locks); err == nil {
+			t.Fatalf("islet, %v: a rule only proposed accepted", locks)
+		}
+	}
+}
