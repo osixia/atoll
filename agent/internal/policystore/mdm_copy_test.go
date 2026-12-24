@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -53,6 +54,10 @@ func lockedLikeP1(t *testing.T, s *Store, person string) {
 func TestMDMCopyFromManagedPerson(t *testing.T) {
 	s, dir := copyStore(t)
 	lockedLikeP1(t, s, "p2")
+	// Her imported settings may hold choices older than the locks.
+	if got := s.OwnChoicesToClear("p2"); !slices.Equal(got, []string{"usb"}) {
+		t.Fatalf("own choices to clear %v", got)
+	}
 	if _, kept := s.people["p2"]; kept {
 		t.Fatalf("the rules of the MDM copied as the administrator's: %+v", s.people["p2"])
 	}

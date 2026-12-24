@@ -1780,7 +1780,7 @@ func main() {
 		return person()
 	}, personVault.State)
 	personVault.releaseSpace = space.release
-	space.clearOwn = ownChoicesClearer(policies, sealer)
+	space.clearOwn = ownChoicesClearer(policies, sealer, pending.Exists)
 	islet.privateSpace = space.referenceSpace
 	personVault.stopImageCopies = islet.keeper.StopPerson
 	islet.keeper.accept = func(owner string) bool {

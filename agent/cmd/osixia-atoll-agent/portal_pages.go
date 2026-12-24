@@ -11,6 +11,9 @@ import (
 
 const pagesFile = "portal-pages"
 
+// What pagesFile holds: the pages open, as without a choice, or closed.
+const pagesOpen, pagesClosed = "1", "0"
+
 type portalPages struct {
 	mu      sync.Mutex
 	files   personaldir.Files
@@ -26,7 +29,7 @@ func (p *portalPages) reload(f personaldir.Files, seal *personaldir.Sealer, pers
 	}
 	p.files = seal.Seal(f, person)
 	data, err := p.files.Read(pagesFile, 1)
-	p.allowed = (err == nil && string(data) == "1") || (errors.Is(err, fs.ErrNotExist) && !seal.Known(person, pagesFile))
+	p.allowed = (err == nil && string(data) == pagesOpen) || (errors.Is(err, fs.ErrNotExist) && !seal.Known(person, pagesFile))
 }
 
 func (p *portalPages) refused(rules policy.Policy) bool {
@@ -44,9 +47,9 @@ func (p *portalPages) set(rules policy.Policy, allow bool) error {
 	if allow && !rules.PortalPagesAllowed() {
 		return lockedRefusal(errPortalForbidden, policy.SetBy(rules.Locked, "portalPages"), "La page de connexion est interdite")
 	}
-	value := "0"
+	value := pagesClosed
 	if allow {
-		value = "1"
+		value = pagesOpen
 	}
 	if err := p.files.Write(pagesFile, []byte(value)); err != nil {
 		return errors.New("Impossible d’enregistrer le choix des pages de connexion.")

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/osixia/atoll/contracts/personprefs"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/environments"
 	"github.com/osixia/atoll/ui/internal/personal"
@@ -145,7 +146,7 @@ type Store struct {
 // DefaultPath is preferences.json in the space of the person
 // (ARCHITECTURE.md 2.1).
 func DefaultPath() string {
-	return filepath.Join(personal.Space(), "preferences.json")
+	return filepath.Join(personal.Space(), personprefs.File)
 }
 
 // Load reads the preferences from path. A missing, unreadable or invalid file

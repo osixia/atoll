@@ -504,7 +504,7 @@ var elsewhere = []string{
 func TestStateFilesClassed(t *testing.T) {
 	named := regexp.MustCompile(`"([a-z0-9][a-z0-9-]*\.(?:json|pb|key))"`)
 	found := map[string]string{}
-	for _, root := range []string{".", "../../internal"} {
+	for _, root := range []string{".", "../../internal", "../../../contracts/personprefs"} {
 		if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || filepath.Base(path) == "state_files.go" {
 				return err

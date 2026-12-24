@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osixia/atoll/contracts/personprefs"
 	"github.com/osixia/atoll/contracts/portable"
 	"golang.org/x/sys/unix"
 )
@@ -131,7 +132,7 @@ func (r contextReader) Read(b []byte) (int, error) {
 // recognized after interruption; a conflicting file asks for intervention.
 func (p *Package) RestoreFiles(ctx context.Context) error {
 	for _, file := range p.Metadata.Files {
-		if strings.HasPrefix(file.Path, "islets/") || file.Path == "preferences.json" {
+		if strings.HasPrefix(file.Path, "islets/") || file.Path == personprefs.File {
 			continue
 		}
 		if err := p.restore(ctx, file); err != nil {
@@ -222,7 +223,7 @@ func fdString(f *os.File) string { return strconv.FormatUint(uint64(f.Fd()), 10)
 
 func (p *Package) RestorePreferences(ctx context.Context, transform func([]byte) ([]byte, error)) error {
 	for _, file := range p.Metadata.Files {
-		if file.Path != "preferences.json" {
+		if file.Path != personprefs.File {
 			continue
 		}
 		if file.Sparse {

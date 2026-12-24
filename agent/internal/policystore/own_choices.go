@@ -82,13 +82,17 @@ func (s *Store) writeOwnChoices(own map[string][]string) error {
 }
 
 // lockedForAllSince gives, by person, the settings next locks for everyone
-// that former did not: those whose own choices are to clear.
+// that former did not: those whose own choices are to clear. A person added
+// here who holds a copy of a document of the MDM counts too: the settings
+// an import brings her may hold choices older than its locks.
 func lockedForAllSince(former, next *mdmState) map[string][]string {
 	added := map[string][]string{}
 	if next == nil {
 		return added
 	}
-	for _, person := range slices.Sorted(maps.Keys(next.people)) {
+	people := slices.AppendSeq(slices.Collect(maps.Keys(next.people)), maps.Keys(next.copies))
+	slices.Sort(people)
+	for _, person := range slices.Compact(people) {
 		layer := next.personLayer(person)
 		var before map[string]policy.Lock
 		if l := former.personLayer(person); l != nil {
@@ -128,7 +132,7 @@ func (s *Store) recordOwnChoices(next *mdmState) (undo func(), err error) {
 	// Bounded: past maxPeople, the people the MDM no longer names go, said.
 	if len(own) > maxPeople {
 		for person := range own {
-			if next.people[person] == nil {
+			if next.personDoc(person) == nil {
 				delete(own, person)
 				log.Printf("policy: own choices to clear for %s dropped: too many people", person)
 			}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/osixia/atoll/agent/internal/ownchoices"
@@ -12,6 +14,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/portable"
 	"github.com/osixia/atoll/contracts/strict"
 	"google.golang.org/protobuf/proto"
 )
@@ -38,7 +41,11 @@ type ownFiles interface {
 // the next opening: a cut leaves no choice back. It logs each setting
 // cleared and the person, never a value. sealer seals the files the person
 // may not change alone.
-func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, space string, uid int, files ownFiles) {
+//
+// importing tells that the settings of an import are not all in the space
+// yet (importWaiting): they may bring back choices as old as the export,
+// so that the list stays whole until the opening that finds them.
+func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, space string, uid int, files ownFiles, importing bool) {
 	keys := store.OwnChoicesToClear(person)
 	if len(keys) == 0 {
 		return
@@ -62,6 +69,11 @@ func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, 
 		errs = append(errs, err)
 	}
 	cleared = append(cleared, c...)
+	c, err = clearPortalPagesChoice(files, sealer, person, keys)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cleared = append(cleared, c...)
 	slices.Sort(cleared)
 	cleared = slices.Compact(cleared)
 	if len(cleared) > 0 {
@@ -71,17 +83,55 @@ func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, 
 		log.Printf("own choices of %s locked for everyone by the MDM not all cleared, again at the next opening: %v", person, err)
 		return
 	}
+	if importing {
+		return
+	}
 	if err := store.OwnChoicesCleared(person, keys); err != nil {
 		log.Printf("own choices of %s cleared, not noted: again at the next opening: %v", person, err)
 	}
 }
 
 // ownChoicesClearer clears the own choices of the space just opened by the
-// settings to clear store keeps (personalSpace.clearOwn).
-func ownChoicesClearer(store ownChoicesStore, sealer *personaldir.Sealer) func(person, space string, uid int, files ownFiles) {
+// settings to clear store keeps (personalSpace.clearOwn); pending tells an
+// import of the person not brought into her space yet.
+func ownChoicesClearer(store ownChoicesStore, sealer *personaldir.Sealer, pending func(person string) bool) func(person, space string, uid int, files ownFiles) {
 	return func(person, space string, uid int, files ownFiles) {
-		clearOwnChoices(store, sealer, person, space, uid, files)
+		clearOwnChoices(store, sealer, person, space, uid, files, pending(person) || importWaiting(space))
 	}
+}
+
+// importWaiting tells whether the package of an import waits in space for
+// the interface to put its files in their place. The person may keep one
+// there: her choices are only cleared again at each opening.
+func importWaiting(space string) bool {
+	_, err := os.Lstat(filepath.Join(space, portable.PackageName))
+	return err == nil
+}
+
+// clearPortalPagesChoice clears the own choice of the person on the pages
+// of the captive portals: written again as open, what holds without a
+// choice, rather than removed, a file missing being read as closed and the
+// former one put back as older, refused.
+func clearPortalPagesChoice(files ownFiles, sealer *personaldir.Sealer, person string, keys []string) ([]string, error) {
+	if !slices.Contains(keys, "portalPages") {
+		return nil, nil
+	}
+	_, err := files.Read(pagesFile, 1<<20)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if missing && (sealer == nil || !sealer.Known(person, pagesFile)) {
+		return nil, nil
+	}
+	if sealer == nil {
+		return nil, errors.New("portal pages choice: no sealer")
+	}
+	sealed := sealer.Seal(files, person)
+	if data, err := sealed.Read(pagesFile, 1); err == nil && string(data) == pagesOpen {
+		return nil, nil
+	}
+	if err := sealed.Write(pagesFile, []byte(pagesOpen)); err != nil {
+		return nil, err
+	}
+	return []string{"portalPages"}, nil
 }
 
 // lendChoiceFiles are the files of the person's own choices of lending

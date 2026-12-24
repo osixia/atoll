@@ -7,13 +7,15 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/osixia/atoll/contracts/personprefs"
 )
 
 func space(t *testing.T, preferences string) string {
 	t.Helper()
 	dir := t.TempDir()
 	if preferences != "" {
-		if err := os.WriteFile(filepath.Join(dir, PreferencesName), []byte(preferences), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, personprefs.File), []byte(preferences), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -22,7 +24,7 @@ func space(t *testing.T, preferences string) string {
 
 func read(t *testing.T, dir string) map[string]any {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, PreferencesName))
+	data, err := os.ReadFile(filepath.Join(dir, personprefs.File))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,16 +65,16 @@ func TestPreferencesCleared(t *testing.T) {
 	if doc["environmentColors"] == nil || doc["airplane"] == nil {
 		t.Fatalf("other preferences lost %v", doc)
 	}
-	info, err := os.Stat(filepath.Join(dir, PreferencesName))
+	info, err := os.Stat(filepath.Join(dir, personprefs.File))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v %v", info, err)
 	}
 	// Again: nothing left, the file unchanged.
-	before, _ := os.ReadFile(filepath.Join(dir, PreferencesName))
+	before, _ := os.ReadFile(filepath.Join(dir, personprefs.File))
 	if cleared, err := Preferences(dir, os.Getuid(), []string{"batteryPercentage"}); err != nil || cleared != nil {
 		t.Fatalf("again %v %v", cleared, err)
 	}
-	after, _ := os.ReadFile(filepath.Join(dir, PreferencesName))
+	after, _ := os.ReadFile(filepath.Join(dir, personprefs.File))
 	if string(before) != string(after) {
 		t.Fatal("rewritten for nothing")
 	}
@@ -92,7 +94,7 @@ func TestPreferencesNone(t *testing.T) {
 			t.Fatalf("%q: %v %v", p, cleared, err)
 		}
 		if p != "" {
-			if data, _ := os.ReadFile(filepath.Join(dir, PreferencesName)); string(data) != p {
+			if data, _ := os.ReadFile(filepath.Join(dir, personprefs.File)); string(data) != p {
 				t.Fatalf("%q rewritten: %s", p, data)
 			}
 		}
@@ -107,7 +109,7 @@ func TestPreferencesRefused(t *testing.T) {
 	if err := os.WriteFile(target, []byte(preferences), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, filepath.Join(dir, PreferencesName)); err != nil {
+	if err := os.Symlink(target, filepath.Join(dir, personprefs.File)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Preferences(dir, os.Getuid(), []string{"batteryPercentage"}); err == nil {
@@ -124,7 +126,7 @@ func TestPreferencesRefused(t *testing.T) {
 		t.Fatal("of another account")
 	}
 	hard := space(t, "")
-	if err := os.Link(target, filepath.Join(hard, PreferencesName)); err != nil {
+	if err := os.Link(target, filepath.Join(hard, personprefs.File)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Preferences(hard, os.Getuid(), []string{"batteryPercentage"}); err == nil {

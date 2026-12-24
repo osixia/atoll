@@ -20,50 +20,12 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/osixia/atoll/contracts/personprefs"
 	"golang.org/x/sys/unix"
 )
 
-// PreferencesName is the file of the preferences of the interface at the
-// top of the space (ui preferences.DefaultPath).
-const PreferencesName = "preferences.json"
-
 // maxPreferences bounds the file read.
 const maxPreferences = 1 << 20
-
-// chosenField lists the settings the person chose herself, over what the
-// policy proposes (ui preferences.Chosen), by the key of the policy.
-const chosenField = "chosen"
-
-// preferenceFields gives, for a setting of the policy, the fields of the
-// preferences that keep the person's value of it; a setting chosen whose
-// value is kept elsewhere (the keyboard, the mouse, the sound, the screen)
-// has its mark alone, which cleared lets the policy set it again. The home
-// order keeps both of its settings in one field (homeOrderParts). The
-// automatic backups of the islets keep both of their parts in one choice
-// for each islet, which goes whole when either part is locked: the MDM
-// locks for the whole computer, so the choices of every islet go.
-var preferenceFields = map[string][]string{
-	"batteryPercentage": {"batteryPercentage"},
-	"wavesHidden":       {"wavesHidden"},
-	"wavesStill":        {"wavesStill"},
-	"homeCards":         {"homeCards"},
-	"askDevices":        {"askDevices"},
-	"screenReader":      {"screenReader"},
-	"screenReaderSpeed": {"voiceSpeed"},
-	"highContrast":      {"highContrast"},
-	"startupSound":      {"startupSoundOff"},
-	"defaultIslet":      {"defaultIslet"},
-	// Both parts are in one choice per islet: either locked clears it all.
-	"automaticBackups":     {"environmentBackups"},
-	"automaticBackupsKept": {"environmentBackups"},
-}
-
-// homeOrderParts gives the part of the home order each of its settings
-// keeps.
-var homeOrderParts = map[string]string{
-	"homeGroupOrder":       "archipelagos",
-	"homeEnvironmentOrder": "environments",
-}
 
 // Preferences clears from the preferences of the space at space, of the
 // account uid, the choices of keys, settings of the policy; it gives those
@@ -81,14 +43,14 @@ func Preferences(space string, uid int, keys []string) ([]string, error) {
 	if _, err := owned(base, uid, true); err != nil {
 		return nil, err
 	}
-	fd, err := noLinks(base, PreferencesName, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK)
+	fd, err := noLinks(base, personprefs.File, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK)
 	if errors.Is(err, unix.ENOENT) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	f := os.NewFile(uintptr(fd), PreferencesName)
+	f := os.NewFile(uintptr(fd), personprefs.File)
 	defer f.Close()
 	st, err := owned(fd, uid, false)
 	if err != nil {
@@ -119,24 +81,24 @@ func without(data []byte, keys []string) ([]byte, []string, bool) {
 		return nil, nil, false
 	}
 	var chosen []string
-	if raw, ok := doc[chosenField]; ok && json.Unmarshal(raw, &chosen) != nil {
+	if raw, ok := doc[personprefs.Chosen]; ok && json.Unmarshal(raw, &chosen) != nil {
 		chosen = nil
 	}
 	var order map[string]json.RawMessage
-	if raw, ok := doc["homeOrder"]; ok && json.Unmarshal(raw, &order) != nil {
+	if raw, ok := doc[personprefs.HomeOrder]; ok && json.Unmarshal(raw, &order) != nil {
 		order = nil
 	}
 	var cleared []string
 	for _, key := range keys {
 		found := slices.Contains(chosen, key)
 		chosen = slices.DeleteFunc(chosen, func(k string) bool { return k == key })
-		for _, field := range preferenceFields[key] {
+		for _, field := range personprefs.Fields[key] {
 			if _, ok := doc[field]; ok {
 				delete(doc, field)
 				found = true
 			}
 		}
-		if part, ok := homeOrderParts[key]; ok && order != nil {
+		if part, ok := personprefs.HomeOrderParts[key]; ok && order != nil {
 			if raw, ok := order[part]; ok && string(raw) != "null" && string(raw) != "[]" {
 				order[part] = json.RawMessage("[]")
 				found = true
@@ -150,13 +112,13 @@ func without(data []byte, keys []string) ([]byte, []string, bool) {
 		return nil, nil, true
 	}
 	if len(chosen) == 0 {
-		delete(doc, chosenField)
+		delete(doc, personprefs.Chosen)
 	} else if raw, err := json.Marshal(chosen); err == nil {
-		doc[chosenField] = raw
+		doc[personprefs.Chosen] = raw
 	}
 	if order != nil {
 		if raw, err := json.Marshal(order); err == nil {
-			doc["homeOrder"] = raw
+			doc[personprefs.HomeOrder] = raw
 		}
 	}
 	next, err := json.Marshal(doc)
@@ -198,7 +160,7 @@ func replace(base int, data []byte, uid, gid int) error {
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	if err := unix.Renameat(base, partial, base, PreferencesName); err != nil {
+	if err := unix.Renameat(base, partial, base, personprefs.File); err != nil {
 		return err
 	}
 	done = true

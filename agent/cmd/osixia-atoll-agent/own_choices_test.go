@@ -11,11 +11,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osixia/atoll/agent/internal/ownchoices"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/personprefs"
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/portable"
 	"github.com/osixia/atoll/contracts/strict"
 	"google.golang.org/protobuf/proto"
 )
@@ -34,6 +35,9 @@ func (s *ownStore) OwnChoicesCleared(person string, keys []string) error {
 
 const ownPreferences = `{"chosen":["batteryPercentage","homeCards"],"batteryPercentage":true,"homeCards":"sober"}`
 
+// noImport: no import waits for the person.
+func noImport(string) bool { return false }
+
 // ownSpace is a space of p1 with her choices: in the preferences of the
 // interface, and in the folder of osixia-atoll-agent.
 func ownSpace(t *testing.T) (*personalSpace, **agentv1.VaultState) {
@@ -45,7 +49,7 @@ func ownSpace(t *testing.T) (*personalSpace, **agentv1.VaultState) {
 	if err := os.MkdirAll(where, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(where, ownchoices.PreferencesName), []byte(ownPreferences), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(where, personprefs.File), []byte(ownPreferences), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d, err := personaldir.Open(where, os.Getuid())
@@ -102,7 +106,7 @@ func TestOwnChoicesClearedAtOpening(t *testing.T) {
 	journal := logged(t)
 	p, state := ownSpace(t)
 	store := &ownStore{own: map[string][]string{"p1": {"batteryPercentage", "camera", "fileSending", "idleLockPublic", "powerProfile", "publicPlace"}}}
-	p.clearOwn = ownChoicesClearer(store, nil)
+	p.clearOwn = ownChoicesClearer(store, nil, noImport)
 	var reloaded bool
 	p.reload = []func(personaldir.Files){func(f personaldir.Files) {
 		var e agentv1.EnergyChoices
@@ -116,7 +120,7 @@ func TestOwnChoicesClearedAtOpening(t *testing.T) {
 	if len(store.own) != 0 {
 		t.Fatalf("list kept %v", store.own)
 	}
-	data, _ := os.ReadFile(filepath.Join(p.vaults, "p1", ownchoices.PreferencesName))
+	data, _ := os.ReadFile(filepath.Join(p.vaults, "p1", personprefs.File))
 	if string(data) != `{"chosen":["homeCards"],"homeCards":"sober"}` {
 		t.Fatalf("preferences %s", data)
 	}
@@ -148,7 +152,7 @@ func TestOwnChoicesOnlyAtOpening(t *testing.T) {
 	for _, already := range []bool{true, false} {
 		p, state := ownSpace(t)
 		store := &ownStore{own: map[string][]string{"p1": {"batteryPercentage"}}}
-		p.clearOwn = ownChoicesClearer(store, nil)
+		p.clearOwn = ownChoicesClearer(store, nil, noImport)
 		if already {
 			*state = &agentv1.VaultState{Available: true, Exists: true, Open: true}
 			p.follow(context.Background())
@@ -159,7 +163,7 @@ func TestOwnChoicesOnlyAtOpening(t *testing.T) {
 		if !slices.Equal(store.own["p1"], []string{"batteryPercentage"}) {
 			t.Fatalf("already %v: list %v", already, store.own)
 		}
-		if data, _ := os.ReadFile(filepath.Join(p.vaults, "p1", ownchoices.PreferencesName)); string(data) != ownPreferences {
+		if data, _ := os.ReadFile(filepath.Join(p.vaults, "p1", personprefs.File)); string(data) != ownPreferences {
 			t.Fatalf("already %v: cleared %s", already, data)
 		}
 	}
@@ -181,14 +185,14 @@ func TestOwnChoicesClearingResumed(t *testing.T) {
 	}
 	defer d.Close()
 	store := &ownStore{own: map[string][]string{"p1": {"batteryPercentage", "powerProfile"}}}
-	clearOwnChoices(store, nil, "p1", where, os.Getuid(), failingFiles{d})
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), failingFiles{d}, false)
 	if !slices.Equal(store.own["p1"], []string{"batteryPercentage", "powerProfile"}) {
 		t.Fatalf("list after the cut %v", store.own)
 	}
-	if data, _ := os.ReadFile(filepath.Join(where, ownchoices.PreferencesName)); string(data) != `{"chosen":["homeCards"],"homeCards":"sober"}` {
+	if data, _ := os.ReadFile(filepath.Join(where, personprefs.File)); string(data) != `{"chosen":["homeCards"],"homeCards":"sober"}` {
 		t.Fatalf("preferences %s", data)
 	}
-	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d)
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d, false)
 	var e agentv1.EnergyChoices
 	if len(store.own) != 0 || !readOwnKept(t, p, energyFile, &e) || e.Profile != "" {
 		t.Fatalf("not resumed %v %v", store.own, &e)
@@ -208,7 +212,7 @@ func TestOwnChoicesNone(t *testing.T) {
 	}
 	defer d.Close()
 	store := &ownStore{own: map[string][]string{"p2": {"batteryPercentage", "camera", "fileSending", "idleLock"}}}
-	clearOwnChoices(store, nil, "p2", where, os.Getuid(), d)
+	clearOwnChoices(store, nil, "p2", where, os.Getuid(), d, false)
 	entries, _ := os.ReadDir(filepath.Join(where, personaldir.Name))
 	if len(store.own) != 0 || len(entries) != 0 || journal.Len() != 0 {
 		t.Fatalf("list %v, files %v, journal %q", store.own, entries, journal)
@@ -261,7 +265,7 @@ func TestOwnLendChoiceCleared(t *testing.T) {
 	keys := []string{"allowedDevices", "bluetoothKindsOff", "deniedDevices", "lend", "usbKindsOff"}
 	store := &ownStore{own: map[string][]string{"p1": keys}}
 	journal := logged(t)
-	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d)
+	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d, false)
 	if len(store.own) != 0 {
 		t.Fatalf("list kept %v", store.own)
 	}
@@ -282,7 +286,7 @@ func TestOwnLendChoiceCleared(t *testing.T) {
 	// Again, nothing left to clear: nothing written, nothing said.
 	journal.Reset()
 	store.own["p1"] = []string{"lend"}
-	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d)
+	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d, false)
 	if len(store.own) != 0 || journal.Len() != 0 {
 		t.Fatalf("list %v, journal %q", store.own, journal)
 	}
@@ -319,8 +323,122 @@ func TestOwnLendChoiceWithoutSealer(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &ownStore{own: map[string][]string{"p1": {"lend"}}}
-	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d)
+	clearOwnChoices(store, nil, "p1", where, os.Getuid(), d, false)
 	if !slices.Equal(store.own["p1"], []string{"lend"}) {
 		t.Fatalf("list %v", store.own)
+	}
+}
+
+// The pages of the captive portals closed by the person, then locked for
+// everyone, then free: at the opening the choice goes, sealed so that the
+// former file put back or removed is refused; no choice writes nothing.
+func TestOwnPortalPagesCleared(t *testing.T) {
+	if !policy.PolicySettingKey("portalPages") {
+		t.Fatal("portalPages not a setting of the policy")
+	}
+	where := filepath.Join(t.TempDir(), "p1")
+	if err := os.MkdirAll(where, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d, err := personaldir.Open(where, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	root := t.TempDir()
+	sealer, err := personaldir.OpenSealer(filepath.Join(root, "seal.key"), filepath.Join(root, "seals.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &ownStore{own: map[string][]string{}}
+	clear := func() {
+		store.own["p1"] = []string{"portalPages"}
+		clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d, false)
+		if len(store.own) != 0 {
+			t.Fatalf("list kept %v", store.own)
+		}
+	}
+	var rules policy.Policy
+	var pages portalPages
+	clear()
+	if _, err := d.Read(pagesFile, 1<<10); !os.IsNotExist(err) {
+		t.Fatalf("written without a choice: %v", err)
+	}
+	pages.reload(d, sealer, "p1")
+	if err := pages.set(rules, false); err != nil {
+		t.Fatal(err)
+	}
+	former, err := d.Read(pagesFile, 1<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another setting locked leaves it.
+	store.own["p1"] = []string{"camera"}
+	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d, false)
+	pages.reload(d, sealer, "p1")
+	if !pages.refused(rules) {
+		t.Fatal("cleared by another setting")
+	}
+	clear()
+	pages.reload(d, sealer, "p1")
+	if pages.refused(rules) {
+		t.Fatal("choice kept")
+	}
+	if err := d.Write(pagesFile, former); err != nil {
+		t.Fatal(err)
+	}
+	pages.reload(d, sealer, "p1")
+	if !pages.refused(rules) {
+		t.Fatal("former file put back taken")
+	}
+	if err := d.Remove(pagesFile); err != nil {
+		t.Fatal(err)
+	}
+	clear()
+	pages.reload(d, sealer, "p1")
+	if pages.refused(rules) {
+		t.Fatal("a missing file not cleared")
+	}
+}
+
+// An import whose settings are not in the space yet, prepared by
+// osixia-atoll-agent or left to the interface: what is there goes, the list
+// stays, and the choices the import brings go at the opening after it.
+func TestOwnChoicesClearedAfterImport(t *testing.T) {
+	p, state := ownSpace(t)
+	where := filepath.Join(p.vaults, "p1")
+	preferences := filepath.Join(where, personprefs.File)
+	store := &ownStore{own: map[string][]string{"p1": {"batteryPercentage", "camera"}}}
+	pending := true
+	p.clearOwn = ownChoicesClearer(store, nil, func(person string) bool { return person == "p1" && pending })
+	reopen := func() {
+		*state = &agentv1.VaultState{Available: true, Exists: true}
+		p.follow(context.Background())
+		opening(p, state, agentv1.Action_ACTION_OPEN_VAULT)
+	}
+	waits := func(step string) {
+		t.Helper()
+		if !slices.Equal(store.own["p1"], []string{"batteryPercentage", "camera"}) {
+			t.Fatalf("%s: list %v", step, store.own)
+		}
+	}
+	reopen()
+	waits("prepared by the agent")
+	pending = false
+	if err := os.MkdirAll(filepath.Join(where, portable.PackageName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	waits("left to the interface")
+	// The interface puts the files in their place, then the package goes.
+	if err := os.WriteFile(preferences, []byte(ownPreferences), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(where, portable.PackageName)); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	if data, _ := os.ReadFile(preferences); string(data) != `{"chosen":["homeCards"],"homeCards":"sober"}` || len(store.own) != 0 {
+		t.Fatalf("imported choices kept: %s, list %v", data, store.own)
 	}
 }

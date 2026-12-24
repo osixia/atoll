@@ -172,8 +172,13 @@ func (s *Store) copyMDM(person string, raw []byte) (bool, error) {
 	if err := policy.ResolvePolicy(s.people[person], next.personLayer(person)).Validate(); err != nil {
 		return false, err
 	}
+	undoOwn, err := s.recordOwnChoices(next)
+	if err != nil {
+		return false, err
+	}
 	committed, err := s.publishMDM(next)
 	if !committed {
+		undoOwn()
 		return false, err
 	}
 	s.mdm = next
