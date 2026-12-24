@@ -105,6 +105,22 @@ func plan(r *agentv1.Response) (IsletUpdatePlan, error) {
 // verifies itself.
 type SignedCatalog struct{ Catalog, Signature []byte }
 
+// updateRoom is what a request keeps, beside its catalog, for the manifest,
+// its signature and the path of the disk of UpdateIslet.
+const updateRoom = 8 << 10
+
+// Fits tells whether osixia-atoll-agent can verify s: a catalog within
+// catalog.MaxSize may still not fit in a request (agentipc.MaxSize).
+func (s SignedCatalog) Fits() bool {
+	return proto.Size(&agentv1.Request{IsletCatalogs: signedCatalogs([]SignedCatalog{s})}) <= agentipc.MaxSize-updateRoom
+}
+
+// fits tells whether r can be sent.
+func fits(r *agentv1.Request) bool {
+	r.ProtocolVersion = agentipc.Version
+	return proto.Size(r) <= agentipc.MaxSize
+}
+
 func signedCatalogs(signed []SignedCatalog) []*agentv1.SignedCatalog {
 	var out []*agentv1.SignedCatalog
 	for _, s := range signed {
@@ -186,10 +202,6 @@ var (
 // catalogs as fit in a request, and gives the others, in their order, in
 // requests before it, each as full as it can be.
 func splitCatalogs(req *agentv1.Request) ([]*agentv1.Request, error) {
-	fits := func(r *agentv1.Request) bool {
-		r.ProtocolVersion = agentipc.Version
-		return proto.Size(r) <= agentipc.MaxSize
-	}
 	if fits(req) {
 		return nil, nil
 	}

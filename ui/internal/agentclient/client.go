@@ -384,6 +384,10 @@ func (c *Client) exchange(ctx context.Context, r *agentv1.Request) (*agentv1.Res
 // A watch and an action can straddle a restart. A late reply from the
 // former agent must not undo the new agent's lock.
 func (c *Client) request(ctx context.Context, r *agentv1.Request) (*agentv1.Response, error) {
+	// Never sent, it says nothing of the agent, which stays available.
+	if len(r.IsletCatalogs) > 0 && !fits(r) {
+		return nil, errCatalogTooLarge
+	}
 	c.mu.Lock()
 	instance := c.instance
 	c.mu.Unlock()
