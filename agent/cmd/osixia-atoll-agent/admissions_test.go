@@ -320,6 +320,38 @@ func TestSetActivation(t *testing.T) {
 	}
 }
 
+// An activation code whose use could not be kept is not used up: it is
+// still asked, on a computer without a code of the administrator too, and
+// lets in once the disk takes it.
+func TestAdmitNotKept(t *testing.T) {
+	a, protected, path := testAdmissions(t)
+	*protected = false
+	code, err := a.NewCodeFor("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Under a file, nothing is written, root included.
+	a.path = filepath.Join(path, "admissions.json")
+	for _, try := range []string{code, code} {
+		if err := a.Admit(try); err == nil || errors.Is(err, errAdmissionWrong) {
+			t.Fatalf("not kept: %v", err)
+		}
+		if !a.Required() || a.State().Admitted || !a.State().CodePending {
+			t.Fatalf("after a use not kept: %v", a.State())
+		}
+	}
+	if err := a.Admit(""); !errors.Is(err, errAdmissionCode) {
+		t.Fatalf("without a code: %v", err)
+	}
+	if refused := a.tries.Refused("p1"); refused != 0 {
+		t.Fatalf("%d wrong codes counted", refused)
+	}
+	a.path = path
+	if err := a.Admit(code); err != nil || a.Required() {
+		t.Fatalf("once kept: %v", err)
+	}
+}
+
 // Nothing is written for a person of whom nothing is kept, a disk that
 // refuses included: the file always opens again.
 func TestForgetSomeoneAbsent(t *testing.T) {

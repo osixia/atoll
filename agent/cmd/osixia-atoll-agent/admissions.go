@@ -311,12 +311,15 @@ func (a *admissions) Admit(code string) error {
 			byAdmin = true
 		}
 	}
+	before := *e
 	e.Admitted = true
 	if a.pendingExists == nil || !a.pendingExists(a.person()) {
 		e.Code = nil
 	}
 	if err := a.save(); err != nil {
-		e.Admitted = false
+		// Not used up: the same code lets in at the next try, and none is
+		// still asked meanwhile.
+		*e = before
 		if needs && a.pendingRelock != nil {
 			a.pendingRelock(a.person())
 		}
