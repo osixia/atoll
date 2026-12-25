@@ -27,10 +27,15 @@ type fakeAgent struct {
 	sends    []*agentv1.FileSend
 	err      error
 	canceled []string
+	// during runs while osixia-atoll-agent answers, before err.
+	during func()
 }
 
 func (a *fakeAgent) SendFiles(_ context.Context, s *agentv1.FileSend) error {
 	a.sends = append(a.sends, s)
+	if a.during != nil {
+		a.during()
+	}
 	return a.err
 }
 func (a *fakeAgent) CancelSend(_ context.Context, source string, _ uint32) error {
@@ -325,6 +330,88 @@ func TestReconnectCannotReuseChoice(t *testing.T) {
 	}
 	if err := c.Accept(t.Context(), "internet", "travail", current[0].Revision, nil); err != nil || len(a.sends) != 1 {
 		t.Fatalf("fresh choice: %v", err)
+	}
+}
+
+// While osixia-atoll-agent answers, the send counts as running: the offer the
+// gateway sends again changes nothing, and the send stays followed.
+func TestOfferAgainWhileTheAgentAnswers(t *testing.T) {
+	c, g, a, _ := setup()
+	c.Offer(offer("internet", 1))
+	revision := c.Offers()[0].Revision
+	a.during = func() {
+		c.Offer(offer("internet", 1))
+		if busy := c.Busy(); len(busy) != 2 {
+			t.Errorf("islets free during the call: %v", busy)
+		}
+	}
+	if err := c.Accept(t.Context(), "internet", "travail", revision, nil); err != nil {
+		t.Fatal(err)
+	}
+	if o := c.Offers(); len(o) != 1 || o[0].Revision != revision || o[0].Destination != "travail" || len(g.opened) != 2 {
+		t.Fatalf("send forgotten: %+v, opened %v", o, g.opened)
+	}
+}
+
+// An islet whose guest agent goes away while osixia-atoll-agent answers no
+// longer holds the files: nothing stays offered nor runs unseen, whatever the
+// answer, and an offer made after it came back, even under the same
+// identifier, waits for its own choice.
+func TestDisconnectedWhileTheAgentAnswers(t *testing.T) {
+	refused := errors.New("fermé")
+	for name, test := range map[string]struct {
+		answer, want error
+		back, lost   bool
+	}{
+		"accepted":           {want: errGone},
+		"refused":            {answer: refused, want: refused},
+		"accepted, back":     {want: errGone, back: true},
+		"refused, back":      {answer: refused, want: refused, back: true},
+		"accepted, lost too": {want: errGone, back: true, lost: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, g, a, _ := setup()
+			ended := 0
+			c.Ended = func(_, _ string, sent bool) {
+				if sent {
+					t.Error("reported as received")
+				}
+				ended++
+			}
+			c.Offer(offer("internet", 1))
+			revision := c.Offers()[0].Revision
+			a.err = test.answer
+			a.during = func() {
+				c.Disconnected("internet")
+				if busy := c.Busy(); len(busy) != 2 {
+					t.Errorf("islets free during the call: %v", busy)
+				}
+				if test.back {
+					other := offer("internet", 1)
+					other.Name = "autre.pdf"
+					c.Offer(other)
+				}
+				if test.lost {
+					c.Disconnected("internet")
+				}
+			}
+			if err := c.Accept(t.Context(), "internet", "travail", revision, nil); err != test.want {
+				t.Fatalf("answer %v, want %v", err, test.want)
+			}
+			if len(a.canceled) != 1 || len(g.opened) != 0 || ended != 1 || len(c.Busy()) != 0 {
+				t.Fatalf("canceled %v, opened %v, ended %d, busy %v", a.canceled, g.opened, ended, c.Busy())
+			}
+			o := c.Offers()
+			if !test.back || test.lost {
+				if len(o) != 0 {
+					t.Fatalf("still offered: %+v", o)
+				}
+				return
+			}
+			if len(o) != 1 || o[0].Name != "autre.pdf" || o[0].Revision == revision || o[0].Destination != "" || o[0].Problem != "" {
+				t.Fatalf("new offer %+v", o)
+			}
+		})
 	}
 }
 

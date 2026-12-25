@@ -95,9 +95,20 @@ type Offer struct {
 	// accepting: osixia-atoll-agent is being asked; Destination is set only once
 	// it agreed, so that its state is never read before.
 	accepting bool
+	// gone: its guest agent went away while accepting, and forgot its files;
+	// next is what it offered since it came back, shown once
+	// osixia-atoll-agent answered.
+	gone bool
+	next *Offer
 	// choice is the destination chosen, from the opening to the answer of
 	// osixia-atoll-agent.
 	choice string
+}
+
+// running tells whether the send of the offer runs, or may already run while
+// osixia-atoll-agent is being asked.
+func (o *Offer) running() bool {
+	return o.accepting || o.Destination != "" && o.Outcome == ""
 }
 
 // Coordinator holds one offer per islet.
@@ -144,26 +155,37 @@ func (c *Coordinator) Offer(o *gatewayv1.SendOffer) {
 	if c.offers == nil {
 		c.offers = map[string]*Offer{}
 	}
-	if old := c.offers[id]; old != nil && old.Destination != "" && old.Outcome == "" {
+	old := c.offers[id]
+	if old != nil && old.running() && !old.gone {
 		// A send of this islet runs: the gateway only sends again the
 		// offer it still has open, after a restart of the interface.
 		c.mu.Unlock()
 		return
 	}
-	c.stopOpening(id)
 	c.nextRevision++
-	c.offers[id] = &Offer{Revision: c.nextRevision, Source: id, OfferID: o.GetOfferId(), Name: o.GetName(), Items: o.GetItemCount(),
+	offer := &Offer{Revision: c.nextRevision, Source: id, OfferID: o.GetOfferId(), Name: o.GetName(), Items: o.GetItemCount(),
 		Files: o.GetFileCount(), Folders: o.GetFolderCount(), Size: o.GetTotalSize(), Skipped: o.GetSkipped(), TooLarge: tooLarge}
+	if old != nil && old.running() {
+		old.next = offer
+		c.mu.Unlock()
+		return
+	}
+	c.stopOpening(id)
+	c.offers[id] = offer
 	c.mu.Unlock()
 	c.changed()
 }
 
 // Disconnected forgets the offer of an islet whose guest agent went away, unless
-// its send runs: osixia-atoll-agent then says how it ends.
+// its send runs: osixia-atoll-agent then says how it ends. While
+// osixia-atoll-agent is still being asked, AcceptSafe forgets it at the answer.
 func (c *Coordinator) Disconnected(id string) {
 	c.mu.Lock()
 	o := c.offers[id]
-	if o == nil || o.Destination != "" && o.Outcome == "" {
+	if o != nil && o.accepting {
+		o.gone, o.next = true, nil
+	}
+	if o == nil || o.running() {
 		c.mu.Unlock()
 		return
 	}
@@ -272,6 +294,25 @@ func (c *Coordinator) AcceptSafe(ctx context.Context, source, destination string
 	cancel()
 	c.mu.Lock()
 	o.accepting, o.choice = false, ""
+	if o.gone {
+		// The islet lost the files of this offer: a send started, or whose
+		// answer was lost, stops here, before the ports are opened to what it
+		// may offer now under the same identifier.
+		if o.next != nil {
+			c.offers[source] = o.next
+		} else {
+			delete(c.offers, source)
+		}
+		c.mu.Unlock()
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentTimeout)
+		_ = c.Agent.CancelSend(cctx, source, o.OfferID)
+		cancel()
+		c.told(source, destination)
+		if err == nil {
+			err = errGone
+		}
+		return err
+	}
 	if err == nil {
 		o.Destination = destination
 	} else {
