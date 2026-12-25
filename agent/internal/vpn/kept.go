@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -18,7 +19,11 @@ import (
 // is read again at each refresh, change of the policy and request.
 
 // errUnread refuses a change meanwhile.
-var errUnread = errors.New("Vos réglages du réseau n’ont pas pu être relus. Rien n’est changé, et le réseau reste coupé. Réessayez dans un instant, ou redémarrez l’ordinateur.")
+var errUnread = errors.New("Vos réglages du réseau n’ont pas pu être relus. Rien n’est changé, et le réseau reste coupé. Réessayez dans un instant, ou redémarrez cet ordinateur. Si cela recommence, demandez de l’aide.")
+
+// unreadToldAfter is how long the part of the person does not read before
+// they are told: a moment, it comes back by itself.
+var unreadToldAfter = 10 * time.Second
 
 // takePersonal puts the part of the person read from files over that of
 // the computer; unread, none is in force. With s.mu held, or before s is
@@ -32,13 +37,17 @@ func (s *Service) takePersonal(files personaldir.Files) {
 	_, closed := files.(personaldir.Closed)
 	s.choicesReadable = err == nil && !closed
 	if err == nil {
-		s.unread = false
+		s.unread, s.unreadTold = false, false
 		return
 	}
 	if !s.unread {
 		log.Printf("network: part of the person not read, kept as it is, their islets closed: %v", err)
+		s.unreadSince = time.Now()
 	}
 	s.unread = true
+	// Told at a new reading only: the loop then sees it change (Run). A
+	// space paused reads again once unlocked.
+	s.unreadTold = !errors.Is(err, personaldir.ErrPaused) && (s.unreadTold || time.Since(s.unreadSince) >= unreadToldAfter)
 	if err := s.take(mergeState(computer, nil)); err != nil {
 		log.Printf("network: part of the computer: %v", err)
 	}

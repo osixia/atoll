@@ -42,6 +42,9 @@ func TestFirstProblem(t *testing.T) {
 		{"offline", Input{}, "offline", "", false},
 		{"offline with a private network failing", Input{TunnelsFailed: true}, "offline", "", false},
 		{"tunnels", Input{Online: true, TunnelsFailed: true}, "tunnels", "", true},
+		{"settings of the network unread", Input{Airplane: true, SettingsUnread: true, Silent: silent}, "network-unread", "", true},
+		{"tunnels before the settings unread", Input{Online: true, TunnelsFailed: true, SettingsUnread: true}, "tunnels", "", true},
+		{"firewall before the settings unread", with(Input{SettingsUnread: true}, Component{ID: "fwvm", State: "failed", Fingerprint: "ab"}), "broken", "fwvm", true},
 		// A mere state is no anomaly, and never hides a grave one.
 		{"airplane", Input{Airplane: true}, "airplane", "", false},
 		{"airplane with a private network failing", Input{Airplane: true, TunnelsFailed: true}, "airplane", "", false},

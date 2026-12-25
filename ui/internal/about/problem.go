@@ -9,7 +9,8 @@ type Problem struct {
 	// (AppArmor off, in an added session),
 	// islets (refused by osixia-atoll-agent), missing (the network of the
 	// islets not installed), airplane, offline, tunnels (a private network
-	// in failure), islet (an open islet that does not answer),
+	// in failure), network-unread (the settings of the network of the person
+	// do not read, their islets without network), islet (an open islet that does not answer),
 	// islet-network (its network could not be plugged), islet-device (a
 	// device could not be given to it), storage-full (almost no room left,
 	// the islets paused), journal (the journal of the computer no longer
@@ -40,7 +41,10 @@ type Input struct {
 	Airplane      bool
 	Online        bool
 	TunnelsFailed bool
-	Unsupported   bool
+	// SettingsUnread: the settings of the network of the person do not read
+	// (ARCHITECTURE.md 9).
+	SettingsUnread bool
+	Unsupported    bool
 	// Silent are the open islets that do not answer (ARCHITECTURE.md 11.1).
 	Silent []Islet
 	// Networkless are those whose network could not be plugged, Devices
@@ -76,7 +80,8 @@ var names = map[string]string{"btvm": "Bluetooth"}
 
 // FirstProblem orders the problems as the page says them: the grave ones
 // first, so that a mere state never hides one, the protection of the
-// computer, then its network, its private networks, its devices and its
+// computer, then its network, its private networks, the settings of the
+// network of the person that do not read, its devices and its
 // sound, then almost no room left, an islet that does not answer, its
 // network, its devices, then little room left; then the mere states, the airplane mode, no network, and last a Linux whose version this version of Atoll
 // does not declare (ARCHITECTURE.md 13.3). nil when all goes well.
@@ -139,6 +144,9 @@ func FirstProblem(in Input) *Problem {
 	// follows from it: no problem of its own.
 	if !in.Airplane && in.Online && in.TunnelsFailed {
 		return &Problem{Kind: "tunnels", Bad: true}
+	}
+	if in.SettingsUnread {
+		return &Problem{Kind: "network-unread", Bad: true}
 	}
 	if p := broken("usbvm", "btvm", "bluetooth", "pipewire", "upower"); p != nil {
 		return p

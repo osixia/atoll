@@ -36,6 +36,7 @@ func (a *App) problem(d settings.Snapshot) *about.Problem {
 		if !state.Available {
 			components = append(components, about.Component{ID: "osixia-atoll-agent", State: "unavailable"})
 		}
+		in.SettingsUnread = state.SettingsUnread
 		for _, h := range a.Agent.Health() {
 			components = append(components, about.Component{ID: h.ID, State: h.State, Fingerprint: h.Fingerprint})
 		}

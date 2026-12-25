@@ -160,8 +160,9 @@ export interface USBFiles { files: USBFile[]; unreadable: string[] }
 export interface VPNInput extends Omit<VPNConfig, 'uses'> { privateKey: string; presharedKey: string; usbFile: USBFile | null; newPlace?: string; network?: PlaceInput; ikev2Password?: string }
 // hostNetwork: the computer itself may use the connections, as the environment hostEnvironment.
 // localNetworkClosed: no environment of localNetwork reaches it for now, the network of this computer being none, unknown or too large.
+// settingsUnread: the network settings of the person have not read for a while, their islets cut for it.
 // mediaChoice: an environment may be kept from the network while the computer is connected by cable (noWired) or by Wi-Fi (noWifi); medium is how it is connected.
-export interface VPNState { available: boolean; error: string; canManage: boolean; canAssign: boolean; canConnect: boolean; configs: VPNConfig[]; places?: PlaceConfig[]; localNetwork?: string[]; localNetworkClosed?: boolean; tunnelsOnly?: string[]; hostNetwork?: boolean; mediaChoice?: boolean; noWired?: string[]; noWifi?: string[]; medium?: '' | 'wired' | 'wifi'; presenceChoice?: boolean; computer?: ComputerNetwork }
+export interface VPNState { available: boolean; error: string; canManage: boolean; canAssign: boolean; canConnect: boolean; configs: VPNConfig[]; places?: PlaceConfig[]; localNetwork?: string[]; localNetworkClosed?: boolean; settingsUnread?: boolean; tunnelsOnly?: string[]; hostNetwork?: boolean; mediaChoice?: boolean; noWired?: string[]; noWifi?: string[]; medium?: '' | 'wired' | 'wifi'; presenceChoice?: boolean; computer?: ComputerNetwork }
 // The private network of the computer itself, from its configuration: the
 // public key of the computer to register on its server, its address in the
 // tunnel, empty while it waits, and its state. certificate, of IPsec/IKEv2,
@@ -747,7 +748,7 @@ export interface AboutReport { checkedAt: number; components: AboutComponent[] }
 // identifier and its name, and that of the device it did not get; bad,
 // whether grave.
 export interface AboutProblem {
-  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'islet' | 'islet-network' | 'islet-device' | 'journal' | 'disk' | 'returned' | 'storage-full' | 'storage-low' | 'storage-unread' | 'unsupported';
+  kind: 'broken' | 'modules' | 'apparmor' | 'islets' | 'missing' | 'airplane' | 'offline' | 'tunnels' | 'network-unread' | 'islet' | 'islet-network' | 'islet-device' | 'journal' | 'disk' | 'returned' | 'storage-full' | 'storage-low' | 'storage-unread' | 'unsupported';
   component?: string; name?: string; state?: 'failed' | 'unavailable';
   device?: string;
   // Of storage-low and storage-full: the bytes left, and whether the space

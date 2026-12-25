@@ -140,6 +140,9 @@ type State struct {
 	// NoNetwork are the islets whose network is cut, by the person or by
 	// the policy.
 	NoNetwork []string `json:"noNetwork"`
+	// SettingsUnread: the settings of the network of the person have not
+	// read for a while, their islets cut for it.
+	SettingsUnread bool `json:"settingsUnread"`
 	// TunnelsOnly are the environments that go nowhere outside their
 	// connections.
 	TunnelsOnly []string `json:"tunnelsOnly"`
@@ -443,8 +446,8 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 		}
 	}
 	c.state = State{Available: true, CanManage: response.CanManage, CanAssign: response.CanAssign, CanConnect: response.CanConnect, Configs: []Config{}, Places: []Place{}, LocalNetwork: append([]string{}, response.LocalNetwork...), NoNetwork: append([]string{}, response.NoNetwork...), TunnelsOnly: append([]string{}, response.TunnelsOnly...), HostNetwork: response.HostNetwork,
-		LocalNetworkClosed: response.LocalNetworkClosed,
-		MediaChoice:        response.MediaChoice, NoWired: append([]string{}, response.NoWired...), NoWifi: append([]string{}, response.NoWifi...), Medium: response.Medium, PresenceChoice: response.PresenceChoice}
+		LocalNetworkClosed: response.LocalNetworkClosed, SettingsUnread: response.NetworkSettingsUnread,
+		MediaChoice: response.MediaChoice, NoWired: append([]string{}, response.NoWired...), NoWifi: append([]string{}, response.NoWifi...), Medium: response.Medium, PresenceChoice: response.PresenceChoice}
 	c.tunnels = []settings.Tunnel{}
 	if !response.RunningKnown {
 		c.runningSent = false

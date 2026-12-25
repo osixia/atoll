@@ -75,7 +75,10 @@ type Service struct {
 	choicesReadable bool
 	// unread: the part of the person in the space open did not read, or was
 	// refused (kept.go).
-	unread       bool
+	unread bool
+	// unreadSince: since when; unreadTold: long enough to tell them.
+	unreadSince  time.Time
+	unreadTold   bool
 	state        *agentv1.StoredState
 	environments []string
 	driver       Driver
@@ -200,7 +203,7 @@ const personalFile = "network-state.pb"
 func (s *Service) Reload(ctx context.Context, files personaldir.Files) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.dropUnsaved, s.dropFailed, s.unread = false, false, false
+	s.dropUnsaved, s.dropFailed, s.unread, s.unreadTold = false, false, false, false
 	s.takePersonal(files)
 	s.personal = files
 	// Given to the computer before it had its own network: erased first,
@@ -448,7 +451,7 @@ func (s *Service) snapshot() *agentv1.Response {
 		r.LocalNetworkClosed = d.LocalNetwork() == ""
 	}
 	r.TunnelsOnly = s.tunnelsOnly()
-	r.NoNetwork = s.noNetwork()
+	r.NoNetwork, r.NetworkSettingsUnread = s.noNetwork(), s.unreadTold
 	r.MediaChoice, r.NoWired, r.NoWifi = s.MediaChoice, s.noWired(), s.noWifi()
 	r.CaptureChoice, r.CaptureAllowed = s.CaptureChoice, s.captureAllowed()
 	for _, v := range s.state.Vpns {

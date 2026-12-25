@@ -6901,6 +6901,10 @@ type Response struct {
 	// unknown, too large or not private (ARCHITECTURE.md 11.6.3).
 	LocalNetwork       []string `protobuf:"bytes,12,rep,name=local_network,json=localNetwork,proto3" json:"local_network,omitempty"`
 	LocalNetworkClosed bool     `protobuf:"varint,341,opt,name=local_network_closed,json=localNetworkClosed,proto3" json:"local_network_closed,omitempty"`
+	// The settings of the network in the space of the person have not read
+	// for a while: every islet of no_network is cut for it, and no change is
+	// taken (ARCHITECTURE.md 9, « Réglages du réseau illisibles »).
+	NetworkSettingsUnread bool `protobuf:"varint,342,opt,name=network_settings_unread,json=networkSettingsUnread,proto3" json:"network_settings_unread,omitempty"`
 	// The islets whose network is cut, by the person or by the policy.
 	NoNetwork []string `protobuf:"bytes,48,rep,name=no_network,json=noNetwork,proto3" json:"no_network,omitempty"`
 	// The archipelagos that apply, those of the person.
@@ -7325,6 +7329,13 @@ func (x *Response) GetLocalNetwork() []string {
 func (x *Response) GetLocalNetworkClosed() bool {
 	if x != nil {
 		return x.LocalNetworkClosed
+	}
+	return false
+}
+
+func (x *Response) GetNetworkSettingsUnread() bool {
+	if x != nil {
+		return x.NetworkSettingsUnread
 	}
 	return false
 }
@@ -13062,7 +13073,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xbf:\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xf8:\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -13081,7 +13092,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x0eusb_unreadable\x18\v \x03(\tR\rusbUnreadable\x12\x19\n" +
 	"\busb_data\x18\x18 \x01(\fR\ausbData\x12#\n" +
 	"\rlocal_network\x18\f \x03(\tR\flocalNetwork\x121\n" +
-	"\x14local_network_closed\x18\xd5\x02 \x01(\bR\x12localNetworkClosed\x12\x1d\n" +
+	"\x14local_network_closed\x18\xd5\x02 \x01(\bR\x12localNetworkClosed\x127\n" +
+	"\x17network_settings_unread\x18\xd6\x02 \x01(\bR\x15networkSettingsUnread\x12\x1d\n" +
 	"\n" +
 	"no_network\x180 \x03(\tR\tnoNetwork\x12G\n" +
 	"\farchipelagos\x181 \x01(\v2#.osixia.atoll.agent.v1.ArchipelagosR\farchipelagos\x12(\n" +

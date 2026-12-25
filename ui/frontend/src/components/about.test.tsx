@@ -54,6 +54,13 @@ test('an islet that does not answer is named, with what it lacks and its page', 
   } finally { view.unmount(); delete window.go; }
 });
 
+test('network settings that do not read say what is cut and what to do', () => {
+  const text = banner(state({kind: 'network-unread', bad: true}));
+  assert.ok(text.includes('Vos réglages du réseau ne peuvent pas être lus.'));
+  assert.ok(text.includes('vos îlots n’ont pas de réseau'));
+  assert.ok(text.includes('Si cela recommence, '));
+});
+
 test('an islet without its network says the computer tries again', () => {
   const text = banner(state({kind: 'islet-network', component: 'islet-00000001', name: 'Travail', bad: true}));
   assert.ok(text.includes('Le réseau de Travail n’a pas pu être branché.'));

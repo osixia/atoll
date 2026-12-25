@@ -1644,6 +1644,10 @@ message Response {
   // unknown, too large or not private (ARCHITECTURE.md 11.6.3).
   repeated string local_network = 12;
   bool local_network_closed = 341;
+  // The settings of the network in the space of the person have not read
+  // for a while: every islet of no_network is cut for it, and no change is
+  // taken (ARCHITECTURE.md 9, « Réglages du réseau illisibles »).
+  bool network_settings_unread = 342;
   // The islets whose network is cut, by the person or by the policy.
   repeated string no_network = 48;
   // The archipelagos that apply, those of the person.

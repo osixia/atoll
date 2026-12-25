@@ -43,6 +43,9 @@ export const networklessTitle = (name: string) => `Le réseau de ${name} n’a p
 export const networklessText = 'Cet ordinateur réessaie tout seul chaque minute. Si cela dure, fermez l’îlot, puis rouvrez-le.';
 export const deviceFailedTitle = (device: string, name: string) => `« ${device} » n’a pas pu être donné à ${name}`;
 export const deviceFailedText = 'Débranchez ce périphérique, puis rebranchez-le.';
+// The network settings of the person do not read (ARCHITECTURE.md 9).
+export const settingsUnreadTitle = 'Vos réglages du réseau ne peuvent pas être lus';
+export const settingsUnreadText = (state: State) => `Par sécurité, vos îlots n’ont pas de réseau. Redémarrez cet ordinateur. Si cela recommence, ${helpWords(state)}.`;
 // An islet paused because the computer has almost no room left.
 export const roomPausedText = 'Il ne reste presque plus de place sur cet ordinateur. Votre travail est gardé. Vous pouvez le rouvrir pour y supprimer des fichiers.';
 // Where room is freed: the updates page, for who finds something there.
@@ -78,6 +81,8 @@ function firstProblem(state: State): Problem | null {
       : {tone, text: 'Le mode avion est activé.', advice: 'Le Wi-Fi et le Bluetooth sont coupés.', action: {label: 'Désactiver', run: () => api().SetAirplaneMode(false)}};
     case 'offline': return {tone, text: 'Cet ordinateur n’a pas de réseau.', advice: 'Choisissez un Wi-Fi ou branchez un câble.', more: seeNetwork};
     case 'tunnels': return {tone, text: 'Un réseau privé ne marche pas.', advice: (secureSummary(state)?.text ?? '').replace(/^Elle ne fonctionne pas\. /, ''), action: {label: 'Réessayer', run: () => api().RetryTunnels()}, more: seeNetwork};
+    // No restart brings back a damaged file: the help is the way out.
+    case 'network-unread': return {tone, text: `${settingsUnreadTitle}.`, advice: settingsUnreadText(state)};
     // An open islet its system does not start in, or too slowly: kept
     // without network nor devices until it answers (ARCHITECTURE.md 11.1).
     case 'islet': return {tone, text: `${problem.name} ne répond pas.`, advice: `${silentText} Fermez-le, puis rouvrez-le. Si cela recommence, ${help}.`, more: {label: `Voir ${problem.name}`, run: () => api().ShowPanel(problem.component as Panel)}};

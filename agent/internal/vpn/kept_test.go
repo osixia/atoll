@@ -295,6 +295,42 @@ func TestUnreadPartOfThePersonKept(t *testing.T) {
 	back("read again")
 }
 
+// The person is told once their settings have not read for a while, never
+// for a moment, nor while their space is paused; read again, no more.
+func TestUnreadPartOfThePersonTold(t *testing.T) {
+	s, _ := organised(t)
+	files := &flaky{dirFiles: s.personal.(dirFiles), err: errors.New("input/output error")}
+	if err := s.Reload(t.Context(), files); err != nil {
+		t.Fatal(err)
+	}
+	told := func() bool { return s.Snapshot().NetworkSettingsUnread }
+	if s.reread() || told() {
+		t.Fatal("told at once")
+	}
+	s.unreadSince = s.unreadSince.Add(-unreadToldAfter)
+	if told() {
+		t.Fatal("changed without a reading: the interface would not learn it")
+	}
+	if s.reread() || !told() {
+		t.Fatal("not told")
+	}
+	files.err = personaldir.ErrPaused
+	if s.reread() || told() {
+		t.Fatal("told while paused")
+	}
+	files.err = nil
+	if !s.reread() || told() {
+		t.Fatal("still told once read")
+	}
+	files.err = os.ErrPermission
+	if err := s.Reload(t.Context(), files); err != nil || told() {
+		t.Fatal("told at once the second time", err)
+	}
+	if err := s.Reload(t.Context(), personaldir.Closed{}); err != nil || told() {
+		t.Fatal("told without a space open", err)
+	}
+}
+
 // While no space is open, what the person chose for her islets is not
 // known: none goes out, as between the closing of her space and that of the
 // network.

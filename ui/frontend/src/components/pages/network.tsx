@@ -1,6 +1,7 @@
 import { EthernetPort, RotateCw, UserCog, Waypoints, Wifi } from 'lucide-react';
 import { api, type State } from '@/bridge';
 import { lockedForAll, setBy } from '@/lib/organization';
+import { settingsUnreadText, settingsUnreadTitle } from '@/components/about';
 import { PolicyLimitRow, PolicyRules, ForbidLock, settingRules } from '@/components/admin-rules';
 import { EthernetDevices, OtherWiFiButton, PortalNotice, secureSummary, toneText, WiFiNetworks, wifiSearching } from '@/components/network-control';
 import { NetworkCertificateSection } from '@/components/network-certificate';
@@ -19,6 +20,9 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 export function NetworkPage({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
     <div className="empty:hidden lg:col-span-2"><PortalNotice state={state} busy={busy} run={run} listed/></div>
+    {state.vpn?.settingsUnread && <SettingsGroup className="lg:col-span-2">
+      <SettingsRow role="status" title={<span className="text-destructive">{settingsUnreadTitle}</span>} description={settingsUnreadText(state)}/>
+    </SettingsGroup>}
     <WiFiSection state={state} busy={busy} run={run}/>
     <div className="grid min-w-0 content-start gap-8">
       <EthernetSection state={state} busy={busy} run={run}/>
