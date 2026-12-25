@@ -94,7 +94,19 @@ type Interface struct{ Class, Subclass, Protocol int }
 // USBKind derives the kind of a USB device from its classes. A device with
 // any network function is a network device, whatever else it offers: a
 // composite device is judged by its riskiest function (ARCHITECTURE.md 9).
+// One that has a function nothing establishes (ParseUSB) is of an unknown
+// kind where it would otherwise go to an islet; what serves the computer
+// alone keeps its kind.
 func USBKind(deviceClass int, interfaces []Interface) (kind string, hub bool) {
+	kind, hub = knownKind(deviceClass, interfaces)
+	if toIslets, _ := Admitted(kind, false); toIslets && slices.Contains(interfaces, unestablished) {
+		return KindUnknown, false
+	}
+	return kind, hub
+}
+
+// knownKind is the kind the functions known tell.
+func knownKind(deviceClass int, interfaces []Interface) (kind string, hub bool) {
 	has := func(match func(Interface) bool) bool { return slices.ContainsFunc(interfaces, match) }
 	class := func(c int) func(Interface) bool { return func(i Interface) bool { return i.Class == c } }
 	switch {

@@ -1313,6 +1313,13 @@ func main() {
 			bt.Recheck()
 		}
 	}
+	// The devices given to the islets, judged again at each inventory of the
+	// USB VM, apart: it holds its lock.
+	listed := follow(ctx, func() {
+		deviceRuleStore.relisted()
+		deviceAccess.recheck(usbOfTheMoment{vms.USB})
+	})
+	usbListed.Store(&listed)
 	vms.bluetoothMoved = hostBluetooth.Wake
 	vms.onBluetooth = func(bt *btvm.Manager) {
 		if bt != nil {
@@ -2304,6 +2311,11 @@ func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error)
 		Gone: func(bus, identity string) {
 			if gone := usbGone.Load(); gone != nil {
 				(*gone)(bus, identity)
+			}
+		},
+		Listed: func() {
+			if listed := usbListed.Load(); listed != nil {
+				(*listed)()
 			}
 		},
 		Back: func() {

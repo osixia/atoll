@@ -67,8 +67,6 @@ type item struct {
 	Streaming bool
 }
 
-type usbInterface struct{ class, subclass, protocol int }
-
 // scanUSB lists the plugged USB devices, without hubs.
 func scanUSB(root string) ([]item, error) {
 	entries, err := os.ReadDir(root)
@@ -81,16 +79,17 @@ func scanUSB(root string) ([]item, error) {
 			continue
 		}
 		dir := filepath.Join(root, e.Name())
-		var interfaces []usbInterface
+		var current []devices.Interface
 		subdirs, _ := os.ReadDir(dir)
 		for _, s := range subdirs {
 			if !strings.HasPrefix(s.Name(), e.Name()+":") {
 				continue
 			}
 			sub := filepath.Join(dir, s.Name())
-			interfaces = append(interfaces, usbInterface{hexFile(sub, "bInterfaceClass"), hexFile(sub, "bInterfaceSubClass"), hexFile(sub, "bInterfaceProtocol")})
+			current = append(current, devices.Interface{Class: hexFile(sub, "bInterfaceClass"), Subclass: hexFile(sub, "bInterfaceSubClass"), Protocol: hexFile(sub, "bInterfaceProtocol")})
 		}
-		kind, hub := usbKind(hexFile(dir, "bDeviceClass"), interfaces)
+		// By all it declares, as osixia-atoll-agent does (contracts/devices).
+		kind, hub := devices.USBKind(hexFile(dir, "bDeviceClass"), devices.USBFunctions(dir, current))
 		if hub {
 			continue
 		}
@@ -120,16 +119,6 @@ func hasFIDO(dir, id string) bool {
 func usbNames(kind, product string) (name, announced string) {
 	name = settings.TypeName(settings.BusUSB, kind)
 	return name, settings.AnnouncedName(strings.ReplaceAll(product, "_", " "), name)
-}
-
-// usbKind derives the kind from the interface classes, as osixia-atoll-agent does
-// (contracts/devices).
-func usbKind(deviceClass int, interfaces []usbInterface) (kind string, hub bool) {
-	shared := make([]devices.Interface, len(interfaces))
-	for i, it := range interfaces {
-		shared[i] = devices.Interface{Class: it.class, Subclass: it.subclass, Protocol: it.protocol}
-	}
-	return devices.USBKind(deviceClass, shared)
 }
 
 func textFile(dir, name string) string {

@@ -3,9 +3,12 @@ package usbvm
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	kinds "github.com/osixia/atoll/contracts/devices"
+	"github.com/osixia/atoll/contracts/devices/devicestest"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -33,7 +36,13 @@ func keptSysfs(t *testing.T, root, name, class, serial string, interfaces ...kep
 	write(filepath.Join(dir, "idProduct"), "c31c")
 	write(filepath.Join(dir, "product"), "Keyboard")
 	write(filepath.Join(dir, "serial"), serial)
+	var functions []kinds.Interface
 	for n, i := range interfaces {
+		class, err := strconv.ParseUint(i.class, 16, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		functions = append(functions, kinds.Interface{Class: int(class), Subclass: n, Protocol: 1})
 		sub := filepath.Join(dir, name+":1."+string(rune('0'+n)))
 		write(filepath.Join(sub, "bInterfaceClass"), i.class)
 		write(filepath.Join(sub, "bInterfaceSubClass"), "01")
@@ -55,6 +64,9 @@ func keptSysfs(t *testing.T, root, name, class, serial string, interfaces ...kep
 				t.Fatal(err)
 			}
 		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "descriptors"), devicestest.Descriptors(functions), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

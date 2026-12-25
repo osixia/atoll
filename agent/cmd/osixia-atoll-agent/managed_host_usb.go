@@ -88,7 +88,7 @@ func hostUSBDevice(root string, address hostUSBAddress) (*agentv1.UsbDevice, err
 		if err != nil {
 			return nil, agentipc.Explain("managed islet: USB", usbUnread, err)
 		}
-		interfaces, err := managedHostUSBInterfaces(raw)
+		interfaces, err := devices.ParseUSB(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -118,30 +118,6 @@ const usbUnread = "Ce périphérique ne peut pas être vérifié pour le moment.
 // errUnplugged is a device no longer at its address, or another in its
 // place.
 var errUnplugged = usbvm.ErrGone
-
-func managedHostUSBInterfaces(raw []byte) ([]devices.Interface, error) {
-	if len(raw) > maxHostUSBDescriptors {
-		return nil, errors.New("Descripteurs USB trop longs.")
-	}
-	var interfaces []devices.Interface
-	for len(raw) != 0 {
-		if len(raw) < 2 || raw[0] < 2 || int(raw[0]) > len(raw) {
-			return nil, errors.New("Descripteur USB incomplet.")
-		}
-		length := int(raw[0])
-		if raw[1] == 4 {
-			if length < 9 || len(interfaces) >= 256 {
-				return nil, errors.New("Interfaces USB invalides.")
-			}
-			interfaces = append(interfaces, devices.Interface{Class: int(raw[5]), Subclass: int(raw[6]), Protocol: int(raw[7])})
-		}
-		raw = raw[length:]
-	}
-	if len(interfaces) == 0 {
-		return nil, errors.New("Les fonctions de ce périphérique sont inconnues.")
-	}
-	return interfaces, nil
-}
 
 type managedHostdev struct {
 	Type  string `xml:"type,attr"`

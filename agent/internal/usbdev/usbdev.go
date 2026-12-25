@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
-	"github.com/osixia/atoll/contracts/devices"
+	kinds "github.com/osixia/atoll/contracts/devices"
 )
 
 // Scan lists the devices under sys (normally /sys), ordered by bus
@@ -44,10 +44,12 @@ func Scan(sys string) ([]*usbvmv1.Device, error) {
 		}
 		interfaces, _ := filepath.Glob(filepath.Join(dir, id+":*"))
 		slices.Sort(interfaces)
-		for _, i := range interfaces {
+		current := make([]kinds.Interface, len(interfaces))
+		for n, i := range interfaces {
 			dir, name := filepath.Dir(i), filepath.Base(i)
-			d.Interfaces = append(d.Interfaces, &usbvmv1.Interface{Class: hex(dir, name, "bInterfaceClass"), Subclass: hex(dir, name, "bInterfaceSubClass"), Protocol: hex(dir, name, "bInterfaceProtocol")})
+			current[n] = kinds.Interface{Class: int(hex(dir, name, "bInterfaceClass")), Subclass: int(hex(dir, name, "bInterfaceSubClass")), Protocol: int(hex(dir, name, "bInterfaceProtocol"))}
 		}
+		d.Interfaces = Functions(filepath.Join(dir, id), current)
 		playback, capture := AudioPCMs(dir, id)
 		d.Playback, d.Capture = len(playback) > 0, len(capture) > 0
 		d.SecurityKey = len(FIDOHidraw(dir, id)) > 0
@@ -55,6 +57,17 @@ func Scan(sys string) ([]*usbvmv1.Device, error) {
 	}
 	slices.SortFunc(devices, func(a, b *usbvmv1.Device) int { return strings.Compare(a.BusId, b.BusId) })
 	return devices, nil
+}
+
+// Functions are the functions of the USB device of the directory dir, all it
+// declares and not only those the kernel serves now, current
+// (devices.USBFunctions).
+func Functions(dir string, current []kinds.Interface) []*usbvmv1.Interface {
+	var functions []*usbvmv1.Interface
+	for _, i := range kinds.USBFunctions(dir, current) {
+		functions = append(functions, &usbvmv1.Interface{Class: uint32(i.Class), Subclass: uint32(i.Subclass), Protocol: uint32(i.Protocol)})
+	}
+	return functions
 }
 
 // Number is the address of the device id under dir (a directory of
@@ -159,7 +172,7 @@ func FIDOHidraw(dir, id string) []string {
 	var names []string
 	for _, d := range descriptors {
 		raw, err := os.ReadFile(d)
-		if err != nil || !devices.IsFIDO(raw) {
+		if err != nil || !kinds.IsFIDO(raw) {
 			continue
 		}
 		nodes, _ := filepath.Glob(filepath.Join(filepath.Dir(d), "hidraw", "hidraw*"))
@@ -204,7 +217,7 @@ func HostFIDO(class string) []HostKey {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(device, "report_descriptor"))
-		if err != nil || !devices.IsFIDO(raw) {
+		if err != nil || !kinds.IsFIDO(raw) {
 			continue
 		}
 		usb := ""

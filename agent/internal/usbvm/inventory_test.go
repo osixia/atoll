@@ -77,3 +77,25 @@ func TestReadRefuses(t *testing.T) {
 		}
 	}
 }
+
+// Each change of what a device declares is told, for the rules to judge
+// again those given to the islets; an inventory without change is not.
+func TestListedTold(t *testing.T) {
+	told := 0
+	m := &Manager{Passes: allPass, Listed: func() { told++ }}
+	stick := func(classes ...uint32) []*usbvmv1.Device {
+		d := &usbvmv1.Device{BusId: "1-2", VendorId: 0x0781, ProductId: 0x5567, Number: 7}
+		for _, c := range classes {
+			d.Interfaces = append(d.Interfaces, &usbvmv1.Interface{Class: c})
+		}
+		return []*usbvmv1.Device{d}
+	}
+	for n, step := range []struct {
+		devices []*usbvmv1.Device
+		want    int
+	}{{stick(8), 1}, {stick(8), 1}, {stick(8, 0xff), 2}} {
+		if m.set(true, step.devices); told != step.want {
+			t.Fatalf("step %d: told %d times, want %d", n, told, step.want)
+		}
+	}
+}

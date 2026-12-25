@@ -203,11 +203,13 @@ func usbAsked(r *agentv1.Request) string {
 
 // usbGone is what the USB VM tells a device unplugged to, hostUSBEvent what
 // follows the USB events of the kernel of the computer, usbReturned what
-// the USB VM tells its return to, all set by main.
+// the USB VM tells its return to, usbListed what judges again the devices
+// given when its inventory changed, all set by main.
 var (
 	usbGone      atomic.Pointer[func(busID, mark string)]
 	hostUSBEvent atomic.Pointer[func()]
 	usbReturned  atomic.Pointer[func()]
+	usbListed    atomic.Pointer[func()]
 )
 
 // usbIdentity is the mark of the device key names now, empty without it.

@@ -11,6 +11,8 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/osixia/atoll/contracts/agentipc"
+	"github.com/osixia/atoll/contracts/devices"
+	"github.com/osixia/atoll/contracts/devices/devicestest"
 	"github.com/osixia/atoll/ui/internal/settings"
 )
 
@@ -34,11 +36,30 @@ func fakeUSB(t *testing.T, root, name, vendor, product, label string, interfaces
 	if label != "" {
 		write(dir, "product", label)
 	}
+	var functions []devices.Interface
 	for i, c := range interfaces {
 		sub := filepath.Join(dir, name+":1."+string(rune('0'+i)))
 		write(sub, "bInterfaceClass", c[0])
 		write(sub, "bInterfaceSubClass", c[1])
 		write(sub, "bInterfaceProtocol", c[2])
+		functions = append(functions, devices.Interface{Class: hexFile(sub, "bInterfaceClass"), Subclass: hexFile(sub, "bInterfaceSubClass"), Protocol: hexFile(sub, "bInterfaceProtocol")})
+	}
+	if err := os.WriteFile(filepath.Join(dir, "descriptors"), devicestest.Descriptors(functions), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A key that hides a network function in a configuration the kernel does not
+// serve is shown as osixia-atoll-agent refuses it, not as a key.
+func TestScanUSBOtherConfiguration(t *testing.T) {
+	root := t.TempDir()
+	fakeUSB(t, root, "1-1", "0781", "5583", "Key", [3]string{"08", "06", "50"})
+	hidden := devicestest.Descriptors([]devices.Interface{{Class: 0x08, Subclass: 0x06, Protocol: 0x50}}, []devices.Interface{{Class: 0x02, Subclass: 0x02}})
+	if err := os.WriteFile(filepath.Join(root, "1-1", "descriptors"), hidden, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := scanUSB(root); err != nil || len(items) != 1 || items[0].Kind != settings.KindNetwork {
+		t.Fatalf("items %+v, %v", items, err)
 	}
 }
 

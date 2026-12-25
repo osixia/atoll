@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 	"testing"
+	"unicode/utf8"
+
+	kinds "github.com/osixia/atoll/contracts/devices"
+	"github.com/osixia/atoll/contracts/devices/devicestest"
 )
 
 func write(t *testing.T, path, content string) {
@@ -39,6 +42,15 @@ func TestScan(t *testing.T) {
 	write(t, filepath.Join(dir, "1-3:1.0", "bInterfaceClass"), "01")
 	write(t, filepath.Join(dir, "1-3:1.0", "sound", "card0", "pcmC0D0p", "dev"), "116:3")
 	write(t, filepath.Join(dir, "1-3:1.0", "sound", "card0", "pcmC0D0c", "dev"), "116:4")
+	for id, configurations := range map[string][][]kinds.Interface{
+		"1-1": {{{Class: 3, Subclass: 1, Protocol: 1}, {Class: 3, Protocol: 2}}},
+		"1-2": {{{Class: 8}}},
+		"1-3": {{{Class: 1}}},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, id, "descriptors"), devicestest.Descriptors(configurations...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	devices, err := Scan(sys)
 	if err != nil {
@@ -56,6 +68,35 @@ func TestScan(t *testing.T) {
 	}
 	if headset := devices[2]; !headset.Playback || !headset.Capture || key.Playback || key.Capture {
 		t.Fatalf("sound cards: headset %v, key %v", headset, key)
+	}
+}
+
+// A key whose second configuration is a modem, which the islet it would go to
+// could choose, is told with both; one whose descriptors cannot be read, as
+// having a function nothing establishes.
+func TestScanEveryConfiguration(t *testing.T) {
+	sys := t.TempDir()
+	dir := filepath.Join(sys, "bus", "usb", "devices")
+	for _, id := range []string{"1-1", "1-2"} {
+		write(t, filepath.Join(dir, id, "idVendor"), "0781")
+		write(t, filepath.Join(dir, id+":1.0", "bInterfaceClass"), "08")
+	}
+	raw := devicestest.Descriptors([]kinds.Interface{{Class: 8, Subclass: 6, Protocol: 0x50}}, []kinds.Interface{{Class: 2, Subclass: 2, Protocol: 1}})
+	if err := os.WriteFile(filepath.Join(dir, "1-1", "descriptors"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	devices, err := Scan(sys)
+	if err != nil || len(devices) != 2 {
+		t.Fatalf("%v, %v", devices, err)
+	}
+	for n, want := range []string{kinds.KindNetwork, kinds.KindUnknown} {
+		var functions []kinds.Interface
+		for _, i := range devices[n].Interfaces {
+			functions = append(functions, kinds.Interface{Class: int(i.Class), Subclass: int(i.Subclass), Protocol: int(i.Protocol)})
+		}
+		if kind, _ := kinds.USBKind(0, functions); kind != want {
+			t.Errorf("%s: %s, want %s", devices[n].BusId, kind, want)
+		}
 	}
 }
 

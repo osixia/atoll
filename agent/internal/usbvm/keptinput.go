@@ -142,15 +142,16 @@ func keptInventory(root string) (devices []*usbvmv1.Device, settled bool) {
 			Serial: keptText(filepath.Join(dir, "serial")), DeviceClass: class, Number: usbdev.Number(root, name),
 			SpeedKbps: usbdev.Speed(root, name)}
 		hid, ready := false, true
+		var current []kinds.Interface
 		subs, _ := os.ReadDir(dir)
 		for _, s := range subs {
-			if !strings.HasPrefix(s.Name(), name+":") || len(d.Interfaces) >= maxInterfaces {
+			if !strings.HasPrefix(s.Name(), name+":") {
 				continue
 			}
 			sub := filepath.Join(dir, s.Name())
-			i := &usbvmv1.Interface{Class: hexValue(filepath.Join(sub, "bInterfaceClass")), Subclass: hexValue(filepath.Join(sub, "bInterfaceSubClass")),
-				Protocol: hexValue(filepath.Join(sub, "bInterfaceProtocol"))}
-			d.Interfaces = append(d.Interfaces, i)
+			i := kinds.Interface{Class: int(hexValue(filepath.Join(sub, "bInterfaceClass"))), Subclass: int(hexValue(filepath.Join(sub, "bInterfaceSubClass"))),
+				Protocol: int(hexValue(filepath.Join(sub, "bInterfaceProtocol")))}
+			current = append(current, i)
 			if i.Class != 0x03 {
 				continue
 			}
@@ -176,6 +177,7 @@ func keptInventory(root string) (devices []*usbvmv1.Device, settled bool) {
 			settled = false
 			continue
 		}
+		d.Interfaces = usbdev.Functions(dir, current)
 		devices = append(devices, d)
 	}
 	return devices, settled

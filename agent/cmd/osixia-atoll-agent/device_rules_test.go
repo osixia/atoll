@@ -153,3 +153,26 @@ func TestDeviceRulesKeepTheKind(t *testing.T) {
 		t.Fatal("a security key passes the kind turned off")
 	}
 }
+
+// A device given to an islet is judged again when the inventory changes: one
+// that declares now a function its islet may not receive comes back.
+func TestDevicesGivenJudgedAgain(t *testing.T) {
+	stick := &agentv1.UsbDevice{BusId: "1-2", Environment: "debian", Interfaces: []*agentv1.UsbInterface{{Class: 0x08}}}
+	other := &agentv1.UsbDevice{BusId: "1-3", Environment: "debian", Interfaces: []*agentv1.UsbInterface{{Class: 0x08}}}
+	usb := &accessUSBFixture{state: &agentv1.UsbVm{Connected: true, Devices: []*agentv1.UsbDevice{stick, other}}}
+	s, err := openDeviceRules(testFiles(t, filepath.Join(t.TempDir(), "device-rules.pb")), func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.usb = usb
+	s.relisted()
+	if len(usb.detached) != 0 {
+		t.Fatalf("sticks taken back: %v", usb.detached)
+	}
+	// A configuration none of whose functions is known.
+	stick.Interfaces = append(stick.Interfaces, &agentv1.UsbInterface{})
+	s.relisted()
+	if len(usb.detached) != 1 || usb.detached[0] != "1-2" {
+		t.Fatalf("taken back: %v", usb.detached)
+	}
+}

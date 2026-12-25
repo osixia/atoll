@@ -165,6 +165,15 @@ func (s *deviceRules) recheck() {
 	}
 }
 
+// relisted applies the rules again after the inventory of the USB VM
+// changed: a device given to an islet that declares now what they refuse
+// comes back to the computer.
+func (s *deviceRules) relisted() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.takeBack(s.usb)
+}
+
 // deviceRulesFile is the rules of the person in the folder of osixia-atoll-agent.
 const deviceRulesFile = "device-rules.pb"
 

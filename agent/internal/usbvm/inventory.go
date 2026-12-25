@@ -7,13 +7,14 @@ import (
 	"unicode"
 
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
+	kinds "github.com/osixia/atoll/contracts/devices"
 	"github.com/osixia/atoll/contracts/frame"
 )
 
 // Bounds of what the VM may declare: an xHCI bus addresses 127 devices.
 const (
 	maxDevices    = 127
-	maxInterfaces = 32
+	maxInterfaces = kinds.MaxUSBFunctions
 	maxText       = 255
 	maxMemoryKiB  = 64 << 20
 )

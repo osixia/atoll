@@ -40,6 +40,10 @@ type Manager struct {
 	// Changed tells that what Agent gives changed: a device, the VM, a key
 	// of a code typed. Called with the lock held; it must not take it.
 	Changed func()
+	// Listed tells that the inventory changed: a device already given to an
+	// islet may declare other functions, which the rules judge again. Called
+	// with the lock held; it must not take it, nor wait.
+	Listed func()
 	// Gone tells a device no longer plugged, or replaced by another on the
 	// same socket, by its mark (plug.go), as Changed does. The VM stopping
 	// unplugs nothing: what it no longer has is told once it settled again.
@@ -275,6 +279,9 @@ func (m *Manager) apply(connected bool, devices []*usbvmv1.Device) {
 	changed := !slices.EqualFunc(devices, m.devices, func(a, b *usbvmv1.Device) bool { return proto.Equal(a, b) })
 	if m.Changed != nil && (changed || connected != m.connected) {
 		defer m.Changed()
+	}
+	if m.Listed != nil && changed {
+		defer m.Listed()
 	}
 	m.followPlugs(connected, devices)
 	if changed || connected != m.connected {
