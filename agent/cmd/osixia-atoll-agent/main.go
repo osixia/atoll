@@ -1993,7 +1993,7 @@ func main() {
 	call = withStartScreenGuard(call, guard)
 	lockPreparation := newStationPreparation(ctx, station, person, islet.keeper.StopPerson, transfers.cancelForLock, space.SetPaused,
 		func(ctx context.Context, revision uint64) error { return managed.confirmPause(ctx, station, revision) },
-		&workHold{dir: vaultwork.Dir}, personVault.Suspend)
+		&workHold{dir: vaultwork.Dir}, personVault.Suspend, personVault.ForgetChange)
 	// The locked screen tells a vault left open while a work ends.
 	station.followAside(lockPreparation.Prepared, stateChanges.bump)
 	// The islets paused at the lock and resumed at its end, apart: the lock

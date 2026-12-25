@@ -45,6 +45,18 @@ func (v *vaults) CancelChange(ticket string) {
 	}
 }
 
+// ForgetChange drops the change authorized and not finished: the computer
+// locks, and what opens the vault must not stay in the memory, nor finish a
+// change afterwards (ARCHITECTURE.md 11.1.3).
+func (v *vaults) ForgetChange(ctx context.Context) error {
+	if err := v.mu.lockWithin(ctx); err != nil {
+		return err
+	}
+	defer v.mu.Unlock()
+	v.dropChange()
+	return nil
+}
+
 func sameChangeTicket(a, b string) bool {
 	return len(b) == 64 && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }

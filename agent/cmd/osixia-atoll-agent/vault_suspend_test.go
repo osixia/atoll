@@ -377,7 +377,7 @@ func TestStationPreparationSuspends(t *testing.T) {
 			step("suspend")
 			suspended <- struct{}{}
 			return nil
-		})
+		}, nil)
 	l.changed = p.notify
 	l.Lid(true)
 	deadline := time.Now().Add(5 * time.Second)

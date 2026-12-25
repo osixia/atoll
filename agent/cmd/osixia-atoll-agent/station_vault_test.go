@@ -38,8 +38,8 @@ func TestUnlockRefusedWhileTheVaultIsUnreached(t *testing.T) {
 	}
 }
 
-// Locked, the work on the vault is refused before it reaches the vault;
-// the change of the code of unlocking still passes.
+// Locked, the work on the vault is refused before it reaches the vault, the
+// change of the code of unlocking included.
 func TestStationLockRefusesWorkOnTheVault(t *testing.T) {
 	l := newStationLock(nil, nil, nil)
 	l.after = (&fakeTimers{}).after
@@ -53,6 +53,8 @@ func TestStationLockRefusesWorkOnTheVault(t *testing.T) {
 		agentv1.Action_ACTION_CREATE_VAULT,
 		agentv1.Action_ACTION_OPEN_VAULT,
 		agentv1.Action_ACTION_CLOSE_VAULT,
+		agentv1.Action_ACTION_AUTHORIZE_VAULT_CHANGE,
+		agentv1.Action_ACTION_CHANGE_VAULT_SECRET,
 		agentv1.Action_ACTION_MANAGED_ISLET_RESOURCES,
 	} {
 		requests = nil
@@ -62,9 +64,9 @@ func TestStationLockRefusesWorkOnTheVault(t *testing.T) {
 		}
 	}
 	requests = nil
-	if r := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_CHANGE_VAULT_SECRET}); r.Error != "" ||
-		!slices.Equal(requests, []agentv1.Action{agentv1.Action_ACTION_CHANGE_VAULT_SECRET}) {
-		t.Fatalf("change of the code while locked: %q, %v", r.Error, requests)
+	if r := call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_CANCEL_VAULT_CHANGE}); r.Error != "" ||
+		!slices.Equal(requests, []agentv1.Action{agentv1.Action_ACTION_CANCEL_VAULT_CHANGE}) {
+		t.Fatalf("change of the code cancelled while locked: %q, %v", r.Error, requests)
 	}
 }
 

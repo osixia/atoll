@@ -174,3 +174,57 @@ func TestVaultChangeTicketIsNotPublishedInSnapshots(t *testing.T) {
 		t.Fatal("ticket in snapshot")
 	}
 }
+
+// The lid closed or the computer locked, a change authorized before is
+// forgotten, even while other work is waited for, and one authorized by a
+// check admitted before the lock too: nothing that opens the vault stays.
+func TestVaultChangeForgottenAtTheLock(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	v := changeVault(t)
+	pending := func() *vaultChange { v.mu.Lock(); defer v.mu.Unlock(); return v.change }
+	authorize := func() (string, *vaultChange) {
+		t.Helper()
+		ticket, err := v.AuthorizeChange(ctx, "right secret")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ticket, pending()
+	}
+	forgotten := func(what string, a *vaultChange) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); pending() != nil; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: still there", what)
+			}
+		}
+		if strings.Trim(string(a.given), "\x00") != "" {
+			t.Fatalf("%s: what opens the vault stays in the memory", what)
+		}
+	}
+	l := newStationLock(nil, nil, nil)
+	l.after = (&fakeTimers{}).after
+	p := newStationPreparation(ctx, l, func() string { return "p1" },
+		func(context.Context, string) error { return nil }, nil, func(bool) {}, nil, nil, nil, v.ForgetChange)
+	l.changed = p.notify
+	ticket, before := authorize()
+	end, err := l.beginWork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.mu.Lock()
+	l.set(agentv1.StationLock_PHASE_PAUSED)
+	l.mu.Unlock()
+	p.notify()
+	forgotten("before the lid closed", before)
+	if err := v.FinishChange(ctx, ticket, "new secret", false); !errors.Is(err, errVaultChangeExpired) {
+		t.Fatalf("finished after the lock: %v", err)
+	}
+	// The work admitted before is a check, which ends after the lock.
+	_, late := authorize()
+	end()
+	forgotten("admitted before the lock", late)
+	if err := v.Change(ctx, "right secret", "new secret", false); err != nil {
+		t.Fatalf("code changed all the same: %v", err)
+	}
+}

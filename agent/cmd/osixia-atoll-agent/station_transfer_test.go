@@ -79,7 +79,7 @@ func TestStationPreparationCancelsATransfer(t *testing.T) {
 			t.Error("copies stopped before the transfer ended")
 		}
 		return nil
-	}, tr.cancelForLock, func(paused bool) { settings <- paused }, nil, nil, nil)
+	}, tr.cancelForLock, func(paused bool) { settings <- paused }, nil, nil, nil, nil)
 	l.changed = p.notify
 	l.Lock()
 	select {

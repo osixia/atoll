@@ -177,6 +177,7 @@ Chaque scénario d’acceptation renvoie à la section qui fixe la règle.
 
 **Verrouillage et énergie**
 
+- Ordinateur verrouillé ou capot fermé pendant un changement de code, entre la vérification du code actuel et le choix du nouveau : `osixia-atoll-agent` refuse de finir comme de recommencer, quoi que demande l’interface, et l’ancien code déverrouille ; le changement se refait ensuite depuis le début (section [11.1.3](session.md#s11-1-3), « Écran verrouillé seul »).
 - Poste verrouillé, simuler un coffre absent et un service des coffres indisponible. Une demande de reprise sans code doit laisser le poste verrouillé et les îlots en pause. Vérifier ensuite la reprise par le code de déverrouillage et par la récupération autorisée ([§11.1.3](session.md#s11-1-3)).
 - Le capot fermé ou le poste verrouillé : îlots en pause, aucun nouveau périphérique attribué aux îlots ; verrouillé, la clé du coffre est effacée de la mémoire pendant tout le verrouillage ; le code de déverrouillage reprend tout (section [11.1.3](session.md#s11-1-3)).
 - Le seuil de batterie déclenche l’extinction d’urgence, sans préparer de mise à jour ; vérifier la perte de mesure avant et pendant le compte à rebours, puis le retour du secteur selon la section [10.3](session.md#s10-3) (voir aussi section [13.3](mises-a-jour.md#s13-3)).

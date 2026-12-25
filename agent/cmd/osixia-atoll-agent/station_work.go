@@ -27,10 +27,11 @@ func stationWorkAction(action agentv1.Action) bool {
 		agentv1.Action_ACTION_MANAGED_ISLET_RESET, agentv1.Action_ACTION_REMOVE_ISLET:
 		return true
 	// The work on the vault itself, and the files of the islets read on
-	// it. The change of the code of unlocking passes: it only rewrites the
-	// header of the vault.
+	// it. Locked, a new code of unlocking comes by the recovery alone
+	// (ARCHITECTURE.md 11.1.3); cancelling a change passes.
 	case agentv1.Action_ACTION_CREATE_VAULT, agentv1.Action_ACTION_OPEN_VAULT,
 		agentv1.Action_ACTION_CLOSE_VAULT,
+		agentv1.Action_ACTION_AUTHORIZE_VAULT_CHANGE, agentv1.Action_ACTION_CHANGE_VAULT_SECRET,
 		agentv1.Action_ACTION_MANAGED_ISLET_RESOURCES:
 		return true
 	// The erasing of the computer, which ends in its own shutdown.
@@ -221,9 +222,12 @@ type stationPreparation struct {
 	// computer locked (vaults.Suspend, which does nothing without the
 	// option); nil in tests without.
 	suspend func(context.Context) error
-	changed chan struct{}
-	mu      sync.Mutex
-	cancel  context.CancelFunc
+	// forgetChange drops the change of the code of unlocking authorized
+	// and not finished (vaults.ForgetChange); nil in tests without.
+	forgetChange func(context.Context) error
+	changed      chan struct{}
+	mu           sync.Mutex
+	cancel       context.CancelFunc
 	// prepared: the space of the person set aside for the lock at
 	// revision, with mu.
 	prepared bool
@@ -245,10 +249,10 @@ var (
 
 func newStationPreparation(ctx context.Context, station *stationLock, person func() string,
 	stopCopies func(context.Context, string) error, cancelTransfer func(), setPaused func(bool),
-	confirmPause func(context.Context, uint64) error, hold *workHold, suspend func(context.Context) error,
+	confirmPause func(context.Context, uint64) error, hold *workHold, suspend, forgetChange func(context.Context) error,
 ) *stationPreparation {
 	p := &stationPreparation{station: station, person: person, stopCopies: stopCopies, cancelTransfer: cancelTransfer, setPaused: setPaused,
-		confirmPause: confirmPause, hold: hold, suspend: suspend, changed: make(chan struct{}, 1), retry: preparationRetry, retryMax: preparationRetryMax}
+		confirmPause: confirmPause, hold: hold, suspend: suspend, forgetChange: forgetChange, changed: make(chan struct{}, 1), retry: preparationRetry, retryMax: preparationRetryMax}
 	go p.run(ctx)
 	return p
 }
@@ -322,6 +326,13 @@ func (p *stationPreparation) run(ctx context.Context) {
 	}
 }
 
+func (p *stationPreparation) forgetPending(ctx context.Context) error {
+	if p.forgetChange == nil {
+		return nil
+	}
+	return p.forgetChange(ctx)
+}
+
 func (p *stationPreparation) prepare(ctx context.Context) error {
 	p.station.mu.Lock()
 	phase, revision := p.station.phase, p.station.revision
@@ -341,9 +352,17 @@ func (p *stationPreparation) prepare(ctx context.Context) error {
 	if p.cancelTransfer != nil {
 		p.cancelTransfer()
 	}
+	// At once, whatever work is waited for below.
+	if err := p.forgetPending(ctx); err != nil {
+		return err
+	}
 	// The ends of the requests and of the copies wake the preparation: it
 	// waits for them as long as the computer stays locked.
 	if err := p.station.waitWork(ctx); err != nil {
+		return err
+	}
+	// Again: a check admitted before the lock may have authorized one.
+	if err := p.forgetPending(ctx); err != nil {
 		return err
 	}
 	if err := p.stopCopies(ctx, owner); err != nil {

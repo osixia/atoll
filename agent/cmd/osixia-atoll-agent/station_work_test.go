@@ -141,7 +141,7 @@ func TestStationPreparationDoesNotDelayUnlock(t *testing.T) {
 		close(copyCancelled)
 		<-releaseCopy
 		return copyCtx.Err()
-	}, nil, func(paused bool) { settings <- paused }, nil, nil, nil)
+	}, nil, func(paused bool) { settings <- paused }, nil, nil, nil, nil)
 	l.changed = p.notify
 	l.Lock()
 	select {

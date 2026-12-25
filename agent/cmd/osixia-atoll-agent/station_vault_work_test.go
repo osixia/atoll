@@ -30,7 +30,7 @@ func TestStationPreparationWaitsForTheWorkOfTheService(t *testing.T) {
 	settings := make(chan bool, 4)
 	hold := &workHold{dir: dir}
 	p := newStationPreparation(ctx, l, func() string { return "p1" },
-		func(context.Context, string) error { return nil }, nil, func(paused bool) { settings <- paused }, nil, hold, nil)
+		func(context.Context, string) error { return nil }, nil, func(paused bool) { settings <- paused }, nil, hold, nil, nil)
 	l.changed = p.notify
 	l.Lock()
 	select {
@@ -116,7 +116,7 @@ func TestStationPreparationTriesAgainUntilTheIsletsArePaused(t *testing.T) {
 			}
 			close(confirmed)
 			return nil
-		}, &workHold{dir: dir}, nil)
+		}, &workHold{dir: dir}, nil, nil)
 	l.changed = p.notify
 	l.Lock()
 	select {
@@ -159,7 +159,7 @@ func TestStationPreparationNeverWithoutPause(t *testing.T) {
 		func(context.Context, string) error { return nil }, nil,
 		func(paused bool) { t.Error("settings paused without the pause of the islets") },
 		func(context.Context, uint64) error { tries.Add(1); return errors.New("libvirt unavailable") },
-		&workHold{dir: dir}, nil)
+		&workHold{dir: dir}, nil, nil)
 	l.changed = p.notify
 	l.Lock()
 	for tries.Load() < 3 {
@@ -194,7 +194,7 @@ func TestStationPreparationWaitsForALongRequest(t *testing.T) {
 	var once sync.Once
 	p := newStationPreparation(ctx, l, func() string { return "p1" },
 		func(context.Context, string) error { return nil }, nil, func(paused bool) { settings <- paused },
-		func(context.Context, uint64) error { return nil }, &workHold{dir: t.TempDir()}, nil)
+		func(context.Context, uint64) error { return nil }, &workHold{dir: t.TempDir()}, nil, nil)
 	l.changed = p.notify
 	l.Lock()
 	select {
