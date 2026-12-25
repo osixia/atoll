@@ -2,15 +2,14 @@ package btvm
 
 import (
 	"bytes"
-	"errors"
 	"log"
 	"slices"
-	"sync/atomic"
 
-	"github.com/osixia/atoll/contracts/strict"
+	"google.golang.org/protobuf/proto"
+
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
 	"github.com/osixia/atoll/agent/internal/personaldir"
-	"google.golang.org/protobuf/proto"
+	"github.com/osixia/atoll/contracts/strict"
 )
 
 // What osixia-atoll-agent keeps for the Bluetooth has two parts (ARCHITECTURE.md
@@ -34,21 +33,6 @@ var inputServices = [][]byte{[]byte("00001124-0000-1000-8000-00805f9b34fb"), []b
 func inputPaired(info []byte) bool {
 	lower := bytes.ToLower(info)
 	return slices.ContainsFunc(inputServices, func(s []byte) bool { return bytes.Contains(lower, s) })
-}
-
-// personalRef is the space of the person open, shared by the copies of the
-// store, read without lock.
-type personalRef struct{ files atomic.Pointer[personaldir.Files] }
-
-// Personal is the space of the person open, nil before.
-func (s Store) Personal() personaldir.Files {
-	if s.personal == nil {
-		return nil
-	}
-	if f := s.personal.files.Load(); f != nil {
-		return *f
-	}
-	return nil
 }
 
 // splitKept gives the part of the computer and that of the person of k.
@@ -131,9 +115,21 @@ func readPersonal(files personaldir.Files) *btvmv1.Kept {
 	return &k
 }
 
+// hasPersonal tells whether k has devices of a person, neither keyboard nor
+// mouse.
+func hasPersonal(k *btvmv1.Keys) bool { return len(personalOf(k)) > 0 }
+
+func personalOf(k *btvmv1.Keys) []*btvmv1.Stored {
+	_, person := splitKept(&btvmv1.Kept{Keys: k})
+	return person.GetKeys().GetStored()
+}
+
 // Reload takes the devices of the person from the space now open, or none
-// (Closed), beside the keyboards and mice of the computer, and gives them
-// to the VM at once when it runs.
+// (Closed), beside the keyboards and mice of the computer. A running VM
+// reads its keys only when it starts, and is not trusted to forget those of
+// another person: it starts again from its image when it lacks devices of
+// this person or may know some of the previous one (ARCHITECTURE.md
+// 11.6.4). It keeps running otherwise, a keyboard in use staying connected.
 func (m *Manager) Reload(files personaldir.Files) {
 	if _, closed := files.(personaldir.Closed); closed {
 		files = nil
@@ -145,15 +141,12 @@ func (m *Manager) Reload(files personaldir.Files) {
 	m.mu.Lock()
 	m.load()
 	computer, _ := splitKept(m.kept())
-	if m.Store.personal == nil {
-		m.Store.personal = &personalRef{}
-	}
-	if files == nil {
-		m.Store.personal.files.Store(nil)
-	} else {
-		m.Store.personal.files.Store(&files)
-	}
 	merged := mergeKept(computer, person)
+	same := slices.EqualFunc(personalOf(m.keys), personalOf(merged.Keys), func(a, b *btvmv1.Stored) bool { return proto.Equal(a, b) })
+	if m.conn != nil && (!same || m.personal && m.Store.personal != files) {
+		m.renewLocked()
+	}
+	m.Store.personal = files
 	m.keys, m.connected, m.enabled = merged.Keys, merged.Connected, !merged.Off
 	m.syncAdapterLocked()
 	m.revokeLocked()
@@ -163,10 +156,20 @@ func (m *Manager) Reload(files personaldir.Files) {
 	case m.wake <- struct{}{}:
 	default:
 	}
-	if err := m.sendSetup(); err != nil && !errors.Is(err, errNotRunning) {
-		log.Printf("btvm: devices of the person: %v", err)
-	}
 	if m.Changed != nil {
 		m.Changed()
 	}
+}
+
+// renewLocked has the running VM start again from its image. From now on
+// nothing it says counts, and the adapter, the input, the sound and the
+// state leave it at once, without waiting for its stop. The caller holds
+// m.mu.
+func (m *Manager) renewLocked() {
+	m.renew, m.status = true, nil
+	for _, in := range m.inputs {
+		in.close()
+	}
+	m.closeAudio()
+	m.syncAdapterLocked()
 }

@@ -10,17 +10,14 @@ import (
 )
 
 // testSpace is an open space of a person, for the store.
-func testSpace(t *testing.T) *personalRef {
+func testSpace(t *testing.T) personaldir.Files {
 	t.Helper()
 	files, err := personaldir.Open(t.TempDir(), os.Getuid())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { files.Close() })
-	ref := &personalRef{}
-	var f personaldir.Files = files
-	ref.files.Store(&f)
-	return ref
+	return files
 }
 
 const (

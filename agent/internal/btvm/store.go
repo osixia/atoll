@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	btvmv1 "github.com/osixia/atoll/agent/internal/btvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/contracts/agentipc"
 )
 
@@ -80,8 +81,10 @@ func checkKeys(k *btvmv1.Keys) error {
 // owned by root and private.
 type Store struct {
 	Path string
-	// personal is the space of the person open (personal.go), none before.
-	personal *personalRef
+	// personal is the space of the person open (personal.go), nil before. A
+	// copy of the store keeps the space it was taken with: what is kept for a
+	// person is never written to the space opened after theirs.
+	personal personaldir.Files
 }
 
 // load reads what was kept, checked as if it came from the VM; nothing
@@ -120,7 +123,7 @@ func (s Store) load() (*btvmv1.Kept, error) {
 	// The keyboards and mice of the computer alone: the other devices are
 	// the person's, in their space.
 	computer, _ := splitKept(&kept)
-	if p := s.Personal(); p != nil {
+	if p := s.personal; p != nil {
 		return mergeKept(computer, readPersonal(p)), nil
 	}
 	return computer, nil
@@ -135,17 +138,25 @@ func (s Store) writeFile(kept *btvmv1.Kept) error {
 	if s.Path == "" {
 		return nil
 	}
-	kept, person := splitKept(kept)
-	if p := s.Personal(); p != nil {
-		pb, err := proto.Marshal(person)
-		if err != nil {
-			return err
-		}
-		if err := p.Write(personalFile, pb); err != nil {
-			return err
-		}
+	computer, person := splitKept(kept)
+	// Each part apart: the space just closed does not lose the keyboards of
+	// the computer.
+	return errors.Join(s.writePersonal(person), s.writeComputer(computer))
+}
+
+func (s Store) writePersonal(person *btvmv1.Kept) error {
+	if s.personal == nil {
+		return nil
 	}
-	b, err := proto.Marshal(kept)
+	b, err := proto.Marshal(person)
+	if err != nil {
+		return err
+	}
+	return s.personal.Write(personalFile, b)
+}
+
+func (s Store) writeComputer(computer *btvmv1.Kept) error {
+	b, err := proto.Marshal(computer)
 	if err != nil {
 		return err
 	}

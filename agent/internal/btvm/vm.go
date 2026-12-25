@@ -107,6 +107,11 @@ type Manager struct {
 	// them again, after which the list follows the devices.
 	connected   []string
 	reconnected bool
+	// personal tells that the running VM knows, or may have paired, devices
+	// of the person whose space is open. renew tells that it starts again
+	// for another part of the person (Reload): until then nothing it says
+	// counts, and it gets nothing.
+	personal, renew bool
 	// wake tells Run that the Bluetooth was turned on or off.
 	wake chan struct{}
 	// cid is the vsock address of the running VM, 0 while it does not run.
@@ -203,7 +208,7 @@ func (m *Manager) SetEnabled(on bool) error {
 	if !on {
 		m.revokeLocked()
 	}
-	kept := m.kept()
+	kept, store := m.kept(), m.Store
 	m.mu.Unlock()
 	if !changed {
 		return nil
@@ -212,7 +217,7 @@ func (m *Manager) SetEnabled(on bool) error {
 	case m.wake <- struct{}{}:
 	default:
 	}
-	return m.Store.save(kept)
+	return store.save(kept)
 }
 
 // ErrForbidden refuses turning the Bluetooth on where the policy imposes it
@@ -244,8 +249,8 @@ func (m *Manager) SetForbidden(forbidden bool) {
 	}
 }
 
-// stopWhenOff ends run, the VM running, once the Bluetooth is turned off, at
-// once, or once its adapter went, AdapterGrace after unless it came back.
+// stopWhenOff ends run, the VM running, once the Bluetooth is turned off or
+// the VM starts again for another person (renew), at once, or once its adapter went, AdapterGrace after unless it came back.
 func (m *Manager) stopWhenOff(run context.Context, stop context.CancelFunc, wake <-chan struct{}) {
 	var gone <-chan time.Time
 	for {
@@ -258,7 +263,7 @@ func (m *Manager) stopWhenOff(run context.Context, stop context.CancelFunc, wake
 			expired = true
 		}
 		m.mu.Lock()
-		off, adapter := !m.enabled || m.forbidden, m.adapter
+		off, adapter := !m.enabled || m.forbidden || m.renew, m.adapter
 		m.mu.Unlock()
 		switch {
 		case off:
@@ -355,9 +360,13 @@ func (m *Manager) Run(ctx context.Context) {
 		turnedOff := runCtx.Err() != nil && ctx.Err() == nil
 		stop()
 		watcher.Wait() // Only one reader of wake, even across a restart.
-		m.disconnected()
+		renewed := m.disconnected()
 		if turnedOff {
-			log.Print("btvm: Bluetooth turned off, or without adapter")
+			if renewed {
+				log.Print("btvm: starting again, the devices of the person changed")
+			} else {
+				log.Print("btvm: Bluetooth turned off, or without adapter")
+			}
 			continue
 		}
 		if ctx.Err() != nil {
@@ -379,11 +388,14 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// disconnected forgets the running VM; the commands waiting fail.
-func (m *Manager) disconnected() {
+// disconnected forgets the running VM; the commands waiting fail. It tells
+// whether the VM was to start again for another person.
+func (m *Manager) disconnected() (renewed bool) {
 	m.mu.Lock()
+	renewed = m.renew
 	changed := m.status != nil
 	m.cid, m.status, m.conn = 0, nil, nil
+	m.personal, m.renew = false, false
 	m.syncAdapterLocked()
 	m.reconnected = false
 	m.closeAudio()
@@ -395,6 +407,7 @@ func (m *Manager) disconnected() {
 	if changed && m.Changed != nil {
 		m.Changed()
 	}
+	return renewed
 }
 
 // start creates the VM from its configuration, after destroying a previous
@@ -449,6 +462,10 @@ func (m *Manager) follow(ctx context.Context) error {
 		func(h *btvmv1.Hello) { log.Printf("btvm: agent started on kernel %s", h.Kernel) },
 		func(s *btvmv1.Status) {
 			m.mu.Lock()
+			if m.renew {
+				m.mu.Unlock()
+				return
+			}
 			differs := m.status == nil || !proto.Equal(m.status, s)
 			changed := m.status == nil || m.status.Ready != s.Ready || m.status.Adapter != s.Adapter
 			differs = differs || m.failed
@@ -485,10 +502,14 @@ func (m *Manager) GiveClock(context.Context) error {
 func (m *Manager) sendSetup() error {
 	m.mu.Lock()
 	conn := m.conn
+	if m.renew {
+		conn = nil
+	}
 	m.generation++
 	setup := &btvmv1.Setup{Generation: m.generation, Name: m.name}
 	if m.keys != nil {
 		setup.Address, setup.Stored = m.keys.Address, m.keys.Stored
+		m.personal = m.personal || conn != nil && hasPersonal(m.keys)
 	}
 	m.mu.Unlock()
 	if conn == nil {
@@ -523,6 +544,10 @@ func (m *Manager) result(r *btvmv1.Result) {
 // adapter.
 func (m *Manager) keep(k *btvmv1.Keys) {
 	m.mu.Lock()
+	if m.renew {
+		m.mu.Unlock()
+		return
+	}
 	// Never import new keys from a pairing crossing the lock. A key
 	// removed meanwhile still loses its keyboard approval.
 	if m.locked() {
@@ -538,6 +563,7 @@ func (m *Manager) keep(k *btvmv1.Keys) {
 		}
 		k = allowed
 	}
+	m.personal = m.personal || hasPersonal(k)
 	changed := m.keys == nil || !proto.Equal(m.keys, k)
 	if changed {
 		m.keys = k
@@ -551,11 +577,11 @@ func (m *Manager) keep(k *btvmv1.Keys) {
 			changed = m.forgetKeyboard(a) || changed
 		}
 	}
-	kept := m.kept()
+	kept, store := m.kept(), m.Store
 	m.mu.Unlock()
 	if changed {
 		log.Printf("btvm: %d paired device(s) kept", len(k.Stored))
-		if err := m.Store.save(kept); err != nil {
+		if err := store.save(kept); err != nil {
 			log.Printf("btvm: keep keys: %v", err)
 		}
 	}
@@ -570,6 +596,10 @@ func (m *Manager) Command(ctx context.Context, c *btvmv1.Command) (btvmv1.Error,
 	if conn == nil || !ready {
 		m.mu.Unlock()
 		return 0, errNotRunning
+	}
+	if _, ok := c.Action.(*btvmv1.Command_Pair); ok {
+		// Paired or not, the VM may say so later, to the next person.
+		m.personal = true
 	}
 	m.nextID++
 	c.Id = m.nextID
@@ -590,10 +620,10 @@ func (m *Manager) Command(ctx context.Context, c *btvmv1.Command) (btvmv1.Error,
 		if address, ok := c.Action.(*btvmv1.Command_Forget); ok && e == btvmv1.Error_ERROR_UNSPECIFIED {
 			m.mu.Lock()
 			forgotten := m.forgetKeyboard(address.Forget)
-			kept := m.kept()
+			kept, store := m.kept(), m.Store
 			m.mu.Unlock()
 			if forgotten {
-				if err := m.Store.save(kept); err != nil {
+				if err := store.save(kept); err != nil {
 					log.Printf("btvm: forget keyboard: %v", err)
 				}
 			}
@@ -770,10 +800,17 @@ func (m *Manager) followConnected(s *btvmv1.Status) {
 	}
 	if !m.reconnected {
 		m.reconnected = true
-		addresses := slices.Clone(m.connected)
+		addresses, conn := slices.Clone(m.connected), m.conn
 		if len(addresses) > 0 {
 			go func() {
 				for _, a := range addresses {
+					// Those of a VM since started again are not for the next.
+					m.mu.Lock()
+					gone := m.conn != conn || m.renew
+					m.mu.Unlock()
+					if gone {
+						return
+					}
 					if m.refused(a, s) {
 						continue
 					}

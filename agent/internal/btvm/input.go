@@ -144,10 +144,10 @@ func (m *Manager) AnswerKeyboard(address string, accept bool) error {
 		return errNotWaiting
 	}
 	m.setAccepted(address, accept)
-	kept := m.kept()
+	kept, store := m.kept(), m.Store
 	m.mu.Unlock()
 	log.Printf("btvm: keyboard %s %s", address, map[bool]string{true: "accepted", false: "refused"}[accept])
-	return m.Store.save(kept)
+	return store.save(kept)
 }
 
 // setAccepted accepts or refuses the keyboard address; refused, its input
@@ -301,11 +301,11 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 					log.Printf("btvm: keyboard %s accepted by its code", in.address)
 					mdmjournal.LogDevice(deviceDecision(iconOf(in.address, m.status), mdmjournal.DeviceUsed, mdmjournal.ReasonPerson))
 					m.setAccepted(in.address, true)
-					kept := m.kept()
+					kept, store := m.kept(), m.Store
 					m.saving.Add(1)
 					go func() {
 						defer m.saving.Done()
-						if err := m.Store.save(kept); err != nil {
+						if err := store.save(kept); err != nil {
 							log.Printf("btvm: kept state: %v", err)
 						}
 					}()
