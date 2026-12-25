@@ -209,15 +209,11 @@ func managedBackupDo(r *vaultv1.ManagedBackup) ([]byte, error) {
 		if err := os.Remove(out); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		reference := filepath.Join(referenceImages(r), r.ReferenceImage, "reference.qcow2")
 		// The disk is written by the islet: QEMU reads it confined (Landlock,
 		// seccomp), seeing only it, the files of its chain and the output.
-		_, parents, err := referenceChain(r)
+		reference, parents, err := referenceChain(r)
 		if err != nil {
 			return nil, err
-		}
-		if !slices.Contains(parents, reference) {
-			parents = append([]string{reference}, parents...)
 		}
 		tools := diskimage.Tools{}
 		capacity, err := tools.InspectLayer(ctx, r.Disk, 1, diskimage.MaxPortableCapacity)
@@ -434,20 +430,41 @@ func copiesDisk(action string) bool {
 	return action == "freeze" || action == "reset" || action == "export-stage"
 }
 
-// referenceChain gives the reference of r and every file under it: its
-// frozen images, the signed image they descend from and those it stands on,
-// as the agent kept them (ARCHITECTURE.md 12.9, 12.11).
+// referenceChain gives the reference of r, the copy osixia-atoll-agent found
+// its disk over, and every file its chain may open: its frozen images, the
+// signed image they descend from and those it stands on, as the agent kept
+// them (ARCHITECTURE.md 12.9, 12.11). An image kept both for everyone and for
+// the person is the same bytes in two files, and the header of the image
+// above it, written when it was made, names one or the other: both are given.
 func referenceChain(r *vaultv1.ManagedBackup) (string, []string, error) {
-	personal := filepath.Dir(referenceImages(&vaultv1.ManagedBackup{Disk: r.Disk, PersonalReference: true}))
-	where := func(kind, print string) string {
-		if path := filepath.Join(personal, kind, print); isletimages.HasOf(filepath.Join(personal, kind), print, referenceOwner) {
-			return path
+	personal := referenceImages(&vaultv1.ManagedBackup{Disk: r.Disk, PersonalReference: true})
+	var parents []string
+	where := func(first, print string) (string, error) {
+		found := ""
+		for _, root := range []string{first, personal, commonImages} {
+			if !isletimages.HasOf(root, print, referenceOwner) {
+				continue
+			}
+			if found == "" {
+				found = filepath.Join(root, print)
+			}
+			if path := filepath.Join(root, print, "reference.qcow2"); !slices.Contains(parents, path) {
+				parents = append(parents, path)
+			}
 		}
-		return filepath.Join(commonImages, print)
+		if found == "" {
+			return "", isletimages.ErrChain
+		}
+		return found, nil
 	}
-	dir := where("images", r.ReferenceImage)
+	if !isletimages.HasOf(referenceImages(r), r.ReferenceImage, referenceOwner) {
+		return "", nil, isletimages.ErrChain
+	}
+	dir, err := where(referenceImages(r), r.ReferenceImage)
+	if err != nil {
+		return "", nil, err
+	}
 	reference := filepath.Join(dir, "reference.qcow2")
-	parents := []string{reference}
 	for range 32 {
 		raw, err := isletimages.ReadMetadataOf(filepath.Dir(dir), filepath.Base(dir), isletimages.FrozenFile, 4096, referenceOwner)
 		if errors.Is(err, os.ErrNotExist) {
@@ -462,15 +479,18 @@ func referenceChain(r *vaultv1.ManagedBackup) (string, []string, error) {
 		if json.Unmarshal(raw, &f) != nil || !managedImagePrint.MatchString(f.Parent) {
 			return "", nil, errors.New("invalid frozen image")
 		}
-		dir = where("images", f.Parent)
-		parents = append(parents, filepath.Join(dir, "reference.qcow2"))
+		if dir, err = where(personal, f.Parent); err != nil {
+			return "", nil, err
+		}
 	}
 	chain, err := isletimages.ChainOf(filepath.Dir(dir), commonImages, filepath.Base(dir), referenceOwner)
 	if err != nil {
 		return "", nil, err
 	}
 	for _, print := range chain {
-		parents = append(parents, filepath.Join(where("images", print), "reference.qcow2"))
+		if _, err := where(personal, print); err != nil {
+			return "", nil, err
+		}
 	}
 	return reference, parents, nil
 }

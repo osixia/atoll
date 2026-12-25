@@ -59,22 +59,9 @@ func isletDiskChain(common, own, reference, parent string) ([]string, error) {
 		}
 		return "", errDiskChain
 	}
-	dir, kept := "", false
-	for _, d := range []string{common, own} {
-		if !isletimages.Has(d, reference) {
-			continue
-		}
-		kept = true
-		if parent == layer(d, reference) {
-			dir = d
-			break
-		}
-	}
-	if !kept {
-		return nil, errDiskReference
-	}
-	if dir == "" {
-		return nil, errDiskParent
+	dir, err := diskReferenceDir(common, own, reference, parent)
+	if err != nil {
+		return nil, err
 	}
 	chain := []string{parent}
 	print := reference
@@ -118,6 +105,86 @@ func isletDiskChain(common, own, reference, parent string) ([]string, error) {
 	return chain, nil
 }
 
+// resetReferenceRefusal is what the person reads when the image a reset
+// starts from could not be told from the disk.
+func resetReferenceRefusal(err error) string {
+	if errors.Is(err, errDiskParent) || errors.Is(err, errDiskReference) {
+		return "L’image d’origine de cet îlot n’est pas disponible ou ne correspond plus à son disque."
+	}
+	return "Le disque de cet îlot n’a pas pu être préparé. Réessayez."
+}
+
+// diskReferenceDir gives the images, common or own, under which the disk of
+// an islet stands on reference: an image may be kept in both, the same
+// bytes, and only the parent its header names tells which one its disk is
+// over. That name is compared with where the agent keeps the reference, never
+// followed (isletDiskChain).
+func diskReferenceDir(common, own, reference, parent string) (string, error) {
+	kept := false
+	for _, dir := range []string{common, own} {
+		if !isletimages.Has(dir, reference) {
+			continue
+		}
+		if parent == filepath.Join(dir, reference, "reference.qcow2") {
+			return dir, nil
+		}
+		kept = true
+	}
+	if !kept {
+		return "", errDiskReference
+	}
+	return "", errDiskParent
+}
+
+// diskParent gives what the header of the disk of the stopped islet id
+// names, read by its account, confined, without following it.
+func (d *managedIslet) diskParent(ctx context.Context, id string) (string, error) {
+	backup, err := d.stoppedDefinition(ctx, id, diskForStart)
+	if err != nil {
+		return "", err
+	}
+	if backup.Disk != filepath.Join(agentipc.IsletStorage, d.owner, id, "disk.qcow2") {
+		return "", errors.New("unexpected islet disk")
+	}
+	backup.Action = "backing"
+	response, err := callVault(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP, ManagedBackup: backup})
+	if err != nil {
+		return "", err
+	}
+	if response.GetOutcome() != vaultv1.Outcome_OUTCOME_DONE {
+		return "", fmt.Errorf("disk header: %.300s", response.GetBackupError())
+	}
+	var header struct {
+		Parent string `json:"parent"`
+	}
+	if err := json.Unmarshal(response.GetBackupReport(), &header); err != nil {
+		return "", err
+	}
+	return header.Parent, nil
+}
+
+// personalReference tells whether the disk of the stopped islet id stands on
+// the personal copy of its reference rather than the common one: what works
+// on that disk, to reset, freeze, export or restore it, names the same file
+// as its start.
+func (d *managedIslet) personalReference(ctx context.Context, id, reference string) (bool, error) {
+	parent, err := d.diskParent(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	dir, err := diskReferenceDir(isletimages.Images, d.ownImages(), reference, parent)
+	if err != nil {
+		return false, fmt.Errorf("%w: %.300q", err, parent)
+	}
+	return dir != isletimages.Images, nil
+}
+
+// ownImages are the personal images of the person of the islet, published
+// for their islets.
+func (d *managedIslet) ownImages() string {
+	return filepath.Join(agentipc.IsletReferences, d.owner, "images")
+}
+
 // pinDiskChain writes the files under the disk of the stopped islet id in
 // its definition, before each cold start (ARCHITECTURE.md 11.2): libvirt
 // would otherwise read them from the header of the disk, which the islet
@@ -131,30 +198,13 @@ func (d *managedIslet) pinDiskChain(ctx context.Context, id string, owners *envl
 		return errors.New("the image of the islet is unknown")
 	}
 	entry := owners.Entries()[index]
-	backup, err := d.stoppedDefinition(ctx, id, diskForStart)
+	parent, err := d.diskParent(ctx, id)
 	if err != nil {
 		return err
 	}
-	if backup.Disk != filepath.Join(agentipc.IsletStorage, d.owner, id, "disk.qcow2") {
-		return errors.New("unexpected islet disk")
-	}
-	backup.Action = "backing"
-	response, err := callVault(ctx, &vaultv1.Request{Operation: vaultv1.Operation_OPERATION_MANAGED_BACKUP, ManagedBackup: backup})
+	chain, err := isletDiskChain(isletimages.Images, d.ownImages(), entry.ReferenceOrImage(), parent)
 	if err != nil {
-		return err
-	}
-	if response.GetOutcome() != vaultv1.Outcome_OUTCOME_DONE {
-		return fmt.Errorf("disk header: %.300s", response.GetBackupError())
-	}
-	var header struct {
-		Parent string `json:"parent"`
-	}
-	if err := json.Unmarshal(response.GetBackupReport(), &header); err != nil {
-		return err
-	}
-	chain, err := isletDiskChain(isletimages.Images, filepath.Join(agentipc.IsletReferences, d.owner, "images"), entry.ReferenceOrImage(), header.Parent)
-	if err != nil {
-		return fmt.Errorf("%w: %.300q", err, header.Parent)
+		return fmt.Errorf("%w: %.300q", err, parent)
 	}
 	raw, err := sysvm.Virsh(ctx, nil, "dumpxml", d.uuid, "--inactive")
 	if err != nil {

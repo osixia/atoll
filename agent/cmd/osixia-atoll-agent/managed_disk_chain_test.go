@@ -169,3 +169,35 @@ func TestDiskChainRefusal(t *testing.T) {
 		}
 	}
 }
+
+// An image kept for everyone and for the person is one image in two files:
+// whichever came first, the disk of an islet says which one it is over, and
+// only one of these two is believed.
+func TestDiskReferenceDir(t *testing.T) {
+	dir := t.TempDir()
+	common, own := filepath.Join(dir, "images"), filepath.Join(dir, "references", "images")
+	manifest, _, both := imageFile(t, "both", nil)
+	putImage(t, common, manifest, both, false)
+	putImage(t, own, manifest, both, false)
+	manifest, _, shared := imageFile(t, "shared", nil)
+	putImage(t, common, manifest, shared, false)
+	layer := func(root, print string) string { return filepath.Join(root, print, "reference.qcow2") }
+	for name, c := range map[string]struct {
+		reference, parent, dir string
+		err                    error
+	}{
+		"both, over the common one":   {both, layer(common, both), common, nil},
+		"both, over the personal one": {both, layer(own, both), own, nil},
+		"common only":                 {shared, layer(common, shared), common, nil},
+		"not kept there":              {shared, layer(own, shared), "", errDiskParent},
+		"another image":               {both, layer(common, shared), "", errDiskParent},
+		"another file":                {both, "/etc/shadow", "", errDiskParent},
+		"through another path":        {both, common + "/../images/" + both + "/reference.qcow2", "", errDiskParent},
+		"none":                        {both, "", "", errDiskParent},
+		"gone":                        {strings.Repeat("0", 64), layer(common, strings.Repeat("0", 64)), "", errDiskReference},
+	} {
+		if got, err := diskReferenceDir(common, own, c.reference, c.parent); got != c.dir || !errors.Is(err, c.err) {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+}

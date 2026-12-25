@@ -61,7 +61,7 @@ func (t Tools) Rebase(ctx context.Context, input, parent string, baseCapacity in
 // signed base. QEMU sees only this disk, the explicitly allowed ancestors and
 // the one output file; no home directory, sockets or network are admitted.
 func (t Tools) Convert(ctx context.Context, input, output, base string, parents []string, capacity int64) error {
-	if len(parents) > 40 || capacity <= 0 || capacity > MaxPortableCapacity {
+	if len(parents) > maxConvertParents || capacity <= 0 || capacity > MaxPortableCapacity {
 		return errNonPortable
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Hour)

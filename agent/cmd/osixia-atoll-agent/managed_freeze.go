@@ -32,9 +32,12 @@ func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, 
 		return "", errors.New("personal references unavailable")
 	}
 	reference := entry.ReferenceOrImage()
-	personal := !isletimages.Has(isletimages.Images, reference)
 	ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 	defer cancel()
+	personal, err := d.personalReference(ctx, id, reference)
+	if err != nil {
+		return "", err
+	}
 	written, err := diskWritten(d.owner, id)
 	if err != nil {
 		return "", err
@@ -308,8 +311,7 @@ func (m *managedIslets) exportStage(ctx context.Context, id string, d *managedIs
 	if portable.ExportStage(transfer) == "" {
 		return errors.New("invalid transfer")
 	}
-	reference := entry.ReferenceOrImage()
-	personal := !isletimages.Has(isletimages.Images, reference)
+	reference, personal := entry.ReferenceOrImage(), false
 	action := "discard-stage"
 	if prepare {
 		action = "export-stage"
@@ -317,6 +319,9 @@ func (m *managedIslets) exportStage(ctx context.Context, id string, d *managedIs
 	ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 	defer cancel()
 	if prepare {
+		if personal, err = d.personalReference(ctx, id, reference); err != nil {
+			return err
+		}
 		written, err := diskWritten(d.owner, id)
 		if err != nil {
 			return err
@@ -403,12 +408,17 @@ func (m *managedIslets) restore(ctx context.Context, id string, d *managedIslet,
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 	defer cancel()
+	// The disk made at its creation tells which copy it stands on; the one
+	// restored takes its place over the same.
+	personal, err := d.personalReference(ctx, id, entry.ReferenceOrImage())
+	if err != nil {
+		return err
+	}
 	b, err := d.stoppedDefinition(ctx, id, diskForChange)
 	if err != nil {
 		return err
 	}
-	b.ReferenceImage = entry.ReferenceOrImage()
-	b.PersonalReference = !isletimages.Has(isletimages.Images, b.ReferenceImage)
+	b.ReferenceImage, b.PersonalReference = entry.ReferenceOrImage(), personal
 	b.Capacity = manifest.Disk.Capacity
 	b.Argument = string(argument)
 	response, err := callVault(ctx, &vaultv1.Request{

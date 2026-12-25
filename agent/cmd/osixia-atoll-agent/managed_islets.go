@@ -22,7 +22,6 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/accounts"
 	"github.com/osixia/atoll/agent/internal/envlist"
-	"github.com/osixia/atoll/agent/internal/isletimages"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	"github.com/osixia/atoll/agent/internal/personaldir"
 	"github.com/osixia/atoll/agent/internal/sysvm"
@@ -1095,7 +1094,11 @@ func withManagedIslets(
 			ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 			defer cancel()
 			reference := entry.ReferenceOrImage()
-			personal := !isletimages.Has(isletimages.Images, reference)
+			personal, err := domain.personalReference(ctx, request.Environment, reference)
+			if err != nil {
+				log.Printf("managed islet %s: reset: %v", request.Environment, err)
+				return &agentv1.Response{Error: resetReferenceRefusal(err)}
+			}
 			if _, err := domain.backupWith(ctx, request.Environment, "reset", "", 0, reference, personal, 0); err != nil {
 				return &agentv1.Response{Error: err.Error()}
 			}

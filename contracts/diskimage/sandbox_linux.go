@@ -15,6 +15,12 @@ import (
 const inspectChild = "OSIXIA_ATOLL_INSPECT_CHILD"
 const inspectEdit = "OSIXIA_ATOLL_INSPECT_EDIT"
 const inspectConvert = "OSIXIA_ATOLL_INSPECT_CONVERT"
+
+// maxConvertParents bounds the files a conversion may read under its disk:
+// those of the longest chain an islet starts on (isletdomain), each kept in
+// two places at most.
+const maxConvertParents = 96
+
 const inspectParents = "OSIXIA_ATOLL_INSPECT_PARENTS"
 const inspectOutputLimit = "OSIXIA_ATOLL_INSPECT_OUTPUT_LIMIT"
 
@@ -30,7 +36,7 @@ func init() {
 		parents = 0
 		err = nil
 	}
-	if err != nil || parents < 0 || parents > 40 {
+	if err != nil || parents < 0 || parents > maxConvertParents {
 		os.Exit(125)
 	}
 	output := -1
