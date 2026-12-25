@@ -56,10 +56,6 @@ func SetTimeZone(ctx context.Context, zone string) error {
 	return exec.CommandContext(ctx, "tzutil.exe", "/s", name).Run()
 }
 
-// drift is the difference from the time of the computer under which the
-// clock stays as it is: the message took a moment to arrive.
-const drift = time.Second
-
 // systemTime is SYSTEMTIME.
 type systemTime struct {
 	Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds uint16
@@ -72,7 +68,7 @@ func SetTime(_ context.Context, unixMillis int64) error {
 		return errRefused
 	}
 	want := time.UnixMilli(unixMillis).UTC()
-	if time.Until(want).Abs() < drift {
+	if time.Until(want).Abs() < Drift {
 		return nil
 	}
 	if err := enablePrivilege("SeSystemtimePrivilege"); err != nil {

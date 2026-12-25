@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/osixia/atoll/agent/internal/sysvm"
+	"github.com/osixia/atoll/contracts/clockchange"
 )
 
 // clocked is a system VM that takes the time of the computer.
@@ -18,7 +18,7 @@ type clocked interface {
 // clock is set or it resumes (ARCHITECTURE.md 11.6, « Heure »), until ctx
 // ends. Each VM gets it at its connection too: this only follows the changes.
 func (s *stack) followClock(ctx context.Context) {
-	changed, err := sysvm.ClockChanges(ctx)
+	changed, err := clockchange.Follow(ctx)
 	if err != nil {
 		log.Printf("clock: changes not followed: %v", err)
 		return

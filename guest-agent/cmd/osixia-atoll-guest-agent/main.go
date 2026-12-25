@@ -21,6 +21,7 @@ import (
 	"time"
 
 	guestagentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/guestagent/v1"
+	"github.com/osixia/atoll/guest-agent/internal/clock"
 	"github.com/osixia/atoll/guest-agent/internal/desktop"
 	"github.com/osixia/atoll/guest-agent/internal/link"
 	"github.com/osixia/atoll/guest-agent/internal/screens"
@@ -189,38 +190,15 @@ func main() {
 		}
 		keyboards <- [3]string{layout, variant, zone}
 	}
-	// The time of the computer, the last one received only: the clock of
-	// the islet stopped with a pause. The message waited meanwhile is a
-	// moment late: the time is taken again from it.
-	type clock struct {
-		unixMillis int64
-		received   time.Time
-	}
-	clocks := make(chan clock, 1)
-	session.OnClock = func(unixMillis int64) {
-		select {
-		case <-clocks:
-		default:
-		}
-		clocks <- clock{unixMillis, time.Now()}
-	}
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case c := <-clocks:
-				// The time passed since the message arrived counts, on the
-				// monotonic clock of this service.
-				now := c.unixMillis + time.Since(c.received).Milliseconds()
-				clockCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-				if err := updater.SetTime(clockCtx, now); err != nil {
-					log.Printf("time: %v", err)
-				}
-				cancel()
-			}
-		}
-	}()
+	// The time of the computer, put back when something else sets the clock
+	// of the islet.
+	keeper := clock.NewKeeper(func(ctx context.Context, unixMillis int64) error {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		return updater.SetTime(ctx, unixMillis)
+	})
+	session.OnClock = keeper.Give
+	go keeper.Run(ctx)
 	go func() {
 		for {
 			select {

@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osixia/atoll/contracts/clockchange"
 	"github.com/osixia/atoll/contracts/files"
 	"github.com/osixia/atoll/contracts/frame"
 	guestagentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/guestagent/v1"
@@ -133,6 +134,12 @@ func (g *Gateway) Run(ctx context.Context, ln *net.UnixListener) error {
 	g.mu.Unlock()
 	go func() { <-ctx.Done(); ln.Close() }()
 	go g.scan(ctx, g.GuestAgentDir)
+	clock, err := clockchange.Follow(ctx)
+	if err != nil {
+		log.Printf("clock: changes not followed: %v", err)
+	} else {
+		go g.followClock(clock)
+	}
 	if g.ManagedDir != "" && g.ManagedDir != g.GuestAgentDir {
 		go g.scan(ctx, g.ManagedDir)
 	}
@@ -643,12 +650,27 @@ func (g *Gateway) resumed(id string) {
 	}
 }
 
-// sendClock gives in the time of this computer, now. Called with g.mu held.
+// followClock gives every islet connected the time of this computer each time
+// changed tells it was set (ARCHITECTURE.md 10.6), until changed closes.
+func (g *Gateway) followClock(changed <-chan struct{}) {
+	for range changed {
+		g.mu.Lock()
+		for _, in := range g.instances {
+			g.sendClock(in)
+		}
+		g.mu.Unlock()
+	}
+}
+
+// sendClock gives in the time of this computer, now; not a time out of
+// bounds, for which the guest agent would close the connection. Called with
+// g.mu held.
 func (g *Gateway) sendClock(in *instance) {
-	if in.version < regionalVersion {
+	now := time.Now().UnixMilli()
+	if in.version < regionalVersion || !regional.ValidTime(now) {
 		return
 	}
-	if err := in.send(&guestagentv1.HostMessage{Message: &guestagentv1.HostMessage_Clock{Clock: &guestagentv1.Clock{UnixMillis: time.Now().UnixMilli()}}}); err != nil {
+	if err := in.send(&guestagentv1.HostMessage{Message: &guestagentv1.HostMessage_Clock{Clock: &guestagentv1.Clock{UnixMillis: now}}}); err != nil {
 		in.conn.Close()
 	}
 }

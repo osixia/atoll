@@ -43,10 +43,6 @@ func SetTimeZone(ctx context.Context, zone string) error {
 	return Control(ctx, timeZoneRequest(zone))
 }
 
-// drift is the difference from the time of the computer under which the
-// clock stays as it is: the message took a moment to arrive.
-const drift = time.Second
-
 // setTime sets the clock of the islet to the time of the computer, as root,
 // for the session which may not: a time within bounds, given to timedated,
 // the time synchronization of the islet being off (the bases turn it off).
@@ -55,7 +51,7 @@ func setTime(unixMillis int64) error {
 		return errRefused
 	}
 	want := time.UnixMilli(unixMillis)
-	if time.Until(want).Abs() < drift {
+	if time.Until(want).Abs() < Drift {
 		return nil
 	}
 	conn, err := dbus.ConnectSystemBus()

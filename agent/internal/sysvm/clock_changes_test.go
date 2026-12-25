@@ -1,7 +1,6 @@
 package sysvm
 
 import (
-	"context"
 	"testing"
 	"time"
 )
@@ -26,29 +25,5 @@ func TestValidClock(t *testing.T) {
 	}
 	if ValidClock(-1) || ValidClock(1<<63-1) {
 		t.Error("out of bounds accepted")
-	}
-}
-
-// Nothing is told while the clock is not set, and the channel closes at the
-// end.
-func TestClockChangesEnd(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	changed, err := ClockChanges(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-changed:
-		t.Fatal("a change told although the clock was not set")
-	case <-time.After(50 * time.Millisecond):
-	}
-	cancel()
-	select {
-	case _, open := <-changed:
-		if open {
-			t.Fatal("a change told at the end")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("still following after the end")
 	}
 }

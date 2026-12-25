@@ -26,8 +26,9 @@ func TestRegionalKeptAndChecked(t *testing.T) {
 	}
 }
 
-// The time of the computer reaches a guest agent at its connection, and
-// again when the interface tells it resumes; an older one gets none.
+// The time of the computer reaches a guest agent at its connection, again when
+// the interface tells it resumes and when the clock of the computer is set; an
+// older one gets none.
 func TestClockAtConnectionAndResume(t *testing.T) {
 	f, sock := start(t, uint32(os.Getuid()))
 	f.connectUI(t, sock)
@@ -56,8 +57,19 @@ func TestClockAtConnectionAndResume(t *testing.T) {
 	if ms := clock(); time.Since(time.UnixMilli(ms)).Abs() > time.Minute {
 		t.Fatalf("time at resume %d", ms)
 	}
+	changed := make(chan struct{}, 1)
+	changed <- struct{}{}
+	close(changed)
+	f.g.followClock(changed)
+	if ms := clock(); time.Since(time.UnixMilli(ms)).Abs() > time.Minute {
+		t.Fatalf("time once the clock is set %d", ms)
+	}
 	old := f.connected(t, "debian", 7)
 	f.uiSend(t, &gatewayv1.UiMessage{Message: &gatewayv1.UiMessage_Resumed{Resumed: &gatewayv1.Resumed{InstanceId: "debian"}}})
+	again := make(chan struct{}, 1)
+	again <- struct{}{}
+	close(again)
+	f.g.followClock(again)
 	_ = old.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
 	var m guestagentv1.HostMessage
 	if err := frame.Read(old, &m, frame.MaxGuestAgentSize, nil); err == nil && m.GetClock() != nil {
