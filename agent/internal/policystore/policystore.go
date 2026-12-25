@@ -162,12 +162,27 @@ func loadPerson(path string) (policy.Policy, error) {
 	return p, err
 }
 
-// computerKeys are the settings of the configuration of the computer.
-var computerKeys = []string{"imposed", "export", "import", "inventoryNumber", "publicName", "isolation", "updateDownloadDeferral", "updateMaxAge", "updateInstallDays", "updateCheckHours", "updateBootMinutes", "updateReturn", "adminMinutes", "updateDownloadMiB", "updateNoticeMinutes", "batteryWarning", "batteryShutdown", "bluetoothBeforeOpening", "startScreenReader", "startVoiceSpeed", "startHighContrast", "startSound", "startScreenOff", "memoryReserve", "blockedModules", "hardwareOff", "adminCodeRequired", "secureJournal", "journalRetention", "timeServers", "networkCertificate", "localAddresses"}
+// computerKeys are the settings of the configuration of the computer, by
+// the contract itself: one missing from a list kept by hand would be left
+// out as unknown, with what it imposes.
+var computerKeys = settingNames(reflect.TypeFor[policy.Computer]())
+
+// settingNames gives the JSON names of the fields of a document.
+func settingNames(t reflect.Type) []string {
+	var names []string
+	for f := range t.Fields() {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
 
 // loadComputer reads the configuration of the computer strictly; a file
-// written before keeps the settings the computer still has alone, the others
-// left out, said, rather than refuse the start.
+// with settings this version does not know, a later one having written them,
+// keeps all those it knows, the others left out, said, rather than refuse
+// the start (ARCHITECTURE.md 13.3). One it knows but whose value it refuses
+// is never left out: the file is refused.
 func loadComputer(path string) (policy.Computer, error) {
 	c, err := policy.LoadComputer(path)
 	if err == nil {
