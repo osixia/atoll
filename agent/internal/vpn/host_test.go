@@ -174,7 +174,7 @@ func TestPortalBehindTheFirewall(t *testing.T) {
 	v.Uses = []*agentv1.Use{{Environment: HostEnvironment, Required: true}}
 	p := l.Plan([]*agentv1.Vpn{v})
 	portal := p.Environments[len(p.Environments)-1]
-	if len(p.Environments) != 4 || portal.Index != fwvm.PortalIndex || !portal.Web || !portal.Local || portal.Closed || portal.Required || portal.WebNetwork != "172.16.51.0/24" {
+	if len(p.Environments) != 4 || portal.Index != fwvm.PortalIndex || !portal.Web || !portal.Local || portal.Closed || portal.Required || portal.Network != "172.16.51.0/24" {
 		t.Fatalf("portal: %v", portal)
 	}
 	if !strings.Contains(l.Rules([]*agentv1.Vpn{v}), `input iifname "at-portal" drop`) {
@@ -206,5 +206,33 @@ func TestPortalRefused(t *testing.T) {
 	s.PortalRefused = func() bool { return true }
 	if r := s.Snapshot(); !r.PortalRefused || r.EnvironmentTaps[PortalEnvironment] != "" || !slices.Contains(s.cut(), PortalEnvironment) || slices.Contains(r.NoNetwork, PortalEnvironment) {
 		t.Fatalf("refused: %v %v", r.EnvironmentTaps, r.NoNetwork)
+	}
+}
+
+// The islets that may reach the local network reach that of the computer
+// alone, whoever holds its cards, followed at each change; none otherwise.
+func TestLocalNetworkOfTheComputer(t *testing.T) {
+	address := "192.168.1.20/24"
+	l := &Linux{Environments: []string{"debian", "ubuntu"}, VM: &fakeVM{handshakes: map[string]int64{}}, Firewall: &fakeFirewall{},
+		Upstream: func() ([]string, []string) { return nil, nil }}
+	l.SetLocal([]string{"debian"})
+	check := func(want string) {
+		t.Helper()
+		p := l.Plan([]*agentv1.Vpn{})
+		if e := p.Environments; !e[0].Local || e[0].Network != want || e[1].Local || e[1].Network != "" || l.LocalNetwork() != want {
+			t.Fatalf("on %q: %v", address, e)
+		}
+		if err := fwvm.Validate(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("") // nothing tells it
+	l.UplinkAddress = func() string { return address }
+	for _, network := range []struct{ address, want string }{
+		{"192.168.1.20/24", "192.168.1.0/24"}, {"10.20.30.40/16", "10.20.0.0/16"}, {"100.64.3.4/22", "100.64.0.0/22"},
+		{"10.20.30.40/8", ""}, {"203.0.113.9/24", ""}, {"", ""},
+	} {
+		address = network.address
+		check(network.want)
 	}
 }

@@ -67,7 +67,11 @@ type State struct {
 	// Uplink is what the tunnels depend on: it changes when the computer
 	// joins another network, gets another address or gets out after a
 	// portal.
-	Uplink       string
+	Uplink string
+	// Address is the address of the card it goes out by, as a prefix, by
+	// cable or Wi-Fi alone: another kind (a modem, the VPN of the computer)
+	// has no local network.
+	Address      string
 	connectivity uint32
 	ssid         string
 }
@@ -125,6 +129,13 @@ func (w *Watcher) Medium() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.state.Medium
+}
+
+// Address is State.Address of the last reading.
+func (w *Watcher) Address() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.state.Address
 }
 
 // Diagnosis is State.Diagnosis of the last reading.
@@ -524,7 +535,9 @@ func state(ctx context.Context, conn *dbus.Conn, nm map[string]dbus.Variant, car
 	if path := value[dbus.ObjectPath](active, "Ip4Config"); path != "" && path != "/" {
 		if ip4, err := getAll(ctx, conn, path, nmIP4); err == nil {
 			gateway = value[string](ip4, "Gateway")
-			addresses = addressesOf(value[[]map[string]dbus.Variant](ip4, "AddressData"))
+			data := value[[]map[string]dbus.Variant](ip4, "AddressData")
+			addresses = addressesOf(data)
+			s.Address = localAddress(s.Medium, data)
 			resolvers = addressesOf(value[[]map[string]dbus.Variant](ip4, "NameserverData"))
 		}
 	}
@@ -536,6 +549,14 @@ func state(ctx context.Context, conn *dbus.Conn, nm map[string]dbus.Variant, car
 	}
 	s.Uplink = fmt.Sprint(primary, s.Medium, addresses, gateway, resolvers, connectivity)
 	return s
+}
+
+// localAddress is State.Address, from the addresses of the connection.
+func localAddress(medium string, data []map[string]dbus.Variant) string {
+	if medium == "" || len(data) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s/%d", value[string](data[0], "address"), value[uint32](data[0], "prefix"))
 }
 
 func addressesOf(data []map[string]dbus.Variant) []string {

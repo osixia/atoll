@@ -33,8 +33,9 @@ const (
 	dnsRule  = "16099"
 )
 
-// Private are the addresses of local networks, which an environment
-// reaches only if it may reach the local network: private, shared, link
+// Private are the addresses of local networks, of which an environment
+// reaches those of the network the computer is on alone, if it may reach the
+// local network, and no other: private, shared, link
 // local and multicast, and the range of the network VM toward tayga, whose
 // addresses lead to the resolvers of a network that offers only IPv6
 // (ARCHITECTURE.md 11.6.3).
@@ -226,8 +227,8 @@ func (g *Gate) Rules(plan *fwvmv1.Plan) string {
 		// such as 8004: any TCP port there.
 		if e != nil && e.Web {
 			rule("forward iifname %q meta l4proto != tcp drop", tap)
-			if e.WebNetwork != "" {
-				rule("forward iifname %q ip daddr != %s tcp dport != { 80, 443 } drop", tap, e.WebNetwork)
+			if e.Network != "" {
+				rule("forward iifname %q ip daddr != %s tcp dport != { 80, 443 } drop", tap, e.Network)
 			} else {
 				rule("forward iifname %q tcp dport != { 80, 443 } drop", tap)
 			}
@@ -279,8 +280,15 @@ func (g *Gate) Rules(plan *fwvmv1.Plan) string {
 					rule("forward oifname %q ip saddr %s drop", tap, p)
 				}
 				// Outside its tunnels, the Internet only, unless it may
-				// reach the local network: its printers, storage and box.
-				if !e.Local {
+				// reach the local network: its printers, storage and box,
+				// on the network the computer is on alone, never another
+				// private address behind it. The captive portal VM, kept to
+				// the web above, goes to the web everywhere.
+				switch {
+				case e.Local && e.Web:
+				case e.Local && e.Network != "":
+					rule("forward iifname %q ip daddr %s ip daddr != %s drop", tap, Private, e.Network)
+				default:
 					rule("forward iifname %q ip daddr %s drop", tap, Private)
 				}
 				if g.Uplink != "" {

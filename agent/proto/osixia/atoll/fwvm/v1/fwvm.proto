@@ -98,19 +98,20 @@ message Environment {
   // Where its names are asked, the most specific domain first; a name no
   // route takes goes to the resolvers, unless the environment is required.
   repeated DnsRoute dns = 6;
-  // Local: outside its tunnels, it reaches the private addresses of the
-  // local network too, not the Internet only.
+  // Local: outside its tunnels, it reaches the devices of the local network
+  // too, not the Internet only: the private addresses of network, none
+  // without it. With web, every private address.
   bool local = 7;
   // Direct: addresses and ports, UDP, it reaches outside its tunnels even
   // when required or closed, such as the time servers of the computer.
   repeated string direct = 8;
-  // Web: outside the VM, only TCP, 80 and 443, any port on web_network,
+  // Web: outside the VM, only TCP, 80 and 443, any port on network,
   // besides the DHCP and DNS of the VM; for the captive portal VM
   // (ARCHITECTURE.md 9.4).
   bool web = 9;
-  // The network of the Wi-Fi or cable in use, a prefix (fwvm.LocalNetwork),
-  // empty when it has none that fits.
-  string web_network = 10;
+  // With local or web, the network of the Wi-Fi or cable in use, a prefix
+  // (fwvm.LocalNetwork), empty when it has none that fits.
+  string network = 10;
   // Destinations of its connections reached directly by the network, not
   // through the VPN VM: the computer is proved on the network they lead to
   // (ARCHITECTURE.md 9.2).

@@ -74,8 +74,8 @@ func Validate(p *fwvmv1.Plan) error {
 			return fmt.Errorf("environment %d", e.Index)
 		}
 		seen[e.Index] = true
-		if e.WebNetwork != "" && (!e.Web || LocalNetwork(e.WebNetwork) != e.WebNetwork) {
-			return errors.New("web network")
+		if e.Network != "" && (!e.Web && !e.Local || LocalNetwork(e.Network) != e.Network) {
+			return errors.New("local network")
 		}
 		if len(e.Open)+len(e.Shut)+len(e.Internal) > MaxPrefixes || len(e.Dns) > maxRoutes || len(e.Direct) > maxDirect || len(e.Probes) > maxProbes {
 			return fmt.Errorf("environment %d: too many destinations", e.Index)
@@ -196,8 +196,10 @@ func Withdrawn(p *fwvmv1.Plan) *fwvmv1.Plan {
 	return p
 }
 
-// privateNetworks are where a local network may be.
-var privateNetworks = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")}
+// privateNetworks are where a local network may be: the private networks,
+// and the range operators share between their subscribers, which phones and
+// organisations give too.
+var privateNetworks = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("100.64.0.0/10")}
 
 // within tells whether prefix is IPv4 and within one of networks.
 func within(prefix netip.Prefix, networks []netip.Prefix) bool {
@@ -214,7 +216,7 @@ func within(prefix netip.Prefix, networks []netip.Prefix) bool {
 // which organisations use too: where a page proving the presence at the
 // office may be, never on the Internet (ARCHITECTURE.md 9.2).
 func Private(prefix netip.Prefix) bool {
-	return within(prefix, append(slices.Clone(privateNetworks), netip.MustParsePrefix("100.64.0.0/10")))
+	return within(prefix, privateNetworks)
 }
 
 // Internal tells whether prefix may be reached directly at the office: any
@@ -229,10 +231,11 @@ func Internal(prefix netip.Prefix) bool {
 	return !within(prefix, []netip.Prefix{netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("224.0.0.0/4")})
 }
 
-// LocalNetwork is the network of address, a prefix the network itself gives,
-// when the captive portal VM may reach any port of it: private and of 65536
-// addresses at most, or a network could open all of Internet, or a whole
-// private range, by what it announces. Empty otherwise.
+// LocalNetwork is the network of address, a prefix the network itself gives
+// or the person typed, when an environment may reach its devices, and the
+// captive portal VM any port of it: private and of 65536 addresses at most,
+// or a network could open all of Internet, or a whole private range, by what
+// it announces (ARCHITECTURE.md 11.6.3). Empty otherwise.
 func LocalNetwork(address string) string {
 	p, err := netip.ParsePrefix(address)
 	if err != nil || !p.Addr().Is4() || p.Bits() < 16 {
@@ -280,7 +283,7 @@ func widensEnvironment(f, n *fwvmv1.Environment) bool {
 		// Nothing passed but its exceptions, which stay.
 		return allIn(f.Direct, n.Direct) && allIn(f.Probes, n.Probes) && sameRoutes(f.Dns, n.Dns, true)
 	}
-	if n.Closed || n.Required && !f.Required || f.Local && !n.Local || f.Web != n.Web || f.WebNetwork != n.WebNetwork {
+	if n.Closed || n.Required && !f.Required || f.Local && !n.Local || f.Web != n.Web || f.Network != n.Network {
 		return false
 	}
 	// Open destinations stay open; shut ones may open; internal ones stay.

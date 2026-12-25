@@ -1639,8 +1639,11 @@ message Response {
   repeated string usb_unreadable = 11;
   // The part of the file read (ACTION_USB_READ), empty at its end.
   bytes usb_data = 24;
-  // The environments that reach the local network.
+  // The environments that reach the devices of the network the computer is
+  // on; none of them does while local_network_closed: no network, or one
+  // unknown, too large or not private (ARCHITECTURE.md 11.6.3).
   repeated string local_network = 12;
+  bool local_network_closed = 341;
   // The islets whose network is cut, by the person or by the policy.
   repeated string no_network = 48;
   // The archipelagos that apply, those of the person.

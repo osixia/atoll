@@ -29,6 +29,7 @@ import { IsletAlert } from '@/components/islet-destinations';
 import { IsletWhere, OpenFailedNotice } from '@/components/islet-status';
 import { EnvironmentVPNs } from '@/components/vpn-management';
 import { InternetItem } from '@/components/mini-connection';
+import { online } from '@/components/network-control';
 import { AdvancedSection } from '@/components/advanced-settings';
 import { IsletAllotmentSettings } from '@/components/islet-allotment';
 import { IsletShareCard } from '@/components/share-card';
@@ -136,16 +137,19 @@ function Media({id, name, on, state, busy, run}: {id: string; name: string; on: 
   </section>;
 }
 
-// Whether the environment reaches the devices of the local network, its
-// printers and storage, or the Internet only, outside its connections; the
-// agent decides and keeps it (ARCHITECTURE.md 9). An environment that goes
+// Whether the environment reaches the devices of the network this computer
+// is on, its printers and storage, or the Internet only, outside its
+// connections; the agent decides and keeps it (ARCHITECTURE.md 9). An environment that goes
 // nowhere outside its connections has no direct access to need it.
-function LocalNetwork({id, name, on, state, busy, run}: {id: string; name: string; on: boolean; state: State; busy: boolean; run: Run}) {
+export function LocalNetwork({id, name, on, state, busy, run}: {id: string; name: string; on: boolean; state: State; busy: boolean; run: Run}) {
   const vpn = state.vpn;
   if (!vpn?.available || !on || vpn.tunnelsOnly?.includes(id)) return null;
   const forbidden = isletForbidden(state, id, 'localNetwork');
   const local = (vpn.localNetwork?.includes(id) ?? false) && !forbidden;
-  return <SettingsRow icon={<Printer/>} title="Appareils du réseau local" description={local ? `${name} peut joindre l’imprimante, le stockage et les autres appareils du réseau de cet ordinateur.` : forbidden ? `Interdit ${setBy(state, 'islets')} : ${name} n’accède qu’à Internet.` : `${name} n’accède qu’à Internet, pas aux appareils du réseau de cet ordinateur.`} htmlFor={`${id}-local-network`} whole>
+  // Allowed, but not on this network; said while there is one, or while
+  // this computer cannot tell.
+  const closed = local && vpn.localNetworkClosed && (online(state) || !vpn.mediaChoice);
+  return <SettingsRow icon={<Printer/>} title="Appareils du réseau local" description={closed ? `Fermé pour le moment : le réseau de cet ordinateur est inconnu ou trop grand. ${name} n’accède qu’à Internet.` : local ? `${name} peut joindre l’imprimante, le stockage et les autres appareils du réseau de cet ordinateur.` : forbidden ? `Interdit ${setBy(state, 'islets')} : ${name} n’accède qu’à Internet.` : `${name} n’accède qu’à Internet, pas aux appareils du réseau de cet ordinateur.`} htmlFor={`${id}-local-network`} whole>
           <IsletForbidLock state={state} id={id} rule="localNetwork" what="les appareils du réseau local" busy={busy} run={run}/>
           <Switch id={`${id}-local-network`} aria-label={`Réseau local pour ${name}`} checked={local} disabled={busy || !vpn.canAssign || forbidden} onCheckedChange={next => void run(() => api().SetLocalNetwork(id, next))}/>
         </SettingsRow>;

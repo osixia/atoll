@@ -62,12 +62,12 @@ type stack struct {
 	bluetoothAllowed func() bool
 	cards            func() (whole, relayed []string)
 	onNetwork        func(*netvm.Manager)
-	// hostMedium and hostDiagnose say, from the NetworkManager of the
-	// computer (hostnm), how it is connected and what keeps a tunnel from
-	// coming up, while it keeps its cards; hostMediaChoice, that it has a
-	// NetworkManager to tell it.
-	hostMedium, hostDiagnose func() string
-	hostMediaChoice          bool
+	// hostMedium, hostDiagnose and hostAddress say, from the NetworkManager
+	// of the computer (hostnm), how it is connected, what keeps a tunnel from
+	// coming up and its address on its network, while it keeps its cards;
+	// hostMediaChoice, that it has a NetworkManager to tell it.
+	hostMedium, hostDiagnose, hostAddress func() string
+	hostMediaChoice                       bool
 	// The USB VM and the Bluetooth VM: their images and settings, the USB
 	// controllers found (controllers), failed, which tells holders a VM that
 	// keeps failing and whether the computer takes its function back, and
@@ -363,7 +363,7 @@ func (s *stack) networkToComputer(ctx context.Context) error {
 		}
 		s.driver.NetworkVM = false
 		s.driver.Medium, s.driver.Diagnose = s.hostMedium, s.hostDiagnose
-		s.driver.Upstream, s.driver.UplinkAddress = nil, nil
+		s.driver.Upstream, s.driver.UplinkAddress = nil, s.hostAddress
 		s.service.MediaChoice, s.service.HostBehind = s.hostMediaChoice, false
 		s.service.PresenceChoice = s.driver.PresenceChoice()
 		fw.Config.UplinkTo = ""

@@ -58,6 +58,9 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 		}
 		only := l.only[env]
 		e := &fwvmv1.Environment{Index: uint32(i), Local: l.local[env], Closed: l.kept(env) || l.cut[env], Required: only}
+		if e.Local {
+			e.Network = l.LocalNetwork()
+		}
 		// The names of its connections first, those of everything last.
 		var all []*fwvmv1.DnsRoute
 		for _, v := range ForEnvironment(vpns, env) {
@@ -120,9 +123,7 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 		p.Environments = append(p.Environments, &fwvmv1.Environment{Index: fwvm.PortalIndex, Closed: true})
 	} else if l.Portal {
 		e := &fwvmv1.Environment{Index: fwvm.PortalIndex, Web: true, Local: true}
-		if l.UplinkAddress != nil {
-			e.WebNetwork = fwvm.LocalNetwork(l.UplinkAddress())
-		}
+		e.Network = l.LocalNetwork()
 		p.Environments = append(p.Environments, e)
 	}
 	for _, v := range vpns {
@@ -150,6 +151,16 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 		p.Resolvers = upstreamResolvers()
 	}
 	return p
+}
+
+// LocalNetwork is the network the computer is on, whose devices the
+// environments that may reach the local network reach (ARCHITECTURE.md
+// 11.6.3); empty while unknown, or when it is not one that fits.
+func (l *Linux) LocalNetwork() string {
+	if l.UplinkAddress == nil {
+		return ""
+	}
+	return fwvm.LocalNetwork(l.UplinkAddress())
 }
 
 // PortalEnvironment names the captive portal VM among the taps given to

@@ -159,8 +159,9 @@ export interface USBFiles { files: USBFile[]; unreadable: string[] }
 // empty keeps the password osixia-atoll-agent has.
 export interface VPNInput extends Omit<VPNConfig, 'uses'> { privateKey: string; presharedKey: string; usbFile: USBFile | null; newPlace?: string; network?: PlaceInput; ikev2Password?: string }
 // hostNetwork: the computer itself may use the connections, as the environment hostEnvironment.
+// localNetworkClosed: no environment of localNetwork reaches it for now, the network of this computer being none, unknown or too large.
 // mediaChoice: an environment may be kept from the network while the computer is connected by cable (noWired) or by Wi-Fi (noWifi); medium is how it is connected.
-export interface VPNState { available: boolean; error: string; canManage: boolean; canAssign: boolean; canConnect: boolean; configs: VPNConfig[]; places?: PlaceConfig[]; localNetwork?: string[]; tunnelsOnly?: string[]; hostNetwork?: boolean; mediaChoice?: boolean; noWired?: string[]; noWifi?: string[]; medium?: '' | 'wired' | 'wifi'; presenceChoice?: boolean; computer?: ComputerNetwork }
+export interface VPNState { available: boolean; error: string; canManage: boolean; canAssign: boolean; canConnect: boolean; configs: VPNConfig[]; places?: PlaceConfig[]; localNetwork?: string[]; localNetworkClosed?: boolean; tunnelsOnly?: string[]; hostNetwork?: boolean; mediaChoice?: boolean; noWired?: string[]; noWifi?: string[]; medium?: '' | 'wired' | 'wifi'; presenceChoice?: boolean; computer?: ComputerNetwork }
 // The private network of the computer itself, from its configuration: the
 // public key of the computer to register on its server, its address in the
 // tunnel, empty while it waits, and its state. certificate, of IPsec/IKEv2,

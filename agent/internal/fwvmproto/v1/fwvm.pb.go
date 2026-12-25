@@ -481,19 +481,20 @@ type Environment struct {
 	// Where its names are asked, the most specific domain first; a name no
 	// route takes goes to the resolvers, unless the environment is required.
 	Dns []*DnsRoute `protobuf:"bytes,6,rep,name=dns,proto3" json:"dns,omitempty"`
-	// Local: outside its tunnels, it reaches the private addresses of the
-	// local network too, not the Internet only.
+	// Local: outside its tunnels, it reaches the devices of the local network
+	// too, not the Internet only: the private addresses of network, none
+	// without it. With web, every private address.
 	Local bool `protobuf:"varint,7,opt,name=local,proto3" json:"local,omitempty"`
 	// Direct: addresses and ports, UDP, it reaches outside its tunnels even
 	// when required or closed, such as the time servers of the computer.
 	Direct []string `protobuf:"bytes,8,rep,name=direct,proto3" json:"direct,omitempty"`
-	// Web: outside the VM, only TCP, 80 and 443, any port on web_network,
+	// Web: outside the VM, only TCP, 80 and 443, any port on network,
 	// besides the DHCP and DNS of the VM; for the captive portal VM
 	// (ARCHITECTURE.md 9.4).
 	Web bool `protobuf:"varint,9,opt,name=web,proto3" json:"web,omitempty"`
-	// The network of the Wi-Fi or cable in use, a prefix (fwvm.LocalNetwork),
-	// empty when it has none that fits.
-	WebNetwork string `protobuf:"bytes,10,opt,name=web_network,json=webNetwork,proto3" json:"web_network,omitempty"`
+	// With local or web, the network of the Wi-Fi or cable in use, a prefix
+	// (fwvm.LocalNetwork), empty when it has none that fits.
+	Network string `protobuf:"bytes,10,opt,name=network,proto3" json:"network,omitempty"`
 	// Destinations of its connections reached directly by the network, not
 	// through the VPN VM: the computer is proved on the network they lead to
 	// (ARCHITECTURE.md 9.2).
@@ -601,9 +602,9 @@ func (x *Environment) GetWeb() bool {
 	return false
 }
 
-func (x *Environment) GetWebNetwork() string {
+func (x *Environment) GetNetwork() string {
 	if x != nil {
-		return x.WebNetwork
+		return x.Network
 	}
 	return ""
 }
@@ -756,7 +757,7 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	"presenceMsJ\x04\b\x04\x10\x05R\aservers\"<\n" +
 	"\x06Server\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
-	"\x06source\x18\x02 \x01(\tR\x06source\"\xd8\x02\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\"\xd1\x02\n" +
 	"\vEnvironment\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x16\n" +
 	"\x06closed\x18\x02 \x01(\bR\x06closed\x12\x1a\n" +
@@ -766,10 +767,9 @@ const file_osixia_atoll_fwvm_v1_fwvm_proto_rawDesc = "" +
 	"\x03dns\x18\x06 \x03(\v2\x1e.osixia.atoll.fwvm.v1.DnsRouteR\x03dns\x12\x14\n" +
 	"\x05local\x18\a \x01(\bR\x05local\x12\x16\n" +
 	"\x06direct\x18\b \x03(\tR\x06direct\x12\x10\n" +
-	"\x03web\x18\t \x01(\bR\x03web\x12\x1f\n" +
-	"\vweb_network\x18\n" +
-	" \x01(\tR\n" +
-	"webNetwork\x12\x1a\n" +
+	"\x03web\x18\t \x01(\bR\x03web\x12\x18\n" +
+	"\anetwork\x18\n" +
+	" \x01(\tR\anetwork\x12\x1a\n" +
 	"\binternal\x18\v \x03(\tR\binternal\x12\x16\n" +
 	"\x06probes\x18\f \x03(\tR\x06probes\x12\x10\n" +
 	"\x03nts\x18\r \x03(\tR\x03nts\"\x9a\x01\n" +

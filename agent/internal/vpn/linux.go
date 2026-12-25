@@ -83,7 +83,8 @@ type Linux struct {
 	// VM, for development only (uplinkRules).
 	ExtraLinks []string
 	// UplinkAddress gives the address the network gives the computer, as a
-	// prefix; empty while it has none.
+	// prefix; empty while it has none. Nil when nothing tells it: the
+	// computer keeps its cards without NetworkManager.
 	UplinkAddress func() string
 	// Upstream gives the resolvers and the time servers of the network.
 	Upstream func() (resolvers, ntp []string)

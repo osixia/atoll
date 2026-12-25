@@ -5,7 +5,7 @@ import { act } from 'react';
 import { render } from '@/test/dom';
 import { api, type EnvironmentStatus, type State } from '@/bridge';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { EnvironmentPage, IsletGraphics3D } from '@/components/pages/environment';
+import { EnvironmentPage, IsletGraphics3D, LocalNetwork } from '@/components/pages/environment';
 
 const id = 'islet-00000001';
 const base = {
@@ -134,5 +134,29 @@ test('3D is optional on supported islets and a global ban takes precedence over 
     view.rerender(row(false, {isletGraphics3d: 'on', isletPolicies: {[id]: {...base.isletPolicies![id], graphics3d: false, imposed: ['graphics3d']}}}));
     assert.equal(toggle()?.disabled, true);
     assert.match(text(), /par l’administrateur/);
+  } finally { view.unmount(); }
+});
+
+test('the devices of the local network say when this network keeps them closed', () => {
+  const row = (vpn: object, connected = true) => {
+    const state = {...base, ethernet: [{connected}], networks: [], wifiRadio: {enabled: false}, vpn: {available: true, canAssign: true, mediaChoice: true, localNetwork: [id], ...vpn}} as unknown as State;
+    return <TooltipProvider><LocalNetwork id={id} name="Travail" on state={state} busy={false} run={action => action()}/></TooltipProvider>;
+  };
+  const view = render(row({}));
+  try {
+    assert.match(text(), /Travail peut joindre l’imprimante/);
+    view.rerender(row({localNetworkClosed: true}));
+    assert.match(text(), /Fermé pour le moment : le réseau de cet ordinateur est inconnu ou trop grand/);
+    assert.doesNotMatch(text(), /peut joindre/);
+    // Its choice is kept, for the next network.
+    assert.equal(document.querySelector('[role="switch"]')?.getAttribute('aria-checked'), 'true');
+    // Without any network, there is nothing to explain, unless this computer
+    // cannot tell.
+    view.rerender(row({localNetworkClosed: true}, false));
+    assert.doesNotMatch(text(), /Fermé pour le moment/);
+    view.rerender(row({localNetworkClosed: true, mediaChoice: false}, false));
+    assert.match(text(), /Fermé pour le moment/);
+    view.rerender(row({localNetworkClosed: true, localNetwork: []}));
+    assert.match(text(), /n’accède qu’à Internet, pas aux appareils/);
   } finally { view.unmount(); }
 });

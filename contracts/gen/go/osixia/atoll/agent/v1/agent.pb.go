@@ -6896,8 +6896,11 @@ type Response struct {
 	UsbUnreadable []string `protobuf:"bytes,11,rep,name=usb_unreadable,json=usbUnreadable,proto3" json:"usb_unreadable,omitempty"`
 	// The part of the file read (ACTION_USB_READ), empty at its end.
 	UsbData []byte `protobuf:"bytes,24,opt,name=usb_data,json=usbData,proto3" json:"usb_data,omitempty"`
-	// The environments that reach the local network.
-	LocalNetwork []string `protobuf:"bytes,12,rep,name=local_network,json=localNetwork,proto3" json:"local_network,omitempty"`
+	// The environments that reach the devices of the network the computer is
+	// on; none of them does while local_network_closed: no network, or one
+	// unknown, too large or not private (ARCHITECTURE.md 11.6.3).
+	LocalNetwork       []string `protobuf:"bytes,12,rep,name=local_network,json=localNetwork,proto3" json:"local_network,omitempty"`
+	LocalNetworkClosed bool     `protobuf:"varint,341,opt,name=local_network_closed,json=localNetworkClosed,proto3" json:"local_network_closed,omitempty"`
 	// The islets whose network is cut, by the person or by the policy.
 	NoNetwork []string `protobuf:"bytes,48,rep,name=no_network,json=noNetwork,proto3" json:"no_network,omitempty"`
 	// The archipelagos that apply, those of the person.
@@ -7317,6 +7320,13 @@ func (x *Response) GetLocalNetwork() []string {
 		return x.LocalNetwork
 	}
 	return nil
+}
+
+func (x *Response) GetLocalNetworkClosed() bool {
+	if x != nil {
+		return x.LocalNetworkClosed
+	}
+	return false
 }
 
 func (x *Response) GetNoNetwork() []string {
@@ -13052,7 +13062,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\x8c:\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xbf:\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -13070,7 +13080,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	" \x01(\tR\ausbLogo\x12%\n" +
 	"\x0eusb_unreadable\x18\v \x03(\tR\rusbUnreadable\x12\x19\n" +
 	"\busb_data\x18\x18 \x01(\fR\ausbData\x12#\n" +
-	"\rlocal_network\x18\f \x03(\tR\flocalNetwork\x12\x1d\n" +
+	"\rlocal_network\x18\f \x03(\tR\flocalNetwork\x121\n" +
+	"\x14local_network_closed\x18\xd5\x02 \x01(\bR\x12localNetworkClosed\x12\x1d\n" +
 	"\n" +
 	"no_network\x180 \x03(\tR\tnoNetwork\x12G\n" +
 	"\farchipelagos\x181 \x01(\v2#.osixia.atoll.agent.v1.ArchipelagosR\farchipelagos\x12(\n" +

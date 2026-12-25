@@ -93,3 +93,28 @@ func TestForbidden(t *testing.T) {
 		}
 	}
 }
+
+// The local network of the islets is that of the cable or the Wi-Fi alone,
+// followed at each reading.
+func TestLocalAddress(t *testing.T) {
+	data := []map[string]dbus.Variant{{"address": dbus.MakeVariant("192.168.1.20"), "prefix": dbus.MakeVariant(uint32(24))}, {"address": dbus.MakeVariant("10.1.2.3"), "prefix": dbus.MakeVariant(uint32(16))}}
+	for medium, want := range map[string]string{netvm.Wired: "192.168.1.20/24", netvm.WiFi: "192.168.1.20/24", "": ""} {
+		if got := localAddress(medium, data); got != want {
+			t.Errorf("%q: %q", medium, got)
+		}
+	}
+	if localAddress(netvm.Wired, nil) != "" {
+		t.Error("an address without any")
+	}
+	changes := 0
+	w := Watcher{Changed: func(bool) { changes++ }}
+	w.set(State{Uplink: "home", Address: "192.168.1.20/24"})
+	w.set(State{Uplink: "home", Address: "192.168.1.20/16"})
+	if changes != 2 || w.Address() != "192.168.1.20/16" {
+		t.Fatalf("not followed: %d changes, %q", changes, w.Address())
+	}
+	w.set(State{})
+	if w.Address() != "" {
+		t.Fatal("kept once disconnected")
+	}
+}

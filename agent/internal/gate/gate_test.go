@@ -115,10 +115,14 @@ func TestPlanRoute(t *testing.T) {
 func TestLocalNetwork(t *testing.T) {
 	g := &Gate{Links: Indices(2), Uplink: "at-fwu"}
 	p := plan()
-	p.Environments[0].Local = true
+	p.Environments[0].Local, p.Environments[0].Network = true, "192.168.1.0/24"
 	rules := g.Rules(p)
-	if strings.Contains(rules, `forward iifname "at-env0" ip daddr { 10.0.0.0/8`) {
-		t.Error("environment 0 may reach the local network, yet it is refused")
+	// Of the private addresses, those of the network the computer is on
+	// alone.
+	only := `forward iifname "at-env0" ip daddr ` + Private + ` ip daddr != 192.168.1.0/24 drop`
+	if drop := strings.Index(rules, only); drop < 0 || drop > strings.Index(rules, `forward iifname "at-env0" oifname "at-fwu" accept`) ||
+		strings.Contains(rules, `forward iifname "at-env0" ip daddr `+Private+` drop`) {
+		t.Errorf("environment 0 not kept to the network of the computer:\n%s", rules)
 	}
 	// Environment 1 reaches its tunnel, a private network, but not the local
 	// network.
@@ -126,6 +130,11 @@ func TestLocalNetwork(t *testing.T) {
 	tunnel := strings.Index(rules, `forward iifname "at-env1" oifname "at-vpnc" ip daddr 10.9.0.0/24 accept`)
 	if local < 0 || tunnel < 0 || tunnel > local {
 		t.Errorf("environment 1: tunnel at %d, local network refused at %d", tunnel, local)
+	}
+	// None that fits: closed.
+	p.Environments[0].Network = ""
+	if !strings.Contains(g.Rules(p), `forward iifname "at-env0" ip daddr `+Private+` drop`) {
+		t.Error("environment 0 reaches private addresses on an unknown network")
 	}
 }
 
@@ -164,7 +173,7 @@ func TestDirectExceptions(t *testing.T) {
 // The captive portal VM reaches the web alone, and the local network.
 func TestWebOnly(t *testing.T) {
 	p := plan()
-	p.Environments = append(p.Environments, &fwvmv1.Environment{Index: 3, Web: true, Local: true, WebNetwork: "172.16.51.0/24"})
+	p.Environments = append(p.Environments, &fwvmv1.Environment{Index: 3, Web: true, Local: true, Network: "172.16.51.0/24"})
 	rules := (&Gate{Links: Indices(4), Uplink: "at-fwu"}).Rules(p)
 	for _, want := range []string{
 		`forward iifname "at-env3" meta l4proto != tcp drop`,
@@ -178,8 +187,12 @@ func TestWebOnly(t *testing.T) {
 	if strings.Contains(rules, `forward iifname "at-env0" ip daddr != 172.16.51.0/24`) {
 		t.Error("an environment kept to the web")
 	}
+	// The web everywhere, the local network included.
+	if strings.Contains(rules, `forward iifname "at-env3" ip daddr `+Private) {
+		t.Error("a page of the local network refused to the captive portal VM")
+	}
 	// No network that fits: 80 and 443 alone, everywhere.
-	p.Environments[len(p.Environments)-1].WebNetwork = ""
+	p.Environments[len(p.Environments)-1].Network = ""
 	rules = (&Gate{Links: Indices(4), Uplink: "at-fwu"}).Rules(p)
 	if !strings.Contains(rules, `forward iifname "at-env3" tcp dport != { 80, 443 } drop`) {
 		t.Errorf("no limit in\n%s", rules)

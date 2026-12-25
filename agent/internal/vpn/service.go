@@ -444,6 +444,9 @@ func (s *Service) snapshot() *agentv1.Response {
 	r.PresenceChoice = s.PresenceChoice
 	r.RunningKnown = s.runningKnown
 	r.LocalNetwork = s.localNetwork()
+	if d, ok := s.driver.(interface{ LocalNetwork() string }); ok {
+		r.LocalNetworkClosed = d.LocalNetwork() == ""
+	}
 	r.TunnelsOnly = s.tunnelsOnly()
 	r.NoNetwork = s.noNetwork()
 	r.MediaChoice, r.NoWired, r.NoWifi = s.MediaChoice, s.noWired(), s.noWifi()

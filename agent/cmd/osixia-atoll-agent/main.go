@@ -798,7 +798,7 @@ func main() {
 	hostHasNM := holders.ComputerFiles{Root: "/"}.NetworkManager()
 	if networkVM == nil && hostHasNM {
 		service.MediaChoice = true
-		driver.Medium, driver.Diagnose = hostNetwork.Medium, hostNetwork.Diagnosis
+		driver.Medium, driver.Diagnose, driver.UplinkAddress = hostNetwork.Medium, hostNetwork.Diagnosis, hostNetwork.Address
 	}
 	// Initial rules and taps must exist before any guest socket or user API.
 	if err := driver.Apply(ctx, nil); err != nil {
@@ -821,7 +821,8 @@ func main() {
 		netImage: *netImage, netStore: *netStore, rules: func() netvm.Rules { return netRules() }, bluetoothAllowed: bluetoothAllowed,
 		usbImage: *usbImage, usbDevices: *usbDevices, uid: served.uid, btImage: *btImage, btStore: *btStore, iso: mode == holders.ISO}
 	if hostHasNM {
-		vms.hostMedium, vms.hostDiagnose, vms.hostMediaChoice = hostNetwork.Medium, hostNetwork.Diagnosis, true
+		vms.hostMedium, vms.hostDiagnose, vms.hostAddress = hostNetwork.Medium, hostNetwork.Diagnosis, hostNetwork.Address
+		vms.hostMediaChoice = true
 	}
 	// A space opened or closed, the configuration of the computer changed:
 	// what passes from the USB changes at once. The lid closed: the first

@@ -38,7 +38,8 @@ func TestLocalNetwork(t *testing.T) {
 		"10.1.2.3/30":      "10.1.2.0/30",
 		"10.1.2.3/8":       "",
 		"8.8.8.8/24":       "",
-		"100.64.0.1/24":    "",
+		"100.64.0.1/24":    "100.64.0.0/24",
+		"100.64.0.1/10":    "",
 		"169.254.1.1/24":   "",
 		"0.0.0.0/0":        "",
 		"172.32.0.1/24":    "",
@@ -52,16 +53,26 @@ func TestLocalNetwork(t *testing.T) {
 	}
 }
 
-// A web network only as LocalNetwork gives it, on the web only.
-func TestValidateWebNetwork(t *testing.T) {
-	for network, want := range map[string]bool{"172.16.51.0/24": true, "172.16.51.101/24": false, "8.8.8.0/24": false, "0.0.0.0/0": false} {
-		p := &fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 0, Web: true, WebNetwork: network}}}
-		if err := Validate(p); (err == nil) != want {
-			t.Errorf("%s: %v", network, err)
+// A local network only as LocalNetwork gives it, for an environment that
+// reaches it or the captive portal VM only.
+func TestValidateLocalNetwork(t *testing.T) {
+	for network, want := range map[string]bool{"172.16.51.0/24": true, "172.16.51.101/24": false, "8.8.8.0/24": false, "0.0.0.0/0": false, "10.0.0.0/8": false} {
+		for _, e := range []*fwvmv1.Environment{{Web: true}, {Local: true}} {
+			e.Network = network
+			if err := Validate(&fwvmv1.Plan{Environments: []*fwvmv1.Environment{e}}); (err == nil) != want {
+				t.Errorf("%s: %v", network, err)
+			}
 		}
 	}
-	if Validate(&fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 0, WebNetwork: "172.16.51.0/24"}}}) == nil {
-		t.Error("a web network outside the web")
+	if Validate(&fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Index: 0, Network: "172.16.51.0/24"}}}) == nil {
+		t.Error("a local network given to an environment that does not reach it")
+	}
+	// Another network takes the former one away.
+	at := func(network string) *fwvmv1.Plan {
+		return &fwvmv1.Plan{Environments: []*fwvmv1.Environment{{Local: true, Network: network}}}
+	}
+	if Widens(at("192.168.1.0/24"), at("192.168.2.0/24")) || Widens(at("192.168.1.0/24"), at("")) || !Widens(at("192.168.1.0/24"), at("192.168.1.0/24")) {
+		t.Error("a change of network not seen as one")
 	}
 }
 
