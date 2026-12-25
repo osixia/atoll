@@ -75,7 +75,7 @@ func (m *managedIslets) freeze(ctx context.Context, id string, d *managedIslet, 
 	defer roots.Close()
 	images := isletimages.Images
 	if personal {
-		images = roots.Images()
+		images = personalImages(space)
 	}
 	manifest, err := isletimages.ReadMetadata(images, reference, "manifest.json", 64<<10)
 	if err != nil {
@@ -115,6 +115,13 @@ func diskWritten(owner, id string) (uint64, error) {
 		return 0, errors.New("invalid islet disk")
 	}
 	return uint64(st.Blocks) * 512, nil
+}
+
+// personalImages are the personal images kept in space, to read what stands
+// beside them: isletimages.ReadMetadata follows no link, not even that of a
+// descriptor (isletimages.Private.Images), which is for what is written.
+func personalImages(space string) string {
+	return filepath.Join(space, "islets", "references", "images")
 }
 
 // allowCopy lets the copy over the frozen image print, just made of the
@@ -205,11 +212,12 @@ func (m *managedIslets) discardFrozen(person, print string, used func(string) bo
 		return err
 	}
 	defer roots.Close()
-	if _, err := isletimages.ReadMetadata(roots.Images(), print, isletimages.FrozenFile, 4096); err != nil {
+	images := personalImages(space)
+	if _, err := isletimages.ReadMetadata(images, print, isletimages.FrozenFile, 4096); err != nil {
 		return errors.New("not a frozen image")
 	}
 	for _, other := range isletimages.List(roots.Images()) {
-		raw, err := isletimages.ReadMetadata(roots.Images(), other, isletimages.FrozenFile, 4096)
+		raw, err := isletimages.ReadMetadata(images, other, isletimages.FrozenFile, 4096)
 		if err != nil {
 			continue
 		}
