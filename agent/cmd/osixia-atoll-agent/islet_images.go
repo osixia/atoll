@@ -198,7 +198,7 @@ func (s *islets) endorseKept(m isletfile.Manifest, manifest, signature []byte, w
 			return imageUnchecked(err)
 		}
 		if s.withoutPublisher(m.Disk.SHA256, owner) {
-			return errors.New("Cet îlot est déjà sur cet ordinateur, ajouté depuis un fichier non vérifié. Retirez-le pour ajouter celui-ci.")
+			return errors.New("Cet îlot est déjà sur cet ordinateur, ajouté depuis un fichier non vérifié. Vous pouvez continuer à l’utiliser. Pour le remplacer par celui-ci, copiez d’abord ailleurs ce que vous voulez garder, puis retirez-le.")
 		}
 		// Its print was computed when it was kept.
 		if s.updates != nil {
