@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,11 +52,18 @@ const hardenedArgs = "intel_iommu=on iommu=force iommu.strict=1 efi=disable_earl
 	"init_on_alloc=1 init_on_free=1 slab_nomerge page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off ipv6.disable=1"
 
 func TestKernelCommandLine(t *testing.T) {
-	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd usbcore.authorized_default=0 sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3 "+hardenedArgs {
+	if got := KernelCommandLine("b", ""); got != "rw ostree rd.shell=0 rd.emergency=reboot systemd.import_credentials=no androidboot.slot_suffix=_b quiet modprobe.blacklist=xhci_pci,xhci_pci_renesas,ehci_pci,ohci_pci,uhci_hcd usbcore.authorized_default=0 sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3 "+hardenedArgs {
 		t.Fatal(got)
 	}
 	if got := KernelCommandLine("a", " console=ttyS0 "); !strings.HasSuffix(got, ",uhci_hcd usbcore.authorized_default=0 sysctl.kernel.sysrq=0 lockdown=confidentiality sysctl.kernel.yama.ptrace_scope=3 "+hardenedArgs+" console=ttyS0") {
 		t.Fatal(got)
+	}
+	// Nothing of the EFI partition configures systemd (ARCHITECTURE.md
+	// 6.0.1, « Rien de repris de la partition EFI »), in either slot.
+	for _, slot := range []string{"a", "b"} {
+		if !slices.Contains(strings.Fields(KernelCommandLine(slot, "")), "systemd.import_credentials=no") {
+			t.Fatalf("slot %s: systemd imports the credentials of the EFI partition", slot)
+		}
 	}
 	// The computer has no IPv6 stack (ARCHITECTURE.md 6.0.1).
 	if !strings.Contains(" "+KernelCommandLine("a", "")+" ", " ipv6.disable=1 ") {

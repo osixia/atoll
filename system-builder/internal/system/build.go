@@ -541,8 +541,11 @@ func KernelCommandLine(slot, extra string) string {
 	// not: root neither writes nor reads the kernel's memory
 	// (ARCHITECTURE.md 6.0.1, « Noyau verrouillé »). No process attaches
 	// to another, root included (ARCHITECTURE.md 11.1, « Mémoire des
-	// îlots »). Then hardenedKernel.
-	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "androidboot.slot_suffix=_" + slot, "quiet",
+	// îlots »). systemd imports no setting passed at the start, from the
+	// EFI partition or the firmware, in the initramfs nor after it: none is
+	// authenticated, and nothing here uses them (ARCHITECTURE.md 6.0.1,
+	// « Rien de repris de la partition EFI »). Then hardenedKernel.
+	args := []string{"rw", "ostree", "rd.shell=0", "rd.emergency=reboot", "systemd.import_credentials=no", "androidboot.slot_suffix=_" + slot, "quiet",
 		"modprobe.blacklist=" + strings.Join(HostUSBDrivers, ","), "usbcore.authorized_default=0", "sysctl.kernel.sysrq=0", "lockdown=confidentiality", "sysctl.kernel.yama.ptrace_scope=3"}
 	args = append(args, hardenedKernel...)
 	if extra = strings.TrimSpace(extra); extra != "" {
