@@ -2008,6 +2008,8 @@ func main() {
 			managed.revokeSessionStreams("")
 			portal.close("locked")
 		}
+		// A keyboard accepted to unlock only stops once unlocked.
+		recheckUSB()
 
 		stateChanges.bump()
 		updates.deferDownload()

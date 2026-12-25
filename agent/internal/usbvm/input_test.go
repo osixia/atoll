@@ -589,3 +589,50 @@ func TestPointerNearWaitingKeyboard(t *testing.T) {
 	}
 	check("keyboard accepted", 6, true)
 }
+
+// closedReplay tells when its input device leaves the session.
+type closedReplay struct{ closed *int }
+
+func (c closedReplay) replay([]*usbvmv1.InputEvent) error { return nil }
+func (c closedReplay) close()                             { *c.closed++ }
+
+// A keyboard accepted to unlock only whose key is pressed when the computer
+// unlocks leaves the session: its release, which no longer passes, would
+// leave the key pressed. At its next event, or without one (Recheck).
+func TestInputLeavesPressed(t *testing.T) {
+	for _, event := range []bool{true, false} {
+		closed, locked := 0, true
+		m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+			return closedReplay{&closed}, nil
+		}, IsletsLocked: func() bool { return locked }}
+		wait := fakeClock(m)
+		m.set(true, nil)
+		wait(bootCalm)
+		m.set(true, []*usbvmv1.Device{usbKeyboard("1-1", "A")})
+		if err := m.input(announce(3, "1-1", usbvmv1.InputKind_INPUT_KIND_KEYBOARD)); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Accept(refOf(m, "1-1")); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.input(keys(3)); err != nil || m.inputs[3].replay == nil {
+			t.Fatalf("accepted to unlock: %v, %v", err, m.inputs[3].replay)
+		}
+		m.Recheck()
+		if closed != 0 {
+			t.Fatal("stopped while still locked")
+		}
+		locked = false
+		if event {
+			release := &usbvmv1.InputEvents{Id: 3, Events: []*usbvmv1.InputEvent{{Type: evKey, Code: 30, Value: 0}, {Type: evSyn}}}
+			if err := m.input(&usbvmv1.InputMessage{Body: &usbvmv1.InputMessage_Events{Events: release}}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			m.Recheck()
+		}
+		if closed != 1 || m.inputs[3].replay != nil {
+			t.Fatalf("event %t: a key stays pressed in the session", event)
+		}
+	}
+}

@@ -55,7 +55,7 @@ func (m *Manager) syncPassing() {
 }
 
 // Recheck applies at once a change of what passes: a space open or closed,
-// the configuration of the computer, the lid. What no longer passes stops,
+// the computer locked or unlocked, its configuration, the lid. What no longer passes stops,
 // what passes begins.
 func (m *Manager) Recheck() {
 	if m == nil {
@@ -66,6 +66,7 @@ func (m *Manager) Recheck() {
 	if m.connected {
 		m.firstKeyboards()
 	}
+	m.stopRefused()
 	if !m.kept {
 		m.syncPassing()
 	}

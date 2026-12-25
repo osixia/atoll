@@ -386,6 +386,7 @@ func (m *Manager) admit(devices []*usbvmv1.Device) {
 	// The input stream can precede the inventory.
 	m.firstKeyboards()
 	m.auditKeyboards()
+	m.stopRefused()
 }
 
 // firstKeyboards considers the keyboards present for the exception of the
@@ -520,6 +521,7 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 		if d.Kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD {
 			m.considerFirstKeyboard(d.BusId)
 			m.auditAdmitted(d.BusId)
+			m.stopRefused()
 		}
 		log.Printf("usbvm: %s: %s, %s (held by a keyboard near it: %t)", d.BusId, d.Kind, m.inputState(d.BusId), m.pointerHeld(d.BusId))
 	case *usbvmv1.InputMessage_Removed:
@@ -542,13 +544,8 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 			if keyboard {
 				m.typed(in.busID, e.Events)
 			}
-			// Held while it served, it leaves the session, so that no
-			// button stays pressed; it comes back once the keyboard is
-			// accepted, or unplugged.
-			if held && in.replay != nil {
-				in.close()
-				log.Printf("usbvm: %s: %s waits with a keyboard near it", in.busID, in.kind)
-			}
+			// It served until now: its release would never reach the host.
+			m.stop(in)
 			return nil
 		}
 		if in.replay == nil {
@@ -601,6 +598,29 @@ func (m *Manager) sendLeds(id, leds uint32) {
 	defer m.inputWrite.Unlock()
 	if err := frame.Write(stream, &usbvmv1.InputLeds{Id: id, Leds: leds & 0b111}, MaxFrame); err != nil {
 		log.Printf("usbvm: lights of %d: %v", id, err)
+	}
+}
+
+// stop takes in, which no longer passes, away from the session, so that no
+// key nor button stays pressed; it comes back once its keyboard, or the one
+// near it, is accepted. The caller holds m.mu.
+func (m *Manager) stop(in *inputDevice) {
+	if in.replay == nil {
+		return
+	}
+	in.close()
+	log.Printf("usbvm: %s: %s no longer passes", in.busID, in.kind)
+}
+
+// stopRefused stops every input device that no longer passes, without
+// waiting for its next event, which it may never send: a keyboard accepted
+// to open or unlock only once both are done, a pointer near a keyboard that
+// came. The caller holds m.mu.
+func (m *Manager) stopRefused() {
+	for _, in := range m.inputs {
+		if in.replay != nil && (m.inputState(in.busID) != agentv1.InputState_INPUT_STATE_ACCEPTED || in.kind != usbvmv1.InputKind_INPUT_KIND_KEYBOARD && m.pointerHeld(in.busID)) {
+			m.stop(in)
+		}
 	}
 }
 
