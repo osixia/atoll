@@ -164,8 +164,31 @@ func TestDiskChainRefusal(t *testing.T) {
 		errors.New("disk header: no answer"):                   retry,
 		context.DeadlineExceeded:                               retry,
 	} {
-		if got := diskChainRefusal(err); got != want {
+		if got := diskChainRefusal(err, func() bool { return true }); got != want {
 			t.Errorf("%v: %q", err, got)
+		}
+	}
+	// Never advised to who may not.
+	if got := diskChainRefusal(errDiskParent, func() bool { return false }); strings.Contains(got, "réinitialiser") {
+		t.Errorf("reset forbidden: %q", got)
+	}
+}
+
+// A reset starts from the image kept, wherever it is, without the disk.
+func TestResetCopy(t *testing.T) {
+	dir := t.TempDir()
+	common, own := filepath.Join(dir, "images"), filepath.Join(dir, "references", "images")
+	manifest, _, both := imageFile(t, "both", nil)
+	putImage(t, common, manifest, both, false)
+	putImage(t, own, manifest, both, false)
+	manifest, _, alone := imageFile(t, "alone", nil)
+	putImage(t, own, manifest, alone, false)
+	for reference, want := range map[string]struct {
+		personal bool
+		err      error
+	}{both: {false, nil}, alone: {true, nil}, strings.Repeat("0", 64): {false, errDiskReference}, "": {false, errDiskReference}} {
+		if personal, err := resetCopy(common, own, reference); personal != want.personal || !errors.Is(err, want.err) {
+			t.Errorf("%q: %v, %v", reference, personal, err)
 		}
 	}
 }

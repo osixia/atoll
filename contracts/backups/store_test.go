@@ -421,31 +421,30 @@ func TestTPMStateIsNeverLeftOut(t *testing.T) {
 	}
 }
 
-func TestResetCapacityChecksReferenceBeforeReplacement(t *testing.T) {
+// The capacity is that of the reference: the disk replaced is not read,
+// damaged or saying anything of itself; the reference still is.
+func TestResetCapacityOfTheReferenceAlone(t *testing.T) {
 	s, reference := testStore(t)
 	ctx := t.Context()
-	writeState(t, s, "0x44", "firmware C")
-	if size, err := s.ResetCapacity(ctx, reference); err != nil || size != 16<<20 {
-		t.Fatalf("capacity %d, error %v", size, err)
-	}
-	wrong := filepath.Join(filepath.Dir(s.Disk), "other.qcow2")
-	tool(t, "qemu-img", "create", "-f", "qcow2", wrong, "16M")
-	if _, err := s.ResetCapacity(ctx, wrong); err == nil {
-		t.Fatal("unrelated reference accepted")
-	}
-	s.command = func(ctx context.Context, args ...string) (string, error) {
-		if args[0] == "check" {
-			return "", errors.New("damaged disk")
+	capacity := func(when string) {
+		t.Helper()
+		if size, err := s.ResetCapacity(ctx, reference); err != nil || size != 16<<20 {
+			t.Fatalf("%s: capacity %d, error %v", when, size, err)
 		}
-		return runCommand(ctx, "/usr/bin/qemu-img", args...)
 	}
-	if _, err := s.ResetCapacity(ctx, reference); err == nil {
-		t.Fatal("failed disk check ignored")
+	capacity("disk in order")
+	if err := os.WriteFile(s.Disk, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	s.command = nil
-	checkState(t, s, "0x44", "firmware C")
-	if points, err := s.List(); err != nil || len(points) != 0 {
-		t.Fatalf("validation changed backup state: %v, %v", points, err)
+	capacity("disk damaged")
+	raw := filepath.Join(filepath.Dir(s.Disk), "raw.qcow2")
+	if err := os.WriteFile(raw, make([]byte, 1<<20), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{raw, filepath.Join(filepath.Dir(s.Disk), "absent.qcow2")} {
+		if _, err := s.ResetCapacity(ctx, wrong); err == nil {
+			t.Fatalf("%s accepted", wrong)
+		}
 	}
 }
 func TestLastUsefulSkipsSafetyPoints(t *testing.T) {

@@ -31,10 +31,14 @@ var errDiskChain = errors.New("an image under the disk is missing")
 
 // diskChainRefusal is what the person reads when the disk chain of an islet
 // could not be written before its start: a header that names another parent
-// will refuse every start until the islet is reset; anything else (vault or
-// libvirt that does not answer, an image being written) may pass on a retry.
-func diskChainRefusal(err error) string {
+// will refuse every start until the islet is reset, advised only when
+// resettable allows it; anything else (vault or libvirt that does not answer,
+// an image being written) may pass on a retry.
+func diskChainRefusal(err error, resettable func() bool) string {
 	if errors.Is(err, errDiskParent) {
+		if !resettable() {
+			return "Le disque de cet îlot est abîmé : il ne peut plus démarrer. Demandez de l’aide."
+		}
 		return "Le disque de cet îlot est abîmé : il ne peut plus démarrer. Vous pouvez le réinitialiser."
 	}
 	return "Impossible de préparer le disque de cet îlot pour le démarrage. Réessayez."
@@ -105,13 +109,36 @@ func isletDiskChain(common, own, reference, parent string) ([]string, error) {
 	return chain, nil
 }
 
-// resetReferenceRefusal is what the person reads when the image a reset
-// starts from could not be told from the disk.
+// resetReferenceRefusal is what the person reads when a reset has no image to
+// start from.
 func resetReferenceRefusal(err error) string {
-	if errors.Is(err, errDiskParent) || errors.Is(err, errDiskReference) {
-		return "L’image d’origine de cet îlot n’est pas disponible ou ne correspond plus à son disque."
+	if errors.Is(err, errDiskReference) {
+		return "L’image d’origine de cet îlot n’est plus sur cet ordinateur."
 	}
 	return "Le disque de cet îlot n’a pas pu être préparé. Réessayez."
+}
+
+// resetReference tells whether the stopped islet id is reset over the
+// personal copy of its reference, the common one coming first: both are the
+// same bytes. The disk thrown away is not asked, unlike personalReference:
+// it may be damaged, and what its header says does not count
+// (ARCHITECTURE.md 11.2).
+func (d *managedIslet) resetReference(ctx context.Context, id, reference string) (bool, error) {
+	// Publishes the personal images for the islets.
+	if _, err := d.stoppedDefinition(ctx, id, diskForChange); err != nil {
+		return false, err
+	}
+	return resetCopy(isletimages.Images, d.ownImages(), reference)
+}
+
+func resetCopy(common, own, reference string) (personal bool, err error) {
+	switch {
+	case isletimages.Has(common, reference):
+		return false, nil
+	case isletimages.Has(own, reference):
+		return true, nil
+	}
+	return false, errDiskReference
 }
 
 // diskReferenceDir gives the images, common or own, under which the disk of
@@ -165,7 +192,7 @@ func (d *managedIslet) diskParent(ctx context.Context, id string) (string, error
 
 // personalReference tells whether the disk of the stopped islet id stands on
 // the personal copy of its reference rather than the common one: what works
-// on that disk, to reset, freeze, export or restore it, names the same file
+// on that disk, to freeze, export or restore it, names the same file
 // as its start.
 func (d *managedIslet) personalReference(ctx context.Context, id, reference string) (bool, error) {
 	parent, err := d.diskParent(ctx, id)

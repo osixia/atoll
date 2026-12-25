@@ -1094,7 +1094,7 @@ func withManagedIslets(
 			ctx, cancel := context.WithTimeout(ctx, agentipc.TransferRequestTime)
 			defer cancel()
 			reference := entry.ReferenceOrImage()
-			personal, err := domain.personalReference(ctx, request.Environment, reference)
+			personal, err := domain.resetReference(ctx, request.Environment, reference)
 			if err != nil {
 				log.Printf("managed islet %s: reset: %v", request.Environment, err)
 				return &agentv1.Response{Error: resetReferenceRefusal(err)}
@@ -1165,7 +1165,7 @@ func withManagedIslets(
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
 					if err := domain.pinDiskChain(ctx, request.Environment, owners); err != nil {
 						log.Printf("managed islet %s: disk chain before start: %.600q", request.Environment, err)
-						return &agentv1.Response{Error: diskChainRefusal(err)}
+						return &agentv1.Response{Error: diskChainRefusal(err, func() bool { return authorizeReset(request.Environment) == nil })}
 					}
 				}
 				if err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {

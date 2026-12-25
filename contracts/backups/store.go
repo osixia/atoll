@@ -518,8 +518,12 @@ func (s *Store) Restore(ctx context.Context, id string) error {
 
 // DiscardResetPoints runs after the replacement is durable and before the
 // old disk is moved. List matches its identity so a kept previous version
-// retains its own firmware and snapshot metadata. A retry is idempotent.
+// retains its own firmware and snapshot metadata. A restoration cut halfway
+// goes with its points, never finished on the new disk. A retry is idempotent.
 func (s *Store) DiscardResetPoints() error {
+	if err := s.clearJournal(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	points, err := s.List()
 	if err != nil {
 		return err
@@ -535,28 +539,21 @@ func (s *Store) DiscardResetPoints() error {
 	return nil
 }
 
-// ResetCapacity checks the stopped disk and its installed reference before
-// the vault service replaces the disk and its firmware state together.
+// ResetCapacity gives the capacity of the disk a reset makes, that of its
+// reference, which the caller names. The disk it replaces is not read: it may
+// be damaged, or written by its islet to say anything (ARCHITECTURE.md 11.2).
 func (s *Store) ResetCapacity(ctx context.Context, reference string) (int64, error) {
-	if err := s.Recover(ctx); err != nil {
+	if _, err := fileStamp(reference); err != nil {
 		return 0, err
 	}
-	info, bases, err := s.info(ctx)
+	info, err := s.inspect(ctx, reference)
 	if err != nil {
 		return 0, err
 	}
-	original, err := fileStamp(reference)
-	if err != nil {
-		return 0, err
+	if info.Format != "qcow2" || info.VirtualSize <= 0 {
+		return 0, errors.New("L’image d’origine de cet îlot n’est pas disponible.")
 	}
-	if len(info) < 2 || len(bases) < 1 || !sameDisk(original, bases[0]) ||
-		info[1].Format != "qcow2" || info[0].VirtualSize <= 0 || info[0].VirtualSize != info[1].VirtualSize {
-		return 0, errors.New("L’image d’origine de cet îlot n’est pas disponible ou ne correspond plus à son disque.")
-	}
-	if _, err := s.qemu(ctx, s.Disk, false, "check", "-q", alone(s.Disk)); err != nil {
-		return 0, err
-	}
-	return info[0].VirtualSize, nil
+	return info.VirtualSize, nil
 }
 
 func (s *Store) apply(ctx context.Context, id string) error {

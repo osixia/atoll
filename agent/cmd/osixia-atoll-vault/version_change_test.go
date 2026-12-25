@@ -169,3 +169,64 @@ func TestResetDiskInvalidatesPointsAndFirmware(t *testing.T) {
 		t.Fatalf("previous version lost its points: %v %v", points, err)
 	}
 }
+
+// A disk damaged, or whose header names another file, is reset over its
+// reference alone, with a restoration cut before: nothing of it is read nor
+// finished on the new disk.
+func TestResetDamagedDisk(t *testing.T) {
+	ctx := t.Context()
+	run := func(name string, args ...string) {
+		t.Helper()
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skip(name + " unavailable")
+		}
+		if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", name, err, out)
+		}
+	}
+	for name, damage := range map[string]func(dir, disk string){
+		"another parent": func(dir, disk string) {
+			run("qemu-img", "rebase", "-u", "-f", "qcow2", "-F", "raw", "-b", "/etc/shadow", disk)
+		},
+		"not a disk": func(_, disk string) {
+			if err := os.WriteFile(disk, []byte("torn"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			base := filepath.Join(dir, "base.qcow2")
+			r := &vaultv1.ManagedBackup{Disk: filepath.Join(dir, "disk.qcow2"), Nvram: filepath.Join(dir, "uefi-vars.fd")}
+			run("qemu-img", "create", "-f", "qcow2", base, "16M")
+			run("qemu-io", "-f", "qcow2", "-c", "write -P 0x11 0 64k", base)
+			run("qemu-img", "create", "-f", "qcow2", "-F", "qcow2", "-b", base, r.Disk)
+			if err := os.WriteFile(r.Nvram, []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			s := backups.Store{Disk: r.Disk, NVRAM: r.Nvram}
+			point, err := s.Create(ctx, "Initial")
+			if err != nil {
+				t.Fatal(err)
+			}
+			journal := filepath.Join(dir, ".osixia-atoll-backups", "disk.qcow2", "restore.json")
+			if err := os.WriteFile(journal, []byte(`{"id":"`+point.ID+`"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			damage(dir, r.Disk)
+			if err := resetDisk(ctx, r, base); err != nil {
+				t.Fatal(err)
+			}
+			run("qemu-io", "-r", "-f", "qcow2", "-c", "read -P 0x11 0 64k", r.Disk)
+			if pending, err := s.Pending(); err != nil || pending {
+				t.Fatal("a restoration left to finish on the new disk", err)
+			}
+			if points, err := s.List(); err != nil || len(points) != 0 {
+				t.Fatal(points, err)
+			}
+			if err := s.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
