@@ -536,6 +536,23 @@ func TestVerifyOpenVaultDoesNotAcceptRecoveryOrChangeSlots(t *testing.T) {
 	}
 }
 
+// An open vault takes no other secret than its own: OUTCOME_DONE would have
+// the agent forget the wrong tries.
+func TestOpenVaultAlreadyOpenChecksSecret(t *testing.T) {
+	v, _ := newFake(t)
+	do(t, v, vaultv1.Operation_OPERATION_CREATE, "secret")
+	for code, want := range map[string]vaultv1.Outcome{
+		"":         vaultv1.Outcome_OUTCOME_WRONG_SECRET,
+		"wrong":    vaultv1.Outcome_OUTCOME_WRONG_SECRET,
+		"RECOVERY": vaultv1.Outcome_OUTCOME_WRONG_SECRET,
+		"secret":   vaultv1.Outcome_OUTCOME_DONE,
+	} {
+		if r := do(t, v, vaultv1.Operation_OPERATION_OPEN, code); r.Outcome != want || !r.Open {
+			t.Errorf("open %q: %v, want %v, still open", code, r, want)
+		}
+	}
+}
+
 func TestErasePersonRemovesOnlyFixedSubject(t *testing.T) {
 	v, f := newFake(t)
 	v.ExportClear = t.TempDir()

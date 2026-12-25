@@ -438,7 +438,9 @@ func (v *Vaults) open(ctx context.Context, w who, secret []byte) (vaultv1.Outcom
 	case !exists:
 		return vaultv1.Outcome_OUTCOME_MISSING, nil
 	case open:
-		return vaultv1.Outcome_OUTCOME_DONE, nil
+		// Nothing to open, the secret checked all the same: DONE says it is
+		// right, and osixia-atoll-agent forgets the wrong tries on it.
+		return v.verify(ctx, w, secret)
 	}
 	// Opened but not mounted, after an interruption: the secret is checked
 	// again rather than trusted from before.

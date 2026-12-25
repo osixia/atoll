@@ -122,3 +122,33 @@ func TestCheckUnlockCountedClientGone(t *testing.T) {
 		t.Fatalf("right, kept %d", n)
 	}
 }
+
+// Opening a vault already open is a try as any other: wrong codes count and
+// wait, and the right one alone forgets them.
+func TestVaultOpenAlreadyOpenCounts(t *testing.T) {
+	v, now, _ := testVaults(t)
+	path := filepath.Join(t.TempDir(), "tries.json")
+	v.tries = openTries(path, nil)
+	ctx := context.Background()
+	if _, err := v.RecoveryCode(); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Create(ctx, "right secret", false); err != nil {
+		t.Fatal(err)
+	}
+	for i := range vaultFreeTries {
+		if err := v.Open(ctx, "wrong"); !errors.Is(err, errVaultWrong) {
+			t.Fatalf("wrong code %d: %v", i+1, err)
+		}
+	}
+	if kept := openTries(path, nil).Refused("p1"); v.refused != vaultFreeTries || kept != vaultFreeTries {
+		t.Fatalf("%d wrong tries in memory, %d kept", v.refused, kept)
+	}
+	if err := v.Open(ctx, "right secret"); !errors.Is(err, errVaultWait) {
+		t.Fatalf("while waiting: %v", err)
+	}
+	*now = now.Add(vaultFirstWait)
+	if err := v.Open(ctx, "right secret"); err != nil || v.refused != 0 || openTries(path, nil).Refused("p1") != 0 {
+		t.Fatalf("right code: %v, %d wrong tries left", err, v.refused)
+	}
+}
