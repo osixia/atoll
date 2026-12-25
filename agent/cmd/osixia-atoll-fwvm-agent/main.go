@@ -325,7 +325,7 @@ func serve(hello *fwvmv1.VmMessage, f *firewall) error {
 	go func() {
 		for {
 			var m fwvmv1.HostMessage
-			if err := frame.Read(port, &m, fwvm.MaxFrame, nil); err != nil {
+			if err := frame.Read(port, &m, fwvm.MaxPlan, nil); err != nil {
 				failed <- err
 				return
 			}

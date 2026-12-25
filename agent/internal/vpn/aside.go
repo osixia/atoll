@@ -33,7 +33,7 @@ func (s *Service) setAside() {
 	s.aside = nil
 	for _, env := range s.environments {
 		only := slices.Contains(s.state.TunnelsOnly, env)
-		a := conflict(ForEnvironment(s.effective, env), only)
+		a := conflict(ForEnvironment(s.effective, env), env, only)
 		if a == nil {
 			continue
 		}
@@ -57,9 +57,9 @@ func (s *Service) setAside() {
 
 // conflict tells which connections of the policy do not go with the others
 // of the same environment, nil when none is in cause.
-func conflict(vpns []*agentv1.Vpn, only bool) *setAside {
+func conflict(vpns []*agentv1.Vpn, env string, only bool) *setAside {
 	kept := slices.DeleteFunc(slices.Clone(vpns), func(v *agentv1.Vpn) bool { return ofPolicy(v.Policy) })
-	if len(kept) == len(vpns) || together(kept, only) != nil {
+	if len(kept) == len(vpns) || together(kept, env, only) != nil {
 		return nil
 	}
 	var a setAside
@@ -67,7 +67,7 @@ func conflict(vpns []*agentv1.Vpn, only bool) *setAside {
 		if !ofPolicy(v.Policy) {
 			continue
 		}
-		if err := together(append(slices.Clone(kept), v), only); err != nil {
+		if err := together(append(slices.Clone(kept), v), env, only); err != nil {
 			a.of = append(a.of, v.Id)
 			if a.why == nil {
 				a.why = err

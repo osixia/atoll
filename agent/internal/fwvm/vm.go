@@ -348,7 +348,7 @@ func (m *Manager) send(ctx context.Context, port net.Conn, plan *fwvmv1.Plan) er
 		plan = proto.Clone(plan).(*fwvmv1.Plan)
 		plan.PresenceMs = uint32(max(time.Until(m.until), 0) / time.Millisecond)
 	}
-	return m.write.Write(ctx, port, &fwvmv1.HostMessage{Body: &fwvmv1.HostMessage_Plan{Plan: plan}}, MaxFrame)
+	return m.write.Write(ctx, port, &fwvmv1.HostMessage{Body: &fwvmv1.HostMessage_Plan{Plan: plan}}, MaxPlan)
 }
 
 // Applied tells whether the VM runs and applied the latest plan.

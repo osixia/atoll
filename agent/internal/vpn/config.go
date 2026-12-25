@@ -324,16 +324,47 @@ func ValidateUses(vpns []*agentv1.Vpn, environments, tunnelsOnly []string) error
 		}
 	}
 	for _, env := range environments {
-		if err := together(ForEnvironment(vpns, env), slices.Contains(tunnelsOnly, env)); err != nil {
+		if err := together(ForEnvironment(vpns, env), env, slices.Contains(tunnelsOnly, env)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// together checks that the connections vpns can serve the same environment,
-// only when it is kept within its tunnels.
-func together(vpns []*agentv1.Vpn, only bool) error {
+// errRoom refuses more than the firewall VM takes for an environment.
+var errRoom = errors.New("Les réseaux privés de cet îlot ont en tout trop de destinations. Retirez-en un, ou attribuez-les à des îlots différents.")
+
+// room is how many destinations v takes at most in the plan of the firewall
+// VM for env (Plan), whatever the state of its tunnel: turned off, one is
+// kept to its private parts.
+func room(v *agentv1.Vpn, env string) (prefixes int) {
+	for _, a := range v.AllowedIps {
+		p, err := netip.ParsePrefix(a)
+		if err != nil || !p.Addr().Is4() {
+			continue
+		}
+		n := 1
+		if !Required(v, env) {
+			n = max(n, len(PrivateParts(p)))
+		}
+		prefixes += n
+	}
+	return prefixes
+}
+
+// together checks that the connections vpns can all serve env, only when it
+// is kept within its tunnels: the firewall VM refuses a plan too large
+// whole, which would leave every environment without network. The names need
+// no count: two connections with a server for them never go together, that
+// server being among the destinations of each.
+func together(vpns []*agentv1.Vpn, env string, only bool) error {
+	prefixes := 0
+	for _, v := range vpns {
+		prefixes += room(v, env)
+	}
+	if prefixes > fwvm.MaxPrefixes {
+		return errRoom
+	}
 	for i, a := range vpns {
 		// Within its tunnels, an environment asks its names to them alone;
 		// beside the Internet, without a server, to the resolvers of the

@@ -24,6 +24,10 @@ const Port = "net.osixia.atoll.fwvm"
 // MaxFrame bounds the frames between the VM and osixia-atoll-agent.
 const MaxFrame = 64 << 10
 
+// MaxPlan bounds those that carry a plan, which only osixia-atoll-agent
+// sends: every environment at the bounds of Validate fits.
+const MaxPlan = 1 << 20
+
 // MaxEnvironments bounds the links of the environments.
 const MaxEnvironments = envlist.MaxIndex
 
@@ -44,9 +48,11 @@ const (
 // EnvironmentMAC is the MAC address of the link of the environment index.
 func EnvironmentMAC(index int) string { return fmt.Sprintf("52:54:00:a7:01:%02x", index) }
 
-// Bounds of a plan.
+// Bounds of a plan: MaxPrefixes for each environment, which
+// osixia-atoll-agent keeps to before it gives an islet a private network
+// (package vpn), a plan over one being refused whole.
 const (
-	maxPrefixes  = 64
+	MaxPrefixes  = 64
 	maxRoutes    = 32
 	maxServers   = 32 // two per tunnel of IKEv2 (vpn.Plan)
 	maxResolvers = 4
@@ -71,7 +77,7 @@ func Validate(p *fwvmv1.Plan) error {
 		if e.WebNetwork != "" && (!e.Web || LocalNetwork(e.WebNetwork) != e.WebNetwork) {
 			return errors.New("web network")
 		}
-		if len(e.Open)+len(e.Shut)+len(e.Internal) > maxPrefixes || len(e.Dns) > maxRoutes || len(e.Direct) > maxDirect || len(e.Probes) > maxProbes {
+		if len(e.Open)+len(e.Shut)+len(e.Internal) > MaxPrefixes || len(e.Dns) > maxRoutes || len(e.Direct) > maxDirect || len(e.Probes) > maxProbes {
 			return fmt.Errorf("environment %d: too many destinations", e.Index)
 		}
 		for _, s := range append(append([]string(nil), e.Open...), e.Shut...) {

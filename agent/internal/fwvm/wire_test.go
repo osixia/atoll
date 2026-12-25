@@ -1,9 +1,15 @@
 package fwvm
 
 import (
+	"bytes"
+	"fmt"
+	"net"
+	"strings"
 	"testing"
 
 	fwvmv1 "github.com/osixia/atoll/agent/internal/fwvmproto/v1"
+	"github.com/osixia/atoll/agent/internal/vpnvm"
+	"github.com/osixia/atoll/contracts/frame"
 )
 
 func TestValidateDirect(t *testing.T) {
@@ -102,3 +108,43 @@ func TestValidateInternal(t *testing.T) {
 		}
 	}
 }
+
+// The largest plan Validate takes goes to the VM in one frame: every islet
+// with the most destinations and names never leaves them all without
+// network.
+func TestLargestPlanFits(t *testing.T) {
+	domain := strings.Repeat(strings.Repeat("a", 62)+".", 4)[:251]
+	p := &fwvmv1.Plan{}
+	for i := range MaxEnvironments {
+		e := &fwvmv1.Environment{Index: uint32(i), Required: true}
+		for n := range MaxPrefixes {
+			e.Open = append(e.Open, fmt.Sprintf("100.100.%d.100/32", 100+n))
+		}
+		for range maxRoutes {
+			e.Dns = append(e.Dns, &fwvmv1.DnsRoute{Domain: domain, Server: "100.100.100.100", Source: vpnvm.DNSSource(0)})
+		}
+		p.Environments = append(p.Environments, e)
+	}
+	if err := Validate(p); err != nil {
+		t.Fatal(err)
+	}
+	m := &fwvmv1.HostMessage{Body: &fwvmv1.HostMessage_Plan{Plan: p}}
+	var wire bytes.Buffer
+	if err := frame.Write(&wire, m, MaxPlan); err != nil {
+		t.Fatal(err)
+	}
+	port, _ := net.Pipe()
+	defer port.Close()
+	sent := &plans{Conn: port}
+	if err := (&Manager{}).send(t.Context(), sent, p); err != nil || sent.n != wire.Len() {
+		t.Fatalf("sent %d bytes of %d: %v", sent.n, wire.Len(), err)
+	}
+}
+
+// plans counts what is sent to the VM.
+type plans struct {
+	net.Conn
+	n int
+}
+
+func (p *plans) Write(b []byte) (int, error) { p.n += len(b); return len(b), nil }

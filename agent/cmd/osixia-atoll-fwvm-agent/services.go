@@ -92,7 +92,7 @@ func (s *guestServices) exchange(ctx context.Context) (err error) {
 	}()
 	clear := w.Deadline(ctx, 2*time.Second)
 	defer clear()
-	if err = frame.Write(w.Port, &fwvmv1.HostMessage{Body: &fwvmv1.HostMessage_Plan{Plan: s.plan}}, fwvm.MaxFrame); err != nil {
+	if err = frame.Write(w.Port, &fwvmv1.HostMessage{Body: &fwvmv1.HostMessage_Plan{Plan: s.plan}}, fwvm.MaxPlan); err != nil {
 		return err
 	}
 	var reply fwvmv1.VmMessage
@@ -183,7 +183,7 @@ func serveGuestServices() error {
 	}
 	for {
 		var message fwvmv1.HostMessage
-		if err := frame.Read(port, &message, fwvm.MaxFrame, nil); err != nil {
+		if err := frame.Read(port, &message, fwvm.MaxPlan, nil); err != nil {
 			return err
 		}
 		next := message.GetPlan()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -425,5 +426,98 @@ func TestComputerSetAside(t *testing.T) {
 	}
 	if err := s.Reload(t.Context(), s.personal); err != nil || s.unread || len(s.state.Places) != 2 {
 		t.Fatalf("part of the person refused for the network of the computer: %v", err)
+	}
+}
+
+// many is a network of n destinations, the second byte of its addresses
+// telling it from another.
+func many(name string, second, n int) *agentv1.Vpn {
+	v := testVPN()
+	v.Name, v.AllowedIps, v.Dns, v.DnsDomains = name, nil, nil, nil
+	for i := range n {
+		v.AllowedIps = append(v.AllowedIps, fmt.Sprintf("10.%d.%d.0/24", second, i))
+	}
+	return v
+}
+
+// Networks valid each but too large together for the firewall VM, which
+// would refuse the whole plan and leave every islet without network, are
+// refused to the person on the same islet, and set aside there alone when
+// they come from the policy.
+func TestTooManyDestinationsForAnIslet(t *testing.T) {
+	s := testService(t, AllRights)
+	uses := func(env string, required bool) []*agentv1.Use {
+		return []*agentv1.Use{{Environment: env, Required: required, On: true}}
+	}
+	add := func(v *agentv1.Vpn) string {
+		r := ask(t, s, &agentv1.Request{Action: agentv1.Action_ACTION_SAVE, Vpn: v})
+		return r.Vpns[len(r.Vpns)-1].Id
+	}
+	set := func(id string, uses []*agentv1.Use) string {
+		return s.Call(t.Context(), &agentv1.Request{Action: agentv1.Action_ACTION_SET_USES, Id: id, Uses: uses}).Error
+	}
+	a, b := add(many("Atelier", 1, 40)), add(many("Maison", 2, 40))
+	if err := set(a, uses("debian", true)); err != "" {
+		t.Fatal(err)
+	}
+	if err := set(b, uses("debian", true)); err != errRoom.Error() || len(s.state.Vpns[1].Uses) != 0 {
+		t.Fatalf("more destinations than the firewall takes: %q", err)
+	}
+	if err := set(b, uses("ubuntu", true)); err != "" {
+		t.Fatal(err)
+	}
+	if closedNow(t, s, "debian") || closedNow(t, s, "ubuntu") {
+		t.Fatal("closed")
+	}
+
+	// Turned off, a network that carries everything keeps each private
+	// range closed: counted from its assignment, not once turned off.
+	all := many("Tout", 0, 0)
+	all.AllowedIps = []string{"0.0.0.0/0"}
+	for i := range 60 {
+		all.AllowedIps = append(all.AllowedIps, fmt.Sprintf("192.0.2.%d/32", i))
+	}
+	c := add(all)
+	set(b, nil)
+	if err := set(c, uses("ubuntu", false)); err != errRoom.Error() {
+		t.Fatalf("too large once turned off: %q", err)
+	}
+	if err := set(c, uses("ubuntu", true)); err != "" {
+		t.Fatal(err)
+	}
+	set(c, nil)
+
+	if err := set(b, uses("ubuntu", true)); err != "" {
+		t.Fatal(err)
+	}
+
+	// Of the policy, grown since: the islet it shares is closed alone.
+	given := []Given{{Key: "bureau", Name: "Bureau", Endpoint: "vpn.example.org:51820", ServerKey: testKey(3), AllowedIPs: []string{"10.3.0.0/24"}}}
+	s.Given = func() []Given { return given }
+	if err := s.PolicyChanged(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ask(t, s, &agentv1.Request{Action: agentv1.Action_ACTION_ENROL_ORG_VPN, Id: "bureau", VpnAddresses: []string{"10.8.0.12/32"}})
+	if err := set(s.state.Places[0].Id, uses("debian", true)); err != "" {
+		t.Fatal(err)
+	}
+	given[0].AllowedIPs = many("", 3, 40).AllowedIps
+	if err := s.PolicyChanged(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if !closedNow(t, s, "debian") || closedNow(t, s, "ubuntu") {
+			t.Fatal("not closed alone")
+		}
+		if p := s.Snapshot().Places[0]; p.Link != "failed" || p.Failure != errRoom.Error() || len(p.Uses) != 1 {
+			t.Fatalf("not said, or lost: %v", p)
+		}
+		if err := s.Reload(t.Context(), s.personal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	given[0].AllowedIPs = []string{"10.3.0.0/24"}
+	if err := s.PolicyChanged(t.Context()); err != nil || closedNow(t, s, "debian") {
+		t.Fatalf("not back: %v", err)
 	}
 }
