@@ -1210,6 +1210,7 @@ func main() {
 	managed.beginSwitch = islet.updates.state.Begin
 	managed.finishSwitch = islet.updates.state.Switched
 	managed.checkVersionChange = islet.updates.state.Check
+	managed.withdrawRenewal = islet.updates.state.WithdrawRenewal
 	managed.restoreSealer = sealer
 	islet.managed = managed
 	// The lifecycle of the islets, followed by events for the interface.
@@ -1946,6 +1947,7 @@ func main() {
 	call = withStorageRoom(call, managed.room, managed.switchBegun)
 	call = withPortal(call, portal, func() bool { return !locked() })
 	call = withStationLock(call, station, personVault)
+	call = withVersionChangeRefusal(call, managed.switchUnfinished)
 	// Nobody there, at the end of the lock and at a critical battery,
 	// osixia-atoll-agent closes the islets and turns the computer off without the
 	// interface (station_off.go).

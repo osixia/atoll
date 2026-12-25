@@ -1568,7 +1568,12 @@ enum ErrorCode {
   ERROR_CODE_UPDATER_INCOMPATIBLE = 4;
   // The operation would leave too little room, or was stopped as the room
   // went (ARCHITECTURE.md 11.2.3): the message says what is missing.
+  // To ACTION_MANAGED_ISLET_SWITCH_VERSION, it also says that the change of
+  // version never began, as ERROR_CODE_SWITCH_REFUSED.
   ERROR_CODE_NO_ROOM = 5;
+  // The new version of the islet is refused, its change never begun by the
+  // agent (ARCHITECTURE.md 12.9). The interface forgets its intent of it.
+  ERROR_CODE_SWITCH_REFUSED = 6;
 }
 
 // ErrorField is the value of a form refused, which the interface shows the

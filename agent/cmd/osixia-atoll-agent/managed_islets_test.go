@@ -213,7 +213,7 @@ func TestManagedStartRecordsUseBeforeLibvirt(t *testing.T) {
 		}
 		return nil, lost
 	}
-	if _, err := d.start(t.Context(), owners, e.ID, virsh); !errors.Is(err, lost) || !owners.Entries()[0].Used() {
+	if _, err := (&managedIslets{}).start(t.Context(), d, owners, e.ID, virsh); !errors.Is(err, lost) || !owners.Entries()[0].Used() {
 		t.Fatalf("uncertain start: %v", err)
 	}
 	if err := owners.SetManagedFresh(e.ID, d.owner, d.uuid, true); err != nil {
@@ -222,7 +222,7 @@ func TestManagedStartRecordsUseBeforeLibvirt(t *testing.T) {
 	if err := owners.Opened([]string{e.ID}); err != nil || !owners.Entries()[0].Fresh {
 		t.Fatal("a delayed running notification undid the reset")
 	}
-	if _, err := d.start(t.Context(), owners, e.ID, virsh); !errors.Is(err, lost) {
+	if _, err := (&managedIslets{}).start(t.Context(), d, owners, e.ID, virsh); !errors.Is(err, lost) {
 		t.Fatal(err)
 	}
 	if err := owners.Reset(e.ID); err != nil || !owners.Entries()[0].Used() {
@@ -237,7 +237,7 @@ func TestManagedStartRecordsUseBeforeLibvirt(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.start(t.Context(), owners, e.ID, func(context.Context, string) ([]byte, error) {
+	if _, err := (&managedIslets{}).start(t.Context(), d, owners, e.ID, func(context.Context, string) ([]byte, error) {
 		t.Fatal("started without a durable first use")
 		return nil, nil
 	}); err == nil {

@@ -103,9 +103,10 @@ func (u *isletUpdates) clock() time.Time {
 }
 
 var (
-	errIsletOffer   = errors.New("Cette nouvelle version d’îlot n’est pas valide.")
-	errIsletRunning = errors.New("Cet îlot est ouvert : il prendra sa nouvelle version à sa fermeture.")
-	errIsletUsed    = errors.New("Vous avez travaillé dans cet îlot : sa mise à jour le remet à neuf, à demander depuis la page Mises à jour.")
+	errIsletOffer       = errors.New("Cette nouvelle version d’îlot n’est pas valide.")
+	errIsletRunning     = errors.New("Cet îlot est ouvert : il prendra sa nouvelle version à sa fermeture.")
+	errIsletUnavailable = errors.New("Cet îlot est indisponible pour le moment. Réessayez dans un instant.")
+	errIsletUsed        = errors.New("Vous avez travaillé dans cet îlot : sa mise à jour le remet à neuf, à demander depuis la page Mises à jour.")
 )
 
 // startedAt is started, or now in the tests that leave it.
@@ -450,6 +451,15 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 	}
 	if u.isRunning(entry.ID) {
 		return errIsletRunning
+	}
+	// A renewal empties the islet: the interface alone does not tell that
+	// nobody works in it.
+	if r.IsletRenew {
+		release, err := s.managed.holdStopped(entry.ID)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	if err := emptied(current); err != nil {
 		return err

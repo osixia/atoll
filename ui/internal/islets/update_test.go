@@ -370,3 +370,91 @@ func TestRevertIntentForgottenOnlyWhenRefusedForGood(t *testing.T) {
 		})
 	}
 }
+
+// A new version osixia-atoll-agent refuses without having begun it is
+// forgotten here, never replayed over what the person did since; a lost
+// reply keeps the intent (ARCHITECTURE.md 12.9).
+func TestSwitchIntentForgottenOnlyWhenNeverBegun(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		err    error
+		forget bool
+	}{
+		{"never begun", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_SWITCH_REFUSED, "Cet îlot n’a pas pu prendre sa nouvelle version. Réessayez."), true},
+		{"no room", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_NO_ROOM, "Il manque 1 Go sur cet ordinateur."), true},
+		{"reply lost", errors.New("Service Osixia Atoll indisponible."), false},
+		{"begun", agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_UNSPECIFIED, "Cet îlot n’a pas pu prendre sa nouvelle version. Réessayez."), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, sign := signedStore(t)
+			ctx := t.Context()
+			r, err := s.Import(ctx, bytes.NewReader(file(t, version("1", testDisk), testDisk, sign)), nothing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			allow := func(context.Context, string, []byte, []byte, string) error { return nil }
+			if _, err = s.Renew(ctx, r.ID, bytes.NewReader(file(t, version("2", []byte("v2")), []byte("v2"), sign)), nil, allow, nothing, true); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			work := s.SwitchVersion
+			s.SwitchVersion = func(context.Context, string) error { calls++; return c.err }
+			_, err = s.Renew(ctx, r.ID, bytes.NewReader(file(t, version("3", []byte("v3")), []byte("v3"), sign)), nil, allow, nothing, false)
+			if err == nil || err.Error() != c.err.Error() || agentipc.ErrorCodeOf(err) != agentipc.ErrorCodeOf(c.err) {
+				t.Fatalf("refusal not returned: %v", err)
+			}
+			if exists(filepath.Join(s.Dir, r.ID, versionIntentFile)) == c.forget {
+				t.Fatalf("intent forgotten: %v, want %v", !c.forget, c.forget)
+			}
+			// The islet stays as it was, the version it kept too.
+			if current, _ := s.find(r.ID); current.Version != "2" {
+				t.Fatalf("record changed: %+v", current)
+			}
+			if kept, err := readRecord(filepath.Join(s.Dir, r.ID, previousRecordFile), r.ID); err != nil || kept.Version != "1" {
+				t.Fatalf("former version lost: %+v, %v", kept, err)
+			}
+			if err := s.ReconcileUpdates(ctx); (err == nil) != c.forget {
+				t.Fatalf("reconciled: %v", err)
+			}
+			if replayed := calls == 2; replayed == c.forget {
+				t.Fatalf("calls %d", calls)
+			}
+			if c.forget {
+				return
+			}
+			// Finished later: the choice made then still holds.
+			s.SwitchVersion = work
+			if err := s.Load(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if current, _ := s.find(r.ID); current.Version != "3" || exists(filepath.Join(s.Dir, r.ID, previousRecordFile)) {
+				t.Fatalf("not finished: %+v", current)
+			}
+		})
+	}
+}
+
+// An intent left by an earlier run and refused since stops neither the
+// islets from being read nor the other changes.
+func TestSwitchIntentRefusedAtLoad(t *testing.T) {
+	s, _, sign := signedStore(t)
+	ctx := t.Context()
+	r, err := s.Import(ctx, bytes.NewReader(file(t, version("1", testDisk), testDisk, sign)), nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow := func(context.Context, string, []byte, []byte, string) error { return nil }
+	s.SwitchVersion = func(context.Context, string) error { return errors.New("reply lost") }
+	if _, err = s.Renew(ctx, r.ID, bytes.NewReader(file(t, version("2", []byte("v2")), []byte("v2"), sign)), nil, allow, nothing, true); err == nil {
+		t.Fatal("no error")
+	}
+	s.SwitchVersion = func(context.Context, string) error {
+		return agentipc.CodeError(agentv1.ErrorCode_ERROR_CODE_SWITCH_REFUSED, "Cet îlot n’a pas pu prendre sa nouvelle version. Réessayez.")
+	}
+	if err := s.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if current, ok := s.find(r.ID); !ok || current.Version != "1" || exists(filepath.Join(s.Dir, r.ID, versionIntentFile)) {
+		t.Fatalf("%+v, %v", current, ok)
+	}
+}

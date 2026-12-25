@@ -100,6 +100,9 @@ type managedIslets struct {
 	beginSwitch        func(string) error
 	finishSwitch       func(string) error
 	checkVersionChange func() error
+	// withdrawRenewal forgets the renewal authorized for an islet and never
+	// begun (isletupdate.State.WithdrawRenewal), before work goes on its disk.
+	withdrawRenewal func(string) error
 	// events counts the lifecycle events of the managed islets of the open
 	// person (watchLifecycle).
 	events atomic.Uint64
@@ -904,6 +907,10 @@ func withManagedIslets(
 			// A backup may restore work even on an islet just reset.
 			// Protect it before the worker can write, including on error.
 			if request.Action == agentv1.Action_ACTION_MANAGED_ISLET_BACKUP_RESTORE {
+				if err := domains.forgetRenewal(request.Environment); err != nil {
+					log.Printf("managed islet %s: renewal not begun: %v", request.Environment, err)
+					return &agentv1.Response{Error: "La restauration de cet îlot n’a pas pu être préparée."}
+				}
 				if err := owners.SetManagedFresh(request.Environment, domain.owner, domain.uuid, false); err != nil {
 					log.Printf("managed islet %s: recording backup restoration: %v", request.Environment, err)
 					return &agentv1.Response{Error: "La restauration de cet îlot n’a pas pu être préparée."}
@@ -1040,7 +1047,12 @@ func withManagedIslets(
 			case agentv1.Action_ACTION_MANAGED_ISLET_RESTORE:
 				// From the current import only, never a disk the
 				// interface names (ARCHITECTURE.md 8.6).
-				begin := func() error { return owners.BeginManagedRestore(request.Environment, domain.owner, domain.uuid) }
+				begin := func() error {
+					if err := domains.forgetRenewal(request.Environment); err != nil {
+						return err
+					}
+					return owners.BeginManagedRestore(request.Environment, domain.owner, domain.uuid)
+				}
 				if err := domains.restore(ctx, request.Environment, domain, entry, begin); err != nil {
 					log.Printf("managed islet %s: restore: %v", request.Environment, err)
 					var shown restoreFailure
@@ -1306,7 +1318,7 @@ func withManagedIslets(
 							log.Printf("managed islet %s: start companions: %.600q", request.Environment, err)
 							return nil, errors.New(isletUnprepared)
 						}
-						out, err = domain.start(ctx, owners, request.Environment, virsh)
+						out, err = domains.start(ctx, domain, owners, request.Environment, virsh)
 						if err == nil {
 							if err := domain.openGuestAgent(request.Environment); err != nil {
 								log.Printf("managed islet %s: guest agent channel: %v", request.Environment, err)
@@ -1368,8 +1380,12 @@ func withManagedIslets(
 // start runs under d.op, like reset and switchVersion. Persist first use
 // before handing the disk to libvirt: even if the agent stops here or the
 // reply is lost, the guest may already have written to it. An uncertain
-// start therefore never restores Fresh.
-func (d *managedIslet) start(ctx context.Context, owners *envlist.List, id string, virsh func(context.Context, string) ([]byte, error)) ([]byte, error) {
+// start therefore never restores Fresh. A renewal never begun no longer
+// may, for the same reason: it would erase that writing.
+func (m *managedIslets) start(ctx context.Context, d *managedIslet, owners *envlist.List, id string, virsh func(context.Context, string) ([]byte, error)) ([]byte, error) {
+	if err := m.forgetRenewal(id); err != nil {
+		return nil, fmt.Errorf("withdrawing a renewal: %w", err)
+	}
 	if err := owners.SetManagedFresh(id, d.owner, d.uuid, false); err != nil {
 		return nil, fmt.Errorf("recording first use: %w", err)
 	}
@@ -2083,6 +2099,72 @@ func versionChangeConflicts(action agentv1.Action) bool {
 		return true
 	}
 	return false
+}
+
+// forgetRenewal withdraws the renewal authorized for the islet id and never
+// begun, before its disk takes new work, whatever the interface does with it.
+func (m *managedIslets) forgetRenewal(id string) error {
+	if m.withdrawRenewal == nil {
+		return nil
+	}
+	return m.withdrawRenewal(id)
+}
+
+// holdStopped keeps the islet id off, checked in libvirt rather than told by
+// the interface, until release is called: a renewal authorized meanwhile
+// comes before any later start, which withdraws it. An islet without a VM
+// has nothing to hold. The islets waiting for its lock may hold it: it is
+// tried for a time, never waited for.
+func (m *managedIslets) holdStopped(id string) (release func(), err error) {
+	d := m.registered(id)
+	if d == nil {
+		return func() {}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agentipc.RequestTime)
+	defer cancel()
+	for !d.op.TryLock() {
+		select {
+		case <-ctx.Done():
+			return nil, errIsletUnavailable
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	virsh, err := managedDomain(ctx, id, d.uuid)
+	if err == nil {
+		var state agentv1.PilotIsletState
+		if state, err = readPilotIsletState(ctx, virsh); err == nil && state == agentv1.PilotIsletState_PILOT_ISLET_STATE_OFF {
+			return d.op.Unlock, nil
+		}
+	}
+	d.op.Unlock()
+	if err != nil {
+		log.Printf("managed islet %s: state before its renewal: %v", id, err)
+		return nil, errIsletUnavailable
+	}
+	return nil, errIsletRunning
+}
+
+// withVersionChangeRefusal tells the interface that a new version refused
+// was never begun: it forgets its intent of it rather than replay it. begun
+// tells a change begun, or that cannot be told, whose intent stays.
+func withVersionChangeRefusal(call func(context.Context, *agentv1.Request) *agentv1.Response, begun func(id string) bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+	return func(ctx context.Context, request *agentv1.Request) *agentv1.Response {
+		response := call(ctx, request)
+		if request.GetAction() != agentv1.Action_ACTION_MANAGED_ISLET_SWITCH_VERSION || response.GetError() == "" {
+			return response
+		}
+		room := response.ErrorCode == agentv1.ErrorCode_ERROR_CODE_NO_ROOM
+		switch {
+		case begun(request.Environment):
+			// Stopped half-way for want of room, it still has to end.
+			if room {
+				response.ErrorCode = agentv1.ErrorCode_ERROR_CODE_UNSPECIFIED
+			}
+		case !room:
+			response.ErrorCode = agentv1.ErrorCode_ERROR_CODE_SWITCH_REFUSED
+		}
+		return response
+	}
 }
 
 type versionChange struct {

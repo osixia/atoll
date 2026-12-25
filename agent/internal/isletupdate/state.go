@@ -842,6 +842,30 @@ func (s *State) Begin(id string) error {
 	return nil
 }
 
+// WithdrawRenewal forgets the renewal authorized for the islet id and never
+// begun, before its disk may take new work: carried out later, it would
+// erase what nobody was told of (ARCHITECTURE.md 12.9, « Reprise du
+// changement de version »). One begun stays, to be finished.
+func (s *State) WithdrawRenewal(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	if p, ok := s.f.Pending[id]; !ok || !p.Renew || p.Started {
+		return nil
+	}
+	before := s.f.Pending
+	next := maps.Clone(before)
+	delete(next, id)
+	s.f.Pending = next
+	if err := s.save(); err != nil {
+		s.f.Pending = before
+		return err
+	}
+	return nil
+}
+
 // Switched records the trusted worker's successful result before the interface
 // can acknowledge it. An interface request alone cannot clear the start guard.
 func (s *State) Switched(id string) error {

@@ -220,6 +220,12 @@ func (m *managedIslets) discardFrozen(person, print string, used func(string) bo
 	return isletimages.Remove(roots.Images(), print)
 }
 
+// switchUnfinished is switchBegun, or an answer that cannot be given: the
+// history of the updates unreadable.
+func (m *managedIslets) switchUnfinished(id string) bool {
+	return m.switchBegun(id) || m.checkVersionChange != nil && m.checkVersionChange() != nil
+}
+
 // switchBegun tells whether the islet id has a change of version begun and
 // not finished.
 func (m *managedIslets) switchBegun(id string) bool {

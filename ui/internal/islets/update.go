@@ -61,7 +61,7 @@ func (s *Store) update(ctx context.Context, id string, src io.Reader, expect fun
 		s.sourceProof = proofs[0]
 	}
 	defer func() { s.sourceProof = nil }()
-	if _, err := s.finishUpdate(ctx, id); err != nil {
+	if _, err := s.resumeUpdate(ctx, id); err != nil {
 		return Record{}, err
 	}
 	former, ok := s.find(id)
@@ -129,25 +129,11 @@ func (s *Store) update(ctx context.Context, id string, src io.Reader, expect fun
 		r.Parent = m.From.SHA256
 	}
 	report(Progress{Phase: PhaseFinish, Done: m.Disk.Size, Total: m.Disk.Size})
-	if renew {
-		previous := filepath.Join(s.Dir, id, previousRecordFile)
-		if keep {
-			b, err := json.Marshal(former)
-			_ = os.Remove(previous + nextSuffix)
-			if err == nil {
-				err = writeSynced(previous+nextSuffix, b)
-			}
-			if err == nil {
-				err = os.Rename(previous+nextSuffix, previous)
-			}
-			if err != nil {
-				return Record{}, err
-			}
-		} else if err := os.Remove(previous); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return Record{}, err
-		}
+	intent := versionIntent{Kind: "switch", Record: r, Renew: renew}
+	if renew && keep {
+		intent.Previous = &former
 	}
-	if err := s.switchTo(ctx, former, r, m.Disk.Capacity); err != nil {
+	if err := s.switchTo(ctx, intent); err != nil {
 		// A partially renamed transaction may already use the new image.
 		// Load resolves its journal before pruning anything.
 		return Record{}, err
@@ -215,15 +201,45 @@ func (s *Store) completeUpdate(ctx context.Context, r *Record) error {
 
 // switchTo persists the target before asking the service to substitute the
 // disk, boot variables and TPM. Load resumes the same operation after failure.
-func (s *Store) switchTo(ctx context.Context, former, r Record, capacity int64) error {
+func (s *Store) switchTo(ctx context.Context, intent versionIntent) error {
 	if s.SwitchVersion == nil {
 		return errors.New("Cet îlot ne peut pas prendre cette version.")
 	}
-	if err := s.saveVersionIntent(r.ID, versionIntent{Kind: "switch", Record: r}); err != nil {
+	if err := s.saveVersionIntent(intent.Record.ID, intent); err != nil {
 		return err
 	}
-	_, err := s.finishUpdate(ctx, r.ID)
+	_, err := s.finishUpdate(ctx, intent.Record.ID)
 	return err
+}
+
+// neverBegun is a change of version osixia-atoll-agent refused before it
+// began it, its intent forgotten here.
+type neverBegun struct{ error }
+
+func (e neverBegun) Unwrap() error { return e.error }
+
+// resumeUpdate ends the change of version left by an earlier try, if any:
+// one refused and forgotten leaves the islet as it was, and stops nothing.
+func (s *Store) resumeUpdate(ctx context.Context, id string) (bool, error) {
+	resumed, err := s.finishUpdate(ctx, id)
+	var refused neverBegun
+	if errors.As(err, &refused) {
+		log.Printf("islets: %s: change of version forgotten: %v", id, err)
+		return false, nil
+	}
+	return resumed, err
+}
+
+// forgetIntent forgets the intent of a change of version refused with err,
+// never begun by osixia-atoll-agent.
+func forgetIntent(dir string, err error) error {
+	if forgetErr := os.Remove(filepath.Join(dir, versionIntentFile)); forgetErr != nil && !errors.Is(forgetErr, os.ErrNotExist) {
+		return errors.Join(err, forgetErr)
+	}
+	if forgetErr := syncUpdateDir(dir); forgetErr != nil {
+		return errors.Join(err, forgetErr)
+	}
+	return neverBegun{err}
 }
 
 // finishUpdate reconciles an intent before publishing its record. Worker
@@ -255,6 +271,13 @@ func (s *Store) finishUpdate(ctx context.Context, id string) (bool, error) {
 			return false, errors.New("Le service doit reprendre le changement de version.")
 		}
 		err = s.SwitchVersion(ctx, id)
+		// Replayed after such a refusal, it would erase what the person
+		// did since, told that nothing had changed. Any other failure, a
+		// lost reply first, keeps it: the disk may be the new one.
+		switch agentipc.ErrorCodeOf(err) {
+		case agentv1.ErrorCode_ERROR_CODE_SWITCH_REFUSED, agentv1.ErrorCode_ERROR_CODE_NO_ROOM:
+			return false, forgetIntent(dir, err)
+		}
 	case "revert":
 		if s.RevertVersion == nil {
 			return false, errors.New("Le service doit reprendre le retour à l’ancienne version.")
@@ -263,19 +286,20 @@ func (s *Store) finishUpdate(ctx context.Context, id string) (bool, error) {
 		// Refused for good by osixia-atoll-agent, which never began it:
 		// forgotten rather than replayed. Any other failure keeps it.
 		if agentipc.ErrorCodeOf(err) == agentv1.ErrorCode_ERROR_CODE_REVERT_REFUSED {
-			if forgetErr := os.Remove(path); forgetErr != nil && !errors.Is(forgetErr, os.ErrNotExist) {
-				return false, errors.Join(err, forgetErr)
-			}
-			if forgetErr := syncUpdateDir(dir); forgetErr != nil {
-				return false, errors.Join(err, forgetErr)
-			}
-			return false, err
+			return false, forgetIntent(dir, err)
 		}
 	default:
 		return false, errors.New("Changement de version inconnu.")
 	}
 	if err != nil {
 		return false, err
+	}
+	// The former version kept, or no longer, follows the disk: a change
+	// refused leaves the one kept before.
+	if intent.Renew {
+		if err = s.savePrevious(dir, intent.Previous); err != nil {
+			return false, err
+		}
 	}
 	target := intent.Record
 	b, err := json.Marshal(target)
@@ -321,6 +345,33 @@ const versionIntentFile = "version-change.json"
 type versionIntent struct {
 	Kind   string `json:"kind"`
 	Record Record `json:"record"`
+	// Renew: the change replaces the former version kept aside by Previous,
+	// or by none.
+	Renew    bool    `json:"renew,omitempty"`
+	Previous *Record `json:"previous,omitempty"`
+}
+
+// savePrevious keeps aside in dir the record of the former version, or
+// forgets it without one. It may run again after an interruption.
+func (s *Store) savePrevious(dir string, former *Record) error {
+	path := filepath.Join(dir, previousRecordFile)
+	if former == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.Marshal(former)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path + nextSuffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := writeSynced(path+nextSuffix, b); err != nil {
+		return err
+	}
+	return os.Rename(path+nextSuffix, path)
 }
 
 func (s *Store) saveVersionIntent(id string, intent versionIntent) error {
@@ -368,7 +419,7 @@ func (s *Store) ReconcileUpdates(ctx context.Context) error {
 	}
 	defer s.importing.Unlock()
 	for _, id := range s.ids() {
-		if _, err := s.finishUpdate(ctx, id); err != nil {
+		if _, err := s.resumeUpdate(ctx, id); err != nil {
 			return err
 		}
 	}
@@ -394,7 +445,7 @@ func (s *Store) Revert(ctx context.Context, id string, revert func(context.Conte
 	}
 	defer s.importing.Unlock()
 	s.RevertVersion = revert
-	resumed, err := s.finishUpdate(ctx, id)
+	resumed, err := s.resumeUpdate(ctx, id)
 	if err != nil {
 		return Record{}, err
 	}

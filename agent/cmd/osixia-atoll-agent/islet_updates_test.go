@@ -263,7 +263,7 @@ func TestStartedWithoutNetwork(t *testing.T) {
 // durable commit. Store-only tests replace this boundary with an always-allow
 // callback and cannot detect a renewal rejected as an ordinary base update.
 func TestUsedIsletRenewal(t *testing.T) {
-	for _, name := range []string{"keep", "discard", "ordinary", "running", "unsigned", "other islet", "other architecture", "other tag", "wrong disk", "revoked", "revoked during verification", "backup imposed", "backup forbidden", "reset forbidden", "resets forbidden", "reset forbidden during verification"} {
+	for _, name := range []string{"keep", "discard", "ordinary", "running", "running untold", "unsigned", "other islet", "other architecture", "other tag", "wrong disk", "revoked", "revoked during verification", "backup imposed", "backup forbidden", "reset forbidden", "resets forbidden", "reset forbidden during verification"} {
 		t.Run(name, func(t *testing.T) {
 			public, private, _ := ed25519.GenerateKey(nil)
 			s, _, _ := testIslets(t, true)
@@ -308,6 +308,16 @@ func TestUsedIsletRenewal(t *testing.T) {
 				request.IsletRenew = false
 			case "running":
 				s.updates.setRunning([]string{id})
+			case "running untold":
+				// The interface says nothing of it, libvirt does.
+				d := &managedIslet{uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", owner: before.Person}
+				s.managed = &managedIslets{domains: map[string]*managedIslet{id: d}}
+				dir := t.TempDir()
+				script := "#!/bin/bash\ncase \"$4\" in\ndomname) echo " + agentipc.EnvironmentDomain(id) + " ;;\ndomstats) echo state.state=1 ;;\nesac\n"
+				if err = os.WriteFile(filepath.Join(dir, "virsh"), []byte(script), 0700); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 			case "unsigned":
 				request.IsletSignature = nil
 			case "other tag":

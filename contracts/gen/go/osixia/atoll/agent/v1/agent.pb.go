@@ -1402,7 +1402,12 @@ const (
 	ErrorCode_ERROR_CODE_UPDATER_INCOMPATIBLE ErrorCode = 4
 	// The operation would leave too little room, or was stopped as the room
 	// went (ARCHITECTURE.md 11.2.3): the message says what is missing.
+	// To ACTION_MANAGED_ISLET_SWITCH_VERSION, it also says that the change of
+	// version never began, as ERROR_CODE_SWITCH_REFUSED.
 	ErrorCode_ERROR_CODE_NO_ROOM ErrorCode = 5
+	// The new version of the islet is refused, its change never begun by the
+	// agent (ARCHITECTURE.md 12.9). The interface forgets its intent of it.
+	ErrorCode_ERROR_CODE_SWITCH_REFUSED ErrorCode = 6
 )
 
 // Enum value maps for ErrorCode.
@@ -1414,6 +1419,7 @@ var (
 		3: "ERROR_CODE_REVERT_REFUSED",
 		4: "ERROR_CODE_UPDATER_INCOMPATIBLE",
 		5: "ERROR_CODE_NO_ROOM",
+		6: "ERROR_CODE_SWITCH_REFUSED",
 	}
 	ErrorCode_value = map[string]int32{
 		"ERROR_CODE_UNSPECIFIED":          0,
@@ -1422,6 +1428,7 @@ var (
 		"ERROR_CODE_REVERT_REFUSED":       3,
 		"ERROR_CODE_UPDATER_INCOMPATIBLE": 4,
 		"ERROR_CODE_NO_ROOM":              5,
+		"ERROR_CODE_SWITCH_REFUSED":       6,
 	}
 )
 
@@ -13891,14 +13898,15 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x05Reach\x12\x15\n" +
 	"\x11REACH_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REACH_OFFICE_DIRECT\x10\x01\x12\x15\n" +
-	"\x11REACH_OFFICE_ONLY\x10\x02*\xba\x01\n" +
+	"\x11REACH_OFFICE_ONLY\x10\x02*\xd9\x01\n" +
 	"\tErrorCode\x12\x1a\n" +
 	"\x16ERROR_CODE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fERROR_CODE_BUSY\x10\x01\x12 \n" +
 	"\x1cERROR_CODE_CATALOGUE_MISSING\x10\x02\x12\x1d\n" +
 	"\x19ERROR_CODE_REVERT_REFUSED\x10\x03\x12#\n" +
 	"\x1fERROR_CODE_UPDATER_INCOMPATIBLE\x10\x04\x12\x16\n" +
-	"\x12ERROR_CODE_NO_ROOM\x10\x05*\xb0\x04\n" +
+	"\x12ERROR_CODE_NO_ROOM\x10\x05\x12\x1d\n" +
+	"\x19ERROR_CODE_SWITCH_REFUSED\x10\x06*\xb0\x04\n" +
 	"\n" +
 	"ErrorField\x12\x1b\n" +
 	"\x17ERROR_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +

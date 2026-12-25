@@ -287,7 +287,7 @@ func (s *Store) Load(ctx context.Context) error {
 				syncDir(s.Dir)
 			}
 		}
-		interruptedUpdate, err := s.finishUpdate(ctx, id)
+		interruptedUpdate, err := s.resumeUpdate(ctx, id)
 		if err != nil {
 			return fmt.Errorf("finishing update %s: %w", id, err)
 		}
