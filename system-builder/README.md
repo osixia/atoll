@@ -94,6 +94,20 @@ make RELEASE=1 system SYSTEM_KEYS=DOSSIER UPDATE_TRUST=trust.json
 make RELEASE=1 system-release PUBLICATION_KEY=FICHIER
 ```
 
+Le travail `system` reçoit les clés du système et du démarrage. Le dépôt
+étant public, la machine que nomme `OSIXIA_ATOLL_SYSTEM_RUNNER` doit, quand
+elle n’est pas hébergée par GitHub :
+
+- être éphémère (`config.sh --ephemeral`) : une machine neuve pour chaque
+  travail, détruite ensuite, pour que rien n’y reste d’un travail à l’autre ;
+- être dans un groupe de runners limité à ce dépôt et au seul workflow
+  `release.yml`, jamais ouverte à `test.yml`, que lance une pull request ;
+- s’accompagner, dans les réglages d’Actions, de l’approbation exigée pour
+  les workflows de toute pull request d’un contributeur externe.
+
+Le workflow ne le vérifie pas : une machine ne prouve pas elle-même qu’elle
+est éphémère, et les deux autres réglages sont ceux de GitHub.
+
 `SYSTEM_KEYS` est un dossier comme celui de `keygen`. Un binaire construit avec
 `RELEASE=1` refuse les clés d’essai, reconnues au nom que `keygen` met par
 défaut dans leurs certificats : faire les autres avec `-owner`. La dernière

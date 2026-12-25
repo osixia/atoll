@@ -90,6 +90,8 @@ jobs:
   system:
     needs: [release, system-test]
     # A machine in Debian forky, with /dev/kvm: a variable of the repository.
+    # Ephemeral and kept to this workflow, which cannot check it
+    # (system-builder/README.md, « Publication »).
     runs-on: ${{ vars.OSIXIA_ATOLL_SYSTEM_RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 360
     # The keys are secrets of this environment alone, limited to the
