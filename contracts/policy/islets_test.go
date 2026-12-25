@@ -286,6 +286,15 @@ func TestIsletMakeSafe(t *testing.T) {
 	if _, err := Parse([]byte(`{"islets":{"travail":{"image":"osixia/debian","clipboardSending":{"value":{"send":true,"receive":true,"makeSafe":true}}}}}`)); err == nil {
 		t.Fatal("copied text made safe accepted")
 	}
+	// Chosen at each send, it is imposed, by its setting or by the whole
+	// policy, or not given: only proposed, it would do nothing.
+	const share = `"islets":{"travail":{"image":"osixia/debian","fileSending":{"value":{"send":true,"receive":true,"makeSafe":true}}}}`
+	if _, err := Parse([]byte(`{` + share + `}`)); err == nil || !strings.Contains(err.Error(), "makeSafe") {
+		t.Fatalf("conversion only proposed: %v", err)
+	}
+	if p, err := Parse([]byte(`{"imposed":true,` + share + `}`)); err != nil || !p.Normalized().Islets["travail"].FileSending.Imposed {
+		t.Fatalf("imposed with the whole policy: %v", err)
+	}
 	if !(IsletSending{MakeSafe: true}).Harden(IsletSending{}).MakeSafe || (IsletSending{}).Within(IsletSending{MakeSafe: true}) {
 		t.Fatal("hardening drops the conversion")
 	}
