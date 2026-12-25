@@ -1951,7 +1951,7 @@ func main() {
 		close: func(ctx context.Context, times map[string]time.Duration, deadline func(time.Duration) time.Time) {
 			managed.closeUnattended(ctx, station, times, deadline)
 		},
-		powerOff: func() error { return powerOff(false) }, reboot: func() error { return powerOff(true) }, stopping: systemStopping}
+		powerOff: func() error { return powerOff(false) }, reboot: func() error { return powerOff(true) }, force: forceOff, stopping: systemStopping}
 	sessionOver := func() { turnOff.sessionEnded(ctx) }
 	// In an added session, the islets still on when it ends close as
 	// nobody is there, then the vault (session_vault.go).

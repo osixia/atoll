@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
+
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -18,6 +20,8 @@ type offRecorder struct {
 	done      chan struct{}
 	most, net time.Duration
 	netFire   func()
+	// refused is what logind answers.
+	refused error
 }
 
 func newOffRecorder(suspended bool) (*unattendedOff, *offRecorder) {
@@ -40,7 +44,8 @@ func newOffRecorder(suspended bool) (*unattendedOff, *offRecorder) {
 			return map[string]time.Duration{"islet-00000001": t}, t
 		},
 		close:    func(context.Context, map[string]time.Duration, func(time.Duration) time.Time) { step("close") },
-		powerOff: func() error { step("off"); r.done <- struct{}{}; return nil },
+		powerOff: func() error { step("off"); r.done <- struct{}{}; return r.refused },
+		force:    func(bool) error { step("force"); r.done <- struct{}{}; return nil },
 		after: func(d time.Duration, f func()) stopper {
 			r.mu.Lock()
 			r.net, r.netFire = d, f
@@ -251,9 +256,98 @@ func TestBatteryTakesOverShutdown(t *testing.T) {
 			t.Fatalf("shutdown %v", got)
 		}
 		r.netFire()
-		if got := r.wait(t); !slices.Equal(got, []string{"asked", "off", "off"}) {
+		if got := r.wait(t); !slices.Equal(got, []string{"asked", "off", "force"}) {
 			t.Fatalf("fallback %v", got)
 		}
+	}
+}
+
+// Whatever refuses it, the computer is turned off (ARCHITECTURE.md 11.1.2,
+// « Filet »): logind refusing, systemd is asked at once; logind having
+// accepted and the computer still on, systemd again and again.
+func TestUnattendedOffInsists(t *testing.T) {
+	ctx := context.Background()
+	off := &agentv1.StationLock{Phase: agentv1.StationLock_PHASE_OFF, Revision: 3}
+	o, r := newOffRecorder(true)
+	r.refused = errors.New("refused")
+	o.follow(ctx, off)
+	r.wait(t)
+	if got := r.wait(t); !slices.Equal(got, []string{"asked", "cut", "off", "force"}) {
+		t.Fatalf("logind refusing: %v", got)
+	}
+
+	o, r = newOffRecorder(true)
+	o.follow(ctx, off)
+	r.wait(t)
+	want := []string{"asked", "cut", "off"}
+	for range 3 {
+		r.netFire()
+		want = append(want, "force")
+		if got := r.wait(t); !slices.Equal(got, want) || r.net != offRetry {
+			t.Fatalf("still on: %v, again in %v", got, r.net)
+		}
+	}
+	// systemd refusing in its turn, logind is asked again.
+	o.force = func(bool) error { return errors.New("refused") }
+	r.netFire()
+	if got := r.wait(t); !slices.Equal(got, append(want, "off")) || r.net != offRetry {
+		t.Fatalf("systemd refusing: %v", got)
+	}
+}
+
+// The closing never ending (libvirt stuck), the net asks logind, then
+// systemd.
+func TestUnattendedOffStuck(t *testing.T) {
+	o, r := newOffRecorder(true)
+	stuck, release := make(chan struct{}), make(chan struct{})
+	o.cut = func(context.Context) error { close(stuck); <-release; return nil }
+	o.follow(context.Background(), &agentv1.StationLock{Phase: agentv1.StationLock_PHASE_OFF, Revision: 3})
+	<-stuck
+	r.netFire()
+	r.wait(t)
+	r.netFire()
+	if got := r.wait(t); !slices.Equal(got, []string{"asked", "off", "force"}) {
+		t.Fatalf("stuck: %v", got)
+	}
+	close(release)
+	r.wait(t)
+}
+
+// What logind and systemd are asked; a turning off logind already leads is
+// no refusal.
+func TestTurnOffCalls(t *testing.T) {
+	type call struct {
+		dest, method string
+		args         []any
+	}
+	var got call
+	var answer error
+	record := func(_ context.Context, dest string, _ dbus.ObjectPath, method string, args ...any) error {
+		got = call{dest, method, args}
+		return answer
+	}
+	ctx := context.Background()
+	for restart, want := range map[bool][2]string{false: {"PowerOff", "poweroff.target"}, true: {"Reboot", "reboot.target"}} {
+		if err := askLogind(ctx, record, restart); err != nil {
+			t.Fatal(err)
+		}
+		if got.dest != "org.freedesktop.login1" || got.method != "org.freedesktop.login1.Manager."+want[0] || !slices.Equal(got.args, []any{false}) {
+			t.Errorf("logind: %+v", got)
+		}
+		if err := askSystemd(ctx, record, restart); err != nil {
+			t.Fatal(err)
+		}
+		if got.dest != "org.freedesktop.systemd1" || got.method != "org.freedesktop.systemd1.Manager.StartUnit" || !slices.Equal(got.args, []any{want[1], "replace-irreversibly"}) {
+			t.Errorf("systemd: %+v", got)
+		}
+	}
+	answer = dbus.Error{Name: "org.freedesktop.login1.OperationInProgress"}
+	if err := askLogind(ctx, record, false); err != nil {
+		t.Errorf("under way: %v", err)
+	}
+	answer = dbus.Error{Name: "org.freedesktop.login1.BlockedByInhibitorLock"}
+	if err := askLogind(ctx, record, false); err == nil {
+		t.Error("a refusal not told")
 	}
 }
 

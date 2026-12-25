@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -20,7 +21,12 @@ const cutTime = 2 * time.Minute
 // « Filet »), and batteryCloseTime the longest an islet is given to stop at
 // a critical battery (ARCHITECTURE.md 10.3).
 const (
-	offMargin        = 2 * time.Minute
+	offMargin = 2 * time.Minute
+	// offRetry is how long a computer still on is given before it is
+	// turned off again, and offCallTime how long logind or systemd may
+	// take to answer: less, so that one stuck never holds the next try.
+	offRetry         = time.Minute
+	offCallTime      = 20 * time.Second
 	batteryCloseTime = 2 * time.Minute
 )
 
@@ -48,6 +54,9 @@ type unattendedOff struct {
 	// powerOff turns the computer off by logind; reboot restarts it.
 	powerOff func() error
 	reboot   func() error
+	// force has systemd do it, restarting or not, when logind refuses or
+	// the computer is still on.
+	force func(restart bool) error
 	// stopping tells the computer already turning off or restarting.
 	stopping func() bool
 	// after arms the net, time.AfterFunc when nil; moved by tests.
@@ -68,6 +77,8 @@ type unattendedOff struct {
 	net   stopper
 	netAt time.Time
 	now   func() time.Time
+	// accepted: logind has already said yes.
+	accepted bool
 }
 
 // follow ends the lock s, once, when it turns off.
@@ -174,26 +185,67 @@ func (o *unattendedOff) armLocked(longest time.Duration) {
 	if o.net != nil && (!at.Before(o.netAt) || !o.net.Stop()) {
 		return
 	}
+	o.netAt = at
+	o.setNetLocked(max(0, at.Sub(o.now())))
+}
+
+// setNetLocked turns the computer off in d, then again every offRetry as
+// long as it is on: only its turning off ends the net.
+func (o *unattendedOff) setNetLocked(d time.Duration) {
 	after := o.after
 	if after == nil {
 		after = func(d time.Duration, f func()) stopper { return time.AfterFunc(d, f) }
 	}
-	o.netAt = at
-	o.net = after(max(0, at.Sub(o.now())), func() {
+	o.net = after(d, func() {
 		log.Printf("lock: still on at the end of the turning off: turned off now")
+		// Armed again first: a try that does not end holds no other.
+		o.mu.Lock()
+		o.setNetLocked(offRetry)
+		o.mu.Unlock()
 		o.finish()
 	})
 }
 
+// finish turns the computer off: by logind, which announces it first, then
+// by systemd when logind refuses, as it does, to root too, while a program
+// of the computer asks it not to turn off. systemd first once logind has
+// accepted and the computer is still on. Both stop the services in their
+// order, the vault closed (shutdown_vault.go): never a power cut.
 func (o *unattendedOff) finish() {
 	o.mu.Lock()
-	off := o.powerOff
-	if o.restart {
-		off = o.reboot
+	restart := o.restart
+	logind := o.powerOff
+	if restart {
+		logind = o.reboot
 	}
+	accepted := o.accepted
 	o.mu.Unlock()
-	if err := off(); err != nil {
-		log.Printf("lock: the computer not turned off: %v", err)
+	systemd := func() error {
+		if o.force == nil {
+			return errors.New("no other way")
+		}
+		return o.force(restart)
+	}
+	if accepted {
+		err := systemd()
+		if err == nil {
+			return
+		}
+		log.Printf("lock: the computer not turned off by systemd: %v", err)
+	}
+	err := logind()
+	if err == nil {
+		o.mu.Lock()
+		o.accepted = true
+		o.mu.Unlock()
+		return
+	}
+	log.Printf("lock: the computer not turned off by logind: %v", err)
+	if accepted {
+		return
+	}
+	if err := systemd(); err != nil {
+		log.Printf("lock: the computer not turned off by systemd: %v", err)
 	}
 }
 
@@ -228,7 +280,7 @@ func (o *unattendedOff) run(ctx context.Context, most time.Duration) {
 		log.Printf("lock: turning off: the islets closed, each cut at the end of its time")
 		o.close(ctx, times, o.deadline)
 	}
-	// The net stays armed: a turning off refused is tried again by it.
+	// The net stays armed: it tries again as long as the computer is on.
 	o.finish()
 }
 
@@ -246,16 +298,50 @@ func systemStopping() bool {
 	return err == nil && ok && state == "stopping"
 }
 
-// powerOff asks logind to turn the computer off or restart it.
-func powerOff(restart bool) error {
-	conn, err := dbus.ConnectSystemBus()
+// busCall calls a method of the system bus.
+type busCall func(ctx context.Context, dest string, path dbus.ObjectPath, method string, args ...any) error
+
+// onSystemBus runs ask on the system bus, offCallTime at most.
+func onSystemBus(ask func(context.Context, busCall, bool) error, restart bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), offCallTime)
+	defer cancel()
+	conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
+	return ask(ctx, func(ctx context.Context, dest string, path dbus.ObjectPath, method string, args ...any) error {
+		return conn.Object(dest, path).CallWithContext(ctx, method, 0, args...).Err
+	}, restart)
+}
+
+// powerOff asks logind to turn the computer off or restart it.
+func powerOff(restart bool) error { return onSystemBus(askLogind, restart) }
+
+// forceOff asks systemd itself, which follows no lock of logind.
+func forceOff(restart bool) error { return onSystemBus(askSystemd, restart) }
+
+// askLogind takes no flag to ignore the locks of other programs: logind
+// then asks polkit even for root, which wants an administrator there.
+func askLogind(ctx context.Context, call busCall, restart bool) error {
 	method := "org.freedesktop.login1.Manager.PowerOff"
 	if restart {
 		method = "org.freedesktop.login1.Manager.Reboot"
 	}
-	return conn.Object("org.freedesktop.login1", "/org/freedesktop/login1").Call(method, 0, false).Err
+	err := call(ctx, "org.freedesktop.login1", "/org/freedesktop/login1", method, false)
+	var refused dbus.Error
+	if errors.As(err, &refused) && refused.Name == "org.freedesktop.login1.OperationInProgress" {
+		return nil
+	}
+	return err
+}
+
+// askSystemd starts the turning off as logind does, the services stopped in
+// their order; systemd bounds it itself (JobTimeoutSec= of its targets).
+func askSystemd(ctx context.Context, call busCall, restart bool) error {
+	target := "poweroff.target"
+	if restart {
+		target = "reboot.target"
+	}
+	return call(ctx, "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager.StartUnit", target, "replace-irreversibly")
 }
