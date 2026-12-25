@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -45,7 +46,8 @@ import (
 const enrollmentWrittenName = "request-written"
 
 // maxResponsesRead bounds the responses read on the keys at one reading,
-// those of other computers included: 1 MiB each at most.
+// those of other computers included: 1 MiB each at most. The next reading
+// goes on with those after them (enrollmentKeys.passed).
 const maxResponsesRead = 16
 
 var (
@@ -54,6 +56,7 @@ var (
 	errEnrollmentRemoved = errors.New("Clé retirée trop tôt, rebranchez-la.")
 	errEnrollmentNone    = errors.New("Aucune réponse sur la clé. Rebranchez la clé avec la réponse, puis réessayez.")
 	errEnrollmentForeign = errors.New("Cette réponse est pour un autre ordinateur. Vérifiez le code avec votre service informatique.")
+	errEnrollmentMore    = errors.New("Il y a beaucoup de réponses sur la clé, et celle de cet ordinateur n’a pas encore été trouvée. Réessayez pour lire les suivantes.")
 	errEnrollmentApply   = errors.New("La réponse n’a pas pu être appliquée. Réessayez.")
 )
 
@@ -63,6 +66,12 @@ var (
 type enrollmentKeys struct {
 	// op serializes the writings and readings.
 	op sync.Mutex
+	// listed are the responses on the keys at the last reading, by key,
+	// path and size, and passed how many of the first were read, none for
+	// this computer: the next reading goes on after them, while the keys
+	// hold the same. With op held.
+	listed []string
+	passed int
 
 	mu sync.Mutex
 	// dir is the folder of the enrollment, where the mark of the request
@@ -295,8 +304,9 @@ func (k *enrollmentKeys) writeRequest(side storageFiles, o *enrollment.Offline) 
 
 // readResponse reads the responses of the keys and applies the one of this
 // computer. Those of other computers are passed over; none for it, the
-// most telling refusal is said. found is called once responses are listed,
-// before they are read.
+// most telling refusal is said, or that more responses are to be read at
+// the next try. found is called once responses are listed, before they are
+// read. The caller holds k.op.
 func (k *enrollmentKeys) readResponse(ctx context.Context, side storageFiles, o *enrollment.Offline, found func()) error {
 	if side == nil {
 		return errNoKeys
@@ -310,13 +320,15 @@ func (k *enrollmentKeys) readResponse(ctx context.Context, side storageFiles, o 
 		return errEnrollmentNone
 	}
 	found()
+	files, more := k.nextResponses(files)
 	var refusal error
-	for _, f := range files[:min(len(files), maxResponsesRead)] {
+	for _, f := range files {
 		// By parts: a response is larger than a file read whole.
 		raw, err := readWhole(ctx, usbKeys{side}, f.BusId, f.Path, int(kind.maxSize))
 		if err != nil {
 			log.Printf("enrollment: response %s: %v", f.Path, err)
 			if keyGone(side, f.BusId, kind.extensions, kind.maxSize) {
+				k.listed = nil
 				return errEnrollmentRemoved
 			}
 			refusal = cmpRefusal(refusal, keyReadError{err})
@@ -326,29 +338,57 @@ func (k *enrollmentKeys) readResponse(ctx context.Context, side storageFiles, o 
 			refusal = cmpRefusal(refusal, err)
 			continue
 		}
+		// Its own: not applied, the next try reads it again.
+		k.passed -= len(files)
 		return o.Respond(ctx, raw)
+	}
+	if more && refusalRank(refusal) <= refusalRank(contract.ErrForeign) {
+		return errEnrollmentMore
 	}
 	return refusal
 }
 
-// cmpRefusal keeps the refusal that tells most: past its date or a clock
-// behind, then a response unreadable, then for another computer, then
-// anything else.
-func cmpRefusal(kept, err error) error {
-	rank := func(err error) int {
-		switch {
-		case err == nil:
-			return 0
-		case errors.Is(err, contract.ErrExpired), errors.Is(err, contract.ErrClock):
-			return 4
-		case errors.Is(err, contract.ErrForeign):
-			return 2
-		case errors.Is(err, contract.ErrInvalid):
-			return 1
-		}
-		return 3
+// nextResponses are the responses of files to read now, maxResponsesRead at
+// most: those after the ones already read, from the first again once all
+// were or once the keys hold others. more tells that some are left for the
+// next reading. The caller holds k.op.
+func (k *enrollmentKeys) nextResponses(files []*usbvmv1.File) (next []*usbvmv1.File, more bool) {
+	files = slices.SortedFunc(slices.Values(files), func(a, b *usbvmv1.File) int {
+		return cmp.Or(cmp.Compare(a.BusId, b.BusId), cmp.Compare(a.Path, b.Path))
+	})
+	listed := make([]string, len(files))
+	for i, f := range files {
+		listed[i] = fmt.Sprintf("%s\x00%s\x00%d", f.BusId, f.Path, f.Size)
 	}
-	if rank(err) > rank(kept) {
+	if k.passed >= len(files) || !slices.Equal(k.listed, listed) {
+		k.passed = 0
+	}
+	k.listed = listed
+	next = files[k.passed:min(k.passed+maxResponsesRead, len(files))]
+	k.passed += len(next)
+	return next, k.passed < len(files)
+}
+
+// refusalRank orders the refusals by what they tell: past its date or a
+// clock behind, then a response unreadable, then for another computer,
+// then one that is no response.
+func refusalRank(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, contract.ErrExpired), errors.Is(err, contract.ErrClock):
+		return 4
+	case errors.Is(err, contract.ErrForeign):
+		return 2
+	case errors.Is(err, contract.ErrInvalid):
+		return 1
+	}
+	return 3
+}
+
+// cmpRefusal keeps the refusal that tells most.
+func cmpRefusal(kept, err error) error {
+	if refusalRank(err) > refusalRank(kept) {
 		return err
 	}
 	return kept
@@ -367,7 +407,7 @@ func enrollmentWords(err error, now time.Time) error {
 		return errEnrollmentForeign
 	case errors.Is(err, contract.ErrInvalid):
 		return enrollment.ErrResponse
-	case errors.Is(err, errEnrollmentRemoved), errors.Is(err, errEnrollmentNone), errors.Is(err, errNoKeys),
+	case errors.Is(err, errEnrollmentRemoved), errors.Is(err, errEnrollmentNone), errors.Is(err, errEnrollmentMore), errors.Is(err, errNoKeys),
 		errors.Is(err, enrollment.ErrUnsupported), errors.Is(err, enrollment.ErrResponse), errors.Is(err, enrollment.ErrNoEnrollment):
 		return err
 	}

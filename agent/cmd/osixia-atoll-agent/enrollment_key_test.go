@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -326,6 +327,67 @@ func TestEnrollmentKeyReadsResponse(t *testing.T) {
 	}
 	if err := k.serve(ctx, readResponse, keys, e.o, true, e.orgDir); err != errEnrollmentRefused {
 		t.Fatalf("read again once applied: %v", err)
+	}
+}
+
+// countedKeys counts the responses read, each in one part here.
+type countedKeys struct {
+	*testKeys
+	read []string
+}
+
+func (k *countedKeys) ReadPart(bus, path string, offset uint64, length uint32) ([]byte, error) {
+	if offset == 0 {
+		k.read = append(k.read, path)
+	}
+	return k.testKeys.ReadPart(bus, path, offset, length)
+}
+
+// Past the most responses read at one try, the next goes on after them, and
+// the screen says to try again; once all were read, it starts over.
+func TestEnrollmentKeyManyResponses(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnrollment(t)
+	k := &enrollmentKeys{}
+	k.setDir(e.enrolDir)
+	keys := &countedKeys{testKeys: &testKeys{}}
+	keys.put("1-1", "sda1/"+orgfile.Name, e.file)
+	if err := k.serve(ctx, writeRequest, keys, e.o, true, e.orgDir); err != nil {
+		t.Fatal(err)
+	}
+	const others = 2*maxResponsesRead + 3
+	for i := range others {
+		keys.put("1-1", fmt.Sprintf("sda1/a%02d.atollrsp", i), []byte("not a response"))
+	}
+	try := func(want error, first, count int) {
+		t.Helper()
+		keys.read = nil
+		if err := k.serve(ctx, readResponse, keys, e.o, true, e.orgDir); err != want {
+			t.Fatalf("%v, want %v", err, want)
+		}
+		if len(keys.read) != count || keys.read[0] != fmt.Sprintf("sda1/a%02d.atollrsp", first) {
+			t.Fatalf("read %v, want %d from %d", keys.read, count, first)
+		}
+	}
+	for range 2 {
+		try(errEnrollmentMore, 0, maxResponsesRead)
+		try(errEnrollmentMore, maxResponsesRead, maxResponsesRead)
+		try(enrollment.ErrResponse, 2*maxResponsesRead, 3)
+	}
+	// Its own, past all of them: found by trying again.
+	_, request, err := e.o.RequestFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys.put("1-1", "sda1/mine.atollrsp", e.respond(t, request))
+	try(errEnrollmentMore, 0, maxResponsesRead)
+	if v := k.view(e.o, func() bool { return true }); v.Step != agentv1.EnrollmentStep_ENROLLMENT_STEP_RESPONSE || v.Error != errEnrollmentMore.Error() {
+		t.Fatalf("view: %v", v)
+	}
+	try(errEnrollmentMore, maxResponsesRead, maxResponsesRead)
+	try(nil, 2*maxResponsesRead, 4)
+	if e.o.Phase() != enrollment.PhaseApplied {
+		t.Fatal("its response not applied")
 	}
 }
 
