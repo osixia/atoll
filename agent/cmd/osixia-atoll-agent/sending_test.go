@@ -109,3 +109,135 @@ func TestClipboardSendingBoundedByThePolicy(t *testing.T) {
 	}
 	s.recheck()
 }
+
+// What the policy imposes never becomes a choice of the person, whatever she
+// changes meanwhile from the rules shown to her: lifted, her own choices come
+// back. The interface only sends back the rules it was given, changed.
+func TestImposedSendingIsNotAChoice(t *testing.T) {
+	type sends struct {
+		set   func(*agentv1.FileSending) error
+		shown func() *agentv1.FileSending
+		// reload reads again what was kept.
+		reload func()
+	}
+	ids := []string{"internet", "travail", "perso"}
+	for _, text := range []bool{false, true} {
+		open := func(t *testing.T, applied func() policy.Policy, islets map[string]policy.Islet) sends {
+			files := testFiles(t, filepath.Join(t.TempDir(), "sending.pb"))
+			if text {
+				s, err := openClipboardSends(files, newEnvSet(ids), os.Getuid())
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.applied, s.islets = applied, isletsOf(islets)
+				return sends{s.setRules, s.current, func() { s.reload(files) }}
+			}
+			s, err := openFileSends(files, ids, os.Getuid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.applied, s.islets = applied, isletsOf(islets)
+			return sends{s.setRules, func() *agentv1.FileSending { r, _ := s.snapshot(); return r }, func() { s.reload(files) }}
+		}
+		global := func(p *policy.Policy, enabled, imposed bool) {
+			rule := &policy.Setting[policy.Sending]{Value: policy.Sending{Enabled: enabled}, Imposed: imposed}
+			if text {
+				p.ClipboardSending = rule
+			} else {
+				p.FileSending = rule
+			}
+		}
+		impose := func(islets map[string]policy.Islet, id string) {
+			rule := share(false, false, false, true)
+			if text {
+				islets[id] = policy.Islet{ClipboardSending: rule}
+			} else {
+				rule.Value.MakeSafe = true
+				islets[id] = policy.Islet{FileSending: rule}
+			}
+		}
+		kind := map[bool]string{false: "files", true: "text"}[text]
+		change := func(t *testing.T, s sends, change func(*agentv1.FileSending)) {
+			t.Helper()
+			r := s.shown()
+			change(r)
+			if err := s.set(r); err != nil {
+				t.Fatal(err)
+			}
+			s.reload()
+		}
+		want := func(t *testing.T, s sends, enabled bool, noSend, noReceive, links []string) {
+			t.Helper()
+			r := s.shown()
+			if r.Enabled != enabled || !slices.Equal(r.NoSend, noSend) || !slices.Equal(r.NoReceive, noReceive) || !slices.Equal(r.OpenUrls, links) || len(r.MakeSafe) != 0 {
+				t.Fatalf("rules %v", r)
+			}
+		}
+
+		t.Run(kind+", her choices come back", func(t *testing.T) {
+			var applied policy.Policy
+			islets := map[string]policy.Islet{}
+			s := open(t, func() policy.Policy { return applied }, islets)
+			var links []string
+			if text {
+				links = []string{"internet", "travail"}
+			}
+			change(t, s, func(r *agentv1.FileSending) {
+				r.Enabled, r.NoReceive, r.OpenUrls = true, []string{"internet"}, links
+			})
+			// Closed for all, and travail apart; she still closes perso.
+			global(&applied, false, true)
+			impose(islets, "travail")
+			if r := s.shown(); r.Enabled || !slices.Contains(r.NoReceive, "travail") || slices.Contains(r.OpenUrls, "travail") {
+				t.Fatalf("floor not applied: %v", r)
+			}
+			change(t, s, func(r *agentv1.FileSending) { r.NoSend = append(r.NoSend, "perso") })
+			for name, loosen := range map[string]func(*agentv1.FileSending){
+				"enabled": func(r *agentv1.FileSending) { r.Enabled = true },
+				"send":    func(r *agentv1.FileSending) { r.NoSend = []string{"perso"} },
+				"receive": func(r *agentv1.FileSending) { r.NoReceive = []string{"internet"} },
+			} {
+				r := s.shown()
+				loosen(r)
+				if err := s.set(r); err != errImposedSending {
+					t.Fatalf("%s loosened: %v", name, err)
+				}
+			}
+			applied = policy.Policy{}
+			clear(islets)
+			want(t, s, true, []string{"perso"}, []string{"internet"}, links)
+		})
+
+		// Imposed open, the sends close again once lifted unless she opened
+		// them herself; a change on an islet does not close them meanwhile.
+		t.Run(kind+", imposed open", func(t *testing.T) {
+			var applied policy.Policy
+			s := open(t, func() policy.Policy { return applied }, nil)
+			global(&applied, true, true)
+			change(t, s, func(r *agentv1.FileSending) { r.NoSend = []string{"perso"} })
+			want(t, s, true, []string{"perso"}, nil, nil)
+			applied = policy.Policy{}
+			want(t, s, false, []string{"perso"}, nil, nil)
+
+			// Closed by her while imposed open, they stay hers to close.
+			global(&applied, true, true)
+			change(t, s, func(r *agentv1.FileSending) { r.Enabled = false })
+			want(t, s, false, []string{"perso"}, nil, nil)
+			change(t, s, func(r *agentv1.FileSending) { r.Enabled = true })
+			applied = policy.Policy{}
+			want(t, s, true, []string{"perso"}, nil, nil)
+		})
+
+		// Never chosen, closed by the policy, then lifted: a proposal applies.
+		t.Run(kind+", imposed closed before any choice", func(t *testing.T) {
+			var applied policy.Policy
+			s := open(t, func() policy.Policy { return applied }, nil)
+			global(&applied, false, true)
+			change(t, s, func(r *agentv1.FileSending) { r.NoReceive = []string{"perso"} })
+			global(&applied, true, false)
+			want(t, s, true, nil, []string{"perso"}, nil)
+			applied = policy.Policy{}
+			want(t, s, false, nil, []string{"perso"}, nil)
+		})
+	}
+}

@@ -129,7 +129,12 @@ func (s *clipboardSends) reload(files personaldir.Files) {
 // effective are the rules that apply: those of the person within those of
 // the policy. Called with s.mu held.
 func (s *clipboardSends) effective() *agentv1.FileSending {
-	return boundRules(s.rules, s.chosen, givenSending(appliedPolicy(s.applied), true, s.envs.list(), resolve(s.islets)))
+	return boundRules(s.rules, s.chosen, s.given())
+}
+
+// given is what the policy gives the sends of copied text now.
+func (s *clipboardSends) given() givenRules {
+	return givenSending(appliedPolicy(s.applied), true, s.envs.list(), resolve(s.islets))
 }
 func (s *clipboardSends) checkRules(r *agentv1.FileSending) error {
 	if r == nil {
@@ -320,20 +325,20 @@ func (s *clipboardSends) cancelStage(reason string) {
 	}
 	s.forget()
 }
+
+// setRules saves what r changes in the rules that apply as choices of the
+// person (chooseRules), then revokes what was prepared or delivered.
 func (s *clipboardSends) setRules(r *agentv1.FileSending) error {
 	if err := s.checkRules(r); err != nil {
 		return err
 	}
-	if loosensRules(r, givenSending(appliedPolicy(s.applied), true, s.envs.list(), resolve(s.islets))) {
-		return errImposedSending
-	}
-	r = proto.Clone(r).(*agentv1.FileSending)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.chosen && proto.Equal(r, s.rules) {
-		return nil
+	rules, err := chooseRules(s.rules, s.chosen, s.given(), r)
+	if err != nil || s.chosen && proto.Equal(rules, s.rules) {
+		return err
 	}
-	return s.keep(r)
+	return s.keep(rules)
 }
 
 // forgetIslet takes the islet id, removed, out of the rules of the person:

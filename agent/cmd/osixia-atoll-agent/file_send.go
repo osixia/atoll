@@ -173,7 +173,12 @@ func (s *fileSends) reload(files personaldir.Files) {
 // effective are the rules that apply: those of the person within those of
 // the policy. Called with s.mu held.
 func (s *fileSends) effective() *agentv1.FileSending {
-	return boundRules(s.rules, s.chosen, givenSending(appliedPolicy(s.applied), false, s.envs.list(), resolve(s.islets)))
+	return boundRules(s.rules, s.chosen, s.given())
+}
+
+// given is what the policy gives the sends of files now.
+func (s *fileSends) given() givenRules {
+	return givenSending(appliedPolicy(s.applied), false, s.envs.list(), resolve(s.islets))
 }
 
 // limit bounds a send: by the policy, or by Atoll.
@@ -237,7 +242,8 @@ func (s *fileSends) snapshot() (*agentv1.FileSending, []*agentv1.FileSendState) 
 	return rules, states
 }
 
-// setRules saves new rules, then stops the sends they no longer allow.
+// setRules saves what next changes in the rules that apply as choices of the
+// person (chooseRules), then stops the sends they no longer allow.
 func (s *fileSends) setRules(next *agentv1.FileSending) error {
 	if next == nil {
 		next = &agentv1.FileSending{}
@@ -252,9 +258,6 @@ func (s *fileSends) setRules(next *agentv1.FileSending) error {
 			}
 		}
 	}
-	next = proto.Clone(next).(*agentv1.FileSending)
-	// Said by osixia-atoll-agent, never kept.
-	next.MakeSafeAvailable = false
 	if len(next.MakeSafe) > s.envs.len() {
 		return errors.New("Îlot inconnu.")
 	}
@@ -263,21 +266,13 @@ func (s *fileSends) setRules(next *agentv1.FileSending) error {
 			return errors.New("Îlot inconnu.")
 		}
 	}
-	slices.Sort(next.MakeSafe)
-	next.MakeSafe = slices.Compact(next.MakeSafe)
-	slices.Sort(next.NoSend)
-	next.NoSend = slices.Compact(next.NoSend)
-	slices.Sort(next.NoReceive)
-	next.NoReceive = slices.Compact(next.NoReceive)
-	if loosensRules(next, givenSending(appliedPolicy(s.applied), false, s.envs.list(), resolve(s.islets))) {
-		return errImposedSending
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.chosen && proto.Equal(next, s.rules) {
-		return nil
+	rules, err := chooseRules(s.rules, s.chosen, s.given(), next)
+	if err != nil || s.chosen && proto.Equal(rules, s.rules) {
+		return err
 	}
-	return s.keep(next)
+	return s.keep(rules)
 }
 
 // forget takes the islet id, removed, out of the rules of the person: no
