@@ -450,7 +450,7 @@ func TestImportedCatalogTrustIsScopedAndRevocationWins(t *testing.T) {
 	own := &catalogtrust.File{Version: catalogtrust.Version, Catalogs: []catalogtrust.Catalog{{Name: "Atelier", URL: "https://catalogue.example.test", Publisher: "atelier", ServerPin: strings.Repeat("a", 64), Key: public}}}
 	archive := policybundle.Archive{Purpose: "model", BaseState: true, Images: []policybundle.Image{{Manifest: manifest, Signature: signature}}, People: []policybundle.Person{{Key: "source", Name: "Alice", Catalogs: own}}}
 	selection := &agentv1.TransferSelection{People: []*agentv1.TransferPerson{{Key: "source", Policy: true, Catalogs: true}}}
-	keys, err := transfer.importImageKeys(archive, selection)
+	keys, err := transfer.importImageKeys(archive, selection, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +458,7 @@ func TestImportedCatalogTrustIsScopedAndRevocationWins(t *testing.T) {
 		t.Fatal("selected person's catalogue not usable offline", err, hash)
 	}
 	selection.People[0].Catalogs = false
-	keys, err = transfer.importImageKeys(archive, selection)
+	keys, err = transfer.importImageKeys(archive, selection, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestImportedCatalogTrustIsScopedAndRevocationWins(t *testing.T) {
 	if _, err := store.SetOrganization(policy.Organization{Name: "Destination", RevokedKeys: []string{hex.EncodeToString(public)}}); err != nil {
 		t.Fatal(err)
 	}
-	keys, err = transfer.importImageKeys(archive, selection)
+	keys, err = transfer.importImageKeys(archive, selection, false)
 	if err != nil {
 		t.Fatal(err)
 	}

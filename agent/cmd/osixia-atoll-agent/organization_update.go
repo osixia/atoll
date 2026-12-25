@@ -221,8 +221,9 @@ func applyOrganizationUpdate(ctx context.Context, dir string, t *policyTransfer)
 }
 
 // applyExportOrganization applies the configuration of the organization of
-// the kept export, of print manifest, in place of the one in force, as an
-// import by the administrator, alone; the same again changes nothing.
+// the kept export, of print manifest, alone, in place of the one in force,
+// the keys it revoked kept (applyFileArchive); one that does not apply
+// leaves it there. The same again changes nothing.
 func (t *policyTransfer) applyExportOrganization(ctx context.Context, dir string, manifest []byte) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -234,15 +235,8 @@ func (t *policyTransfer) applyExportOrganization(ctx context.Context, dir string
 	if !export.read.Organization {
 		return nil
 	}
-	// An import does not replace the organization of a computer that has
-	// one: the former taken back first, as for a file that replaces
-	// another on a new computer (applyKeptOrganization), the keys it
-	// revoked kept. A cut in between leaves the record, which ends it.
-	if _, err := t.store.ImportOrganization(policy.Organization{}); err != nil {
-		return err
-	}
 	s := &agentv1.TransferSelection{Purpose: export.read.Purpose, BaseState: export.read.BaseState, Organization: true, Apply: true, OperationId: export.read.OperationId}
-	_, _, _, _, err = t.importFromKey(ctx, &agentv1.Request{UsbFile: export.file(), Transfer: s}, export.files)
+	_, _, _, _, err = t.importFolder(ctx, &agentv1.Request{UsbFile: export.file(), Transfer: s}, export.files, true)
 	return err
 }
 

@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -366,16 +365,13 @@ func importedCatalogs(person policybundle.Person, choice *agentv1.TransferPerson
 
 // A selected person's catalog trust applies to their new identity only. The
 // destination organisation remains authoritative, including its revocations.
-func (t *policyTransfer) importImageKeys(a policybundle.Archive, s *agentv1.TransferSelection) ([]isletfile.Key, error) {
+func (t *policyTransfer) importImageKeys(a policybundle.Archive, s *agentv1.TransferSelection, ofFile bool) ([]isletfile.Key, error) {
 	organization := t.store.Organization()
 	if s.Organization {
-		if a.Organization == nil {
-			return nil, errors.New("Cet export ne contient pas d’organisation.")
+		var err error
+		if organization, err = t.importedOrganization(a, ofFile); err != nil {
+			return nil, err
 		}
-		if !reflect.DeepEqual(organization, policy.Organization{}) && !reflect.DeepEqual(organization, *a.Organization) {
-			return nil, errors.New("Cet ordinateur appartient déjà à une organisation.")
-		}
-		organization = *a.Organization
 	}
 	var keys []isletfile.Key
 	if t.islets != nil && t.islets.keys != nil {

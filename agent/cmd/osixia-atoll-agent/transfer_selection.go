@@ -120,13 +120,47 @@ func summary(a policybundle.Archive) *agentv1.TransferSelection {
 	return s
 }
 
+// applyArchive applies what s chooses of a, an export the administrator
+// imports: refused when the import is forbidden, or over the organization
+// of another.
 func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archive, s *agentv1.TransferSelection, omitted *referenceOmissions, prepare ...func(context.Context, string, policybundle.Person) error) error {
-	if s == nil || !s.Apply {
-		return errors.New("Choisissez les éléments à importer.")
-	}
 	// Checked against the destination BEFORE any configuration from the key.
 	if !t.store.Computer().ImportAllowed() {
 		return t.forbidden(errImportForbidden, "import", "L’import est interdit")
+	}
+	return t.applyChosen(ctx, a, s, omitted, false, prepare...)
+}
+
+// applyFileArchive is applyArchive for the export of the organization file
+// kept, which its caller checked: whatever the rule of the import
+// (ARCHITECTURE.md 8.6), its organization in place of the one there, in one
+// write. Never with an MDM, whose rules are its own.
+func (t *policyTransfer) applyFileArchive(ctx context.Context, a policybundle.Archive, s *agentv1.TransferSelection, omitted *referenceOmissions, prepare ...func(context.Context, string, policybundle.Person) error) error {
+	if t.store.Managed() {
+		return errFileFromMDM
+	}
+	return t.applyChosen(ctx, a, s, omitted, true, prepare...)
+}
+
+// importedOrganization is the configuration of the organization of a as this
+// computer keeps it once imported, the keys revoked here kept: refused over
+// another, which only an organization file replaces, ofFile.
+func (t *policyTransfer) importedOrganization(a policybundle.Archive, ofFile bool) (policy.Organization, error) {
+	if a.Organization == nil {
+		return policy.Organization{}, errors.New("Cet export ne contient pas d’organisation.")
+	}
+	now := t.store.Organization()
+	if !ofFile && !reflect.DeepEqual(now, policy.Organization{}) && !reflect.DeepEqual(now, *a.Organization) {
+		return policy.Organization{}, errors.New("Cet ordinateur appartient déjà à une organisation : ses réglages ne sont pas remplacés par un export.")
+	}
+	return policystore.KeepRevoked(*a.Organization, now), nil
+}
+
+// applyChosen applies what s chooses of a, an export the administrator
+// imports or, ofFile, that of the organization file.
+func (t *policyTransfer) applyChosen(ctx context.Context, a policybundle.Archive, s *agentv1.TransferSelection, omitted *referenceOmissions, ofFile bool, prepare ...func(context.Context, string, policybundle.Person) error) error {
+	if s == nil || !s.Apply {
+		return errors.New("Choisissez les éléments à importer.")
 	}
 	if len(s.People) > 0 && !t.iso {
 		return errOnePerson
@@ -164,13 +198,11 @@ func (t *policyTransfer) applyArchive(ctx context.Context, a policybundle.Archiv
 	}
 	var o *policy.Organization
 	if s.Organization {
-		if a.Organization == nil {
-			return errors.New("Cet export ne contient pas d’organisation.")
+		next, err := t.importedOrganization(a, ofFile)
+		if err != nil {
+			return err
 		}
-		if !reflect.DeepEqual(oldOrganization, policy.Organization{}) && !reflect.DeepEqual(oldOrganization, *a.Organization) {
-			return errors.New("Cet ordinateur appartient déjà à une organisation : ses réglages ne sont pas remplacés par un export.")
-		}
-		o = a.Organization
+		o = &next
 	}
 	// This computer has its own private network, that of the import included:
 	// nobody gives it another one (ARCHITECTURE.md 9).

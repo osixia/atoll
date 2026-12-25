@@ -306,5 +306,6 @@ func (p Computer) SecureJournalOn() bool {
 func (p Computer) ExportAllowed() bool { return p.Export == nil || p.Export.Value }
 
 // ImportAllowed is checked by the agent before it reads a folder, applies
-// anything of it, repairs an import or duplicates a person.
+// anything of it, repairs an import or duplicates a person; not for an
+// organization file, under rules of its own (ARCHITECTURE.md 8.6).
 func (p Computer) ImportAllowed() bool { return p.Import == nil || p.Import.Value }

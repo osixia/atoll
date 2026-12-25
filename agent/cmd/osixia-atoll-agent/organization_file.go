@@ -119,10 +119,14 @@ func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, n
 		defer t.closeKeptExport(export)
 	}
 	// A file applied before: its configurations taken back, as an import
-	// undone, for this one's to take their place.
+	// undone, for this one's to take their place; that of the organization
+	// replaced at once when the export gives one (applyFileArchive).
+	former := t.store.Computer()
 	if appliedBefore {
-		if _, err := t.store.ImportOrganization(policy.Organization{}); err != nil {
-			return false, fmt.Errorf("configuration of the organization: %w", err)
+		if export == nil || !export.read.Organization {
+			if _, err := t.store.ImportOrganization(policy.Organization{}); err != nil {
+				return false, fmt.Errorf("configuration of the organization: %w", err)
+			}
 		}
 		if _, err := t.store.ImportComputer(policy.Computer{}); err != nil {
 			return false, fmt.Errorf("configuration of the computer: %w", err)
@@ -130,6 +134,11 @@ func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, n
 	}
 	if export != nil {
 		if err := t.applyKeptExport(ctx, export); err != nil {
+			// The computer keeps what it had.
+			if appliedBefore {
+				_, back := t.store.ImportComputer(former)
+				err = errors.Join(err, back)
+			}
 			return false, err
 		}
 	}
@@ -204,7 +213,7 @@ func (t *policyTransfer) applyKeptExport(ctx context.Context, e *keptExport) err
 	if !s.Organization && !s.Computer {
 		return nil
 	}
-	_, _, _, _, err := t.importFromKey(ctx, &agentv1.Request{UsbFile: e.file(), Transfer: s}, e.files)
+	_, _, _, _, err := t.importFolder(ctx, &agentv1.Request{UsbFile: e.file(), Transfer: s}, e.files, true)
 	return err
 }
 
@@ -335,7 +344,7 @@ func (t *policyTransfer) importKeptPeople(ctx context.Context, dir string, expor
 	s := proto.Clone(export.read).(*agentv1.TransferSelection)
 	s.Organization, s.Computer, s.PublicName, s.InventoryNumber = false, false, false, false
 	s.Apply, s.OperationId = true, operation
-	_, _, _, _, err := t.importFromKey(ctx, &agentv1.Request{UsbFile: export.file(), Transfer: s}, export.files)
+	_, _, _, _, err := t.importFolder(ctx, &agentv1.Request{UsbFile: export.file(), Transfer: s}, export.files, true)
 	delete(t.codes, operation)
 	return err
 }

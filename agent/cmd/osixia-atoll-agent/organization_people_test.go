@@ -254,6 +254,70 @@ func TestOrganizationFileFillsTheComputer(t *testing.T) {
 	c.whole("filled again", namesOf(first))
 }
 
+// A file that forbids the import still brings its people, and the file that
+// replaces it on a new computer its own, the keys revoked kept; one that
+// does not apply leaves the rules and the organization there.
+func TestOrganizationFileForbidsImport(t *testing.T) {
+	c := newFilledComputer(t)
+	revoked := []string{strings.Repeat("ab", 32)}
+	file := func(name string, people []policybundle.Person) []byte {
+		t.Helper()
+		c.at = c.at.Add(time.Minute)
+		manifest, _, err := policybundle.SealArchive(policybundle.Archive{Purpose: "restore",
+			Organization: &policy.Organization{Name: name}, Computer: &policy.Computer{Import: &policy.Setting[bool]{Imposed: true}}, People: people}, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		export := filepath.Join(c.kept, installmedia.OrganizationExportDir)
+		if err := os.MkdirAll(export, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(export, policybundle.FileName), manifest, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		print := sha256.Sum256(manifest)
+		return signedFile(t, c.key, print[:], c.at)
+	}
+	check := func(when, name string, people []policybundle.Person) {
+		t.Helper()
+		c.whole(when, namesOf(people))
+		if c.store.Organization().Name != name || c.store.Computer().ImportAllowed() {
+			t.Fatalf("%s: organization %q, import allowed %v", when, c.store.Organization().Name, c.store.Computer().ImportAllowed())
+		}
+	}
+	first, second := filePeople("Lucie", 2), filePeople("Paul", 3)
+	if err := c.use(file("Orga", first)); err != nil {
+		t.Fatal(err)
+	}
+	check("first file", "Orga", first)
+	if _, err := c.store.SetOrganization(policy.Organization{Name: "Orga", RevokedKeys: revoked}); err != nil {
+		t.Fatal(err)
+	}
+	next := file("Orga 2", second)
+	written := filepath.Join(c.dir, "policy", "organization.json")
+	saved, err := os.ReadFile(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Remove(written), os.MkdirAll(filepath.Join(written, "x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.use(next); err == nil {
+		t.Fatal("applied over a file that does not write")
+	}
+	check("second file not applied", "Orga", first)
+	if err := errors.Join(os.RemoveAll(written), os.WriteFile(written, saved, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.use(next); err != nil {
+		t.Fatal(err)
+	}
+	check("second file", "Orga 2", second)
+	if !slices.Equal(c.store.Organization().RevokedKeys, revoked) {
+		t.Fatal("revoked keys lost", c.store.Organization().RevokedKeys)
+	}
+}
+
 // The place of the unnamed person is free for the people of a file alone:
 // an import by the administrator still counts her.
 func TestImportStillCountsTheUnnamedPerson(t *testing.T) {

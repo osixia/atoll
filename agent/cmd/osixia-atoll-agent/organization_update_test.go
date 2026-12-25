@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,6 +184,78 @@ func TestImportOrganizationFileCut(t *testing.T) {
 	}
 	if applied, err := applyKeptOrganization(ctx, dir, tr, false, now); applied || err != nil {
 		t.Fatal("applied twice", applied, err)
+	}
+}
+
+// The import forbidden on this computer does not hold a file signed under a
+// CA it knows, and the keys its organization revoked stay so; an export
+// that does not apply leaves the organization there, never an empty one.
+func TestImportOrganizationFileInPlace(t *testing.T) {
+	org := orgcatest.New()
+	agent := t.TempDir()
+	dir := keptOrganizationDir(agent)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tr := keptTransfer(t, agent)
+	ctx, now := context.Background(), time.Now()
+	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: writeKeptExport(t, dir, "Orga", 0, "")}, org, now.Add(-2*time.Hour))
+	if _, err := applyKeptOrganization(ctx, dir, tr, true, now); err != nil {
+		t.Fatal(err)
+	}
+	revoked := []string{strings.Repeat("ab", 32)}
+	if _, err := tr.store.SetOrganization(policy.Organization{Name: "Orga", Logo: testLogo, RevokedKeys: revoked}); err != nil {
+		t.Fatal(err)
+	}
+	forbidden := tr.store.Computer()
+	forbidden.Import = &policy.Setting[bool]{Imposed: true}
+	if _, err := tr.store.ImportComputer(forbidden); err != nil {
+		t.Fatal(err)
+	}
+	key := fakeKey{}
+	const path = "sdb1/orga/" + orgfile.Name
+	at := &agentv1.UsbFile{BusId: "1-2", Path: path}
+	raw := fileUnder(t, org.Authorities(), org.Signer, keyOrganizationExport(t, key, path, policy.Organization{Name: "Orga 2"}), now.Add(-time.Hour))
+
+	// Its configuration cannot be written: not applied, the organization
+	// there kept whole.
+	blocked := filepath.Join(agent, "policy", "organization.json")
+	saved, err := os.ReadFile(blocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(blocked, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importOrganizationFile(ctx, dir, raw, key, at, tr, false, now); err == nil {
+		t.Fatal("applied over a file that does not write")
+	}
+	if o := tr.store.Organization(); o.Name != "Orga" || o.Logo != testLogo || !slices.Equal(o.RevokedKeys, revoked) {
+		t.Fatal("organization lost by a failure:", o)
+	}
+	if err := os.RemoveAll(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocked, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next start ends it.
+	if applied, err := applyKeptOrganization(ctx, dir, tr, false, now); !applied || err != nil {
+		t.Fatal("not ended at the next start:", applied, err)
+	}
+	if o := tr.store.Organization(); o.Name != "Orga 2" || o.Logo != "" || !slices.Equal(o.RevokedKeys, revoked) {
+		t.Fatal("organization of the file:", o)
+	}
+	if tr.store.Computer().ImportAllowed() {
+		t.Fatal("import allowed by the file")
+	}
+	// Another export stays refused.
+	if _, _, _, _, err := tr.importArchive(ctx, &agentv1.Request{UsbFile: at}); !errors.Is(err, errImportForbidden) {
+		t.Fatal("import of a folder:", err)
 	}
 }
 

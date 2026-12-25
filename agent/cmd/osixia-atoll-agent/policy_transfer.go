@@ -445,6 +445,13 @@ func (t *policyTransfer) importArchive(ctx context.Context, r *agentv1.Request) 
 // importFromKey keeps all verification and publication identical for USB and local copies.
 // Its caller holds mu.
 func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, usb keyFiles) (warning string, needs, code bool, preview *agentv1.TransferSelection, err error) {
+	return t.importFolder(ctx, r, usb, false)
+}
+
+// importFolder is importFromKey; ofFile, the folder is the export of the
+// organization file kept, which its caller checked, applied by the rules of
+// the file (applyFileArchive).
+func (t *policyTransfer) importFolder(ctx context.Context, r *agentv1.Request, usb keyFiles, ofFile bool) (warning string, needs, code bool, preview *agentv1.TransferSelection, err error) {
 	f := r.UsbFile
 	if f == nil || path.Base(f.Path) != policybundle.FileName {
 		return "", false, false, nil, errors.New("Choisissez le fichier " + policybundle.FileName + " de l’export.")
@@ -476,7 +483,7 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 		return "", false, false, nil, e
 	}
 	preview.OperationId = r.Transfer.OperationId
-	imageKeys, keyErr := t.importImageKeys(bundle.Archive, r.Transfer)
+	imageKeys, keyErr := t.importImageKeys(bundle.Archive, r.Transfer, ofFile)
 	if keyErr != nil {
 		return "", false, false, preview, keyErr
 	}
@@ -549,7 +556,11 @@ func (t *policyTransfer) importFromKey(ctx context.Context, r *agentv1.Request, 
 		return nil
 	}
 	var omitted referenceOmissions
-	if e = t.applyArchive(ctx, bundle.Archive, r.Transfer, &omitted, prepare); e != nil {
+	apply := t.applyArchive
+	if ofFile {
+		apply = t.applyFileArchive
+	}
+	if e = apply(ctx, bundle.Archive, r.Transfer, &omitted, prepare); e != nil {
 		err = e
 		return "", false, false, preview, e
 	}

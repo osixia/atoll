@@ -577,13 +577,7 @@ func (s *Store) SetOrganization(o policy.Organization) (bool, error) {
 		return false, policy.ErrLockedByOrganization
 	}
 	o.Locked = nil
-	keys := slices.Clone(o.RevokedKeys)
-	for _, revoked := range s.organization.RevokedKeys {
-		if !slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, revoked) }) {
-			keys = append(keys, revoked)
-		}
-	}
-	o.RevokedKeys = keys
+	o = KeepRevoked(o, s.organization)
 	if err := o.Validate(); err != nil {
 		return false, err
 	}
@@ -610,6 +604,19 @@ func (s *Store) ImportOrganization(o policy.Organization) (bool, error) {
 		return false, nil
 	}
 	return s.SetOrganization(o)
+}
+
+// KeepRevoked is o with the keys that former revoked added to its own: a
+// key once revoked is never trusted again on this computer.
+func KeepRevoked(o, former policy.Organization) policy.Organization {
+	keys := slices.Clone(o.RevokedKeys)
+	for _, revoked := range former.RevokedKeys {
+		if !slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, revoked) }) {
+			keys = append(keys, revoked)
+		}
+	}
+	o.RevokedKeys = keys
+	return o
 }
 
 // Revision changes with the policy that applies to person and with the
