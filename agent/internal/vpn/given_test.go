@@ -113,7 +113,19 @@ func TestPrivateNetworkOfTheOrganisation(t *testing.T) {
 	}
 }
 
-const testCA = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQQ==\n-----END CERTIFICATE-----\n"
+// testCA is an authority made for the tests.
+const testCA = `-----BEGIN CERTIFICATE-----
+MIIBgzCCASmgAwIBAgIUS3innLiSKXwMtcK2Sk6vTsLbls0wCgYIKoZIzj0EAwIw
+FjEUMBIGA1UEAwwLZXhhbXBsZS5vcmcwIBcNMjYxMjI1MDgwMjQzWhgPMjEyNjEy
+MDEwODAyNDNaMBYxFDASBgNVBAMMC2V4YW1wbGUub3JnMFkwEwYHKoZIzj0CAQYI
+KoZIzj0DAQcDQgAEVjT/TYCD88JbsylXk1b6deRHsSOqV3PdeqjrADIOBVGkOMHZ
+BB0AHMjSpS5UvYRdGIbYTAXlw1Y1oli4wiuY3qNTMFEwHQYDVR0OBBYEFF8XrTP0
+slvomJ5EagVhQQmquDYkMB8GA1UdIwQYMBaAFF8XrTP0slvomJ5EagVhQQmquDYk
+MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIgCLWwoPdCZiJHDHtY
+qOO5eK2Ef/+I2iW58KlMiq7nJsgCIQDB5nx8hJlXzP5kDPYfr9Ogq+hOASVzxnVh
+6RWC36I83A==
+-----END CERTIFICATE-----
+`
 
 // A private network of IKEv2 by person: no key, it waits for her account,
 // which she gives with the right to connect, never read back; the server

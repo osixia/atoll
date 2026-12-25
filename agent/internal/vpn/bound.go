@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 
+	"github.com/osixia/atoll/agent/internal/personaldir"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
@@ -85,8 +86,9 @@ func (s *Service) tunnelsOnly() []string {
 		return b.TunnelsOnly || b.Proposed.TunnelsOnly && !d.GetOutsideTunnelsAllowed()
 	})
 	// The computer with its own private network goes out by it alone
-	// (computer.go), whatever was chosen.
-	if kept, _ := s.computerKept(); kept && slices.Contains(s.environments, HostEnvironment) && !slices.Contains(only, HostEnvironment) {
+	// (computer.go), whatever was chosen; one whose networks are set aside,
+	// by none.
+	if kept, _ := s.computerKept(); (kept || s.aside[HostEnvironment] != nil) && slices.Contains(s.environments, HostEnvironment) && !slices.Contains(only, HostEnvironment) {
 		only = append(only, HostEnvironment)
 		slices.Sort(only)
 	}
@@ -94,8 +96,14 @@ func (s *Service) tunnelsOnly() []string {
 }
 
 // noNetwork are the islets whose network is cut, by the person or by the
-// policy. Called with s.mu held.
+// policy; all of them while what the person chose did not read, which
+// their bars then show. Called with s.mu held.
 func (s *Service) noNetwork() []string {
+	if s.unread {
+		all := slices.DeleteFunc(slices.Clone(s.environments), func(e string) bool { return e == HostEnvironment })
+		slices.Sort(all)
+		return all
+	}
 	return s.withBound(s.state.NoNetwork, func(b Bound, d *agentv1.IsletNetworkDefaults) bool {
 		return b.NoNetwork || b.Proposed.NoNetwork && !d.GetNetworkAllowed()
 	})
@@ -106,6 +114,15 @@ func (s *Service) noNetwork() []string {
 // Called with s.mu held.
 func (s *Service) cut() []string {
 	cut := s.noNetwork()
+	// What the person chose for them is not known, or their networks do not
+	// go together: none goes out (kept.go, aside.go). The computer is then
+	// kept within its tunnels instead (tunnelsOnly), its exceptions with it.
+	_, closed := s.personal.(personaldir.Closed)
+	for _, env := range s.environments {
+		if env != HostEnvironment && (closed || s.aside[env] != nil) && !slices.Contains(cut, env) {
+			cut = append(cut, env)
+		}
+	}
 	if s.portalRefused() {
 		cut = append(cut, PortalEnvironment)
 	}
@@ -166,6 +183,9 @@ func (s *Service) PolicyChanged(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshBounds()
+	if s.unread {
+		s.reread()
+	}
 	// The private networks of the organisation follow it.
 	// Not saved, they are applied all the same: what the policy now closes
 	// never waits for the space of the person.
@@ -183,9 +203,6 @@ func (s *Service) PolicyChanged(ctx context.Context) error {
 	if s.stopped {
 		return unsaved
 	}
-	s.driver.SetLocal(s.localNetwork())
-	s.driver.SetTunnelsOnly(s.tunnelsOnly())
-	s.driver.SetCut(s.cut())
-	s.driver.SetMedia(s.noWired(), s.noWifi())
+	s.follow()
 	return errors.Join(unsaved, s.driver.Apply(ctx, s.vpns()))
 }

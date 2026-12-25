@@ -9,15 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	vpnvmv1 "github.com/osixia/atoll/agent/internal/vpnvmproto/v1"
 	"github.com/osixia/atoll/contracts/ikealgo"
+	"github.com/osixia/atoll/contracts/privatenet"
 )
 
 // Port is the name of the virtio-serial port between the VM and osixia-atoll-agent.
@@ -187,56 +186,17 @@ func Validate(c *vpnvmv1.Config) error {
 // ValidProbe tells whether s is the address of a probe: http or https, a
 // host that is an IPv4 address or a domain name, an optional port, a path
 // and a query, nothing else (no user, no fragment), at most 512 bytes.
-func ValidProbe(s string) bool {
-	if len(s) > 512 || strings.ContainsAny(s, " \t\r\n\\") {
-		return false
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
-		return false
-	}
-	if port := u.Port(); port != "" {
-		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-			return false
-		}
-	}
-	host := u.Hostname()
-	if a, err := netip.ParseAddr(host); err == nil {
-		return a.Is4()
-	}
-	return validDomain(host)
-}
+func ValidProbe(s string) bool { return privatenet.Page(s) }
 
 // ValidProbeText tells whether s may be the text a probe expects: at most
 // 256 bytes of UTF-8, without control characters.
-func ValidProbeText(s string) bool {
-	return len(s) <= 256 && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
-}
+func ValidProbeText(s string) bool { return privatenet.PageText(s) }
 
 // ValidKernel tells a kernel release the VM may say in its hello, written
 // to the journal of osixia-atoll-agent: bounded, valid UTF-8, no control
 // character.
 func ValidKernel(s string) bool {
 	return len(s) <= 64 && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
-}
-
-// validDomain tells whether d is a domain name of letters, digits and
-// hyphens, in labels of at most 63 bytes.
-func validDomain(d string) bool {
-	if d == "" || len(d) > 253 {
-		return false
-	}
-	for label := range strings.SplitSeq(d, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, r := range label {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // prefixes checks IPv4 prefixes, masked if masked.

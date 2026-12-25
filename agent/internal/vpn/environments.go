@@ -45,10 +45,7 @@ func (s *Service) AddEnvironment(ctx context.Context, id string, index int) erro
 	s.driver.SetEnvironment(index, id)
 	// What the policy imposes on it holds from its first plan.
 	s.refreshBounds()
-	s.driver.SetLocal(s.localNetwork())
-	s.driver.SetTunnelsOnly(s.tunnelsOnly())
-	s.driver.SetCut(s.cut())
-	s.driver.SetMedia(s.noWired(), s.noWifi())
+	s.follow()
 	return s.driver.Apply(ctx, s.vpns())
 }
 
@@ -76,7 +73,7 @@ func (s *Service) removeEnvironment(ctx context.Context, id string) error {
 	if !slices.Contains(s.environments, id) || id == HostEnvironment {
 		return errors.New("unknown islet")
 	}
-	before, previous := proto.Clone(s.state).(*agentv1.StoredState), s.effective
+	before, previous, aside := proto.Clone(s.state).(*agentv1.StoredState), s.effective, s.aside
 	drop := func(list []string) []string {
 		return slices.DeleteFunc(list, func(e string) bool { return e == id })
 	}
@@ -94,11 +91,13 @@ func (s *Service) removeEnvironment(ctx context.Context, id string) error {
 		p.Uses = unuse(p.Uses)
 	}
 	if err := s.derive(); err != nil {
-		s.state, s.effective = before, previous
+		s.state, s.effective, s.aside = before, previous, aside
 		return err
 	}
-	if err := s.save(); err != nil {
-		s.state, s.effective = before, previous
+	// Not read, the part of the person keeps what it holds of it: it is left
+	// out once read, no islet having its identifier (take).
+	if err := s.save(); err != nil && !s.unread {
+		s.state, s.effective, s.aside = before, previous, aside
 		return errors.New("Ce que le réseau garde pour l’îlot n’a pas pu être effacé.")
 	}
 	s.environments = drop(s.environments)
@@ -107,10 +106,7 @@ func (s *Service) removeEnvironment(ctx context.Context, id string) error {
 		delete(s.Links, id)
 	}
 	s.refreshBounds()
-	s.driver.SetLocal(s.localNetwork())
-	s.driver.SetTunnelsOnly(s.tunnelsOnly())
-	s.driver.SetCut(s.cut())
-	s.driver.SetMedia(s.noWired(), s.noWifi())
+	s.follow()
 	return s.driver.Apply(ctx, s.vpns())
 }
 

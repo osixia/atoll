@@ -2,7 +2,19 @@ package policy
 
 import "testing"
 
-const testCA = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ==\n-----END CERTIFICATE-----\n"
+// testCA is an authority made for the tests.
+const testCA = `-----BEGIN CERTIFICATE-----
+MIIBgzCCASmgAwIBAgIUS3innLiSKXwMtcK2Sk6vTsLbls0wCgYIKoZIzj0EAwIw
+FjEUMBIGA1UEAwwLZXhhbXBsZS5vcmcwIBcNMjYxMjI1MDgwMjQzWhgPMjEyNjEy
+MDEwODAyNDNaMBYxFDASBgNVBAMMC2V4YW1wbGUub3JnMFkwEwYHKoZIzj0CAQYI
+KoZIzj0DAQcDQgAEVjT/TYCD88JbsylXk1b6deRHsSOqV3PdeqjrADIOBVGkOMHZ
+BB0AHMjSpS5UvYRdGIbYTAXlw1Y1oli4wiuY3qNTMFEwHQYDVR0OBBYEFF8XrTP0
+slvomJ5EagVhQQmquDYkMB8GA1UdIwQYMBaAFF8XrTP0slvomJ5EagVhQQmquDYk
+MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIgCLWwoPdCZiJHDHtY
+qOO5eK2Ef/+I2iW58KlMiq7nJsgCIQDB5nx8hJlXzP5kDPYfr9Ogq+hOASVzxnVh
+6RWC36I83A==
+-----END CERTIFICATE-----
+`
 
 // The private networks of the organisation: WireGuard by computer, IKEv2 by
 // computer or person; checked strictly; in the person's policy.
@@ -31,6 +43,12 @@ func TestOrgVPNs(t *testing.T) {
 		"one side":      ike(`{"ike":["aes256gcm16-prfsha256-ecp256"]}`),
 		"empty":         ike(`{}`),
 		"unknown list":  ike(`{"ah":["sha256"]}`),
+		// Refused later by osixia-atoll-agent, they must be here first.
+		"star domain":   `{"vpns":{"a":{"name":"A","type":"wireguard","auth":"computer","endpoint":"a:1","serverKey":"` + key + `","allowedIps":["10.0.0.0/8"],"dnsDomains":["*.example.org"]}}}`,
+		"dns elsewhere": `{"vpns":{"a":{"name":"A","type":"wireguard","auth":"computer","endpoint":"a:1","serverKey":"` + key + `","allowedIps":["10.0.0.0/8"],"dns":["192.0.2.1"]}}}`,
+		"page":          `{"vpns":{"a":{"name":"A","type":"wireguard","auth":"computer","endpoint":"a:1","serverKey":"` + key + `","allowedIps":["10.0.0.0/8"],"probeUrl":"ftp://10.0.0.5/"}}}`,
+		"text alone":    `{"vpns":{"a":{"name":"A","type":"wireguard","auth":"computer","endpoint":"a:1","serverKey":"` + key + `","allowedIps":["10.0.0.0/8"],"probeText":"Bonjour"}}}`,
+		"ca unread":     `{"vpns":{"a":{"name":"A","type":"ikev2","auth":"person","endpoint":"a:500","serverId":"a","ca":"-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n","allowedIps":["10.0.0.0/8"]}}}`,
 		"key":           `{"vpns":{"A b":{"name":"A","type":"wireguard","auth":"computer","endpoint":"a:1","serverKey":"` + key + `","allowedIps":["10.0.0.0/8"]}}}`,
 	} {
 		if _, err := Parse([]byte(bad)); err == nil {

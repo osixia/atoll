@@ -125,6 +125,12 @@ func (s *Service) Release(place string, write func(key string) error) error {
 	if v != nil && v.Ikev2 != nil && v.Ikev2.Computer {
 		return errReleaseComputer
 	}
+	// Theirs, a network set aside would be a conflict of their own.
+	if v != nil {
+		if why := s.asideOf(v.Id); why != nil {
+			return why
+		}
+	}
 	before := proto.Clone(s.state).(*agentv1.StoredState)
 	p.Policy, p.PolicyPublicKey, p.PolicyPending, p.PolicyLogin, p.PolicyIdentity = "", "", false, false, ""
 	if v != nil {

@@ -3,13 +3,11 @@ package vpn
 import (
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
+	"github.com/osixia/atoll/contracts/privatenet"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -28,15 +26,14 @@ import (
 // validatePlace checks what a private network says by itself; what its path
 // asks of its page is checked on its effective connection.
 func validatePlace(p *agentv1.Place) error {
-	if p == nil || strings.TrimSpace(p.Name) != p.Name || p.Name == "" || !utf8.ValidString(p.Name) || utf8.RuneCountInString(p.Name) > 64 || strings.ContainsAny(p.Name, "\r\n\x00") {
+	if p == nil || !privatenet.Name(p.Name) {
 		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_NAME, "Donnez un nom de 64 caractères au plus à ce réseau privé.")
 	}
-	if len(p.AllowedIps) == 0 || len(p.AllowedIps) > 64 || len(p.Dns) > 4 {
+	if len(p.AllowedIps) == 0 || len(p.AllowedIps) > privatenet.MaxDestinations || len(p.Dns) > privatenet.MaxDNS {
 		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ALLOWED_IPS, "Indiquez les destinations de ce réseau privé, 64 au plus, et 4 serveurs DNS au plus.")
 	}
 	for _, a := range p.AllowedIps {
-		prefix, err := netip.ParsePrefix(a)
-		if err != nil || !prefix.Addr().Is4() || prefix.Addr().IsMulticast() || prefix.Addr().IsLoopback() {
+		if !privatenet.Destination(a) {
 			return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ALLOWED_IPS, "Une destination de ce réseau privé est invalide.")
 		}
 	}

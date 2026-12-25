@@ -1,18 +1,15 @@
 package policy
 
 import (
-	"encoding/base64"
 	"fmt"
 	"maps"
-	"net"
 	"net/netip"
 	"regexp"
 	"slices"
-	"strconv"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/osixia/atoll/contracts/ikealgo"
+	"github.com/osixia/atoll/contracts/privatenet"
+	"github.com/osixia/atoll/contracts/probesign"
 )
 
 // The private networks of the organisation (ARCHITECTURE.md 9, 12.11):
@@ -94,20 +91,23 @@ func (p Policy) validateOrgVPNs() error {
 	return nil
 }
 
+// validate checks the form of the network by the same rules as
+// osixia-atoll-agent (contracts/privatenet), which would otherwise have to
+// leave it out.
 func (v OrgVPN) validate() error {
-	if strings.TrimSpace(v.Name) != v.Name || v.Name == "" || !utf8.ValidString(v.Name) || utf8.RuneCountInString(v.Name) > 64 || strings.ContainsAny(v.Name, "\r\n\x00") {
+	if !privatenet.Name(v.Name) {
 		return fmt.Errorf("nom invalide")
 	}
 	switch {
 	case v.Type == VPNWireGuard && v.Auth == AuthComputer:
-		if b, err := base64.StdEncoding.DecodeString(v.ServerKey); err != nil || len(b) != 32 || !slices.ContainsFunc(b, func(c byte) bool { return c != 0 }) {
+		if !privatenet.Key(v.ServerKey) {
 			return fmt.Errorf("clé du serveur WireGuard invalide")
 		}
 		if v.Algorithms != nil {
 			return fmt.Errorf("les algorithmes ne se choisissent que pour ikev2")
 		}
 	case v.Type == VPNIKEv2 && (v.Auth == AuthComputer || v.Auth == AuthPerson):
-		if !ValidIKEv2ID(v.ServerID) || len(v.CA) > 16<<10 || !pemCert.MatchString(v.CA) {
+		if !ValidIKEv2ID(v.ServerID) || !oneCertificate(v.CA) {
 			return fmt.Errorf("identité du serveur IKEv2 ou autorité invalide")
 		}
 		// Given empty, they would pass for a limit.
@@ -122,23 +122,53 @@ func (v OrgVPN) validate() error {
 	default:
 		return fmt.Errorf("type %q ou authentification %q inconnus : wireguard par computer, ikev2 par computer ou person", v.Type, v.Auth)
 	}
-	host, port, err := net.SplitHostPort(v.Endpoint)
-	n, e := strconv.Atoi(port)
-	if err != nil || e != nil || n < 1 || n > 65535 || host == "" || len(host) > 253 || strings.ContainsAny(host, " /\t\r\n\x00%") {
+	switch privatenet.Endpoint(v.Endpoint) {
+	case nil:
+	case privatenet.ErrEndpoint:
 		return fmt.Errorf("serveur invalide : son nom et son port, vpn.exemple.fr:51820")
+	default:
+		return fmt.Errorf("nom ou adresse du serveur invalide")
 	}
-	if len(v.AllowedIPs) == 0 || len(v.AllowedIPs) > 64 || len(v.DNS) > 4 || len(v.DNSDomains) > 16 || v.Keepalive < 0 || v.Keepalive > 65535 {
+	if len(v.AllowedIPs) == 0 || len(v.AllowedIPs) > privatenet.MaxDestinations || len(v.DNS) > privatenet.MaxDNS || len(v.DNSDomains) > privatenet.MaxDomains || v.Keepalive < 0 || v.Keepalive > privatenet.MaxKeepalive {
 		return fmt.Errorf("destinations, DNS ou maintien invalides")
 	}
 	for _, a := range v.AllowedIPs {
-		if prefix, err := netip.ParsePrefix(a); err != nil || !prefix.Addr().Is4() {
+		if !privatenet.Destination(a) {
 			return fmt.Errorf("destination %q invalide", a)
 		}
 	}
 	for _, d := range v.DNS {
-		if ip, err := netip.ParseAddr(d); err != nil || !ip.Is4() {
-			return fmt.Errorf("DNS %q invalide", d)
+		if ip, err := netip.ParseAddr(d); err != nil || !ip.Is4() || !privatenet.DNS(d, v.AllowedIPs) {
+			return fmt.Errorf("DNS %q invalide : une adresse parmi les destinations", d)
 		}
+	}
+	for _, d := range v.DNSDomains {
+		if !privatenet.SearchDomain(d) {
+			return fmt.Errorf("domaine %q invalide : example.org, sans étoile", d)
+		}
+	}
+	return v.validatePage()
+}
+
+// validatePage checks what recognises the network: a page, with a text or
+// a key, never both.
+func (v OrgVPN) validatePage() error {
+	switch {
+	case v.ProbeURL == "" && (v.ProbeText != "" || v.ProbeSigner != ""):
+		return fmt.Errorf("le texte et la clé de vérification demandent une page à vérifier")
+	case v.ProbeURL == "":
+		return nil
+	case !privatenet.Page(v.ProbeURL):
+		return fmt.Errorf("page à vérifier %q invalide", v.ProbeURL)
+	case !privatenet.PageText(v.ProbeText):
+		return fmt.Errorf("texte de la page à vérifier invalide")
+	case v.ProbeSigner == "":
+		return nil
+	case v.ProbeText != "":
+		return fmt.Errorf("avec une clé de vérification, la page n’a pas de texte attendu")
+	}
+	if _, err := probesign.ParseKey(v.ProbeSigner); err != nil {
+		return fmt.Errorf("clé de vérification de la page invalide")
 	}
 	return nil
 }

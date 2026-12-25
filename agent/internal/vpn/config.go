@@ -9,29 +9,24 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/osixia/atoll/agent/internal/fwvm"
-	"github.com/osixia/atoll/agent/internal/gate"
 	"github.com/osixia/atoll/agent/internal/vpnvm"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/privatenet"
 	"github.com/osixia/atoll/contracts/probesign"
 )
 
 const MaxVPNs = 16
 
-func key(s string) bool {
-	b, err := base64.StdEncoding.DecodeString(s)
-	return err == nil && len(b) == 32 && s == base64.StdEncoding.EncodeToString(b) && slices.ContainsFunc(b, func(v byte) bool { return v != 0 })
-}
+func key(s string) bool { return privatenet.Key(s) }
 
 // commands are the wg-quick shell hooks of a configuration: never run, they
 // are left out of an import, which says so.
@@ -184,7 +179,7 @@ func parseImport(text string) (*agentv1.Vpn, left, error) {
 }
 
 func Validate(v *agentv1.Vpn) error {
-	if v == nil || strings.TrimSpace(v.Name) != v.Name || v.Name == "" || !utf8.ValidString(v.Name) || utf8.RuneCountInString(v.Name) > 64 || strings.ContainsAny(v.Name, "\r\n\x00") {
+	if v == nil || !privatenet.Name(v.Name) {
 		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_NAME, "Donnez un nom de 64 caractères au plus à cette connexion.")
 	}
 	if v.Reach < agentv1.Reach_REACH_UNSPECIFIED || v.Reach > agentv1.Reach_REACH_OFFICE_ONLY {
@@ -214,7 +209,7 @@ func Validate(v *agentv1.Vpn) error {
 	if !office && !ike && (!key(v.PeerKey) || !key(v.PrivateKey) || (v.PresharedKey != "" && !key(v.PresharedKey))) {
 		return errors.New("Une clé WireGuard est invalide.")
 	}
-	if !office && !ike && (len(v.Addresses) == 0 || len(v.Addresses) > 8) || len(v.AllowedIps) == 0 || len(v.AllowedIps) > 64 || len(v.Dns) > 4 || v.Keepalive > 65535 {
+	if !office && !ike && (len(v.Addresses) == 0 || len(v.Addresses) > 8) || len(v.AllowedIps) == 0 || len(v.AllowedIps) > privatenet.MaxDestinations || len(v.Dns) > privatenet.MaxDNS || v.Keepalive > privatenet.MaxKeepalive {
 		return errors.New("La configuration de la connexion est incomplète ou trop volumineuse.")
 	}
 	for _, p := range append(slices.Clone(v.Addresses), v.AllowedIps...) {
@@ -229,38 +224,38 @@ func Validate(v *agentv1.Vpn) error {
 	if office {
 		return validateNames(v)
 	}
-	host, port, err := net.SplitHostPort(v.Endpoint)
-	n, e := strconv.Atoi(port)
-	if err != nil || e != nil || n < 1 || n > 65535 || len(host) > 253 || host == "" || strings.ContainsAny(host, " /\t\r\n\x00%") {
-		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ENDPOINT, "Indiquez l’adresse du serveur suivie de son port, par exemple vpn.exemple.fr:51820.")
-	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLoopback() {
-			return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ENDPOINT, "L’adresse du serveur WireGuard est invalide.")
-		}
-	} else {
-		for _, r := range host {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-') {
-				return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ENDPOINT, "Le nom du serveur WireGuard est invalide.")
-			}
-		}
+	if err := validateEndpoint(v.Endpoint); err != nil {
+		return err
 	}
 	return validateNames(v)
+}
+
+// validateEndpoint checks the server of a connection, its name or address and
+// its port.
+func validateEndpoint(endpoint string) error {
+	switch privatenet.Endpoint(endpoint) {
+	case nil:
+		return nil
+	case privatenet.ErrAddress:
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ENDPOINT, "L’adresse du serveur WireGuard est invalide.")
+	case privatenet.ErrHost:
+		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ENDPOINT, "Le nom du serveur WireGuard est invalide.")
+	}
+	return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_ENDPOINT, "Indiquez l’adresse du serveur suivie de son port, par exemple vpn.exemple.fr:51820.")
 }
 
 // validateNames checks the DNS of v, its domains and its page.
 func validateNames(v *agentv1.Vpn) error {
 	for _, d := range v.Dns {
-		ip, err := netip.ParseAddr(d)
-		if err != nil || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || !Covers(v, ip) {
+		if !privatenet.DNS(d, v.AllowedIps) {
 			return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_DNS, "Chaque serveur DNS doit être une adresse accessible par cette connexion.")
 		}
 	}
-	if len(v.DnsDomains) > 16 {
+	if len(v.DnsDomains) > privatenet.MaxDomains {
 		return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_DNS_DOMAINS, "Il y a trop de domaines DNS.")
 	}
 	for _, d := range v.DnsDomains {
-		if d != "." && (!gate.ValidDomain(d) || len(d) > 253) {
+		if !privatenet.SearchDomain(d) {
 			return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_DNS_DOMAINS, "Un domaine DNS est invalide.")
 		}
 	}
@@ -317,6 +312,7 @@ func prepareKeys(v *agentv1.Vpn) error {
 	return nil
 }
 
+// ValidateUses checks that the connections of each environment go together.
 func ValidateUses(vpns []*agentv1.Vpn, environments, tunnelsOnly []string) error {
 	for _, v := range vpns {
 		seen := map[string]bool{}
@@ -325,22 +321,28 @@ func ValidateUses(vpns []*agentv1.Vpn, environments, tunnelsOnly []string) error
 				return errors.New("Choix d’îlot invalide.")
 			}
 			seen[u.Environment] = true
-			// Within its tunnels, an environment asks its names to them alone;
-			// beside the Internet, without a server, to the resolvers of the
-			// host.
-			if len(v.Dns) == 0 && slices.Contains(tunnelsOnly, u.Environment) {
-				return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_DNS, "Renseignez les serveurs DNS de la connexion avant de la rendre seule sortie d’un îlot.")
-			}
 		}
 	}
+	for _, env := range environments {
+		if err := together(ForEnvironment(vpns, env), slices.Contains(tunnelsOnly, env)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// together checks that the connections vpns can serve the same environment,
+// only when it is kept within its tunnels.
+func together(vpns []*agentv1.Vpn, only bool) error {
 	for i, a := range vpns {
+		// Within its tunnels, an environment asks its names to them alone;
+		// beside the Internet, without a server, to the resolvers of the
+		// host. The computer has its own network as its configuration gives
+		// it, its exceptions aside.
+		if only && len(a.Dns) == 0 && a.Id != ComputerVPNID {
+			return agentipc.FieldError(agentv1.ErrorField_ERROR_FIELD_DNS, "Renseignez les serveurs DNS de la connexion avant de la rendre seule sortie d’un îlot.")
+		}
 		for _, b := range vpns[i+1:] {
-			shared := slices.ContainsFunc(a.Uses, func(u *agentv1.Use) bool {
-				return slices.ContainsFunc(b.Uses, func(v *agentv1.Use) bool { return u.Environment == v.Environment })
-			})
-			if !shared {
-				continue
-			}
 			for _, x := range a.AllowedIps {
 				for _, y := range b.AllowedIps {
 					p, _ := netip.ParsePrefix(x)

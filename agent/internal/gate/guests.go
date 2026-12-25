@@ -11,6 +11,7 @@ import (
 
 	"github.com/insomniacslk/dhcp/dhcpv4"
 	"github.com/miekg/dns"
+	"github.com/osixia/atoll/contracts/privatenet"
 )
 
 // The DHCP and the DNS of the environments come from tested libraries,
@@ -397,19 +398,4 @@ func (c *slotConn) Close() error {
 
 // ValidDomain tells whether d is a domain name of letters, digits and
 // hyphens.
-func ValidDomain(d string) bool {
-	if d == "" {
-		return false
-	}
-	for _, part := range strings.Split(d, ".") {
-		if len(part) == 0 || len(part) > 63 || part[0] == '-' || part[len(part)-1] == '-' {
-			return false
-		}
-		for _, r := range part {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-				return false
-			}
-		}
-	}
-	return true
-}
+func ValidDomain(d string) bool { return privatenet.Domain(d) }

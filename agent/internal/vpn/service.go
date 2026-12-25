@@ -73,10 +73,13 @@ type Service struct {
 	// A missing choice may authorize capture or local access by proposal
 	// only after a successful read of the open person's settings.
 	choicesReadable bool
-	state           *agentv1.StoredState
-	environments    []string
-	driver          Driver
-	stopped         bool
+	// unread: the part of the person in the space open did not read, or was
+	// refused (kept.go).
+	unread       bool
+	state        *agentv1.StoredState
+	environments []string
+	driver       Driver
+	stopped      bool
 	// MediaChoice: the environments may be kept from the network by the way
 	// the computer is connected, which the network VM tells.
 	MediaChoice bool
@@ -139,6 +142,9 @@ type Service struct {
 	// effective is what the engines apply, derived from the state (derive),
 	// whose links they keep up to date.
 	effective []*agentv1.Vpn
+	// aside are the environments whose networks do not go together because
+	// of the policy (aside.go).
+	aside map[string]*setAside
 	// said is what the audit journal last said of each tunnel (audit.go).
 	said map[string]string
 	// running are the environments whose VM runs, once the interface told
@@ -184,42 +190,17 @@ func Open(path string, envs []string, driver Driver) (*Service, error) {
 // when it opens (Reload); the tests give one beside the state.
 var openPersonal = func(string) personaldir.Files { return nil }
 
-// takePersonal puts the part of the person read from files over that of
-// the computer; one that does not read or fit is left out. With s.mu held,
-// or before s is shared.
-func (s *Service) takePersonal(files personaldir.Files) {
-	computer, _ := splitState(s.state)
-	var person *agentv1.StoredState
-	_, closed := files.(personaldir.Closed)
-	s.choicesReadable = !closed
-	if data, err := files.Read(personalFile, 256<<10); err == nil {
-		person = &agentv1.StoredState{}
-		if err := strict.Unmarshal(data, person); err != nil {
-			log.Printf("network: part of the person not read: %v", err)
-			person = nil
-			s.choicesReadable = false
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		s.choicesReadable = false
-	}
-	if err := s.take(mergeState(computer, person)); err != nil {
-		log.Printf("network: part of the person left out: %v", err)
-		s.choicesReadable = false
-		_ = s.take(mergeState(computer, nil))
-	}
-}
-
 // personalFile is the part of the person of the state, in their space.
 const personalFile = "network-state.pb"
 
 // Reload takes the part of the person from the space now open, or none,
 // over that of the computer, then applies it. A part that does not read,
-// or does not fit, is left out: the person's networks only, the computer's
-// stay.
+// or does not fit, stays where it is, their islets without
+// network (kept.go); the networks of the computer stay.
 func (s *Service) Reload(ctx context.Context, files personaldir.Files) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.dropUnsaved, s.dropFailed = false, false
+	s.dropUnsaved, s.dropFailed, s.unread = false, false, false
 	s.takePersonal(files)
 	s.personal = files
 	// Given to the computer before it had its own network: erased first,
@@ -240,11 +221,17 @@ func (s *Service) Reload(ctx context.Context, files personaldir.Files) error {
 	if s.stopped {
 		return nil
 	}
+	s.follow()
+	return s.driver.Apply(ctx, s.vpns())
+}
+
+// follow gives the driver the choices in force, for the next Apply. Called
+// with s.mu held.
+func (s *Service) follow() {
 	s.driver.SetLocal(s.localNetwork())
 	s.driver.SetTunnelsOnly(s.tunnelsOnly())
 	s.driver.SetCut(s.cut())
 	s.driver.SetMedia(s.noWired(), s.noWifi())
-	return s.driver.Apply(ctx, s.vpns())
 }
 
 // take checks state and makes it the one in force; with s.mu held, or
@@ -341,15 +328,17 @@ const stateVersion = 2
 // to the effective connections, then keeps what follows from them: an
 // environment without any path left is no longer kept within them, as
 // when it had none; the computer stays so, without direct Internet, only
-// its exceptions (ARCHITECTURE.md 11.6.3).
+// its exceptions (ARCHITECTURE.md 11.6.3). One whose networks are set
+// aside has not lost them.
 func (s *Service) derive() error {
 	effective, err := effective(s.state, s.effective, s.runs)
 	if err != nil {
 		return err
 	}
 	s.effective = s.withComputer(effective)
+	s.setAside()
 	s.state.TunnelsOnly = slices.DeleteFunc(s.state.TunnelsOnly, func(e string) bool {
-		return e != HostEnvironment && len(ForEnvironment(s.effective, e)) == 0
+		return e != HostEnvironment && s.aside[e] == nil && len(ForEnvironment(s.effective, e)) == 0
 	})
 	return nil
 }
@@ -363,6 +352,9 @@ func validID(id string) bool {
 
 // save writes the private state atomically; no user-controlled file path enters here.
 func (s *Service) save() error {
+	if s.unread {
+		return errUnread
+	}
 	computer, person := splitState(s.state)
 	if err := s.savePersonal(person); err != nil {
 		return err
@@ -469,6 +461,9 @@ func (s *Service) snapshot() *agentv1.Response {
 		if e := s.find(v.Id); e != nil {
 			public.Link, public.Failure, public.Probe, public.Enabled, public.Idle = e.Link, e.Failure, e.Probe, e.Enabled, e.Idle
 		}
+		if why := s.asideOf(v.Id); why != nil {
+			public.Link, public.Failure = "failed", why.Error()
+		}
 		r.Vpns = append(r.Vpns, public)
 	}
 	// The connection of the computer, its public key and its state, never
@@ -482,6 +477,9 @@ func (s *Service) snapshot() *agentv1.Response {
 		}
 		if e := pathOf(s.state, s.effective, p.Id); e != nil {
 			public.Link, public.Failure, public.Probe, public.Idle = e.Link, e.Failure, e.Probe, e.Idle
+			if why := s.asideOf(e.Id); why != nil {
+				public.Link, public.Failure = "failed", why.Error()
+			}
 		}
 		r.Places = append(r.Places, public)
 	}
@@ -522,6 +520,16 @@ func (s *Service) change(ctx context.Context, r *agentv1.Request) error {
 	if r.Action == agentv1.Action_ACTION_SET_RUNNING {
 		return s.setRunning(ctx, r.Running)
 	}
+	// Nothing is chosen over what was not read; it is read again first.
+	if s.unread {
+		if !s.reread() {
+			return errUnread
+		}
+		s.follow()
+		if err := s.driver.Apply(ctx, s.vpns()); err != nil {
+			log.Printf("network: settings read again: %v; closed until the next try", err)
+		}
+	}
 	// What the engines learned so far is kept before the state changes.
 	learned(s.state, s.effective)
 	before := proto.Clone(s.state).(*agentv1.StoredState)
@@ -548,25 +556,23 @@ func (s *Service) change(ctx context.Context, r *agentv1.Request) error {
 		s.state = before
 		return err
 	}
-	previous := s.effective
-	if err := s.derive(); err == nil {
+	previous, aside := s.effective, s.aside
+	err := s.derive()
+	if err == nil {
 		err = ValidateUses(s.effective, s.environments, s.state.TunnelsOnly)
-		if err != nil {
-			s.state, s.effective = before, previous
-			return err
-		}
-	} else {
-		s.state, s.effective = before, previous
+	}
+	if err == nil {
+		err = s.newlyAside(aside)
+	}
+	if err != nil {
+		s.state, s.effective, s.aside = before, previous, aside
 		return err
 	}
 	if err := s.save(); err != nil {
-		s.state, s.effective = before, previous
+		s.state, s.effective, s.aside = before, previous, aside
 		return errors.New("Les réglages n’ont pas pu être enregistrés.")
 	}
-	s.driver.SetLocal(s.localNetwork())
-	s.driver.SetTunnelsOnly(s.tunnelsOnly())
-	s.driver.SetCut(s.cut())
-	s.driver.SetMedia(s.noWired(), s.noWifi())
+	s.follow()
 	// A change of the person, « Réessayer » first, starts the tries again.
 	s.driver.Retry()
 	// Rules are installed before routes are changed. A failed apply leaves
@@ -880,7 +886,7 @@ func (s *Service) apply(r *agentv1.Request) error {
 		}
 		// The computer may go without direct Internet even without a private
 		// network: its exceptions still pass (Plan).
-		if r.Enabled && r.Environment != HostEnvironment && len(ForEnvironment(s.effective, r.Environment)) == 0 {
+		if r.Enabled && r.Environment != HostEnvironment && s.aside[r.Environment] == nil && len(ForEnvironment(s.effective, r.Environment)) == 0 {
 			return errors.New("Attribuez d’abord un réseau privé à cet îlot.")
 		}
 		if !r.Enabled && s.bound(r.Environment).TunnelsOnly {
@@ -990,10 +996,7 @@ func (s *Service) NetworkChanged() {
 
 func (s *Service) Run(ctx context.Context) error {
 	s.mu.Lock()
-	s.driver.SetLocal(s.localNetwork())
-	s.driver.SetTunnelsOnly(s.tunnelsOnly())
-	s.driver.SetCut(s.cut())
-	s.driver.SetMedia(s.noWired(), s.noWifi())
+	s.follow()
 	err := s.driver.Apply(ctx, s.vpns())
 	s.mu.Unlock()
 	if err != nil {
@@ -1024,7 +1027,13 @@ func (s *Service) Run(ctx context.Context) error {
 		if s.dropUnsaved || s.markUnsaved {
 			s.dropComputerUses()
 		}
-		err := s.refresh(ctx)
+		var err error
+		if s.unread && s.reread() {
+			s.follow()
+			err = s.driver.Apply(ctx, s.vpns())
+		} else {
+			err = s.refresh(ctx)
+		}
 		// A key or an address of the server of a page, learned or changed,
 		// is kept with its private network.
 		if learned(s.state, s.effective) {
