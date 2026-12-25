@@ -2,10 +2,11 @@
 // and its Bluetooth when osixia-atoll-agent does not (ARCHITECTURE.md 13.4): run as
 // root by pkexec, its polkit rule naming it alone, it takes no argument and
 // reads nothing from the person. It notes first that the computer holds
-// everything, so that osixia-atoll-agent takes nothing back at its start, stops
-// osixia-atoll-agent and the system VMs of Osixia Atoll, whose cards libvirt gives
-// back to their drivers, authorizes the USB devices again, then starts
-// osixia-atoll-agent again. It touches no other VM and no other device.
+// everything, stops osixia-atoll-agent, notes it again, so that
+// osixia-atoll-agent takes nothing back at its start, stops the system VMs of
+// Osixia Atoll, whose cards libvirt gives back to their drivers, authorizes
+// the USB devices again, then starts osixia-atoll-agent again. It touches no
+// other VM and no other device.
 package main
 
 import (
@@ -75,6 +76,11 @@ func recoverComputer(ctx context.Context, r recovery) error {
 	if err := r.run(ctx, systemctl, "stop", unit); err != nil {
 		return err
 	}
+	// Again now that nothing writes there any more: osixia-atoll-agent, until
+	// it stopped, may have kept what it had in memory over the first note.
+	// Without this one, the devices are given back but the agent, which
+	// could take them again, stays stopped.
+	noted := r.save()
 	fmt.Println("– Arrêt des protections.")
 	running, err := r.active(ctx)
 	if err != nil {
@@ -101,6 +107,9 @@ func recoverComputer(ctx context.Context, r recovery) error {
 	err = r.devices(ctx)
 	if err != nil {
 		return errors.Join(failures, fmt.Errorf("Osixia Atoll reste arrêté. %w", err))
+	}
+	if noted != nil {
+		return errors.Join(failures, fmt.Errorf("Osixia Atoll reste arrêté. Enregistrement impossible : %w", noted))
 	}
 	fmt.Println("– Redémarrage d’Osixia Atoll.")
 	return errors.Join(failures, r.run(ctx, systemctl, "start", unit))

@@ -5,21 +5,25 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/osixia/atoll/agent/internal/holders"
 )
 
 func TestRecoverComputer(t *testing.T) {
 	for _, tc := range []struct{ fail, want string }{
 		{"preflight", "preflight"}, {"save", "preflight save"},
 		{"stop", "preflight save stop"},
-		{"list", "preflight save stop list"},
-		{"destroy", "preflight save stop list destroy verify devices start"},
-		{"verify", "preflight save stop list destroy verify"},
-		{"still active", "preflight save stop list destroy verify"},
-		{"devices", "preflight save stop list destroy verify devices"},
-		{"start", "preflight save stop list destroy verify devices start"},
-		{"", "preflight save stop list destroy verify devices start"},
+		{"resave", "preflight save stop resave list destroy verify devices"},
+		{"list", "preflight save stop resave list"},
+		{"destroy", "preflight save stop resave list destroy verify devices start"},
+		{"verify", "preflight save stop resave list destroy verify"},
+		{"still active", "preflight save stop resave list destroy verify"},
+		{"devices", "preflight save stop resave list destroy verify devices"},
+		{"start", "preflight save stop resave list destroy verify devices start"},
+		{"", "preflight save stop resave list destroy verify devices start"},
 	} {
 		t.Run(tc.fail, func(t *testing.T) {
 			var calls []string
@@ -33,7 +37,12 @@ func TestRecoverComputer(t *testing.T) {
 			listed := false
 			const name = "osixia-atoll-usb"
 			err := recoverComputer(t.Context(), recovery{
-				save: func() error { return record("save") },
+				save: func() error {
+					if slices.Contains(calls, "stop") {
+						return record("resave")
+					}
+					return record("save")
+				},
 				run: func(_ context.Context, path string, args ...string) error {
 					if path == virsh {
 						if strings.Join(args, " ") != "-c qemu:///system destroy "+name {
@@ -61,6 +70,37 @@ func TestRecoverComputer(t *testing.T) {
 				t.Fatalf("steps %v, err %v", calls, err)
 			}
 		})
+	}
+}
+
+// The agent still running writes over the first note what it holds in
+// memory: the note it starts from again is that of after its stop.
+func TestRecoverNoteOutlivesTheAgent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "holders.json")
+	var started map[holders.Function]holders.Holder
+	err := recoverComputer(t.Context(), recovery{
+		save: func() error { return holders.GiveAllBack(path) },
+		run: func(_ context.Context, _ string, args ...string) error {
+			switch args[0] {
+			case "stop":
+				return os.WriteFile(path, []byte(`{"version":1,"confirmed":{"usb":"vm"}}`), 0o600)
+			case "start":
+				var err error
+				started, err = holders.Confirmed(path)
+				return err
+			}
+			return nil
+		},
+		active:  func(context.Context) (map[string]bool, error) { return nil, nil },
+		devices: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range holders.Functions {
+		if started[f] != holders.Computer {
+			t.Errorf("%s: started again with %q", f, started[f])
+		}
 	}
 }
 
