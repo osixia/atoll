@@ -327,31 +327,83 @@ func RegistryProof(dir, print string, raw, signature []byte) error {
 		return ErrDisk
 	}
 	for name, data := range map[string][]byte{"catalog.json": raw, "catalog.sig": signature} {
-		parent := filepath.Join(dir, print)
-		f, err := os.CreateTemp(parent, ".catalog-*")
-		if err != nil {
-			return err
-		}
-		partial := f.Name()
-		err = func() error {
-			defer os.Remove(partial)
-			defer f.Close()
-			if _, err := f.Write(data); err != nil {
-				return err
-			}
-			if err := f.Sync(); err != nil {
-				return err
-			}
-			if err := f.Chmod(metadataMode(name)); err != nil {
-				return err
-			}
-			return os.Rename(partial, filepath.Join(parent, name))
-		}()
-		if err != nil {
+		if err := replaceMetadata(filepath.Join(dir, print), name, data); err != nil {
 			return err
 		}
 	}
 	syncDir(filepath.Join(dir, print))
+	return nil
+}
+
+// replaceMetadata writes data as name beside the image kept in parent, at
+// once, in place of the one there.
+func replaceMetadata(parent, name string, data []byte) error {
+	f, err := os.CreateTemp(parent, ".catalog-*")
+	if err != nil {
+		return err
+	}
+	partial := f.Name()
+	defer os.Remove(partial)
+	defer f.Close()
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Chmod(metadataMode(name)); err != nil {
+		return err
+	}
+	return os.Rename(partial, filepath.Join(parent, name))
+}
+
+// Unsigned tells whether dir keeps the image of print under a manifest that
+// trusted does not admit: a file without a signature, or whose publisher was
+// not trusted then.
+func Unsigned(dir, print string, trusted func(manifest, signature []byte) bool) (bool, error) {
+	if !Has(dir, print) {
+		return false, nil
+	}
+	manifest, err := ReadMetadata(dir, print, manifestFile, isletfile.MaxManifest)
+	if err != nil {
+		return false, err
+	}
+	signature, err := ReadMetadata(dir, print, signatureFile, 4096)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	return !trusted(manifest, signature), nil
+}
+
+// Endorse gives the image dir keeps the manifest m and its signature, which
+// the caller verified, in place of those it was kept with. The disk does not
+// change: m must be of this very disk, over the same image, for the islets
+// over it are started on what its manifest says. target is dir, or the pinned
+// directory of the same personal images (Private).
+func Endorse(dir, target string, m isletfile.Manifest, manifest, signature []byte) error {
+	print := m.Disk.SHA256
+	if !Has(dir, print) || !Has(target, print) || len(signature) == 0 || len(signature) > 4096 || len(manifest) > isletfile.MaxManifest {
+		return ErrDisk
+	}
+	raw, err := ReadMetadata(dir, print, manifestFile, isletfile.MaxManifest)
+	if err != nil {
+		return err
+	}
+	kept, err := isletfile.ParseManifest(raw)
+	if err != nil || kept.Disk != m.Disk || kept.Architecture != m.Architecture || (kept.From == nil) != (m.From == nil) ||
+		m.From != nil && (kept.From.SHA256 != m.From.SHA256 || kept.From.Capacity != m.From.Capacity) {
+		return ErrDisk
+	}
+	// The manifest first: cut before its signature, the image is still one
+	// nobody signed, and the next addition completes it.
+	parent := filepath.Join(target, print)
+	if err := replaceMetadata(parent, manifestFile, manifest); err != nil {
+		return err
+	}
+	if err := replaceMetadata(parent, signatureFile, signature); err != nil {
+		return err
+	}
+	syncDir(parent)
 	return nil
 }
 

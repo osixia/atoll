@@ -83,6 +83,14 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 			return nil, imageUnchecked(err)
 		}
 	}
+	if verified {
+		s.mu.Lock()
+		err := s.endorseKept(m, r.IsletManifest, r.IsletSignature, who, keys)
+		s.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
 	// A registry proof is persisted even when the immutable disk was already here.
 	if !personal && isletimages.Has(dir, m.Disk.SHA256) {
 		if err := isletimages.RegistryProof(dir, m.Disk.SHA256, proof.Catalog, proof.Signature); err != nil {
@@ -163,6 +171,87 @@ func (s *islets) keepImage(r *agentv1.Request) (*agentv1.IsletImageKeep, error) 
 		}
 		return err
 	}), nil
+}
+
+// endorseKept gives the disk of m, when it is already kept from a file nobody
+// trusted signed, for everyone or for the person who, the manifest and the
+// signature just verified: the islet of its publisher is made over what the
+// image says of itself, and would be refused. Never the reverse, and not
+// while an islet without publisher stands on it, which that manifest no
+// longer describes (ARCHITECTURE.md 12.7). The interface copies nothing
+// again for a disk already here: this is asked when the islet is added or
+// updated, not only when an image comes. The caller holds s.mu.
+func (s *islets) endorseKept(m isletfile.Manifest, manifest, signature []byte, who string, keys []isletfile.Key) error {
+	trusted := trustedImage(keys)
+	// dir is read, target written: the same, but for the personal images
+	// their pinned directory (personalImages).
+	endorse := func(dir, target, owner string) error {
+		unsigned, err := isletimages.Unsigned(dir, m.Disk.SHA256, trusted)
+		if err != nil {
+			return imageUnchecked(err)
+		}
+		if !unsigned {
+			return nil
+		}
+		// A revoked signature found here still refuses: it is not erased.
+		if err := isletimages.CheckSigner(dir, m.Disk.SHA256, s.revocations()); err != nil {
+			return imageUnchecked(err)
+		}
+		if s.withoutPublisher(m.Disk.SHA256, owner) {
+			return errors.New("Cet îlot est déjà sur cet ordinateur, ajouté depuis un fichier non vérifié. Retirez-le pour ajouter celui-ci.")
+		}
+		// Its print was computed when it was kept.
+		if s.updates != nil {
+			if err := s.updates.state.Verified(m.Disk.SHA256); err != nil {
+				return imageUnchecked(err)
+			}
+		}
+		if err := isletimages.Endorse(dir, target, m, manifest, signature); err != nil {
+			return imageUnchecked(err)
+		}
+		log.Printf("islets: image %s now has the manifest of %s", m.Disk.SHA256, m.Publisher.ID)
+		return nil
+	}
+	if s.images != "" {
+		if err := endorse(s.images, s.images, ""); err != nil {
+			return err
+		}
+	}
+	if s.privateSpace == nil || who == "" {
+		return nil
+	}
+	space, err := s.privateSpace(who)
+	if err != nil || !isletimages.Has(personalImages(space), m.Disk.SHA256) {
+		return nil
+	}
+	roots, err := isletimages.OpenPrivate(space, s.session)
+	if err != nil {
+		return imageUnchecked(err)
+	}
+	defer roots.Close()
+	return endorse(personalImages(space), roots.Images(), who)
+}
+
+// withoutPublisher tells whether an islet without publisher stands on the
+// image of print, or is still to be made over it by a policy: one of the
+// person, or of anyone when empty. The caller holds s.mu.
+func (s *islets) withoutPublisher(print, person string) bool {
+	for _, e := range s.trusted.Entries() {
+		if e.Islet && e.Publisher == "" && e.Image == print && (person == "" || e.Person == person) {
+			return true
+		}
+	}
+	promised := false
+	if person == "" {
+		if s.initialImages != nil {
+			s.initialImages(func(images map[string]bool) { promised = images[print] })
+		}
+	} else if s.applied != nil {
+		for _, rule := range s.applied().Islets {
+			promised = promised || rule.Image == "" && rule.InitialImage == print
+		}
+	}
+	return promised
 }
 
 // imageUnchecked is err for the person: the words of the checks of an image

@@ -209,6 +209,11 @@ func (s *islets) addLike(ctx context.Context, manifest, signature []byte, instan
 	if err != nil {
 		return "", err
 	}
+	if verified {
+		if err := s.endorseKept(m, manifest, signature, owner, keys); err != nil {
+			return "", err
+		}
+	}
 	identity.Instance, identity.Imposed = instance, admitted.imposed
 	// An islet the policy has the system make, whose creation failed or was
 	// cut: a new try takes it up, without removing anything.

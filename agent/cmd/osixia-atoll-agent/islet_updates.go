@@ -437,8 +437,16 @@ func (s *islets) updateIslet(r *agentv1.Request) error {
 		if err := u.state.Verified(m.Disk.SHA256); err != nil {
 			return offerRefused(err)
 		}
-	} else if !u.state.WasVerified(m.Disk.SHA256) {
-		return offerRefused(isletupdate.ErrDisk)
+	} else {
+		s.mu.Lock()
+		err := s.endorseKept(m, r.IsletManifest, r.IsletSignature, entry.Person, keys)
+		s.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		if !u.state.WasVerified(m.Disk.SHA256) {
+			return offerRefused(isletupdate.ErrDisk)
+		}
 	}
 	// Hashing a large disk must not block running notifications or other
 	// islets. Recheck identity, activity, tag and current keys under
