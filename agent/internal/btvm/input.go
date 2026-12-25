@@ -179,6 +179,12 @@ func (m *Manager) forgetKeyboard(address string) bool {
 	m.acceptedKeyboards = slices.DeleteFunc(m.acceptedKeyboards, func(a string) bool { return a == address })
 	delete(m.refusedKeyboards, address)
 	delete(m.codes, address)
+	// Its virtual device goes at once, with the keys it holds pressed.
+	for _, in := range m.inputs {
+		if in.address == address {
+			in.close()
+		}
+	}
 	return had
 }
 
@@ -290,6 +296,9 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 		}
 		state := m.inputState(in.address)
 		if state != agentv1.InputState_INPUT_STATE_ACCEPTED {
+			// No longer accepted: its virtual device goes, with the keys it
+			// holds pressed.
+			in.close()
 			// A paired keyboard that waits may type its code; nothing else
 			// of it reaches the host.
 			if in.kind == usbvmv1.InputKind_INPUT_KIND_KEYBOARD && (state == agentv1.InputState_INPUT_STATE_WAITING || state == agentv1.InputState_INPUT_STATE_REFUSED) {

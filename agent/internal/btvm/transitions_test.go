@@ -55,3 +55,36 @@ func TestBluetoothRevocationIsLocal(t *testing.T) {
 		t.Fatal("disabled Bluetooth still active", events, closed)
 	}
 }
+
+// A keyboard no longer paired leaves no key pressed in the session, whether
+// the VM says so by its keys or by its state.
+func TestUnpairedKeyboardLeavesNothingPressed(t *testing.T) {
+	const address = "AA:BB:CC:DD:EE:01"
+	for name, unpair := range map[string]func(*Manager){
+		"keys": func(m *Manager) { m.keep(testKeys()) },
+		"state": func(m *Manager) {
+			m.status.Devices[0].Paired = false
+			_ = m.input(inputEvents(1, &usbvmv1.InputEvent{Type: 1, Code: 31, Value: 1}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			events, closed := 0, 0
+			m := &Manager{}
+			m.load()
+			m.acceptedKeyboards = []string{address}
+			m.status = &btvmv1.Status{Ready: true, Adapter: true, Devices: []*btvmv1.Device{{Address: address, Paired: true, Connected: true, Icon: "input-keyboard"}}}
+			m.newInput = func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (usbvm.Replayer, error) {
+				return revocationReplay{&events, &closed}, nil
+			}
+			if err := m.input(inputDevice(1, address, usbvmv1.InputKind_INPUT_KIND_KEYBOARD)); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.input(inputEvents(1, &usbvmv1.InputEvent{Type: 1, Code: 30, Value: 1})); err != nil {
+				t.Fatal(err)
+			}
+			if unpair(m); events != 1 || closed != 1 {
+				t.Fatalf("%d events, closed %d times", events, closed)
+			}
+		})
+	}
+}
