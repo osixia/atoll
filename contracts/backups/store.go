@@ -61,9 +61,13 @@ type Store struct {
 	command                   func(context.Context, ...string) (string, error)
 }
 
+// stamp identifies a file across restarts: FileSystem is the identity written
+// in the file system itself, as the device number of the space of a person
+// changes from one opening to the next.
 type stamp struct {
 	Path           string
-	Dev, Inode     uint64
+	FileSystem     uint64
+	Inode          uint64
 	Size, Modified int64
 }
 
@@ -145,10 +149,16 @@ func fileStamp(path string) (stamp, error) {
 	if !ok {
 		return stamp{}, errors.New("identité du disque indisponible")
 	}
-	return stamp{path, uint64(st.Dev), st.Ino, f.Size(), f.ModTime().UnixNano()}, nil
+	fs, err := fileSystem(path)
+	if err != nil {
+		return stamp{}, err
+	}
+	return stamp{path, fs, st.Ino, f.Size(), f.ModTime().UnixNano()}, nil
 }
 
-func sameDisk(a, b stamp) bool { return a.Path == b.Path && a.Dev == b.Dev && a.Inode == b.Inode }
+func sameDisk(a, b stamp) bool {
+	return a.Path == b.Path && a.FileSystem == b.FileSystem && a.Inode == b.Inode
+}
 
 // List reads only our manifests, so it is safe while QEMU owns the disk.
 func (s *Store) List() ([]Point, error) {
