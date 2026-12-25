@@ -63,7 +63,8 @@ type Inputs struct {
 	// key.
 	NetworkCertificate *NetworkCertificate
 	// StateReturn is the last return to the version before that took files
-	// of the state back, until the next update; nil without.
+	// of the state back, or left settings of the computer out, until the
+	// next update; nil without.
 	StateReturn *StateReturn
 }
 
@@ -76,7 +77,7 @@ type NetworkCertificate struct {
 }
 
 // StateReturn: from the version From to To, at At, the parts of the state
-// taken back as To had left them.
+// taken back as To had left them, "computer-left-out" apart.
 type StateReturn struct {
 	From, To string
 	At       time.Time
@@ -159,6 +160,8 @@ var stateParts = map[string]mdmreportv1.StatePart{
 	"networks":   mdmreportv1.StatePart_STATE_PART_NETWORKS,
 	"settings":   mdmreportv1.StatePart_STATE_PART_SETTINGS,
 	"enrollment": mdmreportv1.StatePart_STATE_PART_ENROLLMENT,
+
+	"computer-left-out": mdmreportv1.StatePart_STATE_PART_COMPUTER_LEFT_OUT,
 }
 
 // State is « Son état », built from in.

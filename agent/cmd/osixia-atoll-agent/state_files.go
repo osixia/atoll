@@ -61,10 +61,18 @@ type stateFile struct {
 	restore func(r *stateReturn, before, left []byte) (data []byte, sure bool, err error)
 }
 
+// computerSettingsFile is the one file read with settings a later version
+// added: they are left out, the rest stays (policystore.LeftOutOfComputer).
+// leftOutPart tells it, beside the parts taken back.
+const (
+	computerSettingsFile = "policy/computer.json"
+	leftOutPart          = "computer-left-out"
+)
+
 var stateFiles = []stateFile{
 	// The policies first: a person whose rules cannot come back does not
 	// either (stateReturn.withheld).
-	{pattern: "policy/computer.json", part: "policies", check: checkPolicy},
+	{pattern: computerSettingsFile, part: "policies", check: checkPolicy},
 	{pattern: "policy/organization.json", part: "policies", check: checkPolicy, restore: func(_ *stateReturn, before, left []byte) ([]byte, bool, error) {
 		return policystore.RestoreOrganization(before, left)
 	}},

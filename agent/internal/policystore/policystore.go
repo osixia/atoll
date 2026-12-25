@@ -189,32 +189,57 @@ func loadComputer(path string) (policy.Computer, error) {
 		return c, nil
 	}
 	data, readErr := os.ReadFile(path)
-	var fields map[string]json.RawMessage
-	if readErr != nil || len(data) > policy.MaxSize || json.Unmarshal(data, &fields) != nil {
+	if readErr != nil {
 		return policy.Computer{}, err
 	}
-	kept := map[string]json.RawMessage{}
+	known, dropped := knownOfComputer(data)
+	if len(dropped) == 0 {
+		return policy.Computer{}, err
+	}
+	c, err = policy.ParseComputer(known)
+	if err == nil {
+		log.Printf("policy: %s: settings that are not of the computer left out: %q", filepath.Base(path), dropped)
+	}
+	return c, err
+}
+
+// knownOfComputer gives data, a configuration of the computer, without the
+// settings this version does not know, and their names; none when it knows
+// them all, or data does not read.
+func knownOfComputer(data []byte) ([]byte, []string) {
+	var fields map[string]json.RawMessage
+	if len(data) > policy.MaxSize || json.Unmarshal(data, &fields) != nil {
+		return nil, nil
+	}
 	var dropped []string
-	for key, value := range fields {
-		if slices.Contains(computerKeys, key) {
-			kept[key] = value
-		} else {
+	for key := range fields {
+		if !slices.Contains(computerKeys, key) {
+			delete(fields, key)
 			dropped = append(dropped, key)
 		}
 	}
 	if len(dropped) == 0 {
-		return policy.Computer{}, err
+		return nil, nil
 	}
-	data, marshalErr := json.Marshal(kept)
-	if marshalErr != nil {
-		return policy.Computer{}, err
+	known, err := json.Marshal(fields)
+	if err != nil {
+		return nil, nil
 	}
-	c, err = policy.ParseComputer(data)
-	if err == nil {
-		slices.Sort(dropped)
-		log.Printf("policy: %s: settings that are not of the computer left out: %v", filepath.Base(path), dropped)
+	slices.Sort(dropped)
+	return known, dropped
+}
+
+// LeftOutOfComputer names the settings loadComputer leaves out of data, the
+// file of the configuration of the computer; none when it refuses it.
+func LeftOutOfComputer(data []byte) []string {
+	known, dropped := knownOfComputer(data)
+	if len(dropped) == 0 {
+		return nil
 	}
-	return c, err
+	if _, err := policy.ParseComputer(known); err != nil {
+		return nil
+	}
+	return dropped
 }
 
 // removedFromOrganization are the settings the configuration of the

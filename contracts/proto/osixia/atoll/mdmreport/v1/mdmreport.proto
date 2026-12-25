@@ -53,8 +53,8 @@ message DeviceState {
   // network asks for it and it has no key.
   NetworkCertificate network_certificate = 100;
   // The last return to the version of the system before that took files of
-  // Atoll back as that version had left them, until the next update
-  // (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »): what the
+  // Atoll back as that version had left them, or left settings of the
+  // computer out, until the next update (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »): what the
   // organisation changed since is to give again; absent without.
   StateReturn state_return = 300;
   // What the MDM gave last and the computer refuses, one for each part and
@@ -161,6 +161,10 @@ enum StatePart {
   STATE_PART_NETWORKS = 8;
   STATE_PART_SETTINGS = 9;
   STATE_PART_ENROLLMENT = 10;
+  // Not taken back: the configuration of the computer the administrator
+  // set there holds settings the version returned to does not know, which
+  // no longer apply. The others stay as they were.
+  STATE_PART_COMPUTER_LEFT_OUT = 11;
 }
 
 message JournalOutage {
@@ -408,7 +412,8 @@ message AuditEvent {
 }
 
 // StateReturned tells a return to the version of the system before that
-// took files of Atoll back (DeviceState.state_return).
+// took files of Atoll back, or left settings of the computer out
+// (DeviceState.state_return).
 message StateReturned {
   // The version returned to and the one left.
   string version = 1;

@@ -512,6 +512,69 @@ func TestStateReturnMDM(t *testing.T) {
 	}
 }
 
+// Settings of the computer the later version added are left out by the one
+// returned to, the rest staying as changed since, and it is told; the later
+// version finds them again if the return fails.
+func TestStateReturnComputerLeftOut(t *testing.T) {
+	const file = computerSettingsFile
+	later := future(marshal(t, policy.Computer{Export: &policy.Setting[bool]{Value: false, Imposed: true}}))
+	check := func(t *testing.T, dir string, parts ...string) {
+		t.Helper()
+		if stateOf(t, dir, file) != string(later) {
+			t.Fatal("settings changed since taken back", stateOf(t, dir, file))
+		}
+		s, err := policystore.Open(filepath.Join(dir, "policy"))
+		if err != nil || s.Computer().Export == nil || !s.Computer().Export.Imposed {
+			t.Fatal("the others not kept", err)
+		}
+		if told := readStateReturned(dir); told == nil && len(parts) != 0 || told != nil && !slices.Equal(told.Parts, parts) {
+			t.Fatalf("told %+v, want %v", told, parts)
+		}
+	}
+	t.Run("by itself", func(t *testing.T) {
+		dir := updated(t)
+		putState(t, dir, file, later)
+		if err := returnOf(dir, "1.0", false).prepare(); err != nil {
+			t.Fatal(err)
+		}
+		check(t, dir, "people", leftOutPart)
+	})
+	t.Run("without a copy", func(t *testing.T) {
+		dir := updated(t)
+		putState(t, dir, file, later)
+		forgetState(dir)
+		if err := returnOf(dir, "1.0", false).prepare(); err != nil {
+			t.Fatal(err)
+		}
+		check(t, dir, leftOutPart)
+	})
+	t.Run("asked, then failed", func(t *testing.T) {
+		dir := updated(t)
+		putState(t, dir, file, later)
+		if err := returnOf(dir, "1.0", true).prepare(); err != nil {
+			t.Fatal(err)
+		}
+		check(t, dir, "people", leftOutPart)
+		// Written again, without what this version does not know.
+		putState(t, dir, file, marshal(t, policy.Computer{}))
+		if err := returnOf(dir, "2.0", false).prepare(); err != nil {
+			t.Fatal(err)
+		}
+		check(t, dir)
+	})
+	t.Run("an update", func(t *testing.T) {
+		dir := updated(t)
+		putState(t, dir, file, later)
+		if err := returnOf(dir, "3.0", false).prepare(); err != nil {
+			t.Fatal(err)
+		}
+		check(t, dir)
+	})
+	if n := len(mdmreport.State(mdmreport.Inputs{StateReturn: &mdmreport.StateReturn{Parts: []string{leftOutPart}}}).StateReturn.Parts); n != 1 {
+		t.Fatal("not told to the MDM")
+	}
+}
+
 func TestStateReturnTold(t *testing.T) {
 	now := time.Unix(1790000000, 0)
 	told := &stateReturned{From: "2.0", To: "1.0", AtUnix: now.Unix(), Parts: []string{"people"}}

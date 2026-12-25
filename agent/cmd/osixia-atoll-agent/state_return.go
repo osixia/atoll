@@ -25,7 +25,8 @@ import (
 // The state of Atoll across a change of version of the system, on our ISO
 // (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »). A version
 // reads its files strictly, so refuses those a later one wrote with more in
-// them. Before it writes anything, the first start of a version copies the
+// them, but for the configuration of the computer (computerSettingsFile).
+// Before it writes anything, the first start of a version copies the
 // files as the version before left them. Back to that one, by itself after
 // a trial that failed or because the administrator asked for it, it takes from the
 // copy the files it refuses, those alone, once.
@@ -40,7 +41,8 @@ const (
 	// the return fails.
 	stateBeforeDir = "state-before"
 	stateLeftDir   = "state-left"
-	// stateReturnedFile tells the last return that took files back.
+	// stateReturnedFile tells the last return that took files back, or left
+	// settings of the computer out.
 	stateReturnedFile = "state-returned.json"
 	// stateUncopiedFile names the version whose trial stopped because the
 	// state could not be copied, for the version before to try it again.
@@ -199,7 +201,29 @@ func (r *stateReturn) keep(last string) error {
 	if err := statecopy.Replace(r.path(stateReturnedFile), nil); err != nil {
 		return err
 	}
+	// Back to an older version without its copy, nothing is taken back, but
+	// settings may be left out all the same.
+	if data, err := statecopy.ReadFile(r.path(computerSettingsFile), statecopy.MaxFile); err == nil {
+		if left := policystore.LeftOutOfComputer(data); len(left) != 0 && olderSystem(context.Background(), r.version, last) {
+			if err := r.tell(last, []string{leftOutPart}); err != nil {
+				return err
+			}
+		}
+	}
 	return statecopy.WriteVersion(r.path(stateVersionFile), r.version)
+}
+
+// tell keeps that this return, from the version from, lost parts.
+func (r *stateReturn) tell(from string, parts []string) error {
+	told, err := json.Marshal(stateReturned{Version: 1, From: from, To: r.version, AtUnix: max(r.now().Unix(), 1), Parts: parts})
+	if err != nil {
+		return err
+	}
+	if err := statecopy.Replace(r.path(stateReturnedFile), told); err != nil {
+		return err
+	}
+	log.Printf("state-returned version=%s from=%s", r.version, from)
+	return nil
 }
 
 // putBack gives this version its files again, those a return had replaced.
@@ -268,12 +292,19 @@ func (r *stateReturn) takeBack(before statecopy.Copy) error {
 			return errStateUnsure
 		}
 	}
+	_, replaced := change[computerSettingsFile]
+	leftOut := !replaced && len(policystore.LeftOutOfComputer(now[computerSettingsFile])) != 0
 	if len(change) != 0 || r.asked {
 		aside := map[string][]byte{}
 		for name := range change {
 			if data, ok := now[name]; ok {
 				aside[name] = data
 			}
+		}
+		if leftOut {
+			// Written again by this version, it would lose them for the later
+			// one too, if the return fails.
+			aside[computerSettingsFile] = now[computerSettingsFile]
 		}
 		if err := statecopy.Write(r.path(stateLeftDir), statecopy.Copy{From: r.from, To: r.version, Files: aside}); err != nil {
 			return err
@@ -285,15 +316,15 @@ func (r *stateReturn) takeBack(before statecopy.Copy) error {
 		}
 	}
 	if len(parts) != 0 {
-		told, err := json.Marshal(stateReturned{Version: 1, From: r.from, To: r.version, AtUnix: max(r.now().Unix(), 1), Parts: parts})
-		if err != nil {
-			return err
-		}
-		if err := statecopy.Replace(r.path(stateReturnedFile), told); err != nil {
-			return err
-		}
-		log.Printf("state-returned version=%s from=%s", r.version, r.from)
 		log.Printf("state: taken back from the copy of version %s: %v", r.version, parts)
+	}
+	if leftOut {
+		parts = append(parts, leftOutPart)
+	}
+	if len(parts) != 0 {
+		if err := r.tell(r.from, parts); err != nil {
+			return err
+		}
 	}
 	if err := statecopy.WriteVersion(r.path(stateVersionFile), r.version); err != nil {
 		return err
@@ -560,7 +591,8 @@ func forgetOther(dir string, entries []os.DirEntry, slot string) {
 	forgetState(dir)
 }
 
-// stateReturned is the last return that took files back.
+// stateReturned is the last return that took files back, or left settings
+// of the computer out (leftOutPart).
 type stateReturned struct {
 	Version int      `json:"version"`
 	From    string   `json:"from"`

@@ -253,6 +253,10 @@ const (
 	StatePart_STATE_PART_NETWORKS   StatePart = 8
 	StatePart_STATE_PART_SETTINGS   StatePart = 9
 	StatePart_STATE_PART_ENROLLMENT StatePart = 10
+	// Not taken back: the configuration of the computer the administrator
+	// set there holds settings the version returned to does not know, which
+	// no longer apply. The others stay as they were.
+	StatePart_STATE_PART_COMPUTER_LEFT_OUT StatePart = 11
 )
 
 // Enum value maps for StatePart.
@@ -269,19 +273,21 @@ var (
 		8:  "STATE_PART_NETWORKS",
 		9:  "STATE_PART_SETTINGS",
 		10: "STATE_PART_ENROLLMENT",
+		11: "STATE_PART_COMPUTER_LEFT_OUT",
 	}
 	StatePart_value = map[string]int32{
-		"STATE_PART_UNSPECIFIED": 0,
-		"STATE_PART_MDM":         1,
-		"STATE_PART_POLICIES":    2,
-		"STATE_PART_PEOPLE":      3,
-		"STATE_PART_ISLETS":      4,
-		"STATE_PART_ADMISSIONS":  5,
-		"STATE_PART_IMPORTS":     6,
-		"STATE_PART_UPDATES":     7,
-		"STATE_PART_NETWORKS":    8,
-		"STATE_PART_SETTINGS":    9,
-		"STATE_PART_ENROLLMENT":  10,
+		"STATE_PART_UNSPECIFIED":       0,
+		"STATE_PART_MDM":               1,
+		"STATE_PART_POLICIES":          2,
+		"STATE_PART_PEOPLE":            3,
+		"STATE_PART_ISLETS":            4,
+		"STATE_PART_ADMISSIONS":        5,
+		"STATE_PART_IMPORTS":           6,
+		"STATE_PART_UPDATES":           7,
+		"STATE_PART_NETWORKS":          8,
+		"STATE_PART_SETTINGS":          9,
+		"STATE_PART_ENROLLMENT":        10,
+		"STATE_PART_COMPUTER_LEFT_OUT": 11,
 	}
 )
 
@@ -1941,8 +1947,8 @@ type DeviceState struct {
 	// network asks for it and it has no key.
 	NetworkCertificate *NetworkCertificate `protobuf:"bytes,100,opt,name=network_certificate,json=networkCertificate,proto3" json:"network_certificate,omitempty"`
 	// The last return to the version of the system before that took files of
-	// Atoll back as that version had left them, until the next update
-	// (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »): what the
+	// Atoll back as that version had left them, or left settings of the
+	// computer out, until the next update (ARCHITECTURE.md 13.3, « État d’Atoll et retour arrière »): what the
 	// organisation changed since is to give again; absent without.
 	StateReturn *StateReturn `protobuf:"bytes,300,opt,name=state_return,json=stateReturn,proto3" json:"state_return,omitempty"`
 	// What the MDM gave last and the computer refuses, one for each part and
@@ -3657,7 +3663,8 @@ func (*AuditEvent_IsletRefused) isAuditEvent_Event() {}
 func (*AuditEvent_StateReturned) isAuditEvent_Event() {}
 
 // StateReturned tells a return to the version of the system before that
-// took files of Atoll back (DeviceState.state_return).
+// took files of Atoll back, or left settings of the computer out
+// (DeviceState.state_return).
 type StateReturned struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The version returned to and the one left.
@@ -4936,7 +4943,7 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"#NETWORK_CERTIFICATE_STATE_OTHER_KEY\x10\x05\x12)\n" +
 	"%NETWORK_CERTIFICATE_STATE_UNSUPPORTED\x10\x06\x12\"\n" +
 	"\x1eNETWORK_CERTIFICATE_STATE_BUSY\x10\a\x12&\n" +
-	"\"NETWORK_CERTIFICATE_STATE_KEY_LOST\x10\b*\x9a\x02\n" +
+	"\"NETWORK_CERTIFICATE_STATE_KEY_LOST\x10\b*\xbc\x02\n" +
 	"\tStatePart\x12\x1a\n" +
 	"\x16STATE_PART_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATE_PART_MDM\x10\x01\x12\x17\n" +
@@ -4949,7 +4956,8 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x13STATE_PART_NETWORKS\x10\b\x12\x17\n" +
 	"\x13STATE_PART_SETTINGS\x10\t\x12\x19\n" +
 	"\x15STATE_PART_ENROLLMENT\x10\n" +
-	"*\x93\x01\n" +
+	"\x12 \n" +
+	"\x1cSTATE_PART_COMPUTER_LEFT_OUT\x10\v*\x93\x01\n" +
 	"\bSystemVm\x12\x19\n" +
 	"\x15SYSTEM_VM_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11SYSTEM_VM_NETWORK\x10\x01\x12\x16\n" +
