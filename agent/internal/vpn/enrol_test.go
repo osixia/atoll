@@ -86,8 +86,8 @@ func TestEnrolByComputer(t *testing.T) {
 			t.Fatalf("%s accepted", name)
 		}
 	}
-	if e, err := effective(s.state, nil, func(string) bool { return true }); err != nil || len(e) != 0 {
-		t.Fatalf("in the tunnels before its certificate: %v %v", e, err)
+	if e, err := effective(s.state, nil, func(string) bool { return true }); err != nil || len(e) != 1 || !resting(e[0]) {
+		t.Fatalf("not kept down before its certificate: %v %v", e, err)
 	}
 	until := now.Add(365 * 24 * time.Hour).Truncate(time.Second)
 	cert := sign(t, request, now.Add(-time.Minute), until)

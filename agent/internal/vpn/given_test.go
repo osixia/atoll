@@ -66,7 +66,7 @@ func TestGivenNetworkFollowsTheOpenPerson(t *testing.T) {
 }
 
 // A private network of the organisation is taken up with a key made here,
-// waits for its address outside the tunnels, is neither changed nor deleted
+// waits for its address, its tunnel down, is neither changed nor deleted
 // by the interface, and goes with the policy.
 func TestPrivateNetworkOfTheOrganisation(t *testing.T) {
 	s := testService(t, AllRights)
@@ -83,8 +83,8 @@ func TestPrivateNetworkOfTheOrganisation(t *testing.T) {
 		t.Fatalf("taken up %v %v", p, v)
 	}
 	key := v.PrivateKey
-	if e, err := effective(s.state, nil, func(string) bool { return true }); err != nil || len(e) != 0 {
-		t.Fatalf("a connection without its address in the tunnels: %v %v", e, err)
+	if e, err := effective(s.state, nil, func(string) bool { return true }); err != nil || len(e) != 1 || !resting(e[0]) {
+		t.Fatalf("a connection without its address not kept down: %v %v", e, err)
 	}
 	ctx := context.Background()
 	for _, r := range []*agentv1.Request{
@@ -143,8 +143,8 @@ func TestIKEv2NetworkOfThePerson(t *testing.T) {
 	if !p.PolicyLogin || !p.PolicyPending || p.PolicyPublicKey != "" || v.PrivateKey != "" || v.Ikev2.GetServerId() != "vpn.atelier.example" {
 		t.Fatalf("taken up %v %v", p, v)
 	}
-	if e, err := effective(s.state, nil, func(string) bool { return true }); err != nil || len(e) != 0 {
-		t.Fatalf("a connection without the account in the tunnels: %v %v", e, err)
+	if e, err := effective(s.state, nil, func(string) bool { return true }); err != nil || len(e) != 1 || !resting(e[0]) {
+		t.Fatalf("a connection without the account not kept down: %v %v", e, err)
 	}
 	ctx := context.Background()
 	for _, r := range []*agentv1.Request{

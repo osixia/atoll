@@ -352,6 +352,13 @@ const (
 	unansweredFailure      = "Le serveur ne répond pas."
 )
 
+// resting tells a connection whose tunnel stays down: turned off everywhere,
+// used by no running environment, or waiting for its account or enrolment.
+// Its destinations stay closed to the uses still active (Plan).
+func resting(v *agentv1.Vpn) bool {
+	return !v.Enabled && !Required(v, "") || v.Idle || pending(v)
+}
+
 // closedTunnels marks every tunnel wanted down, for want of the VMs.
 func (l *Linux) closedTunnels(vpns []*agentv1.Vpn) {
 	failure := missingFailure
@@ -360,7 +367,7 @@ func (l *Linux) closedTunnels(vpns []*agentv1.Vpn) {
 	}
 	for _, v := range vpns {
 		v.Probe = ""
-		if (v.Enabled || Required(v, "")) && !v.Idle {
+		if !resting(v) {
 			v.Link, v.Failure = "failed", failure
 		} else {
 			v.Link, v.Failure = "off", ""
@@ -392,7 +399,7 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 		}
 		l.needsApply = true
 		for _, v := range vpns {
-			if (v.Enabled || Required(v, "")) && !v.Idle {
+			if !resting(v) {
 				v.Link = "failed"
 				v.Failure = unpreparedFailure
 			}
@@ -504,13 +511,11 @@ func (l *Linux) Apply(ctx context.Context, vpns []*agentv1.Vpn) (err error) {
 	defer dns.close()
 	for _, v := range vpns {
 		l.known[v.Id] = true
-		if !v.Enabled && !Required(v, "") || v.Idle {
+		if resting(v) {
 			l.forgetTries(v.Id)
-			// Idle, its uses stay active: down at once, so that the plan
-			// closes its destinations now rather than at the next refresh.
-			if v.Idle {
-				v.Link, v.Failure, v.Probe = "off", "", ""
-			}
+			// Its uses may stay active: down at once, so that the plan closes
+			// its destinations now rather than at the next refresh.
+			v.Link, v.Failure, v.Probe = "off", "", ""
 			continue
 		}
 		// At the office, or for it only: no tunnel (ARCHITECTURE.md 9.2).
@@ -741,7 +746,7 @@ func (l *Linux) refresh(ctx context.Context, vpns []*agentv1.Vpn, dns *serverDNS
 	// what no longer may pass.
 	var later []func() error
 	for _, v := range vpns {
-		if !v.Enabled && !Required(v, "") || v.Idle {
+		if resting(v) {
 			v.Link = "off"
 			v.Failure = ""
 			v.Probe = ""

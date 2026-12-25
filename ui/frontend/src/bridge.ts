@@ -107,7 +107,8 @@ export type Probe = '' | 'reachable' | 'unreachable';
 // environment is the identifier of the islet, or hostEnvironment for this computer: shown by its name.
 export interface TunnelUse { environment: string; required: boolean; on: boolean }
 // A private network, or a remote connection that leads to none, as the environments reach it: office, a private network reached on site only; via, the remote connection of a private network.
-export interface Tunnel { id: string; name: string; uses: TunnelUse[]; probed: boolean; probe: Probe; link: Link; failure: string; office?: boolean; via?: string; idle?: boolean }
+// waits: a private network of the organisation down until the person gives her account, or this computer is enrolled.
+export interface Tunnel { id: string; name: string; uses: TunnelUse[]; probed: boolean; probe: Probe; link: Link; failure: string; office?: boolean; via?: string; idle?: boolean; waits?: 'account' | 'enrolment' }
 // The algorithms of a connection of IPsec/IKEv2, in the words of strongSwan: of the connection, of its traffic, of the signatures of its server.
 export interface IKEAlgorithms { ike?: string[]; esp?: string[]; signatures?: string[] }
 // A remote connection (ARCHITECTURE.md 9, « Réseaux privés et accès à distance »): place, the private network it leads to, whose destinations, names and uses it then carries.

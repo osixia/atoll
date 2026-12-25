@@ -207,3 +207,35 @@ test('the compact view of the network says when the network of the computer does
     assert.ok(!text().includes('Accessible par') && !document.querySelector('[aria-label="Internet pour Cet ordinateur"]'));
   } finally { view.unmount(); }
 });
+
+// A private network of the organisation without its account, or without the
+// enrolment of this computer, leaves the islet it carries without network:
+// the compact view says what it waits for, without a retry.
+test('the compact view of the network says what a network of the organisation waits for', () => {
+  const place = {id: 'p1', name: 'Bureau', allowedIPs: ['0.0.0.0/0'], uses: [{environment: 'maison', required: true, on: false}]};
+  const panel = (tunnel: object, vpn: object = {}) => {
+    const s = state(undefined, false);
+    return <TooltipProvider><MiniConnection busy={false} run={run} state={{...s, vpn: {...s.vpn, tunnelsOnly: [], places: [place], ...vpn}, environment: 'maison', environments: [{id: 'maison', name: 'Maison', color: ''}],
+      environmentNetwork: {}, portal: {}, internet: 'full', ethernet: [], networks: [], wifiRadio: {},
+      tunnels: [{id: 'p1', name: 'Bureau', link: 'off', failure: '', idle: false, uses: place.uses, ...tunnel}]} as unknown as State}/></TooltipProvider>;
+  };
+  const lost = 'Maison n’a pas de réseau';
+  const view = render(panel({waits: 'account'}));
+  try {
+    assert.ok(text().includes(lost) && text().includes('Bureau attend votre compte : donnez-le dans la page Réseau.') && text().includes('En attente de votre compte'));
+    assert.equal(button('Réessayer').length, 0);
+    view.rerender(panel({waits: 'enrolment'}));
+    assert.ok(text().includes(lost) && text().includes('Cet ordinateur n’est pas encore enregistré pour Bureau'));
+    // Of some addresses only, beside the Internet: said on its row alone.
+    const some = {places: [{...place, allowedIPs: ['10.0.0.0/8']}]};
+    view.rerender(panel({waits: 'account'}, some));
+    assert.ok(!text().includes(lost) && text().includes('En attente de votre compte'));
+    view.rerender(panel({waits: 'account'}, {...some, tunnelsOnly: ['maison']}));
+    assert.ok(text().includes(lost));
+    // Turned off there, it holds nothing back.
+    view.rerender(panel({waits: 'account', uses: [{environment: 'maison', required: false, on: false}]}));
+    assert.ok(!text().includes(lost));
+    view.rerender(panel({link: 'on'}));
+    assert.ok(!text().includes(lost) && !text().includes('En attente'));
+  } finally { view.unmount(); }
+});

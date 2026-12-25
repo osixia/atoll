@@ -73,7 +73,9 @@ func placeOf(state *agentv1.StoredState, id string) *agentv1.Place {
 
 // effective derives the connections the engines apply from state, keeping
 // the state of the links of previous, by identifier. Each is checked as
-// the engines need it.
+// the engines need it. One of the organisation that waits for its
+// account or its enrolment is among them, its tunnel down (resting): its
+// destinations stay out of reach (ARCHITECTURE.md 9).
 func effective(state *agentv1.StoredState, previous []*agentv1.Vpn, running func(env string) bool) ([]*agentv1.Vpn, error) {
 	before := map[string]*agentv1.Vpn{}
 	for _, e := range previous {
@@ -81,24 +83,27 @@ func effective(state *agentv1.StoredState, previous []*agentv1.Vpn, running func
 	}
 	out := []*agentv1.Vpn{}
 	add := func(e *agentv1.Vpn) error {
+		waits := pending(e)
 		e.Link, e.Failure, e.Probe = "off", "", ""
-		if old := before[e.Id]; old != nil && old.Reach == e.Reach && old.ProbeUrl == e.ProbeUrl {
+		if old := before[e.Id]; old != nil && !waits && old.Reach == e.Reach && old.ProbeUrl == e.ProbeUrl {
 			e.Link, e.Failure, e.Probe = old.Link, old.Failure, old.Probe
 		}
 		e.Enabled = Wanted(e)
 		// Its tunnel stays down while no running environment uses it.
 		e.Idle = !slices.ContainsFunc(e.Uses, func(u *agentv1.Use) bool { return (u.Required || u.On) && running(u.Environment) })
-		if err := Validate(e); err != nil {
+		var err error
+		if waits {
+			err = checkGiven(e, placeOf(state, e.Place))
+		} else {
+			err = Validate(e)
+		}
+		if err != nil {
 			return fmt.Errorf("%s : %w", e.Name, err)
 		}
 		out = append(out, e)
 		return nil
 	}
 	for _, v := range state.Vpns {
-		// One of the organisation waits for its address, outside the tunnels.
-		if pending(v) {
-			continue
-		}
 		e := proto.Clone(v).(*agentv1.Vpn)
 		e.Reach, e.ProbeUrl, e.ProbeText, e.ProbeSigner, e.ProbeFingerprint, e.ProbeKey, e.ProbeAddress = agentv1.Reach_REACH_UNSPECIFIED, "", "", "", "", "", ""
 		if v.Place != "" {

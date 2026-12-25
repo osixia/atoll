@@ -27,7 +27,7 @@ type fakeDriver struct{ applies, retries int }
 func (f *fakeDriver) Apply(_ context.Context, v []*agentv1.Vpn) error {
 	f.applies++
 	for _, x := range v {
-		if x.Enabled || Required(x, "") {
+		if !resting(x) {
 			x.Link = "on"
 		} else {
 			x.Link = "off"

@@ -195,7 +195,8 @@ func givenAuth(v *agentv1.Vpn, place *agentv1.Place, g Given) error {
 }
 
 // pending tells a connection of the organisation without its address yet,
-// or of IKEv2 without the account of the person, kept out of the tunnels.
+// or of IKEv2 without the account of the person or the certificate of this
+// computer: its tunnel stays down (resting).
 func pending(v *agentv1.Vpn) bool {
 	if v.Policy == "" {
 		return false

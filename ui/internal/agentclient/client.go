@@ -608,10 +608,22 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 			if link == "" {
 				link = "off"
 			}
-			c.tunnels = append(c.tunnels, settings.Tunnel{ID: p.Id, Name: settings.DisplayName(p.Name, ""), Link: link, Failure: p.Failure, Probe: p.Probe, Probed: p.ProbeUrl != "" && p.Via != "", Office: p.Via == "", Via: names[p.Via], Idle: p.Idle, Uses: tunnel})
+			c.tunnels = append(c.tunnels, settings.Tunnel{ID: p.Id, Name: settings.DisplayName(p.Name, ""), Link: link, Failure: p.Failure, Probe: p.Probe, Probed: p.ProbeUrl != "" && p.Via != "", Office: p.Via == "", Via: names[p.Via], Idle: p.Idle, Waits: waits(p), Uses: tunnel})
 		}
 	}
 	return response, err
+}
+
+// waits is what the private network p of the organisation waits for, empty
+// when nothing keeps it down (settings.Tunnel.Waits).
+func waits(p *agentv1.Place) string {
+	switch {
+	case !p.PolicyPending:
+		return ""
+	case p.PolicyLogin:
+		return settings.WaitsAccount
+	}
+	return settings.WaitsEnrolment
 }
 
 // observed keeps only the fields used for change detection. publish replaces

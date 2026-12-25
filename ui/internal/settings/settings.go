@@ -258,7 +258,16 @@ type Tunnel struct {
 	Via    string `json:"via"`
 	// Idle: no running environment uses it, its tunnel stays down.
 	Idle bool `json:"idle"`
+	// Waits: a private network of the organisation that waits for the
+	// account of the person (WaitsAccount) or for the enrolment of this
+	// computer (WaitsEnrolment), its tunnel down meanwhile.
+	Waits string `json:"waits,omitempty"`
 }
+
+const (
+	WaitsAccount   = "account"
+	WaitsEnrolment = "enrolment"
+)
 
 // Required reports whether an environment requires the tunnel; an empty
 // environment asks whether any environment does.

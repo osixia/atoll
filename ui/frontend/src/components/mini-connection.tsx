@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Globe, RotateCw } from 'lucide-react';
-import { api, hostEnvironment, requires, type State } from '@/bridge';
-import { internetDown, internetText, NetworkDiagnostic, PortalNotice, TunnelItem } from '@/components/network-control';
+import { active, api, hostEnvironment, requires, type State } from '@/bridge';
+import { internetDown, internetText, NetworkDiagnostic, PortalNotice, TunnelItem, waitingFor } from '@/components/network-control';
 import { MiniSection, MiniView } from '@/components/mini-view';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
 import { IsletText } from '@/components/environment-label';
@@ -55,6 +55,12 @@ export function MiniConnection({state, busy, run}: {state: State; busy: boolean;
   // trying again changes nothing, the page Réseau says what it waits for.
   const computer = host ? vpn?.computer : undefined;
   const waits = !!computer && !!computerWaits(computer) && !state.portal.detected;
+  // A network of the organisation that waits for an account or an enrolment,
+  // and leaves the islet without network meanwhile: the same, unless
+  // another one fails, said first.
+  const everywhere = id === undefined ? [] : internetNetworks(state, id).map(n => n.id);
+  const pending = off || retry || state.portal.detected ? undefined
+    : own.find(t => t.link === 'off' && t.waits && (only && requires(t, environment) || active(t, environment) && everywhere.includes(t.id)));
   // Only a block of the whole network belongs under the islet's name;
   // Internet access and its route are described in the Internet card.
   const wifi = vpn?.medium === 'wifi';
@@ -75,6 +81,10 @@ export function MiniConnection({state, busy, run}: {state: State; busy: boolean;
     {waits && <SettingsGroup>
       <SettingsRow title={<span className="text-destructive">Cet ordinateur n’a pas de réseau</span>}
         description={`L’accès à distance de ${computer.name} n’est pas prêt. La page Réseau dit ce qu’il attend.`}/>
+    </SettingsGroup>}
+    {pending && <SettingsGroup>
+      <SettingsRow title={<span className="text-destructive">{subject} n’a pas de réseau</span>}
+        description={waitingFor(pending)}/>
     </SettingsGroup>}
     {/* Why it has no network, when it has none. */}
     {detail && <SettingsGroup><SettingsRow description={<IsletText text={detail} islets={state.environments}/>}/></SettingsGroup>}

@@ -58,11 +58,20 @@ export function TunnelShield({state, tint = false, className}: {state: ShieldSta
     state === 'connecting' && 'animate-pulse', className)}/>;
 }
 
-export function tunnelStatus({link, probed, probe, failure, via, idle}: Tunnel): {label: string; shield: ShieldState; tone?: Tone} {
+// What a private network of the organisation waits for, in a sentence of
+// its own.
+export const waitingFor = ({name, waits}: Tunnel) => waits === 'account'
+  ? `${name} attend votre compte : donnez-le dans la page Réseau.`
+  : `Cet ordinateur n’est pas encore enregistré pour ${name} : la page Réseau dit comment faire.`;
+
+export function tunnelStatus({link, probed, probe, failure, via, idle, waits}: Tunnel): {label: string; shield: ShieldState; tone?: Tone} {
   switch (link) {
-    // Down while no running islet uses it (Vpn.idle): it comes up when one
-    // starts.
-    case 'off': return idle ? {label: 'En attente : aucun îlot ne l’utilise en ce moment', shield: 'waiting', tone: 'muted'} : {label: 'Déconnecté', shield: 'off', tone: 'muted'};
+    // Down until its account or its enrolment is given, whoever uses it;
+    // otherwise while no running islet uses it (Vpn.idle): it comes up when
+    // one starts.
+    case 'off':
+      if (waits) return {label: waits === 'account' ? 'En attente de votre compte' : 'En attente : cet ordinateur n’est pas encore enregistré', shield: 'waiting', tone: 'muted'};
+      return idle ? {label: 'En attente : aucun îlot ne l’utilise en ce moment', shield: 'waiting', tone: 'muted'} : {label: 'Déconnecté', shield: 'off', tone: 'muted'};
     case 'connecting': return {label: 'Connexion en cours…', shield: 'connecting', tone: 'muted'};
     case 'failed': return {label: failure ? `Échec : ${failure}` : 'Échec de la connexion, réessayez plus tard', shield: 'failed', tone: 'alert'};
     case 'internal': return {label: 'Sur place, en direct', shield: 'verified'};
@@ -206,7 +215,7 @@ function NetworkDiagnosticDetails({state, busy, run}: {state: State; busy: boole
   const failing = first < 0 ? state.tunnels.find(t => !tunnelOk(t)) : undefined;
   return <>
     <p className="px-1 text-sm text-muted-foreground">{first >= 0 ? `Le problème vient de : ${steps[first].title.toLowerCase()}.`
-      : failing ? `Le problème vient de ${failing.name}.${failing.link === 'failed' ? ' Réessayez ; si cela recommence, contactez votre support.' : ''}`
+      : failing ? `Le problème vient de ${failing.name}.${failing.link === 'failed' ? ' Réessayez ; si cela recommence, contactez votre support.' : failing.waits ? ` ${waitingFor(failing)}` : ''}`
       : 'Tout fonctionne.'}</p>
     <SettingsGroup>
       {steps.map((step, i) => <Item key={step.title} variant="outline" size="sm">
