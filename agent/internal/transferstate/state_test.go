@@ -107,6 +107,28 @@ func TestRemapDoesNotRewriteSecrets(t *testing.T) {
 		}
 	}
 }
+
+// The rules of sends follow their islets, choices and files made safe
+// included.
+func TestRemapSending(t *testing.T) {
+	kept := []string{"islet-old", "unselected"}
+	raw, err := proto.Marshal(&agentv1.FileSending{NoSend: kept, NoReceive: kept, MakeSafe: kept, EnabledChosen: true, ChosenIslets: kept})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, omitted, err := State{"file-sending.pb": raw}.Remap(map[string]string{"islet-old": "islet-new"})
+	if err != nil || !omitted {
+		t.Fatal(omitted, err)
+	}
+	m, err := Decode("file-sending.pb", out["file-sending.pb"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := []string{"islet-new"}
+	if !proto.Equal(m, &agentv1.FileSending{NoSend: moved, NoReceive: moved, MakeSafe: moved, EnabledChosen: true, ChosenIslets: moved}) {
+		t.Fatalf("rules %v", m)
+	}
+}
 func TestUnknownSettingsAndOversizedStateRefused(t *testing.T) {
 	for _, s := range []State{{"seal.key": []byte("secret")}, {"wifi.pb": bytes.Repeat([]byte("a"), MaxBytes+1)}, {"wifi.pb": []byte{0xf8, 0x7f, 1}}} {
 		if err := s.Validate(); err == nil {

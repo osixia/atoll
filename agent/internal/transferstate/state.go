@@ -369,6 +369,8 @@ func (s State) Remap(ids map[string]string) (State, bool, error) {
 			c.NoSend = list(c.NoSend)
 			c.NoReceive = list(c.NoReceive)
 			c.OpenUrls = list(c.OpenUrls)
+			c.MakeSafe = list(c.MakeSafe)
+			c.ChosenIslets = list(c.ChosenIslets)
 		case *agentv1.DeviceRules:
 			next := map[string]*agentv1.IsletDeviceRules{}
 			for id, rules := range c.Islets {

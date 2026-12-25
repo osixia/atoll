@@ -627,6 +627,7 @@ func withoutIslet(r *agentv1.FileSending, id string) *agentv1.FileSending {
 	r = proto.Clone(r).(*agentv1.FileSending)
 	drop := func(list []string) []string { return slices.DeleteFunc(list, func(e string) bool { return e == id }) }
 	r.NoSend, r.NoReceive, r.OpenUrls, r.MakeSafe = drop(r.NoSend), drop(r.NoReceive), drop(r.OpenUrls), drop(r.MakeSafe)
+	r.ChosenIslets = drop(r.ChosenIslets)
 	return r
 }
 

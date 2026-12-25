@@ -53,9 +53,8 @@ type fileSends struct {
 	// (ARCHITECTURE.md 2.1), Closed before it opens.
 	files personaldir.Files
 	rules *agentv1.FileSending
-	// chosen: the person chose rules (rules), kept in path; applied is the
-	// policy that applies, whose rule bounds them (sending.go).
-	chosen  bool
+	// applied is the policy that applies, whose rule bounds those of the
+	// person (sending.go).
 	applied func() policy.Policy
 	// islets is what the policy gives the islets (isletsNow), nil
 	// without.
@@ -108,13 +107,17 @@ type runningSend struct {
 // fileSendingFile is the rules of the person in the folder of osixia-atoll-agent.
 const fileSendingFile = "file-sending.pb"
 
+// maxSendingRules bounds a file of the rules of the person: five lists of 64
+// islets.
+const maxSendingRules = 32 << 10
+
 // convertDir holds the image of the conversion VM; the tests change it, so
 // that they never see nor clean up the one of the computer they run on.
 var convertDir = convertvm.DefaultDir
 
 func openFileSends(files personaldir.Files, envs []string, session int) (*fileSends, error) {
 	s := &fileSends{files: files, envs: newEnvSet(envs), session: session, start: startRelay, audit: log.Default()}
-	s.rules, s.chosen = readSendingRules(files, fileSendingFile, nil)
+	s.rules = readSendingRules(files, fileSendingFile, nil)
 	m := &convertvm.Manager{Dir: convertDir, Prepare: prepareSystemVMIdentity}
 	s.convertible = m.Available
 	s.convert = func(ctx context.Context) (*net.UnixConn, func(), error) {
@@ -139,13 +142,13 @@ func openFileSends(files personaldir.Files, envs []string, session int) (*fileSe
 }
 
 // readSendingRules reads the rules of the person kept as name, checked by
-// check; missing or not valid, none chosen: the folder is theirs to change,
+// check; missing or not valid, nothing chosen: the folder is theirs to change,
 // and the rules of the computer apply.
-func readSendingRules(files personaldir.Files, name string, check func(*agentv1.FileSending) error) (*agentv1.FileSending, bool) {
+func readSendingRules(files personaldir.Files, name string, check func(*agentv1.FileSending) error) *agentv1.FileSending {
 	rules := &agentv1.FileSending{}
-	data, err := files.Read(name, 4096)
+	data, err := files.Read(name, maxSendingRules)
 	if errors.Is(err, os.ErrNotExist) {
-		return rules, false
+		return rules
 	}
 	if err == nil {
 		err = strict.Unmarshal(data, rules)
@@ -155,25 +158,25 @@ func readSendingRules(files personaldir.Files, name string, check func(*agentv1.
 	}
 	if err != nil {
 		log.Printf("%s of the person not read: %v", name, err)
-		return &agentv1.FileSending{}, false
+		return &agentv1.FileSending{}
 	}
-	return rules, true
+	return rules
 }
 
 // reload takes the rules of the space now open, or none, and stops the
 // sends they no longer allow.
 func (s *fileSends) reload(files personaldir.Files) {
-	rules, chosen := readSendingRules(files, fileSendingFile, nil)
+	rules := readSendingRules(files, fileSendingFile, nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.files, s.rules, s.chosen = files, rules, chosen
+	s.files, s.rules = files, rules
 	s.stopRefused()
 }
 
 // effective are the rules that apply: those of the person within those of
 // the policy. Called with s.mu held.
 func (s *fileSends) effective() *agentv1.FileSending {
-	return boundRules(s.rules, s.chosen, s.given())
+	return boundRules(s.rules, s.given())
 }
 
 // given is what the policy gives the sends of files now.
@@ -268,8 +271,8 @@ func (s *fileSends) setRules(next *agentv1.FileSending) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rules, err := chooseRules(s.rules, s.chosen, s.given(), next)
-	if err != nil || s.chosen && proto.Equal(rules, s.rules) {
+	rules, err := chooseRules(s.rules, s.given(), next)
+	if err != nil || proto.Equal(rules, s.rules) {
 		return err
 	}
 	return s.keep(rules)
@@ -281,7 +284,7 @@ func (s *fileSends) forget(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := withoutIslet(s.rules, id)
-	if !s.chosen || proto.Equal(next, s.rules) {
+	if proto.Equal(next, s.rules) {
 		return nil
 	}
 	return s.keep(next)
@@ -299,7 +302,7 @@ func (s *fileSends) keep(next *agentv1.FileSending) error {
 	} else if err != nil {
 		return errors.New("Le réglage n’a pas pu être enregistré.")
 	}
-	s.rules, s.chosen = next, true
+	s.rules = next
 	s.stopRefused()
 	return nil
 }

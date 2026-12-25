@@ -17,6 +17,7 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
+	"google.golang.org/protobuf/proto"
 )
 
 type networkDriver struct {
@@ -114,7 +115,10 @@ func TestRemoveIsletWithImposedSending(t *testing.T) {
 	if r := s.files.rules; !slices.Equal(r.NoSend, []string{"debian"}) || len(r.NoReceive) != 0 || len(r.MakeSafe) != 0 {
 		t.Fatalf("rules of the person %v", r)
 	}
-	if s.clipboard.chosen {
+	if r := s.files.rules; !slices.Equal(r.ChosenIslets, []string{"debian"}) || r.EnabledChosen {
+		t.Fatalf("choices of the person %v", r)
+	}
+	if !proto.Equal(s.clipboard.rules, &agentv1.FileSending{}) {
 		t.Fatalf("a removal made a choice: %v", s.clipboard.rules)
 	}
 }

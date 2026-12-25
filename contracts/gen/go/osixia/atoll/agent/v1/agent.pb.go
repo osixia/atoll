@@ -12044,11 +12044,12 @@ type FileSending struct {
 	// possible on this computer (the image of the conversion VM is there).
 	MakeSafeAvailable bool `protobuf:"varint,6,opt,name=make_safe_available,json=makeSafeAvailable,proto3" json:"make_safe_available,omitempty"`
 	// Kept by osixia-atoll-agent with the choices of the person, never in its
-	// answers and ignored in a request: she chose for some islets while the
-	// policy imposed enabled, which is then no choice of hers.
-	EnabledUnchosen bool `protobuf:"varint,7,opt,name=enabled_unchosen,json=enabledUnchosen,proto3" json:"enabled_unchosen,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// answers and ignored in a request: whether enabled is her choice, and the
+	// islets whose share is. The policy proposes the rest.
+	EnabledChosen bool     `protobuf:"varint,8,opt,name=enabled_chosen,json=enabledChosen,proto3" json:"enabled_chosen,omitempty"`
+	ChosenIslets  []string `protobuf:"bytes,9,rep,name=chosen_islets,json=chosenIslets,proto3" json:"chosen_islets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FileSending) Reset() {
@@ -12123,11 +12124,18 @@ func (x *FileSending) GetMakeSafeAvailable() bool {
 	return false
 }
 
-func (x *FileSending) GetEnabledUnchosen() bool {
+func (x *FileSending) GetEnabledChosen() bool {
 	if x != nil {
-		return x.EnabledUnchosen
+		return x.EnabledChosen
 	}
 	return false
+}
+
+func (x *FileSending) GetChosenIslets() []string {
+	if x != nil {
+		return x.ChosenIslets
+	}
+	return nil
 }
 
 // FileSendState follows a send between islets.
@@ -13619,7 +13627,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"total_size\x18\a \x01(\x04R\ttotalSize\x12\x1f\n" +
 	"\vsource_name\x18\b \x01(\tR\n" +
 	"sourceName\x12\x1b\n" +
-	"\tmake_safe\x18\t \x01(\bR\bmakeSafe\"\xf4\x01\n" +
+	"\tmake_safe\x18\t \x01(\bR\bmakeSafe\"\xad\x02\n" +
 	"\vFileSending\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x17\n" +
 	"\ano_send\x18\x02 \x03(\tR\x06noSend\x12\x1d\n" +
@@ -13627,8 +13635,9 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"no_receive\x18\x03 \x03(\tR\tnoReceive\x12\x1b\n" +
 	"\topen_urls\x18\x04 \x03(\tR\bopenUrls\x12\x1b\n" +
 	"\tmake_safe\x18\x05 \x03(\tR\bmakeSafe\x12.\n" +
-	"\x13make_safe_available\x18\x06 \x01(\bR\x11makeSafeAvailable\x12)\n" +
-	"\x10enabled_unchosen\x18\a \x01(\bR\x0fenabledUnchosen\"\x94\x05\n" +
+	"\x13make_safe_available\x18\x06 \x01(\bR\x11makeSafeAvailable\x12%\n" +
+	"\x0eenabled_chosen\x18\b \x01(\bR\renabledChosen\x12#\n" +
+	"\rchosen_islets\x18\t \x03(\tR\fchosenIsletsJ\x04\b\a\x10\bR\x10enabled_unchosen\"\x94\x05\n" +
 	"\rFileSendState\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12\x19\n" +

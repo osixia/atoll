@@ -54,7 +54,7 @@ func validateTransferState(state transferstate.State, ids []string) error {
 				return err
 			}
 		case *agentv1.FileSending:
-			if len(raw) > 4096 || len(v.NoSend) > 64 || len(v.NoReceive) > 64 || len(v.OpenUrls) > 64 {
+			if len(raw) > maxSendingRules || len(v.NoSend) > 64 || len(v.NoReceive) > 64 || len(v.OpenUrls) > 64 || len(v.MakeSafe) > 64 || len(v.ChosenIslets) > 64 {
 				return transferstate.ErrInvalid
 			}
 		}

@@ -72,10 +72,8 @@ type clipboardSends struct {
 	envs  *envSet
 	uid   int
 	rules *agentv1.FileSending
-	// chosen: the person chose rules, kept in path; applied is the policy
-	// that applies, whose rule bounds them (sending.go); seen, the rules
-	// that applied when last checked.
-	chosen    bool
+	// applied is the policy that applies, whose rule bounds those of the
+	// person (sending.go); seen, the rules that applied when last checked.
 	applied   func() policy.Policy
 	islets    func() func(id string) policy.Islet
 	cohabit   func(a, b string) bool
@@ -99,19 +97,20 @@ func openClipboardSends(files personaldir.Files, envs *envSet, uid int) (*clipbo
 	s := &clipboardSends{envs: envs, uid: uid, leases: map[string]*clipboardLease{}, start: startClipboardRelay, startMode: startClipboardMode, audit: log.Default()}
 	s.dial = s.dialViewer
 	s.files = files
-	s.rules, s.chosen = s.read(files)
+	s.rules = s.read(files)
 	return s, nil
 }
 
 // read reads the rules of the person: an islet no longer known keeps no
 // rule (an environment of base no longer given, or one gone), the others
 // keep theirs.
-func (s *clipboardSends) read(files personaldir.Files) (*agentv1.FileSending, bool) {
+func (s *clipboardSends) read(files personaldir.Files) *agentv1.FileSending {
 	return readSendingRules(files, clipboardSendingFile, func(r *agentv1.FileSending) error {
 		gone := func(id string) bool { return !s.envs.contains(id) }
 		r.NoSend = slices.DeleteFunc(r.NoSend, gone)
 		r.NoReceive = slices.DeleteFunc(r.NoReceive, gone)
 		r.OpenUrls = slices.DeleteFunc(r.OpenUrls, gone)
+		r.ChosenIslets = slices.DeleteFunc(r.ChosenIslets, gone)
 		return s.checkRules(r)
 	})
 }
@@ -119,17 +118,17 @@ func (s *clipboardSends) read(files personaldir.Files) (*agentv1.FileSending, bo
 // reload takes the rules of the space now open, or none, and revokes what
 // they no longer allow.
 func (s *clipboardSends) reload(files personaldir.Files) {
-	rules, chosen := s.read(files)
+	rules := s.read(files)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.files, s.rules, s.chosen = files, rules, chosen
+	s.files, s.rules = files, rules
 	s.revoke()
 }
 
 // effective are the rules that apply: those of the person within those of
 // the policy. Called with s.mu held.
 func (s *clipboardSends) effective() *agentv1.FileSending {
-	return boundRules(s.rules, s.chosen, s.given())
+	return boundRules(s.rules, s.given())
 }
 
 // given is what the policy gives the sends of copied text now.
@@ -334,8 +333,8 @@ func (s *clipboardSends) setRules(r *agentv1.FileSending) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rules, err := chooseRules(s.rules, s.chosen, s.given(), r)
-	if err != nil || s.chosen && proto.Equal(rules, s.rules) {
+	rules, err := chooseRules(s.rules, s.given(), r)
+	if err != nil || proto.Equal(rules, s.rules) {
 		return err
 	}
 	return s.keep(rules)
@@ -347,7 +346,7 @@ func (s *clipboardSends) forgetIslet(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := withoutIslet(s.rules, id)
-	if !s.chosen || proto.Equal(next, s.rules) {
+	if proto.Equal(next, s.rules) {
 		return nil
 	}
 	return s.keep(next)
@@ -365,7 +364,7 @@ func (s *clipboardSends) keep(r *agentv1.FileSending) error {
 	} else if err != nil {
 		return errors.New("Le réglage n’a pas pu être enregistré.")
 	}
-	s.rules, s.chosen = r, true
+	s.rules = r
 	s.revoke()
 	return nil
 }

@@ -2875,10 +2875,13 @@ message FileSending {
   // Set by osixia-atoll-agent in its answers, never kept: making safe is
   // possible on this computer (the image of the conversion VM is there).
   bool make_safe_available = 6;
+  reserved 7;
+  reserved "enabled_unchosen";
   // Kept by osixia-atoll-agent with the choices of the person, never in its
-  // answers and ignored in a request: she chose for some islets while the
-  // policy imposed enabled, which is then no choice of hers.
-  bool enabled_unchosen = 7;
+  // answers and ignored in a request: whether enabled is her choice, and the
+  // islets whose share is. The policy proposes the rest.
+  bool enabled_chosen = 8;
+  repeated string chosen_islets = 9;
 }
 
 // FileSendState follows a send between islets.

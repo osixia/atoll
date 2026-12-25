@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -238,6 +239,86 @@ func TestImposedSendingIsNotAChoice(t *testing.T) {
 			want(t, s, true, nil, []string{"perso"}, nil)
 			applied = policy.Policy{}
 			want(t, s, false, nil, []string{"perso"}, nil)
+		})
+
+		// She chooses for one islet: the others, one given later and whether
+		// the sends are open keep following what the policy proposes.
+		t.Run(kind+", chosen islet by islet", func(t *testing.T) {
+			var applied policy.Policy
+			islets := map[string]policy.Islet{}
+			propose := func(id string, send, receive, links bool) {
+				if text {
+					islets[id] = policy.Islet{ClipboardSending: share(send, receive, links, false)}
+				} else {
+					islets[id] = policy.Islet{FileSending: share(send, receive, false, false)}
+				}
+			}
+			links := func(ids ...string) []string {
+				if !text {
+					return nil
+				}
+				return ids
+			}
+			s := open(t, func() policy.Policy { return applied }, islets)
+			global(&applied, true, false)
+			propose("travail", false, true, false)
+			propose("internet", false, true, true)
+			// The rest of the share of internet is as proposed until then.
+			change(t, s, func(r *agentv1.FileSending) { r.NoReceive = []string{"internet"} })
+			want(t, s, true, []string{"internet", "travail"}, []string{"internet"}, links("internet"))
+			propose("travail", true, false, true)
+			propose("internet", true, true, false)
+			propose("perso", true, false, false)
+			want(t, s, true, []string{"internet"}, []string{"internet", "perso", "travail"}, links("internet", "travail"))
+			// No longer proposed open, the sends close; closed by her, they
+			// stay so whatever is proposed, the shares still following.
+			applied = policy.Policy{}
+			want(t, s, false, []string{"internet"}, []string{"internet", "perso", "travail"}, links("internet", "travail"))
+			global(&applied, true, false)
+			change(t, s, func(r *agentv1.FileSending) { r.Enabled = false })
+			delete(islets, "travail")
+			want(t, s, false, []string{"internet"}, []string{"internet", "perso"}, links("internet"))
+			// Asked for what already applies, nothing becomes a choice.
+			change(t, s, func(*agentv1.FileSending) {})
+			clear(islets)
+			want(t, s, false, []string{"internet"}, []string{"internet"}, links("internet"))
+		})
+
+		// A request names no choice itself, and a file naming rules of an
+		// islet without her choice does not count.
+		t.Run(kind+", choices are not given", func(t *testing.T) {
+			s := open(t, func() policy.Policy { return policy.Policy{} }, nil)
+			change(t, s, func(r *agentv1.FileSending) {
+				if len(r.ChosenIslets) != 0 || r.EnabledChosen {
+					t.Fatalf("choices shown: %v", r)
+				}
+				r.ChosenIslets, r.EnabledChosen = []string{"travail"}, true
+			})
+			want(t, s, false, nil, nil, nil)
+			kept, err := chooseRules(&agentv1.FileSending{}, givenRules{}, &agentv1.FileSending{ChosenIslets: []string{"travail"}, EnabledChosen: true})
+			if err != nil || len(kept.ChosenIslets) != 0 || kept.EnabledChosen {
+				t.Fatalf("choices taken from a request: %v, %v", kept, err)
+			}
+			if r := boundRules(&agentv1.FileSending{Enabled: true, NoSend: []string{"perso"}}, givenRules{}); r.Enabled || len(r.NoSend) != 0 {
+				t.Fatalf("rules not chosen applied: %v", r)
+			}
+		})
+
+		// The rules of as many islets as Atoll takes are read again.
+		t.Run(kind+", many islets", func(t *testing.T) {
+			before := ids
+			defer func() { ids = before }()
+			ids = nil
+			for i := range 64 {
+				ids = append(ids, fmt.Sprintf("islet-%058d", i))
+			}
+			s := open(t, func() policy.Policy { return policy.Policy{} }, nil)
+			var links []string
+			if text {
+				links = ids
+			}
+			change(t, s, func(r *agentv1.FileSending) { r.NoSend, r.NoReceive, r.OpenUrls = ids, ids, links })
+			want(t, s, false, ids, ids, links)
 		})
 	}
 }
