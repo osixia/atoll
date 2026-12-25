@@ -500,11 +500,10 @@ func (s *islets) eraseSettings(ctx context.Context, entry envlist.Entry, forget 
 			return err
 		}
 	}
-	files, _ := s.files.snapshot()
-	if err := s.files.setRules(withoutIslet(files, id)); err != nil {
+	if err := s.files.forget(id); err != nil {
 		return err
 	}
-	if err := s.clipboard.setRules(withoutIslet(s.clipboard.current(), id)); err != nil {
+	if err := s.clipboard.forgetIslet(id); err != nil {
 		return err
 	}
 	s.files.envs.remove(id)
@@ -622,7 +621,7 @@ func refusedBy(p policy.Policy, key string, all bool) string {
 func withoutIslet(r *agentv1.FileSending, id string) *agentv1.FileSending {
 	r = proto.Clone(r).(*agentv1.FileSending)
 	drop := func(list []string) []string { return slices.DeleteFunc(list, func(e string) bool { return e == id }) }
-	r.NoSend, r.NoReceive, r.OpenUrls = drop(r.NoSend), drop(r.NoReceive), drop(r.OpenUrls)
+	r.NoSend, r.NoReceive, r.OpenUrls, r.MakeSafe = drop(r.NoSend), drop(r.NoReceive), drop(r.OpenUrls), drop(r.MakeSafe)
 	return r
 }
 

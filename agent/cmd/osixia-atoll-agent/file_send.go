@@ -277,6 +277,24 @@ func (s *fileSends) setRules(next *agentv1.FileSending) error {
 	if s.chosen && proto.Equal(next, s.rules) {
 		return nil
 	}
+	return s.keep(next)
+}
+
+// forget takes the islet id, removed, out of the rules of the person: no
+// choice of hers, whatever the policy imposes on it.
+func (s *fileSends) forget(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := withoutIslet(s.rules, id)
+	if !s.chosen || proto.Equal(next, s.rules) {
+		return nil
+	}
+	return s.keep(next)
+}
+
+// keep saves next as the rules of the person, then stops the sends they no
+// longer allow. Called with s.mu held.
+func (s *fileSends) keep(next *agentv1.FileSending) error {
 	data, err := proto.Marshal(next)
 	if err != nil {
 		return err

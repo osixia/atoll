@@ -91,6 +91,34 @@ func TestAddAndRemoveIslet(t *testing.T) {
 	}
 }
 
+// An islet leaves even when the policy imposes its share of the sends, and
+// takes only its own rules with it: nothing the policy gives becomes a choice
+// of the person.
+func TestRemoveIsletWithImposedSending(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	ctx := t.Context()
+	id, err := s.add(ctx, testManifest, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := share(false, false, false, true)
+	closed.Value.MakeSafe = true
+	given := isletsOf(map[string]policy.Islet{id: {FileSending: closed, ClipboardSending: share(false, false, false, true)}})
+	s.files.islets, s.clipboard.islets = given, given
+	if err := s.files.setRules(&agentv1.FileSending{NoSend: []string{"debian", id}, NoReceive: []string{id}, MakeSafe: []string{id}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.remove(ctx, id); err != nil {
+		t.Fatalf("not removed: %v", err)
+	}
+	if r := s.files.rules; !slices.Equal(r.NoSend, []string{"debian"}) || len(r.NoReceive) != 0 || len(r.MakeSafe) != 0 {
+		t.Fatalf("rules of the person %v", r)
+	}
+	if s.clipboard.chosen {
+		t.Fatalf("a removal made a choice: %v", s.clipboard.rules)
+	}
+}
+
 // Not allowed, nothing is added; a plan refused undoes the islet.
 func TestAddIsletRefused(t *testing.T) {
 	s, _, _ := testIslets(t, false)

@@ -333,6 +333,24 @@ func (s *clipboardSends) setRules(r *agentv1.FileSending) error {
 	if s.chosen && proto.Equal(r, s.rules) {
 		return nil
 	}
+	return s.keep(r)
+}
+
+// forgetIslet takes the islet id, removed, out of the rules of the person:
+// no choice of hers, whatever the policy imposes on it.
+func (s *clipboardSends) forgetIslet(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := withoutIslet(s.rules, id)
+	if !s.chosen || proto.Equal(next, s.rules) {
+		return nil
+	}
+	return s.keep(next)
+}
+
+// keep saves r as the rules of the person, then revokes what was prepared
+// or delivered. Called with s.mu held.
+func (s *clipboardSends) keep(r *agentv1.FileSending) error {
 	b, err := proto.Marshal(r)
 	if err != nil {
 		return err
