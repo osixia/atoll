@@ -28,6 +28,8 @@ type statusFixture struct {
 	props      map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 	calls      map[string]int
 	updates    []string
+	// applied is how the Wi-Fi in use was signed in to.
+	applied string
 	failActive bool
 }
 
@@ -84,6 +86,30 @@ func (o fixtureObject) Update(s map[string]map[string]dbus.Variant) *dbus.Error 
 	return nil
 }
 
+func (o fixtureObject) GetAppliedConnection(uint32) (map[string]map[string]dbus.Variant, uint64, *dbus.Error) {
+	o.f.mu.Lock()
+	defer o.f.mu.Unlock()
+	o.f.calls["GetAppliedConnection"]++
+	if o.f.applied == "" {
+		return nil, 0, dbus.NewError("test.Unavailable", nil)
+	}
+	return map[string]map[string]dbus.Variant{"connection": variants(map[string]any{"id": "saved"}),
+		"802-11-wireless-security": variants(map[string]any{"key-mgmt": o.f.applied})}, 1, nil
+}
+func (o fixtureObject) Set(string, string, dbus.Variant) *dbus.Error { return nil }
+func (o fixtureObject) Delete() *dbus.Error {
+	o.f.mu.Lock()
+	defer o.f.mu.Unlock()
+	o.f.calls["Delete"]++
+	return nil
+}
+func (o fixtureObject) AddConnection2(map[string]map[string]dbus.Variant, uint32, map[string]dbus.Variant) (dbus.ObjectPath, map[string]dbus.Variant, *dbus.Error) {
+	o.f.mu.Lock()
+	defer o.f.mu.Unlock()
+	o.f.calls["AddConnection2"]++
+	return testConnection, map[string]dbus.Variant{}, nil
+}
+
 func statusBus(tb testing.TB) (*manager, *statusFixture) {
 	tb.Helper()
 	path, err := exec.LookPath("dbus-daemon")
@@ -115,7 +141,7 @@ func statusBus(tb testing.TB) (*manager, *statusFixture) {
 	if _, err := server.RequestName(nmName, dbus.NameFlagDoNotQueue); err != nil {
 		tb.Fatal(err)
 	}
-	f := &statusFixture{props: map[dbus.ObjectPath]map[string]map[string]dbus.Variant{}, calls: map[string]int{}}
+	f := &statusFixture{props: map[dbus.ObjectPath]map[string]map[string]dbus.Variant{}, calls: map[string]int{}, applied: keyMgmtWPA2}
 	put := func(path dbus.ObjectPath, iface string, p map[string]any) {
 		if f.props[path] == nil {
 			f.props[path] = map[string]map[string]dbus.Variant{}
@@ -138,7 +164,7 @@ func statusBus(tb testing.TB) (*manager, *statusFixture) {
 	for _, x := range []struct {
 		p dbus.ObjectPath
 		i string
-	}{{nmPath, nmName}, {testWifi, nmWireless}, {settingsPath, nmName + ".Settings"}, {testConnection, nmConnection}} {
+	}{{nmPath, nmName}, {testWifi, nmWireless}, {testWifi, nmDevice}, {settingsPath, nmName + ".Settings"}, {testConnection, nmConnection}} {
 		if err := server.Export(fixtureObject{f, x.p}, x.p, x.i); err != nil {
 			tb.Fatal(err)
 		}
@@ -175,27 +201,85 @@ func TestNetworkStatusFreshReadings(t *testing.T) {
 	}
 }
 
-func TestStatusWPA3MigrationWithoutDowngrade(t *testing.T) {
+// A network in range is signed in to as it offers, and back to WPA2 as long
+// as it was never joined by WPA3: anyone may have offered it. Joined by it,
+// never again; only the settings of the join tell, not those saved since.
+func TestStatusWPA3OnlyOnceJoined(t *testing.T) {
 	m, f := statusBus(t)
-	_ = m.status()
-	f.mu.Lock()
-	if len(f.updates) != 0 {
-		t.Fatal("unexpected migration")
+	offer := func(flags uint32) *netvmv1.Status {
+		f.mu.Lock()
+		f.props[testAP][nmAccessPoint]["RsnFlags"] = dbus.MakeVariant(flags)
+		f.mu.Unlock()
+		return m.status()
 	}
-	f.props[testAP][nmAccessPoint]["RsnFlags"] = dbus.MakeVariant(uint32(keySAE | pairCCMP))
-	f.mu.Unlock()
-	_ = m.status()
-	f.mu.Lock()
-	if fmt.Sprint(f.updates) != "[sae]" {
-		t.Fatalf("WPA3 upgrade: %v", f.updates)
+	want := func(what, updates string, s *netvmv1.Status, wpa3 bool) {
+		t.Helper()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if fmt.Sprint(f.updates) != updates || s.Active.GetWpa3() != wpa3 {
+			t.Fatalf("%s: %v, %v", what, f.updates, s.Active)
+		}
 	}
-	f.props[testAP][nmAccessPoint]["RsnFlags"] = dbus.MakeVariant(uint32(keyPSK | pairCCMP))
+	const wpa2, wpa3 = uint32(keyPSK | pairCCMP), uint32(keySAE | pairCCMP)
+	want("joined by WPA2", "[]", offer(wpa2), false)
+	want("WPA3 offered", "[sae]", offer(wpa3), false)
+	want("no longer offered", "[sae wpa-psk]", offer(wpa2), false)
+	want("offered again", "[sae wpa-psk sae]", offer(wpa3), false)
+	f.mu.Lock()
+	if f.calls["GetAppliedConnection"] != 1 {
+		t.Errorf("read at each status: %v", f.calls)
+	}
+	// It joins again, by WPA3.
+	f.applied = keyMgmtWPA3
+	f.props[testActive][nmActive]["State"] = dbus.MakeVariant(uint32(activeActivating))
 	f.mu.Unlock()
-	_ = m.status()
+	want("being joined", "[sae wpa-psk sae]", m.status(), false)
+	f.mu.Lock()
+	f.props[testActive][nmActive]["State"] = dbus.MakeVariant(uint32(activeActivated))
+	f.mu.Unlock()
+	want("joined by WPA3", "[sae wpa-psk sae]", m.status(), true)
+	want("then WPA2 alone", "[sae wpa-psk sae]", offer(wpa2), true)
+	// osixia-atoll-agent keeps it: the network in use is not left for that.
+	n := proto.Clone(m.given["saved"]).(*netvmv1.Connection)
+	n.Wpa3 = true
+	if err := m.apply(&netvmv1.Config{Generation: 10, WifiEnabled: true, Connections: []*netvmv1.Connection{n}}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	if f.calls["Delete"] != 0 || f.calls["AddConnection2"] != 0 || !m.given["saved"].Wpa3 {
+		t.Errorf("left once known: %v", f.calls)
+	}
+	// Left, and WPA2 alone in range: still WPA3.
+	f.props[testWifi][nmDevice]["ActiveConnection"] = dbus.MakeVariant(dbus.ObjectPath("/"))
+	f.mu.Unlock()
+	want("known, left", "[sae wpa-psk sae]", offer(wpa2), false)
+	// Another password of the organisation: it starts afresh.
+	n = proto.Clone(n).(*netvmv1.Connection)
+	n.Wpa3, n.Secret = false, []byte("another")
+	if err := m.apply(&netvmv1.Config{Generation: 11, WifiEnabled: true, Connections: []*netvmv1.Connection{n}}); err != nil {
+		t.Fatal(err)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.updates) != 1 {
-		t.Fatal("WPA3 downgraded")
+	if f.calls["Delete"] != 1 || f.calls["AddConnection2"] != 1 || m.keyMgmt["saved"] != keyMgmtWPA2 {
+		t.Errorf("after another password: %v %v", f.calls, m.keyMgmt)
+	}
+}
+
+// How it was joined unknown, nothing is told, and it is read again.
+func TestStatusJoinUnread(t *testing.T) {
+	m, f := statusBus(t)
+	f.mu.Lock()
+	f.applied = ""
+	f.mu.Unlock()
+	if s := m.status(); s.Active == nil || s.Active.Wpa3 {
+		t.Fatal(s)
+	}
+	f.mu.Lock()
+	f.applied = keyMgmtWPA3
+	f.mu.Unlock()
+	if s := m.status(); !s.Active.GetWpa3() {
+		t.Fatal(s)
 	}
 }
 

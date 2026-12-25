@@ -94,6 +94,12 @@ func TestValidateVM(t *testing.T) {
 		"active without state": func(s *netvmv1.Status) { s.Active.State = 0 },
 		"active of both":       func(s *netvmv1.Status) { s.Active.Ethernet = "52:54:00:12:34:56" },
 		"active of none":       func(s *netvmv1.Status) { s.Active.Connection = "" },
+		"WPA3 not joined yet": func(s *netvmv1.Status) {
+			s.Active.Wpa3, s.Active.State = true, netvmv1.ActiveState_ACTIVE_STATE_CONNECTING
+		},
+		"WPA3 by cable": func(s *netvmv1.Status) {
+			s.Active = &netvmv1.Active{Ethernet: "52:54:00:12:34:56", State: netvmv1.ActiveState_ACTIVE_STATE_CONNECTED, Wpa3: true}
+		},
 		"active identifier":    func(s *netvmv1.Status) { s.Active.Connection = "Maison" },
 		"refused identifier":   func(s *netvmv1.Status) { s.Refused = []string{"x"} },
 		"IPv6 address":         func(s *netvmv1.Status) { s.Uplink.Address = "fd00::2/64" },

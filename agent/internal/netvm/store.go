@@ -171,7 +171,6 @@ func readKeyfile(path string) *netvmv1.Connection {
 		n.Security = netvmv1.Security_SECURITY_OPEN
 	case "wpa-psk", "sae":
 		n.Security, n.Password = netvmv1.Security_SECURITY_PERSONAL, values["wifi-security.psk"]
-		n.Wpa3 = values["wifi-security.key-mgmt"] == "sae"
 	default:
 		return nil
 	}

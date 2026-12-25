@@ -391,7 +391,7 @@ func connection(login *agentv1.WifiLogin, seen *netvmv1.Network) (*netvmv1.Conne
 	security := netvmv1.Security_SECURITY_OPEN
 	switch {
 	case seen != nil:
-		security, n.Wpa3 = seen.Security, seen.Wpa3
+		security = seen.Security
 	case login.Enterprise != nil:
 		security = netvmv1.Security_SECURITY_ENTERPRISE
 	case login.Password != "":

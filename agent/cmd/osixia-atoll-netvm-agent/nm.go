@@ -178,6 +178,12 @@ type manager struct {
 	// personal network.
 	wpa3    map[string]bool
 	keyMgmt map[string]string
+	// joined is how the Wi-Fi in use was signed in to, read once by join.
+	joined struct {
+		active dbus.ObjectPath
+		id     string
+		wpa3   bool
+	}
 	// seen are the networks found lately, by name.
 	seen map[string]seenNetwork
 	// agent is the secret agent of NetworkManager; secrets, the secrets
@@ -198,7 +204,9 @@ func newManager(conn *dbus.Conn) *manager {
 
 // The sign-ins of a personal network: WPA3 (SAE) as soon as the network
 // offers it, alone or beside WPA2, whose password can be tried offline
-// from a recorded exchange; WPA2 otherwise.
+// from a recorded exchange; WPA2 otherwise, never once joined by WPA3: a
+// fake access point of the same name, offering WPA2 only, would make the
+// card send what can be tried offline.
 const (
 	keyMgmtWPA2 = "wpa-psk"
 	keyMgmtWPA3 = "sae"
@@ -207,14 +215,15 @@ const (
 // method is how to sign in to the personal network n, as the latest list
 // shows it. The caller holds m.mu.
 func (m *manager) method(n *netvmv1.Connection) string {
-	if n.Wpa3 || m.wpa3[string(n.Ssid)] {
+	if n.Wpa3 || m.joined.wpa3 && m.joined.id == n.Id || m.wpa3[string(n.Ssid)] {
 		return keyMgmtWPA3
 	}
 	return keyMgmtWPA2
 }
 
 // fit signs in to each personal network in range as it offers: a network
-// that moved to WPA3, or one first met out of range, changes method; the
+// that moved to WPA3, or one first met out of range, changes method, and
+// back while never joined by WPA3, which anyone may have offered; the
 // connection in use keeps its own until it joins again. The caller holds
 // m.mu.
 func (m *manager) fit() {
@@ -223,12 +232,6 @@ func (m *manager) fit() {
 	for id, n := range m.given {
 		_, inRange := m.wpa3[string(n.Ssid)]
 		if n.Security != netvmv1.Security_SECURITY_PERSONAL || !inRange || m.keyMgmt[id] == m.method(n) {
-			continue
-		}
-		// Never back to WPA2: a fake access point of the same name,
-		// offering WPA2 only, would make the card send what can be tried
-		// offline.
-		if m.keyMgmt[id] == keyMgmtWPA3 {
 			continue
 		}
 		// Most status reports need no migration at all. Read saved connection
@@ -273,8 +276,16 @@ func (m *manager) apply(c *netvmv1.Config) error {
 		if n, ok := want[id]; ok && proto.Equal(n, m.given[id]) && c.WeakForbidden == m.weakForbidden() && c.DhcpHostname == m.hostname() {
 			continue
 		}
+		// WPA3 learned of the network in use: it stays joined.
+		if n, ok := want[id]; ok && sameButWPA3(n, m.given[id]) && m.keyMgmt[id] == m.method(n) && c.WeakForbidden == m.weakForbidden() && c.DhcpHostname == m.hostname() {
+			m.given[id] = proto.Clone(n).(*netvmv1.Connection)
+			continue
+		}
 		if err := m.conn.Object(nmName, path).Call(nmConnection+".Delete", 0).Err; err != nil {
 			return fmt.Errorf("connection %s: %w", id, err)
+		}
+		if m.joined.id == id {
+			m.forgetJoined()
 		}
 		delete(m.given, id)
 		delete(m.refused, id)
@@ -327,6 +338,17 @@ func (m *manager) apply(c *netvmv1.Config) error {
 	}
 	m.config = c
 	return nil
+}
+
+// sameButWPA3 tells whether the personal networks a and b differ by
+// Connection.wpa3 at most.
+func sameButWPA3(a, b *netvmv1.Connection) bool {
+	if a == nil || b == nil || a.Security != netvmv1.Security_SECURITY_PERSONAL {
+		return false
+	}
+	c := proto.Clone(a).(*netvmv1.Connection)
+	c.Wpa3 = b.Wpa3
+	return proto.Equal(c, b)
 }
 
 // settings are those of a NetworkManager connection named by its
@@ -627,12 +649,14 @@ func (m *manager) status() *netvmv1.Status {
 			m.scanning = false
 		}
 		s.Wifi.Scanning = m.scanning
+		if w.active != "" {
+			s.Active = m.active(w.active, "", read)
+		}
+		// Before the networks are fitted: joined by WPA3, never back.
+		m.followJoined(w, s.Active)
 		if s.Wifi.Enabled {
 			s.Wifi.Networks = m.networks(w)
 			m.fit()
-		}
-		if w.active != "" {
-			s.Active = m.active(w.active, "", read)
 		}
 	}
 	ifaces := map[string]string{}
@@ -824,6 +848,37 @@ func (m *manager) active(path dbus.ObjectPath, mac string, read propertyReader) 
 	}
 	return r
 }
+
+// followJoined tells in a, the active connection of the Wi-Fi card w,
+// whether it was joined by WPA3. The settings it was joined by say it, never
+// those saved, which fit may have changed since: "sae" there is WPA3 alone,
+// whose exchange fails with an access point that does not know the password.
+// Read once by connection. The caller holds m.mu.
+func (m *manager) followJoined(w device, a *netvmv1.Active) {
+	if a.GetState() != netvmv1.ActiveState_ACTIVE_STATE_CONNECTED {
+		m.forgetJoined()
+		return
+	}
+	n := m.given[a.Connection]
+	if n == nil || n.Security != netvmv1.Security_SECURITY_PERSONAL {
+		m.forgetJoined()
+		return
+	}
+	if m.joined.active != w.active || m.joined.id != a.Connection {
+		m.forgetJoined()
+		var applied map[string]map[string]dbus.Variant
+		var version uint64
+		if err := m.conn.Object(nmName, w.path).Call(nmDevice+".GetAppliedConnection", 0, uint32(0)).Store(&applied, &version); err != nil {
+			log.Printf("connection %s: how it was joined: %v", a.Connection, err)
+			return
+		}
+		m.joined.active, m.joined.id = w.active, a.Connection
+		m.joined.wpa3 = value[string](applied["connection"], "id") == a.Connection && value[string](applied["802-11-wireless-security"], "key-mgmt") == keyMgmtWPA3
+	}
+	a.Wpa3 = m.joined.wpa3
+}
+
+func (m *manager) forgetJoined() { m.joined.active, m.joined.id, m.joined.wpa3 = "", "", false }
 
 // A disconnected network must leave neither a default route nor a
 // reusable router announcement, even if the next router uses the same address.

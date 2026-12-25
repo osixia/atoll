@@ -99,6 +99,47 @@ func (r Rules) orgWiFi(ssid []byte) *OrgWiFi {
 	return nil
 }
 
+// orgPassword is the password of the organisation, when it is the one the
+// connection n joins by: imposed, or followed.
+func (r Rules) orgPassword(n *netvmv1.Connection) (string, bool) {
+	w := r.orgWiFi(n.Ssid)
+	if w == nil || !w.Imposed && !n.Organization {
+		return "", false
+	}
+	return w.Password, true
+}
+
+// orgWPA3 is Connection.wpa3_organization for password.
+func orgWPA3(id, password string) []byte {
+	h := sha256.Sum256([]byte(id + "\x00" + password))
+	return h[:]
+}
+
+// provenWPA3 tells whether the connection n was joined by WPA3 with
+// password, of the organisation.
+func provenWPA3(n *netvmv1.Connection, password string) bool {
+	return n.Security == netvmv1.Security_SECURITY_PERSONAL && bytes.Equal(n.Wpa3Organization, orgWPA3(n.Id, password))
+}
+
+// inheritWPA3 gives n, which replaces old under the same identifier, what
+// old knows of WPA3: the password of the person changed, the network stays
+// known; that of the organisation changed, it starts afresh, as nobody but
+// the organisation may forget such a network.
+func inheritWPA3(n, old *netvmv1.Connection) {
+	n.Wpa3, n.Wpa3Organization = false, nil
+	if n.Security != netvmv1.Security_SECURITY_PERSONAL || old.Security != n.Security {
+		return
+	}
+	n.Wpa3Organization = old.Wpa3Organization
+	proven := !old.Organization && old.Wpa3 || old.Organization && provenWPA3(old, old.Password)
+	switch {
+	case !n.Organization:
+		n.Wpa3 = proven
+	case proven && old.Password == n.Password:
+		n.Wpa3Organization = orgWPA3(n.Id, n.Password)
+	}
+}
+
 // otherForbidden tells whether the rules keep off the network named ssid,
 // not the organisation's.
 func (r Rules) otherForbidden(ssid []byte) bool { return r.OnlyOrg && r.orgWiFi(ssid) == nil }
@@ -168,7 +209,8 @@ func organize(c *netvmv1.Config, r Rules) bool {
 		if !old.Organization && (!w.Imposed || old.Password != w.Password) {
 			continue
 		}
-		n.Id, n.Wpa3, n.Address, n.Automatic = old.Id, old.Wpa3, old.Address, old.Automatic
+		n.Id, n.Address, n.Automatic = old.Id, old.Address, old.Automatic
+		inheritWPA3(n, old)
 		c.Connections[i] = n
 	}
 	if a := r.Cable; a != nil {

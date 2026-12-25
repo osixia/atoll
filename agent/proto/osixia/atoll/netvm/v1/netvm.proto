@@ -97,8 +97,8 @@ message Network {
   // Strength of the signal, 0 to 100.
   uint32 signal = 2;
   Security security = 3;
-  // Every access point of the network offers WPA3 (SAE), which osixia-atoll-agent
-  // keeps in its connection (Connection.wpa3).
+  // Every access point in range under this name offers WPA3 (SAE): the VM
+  // then signs in with it. Anyone may broadcast it: it proves nothing.
   bool wpa3 = 4;
   // A personal network of weak security: WPA, or WPA2 with TKIP, whose key
   // is recovered far more easily than with CCMP.
@@ -140,6 +140,10 @@ message Active {
   // The Ethernet card, by its MAC address, empty for Wi-Fi.
   string ethernet = 2;
   ActiveState state = 3;
+  // Connected to a personal network by WPA3 (SAE): the access point proved
+  // it knows the password, which osixia-atoll-agent keeps in the connection
+  // (Connection.wpa3).
+  bool wpa3 = 4;
 }
 
 enum ActiveState {
@@ -298,9 +302,10 @@ message Connection {
   Enterprise enterprise = 5;
   // The network does not broadcast its name.
   bool hidden = 6;
-  // The network offered WPA3 (SAE) on every access point: the VM never
-  // signs in to it with WPA2, which a fake access point of the same name
-  // offering WPA2 only would get it to (personal networks only).
+  // The network was joined by WPA3 (SAE) once: the VM never signs in to it
+  // with WPA2 again, which a fake access point of the same name offering
+  // WPA2 only would get it to (personal networks only). Kept, it is so with
+  // the password of the person; given, with the one given.
   bool wpa3 = 7;
   // Follows the policy, including its password. Agent only.
   bool organization = 8;
@@ -312,6 +317,9 @@ message Connection {
   bytes secret = 10;
   // As Wired.automatic. Agent only.
   bool automatic = 11;
+  // The same as wpa3 with the password of the organisation: a digest of
+  // that password, so that another one starts afresh. Agent only.
+  bytes wpa3_organization = 12;
 }
 
 // Enterprise is the sign-in to an enterprise network. The certificate of

@@ -1,7 +1,9 @@
 package netvm
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -328,5 +330,93 @@ func TestEnterpriseProposal(t *testing.T) {
 				t.Fatal("login redirected")
 			}
 		}
+	}
+}
+
+// WPA3 is kept once a network was joined by it, never for its offer; with
+// the password of the organisation, until it gives another one, and apart
+// from that of the person.
+func TestWPA3KeptOnceJoined(t *testing.T) {
+	rules := func(password string, imposed bool) Rules {
+		return Rules{OrgWiFis: []OrgWiFi{{Key: "maison", SSID: []byte("Maison"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: password, Imposed: imposed}}}
+	}
+	start := func(r Rules, n *netvmv1.Connection) *Manager {
+		m := &Manager{Config: Config{Store: filepath.Join(t.TempDir(), "network.pb"), Rules: r}}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.load()
+		m.config = &netvmv1.Config{Generation: 4}
+		if n != nil {
+			m.config.Connections = []*netvmv1.Connection{n}
+		}
+		organize(m.config, r)
+		return m
+	}
+	given := func(m *Manager) *netvmv1.Connection {
+		m.mu.Lock()
+		c := m.config
+		m.mu.Unlock()
+		return byName(m.given(c), "Maison")
+	}
+	status := func(m *Manager, wpa3 bool) *netvmv1.Status {
+		return &netvmv1.Status{Generation: m.config.Generation,
+			Wifi:   &netvmv1.Wifi{Present: true, Enabled: true, Networks: []*netvmv1.Network{{Ssid: []byte("Maison"), Security: netvmv1.Security_SECURITY_PERSONAL, Wpa3: true}}},
+			Active: &netvmv1.Active{Connection: m.config.Connections[0].Id, State: netvmv1.ActiveState_ACTIVE_STATE_CONNECTED, Wpa3: wpa3}}
+	}
+	own := func() *netvmv1.Connection {
+		return &netvmv1.Connection{Id: "aaaaaaaaaaaa", Ssid: []byte("Maison"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: "le sien ici"}
+	}
+	// Of the person.
+	m := start(Rules{}, own())
+	changes := 0
+	m.NetworkChanged = func() { changes++ }
+	m.learnWPA3(status(m, false))
+	if given(m).Wpa3 {
+		t.Fatal("kept for its offer")
+	}
+	late := status(m, true)
+	late.Generation--
+	m.learnWPA3(late)
+	if given(m).Wpa3 {
+		t.Fatal("kept from an earlier configuration")
+	}
+	m.learnWPA3(status(m, true))
+	if !given(m).Wpa3 || changes != 0 {
+		t.Fatalf("joined by WPA3: %v, %d changes of network", given(m), changes)
+	}
+	if _, err := m.Save(&netvmv1.Connection{Ssid: []byte("Maison"), Security: netvmv1.Security_SECURITY_PERSONAL, Password: "un nouveau"}, false); err != nil || !given(m).Wpa3 {
+		t.Fatalf("password of the person changed: %v", err)
+	}
+	// Of the organisation, imposed or followed, over a password of the
+	// person or not.
+	for _, imposed := range []bool{true, false} {
+		for _, n := range []*netvmv1.Connection{nil, own()} {
+			if !imposed && n != nil {
+				continue // hers is then the one used
+			}
+			m := start(rules("premier mot", imposed), n)
+			if given(m).Wpa3 {
+				t.Fatal("known before any join")
+			}
+			m.learnWPA3(status(m, true))
+			if g := given(m); !g.Wpa3 || len(g.Wpa3Organization) != 0 || ValidateConfig(m.config) != nil {
+				t.Fatalf("organisation, joined by WPA3: %v", g)
+			}
+			if n != nil && m.config.Connections[0].Wpa3 {
+				t.Fatal("told of the password of the person")
+			}
+			if err := m.SetRules(context.Background(), rules("premier mot", imposed)); err != nil || !given(m).Wpa3 {
+				t.Fatalf("same rules: %v", err)
+			}
+			if err := m.SetRules(context.Background(), rules("second mot", imposed)); err != nil || given(m).Wpa3 {
+				t.Fatalf("another password of the organisation: %v %v", given(m), err)
+			}
+		}
+	}
+	// Known with her password, the organisation then gives the same.
+	n := own()
+	n.Wpa3 = true
+	if m := start(rules("le sien ici", true), n); !given(m).Wpa3 {
+		t.Fatal("same password, now of the organisation: forgotten")
 	}
 }

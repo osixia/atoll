@@ -831,8 +831,8 @@ type Network struct {
 	// Strength of the signal, 0 to 100.
 	Signal   uint32   `protobuf:"varint,2,opt,name=signal,proto3" json:"signal,omitempty"`
 	Security Security `protobuf:"varint,3,opt,name=security,proto3,enum=osixia.atoll.netvm.v1.Security" json:"security,omitempty"`
-	// Every access point of the network offers WPA3 (SAE), which osixia-atoll-agent
-	// keeps in its connection (Connection.wpa3).
+	// Every access point in range under this name offers WPA3 (SAE): the VM
+	// then signs in with it. Anyone may broadcast it: it proves nothing.
 	Wpa3 bool `protobuf:"varint,4,opt,name=wpa3,proto3" json:"wpa3,omitempty"`
 	// A personal network of weak security: WPA, or WPA2 with TKIP, whose key
 	// is recovered far more easily than with CCMP.
@@ -1011,8 +1011,12 @@ type Active struct {
 	// card.
 	Connection string `protobuf:"bytes,1,opt,name=connection,proto3" json:"connection,omitempty"`
 	// The Ethernet card, by its MAC address, empty for Wi-Fi.
-	Ethernet      string      `protobuf:"bytes,2,opt,name=ethernet,proto3" json:"ethernet,omitempty"`
-	State         ActiveState `protobuf:"varint,3,opt,name=state,proto3,enum=osixia.atoll.netvm.v1.ActiveState" json:"state,omitempty"`
+	Ethernet string      `protobuf:"bytes,2,opt,name=ethernet,proto3" json:"ethernet,omitempty"`
+	State    ActiveState `protobuf:"varint,3,opt,name=state,proto3,enum=osixia.atoll.netvm.v1.ActiveState" json:"state,omitempty"`
+	// Connected to a personal network by WPA3 (SAE): the access point proved
+	// it knows the password, which osixia-atoll-agent keeps in the connection
+	// (Connection.wpa3).
+	Wpa3          bool `protobuf:"varint,4,opt,name=wpa3,proto3" json:"wpa3,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1066,6 +1070,13 @@ func (x *Active) GetState() ActiveState {
 		return x.State
 	}
 	return ActiveState_ACTIVE_STATE_UNSPECIFIED
+}
+
+func (x *Active) GetWpa3() bool {
+	if x != nil {
+		return x.Wpa3
+	}
+	return false
 }
 
 // Uplink is what the network gave the VM, IPv4 only, the system VMs having
@@ -1774,9 +1785,10 @@ type Connection struct {
 	Enterprise *Enterprise `protobuf:"bytes,5,opt,name=enterprise,proto3" json:"enterprise,omitempty"`
 	// The network does not broadcast its name.
 	Hidden bool `protobuf:"varint,6,opt,name=hidden,proto3" json:"hidden,omitempty"`
-	// The network offered WPA3 (SAE) on every access point: the VM never
-	// signs in to it with WPA2, which a fake access point of the same name
-	// offering WPA2 only would get it to (personal networks only).
+	// The network was joined by WPA3 (SAE) once: the VM never signs in to it
+	// with WPA2 again, which a fake access point of the same name offering
+	// WPA2 only would get it to (personal networks only). Kept, it is so with
+	// the password of the person; given, with the one given.
 	Wpa3 bool `protobuf:"varint,7,opt,name=wpa3,proto3" json:"wpa3,omitempty"`
 	// Follows the policy, including its password. Agent only.
 	Organization bool `protobuf:"varint,8,opt,name=organization,proto3" json:"organization,omitempty"`
@@ -1787,9 +1799,12 @@ type Connection struct {
 	// that changes with the secret, from which the secret cannot be found.
 	Secret []byte `protobuf:"bytes,10,opt,name=secret,proto3" json:"secret,omitempty"`
 	// As Wired.automatic. Agent only.
-	Automatic     bool `protobuf:"varint,11,opt,name=automatic,proto3" json:"automatic,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Automatic bool `protobuf:"varint,11,opt,name=automatic,proto3" json:"automatic,omitempty"`
+	// The same as wpa3 with the password of the organisation: a digest of
+	// that password, so that another one starts afresh. Agent only.
+	Wpa3Organization []byte `protobuf:"bytes,12,opt,name=wpa3_organization,json=wpa3Organization,proto3" json:"wpa3_organization,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Connection) Reset() {
@@ -1897,6 +1912,13 @@ func (x *Connection) GetAutomatic() bool {
 		return x.Automatic
 	}
 	return false
+}
+
+func (x *Connection) GetWpa3Organization() []byte {
+	if x != nil {
+		return x.Wpa3Organization
+	}
+	return nil
 }
 
 // Enterprise is the sign-in to an enterprise network. The certificate of
@@ -2336,13 +2358,14 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\tconnected\x18\x04 \x01(\bR\tconnected\x12\x10\n" +
 	"\x03usb\x18\x05 \x01(\bR\x03usb\x12\x14\n" +
 	"\x05eapol\x18\x06 \x01(\bR\x05eapol\x12\x18\n" +
-	"\arefused\x18\a \x01(\bR\arefused\"~\n" +
+	"\arefused\x18\a \x01(\bR\arefused\"\x92\x01\n" +
 	"\x06Active\x12\x1e\n" +
 	"\n" +
 	"connection\x18\x01 \x01(\tR\n" +
 	"connection\x12\x1a\n" +
 	"\bethernet\x18\x02 \x01(\tR\bethernet\x128\n" +
-	"\x05state\x18\x03 \x01(\x0e2\".osixia.atoll.netvm.v1.ActiveStateR\x05state\"\x80\x01\n" +
+	"\x05state\x18\x03 \x01(\x0e2\".osixia.atoll.netvm.v1.ActiveStateR\x05state\x12\x12\n" +
+	"\x04wpa3\x18\x04 \x01(\bR\x04wpa3\"\x80\x01\n" +
 	"\x06Uplink\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x18\n" +
 	"\agateway\x18\x02 \x01(\tR\agateway\x12\x1c\n" +
@@ -2395,7 +2418,7 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\x06Static\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x18\n" +
 	"\agateway\x18\x02 \x01(\tR\agateway\x12\x1c\n" +
-	"\tresolvers\x18\x03 \x03(\tR\tresolvers\"\x8b\x03\n" +
+	"\tresolvers\x18\x03 \x03(\tR\tresolvers\"\xb8\x03\n" +
 	"\n" +
 	"Connection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -2411,7 +2434,8 @@ const file_osixia_atoll_netvm_v1_netvm_proto_rawDesc = "" +
 	"\aaddress\x18\t \x01(\v2\x1d.osixia.atoll.netvm.v1.StaticR\aaddress\x12\x16\n" +
 	"\x06secret\x18\n" +
 	" \x01(\fR\x06secret\x12\x1c\n" +
-	"\tautomatic\x18\v \x01(\bR\tautomatic\"\x84\x02\n" +
+	"\tautomatic\x18\v \x01(\bR\tautomatic\x12+\n" +
+	"\x11wpa3_organization\x18\f \x01(\fR\x10wpa3Organization\"\x84\x02\n" +
 	"\n" +
 	"Enterprise\x12?\n" +
 	"\x06method\x18\x01 \x01(\x0e2'.osixia.atoll.netvm.v1.EnterpriseMethodR\x06method\x12\x1a\n" +

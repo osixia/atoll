@@ -114,7 +114,7 @@ func TestImportHost(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("%d networks taken over: %v", len(got), got)
 	}
-	if n := got["Maison"]; n == nil || n.Security != netvmv1.Security_SECURITY_PERSONAL || n.Password != "correct horse" || !n.Wpa3 || !vpnvm.ValidID(n.Id) {
+	if n := got["Maison"]; n == nil || n.Security != netvmv1.Security_SECURITY_PERSONAL || n.Password != "correct horse" || n.Wpa3 || !vpnvm.ValidID(n.Id) {
 		t.Errorf("Maison: %v", n)
 	}
 	if n := got["Gare"]; n == nil || n.Security != netvmv1.Security_SECURITY_OPEN || !n.Hidden {
@@ -220,9 +220,11 @@ func TestManagerGivesTheConnectionsAndFollowsTheVM(t *testing.T) {
 	if stored, err := readAll(store); err != nil || len(stored.Connections) != 1 {
 		t.Fatal(stored, err)
 	}
-	// The VM sees that the network offers WPA3: kept for the next start.
+	// The network offers WPA3: nothing kept, anyone may broadcast it.
+	// Joined by it: kept for the next start.
 	vm.send(&netvmv1.VmMessage{Body: &netvmv1.VmMessage_Status{Status: &netvmv1.Status{Generation: 2,
 		Wifi:   &netvmv1.Wifi{Present: true, Enabled: true, Networks: []*netvmv1.Network{{Ssid: []byte("Maison"), Signal: 70, Security: netvmv1.Security_SECURITY_PERSONAL, Wpa3: true}}},
+		Active: &netvmv1.Active{Connection: id, State: netvmv1.ActiveState_ACTIVE_STATE_CONNECTED, Wpa3: true},
 		Uplink: &netvmv1.Uplink{Address: "192.168.1.20/24", Gateway: "192.168.1.1", Resolvers: []string{"192.168.1.1"}}}}})
 	third := <-vm.configs
 	if third.Generation != 3 || !third.Connections[0].Wpa3 {

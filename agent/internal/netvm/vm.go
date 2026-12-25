@@ -406,6 +406,12 @@ func (m *Manager) change(edit func(c *netvmv1.Config) error) error {
 	comparison := proto.Clone(c).(*netvmv1.Config)
 	comparison.Generation = m.config.Generation
 	comparison.DhcpHostname = m.config.DhcpHostname
+	// Learned of the network in use, WPA3 leaves it as it is.
+	for _, n := range comparison.Connections {
+		if i := slices.IndexFunc(m.config.Connections, func(old *netvmv1.Connection) bool { return old.Id == n.Id }); i >= 0 {
+			n.Wpa3, n.Wpa3Organization = m.config.Connections[i].Wpa3, m.config.Connections[i].Wpa3Organization
+		}
+	}
 	pathChanged := !proto.Equal(comparison, m.config)
 	if pathChanged {
 		m.mediumFloor = c.Generation
@@ -476,8 +482,8 @@ func (m *Manager) save(n *netvmv1.Connection, tried bool, checked *Rules) (strin
 				if n.Address == nil {
 					n.Address, n.Automatic = old.Address, old.Automatic
 				}
-				// A network known to offer WPA3 keeps it.
-				n.Id, n.Wpa3 = old.Id, n.Wpa3 || old.Wpa3 && n.Security == netvmv1.Security_SECURITY_PERSONAL
+				n.Id = old.Id
+				inheritWPA3(n, old)
 				c.Connections[i] = n
 				return nil
 			}
@@ -956,24 +962,26 @@ func (m *Manager) follow(ctx context.Context) error {
 	}
 }
 
-// learnWPA3 keeps, in the connection of a personal network, that it
-// offered WPA3: never again WPA2, even after a restart of the VM.
+// learnWPA3 keeps, in the connection of a personal network, that it was
+// joined by WPA3: never again WPA2, even after a restart of the VM. Only a
+// join proves the network, not its offer, which anyone may broadcast under
+// its name (ARCHITECTURE.md 11.6.3). A status of an earlier configuration,
+// maybe of another password, tells nothing.
 func (m *Manager) learnWPA3(s *netvmv1.Status) {
-	if s.Wifi == nil {
-		return
-	}
-	offers := map[string]bool{}
-	for _, n := range s.Wifi.Networks {
-		if n.Wpa3 {
-			offers[string(n.Ssid)] = true
-		}
-	}
-	if len(offers) == 0 {
+	if !s.GetActive().GetWpa3() {
 		return
 	}
 	err := m.change(func(c *netvmv1.Config) error {
+		if s.Generation != c.Generation {
+			return nil
+		}
 		for _, n := range c.Connections {
-			if n.Security == netvmv1.Security_SECURITY_PERSONAL && offers[string(n.Ssid)] {
+			if n.Id != s.Active.Connection || n.Security != netvmv1.Security_SECURITY_PERSONAL {
+				continue
+			}
+			if password, org := m.rules().orgPassword(n); org {
+				n.Wpa3Organization = orgWPA3(n.Id, password)
+			} else {
 				n.Wpa3 = true
 			}
 		}
@@ -1136,13 +1144,14 @@ func givenConnections(list []*netvmv1.Connection, r Rules) []*netvmv1.Connection
 		if n.Enterprise != nil {
 			return invalidLogin(n.Enterprise, w.Method, w.Domain, w.Authority, w.Imposed)
 		}
-		if w.Imposed || n.Organization {
-			n.Password, n.Hidden = w.Password, w.Hidden
+		if password, org := r.orgPassword(n); org {
+			n.Wpa3 = provenWPA3(n, password)
+			n.Password, n.Hidden = password, w.Hidden
 		}
 		return false
 	})
 	for _, n := range list {
-		n.Organization = false
+		n.Organization, n.Wpa3Organization = false, nil
 		if n.Enterprise != nil {
 			n.Enterprise.FollowsPolicy = false
 		}

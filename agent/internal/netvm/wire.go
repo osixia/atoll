@@ -92,7 +92,10 @@ func validateConfig(c *netvmv1.Config, given bool) error {
 			return fmt.Errorf("connection %s: name", n.Id)
 		}
 		ssids[string(n.Ssid)] = true
-		if n.Wpa3 && n.Security != netvmv1.Security_SECURITY_PERSONAL {
+		if given && len(n.Wpa3Organization) != 0 || len(n.Wpa3Organization) != 0 && len(n.Wpa3Organization) != sha256.Size {
+			return fmt.Errorf("connection %s: WPA3 of the organisation", n.Id)
+		}
+		if (n.Wpa3 || len(n.Wpa3Organization) != 0) && n.Security != netvmv1.Security_SECURITY_PERSONAL {
 			return fmt.Errorf("connection %s: WPA3 of a network without password", n.Id)
 		}
 		check := secrets
@@ -377,6 +380,9 @@ func validateStatus(s *netvmv1.Status) error {
 		if a.State == netvmv1.ActiveState_ACTIVE_STATE_UNSPECIFIED || (a.Connection == "") == (a.Ethernet == "") ||
 			a.Connection != "" && !vpnvm.ValidID(a.Connection) || a.Ethernet != "" && macs([]string{a.Ethernet}) != nil {
 			return errors.New("active connection")
+		}
+		if a.Wpa3 && (a.Connection == "" || a.State != netvmv1.ActiveState_ACTIVE_STATE_CONNECTED) {
+			return errors.New("WPA3 without a Wi-Fi joined")
 		}
 	}
 	if len(s.Refused) > MaxConnections {
