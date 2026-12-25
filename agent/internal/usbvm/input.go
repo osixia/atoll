@@ -137,8 +137,8 @@ type appearance struct {
 // pointerHeld tells whether the pointers (mice, touch screens) of the device
 // busID, which has no keyboard, wait with a keyboard that waits or was
 // refused, so that a gadget that holds a hub cannot click to accept its own
-// keyboard (ARCHITECTURE.md 11.6.1): a keyboard behind the same port of the
-// computer, under the same hub, or one that came within pointerNear of it.
+// keyboard (ARCHITECTURE.md 11.6.1): a keyboard that may be behind the same
+// port of the computer, under the same hub (samePort), or one that came within pointerNear of it.
 // A device found while the inventory settles, at the start or after the VM
 // restarted, came at no time: a built-in touch screen is not held by a
 // keyboard plugged in elsewhere. A keyboard for an islet, never accepted,
@@ -150,7 +150,7 @@ func (m *Manager) pointerHeld(busID string) bool {
 	at := m.appeared[busID].at
 	for _, in := range m.inputs {
 		k := in.busID
-		if k == busID || in.kind != usbvmv1.InputKind_INPUT_KIND_KEYBOARD || !sameHub(k, busID) && !near(at, m.appeared[k].at) || m.forIslet(k) {
+		if k == busID || in.kind != usbvmv1.InputKind_INPUT_KIND_KEYBOARD || !m.samePort(k, busID) && !near(at, m.appeared[k].at) || m.forIslet(k) {
 			continue
 		}
 		if s := m.inputState(k); s == agentv1.InputState_INPUT_STATE_WAITING || s == agentv1.InputState_INPUT_STATE_REFUSED {
@@ -160,13 +160,29 @@ func (m *Manager) pointerHeld(busID string) bool {
 	return false
 }
 
-// sameHub tells whether two devices are behind the same port of the
-// computer, so under the same hub: a hub of the computer itself has none of
-// its own in a bus identifier ("1-2" and "1-3" are not).
-func sameHub(a, b string) bool {
+// superSpeed is the speed of USB 3, in kbit/s: a device at least as fast is
+// on the other side of its socket than the slower ones.
+const superSpeed = 5_000_000
+
+// samePort tells whether two devices are, or may be, behind the same port
+// of the computer, so under the same hub: a hub of the computer itself has
+// none of its own in a bus identifier ("1-2" and "1-3" are not). A USB 3
+// socket has two ports, on two buses, one for each speed, and a hub behind
+// it is on both ("1-3.2" and "2-3.1"). Which two go together is not known
+// here: the kernel links them (peer) by what the firmware of the computer
+// says, which the VM does not have, or else by their number, often wrong.
+// So a device at the speed of USB 3 may be behind the socket of any slower
+// one: no ordinary keyboard nor mouse is that fast. The caller holds m.mu.
+func (m *Manager) samePort(a, b string) bool {
 	ra, _, _ := strings.Cut(a, ".")
 	rb, _, _ := strings.Cut(b, ".")
-	return ra == rb
+	return ra == rb || m.fast(a) != m.fast(b)
+}
+
+// fast tells whether the device busID runs at the speed of USB 3 or more.
+// The caller holds m.mu.
+func (m *Manager) fast(busID string) bool {
+	return slices.ContainsFunc(m.devices, func(d *usbvmv1.Device) bool { return d.BusId == busID && d.SpeedKbps >= superSpeed })
 }
 
 // near tells whether two devices came within pointerNear of each other.

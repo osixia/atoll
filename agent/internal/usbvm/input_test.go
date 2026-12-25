@@ -636,3 +636,54 @@ func TestInputLeavesPressed(t *testing.T) {
 		}
 	}
 }
+
+// A USB 3 socket has a port for each speed, on two buses: a gadget that
+// holds a hub shows its mouse on one and its keyboard on the other, whose
+// numbers do not tell they go together. The mouse waits whichever is fast.
+func TestPointerOtherSideOfSocket(t *testing.T) {
+	const keyboard, mouse = usbvmv1.InputKind_INPUT_KIND_KEYBOARD, usbvmv1.InputKind_INPUT_KIND_MOUSE
+	at := func(busID, serial string, kbps uint32) *usbvmv1.Device {
+		d := usbKeyboard(busID, serial)
+		d.SpeedKbps = kbps
+		return d
+	}
+	for _, c := range []struct {
+		name                string
+		keyboard, mouse     string
+		keyboardAt, mouseAt uint32
+		held                bool
+	}{
+		{"fast mouse", "1-3.2", "2-3.1", 12_000, 5_000_000, true},
+		{"fast keyboard", "2-7.1", "1-3.2", 10_000_000, 480_000, true},
+		{"two sockets, ordinary speeds", "1-3.2", "2-3.1", 1_500, 12_000, false},
+		{"two sockets, both fast", "2-1", "2-2", 5_000_000, 5_000_000, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			events := 0
+			m := &Manager{Passes: allPass, newInput: func(usbvmv1.InputKind, []*usbvmv1.AbsAxis, func(uint32)) (replayer, error) {
+				return fakeReplay{&events}, nil
+			}}
+			wait := fakeClock(m)
+			m.set(true, nil)
+			wait(bootCalm)
+			pointer := at(c.mouse, "mouse", c.mouseAt)
+			m.set(true, []*usbvmv1.Device{pointer})
+			wait(time.Minute)
+			m.set(true, []*usbvmv1.Device{pointer, at(c.keyboard, "keyboard", c.keyboardAt)})
+			for _, msg := range []*usbvmv1.InputMessage{announce(1, c.mouse, mouse), announce(2, c.keyboard, keyboard), keys(1)} {
+				if err := m.input(msg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if (events == 0) != c.held {
+				t.Fatalf("%d events of the mouse, held %t wanted", events, c.held)
+			}
+			if err := m.Accept(refOf(m, c.keyboard)); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.input(keys(1)); err != nil || events == 0 {
+				t.Fatalf("keyboard accepted: %v, %d events of the mouse", err, events)
+			}
+		})
+	}
+}

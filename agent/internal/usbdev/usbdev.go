@@ -39,7 +39,7 @@ func Scan(sys string) ([]*usbvmv1.Device, error) {
 			Product:      text(dir, id, "product"),
 			Serial:       text(dir, id, "serial"),
 			DeviceClass:  hex(dir, id, "bDeviceClass"),
-			SpeedKbps:    speed(text(dir, id, "speed")),
+			SpeedKbps:    Speed(dir, id),
 			Number:       Number(dir, id),
 		}
 		interfaces, _ := filepath.Glob(filepath.Join(dir, id+":*"))
@@ -105,6 +105,10 @@ func hex(dir, id, attr string) uint32 {
 	v, _ := strconv.ParseUint(text(dir, id, attr), 16, 32)
 	return uint32(v)
 }
+
+// Speed is the negotiated speed of the device id under dir (a directory of
+// /sys/bus/usb/devices), in kbit/s; 0 when unknown.
+func Speed(dir, id string) uint32 { return speed(text(dir, id, "speed")) }
 
 // speed turns the sysfs speed in Mbit/s, "1.5" for a low-speed device, into
 // kbit/s.

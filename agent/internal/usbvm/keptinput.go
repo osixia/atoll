@@ -139,7 +139,8 @@ func keptInventory(root string) (devices []*usbvmv1.Device, settled bool) {
 		}
 		d := &usbvmv1.Device{BusId: name, VendorId: hexValue(filepath.Join(dir, "idVendor")), ProductId: hexValue(filepath.Join(dir, "idProduct")),
 			Manufacturer: keptText(filepath.Join(dir, "manufacturer")), Product: keptText(filepath.Join(dir, "product")),
-			Serial: keptText(filepath.Join(dir, "serial")), DeviceClass: class, Number: usbdev.Number(root, name)}
+			Serial: keptText(filepath.Join(dir, "serial")), DeviceClass: class, Number: usbdev.Number(root, name),
+			SpeedKbps: usbdev.Speed(root, name)}
 		hid, ready := false, true
 		subs, _ := os.ReadDir(dir)
 		for _, s := range subs {
