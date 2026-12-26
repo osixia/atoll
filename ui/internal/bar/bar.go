@@ -111,6 +111,14 @@ type Audio struct {
 	Muted     bool `json:"muted"`
 }
 
+// Returning tells which of the Bluetooth keyboard and mouse the bars say on
+// their way back, and whether it is long: the person has to wake them.
+type Returning struct {
+	Keyboard bool `json:"keyboard"`
+	Mouse    bool `json:"mouse"`
+	Late     bool `json:"late"`
+}
+
 // State is what the bars show: the host states and those of the environment
 // shown on the screen.
 type State struct {
@@ -129,6 +137,9 @@ type State struct {
 	// Bluetooth tells the Bluetooth of the computer on: its icon in the status
 	// capsule, on every bar, a setting of the computer.
 	Bluetooth bool `json:"bluetooth,omitempty"`
+	// Returning is the Bluetooth keyboard or mouse cut for another person,
+	// until it is back (ARCHITECTURE.md 11.6.4); nil without any.
+	Returning *Returning `json:"returning,omitempty"`
 	// AdminUntil is when the administrator mode ends, in milliseconds since
 	// 1970, while it is open under a code; 0 otherwise, the badge hidden.
 	AdminUntil int64 `json:"adminUntil,omitempty"`

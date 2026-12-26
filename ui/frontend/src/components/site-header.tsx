@@ -1,10 +1,11 @@
 import { administrationShown } from '@/lib/admin';
 import { Fragment, useEffect } from 'react';
-import { TriangleAlert, X } from 'lucide-react';
+import { Bluetooth, TriangleAlert, X } from 'lucide-react';
 import { PersonMenu } from '@/components/person-menu';
 import { AccessibilityMenu } from '@/components/accessibility-card';
 import { api, type Panel, type State } from '@/bridge';
 import { HeaderBadge } from '@/components/header-badge';
+import { returningWords } from '@/components/inputs-returning';
 import { pageTitle, showArchipelago, tabOf, tabs, trail, type Tab } from '@/navigation';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
@@ -64,6 +65,9 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
           same order, the anomaly then the reduced protection, the risk before
           a mode the person opened: each opens the page the badge of the bars
           opens. */}
+      {state?.returning && (state.returning.late
+        ? <HeaderBadge label={`${returningWords(state.returning)} · voir quoi faire`} icon={<Bluetooth/>} onClick={() => navigate('devices')}>{returningWords(state.returning)}</HeaderBadge>
+        : <span role="status" className="flex items-center gap-1.5 px-2.5 text-xs whitespace-nowrap"><Bluetooth className="size-3.5"/>{returningWords(state.returning)}</span>)}
       {state?.problem?.bad && <HeaderBadge label="Anomalie · voir quoi faire" icon={<TriangleAlert className="text-destructive"/>} onClick={() => navigate('about')}>Anomalie</HeaderBadge>}
       {state?.reducedProtection && <HeaderBadge label="Protection réduite · voir pourquoi" icon={<TriangleAlert className="text-amber-600 dark:text-amber-400"/>} onClick={() => navigate(administrationShown(state) ? 'computer' : 'protection')}>Protection réduite</HeaderBadge>}
       {state && <AccessibilityMenu state={state} busy={busy} run={run}/>}

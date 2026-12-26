@@ -5,6 +5,7 @@ import { ForbidLock } from '@/components/admin-rules';
 import { api, type State } from '@/bridge';
 import { bluetoothSearching, FullDeviceItem, useBluetoothSearch } from '@/components/device-control';
 import { DeviceNotices } from '@/components/pages/usb';
+import { ReturningAdvice } from '@/components/inputs-returning';
 import { RefreshButton } from '@/components/refresh-button';
 import { SettingsGroup, SettingsLabel, SettingsMore, SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Switch } from '@/components/ui/switch';
@@ -41,6 +42,7 @@ export function BluetoothSection({state, busy, run}: {state: State; busy: boolea
         ariaLabel="Actualiser la liste des périphériques Bluetooth" disabled={busy || !enabled} onClick={() => void run(() => api().ScanBluetooth())}/>
       <Switch aria-label="Bluetooth" checked={enabled} disabled={busy || !!state.policyImposed?.bluetoothOff} onCheckedChange={value => void run(() => api().SetBluetoothEnabled(value))}/>
     </div>}>
+    <ReturningAdvice returning={state.returning}/>
     {(!enabled || !listed.length || !state.passthrough || !!state.devicesError) && <SettingsGroup>
       <DeviceNotices state={state}/>
       {!enabled ? <SettingsRow description={state.policyImposed?.bluetoothOff ? `Le Bluetooth est coupé ${setBy(state, 'bluetooth')}.` : state.airplane ? 'Mode avion activé : le Bluetooth est coupé.' : 'Le Bluetooth est désactivé.'}/>

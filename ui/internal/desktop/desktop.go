@@ -369,6 +369,9 @@ type State struct {
 	// À propos says and, grave, the bars mark (problem.go); nil when all
 	// goes well.
 	Problem *about.Problem `json:"problem"`
+	// Returning is the Bluetooth keyboard or mouse on its way back, in the
+	// header of the full window as in the bars.
+	Returning *bar.Returning `json:"returning,omitempty"`
 	// PublicName is the name of the computer, which the network and
 	// Bluetooth see, empty for the neutral one (organization.go).
 	PublicName string `json:"publicName"`
@@ -2456,6 +2459,7 @@ func (a *App) barState() bar.State {
 		BatteryPercentage: a.batteryPercentage(),
 		Airplane:          a.Preferences.Airplane().On,
 		Bluetooth:         bluetoothOn(snapshot),
+		Returning:         a.inputsReturning(),
 		AdminUntil:        adminUntil(a.admin()),
 		AdminShown:        a.adminShownNow(),
 		ReducedProtection: reducedProtection(snapshot.Devices, a.holdings()),
@@ -2731,7 +2735,7 @@ func (a *App) snapshot() State {
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
 		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), WithdrawnIslets: a.withdrawnIslets(), CopyRefused: a.copyRefused(), ResetRefused: a.resetRefused(), RemovalRefused: a.removalRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), IsletResetsRefused: a.policy().IsletResetsRefused(), IsletRemovalsRefused: a.policy().IsletRemovalsRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BluetoothBeforeOpening: a.computer().BluetoothBeforeOpeningOn(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
-		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), JournalKeyWaiting: a.journalKeyWaiting(), TimeServers: a.timeServers(), OwnAddresses: a.computer().LocalAddressesAllowed(), JournalRetention: a.journalRetention(), ComputerErase: a.computerErase(), IsletUpdates: a.isletUpdatesShown(), MicrophoneUsedBy: a.microphoneUsedBy(), KeyCopy: a.keyCopy(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationLink: a.organizationLink(), OrganizationAssistance: a.organizationAssistance(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
+		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), JournalKeyWaiting: a.journalKeyWaiting(), TimeServers: a.timeServers(), OwnAddresses: a.computer().LocalAddressesAllowed(), JournalRetention: a.journalRetention(), ComputerErase: a.computerErase(), IsletUpdates: a.isletUpdatesShown(), MicrophoneUsedBy: a.microphoneUsedBy(), KeyCopy: a.keyCopy(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationLink: a.organizationLink(), OrganizationAssistance: a.organizationAssistance(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), Returning: a.inputsReturning(), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 		Locked: a.mdmLocks(),
 	}
 }
@@ -3294,6 +3298,19 @@ func (a *App) barScreens() ([]bar.Screen, error) {
 		}
 	}
 	return screens, nil
+}
+
+// inputsReturning is the Bluetooth keyboard or mouse that the agent cut for
+// another person and that is not back yet, nil without any.
+func (a *App) inputsReturning() *bar.Returning {
+	if a.Agent == nil {
+		return nil
+	}
+	vm := a.Agent.BluetoothVM()
+	if !vm.GetKeyboardReturning() && !vm.GetMouseReturning() {
+		return nil
+	}
+	return &bar.Returning{Keyboard: vm.KeyboardReturning, Mouse: vm.MouseReturning, Late: vm.ReturningLate}
 }
 
 // bluetoothOn tells the Bluetooth of the computer present and on, for the

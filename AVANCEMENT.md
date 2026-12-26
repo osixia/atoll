@@ -425,7 +425,7 @@ Après une modification de l’agent, déployer les composants correspondants en
 - **Jumelage d’une enceinte** (après `make dev`, avec le nouveau contrat) : « Jumeler » demande un code à comparer tant que les services de l’enceinte ne sont pas lus, puis jumelle sans comparaison une fois établi qu’elle ne fait que du son.
 - **Fonctions USB déclarées** ([§10.4](architecture/peripheriques.md#s10-4)), après `make dev` : type affiché et passage à un îlot d’une webcam, d’un casque, d’une clé, d’un dongle et d’un téléphone ; un modem à deux configurations est refusé.
 - **Prise USB 3** ([§11.6.1](architecture/peripheriques.md#s11-6-1)) : avec un concentrateur USB 3, puis une clé rapide déjà branchée, noter quand une souris ordinaire attend un accord.
-- **Changement de personne en Bluetooth** ([§11.6.4](architecture/peripheriques.md#s11-6-4), « État ») : clavier Bluetooth en service, deux personnes ayant chacune un casque ; mesurer la coupure du clavier à l’ouverture et à la fermeture, chaque casque revient à la bonne personne.
+- **Changement de personne en Bluetooth** ([§11.6.4](architecture/peripheriques.md#s11-6-4), « État ») : clavier Bluetooth en service, deux personnes ayant chacune un casque ; mesurer la coupure du clavier et de la souris à l’ouverture et à la fermeture, chaque casque revient à la bonne personne. Vérifier « Clavier en reconnexion… » dans la barre et dans l’en-tête, sa disparition au retour, puis, clavier éteint, la demande de le réveiller ; ajuster les 15 secondes à la durée mesurée et chercher à raccourcir la coupure.
 - **Touche tenue à l’ouverture** ([§11.6.1](architecture/peripheriques.md#s11-6-1)) : clavier accepté pour ouvrir seulement, Entrée maintenue ; rien ne se répète dans la session.
 
 ### Réseaux, portail et VPN

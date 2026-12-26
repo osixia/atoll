@@ -164,6 +164,7 @@ func (m *Manager) setAccepted(address string, accept bool) {
 		return
 	}
 	m.refusedKeyboards[address] = true
+	m.notReturningLocked(address)
 	for _, in := range m.inputs {
 		if in.address == address {
 			in.close()
@@ -280,6 +281,9 @@ func (m *Manager) input(msg *usbvmv1.InputMessage) error {
 		}
 		m.inputs[d.Id] = &btInput{address: d.BusId, kind: d.Kind, axes: d.Axes}
 		log.Printf("btvm: %s: %s, %s", d.BusId, d.Kind, m.inputState(d.BusId))
+		if m.cameBackLocked(d.BusId, d.Kind) && m.Changed != nil {
+			m.Changed()
+		}
 	case *usbvmv1.InputMessage_Removed:
 		if in := m.inputs[body.Removed.Id]; in != nil {
 			in.close()

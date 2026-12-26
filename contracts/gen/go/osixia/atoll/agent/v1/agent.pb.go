@@ -10437,9 +10437,15 @@ type BluetoothVm struct {
 	Devices     []*BluetoothDevice `protobuf:"bytes,5,rep,name=devices,proto3" json:"devices,omitempty"`
 	// No adapter held by the USB VM: its VM does not run, and the interface
 	// shows no Bluetooth, as without an adapter on the computer.
-	NoAdapter     bool `protobuf:"varint,6,opt,name=no_adapter,json=noAdapter,proto3" json:"no_adapter,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NoAdapter bool `protobuf:"varint,6,opt,name=no_adapter,json=noAdapter,proto3" json:"no_adapter,omitempty"`
+	// A keyboard, or a mouse, in use when its VM started again for another
+	// person is not back yet (ARCHITECTURE.md 11.6.4); returning_late: it is
+	// long, the person has to wake it.
+	KeyboardReturning bool `protobuf:"varint,7,opt,name=keyboard_returning,json=keyboardReturning,proto3" json:"keyboard_returning,omitempty"`
+	MouseReturning    bool `protobuf:"varint,8,opt,name=mouse_returning,json=mouseReturning,proto3" json:"mouse_returning,omitempty"`
+	ReturningLate     bool `protobuf:"varint,9,opt,name=returning_late,json=returningLate,proto3" json:"returning_late,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *BluetoothVm) Reset() {
@@ -10510,6 +10516,27 @@ func (x *BluetoothVm) GetDevices() []*BluetoothDevice {
 func (x *BluetoothVm) GetNoAdapter() bool {
 	if x != nil {
 		return x.NoAdapter
+	}
+	return false
+}
+
+func (x *BluetoothVm) GetKeyboardReturning() bool {
+	if x != nil {
+		return x.KeyboardReturning
+	}
+	return false
+}
+
+func (x *BluetoothVm) GetMouseReturning() bool {
+	if x != nil {
+		return x.MouseReturning
+	}
+	return false
+}
+
+func (x *BluetoothVm) GetReturningLate() bool {
+	if x != nil {
+		return x.ReturningLate
 	}
 	return false
 }
@@ -13467,7 +13494,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	" \x01(\bR\bchanging\x12\x18\n" +
 	"\afailure\x18\v \x01(\tR\afailure\x12+\n" +
 	"\x11unprotected_kinds\x18\f \x03(\tR\x10unprotectedKinds\x12W\n" +
-	"\x12unprotected_reason\x18\r \x01(\x0e2(.osixia.atoll.agent.v1.UnprotectedReasonR\x11unprotectedReason\"\xd8\x01\n" +
+	"\x12unprotected_reason\x18\r \x01(\x0e2(.osixia.atoll.agent.v1.UnprotectedReasonR\x11unprotectedReason\"\xd7\x02\n" +
 	"\vBluetoothVm\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\x12\x16\n" +
@@ -13475,7 +13502,10 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\vdiscovering\x18\x04 \x01(\bR\vdiscovering\x12@\n" +
 	"\adevices\x18\x05 \x03(\v2&.osixia.atoll.agent.v1.BluetoothDeviceR\adevices\x12\x1d\n" +
 	"\n" +
-	"no_adapter\x18\x06 \x01(\bR\tnoAdapter\"\xde\x03\n" +
+	"no_adapter\x18\x06 \x01(\bR\tnoAdapter\x12-\n" +
+	"\x12keyboard_returning\x18\a \x01(\bR\x11keyboardReturning\x12'\n" +
+	"\x0fmouse_returning\x18\b \x01(\bR\x0emouseReturning\x12%\n" +
+	"\x0ereturning_late\x18\t \x01(\bR\rreturningLate\"\xde\x03\n" +
 	"\x0fBluetoothDevice\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +

@@ -112,6 +112,9 @@ type Manager struct {
 	// for another part of the person (Reload): until then nothing it says
 	// counts, and it gets nothing.
 	personal, renew bool
+	// returning follows the keyboards and mice a start again cut, nil
+	// without any (returning.go).
+	returning *returning
 	// wake tells Run that the Bluetooth was turned on or off.
 	wake chan struct{}
 	// cid is the vsock address of the running VM, 0 while it does not run.
@@ -179,6 +182,8 @@ type State struct {
 	// Adapter: the USB VM holds an adapter for it.
 	Adapter bool
 	Status  *btvmv1.Status
+	// Returning: the keyboards and mice cut for another person, not back yet.
+	Returning Returning
 }
 
 // State returns a copy of the state.
@@ -186,7 +191,7 @@ func (m *Manager) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.load()
-	s := State{Enabled: m.enabled && !m.forbidden, Failed: m.failed && m.enabled && !m.forbidden && m.adapter, Forbidden: m.forbidden, Adapter: m.adapter}
+	s := State{Enabled: m.enabled && !m.forbidden, Failed: m.failed && m.enabled && !m.forbidden && m.adapter, Forbidden: m.forbidden, Adapter: m.adapter, Returning: m.returningLocked()}
 	if m.status != nil {
 		s.Ready = m.status.Ready && m.status.Adapter
 		s.Status = proto.Clone(m.status).(*btvmv1.Status)
@@ -206,6 +211,7 @@ func (m *Manager) SetEnabled(on bool) error {
 	m.enabled = on
 	m.syncAdapterLocked()
 	if !on {
+		m.stopReturningLocked()
 		m.revokeLocked()
 	}
 	kept, store := m.kept(), m.Store
@@ -234,6 +240,7 @@ func (m *Manager) SetForbidden(forbidden bool) {
 	m.forbidden = forbidden
 	m.syncAdapterLocked()
 	if forbidden {
+		m.stopReturningLocked()
 		m.revokeLocked()
 	}
 	m.mu.Unlock()
@@ -617,9 +624,15 @@ func (m *Manager) Command(ctx context.Context, c *btvmv1.Command) (btvmv1.Error,
 		if startsBluetooth(c) && m.revoked(c.Id) {
 			return btvmv1.Error_ERROR_REJECTED, nil
 		}
+		if address, ok := c.Action.(*btvmv1.Command_Disconnect); ok && e == btvmv1.Error_ERROR_UNSPECIFIED {
+			m.mu.Lock()
+			m.notReturningLocked(address.Disconnect)
+			m.mu.Unlock()
+		}
 		if address, ok := c.Action.(*btvmv1.Command_Forget); ok && e == btvmv1.Error_ERROR_UNSPECIFIED {
 			m.mu.Lock()
 			forgotten := m.forgetKeyboard(address.Forget)
+			m.notReturningLocked(address.Forget)
 			kept, store := m.kept(), m.Store
 			m.mu.Unlock()
 			if forgotten {

@@ -4,6 +4,7 @@ import { setBy } from '@/lib/organization';
 import { bluetoothSearching, ConnectButton, DeviceItem, ForgetMenu, KeyboardAnswer, PairButton, useBluetoothSearch, LendItem } from '@/components/device-control';
 import { Button } from '@/components/ui/button';
 import { MiniSection, MiniView } from '@/components/mini-view';
+import { ReturningAdvice } from '@/components/inputs-returning';
 import { RefreshButton } from '@/components/refresh-button';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
 import { DeviceSections } from '@/components/device-sections';
@@ -51,6 +52,7 @@ export function MiniBluetooth({state, busy, run}: {state: State; busy: boolean; 
     actions={searchable && <RefreshButton searching={bluetoothSearching(state.bluetooth)} label="Chercher de nouveau les périphériques" busyLabel="Recherche des périphériques…"
       ariaLabel="Actualiser la liste des périphériques Bluetooth" disabled={busy} onClick={() => void run(() => api().ScanBluetooth())}/>}>
     {notices.length > 0 && <SettingsGroup>{notices}</SettingsGroup>}
+    <ReturningAdvice returning={state.returning}/>
     {!present
       ? <SettingsGroup><SettingsRow description="Pas de Bluetooth sur cet ordinateur."/></SettingsGroup>
       : !enabled

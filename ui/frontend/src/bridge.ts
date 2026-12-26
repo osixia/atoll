@@ -599,6 +599,8 @@ export interface State {
   // grave (bad), the bars mark as an anomaly (ARCHITECTURE.md 10.7); null
   // when all goes well.
   problem?: AboutProblem | null;
+  // The Bluetooth keyboard or mouse on its way back, as in the bars.
+  returning?: InputsReturning | null;
   // The automatic backups of each islet that may save itself, whether the
   // policy fixes them, and the date of its last backup, 0 for none.
   environmentBackups: Record<string, AutomaticBackups>; backupsImposed?: Record<string, {enabled: boolean; keep: boolean}>; lastBackups: Record<string, number>;
@@ -1197,6 +1199,10 @@ export interface BarIndicators { network: NetworkLevel; usb: PeripheralLevel; bl
   files?: BarFileSend[]; clipboard?: boolean; clipboardActivity?: 'copy' | 'paste';
   // The bus and kind of the first device waiting for a choice ("usb/storage"), never its name.
   waiting?: string }
+// The Bluetooth keyboard and mouse cut while the space of the person opened
+// and not back yet; late, the person has to wake them (ARCHITECTURE.md
+// 11.6.4).
+export interface InputsReturning { keyboard: boolean; mouse: boolean; late: boolean }
 export interface BarFileSend { source: string; state: 'pending' | 'sending' | 'ended' }
 export interface BarState {
   openTarget?: Device;
@@ -1208,6 +1214,7 @@ export interface BarState {
   airplane?: boolean;
   // The Bluetooth of the computer on: its icon in the status capsule.
   bluetooth?: boolean;
+  returning?: InputsReturning;
   // When the administrator mode ends, while open under a code.
   adminUntil?: number;
   // The administrator mode open without code: its badge without minutes.

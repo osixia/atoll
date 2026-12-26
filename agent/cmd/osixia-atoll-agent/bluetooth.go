@@ -124,7 +124,8 @@ func bluetoothError(e btvmv1.Error) error {
 
 // bluetoothState is what the interface sees of the Bluetooth.
 func bluetoothState(s btvm.State, input func(address string) (agentv1.InputState, string, string, int)) *agentv1.BluetoothVm {
-	vm := &agentv1.BluetoothVm{Enabled: s.Enabled, Ready: s.Ready, Failed: s.Failed, NoAdapter: !s.Adapter}
+	vm := &agentv1.BluetoothVm{Enabled: s.Enabled, Ready: s.Ready, Failed: s.Failed, NoAdapter: !s.Adapter,
+		KeyboardReturning: s.Returning.Keyboard, MouseReturning: s.Returning.Mouse, ReturningLate: s.Returning.Late}
 	if s.Status == nil || !s.Ready {
 		return vm
 	}

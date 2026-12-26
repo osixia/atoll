@@ -2523,6 +2523,12 @@ message BluetoothVm {
   // No adapter held by the USB VM: its VM does not run, and the interface
   // shows no Bluetooth, as without an adapter on the computer.
   bool no_adapter = 6;
+  // A keyboard, or a mouse, in use when its VM started again for another
+  // person is not back yet (ARCHITECTURE.md 11.6.4); returning_late: it is
+  // long, the person has to wake it.
+  bool keyboard_returning = 7;
+  bool mouse_returning = 8;
+  bool returning_late = 9;
 }
 
 message BluetoothDevice {

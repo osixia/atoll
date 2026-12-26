@@ -7,6 +7,7 @@ import { batteryIcon, duration, ProfileMark, profileWords, sourceTitles } from '
 import { EnvironmentPlaceholder } from '@/components/environment-placeholder';
 import { EnvironmentIcon } from '@/components/environment-label';
 import { ScreenBackdrop } from '@/components/screen-backdrop';
+import { returningWords } from '@/components/inputs-returning';
 import { Veil } from '@/components/veil';
 import { holdDecorations, restDecorations, wakeDecorations } from '@/hooks/use-decorations';
 import { operationTitles } from '@/lib/environments';
@@ -374,6 +375,11 @@ function statusItems(indicators: BarIndicators, state: BarState): ReactNode[] {
     ? [<Label key="attention" label={`${waiting.length} choses en attente`} target="attention" trailing={<ChevronDown className={chevron}/>}>{waiting.length} choses en attente</Label>]
     : waiting;
   const states = [
+    // The Bluetooth keyboard or mouse cut at the opening: said only, then,
+    // when it is long, a click opens what to do (ARCHITECTURE.md 11.6.4).
+    state.returning && (state.returning.late
+      ? <Indicator key="returning" label={`${returningWords(state.returning)} · voir quoi faire`} target="bluetooth"><Bluetooth className="size-4"/><span className="whitespace-nowrap">{returningWords(state.returning)}</span></Indicator>
+      : <span key="returning" role="status" className={cn(barText, 'flex items-center gap-1 px-1.5 whitespace-nowrap')}><Bluetooth className="size-4"/>{returningWords(state.returning)}</span>),
     // A grave problem, whatever it is, in one word: À propos, which it
     // opens, says what it is and what to do (ARCHITECTURE.md 10.7).
     state.anomaly && <Indicator key="anomaly" label="Anomalie · voir quoi faire" target="about"><TriangleAlert className="size-4 text-destructive"/><span className="whitespace-nowrap">Anomalie</span></Indicator>,

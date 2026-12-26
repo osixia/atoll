@@ -166,6 +166,7 @@ func (m *Manager) Reload(files personaldir.Files) {
 // state leave it at once, without waiting for its stop. The caller holds
 // m.mu.
 func (m *Manager) renewLocked() {
+	m.cutLocked()
 	m.renew, m.status = true, nil
 	for _, in := range m.inputs {
 		in.close()
