@@ -49,11 +49,22 @@ func joined(t *testing.T, configure ...func(*Manager)) (*Manager, *fakeVM, conte
 		},
 		Command: func(context.Context, string, ...string) error { return nil }}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
 	for _, c := range configure {
 		c(m)
 	}
-	go func() { _ = m.follow(ctx) }()
+	followed := make(chan struct{})
+	go func() {
+		defer close(followed)
+		_ = m.follow(ctx)
+	}()
+	// Nothing writes in the folder of the store any more when it goes: the
+	// end of the VM answers the networks being joined, as in Loop.
+	t.Cleanup(func() {
+		cancel()
+		<-followed
+		m.disconnected()
+		m.joins.Wait()
+	})
 	<-vm.configs
 	vm.send(inRange(1))
 	for deadline := time.Now().Add(5 * time.Second); m.Status() == nil; time.Sleep(10 * time.Millisecond) {

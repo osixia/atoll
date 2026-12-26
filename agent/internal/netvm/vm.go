@@ -203,6 +203,8 @@ type Manager struct {
 	// joining are the connections being joined, from the request of the
 	// person to the answer of the VM.
 	joining map[string]bool
+	// joins follows them in the background, for the tests to wait for them.
+	joins sync.WaitGroup
 	// trying are the connections given with a password being tried, by
 	// identifier, with their former version, nil for a new network: the
 	// store keeps the former until the network accepts, and gets it back

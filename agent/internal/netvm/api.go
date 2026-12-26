@@ -334,7 +334,9 @@ func (m *Manager) Join(ctx context.Context, login *agentv1.WifiLogin) error {
 	m.mu.Unlock()
 	// The answer of the VM comes after its 45 s at most: the interface
 	// follows the state meanwhile.
+	m.joins.Add(1)
 	go func() {
+		defer m.joins.Done()
 		connect := func() (netvmv1.Failure, error) {
 			return m.Run(context.WithoutCancel(ctx), func(c *netvmv1.Command) {
 				c.Action = &netvmv1.Command_Connect{Connect: &netvmv1.Connect{Connection: id}}

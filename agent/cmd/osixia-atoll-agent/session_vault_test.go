@@ -103,6 +103,16 @@ func TestSessionVaultClosesIslets(t *testing.T) {
 	if s.open() || closes != 2 {
 		t.Fatalf("open %v after %d closes", s.open(), closes)
 	}
+	// The closing ends just after the vault closed: another one, asked
+	// before, would not close the islets.
+	for ended := false; !ended; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the closing did not end")
+		}
+		s.mu.Lock()
+		ended = !s.closing
+		s.mu.Unlock()
+	}
 	// A session that counts again stops the closing: the vault stays open.
 	mu.Lock()
 	open, on, closes = true, true, 0
