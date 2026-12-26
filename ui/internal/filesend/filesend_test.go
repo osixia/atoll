@@ -144,8 +144,6 @@ func TestAcceptAndFollow(t *testing.T) {
 	if o := c.Offers()[0]; o.Bytes != 4 || o.Outcome != "" || len(g.closed) != 0 {
 		t.Fatalf("%+v %v", o, g.closed)
 	}
-	// Its guest agent going away does not forget a running send.
-	c.Disconnected("internet")
 	running.Outcome, running.Renamed = agentv1.FileSendState_OUTCOME_SENT, 1
 	before := *changes
 	c.Update([]*agentv1.FileSendState{running})
@@ -412,6 +410,81 @@ func TestDisconnectedWhileTheAgentAnswers(t *testing.T) {
 				t.Fatalf("new offer %+v", o)
 			}
 		})
+	}
+}
+
+// An islet whose guest agent goes away during its send no longer holds the
+// files: the send ends without another try nor an offer to close, and what it
+// offered since it came back, even under the same identifier, shows once the
+// result was closed.
+func TestDisconnectedWhileSending(t *testing.T) {
+	for name, back := range map[string]bool{"gone": false, "back": true} {
+		t.Run(name, func(t *testing.T) {
+			c, g, a, _ := setup()
+			c.Offer(offer("internet", 1))
+			if err := c.Accept(t.Context(), "internet", "travail", 1, nil); err != nil {
+				t.Fatal(err)
+			}
+			c.Disconnected("internet")
+			if back {
+				other := offer("internet", 1)
+				other.Name = "autre.pdf"
+				c.Offer(other)
+			}
+			if o := c.Offers(); len(o) != 1 || o[0].Name != "facture.pdf" || len(c.Busy()) != 2 {
+				t.Fatalf("running send forgotten: %+v", o)
+			}
+			c.Update([]*agentv1.FileSendState{{Source: "internet", Destination: "travail", OfferId: 1, Outcome: agentv1.FileSendState_OUTCOME_SOURCE_FAILED}})
+			if o := c.Offers(); len(o) != 1 || o[0].Outcome != SourceFailed || o[0].Retry {
+				t.Fatalf("result: %+v", o)
+			}
+			c.Dismiss("internet")
+			// Under the same identifier, closing the former offer would close
+			// the new one.
+			if len(g.closed) != 0 {
+				t.Fatalf("closed %v", g.closed)
+			}
+			o := c.Offers()
+			if !back {
+				if len(o) != 0 {
+					t.Fatalf("still offered: %+v", o)
+				}
+				return
+			}
+			if len(o) != 1 || o[0].Name != "autre.pdf" || o[0].Destination != "" || o[0].Outcome != "" {
+				t.Fatalf("new offer ignored: %+v", o)
+			}
+			if err := c.Accept(t.Context(), "internet", "travail", o[0].Revision, nil); err != nil || len(a.sends) != 2 {
+				t.Fatalf("new offer: %v", err)
+			}
+		})
+	}
+}
+
+// The failure may be known just before its islet goes away: it stays to be
+// read, and what the islet offers afterwards replaces it.
+func TestDisconnectedAfterTheSend(t *testing.T) {
+	c, g, _, _ := setup()
+	c.Offer(offer("internet", 1))
+	if err := c.Accept(t.Context(), "internet", "travail", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.Update([]*agentv1.FileSendState{{Source: "internet", Destination: "travail", OfferId: 1, Outcome: agentv1.FileSendState_OUTCOME_SOURCE_FAILED}})
+	if o := c.Offers(); len(o) != 1 || !o[0].Retry {
+		t.Fatalf("no other try: %+v", o)
+	}
+	c.Disconnected("internet")
+	if o := c.Offers(); len(o) != 1 || o[0].Outcome != SourceFailed || o[0].Retry {
+		t.Fatalf("result: %+v", o)
+	}
+	if _, _, err := c.Retry("internet", 1); err != errGone {
+		t.Fatalf("tried again without its files: %v", err)
+	}
+	other := offer("internet", 1)
+	other.Name = "autre.pdf"
+	c.Offer(other)
+	if o := c.Offers(); len(o) != 1 || o[0].Name != "autre.pdf" || o[0].Outcome != "" || len(g.closed) != 0 {
+		t.Fatalf("new offer: %+v, closed %v", o, g.closed)
 	}
 }
 

@@ -95,9 +95,9 @@ type Offer struct {
 	// accepting: osixia-atoll-agent is being asked; Destination is set only once
 	// it agreed, so that its state is never read before.
 	accepting bool
-	// gone: its guest agent went away while accepting, and forgot its files;
-	// next is what it offered since it came back, shown once
-	// osixia-atoll-agent answered.
+	// gone: its guest agent went away while accepting or sending, and forgot
+	// its files; next is what it offered since it came back, shown once
+	// osixia-atoll-agent answered, or once the result of the send was closed.
 	gone bool
 	next *Offer
 	// choice is the destination chosen, from the opening to the answer of
@@ -177,15 +177,24 @@ func (c *Coordinator) Offer(o *gatewayv1.SendOffer) {
 }
 
 // Disconnected forgets the offer of an islet whose guest agent went away, unless
-// its send runs: osixia-atoll-agent then says how it ends. While
-// osixia-atoll-agent is still being asked, AcceptSafe forgets it at the answer.
+// its send runs: osixia-atoll-agent then says how it ends, and Dismiss gives
+// way to what the islet offered since. While osixia-atoll-agent is still being
+// asked, AcceptSafe forgets it at the answer. The result of an ended send
+// stays until it is closed, without another try.
 func (c *Coordinator) Disconnected(id string) {
 	c.mu.Lock()
 	o := c.offers[id]
-	if o != nil && o.accepting {
+	if o != nil && (o.running() || o.Outcome != "") {
 		o.gone, o.next = true, nil
+		retry := o.Retry
+		o.Retry = false
+		c.mu.Unlock()
+		if retry {
+			c.changed()
+		}
+		return
 	}
-	if o == nil || o.running() {
+	if o == nil {
 		c.mu.Unlock()
 		return
 	}
@@ -420,7 +429,8 @@ func (c *Coordinator) DeclineUnchosen(source string, revision uint64) {
 }
 
 // Dismiss forgets the ended send of source, once its « Fermer » was
-// clicked; one kept for another try closes its offer then.
+// clicked; one kept for another try closes its offer then. What its islet
+// offered since it came back shows then, never in place of a result unread.
 func (c *Coordinator) Dismiss(source string) {
 	c.mu.Lock()
 	o := c.offers[source]
@@ -429,6 +439,9 @@ func (c *Coordinator) Dismiss(source string) {
 		return
 	}
 	delete(c.offers, source)
+	if o.next != nil {
+		c.offers[source] = o.next
+	}
 	c.mu.Unlock()
 	if o.Retry {
 		c.Gateway.CloseOffer(o.Source, o.OfferID, false)
@@ -472,7 +485,8 @@ func (c *Coordinator) Retry(source string, revision uint64) (string, bool, error
 // the islet until the person tries again or closes the view. A send
 // accepted that osixia-atoll-agent no longer knows, after its restart, failed.
 // osixia-atoll-agent lists the sends in their order and keeps ended ones a while:
-// the last one of an offer is its current try.
+// the last one of an offer is its current try. An islet whose guest agent
+// went away meanwhile has nothing left to close nor to send again.
 func (c *Coordinator) Update(states []*agentv1.FileSendState) {
 	type ending struct {
 		source      string
@@ -505,8 +519,8 @@ func (c *Coordinator) Update(states []*agentv1.FileSendState) {
 			o.Outcome = outcome(st.Outcome)
 		}
 		if o.Outcome != "" {
-			o.Retry = retryable(o.Outcome)
-			endings = append(endings, ending{source: o.Source, destination: o.Destination, offer: o.OfferID, sent: o.Outcome == Sent, kept: o.Retry})
+			o.Retry = retryable(o.Outcome) && !o.gone
+			endings = append(endings, ending{source: o.Source, destination: o.Destination, offer: o.OfferID, sent: o.Outcome == Sent, kept: o.Retry || o.gone})
 		}
 		changed = changed || before != *o
 	}
