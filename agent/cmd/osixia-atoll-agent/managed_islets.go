@@ -853,6 +853,10 @@ func withManagedIslets(
 		}
 		domain.op.Lock()
 		defer domain.op.Unlock()
+		// Removed while this waited for it.
+		if domains.registered(request.Environment) != domain {
+			return &agentv1.Response{Error: "Îlot inconnu."}
+		}
 		// It only closes and shows what it still has open (withdrawals.go).
 		if versionChangeConflicts(request.Action) && owners.Withdrawing(request.Environment) {
 			return &agentv1.Response{Error: errIsletWithdrawn.Error()}

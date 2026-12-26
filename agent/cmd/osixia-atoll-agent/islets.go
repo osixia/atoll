@@ -540,14 +540,15 @@ func (s *islets) entry(id string) (envlist.Entry, bool) {
 }
 
 // authorizeReset keeps the decision here, without releasing the slot or
-// changing any of its network, device or sharing permissions.
+// changing any of its network, device or sharing permissions. Asked with the
+// islet held (managedIslet.op), it never takes s.mu: a removal holds s.mu,
+// then waits for the islet.
 func (s *islets) authorizeReset(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return s.checkReset(id)
 }
 
-// checkReset runs under s.mu, including when completing a reset.
+// checkReset reads only what keeps its own lock; completing a reset, it runs
+// under s.mu with what follows it.
 func (s *islets) checkReset(id string) error {
 	entry, ok := s.entry(id)
 	if !ok || !entry.Islet || entry.Person != s.person() {

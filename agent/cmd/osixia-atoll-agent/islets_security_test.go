@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
@@ -143,5 +146,87 @@ func TestPreparedUpdateSurvivesRestartWithoutPrematureCommit(t *testing.T) {
 	}
 	if _, ok := s.updates.state.Prepared(id); ok {
 		t.Fatal("journal retained after completion")
+	}
+}
+
+// A removal holds the list of the islets, then waits for the islet; a reset
+// holds the islet, then asks whether it may: neither waits for the other.
+func TestResetDuringRemoval(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	public, key, _ := ed25519.GenerateKey(nil)
+	s.keys = func() []isletfile.Key { return []isletfile.Key{{Publisher: "osixia", Public: public}} }
+	id, err := s.add(t.Context(), resetManifest, isletfile.Sign(resetManifest, key), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.trusted.BeginDefine(id, s.person()); err != nil {
+		t.Fatal(err)
+	}
+	d := &managedIslet{owner: s.person()}
+	d.ready.Store(true)
+	domains := &managedIslets{domains: map[string]*managedIslet{id: d}}
+	removing := make(chan struct{})
+	s.removeManaged = func(context.Context, envlist.Entry) error { // as removeDomain
+		close(removing)
+		d.op.Lock()
+		defer d.op.Unlock()
+		domains.unregister(id, d)
+		return nil
+	}
+	removed := make(chan error, 1)
+	authorize := func(id string) error { // the islet held by the reset
+		go func() { removed <- s.remove(context.Background(), id) }()
+		<-removing
+		if err := s.authorizeReset(id); err != nil {
+			t.Error(err)
+		}
+		return errors.New("stopped here")
+	}
+	call := withManagedIslets(nil, domains, s.trusted, s.person, func() bool { return true },
+		nil, managedUSBAccess{}, func() policy.Policy { return policy.Policy{} }, authorize)
+	r := &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_RESET, Environment: id, ConfirmIsletReset: true}
+	done := make(chan string, 1)
+	go func() { done <- call(context.Background(), r).Error }()
+	for range 2 {
+		select {
+		case message := <-done:
+			if message != "stopped here" {
+				t.Fatalf("reset: %q", message)
+			}
+		case err := <-removed:
+			if err != nil {
+				t.Fatalf("removal: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the reset and the removal wait for each other")
+		}
+	}
+}
+
+// A request that waited for the removal of its islet finds it gone.
+func TestResetAfterRemoval(t *testing.T) {
+	s, _, _ := testIslets(t, true)
+	id, err := s.add(t.Context(), testManifest, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &managedIslet{owner: s.person()}
+	d.ready.Store(true)
+	domains := &managedIslets{domains: map[string]*managedIslet{id: d}}
+	call := withManagedIslets(nil, domains, s.trusted, s.person, func() bool { return true },
+		nil, managedUSBAccess{}, func() policy.Policy { return policy.Policy{} }, s.authorizeReset)
+	d.op.Lock()
+	asked := make(chan struct{})
+	done := make(chan string, 1)
+	go func() {
+		close(asked)
+		done <- call(context.Background(), &agentv1.Request{Action: agentv1.Action_ACTION_MANAGED_ISLET_RESET, Environment: id, ConfirmIsletReset: true}).Error
+	}()
+	<-asked
+	time.Sleep(50 * time.Millisecond) // The request waits for the islet.
+	domains.unregister(id, d)
+	d.op.Unlock()
+	if message := <-done; message != "Îlot inconnu." {
+		t.Fatalf("%q", message)
 	}
 }
