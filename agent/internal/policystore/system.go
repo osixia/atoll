@@ -20,7 +20,7 @@ func ReadSystem(dir string) (policy.Computer, []string, error) {
 	if s.computer, err = loadComputer(filepath.Join(dir, computerFile)); err != nil {
 		return policy.Computer{}, nil, err
 	}
-	if s.organization, err = policy.LoadOrganization(filepath.Join(dir, organizationFile)); err != nil {
+	if s.organization, err = loadOrganization(filepath.Join(dir, organizationFile)); err != nil {
 		return policy.Computer{}, nil, err
 	}
 	if err = s.loadSystemMDM(); err != nil {
