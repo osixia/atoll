@@ -57,6 +57,9 @@ type unattendedOff struct {
 	// force has systemd do it, restarting or not, when logind refuses or
 	// the computer is still on.
 	force func(restart bool) error
+	// installing tells whether the Linux of an added session installs
+	// packages, waited for (install_wait.go); nil on our ISO.
+	installing func(context.Context) bool
 	// stopping tells the computer already turning off or restarting.
 	stopping func() bool
 	// after arms the net, time.AfterFunc when nil; moved by tests.
@@ -77,6 +80,8 @@ type unattendedOff struct {
 	net   stopper
 	netAt time.Time
 	now   func() time.Time
+	// hurry ends the wait for an installation, nil without any.
+	hurry chan struct{}
 	// accepted: logind has already said yes.
 	accepted bool
 }
@@ -138,7 +143,15 @@ func (o *unattendedOff) start(ctx context.Context, most time.Duration, restart b
 	if !o.started.IsZero() {
 		if most > 0 && !o.emergency {
 			o.emergency, o.restart, o.why = true, false, closeBattery
+			if o.hurryLocked() {
+				if o.onNet != nil {
+					defer o.onNet(o.netAt)
+				}
+				return
+			}
 			o.armLocked(batteryCloseTime)
+		} else if o.erasing {
+			o.hurryLocked()
 		}
 		return
 	}
@@ -280,6 +293,7 @@ func (o *unattendedOff) run(ctx context.Context, most time.Duration) {
 		log.Printf("lock: turning off: the islets closed, each cut at the end of its time")
 		o.close(ctx, times, o.deadline)
 	}
+	o.awaitInstall(ctx)
 	// The net stays armed: it tries again as long as the computer is on.
 	o.finish()
 }

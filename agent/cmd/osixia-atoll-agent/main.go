@@ -1962,6 +1962,9 @@ func main() {
 			managed.closeUnattended(ctx, station, times, deadline)
 		},
 		powerOff: func() error { return powerOff(false) }, reboot: func() error { return powerOff(true) }, force: forceOff, stopping: systemStopping}
+	if mode != holders.ISO {
+		turnOff.installing = installingPackages
+	}
 	sessionOver := func() { turnOff.sessionEnded(ctx) }
 	// In an added session, the islets still on when it ends close as
 	// nobody is there, then the vault (session_vault.go).
