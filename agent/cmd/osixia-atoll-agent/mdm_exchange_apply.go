@@ -37,7 +37,7 @@ func (c *mdmClient) accepted(ctx context.Context, to mdmAddress, sent mdmSent, a
 			f.Number = max(f.Number, a.Number)
 		}
 	}); err != nil {
-		return mdmRound{}, err
+		return mdmRound{}, mdmHereError{err}
 	}
 	c.mu.Lock()
 	c.interval = mdmInterval

@@ -50,6 +50,13 @@ var (
 	errMDMKept       = errors.New("file of the exchanges with the MDM not valid")
 )
 
+// mdmHereError is a failure of this computer, not of the MDM: another MDM
+// would not do better.
+type mdmHereError struct{ err error }
+
+func (e mdmHereError) Error() string { return e.err.Error() }
+func (e mdmHereError) Unwrap() error { return e.err }
+
 // mdmAddress is how an MDM is reached: what the organization file gives.
 type mdmAddress struct {
 	Origin      string `json:"origin"`
@@ -202,8 +209,10 @@ func (c *mdmClient) sync(ctx context.Context) error {
 	return nil
 }
 
-// round makes one exchange: with the MDM of the organization file, else
-// with the last that accepted one (ARCHITECTURE.md 7.3, « Adresse »).
+// round makes one exchange: with the MDM of the organization file, else, that
+// one not making it, with the last that accepted one (ARCHITECTURE.md 7.3,
+// « Adresse »). Neither making it, the error is that of the first: the
+// former may well say the computer was removed from it.
 func (c *mdmClient) round(ctx context.Context) (mdmRound, error) {
 	file, err := mdmOrganization(c.policies, c.organizationDir)
 	if err != nil {
@@ -212,20 +221,17 @@ func (c *mdmClient) round(ctx context.Context) (mdmRound, error) {
 	current := mdmAddress{Origin: file.Mdm.Origin, ExchangeKey: file.Mdm.ExchangeKey, Authority: file.Mdm.TlsAuthorityDer}
 	r, err := c.converse(ctx, current, file)
 	former := c.keeps().MDM
-	if err == nil || ctx.Err() != nil || former == nil || former.same(current) {
+	var here mdmHereError
+	if err == nil || ctx.Err() != nil || former == nil || former.same(current) || errors.As(err, &here) {
 		return r, err
 	}
 	log.Printf("MDM: no exchange with the new one, the former one tried: %v", err)
-	r, again := c.converse(ctx, *former, file)
-	// What an MDM answered says more than no answer.
-	if again == nil || answered(again) && !answered(err) {
-		return r, again
+	again, formerErr := c.converse(ctx, *former, file)
+	if formerErr != nil {
+		log.Printf("MDM: no exchange with the former one: %v", formerErr)
+		return r, err
 	}
-	return r, err
-}
-
-func answered(err error) bool {
-	return errors.Is(err, errMDMUnknown) || errors.Is(err, errMDMRemoved) || errors.Is(err, errMDMVersion)
+	return again, nil
 }
 
 // converse makes one exchange with the MDM at to, its challenge answered at
@@ -263,15 +269,16 @@ type mdmSent struct {
 func (c *mdmClient) send(ctx context.Context, to mdmAddress, file *orgfile.File, challenge []byte) (mdmSent, *mdmexchangev1.Answer, error) {
 	var sent mdmSent
 	fail := func(err error) (mdmSent, *mdmexchangev1.Answer, error) { return sent, nil, err }
+	failHere := func(err error) (mdmSent, *mdmexchangev1.Answer, error) { return fail(mdmHereError{err}) }
 	if err := ctx.Err(); err != nil {
 		return fail(err)
 	}
 	id, err := c.identity()
 	if err != nil {
-		return fail(err)
+		return failHere(err)
 	}
 	if err := c.keep(func(f *mdmExchangeFile) { f.Number++ }); err != nil {
-		return fail(err)
+		return failHere(err)
 	}
 	sent.number = c.keeps().Number
 	m := &mdmexchangev1.Exchange{Version: mdmexchange.Version, Number: sent.number, OrganizationFile: file.Fingerprint[:], AdministratorCode: c.code.codeToSend()}
@@ -279,7 +286,7 @@ func (c *mdmClient) send(ctx context.Context, to mdmAddress, file *orgfile.File,
 		m.Enrollment = &mdmexchangev1.EnrollmentConfirmation{Challenge: challenge, Request: id.Request[:], InventoryId: id.Inventory}
 	}
 	if m.State, sent.erased, err = c.state(); err != nil {
-		return fail(err)
+		return failHere(err)
 	}
 	m.Assistance = c.assistance()
 	_, lists, _ := c.policies.MDMTrust()
@@ -295,7 +302,7 @@ func (c *mdmClient) send(ctx context.Context, to mdmAddress, file *orgfile.File,
 			log.Printf("MDM: journal not given: %v", err)
 		} else if batch != nil {
 			if m.Journal, err = proto.Marshal(batch); err != nil {
-				return fail(err)
+				return failHere(err)
 			}
 		}
 	}

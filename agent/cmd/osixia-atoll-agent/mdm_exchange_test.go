@@ -469,6 +469,12 @@ func TestMDMExchangeAddress(t *testing.T) {
 				a.Outcome = mdmexchangev1.Outcome_OUTCOME_ENROLLMENT_UNKNOWN
 			}}
 		},
+		"busy": func(*exchangeTest) *fakeMDM { return &fakeMDM{fail: mdmBusyError{After: time.Minute}} },
+		"challenging": func(x *exchangeTest) *fakeMDM {
+			return &fakeMDM{key: x.exchange, answer: func(_ *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) {
+				a.Outcome, a.Challenge = mdmexchangev1.Outcome_OUTCOME_CHALLENGE, make([]byte, 32)
+			}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := exchanging(t)
@@ -507,6 +513,59 @@ func TestMDMExchangeAddress(t *testing.T) {
 				t.Fatal("former MDM called again")
 			}
 		})
+	}
+}
+
+// While the new MDM has not taken over, what the person reads is its trouble,
+// never that the former no longer manages the computer.
+func TestMDMExchangeFormerRemoved(t *testing.T) {
+	x := exchanging(t)
+	x.mdm.gives(x.file(otherMDM, &fakeMDM{key: x.exchange}, x.enrollingComputer.mdm.Signer), 0)
+	x.sync(nil)
+	removes := func(_ *mdmexchangev1.Exchange, a *mdmexchangev1.Answer) {
+		a.Outcome = mdmexchangev1.Outcome_OUTCOME_REMOVED
+	}
+	x.mdm.answer = removes
+	for problem, fail := range map[mdmSyncProblem]error{
+		mdmSyncUnreachable: errMDMUnreachable, mdmSyncServer: errMDMServer, mdmSyncClock: errMDMClock,
+	} {
+		x.web.mdms[otherMDM] = &fakeMDM{fail: fail}
+		before := len(x.mdm.got)
+		if err := x.client.sync(t.Context()); mdmProblemOf(err) != problem || len(x.mdm.got) == before {
+			t.Fatalf("%v: shown %v", fail, err)
+		}
+	}
+	x.web.mdms[otherMDM] = &fakeMDM{key: x.exchange, answer: removes}
+	if err := x.client.sync(t.Context()); mdmProblemOf(err) != mdmSyncRemoved {
+		t.Fatalf("removed from the new one: %v", err)
+	}
+}
+
+// A failure of the computer itself does not call the former MDM, nor does one
+// once the new one has accepted.
+func TestMDMExchangeFailsHere(t *testing.T) {
+	x := exchanging(t)
+	next := newFakeMDM(t)
+	x.mdm.gives(x.file(otherMDM, next, x.enrollingComputer.mdm.Signer), 0)
+	x.sync(nil)
+	x.web.mdms[otherMDM] = next
+	before := len(x.mdm.got)
+	path := x.client.path
+	// Nothing can be noted: before the message, then once accepted.
+	x.client.path = filepath.Join(path, "none")
+	var here mdmHereError
+	if err := x.client.sync(t.Context()); !errors.As(err, &here) || len(next.got) != 0 {
+		t.Fatal(err)
+	}
+	x.client.path = path
+	next.answer = func(*mdmexchangev1.Exchange, *mdmexchangev1.Answer) {
+		x.client.path = filepath.Join(path, "none")
+	}
+	if err := x.client.sync(t.Context()); !errors.As(err, &here) || len(next.got) != 1 {
+		t.Fatal(err)
+	}
+	if len(x.mdm.got) != before {
+		t.Fatal("former MDM called")
 	}
 }
 
