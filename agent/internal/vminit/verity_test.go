@@ -1,4 +1,4 @@
-package main
+package vminit
 
 import (
 	"strings"
@@ -14,8 +14,8 @@ func TestParseVerity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "1 /dev/vda /dev/vda 4096 4096 100 100 sha256 " + hash + " " + hash; p.table() != want {
-		t.Fatalf("table %q", p.table())
+	if want := "1 /dev/vda /dev/vda 4096 4096 100 100 sha256 " + hash + " " + hash; p.table("/dev/vda") != want {
+		t.Fatalf("table %q", p.table("/dev/vda"))
 	}
 	for name, bad := range map[string]string{
 		"twice":          good + "salt " + hash + "\n",

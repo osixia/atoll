@@ -139,6 +139,8 @@ la présence de Cage et de Firefox ESR. Reconstruire les images dont le fichier
 `VERSIONS` ne précise pas l’architecture des paquets (`paquet:architecture version`).
 Pour le portail, lancer `scripts/vm.sh image portal` avec un dossier `bin/portal`
 vide. Une image du portail sans `VERSIONS` reste utilisable en développement.
+`scripts/build-portalvm.sh` construit la même VM comme les autres VM système ;
+`scripts/try-portalvm.sh` l’ouvre à part, sans toucher à ce qui est installé.
 Le paquet de publication
 exige un inventaire et vérifie les empreintes du disque et de cet inventaire.
 Les licences Go et npm sont

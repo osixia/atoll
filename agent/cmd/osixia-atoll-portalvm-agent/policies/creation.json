@@ -1,0 +1,27 @@
+{"policies": {
+  "DisableAppUpdate": true, "DisableTelemetry": true, "DisableFirefoxStudies": true,
+  "DisablePocket": true, "DisableFirefoxAccounts": true, "DisableFeedbackCommands": true,
+  "DisableDeveloperTools": true, "DisableProfileImport": true, "DisableSetDesktopBackground": true,
+  "DontCheckDefaultBrowser": true, "NoDefaultBookmarks": true,
+  "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
+  "PasswordManagerEnabled": false, "OfferToSaveLogins": false, "DisableFormHistory": true,
+  "AutofillAddressEnabled": false, "AutofillCreditCardEnabled": false,
+  "ExtensionSettings": {"*": {"installation_mode": "blocked"}},
+  "DNSOverHTTPS": {"Enabled": false, "Locked": true},
+  "HttpsOnlyMode": "force_enabled", "RequestedLocales": ["fr"],
+  "CaptivePortal": false,
+  "Permissions": {
+    "Camera": {"BlockNewRequests": true, "Locked": true},
+    "Microphone": {"BlockNewRequests": true, "Locked": true},
+    "Location": {"BlockNewRequests": true, "Locked": true},
+    "Notifications": {"BlockNewRequests": true, "Locked": true}
+  },
+  "PromptForDownloadLocation": false, "DownloadDirectory": "/downloads",
+  "Preferences": {
+    "browser.download.always_ask_before_handling_new_types": {"Value": false, "Status": "locked"},
+    "browser.download.useDownloadDir": {"Value": true, "Status": "locked"},
+    "browser.link.open_newwindow": {"Value": 3, "Status": "locked"},
+    "browser.link.open_newwindow.override.external": {"Value": 3, "Status": "locked"},
+    "network.captive-portal-service.enabled": {"Value": false, "Status": "locked"}
+  }
+}}

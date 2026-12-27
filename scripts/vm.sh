@@ -440,67 +440,13 @@ $session_environment
       WantedBy=graphical.target
   - path: /etc/osixia-atoll/firefox-portal.json
     content: |
-      {"policies": {
-        "DisableAppUpdate": true, "DisableTelemetry": true, "DisableFirefoxStudies": true,
-        "DisablePocket": true, "DisableFirefoxAccounts": true, "DisableFeedbackCommands": true,
-        "DisableDeveloperTools": true, "DisableProfileImport": true, "DisableSetDesktopBackground": true,
-        "DontCheckDefaultBrowser": true, "NoDefaultBookmarks": true,
-        "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
-        "PasswordManagerEnabled": false, "OfferToSaveLogins": false, "DisableFormHistory": true,
-        "AutofillAddressEnabled": false, "AutofillCreditCardEnabled": false,
-        "ExtensionSettings": {"*": {"installation_mode": "blocked"}},
-        "DNSOverHTTPS": {"Enabled": false, "Locked": true},
-        "CaptivePortal": false,
-        "Permissions": {
-          "Camera": {"BlockNewRequests": true, "Locked": true},
-          "Microphone": {"BlockNewRequests": true, "Locked": true},
-          "Location": {"BlockNewRequests": true, "Locked": true},
-          "Notifications": {"BlockNewRequests": true, "Locked": true}
-        },
-        "PromptForDownloadLocation": false, "DownloadDirectory": "/tmp",
-        "Preferences": {
-          "browser.link.open_newwindow": {"Value": 1, "Status": "locked"},
-          "browser.link.open_newwindow.restriction": {"Value": 0, "Status": "locked"},
-          "browser.link.open_newwindow.override.external": {"Value": 1, "Status": "locked"},
-          "browser.tabs.opentabfor.middleclick": {"Value": false, "Status": "locked"},
-          "dom.security.https_first": {"Value": false, "Status": "locked"},
-          "dom.security.https_first_pbm": {"Value": false, "Status": "locked"},
-          "browser.privatebrowsing.autostart": {"Value": true, "Status": "locked"},
-          "network.captive-portal-service.enabled": {"Value": false, "Status": "locked"}
-        }
-      }}
+$(sed 's/^/      /' agent/cmd/osixia-atoll-portalvm-agent/policies/portal.json)
   # creation, the browser of islet creation (ARCHITECTURE.md 12.8): HTTPS
   # only, without password, form nor extension, its downloads in
   # /downloads without asking, which osixia-atoll-export hands to the host.
   - path: /etc/osixia-atoll/firefox-creation.json
     content: |
-      {"policies": {
-        "DisableAppUpdate": true, "DisableTelemetry": true, "DisableFirefoxStudies": true,
-        "DisablePocket": true, "DisableFirefoxAccounts": true, "DisableFeedbackCommands": true,
-        "DisableDeveloperTools": true, "DisableProfileImport": true, "DisableSetDesktopBackground": true,
-        "DontCheckDefaultBrowser": true, "NoDefaultBookmarks": true,
-        "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
-        "PasswordManagerEnabled": false, "OfferToSaveLogins": false, "DisableFormHistory": true,
-        "AutofillAddressEnabled": false, "AutofillCreditCardEnabled": false,
-        "ExtensionSettings": {"*": {"installation_mode": "blocked"}},
-        "DNSOverHTTPS": {"Enabled": false, "Locked": true},
-        "HttpsOnlyMode": "force_enabled", "RequestedLocales": ["fr"],
-        "CaptivePortal": false,
-        "Permissions": {
-          "Camera": {"BlockNewRequests": true, "Locked": true},
-          "Microphone": {"BlockNewRequests": true, "Locked": true},
-          "Location": {"BlockNewRequests": true, "Locked": true},
-          "Notifications": {"BlockNewRequests": true, "Locked": true}
-        },
-        "PromptForDownloadLocation": false, "DownloadDirectory": "/downloads",
-        "Preferences": {
-          "browser.download.always_ask_before_handling_new_types": {"Value": false, "Status": "locked"},
-          "browser.download.useDownloadDir": {"Value": true, "Status": "locked"},
-          "browser.link.open_newwindow": {"Value": 3, "Status": "locked"},
-          "browser.link.open_newwindow.override.external": {"Value": 3, "Status": "locked"},
-          "network.captive-portal-service.enabled": {"Value": false, "Status": "locked"}
-        }
-      }}
+$(sed 's/^/      /' agent/cmd/osixia-atoll-portalvm-agent/policies/creation.json)
   # The file of islet creation: the downloads on a disk of their own; the
   # first one complete, its bytes on the raw disk of the host, followed at
   # its end by a header of its size and name, which the host reads

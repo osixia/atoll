@@ -19,11 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh
 
-# The disk of LibreOffice: mkfs.erofs of erofs-utils, veritysetup of
-# cryptsetup-bin, in /usr/sbin, out of the PATH of an account on Debian.
-command -v mkfs.erofs >/dev/null || { echo "Missing mkfs.erofs: run make deps first." >&2; exit 1; }
-veritysetup=$(command -v veritysetup || echo /usr/sbin/veritysetup)
-[[ -x $veritysetup ]] || { echo "Missing veritysetup: run make deps first." >&2; exit 1; }
+sysvm_verity_tools
 sysvm_begin bin/convertvm ./agent/cmd/osixia-atoll-convertvm-agent
 sysvm_packages poppler-utils fontconfig-config fonts-dejavu-core
 sysvm_tools /usr/bin/pdfinfo /usr/bin/pdftoppm
@@ -78,19 +74,7 @@ done
 printf 'root:x:0:0::/:/nonexistent\noffice:x:64001:64001::/work:/nonexistent\n' >"$office/etc/passwd"
 printf 'root:x:0:\noffice:x:64001:\n' >"$office/etc/group"
 chmod -R a+rX,go-w "$office"
-rm -f "$out/office.erofs"
-mkfs.erofs --quiet -zlz4hc -T0 --all-root -U 00000000-0000-0000-0000-000000000000 "$out/office.erofs" "$office"
-size=$(stat -c %s "$out/office.erofs")
-((size % 4096 == 0)) || { echo "office.erofs is not made of blocks of 4096 bytes." >&2; exit 1; }
-# The hash tree after the file system, without superblock: its parameters
-# are those of the initramfs alone. The salt comes from the content, so that
-# the same content gives the same image.
-salt=$(sha256sum "$out/office.erofs" | cut -d' ' -f1)
-verity=$("$veritysetup" format --no-superblock --hash=sha256 --data-block-size=4096 --hash-block-size=4096 \
-	--data-blocks=$((size / 4096)) --hash-offset="$size" --salt="$salt" "$out/office.erofs" "$out/office.erofs")
-root_hash=$(sed -n 's/^Root hash:[[:space:]]*\([0-9a-f]\{64\}\)$/\1/p' <<<"$verity")
-[[ -n $root_hash ]] || { echo "No root hash for office.erofs: $verity" >&2; exit 1; }
-printf 'data-blocks %d\nhash-start %d\nroot-hash %s\nsalt %s\n' $((size / 4096)) $((size / 4096)) "$root_hash" "$salt" >"$image/etc/office.verity"
+sysvm_verity "$office" "$out/office.erofs" "$image/etc/office.verity"
 echo "LibreOffice: $(du -sm "$office" | cut -f1) MiB unpacked, office.erofs $(($(stat -c %s "$out/office.erofs") / 1048576)) MiB with its hash tree."
 
 # virtio-rng gives the randomness of the host; the port is built in; the

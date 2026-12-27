@@ -24,6 +24,11 @@ SYSVM_PACKAGES=(
 	poppler-utils fontconfig-config fonts-dejavu-core
 	libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui
 	fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
+	# VM of the captive portals: Firefox in the cage kiosk, seatd which opens
+	# its screen and inputs, the keyboard layouts, the pointer, French; e2fsprogs for
+	# the disk of the downloads of the browser of islet creation
+	cage seatd xkb-data firefox-esr firefox-esr-l10n-fr adwaita-icon-theme dbus-session-bus-common tzdata e2fsprogs
+	shared-mime-info locales
 	# the firmware of the network cards and Bluetooth adapters
 	firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek firmware-misc-nonfree
 )
@@ -378,6 +383,36 @@ sysvm_card() {
 	found="$(awk -v d="$driver" '$1 == "alias" && $2 ~ /^pci:/ && $3 == d { print $2, d }' "$base/lib/modules/$release/modules.alias")"
 	[[ -n "$found" ]] || { echo "No PCI card for $driver." >&2; exit 1; }
 	echo "$found" >>"$image/lib/modules/cards.alias"
+}
+
+# sysvm_verity_tools checks the tools of sysvm_verity: mkfs.erofs of
+# erofs-utils, veritysetup of cryptsetup-bin, in /usr/sbin, out of the PATH
+# of an account on Debian.
+sysvm_verity_tools() {
+	command -v mkfs.erofs >/dev/null || { echo "Missing mkfs.erofs: run make deps first." >&2; exit 1; }
+	veritysetup=$(command -v veritysetup || echo /usr/sbin/veritysetup)
+	[[ -x $veritysetup ]] || { echo "Missing veritysetup: run make deps first." >&2; exit 1; }
+}
+
+# sysvm_verity DIR DISK PARAMS makes DISK, a read-only disk of the VM: an
+# EROFS of DIR followed by its dm-verity hash tree. PARAMS, a file of the
+# initramfs, receives the root hash and what opens it (vminit.OpenVerity).
+sysvm_verity() {
+	local dir=$1 disk=$2 params=$3 size salt verity root_hash
+	rm -f "$disk"
+	mkfs.erofs --quiet -zlz4hc -T0 --all-root -U 00000000-0000-0000-0000-000000000000 "$disk" "$dir"
+	size=$(stat -c %s "$disk")
+	((size % 4096 == 0)) || { echo "$disk is not made of blocks of 4096 bytes." >&2; exit 1; }
+	# The hash tree after the file system, without superblock: its parameters
+	# are those of the initramfs alone. The salt comes from the content, so
+	# that the same content gives the same image.
+	salt=$(sha256sum "$disk" | cut -d' ' -f1)
+	verity=$("$veritysetup" format --no-superblock --hash=sha256 --data-block-size=4096 --hash-block-size=4096 \
+		--data-blocks=$((size / 4096)) --hash-offset="$size" --salt="$salt" "$disk" "$disk")
+	root_hash=$(sed -n 's/^Root hash:[[:space:]]*\([0-9a-f]\{64\}\)$/\1/p' <<<"$verity")
+	[[ -n $root_hash ]] || { echo "No root hash for $disk: $verity" >&2; exit 1; }
+	mkdir -p "$(dirname "$params")"
+	printf 'data-blocks %d\nhash-start %d\nroot-hash %s\nsalt %s\n' $((size / 4096)) $((size / 4096)) "$root_hash" "$salt" >"$params"
 }
 
 # sysvm_finish NAME writes the kernel, the initramfs and their manifest in
