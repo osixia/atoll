@@ -11,7 +11,7 @@ option go_package = "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/mdmre
 // carries a text of an islet, of a person or of a network, except the
 // names of the files sent between islets and the serial numbers of the
 // devices, bounded. Never the contents of a vault or of an islet, a
-// password, a code or a key, but the verification key of the secure journal
+// password, a code or a private key, but the verification key of the secure journal
 // (JournalKey) and the administrator code drawn, sealed for the MDM
 // (AdministratorCodeChange), a Wi-Fi network, the position of the
 // computer nor a site visited (« Jamais »).
@@ -60,6 +60,23 @@ message DeviceState {
   // What the MDM gave last and the computer refuses, one for each part and
   // person, gone once another is accepted.
   repeated Refusal refusals = 301;
+  // The key of the computer for its own private network (ARCHITECTURE.md 9,
+  // « Réseau privé de l’ordinateur »), public; absent while its
+  // configuration gives it none, or the key is not made yet.
+  ComputerVpn computer_vpn = 302;
+}
+
+// ComputerVpn is what the MDM needs to let the computer into its own
+// private network: it adds the key to its server and gives the address, or
+// signs the request and gives the certificate, in the configuration of the
+// computer (computerVpn). The private key never leaves the computer.
+message ComputerVpn {
+  oneof key {
+    // Of WireGuard: its public key, 32 bytes.
+    bytes wireguard_public_key = 1;
+    // Of IPsec/IKEv2: the request of its certificate, in PEM, public.
+    string certificate_request = 2;
+  }
 }
 
 // Refusal is something the MDM gave that the computer did not apply

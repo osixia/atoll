@@ -66,6 +66,16 @@ type Inputs struct {
 	// of the state back, or left settings of the computer out, until the
 	// next update; nil without.
 	StateReturn *StateReturn
+	// ComputerVPN is the public key of the computer for its own private
+	// network, nil without one.
+	ComputerVPN *ComputerVPN
+}
+
+// ComputerVPN is either its public key, of WireGuard, or the request of its
+// certificate, of IKEv2.
+type ComputerVPN struct {
+	PublicKey []byte
+	Request   string
 }
 
 // NetworkCertificate is its state, the request of its key, public, and until
@@ -195,6 +205,14 @@ func State(in Inputs) *mdmreportv1.DeviceState {
 	}
 	if c := in.NetworkCertificate; c != nil {
 		s.NetworkCertificate = &mdmreportv1.NetworkCertificate{State: known(c.State), Request: checkedFunc(validRequest, c.Request), UntilUnix: unix(c.Until)}
+	}
+	if c := in.ComputerVPN; c != nil {
+		switch {
+		case len(c.PublicKey) == 32 && c.Request == "":
+			s.ComputerVpn = &mdmreportv1.ComputerVpn{Key: &mdmreportv1.ComputerVpn_WireguardPublicKey{WireguardPublicKey: slices.Clone(c.PublicKey)}}
+		case len(c.PublicKey) == 0 && validRequest(c.Request):
+			s.ComputerVpn = &mdmreportv1.ComputerVpn{Key: &mdmreportv1.ComputerVpn_CertificateRequest{CertificateRequest: c.Request}}
+		}
 	}
 	for vm, v := range in.SystemImages {
 		if _, known := mdmreportv1.SystemVm_name[int32(vm)]; known && vm != mdmreportv1.SystemVm_SYSTEM_VM_UNSPECIFIED && version.MatchString(v) {

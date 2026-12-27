@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -527,5 +529,49 @@ func TestInstalledCertificateUnderImposedNetwork(t *testing.T) {
 		}
 		_, request = k.get(policy.VPNIKEv2)
 		used(name+" and back", time.Time{})
+	}
+}
+
+// The MDM gets the public half of the key of the computer, that in use,
+// never the private one, and nothing without a network; asking for it makes
+// no key and forgets none.
+func TestComputerVPNKeyReport(t *testing.T) {
+	sources, _, _ := mdmStateFixture(t)
+	path := filepath.Join(t.TempDir(), "computer-vpn.key")
+	k := &computerVPNKey{path: path}
+	if sources.computerKey = k; sources.mdmState().ComputerVpn != nil {
+		t.Fatal("a key without network")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("key made by the report")
+	}
+	public := func() []byte {
+		raw, err := base64.StdEncoding.DecodeString(keyOf(k, policy.VPNWireGuard))
+		if err != nil {
+			t.Fatal(err)
+		}
+		private, err := ecdh.X25519().NewPrivateKey(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return private.PublicKey().Bytes()
+	}
+	first := public()
+	if got := sources.mdmState().ComputerVpn.GetWireguardPublicKey(); !bytes.Equal(got, first) {
+		t.Fatalf("WireGuard: %x, want %x", got, first)
+	}
+	if _, err := k.change(policy.VPNWireGuard); err != nil {
+		t.Fatal(err)
+	}
+	if got := sources.mdmState().ComputerVpn.GetWireguardPublicKey(); bytes.Equal(got, first) || !bytes.Equal(got, public()) {
+		t.Fatalf("changed: %x", got)
+	}
+	_, request := k.get(policy.VPNIKEv2)
+	if c := sources.mdmState().ComputerVpn; request == "" || c.GetCertificateRequest() != request || c.GetWireguardPublicKey() != nil {
+		t.Fatalf("IKEv2: %v", c)
+	}
+	k.get("")
+	if sources.mdmState().ComputerVpn != nil {
+		t.Fatal("given without network")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osixia/atoll/agent/internal/mdmreport"
 	"github.com/osixia/atoll/agent/internal/recoverykey"
 	"github.com/osixia/atoll/agent/internal/vpn"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
@@ -31,7 +32,8 @@ import (
 // of osixia-atoll-agent, reserved to root. While the first start is not
 // over, nothing is written in the TPM (tpm_held.go): the key waits, and
 // the connection with it. It goes to the VPN VM alone, never to the
-// interface, an export nor the MDM. Limits: root of the running computer
+// interface, an export nor the MDM, which get its public half (report).
+// Limits: root of the running computer
 // unseals it; without a TPM, it copies it.
 //
 // The certificate the administrator installs on the spot for a network of
@@ -136,6 +138,29 @@ func computerVPNKeyText(kind string, raw []byte) (key, request string, err error
 		return "", "", errors.New("invalid key")
 	}
 	return base64.StdEncoding.EncodeToString(raw), "", nil
+}
+
+// report is the public half of the key get gave, for the MDM; nil without
+// one. It neither makes nor forgets a key: only the networks do, from the
+// configuration in force.
+func (k *computerVPNKey) report() *mdmreport.ComputerVPN {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.key == "" {
+		return nil
+	}
+	if k.kind == policy.VPNIKEv2 {
+		return &mdmreport.ComputerVPN{Request: k.request}
+	}
+	raw, err := base64.StdEncoding.DecodeString(k.key)
+	if err != nil {
+		return nil
+	}
+	private, err := ecdh.X25519().NewPrivateKey(raw)
+	if err != nil {
+		return nil
+	}
+	return &mdmreport.ComputerVPN{PublicKey: private.PublicKey().Bytes()}
 }
 
 // installed is the certificate installed on the spot for the key get gave,

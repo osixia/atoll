@@ -81,6 +81,9 @@ type mdmStateSources struct {
 	// networkCertificate is the certificate of the computer for the
 	// enterprise networks; nil, none.
 	networkCertificate *netcert.Computer
+	// computerKey is the key of the computer for its own private network;
+	// nil, none.
+	computerKey *computerVPNKey
 	// returned is the last return that took files of the state back; nil,
 	// none (state_return.go).
 	returned *stateReturned
@@ -132,6 +135,9 @@ func (s mdmStateSources) inputs() mdmreport.Inputs {
 			given = append(given, s.policies.Effective(p.id))
 		}
 		in.NetworkCertificate = networkCertificateReport(c, given)
+	}
+	if s.computerKey != nil {
+		in.ComputerVPN = s.computerKey.report()
 	}
 	return in
 }

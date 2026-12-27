@@ -1167,7 +1167,7 @@ func main() {
 				mdmreportv1.SystemVm_SYSTEM_VM_VPN: *vpnImage, mdmreportv1.SystemVm_SYSTEM_VM_USB: *usbImage,
 				mdmreportv1.SystemVm_SYSTEM_VM_BLUETOOTH: *btImage},
 			install: managed.install.State, published: trialPublished, bootID: bootID, disk: filepath.Dir(*state), journal: output.Last,
-			authenticated: disks, networkCertificate: networkCertificate, returned: returned, now: time.Now},
+			authenticated: disks, networkCertificate: networkCertificate, computerKey: computerKey, returned: returned, now: time.Now},
 		erasedGiven: trusted.ErasedGiven, code: recoveryKey, journal: journal, additions: additions,
 		searchUpdates: func() {
 			if err := islet.updates.state.SearchAsked(time.Now()); err != nil {

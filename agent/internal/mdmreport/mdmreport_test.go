@@ -93,6 +93,7 @@ func TestNoFieldForNever(t *testing.T) {
 		"osixia.atoll.mdmreport.v1.ClipboardSend.host",
 		"osixia.atoll.mdmreport.v1.ClipboardSend.sha256",
 		"osixia.atoll.mdmreport.v1.CodeTry.session",
+		"osixia.atoll.mdmreport.v1.ComputerVpn.certificate_request",
 		"osixia.atoll.mdmreport.v1.DeviceDecision.serial",
 		"osixia.atoll.mdmreport.v1.ErasedIslet.image",
 		"osixia.atoll.mdmreport.v1.ErasedIslet.key",
@@ -128,11 +129,13 @@ func TestNoFieldForNever(t *testing.T) {
 	}
 	// The bytes: the administrator code drawn, sealed for the MDM alone
 	// (ARCHITECTURE.md 12.10), the identifiers of its changes, and those of
-	// the queue and of the key of the journal, drawn at random.
+	// the queue and of the key of the journal, drawn at random; and the
+	// public key of the computer for its own private network.
 	sealed := []string{
 		"osixia.atoll.mdmreport.v1.AdministratorCodeChange.id",
 		"osixia.atoll.mdmreport.v1.AdministratorCodeChange.sealed",
 		"osixia.atoll.mdmreport.v1.AdministratorCodeReceived.id",
+		"osixia.atoll.mdmreport.v1.ComputerVpn.wireguard_public_key",
 		"osixia.atoll.mdmreport.v1.JournalBatch.queue",
 		"osixia.atoll.mdmreport.v1.JournalKey.id",
 		"osixia.atoll.mdmreport.v1.JournalKeyReceived.id",
@@ -286,5 +289,37 @@ func TestStateNetworkCertificate(t *testing.T) {
 	}
 	if State(inputs()).NetworkCertificate != nil {
 		t.Fatal("given without use")
+	}
+}
+
+// The key of the private network of the computer: a public key of 32 bytes
+// or a request of certificate, never both nor anything else.
+func TestStateComputerVPN(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
+	public := make([]byte, 32)
+	state := func(c *ComputerVPN) *mdmreportv1.ComputerVpn {
+		in := inputs()
+		in.ComputerVPN = c
+		return State(in).ComputerVpn
+	}
+	if c := state(&ComputerVPN{PublicKey: public}); len(c.GetWireguardPublicKey()) != 32 || c.GetCertificateRequest() != "" {
+		t.Fatalf("WireGuard: %v", c)
+	}
+	if c := state(&ComputerVPN{Request: request}); c.GetCertificateRequest() != request || c.GetWireguardPublicKey() != nil {
+		t.Fatalf("IKEv2: %v", c)
+	}
+	private := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	for _, c := range []*ComputerVPN{nil, {}, {PublicKey: public[:31]}, {PublicKey: public, Request: request}, {Request: private}, {Request: request + private}} {
+		if got := state(c); got != nil {
+			t.Fatalf("%+v given: %v", c, got)
+		}
 	}
 }
